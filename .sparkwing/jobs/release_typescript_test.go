@@ -270,7 +270,8 @@ func cloneCheckout(t *testing.T) string {
 	gitRun(t, root, "clone", "--quiet", "--shared", "-c", "maintenance.auto=false", "-c", "gc.auto=0", root, repo)
 	tree := strings.TrimSpace(gitOutput(t, root, "write-tree"))
 	if tree != strings.TrimSpace(gitOutput(t, repo, "rev-parse", "HEAD^{tree}")) {
-		patch := gitRun(t, root, "diff", "--cached", "--binary", "--full-index", "--no-renames", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "HEAD", "--")
+		patch := gitOutput(t, root, "diff", "--cached", "--binary", "--full-index", "--no-color",
+			"--no-renames", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "HEAD", "--")
 		cmd := testgit.Command("git", "apply", "--index", "--whitespace=nowarn")
 		cmd.Dir = repo
 		cmd.Stdin = strings.NewReader(patch)
