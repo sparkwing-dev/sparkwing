@@ -463,9 +463,6 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 		freeSlots := l.Config.MaxConcurrent
 		// safety: Owners and awaiting jobs wait for jobs, so sharing their claim slots would deadlock.
 		request.Kinds = slices.DeleteFunc(request.Kinds, func(kind capability.UnitKind) bool {
-			if working >= l.Config.MaxConcurrent {
-				return true
-			}
 			used := working
 			if kind == capability.UnitTrigger {
 				used = owners
@@ -489,13 +486,20 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 					return nil
 				}
 			}
-			workSlot := reserve(workSlots)
-			var ownerSlot func()
+			var workSlot, ownerSlot func()
+			if slices.ContainsFunc(request.Kinds, func(kind capability.UnitKind) bool {
+				return kind != capability.UnitTrigger
+			}) {
+				workSlot = reserve(workSlots)
+			}
 			if slices.Contains(request.Kinds, capability.UnitTrigger) {
 				ownerSlot = reserve(ownerSlots)
 			}
 			request.Kinds = slices.DeleteFunc(request.Kinds, func(kind capability.UnitKind) bool {
-				return workSlot == nil || kind == capability.UnitTrigger && ownerSlot == nil
+				if kind == capability.UnitTrigger {
+					return ownerSlot == nil
+				}
+				return workSlot == nil
 			})
 			if len(request.Kinds) == 0 {
 				if workSlot != nil {

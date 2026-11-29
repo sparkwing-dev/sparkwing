@@ -36,41 +36,55 @@ func (f hostFunc) Host(ctx context.Context, unit controllerwire.ClaimedUnit) err
 }
 
 func TestLoopUsesOneQueueForEveryUnitKind(t *testing.T) {
-	want := []capability.UnitKind{capability.UnitTrigger, capability.UnitPlan, capability.UnitEval, capability.UnitNode}
-	var requests []controllerwire.ClaimRequest
-	var hosted []capability.UnitKind
-	hostedUnit := make(chan struct{}, 1)
-	var loop *Loop
-	loop = &Loop{
-		Config: LoopConfig{Version: "v1.2.3", MaxConcurrent: 1},
-		Controller: claimFunc(func(_ context.Context, req controllerwire.ClaimRequest) (controllerwire.ClaimResponse, error) {
-			if len(requests) > 0 {
-				<-hostedUnit
-			}
-			requests = append(requests, req)
-			return controllerwire.ClaimResponse{Claim: &controllerwire.ClaimedUnit{Unit: want[len(requests)-1], UnitID: "unit", RunID: "run", Capability: "secret"}}, nil
-		}),
-		Host: hostFunc(func(_ context.Context, unit controllerwire.ClaimedUnit) error {
-			hosted = append(hosted, unit.Unit)
-			if len(hosted) == len(want) {
-				loop.Drain()
-			}
-			hostedUnit <- struct{}{}
-			return nil
-		}),
-		CheckVersion: func(context.Context, string) error { return nil },
-	}
-	if err := loop.Run(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(hosted, want) {
-		t.Fatalf("hosted %v", hosted)
-	}
-	for i, req := range requests {
-		if !slices.Contains(req.Kinds, want[i]) || req.RunnerVersion != "v1.2.3" {
-			t.Fatalf("request %#v", req)
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		want := []capability.UnitKind{capability.UnitTrigger, capability.UnitPlan, capability.UnitEval, capability.UnitNode}
+		var requests []controllerwire.ClaimRequest
+		var hosted []capability.UnitKind
+		observed := 0
+		hostedUnit := make(chan struct{}, 1)
+		var loop *Loop
+		loop = &Loop{
+			Config: LoopConfig{Version: "v1.2.3", MaxConcurrent: 1},
+			Controller: claimFunc(func(ctx context.Context, req controllerwire.ClaimRequest) (controllerwire.ClaimResponse, error) {
+				if observed < len(requests) {
+					select {
+					case <-hostedUnit:
+						observed++
+					case <-ctx.Done():
+						return controllerwire.ClaimResponse{}, ctx.Err()
+					}
+				}
+				if len(requests) == len(want) || !slices.Contains(req.Kinds, want[len(requests)]) {
+					return controllerwire.ClaimResponse{}, nil
+				}
+				kind := want[len(requests)]
+				requests = append(requests, req)
+				return controllerwire.ClaimResponse{Claim: &controllerwire.ClaimedUnit{Unit: kind, UnitID: "unit", RunID: "run", Capability: "secret"}}, nil
+			}),
+			Host: hostFunc(func(_ context.Context, unit controllerwire.ClaimedUnit) error {
+				hosted = append(hosted, unit.Unit)
+				if len(hosted) == len(want) {
+					loop.Drain()
+				}
+				hostedUnit <- struct{}{}
+				return nil
+			}),
+			CheckVersion: func(context.Context, string) error { return nil },
 		}
-	}
+		if err := loop.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(hosted, want) {
+			t.Fatalf("hosted %v", hosted)
+		}
+		for i, req := range requests {
+			if !slices.Contains(req.Kinds, want[i]) || req.RunnerVersion != "v1.2.3" {
+				t.Fatalf("request %#v", req)
+			}
+		}
+	})
 }
 
 func TestLoopOwnerDoesNotOccupyItsJobsOnlySlot(t *testing.T) {
@@ -114,6 +128,45 @@ func TestLoopOwnerDoesNotOccupyItsJobsOnlySlot(t *testing.T) {
 		}
 		if err := loop.Run(ctx); err != nil || !jobRan || !ownerFinished {
 			t.Fatalf("single-slot run stalled: claims=%d greet ran=%v owner finished=%v error=%v", claims, jobRan, ownerFinished, err)
+		}
+	})
+}
+
+func TestLoopClaimsTriggerWhileJobSlotsAreFull(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		triggerHosted := make(chan struct{})
+		claims := 0
+		loop := &Loop{
+			Config:       LoopConfig{Version: "v1.0.0", MaxConcurrent: 1, MaxClaims: 2},
+			CheckVersion: func(context.Context, string) error { return nil },
+			Controller: claimFunc(func(_ context.Context, request controllerwire.ClaimRequest) (controllerwire.ClaimResponse, error) {
+				claims++
+				kind := capability.UnitNode
+				if claims == 2 {
+					kind = capability.UnitTrigger
+					if !slices.Equal(request.Kinds, []capability.UnitKind{kind}) || request.FreeSlots == nil || *request.FreeSlots != 1 {
+						t.Errorf("claim while job slot is held = %+v, want one trigger slot", request)
+					}
+				}
+				return controllerwire.ClaimResponse{Claim: &controllerwire.ClaimedUnit{Unit: kind, UnitID: string(kind), RunID: "run", JobID: "job", Capability: "private"}}, nil
+			}),
+			Host: hostFunc(func(ctx context.Context, unit controllerwire.ClaimedUnit) error {
+				if unit.Unit == capability.UnitTrigger {
+					close(triggerHosted)
+					return nil
+				}
+				select {
+				case <-triggerHosted:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}),
+		}
+		if err := loop.Run(ctx); err != nil || claims != 2 {
+			t.Fatalf("trigger was not hosted while the job held its slot: claims = %d, error = %v", claims, err)
 		}
 	})
 }
@@ -172,7 +225,7 @@ func TestLoopDrainKeepsHeldUnitsAliveAndJoins(t *testing.T) {
 	joined := make(chan error, 1)
 	var loop *Loop
 	loop = &Loop{
-		Config: LoopConfig{Version: "v1.2.3", MaxConcurrent: 1},
+		Config: LoopConfig{Version: "v1.2.3", MaxConcurrent: 1, Kinds: []capability.UnitKind{capability.UnitNode}},
 		Controller: claimFunc(func(context.Context, controllerwire.ClaimRequest) (controllerwire.ClaimResponse, error) {
 			return controllerwire.ClaimResponse{Claim: &controllerwire.ClaimedUnit{Unit: capability.UnitNode, UnitID: "unit", RunID: "run", Capability: "secret"}}, nil
 		}),
@@ -460,7 +513,7 @@ func TestLoopRefreshesVersionPolicyWhileAtCapacity(t *testing.T) {
 		defer cancel()
 		checks, claims := 0, 0
 		loop := &Loop{
-			Config: LoopConfig{Version: "v1.0.0", MaxConcurrent: 1},
+			Config: LoopConfig{Version: "v1.0.0", MaxConcurrent: 1, Kinds: []capability.UnitKind{capability.UnitNode}},
 			Controller: claimFunc(func(ctx context.Context, _ controllerwire.ClaimRequest) (controllerwire.ClaimResponse, error) {
 				if err := ctx.Err(); err != nil {
 					return controllerwire.ClaimResponse{}, err

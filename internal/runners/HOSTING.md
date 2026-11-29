@@ -27,7 +27,8 @@ runs execute in-process through the native owner, as a Cloud plan pod does.
 
 `MaxConcurrent` bounds plan, eval and job awards. Trigger owners have a separate
 bound of the same size, because their hosting waits for jobs to finish. Claims
-offer only kinds with available capacity and stop while job capacity is full.
+offer only kinds with available capacity. A full job pool leaves trigger claims
+eligible whenever an owner slot is available.
 Jobs queued for concurrency admission and child awaits release their runner
 slots so waiting siblings cannot starve child planning. A returning wait
 reacquires its slot before source preparation or SDK execution continues.

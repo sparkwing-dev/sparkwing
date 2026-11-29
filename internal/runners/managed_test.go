@@ -335,7 +335,7 @@ func TestManagedRunnerUpdateKeepsClaimsLiveForAwaitedChild(t *testing.T) {
 				installation := &installationFixture{}
 				claims := 0
 				runner := ManagedRunner{Loop: &Loop{
-					Config: LoopConfig{Version: "v0.10.0", MaxConcurrent: 1},
+					Config: LoopConfig{Version: "v0.10.0", MaxConcurrent: 1, Kinds: []capability.UnitKind{capability.UnitNode}},
 					Controller: claimFunc(func(ctx context.Context, _ controllerwire.ClaimRequest) (controllerwire.ClaimResponse, error) {
 						claims++
 						id, run := "parent", "run"
@@ -360,7 +360,11 @@ func TestManagedRunnerUpdateKeepsClaimsLiveForAwaitedChild(t *testing.T) {
 						if !pendingAward {
 							close(started)
 						}
-						<-childDone
+						select {
+						case <-childDone:
+						case <-ctx.Done():
+							return ctx.Err()
+						}
 						resume(ctx)
 						close(finished)
 						return nil
