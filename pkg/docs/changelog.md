@@ -20,6 +20,152 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.81.0] - 2026-11-29
+
+### Changed
+
+- **cloud:** Cloud job runners ship Go 1.27.4
+  The Cloud runner image's Go toolchain and its prebuilt standard library
+  cache move from Go 1.26.10 to Go 1.27.4. A pipeline module that requires
+  Go 1.27 no longer downloads a toolchain at the start of each job.
+  Modules that require an older Go are unaffected.
+
+
+- **controller (Breaking):** Claim polls read a team's credit balance from an index
+  Each claim poll sums the claiming team's credit charges and its unsettled Cloud awards. On PostgreSQL those sums
+  scanned every team's charges or awards whenever one team held a large share of the ledger, so their cost grew
+  with all teams' billing history. The balance now reads an index on team, payment mode and amount, and the active
+  Cloud vCPU sum reads a partial index of unsettled awards, so each read costs what the polling team's own
+  history costs. The schema baseline advances to version 43, which adds both indexes and drops the
+  `credit_charges(team, amount_micro)` index they replace. See the
+  [migration guide](docs/migrations/v0.81.0.md#upgrade-the-store-in-place-to-schema-baseline-43).
+
+
+- **release:** Read deploy and publication account values from private configuration
+  The Cloud deploy pipeline reads its registry, cluster, runtime bases,
+  repositories, parameter paths and per-environment object names from a private
+  `deploy.yaml` that each deploy job clones from the configuration repository
+  the runner's `~/.config/sparkwing-pipelines/env` names, and refuses a missing
+  or unknown key. A deploy `--dry-run` reads a local copy from `--deploy-config`.
+  The release-index publisher takes its website bucket and CloudFront
+  distribution from the `SPARKWING_WEBSITE_BUCKET` and
+  `SPARKWING_WEBSITE_DISTRIBUTION` repository variables, `bin/qa-release.sh`
+  takes its bucket and signing-seed parameter from `SPARKWING_QA_BUCKET` and
+  `SPARKWING_QA_SIGNING_KEY_PARAMETER`, and the owned-SDK pipeline adds owners
+  from `SPARKWING_PIPELINES_OWNED_SDK_OWNERS`.
+
+
+- **controller:** A team over its request budget keeps its running jobs alive
+  When `--requests-per-token-minute` refuses a team, a reserve of one eighth of that budget (at least one request), on top of it, still admits lease renewals, node transitions and step start and finish from a claim or eval credential whose lease is current. Running jobs now slow down instead of losing their lease or their result. Snapshot reads, claim polls, log writes, console requests, publisher credentials and result replays sent after the lease ended never use the reserve; a live lease resending a result it already recorded does. For a named team with a budget of at least 8, the sustained ceiling becomes 9/8 of the budget and the worst one-minute window 9/4 of it instead of 2 times. Credentials of the standalone default team each have their own bucket, so that team could already exceed the budget before this change. An in-flight write the budget refuses adds no debt to it, so retrying nodes cannot hold the team's own budget at zero. Requests the reserve admits are counted in `sparkwing_inflight_reserve_admitted_total`, and a refusal from the spent reserve is counted as `inflight_reserve` in `sparkwing_principal_throttled_total`.
+- **runner:** A rate-limited job result is retried until it is recorded
+  A node transition the controller refuses with `rate_limited`, including the final result, now retries after its Retry-After plus jitter until it is recorded, the lease ends, or one lease length passes after the first refusal; that deadline also cuts off a request still in flight. The host owns these retries, and the client no longer retries a rate-limited node transition itself. It previously gave up after the client's four attempts and lost the result.
+- **runner:** Lease renewals and node writes no longer read state first
+  A node's lease renewal, and an owner's renewal and transitions for a node it adopted, no longer read the node or re-authenticate before the write, so an empty team budget cannot refuse the read and leave the write unsent. The controller still checks the claim fence on every write.
+- **client:** Rate-limited requests retry with jitter above Retry-After
+  Callers refused together no longer all return in the same instant.
+
+
+- **controller:** Honor `OTEL_RESOURCE_ATTRIBUTES` on exported telemetry
+  The controller now adds the resource attributes named in
+  `OTEL_RESOURCE_ATTRIBUTES` to its traces, metrics and logs, so a
+  deployment can label them, for example with `k8s.namespace.name` to tell
+  environments apart in a shared log store. `OTEL_SERVICE_NAME` still
+  sets the service name.
+
+
+- **store (Breaking):** The schema baseline advances to version 44 to record windowed limit events, including team invitations and invitation emails, in one log. Schema 43 stores upgrade automatically. Older binaries refuse the upgraded store. See the [migration guide](docs/migrations/v0.81.0.md#upgrade-the-store-in-place-to-schema-baseline-44)
+
+### Fixed
+
+- **web:** Show each run's repository and pipeline in full on phones and tablets
+  Below 1024 px the runs list cut every field on one line, so rows read like "spa… / pre-…". Narrow rows now
+  wrap the repository, pipeline and branch in full and leave the commit, trigger, requester and agent to the run
+  detail. A run value's filter menu also stays inside the screen when the value sits near its right edge.
+
+
+- **controller:** Answer a busy or interrupted event stream open with a retryable 503
+  Opening a run's event stream (`/api/v1/runs/{run}/events/stream`) answered 500 whenever reading the run failed
+  for a reason other than a missing run, and the run lookup that every `/api/v1/runs/{run}/...` route makes first
+  answered 500 when SQLite was busy. A store lock conflict or store deadline during either read now answers 503
+  with `Retry-After` and the `unavailable` error envelope. A run read that a stopping controller cancels answers
+  the same retryable 503 instead of an empty response, and is logged at info. Other errors still answer 500. Lock
+  conflicts are recognized by the database drivers' error codes, not by error text.
+
+
+- **controller + web:** Offer the existing installation when a new GitHub connection cannot finish
+  When the OAuth callback arrives after the signed connect flow expired, or
+  `/github/app/complete` fails because GitHub could not be reached, the server
+  failed, or the connection was already used or expired, the page now offers
+  **Connect an existing installation** instead of only leading back to
+  **Team -> GitHub**, where a new install stopped on GitHub's settings page. A
+  setup return whose flow cannot be verified offers the same path, conditioned
+  on the App being installed. The page says GitHub could not be reached only
+  when a request to GitHub failed; Sparkwing's own 503 and 429 failures and an
+  App key that cannot sign say connecting failed on this server. See
+  [connecting a team](docs/github-app.md#connecting-a-team).
+
+
+- **controller:** Explain the recommended heartbeat budget by the real renewal cadence
+  The `--heartbeats-per-runner-minute` help and the `heartbeatsPerRunnerMinute`
+  chart comment now say that a shipped runner renews each claim it holds once a
+  minute, so the recommended 1200 allows ten times that for about 120
+  concurrent claims per runner. They previously described a 3-second heartbeat
+  that no runner sends. No budget value or profile changes.
+
+
+- **cli:** `pipeline plan` previews the jobs an ordinary local run on the same checkout would plan
+  The preview's Plan now receives the git context that `sparkwing run` gives it: the checked-out branch, the commit
+  SHA, the default branch, the checkout's repository and the local trigger. A Plan that adds a job only on `main`
+  previously left that job out of the preview on `main`, even though the run on `main` executed it. On a detached HEAD
+  the branch is empty in both commands. Initial pipeline inspection, `pipeline show` and `run --help` still run without git context, as they do in a run.
+  A run that uses `--cache-from` or the machine's cache profile identifies the repository by its origin rather than
+  the checkout path, so a Plan that reads the repository can still differ from the preview in that case.
+
+
+- **store:** Find timed-out approval gates through the existing approvals index
+  On SQLite, the reaper starts with unresolved approval records and looks up each job by key. This avoids a scan
+  over the job history. Unresolved records left by cancelled jobs can still be examined.
+
+
+- **runner:** Run triggers can start while job slots are full
+  A full job pool leaves trigger claims eligible whenever an owner slot is available.
+
+
+- **store:** List runs without scanning the team's runs once per listed run
+  Each listed or read run looks up its newest retry. On SQLite that lookup walked every run of the team in
+  creation order, so a 51-run page of a 6,000-run store took several seconds. The lookup now searches the retry
+  index directly. No schema change.
+
+### Security
+
+- **controller (Breaking):** Cap invitation emails at 100 per inviting account per day
+  An account sends at most 100 invitation emails in any 24 hours, counted
+  across every team it has invited from, including teams it has since deleted
+  or left. Past the cap the invitation is still created and its link works,
+  but no email is sent: the response carries `email_sent: false` and an
+  `email_note` saying the account reached its 24-hour invitation email limit
+  and when it can send again, and the console shows that note. The API
+  reference now documents the invitation response. The 5-a-day limit for one recipient address is
+  unchanged. The schema baseline advances to version 42, which records a
+  digest of the inviting account in the invitation email log. See
+  [limits](docs/limits.md#invitation-limits) and the
+  [migration guide](docs/migrations/v0.81.0.md#upgrade-the-store-in-place-to-schema-baseline-42).
+
+
+- **controller:** Count an invitation as a sign-up admission only while the sign-up gate admits
+  A waitlisted account that accepts a team invitation still joins that team and
+  stays on the waitlist. The acceptance counts as an admission toward the
+  hourly and daily sign-up limits only while the deployment does not force the
+  waitlist, the operator's sign-up mode is open, fewer than 100 accounts are
+  admitted and the acceptance stays within those limits. An acceptance that
+  would cross a limit closes the gate and does not count. Only a counted acceptance increments `sparkwing_signups_total`
+  with reason `invitation`. See [sign-up gate](docs/auth.md#sign-up-gate).
+
+### Docs
+
+- **api:** The API version policy starts the twelve-month engine support window when live-mode Stripe is enabled, matching `VERSIONING.md`.
+- **deployment:** The `sparkwing-full` chart README now documents the warm-capacity reader role, its DSN Secret and placeholder ownership.
+
 ## [v0.80.0] - 2026-11-26
 
 ### Changed
