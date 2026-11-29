@@ -156,30 +156,59 @@ func signalSession(leader int, sig syscall.Signal) error {
 }
 
 func signalRecordedSession(leader int, sig syscall.Signal) (bool, error) {
-	sentLeader := false
 	if leader <= 1 || leader == syscall.Getpgrp() {
-		return sentLeader, fmt.Errorf("refusing unsafe process session %d", leader)
+		return false, fmt.Errorf("refusing unsafe process session %d", leader)
 	}
-	processes, err := processTable(true)
+	return signalSessionGroups(leader, sig, processTable, syscall.Kill)
+}
+
+func signalSessionGroups(leader int, sig syscall.Signal, list func(bool) ([]Info, error), kill func(int, syscall.Signal) error) (bool, error) {
+	processes, err := list(true)
 	if err != nil {
-		return sentLeader, err
+		return false, err
 	}
-	groups := map[int]bool{}
-	for _, process := range processes {
-		if process.Session == leader && process.Group > 1 {
-			groups[process.Group] = true
-		}
-	}
+	groups := liveSessionGroups(processes, leader)
+	var signalErr error
+	var denied []int
+	sentLeader := false
 	for group := range groups {
-		err := syscall.Kill(-group, sig)
-		if group == leader && err == nil {
-			sentLeader = true
-		}
-		if err != nil && !errors.Is(err, syscall.ESRCH) {
-			return sentLeader, err
+		err := kill(-group, sig)
+		switch {
+		case err == nil:
+			sentLeader = sentLeader || group == leader
+		case errors.Is(err, syscall.ESRCH):
+		case errors.Is(err, syscall.EPERM):
+			denied = append(denied, group)
+		default:
+			signalErr = errors.Join(signalErr, err)
 		}
 	}
-	return sentLeader, nil
+	if len(denied) == 0 {
+		return sentLeader, signalErr
+	}
+
+	// safety: an exited group can reject a signal while other groups remain live.
+	processes, err = list(true)
+	if err != nil {
+		return sentLeader, errors.Join(signalErr, syscall.EPERM, err)
+	}
+	live := liveSessionGroups(processes, leader)
+	for _, group := range denied {
+		if _, ok := live[group]; ok {
+			return sentLeader, errors.Join(signalErr, syscall.EPERM)
+		}
+	}
+	return sentLeader, signalErr
+}
+
+func liveSessionGroups(processes []Info, leader int) map[int]struct{} {
+	groups := make(map[int]struct{})
+	for _, process := range processes {
+		if process.Session == leader && process.Group > 1 && !process.Terminated() {
+			groups[process.Group] = struct{}{}
+		}
+	}
+	return groups
 }
 
 func sessionDescendantsEmpty(leader int) (bool, error) {

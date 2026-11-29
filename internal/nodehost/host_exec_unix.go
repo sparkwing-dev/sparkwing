@@ -54,6 +54,11 @@ func configureHostCommand(cmd *exec.Cmd) {
 func trackHostCommand(cmd *exec.Cmd, env []string) *commandSession {
 	c := &commandSession{pid: cmd.Process.Pid, release: func() {}}
 	identity, err := procgroup.CaptureSession(c.pid)
+	if errors.Is(err, syscall.ESRCH) {
+		if exited, ok := exitedHostCommandSession(cmd); ok {
+			identity, err = exited, nil
+		}
+	}
 	if err != nil {
 		c.captureErr = fmt.Errorf("capture SDK command session %d: %w", c.pid, err)
 		slog.Default().Debug("SDK command session not captured", "err", c.captureErr)
