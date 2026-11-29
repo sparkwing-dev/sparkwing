@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
 	"github.com/sparkwing-dev/sparkwing/sparkwing"
 	"github.com/sparkwing-dev/sparkwing/sparkwingtest"
 )
@@ -269,7 +270,14 @@ func cloneCheckout(t *testing.T) string {
 	gitRun(t, root, "clone", "--quiet", "--shared", "-c", "maintenance.auto=false", "-c", "gc.auto=0", root, repo)
 	tree := strings.TrimSpace(gitOutput(t, root, "write-tree"))
 	if tree != strings.TrimSpace(gitOutput(t, repo, "rev-parse", "HEAD^{tree}")) {
-		gitRun(t, repo, "read-tree", "--reset", "-u", tree)
+		patch := gitOutput(t, root, "diff", "--cached", "--binary", "--full-index", "--no-color",
+			"--no-renames", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "HEAD", "--")
+		cmd := testgit.Command("git", "apply", "--index", "--whitespace=nowarn")
+		cmd.Dir = repo
+		cmd.Stdin = strings.NewReader(patch)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("apply checkout index diff: %v\n%s", err, out)
+		}
 		gitCommitAll(t, repo, "checkout files")
 	}
 	if got := strings.TrimSpace(gitOutput(t, repo, "rev-parse", "HEAD^{tree}")); got != tree {
