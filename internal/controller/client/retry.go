@@ -69,6 +69,26 @@ func retryHeldRequest(ctx context.Context, request func() error) error {
 	}
 }
 
+func retryUndeliveredJobRequest(ctx context.Context, request func(context.Context) error) error {
+	for attempt := 0; ; attempt++ {
+		err := request(ctx)
+		var operation *net.OpError
+		if !errors.As(err, &operation) || operation.Op != "dial" ||
+			!strings.HasPrefix(operation.Net, "unix") || !RetryableTransportError(err) {
+			return err
+		}
+		if attempt == 0 {
+			// safety: callers without a deadline still yield after the recovery window.
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+		}
+		if err := waitFor(ctx, RetryBackoff(attempt, time.Second)); err != nil {
+			return context.Cause(ctx)
+		}
+	}
+}
+
 // RetryableClaimError identifies failures a long-running runner can recover
 // with a fresh claim, including temporary gateway and connection failures.
 func RetryableClaimError(err error) bool {
