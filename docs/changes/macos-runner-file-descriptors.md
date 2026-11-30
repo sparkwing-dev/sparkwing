@@ -1,5 +1,5 @@
 ### Fixed
 
-- macOS local runner jobs inherit a higher open-file limit from the runner's
-  launch agent. Test suites that open hundreds of files and sockets can run
-  without exhausting the default launchd limit.
+- **runner:** Raise the open-file limit for macOS local runner jobs
+  Jobs inherit a soft limit of 4,096 open files and sockets from the local
+  runner's launch agent.
