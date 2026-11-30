@@ -69,7 +69,6 @@ func retryHeldRequest(ctx context.Context, request func() error) error {
 	}
 }
 
-// retryUndeliveredJobRequest retries local dial failures within the caller's context.
 func retryUndeliveredJobRequest(ctx context.Context, request func(context.Context) error) error {
 	for attempt := 0; ; attempt++ {
 		err := request(ctx)
