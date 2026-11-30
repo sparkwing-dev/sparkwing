@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -149,7 +150,12 @@ func TestPrivateIdleRetiresRunnerAndLogsHome(t *testing.T) {
 			return &retiringRuntimeController{f, registry}, nil
 		}
 		var logs strings.Builder
-		r.cfg.Admission.Logf = func(format string, args ...any) { fmt.Fprintf(&logs, format+"\n", args...) }
+		var logMu sync.Mutex
+		r.cfg.Admission.Logf = func(format string, args ...any) {
+			logMu.Lock()
+			defer logMu.Unlock()
+			fmt.Fprintf(&logs, format+"\n", args...)
+		}
 		if _, err := NewLocalLifecycle(r, nil).EnsureStarted(t.Context(), LocalStartOptions{Home: f.home, Version: "v1"}); err != nil {
 			t.Fatal(err)
 		}
@@ -158,8 +164,11 @@ func TestPrivateIdleRetiresRunnerAndLogsHome(t *testing.T) {
 		if !registry.drained || !f.closed.Load() {
 			t.Fatal("idle exit did not retire runner before closing controller")
 		}
-		if !strings.Contains(logs.String(), "private controller idle exit: home="+f.home+" idle=20m0s") {
-			t.Fatalf("missing idle exit log: %s", logs.String())
+		logMu.Lock()
+		logged := logs.String()
+		logMu.Unlock()
+		if !strings.Contains(logged, "private controller idle exit: home="+f.home+" idle=20m0s") {
+			t.Fatalf("missing idle exit log: %s", logged)
 		}
 	})
 }
