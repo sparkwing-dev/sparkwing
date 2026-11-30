@@ -265,3 +265,15 @@ func TestLocalRunnerAgentWorkingDirectoryUsesStateHome(t *testing.T) {
 		t.Fatalf("missing state working directory %q:\n%s", want, body)
 	}
 }
+
+func TestLocalRunnerAgentRaisesItsFileDescriptorLimit(t *testing.T) {
+	host := runnerSupervisorHost(t)
+	body, err := localRunnerAgent(host, "instance", filepath.Join(host.SparkwingHome, "runner.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const limits = "<key>SoftResourceLimits</key><dict><key>NumberOfFiles</key><integer>4096</integer></dict>"
+	if !strings.Contains(body, limits) {
+		t.Fatalf("missing runner file descriptor limit:\n%s", body)
+	}
+}
