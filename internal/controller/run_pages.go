@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
@@ -62,8 +64,17 @@ func (s *Server) handleRunPage(w http.ResponseWriter, r *http.Request, a capabil
 func (s *Server) readRunPage(ctx context.Context, tenant *store.Tenant, a capability.Authorized, query controllerwire.RunQuery, cursor *runPageCursor) (controllerwire.RunPage, error) {
 	page := controllerwire.RunPage{Runs: []controllerwire.RunDetail{}}
 	engine := s.engineController
+	filter := store.RunFilter{
+		Since: runPageSQLTime(query.StartedAfter), StartedBefore: runPageSQLTime(query.StartedBefore),
+		FinishedAfter: runPageSQLTime(query.FinishedAfter), FinishedBefore: runPageSQLTime(query.FinishedBefore),
+	}
+	if status, exclude := strings.CutPrefix(query.Status, "!"); exclude {
+		filter.ExcludeStatuses = []string{status}
+	} else if status != "" {
+		filter.Statuses = []string{status}
+	}
 	for through := cursor.Through; through > query.AfterNumber; {
-		views, err := tenant.ListRunViews(ctx, query.AfterNumber, through, min(100, query.Limit-len(page.Runs)+1))
+		views, err := tenant.ListFilteredRunViews(ctx, query.AfterNumber, through, min(100, query.Limit-len(page.Runs)+1), filter)
 		if err != nil {
 			return controllerwire.RunPage{}, err
 		}
@@ -105,4 +116,12 @@ func (s *Server) readRunPage(ctx context.Context, tenant *store.Tenant, a capabi
 		}
 	}
 	return page, nil
+}
+
+// safety: SQL stores nanoseconds in an int64; wider RFC3339 bounds still use the exact Go comparison.
+func runPageSQLTime(at time.Time) time.Time {
+	if time.Unix(0, at.UnixNano()).Equal(at) {
+		return at
+	}
+	return time.Time{}
 }

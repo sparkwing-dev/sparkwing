@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
@@ -205,6 +206,11 @@ func readJobResultsTx(ctx context.Context, tx *storeTx, team Team, runID string)
 
 // ListRunViews reads a bounded tenant page in descending number order within exclusive lower and inclusive upper bounds.
 func (t *Tenant) ListRunViews(ctx context.Context, after, through int64, limit int) ([]RunView, error) {
+	return t.ListFilteredRunViews(ctx, after, through, limit, RunFilter{})
+}
+
+// ListFilteredRunViews applies persisted filters before reading run details.
+func (t *Tenant) ListFilteredRunViews(ctx context.Context, after, through int64, limit int, filter RunFilter) ([]RunView, error) {
 	if after < 0 || through < after || limit < 1 {
 		return nil, fmt.Errorf("run page requires ordered nonnegative bounds and a positive limit")
 	}
@@ -214,7 +220,13 @@ func (t *Tenant) ListRunViews(ctx context.Context, after, through int64, limit i
 	}
 	defer rollbackOrLog(tx)
 	tx.listing = true
-	rows, err := tx.queryContext(ctx, `SELECT id FROM runs WHERE team=? AND number>? AND number<=? ORDER BY number DESC LIMIT ?`, t.team, after, through, limit)
+	where, filterArgs, err := runFilterWhere(t.s.dialect, filter)
+	if err != nil {
+		return nil, err
+	}
+	query := `SELECT id FROM runs WHERE team=? AND number>? AND number<=?` + strings.Replace(where, " WHERE ", " AND ", 1) + ` ORDER BY number DESC LIMIT ?`
+	args := append([]any{t.team, after, through}, filterArgs...)
+	rows, err := tx.queryContext(ctx, query, append(args, limit)...)
 	if err != nil {
 		return nil, err
 	}
