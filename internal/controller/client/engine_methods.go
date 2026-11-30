@@ -70,7 +70,9 @@ func (c *engineClient) ReconcileJob(ctx context.Context, run, job string, input 
 	if !validSelector(job) {
 		return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid job selector"}
 	}
-	err := c.request(ctx, "POST", "/api/v1/runs/{run}/jobs/{job}/reconcile", "/api/v1/runs/"+url.PathEscape(run)+"/jobs/"+url.PathEscape(job)+"/reconcile", "", input, &result)
+	err := retryUndeliveredJobRequest(ctx, func(ctx context.Context) error {
+		return c.request(ctx, "POST", "/api/v1/runs/{run}/jobs/{job}/reconcile", "/api/v1/runs/"+url.PathEscape(run)+"/jobs/"+url.PathEscape(job)+"/reconcile", "", input, &result)
+	})
 	return result, err
 }
 

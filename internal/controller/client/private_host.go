@@ -221,7 +221,9 @@ func (c *LocalHostClient) TransitionNode(ctx context.Context, ref runspec.NodeRe
 		}
 		selected = &LocalHostClient{transport: transport, run: c.run}
 	}
-	err := selected.request(ctx, "POST", "/transition", string(ref.NodeID), body, &result)
+	err := retryUndeliveredJobRequest(ctx, func(ctx context.Context) error {
+		return selected.request(ctx, "POST", "/transition", string(ref.NodeID), body, &result)
+	})
 	return result, err
 }
 
