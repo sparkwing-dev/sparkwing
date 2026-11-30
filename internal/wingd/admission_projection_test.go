@@ -23,7 +23,7 @@ type blockedAdmissionProjection struct {
 
 func (*blockedAdmissionProjection) IsRunTerminal(wingwire.RunID) (bool, error) { return false, nil }
 
-func (s *blockedAdmissionProjection) RecordAdmissionEvent(ctx context.Context, _ string, kind string, _ map[string]any) error {
+func (s *blockedAdmissionProjection) RecordAdmissionEvent(ctx context.Context, _, kind string, _ map[string]any) error {
 	s.entered <- kind
 	select {
 	case <-s.release:
