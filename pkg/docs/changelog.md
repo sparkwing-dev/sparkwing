@@ -20,6 +20,19 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.82.2] - 2026-11-30
+
+### Changed
+
+- **scheduler:** Wake jobs waiting for another holder from the owner's
+  scheduling snapshot. This reduces controller traffic while jobs wait.
+
+### Fixed
+
+- **controller:** Retry undelivered local job requests after a Unix socket dial
+  failure. Active owners can resume job transitions and reconciliation after
+  the controller becomes reachable.
+
 ## [v0.82.1] - 2026-11-30
 
 ### Fixed
