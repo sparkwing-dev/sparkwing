@@ -50,6 +50,8 @@ type Daemon struct {
 
 	queueStateReads singleflight.Group
 
+	// Status reads take statusMu alone. Status field writers take mu before statusMu.
+	statusMu           sync.Mutex
 	mu                 sync.Mutex
 	admissionContext   context.Context
 	admissionStore     MachineAdmissionStore
@@ -291,7 +293,9 @@ func (d *Daemon) shutdownWithReason(reason string) {
 	d.shutdownOne.Do(func() {
 		d.recordJournal("shutdown", nil, map[string]any{"reason": reason})
 		d.mu.Lock()
+		d.statusMu.Lock()
 		d.shuttingDown = true
+		d.statusMu.Unlock()
 		d.mu.Unlock()
 		close(d.quit)
 		if !d.managedAPI {
@@ -568,7 +572,9 @@ func (d *Daemon) beginDrain() (int, error) {
 func (d *Daemon) markDraining() int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.statusMu.Lock()
 	d.draining = true
+	d.statusMu.Unlock()
 	return len(d.leaseRun)
 }
 

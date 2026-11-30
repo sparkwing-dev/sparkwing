@@ -399,15 +399,16 @@ func (r *localRuntime) Status(ctx context.Context) (LocalStatus, error) {
 
 func (r *localRuntime) statusLocked(session *localRuntimeSession) LocalStatus {
 	d := session.daemon
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	d.statusMu.Lock()
 	activity := d.localActivity
 	activity.DashboardConnections += d.dashboardConns
 	status := LocalStatus{
 		Running: session.ready && !d.shuttingDown && !d.draining, Stopping: d.shuttingDown || d.draining,
-		PID: os.Getpid(), Version: d.cfg.Version, Activity: activity, DashboardURL: session.logins.servingOrigin(),
+		PID: os.Getpid(), Version: d.cfg.Version, Activity: activity,
 		Runner: d.runnerState, RunnerError: d.runnerErr,
 	}
+	d.statusMu.Unlock()
+	status.DashboardURL = session.logins.servingOrigin()
 	if status.Runner == "" {
 		status.Runner = LocalRunnerStarting
 	}
@@ -440,10 +441,10 @@ func (r *localRuntime) Drain(ctx context.Context) error {
 	default:
 	}
 	ready := session.ready
+	r.mu.Unlock()
 	if ready {
 		session.daemon.markDraining()
 	}
-	r.mu.Unlock()
 	// safety: standalone owns the runner too; retire it while its controller still answers.
 	if ready && session.standalone {
 		if err := session.daemon.retireLocalRunner(ctx); err != nil {

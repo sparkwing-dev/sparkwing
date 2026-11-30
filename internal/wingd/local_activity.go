@@ -12,8 +12,10 @@ import (
 func (d *Daemon) dashboardConnection(delta int) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.statusMu.Lock()
 	d.dashboardConns += delta
 	d.idleSince = time.Now()
+	d.statusMu.Unlock()
 }
 
 func (d *Daemon) setLocalActivity(activity LocalActivity) error {
@@ -22,10 +24,12 @@ func (d *Daemon) setLocalActivity(activity LocalActivity) error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.statusMu.Lock()
 	if activity != (LocalActivity{}) || d.localActivity != activity {
 		d.idleSince = time.Now()
 	}
 	d.localActivity = activity
+	d.statusMu.Unlock()
 	return nil
 }
 
@@ -36,6 +40,8 @@ func (d *Daemon) reportLocalRunner(err error) {
 	if d.draining || d.shuttingDown {
 		return
 	}
+	d.statusMu.Lock()
+	defer d.statusMu.Unlock()
 	if err == nil {
 		d.runnerState, d.runnerErr = LocalRunnerRunning, nil
 		return
