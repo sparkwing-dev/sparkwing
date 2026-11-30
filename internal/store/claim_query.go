@@ -533,15 +533,9 @@ func claimTeamFactsTx(ctx context.Context, tx *storeTx, teams []claimTeamFacts, 
 	return nil
 }
 
-func (o *Operator) claimObserversTx(ctx context.Context, tx *storeTx, current claimFacts, teams []string) ([]claimFacts, error) {
-	policy, _ := claimPlacementFromContext(ctx)
-	horizon := policy.Liveness
-	if horizon <= 0 {
-		horizon = time.Minute
-	}
-	now := tx.now(ctx)
+func claimObserverLookup(since int64, prefix string, teams []string) (string, []any) {
 	query := `SELECT prefix,claim_observation_json FROM capabilities WHERE claim_observation_json IS NOT NULL AND last_used_at>=? AND prefix<>?`
-	args := []any{now.Add(-horizon).UnixNano(), current.Prefix}
+	args := []any{since, prefix}
 	scope := `subject_kind='service'`
 	if len(teams) > 0 {
 		scope = `team IN (` + strings.Repeat("?,", len(teams)-1) + `?) OR ` + scope
@@ -550,7 +544,18 @@ func (o *Operator) claimObserversTx(ctx context.Context, tx *storeTx, current cl
 	for _, team := range teams {
 		args = append(args, team)
 	}
-	rows, err := tx.queryContext(ctx, query+` ORDER BY prefix`, args...)
+	return query + ` ORDER BY prefix`, args
+}
+
+func (o *Operator) claimObserversTx(ctx context.Context, tx *storeTx, current claimFacts, teams []string) ([]claimFacts, error) {
+	policy, _ := claimPlacementFromContext(ctx)
+	horizon := policy.Liveness
+	if horizon <= 0 {
+		horizon = time.Minute
+	}
+	now := tx.now(ctx)
+	query, args := claimObserverLookup(now.Add(-horizon).UnixNano(), current.Prefix, teams)
+	rows, err := tx.queryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
