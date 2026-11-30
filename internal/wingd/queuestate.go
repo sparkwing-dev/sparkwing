@@ -499,12 +499,11 @@ func effectiveCapacity(ss admission.SemaphoreState) int {
 	return eff
 }
 
-func (d *Daemon) hostBlockingReasonLocked(c *conn) string {
+func (d *Daemon) hostBlockingReasonLocked(c *conn, snap admission.Snapshot) string {
 	res := c.resources
 	if res.Cores <= 0 && res.MemoryBytes <= 0 {
 		return ""
 	}
-	snap := d.ledger.Snapshot()
 	var usedMilli int64
 	var usedMem uint64
 	for _, ls := range snap.Leases {
