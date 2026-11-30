@@ -91,6 +91,9 @@ var schemaUpgrades = []schemaUpgrade{
 		`INSERT INTO limit_events (kind, digest, at) SELECT 'invitation_email_account', inviter, sent_at FROM invitation_email_log WHERE inviter <> ''`,
 		`DROP TABLE invitation_email_log`,
 	}, backfill: backfillTeamInvitationEventsTx},
+	{from: 44, release: "schema 44", digest: "50a203c84b6ea92553a672d9978970d4513360d914bc5e42459f531559c52d5e", statements: []string{
+		`CREATE INDEX IF NOT EXISTS idx_capabilities_recent_claim_observation ON capabilities(last_used_at) WHERE claim_observation_json IS NOT NULL`,
+	}},
 }
 
 // safety: in the upgrade transaction PostgreSQL blocks ledger writes during each build (about 2 s per million

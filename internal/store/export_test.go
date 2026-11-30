@@ -142,7 +142,7 @@ const (
 func schema43NeutralForTest(t testing.TB) string {
 	t.Helper()
 	neutral := schemaNeutral
-	for _, ddl := range []string{limitEventsTable, limitEventsIndex} {
+	for _, ddl := range []string{limitEventsTable, limitEventsIndex, "CREATE INDEX idx_capabilities_recent_claim_observation ON capabilities(last_used_at) WHERE claim_observation_json IS NOT NULL;\n\n"} {
 		if !strings.Contains(neutral, ddl) {
 			t.Fatalf("schema lacks %q", ddl)
 		}
@@ -221,7 +221,7 @@ func SeedInvitationEmailsForTest(t testing.TB, st *Store, accountID string, n in
 // RewindToSchema43ForTest returns a store to the schema 43 tables: the invitation email log in place of limit_events.
 func RewindToSchema43ForTest(t testing.TB, st *Store) {
 	t.Helper()
-	statements := []string{`DROP TABLE limit_events`, strings.TrimSuffix(schema43InvitationEmailLog, ";\n\n")}
+	statements := []string{`DROP INDEX idx_capabilities_recent_claim_observation`, `DROP TABLE limit_events`, strings.TrimSuffix(schema43InvitationEmailLog, ";\n\n")}
 	statements = append(statements, strings.Split(strings.TrimSuffix(schema43InvitationEmailIndexes, ";\n\n"), ";\n\n")...)
 	for _, statement := range statements {
 		translated, err := translateSchema(statement, st.dialect)

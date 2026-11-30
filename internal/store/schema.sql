@@ -1767,6 +1767,8 @@ CREATE INDEX idx_capabilities_parent ON capabilities(parent_kind,parent_id);
 
 CREATE INDEX idx_capabilities_team_expiry ON capabilities(team,expires_at);
 
+CREATE INDEX idx_capabilities_recent_claim_observation ON capabilities(last_used_at) WHERE claim_observation_json IS NOT NULL;
+
 CREATE INDEX idx_capabilities_binding ON capabilities(team,bind_run,bind_node,bind_generation);
 
 CREATE INDEX idx_run_effects_due ON run_effects(team,next_at) WHERE delivered_rev < desired_rev;
