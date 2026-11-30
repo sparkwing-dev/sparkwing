@@ -26,7 +26,6 @@ type stateSubscription struct {
 // stateFollower catches up from persistence after subscribing, closing the race
 // between an owner's last snapshot and its wait. Subscribe must be armed before
 // returning; its context bounds setup and remains live until Close.
-// Assign Wait to OwnerHost.Wait and WaitNode to OwnerHost.WaitNode.
 type stateFollower struct {
 	Store     stateReader
 	Subscribe func(context.Context, string) (stateSubscription, error)

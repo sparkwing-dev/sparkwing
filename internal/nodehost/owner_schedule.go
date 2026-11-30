@@ -31,13 +31,14 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 	ctx, cancel := context.WithCancelCause(parent)
 	var workers sync.WaitGroup
 	defer func() { cancel(context.Canceled); workers.Wait() }()
+	holders := ownerJobChanges{changed: make(chan struct{})}
 	completed := make(chan ownerExecution)
 	var slots chan struct{}
 	if limit := spec.Resolved.Settings.Options.Workers.Value; limit > 0 {
 		slots = make(chan struct{}, limit)
 	}
 	execute := func(ctx context.Context, request store.ReconcileRequest, cores float64, leftReady <-chan struct{}) error {
-		return h.execute(ctx, input, accepted, entry, request, localTurn{cores: cores, leftReady: leftReady, slot: &workerSlot{slots: slots}})
+		return h.execute(ctx, input, accepted, entry, request, localTurn{cores: cores, leftReady: leftReady, wait: holders.wait, slot: &workerSlot{slots: slots}})
 	}
 	active := map[string]context.CancelCauseFunc{}
 	releasing := map[string]*atomic.Bool{}
@@ -110,6 +111,7 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 		if snapshot.Run.ID != input.RunID {
 			return RunCompletion{}, errors.New("scheduling changed the run identity")
 		}
+		holders.observe(snapshot.Nodes)
 		for _, row := range snapshot.Nodes {
 			stop := active[string(row.Ref.NodeID)]
 			if stop != nil && releasing[string(row.Ref.NodeID)] != nil && releasing[string(row.Ref.NodeID)].Load() && row.Status == runstate.StatusDone {
@@ -187,7 +189,7 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 				releasing[action.NodeID] = releasePending
 				leftReady := awaitLocal(row)
 				launch(action.NodeID, func(ctx context.Context) error {
-					return h.release(ctx, input, accepted, entry, snapshot.Run, row, action.Kind, func(ctx context.Context, request store.ReconcileRequest) error {
+					return h.release(ctx, input, accepted, entry, snapshot.Run, row, action.Kind, holders.wait, func(ctx context.Context, request store.ReconcileRequest) error {
 						releasePending.Store(false)
 						return execute(ctx, request, row.Execution.Cores, leftReady)
 					})
@@ -294,7 +296,7 @@ func (h *OwnerHost) apply(ctx context.Context, input RunInput, accepted Accepted
 	return err
 }
 
-func (h *OwnerHost) release(ctx context.Context, input RunInput, accepted AcceptedRun, entry *source.Entry, run store.RunRow, row runstate.NodeRow, kind store.DecisionKind, next func(context.Context, store.ReconcileRequest) error) error {
+func (h *OwnerHost) release(ctx context.Context, input RunInput, accepted AcceptedRun, entry *source.Entry, run store.RunRow, row runstate.NodeRow, kind store.DecisionKind, wait WaitNodeChange, next func(context.Context, store.ReconcileRequest) error) error {
 	if h.DebugPolicy == nil || h.SkipPolicy == nil {
 		return errors.New("run host requires owner layer policies before dispatch")
 	}
@@ -321,7 +323,7 @@ func (h *OwnerHost) release(ctx context.Context, input RunInput, accepted Accept
 			probe := request
 			probe.Policy, probe.MaterializeOnly = runstate.SourceManualRetry, true
 			probe.Source = &runstate.MaterializeSource{Kind: runstate.SourceManualRetry, Result: &selected}
-			reused, err := followReconciliation(ctx, h.Store, probe, h.WaitNode)
+			reused, err := followReconciliation(ctx, h.Store, probe, wait)
 			if err != nil {
 				return err
 			}
@@ -385,6 +387,7 @@ func (h *OwnerHost) release(ctx context.Context, input RunInput, accepted Accept
 }
 
 type localTurn struct {
+	wait      WaitNodeChange
 	cores     float64
 	leftReady <-chan struct{}
 	slot      *workerSlot
@@ -451,7 +454,7 @@ func (h *OwnerHost) execute(ctx context.Context, run RunInput, accepted Accepted
 	}
 	defer turn.slot.give()
 
-	result, err := followReconciliation(ctx, h.Store, request, turn.slot.whileFollowing(h.WaitNode))
+	result, err := followReconciliation(ctx, h.Store, request, turn.slot.whileFollowing(turn.wait))
 	if err != nil {
 		// safety: completion or cancellation can commit while reconciliation is in flight.
 		snapshot, readErr := h.Store.ReadSnapshot(ctx, run.RunID)
