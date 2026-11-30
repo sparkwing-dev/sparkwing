@@ -1,0 +1,41 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+)
+
+// LiveRunIDs returns the requested runs that can still admit work for this tenant.
+func (t *Tenant) LiveRunIDs(ctx context.Context, ids []string) (map[string]bool, error) {
+	live := make(map[string]bool, len(ids))
+	for batch := range slices.Chunk(ids, 128) {
+		if err := t.collectLiveRunIDs(ctx, batch, live); err != nil {
+			return nil, err
+		}
+	}
+	return live, nil
+}
+
+func (t *Tenant) collectLiveRunIDs(ctx context.Context, ids []string, live map[string]bool) (err error) {
+	args := make([]any, 1, len(ids)+1)
+	args[0] = t.team
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	rows, err := t.s.query(ctx, `SELECT id FROM runs WHERE team=? AND finished_at IS NULL
+ AND cancel_requested_at IS NULL AND id IN (`+strings.Repeat("?,", len(ids)-1)+`?)`, args...)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		live[id] = true
+	}
+	return rows.Err()
+}

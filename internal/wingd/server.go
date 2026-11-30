@@ -213,6 +213,9 @@ func (d *Daemon) runElected(ctx context.Context) error {
 		d.recordJournal("shutdown", nil, map[string]any{"reason": "ledger initialization failed", "error": err.Error()})
 		return err
 	}
+	if err := d.sweepLocalRunPriorities(ctx); err != nil {
+		d.cfg.logf("reconcile run priorities: %v", err)
+	}
 	startSnapshot := d.ledger.Snapshot()
 	d.recordJournal("start", nil, map[string]any{"version": d.cfg.Version, "build_identity": wingwire.BuildIdentity, "restored_leases": len(startSnapshot.Leases), "restored_waiters": len(startSnapshot.Waiters), "budget": journalBudget(d.cfg.Budget), "policy": journalPolicy(d.cfg.admissionPolicy())})
 	d.setupEnforcement()

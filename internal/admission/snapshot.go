@@ -20,7 +20,8 @@ type Snapshot struct {
 	Semaphores          []SemaphoreState `json:"semaphores,omitempty"`
 	Waiters             []WaiterState    `json:"waiters,omitempty"`
 	// PriorityOverrides retains operator ranking for participants submitted after restore.
-	PriorityOverrides map[string]int `json:"priority_overrides,omitempty"`
+	PriorityOverrides     map[string]int `json:"priority_overrides,omitempty"`
+	RetainedRunPriorities []string       `json:"retained_run_priorities,omitempty"`
 }
 
 type LeaseState struct {
@@ -109,6 +110,10 @@ func (l *Ledger) Snapshot() Snapshot {
 			snap.PriorityOverrides[runID] = p
 		}
 	}
+	for id := range l.retainedPriorities {
+		snap.RetainedRunPriorities = append(snap.RetainedRunPriorities, id)
+	}
+	sort.Strings(snap.RetainedRunPriorities)
 	for _, id := range l.sortedLeaseIDs() {
 		le := l.leases[id]
 		members := make([]string, 0, len(le.members))
@@ -231,6 +236,15 @@ func Restore(snap Snapshot, tokenGen func() string) (*Ledger, error) {
 			return nil, fmt.Errorf("%w: priority override with an empty run id", errInvalidSnapshot)
 		}
 		l.priorityOverrides[runID] = p
+	}
+	if len(snap.RetainedRunPriorities) > 0 {
+		l.retainedPriorities = make(map[string]bool, len(snap.RetainedRunPriorities))
+	}
+	for _, id := range snap.RetainedRunPriorities {
+		if _, ok := l.priorityOverrides[id]; !ok {
+			return nil, fmt.Errorf("%w: retained run has no priority override", errInvalidSnapshot)
+		}
+		l.retainedPriorities[id] = true
 	}
 	for _, ls := range snap.Leases {
 		if err := l.restoreLease(ls); err != nil {
