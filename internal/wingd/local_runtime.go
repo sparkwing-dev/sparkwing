@@ -175,6 +175,7 @@ func (r *localRuntime) serve(ctx context.Context, session *localRuntimeSession, 
 	d := session.daemon
 	// safety: hosts release admission through api.sock while their workers join.
 	d.managedAPI = true
+	defer d.startAdmissionProjection(ctx)()
 	apiCtx, stopAPI := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopAPI()
 	var workers sync.WaitGroup

@@ -50,6 +50,9 @@ type Daemon struct {
 
 	queueStateReads singleflight.Group
 
+	admissionProjection chan admissionRunEvent
+	admissionRunEvents  []admissionRunEvent
+
 	mu                 sync.Mutex
 	admissionContext   context.Context
 	admissionStore     MachineAdmissionStore
@@ -202,6 +205,9 @@ func (d *Daemon) runElected(ctx context.Context) error {
 	d.incarnation = incarnation
 	d.journal = journal.NewWriter(d.layout.dir, incarnation, d.cfg.Logf)
 	defer d.journal.Close()
+	if !d.managedAPI {
+		defer d.startAdmissionProjection(ctx)()
+	}
 	defer func() {
 		if !d.managedAPI {
 			d.removeSockets()
