@@ -1,0 +1,36 @@
+name: Local stop qualification
+
+on:
+  push:
+    branches: [test/local-stop-child-qualification]
+
+permissions:
+  contents: read
+
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOWORK: auto
+      GOMAXPROCS: "2"
+      SPARKWING_TEST_USER_MANAGER: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - name: Start the isolated runner user manager
+        run: |
+          set -euo pipefail
+          user_id="$(id -u)"
+          sudo loginctl enable-linger "$(id -un)"
+          sudo systemctl start "user@$user_id.service"
+          export XDG_RUNTIME_DIR="/run/user/$user_id"
+          systemctl --user show-environment >/dev/null
+          printf 'XDG_RUNTIME_DIR=%s\n' "$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
+      - name: Exercise graceful stop with an awaited child
+        run: go test -count=1 -p 1 -timeout 14m -v ./cmd/sparkwing -run '^TestStoppingLastLocalRunnerFinishesAwaitedChild$'

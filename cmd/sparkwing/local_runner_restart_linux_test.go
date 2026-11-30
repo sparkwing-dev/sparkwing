@@ -36,15 +36,20 @@ import (
 
 func TestDetachedLocalRunnerSurvivesControllerRestartAndRollsBuild(t *testing.T) {
 	testmanager.Require(t)
-	testDetachedLocalRunnerRestart(t, false)
+	testDetachedLocalRunnerRestart(t, false, false)
 }
 
 func TestDrainingLocalOwnerAwaitsChildWhileSuccessorRunsDependencies(t *testing.T) {
 	testmanager.Require(t)
-	testDetachedLocalRunnerRestart(t, true)
+	testDetachedLocalRunnerRestart(t, true, false)
 }
 
-func testDetachedLocalRunnerRestart(t *testing.T, childOwner bool) {
+func TestStoppingLastLocalRunnerFinishesAwaitedChild(t *testing.T) {
+	testmanager.Require(t)
+	testDetachedLocalRunnerRestart(t, true, true)
+}
+
+func testDetachedLocalRunnerRestart(t *testing.T, childOwner, stopLast bool) {
 	_, bootErr := os.Stat("/run/systemd/system")
 	if bootErr != nil && !errors.Is(bootErr, os.ErrNotExist) {
 		t.Fatal(bootErr)
@@ -111,6 +116,9 @@ func testDetachedLocalRunnerRestart(t *testing.T, childOwner bool) {
 	defer func() {
 		if marker != "" {
 			_ = os.WriteFile(marker+".release", nil, 0o600)
+			if stopLast {
+				_ = os.WriteFile(marker+".submit-child", nil, 0o600)
+			}
 		}
 		for _, instance := range instances {
 			alive, err := wingd.LocalRunnerProcessAlive(instance)
@@ -227,9 +235,55 @@ func testDetachedLocalRunnerRestart(t *testing.T, childOwner bool) {
 	}
 	var connection client.EngineOptions
 	if childOwner {
-		run, marker, connection = startAwaitingLocalOwner(t, ctx, home, cli)
+		run, marker, connection = startAwaitingLocalOwner(t, ctx, home, cli, stopLast)
 	} else {
 		run, marker, connection = startHeldRunnerSchedule(t, ctx, home)
+	}
+	if stopLast {
+		awaitLocalRunnerCondition(t, ctx, func() bool {
+			_, err := os.Stat(marker + ".parent-ready")
+			return err == nil
+		})
+		stopped := make(chan error, 1)
+		go func() {
+			stopped <- wingdclient.Stop(ctx, wingdclient.Options{Home: home, RetireRunner: true})
+		}()
+		awaitLocalRunnerCondition(t, ctx, func() bool {
+			_, err := registry.Active(ctx)
+			return err != nil && strings.Contains(err.Error(), "controller is stopping")
+		})
+		for _, path := range []string{marker + ".release", marker + ".submit-child"} {
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		childDeadline, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		if err := pollLocalRunner(childDeadline, func() bool {
+			output, err := os.ReadFile(marker + ".await")
+			return err == nil && string(output) == "from-child"
+		}); err != nil {
+			instance, readErr := registry.Read(ctx, first.ID)
+			controllerClient, clientErr := client.NewEngineClient(connection)
+			if clientErr != nil {
+				t.Fatal(clientErr)
+			}
+			children, listErr := controllerClient.ListRuns(ctx, controllerwire.RunQuery{ParentRunID: run, Limit: 10})
+			t.Fatalf("held parent never received the child result during stop: runner=%s read=%v children=%+v list=%v wait=%v", instance.State, readErr, children.Runs, listErr, err)
+		}
+		select {
+		case err := <-stopped:
+			if err != nil {
+				t.Logf("stop acknowledgement while finishing the parent: %v", err)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		awaitLocalRunnerCondition(t, ctx, func() bool {
+			alive, err := wingd.LocalRunnerProcessAlive(first)
+			return err == nil && !alive
+		})
+		return
 	}
 	var jobPID int
 	awaitLocalRunnerCondition(t, ctx, func() bool {
@@ -599,7 +653,7 @@ func main(){sw.Register("CI",func()sw.Pipeline[sw.NoInputs]{return pipeline{}});
 	return launched.RunID, marker, options
 }
 
-func startAwaitingLocalOwner(t *testing.T, ctx context.Context, home, binary string) (string, string, client.EngineOptions) {
+func startAwaitingLocalOwner(t *testing.T, ctx context.Context, home, binary string, holdSubmission bool) (string, string, client.EngineOptions) {
 	t.Helper()
 	repo := initSnapshotRepo(t)
 	directory := filepath.Join(repo, ".sparkwing")
@@ -621,6 +675,9 @@ type parent struct{sw.Base}
 func(parent) Plan(_ context.Context,p *sw.Plan,_ sw.NoInputs,_ sw.RunContext)error{
  awaited:=sw.Job(p,"await",func(ctx context.Context)error{
   budget,err:=time.ParseDuration(os.Getenv("HOLD_AWAIT_TIMEOUT"));if err!=nil{return err}
+  if os.Getenv("HOLD_CHILD_SUBMISSION")=="true" {
+   if _,err:=sw.Bash(ctx,"touch \"$HOLD_MARKER.parent-ready\"; while [ ! -f \"$HOLD_MARKER.submit-child\" ]; do sleep 0.02; done").Run();err!=nil{return err}
+  }
   got,err:=sw.RunAndAwait[out,sw.NoInputs](ctx,"child","held",sw.WithFreshTimeout(budget));if err!=nil{return err};return os.WriteFile(os.Getenv("HOLD_MARKER")+".await",[]byte(got.Value),0600)
  }).StartsChildren("child").Cores(0.25)
  sw.Job(p,"after",func(ctx context.Context)error{
@@ -639,7 +696,7 @@ func main(){sw.Register("CI",func()sw.Pipeline[sw.NoInputs]{return parent{}});sw
 		t.Fatal("the awaiting owner needs the test's deadline")
 	}
 	await := "HOLD_AWAIT_TIMEOUT=" + time.Until(deadline).Round(time.Second).String()
-	command := procenv.ControlCommandContext(ctx, append(os.Environ(), "HOLD_MARKER="+marker, await), binary, "run", "ci", "--detach", "--no-update", "-o", "json")
+	command := procenv.ControlCommandContext(ctx, append(os.Environ(), "HOLD_MARKER="+marker, await, "HOLD_CHILD_SUBMISSION="+strconv.FormatBool(holdSubmission)), binary, "run", "ci", "--detach", "--no-update", "-o", "json")
 	command.Dir = repo
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
