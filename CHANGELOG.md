@@ -20,6 +20,12 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.82.0] - 2026-11-30
+
+### Fixed
+
+- **sdk:** Preserve macOS SDK command cleanup when the command exits early
+
 ## [v0.81.0] - 2026-11-29
 
 ### Changed
