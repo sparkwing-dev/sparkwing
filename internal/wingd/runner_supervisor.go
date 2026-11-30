@@ -326,6 +326,7 @@ func localRunnerAgent(host crontimer.Host, id, log string) (string, error) {
 		body = fmt.Appendf(body, "<key>%s</key><string>%s</string>\n", unitfile.XMLText(key), unitfile.XMLText(value))
 	}
 	body = append(body, "</dict>\n<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><false/>\n"...)
+	body = append(body, "<key>SoftResourceLimits</key><dict><key>NumberOfFiles</key><integer>4096</integer></dict>\n"...)
 	body = fmt.Appendf(body, "<key>WorkingDirectory</key><string>%s</string>\n", unitfile.XMLText(host.SparkwingHome))
 	// safety: launchd's default exit timeout would kill work while the runner drains.
 	body = append(body, "<key>ExitTimeOut</key><integer>0</integer>\n"...)
