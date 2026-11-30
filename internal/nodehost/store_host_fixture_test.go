@@ -222,7 +222,7 @@ func newStoreOwnerIntakeFixture(t *testing.T, database *store.Store, intake stor
 		return ownerLayerResult{}, nil
 	})
 	follower := stateFollower{Store: f.State, Subscribe: f.State.subscribe}
-	f.Host.Wait, f.Host.WaitNode = follower.wait, follower.waitNode
+	f.Host.Wait = follower.wait
 	f.Host.Delegator = database.AsOperator()
 	return f
 }

@@ -92,11 +92,17 @@ func (h *changeFanout) notify() {
 type handoffReconciler struct {
 	*ownerFixture
 	requeued *atomic.Bool
+	reads    *atomic.Int64
+}
+
+func (s handoffReconciler) ReadNode(ctx context.Context, ref runspec.NodeRef) (runstate.NodeRow, error) {
+	s.reads.Add(1)
+	return s.ownerFixture.ReadNode(ctx, ref)
 }
 
 func (s handoffReconciler) ReconcileNode(ctx context.Context, request store.ReconcileRequest) (runstate.ReconciledNode, error) {
 	if request.Ref.NodeID == "followed" && !s.requeued.Load() {
-		row, err := s.ReadNode(ctx, request.Ref)
+		row, err := s.ownerFixture.ReadNode(ctx, request.Ref)
 		return runstate.ReconciledNode{Kind: runstate.WaitHolder, Node: row}, err
 	}
 	return s.ownerFixture.ReconcileNode(ctx, request)
@@ -113,7 +119,9 @@ func TestOwnerHostFollowingAnotherHolderLeavesTheWorkerSlotToASibling(t *testing
 			{Ref: runspec.NodeRef{RunID: "run", NodeID: "sibling"}, Spec: marshalEventFixture(t, nodewire.JobSpec{ID: "sibling"}), Status: runstate.StatusPending, SpecHash: "job"},
 		}
 		requeued := &atomic.Bool{}
-		host.Store = handoffReconciler{ownerFixture: state, requeued: requeued}
+		var reads atomic.Int64
+		reconciler := handoffReconciler{ownerFixture: state, requeued: requeued, reads: &reads}
+		host.Store = reconciler
 		host.Decide = func(graph store.ScheduleSnapshot) store.ScheduleDecision {
 			decision := store.Decide(graph)
 			decision.Nodes = slices.DeleteFunc(decision.Nodes, func(node store.NodeDecision) bool { return node.Kind == store.DecisionReady })
@@ -121,8 +129,8 @@ func TestOwnerHostFollowingAnotherHolderLeavesTheWorkerSlotToASibling(t *testing
 		}
 		host.Local = func(runstate.NodeRow) bool { return true }
 		fanout := &changeFanout{subscribers: map[chan struct{}]bool{}}
-		follower := stateFollower{Store: state, Subscribe: fanout.subscribe}
-		host.Wait, host.WaitNode = follower.wait, follower.waitNode
+		follower := stateFollower{Store: reconciler, Subscribe: fanout.subscribe}
+		host.Wait = follower.wait
 		forwarding, stopForwarding := context.WithCancel(t.Context())
 		defer stopForwarding()
 		go func() {
@@ -186,6 +194,9 @@ func TestOwnerHostFollowingAnotherHolderLeavesTheWorkerSlotToASibling(t *testing
 		}
 		if want := []string{"sibling started", "sibling finished", "followed started", "followed finished"}; !slices.Equal(order, want) {
 			t.Fatalf("order %v, want %v", order, want)
+		}
+		if got := reads.Load(); got != 0 {
+			t.Fatalf("owner recovery used %d separate holder reads, want zero", got)
 		}
 	})
 }

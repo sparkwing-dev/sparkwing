@@ -100,7 +100,7 @@ func NewNativeHost(config NativeHostConfig) (*OwnerHost, *ClaimedNodeHost, *Owne
 		return nil, nil, nil, err
 	}
 	planner := SDKPlanner{Log: config.PlanningLog, Masks: config.Masks, Start: processes.startPlanning, EnsureEngine: config.Source.Engines.Ensure, Masker: config.Masks.masker}
-	owner := OwnerHost{Renew: config.Owner.Renew, Acquire: config.Owner.Acquire, Prepare: config.Owner.Prepare, Project: config.Owner.Project, Decide: config.Owner.Decide, Wait: config.Owner.Wait, WaitNode: config.Owner.WaitNode, Debug: config.Owner.Debug, Local: config.Owner.Local, AdoptClaim: config.Owner.AdoptClaim, Delegator: config.Owner.Delegator, ExpansionActor: config.Owner.ExpansionActor, Expand: config.Owner.Expand}
+	owner := OwnerHost{Renew: config.Owner.Renew, Acquire: config.Owner.Acquire, Prepare: config.Owner.Prepare, Project: config.Owner.Project, Decide: config.Owner.Decide, Wait: config.Owner.Wait, Debug: config.Owner.Debug, Local: config.Owner.Local, AdoptClaim: config.Owner.AdoptClaim, Delegator: config.Owner.Delegator, ExpansionActor: config.Owner.ExpansionActor, Expand: config.Owner.Expand}
 	owner.Store, owner.Lease, owner.Source = config.Store, config.Lease, config.Source
 	owner.Computing = processes.Computing
 	owner.Snapshots, owner.Masks, owner.Masker = config.Snapshots, config.Masks, config.Masks.masker
@@ -147,7 +147,6 @@ type OwnerOperations struct {
 	Project        func(store.RunSnapshot) (store.ScheduleSnapshot, error)
 	Decide         func(store.ScheduleSnapshot) store.ScheduleDecision
 	Wait           func(context.Context, store.RunSnapshot) error
-	WaitNode       WaitNodeChange
 	Debug          DebugBoundaryWaiter
 	Local          func(runstate.NodeRow) bool
 	AdoptClaim     func(context.Context, runstate.ReconciledNode) error

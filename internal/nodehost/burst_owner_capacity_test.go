@@ -184,7 +184,8 @@ func (b *burstOwner) ref(node string) runspec.NodeRef {
 }
 
 func (b *burstOwner) execute(ctx context.Context, node string, leftReady <-chan struct{}) error {
-	return b.f.Host.execute(ctx, b.f.Input, b.f.Accepted, b.entry, store.ReconcileRequest{Ref: b.ref(node), Actor: b.f.Actor, Policy: runstate.SourceNone}, localTurn{cores: 1, leftReady: leftReady})
+	follower := stateFollower{Store: b.f.State, Subscribe: b.f.State.subscribe}
+	return b.f.Host.execute(ctx, b.f.Input, b.f.Accepted, b.entry, store.ReconcileRequest{Ref: b.ref(node), Actor: b.f.Actor, Policy: runstate.SourceNone}, localTurn{cores: 1, leftReady: leftReady, wait: follower.waitNode})
 }
 
 func (b *burstOwner) awards(t *testing.T, node string) int {

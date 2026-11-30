@@ -381,7 +381,7 @@ func newOwnerFixture(t *testing.T, resumed bool) (*ownerFixture, OwnerHost, RunI
 	follower := stateFollower{Store: f, Subscribe: func(context.Context, string) (stateSubscription, error) {
 		return stateSubscription{Changed: f.changed, Close: func() error { return nil }}, nil
 	}}
-	h.Wait, h.WaitNode = follower.wait, follower.waitNode
+	h.Wait = follower.wait
 	if resumed {
 		spec := runspec.Spec{Request: f.snapshot.Run.Request, Hash: "spec", PlanHash: runspec.Hash(strings.Repeat("a", 64)), Resolved: runspec.Resolved{Engine: selected.Identity, SecretRegistration: runspec.SecretRegistration{Version: 1}}}
 		f.snapshot.Run.Spec, f.snapshot.Run.PlanHash, f.snapshot.Run.Plan = &spec, strings.Repeat("a", 64), json.RawMessage(`{"jobs":[]}`)

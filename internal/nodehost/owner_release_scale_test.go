@@ -34,7 +34,7 @@ func TestOwnerReleaseDoesNotReadThePlanAgainForEachJob(t *testing.T) {
 		fixture.snapshot.Nodes = append(fixture.snapshot.Nodes, row)
 	}
 	for _, row := range fixture.snapshot.Nodes {
-		if err := host.release(t.Context(), input, *input.Accepted, &source.Entry{}, fixture.snapshot.Run, row, store.DecisionReady, func(context.Context, store.ReconcileRequest) error {
+		if err := host.release(t.Context(), input, *input.Accepted, &source.Entry{}, fixture.snapshot.Run, row, store.DecisionReady, nil, func(context.Context, store.ReconcileRequest) error {
 			t.Fatal("remote release entered executor")
 			return nil
 		}); err != nil {

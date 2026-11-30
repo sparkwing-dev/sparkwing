@@ -75,7 +75,6 @@ type OwnerHost struct {
 	Project     func(store.RunSnapshot) (store.ScheduleSnapshot, error)
 	Decide      func(store.ScheduleSnapshot) store.ScheduleDecision
 	Wait        func(context.Context, store.RunSnapshot) error
-	WaitNode    WaitNodeChange
 	Debug       DebugBoundaryWaiter
 	DebugPolicy OwnerPolicy
 	SkipPolicy  OwnerPolicy

@@ -28,7 +28,7 @@ func setTestExecutor(d *ExecutorDependencies, f func(context.Context, testPolicy
 }
 
 func ownerOperationsFixture(h OwnerHost) OwnerOperations {
-	return OwnerOperations{Renew: h.Renew, Acquire: h.Acquire, Prepare: h.Prepare, Project: h.Project, Decide: h.Decide, Wait: h.Wait, WaitNode: h.WaitNode, Debug: h.Debug, Local: h.Local, AdoptClaim: h.AdoptClaim, Delegator: h.Delegator, ExpansionActor: h.ExpansionActor, Expand: h.Expand}
+	return OwnerOperations{Renew: h.Renew, Acquire: h.Acquire, Prepare: h.Prepare, Project: h.Project, Decide: h.Decide, Wait: h.Wait, Debug: h.Debug, Local: h.Local, AdoptClaim: h.AdoptClaim, Delegator: h.Delegator, ExpansionActor: h.ExpansionActor, Expand: h.Expand}
 }
 
 func executionOperationsFixture(h ExecutorDependencies) ExecutionOperations {
