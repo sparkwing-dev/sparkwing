@@ -376,6 +376,12 @@ func IsRetryableErr(err error) bool {
 	return isBusyErr(err) || errors.Is(err, context.DeadlineExceeded)
 }
 
+// IsDiskFull reports whether SQLite rejected an operation for lack of space.
+func IsDiskFull(err error) bool {
+	var failure *sqlite.Error
+	return errors.As(err, &failure) && failure.Code()&0xff == sqlite3.SQLITE_FULL
+}
+
 // safety: the conflict is read from the drivers' typed codes, never from the message, because a message can quote a
 // stored value, and a value that mentions SQLITE_BUSY must not turn a failed read into a retry.
 func isBusyErr(err error) bool {
