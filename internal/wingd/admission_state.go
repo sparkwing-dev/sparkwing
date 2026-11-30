@@ -21,6 +21,7 @@ type MachineAdmissionStore interface {
 const (
 	maxTerminalAdmissionTickets = 256
 	terminalAdmissionRetention  = time.Minute
+	queueEventRefreshInterval   = 10 * time.Second
 )
 
 type admissionTicket struct {
@@ -37,6 +38,8 @@ type admissionTicket struct {
 	LeaseID          admission.LeaseID      `json:"lease_id,omitempty"`
 	Active           bool                   `json:"active"`
 	participant      *conn
+	lastQueueEvent   wingwire.Queued
+	lastQueueEventAt time.Time
 }
 
 type durableAdmission struct {
@@ -140,8 +143,14 @@ func (d *Daemon) captureAdmissionDeliveriesLocked(deliveries []delivery) {
 			if ticket.Result.State == "cancelled" || ticket.Result.State == "evicted" {
 				continue
 			}
-			if prior := ticket.Result.Queued; prior != nil && *prior != *msg {
+			now := d.now()
+			if ticket.Result.Queued == nil {
+				ticket.lastQueueEventAt = now
+				ticket.lastQueueEvent = *msg
+			} else if ticket.lastQueueEventAt.IsZero() || (*msg != ticket.lastQueueEvent && now.Sub(ticket.lastQueueEventAt) >= queueEventRefreshInterval) {
 				d.recordJournal("queued", dl.c, map[string]any{"position": msg.Position, "key": msg.Key, "blocking_reason": msg.BlockingReason})
+				ticket.lastQueueEventAt = now
+				ticket.lastQueueEvent = *msg
 			}
 			ticket.Result.State = "queued"
 			ticket.Result.Queued = msg
