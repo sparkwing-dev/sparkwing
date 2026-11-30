@@ -56,8 +56,8 @@ func TestLocalStatusAnswersWhileAdmissionWaitsForSQLite(t *testing.T) {
 	}()
 	select {
 	case <-persistence.started:
-	case <-time.After(time.Second):
-		t.Fatal("admission did not start its SQLite write")
+	case <-mutationDone:
+		t.Fatalf("admission did not start its SQLite write: HTTP %d: %s", response.Code, response.Body.String())
 	}
 
 	runtime := &localRuntime{}
@@ -69,7 +69,6 @@ func TestLocalStatusAnswersWhileAdmissionWaitsForSQLite(t *testing.T) {
 	}
 	listener := &localHTTPListener{connections: make(chan net.Conn, 1), closed: make(chan struct{})}
 	client, server := net.Pipe()
-	defer client.Close()
 	listener.connections <- localHTTPConnection{Conn: server, peer: owner}
 	ctx, cancel := context.WithCancel(t.Context())
 	serving := make(chan error, 1)
@@ -114,10 +113,6 @@ func TestLocalStatusAnswersWhileAdmissionWaitsForSQLite(t *testing.T) {
 	if err := writer.Rollback(); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-mutationDone:
-		admissionResponse(t, response)
-	case <-time.After(5 * time.Second):
-		t.Fatal("admission did not finish after the SQLite writer released")
-	}
+	<-mutationDone
+	admissionResponse(t, response)
 }

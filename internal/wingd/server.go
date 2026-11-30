@@ -50,7 +50,7 @@ type Daemon struct {
 
 	queueStateReads singleflight.Group
 
-	// Status reads take statusMu alone. Status field writers take mu before statusMu.
+	// safety: acquire mu before statusMu when both are needed so socket reads never wait for admission persistence.
 	statusMu           sync.Mutex
 	mu                 sync.Mutex
 	admissionContext   context.Context
