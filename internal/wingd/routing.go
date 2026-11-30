@@ -88,7 +88,7 @@ func (d *Daemon) routeLocked(events []admission.Event) []delivery {
 					Key:            blockingSemaphoreKeyForRun(snap, ev.RequestID),
 					Position:       ev.Position + 1,
 					QueueLength:    d.waiterCountLocked(),
-					BlockingReason: d.hostBlockingReasonLocked(c),
+					BlockingReason: d.hostBlockingReasonLocked(c, snap),
 				}
 				resource := queueBlockerResource(queued.Key, queued.BlockingReason)
 				d.recordJournal("queued", c, map[string]any{"position": queued.Position, "key": queued.Key, "resource": resource, "blocking_reason": queued.BlockingReason, "blocker": queueBlocker(snap, resource, ev.RequestID)})
@@ -222,6 +222,7 @@ func waiterUsesResource(waiter admission.WaiterState, resource string) bool {
 func (d *Daemon) waiterDeliveriesLocked() []delivery {
 	snap := d.ledger.Snapshot()
 	qlen := len(snap.Waiters)
+	remaining := semaphoreRemaining(snap)
 	out := make([]delivery, 0, qlen)
 	for i, waiter := range snap.Waiters {
 		c := d.byRun[waiter.RequestID]
@@ -230,10 +231,10 @@ func (d *Daemon) waiterDeliveriesLocked() []delivery {
 		}
 		out = append(out, delivery{c, &wingwire.Queued{
 			RunID:          waiter.RequestID,
-			Key:            blockingSemaphoreKey(snap, waiter),
+			Key:            blockingSemaphoreKey(remaining, waiter),
 			Position:       waiterPosition(snap.Waiters[:i], waiter) + 1,
 			QueueLength:    qlen,
-			BlockingReason: d.hostBlockingReasonLocked(c),
+			BlockingReason: d.hostBlockingReasonLocked(c, snap),
 		}})
 	}
 	return out
@@ -242,14 +243,13 @@ func (d *Daemon) waiterDeliveriesLocked() []delivery {
 func blockingSemaphoreKeyForRun(snap admission.Snapshot, runID string) string {
 	for _, waiter := range snap.Waiters {
 		if waiter.RequestID == runID {
-			return blockingSemaphoreKey(snap, waiter)
+			return blockingSemaphoreKey(semaphoreRemaining(snap), waiter)
 		}
 	}
 	return ""
 }
 
-func blockingSemaphoreKey(snap admission.Snapshot, waiter admission.WaiterState) string {
-	remaining := semaphoreRemaining(snap)
+func blockingSemaphoreKey(remaining map[string]int, waiter admission.WaiterState) string {
 	for _, claim := range waiter.Claims {
 		if claim.Policy == admission.PolicyCancelOthers {
 			continue
