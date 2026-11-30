@@ -36,7 +36,6 @@ func TestRunPageFiltersByTimeBeforeLoadingRunDetails(t *testing.T) {
 	if err != nil || len(page.Runs) != 1 || page.Runs[0].ID != "recent" {
 		t.Fatalf("run page with far-future bound = %+v, %v", page, err)
 	}
-
 }
 
 func TestRunPagePaginatesFilteredFinishedRuns(t *testing.T) {
