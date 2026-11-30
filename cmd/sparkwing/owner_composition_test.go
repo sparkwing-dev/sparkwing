@@ -204,7 +204,7 @@ func cliNativeOwner(t *testing.T, state nodehost.NativeHostStore, owner nodehost
 	})
 	router := routepolicy.New(routepolicy.Authorization{})
 	host, _, _, err := nodehost.NewNativeHost(nodehost.NativeHostConfig{
-		Store: state, Lease: owner.Lease, Owner: nodehost.OwnerOperations{Renew: owner.Renew, Wait: owner.Wait, WaitNode: owner.WaitNode, Local: owner.Local, Acquire: owner.Acquire, Prepare: owner.Prepare, AdoptClaim: owner.AdoptClaim, Expand: owner.Expand, Delegator: owner.Delegator},
+		Store: state, Lease: owner.Lease, Owner: nodehost.OwnerOperations{Renew: owner.Renew, Wait: owner.Wait, Local: owner.Local, Acquire: owner.Acquire, Prepare: owner.Prepare, AdoptClaim: owner.AdoptClaim, Expand: owner.Expand, Delegator: owner.Delegator},
 		Source: source.Options{Engines: boundary}, Masks: nodehost.NewMaskRegistry(secrets.NewMasker()), Router: router,
 		Processes: &nodehost.NativeProcesses{Authorities: authorities, Log: func(context.Context, string, string, nodewire.FrameLog) error {
 			return errors.New("unexpected execution log")
