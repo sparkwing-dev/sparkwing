@@ -12,7 +12,7 @@ func TestClaimObserverLookupUsesRecentObservationIndex(t *testing.T) {
 
 func assertClaimObserverIndex(t *testing.T, st *Store) {
 	t.Helper()
-	query, args := claimObserverLookup(1, "excluded", []string{string(DefaultTeam)})
+	query, args := st.AsOperator().claimObserverLookup(1, "excluded", []string{string(DefaultTeam)})
 	rows, err := st.db.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query, args...)
 	if err != nil {
 		t.Fatal(err)

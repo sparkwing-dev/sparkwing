@@ -533,7 +533,7 @@ func claimTeamFactsTx(ctx context.Context, tx *storeTx, teams []claimTeamFacts, 
 	return nil
 }
 
-func claimObserverLookup(since int64, prefix string, teams []string) (string, []any) {
+func (*Operator) claimObserverLookup(since int64, prefix string, teams []string) (string, []any) {
 	query := `SELECT prefix,claim_observation_json FROM capabilities WHERE claim_observation_json IS NOT NULL AND last_used_at>=? AND prefix<>?`
 	args := []any{since, prefix}
 	scope := `subject_kind='service'`
@@ -554,7 +554,7 @@ func (o *Operator) claimObserversTx(ctx context.Context, tx *storeTx, current cl
 		horizon = time.Minute
 	}
 	now := tx.now(ctx)
-	query, args := claimObserverLookup(now.Add(-horizon).UnixNano(), current.Prefix, teams)
+	query, args := o.claimObserverLookup(now.Add(-horizon).UnixNano(), current.Prefix, teams)
 	rows, err := tx.queryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
