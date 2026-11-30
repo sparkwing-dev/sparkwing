@@ -600,9 +600,11 @@ same-account code remain inside the machine trust boundary. See
 ## Per-host concurrency
 
 CPU admission waits appear as `job_admission_queued` run events with the blocking
-reason, queue position and elapsed `wait_ms`. `job_admission_granted` records the
-completed wait. A claimed job waiting for capacity also shows its reason in run
-status.
+reason, queue position and elapsed `wait_ms`. After the first event, changed
+queue details are reported at most once every ten seconds during normal
+operation. The live queue keeps the latest position and blocking reason.
+`job_admission_granted` records the completed wait. Run status shows a claimed
+job’s last recorded reason.
 
 Admission arbitrates local CPU and memory. Concurrency groups coordinate declared
 work through the controller. Neither is a credential boundary. Inline placement
