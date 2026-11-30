@@ -264,7 +264,7 @@ func testDetachedLocalRunnerRestart(t *testing.T, childOwner, stopLast bool) {
 			return err == nil && string(output) == "from-child"
 		}); err != nil {
 			instance, readErr := registry.Read(ctx, first.ID)
-			controllerClient, clientErr := client.NewEngineClient(connection)
+			controllerClient, clientErr := client.NewRunReader(connection)
 			if clientErr != nil {
 				t.Fatal(clientErr)
 			}
