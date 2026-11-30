@@ -15,6 +15,7 @@ import (
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
+	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
@@ -46,14 +47,16 @@ func TestOwnerSnapshotRecoversFromDiskFull(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			resolutions := 0
-			f.WithTenantResolver(func(_ context.Context, team store.Team) (TenantHandle, error) {
+			f.WithTenantResolver(func(ctx context.Context, team store.Team) (TenantHandle, error) {
 				if team != tenant.Team() {
 					return nil, store.ErrNotFound
 				}
 				resolutions++
 				if resolutions == 1 {
 					if condition == "owner_expires" {
-						engineSQL(t, f.store, `UPDATE triggers SET lease_expires_at=1 WHERE team='a' AND id='run'`)
+						if _, err := teststore.Exec(ctx, f.store, `UPDATE triggers SET lease_expires_at=1 WHERE team='a' AND id='run'`); err != nil {
+							t.Fatal(err)
+						}
 					}
 					return nil, full
 				}
