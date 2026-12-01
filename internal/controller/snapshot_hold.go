@@ -152,6 +152,11 @@ func (s *Server) ownerSnapshot(w http.ResponseWriter, r *http.Request, a capabil
 				w.WriteHeader(http.StatusNotModified)
 				return nil
 			}
+			// perf: a sealed spec never changes, so an owner that holds this one is sent none.
+			if held := r.Header.Get(localhostwire.SpecHeldHeader); held != "" && execution.Run.Spec != nil && held == string(execution.Run.Spec.Hash) {
+				execution.Run.Spec = nil
+				w.Header().Set(localhostwire.SpecOmittedHeader, held)
+			}
 			writeJSON(w, http.StatusOK, execution)
 			return nil
 		}

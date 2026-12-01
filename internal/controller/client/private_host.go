@@ -27,6 +27,8 @@ type LocalHostClient struct {
 	mu        sync.Mutex
 	nodes     map[string]localNodeBearer
 	closed    bool
+	// perf: the run's sealed spec as last received, which snapshots then share read-only.
+	spec *runspec.Spec
 }
 
 type localNodeBearer struct {
@@ -126,13 +128,61 @@ func (c *LocalHostClient) ReadSnapshot(ctx context.Context, run string) (runstat
 	if run != c.run {
 		return result, localHostClientRefusal()
 	}
-	if err := c.readState(ctx, "/snapshot", "", &result); err != nil {
-		return runstate.RunSnapshot{}, err
+	if c.node != "" {
+		if err := c.readState(ctx, "/snapshot", "", &result); err != nil {
+			return runstate.RunSnapshot{}, err
+		}
+	} else {
+		held := &heldRead{}
+		err := RetryHeldRequest(ctx, func() error {
+			if err := c.live(); err != nil {
+				return err
+			}
+			result, *held = runstate.RunSnapshot{}, heldRead{spec: c.heldSpec()}
+			return c.transport.send(ctx, "GET", "/api/v1/runs/{run}/local-host/snapshot", "/api/v1/runs/"+url.PathEscape(c.run)+"/local-host/snapshot", "", nil, &result, held)
+		})
+		if err == nil {
+			err = c.acceptSnapshot(&result, held)
+		}
+		if err != nil {
+			return runstate.RunSnapshot{}, err
+		}
 	}
 	if result.Run.ID != c.run {
 		return runstate.RunSnapshot{}, errors.New("local host snapshot names another run")
 	}
 	return result, nil
+}
+
+func (c *LocalHostClient) heldSpec() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.spec == nil {
+		return ""
+	}
+	return string(c.spec.Hash)
+}
+
+// safety: one step accepts a run snapshot. It refuses another run's before touching the held
+// spec, lets an answer leave out only the exact spec this host named, and keeps the held spec
+// private: it stores a copy and hands out copies, so no caller can change it under its hash.
+func (c *LocalHostClient) acceptSnapshot(snapshot *runstate.RunSnapshot, held *heldRead) error {
+	if snapshot.Run.ID != c.run {
+		return errors.New("local host snapshot names another run")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if held.specOmitted == "" {
+		if snapshot.Run.Spec != nil && snapshot.Run.Spec.Hash != "" {
+			c.spec = deepCopy(snapshot.Run.Spec)
+		}
+		return nil
+	}
+	if snapshot.Run.Spec != nil || held.specOmitted != held.spec || c.spec == nil || string(c.spec.Hash) != held.specOmitted {
+		return errors.New("controller left out a sealed spec this host does not hold")
+	}
+	snapshot.Run.Spec = deepCopy(c.spec)
+	return nil
 }
 
 // WaitSnapshot reads the private execution snapshot once its version differs from
@@ -148,10 +198,13 @@ func (c *LocalHostClient) WaitSnapshot(ctx context.Context, run, after string, w
 			return err
 		}
 		snapshot = runstate.RunSnapshot{}
-		held := &heldRead{after: after, wait: wait}
+		held := &heldRead{after: after, wait: wait, spec: c.heldSpec()}
 		path := "/api/v1/runs/" + url.PathEscape(c.run) + "/local-host/snapshot"
 		err := c.transport.send(ctx, "GET", "/api/v1/runs/{run}/local-host/snapshot", path, "", nil, &snapshot, held)
 		version, modified = held.version, !held.unmodified
+		if err == nil && modified {
+			err = c.acceptSnapshot(&snapshot, held)
+		}
 		return err
 	}
 	// safety: a team past its request budget slows its owners rather than failing their runs.
@@ -171,9 +224,6 @@ func (c *LocalHostClient) WaitSnapshot(ctx context.Context, run, after string, w
 	}
 	if err != nil {
 		return runstate.RunSnapshot{}, "", false, err
-	}
-	if modified && snapshot.Run.ID != c.run {
-		return runstate.RunSnapshot{}, "", false, errors.New("local host snapshot names another run")
 	}
 	return snapshot, version, modified, nil
 }

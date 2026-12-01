@@ -18,6 +18,15 @@ import (
 // version unchanged. A controller that does not hold snapshot reads ignores it.
 const SnapshotWaitHeader = "X-Sparkwing-Snapshot-Wait"
 
+// SpecHeldHeader carries the hash of the sealed spec an owner already holds for the
+// run it reads. A controller whose snapshot has that spec sends Run.Spec as null and
+// names the hash in SpecOmittedHeader; one that does not omit specs ignores it.
+const SpecHeldHeader = "X-Sparkwing-Spec-Held"
+
+// SpecOmittedHeader names the spec hash a snapshot answer left out because the
+// owner said it holds that spec. An answer without it carries its spec in full.
+const SpecOmittedHeader = "X-Sparkwing-Spec-Omitted"
+
 // MaxSnapshotWait caps how long a controller holds a snapshot read. It leaves a
 // held answer room inside the controller's 30 s write timeout and the client's
 // 30 s request timeout, which the hold extends by the same amount.

@@ -49,6 +49,9 @@ type heldRead struct {
 	wait       time.Duration
 	version    string
 	unmodified bool
+	// perf: spec names the sealed spec the owner holds; specOmitted is the hash the answer left out.
+	spec        string
+	specOmitted string
 }
 
 func (c *engineClient) send(ctx context.Context, method, pattern, path, key string, input, output any, held *heldRead) (resultErr error) {
@@ -92,7 +95,7 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 		req.Header.Set("Idempotency-Key", key)
 	}
 	httpClient := c.http
-	if held != nil {
+	if held != nil && held.after != "" {
 		req.Header.Set("If-None-Match", `W/"`+held.after+`"`)
 		req.Header.Set(localhostwire.SnapshotWaitHeader, strconv.FormatInt(held.wait.Milliseconds(), 10))
 		if httpClient.Timeout > 0 {
@@ -100,6 +103,9 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 			extended.Timeout += held.wait
 			httpClient = &extended
 		}
+	}
+	if held != nil && held.spec != "" {
+		req.Header.Set(localhostwire.SpecHeldHeader, held.spec)
 	}
 	if c.bearer != nil {
 		bearerCtx, bearerTiming := otelutil.StartOperation(ctx, "controller.bearer")
@@ -152,6 +158,7 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 			}
 		} else {
 			if held != nil {
+				held.specOmitted = resp.Header.Get(localhostwire.SpecOmittedHeader)
 				held.version, _ = strings.CutPrefix(strings.TrimSuffix(strings.TrimPrefix(resp.Header.Get("ETag"), "W/"), `"`), `"`)
 				if resp.StatusCode == http.StatusNotModified {
 					held.unmodified = true

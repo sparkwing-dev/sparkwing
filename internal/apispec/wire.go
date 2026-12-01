@@ -127,9 +127,13 @@ func wireOperations() map[string]wireOperation {
 	result["POST /api/v1/runs/{run}/local-host/relinquish-start"] = operation("Relinquish a provisional burst job award", localhostwire.LocalCapacityRequest{}, nil)
 	snapshot := operation("Read awarded execution state or export completed local history as the verified local peer", nil, runstate.LocalPublication{},
 		schema{"in": "header", "name": "If-None-Match", "schema": schema{"type": "string"}, "description": "An owner's weak snapshot ETag. The controller answers 304 Not Modified while the snapshot still has that version."},
-		schema{"in": "header", "name": localhostwire.SnapshotWaitHeader, "schema": schema{"type": "integer", "minimum": 1}, "description": "Milliseconds, at most 25000, that a conditional owner read may wait at the controller for the snapshot's version to change before it answers 304."})
+		schema{"in": "header", "name": localhostwire.SnapshotWaitHeader, "schema": schema{"type": "integer", "minimum": 1}, "description": "Milliseconds, at most 25000, that a conditional owner read may wait at the controller for the snapshot's version to change before it answers 304."},
+		schema{"in": "header", "name": localhostwire.SpecHeldHeader, "schema": schema{"type": "string"}, "description": "Hash of the sealed spec the owner already holds. When it is the run's spec, the answer sends the run's spec as null and names the hash in " + localhostwire.SpecOmittedHeader + "."})
 	etag := schema{"ETag": schema{"description": "Weak version of what an owner acts on in the snapshot; fields such as the store clock change without changing it.", "schema": schema{"type": "string"}}}
-	snapshot.headers = etag
+	snapshot.headers = schema{
+		"ETag":                          etag["ETag"],
+		localhostwire.SpecOmittedHeader: schema{"description": "Hash of the sealed spec left out because the owner named it as held; absent when the answer carries its spec.", "schema": schema{"type": "string"}},
+	}
 	snapshot.responses = schema{
 		"304": schema{"description": "The snapshot still has the If-None-Match version, at once or when the wait ends. It has no body.", "headers": etag},
 		"503": schema{"description": "The controller stopped while holding the read; read again.", "content": jsonContent(schema{"$ref": "#/components/schemas/internal.apierr.Envelope"})},
