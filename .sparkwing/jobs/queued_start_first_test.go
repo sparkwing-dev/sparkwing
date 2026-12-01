@@ -10,9 +10,10 @@ import (
 	"sync"
 	"testing"
 
+	"golang.org/x/mod/modfile"
+
 	nodeproto "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 	sdkserve "github.com/sparkwing-dev/sparkwing/sparkwing/runtime"
-	"golang.org/x/mod/modfile"
 )
 
 func TestQueuedLandDispatchesHintedPackagesFirst(t *testing.T) {
