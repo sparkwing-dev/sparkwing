@@ -104,7 +104,7 @@ func (c claudeReviewer) review(ctx context.Context, dir, session, prompt string)
 	var auth string
 	if secrets := sparkwing.PipelineSecrets[reviewSecrets](ctx); secrets != nil && secrets.ClaudeOAuthToken != "" {
 		unset = append(unset, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")
-		auth = "CLAUDE_CODE_OAUTH_TOKEN=" + secrets.ClaudeOAuthToken
+		auth = secrets.ClaudeOAuthToken
 	}
 	stdout, err := runWithStdin(ctx, dir, prompt, unset, auth, "claude", args...)
 	if err != nil {
@@ -143,16 +143,22 @@ func runWithStdin(ctx context.Context, dir, stdin string, unset []string, auth, 
 		}
 	}
 	if auth != "" {
-		cmd.Env = append(cmd.Env, auth)
+		cmd.Env = append(cmd.Env, "CLAUDE_CODE_OAUTH_TOKEN="+auth)
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	err := cmd.Run()
+	output, diagnostic := stdout.Bytes(), stderr.String()
+	if auth != "" {
+		output = bytes.ReplaceAll(output, []byte(auth), []byte("[REDACTED]"))
+		diagnostic = strings.ReplaceAll(diagnostic, auth, "[REDACTED]")
+	}
+	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
-			return nil, fmt.Errorf("%s exited %d: %s", name, exit.ExitCode(), clip(strings.TrimSpace(stderr.String()), 800))
+			return nil, fmt.Errorf("%s exited %d: %s", name, exit.ExitCode(), clip(strings.TrimSpace(diagnostic), 800))
 		}
 		return nil, fmt.Errorf("run %s: %w", name, err)
 	}
-	return stdout.Bytes(), nil
+	return output, nil
 }
