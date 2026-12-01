@@ -35,6 +35,7 @@ func (d *Daemon) startAPI(ctx context.Context) error {
 	if err != nil {
 		d.mu.Lock()
 		d.apiErr = err.Error()
+		d.publishControlLocked()
 		d.mu.Unlock()
 		return err
 	}
@@ -42,6 +43,7 @@ func (d *Daemon) startAPI(ctx context.Context) error {
 	d.mu.Lock()
 	d.apiLn = ln
 	d.apiDone = done
+	d.publishControlLocked()
 	d.mu.Unlock()
 	go func() {
 		defer close(done)
@@ -51,22 +53,11 @@ func (d *Daemon) startAPI(ctx context.Context) error {
 	return nil
 }
 
-func (d *Daemon) apiState() (bool, string) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.apiLn != nil {
-		return true, ""
-	}
-	if d.apiErr != "" {
-		return false, d.apiErr
-	}
-	return false, "the daemon is draining, so it no longer serves the controller API"
-}
-
 func (d *Daemon) closeAPIListener() {
 	d.mu.Lock()
 	ln := d.apiLn
 	d.apiLn = nil
+	d.publishControlLocked()
 	d.mu.Unlock()
 	if ln != nil {
 		_ = ln.Close()

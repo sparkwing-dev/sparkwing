@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/singleflight"
@@ -74,13 +75,18 @@ type Daemon struct {
 	runnerState        string
 	runnerErr          *apierr.Error
 	shuttingDown       bool
-	idleRetiring       bool
-	idleSince          time.Time
-	idleClients        map[net.Conn]idleClient
 	localActivity      LocalActivity
 	dashboardConns     int
+	control            atomic.Pointer[controlState]
 	localControl       func() LocalStatus
 	startedAt          time.Time
+
+	// safety: idle tracking has its own lock so api.sock requests never wait on mu, which admission holds across
+	// store saves. Take it after mu when both are needed.
+	idleMu       sync.Mutex
+	idleRetiring bool
+	idleSince    time.Time
+	idleClients  map[net.Conn]idleClient
 
 	loadInit             bool
 	externalInit         bool
@@ -292,6 +298,7 @@ func (d *Daemon) shutdownWithReason(reason string) {
 		d.recordJournal("shutdown", nil, map[string]any{"reason": reason})
 		d.mu.Lock()
 		d.shuttingDown = true
+		d.publishControlLocked()
 		d.mu.Unlock()
 		close(d.quit)
 		if !d.managedAPI {
@@ -569,6 +576,7 @@ func (d *Daemon) markDraining() int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.draining = true
+	d.publishControlLocked()
 	return len(d.leaseRun)
 }
 

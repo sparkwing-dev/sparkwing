@@ -45,10 +45,7 @@ func (d *Daemon) controllerHTTP(next http.Handler) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		switch path {
 		case "probe":
-			d.mu.Lock()
-			draining := d.draining
-			d.mu.Unlock()
-			ack := wingwire.HelloAck{ProtocolMajor: ProtocolMajor, NativeProtocolMajor: ProtocolMajor, BinaryVersion: d.cfg.Version, BuildIdentity: wingwire.BuildIdentity, Draining: draining, StoreSchemaVersion: d.cfg.StoreSchemaVersion}
+			ack := wingwire.HelloAck{ProtocolMajor: ProtocolMajor, NativeProtocolMajor: ProtocolMajor, BinaryVersion: d.cfg.Version, BuildIdentity: wingwire.BuildIdentity, Draining: d.controlState().draining, StoreSchemaVersion: d.cfg.StoreSchemaVersion}
 			ready, message := d.apiState()
 			ack.APIReady, ack.APIError = &ready, message
 			if d.cfg.Runs != nil {

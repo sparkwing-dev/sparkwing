@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
@@ -50,10 +50,10 @@ type localRuntimeSession struct {
 	daemon       *Daemon
 	cancel       context.CancelFunc
 	done         chan struct{}
-	ready        bool
+	ready        atomic.Bool
 	err          error
 	logins       *dashboardLogins
-	dashboardErr error
+	dashboardErr atomic.Pointer[error]
 }
 
 // NewLocalRuntime constructs the elected local process used by LocalLifecycle.
@@ -147,7 +147,7 @@ func (r *localRuntime) Run(ctx context.Context, opts LocalStartOptions) (err err
 	}); ok {
 		admission.SetAdmissionCancellation(d.cancelCommittedRunAdmission)
 	}
-	d.localControl = func() LocalStatus { return r.control(session) }
+	d.localControl = func() LocalStatus { return d.localStatus(session) }
 	return r.serve(ctx, session, controller, !opts.Standalone)
 }
 
@@ -245,7 +245,7 @@ func (r *localRuntime) serve(ctx context.Context, session *localRuntimeSession, 
 	}
 	r.mu.Lock()
 	if ctx.Err() == nil {
-		session.ready = true
+		session.ready.Store(true)
 		workers.Go(func() {
 			serve("controller workers", func() error {
 				return controller.Run(ctx, LocalReports{Activity: d.setLocalActivity, Runner: d.reportLocalRunner})
@@ -264,6 +264,7 @@ func (r *localRuntime) serve(ctx context.Context, session *localRuntimeSession, 
 	}
 	d.mu.Lock()
 	d.apiLn = nil
+	d.publishControlLocked()
 	d.mu.Unlock()
 	d.removeSockets()
 	if errors.Is(err, context.Canceled) && ctx.Err() != nil {
@@ -288,9 +289,7 @@ func (r *localRuntime) bindDashboard(ctx context.Context, session *localRuntimeS
 	if err != nil {
 		err = fmt.Errorf("dashboard listen on %s: %w", settings.Address, err)
 		d.cfg.logf("wingd: %v; runs continue without the dashboard", err)
-		r.mu.Lock()
-		session.dashboardErr = err
-		r.mu.Unlock()
+		session.dashboardErr.Store(&err)
 		close(ready)
 		return
 	}
@@ -363,7 +362,7 @@ func (r *localRuntime) AwaitReady(ctx context.Context) (LocalStatus, error) {
 				return LocalStatus{}, err
 			default:
 			}
-			if session.ready {
+			if session.ready.Load() {
 				r.mu.Unlock()
 				return r.Status(ctx)
 			}
@@ -394,33 +393,7 @@ func (r *localRuntime) Status(ctx context.Context) (LocalStatus, error) {
 		return LocalStatus{}, nil
 	default:
 	}
-	return r.statusLocked(r.run), nil
-}
-
-func (r *localRuntime) statusLocked(session *localRuntimeSession) LocalStatus {
-	d := session.daemon
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	activity := d.localActivity
-	activity.DashboardConnections += d.dashboardConns
-	status := LocalStatus{
-		Running: session.ready && !d.shuttingDown && !d.draining, Stopping: d.shuttingDown || d.draining,
-		PID: os.Getpid(), Version: d.cfg.Version, Activity: activity, DashboardURL: session.logins.servingOrigin(),
-		Runner: d.runnerState, RunnerError: d.runnerErr,
-	}
-	if status.Runner == "" {
-		status.Runner = LocalRunnerStarting
-	}
-	if session.dashboardErr != nil {
-		status.DashboardError = session.dashboardErr.Error()
-	}
-	return status
-}
-
-func (r *localRuntime) control(session *localRuntimeSession) LocalStatus {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.statusLocked(session)
+	return r.run.daemon.localStatus(r.run), nil
 }
 
 func (r *localRuntime) Drain(ctx context.Context) error {
@@ -439,7 +412,7 @@ func (r *localRuntime) Drain(ctx context.Context) error {
 		return session.err
 	default:
 	}
-	ready := session.ready
+	ready := session.ready.Load()
 	if ready {
 		session.daemon.markDraining()
 	}

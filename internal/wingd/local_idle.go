@@ -37,9 +37,9 @@ func (r *localRuntime) privateIdleExit(ctx context.Context, session *localRuntim
 			return false
 		}
 	}
-	session.daemon.mu.Lock()
+	session.daemon.idleMu.Lock()
 	session.daemon.idleSince = time.Now()
-	session.daemon.mu.Unlock()
+	session.daemon.idleMu.Unlock()
 	return true
 }
 
@@ -55,12 +55,14 @@ func (d *Daemon) watchPrivateIdle(ctx context.Context) {
 		case <-tick.C:
 		}
 		d.mu.Lock()
+		d.idleMu.Lock()
 		busy := d.privateIdleBusyLocked(true)
 		// safety: a new polling socket must not reset idle time before its background request is identified.
 		if d.privateIdleBusyLocked(false) {
 			d.idleSince = time.Now()
 		}
 		expired := !busy && time.Since(d.idleSince) >= privateControllerIdle && !d.draining && !d.shuttingDown
+		d.idleMu.Unlock()
 		d.mu.Unlock()
 		if !expired {
 			continue
@@ -70,20 +72,24 @@ func (d *Daemon) watchPrivateIdle(ctx context.Context) {
 		}); ok {
 			activity, err := source.LocalIdleActivity(ctx)
 			if err != nil || activity != (LocalActivity{}) {
-				d.mu.Lock()
+				d.idleMu.Lock()
 				d.idleSince = time.Now()
-				d.mu.Unlock()
+				d.idleMu.Unlock()
 				continue
 			}
 		}
 		d.mu.Lock()
+		d.idleMu.Lock()
 		// safety: requests and activity reports can arrive while the store snapshot is read.
 		if d.privateIdleBusyLocked(true) || time.Since(d.idleSince) < privateControllerIdle {
+			d.idleMu.Unlock()
 			d.mu.Unlock()
 			continue
 		}
 		d.draining = true
 		d.idleRetiring = true
+		d.publishControlLocked()
+		d.idleMu.Unlock()
 		d.mu.Unlock()
 		if d.cfg.Logf != nil {
 			d.cfg.logf("private controller idle exit: home=%s idle=%s", d.layout.home, privateControllerIdle)
@@ -113,7 +119,7 @@ func (d *Daemon) serveIdleAPI(ctx context.Context, listener net.Listener, local 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		connection, _ := r.Context().Value(idleConnectionKey{}).(net.Conn)
 		background := idleRunnerRequest(r.URL.Path)
-		d.mu.Lock()
+		d.idleMu.Lock()
 		client := d.idleClients[connection]
 		client.background, client.classified = background, true
 		d.idleClients[connection] = client
@@ -121,7 +127,7 @@ func (d *Daemon) serveIdleAPI(ctx context.Context, listener net.Listener, local 
 			d.idleSince = time.Now()
 		}
 		retiring := d.idleRetiring
-		d.mu.Unlock()
+		d.idleMu.Unlock()
 		if retiring && r.URL.Path == "/api/v1/runners/claim" {
 			writeLocalRunnerFailure(w, errControllerStopping)
 			return
@@ -132,8 +138,8 @@ func (d *Daemon) serveIdleAPI(ctx context.Context, listener net.Listener, local 
 		ctx = localhostwire.WithLocalSocketPeer(ctx, connection.(authenticatedAPIConn).PeerIdentity())
 		return context.WithValue(context.WithValue(ctx, socketPeerContextKey{}, true), idleConnectionKey{}, connection)
 	}, nil, 0, func(connection net.Conn, state http.ConnState) {
-		d.mu.Lock()
-		defer d.mu.Unlock()
+		d.idleMu.Lock()
+		defer d.idleMu.Unlock()
 		if d.idleClients == nil {
 			d.idleClients = make(map[net.Conn]idleClient)
 		}
@@ -149,6 +155,7 @@ func (d *Daemon) serveIdleAPI(ctx context.Context, listener net.Listener, local 
 	})
 }
 
+// safety: callers hold mu and idleMu.
 func (d *Daemon) privateIdleBusyLocked(includeUnclassified bool) bool {
 	if d.localActivity != (LocalActivity{}) || d.dashboardConns > 0 || len(d.conns) > 0 {
 		return true
@@ -174,12 +181,15 @@ func (d *Daemon) resumePrivateIdle() bool {
 	defer d.runnerChanges.unlock()
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.idleMu.Lock()
+	defer d.idleMu.Unlock()
 	if !d.idleRetiring || d.shuttingDown {
 		return false
 	}
 	// safety: resumed service may replace the runner before the next retirement attempt.
 	d.retiringRunner = nil
 	d.draining = false
+	d.publishControlLocked()
 	d.idleRetiring = false
 	d.idleSince = time.Now()
 	return true

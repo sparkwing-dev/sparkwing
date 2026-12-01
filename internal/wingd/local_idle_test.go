@@ -72,6 +72,7 @@ func TestPrivateControllerBusyResetsIdleBound(t *testing.T) {
 				activity := LocalActivity{}
 				participant := &conn{}
 				d.mu.Lock()
+				d.idleMu.Lock()
 				switch kind {
 				case "run":
 					activity.Runs = 1
@@ -86,6 +87,7 @@ func TestPrivateControllerBusyResetsIdleBound(t *testing.T) {
 				case "admission":
 					d.conns[participant] = struct{}{}
 				}
+				d.idleMu.Unlock()
 				d.mu.Unlock()
 				if err := d.setLocalActivity(activity); err != nil {
 					t.Fatal(err)
@@ -96,9 +98,11 @@ func TestPrivateControllerBusyResetsIdleBound(t *testing.T) {
 					t.Fatal("busy controller exited")
 				}
 				d.mu.Lock()
+				d.idleMu.Lock()
 				d.dashboardConns = 0
 				d.idleClients = nil
 				delete(d.conns, participant)
+				d.idleMu.Unlock()
 				d.mu.Unlock()
 				if err := d.setLocalActivity(LocalActivity{}); err != nil {
 					t.Fatal(err)
@@ -510,7 +514,9 @@ func TestPrivateIdleRetirementFailureResumesAndResetsClock(t *testing.T) {
 		time.Sleep(privateControllerIdle + time.Second)
 		synctest.Wait()
 		d.mu.Lock()
+		d.idleMu.Lock()
 		draining, retiring := d.draining, d.idleRetiring
+		d.idleMu.Unlock()
 		d.mu.Unlock()
 		if draining || retiring || store.attempts.Load() != 1 {
 			t.Fatalf("failed retirement did not resume: draining=%v retiring=%v attempts=%d", draining, retiring, store.attempts.Load())
@@ -616,7 +622,9 @@ func TestPrivateDrainLivenessFailureResumesIdleService(t *testing.T) {
 		})
 		synctest.Wait()
 		d.mu.Lock()
+		d.idleMu.Lock()
 		draining, retiring, since := d.draining, d.idleRetiring, d.idleSince
+		d.idleMu.Unlock()
 		d.mu.Unlock()
 		d.runnerChanges.lock()
 		finishing, held := d.finishingDrain, d.retiringRunner

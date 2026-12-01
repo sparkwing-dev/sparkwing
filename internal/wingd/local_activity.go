@@ -13,7 +13,10 @@ func (d *Daemon) dashboardConnection(delta int) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.dashboardConns += delta
+	d.publishControlLocked()
+	d.idleMu.Lock()
 	d.idleSince = time.Now()
+	d.idleMu.Unlock()
 }
 
 func (d *Daemon) setLocalActivity(activity LocalActivity) error {
@@ -23,9 +26,12 @@ func (d *Daemon) setLocalActivity(activity LocalActivity) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if activity != (LocalActivity{}) || d.localActivity != activity {
+		d.idleMu.Lock()
 		d.idleSince = time.Now()
+		d.idleMu.Unlock()
 	}
 	d.localActivity = activity
+	d.publishControlLocked()
 	return nil
 }
 
@@ -38,9 +44,10 @@ func (d *Daemon) reportLocalRunner(err error) {
 	}
 	if err == nil {
 		d.runnerState, d.runnerErr = LocalRunnerRunning, nil
-		return
+	} else {
+		d.runnerState, d.runnerErr = LocalRunnerUnavailable, localRunnerFailure(err, d.cfg.Home)
 	}
-	d.runnerState, d.runnerErr = LocalRunnerUnavailable, localRunnerFailure(err, d.cfg.Home)
+	d.publishControlLocked()
 }
 
 func localRunnerFailure(err error, home string) *apierr.Error {
