@@ -32,7 +32,7 @@ func restartStateClient(t *testing.T, transport engineTransport) *LocalHostClien
 }
 
 func TestPrivateStateReadsSurviveSixSecondControllerOutage(t *testing.T) {
-	for _, kind := range []string{"snapshot", "node"} {
+	for _, kind := range []string{"snapshot", "held snapshot", "node"} {
 		for _, failure := range []string{"transport", "unavailable"} {
 			t.Run(kind+"/"+failure, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
@@ -60,9 +60,12 @@ func TestPrivateStateReadsSurviveSixSecondControllerOutage(t *testing.T) {
 						}
 						return engineResponse(http.StatusOK, string(body)), nil
 					})
-					if kind == "snapshot" {
+					switch kind {
+					case "snapshot":
 						_, err = c.ReadSnapshot(t.Context(), "run")
-					} else {
+					case "held snapshot":
+						_, _, _, err = c.WaitSnapshot(t.Context(), "run", "v1", 20*time.Second)
+					default:
 						_, err = c.ReadNode(t.Context(), ref)
 					}
 					if err != nil || time.Since(started) < 6*time.Second || calls < 2 {

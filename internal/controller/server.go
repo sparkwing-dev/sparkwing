@@ -47,6 +47,8 @@ type Server struct {
 	healthMu             sync.Mutex
 	healthFailures       int
 	reapWake             chan struct{}
+	runWake              runWake
+	snapshotHolds        *snapshotHolds
 
 	hostKeyScan       func(ctx context.Context, host string, port int) (ssh.PublicKey, error)
 	identityLinkLimit perMinuteLimiter
@@ -480,6 +482,7 @@ func ServeWith(ctx context.Context, s *Server, ln Listeners) error {
 	case <-ctx.Done():
 	case err = <-errCh:
 	}
+	s.snapshotHolds.close()
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), controllerShutdownBudget)
 	defer cancel()
 	for _, l := range servers {

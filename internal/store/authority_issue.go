@@ -670,6 +670,7 @@ func exchangeCapabilityTx(ctx context.Context, tx *storeTx, spec capability.Exch
 func bindExchangedUnitTx(ctx context.Context, tx *storeTx, c capability.Capability, bootstrap string) error {
 	var result sql.Result
 	var err error
+	tx.noteRunChange(Team(c.Team), c.Binding.RunID)
 	switch c.Unit {
 	case capability.UnitTrigger, capability.UnitPlan:
 		result, err = tx.execContext(ctx, "UPDATE triggers SET capability_prefix = ? WHERE team = ? AND id = ? AND capability_prefix = ? AND generation = ?", c.Prefix, c.Team, c.Binding.RunID, bootstrap, c.Binding.Generation)

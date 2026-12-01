@@ -10,8 +10,10 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
+	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
+	"github.com/sparkwing-dev/sparkwing/internal/store"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
@@ -19,6 +21,10 @@ import (
 // WithClient binds native services to the authenticated controller's common transports.
 func WithClient(cfg NativeConfig, c *client.LocalHostClient) NativeConfig {
 	cfg.ReadFailure = c.ReadFailure
+	cfg.WaitSnapshot = func(ctx context.Context, run, after string) (store.RunSnapshot, string, bool, error) {
+		snapshot, version, modified, err := c.WaitSnapshot(ctx, run, after, localhostwire.MaxSnapshotWait)
+		return storeSnapshot(snapshot), version, modified, err
+	}
 	if _, remote := cfg.Store.(*RemoteHostStore); remote {
 		cfg.ExpansionActor = func(ctx context.Context, input RunInput, row runstate.NodeRow) (runstate.Actor, error) {
 			principal, err := cfg.Refresh(ctx)

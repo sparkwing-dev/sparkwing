@@ -103,6 +103,7 @@ func cancelDrainTx(ctx context.Context, tx *storeTx, team Team, runID, nodeID st
 
 // Existing leases must obey cancellation even if the holder never renews again.
 func clampRunLeasesTx(ctx context.Context, tx *storeTx, team Team, runID, nodeID string) error {
+	tx.noteRunChange(team, runID)
 	for _, table := range []string{"nodes", "triggers", "eval_units", "concurrency_holders", "concurrency_waiters"} {
 		if nodeID != "" && table == "triggers" {
 			continue

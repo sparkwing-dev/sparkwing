@@ -224,6 +224,7 @@ func nodeState(row runstate.NodeRow) (runstate.NodeState, error) {
 
 // safety: holder rights and replay digest are rechecked under locks using the store clock before any status write.
 func transitionNodeStateTx(ctx context.Context, tx *storeTx, team Team, change nodeTransition) (runstate.Applied, error) {
+	tx.noteRunChange(team, string(change.Ref.RunID))
 	if err := validateSourceAttempt(change); err != nil {
 		return runstate.Applied{}, err
 	}
@@ -472,6 +473,7 @@ func insertNodeTx(ctx context.Context, tx *storeTx, team Team, row runstate.Node
 	if err != nil {
 		return err
 	}
+	tx.noteRunChange(team, string(row.Ref.RunID))
 	_, err = tx.execContext(ctx, `INSERT INTO nodes(team,run_id,node_id,status,spec_json,spec_hash,execution_json,expansion,claim_requirements,claim_context,seq) VALUES (?,?,?,'pending',?,?,?,?,?,?,(SELECT COALESCE(MAX(seq),-1)+1 FROM nodes WHERE team=? AND run_id=?))`, team, row.Ref.RunID, row.Ref.NodeID, storedSpec, row.SpecHash, execution, row.Expansion, requirements, claimContext, team, row.Ref.RunID)
 	return err
 }
@@ -682,6 +684,7 @@ func guardNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row runstate.N
 }
 
 func applyNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row *runstate.NodeRow, change nodeTransition, edge nodeEdge, now time.Time) error {
+	tx.noteRunChange(team, string(row.Ref.RunID))
 	if change.Cause == runstate.CausePublishAttempt {
 		return importPublishedAttemptTx(ctx, tx, team, row, change)
 	}
@@ -865,6 +868,7 @@ func writeNodeStateTx(ctx context.Context, tx *storeTx, team Team, row runstate.
 	if row.ClaimedBy != "" {
 		holder = row.ClaimedBy
 	}
+	tx.noteRunChange(team, string(row.Ref.RunID))
 	result, err := tx.execContext(ctx, `UPDATE nodes SET status=?,outcome=?,claimed_by=?,capability_prefix=?,owner_capability_prefix=?,generation=?,attempt=?,disruptions=?,ready_at=?,queue_started_at=?,group_wait_started_at=?,lease_expires_at=?,started_at=?,finished_at=?,cancel_requested_at=?,cancel_reason=?,state_seq=?,state_digest=?,state_actor=?,expansion=? WHERE team=? AND run_id=? AND node_id=? AND state_seq=?`, row.Status, row.Outcome, holder, row.CapabilityPrefix, row.OwnerCapabilityPrefix, row.Generation, row.Attempt, row.Disruptions, timeNS(row.ReadyAt), timeNS(row.QueueStartedAt), timeNS(row.GroupWaitStartedAt), timeNS(row.LeaseExpiresAt), timeNS(row.StartedAt), timeNS(row.FinishedAt), timeNS(row.CancelRequestedAt), row.CancelReason, row.StateSeq, row.StateDigest, actor, row.Expansion, team, row.Ref.RunID, row.Ref.NodeID, row.StateSeq-1)
 	if err != nil {
 		return err

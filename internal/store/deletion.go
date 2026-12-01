@@ -242,6 +242,7 @@ func (t *Tenant) markForDeletionTx(ctx context.Context, tx *storeTx, requestedBy
 	}
 	// safety: a session still here belongs to an account with no other team or
 	// predates accounts; either would authenticate into a team being emptied.
+	tx.noteRevocation()
 	if _, err := tx.execContext(ctx, `DELETE FROM sessions WHERE team = ?`, string(t.team)); err != nil {
 		return nil, err
 	}
@@ -461,6 +462,8 @@ func requireDeletionLeaseTx(ctx context.Context, tx *storeTx, team Team, holder,
 // Run dependents go first to avoid a large cascade; requirement sets follow
 // the work rows that reference them.
 func deleteTenantRowsTx(ctx context.Context, tx *storeTx, team Team) error {
+	// safety: deleting the team's credentials ends every held read under them.
+	tx.noteRevocation()
 	tables := []string{"capabilities", "sessions"}
 	for _, table := range schemaTables {
 		if table.Owner == schemaTenant && !table.RetainOnTeamDeletion {
@@ -596,6 +599,7 @@ func (o *Operator) deleteAccountTx(ctx context.Context, tx *storeTx, accountID s
 	// safety: a mint reads its minter's role under the membership row's lock,
 	// so dropping the memberships before sweeping the account's tokens makes
 	// a mint in flight either finish before the sweep reads or find no role.
+	tx.noteRevocation()
 	if _, err := tx.execContext(ctx, `DELETE FROM memberships WHERE account_id = ?`, accountID); err != nil {
 		return AccountDeletion{}, fmt.Errorf("delete account: %w", err)
 	}
@@ -688,8 +692,23 @@ func accountPrincipalNamesTx(ctx context.Context, tx *storeTx, acct Account) (_ 
 func (op *Operator) relabelPrincipalTx(ctx context.Context, tx *storeTx, name string) error {
 	label := deletedUserLabel
 	args := []any{label, name}
+	// safety: a run's creator is a placement input, so each relabelled run wakes its held reads.
+	rows, err := tx.queryContext(ctx, `UPDATE runs SET created_principal = ? WHERE created_principal = ? RETURNING team,id`, args...)
+	if err != nil {
+		return fmt.Errorf("relabel runs.created_principal: %w", err)
+	}
+	for rows.Next() {
+		var team Team
+		var run string
+		if err := rows.Scan(&team, &run); err != nil {
+			return errors.Join(fmt.Errorf("relabel runs.created_principal: %w", err), rows.Close())
+		}
+		tx.noteRunChange(team, run)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return fmt.Errorf("relabel runs.created_principal: %w", err)
+	}
 	for _, col := range []struct{ table, column string }{
-		{"runs", "created_principal"},
 		{"triggers", "claim_principal"},
 		{"approvals", "approver"},
 		{"cron_schedules", "armed_by"},

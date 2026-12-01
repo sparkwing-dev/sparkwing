@@ -23,6 +23,8 @@ type wireOperation struct {
 	variants   []reflect.Type
 	selector   reflect.Type
 	collection string
+	headers    schema
+	responses  schema
 }
 
 func operation(summary string, request, response any, parameters ...any) wireOperation {
@@ -123,7 +125,16 @@ func wireOperations() map[string]wireOperation {
 	result["POST /api/v1/runs/{run}/local-host/may-start"] = operation("Ask to start a job under its current award", localhostwire.LocalCapacityRequest{}, runstate.AcquireSlotResponse{})
 	result["POST /api/v1/runs/{run}/local-host/release-evaluation"] = operation("Release source expansion under plan admission", localhostwire.LocalEvaluationRelease{}, runstate.Applied{})
 	result["POST /api/v1/runs/{run}/local-host/relinquish-start"] = operation("Relinquish a provisional burst job award", localhostwire.LocalCapacityRequest{}, nil)
-	result["GET /api/v1/runs/{run}/local-host/snapshot"] = operation("Read awarded execution state or export completed local history as the verified local peer", nil, runstate.LocalPublication{})
+	snapshot := operation("Read awarded execution state or export completed local history as the verified local peer", nil, runstate.LocalPublication{},
+		schema{"in": "header", "name": "If-None-Match", "schema": schema{"type": "string"}, "description": "An owner's weak snapshot ETag. The controller answers 304 Not Modified while the snapshot still has that version."},
+		schema{"in": "header", "name": localhostwire.SnapshotWaitHeader, "schema": schema{"type": "integer", "minimum": 1}, "description": "Milliseconds, at most 25000, that a conditional owner read may wait at the controller for the snapshot's version to change before it answers 304."})
+	etag := schema{"ETag": schema{"description": "Weak version of what an owner acts on in the snapshot; fields such as the store clock change without changing it.", "schema": schema{"type": "string"}}}
+	snapshot.headers = etag
+	snapshot.responses = schema{
+		"304": schema{"description": "The snapshot still has the If-None-Match version, at once or when the wait ends. It has no body.", "headers": etag},
+		"503": schema{"description": "The controller stopped while holding the read; read again.", "content": jsonContent(schema{"$ref": "#/components/schemas/internal.apierr.Envelope"})},
+	}
+	result["GET /api/v1/runs/{run}/local-host/snapshot"] = snapshot
 	result["GET /api/v1/runs/{run}/local-host/nodes/{job}/snapshot"] = operation("Read awarded job state and declared artifact and recovery selectors", nil, localhostwire.LocalNodeSnapshot{})
 
 	result["POST /api/v1/team/billing/standing-request"] = operation("Contact operators for High standing, higher limits or larger payments", wire.StandingRequestWrite{}, wire.StandingRequest{})

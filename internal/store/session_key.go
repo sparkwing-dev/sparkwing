@@ -70,6 +70,7 @@ func (o *Operator) mintCSRFKey(ctx context.Context) (string, error) {
 			return "", err
 		}
 		if n > 0 {
+			tx.noteRevocation()
 			if _, err := tx.execContext(ctx, `DELETE FROM sessions`); err != nil {
 				return "", err
 			}

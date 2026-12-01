@@ -158,6 +158,7 @@ func cancelSupersededCapacityTx(ctx context.Context, tx *storeTx, team Team, key
 	if run.FinishedAt != nil || run.CancelRequestedAt != nil {
 		return nil
 	}
+	tx.noteRunChange(team, b.RunID)
 	result, err := tx.execContext(ctx, `UPDATE runs SET cancel_requested_at=?,cancel_reason='concurrency superseded',state_seq=state_seq+1 WHERE team=? AND id=? AND state_seq=? AND finished_at IS NULL`, now.UnixNano(), team, b.RunID, run.StateSeq)
 	if err != nil {
 		return err

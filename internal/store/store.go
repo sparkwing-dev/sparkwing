@@ -105,6 +105,7 @@ type Store struct {
 	auditDigests       OIDCAuditDigester
 	githubCheckMu      sync.Mutex
 	commits            commitSignal
+	runSignals         runSignals
 }
 
 // Dialect reports the SQL dialect this Store was opened against.

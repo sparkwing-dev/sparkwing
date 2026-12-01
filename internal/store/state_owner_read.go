@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
@@ -36,31 +37,11 @@ func (t *Tenant) readOwnerSnapshot(ctx context.Context, authority capability.Aut
 		return RunSnapshot{}, err
 	}
 	defer rollbackOrLog(tx)
-	p, err := resolveTeamAuthorityTx(ctx, tx, t.team, authority, sameTeam)
+	owner, err := t.ownerReadTx(ctx, tx, authority, runID)
 	if err != nil {
 		return RunSnapshot{}, err
 	}
-	c := p.Capability
-	rule, grant := capability.BindRunOfTrigger, capability.TriggerHost
-	switch c.Unit {
-	case capability.UnitPlan:
-		rule, grant = capability.BindPlanOwner, capability.DataRead
-	case capability.UnitEval:
-		rule, grant = capability.BindSourceReport, capability.DataRead
-	}
-	if c.Audience != capability.Controller || !slices.Contains(c.Grants, grant) {
-		return RunSnapshot{}, bindingRefusal()
-	}
-	if err := checkRelationTx(ctx, tx, p, rule, capability.Target{RunID: runID}); err != nil {
-		return RunSnapshot{}, err
-	}
-	state, err := authenticationBindingTx(ctx, tx, c)
-	if err != nil {
-		return RunSnapshot{}, err
-	}
-	if c.Unit != capability.UnitEval && (state.FinishedAt != nil || state.Current.Holder != c.Binding.Holder || state.Current.Generation != c.Binding.Generation || !state.LeaseExpiresAt.After(tx.now(ctx))) {
-		return RunSnapshot{}, bindingRefusal()
-	}
+	c := owner.principal.Capability
 	if target == nil {
 		snapshot, err = readSnapshotTx(ctx, tx, t.team, runID)
 	} else {
@@ -72,33 +53,113 @@ func (t *Tenant) readOwnerSnapshot(ctx context.Context, authority capability.Aut
 	if err != nil {
 		return RunSnapshot{}, err
 	}
-	var eligible map[runspec.NodeRef]bool
-	loaded := false
-	for i := range snapshot.Nodes {
-		node := &snapshot.Nodes[i]
-		if c.Unit != capability.UnitTrigger || target != nil {
-			continue
+	snapshot.AuthorityUntil = owner.until
+	if c.Unit == capability.UnitTrigger && target == nil && len(snapshot.Nodes) > 0 {
+		eligible, err := ownerAllowedTx(ctx, tx, owner.principal, nil)
+		if err != nil {
+			return RunSnapshot{}, err
 		}
-		if !loaded {
-			demand, observed, err := ownerExecutionDemandTx(ctx, tx, p)
-			// safety: placement refusal stops execution without revoking visibility of held work.
-			if err != nil && !ownerPlacementRefused(err) {
-				return RunSnapshot{}, err
-			}
-			observed = observed && err == nil
-			if observed {
-				eligible, err = ownerEligibleNodesTx(ctx, tx, p, demand)
-				if err != nil {
-					return RunSnapshot{}, err
-				}
-			}
-			loaded = true
+		for i := range snapshot.Nodes {
+			node := &snapshot.Nodes[i]
+			node.OwnerExecution = &runstate.OwnerExecution{Owner: authority, Team: string(t.team), Generation: c.Binding.Generation, Node: node.Ref, NodeGeneration: int64(node.Generation), SpecHash: node.SpecHash, Allowed: eligible[node.Ref]}
 		}
-		allowed := eligible[node.Ref]
-		node.OwnerExecution = &runstate.OwnerExecution{Owner: authority, Team: string(t.team), Generation: c.Binding.Generation, Node: node.Ref, NodeGeneration: int64(node.Generation), SpecHash: node.SpecHash, Allowed: allowed}
 	}
 	if err := tx.Commit(); err != nil {
 		return RunSnapshot{}, err
 	}
 	return snapshot, nil
+}
+
+// OwnerPlacementProbe reports which of the named jobs the live owner of a trigger may
+// now run, under the same authority check as ReadOwnerSnapshot and by the same
+// placement rule, without reading the run's state. Allowed lists only named jobs.
+type OwnerPlacementProbe struct {
+	Allowed        map[runspec.NodeID]bool
+	StoreNow       time.Time
+	AuthorityUntil time.Time
+}
+
+// ProbeOwnerPlacement re-checks only placement for jobs a held owner snapshot showed
+// waiting, so a held read can poll placement inputs that carry no commit signal.
+func (t *Tenant) ProbeOwnerPlacement(ctx context.Context, authority capability.AuthorityRef, runID string, jobs []runspec.NodeID) (probe OwnerPlacementProbe, err error) {
+	defer func() { err = snapshotReadError(ctx, err) }()
+	tx, err := t.s.beginSnapshotReadTx(ctx)
+	if err != nil {
+		return OwnerPlacementProbe{}, err
+	}
+	defer rollbackOrLog(tx)
+	owner, err := t.ownerReadTx(ctx, tx, authority, runID)
+	if err != nil {
+		return OwnerPlacementProbe{}, err
+	}
+	probe = OwnerPlacementProbe{Allowed: map[runspec.NodeID]bool{}, StoreNow: tx.now(ctx), AuthorityUntil: owner.until}
+	if owner.principal.Capability.Unit == capability.UnitTrigger && len(jobs) > 0 {
+		eligible, err := ownerAllowedTx(ctx, tx, owner.principal, jobs)
+		if err != nil {
+			return OwnerPlacementProbe{}, err
+		}
+		for _, job := range jobs {
+			probe.Allowed[job] = eligible[runspec.NodeRef{RunID: runspec.RunID(runID), NodeID: job}]
+		}
+	}
+	return probe, tx.Commit()
+}
+
+type ownerRead struct {
+	principal capability.Principal
+	until     time.Time
+}
+
+// safety: the one authority and fence check for owner reads; a held probe and a full read
+// refuse exactly the same owners.
+func (t *Tenant) ownerReadTx(ctx context.Context, tx *storeTx, authority capability.AuthorityRef, runID string) (ownerRead, error) {
+	chain, err := teamAuthorityChainTx(ctx, tx, t.team, authority, true, sameTeam)
+	if err != nil {
+		return ownerRead{}, err
+	}
+	p := chain[0].principal
+	c := p.Capability
+	rule, grant := capability.BindRunOfTrigger, capability.TriggerHost
+	switch c.Unit {
+	case capability.UnitPlan:
+		rule, grant = capability.BindPlanOwner, capability.DataRead
+	case capability.UnitEval:
+		rule, grant = capability.BindSourceReport, capability.DataRead
+	}
+	if c.Audience != capability.Controller || !slices.Contains(c.Grants, grant) {
+		return ownerRead{}, bindingRefusal()
+	}
+	if err := checkRelationTx(ctx, tx, p, rule, capability.Target{RunID: runID}); err != nil {
+		return ownerRead{}, err
+	}
+	state, err := authenticationBindingTx(ctx, tx, c)
+	if err != nil {
+		return ownerRead{}, err
+	}
+	if c.Unit != capability.UnitEval && (state.FinishedAt != nil || state.Current.Holder != c.Binding.Holder || state.Current.Generation != c.Binding.Generation || !state.LeaseExpiresAt.After(tx.now(ctx))) {
+		return ownerRead{}, bindingRefusal()
+	}
+	return ownerRead{principal: p, until: authorityUntil(chain, state)}, nil
+}
+
+// safety: a held owner read must re-check authority when any ancestor expires or its rotation
+// grace ends, and when the owner's or evaluation's lease lapses.
+func authorityUntil(chain []authorityNode, state capability.BindingState) time.Time {
+	var until time.Time
+	earliest := func(at *time.Time) {
+		if at != nil && !at.IsZero() && (until.IsZero() || at.Before(until)) {
+			until = *at
+		}
+	}
+	for _, node := range chain {
+		c := node.principal.Capability
+		earliest(c.ExpiresAt)
+		earliest(c.RevokedAt)
+		earliest(c.Binding.Deadline)
+	}
+	earliest(&state.LeaseExpiresAt)
+	if state.Expansion != nil {
+		earliest(&state.Expansion.ExpiresAt)
+	}
+	return until
 }

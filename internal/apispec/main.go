@@ -132,6 +132,12 @@ func operationDocument(builder *schemaBuilder, route capability.RoutePolicy, pat
 		if body.response == nil && body.collection == "" && len(body.variants) == 0 {
 			responses["204"] = schema{"description": "Completed without a response body."}
 		}
+		if success, ok := responses["2XX"].(schema); ok && body.headers != nil {
+			success["headers"] = body.headers
+		}
+		for status, response := range body.responses {
+			responses[status] = response
+		}
 		if body.selector != nil {
 			params = append(params, schema{"name": "selector", "in": "query", "required": true, "content": jsonContent(builder.value(body.selector))})
 		}

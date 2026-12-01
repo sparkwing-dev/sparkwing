@@ -269,6 +269,7 @@ func (op *Operator) unlinkAccountIdentityTx(ctx context.Context, tx *storeTx, ac
 	if err := dropUnprovenEmailOwnershipTx(ctx, tx, accountID); err != nil {
 		return IdentityUnlink{}, err
 	}
+	tx.noteRevocation()
 	rows, err := tx.queryContext(ctx, `DELETE FROM sessions WHERE account_id = ? AND hash <> ? RETURNING hash,account_id,COALESCE(team,'')`, accountID, keepHash)
 	if err != nil {
 		return IdentityUnlink{}, err

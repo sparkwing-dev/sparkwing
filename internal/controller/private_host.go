@@ -114,25 +114,17 @@ func (s *Server) localHostSnapshot(w http.ResponseWriter, r *http.Request, a cap
 	if err != nil {
 		return ownerSnapshotStorageError(a.Principal, err)
 	}
-	ctx := s.placementContext(r.Context())
-	var snapshot store.RunSnapshot
-	if a.Access.Credential == capability.CredentialLocalPeer {
-		if _, ok := localhostwire.LocalSocketPeer(r.Context()); !ok {
-			return hosterr.Authorization(hosterr.ReasonBinding, "local publication export requires the local API socket")
-		}
-		publication, err := tenant.ReadLocalPublication(ctx, a.Target.RunID)
-		if err != nil {
-			return engineLookupError(err)
-		}
-		writeJSON(w, http.StatusOK, runstate.LocalPublication{RunSnapshot: publication.RunSnapshot.ExecutionSnapshot(), Records: publication.Records, Results: publication.Results})
-		return nil
-	} else {
-		snapshot, err = tenant.ReadOwnerSnapshot(ctx, a.Principal.Authority, a.Target.RunID)
+	if a.Access.Credential != capability.CredentialLocalPeer {
+		return s.ownerSnapshot(w, r, a, tenant)
 	}
+	if _, ok := localhostwire.LocalSocketPeer(r.Context()); !ok {
+		return hosterr.Authorization(hosterr.ReasonBinding, "local publication export requires the local API socket")
+	}
+	publication, err := tenant.ReadLocalPublication(s.placementContext(r.Context()), a.Target.RunID)
 	if err != nil {
-		return ownerSnapshotStorageError(a.Principal, engineLookupError(err))
+		return engineLookupError(err)
 	}
-	writeJSON(w, http.StatusOK, snapshot.ExecutionSnapshot())
+	writeJSON(w, http.StatusOK, runstate.LocalPublication{RunSnapshot: publication.RunSnapshot.ExecutionSnapshot(), Records: publication.Records, Results: publication.Results})
 	return nil
 }
 

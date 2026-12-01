@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"sync"
+	"time"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
@@ -132,6 +133,49 @@ func (c *LocalHostClient) ReadSnapshot(ctx context.Context, run string) (runstat
 		return runstate.RunSnapshot{}, errors.New("local host snapshot names another run")
 	}
 	return result, nil
+}
+
+// WaitSnapshot reads the private execution snapshot once its version differs from
+// after, letting the controller hold the read for up to wait. Modified is false
+// when the bound passed with the version unchanged; the snapshot is then empty.
+// Version is the answer's own, empty from a controller that sends none.
+func (c *LocalHostClient) WaitSnapshot(ctx context.Context, run, after string, wait time.Duration) (snapshot runstate.RunSnapshot, version string, modified bool, err error) {
+	if run != c.run || c.node != "" || after == "" || wait <= 0 {
+		return runstate.RunSnapshot{}, "", false, localHostClientRefusal()
+	}
+	read := func() error {
+		if err := c.live(); err != nil {
+			return err
+		}
+		snapshot = runstate.RunSnapshot{}
+		held := &heldRead{after: after, wait: wait}
+		path := "/api/v1/runs/" + url.PathEscape(c.run) + "/local-host/snapshot"
+		err := c.transport.send(ctx, "GET", "/api/v1/runs/{run}/local-host/snapshot", path, "", nil, &snapshot, held)
+		version, modified = held.version, !held.unmodified
+		return err
+	}
+	// safety: a team past its request budget slows its owners rather than failing their runs.
+	for attempt := 0; ; attempt++ {
+		err = retryHeldRequest(ctx, read)
+		var limited *apierr.Error
+		if !errors.As(err, &limited) || limited.Code != hosterr.RateLimited {
+			break
+		}
+		delay := RetryBackoff(attempt, time.Second)
+		if advised, ok := hosterr.RetryDelay(err); ok {
+			delay = max(delay, advised+RetryJitter(attempt))
+		}
+		if waitFor(ctx, delay) != nil {
+			return runstate.RunSnapshot{}, "", false, context.Cause(ctx)
+		}
+	}
+	if err != nil {
+		return runstate.RunSnapshot{}, "", false, err
+	}
+	if modified && snapshot.Run.ID != c.run {
+		return runstate.RunSnapshot{}, "", false, errors.New("local host snapshot names another run")
+	}
+	return snapshot, version, modified, nil
 }
 
 // ReadNode reads private execution state for one node of the awarded run.

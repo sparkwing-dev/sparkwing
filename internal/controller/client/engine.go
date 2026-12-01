@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"reflect"
 	"strconv"
+	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel/propagation"
@@ -18,6 +19,7 @@ import (
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
+	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/otelutil"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
@@ -38,7 +40,18 @@ type engineClient struct {
 	launcher bool
 }
 
-func (c *engineClient) request(ctx context.Context, method, pattern, path, key string, input, output any) (resultErr error) {
+func (c *engineClient) request(ctx context.Context, method, pattern, path, key string, input, output any) error {
+	return c.send(ctx, method, pattern, path, key, input, output, nil)
+}
+
+type heldRead struct {
+	after      string
+	wait       time.Duration
+	version    string
+	unmodified bool
+}
+
+func (c *engineClient) send(ctx context.Context, method, pattern, path, key string, input, output any, held *heldRead) (resultErr error) {
 	policy, ok := capability.LookupRoute(method, pattern)
 	if !ok {
 		return &apierr.Error{Code: hosterr.PolicyMissing, Message: "controller route has no policy"}
@@ -77,6 +90,16 @@ func (c *engineClient) request(ctx context.Context, method, pattern, path, key s
 	}
 	if key != "" {
 		req.Header.Set("Idempotency-Key", key)
+	}
+	httpClient := c.http
+	if held != nil {
+		req.Header.Set("If-None-Match", `W/"`+held.after+`"`)
+		req.Header.Set(localhostwire.SnapshotWaitHeader, strconv.FormatInt(held.wait.Milliseconds(), 10))
+		if httpClient.Timeout > 0 {
+			extended := *httpClient
+			extended.Timeout += held.wait
+			httpClient = &extended
+		}
 	}
 	if c.bearer != nil {
 		bearerCtx, bearerTiming := otelutil.StartOperation(ctx, "controller.bearer")
@@ -119,7 +142,7 @@ func (c *engineClient) request(ctx context.Context, method, pattern, path, key s
 			wait = time.Duration(1<<attempt) * 100 * time.Millisecond
 		}
 		timing.Phase("http.attempt")
-		resp, requestErr := c.http.Do(req)
+		resp, requestErr := httpClient.Do(req)
 		if requestErr != nil {
 			if !mayRetry || attempt >= retries || ctx.Err() != nil || !RetryableTransportError(requestErr) {
 				return fmt.Errorf("cannot connect to controller %s: %w; check its URL with sparkwing profiles show --profile NAME, repair it with sparkwing profiles set --profile NAME --controller URL, and check your network and whether the controller is running", c.base, requestErr)
@@ -128,6 +151,13 @@ func (c *engineClient) request(ctx context.Context, method, pattern, path, key s
 				return err
 			}
 		} else {
+			if held != nil {
+				held.version, _ = strings.CutPrefix(strings.TrimSuffix(strings.TrimPrefix(resp.Header.Get("ETag"), "W/"), `"`), `"`)
+				if resp.StatusCode == http.StatusNotModified {
+					held.unmodified = true
+					return resp.Body.Close()
+				}
+			}
 			retry, err := c.readResponse(resp, output)
 			timing.Phase("http.response_body_complete")
 			// safety: the node host retries a rate-limited node transition within its lease, so retrying here too

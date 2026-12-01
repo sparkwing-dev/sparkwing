@@ -94,6 +94,7 @@ func (s *Store) failLauncherAwards(ctx context.Context, authority capability.Aut
 					if capacity {
 						err = resolveExpansionFailureTx(ctx, tx, target, runstate.ExpansionFailed, &ExpansionFailure{Code: hosterr.Unavailable, MaskedError: message}, tx.now(ctx))
 						if err == nil {
+							tx.noteRunChange(target.team, string(target.ref.RunID))
 							_, err = tx.execContext(ctx, `UPDATE nodes SET failure_reason=?,error=? WHERE team=? AND run_id=? AND node_id=? AND generation=?`, reason, message, target.team, target.ref.RunID, target.ref.NodeID, target.sourceGeneration)
 						}
 					} else {

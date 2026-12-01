@@ -183,6 +183,7 @@ func scheduleRotationTx(ctx context.Context, tx *storeTx, c capability.Capabilit
 	if err != nil {
 		return err
 	}
+	tx.noteRevocation()
 	result, err := tx.execContext(ctx, `UPDATE capabilities SET authority_json=?,revoked_at=? WHERE prefix=? AND COALESCE(team,'')=? AND revoked_at IS NULL`, body, deadline.UnixNano(), c.Prefix, c.Team)
 	if err := credentialRowChanged(result, err); err != nil {
 		return err

@@ -194,6 +194,7 @@ func (t *Tenant) admitWorkTx(ctx context.Context, tx *storeTx, binding runstate.
 		if binding.NodeID != "" {
 			for _, group := range declarations {
 				if group.QueueTimeoutMS != nil && *group.QueueTimeoutMS > 0 {
+					tx.noteRunChange(t.team, binding.RunID)
 					if _, err := tx.execContext(ctx, `UPDATE nodes SET group_wait_started_at=COALESCE(group_wait_started_at,?) WHERE team=? AND run_id=? AND node_id=?`, now.UnixNano(), t.team, binding.RunID, binding.NodeID); err != nil {
 						return result, err
 					}
@@ -215,6 +216,7 @@ func (t *Tenant) admitWorkTx(ctx context.Context, tx *storeTx, binding runstate.
 		}
 	} else if result.Kind == runstate.AcquireGranted || result.Kind == runstate.AcquireCancellingOthers {
 		if binding.NodeID != "" {
+			tx.noteRunChange(t.team, binding.RunID)
 			if _, err := tx.execContext(ctx, `UPDATE nodes SET group_wait_started_at=NULL WHERE team=? AND run_id=? AND node_id=?`, t.team, binding.RunID, binding.NodeID); err != nil {
 				return result, err
 			}
@@ -281,6 +283,7 @@ func settleAdmissionTx(ctx context.Context, tx *storeTx, team Team, b runstate.C
 				return err
 			}
 		}
+		tx.noteRunChange(team, b.RunID)
 		if _, err := tx.execContext(ctx, `UPDATE nodes SET expansion=CASE WHEN outcome IN ('success','memoized') THEN 'failed' ELSE 'none' END WHERE team=? AND run_id=? AND expansion='expected'`, team, b.RunID); err != nil {
 			return err
 		}
@@ -332,6 +335,7 @@ func (t *Tenant) RelinquishStart(ctx context.Context, b runstate.CapacityBinding
 		if err != nil {
 			return err
 		}
+		tx.noteRunChange(t.team, b.RunID)
 		_, err = tx.execContext(ctx, `UPDATE nodes SET ready_at=?,queue_started_at=? WHERE team=? AND run_id=? AND node_id=?`, nullableTime(ready), nullableTime(queued), t.team, b.RunID, b.NodeID)
 		return err
 	})

@@ -3,7 +3,9 @@ package nodehost
 import (
 	"context"
 	"errors"
+	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
@@ -29,6 +31,7 @@ type stateSubscription struct {
 type stateFollower struct {
 	Store     stateReader
 	Subscribe func(context.Context, string) (stateSubscription, error)
+	Hold      func(ctx context.Context, run, after string) (snapshot store.RunSnapshot, version string, modified bool, err error)
 }
 
 // wait returns after persisted state or the owner's current execution eligibility changes.
@@ -36,6 +39,9 @@ func (f stateFollower) wait(ctx context.Context, before store.RunSnapshot) error
 	previous, err := snapshotVersion(before)
 	if err != nil {
 		return err
+	}
+	if f.Hold != nil {
+		return f.hold(ctx, before, previous)
 	}
 	return f.follow(ctx, before.Run.ID, func(ctx context.Context) (bool, error) {
 		snapshot, err := f.Store.ReadSnapshot(ctx, before.Run.ID)
@@ -48,6 +54,51 @@ func (f stateFollower) wait(ctx context.Context, before store.RunSnapshot) error
 		}
 		return current.after(previous)
 	})
+}
+
+// perf: a controller answers an unchanged read early only when it would not hold it, at its
+// hold cap or while stopping, so those owners poll slowly enough that a team's owners past the
+// cap stay inside its request budget.
+const unheldSnapshotPace = 2 * time.Second
+
+// perf: one held read per run replaces polling. An answer that returns within the poll
+// cap, from a controller that ignores the condition or after a change the owner does not
+// act on, waits out the rest of the cap before the next read.
+func (f stateFollower) hold(ctx context.Context, before store.RunSnapshot, previous stateVersion) error {
+	after := localhostwire.SnapshotVersion(before.ExecutionSnapshot())
+	for {
+		if err := context.Cause(ctx); err != nil {
+			return err
+		}
+		asked := time.Now()
+		snapshot, version, modified, err := f.Hold(ctx, before.Run.ID, after)
+		if err != nil {
+			return errors.Join(err, context.Cause(ctx))
+		}
+		if modified {
+			current, err := snapshotVersion(snapshot)
+			if err != nil {
+				return err
+			}
+			if changed, err := current.after(previous); err != nil || changed {
+				return err
+			}
+		}
+		if version != "" {
+			after = version
+		}
+		pace := stateFollowMax
+		if !modified {
+			pace = unheldSnapshotPace
+		}
+		timer := time.NewTimer(time.Until(asked.Add(pace)))
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return context.Cause(ctx)
+		case <-timer.C:
+		}
+	}
 }
 
 // waitNode follows the node's state sequence rather than the run event cursor.

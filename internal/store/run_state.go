@@ -107,6 +107,7 @@ func (t *Tenant) FinishRunAndUnit(ctx context.Context, finish runstate.FinishRun
 
 // safety: all run status updates use this path so events and desired effect revisions cannot drift.
 func transitionRunTx(ctx context.Context, tx *storeTx, team Team, change runstate.RunTransition) (runstate.Applied, error) {
+	tx.noteRunChange(team, string(change.RunID))
 	if err := prepareStateActorTx(ctx, tx, team, string(change.RunID), change.Actor); err != nil {
 		return runstate.Applied{}, err
 	}
@@ -483,6 +484,7 @@ func writeOwnerRecoveryTx(ctx context.Context, tx *storeTx, target expiredUnit, 
 	if err != nil {
 		return err
 	}
+	tx.noteRunChange(target.team, string(target.ref.RunID))
 	if _, err := tx.execContext(ctx, `UPDATE runs SET state_seq=state_seq+1,state_digest=?,state_actor=?,error=CASE WHEN error=? THEN '' ELSE error END WHERE team=? AND id=?`, digest, actorJSON, launcherSyncFailure, target.team, target.ref.RunID); err != nil {
 		return err
 	}
@@ -577,6 +579,7 @@ func cancelRunNodesTx(ctx context.Context, tx *storeTx, team Team, runID string,
 			}
 		}
 	}
+	tx.noteRunChange(team, runID)
 	_, err = tx.execContext(ctx, `UPDATE nodes SET expansion='none' WHERE team=? AND run_id=? AND expansion='expected'`, team, runID)
 	return err
 }

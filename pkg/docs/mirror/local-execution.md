@@ -306,6 +306,28 @@ job the plan releases starts within half a second. Shared controllers never hold
 claims, and unlike them the local controller never advises an idle runner to
 poll less often.
 
+A run's owner with nothing to start waits on one snapshot read that the
+controller holds open, on the local and shared controllers alike. The
+controller reads the run again when something may have changed it: a change to
+the run's or a job's state (no sooner than 250 ms after its last read), a
+revoked credential or ended session, the end of the owner's lease or of any
+credential in its ancestry, or a placement clock such as a ranking window, a
+preference hold or a concurrency-group queue timeout. Events such as step
+reports and logs do not count as changes. While a job is ready but may not yet
+run on its owner, the controller also checks only that job's placement every
+second and after another run of the team changes, because runner observations
+and free slots, credit standing, settings, labels and writes by another process
+carry no signal; it reads the run in full once the job may run. A read answers
+only when something the owner acts on changed: a run or job sequence, a seal,
+an accepted expansion or a job's permission to run on its owner. Otherwise the
+read answers unchanged after 25 s and the owner asks again, so a waiting owner
+sends about 2.4 requests a minute in either state. Writes by another process,
+such as `sparkwing-controller admin`, and changes that take a job's permission
+away show at the latest when the read answers. A controller that holds 256
+reads for a team, or 4096 in all, answers further reads at once, and those
+owners read every 2 s. An owner whose team is over its request budget waits as
+the controller advises and keeps following.
+
 A systemd-booted Linux host requires a working user manager. Each runner has its
 own systemd user service and cgroup, separate from the controller. A Linux host
 without systemd uses a separate process session and stdio. macOS uses a separate

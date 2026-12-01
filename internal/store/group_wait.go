@@ -41,6 +41,7 @@ func recordGroupWaitTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef
 	now := tx.now(ctx)
 	start := groupWaitStart(now, observed.at)
 	if row.GroupWaitStartedAt == nil || !observed.at.IsZero() && start.Before(*row.GroupWaitStartedAt) {
+		tx.noteRunChange(team, string(unit.RunID))
 		_, err = tx.execContext(ctx, `UPDATE nodes SET group_wait_started_at=? WHERE team=? AND run_id=? AND node_id=? AND status='pending' AND claimed_by IS NULL`, start.UnixNano(), team, unit.RunID, unit.NodeID)
 		if err != nil {
 			return err

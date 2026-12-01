@@ -61,6 +61,9 @@ type NativeConfig struct {
 	Evaluate       func(context.Context, EvaluationInput) (ProcessGrant, error)
 	ExpansionActor func(context.Context, RunInput, runstate.NodeRow) (runstate.Actor, error)
 	ReadFailure    func(context.Context, runspec.NodeRef, int64) (*nodewire.JobFailure, error)
+	// WaitSnapshot holds an owner's snapshot read at the controller until the run's
+	// version differs from after; nil paces owner waits by polling the store instead.
+	WaitSnapshot func(ctx context.Context, run, after string) (snapshot store.RunSnapshot, version string, modified bool, err error)
 }
 
 // NewNativeServices constructs the shared host services without opening a state store.
@@ -238,7 +241,7 @@ func nativeServices(ctx context.Context, cfg NativeConfig, listen func(string, s
 	}, Resolve: func(ctx context.Context, input NodeInput, cache nodewire.CacheSpec) (string, error) {
 		return processes.Session.Environments.cacheDirectory(ctx, input, cache)
 	}}
-	follower := stateFollower{Store: cfg.Store, Subscribe: localStateSubscription}
+	follower := stateFollower{Store: cfg.Store, Subscribe: localStateSubscription, Hold: cfg.WaitSnapshot}
 	debug := storeDebugBoundary{store: cfg.Store, follower: follower}
 	config := NativeHostConfig{
 		Store: logHostStore{NativeHostStore: cfg.Store, logs: logs, unit: cfg.Principal.Capability.Unit}, Lease: lease.Keeper{Diagnostics: diagnostics, Lease: limits.DefaultLease, Interval: limits.Renew(limits.DefaultLease)},

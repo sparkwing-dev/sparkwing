@@ -39,8 +39,10 @@ func NewDeployment(st *store.Store, cfg deployment.Config, logger *slog.Logger) 
 		idleClaimPoll:      DefaultMaxIdleClaimPoll,
 		downloadFree:       DefaultTeamDailyDownloadFreeBytes,
 		downloadFunded:     DefaultTeamDailyDownloadFundedBytes,
+		snapshotHolds:      newSnapshotHolds(maxHeldSnapshotsPerTeam, maxHeldSnapshots),
 	}
 	if st != nil {
+		srv.runWake = st
 		srv.operator = st.AsOperator()
 		srv.operatorCapabilities = srv.operator
 		srv.dataController = NewDataController(st, DataController{})

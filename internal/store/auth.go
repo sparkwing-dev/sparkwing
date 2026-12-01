@@ -247,6 +247,7 @@ func (o *Operator) DeleteSession(rawSession string) (*SessionRevocation, error) 
 			return err
 		}
 		var row SessionRevocation
+		tx.noteRevocation()
 		err := tx.QueryRowContext(ctx, `DELETE FROM sessions WHERE hash=? RETURNING hash,account_id,COALESCE(team,'')`, digest).Scan(&row.Digest, &row.AccountID, &row.Team)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil

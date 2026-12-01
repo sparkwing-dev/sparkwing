@@ -238,25 +238,27 @@ type claimSQL struct {
 	heads           []claimHead
 	holdProof       bool
 	projected       bool
-	target          *UnitRef
-	team            string
-	ordinal         *int64
-	route           bool
-	candidate       bool
-	search          bool
-	context         string
-	requirement     string
-	runScope        string
-	facts           []claimFacts
-	teams           []claimTeamFacts
-	rates           CreditRateTable
-	kinds           []capability.UnitKind
-	now             int64
-	dialect         Dialect
-	args            []any
-	policy          ClaimPlacement
-	overflow        []claimOverflowFacts
-	mode            capability.PaymentMode
+	// perf: narrows a projection to these jobs of the bound run; nil projects them all.
+	projectedNodes []runspec.NodeID
+	target         *UnitRef
+	team           string
+	ordinal        *int64
+	route          bool
+	candidate      bool
+	search         bool
+	context        string
+	requirement    string
+	runScope       string
+	facts          []claimFacts
+	teams          []claimTeamFacts
+	rates          CreditRateTable
+	kinds          []capability.UnitKind
+	now            int64
+	dialect        Dialect
+	args           []any
+	policy         ClaimPlacement
+	overflow       []claimOverflowFacts
+	mode           capability.PaymentMode
 }
 
 // hack: SQLite and PostgreSQL disagree on substr with a negative start, so match.IsCloudSizeLabel's suffix is read
@@ -601,7 +603,12 @@ func (q *claimSQL) source(kinds []capability.UnitKind) string {
 		case capability.UnitNode:
 			// A private projection precedes readiness and never reserves work.
 			if q.projected {
-				queries = append(queries, `SELECT n.team,n.run_id,n.node_id,0 AS source_generation,COALESCE(n.ready_at,clock.now) AS arrived,'node' AS kind,`+q.blob("n.execution_json")+` AS execution,n.claim_requirements AS requirements,COALESCE(n.queue_started_at,n.ready_at,clock.now) AS placed FROM nodes n JOIN clock ON TRUE WHERE `+q.sourceScope("n", kind))
+				scope := q.sourceScope("n", kind)
+				if q.projectedNodes != nil {
+					raw, _ := json.Marshal(q.projectedNodes)
+					scope += ` AND n.node_id IN (SELECT ` + q.text("named_node.value") + ` FROM ` + q.array(q.param(string(raw)), "named_node") + `)`
+				}
+				queries = append(queries, `SELECT n.team,n.run_id,n.node_id,0 AS source_generation,COALESCE(n.ready_at,clock.now) AS arrived,'node' AS kind,`+q.blob("n.execution_json")+` AS execution,n.claim_requirements AS requirements,COALESCE(n.queue_started_at,n.ready_at,clock.now) AS placed FROM nodes n JOIN clock ON TRUE WHERE `+scope)
 				continue
 			}
 			from := `nodes n JOIN clock ON TRUE`

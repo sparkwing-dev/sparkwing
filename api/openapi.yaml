@@ -15286,6 +15286,17 @@ paths:
           required: true
           schema:
             type: string
+        - description: An owner's weak snapshot ETag. The controller answers 304 Not Modified while the snapshot still has that version.
+          in: header
+          name: If-None-Match
+          schema:
+            type: string
+        - description: Milliseconds, at most 25000, that a conditional owner read may wait at the controller for the snapshot's version to change before it answers 304.
+          in: header
+          name: X-Sparkwing-Snapshot-Wait
+          schema:
+            minimum: 1
+            type: integer
       responses:
         2XX:
           content:
@@ -15293,6 +15304,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/internal.runstate.LocalPublication'
           description: Successful response.
+          headers:
+            ETag:
+              description: Weak version of what an owner acts on in the snapshot; fields such as the store clock change without changing it.
+              schema:
+                type: string
+        "304":
+          description: The snapshot still has the If-None-Match version, at once or when the wait ends. It has no body.
+          headers:
+            ETag:
+              description: Weak version of what an owner acts on in the snapshot; fields such as the store clock change without changing it.
+              schema:
+                type: string
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/internal.apierr.Envelope'
+          description: The controller stopped while holding the read; read again.
         default:
           content:
             application/json:

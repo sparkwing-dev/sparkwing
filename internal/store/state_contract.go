@@ -27,6 +27,9 @@ type RunSnapshot struct {
 	Nodes      []runstate.NodeRow
 	Expansions []runstate.AcceptedExpansionRow
 	StoreNow   time.Time
+	// AuthorityUntil is when an owner read's credential ancestry, rotation grace or lease
+	// ends on the store clock; it is zero for reads that check no owner.
+	AuthorityUntil time.Time
 }
 
 // ExecutionSnapshot omits persistence-only metadata at the host boundary.

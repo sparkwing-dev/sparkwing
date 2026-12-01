@@ -123,13 +123,27 @@ func ownerDemandEligibleTx(ctx context.Context, tx *storeTx, owner capability.Pr
 	return err == nil, err
 }
 
-func ownerEligibleNodesTx(ctx context.Context, tx *storeTx, owner capability.Principal, demand UnitDemand) (_ map[runspec.NodeRef]bool, err error) {
+// safety: the one owner placement rule for a run's jobs, or for only the named ones; a full
+// owner read and a held read's placement probe both decide by it.
+func ownerAllowedTx(ctx context.Context, tx *storeTx, owner capability.Principal, only []runspec.NodeID) (map[runspec.NodeRef]bool, error) {
+	demand, observed, err := ownerExecutionDemandTx(ctx, tx, owner)
+	// safety: placement refusal stops execution without revoking visibility of held work.
+	if err != nil && !ownerPlacementRefused(err) {
+		return nil, err
+	}
+	if !observed || err != nil {
+		return nil, nil
+	}
+	return ownerEligibleNodesTx(ctx, tx, owner, demand, only)
+}
+
+func ownerEligibleNodesTx(ctx context.Context, tx *storeTx, owner capability.Principal, demand UnitDemand, only []runspec.NodeID) (_ map[runspec.NodeRef]bool, err error) {
 	unit := UnitRef{Kind: capability.UnitNode, RunID: runspec.RunID(owner.Capability.Binding.RunID)}
 	if _, err := claimKinds(owner.Capability, UnitDemand{Target: &unit}); err != nil {
 		return nil, nil
 	}
 	demand.Target, demand.Kinds = nil, nil
-	q := claimSQL{projected: true}
+	q := claimSQL{projected: true, projectedNodes: only}
 	query, err := claimQueryTx(ctx, tx, demand, []capability.UnitKind{capability.UnitNode}, &q)
 	if err != nil {
 		return nil, err
