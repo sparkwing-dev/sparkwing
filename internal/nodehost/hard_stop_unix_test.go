@@ -6,10 +6,13 @@ import (
 	"context"
 	"errors"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/sparkwing-dev/sparkwing/internal/lease"
 	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
@@ -89,6 +92,14 @@ func TestFundedBoundKillsUncooperativeSDKTree(t *testing.T) {
 			if time.Now().Before(expires) {
 				t.Fatal("SDK stopped before the hard bound exercised the watchdog")
 			}
+			select {
+			case <-session.joined:
+			case <-wait.Done():
+				t.Fatal("SDK process tree did not finish cleanup")
+			}
+			if errors.Is(session.reapErr, procgroup.ErrCleanup) {
+				t.Fatalf("SDK process tree cleanup: %v", session.reapErr)
+			}
 			assertProcessStopped(t, pid)
 			assertProcessStopped(t, session.cmd.Process.Pid)
 		})
@@ -152,6 +163,12 @@ func assertProcessStopped(t *testing.T, pid int) {
 	}
 	for _, process := range processes {
 		if process.PID == pid && !process.Terminated() {
+			if runtime.GOOS == "darwin" {
+				// Darwin can list a running state after the PID has left its live process table.
+				if _, err := unix.Getsid(pid); errors.Is(err, unix.ESRCH) {
+					continue
+				}
+			}
 			t.Errorf("descendant %d remains live", pid)
 		}
 	}

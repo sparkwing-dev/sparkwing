@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"syscall"
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
@@ -291,7 +292,19 @@ func TestTreeHashesNonUTF8Names(t *testing.T) {
 	for _, name := range []string{"tree/file\xff", "tree/dir\xff/file"} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			writeAll(t, dir, map[string]string{name: "first"})
+			path := filepath.Join(dir, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				if errors.Is(err, syscall.EILSEQ) {
+					t.Skipf("filesystem rejects raw directory name: %v", err)
+				}
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("first"), 0o644); err != nil {
+				if errors.Is(err, syscall.EILSEQ) {
+					t.Skipf("filesystem rejects raw filename: %v", err)
+				}
+				t.Fatal(err)
+			}
 			before, err := hashTree(t.Context(), dir, "tree")
 			if err != nil || before == "" {
 				t.Fatalf("hash tree = %q, %v", before, err)
