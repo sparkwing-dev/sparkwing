@@ -107,30 +107,32 @@ func TestReviewStrictRoutingIncludesRenameSourcesAndDestinations(t *testing.T) {
 			if kind == "rename-out" || kind == "copy-out" {
 				destination = "ordinary.sh"
 			}
-			writeGoFile(t, filepath.Join(root, source), "#!/bin/sh\nallowed() { return 0; }\n")
-			gitCommitAll(t, root, "base")
+			fixture := filepath.Join(t.TempDir(), "script")
+			writeGoFile(t, fixture, "#!/bin/sh\nallowed() { return 0; }\n")
+			blob := strings.TrimSpace(gitOutput(t, root, "hash-object", "-w", fixture))
+			stage := func(mode, path string) {
+				runTestGit(t, root, "update-index", "--add", "--cacheinfo", mode, blob, path)
+			}
+			commit := func(message string) {
+				runTestGit(t, root, "-c", "user.name=gate", "-c", "user.email=gate@example.com",
+					"-c", "commit.gpgsign=false", "commit", "-q", "-m", message)
+			}
+			stage("100644", source)
+			commit("base")
 			base := strings.TrimSpace(gitOutput(t, root, "rev-parse", "HEAD"))
 			runTestGit(t, root, "update-ref", "refs/remotes/origin/main", base)
 			switch kind {
-			case "delete":
-				if err := os.Remove(filepath.Join(root, source)); err != nil {
-					t.Fatal(err)
-				}
 			case "mode":
-				if err := os.Chmod(filepath.Join(root, source), 0o755); err != nil {
-					t.Fatal(err)
-				}
+				stage("100755", source)
+			case "delete":
+				runTestGit(t, root, "update-index", "--force-remove", "--", source)
 			default:
-				if err := os.MkdirAll(filepath.Dir(filepath.Join(root, destination)), 0o755); err != nil {
-					t.Fatal(err)
+				if strings.HasPrefix(kind, "rename-") {
+					runTestGit(t, root, "update-index", "--force-remove", "--", source)
 				}
-				if strings.HasPrefix(kind, "copy-") {
-					writeGoFile(t, filepath.Join(root, destination), "#!/bin/sh\nallowed() { return 0; }\n")
-				} else if err := os.Rename(filepath.Join(root, source), filepath.Join(root, destination)); err != nil {
-					t.Fatal(err)
-				}
+				stage("100644", destination)
 			}
-			gitCommitAll(t, root, "move security boundary")
+			commit("move security boundary")
 			fx.deps.root = root
 			fx.deps.git = func(ctx context.Context, args ...string) (string, error) { return reviewGit(ctx, root, args...) }
 			fx.def.replies = []string{`{"findings":[]}`, `{"findings":[]}`}
@@ -139,7 +141,8 @@ func TestReviewStrictRoutingIncludesRenameSourcesAndDestinations(t *testing.T) {
 			for pass := range 2 {
 				if pass == 1 {
 					writeGoFile(t, filepath.Join(root, "other.md"), "follow-up\n")
-					gitCommitAll(t, root, "follow-up")
+					runTestGit(t, root, "add", "--", "other.md")
+					commit("follow-up")
 				}
 				if _, _, err := runReview(ctx, fx.deps, testPolicy(t), reviewInputs{branch: "work", brief: "Review strict source and destination"}); err != nil {
 					t.Fatal(err)

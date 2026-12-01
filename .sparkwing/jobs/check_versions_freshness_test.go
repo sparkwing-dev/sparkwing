@@ -4,7 +4,9 @@ import (
 	"context"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -817,11 +819,25 @@ func seedProxyPinnedRepo(t *testing.T, retract bool) string {
 	t.Setenv("GOPROXY", (&url.URL{Scheme: "file", Path: proxyPath}).String())
 	// safety: the fixture serves invented metadata under the real module path, so
 	// a shared module cache would keep a stub that fails every later checksum.
-	t.Setenv("GOMODCACHE", filepath.Join(base, "modcache"))
-	t.Setenv("GOSUMDB", "off")
-	t.Setenv("GOWORK", "off")
+	useOfflineGoFixture(t, filepath.Join(base, "modcache"))
 	t.Setenv("GOFLAGS", "")
 	return repo
+}
+
+func useOfflineGoFixture(t *testing.T, modCache string) {
+	t.Helper()
+	goRoot := exec.CommandContext(t.Context(), "go", "env", "GOROOT")
+	goRoot.Env = append(os.Environ(), "GOTOOLCHAIN="+runtime.Version(), "GOPROXY=off")
+	out, err := goRoot.Output()
+	if err != nil {
+		t.Fatalf("resolve the test toolchain: %v", err)
+	}
+	t.Setenv("PATH", filepath.Join(strings.TrimSpace(string(out)), "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("GOTOOLCHAIN", "local")
+	t.Setenv("GOMODCACHE", modCache)
+	t.Setenv("GONOPROXY", "none")
+	t.Setenv("GOSUMDB", "off")
+	t.Setenv("GOWORK", "off")
 }
 
 func TestPinBumpIdentityArgs(t *testing.T) {
