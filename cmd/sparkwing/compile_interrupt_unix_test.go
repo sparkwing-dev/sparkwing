@@ -77,7 +77,7 @@ func TestMaterializeStopsTheToolchainOnTermination(t *testing.T) {
 	}
 	readiness, stopReadiness := context.WithTimeout(t.Context(), 30*time.Second)
 	defer stopReadiness()
-	stream := &fifoReader{conn: reader, readiness: readiness}
+	stream := &fifoReader{conn: reader, ctx: readiness}
 	ready := bufio.NewReader(stream)
 	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestMaterializeStopsTheToolchainOnTermination$")
 	diagnostics, err := os.CreateTemp(t.TempDir(), "child-output-")
@@ -139,16 +139,34 @@ func TestMaterializeStopsTheToolchainOnTermination(t *testing.T) {
 		t.Fatal("the CLI did not exit after SIGTERM")
 	}
 
-	stream.readiness = nil
 	// safety: EOF requires every inherited writer to close, regardless of buffered readiness.
-	if data, err := io.ReadAll(ready); err != nil {
+	if data, err := readCompilerEOF(t.Context(), stream, ready, 30*time.Second); err != nil {
 		t.Fatalf("the compiler or its child outlived the CLI: data=%q err=%v", data, err)
 	}
 }
 
+func readCompilerEOF(ctx context.Context, stream *fifoReader, ready *bufio.Reader, timeout time.Duration) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	stream.ctx = ctx
+	return io.ReadAll(ready)
+}
+
+func TestCompilerEOFWaitExpiresIfAWriterRemains(t *testing.T) {
+	lifetime, _ := compileLifetimePipe(t, filepath.Join(t.TempDir(), "compiler-lifetime"))
+	conn, err := lifetime.SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := &fifoReader{conn: conn}
+	if _, err := readCompilerEOF(t.Context(), stream, bufio.NewReader(stream), 0); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waiting for an open compiler FIFO returned %v, want deadline exceeded", err)
+	}
+}
+
 type fifoReader struct {
-	conn      syscall.RawConn
-	readiness context.Context
+	conn syscall.RawConn
+	ctx  context.Context
 }
 
 func (r *fifoReader) Read(p []byte) (int, error) {
@@ -156,15 +174,11 @@ func (r *fifoReader) Read(p []byte) (int, error) {
 		var n int
 		var readErr error
 		if err := r.conn.Control(func(fd uintptr) {
-			if r.readiness == nil {
-				n, readErr = syscall.Read(int(fd), p)
-				return
-			}
-			if readErr = r.readiness.Err(); readErr != nil {
+			if readErr = r.ctx.Err(); readErr != nil {
 				return
 			}
 			poll := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
-			deadline, _ := r.readiness.Deadline()
+			deadline, _ := r.ctx.Deadline()
 			timeout := max(0, int(time.Until(deadline).Milliseconds()))
 			ready, err := unix.Poll(poll, timeout)
 			if err != nil {
@@ -184,8 +198,7 @@ func (r *fifoReader) Read(p []byte) (int, error) {
 			return 0, io.EOF
 		case readErr == nil:
 			return n, nil
-		case !errors.Is(readErr, syscall.EINTR) &&
-			(r.readiness == nil || !errors.Is(readErr, syscall.EAGAIN)):
+		case !errors.Is(readErr, syscall.EINTR) && !errors.Is(readErr, syscall.EAGAIN):
 			return 0, readErr
 		}
 	}
