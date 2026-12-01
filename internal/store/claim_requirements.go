@@ -10,6 +10,14 @@ import (
 )
 
 func persistClaimRequirementsTx(ctx context.Context, tx *storeTx, team Team, selectors []string) (string, error) {
+	id, terms, err := claimRequirements(selectors)
+	if err != nil || id == "" {
+		return id, err
+	}
+	return id, persistClaimRequirementTermsTx(ctx, tx, team, id, terms)
+}
+
+func claimRequirements(selectors []string) (string, []string, error) {
 	terms := make([]string, 0, len(selectors))
 	for _, selector := range selectors {
 		if strings.TrimSpace(selector) == "" {
@@ -26,32 +34,35 @@ func persistClaimRequirementsTx(ctx context.Context, tx *storeTx, team Team, sel
 		terms = append(terms, strings.Join(alternatives, ","))
 	}
 	if len(terms) == 0 {
-		return "", nil
+		return "", nil, nil
 	}
 	slices.Sort(terms)
 	terms = slices.Compact(terms)
 	body, err := json.Marshal(terms)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	sum := sha256.Sum256(body)
-	id := hex.EncodeToString(sum[:])
+	return hex.EncodeToString(sum[:]), terms, nil
+}
+
+func persistClaimRequirementTermsTx(ctx context.Context, tx *storeTx, team Team, id string, terms []string) error {
 	created, err := tx.execContext(ctx, `INSERT INTO claim_requirements(team,id) VALUES (?,?) ON CONFLICT(team,id) DO NOTHING`, team, id)
 	if err != nil {
-		return "", err
+		return err
 	}
 	count, err := created.RowsAffected()
 	if err != nil || count == 0 {
-		return id, err
+		return err
 	}
 	for term, selector := range terms {
 		for _, label := range strings.Split(selector, ",") {
 			if _, err := tx.execContext(ctx, `INSERT INTO claim_requirement_terms(team,requirements,term,label) VALUES (?,?,?,?)`, team, id, term, label); err != nil {
-				return "", err
+				return err
 			}
 		}
 	}
-	return id, nil
+	return nil
 }
 
 func (q *claimSQL) requirementsMatchSQL(team, requirements string, matches func(string) string) string {

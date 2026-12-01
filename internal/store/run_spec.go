@@ -491,6 +491,7 @@ func writeAcceptedPlanTx(ctx context.Context, tx *storeTx, team Team, id string,
 		}
 	}
 
+	rows := make([]runstate.NodeRow, 0, len(plan.Jobs))
 	for _, job := range plan.Jobs {
 		execution, ok := spec.Resolved.Settings.Jobs[job.ID]
 		if !ok {
@@ -508,9 +509,10 @@ func writeAcceptedPlanTx(ctx context.Context, tx *storeTx, team Team, id string,
 		if len(job.Closures.Generate) > 0 {
 			expansion = runstate.ExpansionExpected
 		}
-		if err = insertNodeTx(ctx, tx, team, runstate.NodeRow{Ref: runspec.NodeRef{RunID: runspec.RunID(id), NodeID: runspec.NodeID(job.ID)}, Status: runstate.StatusPending, Spec: raw, SpecHash: string(hash), Execution: execution, Expansion: expansion}); err != nil {
-			return err
-		}
+		rows = append(rows, runstate.NodeRow{Ref: runspec.NodeRef{RunID: runspec.RunID(id), NodeID: runspec.NodeID(job.ID)}, Status: runstate.StatusPending, Spec: raw, SpecHash: string(hash), Execution: execution, Expansion: expansion})
+	}
+	if err := insertNodesTx(ctx, tx, team, id, rows); err != nil {
+		return err
 	}
 	snapshot, err := readSnapshotTx(ctx, tx, team, id)
 	if err != nil {

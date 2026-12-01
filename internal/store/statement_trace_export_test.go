@@ -1,0 +1,272 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"database/sql/driver"
+	"errors"
+	"fmt"
+	"os"
+	"runtime"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/stdlib"
+)
+
+// StatementTrace counts the statements and written rows that reach the
+// database driver, and how long each write transaction stays open, while
+// Enabled is set. With SampleLiveHeap also set, it collects garbage before
+// each statement and records the largest live heap it sees.
+type StatementTrace struct {
+	Enabled        atomic.Bool
+	SampleLiveHeap atomic.Bool
+
+	mu           sync.Mutex
+	statements   int64
+	rowsWritten  int64
+	transactions int64
+	held         time.Duration
+	longest      time.Duration
+	peakLive     uint64
+}
+
+// StatementTraceTotals is one reading of a StatementTrace.
+type StatementTraceTotals struct {
+	Statements, RowsWritten, Transactions int64
+	Held, Longest                         time.Duration
+	PeakLiveHeap                          uint64
+}
+
+// Take returns the totals since the last Take and starts counting afresh.
+func (t *StatementTrace) Take() StatementTraceTotals {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	totals := StatementTraceTotals{Statements: t.statements, RowsWritten: t.rowsWritten, Transactions: t.transactions, Held: t.held, Longest: t.longest, PeakLiveHeap: t.peakLive}
+	t.statements, t.rowsWritten, t.transactions, t.held, t.longest, t.peakLive = 0, 0, 0, 0, 0, 0
+	return totals
+}
+
+func (t *StatementTrace) statement() {
+	if !t.Enabled.Load() {
+		return
+	}
+	var live uint64
+	if t.SampleLiveHeap.Load() {
+		live = LiveHeapForTest()
+	}
+	t.mu.Lock()
+	t.statements++
+	t.peakLive = max(t.peakLive, live)
+	t.mu.Unlock()
+}
+
+// LiveHeapForTest collects garbage and returns the bytes still reachable.
+func LiveHeapForTest() uint64 {
+	runtime.GC()
+	var stats runtime.MemStats
+	runtime.ReadMemStats(&stats)
+	return stats.HeapAlloc
+}
+
+func (t *StatementTrace) wrote(result driver.Result) {
+	if !t.Enabled.Load() || result == nil {
+		return
+	}
+	if rows, err := result.RowsAffected(); err == nil {
+		t.mu.Lock()
+		t.rowsWritten += rows
+		t.mu.Unlock()
+	}
+}
+
+func (t *StatementTrace) finished(started time.Time) {
+	if !t.Enabled.Load() {
+		return
+	}
+	held := time.Since(started)
+	t.mu.Lock()
+	t.transactions++
+	t.held += held
+	t.longest = max(t.longest, held)
+	t.mu.Unlock()
+}
+
+var traceDriverSequence atomic.Uint64
+
+// OpenTracedSQLiteForTest opens the SQLite database at path through the
+// store's own driver with trace observing every statement.
+func OpenTracedSQLiteForTest(t testing.TB, path string, trace *StatementTrace, opts ...Option) *Store {
+	t.Helper()
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		if err := preparePrivateSQLite(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	name := fmt.Sprintf("sparkwing_traced_sqlite_%d", traceDriverSequence.Add(1))
+	sql.Register(name, tracingDriver{base: statementCachingDriver{}, trace: trace})
+	st, err := openSQL(t.Context(), name, sqliteDSN(path), DialectSQLite, path, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return st
+}
+
+// OpenTracedPostgresForTest opens dsn through pgx with trace observing
+// every statement.
+func OpenTracedPostgresForTest(t testing.TB, dsn string, trace *StatementTrace, opts ...Option) *Store {
+	t.Helper()
+	cfg, err := postgresConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connection := stdlib.RegisterConnConfig(cfg)
+	t.Cleanup(func() { stdlib.UnregisterConnConfig(connection) })
+	name := fmt.Sprintf("sparkwing_traced_pgx_%d", traceDriverSequence.Add(1))
+	sql.Register(name, tracingDriver{base: stdlib.GetDefaultDriver(), trace: trace})
+	st, err := openSQL(t.Context(), name, connection, DialectPostgres, "", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return st
+}
+
+type tracingDriver struct {
+	base  driver.Driver
+	trace *StatementTrace
+}
+
+func (d tracingDriver) Open(name string) (driver.Conn, error) {
+	conn, err := d.base.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	return &tracingConn{Conn: conn, trace: d.trace}, nil
+}
+
+// hack: each optional interface forwards to the wrapped connection, or answers driver.ErrSkip so database/sql
+// takes the path the wrapped driver would have made it take.
+type tracingConn struct {
+	driver.Conn
+	trace *StatementTrace
+}
+
+func (c *tracingConn) Prepare(query string) (driver.Stmt, error) {
+	return c.PrepareContext(context.Background(), query)
+}
+
+func (c *tracingConn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
+	var stmt driver.Stmt
+	var err error
+	if prepare, ok := c.Conn.(driver.ConnPrepareContext); ok {
+		stmt, err = prepare.PrepareContext(ctx, query)
+	} else {
+		stmt, err = c.Conn.Prepare(query)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &tracingStmt{Stmt: stmt, trace: c.trace}, nil
+}
+
+func (c *tracingConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	exec, ok := c.Conn.(driver.ExecerContext)
+	if !ok {
+		return nil, driver.ErrSkip
+	}
+	c.trace.statement()
+	result, err := exec.ExecContext(ctx, query, args)
+	c.trace.wrote(result)
+	return result, err
+}
+
+func (c *tracingConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	query2, ok := c.Conn.(driver.QueryerContext)
+	if !ok {
+		return nil, driver.ErrSkip
+	}
+	c.trace.statement()
+	return query2.QueryContext(ctx, query, args)
+}
+
+func (c *tracingConn) BeginTx(ctx context.Context, options driver.TxOptions) (driver.Tx, error) {
+	tx, err := c.Conn.(driver.ConnBeginTx).BeginTx(ctx, options)
+	if err != nil || options.ReadOnly {
+		return tx, err
+	}
+	return &tracingTx{Tx: tx, trace: c.trace, started: time.Now()}, nil
+}
+
+func (c *tracingConn) CheckNamedValue(value *driver.NamedValue) error {
+	if check, ok := c.Conn.(driver.NamedValueChecker); ok {
+		return check.CheckNamedValue(value)
+	}
+	return driver.ErrSkip
+}
+
+func (c *tracingConn) Ping(ctx context.Context) error {
+	if ping, ok := c.Conn.(driver.Pinger); ok {
+		return ping.Ping(ctx)
+	}
+	return nil
+}
+
+func (c *tracingConn) ResetSession(ctx context.Context) error {
+	if reset, ok := c.Conn.(driver.SessionResetter); ok {
+		return reset.ResetSession(ctx)
+	}
+	return nil
+}
+
+func (c *tracingConn) IsValid() bool {
+	if valid, ok := c.Conn.(driver.Validator); ok {
+		return valid.IsValid()
+	}
+	return true
+}
+
+type tracingTx struct {
+	driver.Tx
+	trace   *StatementTrace
+	started time.Time
+}
+
+func (t *tracingTx) Commit() error {
+	err := t.Tx.Commit()
+	t.trace.finished(t.started)
+	return err
+}
+
+func (t *tracingTx) Rollback() error {
+	err := t.Tx.Rollback()
+	t.trace.finished(t.started)
+	return err
+}
+
+type tracingStmt struct {
+	driver.Stmt
+	trace *StatementTrace
+}
+
+func (s *tracingStmt) ExecContext(ctx context.Context, args []driver.NamedValue) (driver.Result, error) {
+	s.trace.statement()
+	result, err := s.Stmt.(driver.StmtExecContext).ExecContext(ctx, args)
+	s.trace.wrote(result)
+	return result, err
+}
+
+func (s *tracingStmt) QueryContext(ctx context.Context, args []driver.NamedValue) (driver.Rows, error) {
+	s.trace.statement()
+	return s.Stmt.(driver.StmtQueryContext).QueryContext(ctx, args)
+}
+
+func (s *tracingStmt) CheckNamedValue(value *driver.NamedValue) error {
+	if check, ok := s.Stmt.(driver.NamedValueChecker); ok {
+		return check.CheckNamedValue(value)
+	}
+	return driver.ErrSkip
+}

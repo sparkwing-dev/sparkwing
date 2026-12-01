@@ -1,7 +1,6 @@
 package store
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -56,22 +55,6 @@ func repositoryPlacementApplies(request runspec.Request, unit UnitRef) bool {
 // safety: runs at plan and expansion acceptance alike. An override for a job a plan lacks is inert, because
 // the list binds job IDs; an inline job stays on its run host, and a list no tier of which can meet the job's
 // operating-system requirements would leave the job waiting forever, so both refuse the job.
-func checkJobPlacementTx(ctx context.Context, tx *storeTx, team Team, row runstate.NodeRow) error {
-	var raw []byte
-	if err := tx.QueryRowContext(ctx, `SELECT request_json FROM runs WHERE team=? AND id=?`, team, row.Ref.RunID).Scan(&raw); err != nil {
-		return err
-	}
-	var sealed struct {
-		Request struct {
-			Placement *runspec.RepositoryPlacement `json:"placement"`
-		} `json:"request"`
-	}
-	if err := json.Unmarshal(raw, &sealed); err != nil {
-		return err
-	}
-	return checkJobPlacement(sealed.Request.Placement, row)
-}
-
 func checkJobPlacement(policy *runspec.RepositoryPlacement, row runstate.NodeRow) error {
 	tiers := policy.ForJob(string(row.Ref.NodeID))
 	if len(tiers) == 0 {

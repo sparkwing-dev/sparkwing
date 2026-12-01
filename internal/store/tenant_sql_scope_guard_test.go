@@ -708,16 +708,18 @@ func tenantSQLStatements(t *testing.T) []sqlStatement {
 				if !ok {
 					return true
 				}
-				text, ok := flattenSQL(expr, consts)
-				if !ok || !looksLikeSQL(text) {
+				texts, ok := flattenSQLVariants(expr, consts)
+				if !ok || !looksLikeSQL(texts[0]) {
 					return true
 				}
-				out = append(out, sqlStatement{
-					key:       fn.key,
-					pos:       name + ":" + strconv.Itoa(fset.Position(expr.Pos()).Line),
-					text:      text,
-					holdsTeam: fn.holdsTeam,
-				})
+				for _, text := range texts {
+					out = append(out, sqlStatement{
+						key:       fn.key,
+						pos:       name + ":" + strconv.Itoa(fset.Position(expr.Pos()).Line),
+						text:      text,
+						holdsTeam: fn.holdsTeam,
+					})
+				}
 				return false
 			})
 		}
@@ -810,6 +812,23 @@ func exprString(e ast.Expr) string {
 // safety: a fragment it cannot resolve becomes a space, because an unresolvable call is not a team
 // predicate; one that names a relation becomes runtimeFragment, which sqlRelations refuses.
 func flattenSQL(e ast.Expr, consts map[string]string) (string, bool) {
+	return flattenSQLRepeats(e, consts, true)
+}
+
+// safety: strings.Repeat may repeat its fragment zero times, so a statement is judged once with every repeated
+// fragment present and once with all of them absent, and both texts must carry the team.
+func flattenSQLVariants(e ast.Expr, consts map[string]string) ([]string, bool) {
+	with, ok := flattenSQLRepeats(e, consts, true)
+	if !ok {
+		return nil, false
+	}
+	if without, _ := flattenSQLRepeats(e, consts, false); without != with {
+		return []string{with, without}, true
+	}
+	return []string{with}, true
+}
+
+func flattenSQLRepeats(e ast.Expr, consts map[string]string, repeats bool) (string, bool) {
 	switch v := e.(type) {
 	case *ast.BasicLit:
 		if v.Kind != token.STRING {
@@ -830,8 +849,8 @@ func flattenSQL(e ast.Expr, consts map[string]string) (string, bool) {
 		if v.Op != token.ADD {
 			return "", false
 		}
-		left, lok := flattenSQL(v.X, consts)
-		right, rok := flattenSQL(v.Y, consts)
+		left, lok := flattenSQLRepeats(v.X, consts, repeats)
+		right, rok := flattenSQLRepeats(v.Y, consts, repeats)
 		if !lok && !rok {
 			return "", false
 		}
@@ -840,8 +859,17 @@ func flattenSQL(e ast.Expr, consts map[string]string) (string, bool) {
 		}
 		return left + " " + right, true
 	case *ast.ParenExpr:
-		return flattenSQL(v.X, consts)
+		return flattenSQLRepeats(v.X, consts, repeats)
 	case *ast.CallExpr:
+		// safety: a repeated fragment is judged by its template, so repeated insert rows cannot drift from the first.
+		if sel, ok := v.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Repeat" && len(v.Args) == 2 {
+			if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == "strings" {
+				if !repeats {
+					return "", true
+				}
+				return flattenSQLRepeats(v.Args[0], consts, repeats)
+			}
+		}
 		// safety: these claimSQL helpers render a table function over one value, never a stored relation; only a
 		// call on the claimSQL receiver q is trusted, so a same-named helper elsewhere is still judged.
 		if sel, ok := v.Fun.(*ast.SelectorExpr); ok && slices.Contains([]string{"array", "indexed", "alternatives"}, sel.Sel.Name) {
@@ -865,6 +893,31 @@ var relationSlotRe = regexp.MustCompile(`(?is)\b(FROM|JOIN|INTO|UPDATE|USING)\s*
 func looksLikeSQL(s string) bool { return sqlVerbRe.MatchString(s) }
 
 func collapse(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+func TestTenantSQLScope_JudgesRepeatedFragments(t *testing.T) {
+	consts := map[string]string{"row": `(?,?)`, "foreignRow": `('foreign',?)`}
+	for src, scoped := range map[string]bool{
+		"`INSERT INTO secrets(team,name) VALUES ` + row + strings.Repeat(`,`+row, n)":          true,
+		"`INSERT INTO secrets(team,name) VALUES (?,?)` + strings.Repeat(`,('foreign',?)`, n)":  false,
+		"`INSERT INTO secrets(team,name) VALUES ` + row + strings.Repeat(`,`+foreignRow, n)":   false,
+		"`INSERT INTO secrets(team,name) VALUES ` + foreignRow + strings.Repeat(`,`+row, n)":   false,
+		"`SELECT id FROM runs WHERE id = ?` + strings.Repeat(` AND team = ?`, n)":              false,
+		"`SELECT id FROM runs WHERE team = ? AND id = ?` + strings.Repeat(` AND team = ?`, n)": true,
+	} {
+		expr, err := parser.ParseExpr(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		texts, _ := flattenSQLVariants(expr, consts)
+		got := len(texts) > 0
+		for _, text := range texts {
+			got = got && outerCarriesTeam(text) && len(unscopedSubqueries(text)) == 0
+		}
+		if got != scoped {
+			t.Errorf("%s flattened to %q: scoped=%v, want %v", src, texts, got, scoped)
+		}
+	}
+}
 
 // Syntax this guard's matcher cannot judge is refused rather than passed.
 func TestTenantSQLScope_RefusesUnjudgeableSyntax(t *testing.T) {

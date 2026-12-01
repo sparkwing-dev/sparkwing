@@ -255,42 +255,54 @@ func (o *Operator) ComputeUsage(ctx context.Context) (_ ComputeUsage, err error)
 	return out, nil
 }
 
-func enforceNodesPerRunTx(ctx context.Context, tx *storeTx, team Team, runID string) error {
+type nodesPerRun struct {
+	ceiling, nodes int64
+	guard          string
+	scope          string
+	principal      string
+}
+
+func readNodesPerRunTx(ctx context.Context, tx *storeTx, team Team, runID string) (nodesPerRun, error) {
 	limits, err := computeLimitsTx(ctx, tx)
 	if err != nil {
-		return err
+		return nodesPerRun{}, err
 	}
 	if limits.NodesPerRun <= 0 && limits.GlobalNodesPerRun <= 0 {
-		return nil
+		return nodesPerRun{}, nil
 	}
 	principal, err := runPrincipalTx(ctx, tx, team, runID)
 	if err != nil {
-		return err
+		return nodesPerRun{}, err
 	}
 	ceiling, guard := limits.GlobalNodesPerRun, computeLimitGlobalNodesPerRun
 	if limits.NodesPerRun > 0 {
 		metered, err := rowPresentTx(ctx, tx, `SELECT 1 FROM capabilities WHERE team=? AND bind_run=? AND issuance='award' AND unit_kind IN ('trigger','plan') AND metered=1 LIMIT 1`, team, runID)
 		if err != nil {
-			return err
+			return nodesPerRun{}, err
 		}
 		if metered && (ceiling == 0 || limits.NodesPerRun < ceiling) {
 			ceiling, guard = limits.NodesPerRun, ComputeLimitNodesPerRun
 		}
 	}
 	if ceiling <= 0 {
+		return nodesPerRun{}, nil
+	}
+	limit := nodesPerRun{ceiling: ceiling, guard: guard, scope: "run " + runID, principal: principal}
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM nodes WHERE team = ? AND run_id = ?`, team, runID).Scan(&limit.nodes); err != nil {
+		return nodesPerRun{}, err
+	}
+	return limit, nil
+}
+
+// safety: inserted counts the run's nodes added since the read, so each job is judged as if counted afresh.
+func (l nodesPerRun) admit(inserted int) error {
+	nodes := l.nodes + int64(inserted)
+	if l.ceiling <= 0 || nodes < l.ceiling {
 		return nil
 	}
-	var nodes int64
-	if err := tx.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM nodes WHERE team = ? AND run_id = ?`, team, runID).Scan(&nodes); err != nil {
-		return err
-	}
-	if nodes >= ceiling {
-		refused := &ComputeLimitError{Limit: guard, Cap: ceiling, Observed: nodes, Scope: "run " + runID, Principal: principal}
-		return errors.Join(refused, authorityError(apierr.PlanInvalid, refused.Error()))
-	}
-
-	return nil
+	refused := &ComputeLimitError{Limit: l.guard, Cap: l.ceiling, Observed: nodes, Scope: l.scope, Principal: l.principal}
+	return errors.Join(refused, authorityError(apierr.PlanInvalid, refused.Error()))
 }
 
 func enforceRunsPerHourTx(ctx context.Context, tx *storeTx, team Team, runID string, principal capability.Subject, now time.Time) error {

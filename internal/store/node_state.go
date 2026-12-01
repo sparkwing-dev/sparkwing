@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
@@ -459,37 +460,110 @@ func validateRecordedFailure(ref runspec.NodeRef, failure *nodewire.JobFailure) 
 	return err
 }
 
-// safety: plan and expansion insertion share state_seq=0 and reject a conflicting spec hash.
-func insertNodeTx(ctx context.Context, tx *storeTx, team Team, row runstate.NodeRow) error {
-	if row.Ref.RunID == "" || row.Ref.NodeID == "" || row.Status != runstate.StatusPending || row.StateSeq != 0 || row.ClaimedBy != "" || row.Generation != 0 || row.SpecHash == "" {
-		return errors.New("invalid initial job")
+// safety: plan and expansion insertion share state_seq=0 and reject a conflicting spec hash. Row validity, the
+// node limit and placement are judged for every job in plan order before anything is written, so the first job
+// they refuse and its refusal match inserting the jobs one at a time; encoding and SQL errors surface after them.
+func insertNodesTx(ctx context.Context, tx *storeTx, team Team, runID string, rows []runstate.NodeRow) error {
+	if len(rows) == 0 {
+		return nil
 	}
-	if err := enforceNodesPerRunTx(ctx, tx, team, string(row.Ref.RunID)); err != nil {
-		return err
-	}
-	execution, err := json.Marshal(row.Execution)
+	limit, err := readNodesPerRunTx(ctx, tx, team, runID)
 	if err != nil {
 		return err
 	}
-	if err := checkJobPlacementTx(ctx, tx, team, row); err != nil {
-		return err
-	}
-	requirements, err := persistClaimRequirementsTx(ctx, tx, team, row.Execution.Requires.Value)
+	run, err := readClaimContextRunTx(ctx, tx, team, runID)
 	if err != nil {
 		return err
 	}
-	claimContext, err := persistClaimContextTx(ctx, tx, team, string(row.Ref.RunID), string(row.Ref.NodeID), capability.UnitNode, requirements, execution)
-	if err != nil {
+	type claimKeys struct{ requirements, context string }
+	claims := make([]claimKeys, len(rows))
+	requirements := map[string][]string{}
+	contexts := map[claimKeys]bool{}
+	var requirementOrder []string
+	var contextOrder []claimKeys
+	for i, row := range rows {
+		if row.Ref.RunID != runspec.RunID(runID) || row.Ref.NodeID == "" || row.Status != runstate.StatusPending || row.StateSeq != 0 || row.ClaimedBy != "" || row.Generation != 0 || row.SpecHash == "" {
+			return errors.New("invalid initial job")
+		}
+		if err := limit.admit(i); err != nil {
+			return err
+		}
+		execution, err := json.Marshal(row.Execution)
+		if err != nil {
+			return err
+		}
+		if err := checkJobPlacement(run.placement, row); err != nil {
+			return err
+		}
+		requirement, terms, err := claimRequirements(row.Execution.Requires.Value)
+		if err != nil {
+			return err
+		}
+		if _, seen := requirements[requirement]; requirement != "" && !seen {
+			requirements[requirement] = terms
+			requirementOrder = append(requirementOrder, requirement)
+		}
+		claimContext, err := run.id(string(row.Ref.NodeID), capability.UnitNode, requirement, execution)
+		if err != nil {
+			return err
+		}
+		claims[i] = claimKeys{requirement, claimContext}
+		if !contexts[claims[i]] {
+			contexts[claims[i]] = true
+			contextOrder = append(contextOrder, claims[i])
+		}
+	}
+	for _, id := range requirementOrder {
+		if err := persistClaimRequirementTermsTx(ctx, tx, team, id, requirements[id]); err != nil {
+			return err
+		}
+	}
+	for _, key := range contextOrder {
+		if err := run.persistTx(ctx, tx, team, key.context, key.requirements, capability.UnitNode); err != nil {
+			return err
+		}
+	}
+	var seq int64
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),-1)+1 FROM nodes WHERE team=? AND run_id=?`, team, runID).Scan(&seq); err != nil {
 		return err
 	}
-	storedSpec, err := encodeNodeSpec(tx.store.runEnvCipher, team, string(row.Ref.RunID), string(row.Ref.NodeID), row.Spec)
-	if err != nil {
-		return err
+	tx.noteRunChange(team, runID)
+	args := make([]any, 0, insertNodeBatch*insertNodeColumns)
+	for start := 0; start < len(rows); {
+		// perf: batches of powers of two keep the statement texts few enough for the prepared-statement cache,
+		// and encoding each batch just before its write keeps memory bounded by the batch, not the plan.
+		size := insertNodeBatch
+		for size > len(rows)-start {
+			size /= 2
+		}
+		args = args[:0]
+		for i := start; i < start+size; i++ {
+			row := rows[i]
+			execution, err := json.Marshal(row.Execution)
+			if err != nil {
+				return err
+			}
+			storedSpec, err := encodeNodeSpec(tx.store.runEnvCipher, team, runID, string(row.Ref.NodeID), row.Spec)
+			if err != nil {
+				return err
+			}
+			args = append(args, team, runID, row.Ref.NodeID, storedSpec, row.SpecHash, execution, row.Expansion, claims[i].requirements, claims[i].context, seq+int64(i))
+		}
+		if _, err := tx.execContext(ctx, `INSERT INTO nodes(team,run_id,node_id,spec_json,spec_hash,execution_json,expansion,claim_requirements,claim_context,seq,status) VALUES `+insertNodeRow+strings.Repeat(`,`+insertNodeRow, size-1), args...); err != nil {
+			return err
+		}
+		clear(args)
+		start += size
 	}
-	tx.noteRunChange(team, string(row.Ref.RunID))
-	_, err = tx.execContext(ctx, `INSERT INTO nodes(team,run_id,node_id,status,spec_json,spec_hash,execution_json,expansion,claim_requirements,claim_context,seq) VALUES (?,?,?,'pending',?,?,?,?,?,?,(SELECT COALESCE(MAX(seq),-1)+1 FROM nodes WHERE team=? AND run_id=?))`, team, row.Ref.RunID, row.Ref.NodeID, storedSpec, row.SpecHash, execution, row.Expansion, requirements, claimContext, team, row.Ref.RunID)
-	return err
+	return nil
 }
+
+const (
+	insertNodeColumns = 10
+	insertNodeRow     = `(?,?,?,?,?,?,?,?,?,?,'pending')`
+	// safety: 128 rows of ten parameters stay far below both dialects' parameter limits.
+	insertNodeBatch = 128
+)
 
 func stateHash(value any) (string, error) {
 	raw, err := json.Marshal(value)

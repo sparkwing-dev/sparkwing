@@ -1,0 +1,167 @@
+package store_test
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sparkwing-dev/sparkwing/internal/secrets"
+	"github.com/sparkwing-dev/sparkwing/internal/store"
+	"github.com/sparkwing-dev/sparkwing/internal/store/internal/storetest"
+
+	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+)
+
+func tracedPlanStore(tb testing.TB, dialect string, trace *store.StatementTrace) *store.Store {
+	tb.Helper()
+	cipher, err := secrets.NewCipher(make([]byte, secrets.KeySize))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	opts := []store.Option{
+		store.WithPolicies(func(*store.Store) (store.Policies, error) {
+			return store.Policies{Intake: storetest.IntakePolicy{}, SessionKeys: cipher, RunEnvironment: cipher}, nil
+		}),
+		store.WithPolicies(sealStorePolicies),
+	}
+	var s *store.Store
+	switch dialect {
+	case "sqlite":
+		s = store.OpenTracedSQLiteForTest(tb, filepath.Join(tb.TempDir(), "state.db"), trace, opts...)
+	default:
+		s = store.OpenTracedPostgresForTest(tb, freshPostgresDatabase(tb), trace, opts...)
+	}
+	if _, err := s.DB().ExecContext(tb.Context(), storetest.Rebind(s, `INSERT INTO settings(key,value) VALUES ('payment_mode',?) ON CONFLICT(key) DO NOTHING`), []byte(`"test"`)); err != nil {
+		tb.Fatal(err)
+	}
+	now := time.Now().UTC()
+	s.SetTestClock(tb, func() time.Time { return now })
+	return s
+}
+
+func planOfLeaves(jobs int) []nodewire.JobSpec {
+	cores, gateCores := 1.0, 0.25
+	timeout, gateTimeout := int64(120000), int64(1800000)
+	plan := []nodewire.JobSpec{{ID: "barrier", Steps: []nodewire.StepSpec{{ID: "body"}}, Cores: &gateCores, TimeoutMS: &gateTimeout}}
+	for i := range jobs - 1 {
+		plan = append(plan, nodewire.JobSpec{ID: fmt.Sprintf("leaf-%04d", i), Needs: []string{"barrier"}, Steps: []nodewire.StepSpec{{ID: "body"}}, Cores: &cores, TimeoutMS: &timeout})
+	}
+	return plan
+}
+
+func TestPlanAcceptanceStatementsStayFlatAsJobsGrow(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			if dialect == "postgres" && os.Getenv(storetest.URLEnv) == "" {
+				t.Skip(storetest.URLEnv + " not set")
+			}
+			trace := &store.StatementTrace{}
+			s := tracedPlanStore(t, dialect, trace)
+			accept := func(identity string, jobs int) store.StatementTraceTotals {
+				t.Helper()
+				tenant, request, err := storePlanSealRequestFor(t.Context(), s, identity, false, func(_ *store.IntakeRequest, doc *nodewire.PlanDoc) {
+					doc.Jobs = planOfLeaves(jobs)
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				trace.Take()
+				trace.Enabled.Store(true)
+				defer trace.Enabled.Store(false)
+				if _, err := tenant.AcceptPlan(t.Context(), request); err != nil {
+					t.Fatal(err)
+				}
+				return trace.Take()
+			}
+			small, large := accept("small", 40), accept("large", 600)
+			if large.Transactions != small.Transactions {
+				t.Fatalf("transactions: %d for 40 jobs, %d for 600", small.Transactions, large.Transactions)
+			}
+			if extra := large.Statements - small.Statements; extra > 16 {
+				t.Fatalf("560 more jobs cost %d more statements (%d against %d)", extra, large.Statements, small.Statements)
+			}
+			if extra := large.RowsWritten - small.RowsWritten; extra != 560 {
+				t.Fatalf("560 more jobs wrote %d more rows", extra)
+			}
+		})
+	}
+}
+
+func BenchmarkAcceptPlan(b *testing.B) {
+	for _, dialect := range []string{"sqlite", "postgres"} {
+		for _, jobs := range []int{150, 812, 5000} {
+			b.Run(fmt.Sprintf("%s/jobs=%d", dialect, jobs), func(b *testing.B) {
+				if dialect == "postgres" && os.Getenv(storetest.URLEnv) == "" {
+					b.Skip(storetest.URLEnv + " not set")
+				}
+				trace := &store.StatementTrace{}
+				s := tracedPlanStore(b, dialect, trace)
+				var statements, rows int64
+				var held time.Duration
+				iteration := 0
+				for b.Loop() {
+					b.StopTimer()
+					iteration++
+					tenant, request, err := storePlanSealRequestFor(b.Context(), s, fmt.Sprintf("bench%d", iteration), false, func(_ *store.IntakeRequest, doc *nodewire.PlanDoc) {
+						doc.Jobs = planOfLeaves(jobs)
+					})
+					if err != nil {
+						b.Fatal(err)
+					}
+					trace.Take()
+					trace.Enabled.Store(true)
+					b.StartTimer()
+					if _, err := tenant.AcceptPlan(b.Context(), request); err != nil {
+						b.Fatal(err)
+					}
+					b.StopTimer()
+					trace.Enabled.Store(false)
+					totals := trace.Take()
+					statements += totals.Statements
+					rows += totals.RowsWritten
+					held += totals.Held
+					b.StartTimer()
+				}
+				n := float64(iteration)
+				b.ReportMetric(float64(statements)/n, "statements/op")
+				b.ReportMetric(float64(rows)/n, "rows_written/op")
+				b.ReportMetric(float64(held.Milliseconds())/n, "write_tx_ms/op")
+			})
+		}
+	}
+}
+
+func freshPostgresDatabase(tb testing.TB) string {
+	tb.Helper()
+	base := os.Getenv(storetest.URLEnv)
+	admin, err := sql.Open("pgx", base)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	defer admin.Close()
+	name := "sw_plan_bench_" + strings.ToLower(storetest.Unique())
+	if _, err := admin.ExecContext(tb.Context(), `CREATE DATABASE `+name); err != nil {
+		tb.Fatal(err)
+	}
+	tb.Cleanup(func() {
+		admin, err := sql.Open("pgx", base)
+		if err == nil {
+			_, _ = admin.ExecContext(context.Background(), `DROP DATABASE IF EXISTS `+name+` WITH (FORCE)`)
+			_ = admin.Close()
+		}
+	})
+	parsed, err := url.Parse(base)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	parsed.Path = "/" + name
+	return parsed.String()
+}
