@@ -19,6 +19,8 @@ import (
 // merging origin/main into it first when main moved.
 type Land struct{ sparkwing.Base }
 
+func (Land) Secrets() any { return &reviewSecrets{} }
+
 // LandArgs supplies the local review inputs.
 type LandArgs struct {
 	Queued        bool   `flag:"queued" desc:"Queue through main's bin/queue-land.sh: merge main, policy and fast checks, review alongside affected Go tests, then push the unchanged commit."`
