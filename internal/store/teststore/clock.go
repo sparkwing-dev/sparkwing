@@ -17,7 +17,7 @@ func WithClock(clock func() time.Time) store.Option {
 func Now(s *store.Store) time.Time { return storeclock.Now(s) }
 
 func fixtureOptions(opts []store.Option) []store.Option {
-	// Setup and host load must not consume fixture authority before the test uses it.
+	// safety: setup and host load must not consume fixture authority before the test uses it.
 	started := time.Now()
 	return append([]store.Option{WithClock(func() time.Time { return started })}, opts...)
 }

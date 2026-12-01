@@ -100,10 +100,11 @@ func checkBlobUploadIsolation(t testing.TB, ctx context.Context, root string, ob
 				return err
 			}
 		}
+		at := teststore.Now(s)
 		if err := s.Close(); err != nil {
 			return err
 		}
-		reopened, err := teststore.OpenExisting(t, path) //nolint:contextcheck // SQLite fixture setup uses store.Open, which has no context parameter.
+		reopened, err := teststore.OpenExisting(t, path, teststore.WithClock(func() time.Time { return at })) //nolint:contextcheck // SQLite fixture setup uses store.Open, which has no context parameter.
 		if err != nil {
 			return err
 		}

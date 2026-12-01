@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 
@@ -24,7 +25,8 @@ func TestRegisteredRunnerRequiresEveryRequestedLabel(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixture := &serverFixture{}
-	st, err := teststore.OpenExisting(t, strings.TrimPrefix(connection.Target, "sqlite:"), fixture.option(original.deployment, nil))
+	at := teststore.Now(original.store)
+	st, err := teststore.OpenExisting(t, strings.TrimPrefix(connection.Target, "sqlite:"), fixture.option(original.deployment, nil), teststore.WithClock(func() time.Time { return at }))
 	if err != nil {
 		t.Fatal(err)
 	}

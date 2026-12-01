@@ -207,7 +207,8 @@ func TestServerPolicySessionsCheckCommittedIdentityAndCSRF(t *testing.T) {
 			keyCipher = wrong
 		}
 		fixture := &serverFixture{}
-		reopened, err := teststore.OpenExisting(t, strings.TrimPrefix(connection.Target, "sqlite:"), fixture.option(server.deployment, func(s *Server) { s.WithSecretsCipher(keyCipher) }))
+		at := teststore.Now(s)
+		reopened, err := teststore.OpenExisting(t, strings.TrimPrefix(connection.Target, "sqlite:"), fixture.option(server.deployment, func(s *Server) { s.WithSecretsCipher(keyCipher) }), teststore.WithClock(func() time.Time { return at }))
 		if err != nil {
 			t.Fatal(err)
 		}

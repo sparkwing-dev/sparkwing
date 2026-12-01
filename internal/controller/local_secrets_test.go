@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
@@ -206,7 +207,8 @@ func requesterLocalSecretRelease(t *testing.T, value string) {
 		}
 	}
 	fixture := &serverFixture{}
-	other, err := teststore.OpenExisting(t, databasePath, fixture.option(s.deployment, func(server *Server) { server.WithSecretsCipher(s.secretsCipher) }))
+	at := teststore.Now(s.store)
+	other, err := teststore.OpenExisting(t, databasePath, fixture.option(s.deployment, func(server *Server) { server.WithSecretsCipher(s.secretsCipher) }), teststore.WithClock(func() time.Time { return at }))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +339,8 @@ func httpIntakeReplayPrivateInputs(t *testing.T, value string) {
 		t.Fatal(err)
 	}
 	fixture := &serverFixture{}
-	other, err := teststore.OpenExisting(t, path, fixture.option(s.deployment, func(server *Server) { server.WithSecretsCipher(s.secretsCipher) }))
+	at := teststore.Now(s.store)
+	other, err := teststore.OpenExisting(t, path, fixture.option(s.deployment, func(server *Server) { server.WithSecretsCipher(s.secretsCipher) }), teststore.WithClock(func() time.Time { return at }))
 	if err != nil {
 		t.Fatal(err)
 	}

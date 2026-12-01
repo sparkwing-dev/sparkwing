@@ -91,7 +91,8 @@ func TestEngineClaimRequiresTrustedServicesBeforeAward(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := teststore.OpenExisting(t, strings.TrimPrefix(connection.Target, "sqlite:"))
+	at := teststore.Now(fixture.Store)
+	reopened, err := teststore.OpenExisting(t, strings.TrimPrefix(connection.Target, "sqlite:"), teststore.WithClock(func() time.Time { return at }))
 	if err != nil {
 		t.Fatal(err)
 	}
