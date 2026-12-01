@@ -192,8 +192,8 @@ func (q *claimSQL) poolSatisfies(pool, team, selectors, provenance string) strin
 		q.anyAlternative(selectors, func(alt string) string { return alt + `='pool='||` + pool }) + `)`
 }
 
-func (q *claimSQL) unitSelectors(kind, execution, request, spec string) string {
-	options := `COALESCE(` + q.at(spec, "resolved", "settings", "options") + `,` + q.at(request, "request", "options") + `,'{}')`
+func (q *claimSQL) unitSelectors(kind, execution, request, specOptions string) string {
+	options := `COALESCE(` + specOptions + `,` + q.at(request, "request", "options") + `,'{}')`
 	selectors := `CASE WHEN ` + kind + `='node' THEN COALESCE(` + q.at(execution, "requires", "value") + `,'[]') ELSE COALESCE(` + q.at(options, "requires", "value") + `,'[]') END`
 	runnerKind := q.at(request, "request", "options", "runner", "value", "kind")
 	runnerValue := q.at(request, "request", "options", "runner", "value", "value")
@@ -213,7 +213,7 @@ func unitPoolsTx(ctx context.Context, tx *storeTx, team Team, run string, kind c
 	if err != nil {
 		return nil, err
 	}
-	selectors := q.unitSelectors("u.kind", q.blob("n.execution_json"), q.blob("r.request_json"), q.blob("r.spec_json"))
+	selectors := q.unitSelectors("u.kind", q.blob("n.execution_json"), q.blob("r.request_json"), q.at(q.blob("r.spec_json"), "resolved", "settings", "options"))
 	satisfies := q.poolSatisfies(q.text("pool.value"), "r.team", selectors, q.at(q.blob("r.request_json"), "provenance"))
 	// safety: a relation names each argument once although the predicate reads the unit kind twice.
 	query := `SELECT ` + q.text("pool.value") + ` FROM (SELECT CAST(? AS TEXT) AS kind,CAST(? AS TEXT) AS node) u CROSS JOIN runs r` +

@@ -717,10 +717,13 @@ func (q *claimSQL) query(facts []claimFacts, teams []claimTeamFacts, rates Credi
 		}
 		readyFilter += joiner + `team=` + q.param(facts[0].Team)
 	}
-	request := q.blob("r.request_json")
+	// perf: a run's request and spec are decoded once per run, not once per job; a spec
+	// declares every job, so a per-job decode grows with the square of the run's size.
 	spec := q.blob("r.spec_json")
-	options := `COALESCE(` + q.at(spec, "resolved", "settings", "options") + `,` + q.at(request, "request", "options") + `,'{}')`
-	selectors := q.unitSelectors("ready.kind", "ready.execution", request, spec)
+	runInputs := `run_inputs AS MATERIALIZED (SELECT r.team,r.id,` + q.blob("r.request_json") + ` AS request,` + q.at(spec, "resolved", "settings", "options") + ` AS options,` + q.at(spec, "resolved", "guards") + ` AS guards FROM (SELECT DISTINCT team,run_id FROM ready) rr JOIN runs r ON r.team=rr.team AND r.id=rr.run_id WHERE r.status IN ('pending','running') AND r.cancel_requested_at IS NULL AND r.intake_mode='execute')`
+	request := "ri.request"
+	options := `COALESCE(ri.options,` + q.at(request, "request", "options") + `,'{}')`
+	selectors := q.unitSelectors("ready.kind", "ready.execution", request, "ri.options")
 	prefers := `CASE WHEN ready.kind='node' THEN COALESCE(` + q.at("ready.execution", "prefers", "value") + `,'[]') ELSE COALESCE(` + q.at(options, "prefers", "value") + `,'[]') END`
 	repository := "r.repo_identity"
 	class := `CAST(NULL AS BIGINT)`
@@ -737,9 +740,9 @@ func (q *claimSQL) query(facts []claimFacts, teams []claimTeamFacts, rates Credi
 	}
 	writer := q.at(request, "provenance", "writer")
 	account, machine := writerPrincipalSQL(writer, "account"), writerPrincipalSQL(writer, "machine")
-	raw := `SELECT ready.team,ready.run_id,ready.node_id,ready.source_generation,ready.arrived,ready.placed,ready.kind,ready.requirements,r.repo_key,r.repo_display,` + repository + ` AS repository,` + request + ` AS request,` + q.at(spec, "resolved", "guards") + ` AS guards,` + selectors + ` AS selectors,` + prefers + ` AS preferences,r.created_principal,tm.claim_ranking,tm.claim_award_ordinal,
+	raw := `SELECT ready.team,ready.run_id,ready.node_id,ready.source_generation,ready.arrived,ready.placed,ready.kind,ready.requirements,r.repo_key,r.repo_display,` + repository + ` AS repository,` + request + ` AS request,ri.guards AS guards,` + selectors + ` AS selectors,` + prefers + ` AS preferences,r.created_principal,tm.claim_ranking,tm.claim_award_ordinal,
  CASE WHEN (` + account + `)<>'' THEN ` + account + ` WHEN (` + machine + `)<>'' THEN (SELECT CASE WHEN COUNT(*)>0 AND COUNT(DISTINCT m.created_by)=1 AND MIN(CASE WHEN COALESCE(CAST(` + q.at(q.blob("m.authority_json"), "origin", "personal") + ` AS TEXT),'false') IN ('true','1') AND m.created_by<>'' THEN 1 ELSE 0 END)=1 THEN MIN(m.created_by) ELSE '' END FROM capabilities m WHERE m.team=r.team AND m.subject_id=(` + machine + `) AND m.subject_kind='machine' AND m.bind_kind='none' AND m.parent_id IS NULL) ELSE '' END AS requester
- FROM ready JOIN runs r ON r.team=ready.team AND r.id=ready.run_id JOIN teams tm ON tm.name=r.team JOIN clock ON TRUE
+ FROM ready JOIN runs r ON r.team=ready.team AND r.id=ready.run_id JOIN run_inputs ri ON ri.team=r.team AND ri.id=r.id JOIN teams tm ON tm.name=r.team JOIN clock ON TRUE
  WHERE r.team IN (` + liveTeamsSQL + `) AND r.status IN ('pending','running') AND r.cancel_requested_at IS NULL AND r.intake_mode='execute' AND NOT EXISTS (SELECT 1 FROM triggers deadline WHERE deadline.team=r.team AND deadline.id=r.id AND deadline.expires_at<=clock.now)`
 	ancestorOrigin := q.at(q.blob("ar.request_json"), "request", "origin")
 	ancestorParent := `CASE WHEN ` + ancestorOrigin + `='retry' THEN ar.retry_of WHEN ` + ancestorOrigin + `='child' THEN COALESCE(ar.parent_run_id,'') ELSE '' END`
@@ -785,7 +788,7 @@ func (q *claimSQL) query(facts []claimFacts, teams []claimTeamFacts, rates Credi
  ` + claimantScopes + `,
  ` + overflowCTE + `,
  rates AS MATERIALIZED (SELECT ` + q.number(q.at("rate.value", "cores")) + ` AS cpu_class,` + q.number(q.at("rate.value", "micro_per_second")) + ` AS price FROM ` + q.array(rateParam, "rate") + `),
- ` + runScopeCTE + headsCTE + `source(team,run_id,node_id,source_generation,arrived,kind,execution,requirements,placed) AS MATERIALIZED (` + ready + `),ready AS NOT MATERIALIZED (SELECT * FROM source ` + readyFilter + `),work_input AS MATERIALIZED (` + raw + `),tiered AS NOT MATERIALIZED (SELECT base.*,` + q.repositoryTiers("base") + ` AS repo_tiers FROM work_input base),work AS MATERIALIZED (SELECT base.*,CASE WHEN ` + q.anywhere("base.request") + ` THEN 1 ELSE 0 END AS run_anywhere,CASE WHEN ` + q.pinned("base.selectors") + ` THEN 1 ELSE 0 END AS pinned,CASE WHEN EXISTS (SELECT 1 FROM ` + q.array("base.repo_tiers", "tier") + `) THEN 1 ELSE 0 END AS repo FROM tiered base),
+ ` + runScopeCTE + headsCTE + `source(team,run_id,node_id,source_generation,arrived,kind,execution,requirements,placed) AS MATERIALIZED (` + ready + `),ready AS NOT MATERIALIZED (SELECT * FROM source ` + readyFilter + `),` + runInputs + `,work_input AS MATERIALIZED (` + raw + `),tiered AS NOT MATERIALIZED (SELECT base.*,` + q.repositoryTiers("base") + ` AS repo_tiers FROM work_input base),work AS MATERIALIZED (SELECT base.*,CASE WHEN ` + q.anywhere("base.request") + ` THEN 1 ELSE 0 END AS run_anywhere,CASE WHEN ` + q.pinned("base.selectors") + ` THEN 1 ELSE 0 END AS pinned,CASE WHEN EXISTS (SELECT 1 FROM ` + q.array("base.repo_tiers", "tier") + `) THEN 1 ELSE 0 END AS repo FROM tiered base),
  ancestors(team,child,id,origin,parent) AS (SELECT ar.team,ar.id,ar.id,` + ancestorOrigin + `,` + ancestorParent + ` FROM runs ar JOIN work aw ON aw.team=ar.team AND aw.run_id=ar.id UNION SELECT a.team,a.child,ar.id,` + ancestorOrigin + `,` + ancestorParent + ` FROM ancestors a JOIN runs ar ON ar.team=a.team AND ar.id=a.parent),
  unfunded AS ` + materialized + ` (SELECT ` + workProjection + `,c.facts FROM work w JOIN claimant_scopes c ON c.team=w.team JOIN clock ON TRUE WHERE ` + eligibility + `)` + fundingCTEs
 	placement, err := q.placementCTEs(q.policy)
