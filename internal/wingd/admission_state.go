@@ -223,6 +223,8 @@ func (d *Daemon) commitAdmissionLocked() error {
 		err = d.admissionStore.SaveMachineAdmission(d.admissionContext, data)
 	}
 	if err != nil {
+		clear(d.admissionRunEvents)
+		d.admissionRunEvents = d.admissionRunEvents[:0]
 		if len(d.admissionCommitted) > 0 {
 			if restoreErr := d.restoreAdmissionPayloadLocked(d.admissionCommitted); restoreErr != nil {
 				return errors.Join(err, fmt.Errorf("restore committed admission: %w", restoreErr))
@@ -231,6 +233,7 @@ func (d *Daemon) commitAdmissionLocked() error {
 		return fmt.Errorf("wingd: commit machine admission: %w", err)
 	}
 	d.admissionCommitted = data
+	d.publishAdmissionRunEvents()
 	if d.admissionChanged != nil {
 		close(d.admissionChanged)
 	}

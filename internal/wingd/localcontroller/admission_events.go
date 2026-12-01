@@ -13,7 +13,7 @@ import (
 )
 
 // RecordAdmissionEvent projects this controller's machine decisions into its run stream.
-func (c *localController) RecordAdmissionEvent(holder, kind string, data map[string]any) error {
+func (c *localController) RecordAdmissionEvent(ctx context.Context, holder, kind string, data map[string]any) error {
 	ref := wingwire.HolderRef(holder)
 	run := ref.RunID()
 	if run.Remote() {
@@ -50,7 +50,7 @@ func (c *localController) RecordAdmissionEvent(holder, kind string, data map[str
 	if err != nil {
 		return err
 	}
-	err = c.tenant.AppendEvent(context.Background(), string(run), string(node), event, raw)
+	err = c.tenant.AppendEvent(ctx, string(run), string(node), event, raw)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil
 	}
