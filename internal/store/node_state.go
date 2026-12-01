@@ -64,6 +64,7 @@ const (
 	guardExpired         edgeGuard = "expired_claim"
 	guardDisruptions     edgeGuard = "incremented_disruptions_below_cap"
 	guardCancel          edgeGuard = "cancel_authority"
+	guardOwnUnstarted    edgeGuard = "cancel_requested_unstarted_self_claim"
 	guardCancelLapse     edgeGuard = "expired_claim_and_cancel_requested"
 	guardDisruptionCap   edgeGuard = "expired_claim_increment_reaches_cap"
 	guardPublication     edgeGuard = "live_run_bound_publisher_and_publish_intake"
@@ -114,6 +115,7 @@ func nodeTransitions() []nodeEdge {
 		{[]runstate.NodeState{nodePending, runstate.NodeReady, runstate.NodeApprovalPending}, []runstate.NodeState{runstate.NodeCancelled}, cancellers, causeCancel, []edgeGuard{guardCancel, guardUnclaimed}, false},
 		{[]runstate.NodeState{runstate.NodeClaimed, runstate.NodeRunning}, []runstate.NodeState{runstate.NodeCancelled}, cancellers, causeCancel, []edgeGuard{guardCancel}, true},
 		{[]runstate.NodeState{nodePending, runstate.NodeReady, runstate.NodeApprovalPending}, []runstate.NodeState{runstate.NodeCancelled}, []runstate.ActorKind{runstate.ActorRunHost}, causeCancel, []edgeGuard{guardOwner, guardCancel, guardUnclaimed}, false},
+		{[]runstate.NodeState{runstate.NodeClaimed}, []runstate.NodeState{runstate.NodeCancelled}, []runstate.ActorKind{runstate.ActorRunHost}, causeCancel, []edgeGuard{guardOwner, guardCancel, guardOwnUnstarted}, false},
 		{[]runstate.NodeState{runstate.NodeClaimed, runstate.NodeRunning}, []runstate.NodeState{runstate.NodeCancelled}, []runstate.ActorKind{runstate.ActorRunHost}, causeCancel, []edgeGuard{guardOwner, guardCancel}, true},
 	}
 }
@@ -289,6 +291,17 @@ func transitionNodeStateTx(ctx context.Context, tx *storeTx, team Team, change n
 	var edge *nodeEdge
 	for _, candidate := range nodeTransitions() {
 		if candidate.Cause == change.Cause && slices.Contains(candidate.From, from) && slices.Contains(candidate.To, change.To) && slices.Contains(candidate.Actors, change.Actor.Kind) {
+			// safety: a run host's cancel finalizes a claim only when the claim is its own unstarted self-claim
+			// whose cancellation was requested; any other claim takes the next edge and stays a request.
+			if slices.Contains(candidate.Guards, guardOwnUnstarted) {
+				own, err := ownUnstartedCancellationTx(ctx, tx, team, row, change.Actor)
+				if err != nil {
+					return runstate.Applied{}, err
+				}
+				if !own {
+					continue
+				}
+			}
 			e := candidate
 			edge = &e
 			break
@@ -609,6 +622,8 @@ func guardNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row runstate.N
 			if err := checkCancelActorTx(ctx, tx, team, change.Actor, string(row.Ref.RunID)); err != nil {
 				return err
 			}
+		case guardOwnUnstarted:
+			// safety: ownUnstartedCancellationTx selected this edge under the same run lock and row read.
 		case guardExpired, guardDisruptions, guardCancelLapse, guardDisruptionCap:
 			if row.LeaseExpiresAt == nil || row.LeaseExpiresAt.After(now) {
 				return holderRefusal()
@@ -961,4 +976,30 @@ func approvalTimeoutOutcome(policy string) runstate.NodeState {
 		return runstate.NodeSuccess
 	}
 	return runstate.NodeFailed
+}
+
+// safety: a run host settles a claim itself only for its own unstarted self-claim (holder and owner prefix both its
+// own, no attempt ever started) whose node or run cancellation is requested; guardOwner checks its live lease.
+func ownUnstartedCancellationTx(ctx context.Context, tx *storeTx, team Team, row runstate.NodeRow, actor runstate.Actor) (bool, error) {
+	if actor.Kind != runstate.ActorRunHost || actor.Owner.Kind != runstate.OwnerTrigger || actor.CapabilityPrefix == "" || actor.Owner.Holder == "" {
+		return false, nil
+	}
+	if row.Status != runstate.StatusPending || row.ClaimedBy == "" || row.Attempt != 0 || row.StartedAt != nil {
+		return false, nil
+	}
+	// safety: an expired claim is the reaper's, which bills it to its lease expiry rather than to now.
+	if row.LeaseExpiresAt == nil || !row.LeaseExpiresAt.After(tx.now(ctx)) {
+		return false, nil
+	}
+	if row.OwnerCapabilityPrefix != actor.CapabilityPrefix || row.ClaimedBy != actor.Owner.Holder || row.Ref.RunID != actor.Owner.RunID {
+		return false, nil
+	}
+	if row.CancelRequestedAt != nil {
+		return true, nil
+	}
+	run, err := readRunTx(ctx, tx, team, string(row.Ref.RunID))
+	if err != nil {
+		return false, err
+	}
+	return run.CancelRequestedAt != nil, nil
 }

@@ -502,6 +502,8 @@ func TestGitleaksExclusionsCannotHideRepositoryPaths(t *testing.T) {
 		"# Standard Webhooks published test vector (whsec_ key and its unprefixed form), not a credential.",
 		"19a659a69985b7634d969626b1b3fad6fa8cd77e:internal/runevents/webhook/webhook_test.go:generic-api-key:23",
 		"19a659a69985b7634d969626b1b3fad6fa8cd77e:internal/runevents/webhook/webhook_test.go:generic-api-key:26",
+		"# Synthetic canary used to check cancelled-job error masking.",
+		"74cf2258d7e9131af2d773b245a7c1efed06f569:internal/wingd/localcontroller/cancel_settle_test.go:generic-api-key:345",
 	}, "\n")
 	if ignore != want {
 		t.Fatalf("gitleaks history exceptions are not the exact fingerprint set: %q", ignore)

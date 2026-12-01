@@ -128,7 +128,7 @@ func TestOwnerHostCommittedFailureRemainsSchedulable(t *testing.T) {
 		if status == runstate.StatusDone {
 			f.snapshot.Nodes[0].Outcome = runstate.NodeFailed
 		}
-		err := h.executionError(t.Context(), "run", ownerExecution{nodeID: "job", err: sentinel})
+		err := h.executionError(t.Context(), "run", ownerExecution{nodeID: "job", err: sentinel}, runstate.Actor{})
 		if status == runstate.StatusDone && err != nil {
 			t.Fatal("committed job failure aborted its owner", err)
 		}

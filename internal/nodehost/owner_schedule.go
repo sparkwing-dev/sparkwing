@@ -5,17 +5,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/lease"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/source"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 type ownerExecution struct {
@@ -23,7 +26,22 @@ type ownerExecution struct {
 	err    error
 }
 
-func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted AcceptedRun, entry *source.Entry) (RunCompletion, error) {
+func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted AcceptedRun, entry *source.Entry) (_ RunCompletion, err error) {
+	// safety: a cancelled job's own failures (a lost report, an unreleased admission) must not stop its siblings
+	// settling, so they are logged as they happen and returned with the run's result.
+	var settleFailures []error
+	defer func() { err = errors.Join(err, errors.Join(settleFailures...)) }()
+	finished := func(result ownerExecution) error {
+		var failure *settleFailure
+		if !errors.As(result.err, &failure) {
+			return result.err
+		}
+		// safety: a job's failure can carry its secrets, so it is masked before it is logged or returned.
+		masked := maskHostError(failure.err, h.Masker)
+		slog.WarnContext(parent, "cancelled job did not settle cleanly", "run", input.RunID, "job", result.nodeID, "err", masked)
+		settleFailures = append(settleFailures, fmt.Errorf("job %s: %w", result.nodeID, masked))
+		return nil
+	}
 	var spec runspec.Spec
 	if err := json.Unmarshal(accepted.Spec, &spec); err != nil {
 		return RunCompletion{}, err
@@ -93,9 +111,11 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 			if isRelease && context.Cause(workCtx) == context.Canceled && waitFailure(err, context.Canceled) == nil {
 				err = nil
 			}
+			// safety: machine admission and claim renewal cancel only the job's inner context, so their cancellation
+			// arrives in the job's error rather than in workCtx.
 			var cancelled *lease.CancelError
-			if errors.As(context.Cause(workCtx), &cancelled) {
-				err = h.executionError(ctx, input.RunID, ownerExecution{nodeID, err})
+			if errors.As(context.Cause(workCtx), &cancelled) || errors.As(err, &cancelled) {
+				err = h.executionError(ctx, input.RunID, ownerExecution{nodeID, err}, input.Owner)
 			}
 			select {
 			case completed <- ownerExecution{nodeID, err}:
@@ -110,8 +130,8 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 		select {
 		case result := <-completed:
 			retire(result.nodeID)
-			if result.err != nil {
-				return RunCompletion{}, result.err
+			if err := finished(result); err != nil {
+				return RunCompletion{}, err
 			}
 			continue
 		default:
@@ -138,10 +158,18 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 			if row.ClaimedBy != "" && row.OwnerCapabilityPrefix != input.Owner.CapabilityPrefix {
 				continue
 			}
-			if row.ClaimedBy == "" {
+			// safety: an unstarted self-claim with no job here has no holder left to report it, as when the
+			// cancellation lost a reconcile's response, so the owner settles it; the store refuses any other claim.
+			ownUnstarted := row.ClaimedBy == input.Owner.Owner.Holder && row.OwnerCapabilityPrefix != "" && row.Status == runstate.StatusPending && row.Attempt == 0
+			if row.ClaimedBy == "" || stop == nil && ownUnstarted {
 				applied, err := h.Store.TransitionNode(ctx, store.CancelNode{Ref: row.Ref, Actor: input.Owner, Result: &runstate.NodeResult{Outcome: runstate.NodeCancelled, Reason: row.CancelReason}})
 				if err != nil {
-					return RunCompletion{}, err
+					// safety: the reaper or the holder can settle the node between this snapshot and the cancel.
+					fresh, readErr := h.Store.ReadSnapshot(ctx, input.RunID)
+					if current, ok := ownerNode(fresh, string(row.Ref.NodeID)); readErr != nil || !ok || current.Status != runstate.StatusDone {
+						return RunCompletion{}, errors.Join(err, readErr)
+					}
+					continue
 				}
 				if applied.CancelRequested {
 					continue
@@ -244,8 +272,8 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 		select {
 		case result := <-completed:
 			retire(result.nodeID)
-			if result.err != nil {
-				return RunCompletion{}, result.err
+			if err := finished(result); err != nil {
+				return RunCompletion{}, err
 			}
 			continue
 		default:
@@ -259,14 +287,16 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 		}
 		if result != nil {
 			retire(result.nodeID)
-			if result.err != nil {
-				return RunCompletion{}, result.err
+			if err := finished(*result); err != nil {
+				return RunCompletion{}, err
 			}
 		}
 	}
 }
 
-func (h *OwnerHost) executionError(ctx context.Context, runID string, result ownerExecution) error {
+// safety: a job that ended once its run's cancellation persisted is not a host failure. When it ended before its
+// holder could report, the owner keeps waiting: only the holder settles a claimed node, or the store once it lapses.
+func (h *OwnerHost) executionError(ctx context.Context, runID string, result ownerExecution, owner runstate.Actor) error {
 	if result.err == nil {
 		return nil
 	}
@@ -278,10 +308,61 @@ func (h *OwnerHost) executionError(ctx context.Context, runID string, result own
 		return errors.Join(result.err, err)
 	}
 	row, ok := ownerNode(snapshot, result.nodeID)
-	if ok && row.Status == runstate.StatusDone && row.Outcome != "" {
+	cancelled := ok && row.CancelRequestedAt != nil
+	if ok && row.Status == runstate.StatusDone && row.Outcome != "" && !cancelled {
+		return nil
+	}
+	if cancelled && (row.Status == runstate.StatusDone || row.ClaimedBy == "" || row.OwnerCapabilityPrefix == owner.CapabilityPrefix) {
+		var failure *settleFailure
+		if errors.As(result.err, &failure) {
+			return result.err
+		}
+		if independent := independentFailure(result.err); independent != nil {
+			return &settleFailure{err: independent}
+		}
 		return nil
 	}
 	return result.err
+}
+
+type settleFailure struct{ err error }
+
+func (f *settleFailure) Error() string { return f.err.Error() }
+func (f *settleFailure) Unwrap() error { return f.err }
+
+// safety: only what failed besides the cancellation, such as a lost report or an unreleased admission, survives.
+func independentFailure(err error) error {
+	if err == nil {
+		return nil
+	}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		var kept []error
+		for _, part := range joined.Unwrap() {
+			kept = append(kept, independentFailure(part))
+		}
+		return errors.Join(kept...)
+	}
+	if inner := errors.Unwrap(err); inner != nil {
+		if independentFailure(inner) == nil {
+			return nil
+		}
+		return err
+	}
+	var cancelled *lease.CancelError
+	var admission *admissionFailure
+	if errors.As(err, &cancelled) || errors.Is(err, context.Canceled) || errors.As(err, &admission) && admission.Outcome == runstate.NodeCancelled {
+		return nil
+	}
+	// safety: once a cancellation persists the store refuses the job's authority, so those refusals are its effect.
+	var refused *apierr.Error
+	if errors.As(err, &refused) && (refused.Code == hosterr.Unauthenticated || refused.Code == hosterr.LockHeld || refused.Code == hosterr.Forbidden) {
+		return nil
+	}
+	var withdrawn *store.ErrIllegalTransition
+	if errors.As(err, &withdrawn) && withdrawn.Reason == store.ReasonHolderRights {
+		return nil
+	}
+	return err
 }
 
 func ownerNode(snapshot store.RunSnapshot, id string) (runstate.NodeRow, bool) {
@@ -482,8 +563,11 @@ func (h *OwnerHost) execute(ctx context.Context, run RunInput, accepted Accepted
 
 	result, err := followReconciliation(ctx, h.Store, request, turn.claim.whileFollowing(turn.slot.whileFollowing(turn.wait)))
 	if err != nil {
-		// safety: completion or cancellation can commit while reconciliation is in flight.
-		snapshot, readErr := h.Store.ReadSnapshot(ctx, run.RunID)
+		// safety: completion or cancellation can commit while reconciliation is in flight, and a cancellation can
+		// also end this job's context, so the persisted state is read under a settle context.
+		readCtx, cancelRead := settleContext(ctx)
+		defer cancelRead()
+		snapshot, readErr := h.Store.ReadSnapshot(readCtx, run.RunID)
 		row, ok := ownerNode(snapshot, string(request.Ref.NodeID))
 		if readErr == nil && ok && (row.CancelRequestedAt != nil || row.Status == runstate.StatusDone) {
 			return nil
@@ -509,6 +593,11 @@ func (h *OwnerHost) executeAward(ctx context.Context, run RunInput, accepted Acc
 	}
 	if h.AdoptClaim != nil {
 		if err := h.AdoptClaim(ctx, result); err != nil {
+			// safety: once its run's cancellation commits, the award is no longer authorized to execute, but the
+			// reporting bearer adoption retained first still settles its claim through the fenced report.
+			if cancelled := persistedNodeCancellation(ctx, h.Store.ReadSnapshot, input, err); cancelled != nil {
+				return reportClaimSetup(ctx, input, cancelled, cancelled, h.Masker.Mask, h.Store.TransitionNode)
+			}
 			return err
 		}
 	}
@@ -517,7 +606,7 @@ func (h *OwnerHost) executeAward(ctx context.Context, run RunInput, accepted Acc
 	defer stop()
 	if err := context.Cause(workCtx); err != nil {
 		err = claimSetupFailure(workCtx, input, err, h.Masker.Mask, h.Store.TransitionNode, h.Store.ReadSnapshot)
-		return h.executionError(ctx, accepted.RunID, ownerExecution{nodeID: input.NodeID, err: err})
+		return h.executionError(ctx, accepted.RunID, ownerExecution{nodeID: input.NodeID, err: err}, run.Owner)
 	}
 	started := false
 	err = h.executionAdmission.claimedNode(workCtx, input, admitted, func(ctx context.Context) error {
@@ -530,7 +619,7 @@ func (h *OwnerHost) executeAward(ctx context.Context, run RunInput, accepted Acc
 	if err == nil && !started {
 		return deferRelease(ctx)
 	}
-	return h.executionError(ctx, accepted.RunID, ownerExecution{nodeID: input.NodeID, err: errors.Join(err, context.Cause(workCtx))})
+	return h.executionError(ctx, accepted.RunID, ownerExecution{nodeID: input.NodeID, err: errors.Join(err, context.Cause(workCtx))}, run.Owner)
 }
 
 func ownerEvaluation(input RunInput, accepted AcceptedRun, entry *source.Entry, row runstate.NodeRow) EvaluationInput {

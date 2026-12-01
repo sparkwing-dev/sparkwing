@@ -2,6 +2,7 @@ package nodehost
 
 import (
 	"context"
+	"time"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/lease"
@@ -9,11 +10,21 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 )
 
+// safety: settling a cancelled claim must outlive the cancellation that caused it, which can also end the job's
+// and the owner's contexts; the timeout still bounds a store that does not answer.
+const cancellationSettleTimeout = 30 * time.Second
+
+func settleContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), cancellationSettleTimeout)
+}
+
 func persistedNodeCancellation(ctx context.Context, readSnapshot func(context.Context, string) (store.RunSnapshot, error), input NodeInput, failure error) *lease.CancelError {
-	if failure == nil || ctx.Err() != nil {
+	if failure == nil {
 		return nil
 	}
 	// safety: a sensitive startup request can observe cancellation before the next lease renewal.
+	ctx, cancel := settleContext(ctx)
+	defer cancel()
 	snapshot, err := readSnapshot(ctx, input.Accepted.RunID)
 	if err != nil {
 		return nil

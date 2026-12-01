@@ -13,26 +13,18 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 
-	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
-	"github.com/sparkwing-dev/sparkwing/internal/controller"
-	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 	"github.com/sparkwing-dev/sparkwing/internal/nodehost"
-	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/releaseasset"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
-	"github.com/sparkwing-dev/sparkwing/internal/settings"
-	"github.com/sparkwing-dev/sparkwing/internal/source"
-	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
@@ -164,112 +156,9 @@ func (pipelineAdmission) Watch(func(wingwire.Evicted), func(wingwire.Cancel)) er
 
 func TestLocalControllerTwoJobProcessesUseIndependentAwards(t *testing.T) {
 	ctx := t.Context()
-	t.Setenv("SPARKWING_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
-	var b Binding
-	var claimant *ClaimProfile
-	c := openFixture(t, func(ctx context.Context, binding Binding) (Services, error) {
-		b = binding
-		services := serviceFixture(binding)
-		var err error
-		claimant, err = NewClaimProfile(nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		objects, err := blob.NewFilesystem(blob.FilesystemOptions{Directory: t.TempDir(), Endpoint: "http://controller", SigningKey: make([]byte, 32)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := objects.Close(); err != nil {
-				t.Error(err)
-			}
-		})
-		server := controller.New(binding.Store, nil).WithEngineController(binding.Controller).WithDataObjects(objects)
-		services.HTTP = server.HTTP()
-		services.Policies = server.StorePolicies()
-		services.Policies.ClaimProfiles = claimant
-		state, err := NewState(binding)
-		services.State = state
-		return services, err
-	})
-	if _, err := c.Reconcile(ctx); err != nil {
-		t.Fatal(err)
-	}
-
-	peer, err := b.Store.AsOperator().ReadAuthentication(ctx, capability.CredentialLookup{Class: capability.CredentialPeer, Peer: capability.Subject{Kind: capability.SubjectLocal, ID: claimant.subject}}, capability.RequestEvidence{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	snapshots, err := nodehost.NewFileEnvironmentSnapshots(filepath.Join(b.Home, "environments"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	environment, err := snapshots.Capture(ctx, []string{"PATH=" + os.Getenv("PATH")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := runspec.Request{Version: 1, Team: string(store.DefaultTeam), Pipeline: "awards", Mode: runspec.IntakeExecute, Origin: runspec.OriginLocal, Dispatch: runspec.DispatchHost, Env: environment, EnvironmentSource: runspec.EnvironmentCaptured, Git: runspec.Git{Repository: runspec.Repository{Key: "git:example.com/repo"}, SHA: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, Source: runspec.Source{Ref: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Location: runspec.SourceLocation{LocalCheckout: t.TempDir(), PipelineDir: "."}}}
-	admitted, err := b.Tenant.AdmitRun(ctx, store.IntakeRequest{Authority: peer.Authorities[0].Principal.Authority, Request: request})
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := peer.Authorities[0].Principal
-	award, err := b.Store.AsOperator().ClaimUnit(ctx, store.UnitDemand{CapabilityPrefix: root.Capability.Prefix, Target: &store.UnitRef{Kind: capability.UnitTrigger, RunID: runspec.RunID(admitted.RunID)}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	principal, err := b.Store.AsOperator().LookupCapability(ctx, sha256.Sum256(award.Bearer))
-	if err != nil {
-		t.Fatal(err)
-	}
-	options := client.EngineOptions{URL: "http://controller", HTTP: pipelineHTTP(t, c.HTTP().API), Bearer: func(context.Context) (string, error) { return string(award.Bearer), nil }}
-	private, err := client.NewLocalHostClient(options, admitted.RunID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := private.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	remote, err := client.NewEngineClient(options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	state, err := nodehost.NewRemoteHostStore(remote, private, principal.Capability.UnitID, func() bool { return true })
-	if err != nil {
-		t.Fatal(err)
-	}
-	state.Finish = private.FinishRunAndUnit
-	actor := runstate.Actor{Kind: runstate.ActorRunHost, Authority: principal.Authority, CapabilityPrefix: principal.Capability.Prefix, Owner: award.Owner}
-	plan := localAwardPlan()
-	declarations := runspec.CheckoutDeclarations{Version: runspec.CheckoutDeclarationsVersion}
-	resolved, err := settings.ResolvePlan(settings.PlanInputs{Request: admitted.Request, Declarations: declarations, Plan: plan, Context: settings.Context{Local: true}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	selected := engine.Resolved{Identity: engineid.Identity{Version: "v1.2.3", ManifestDigest: "verified", Pin: engineid.Pin{SDK: engineid.GoSDK, Version: "v1.2.3"}}, Executable: executable, Target: releaseasset.Target{Binary: releaseasset.Sparkwing, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}}
-	body, err := json.Marshal(plan)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = b.Tenant.AcceptPlan(ctx, store.PlanAcceptance{RunID: admitted.RunID, Actor: actor, Seal: runspec.SealInput{Request: admitted.Request, Declarations: declarations, Plan: body, Resolved: runspec.Resolved{Engine: selected.Identity, Env: environment, Args: map[string]string{}, SecretArgs: []string{}, Settings: resolved, Guards: runspec.Guards{Passed: true}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	services, err := nodehost.NewNativeServices(ctx, nodehost.WithClient(nodehost.NativeConfig{Home: b.Home, Admission: nodehost.ComposeStartGate(state, &nodehost.LocalAdmission{Daemon: pipelineAdmission{}}, true), Local: func(runstate.NodeRow) bool { return true }, Store: state, Parent: private, Bindings: private, Principal: principal, Refresh: private.Principal, Renew: b.Store.AsOperator().RenewUnit, Source: source.Options{Engines: pipelineEngine{selected}, Base: procenv.Base{Local: true}}}, private))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := services.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	award := newLocalAward(t, localAwardPlan(), pipelineAdmission{})
+	b, admitted, private, state, services, principal := award.binding, award.admitted, award.private, award.state, &award.services, award.principal
+	actor := award.actor
 	adopt := services.Config.Owner.AdoptClaim
 	services.Config.Owner.AdoptClaim = func(ctx context.Context, claim runstate.ReconciledNode) error {
 		if err := private.AdoptClaim(ctx, claim); err != nil {
@@ -314,18 +203,7 @@ func TestLocalControllerTwoJobProcessesUseIndependentAwards(t *testing.T) {
 		mu.Unlock()
 		return grant, nil
 	}
-	host, _, _, err := nodehost.NewNativeHost(services.Config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	host.Acquire = func(context.Context, nodehost.RunInput) (*source.Entry, error) {
-		return &source.Entry{Engine: selected, Directory: t.TempDir(), Command: []string{executable, "-test.run=^TestLocalAwardProcess$", "--", "local-award-process"}}, nil
-	}
-	requestBody, err := json.Marshal(admitted.Request.Request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	completion, err := host.Run(ctx, nodehost.RunInput{RunID: admitted.RunID, Owner: actor, RequestHash: string(admitted.Request.Hash), SealedRequest: requestBody, Storage: services.Storage, GrantedRunner: nodewire.RunnerIdentity{Name: principal.Capability.Subject.ID, Type: "coordinator", Labels: []string{}}})
+	completion, err := award.run(ctx, t)
 	if err != nil || completion.Outcome != "success" {
 		rows, readErr := b.Tenant.ReadSnapshot(ctx, admitted.RunID)
 		for _, row := range rows.Nodes {

@@ -81,3 +81,5 @@ fb0be3344c682a67786e89fa457bfee3c8a70fd6:design/rewrite/proposals/thin-sdk-step2
 # Standard Webhooks published test vector (whsec_ key and its unprefixed form), not a credential.
 19a659a69985b7634d969626b1b3fad6fa8cd77e:internal/runevents/webhook/webhook_test.go:generic-api-key:23
 19a659a69985b7634d969626b1b3fad6fa8cd77e:internal/runevents/webhook/webhook_test.go:generic-api-key:26
+# Synthetic canary used to check cancelled-job error masking.
+74cf2258d7e9131af2d773b245a7c1efed06f569:internal/wingd/localcontroller/cancel_settle_test.go:generic-api-key:345
