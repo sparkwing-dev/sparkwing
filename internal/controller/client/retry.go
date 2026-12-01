@@ -40,8 +40,8 @@ func RetryJitter(attempt int) time.Duration {
 	return RetryBackoff(max(attempt, 0)+3, 0)
 }
 
-// safety: held reads and fenced completions retry only within their caller's award context.
-func retryHeldRequest(ctx context.Context, request func() error) error {
+// RetryHeldRequest retries an exact or read-only request within its award context.
+func RetryHeldRequest(ctx context.Context, request func() error) error {
 	for attempt := 0; ; attempt++ {
 		err := request()
 		if err == nil {

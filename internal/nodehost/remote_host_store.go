@@ -50,8 +50,12 @@ func NewRemoteHostStore(controller controllerwire.Controller, private PrivateHos
 }
 
 func (s *RemoteHostStore) AcceptPlan(ctx context.Context, request store.PlanAcceptance) (store.AcceptedPlan, error) {
-	response, err := s.controller.AcceptPlan(ctx, request.RunID, controllerwire.PlanSubmission{
-		Declarations: request.Seal.Declarations, Resolved: request.Seal.Resolved, Plan: request.Seal.Plan,
+	body := controllerwire.PlanSubmission{Declarations: request.Seal.Declarations, Resolved: request.Seal.Resolved, Plan: request.Seal.Plan}
+	var response controllerwire.PlanAccepted
+	err := controllerclient.RetryHeldRequest(ctx, func() error {
+		var err error
+		response, err = s.controller.AcceptPlan(ctx, request.RunID, body)
+		return err
 	})
 	if err != nil {
 		return store.AcceptedPlan{}, err
