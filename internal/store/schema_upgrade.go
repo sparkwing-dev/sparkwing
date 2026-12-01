@@ -95,6 +95,12 @@ var schemaUpgrades = []schemaUpgrade{
 		`CREATE INDEX IF NOT EXISTS idx_capabilities_recent_claim_observation ON capabilities(last_used_at) WHERE claim_observation_json IS NOT NULL`,
 	}},
 	{from: 45, release: "schema 45", digest: "025d47af18db1982cc04438f2da81cfcf08d1c1a63f4e6aeb78de11f352a485e", statements: schema46RunIndexStatements},
+	// safety: SQLite holds its startup writer transaction. PostgreSQL holds an exclusive lock on runs
+	// from ALTER TABLE through commit. On a shared machine, a 2.27 GB SQLite store with 1,000 live seals
+	// and one million jobs took about 50 s to back up and 32 s to backfill.
+	{from: 46, release: "schema 46", digest: schema46Digest, statements: []string{
+		`ALTER TABLE runs ADD COLUMN claim_spec_json BLOB`,
+	}, backfill: func(ctx context.Context, tx *storeTx) error { return tx.operator.backfillClaimSpecTx(ctx, tx) }},
 }
 
 // safety: on PostgreSQL each build blocks writes to runs and the drop blocks all access to it until the upgrade

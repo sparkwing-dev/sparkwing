@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
@@ -47,14 +48,18 @@ func checkClaimableUnitTx(ctx context.Context, tx *storeTx, team Team, unit Unit
 	if expired > 0 {
 		return holderRefusal()
 	}
-	run, err := readRunTx(ctx, tx, team, string(unit.RunID))
-	if err != nil {
+	var finished, cancelled sql.NullInt64
+	var mode runspec.IntakeMode
+	var created, wait int64
+	if err := tx.QueryRowContext(ctx, `SELECT finished_at,cancel_requested_at,intake_mode,created_at,claim_wait_ns FROM runs WHERE team=? AND id=?`, team, unit.RunID).Scan(&finished, &cancelled, &mode, &created, &wait); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return notFound("run", string(unit.RunID))
+		}
 		return err
 	}
-	if run.FinishedAt != nil || run.CancelRequestedAt != nil || run.Request.Request.Mode == "publish" {
+	if finished.Valid || cancelled.Valid || mode == runspec.IntakePublish {
 		return holderRefusal()
 	}
-	wait := runClaimWait(run)
 	if unit.Kind == capability.UnitNode {
 		row, err := readNodeTx(ctx, tx, team, runspec.NodeRef{RunID: unit.RunID, NodeID: unit.NodeID})
 		if err != nil {
@@ -67,7 +72,7 @@ func checkClaimableUnitTx(ctx context.Context, tx *storeTx, team Team, unit Unit
 		if state != runstate.NodeReady || row.CancelRequestedAt != nil || row.ReadyAt.UnixNano() > now {
 			return holderRefusal()
 		}
-		if wait.Set && wait.Value > 0 && (row.QueueStartedAt == nil || !row.QueueStartedAt.Add(wait.Value).After(time.Unix(0, now))) {
+		if wait > 0 && (row.QueueStartedAt == nil || !row.QueueStartedAt.Add(time.Duration(wait)).After(time.Unix(0, now))) {
 			return holderRefusal()
 		}
 		return nil
@@ -95,7 +100,7 @@ func checkClaimableUnitTx(ctx context.Context, tx *storeTx, team Team, unit Unit
 		if available > now || cancelled.Valid {
 			return holderRefusal()
 		}
-		if !started.Valid && wait.Set && wait.Value > 0 && !run.CreatedAt.Add(wait.Value).After(time.Unix(0, now)) {
+		if !started.Valid && wait > 0 && !time.Unix(0, created).Add(time.Duration(wait)).After(time.Unix(0, now)) {
 			return holderRefusal()
 		}
 	}

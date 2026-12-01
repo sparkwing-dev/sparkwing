@@ -644,13 +644,18 @@ func (q *claimSQL) source(kinds []capability.UnitKind) string {
 				continue
 			}
 			from := `nodes n JOIN clock ON TRUE`
+			clockNow := q.sourceClock()
+			if q.search && q.dialect == DialectSQLite {
+				// perf: a scalar bound keeps the index order for LIMIT 1.
+				from = "nodes n"
+			}
 			if q.heads != nil {
 				from = `source_heads sh JOIN nodes n ON n.team=sh.team AND n.run_id=sh.run_id AND n.node_id=sh.node_id JOIN clock ON TRUE`
 			}
 			if q.route {
 				from = `nodes n`
 			}
-			queries = append(queries, `SELECT n.team,n.run_id,n.node_id,0 AS source_generation,n.ready_at AS arrived,'node' AS kind,`+q.blob("n.execution_json")+` AS execution,n.claim_requirements AS requirements,COALESCE(n.queue_started_at,n.ready_at) AS placed FROM `+from+` WHERE `+q.sourceScope("n", kind)+` AND n.status='pending' AND n.ready_at IS NOT NULL AND n.ready_at<=clock.now AND n.claimed_by IS NULL AND n.capability_prefix='' AND n.cancel_requested_at IS NULL AND NOT EXISTS (SELECT 1 FROM runs dr WHERE dr.team=n.team AND dr.id=n.run_id AND dr.claim_wait_ns>0 AND (n.queue_started_at IS NULL OR n.queue_started_at<=clock.now-dr.claim_wait_ns))`)
+			queries = append(queries, `SELECT n.team,n.run_id,n.node_id,0 AS source_generation,n.ready_at AS arrived,'node' AS kind,`+q.blob("n.execution_json")+` AS execution,n.claim_requirements AS requirements,COALESCE(n.queue_started_at,n.ready_at) AS placed FROM `+from+` WHERE `+q.sourceScope("n", kind)+` AND n.status='pending' AND n.ready_at IS NOT NULL AND n.ready_at<=`+clockNow+` AND n.claimed_by IS NULL AND n.capability_prefix='' AND n.cancel_requested_at IS NULL AND NOT EXISTS (SELECT 1 FROM runs dr WHERE dr.team=n.team AND dr.id=n.run_id AND dr.claim_wait_ns>0 AND (n.queue_started_at IS NULL OR n.queue_started_at<=`+clockNow+`-dr.claim_wait_ns))`)
 		case capability.UnitEval:
 			from := `eval_units e JOIN nodes n ON n.team=e.team AND n.run_id=e.run_id AND n.node_id=e.source_node_id`
 			clockJoin := ` JOIN clock ON TRUE`
@@ -759,7 +764,7 @@ func (q *claimSQL) query(facts []claimFacts, teams []claimTeamFacts, rates Credi
 	}
 	// perf: a run's request and spec are decoded once per run, not once per job; a spec
 	// declares every job, so a per-job decode grows with the square of the run's size.
-	spec := q.blob("r.spec_json")
+	spec := q.blob("COALESCE(r.claim_spec_json,r.spec_json)")
 	runInputs := `run_inputs AS MATERIALIZED (SELECT r.team,r.id,` + q.blob("r.request_json") + ` AS request,` + q.at(spec, "resolved", "settings", "options") + ` AS options,` + q.at(spec, "resolved", "guards") + ` AS guards FROM (SELECT DISTINCT team,run_id FROM ready) rr JOIN runs r ON r.team=rr.team AND r.id=rr.run_id WHERE r.status IN ('pending','running') AND r.cancel_requested_at IS NULL AND r.intake_mode='execute')`
 	request := "ri.request"
 	options := `COALESCE(ri.options,` + q.at(request, "request", "options") + `,'{}')`
@@ -801,7 +806,13 @@ func (q *claimSQL) query(facts []claimFacts, teams []claimTeamFacts, rates Credi
 	}
 	claimants := `SELECT value,` + q.at("fact.value", "team") + `,` + q.number(q.at("fact.value", "cloud")) + ` FROM ` + q.array(factsParam, "fact")
 	eligibility := q.predicate()
-	workProjection := "w.*"
+	workProjection := "w.team,w.run_id,w.node_id,w.source_generation,w.kind,w.arrived,w.placed,w.claim_award_ordinal,w.claim_ranking,w.run_anywhere,w.pinned,w.repo,w.request"
+	if fundingNeeded {
+		workProjection += ",w.selectors"
+	}
+	if !q.holdProof {
+		workProjection += ",w.created_principal"
+	}
 	if q.holdProof {
 		workProjection = "w.team,w.run_id,w.node_id,w.source_generation,w.arrived,w.kind,w.claim_ranking,w.run_anywhere,w.pinned,w.repo"
 		if fundingNeeded {

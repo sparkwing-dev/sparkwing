@@ -27,7 +27,7 @@ type matchingRun struct {
 	team    string
 	display string
 	request runspec.SealedRequest
-	spec    *runspec.Spec
+	spec    *claimSpec
 	err     error
 }
 
@@ -75,7 +75,7 @@ func (op *Operator) loadMatchingRunTx(ctx context.Context, tx *storeTx, prefix, 
 	run.profile = authenticatedClaimProfile(p.Capability, run.profile, run.here)
 	var repo, display string
 	var requestBody, specBody []byte
-	err = tx.QueryRowContext(ctx, `SELECT team,repo_key,repo_display,request_json,spec_json FROM runs WHERE id=?`, runID).Scan(&run.team, &repo, &display, &requestBody, &specBody)
+	err = tx.QueryRowContext(ctx, `SELECT team,repo_key,repo_display,request_json,COALESCE(claim_spec_json,spec_json) FROM runs WHERE id=?`, runID).Scan(&run.team, &repo, &display, &requestBody, &specBody)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && !capability.CloudLauncher(p.Capability) && p.Capability.Team != run.team {
 		run.err = bindingRefusal()
 		return run
@@ -101,7 +101,7 @@ func (op *Operator) loadMatchingRunTx(ctx context.Context, tx *storeTx, prefix, 
 		return run
 	}
 	if len(specBody) > 0 {
-		run.spec = &runspec.Spec{}
+		run.spec = &claimSpec{}
 		run.err = json.Unmarshal(specBody, run.spec)
 	}
 	return run
@@ -159,10 +159,13 @@ func readMatchingInputsTx(ctx context.Context, tx *storeTx, request UnitDemand, 
 		return profile, match.Demand{}, authorityError(hosterr.Forbidden, "work is reserved for its here claimant")
 	}
 	if sealed := run.spec; sealed != nil {
-		if (unit.Kind == capability.UnitNode || unit.Kind == capability.UnitEval) && runGuardRefusal(RunRow{Execution: runstate.Execution{Spec: sealed}}) != "" {
+		if (unit.Kind == capability.UnitNode || unit.Kind == capability.UnitEval) && guardRefusal(sealed.Resolved.Guards) != "" {
 			return profile, match.Demand{}, authorityError(hosterr.Forbidden, "run guard refused execution")
 		}
-		options = sealed.Resolved.Settings.Options
+		options.Requires.Value = nil
+		if resolved := sealed.Resolved.Settings.Options; resolved != nil {
+			options.Requires.Value = resolved.Requires.Value
+		}
 	}
 	demand := match.Demand{Selector: slices.Clone(options.Requires.Value), Trigger: unit.Kind == capability.UnitTrigger || unit.Kind == capability.UnitPlan, Repo: &match.Repository{URL: display}}
 	if demand.Repo.URL == "" {

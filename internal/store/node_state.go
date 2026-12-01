@@ -311,8 +311,8 @@ func transitionNodeStateTx(ctx context.Context, tx *storeTx, team Team, change n
 	if edge == nil {
 		return refusal(ReasonIllegalEdge)
 	}
-	loadRun := runLoader(ctx, tx, team, string(change.Ref.RunID))
-	if err := guardNodeEdgeTx(ctx, tx, team, row, change, *edge, now, loadRun); err != nil {
+	loadSpec := claimSpecLoader(ctx, tx, team, string(change.Ref.RunID))
+	if err := guardNodeEdgeTx(ctx, tx, team, row, change, *edge, now, loadSpec); err != nil {
 		return runstate.Applied{}, err
 	}
 	if change.Cause == runstate.CauseStart || change.Cause == runstate.CauseRetry {
@@ -328,7 +328,7 @@ func transitionNodeStateTx(ctx context.Context, tx *storeTx, team Team, change n
 		}
 	}
 	if (change.To == runstate.NodeReady || change.To == runstate.NodeApprovalPending) && !releasedEvaluation {
-		admitted, err := admitReleaseTx(ctx, tx, team, string(change.Ref.RunID), change.Actor, loadRun)
+		admitted, err := admitReleaseTx(ctx, tx, team, string(change.Ref.RunID), change.Actor, loadSpec)
 		if err != nil {
 			return runstate.Applied{}, err
 		}
@@ -574,7 +574,7 @@ func stateHash(value any) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func guardNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row runstate.NodeRow, change nodeTransition, edge nodeEdge, now time.Time, loadRun func() (RunRow, error)) error {
+func guardNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row runstate.NodeRow, change nodeTransition, edge nodeEdge, now time.Time, loadSpec func() (*claimSpec, error)) error {
 	if reason := change.Extra.BodySkipped; reason != "" && (change.Cause != runstate.CauseReport || reason != "memo" || change.To != runstate.NodeMemoized) {
 		return authorityError(apierr.BadRequest, "body skip evidence conflicts with report")
 	}
@@ -630,11 +630,11 @@ func guardNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row runstate.N
 				return err
 			}
 			if change.To == runstate.NodeReady {
-				run, err := loadRun()
+				spec, err := loadSpec()
 				if err != nil {
 					return err
 				}
-				if runGuardRefusal(run) != "" {
+				if spec != nil && guardRefusal(spec.Resolved.Guards) != "" {
 					return errors.New("guard refused job release")
 				}
 			}
@@ -647,7 +647,7 @@ func guardNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row runstate.N
 				return holderRefusal()
 			}
 		case guardDependency:
-			snapshot, err := readSnapshotTx(ctx, tx, team, string(row.Ref.RunID))
+			snapshot, err := readSchedulingSnapshotTx(ctx, tx, team, string(row.Ref.RunID))
 			if err != nil {
 				return err
 			}

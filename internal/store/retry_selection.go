@@ -89,7 +89,7 @@ func materializeRetryDependentsTx(ctx context.Context, tx *storeTx, team Team, g
 		}
 	}
 	// safety: a gate can cover more jobs than the deferred-read transaction can retry.
-	if err := prefetchRetryReadsTx(ctx, tx, team, snapshot, gate.Actor); err != nil {
+	if err := prefetchRetryReadsTx(ctx, tx, team, snapshot.Nodes, snapshot.Run.Retry, gate.Actor); err != nil {
 		return err
 	}
 	for _, row := range snapshot.Nodes {

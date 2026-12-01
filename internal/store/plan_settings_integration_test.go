@@ -19,11 +19,14 @@ import (
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
-func sharedSettingsPlan(t *testing.T, plan nodewire.PlanDoc) (*Tenant, PlanAcceptance) {
+func sharedSettingsPlan(t *testing.T, plan nodewire.PlanDoc, configure ...func(*runspec.Options)) (*Tenant, PlanAcceptance) {
 	t.Helper()
 	tenant, in, now := intakeFixture(t)
 	in.Request.Options.OwnerExecutionTimeout.Origin = runspec.SettingOrigin{Layer: runspec.LayerFlag, Key: "owner_execution_timeout"}
 	in.Request.SecretArgs = runspec.Optional[[]string]{Set: true, Value: []string{"message"}}
+	for _, apply := range configure {
+		apply(&in.Request.Options)
+	}
 	admitted, err := tenant.AdmitRun(t.Context(), in)
 	if err != nil {
 		t.Fatal(err)
@@ -55,6 +58,17 @@ func TestAcceptanceUsesSharedSettingsAndSeals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var projection []byte
+	if err := tenant.s.db.QueryRowContext(t.Context(), `SELECT claim_spec_json FROM runs WHERE team=? AND id=?`, tenant.team, request.RunID).Scan(&projection); err != nil {
+		t.Fatal(err)
+	}
+	var claim runspec.Spec
+	if err := json.Unmarshal(projection, &claim); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(claim.Resolved.Guards, accepted.Spec.Resolved.Guards) {
+		t.Fatalf("claim guards = %+v, want %+v", claim.Resolved.Guards, accepted.Spec.Resolved.Guards)
+	}
 	if !slices.Equal(accepted.Spec.Resolved.SecretArgs, []string{"message"}) {
 		t.Fatalf("intake classification lost: %+v", accepted.Spec.Resolved.SecretArgs)
 	}
@@ -68,6 +82,82 @@ func TestAcceptanceUsesSharedSettingsAndSeals(t *testing.T) {
 	replayed, err := tenant.AcceptPlan(t.Context(), request)
 	if err != nil || !replayed.Replayed || replayed.Spec.Hash != accepted.Spec.Hash {
 		t.Fatalf("shared seal replay: %+v, %v", replayed, err)
+	}
+}
+
+func TestAcceptedClaimPolicyRetainsResolvedDefaultBranch(t *testing.T) {
+	tenant, request := sharedSettingsPlan(t, nodewire.PlanDoc{Jobs: []nodewire.JobSpec{{ID: "job"}}})
+	want := runspec.Optional[string]{Set: true, Value: "trunk"}
+	request.Seal.Resolved.DefaultBranch = want
+	request.Seal.Resolved.DefaultBranchSource = runspec.DefaultBranchOriginHEAD
+	if _, err := tenant.AcceptPlan(t.Context(), request); err != nil {
+		t.Fatal(err)
+	}
+	var raw []byte
+	if err := tenant.s.db.QueryRowContext(t.Context(), `SELECT claim_spec_json FROM runs WHERE team=? AND id=?`, tenant.team, request.RunID).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var projection claimSpec
+	if err := json.Unmarshal(raw, &projection); err != nil {
+		t.Fatal(err)
+	}
+	if got := projection.Resolved.DefaultBranch; got != want {
+		t.Fatalf("claim default branch = %+v, want %+v", got, want)
+	}
+}
+
+func TestSettlementSnapshotMatchesAcceptedSchedulingPolicy(t *testing.T) {
+	for _, test := range []struct{ name, only, start, stop string }{
+		{name: "only", only: "selected"},
+		{name: "bounds", start: "selected", stop: "other"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			tenant, request := sharedSettingsPlan(t, nodewire.PlanDoc{Jobs: []nodewire.JobSpec{{ID: "selected"}, {ID: "other"}}}, func(options *runspec.Options) {
+				options.DryRun.Optional = runspec.Optional[bool]{Set: true, Value: true}
+				options.Only.Optional = runspec.Optional[string]{Set: test.only != "", Value: test.only}
+				options.StartAt.Optional = runspec.Optional[string]{Set: test.start != "", Value: test.start}
+				options.StopAt.Optional = runspec.Optional[string]{Set: test.stop != "", Value: test.stop}
+			})
+			request.Seal.Resolved.Guards = runspec.Guards{When: []string{"approved"}, Reason: "approval missing"}
+			if _, err := tenant.AcceptPlan(t.Context(), request); err != nil {
+				t.Fatal(err)
+			}
+			lineage := `{"retry_of":"source","retry":{"mode":"failed","results":{"selected":{"ref":{"run_id":"source","node_id":"selected"},"state_seq":4}}}}`
+			rewriteSchemaExec(t, tenant.s.db, `UPDATE runs SET lineage_json=? WHERE team=? AND id=?`, []byte(lineage), tenant.team, request.RunID)
+			err := tenant.s.inTx(t.Context(), func(tx *storeTx) error {
+				ctx := t.Context()
+				full, err := readSnapshotTx(ctx, tx, tenant.team, request.RunID)
+				if err != nil {
+					return err
+				}
+				projected, err := readSchedulingSnapshotTx(ctx, tx, tenant.team, request.RunID)
+				if err != nil {
+					return err
+				}
+				want, err := full.Scheduling()
+				if err != nil {
+					return err
+				}
+				got, err := projected.Scheduling()
+				if err != nil {
+					return err
+				}
+				if !want.DryRun || want.GuardRefusal != "approval missing" || (test.only != "" && want.SelectionSkips["other"] == "") {
+					t.Fatalf("fixture did not exercise the accepted scheduling policy: %+v", want)
+				}
+				options := projected.spec.Resolved.Settings.Options
+				if !reflect.DeepEqual(got, want) || options.Only.Value != test.only || options.StartAt.Value != test.start || options.StopAt.Value != test.stop {
+					t.Fatalf("settlement scheduling differs: got %+v, want %+v", got, want)
+				}
+				if full.Run.Retry == nil || len(full.Run.Retry.Results) != 1 || !reflect.DeepEqual(projected.retry, full.Run.Retry) {
+					t.Fatalf("settlement retry lineage = %+v, want %+v", projected.retry, full.Run.Retry)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 
@@ -232,14 +322,16 @@ func TestJobReleaseLoadsItsRunSpecOnce(t *testing.T) {
 	if err != nil || applied.Waiting {
 		t.Fatalf("release applied=%+v: %v", applied, err)
 	}
-	// perf: a run's spec declares every job, so each decode of it costs time in proportion to the run's size.
+	// perf: the guard and admission share a single read of the policy projection.
 	specReads := 0
 	for _, statement := range trace.statements {
-		if strings.Contains(statement.query, "spec_json") && strings.Contains(statement.query, "FROM runs r WHERE team=? AND id=?") {
+		query := statement.query
+		if strings.Contains(query, "spec_json") && (strings.Contains(query, "FROM runs WHERE team=? AND id=?") ||
+			strings.Contains(query, "FROM runs r WHERE team=? AND id=?")) {
 			specReads++
 		}
 	}
 	if specReads != 1 {
-		t.Fatalf("job release loaded its run spec %d times; want one load shared by the guard and admission", specReads)
+		t.Fatalf("job release loaded its run policy %d times; want one load shared by the guard and admission", specReads)
 	}
 }

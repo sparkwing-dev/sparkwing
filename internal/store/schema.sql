@@ -108,6 +108,7 @@ CREATE TABLE runs (
     top_annotation TEXT NOT NULL DEFAULT '',
     log_retention_class TEXT NOT NULL,
     log_retention_days BIGINT NOT NULL CHECK(log_retention_days > 0),
+    claim_spec_json BLOB,
     UNIQUE(team,id),
     UNIQUE(team,number),
     CHECK((idempotency_key = '' AND idempotency_scope = '' AND idempotency_digest = '') OR (idempotency_key <> '' AND idempotency_scope <> '' AND idempotency_digest <> '')),

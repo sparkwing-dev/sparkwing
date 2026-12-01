@@ -43,6 +43,8 @@ var (
 	}
 	// safety: writers whose run rows no held owner snapshot reads or places by.
 	runWriteExemption = map[string]string{
+		"(*Operator).backfillClaimSpecTx": "the schema upgrade runs before the store serves, so no owner waits",
+
 		"appendEventTx":                           "inserts an event row only; no owner projection or placement input reads events, and each state change an event records is marked by its own state write",
 		"appendStateEventTx":                      "sets the state sequence on an event row only; the state write it records marks the run",
 		"(*Tenant).OwnerDebugPause":               "a debug pause's status detail and event are outside the owner projection",

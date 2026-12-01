@@ -148,6 +148,15 @@ const (
 		"CREATE INDEX idx_runs_list_filter ON runs(team,number,status,git_sha,parent_run_id,started_at,finished_at);\n"
 )
 
+func schema46NeutralForTest(t testing.TB) string {
+	t.Helper()
+	neutral := strings.Replace(schemaNeutral, "    claim_spec_json BLOB,\n", "", 1)
+	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(neutral))); got != schema46Digest {
+		t.Fatalf("schema 46 fixture digest %s", got)
+	}
+	return neutral
+}
+
 // safety: the digest proves the fixture is the shipped schema 45 DDL, which has the live child index in place of the
 // live run and run-list filter indexes.
 func schema45NeutralForTest(t testing.TB) string {
@@ -155,7 +164,7 @@ func schema45NeutralForTest(t testing.TB) string {
 	if !strings.Contains(schemaNeutral, schema46RunIndexes) {
 		t.Fatal("schema lacks the schema 46 run indexes")
 	}
-	neutral := strings.Replace(schemaNeutral, schema46RunIndexes, schema45LiveChildIndex, 1)
+	neutral := strings.Replace(schema46NeutralForTest(t), schema46RunIndexes, schema45LiveChildIndex, 1)
 	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(neutral))); got != "025d47af18db1982cc04438f2da81cfcf08d1c1a63f4e6aeb78de11f352a485e" {
 		t.Fatalf("schema 45 fixture digest %s", got)
 	}
@@ -248,6 +257,7 @@ func SeedInvitationEmailsForTest(t testing.TB, st *Store, accountID string, n in
 func RewindToSchema45ForTest(t testing.TB, st *Store) {
 	t.Helper()
 	for _, statement := range []string{
+		`ALTER TABLE runs DROP COLUMN claim_spec_json`,
 		`DROP INDEX idx_runs_list_filter`,
 		`DROP INDEX idx_runs_live`,
 		`CREATE INDEX idx_runs_live_children ON runs(team,id) WHERE parent_run_id <> '' AND status IN ('pending','running')`,

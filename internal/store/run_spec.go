@@ -454,8 +454,12 @@ func writeAcceptedPlanTx(ctx context.Context, tx *storeTx, team Team, id string,
 	if err != nil {
 		return err
 	}
+	projection, err := json.Marshal(claimSpecFrom(&spec))
+	if err != nil {
+		return err
+	}
 	tx.noteRunChange(team, id)
-	write, err := tx.execContext(ctx, `UPDATE runs SET spec_json=?,spec_hash=?,sealed_at=?,plan_json=?,plan_hash=?,plan_accepted_generation=?,claim_wait_ns=?,admission=? WHERE team=? AND id=? AND sealed_at IS NULL`, raw, spec.Hash, spec.SealedAt.UnixNano(), storedPlan, spec.PlanHash, generation, int64(spec.Resolved.Settings.Options.ClaimWait.Value), spec.Resolved.Settings.Options.AdmissionClass.Value, team, id)
+	write, err := tx.execContext(ctx, `UPDATE runs SET spec_json=?,claim_spec_json=?,spec_hash=?,sealed_at=?,plan_json=?,plan_hash=?,plan_accepted_generation=?,claim_wait_ns=?,admission=? WHERE team=? AND id=? AND sealed_at IS NULL`, raw, projection, spec.Hash, spec.SealedAt.UnixNano(), storedPlan, spec.PlanHash, generation, int64(spec.Resolved.Settings.Options.ClaimWait.Value), spec.Resolved.Settings.Options.AdmissionClass.Value, team, id)
 	if err != nil {
 		return err
 	}

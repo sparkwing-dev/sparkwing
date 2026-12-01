@@ -25,7 +25,7 @@ func (t *Tenant) MayStart(ctx context.Context, binding runstate.CapacityBinding,
 	var result runstate.AcquireSlotResponse
 	err := t.s.inBlobTx(ctx, func(tx *storeTx) error {
 		var err error
-		result, err = t.admitWorkTx(ctx, tx, binding, actor, runLoader(ctx, tx, t.team, binding.RunID))
+		result, err = t.admitWorkTx(ctx, tx, binding, actor, claimSpecLoader(ctx, tx, t.team, binding.RunID))
 		if err != nil {
 			return err
 		}
@@ -37,7 +37,7 @@ func (t *Tenant) MayStart(ctx context.Context, binding runstate.CapacityBinding,
 	return result, err
 }
 
-func (t *Tenant) admitWorkTx(ctx context.Context, tx *storeTx, binding runstate.CapacityBinding, actor runstate.Actor, loadRun func() (RunRow, error)) (runstate.AcquireSlotResponse, error) {
+func (t *Tenant) admitWorkTx(ctx context.Context, tx *storeTx, binding runstate.CapacityBinding, actor runstate.Actor, loadSpec func() (*claimSpec, error)) (runstate.AcquireSlotResponse, error) {
 	if binding.NodeID != "" && actor.Kind != runstate.ActorHolder {
 		return runstate.AcquireSlotResponse{}, holderRefusal()
 	}
@@ -45,14 +45,24 @@ func (t *Tenant) admitWorkTx(ctx context.Context, tx *storeTx, binding runstate.
 	if err := checkCapacityOwnerTx(ctx, tx, t.team, fence); err != nil {
 		return runstate.AcquireSlotResponse{}, err
 	}
-	run, err := loadRun()
-	if err != nil {
-		return runstate.AcquireSlotResponse{}, err
+	var sealed bool
+	if binding.NodeID != "" {
+		var err error
+		sealed, err = hasAcceptedSpecTx(ctx, tx, t.team, binding.RunID)
+		if err != nil {
+			return runstate.AcquireSlotResponse{}, err
+		}
+	} else {
+		spec, err := loadSpec()
+		if err != nil {
+			return runstate.AcquireSlotResponse{}, err
+		}
+		sealed = spec != nil
 	}
-	if run.Spec == nil {
+	if !sealed {
 		return runstate.AcquireSlotResponse{}, bindingRefusal()
 	}
-	keys, declarations, err := capacityDeclarationsTx(ctx, tx, t.team, binding, actor, loadRun)
+	keys, declarations, err := capacityDeclarationsTx(ctx, tx, t.team, binding, actor, loadSpec)
 	if errors.Is(err, errLauncherHostPending) {
 		return runstate.AcquireSlotResponse{Kind: runstate.AcquireQueued}, nil
 	}
@@ -240,13 +250,13 @@ func (t *Tenant) admitWorkTx(ctx context.Context, tx *storeTx, binding runstate.
 	return result, nil
 }
 
-func capacityDeclarationsTx(ctx context.Context, tx *storeTx, team Team, binding runstate.CapacityBinding, actor runstate.Actor, loadRun func() (RunRow, error)) ([]string, map[string]runspec.Concurrency, error) {
+func capacityDeclarationsTx(ctx context.Context, tx *storeTx, team Team, binding runstate.CapacityBinding, actor runstate.Actor, loadSpec func() (*claimSpec, error)) ([]string, map[string]runspec.Concurrency, error) {
 	var groups []runspec.Concurrency
 	var err error
 	if binding.NodeID != "" {
 		groups, err = capacityGroupsTx(ctx, tx, team, binding.RunID, binding.NodeID)
 	} else {
-		groups, err = planCapacityGroupsTx(ctx, tx, team, binding.RunID, loadRun)
+		groups, err = planCapacityGroupsTx(ctx, tx, team, binding.RunID, loadSpec)
 	}
 	if err != nil {
 		return nil, nil, err
@@ -385,9 +395,9 @@ func capacityKeyTx(ctx context.Context, tx *storeTx, authority capability.Author
 	return "", bindingRefusal()
 }
 
-func admitReleaseTx(ctx context.Context, tx *storeTx, team Team, runID string, actor runstate.Actor, loadRun func() (RunRow, error)) (bool, error) {
+func admitReleaseTx(ctx context.Context, tx *storeTx, team Team, runID string, actor runstate.Actor, loadSpec func() (*claimSpec, error)) (bool, error) {
 	t := &Tenant{s: tx.store, team: team}
-	result, err := t.admitWorkTx(ctx, tx, runstate.CapacityBinding{RunID: runID, Generation: int64(actor.Owner.Generation)}, actor, loadRun)
+	result, err := t.admitWorkTx(ctx, tx, runstate.CapacityBinding{RunID: runID, Generation: int64(actor.Owner.Generation)}, actor, loadSpec)
 	if err != nil {
 		return false, err
 	}
@@ -469,7 +479,7 @@ func releaseEvaluationTx(ctx context.Context, tx *storeTx, team Team, ref runspe
 		result.Replayed = true
 		return result, nil
 	}
-	admitted, err := admitReleaseTx(ctx, tx, team, string(ref.RunID), actor, runLoader(ctx, tx, team, string(ref.RunID)))
+	admitted, err := admitReleaseTx(ctx, tx, team, string(ref.RunID), actor, claimSpecLoader(ctx, tx, team, string(ref.RunID)))
 	if err != nil {
 		return result, err
 	}

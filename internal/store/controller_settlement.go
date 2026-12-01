@@ -41,7 +41,7 @@ func lockControllerCapacityTx(ctx context.Context, tx *storeTx, team Team, runID
 	if err != nil || actor == nil {
 		return err
 	}
-	keys, _, err := capacityDeclarationsTx(ctx, tx, team, runstate.CapacityBinding{RunID: runID}, *actor, runLoader(ctx, tx, team, runID))
+	keys, _, err := capacityDeclarationsTx(ctx, tx, team, runstate.CapacityBinding{RunID: runID}, *actor, claimSpecLoader(ctx, tx, team, runID))
 	if err != nil {
 		return err
 	}
@@ -67,15 +67,15 @@ func settleControllerTx(ctx context.Context, tx *storeTx, team Team, runID strin
 	}
 	reuse := &retryReuse{missed: map[string]bool{}}
 	for {
-		snapshot, err := readSnapshotTx(ctx, tx, team, runID)
+		snapshot, err := readSchedulingSnapshotTx(ctx, tx, team, runID)
 		if err != nil {
 			return err
 		}
-		if snapshot.Run.FinishedAt != nil {
+		if snapshot.finished {
 			return nil
 		}
-		if snapshot.Run.CancelRequestedAt == nil && snapshot.Run.Spec != nil {
-			result, err := (&Tenant{s: tx.store, team: team}).admitWorkTx(ctx, tx, runstate.CapacityBinding{RunID: runID, Generation: int64(actor.Owner.Generation)}, *actor, func() (RunRow, error) { return snapshot.Run, nil })
+		if !snapshot.cancelled && snapshot.spec != nil {
+			result, err := (&Tenant{s: tx.store, team: team}).admitWorkTx(ctx, tx, runstate.CapacityBinding{RunID: runID, Generation: int64(actor.Owner.Generation)}, *actor, func() (*claimSpec, error) { return snapshot.spec, nil })
 			if err != nil {
 				return err
 			}
@@ -154,16 +154,15 @@ func settleControllerTx(ctx context.Context, tx *storeTx, team Team, runID strin
 // safety: reuse is probed when a selected job is released, as the run host does, so no job reuses a result
 // while a job it needs runs again. The probe reads result bytes and locks the source run, which a claim or
 // completion cannot do once it holds the ledger; such jobs stay pending for the controller sweep.
-func reuseReleasedRetryJobsTx(ctx context.Context, tx *storeTx, team Team, snapshot RunSnapshot, decision ScheduleDecision, actor runstate.Actor, state *retryReuse) (bool, map[string]bool, error) {
-	run := snapshot.Run
-	if run.Retry == nil || run.CancelRequestedAt != nil {
+func reuseReleasedRetryJobsTx(ctx context.Context, tx *storeTx, team Team, snapshot schedulingSnapshot, decision ScheduleDecision, actor runstate.Actor, state *retryReuse) (bool, map[string]bool, error) {
+	if snapshot.retry == nil || snapshot.cancelled {
 		return false, nil, nil
 	}
 	probe := tx.blobIO != nil && !tx.ledgerLocked
 	deferred := map[string]bool{}
 	var released []runspec.NodeID
 	for _, node := range decision.Nodes {
-		if _, ok := run.Retry.Results[node.NodeID]; !ok || state.missed[node.NodeID] || node.Kind != DecisionReady && node.Kind != DecisionApproval {
+		if _, ok := snapshot.retry.Results[node.NodeID]; !ok || state.missed[node.NodeID] || node.Kind != DecisionReady && node.Kind != DecisionApproval {
 			continue
 		}
 		if !probe {
@@ -178,14 +177,14 @@ func reuseReleasedRetryJobsTx(ctx context.Context, tx *storeTx, team Team, snaps
 	// safety: a deferred read restarts the transaction and discards reuse made in it, so every waiting
 	// job's reads are gathered first; otherwise each dependency level costs a read round.
 	if !state.prefetched {
-		if err := prefetchRetryReadsTx(ctx, tx, team, snapshot, actor); err != nil {
+		if err := prefetchRetryReadsTx(ctx, tx, team, snapshot.nodes, snapshot.retry, actor); err != nil {
 			return false, nil, err
 		}
 		state.prefetched = true
 	}
 	reused := false
 	for _, id := range released {
-		ok, err := reuseRetryJobTx(ctx, tx, team, runspec.NodeRef{RunID: runspec.RunID(run.ID), NodeID: id}, actor, run.Retry.Results[string(id)])
+		ok, err := reuseRetryJobTx(ctx, tx, team, runspec.NodeRef{RunID: runspec.RunID(snapshot.id), NodeID: id}, actor, snapshot.retry.Results[string(id)])
 		if err != nil {
 			return false, nil, err
 		}
@@ -200,10 +199,10 @@ type retryReuse struct {
 	prefetched bool
 }
 
-func prefetchRetryReadsTx(ctx context.Context, tx *storeTx, team Team, snapshot RunSnapshot, actor runstate.Actor) error {
+func prefetchRetryReadsTx(ctx context.Context, tx *storeTx, team Team, nodes []runstate.NodeRow, retry *runstate.RetrySelection, actor runstate.Actor) error {
 	var pending error
-	for _, node := range snapshot.Nodes {
-		selected, ok := snapshot.Run.Retry.Results[string(node.Ref.NodeID)]
+	for _, node := range nodes {
+		selected, ok := retry.Results[string(node.Ref.NodeID)]
 		if !ok || node.Status != runstate.StatusPending || node.ReadyAt != nil || node.ClaimedBy != "" {
 			continue
 		}

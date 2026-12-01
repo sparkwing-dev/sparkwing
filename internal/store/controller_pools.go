@@ -213,7 +213,7 @@ func unitPoolsTx(ctx context.Context, tx *storeTx, team Team, run string, kind c
 	if err != nil {
 		return nil, err
 	}
-	selectors := q.unitSelectors("u.kind", q.blob("n.execution_json"), q.blob("r.request_json"), q.at(q.blob("r.spec_json"), "resolved", "settings", "options"))
+	selectors := q.unitSelectors("u.kind", q.blob("n.execution_json"), q.blob("r.request_json"), q.at(q.blob("COALESCE(r.claim_spec_json,r.spec_json)"), "resolved", "settings", "options"))
 	satisfies := q.poolSatisfies(q.text("pool.value"), "r.team", selectors, q.at(q.blob("r.request_json"), "provenance"))
 	// safety: a relation names each argument once although the predicate reads the unit kind twice.
 	query := `SELECT ` + q.text("pool.value") + ` FROM (SELECT CAST(? AS TEXT) AS kind,CAST(? AS TEXT) AS node) u CROSS JOIN runs r` +

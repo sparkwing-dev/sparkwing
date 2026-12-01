@@ -142,6 +142,13 @@ func (q *claimSQL) sourceScope(alias string, kind capability.UnitKind) string {
 	return strings.Join(conditions, ` AND `)
 }
 
+func (q *claimSQL) sourceClock() string {
+	if q.search && q.dialect == DialectSQLite {
+		return "(SELECT now FROM clock)"
+	}
+	return "clock.now"
+}
+
 func (q *claimSQL) headSQL(kinds []capability.UnitKind) string {
 	function, suffix := `json_array`, ``
 	if q.dialect == DialectPostgres {

@@ -116,21 +116,22 @@ func renewEvalTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, acto
 	if err := lockStateRunTx(ctx, tx, team, string(unit.RunID)); err != nil {
 		return err
 	}
-	run, err := readRunTx(ctx, tx, team, string(unit.RunID))
-	if err != nil {
+	var finished, cancelled bool
+	var dispatch, reason string
+	if err := tx.QueryRowContext(ctx, `SELECT finished_at IS NOT NULL,cancel_requested_at IS NOT NULL,dispatch,cancel_reason FROM runs WHERE team=? AND id=?`, team, unit.RunID).Scan(&finished, &cancelled, &dispatch, &reason); err != nil {
 		return err
 	}
-	if run.FinishedAt != nil || run.Dispatch != "controller" {
+	if finished || dispatch != "controller" {
 		return holderRefusal()
 	}
 	source, err := readNodeTx(ctx, tx, team, request.Source)
 	if err != nil {
 		return err
 	}
-	if source.Generation != runspec.ClaimGeneration(unit.SourceGeneration) || !evaluationSourceCurrent(source) && (run.CancelRequestedAt == nil || source.Status != runstate.StatusDone || !scheduleSucceeded(string(source.Outcome))) {
+	if source.Generation != runspec.ClaimGeneration(unit.SourceGeneration) || !evaluationSourceCurrent(source) && (!cancelled || source.Status != runstate.StatusDone || !scheduleSucceeded(string(source.Outcome))) {
 		return holderRefusal()
 	}
-	*beat = runstate.LeaseBeat{CancelRequested: run.CancelRequestedAt != nil, CancelReason: run.CancelReason}
+	*beat = runstate.LeaseBeat{CancelRequested: cancelled, CancelReason: reason}
 	funded, err := renewUnitBillingTx(ctx, tx, team, unit, int64(actor.Generation), beat)
 	if err != nil {
 		return err

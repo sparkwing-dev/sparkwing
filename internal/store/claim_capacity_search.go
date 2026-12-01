@@ -66,7 +66,7 @@ func (q *claimSQL) capacityExclusionSQL(alias string) string {
 	groups := `COALESCE(` + q.at(q.blob(alias+`.execution_json`), "concurrency") + `,'[]')`
 	// safety: unseen and expired timed jobs must reach the fenced clock writer; live clocks need no observation.
 	ms := q.number(q.at("timed_group.value", "queue_timeout_ms"))
-	timed := `EXISTS (SELECT 1 FROM ` + q.array(groups, "timed_group") + ` WHERE ` + ms + `>0 AND (` + alias + `.group_wait_started_at IS NULL OR ` + ms + `<=(clock.now-` + alias + `.group_wait_started_at)/1000000))`
+	timed := `EXISTS (SELECT 1 FROM ` + q.array(groups, "timed_group") + ` WHERE ` + ms + `>0 AND (` + alias + `.group_wait_started_at IS NULL OR ` + ms + `<=(` + q.sourceClock() + `-` + alias + `.group_wait_started_at)/1000000))`
 	var blocked []string
 	for _, group := range q.capacity.blocked {
 		terms := []string{alias + `.team=` + q.param(string(group.team))}

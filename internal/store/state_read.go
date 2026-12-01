@@ -236,6 +236,38 @@ func readAcceptedExpansionsTx(ctx context.Context, tx *storeTx, team Team, id st
 	return out, unavailable, nil
 }
 
+func readSchedulingSnapshotTx(ctx context.Context, tx *storeTx, team Team, id string) (schedulingSnapshot, error) {
+	out := schedulingSnapshot{id: id}
+	var cancel, finish sql.NullInt64
+	var spec, plan, lineage []byte
+	err := tx.QueryRowContext(ctx, `SELECT cancel_requested_at,finished_at,COALESCE(claim_spec_json,spec_json),plan_json,lineage_json FROM runs WHERE team=? AND id=?`, team, id).Scan(&cancel, &finish, &spec, &plan, &lineage)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, notFound("run", id)
+	}
+	if err != nil {
+		return out, err
+	}
+	out.cancelled, out.finished = cancel.Valid, finish.Valid
+	if out.spec, err = decodeClaimSpec(spec); err != nil {
+		return out, err
+	}
+	var execution executionLineage
+	if len(lineage) > 0 {
+		if err := json.Unmarshal(lineage, &execution); err != nil {
+			return out, persistedRunError(err)
+		}
+	}
+	out.retry = execution.Retry
+	if out.plan, err = decodeArgumentBody(tx.store, team, id, planArgumentsScope, plan); err != nil {
+		return out, err
+	}
+	if out.expansions, _, err = readAcceptedExpansionsTx(ctx, tx, team, id); err != nil {
+		return out, err
+	}
+	out.nodes, err = readSnapshotNodesTx(ctx, tx, team, id)
+	return out, err
+}
+
 func readSnapshotTx(ctx context.Context, tx *storeTx, team Team, id string) (RunSnapshot, error) {
 	out := RunSnapshot{StoreNow: tx.now(ctx)}
 	var err error
@@ -243,19 +275,25 @@ func readSnapshotTx(ctx context.Context, tx *storeTx, team Team, id string) (Run
 		return out, err
 	}
 	out.Expansions = out.Run.expansions
+	out.Nodes, err = readSnapshotNodesTx(ctx, tx, team, id)
+	return out, err
+}
+
+func readSnapshotNodesTx(ctx context.Context, tx *storeTx, team Team, id string) ([]runstate.NodeRow, error) {
+	var nodes []runstate.NodeRow
 	rows, err := tx.queryContext(ctx, `SELECT `+nodeReadColumns+` FROM nodes WHERE team=? AND run_id=? ORDER BY seq,node_id`, team, id)
 	if err != nil {
-		return out, err
+		return nodes, err
 	}
 	for rows.Next() {
 		node, err := scanNode(tx.store, team, rows, runspec.RunID(id))
 		if err != nil {
-			return out, errors.Join(err, rows.Close())
+			return nodes, errors.Join(err, rows.Close())
 		}
-		out.Nodes = append(out.Nodes, node)
+		nodes = append(nodes, node)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return out, err
+		return nodes, err
 	}
-	return out, nil
+	return nodes, nil
 }

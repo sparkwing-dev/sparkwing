@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"slices"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
@@ -13,15 +15,15 @@ func capacityGroupsTx(ctx context.Context, tx *storeTx, team Team, runID, nodeID
 		row, err := readNodeTx(ctx, tx, team, runspec.NodeRef{RunID: runspec.RunID(runID), NodeID: runspec.NodeID(nodeID)})
 		return row.Execution.Concurrency, err
 	}
-	return planCapacityGroupsTx(ctx, tx, team, runID, runLoader(ctx, tx, team, runID))
+	return planCapacityGroupsTx(ctx, tx, team, runID, claimSpecLoader(ctx, tx, team, runID))
 }
 
-func planCapacityGroupsTx(ctx context.Context, tx *storeTx, team Team, runID string, loadRun func() (RunRow, error)) ([]runspec.Concurrency, error) {
-	run, err := loadRun()
-	if err != nil || run.Spec == nil {
+func planCapacityGroupsTx(ctx context.Context, tx *storeTx, team Team, runID string, loadSpec func() (*claimSpec, error)) ([]runspec.Concurrency, error) {
+	spec, err := loadSpec()
+	if err != nil || spec == nil {
 		return nil, err
 	}
-	groups := slices.Clone(run.Spec.Resolved.Settings.Concurrency)
+	groups := slices.Clone(spec.Resolved.Settings.Concurrency)
 	released, err := planWorkReleasedTx(ctx, tx, team, runID)
 	if err != nil {
 		return nil, err
@@ -35,19 +37,17 @@ func planCapacityGroupsTx(ctx context.Context, tx *storeTx, team Team, runID str
 	return groups, nil
 }
 
-// perf: runLoader reads a run at most once for the steps of one transaction that share it,
-// because decoding a run's spec costs time in proportion to its job count.
-func runLoader(ctx context.Context, tx *storeTx, team Team, runID string) func() (RunRow, error) {
-	var run *RunRow
-	return func() (RunRow, error) {
-		if run == nil {
-			read, err := readRunTx(ctx, tx, team, runID)
-			if err != nil {
-				return RunRow{}, err
-			}
-			run = &read
+// perf: claimSpecLoader shares accepted policy across the steps of one admission transaction.
+func claimSpecLoader(ctx context.Context, tx *storeTx, team Team, runID string) func() (*claimSpec, error) {
+	var spec *claimSpec
+	var err error
+	loaded := false
+	return func() (*claimSpec, error) {
+		if !loaded {
+			spec, err = readClaimSpecTx(ctx, tx, team, runID)
+			loaded = true
 		}
-		return *run, nil
+		return spec, err
 	}
 }
 
@@ -55,6 +55,15 @@ func planWorkReleasedTx(ctx context.Context, tx *storeTx, team Team, runID strin
 	var released bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM events WHERE team=? AND run_id=? AND kind IN ('job_ready','job_approval_pending','job_expansion_ready','job_approval_ready'))`, team, runID).Scan(&released)
 	return released, err
+}
+
+func hasAcceptedSpecTx(ctx context.Context, tx *storeTx, team Team, runID string) (bool, error) {
+	var sealed bool
+	err := tx.QueryRowContext(ctx, `SELECT sealed_at IS NOT NULL FROM runs WHERE team=? AND id=?`, team, runID).Scan(&sealed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, notFound("run", runID)
+	}
+	return sealed, err
 }
 
 func declaredCapacityGroupTx(ctx context.Context, tx *storeTx, team Team, runID, nodeID, key string, authority capability.AuthorityRef) (runspec.Concurrency, error) {
@@ -69,11 +78,11 @@ func declaredCapacityGroupTx(ctx context.Context, tx *storeTx, team Team, runID,
 	if derived != key {
 		return runspec.Concurrency{}, bindingRefusal()
 	}
-	run, err := readRunTx(ctx, tx, team, runID)
+	sealed, err := hasAcceptedSpecTx(ctx, tx, team, runID)
 	if err != nil {
 		return runspec.Concurrency{}, err
 	}
-	if run.Spec == nil {
+	if !sealed {
 		return runspec.Concurrency{}, bindingRefusal()
 	}
 	groups, err := capacityGroupsTx(ctx, tx, team, runID, nodeID)

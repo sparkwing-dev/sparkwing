@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -36,11 +37,15 @@ func (t *Tenant) renewNodeClaimTx(ctx context.Context, tx *storeTx, ref runspec.
 	if err = checkHolderTx(ctx, tx, t.team, row, actor); err != nil {
 		return err
 	}
-	run, err := readRunTx(ctx, tx, t.team, string(ref.RunID))
-	if err != nil {
+	var cancelled bool
+	var reason string
+	if err := tx.QueryRowContext(ctx, `SELECT cancel_requested_at IS NOT NULL,cancel_reason FROM runs WHERE team=? AND id=?`, t.team, ref.RunID).Scan(&cancelled, &reason); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return notFound("run", string(ref.RunID))
+		}
 		return err
 	}
-	*beat = runstate.LeaseBeat{CancelRequested: row.CancelRequestedAt != nil || run.CancelRequestedAt != nil, CancelReason: run.CancelReason}
+	*beat = runstate.LeaseBeat{CancelRequested: row.CancelRequestedAt != nil || cancelled, CancelReason: reason}
 	if row.CancelRequestedAt != nil {
 		beat.CancelReason = row.CancelReason
 	}
@@ -86,23 +91,24 @@ func (t *Tenant) renewOwnerTx(ctx context.Context, tx *storeTx, actor runstate.A
 	if err := lockStateRunTx(ctx, tx, t.team, string(runID)); err != nil {
 		return err
 	}
-	run, err := readRunTx(ctx, tx, t.team, string(runID))
-	if err != nil {
+	var finished, cancelled sql.NullInt64
+	var reason string
+	if err := tx.QueryRowContext(ctx, `SELECT finished_at,cancel_requested_at,cancel_reason FROM runs WHERE team=? AND id=?`, t.team, runID).Scan(&finished, &cancelled, &reason); err != nil {
 		return err
 	}
 	if err := checkOwnerLeaseTx(ctx, tx, t.team, actor, string(runID)); err != nil {
 		return err
 	}
-	if run.FinishedAt != nil {
+	if finished.Valid {
 		return holderRefusal()
 	}
 	ownerCancelled := false
 	if actor.Owner.Kind != runstate.OwnerController {
-		if err = tx.QueryRowContext(ctx, `SELECT cancel_requested_at IS NOT NULL FROM triggers WHERE team=? AND id=?`, t.team, runID).Scan(&ownerCancelled); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT cancel_requested_at IS NOT NULL FROM triggers WHERE team=? AND id=?`, t.team, runID).Scan(&ownerCancelled); err != nil {
 			return err
 		}
 	}
-	*beat = runstate.LeaseBeat{CancelRequested: run.CancelRequestedAt != nil || ownerCancelled, CancelReason: run.CancelReason}
+	*beat = runstate.LeaseBeat{CancelRequested: cancelled.Valid || ownerCancelled, CancelReason: reason}
 	now := tx.now(ctx)
 	funded, err := renewOwnedNodesBillingTx(ctx, tx, t.team, actor, now)
 	if err != nil {

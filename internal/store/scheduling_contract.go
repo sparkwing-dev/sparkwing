@@ -201,7 +201,10 @@ func runGuardRefusal(run RunRow) string {
 	if run.Spec == nil {
 		return ""
 	}
-	guards := run.Spec.Resolved.Guards
+	return guardRefusal(run.Spec.Resolved.Guards)
+}
+
+func guardRefusal(guards runspec.Guards) string {
 	if guards.Passed || len(guards.When) == 0 && len(guards.Unless) == 0 && guards.Reason == "" {
 		return ""
 	}
@@ -399,8 +402,25 @@ func scheduleRunVerdict(nodes []ScheduleNode) (string, string) {
 // State comes only from persisted rows; elapsed leases never imply a requeue.
 // Both run hosts and controller settlement call Decide on this projection.
 func (snapshot RunSnapshot) Scheduling() (ScheduleSnapshot, error) {
+	return schedulingSnapshot{
+		id: snapshot.Run.ID, finished: snapshot.Run.FinishedAt != nil, cancelled: snapshot.Run.CancelRequestedAt != nil,
+		spec: claimSpecFrom(snapshot.Run.Spec), plan: snapshot.Run.Plan, nodes: snapshot.Nodes, expansions: snapshot.Expansions,
+	}.Scheduling()
+}
+
+type schedulingSnapshot struct {
+	id                  string
+	finished, cancelled bool
+	spec                *claimSpec
+	plan                []byte
+	retry               *runstate.RetrySelection
+	nodes               []runstate.NodeRow
+	expansions          []runstate.AcceptedExpansionRow
+}
+
+func (snapshot schedulingSnapshot) Scheduling() (ScheduleSnapshot, error) {
 	var plan nodewire.PlanDoc
-	if err := decodeScheduleDeclaration(snapshot.Run.Plan, &plan); err != nil {
+	if err := decodeScheduleDeclaration(snapshot.plan, &plan); err != nil {
 		return ScheduleSnapshot{}, fmt.Errorf("accepted plan: %w", err)
 	}
 	if plan.Jobs == nil {
@@ -408,8 +428,12 @@ func (snapshot RunSnapshot) Scheduling() (ScheduleSnapshot, error) {
 	}
 	var skips map[string]string
 	var dryRun bool
-	if snapshot.Run.Spec != nil {
-		options := snapshot.Run.Spec.Resolved.Settings.Options
+	var refusal string
+	if snapshot.spec != nil {
+		refusal = guardRefusal(snapshot.spec.Resolved.Guards)
+	}
+	if snapshot.spec != nil && snapshot.spec.Resolved.Settings.Options != nil {
+		options := snapshot.spec.Resolved.Settings.Options
 		dryRun = options.DryRun.Value
 		var err error
 		skips, err = PlanSelectionSkips(plan, options.Only.Value, options.StartAt.Value, options.StopAt.Value)
@@ -418,16 +442,16 @@ func (snapshot RunSnapshot) Scheduling() (ScheduleSnapshot, error) {
 		}
 	}
 	projection := scheduleProjection{
-		runID:    snapshot.Run.ID,
-		finished: snapshot.Run.FinishedAt != nil,
-		result:   ScheduleSnapshot{CancelRequested: snapshot.Run.CancelRequestedAt != nil, DryRun: dryRun, GuardRefusal: runGuardRefusal(snapshot.Run), SelectionSkips: skips},
-		rows:     make(map[string]runstate.NodeRow, len(snapshot.Nodes)),
-		jobs:     make(map[string]nodewire.JobSpec, len(snapshot.Nodes)),
+		runID:    snapshot.id,
+		finished: snapshot.finished,
+		result:   ScheduleSnapshot{CancelRequested: snapshot.cancelled, DryRun: dryRun, GuardRefusal: refusal, SelectionSkips: skips},
+		rows:     make(map[string]runstate.NodeRow, len(snapshot.nodes)),
+		jobs:     make(map[string]nodewire.JobSpec, len(snapshot.nodes)),
 		groups:   make(map[string]int),
 		accepted: make(map[string]bool),
 	}
-	for _, row := range snapshot.Nodes {
-		if row.Ref.RunID != runspec.RunID(snapshot.Run.ID) {
+	for _, row := range snapshot.nodes {
+		if row.Ref.RunID != runspec.RunID(snapshot.id) {
 			return ScheduleSnapshot{}, fmt.Errorf("job %q belongs to another run", row.Ref.NodeID)
 		}
 		if _, exists := projection.rows[string(row.Ref.NodeID)]; exists {
@@ -440,7 +464,7 @@ func (snapshot RunSnapshot) Scheduling() (ScheduleSnapshot, error) {
 			return ScheduleSnapshot{}, err
 		}
 	}
-	for _, expansion := range snapshot.Expansions {
+	for _, expansion := range snapshot.expansions {
 		if err := projection.expand(expansion); err != nil {
 			return ScheduleSnapshot{}, err
 		}

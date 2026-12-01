@@ -60,7 +60,7 @@ type claimContextRequest struct {
 func readClaimContextRunTx(ctx context.Context, tx *storeTx, team Team, runID string) (claimContextRun, error) {
 	var run claimContextRun
 	var request, spec []byte
-	if err := tx.QueryRowContext(ctx, `SELECT request_json,spec_json,repo_key,repo_display,repo_identity,dispatch,created_subject_kind,created_principal FROM runs WHERE team=? AND id=?`, team, runID).Scan(&request, &spec, &run.repoKey, &run.repoDisplay, &run.repository, &run.dispatch, &run.subject, &run.principal); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT request_json,COALESCE(claim_spec_json,spec_json),repo_key,repo_display,repo_identity,dispatch,created_subject_kind,created_principal FROM runs WHERE team=? AND id=?`, team, runID).Scan(&request, &spec, &run.repoKey, &run.repoDisplay, &run.repository, &run.dispatch, &run.subject, &run.principal); err != nil {
 		return claimContextRun{}, err
 	}
 	if err := json.Unmarshal(request, &run.sealed); err != nil {

@@ -1,15 +1,18 @@
 package store_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/internal/storetest"
 )
@@ -205,6 +208,56 @@ func TestSchemaUpgradeReplacesRunIndexesInVersion45(t *testing.T) {
 	}
 	if err := target.Open(t).Close(); err != nil {
 		t.Fatalf("reopen upgraded store: %v", err)
+	}
+}
+
+func TestSchemaUpgradeBackfillsClaimInputsFromAcceptedSeal(t *testing.T) {
+	target := storetest.New(t)
+	f := newStoreRecoveryFixtureAt(t, false, target)
+	const spec = `{"resolved":{"guards":{"passed":true},"default_branch":{"set":true,"value":"main"},"settings":{"options":{"requires":{"value":["linux"]}},"jobs":{"job":{}}}}}`
+	if _, err := f.s.DB().ExecContext(t.Context(), storetest.Rebind(f.s, `UPDATE runs SET spec_json=? WHERE team=? AND id=?`), []byte(spec), f.tenant.Team(), f.ref.RunID); err != nil {
+		t.Fatal(err)
+	}
+	for _, fixture := range []struct {
+		id, status string
+		spec       []byte
+		offset     int
+		finished   any
+	}{
+		{id: "corrupt", status: "running", spec: []byte{0xff}, offset: 10},
+		{id: "history", status: "success", spec: []byte(spec), offset: 20, finished: 2},
+	} {
+		query := `INSERT INTO runs(team,id,number,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,dispatch,intake_mode,created_principal,created_at,log_retention_class,log_retention_days,spec_json,spec_hash,sealed_at,plan_json,plan_hash,finished_at)
+			SELECT team,?,number+?,pipeline,?,request_json,request_hash,request_sealed_at,repo_key,dispatch,intake_mode,created_principal,created_at,log_retention_class,log_retention_days,?,spec_hash,sealed_at,plan_json,plan_hash,? FROM runs WHERE team=? AND id=?`
+		if _, err := f.s.DB().ExecContext(t.Context(), storetest.Rebind(f.s, query), fixture.id, fixture.offset, fixture.status, fixture.spec, fixture.finished, f.tenant.Team(), f.ref.RunID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.s.DB().Exec(`ALTER TABLE runs DROP COLUMN claim_spec_json`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.DB().Exec(`UPDATE sparkwing_schema_version SET version=46,baseline_digest='f6fda0e94572855088d83073dac64448df85244b994a9d43e35eaf040b955e35'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	upgraded := target.Open(t)
+	var seal, projection []byte
+	if err := upgraded.DB().QueryRowContext(t.Context(), storetest.Rebind(upgraded, `SELECT spec_json,claim_spec_json FROM runs WHERE team=? AND id=?`), f.tenant.Team(), f.ref.RunID).Scan(&seal, &projection); err != nil {
+		t.Fatal(err)
+	}
+	var got runspec.Spec
+	if err := json.Unmarshal(projection, &got); err != nil {
+		t.Fatal(err)
+	}
+	if string(seal) != spec || !got.Resolved.Guards.Passed || got.Resolved.DefaultBranch.Value != "main" ||
+		!slices.Equal(got.Resolved.Settings.Options.Requires.Value, []string{"linux"}) || got.Resolved.Settings.Jobs != nil {
+		t.Fatalf("seal %s, projected claim inputs %s", seal, projection)
+	}
+	var skipped int
+	if err := upgraded.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM runs WHERE id IN ('corrupt','history') AND claim_spec_json IS NULL`).Scan(&skipped); err != nil || skipped != 2 {
+		t.Fatalf("skipped %d seals, want corrupt and finished run: %v", skipped, err)
 	}
 }
 
@@ -540,11 +593,19 @@ func TestSchemaUpgrade36PreservesActionsRows(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	rows, err := st.DB().Query(`SELECT * FROM runs WHERE 1=0`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	columns, err := rows.Columns()
+	if err := errors.Join(err, rows.Close()); err != nil {
+		t.Fatal(err)
+	}
 	queries := []string{
 		`SELECT * FROM teams ORDER BY name`, `SELECT * FROM secrets ORDER BY name`,
 		`SELECT * FROM github_app_installations ORDER BY installation_id`, `SELECT * FROM github_runner_bindings ORDER BY repository_id`,
 		`SELECT * FROM github_actions_approvals ORDER BY approval_id`, `SELECT * FROM github_actions_dispatches ORDER BY receipt`,
-		`SELECT * FROM runs ORDER BY id`, `SELECT * FROM nodes ORDER BY node_id`,
+		`SELECT ` + strings.Join(columns, ",") + ` FROM runs ORDER BY id`, `SELECT * FROM nodes ORDER BY node_id`,
 	}
 	before := snapshotRows(t, st, queries)
 	if err := st.Close(); err != nil {

@@ -56,7 +56,10 @@ activity read each second instead of the whole run history. It also adds
 `idx_runs_list_filter`, which the run-list page walks in number order to test
 its status, SHA, parent and time filters without reading run rows; every column
 it holds is bounded, so no admissible run exceeds a PostgreSQL index entry. It
-drops `idx_runs_live_children`, which `idx_runs_live` replaces. The schema 35
+drops `idx_runs_live_children`, which `idx_runs_live` replaces. Schema 47
+projects the resolved options, guards, plan concurrency and default branch into
+`runs.claim_spec_json`. Plan acceptance writes the projection with the seal
+and the upgrade backfills it from decodable seals on unfinished runs. The schema 35
 digest remains a recognized upgrade
 source. A step adds a
 column at the end of its table so the upgraded schema matches a fresh one.
