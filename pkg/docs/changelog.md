@@ -20,6 +20,77 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.83.1] - 2026-12-01
+
+### Added
+
+- **release:** Allow an explicit stale-docs exception for an emergency cut
+  Pass `--allow-stale-docs cut:documented:published` with all three versions.
+  The published index signature must verify, and the exception applies only
+  when the requested cut and both observed versions match.
+
+### Changed
+
+- **store:** The owner's permission to run its jobs is computed once for each
+  group of jobs that share their placement inputs rather than once per job,
+  and not at all for finished jobs. For a run of 812 jobs whose settings are
+  set in pipeline code, the owner snapshot read takes about half the time it
+  did on SQLite and about a tenth on PostgreSQL, where the old query grew with
+  the square of the job count.
+
+
+- **controller:** An owner names the sealed spec it already holds on each run
+  snapshot read, and the controller then leaves that spec out of its answer
+  instead of sending it again, about 820 bytes for each of the run's jobs.
+  Engines and controllers from before this change keep sending and receiving
+  the spec in full.
+
+### Fixed
+
+- **admission:** Explain that a default charge can persist until enough measurements are available
+
+
+- **controller:** Write run admission events outside the admission lock, after
+  the admission state commits. The controller logs event drops if the projection
+  buffer fills or shutdown interrupts a write.
+
+
+- **runner:** Retry the same plan submission while its owner lease is live when
+  the controller connection is interrupted. Cancellation, authority refusals,
+  and the local controller call deadline stop the retry.
+
+
+- **queue:** Keep priority changes for known local runs between jobs and across
+  controller restarts. Completed and canceled runs give up their overrides.
+
+
+- **runs:** An owner no longer exits, leaving its run running, when a cancellation settles a job first
+  When a run's cancellation settled a job after the owner read its snapshot, the owner's own write for
+  that job was refused and the owner exited, so the run stayed running with its cancellation requested.
+  The owner now reads the run again and keeps scheduling.
+
+
+- **runner:** Keep a local run when the controller takes longer than 45 seconds to answer one request
+  The local runner gave up on a controller request after 45 seconds and ended the run's owner as `agent_lost`,
+  although the controller often still committed the request. A local run's controller calls now wait for a slow
+  answer. All attempts and retry delays share one deadline, three minutes after the call starts, with extra time
+  for a held snapshot read. Claim polls and storage, log and source transfers keep the 45-second limit. An award
+  whose startup outlives its lease now ends so the runner can finish draining.
+
+
+- **runner:** Keep a runner claiming after a job's child-run wait ends late
+  A runner whose job waits on a child run could stop claiming work until restarted. When the wait
+  finished after the job had already ended, the runner took back the job's slot, and nothing released
+  it again; a runner with one slot then left ready jobs unclaimed. A wait that ends after its job no
+  longer takes a slot, including when the job's context is already cancelled.
+
+
+- **local admission:** Reclaim CPU tickets from terminal runs
+  A run that lost its owner could keep its queued tickets and CPU grants
+  while the runner stayed alive. The controller now reconciles those tickets
+  during normal operation and at startup. Process-backed grants remain
+  charged until their execution sessions are empty.
+
 ## [v0.83.0] - 2026-12-01
 
 ### Added
