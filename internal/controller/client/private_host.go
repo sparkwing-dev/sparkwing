@@ -156,7 +156,7 @@ func (c *LocalHostClient) WaitSnapshot(ctx context.Context, run, after string, w
 	}
 	// safety: a team past its request budget slows its owners rather than failing their runs.
 	for attempt := 0; ; attempt++ {
-		err = retryHeldRequest(ctx, read)
+		err = RetryHeldRequest(ctx, read)
 		var limited *apierr.Error
 		if !errors.As(err, &limited) || limited.Code != hosterr.RateLimited {
 			break
