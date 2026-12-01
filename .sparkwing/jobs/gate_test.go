@@ -37,6 +37,7 @@ func gateFixtureRepo(t *testing.T) string {
 }
 
 func TestGateReservesAndBoundsItsCPU(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "")
 	plan := inspectPlan(t, func(plan *sparkwing.Plan) error {
 		return (&Gate{}).Plan(newTestContext(t), plan, GateArgs{}, sparkwing.RunContext{
 			Pipeline: "gate",
@@ -54,9 +55,8 @@ func TestGateReservesAndBoundsItsCPU(t *testing.T) {
 	if got := time.Duration(nodes[1].TimeoutMS) * time.Millisecond; got != gateRunTimeout {
 		t.Fatalf("gate node timeout = %s, want declared workload deadline %s", got, gateRunTimeout)
 	}
-	host := currentHost()
-	if nodes[0].Cores != 0 || nodes[1].Cores != float64(goStepParallelism(host)) || nodes[2].Cores != float64(raceJobCores(host, gateAffected)) || nodes[3].Cores != lightJobCores {
-		t.Fatalf("core requests = %v %v %v %v, want default, %d, %d, %v", nodes[0].Cores, nodes[1].Cores, nodes[2].Cores, nodes[3].Cores, goStepParallelism(host), raceJobCores(host, gateAffected), lightJobCores)
+	if nodes[0].Cores != 0 || nodes[1].Cores != 7 || nodes[2].Cores != 3 || nodes[3].Cores != lightJobCores {
+		t.Fatalf("core requests = %v %v %v %v, want default, 7, 3, %v", nodes[0].Cores, nodes[1].Cores, nodes[2].Cores, nodes[3].Cores, lightJobCores)
 	}
 	for _, tc := range []struct{ cpus, parallelism int }{{1, 1}, {2, 1}, {3, 1}, {4, 1}, {8, 3}, {14, 6}, {16, 7}} {
 		if got := goStepParallelism(hostShape{cpus: tc.cpus}); got != tc.parallelism {

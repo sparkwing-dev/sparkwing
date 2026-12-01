@@ -86,7 +86,7 @@ esac
 	if _, err := host.RunStep(t.Context(), plan, "gate", "vet"); err != nil {
 		t.Fatalf("Cloud gate vet must use two Go workers: %v", err)
 	}
-	if err := gateStep(true, func(ctx context.Context) error {
+	if err := gateStep(hostShape{cpus: overlappedGoSuiteCPUs, singleTenant: true}, func(ctx context.Context) error {
 		shape := gateStepHost(ctx)
 		if shards, race := storePostgresShardCount(shape), raceJobCores(shape, gateFull); shards != 4 || race != 4 {
 			t.Fatalf("Cloud full gate has %d PostgreSQL shards and %d race workers, want four each", shards, race)

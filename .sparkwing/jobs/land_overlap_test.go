@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -36,7 +35,7 @@ func TestQueuedLandOverlapsReviewAndTestsAfterFastChecks(t *testing.T) {
 	if !slices.Equal(fast.Needs, []string{"preconditions"}) {
 		t.Fatalf("fast dependencies = %v", fast.Needs)
 	}
-	if fast.Cores != float64(prePushReservationCores(runtime.NumCPU())) {
+	if fast.Cores != prePushCores {
 		t.Fatalf("fast reservation = %v", fast.Cores)
 	}
 	if fast.TimeoutMS != queuedFastTimeout.Milliseconds() || fast.NoProgressMS != queuedFastNoProgressTimeout.Milliseconds() {
@@ -52,7 +51,7 @@ func TestQueuedLandOverlapsReviewAndTestsAfterFastChecks(t *testing.T) {
 	if !slices.Equal(checks.Needs, []string{"preconditions", "policy", "fast"}) || checks.FailurePolicy != sparkwing.FailFast {
 		t.Fatalf("review and tests must share a fail-fast job after policy and fast: %+v", checks)
 	}
-	if checks.Cores != lightJobCores+float64(goStepParallelism(affectedPushHost())) {
+	if checks.Cores != lightJobCores+affectedPushCores {
 		t.Fatalf("combined reservation = %v", checks.Cores)
 	}
 	if checks.TimeoutMS != affectedPushTestsTimeout.Milliseconds() || checks.NoProgressMS != affectedPushTestsTimeout.Milliseconds() {

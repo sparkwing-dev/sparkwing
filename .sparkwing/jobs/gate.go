@@ -26,7 +26,7 @@ type Gate struct {
 	sparkwing.Produces[bool]
 	Proven    sparkwing.Ref[gatePass]
 	mode      gateMode
-	cloudBase bool
+	hostLimit hostShape
 }
 
 // safety: a struct job, because only a reference held in a job field is
@@ -36,11 +36,11 @@ type raceTouchedJob struct {
 	sparkwing.Produces[bool]
 	Proven    sparkwing.Ref[gatePass]
 	mode      gateMode
-	cloudBase bool
+	hostLimit hostShape
 }
 
 func (j *raceTouchedJob) Work(w *sparkwing.Work) (*sparkwing.WorkStep, error) {
-	run := gateStep(j.cloudBase, func(ctx context.Context) error { return runGateRaceTouched(ctx, j.mode) })
+	run := gateStep(j.hostLimit, func(ctx context.Context) error { return runGateRaceTouched(ctx, j.mode) })
 	return sparkwing.Step(w, "run", func(ctx context.Context) (bool, error) { return true, run(ctx) }), nil
 }
 
@@ -71,14 +71,15 @@ func (Gate) Examples() []sparkwing.Example {
 }
 
 func (p *Gate) Plan(_ context.Context, plan *sparkwing.Plan, in GateArgs, rc sparkwing.RunContext) error {
-	p.cloudBase = in.Base != ""
-	if p.cloudBase {
+	p.hostLimit = hostShape{}
+	if in.Base != "" {
 		if err := validateGateBase(in.Base); err != nil {
 			return err
 		}
+		p.hostLimit = hostShape{cpus: overlappedGoSuiteCPUs, singleTenant: true}
 	}
 	jobs := gateJobs(plan, p, rc.Pipeline, in.Full, rc)
-	if p.cloudBase {
+	if in.Base != "" {
 		for _, job := range jobs {
 			if job.ID() == rc.Pipeline || job.ID() == "race-touched" {
 				job.Cores(overlappedGoSuiteCPUs)
@@ -101,17 +102,23 @@ func gateJobs(plan *sparkwing.Plan, p *Gate, id string, full bool, rc sparkwing.
 	if full {
 		p.mode = gateFull
 	}
+	// safety: local plans use a fixed runner profile from the sealed intake environment.
+	local := rc.Trigger.Source == "local"
+	if local && p.hostLimit.cpus == 0 {
+		p.hostLimit = hostShape{cpus: 16}
+		if os.Getenv("GITHUB_ACTIONS") == "true" {
+			p.hostLimit = hostShape{cpus: overlappedGoSuiteCPUs, singleTenant: true}
+		}
+	}
 	ref := provenGatePass(id)
 	p.Proven = ref
 	proven := skipWhenTreePassed(ref)
 	policy := sparkwing.Job(plan, policyJobID, &policyJob{Proven: ref}).Timeout(policyJobTimeout).SkipIf(proven)
 	broad := sparkwing.Job(plan, id, p).Timeout(gateRunTimeout).SkipIf(proven).Needs(policy).Concurrency(machineSuite)
-	race := sparkwing.Job(plan, "race-touched", &raceTouchedJob{Proven: ref, mode: p.mode, cloudBase: p.cloudBase}).Timeout(raceTouchedStepTimeout).SkipIf(proven).Needs(policy)
-	// safety: transferred runs replay on other machines and need stable declarations.
-	if rc.Trigger.Source == "local" {
-		host := currentHost()
-		broad.Cores(float64(gateJobCores(host, p.mode)))
-		race.Cores(float64(raceJobCores(host, p.mode)))
+	race := sparkwing.Job(plan, "race-touched", &raceTouchedJob{Proven: ref, mode: p.mode, hostLimit: p.hostLimit}).Timeout(raceTouchedStepTimeout).SkipIf(proven).Needs(policy)
+	if local {
+		broad.Cores(float64(gateJobCores(p.hostLimit, p.mode)))
+		race.Cores(float64(raceJobCores(p.hostLimit, p.mode)))
 	}
 	record := &recordTree{Proven: ref, Gate: sparkwing.RefTo[bool](broad), Race: sparkwing.RefTo[bool](race), mode: p.mode}
 	tree := sparkwing.Job(plan, recordTreeJob, record).Needs(broad, race).SkipIf(proven).Cores(lightJobCores)
@@ -153,23 +160,22 @@ func currentHost() hostShape {
 	return hostShape{cpus: min(runtime.NumCPU(), runtime.GOMAXPROCS(0)), singleTenant: os.Getenv("GITHUB_ACTIONS") == "true"}
 }
 
-type cloudGateHostKey struct{}
+type gateHostLimitKey struct{}
 
-func gateStep(cloudBase bool, run func(context.Context) error) func(context.Context) error {
-	if !cloudBase {
+func gateStep(hostLimit hostShape, run func(context.Context) error) func(context.Context) error {
+	if hostLimit.cpus == 0 {
 		return run
 	}
 	return func(ctx context.Context) error {
-		return run(context.WithValue(ctx, cloudGateHostKey{}, true))
+		return run(context.WithValue(ctx, gateHostLimitKey{}, hostLimit))
 	}
 }
 
 func gateStepHost(ctx context.Context) hostShape {
 	host := currentHost()
-	if ctx.Value(cloudGateHostKey{}) == true {
-		// perf: --base dispatches an uploaded snapshot on a dedicated four-core runner.
-		host.singleTenant = true
-		host.cpus = min(host.cpus, overlappedGoSuiteCPUs)
+	if limit, ok := ctx.Value(gateHostLimitKey{}).(hostShape); ok {
+		host.cpus = min(host.cpus, limit.cpus)
+		host.singleTenant = limit.singleTenant
 	}
 	return host
 }
@@ -219,13 +225,13 @@ func (p *Gate) Work(w *sparkwing.Work) (*sparkwing.WorkStep, error) {
 	if p.mode == gateAffected {
 		vet, build = runAffectedVet, runAffectedBuild
 	}
-	vetStep := sparkwing.Step(w, "vet", gateStep(p.cloudBase, vet))
-	buildStep := sparkwing.Step(w, "build", gateStep(p.cloudBase, build)).Needs(vetStep)
+	vetStep := sparkwing.Step(w, "vet", gateStep(p.hostLimit, vet))
+	buildStep := sparkwing.Step(w, "build", gateStep(p.hostLimit, build)).Needs(vetStep)
 	published := runPublishedSDKBuild
 	if p.mode == gateAffected {
 		published = runAffectedPublishedSDKBuild
 	}
-	publishedBuild := sparkwing.Step(w, "build-published-sdk", gateStep(p.cloudBase, published)).Needs(buildStep)
+	publishedBuild := sparkwing.Step(w, "build-published-sdk", gateStep(p.hostLimit, published)).Needs(buildStep)
 	sparkwing.Step(w, "vet-qatrust", runQATrustVetTouched).Needs(vetStep)
 	// safety: a Gate that Plan never configured runs every test, so a missing
 	// mode can only widen the gate.
@@ -235,14 +241,14 @@ func (p *Gate) Work(w *sparkwing.Work) (*sparkwing.WorkStep, error) {
 	}
 	// safety: tests/acceptance drives the dashboard client through web/node_modules.
 	frontendDeps := sparkwing.Step(w, "frontend-deps", runFrontendDeps)
-	testStep := sparkwing.Step(w, "test", gateStep(p.cloudBase, test)).Needs(publishedBuild, frontendDeps)
+	testStep := sparkwing.Step(w, "test", gateStep(p.hostLimit, test)).Needs(publishedBuild, frontendDeps)
 	lint := runGolangciLint
 	if p.mode == gateAffected {
 		lint = runGolangciLintTouched
 	}
-	lintStep := sparkwing.Step(w, "lint", gateStep(p.cloudBase, lint))
+	lintStep := sparkwing.Step(w, "lint", gateStep(p.hostLimit, lint))
 	postgres := func(ctx context.Context) error { return runStorePostgresIfTouched(ctx, p.mode) }
-	sparkwing.Step(w, "store-postgres", gateStep(p.cloudBase, postgres)).Needs(testStep)
+	sparkwing.Step(w, "store-postgres", gateStep(p.hostLimit, postgres)).Needs(testStep)
 	frontendUnit := sparkwing.Step(w, "frontend-unit", runFrontendUnit).Needs(frontendDeps)
 	frontendLint := sparkwing.Step(w, "frontend-lint", runFrontendLint).Needs(frontendDeps)
 	frontendBuild := sparkwing.Step(w, "frontend-build", runFrontendBuild).Needs(frontendUnit, frontendLint)

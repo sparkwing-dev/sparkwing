@@ -145,6 +145,9 @@ func mainPushScope(ctx context.Context) ([]string, string, error) {
 // separate deadline from the fast checks' one-minute warning budget.
 const affectedPushTestsTimeout = 45 * time.Minute
 
+// safety: plan replay must keep the same reservation across CPU affinity changes.
+const affectedPushCores = 7
+
 type affectedPushTestsJob struct {
 	sparkwing.Base
 	queued bool
@@ -156,13 +159,13 @@ func affectedPushTestsJobNode(plan *sparkwing.Plan) *sparkwing.JobNode {
 	return sparkwing.Job(plan, "affected-tests", &affectedPushTestsJob{}).
 		Timeout(affectedPushTestsTimeout).
 		NoProgressTimeout(affectedPushTestsTimeout).
-		Cores(float64(goStepParallelism(affectedPushHost())))
+		Cores(affectedPushCores)
 }
 
 // perf: a submitter's Go limits describe its own work, not the runner. Local
 // landing always shares the machine, including when the SDK sets CI.
 func affectedPushHost() hostShape {
-	return hostShape{cpus: runtime.NumCPU()}
+	return hostShape{cpus: min(runtime.NumCPU(), 2*affectedPushCores+1)}
 }
 
 func (j *affectedPushTestsJob) Work(w *sparkwing.Work) (*sparkwing.WorkStep, error) {
@@ -220,14 +223,10 @@ const prePushCoreCap = 3
 
 const prePushCompilerTasks = 3
 
+const prePushCores = prePushCompilerTasks * prePushCoreCap
+
 func prePushReservationCores(cpuCount int) int {
-	if cpuCount < 1 {
-		return 1
-	}
-	if cap := prePushCompilerTasks * prePushCoreCap; cpuCount > cap {
-		return cap
-	}
-	return cpuCount
+	return max(1, min(cpuCount, prePushCores))
 }
 
 func prePushTaskCores(cpuCount int) int {

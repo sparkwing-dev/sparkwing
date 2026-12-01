@@ -19,7 +19,7 @@ func TestAffectedPushTestsIgnoreSubmitterGoLimits(t *testing.T) {
 	t.Setenv("GOFLAGS", "-trimpath -p=1")
 	// safety: the local SDK sets CI without granting exclusive use of the host.
 	t.Setenv("CI", "true")
-	want := max(1, (runtime.NumCPU()-1)/2)
+	want := min(affectedPushCores, max(1, (runtime.NumCPU()-1)/2))
 	for _, queued := range []bool{false, true} {
 		name := "pre-push"
 		if queued {
@@ -57,7 +57,7 @@ func TestCritical(t *testing.T) { if testing.Short() { t.Skip("critical class") 
 				return (&PrePush{}).Plan(ctx, plan, sparkwing.NoInputs{}, sparkwing.RunContext{Pipeline: "pre-push"})
 			})
 			t.Run("reservation", func(t *testing.T) {
-				reservation := float64(want)
+				reservation := float64(affectedPushCores)
 				if queued {
 					reservation += lightJobCores
 				}

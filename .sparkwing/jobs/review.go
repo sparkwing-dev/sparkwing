@@ -74,7 +74,7 @@ func (p *Review) Plan(_ context.Context, plan *sparkwing.Plan, in ReviewArgs, ru
 func reviewJobNode(plan *sparkwing.Plan, in ReviewArgs, branch string, prePush bool) *sparkwing.JobNode {
 	cores := lightJobCores
 	if prePush {
-		cores += float64(prePushReservationCores(currentHost().cpus))
+		cores += prePushCores
 	}
 	return sparkwing.Job(plan, "review", &reviewJob{args: in, branch: branch, prePush: prePush, Checks: in.checks, Head: in.head}).
 		Inline().

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/sparkwing-dev/sparkwing/pkg/docs"
@@ -107,14 +106,12 @@ func (p *Land) Plan(_ context.Context, plan *sparkwing.Plan, in LandArgs, rc spa
 	var needs []sparkwing.Dep
 	if in.Queued {
 		policy := sparkwing.Job(plan, policyJobID, &policyJob{Checks: checks, Head: checks.Head}).Inline().Timeout(policyJobTimeout).Needs(pre)
-		// perf: the fast steps size their compilers from runtime.NumCPU, not the
-		// submitter's GOMAXPROCS, so the reservation counts the same CPUs.
 		fast := sparkwing.Job(plan, "fast", &PrePush{Checks: checks, Head: checks.Head}).Inline().
 			Timeout(queuedFastTimeout).NoProgressTimeout(queuedFastNoProgressTimeout).
-			Cores(float64(prePushReservationCores(runtime.NumCPU()))).Needs(pre).Concurrency(machineSuite)
+			Cores(prePushCores).Needs(pre).Concurrency(machineSuite)
 		joined := sparkwing.Job(plan, "affected-tests", &queuedLandChecks{args: in.ReviewArgs, branch: branch, Checks: checks, Head: checks.Head}).Inline().
 			Timeout(affectedPushTestsTimeout).NoProgressTimeout(affectedPushTestsTimeout).
-			Cores(lightJobCores+float64(goStepParallelism(affectedPushHost()))).Needs(policy, fast).Concurrency(machineSuite)
+			Cores(lightJobCores+affectedPushCores).Needs(policy, fast).Concurrency(machineSuite)
 		needs = []sparkwing.Dep{policy, fast, joined}
 	} else {
 		gate := gateJobs(plan, &Gate{}, "gate", false, rc)

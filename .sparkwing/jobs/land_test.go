@@ -238,6 +238,7 @@ func landPlan(t *testing.T) map[string]landPlanJob {
 }
 
 func TestLandOverlapsPolicyAndReviewBeforeTheGateAndPush(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "")
 	jobs := landPlan(t)
 	gate := inspectPipeline(t, "Gate", nil)
 	var gateIDs []string
@@ -279,8 +280,8 @@ func TestLandOverlapsPolicyAndReviewBeforeTheGateAndPush(t *testing.T) {
 			t.Fatalf("%s core request = %v, want %v so it starts beside running gates", id, jobs[id].Cores, lightJobCores)
 		}
 	}
-	if host := currentHost(); jobs["gate"].Cores != float64(goStepParallelism(host)) || jobs["race-touched"].Cores != float64(raceJobCores(host, gateAffected)) {
-		t.Fatalf("gate and race-touched ask for %v and %v cores, want the widths their commands run at", jobs["gate"].Cores, jobs["race-touched"].Cores)
+	if jobs["gate"].Cores != 7 || jobs["race-touched"].Cores != 3 {
+		t.Fatalf("gate and race-touched ask for %v and %v cores, want 7 and 3", jobs["gate"].Cores, jobs["race-touched"].Cores)
 	}
 	for _, step := range land.Steps {
 		if step.ID == "push" {
@@ -356,7 +357,7 @@ func TestLandPrePushReviewUsesTheWholeTierAndFailsFast(t *testing.T) {
 	if !review.Inline || review.FailurePolicy != sparkwing.FailFast {
 		t.Fatalf("combined checks must share the frozen checkout and cancel siblings: %+v", review)
 	}
-	if review.Cores != lightJobCores+float64(prePushReservationCores(currentHost().cpus)) {
+	if review.Cores != lightJobCores+prePushCores {
 		t.Fatalf("combined reservation = %v", review.Cores)
 	}
 	tier := inspectWork(t, &PrePush{})

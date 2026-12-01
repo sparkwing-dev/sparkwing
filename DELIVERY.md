@@ -144,13 +144,14 @@ and critical Go tests as independent steps under one fail-fast owner. A review
 failure cancels in-flight tests through the existing step cancellation path,
 which joins child exit and drains output. A test failure cancels review.
 Push waits for policy, fast checks and both steps to pass on the same tree.
-The fast job reserves its compiler allowance separately (nine cores on a
-16-CPU host), releasing it before the combined job reserves seven test cores
-plus 0.25 for review. These reservations are admission accounting, not CPU
-limits. Fast checks have a 45-minute execution deadline and a 30-minute
-no-progress deadline. The combined job has 45-minute execution and no-progress
-deadlines, and each reviewer model call inside it stops after 30 minutes, so a
-silent reviewer cannot hold the land slot past review's own bound. Review
+The fast job declares a nine-core compiler reservation and releases it before
+the combined job reserves seven test cores plus 0.25 for review. Both
+declarations stay fixed during replay. Each job sizes its workers from the
+CPUs available when it starts, within its allowance. Fast checks have a
+45-minute execution deadline and a 30-minute no-progress deadline. The combined
+job has 45-minute execution and no-progress deadlines, and each reviewer model
+call inside it stops after 30 minutes, so a silent reviewer cannot hold the
+land slot past review's own bound. Review
 starts after policy and fast checks; small-change measurements must include
 that start delay.
 They push only when the branch, HEAD and checkout still match. If main moves again,
@@ -235,12 +236,12 @@ inputs changed. Changelog-only changes select no tests. Other documentation
 runs its registered readers. The `affected-tests` job has a 45-minute execution deadline,
 separate from the fast checks' one-minute warning. Each Go package test binary
 retains its 25-minute timeout; this is not a deadline for the entire multi-package
-Go command. The local test job uses `max(1, (NumCPU-1)/2)` for both
-its scheduling reservation and combined Go command allowance: seven on a
-16-CPU host, regardless of the submitter's `GOMAXPROCS` or the SDK's `CI` marker. This is
-not an aggregate CPU cap: seven test processes can each use seven Go execution
-threads, besides compiler and nested subprocess work. The job reports package
-counts, critical-test counts, failures, package timings and test timings.
+Go command. The local test job declares a seven-core reservation and sizes
+its combined Go command allowance as `min(7, max(1, (NumCPU-1)/2))` when it
+starts, regardless of the submitter's `GOMAXPROCS` or the SDK's `CI` marker.
+Seven test processes can each use seven Go execution threads, besides compiler
+and nested subprocess work. The job reports package counts, critical-test
+counts, failures, package timings and test timings.
 
 Repository-scanning source guards carry the existing `//sparkwing:critical`
 tag because their filesystem reads are absent from the import graph. Every Go
@@ -1139,12 +1140,12 @@ file. Other syntax and workflow checks remain active.
   Go or PostgreSQL suite. `--only` keeps a job's dependencies, so each lane
   runs the `policy` job first; on a fresh runner its first compile of the
   checkers and the CLI is the cost. Local Gate and ordinary Land make both
-  jobs eligible once policy passes. Each reserves cores based on its Go
-  test or shard width. They start together only when both reservations
-  fit admission headroom. Shared race commands and shards use a narrower
-  width to leave cores for the broad gate. On a shared 16-core host, the
-  broad gate asks for seven cores and race asks for three. Under Auto
-  admission's 20% headroom, up to 2.8 cores remain for other load when both run.
+  jobs eligible once policy passes. The shared-runner profile declares
+  seven cores for the broad gate and three for race. The jobs size Go
+  commands and shards at runtime within those allowances and start
+  together only when both reservations fit admission headroom. On a shared
+  16-core host under Auto admission's 20% headroom, up to 2.8 cores remain
+  for other load when both run.
   Go, lint and frontend steps can overlap within `gate`, so the reservation
   describes Go parallelism and measured CPU can be higher. The
   `preconditions`, `review`, `record-tree` and `land` jobs declare a quarter
@@ -1506,9 +1507,9 @@ file. Other syntax and workflow checks remain active.
   The broad `gate` job and queued Land's `fast` and `affected-tests` jobs share
   the capacity-one `machine-suite` box group. It queues members on the same
   execution host within one controller and team. Admission accounts for other
-  jobs, including `race-touched`, by their declared cores. Gate and race size
-  their local requests from Go command and shard parallelism. Triggered runs
-  keep the default reservation so plans replay across different hosts.
+  jobs, including `race-touched`, by their declared cores. Gate and race
+  use fixed local reservations from the shared or GitHub runner profile.
+  Triggered runs keep the default reservation so plans replay across different hosts.
   Cloud `--base` keeps its four-core reservation and dedicated execution width.
   `GITHUB_ACTIONS=true` selects the GitHub runner's parallelism.
   The group is released between `fast` and `affected-tests`.

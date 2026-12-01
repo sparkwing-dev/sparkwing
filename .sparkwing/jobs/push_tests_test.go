@@ -44,7 +44,7 @@ func TestAffectedPushTestsBlockHookAndQueuedLanding(t *testing.T) {
 			if tests == nil {
 				t.Fatal("push path omits affected-tests")
 			}
-			reservation := float64(goStepParallelism(affectedPushHost()))
+			reservation := float64(affectedPushCores)
 			if queued {
 				reservation += lightJobCores
 			}
