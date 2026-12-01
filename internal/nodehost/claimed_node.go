@@ -182,11 +182,17 @@ func claimSetupFailure(ctx context.Context, input NodeInput, failure error, mask
 		return failure
 	}
 
-	if cancelled := persistedNodeCancellation(ctx, readSnapshot, input, failure); cancelled != nil {
-		failure = cancelled
-	}
+	return reportClaimSetup(ctx, input, failure, persistedNodeCancellation(ctx, readSnapshot, input, failure), mask, transition)
+}
 
-	if cause := context.Cause(ctx); cause != nil {
+func reportClaimSetup(ctx context.Context, input NodeInput, failure error, persisted *lease.CancelError, mask func(string) string, transition func(context.Context, store.NodeCommand) (runstate.Applied, error)) error {
+	original := failure
+	if persisted != nil {
+		failure = persisted
+	}
+	// safety: a claim whose run's cancellation persisted is reported cancelled even when its host is ending, since
+	// no other holder can settle it before its lease lapses; other host endings leave the claim to lapse and requeue.
+	if cause := context.Cause(ctx); cause != nil && persisted == nil {
 		var cancelled *lease.CancelError
 		if !errors.As(cause, &cancelled) {
 			return errors.Join(failure, cause)
@@ -217,7 +223,7 @@ func claimSetupFailure(ctx context.Context, input NodeInput, failure error, mask
 		return errors.Join(failure, err)
 	}
 	if cancelled != nil {
-		return errors.Join(cancelled, err)
+		return errors.Join(cancelled, independentFailure(original), err)
 	}
 	return errors.Join(context.Cause(ctx), &apierr.Error{Code: code, Message: result.MaskedError}, err)
 }

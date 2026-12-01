@@ -124,8 +124,21 @@ func (h *nodeExecutor) Execute(ctx context.Context, input NodeInput) (err error)
 	if err := executorLostAuthority(ctx); err != nil {
 		return err
 	}
+	// safety: a claim whose run cancellation persisted while the executor still read its state reports cancelled,
+	// since no other holder can settle it before its lease expires; a host ending for any other reason leaves the
+	// claim to lapse and requeue.
+	unstarted := func(err error) error {
+		if context.Cause(ctx) == nil {
+			return err
+		}
+		cancelled := persistedNodeCancellation(ctx, h.deps.Store.ReadSnapshot, input, err)
+		if cancelled == nil {
+			return err
+		}
+		return errors.Join(cancelled, h.report(ctx, input, runstate.NodeResult{Outcome: runstate.NodeCancelled, Reason: string(hosterr.ReasonCancelled)}, nil))
+	}
 	if err := h.deps.Masks.initializeAccepted(ctx, h.deps.Store, input.Accepted); err != nil {
-		return err
+		return unstarted(err)
 	}
 	spec, row, job, err := h.accepted(ctx, input)
 	if err != nil {
@@ -133,7 +146,7 @@ func (h *nodeExecutor) Execute(ctx context.Context, input NodeInput) (err error)
 		if errors.As(err, &drift) && (drift.Code == hosterr.PlanDrift || drift.Code == hosterr.SpecDrift) {
 			return h.report(ctx, input, h.failure(err), err)
 		}
-		return err
+		return unstarted(err)
 	}
 	if ctx.Err() != nil {
 		return h.report(ctx, input, h.failure(context.Cause(ctx)), context.Cause(ctx))
