@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
 func waiterOrder(l *Ledger) []string {
@@ -253,5 +255,19 @@ func TestSetPriority_UnknownRunRecordsARankForItsFutureParticipants(t *testing.T
 	}
 	if got := l.EffectivePriority("nobody", "", 0); got != 3 {
 		t.Fatalf("EffectivePriority = %d, want 3", got)
+	}
+}
+
+func TestRetainedRunPriorityOutranksValidatedOwnerAfterGap(t *testing.T) {
+	l := testLedger(t, 0, 8<<30)
+	l.SetPriority("parent", 5)
+	l.RetainRunPriority("child", 10)
+	first := mustGrant(t, l, Request{ID: string(wingwire.NodeHostParticipant("child", "first")), MemoryBytes: 1 << 30})
+	if _, err := l.Release(first.ID, string(wingwire.NodeHostParticipant("child", "first"))); err != nil {
+		t.Fatal(err)
+	}
+	l.SetPriority("parent", 5)
+	if got := l.EffectivePriority(string(wingwire.NodeHostParticipant("child", "next")), "parent", 0); got != 10 {
+		t.Fatalf("child priority = %d, want 10", got)
 	}
 }
