@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -28,13 +29,15 @@ import (
 )
 
 type heldSnapshotFixture struct {
-	server *serverFixture
-	tenant *store.Tenant
-	owner  capability.Principal
-	bearer string
-	http   *http.Client
-	url    string
-	host   *client.LocalHostClient
+	server    *serverFixture
+	tenant    *store.Tenant
+	owner     capability.Principal
+	bearer    string
+	http      *http.Client
+	url       string
+	host      *client.LocalHostClient
+	heldReads *atomic.Int64
+	firstWait <-chan struct{}
 }
 
 // hack: inside a synctest bubble the in-memory transport keeps every goroutine in the bubble,
@@ -53,7 +56,17 @@ func newHeldSnapshotFixtureOn(t *testing.T, open storeOpener, configure func(*se
 		configure(server)
 	}
 	transport := &http.Client{Transport: localHostRoundTripper{server.Handler()}}
-	return newHeldSnapshotClient(t, heldSnapshotFixture{server: server, tenant: tenant, owner: owner, bearer: bearer, http: transport, url: "http://local"})
+	reads := new(atomic.Int64)
+	firstWait := make(chan struct{})
+	server.snapshotHolds.observeRead = func(waiting bool) {
+		if reads.Add(1) == 1 && waiting {
+			close(firstWait)
+		}
+	}
+	return newHeldSnapshotClient(t, heldSnapshotFixture{
+		server: server, tenant: tenant, owner: owner, bearer: bearer, http: transport, url: "http://local",
+		heldReads: reads, firstWait: firstWait,
+	})
 }
 
 func newHeldSnapshotClient(t *testing.T, f heldSnapshotFixture) heldSnapshotFixture {
@@ -442,26 +455,31 @@ func heldPlacementProbeAgreesWithTheFullOwnerRead(t *testing.T, open storeOpener
 					test.change(t, f)
 				}
 				time.Sleep(test.after)
-				ctx := f.server.placementContext(t.Context())
-				full, err := f.tenant.ReadOwnerSnapshot(ctx, f.owner.Authority, "run")
-				if err != nil {
-					t.Fatal(err)
-				}
-				jobs := []runspec.NodeID{}
-				for _, node := range full.Nodes {
-					jobs = append(jobs, node.Ref.NodeID)
-				}
-				probe, err := f.tenant.ProbeOwnerPlacement(ctx, f.owner.Authority, "run", jobs)
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, node := range full.Nodes {
-					if probe.Allowed[node.Ref.NodeID] != node.OwnerExecution.Allowed {
-						t.Fatalf("%s: probe allows %v, full read allows %v", node.Ref.NodeID, probe.Allowed[node.Ref.NodeID], node.OwnerExecution.Allowed)
-					}
-				}
+				assertPlacementProbeMatchesFullRead(t, f)
 			})
 		})
+	}
+}
+
+func assertPlacementProbeMatchesFullRead(t *testing.T, f heldSnapshotFixture) {
+	t.Helper()
+	ctx := f.server.placementContext(t.Context())
+	full, err := f.tenant.ReadOwnerSnapshot(ctx, f.owner.Authority, "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs := []runspec.NodeID{}
+	for _, node := range full.Nodes {
+		jobs = append(jobs, node.Ref.NodeID)
+	}
+	probe, err := f.tenant.ProbeOwnerPlacement(ctx, f.owner.Authority, "run", jobs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, node := range full.Nodes {
+		if probe.Allowed[node.Ref.NodeID] != node.OwnerExecution.Allowed {
+			t.Fatalf("%s: probe allows %v, full read allows %v", node.Ref.NodeID, probe.Allowed[node.Ref.NodeID], node.OwnerExecution.Allowed)
+		}
 	}
 }
 
@@ -622,10 +640,7 @@ func TestNextPlacementChangeCoversEachClock(t *testing.T) {
 }
 
 func (f heldSnapshotFixture) reads() int64 {
-	h := f.server.snapshotHolds
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.reads
+	return f.heldReads.Load()
 }
 
 // Each full read holds the store's only SQLite connection, so events a run writes while it
@@ -677,16 +692,76 @@ func TestHeldReadWakesCoalesceABurstOfCommits(t *testing.T) {
 	})
 }
 
-// The held read, its shortcut, its marks and its placement probe on PostgreSQL, which the
-// hosted controller runs.
 func TestPostgresHeldOwnerSnapshot(t *testing.T) {
-	for name, run := range map[string]func(*testing.T, storeOpener){
-		"HeldOwnerSnapshotWakesWhenTheRunCommits":             heldHeldOwnerSnapshotWakesWhenTheRunCommits,
-		"HeldOwnerSnapshotEndsWhenOwnerAuthorityIsRevoked":    heldHeldOwnerSnapshotEndsWhenOwnerAuthorityIsRevoked,
-		"HeldOwnerSnapshotLetsTheOwnerRunWhenPlacementAllows": heldHeldOwnerSnapshotLetsTheOwnerRunWhenPlacementAllows,
-		"PlacementProbeAgreesWithTheFullOwnerRead":            heldPlacementProbeAgreesWithTheFullOwnerRead,
-		"HeldOwnerSnapshotIgnoresEventsTheOwnerDoesNotActOn":  heldHeldOwnerSnapshotIgnoresEventsTheOwnerDoesNotActOn,
-	} {
-		t.Run(name, func(t *testing.T) { run(t, OpenPostgresTestStore) })
+	const holdWait = 20 * time.Second
+	const wakeBudget = 10 * time.Second
+	t.Run("run commit wakes the hold", func(t *testing.T) {
+		f := newHeldSnapshotFixtureOn(t, OpenPostgresTestStore, nil)
+		after := f.version(t)
+		answers := startPostgresSnapshotHold(t, f, after, holdWait, wakeBudget)
+		f.acceptJobs(t, "build")
+		answer := <-answers
+		if answer.err != nil || !answer.modified || len(answer.snapshot.Nodes) != 1 || answer.version == after {
+			t.Fatalf("commit hold: %+v", answer)
+		}
+	})
+	t.Run("revocation ends the hold", func(t *testing.T) {
+		f := newHeldSnapshotFixtureOn(t, OpenPostgresTestStore, nil)
+		answers := startPostgresSnapshotHold(t, f, f.version(t), holdWait, wakeBudget)
+		f.revokeOwner(t)
+		var failure *apierr.Error
+		if answer := <-answers; !errors.As(answer.err, &failure) || failure.Code != hosterr.Unauthenticated && failure.Code != hosterr.Forbidden {
+			t.Fatalf("revoked owner hold: %+v", answer)
+		}
+		if held := f.held(); held != 0 {
+			t.Fatalf("%d holds remain", held)
+		}
+	})
+	t.Run("placement changes wake the hold", func(t *testing.T) {
+		f, snapshot := preferredRunnerFixtureOn(t, OpenPostgresTestStore, time.Hour, time.Minute)
+		assertPlacementProbeMatchesFullRead(t, f)
+		answers := startPostgresSnapshotHold(t, f, localhostwire.SnapshotVersion(snapshot), holdWait, wakeBudget)
+		if err := f.server.store.AsOperator().RecordRunnerPoll(t.Context(), store.UnitDemand{CapabilityPrefix: "preferred", FreeSlots: new(0)}); err != nil {
+			t.Fatal(err)
+		}
+		answer := <-answers
+		if answer.err != nil || !answer.modified || len(answer.snapshot.Nodes) != 1 || !store.OwnerCanExecute(f.owner)(answer.snapshot.Nodes[0]) {
+			t.Fatalf("placement hold: %+v", answer)
+		}
+		assertPlacementProbeMatchesFullRead(t, f)
+	})
+	t.Run("log events leave the hold unchanged", func(t *testing.T) {
+		f := newHeldSnapshotFixtureOn(t, OpenPostgresTestStore, nil)
+		f.acceptJobs(t, "build")
+		const holdWait = 4 * time.Second
+		answers := startPostgresSnapshotHold(t, f, f.version(t), holdWait, holdWait+10*time.Second)
+		if err := f.tenant.AppendEvent(t.Context(), "run", "build", "log", []byte(`{"line":1}`)); err != nil {
+			t.Fatal(err)
+		}
+		if f.held() != 1 {
+			t.Fatal("hold expired before the log event committed")
+		}
+		if answer := <-answers; answer.err != nil || answer.modified || answer.waited < holdWait {
+			t.Fatalf("log event answered the hold: %+v", answer)
+		}
+		if reads := f.reads(); reads != 2 {
+			t.Fatalf("full snapshot reads = %d, want the initial read and the timeout read", reads)
+		}
+	})
+}
+
+// safety: start the change after the armed request reads the unchanged snapshot.
+func startPostgresSnapshotHold(t *testing.T, f heldSnapshotFixture, after string, wait, deadline time.Duration) <-chan heldAnswer {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), deadline)
+	t.Cleanup(cancel)
+	answers := f.hold(ctx, after, wait)
+	select {
+	case <-f.firstWait:
+	case answer := <-answers:
+		t.Fatalf("hold answered before waiting on the unchanged snapshot: %+v", answer)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
 	}
+	return answers
 }

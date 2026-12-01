@@ -43,15 +43,14 @@ type runWake interface {
 }
 
 type snapshotHolds struct {
-	mu       sync.Mutex
-	perTeam  int
-	capacity int
-	held     int
-	// perf: counts full reads by held requests, each of which holds a store connection.
-	reads   int64
-	teams   map[store.Team]int
-	stop    chan struct{}
-	stopped bool
+	mu          sync.Mutex
+	perTeam     int
+	capacity    int
+	held        int
+	teams       map[store.Team]int
+	stop        chan struct{}
+	stopped     bool
+	observeRead func(waiting bool)
 }
 
 func newSnapshotHolds(perTeam, capacity int) *snapshotHolds {
@@ -77,12 +76,6 @@ func (h *snapshotHolds) admit(team store.Team) (<-chan struct{}, func(), bool) {
 			}
 		})
 	}, true
-}
-
-func (h *snapshotHolds) countRead() {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.reads++
 }
 
 // safety: a draining controller answers its held reads, which would otherwise outlast its
@@ -135,9 +128,6 @@ func (s *Server) ownerSnapshot(w http.ResponseWriter, r *http.Request, a capabil
 			watch = s.runWake.WatchRun(team, run)
 		}
 		read := time.Now()
-		if wait > 0 {
-			s.snapshotHolds.countRead()
-		}
 		snapshot, err := tenant.ReadOwnerSnapshot(ctx, a.Principal.Authority, run)
 		if err != nil {
 			watch.Release()
@@ -145,7 +135,11 @@ func (s *Server) ownerSnapshot(w http.ResponseWriter, r *http.Request, a capabil
 		}
 		execution := snapshot.ExecutionSnapshot()
 		version := localhostwire.SnapshotVersion(execution)
-		if version != after || wait == 0 || !read.Before(until) {
+		waiting := version == after && wait > 0 && read.Before(until)
+		if wait > 0 && s.snapshotHolds.observeRead != nil {
+			s.snapshotHolds.observeRead(waiting)
+		}
+		if !waiting {
 			watch.Release()
 			w.Header().Set("ETag", `W/"`+version+`"`)
 			if version == after {
