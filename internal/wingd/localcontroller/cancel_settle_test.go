@@ -342,7 +342,7 @@ func TestCancelledJobAdmissionReleaseFailureReachesTheHostResultWhenItsReportSuc
 }
 
 func TestCancelledJobFailuresAreMaskedInTheHostLogAndResult(t *testing.T) {
-	const secret = "sentinel-secret-7f3a91"
+	const secret = "cancelled-job-mask-fixture"
 	logs := &lockedBuffer{}
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
