@@ -19,6 +19,11 @@ type EngineOptions struct {
 	Bearer func(context.Context) (string, error)
 	// Launcher selects /launcher/claim; the credential must independently hold claims.launch.
 	Launcher bool
+	// Calls, when set with a positive CallBound, carries controller calls in place of HTTP and must impose no fixed
+	// timeout of its own: each call, with its retries and its reply, instead ends CallBound after it starts, plus any
+	// snapshot wait it asks the controller to hold. HTTP still carries storage, log and source transfers.
+	Calls     *http.Client
+	CallBound time.Duration
 }
 
 // NewEngineClient supplies the same controller API to every fetched engine.
@@ -41,11 +46,20 @@ func newEngineClient(options EngineOptions) (*engineClient, error) {
 	if err != nil || base == nil || base.Host == "" || (base.Scheme != "http" && base.Scheme != "https") || base.User != nil || base.RawQuery != "" || base.Fragment != "" {
 		return nil, &apierr.Error{Code: apierr.BadRequest, Message: "controller URL must be an HTTP(S) base URL without credentials, query or fragment"}
 	}
+	if (options.Calls != nil) != (options.CallBound > 0) {
+		return nil, &apierr.Error{Code: apierr.BadRequest, Message: "controller call client and call bound must be set together"}
+	}
 	hc := http.Client{Timeout: 30 * time.Second}
 	if options.HTTP != nil {
 		hc = *options.HTTP
 	}
 	// safety: credentials and private execution inputs must stay at the selected controller.
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &engineClient{base: strings.TrimRight(base.String(), "/"), http: &hc, bearer: options.Bearer, launcher: options.Launcher}, nil
+	c := &engineClient{base: strings.TrimRight(base.String(), "/"), http: &hc, bearer: options.Bearer, launcher: options.Launcher}
+	if options.Calls != nil {
+		calls := *options.Calls
+		calls.CheckRedirect = hc.CheckRedirect
+		c.calls, c.callBound = &calls, options.CallBound
+	}
+	return c, nil
 }

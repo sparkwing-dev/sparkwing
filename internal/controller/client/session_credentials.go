@@ -34,7 +34,7 @@ func NewSessionRunnerTokenManager(ctx context.Context, options EngineOptions, se
 }
 
 func newSessionEngineClient(ctx context.Context, options EngineOptions, session string) (*engineClient, error) {
-	if !validSessionValue(session) || options.Bearer != nil {
+	if !validSessionValue(session) || options.Bearer != nil || options.Calls != nil {
 		return nil, &apierr.Error{Code: apierr.BadRequest, Message: "requires only an account-session presentation"}
 	}
 	c, err := newEngineClient(options)

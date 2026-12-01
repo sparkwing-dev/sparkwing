@@ -34,10 +34,12 @@ import (
 var ErrResponseNotObject = errors.New("controller response must be a JSON object")
 
 type engineClient struct {
-	base     string
-	http     *http.Client
-	bearer   func(context.Context) (string, error)
-	launcher bool
+	base      string
+	http      *http.Client
+	calls     *http.Client
+	callBound time.Duration
+	bearer    func(context.Context) (string, error)
+	launcher  bool
 }
 
 func (c *engineClient) request(ctx context.Context, method, pattern, path, key string, input, output any) error {
@@ -60,7 +62,24 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 		return &apierr.Error{Code: hosterr.PolicyMissing, Message: "controller route has no policy"}
 	}
 	ctx, timing := traceControllerRequest(ctx, method, pattern)
-	defer func() { timing.Phase("rpc.complete"); timing.Finish(resultErr) }()
+	defer func() {
+		if errors.Is(context.Cause(ctx), errCallDeadline) && errors.Is(resultErr, context.DeadlineExceeded) {
+			resultErr = fmt.Errorf("controller %s %s: %w", method, path, errCallDeadline)
+		}
+		timing.Phase("rpc.complete")
+		timing.Finish(resultErr)
+	}()
+	httpClient := c.http
+	if c.calls != nil {
+		var wait time.Duration
+		if held != nil {
+			wait = held.wait
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = c.callContext(ctx, wait)
+		defer cancel()
+		httpClient = c.calls
+	}
 	var body []byte
 	if input != nil {
 		var err error
@@ -94,7 +113,6 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 	if key != "" {
 		req.Header.Set("Idempotency-Key", key)
 	}
-	httpClient := c.http
 	if held != nil && held.after != "" {
 		req.Header.Set("If-None-Match", `W/"`+held.after+`"`)
 		req.Header.Set(localhostwire.SnapshotWaitHeader, strconv.FormatInt(held.wait.Milliseconds(), 10))

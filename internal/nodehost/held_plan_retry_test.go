@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	controllerclient "github.com/sparkwing-dev/sparkwing/internal/controller/client"
@@ -57,6 +58,33 @@ func TestHeldPlanRecoversAfterControllerTimeoutAndSocketRefusals(t *testing.T) {
 		plan, err := adapter.AcceptPlan(t.Context(), store.PlanAcceptance{RunID: "run", Seal: runspec.SealInput{Plan: []byte(`{"jobs":[]}`)}})
 		if err != nil || !plan.Replayed || calls != 5 {
 			t.Fatalf("plan replay: calls=%d replayed=%t err=%v", calls, plan.Replayed, err)
+		}
+	})
+}
+
+func TestStalledLocalPlanSubmissionEndsWhileTheAwardIsLive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const bound = 5 * time.Second
+		ctx, cancel := context.WithTimeout(t.Context(), 3*bound)
+		defer cancel()
+		calls := 0
+		client, err := controllerclient.NewEngineClient(controllerclient.EngineOptions{
+			URL: "http://controller", CallBound: bound,
+			Calls: &http.Client{Transport: stateRestartTransport(func(request *http.Request) (*http.Response, error) {
+				defer request.Body.Close()
+				calls++
+				<-request.Context().Done()
+				return nil, request.Context().Err()
+			})},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		adapter := &RemoteHostStore{controller: client}
+		started := time.Now()
+		_, err = adapter.AcceptPlan(ctx, store.PlanAcceptance{RunID: "run", Seal: runspec.SealInput{Plan: []byte(`{"jobs":[]}`)}})
+		if elapsed := time.Since(started); elapsed != bound || calls != 1 || ctx.Err() != nil || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("plan submission after %s and %d attempts: error=%v, award context=%v; want a deadline at %s with the award live", elapsed, calls, err, ctx.Err(), bound)
 		}
 	})
 }

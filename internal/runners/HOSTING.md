@@ -16,6 +16,19 @@ confirmation or service binding. `FuzzHostingRejectsIncompleteNodeAwards` checks
 every combination of missing inputs through the remote hosting entrypoint.
 The native owner and claimed hosts own source acquisition and their only lease keeper.
 
+The local runner gives its hosted awards a separate controller call client with
+no fixed request timeout. Each controller call, with its retries and its reply,
+ends one lease length after it starts, plus any snapshot wait it asks the
+controller to hold. A slow controller is waited for rather than abandoned after
+it has committed the call. Claim polls and storage, log and source transfers keep
+the private socket's fixed timeout. No keeper renews the lease before the host
+starts, so the startup ends when the award's lease, extended by its confirmation,
+would lapse. Cloud hosting keeps its fixed client timeout and has no startup bound.
+`TestOwnerReconcileCommittedAfterTheRunnerTimeoutReachesTheOwner`,
+`TestBoundedCallEndsAtItsBoundAcrossRetries`,
+`TestStalledLocalHostRequestsEndWhileTheAwardIsLive` and
+`TestStalledStartupEndsWhenTheAwardsLeaseLapses` guard this boundary.
+
 Terminal step state and its diagnostic use the claim's execution lifetime,
 including after requested cancellation. Claim expiry stops reporting.
 `TestStepCompletionUsesTheLiveClaimLifetime` delays step persistence and diagnostics

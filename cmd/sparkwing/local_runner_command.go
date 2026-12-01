@@ -17,6 +17,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/controller"
 	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
+	"github.com/sparkwing-dev/sparkwing/internal/limits"
 	"github.com/sparkwing-dev/sparkwing/internal/runners"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 	wingdclient "github.com/sparkwing-dev/sparkwing/internal/wingd/client"
@@ -41,6 +42,13 @@ func runLocalRunnerCommand(inv clisurface.Invocation) error {
 	transport := wingdclient.NewAPIClient(socket)
 	defer transport.CloseIdleConnections()
 	options := client.EngineOptions{URL: wingdclient.APIBaseURL, HTTP: transport}
+	// perf: a claimed unit's controller calls wait up to one lease for a slow controller instead of being abandoned at
+	// RequestTimeout, which ended the unit while the controller still committed the call; claim polls and transfers
+	// keep the fixed timeout.
+	calls := wingdclient.NewAPICallClient(socket)
+	defer calls.CloseIdleConnections()
+	hosted := options
+	hosted.Calls, hosted.CallBound = calls, limits.DefaultLease
 	resolver, err := engine.NewResolver(engine.Config{BuildVersion: installedVersion(), CacheDirectory: filepath.Join(home, "engines"), LocalOnly: true})
 	if err != nil {
 		return err
@@ -52,7 +60,7 @@ func runLocalRunnerCommand(inv clisurface.Invocation) error {
 	}
 	loop := &runners.Loop{
 		Config:       runners.LoopConfig{Version: installedVersion(), MaxConcurrent: runtime.NumCPU()},
-		CheckVersion: policy.CheckRunner, Host: localRunnerHosting(home, options),
+		CheckVersion: policy.CheckRunner, Host: localRunnerHosting(home, hosted),
 	}
 	stopping, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

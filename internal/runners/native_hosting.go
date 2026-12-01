@@ -31,7 +31,7 @@ type NativeHostingConfig struct {
 
 // NativeHosting shares the native owner and job composition across runner placements.
 func NativeHosting(cfg NativeHostingConfig) Hosting {
-	return Hosting{ControllerURL: cfg.Controller.URL, HTTP: cfg.Controller.HTTP, Bind: func(ctx context.Context, unit controllerwire.ClaimedUnit, controller controllerwire.Controller) (services nodehost.NativeServices, principal capability.Principal, err error) {
+	return Hosting{ControllerURL: cfg.Controller.URL, HTTP: cfg.Controller.HTTP, Calls: cfg.Controller.Calls, CallBound: cfg.Controller.CallBound, Bind: func(ctx context.Context, unit controllerwire.ClaimedUnit, controller controllerwire.Controller) (services nodehost.NativeServices, principal capability.Principal, err error) {
 		if cfg.Source == nil {
 			return services, principal, errors.New("native hosting requires source options")
 		}

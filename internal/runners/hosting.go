@@ -21,6 +21,10 @@ import (
 type Hosting struct {
 	ControllerURL string
 	HTTP          *http.Client
+	// Calls and CallBound, when set, bound each controller call as client.EngineOptions describes, and the award's
+	// startup by its lease.
+	Calls         *http.Client
+	CallBound     time.Duration
 	NewController func(client.EngineOptions) (controllerwire.Controller, error)
 	Bind          func(context.Context, controllerwire.ClaimedUnit, controllerwire.Controller) (nodehost.NativeServices, capability.Principal, error)
 }
@@ -99,10 +103,30 @@ func captureUnit(unit controllerwire.ClaimedUnit) (controllerwire.ClaimedUnit, e
 	return captured, err
 }
 
-func (h Hosting) bind(ctx context.Context, unit, original controllerwire.ClaimedUnit, input nodehost.RunInput) (nodehost.NativeServices, HostInputs, error) {
+var errStartupExpired = errors.New("award lease expired before its host started")
+
+func (h Hosting) bind(ctx context.Context, unit, original controllerwire.ClaimedUnit, input nodehost.RunInput) (_ nodehost.NativeServices, _ HostInputs, err error) {
 	controller, err := h.controller(unit.Capability)
 	if err != nil {
 		return nodehost.NativeServices{}, HostInputs{}, err
+	}
+	renewed := func(time.Time) {}
+	if h.CallBound > 0 && !unit.LeaseExpiresAt.IsZero() {
+		// perf: no keeper renews the lease until the host starts, so a startup that outlives it is ended rather than
+		// left holding the runner's drain. The services keep this context, so only the timer, not a deadline, ends it.
+		var expire context.CancelCauseFunc
+		ctx, expire = context.WithCancelCause(ctx)
+		expiry := time.AfterFunc(time.Until(unit.LeaseExpiresAt), func() { expire(errStartupExpired) })
+		renewed = func(at time.Time) {
+			if !at.IsZero() && expiry.Stop() {
+				expiry.Reset(time.Until(at))
+			}
+		}
+		defer func() {
+			if !expiry.Stop() && !errors.Is(err, errStartupExpired) {
+				err = errors.Join(err, context.Cause(ctx))
+			}
+		}()
 	}
 	started := time.Now()
 	beat, err := controller.Renew(ctx, unit.UnitID, controllerwire.RenewalRequest{})
@@ -112,6 +136,7 @@ func (h Hosting) bind(ctx context.Context, unit, original controllerwire.Claimed
 	if err != nil {
 		return nodehost.NativeServices{}, HostInputs{}, err
 	}
+	renewed(beat.ExpiresAt)
 	if beat.CancelRequested {
 		return nodehost.NativeServices{}, HostInputs{}, &lease.CancelError{Reason: beat.CancelReason}
 	}
@@ -137,7 +162,7 @@ func (h Hosting) controller(bearer string) (controllerwire.Controller, error) {
 	if open == nil {
 		open = client.NewEngineClient
 	}
-	controller, err := open(client.EngineOptions{URL: h.ControllerURL, HTTP: h.HTTP, Bearer: func(ctx context.Context) (string, error) {
+	controller, err := open(client.EngineOptions{URL: h.ControllerURL, HTTP: h.HTTP, Calls: h.Calls, CallBound: h.CallBound, Bearer: func(ctx context.Context) (string, error) {
 		if err := context.Cause(ctx); err != nil {
 			return "", err
 		}

@@ -21,6 +21,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
+	"github.com/sparkwing-dev/sparkwing/internal/limits"
 	"github.com/sparkwing-dev/sparkwing/internal/nodehost"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/releaseasset"
@@ -29,6 +30,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/settings"
 	"github.com/sparkwing-dev/sparkwing/internal/source"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
+	wingdclient "github.com/sparkwing-dev/sparkwing/internal/wingd/client"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
@@ -45,6 +47,7 @@ type localAward struct {
 	selected   engine.Resolved
 	executable string
 	db         *sql.DB
+	options    client.EngineOptions
 }
 
 func (a *localAward) expireClaim(ctx context.Context, t *testing.T, node string) []store.ReapedUnit {
@@ -60,6 +63,24 @@ func (a *localAward) expireClaim(ctx context.Context, t *testing.T, node string)
 }
 
 func newLocalAward(t *testing.T, plan nodewire.PlanDoc, admission nodehost.Admitter, wrap ...func(http.Handler) http.Handler) *localAward {
+	t.Helper()
+	a := openLocalAward(t, plan, wrap...)
+	b := a.binding
+	var err error
+	a.services, err = nodehost.NewNativeServices(t.Context(), nodehost.WithClient(nodehost.NativeConfig{Home: b.Home, Admission: nodehost.ComposeStartGate(a.state, &nodehost.LocalAdmission{Daemon: admission}, true), Local: func(runstate.NodeRow) bool { return true }, Store: a.state, Parent: a.private, Bindings: a.private, Principal: a.principal, Refresh: a.private.Principal, Renew: b.Store.AsOperator().RenewUnit, Source: source.Options{Engines: pipelineEngine{a.selected}, Base: procenv.Base{Local: true}}}, a.private))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := a.services.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return a
+}
+
+// safety: this stops short of the native services, whose process listener keeps a fake clock from advancing.
+func openLocalAward(t *testing.T, plan nodewire.PlanDoc, wrap ...func(http.Handler) http.Handler) *localAward {
 	t.Helper()
 	ctx := t.Context()
 	t.Setenv("SPARKWING_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
@@ -128,8 +149,11 @@ func newLocalAward(t *testing.T, plan nodewire.PlanDoc, admission nodehost.Admit
 	for _, around := range wrap {
 		api = around(api)
 	}
-	options := client.EngineOptions{URL: "http://controller", HTTP: pipelineHTTP(t, api), Bearer: func(context.Context) (string, error) { return string(award.Bearer), nil }}
-	a.private, err = client.NewLocalHostClient(options, a.admitted.RunID)
+	calls := pipelineHTTP(t, api)
+	transfers := *calls
+	transfers.Timeout = wingdclient.RequestTimeout
+	a.options = client.EngineOptions{URL: "http://controller", HTTP: &transfers, Calls: calls, CallBound: limits.DefaultLease, Bearer: func(context.Context) (string, error) { return string(award.Bearer), nil }}
+	a.private, err = client.NewLocalHostClient(a.options, a.admitted.RunID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +162,7 @@ func newLocalAward(t *testing.T, plan nodewire.PlanDoc, admission nodehost.Admit
 			t.Error(err)
 		}
 	})
-	remote, err := client.NewEngineClient(options)
+	remote, err := client.NewEngineClient(a.options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,15 +190,6 @@ func newLocalAward(t *testing.T, plan nodewire.PlanDoc, admission nodehost.Admit
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.services, err = nodehost.NewNativeServices(ctx, nodehost.WithClient(nodehost.NativeConfig{Home: b.Home, Admission: nodehost.ComposeStartGate(a.state, &nodehost.LocalAdmission{Daemon: admission}, true), Local: func(runstate.NodeRow) bool { return true }, Store: a.state, Parent: a.private, Bindings: a.private, Principal: a.principal, Refresh: a.private.Principal, Renew: b.Store.AsOperator().RenewUnit, Source: source.Options{Engines: pipelineEngine{a.selected}, Base: procenv.Base{Local: true}}}, a.private))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := a.services.Close(); err != nil {
-			t.Error(err)
-		}
-	})
 	return a
 }
 

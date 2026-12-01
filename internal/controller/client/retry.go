@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math/rand/v2"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
+	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
@@ -40,10 +42,33 @@ func RetryJitter(attempt int) time.Duration {
 	return RetryBackoff(max(attempt, 0)+3, 0)
 }
 
+var errCallDeadline = fmt.Errorf("controller call exceeded its lease-length deadline: %w", context.DeadlineExceeded)
+
+func (c *engineClient) callContext(ctx context.Context, wait time.Duration) (context.Context, context.CancelFunc) {
+	if c.callBound > 0 {
+		deadline := time.Now().Add(c.callBound + wait)
+		if parent, ok := ctx.Deadline(); !ok || deadline.Before(parent) {
+			return context.WithDeadlineCause(ctx, deadline, errCallDeadline)
+		}
+	}
+	return ctx, func() {}
+}
+
 // RetryHeldRequest retries an exact or read-only request within its award context.
-func RetryHeldRequest(ctx context.Context, request func() error) error {
+// Pass the controller the request uses so its configured call deadline also
+// covers retry delays. The request must use the context passed to it.
+func RetryHeldRequest(ctx context.Context, controller controllerwire.Controller, request func(context.Context) error) error {
+	if c, ok := controller.(*engineClient); ok {
+		var cancel context.CancelFunc
+		ctx, cancel = c.callContext(ctx, 0)
+		defer cancel()
+	}
+	return retryHeldRequest(ctx, request)
+}
+
+func retryHeldRequest(ctx context.Context, request func(context.Context) error) error {
 	for attempt := 0; ; attempt++ {
-		err := request()
+		err := request(ctx)
 		if err == nil {
 			return nil
 		}
@@ -69,7 +94,9 @@ func RetryHeldRequest(ctx context.Context, request func() error) error {
 	}
 }
 
-func retryUndeliveredJobRequest(ctx context.Context, request func(context.Context) error) error {
+func (c *engineClient) retryUndeliveredJobRequest(ctx context.Context, request func(context.Context) error) error {
+	ctx, cancel := c.callContext(ctx, 0)
+	defer cancel()
 	for attempt := 0; ; attempt++ {
 		err := request(ctx)
 		var operation *net.OpError

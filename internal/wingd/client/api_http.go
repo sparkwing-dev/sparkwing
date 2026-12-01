@@ -39,3 +39,9 @@ func newAPIClient(socket string, timeout time.Duration) *http.Client {
 		},
 	}
 }
+
+// NewAPICallClient carries HTTP over the private socket without RequestTimeout, for callers that bound each request
+// themselves.
+func NewAPICallClient(socket string) *http.Client {
+	return newAPIClient(socket, 0)
+}
