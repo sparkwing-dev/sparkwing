@@ -25,6 +25,7 @@ func (d *Daemon) startAdmissionProjection(ctx context.Context) func() {
 	}
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	events := make(chan admissionRunEvent, admissionProjectionCapacity)
+	// safety: startup installs the channel before the daemon starts any admission workers.
 	d.admissionProjection = events
 	done := make(chan struct{})
 	go func() {
@@ -69,6 +70,10 @@ func (d *Daemon) publishAdmissionRunEvents() {
 	clear(d.admissionRunEvents)
 	d.admissionRunEvents = d.admissionRunEvents[:0]
 	if dropped > 0 {
-		d.cfg.logf("run admission events: buffer full, dropped %d records", dropped)
+		reason := "buffer full"
+		if d.admissionProjection == nil {
+			reason = "projection stopped"
+		}
+		d.cfg.logf("run admission events: %s, dropped %d records", reason, dropped)
 	}
 }

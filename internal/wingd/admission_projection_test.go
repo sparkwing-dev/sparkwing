@@ -125,3 +125,32 @@ func TestAdmissionProjectionShutdownCancelsBlockedObserver(t *testing.T) {
 		}
 	})
 }
+
+func TestAdmissionProjectionReportsWhyStagedEventsWereDropped(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		stop bool
+		want string
+	}{
+		{name: "full", want: "buffer full, dropped 1 records"},
+		{name: "stopped", stop: true, want: "projection stopped, dropped 1 records"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var log strings.Builder
+			d := &Daemon{cfg: Config{Logf: func(format string, args ...any) {
+				fmt.Fprintf(&log, format+"\n", args...)
+			}}}
+			d.admissionProjection = make(chan admissionRunEvent, 1)
+			d.admissionProjection <- admissionRunEvent{}
+			d.stageAdmissionRunEvent("holder", "queued", nil)
+			if tc.stop {
+				d.admissionProjection = nil
+			}
+			d.publishAdmissionRunEvents()
+			d.publishAdmissionRunEvents()
+			if got := log.String(); got != "run admission events: "+tc.want+"\n" {
+				t.Errorf("wrong drop report: %q", got)
+			}
+		})
+	}
+}
