@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+
+	"github.com/sparkwing-dev/sparkwing/sparkwing"
 )
 
 type reviewer interface {
@@ -50,7 +52,7 @@ func (c codexReviewer) review(ctx context.Context, dir, session, prompt string) 
 	} else {
 		args = append(args, "--json", "-s", "read-only", "-m", c.model, "-C", dir, "-")
 	}
-	stdout, err := runWithStdin(ctx, dir, prompt, nil, "codex", args...)
+	stdout, err := runWithStdin(ctx, dir, prompt, nil, "", "codex", args...)
 	if err != nil {
 		return reviewAnswer{}, err
 	}
@@ -98,7 +100,13 @@ func (c claudeReviewer) review(ctx context.Context, dir, session, prompt string)
 	}
 	// hack: claude refuses to start inside another Claude Code session, which
 	// is how an agent running this pipeline would otherwise invoke it.
-	stdout, err := runWithStdin(ctx, dir, prompt, []string{"CLAUDECODE"}, "claude", args...)
+	unset := []string{"CLAUDECODE"}
+	var auth string
+	if secrets := sparkwing.PipelineSecrets[reviewSecrets](ctx); secrets != nil && secrets.ClaudeOAuthToken != "" {
+		unset = append(unset, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")
+		auth = secrets.ClaudeOAuthToken
+	}
+	stdout, err := runWithStdin(ctx, dir, prompt, unset, auth, "claude", args...)
 	if err != nil {
 		return reviewAnswer{}, err
 	}
@@ -116,7 +124,7 @@ func (c claudeReviewer) review(ctx context.Context, dir, session, prompt string)
 	return reviewAnswer{session: out.SessionID, text: out.Result}, nil
 }
 
-func runWithStdin(ctx context.Context, dir, stdin string, unset []string, name string, args ...string) ([]byte, error) {
+func runWithStdin(ctx context.Context, dir, stdin string, unset []string, auth, name string, args ...string) ([]byte, error) {
 	if _, err := exec.LookPath(name); err != nil {
 		return nil, fmt.Errorf("the %s CLI is not on PATH", name)
 	}
@@ -134,14 +142,23 @@ func runWithStdin(ctx context.Context, dir, stdin string, unset []string, name s
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
+	if auth != "" {
+		cmd.Env = append(cmd.Env, "CLAUDE_CODE_OAUTH_TOKEN="+auth)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	err := cmd.Run()
+	output, diagnostic := stdout.Bytes(), stderr.String()
+	if auth != "" {
+		output = bytes.ReplaceAll(output, []byte(auth), []byte("[REDACTED]"))
+		diagnostic = strings.ReplaceAll(diagnostic, auth, "[REDACTED]")
+	}
+	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
-			return nil, fmt.Errorf("%s exited %d: %s", name, exit.ExitCode(), clip(strings.TrimSpace(stderr.String()), 800))
+			return nil, fmt.Errorf("%s exited %d: %s", name, exit.ExitCode(), clip(strings.TrimSpace(diagnostic), 800))
 		}
 		return nil, fmt.Errorf("run %s: %w", name, err)
 	}
-	return stdout.Bytes(), nil
+	return output, nil
 }
