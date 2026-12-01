@@ -2,6 +2,7 @@ package wingd
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/sparkwing-dev/sparkwing/internal/limits"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
@@ -77,7 +78,12 @@ func (d *Daemon) reconcileStartupAdmissionLocked(ctx context.Context, runs termi
 	}
 	terminal, err := runs.TerminalRunIDs(ctx, ids)
 	if err != nil {
-		d.cfg.logf("startup terminal admission lookup failed; periodic sweep will retry: %v", err)
+		const message = "startup terminal admission lookup failed; periodic sweep will retry"
+		if d.cfg.Logf != nil {
+			d.cfg.logf("%s: %v", message, err)
+		} else {
+			slog.Warn(message, "error", err)
+		}
 		return nil
 	}
 	for _, id := range terminal {
