@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -63,12 +64,28 @@ func TestMaterializeStopsTheToolchainOnTermination(t *testing.T) {
 	goPIDFile := filepath.Join(scratch, "go.pid")
 	grandchildPIDFile := filepath.Join(scratch, "grandchild.pid")
 
+	engineBinary, err := testEngine()
+	if err != nil {
+		t.Fatal(err)
+	}
 	lifetime, keeper := compileLifetimePipe(t, filepath.Join(scratch, "compiler-lifetime"))
-	ready := bufio.NewReader(lifetime)
+	reader, err := lifetime.SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := &fifoReader{conn: reader, deadline: time.Now().Add(30 * time.Second)}
+	ready := bufio.NewReader(stream)
 	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestMaterializeStopsTheToolchainOnTermination$")
+	diagnostics, err := os.CreateTemp(t.TempDir(), "child-output-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer diagnostics.Close()
+	child.Stdout, child.Stderr = diagnostics, diagnostics
 	child.Env = append(scrubbed(os.Environ(),
 		"SPARKWING_FLEET", "SPARKWING_GITCACHE_URL"),
 		"SPARKWING_TEST_COMPILE_INTERRUPT_CHILD=1",
+		testEngineVariable+"="+engineBinary,
 		"SPARKWING_TEST_FLEET_COMPILE_DIR="+pipelineDir,
 		"TEST_GO_PID="+goPIDFile,
 		"TEST_COMPILER_LIFETIME="+lifetime.Name(),
@@ -100,7 +117,8 @@ func TestMaterializeStopsTheToolchainOnTermination(t *testing.T) {
 	})
 
 	if line, err := ready.ReadString('\n'); err != nil || line != "ready\n" {
-		t.Fatalf("compiler did not report readiness: %q, %v", line, err)
+		output, _ := os.ReadFile(diagnostics.Name())
+		t.Fatalf("compiler did not report readiness: %q, %v\n%s", line, err, output)
 	}
 
 	if err := keeper.Close(); err != nil {
@@ -117,12 +135,40 @@ func TestMaterializeStopsTheToolchainOnTermination(t *testing.T) {
 		t.Fatal("the CLI did not exit after SIGTERM")
 	}
 
-	if err := lifetime.SetReadDeadline(time.Now().Add(30 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
+	stream.deadline = time.Now().Add(30 * time.Second)
 	// safety: EOF requires every inherited writer to close, regardless of buffered readiness.
 	if data, err := io.ReadAll(ready); err != nil {
 		t.Fatalf("the compiler or its child outlived the CLI: data=%q err=%v", data, err)
+	}
+}
+
+type fifoReader struct {
+	conn     syscall.RawConn
+	deadline time.Time
+}
+
+func (r *fifoReader) Read(p []byte) (int, error) {
+	for {
+		var n int
+		var readErr error
+		if err := r.conn.Control(func(fd uintptr) {
+			n, readErr = syscall.Read(int(fd), p)
+		}); err != nil {
+			return 0, err
+		}
+		switch {
+		case readErr == nil && n == 0:
+			return 0, io.EOF
+		case readErr == nil:
+			return n, nil
+		case !errors.Is(readErr, syscall.EAGAIN) && !errors.Is(readErr, syscall.EINTR):
+			return 0, readErr
+		}
+		remaining := time.Until(r.deadline)
+		if remaining <= 0 {
+			return 0, os.ErrDeadlineExceeded
+		}
+		time.Sleep(min(10*time.Millisecond, remaining))
 	}
 }
 
@@ -153,9 +199,6 @@ func compileLifetimePipe(t *testing.T, path string) (*os.File, *os.File) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = pipe.Close() })
-	if err := pipe.SetReadDeadline(time.Now().Add(30 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
 	keeper, err := os.OpenFile(path, os.O_WRONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		t.Fatal(err)
