@@ -91,6 +91,9 @@ case "$*" in *--dry-run*) ;; *) git -C "$4" tag v0.1.0 ;; esac
 			toolsHead := strings.TrimSpace(gitRun(t, repo, "rev-parse", "HEAD"))
 			ctx := newTestHost(t, sparkwingtest.Options{}).Context(t.Context())
 			args := ReleaseArgs{Bump: "patch"}
+			if mode == "chosen" {
+				args.AllowStaleDocs = "v0.1.0:v0.0.1:v0.0.2"
+			}
 			weekly := mode != "chosen" && mode != "unlanded" && !strings.HasPrefix(mode, "manual-")
 			if !weekly {
 				args.Commit = head
@@ -110,6 +113,9 @@ case "$*" in *--dry-run*) ;; *) git -C "$4" tag v0.1.0 ;; esac
 					t.Fatal(readErr)
 				}
 				text := string(got)
+				if strings.Contains(text, "--allow-stale-docs\nv0.1.0:v0.0.1:v0.0.2\n") != (mode == "chosen") {
+					t.Fatalf("stale docs exception propagation: %s", text)
+				}
 				for _, want := range []string{"run\nrelease-cut\n-C\n", "--version\nv0.1.0\n", "--commit\n" + head, "--pipeline-ref\n" + toolsHead + "\n"} {
 					if !strings.Contains(text, want) {
 						t.Fatalf("cut call lacks %q: %s", want, text)
