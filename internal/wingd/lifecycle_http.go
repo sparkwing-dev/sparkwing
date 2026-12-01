@@ -33,7 +33,7 @@ func (d *Daemon) controllerHTTP(next http.Handler) http.Handler {
 		}
 		path := strings.TrimPrefix(r.URL.Path, controllerHTTPPath)
 		method := http.MethodPost
-		if path == "status" || path == "probe" {
+		if path == "status" || path == "probe" || path == "profile" {
 			method = http.MethodGet
 		}
 		if r.Method != method {
@@ -60,6 +60,8 @@ func (d *Daemon) controllerHTTP(next http.Handler) http.Handler {
 				}
 			}
 			writeControllerHTTP(w, ack)
+		case "profile":
+			serveProfile(w, r)
 		case "status":
 			if d.localControl == nil {
 				writeLoginFailure(w, &apierr.Error{Code: hosterr.Unavailable, Message: "controller runtime is unavailable"})

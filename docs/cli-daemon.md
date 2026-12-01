@@ -14,6 +14,7 @@ Inspect and manage the local controller that coordinates runs on this machine.
 
 - `events` -- Read retained local controller events
 - `install` -- Install the local controller as a login service
+- `profile` -- Capture a runtime profile of the local controller
 - `restart` -- Restart an answering local controller
 - `status` -- Report local controller status
 - `uninstall` -- Remove the controller login service
@@ -83,6 +84,44 @@ Install the local controller as a login service with restart on failure using sy
 | `-C, --checkout PATH` | Resolve the project from this local checkout path. |
 | `-h, --help` | Show command help without executing. |
 | `--help-all` | Include uncommon flags in command help. |
+
+## `sparkwing daemon profile`
+
+Capture a runtime profile of the local controller
+
+Capture a CPU, memory, goroutine or contention profile of the running local controller and save it to a private file.
+
+Ask the running local controller for one Go runtime profile and write it to --dest, a new file created with mode 0600; an existing path is refused. The command never starts a controller.
+
+cpu, mutex and block sample for --seconds, 30 by default and at most 60. CPU, mutex and block sampling run only during a capture; the Go runtime always samples heap allocations. Mutex and block profiles accumulate across captures since the controller started; pass an earlier capture to `go tool pprof -base` for the difference. heap, allocs and goroutine are snapshots and take no --seconds. goroutine aggregates identical stacks and records no argument values.
+
+The profile is served only over the controller's private Unix socket to the controller's own OS account, never through the dashboard, a proxy or a hosted controller. One capture runs at a time; a second is refused until the first finishes. Windows is not supported.
+
+A profile names functions, source files and the controller executable's absolute path, which can reveal your home directory and username; review it before sharing it.
+
+JSON emits type, bytes and saved_to, plus seconds for cpu, mutex and block captures; plain emits the saved path.
+
+### Flags
+
+| Flag | Description |
+|---|---|
+| `-o, --output FORMAT` | Pretty on a terminal; JSON when piped; explicit format wins. Values: pretty, json, plain. |
+| `-C, --checkout PATH` | Resolve the project from this local checkout path. |
+| `-h, --help` | Show command help without executing. |
+| `--help-all` | Include uncommon flags in command help. |
+| `--type TYPE` | Profile to capture. Values: cpu, heap, allocs, goroutine, mutex, block. (required) |
+| `--seconds N` | Sample a cpu, mutex or block profile for this many seconds, at most 60. Must be at least 1. |
+| `--dest FILE` | Write the profile to this new file; its parent directory must exist. (required) |
+
+### Examples
+
+```sh
+# Sample the controller's CPU for 20 seconds
+sparkwing daemon profile --type cpu --seconds 20 --dest controller.cpu.pprof
+
+# Save a heap snapshot
+sparkwing daemon profile --type heap --dest controller.heap.pprof
+```
 
 ## `sparkwing daemon restart`
 

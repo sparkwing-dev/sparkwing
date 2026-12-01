@@ -376,10 +376,24 @@ Missing sockets, unreachable owners, unsupported operations and stalled replies 
 and waits for the socket and election lock to close.
 
 The controller HTTP routes under `/api/v1/local/controller/` expose probe,
-status and drain operations. Each requires the verified local
+status, drain and profile operations. Each requires the verified local
 socket peer. Only an elected `LocalRuntime` serves lifecycle mutations. Status
 describes the running process. Native service inspection supplies installed-unit
 facts separately.
+
+`GET profile?type=TYPE[&seconds=N]` returns one Go runtime profile of the
+serving process. `serveProfile` in `profile_http.go` accepts only `cpu`, `heap`,
+`allocs`, `goroutine`, `mutex` and `block`; timed types need 1 to
+`DaemonProfileMaxSeconds` seconds and snapshots refuse `seconds`. Goroutines use
+the aggregated `debug=0` profile, never a `debug=2` dump with argument values.
+One capture runs per process, because the CPU profiler and contention rates are
+process-wide; a second request gets `conflict`, and the capture is released
+before the response is written. Mutex and block sampling is enabled only for
+the capture window and reset on every exit path. A peer on the Windows transport
+gets `unsupported_route`. The route lives in the daemon's socket
+handler chain, so the dashboard listener and the shared `internal/controller`
+handlers, which hosted controllers serve, never reach it.
+`client.ProfileLocalController` reads it without starting a process.
 
 The dashboard HTTP request follows the caller's context while waiting for
 readiness. Shutdown cancels requests and joins handlers before closing the

@@ -19,8 +19,12 @@ const RequestTimeout = 45 * time.Second
 
 // NewAPIClient carries HTTP over the private socket and refuses redirects.
 func NewAPIClient(socket string) *http.Client {
+	return newAPIClient(socket, RequestTimeout)
+}
+
+func newAPIClient(socket string, timeout time.Duration) *http.Client {
 	return &http.Client{
-		Timeout: RequestTimeout,
+		Timeout: timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
@@ -31,7 +35,7 @@ func NewAPIClient(socket string) *http.Client {
 			MaxIdleConns:          16,
 			MaxIdleConnsPerHost:   16,
 			IdleConnTimeout:       90 * time.Second,
-			ResponseHeaderTimeout: RequestTimeout,
+			ResponseHeaderTimeout: timeout,
 		},
 	}
 }

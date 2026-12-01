@@ -333,6 +333,34 @@ controller that can reach the manager.
 Installation drains and joins the existing owner before activating the managed
 service, then waits for the successor to acquire the same home and become ready.
 
+### Profiling the local controller
+
+When the controller uses more CPU or memory than its work explains,
+capture a Go runtime profile of it and read it with `go tool pprof`:
+
+```bash
+sparkwing daemon profile --type cpu --seconds 20 --dest controller.cpu.pprof
+go tool pprof -top controller.cpu.pprof
+```
+
+`--type` selects `cpu`, `heap`, `allocs`, `goroutine`, `mutex` or `block`.
+`cpu`, `mutex` and `block` sample for `--seconds`, 30 by default and at most
+60. The others are snapshots. `goroutine` aggregates identical stacks and
+records no argument values. CPU, mutex and block sampling run only during a
+capture; the Go runtime always samples heap allocations. Mutex and block
+profiles add up every capture since the controller started, so compare two
+captures with `go tool pprof -base first.pprof second.pprof`.
+
+One capture runs at a time; a second request is refused until the first
+finishes. The command never starts a controller. It writes `--dest` as a new
+file readable only by you and refuses an existing path. The controller serves
+profiles only on its private Unix socket to its own OS account. The dashboard
+address, a dashboard proxy and hosted controllers never serve them. The command
+runs on Linux and macOS; Windows is not supported. A profile names functions,
+source files, allocation sizes and the controller executable's absolute path,
+which can reveal your home directory and username, so review it before sharing
+it.
+
 ### Running with no daemon available
 
 `sparkwing run <pipeline> --allow-unadmitted` runs the same controller runtime

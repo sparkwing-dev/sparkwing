@@ -459,6 +459,8 @@ func runSparkwing(args []string) (result error) {
 		return runDaemonLifecycle(inv)
 	case "sparkwing daemon events":
 		return runDaemonEvents(inv)
+	case "sparkwing daemon profile":
+		return runDaemonProfile(inv)
 	case "sparkwing debug resume":
 		return runDebug(inv)
 	case "sparkwing docs list":

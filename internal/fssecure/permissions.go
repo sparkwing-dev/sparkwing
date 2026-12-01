@@ -52,12 +52,20 @@ func SecurePrivateDir(path string) error {
 }
 
 func OpenFile(path string, flag int) (*os.File, error) {
+	return openTightened(path, flag, func(f *os.File) error { return tightenOpen(f, fileMode) })
+}
+
+func openTightened(path string, flag int, tighten func(*os.File) error) (*os.File, error) {
 	f, err := openPrivateFile(path, flag)
 	if err != nil {
 		return nil, err
 	}
-	if err := tightenOpen(f, fileMode); err != nil {
+	if err := tighten(f); err != nil {
 		_ = f.Close()
+		if flag&(os.O_CREATE|os.O_EXCL) == os.O_CREATE|os.O_EXCL {
+			// safety: an exclusive create made this file, so remove it rather than leave one that blocks a retry.
+			err = errors.Join(err, os.Remove(path))
+		}
 		return nil, err
 	}
 	return f, nil

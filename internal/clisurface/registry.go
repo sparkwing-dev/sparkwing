@@ -60,6 +60,17 @@ func Registry() []Command {
 			{Name: "explain", Requires: []string{"run"}, Conflicts: []string{"since", "kind", "incarnation", "limit"}},
 		}},
 		{Path: "sparkwing daemon install", Platforms: []string{"linux", "darwin"}, Rules: []string{"Install the local controller as a login service with restart on failure using systemd user or launchd; no socket activation. Refuse Windows, where `sparkwing dashboard open` starts the controller on demand."}, Flags: []Flag{}},
+		{Path: "sparkwing daemon profile", Platforms: []string{"linux", "darwin"}, Rules: []string{
+			"Ask the running local controller for one Go runtime profile and write it to --dest, a new file created with mode 0600; an existing path is refused. The command never starts a controller.",
+			"cpu, mutex and block sample for --seconds, 30 by default and at most 60. CPU, mutex and block sampling run only during a capture; the Go runtime always samples heap allocations. Mutex and block profiles accumulate across captures since the controller started; pass an earlier capture to `go tool pprof -base` for the difference. heap, allocs and goroutine are snapshots and take no --seconds. goroutine aggregates identical stacks and records no argument values.",
+			"The profile is served only over the controller's private Unix socket to the controller's own OS account, never through the dashboard, a proxy or a hosted controller. One capture runs at a time; a second is refused until the first finishes. Windows is not supported.",
+			"A profile names functions, source files and the controller executable's absolute path, which can reveal your home directory and username; review it before sharing it.",
+			"JSON emits type, bytes and saved_to, plus seconds for cpu, mutex and block captures; plain emits the saved path.",
+		}, Flags: []Flag{
+			{Name: "type", Argument: "TYPE", Required: true, Values: []string{"cpu", "heap", "allocs", "goroutine", "mutex", "block"}},
+			{Name: "seconds", Argument: "N", Minimum: 1, HasMinimum: true},
+			{Name: "dest", Argument: "FILE", Required: true},
+		}},
 		{Path: "sparkwing daemon restart", Rules: []string{"The local runner and the jobs it holds keep running through the restart; the replacement controller starts a new runner only when the version changes."}, Flags: []Flag{
 			{Name: "force"},
 		}},

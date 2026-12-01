@@ -79,7 +79,7 @@ func observeRunArtifacts(ctx context.Context, inv clisurface.Invocation, reader 
 	run = detail.ID
 	if path := inv.Value("path"); path != "" {
 		dest := inv.Value("dest")
-		if err := artifactDestinationAvailable(dest); err != nil {
+		if err := destinationAvailable("sparkwing runs artifacts", dest); err != nil {
 			return err
 		}
 		file, err := os.CreateTemp(filepath.Dir(dest), ".sparkwing-artifact-*")
@@ -107,7 +107,7 @@ func observeRunArtifacts(ctx context.Context, inv clisurface.Invocation, reader 
 		if err := errors.Join(readErr, file.Close(), ctx.Err()); err != nil {
 			return err
 		}
-		if err := artifactDestinationAvailable(dest); err != nil {
+		if err := destinationAvailable("sparkwing runs artifacts", dest); err != nil {
 			return err
 		}
 		// #nosec G703 -- The local operator selects --dest and CreateTemp owns the source name.
@@ -232,12 +232,12 @@ func writeArtifact(out io.Writer, record artifactRecord, format string) error {
 	return err
 }
 
-func artifactDestinationAvailable(dest string) error {
+func destinationAvailable(command, dest string) error {
 	// #nosec G703 -- The local operator selects --dest; the controller cannot select this path.
 	_, err := os.Lstat(dest)
 	if err == nil {
 		return errors.Join(
-			&clisurface.UsageError{Path: "sparkwing runs artifacts", Message: fmt.Sprintf("destination %q already exists; choose a distinct --dest", dest)},
+			&clisurface.UsageError{Path: command, Message: fmt.Sprintf("destination %q already exists; choose a distinct --dest", dest)},
 			&os.PathError{Op: "create", Path: dest, Err: os.ErrExist},
 		)
 	}

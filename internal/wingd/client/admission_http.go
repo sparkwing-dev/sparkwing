@@ -67,31 +67,38 @@ func (cl *Client) apiCall(ctx context.Context, method, path string, input, outpu
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-Sparkwing-Version", cl.opts.Version)
-	client := NewAPIClient(wingd.APISocketBeside(cl.sock))
+	data, err := apiExchange(NewAPIClient(wingd.APISocketBeside(cl.sock)), request, maxAPIResponseBytes)
+	if err != nil {
+		return err
+	}
+	if output != nil {
+		return json.Unmarshal(data, output)
+	}
+	return nil
+}
+
+func apiExchange(client *http.Client, request *http.Request, limit int) ([]byte, error) {
 	defer client.CloseIdleConnections()
 	response, err := client.Do(request)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer response.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(response.Body, maxAPIResponseBytes+1))
+	data, err := io.ReadAll(io.LimitReader(response.Body, int64(limit)+1))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if len(data) > maxAPIResponseBytes {
-		return errors.New("wingd/client: controller response exceeds limit")
+	if len(data) > limit {
+		return nil, errors.New("wingd/client: controller response exceeds limit")
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		var envelope struct {
 			Error *apierr.Error `json:"error"`
 		}
 		if json.Unmarshal(data, &envelope) == nil && envelope.Error != nil {
-			return &httpStatusError{code: response.StatusCode, err: envelope.Error}
+			return nil, &httpStatusError{code: response.StatusCode, err: envelope.Error}
 		}
-		return &httpStatusError{code: response.StatusCode, err: fmt.Errorf("wingd/client: %s: HTTP %d: %s", path, response.StatusCode, data)}
+		return nil, &httpStatusError{code: response.StatusCode, err: fmt.Errorf("wingd/client: %s: HTTP %d: %s", request.URL.Path, response.StatusCode, data)}
 	}
-	if output != nil {
-		return json.Unmarshal(data, output)
-	}
-	return nil
+	return data, nil
 }
