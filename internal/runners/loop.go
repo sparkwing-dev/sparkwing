@@ -312,6 +312,8 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 		}
 		go func() {
 			var slotMu sync.Mutex
+			// safety: a wait resumed after Host returned must not take a slot nothing would release.
+			finished := false
 			changed := func() {
 				select {
 				case awaitChanged <- struct{}{}:
@@ -329,7 +331,7 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 				return func(ctx context.Context) {
 					slotMu.Lock()
 					defer slotMu.Unlock()
-					if release == nil {
+					if release == nil && !finished && ctx.Err() == nil {
 						select {
 						case slots <- struct{}{}:
 							release = func() { <-slots }
@@ -354,8 +356,10 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 			})
 			err := l.Host.Host(hostCtx, unit)
 			slotMu.Lock()
+			finished = true
 			if release != nil {
 				release()
+				release = nil
 			}
 			slotMu.Unlock()
 			results <- unitResult{key: key, err: err}
