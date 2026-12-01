@@ -74,7 +74,7 @@ func (h *ClaimedNodeHost) Execute(parent context.Context, input NodeInput) (err 
 		return h.setupFailure(ctx, input, err)
 	}
 	admitted := false
-	err = h.Admission.claimedNode(ctx, input, func(ctx context.Context) error {
+	err = h.Admission.claimedNode(ctx, input, nil, func(ctx context.Context) error {
 		admitted = true
 		return h.execute(ctx, input, spec)
 	})

@@ -21,7 +21,23 @@ func ComposeStartGate(state CapacityStore, compute *LocalAdmission, required boo
 	return StartGate{state: state, compute: compute, required: required}
 }
 
-func (g StartGate) claimedNode(ctx context.Context, input NodeInput, body func(context.Context) error) error {
+// perf: one run holds no more claims waiting for this machine than its grantable cores admit as one-core jobs,
+// capped by the run's workers; zero leaves the claims unbounded.
+func (g StartGate) claimWidth(ctx context.Context, workers int) int {
+	cores, ok := g.compute.grantableCores(ctx)
+	if !ok {
+		return workers
+	}
+	width := max(1, int(cores))
+	if workers > 0 {
+		width = min(width, workers)
+	}
+	return width
+}
+
+// safety: leave runs once the job stops waiting on this machine, when the store queues it behind concurrency
+// capacity or as the machine admits it, so a claim slot never waits on another run's concurrency group.
+func (g StartGate) claimedNode(ctx context.Context, input NodeInput, leave func(), body func(context.Context) error) error {
 	if g.state == nil {
 		return errors.New("execution requires the store start boundary")
 	}
@@ -29,7 +45,11 @@ func (g StartGate) claimedNode(ctx context.Context, input NodeInput, body func(c
 		return errors.New("local execution requires machine admission")
 	}
 	binding := runstate.CapacityBinding{RunID: input.Accepted.RunID, NodeID: input.NodeID, Generation: int64(input.Generation)}
+	if leave == nil {
+		leave = func() {}
+	}
 	granted, err := awaitStart(ctx, g.state, binding, executorActor(input), func(response runstate.AcquireSlotResponse) error {
+		leave()
 		if g.Queued == nil {
 			return nil
 		}
@@ -38,8 +58,12 @@ func (g StartGate) claimedNode(ctx context.Context, input NodeInput, body func(c
 	if err != nil || !granted {
 		return err
 	}
-	if g.compute == nil {
+	admitted := func(ctx context.Context) error {
+		leave()
 		return body(ctx)
+	}
+	if g.compute == nil {
+		return admitted(ctx)
 	}
 	row := runstate.NodeRow{Ref: runspec.NodeRef{RunID: runspec.RunID(input.Accepted.RunID), NodeID: runspec.NodeID(input.NodeID)}, Generation: input.Generation, Execution: input.Execution}
 	var spec runspec.Spec
@@ -47,9 +71,9 @@ func (g StartGate) claimedNode(ctx context.Context, input NodeInput, body func(c
 		return err
 	}
 	if spec.Request.Request.Burst == nil {
-		return g.compute.node(ctx, input.Accepted, row, body)
+		return g.compute.node(ctx, input.Accepted, row, admitted)
 	}
-	err = g.compute.tryNode(ctx, input.Accepted, row, body)
+	err = g.compute.tryNode(ctx, input.Accepted, row, admitted)
 	if !errors.Is(err, errComputeBusy) {
 		return err
 	}

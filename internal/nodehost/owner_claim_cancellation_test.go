@@ -36,7 +36,7 @@ func TestOwnerQueuedCancellationBeforeHeartbeatReportsCancelled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := host.executeAward(t.Context(), RunInput{GrantedRunner: input.GrantedRunner}, input.Accepted, &source.Entry{Engine: input.Engine}, runstate.ReconciledNode{Node: award}); err != nil {
+	if err := host.executeAward(t.Context(), RunInput{GrantedRunner: input.GrantedRunner}, input.Accepted, &source.Entry{Engine: input.Engine}, runstate.ReconciledNode{Node: award}, nil); err != nil {
 		t.Fatal(err)
 	}
 	row, err := f.Tenant.ReadNode(t.Context(), ref)
@@ -56,7 +56,7 @@ func TestOwnerReportsCancellationOnTheFirstSelfClaimRenewal(t *testing.T) {
 	}
 	host.Lease = lease.Keeper{Interval: time.Second, Lease: time.Minute}
 	host.Masker = deps.Masker
-	err := host.executeAward(t.Context(), RunInput{GrantedRunner: input.GrantedRunner}, input.Accepted, input.Entry, runstate.ReconciledNode{Node: node.row})
+	err := host.executeAward(t.Context(), RunInput{GrantedRunner: input.GrantedRunner}, input.Accepted, input.Entry, runstate.ReconciledNode{Node: node.row}, nil)
 	if state.snapshot.Nodes[0].Outcome != runstate.NodeCancelled {
 		t.Fatalf("initial cancellation left the claim unsettled: %+v, %v", state.snapshot.Nodes[0], err)
 	}

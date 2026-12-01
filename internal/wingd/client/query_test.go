@@ -44,3 +44,25 @@ func TestJobFitsWaitsOnlyWhenTheChargeCannotFit(t *testing.T) {
 		})
 	}
 }
+
+func TestGrantableCoresHonorsTheMachineBudgetAndHeadroom(t *testing.T) {
+	host := wingwire.ResourceState{Key: "cores", Capacity: 16, Reserved: 1.5}
+	for _, tc := range []struct {
+		name  string
+		state wingwire.QueueState
+		cores float64
+		known bool
+	}{
+		{"host less reserve", wingwire.QueueState{Resources: []wingwire.ResourceState{host}}, 14.5, true},
+		{"budget below the host", wingwire.QueueState{Resources: []wingwire.ResourceState{host}, Budget: &wingwire.BudgetState{Cores: 4, MachineCores: 16}}, 4, true},
+		{"admission off", wingwire.QueueState{AdmissionMode: "off", Resources: []wingwire.ResourceState{host}}, 0, false},
+		{"no host cores", wingwire.QueueState{}, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cores, known := GrantableCores(tc.state)
+			if cores != tc.cores || known != tc.known {
+				t.Fatalf("GrantableCores = %v, %v; want %v, %v", cores, known, tc.cores, tc.known)
+			}
+		})
+	}
+}

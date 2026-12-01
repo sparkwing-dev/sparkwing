@@ -33,12 +33,24 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 	defer func() { cancel(context.Canceled); workers.Wait() }()
 	holders := ownerJobChanges{changed: make(chan struct{})}
 	completed := make(chan ownerExecution)
-	var slots chan struct{}
-	if limit := spec.Resolved.Settings.Options.Workers.Value; limit > 0 {
-		slots = make(chan struct{}, limit)
+	limit := spec.Resolved.Settings.Options.Workers.Value
+	// perf: the controller commits each release on its own, so releasing every ready job at once only queues them
+	// there; releases share the run's workers bound, and each still publishes its job for every executor.
+	var slots, releases, claims chan struct{}
+	if limit > 0 {
+		slots, releases = make(chan struct{}, limit), make(chan struct{}, limit)
+	}
+	// perf: a claim waiting for this machine's admission costs the controller a lease renewal and cancellation reads,
+	// so a run keeps no more of them than the machine can admit at once. Every run keeps its own, so the machine's
+	// admission order still decides between runs. A burst job claims only once the machine fits it and never
+	// queues for admission, so a burst run needs no such bound.
+	if spec.Request.Request.Burst == nil {
+		if width := h.executionAdmission.claimWidth(ctx, limit); width > 0 {
+			claims = make(chan struct{}, width)
+		}
 	}
 	execute := func(ctx context.Context, request store.ReconcileRequest, cores float64, leftReady <-chan struct{}) error {
-		return h.execute(ctx, input, accepted, entry, request, localTurn{cores: cores, leftReady: leftReady, wait: holders.wait, slot: &workerSlot{slots: slots}})
+		return h.execute(ctx, input, accepted, entry, request, localTurn{cores: cores, leftReady: leftReady, wait: holders.wait, slot: &workerSlot{slots: slots}, claim: &workerSlot{slots: claims}})
 	}
 	active := map[string]context.CancelCauseFunc{}
 	releasing := map[string]*atomic.Bool{}
@@ -189,7 +201,7 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 				releasing[action.NodeID] = releasePending
 				leftReady := awaitLocal(row)
 				launch(action.NodeID, func(ctx context.Context) error {
-					return h.release(ctx, input, accepted, entry, snapshot.Run, row, action.Kind, holders.wait, func(ctx context.Context, request store.ReconcileRequest) error {
+					return h.release(ctx, input, accepted, entry, snapshot.Run, row, action.Kind, holders.wait, &workerSlot{slots: releases}, func(ctx context.Context, request store.ReconcileRequest) error {
 						releasePending.Store(false)
 						return execute(ctx, request, row.Execution.Cores, leftReady)
 					})
@@ -296,7 +308,7 @@ func (h *OwnerHost) apply(ctx context.Context, input RunInput, accepted Accepted
 	return err
 }
 
-func (h *OwnerHost) release(ctx context.Context, input RunInput, accepted AcceptedRun, entry *source.Entry, run store.RunRow, row runstate.NodeRow, kind store.DecisionKind, wait WaitNodeChange, next func(context.Context, store.ReconcileRequest) error) error {
+func (h *OwnerHost) release(ctx context.Context, input RunInput, accepted AcceptedRun, entry *source.Entry, run store.RunRow, row runstate.NodeRow, kind store.DecisionKind, wait WaitNodeChange, publishing *workerSlot, next func(context.Context, store.ReconcileRequest) error) error {
 	if h.DebugPolicy == nil || h.SkipPolicy == nil {
 		return errors.New("run host requires owner layer policies before dispatch")
 	}
@@ -368,7 +380,13 @@ func (h *OwnerHost) release(ctx context.Context, input RunInput, accepted Accept
 		if kind == store.DecisionApproval {
 			change = store.OpenApprovalNode{Ref: row.Ref, Actor: input.Owner}
 		}
+		// safety: the publishing slot covers only this write, so a release that waits on a pause, an approval or
+		// another executor never keeps an independent job from being published.
+		if err := publishing.take(ctx); err != nil {
+			return err
+		}
 		applied, err := h.Store.TransitionNode(ctx, change)
+		publishing.give()
 		if err != nil {
 			return err
 		}
@@ -391,6 +409,8 @@ type localTurn struct {
 	cores     float64
 	leftReady <-chan struct{}
 	slot      *workerSlot
+	// safety: claim is held from reconciliation until this machine admits the job or the store queues it for capacity.
+	claim *workerSlot
 }
 
 // safety: a --workers slot is held only while its job reconciles or executes, so a job waiting for machine capacity
@@ -453,8 +473,14 @@ func (h *OwnerHost) execute(ctx context.Context, run RunInput, accepted Accepted
 		return err
 	}
 	defer turn.slot.give()
+	// safety: a job takes its worker slot before its claim slot, also when it resumes after following another
+	// holder, so no job holds a claim slot while it waits for a worker slot another job holds for a claim slot.
+	if err := turn.claim.take(ctx); err != nil {
+		return err
+	}
+	defer turn.claim.give()
 
-	result, err := followReconciliation(ctx, h.Store, request, turn.slot.whileFollowing(turn.wait))
+	result, err := followReconciliation(ctx, h.Store, request, turn.claim.whileFollowing(turn.slot.whileFollowing(turn.wait)))
 	if err != nil {
 		// safety: completion or cancellation can commit while reconciliation is in flight.
 		snapshot, readErr := h.Store.ReadSnapshot(ctx, run.RunID)
@@ -470,10 +496,10 @@ func (h *OwnerHost) execute(ctx context.Context, run RunInput, accepted Accepted
 	if result.Kind != runstate.Execute {
 		return nil
 	}
-	return h.executeAward(ctx, run, accepted, entry, result)
+	return h.executeAward(ctx, run, accepted, entry, result, turn.claim.give)
 }
 
-func (h *OwnerHost) executeAward(ctx context.Context, run RunInput, accepted AcceptedRun, entry *source.Entry, result runstate.ReconciledNode) error {
+func (h *OwnerHost) executeAward(ctx context.Context, run RunInput, accepted AcceptedRun, entry *source.Entry, result runstate.ReconciledNode, admitted func()) error {
 	input, err := NewNodeInput(accepted, result.Node, entry.Engine, run.GrantedRunner)
 	if err != nil {
 		return err
@@ -493,15 +519,15 @@ func (h *OwnerHost) executeAward(ctx context.Context, run RunInput, accepted Acc
 		err = claimSetupFailure(workCtx, input, err, h.Masker.Mask, h.Store.TransitionNode, h.Store.ReadSnapshot)
 		return h.executionError(ctx, accepted.RunID, ownerExecution{nodeID: input.NodeID, err: err})
 	}
-	admitted := false
-	err = h.executionAdmission.claimedNode(workCtx, input, func(ctx context.Context) error {
-		admitted = true
+	started := false
+	err = h.executionAdmission.claimedNode(workCtx, input, admitted, func(ctx context.Context) error {
+		started = true
 		return h.Executor.Execute(ctx, input)
 	})
-	if err != nil && !admitted {
+	if err != nil && !started {
 		err = claimSetupFailure(workCtx, input, err, h.Masker.Mask, h.Store.TransitionNode, h.Store.ReadSnapshot)
 	}
-	if err == nil && !admitted {
+	if err == nil && !started {
 		return deferRelease(ctx)
 	}
 	return h.executionError(ctx, accepted.RunID, ownerExecution{nodeID: input.NodeID, err: errors.Join(err, context.Cause(workCtx))})

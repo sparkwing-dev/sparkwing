@@ -106,6 +106,23 @@ func (a *LocalAdmission) machineFitsJob(ctx context.Context, cores float64) bool
 	return err != nil || wingdclient.JobFits(state, cores)
 }
 
+func (a *LocalAdmission) grantableCores(ctx context.Context) (float64, bool) {
+	if a == nil {
+		return 0, false
+	}
+	machine, ok := a.Daemon.(machineQueue)
+	if !ok {
+		return 0, false
+	}
+	probe, cancel := context.WithTimeout(ctx, machineProbeTimeout)
+	defer cancel()
+	state, err := machine.QueueState(probe)
+	if err != nil {
+		return 0, false
+	}
+	return wingdclient.GrantableCores(state)
+}
+
 // perf: waiting here on the local daemon, rather than returning to the scheduler, keeps a job the machine
 // cannot fit from reading the controller's snapshot every poll.
 func (a *LocalAdmission) awaitJobFits(ctx context.Context, cores float64, leftReady <-chan struct{}) error {

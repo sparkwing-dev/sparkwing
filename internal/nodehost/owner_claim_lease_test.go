@@ -26,7 +26,7 @@ func TestOwnerCannotExecuteBeforeItsSelfClaimRenews(t *testing.T) {
 					t.Error("executed without a successful claim renewal")
 					return nil
 				})}
-				err := h.executeAward(t.Context(), RunInput{GrantedRunner: input.GrantedRunner}, input.Accepted, input.Entry, runstate.ReconciledNode{Kind: runstate.Execute, Node: state.row})
+				err := h.executeAward(t.Context(), RunInput{GrantedRunner: input.GrantedRunner}, input.Accepted, input.Entry, runstate.ReconciledNode{Kind: runstate.Execute, Node: state.row}, nil)
 				if !errors.Is(err, lease.ErrLeaseLost) && !errors.Is(err, lease.ErrSilent) {
 					t.Fatalf("renewal refusal did not stop the claim: %v", err)
 				}

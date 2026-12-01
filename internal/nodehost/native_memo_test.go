@@ -136,7 +136,7 @@ func nativeExecutorMemoRuns(t *testing.T, repo runspec.RepoKey) {
 			t.Fatal(err)
 		}
 		admission := ComposeStartGate(f.Tenant, &LocalAdmission{Daemon: daemon}, false)
-		if err := admission.claimedNode(ctx, input, func(ctx context.Context) error { return host.Execute(ctx, input) }); err != nil {
+		if err := admission.claimedNode(ctx, input, nil, func(ctx context.Context) error { return host.Execute(ctx, input) }); err != nil {
 			t.Fatal(err)
 		}
 		row, err := f.Tenant.ReadNode(ctx, ref)

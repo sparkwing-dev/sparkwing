@@ -33,7 +33,7 @@ func approvalFixture(t *testing.T, gate nodewire.ApprovalSpec) *storeHostFixture
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = f.Host.release(t.Context(), f.Input, f.Accepted, entry, run, row, store.DecisionApproval, nil, func(context.Context, store.ReconcileRequest) error {
+	err = f.Host.release(t.Context(), f.Input, f.Accepted, entry, run, row, store.DecisionApproval, nil, nil, func(context.Context, store.ReconcileRequest) error {
 		t.Fatal("approval entered the attempt executor")
 		return nil
 	})
@@ -157,7 +157,7 @@ func TestApprovalGateFailsOnAStoreThatCannotRecover(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = f.Host.release(t.Context(), f.Input, f.Accepted, entry, run, row, store.DecisionApproval, nil, func(context.Context, store.ReconcileRequest) error {
+	err = f.Host.release(t.Context(), f.Input, f.Accepted, entry, run, row, store.DecisionApproval, nil, nil, func(context.Context, store.ReconcileRequest) error {
 		t.Fatal("failed approval entered executor")
 		return nil
 	})

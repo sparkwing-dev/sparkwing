@@ -42,7 +42,7 @@ func TestBurstBusyComputeRelinquishesPermitCapacityAndAward(t *testing.T) {
 		return nil, &wingdclient.AdmissionError{Key: "capacity", Policy: wingwire.PolicyFail}
 	})}
 	gate := ComposeStartGate(fixture.Tenant, compute, true)
-	if err := gate.claimedNode(t.Context(), input, func(context.Context) error { t.Fatal("busy compute executed"); return nil }); err != nil {
+	if err := gate.claimedNode(t.Context(), input, nil, func(context.Context) error { t.Fatal("busy compute executed"); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	after := capacityRow(t, fixture, "job")

@@ -30,7 +30,7 @@ func releaseRemote(t *testing.T, f *storeHostFixture, node string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Host.release(t.Context(), f.Input, f.Accepted, entry, run, row, store.DecisionReady, nil, func(context.Context, store.ReconcileRequest) error {
+	if err := f.Host.release(t.Context(), f.Input, f.Accepted, entry, run, row, store.DecisionReady, nil, nil, func(context.Context, store.ReconcileRequest) error {
 		t.Fatal("remote work entered owner executor")
 		return nil
 	}); err != nil {
@@ -205,7 +205,7 @@ func TestDispatchLeavesConcurrencyToRemoteExecution(t *testing.T) {
 							_, input = claimRemote(t, f, id)
 						}
 						admission := ComposeStartGate(f.Tenant, nil, false)
-						if err := admission.claimedNode(ctx, input, func(ctx context.Context) error {
+						if err := admission.claimedNode(ctx, input, nil, func(ctx context.Context) error {
 							key := fixtureJobCapacityKey("db", scope, f.Input.RunID, f.Actor.Owner.Holder)
 							state, err := f.Tenant.GetConcurrencyState(ctx, key)
 							if err != nil || len(state.Holders) != 1 || state.Holders[0].NodeID != id {
@@ -269,14 +269,14 @@ func TestDispatchStoreCancellationDrainsTheRemoteHolder(t *testing.T) {
 	}
 	_, input := claimRemote(t, f, "build")
 	admission := ComposeStartGate(f.Tenant, nil, false)
-	if err := admission.claimedNode(ctx, input, func(context.Context) error { return nil }); err != nil {
+	if err := admission.claimedNode(ctx, input, nil, func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 
 	replacement := newStoreHostFixtureOn(t, f.Store, plan, runspec.Options{})
 	releaseRemote(t, replacement, "build")
 	_, replacementInput := claimRemote(t, replacement, "build")
-	if err := ComposeStartGate(replacement.Tenant, nil, false).claimedNode(ctx, replacementInput, func(context.Context) error { return nil }); err != nil {
+	if err := ComposeStartGate(replacement.Tenant, nil, false).claimedNode(ctx, replacementInput, nil, func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	f.State.notify()

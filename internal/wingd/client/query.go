@@ -102,12 +102,8 @@ func JobFits(state wingwire.QueueState, cores float64) bool {
 	}
 	// safety: the ledger counts whole millicores, rounding a request half away from zero, so a charge that rounds
 	// to the free room fits.
-	milli := func(v float64) int64 { return int64(math.Round(v * 1000)) }
 	available, room := milli(host.Available), milli(host.Available)+milli(host.Held)
-	grantable := milli(host.Capacity) - milli(host.Reserved)
-	if state.Budget != nil && state.Budget.MachineCores > 0 {
-		grantable = min(milli(state.Budget.MachineCores)-milli(host.Reserved), milli(state.Budget.Cores))
-	}
+	grantable := grantableMillicores(state, host)
 	// safety: the daemon clamps a charge to its idle grantable cores. The ledger's room (Available plus Held) bounds
 	// that clamp from below only while the snapshot agrees with the machine's grantable cores; a room above them,
 	// as while a capacity refresh still shows the previous headroom, leaves the clamp unknown.
@@ -116,6 +112,28 @@ func JobFits(state wingwire.QueueState, cores float64) bool {
 	}
 	return available >= min(milli(cores), room)
 }
+
+// GrantableCores reports the most cores the ledger admits at once: the host's capacity less its headroom reserve,
+// capped by any machine budget. It reports false when admission is off or the state names no host cores.
+func GrantableCores(state wingwire.QueueState) (float64, bool) {
+	if state.AdmissionMode == string(admission.ModeOff) {
+		return 0, false
+	}
+	host, ok := hostCores(state)
+	if !ok || host.Capacity <= 0 {
+		return 0, false
+	}
+	return float64(grantableMillicores(state, host)) / 1000, true
+}
+
+func grantableMillicores(state wingwire.QueueState, host wingwire.ResourceState) int64 {
+	if state.Budget != nil && state.Budget.MachineCores > 0 {
+		return min(milli(state.Budget.MachineCores)-milli(host.Reserved), milli(state.Budget.Cores))
+	}
+	return milli(host.Capacity) - milli(host.Reserved)
+}
+
+func milli(v float64) int64 { return int64(math.Round(v * 1000)) }
 
 // safety: the first "cores" row is the host CPU row, because the daemon lists host rows before semaphore rows and a
 // semaphore may share the name.

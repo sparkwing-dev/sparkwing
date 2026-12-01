@@ -41,7 +41,7 @@ func capacityFixture(t *testing.T) (StartGate, *capacityProbe, AcceptedRun, runs
 func TestStartGateRequestsPermitForGroupFreeWork(t *testing.T) {
 	gate, probe, accepted, row := capacityFixture(t)
 	ran := false
-	err := gate.claimedNode(t.Context(), NodeInput{Accepted: accepted, NodeID: string(row.Ref.NodeID), Generation: row.Generation}, func(context.Context) error { ran = true; return nil })
+	err := gate.claimedNode(t.Context(), NodeInput{Accepted: accepted, NodeID: string(row.Ref.NodeID), Generation: row.Generation}, nil, func(context.Context) error { ran = true; return nil })
 	if err != nil || !ran || len(probe.bindings) != 1 {
 		t.Fatalf("ran=%t requests=%d error=%v", ran, len(probe.bindings), err)
 	}
@@ -64,7 +64,7 @@ func TestStartDecisionsAndPolling(t *testing.T) {
 					return runstate.AcquireSlotResponse{Kind: k}, nil
 				}
 				ran := false
-				err := gate.claimedNode(t.Context(), NodeInput{Accepted: accepted, NodeID: string(row.Ref.NodeID), Generation: row.Generation}, func(context.Context) error { ran = true; return nil })
+				err := gate.claimedNode(t.Context(), NodeInput{Accepted: accepted, NodeID: string(row.Ref.NodeID), Generation: row.Generation}, nil, func(context.Context) error { ran = true; return nil })
 				if kind == runstate.AcquireQueued {
 					if err != nil || !ran || len(probe.bindings) != 2 {
 						t.Fatalf("ran=%t error=%v", ran, err)
@@ -101,7 +101,7 @@ func TestStartBoundaryErrorsStayErrors(t *testing.T) {
 	probe.admit = func(context.Context) (runstate.AcquireSlotResponse, error) {
 		return runstate.AcquireSlotResponse{}, denied
 	}
-	err := gate.claimedNode(t.Context(), NodeInput{Accepted: accepted, NodeID: string(row.Ref.NodeID), Generation: row.Generation}, func(context.Context) error { t.Fatal("ran after refusal"); return nil })
+	err := gate.claimedNode(t.Context(), NodeInput{Accepted: accepted, NodeID: string(row.Ref.NodeID), Generation: row.Generation}, nil, func(context.Context) error { t.Fatal("ran after refusal"); return nil })
 	if !errors.Is(err, denied) {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestQueuedAdmissionLeavesRunnerSlotForAwaitedChild(t *testing.T) {
 			}
 		}
 		ran := false
-		err := gate.claimedNode(ctx, NodeInput{Accepted: accepted, NodeID: string(row.Ref.NodeID), Generation: row.Generation}, func(context.Context) error {
+		err := gate.claimedNode(ctx, NodeInput{Accepted: accepted, NodeID: string(row.Ref.NodeID), Generation: row.Generation}, nil, func(context.Context) error {
 			ran = true
 			if len(slots) != 1 {
 				t.Error("job resumed without reacquiring runner inventory")
@@ -168,7 +168,7 @@ func TestQueuedAdmissionBacksOffAndRefusalDoesNotReacquire(t *testing.T) {
 		probe.admit = func(context.Context) (runstate.AcquireSlotResponse, error) {
 			return runstate.AcquireSlotResponse{Kind: runstate.AcquireQueued}, nil
 		}
-		err := gate.claimedNode(ctx, NodeInput{Accepted: accepted, NodeID: string(row.Ref.NodeID), Generation: row.Generation}, func(context.Context) error {
+		err := gate.claimedNode(ctx, NodeInput{Accepted: accepted, NodeID: string(row.Ref.NodeID), Generation: row.Generation}, nil, func(context.Context) error {
 			t.Error("queued job executed")
 			return nil
 		})
@@ -196,7 +196,7 @@ func TestQueuedAdmissionRefusalLeavesInventoryReleased(t *testing.T) {
 					}
 					return runstate.AcquireSlotResponse{Kind: kind}, nil
 				}
-				err := gate.claimedNode(ctx, NodeInput{Accepted: accepted, NodeID: string(row.Ref.NodeID), Generation: row.Generation}, func(context.Context) error {
+				err := gate.claimedNode(ctx, NodeInput{Accepted: accepted, NodeID: string(row.Ref.NodeID), Generation: row.Generation}, nil, func(context.Context) error {
 					t.Error("refused job executed")
 					return nil
 				})
@@ -219,7 +219,7 @@ func TestAdmissionRaceOverflowReturnsTheUnstartedClaim(t *testing.T) {
 		ctx = WithAdmissionWait(ctx, func() (func(context.Context), func()) {
 			return nil, func() {}
 		})
-		err := gate.claimedNode(ctx, NodeInput{Accepted: accepted, NodeID: string(row.Ref.NodeID), Generation: row.Generation}, func(context.Context) error {
+		err := gate.claimedNode(ctx, NodeInput{Accepted: accepted, NodeID: string(row.Ref.NodeID), Generation: row.Generation}, nil, func(context.Context) error {
 			t.Error("unadmitted race loser executed")
 			return nil
 		})
@@ -244,7 +244,7 @@ func TestAdmissionRaceReturnsToStoreAndAdmitsAfterCapacityFrees(t *testing.T) {
 	defer cancel()
 	ctx = WithAdmissionWait(ctx, func() (func(context.Context), func()) { return nil, func() {} })
 	gate := ComposeStartGate(f.Tenant, nil, false)
-	if err := gate.claimedNode(ctx, loser, func(context.Context) error { t.Error("race loser ran without capacity"); return nil }); err != nil {
+	if err := gate.claimedNode(ctx, loser, nil, func(context.Context) error { t.Error("race loser ran without capacity"); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	after := capacityRow(t, f, "race")
@@ -256,7 +256,7 @@ func TestAdmissionRaceReturnsToStoreAndAdmitsAfterCapacityFrees(t *testing.T) {
 	}
 	_, retry := claimRemote(t, f, "race")
 	ran := false
-	if err := gate.claimedNode(t.Context(), retry, func(ctx context.Context) error { ran = true; return f.report(ctx, retry, runstate.NodeSuccess) }); err != nil || !ran {
+	if err := gate.claimedNode(t.Context(), retry, nil, func(ctx context.Context) error { ran = true; return f.report(ctx, retry, runstate.NodeSuccess) }); err != nil || !ran {
 		t.Fatalf("freed capacity did not admit returned job: ran=%t error=%v", ran, err)
 	}
 	row, err := f.Tenant.ReadNode(t.Context(), runspec.NodeRef{RunID: runspec.RunID(retry.Accepted.RunID), NodeID: "race"})
@@ -288,7 +288,7 @@ func TestAdmissionRaceSuspendsThenReacquiresAfterCapacityFrees(t *testing.T) {
 		return f.report(ctx, holder, runstate.NodeSuccess)
 	}
 	ran := false
-	if err := gate.claimedNode(ctx, loser, func(ctx context.Context) error {
+	if err := gate.claimedNode(ctx, loser, nil, func(ctx context.Context) error {
 		ran = true
 		if !resumed {
 			t.Error("admitted race resumed without runner inventory")

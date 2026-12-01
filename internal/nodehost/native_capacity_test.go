@@ -78,7 +78,7 @@ func TestNativeHostBindsRealCapacityPerRun(t *testing.T) {
 func TestNativeHostRejectsStartsWithoutStore(t *testing.T) {
 	_, _, accepted, row := capacityFixture(t)
 	gate := ComposeStartGate(nil, nil, false)
-	if err := gate.claimedNode(t.Context(), NodeInput{Accepted: accepted, NodeID: string(row.Ref.NodeID), Generation: row.Generation}, func(context.Context) error { t.Fatal("executed without start boundary"); return nil }); err == nil {
+	if err := gate.claimedNode(t.Context(), NodeInput{Accepted: accepted, NodeID: string(row.Ref.NodeID), Generation: row.Generation}, nil, func(context.Context) error { t.Fatal("executed without start boundary"); return nil }); err == nil {
 		t.Fatal("missing store admitted work")
 	}
 }
@@ -218,7 +218,7 @@ func TestNativeClaimedAdmissionAcquiresConcurrencyOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := claimed.Admission.claimedNode(t.Context(), NodeInput{Accepted: accepted, NodeID: string(row.Ref.NodeID), Generation: row.Generation, Execution: row.Execution}, func(context.Context) error { return nil }); err != nil {
+	if err := claimed.Admission.claimedNode(t.Context(), NodeInput{Accepted: accepted, NodeID: string(row.Ref.NodeID), Generation: row.Generation, Execution: row.Execution}, nil, func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	requests := daemon.requests()

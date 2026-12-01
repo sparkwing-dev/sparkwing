@@ -26,7 +26,7 @@ func TestBurstRequestsLogicalPermitBeforeNonblockingCompute(t *testing.T) {
 		}
 		return nil, &wingdclient.AdmissionError{Policy: wingwire.PolicyFail, Key: "capacity"}
 	})}
-	err := gate.claimedNode(t.Context(), NodeInput{Accepted: accepted, NodeID: string(row.Ref.NodeID), Generation: row.Generation, Execution: row.Execution}, func(context.Context) error { t.Fatal("busy compute executed"); return nil })
+	err := gate.claimedNode(t.Context(), NodeInput{Accepted: accepted, NodeID: string(row.Ref.NodeID), Generation: row.Generation, Execution: row.Execution}, nil, func(context.Context) error { t.Fatal("busy compute executed"); return nil })
 	if err != nil || probe.relinquished != 1 {
 		t.Fatalf("relinquished=%d error=%v", probe.relinquished, err)
 	}
@@ -41,7 +41,7 @@ func TestBurstComputeIsUntouchedWhileLogicalCapacityWaits(t *testing.T) {
 		t.Fatal("compute preceded admission")
 		return nil, nil
 	})}
-	if err := gate.claimedNode(t.Context(), NodeInput{Accepted: accepted, NodeID: string(row.Ref.NodeID), Generation: row.Generation}, func(context.Context) error { return nil }); err == nil {
+	if err := gate.claimedNode(t.Context(), NodeInput{Accepted: accepted, NodeID: string(row.Ref.NodeID), Generation: row.Generation}, nil, func(context.Context) error { return nil }); err == nil {
 		t.Fatal("skip lost")
 	}
 }
