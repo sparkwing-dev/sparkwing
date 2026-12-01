@@ -10,12 +10,11 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
-func localOwnerRenew(current func(context.Context) (capability.Principal, error), renew func(context.Context, string, bool) (runstate.LeaseBeat, error)) func(context.Context, runstate.Actor, bool) (runstate.LeaseBeat, error) {
+// safety: an award's authority and fence never change, so renewal checks the actor against the principal the award
+// authenticated and spends no authentication read; the controller authenticates the renewal itself and refuses a
+// revoked or superseded claim.
+func localOwnerRenew(principal capability.Principal, renew func(context.Context, string, bool) (runstate.LeaseBeat, error)) func(context.Context, runstate.Actor, bool) (runstate.LeaseBeat, error) {
 	return func(ctx context.Context, actor runstate.Actor, computing bool) (runstate.LeaseBeat, error) {
-		principal, err := current(ctx)
-		if err != nil {
-			return runstate.LeaseBeat{}, err
-		}
 		c := principal.Capability
 		owned := c.Unit == capability.UnitTrigger && c.Binding.Kind == capability.BindingTrigger || c.Unit == capability.UnitPlan && c.Binding.Kind == capability.BindingRun
 		fenced := actor.Owner == runstate.OwnerLeaseRef{Kind: runstate.OwnerTrigger, EvalFence: runspec.EvalFence{RunID: runspec.RunID(c.Binding.RunID), Holder: c.Binding.Holder, Generation: runspec.ClaimGeneration(c.Binding.Generation)}}

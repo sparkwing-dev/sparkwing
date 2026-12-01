@@ -498,3 +498,42 @@ func TestNativeServicesNamesRefusedSubmittedVariable(t *testing.T) {
 		})
 	}
 }
+
+func TestOwnerRenewalSendsTheHeartbeatWithoutReadingAuthentication(t *testing.T) {
+	cfg, _ := nativeConfigFixture(t)
+	owner := capability.Principal{Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: "owner"}, Capability: capability.Capability{
+		Prefix: "owner", Team: "default", Unit: capability.UnitTrigger, Binding: capability.Binding{Kind: capability.BindingTrigger, RunID: "run", Holder: "account", Generation: 1},
+	}}
+	refreshes, renewals := 0, 0
+	cfg.Principal = owner
+	cfg.Refresh = func(context.Context) (capability.Principal, error) { refreshes++; return owner, nil }
+	cfg.Storage = func(context.Context, capability.Principal) (StorageBinding, error) {
+		return StorageBinding{Bytes: executorStorageBytes{}, Records: executorStorageRecords{}, Authority: blob.Authority{CapabilityRef: "owner"}}, nil
+	}
+	cfg.Renew = func(_ context.Context, prefix string, _ bool) (runstate.LeaseBeat, error) {
+		renewals++
+		if prefix != "owner" {
+			t.Fatalf("renewed %q, want the award's prefix", prefix)
+		}
+		return runstate.LeaseBeat{}, nil
+	}
+	services, err := nativeServices(t.Context(), cfg, func(string, string) (net.Listener, error) { return &processListener{closed: make(chan struct{})}, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := services.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	read := refreshes
+	actor := runstate.Actor{Kind: runstate.ActorRunHost, Authority: owner.Authority, CapabilityPrefix: "owner", Owner: runstate.OwnerLeaseRef{Kind: runstate.OwnerTrigger, EvalFence: runspec.EvalFence{RunID: "run", Holder: "account", Generation: 1}}}
+	for range 3 {
+		if _, err := services.Config.Owner.Renew(t.Context(), actor, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if renewals != 3 || refreshes != read {
+		t.Fatalf("three owner renewals sent %d heartbeats and %d authentication reads, want 3 and none", renewals, refreshes-read)
+	}
+}

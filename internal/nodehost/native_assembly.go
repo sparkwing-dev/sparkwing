@@ -244,11 +244,11 @@ func nativeServices(ctx context.Context, cfg NativeConfig, listen func(string, s
 	follower := stateFollower{Store: cfg.Store, Subscribe: localStateSubscription, Hold: cfg.WaitSnapshot}
 	debug := storeDebugBoundary{store: cfg.Store, follower: follower}
 	config := NativeHostConfig{
-		Store: logHostStore{NativeHostStore: cfg.Store, logs: logs, unit: cfg.Principal.Capability.Unit}, Lease: lease.Keeper{Diagnostics: diagnostics, Lease: limits.DefaultLease, Interval: limits.Renew(limits.DefaultLease)},
+		Store: logHostStore{NativeHostStore: cfg.Store, logs: logs, unit: cfg.Principal.Capability.Unit}, Lease: lease.Keeper{Diagnostics: diagnostics, Lease: limits.DefaultLease, Interval: limits.Renew(limits.DefaultLease), Attempt: limits.DefaultLease / 4},
 		Source: sourceOptions, Snapshots: snapshots, Masks: masks, Processes: processes, Router: router,
 		Validation: nodeproto.ValidationContext{Placement: store.RequestPlacement(run.Run.Request.Request)},
 		Admission:  cfg.Admission,
-		Owner:      OwnerOperations{Renew: localOwnerRenew(current, cfg.Renew), Local: cfg.Local, Debug: debug, Wait: follower.wait, AdoptClaim: claims.adopt, ExpansionActor: cfg.ExpansionActor},
+		Owner:      OwnerOperations{Renew: localOwnerRenew(cfg.Principal, cfg.Renew), Local: cfg.Local, Debug: debug, Wait: follower.wait, AdoptClaim: claims.adopt, ExpansionActor: cfg.ExpansionActor},
 		PlanningLog: func(ctx context.Context, frame nodewire.FrameLog) error {
 			return processes.Log(ctx, run.Run.ID, "", frame)
 		},

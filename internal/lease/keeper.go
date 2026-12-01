@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"math/rand/v2"
 	"time"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
@@ -29,6 +30,10 @@ type Keeper struct {
 	Renew       func(context.Context) (Beat, error)
 	Interval    time.Duration
 	Lease       time.Duration
+	// Attempt bounds one renewal attempt, and a failed attempt is retried after a short jittered backoff, so a slow
+	// or lost renewal cannot spend the lease. Set it below Interval for a Renew that sends one heartbeat. Leave it
+	// zero for a Renew that does more work first, which then runs unbounded and is retried at the interval.
+	Attempt time.Duration
 	// Observe receives successful watch updates without changing renewal cadence.
 	Observe func(Beat)
 	// WaitCancellation observes requested cancellation without renewing authority.
@@ -100,6 +105,7 @@ func (k Keeper) Run(ctx context.Context) (unit context.Context, stop func()) {
 		defer close(done)
 		defer cancel(context.Canceled)
 		every := k.Interval
+		failures := 0
 		var serverWall time.Time
 		expired := func() bool {
 			// safety: the server's decoded wall expiry still binds, because after a host suspend the
@@ -114,7 +120,12 @@ func (k Keeper) Run(ctx context.Context) (unit context.Context, stop func()) {
 			}
 			sent := time.Now()
 			renewal := trace.emit("renewal_start", sent, time.Time{}, "", 0)
-			beat, err := k.Renew(unit)
+			attempt, endAttempt := unit, context.CancelFunc(func() {})
+			if k.Attempt > 0 {
+				attempt, endAttempt = context.WithTimeout(unit, k.Attempt)
+			}
+			beat, err := k.Renew(attempt)
+			endAttempt()
 			outcome, code := "success", ""
 			if err != nil {
 				outcome, code = "error", renewalErrorCode(err)
@@ -151,7 +162,14 @@ func (k Keeper) Run(ctx context.Context) (unit context.Context, stop func()) {
 				}
 				every = min(k.Interval, max(time.Until(expires)/3, minInterval))
 			}
-			next := time.Now().Add(max(every, retryAfter(err)))
+			delay := every
+			if err == nil {
+				failures = 0
+			} else if k.Attempt > 0 {
+				failures++
+				delay = retryDelay(failures, every)
+			}
+			next := time.Now().Add(max(delay, retryAfter(err)))
 			if err == nil {
 				select {
 				case renewed <- leaseUpdate{expires: expires, renewal: renewal}:
@@ -195,6 +213,14 @@ func (k Keeper) Run(ctx context.Context) (unit context.Context, stop func()) {
 		<-cancelDone
 		<-executionDone
 	}
+}
+
+// safety: the delay doubles from one second up to the interval and is drawn from its upper half, so keepers that
+// fail together against a slow controller do not retry together.
+func retryDelay(failures int, every time.Duration) time.Duration {
+	ceiling := min(every, minInterval<<min(failures-1, 6))
+	// #nosec G404 -- retry jitter carries no authority.
+	return ceiling/2 + rand.N(ceiling/2+1)
 }
 
 func renewalErrorCode(err error) string {

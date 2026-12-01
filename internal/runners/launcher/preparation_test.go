@@ -191,3 +191,32 @@ func TestPreparationRenewalIgnoresPersistentRetirementFailure(t *testing.T) {
 		}
 	})
 }
+
+func TestPreparationKeepsItsLeaseWhileReconciliationIsSlow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		boundary, kube := boundaryFixture()
+		l, _, _, control := fixture()
+		kube.PrependReactor("list", "jobs", func(ktesting.Action) (bool, runtime.Object, error) {
+			time.Sleep(50 * time.Second)
+			return false, nil, nil
+		})
+		renewals := 0
+		l.Kube, l.Boundary, l.Control = kube, boundary, preparationControl{CloudControl: control, prepare: func(ctx context.Context, _ []capability.LeaseRef) (time.Time, error) {
+			if err := ctx.Err(); err != nil {
+				return time.Time{}, err
+			}
+			renewals++
+			return time.Now().Add(limits.DefaultLease), nil
+		}}
+		ctx, stop, _, err := l.keepPreparation(t.Context(), control.award.Binding.LeaseRef())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stop()
+		time.Sleep(4 * limits.Renew(limits.DefaultLease))
+		synctest.Wait()
+		if ctx.Err() != nil || renewals < 3 {
+			t.Fatalf("a 50s Job list ended preparation: renewals=%d cause=%v", renewals, context.Cause(ctx))
+		}
+	})
+}

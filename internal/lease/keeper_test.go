@@ -6,6 +6,9 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 func FuzzKeeperCancellationReason(f *testing.F) {
@@ -132,6 +135,84 @@ func TestKeeperLeaseStartsWhenRenewalIsSent(t *testing.T) {
 		}
 		if !errors.Is(context.Cause(ctx), ErrSilent) {
 			t.Fatalf("cause=%v", context.Cause(ctx))
+		}
+	})
+}
+
+func TestKeeperRetriesAHungRenewalBeforeTheLeaseRunsOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		keeper := Keeper{
+			Interval: time.Minute, Lease: 3 * time.Minute, Attempt: 45 * time.Second,
+			Renew: func(ctx context.Context) (Beat, error) {
+				calls++
+				if calls%2 == 0 {
+					<-ctx.Done()
+					return Beat{}, context.Cause(ctx)
+				}
+				time.Sleep(30 * time.Second)
+				return Beat{}, nil
+			},
+		}
+		ctx, stop := keeper.Run(t.Context())
+		defer stop()
+		time.Sleep(time.Hour)
+		if err := context.Cause(ctx); err != nil {
+			t.Fatalf("a controller that answers every other renewal in 30s lost the lease after %d renewals: %v", calls, err)
+		}
+	})
+}
+
+func TestKeeperRetriesAFailedRenewalWithJitteredBackoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls []time.Time
+		unavailable := &apierr.Error{Code: hosterr.Unavailable, Message: "controller busy"}
+		keeper := Keeper{
+			Interval: time.Minute, Lease: 3 * time.Minute, Attempt: 45 * time.Second,
+			Renew: func(context.Context) (Beat, error) {
+				calls = append(calls, time.Now())
+				if len(calls)%4 != 1 {
+					return Beat{}, unavailable
+				}
+				return Beat{}, nil
+			},
+		}
+		ctx, stop := keeper.Run(t.Context())
+		time.Sleep(time.Hour)
+		err := context.Cause(ctx)
+		stop()
+		if err != nil {
+			t.Fatalf("three failed renewals in a row lost the lease after %d renewals: %v", len(calls), err)
+		}
+		for i := 1; i < len(calls); i++ {
+			if i%4 == 1 {
+				continue
+			}
+			ceiling := time.Second << ((i - 2) % 4)
+			if gap := calls[i].Sub(calls[i-1]); gap < ceiling/2 || gap > ceiling {
+				t.Fatalf("retry %d came %v after the failure, want between %v and %v", i, gap, ceiling/2, ceiling)
+			}
+		}
+	})
+}
+
+func TestKeeperWithoutAnAttemptBoundWaitsForASlowRenewal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		keeper := Keeper{
+			Interval: time.Minute, Lease: 3 * time.Minute,
+			Renew: func(context.Context) (Beat, error) {
+				calls++
+				time.Sleep(50 * time.Second)
+				return Beat{}, nil
+			},
+		}
+		ctx, stop := keeper.Run(t.Context())
+		time.Sleep(time.Hour)
+		err := context.Cause(ctx)
+		stop()
+		if err != nil || calls < 20 {
+			t.Fatalf("renewals that each take 50s lost the lease after %d renewals: %v", calls, err)
 		}
 	})
 }

@@ -41,7 +41,7 @@ func FuzzLocalOwnerRenewKeepsAuthenticatedFence(f *testing.F) {
 			principal.Capability.Unit = capability.UnitNode
 		}
 		called := false
-		renew := localOwnerRenew(func(context.Context) (capability.Principal, error) { return principal, nil }, func(_ context.Context, prefix string, activity bool) (runstate.LeaseBeat, error) {
+		renew := localOwnerRenew(principal, func(_ context.Context, prefix string, activity bool) (runstate.LeaseBeat, error) {
 			called = true
 			if prefix != "award" || activity != computing {
 				t.Fatal("renewal changed the authenticated prefix or compute report")
@@ -60,15 +60,4 @@ func FuzzLocalOwnerRenewKeepsAuthenticatedFence(f *testing.F) {
 			}
 		}
 	})
-}
-
-func TestLocalOwnerRenewReturnsAuthenticationFailure(t *testing.T) {
-	lost := errors.New("owner no longer live")
-	renew := localOwnerRenew(func(context.Context) (capability.Principal, error) { return capability.Principal{}, lost }, func(context.Context, string, bool) (runstate.LeaseBeat, error) {
-		t.Fatal("lost authority renewed")
-		return runstate.LeaseBeat{}, nil
-	})
-	if _, err := renew(t.Context(), runstate.Actor{}, false); !errors.Is(err, lost) {
-		t.Fatal(err)
-	}
 }
