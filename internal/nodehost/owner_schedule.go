@@ -123,6 +123,7 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 			}
 		}()
 	}
+schedule:
 	for {
 		if err := context.Cause(ctx); err != nil {
 			return RunCompletion{}, err
@@ -250,7 +251,12 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 				continue
 			}
 			if err := h.apply(ctx, input, accepted, entry, row, action); err != nil {
-				return RunCompletion{}, err
+				if !settledElsewhere(err) {
+					return RunCompletion{}, err
+				}
+				// safety: the rest of the batch was decided from a snapshot another writer has
+				// overtaken, so scheduling starts again from a fresh one.
+				continue schedule
 			}
 			changed = true
 		}
@@ -393,13 +399,22 @@ func (h *OwnerHost) release(ctx context.Context, input RunInput, accepted Accept
 	if h.DebugPolicy == nil || h.SkipPolicy == nil {
 		return errors.New("run host requires owner layer policies before dispatch")
 	}
+	// safety: any of the release's own writes refused because the job is already terminal means
+	// another writer, such as the run's cancellation, settled it; the release ends and the next pass
+	// reads afresh. Local execution, which starts after these writes, reports for itself.
+	settled := func(err error) error {
+		if settledElsewhere(err) {
+			return nil
+		}
+		return err
+	}
 	boundary, err := debugBoundary(input, accepted, row, true)
 	if err != nil {
 		return err
 	}
 	if boundary != nil {
 		if err := h.debugBoundary(ctx, input, accepted, row, true); err != nil {
-			return err
+			return settled(err)
 		}
 		snapshot, err := h.Store.ReadSnapshot(ctx, input.RunID)
 		if err != nil {
@@ -418,7 +433,7 @@ func (h *OwnerHost) release(ctx context.Context, input RunInput, accepted Accept
 			probe.Source = &runstate.MaterializeSource{Kind: runstate.SourceManualRetry, Result: &selected}
 			reused, err := followReconciliation(ctx, h.Store, probe, wait)
 			if err != nil {
-				return err
+				return settled(err)
 			}
 			if reused.Kind != runstate.Dispatch {
 				return nil
@@ -428,7 +443,7 @@ func (h *OwnerHost) release(ctx context.Context, input RunInput, accepted Accept
 	if kind == store.DecisionApproval {
 		permission, err := h.Store.ReleaseEvaluation(ctx, row.Ref, input.Owner)
 		if err != nil {
-			return err
+			return settled(err)
 		}
 		if permission.Waiting {
 			return deferRelease(ctx)
@@ -448,10 +463,10 @@ func (h *OwnerHost) release(ctx context.Context, input RunInput, accepted Accept
 		return false, nil
 	}
 	if done, err := apply(h.DebugPolicy); done || err != nil {
-		return err
+		return settled(err)
 	}
 	if done, err := apply(h.SkipPolicy); done || err != nil {
-		return err
+		return settled(err)
 	}
 
 	local := kind != store.DecisionApproval && h.Local != nil && h.Local(row)
@@ -469,7 +484,7 @@ func (h *OwnerHost) release(ctx context.Context, input RunInput, accepted Accept
 		applied, err := h.Store.TransitionNode(ctx, change)
 		publishing.give()
 		if err != nil {
-			return err
+			return settled(err)
 		}
 		if applied.Waiting {
 			return deferRelease(ctx)
@@ -714,4 +729,16 @@ func deferRelease(ctx context.Context) error {
 	case <-timer.C:
 		return nil
 	}
+}
+
+// safety: a refusal because the job is already terminal means another writer, such as a run's
+// cancellation, settled it after the snapshot was read; the owner reads again and reschedules
+// rather than failing the run, in process and through a controller alike.
+func settledElsewhere(err error) bool {
+	var transition *store.ErrIllegalTransition
+	if errors.As(err, &transition) {
+		return transition.Reason == store.ReasonTerminal
+	}
+	var refused *apierr.Error
+	return errors.As(err, &refused) && refused.Code == hosterr.IllegalTransition && refused.Details["reason"] == string(store.ReasonTerminal)
 }
