@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/url"
@@ -13,6 +14,7 @@ type listResponse struct {
 	NextCursor string `json:"next_cursor,omitempty"`
 	Truncated  bool   `json:"truncated,omitempty"`
 	fields     map[string]json.RawMessage
+	body       []byte
 }
 
 func (p *listResponse) UnmarshalJSON(body []byte) error {
@@ -20,6 +22,7 @@ func (p *listResponse) UnmarshalJSON(body []byte) error {
 	if err := json.Unmarshal(body, (*metadata)(p)); err != nil {
 		return err
 	}
+	p.body = bytes.Clone(body)
 	return json.Unmarshal(body, &p.fields)
 }
 
@@ -40,8 +43,12 @@ func (c *engineClient) requestList(ctx context.Context, pattern, path string, re
 			return err
 		}
 		page := response.fields
-		if err := requiredResponseFields(page, reflect.TypeOf(result).Elem()); err != nil {
+		check, err := checkResponse(response.body, reflect.TypeOf(result).Elem())
+		if err != nil {
 			return err
+		}
+		if check.fieldErr != nil {
+			return check.fieldErr
 		}
 		if combined == nil {
 			combined = page
