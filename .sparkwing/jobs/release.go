@@ -130,17 +130,19 @@ func (r *ReleaseCut) Plan(_ context.Context, plan *sparkwing.Plan, in ReleaseArg
 	commit.Needs(changelog, schemaGate, wireGate)
 
 	pushTag := sparkwing.Job(plan, "push-tag", &pushTagJob{
-		Version: versionRef,
-		Commit:  sparkwing.RefTo[string](commit),
-		Source:  in.Commit,
-		RepoDir: repoDir,
+		Version:       versionRef,
+		Commit:        sparkwing.RefTo[string](commit),
+		DocsException: sparkwing.RefTo[string](cutChecks),
+		Source:        in.Commit,
+		RepoDir:       repoDir,
 	}).Inline()
-	pushTag.Needs(commit)
+	pushTag.Needs(commit, cutChecks)
 	return nil
 }
 
 type releaseCutChecksJob struct {
 	sparkwing.Base
+	sparkwing.Produces[string]
 	Version        string
 	AllowStaleDocs string
 }
@@ -172,11 +174,11 @@ func (j *releaseCutChecksJob) Work(w *sparkwing.Work) (*sparkwing.WorkStep, erro
 	}).Needs(freshness).SafeWithoutDryRun()
 	budget.step(w, "changelog-links", checkTrackedChangelogLinks).Needs(freshness).SafeWithoutDryRun()
 	budget.step(w, "docs-sidebar", checkDocsSidebar).Needs(freshness).SafeWithoutDryRun()
-	budget.step(w, "published-docs", func(ctx context.Context) error {
+	publishedDocs := budgetValueStep(budget, w, "published-docs", func(ctx context.Context) (string, error) {
 		return checkPublishedDocs(ctx, sparkwing.WorkDir(), j.Version, j.AllowStaleDocs)
 	}).Needs(freshness).SafeWithoutDryRun()
 	budget.verdict(w)
-	return nil, nil
+	return publishedDocs, nil
 }
 
 func checkReleasePins(repoDir string) error {
@@ -656,10 +658,11 @@ func unreleasedEntries(body string) (int, error) { return versionEntries(body, "
 type pushTagJob struct {
 	Source string
 	sparkwing.Base
-	Version sparkwing.Ref[string]
-	Commit  sparkwing.Ref[string]
-	RepoDir string
-	git     releaseGitRunner
+	Version       sparkwing.Ref[string]
+	Commit        sparkwing.Ref[string]
+	DocsException sparkwing.Ref[string]
+	RepoDir       string
+	git           releaseGitRunner
 }
 
 func (j *pushTagJob) gitRunner() releaseGitRunner {
@@ -697,9 +700,15 @@ func (j *pushTagJob) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	tag := []string{"tag", "-a", version, commit, "-m", "Release " + version}
+	annotation := "Release " + version
+	if j.DocsException.JobID != "" {
+		if exception := j.DocsException.Get(ctx); exception != "" {
+			annotation += "\n\nstale docs exception: " + exception
+		}
+	}
+	tag := []string{"tag", "-a", version, commit, "-m", annotation}
 	if stale {
-		tag = []string{"tag", "-f", "-a", version, commit, "-m", "Release " + version}
+		tag = append([]string{"tag", "-f"}, tag[1:]...)
 	}
 	if _, err := g.git(ctx, j.RepoDir, tag...); err != nil {
 		return fmt.Errorf("release: create tag: %w", err)

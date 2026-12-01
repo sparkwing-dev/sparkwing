@@ -13,7 +13,7 @@ import (
 )
 
 func TestReleasePushKeepsTheChosenSourceWhileMainMoves(t *testing.T) {
-	for _, mode := range []string{"main already advanced", "main moves during push", "fragment notes", "push refused", "missing commit", "missing source"} {
+	for _, mode := range []string{"main already advanced", "main moves during push", "fragment notes", "stale docs exception", "push refused", "missing commit", "missing source"} {
 		t.Run(mode, func(t *testing.T) {
 			sourceBody := fixtureChangelog
 			fragments := mode == "fragment notes"
@@ -115,12 +115,20 @@ exec "$RELEASE_TEST_REAL_GIT" "$@"
 			if mode == "missing source" {
 				selected = ""
 			}
+			exception := ""
+			if mode == "stale docs exception" {
+				exception = "v0.99.0:v0.97.0:v0.98.0"
+			}
 			ctx := newTestHost(t, sparkwingtest.Options{Outputs: map[string]json.RawMessage{
 				"version": json.RawMessage(`"v0.99.0"`), "commit": json.RawMessage(`"` + output + `"`),
+				"checks": json.RawMessage(`"` + exception + `"`),
 			}}).Context(t.Context())
 			writeFile(t, filepath.Join(repo, "local-draft"), "keep my work")
 			caller := gitRun(t, repo, "status", "--porcelain")
-			job := pushTagJob{RepoDir: detached, Source: selected, Version: sparkwing.Ref[string]{JobID: "version"}, Commit: sparkwing.Ref[string]{JobID: "commit"}}
+			job := pushTagJob{
+				RepoDir: detached, Source: selected, Version: sparkwing.Ref[string]{JobID: "version"},
+				Commit: sparkwing.Ref[string]{JobID: "commit"}, DocsException: sparkwing.Ref[string]{JobID: "checks"},
+			}
 			err = job.run(ctx)
 			refused := mode == "push refused" || mode == "missing commit" || mode == "missing source"
 			if (err != nil) != refused {
@@ -137,6 +145,11 @@ exec "$RELEASE_TEST_REAL_GIT" "$@"
 			}
 			if got := strings.TrimSpace(gitRun(t, origin, "rev-parse", "v0.99.0^{commit}")); got != commit {
 				t.Fatalf("tag = %s, want detached release %s", got, commit)
+			}
+			tag := gitRun(t, origin, "for-each-ref", "--format=%(contents)", "refs/tags/v0.99.0")
+			if exception != "" && !strings.Contains(tag, "stale docs exception: "+exception) ||
+				exception == "" && strings.Contains(tag, "stale docs exception") {
+				t.Fatalf("tag annotation for exception %q = %q", exception, tag)
 			}
 			gitRun(t, origin, "merge-base", "--is-ancestor", commit, "main")
 			gitRun(t, origin, "merge-base", "--is-ancestor", advanced, "main")

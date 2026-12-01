@@ -70,13 +70,31 @@ func (b *tierBudget) changedGoFiles(ctx context.Context) (int, string) {
 func (b *tierBudget) step(w *sparkwing.Work, id string, fn func(context.Context) error) *sparkwing.WorkStep {
 	fn = b.checks.wrap("fast/"+id, b.head, fn)
 	step := sparkwing.Step(w, id, func(ctx context.Context) error {
-		started := time.Now()
-		err := fn(ctx)
-		b.record(id, started, time.Now(), err)
-		return err
+		return b.measure(ctx, id, fn)
 	})
 	b.declared = append(b.declared, step)
 	return step
+}
+
+func budgetValueStep[T any](b *tierBudget, w *sparkwing.Work, id string, fn func(context.Context) (T, error)) *sparkwing.WorkStep {
+	fn = checkedValue(b.checks, "fast/"+id, b.head, fn)
+	step := sparkwing.Step(w, id, func(ctx context.Context) (T, error) {
+		var value T
+		err := b.measure(ctx, id, func(ctx context.Context) (err error) {
+			value, err = fn(ctx)
+			return err
+		})
+		return value, err
+	})
+	b.declared = append(b.declared, step)
+	return step
+}
+
+func (b *tierBudget) measure(ctx context.Context, id string, fn func(context.Context) error) error {
+	started := time.Now()
+	err := fn(ctx)
+	b.record(id, started, time.Now(), err)
+	return err
 }
 
 // safety: Finally is what makes the verdict run after a fail-fast cancellation

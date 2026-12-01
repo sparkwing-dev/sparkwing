@@ -22,10 +22,10 @@ var publishedDocsTitleRe = regexp.MustCompile(`^# sparkwing -- (v\S+) \(latest\)
 // safety: the baseline is the signed index's latest stable release, written only after
 // a GitHub release publishes, so a failed hosted build, a prerelease or an unpushed tag
 // never demands docs that cannot publish yet, and the repairing patch cut stays possible.
-func checkPublishedDocs(ctx context.Context, repo, version, exception string) error {
+func checkPublishedDocs(ctx context.Context, repo, version, exception string) (string, error) {
 	dir, err := os.MkdirTemp("", "sparkwing-published-docs-")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer func() {
 		if err := os.RemoveAll(dir); err != nil {
@@ -34,34 +34,34 @@ func checkPublishedDocs(ctx context.Context, repo, version, exception string) er
 	}()
 	// safety: the title is the first line of a ~35 KiB file, so fetch only its head.
 	if err := downloadPublicSiteFile(ctx, repo, dir, "llms.txt", "--range", "0-4095"); err != nil {
-		return fmt.Errorf("published docs: %w", err)
+		return "", fmt.Errorf("published docs: %w", err)
 	}
 	llms, err := os.ReadFile(filepath.Join(dir, "llms.txt"))
 	if err != nil {
-		return fmt.Errorf("published docs: %w", err)
+		return "", fmt.Errorf("published docs: %w", err)
 	}
 	documented, err := documentedRelease(llms)
 	if err != nil {
-		return fmt.Errorf("published docs: %w", err)
+		return "", fmt.Errorf("published docs: %w", err)
 	}
 	if err := downloadVerifiedReleaseIndex(ctx, repo, dir); err != nil {
-		return fmt.Errorf("published docs: %w", err)
+		return "", fmt.Errorf("published docs: %w", err)
 	}
 	published, err := latestPublishedRelease(filepath.Join(dir, "versions.json"))
 	if err != nil {
-		return fmt.Errorf("published docs: %w", err)
+		return "", fmt.Errorf("published docs: %w", err)
 	}
 	if semver.Compare(documented, published) < 0 {
 		if semver.IsValid(version) && exception == version+":"+documented+":"+published {
 			sparkwing.Warn(ctx, "published docs: allowing stale docs %s against signed latest %s for release %s", documented, published, version)
-			return nil
+			return exception, nil
 		}
-		return fmt.Errorf(
+		return "", fmt.Errorf(
 			"published docs: %sllms.txt documents %s but %s is the latest published release; publish %s's docs to the product site (add it to versions.json as latest and push the site's main) before cutting another release",
 			publicSiteURL, documented, published, published,
 		)
 	}
-	return nil
+	return "", nil
 }
 
 func documentedRelease(llms []byte) (string, error) {

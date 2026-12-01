@@ -25,6 +25,7 @@ type jobDocument struct {
 	ID              string
 	Needs           []string `json:"deps"`
 	Steps           []stepDocument
+	ResultStep      string  `json:"result_step"`
 	TimeoutMS       int64   `json:"timeout_ms"`
 	NoProgressMS    int64   `json:"no_progress_timeout_ms"`
 	Cores           float64 `json:"cores"`

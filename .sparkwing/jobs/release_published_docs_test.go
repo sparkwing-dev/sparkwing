@@ -4,6 +4,7 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -57,16 +58,18 @@ func TestPublishedDocsException(t *testing.T) {
 		name, version, exception, llms string
 		tamper                         bool
 		want                           string
+		used                           string
 	}{
-		{"exact mismatch", "v0.73.0", "v0.73.0:v0.71.0:v0.72.4", "# sparkwing -- v0.71.0 (latest)\n", false, ""},
-		{"different cut", "v0.74.0", "v0.73.0:v0.71.0:v0.72.4", "# sparkwing -- v0.71.0 (latest)\n", false, "documents v0.71.0"},
-		{"different docs", "v0.73.0", "v0.73.0:v0.71.0:v0.72.4", "# sparkwing -- v0.70.0 (latest)\n", false, "documents v0.70.0"},
-		{"different published", "v0.73.0", "v0.73.0:v0.71.0:v0.72.3", "# sparkwing -- v0.71.0 (latest)\n", false, "documents v0.71.0"},
-		{"invalid signature", "v0.73.0", "v0.73.0:v0.71.0:v0.72.4", "# sparkwing -- v0.71.0 (latest)\n", true, "signature is invalid"},
-		{"malformed title", "v0.73.0", "v0.73.0:v0.71.0:v0.72.4", "# docs\n", false, "must begin with"},
+		{"exact mismatch", "v0.73.0", "v0.73.0:v0.71.0:v0.72.4", "# sparkwing -- v0.71.0 (latest)\n", false, "", "v0.73.0:v0.71.0:v0.72.4"},
+		{"up-to-date docs", "v0.73.0", "v0.73.0:v0.71.0:v0.72.4", "# sparkwing -- v0.72.4 (latest)\n", false, "", ""},
+		{"different cut", "v0.74.0", "v0.73.0:v0.71.0:v0.72.4", "# sparkwing -- v0.71.0 (latest)\n", false, "documents v0.71.0", ""},
+		{"different docs", "v0.73.0", "v0.73.0:v0.71.0:v0.72.4", "# sparkwing -- v0.70.0 (latest)\n", false, "documents v0.70.0", ""},
+		{"different published", "v0.73.0", "v0.73.0:v0.71.0:v0.72.3", "# sparkwing -- v0.71.0 (latest)\n", false, "documents v0.71.0", ""},
+		{"invalid signature", "v0.73.0", "v0.73.0:v0.71.0:v0.72.4", "# sparkwing -- v0.71.0 (latest)\n", true, "signature is invalid", ""},
+		{"malformed title", "v0.73.0", "v0.73.0:v0.71.0:v0.72.4", "# docs\n", false, "must begin with", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := runPublishedDocsCheck(t, publishedDocsRepo(t), publishedDocsSite{
+			used, err := publishedDocsCheckOutput(t, publishedDocsRepo(t), publishedDocsSite{
 				version: tc.version, exception: tc.exception, llms: tc.llms,
 				tamperIndex: tc.tamper, originTags: []string{"v0.72.4"},
 			})
@@ -76,6 +79,9 @@ func TestPublishedDocsException(t *testing.T) {
 				}
 			} else if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("exception check = %v, want %q", err, tc.want)
+			}
+			if used != tc.used {
+				t.Errorf("recorded exception = %q, want %q", used, tc.used)
 			}
 		})
 	}
@@ -129,6 +135,12 @@ func publishedDocsRepo(t *testing.T) string {
 }
 
 func runPublishedDocsCheck(t *testing.T, repo string, site publishedDocsSite) error {
+	t.Helper()
+	_, err := publishedDocsCheckOutput(t, repo, site)
+	return err
+}
+
+func publishedDocsCheckOutput(t *testing.T, repo string, site publishedDocsSite) (string, error) {
 	t.Helper()
 	origin := t.TempDir()
 	gitRun(t, origin, "init", "--quiet", "-b", "main")
@@ -190,9 +202,10 @@ esac
 		return testPipeline{build: func(_ context.Context, built *sparkwing.Plan) error {
 			plan = built
 			sparkwing.Job(built, "checks", testJob(func(w *sparkwing.Work) (*sparkwing.WorkStep, error) {
-				return sparkwing.Step(w, "published-docs", func(ctx context.Context) error {
+				sparkwing.Step(w, "published-docs", func(ctx context.Context) (string, error) {
 					return checkPublishedDocs(ctx, repo, site.version, site.exception)
-				}).SafeWithoutDryRun(), nil
+				}).SafeWithoutDryRun()
+				return nil, nil
 			}))
 			return nil
 		}}
@@ -201,6 +214,13 @@ esac
 	if _, err := host.Plan(t.Context(), name, nil); err != nil {
 		t.Fatal(err)
 	}
-	_, err = host.RunStep(t.Context(), plan, "checks", "published-docs")
-	return err
+	out, err := host.RunStep(t.Context(), plan, "checks", "published-docs")
+	if err != nil {
+		return "", err
+	}
+	var used string
+	if err := json.Unmarshal(out, &used); err != nil {
+		t.Fatalf("decode published docs check output %q: %v", out, err)
+	}
+	return used, nil
 }

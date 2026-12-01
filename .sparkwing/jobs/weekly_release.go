@@ -25,7 +25,10 @@ func (WeeklyRelease) Help() string {
 	return "Pin origin/main (or --commit) in a detached worktree, skip an empty [Unreleased] section, require successful push CI at that exact SHA, then run release-cut from the selected source. Defaults to a v0 minor bump. Main can keep accepting lands. A per-version Bitwing sparkwing-release workflow records publication, docs, production verification and downstream pins. Dry runs preview without committing or pushing. A failed cut retains its worktree for inspection."
 }
 
-func (*WeeklyRelease) Plan(_ context.Context, plan *sparkwing.Plan, in ReleaseArgs, _ sparkwing.RunContext) error {
+func (*WeeklyRelease) Plan(_ context.Context, plan *sparkwing.Plan, in ReleaseArgs, rc sparkwing.RunContext) error {
+	if rc.Trigger.Source == "schedule" && in.AllowStaleDocs != "" {
+		return errors.New("weekly-release: --allow-stale-docs requires a manual release")
+	}
 	plan.Concurrency(weeklyReleaseRuns)
 	sparkwing.Job(plan, "release-main", &weeklyReleaseJob{RepoDir: sparkwing.WorkDir(), Args: in, Weekly: true}).
 		Inline().Cores(lightJobCores).Timeout(90 * time.Minute)

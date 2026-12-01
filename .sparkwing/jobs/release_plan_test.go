@@ -103,6 +103,9 @@ func TestReleasePlanIsTheTagRecipeAndNothingElse(t *testing.T) {
 
 func TestReleasePlanTagsOnlyAfterTheChangelogCommit(t *testing.T) {
 	plan := releasePlan(t)
+	if got := mustNode(t, plan, "release-cut-checks").ResultStep; got != "published-docs" {
+		t.Errorf("release checks publish %q as their result, want published-docs", got)
+	}
 
 	deps := ancestors(t, plan, "push-tag")
 	for _, need := range []string{"validate-version", "check-clean-tree", "prepare-changelog", "gate-schema-changelog", "gate-wire-changelog", "release-cut-checks", "release-sdk", "commit-changelog"} {

@@ -7,8 +7,22 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sparkwing-dev/sparkwing/sparkwing"
 	"github.com/sparkwing-dev/sparkwing/sparkwingtest"
 )
+
+func TestWeeklyReleaseRefusesAnExceptionFromTheScheduler(t *testing.T) {
+	args := ReleaseArgs{AllowStaleDocs: "v0.73.0:v0.71.0:v0.72.4"}
+	weekly := &WeeklyRelease{}
+	rc := sparkwing.RunContext{Trigger: sparkwing.TriggerInfo{Source: "schedule"}}
+	err := weekly.Plan(t.Context(), sparkwing.NewPlan(), args, rc)
+	if err == nil || !strings.Contains(err.Error(), "--allow-stale-docs") {
+		t.Fatalf("scheduled cut with an exception returned %v, want refusal", err)
+	}
+	if err := weekly.Plan(t.Context(), sparkwing.NewPlan(), ReleaseArgs{}, rc); err != nil {
+		t.Fatalf("ordinary scheduled cut refused: %v", err)
+	}
+}
 
 func TestWeeklyReleaseUsesFreshMainAndTheExistingCut(t *testing.T) {
 	for _, mode := range []string{"release", "dry-run", "fragments", "empty", "red", "pending", "missing", "chosen", "unlanded", "manual-red", "manual-pending", "manual-missing", "manual-unavailable", "manual-malformed", "manual-wrong-sha"} {
