@@ -198,7 +198,7 @@ func (s *Server) awaitSnapshotChange(ctx context.Context, tenant *store.Tenant, 
 		// safety: a failed probe or a job that may now run is answered by a full read, which
 		// refuses or reports exactly as an unheld read would.
 		if err != nil || slices.ContainsFunc(waiting, func(job runspec.NodeID) bool { return probed.Allowed[job] }) {
-			return nil
+			return nil //nolint:nilerr // safety: the full read that follows reports the failure itself.
 		}
 		probeAt = time.Now().Add(placementRecheck)
 	}

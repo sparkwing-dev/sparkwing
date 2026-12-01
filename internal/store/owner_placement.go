@@ -132,7 +132,7 @@ func ownerAllowedTx(ctx context.Context, tx *storeTx, owner capability.Principal
 		return nil, err
 	}
 	if !observed || err != nil {
-		return nil, nil
+		return nil, nil //nolint:nilerr // safety: a refused placement denies every job, as no observation does.
 	}
 	return ownerEligibleNodesTx(ctx, tx, owner, demand, only)
 }
@@ -143,7 +143,15 @@ func ownerEligibleNodesTx(ctx context.Context, tx *storeTx, owner capability.Pri
 		return nil, nil
 	}
 	demand.Target, demand.Kinds = nil, nil
-	q := claimSQL{projected: true, projectedNodes: only}
+	q := claimSQL{projected: true}
+	if only != nil {
+		// perf: one parameter carries the whole list, which has no bound on its length.
+		named, err := json.Marshal(only)
+		if err != nil {
+			return nil, err
+		}
+		q.projectedNodes = string(named)
+	}
 	query, err := claimQueryTx(ctx, tx, demand, []capability.UnitKind{capability.UnitNode}, &q)
 	if err != nil {
 		return nil, err

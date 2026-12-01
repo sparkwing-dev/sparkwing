@@ -6,7 +6,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 )
 
-func fixtureSecretCipher(t *testing.T) *secrets.Cipher {
+func fixtureSecretCipher(t testing.TB) *secrets.Cipher {
 	t.Helper()
 	cipher, err := secrets.NewCipher(make([]byte, secrets.KeySize))
 	if err != nil {

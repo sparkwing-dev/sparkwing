@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func rewriteSchemaDB(t *testing.T) *sql.DB {
+func rewriteSchemaDB(t testing.TB) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -26,7 +26,7 @@ type rewriteSchemaExecer interface {
 	Exec(string, ...any) (sql.Result, error)
 }
 
-func rewriteSchemaExec(t *testing.T, db rewriteSchemaExecer, query string, args ...any) {
+func rewriteSchemaExec(t testing.TB, db rewriteSchemaExecer, query string, args ...any) {
 	t.Helper()
 	if _, err := db.Exec(query, args...); err != nil {
 		t.Fatal(err)

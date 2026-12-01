@@ -35,7 +35,7 @@ func suiteRunsOnPostgres() bool {
 // Target is a store location that survives Close, so a test can open it
 // again the way a migration test reopens a database.
 type Target struct {
-	t       *testing.T
+	t       testing.TB
 	dialect store.Dialect
 	path    string
 	dsn     string
@@ -77,7 +77,7 @@ func NewPostgres(t *testing.T) *Target {
 
 // PostgresURL returns the configured server URL. A suite that selected
 // the Postgres dialect fails without one; any other suite skips.
-func PostgresURL(t *testing.T) string {
+func PostgresURL(t testing.TB) string {
 	t.Helper()
 	dsn := os.Getenv(URLEnv)
 	if strings.TrimSpace(dsn) == "" {
@@ -114,6 +114,12 @@ func Open(t *testing.T, opts ...store.Option) *store.Store {
 // dialect is, skipping when no server is configured.
 func OpenPostgres(t *testing.T) *store.Store {
 	t.Helper()
+	return OpenPostgresFor(t)
+}
+
+// OpenPostgresFor is OpenPostgres for a benchmark or any other test.
+func OpenPostgresFor(t testing.TB) *store.Store {
+	t.Helper()
 	return newClonedPostgres(t, PostgresURL(t)).Open(t)
 }
 
@@ -125,7 +131,7 @@ func (tg *Target) DSN() string { return tg.dsn }
 func (tg *Target) Path() string { return tg.path }
 
 // Open opens the target and closes the store when the test ends.
-func (tg *Target) Open(t *testing.T, opts ...store.Option) *store.Store {
+func (tg *Target) Open(t testing.TB, opts ...store.Option) *store.Store {
 	t.Helper()
 	st, err := tg.open(opts...)
 	if err != nil {
@@ -160,7 +166,7 @@ func (tg *Target) open(opts ...store.Option) (*store.Store, error) {
 	return st, err
 }
 
-func newSchema(t *testing.T, baseDSN string) string {
+func newSchema(t testing.TB, baseDSN string) string {
 	t.Helper()
 	schema := schemaName(t.Name())
 

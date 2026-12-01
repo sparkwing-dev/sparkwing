@@ -41,7 +41,14 @@ type heldSnapshotFixture struct {
 // so a held read's clock is fake and a wake is told apart from its bound exactly.
 func newHeldSnapshotFixture(t *testing.T, configure func(*serverFixture), opts ...store.Option) heldSnapshotFixture {
 	t.Helper()
-	server, _, tenant, owner, bearer := localHostAwardFixture(t, opts...)
+	return newHeldSnapshotFixtureOn(t, openEngineSQLite, configure, opts...)
+}
+
+type storeOpener = func(*testing.T, ...store.Option) *store.Store
+
+func newHeldSnapshotFixtureOn(t *testing.T, open storeOpener, configure func(*serverFixture), opts ...store.Option) heldSnapshotFixture {
+	t.Helper()
+	server, _, tenant, owner, bearer := localHostAwardFixtureOn(t, open, opts...)
 	if configure != nil {
 		configure(server)
 	}
@@ -164,8 +171,12 @@ func TestHeldOwnerSnapshotAnswersAStaleVersionAtOnce(t *testing.T) {
 }
 
 func TestHeldOwnerSnapshotWakesWhenTheRunCommits(t *testing.T) {
+	heldHeldOwnerSnapshotWakesWhenTheRunCommits(t, openEngineSQLite)
+}
+
+func heldHeldOwnerSnapshotWakesWhenTheRunCommits(t *testing.T, open storeOpener) {
 	synctest.Test(t, func(t *testing.T) {
-		f := newHeldSnapshotFixture(t, nil)
+		f := newHeldSnapshotFixtureOn(t, open, nil)
 		after := f.version(t)
 		answers := f.hold(t.Context(), after, 20*time.Second)
 		synctest.Wait()
@@ -217,8 +228,12 @@ func TestHeldOwnerSnapshotAnswersWhenTheRunIsCancelled(t *testing.T) {
 }
 
 func TestHeldOwnerSnapshotEndsWhenOwnerAuthorityIsRevoked(t *testing.T) {
+	heldHeldOwnerSnapshotEndsWhenOwnerAuthorityIsRevoked(t, openEngineSQLite)
+}
+
+func heldHeldOwnerSnapshotEndsWhenOwnerAuthorityIsRevoked(t *testing.T, open storeOpener) {
 	synctest.Test(t, func(t *testing.T) {
-		f := newHeldSnapshotFixture(t, nil)
+		f := newHeldSnapshotFixtureOn(t, open, nil)
 		answers := f.hold(t.Context(), f.version(t), 20*time.Second)
 		synctest.Wait()
 		f.revokeOwner(t)
@@ -289,7 +304,12 @@ func TestHeldOwnerSnapshotIsReleasedWhenTheControllerStops(t *testing.T) {
 // hack: a ready job held for a live preferred runner, on a store whose clock runs so placement clocks pass.
 func preferredRunnerFixture(t *testing.T, hold, liveness time.Duration) (heldSnapshotFixture, runstate.RunSnapshot) {
 	t.Helper()
-	f := newHeldSnapshotFixture(t, func(s *serverFixture) {
+	return preferredRunnerFixtureOn(t, openEngineSQLite, hold, liveness)
+}
+
+func preferredRunnerFixtureOn(t *testing.T, open storeOpener, hold, liveness time.Duration) (heldSnapshotFixture, runstate.RunSnapshot) {
+	t.Helper()
+	f := newHeldSnapshotFixtureOn(t, open, func(s *serverFixture) {
 		s.placement.defaultPrefers, s.placement.hold, s.placement.liveness = []string{"name=preferred"}, hold, liveness
 	}, teststore.WithClock(time.Now))
 	engineHTTPRoot(t, newEngineFixture(f.server.store, EngineController{}), "a", "preferred", []capability.Grant{capability.NodesClaim})
@@ -305,6 +325,10 @@ func preferredRunnerFixture(t *testing.T, hold, liveness time.Duration) (heldSna
 }
 
 func TestHeldOwnerSnapshotLetsTheOwnerRunWhenPlacementAllows(t *testing.T) {
+	heldHeldOwnerSnapshotLetsTheOwnerRunWhenPlacementAllows(t, openEngineSQLite)
+}
+
+func heldHeldOwnerSnapshotLetsTheOwnerRunWhenPlacementAllows(t *testing.T, open storeOpener) {
 	for _, test := range []struct {
 		name             string
 		hold, liveness   time.Duration
@@ -323,7 +347,7 @@ func TestHeldOwnerSnapshotLetsTheOwnerRunWhenPlacementAllows(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				f, snapshot := preferredRunnerFixture(t, test.hold, test.liveness)
+				f, snapshot := preferredRunnerFixtureOn(t, open, test.hold, test.liveness)
 				answers := f.hold(t.Context(), localhostwire.SnapshotVersion(snapshot), 20*time.Second)
 				synctest.Wait()
 				if test.change != nil {
@@ -392,6 +416,10 @@ func TestPlacementWaitingNamesReadyJobsTheOwnerMayNotRun(t *testing.T) {
 
 // The probe decides by the same placement rule as a full owner read, so the two agree on every job.
 func TestPlacementProbeAgreesWithTheFullOwnerRead(t *testing.T) {
+	heldPlacementProbeAgreesWithTheFullOwnerRead(t, openEngineSQLite)
+}
+
+func heldPlacementProbeAgreesWithTheFullOwnerRead(t *testing.T, open storeOpener) {
 	for _, test := range []struct {
 		name           string
 		hold, liveness time.Duration
@@ -409,7 +437,7 @@ func TestPlacementProbeAgreesWithTheFullOwnerRead(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				f, _ := preferredRunnerFixture(t, test.hold, test.liveness)
+				f, _ := preferredRunnerFixtureOn(t, open, test.hold, test.liveness)
 				if test.change != nil {
 					test.change(t, f)
 				}
@@ -603,8 +631,12 @@ func (f heldSnapshotFixture) reads() int64 {
 // Each full read holds the store's only SQLite connection, so events a run writes while it
 // dispatches, such as step reports, must not make its held read read again.
 func TestHeldOwnerSnapshotIgnoresEventsTheOwnerDoesNotActOn(t *testing.T) {
+	heldHeldOwnerSnapshotIgnoresEventsTheOwnerDoesNotActOn(t, openEngineSQLite)
+}
+
+func heldHeldOwnerSnapshotIgnoresEventsTheOwnerDoesNotActOn(t *testing.T, open storeOpener) {
 	synctest.Test(t, func(t *testing.T) {
-		f := newHeldSnapshotFixture(t, nil)
+		f := newHeldSnapshotFixtureOn(t, open, nil)
 		f.acceptJobs(t, "build")
 		answers := f.hold(t.Context(), f.version(t), 20*time.Second)
 		synctest.Wait()
@@ -643,4 +675,18 @@ func TestHeldReadWakesCoalesceABurstOfCommits(t *testing.T) {
 			t.Fatalf("team commit woke a probe %s after the last read: %v %v", time.Since(read), wake, err)
 		}
 	})
+}
+
+// The held read, its shortcut, its marks and its placement probe on PostgreSQL, which the
+// hosted controller runs.
+func TestPostgresHeldOwnerSnapshot(t *testing.T) {
+	for name, run := range map[string]func(*testing.T, storeOpener){
+		"HeldOwnerSnapshotWakesWhenTheRunCommits":             heldHeldOwnerSnapshotWakesWhenTheRunCommits,
+		"HeldOwnerSnapshotEndsWhenOwnerAuthorityIsRevoked":    heldHeldOwnerSnapshotEndsWhenOwnerAuthorityIsRevoked,
+		"HeldOwnerSnapshotLetsTheOwnerRunWhenPlacementAllows": heldHeldOwnerSnapshotLetsTheOwnerRunWhenPlacementAllows,
+		"PlacementProbeAgreesWithTheFullOwnerRead":            heldPlacementProbeAgreesWithTheFullOwnerRead,
+		"HeldOwnerSnapshotIgnoresEventsTheOwnerDoesNotActOn":  heldHeldOwnerSnapshotIgnoresEventsTheOwnerDoesNotActOn,
+	} {
+		t.Run(name, func(t *testing.T) { run(t, OpenPostgresTestStore) })
+	}
 }

@@ -238,27 +238,32 @@ type claimSQL struct {
 	heads           []claimHead
 	holdProof       bool
 	projected       bool
-	// perf: narrows a projection to these jobs of the bound run; nil projects them all.
-	projectedNodes []runspec.NodeID
-	target         *UnitRef
-	team           string
-	ordinal        *int64
-	route          bool
-	candidate      bool
-	search         bool
-	context        string
-	requirement    string
-	runScope       string
-	facts          []claimFacts
-	teams          []claimTeamFacts
-	rates          CreditRateTable
-	kinds          []capability.UnitKind
-	now            int64
-	dialect        Dialect
-	args           []any
-	policy         ClaimPlacement
-	overflow       []claimOverflowFacts
-	mode           capability.PaymentMode
+	// perf: a JSON array narrowing a projection to these jobs of the bound run; empty projects all.
+	projectedNodes string
+	// perf: the CTE grouping a projection's jobs by placement inputs, when it does.
+	shapes string
+	// safety: bounds every preference hold of the projected run's jobs when only the
+	// controller's policy can hold them; placed times older than it no longer matter.
+	heldFor     *time.Duration
+	target      *UnitRef
+	team        string
+	ordinal     *int64
+	route       bool
+	candidate   bool
+	search      bool
+	context     string
+	requirement string
+	runScope    string
+	facts       []claimFacts
+	teams       []claimTeamFacts
+	rates       CreditRateTable
+	kinds       []capability.UnitKind
+	now         int64
+	dialect     Dialect
+	args        []any
+	policy      ClaimPlacement
+	overflow    []claimOverflowFacts
+	mode        capability.PaymentMode
 }
 
 // hack: SQLite and PostgreSQL disagree on substr with a negative start, so match.IsCloudSizeLabel's suffix is read
@@ -604,11 +609,29 @@ func (q *claimSQL) source(kinds []capability.UnitKind) string {
 			// A private projection precedes readiness and never reserves work.
 			if q.projected {
 				scope := q.sourceScope("n", kind)
-				if q.projectedNodes != nil {
-					raw, _ := json.Marshal(q.projectedNodes)
-					scope += ` AND n.node_id IN (SELECT ` + q.text("named_node.value") + ` FROM ` + q.array(q.param(string(raw)), "named_node") + `)`
+				if q.projectedNodes != "" {
+					scope += ` AND n.node_id IN (SELECT ` + q.text("named_node.value") + ` FROM ` + q.array(q.param(q.projectedNodes), "named_node") + `)`
 				}
-				queries = append(queries, `SELECT n.team,n.run_id,n.node_id,0 AS source_generation,COALESCE(n.ready_at,clock.now) AS arrived,'node' AS kind,`+q.blob("n.execution_json")+` AS execution,n.claim_requirements AS requirements,COALESCE(n.queue_started_at,n.ready_at,clock.now) AS placed FROM nodes n JOIN clock ON TRUE WHERE `+scope)
+				if q.target != nil {
+					queries = append(queries, `SELECT n.team,n.run_id,n.node_id,0 AS source_generation,COALESCE(n.ready_at,clock.now) AS arrived,'node' AS kind,`+q.blob("n.execution_json")+` AS execution,n.claim_requirements AS requirements,COALESCE(n.queue_started_at,n.ready_at,clock.now) AS placed FROM nodes n JOIN clock ON TRUE WHERE `+scope)
+					continue
+				}
+				// perf: a run's jobs mostly share their placement inputs, as leaves waiting on one
+				// barrier do, so the rule runs once per distinct shape and maps its answer back.
+				arrived := `CASE WHEN n.ready_at IS NOT NULL AND n.ready_at+` + fmt.Sprint(int64(limits.RankingWindow)) + `<=clock.now THEN 0 ELSE COALESCE(n.ready_at,clock.now) END`
+				// safety: the rule compares a ready time only with the ranking window's end and a
+				// placed time only with its holds' end, so times past those ends leave the shape.
+				placed := `COALESCE(n.queue_started_at,n.ready_at,clock.now)`
+				if q.heldFor != nil {
+					placed = `CASE WHEN ` + placed + `+` + fmt.Sprint(int64(*q.heldFor)) + `<=clock.now THEN 0 ELSE ` + placed + ` END`
+				}
+				// safety: the rule reads two inputs by job ID, the run's repository override list and
+				// GitHub Actions dispatch receipts, so a job either names keeps a shape of its own.
+				own := `CASE WHEN EXISTS (SELECT 1 FROM github_actions_dispatches own_dispatch WHERE own_dispatch.team=n.team AND own_dispatch.run_id=n.run_id AND own_dispatch.node_id=n.node_id) OR EXISTS (SELECT 1 FROM runs own_run CROSS JOIN ` + q.array(q.at(q.blob("own_run.request_json"), "request", "placement", "jobs"), "own_job") + ` WHERE own_run.team=n.team AND own_run.id=n.run_id AND ` + q.at("own_job.value", "job") + `=n.node_id) THEN n.node_id ELSE '' END`
+				shape := `n.team,n.run_id,` + arrived + `,n.execution_json,n.claim_requirements,` + placed + `,` + own
+				// perf: a finished job never runs again, so its permission is not computed.
+				q.shapes = `projected_shapes AS MATERIALIZED (SELECT n.team,n.run_id,n.node_id,MIN(n.node_id) OVER (PARTITION BY ` + shape + `) AS shape,COALESCE(n.ready_at,clock.now) AS arrived,` + q.blob("n.execution_json") + ` AS execution,n.claim_requirements AS requirements,COALESCE(n.queue_started_at,n.ready_at,clock.now) AS placed FROM nodes n JOIN clock ON TRUE WHERE ` + scope + ` AND n.status<>'done'),`
+				queries = append(queries, `SELECT team,run_id,node_id,0 AS source_generation,arrived,'node' AS kind,execution,requirements,placed FROM projected_shapes WHERE node_id=shape`)
 				continue
 			}
 			from := `nodes n JOIN clock ON TRUE`
@@ -652,6 +675,7 @@ func (q *claimSQL) source(kinds []capability.UnitKind) string {
 func (q *claimSQL) query(facts []claimFacts, teams []claimTeamFacts, rates CreditRateTable, kinds []capability.UnitKind, demand UnitDemand, now int64) (string, error) {
 	q.facts = facts
 	q.runScope = ""
+	q.shapes = ""
 	q.target = demand.Target
 	q.team = ""
 	if len(facts) > 0 && facts[0].Cloud == 0 {
@@ -795,7 +819,7 @@ func (q *claimSQL) query(facts []claimFacts, teams []claimTeamFacts, rates Credi
  ` + claimantScopes + `,
  ` + overflowCTE + `,
  rates AS MATERIALIZED (SELECT ` + q.number(q.at("rate.value", "cores")) + ` AS cpu_class,` + q.number(q.at("rate.value", "micro_per_second")) + ` AS price FROM ` + q.array(rateParam, "rate") + `),
- ` + runScopeCTE + headsCTE + `source(team,run_id,node_id,source_generation,arrived,kind,execution,requirements,placed) AS MATERIALIZED (` + ready + `),ready AS NOT MATERIALIZED (SELECT * FROM source ` + readyFilter + `),` + runInputs + `,work_input AS MATERIALIZED (` + raw + `),tiered AS NOT MATERIALIZED (SELECT base.*,` + q.repositoryTiers("base") + ` AS repo_tiers FROM work_input base),work AS MATERIALIZED (SELECT base.*,CASE WHEN ` + q.anywhere("base.request") + ` THEN 1 ELSE 0 END AS run_anywhere,CASE WHEN ` + q.pinned("base.selectors") + ` THEN 1 ELSE 0 END AS pinned,CASE WHEN EXISTS (SELECT 1 FROM ` + q.array("base.repo_tiers", "tier") + `) THEN 1 ELSE 0 END AS repo FROM tiered base),
+ ` + runScopeCTE + headsCTE + q.shapes + `source(team,run_id,node_id,source_generation,arrived,kind,execution,requirements,placed) AS MATERIALIZED (` + ready + `),ready AS NOT MATERIALIZED (SELECT * FROM source ` + readyFilter + `),` + runInputs + `,work_input AS MATERIALIZED (` + raw + `),tiered AS NOT MATERIALIZED (SELECT base.*,` + q.repositoryTiers("base") + ` AS repo_tiers FROM work_input base),work AS MATERIALIZED (SELECT base.*,CASE WHEN ` + q.anywhere("base.request") + ` THEN 1 ELSE 0 END AS run_anywhere,CASE WHEN ` + q.pinned("base.selectors") + ` THEN 1 ELSE 0 END AS pinned,CASE WHEN EXISTS (SELECT 1 FROM ` + q.array("base.repo_tiers", "tier") + `) THEN 1 ELSE 0 END AS repo FROM tiered base),
  ancestors(team,child,id,origin,parent) AS (SELECT ar.team,ar.id,ar.id,` + ancestorOrigin + `,` + ancestorParent + ` FROM runs ar JOIN work aw ON aw.team=ar.team AND aw.run_id=ar.id UNION SELECT a.team,a.child,ar.id,` + ancestorOrigin + `,` + ancestorParent + ` FROM ancestors a JOIN runs ar ON ar.team=a.team AND ar.id=a.parent),
  unfunded AS ` + materialized + ` (SELECT ` + workProjection + `,c.facts FROM work w JOIN claimant_scopes c ON c.team=w.team JOIN clock ON TRUE WHERE ` + eligibility + `)` + fundingCTEs
 	placement, err := q.placementCTEs(q.policy)
@@ -811,7 +835,12 @@ func (q *claimSQL) query(facts []claimFacts, teams []claimTeamFacts, rates Credi
 	if q.withArrival {
 		columns += `,w.arrived`
 	}
-	final := ` SELECT ` + columns + ` FROM available w WHERE ` + q.at("w.facts", "prefix") + `=` + q.param(demand.CapabilityPrefix)
+	from := ` FROM available w`
+	if q.shapes != "" {
+		columns = strings.Replace(columns, "w.node_id", "member.node_id", 1)
+		from += ` JOIN projected_shapes member ON member.team=w.team AND member.run_id=w.run_id AND member.shape=w.node_id`
+	}
+	final := ` SELECT ` + columns + from + ` WHERE ` + q.at("w.facts", "prefix") + `=` + q.param(demand.CapabilityPrefix)
 	if demand.Target != nil {
 		target := demand.Target
 		final += ` AND w.run_id=` + q.param(string(target.RunID)) + ` AND w.node_id=` + q.param(string(target.NodeID)) + ` AND w.kind=` + q.param(string(target.Kind)) + ` AND w.source_generation=` + q.param(target.SourceGeneration)
@@ -842,6 +871,11 @@ func claimInputsForTx(ctx context.Context, tx *storeTx, demand UnitDemand, kinds
 		scopeTeam = current.Team
 	}
 	q.policy, _ = claimPlacementFromContext(ctx)
+	if q.projected && demand.Target == nil && current.BindRun != "" {
+		if q.heldFor, err = projectionHoldTx(ctx, tx, Team(current.Team), current.BindRun, q.policy); err != nil {
+			return err
+		}
+	}
 	if demand.Target != nil {
 		team, found, err := tx.operator.runOwnerTx(ctx, tx, string(demand.Target.RunID))
 		if err != nil {
@@ -1157,4 +1191,31 @@ func (q *claimSQL) repositoryTierMatch(step, facts string) string {
 func (q *claimSQL) actionsReceiptScopeSQL(push, alias string) string {
 	b := func(name string) string { return q.at(push, name) }
 	return `EXISTS (SELECT 1 FROM github_actions_dispatches d WHERE d.receipt=` + b("receipt") + ` AND d.team=` + alias + `.team AND d.run_id=` + alias + `.run_id AND d.node_id=` + alias + `.node_id AND ` + alias + `.kind='node' AND d.state IN ('sending','accepted','uncertain') AND d.provider_run_id=` + b("workflow_run_id") + ` AND d.provider_attempt=` + b("workflow_run_attempt") + ` AND ` + actionsConsentSQL + ` AND EXISTS (SELECT 1 FROM nodes n WHERE n.team=d.team AND n.run_id=d.run_id AND n.node_id=d.node_id AND COALESCE(n.queue_started_at,n.ready_at)=d.queue_started_at))`
+}
+
+// safety: bounds the preference holds of a run's jobs when they all come from the controller's
+// policy, because the run has no burst preferences and no repository placement; nil otherwise,
+// so placed times keep their exact values.
+func projectionHoldTx(ctx context.Context, tx *storeTx, team Team, run string, policy ClaimPlacement) (*time.Duration, error) {
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT request_json FROM runs WHERE team=? AND id=?`, team, run).Scan(&raw); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var sealed struct {
+		Request runspec.Request `json:"request"`
+	}
+	if err := json.Unmarshal(raw, &sealed); err != nil {
+		return nil, err
+	}
+	if sealed.Request.Burst != nil || sealed.Request.Placement != nil {
+		return nil, nil
+	}
+	var held time.Duration
+	for _, preference := range policy.Preferences {
+		held += max(preference.Hold, 0)
+	}
+	return &held, nil
 }

@@ -19,6 +19,11 @@ import (
 
 func authorityStore(t *testing.T) *Store {
 	t.Helper()
+	return openAuthorityStore(t)
+}
+
+func openAuthorityStore(t testing.TB) *Store {
+	t.Helper()
 	now := time.Now()
 	s := &Store{db: rewriteSchemaDB(t), dialect: DialectSQLite, clock: func() time.Time { return now }, runEnvCipher: fixtureSecretCipher(t), auditDigests: fixtureSecretCipher(t)}
 	rewriteSchemaExec(t, s.db, "INSERT INTO teams(name,created_at,updated_at) VALUES ('a',1,1),('b',1,1)")
@@ -56,7 +61,7 @@ func TestAuthorityFixtureDoesNotConsumeLifetimeDuringSetup(t *testing.T) {
 	})
 }
 
-func authorityPersist(t *testing.T, s *Store, c capability.Capability) {
+func authorityPersist(t testing.TB, s *Store, c capability.Capability) {
 	t.Helper()
 	tx, err := s.beginTx(t.Context())
 	if err != nil {
@@ -116,10 +121,10 @@ func authorityMember(t *testing.T, s *Store, id string, role Role, teams ...Team
 	if len(teams) != 0 {
 		team = teams[0]
 	}
-	rewriteSchemaExec(t, s.db, "INSERT INTO accounts(id,email,created_at,updated_at) VALUES (?, ?, 1, 1)", id, id+"@example.test")
-	rewriteSchemaExec(t, s.db, "INSERT INTO memberships(team,account_id,role,created_at) VALUES (?,?,?,1)", team, id, role)
-	rewriteSchemaExec(t, s.db, "INSERT INTO sessions(hash,principal,scopes,created_at,expires_at,team,account_id) VALUES (?,?,?,1,?,?,?)", id, id, "runs.read,runs.write,runs.control,team.admin", time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC).UnixNano(), team, id)
-	rewriteSchemaExec(t, s.db, "INSERT INTO session_membership_epochs(session_hash,team,epoch) VALUES (?,?,0)", id, team)
+	s.testOnlyExec(t, "INSERT INTO accounts(id,email,created_at,updated_at) VALUES (?, ?, 1, 1)", id, id+"@example.test")
+	s.testOnlyExec(t, "INSERT INTO memberships(team,account_id,role,created_at) VALUES (?,?,?,1)", team, id, role)
+	s.testOnlyExec(t, "INSERT INTO sessions(hash,principal,scopes,created_at,expires_at,team,account_id) VALUES (?,?,?,1,?,?,?)", id, id, "runs.read,runs.write,runs.control,team.admin", time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC).UnixNano(), team, id)
+	s.testOnlyExec(t, "INSERT INTO session_membership_epochs(session_hash,team,epoch) VALUES (?,?,0)", id, team)
 	return runstate.Actor{Authority: capability.AuthorityRef{Kind: capability.AuthoritySession, ID: id}}
 }
 

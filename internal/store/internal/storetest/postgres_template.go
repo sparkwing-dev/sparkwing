@@ -30,7 +30,7 @@ var postgresTemplates = struct {
 	closed  bool
 }{entries: make(map[string]postgresTemplateEntry)}
 
-func newClonedPostgres(t *testing.T, base string) *Target {
+func newClonedPostgres(t testing.TB, base string) *Target {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
@@ -62,7 +62,7 @@ func newClonedPostgres(t *testing.T, base string) *Target {
 	return &Target{t: t, dialect: store.DialectPostgres, dsn: dsn}
 }
 
-func postgresTemplate(t *testing.T, ctx context.Context, base string) (name string, err error) {
+func postgresTemplate(t testing.TB, ctx context.Context, base string) (name string, err error) {
 	postgresTemplates.Lock()
 	defer postgresTemplates.Unlock()
 	if postgresTemplates.closed {

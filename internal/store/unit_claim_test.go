@@ -20,7 +20,7 @@ func unitClaimFixture(t *testing.T) (*Store, UnitDemand) {
 	return unitClaimFixtureStore(t, authorityStore(t))
 }
 
-func unitClaimFixtureStore(t *testing.T, s *Store) (*Store, UnitDemand) {
+func unitClaimFixtureStore(t testing.TB, s *Store) (*Store, UnitDemand) {
 	t.Helper()
 	exec := func(query string, args ...any) {
 		t.Helper()
@@ -55,7 +55,7 @@ func unitClaimFixtureStore(t *testing.T, s *Store) (*Store, UnitDemand) {
 	return s, UnitDemand{CapabilityPrefix: root.Prefix, Target: &UnitRef{Kind: capability.UnitNode, RunID: "run", NodeID: "job"}, Labels: []string{"team-4cpu"}}
 }
 
-func indexFixtureUnit(t *testing.T, s *Store, team Team, unit UnitRef) {
+func indexFixtureUnit(t testing.TB, s *Store, team Team, unit UnitRef) {
 	t.Helper()
 	if err := s.inTx(t.Context(), func(tx *storeTx) error {
 		var raw, execution []byte

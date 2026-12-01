@@ -82,7 +82,12 @@ func localHostFixture(t *testing.T, opts ...store.Option) (*serverFixture, *clie
 
 func localHostAwardFixture(t *testing.T, opts ...store.Option) (*serverFixture, *client.LocalHostClient, *store.Tenant, capability.Principal, string) {
 	t.Helper()
-	engine, tenant := engineRuntimeStore(t, opts...)
+	return localHostAwardFixtureOn(t, openEngineSQLite, opts...)
+}
+
+func localHostAwardFixtureOn(t *testing.T, open func(*testing.T, ...store.Option) *store.Store, opts ...store.Option) (*serverFixture, *client.LocalHostClient, *store.Tenant, capability.Principal, string) {
+	t.Helper()
+	engine, tenant := engineRuntimeStoreOn(t, open, opts...)
 	engineRuntimeClaim(t, engine, capability.UnitNode)
 	engineSQL(t, engine.Store, `DELETE FROM nodes WHERE team='a' AND run_id='run' AND node_id='job'`)
 	engine.claimProfiles = engineProfileFake{}

@@ -19,8 +19,13 @@ import (
 
 func ownerPlacementFixture(t *testing.T) (*Tenant, runstate.Actor) {
 	t.Helper()
-	s, demand := unitClaimFixture(t)
-	rewriteSchemaExec(t, s.db, `UPDATE nodes SET execution_json=?`, []byte(`{}`))
+	return ownerPlacementFixtureStore(t, authorityStore(t))
+}
+
+func ownerPlacementFixtureStore(t testing.TB, store *Store) (*Tenant, runstate.Actor) {
+	t.Helper()
+	s, demand := unitClaimFixtureStore(t, store)
+	s.testOnlyExec(t, `UPDATE nodes SET execution_json=?`, []byte(`{}`))
 	indexFixtureUnit(t, s, "a", UnitRef{Kind: capability.UnitNode, RunID: "run", NodeID: "job"})
 	demand.Target = &UnitRef{Kind: capability.UnitTrigger, RunID: "run"}
 	claim, err := s.AsOperator().ClaimUnit(t.Context(), demand)

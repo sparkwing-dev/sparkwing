@@ -35,6 +35,25 @@ type engineFixture struct {
 
 func engineRuntimeStore(t *testing.T, opts ...store.Option) (*engineFixture, *store.Tenant) {
 	t.Helper()
+	return engineRuntimeStoreOn(t, openEngineSQLite, opts...)
+}
+
+func openEngineSQLite(t *testing.T, opts ...store.Option) *store.Store {
+	t.Helper()
+	s, err := teststore.Open(t, filepath.Join(t.TempDir(), "state.db"), opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return s
+}
+
+func engineRuntimeStoreOn(t *testing.T, open func(*testing.T, ...store.Option) *store.Store, opts ...store.Option) (*engineFixture, *store.Tenant) {
+	t.Helper()
 	fixture := &engineFixture{claimProfiles: engineProfileFake{}}
 	profiles := store.WithPolicies(func(st *store.Store) (store.Policies, error) {
 		fixture.Server = NewDeployment(st, deploymenttest.Metered(t), nil)
@@ -44,15 +63,7 @@ func engineRuntimeStore(t *testing.T, opts ...store.Option) (*engineFixture, *st
 		})
 		return policies, nil
 	})
-	s, err := teststore.Open(t, filepath.Join(t.TempDir(), "state.db"), append([]store.Option{profiles}, opts...)...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := s.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	s := open(t, append([]store.Option{profiles}, opts...)...)
 	engineSQL(t, s, `INSERT INTO teams(name,created_at,updated_at,next_run_number) VALUES ('a',1,1,2)`)
 	request, err := json.Marshal(withProvenance(runspec.SealedRequest{Version: 1, RunID: "run", Hash: "request", Request: runspec.Request{Version: 1, Team: "a", Pipeline: "ci", Mode: runspec.IntakeExecute, Dispatch: runspec.DispatchHost, Git: runspec.Git{Repository: runspec.Repository{Key: "gh:1"}, SHA: "0123456789abcdef0123456789abcdef01234567"}, Source: runspec.Source{Ref: "0123456789abcdef0123456789abcdef01234567"}}}, assertedProvenance(t, "ci", "", "0123456789abcdef0123456789abcdef01234567")))
 	if err != nil {

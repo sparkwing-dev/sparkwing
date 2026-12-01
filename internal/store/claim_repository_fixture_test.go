@@ -11,7 +11,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/sourceurl"
 )
 
-func projectFixtureClaimRepositories(t *testing.T, db rewriteSchemaExecer, dialect Dialect, query string) {
+func projectFixtureClaimRepositories(t testing.TB, db rewriteSchemaExecer, dialect Dialect, query string) {
 	t.Helper()
 	upper := strings.ToUpper(strings.TrimSpace(query))
 	if !strings.HasPrefix(upper, "INSERT INTO RUNS") && !(strings.HasPrefix(upper, "UPDATE RUNS") && (strings.Contains(upper, "REPO_") || strings.Contains(upper, "REQUEST_JSON"))) {

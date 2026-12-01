@@ -40,7 +40,7 @@ func (s *Store) TestOnlyEvaluations(t *testing.T, jobs ...string) {
 	}
 }
 
-func (s *Store) testOnlyExec(t *testing.T, query string, args ...any) {
+func (s *Store) testOnlyExec(t testing.TB, query string, args ...any) {
 	t.Helper()
 	if _, err := s.exec(t.Context(), query, args...); err != nil {
 		t.Fatal(err)
