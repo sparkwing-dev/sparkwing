@@ -293,6 +293,25 @@ func (q *claimSQL) blob(v string) string {
 	return `jsonb(CAST(` + v + ` AS TEXT))`
 }
 
+// safety: the shape names every input the placement rule reads per job, each by the
+// expression the rule reads it with, so jobs sharing a shape share their answer.
+func (q *claimSQL) projectedShape() string {
+	arrived := `CASE WHEN n.ready_at IS NOT NULL AND n.ready_at+` + fmt.Sprint(int64(limits.RankingWindow)) + `<=clock.now THEN 0 ELSE COALESCE(n.ready_at,clock.now) END`
+	// safety: the rule compares a ready time only with the ranking window's end and a
+	// placed time only with its holds' end, so times past those ends leave the shape.
+	placed := `COALESCE(n.queue_started_at,n.ready_at,clock.now)`
+	if q.heldFor != nil {
+		placed = `CASE WHEN ` + placed + `+` + fmt.Sprint(int64(*q.heldFor)) + `<=clock.now THEN 0 ELSE ` + placed + ` END`
+	}
+	// safety: the rule reads two inputs by job ID, the run's repository override list and
+	// GitHub Actions dispatch receipts, so a job either names keeps a shape of its own.
+	own := `CASE WHEN EXISTS (SELECT 1 FROM github_actions_dispatches own_dispatch WHERE own_dispatch.team=n.team AND own_dispatch.run_id=n.run_id AND own_dispatch.node_id=n.node_id) OR EXISTS (SELECT 1 FROM runs own_run CROSS JOIN ` + q.array(q.at(q.blob("own_run.request_json"), "request", "placement", "jobs"), "own_job") + ` WHERE own_run.team=n.team AND own_run.id=n.run_id AND ` + q.at("own_job.value", "job") + `=n.node_id) THEN n.node_id ELSE '' END`
+	// safety: of a job's sealed settings the rule reads only requires and prefers values, through
+	// unitSelectors; the rest, such as origin keys that name the job, would split every shape.
+	execution := q.blob("n.execution_json")
+	return `n.team,n.run_id,` + arrived + `,` + q.at(execution, "requires", "value") + `,` + q.at(execution, "prefers", "value") + `,n.claim_requirements,` + placed + `,` + own
+}
+
 func (q *claimSQL) at(v string, path ...string) string {
 	var value string
 	if q.dialect == DialectPostgres {
@@ -618,17 +637,7 @@ func (q *claimSQL) source(kinds []capability.UnitKind) string {
 				}
 				// perf: a run's jobs mostly share their placement inputs, as leaves waiting on one
 				// barrier do, so the rule runs once per distinct shape and maps its answer back.
-				arrived := `CASE WHEN n.ready_at IS NOT NULL AND n.ready_at+` + fmt.Sprint(int64(limits.RankingWindow)) + `<=clock.now THEN 0 ELSE COALESCE(n.ready_at,clock.now) END`
-				// safety: the rule compares a ready time only with the ranking window's end and a
-				// placed time only with its holds' end, so times past those ends leave the shape.
-				placed := `COALESCE(n.queue_started_at,n.ready_at,clock.now)`
-				if q.heldFor != nil {
-					placed = `CASE WHEN ` + placed + `+` + fmt.Sprint(int64(*q.heldFor)) + `<=clock.now THEN 0 ELSE ` + placed + ` END`
-				}
-				// safety: the rule reads two inputs by job ID, the run's repository override list and
-				// GitHub Actions dispatch receipts, so a job either names keeps a shape of its own.
-				own := `CASE WHEN EXISTS (SELECT 1 FROM github_actions_dispatches own_dispatch WHERE own_dispatch.team=n.team AND own_dispatch.run_id=n.run_id AND own_dispatch.node_id=n.node_id) OR EXISTS (SELECT 1 FROM runs own_run CROSS JOIN ` + q.array(q.at(q.blob("own_run.request_json"), "request", "placement", "jobs"), "own_job") + ` WHERE own_run.team=n.team AND own_run.id=n.run_id AND ` + q.at("own_job.value", "job") + `=n.node_id) THEN n.node_id ELSE '' END`
-				shape := `n.team,n.run_id,` + arrived + `,n.execution_json,n.claim_requirements,` + placed + `,` + own
+				shape := q.projectedShape()
 				// perf: a finished job never runs again, so its permission is not computed.
 				q.shapes = `projected_shapes AS MATERIALIZED (SELECT n.team,n.run_id,n.node_id,MIN(n.node_id) OVER (PARTITION BY ` + shape + `) AS shape,COALESCE(n.ready_at,clock.now) AS arrived,` + q.blob("n.execution_json") + ` AS execution,n.claim_requirements AS requirements,COALESCE(n.queue_started_at,n.ready_at,clock.now) AS placed FROM nodes n JOIN clock ON TRUE WHERE ` + scope + ` AND n.status<>'done'),`
 				queries = append(queries, `SELECT team,run_id,node_id,0 AS source_generation,arrived,'node' AS kind,execution,requirements,placed FROM projected_shapes WHERE node_id=shape`)

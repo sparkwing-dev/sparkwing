@@ -106,6 +106,7 @@ var reviewedClaimSQLFragments = map[string]string{
 	"(*claimSQL).sourceScope":            "the globally unique run ID supplies the team index key; the shared predicate still authorizes its claimant",
 	"(*claimSQL).predicate":              "eligibility correlates every tenant row with the work team's authenticated claimant facts",
 	"(*claimSQL).source":                 "the final predicate restricts the union of ready work to authorized teams",
+	"(*claimSQL).projectedShape":         "the shape's dispatch receipt and repository override lookups correlate on the enclosing node row's own team, run and job; this fragment cannot execute SQL",
 	"(*claimSQL).query":                  "the generated query joins tenant-keyed source rows and applies authenticated scope before selection",
 }
 

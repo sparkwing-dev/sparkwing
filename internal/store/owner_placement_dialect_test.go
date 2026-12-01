@@ -22,3 +22,7 @@ func TestPostgresOwnerPlacementProbeTakesManyJobs(t *testing.T) {
 func TestPostgresOwnerPlacementByShapeKeepsEveryPerJobInput(t *testing.T) {
 	store.OwnerPlacementPerJobInputs(t, func(t *testing.T) *store.Store { return storetest.OpenPostgres(t) })
 }
+
+func TestPostgresOwnerPlacementShapeKeepsOnlyReadSettings(t *testing.T) {
+	store.OwnerPlacementShapeKey(t, func(t *testing.T) *store.Store { return storetest.OpenPostgres(t) })
+}

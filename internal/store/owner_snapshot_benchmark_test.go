@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +12,27 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/pkg/match"
 )
+
+// hack: a job's sealed settings as a planned pipeline stores them, its timeout set in code
+// and every origin key naming the job, about 800 bytes.
+const plannedJobSettings = `{"concurrency":[],"timeout":{"set":true,"value":120100000000,"origin":{"layer":"pipeline_code","file":"","key":"jobs.JOB.job.timeout"}},"no_progress_timeout":{"set":true,"value":0,"origin":{"layer":"default","file":"","key":"job.no_progress_timeout"}},"approval_wait":{"set":false,"value":0,"origin":{"layer":"","file":"","key":""}},"retry":{"set":true,"value":0,"origin":{"layer":"default","file":"","key":"job.retry"}},"retry_backoff":{"set":true,"value":0,"origin":{"layer":"default","file":"","key":"job.retry_backoff"}},"memo_ttl":{"set":false,"value":0,"origin":{"layer":"","file":"","key":""}},"requires":{"set":true,"value":[],"origin":{"layer":"default","file":"","key":"requires"}},"prefers":{"set":true,"value":[],"origin":{"layer":"default","file":"","key":"prefers"}},"cores":1}`
+
+// hack: edit changes one field of the planned settings, as a test varying them needs.
+func plannedJobExecution(t testing.TB, job string, edit func(map[string]any)) []byte {
+	t.Helper()
+	var settings map[string]any
+	if err := json.Unmarshal([]byte(strings.ReplaceAll(plannedJobSettings, "JOB", job)), &settings); err != nil {
+		t.Fatal(err)
+	}
+	if edit != nil {
+		edit(settings)
+	}
+	raw, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
 
 // hack: one owned run of pending jobs that wait on an unfinished dependency, as a run's
 // leaves wait on its barrier.
@@ -21,9 +43,10 @@ func ownerSnapshotScaleFixture(t testing.TB, store *Store, jobs int) (*Tenant, c
 	s := tenant.s
 	s.claimProfiles = claimProfileFake{profile: match.Profile{}}
 	s.testOnlyExec(t, `UPDATE nodes SET spec_hash='declaration'`)
+	s.testOnlyExec(t, `UPDATE nodes SET execution_json=? WHERE team='a' AND run_id='run' AND node_id='job'`, plannedJobExecution(t, "job", nil))
 	for i := 1; i < jobs; i++ {
 		id := fmt.Sprintf("leaf-%05d", i)
-		s.testOnlyExec(t, `INSERT INTO nodes(team,run_id,node_id,status,spec_json,spec_hash,execution_json,claim_requirements,claim_context) SELECT team,run_id,?,'pending',?,spec_hash,execution_json,claim_requirements,claim_context FROM nodes WHERE team='a' AND run_id='run' AND node_id='job'`, id, []byte(fmt.Sprintf(`{"id":%q}`, id)))
+		s.testOnlyExec(t, `INSERT INTO nodes(team,run_id,node_id,status,spec_json,spec_hash,execution_json,claim_requirements,claim_context) SELECT team,run_id,?,'pending',?,spec_hash,?,claim_requirements,claim_context FROM nodes WHERE team='a' AND run_id='run' AND node_id='job'`, id, []byte(fmt.Sprintf(`{"id":%q}`, id)), plannedJobExecution(t, id, nil))
 		indexFixtureUnit(t, s, "a", UnitRef{Kind: capability.UnitNode, RunID: "run", NodeID: runspec.NodeID(id)})
 	}
 	run, err := tenant.ReadRun(t.Context(), "run")
