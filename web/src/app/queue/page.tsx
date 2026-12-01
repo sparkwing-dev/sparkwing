@@ -593,7 +593,7 @@ function SourceChip({ source }: { source: string }) {
   const hint: Record<string, string> = {
     pin: "Cost fixed by an explicit pin",
     measured: "Cost from the run's measured profile",
-    default: "Cost is the fallback default (no pin, no measurement yet)",
+    default: "Fallback cost until enough measurements are available",
   };
   return (
     <Tooltip content={hint[source] || `Cost source: ${source}`}>
