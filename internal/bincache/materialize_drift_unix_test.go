@@ -26,7 +26,11 @@ func TestMaterializePipelineRefusesChangedCompilerInputs(t *testing.T) {
 	gate := filepath.Join(t.TempDir(), "once")
 	writeFile(t, gate, "ready")
 	wrapper := t.TempDir()
-	script := "#!/bin/sh\nif [ \"$1\" = build ] && [ -f " + shQuote(gate) + " ]; then\nrm " + shQuote(gate) + "\nprintf 'package main\\nfunc main(){print(\"changed\")}\\n' > " + shQuote(source) + "\nfi\nexec " + shQuote(realGo) + " \"$@\"\n"
+	script := "#!/bin/sh\nset -e\n" +
+		"if [ \"$1\" = build ] && [ -s " + shQuote(gate) + " ]; then\n" +
+		"printf 'package main\\nfunc main(){print(\"changed\")}\\n' > " + shQuote(source) + "\n" +
+		": > " + shQuote(gate) + "\n" +
+		"fi\nexec " + shQuote(realGo) + " \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(wrapper, "go"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +44,11 @@ func TestMaterializePipelineRefusesChangedCompilerInputs(t *testing.T) {
 	if !errors.Is(err, ErrUnstableInputs) || published || lease != nil {
 		t.Errorf("changed compiler inputs: lease=%v published=%t error=%v; want ErrUnstableInputs without publication", lease, published, err)
 	}
-	if _, err := os.Stat(gate); !os.IsNotExist(err) {
+	info, err := os.Stat(gate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() != 0 {
 		t.Fatal("source edit did not reach the compiler")
 	}
 	writeFile(t, source, original)
