@@ -22,7 +22,7 @@ var publishedDocsTitleRe = regexp.MustCompile(`^# sparkwing -- (v\S+) \(latest\)
 // safety: the baseline is the signed index's latest stable release, written only after
 // a GitHub release publishes, so a failed hosted build, a prerelease or an unpushed tag
 // never demands docs that cannot publish yet, and the repairing patch cut stays possible.
-func checkPublishedDocs(ctx context.Context, repo string) error {
+func checkPublishedDocs(ctx context.Context, repo, version, exception string) error {
 	dir, err := os.MkdirTemp("", "sparkwing-published-docs-")
 	if err != nil {
 		return err
@@ -52,6 +52,10 @@ func checkPublishedDocs(ctx context.Context, repo string) error {
 		return fmt.Errorf("published docs: %w", err)
 	}
 	if semver.Compare(documented, published) < 0 {
+		if semver.IsValid(version) && exception == version+":"+documented+":"+published {
+			sparkwing.Warn(ctx, "published docs: allowing stale docs %s against signed latest %s for release %s", documented, published, version)
+			return nil
+		}
 		return fmt.Errorf(
 			"published docs: %sllms.txt documents %s but %s is the latest published release; publish %s's docs to the product site (add it to versions.json as latest and push the site's main) before cutting another release",
 			publicSiteURL, documented, published, published,

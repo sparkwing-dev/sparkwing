@@ -17,6 +17,8 @@ import (
 const publishedDocsFixtureLatest = "v0.72.4"
 
 type publishedDocsSite struct {
+	version     string
+	exception   string
 	llms        string
 	llmsMissing bool
 	tamperIndex bool
@@ -47,6 +49,35 @@ func TestPublishedDocsRefuseDocsOlderThanTheLatestPublishedRelease(t *testing.T)
 	})
 	if err == nil || !strings.Contains(err.Error(), "documents v0.71.0 but v0.72.4 is the latest published release") {
 		t.Fatalf("stale public docs refusal = %v", err)
+	}
+}
+
+func TestPublishedDocsException(t *testing.T) {
+	for _, tc := range []struct {
+		name, version, exception, llms string
+		tamper                         bool
+		want                           string
+	}{
+		{"exact mismatch", "v0.73.0", "v0.73.0:v0.71.0:v0.72.4", "# sparkwing -- v0.71.0 (latest)\n", false, ""},
+		{"different cut", "v0.74.0", "v0.73.0:v0.71.0:v0.72.4", "# sparkwing -- v0.71.0 (latest)\n", false, "documents v0.71.0"},
+		{"different docs", "v0.73.0", "v0.73.0:v0.71.0:v0.72.4", "# sparkwing -- v0.70.0 (latest)\n", false, "documents v0.70.0"},
+		{"different published", "v0.73.0", "v0.73.0:v0.71.0:v0.72.3", "# sparkwing -- v0.71.0 (latest)\n", false, "documents v0.71.0"},
+		{"invalid signature", "v0.73.0", "v0.73.0:v0.71.0:v0.72.4", "# sparkwing -- v0.71.0 (latest)\n", true, "signature is invalid"},
+		{"malformed title", "v0.73.0", "v0.73.0:v0.71.0:v0.72.4", "# docs\n", false, "must begin with"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := runPublishedDocsCheck(t, publishedDocsRepo(t), publishedDocsSite{
+				version: tc.version, exception: tc.exception, llms: tc.llms,
+				tamperIndex: tc.tamper, originTags: []string{"v0.72.4"},
+			})
+			if tc.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("exception check = %v, want %q", err, tc.want)
+			}
+		})
 	}
 }
 
@@ -160,7 +191,7 @@ esac
 			plan = built
 			sparkwing.Job(built, "checks", testJob(func(w *sparkwing.Work) (*sparkwing.WorkStep, error) {
 				return sparkwing.Step(w, "published-docs", func(ctx context.Context) error {
-					return checkPublishedDocs(ctx, repo)
+					return checkPublishedDocs(ctx, repo, site.version, site.exception)
 				}).SafeWithoutDryRun(), nil
 			}))
 			return nil

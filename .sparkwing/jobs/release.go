@@ -20,9 +20,10 @@ import (
 )
 
 type ReleaseArgs struct {
-	Commit  string `flag:"commit" desc:"Source commit, default HEAD (origin/main for weekly-release). Must be on origin/main. Successful exact-SHA push CI reuses verification; otherwise manual releases run local checks."`
-	Version string `flag:"version" desc:"Explicit release version (e.g. v0.24.0); sparkwing is locked to v0.x, so v1.0.0+ is refused. When empty, derived from latest origin tag + --bump."`
-	Bump    string `flag:"bump" desc:"Auto-bump kind when --version is empty: patch|minor|major. Default: minor"`
+	AllowStaleDocs string `flag:"allow-stale-docs" desc:"Emergency exception as cut:documented:published versions. The cut and observed versions must match exactly and the published index signature must verify. Direct release-cut requires --version."`
+	Commit         string `flag:"commit" desc:"Source commit, default HEAD (origin/main for weekly-release). Must be on origin/main. Successful exact-SHA push CI reuses verification; otherwise manual releases run local checks."`
+	Version        string `flag:"version" desc:"Explicit release version (e.g. v0.24.0); sparkwing is locked to v0.x, so v1.0.0+ is refused. When empty, derived from latest origin tag + --bump."`
+	Bump           string `flag:"bump" desc:"Auto-bump kind when --version is empty: patch|minor|major. Default: minor"`
 }
 
 type Release struct {
@@ -36,7 +37,7 @@ func (Release) ShortHelp() string {
 }
 
 func (Release) Help() string {
-	return "For an isolated preview, run HOME=\"$(mktemp -d)\" SPARKWING_HOME=\"$(mktemp -d)\" sparkwing run release --dry-run. Select --commit SHA (default HEAD), require it on origin/main, and create a detached worktree. The selected source compiles and runs release-cut with a private SPARKWING_HOME. Successful exact-source CI replaces the broad build/lint/short suite under the pre-launch desktop-load waiver. Without that receipt, the manual cut runs those checks locally before publication. Published-version freshness, the verified TypeScript SDK publication decision, Go directives, coherent SDK pins, changelog links, docs sidebar, published docs, changelog/migration fragment collection and schema/wire checks still run. The published-docs check refuses the cut while https://sparkwing.dev/llms.txt documents a release older than the latest stable release in the signed https://sparkwing.dev/versions.json index; it fails closed, so a site outage, an unreadable docs title or an unverifiable index blocks the cut until the site answers. The SDK has independent sparkwing/v0.x.y tags selected by source digest. Changed SDK source runs module and Go/TS conformance tests, publishes first, and must resolve through the Go proxy before engine metadata preparation. Prepared notes consume their source and mirror fragments. After those gates pass, commit only the prepared release notes and pins, and tag that release commit. Merge the metadata into fresh main in a separate detached worktree, preserving newer unreleased notes, then atomically push the merge and immutable tag. Retry only publication when main advances. Neither the caller checkout nor the tag incorporates newer main code. A failed cut retains its worktree for inspection. The tag workflow builds, signs and publishes artifacts. Once a tag is published, fixes require a later patch tag. This pipeline requires an isolated SPARKWING_HOME rather than ~/.sparkwing."
+	return "For an isolated preview, run HOME=\"$(mktemp -d)\" SPARKWING_HOME=\"$(mktemp -d)\" sparkwing run release --dry-run. Select --commit SHA (default HEAD), require it on origin/main, and create a detached worktree. The selected source compiles and runs release-cut with a private SPARKWING_HOME. Successful exact-source CI replaces the broad build/lint/short suite under the pre-launch desktop-load waiver. Without that receipt, the manual cut runs those checks locally before publication. Published-version freshness, the verified TypeScript SDK publication decision, Go directives, coherent SDK pins, changelog links, docs sidebar, published docs, changelog/migration fragment collection and schema/wire checks still run. The published-docs check refuses the cut while https://sparkwing.dev/llms.txt documents a release older than the latest stable release in the signed https://sparkwing.dev/versions.json index; an emergency --allow-stale-docs cut:documented:published permits that exact version mismatch; the check fails closed, so a site outage, an unreadable docs title or an unverifiable index blocks the cut until the site answers. The SDK has independent sparkwing/v0.x.y tags selected by source digest. Changed SDK source runs module and Go/TS conformance tests, publishes first, and must resolve through the Go proxy before engine metadata preparation. Prepared notes consume their source and mirror fragments. After those gates pass, commit only the prepared release notes and pins, and tag that release commit. Merge the metadata into fresh main in a separate detached worktree, preserving newer unreleased notes, then atomically push the merge and immutable tag. Retry only publication when main advances. Neither the caller checkout nor the tag incorporates newer main code. A failed cut retains its worktree for inspection. The tag workflow builds, signs and publishes artifacts. Once a tag is published, fixes require a later patch tag. This pipeline requires an isolated SPARKWING_HOME rather than ~/.sparkwing."
 }
 
 func (Release) Examples() []sparkwing.Example {
@@ -62,6 +63,9 @@ type ReleaseCut struct{ Release }
 func (r *ReleaseCut) Plan(_ context.Context, plan *sparkwing.Plan, in ReleaseArgs, _ sparkwing.RunContext) error {
 	if r.homeError != nil {
 		return fmt.Errorf("release: %w", r.homeError)
+	}
+	if in.AllowStaleDocs != "" && strings.TrimSpace(in.Version) == "" {
+		return errors.New("release-cut: --allow-stale-docs requires an explicit --version")
 	}
 	r.args = in
 
@@ -94,7 +98,7 @@ func (r *ReleaseCut) Plan(_ context.Context, plan *sparkwing.Plan, in ReleaseArg
 	// safety: the class judges the tree the tag will carry, and it judges it
 	// before prepare-changelog writes, so no lint or suite reads a checkout
 	// that changes under it.
-	cutChecks := sparkwing.Job(plan, "release-cut-checks", &releaseCutChecksJob{}).
+	cutChecks := sparkwing.Job(plan, "release-cut-checks", &releaseCutChecksJob{Version: strings.TrimSpace(in.Version), AllowStaleDocs: in.AllowStaleDocs}).
 		Timeout(time.Hour)
 
 	sdk := sparkwing.Job(plan, "release-sdk", &releaseSDKJob{RepoDir: repoDir, Source: in.Commit}).Inline().Timeout(30 * time.Minute)
@@ -135,7 +139,11 @@ func (r *ReleaseCut) Plan(_ context.Context, plan *sparkwing.Plan, in ReleaseArg
 	return nil
 }
 
-type releaseCutChecksJob struct{ sparkwing.Base }
+type releaseCutChecksJob struct {
+	sparkwing.Base
+	Version        string
+	AllowStaleDocs string
+}
 
 const releaseLintLockAllowance = 30 * time.Minute
 
@@ -165,7 +173,7 @@ func (j *releaseCutChecksJob) Work(w *sparkwing.Work) (*sparkwing.WorkStep, erro
 	budget.step(w, "changelog-links", checkTrackedChangelogLinks).Needs(freshness).SafeWithoutDryRun()
 	budget.step(w, "docs-sidebar", checkDocsSidebar).Needs(freshness).SafeWithoutDryRun()
 	budget.step(w, "published-docs", func(ctx context.Context) error {
-		return checkPublishedDocs(ctx, sparkwing.WorkDir())
+		return checkPublishedDocs(ctx, sparkwing.WorkDir(), j.Version, j.AllowStaleDocs)
 	}).Needs(freshness).SafeWithoutDryRun()
 	budget.verdict(w)
 	return nil, nil
