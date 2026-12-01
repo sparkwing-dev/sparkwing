@@ -39,3 +39,31 @@ func (t *Tenant) collectLiveRunIDs(ctx context.Context, ids []string, live map[s
 	}
 	return rows.Err()
 }
+
+// TerminalRunIDs returns requested runs with a recorded terminal state or cancellation request.
+func (t *Tenant) TerminalRunIDs(ctx context.Context, ids []string) ([]string, error) {
+	var terminal []string
+	for batch := range slices.Chunk(ids, 128) {
+		args := make([]any, 1, len(batch)+1)
+		args[0] = t.team
+		for _, id := range batch {
+			args = append(args, id)
+		}
+		rows, err := t.s.query(ctx, `SELECT id FROM runs WHERE team=? AND (finished_at IS NOT NULL OR cancel_requested_at IS NOT NULL)
+ AND id IN (`+strings.Repeat("?,", len(batch)-1)+`?)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return nil, errors.Join(err, rows.Close())
+			}
+			terminal = append(terminal, id)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return nil, err
+		}
+	}
+	return terminal, nil
+}

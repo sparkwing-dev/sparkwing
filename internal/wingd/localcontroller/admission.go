@@ -25,6 +25,10 @@ func (c *localController) LiveRunIDs(ctx context.Context, ids []string) (map[str
 	return c.tenant.LiveRunIDs(ctx, ids)
 }
 
+func (c *localController) TerminalRunIDs(ctx context.Context, ids []string) ([]string, error) {
+	return c.tenant.TerminalRunIDs(ctx, ids)
+}
+
 func (c *localController) IsRunTerminal(runID wingwire.RunID) (bool, error) {
 	if runID.Remote() {
 		return false, nil

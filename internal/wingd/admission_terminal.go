@@ -1,0 +1,88 @@
+package wingd
+
+import (
+	"context"
+
+	"github.com/sparkwing-dev/sparkwing/internal/limits"
+	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
+)
+
+type terminalAdmissionStore interface {
+	TerminalRunIDs(context.Context, []string) ([]string, error)
+}
+
+func (d *Daemon) sweepTerminalAdmission(ctx context.Context) error {
+	runs, ok := d.cfg.Runs.(terminalAdmissionStore)
+	if !ok {
+		return nil
+	}
+
+	d.mu.Lock()
+	ids := d.activeAdmissionRunIDsLocked()
+	d.mu.Unlock()
+	return d.reconcileTerminalAdmission(ctx, runs, ids)
+}
+
+func (d *Daemon) activeAdmissionRunIDsLocked() []string {
+	seen := make(map[string]bool)
+	var ids []string
+	for _, ticket := range d.admissionTickets {
+		id := ticket.Input.Request.RunID.RunID()
+		if ticket.Active && ticket.Result.Cancel == nil && id != "" && !id.Remote() && !seen[string(id)] {
+			ids = append(ids, string(id))
+			seen[string(id)] = true
+		}
+	}
+	return ids
+}
+
+func (d *Daemon) reconcileTerminalAdmission(ctx context.Context, runs terminalAdmissionStore, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, limits.HeartbeatTimeout)
+	defer cancel()
+	terminal, err := runs.TerminalRunIDs(ctx, ids)
+	if err != nil || len(terminal) == 0 {
+		return err
+	}
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, id := range terminal {
+		if err := d.cancelExactRunAdmissionLocked(id); err != nil {
+			return d.rollbackAdmissionLocked(err)
+		}
+	}
+	return d.commitAdmissionLocked()
+}
+
+func (d *Daemon) cancelExactRunAdmissionLocked(id string) error {
+	var targets []*conn
+	for _, target := range d.runConnsLocked(id) {
+		if string(wingwire.HolderRef(target.runID).RunID()) == id {
+			targets = append(targets, target)
+		}
+	}
+	return d.cancelAdmissionTargetsLocked(id, "run cannot admit work", targets)
+}
+
+func (d *Daemon) reconcileStartupAdmissionLocked(ctx context.Context, runs terminalAdmissionStore) error {
+	ctx, cancel := context.WithTimeout(ctx, limits.HeartbeatTimeout)
+	defer cancel()
+	ids := d.activeAdmissionRunIDsLocked()
+	if len(ids) == 0 {
+		return nil
+	}
+	terminal, err := runs.TerminalRunIDs(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, id := range terminal {
+		if err := d.cancelExactRunAdmissionLocked(id); err != nil {
+			return err
+		}
+	}
+	return nil
+}

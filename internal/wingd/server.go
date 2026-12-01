@@ -396,7 +396,11 @@ func (d *Daemon) initLedger() error {
 		}
 		d.ledger = lg
 	}
-	if d.cfg.Runs != nil {
+	if runs, ok := d.cfg.Runs.(terminalAdmissionStore); ok {
+		if err := d.reconcileStartupAdmissionLocked(context.Background(), runs); err != nil {
+			return err
+		}
+	} else if d.cfg.Runs != nil {
 		checked := map[wingwire.RunID]bool{}
 		for _, ticket := range d.admissionTickets {
 			if !ticket.Active {

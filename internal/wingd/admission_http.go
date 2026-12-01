@@ -619,6 +619,9 @@ func (d *Daemon) admissionLivenessLoop(ctx context.Context) {
 		case <-d.quit:
 			return
 		case <-priorities.C:
+			if err := d.sweepTerminalAdmission(ctx); err != nil {
+				d.cfg.logf("reconcile terminal admission tickets: %v", err)
+			}
 			if err := d.sweepLocalRunPriorities(ctx); err != nil {
 				d.cfg.logf("reconcile run priorities: %v", err)
 			}
@@ -646,7 +649,10 @@ func (d *Daemon) cancelCommittedRunAdmission(_ context.Context, runID string) er
 }
 
 func (d *Daemon) cancelAdmissionRunLocked(runID, reason string) error {
-	targets := d.runConnsLocked(runID)
+	return d.cancelAdmissionTargetsLocked(runID, reason, d.runConnsLocked(runID))
+}
+
+func (d *Daemon) cancelAdmissionTargetsLocked(runID, reason string, targets []*conn) error {
 	d.recordCancelledRunLocked(runID)
 	d.ledger.ForgetRunPriority(runID)
 	var events []admission.Event
