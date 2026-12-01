@@ -217,3 +217,29 @@ func TestRetryRefusesPreviouslySealedSecretLabels(t *testing.T) {
 		})
 	}
 }
+
+func TestJobReleaseLoadsItsRunSpecOnce(t *testing.T) {
+	tenant, request := sharedSettingsPlan(t, nodewire.PlanDoc{Jobs: []nodewire.JobSpec{{ID: "job"}}})
+	if _, err := tenant.AcceptPlan(t.Context(), request); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tenant.TransitionRun(t.Context(), runstate.RunTransition{RunID: runspec.RunID(request.RunID), To: runstate.RunRunning, Cause: runstate.RunStart, Actor: request.Actor}); err != nil {
+		t.Fatal(err)
+	}
+	trace := countClaimVisits(t, tenant.s, func(string) {}, nil)
+	trace.allStatements, trace.enabled = true, true
+	applied, err := tenant.TransitionNode(t.Context(), nodeTransition{Ref: runspec.NodeRef{RunID: runspec.RunID(request.RunID), NodeID: "job"}, To: runstate.NodeReady, Cause: runstate.CauseRelease, Actor: request.Actor})
+	if err != nil || applied.Waiting {
+		t.Fatalf("release applied=%+v: %v", applied, err)
+	}
+	// perf: a run's spec declares every job, so each decode of it costs time in proportion to the run's size.
+	specReads := 0
+	for _, statement := range trace.statements {
+		if strings.Contains(statement.query, "spec_json") && strings.Contains(statement.query, "FROM runs r WHERE team=? AND id=?") {
+			specReads++
+		}
+	}
+	if specReads != 1 {
+		t.Fatalf("job release loaded its run spec %d times; want one load shared by the guard and admission", specReads)
+	}
+}

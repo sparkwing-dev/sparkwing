@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
@@ -12,11 +13,15 @@ func capacityGroupsTx(ctx context.Context, tx *storeTx, team Team, runID, nodeID
 		row, err := readNodeTx(ctx, tx, team, runspec.NodeRef{RunID: runspec.RunID(runID), NodeID: runspec.NodeID(nodeID)})
 		return row.Execution.Concurrency, err
 	}
-	run, err := readRunTx(ctx, tx, team, runID)
+	return planCapacityGroupsTx(ctx, tx, team, runID, runLoader(ctx, tx, team, runID))
+}
+
+func planCapacityGroupsTx(ctx context.Context, tx *storeTx, team Team, runID string, loadRun func() (RunRow, error)) ([]runspec.Concurrency, error) {
+	run, err := loadRun()
 	if err != nil || run.Spec == nil {
 		return nil, err
 	}
-	groups := run.Spec.Resolved.Settings.Concurrency
+	groups := slices.Clone(run.Spec.Resolved.Settings.Concurrency)
 	released, err := planWorkReleasedTx(ctx, tx, team, runID)
 	if err != nil {
 		return nil, err
@@ -28,6 +33,22 @@ func capacityGroupsTx(ctx context.Context, tx *storeTx, team Team, runID, nodeID
 		}
 	}
 	return groups, nil
+}
+
+// perf: runLoader reads a run at most once for the steps of one transaction that share it,
+// because decoding a run's spec costs time in proportion to its job count.
+func runLoader(ctx context.Context, tx *storeTx, team Team, runID string) func() (RunRow, error) {
+	var run *RunRow
+	return func() (RunRow, error) {
+		if run == nil {
+			read, err := readRunTx(ctx, tx, team, runID)
+			if err != nil {
+				return RunRow{}, err
+			}
+			run = &read
+		}
+		return *run, nil
+	}
 }
 
 func planWorkReleasedTx(ctx context.Context, tx *storeTx, team Team, runID string) (bool, error) {

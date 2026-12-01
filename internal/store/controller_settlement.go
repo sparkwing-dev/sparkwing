@@ -41,7 +41,7 @@ func lockControllerCapacityTx(ctx context.Context, tx *storeTx, team Team, runID
 	if err != nil || actor == nil {
 		return err
 	}
-	keys, _, err := capacityDeclarationsTx(ctx, tx, team, runstate.CapacityBinding{RunID: runID}, *actor)
+	keys, _, err := capacityDeclarationsTx(ctx, tx, team, runstate.CapacityBinding{RunID: runID}, *actor, runLoader(ctx, tx, team, runID))
 	if err != nil {
 		return err
 	}
@@ -75,7 +75,7 @@ func settleControllerTx(ctx context.Context, tx *storeTx, team Team, runID strin
 			return nil
 		}
 		if snapshot.Run.CancelRequestedAt == nil && snapshot.Run.Spec != nil {
-			result, err := (&Tenant{s: tx.store, team: team}).admitWorkTx(ctx, tx, runstate.CapacityBinding{RunID: runID, Generation: int64(actor.Owner.Generation)}, *actor)
+			result, err := (&Tenant{s: tx.store, team: team}).admitWorkTx(ctx, tx, runstate.CapacityBinding{RunID: runID, Generation: int64(actor.Owner.Generation)}, *actor, func() (RunRow, error) { return snapshot.Run, nil })
 			if err != nil {
 				return err
 			}

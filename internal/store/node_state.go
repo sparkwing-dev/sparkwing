@@ -296,7 +296,8 @@ func transitionNodeStateTx(ctx context.Context, tx *storeTx, team Team, change n
 	if edge == nil {
 		return refusal(ReasonIllegalEdge)
 	}
-	if err := guardNodeEdgeTx(ctx, tx, team, row, change, *edge, now); err != nil {
+	loadRun := runLoader(ctx, tx, team, string(change.Ref.RunID))
+	if err := guardNodeEdgeTx(ctx, tx, team, row, change, *edge, now, loadRun); err != nil {
 		return runstate.Applied{}, err
 	}
 	if change.Cause == runstate.CauseStart || change.Cause == runstate.CauseRetry {
@@ -312,7 +313,7 @@ func transitionNodeStateTx(ctx context.Context, tx *storeTx, team Team, change n
 		}
 	}
 	if (change.To == runstate.NodeReady || change.To == runstate.NodeApprovalPending) && !releasedEvaluation {
-		admitted, err := admitReleaseTx(ctx, tx, team, string(change.Ref.RunID), change.Actor)
+		admitted, err := admitReleaseTx(ctx, tx, team, string(change.Ref.RunID), change.Actor, loadRun)
 		if err != nil {
 			return runstate.Applied{}, err
 		}
@@ -484,7 +485,7 @@ func stateHash(value any) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func guardNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row runstate.NodeRow, change nodeTransition, edge nodeEdge, now time.Time) error {
+func guardNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row runstate.NodeRow, change nodeTransition, edge nodeEdge, now time.Time, loadRun func() (RunRow, error)) error {
 	if reason := change.Extra.BodySkipped; reason != "" && (change.Cause != runstate.CauseReport || reason != "memo" || change.To != runstate.NodeMemoized) {
 		return authorityError(apierr.BadRequest, "body skip evidence conflicts with report")
 	}
@@ -540,7 +541,7 @@ func guardNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row runstate.N
 				return err
 			}
 			if change.To == runstate.NodeReady {
-				run, err := readRunTx(ctx, tx, team, string(row.Ref.RunID))
+				run, err := loadRun()
 				if err != nil {
 					return err
 				}
