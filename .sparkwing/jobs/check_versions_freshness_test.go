@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -825,7 +826,13 @@ func seedProxyPinnedRepo(t *testing.T, retract bool) string {
 
 func useOfflineGoFixture(t *testing.T, modCache string) {
 	t.Helper()
-	t.Setenv("PATH", filepath.Join(runtime.GOROOT(), "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
+	goRoot := exec.CommandContext(t.Context(), "go", "env", "GOROOT")
+	goRoot.Env = append(os.Environ(), "GOTOOLCHAIN="+runtime.Version(), "GOPROXY=off")
+	out, err := goRoot.Output()
+	if err != nil {
+		t.Fatalf("resolve the test toolchain: %v", err)
+	}
+	t.Setenv("PATH", filepath.Join(strings.TrimSpace(string(out)), "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("GOTOOLCHAIN", "local")
 	t.Setenv("GOMODCACHE", modCache)
 	t.Setenv("GONOPROXY", "none")
