@@ -71,34 +71,34 @@ func cleanupPipe(t *testing.T, dir, name string) *os.File {
 	return pipe
 }
 
+type cleanupReadyLog struct {
+	buffer bytes.Buffer
+	cancel context.CancelFunc
+}
+
+func (l *cleanupReadyLog) Write(data []byte) (int, error) {
+	n, err := l.buffer.Write(data)
+	if bytes.Contains(l.buffer.Bytes(), []byte("cleanup child ready\n")) {
+		l.cancel()
+	}
+	return n, err
+}
+
 func TestCancelledCleanupTakesItsBackgroundChildWithIt(t *testing.T) {
 	cleanups := &ProcessCleanups{}
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "child.pid")
-	hold, ready := cleanupPipe(t, dir, "hold"), cleanupPipe(t, dir, "ready")
-	if err := ready.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	mustRegisterCleanup(t, cleanups, "sh", "-c", stubbornChild+`echo up > "$3"; exec cat "$2"`, "sh", pidFile, hold.Name(), ready.Name())
+	hold := cleanupPipe(t, dir, "hold")
+	mustRegisterCleanup(t, cleanups, "sh", "-c", stubbornChild+`echo 'cleanup child ready'; exec cat "$2"`, "sh", pidFile, hold.Name())
 	ctx, cancel := context.WithCancel(cleanupContext(t))
 	defer cancel()
-	read := make(chan error, 1)
-	go func() {
-		var data [3]byte
-		_, err := ready.Read(data[:])
-		read <- err
-		cancel()
-	}()
-	var log bytes.Buffer
+	log := cleanupReadyLog{cancel: cancel}
 	if err := cleanups.run(ctx, CleanupScope{Dir: dir, Log: &log, Env: shellEnv(t)}); !errors.Is(err, context.Canceled) {
-		t.Fatalf("cleanup cancellation error=%v", err)
-	}
-	if err := <-read; err != nil {
-		t.Fatalf("cleanup readiness: %v", err)
+		t.Fatalf("cleanup cancellation error=%v\n%s", err, log.buffer.String())
 	}
 	requireChildGone(t, pidFile)
-	if !strings.Contains(log.String(), "cleanup sh failed: cancelled") {
-		t.Fatalf("cleanup log:\n%s\nwant the cancellation", log.String())
+	if !strings.Contains(log.buffer.String(), "cleanup sh failed: cancelled") {
+		t.Fatalf("cleanup log:\n%s\nwant the cancellation", log.buffer.String())
 	}
 }
 

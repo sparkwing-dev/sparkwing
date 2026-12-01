@@ -51,6 +51,9 @@ type Daemon struct {
 
 	queueStateReads singleflight.Group
 
+	admissionProjection chan admissionRunEvent
+	admissionRunEvents  []admissionRunEvent
+
 	mu                 sync.Mutex
 	admissionContext   context.Context
 	admissionStore     MachineAdmissionStore
@@ -208,6 +211,9 @@ func (d *Daemon) runElected(ctx context.Context) error {
 	d.incarnation = incarnation
 	d.journal = journal.NewWriter(d.layout.dir, incarnation, d.cfg.Logf)
 	defer d.journal.Close()
+	if !d.managedAPI {
+		defer d.startAdmissionProjection(ctx)()
+	}
 	defer func() {
 		if !d.managedAPI {
 			d.removeSockets()
@@ -218,6 +224,9 @@ func (d *Daemon) runElected(ctx context.Context) error {
 	if err := d.initLedger(); err != nil {
 		d.recordJournal("shutdown", nil, map[string]any{"reason": "ledger initialization failed", "error": err.Error()})
 		return err
+	}
+	if err := d.sweepLocalRunPriorities(ctx); err != nil {
+		d.cfg.logf("reconcile run priorities: %v", err)
 	}
 	startSnapshot := d.ledger.Snapshot()
 	d.recordJournal("start", nil, map[string]any{"version": d.cfg.Version, "build_identity": wingwire.BuildIdentity, "restored_leases": len(startSnapshot.Leases), "restored_waiters": len(startSnapshot.Waiters), "budget": journalBudget(d.cfg.Budget), "policy": journalPolicy(d.cfg.admissionPolicy())})
@@ -387,7 +396,11 @@ func (d *Daemon) initLedger() error {
 		}
 		d.ledger = lg
 	}
-	if d.cfg.Runs != nil {
+	if runs, ok := d.cfg.Runs.(terminalAdmissionStore); ok {
+		if err := d.reconcileStartupAdmissionLocked(context.Background(), runs); err != nil {
+			return err
+		}
+	} else if d.cfg.Runs != nil {
 		checked := map[wingwire.RunID]bool{}
 		for _, ticket := range d.admissionTickets {
 			if !ticket.Active {

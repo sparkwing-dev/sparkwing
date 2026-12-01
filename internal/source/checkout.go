@@ -188,6 +188,10 @@ func PrepareCheckout(ctx context.Context, spec Spec, options Options) (entry *En
 		return entry, errors.New("source checkout HEAD differs from the sealed commit")
 	}
 	entry.SHA = actual
+	checkout, err = filepath.EvalSymlinks(checkout)
+	if err != nil {
+		return entry, err
+	}
 	entry.checkoutDirectory = checkout
 	if spec.BundleDigest != "" {
 		relative := spec.PipelineDir
@@ -408,15 +412,11 @@ func pipelineDirectory(checkout, relative string) (string, error) {
 	if !filepath.IsLocal(relative) {
 		return "", errors.New("pipeline directory must stay inside the checkout")
 	}
-	root, err := filepath.EvalSymlinks(checkout)
+	directory, err := filepath.EvalSymlinks(filepath.Join(checkout, relative))
 	if err != nil {
 		return "", err
 	}
-	directory, err := filepath.EvalSymlinks(filepath.Join(root, relative))
-	if err != nil {
-		return "", err
-	}
-	rel, err := filepath.Rel(root, directory)
+	rel, err := filepath.Rel(checkout, directory)
 	if err != nil || !filepath.IsLocal(rel) {
 		return "", errors.New("pipeline directory resolves outside the checkout")
 	}

@@ -16,11 +16,11 @@ func TestMachineAdmissionWaitAndGrantPersistInRunEvents(t *testing.T) {
 	seedOwner(t, binding, "run", false)
 	holder := wingwire.NodeHostParticipant("run", "compile/assets")
 	for _, kind := range []string{"queued", "grant"} {
-		if err := c.RecordAdmissionEvent(string(holder), kind, map[string]any{"position": 2, "blocking_reason": "needs 2 cores, 1 available", "wait_ms": 1200, "blocker": "private-other-run", "lease_id": "private-lease"}); err != nil {
+		if err := c.RecordAdmissionEvent(t.Context(), string(holder), kind, map[string]any{"position": 2, "blocking_reason": "needs 2 cores, 1 available", "wait_ms": 1200, "blocker": "private-other-run", "lease_id": "private-lease"}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := c.RecordAdmissionEvent(string(wingwire.NodeHostParticipant(string(wingwire.RemoteRunID("https://remote", "run")), "job")), "queued", nil); err != nil {
+	if err := c.RecordAdmissionEvent(t.Context(), string(wingwire.NodeHostParticipant(string(wingwire.RemoteRunID("https://remote", "run")), "job")), "queued", nil); err != nil {
 		t.Fatal(err)
 	}
 	events, err := binding.Tenant.ListEventsAfter(t.Context(), "run", 0, 100)

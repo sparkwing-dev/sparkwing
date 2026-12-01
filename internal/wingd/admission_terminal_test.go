@@ -1,0 +1,184 @@
+package wingd
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
+)
+
+type terminalAdmissionRuns struct {
+	FuncRunStore
+	terminal []string
+}
+
+func (s terminalAdmissionRuns) TerminalRunIDs(_ context.Context, ids []string) ([]string, error) {
+	var terminal []string
+	for _, id := range ids {
+		if slices.Contains(s.terminal, id) {
+			terminal = append(terminal, id)
+		}
+	}
+	return terminal, nil
+}
+
+func TestAdmissionReclaimsTerminalRunWithLiveRunner(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
+		d.cfg.Runs = &terminalAdmissionRuns{terminal: []string{"finished"}}
+		submit := func(run string) AdmissionHTTPState {
+			t.Helper()
+			input := admissionTestInput(t, string(wingwire.NodeHostParticipant(run, "build")), 2)
+			return admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", input))
+		}
+		live := submit("live")
+		stale := submit("finished")
+		unknown := submit("standalone")
+		if live.Grant == nil || stale.Queued == nil || unknown.Queued == nil {
+			t.Fatalf("expected a grant and two waiters: %s, %s, %s", live.State, stale.State, unknown.State)
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go d.admissionLivenessLoop(ctx)
+		time.Sleep(61 * time.Second)
+		synctest.Wait()
+
+		get := func(id string) AdmissionHTTPState {
+			t.Helper()
+			return admissionResponse(t, admissionHTTPCall(t, d, http.MethodGet, "/requests/"+id, nil))
+		}
+		if got := get(stale.ID); got.Cancel == nil {
+			t.Errorf("terminal run still owns an admission ticket: %+v", got)
+		}
+		if got := get(live.ID); got.Grant == nil {
+			t.Errorf("live run lost its grant: %+v", got)
+		}
+		if got := get(unknown.ID); got.Queued == nil || got.Queued.Position != 1 {
+			t.Errorf("standalone work did not advance: %+v", got)
+		}
+	})
+}
+
+func TestTerminalAdmissionKeepsMeasuredGrantCharged(t *testing.T) {
+	d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
+	d.cfg.Runs = &terminalAdmissionRuns{terminal: []string{"finished"}}
+	input := admissionTestInput(t, string(wingwire.NodeHostParticipant("finished", "build")), 2)
+	held := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", input))
+	if held.Grant == nil {
+		t.Fatalf("expected measured grant, got %s", held.State)
+	}
+	process := map[string]any{"pid": input.RootPID, "process_birth": input.ProcessBirth}
+	admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests/"+held.ID+"/process", process))
+
+	if err := d.sweepTerminalAdmission(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ticket := d.admissionTickets[held.ID]
+	if ticket.Result.Cancel == nil || !ticket.Active {
+		t.Fatalf("measured grant must remain charged after cancellation: %+v", ticket.Result)
+	}
+	next := admissionTestInput(t, "next", 2)
+	if got := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", next)); got.Queued == nil {
+		t.Fatalf("measured grant stopped counting against capacity: %s", got.State)
+	}
+}
+
+func TestTerminalAdmissionRetriesFailedCommit(t *testing.T) {
+	persistence := &admissionMemoryStore{}
+	d := newHTTPAdmissionTest(t, persistence)
+	d.cfg.Runs = &terminalAdmissionRuns{terminal: []string{"finished"}}
+	input := admissionTestInput(t, string(wingwire.NodeHostParticipant("finished", "build")), 2)
+	held := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", input))
+	if held.Grant == nil {
+		t.Fatalf("expected grant, got %s", held.State)
+	}
+	persistence.fail = true
+	if err := d.sweepTerminalAdmission(t.Context()); err == nil {
+		t.Fatal("sweep accepted a failed commit")
+	}
+	if ticket := d.admissionTickets[held.ID]; !ticket.Active || ticket.Result.Grant == nil {
+		t.Fatalf("failed sweep did not restore the grant: %+v", ticket.Result)
+	}
+	persistence.fail = false
+	if err := d.sweepTerminalAdmission(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if ticket := d.admissionTickets[held.ID]; ticket.Active || ticket.Result.Cancel == nil {
+		t.Fatalf("retry did not release the grant: %+v", ticket.Result)
+	}
+}
+
+func TestTerminalAdmissionStartupPreservesStandaloneTicket(t *testing.T) {
+	persistence := &admissionMemoryStore{}
+	d := newHTTPAdmissionTest(t, persistence)
+	input := admissionTestInput(t, "standalone", 2)
+	held := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", input))
+	if held.Grant == nil {
+		t.Fatalf("expected standalone grant, got %s", held.State)
+	}
+	restarted, err := New(Config{
+		Home: t.TempDir(), Sampler: admissionTestSampler{}, AdmissionStore: persistence,
+		HeadroomFraction: -1, Runs: &terminalAdmissionRuns{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := restarted.initLedger(); err != nil {
+		t.Fatal(err)
+	}
+	if got := restarted.admissionTickets[held.ID]; got == nil || !got.Active || got.Result.Grant == nil {
+		t.Fatal("startup discarded a standalone grant")
+	}
+}
+
+func TestTerminalAdmissionPreservesOwnerLinkedWaiter(t *testing.T) {
+	for _, startup := range []bool{false, true} {
+		name := "periodic"
+		if startup {
+			name = "startup"
+		}
+		t.Run(name, func(t *testing.T) {
+			persistence := &admissionMemoryStore{}
+			d := newHTTPAdmissionTest(t, persistence)
+			owner := admissionTestInput(t, "finished", 2)
+			held := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", owner))
+			if held.Grant == nil {
+				t.Fatal("owner did not receive a grant")
+			}
+			child := admissionTestInput(t, string(wingwire.NodeHostParticipant("live", "build")), 2)
+			child.Request.OwnerRunID = "finished"
+			child.Request.OwnerLeaseToken = held.Grant.LeaseToken
+			queued := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", child))
+			if ticket := d.admissionTickets[queued.ID]; queued.Queued == nil || ticket.participant.ownerRunID != "finished" {
+				t.Fatal("live job did not queue with its validated owner link")
+			}
+			runs := &terminalAdmissionRuns{terminal: []string{"finished"}}
+			if startup {
+				var err error
+				d, err = New(Config{
+					Home: t.TempDir(), Sampler: admissionTestSampler{}, AdmissionStore: persistence,
+					HeadroomFraction: -1, Runs: runs,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := d.initLedger(); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				d.cfg.Runs = runs
+				if err := d.sweepTerminalAdmission(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := d.admissionTickets[queued.ID]; got == nil || !got.Active || got.Result.Grant == nil {
+				t.Fatal("terminal cleanup did not preserve and admit the live linked job")
+			}
+		})
+	}
+}

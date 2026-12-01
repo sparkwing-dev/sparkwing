@@ -14,16 +14,31 @@ func gitEncodingReviewFixture(t *testing.T, before, after map[string]string) (*r
 	root := t.TempDir()
 	gitInit(t, root)
 	writeGoFile(t, filepath.Join(root, ".gitattributes"), "* -text\n")
-	for path, body := range before {
-		writeGoFile(t, filepath.Join(root, path), body)
+	runTestGit(t, root, "add", "--", ".gitattributes")
+	stage := func(files map[string]string) {
+		for path, body := range files {
+			if utf8.ValidString(path) {
+				writeGoFile(t, filepath.Join(root, path), body)
+				runTestGit(t, root, "--literal-pathspecs", "add", "--", path)
+				continue
+			}
+			blobFile := filepath.Join(t.TempDir(), "blob")
+			writeGoFile(t, blobFile, body)
+			blob := strings.TrimSpace(gitOutput(t, root, "hash-object", "-w", blobFile))
+			runTestGit(t, root, "update-index", "--add", "--cacheinfo", "100644", blob, path)
+			runTestGit(t, root, "update-index", "--skip-worktree", "--", path)
+		}
 	}
-	gitCommitAll(t, root, "base")
+	commit := func(message string) {
+		runTestGit(t, root, "-c", "user.name=gate", "-c", "user.email=gate@example.com",
+			"-c", "commit.gpgsign=false", "commit", "-q", "-m", message)
+	}
+	stage(before)
+	commit("base")
 	base := strings.TrimSpace(gitOutput(t, root, "rev-parse", "HEAD"))
 	runTestGit(t, root, "update-ref", "refs/remotes/origin/main", base)
-	for path, body := range after {
-		writeGoFile(t, filepath.Join(root, path), body)
-	}
-	gitCommitAll(t, root, "security change")
+	stage(after)
+	commit("security change")
 	fx.deps.root = root
 	fx.deps.git = func(ctx context.Context, args ...string) (string, error) { return reviewGit(ctx, root, args...) }
 	fx.def.replies = []string{`{"findings":[]}`, `{"findings":[]}`}

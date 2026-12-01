@@ -117,7 +117,7 @@ func (c *LocalHostClient) live() error {
 }
 
 func (c *LocalHostClient) readState(ctx context.Context, suffix, node string, result any) error {
-	return retryHeldRequest(ctx, func() error { return c.request(ctx, "GET", suffix, node, nil, result) })
+	return RetryHeldRequest(ctx, func() error { return c.request(ctx, "GET", suffix, node, nil, result) })
 }
 
 // ReadSnapshot reads the private execution snapshot under the current owner fence.
@@ -156,7 +156,7 @@ func (c *LocalHostClient) WaitSnapshot(ctx context.Context, run, after string, w
 	}
 	// safety: a team past its request budget slows its owners rather than failing their runs.
 	for attempt := 0; ; attempt++ {
-		err = retryHeldRequest(ctx, read)
+		err = RetryHeldRequest(ctx, read)
 		var limited *apierr.Error
 		if !errors.As(err, &limited) || limited.Code != hosterr.RateLimited {
 			break
@@ -242,7 +242,7 @@ func (c *LocalHostClient) FinishRunAndUnit(ctx context.Context, finish runstate.
 		return result, localHostClientRefusal()
 	}
 	body := localhostwire.LocalRunCompletion{Cause: change.Cause, Reason: change.Reason, MaskedError: change.MaskedError}
-	err := retryHeldRequest(ctx, func() error {
+	err := RetryHeldRequest(ctx, func() error {
 		return c.request(ctx, "POST", "/finish", "", body, &result)
 	})
 	return result, err
@@ -274,7 +274,7 @@ func (c *LocalHostClient) TransitionNode(ctx context.Context, ref runspec.NodeRe
 // ReadAuthentication refreshes only authority within the host's awarded run.
 func (c *LocalHostClient) ReadAuthentication(ctx context.Context, lookup capability.CredentialLookup, evidence capability.RequestEvidence) (capability.AuthenticationSnapshot, error) {
 	var response localhostwire.LocalAuthentication
-	err := retryHeldRequest(ctx, func() error {
+	err := RetryHeldRequest(ctx, func() error {
 		return c.request(ctx, "POST", "/authentication", "", localhostwire.LocalAuthenticationRequest{Lookup: lookup, Evidence: evidence}, &response)
 	})
 	if err != nil {
@@ -292,7 +292,7 @@ func (c *LocalHostClient) ReadAuthentication(ctx context.Context, lookup capabil
 // CheckBinding asks the controller to resolve authority before checking persisted relations.
 func (c *LocalHostClient) CheckBinding(ctx context.Context, principal capability.Principal, rule capability.BindingRule, target capability.Target) error {
 	var result localhostwire.LocalBindingChecked
-	err := retryHeldRequest(ctx, func() error {
+	err := RetryHeldRequest(ctx, func() error {
 		return c.request(ctx, "POST", "/binding", "", localhostwire.LocalBindingRequest{Authority: principal.Authority, Rule: rule, Target: target}, &result)
 	})
 	if err != nil {

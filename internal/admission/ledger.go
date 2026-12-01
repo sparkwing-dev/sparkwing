@@ -4,7 +4,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,6 +39,7 @@ type Ledger struct {
 	memberOf           map[string]LeaseID
 	waiters            []*waiter
 	priorityOverrides  map[string]int
+	retainedPriorities map[string]bool
 	leaseSeq           uint64
 	arrivalSeq         uint64
 	admitSeq           uint64
@@ -622,12 +625,27 @@ func (l *Ledger) ownerAdmissionRank(ownerID string) uint64 {
 // admitting later lands at it too rather than at the priority its plan
 // carried. changed counts the waiters whose rank actually moved; a raise
 // that frees a waiter to run is granted before this returns.
-func (l *Ledger) SetPriority(runID string, priority int) (changed int, events []Event) {
+func (l *Ledger) SetPriority(runID string, priority int) (int, []Event) {
+	return l.setPriority(runID, priority, false)
+}
+
+// RetainRunPriority keeps an override until its controller confirms the run has stopped.
+func (l *Ledger) RetainRunPriority(runID string, priority int) (int, []Event) {
+	return l.setPriority(runID, priority, true)
+}
+
+func (l *Ledger) setPriority(runID string, priority int, retain bool) (changed int, events []Event) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
 	if runID == "" {
 		return 0, nil
+	}
+	if retain {
+		if l.retainedPriorities == nil {
+			l.retainedPriorities = make(map[string]bool)
+		}
+		l.retainedPriorities[runID] = true
 	}
 	l.priorityOverrides[runID] = priority
 	for _, w := range l.waiters {
@@ -690,10 +708,29 @@ func (l *Ledger) applyPriorityOverride(s *spec) {
 	}
 }
 
+// RetainedRunIDs lists runs whose priority outlives their active tickets.
+func (l *Ledger) RetainedRunIDs() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Collect(maps.Keys(l.retainedPriorities))
+}
+
+// ForgetRunPriority releases the retained override for a terminal run.
+func (l *Ledger) ForgetRunPriority(runID string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.retainedPriorities[runID] {
+		return false
+	}
+	delete(l.retainedPriorities, runID)
+	delete(l.priorityOverrides, runID)
+	return true
+}
+
 func (l *Ledger) pruneOverrides() {
 	// safety: an override outliving its run re-ranks a later run that reuses the id
 	for runID := range l.priorityOverrides {
-		if l.runPresent(runID) {
+		if l.retainedPriorities[runID] || l.runPresent(runID) {
 			continue
 		}
 		delete(l.priorityOverrides, runID)

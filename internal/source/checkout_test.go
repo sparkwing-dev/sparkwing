@@ -125,6 +125,25 @@ func TestPrepareCheckoutLocalRefusesBrokenHEAD(t *testing.T) {
 	}
 }
 
+func TestPrepareCheckoutKeepsPipelineRelativeToSymlinkedCheckout(t *testing.T) {
+	dir, _ := sourcetest.Repository(t)
+	alias := filepath.Join(t.TempDir(), "checkout")
+	if err := os.Symlink(dir, alias); err != nil {
+		t.Fatal(err)
+	}
+	entry, err := source.PrepareCheckout(t.Context(), source.Spec{RepoKey: "local:" + alias, LocalCheckout: alias}, source.Options{
+		Base: procenv.Base{Local: true, Captured: sourcetest.Environment(t)}, BuildEnvironment: sourcetest.BuildEnvironment,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = entry.Close() })
+	relative, err := filepath.Rel(entry.CheckoutDirectory(), entry.Directory)
+	if err != nil || relative != ".sparkwing" {
+		t.Fatalf("pipeline relative to checkout = %q, %v", relative, err)
+	}
+}
+
 func TestPrepareCheckoutRefusesEscapingEntrypoint(t *testing.T) {
 	dir, _ := sourcetest.Repository(t)
 	outside := t.TempDir()

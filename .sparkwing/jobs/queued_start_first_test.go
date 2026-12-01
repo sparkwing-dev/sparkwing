@@ -3,87 +3,57 @@ package jobs
 import (
 	"context"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"golang.org/x/mod/modfile"
+
+	nodeproto "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
+	sdkserve "github.com/sparkwing-dev/sparkwing/sparkwing/runtime"
 )
 
-func TestQueuedLandStartsHintedPackagesBeforeOtherBodies(t *testing.T) {
-	root := gateFixtureRepo(t)
-	writeGoFile(t, filepath.Join(root, "go.mod"), "module github.com/sparkwing-dev/sparkwing\n\ngo 1.26.0\n")
-	writeGoFile(t, filepath.Join(root, ".sparkwing/go.mod"), "module sparkwing-pipelines\n\ngo 1.26.0\n")
-	var mu sync.Mutex
-	var started []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		started = append(started, strings.TrimPrefix(r.URL.Path, "/"))
-		mu.Unlock()
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(server.Close)
-	for _, fixture := range []struct{ dir, name string }{
-		{"a_first", "root-other-first"},
-		{"tests/acceptance", "acceptance"},
-		{"internal/bincache", "bincache"},
-		{"internal/store", "store"},
-		{"internal/controller", "controller"},
-		{"cmd/sparkwing", "cli"},
-		{"z_last", "root-other-last"},
-		{".sparkwing", "pipeline-other"},
-		{".sparkwing/jobs", "pipeline-jobs"},
-	} {
-		pkg := "fixture"
-		if fixture.dir == ".sparkwing" {
-			pkg = "pipelines"
-		}
-		writeGoFile(t, filepath.Join(root, fixture.dir, "fixture_test.go"), fmt.Sprintf(`package %s
-import ("net/http"; "testing")
-func TestBody(t *testing.T) {
- response,err:=http.Get(%q);if err!=nil { t.Fatal(err) };response.Body.Close()
- if response.StatusCode!=http.StatusOK { t.Fatal(response.Status) }
-}
-
-`, pkg, server.URL+"/"+fixture.name))
-	}
-	gitCommitAll(t, root, "queued admission-order fixture")
+func TestQueuedLandDispatchesHintedPackagesFirst(t *testing.T) {
 	const prefix = "github.com/sparkwing-dev/sparkwing/"
 	plans := []affectedTestPlan{
 		{module: ".", packages: []string{prefix + "a_first", prefix + "tests/acceptance", prefix + "internal/bincache", storeTestPackage, prefix + "internal/controller", prefix + "cmd/sparkwing", prefix + "z_last"}},
 		{module: ".sparkwing", packages: []string{"sparkwing-pipelines", "sparkwing-pipelines/jobs"}},
 	}
-	ctx, cancel := context.WithTimeout(newTestContext(t), 2*time.Minute)
-	defer cancel()
-	err := withStableProductTestHome("queued-start-first", func(home string) error {
-		var timings goTestTimings
-		_, err := runQueuedTestPackages(ctx, plans, hostShape{cpus: 4}, home, &timings)
-		return err
+	var mu sync.Mutex
+	var rootCommands, pipelineCommands []string
+	ctx := sdkserve.WithHostExec(newTestContext(t), func(_ context.Context, req nodeproto.ExecRequest) (sdkserve.HostExecResult, error) {
+		script := strings.Join(req.Argv, " ")
+		command, _, redirects := strings.Cut(script, " > ")
+		if !redirects || !strings.Contains(command, "go test -json ") {
+			return sdkserve.HostExecResult{}, fmt.Errorf("unexpected command: %s", command)
+		}
+		_, pkg, _ := strings.Cut(command, "-short -timeout "+productGoTestTimeout+" ")
+		pkg = strings.Trim(pkg, "'")
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case strings.Contains(command, `cd "." &&`):
+			rootCommands = append(rootCommands, pkg)
+		case strings.Contains(command, `cd ".sparkwing" &&`):
+			pipelineCommands = append(pipelineCommands, pkg)
+		default:
+			return sdkserve.HostExecResult{}, fmt.Errorf("unexpected test module: %s", command)
+		}
+		return sdkserve.HostExecResult{}, nil
 	})
-	if err != nil {
+	ctx = sdkserve.DefaultOperations.Context(ctx, nodeproto.RunContext{}, nodeproto.RunnerIdentity{}, sdkserve.ServicesFrom(ctx))
+	var timings goTestTimings
+	if _, err := runQueuedTestPackages(ctx, plans, hostShape{cpus: 2}, t.TempDir(), &timings); err != nil {
 		t.Fatal(err)
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	var rootBodies, pipelineBodies []string
-	for _, name := range started {
-		if strings.HasPrefix(name, "pipeline-") {
-			pipelineBodies = append(pipelineBodies, name)
-		} else {
-			rootBodies = append(rootBodies, name)
-		}
+	if want := []string{prefix + "cmd/sparkwing", prefix + "internal/controller", storeTestPackage, prefix + "internal/bincache", prefix + "tests/acceptance", prefix + "a_first", prefix + "z_last"}; !slices.Equal(rootCommands, want) {
+		t.Errorf("root dispatch order %v, want %v", rootCommands, want)
 	}
-	if want := []string{"cli", "controller", "store", "bincache", "acceptance", "root-other-first", "root-other-last"}; !slices.Equal(rootBodies, want) {
-		t.Errorf("hinted root bodies started in order %v, want %v", rootBodies, want)
-	}
-	if want := []string{"pipeline-jobs", "pipeline-other"}; !slices.Equal(pipelineBodies, want) {
-		t.Errorf("hinted pipeline bodies started in order %v, want %v", pipelineBodies, want)
+	if want := []string{"sparkwing-pipelines/jobs", "sparkwing-pipelines"}; !slices.Equal(pipelineCommands, want) {
+		t.Errorf("pipeline dispatch order %v, want %v", pipelineCommands, want)
 	}
 }
 

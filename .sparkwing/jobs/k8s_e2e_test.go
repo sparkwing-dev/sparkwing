@@ -57,7 +57,7 @@ func uploadedFixtureTestCommand(checkout string) *exec.Cmd {
 	// perf: checkout paths made the same SDK recompile; cached results can hide whether its proof body ran.
 	cmd := exec.Command("go", "test", "-trimpath", "-count=1", "-mod=readonly", "./...")
 	cmd.Dir = filepath.Join(checkout, ".sparkwing")
-	cmd.Env = append(gitcontrol.Env(os.Environ()), "GOWORK=off", "GOFLAGS=-buildvcs=false", "GOPROXY=off", "GOSUMDB=off")
+	cmd.Env = append(gitcontrol.Env(os.Environ()), "GOWORK=off", "GOFLAGS=-buildvcs=false", "GOTOOLCHAIN=local", "GOPROXY=off", "GOSUMDB=off")
 	return cmd
 }
 

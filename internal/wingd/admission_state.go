@@ -211,6 +211,17 @@ func (d *Daemon) pruneAdmissionTicketsLocked() {
 	}
 }
 
+func (d *Daemon) rollbackAdmissionLocked(err error) error {
+	clear(d.admissionRunEvents)
+	d.admissionRunEvents = d.admissionRunEvents[:0]
+	if len(d.admissionCommitted) > 0 {
+		if restoreErr := d.restoreAdmissionPayloadLocked(d.admissionCommitted); restoreErr != nil {
+			return errors.Join(err, fmt.Errorf("restore committed admission: %w", restoreErr))
+		}
+	}
+	return err
+}
+
 func (d *Daemon) commitAdmissionLocked() error {
 	d.captureAdmissionDeliveriesLocked(d.waiterDeliveriesLocked())
 	d.pruneAdmissionTicketsLocked()
@@ -223,14 +234,10 @@ func (d *Daemon) commitAdmissionLocked() error {
 		err = d.admissionStore.SaveMachineAdmission(d.admissionContext, data)
 	}
 	if err != nil {
-		if len(d.admissionCommitted) > 0 {
-			if restoreErr := d.restoreAdmissionPayloadLocked(d.admissionCommitted); restoreErr != nil {
-				return errors.Join(err, fmt.Errorf("restore committed admission: %w", restoreErr))
-			}
-		}
-		return fmt.Errorf("wingd: commit machine admission: %w", err)
+		return d.rollbackAdmissionLocked(fmt.Errorf("wingd: commit machine admission: %w", err))
 	}
 	d.admissionCommitted = data
+	d.publishAdmissionRunEvents()
 	if d.admissionChanged != nil {
 		close(d.admissionChanged)
 	}

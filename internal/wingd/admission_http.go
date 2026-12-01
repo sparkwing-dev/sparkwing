@@ -450,6 +450,7 @@ func (d *Daemon) priorityAdmissionHTTP(w http.ResponseWriter, r *http.Request) {
 	if !decodeAdmissionHTTP(w, r, &request) {
 		return
 	}
+	knownLocalRun, lookupErr := d.knownLocalPriorityRun(r.Context(), request.RunID)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err := d.reapAdmissionLocked(); err != nil {
@@ -459,6 +460,10 @@ func (d *Daemon) priorityAdmissionHTTP(w http.ResponseWriter, r *http.Request) {
 	targets := d.runConnsLocked(request.RunID)
 	if len(targets) == 0 {
 		writeAdmissionJSON(w, &wingwire.SetPriorityAck{Reason: "not in local admission"})
+		return
+	}
+	if lookupErr != nil {
+		admissionHTTPFailure(w, fmt.Errorf("read run priority lifetime: %w", lookupErr))
 		return
 	}
 	priority := request.Priority
@@ -474,13 +479,16 @@ func (d *Daemon) priorityAdmissionHTTP(w http.ResponseWriter, r *http.Request) {
 	for _, target := range targets {
 		ack.Holding = ack.Holding || target.role == roleHolder
 		target.priority = priority
-		for _, ticket := range d.admissionTickets {
-			if ticket.participant == target {
-				ticket.Input.Request.Priority = priority
-			}
+		if ticket := d.admissionTickets[target.ticketID]; ticket != nil {
+			ticket.Input.Request.Priority = priority
 		}
 	}
-	_, events := d.ledger.SetPriority(request.RunID, priority)
+	var events []admission.Event
+	if knownLocalRun && !d.runCancelledLocked(request.RunID) {
+		_, events = d.ledger.RetainRunPriority(request.RunID, priority)
+	} else {
+		_, events = d.ledger.SetPriority(request.RunID, priority)
+	}
 	d.routeLocked(events)
 	ack.Position = runQueuePosition(d.ledger.Snapshot(), request.RunID)
 	if err := d.commitAdmissionLocked(); err != nil {
@@ -602,12 +610,21 @@ func (d *Daemon) reapAdmissionLocked() error {
 func (d *Daemon) admissionLivenessLoop(ctx context.Context) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
+	priorities := time.NewTicker(localPrioritySweepInterval)
+	defer priorities.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-d.quit:
 			return
+		case <-priorities.C:
+			if err := d.sweepTerminalAdmission(ctx); err != nil {
+				d.cfg.logf("reconcile terminal admission tickets: %v", err)
+			}
+			if err := d.sweepLocalRunPriorities(ctx); err != nil {
+				d.cfg.logf("reconcile run priorities: %v", err)
+			}
 		case <-tick.C:
 			if err := d.cleanupAdmissionProcesses(ctx); err != nil {
 				d.cfg.logf("orphan process cleanup: %v", err)
@@ -632,8 +649,12 @@ func (d *Daemon) cancelCommittedRunAdmission(_ context.Context, runID string) er
 }
 
 func (d *Daemon) cancelAdmissionRunLocked(runID, reason string) error {
-	targets := d.runConnsLocked(runID)
+	return d.cancelAdmissionTargetsLocked(runID, reason, d.runConnsLocked(runID))
+}
+
+func (d *Daemon) cancelAdmissionTargetsLocked(runID, reason string, targets []*conn) error {
 	d.recordCancelledRunLocked(runID)
+	d.ledger.ForgetRunPriority(runID)
 	var events []admission.Event
 	for _, target := range targets {
 		ticket := d.admissionTickets[target.ticketID]

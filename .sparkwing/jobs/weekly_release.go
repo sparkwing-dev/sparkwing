@@ -157,6 +157,9 @@ func (j *weeklyReleaseJob) run(ctx context.Context, dry bool) (err error) {
 		args = append(args, "--allow-risk", "destructive,prod")
 	}
 	args = append(args, "--", "--version", version, "--commit", head)
+	if j.Args.AllowStaleDocs != "" {
+		args = append(args, "--allow-stale-docs", j.Args.AllowStaleDocs)
+	}
 	sparkwing.Info(ctx, "release source main@%s (%d unreleased entries)", head, entries)
 	state := filepath.Join(dir, "state")
 	defer func() {
