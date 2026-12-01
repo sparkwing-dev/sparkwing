@@ -2,8 +2,10 @@ package wingd
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -14,6 +16,20 @@ import (
 type terminalAdmissionRuns struct {
 	FuncRunStore
 	terminal []string
+}
+
+type slowStartupAdmissionRuns struct {
+	terminalAdmissionRuns
+	firstLookup bool
+}
+
+func (s *slowStartupAdmissionRuns) TerminalRunIDs(ctx context.Context, ids []string) ([]string, error) {
+	if s.firstLookup {
+		s.firstLookup = false
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return s.terminalAdmissionRuns.TerminalRunIDs(ctx, ids)
 }
 
 func (s terminalAdmissionRuns) TerminalRunIDs(_ context.Context, ids []string) ([]string, error) {
@@ -134,6 +150,46 @@ func TestTerminalAdmissionStartupPreservesStandaloneTicket(t *testing.T) {
 	if got := restarted.admissionTickets[held.ID]; got == nil || !got.Active || got.Result.Grant == nil {
 		t.Fatal("startup discarded a standalone grant")
 	}
+}
+
+func TestTerminalAdmissionStartupDefersSlowLookupToSweep(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		persistence := &admissionMemoryStore{}
+		d := newHTTPAdmissionTest(t, persistence)
+		input := admissionTestInput(t, string(wingwire.NodeHostParticipant("finished", "build")), 2)
+		held := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", input))
+		if held.Grant == nil {
+			t.Fatalf("expected grant, got %s", held.State)
+		}
+		runs := &slowStartupAdmissionRuns{
+			terminalAdmissionRuns: terminalAdmissionRuns{terminal: []string{"finished"}},
+			firstLookup:           true,
+		}
+		var log strings.Builder
+		restarted, err := New(Config{
+			Home: t.TempDir(), Sampler: admissionTestSampler{}, AdmissionStore: persistence,
+			HeadroomFraction: -1, Runs: runs,
+			Logf: func(format string, args ...any) { fmt.Fprintf(&log, format+"\n", args...) },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := restarted.initLedger(); err != nil {
+			t.Fatalf("startup failed after a terminal admission lookup timed out: %v", err)
+		}
+		if !strings.Contains(log.String(), "context deadline exceeded") {
+			t.Fatalf("startup did not log the lookup failure: %s", log.String())
+		}
+		if got := restarted.admissionTickets[held.ID]; got == nil || !got.Active {
+			t.Fatal("startup discarded the grant before verifying its run was terminal")
+		}
+		if err := restarted.sweepTerminalAdmission(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := restarted.admissionTickets[held.ID]; got == nil || got.Active || got.Result.Cancel == nil {
+			t.Fatal("the sweep did not release the grant")
+		}
+	})
 }
 
 func TestTerminalAdmissionPreservesOwnerLinkedWaiter(t *testing.T) {

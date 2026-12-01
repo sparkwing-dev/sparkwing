@@ -77,7 +77,8 @@ func (d *Daemon) reconcileStartupAdmissionLocked(ctx context.Context, runs termi
 	}
 	terminal, err := runs.TerminalRunIDs(ctx, ids)
 	if err != nil {
-		return err
+		d.cfg.logf("startup terminal admission lookup failed; periodic sweep will retry: %v", err)
+		return nil
 	}
 	for _, id := range terminal {
 		if err := d.cancelExactRunAdmissionLocked(id); err != nil {
