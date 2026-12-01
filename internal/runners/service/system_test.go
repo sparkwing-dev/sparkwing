@@ -76,7 +76,7 @@ func (f *fakeAccounts) run(_ context.Context, name string, args ...string) (stri
 func newFakeAccounts(t *testing.T) (*fakeAccounts, AccountHost) {
 	t.Helper()
 	f := &fakeAccounts{passwd: map[string]string{}, dscl: map[string]string{}, groups: map[string]string{}, homes: t.TempDir(), nextUID: os.Getuid(), fail: map[string]string{}}
-	return f, AccountHost{GOOS: "linux", HomeRoot: f.homes, InvokerName: "avery", InvokerUID: 4242, PeopleRoots: []string{"/home/pat-test", "/Users", "/home/sam"}, Exec: f.run, Chown: func(string, int, int) error { return nil }}
+	return f, AccountHost{GOOS: "linux", HomeRoot: f.homes, InvokerName: "avery", InvokerUID: 4242, PeopleRoots: []string{}, Exec: f.run, Chown: func(string, int, int) error { return nil }}
 }
 
 func TestEnsureAccountCreatesAPrivateSystemUserOnLinux(t *testing.T) {
@@ -137,6 +137,7 @@ func TestEnsureAccountCreatesAHiddenUserOnDarwin(t *testing.T) {
 func TestEnsureAccountRefusesAccountsThatCanReachThePerson(t *testing.T) {
 	cases := map[string]struct {
 		entry, groups, want string
+		peopleRoot          string
 		home                bool
 	}{
 		"root":        {entry: "toor:x:0:0::%s:/bin/sh", want: "it is root", home: true},
@@ -144,13 +145,16 @@ func TestEnsureAccountRefusesAccountsThatCanReachThePerson(t *testing.T) {
 		"invoker uid": {entry: "alias:x:4242:4242::%s:/bin/zsh", want: "your own account", home: true},
 		"sudo":        {entry: "ops:x:%d:%d::%s:/bin/sh", groups: "ops sudo", want: "sudo group", home: true},
 		"docker":      {entry: "ops:x:%d:%d::%s:/bin/sh", groups: "ops docker", want: "docker group", home: true},
-		"person":      {entry: "pat:x:1200:1200::/home/sam/pat:/bin/bash", want: "people's homes"},
-		"users":       {entry: "pat:x:1200:1200::/Users/pat:/bin/bash", want: "people's homes"},
+		"person":      {entry: "pat:x:1200:1200::/home/sam/pat:/bin/bash", peopleRoot: "/home/sam", want: "people's homes"},
+		"users":       {entry: "pat:x:1200:1200::/Users/pat:/bin/bash", peopleRoot: "/Users", want: "people's homes"},
 		"root home":   {entry: "svc:x:1200:1200::/:/bin/false", want: "not a private directory"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			f, host := newFakeAccounts(t)
+			if tc.peopleRoot != "" {
+				host.PeopleRoots = []string{tc.peopleRoot}
+			}
 			entry := tc.entry
 			if tc.home {
 				home := t.TempDir()
