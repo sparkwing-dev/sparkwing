@@ -140,9 +140,7 @@ func ownedSDKProxy(t *testing.T, version string) {
 		t.Fatal(err)
 	}
 	t.Setenv("GOPROXY", (&url.URL{Scheme: "file", Path: base}).String())
-	t.Setenv("GOSUMDB", "off")
-	t.Setenv("GOMODCACHE", t.TempDir())
-	t.Setenv("GOWORK", "off")
+	useOfflineGoFixture(t, t.TempDir())
 	t.Setenv("GOFLAGS", "-modcacherw -p=1")
 }
 
