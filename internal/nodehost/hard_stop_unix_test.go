@@ -164,7 +164,7 @@ func assertProcessStopped(t *testing.T, pid int) {
 	for _, process := range processes {
 		if process.PID == pid && !process.Terminated() {
 			if runtime.GOOS == "darwin" {
-				// Darwin can list a running state after the PID has left its live process table.
+				// safety: Darwin can list a PID that has already left its live process table.
 				if _, err := unix.Getsid(pid); errors.Is(err, unix.ESRCH) {
 					continue
 				}
