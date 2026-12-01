@@ -20,6 +20,91 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.83.0] - 2026-12-01
+
+### Added
+
+- **cli + controller:** `sparkwing daemon profile` captures a runtime profile of the local controller
+  `--type` selects `cpu`, `heap`, `allocs`, `goroutine`, `mutex` or `block`,
+  and `--dest` names a new file written with mode 0600. Timed profiles sample
+  for `--seconds`, 30 by default and at most 60. The controller serves profiles
+  only on its private Unix socket to its own OS account and runs one capture at
+  a time; CPU, mutex and block sampling run only during a capture. Linux and
+  macOS only. See
+  [Profiling the local controller](docs/local-execution.md#profiling-the-local-controller).
+
+### Changed
+
+- **controller, engine:** A waiting run owner holds one snapshot read open at
+  the controller instead of polling it every 250 to 500 ms. The owner sends its
+  snapshot's weak version as `If-None-Match` with `X-Sparkwing-Snapshot-Wait`.
+  The controller reads the run again on a commit to it or its team, a revoked
+  credential or ended session, a lease or credential deadline, a placement
+  clock, or every second while a ready job may not yet run on its owner. It
+  answers once a read shows a change the owner acts on, or with `304 Not
+  Modified` after at most 25 s, and it never holds a database connection while
+  waiting. Every owner snapshot answer carries the version as a weak `ETag`.
+  Released engines keep polling and work unchanged. A new engine against an
+  older controller, which ignores the condition, reads at most every 500 ms as
+  before.
+
+
+- **store (Breaking):** The runs-store schema baseline advances to version 46 to index live runs and run-list filters
+  Schema 46 adds `idx_runs_live`, a partial index of pending and running runs, and `idx_runs_list_filter`, which
+  holds the run list's status, SHA, parent and time columns in run-number order. It drops `idx_runs_live_children`, the narrower
+  child-run index that `idx_runs_live` replaces. Existing stores upgrade in place and keep their run history.
+  Older binaries refuse the upgraded store. See the
+  [migration guide](docs/migrations/v0.83.0.md#upgrade-the-store-in-place-to-schema-baseline-46).
+
+### Fixed
+
+- **controller:** Limit repeated queue-event writes under load
+  Live admission state tracks each update. Run history samples changed queue
+  details and retains the initial wait and final grant.
+
+
+- **store (Breaking):** The runs-store schema baseline advances to version 45 to index
+  recent runner observations used during placement. Existing stores upgrade
+  in place and keep their run history. Older binaries refuse the upgraded
+  store. See the [migration guide](docs/migrations/v0.83.0.md#upgrade-the-store-in-place-to-schema-baseline-45).
+
+
+- **local controller:** Answer status while machine admission waits on the store
+  A second `sparkwing run` started while a large run was being planned could fail with "cannot start local
+  controller: the daemon accepted the connection and did not answer", and `sparkwing runs status` and
+  `sparkwing runs cancel` could stall the same way. Machine admission saves its state while holding the controller's
+  lock, so a long store transaction held that lock for seconds, and every request on the controller's socket waited
+  for it. Status and readiness checks no longer wait on admission, so they answer within the CLI's one-second probe.
+
+
+- **store:** Find live runs each second without reading run history
+  Each second the local controller reconciles the runs it drives, the reaper looks for lost or expired run owners,
+  and the local controller counts its executable activity. On SQLite these reads walked every run in history to find
+  the few live ones, about 50,000 pages a second on a store of 6,300 runs, so their cost grew with retained history.
+  They now start from `idx_runs_live`, the schema 46 partial index of pending and running runs.
+
+
+- **runs:** Keep a run's owner lease while the controller answers slowly
+  Under heavy load a run could fail with `agent_lost` ("owner execution lost") although its controller still
+  answered: each owner renewal first re-read its own authentication from the controller, a renewal that hung
+  waited until the whole three-minute lease ran out, and a failed renewal waited a full minute before trying
+  again. An owner now renews with the authority it was awarded, which the controller still checks on every
+  renewal, each renewal attempt gives up after a quarter of the lease, and a failed attempt is retried within
+  seconds, so several attempts fit inside the lease. The lease length is unchanged.
+
+
+- **controller:** Retry held owner snapshots during temporary SQLite storage
+  exhaustion. A retry checks the owner's current lease before returning run
+  state.
+
+
+- **controller:** `sparkwing runs list` reads only the runs its filters select
+  A filtered list decoded every run in the team's history until the page filled, so `--status running` or a
+  pipeline with no runs decoded all history and could pass two minutes. The controller
+  now tests the pipeline, status, branch, SHA prefix, repository, parent and time filters in the store query and
+  decodes only the runs they select; the status, SHA, parent and time filters read the schema 46 index
+  `idx_runs_list_filter`. `--error` and `--search` still match in the controller.
+
 ## [v0.82.2] - 2026-11-30
 
 ### Changed
