@@ -34,6 +34,12 @@ type ReviewArgs struct {
 // branch's diff from origin/main, and fails when a blocking finding is open.
 type Review struct{ sparkwing.Base }
 
+type reviewSecrets struct {
+	ClaudeOAuthToken string `sw:"CLAUDE_CODE_OAUTH_TOKEN,optional"`
+}
+
+func (Review) Secrets() any { return &reviewSecrets{} }
+
 func (Review) ShortHelp() string {
 	return "AI review of the branch against origin/main, under the rules in .review.yaml"
 }
