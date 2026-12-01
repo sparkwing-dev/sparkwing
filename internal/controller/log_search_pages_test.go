@@ -163,7 +163,7 @@ func logSearchCandidates(t *testing.T, st *store.Store, pipeline string, candida
 		rows = append(rows, "(?,?,?,?,?)")
 		args = append(args, candidate.id, candidate.number, body, parent, started)
 	}
-	engineSQL(t, st, `INSERT INTO runs(team,id,number,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,dispatch,intake_mode,created_principal,created_at,finished_at,log_retention_class,log_retention_days,parent_run_id,started_at) SELECT r.team,v.column1,v.column2,?,'success',v.column3,r.request_hash,r.request_sealed_at,'gh:2',r.dispatch,r.intake_mode,r.created_principal,r.created_at,r.created_at,r.log_retention_class,r.log_retention_days,v.column4,v.column5 FROM runs r, (VALUES `+strings.Join(rows, ",")+`) AS v WHERE r.team='a' AND r.id='run'`, append([]any{pipeline}, args...)...)
+	engineSQL(t, st, `INSERT INTO runs(team,id,number,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,dispatch,intake_mode,created_principal,created_at,finished_at,log_retention_class,log_retention_days,parent_run_id,started_at,git_branch,git_sha,repo_display) SELECT r.team,v.column1,v.column2,?,'success',v.column3,r.request_hash,r.request_sealed_at,'gh:2',r.dispatch,r.intake_mode,r.created_principal,r.created_at,r.created_at,r.log_retention_class,r.log_retention_days,v.column4,v.column5,'noise','def456','acme/other' FROM runs r, (VALUES `+strings.Join(rows, ",")+`) AS v WHERE r.team='a' AND r.id='run'`, append([]any{pipeline}, args...)...)
 }
 
 func TestPersistedLogSearchAppliesRunFiltersBeforeLimit(t *testing.T) {

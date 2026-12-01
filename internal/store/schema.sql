@@ -1930,8 +1930,13 @@ CREATE TABLE local_runner_instances (
 
 CREATE UNIQUE INDEX idx_local_runner_active ON local_runner_instances(machine) WHERE state='active';
 
--- The parent-cancellation sweep reads only live child runs, not retained history.
-CREATE INDEX idx_runs_live_children ON runs(team,id) WHERE parent_run_id <> '' AND status IN ('pending','running');
+-- The once-a-second controller, reaper, activity and child-cancellation reads find live runs here, not in retained history.
+CREATE INDEX idx_runs_live ON runs(team,id) WHERE status IN ('pending','running');
+
+-- The run-list page walks this index in number order and tests its status, SHA, parent and time filters from the entry,
+-- reading a run row only for a match; on SQLite each row stores about 22 KB of request and spec before these columns.
+-- safety: every column is bounded, so no run admissible to the older indexes can exceed a PostgreSQL B-tree entry.
+CREATE INDEX idx_runs_list_filter ON runs(team,number,status,git_sha,parent_run_id,started_at,finished_at);
 
 CREATE TABLE github_actions_approvals (
     team TEXT NOT NULL REFERENCES teams(name),

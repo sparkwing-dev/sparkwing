@@ -137,11 +137,36 @@ const (
 	limitEventsIndex = "CREATE INDEX idx_limit_events_key ON limit_events(kind, digest, at);\n\n"
 )
 
+const (
+	schema45LiveChildIndex = "-- The parent-cancellation sweep reads only live child runs, not retained history.\n" +
+		"CREATE INDEX idx_runs_live_children ON runs(team,id) WHERE parent_run_id <> '' AND status IN ('pending','running');\n"
+	schema46RunIndexes = "-- The once-a-second controller, reaper, activity and child-cancellation reads find live runs here, not in retained history.\n" +
+		"CREATE INDEX idx_runs_live ON runs(team,id) WHERE status IN ('pending','running');\n\n" +
+		"-- The run-list page walks this index in number order and tests its status, SHA, parent and time filters from the entry,\n" +
+		"-- reading a run row only for a match; on SQLite each row stores about 22 KB of request and spec before these columns.\n" +
+		"-- safety: every column is bounded, so no run admissible to the older indexes can exceed a PostgreSQL B-tree entry.\n" +
+		"CREATE INDEX idx_runs_list_filter ON runs(team,number,status,git_sha,parent_run_id,started_at,finished_at);\n"
+)
+
+// safety: the digest proves the fixture is the shipped schema 45 DDL, which has the live child index in place of the
+// live run and run-list filter indexes.
+func schema45NeutralForTest(t testing.TB) string {
+	t.Helper()
+	if !strings.Contains(schemaNeutral, schema46RunIndexes) {
+		t.Fatal("schema lacks the schema 46 run indexes")
+	}
+	neutral := strings.Replace(schemaNeutral, schema46RunIndexes, schema45LiveChildIndex, 1)
+	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(neutral))); got != "025d47af18db1982cc04438f2da81cfcf08d1c1a63f4e6aeb78de11f352a485e" {
+		t.Fatalf("schema 45 fixture digest %s", got)
+	}
+	return neutral
+}
+
 // safety: the digest proves the fixture is the shipped schema 43 DDL, which keeps the invitation email log in place
 // of limit_events.
 func schema43NeutralForTest(t testing.TB) string {
 	t.Helper()
-	neutral := schemaNeutral
+	neutral := schema45NeutralForTest(t)
 	for _, ddl := range []string{limitEventsTable, limitEventsIndex, "CREATE INDEX idx_capabilities_recent_claim_observation ON capabilities(last_used_at) WHERE claim_observation_json IS NOT NULL;\n\n"} {
 		if !strings.Contains(neutral, ddl) {
 			t.Fatalf("schema lacks %q", ddl)
@@ -218,9 +243,25 @@ func SeedInvitationEmailsForTest(t testing.TB, st *Store, accountID string, n in
 	}
 }
 
+// RewindToSchema45ForTest returns a store to the schema 45 run indexes: the live child index in place of the live
+// run and run-list filter indexes.
+func RewindToSchema45ForTest(t testing.TB, st *Store) {
+	t.Helper()
+	for _, statement := range []string{
+		`DROP INDEX idx_runs_list_filter`,
+		`DROP INDEX idx_runs_live`,
+		`CREATE INDEX idx_runs_live_children ON runs(team,id) WHERE parent_run_id <> '' AND status IN ('pending','running')`,
+	} {
+		if _, err := st.DB().ExecContext(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // RewindToSchema43ForTest returns a store to the schema 43 tables: the invitation email log in place of limit_events.
 func RewindToSchema43ForTest(t testing.TB, st *Store) {
 	t.Helper()
+	RewindToSchema45ForTest(t, st)
 	statements := []string{`DROP INDEX idx_capabilities_recent_claim_observation`, `DROP TABLE limit_events`, strings.TrimSuffix(schema43InvitationEmailLog, ";\n\n")}
 	statements = append(statements, strings.Split(strings.TrimSuffix(schema43InvitationEmailIndexes, ";\n\n"), ";\n\n")...)
 	for _, statement := range statements {
@@ -387,4 +428,97 @@ func (o *Operator) ExpiredUnitsForTest(ctx context.Context, limit int) ([]string
 		out = append(out, fmt.Sprintf("%s/%s/%s/%s", unit.team, unit.ref.RunID, unit.ref.NodeID, unit.kind))
 	}
 	return out, err
+}
+
+// ControllerRunsPageForTest returns one page of the runs ReconcileControllerRuns visits, as team/id, without
+// reconciling them.
+func (o *Operator) ControllerRunsPageForTest(ctx context.Context, after string, limit int) ([]string, error) {
+	return teamIDsForTest(ctx, o.s, o.controllerRunsPage(), after, limit)
+}
+
+// UnawaitedChildrenForTest returns the child runs the reaper's sweep would cancel, as team/id, in sweep order.
+func (o *Operator) UnawaitedChildrenForTest(ctx context.Context, limit int) ([]string, error) {
+	return teamIDsForTest(ctx, o.s, `SELECT team,id FROM (`+o.unawaitedChildrenQuery()+`) AS sweep ORDER BY team,id`, limit)
+}
+
+func teamIDsForTest(ctx context.Context, s *Store, query string, args ...any) ([]string, error) {
+	rows, err := s.query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for rows.Next() {
+		var team, id string
+		if err := rows.Scan(&team, &id); err != nil {
+			return nil, errors.Join(err, rows.Close())
+		}
+		out = append(out, team+"/"+id)
+	}
+	return out, errors.Join(rows.Err(), rows.Close())
+}
+
+// LiveRunPlansForTest returns the plan of each once-a-second live-run read, keyed by name, under the store's own
+// planner settings and statistics.
+func LiveRunPlansForTest(t *testing.T, s *Store, team string) map[string]string {
+	t.Helper()
+	now := time.Now().UnixNano()
+	reads := map[string]struct {
+		query string
+		args  []any
+	}{
+		"reconcile page":     {s.AsOperator().controllerRunsPage(), []any{"", 100}},
+		"expired triggers":   {expiredTriggersQuery, []any{now, now, now}},
+		"execution activity": {executionActivityQuery, []any{team, team, team, now, team, now, team, now, team, now, team}},
+		"unawaited children": {s.AsOperator().unawaitedChildrenQuery(), []any{100}},
+	}
+	explain := `EXPLAIN QUERY PLAN `
+	if s.dialect == DialectPostgres {
+		explain = `EXPLAIN `
+	}
+	conn, err := s.db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	plans := map[string]string{}
+	for name, read := range reads {
+		plans[name] = explainLines(t, conn, explain+rewritePh(s.dialect, read.query), read.args...)
+	}
+	return plans
+}
+
+// RunPageIDPlansForTest returns the plan of the run page's id query for each named selection, under the store's own
+// planner settings and statistics.
+func RunPageIDPlansForTest(t *testing.T, s *Store, team string, queries map[string]RunPageQuery) map[string]string {
+	t.Helper()
+	explain := `EXPLAIN QUERY PLAN `
+	if s.dialect == DialectPostgres {
+		explain = `EXPLAIN `
+	}
+	conn, err := s.db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	plans := map[string]string{}
+	for name, q := range queries {
+		where, args := runPageWhere(s.dialect, q)
+		args = append([]any{team, q.After, q.Through}, append(args, q.Limit+1)...)
+		plans[name] = explainLines(t, conn, explain+rewritePh(s.dialect, runPageIDQuery(s.dialect, q, where)), args...)
+	}
+	return plans
+}
+
+// AnalyzeForTest refreshes planner statistics on the store's own connection, so its next plans use them.
+func AnalyzeForTest(t *testing.T, s *Store) {
+	t.Helper()
+	if _, err := s.db.ExecContext(t.Context(), `ANALYZE`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// RunPageIDQueryForTest returns the run page id SQL the store sends for q.
+func RunPageIDQueryForTest(s *Store, q RunPageQuery) string {
+	where, _ := runPageWhere(s.dialect, q)
+	return runPageIDQuery(s.dialect, q, where)
 }

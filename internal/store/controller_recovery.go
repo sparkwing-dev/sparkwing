@@ -31,6 +31,19 @@ const controllerRunScheduling = controllerRunOwnership + ` AND r.intake_mode='ex
 
 const controllerRunActive = controllerRunScheduling + ` AND r.status IN ('pending','running')`
 
+// perf: idx_runs_live serves controllerRunActive's status term. On SQLite the unary plus keeps the id range and
+// order off the primary key, which would otherwise walk every run in id order; PostgreSQL has no unary plus on text.
+const controllerRunsPageSQLite = `SELECT r.team,r.id FROM runs r WHERE ` + controllerRunActive + ` AND +r.id>? ORDER BY +r.id LIMIT ?`
+
+const controllerRunsPagePostgres = `SELECT r.team,r.id FROM runs r WHERE ` + controllerRunActive + ` AND r.id>? ORDER BY r.id LIMIT ?`
+
+func (o *Operator) controllerRunsPage() string {
+	if o.s.dialect == DialectPostgres {
+		return controllerRunsPagePostgres
+	}
+	return controllerRunsPageSQLite
+}
+
 func controllerOwnershipTx(ctx context.Context, tx *storeTx, team Team, runID string) (bool, error) {
 	var owned bool
 	err := tx.QueryRowContext(ctx, `SELECT `+controllerRunOwnership+` AND r.intake_mode='execute' FROM runs r WHERE team=? AND id=?`, team, runID).Scan(&owned)
@@ -54,7 +67,7 @@ func (o *Operator) ReconcileControllerRuns(ctx context.Context, after string, li
 	var targets []ControllerRun
 	err := o.s.inTx(ctx, func(tx *storeTx) error {
 		targets = targets[:0]
-		rows, err := tx.queryContext(ctx, `SELECT r.team,r.id FROM runs r WHERE `+controllerRunActive+` AND r.id>? ORDER BY r.id LIMIT ?`, after, limit)
+		rows, err := tx.queryContext(ctx, o.controllerRunsPage(), after, limit)
 		if err != nil {
 			return err
 		}

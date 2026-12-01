@@ -46,6 +46,7 @@ func TestSchemaUpgradeAddsClaimObserverIndexToVersion44(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	RewindToSchema45ForTest(t, st)
 	for _, statement := range []string{
 		`DROP INDEX idx_capabilities_recent_claim_observation`,
 		`UPDATE sparkwing_schema_version SET version=44, baseline_digest='50a203c84b6ea92553a672d9978970d4513360d914bc5e42459f531559c52d5e'`,

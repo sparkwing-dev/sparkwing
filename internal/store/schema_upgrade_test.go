@@ -1,7 +1,10 @@
 package store_test
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -122,6 +125,123 @@ func schema30Store(t *testing.T, target *storetest.Target) {
 	}
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+const schema45Digest = "025d47af18db1982cc04438f2da81cfcf08d1c1a63f4e6aeb78de11f352a485e"
+
+func schema45Store(t *testing.T, target *storetest.Target) {
+	t.Helper()
+	st := target.Open(t)
+	store.RewindToSchema45ForTest(t, st)
+	if _, err := st.DB().Exec(`UPDATE sparkwing_schema_version SET version=45, baseline_digest='` + schema45Digest + `'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// safety: schemaShape compares index names only, so the definitions of the run indexes are compared here.
+func runIndexes(t *testing.T, st *store.Store) string {
+	t.Helper()
+	query := `SELECT name || ' ' || sql FROM sqlite_master WHERE type='index' AND tbl_name='runs' AND sql IS NOT NULL ORDER BY name`
+	if st.Dialect() == store.DialectPostgres {
+		query = `SELECT indexname || ' ' || replace(indexdef, current_schema() || '.', '') FROM pg_indexes WHERE schemaname=current_schema() AND tablename='runs' ORDER BY 1`
+	}
+	rows, err := st.DB().Query(query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, line)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(out, "\n")
+}
+
+func schemaStamp(t *testing.T, st *store.Store) string {
+	t.Helper()
+	var version int
+	var digest string
+	if err := st.DB().QueryRow(`SELECT version, baseline_digest FROM sparkwing_schema_version`).Scan(&version, &digest); err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("%d %s", version, digest)
+}
+
+func TestSchemaUpgradeReplacesRunIndexesInVersion45(t *testing.T) {
+	target := storetest.New(t)
+	schema45Store(t, target)
+	upgraded := target.Open(t)
+	fresh := storetest.New(t).Open(t)
+	if a, b := schemaShape(t, upgraded), schemaShape(t, fresh); a != b {
+		t.Fatalf("schema upgrade differs: %s", shapeDiff(a, b))
+	}
+	got, want := runIndexes(t, upgraded), runIndexes(t, fresh)
+	if got != want {
+		t.Fatalf("upgraded run indexes differ from a fresh store's: %s", shapeDiff(got, want))
+	}
+	for _, name := range []string{"idx_runs_live ", "idx_runs_list_filter "} {
+		if !strings.Contains(got, name) {
+			t.Fatalf("upgraded store lacks %s:\n%s", name, got)
+		}
+	}
+	if strings.Contains(got, "idx_runs_live_children") {
+		t.Fatalf("upgraded store keeps the live child index:\n%s", got)
+	}
+	if a, b := schemaStamp(t, upgraded), schemaStamp(t, fresh); a != b {
+		t.Fatalf("upgraded stamp %q, fresh %q", a, b)
+	}
+	if err := upgraded.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := target.Open(t).Close(); err != nil {
+		t.Fatalf("reopen upgraded store: %v", err)
+	}
+}
+
+func TestFailedSchema46UpgradeLeavesTheVersion45StoreUnchanged(t *testing.T) {
+	target := storetest.New(t)
+	schema45Store(t, target)
+	location, dialect := target.Path(), store.DialectSQLite
+	if location == "" {
+		location, dialect = target.DSN(), store.DialectPostgres
+	}
+	// safety: the planted name fails the second statement after the first has built idx_runs_live.
+	mutate(t, dialect, location, `CREATE INDEX idx_runs_list_filter ON runs(team)`)
+	if st, err := target.TryOpen(); err == nil {
+		_ = st.Close()
+		t.Fatal("upgrade succeeded over a conflicting index")
+	} else if !strings.Contains(err.Error(), "upgrade store schema 45 to 46") || !strings.Contains(err.Error(), "the store is unchanged") {
+		t.Fatalf("refusal %q does not name the failed step", err)
+	}
+	// safety: only an unchanged schema 45 store, with the child index and without idx_runs_live, upgrades cleanly.
+	mutate(t, dialect, location, `DROP INDEX idx_runs_list_filter`)
+	if dialect == store.DialectSQLite {
+		// hack: the failed attempt's backup name carries the one-second timestamp the retry would use.
+		backups, err := filepath.Glob(location + ".schema-45-*.bak")
+		if err != nil || len(backups) != 1 {
+			t.Fatalf("failed upgrade backups %q: %v", backups, err)
+		}
+		if err := os.Remove(backups[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	upgraded := target.Open(t)
+	fresh := storetest.New(t).Open(t)
+	if got, want := runIndexes(t, upgraded), runIndexes(t, fresh); got != want {
+		t.Fatalf("retried upgrade run indexes differ from a fresh store's: %s", shapeDiff(got, want))
+	}
+	if a, b := schemaStamp(t, upgraded), schemaStamp(t, fresh); a != b {
+		t.Fatalf("retried upgrade stamp %q, fresh %q", a, b)
 	}
 }
 

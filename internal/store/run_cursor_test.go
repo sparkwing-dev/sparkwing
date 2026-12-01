@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -177,6 +178,72 @@ func TestListRuns_CursorWalksPastNeverStartedRuns(t *testing.T) {
 	for id, n := range seen {
 		if n != 1 {
 			t.Errorf("run %s served %d times", id, n)
+		}
+	}
+}
+
+func TestListRuns_CursorsVisitMixedEpochAndNeverStartedRunsOnceInEachDirection(t *testing.T) {
+	st, err := storetest.New(t).TryOpen()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	ctx := context.Background()
+	tenant := teststore.ForTeam(t, st, store.DefaultTeam)
+	seed := []struct {
+		id      string
+		started time.Time
+	}{
+		{"run-a-epoch", time.Unix(0, 0)},
+		{"run-b-queued", time.Time{}},
+		{"run-c-started", time.Unix(1700000000, 0)},
+		{"run-d-epoch", time.Unix(0, 0)},
+		{"run-e-queued", time.Time{}},
+		{"run-f-started", time.Unix(1700000001, 0)},
+		{"run-g-epoch", time.Unix(0, 0)},
+		{"run-h-queued", time.Time{}},
+	}
+	for _, run := range seed {
+		status := "success"
+		if run.started.IsZero() {
+			status = "pending"
+		}
+		if err := tenant.TestOnlySeedRun(ctx, store.Run{RunSummary: runstate.RunSummary{ID: run.id, Pipeline: "checks", Status: status, StartedAt: run.started}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := func(f store.RunFilter) []string {
+		t.Helper()
+		runs, err := st.AsOperator().ListRuns(ctx, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, run := range runs {
+			out = append(out, run.ID)
+		}
+		return out
+	}
+	order, err := st.AsOperator().ListRuns(ctx, store.RunFilter{Limit: 50})
+	if err != nil || len(order) != len(seed) {
+		t.Fatalf("newest-first list holds %d runs, want %d: %v", len(order), len(seed), err)
+	}
+	for i, run := range order {
+		key := store.RunCursorKey(run.StartedAt)
+		after := ids(store.RunFilter{Limit: 50, AfterStartedAt: key, AfterID: run.ID})
+		before := ids(store.RunFilter{Limit: 50, BeforeStartedAt: key, BeforeID: run.ID})
+		var wantAfter, wantBefore []string
+		for _, r := range order[i+1:] {
+			wantAfter = append(wantAfter, r.ID)
+		}
+		for _, r := range order[:i] {
+			wantBefore = append(wantBefore, r.ID)
+		}
+		if strings.Join(after, ",") != strings.Join(wantAfter, ",") {
+			t.Errorf("after %s: got %v, want %v", run.ID, after, wantAfter)
+		}
+		if strings.Join(before, ",") != strings.Join(wantBefore, ",") {
+			t.Errorf("before %s: got %v, want %v", run.ID, before, wantBefore)
 		}
 	}
 }

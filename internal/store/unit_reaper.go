@@ -55,7 +55,7 @@ func (o *Operator) ReapUnits(ctx context.Context, limit int) ([]ReapedUnit, erro
 	return out, failures
 }
 
-// perf: repeats idx_runs_live_children's predicate so both dialects read the partial index, not run history.
+// perf: the status term repeats idx_runs_live's predicate, so both dialects read the partial index, not run history.
 const unawaitedChildrenQuery = `SELECT c.team,c.id,c.parent_run_id,c.parent_node_id FROM runs c
 	 JOIN runs p ON p.team=c.team AND p.id=c.parent_run_id
 	 WHERE c.parent_run_id<>'' AND c.status IN ('pending','running') AND c.retry_of='' AND c.cancel_requested_at IS NULL AND %s AND (
@@ -129,6 +129,16 @@ const expiredApprovalsQuery = `SELECT n.team,n.run_id,n.node_id,'node',0,a.reque
 	 WHERE n.team=a.team AND n.run_id=a.run_id AND n.node_id=a.node_id AND n.status='approval_pending'
 	 AND a.resolved_at IS NULL AND a.timeout_ms>0 AND a.requested_at<=?-a.timeout_ms*1000000`
 
+// perf: a finished trigger can still own a live run, so the search starts from live runs through idx_runs_live
+// rather than from the triggers.
+const expiredTriggersQuery = `SELECT t.team,t.id,'',t.unit_kind,0,COALESCE(t.lease_expires_at,t.expires_at,t.created_at) AS due FROM triggers t
+	 JOIN runs r ON r.team=t.team AND r.id=t.id
+	 WHERE r.status IN ('pending','running') AND NOT (r.dispatch='controller' AND r.plan_accepted_generation>0) AND (
+	 (t.status='claimed' AND t.lease_expires_at<=?) OR
+	 (t.status IN ('pending','claimed') AND t.expires_at<=?) OR
+	 (t.status='pending' AND r.claim_wait_ns>0 AND r.created_at<=?-r.claim_wait_ns) OR
+	 t.status='failed' OR r.cancel_requested_at IS NOT NULL OR t.cancel_requested_at IS NOT NULL)`
+
 func (o *Operator) expiredUnits(ctx context.Context, limit int) ([]expiredUnit, error) {
 	current, err := o.s.databaseNow(ctx)
 	if err != nil {
@@ -146,13 +156,7 @@ func (o *Operator) expiredUnits(ctx context.Context, limit int) ([]expiredUnit, 
 	 UNION ALL
 	 `+expiredApprovalsQuery+`
 	 UNION ALL
-	 SELECT t.team,t.id,'',t.unit_kind,0,COALESCE(t.lease_expires_at,t.expires_at,t.created_at) AS due FROM triggers t
- JOIN runs r ON r.team=t.team AND r.id=t.id
-	 WHERE r.status IN ('pending','running') AND NOT (r.dispatch='controller' AND r.plan_accepted_generation>0) AND (
- (t.status='claimed' AND t.lease_expires_at<=?) OR
- (t.status IN ('pending','claimed') AND t.expires_at<=?) OR
-	 (t.status='pending' AND r.claim_wait_ns>0 AND r.created_at<=?-r.claim_wait_ns) OR
-	 t.status='failed' OR r.cancel_requested_at IS NOT NULL OR t.cancel_requested_at IS NOT NULL)
+	 `+expiredTriggersQuery+`
 	 UNION ALL
 	 SELECT e.team,e.run_id,e.source_node_id,'eval',e.source_generation,COALESCE(e.lease_expires_at,e.expires_at,0) AS due FROM eval_units e
 	 JOIN runs r ON r.team=e.team AND r.id=e.run_id

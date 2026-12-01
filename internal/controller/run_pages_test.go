@@ -91,7 +91,7 @@ func TestPersistedRunPagesFilterBeforeLimitAndPreserveCurrentNotices(t *testing.
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	engineSQL(t, server.Store, `UPDATE runs SET request_json=?,started_at=?,finished_at=?,error='masked permission denied',status='failed',lineage_json=? WHERE team='a' AND id='run'`, body, now.UnixNano(), now.UnixNano(), []byte(`{"parent_run_id":"parent"}`))
+	engineSQL(t, server.Store, `UPDATE runs SET request_json=?,git_branch='main',git_sha='abc123',repo_display='acme/repo',parent_run_id='parent',started_at=?,finished_at=?,error='masked permission denied',status='failed',lineage_json=? WHERE team='a' AND id='run'`, body, now.UnixNano(), now.UnixNano(), []byte(`{"parent_run_id":"parent"}`))
 	logSearchCandidate(t, server.Store, "other", 2, "other")
 	options, _, api := memberObservationOptions(t, server.Store, nil)
 	reader, err := client.NewRunReader(options)
@@ -289,4 +289,32 @@ func FuzzRunPageCursorCannotChangeSelection(f *testing.F) {
 			t.Fatal("cursor changed its selection")
 		}
 	})
+}
+
+func TestFilteredRunPageCursorPinsTheNewestRunInRangeLikeTheUnfilteredWalk(t *testing.T) {
+	server, _ := engineRuntimeStore(t)
+	logSearchCandidate(t, server.Store, "tenth", 10, "deploy")
+	logSearchCandidate(t, server.Store, "ninth", 9, "ci")
+	logSearchCandidate(t, server.Store, "eighth", 8, "ci")
+	options, _, _ := memberObservationOptions(t, server.Store, nil)
+	reader, err := client.NewRunReader(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := reader.ListRuns(t.Context(), controllerwire.RunQuery{Limit: 1, Pipeline: "ci"})
+	if err != nil || len(page.Runs) != 1 || page.Runs[0].ID != "ninth" || !page.Truncated {
+		t.Fatalf("first page: %+v %v", page, err)
+	}
+	body, err := base64.RawURLEncoding.DecodeString(page.NextCursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cursor runPageCursor
+	if err := json.Unmarshal(body, &cursor); err != nil {
+		t.Fatal(err)
+	}
+	// safety: the token pins run 10, the newest run in range though it does not match; the CLI prints this value.
+	if cursor.Snapshot != 10 || cursor.Through != 8 {
+		t.Fatalf("cursor %+v, want snapshot 10 and through 8", cursor)
+	}
 }

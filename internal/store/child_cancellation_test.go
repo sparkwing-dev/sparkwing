@@ -82,9 +82,9 @@ func TestUnawaitedChildSweepReadsOnlyLiveChildren(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	// perf: the sweep must start from idx_runs_live_children, not a scan of run history.
-	if len(plan) == 0 || plan[0] != "SCAN c USING INDEX idx_runs_live_children" {
-		t.Fatalf("sweep plan does not start from the live child index:\n%s", strings.Join(plan, "\n"))
+	// perf: the sweep must start from idx_runs_live, not a scan of run history.
+	if len(plan) == 0 || plan[0] != "SCAN c USING INDEX idx_runs_live" {
+		t.Fatalf("sweep plan does not start from the live run index:\n%s", strings.Join(plan, "\n"))
 	}
 }
 

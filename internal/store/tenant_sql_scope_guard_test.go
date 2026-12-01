@@ -96,7 +96,7 @@ var reviewedUnscopedSQL = map[string]string{
 	"(*Operator).maintainRetentionTx":        "the elected maintenance pass counts retained pins and records across all teams",
 	"(*Operator).deleteRetentionRecordsTx":   "the elected maintenance pass selects expired records across teams and deletes exact tenant record keys",
 
-	"(*Operator).ReconcileControllerRuns":   "the elected controller enumerates active controller-owned runs across teams, then settles each exact tenant/run under the same lease fence",
+	"(*Operator).controllerRunsPage":        "the elected controller enumerates active controller-owned runs across teams, then settles each exact tenant/run under the same lease fence",
 	"(*Operator).authenticationAuthorityTx": "a globally unique presentation digest identifies the session before its tenant and current membership are known",
 	"(*Operator).revokeAuthorityTx":         "the authorized revocation path names its exact capability or session by global identity",
 	"(*Operator).lockUnitsTx":               "a unit's globally unique run id yields the team its owner, run and job locks are scoped by",

@@ -27,6 +27,7 @@ func TestBackupWriteFailureRefusesUpgradeAndLeavesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	RewindToSchema45ForTest(t, st)
 	for _, statement := range []string{
 		`DROP TABLE github_actions_dispatches`,
 		`DROP TABLE github_actions_approvals`,

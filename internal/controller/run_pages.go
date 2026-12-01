@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"strings"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
@@ -60,49 +61,66 @@ func (s *Server) handleRunPage(w http.ResponseWriter, r *http.Request, a capabil
 }
 
 func (s *Server) readRunPage(ctx context.Context, tenant *store.Tenant, a capability.Authorized, query controllerwire.RunQuery, cursor *runPageCursor) (controllerwire.RunPage, error) {
-	page := controllerwire.RunPage{Runs: []controllerwire.RunDetail{}}
-	engine := s.engineController
-	for through := cursor.Through; through > query.AfterNumber; {
-		views, err := tenant.ListRunViews(ctx, query.AfterNumber, through, min(100, query.Limit-len(page.Runs)+1))
+	result, err := tenant.ListRunPage(ctx, a, runPageQuery(query, cursor.Through), func(view store.RunView) bool { return runSelectionMatches(view, query) })
+	if err != nil {
+		return controllerwire.RunPage{}, err
+	}
+	// safety: the cursor pins the newest run in range, matching or not, so later pages exclude runs admitted after
+	// the first page.
+	if cursor.Snapshot == math.MaxInt64 && result.Newest > 0 {
+		cursor.Snapshot = result.Newest
+	}
+	page := controllerwire.RunPage{Runs: make([]controllerwire.RunDetail, 0, len(result.Views))}
+	for _, view := range result.Views {
+		run := view.Snapshot.Run
+		target := a.Target
+		target.RunID = run.ID
+		facts, err := s.engineController.runViewStatus(ctx, view)
 		if err != nil {
 			return controllerwire.RunPage{}, err
 		}
-		if len(views) == 0 {
-			break
+		detail, err := runDetailResponse(target, facts)
+		if err != nil {
+			return controllerwire.RunPage{}, err
 		}
-		if cursor.Snapshot == math.MaxInt64 {
-			cursor.Snapshot = views[0].Snapshot.Run.Number
+		page.Runs = append(page.Runs, detail)
+		cursor.Through = run.Number - 1
+	}
+	if result.More {
+		body, err := json.Marshal(cursor)
+		if err != nil {
+			return controllerwire.RunPage{}, err
 		}
-		for _, view := range views {
-			run := view.Snapshot.Run
-			target := a.Target
-			target.RunID = run.ID
-			if err := s.operator.CheckBinding(ctx, a.Principal, a.Access.Binding, target); err != nil {
-				return controllerwire.RunPage{}, err
-			}
-			through = run.Number - 1
-			if !runSelectionMatches(view, query) {
-				continue
-			}
-			if len(page.Runs) == query.Limit {
-				body, err := json.Marshal(cursor)
-				if err != nil {
-					return controllerwire.RunPage{}, err
-				}
-				page.NextCursor, page.Truncated = base64.RawURLEncoding.EncodeToString(body), true
-				return page, nil
-			}
-			facts, err := engine.runViewStatus(ctx, view)
-			if err != nil {
-				return controllerwire.RunPage{}, err
-			}
-			detail, err := runDetailResponse(target, facts)
-			if err != nil {
-				return controllerwire.RunPage{}, err
-			}
-			page.Runs = append(page.Runs, detail)
-			cursor.Through = through
-		}
+		page.NextCursor, page.Truncated = base64.RawURLEncoding.EncodeToString(body), true
 	}
 	return page, nil
+}
+
+func runPageQuery(q controllerwire.RunQuery, through int64) store.RunPageQuery {
+	out := store.RunPageQuery{
+		After: q.AfterNumber, Through: through, Limit: q.Limit, ParentRunID: q.ParentRunID, RootOnly: q.ParentRunID == "" && q.RootOnly,
+		StartedAfter: q.StartedAfter, StartedBefore: q.StartedBefore, FinishedAfter: q.FinishedAfter, FinishedBefore: q.FinishedBefore,
+	}
+	out.Pipelines, out.ExcludePipelines = splitSelection([]string{q.Pipeline})
+	out.Statuses, out.ExcludeStatuses = splitSelection([]string{q.Status})
+	out.Branches, out.ExcludeBranches = splitSelection(q.Branches)
+	out.SHAPrefixes, _ = splitSelection([]string{q.SHA})
+	out.Repos, out.ExcludeRepos = splitSelection(q.Repos)
+	return out
+}
+
+// safety: mirrors selectionValues, a leading "!" excluding and an empty expression selecting nothing,
+// so the store query keeps every run the Go filter keeps.
+func splitSelection(expressions []string) (include, exclude []string) {
+	for _, expression := range expressions {
+		if expression == "" {
+			continue
+		}
+		if value, negated := strings.CutPrefix(expression, "!"); negated {
+			exclude = append(exclude, value)
+		} else {
+			include = append(include, expression)
+		}
+	}
+	return include, exclude
 }

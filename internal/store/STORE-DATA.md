@@ -9,7 +9,7 @@ counter domains, boolean flags, and nonempty concurrency keys. Installations
 are referenced with their tenant. Job receipts reference the exact attempt and
 generation. Sessions, memberships and identities reference an existing account.
 The schema counterexample suites exercise these rules against either dialect.
-The baseline version is 44. Both dialects are translated from `schema.sql`.
+The baseline version is 46. Both dialects are translated from `schema.sql`.
 A fresh store gets the baseline whole. `schemaUpgrades` in `schema_upgrade.go`
 lists the forward steps, each keyed by the version and baseline digest a release
 recorded, and an older supported store takes every later step in the same open
@@ -48,7 +48,15 @@ and drops `idx_credit_charges_team_amount`, which the first replaces. On
 PostgreSQL the builds block writes to their tables and the drop blocks all
 access to `credit_charges` until the upgrade commits. Schema 44 adds
 `limit_events`, the log that windowed limits count (see "Windowed limits"),
-copies the invitation email log into it and drops that table. The schema 35
+copies the invitation email log into it and drops that table. Schema 45 adds
+`idx_capabilities_recent_claim_observation` for claim placement. Schema 46 adds
+`idx_runs_live`, a partial index on pending and running runs that controller
+reconciliation, the reaper, the parent-cancellation sweep and execution
+activity read each second instead of the whole run history. It also adds
+`idx_runs_list_filter`, which the run-list page walks in number order to test
+its status, SHA, parent and time filters without reading run rows; every column
+it holds is bounded, so no admissible run exceeds a PostgreSQL index entry. It
+drops `idx_runs_live_children`, which `idx_runs_live` replaces. The schema 35
 digest remains a recognized upgrade
 source. A step adds a
 column at the end of its table so the upgraded schema matches a fresh one.

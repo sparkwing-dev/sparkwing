@@ -94,6 +94,15 @@ var schemaUpgrades = []schemaUpgrade{
 	{from: 44, release: "schema 44", digest: "50a203c84b6ea92553a672d9978970d4513360d914bc5e42459f531559c52d5e", statements: []string{
 		`CREATE INDEX IF NOT EXISTS idx_capabilities_recent_claim_observation ON capabilities(last_used_at) WHERE claim_observation_json IS NOT NULL`,
 	}},
+	{from: 45, release: "schema 45", digest: "025d47af18db1982cc04438f2da81cfcf08d1c1a63f4e6aeb78de11f352a485e", statements: schema46RunIndexStatements},
+}
+
+// safety: on PostgreSQL each build blocks writes to runs and the drop blocks all access to it until the upgrade
+// commits, which is safe because the controller opens the store before it serves.
+var schema46RunIndexStatements = []string{
+	`CREATE INDEX idx_runs_live ON runs(team,id) WHERE status IN ('pending','running')`,
+	`CREATE INDEX idx_runs_list_filter ON runs(team,number,status,git_sha,parent_run_id,started_at,finished_at)`,
+	`DROP INDEX idx_runs_live_children`,
 }
 
 // safety: in the upgrade transaction PostgreSQL blocks ledger writes during each build (about 2 s per million

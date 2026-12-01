@@ -14,7 +14,15 @@ func (t *Tenant) ExecutionActivity(ctx context.Context) (ExecutionActivity, erro
 	defer rollbackOrLog(tx)
 	now := tx.now(ctx).UnixNano()
 	var activity ExecutionActivity
-	err = tx.QueryRowContext(ctx, `WITH executable AS (
+	err = tx.QueryRowContext(ctx, executionActivityQuery, t.team, t.team, t.team, now, t.team, now, t.team, now, t.team, now, t.team).Scan(&activity.Runs, &activity.QueuedTriggers, &activity.HeldLeases)
+	if err != nil {
+		return ExecutionActivity{}, err
+	}
+	return activity, tx.Commit() //nolint:contextcheck // Commit uses the context captured by beginTx.
+}
+
+// perf: active's status term reads idx_runs_live, so the count costs the live runs, not retained history.
+const executionActivityQuery = `WITH executable AS (
  SELECT id FROM runs WHERE team=? AND intake_mode='execute' AND request_json IS NOT NULL
 ), active AS (
  SELECT r.id FROM runs r JOIN executable e ON e.id=r.id
@@ -34,9 +42,4 @@ func (t *Tenant) ExecutionActivity(ctx context.Context) (ExecutionActivity, erro
 )
 SELECT (SELECT COUNT(*) FROM active),
  (SELECT COUNT(*) FROM triggers t JOIN active a ON a.id=t.id WHERE t.team=? AND t.status='pending'),
- (SELECT COUNT(*) FROM held)`, t.team, t.team, t.team, now, t.team, now, t.team, now, t.team, now, t.team).Scan(&activity.Runs, &activity.QueuedTriggers, &activity.HeldLeases)
-	if err != nil {
-		return ExecutionActivity{}, err
-	}
-	return activity, tx.Commit()
-}
+ (SELECT COUNT(*) FROM held)`
