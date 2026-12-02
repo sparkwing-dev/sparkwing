@@ -38,6 +38,10 @@ func TestDaemonStartStartsTheResolvedHomeOnce(t *testing.T) {
 		if err := runDaemonLifecycleCommandArgs(ctx, []string{"start", "-o", "json"}, &out, resolveLocalServices); err != nil {
 			t.Fatalf("daemon start %d: %v", attempt+1, err)
 		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(out.Bytes(), &fields); err != nil || fields["started"] == nil {
+			t.Fatalf("daemon start %d did not report started: %v\n%s", attempt+1, err, out.Bytes())
+		}
 		var result daemonLifecycleResult
 		if err := json.Unmarshal(out.Bytes(), &result); err != nil {
 			t.Fatalf("daemon start %d output: %v\n%s", attempt+1, err, out.Bytes())

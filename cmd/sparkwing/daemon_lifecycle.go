@@ -30,7 +30,7 @@ type daemonLifecycleResult struct {
 	dashboardResult
 	Restarted       bool   `json:"restarted"`
 	Stopped         bool   `json:"stopped"`
-	Started         bool   `json:"started,omitempty"`
+	Started         bool   `json:"started"`
 	Home            string `json:"home,omitempty"`
 	HomeSource      string `json:"home_source,omitempty"`
 	PreviousVersion string `json:"previous_version,omitempty"`
