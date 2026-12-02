@@ -12,6 +12,14 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 )
 
+func TestGitHubInboxIdleTickOpensNoWriteTransaction(t *testing.T) {
+	assertIdlePollOpensNoWriteTransaction(t, func(t *testing.T, op *store.Operator) {
+		if delivery, err := op.ClaimGitHubDelivery(t.Context()); err != nil || delivery != nil {
+			t.Fatalf("idle inbox returned a delivery: %v, %v", delivery, err)
+		}
+	})
+}
+
 func TestGitHubDeliveryReplayAndEventBinding(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "inbox.db"))
 	if err != nil {

@@ -107,6 +107,10 @@ func (o *Operator) EnqueueGitHubDelivery(ctx context.Context, deliveryID, event 
 // claims only after finishing its previous delivery, so a delivery still processing was interrupted by a restart or a
 // failed finish; it fails and requires manual processing again.
 func (o *Operator) ClaimGitHubDelivery(ctx context.Context) (*GitHubDelivery, error) {
+	var due bool
+	if err := o.s.queryRow(ctx, `SELECT EXISTS(SELECT 1 FROM github_app_deliveries WHERE state IN ('pending','processing'))`).Scan(&due); err != nil || !due {
+		return nil, err
+	}
 	tx, err := o.s.beginTx(ctx)
 	if err != nil {
 		return nil, err
