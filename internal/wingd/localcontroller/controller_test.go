@@ -109,6 +109,70 @@ VALUES (?,?,'trigger',1,1,?,?)`, binding.Tenant.Team(), id, []byte(`[]`), []byte
 	}
 }
 
+func TestStorageMaintenanceStartsWithFreshControllerReservation(t *testing.T) {
+	ctx := t.Context()
+	now := time.Unix(1700000000, 0)
+	s, err := teststore.OpenExisting(t, filepath.Join(t.TempDir(), "state.db"), teststore.WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	const run = "waiting"
+	team := store.DefaultTeam
+	if err := teststore.SeedRun(s, ctx, team, store.Run{RunSummary: runstate.RunSummary{ID: run, Pipeline: "wait", Status: "running", StartedAt: now}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := teststore.Exec(ctx, s, "UPDATE runs SET dispatch='controller',plan_accepted_generation=1,sealed_at=?,spec_json=?,spec_hash='fixture',plan_json=?,plan_hash='fixture' WHERE team=? AND id=?",
+		now.UnixNano(), []byte(`{"resolved":{"guards":{"passed":true}}}`), []byte(`{"jobs":[{"id":"job"}]}`), team, run); err != nil {
+		t.Fatal(err)
+	}
+	if err := teststore.SeedNode(s, ctx, store.Node{RunID: run, NodeID: "job", Status: "pending", SpecHash: "fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := teststore.SeedNodeReady(s, ctx, run, "job"); err != nil {
+		t.Fatal(err)
+	}
+	db := teststore.SQL(t, s)
+	left := func(ctx context.Context) time.Duration {
+		t.Helper()
+		var expires int64
+		if err := db.QueryRowContext(ctx, "SELECT lease_expires_at FROM admission_work WHERE team=? AND run_id=? AND node_id=''", team, run).Scan(&expires); err != nil {
+			t.Fatal(err)
+		}
+		return time.Unix(0, expires).Sub(now)
+	}
+	called := false
+	c := &localController{store: s, operator: s.AsOperator(), services: Services{Maintain: func(ctx context.Context) {
+		called = true
+		if remaining := left(ctx); remaining != time.Minute {
+			t.Fatalf("storage maintenance started with %v left, want a fresh minute", remaining)
+		}
+		now = now.Add(45 * time.Second)
+		if remaining := left(ctx); remaining != 15*time.Second {
+			t.Fatalf("storage pass left %v on the reservation", remaining)
+		}
+	}}}
+	for range 2 {
+		if err := c.ownRuns(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now = now.Add(29 * time.Second)
+	if err := c.ownRuns(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if remaining := left(ctx); remaining != 31*time.Second {
+		t.Fatalf("quiet tick left %v, want 31 seconds", remaining)
+	}
+	if err := c.maintainStorage(ctx); err != nil || !called {
+		t.Fatalf("maintenance ran=%t: %v", called, err)
+	}
+}
+
 func TestCompositionUsesOneStoreAndRecoversBeforeReadiness(t *testing.T) {
 	var binding Binding
 	c := openFixture(t, func(_ context.Context, b Binding) (Services, error) {

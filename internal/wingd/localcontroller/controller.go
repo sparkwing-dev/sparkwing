@@ -253,7 +253,9 @@ func (c *localController) maintain(ctx context.Context) error {
 				}
 			}
 			if c.services.Maintain != nil && !time.Now().Before(nextMaintenance) {
-				c.services.Maintain(ctx)
+				if err := c.maintainStorage(ctx); err != nil {
+					return err
+				}
 				nextMaintenance = time.Now().Add(controller.StorageMaintenanceInterval)
 			}
 			if c.services.Retire != nil && !time.Now().Before(nextRetirement) && !c.services.Retire(ctx) {
@@ -261,6 +263,17 @@ func (c *localController) maintain(ctx context.Context) error {
 			}
 		}
 	}
+}
+
+func (c *localController) maintainStorage(ctx context.Context) error {
+	// safety: storage can block on SQLite or walk an entire log tree. Give
+	// reservations a fresh lease before blocking the maintenance loop.
+	c.quiescence = store.ControllerQuiescence{}
+	if err := c.ownRuns(ctx); err != nil {
+		return err
+	}
+	c.services.Maintain(ctx)
+	return nil
 }
 
 func (c *localController) sweep(ctx context.Context) error {
