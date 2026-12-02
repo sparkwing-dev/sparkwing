@@ -36,6 +36,36 @@ type RunView struct {
 	HostIneligible map[string]string
 }
 
+// RunLogView holds only the run completion and ordered log subjects a log page needs.
+type RunLogView struct {
+	Finished bool
+	Subjects []blob.LogSubject
+}
+
+// ReadRunLogView returns this tenant's run completion and log subjects from one snapshot.
+func (t *Tenant) ReadRunLogView(ctx context.Context, runID string, eventsOnly bool) (RunLogView, error) {
+	var view RunLogView
+	tx, err := t.s.beginSnapshotReadTx(ctx)
+	if err != nil {
+		return view, err
+	}
+	defer rollbackOrLog(tx)
+	err = tx.QueryRowContext(ctx, `SELECT finished_at IS NOT NULL FROM runs WHERE team=? AND id=?`, t.team, runID).Scan(&view.Finished)
+	if errors.Is(err, sql.ErrNoRows) {
+		return view, notFound("run", runID)
+	}
+	if err != nil {
+		return view, err
+	}
+	if !eventsOnly {
+		view.Subjects, err = readRunLogSubjectsTx(ctx, tx, t.team, runID)
+		if err != nil {
+			return view, err
+		}
+	}
+	return view, tx.Commit()
+}
+
 // JobResult is a job's persisted masked summary and annotations written outside any step.
 type JobResult struct {
 	JobID       string

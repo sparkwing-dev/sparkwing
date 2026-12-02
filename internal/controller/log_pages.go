@@ -234,12 +234,12 @@ func (s *Server) readLogPage(ctx context.Context, tenant *store.Tenant, reader s
 				return page, err
 			}
 		}
-		view, err := tenant.ReadRunView(ctx, run)
+		view, err := tenant.ReadRunLogView(ctx, run, q.EventsOnly)
 		if err != nil {
 			return page, err
 		}
 		previousComplete := page.Complete
-		page.Complete = view.Snapshot.Run.FinishedAt != nil
+		page.Complete = view.Finished
 		if q.Tree {
 			filter := store.RunFilter{ParentRunID: run, Limit: 100}
 			for {
@@ -264,7 +264,7 @@ func (s *Server) readLogPage(ctx context.Context, tenant *store.Tenant, reader s
 			}
 		}
 		if !q.EventsOnly {
-			for _, subject := range view.Logs {
+			for _, subject := range view.Subjects {
 				if q.Job != "" && (subject.Attempt == nil || subject.Attempt.NodeID != q.Job) {
 					continue
 				}
