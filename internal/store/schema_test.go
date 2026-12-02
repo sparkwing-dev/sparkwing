@@ -52,6 +52,18 @@ func TestSchemaDocumentationNamesBaseline(t *testing.T) {
 	t.Errorf("no migration guide has a \"Recreate the store for schema baseline %d\" or \"Upgrade the store in place to schema baseline %d\" section", want, want)
 }
 
+func TestPostgresBaselineCreatesEverySharedTable(t *testing.T) {
+	shared, _ := store.SchemaTablesForTest()
+	// safety: the queue counts table is installed on SQLite after the baseline, outside the neutral schema.
+	want := slices.DeleteFunc(shared, func(name string) bool { return name == "queue_state_counts" })
+	got := store.PostgresBaselineTablesForTest()
+	slices.Sort(want)
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("PostgreSQL baseline tables differ from the shared schema tables: %s", strings.Join(lineDiff(want, got), "; "))
+	}
+}
+
 // safety: neutral-schema translation must preserve the shared tables, columns,
 // keys, indexes and seed rows across SQLite and PostgreSQL.
 func TestBaselineSchemaIsTheSameOnBothDialects(t *testing.T) {
@@ -66,7 +78,8 @@ func TestBaselineSchemaIsTheSameOnBothDialects(t *testing.T) {
 			t.Errorf("%s records schema version %d, want %d", st.Dialect(), version, store.ExpectedSchemaVersion())
 		}
 	}
-	want, got := sqliteShape(t, lite.DB(), "run_revisions", "node_revisions"), postgresShape(t, pg.DB())
+	_, sqliteOnly := store.SchemaTablesForTest()
+	want, got := sqliteShape(t, lite.DB(), sqliteOnly...), postgresShape(t, pg.DB())
 	want = slices.DeleteFunc(want, func(line string) bool {
 		return strings.HasPrefix(line, "column queue_state_counts.") ||
 			strings.HasPrefix(line, "primary key queue_state_counts(") ||

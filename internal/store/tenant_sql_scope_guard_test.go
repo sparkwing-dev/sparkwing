@@ -68,7 +68,7 @@ var reviewedUnscopedSQL = map[string]string{
 	"(*Operator).launcherPrefixesTx":        "launcher reconciliation discovers every tenant award before validating each exact award",
 	"(*Operator).lockMaintenanceCapacityTx": "the concurrency pass locks capacity entries across tenants before maintaining each tenant key",
 	"(*Operator).retainedStorageTeams":      "storage billing discovers every live tenant holding retained records or blobs",
-	"(*Operator).deleteRetentionRunsTx":     "retention discovers finished runs across tenants before deleting exact tenant run keys",
+	"(*Operator).PendingRetirements":        "the retirement worker resumes every team's marked runs; the run join equates its team to the mark's",
 	"(*Operator).deleteRetentionEffectsTx":  "retention discovers settled effects across tenants before deleting exact tenant effect keys",
 	"(*Operator).SearchTeams":               "the operator console searches every tenant and its owners by deployment search text",
 	"(*Operator).postgresQueueCounts":       "reads the deployment-wide queue metric from the active job snapshot",
@@ -603,7 +603,7 @@ func unscopedSQLQueries(sql string, parents []string, check bool) []string {
 func queryTeamReferences(sql string) []string {
 	var refs []string
 	for _, m := range tableAliasRe.FindAllStringSubmatch(sql, -1) {
-		if m[2] != "" && !slices.Contains([]string{"where", "join", "left", "right", "inner", "on", "set", "order", "group", "union"}, strings.ToLower(m[2])) {
+		if m[2] != "" && !slices.Contains([]string{"where", "join", "left", "right", "inner", "on", "set", "order", "group", "union", "indexed"}, strings.ToLower(m[2])) {
 			refs = append(refs, strings.ToLower(m[2])+".team")
 		} else {
 			refs = append(refs, strings.ToLower(m[1])+".team")

@@ -28,6 +28,8 @@ var routes = []RoutePolicy{
 	route("GET", "/api/v1/runs/grep", OwnerTeam, RetrySafe, member(LogsRead)),
 	route("GET", "/api/v1/runs/{run}", OwnerRun, RetrySafe, member(RunsRead), claim(SourceRead, BindRun, LiveSensitive), claim(TriggerHost, BindRun, LiveSensitive)),
 	route("DELETE", "/api/v1/runs/{run}", OwnerRun, RetrySafe, member(RunsControl)),
+	route("PUT", "/api/v1/runs/{run}/pin", OwnerRun, RetrySafe, member(RunsControl)),
+	route("DELETE", "/api/v1/runs/{run}/pin", OwnerRun, RetrySafe, member(RunsControl)),
 	route("POST", "/api/v1/runs/{run}/cancel", OwnerRun, RetrySafe, member(RunsControl)),
 	route("POST", "/api/v1/runs/{run}/jobs/{job}/cancel", OwnerRun, RetrySafe, member(RunsControl), claim(TriggerHost, BindRunOfTrigger, LiveReporting)),
 	route("GET", "/api/v1/runs/{run}/jobs/{job}/failure", OwnerRun, RetrySafe, claim(DataRead, BindReadSet, LiveSensitive)),

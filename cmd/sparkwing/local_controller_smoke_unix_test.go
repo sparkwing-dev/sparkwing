@@ -85,6 +85,8 @@ var localSmokeSteps = []localSmokeStep{
 	{args: []string{"runs", "artifacts", "--run", "missing"}, want: "not_found"},
 	{args: []string{"runs", "logs", "--run", "missing"}, want: "not_found"},
 	{args: []string{"runs", "cancel", "--run", "missing"}, want: "not_found"},
+	{args: []string{"runs", "pin", "--run", "missing"}, want: "not_found"},
+	{args: []string{"runs", "unpin", "--run", "missing"}, want: "not_found"},
 	{args: []string{"runs", "annotations", "list", "--run", "missing"}, want: "not_found"},
 	{args: []string{"runs", "approvals", "approve", "--run", "missing", "--job", "job"}, want: "not_found"},
 }

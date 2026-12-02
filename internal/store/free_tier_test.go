@@ -88,8 +88,9 @@ func TestExpiryAndDeletionLowerAFreeTeamsEventBytes(t *testing.T) {
 	if err := st.AsOperator().SetStorageSettings(ctx, store.StorageSettings{RunRetentionDays: 30}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.AsOperator().MaintainRetention(ctx, store.RetentionRequest{Limit: 100}); err != nil {
-		t.Fatal(err)
+	store.AddNewerRunOnBranchForTest(t, st, "acme", "old")
+	if runs, err := store.RetireExpiredRunsForTest(t, st); err != nil || runs != 1 {
+		t.Fatalf("retired %d runs, keeping old for %v: %v", runs, store.RunKeepReasonsForTest(t, st, "acme", "old"), err)
 	}
 	if got := standing(t, st, "acme"); got.EventBytes != 200 {
 		t.Fatalf("after expiry = %d, want the two live runs' 200", got.EventBytes)

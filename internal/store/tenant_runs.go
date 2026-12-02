@@ -38,7 +38,7 @@ func (t *Tenant) ListRuns(ctx context.Context, f RunFilter) ([]*Run, error) {
 		return nil, err
 	}
 	where = strings.Replace(where, " WHERE ", " AND ", 1)
-	return t.s.listRuns(ctx, `SELECT `+runListColumns+` FROM runs WHERE team = ?`+where, append([]any{t.team}, args...), f)
+	return t.s.listRuns(ctx, `SELECT `+runListColumns+` FROM runs WHERE team = ?`+notRetiringSQL+where, append([]any{t.team}, args...), f)
 }
 
 // RetryTreeMember is one run of a retry tree, carrying only what orders

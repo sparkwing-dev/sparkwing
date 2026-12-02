@@ -595,6 +595,28 @@ store startup reconciles before serving and preserves audit retention. The tempo
 exception requires the current schema and baseline digest.
 `TestSchema41ScrubsPendingSchema40OIDCAuditInEachDialect` guards reconciliation
 after the argument-format upgrade on both store dialects.
+Run retention marks an expired run only under its row lock and after every keep
+rule holds no longer: the latest finished and successful run of each pipeline and
+branch, pins, claimed work, uploads in progress and live dependents; undelivered
+effects and webhooks do not hold a run past its age, which is whole days. The
+mark is final. A marked run refuses retries, pins, log writes and uploads, reads
+answer that it is being deleted, and its log objects go before their slots, then
+its jobs, events and row, one bounded step per run per pass with failures backed
+off. Owners: `internal/store/run_retirement.go` (`MarkExpiredRuns`, `RetireRun`),
+`internal/store/run_keep.go` (`runKeepReasonsTx`, `lockRunSourcesTx`,
+`refuseRunDeletionTx`, `PinAuthorizedRun`) and `internal/controller/run_retirement.go`
+(`RetireRuns`). Guards: `TestRetentionNeverSelectsAKeptRunInRandomRunGraphs`,
+`TestDeletingTheFloorRunBeforeOrAfterTheMarkNeverLeavesAHollowRun`,
+`TestARetryAndRetentionOrderedEitherWayNeverLoseTheRetrysSource`,
+`TestRetirementFinishesAfterAStopAtEveryStep`,
+`TestRetirementSurvivesACrashBetweenAnObjectDeleteAndItsRecord`,
+`TestAMarkedRunRefusesLogWritesAndIsUnavailableToReaders`,
+`TestAMarkedRunRefusesNewPublishedUploads`,
+`TestUndeliveredEffectsAndWebhooksDoNotHoldAnExpiredRun`,
+`TestAFailingRetirementBacksOffAndLargeRunsTakeTurns`,
+`TestRetirementDeletesSeekByRunInsteadOfWalkingTeamHistory` and
+`TestRetirementMarkingAndDrainingSeekWithoutSorting`.
+
 Linux process inspection treats ENOENT and ESRCH as absent processes. Owners:
 `internal/procgroup/session_linux.go` and
 `internal/wingd/admission_process_liveness_linux.go`. Guards:

@@ -214,6 +214,12 @@
       "baselines": {}
     },
     {
+      "route": "/api/v1/runs/{run}/pin",
+      "kind": "api",
+      "exempt": "PUT and DELETE change a run's retention pin and require the run's creator or a team admin, absent from the local dashboard corpus; a probe must not pin or unpin a person's run. Store tests verify authority, the pin and its refusal of deletion. Authorized latency, cold start and response bytes remain unmeasured.",
+      "baselines": {}
+    },
+    {
       "route": "/api/v1/queue",
       "kind": "api",
       "exempt": "Requires an authorized member and tenant concurrency groups with runner headroom, absent from the local dashboard corpus. A refusal does not measure the read. Authorized latency, cold start and response bytes remain unmeasured.",

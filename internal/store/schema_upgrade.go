@@ -32,6 +32,9 @@ const schema49Digest = "4d232881c3f211d61fa66fcccb232aa57a6503b563c5aff07dc53c8f
 // safety: schema50Digest identifies a shipped schema 50 store; the event counter upgrade runs only from it.
 const schema50Digest = "23db2a5f15a55f79c3431e7642aeddf40e0c3ef2bdbfb4d360b9ad26ab4fb7cd"
 
+// safety: schema51Digest identifies a shipped schema 51 store; the run retirement upgrade runs only from it.
+const schema51Digest = "7026bec654b60746d5356b9025ad1590c5085d97addff79650b902befb04f9e2"
+
 var schemaUpgrades = []schemaUpgrade{
 	{
 		from: 30, release: "v0.69.2", digest: "d0f42d8e52dd4ce999ace44a3767b6302d87e54c3b79dd544dfc5cd1ff8c0cf4",
@@ -129,6 +132,7 @@ var schemaUpgrades = []schemaUpgrade{
  SELECT team,id,event_count,event_bytes FROM runs WHERE event_count<>0 OR event_bytes<>0
  ON CONFLICT(team,run_id) DO NOTHING`,
 	}},
+	{from: 51, release: "schema 51", digest: schema51Digest, statements: retirementSchemaStatements},
 }
 
 // safety: PostgreSQL index builds take SHARE locks on runs, nodes, triggers and eval_units
@@ -143,6 +147,40 @@ var schema49ReaperIndexes = []string{
 	`CREATE INDEX IF NOT EXISTS idx_eval_units_due_lease ON eval_units(lease_expires_at) WHERE status IN ('pending','claimed','running') AND claimed_by IS NOT NULL`,
 	`CREATE INDEX IF NOT EXISTS idx_eval_units_due_expiry ON eval_units(expires_at) WHERE status IN ('pending','claimed','running') AND expires_at IS NOT NULL`,
 	`CREATE INDEX IF NOT EXISTS idx_eval_units_reap_active ON eval_units(team,run_id) WHERE status IN ('pending','claimed','running')`,
+}
+
+// safety: on PostgreSQL each build holds a write-blocking lock on its table until the upgrade commits, and each
+// reads its whole table once: runs, nodes, triggers, source_uploads, blob_records, blob_receipts and cron_fires.
+// That is safe only because the controller opens the store before it serves. The new tables start empty.
+var retirementSchemaStatements = []string{
+	`CREATE TABLE run_retirements (
+    team TEXT NOT NULL REFERENCES teams(name),
+    run_id TEXT NOT NULL,
+    reason TEXT NOT NULL CHECK(reason <> ''),
+    marked_at BIGINT NOT NULL,
+    attempts BIGINT NOT NULL DEFAULT 0 CHECK(attempts >= 0),
+    next_at BIGINT NOT NULL,
+    PRIMARY KEY(team,run_id)
+)`,
+	`CREATE INDEX idx_run_retirements_due ON run_retirements(next_at,team,run_id)`,
+	`CREATE INDEX idx_runs_team_finished ON runs(team,finished_at,id) WHERE finished_at IS NOT NULL`,
+	`CREATE INDEX idx_source_uploads_bound_run ON source_uploads(team,bound_run_id) WHERE bound_run_id IS NOT NULL`,
+	`CREATE INDEX idx_blob_records_run ON blob_records(team,run_id) WHERE run_id IS NOT NULL`,
+	`CREATE INDEX idx_blob_receipts_run ON blob_receipts(team,run_id)`,
+	`CREATE INDEX idx_cron_fires_run ON cron_fires(team,run_id) WHERE run_id IS NOT NULL`,
+	`CREATE INDEX idx_nodes_requirements_ref ON nodes(team,claim_requirements_ref) WHERE claim_requirements_ref IS NOT NULL`,
+	`CREATE INDEX idx_triggers_requirements_ref ON triggers(team,claim_requirements_ref) WHERE claim_requirements_ref IS NOT NULL`,
+	`CREATE TABLE run_pins (
+    team TEXT NOT NULL REFERENCES teams(name),
+    run_id TEXT NOT NULL,
+    pinned_by TEXT NOT NULL,
+    pinned_at BIGINT NOT NULL,
+    PRIMARY KEY(team,run_id),
+    FOREIGN KEY(team,run_id) REFERENCES runs(team,id) ON DELETE CASCADE
+)`,
+	`CREATE INDEX idx_runs_branch_finished ON runs(team,git_branch,finished_at,id) WHERE finished_at IS NOT NULL`,
+	`CREATE INDEX idx_runs_parent ON runs(team,parent_run_id) WHERE parent_run_id IS NOT NULL AND parent_run_id <> ''`,
+	`CREATE INDEX idx_runs_replay_of ON runs(team,replay_of_run_id) WHERE replay_of_run_id <> ''`,
 }
 
 var schema48NewIndexes = []string{

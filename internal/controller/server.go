@@ -461,6 +461,7 @@ func ServeWith(ctx context.Context, s *Server, ln Listeners) error {
 	workers.Go(func() { s.runCreditSampler(ctx, creditSampleInterval) })
 	workers.Go(func() { s.runCronTick(ctx, cronTickOffer) })
 	workers.Go(func() { s.runStorageMaintenance(ctx, StorageMaintenanceInterval) })
+	workers.Go(func() { s.runRunRetirement(ctx, RunRetirementInterval) })
 	workers.Go(func() { s.runBucketCeiling(ctx) })
 	workers.Go(func() { s.runTeamDeletions(ctx, teamDeletionInterval) })
 	workers.Go(func() { s.runBilling(ctx, billingInterval) })

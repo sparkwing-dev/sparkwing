@@ -72,6 +72,10 @@ func (f *teamWriteFake) DeleteAuthorizedRun(_ context.Context, a capability.Auth
 	return f.record(a, a.Target.RunID)
 }
 
+func (f *teamWriteFake) PinAuthorizedRun(_ context.Context, a capability.Authorized, pinned bool) (store.RunPin, error) {
+	return store.RunPin{RunID: a.Target.RunID, Pinned: pinned}, f.record(a, a.Target.RunID)
+}
+
 func (f *teamWriteFake) UnbindAuthorizedGitHubInstallation(_ context.Context, a capability.Authorized, id int64) error {
 	return f.record(a, fmt.Sprint(id))
 }
@@ -112,6 +116,8 @@ func TestTeamWriteHTTPAuthorityProperty(t *testing.T) {
 		{"POST", "/api/v1/team/invitations", `{"email":"friend@example.com","role":"reader"}`, 201},
 		{"DELETE", "/api/v1/team/invitations/invite", "", 204},
 		{"DELETE", "/api/v1/runs/run", "", 204},
+		{"PUT", "/api/v1/runs/run/pin", "", 200},
+		{"DELETE", "/api/v1/runs/run/pin", "", 200},
 		{"DELETE", "/api/v1/team/github-app/installations/17", "", 204},
 		{"DELETE", "/api/v1/team/github-app/triggers?repository_id=23&pipeline=ci", "", 204},
 		{"DELETE", "/api/v1/team/github-app/automation?repository_id=23", "", 204},

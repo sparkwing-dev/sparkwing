@@ -462,7 +462,7 @@ func retryIntakeTx(ctx context.Context, tx *storeTx, team Team, request IntakeRe
 	if mode != "failed" && mode != "all" {
 		return admittedSnapshot{}, authorityError(apierr.BadRequest, "unknown retry mode")
 	}
-	if err := lockStateRunTx(ctx, tx, team, request.Request.Lineage.RetryOf); err != nil {
+	if err := lockRunSourcesTx(ctx, tx, team, request.Request.Lineage.RetryOf); err != nil {
 		return admittedSnapshot{}, err
 	}
 	source, err := readRunTx(ctx, tx, team, request.Request.Lineage.RetryOf)

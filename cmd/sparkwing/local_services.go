@@ -226,6 +226,7 @@ func bindLocalController(ctx context.Context, b localcontroller.Binding) (_ loca
 		Policies: policies,
 		State:    state, HTTP: server.HTTP(), Close: objects.Close,
 		Maintain:      server.MaintainStorage,
+		Retire:        server.RetireRuns,
 		Complete:      server.ReconcileRunEffects,
 		Deliver:       server.DeliverRunEvents,
 		SealPlaintext: server.RunStartupSealing,

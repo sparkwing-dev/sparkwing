@@ -107,6 +107,7 @@ func TestRetentionRemovesOnlyUnreferencedClaimRequirements(t *testing.T) {
 	s, _, now := maintenanceStore(t)
 	maintenanceRun(t, s, "old", 1, runstate.RunFailed)
 	maintenanceRun(t, s, "retained", 2, runstate.RunFailed)
+	addNewerRunOnBranch(t, s, "a", "retained")
 	old := now.Add(-120 * 24 * time.Hour).UnixNano()
 	rewriteSchemaExec(t, s.db, `UPDATE runs SET finished_at=? WHERE id='old'`, old)
 	rewriteSchemaExec(t, s.db, `INSERT INTO settings(key,value) VALUES ('operator.run_retention_days',?)`, []byte(`90`))
@@ -141,15 +142,13 @@ func TestRetentionRemovesOnlyUnreferencedClaimRequirements(t *testing.T) {
 			}
 		}
 	}
-	result, err := s.AsOperator().MaintainRetention(t.Context(), RetentionRequest{Limit: 10})
-	if err != nil || result.Runs != 1 {
-		t.Fatalf("first retention = %+v: %v", result, err)
+	if runs, _, err := retireExpiredRuns(t, s, nil); err != nil || runs != 1 {
+		t.Fatalf("first retention retired %d: %v", runs, err)
 	}
 	check(2)
 	rewriteSchemaExec(t, s.db, `UPDATE runs SET finished_at=? WHERE id='retained'`, old)
-	result, err = s.AsOperator().MaintainRetention(t.Context(), RetentionRequest{Limit: 10})
-	if err != nil || result.Runs != 1 {
-		t.Fatalf("last-reference retention = %+v: %v", result, err)
+	if runs, _, err := retireExpiredRuns(t, s, nil); err != nil || runs != 1 {
+		t.Fatalf("last-reference retention retired %d: %v", runs, err)
 	}
 	check(0)
 	rewriteSchemaCount(t, s.db, "claim_requirements", 1)

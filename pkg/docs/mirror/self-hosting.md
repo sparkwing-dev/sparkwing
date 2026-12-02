@@ -739,10 +739,20 @@ curl -sS -X PUT "$CONTROLLER/api/v1/operator/object-store/settings" \
 ```
 
 Retention windows use whole days. Zero disables expiration for that window. The hourly
-maintenance worker holds a database lease and removes eligible data in bounded
-batches. Run retention removes operational children with the run and preserves
-each pipeline's newest successful run and outputs. Financial rows and recorded
-usage survive run deletion. Metrics expire under their independent window.
+maintenance worker removes expired metrics, records and credentials in bounded batches.
+Runs have their own worker: it marks runs that finished longer ago than
+`run_retention_days`, then deletes each one's log objects and rows in short
+transactions, teams taking turns, and starts the next pass at once while a
+backlog remains. A restarted controller finishes the runs an earlier one marked,
+and the controller log names the runs each pass marks and why.
+
+Run retention keeps, whatever their age: the last finished run and the latest
+successful run of each pipeline and branch, runs pinned with
+`sparkwing runs pin --run RUN_ID`, runs with claimed work or uploads in progress, any run a live run retries
+or replays at any depth, and finished child runs of a live parent. A run being
+deleted can no longer be retried.
+Financial rows and recorded usage survive run deletion. Metrics expire under
+their independent window.
 
 `database_alarm_bytes` sets a warning threshold. Passing it logs a warning and
 sets `database.alarm` on `GET /api/v1/operator/health`. Sizes and table names appear only

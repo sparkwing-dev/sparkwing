@@ -93,19 +93,20 @@ func TestStoreDataStoragePolicyUsesLeasedRetention(t *testing.T) {
 	s.clock = func() time.Time { return now }
 	finished := now.Add(-10 * 24 * time.Hour)
 	rewriteSchemaExec(t, s.db, "UPDATE runs SET status='failed',finished_at=? WHERE team='a' AND id='run'", finished.UnixNano())
+	rewriteSchemaExec(t, s.db, "UPDATE nodes SET status='pending',claimed_by=NULL,capability_prefix='',lease_expires_at=NULL WHERE team='a' AND run_id='run'")
+	rewriteSchemaExec(t, s.db, "UPDATE log_slots SET created_at=? WHERE team='a' AND run_id='run'", finished.UnixNano())
+	addNewerRunOnBranch(t, s, "a", "run")
 	o := s.AsOperator()
 	if err := o.SetStorageSettings(t.Context(), StorageSettings{RunRetentionDays: 11}); err != nil {
 		t.Fatal(err)
 	}
-	retained, err := o.MaintainRetention(t.Context(), RetentionRequest{Limit: 10})
-	if err != nil || retained.Runs != 0 {
-		t.Fatalf("early retention=%+v: %v", retained, err)
+	if runs, _, err := retireExpiredRuns(t, s, nil); err != nil || runs != 0 {
+		t.Fatalf("early retention retired %d: %v", runs, err)
 	}
 	if err := o.SetStorageSettings(t.Context(), StorageSettings{RunRetentionDays: 9}); err != nil {
 		t.Fatal(err)
 	}
-	retained, err = o.MaintainRetention(t.Context(), RetentionRequest{Limit: 10})
-	if err != nil || retained.Runs != 1 {
-		t.Fatalf("expired retention=%+v: %v", retained, err)
+	if runs, _, err := retireExpiredRuns(t, s, nil); err != nil || runs != 1 {
+		t.Fatalf("expired retention retired %d, keeping run for %v: %v", runs, RunKeepReasonsForTest(t, s, "a", "run"), err)
 	}
 }

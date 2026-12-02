@@ -20,6 +20,8 @@ Inspect past runs, read logs and artifacts, or cancel and retry work. Use a run 
 - `list` -- List recent pipeline runs
 - `logs` -- Print a run's logs
 - `prune` -- Delete finished runs older than a threshold, or by id
+- `pin` -- Keep runs from retention until they are unpinned
+- `unpin` -- Return pinned runs to the retention rules
 - `retry` -- Trigger fresh runs copying pipeline + args from old ones
 - `stats` -- Report run counts, success rate, and duration percentiles
 - `timing` -- Split recent runs' time into waiting, setup and running per job
@@ -394,6 +396,34 @@ sparkwing runs logs --run RUN_ID
 sparkwing runs logs --run RUN_ID --job build --follow
 ```
 
+## `sparkwing runs pin`
+
+Keep runs from retention until they are unpinned
+
+Keep a run whatever its age or the retention limits, for example a release you may need to inspect later.
+
+A pinned run is kept by retention whatever its age or the limits, and deleting it is refused until it is unpinned. Its logs and outputs still expire on their own schedule.
+
+The run's creator or a team admin may pin it. Repeat --run or use --run - for IDs on stdin. JSON emits the pin or a structured failure per run. Plain emits pinned run IDs.
+
+### Flags
+
+| Flag | Description |
+|---|---|
+| `-o, --output FORMAT` | Pretty on a terminal; JSON when piped; explicit format wins. Values: pretty, json, plain. |
+| `-C, --checkout PATH` | Resolve the project from this local checkout path. |
+| `-h, --help` | Show command help without executing. |
+| `--help-all` | Include uncommon flags in command help. |
+| `--run RUN_ID` | Run ID or per-team run number. Repeatable; comma-separated values are accepted. (required) |
+| `--profile NAME` | Controller connection profile from your config. Without it, or with --profile=, the command uses the local controller. |
+
+### Examples
+
+```sh
+# Keep a run from retention
+sparkwing runs pin --run RUN_ID
+```
+
 ## `sparkwing runs prune`
 
 Delete finished runs older than a threshold, or by id
@@ -402,7 +432,7 @@ Remove old run history, locally or on a controller with --profile. Use --dry-run
 
 Select --run, including --run - for IDs on stdin, or --older-than. Age selection reads every page and includes only terminal runs started before the cutoff. A failed selection deletes nothing.
 
---dry-run prints the selected IDs without deleting. The controller enforces retention pins. JSON reports the selected run and any structured failure. Plain emits acknowledged run IDs.
+--dry-run prints the selected IDs without deleting. Prune deletes exactly the runs named or selected, including the latest runs of a branch that automatic retention keeps; the controller refuses a pinned run, a run a live run still reads from and a run with uploads in progress, each with the reason. JSON reports the selected run and any structured failure. Plain emits acknowledged run IDs.
 
 ### Flags
 
@@ -558,4 +588,30 @@ Text prints run-level and per-job P50 and P90, the five longest waits, and faile
 ```sh
 # Compare recent build timings
 sparkwing runs timing --pipeline build
+```
+
+## `sparkwing runs unpin`
+
+Return pinned runs to the retention rules
+
+Let retention delete a run you pinned once it is past the retention limits.
+
+Unpinning returns a run to the retention rules. The run's creator or a team admin may unpin it. Repeat --run or use --run - for IDs on stdin. JSON emits the pin or a structured failure per run. Plain emits unpinned run IDs.
+
+### Flags
+
+| Flag | Description |
+|---|---|
+| `-o, --output FORMAT` | Pretty on a terminal; JSON when piped; explicit format wins. Values: pretty, json, plain. |
+| `-C, --checkout PATH` | Resolve the project from this local checkout path. |
+| `-h, --help` | Show command help without executing. |
+| `--help-all` | Include uncommon flags in command help. |
+| `--run RUN_ID` | Run ID or per-team run number. Repeatable; comma-separated values are accepted. (required) |
+| `--profile NAME` | Controller connection profile from your config. Without it, or with --profile=, the command uses the local controller. |
+
+### Examples
+
+```sh
+# Let retention delete a run again
+sparkwing runs unpin --run RUN_ID
 ```

@@ -77,3 +77,36 @@ func TestTenantListPipelines_OneTeamsPipelinesNewestFirst(t *testing.T) {
 }
 
 func ptrTime(t time.Time) *time.Time { return &t }
+
+// A pipeline's latest run is the newest one retention is not deleting.
+func TestTenantListPipelines_LatestRunSkipsARunBeingDeleted(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	alpha := teamHandle(t, s, "alpha")
+	base := time.Now().Add(-time.Hour).Truncate(time.Second)
+	for _, r := range []store.Run{
+		{RunSummary: runstate.RunSummary{ID: "run-build-1", Pipeline: "build", Status: "success", StartedAt: base, FinishedAt: ptrTime(base.Add(time.Minute))}},
+		{RunSummary: runstate.RunSummary{ID: "run-build-2", Pipeline: "build", Status: "failed", StartedAt: base.Add(10 * time.Minute), FinishedAt: ptrTime(base.Add(11 * time.Minute))}},
+	} {
+		if err := alpha.TestOnlySeedRun(ctx, r); err != nil {
+			t.Fatalf("CreateRun %s: %v", r.ID, err)
+		}
+	}
+	latest := func() string {
+		t.Helper()
+		got, err := alpha.ListPipelines(ctx, 200)
+		if err != nil || len(got) != 1 {
+			t.Fatalf("ListPipelines = %+v: %v", got, err)
+		}
+		return got[0].LastRunID
+	}
+	if id := latest(); id != "run-build-2" {
+		t.Fatalf("latest build run = %q before the mark, want run-build-2", id)
+	}
+	if _, err := s.DB().Exec(storetest.Rebind(s, `INSERT INTO run_retirements(team,run_id,reason,marked_at,next_at) VALUES (?,'run-build-2','max_age_days',1,1)`), string(alpha.Team())); err != nil {
+		t.Fatal(err)
+	}
+	if id := latest(); id != "run-build-1" {
+		t.Fatalf("latest build run = %q while run-build-2 is being deleted, want run-build-1", id)
+	}
+}

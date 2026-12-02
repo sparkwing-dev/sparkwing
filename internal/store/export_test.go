@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -156,10 +157,54 @@ const (
 // safety: the stale-column comment marks the runs columns the schema 51 upgrade copies into run_event_counters.
 const staleRunEventColumnsComment = "    -- Stale since schema 51: these feed only the upgrade into run_event_counters and must not be read.\n"
 
+// safety: retirementSchemaDDL is the DDL the run retirement upgrade appends: marks, pins and the indexes retirement
+// reads.
+const retirementSchemaDDL = "CREATE TABLE run_retirements (\n" +
+	"    team TEXT NOT NULL REFERENCES teams(name),\n" +
+	"    run_id TEXT NOT NULL,\n" +
+	"    reason TEXT NOT NULL CHECK(reason <> ''),\n" +
+	"    marked_at BIGINT NOT NULL,\n" +
+	"    attempts BIGINT NOT NULL DEFAULT 0 CHECK(attempts >= 0),\n" +
+	"    next_at BIGINT NOT NULL,\n" +
+	"    PRIMARY KEY(team,run_id)\n" +
+	");\n" +
+	"CREATE INDEX idx_run_retirements_due ON run_retirements(next_at,team,run_id);\n" +
+	"CREATE INDEX idx_runs_team_finished ON runs(team,finished_at,id) WHERE finished_at IS NOT NULL;\n" +
+	"CREATE INDEX idx_source_uploads_bound_run ON source_uploads(team,bound_run_id) WHERE bound_run_id IS NOT NULL;\n" +
+	"CREATE INDEX idx_blob_records_run ON blob_records(team,run_id) WHERE run_id IS NOT NULL;\n" +
+	"CREATE INDEX idx_blob_receipts_run ON blob_receipts(team,run_id);\n" +
+	"CREATE INDEX idx_cron_fires_run ON cron_fires(team,run_id) WHERE run_id IS NOT NULL;\n" +
+	"CREATE INDEX idx_nodes_requirements_ref ON nodes(team,claim_requirements_ref) WHERE claim_requirements_ref IS NOT NULL;\n" +
+	"CREATE INDEX idx_triggers_requirements_ref ON triggers(team,claim_requirements_ref) WHERE claim_requirements_ref IS NOT NULL;\n" +
+	"CREATE TABLE run_pins (\n" +
+	"    team TEXT NOT NULL REFERENCES teams(name),\n" +
+	"    run_id TEXT NOT NULL,\n" +
+	"    pinned_by TEXT NOT NULL,\n" +
+	"    pinned_at BIGINT NOT NULL,\n" +
+	"    PRIMARY KEY(team,run_id),\n" +
+	"    FOREIGN KEY(team,run_id) REFERENCES runs(team,id) ON DELETE CASCADE\n" +
+	");\n" +
+	"CREATE INDEX idx_runs_branch_finished ON runs(team,git_branch,finished_at,id) WHERE finished_at IS NOT NULL;\n" +
+	"CREATE INDEX idx_runs_parent ON runs(team,parent_run_id) WHERE parent_run_id IS NOT NULL AND parent_run_id <> '';\n" +
+	"CREATE INDEX idx_runs_replay_of ON runs(team,replay_of_run_id) WHERE replay_of_run_id <> '';\n"
+
+// safety: the digest proves the fixture is the shipped schema 51 DDL, without retirement marks, pins and their indexes.
+func schema51NeutralForTest(t testing.TB) string {
+	t.Helper()
+	if !strings.Contains(schemaNeutral, retirementSchemaDDL) {
+		t.Fatal("schema lacks the run retirement DDL")
+	}
+	neutral := strings.Replace(schemaNeutral, retirementSchemaDDL, "", 1)
+	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(neutral))); got != schema51Digest {
+		t.Fatalf("schema 51 fixture digest %s", got)
+	}
+	return neutral
+}
+
 // safety: the digest proves the fixture is the shipped schema 50 DDL, which lacks the narrow event counter table.
 func schema50NeutralForTest(t testing.TB) string {
 	t.Helper()
-	neutral := strings.Replace(schemaNeutral, runEventCountersTable+";\n\n", "", 1)
+	neutral := strings.Replace(schema51NeutralForTest(t), runEventCountersTable+";\n\n", "", 1)
 	neutral = strings.Replace(neutral, staleRunEventColumnsComment, "", 1)
 	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(neutral))); got != schema50Digest {
 		t.Fatalf("schema 50 fixture digest %s", got)
@@ -236,10 +281,11 @@ func schema46NeutralForTest(t testing.TB) string {
 // live run and run-list filter indexes.
 func schema45NeutralForTest(t testing.TB) string {
 	t.Helper()
-	if !strings.Contains(schemaNeutral, schema46RunIndexes) {
+	neutral := schema46NeutralForTest(t)
+	if !strings.Contains(neutral, schema46RunIndexes) {
 		t.Fatal("schema lacks the schema 46 run indexes")
 	}
-	neutral := strings.Replace(schema46NeutralForTest(t), schema46RunIndexes, schema45LiveChildIndex, 1)
+	neutral = strings.Replace(neutral, schema46RunIndexes, schema45LiveChildIndex, 1)
 	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(neutral))); got != "025d47af18db1982cc04438f2da81cfcf08d1c1a63f4e6aeb78de11f352a485e" {
 		t.Fatalf("schema 45 fixture digest %s", got)
 	}
@@ -327,9 +373,43 @@ func SeedInvitationEmailsForTest(t testing.TB, st *Store, accountID string, n in
 	}
 }
 
+// RewindToSchema51ForTest returns a store to the schema 51 tables, before retirement marks, pins and their indexes.
+func RewindToSchema51ForTest(t testing.TB, st *Store) {
+	t.Helper()
+	for _, statement := range []string{
+		`DROP INDEX idx_runs_replay_of`,
+		`DROP INDEX idx_runs_parent`,
+		`DROP INDEX idx_runs_branch_finished`,
+		`DROP TABLE run_pins`,
+		`DROP INDEX idx_triggers_requirements_ref`,
+		`DROP INDEX idx_nodes_requirements_ref`,
+		`DROP INDEX idx_cron_fires_run`,
+		`DROP INDEX idx_blob_receipts_run`,
+		`DROP INDEX idx_blob_records_run`,
+		`DROP INDEX idx_source_uploads_bound_run`,
+		`DROP INDEX idx_runs_team_finished`,
+		`DROP INDEX idx_run_retirements_due`,
+		`DROP TABLE run_retirements`,
+	} {
+		if _, err := st.DB().ExecContext(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// RewindToSchema50ForTest returns a store to the schema 50 tables: schema 51 without the narrow event counter table.
+func RewindToSchema50ForTest(t testing.TB, st *Store) {
+	t.Helper()
+	RewindToSchema51ForTest(t, st)
+	if _, err := st.DB().ExecContext(t.Context(), "DROP TABLE run_event_counters"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // RewindToSchema49ForTest removes the SQLite owner revision tables, indexes and triggers.
 func RewindToSchema49ForTest(t testing.TB, st *Store) {
 	t.Helper()
+	RewindToSchema50ForTest(t, st)
 	schema49NeutralForTest(t)
 	if st.dialect != DialectSQLite {
 		return
@@ -352,11 +432,32 @@ func RewindToSchema49ForTest(t testing.TB, st *Store) {
 	}
 }
 
-// RewindToSchema47ForTest returns a store to the schema 47 indexes: without the schema 48 claim context and run-list
-// indexes, and with the older pipeline and branch list indexes.
-func RewindToSchema47ForTest(t testing.TB, st *Store) {
+// SchemaTablesForTest returns the persisted table names, split by whether PostgreSQL stores them too.
+func SchemaTablesForTest() (shared, sqliteOnly []string) {
+	for _, table := range schemaTables {
+		if table.SQLiteOnly {
+			sqliteOnly = append(sqliteOnly, table.Name)
+		} else {
+			shared = append(shared, table.Name)
+		}
+	}
+	return shared, sqliteOnly
+}
+
+// PostgresBaselineTablesForTest returns the tables the PostgreSQL baseline schema creates.
+func PostgresBaselineTablesForTest() []string {
+	var tables []string
+	for _, match := range regexp.MustCompile(`(?m)^CREATE TABLE (\w+)`).FindAllStringSubmatch(schemaForDialect(schemaNeutral, DialectPostgres), -1) {
+		tables = append(tables, match[1])
+	}
+	return tables
+}
+
+// RewindToSchema48ForTest returns a store to schema 48: without the schema 49 reaper indexes and, on SQLite, the
+// queue counters.
+func RewindToSchema48ForTest(t testing.TB, st *Store) {
 	t.Helper()
-	schema47NeutralForTest(t)
+	schema48NeutralForTest(t)
 	RewindToSchema49ForTest(t, st)
 	var statements []string
 	if st.dialect == DialectSQLite {
@@ -369,6 +470,20 @@ func RewindToSchema47ForTest(t testing.TB, st *Store) {
 	for _, ddl := range schema49ReaperIndexes {
 		statements = append(statements, "DROP INDEX "+strings.Fields(ddl)[5])
 	}
+	for _, statement := range statements {
+		if _, err := st.DB().ExecContext(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// RewindToSchema47ForTest returns a store to the schema 47 indexes: without the schema 48 claim context and run-list
+// indexes, and with the older pipeline and branch list indexes.
+func RewindToSchema47ForTest(t testing.TB, st *Store) {
+	t.Helper()
+	schema47NeutralForTest(t)
+	RewindToSchema48ForTest(t, st)
+	var statements []string
 	for _, ddl := range schema48NewIndexes {
 		statements = append(statements, "DROP INDEX "+strings.Fields(ddl)[2])
 	}
@@ -664,14 +779,44 @@ func RunPageIDQueryForTest(s *Store, q RunPageQuery) string {
 	return runPageIDQuery(s.dialect, q, where)
 }
 
-// RewindEventCountersForTest restores the schema before the narrow counter table.
-func RewindEventCountersForTest(t testing.TB, st *Store) {
+// AddNewerRunOnBranchForTest stores a run finished now beside id on its pipeline and branch, so id falls outside
+// the keep floor.
+func AddNewerRunOnBranchForTest(t *testing.T, s *Store, team Team, id string) {
 	t.Helper()
-	schema50NeutralForTest(t)
-	if _, err := st.db.ExecContext(t.Context(), "DROP TABLE run_event_counters"); err != nil {
+	addNewerRunOnBranch(t, s, team, id)
+}
+
+// RetireExpiredRunsForTest marks every expired run and drives each to deletion, returning how many runs went.
+func RetireExpiredRunsForTest(t *testing.T, s *Store) (int, error) {
+	t.Helper()
+	runs, _, err := retireExpiredRuns(t, s, nil)
+	return runs, err
+}
+
+// RunKeepReasonsForTest lists why retention keeps a run.
+func RunKeepReasonsForTest(t testing.TB, s *Store, team Team, id string) []string {
+	t.Helper()
+	var reasons []string
+	if err := s.inTx(t.Context(), func(tx *storeTx) error {
+		var err error
+		reasons, err = runKeepReasonsTx(t.Context(), tx, team, id, tx.now(t.Context()))
+		return err
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.db.ExecContext(t.Context(), rewritePh(st.dialect, "UPDATE sparkwing_schema_version SET version=?,baseline_digest=?"), expectedSchemaVersion-1, schema50Digest); err != nil {
+	return reasons
+}
+
+// SchemaDigestForTest returns the baseline digest of a shipped schema version this binary upgrades from.
+func SchemaDigestForTest(version int) string {
+	return map[int]string{46: schema46Digest, 47: schema47Digest, 48: schema48Digest, 49: schema49Digest, 50: schema50Digest, 51: schema51Digest}[version]
+}
+
+// RewindEventCountersForTest returns a store to schema 50: without retirement and the narrow counter table.
+func RewindEventCountersForTest(t testing.TB, st *Store) {
+	t.Helper()
+	RewindToSchema50ForTest(t, st)
+	if _, err := st.db.ExecContext(t.Context(), rewritePh(st.dialect, "UPDATE sparkwing_schema_version SET version=?,baseline_digest=?"), 50, schema50Digest); err != nil {
 		t.Fatal(err)
 	}
 }

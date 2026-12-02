@@ -228,6 +228,22 @@ func (s *Server) handleDeleteRun(w http.ResponseWriter, r *http.Request, a capab
 	return nil
 }
 
+// safety: handlePinRun pins or unpins a run and answers with its pin.
+func (s *Server) handlePinRun(pinned bool) func(http.ResponseWriter, *http.Request, capability.Authorized) error {
+	return func(w http.ResponseWriter, r *http.Request, a capability.Authorized) error {
+		writer, err := s.teamWriter(r, a)
+		if err != nil {
+			return err
+		}
+		pin, err := writer.PinAuthorizedRun(r.Context(), a, pinned)
+		if err != nil {
+			return engineLookupError(err)
+		}
+		writeJSON(w, http.StatusOK, controllerwire.RunPin{RunID: pin.RunID, Pinned: pin.Pinned, PinnedBy: pin.PinnedBy, PinnedAt: pin.PinnedAt})
+		return nil
+	}
+}
+
 // safety: a laptop dashboard's node logs live in the run's directory on its own disk; os.Root keeps a planted
 // symlink from turning the removal into one outside the runs tree.
 func removeLocalRunDir(runsDir, runID string) error {

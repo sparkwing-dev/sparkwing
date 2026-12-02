@@ -249,3 +249,26 @@ func TestProvenRunAtCommitNeedsEveryJobThatRanOnATrustedHost(t *testing.T) {
 		})
 	}
 }
+
+func TestLatestRunLookupsPassOverARunRetentionIsDeleting(t *testing.T) {
+	st := storetest.Open(t)
+	tenant := provenTenant(t, st, "a")
+	now := time.Unix(1700000000, 0)
+	seedProven(t, tenant, "candidate", "gate", provenSeed{repo: provenRepo, sha: provenSHA, proof: appProof(1, provenSHA, false)}, now.Add(-time.Minute))
+	seedProven(t, tenant, "reader", "main-ci", provenSeed{repo: provenRepo, sha: provenSHA, proof: appProof(1, provenSHA, true)}, now)
+	if got, err := tenant.GetLatestProvenRunAtCommit(t.Context(), "gate", provenJob, "reader", []string{"success"}, 0); err != nil || got.ID != "candidate" {
+		t.Fatalf("proven lookup before the mark = %+v %v", got, err)
+	}
+	if got, err := tenant.GetLatestRun(t.Context(), "gate", []string{"success"}, 0, true, "reader"); err != nil || got.ID != "candidate" {
+		t.Fatalf("latest lookup before the mark = %+v %v", got, err)
+	}
+	if _, err := st.DB().Exec(storetest.Rebind(st, `INSERT INTO run_retirements(team,run_id,reason,marked_at,next_at) VALUES ('a','candidate','max_age_days',1,1)`)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := tenant.GetLatestProvenRunAtCommit(t.Context(), "gate", provenJob, "reader", []string{"success"}, 0); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("proven lookup found %+v %v, want none while retention deletes the only candidate", got, err)
+	}
+	if got, err := tenant.GetLatestRun(t.Context(), "gate", []string{"success"}, 0, true, "reader"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("latest lookup found %+v %v, want none while retention deletes the only candidate", got, err)
+	}
+}

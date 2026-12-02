@@ -14,9 +14,13 @@ func (t *Tenant) ResolveRunID(ctx context.Context, selector string) (string, err
 		column, value = "number", number
 	}
 	var id string
-	err := t.s.queryRow(ctx, "SELECT id FROM runs WHERE team=? AND "+column+"=?", t.team, value).Scan(&id)
+	var retiring bool
+	err := t.s.queryRow(ctx, "SELECT r.id,EXISTS (SELECT 1 FROM run_retirements m WHERE m.team = r.team AND m.run_id = r.id) FROM runs r WHERE r.team=? AND r."+column+"=?", t.team, value).Scan(&id, &retiring)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", notFound("run", selector)
+	}
+	if err == nil && retiring {
+		return "", retiringRunNotFound(id)
 	}
 	return id, err
 }

@@ -2053,6 +2053,34 @@ CREATE INDEX idx_eval_units_due_lease ON eval_units(lease_expires_at) WHERE stat
 CREATE INDEX idx_eval_units_due_expiry ON eval_units(expires_at) WHERE status IN ('pending','claimed','running') AND expires_at IS NOT NULL;
 CREATE INDEX idx_eval_units_reap_active ON eval_units(team,run_id) WHERE status IN ('pending','claimed','running');
 
+CREATE TABLE run_retirements (
+    team TEXT NOT NULL REFERENCES teams(name),
+    run_id TEXT NOT NULL,
+    reason TEXT NOT NULL CHECK(reason <> ''),
+    marked_at BIGINT NOT NULL,
+    attempts BIGINT NOT NULL DEFAULT 0 CHECK(attempts >= 0),
+    next_at BIGINT NOT NULL,
+    PRIMARY KEY(team,run_id)
+);
+CREATE INDEX idx_run_retirements_due ON run_retirements(next_at,team,run_id);
+CREATE INDEX idx_runs_team_finished ON runs(team,finished_at,id) WHERE finished_at IS NOT NULL;
+CREATE INDEX idx_source_uploads_bound_run ON source_uploads(team,bound_run_id) WHERE bound_run_id IS NOT NULL;
+CREATE INDEX idx_blob_records_run ON blob_records(team,run_id) WHERE run_id IS NOT NULL;
+CREATE INDEX idx_blob_receipts_run ON blob_receipts(team,run_id);
+CREATE INDEX idx_cron_fires_run ON cron_fires(team,run_id) WHERE run_id IS NOT NULL;
+CREATE INDEX idx_nodes_requirements_ref ON nodes(team,claim_requirements_ref) WHERE claim_requirements_ref IS NOT NULL;
+CREATE INDEX idx_triggers_requirements_ref ON triggers(team,claim_requirements_ref) WHERE claim_requirements_ref IS NOT NULL;
+CREATE TABLE run_pins (
+    team TEXT NOT NULL REFERENCES teams(name),
+    run_id TEXT NOT NULL,
+    pinned_by TEXT NOT NULL,
+    pinned_at BIGINT NOT NULL,
+    PRIMARY KEY(team,run_id),
+    FOREIGN KEY(team,run_id) REFERENCES runs(team,id) ON DELETE CASCADE
+);
+CREATE INDEX idx_runs_branch_finished ON runs(team,git_branch,finished_at,id) WHERE finished_at IS NOT NULL;
+CREATE INDEX idx_runs_parent ON runs(team,parent_run_id) WHERE parent_run_id IS NOT NULL AND parent_run_id <> '';
+CREATE INDEX idx_runs_replay_of ON runs(team,replay_of_run_id) WHERE replay_of_run_id <> '';
 -- SQLite-only owner revisions
 CREATE TABLE run_revisions (
     team TEXT NOT NULL REFERENCES teams(name),

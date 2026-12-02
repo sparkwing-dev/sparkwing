@@ -49,6 +49,12 @@ func TestAuthorizedRunDeletionPreservesBillingAndAllowsCleanupReplay(t *testing.
 			if _, err := tenant.FinishRunAndUnit(t.Context(), finish); err != nil {
 				t.Fatal(err)
 			}
+			// safety: a plain finished run's effects are still queued, and nothing delivers metrics or parent notices;
+			// a person may still delete it at once.
+			var pending int
+			if err := s.DB().QueryRow(`SELECT COUNT(*) FROM run_effects WHERE team=? AND run_id=? AND delivered_rev<desired_rev AND effect IN ('metrics','notify_parent','github_check')`, tenant.Team(), string(finish.Transition.RunID)).Scan(&pending); err != nil || pending != 3 {
+				t.Fatalf("undelivered effects after finish = %d: %v", pending, err)
+			}
 			if _, err := tenant.RecordCreditGrant(t.Context(), store.CreditGrantRequest{Kind: store.CreditGrantFree, AmountMicro: 100, Reference: "deletion-fixture", CreatedBy: "operator"}); err != nil {
 				t.Fatal(err)
 			}
@@ -113,6 +119,17 @@ func TestAuthorizedRunDeletionPreservesBillingAndAllowsCleanupReplay(t *testing.
 				if _, err := s.DB().Exec(`UPDATE memberships SET role='editor' WHERE team=? AND account_id=?`, tenant.Team(), p.Capability.Subject.ID); err != nil {
 					t.Fatal(err)
 				}
+			}
+			// safety: a pin keeps the run until whoever may delete it unpins it.
+			if pin, err := tenant.PinAuthorizedRun(t.Context(), a, true); err != nil || !pin.Pinned || pin.RunID != row.ID {
+				t.Fatalf("pin = %+v: %v", pin, err)
+			}
+			var pinned *apierr.Error
+			if err := tenant.DeleteAuthorizedRun(t.Context(), a, nil); !errors.As(err, &pinned) || pinned.Code != apierr.Conflict || !strings.Contains(pinned.Message, "sparkwing runs unpin --run "+row.ID) {
+				t.Fatalf("deleting a pinned run = %v; want a conflict naming unpin", err)
+			}
+			if pin, err := tenant.PinAuthorizedRun(t.Context(), a, false); err != nil || pin.Pinned {
+				t.Fatalf("unpin = %+v: %v", pin, err)
 			}
 			// Log objects go before the records: a failed delete keeps the run and its counted log slot.
 			if _, err := s.DB().Exec(`INSERT INTO log_streams(team,run_id,id,subject_kind,generation,unit_kind,prefix,retention_class,created_at,updated_at) VALUES (?,?,'stream','owner_unit',1,'plan','stream','r30',1,1)`, tenant.Team(), row.ID); err != nil {

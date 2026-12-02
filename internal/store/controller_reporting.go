@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
@@ -40,8 +41,15 @@ func (t *Tenant) prepareLogWriteTx(ctx context.Context, tx *storeTx, subject blo
 	if err := checkLogWriterTx(ctx, tx, t.team, subject, actor, false); err != nil {
 		return "", err
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT log_retention_class FROM runs WHERE team=? AND id=?`, t.team, subject.RunID).Scan(&class); err != nil {
+	var finished sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT log_retention_class,finished_at FROM runs WHERE team=? AND id=?`, t.team, subject.RunID).Scan(&class, &finished); err != nil {
 		return "", err
+	}
+	// safety: only a finished run can be marked, so a live run's writes pay nothing for this check.
+	if finished.Valid {
+		if err := refuseRetiringRunTx(ctx, tx, t.team, subject.RunID); err != nil {
+			return "", err
+		}
 	}
 	if _, ok := blob.LogClassDays(class); !ok {
 		return "", authorityError(hosterr.Unavailable, "invalid persisted log retention")

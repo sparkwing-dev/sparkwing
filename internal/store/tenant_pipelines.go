@@ -59,7 +59,7 @@ func (t *Tenant) ListPipelines(ctx context.Context, limit int) ([]PipelineSummar
 // a pipeline in the merged top limit is in the top limit of the source that
 // gave it its newest time.
 func (t *Tenant) latestRunPerPipeline(ctx context.Context, limit int, byName map[string]*PipelineSummary) (err error) {
-	query := latestRunQuery(`SELECT team,id FROM runs WHERE team=? AND started_at IS NOT NULL`, latestPipelineObservations)
+	query := latestRunQuery(`SELECT team,id FROM runs WHERE team=? AND started_at IS NOT NULL`+notRetiringSQL, latestPipelineObservations)
 	rows, err := t.s.query(ctx, `WITH latest AS (`+query+` LIMIT ?)
         SELECT r.pipeline,r.id,r.status,COALESCE(r.started_at,r.created_at),r.finished_at
         FROM latest JOIN runs r ON r.team=latest.team AND r.id=latest.id WHERE r.team=?

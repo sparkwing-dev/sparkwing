@@ -108,6 +108,7 @@ type Store struct {
 	githubCheckMu      sync.Mutex
 	commits            commitSignal
 	runSignals         runSignals
+	retirement         retirementRotation
 }
 
 // Dialect reports the SQL dialect this Store was opened against.
@@ -1415,7 +1416,7 @@ func scanApproval(rs rowScanner) (*Approval, error) {
 var schemaNeutral string
 
 // safety: fresh stores get this baseline whole; an older store upgrades only through schemaUpgrades.
-const expectedSchemaVersion = 51
+const expectedSchemaVersion = 52
 
 // ExpectedSchemaVersion returns the schema version this binary
 // understands. Useful for diagnostics, version-mismatch reporting,

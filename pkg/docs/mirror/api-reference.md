@@ -37,6 +37,8 @@ The owner names the server lookup. Bindings and current authority constrain ever
 | `GET` | `/api/v1/runs/grep` | `controller` | `team` | `capability` | `safe` | `unbound_member_or_local` / `logs.read` / `none` / `credential` |
 | `GET` | `/api/v1/runs/{run}` | `controller` | `run` | `capability` | `safe` | `unbound_member_or_local` / `runs.read` / `none` / `credential`<br>`awarded_or_delegated_claim` / `source.read` / `run` / `sensitive`<br>`awarded_or_delegated_claim` / `trigger.host` / `run` / `sensitive` |
 | `DELETE` | `/api/v1/runs/{run}` | `controller` | `run` | `capability` | `safe` | `unbound_member_or_local` / `runs.control` / `none` / `credential` |
+| `PUT` | `/api/v1/runs/{run}/pin` | `controller` | `run` | `capability` | `safe` | `unbound_member_or_local` / `runs.control` / `none` / `credential` |
+| `DELETE` | `/api/v1/runs/{run}/pin` | `controller` | `run` | `capability` | `safe` | `unbound_member_or_local` / `runs.control` / `none` / `credential` |
 | `POST` | `/api/v1/runs/{run}/cancel` | `controller` | `run` | `capability` | `safe` | `unbound_member_or_local` / `runs.control` / `none` / `credential` |
 | `POST` | `/api/v1/runs/{run}/jobs/{job}/cancel` | `controller` | `run` | `capability` | `safe` | `unbound_member_or_local` / `runs.control` / `none` / `credential`<br>`awarded_or_delegated_claim` / `trigger.host` / `runOfTrigger` / `reporting` |
 | `GET` | `/api/v1/runs/{run}/jobs/{job}/failure` | `controller` | `run` | `capability` | `safe` | `awarded_or_delegated_claim` / `data.read` / `readSet` / `sensitive` |

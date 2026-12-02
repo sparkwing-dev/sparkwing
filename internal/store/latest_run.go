@@ -22,7 +22,8 @@ func (t *Tenant) GetLatestRun(ctx context.Context, pipeline string, statuses []s
 	}
 	// safety: repositories in one team can share a pipeline name, so a pipeline's
 	// own last run, such as the staging pass a promotion relies on, must be this repository's.
-	query := `SELECT team,id FROM runs WHERE team=? AND pipeline=? AND NOT EXISTS (SELECT 1 FROM runs reader WHERE reader.team=runs.team AND reader.id=? AND reader.pipeline=runs.pipeline AND reader.repo_key<>runs.repo_key)`
+	// safety: a run retention is deleting may already have lost the outputs a reader would come for.
+	query := `SELECT team,id FROM runs WHERE team=? AND pipeline=? AND NOT EXISTS (SELECT 1 FROM runs reader WHERE reader.team=runs.team AND reader.id=? AND reader.pipeline=runs.pipeline AND reader.repo_key<>runs.repo_key)` + notRetiringSQL
 	args := []any{t.team, pipeline, readerRunID}
 	query, args = restrictLatestRepositories(query, args, repositories)
 	return t.s.getLatestRun(ctx, query, args, pipeline, statuses, maxAge, fromAnyRun)
@@ -86,7 +87,7 @@ func provenRunAtCommitQuery(dialect Dialect, team Team, pipeline string, reader 
 		"COALESCE(CAST(" + q.at(request, "proof_eligible") + " AS TEXT),'false') IN ('true','1')",
 		"NOT EXISTS (SELECT 1 FROM nodes n WHERE n.team=? AND n.run_id=runs.id AND n.outcome<>'skipped' AND n.trusted_host=0)",
 	}
-	return `SELECT team,id FROM runs WHERE team=? AND repo_key=? AND provenance_sha=? AND pipeline=? AND intake_mode='execute' AND ` +
+	return `SELECT team,id FROM runs WHERE team=? AND repo_key=? AND provenance_sha=? AND pipeline=? AND intake_mode='execute'` + notRetiringSQL + ` AND ` +
 			q.provenRepository(provenance) + `=? AND ((` + trustIn(q.at(provenance, "trust"), runspec.GitHubCommitTrust()) + ` AND ` +
 			q.at(provenance, "sha") + `=?) OR ` + q.at(provenance, "fetched_sha") + `=?) AND ` + strings.Join(clean, " AND "),
 		[]any{team, string(repository), sha, pipeline, string(repository), sha, sha, team}, true

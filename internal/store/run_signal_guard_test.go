@@ -55,7 +55,6 @@ var (
 		"(*Tenant).WriteActivity":                 "status detail is display text",
 		"renewLauncherPreparationTx":              "lease renewal; a lapsed lease ends the owner's hold by its authority deadline",
 		"(*Operator).RecordLauncherSyncFailure":   "the run's display error",
-		"(*Operator).deleteRetentionRunsTx":       "deletes only finished runs, which have no owner",
 		"addUsageTx":                              "usage counters",
 		"(*Tenant).WriteAnnotation":               "annotation counts",
 		"insertAdmissionTx":                       "a new run has no owner to wake",

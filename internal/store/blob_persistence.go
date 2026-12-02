@@ -119,6 +119,12 @@ func resolveBlobAuthorityTx(ctx context.Context, tx *storeTx, team Team, input b
 	if c.Data.Use != capability.DataPublish && (cancelled.Valid || finished.Valid) {
 		return a, holderRefusal()
 	}
+	// safety: only a finished run can be marked, so a live run's uploads pay nothing for this check.
+	if finished.Valid {
+		if err := refuseRetiringRunTx(ctx, tx, team, c.Binding.RunID); err != nil {
+			return a, err
+		}
+	}
 	if repo != string(a.authority.Repo) {
 		return a, authorityError(hosterr.Forbidden, "data scope differs from sealed repository")
 	}

@@ -181,45 +181,55 @@ func (op *Operator) accountHasOtherTeamTx(ctx context.Context, tx *storeTx, acco
 	return count > 0, err
 }
 
+// safety: authorizeRunControlTx checks the caller may change this run through the route, and locks it. Only the run's
+// creator or a team admin may: a member who did not start the run is refused with the action named.
+func (t *Tenant) authorizeRunControlTx(ctx context.Context, tx *storeTx, a capability.Authorized, method, pattern, action string) (capability.Principal, RunRow, error) {
+	if a.Target.Team != string(t.team) || a.Target.RunID == "" || a.Target.NodeID != "" || a.ResultReplay || a.LogTailAttempt != 0 {
+		return capability.Principal{}, RunRow{}, bindingRefusal()
+	}
+	p, err := resolveTeamAuthorityTx(ctx, tx, t.team, a.Principal.Authority, sameTeam)
+	if err != nil {
+		return capability.Principal{}, RunRow{}, err
+	}
+	route, ok := capability.LookupRoute(method, pattern)
+	if !ok || len(route.Access) != 1 || !reflect.DeepEqual(a.Access, route.Access[0]) {
+		return capability.Principal{}, RunRow{}, bindingRefusal()
+	}
+	target := a.Target
+	target.RunID = ""
+	if _, err := capability.Authorize(ctx, tx, route, capability.Authenticated{Principal: p, Method: route.Method, Pattern: route.Path, Live: []capability.LiveAccess{{RuleIndex: 0}}}, target); err != nil {
+		return capability.Principal{}, RunRow{}, err
+	}
+	if err := lockStateRunTx(ctx, tx, t.team, a.Target.RunID); err != nil {
+		return capability.Principal{}, RunRow{}, err
+	}
+	run, err := readRunTx(ctx, tx, t.team, a.Target.RunID)
+	if err != nil {
+		return capability.Principal{}, RunRow{}, err
+	}
+	if !slices.Contains(p.Capability.Grants, capability.TeamAdmin) {
+		var creator, kind string
+		if err := tx.QueryRowContext(ctx, `SELECT created_principal,created_subject_kind FROM runs WHERE team=? AND id=?`, t.team, run.ID).Scan(&creator, &kind); err != nil {
+			return capability.Principal{}, RunRow{}, err
+		}
+		if p.Capability.Subject.Kind != capability.SubjectAccount || kind != string(capability.SubjectAccount) || creator != p.Capability.Subject.ID {
+			return capability.Principal{}, RunRow{}, authorityError(hosterr.Forbidden, action+" a run created by someone else requires team.admin; ask a team administrator to do it")
+		}
+	}
+	return p, run, nil
+}
+
 // DeleteAuthorizedRun removes a finished run under current control authority. Once the run is known deletable,
 // deleteLogs removes its log objects before the records go; if it fails, the run, its log slots and their counted
 // bytes stay. A nil deleteLogs means the deployment stores no log objects.
 func (t *Tenant) DeleteAuthorizedRun(ctx context.Context, a capability.Authorized, deleteLogs func(context.Context) error) error {
 	return t.s.inTx(ctx, func(tx *storeTx) error {
-		if a.Target.Team != string(t.team) || a.Target.RunID == "" || a.Target.NodeID != "" || a.ResultReplay || a.LogTailAttempt != 0 {
-			return bindingRefusal()
+		p, run, err := t.authorizeRunControlTx(ctx, tx, a, "DELETE", "/api/v1/runs/{run}", "deleting")
+		if errors.Is(err, ErrNotFound) {
+			return nil
 		}
-		p, err := resolveTeamAuthorityTx(ctx, tx, t.team, a.Principal.Authority, sameTeam)
 		if err != nil {
 			return err
-		}
-		route, ok := capability.LookupRoute("DELETE", "/api/v1/runs/{run}")
-		if !ok || len(route.Access) != 1 || !reflect.DeepEqual(a.Access, route.Access[0]) {
-			return bindingRefusal()
-		}
-		target := a.Target
-		target.RunID = ""
-		if _, err := capability.Authorize(ctx, tx, route, capability.Authenticated{Principal: p, Method: route.Method, Pattern: route.Path, Live: []capability.LiveAccess{{RuleIndex: 0}}}, target); err != nil {
-			return err
-		}
-		if err := lockStateRunTx(ctx, tx, t.team, a.Target.RunID); err != nil {
-			if errors.Is(err, ErrNotFound) {
-				return nil
-			}
-			return err
-		}
-		run, err := readRunTx(ctx, tx, t.team, a.Target.RunID)
-		if err != nil {
-			return err
-		}
-		if !slices.Contains(p.Capability.Grants, capability.TeamAdmin) {
-			var creator, kind string
-			if err := tx.QueryRowContext(ctx, `SELECT created_principal,created_subject_kind FROM runs WHERE team=? AND id=?`, t.team, run.ID).Scan(&creator, &kind); err != nil {
-				return err
-			}
-			if p.Capability.Subject.Kind != capability.SubjectAccount || kind != string(capability.SubjectAccount) || creator != p.Capability.Subject.ID {
-				return authorityError(hosterr.Forbidden, "deleting a run created by someone else requires team.admin; ask a team administrator to delete it")
-			}
 		}
 		if run.FinishedAt == nil {
 			return authorityError(apierr.Conflict, "run is still active")
@@ -241,6 +251,9 @@ func (t *Tenant) DeleteAuthorizedRun(ctx context.Context, a capability.Authorize
 		}
 		if deadline := time.Unix(0, signed.Int64).Add(limits.LogUploadURLTTL); signed.Valid && tx.now(ctx).Before(deadline) {
 			return authorityError(apierr.Conflict, "this run's logs are still uploading; try again after "+deadline.UTC().Format(time.RFC3339))
+		}
+		if err := refuseRunDeletionTx(ctx, tx, t.team, a.Target.RunID, run.Lineage.ParentRunID, tx.now(ctx)); err != nil {
+			return err
 		}
 		if _, err := resolveTeamAuthorityTx(ctx, tx, t.team, a.Principal.Authority, sameTeam); err != nil {
 			return err

@@ -167,6 +167,101 @@ WHERE schemaname=current_schema() AND tablename IN ('runs','nodes','triggers','e
 	}
 }
 
+// safety: retirementSourceStore rewinds a fresh store to an earlier shipped schema the run retirement upgrade starts
+// from.
+func retirementSourceStore(t *testing.T, target *storetest.Target, version int) {
+	t.Helper()
+	st := target.Open(t)
+	switch version {
+	case 51:
+		store.RewindToSchema51ForTest(t, st)
+	case 50:
+		store.RewindToSchema50ForTest(t, st)
+	case 49:
+		store.RewindToSchema49ForTest(t, st)
+	case 48:
+		store.RewindToSchema48ForTest(t, st)
+	case 47, 46:
+		store.RewindToSchema47ForTest(t, st)
+		if version == 46 {
+			if _, err := st.DB().Exec(`ALTER TABLE runs DROP COLUMN claim_spec_json`); err != nil {
+				t.Fatal(err)
+			}
+		}
+	default:
+		t.Fatalf("no rewind to schema %d", version)
+	}
+	if _, err := st.DB().Exec(storetest.Rebind(st, `UPDATE sparkwing_schema_version SET version=?, baseline_digest=?`), version, store.SchemaDigestForTest(version)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSchemaUpgradeAddsRetirementMarksAndPinsFromEarlierSchemas(t *testing.T) {
+	for _, version := range []int{51, 50, 49, 48, 47, 46} {
+		t.Run(fmt.Sprintf("from schema %d", version), func(t *testing.T) {
+			target := storetest.New(t)
+			retirementSourceStore(t, target, version)
+			upgraded := target.Open(t)
+			fresh := storetest.New(t).Open(t)
+			if a, b := schemaShape(t, upgraded), schemaShape(t, fresh); a != b {
+				t.Fatalf("schema upgrade differs: %s", shapeDiff(a, b))
+			}
+			if got, want := runIndexes(t, upgraded), runIndexes(t, fresh); got != want || !strings.Contains(got, "idx_runs_team_finished ") {
+				t.Fatalf("upgraded run indexes differ from a fresh store's: %s", shapeDiff(got, want))
+			}
+			if a, b := schemaStamp(t, upgraded), schemaStamp(t, fresh); a != b {
+				t.Fatalf("upgraded stamp %q, fresh %q", a, b)
+			}
+			if err := upgraded.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := target.Open(t).Close(); err != nil {
+				t.Fatalf("reopen upgraded store: %v", err)
+			}
+		})
+	}
+}
+
+func TestFailedRetirementUpgradeLeavesTheEarlierStoreUnchanged(t *testing.T) {
+	target := storetest.New(t)
+	retirementSourceStore(t, target, 51)
+	location, dialect := target.Path(), store.DialectSQLite
+	if location == "" {
+		location, dialect = target.DSN(), store.DialectPostgres
+	}
+	// safety: the planted name fails a later statement after the marker table and earlier indexes are built.
+	mutate(t, dialect, location, `CREATE INDEX idx_cron_fires_run ON cron_fires(team)`)
+	step := fmt.Sprintf("upgrade store schema %d to %d", store.ExpectedSchemaVersion()-1, store.ExpectedSchemaVersion())
+	if st, err := target.TryOpen(); err == nil {
+		_ = st.Close()
+		t.Fatal("upgrade succeeded over a conflicting index")
+	} else if !strings.Contains(err.Error(), step) || !strings.Contains(err.Error(), "the store is unchanged") {
+		t.Fatalf("refusal %q does not name the failed step", err)
+	}
+	mutate(t, dialect, location, `DROP INDEX idx_cron_fires_run`)
+	if dialect == store.DialectSQLite {
+		// hack: the failed attempt's backup name carries the one-second timestamp the retry would use.
+		backups, err := filepath.Glob(fmt.Sprintf("%s.schema-%d-*.bak", location, store.ExpectedSchemaVersion()-1))
+		if err != nil || len(backups) != 1 {
+			t.Fatalf("failed upgrade backups %q: %v", backups, err)
+		}
+		if err := os.Remove(backups[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	upgraded := target.Open(t)
+	fresh := storetest.New(t).Open(t)
+	if a, b := schemaShape(t, upgraded), schemaShape(t, fresh); a != b {
+		t.Fatalf("retried upgrade differs: %s", shapeDiff(a, b))
+	}
+	if a, b := schemaStamp(t, upgraded), schemaStamp(t, fresh); a != b {
+		t.Fatalf("retried upgrade stamp %q, fresh %q", a, b)
+	}
+}
+
 // safety: schemaShape compares index names only, so the definitions of the run indexes are compared here.
 func runIndexes(t *testing.T, st *store.Store) string {
 	t.Helper()

@@ -444,6 +444,10 @@ func runSparkwing(args []string) (result error) {
 		return runRunsCancel(context.Background(), inv)
 	case "sparkwing runs prune":
 		return runRunsPrune(context.Background(), inv)
+	case "sparkwing runs pin":
+		return runRunsPin(context.Background(), inv, true)
+	case "sparkwing runs unpin":
+		return runRunsPin(context.Background(), inv, false)
 	case "sparkwing runs retry":
 		return runRunsRetry(context.Background(), inv)
 	case "sparkwing runners list":

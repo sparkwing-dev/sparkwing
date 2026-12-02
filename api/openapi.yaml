@@ -15705,6 +15705,67 @@ paths:
             liveness: sensitive
         retry: never
       x-sparkwing-wire: undocumented
+  /api/v1/runs/{run}/pin:
+    delete:
+      description: Authorization is declared by the shared policy. A shared success-body contract is not documented for this operation.
+      parameters:
+        - in: path
+          name: run
+          required: true
+          schema:
+            type: string
+      responses:
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/internal.apierr.Envelope'
+          description: Canonical API failure.
+      summary: DELETE /api/v1/runs/{run}/pin
+      x-sparkwing-policy:
+        method: DELETE
+        path: /api/v1/runs/{run}/pin
+        audience: controller
+        owner: run
+        authentication: capability
+        access:
+          - credential: unbound_member_or_local
+            grants:
+              - runs.control
+            binding: none
+            liveness: credential
+        retry: safe
+      x-sparkwing-wire: undocumented
+    put:
+      description: Authorization is declared by the shared policy. A shared success-body contract is not documented for this operation.
+      parameters:
+        - in: path
+          name: run
+          required: true
+          schema:
+            type: string
+      responses:
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/internal.apierr.Envelope'
+          description: Canonical API failure.
+      summary: PUT /api/v1/runs/{run}/pin
+      x-sparkwing-policy:
+        method: PUT
+        path: /api/v1/runs/{run}/pin
+        audience: controller
+        owner: run
+        authentication: capability
+        access:
+          - credential: unbound_member_or_local
+            grants:
+              - runs.control
+            binding: none
+            liveness: credential
+        retry: safe
+      x-sparkwing-wire: undocumented
   /api/v1/runs/{run}/plan:
     post:
       parameters:

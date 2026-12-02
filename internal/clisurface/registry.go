@@ -639,11 +639,24 @@ func Registry() []Command {
 		}},
 		{Path: "sparkwing runs prune", Rules: []string{
 			"Select --run, including --run - for IDs on stdin, or --older-than. Age selection reads every page and includes only terminal runs started before the cutoff. A failed selection deletes nothing.",
-			"--dry-run prints the selected IDs without deleting. The controller enforces retention pins. JSON reports the selected run and any structured failure. Plain emits acknowledged run IDs.",
+			"--dry-run prints the selected IDs without deleting. Prune deletes exactly the runs named or selected, including the latest runs of a branch that automatic retention keeps; the controller refuses a pinned run, a run a live run still reads from and a run with uploads in progress, each with the reason. JSON reports the selected run and any structured failure. Plain emits acknowledged run IDs.",
 		}, Flags: []Flag{
 			{Name: "older-than", Argument: "DURATION"},
 			{Name: "run", Argument: "RUN_ID"},
 			{Name: "dry-run"},
+			{Name: "profile", Argument: "NAME"},
+		}},
+		{Path: "sparkwing runs pin", Rules: []string{
+			"A pinned run is kept by retention whatever its age or the limits, and deleting it is refused until it is unpinned. Its logs and outputs still expire on their own schedule.",
+			"The run's creator or a team admin may pin it. Repeat --run or use --run - for IDs on stdin. JSON emits the pin or a structured failure per run. Plain emits pinned run IDs.",
+		}, Flags: []Flag{
+			{Name: "run", Argument: "RUN_ID", Required: true, Repeatable: true, CommaList: true},
+			{Name: "profile", Argument: "NAME"},
+		}},
+		{Path: "sparkwing runs unpin", Rules: []string{
+			"Unpinning returns a run to the retention rules. The run's creator or a team admin may unpin it. Repeat --run or use --run - for IDs on stdin. JSON emits the pin or a structured failure per run. Plain emits unpinned run IDs.",
+		}, Flags: []Flag{
+			{Name: "run", Argument: "RUN_ID", Required: true, Repeatable: true, CommaList: true},
 			{Name: "profile", Argument: "NAME"},
 		}},
 		{Path: "sparkwing runs retry", Rules: []string{

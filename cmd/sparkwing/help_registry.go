@@ -627,6 +627,8 @@ var commandSynopses = map[string]string{
 	"sparkwing runs approvals list":                 "List pending approvals (or one run's history)",
 	"sparkwing runs artifacts":                      "List or download a run’s committed artifact files",
 	"sparkwing runs cancel":                         "Request cancellation of in-flight runs",
+	"sparkwing runs pin":                            "Keep runs from retention until they are unpinned",
+	"sparkwing runs unpin":                          "Return pinned runs to the retention rules",
 	"sparkwing runs grep":                           "Search run log text",
 	"sparkwing runs list":                           "List recent pipeline runs",
 	"sparkwing runs logs":                           "Print a run's logs",
@@ -738,6 +740,8 @@ var commandIntros = map[string]string{
 	"sparkwing runs approvals list":    "List pending approvals across runs, or the approvals and decisions for one run with --run.",
 	"sparkwing runs artifacts":         "List or download the files a run published as artifacts.",
 	"sparkwing runs cancel":            "Ask a running or queued run to stop. Jobs already running receive cancellation.",
+	"sparkwing runs pin":               "Keep a run whatever its age or the retention limits, for example a release you may need to inspect later.",
+	"sparkwing runs unpin":             "Let retention delete a run you pinned once it is past the retention limits.",
 	"sparkwing runs grep":              "Search recorded log lines across runs. Filter by pipeline, run or time to narrow the results.",
 	"sparkwing runs list":              "List recent runs with their IDs and outcomes. Use the ID to inspect status or read logs.",
 	"sparkwing runs logs":              "Read recorded logs for a run, or follow new lines until it finishes.",
@@ -933,6 +937,12 @@ var commandExamples = map[string][]Example{
 	},
 	"sparkwing runs cancel": {
 		{"Cancel a run", "sparkwing runs cancel --run RUN_ID"},
+	},
+	"sparkwing runs pin": {
+		{"Keep a run from retention", "sparkwing runs pin --run RUN_ID"},
+	},
+	"sparkwing runs unpin": {
+		{"Let retention delete a run again", "sparkwing runs unpin --run RUN_ID"},
 	},
 	"sparkwing runs retry": {
 		{"Retry only the failed jobs of a run", "sparkwing runs retry --run RUN_ID --failed"},

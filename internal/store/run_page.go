@@ -119,9 +119,9 @@ func (t *Tenant) readRunPageBatch(ctx context.Context, a capability.Authorized, 
 // so neither is hinted.
 func runPageIDQuery(dialect Dialect, q RunPageQuery, where string) string {
 	if dialect == DialectSQLite && runListIndexServes(q) {
-		return `SELECT id,number FROM runs INDEXED BY idx_runs_list_filter WHERE team=? AND number>? AND number<=?` + where + ` ORDER BY number DESC LIMIT ?`
+		return `SELECT id,number FROM runs INDEXED BY idx_runs_list_filter WHERE team=? AND number>? AND number<=?` + where + notRetiringSQL + ` ORDER BY number DESC LIMIT ?`
 	}
-	return `SELECT id,number FROM runs WHERE team=? AND number>? AND number<=?` + where + ` ORDER BY number DESC LIMIT ?`
+	return `SELECT id,number FROM runs WHERE team=? AND number>? AND number<=?` + where + notRetiringSQL + ` ORDER BY number DESC LIMIT ?`
 }
 
 func runListIndexServes(q RunPageQuery) bool {

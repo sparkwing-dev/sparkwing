@@ -41,6 +41,9 @@ type Services struct {
 	Runner   func(context.Context, func(error)) error
 	Close    func() error
 	Maintain func(context.Context)
+	// Retire advances run retention by one bounded pass and reports whether
+	// more work is waiting, so the next tick continues it.
+	Retire   func(context.Context) bool
 	Complete func(context.Context) error
 	// Deliver sends run event deliveries until its context ends. It runs in
 	// its own worker so a slow receiver never stalls maintenance.
@@ -225,7 +228,7 @@ func (c *localController) Run(ctx context.Context, reports wingd.LocalReports) e
 func (c *localController) maintain(ctx context.Context) error {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
-	var nextMaintenance time.Time
+	var nextMaintenance, nextRetirement time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -245,6 +248,9 @@ func (c *localController) maintain(ctx context.Context) error {
 			if c.services.Maintain != nil && !time.Now().Before(nextMaintenance) {
 				c.services.Maintain(ctx)
 				nextMaintenance = time.Now().Add(controller.StorageMaintenanceInterval)
+			}
+			if c.services.Retire != nil && !time.Now().Before(nextRetirement) && !c.services.Retire(ctx) {
+				nextRetirement = time.Now().Add(controller.RunRetirementInterval)
 			}
 		}
 	}

@@ -63,19 +63,19 @@ func TestStoreBillingRetention(t *testing.T) {
 	}
 	*now = now.Add(120 * 24 * time.Hour)
 	rewriteSchemaExec(t, s.db, "INSERT INTO settings(key,value) VALUES ('operator.run_retention_days',?)", []byte(`90`))
-	// Retention keeps a run until Sparkwing has deleted its counted log objects.
-	if result, err := op.MaintainRetention(t.Context(), RetentionRequest{Limit: 100}); err != nil || result.Runs != 0 {
-		t.Fatalf("retention before log expiry: %+v: %v", result, err)
+	var billedRun string
+	if err := s.db.QueryRow(`SELECT id FROM runs WHERE team='a'`).Scan(&billedRun); err != nil {
+		t.Fatal(err)
 	}
+	addNewerRunOnBranch(t, s, tenant.Team(), billedRun)
+	// safety: retention deletes a run's counted log objects before the run itself.
 	deleted := &recordingLogDeleter{}
-	if n, err := op.DeleteExpiredLogObjects(t.Context(), 100, deleted); err != nil || n == 0 || n != len(deleted.keys) {
-		t.Fatalf("log expiry deleted %d objects (%v): %v", n, deleted.keys, err)
+	if runs, _, err := retireExpiredRuns(t, s, deleted); err != nil || runs != 1 || len(deleted.keys) == 0 {
+		t.Fatalf("retention retired %d runs and log objects %q: %v", runs, deleted.keys, err)
 	}
-	result, err := op.MaintainRetention(t.Context(), RetentionRequest{Limit: 100})
-	if err != nil || result.Runs != 1 {
-		t.Fatalf("retention: %+v: %v", result, err)
-	}
-	for _, table := range []string{"runs", "log_streams", "log_segments"} {
+	rewriteSchemaCount(t, s.db, "log_slots", 0)
+	rewriteSchemaCount(t, s.db, "runs", 1)
+	for _, table := range []string{"log_streams", "log_segments"} {
 		rewriteSchemaCount(t, s.db, table, 0)
 	}
 	blobAccountingDiskStore(t, s)

@@ -9,7 +9,7 @@ counter domains, boolean flags, and nonempty concurrency keys. Installations
 are referenced with their tenant. Job receipts reference the exact attempt and
 generation. Sessions, memberships and identities reference an existing account.
 The schema counterexample suites exercise these rules against either dialect.
-The baseline version is 51. Both dialects are translated from `schema.sql`.
+The baseline version is 52. Both dialects are translated from `schema.sql`.
 A fresh store gets the baseline whole. `schemaUpgrades` in `schema_upgrade.go`
 lists the forward steps, each keyed by the version and baseline digest a release
 recorded, and an older supported store takes every later step in the same open
@@ -69,6 +69,19 @@ that change job state. The SQLite controller recounts on startup and logs any
 correction. PostgreSQL computes the queue metric from the active job rows.
 Schema 50 adds SQLite owner revision tables, scheduling indexes and triggers.
 The upgrade initializes revisions for unfinished runs.
+Schema 52 adds
+`run_retirements`, the durable mark of each run retention has chosen to delete,
+due by `idx_run_retirements_due`, and `run_pins`, the runs a person keeps. It
+adds the partial indexes that let a run's deletion seek by run instead of
+walking team history (`idx_runs_team_finished`, `idx_source_uploads_bound_run`,
+`idx_blob_records_run`, `idx_blob_receipts_run`, `idx_cron_fires_run`,
+`idx_nodes_requirements_ref`, `idx_triggers_requirements_ref`) and those the
+keep rules read (`idx_runs_branch_finished`, `idx_runs_parent`,
+`idx_runs_replay_of`). A mark is written under the run's row lock after every
+keep rule is checked and is never cleared; from then on the run refuses
+retries, pins, log writes and uploads, reads answer that it is being deleted,
+and its log objects, jobs, events and row go in bounded steps (see
+`run_retirement.go`).
 The schema 35
 digest remains a recognized upgrade
 source. A step adds a

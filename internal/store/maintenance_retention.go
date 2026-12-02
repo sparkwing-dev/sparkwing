@@ -2,10 +2,8 @@ package store
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
-	"slices"
 	"time"
 )
 
@@ -28,10 +26,6 @@ func (op *Operator) maintainRetentionTx(ctx context.Context, tx *storeTx, reques
 	}
 
 	now := tx.now(ctx)
-	runDays, err := numericSettingTx(ctx, tx, "operator.run_retention_days", 0)
-	if err != nil {
-		return RetentionResult{}, err
-	}
 	metricDays, err := numericSettingTx(ctx, tx, "operator.node_metric_retention_days", 0)
 	if err != nil {
 		return RetentionResult{}, err
@@ -49,16 +43,6 @@ func (op *Operator) maintainRetentionTx(ctx context.Context, tx *storeTx, reques
 			return RetentionResult{}, err
 		}
 		result.Metrics, err = tx.operator.deleteRetentionMetricsTx(ctx, tx, cutoff, request.Limit)
-		if err != nil {
-			return RetentionResult{}, err
-		}
-	}
-	if runDays > 0 {
-		cutoff, err := retentionBoundary(now, runDays)
-		if err != nil {
-			return RetentionResult{}, err
-		}
-		result.Runs, result.ReleasedBytes, err = tx.operator.deleteRetentionRunsTx(ctx, tx, cutoff, request.Limit)
 		if err != nil {
 			return RetentionResult{}, err
 		}
@@ -97,64 +81,6 @@ func retentionBoundary(now time.Time, days int64) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("retention duration overflows")
 	}
 	return now.Add(-time.Duration(days) * 24 * time.Hour), nil
-}
-
-type retentionRun struct {
-	team  Team
-	id    string
-	bytes int64
-}
-
-// deleteRetentionRunsTx keeps a run while it still has counted log slots: deleting the run would stop counting log
-// objects Sparkwing has not deleted, so the run waits for the log expiry pass to delete them first.
-func (op *Operator) deleteRetentionRunsTx(ctx context.Context, tx *storeTx, cutoff time.Time, limit int) (int64, int64, error) {
-	rows, err := tx.queryContext(ctx, `SELECT r.team,r.id,COALESCE(c.event_bytes,0) FROM runs r
-LEFT JOIN run_event_counters c ON c.team=r.team AND c.run_id=r.id WHERE r.finished_at < ?
-AND NOT EXISTS (SELECT 1 FROM pipeline_success_pins p WHERE p.team = r.team AND p.run_id = r.id)
-AND NOT EXISTS (SELECT 1 FROM run_effects e WHERE e.team = r.team AND e.run_id = r.id AND e.delivered_rev < e.desired_rev)
-AND NOT EXISTS (SELECT 1 FROM log_slots l WHERE l.team = r.team AND l.run_id = r.id)
-ORDER BY r.finished_at,r.team,r.id LIMIT ?`, cutoff.UnixNano(), limit)
-	if err != nil {
-		return 0, 0, err
-	}
-	var runs []retentionRun
-	for rows.Next() {
-		var run retentionRun
-		if err := rows.Scan(&run.team, &run.id, &run.bytes); err != nil {
-			return 0, 0, errors.Join(err, rows.Close())
-		}
-		runs = append(runs, run)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return 0, 0, err
-	}
-	var count, released int64
-	var teams []Team
-	for _, run := range runs {
-		res, err := tx.execContext(ctx, `DELETE FROM runs WHERE team = ? AND id = ? AND finished_at < ? AND NOT EXISTS (SELECT 1 FROM pipeline_success_pins p WHERE p.team = runs.team AND p.run_id = runs.id) AND NOT EXISTS (SELECT 1 FROM run_effects e WHERE e.team = runs.team AND e.run_id = runs.id AND e.delivered_rev < e.desired_rev) AND NOT EXISTS (SELECT 1 FROM log_slots l WHERE l.team = runs.team AND l.run_id = runs.id)`, run.team, run.id, cutoff.UnixNano())
-		if err != nil {
-			return 0, 0, err
-		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return 0, 0, err
-		}
-		count += n
-		released += n * run.bytes
-		if n > 0 && !slices.Contains(teams, run.team) {
-			teams = append(teams, run.team)
-		}
-	}
-	slices.Sort(teams)
-	for _, team := range teams {
-		if _, err := tx.execContext(ctx, `DELETE FROM claim_contexts WHERE team=? AND id NOT IN (SELECT claim_context FROM nodes WHERE team=? UNION SELECT claim_context FROM triggers WHERE team=?)`, team, team, team); err != nil {
-			return 0, 0, err
-		}
-		if _, err := tx.execContext(ctx, `DELETE FROM claim_requirements WHERE team=? AND id NOT IN (SELECT claim_requirements FROM nodes WHERE team=? UNION SELECT claim_requirements FROM triggers WHERE team=?)`, team, team, team); err != nil {
-			return 0, 0, err
-		}
-	}
-	return count, released, nil
 }
 
 func (op *Operator) deleteRetentionMetricsTx(ctx context.Context, tx *storeTx, cutoff time.Time, limit int) (int64, error) {

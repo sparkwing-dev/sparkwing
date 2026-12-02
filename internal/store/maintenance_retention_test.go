@@ -24,7 +24,7 @@ func TestRewriteRetentionKeepsPinsEffectsAndFinancialRows(t *testing.T) {
 		}
 	}
 	rewriteSchemaExec(t, s.db, `INSERT INTO pipeline_success_pins(team,pipeline,run_id,finished_at) VALUES ('a','pipeline','pinned',?)`, old)
-	// A run whose log object Sparkwing has not yet deleted keeps its counted slot, so retention keeps the run.
+	// safety: a run with a counted log slot goes with its log object, which retention deletes first.
 	rewriteSchemaExec(t, s.db, `INSERT INTO log_streams(team,run_id,id,subject_kind,generation,unit_kind,prefix,retention_class,created_at,updated_at) VALUES ('a','logged','stream','owner_unit',1,'plan','stream','r30',?,?)`, old, old)
 	rewriteSchemaExec(t, s.db, `INSERT INTO log_slots(team,run_id,stream_id,generation,n,size,committed,object_key,created_at) VALUES ('a','logged','stream',1,1,8,1,'key',?)`, old)
 	rewriteSchemaExec(t, s.db, `INSERT INTO run_effects(team,run_id,effect,desired_state,desired_rev,next_at) VALUES ('a','undelivered','github_check','success',1,?)`, old)
@@ -49,10 +49,15 @@ VALUES ('digest','expired','a','account','one','controller',?,'delegate',1,?,'no
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Runs != 2 || result.Metrics != 1 || result.Records != 1 || result.Capabilities != 1 || result.Effects != 1 || result.PinnedRuns != 1 || result.PinnedOutputs != 1 || result.ReleasedBytes != 20 {
+	if result.Metrics != 1 || result.Records != 1 || result.Capabilities != 1 || result.Effects != 1 || result.PinnedRuns != 1 || result.PinnedOutputs != 1 {
 		t.Fatalf("retention: %+v", result)
 	}
-	for table, want := range map[string]int{"runs": 4, "log_slots": 1, "blob_records": 1, "credit_charges": 1, "storage_run_usage": 1, "run_effects": 1, "github_app_deliveries": 2} {
+	logs := &recordingLogDeleter{}
+	// safety: the GitHub check still pending 120 days after its run finished no longer holds the run.
+	if runs, released, err := retireExpiredRuns(t, s, logs); err != nil || runs != 4 || released != 40 || len(logs.keys) != 1 || logs.keys[0] != "key" {
+		t.Fatalf("retired %d runs releasing %d bytes and log objects %q: %v", runs, released, logs.keys, err)
+	}
+	for table, want := range map[string]int{"runs": 2, "log_slots": 0, "run_retirements": 0, "blob_records": 1, "credit_charges": 1, "storage_run_usage": 1, "run_effects": 0, "github_app_deliveries": 2} {
 		rewriteSchemaCount(t, s.db, table, want)
 	}
 	var balance int64
@@ -65,12 +70,11 @@ func TestRewriteRetentionDefaultLeavesSelfHostedRuns(t *testing.T) {
 	s, _, now := maintenanceStore(t)
 	maintenanceRun(t, s, "old", 1, runstate.RunFailed)
 	rewriteSchemaExec(t, s.db, `UPDATE runs SET finished_at = ? WHERE team = 'a' AND id = 'old'`, now.Add(-365*24*time.Hour).UnixNano())
-	result, err := s.AsOperator().MaintainRetention(context.Background(), RetentionRequest{Limit: 10})
-	if err != nil || result.Runs != 0 {
-		t.Fatalf("default retention: %+v %v", result, err)
+	if runs, _, err := retireExpiredRuns(t, s, nil); err != nil || runs != 0 {
+		t.Fatalf("default retention retired %d runs: %v", runs, err)
 	}
 	rewriteSchemaExec(t, s.db, `INSERT INTO settings(key,value) VALUES ('operator.run_retention_days',?)`, []byte(`"ninety"`))
-	if _, err := s.AsOperator().MaintainRetention(context.Background(), RetentionRequest{Limit: 10}); err == nil {
+	if _, err := s.AsOperator().MarkExpiredRuns(context.Background(), 10); err == nil {
 		t.Fatal("invalid setting succeeded")
 	}
 	rewriteSchemaCount(t, s.db, "runs", 1)

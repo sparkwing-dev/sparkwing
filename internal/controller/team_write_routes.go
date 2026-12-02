@@ -17,6 +17,7 @@ type teamWriter interface {
 	CreateAuthorizedInvitation(context.Context, capability.Authorized, string, store.Role, string) (store.Invitation, error)
 	DeleteAuthorizedInvitation(context.Context, capability.Authorized, string) error
 	DeleteAuthorizedRun(context.Context, capability.Authorized, func(context.Context) error) error
+	PinAuthorizedRun(context.Context, capability.Authorized, bool) (store.RunPin, error)
 }
 
 func (s *Server) teamWriter(r *http.Request, a capability.Authorized) (teamWriter, error) {
@@ -32,6 +33,8 @@ func (s *Server) teamWriteEndpoints() []controllerwire.Endpoint {
 		{Method: "POST", Pattern: "/api/v1/team/invitations", Authentication: capability.AuthCapability, Decode: authorityTarget, Handle: s.handleInvite},
 		{Method: "DELETE", Pattern: "/api/v1/team/invitations/{invitation}", Authentication: capability.AuthCapability, Decode: authorityTarget, Handle: s.handleDeleteInvitation},
 		{Method: "DELETE", Pattern: "/api/v1/runs/{run}", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.handleDeleteRun},
+		{Method: "PUT", Pattern: "/api/v1/runs/{run}/pin", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.handlePinRun(true)},
+		{Method: "DELETE", Pattern: "/api/v1/runs/{run}/pin", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.handlePinRun(false)},
 	}
 }
 
