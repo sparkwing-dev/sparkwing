@@ -157,10 +157,11 @@ func (o *Operator) MarkExpiredRuns(ctx context.Context, limit int) ([]RunRetirem
 
 // safety: retentionCandidateSQL reads a team's expired runs oldest first after a keyset position, and flags each one
 // already marked or kept. The flags are output columns, not filters, so LIMIT bounds every row the query reads even
-// when the whole history is kept.
+// when the whole history is kept. The plain finished_at >= bound lets PostgreSQL start the index scan at the cursor;
+// the keyset OR alone is only a filter there, which reads every run before the cursor.
 const retentionCandidateSQL = `SELECT r.id,r.finished_at,
 CASE WHEN EXISTS (SELECT 1 FROM run_retirements m WHERE m.team = r.team AND m.run_id = r.id) OR ` + retirementProtectedSQL + ` THEN 1 ELSE 0 END
-FROM runs r WHERE r.team = ? AND r.finished_at IS NOT NULL
+FROM runs r WHERE r.team = ? AND r.finished_at IS NOT NULL AND r.finished_at >= ?
 AND (r.finished_at > ? OR (r.finished_at = ? AND r.id > ?)) AND r.finished_at < ?
 ORDER BY r.finished_at,r.id LIMIT ?`
 
@@ -206,7 +207,7 @@ type retirementKeyset struct {
 // no keep holds. It reads at most retireMarkPage runs, kept or not, and returns the position it reached and how many
 // it examined, so a history of kept runs costs each transaction one page and the cursor still moves past them.
 func markOldestTx(ctx context.Context, tx *storeTx, team Team, cutoff int64, now time.Time, after retirementKeyset, limit int) ([]RunRetirement, retirementKeyset, int, error) {
-	rows, err := tx.queryContext(ctx, retentionCandidateSQL, team, after.finished, after.finished, after.id, cutoff, retireMarkPage)
+	rows, err := tx.queryContext(ctx, retentionCandidateSQL, team, after.finished, after.finished, after.finished, after.id, cutoff, retireMarkPage)
 	if err != nil {
 		return nil, after, 0, err
 	}

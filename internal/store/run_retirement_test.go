@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -600,4 +602,33 @@ AND (finished_at > ? OR (finished_at = ? AND id > ?)) AND (finished_at < ? OR (f
 		}
 	}
 	t.Fatalf("the free run behind %d kept runs was not marked within %d passes", kept, passes)
+}
+
+func TestAMarkingQueryDeepInAKeptHistoryReadsOnlyItsPage(t *testing.T) {
+	st := storetest.Open(t)
+	retirementTeam(t, st, "ra")
+	const kept, cursor = 10000, 5000
+	old := time.Now().Add(-90 * 24 * time.Hour)
+	retirementExec(t, st, `WITH RECURSIVE r(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM r WHERE i < `+fmt.Sprint(kept)+`)
+INSERT INTO runs(team,id,number,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,git_branch,dispatch,intake_mode,created_principal,created_at,finished_at,log_retention_class,log_retention_days)
+SELECT 'ra','kept-' || i,i,'nightly','failed',?,'request',1,'gh:1','main','host','execute','account',1,CAST(? AS BIGINT) + i,'r30',30 FROM r`, []byte(`{}`), old.UnixNano())
+	retirementExec(t, st, `INSERT INTO run_pins(team,run_id,pinned_by,pinned_at) SELECT team,id,'account',1 FROM runs WHERE team = 'ra'`)
+	store.AnalyzeForTest(t, st)
+	plan := store.RetirementCandidatePlanForTest(t, st, "ra", old.UnixNano()+cursor, fmt.Sprintf("kept-%d", cursor), time.Now().Add(-30*24*time.Hour))
+	if st.Dialect() == store.DialectPostgres {
+		// safety: EXPLAIN ANALYZE counts the rows each scan read and dropped; a cursor that is only a filter drops
+		// every run before it.
+		for _, match := range regexp.MustCompile(`Rows Removed by Filter: (\d+)`).FindAllStringSubmatch(plan, -1) {
+			if removed, _ := strconv.Atoi(match[1]); removed > store.RetirementMarkPageForTest {
+				t.Fatalf("a marking query %d runs into the history read and dropped %d rows, want at most a page of %d:\n%s", cursor, removed, store.RetirementMarkPageForTest, plan)
+			}
+		}
+		if !regexp.MustCompile(`on runs r[^\n]*\n\s*Index Cond: [^\n]*finished_at >=`).MatchString(plan) {
+			t.Fatalf("the marking query does not start its index scan at the cursor:\n%s", plan)
+		}
+		return
+	}
+	if !regexp.MustCompile(`SEARCH r USING [^\n]*finished_at>`).MatchString(plan) {
+		t.Fatalf("the marking query does not start its index search at the cursor:\n%s", plan)
+	}
 }

@@ -834,7 +834,7 @@ const (
 func RetirementCandidatesForTest(ctx context.Context, st *Store, team Team, cutoff time.Time) (map[string]bool, error) {
 	out := map[string]bool{}
 	err := st.inTx(ctx, func(tx *storeTx) error {
-		rows, err := tx.queryContext(ctx, retentionCandidateSQL, team, int64(math.MinInt64), int64(math.MinInt64), "", cutoff.UnixNano(), retireMarkPage)
+		rows, err := tx.queryContext(ctx, retentionCandidateSQL, team, int64(math.MinInt64), int64(math.MinInt64), int64(math.MinInt64), "", cutoff.UnixNano(), retireMarkPage)
 		if err != nil {
 			return err
 		}
@@ -857,4 +857,20 @@ func RetirementCursorForTest(st *Store, team Team) (finished int64, id string, f
 	defer st.retirement.mu.Unlock()
 	at, ok := st.retirement.cursors[team]
 	return at.finished, at.id, !ok
+}
+
+// RetirementCandidatePlanForTest runs one marking query for team from the keyset position after, under EXPLAIN
+// ANALYZE on PostgreSQL, which reports the rows each scan read, and under EXPLAIN QUERY PLAN on SQLite.
+func RetirementCandidatePlanForTest(t *testing.T, s *Store, team Team, afterFinished int64, afterID string, cutoff time.Time) string {
+	t.Helper()
+	explain := `EXPLAIN QUERY PLAN `
+	if s.dialect == DialectPostgres {
+		explain = `EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) `
+	}
+	conn, err := s.db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	return explainLines(t, conn, explain+rewritePh(s.dialect, retentionCandidateSQL), team, afterFinished, afterFinished, afterFinished, afterID, cutoff.UnixNano(), retireMarkPage)
 }
