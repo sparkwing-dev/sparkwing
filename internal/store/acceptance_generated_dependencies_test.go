@@ -46,24 +46,9 @@ func checkStoreGeneratedDependencies(t *testing.T) (err error) {
 			return errors.New("dependent released before expansion")
 		}
 	}
-	owner, err := s.AsOperator().ResolveAuthority(ctx, plan.Actor.Authority)
+	request, err := acceptGeneratedChildren(ctx, s, tenant, plan, source)
 	if err != nil {
 		return err
-	}
-	binding := owner.Capability.Binding
-	binding.Kind, binding.NodeID, binding.Generation = capability.BindingNode, "alpha", int64(source.Generation)
-	binding.Expansion = &capability.LeaseRef{Kind: capability.UnitTrigger, ID: plan.RunID, Holder: plan.Actor.Owner.Holder, Generation: int64(plan.Actor.Owner.Generation)}
-	expander, err := s.AsOperator().DelegateCapability(ctx, capability.DelegateSpec{
-		Parent: plan.Actor.Authority, Audience: capability.Controller, Grants: []capability.Grant{capability.ExpansionSubmit},
-		Binding: binding, ExpiresAt: owner.Capability.ExpiresAt, Repositories: owner.Capability.Repositories,
-	})
-	if err != nil {
-		return err
-	}
-	request := store.ExpansionSubmission{Registration: runspec.SecretRegistration{Version: 1}, Source: source.Ref, SourceGeneration: source.Generation, Actor: runstate.Actor{Kind: runstate.ActorRunHost, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: expander.Capability.Prefix}, CapabilityPrefix: expander.Capability.Prefix}, Body: []byte(`{"jobs":[{"id":"child","groups":["children"],"deps":["alpha"],"steps":[{"id":"body"}]},{"id":"other","groups":["children"],"deps":["alpha"],"steps":[{"id":"body"}]}]}`)}
-	accepted, err := tenant.AcceptExpansion(ctx, request)
-	if err != nil || len(accepted.Nodes) != 2 {
-		return fmt.Errorf("accept expansion: %+v, %v", accepted, err)
 	}
 	if err := s.Close(); err != nil {
 		return err
@@ -137,6 +122,29 @@ func checkStoreGeneratedMembership(ctx context.Context, s *store.Store, plan sto
 		return fmt.Errorf("refused expansion changed state: %v", err)
 	}
 	return nil
+}
+
+func acceptGeneratedChildren(ctx context.Context, s *store.Store, tenant *store.Tenant, plan store.PlanAcceptance, source runstate.NodeRow) (store.ExpansionSubmission, error) {
+	owner, err := s.AsOperator().ResolveAuthority(ctx, plan.Actor.Authority)
+	if err != nil {
+		return store.ExpansionSubmission{}, err
+	}
+	binding := owner.Capability.Binding
+	binding.Kind, binding.NodeID, binding.Generation = capability.BindingNode, "alpha", int64(source.Generation)
+	binding.Expansion = &capability.LeaseRef{Kind: capability.UnitTrigger, ID: plan.RunID, Holder: plan.Actor.Owner.Holder, Generation: int64(plan.Actor.Owner.Generation)}
+	expander, err := s.AsOperator().DelegateCapability(ctx, capability.DelegateSpec{
+		Parent: plan.Actor.Authority, Audience: capability.Controller, Grants: []capability.Grant{capability.ExpansionSubmit},
+		Binding: binding, ExpiresAt: owner.Capability.ExpiresAt, Repositories: owner.Capability.Repositories,
+	})
+	if err != nil {
+		return store.ExpansionSubmission{}, err
+	}
+	request := store.ExpansionSubmission{Registration: runspec.SecretRegistration{Version: 1}, Source: source.Ref, SourceGeneration: source.Generation, Actor: runstate.Actor{Kind: runstate.ActorRunHost, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: expander.Capability.Prefix}, CapabilityPrefix: expander.Capability.Prefix}, Body: []byte(`{"jobs":[{"id":"child","groups":["children"],"deps":["alpha"],"steps":[{"id":"body"}]},{"id":"other","groups":["children"],"deps":["alpha"],"steps":[{"id":"body"}]}]}`)}
+	accepted, err := tenant.AcceptExpansion(ctx, request)
+	if err != nil || len(accepted.Nodes) != 2 {
+		return store.ExpansionSubmission{}, fmt.Errorf("accept expansion: %+v, %v", accepted, err)
+	}
+	return request, nil
 }
 
 func finishGeneratedDependencyJob(ctx context.Context, s *store.Store, tenant *store.Tenant, plan store.PlanAcceptance, id string) (runstate.NodeRow, error) {
