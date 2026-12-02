@@ -150,8 +150,11 @@ A preparation failure or an interrupt cancels and joins the startup request
 before cleanup. A controller and runner that already started keep running and
 retire after 20 idle minutes, like any private-home controller.
 Standalone runs start their in-process controller after source preparation.
-Other local API commands, doctor and schedule timers use the same startup operation. A startup failure reports why the local
-controller could not start before any request is submitted.
+Other local API commands that run or change work and schedule timers use the
+same startup operation. A startup failure reports why the local controller could
+not start before any request is submitted. Read-only commands and `doctor` never
+use it; they wait while another process is starting the controller and
+otherwise report that none is running.
 
 The controller is the only writer of the shared store. Reads, cancellation,
 retry and doctor use its API too. The controller's route policy and wire

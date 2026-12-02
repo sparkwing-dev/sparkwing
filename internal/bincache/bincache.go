@@ -35,9 +35,9 @@ func mkdirCache(dir string) error {
 	if !underSparkwingHome(dir) {
 		return err
 	}
-	return fmt.Errorf("%w\n  sparkwing holds this cache under its home directory."+
-		" Set SPARKWING_HOME to a writable directory to place it elsewhere"+
-		" (default: ~/.sparkwing)", err)
+	return fmt.Errorf("%w\n  sparkwing holds this cache under its home directory"+
+		" (SPARKWING_HOME, or ~/.sparkwing by default); make that directory writable."+
+		" Pointing SPARKWING_HOME elsewhere also moves the local controller and its runs", err)
 }
 
 // safety: callers hand bincache a destination it does not choose, and some of those
