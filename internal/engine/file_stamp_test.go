@@ -255,9 +255,9 @@ func TestRetainedEngineRehashesWhenItsIdentityOrPinMoves(t *testing.T) {
 	})
 }
 
-func TestFullVerifyHostRehashesEveryAttempt(t *testing.T) {
-	for _, setting := range []string{"", "1", "invalid"} {
-		t.Run("setting="+setting, func(t *testing.T) {
+func TestFullVerifyHostRehashesEveryAttemptWhateverTheSetting(t *testing.T) {
+	for _, setting := range []string{"", "0", "false", "1", "invalid"} {
+		t.Run("official/setting="+setting, func(t *testing.T) {
 			r, selected, _ := verifiedCachedRelease(t)
 			r.config.FullVerify = true
 			t.Setenv("SPARKWING_ENGINE_FULL_VERIFY", setting)
@@ -265,27 +265,14 @@ func TestFullVerifyHostRehashesEveryAttempt(t *testing.T) {
 			_, err := r.Ensure(t.Context(), selected.Identity, selected.Target)
 			requireCode(t, err, hosterr.IntegrityFailure)
 		})
-	}
-	t.Run("retained", func(t *testing.T) {
-		resolver, identity, path, _ := retainedReplacement(t)
-		resolver.installed = func() (string, error) { return "", os.ErrNotExist }
-		resolver.config.FullVerify = true
-		flipLastByte(t, path)
-		_, err := resolver.Ensure(t.Context(), identity, nativeEngine)
-		requireCode(t, err, hosterr.IntegrityFailure)
-	})
-}
-
-func TestFullVerifyHostSkipsRehashOnlyWhenExplicitlyOptedOut(t *testing.T) {
-	for _, setting := range []string{"0", "false"} {
-		t.Run(setting, func(t *testing.T) {
-			r, selected, _ := verifiedCachedRelease(t)
-			r.config.FullVerify = true
+		t.Run("retained/setting="+setting, func(t *testing.T) {
+			resolver, identity, path, _ := retainedReplacement(t)
+			resolver.installed = func() (string, error) { return "", os.ErrNotExist }
+			resolver.config.FullVerify = true
 			t.Setenv("SPARKWING_ENGINE_FULL_VERIFY", setting)
-			flipLastByte(t, selected.Executable)
-			if _, err := r.Ensure(t.Context(), selected.Identity, selected.Target); err != nil {
-				t.Fatalf("an explicit opt-out must allow the shortcut on a full-verify host: %v", err)
-			}
+			flipLastByte(t, path)
+			_, err := resolver.Ensure(t.Context(), identity, nativeEngine)
+			requireCode(t, err, hosterr.IntegrityFailure)
 		})
 	}
 }

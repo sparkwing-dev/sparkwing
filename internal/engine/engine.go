@@ -64,8 +64,8 @@ type Config struct {
 	HTTPClient       *http.Client
 	BuildVersion     string
 	LocalOnly        bool
-	// FullVerify hashes the engine on every check instead of trusting an unchanged file identity, unless
-	// SPARKWING_ENGINE_FULL_VERIFY is explicitly false. Hosts that run more than one principal's jobs set it.
+	// FullVerify hashes the engine on every check instead of trusting an unchanged file identity; no setting
+	// lowers it. Every runner sets it, so only local runs and the local controller's runner use the shortcut.
 	FullVerify bool
 	// TrustedKeys defaults to releaseauth.PublicKeys when nil. NewResolver copies every key.
 	TrustedKeys []ed25519.PublicKey

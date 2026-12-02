@@ -15,12 +15,9 @@ Pipeline code can read and use everything that user can:
   work;
 - the network the machine reaches, including private networks and local
   services.
-- the Sparkwing engine cached in the runner's home. A shared or `--service-user`
-  runner hashes the engine before every job, so a job that rewrites it is caught
-  by the next one. `SPARKWING_ENGINE_FULL_VERIFY=0` in the service's environment
-  turns that off on Linux ext4 and lets a job that edits the engine through a
-  shared memory mapping go unnoticed by later jobs; see
-  [engine reuse](engine-policy.md#engine-reuse-within-a-process).
+- the Sparkwing engine cached in the runner's home. Every runner hashes the
+  engine before every job, so a job that rewrites it is caught by the next one;
+  see [engine reuse](engine-policy.md#engine-reuse-within-a-process).
 
 A runner enrolled into a person's own login exposes that person's whole account.
 `sparkwing runners add` warns when a shared runner is enrolled into an account

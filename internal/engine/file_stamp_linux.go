@@ -8,9 +8,9 @@ import (
 
 const ext4Magic = 0xEF53
 
-// safety: ext4 alone is allowed because the stamper was checked on it. tmpfs never times writes through a shared
-// mapping, overlayfs hides the filesystem beneath it, and XFS, Btrfs and ZFS are unverified. ext2 and ext3 report
-// ext4's number because the ext4 driver mounts them.
+// safety: the ext family alone is allowed: ext2, ext3 and ext4 share this number, ext4 was checked with the real
+// stamper, and the others are admitted on that basis. tmpfs never times writes through a shared mapping, overlayfs
+// hides the filesystem beneath it, and XFS, Btrfs and ZFS are unverified.
 func trustedFilesystem(magic uint32) bool {
 	return magic == ext4Magic
 }

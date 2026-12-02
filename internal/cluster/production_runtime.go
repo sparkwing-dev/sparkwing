@@ -24,7 +24,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 	"github.com/sparkwing-dev/sparkwing/internal/source"
 	"github.com/sparkwing-dev/sparkwing/internal/sourceurl"
-	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 )
 
@@ -43,13 +42,12 @@ func productionRuntimeWith(version string, lookup hostLookup) clusterRuntime {
 			if err != nil {
 				return runners.RuntimeConfig{}, err
 			}
-			fullVerify := runnerVerifiesEngineFully(options.Config)
-			engines, err := engine.NewResolver(runnerEngineConfig(home, version, fullVerify, ""))
+			engines, err := engine.NewResolver(runnerEngineConfig(home, version, ""))
 			if err != nil {
 				return runners.RuntimeConfig{}, err
 			}
 
-			hosting := &productionHost{UnitHost: productionHostingAt(home, version, client.EngineOptions{URL: *options.Config.Controller}, "", options.Config.LocalAdmission != nil && *options.Config.LocalAdmission, fullVerify, options.SubmitAccept, options.actions)}
+			hosting := &productionHost{UnitHost: productionHostingAt(home, version, client.EngineOptions{URL: *options.Config.Controller}, "", options.Config.LocalAdmission != nil && *options.Config.LocalAdmission, options.SubmitAccept, options.actions)}
 			installation, err := productionInstallation(options.ConfigPath, hosting)
 			if err != nil {
 				return runners.RuntimeConfig{}, err
@@ -96,22 +94,17 @@ func productionRuntimeWith(version string, lookup hostLookup) clusterRuntime {
 					return launcher.BootstrapHost{}, nil, err
 				}
 				controllerClient := controllerHTTP(options.ControllerURL, lookup)
-				return launcher.BootstrapHost{HTTP: controllerClient, Host: productionHostingAt(home, version, client.EngineOptions{URL: options.ControllerURL, HTTP: controllerClient}, options.ModuleCache, false, true, procenv.SubmitAcceptAll(), nil)}, nil, nil
+				return launcher.BootstrapHost{HTTP: controllerClient, Host: productionHostingAt(home, version, client.EngineOptions{URL: options.ControllerURL, HTTP: controllerClient}, options.ModuleCache, false, procenv.SubmitAcceptAll(), nil)}, nil, nil
 			},
 		},
 	}
 }
 
 // safety: the owner's pause wraps every other claim adjustment, so a paused runner offers nothing.
-// safety: only a personal runner sharing its owner's local admission runs one principal's jobs; a shared runner
-// (--repos), a --service-user runner (no local admission) and a config from before the field existed hash the engine
-// on every attempt, because job code there runs as the runner's user and the hash is the only tamper check.
-func runnerVerifiesEngineFully(config userconfig.RunnerConfig) bool {
-	return len(config.Repos) > 0 || config.LocalAdmission == nil || !*config.LocalAdmission
-}
-
-func runnerEngineConfig(home, version string, fullVerify bool, shipped string) engine.Config {
-	return engine.Config{BuildVersion: version, CacheDirectory: filepath.Join(home, "engines"), LocalBuildDirectory: filepath.Join(home, "runners", "builds"), ShippedDirectory: shipped, FullVerify: fullVerify}
+// safety: a runner process cannot prove whose jobs it runs (a personal role is known only to the controller), so
+// every runner and hosted Pod hashes the engine on every attempt.
+func runnerEngineConfig(home, version, shipped string) engine.Config {
+	return engine.Config{BuildVersion: version, CacheDirectory: filepath.Join(home, "engines"), LocalBuildDirectory: filepath.Join(home, "runners", "builds"), ShippedDirectory: shipped, FullVerify: true}
 }
 
 func pausableClient(open func(client.EngineOptions) (controllerwire.Controller, error), credentialsDir string) func(client.EngineOptions) (controllerwire.Controller, error) {
@@ -129,7 +122,7 @@ func fixedBearer(raw string) func(context.Context) (string, error) {
 }
 
 // safety: a Cloud Job serves one claim and is then discarded, and a requester's own machine is its operator, so both accept every submittable name.
-func productionHostingAt(home, version string, connection client.EngineOptions, modules string, admission, fullVerify bool, accept procenv.SubmitAccept, actions *githubActionsSource) runners.Hosting {
+func productionHostingAt(home, version string, connection client.EngineOptions, modules string, admission bool, accept procenv.SubmitAccept, actions *githubActionsSource) runners.Hosting {
 	var machineAdmission *nodehost.LocalAdmission
 	if admission {
 		machineAdmission = nodehost.RunnerMachineAdmission(home, version)
@@ -138,7 +131,7 @@ func productionHostingAt(home, version string, connection client.EngineOptions, 
 	hosting := runners.NativeHosting(runners.NativeHostingConfig{
 		Home: home, Controller: connection, Admission: machineAdmission, SubmitAccept: accept, PrepareSource: modules != "",
 		Source: func(ctx context.Context, unit controllerwire.ClaimedUnit, options client.EngineOptions) (source.Options, error) {
-			engines, err := engine.NewResolver(runnerEngineConfig(home, version, fullVerify, engine.ShippedReleasesDirectory))
+			engines, err := engine.NewResolver(runnerEngineConfig(home, version, engine.ShippedReleasesDirectory))
 			if err != nil {
 				return source.Options{}, err
 			}

@@ -28,14 +28,11 @@ A host process hashes the whole engine executable the first time it uses it. On 
 
 A matching identity is a shortcut that assumes every process able to write the engine belongs to the host's own user. It never proves the bytes are unchanged.
 
-The shortcut applies only on Linux, only on ext4 (including ext2 and ext3 mounted by the ext4 driver), and only in these processes:
-
-- `sparkwing` runs and the local controller's runner;
-- a personal runner enrolled without `--repos` or `--service-user`.
+The shortcut applies only to `sparkwing` runs and the local controller's runner, and only on Linux ext2, ext3 or ext4. These three share one filesystem number, so the check cannot tell them apart. ext4 is the member tested with the real stamper, and ext2 and ext3 are admitted on that basis.
 
 Everything else hashes the engine on every attempt:
 
-- shared runners (`--repos`), `--service-user` runners, and runners whose configuration predates the `local_admission` setting;
+- every runner enrolled with `sparkwing runners add`: personal, shared or `--service-user`. A runner process cannot prove whose jobs it runs, because only the controller knows a runner's role;
 - hosted work Pods, which serve one claim each;
 - tmpfs, because writes through a shared memory mapping never move its times;
 - overlayfs, because it hides the filesystem beneath it;
@@ -44,14 +41,9 @@ Everything else hashes the engine on every attempt:
 
 XFS, Btrfs, ZFS and APFS have not been checked yet, so they stay on the full hash. A file changed in the last two seconds, an identity that moved or an error reading it also causes a full hash. The two-second wait means a rewrite inside one timestamp tick cannot keep the recorded times.
 
-The shortcut catches an ordinary rewrite, replacement by rename, truncation, and a rewrite that restores the modification time, because the change time moves and an unprivileged process cannot set it back. It does not catch a process running as the same OS user that changes the bytes without moving the change time. On ext4, a write through a shared memory mapping to a page that was already dirty when the identity was recorded moves neither time, even after `msync`; only a later write, once writeback has cleaned the page, moves them. Changing the system clock, which needs privilege, can do the same. Neither check covers bytes swapped between the check and a later open by path. On a single-user machine, same-user code already sits inside the [local trust boundary](security.md). On shared and `--service-user` runners job code runs as the runner's user, which is why those runners keep the hash; see [what the runner's OS user exposes](shared-runners.md#what-the-runners-os-user-exposes).
+The shortcut catches an ordinary rewrite, replacement by rename, truncation, and a rewrite that restores the modification time, because the change time moves and an unprivileged process cannot set it back. It does not catch a process running as the same OS user that changes the bytes without moving the change time. On ext4, a write through a shared memory mapping to a page that was already dirty when the identity was recorded moves neither time, even after `msync`; only a later write, once writeback has cleaned the page, moves them. Changing the system clock, which needs privilege, can do the same. Neither check covers bytes swapped between the check and a later open by path. On a single-user machine, same-user code already sits inside the [local trust boundary](security.md). On runners, job code from anyone the runner serves runs as the runner's user, which is why runners keep the hash; see [what the runner's OS user exposes](shared-runners.md#what-the-runners-os-user-exposes).
 
-`SPARKWING_ENGINE_FULL_VERIFY` overrides the default in the process that runs jobs. Set it to `1` to hash on every attempt where the shortcut would apply. Set it to `0` or `false` to let a shared or `--service-user` runner on ext4 use the shortcut; that accepts the risk above for every repository the runner serves. Any other value hashes. For a runner service, set it with these steps:
-
-- A `--service-user` runner on Linux runs as the system unit `sparkwing-runner-ACCOUNT.service`. Run `sudo systemctl edit sparkwing-runner-ACCOUNT.service`, add the two lines `[Service]` and `Environment=SPARKWING_ENGINE_FULL_VERIFY=1`, save, then run `sudo systemctl restart sparkwing-runner-ACCOUNT.service`. The drop-in lives beside the unit and survives `sparkwing runners add` rewriting the unit.
-- A personal runner on Linux runs as the user unit `sparkwing-runner.service`. Run `systemctl --user edit sparkwing-runner.service`, add the same two lines, then run `systemctl --user restart sparkwing-runner.service`.
-- The local controller's runner inherits the environment the controller started with. Export the variable, run `sparkwing daemon stop`, then start the next run from that shell.
-- macOS runners need no setting, because macOS always hashes.
+Set `SPARKWING_ENGINE_FULL_VERIFY=1` to hash on every attempt where the shortcut would apply. Any value other than empty, `0` or `false` does the same. The variable can only add verification: no value lets a runner or hosted Pod skip the hash. The local controller's runner inherits the environment the controller started with. To apply the variable to it, export the variable, run `sparkwing daemon stop`, then start the next run from that shell.
 
 Upgrade verification reads the selected engine's command index to choose its
 pipeline detail verb. Published engines can advertise `describe`, while newer

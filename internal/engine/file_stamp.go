@@ -33,10 +33,11 @@ func defaultStamper(file *os.File) (fileStamp, bool) {
 	return openFileStamp(file, time.Now())
 }
 
-// safety: an explicit false is the only way to skip a hash a host defaults to; any other non-boolean value hashes.
+// safety: the variable can only add verification: a host that hashes by default always hashes, and a value that
+// is not a boolean counts as on.
 func fullVerificationForced(byDefault bool) bool {
 	value := os.Getenv("SPARKWING_ENGINE_FULL_VERIFY")
-	if value == "" {
+	if byDefault || value == "" {
 		return byDefault
 	}
 	on, err := strconv.ParseBool(value)
