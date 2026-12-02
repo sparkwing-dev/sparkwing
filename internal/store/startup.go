@@ -89,7 +89,7 @@ func (s *Store) recordLauncherStartup(ctx context.Context, authority capability.
 				return nil
 			}
 		}
-		_, err = appendEventTx(ctx, tx, team, string(unit.RunID), string(unit.NodeID), "cloud_startup", cloudStartupReceipt{Award: observation.Award, Unit: unit, Startup: incoming}, tx.now(ctx), false)
+		err = appendEventTx(ctx, tx, team, string(unit.RunID), string(unit.NodeID), "cloud_startup", cloudStartupReceipt{Award: observation.Award, Unit: unit, Startup: incoming}, tx.now(ctx), false, 0)
 		return err
 	})
 }

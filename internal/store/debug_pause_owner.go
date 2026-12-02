@@ -54,7 +54,7 @@ func (t *Tenant) OwnerDebugPause(ctx context.Context, ref runspec.NodeRef, gener
 			if _, err = tx.execContext(ctx, `UPDATE nodes SET status_detail='paused' WHERE team=? AND run_id=? AND node_id=?`, t.team, ref.RunID, ref.NodeID); err != nil {
 				return err
 			}
-			_, err = appendEventTx(ctx, tx, t.team, string(ref.RunID), string(ref.NodeID), runstate.EventDebugPaused, map[string]any{"reason": reason, "expires_at": now.Add(timeout)}, now, true)
+			err = appendEventTx(ctx, tx, t.team, string(ref.RunID), string(ref.NodeID), runstate.EventDebugPaused, map[string]any{"reason": reason, "expires_at": now.Add(timeout)}, now, true, 0)
 			return err
 		}
 		if err != nil {
@@ -79,7 +79,7 @@ func (t *Tenant) OwnerDebugPause(ctx context.Context, ref runspec.NodeRef, gener
 		if _, err = tx.execContext(ctx, `UPDATE nodes SET status_detail='' WHERE team=? AND run_id=? AND node_id=? AND status_detail='paused'`, t.team, ref.RunID, ref.NodeID); err != nil {
 			return err
 		}
-		_, err = appendEventTx(ctx, tx, t.team, string(ref.RunID), string(ref.NodeID), runstate.EventDebugResumed, map[string]string{"release_kind": kind}, now, true)
+		err = appendEventTx(ctx, tx, t.team, string(ref.RunID), string(ref.NodeID), runstate.EventDebugResumed, map[string]string{"release_kind": kind}, now, true, 0)
 		released = err == nil
 		return err
 	})

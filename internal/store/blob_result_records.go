@@ -50,9 +50,9 @@ func (r *blobRecords) AttachResultRecords(ctx context.Context, tx *storeTx, team
 
 var _ nodeResultRecords = (*blobRecords)(nil)
 
-func persistNodeResultSelectorsTx(ctx context.Context, tx *storeTx, team Team, row runstate.NodeRow, result *runstate.NodeResult) error {
+func encodeNodeResultSelectors(row runstate.NodeRow, result *runstate.NodeResult) ([]byte, []byte, error) {
 	var output, manifest []byte
-	if row.Status == runstate.StatusDone && result != nil {
+	if row.Status == runstate.StatusDone {
 		for _, part := range []struct {
 			key *blob.RecordKey
 			raw *[]byte
@@ -60,12 +60,11 @@ func persistNodeResultSelectorsTx(ctx context.Context, tx *storeTx, team Team, r
 			if part.key != nil {
 				body, err := json.Marshal(part.key)
 				if err != nil {
-					return err
+					return nil, nil, err
 				}
 				*part.raw = body
 			}
 		}
 	}
-	_, err := tx.execContext(ctx, "UPDATE nodes SET output_record=?,manifest_record=? WHERE team=? AND run_id=? AND node_id=?", output, manifest, team, row.Ref.RunID, row.Ref.NodeID)
-	return err
+	return output, manifest, nil
 }

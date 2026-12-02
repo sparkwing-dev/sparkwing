@@ -112,7 +112,7 @@ func (s *Store) recordSecretPreflight(ctx context.Context, team Team, request Pl
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE team=? AND run_id=? AND node_id=? AND kind=?`, team, refused.RunID, PlanNodeID, runstate.EventSecretPreflightRefused).Scan(&existing); err != nil || existing != 0 {
 			return err
 		}
-		if _, err := appendEventTx(ctx, tx, team, refused.RunID, PlanNodeID, runstate.EventSecretPreflightRefused, map[string]string{"message": refused.detail()}, tx.now(ctx), true); err != nil {
+		if err := appendEventTx(ctx, tx, team, refused.RunID, PlanNodeID, runstate.EventSecretPreflightRefused, map[string]string{"message": refused.detail()}, tx.now(ctx), true, 0); err != nil {
 			return err
 		}
 		return planAuthorityTx(ctx, tx, team, request)

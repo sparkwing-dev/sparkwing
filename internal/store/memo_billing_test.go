@@ -80,7 +80,7 @@ func CloudMemoBilling(t *testing.T, open func(*testing.T) *Store) {
 				appendHistorical := func(payload any) {
 					t.Helper()
 					if err := s.inTx(t.Context(), func(tx *storeTx) error {
-						_, err := appendEventTx(t.Context(), tx, tenant.team, "run", "job", runstate.EventMemoServed, payload, tx.now(t.Context()), true)
+						err := appendEventTx(t.Context(), tx, tenant.team, "run", "job", runstate.EventMemoServed, payload, tx.now(t.Context()), true, 0)
 						return err
 					}); err != nil {
 						t.Fatal(err)
@@ -100,7 +100,7 @@ func CloudMemoBilling(t *testing.T, open func(*testing.T) *Store) {
 					output = &own.Key
 					forged := memoServedReceipt{Attempt: intent.Identity.Attempt.Value, Source: original.Key, Digest: original.Digest, Output: runspec.Optional[blob.Digest]{Set: true, Value: intent.Digest}}
 					if err := s.inTx(t.Context(), func(tx *storeTx) error {
-						_, err := appendEventTx(t.Context(), tx, tenant.team, "run", "job", runstate.EventMemoServed, forged, tx.now(t.Context()), true)
+						err := appendEventTx(t.Context(), tx, tenant.team, "run", "job", runstate.EventMemoServed, forged, tx.now(t.Context()), true, 0)
 						return err
 					}); err != nil {
 						t.Fatal(err)

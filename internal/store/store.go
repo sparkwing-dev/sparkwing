@@ -1095,7 +1095,7 @@ func (t *Tenant) AppendEvent(ctx context.Context, runID, nodeID, kind string, pa
 		if err := lockStateRunTx(ctx, tx, t.team, runID); err != nil {
 			return err
 		}
-		_, err := appendEventTx(ctx, tx, t.team, runID, nodeID, kind, payload, tx.now(ctx), false)
+		err := appendEventTx(ctx, tx, t.team, runID, nodeID, kind, payload, tx.now(ctx), false, 0)
 		if errors.Is(err, sql.ErrNoRows) {
 			return notFound("run", runID)
 		}
@@ -1105,7 +1105,7 @@ func (t *Tenant) AppendEvent(ctx context.Context, runID, nodeID, kind string, pa
 
 // appendEventTx appends a run's next event and admits its bytes through the storage rule. A lifecycle event, the
 // run's own state record, is counted but never refused, so a run past its storage limit can still finish.
-func appendEventTx(ctx context.Context, tx *storeTx, team Team, runID, nodeID, kind string, payload any, at time.Time, lifecycle bool) (int64, error) {
+func appendEventTx(ctx context.Context, tx *storeTx, team Team, runID, nodeID, kind string, payload any, at time.Time, lifecycle bool, stateSeq int64) error {
 	var raw []byte
 	var err error
 	switch value := payload.(type) {
@@ -1117,31 +1117,28 @@ func appendEventTx(ctx context.Context, tx *storeTx, team Team, runID, nodeID, k
 		raw, err = json.Marshal(value)
 	}
 	if err != nil {
-		return 0, err
+		return err
 	}
 	size := eventBytes(kind, raw)
 	if !lifecycle {
 		if err := validateEventKind(kind); err != nil {
-			return 0, err
+			return err
 		}
 		if err := refuseEventOverLimitsTx(ctx, tx, team, runID, size); err != nil {
-			return 0, err
+			return err
 		}
 	}
 	if err := admitStorageGrowthTx(ctx, tx, team, storageGrowth{run: runID, bytes: size, lifecycle: lifecycle}); err != nil {
-		return 0, err
+		return err
 	}
 	var seq int64
 	if err := tx.QueryRowContext(ctx, `UPDATE runs SET event_bytes=event_bytes+?,event_count=event_count+1 WHERE team=? AND id=? RETURNING event_count`, size, team, runID).Scan(&seq); err != nil {
-		return 0, err
+		return err
 	}
 	_, err = tx.execContext(ctx, `
-INSERT INTO events (team, run_id, seq, node_id, kind, ts, payload)
-VALUES (?,?,?,?,?,?,?)`, string(team), runID, seq, nodeID, kind, at.UnixNano(), raw)
-	if err != nil {
-		return 0, err
-	}
-	return seq, err
+INSERT INTO events (team, run_id, seq, node_id, kind, ts, payload, state_seq)
+VALUES (?,?,?,?,?,?,?,?)`, string(team), runID, seq, nodeID, kind, at.UnixNano(), raw, stateSeq)
+	return err
 }
 
 // ErrNotFound is returned when a lookup misses.

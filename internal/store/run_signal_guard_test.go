@@ -46,11 +46,10 @@ var (
 		"(*Operator).backfillClaimSpecTx": "the schema upgrade runs before the store serves, so no owner waits",
 
 		"appendEventTx":                           "inserts an event row only; no owner projection or placement input reads events, and each state change an event records is marked by its own state write",
-		"appendStateEventTx":                      "sets the state sequence on an event row only; the state write it records marks the run",
 		"(*Tenant).OwnerDebugPause":               "a debug pause's status detail and event are outside the owner projection",
 		"(*Tenant).ResumeAuthorizedDebugPause":    "a debug pause's status detail and event are outside the owner projection",
 		"(*Tenant).CreateAuthorizedDebugPause":    "a debug pause's status detail and event are outside the owner projection",
-		"persistNodeResultSelectorsTx":            "output and manifest records are outside the owner projection and placement",
+		"writeNodeResultTx":                       "runs inside the job transition, which marks the same transaction",
 		"(*Operator).SetNodeAttention":            "attention reasons are diagnostics",
 		"retireClaimContextTx":                    "runs inside a job's done edge, which marks the run",
 		"(*Tenant).WriteActivity":                 "status detail is display text",

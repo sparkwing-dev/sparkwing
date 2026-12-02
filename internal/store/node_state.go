@@ -350,26 +350,7 @@ func transitionNodeStateTx(ctx context.Context, tx *storeTx, team Team, change n
 		return runstate.Applied{}, err
 	}
 	if !edge.RequestOnly {
-		if err := persistNodeResultSelectorsTx(ctx, tx, team, row, change.Extra.Result); err != nil {
-			return runstate.Applied{}, err
-		}
-	}
-	if result := change.Extra.Result; result != nil && !edge.RequestOnly {
-		var failure []byte
-		if result.Failure != nil {
-			if err := validateRecordedFailure(row.Ref, result.Failure); err != nil {
-				return runstate.Applied{}, err
-			}
-			failure, err = json.Marshal(result.Failure)
-			if err != nil {
-				return runstate.Applied{}, err
-			}
-		}
-		if _, err := tx.execContext(ctx, `UPDATE nodes SET error=?,failure_reason=?,exit_code=?,failure_json=? WHERE team=? AND run_id=? AND node_id=?`, result.MaskedError, result.Reason, result.ExitCode, failure, team, row.Ref.RunID, row.Ref.NodeID); err != nil {
-			return runstate.Applied{}, err
-		}
-	} else if row.Status == runstate.StatusDone || change.To == runstate.NodeRunning {
-		if _, err := tx.execContext(ctx, `UPDATE nodes SET failure_json=NULL WHERE team=? AND run_id=? AND node_id=?`, team, row.Ref.RunID, row.Ref.NodeID); err != nil {
+		if err := writeNodeResultTx(ctx, tx, team, row, change); err != nil {
 			return runstate.Applied{}, err
 		}
 	}
@@ -978,6 +959,34 @@ func writeNodeStateTx(ctx context.Context, tx *storeTx, team Team, row runstate.
 	return nil
 }
 
+func writeNodeResultTx(ctx context.Context, tx *storeTx, team Team, row runstate.NodeRow, change nodeTransition) error {
+	result := change.Extra.Result
+	if result == nil {
+		clearFailure := row.Status == runstate.StatusDone || change.To == runstate.NodeRunning
+		_, err := tx.execContext(ctx, `UPDATE nodes SET output_record=NULL,manifest_record=NULL,
+            failure_json=CASE WHEN ? THEN NULL ELSE failure_json END
+            WHERE team=? AND run_id=? AND node_id=?`, clearFailure, team, row.Ref.RunID, row.Ref.NodeID)
+		return err
+	}
+	output, manifest, err := encodeNodeResultSelectors(row, result)
+	if err != nil {
+		return err
+	}
+	var failure []byte
+	if result.Failure != nil {
+		if err := validateRecordedFailure(row.Ref, result.Failure); err != nil {
+			return err
+		}
+		failure, err = json.Marshal(result.Failure)
+		if err != nil {
+			return err
+		}
+	}
+	_, err = tx.execContext(ctx, `UPDATE nodes SET output_record=?,manifest_record=?,error=?,failure_reason=?,exit_code=?,failure_json=?
+        WHERE team=? AND run_id=? AND node_id=?`, output, manifest, result.MaskedError, result.Reason, result.ExitCode, failure, team, row.Ref.RunID, row.Ref.NodeID)
+	return err
+}
+
 func timeNS(value *time.Time) any {
 	if value == nil {
 		return nil
@@ -989,12 +998,7 @@ func appendStateEventTx(ctx context.Context, tx *storeTx, team Team, ref runspec
 	if !slices.Contains(runstate.RunEventKinds, kind) {
 		return fmt.Errorf("%w: %q is not in runstate.RunEventKinds", errInvalidEventKind, kind)
 	}
-	seq, err := appendEventTx(ctx, tx, team, string(ref.RunID), string(ref.NodeID), kind, payload, now, true)
-	if err != nil {
-		return err
-	}
-	_, err = tx.execContext(ctx, `UPDATE events SET state_seq=? WHERE team=? AND run_id=? AND seq=?`, stateSeq, team, ref.RunID, seq)
-	return err
+	return appendEventTx(ctx, tx, team, string(ref.RunID), string(ref.NodeID), kind, payload, now, true, stateSeq)
 }
 
 func checkApprovalEdgeTx(ctx context.Context, tx *storeTx, team Team, row runstate.NodeRow, change nodeTransition, now time.Time) error {

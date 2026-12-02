@@ -69,7 +69,7 @@ func recordMemoServedTx(ctx context.Context, tx *storeTx, team Team, attempt run
 	if err := tx.operator.recordAudit(ctx, tx, auditContext{Team: team, Actor: auditActor{system: auditController}}, audit); err != nil {
 		return err
 	}
-	_, err = appendEventTx(ctx, tx, team, attempt.RunID, attempt.NodeID, runstate.EventMemoServed, receipt, tx.now(ctx), true)
+	err = appendEventTx(ctx, tx, team, attempt.RunID, attempt.NodeID, runstate.EventMemoServed, receipt, tx.now(ctx), true, 0)
 	return err
 }
 
