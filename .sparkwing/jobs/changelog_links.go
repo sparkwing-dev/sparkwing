@@ -69,6 +69,38 @@ func LintChangelogDocLinks(body string, repo fs.FS) []ChangelogIssue {
 	return issues
 }
 
+const relativeUnreleasedLinkCategory = "relative-unreleased-link"
+
+// safety: the release cut copies fragments verbatim into the root CHANGELOG.md and repoints only
+// docs/migrations/_unreleased.md links, so a ../ or ./ target in an unreleased entry resolves nowhere.
+var relativeLinkRe = regexp.MustCompile(`\]\((\.\.?/[^)\s]*)\)`)
+
+var releaseHeadingRe = regexp.MustCompile(`^##\s`)
+
+// LintUnreleasedRelativeLinks reports every link in the Unreleased section, where collected fragments land, whose
+// target starts with ../ or ./.
+func LintUnreleasedRelativeLinks(body string) []ChangelogIssue {
+	var issues []ChangelogIssue
+	unreleased := false
+	for line, text := range strings.Split(body, "\n") {
+		if releaseHeadingRe.MatchString(text) {
+			unreleased = strings.Contains(strings.ToLower(text), "unreleased")
+			continue
+		}
+		if !unreleased {
+			continue
+		}
+		for _, m := range relativeLinkRe.FindAllStringSubmatch(text, -1) {
+			issues = append(issues, ChangelogIssue{
+				Line:     line + 1,
+				Category: relativeUnreleasedLinkCategory,
+				Message:  fmt.Sprintf("links to %s; the release copies this entry into CHANGELOG.md, so use a docs/... path", m[1]),
+			})
+		}
+	}
+	return issues
+}
+
 func anchorInHeadings(anchor string, headings []string) bool {
 	for _, h := range headings {
 		if docs.MigrationAnchor(h) == anchor {

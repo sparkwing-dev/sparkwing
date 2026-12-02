@@ -75,3 +75,13 @@ func TestMigrationAnchor_StillReportsOneNoHeadingMatches(t *testing.T) {
 		t.Fatalf("issues = %v, want one missing-migration-anchor", categories(got))
 	}
 }
+
+func TestLintUnreleasedRelativeLinks_ReportsOnlyUnreleasedRelativeTargets(t *testing.T) {
+	body := "# Changelog\n\n## [Unreleased]\n\n- **store:** See the [guide](../migrations/_unreleased.md#a) and [this](./x.md).\n" +
+		"- **cli:** See the [guide](docs/migrations/_unreleased.md#b).\n\n## [v1.0.0] - 2026-01-01\n\n- **cli:** Old [link](../old.md).\n"
+	got := LintUnreleasedRelativeLinks(body)
+	if len(got) != 2 || got[0].Line != 5 || got[1].Line != 5 || !strings.Contains(got[0].Message, "../migrations/_unreleased.md#a") ||
+		!strings.Contains(got[0].Message, "use a docs/... path") || !strings.Contains(got[1].Message, "./x.md") {
+		t.Fatalf("relative links in the Unreleased section = %+v, want the two on line 5 only", got)
+	}
+}
