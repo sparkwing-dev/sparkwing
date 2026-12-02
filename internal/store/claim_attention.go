@@ -313,23 +313,8 @@ func (o *Operator) setNodeAttentionBatch(ctx context.Context, batch []NodeAttent
    AND EXISTS (SELECT 1 FROM runs r WHERE r.team=n.team AND r.id=n.run_id
                AND r.status IN ('pending','running') AND r.cancel_requested_at IS NULL)` + o.s.nodeAttentionLock(len(batch) > 1) + `)
  UPDATE nodes SET attention_reason=e.reason FROM eligible e
- WHERE nodes.team=e.team AND nodes.run_id=e.run_id AND nodes.node_id=e.node_id
- RETURNING nodes.team,nodes.run_id`
-	err := o.s.inTx(ctx, func(tx *storeTx) error {
-		rows, err := tx.queryContext(ctx, query, args...)
-		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var team Team
-			var run string
-			if err := rows.Scan(&team, &run); err != nil {
-				return errors.Join(err, rows.Close())
-			}
-			tx.noteRunChange(team, run)
-		}
-		return errors.Join(rows.Err(), rows.Close())
-	})
+ WHERE nodes.team=e.team AND nodes.run_id=e.run_id AND nodes.node_id=e.node_id`
+	_, err := o.s.exec(ctx, query, args...)
 	if err == nil || len(batch) == 1 || ctx.Err() != nil || errors.Is(err, errControllerFenced) {
 		return err
 	}

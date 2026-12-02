@@ -50,6 +50,7 @@ var (
 		"(*Tenant).ResumeAuthorizedDebugPause":    "a debug pause's status detail and event are outside the owner projection",
 		"(*Tenant).CreateAuthorizedDebugPause":    "a debug pause's status detail and event are outside the owner projection",
 		"writeNodeResultTx":                       "runs inside the job transition, which marks the same transaction",
+		"(*Operator).setNodeAttentionBatch":       "attention reasons are diagnostics",
 		"retireClaimContextTx":                    "runs inside a job's done edge, which marks the run",
 		"(*Tenant).WriteActivity":                 "status detail is display text",
 		"renewLauncherPreparationTx":              "lease renewal; a lapsed lease ends the owner's hold by its authority deadline",

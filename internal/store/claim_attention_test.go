@@ -41,8 +41,10 @@ func TestSetNodeAttentionWriteBudget(t *testing.T) {
 			for i, update := range updates {
 				select {
 				case <-watches[i].Run:
+					t.Fatalf("attention update notified the owner of %s", update.RunID)
+				case <-watches[i].Team:
+					t.Fatalf("attention update notified placement watchers for %s", update.Team)
 				default:
-					t.Fatalf("run %s was not notified", update.RunID)
 				}
 				run, err := tenant.GetRun(t.Context(), update.RunID)
 				if err != nil || run.NeedsAttention != update.Reason {
