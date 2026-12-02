@@ -49,7 +49,7 @@ func (t *Tenant) ReadRunLogView(ctx context.Context, runID string, eventsOnly bo
 	if err != nil {
 		return view, err
 	}
-	defer rollbackOrLog(tx)
+	defer rollbackOrLog(tx) //nolint:contextcheck // Rollback uses the context captured by beginSnapshotReadTx.
 	err = tx.QueryRowContext(ctx, `SELECT finished_at IS NOT NULL FROM runs WHERE team=? AND id=?`, t.team, runID).Scan(&view.Finished)
 	if errors.Is(err, sql.ErrNoRows) {
 		return view, notFound("run", runID)
@@ -63,7 +63,7 @@ func (t *Tenant) ReadRunLogView(ctx context.Context, runID string, eventsOnly bo
 			return view, err
 		}
 	}
-	return view, tx.Commit()
+	return view, tx.Commit() //nolint:contextcheck // Commit uses the context captured by beginSnapshotReadTx.
 }
 
 // JobResult is a job's persisted masked summary and annotations written outside any step.
