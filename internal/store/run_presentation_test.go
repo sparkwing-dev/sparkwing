@@ -16,7 +16,7 @@ func TestListedRunProjectionAllocationBudget(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	// Four allocations leave no room for a separate JSON scan of the envelope.
+	// perf: four allocations leave no room for a separate JSON scan of the envelope.
 	// Recheck the projection budget when encoding/json changes its allocation behavior.
 	if allocations > 4 {
 		t.Fatalf("projecting a listed run allocated %.0f times, budget is 4", allocations)

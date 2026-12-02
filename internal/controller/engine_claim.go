@@ -173,7 +173,7 @@ func awaitClaimable(ctx context.Context, committed <-chan struct{}, until, searc
 	}
 	if !claim.WakeAt.IsZero() {
 		if claim.WakeAt.Equal(previousDeadline) {
-			// A coarse or slow store clock can report the same edge on a retry.
+			// safety: a coarse or slow store clock can report the same edge on a retry.
 			earliest = laterClaimTime(earliest, now.Add(repeatedClaimDeadlineWait))
 		}
 		if next := now.Add(claim.WakeAfter); next.Before(lapse) {

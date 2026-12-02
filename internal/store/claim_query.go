@@ -620,7 +620,7 @@ func (o *Operator) claimObserversTx(ctx context.Context, tx *storeTx, current cl
 		if err != nil {
 			return nil, err
 		}
-		// The comparison is inclusive, and SQLite's store clock resolves to milliseconds.
+		// safety: the comparison is inclusive, and SQLite's store clock resolves to milliseconds.
 		noteClaimWake(ctx, poll.ObservedAt.Add(horizon).Add(time.Millisecond))
 		f.ObservedAt = poll.ObservedAt.UnixNano()
 		facts = append(facts, f)

@@ -40,7 +40,7 @@ func scanClaimWake(ctx context.Context, row rowScanner) error {
 	return nil
 }
 
-// claimQueueDeadlineSQL reads just the pending timed subset through the normal
+// perf: claimQueueDeadlineSQL reads just the pending timed subset through the normal
 // claim eligibility predicate. One statement covers both ready times and group waits.
 func claimQueueDeadlineSQL(template *claimSQL, demand UnitDemand, until time.Time) (string, []any, error) {
 	kinds := slices.DeleteFunc(slices.Clone(template.kinds), func(kind capability.UnitKind) bool {
