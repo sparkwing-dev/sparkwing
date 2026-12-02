@@ -339,13 +339,13 @@ func runSparkwing(args []string) (result error) {
 	case strings.HasPrefix(inv.Command.Path, "sparkwing operator teams "):
 		return runOperatorTeams(inv)
 	case strings.HasPrefix(inv.Command.Path, "sparkwing operator warm-capacity "):
-		return runWarmCapacityCommand(context.Background(), inv, os.Stdout, resolveOperatorManager)
+		return runWarmCapacityCommand(context.Background(), inv, os.Stdout, operatorManagerFor(inv.Command.Path))
 	case strings.HasPrefix(inv.Command.Path, "sparkwing operator limits "):
 		return runOperatorLimits(inv)
 	case strings.HasPrefix(inv.Command.Path, "sparkwing operator object-store "):
 		return runOperatorObjectStore(inv)
 	case strings.HasPrefix(inv.Command.Path, "sparkwing operator secrets "):
-		return runOperatorSecretsCommand(context.Background(), inv, os.Stdout, resolveOperatorManager)
+		return runOperatorSecretsCommand(context.Background(), inv, os.Stdout, operatorManagerFor(inv.Command.Path))
 	case strings.HasPrefix(inv.Command.Path, "sparkwing runs approvals "), strings.HasPrefix(inv.Command.Path, "sparkwing runs annotations "):
 		return runReviewCommand(context.Background(), inv, os.Stdout, func(ctx context.Context, profile string) (controllerwire.RunReview, func(), error) {
 			return resolveRunReview(ctx, profile, connectorFor(inv.Command.Path))

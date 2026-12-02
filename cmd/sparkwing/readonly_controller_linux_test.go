@@ -32,6 +32,9 @@ func TestReadOnlyCommandsLeaveAnEmptyHomeWithoutAController(t *testing.T) {
 		{"runs", "logs", "--run", "1"},
 		{"runs", "stats"},
 		{"runs", "approvals", "list"},
+		{"operator", "limits", "show"},
+		{"operator", "warm-capacity", "show"},
+		{"operator", "object-store", "status"},
 		{"runners", "list"},
 		{"schedules", "list"},
 		{"secrets", "list"},
@@ -40,6 +43,9 @@ func TestReadOnlyCommandsLeaveAnEmptyHomeWithoutAController(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "no local controller is running for home "+home) || exitCodeFor(err) == 0 {
 			t.Errorf("%s: want a nonzero refusal naming the stopped home, got %v", strings.Join(args, " "), err)
 		}
+	}
+	if _, err := buildFleet("", connectorFor("sparkwing repos list")); err != nil {
+		t.Errorf("repos list needed a controller for its local fleet: %v", err)
 	}
 	var out bytes.Buffer
 	if err := runDoctorCommandArgs(t.Context(), []string{"-o", "json"}, &out, doctorDependencies{

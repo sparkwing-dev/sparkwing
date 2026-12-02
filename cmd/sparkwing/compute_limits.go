@@ -23,21 +23,24 @@ import (
 
 type operatorConnector func(context.Context, string) (controllerwire.OperatorManager, func(), error)
 
-func resolveOperatorManager(ctx context.Context, profile string) (controllerwire.OperatorManager, func(), error) {
-	options, closeTransport, err := controllerOptions(ctx, profile)
-	if err != nil {
-		return nil, nil, err
+func operatorManagerFor(path string) operatorConnector {
+	connect := connectorFor(path)
+	return func(ctx context.Context, profile string) (controllerwire.OperatorManager, func(), error) {
+		options, closeTransport, err := connect(ctx, profile)
+		if err != nil {
+			return nil, nil, err
+		}
+		manager, err := client.NewOperatorManager(options)
+		if err != nil {
+			closeTransport()
+			return nil, nil, err
+		}
+		return manager, closeTransport, nil
 	}
-	manager, err := client.NewOperatorManager(options)
-	if err != nil {
-		closeTransport()
-		return nil, nil, err
-	}
-	return manager, closeTransport, nil
 }
 
 func runOperatorLimits(inv clisurface.Invocation) error {
-	return runOperatorLimitsCommand(context.Background(), inv, os.Stdout, resolveOperatorManager)
+	return runOperatorLimitsCommand(context.Background(), inv, os.Stdout, operatorManagerFor(inv.Command.Path))
 }
 
 func budgetRows(view controllerwire.OperatorLimits) [][2]string {

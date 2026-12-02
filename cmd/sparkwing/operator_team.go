@@ -15,7 +15,7 @@ import (
 )
 
 func runOperatorTeams(inv clisurface.Invocation) error {
-	return runOperatorTeamsCommand(context.Background(), inv, os.Stdout, resolveOperatorManager)
+	return runOperatorTeamsCommand(context.Background(), inv, os.Stdout, operatorManagerFor(inv.Command.Path))
 }
 
 func runOperatorTeamsCommand(ctx context.Context, inv clisurface.Invocation, out io.Writer, connect operatorConnector) error {

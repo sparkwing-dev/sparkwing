@@ -140,12 +140,15 @@ func TestLocalControllerOptionsWithoutStarterNamesTheStoppedHome(t *testing.T) {
 	}
 }
 
-func TestReadOnlyCommandsAreRegisteredCommands(t *testing.T) {
+func TestEveryCommandDeclaresWhetherItMayStartTheController(t *testing.T) {
 	registered := map[string]bool{}
 	for _, command := range clisurface.Registry() {
 		registered[command.Path] = true
+		if _, ok := startsLocalController[command.Path]; !ok {
+			t.Errorf("%q does not declare whether it may start the local controller", command.Path)
+		}
 	}
-	for path := range readOnlyCommands {
+	for path := range startsLocalController {
 		if !registered[path] {
 			t.Errorf("%q is not a registered command", path)
 		}

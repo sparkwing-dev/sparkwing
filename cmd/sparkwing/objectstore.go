@@ -19,7 +19,7 @@ import (
 )
 
 func runOperatorObjectStore(inv clisurface.Invocation) error {
-	return runOperatorObjectStoreCommand(context.Background(), inv, os.Stdout, resolveOperatorManager)
+	return runOperatorObjectStoreCommand(context.Background(), inv, os.Stdout, operatorManagerFor(inv.Command.Path))
 }
 
 func runOperatorObjectStoreCommand(ctx context.Context, inv clisurface.Invocation, out io.Writer, connect operatorConnector) error {

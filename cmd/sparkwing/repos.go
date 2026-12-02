@@ -60,6 +60,12 @@ func buildFleet(latest string, connect controllerConnector) ([]repos.Repo, error
 		return nil, err
 	}
 	obs, err := observeRuns(connect)
+	var stopped noLocalControllerError
+	if errors.As(err, &stopped) {
+		// safety: the fleet itself is local; only last-run columns need the controller, so a stopped one leaves them empty.
+		fmt.Fprintf(os.Stderr, "sparkwing: %s; last runs are not shown\n", stopped.refusal.Message)
+		obs, err = nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
