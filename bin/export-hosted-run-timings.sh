@@ -18,9 +18,15 @@ if [ ! -s "$handle" ]; then
   exit 0
 fi
 run_id="$(jq -er '.run_id | select(type == "string" and length > 0)' "$handle")"
-if ! "$sparkwing_binary" runs status --run "$run_id" --exit-zero -o json >"$scratch/status.json"; then
-  jq -n --arg run_id "$run_id" \
-    '{format_version: 1, availability: "unavailable", reason: "status_query_failed", run_id: $run_id}' >"$output"
+if ! "$sparkwing_binary" runs status --run "$run_id" --exit-zero -o json >"$scratch/status.json" 2>"$scratch/status.err"; then
+  cat "$scratch/status.err" >&2
+  reason=status_query_failed
+  if grep -q 'no local controller is running' "$scratch/status.err"; then
+    reason=controller_not_running
+    echo "the private home's local controller is no longer running, so run $run_id's timings cannot be read" >&2
+  fi
+  jq -n --arg run_id "$run_id" --arg reason "$reason" \
+    '{format_version: 1, availability: "unavailable", reason: $reason, run_id: $run_id}' >"$output"
   exit 1
 fi
 

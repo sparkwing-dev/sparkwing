@@ -16,8 +16,15 @@ if [ ! -s "$handle" ]; then
 fi
 
 run_id="$(jq -er '.run_id | select(type == "string" and length > 0)' "$handle")"
+status_errors="$(mktemp)"
+trap 'rm -f "$status_errors"' EXIT
 result=0
-"$sparkwing_binary" runs status --run "$run_id" -o json || result=$?
+"$sparkwing_binary" runs status --run "$run_id" -o json 2>"$status_errors" || result=$?
+cat "$status_errors" >&2
+if grep -q 'no local controller is running' "$status_errors"; then
+  echo "the private home's local controller is no longer running, so run $run_id's stored status and logs cannot be read" >&2
+  exit "$result"
+fi
 "$sparkwing_binary" runs logs --run "$run_id" -o plain >"$log_file" 2>&1 || result=$?
 tail -n 500 "$log_file"
 exit "$result"

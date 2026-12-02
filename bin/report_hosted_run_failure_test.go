@@ -83,3 +83,27 @@ exit %d
 		})
 	}
 }
+
+func TestReportHostedRunFailureNamesAStoppedController(t *testing.T) {
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("jq not available")
+	}
+	dir := t.TempDir()
+	handle := filepath.Join(dir, "handle.json")
+	if err := os.WriteFile(handle, []byte(`{"run_id":"run-fixture"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stub := filepath.Join(dir, "sparkwing")
+	body := `#!/bin/sh
+echo '{"error":{"code":"unavailable","message":"no local controller is running for home /private"}}' >&2
+exit 3
+`
+	if err := os.WriteFile(stub, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", "report-hosted-run-failure.sh", handle, stub, filepath.Join(dir, "run.log"))
+	output, _ := cmd.CombinedOutput()
+	if cmd.ProcessState.ExitCode() != 3 || !strings.Contains(string(output), "the private home's local controller is no longer running, so run run-fixture's stored status and logs cannot be read") {
+		t.Fatalf("a stopped controller was not named: exit %d\n%s", cmd.ProcessState.ExitCode(), output)
+	}
+}

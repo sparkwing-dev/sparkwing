@@ -135,3 +135,38 @@ func TestCanonicalWorkflowRetainsTimingForEveryOutcome(t *testing.T) {
 		`cp bin/export-hosted-run-timings.sh "$RUNNER_TEMP/export-hosted-run-timings.sh"`,
 	)
 }
+
+func TestHostedTimingExportNamesAStoppedController(t *testing.T) {
+	for _, tool := range []string{"bash", "jq"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("hosted timing export requires %s: %v", tool, err)
+		}
+	}
+	dir := t.TempDir()
+	handle := filepath.Join(dir, "handle.json")
+	binary := filepath.Join(dir, "sparkwing")
+	output := filepath.Join(dir, "timings.json")
+	if err := os.WriteFile(handle, []byte(`{"run_id":"expected"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stub := "#!/bin/sh\necho '{\"error\":{\"code\":\"unavailable\",\"message\":\"no local controller is running for home /private\"}}' >&2\nexit 3\n"
+	if err := os.WriteFile(binary, []byte(stub), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", "../../bin/export-hosted-run-timings.sh", handle, binary, output)
+	diagnostics, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(diagnostics), "the private home's local controller is no longer running") {
+		t.Fatalf("a stopped controller was not named: %v\n%s", err, diagnostics)
+	}
+	data, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		Availability string `json:"availability"`
+		Reason       string `json:"reason"`
+	}
+	if err := json.Unmarshal(data, &result); err != nil || result.Availability != "unavailable" || result.Reason != "controller_not_running" {
+		t.Fatalf("export did not record the stopped controller: %s, %v", data, err)
+	}
+}
