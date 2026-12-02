@@ -41,16 +41,20 @@ func applyStorageQuotaDimensionTx(ctx context.Context, tx *storeTx, team Team, d
 	}
 	var prior string
 	var used, reserved int64
-	if err := tx.QueryRowContext(ctx, "SELECT period,used FROM quota_admission WHERE team=? AND quota=?"+tx.forUpdate(), team, d.quota).Scan(&prior, &used); err != nil {
+	var now time.Time
+	const quotaRow = "SELECT period,used FROM quota_admission WHERE team=? AND quota=?"
+	row := tx.queryRowWithClock(ctx, &now, quotaRow+tx.forUpdate(), team, d.quota)
+	if err := row.Scan(&prior, &used); err != nil {
 		return "", err
 	}
 	if d.quota == "storage" {
-		d.period = tx.now(ctx).Format("2006-01")
+		d.period = now.Format("2006-01")
 	}
 	if prior != d.period {
 		used = 0
 	}
-	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(SUM(amount),0) FROM quota_reservations WHERE team=? AND quota=? AND period=? AND state='held' AND expires_at>?", team, d.quota, d.period, tx.now(ctx).UnixNano()).Scan(&reserved); err != nil {
+	// safety: period rollover and held reservations use the same time sampled under the quota lock.
+	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(SUM(amount),0) FROM quota_reservations WHERE team=? AND quota=? AND period=? AND state='held' AND expires_at>?", team, d.quota, d.period, now.UnixNano()).Scan(&reserved); err != nil {
 		return "", err
 	}
 	if used < 0 || reserved < 0 || used > math.MaxInt64-reserved || d.amount > math.MaxInt64-used-reserved {

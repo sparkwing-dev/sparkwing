@@ -244,8 +244,15 @@ func transitionNodeStateTx(ctx context.Context, tx *storeTx, team Team, change n
 	if err := lockStateRunTx(ctx, tx, team, string(change.Ref.RunID)); err != nil {
 		return runstate.Applied{}, err
 	}
-	now := tx.now(ctx)
-	row, err := readNodeTx(ctx, tx, team, change.Ref)
+	var now time.Time
+	var row runstate.NodeRow
+	var err error
+	if change.Actor.Kind == runstate.ActorController && tx.store.usesPostgresClock() {
+		row, err = scanNodeRef(tx.store, team, change.Ref, tx.queryRowWithClock(ctx, &now, readNodeSQL, team, change.Ref.RunID, change.Ref.NodeID))
+	} else {
+		now = tx.now(ctx)
+		row, err = readNodeTx(ctx, tx, team, change.Ref)
+	}
 	if err != nil {
 		return runstate.Applied{}, err
 	}

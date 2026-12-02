@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/capability"
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/internal/storetest"
@@ -36,15 +39,107 @@ func tracedPlanStore(tb testing.TB, dialect string, trace *store.StatementTrace)
 	switch dialect {
 	case "sqlite":
 		s = store.OpenTracedSQLiteForTest(tb, filepath.Join(tb.TempDir(), "state.db"), trace, opts...)
+	case "controller":
+		s = store.OpenTracedControllerPostgresForTest(tb, freshPostgresDatabase(tb), trace, opts...)
 	default:
 		s = store.OpenTracedPostgresForTest(tb, freshPostgresDatabase(tb), trace, opts...)
 	}
 	if _, err := s.DB().ExecContext(tb.Context(), storetest.Rebind(s, `INSERT INTO settings(key,value) VALUES ('payment_mode',?) ON CONFLICT(key) DO NOTHING`), []byte(`"test"`)); err != nil {
 		tb.Fatal(err)
 	}
-	now := time.Now().UTC()
-	s.SetTestClock(tb, func() time.Time { return now })
 	return s
+}
+
+func TestPostgresControllerPlanClockRoundTrips(t *testing.T) {
+	storetest.PostgresURL(t)
+	trace := &store.StatementTrace{}
+	s := tracedPlanStore(t, "controller", trace)
+	_, runID := tracePlanAcceptance(t, s, trace, 1000)
+	var ready int
+	if err := s.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM nodes WHERE run_id=$1 AND ready_at IS NOT NULL`, runID).Scan(&ready); err != nil || ready != 1000 {
+		t.Fatalf("accepted plan released %d jobs, want 1,000: %v", ready, err)
+	}
+	totals := trace.Take()
+	t.Logf("%d standalone clock reads in %d statements", totals.ClockReads, totals.Statements)
+	if totals.ClockReads > 17100 {
+		t.Fatalf("1,000-job plan exceeded the budget of 17,100 standalone clock reads")
+	}
+}
+
+func tracePlanAcceptance(t *testing.T, s *store.Store, trace *store.StatementTrace, jobs int) (*store.Tenant, string) {
+	t.Helper()
+	tenant, request, err := storePlanSealRequestFor(t.Context(), s, "clock-plan", false, func(input *store.IntakeRequest, doc *nodewire.PlanDoc) {
+		input.Request.Dispatch = runspec.DispatchController
+		doc.Jobs = planOfLeaves(jobs)
+		for i := range doc.Jobs {
+			doc.Jobs[i].Needs = nil
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trace.Enabled.Store(true)
+	if _, err := tenant.AcceptPlan(t.Context(), request); err != nil {
+		t.Fatal(err)
+	}
+	trace.Enabled.Store(false)
+	return tenant, request.RunID
+}
+
+func TestPostgresJobLifecycleClockRoundTrips(t *testing.T) {
+	storetest.PostgresURL(t)
+	trace := &store.StatementTrace{}
+	s := tracedPlanStore(t, "controller", trace)
+	tenant, runID := tracePlanAcceptance(t, s, trace, 1)
+	trace.Take()
+	ctx := t.Context()
+	operator, err := acceptanceBootstrap(ctx, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	operatorRef := capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: operator.Capability.Prefix}
+	launcher, err := s.AsOperator().ProvisionCapability(ctx, capability.ProvisionSpec{
+		Kind: capability.ProvisionService, Authority: &operatorRef, RegistrationID: "service:clock-launcher", Subject: capability.Subject{Kind: capability.SubjectService, ID: "clock-launcher"},
+		Binding: capability.Binding{Kind: capability.BindingNone}, Grants: []capability.Grant{capability.ClaimsLaunch}, Metered: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := runspec.NodeRef{RunID: runspec.RunID(runID), NodeID: "barrier"}
+	trace.Enabled.Store(true)
+	claim, err := s.AsOperator().ClaimUnit(ctx, store.UnitDemand{CapabilityPrefix: launcher.Capability.Prefix, Target: &store.UnitRef{Kind: capability.UnitNode, RunID: ref.RunID, NodeID: ref.NodeID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued, err := s.AsOperator().ExchangeCapability(ctx, capability.ExchangeSpec{BootstrapPrefix: claim.Award.CapabilityPrefix})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := issued.Capability.Prefix
+	actor := runstate.Actor{
+		Kind: runstate.ActorHolder, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: prefix}, CapabilityPrefix: prefix,
+		NodeFence: runspec.NodeFence{RunID: ref.RunID, NodeID: ref.NodeID, Holder: claim.Award.Holder, Generation: claim.Award.Generation},
+	}
+	binding := runstate.CapacityBinding{RunID: runID, NodeID: string(ref.NodeID), Generation: int64(actor.Generation)}
+	if admitted, err := tenant.MayStart(ctx, binding, actor); err != nil || admitted.Kind != runstate.AcquireGranted {
+		t.Fatalf("admit job: %+v, %v", admitted, err)
+	}
+	started, err := tenant.TransitionNode(ctx, store.StartNode{Ref: ref, Actor: actor, SourceAttempt: new(runspec.AttemptOrdinal(0))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AsOperator().RenewUnit(ctx, prefix, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tenant.TransitionNode(ctx, store.ReportNode{Ref: ref, Actor: actor, SourceAttempt: &started.Attempt, Outcome: runstate.NodeSuccess, Result: &runstate.NodeResult{Outcome: runstate.NodeSuccess}}); err != nil {
+		t.Fatal(err)
+	}
+	trace.Enabled.Store(false)
+	totals := trace.Take()
+	t.Logf("%d standalone clock reads in %d statements", totals.ClockReads, totals.Statements)
+	if totals.ClockReads > 212 {
+		t.Fatalf("job lifecycle exceeded the budget of 212 standalone clock reads")
+	}
 }
 
 func planOfLeaves(jobs int) []nodewire.JobSpec {
@@ -65,6 +160,8 @@ func TestPlanAcceptanceStatementsStayFlatAsJobsGrow(t *testing.T) {
 			}
 			trace := &store.StatementTrace{}
 			s := tracedPlanStore(t, dialect, trace)
+			now := time.Now().UTC()
+			s.SetTestClock(t, func() time.Time { return now })
 			accept := func(identity string, jobs int) store.StatementTraceTotals {
 				t.Helper()
 				tenant, request, err := storePlanSealRequestFor(t.Context(), s, identity, false, func(_ *store.IntakeRequest, doc *nodewire.PlanDoc) {
@@ -104,6 +201,8 @@ func BenchmarkAcceptPlan(b *testing.B) {
 				}
 				trace := &store.StatementTrace{}
 				s := tracedPlanStore(b, dialect, trace)
+				now := time.Now().UTC()
+				s.SetTestClock(b, func() time.Time { return now })
 				var statements, rows int64
 				var held time.Duration
 				iteration := 0

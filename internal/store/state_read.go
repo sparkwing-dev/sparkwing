@@ -118,7 +118,13 @@ const nodeReadColumns = `node_id,status,outcome,status_detail,failure_reason,COA
  WHERE a.team=nodes.team AND a.run_id=nodes.run_id AND a.node_id=nodes.node_id)`
 
 func readNodeTx(ctx context.Context, tx *storeTx, team Team, ref runspec.NodeRef) (runstate.NodeRow, error) {
-	node, err := scanNode(tx.store, team, tx.QueryRowContext(ctx, `SELECT `+nodeReadColumns+` FROM nodes WHERE team=? AND run_id=? AND node_id=?`, team, ref.RunID, ref.NodeID), ref.RunID)
+	return scanNodeRef(tx.store, team, ref, tx.QueryRowContext(ctx, readNodeSQL, team, ref.RunID, ref.NodeID))
+}
+
+const readNodeSQL = `SELECT ` + nodeReadColumns + ` FROM nodes WHERE team=? AND run_id=? AND node_id=?`
+
+func scanNodeRef(s *Store, team Team, ref runspec.NodeRef, row rowScanner) (runstate.NodeRow, error) {
+	node, err := scanNode(s, team, row, ref.RunID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return runstate.NodeRow{Ref: ref}, notFound("job", string(ref.NodeID))
 	}

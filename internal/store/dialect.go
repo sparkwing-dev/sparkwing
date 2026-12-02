@@ -171,6 +171,10 @@ func (s *Store) now() time.Time {
 
 // Read-only decisions may never commit, so clock failure must refuse construction.
 func (s *Store) snapshotTx(ctx context.Context, raw *sql.Tx, read bool) (*storeTx, error) {
+	return s.snapshotTxAt(ctx, raw, read, time.Time{})
+}
+
+func (s *Store) snapshotTxAt(ctx context.Context, raw *sql.Tx, read bool, now time.Time) (*storeTx, error) {
 	t := &storeTx{ctx: ctx, operator: &Operator{s: s}, tx: raw, dialect: s.dialect, store: s, snapshotRead: read, fixedSnapshot: read}
 	if read && s.dialect == DialectSQLite {
 		// SQLite establishes its snapshot on the first table read.
@@ -179,9 +183,12 @@ func (s *Store) snapshotTx(ctx context.Context, raw *sql.Tx, read bool) (*storeT
 			return nil, errors.Join(err, t.Rollback())
 		}
 	}
-	now, err := t.readClock(ctx)
-	if err != nil {
-		return nil, errors.Join(err, t.Rollback())
+	if now.IsZero() {
+		var err error
+		now, err = t.readClock(ctx)
+		if err != nil {
+			return nil, errors.Join(err, t.Rollback())
+		}
 	}
 	t.clock = t.readClock
 	if read {
@@ -270,9 +277,55 @@ func (o *Operator) restoreBillingClock(ctx context.Context) error {
 
 func databaseTimeSQL(d Dialect) string {
 	if d == DialectPostgres {
-		return `SELECT (extract(epoch FROM clock_timestamp())*1000000000)::bigint`
+		return `SELECT ` + postgresClockNS
 	}
 	return `SELECT CAST(strftime('%s','now') AS BIGINT)*1000000000+CAST(substr(strftime('%f','now'),4) AS BIGINT)*1000000`
+}
+
+const postgresClockNS = `(extract(epoch FROM clock_timestamp())*1000000000)::bigint`
+
+func (s *Store) usesPostgresClock() bool {
+	return s.dialect == DialectPostgres && s.pinnedClock == nil && s.wallClock == nil
+}
+
+// safety: materialize the row first, including any row locks, before sampling
+// time. Fixed snapshots and injected clocks keep their existing sampling.
+func (t *storeTx) queryRowWithClock(ctx context.Context, now *time.Time, q string, args ...any) rowScanner {
+	if !t.store.usesPostgresClock() || t.fixedSnapshot {
+		return clockedRow{row: t.QueryRowContext(ctx, q, args...), sample: func() error {
+			*now = t.now(ctx)
+			return t.err
+		}}
+	}
+	var ns int64
+	return clockedRow{
+		row:   t.QueryRowContext(ctx, postgresRowWithClock(q), args...),
+		extra: &ns,
+		sample: func() error {
+			*now = t.store.monotonic(time.Unix(0, ns).UTC())
+			return nil
+		},
+	}
+}
+
+func postgresRowWithClock(q string) string {
+	return `WITH clock_row AS MATERIALIZED (` + q + `) SELECT clock_row.*, ` + postgresClockNS + ` FROM clock_row`
+}
+
+type clockedRow struct {
+	row    rowScanner
+	extra  *int64
+	sample func() error
+}
+
+func (r clockedRow) Scan(dest ...any) error {
+	if r.extra != nil {
+		dest = append(dest, r.extra)
+	}
+	if err := r.row.Scan(dest...); err != nil {
+		return err
+	}
+	return r.sample()
 }
 
 func (s *Store) databaseNow(ctx context.Context) (time.Time, error) {
@@ -313,9 +366,16 @@ func (s *Store) beginStoreTx(ctx context.Context, read bool) (*storeTx, error) {
 	if err != nil {
 		return nil, err
 	}
+	var now time.Time
 	if s.controllerEpoch != 0 {
 		var epoch int64
-		err := tx.QueryRowContext(ctx, controllerEpochLockSQL).Scan(&epoch)
+		var ns int64
+		withClock := s.usesPostgresClock()
+		if withClock {
+			err = tx.QueryRowContext(ctx, postgresRowWithClock(controllerEpochLockSQL)).Scan(&epoch, &ns)
+		} else {
+			err = tx.QueryRowContext(ctx, controllerEpochLockSQL).Scan(&epoch)
+		}
 		if err != nil || epoch != s.controllerEpoch {
 			fenced := err == nil || errors.Is(err, sql.ErrNoRows)
 			err = errors.Join(err, rollbackTx(tx))
@@ -325,8 +385,11 @@ func (s *Store) beginStoreTx(ctx context.Context, read bool) (*storeTx, error) {
 			}
 			return nil, err
 		}
+		if withClock {
+			now = s.monotonic(time.Unix(0, ns).UTC())
+		}
 	}
-	return s.snapshotTx(ctx, tx, read)
+	return s.snapshotTxAt(ctx, tx, read, now)
 }
 
 func (t *storeTx) Commit() error {

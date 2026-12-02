@@ -721,11 +721,11 @@ func capacityLeaseCeilingTx(ctx context.Context, tx *storeTx, team Team, run, jo
 	if !lease.Valid {
 		return 0, holderRefusal()
 	}
-	drain, err := cancelDrainTx(ctx, tx, team, run, job)
+	var now time.Time
+	drain, err := scanCancelDrain(tx.queryRowWithClock(ctx, &now, cancelDrainSQL, team, run, team, run, team, run, job))
 	if err != nil {
 		return 0, err
 	}
-	now := tx.now(ctx)
 	bounds := []time.Time{time.Unix(0, expires), drain, time.Unix(0, lease.Int64)}
 	if job != "" {
 		generation, err := capacityGenerationTx(ctx, tx, team, run, job)

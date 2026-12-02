@@ -19,6 +19,10 @@ func OpenControllerPostgres(ctx context.Context, dsn string, failStop func(error
 	if err != nil {
 		return nil, err
 	}
+	return openControllerPostgresConfig(ctx, cfg, failStop, opts...)
+}
+
+func openControllerPostgresConfig(ctx context.Context, cfg *pgx.ConnConfig, failStop func(error), opts ...Option) (*Store, error) {
 	conn, err := pgx.ConnectConfig(ctx, cfg)
 	if err != nil {
 		return nil, err

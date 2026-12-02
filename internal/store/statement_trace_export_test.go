@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -26,6 +27,7 @@ type StatementTrace struct {
 
 	mu           sync.Mutex
 	statements   int64
+	clockReads   int64
 	rowsWritten  int64
 	transactions int64
 	held         time.Duration
@@ -36,6 +38,7 @@ type StatementTrace struct {
 // StatementTraceTotals is one reading of a StatementTrace.
 type StatementTraceTotals struct {
 	Statements, RowsWritten, Transactions int64
+	ClockReads                            int64
 	Held, Longest                         time.Duration
 	PeakLiveHeap                          uint64
 }
@@ -44,12 +47,13 @@ type StatementTraceTotals struct {
 func (t *StatementTrace) Take() StatementTraceTotals {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	totals := StatementTraceTotals{Statements: t.statements, RowsWritten: t.rowsWritten, Transactions: t.transactions, Held: t.held, Longest: t.longest, PeakLiveHeap: t.peakLive}
+	totals := StatementTraceTotals{Statements: t.statements, ClockReads: t.clockReads, RowsWritten: t.rowsWritten, Transactions: t.transactions, Held: t.held, Longest: t.longest, PeakLiveHeap: t.peakLive}
 	t.statements, t.rowsWritten, t.transactions, t.held, t.longest, t.peakLive = 0, 0, 0, 0, 0, 0
+	t.clockReads = 0
 	return totals
 }
 
-func (t *StatementTrace) statement() {
+func (t *StatementTrace) statement(query string) {
 	if !t.Enabled.Load() {
 		return
 	}
@@ -59,6 +63,9 @@ func (t *StatementTrace) statement() {
 	}
 	t.mu.Lock()
 	t.statements++
+	if query == databaseTimeSQL(DialectPostgres) {
+		t.clockReads++
+	}
 	t.peakLive = max(t.peakLive, live)
 	t.mu.Unlock()
 }
@@ -135,6 +142,31 @@ func OpenTracedPostgresForTest(t testing.TB, dsn string, trace *StatementTrace, 
 	return st
 }
 
+// OpenTracedControllerPostgresForTest counts queries on the production controller store.
+func OpenTracedControllerPostgresForTest(t testing.TB, dsn string, trace *StatementTrace, opts ...Option) *Store {
+	t.Helper()
+	cfg, err := postgresConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Tracer = controllerQueryTrace{trace}
+	st, err := openControllerPostgresConfig(t.Context(), cfg, func(err error) { t.Error(err) }, opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return st
+}
+
+type controllerQueryTrace struct{ trace *StatementTrace }
+
+func (c controllerQueryTrace) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	c.trace.statement(data.SQL)
+	return ctx
+}
+
+func (controllerQueryTrace) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
 type tracingDriver struct {
 	base  driver.Driver
 	trace *StatementTrace
@@ -170,7 +202,7 @@ func (c *tracingConn) PrepareContext(ctx context.Context, query string) (driver.
 	if err != nil {
 		return nil, err
 	}
-	return &tracingStmt{Stmt: stmt, trace: c.trace}, nil
+	return &tracingStmt{Stmt: stmt, trace: c.trace, query: query}, nil
 }
 
 func (c *tracingConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
@@ -178,7 +210,7 @@ func (c *tracingConn) ExecContext(ctx context.Context, query string, args []driv
 	if !ok {
 		return nil, driver.ErrSkip
 	}
-	c.trace.statement()
+	c.trace.statement(query)
 	result, err := exec.ExecContext(ctx, query, args)
 	c.trace.wrote(result)
 	return result, err
@@ -189,7 +221,7 @@ func (c *tracingConn) QueryContext(ctx context.Context, query string, args []dri
 	if !ok {
 		return nil, driver.ErrSkip
 	}
-	c.trace.statement()
+	c.trace.statement(query)
 	return query2.QueryContext(ctx, query, args)
 }
 
@@ -250,17 +282,18 @@ func (t *tracingTx) Rollback() error {
 type tracingStmt struct {
 	driver.Stmt
 	trace *StatementTrace
+	query string
 }
 
 func (s *tracingStmt) ExecContext(ctx context.Context, args []driver.NamedValue) (driver.Result, error) {
-	s.trace.statement()
+	s.trace.statement(s.query)
 	result, err := s.Stmt.(driver.StmtExecContext).ExecContext(ctx, args)
 	s.trace.wrote(result)
 	return result, err
 }
 
 func (s *tracingStmt) QueryContext(ctx context.Context, args []driver.NamedValue) (driver.Rows, error) {
-	s.trace.statement()
+	s.trace.statement(s.query)
 	return s.Stmt.(driver.StmtQueryContext).QueryContext(ctx, args)
 }
 

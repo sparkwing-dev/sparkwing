@@ -93,8 +93,14 @@ const cancelDrainSources = `SELECT drain_deadline_at AS deadline FROM runs WHERE
  UNION ALL SELECT drain_deadline_at FROM nodes WHERE team=? AND run_id=? AND node_id=`
 
 func cancelDrainTx(ctx context.Context, tx *storeTx, team Team, runID, nodeID string) (time.Time, error) {
+	return scanCancelDrain(tx.QueryRowContext(ctx, cancelDrainSQL, team, runID, team, runID, team, runID, nodeID))
+}
+
+const cancelDrainSQL = `SELECT MIN(deadline) FROM (` + cancelDrainSources + `?) drains`
+
+func scanCancelDrain(row rowScanner) (time.Time, error) {
 	var deadline sql.NullInt64
-	err := tx.QueryRowContext(ctx, `SELECT MIN(deadline) FROM (`+cancelDrainSources+`?) drains`, team, runID, team, runID, team, runID, nodeID).Scan(&deadline)
+	err := row.Scan(&deadline)
 	if err != nil || !deadline.Valid {
 		return time.Time{}, err
 	}
