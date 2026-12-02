@@ -284,11 +284,17 @@ func localRunNeedsCLIHost(flags runFlags, publish string) bool {
 }
 
 func waitLocalRun(ctx context.Context, controller controllerwire.Controller, run string) (nodehost.RunCompletion, error) {
+	read := controller.ReadRun
+	if reader, ok := controller.(interface {
+		ReadRunOutcome(context.Context, string) (controllerwire.RunDetail, error)
+	}); ok {
+		read = reader.ReadRunOutcome
+	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return nodehost.RunCompletion{}, err
 		}
-		detail, err := controller.ReadRun(ctx, run)
+		detail, err := read(ctx, run)
 		if err != nil && !retryableRunRead(err) {
 			return nodehost.RunCompletion{}, err
 		}

@@ -16,11 +16,22 @@ var _ controllerwire.Controller = (*engineClient)(nil)
 
 func (c *engineClient) ReadRun(ctx context.Context, run string) (controllerwire.RunDetail, error) {
 	var result controllerwire.RunDetail
-	if !validSelector(run) {
-		return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
-	}
-	err := c.request(ctx, "GET", "/api/v1/runs/{run}", "/api/v1/runs/"+url.PathEscape(run)+"", "", nil, &result)
+	err := c.readRun(ctx, run, "", &result)
 	return result, err
+}
+
+// ReadRunOutcome requests the local completion projection. Older controllers return full run detail.
+func (c *engineClient) ReadRunOutcome(ctx context.Context, run string) (controllerwire.RunDetail, error) {
+	var result controllerwire.RunOutcome
+	err := c.readRun(ctx, run, "?projection=outcome", &result)
+	return controllerwire.RunDetail{ID: result.ID, Status: result.Status}, err
+}
+
+func (c *engineClient) readRun(ctx context.Context, run, query string, output any) error {
+	if !validSelector(run) {
+		return &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
+	}
+	return c.request(ctx, "GET", "/api/v1/runs/{run}", "/api/v1/runs/"+url.PathEscape(run)+query, "", nil, output)
 }
 
 func (c *engineClient) ReadSnapshot(ctx context.Context, run string) (controllerwire.ScheduleSnapshot, error) {
