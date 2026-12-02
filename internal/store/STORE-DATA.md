@@ -1008,6 +1008,10 @@ reread that set. A changed set rolls back the transaction and restarts discovery
 
 Justified exceptions:
 
+- The waiting-node attention sweep takes the epoch fence, reads runs without
+  row locks, and locks eligible nodes in work-key order. It caps transactions
+  at 200 nodes and uses `NOWAIT` so a batch can release its locks before
+  subdivision. Only a one-node write can wait for a node lock.
 - A concurrency-maintenance entry lock followed by an implicit run key-share is
   compatible with renewal's run `NO KEY UPDATE`.
 - A Cloud service claimant has no tenant. Its authority can precede the selected

@@ -575,6 +575,19 @@ func (t *storeTx) forNoKeyUpdate() string {
 	return ""
 }
 
+// safety: the sweep locks only eligible nodes in work-key order. A batch
+// backs out on contention because settlement can visit jobs in plan order.
+func (s *Store) nodeAttentionLock(batch bool) string {
+	if s.dialect != DialectPostgres {
+		return ""
+	}
+	const lock = ` ORDER BY n.team COLLATE "C",n.run_id COLLATE "C",n.node_id COLLATE "C" FOR NO KEY UPDATE OF n`
+	if batch {
+		return lock + " NOWAIT"
+	}
+	return lock
+}
+
 // controllerEpochLockSQL is the first lock every PostgreSQL write transaction takes: a share lock on the
 // promoted controller's epoch, so a promotion's epoch bump waits for in-flight writes and a superseded
 // controller's next transaction sees the new epoch and stops.

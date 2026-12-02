@@ -2,6 +2,8 @@ package store_test
 
 import (
 	"context"
+	"fmt"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -12,10 +14,83 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/store/internal/storetest"
 )
 
-// The sweep writes one row per statement: while another transaction holds one
-// node's lock, the reason for a different node is already committed rather
-// than held behind it.
-func TestSetNodeAttentionHoldsOneNodeLockAtATime(t *testing.T) {
+func TestSetNodeAttentionWriteBudget(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			const nodes = 32
+			trace := &store.StatementTrace{}
+			s := tracedAttentionStore(t, dialect, trace)
+			updates := seedAttentionUpdates(t, s, nodes)
+			watches := make([]store.RunWatch, 0, nodes)
+			for _, update := range updates {
+				watch := s.WatchRun(update.Team, update.RunID)
+				t.Cleanup(watch.Release)
+				watches = append(watches, watch)
+			}
+			trace.Enabled.Store(true)
+			err := s.AsOperator().SetNodeAttention(t.Context(), updates)
+			trace.Enabled.Store(false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			totals := trace.Take()
+			if totals.Transactions != 1 || totals.Statements > 2 {
+				t.Fatalf("%d nodes took %d transactions and %d statements, want one transaction and at most two statements", nodes, totals.Transactions, totals.Statements)
+			}
+			tenant := teststore.ForTeam(t, s, store.DefaultTeam)
+			for i, update := range updates {
+				select {
+				case <-watches[i].Run:
+				default:
+					t.Fatalf("run %s was not notified", update.RunID)
+				}
+				run, err := tenant.GetRun(t.Context(), update.RunID)
+				if err != nil || run.NeedsAttention != update.Reason {
+					t.Fatalf("run %s = %+v, %v; want reason %q", update.RunID, run, err, update.Reason)
+				}
+			}
+			clear := updates[0]
+			clear.Reason = ""
+			if err := s.AsOperator().SetNodeAttention(t.Context(), []store.NodeAttention{updates[0], clear}); err != nil {
+				t.Fatal(err)
+			}
+			run, err := tenant.GetRun(t.Context(), clear.RunID)
+			if err != nil || run.NeedsAttention != "" {
+				t.Fatalf("run %s = %+v, %v; want its final reason cleared", clear.RunID, run, err)
+			}
+		})
+	}
+}
+
+func tracedAttentionStore(t *testing.T, dialect string, trace *store.StatementTrace) *store.Store {
+	t.Helper()
+	if dialect == "postgres" {
+		storetest.PostgresURL(t)
+		dsn := freshPostgresDatabase(t)
+		s := store.OpenTracedPostgresForTest(t, dsn, trace)
+		teststore.RegisterPostgres(t, s, dsn)
+		return s
+	}
+	path := filepath.Join(t.TempDir(), "state.db")
+	s := store.OpenTracedSQLiteForTest(t, path, trace)
+	teststore.RegisterSQLite(t, s, path)
+	return s
+}
+
+func seedAttentionUpdates(t *testing.T, s *store.Store, count int) []store.NodeAttention {
+	t.Helper()
+	updates := make([]store.NodeAttention, 0, count)
+	for i := range count {
+		runID := fmt.Sprintf("attention-%04d", i)
+		seedMatchNode(t, s, runID, "", 1, "tool:terraform")
+		updates = append(updates, store.NodeAttention{
+			Team: store.DefaultTeam, RunID: runID, NodeID: "work", Reason: "no claimant for " + runID,
+		})
+	}
+	return updates
+}
+
+func TestSetNodeAttentionCommitsBeforeWaitingOnContendedNode(t *testing.T) {
 	s := storetest.Open(t)
 	if s.Dialect() != store.DialectPostgres {
 		t.Skip("SQLite serializes every writer, so there is no row lock to order")
@@ -43,7 +118,7 @@ func TestSetNodeAttentionHoldsOneNodeLockAtATime(t *testing.T) {
 	blocked := 0
 	for range 100000 {
 		if err := s.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM pg_stat_activity
- WHERE wait_event_type = 'Lock' AND query LIKE 'UPDATE nodes SET attention_reason%'`).Scan(&blocked); err != nil {
+ WHERE wait_event_type = 'Lock' AND query LIKE '%UPDATE nodes SET attention_reason%'`).Scan(&blocked); err != nil {
 			t.Fatal(err)
 		}
 		if blocked > 0 {

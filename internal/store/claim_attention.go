@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
@@ -277,26 +278,66 @@ type NodeAttention struct {
 	Reason        string
 }
 
-// SetNodeAttention records the reasons. A node claimed or withdrawn from the
-// queue since the sweep read it keeps none.
-//
-// safety: each reason is its own autocommitted single-row statement, so the
-// sweep never holds one node's lock while it waits for another's, and run
-// settlement, which locks a run's nodes in its own order, cannot deadlock
-// against it. A reason is advisory, so one lost to an error is rewritten on
-// the next pass.
+// perf: bound each write to 200 rows and 800 parameters.
+const nodeAttentionWriteBatch = 200
+
+// SetNodeAttention records the reasons for nodes still in the ready queue.
 func (o *Operator) SetNodeAttention(ctx context.Context, updates []NodeAttention) error {
 	var errs []error
-	for _, u := range updates {
-		if _, err := o.s.exec(ctx, `UPDATE nodes SET attention_reason = ?
- WHERE team = ? AND run_id = ? AND node_id = ? AND ready_at IS NOT NULL AND claimed_by IS NULL
- AND status='pending' AND cancel_requested_at IS NULL
- AND EXISTS (SELECT 1 FROM runs r WHERE r.team=nodes.team AND r.id=nodes.run_id AND r.status IN ('pending','running') AND r.cancel_requested_at IS NULL)`,
-			u.Reason, string(u.Team), u.RunID, u.NodeID); err != nil {
+	for batch := range slices.Chunk(updates, nodeAttentionWriteBatch) {
+		if err := o.setNodeAttentionBatch(ctx, batch); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (o *Operator) setNodeAttentionBatch(ctx context.Context, batch []NodeAttention) error {
+	args := make([]any, 0, 4*len(batch))
+	seen := make(map[[3]string]struct{}, len(batch))
+	for i, update := range batch {
+		key := [3]string{string(update.Team), update.RunID, update.NodeID}
+		if _, duplicate := seen[key]; duplicate {
+			return errors.Join(o.setNodeAttentionBatch(ctx, batch[:i]), o.setNodeAttentionBatch(ctx, batch[i:]))
+		}
+		seen[key] = struct{}{}
+		args = append(args, key[0], key[1], key[2], update.Reason)
+	}
+
+	values := strings.Repeat("(?,?,?,?),", len(batch)-1) + "(?,?,?,?)"
+	query := `WITH changes(team,run_id,node_id,reason) AS (VALUES ` + values + `),
+ eligible AS (
+   SELECT n.team,n.run_id,n.node_id,c.reason
+   FROM changes c JOIN nodes n ON n.team=c.team AND n.run_id=c.run_id AND n.node_id=c.node_id
+   WHERE n.ready_at IS NOT NULL AND n.claimed_by IS NULL AND n.status='pending' AND n.cancel_requested_at IS NULL
+   AND EXISTS (SELECT 1 FROM runs r WHERE r.team=n.team AND r.id=n.run_id
+               AND r.status IN ('pending','running') AND r.cancel_requested_at IS NULL)` + o.s.nodeAttentionLock(len(batch) > 1) + `)
+ UPDATE nodes SET attention_reason=e.reason FROM eligible e
+ WHERE nodes.team=e.team AND nodes.run_id=e.run_id AND nodes.node_id=e.node_id
+ RETURNING nodes.team,nodes.run_id`
+	err := o.s.inTx(ctx, func(tx *storeTx) error {
+		rows, err := tx.queryContext(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var team Team
+			var run string
+			if err := rows.Scan(&team, &run); err != nil {
+				return err
+			}
+			tx.noteRunChange(team, run)
+		}
+		return rows.Err()
+	})
+	if err == nil || len(batch) == 1 || ctx.Err() != nil || errors.Is(err, errControllerFenced) {
+		return err
+	}
+	// safety: a failed batch releases its locks before retry. Only a single
+	// node can wait, and a rejected row does not discard successful reasons.
+	mid := len(batch) / 2
+	return errors.Join(o.setNodeAttentionBatch(ctx, batch[:mid]), o.setNodeAttentionBatch(ctx, batch[mid:]))
 }
 
 func consumeClaimSlotTx(ctx context.Context, tx *storeTx, prefix, team string) error {
