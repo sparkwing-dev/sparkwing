@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"regexp"
 	"slices"
 	"strings"
@@ -268,6 +269,33 @@ func TestLockedResolutionUnderHeldLocksReadsAncestryOnce(t *testing.T) {
 		}
 		if *reads-before != 2 {
 			t.Fatalf("resolution under held locks read ancestry %d times, want one walk of 2 ancestors", *reads-before)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAbsentOptionalRowIsNeverRecordedAsHeld(t *testing.T) {
+	s, recording := singleCursorStore(t)
+	lockQueries := 0
+	recording.beforeQuery = func(query string) error {
+		if strings.HasPrefix(query, "SELECT prefix FROM capabilities WHERE prefix=") {
+			lockQueries++
+		}
+		return nil
+	}
+	key := authorityLockKey(authorityLock{ref: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: "ghost"}})
+	if err := s.inTxOnce(t.Context(), func(tx *storeTx) error {
+		if err := acquireLockRows(t.Context(), tx, lockSet{rows: []rowLock{{key: key, optional: true}}}); err != nil {
+			return err
+		}
+		if heldAuthorityLocks(tx, lockSet{rows: []rowLock{{key: key}}}) {
+			t.Fatal("a lock that found no row counts as held")
+		}
+		err := acquireLockRows(t.Context(), tx, lockSet{rows: []rowLock{{key: key}}})
+		if lockQueries != 2 || !errors.Is(err, errAuthorityChanged) {
+			t.Fatalf("required lock after an absent optional one sent %d lock queries and returned %v, want it asked again and refused", lockQueries, err)
 		}
 		return nil
 	}); err != nil {

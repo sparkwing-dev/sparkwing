@@ -99,6 +99,8 @@ type rowLock struct {
 	key      storeLockKey
 	write    bool
 	optional bool
+	// safety: an optional row that did not exist locked nothing, so it never proves the row is held.
+	absent bool
 }
 
 func (r rowLock) sameRow(other rowLock) bool {
@@ -200,9 +202,16 @@ func acquireLockRows(ctx context.Context, tx *storeTx, set lockSet) error {
 			continue
 		}
 		// Nested authority checks reuse the mutation's locks without upgrading them.
-		if slices.ContainsFunc(tx.authorityLocks, func(held rowLock) bool {
-			return held.sameRow(row) && (held.write || !row.write)
-		}) {
+		if slices.ContainsFunc(tx.authorityLocks, func(held rowLock) bool { return holds(held, row) }) {
+			continue
+		}
+		// safety: a row first found absent is asked for again in place; a row created since is locked now.
+		if i := slices.IndexFunc(tx.authorityLocks, func(held rowLock) bool { return held.absent && held.sameRow(row) && (held.write || !row.write) }); i >= 0 {
+			absent, err := tx.operator.acquireRowLock(ctx, tx, row)
+			if err != nil {
+				return err
+			}
+			tx.authorityLocks[i].absent = absent
 			continue
 		}
 		for _, held := range tx.authorityLocks {
@@ -210,25 +219,32 @@ func acquireLockRows(ctx context.Context, tx *storeTx, set lockSet) error {
 				return fmt.Errorf("incomplete authority lock set: %s %v after %s %v", row.key.tier, row.key.keys, held.key.tier, held.key.keys)
 			}
 		}
-		if err := tx.operator.acquireRowLock(ctx, tx, row); err != nil {
+		absent, err := tx.operator.acquireRowLock(ctx, tx, row)
+		if err != nil {
 			return err
 		}
+		row.absent = absent
 		tx.authorityLocks = append(tx.authorityLocks, row)
 	}
 	return nil
 }
 
-// safety: a row skipped at acquisition, such as one this transaction inserted, is not held, so it never counts.
+// safety: a row skipped at acquisition, such as one this transaction inserted, or found absent is not held, so
+// it never counts.
 func heldAuthorityLocks(tx *storeTx, set lockSet) bool {
 	if set.err != nil || len(set.rows) == 0 {
 		return false
 	}
 	for _, row := range set.rows {
-		if !slices.ContainsFunc(tx.authorityLocks, func(held rowLock) bool { return held.sameRow(row) && (held.write || !row.write) }) {
+		if !slices.ContainsFunc(tx.authorityLocks, func(held rowLock) bool { return holds(held, row) }) {
 			return false
 		}
 	}
 	return true
+}
+
+func holds(held, row rowLock) bool {
+	return held.sameRow(row) && !held.absent && (held.write || !row.write)
 }
 
 // Financial writers lock the complete team set before any ledger. Existing weaker
@@ -240,7 +256,15 @@ func lockFinancialTeamsTx(ctx context.Context, tx *storeTx, teams ...Team) error
 	teams = slices.Compact(slices.Sorted(slices.Values(teams)))
 	for _, team := range teams {
 		row := rowLock{key: storeLockKey{tier: lockTeam, keys: [3]string{string(team)}}, write: true}
-		if slices.ContainsFunc(tx.authorityLocks, func(held rowLock) bool { return held.sameRow(row) && held.write }) {
+		if slices.ContainsFunc(tx.authorityLocks, func(held rowLock) bool { return holds(held, row) }) {
+			continue
+		}
+		if i := slices.IndexFunc(tx.authorityLocks, func(held rowLock) bool { return held.absent && held.sameRow(row) && held.write }); i >= 0 {
+			absent, err := tx.operator.acquireRowLock(ctx, tx, row)
+			if err != nil {
+				return err
+			}
+			tx.authorityLocks[i].absent = absent
 			continue
 		}
 		for _, held := range tx.authorityLocks {
@@ -249,7 +273,7 @@ func lockFinancialTeamsTx(ctx context.Context, tx *storeTx, teams ...Team) error
 				return tx.err
 			}
 		}
-		if err := tx.operator.acquireRowLock(ctx, tx, row); err != nil {
+		if _, err := tx.operator.acquireRowLock(ctx, tx, row); err != nil {
 			return err
 		}
 		tx.authorityLocks = append(tx.authorityLocks, row)
@@ -349,18 +373,19 @@ func lockLedgerTx(ctx context.Context, tx *storeTx, team Team) (*ledgerTx, error
 	return &ledgerTx{storeTx: tx, team: team}, nil
 }
 
-func (op *Operator) acquireRowLock(ctx context.Context, tx *storeTx, row rowLock) error {
+// safety: absent reports an optional row that did not exist, which this call therefore did not lock.
+func (op *Operator) acquireRowLock(ctx context.Context, tx *storeTx, row rowLock) (absent bool, err error) {
 	k := row.key
 	var query string
 	args := []any{k.keys[0]}
 	switch k.tier {
 	case lockLedger:
 		_, err := lockLedgerTx(ctx, tx, Team(k.keys[0]))
-		return err
+		return false, err
 	case lockTeam:
 		if tx.ledgerLocked {
 			tx.err = errors.New("claim lock order: teams must precede the ledger")
-			return tx.err
+			return false, tx.err
 		}
 		query = "SELECT name FROM teams WHERE name=?"
 	case lockAccount:
@@ -368,14 +393,14 @@ func (op *Operator) acquireRowLock(ctx context.Context, tx *storeTx, row rowLock
 	case lockMembership:
 		if tx.ledgerLocked {
 			tx.err = errors.New("authority lock order: memberships must precede the ledger")
-			return tx.err
+			return false, tx.err
 		}
 		query = "SELECT account_id FROM memberships WHERE team=? AND account_id=?"
 		args = append(args, k.keys[1])
 	case lockAuthority:
 		if tx.ledgerLocked {
 			tx.err = errors.New("authority lock order: authority must precede the ledger")
-			return tx.err
+			return false, tx.err
 		}
 		query = "SELECT prefix FROM capabilities WHERE prefix=?"
 		if capability.AuthorityKind(k.keys[0]) == capability.AuthoritySession {
@@ -385,7 +410,7 @@ func (op *Operator) acquireRowLock(ctx context.Context, tx *storeTx, row rowLock
 	case lockInstallation:
 		query = "SELECT installation_id FROM github_app_installations WHERE installation_id=?"
 	default:
-		return errors.New("unsupported authority lock tier")
+		return false, errors.New("unsupported authority lock tier")
 	}
 	mode := tx.forShare()
 	if row.write {
@@ -397,23 +422,23 @@ func (op *Operator) acquireRowLock(ctx context.Context, tx *storeTx, row rowLock
 		}
 	}
 	var id string
-	err := tx.QueryRowContext(ctx, query+mode, args...).Scan(&id)
+	err = tx.QueryRowContext(ctx, query+mode, args...).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		if row.optional {
-			return nil
+			return true, nil
 		}
 		if k.tier == lockTeam {
-			return ErrUnknownTeam
+			return false, ErrUnknownTeam
 		}
 		if k.tier == lockAccount {
-			return ErrNotFound
+			return false, ErrNotFound
 		}
 		if k.tier == lockMembership {
-			return authorityError(hosterr.Unauthenticated, "membership is unavailable")
+			return false, authorityError(hosterr.Unauthenticated, "membership is unavailable")
 		}
-		return errAuthorityChanged
+		return false, errAuthorityChanged
 	}
-	return err
+	return false, err
 }
 
 func (op *Operator) discoverInstallationLocks(ctx context.Context, tx *storeTx, set lockSet, installation int64) lockSet {
