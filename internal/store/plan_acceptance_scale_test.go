@@ -61,8 +61,8 @@ func TestPostgresControllerPlanClockRoundTrips(t *testing.T) {
 	}
 	totals := trace.Take()
 	t.Logf("%d standalone clock reads in %d statements", totals.ClockReads, totals.Statements)
-	if totals.ClockReads > 17100 {
-		t.Fatalf("1,000-job plan exceeded the budget of 17,100 standalone clock reads")
+	if totals.ClockReads > 14_100 {
+		t.Fatalf("1,000-job plan exceeded the budget of 14,100 standalone clock reads")
 	}
 }
 
@@ -142,8 +142,8 @@ func TestPostgresJobLifecycleClockRoundTrips(t *testing.T) {
 	trace.Enabled.Store(false)
 	totals := trace.Take()
 	t.Logf("%d standalone clock reads in %d statements", totals.ClockReads, totals.Statements)
-	if totals.ClockReads > 212 {
-		t.Fatalf("job lifecycle exceeded the budget of 212 standalone clock reads")
+	if totals.ClockReads > 200 {
+		t.Fatalf("job lifecycle exceeded the budget of 200 standalone clock reads")
 	}
 	if totals.WideRunReads != 0 {
 		t.Fatalf("job lifecycle read full job rows for a run %d times, want zero", totals.WideRunReads)
