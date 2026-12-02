@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"time"
 
@@ -195,30 +196,41 @@ func registeredClaimant(c capability.Capability) bool {
 type WaitingNode struct {
 	RunID, NodeID string
 	Team          Team
+	ReadyAt       int64
 	Selector      []string
 	Repo          match.Repository
 	Attention     string
 	AllowedPools  []string
 }
 
-// ListWaitingNodes lists up to limit ready nodes, ordered by run and node
+// WaitingNodeCursor resumes a page in readiness order.
+type WaitingNodeCursor struct {
+	ReadyAt int64
+	RunID   string
+	NodeID  string
+}
+
+// ListWaitingNodes lists up to limit ready nodes, ordered by readiness, run and node
 // after the key after, that first became ready before readyBefore and that no
 // agent has claimed. A controller-dispatched node's wait is explained by its
 // run's unclaimed-work notice, so it is not listed.
-func (o *Operator) ListWaitingNodes(ctx context.Context, readyBefore time.Time, after [2]string, limit int) ([]WaitingNode, error) {
+func (o *Operator) ListWaitingNodes(ctx context.Context, readyBefore time.Time, after WaitingNodeCursor, limit int) ([]WaitingNode, error) {
 	if limit <= 0 {
 		return nil, errors.New("waiting node limit must be positive")
 	}
+	if after == (WaitingNodeCursor{}) {
+		after.ReadyAt = math.MinInt64
+	}
 	q := claimSQL{dialect: o.s.dialect}
-	rows, err := o.s.query(ctx, `SELECT n.run_id,n.node_id,n.team,n.execution_json,n.attention_reason,
+	rows, err := o.s.query(ctx, `SELECT n.run_id,n.node_id,n.team,n.ready_at,n.execution_json,n.attention_reason,
        r.repo_display,r.request_json,`+q.allowedPools("r.team", q.at(q.blob("r.request_json"), "provenance"))+`
   FROM nodes n JOIN runs r ON r.id=n.run_id AND r.team=n.team
  WHERE n.ready_at IS NOT NULL AND n.ready_at < ?
    AND n.claimed_by IS NULL AND n.status='pending' AND n.cancel_requested_at IS NULL
    AND r.status IN ('pending','running') AND r.cancel_requested_at IS NULL
    AND r.dispatch='host' AND r.intake_mode='execute'
-   AND (n.run_id > ? OR (n.run_id = ? AND n.node_id > ?))
- ORDER BY n.run_id, n.node_id LIMIT ?`, readyBefore.UnixNano(), after[0], after[0], after[1], limit)
+   AND (n.ready_at,n.run_id,n.node_id) > (?,?,?)
+ ORDER BY n.ready_at,n.run_id,n.node_id LIMIT ?`, readyBefore.UnixNano(), after.ReadyAt, after.RunID, after.NodeID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -227,7 +239,7 @@ func (o *Operator) ListWaitingNodes(ctx context.Context, readyBefore time.Time, 
 	for rows.Next() {
 		var n WaitingNode
 		var execution, request, pools []byte
-		if err := rows.Scan(&n.RunID, &n.NodeID, &n.Team, &execution, &n.Attention,
+		if err := rows.Scan(&n.RunID, &n.NodeID, &n.Team, &n.ReadyAt, &execution, &n.Attention,
 			&n.Repo.URL, &request, &pools); err != nil {
 			return nil, err
 		}

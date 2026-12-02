@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,7 +61,7 @@ func TestReaperQueueDeadlineKeepsLiveClaimsAndFreshReleases(t *testing.T) {
 	}
 }
 
-func TestReaperUsesAcceptedPlanClaimWait(t *testing.T) {
+func TestReaperSettlesQueuedJobBeforeRunFinishes(t *testing.T) {
 	tenant, request, now := planFixture(t, runspec.DispatchController)
 	request.Seal.Plan = []byte(`{"claim_wait_ms":60000,"jobs":[{"id":"job","steps":[{"id":"step"}]}]}`)
 	var plan nodewire.PlanDoc
@@ -71,14 +72,32 @@ func TestReaperUsesAcceptedPlanClaimWait(t *testing.T) {
 	if _, err := tenant.AcceptPlan(t.Context(), request); err != nil {
 		t.Fatal(err)
 	}
+	ref := runspec.NodeRef{RunID: runspec.RunID(request.RunID), NodeID: "job"}
+	job, err := tenant.ReadNode(t.Context(), ref)
+	if err != nil || job.Status != runstate.StatusPending || job.ClaimedBy != "" || job.QueueStartedAt == nil {
+		t.Fatalf("job was not queued without a claim: %+v, %v", job, err)
+	}
+	finish := runstate.RunTransition{RunID: ref.RunID, Actor: controllerActor(request.RunID), Cause: runstate.RunFinish}
+	if _, err := tenant.TransitionRun(t.Context(), finish); err == nil || !strings.Contains(err.Error(), "run has unsettled jobs") {
+		t.Fatalf("finish with a queued job: %v", err)
+	}
+	run, err := tenant.ReadRun(t.Context(), request.RunID)
+	if err != nil || run.FinishedAt != nil {
+		t.Fatalf("run finished with a queued job: %+v, %v", run, err)
+	}
+
 	*now = now.Add(time.Minute)
 	reaped, err := tenant.s.AsOperator().ReapUnits(t.Context(), 10)
 	if err != nil || len(reaped) != 1 || !reaped[0].Failed {
 		t.Fatalf("accepted claim wait: %+v, %v", reaped, err)
 	}
-	run, err := tenant.ReadRun(t.Context(), request.RunID)
-	if err != nil || run.State != runstate.RunFailed {
+	run, err = tenant.ReadRun(t.Context(), request.RunID)
+	if err != nil || run.State != runstate.RunFailed || run.FinishedAt == nil {
 		t.Fatalf("expired plan state: %s, %v", run.State, err)
+	}
+	job, err = tenant.ReadNode(t.Context(), ref)
+	if err != nil || job.Status != runstate.StatusDone {
+		t.Fatalf("finished run retained a queued job: %+v, %v", job, err)
 	}
 }
 

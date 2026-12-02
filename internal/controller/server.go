@@ -80,7 +80,7 @@ type Server struct {
 	idlePollsEnforced bool
 	queueActivity     queueActivity
 
-	attentionCursor [2]string
+	attentionCursor store.WaitingNodeCursor
 	attentionPassAt time.Time
 
 	sessionMaxLifetime time.Duration
@@ -438,6 +438,12 @@ func ServeWith(ctx context.Context, s *Server, ln Listeners) error {
 	}
 	if metricsSrv != nil {
 		servers = append(servers, served{metricsSrv, ln.Metrics})
+	}
+
+	if delta, err := s.operator.RepairQueueStateCounts(ctx); err != nil {
+		s.logger.Error("queue depth recount failed", "err", err)
+	} else if len(delta) != 0 {
+		s.logger.Warn("repaired queue depth counts", "delta", delta)
 	}
 
 	s.reap(ctx)

@@ -55,7 +55,7 @@ func (o *Operator) ReapUnits(ctx context.Context, limit int) ([]ReapedUnit, erro
 	return out, failures
 }
 
-// perf: the status term repeats idx_runs_live's predicate, so both dialects read the partial index, not run history.
+// perf: the partial index restricts the parent lookup to live, non-retry children.
 const unawaitedChildrenQuery = `SELECT c.team,c.id,c.parent_run_id,c.parent_node_id FROM runs c
 	 JOIN runs p ON p.team=c.team AND p.id=c.parent_run_id
 	 WHERE c.parent_run_id<>'' AND c.status IN ('pending','running') AND c.retry_of='' AND c.cancel_requested_at IS NULL AND %s AND (
@@ -127,17 +127,71 @@ type expiredUnit struct {
 const expiredApprovalsQuery = `SELECT n.team,n.run_id,n.node_id,'node',0,a.requested_at FROM approvals a
 	 CROSS JOIN nodes n
 	 WHERE n.team=a.team AND n.run_id=a.run_id AND n.node_id=a.node_id AND n.status='approval_pending'
-	 AND a.resolved_at IS NULL AND a.timeout_ms>0 AND a.requested_at<=?-a.timeout_ms*1000000`
+	 AND a.resolved_at IS NULL AND a.timeout_ms>0 AND a.requested_at<=(SELECT ns FROM reaper_clock)-a.timeout_ms*1000000`
 
-// perf: a finished trigger can still own a live run, so the search starts from live runs through idx_runs_live
-// rather than from the triggers.
-const expiredTriggersQuery = `SELECT t.team,t.id,'',t.unit_kind,0,COALESCE(t.lease_expires_at,t.expires_at,t.created_at) AS due FROM triggers t
-	 JOIN runs r ON r.team=t.team AND r.id=t.id
-	 WHERE r.status IN ('pending','running') AND NOT (r.dispatch='controller' AND r.plan_accepted_generation>0) AND (
-	 (t.status='claimed' AND t.lease_expires_at<=?) OR
-	 (t.status IN ('pending','claimed') AND t.expires_at<=?) OR
-	 (t.status='pending' AND r.claim_wait_ns>0 AND r.created_at<=?-r.claim_wait_ns) OR
-	 t.status='failed' OR r.cancel_requested_at IS NOT NULL OR t.cancel_requested_at IS NOT NULL)`
+const expiredTriggersQuery = `SELECT t.team,t.id,'',t.unit_kind,0,COALESCE(t.lease_expires_at,t.expires_at,t.created_at) AS due
+	 FROM (SELECT DISTINCT * FROM (
+	  SELECT team,id FROM triggers WHERE status='claimed' AND lease_expires_at<=(SELECT ns FROM reaper_clock)
+	  UNION ALL
+	  SELECT team,id FROM triggers WHERE status IN ('pending','claimed') AND expires_at<=(SELECT ns FROM reaper_clock)
+	  UNION ALL
+	  SELECT r.team,r.id FROM runs r CROSS JOIN triggers t
+	  WHERE t.team=r.team AND t.id=r.id AND r.status IN ('pending','running') AND r.claim_wait_ns>0 AND r.created_at<=(SELECT ns FROM reaper_clock)-r.claim_wait_ns AND t.status='pending'
+	  UNION ALL
+	  SELECT r.team,r.id FROM runs r%s CROSS JOIN triggers t
+	  WHERE t.team=r.team AND t.id=r.id AND r.status IN ('pending','running')
+	  AND (t.status='failed' OR t.cancel_requested_at IS NOT NULL)
+	  UNION ALL
+	  SELECT team,id FROM runs WHERE status IN ('pending','running') AND cancel_requested_at IS NOT NULL
+	 ) hits) candidates CROSS JOIN triggers t CROSS JOIN runs r
+	 WHERE t.team=candidates.team AND t.id=candidates.id AND r.team=t.team AND r.id=t.id AND r.status IN ('pending','running') AND NOT (r.dispatch='controller' AND r.plan_accepted_generation>0)`
+
+const expiredEvaluationsQuery = `SELECT e.team,e.run_id,e.source_node_id,'eval',e.source_generation,COALESCE(e.lease_expires_at,e.expires_at,0) AS due
+	 FROM (SELECT DISTINCT * FROM (
+	  SELECT team,run_id,source_node_id,source_generation FROM eval_units
+	  WHERE status IN ('pending','claimed','running') AND claimed_by IS NOT NULL AND lease_expires_at<=(SELECT ns FROM reaper_clock)
+	  UNION ALL
+	  SELECT team,run_id,source_node_id,source_generation FROM eval_units
+	  WHERE status IN ('pending','claimed','running') AND expires_at IS NOT NULL AND expires_at<=(SELECT ns FROM reaper_clock)
+	  UNION ALL
+	  SELECT e.team,e.run_id,e.source_node_id,e.source_generation FROM runs r CROSS JOIN eval_units e
+	  WHERE e.team=r.team AND e.run_id=r.id AND r.status IN ('pending','running')
+	  AND r.cancel_requested_at IS NOT NULL AND e.status IN ('pending','claimed','running')
+	  UNION ALL
+	  SELECT e.team,e.run_id,e.source_node_id,e.source_generation FROM eval_units e CROSS JOIN runs r
+	  WHERE r.team=e.team AND r.id=e.run_id AND e.status IN ('pending','claimed','running')
+	  AND r.status NOT IN ('pending','running') AND r.cancel_requested_at IS NOT NULL
+	 ) hits) candidates CROSS JOIN eval_units e
+	 WHERE e.team=candidates.team AND e.run_id=candidates.run_id AND e.source_node_id=candidates.source_node_id AND e.source_generation=candidates.source_generation`
+
+const reaperClockQuery = `WITH reaper_clock(ns) AS (VALUES (CAST(? AS BIGINT))) `
+
+const expiredUnitsQuery = reaperClockQuery + `SELECT team,run_id,node_id,kind,source_generation FROM (
+	 SELECT team,run_id,node_id,'node' AS kind,0 AS source_generation,lease_expires_at AS due FROM nodes
+	 WHERE claimed_by IS NOT NULL AND lease_expires_at<=(SELECT ns FROM reaper_clock) AND status<>'done'
+	 UNION ALL
+	 -- Run completion settles queued jobs. The status term matches the partial claim-wait index.
+	 SELECT n.team,n.run_id,n.node_id,'node',0,n.queue_started_at FROM runs r
+	 CROSS JOIN nodes n
+	 WHERE n.team=r.team AND n.run_id=r.id AND r.status IN ('pending','running') AND r.claim_wait_ns>0
+	 AND n.status='pending' AND n.claimed_by IS NULL AND n.queue_started_at IS NOT NULL
+	 AND n.queue_started_at<=(SELECT ns FROM reaper_clock)-r.claim_wait_ns
+	 UNION ALL
+	 ` + expiredApprovalsQuery + `
+	 UNION ALL
+	 ` + expiredTriggersQuery + `
+	 UNION ALL
+	 ` + expiredEvaluationsQuery + `
+	 ) AS expired ORDER BY CASE WHEN kind='node' THEN 0 WHEN kind='eval' THEN 1 ELSE 2 END,due,team,run_id,node_id LIMIT ?`
+
+// perf: SQLite can scan all runs for failed trigger candidates even with the live-run predicate.
+func reaperCandidateSQL(dialect Dialect, query string) string {
+	index := ""
+	if dialect == DialectSQLite {
+		index = " INDEXED BY idx_runs_live"
+	}
+	return fmt.Sprintf(query, index)
+}
 
 func (o *Operator) expiredUnits(ctx context.Context, limit int) ([]expiredUnit, error) {
 	current, err := o.s.databaseNow(ctx)
@@ -145,24 +199,7 @@ func (o *Operator) expiredUnits(ctx context.Context, limit int) ([]expiredUnit, 
 		return nil, err
 	}
 	now := current.UnixNano()
-	rows, err := o.s.query(ctx, `SELECT team,run_id,node_id,kind,source_generation FROM (
-	 SELECT team,run_id,node_id,'node' AS kind,0 AS source_generation,lease_expires_at AS due FROM nodes
- WHERE claimed_by IS NOT NULL AND lease_expires_at<=? AND status<>'done'
- UNION ALL
-	 SELECT n.team,n.run_id,n.node_id,'node',0,n.queue_started_at FROM nodes n
-	 JOIN runs r ON r.team=n.team AND r.id=n.run_id
-	 WHERE n.status='pending' AND n.claimed_by IS NULL AND n.queue_started_at IS NOT NULL
-	 AND r.claim_wait_ns>0 AND n.queue_started_at<=?-r.claim_wait_ns
-	 UNION ALL
-	 `+expiredApprovalsQuery+`
-	 UNION ALL
-	 `+expiredTriggersQuery+`
-	 UNION ALL
-	 SELECT e.team,e.run_id,e.source_node_id,'eval',e.source_generation,COALESCE(e.lease_expires_at,e.expires_at,0) AS due FROM eval_units e
-	 JOIN runs r ON r.team=e.team AND r.id=e.run_id
-	 WHERE e.status IN ('pending','claimed','running') AND (
-	 (e.claimed_by IS NOT NULL AND e.lease_expires_at<=?) OR e.expires_at<=? OR r.cancel_requested_at IS NOT NULL)
-	 ) AS expired ORDER BY CASE WHEN kind='node' THEN 0 WHEN kind='eval' THEN 1 ELSE 2 END,due,team,run_id,node_id LIMIT ?`, now, now, now, now, now, now, now, now, limit)
+	rows, err := o.s.query(ctx, reaperCandidateSQL(o.s.dialect, expiredUnitsQuery), now, limit)
 	if err != nil {
 		return nil, err
 	}

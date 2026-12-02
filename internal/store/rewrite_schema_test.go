@@ -19,6 +19,10 @@ func rewriteSchemaDB(t testing.TB) *sql.DB {
 		t.Fatal(err)
 	}
 	rewriteSchemaExec(t, db, schema)
+	store := &Store{db: db, dialect: DialectSQLite}
+	if err := store.inTx(t.Context(), func(tx *storeTx) error { return installSQLiteQueue(t.Context(), tx) }); err != nil {
+		t.Fatal(err)
+	}
 	return db
 }
 

@@ -145,6 +145,27 @@ func schema45Store(t *testing.T, target *storetest.Target) {
 	}
 }
 
+func TestPostgresSchema49BuildsReaperIndexesFromShippedSchema48(t *testing.T) {
+	target := storetest.NewPostgres(t)
+	mutate(t, store.DialectPostgres, target.DSN(), store.Schema48DDLForTest(t, store.DialectPostgres))
+	mutate(t, store.DialectPostgres, target.DSN(), `INSERT INTO teams(name,created_at,updated_at) VALUES ('default',1,1)`)
+	upgraded := target.Open(t)
+	fresh := storetest.OpenPostgres(t)
+	const indexes = `SELECT indexname || ' ' || replace(indexdef, current_schema() || '.', '') FROM pg_indexes
+WHERE schemaname=current_schema() AND tablename IN ('runs','nodes','triggers','eval_units') ORDER BY indexname`
+	if got, want := column(t, upgraded.DB(), indexes), column(t, fresh.DB(), indexes); !reflect.DeepEqual(got, want) {
+		t.Fatalf("upgraded indexes differ from a fresh store's: %s", shapeDiff(strings.Join(got, "\n"), strings.Join(want, "\n")))
+	}
+	if got, want := schemaStamp(t, upgraded), schemaStamp(t, fresh); got != want {
+		t.Fatalf("upgraded stamp %q, fresh %q", got, want)
+	}
+	var noQueueCounters bool
+	err := upgraded.DB().QueryRow(`SELECT to_regclass('queue_state_counts') IS NULL AND to_regclass('queue_state_count_delta') IS NULL`).Scan(&noQueueCounters)
+	if err != nil || !noQueueCounters {
+		t.Fatalf("upgraded PostgreSQL has queue counter tables: %v", err)
+	}
+}
+
 // safety: schemaShape compares index names only, so the definitions of the run indexes are compared here.
 func runIndexes(t *testing.T, st *store.Store) string {
 	t.Helper()

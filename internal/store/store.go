@@ -1409,7 +1409,7 @@ func scanApproval(rs rowScanner) (*Approval, error) {
 var schemaNeutral string
 
 // safety: fresh stores get this baseline whole; an older store upgrades only through schemaUpgrades.
-const expectedSchemaVersion = 48
+const expectedSchemaVersion = 49
 
 // ExpectedSchemaVersion returns the schema version this binary
 // understands. Useful for diagnostics, version-mismatch reporting,
@@ -1488,6 +1488,9 @@ func (s *Store) createBaseline(ctx context.Context, path string) error {
 	}
 	if err != nil {
 		return fmt.Errorf("create baseline schema: %w", err)
+	}
+	if err := installSQLiteQueue(ctx, tx); err != nil {
+		return fmt.Errorf("initialize queue counts: %w", err)
 	}
 	if err := tx.operator.installAuditProtection(ctx, tx); err != nil {
 		return fmt.Errorf("protect audit history: %w", err)

@@ -25,7 +25,7 @@ const claimAttentionBatch = 1000
 // behind its cursor cannot keep it from wrapping, and every waiting node is
 // judged within ceil(N/batch) ticks.
 func (s *Server) sweepClaimAttention(ctx context.Context, now time.Time, batch int) {
-	if s.attentionCursor == ([2]string{}) {
+	if s.attentionCursor == (store.WaitingNodeCursor{}) {
 		s.attentionPassAt = now
 	}
 	waiting, err := s.operator.ListWaitingNodes(ctx, s.attentionPassAt.Add(-claimAttentionGrace), s.attentionCursor, batch)
@@ -33,10 +33,13 @@ func (s *Server) sweepClaimAttention(ctx context.Context, now time.Time, batch i
 		s.logger.Error("claim attention sweep failed", "err", err)
 		return
 	}
-	s.attentionCursor = [2]string{}
+	s.attentionCursor = store.WaitingNodeCursor{}
+	if len(waiting) == 0 {
+		return
+	}
 	if len(waiting) == batch {
 		last := waiting[len(waiting)-1]
-		s.attentionCursor = [2]string{last.RunID, last.NodeID}
+		s.attentionCursor = store.WaitingNodeCursor{ReadyAt: last.ReadyAt, RunID: last.RunID, NodeID: last.NodeID}
 	}
 	teams := make([]store.Team, 0, len(waiting))
 	for _, n := range waiting {

@@ -33,11 +33,12 @@ func TestControllerReconcilePageReadsOnlyLiveRuns(t *testing.T) {
 	}
 }
 
-func TestExpiredTriggerSearchStartsFromLiveRuns(t *testing.T) {
-	now := time.Now().UnixNano()
-	got, plan := livePlanIndexes(t, expiredTriggersQuery, now, now, now)
-	if want := []string{"idx_runs_live", "sqlite_autoindex_triggers_2"}; !slices.Equal(got, want) {
-		t.Fatalf("trigger search must read idx_runs_live and then each trigger by key, not scan runs; indexes %q, plan:\n%s", got, plan)
+func TestReaperSeeksToDueLeases(t *testing.T) {
+	_, plan := livePlanIndexes(t, reaperCandidateSQL(DialectSQLite, expiredUnitsQuery), time.Now().UnixNano(), 100)
+	for _, name := range []string{"idx_nodes_due_lease", "idx_triggers_due_lease", "idx_eval_units_due_lease"} {
+		if !strings.Contains(plan, "SEARCH ") || !strings.Contains(plan, name+" (lease_expires_at<?)") {
+			t.Fatalf("reaper must seek by expiry through %s:\n%s", name, plan)
+		}
 	}
 }
 

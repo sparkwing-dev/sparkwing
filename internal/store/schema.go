@@ -176,7 +176,7 @@ type schemaTable struct {
 	RetainOnTeamDeletion bool
 }
 
-// schemaTables classifies every table created by the neutral schema.
+// schemaTables classifies every persisted table.
 var schemaTables = []schemaTable{
 	{Name: "accounts", Owner: schemaOperator},
 	{Name: "approvals", Owner: schemaTenant},
@@ -252,6 +252,7 @@ var schemaTables = []schemaTable{
 	{Name: "pipeline_profiles", Owner: schemaTenant},
 	{Name: "pipeline_success_pins", Owner: schemaTenant},
 	{Name: "pool_access_rules", Owner: schemaTenant},
+	{Name: "queue_state_counts", Owner: schemaOperator},
 	{Name: "quota_admission", Owner: schemaTenant},
 	{Name: "quota_reservations", Owner: schemaTenant},
 	{Name: "repos", Owner: schemaTenant},

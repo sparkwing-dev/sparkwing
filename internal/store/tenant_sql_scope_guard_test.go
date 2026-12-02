@@ -69,6 +69,9 @@ var reviewedUnscopedSQL = map[string]string{
 	"(*Operator).deleteRetentionRunsTx":     "retention discovers finished runs across tenants before deleting exact tenant run keys",
 	"(*Operator).deleteRetentionEffectsTx":  "retention discovers settled effects across tenants before deleting exact tenant effect keys",
 	"(*Operator).SearchTeams":               "the operator console searches every tenant and its owners by deployment search text",
+	"(*Operator).postgresQueueCounts":       "reads the deployment-wide queue metric from the active job snapshot",
+	"(*Operator).queueRecountQuery":         "reconstructs the deployment's aggregate queue gauge across every team",
+	"(*Operator).queueRunDelta":             "the trigger's OLD.team and OLD.id bind its count to the one run being updated or deleted",
 	"(*Operator).nodeRunActiveSQL":          "the shared predicate correlates a node with its own run; its enclosing statement supplies the tenant scope",
 	"(*Operator).paidGrantForPaymentTx":     "a verified provider payment identity resolves its paid grant before its tenant is known",
 	"(*Operator).accountHasOtherTeamTx":     "an account must retain another membership when deleting its current tenant; account identity spans tenants",
@@ -150,7 +153,6 @@ var reviewedUnscopedSQL = map[string]string{
 
 	"(*Operator).RunTeam": "asks which team owns a run id a sweep found across teams, so the sweep acts on it through that " +
 		"team's handle; an answer scoped to the asker is no answer",
-	"(*Operator).CountNodesByQueueState": "an operational gauge of the deployment's node queue across every team",
 	"(*Operator).ListStorageQuotas": "the operator's storage report lists every team's quota, each keyed by its team " +
 		"principal",
 	"(*Operator).TopStorageTeams": "the operator's storage report ranks every team's monthly bytes, each keyed by its team " +
@@ -192,6 +194,9 @@ var reviewedClaimSearchSQL = map[string]string{
 // safety: each entry names a function that splices a relation into its SQL at run time, which the guard
 // cannot read, with the reason every relation it can splice is scoped.
 var reviewedRuntimeRelations = map[string]string{
+	"installQueueCounts":             "initializes deployment totals from the aggregate recount query",
+	"installQueueCountTrigger":       "reads a derived set of deltas for the trigger's own row or run, and writes only deployment totals",
+	"queueBucketSums":                "sums the queue recount and trigger sources without changing their scopes",
 	"claimableUnitQueuedSQL":         "splices nodes, eval_units or triggers from queuedSources, each WHERE a.team = ?; TestEmptyPollExistenceCheckScopesEveryBranchToTheTeam renders every branch",
 	"(*claimSQL).queuedTeamsSQL":     "the Cloud launcher lists which live teams hold queued units in nodes, eval_units or triggers, reading only team names; each team's units are then read by the search under that team's own facts",
 	"(*Tenant).markForDeletionTx":    "deletes from a fixed list of tenant tables WHERE team = ?",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"sync"
 	"time"
@@ -137,6 +138,11 @@ func (c *localController) Reconcile(ctx context.Context) (wingd.LocalActivity, e
 	defer c.mu.Unlock()
 	if c.closed || c.running || c.reconciled {
 		return wingd.LocalActivity{}, errors.New("wingd: local reconciliation requires a new controller")
+	}
+	if delta, err := c.operator.RepairQueueStateCounts(ctx); err != nil {
+		slog.Error("queue depth recount failed", "err", err)
+	} else if len(delta) != 0 {
+		slog.Warn("repaired queue depth counts", "delta", delta)
 	}
 	if err := c.sweep(ctx); err != nil {
 		return wingd.LocalActivity{}, err

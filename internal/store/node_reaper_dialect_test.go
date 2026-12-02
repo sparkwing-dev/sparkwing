@@ -10,6 +10,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/internal/storetest"
+	clockfixture "github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 )
 
 func TestUnitReaperContinuesAfterTargetFailure(t *testing.T) {
@@ -96,4 +97,32 @@ func TestUnitReaperPreservesAgentLostAttempt(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestUnitReaperUsesTheLeaseDeadlineAcrossABackwardClockStep(t *testing.T) {
+	bothDialects(t, func(t *testing.T, target *storetest.Target) {
+		deadline := time.Unix(1_800_000_000, 0)
+		now := deadline.Add(-time.Nanosecond)
+		st := target.Open(t, clockfixture.WithClock(func() time.Time { return now }))
+		tenantFor(t, st, "acme")
+		seedExpiredUnitNode(t, st, "acme", "first", 1, 0)
+		seedExpiredUnitNode(t, st, "acme", "second", 2, 0)
+		for id, expiry := range map[string]time.Time{"first": deadline, "second": deadline.Add(time.Second)} {
+			if _, err := st.DB().ExecContext(t.Context(), storetest.Rebind(st, `UPDATE nodes SET lease_expires_at=? WHERE team='acme' AND run_id=?`), expiry.UnixNano(), id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, step := range []struct {
+			time time.Time
+			run  string
+		}{
+			{now, ""}, {deadline, "first"}, {deadline.Add(-time.Second), ""}, {deadline.Add(time.Second), "second"},
+		} {
+			now = step.time
+			reaped, err := st.AsOperator().ReapUnits(t.Context(), 10)
+			if err != nil || step.run == "" && len(reaped) != 0 || step.run != "" && (len(reaped) != 1 || reaped[0].RunID != step.run || !reaped[0].Requeued) {
+				t.Fatalf("at %s: got %+v, %v; want reaped %q", now, reaped, err, step.run)
+			}
+		}
+	})
 }

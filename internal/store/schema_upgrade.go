@@ -23,6 +23,9 @@ type schemaUpgrade struct {
 // schema47Digest identifies a shipped schema 47 store, the baseline the schema 48 index upgrade starts from.
 const schema47Digest = "750cd7cf8694201ddbd7b6f1dd9f8aa2f45d00ddbd0a28ca3c8df40d8aa931d1"
 
+// schema48Digest identifies a shipped schema 48 store, the baseline the schema 49 reaper index upgrade starts from.
+const schema48Digest = "183f78599d773e6c6f2f65f1faf2c5c59f3ae96ac67d59aadb803d218fe6c336"
+
 var schemaUpgrades = []schemaUpgrade{
 	{
 		from: 30, release: "v0.69.2", digest: "d0f42d8e52dd4ce999ace44a3767b6302d87e54c3b79dd544dfc5cd1ff8c0cf4",
@@ -105,6 +108,22 @@ var schemaUpgrades = []schemaUpgrade{
 		`ALTER TABLE runs ADD COLUMN claim_spec_json BLOB`,
 	}, backfill: func(ctx context.Context, tx *storeTx) error { return tx.operator.backfillClaimSpecTx(ctx, tx) }},
 	{from: 47, release: "schema 47", digest: schema47Digest, statements: schema48IndexStatements},
+	{from: 48, release: "schema 48", digest: schema48Digest,
+		statements: schema49ReaperIndexes, backfill: installSQLiteQueue},
+}
+
+// safety: PostgreSQL index builds take SHARE locks on runs, nodes, triggers and eval_units
+// until the upgrade transaction commits. The controller upgrades before serving.
+var schema49ReaperIndexes = []string{
+	`CREATE INDEX IF NOT EXISTS idx_nodes_due_lease ON nodes(lease_expires_at) WHERE claimed_by IS NOT NULL AND status<>'done'`,
+	`CREATE INDEX IF NOT EXISTS idx_nodes_claim_attention ON nodes(ready_at,run_id,node_id) WHERE status='pending' AND ready_at IS NOT NULL AND claimed_by IS NULL AND cancel_requested_at IS NULL`,
+	`CREATE INDEX IF NOT EXISTS idx_runs_reap_children ON runs(team,id) WHERE parent_run_id<>'' AND status IN ('pending','running') AND retry_of='' AND cancel_requested_at IS NULL`,
+	`CREATE INDEX IF NOT EXISTS idx_triggers_due_lease ON triggers(lease_expires_at) WHERE status='claimed'`,
+	`CREATE INDEX IF NOT EXISTS idx_triggers_due_expiry ON triggers(expires_at) WHERE status IN ('pending','claimed')`,
+	`CREATE INDEX IF NOT EXISTS idx_runs_reap_cancel ON runs(team,id) WHERE status IN ('pending','running') AND cancel_requested_at IS NOT NULL`,
+	`CREATE INDEX IF NOT EXISTS idx_eval_units_due_lease ON eval_units(lease_expires_at) WHERE status IN ('pending','claimed','running') AND claimed_by IS NOT NULL`,
+	`CREATE INDEX IF NOT EXISTS idx_eval_units_due_expiry ON eval_units(expires_at) WHERE status IN ('pending','claimed','running') AND expires_at IS NOT NULL`,
+	`CREATE INDEX IF NOT EXISTS idx_eval_units_reap_active ON eval_units(team,run_id) WHERE status IN ('pending','claimed','running')`,
 }
 
 var schema48NewIndexes = []string{

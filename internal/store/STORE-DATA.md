@@ -9,7 +9,7 @@ counter domains, boolean flags, and nonempty concurrency keys. Installations
 are referenced with their tenant. Job receipts reference the exact attempt and
 generation. Sessions, memberships and identities reference an existing account.
 The schema counterexample suites exercise these rules against either dialect.
-The baseline version is 46. Both dialects are translated from `schema.sql`.
+The baseline version is 47. Both dialects are translated from `schema.sql`.
 A fresh store gets the baseline whole. `schemaUpgrades` in `schema_upgrade.go`
 lists the forward steps, each keyed by the version and baseline digest a release
 recorded, and an older supported store takes every later step in the same open
@@ -59,7 +59,15 @@ it holds is bounded, so no admissible run exceeds a PostgreSQL index entry. It
 drops `idx_runs_live_children`, which `idx_runs_live` replaces. Schema 47
 projects the resolved options, guards, plan concurrency and default branch into
 `runs.claim_spec_json`. Plan acceptance writes the projection with the seal
-and the upgrade backfills it from decodable seals on unfinished runs. The schema 35
+and the upgrade backfills it from decodable seals on unfinished runs. Schema 48
+indexes the claim context references of jobs and triggers, the run list's
+started-at order, and jobs with attention reasons or accepted expansions, and
+rebuilds the pipeline and branch list indexes in started-at order. Schema 49 adds
+partial indexes for due leases, live children and claim attention. SQLite also
+indexes queue deadlines per run and maintains queue counts in the transactions
+that change job state. The SQLite controller recounts on startup and logs any
+correction. PostgreSQL computes the queue metric from the active job rows.
+The schema 35
 digest remains a recognized upgrade
 source. A step adds a
 column at the end of its table so the upgraded schema matches a fresh one.

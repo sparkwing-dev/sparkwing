@@ -153,11 +153,36 @@ const (
 		"CREATE INDEX idx_runs_list_filter ON runs(team,number,status,git_sha,parent_run_id,started_at,finished_at);\n"
 )
 
+// safety: the digest proves the fixture is the shipped schema 48 DDL, which lacks the schema 49 reaper indexes.
+func schema48NeutralForTest(t testing.TB) string {
+	t.Helper()
+	neutral := schemaNeutral
+	for _, ddl := range schema49ReaperIndexes {
+		neutral = strings.Replace(neutral, strings.Replace(ddl, " IF NOT EXISTS", "", 1)+";\n", "", 1)
+	}
+	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(neutral))); got != schema48Digest {
+		t.Fatalf("schema 48 fixture digest %s", got)
+	}
+	return neutral
+}
+
+// Schema48DDLForTest returns the shipped schema 48 DDL and its version record.
+func Schema48DDLForTest(t testing.TB, dialect Dialect) string {
+	t.Helper()
+	baseline, err := translateSchema(schema48NeutralForTest(t), dialect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return baseline + `
+INSERT INTO sparkwing_schema_version(version,applied_at,baseline_digest)
+VALUES(48,1,'` + schema48Digest + `');`
+}
+
 // safety: the digest proves the fixture is the shipped schema 47 DDL, which lacks the schema 48 claim context and
 // run-list indexes and keeps the older pipeline and branch list indexes.
 func schema47NeutralForTest(t testing.TB) string {
 	t.Helper()
-	neutral := schemaNeutral
+	neutral := schema48NeutralForTest(t)
 	for _, ddl := range schema48NewIndexes {
 		neutral = strings.Replace(neutral, "\n"+ddl+";", "", 1)
 	}
@@ -519,7 +544,7 @@ func LiveRunPlansForTest(t *testing.T, s *Store, team string) map[string]string 
 		args  []any
 	}{
 		"reconcile page":     {s.AsOperator().controllerRunsPage(), []any{"", 100}},
-		"expired triggers":   {expiredTriggersQuery, []any{now, now, now}},
+		"expired triggers":   {reaperCandidateSQL(s.dialect, reaperClockQuery+expiredTriggersQuery), []any{now}},
 		"execution activity": {executionActivitySQL(s.dialect), []any{team, team, team, now, team, now, team, now, team, now, team}},
 		"unawaited children": {s.AsOperator().unawaitedChildrenQuery(), []any{100}},
 	}

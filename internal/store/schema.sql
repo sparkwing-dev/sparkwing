@@ -2033,3 +2033,12 @@ CREATE INDEX idx_triggers_claim_context_fk ON triggers(team,claim_context_ref) W
 CREATE INDEX idx_runs_list_started ON runs(team,(COALESCE(started_at,0)),id);
 CREATE INDEX idx_nodes_run_attention ON nodes(team,run_id,node_id) WHERE ready_at IS NOT NULL AND claimed_by IS NULL AND status != 'done' AND attention_reason != '';
 CREATE INDEX idx_nodes_accepted_expansions ON nodes(team,run_id,seq,node_id) WHERE expansion_body IS NOT NULL;
+CREATE INDEX idx_nodes_due_lease ON nodes(lease_expires_at) WHERE claimed_by IS NOT NULL AND status<>'done';
+CREATE INDEX idx_nodes_claim_attention ON nodes(ready_at,run_id,node_id) WHERE status='pending' AND ready_at IS NOT NULL AND claimed_by IS NULL AND cancel_requested_at IS NULL;
+CREATE INDEX idx_runs_reap_children ON runs(team,id) WHERE parent_run_id<>'' AND status IN ('pending','running') AND retry_of='' AND cancel_requested_at IS NULL;
+CREATE INDEX idx_triggers_due_lease ON triggers(lease_expires_at) WHERE status='claimed';
+CREATE INDEX idx_triggers_due_expiry ON triggers(expires_at) WHERE status IN ('pending','claimed');
+CREATE INDEX idx_runs_reap_cancel ON runs(team,id) WHERE status IN ('pending','running') AND cancel_requested_at IS NOT NULL;
+CREATE INDEX idx_eval_units_due_lease ON eval_units(lease_expires_at) WHERE status IN ('pending','claimed','running') AND claimed_by IS NOT NULL;
+CREATE INDEX idx_eval_units_due_expiry ON eval_units(expires_at) WHERE status IN ('pending','claimed','running') AND expires_at IS NOT NULL;
+CREATE INDEX idx_eval_units_reap_active ON eval_units(team,run_id) WHERE status IN ('pending','claimed','running');

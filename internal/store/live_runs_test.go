@@ -161,8 +161,10 @@ func TestLiveRunReadsUseTheLiveRunIndexOnPostgres(t *testing.T) {
 			// safety: only the local controller counts activity, and it runs on SQLite, where its guard holds.
 			continue
 		}
-		if !strings.Contains(plan, "idx_runs_live ") {
-			t.Errorf("%s does not read idx_runs_live:\n%s", name, plan)
+		if index := map[string]string{
+			"reconcile page": "idx_runs_live", "expired triggers": "idx_triggers_due_lease", "unawaited children": "idx_runs_reap_children",
+		}[name]; !strings.Contains(plan, index+" ") {
+			t.Errorf("%s does not read %s:\n%s", name, index, plan)
 		}
 		if strings.Contains(plan, "Seq Scan on runs") {
 			t.Errorf("%s scans run history:\n%s", name, plan)
