@@ -100,13 +100,16 @@ func controllerRenewalWait(remaining, sweep, interval time.Duration) time.Durati
 
 // safety: data_version is comparable only on the same connection. The SQLite writer
 // counter covers commits on that connection, which do not change data_version.
-func (s *Store) quiescenceProbe(ctx context.Context) (controllerStoreStamp, time.Time, bool) {
-	var stamp controllerStoreStamp
+func (s *Store) quiescenceProbe(ctx context.Context) (stamp controllerStoreStamp, checkedAt time.Time, ok bool) {
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
 		return stamp, time.Time{}, false
 	}
-	defer func() { _ = conn.Close() }()
+	defer func() {
+		if err := conn.Close(); err != nil {
+			ok = false
+		}
+	}()
 	if err := conn.Raw(func(raw any) error {
 		if sqlite, ok := raw.(interface{ controllerConnectionID() uint64 }); ok {
 			stamp.connection = sqlite.controllerConnectionID()
