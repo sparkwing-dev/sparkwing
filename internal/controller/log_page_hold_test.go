@@ -19,6 +19,7 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
+	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/egress"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
@@ -82,7 +83,12 @@ func readHeldLogPage(t *testing.T, reply *httptest.ResponseRecorder) controllerw
 
 func (f heldLogFixture) hold(t *testing.T, cursor string) <-chan *httptest.ResponseRecorder {
 	t.Helper()
-	answers := f.request(t, cursor, true)
+	return f.holdContext(t, t.Context(), cursor)
+}
+
+func (f heldLogFixture) holdContext(t *testing.T, ctx context.Context, cursor string) <-chan *httptest.ResponseRecorder {
+	t.Helper()
+	answers := f.requestContext(ctx, cursor, true)
 	synctest.Wait()
 	select {
 	case reply := <-answers:
@@ -432,4 +438,114 @@ func appendHeldFixtureSegment(t *testing.T, st *store.Store, objects *blob.Files
 	}
 	engineSQL(t, st, `INSERT INTO log_segments(team,run_id,stream_id,generation,n,stored_bytes,sha256,object_key,start_offset,end_offset)
 		VALUES (?,?,?,1,?,?,?,?,?,?)`, subject.Team, subject.RunID, stream, index, encoded.Len(), digest, name, offset, offset+int64(len(lines)))
+}
+
+func assertHeldLogLimitFallback(t *testing.T, f heldLogFixture, cursor string, releaseOne func()) {
+	t.Helper()
+	start := time.Now()
+	reply := <-f.request(t, cursor, true)
+	fallback := readHeldLogPage(t, reply)
+	if reply.Header().Get(localhostwire.LogHeldHeader) != "" || fallback.NextCursor != cursor || time.Since(start) != 0 {
+		t.Fatalf("at hold limit: held=%q cursor=%q after %v, want immediate unheld page", reply.Header().Get(localhostwire.LogHeldHeader), fallback.NextCursor, time.Since(start))
+	}
+
+	follower, err := client.NewLocalLogFollower(client.EngineOptions{
+		URL:  "http://local",
+		HTTP: &http.Client{Transport: localHostRoundTripper{f.server.Handler()}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	heldReader := follower.(interface {
+		ReadHeldLogs(context.Context, string, controllerwire.LogQuery) (controllerwire.LogPage, error)
+	})
+	start = time.Now()
+	clientPage, err := heldReader.ReadHeldLogs(t.Context(), outcomeFixtureRun, controllerwire.LogQuery{Cursor: cursor})
+	if err != nil || clientPage.Held || clientPage.NextCursor != cursor || time.Since(start) != 0 {
+		t.Fatalf("client at hold limit: page=%+v err=%v after %v, want immediate unheld page", clientPage, err, time.Since(start))
+	}
+
+	releaseOne()
+	admittedCtx, cancelAdmitted := context.WithCancel(t.Context())
+	admitted := f.requestContext(admittedCtx, cursor, true)
+	defer func() {
+		cancelAdmitted()
+		<-admitted
+	}()
+	synctest.Wait()
+	select {
+	case reply := <-admitted:
+		t.Fatalf("after releasing a hold, next request did not wait: %d held=%q %s", reply.Code, reply.Header().Get(localhostwire.LogHeldHeader), reply.Body)
+	default:
+	}
+}
+
+func TestHeldLogPageFallsBackAtCallerLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newHeldLogFixture(t)
+		first := readHeldLogPage(t, <-f.request(t, "", false))
+		cancels := make([]context.CancelFunc, 0, maxHeldLogsPerCaller)
+		held := make([]<-chan *httptest.ResponseRecorder, 0, maxHeldLogsPerCaller)
+		defer func() {
+			for _, cancel := range cancels {
+				cancel()
+			}
+			for _, ans := range held {
+				<-ans
+			}
+		}()
+		for range maxHeldLogsPerCaller {
+			ctx, cancel := context.WithCancel(t.Context())
+			cancels = append(cancels, cancel)
+			held = append(held, f.holdContext(t, ctx, first.NextCursor))
+		}
+		assertHeldLogLimitFallback(t, f, first.NextCursor, func() {
+			cancels[0]()
+			<-held[0]
+			cancels = cancels[1:]
+			held = held[1:]
+		})
+	})
+}
+
+func TestHeldLogPageFallsBackAtTeamLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newHeldLogFixture(t)
+		f.server.snapshotHolds = newSnapshotHolds(1, 2)
+		first := readHeldLogPage(t, <-f.request(t, "", false))
+		ctx, cancel := context.WithCancel(t.Context())
+		held := f.holdContext(t, ctx, first.NextCursor)
+		released := false
+		defer func() {
+			if !released {
+				cancel()
+				<-held
+			}
+		}()
+		assertHeldLogLimitFallback(t, f, first.NextCursor, func() {
+			released = true
+			cancel()
+			<-held
+		})
+	})
+}
+
+func TestHeldLogPageFallsBackAtControllerLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newHeldLogFixture(t)
+		f.server.snapshotHolds = newSnapshotHolds(2, 2)
+		_, releaseOther, ok := f.server.snapshotHolds.admit("other")
+		if !ok {
+			t.Fatal("failed to reserve foreign team hold")
+		}
+		defer releaseOther()
+		first := readHeldLogPage(t, <-f.request(t, "", false))
+		ctx, cancel := context.WithCancel(t.Context())
+		held := f.holdContext(t, ctx, first.NextCursor)
+		defer func() {
+			cancel()
+			<-held
+		}()
+		assertHeldLogLimitFallback(t, f, first.NextCursor, releaseOther)
+	})
 }
