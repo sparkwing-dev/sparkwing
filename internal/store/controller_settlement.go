@@ -117,8 +117,8 @@ func settleControllerOwnerTx(ctx context.Context, tx *storeTx, team Team, runID 
 			}
 		}
 		decision := Decide(graph)
-		if len(decision.Nodes) > 0 || decision.Outcome != "" {
-			pass.retryNextTick()
+		if pass != nil && (len(decision.Nodes) > 0 || decision.Outcome != "") {
+			pass.decisions = true
 		}
 		reused, deferred, err := reuseReleasedRetryJobsTx(ctx, tx, team, snapshot, decision, *actor, reuse)
 		if err != nil {

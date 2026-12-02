@@ -29,9 +29,10 @@ type controllerWriteStamp struct {
 type quiescencePassKey struct{}
 
 type quiescencePass struct {
-	renewals uint64
-	retry    bool
-	expires  time.Time
+	renewals  uint64
+	retry     bool
+	decisions bool
+	expires   time.Time
 }
 
 func quiescencePassFrom(ctx context.Context) *quiescencePass {
@@ -78,7 +79,7 @@ func (g *ControllerQuiescence) Sweep(ctx context.Context, s *Store, interval tim
 	if err := sweep(context.WithValue(ctx, quiescencePassKey{}, &pass)); err != nil {
 		return err
 	}
-	if pass.retry {
+	if pass.retry || pass.decisions {
 		return nil
 	}
 	after, finished, ok := s.quiescenceProbe(ctx)
