@@ -91,6 +91,10 @@ func settleControllerOwnerTx(ctx context.Context, tx *storeTx, team Team, runID 
 		if snapshot.finished {
 			return nil
 		}
+		pass := quiescencePassFrom(ctx)
+		if snapshot.cancelled || snapshot.spec == nil {
+			pass.retryNextTick()
+		}
 		if !snapshot.cancelled && snapshot.spec != nil {
 			result, err := (&Tenant{s: tx.store, team: team}).admitWorkTx(ctx, tx, runstate.CapacityBinding{RunID: runID, Generation: int64(actor.Owner.Generation)}, *actor, func() (*claimSpec, error) { return snapshot.spec, nil })
 			if err != nil {
@@ -104,7 +108,18 @@ func settleControllerOwnerTx(ctx context.Context, tx *storeTx, team Team, runID 
 		if err != nil {
 			return err
 		}
+		if pass != nil {
+			for _, node := range snapshot.nodes {
+				if node.Status != runstate.StatusDone && len(node.Execution.Concurrency) > 0 {
+					pass.retryNextTick()
+					break
+				}
+			}
+		}
 		decision := Decide(graph)
+		if len(decision.Nodes) > 0 || decision.Outcome != "" {
+			pass.retryNextTick()
+		}
 		reused, deferred, err := reuseReleasedRetryJobsTx(ctx, tx, team, snapshot, decision, *actor, reuse)
 		if err != nil {
 			return err

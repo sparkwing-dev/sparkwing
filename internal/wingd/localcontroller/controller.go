@@ -124,6 +124,7 @@ type localController struct {
 	mu       sync.Mutex
 	// reconciled is set once startup recovery has run; workers and admission cancellation need it.
 	reconciled bool
+	quiescence store.ControllerQuiescence
 	running    bool
 	closed     bool
 	closeErr   error
@@ -162,6 +163,10 @@ func (c *localController) Reconcile(ctx context.Context) (wingd.LocalActivity, e
 
 // ownRuns schedules and recovers controller-dispatched runs; the SQLite store has only this process as its controller.
 func (c *localController) ownRuns(ctx context.Context) error {
+	return c.quiescence.Sweep(ctx, c.store, maintenanceInterval, c.reconcileOwnedRuns)
+}
+
+func (c *localController) reconcileOwnedRuns(ctx context.Context) error {
 	for after := ""; ; {
 		page, err := c.operator.ReconcileControllerRuns(ctx, after, 500)
 		if err != nil || len(page) < 500 {
@@ -225,8 +230,10 @@ func (c *localController) Run(ctx context.Context, reports wingd.LocalReports) e
 	return result
 }
 
+const maintenanceInterval = time.Second
+
 func (c *localController) maintain(ctx context.Context) error {
-	tick := time.NewTicker(time.Second)
+	tick := time.NewTicker(maintenanceInterval)
 	defer tick.Stop()
 	var nextMaintenance, nextRetirement time.Time
 	for {

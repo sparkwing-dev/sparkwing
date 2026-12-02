@@ -107,6 +107,7 @@ type Store struct {
 	auditDigests       OIDCAuditDigester
 	githubCheckMu      sync.Mutex
 	commits            commitSignal
+	controllerWrites   controllerWriteStamp
 	runSignals         runSignals
 	retirement         retirementRotation
 }

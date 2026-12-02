@@ -216,6 +216,13 @@ type tracingConn struct {
 	trace *StatementTrace
 }
 
+func (c *tracingConn) controllerConnectionID() uint64 {
+	if sqlite, ok := c.Conn.(*statementCachingConn); ok {
+		return sqlite.controllerConnectionID()
+	}
+	return 0
+}
+
 func (c *tracingConn) Prepare(query string) (driver.Stmt, error) {
 	return c.PrepareContext(context.Background(), query)
 }
