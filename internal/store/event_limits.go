@@ -108,7 +108,8 @@ func refuseEventOverLimitsTx(ctx context.Context, tx *storeTx, team Team, runID 
 	}
 	var storedBytes, storedEvents int64
 	err = tx.QueryRowContext(ctx,
-		`SELECT event_bytes, event_count FROM runs WHERE team = ? AND id = ?`, team, runID).Scan(&storedBytes, &storedEvents)
+		`SELECT COALESCE(c.event_bytes,0),COALESCE(c.event_count,0) FROM runs r
+ LEFT JOIN run_event_counters c ON c.team=r.team AND c.run_id=r.id WHERE r.team=? AND r.id=?`, team, runID).Scan(&storedBytes, &storedEvents)
 	if errors.Is(err, sql.ErrNoRows) {
 		return notFound("run", runID)
 	}

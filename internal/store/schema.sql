@@ -101,6 +101,7 @@ CREATE TABLE runs (
     state_seq BIGINT NOT NULL DEFAULT 0 CHECK(state_seq >= 0),
     state_digest TEXT NOT NULL DEFAULT '',
     state_actor BLOB,
+    -- Stale since schema 51: these feed only the upgrade into run_event_counters and must not be read.
     event_count BIGINT NOT NULL DEFAULT 0,
     event_bytes BIGINT NOT NULL DEFAULT 0,
     annotations_json BLOB,
@@ -255,6 +256,15 @@ CREATE TABLE events (
     team TEXT NOT NULL REFERENCES teams(name),
     state_seq BIGINT NOT NULL DEFAULT 0 CHECK(state_seq >= 0),
     PRIMARY KEY (team, run_id, seq),
+    FOREIGN KEY(team,run_id) REFERENCES runs(team,id) ON DELETE CASCADE
+);
+
+CREATE TABLE run_event_counters (
+    team TEXT NOT NULL REFERENCES teams(name),
+    run_id TEXT NOT NULL,
+    event_count BIGINT NOT NULL CHECK(event_count >= 0),
+    event_bytes BIGINT NOT NULL CHECK(event_bytes >= 0),
+    PRIMARY KEY (team, run_id),
     FOREIGN KEY(team,run_id) REFERENCES runs(team,id) ON DELETE CASCADE
 );
 

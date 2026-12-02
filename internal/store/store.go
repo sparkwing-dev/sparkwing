@@ -1131,8 +1131,12 @@ func appendEventTx(ctx context.Context, tx *storeTx, team Team, runID, nodeID, k
 	if err := admitStorageGrowthTx(ctx, tx, team, storageGrowth{run: runID, bytes: size, lifecycle: lifecycle}); err != nil {
 		return err
 	}
+	// safety: preserve the run lock the old counter update took on PostgreSQL, before locking the counter row.
 	var seq int64
-	if err := tx.QueryRowContext(ctx, `UPDATE runs SET event_bytes=event_bytes+?,event_count=event_count+1 WHERE team=? AND id=? RETURNING event_count`, size, team, runID).Scan(&seq); err != nil {
+	if err := tx.QueryRowContext(ctx, `INSERT INTO run_event_counters(team,run_id,event_count,event_bytes)
+ SELECT team,id,1,? FROM runs WHERE team=? AND id=?`+tx.forNoKeyUpdate()+`
+ ON CONFLICT(team,run_id) DO UPDATE SET event_count=run_event_counters.event_count+1,
+ event_bytes=run_event_counters.event_bytes+excluded.event_bytes RETURNING event_count`, size, team, runID).Scan(&seq); err != nil {
 		return err
 	}
 	_, err = tx.execContext(ctx, `
@@ -1411,7 +1415,7 @@ func scanApproval(rs rowScanner) (*Approval, error) {
 var schemaNeutral string
 
 // safety: fresh stores get this baseline whole; an older store upgrades only through schemaUpgrades.
-const expectedSchemaVersion = 50
+const expectedSchemaVersion = 51
 
 // ExpectedSchemaVersion returns the schema version this binary
 // understands. Useful for diagnostics, version-mismatch reporting,

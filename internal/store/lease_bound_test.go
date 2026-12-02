@@ -14,7 +14,9 @@ import (
 func TestUnmeteredNodeRenewalKeepsCapabilityExpiry(t *testing.T) {
 	for _, local := range []bool{false, true} {
 		t.Run(map[bool]string{false: "runner", true: "local"}[local], func(t *testing.T) {
-			s, demand := unitClaimFixture(t)
+			s := newTestStore(t)
+			rewriteSchemaExec(t, s.db, "INSERT INTO teams(name,created_at,updated_at) VALUES ('a',1,1)")
+			s, demand := unitClaimFixtureStore(t, s)
 			now := s.now()
 			s.clock = func() time.Time { return now }
 			expiry := now.Add(limits.DefaultLease / 2)
@@ -35,7 +37,15 @@ func TestUnmeteredNodeRenewalKeepsCapabilityExpiry(t *testing.T) {
 				t.Fatal(err)
 			}
 			now = now.Add(time.Second)
+			counter := s.TestOnlyCountStatements(t)
 			beat, err := s.AsOperator().RenewUnit(t.Context(), claim.Award.CapabilityPrefix, true)
+			budget := 45
+			if local {
+				budget = 44
+			}
+			if got := counter.Take().Statements; got > budget {
+				t.Errorf("running unmetered job renewal used %d statements, want at most %d", got, budget)
+			}
 			if err != nil || beat.CancelRequested || !beat.ExpiresAt.Equal(expiry) {
 				t.Fatalf("unmetered renewal = %+v, %v; want capability expiry %v", beat, err, expiry)
 			}

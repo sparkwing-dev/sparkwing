@@ -9,7 +9,7 @@ counter domains, boolean flags, and nonempty concurrency keys. Installations
 are referenced with their tenant. Job receipts reference the exact attempt and
 generation. Sessions, memberships and identities reference an existing account.
 The schema counterexample suites exercise these rules against either dialect.
-The baseline version is 47. Both dialects are translated from `schema.sql`.
+The baseline version is 51. Both dialects are translated from `schema.sql`.
 A fresh store gets the baseline whole. `schemaUpgrades` in `schema_upgrade.go`
 lists the forward steps, each keyed by the version and baseline digest a release
 recorded, and an older supported store takes every later step in the same open
@@ -176,6 +176,13 @@ Expired holds disappear from the report without a maintenance write. Historical
 usage, raw storage counters and other tenants cannot change retained byte totals.
 Corrupt inventory or an overflowing total returns an error and no partial report.
 The controller's team storage report consumes this snapshot.
+
+The event writer allocates its next sequence and charges retained bytes in
+`run_event_counters` in the same transaction as the event insert. A run
+without a counter row has zero events and creates the row on its first append.
+Schema 51 moved these counters off the run row; the old columns on `runs`
+supply only the upgrade backfill. Event caps, retained storage and retention
+read the counter table. Deleting a run cascades to its counter.
 
 Every write that grows a team's stored data passes one storage rule,
 `admitStorageGrowthTx`, in the write's own transaction: run events

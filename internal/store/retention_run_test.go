@@ -26,7 +26,8 @@ func TestRetentionRollsBackAllRunDeletesAfterLaterFailure(t *testing.T) {
 	s, tenant, now := maintenanceStore(t)
 	for i, id := range []string{"first", "second"} {
 		maintenanceRun(t, s, id, i+1, runstate.RunFailed)
-		rewriteSchemaExec(t, s.db, `UPDATE runs SET finished_at=?,event_bytes=17 WHERE id=?`, now.Add(-120*24*time.Hour).UnixNano(), id)
+		rewriteSchemaExec(t, s.db, `UPDATE runs SET finished_at=? WHERE id=?`, now.Add(-120*24*time.Hour).UnixNano(), id)
+		rewriteSchemaExec(t, s.db, "INSERT INTO run_event_counters(team,run_id,event_count,event_bytes) SELECT team,id,0,17 FROM runs WHERE id=?", id)
 	}
 	rewriteSchemaExec(t, s.db, `INSERT INTO settings(key,value) VALUES ('operator.run_retention_days',?)`, []byte(`90`))
 	rewriteSchemaExec(t, s.db, `CREATE TRIGGER deny_second_delete BEFORE DELETE ON runs WHEN OLD.id='second' BEGIN SELECT RAISE(ABORT,'retained'); END`)

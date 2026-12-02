@@ -41,7 +41,7 @@ AND q.quota='storage' AND q.state='held' AND q.expires_at>?`, t.team, now, now).
 
 func retainedEventBytesTx(ctx context.Context, tx *storeTx, team Team) (int64, error) {
 	var bytes, invalid int64
-	err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(event_bytes),0),COALESCE(SUM(CASE WHEN event_bytes<0 THEN 1 ELSE 0 END),0) FROM runs WHERE team=?`, team).Scan(&bytes, &invalid)
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(event_bytes),0),COALESCE(SUM(CASE WHEN event_bytes<0 THEN 1 ELSE 0 END),0) FROM run_event_counters WHERE team=?`, team).Scan(&bytes, &invalid)
 	if err != nil {
 		return 0, err
 	}

@@ -21,6 +21,12 @@ SDKs declare and relay only. Policy and security behavior live in the host behin
 | --- | --- | --- |
 | Intake classifies supplied secret arguments, preserves optional omission and validates required inputs against configured and supplied arguments before submission. Defaults are classified when resolved. Invalid intake classifications receive HTTP 400 | `cmd/sparkwing/run_prepare.go`, `trigger_prepare.go`; `internal/runspec/seal.go` | `TestOptionalSecretIntake`, `TestMissingRequiredSecretPreparation`, `TestPrepareTriggerRequestBindsAliasArgumentsAndIntake`, `TestRequiredSecretFromConfiguredArguments` |
 
+### Run event accounting
+
+| Rule | Owner | Guard test |
+| --- | --- | --- |
+| Every appended event advances its run's sequence and retained bytes in the same transaction as the event insert. The counter row keeps appends from rewriting the run document. The upgrade preserves sequence and bytes | `store.go`, `event_limits.go`, `schema_upgrade.go` | `TestEventAppendLeavesTheRunRowUntouched`, `TestTenantEventAppendFailureRollsBackSequenceAndBytes`, `TestEventCounterUpgradeKeepsSequenceAndRetainedBytes` |
+
 ### SDK protocol compatibility
 
 | Rule | Owner | Guard test |

@@ -29,6 +29,9 @@ const schema48Digest = "183f78599d773e6c6f2f65f1faf2c5c59f3ae96ac67d59aadb803d21
 // safety: schema49Digest identifies the schema 49 baseline that precedes SQLite owner revisions.
 const schema49Digest = "4d232881c3f211d61fa66fcccb232aa57a6503b563c5aff07dc53c8f5c102b32"
 
+// safety: schema50Digest identifies a shipped schema 50 store; the event counter upgrade runs only from it.
+const schema50Digest = "23db2a5f15a55f79c3431e7642aeddf40e0c3ef2bdbfb4d360b9ad26ab4fb7cd"
+
 var schemaUpgrades = []schemaUpgrade{
 	{
 		from: 30, release: "v0.69.2", digest: "d0f42d8e52dd4ce999ace44a3767b6302d87e54c3b79dd544dfc5cd1ff8c0cf4",
@@ -120,6 +123,12 @@ var schemaUpgrades = []schemaUpgrade{
 		statements: schema50OwnerSnapshotStatements, postgresStatements: []string{},
 		backfill: func(ctx context.Context, tx *storeTx) error { return tx.operator.upgradeOwnerSnapshotTriggers(ctx, tx) },
 	},
+	{from: 50, release: "schema 50", digest: schema50Digest, statements: []string{
+		strings.Replace(runEventCountersTable, "CREATE TABLE", "CREATE TABLE IF NOT EXISTS", 1),
+		`INSERT INTO run_event_counters(team,run_id,event_count,event_bytes)
+ SELECT team,id,event_count,event_bytes FROM runs WHERE event_count<>0 OR event_bytes<>0
+ ON CONFLICT(team,run_id) DO NOTHING`,
+	}},
 }
 
 // safety: PostgreSQL index builds take SHARE locks on runs, nodes, triggers and eval_units
@@ -152,6 +161,15 @@ var schema48IndexStatements = append(slices.Clone(schema48NewIndexes),
 	`CREATE INDEX idx_runs_pipeline ON runs(team,pipeline,(COALESCE(started_at,0)),id)`,
 	`CREATE INDEX idx_runs_branch_started ON runs(team,git_branch,(COALESCE(started_at,0)),id)`,
 )
+
+const runEventCountersTable = `CREATE TABLE run_event_counters (
+    team TEXT NOT NULL REFERENCES teams(name),
+    run_id TEXT NOT NULL,
+    event_count BIGINT NOT NULL CHECK(event_count >= 0),
+    event_bytes BIGINT NOT NULL CHECK(event_bytes >= 0),
+    PRIMARY KEY (team, run_id),
+    FOREIGN KEY(team,run_id) REFERENCES runs(team,id) ON DELETE CASCADE
+)`
 
 // safety: on PostgreSQL each build blocks writes to runs and the drop blocks all access to it until the upgrade
 // commits, which is safe because the controller opens the store before it serves.

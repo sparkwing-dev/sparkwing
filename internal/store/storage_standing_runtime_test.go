@@ -13,7 +13,7 @@ import (
 
 func TestStoreDataStandingReadsRetainedEventsInsteadOfHistoricalUsage(t *testing.T) {
 	s, tenant, _, _ := resultFixture(t)
-	rewriteSchemaExec(t, s.db, "UPDATE runs SET event_bytes=17 WHERE team='a'")
+	rewriteSchemaExec(t, s.db, "INSERT INTO run_event_counters(team,run_id,event_count,event_bytes) VALUES ('a','run',0,17)")
 	rewriteSchemaExec(t, s.db, "INSERT INTO storage_run_usage(team,run_id,period,bytes,objects,updated_at) VALUES ('a','run','1970-01',1000,1,1)")
 	got, err := tenant.StorageStanding(t.Context())
 	if err != nil || got.EventBytes != 17 || got.Tier != teamTierFree {
@@ -106,7 +106,7 @@ func TestStoreDataStandingRejectsCorruptAndOverflowedInventory(t *testing.T) {
 			switch kind {
 			case "negative_events":
 				rewriteSchemaExec(t, s.db, "PRAGMA ignore_check_constraints=ON")
-				rewriteSchemaExec(t, s.db, "UPDATE runs SET event_bytes=-1 WHERE team='a'")
+				rewriteSchemaExec(t, s.db, "INSERT INTO run_event_counters(team,run_id,event_count,event_bytes) VALUES ('a','run',0,-1)")
 			case "negative_blob":
 				rewriteSchemaExec(t, s.db, "PRAGMA ignore_check_constraints=ON")
 				rewriteSchemaExec(t, s.db, "INSERT INTO blobs(team,digest,size,created_at) VALUES ('a',?,-1,1)", strings.Repeat("a", 64))
@@ -131,7 +131,7 @@ func FuzzStorageStandingTenantInventory(f *testing.F) {
 	f.Add(uint16(0), uint16(0), uint16(0))
 	f.Fuzz(func(t *testing.T, own, foreign, events uint16) {
 		s, tenant, actor, attempt := resultFixture(t)
-		rewriteSchemaExec(t, s.db, "UPDATE runs SET event_bytes=? WHERE team='a'", int64(events))
+		rewriteSchemaExec(t, s.db, "INSERT INTO run_event_counters(team,run_id,event_count,event_bytes) VALUES ('a','run',0,?)", int64(events))
 		rewriteSchemaExec(t, s.db, "INSERT INTO blobs(team,digest,size,created_at) VALUES ('a',?,?,1),('b',?,?,1)", strings.Repeat("a", 64), int64(own), strings.Repeat("a", 64), int64(foreign))
 		commit := logCommit(actor, attempt)
 		commit.Segments[0].Size = int64(own) + 1

@@ -153,10 +153,24 @@ const (
 		"CREATE INDEX idx_runs_list_filter ON runs(team,number,status,git_sha,parent_run_id,started_at,finished_at);\n"
 )
 
+// safety: the stale-column comment marks the runs columns the schema 51 upgrade copies into run_event_counters.
+const staleRunEventColumnsComment = "    -- Stale since schema 51: these feed only the upgrade into run_event_counters and must not be read.\n"
+
+// safety: the digest proves the fixture is the shipped schema 50 DDL, which lacks the narrow event counter table.
+func schema50NeutralForTest(t testing.TB) string {
+	t.Helper()
+	neutral := strings.Replace(schemaNeutral, runEventCountersTable+";\n\n", "", 1)
+	neutral = strings.Replace(neutral, staleRunEventColumnsComment, "", 1)
+	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(neutral))); got != schema50Digest {
+		t.Fatalf("schema 50 fixture digest %s", got)
+	}
+	return neutral
+}
+
 // safety: check the original schema 49 digest before deriving older fixtures from it.
 func schema49NeutralForTest(t testing.TB) string {
 	t.Helper()
-	neutral, _, ok := strings.Cut(schemaNeutral, sqliteOwnerRevisionMarker)
+	neutral, _, ok := strings.Cut(schema50NeutralForTest(t), sqliteOwnerRevisionMarker)
 	if !ok {
 		t.Fatal("schema lacks the SQLite owner revisions block")
 	}
@@ -648,4 +662,16 @@ func AnalyzeForTest(t *testing.T, s *Store) {
 func RunPageIDQueryForTest(s *Store, q RunPageQuery) string {
 	where, _ := runPageWhere(s.dialect, q)
 	return runPageIDQuery(s.dialect, q, where)
+}
+
+// RewindEventCountersForTest restores the schema before the narrow counter table.
+func RewindEventCountersForTest(t testing.TB, st *Store) {
+	t.Helper()
+	schema50NeutralForTest(t)
+	if _, err := st.db.ExecContext(t.Context(), "DROP TABLE run_event_counters"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.ExecContext(t.Context(), rewritePh(st.dialect, "UPDATE sparkwing_schema_version SET version=?,baseline_digest=?"), expectedSchemaVersion-1, schema50Digest); err != nil {
+		t.Fatal(err)
+	}
 }

@@ -30,6 +30,18 @@ func TestStoreDataEventsUseFinalReplicaRows(t *testing.T) {
 	rewriteSchemaCount(t, s.db, "quota_reservations", 0)
 }
 
+func TestEventAppendLeavesTheRunRowUntouched(t *testing.T) {
+	s, tenant, _, _ := resultFixture(t)
+	blobAccountingDiskStore(t, s)
+	counter := s.TestOnlyCountStatements(t)
+	if err := tenant.AppendEvent(t.Context(), "run", "job", "note", []byte("abc")); err != nil {
+		t.Fatal(err)
+	}
+	if got := counter.Take().RunWrites; got != 0 {
+		t.Fatalf("event append updated the run row %d times", got)
+	}
+}
+
 func TestStoreDataEventsRefuseEachLimitAtomically(t *testing.T) {
 	for _, tc := range []struct {
 		limit string
@@ -73,8 +85,8 @@ func eventAccountingSnapshot(t *testing.T, s *Store) string {
 	var totals [6]int64
 	queries := []string{
 		"SELECT COUNT(*) FROM events",
-		"SELECT COALESCE(SUM(event_bytes),0) FROM runs",
-		"SELECT COALESCE(SUM(event_count),0) FROM runs",
+		"SELECT COALESCE(SUM(event_bytes),0) FROM run_event_counters",
+		"SELECT COALESCE(SUM(event_count),0) FROM run_event_counters",
 		"SELECT COALESCE(SUM(used+reserved),0) FROM quota_admission",
 		"SELECT COALESCE(SUM(bytes),0) FROM storage_month_usage",
 		"SELECT COALESCE(SUM(bytes),0) FROM storage_run_usage",
@@ -171,7 +183,7 @@ func TestStoreDataEventsFailuresLeaveNoPartialCharge(t *testing.T) {
 			case "usage_overflow":
 				rewriteSchemaExec(t, s.db, "INSERT INTO storage_month_usage(team,period,bytes,updated_at) VALUES ('a',?,?,1)", StorageMonth(s.now()), int64(math.MaxInt64))
 			case "event_overflow":
-				rewriteSchemaExec(t, s.db, "UPDATE runs SET event_bytes=?", int64(math.MaxInt64))
+				rewriteSchemaExec(t, s.db, "INSERT INTO run_event_counters(team,run_id,event_count,event_bytes) VALUES ('a','run',0,?)", int64(math.MaxInt64))
 			}
 			before := eventAccountingSnapshot(t, s)
 			if err := tenant.AppendEvent(t.Context(), run, "", kind, nil); err == nil {
@@ -218,7 +230,7 @@ func TestStoreDataEventsTenantIsolationAndConservation(t *testing.T) {
 		if err != nil || usage.RunBytes != want || usage.MonthBytes != want {
 			return false
 		}
-		if err := s.db.QueryRow("SELECT event_bytes FROM runs WHERE team='a' AND id='run'").Scan(&retained); err != nil {
+		if err := s.db.QueryRow("SELECT event_bytes FROM run_event_counters WHERE team='a' AND run_id='run'").Scan(&retained); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.db.QueryRow("SELECT used FROM quota_admission WHERE team='a' AND quota='storage'").Scan(&charged); err != nil {

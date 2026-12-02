@@ -44,7 +44,7 @@ func TestTenantEventAppendIsolationProperty(t *testing.T) {
 			}
 		}
 		var foreignCount, foreignBytes int64
-		if err := tenant.s.db.QueryRow(`SELECT event_count,event_bytes FROM runs WHERE team='b' AND id='foreign'`).Scan(&foreignCount, &foreignBytes); err != nil {
+		if err := tenant.s.db.QueryRow(`SELECT COALESCE(SUM(event_count),0),COALESCE(SUM(event_bytes),0) FROM run_event_counters WHERE team='b' AND run_id='foreign'`).Scan(&foreignCount, &foreignBytes); err != nil {
 			t.Fatal(err)
 		}
 		return foreignCount == 0 && foreignBytes == 0
@@ -61,7 +61,7 @@ func TestTenantEventAppendFailureRollsBackSequenceAndBytes(t *testing.T) {
 		t.Fatal("refused event succeeded")
 	}
 	var count, bytes int64
-	if err := tenant.s.db.QueryRow(`SELECT event_count,event_bytes FROM runs WHERE team='a' AND id='run'`).Scan(&count, &bytes); err != nil {
+	if err := tenant.s.db.QueryRow(`SELECT COALESCE(SUM(event_count),0),COALESCE(SUM(event_bytes),0) FROM run_event_counters WHERE team='a' AND run_id='run'`).Scan(&count, &bytes); err != nil {
 		t.Fatal(err)
 	}
 	if count != 0 || bytes != 0 {

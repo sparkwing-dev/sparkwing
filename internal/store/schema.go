@@ -223,6 +223,7 @@ var schemaTables = []schemaTable{
 	{Name: "egress_usage", Owner: schemaTenant},
 	{Name: "eval_units", Owner: schemaTenant},
 	{Name: "events", Owner: schemaTenant},
+	{Name: "run_event_counters", Owner: schemaTenant},
 	{Name: "flow_nonces", Owner: schemaOperator},
 	{Name: "device_logins", Owner: schemaOperator},
 	{Name: "git_credentials", Owner: schemaTenant},

@@ -709,10 +709,17 @@ type holderRow struct {
 	queueArrivedNS   int64
 }
 
+const capacityOwnerDeadlineSQL = `CASE WHEN ` + controllerRunOwnership + `
+ THEN CAST(? AS BIGINT)
+ ELSE (SELECT lease_expires_at FROM triggers WHERE team=r.team AND id=r.id AND status='claimed') END`
+
 func capacityLeaseCeilingTx(ctx context.Context, tx *storeTx, team Team, run, job string, expires int64) (int64, error) {
+	if tx.dialect == DialectSQLite && job != "" {
+		return sqliteJobCapacityLeaseCeilingTx(ctx, tx, team, run, job, expires)
+	}
 	var lease sql.NullInt64
 	err := tx.QueryRowContext(ctx, `SELECT MAX(deadline) FROM (
- SELECT CASE WHEN `+controllerRunOwnership+` THEN CAST(? AS BIGINT) ELSE (SELECT lease_expires_at FROM triggers WHERE team=r.team AND id=r.id AND status='claimed') END AS deadline FROM runs r WHERE team=? AND id=?
+ SELECT `+capacityOwnerDeadlineSQL+` AS deadline FROM runs r WHERE team=? AND id=?
  UNION ALL SELECT lease_expires_at FROM nodes WHERE team=? AND run_id=? AND status<>'done' AND claimed_by IS NOT NULL AND (?='' OR node_id=?)
 ) live`, tx.now(ctx).Add(controllerOwnedHorizon).UnixNano(), team, run, team, run, job, job).Scan(&lease)
 	if err != nil {
@@ -739,6 +746,34 @@ func capacityLeaseCeilingTx(ctx context.Context, tx *storeTx, team Team, run, jo
 		bounds = append(bounds, funded)
 	}
 	bound, err := leaseBound(now, bounds...)
+	return bound.UnixNano(), err
+}
+
+// perf: SQLite keeps these reads in one snapshot. Read the job by its full key once for its
+// lease, cancellation drain and generation.
+func sqliteJobCapacityLeaseCeilingTx(ctx context.Context, tx *storeTx, team Team, run, job string, expires int64) (int64, error) {
+	var lease, drain, generation sql.NullInt64
+	err := tx.QueryRowContext(ctx, `SELECT MAX(deadline), MIN(drain), MAX(generation) FROM (
+ SELECT `+capacityOwnerDeadlineSQL+` AS deadline, r.drain_deadline_at AS drain, NULL AS generation FROM runs r WHERE r.team=? AND r.id=?
+ UNION ALL SELECT NULL, drain_deadline_at, NULL FROM triggers WHERE team=? AND id=?
+ UNION ALL SELECT CASE WHEN status<>'done' AND claimed_by IS NOT NULL THEN lease_expires_at END,
+   drain_deadline_at, CASE WHEN status<>'done' THEN generation END FROM nodes WHERE team=? AND run_id=? AND node_id=?
+) bounds`, tx.now(ctx).Add(controllerOwnedHorizon).UnixNano(), team, run, team, run, team, run, job).Scan(&lease, &drain, &generation)
+	if err != nil {
+		return 0, err
+	}
+	if !lease.Valid {
+		return 0, holderRefusal()
+	}
+	if !generation.Valid {
+		return 0, ErrNotFound
+	}
+	now := tx.now(ctx)
+	funded, err := fundedBoundTx(ctx, tx, team, UnitRef{Kind: capability.UnitNode, RunID: runspec.RunID(run), NodeID: runspec.NodeID(job)}, generation.Int64, now)
+	if err != nil {
+		return 0, err
+	}
+	bound, err := leaseBound(now, time.Unix(0, expires), deref(stateTime(drain)), time.Unix(0, lease.Int64), funded)
 	return bound.UnixNano(), err
 }
 

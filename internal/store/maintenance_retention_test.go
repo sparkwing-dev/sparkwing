@@ -19,7 +19,8 @@ func TestRewriteRetentionKeepsPinsEffectsAndFinancialRows(t *testing.T) {
 		}
 		maintenanceRun(t, s, id, i+1, state)
 		if id != "fresh" {
-			rewriteSchemaExec(t, s.db, `UPDATE runs SET finished_at = ?, event_bytes = 10 WHERE team = 'a' AND id = ?`, old, id)
+			rewriteSchemaExec(t, s.db, `UPDATE runs SET finished_at = ? WHERE team = 'a' AND id = ?`, old, id)
+			rewriteSchemaExec(t, s.db, "INSERT INTO run_event_counters(team,run_id,event_count,event_bytes) VALUES ('a',?,0,10)", id)
 		}
 	}
 	rewriteSchemaExec(t, s.db, `INSERT INTO pipeline_success_pins(team,pipeline,run_id,finished_at) VALUES ('a','pipeline','pinned',?)`, old)

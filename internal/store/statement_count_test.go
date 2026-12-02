@@ -16,9 +16,9 @@ import (
 
 // StatementCount is what the store sent to SQLite between two reads of a counter. StandingReads counts the
 // teams whose Cloud standing was read, PaymentModeReads the reads of the payment mode setting, and RunReads
-// the runs decoded from their stored row.
+// the runs decoded from their stored row. RunWrites counts updates of the run row.
 type StatementCount struct {
-	Statements, ReadTransactions, WriteTransactions, Writes, TeamLocks, StandingReads, PaymentModeReads, RunReads int
+	Statements, ReadTransactions, WriteTransactions, Writes, TeamLocks, StandingReads, PaymentModeReads, RunReads, RunWrites int
 }
 
 // StatementCounter counts the statements and transactions a store sends to SQLite.
@@ -53,6 +53,9 @@ func (c *StatementCounter) statement(query string) {
 	}
 	if strings.Contains(query, "FROM settings WHERE key='payment_mode'") {
 		c.count.PaymentModeReads++
+	}
+	if strings.HasPrefix(query, "UPDATE runs SET ") {
+		c.count.RunWrites++
 	}
 	if strings.HasPrefix(query, "SELECT number,pipeline,status,request_json,spec_json,") {
 		c.count.RunReads++

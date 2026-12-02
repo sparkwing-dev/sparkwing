@@ -108,7 +108,8 @@ type retentionRun struct {
 // deleteRetentionRunsTx keeps a run while it still has counted log slots: deleting the run would stop counting log
 // objects Sparkwing has not deleted, so the run waits for the log expiry pass to delete them first.
 func (op *Operator) deleteRetentionRunsTx(ctx context.Context, tx *storeTx, cutoff time.Time, limit int) (int64, int64, error) {
-	rows, err := tx.queryContext(ctx, `SELECT r.team,r.id,r.event_bytes FROM runs r WHERE r.finished_at < ?
+	rows, err := tx.queryContext(ctx, `SELECT r.team,r.id,COALESCE(c.event_bytes,0) FROM runs r
+LEFT JOIN run_event_counters c ON c.team=r.team AND c.run_id=r.id WHERE r.finished_at < ?
 AND NOT EXISTS (SELECT 1 FROM pipeline_success_pins p WHERE p.team = r.team AND p.run_id = r.id)
 AND NOT EXISTS (SELECT 1 FROM run_effects e WHERE e.team = r.team AND e.run_id = r.id AND e.delivered_rev < e.desired_rev)
 AND NOT EXISTS (SELECT 1 FROM log_slots l WHERE l.team = r.team AND l.run_id = r.id)
