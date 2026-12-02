@@ -88,8 +88,8 @@ func (b *runBlocker) release(calls int) {
 	}
 }
 
-func lockOrderStore(t *testing.T) (*store.Store, store.UnitDemand, context.Context) {
-	st := storetest.NewPostgres(t).Open(t)
+func lockOrderStore(t *testing.T, opts ...store.Option) (*store.Store, store.UnitDemand, context.Context) {
+	st := storetest.NewPostgres(t).Open(t, opts...)
 	demand := st.TestOnlyUnitDemand(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	t.Cleanup(cancel)
@@ -97,7 +97,7 @@ func lockOrderStore(t *testing.T) (*store.Store, store.UnitDemand, context.Conte
 }
 
 func TestPostgresFoldedClockSamplesAfterRunLockWait(t *testing.T) {
-	st, _, ctx := lockOrderStore(t)
+	st, _, ctx := lockOrderStore(t, store.WithTestWallClock(nil))
 	blocker := blockRun(t, ctx, st)
 	var sampled time.Time
 	blocker.start(func() error {
