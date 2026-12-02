@@ -92,6 +92,7 @@ func TestCloudNamedRecheckSeeksTheTenantUnitKey(t *testing.T) {
 		defer func() { _ = rows.Close() }()
 		var plan []string
 		found := false
+		runReads := 0
 		for rows.Next() {
 			var id, parent, unused int
 			var detail string
@@ -99,12 +100,18 @@ func TestCloudNamedRecheckSeeksTheTenantUnitKey(t *testing.T) {
 				return err
 			}
 			plan = append(plan, detail)
+			if strings.HasPrefix(detail, "SEARCH r ") {
+				runReads++
+			}
 			if strings.Contains(detail, "SEARCH n ") && strings.Contains(detail, "team=? AND run_id=? AND node_id=?") {
 				found = true
 			}
 			if strings.HasPrefix(detail, "SCAN n") {
 				t.Errorf("named recheck scans nodes: %s", detail)
 			}
+		}
+		if runReads != 1 {
+			t.Errorf("named recheck reads %d run projections, want one: %v", runReads, plan)
 		}
 		if !found {
 			t.Errorf("named recheck lacks a complete tenant/unit index seek: %v", plan)

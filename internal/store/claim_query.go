@@ -775,12 +775,11 @@ func (q *claimSQL) query(facts []claimFacts, teams []claimTeamFacts, rates Credi
 	// perf: a run's request and spec are decoded once per run, not once per job; a spec
 	// declares every job, so a per-job decode grows with the square of the run's size.
 	spec := q.blob("COALESCE(r.claim_spec_json,r.spec_json)")
-	runInputs := `run_inputs AS MATERIALIZED (SELECT r.team,r.id,` + q.blob("r.request_json") + ` AS request,` + q.at(spec, "resolved", "settings", "options") + ` AS options,` + q.at(spec, "resolved", "guards") + ` AS guards FROM (SELECT DISTINCT team,run_id FROM ready) rr JOIN runs r ON r.team=rr.team AND r.id=rr.run_id WHERE r.status IN ('pending','running') AND r.cancel_requested_at IS NULL AND r.intake_mode='execute')`
+	runInputs := `run_inputs AS MATERIALIZED (SELECT r.team,r.id,r.repo_key,r.repo_display,r.repo_identity,r.created_principal,` + q.blob("r.request_json") + ` AS request,` + q.at(spec, "resolved", "settings", "options") + ` AS options,` + q.at(spec, "resolved", "guards") + ` AS guards FROM (SELECT DISTINCT team,run_id FROM ready) rr JOIN runs r ON r.team=rr.team AND r.id=rr.run_id WHERE r.status IN ('pending','running') AND r.cancel_requested_at IS NULL AND r.intake_mode='execute')`
 	request := "ri.request"
 	options := `COALESCE(ri.options,` + q.at(request, "request", "options") + `,'{}')`
 	selectors := q.unitSelectors("ready.kind", "ready.execution", request, "ri.options")
 	prefers := `CASE WHEN ready.kind='node' THEN COALESCE(` + q.at("ready.execution", "prefers", "value") + `,'[]') ELSE COALESCE(` + q.at(options, "prefers", "value") + `,'[]') END`
-	repository := "r.repo_identity"
 	class := `CAST(NULL AS BIGINT)`
 	// Current funding cannot invalidate a hold for an eligible better tier.
 	fundingNeeded := slices.ContainsFunc(sqlFacts, func(f claimFacts) bool { return f.Metered == 1 })
@@ -789,10 +788,10 @@ func (q *claimSQL) query(facts []claimFacts, teams []claimTeamFacts, rates Credi
 	}
 	writer := q.at(request, "provenance", "writer")
 	account, machine := writerPrincipalSQL(writer, "account"), writerPrincipalSQL(writer, "machine")
-	raw := `SELECT ready.team,ready.run_id,ready.node_id,ready.source_generation,ready.arrived,ready.placed,ready.kind,ready.requirements,r.repo_key,r.repo_display,` + repository + ` AS repository,` + request + ` AS request,ri.guards AS guards,` + selectors + ` AS selectors,` + prefers + ` AS preferences,r.created_principal,tm.claim_ranking,tm.claim_award_ordinal,
- CASE WHEN (` + account + `)<>'' THEN ` + account + ` WHEN (` + machine + `)<>'' THEN (SELECT CASE WHEN COUNT(*)>0 AND COUNT(DISTINCT m.created_by)=1 AND MIN(CASE WHEN COALESCE(CAST(` + q.at(q.blob("m.authority_json"), "origin", "personal") + ` AS TEXT),'false') IN ('true','1') AND m.created_by<>'' THEN 1 ELSE 0 END)=1 THEN MIN(m.created_by) ELSE '' END FROM capabilities m WHERE m.team=r.team AND m.subject_id=(` + machine + `) AND m.subject_kind='machine' AND m.bind_kind='none' AND m.parent_id IS NULL) ELSE '' END AS requester
- FROM ready JOIN runs r ON r.team=ready.team AND r.id=ready.run_id JOIN run_inputs ri ON ri.team=r.team AND ri.id=r.id JOIN teams tm ON tm.name=r.team JOIN clock ON TRUE
- WHERE r.team IN (` + liveTeamsSQL + `) AND r.status IN ('pending','running') AND r.cancel_requested_at IS NULL AND r.intake_mode='execute' AND NOT EXISTS (SELECT 1 FROM triggers deadline WHERE deadline.team=r.team AND deadline.id=r.id AND deadline.expires_at<=clock.now)`
+	raw := `SELECT ready.team,ready.run_id,ready.node_id,ready.source_generation,ready.arrived,ready.placed,ready.kind,ready.requirements,ri.repo_key,ri.repo_display,ri.repo_identity AS repository,` + request + ` AS request,ri.guards AS guards,` + selectors + ` AS selectors,` + prefers + ` AS preferences,ri.created_principal,tm.claim_ranking,tm.claim_award_ordinal,
+ CASE WHEN (` + account + `)<>'' THEN ` + account + ` WHEN (` + machine + `)<>'' THEN (SELECT CASE WHEN COUNT(*)>0 AND COUNT(DISTINCT m.created_by)=1 AND MIN(CASE WHEN COALESCE(CAST(` + q.at(q.blob("m.authority_json"), "origin", "personal") + ` AS TEXT),'false') IN ('true','1') AND m.created_by<>'' THEN 1 ELSE 0 END)=1 THEN MIN(m.created_by) ELSE '' END FROM capabilities m WHERE m.team=ri.team AND m.subject_id=(` + machine + `) AND m.subject_kind='machine' AND m.bind_kind='none' AND m.parent_id IS NULL) ELSE '' END AS requester
+ FROM ready JOIN run_inputs ri ON ri.team=ready.team AND ri.id=ready.run_id JOIN teams tm ON tm.name=ri.team JOIN clock ON TRUE
+ WHERE ri.team IN (` + liveTeamsSQL + `) AND NOT EXISTS (SELECT 1 FROM triggers deadline WHERE deadline.team=ri.team AND deadline.id=ri.id AND deadline.expires_at<=clock.now)`
 	ancestorOrigin := q.at(q.blob("ar.request_json"), "request", "origin")
 	ancestorParent := `CASE WHEN ` + ancestorOrigin + `='retry' THEN ar.retry_of WHEN ` + ancestorOrigin + `='child' THEN COALESCE(ar.parent_run_id,'') ELSE '' END`
 	funded := `(` + q.number(q.at("sized.facts", "metered")) + `=0 OR (sized.cpu_class IS NOT NULL AND ((rates.price IS NULL AND ` + q.number(q.at("sized.facts", "current")) + `=1) OR (tf.held=0 AND tf.balance>=rates.price*` + fmt.Sprint(SliceSeconds) + ` AND (` + q.number(q.at("sized.facts", "cloud")) + `=0 OR tf.available>=sized.cpu_class)))))`
