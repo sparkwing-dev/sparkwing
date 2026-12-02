@@ -21,7 +21,7 @@ func TestStandaloneAgainstARunningControllerNamesTheWayOut(t *testing.T) {
 	if !errors.As(err, &failure) || failure.Code != protocol.Conflict {
 		t.Fatalf("held store refusal = %#v; want a conflict", err)
 	}
-	for _, want := range []string{"sparkwing daemon stop", "SPARKWING_HOME"} {
+	for _, want := range []string{"sparkwing daemon stop", "--allow-unadmitted"} {
 		if !strings.Contains(failure.Hint, want) {
 			t.Errorf("hint %q does not name %q", failure.Hint, want)
 		}
