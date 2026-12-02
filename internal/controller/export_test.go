@@ -153,3 +153,13 @@ func ClaimPollAdvice(s *Server, team store.Team) time.Duration {
 
 // SetRetirementClockForTest replaces the clock that times run retirement's drain budget.
 func (s *Server) SetRetirementClockForTest(clock func() time.Time) { s.retirementClock = clock }
+
+// MarkRunDuringDetailReadForTest makes the server's engine run mark, as retention would, before it reads that run's
+// detail, so a test can land a retention mark inside one request.
+func (s *Server) MarkRunDuringDetailReadForTest(mark func(ctx context.Context, team store.Team, run string)) {
+	engine := s.engineController
+	engine.ReadRunStatus = func(ctx context.Context, team store.Team, run string) (RunStatusFacts, error) {
+		mark(ctx, team, run)
+		return engine.readStoredRunStatus(ctx, team, run)
+	}
+}

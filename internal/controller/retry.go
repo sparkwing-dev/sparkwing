@@ -1,12 +1,14 @@
 package controller
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 func (s *Server) handleListAttempts(w http.ResponseWriter, r *http.Request, authorized capability.Authorized) error {
@@ -35,6 +37,15 @@ func (s *Server) handleListAttempts(w http.ResponseWriter, r *http.Request, auth
 			return engineLookupError(err)
 		}
 		detail, err := engine.RunDetail(r.Context(), a)
+		// safety: retention may mark a member after the tree was read, so one marked or gone by the time its detail
+		// is read is left out rather than shown partly deleted.
+		if _, lookup := tenant.ResolveRunID(r.Context(), run.ID); lookup != nil {
+			var refusal *apierr.Error
+			if errors.Is(lookup, store.ErrNotFound) || errors.As(lookup, &refusal) && refusal.Code == apierr.NotFound {
+				continue
+			}
+			return engineLookupError(lookup)
+		}
 		if err != nil {
 			return err
 		}

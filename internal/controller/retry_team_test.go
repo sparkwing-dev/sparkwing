@@ -100,3 +100,26 @@ func attemptIDs(t *testing.T, body string) map[string]bool {
 	}
 	return ids
 }
+
+func TestAttemptsLeaveOutAMemberRetentionMarksDuringTheRequest(t *testing.T) {
+	tenancyDialects(t, func(t *testing.T, f *tenancyFixture) {
+		now := time.Now()
+		seedRun(t, f.st, f.teamB, "b-root", "p")
+		if err := teststore.SeedRun(f.st, t.Context(), f.teamB.Team(), store.Run{RunSummary: runstate.RunSummary{ID: "b-retry", Pipeline: "p", Status: "running", RetryOf: "b-root", CreatedAt: now, StartedAt: now}}); err != nil {
+			t.Fatal(err)
+		}
+		f.srv.MarkRunDuringDetailReadForTest(func(ctx context.Context, team store.Team, run string) {
+			if run != "b-retry" {
+				return
+			}
+			if _, err := teststore.Exec(ctx, f.st, `INSERT INTO run_retirements(team,run_id,reason,marked_at,next_at) VALUES (?,?,'max_age_days',1,1)`, team, run); err != nil {
+				t.Fatal(err)
+			}
+		})
+		code, body := f.do("GET", "/api/v1/runs/b-root/attempts", f.ownerB, nil)
+		ids := attemptIDs(t, body)
+		if code != http.StatusOK || !ids["b-root"] || ids["b-retry"] {
+			t.Fatalf("attempts with a member marked mid-request = %d: %s", code, body)
+		}
+	})
+}
