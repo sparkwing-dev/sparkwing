@@ -54,7 +54,9 @@ func applyStorageQuotaDimensionTx(ctx context.Context, tx *storeTx, team Team, d
 		used = 0
 	}
 	// safety: period rollover and held reservations use the same time sampled under the quota lock.
-	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(SUM(amount),0) FROM quota_reservations WHERE team=? AND quota=? AND period=? AND state='held' AND expires_at>?", team, d.quota, d.period, now.UnixNano()).Scan(&reserved); err != nil {
+	var firstExpiry sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount) FILTER (WHERE period=? AND expires_at>?),0),MIN(expires_at)
+ FROM quota_reservations WHERE team=? AND quota=? AND state='held'`, d.period, now.UnixNano(), team, d.quota).Scan(&reserved, &firstExpiry); err != nil {
 		return "", err
 	}
 	if used < 0 || reserved < 0 || used > math.MaxInt64-reserved || d.amount > math.MaxInt64-used-reserved {
@@ -71,8 +73,12 @@ func applyStorageQuotaDimensionTx(ctx context.Context, tx *storeTx, team Team, d
 		}
 		return "", &StorageQuotaError{Principal: string(team), Tier: tier, Limit: d.limitName, Unit: d.unit, Used: used + reserved, Allowed: d.ceiling, Requested: d.amount}
 	}
-	if _, err := tx.execContext(ctx, "UPDATE quota_reservations SET state='released' WHERE team=? AND quota=? AND state='held' AND expires_at<=?", team, d.quota, tx.now(ctx).UnixNano()); err != nil {
-		return "", err
+	releaseAt := tx.now(ctx).UnixNano()
+	// safety: a new hold takes the same quota lock, so only a hold already seen can expire before release.
+	if firstExpiry.Valid && firstExpiry.Int64 <= releaseAt {
+		if _, err := tx.execContext(ctx, "UPDATE quota_reservations SET state='released' WHERE team=? AND quota=? AND state='held' AND expires_at<=?", team, d.quota, releaseAt); err != nil {
+			return "", err
+		}
 	}
 	if reserve {
 		reserved += d.amount

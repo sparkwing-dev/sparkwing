@@ -159,25 +159,28 @@ func (t *Tenant) admitWorkTx(ctx context.Context, tx *storeTx, binding runstate.
 	if _, err := tx.execContext(ctx, `INSERT INTO admission_work(team,run_id,node_id,arrived_at,lease_expires_at,generation,holder) VALUES(?,?,?,?,?,?,?) ON CONFLICT(team,run_id,node_id) DO UPDATE SET arrived_at=excluded.arrived_at,lease_expires_at=excluded.lease_expires_at,granted=0,generation=excluded.generation,holder=excluded.holder`, t.team, binding.RunID, binding.NodeID, arrival, expires, binding.Generation, actor.Holder); err != nil {
 		return runstate.AcquireSlotResponse{}, err
 	}
-	for _, table := range []string{"concurrency_holders", "concurrency_waiters"} {
-		rows, err := tx.queryContext(ctx, `SELECT key FROM `+table+` WHERE team=? AND run_id=? AND node_id=?`, t.team, binding.RunID, binding.NodeID)
-		if err != nil {
-			return runstate.AcquireSlotResponse{}, err
+	reservations, err := tx.queryContext(ctx, `SELECT 0,key FROM concurrency_holders WHERE team=? AND run_id=? AND node_id=?
+ UNION ALL SELECT 1,key FROM concurrency_waiters WHERE team=? AND run_id=? AND node_id=?`,
+		t.team, binding.RunID, binding.NodeID, t.team, binding.RunID, binding.NodeID)
+	if err != nil {
+		return runstate.AcquireSlotResponse{}, err
+	}
+	var obsolete [2][]string
+	for reservations.Next() {
+		var kind int
+		var key string
+		if err := reservations.Scan(&kind, &key); err != nil {
+			return runstate.AcquireSlotResponse{}, errors.Join(err, reservations.Close())
 		}
-		var obsolete []string
-		for rows.Next() {
-			var k string
-			if err := rows.Scan(&k); err != nil {
-				return runstate.AcquireSlotResponse{}, errors.Join(err, rows.Close())
-			}
-			if !slices.Contains(keys, k) {
-				obsolete = append(obsolete, k)
-			}
+		if !slices.Contains(keys, key) {
+			obsolete[kind] = append(obsolete[kind], key)
 		}
-		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-			return runstate.AcquireSlotResponse{}, err
-		}
-		for _, k := range obsolete {
+	}
+	if err := errors.Join(reservations.Err(), reservations.Close()); err != nil {
+		return runstate.AcquireSlotResponse{}, err
+	}
+	for kind, table := range []string{"concurrency_holders", "concurrency_waiters"} {
+		for _, k := range obsolete[kind] {
 			if _, err := tx.execContext(ctx, `DELETE FROM `+table+` WHERE team=? AND run_id=? AND node_id=? AND key=?`, t.team, binding.RunID, binding.NodeID, k); err != nil {
 				return runstate.AcquireSlotResponse{}, err
 			}

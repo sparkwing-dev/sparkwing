@@ -151,6 +151,9 @@ func TestPostgresJobLifecycleClockRoundTrips(t *testing.T) {
 	if totals.BearerPrefixReads != 0 {
 		t.Fatalf("job lifecycle issued %d standalone bearer-prefix lookups", totals.BearerPrefixReads)
 	}
+	if totals.QuotaExpirySweeps != 0 || totals.SplitAdmissionReads != 0 {
+		t.Fatalf("job lifecycle issued %d empty quota sweeps and %d split reservation reads", totals.QuotaExpirySweeps, totals.SplitAdmissionReads)
+	}
 }
 
 func planOfLeaves(jobs int) []nodewire.JobSpec {
