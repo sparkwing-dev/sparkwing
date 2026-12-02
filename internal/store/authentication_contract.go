@@ -22,11 +22,11 @@ func (o *Operator) ReadAuthentication(ctx context.Context, lookup capability.Cre
 		return capability.AuthenticationSnapshot{}, err
 	}
 	defer rollbackOrLog(tx)
-	ref, err := tx.operator.authenticationAuthorityTx(ctx, tx, lookup)
+	ref, leaf, err := tx.operator.authenticationAuthorityTx(ctx, tx, lookup)
 	if err != nil {
 		return capability.AuthenticationSnapshot{}, err
 	}
-	chain, err := authorityChainTx(ctx, tx, ref, false)
+	chain, err := readAuthorityChainTx(ctx, tx, ref, leaf)
 	if err != nil {
 		return capability.AuthenticationSnapshot{}, err
 	}
@@ -111,22 +111,34 @@ func (s *Store) readPeerAuthentication(ctx context.Context, lookup capability.Cr
 	})
 }
 
-func (op *Operator) authenticationAuthorityTx(ctx context.Context, tx *storeTx, lookup capability.CredentialLookup) (capability.AuthorityRef, error) {
+func (op *Operator) authenticationAuthorityTx(ctx context.Context, tx *storeTx, lookup capability.CredentialLookup) (capability.AuthorityRef, *authorityNode, error) {
 	var ref capability.AuthorityRef
-	var query string
+	digest := hex.EncodeToString(lookup.Digest[:])
 	switch lookup.Class {
 	case capability.CredentialBearer:
-		ref.Kind, query = capability.AuthorityCapability, `SELECT prefix FROM capabilities WHERE digest=?`
+		record, err := scanCapabilityRecord(tx.QueryRowContext(ctx, "SELECT "+capabilityRecordColumns+" FROM capabilities WHERE digest=?", digest))
+		if errors.Is(err, sql.ErrNoRows) {
+			return ref, nil, authorityError(hosterr.Unauthenticated, "credential is unavailable")
+		}
+		if err != nil {
+			return ref, nil, err
+		}
+		ref = capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: record.Value.Prefix}
+		if !validAuthorityRef(ref) {
+			return ref, nil, authorityError(hosterr.Unauthenticated, "invalid authority reference")
+		}
+		leaf, err := bearerAuthorityNode(ref, record, tx.store.credentialEpoch)
+		return ref, &leaf, err
 	case capability.CredentialSession:
-		ref.Kind, query = capability.AuthoritySession, `SELECT hash FROM sessions WHERE hash=?`
+		ref.Kind = capability.AuthoritySession
+		err := tx.QueryRowContext(ctx, `SELECT hash FROM sessions WHERE hash=?`, digest).Scan(&ref.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ref, nil, authorityError(hosterr.Unauthenticated, "credential is unavailable")
+		}
+		return ref, nil, err
 	default:
-		return ref, authorityError(hosterr.Unauthenticated, "credential class has no persisted authentication authority")
+		return ref, nil, authorityError(hosterr.Unauthenticated, "credential class has no persisted authentication authority")
 	}
-	err := tx.QueryRowContext(ctx, query, hex.EncodeToString(lookup.Digest[:])).Scan(&ref.ID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ref, authorityError(hosterr.Unauthenticated, "credential is unavailable")
-	}
-	return ref, err
 }
 
 var _ capability.AuthenticationReader = (*Operator)(nil)

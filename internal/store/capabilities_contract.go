@@ -258,6 +258,16 @@ func loadCapabilityTx(ctx context.Context, tx *storeTx, prefix string) (capabili
 }
 
 func (op *Operator) loadCapabilityRecordTx(ctx context.Context, tx *storeTx, prefix string) (CapabilityRecord, error) {
+	record, err := scanCapabilityRecord(tx.QueryRowContext(ctx, "SELECT "+capabilityRecordColumns+" FROM capabilities WHERE prefix = ?", prefix))
+	if errors.Is(err, sql.ErrNoRows) {
+		return CapabilityRecord{}, authorityError(hosterr.Unauthenticated, "authority is unavailable")
+	}
+	return record, err
+}
+
+var capabilityRecordColumns = "digest,authority_json," + strings.Join(authorityColumns, ",")
+
+func scanCapabilityRecord(row rowScanner) (CapabilityRecord, error) {
 	var digest string
 	var body []byte
 	actual := make([]any, len(authorityColumns))
@@ -265,11 +275,7 @@ func (op *Operator) loadCapabilityRecordTx(ctx context.Context, tx *storeTx, pre
 	for i := range actual {
 		dest = append(dest, &actual[i])
 	}
-	err := tx.QueryRowContext(ctx, "SELECT digest,authority_json,"+strings.Join(authorityColumns, ",")+" FROM capabilities WHERE prefix = ?", prefix).Scan(dest...)
-	if errors.Is(err, sql.ErrNoRows) {
-		return CapabilityRecord{}, authorityError(hosterr.Unauthenticated, "authority is unavailable")
-	}
-	if err != nil {
+	if err := row.Scan(dest...); err != nil {
 		return CapabilityRecord{}, err
 	}
 	var record CapabilityRecord
@@ -312,6 +318,20 @@ type authorityNode struct {
 	memberToken bool
 }
 
+func bearerAuthorityNode(ref capability.AuthorityRef, record CapabilityRecord, epoch string) (authorityNode, error) {
+	node := authorityNode{principal: capability.Principal{Authority: ref}}
+	if record.Value.CredentialEpoch != epoch {
+		return node, authorityError(hosterr.Unauthenticated, "credential epoch has ended")
+	}
+	node.principal.Capability = record.Value
+	node.principal.Class = capability.CredentialBearer
+	if record.Origin != nil {
+		node.requirement = record.Origin.Requirement
+		node.memberToken = record.Origin.Kind == capability.ProvisionMember
+	}
+	return node, nil
+}
+
 func (op *Operator) readAuthorityNodeTx(ctx context.Context, tx *storeTx, ref capability.AuthorityRef, sessionChild ...authorityNode) (authorityNode, error) {
 	if !validAuthorityRef(ref) {
 		return authorityNode{}, authorityError(hosterr.Unauthenticated, "invalid authority reference")
@@ -323,15 +343,7 @@ func (op *Operator) readAuthorityNodeTx(ctx context.Context, tx *storeTx, ref ca
 		if err != nil {
 			return node, err
 		}
-		if record.Value.CredentialEpoch != tx.store.credentialEpoch {
-			return node, authorityError(hosterr.Unauthenticated, "credential epoch has ended")
-		}
-		node.principal.Capability = record.Value
-		if record.Origin != nil {
-			node.requirement = record.Origin.Requirement
-			node.memberToken = record.Origin.Kind == capability.ProvisionMember
-		}
-		node.principal.Class = capability.CredentialBearer
+		return bearerAuthorityNode(ref, record, tx.store.credentialEpoch)
 	} else {
 		var account, parent, credentialEpoch string
 		var created, expires, epoch int64
@@ -449,7 +461,12 @@ func authorityChainTx(ctx context.Context, tx *storeTx, ref capability.Authority
 	if lock && !tx.snapshotRead {
 		return lockedAuthorityChainTx(ctx, tx, ref, writes)
 	}
-	_, chain, fresh, err := verifyAuthorityChainTx(ctx, tx, ref)
+	return readAuthorityChainTx(ctx, tx, ref, nil)
+}
+
+// safety: a supplied leaf comes from this read snapshot and still goes through chain verification.
+func readAuthorityChainTx(ctx context.Context, tx *storeTx, ref capability.AuthorityRef, leaf *authorityNode) ([]authorityNode, error) {
+	_, chain, fresh, err := verifyAuthorityChainTx(ctx, tx, ref, leaf)
 	if err != nil {
 		return nil, err
 	}
@@ -462,7 +479,7 @@ func authorityChainTx(ctx context.Context, tx *storeTx, ref capability.Authority
 func lockedAuthorityChainTx(ctx context.Context, tx *storeTx, ref capability.AuthorityRef, writes []string) ([]authorityNode, error) {
 	// safety: discovery validates the whole chain before locking, so ended authority or lost membership is
 	// refused without taking a team row; its reads never stand in for the locked verification.
-	discovered, chain, _, err := verifyAuthorityChainTx(ctx, tx, ref)
+	discovered, chain, _, err := verifyAuthorityChainTx(ctx, tx, ref, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -473,7 +490,7 @@ func lockedAuthorityChainTx(ctx context.Context, tx *storeTx, ref capability.Aut
 	if err := acquireLockRows(ctx, tx, set); err != nil {
 		return nil, err
 	}
-	raw, chain, fresh, err := verifyAuthorityChainTx(ctx, tx, ref)
+	raw, chain, fresh, err := verifyAuthorityChainTx(ctx, tx, ref, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -487,7 +504,7 @@ func lockedAuthorityChainTx(ctx context.Context, tx *storeTx, ref capability.Aut
 
 // safety: fresh reads are returned for the caller to keep only once they are fenced by held locks or a fixed
 // snapshot; discovery reads never are.
-func verifyAuthorityChainTx(ctx context.Context, tx *storeTx, ref capability.AuthorityRef) (raw, chain []authorityNode, fresh []rememberedAuthority, err error) {
+func verifyAuthorityChainTx(ctx context.Context, tx *storeTx, ref capability.AuthorityRef, leaf *authorityNode) (raw, chain []authorityNode, fresh []rememberedAuthority, err error) {
 	seen := map[capability.AuthorityRef]bool{}
 	for {
 		if seen[ref] {
@@ -498,7 +515,11 @@ func verifyAuthorityChainTx(ctx context.Context, tx *storeTx, ref capability.Aut
 		key := newAuthorityMemoKey(ref, sessionChild)
 		entry, ok := tx.verifiedAuthority[key]
 		if !ok {
-			entry.raw, err = tx.operator.readAuthorityNodeTx(ctx, tx, ref, sessionChild...)
+			if leaf != nil && len(chain) == 0 {
+				entry.raw = *leaf
+			} else {
+				entry.raw, err = tx.operator.readAuthorityNodeTx(ctx, tx, ref, sessionChild...)
+			}
 			if err == nil && !capability.CredentialAlive(entry.raw.principal.Capability, tx.now(ctx)) {
 				err = authorityError(hosterr.Unauthenticated, "authority has ended")
 			}

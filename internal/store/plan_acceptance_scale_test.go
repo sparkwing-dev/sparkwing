@@ -116,6 +116,11 @@ func TestPostgresJobLifecycleClockRoundTrips(t *testing.T) {
 		t.Fatal(err)
 	}
 	prefix := issued.Capability.Prefix
+	lookup := capability.CredentialLookup{Class: capability.CredentialBearer, Audience: capability.Controller, Digest: issued.Capability.Digest}
+	auth, err := s.AsOperator().ReadAuthentication(ctx, lookup, capability.RequestEvidence{})
+	if err != nil || len(auth.Authorities) == 0 || auth.Authorities[0].Principal.Capability.Prefix != prefix {
+		t.Fatalf("authenticate exchanged claim: %v", err)
+	}
 	actor := runstate.Actor{
 		Kind: runstate.ActorHolder, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: prefix}, CapabilityPrefix: prefix,
 		NodeFence: runspec.NodeFence{RunID: ref.RunID, NodeID: ref.NodeID, Holder: claim.Award.Holder, Generation: claim.Award.Generation},
@@ -142,6 +147,9 @@ func TestPostgresJobLifecycleClockRoundTrips(t *testing.T) {
 	}
 	if totals.WideRunReads != 0 {
 		t.Fatalf("job lifecycle read full job rows for a run %d times, want zero", totals.WideRunReads)
+	}
+	if totals.BearerPrefixReads != 0 {
+		t.Fatalf("job lifecycle issued %d standalone bearer-prefix lookups", totals.BearerPrefixReads)
 	}
 }
 

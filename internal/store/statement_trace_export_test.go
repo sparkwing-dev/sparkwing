@@ -26,15 +26,16 @@ type StatementTrace struct {
 	Enabled        atomic.Bool
 	SampleLiveHeap atomic.Bool
 
-	mu           sync.Mutex
-	statements   int64
-	clockReads   int64
-	wideRunReads int64
-	rowsWritten  int64
-	transactions int64
-	held         time.Duration
-	longest      time.Duration
-	peakLive     uint64
+	mu                sync.Mutex
+	statements        int64
+	clockReads        int64
+	wideRunReads      int64
+	bearerPrefixReads int64
+	rowsWritten       int64
+	transactions      int64
+	held              time.Duration
+	longest           time.Duration
+	peakLive          uint64
 }
 
 // StatementTraceTotals is one reading of a StatementTrace.
@@ -42,6 +43,7 @@ type StatementTraceTotals struct {
 	Statements, RowsWritten, Transactions int64
 	ClockReads                            int64
 	WideRunReads                          int64
+	BearerPrefixReads                     int64
 	Held, Longest                         time.Duration
 	PeakLiveHeap                          uint64
 }
@@ -50,9 +52,9 @@ type StatementTraceTotals struct {
 func (t *StatementTrace) Take() StatementTraceTotals {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	totals := StatementTraceTotals{Statements: t.statements, ClockReads: t.clockReads, WideRunReads: t.wideRunReads, RowsWritten: t.rowsWritten, Transactions: t.transactions, Held: t.held, Longest: t.longest, PeakLiveHeap: t.peakLive}
+	totals := StatementTraceTotals{Statements: t.statements, ClockReads: t.clockReads, WideRunReads: t.wideRunReads, BearerPrefixReads: t.bearerPrefixReads, RowsWritten: t.rowsWritten, Transactions: t.transactions, Held: t.held, Longest: t.longest, PeakLiveHeap: t.peakLive}
 	t.statements, t.rowsWritten, t.transactions, t.held, t.longest, t.peakLive = 0, 0, 0, 0, 0, 0
-	t.clockReads, t.wideRunReads = 0, 0
+	t.clockReads, t.wideRunReads, t.bearerPrefixReads = 0, 0, 0
 	return totals
 }
 
@@ -71,6 +73,9 @@ func (t *StatementTrace) statement(query string) {
 	}
 	if strings.Contains(query, "manifest_record") && strings.Contains(query, "FROM nodes WHERE team=") && strings.Contains(query, "ORDER BY seq,node_id") {
 		t.wideRunReads++
+	}
+	if strings.HasPrefix(query, "SELECT prefix FROM capabilities WHERE digest=") {
+		t.bearerPrefixReads++
 	}
 	t.peakLive = max(t.peakLive, live)
 	t.mu.Unlock()
