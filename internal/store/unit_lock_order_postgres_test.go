@@ -96,6 +96,27 @@ func lockOrderStore(t *testing.T) (*store.Store, store.UnitDemand, context.Conte
 	return st, demand, ctx
 }
 
+func TestPostgresFoldedClockSamplesAfterRunLockWait(t *testing.T) {
+	st, _, ctx := lockOrderStore(t)
+	blocker := blockRun(t, ctx, st)
+	var sampled time.Time
+	blocker.start(func() error {
+		var err error
+		sampled, err = st.TestOnlyLockedRunClock(ctx, "a", "run")
+		return err
+	})
+	blocker.waitBlocked(1)
+
+	var beforeRelease int64
+	if err := blocker.tx.QueryRowContext(ctx, `SELECT (extract(epoch FROM clock_timestamp())*1000000000)::bigint`).Scan(&beforeRelease); err != nil {
+		t.Fatal(err)
+	}
+	blocker.release(1)
+	if sampled.UnixNano() < beforeRelease {
+		t.Fatalf("folded clock sampled %d before lock release marker %d", sampled.UnixNano(), beforeRelease)
+	}
+}
+
 func TestPostgresClaimLocksDelegatedClaimantRootBeforeRun(t *testing.T) {
 	st, demand, ctx := lockOrderStore(t)
 	st.TestOnlyDelegatedClaimant(t, "delegate")

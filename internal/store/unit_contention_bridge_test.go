@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -27,4 +28,17 @@ func (s *Store) TestOnlyUnitDemand(t *testing.T) UnitDemand {
 // TestOnlyDatabaseTime reads the authoritative clock used by leases.
 func (s *Store) TestOnlyDatabaseTime(ctx context.Context) (time.Time, error) {
 	return s.databaseNow(ctx)
+}
+
+// TestOnlyLockedRunClock exercises the folded clock on a locked PostgreSQL row.
+func (s *Store) TestOnlyLockedRunClock(ctx context.Context, team Team, runID string) (time.Time, error) {
+	if !s.usesPostgresClock() {
+		return time.Time{}, errors.New("folded clock probe requires the real PostgreSQL clock")
+	}
+	return inTxResult(ctx, s, func(tx *storeTx) (time.Time, error) {
+		var now time.Time
+		var id string
+		err := tx.queryRowWithClock(ctx, &now, `SELECT id FROM runs WHERE team=? AND id=?`+tx.forUpdate(), team, runID).Scan(&id)
+		return now, err
+	})
 }
