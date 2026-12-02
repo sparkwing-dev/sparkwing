@@ -106,8 +106,19 @@ const actionsConsentSQL = `EXISTS (SELECT 1 FROM github_actions_approvals a JOIN
 
 // NextActionsDispatch creates an intent under claim arbitration without reserving the job.
 func (op *Operator) NextActionsDispatch(ctx context.Context) (*ActionsDispatch, error) {
+	q := claimSQL{dialect: op.s.dialect}
+	candidateRuns := `FROM runs r WHERE status IN ('pending','running') AND cancel_requested_at IS NULL AND dispatch='controller' AND ` + q.at(q.blob("r.request_json"), "request", "placement") + ` IS NOT NULL AND EXISTS (SELECT 1 FROM nodes n WHERE n.team=r.team AND n.run_id=r.id AND n.status='pending' AND n.ready_at IS NOT NULL AND n.claimed_by IS NULL AND NOT EXISTS (SELECT 1 FROM github_actions_dispatches d WHERE d.team=n.team AND d.run_id=n.run_id AND d.node_id=n.node_id AND d.queue_started_at=COALESCE(n.queue_started_at,n.ready_at)))`
+	now, err := op.s.databaseNow(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var due bool
+	if err := op.s.queryRow(ctx, `SELECT EXISTS(SELECT 1 FROM github_actions_dispatches WHERE state IN ('requested','sending') AND (state='requested' OR send_until<=?)) OR EXISTS(SELECT 1 `+candidateRuns+`)`, now.UnixNano()).Scan(&due); err != nil || !due {
+		return nil, err
+	}
+
 	var out *ActionsDispatch
-	err := op.s.inTx(ctx, func(tx *storeTx) error {
+	err = op.s.inTx(ctx, func(tx *storeTx) error {
 		if err := lockClaimQueueTx(ctx, tx); err != nil {
 			return err
 		}
@@ -122,8 +133,7 @@ func (op *Operator) NextActionsDispatch(ctx context.Context) (*ActionsDispatch, 
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		q := claimSQL{dialect: tx.dialect}
-		rows, err := tx.queryContext(ctx, `SELECT team,id FROM runs r WHERE status IN ('pending','running') AND cancel_requested_at IS NULL AND dispatch='controller' AND `+q.at(q.blob("r.request_json"), "request", "placement")+` IS NOT NULL AND EXISTS (SELECT 1 FROM nodes n WHERE n.team=r.team AND n.run_id=r.id AND n.status='pending' AND n.ready_at IS NOT NULL AND n.claimed_by IS NULL AND NOT EXISTS (SELECT 1 FROM github_actions_dispatches d WHERE d.team=n.team AND d.run_id=n.run_id AND d.node_id=n.node_id AND d.queue_started_at=COALESCE(n.queue_started_at,n.ready_at))) ORDER BY created_at,id`)
+		rows, err := tx.queryContext(ctx, `SELECT team,id `+candidateRuns+` ORDER BY created_at,id`)
 		if err != nil {
 			return err
 		}
@@ -239,21 +249,30 @@ func (op *Operator) FinishActionsDispatch(ctx context.Context, receipt, state, r
 // receipt's workflow is matched to its job by the claim holder the receipt's exchange names, which node_attempts keeps.
 const actionsHolderSQL = `'github:' || CAST(d.repository_id AS TEXT) || ':' || CAST(d.repository_owner_id AS TEXT) || ':' || d.provider_run_id || ':' || d.provider_attempt`
 
+const actionsDispatchFinished = `provider_run_id<>'' AND EXISTS (SELECT 1 FROM nodes n JOIN node_attempts a ON a.team=n.team AND a.run_id=n.run_id AND a.node_id=n.node_id AND a.attempt=n.attempt WHERE n.team=d.team AND n.run_id=d.run_id AND n.node_id=d.node_id AND n.status='done' AND n.outcome<>'cancelled' AND n.cancel_requested_at IS NULL AND a.holder=` + actionsHolderSQL + `)`
+const actionsDispatchInvalid = `(NOT (` + actionsConsentSQL + `) OR NOT EXISTS (SELECT 1 FROM nodes n JOIN runs r ON r.team=n.team AND r.id=n.run_id WHERE n.team=d.team AND n.run_id=d.run_id AND n.node_id=d.node_id AND n.cancel_requested_at IS NULL AND r.cancel_requested_at IS NULL AND r.status IN ('pending','running') AND (n.status='pending' AND COALESCE(n.queue_started_at,n.ready_at)=d.queue_started_at OR d.provider_run_id<>'' AND n.claimed_by=` + actionsHolderSQL + `)))`
+const actionsCancellationDue = `state='cancelled' AND provider_run_id<>'' AND cancel_sent=0`
+
 // PendingActionsCancellations invalidates receipts before asking the provider to cancel known runs.
 // A receipt stays live while its queue generation still waits or its own workflow holds the job. A job its own
 // workflow finished without a cancellation request leaves that workflow to exit with its real outcome.
 func (op *Operator) PendingActionsCancellations(ctx context.Context) ([]ActionsDispatch, error) {
+	var due bool
+	if err := op.s.queryRow(ctx, `SELECT EXISTS(SELECT 1 FROM github_actions_dispatches d WHERE state<>'cancelled' AND (`+actionsDispatchFinished+` OR `+actionsDispatchInvalid+`)) OR EXISTS(SELECT 1 FROM github_actions_dispatches WHERE `+actionsCancellationDue+`)`).Scan(&due); err != nil || !due {
+		return nil, err
+	}
+
 	var out []ActionsDispatch
 	err := op.s.inTx(ctx, func(tx *storeTx) error {
-		_, err := tx.execContext(ctx, `UPDATE github_actions_dispatches AS d SET state='cancelled',reason='job finished',cancel_sent=1 WHERE state<>'cancelled' AND provider_run_id<>'' AND EXISTS (SELECT 1 FROM nodes n JOIN node_attempts a ON a.team=n.team AND a.run_id=n.run_id AND a.node_id=n.node_id AND a.attempt=n.attempt WHERE n.team=d.team AND n.run_id=d.run_id AND n.node_id=d.node_id AND n.status='done' AND n.outcome<>'cancelled' AND n.cancel_requested_at IS NULL AND a.holder=`+actionsHolderSQL+`)`)
+		_, err := tx.execContext(ctx, `UPDATE github_actions_dispatches AS d SET state='cancelled',reason='job finished',cancel_sent=1 WHERE state<>'cancelled' AND `+actionsDispatchFinished)
 		if err != nil {
 			return err
 		}
-		_, err = tx.execContext(ctx, `UPDATE github_actions_dispatches AS d SET state='cancelled',reason='job ended or consent withdrawn' WHERE state<>'cancelled' AND (NOT (`+actionsConsentSQL+`) OR NOT EXISTS (SELECT 1 FROM nodes n JOIN runs r ON r.team=n.team AND r.id=n.run_id WHERE n.team=d.team AND n.run_id=d.run_id AND n.node_id=d.node_id AND n.cancel_requested_at IS NULL AND r.cancel_requested_at IS NULL AND r.status IN ('pending','running') AND (n.status='pending' AND COALESCE(n.queue_started_at,n.ready_at)=d.queue_started_at OR d.provider_run_id<>'' AND n.claimed_by=`+actionsHolderSQL+`)))`)
+		_, err = tx.execContext(ctx, `UPDATE github_actions_dispatches AS d SET state='cancelled',reason='job ended or consent withdrawn' WHERE state<>'cancelled' AND `+actionsDispatchInvalid)
 		if err != nil {
 			return err
 		}
-		rows, err := tx.queryContext(ctx, `SELECT `+actionsDispatchColumns+` FROM github_actions_dispatches WHERE state='cancelled' AND provider_run_id<>'' AND cancel_sent=0`)
+		rows, err := tx.queryContext(ctx, `SELECT `+actionsDispatchColumns+` FROM github_actions_dispatches WHERE `+actionsCancellationDue)
 		if err != nil {
 			return err
 		}

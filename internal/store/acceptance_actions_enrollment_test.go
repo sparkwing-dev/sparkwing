@@ -99,6 +99,17 @@ func checkStoreActionsEnrollment(t *testing.T) (err error) {
 	return nil
 }
 
+func TestActionsDispatcherIdleTickOpensNoWriteTransaction(t *testing.T) {
+	assertIdlePollOpensNoWriteTransaction(t, func(t *testing.T, op *store.Operator) {
+		if cancellations, err := op.PendingActionsCancellations(t.Context()); err != nil || len(cancellations) != 0 {
+			t.Fatalf("idle dispatcher returned cancellations: %v, %v", cancellations, err)
+		}
+		if dispatch, err := op.NextActionsDispatch(t.Context()); err != nil || dispatch != nil {
+			t.Fatalf("idle dispatcher returned a dispatch: %v, %v", dispatch, err)
+		}
+	})
+}
+
 func TestStoreActionsEnrollment(t *testing.T) {
 	if err := checkStoreActionsEnrollment(t); err != nil {
 		t.Fatal(err)
