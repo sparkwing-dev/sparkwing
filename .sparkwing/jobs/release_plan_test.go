@@ -140,6 +140,30 @@ func TestReleaseScrubsThePreparedPagesWithoutShort(t *testing.T) {
 	}
 }
 
+func TestReleaseDocsScrubFailsTheCutWhenTheScrubFails(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		fails      bool
+	}{
+		{"private text", `t.Fatal("docs page carries /home/user")`, true},
+		{"clean pages", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := t.TempDir()
+			writeGoFile(t, filepath.Join(repo, "go.mod"), "module fixture\n\ngo 1.25\n")
+			writeGoFile(t, filepath.Join(repo, "pkg", "docs", "scrub_test.go"),
+				"package docs\nimport \"testing\"\nfunc TestEmbeddedDocsCarryNothingPrivate(t *testing.T) {"+tc.body+"}\n")
+			err := (&checkReleaseDocsScrubJob{RepoDir: repo}).run(newTestContext(t))
+			if tc.fails != (err != nil) {
+				t.Fatalf("scrub job error = %v, want failure %v", err, tc.fails)
+			}
+			if tc.fails && !strings.Contains(err.Error(), "release docs-scrub") {
+				t.Fatalf("scrub failure %q does not name the release check", err)
+			}
+		})
+	}
+}
+
 func TestReleaseCutChecksJudgeTheTreeBeforeTheChangelogCommit(t *testing.T) {
 	plan := releasePlan(t)
 

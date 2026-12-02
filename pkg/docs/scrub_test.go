@@ -21,7 +21,7 @@ var scrubPatterns = []struct {
 	},
 	{
 		"absolute home directory", regexp.MustCompile(`/(?:Users|home)/[a-z][a-z0-9_.-]*`),
-		"names a path on somebody's machine, and usually the account name with it",
+		"names a path on somebody's machine, and usually the account name with it; write ~ or $HOME instead",
 	},
 	{
 		"tailnet host", regexp.MustCompile(`[a-z0-9-]+\.ts\.net\b`),
@@ -81,28 +81,32 @@ func TestEmbeddedDocsCarryNothingPrivate(t *testing.T) {
 	}
 }
 
-// safety: fragments reach the embedded pages only when a release cut rolls them up, so they are scrubbed at the
-// source; the policy job runs this test because the affected-test plan selects no package for a docs change.
+// safety: fragments reach the embedded pages only when a release cut rolls them up, so they are scrubbed in source
+// and mirror form before any roll-up; knownScrubHits keys them by slug, such as changes/<name>.
 func TestUnreleasedFragmentsCarryNothingPrivate(t *testing.T) {
-	if _, err := os.Stat(filepath.Join("..", "..", "docs")); err != nil {
+	sources := filepath.Join("..", "..", "docs")
+	if _, err := os.Stat(sources); err != nil {
 		t.Fatalf("the docs sources are not beside this package, so this check reads nothing: %v", err)
 	}
-	for _, dir := range []string{
-		filepath.Join("..", "..", "docs", "changes"), filepath.Join("..", "..", "docs", "migrations", "unreleased"),
-		filepath.Join("mirror", "changes"), filepath.Join("mirror", "migrations", "unreleased"),
-	} {
-		files, err := filepath.Glob(filepath.Join(dir, "*.md"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, file := range files {
-			body, err := os.ReadFile(file)
+	for _, root := range []string{sources, "mirror"} {
+		for _, dir := range []string{"changes", "migrations/unreleased"} {
+			files, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(dir), "*.md"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, p := range scrubPatterns {
-				for _, hit := range p.pattern.FindAllString(string(body), -1) {
-					t.Errorf("fragment %s carries %q -- %s: %s", filepath.ToSlash(file), hit, p.name, p.why)
+			for _, file := range files {
+				body, err := os.ReadFile(file)
+				if err != nil {
+					t.Fatal(err)
+				}
+				slug := dir + "/" + strings.TrimSuffix(filepath.Base(file), ".md")
+				for _, p := range scrubPatterns {
+					for _, hit := range p.pattern.FindAllString(string(body), -1) {
+						if containsFold(knownScrubHits[slug], hit) {
+							continue
+						}
+						t.Errorf("fragment %s carries %q -- %s: %s", filepath.ToSlash(file), hit, p.name, p.why)
+					}
 				}
 			}
 		}
