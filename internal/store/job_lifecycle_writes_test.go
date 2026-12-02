@@ -1,11 +1,8 @@
 package store_test
 
 import (
-	"encoding/json"
 	"reflect"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
@@ -103,32 +100,6 @@ func TestJobLifecycleWrites(t *testing.T) {
 	}
 	if want := []string{"job_ready", "job_claimed", "job_started", "job_failed"}; !reflect.DeepEqual(jobStates, want) {
 		t.Fatalf("job state trace = %v, want %v", jobStates, want)
-	}
-	if testing.Verbose() {
-		epoch := time.Unix(0, 0).UTC()
-		normalize := func(p *time.Time) *time.Time {
-			if p == nil {
-				return nil
-			}
-			at := epoch.Add(p.Sub(f.now))
-			return &at
-		}
-		for i := range trace {
-			n := &trace[i].Node
-			n.ReadyAt, n.QueueStartedAt, n.LeaseExpiresAt = normalize(n.ReadyAt), normalize(n.QueueStartedAt), normalize(n.LeaseExpiresAt)
-			n.StartedAt, n.FinishedAt, n.CancelRequestedAt = normalize(n.StartedAt), normalize(n.FinishedAt), normalize(n.CancelRequestedAt)
-			n.StateDigest = ""
-			for j := range trace[i].Events {
-				event := &trace[i].Events[j]
-				event.At = *normalize(&event.At)
-			}
-		}
-		raw, err := json.Marshal(trace)
-		if err != nil {
-			t.Fatal(err)
-		}
-		normalizeIDs := strings.NewReplacer(string(f.ref.RunID), "run", f.owner.CapabilityPrefix, "owner", f.holder.CapabilityPrefix, "holder")
-		t.Logf("job lifecycle: %s", normalizeIDs.Replace(string(raw)))
 	}
 	var resultWrites int
 	if err := f.s.DB().QueryRowContext(ctx, "SELECT count(*) FROM job_write_probe WHERE kind='result'").Scan(&resultWrites); err != nil {
