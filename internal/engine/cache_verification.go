@@ -67,7 +67,7 @@ func (r *Resolver) verifyCached(ctx context.Context, version string, target rele
 	verifiedReleases.Lock()
 	if verified := verifiedReleases.entries[key]; verified != nil {
 		verifiedReleases.Unlock()
-		return verified, verified.check(ctx, r.stamp)
+		return verified, verified.check(ctx, r.stamper())
 	}
 	defer verifiedReleases.Unlock()
 	metadata, err := os.ReadFile(filepath.Join(filepath.Dir(executable), "verification.json"))
@@ -80,7 +80,7 @@ func (r *Resolver) verifyCached(ctx context.Context, version string, target rele
 	}
 	verified := &cacheVerification{executable: executable, version: version, target: target, manifestDigest: digest(release.bundle.Manifest), assetDigest: release.asset.Digest(), metadataDigest: digest(metadata)}
 	// safety: only the verification record read with these authenticated bytes can be reused.
-	if err := verified.check(ctx, r.stamp); err != nil {
+	if err := verified.check(ctx, r.stamper()); err != nil {
 		return nil, err
 	}
 	rememberVerifiedLocked(key, verified)

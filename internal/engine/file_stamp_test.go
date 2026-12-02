@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -252,4 +253,70 @@ func TestRetainedEngineRehashesWhenItsIdentityOrPinMoves(t *testing.T) {
 		_, err := resolver.Ensure(t.Context(), identity, nativeEngine)
 		requireCode(t, err, hosterr.IntegrityFailure)
 	})
+}
+
+func TestFullVerifyHostRehashesEveryAttempt(t *testing.T) {
+	for _, setting := range []string{"", "1", "invalid"} {
+		t.Run("setting="+setting, func(t *testing.T) {
+			r, selected, _ := verifiedCachedRelease(t)
+			r.config.FullVerify = true
+			t.Setenv("SPARKWING_ENGINE_FULL_VERIFY", setting)
+			flipLastByte(t, selected.Executable)
+			_, err := r.Ensure(t.Context(), selected.Identity, selected.Target)
+			requireCode(t, err, hosterr.IntegrityFailure)
+		})
+	}
+	t.Run("retained", func(t *testing.T) {
+		resolver, identity, path, _ := retainedReplacement(t)
+		resolver.installed = func() (string, error) { return "", os.ErrNotExist }
+		resolver.config.FullVerify = true
+		flipLastByte(t, path)
+		_, err := resolver.Ensure(t.Context(), identity, nativeEngine)
+		requireCode(t, err, hosterr.IntegrityFailure)
+	})
+}
+
+func TestFullVerifyHostSkipsRehashOnlyWhenExplicitlyOptedOut(t *testing.T) {
+	for _, setting := range []string{"0", "false"} {
+		t.Run(setting, func(t *testing.T) {
+			r, selected, _ := verifiedCachedRelease(t)
+			r.config.FullVerify = true
+			t.Setenv("SPARKWING_ENGINE_FULL_VERIFY", setting)
+			flipLastByte(t, selected.Executable)
+			if _, err := r.Ensure(t.Context(), selected.Identity, selected.Target); err != nil {
+				t.Fatalf("an explicit opt-out must allow the shortcut on a full-verify host: %v", err)
+			}
+		})
+	}
+}
+
+// hack: a descriptor already read to its end is the check after the hash, where a racing write shows up.
+func movesDuringHash(file *os.File) (fileStamp, bool) {
+	stamp := fileStamp{device: 1, inode: 2, size: 3, modified: 4, changed: 5}
+	if offset, err := file.Seek(0, io.SeekCurrent); err != nil || offset > 0 {
+		stamp.changed++
+	}
+	return stamp, true
+}
+
+func TestIdentityThatMovesDuringTheHashIsNotRemembered(t *testing.T) {
+	t.Setenv("SPARKWING_ENGINE_FULL_VERIFY", "")
+	body := append(fixtureExecutable(t, "v0.69.2-dev+retained", nativeEngine), []byte("retained executable trailer")...)
+	identity := engineid.Identity{Pin: engineid.Pin{SDK: engineid.GoSDK, Version: "v0.0.0", Replacement: "../sdk"}, Version: "v0.69.2-dev+retained", ManifestDigest: digest(body)}
+	resolver, err := NewResolver(Config{CacheDirectory: t.TempDir(), LocalBuildDirectory: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := resolver.retainedPath(identity, nativeEngine)
+	if err := os.WriteFile(path, body, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	resolver.stamp = movesDuringHash
+	resolver.installed = func() (string, error) { return "", os.ErrNotExist }
+	if _, err := resolver.Ensure(t.Context(), identity, nativeEngine); err != nil {
+		t.Fatal(err)
+	}
+	flipLastByte(t, path)
+	_, err = resolver.Ensure(t.Context(), identity, nativeEngine)
+	requireCode(t, err, hosterr.IntegrityFailure)
 }

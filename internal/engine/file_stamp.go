@@ -33,11 +33,11 @@ func defaultStamper(file *os.File) (fileStamp, bool) {
 	return openFileStamp(file, time.Now())
 }
 
-// safety: a value that is not a boolean turns full verification on.
-func fullVerificationForced() bool {
+// safety: an explicit false is the only way to skip a hash a host defaults to; any other non-boolean value hashes.
+func fullVerificationForced(byDefault bool) bool {
 	value := os.Getenv("SPARKWING_ENGINE_FULL_VERIFY")
 	if value == "" {
-		return false
+		return byDefault
 	}
 	on, err := strconv.ParseBool(value)
 	return on || err != nil
@@ -49,26 +49,23 @@ type fileMemo struct {
 	digest string
 }
 
-// safety: an unchanged identity stands in for the bytes, weaker than hashing each time. It catches rewrites,
-// renames, truncation and restored modification times, because the kernel moves the change time and only privilege
-// can set it back. See docs/engine-policy.md#engine-reuse-within-a-process for what it misses and the kill switch.
+// safety: a matching identity is a shortcut that trusts every writer to be the host's own user, never proof that
+// the bytes are unchanged. It catches rewrites, renames, truncation and restored modification times, because the
+// kernel moves the change time and only privilege can set it back. See docs/engine-policy.md for what it misses.
 func (m *fileMemo) sum(ctx context.Context, path, want string, stamp fileStamper) (string, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = file.Close() }()
-	if fullVerificationForced() {
-		stamp = nil
-	}
 	var before fileStamp
 	settled := false
 	if stamp != nil {
 		before, settled = stamp(file)
 	}
 	m.mu.Lock()
-	// safety: misses same-user edits that leave the change time alone: shared-mapping writes (never timed on tmpfs,
-	// elsewhere only the first after writeback), a privileged clock change, or a swap before a later open by path.
+	// safety: misses same-user edits that leave the change time alone: an ext4 mapped write to an already dirty page,
+	// a privileged clock change, or a swap before a later open by path.
 	if settled && m.digest != "" && m.digest == want && m.stamp == before {
 		m.mu.Unlock()
 		return want, ctx.Err()

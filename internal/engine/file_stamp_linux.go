@@ -1,22 +1,59 @@
 package engine
 
-import "syscall"
-
-const (
-	ext4Magic    = 0xEF53
-	xfsMagic     = 0x58465342
-	btrfsMagic   = 0x9123683E
-	tmpfsMagic   = 0x01021994
-	overlayMagic = 0x794C7630
-	zfsMagic     = 0x2FC12FC1
+import (
+	"os"
+	"syscall"
+	"time"
 )
 
-// safety: only local filesystems whose kernel driver sets the change time on every write and keeps inode numbers
-// stable; network, FUSE and 9p mounts (including WSL drive mounts) report times another machine or process chose.
-func trustedFilesystem(stat *syscall.Statfs_t) bool {
-	switch uint32(stat.Type) {
-	case ext4Magic, xfsMagic, btrfsMagic, tmpfsMagic, overlayMagic, zfsMagic:
-		return true
+const ext4Magic = 0xEF53
+
+// safety: ext4 alone is allowed because the stamper was checked on it. tmpfs never times writes through a shared
+// mapping, overlayfs hides the filesystem beneath it, and XFS, Btrfs and ZFS are unverified. ext2 and ext3 report
+// ext4's number because the ext4 driver mounts them.
+func trustedFilesystem(magic uint32) bool {
+	return magic == ext4Magic
+}
+
+func openFileStamp(file *os.File, now time.Time) (fileStamp, bool) {
+	stamp, settled := settledStamp(file, now)
+	if !settled {
+		return fileStamp{}, false
 	}
-	return false
+	magic, ok := filesystemMagic(file)
+	if !ok || !trustedFilesystem(magic) {
+		return fileStamp{}, false
+	}
+	return stamp, true
+}
+
+// safety: the identity comes from the open descriptor, never the path, so a path swapped after the open cannot
+// lend its identity to the bytes read.
+func settledStamp(file *os.File, now time.Time) (fileStamp, bool) {
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return fileStamp{}, false
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return fileStamp{}, false
+	}
+	changed := changeTime(stat)
+	if now.Sub(changed) < stampSettle || now.Sub(info.ModTime()) < stampSettle {
+		return fileStamp{}, false
+	}
+	return fileStamp{device: int64(stat.Dev), inode: stat.Ino, size: info.Size(), modified: info.ModTime().UnixNano(), changed: changed.UnixNano()}, true
+}
+
+func filesystemMagic(file *os.File) (uint32, bool) {
+	conn, err := file.SyscallConn()
+	if err != nil {
+		return 0, false
+	}
+	var stat syscall.Statfs_t
+	var statErr error
+	if err := conn.Control(func(fd uintptr) { statErr = syscall.Fstatfs(int(fd), &stat) }); err != nil || statErr != nil {
+		return 0, false
+	}
+	return uint32(stat.Type), true
 }

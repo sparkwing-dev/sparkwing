@@ -10,7 +10,7 @@ var Registry = []Var{
 	{Name: "SPARKWING_LOG_FORMAT", Prefix: false, Class: user, Owner: "user", Doc: "CLI setting; service equivalents are flags."},
 	{Name: "SPARKWING_AGENT", Prefix: false, Class: user, Owner: "user", Doc: "CLI setting; names the coding agent that starts a run."},
 	{Name: "SPARKWING_TOOLCHAIN", Prefix: false, Class: user, Owner: "user", Doc: "CLI setting; service equivalents are flags."},
-	{Name: "SPARKWING_ENGINE_FULL_VERIFY", Prefix: false, Class: user, Owner: "user", Doc: "Hash the engine executable on every job attempt instead of trusting its unchanged file identity."},
+	{Name: "SPARKWING_ENGINE_FULL_VERIFY", Prefix: false, Class: user, Owner: "user", Doc: "1 hashes the engine on every job attempt; 0 or false lets a shared runner trust its unchanged file identity."},
 	{Name: "SPARKWING_SECRETS_KEY_FILE", Prefix: false, Class: user, Owner: "engine", Doc: "CLI key-file selector; never inherited by pipeline code."},
 	{Name: "SPARKWING_SECRETS_KEY", Prefix: false, Class: Credential, Owner: "engine", Doc: "Owner input only; never emitted by Build."},
 	{Name: "SPARKWING_SECRETS_PREVIOUS_KEY", Prefix: false, Class: Credential, Owner: "engine", Doc: "Owner input only; never emitted by Build."},

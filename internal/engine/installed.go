@@ -218,5 +218,5 @@ func (r *Resolver) replacementEngine(ctx context.Context, pin engineid.Pin, targ
 	if err != nil {
 		return Resolved{}, err
 	}
-	return replacementEngineAt(ctx, pin, target, path, resolved.AssetDigest, r.stamp)
+	return replacementEngineAt(ctx, pin, target, path, resolved.AssetDigest, r.stamper())
 }

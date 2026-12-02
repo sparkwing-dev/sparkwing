@@ -1,4 +1,4 @@
-//go:build !linux && !darwin
+//go:build !linux
 
 package engine
 
@@ -7,6 +7,6 @@ import (
 	"time"
 )
 
-// safety: Windows lets any process holding write-attribute access set a file's change time, so no timestamp it
-// reports proves the bytes were left alone; this platform, like the BSDs, hashes the engine on every check.
+// safety: only Linux ext4 has been checked to time every write the stamp relies on. Windows also lets any process
+// with write-attribute access set a file's change time, so these platforms hash the engine on every check.
 func openFileStamp(*os.File, time.Time) (fileStamp, bool) { return fileStamp{}, false }

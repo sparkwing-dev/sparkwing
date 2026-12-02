@@ -156,7 +156,7 @@ func TestProductionCloudUnitsRestorePreparedSource(t *testing.T) {
 	for _, kind := range []capability.UnitKind{capability.UnitPlan, capability.UnitEval, capability.UnitNode} {
 		t.Run(string(kind), func(t *testing.T) {
 			native, unit := productionNativeAward(t, kind)
-			hosting := productionHostingAt(os.Getenv("SPARKWING_HOME"), "v1.2.3", client.EngineOptions{URL: native.ControllerURL, HTTP: native.HTTP}, t.TempDir(), false, procenv.SubmitAccept{}, nil)
+			hosting := productionHostingAt(os.Getenv("SPARKWING_HOME"), "v1.2.3", client.EngineOptions{URL: native.ControllerURL, HTTP: native.HTTP}, t.TempDir(), false, true, procenv.SubmitAccept{}, nil)
 			controller, err := client.NewEngineClient(client.EngineOptions{URL: hosting.ControllerURL, HTTP: hosting.HTTP, Bearer: fixedBearer(unit.Capability)})
 			if err != nil {
 				t.Fatal(err)
@@ -295,7 +295,7 @@ func productionNativeAward(t *testing.T, kind capability.UnitKind) (runners.Host
 		body, err := json.Marshal(response)
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewReader(body))}, err
 	})}}
-	return productionHostingAt(filepath.Join(home, "state"), "v1.2.3", connection, "", false, procenv.SubmitAccept{}, nil), unit
+	return productionHostingAt(filepath.Join(home, "state"), "v1.2.3", connection, "", false, true, procenv.SubmitAccept{}, nil), unit
 }
 
 func productionAwardNode(unit controllerwire.ClaimedUnit, principal capability.Principal) runstate.NodeRow {
@@ -655,7 +655,7 @@ func TestProductionRunnerSchedulesEligibleJobWithOptionalComputeAdmission(t *tes
 				body, err := json.Marshal(response)
 				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewReader(body))}, err
 			})}}
-			hosting := productionHostingAt(home, "v1.2.3", connection, "", compute, procenv.SubmitAccept{}, nil)
+			hosting := productionHostingAt(home, "v1.2.3", connection, "", compute, true, procenv.SubmitAccept{}, nil)
 			controller, err := client.NewEngineClient(client.EngineOptions{URL: connection.URL, HTTP: connection.HTTP, Bearer: fixedBearer(unit.Capability)})
 			if err != nil {
 				t.Fatal(err)

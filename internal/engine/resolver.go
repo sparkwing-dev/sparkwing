@@ -117,7 +117,7 @@ func (r *Resolver) Ensure(ctx context.Context, identity engineid.Identity, targe
 		// perf: the accepted digest names its retained copy, so a warm attempt verifies that copy alone instead of
 		// also comparing it byte for byte with the installed CLI.
 		if retained != "" {
-			if resolved, err := replacementEngineAt(ctx, identity.Pin, target, retained, identity.ManifestDigest, r.stamp); err == nil && resolved.Identity == identity {
+			if resolved, err := replacementEngineAt(ctx, identity.Pin, target, retained, identity.ManifestDigest, r.stamper()); err == nil && resolved.Identity == identity {
 				return resolved, nil
 			}
 		}
@@ -138,7 +138,7 @@ func (r *Resolver) Ensure(ctx context.Context, identity engineid.Identity, targe
 		if retained == "" {
 			return Resolved{}, integrity(errors.New("accepted local engine digest is invalid"))
 		}
-		resolved, err = replacementEngineAt(ctx, identity.Pin, target, retained, identity.ManifestDigest, r.stamp)
+		resolved, err = replacementEngineAt(ctx, identity.Pin, target, retained, identity.ManifestDigest, r.stamper())
 		if err != nil {
 			return Resolved{}, integrity(fmt.Errorf("read accepted retained local engine: %w", err))
 		}
@@ -151,6 +151,14 @@ func (r *Resolver) Ensure(ctx context.Context, identity engineid.Identity, targe
 		return Resolved{}, integrity(fmt.Errorf("accepted engine identity is invalid"))
 	}
 	return r.resolve(ctx, identity, target)
+}
+
+// safety: read on each check, so the kill switch and the host default apply without restarting the process.
+func (r *Resolver) stamper() fileStamper {
+	if fullVerificationForced(r.config.FullVerify) {
+		return nil
+	}
+	return r.stamp
 }
 
 func (r *Resolver) retainedPath(identity engineid.Identity, target releaseasset.Target) string {
@@ -274,7 +282,7 @@ func (r *Resolver) cached(ctx context.Context, identity engineid.Identity, targe
 	if verified.manifestDigest != identity.ManifestDigest {
 		return Resolved{}, false, cachedIntegrity(executable, errors.New("cached release manifest differs from the accepted engine"))
 	}
-	return Resolved{verifiedIdentity: identity, Identity: identity, Target: target, AssetDigest: verified.assetDigest, Executable: executable, verification: verified, stamp: r.stamp}, true, nil
+	return Resolved{verifiedIdentity: identity, Identity: identity, Target: target, AssetDigest: verified.assetDigest, Executable: executable, verification: verified, stamp: r.stamper()}, true, nil
 }
 
 func readCachedRelease(version string, target releaseasset.Target, executable string, keys []ed25519.PublicKey) (VerifiedRelease, error) {
@@ -372,13 +380,13 @@ func (r *Resolver) storeVerified(ctx context.Context, pin engineid.Pin, release 
 	}
 	executable := filepath.Join(destination, release.asset.Name())
 	verified := &cacheVerification{executable: executable, version: version, target: release.target, manifestDigest: identity.ManifestDigest, assetDigest: release.asset.Digest(), metadataDigest: digest(metadata)}
-	if err := verified.check(ctx, r.stamp); err != nil {
+	if err := verified.check(ctx, r.stamper()); err != nil {
 		return Resolved{}, cachedIntegrity(executable, err)
 	}
 	verifiedReleases.Lock()
 	rememberVerifiedLocked(r.verificationKey(version, release.target, executable), verified)
 	verifiedReleases.Unlock()
-	return Resolved{verifiedIdentity: identity, Identity: identity, Target: release.target, AssetDigest: release.asset.Digest(), Executable: executable, verification: verified, stamp: r.stamp}, nil
+	return Resolved{verifiedIdentity: identity, Identity: identity, Target: release.target, AssetDigest: release.asset.Digest(), Executable: executable, verification: verified, stamp: r.stamper()}, nil
 }
 
 func (r *Resolver) targetDirectory(version string, target releaseasset.Target) (string, error) {
