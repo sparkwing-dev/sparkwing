@@ -31,27 +31,42 @@ func (s *Server) RetireRuns(ctx context.Context) bool {
 		s.logger.Error("run retention cannot delete log objects", "err", err)
 		return false
 	}
-	began := time.Now()
+	more, caughtUp := s.drainRetirements(ctx, logs)
+	if !caughtUp {
+		return more
+	}
+	// safety: new runs are marked only once draining has stepped every due run, so marks never outrun deletion and
+	// leave runs unavailable that nothing is deleting.
 	marked, err := s.operator.MarkExpiredRuns(ctx, runRetirementBatch)
 	if err != nil {
 		s.logger.Error("run retention marking failed", "err", err)
-		return false
+		return more
 	}
 	if len(marked) > 0 {
 		s.logger.Info("marked runs for deletion by retention", append([]any{"runs", len(marked), "reason", marked[0].Reason}, retirementSpan(marked)...)...)
 	}
+	return more || len(marked) > 0
+}
+
+// safety: drainRetirements steps each due marked run once and starts its budget only when draining starts, so
+// marking never eats deletion's time. It always takes the first step, and reports whether more work is ready and
+// whether it stepped every due run.
+func (s *Server) drainRetirements(ctx context.Context, logs blob.LogObjectDeleter) (more, caughtUp bool) {
 	pending, err := s.operator.PendingRetirements(ctx, runRetirementBatch)
 	if err != nil {
 		s.logger.Error("run retention listing failed", "err", err)
-		return false
+		return false, false
 	}
+	now := s.retirementClock
+	if now == nil {
+		now = time.Now
+	}
+	began := now()
 	var retired []store.RunRetirement
-	var objects, waiting, stepped int
+	var objects, waiting, stepped, advanced int
 	var released int64
-	// safety: each due run takes one bounded step per pass, and a pass starts no new step past its budget, so a large
-	// or failing run never holds back the others or the local controller's one-second loop.
 	for _, run := range pending {
-		if ctx.Err() != nil || time.Since(began) > runRetirementPassBudget {
+		if ctx.Err() != nil || (stepped > 0 && now().Sub(began) > runRetirementPassBudget) {
 			break
 		}
 		stepped++
@@ -65,6 +80,8 @@ func (s *Server) RetireRuns(ctx context.Context) bool {
 			released += progress.ReleasedBytes
 		case progress.Waiting:
 			waiting++
+		case !progress.Busy:
+			advanced++
 		}
 	}
 	if len(retired) > 0 || objects > 0 || waiting > 0 {
@@ -73,7 +90,8 @@ func (s *Server) RetireRuns(ctx context.Context) bool {
 			"released_event_bytes", released, "waiting_on_log_uploads", waiting,
 		}, retirementSpan(retired)...)...)
 	}
-	return len(marked) == runRetirementBatch || stepped < len(pending) || (len(pending) == runRetirementBatch && stepped > 0)
+	caughtUp = stepped == len(pending) && len(pending) < runRetirementBatch
+	return !caughtUp || advanced > 0, caughtUp
 }
 
 // safety: retirementSpan names the oldest and newest run of a batch by finish time, and up to a fixed number of run

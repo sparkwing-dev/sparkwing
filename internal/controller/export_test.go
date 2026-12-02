@@ -150,3 +150,6 @@ func TeamIdleSince(s *Server, team store.Team, at time.Time) {
 func ClaimPollAdvice(s *Server, team store.Team) time.Duration {
 	return s.claimPollAdvice(team, time.Now())
 }
+
+// SetRetirementClockForTest replaces the clock that times run retirement's drain budget.
+func (s *Server) SetRetirementClockForTest(clock func() time.Time) { s.retirementClock = clock }

@@ -39,6 +39,8 @@ import (
 
 // Server serves controller HTTP requests.
 type Server struct {
+	// hack: retirementClock lets tests time run retirement's drain budget; nil reads the wall clock.
+	retirementClock      func() time.Time
 	deployment           deployment.Config
 	operator             *store.Operator
 	operatorCapabilities CapabilityManager

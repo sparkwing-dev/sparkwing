@@ -65,3 +65,69 @@ func TestRunsWhoseLocalDirectoryCannotBeRemovedBackOffWithoutStallingOthers(t *t
 		t.Fatalf("%d held runs remain and %d of them back off, want all %d", held, backedOff, stuck)
 	}
 }
+
+func TestMarkedRunsDrainEvenWhenEachPassOutlastsItsBudget(t *testing.T) {
+	s, srv := storageRetentionServer(t, false)
+	old := time.Now().Add(-120 * 24 * time.Hour)
+	for i := range 4 {
+		if _, err := teststore.SQL(t, s).Exec(`INSERT INTO runs(team,id,number,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,dispatch,intake_mode,created_principal,created_at,finished_at,log_retention_class,log_retention_days) VALUES (?,?,?,'fixture','failed',?,'fixture',1,'gh:1','host','execute','fixture',?,?,'r30',30)`, store.DefaultTeam, fmt.Sprintf("slow-%d", i), 10+i, []byte(`{}`), old.UnixNano(), old.Add(time.Duration(i)).UnixNano()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// safety: every reading of the clock lands a second later, so each pass has spent its whole budget before it
+	// steps a single run, as when marking or listing is slow.
+	var ticks time.Duration
+	srv.SetRetirementClockForTest(func() time.Time { ticks += time.Second; return old.Add(ticks) })
+	if err := s.AsOperator().WriteStorageSettings(t.Context(), teststore.OperatorAuthorized(t, s, ""), store.StorageSettings{RunRetentionDays: 1}); err != nil {
+		t.Fatal(err)
+	}
+	remaining := func() (runs, marked int) {
+		if err := teststore.SQL(t, s).QueryRow(`SELECT (SELECT COUNT(*) FROM runs WHERE id <> 'latest'), (SELECT COUNT(*) FROM run_retirements)`).Scan(&runs, &marked); err != nil {
+			t.Fatal(err)
+		}
+		return runs, marked
+	}
+	for pass := 0; pass < 12; pass++ {
+		_, before := remaining()
+		srv.RetireRuns(t.Context())
+		runs, after := remaining()
+		if runs == 0 {
+			return
+		}
+		if before > 0 && after >= before {
+			t.Fatalf("pass %d deleted none of %d marked runs once the pass outlasted its budget", pass, before)
+		}
+	}
+	runs, marked := remaining()
+	t.Fatalf("%d expired runs remain, %d of them marked, after twelve slow passes", runs, marked)
+}
+
+func TestRetirementReportsMoreWorkWhileARunIsPartlyDeleted(t *testing.T) {
+	s, srv := storageRetentionServer(t, false)
+	if _, err := teststore.SQL(t, s).Exec(`INSERT INTO log_streams(team,run_id,id,subject_kind,generation,unit_kind,prefix,retention_class,created_at,updated_at) VALUES (?,'old','stream','owner_unit',1,'plan','stream','r30',1,1)`, store.DefaultTeam); err != nil {
+		t.Fatal(err)
+	}
+	// safety: one more log object than a step deletes, so the run needs a second step after its first.
+	for i := range 101 {
+		if _, err := teststore.SQL(t, s).Exec(`INSERT INTO log_slots(team,run_id,stream_id,generation,n,size,committed,object_key,created_at) VALUES (?,'old','stream',1,?,8,1,?,1)`, store.DefaultTeam, i, fmt.Sprintf("old/%d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.AsOperator().WriteStorageSettings(t.Context(), teststore.OperatorAuthorized(t, s, ""), store.StorageSettings{RunRetentionDays: 1}); err != nil {
+		t.Fatal(err)
+	}
+	for pass := 0; pass < 4; pass++ {
+		more := srv.RetireRuns(t.Context())
+		var runs, slots int
+		if err := teststore.SQL(t, s).QueryRow(`SELECT (SELECT COUNT(*) FROM runs WHERE id = 'old'), (SELECT COUNT(*) FROM log_slots WHERE run_id = 'old')`).Scan(&runs, &slots); err != nil {
+			t.Fatal(err)
+		}
+		if runs == 0 {
+			return
+		}
+		if !more {
+			t.Fatalf("pass %d left the run with %d log objects and reported no more work, so it would wait out the interval", pass, slots)
+		}
+	}
+	t.Fatal("the run with 101 log objects is still stored after four passes")
+}
