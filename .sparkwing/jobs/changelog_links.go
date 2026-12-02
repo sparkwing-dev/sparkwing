@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io/fs"
+	"path"
 	"regexp"
 	"sort"
 	"strings"
@@ -72,33 +73,65 @@ func LintChangelogDocLinks(body string, repo fs.FS) []ChangelogIssue {
 const relativeUnreleasedLinkCategory = "relative-unreleased-link"
 
 // safety: the release cut copies fragments verbatim into the root CHANGELOG.md and repoints only
-// docs/migrations/_unreleased.md links, so a ../ or ./ target in an unreleased entry resolves nowhere.
-var relativeLinkRe = regexp.MustCompile(`\]\((\.\.?/[^)\s]*)\)`)
+// docs/migrations/_unreleased.md links, so every local target in an unreleased entry must resolve from the root.
+var (
+	inlineLinkRe = regexp.MustCompile(`\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+"[^"]*")?\s*\)`)
+	refLinkRe    = regexp.MustCompile(`^\s{0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)`)
+	codeSpanRe   = regexp.MustCompile("`[^`]*`")
+	urlSchemeRe  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
+)
 
-var releaseHeadingRe = regexp.MustCompile(`^##\s`)
-
-// LintUnreleasedRelativeLinks reports every link in the Unreleased section, where collected fragments land, whose
-// target starts with ../ or ./.
-func LintUnreleasedRelativeLinks(body string) []ChangelogIssue {
+// LintUnreleasedRelativeLinks reports every local link in the Unreleased section, where collected fragments land,
+// whose target does not exist from the repository root. Code spans and fenced blocks are not links.
+func LintUnreleasedRelativeLinks(body string, repo fs.FS) []ChangelogIssue {
 	var issues []ChangelogIssue
-	unreleased := false
-	for line, text := range strings.Split(body, "\n") {
-		if releaseHeadingRe.MatchString(text) {
-			unreleased = strings.Contains(strings.ToLower(text), "unreleased")
+	for _, section := range docs.ParseChangelog(body) {
+		if !strings.EqualFold(section.Version, "Unreleased") {
 			continue
 		}
-		if !unreleased {
-			continue
-		}
-		for _, m := range relativeLinkRe.FindAllStringSubmatch(text, -1) {
-			issues = append(issues, ChangelogIssue{
-				Line:     line + 1,
-				Category: relativeUnreleasedLinkCategory,
-				Message:  fmt.Sprintf("links to %s; the release copies this entry into CHANGELOG.md, so use a docs/... path", m[1]),
-			})
+		fenced := false
+		for i, text := range strings.Split(body[section.Start:section.End], "\n") {
+			if strings.HasPrefix(strings.TrimSpace(text), "```") {
+				fenced = !fenced
+				continue
+			}
+			if fenced {
+				continue
+			}
+			text = codeSpanRe.ReplaceAllString(text, "")
+			var targets []string
+			for _, m := range inlineLinkRe.FindAllStringSubmatch(text, -1) {
+				targets = append(targets, m[1])
+			}
+			if m := refLinkRe.FindStringSubmatch(text); m != nil {
+				targets = append(targets, m[1])
+			}
+			for _, target := range targets {
+				if !unreleasedTargetResolves(strings.Trim(target, "<>"), repo) {
+					issues = append(issues, ChangelogIssue{
+						Line:     section.StartLine + i,
+						Category: relativeUnreleasedLinkCategory,
+						Message: fmt.Sprintf("links to %s, which does not resolve from the repository root where the release "+
+							"copies this entry; use a repository path such as docs/...", target),
+					})
+				}
+			}
 		}
 	}
 	return issues
+}
+
+func unreleasedTargetResolves(target string, repo fs.FS) bool {
+	file, _, _ := strings.Cut(target, "#")
+	if file == "" || urlSchemeRe.MatchString(file) {
+		return true
+	}
+	file = path.Clean(strings.TrimPrefix(file, "/"))
+	if !fs.ValidPath(file) {
+		return false
+	}
+	_, err := fs.Stat(repo, file)
+	return err == nil
 }
 
 func anchorInHeadings(anchor string, headings []string) bool {

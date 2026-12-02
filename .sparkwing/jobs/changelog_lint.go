@@ -46,7 +46,7 @@ func CheckChangelogLint(ctx context.Context, repoRoot string) error {
 	issues := mergeIssues(
 		LintChangelog(string(body), migrationsFS(repoRoot)),
 		LintChangelogDocLinks(string(body), os.DirFS(repoRoot)),
-		LintUnreleasedRelativeLinks(string(body)),
+		LintUnreleasedRelativeLinks(string(body), os.DirFS(repoRoot)),
 	)
 	if len(issues) == 0 {
 		return nil
