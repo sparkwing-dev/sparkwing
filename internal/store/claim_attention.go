@@ -320,16 +320,15 @@ func (o *Operator) setNodeAttentionBatch(ctx context.Context, batch []NodeAttent
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
 		for rows.Next() {
 			var team Team
 			var run string
 			if err := rows.Scan(&team, &run); err != nil {
-				return err
+				return errors.Join(err, rows.Close())
 			}
 			tx.noteRunChange(team, run)
 		}
-		return rows.Err()
+		return errors.Join(rows.Err(), rows.Close())
 	})
 	if err == nil || len(batch) == 1 || ctx.Err() != nil || errors.Is(err, errControllerFenced) {
 		return err
