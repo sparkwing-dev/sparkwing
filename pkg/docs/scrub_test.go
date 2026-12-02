@@ -1,6 +1,8 @@
 package docs_test
 
 import (
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -74,6 +76,34 @@ func TestEmbeddedDocsCarryNothingPrivate(t *testing.T) {
 					continue
 				}
 				t.Errorf("docs page %q carries %q -- %s: %s", e.Slug, hit, p.name, p.why)
+			}
+		}
+	}
+}
+
+// safety: fragments reach the embedded pages only when a release cut rolls them up, so they are scrubbed at the
+// source; the policy job runs this test because the affected-test plan selects no package for a docs change.
+func TestUnreleasedFragmentsCarryNothingPrivate(t *testing.T) {
+	if _, err := os.Stat(filepath.Join("..", "..", "docs")); err != nil {
+		t.Fatalf("the docs sources are not beside this package, so this check reads nothing: %v", err)
+	}
+	for _, dir := range []string{
+		filepath.Join("..", "..", "docs", "changes"), filepath.Join("..", "..", "docs", "migrations", "unreleased"),
+		filepath.Join("mirror", "changes"), filepath.Join("mirror", "migrations", "unreleased"),
+	} {
+		files, err := filepath.Glob(filepath.Join(dir, "*.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			body, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range scrubPatterns {
+				for _, hit := range p.pattern.FindAllString(string(body), -1) {
+					t.Errorf("fragment %s carries %q -- %s: %s", filepath.ToSlash(file), hit, p.name, p.why)
+				}
 			}
 		}
 	}

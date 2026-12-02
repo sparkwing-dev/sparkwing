@@ -382,7 +382,7 @@ func TestThePolicyJobRunsEveryCheapCheckAndNothingHeavy(t *testing.T) {
 	}
 	for _, id := range []string{
 		"gofmt", "formatters", "tracker-ids", "em-dashes", "comments", "test-sleeps", "tracked-binaries",
-		"docs-mirror", "changelog-links", "docs-sidebar", "home-resolution", "changelog", "api-spec", "api-snapshot", "cli-docs",
+		"docs-mirror", "changelog-links", "docs-sidebar", "home-resolution", "fragment-scrub", "changelog", "api-spec", "api-snapshot", "cli-docs",
 		"markdownlint", "config-reference", "wire-cut-coverage", "windows-compile",
 	} {
 		step := findStep(w, id)

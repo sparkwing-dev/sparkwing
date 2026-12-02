@@ -360,6 +360,14 @@ native Windows execution remains separate coverage.
 
 Gate and land request full source history and tags. Wire-cut coverage refuses
 a checkout without a reachable release tag before invoking the existing test.
+The `fragment-scrub` policy step applies the embedded docs' scrub rules
+(`TestUnreleasedFragmentsCarryNothingPrivate`) to the unreleased changelog and
+migration fragments and their mirrors. A docs-only change selects no Go package
+for the gate's tests, so this step is what catches a private path in a note
+before a release rolls it up. The release cut's `gate-docs-scrub` job runs
+`TestEmbeddedDocsCarryNothingPrivate` without `-short` on the pages
+`prepare-changelog` wrote, before `commit-changelog`, whether or not exact-source
+CI replaced the broad checks.
 The policy job keeps its ten-minute cold-build deadline. Once it passes, the rest of
 the gate (the same jobs as `sparkwing run gate`) starts while review continues.
 Review is the same job as `sparkwing run review`, under `.review.yaml`. A focused

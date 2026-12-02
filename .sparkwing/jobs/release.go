@@ -122,12 +122,15 @@ func (r *ReleaseCut) Plan(_ context.Context, plan *sparkwing.Plan, in ReleaseArg
 	})
 	wireGate.Needs(discover, changelog)
 
+	scrubGate := sparkwing.Job(plan, "gate-docs-scrub", &checkReleaseDocsScrubJob{RepoDir: repoDir})
+	scrubGate.Needs(changelog)
+
 	commit := sparkwing.Job(plan, "commit-changelog", &commitChangelogJob{
 		SDKVersion: sparkwing.RefTo[string](sdk),
 		Version:    versionRef,
 		RepoDir:    repoDir,
 	})
-	commit.Needs(changelog, schemaGate, wireGate)
+	commit.Needs(changelog, schemaGate, wireGate, scrubGate)
 
 	pushTag := sparkwing.Job(plan, "push-tag", &pushTagJob{
 		Version:       versionRef,
@@ -899,6 +902,27 @@ func parseStoreSchemaVersion(goSource string) (int, error) {
 		return 0, fmt.Errorf("parse %s schema version %q: %w", storeSchemaSourcePath, m[1], err)
 	}
 	return n, nil
+}
+
+// safety: prepare-changelog writes the versioned migration page after the broad checks, and the short suite skips
+// the scrub, so the cut scrubs the prepared pages itself, even when exact-source CI replaced those checks.
+type checkReleaseDocsScrubJob struct {
+	sparkwing.Base
+	RepoDir string
+}
+
+const releaseDocsScrubCommand = "go test -count=1 -run '^TestEmbeddedDocsCarryNothingPrivate$' ./pkg/docs"
+
+func (j *checkReleaseDocsScrubJob) Work(w *sparkwing.Work) (*sparkwing.WorkStep, error) {
+	sparkwing.Step(w, "run", j.run).SafeWithoutDryRun()
+	return nil, nil
+}
+
+func (j *checkReleaseDocsScrubJob) run(ctx context.Context) error {
+	if _, err := sparkwing.Bash(ctx, releaseDocsScrubCommand).Dir(j.RepoDir).Env("GOWORK", "auto").Run(); err != nil {
+		return fmt.Errorf("release docs-scrub: the prepared release pages carry private text: %w", err)
+	}
+	return nil
 }
 
 type checkSchemaBreakJob struct {

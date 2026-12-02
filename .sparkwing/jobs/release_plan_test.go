@@ -18,6 +18,7 @@ var releaseRecipe = []string{
 	"check-clean-tree",
 	"commit-changelog",
 	"discover-version",
+	"gate-docs-scrub",
 	"gate-schema-changelog",
 	"gate-wire-changelog",
 	"prepare-changelog",
@@ -108,7 +109,7 @@ func TestReleasePlanTagsOnlyAfterTheChangelogCommit(t *testing.T) {
 	}
 
 	deps := ancestors(t, plan, "push-tag")
-	for _, need := range []string{"validate-version", "check-clean-tree", "prepare-changelog", "gate-schema-changelog", "gate-wire-changelog", "release-cut-checks", "release-sdk", "commit-changelog"} {
+	for _, need := range []string{"validate-version", "check-clean-tree", "prepare-changelog", "gate-docs-scrub", "gate-schema-changelog", "gate-wire-changelog", "release-cut-checks", "release-sdk", "commit-changelog"} {
 		if !deps[need] {
 			t.Errorf("push-tag must depend on %s; the tag has to land on the tree that already carries the release notes", need)
 		}
@@ -122,10 +123,20 @@ func TestReleasePlanTagsOnlyAfterTheChangelogCommit(t *testing.T) {
 func TestReleasePlanCommitsOnlyAfterAllGates(t *testing.T) {
 	plan := releasePlan(t)
 	deps := ancestors(t, plan, "commit-changelog")
-	for _, need := range []string{"prepare-changelog", "gate-schema-changelog", "gate-wire-changelog", "release-cut-checks"} {
+	for _, need := range []string{"prepare-changelog", "gate-docs-scrub", "gate-schema-changelog", "gate-wire-changelog", "release-cut-checks"} {
 		if !deps[need] {
 			t.Errorf("commit-changelog must wait for %s so a failed gate leaves HEAD unchanged", need)
 		}
+	}
+}
+
+func TestReleaseScrubsThePreparedPagesWithoutShort(t *testing.T) {
+	plan := releasePlan(t)
+	if !ancestors(t, plan, "gate-docs-scrub")["prepare-changelog"] {
+		t.Error("gate-docs-scrub must wait for prepare-changelog; it exists to read the rolled-up migration page")
+	}
+	if strings.Contains(releaseDocsScrubCommand, "-short") || !strings.Contains(releaseDocsScrubCommand, "TestEmbeddedDocsCarryNothingPrivate") {
+		t.Errorf("release scrub command %q must run the embedded docs scrub without -short, which skips it", releaseDocsScrubCommand)
 	}
 }
 

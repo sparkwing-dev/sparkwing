@@ -58,6 +58,7 @@ var policySteps = []policyStep{
 	{"comments", trackedPolicyChecker("commentcheck", "Go file", existingGoFiles)},
 	{"test-sleeps", trackedPolicyChecker("sleepcheck", "test file", existingGoTestFiles)},
 	{"home-resolution", checkHomeResolution},
+	{"fragment-scrub", preReleaseShell("go test -count=1 -run '^TestUnreleasedFragmentsCarryNothingPrivate$' ./pkg/docs")},
 	{"changelog", preReleaseShell("bash bin/check-changelog.sh --tracked")},
 	{"api-spec", checkAPISpec},
 	{"api-snapshot", checkTrackedAPISnapshot},
