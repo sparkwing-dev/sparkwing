@@ -62,10 +62,16 @@ CASE WHEN finished_at IS NULL THEN '' ELSE 'success' END,finished_at,X'7B7D',X'7
 		args        []any
 		bounded     []string
 	}{
-		{"expired units", reaperCandidateSQL(DialectSQLite, expiredUnitsQuery), []any{now.UnixNano(), 100},
-			[]string{"idx_runs_live", "idx_runs_due_queue", "idx_runs_reap_cancel", "idx_approvals_pending", "idx_eval_units_reap_active"}},
-		{"unawaited children", s.AsOperator().unawaitedChildrenQuery(), []any{100},
-			[]string{"idx_runs_reap_children"}},
+		{
+			"expired units", reaperCandidateSQL(DialectSQLite, expiredUnitsQuery),
+			[]any{now.UnixNano(), 100},
+			[]string{"idx_runs_live", "idx_runs_due_queue", "idx_runs_reap_cancel", "idx_approvals_pending", "idx_eval_units_reap_active"},
+		},
+		{
+			"unawaited children", s.AsOperator().unawaitedChildrenQuery(),
+			[]any{100},
+			[]string{"idx_runs_reap_children"},
+		},
 	} {
 		t.Run(read.name, func(t *testing.T) {
 			plan := explainLines(t, conn, `EXPLAIN QUERY PLAN `+read.query, read.args...)

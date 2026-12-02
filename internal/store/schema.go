@@ -176,7 +176,8 @@ type schemaTable struct {
 	RetainOnTeamDeletion bool
 }
 
-// schemaTables classifies every persisted table.
+// safety: schemaTables classifies every persisted table, including the SQLite queue counts that the
+// schema 49 upgrade installs outside the neutral schema, so tenant scoping covers them too.
 var schemaTables = []schemaTable{
 	{Name: "accounts", Owner: schemaOperator},
 	{Name: "approvals", Owner: schemaTenant},

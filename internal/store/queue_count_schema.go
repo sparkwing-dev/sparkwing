@@ -47,11 +47,15 @@ func installQueueCounts(ctx context.Context, tx *storeTx) error {
 	}{
 		{"queue_node_insert", "AFTER INSERT ON nodes", "NEW." + nodeNotDone, newNode},
 		{"queue_node_delete", "AFTER DELETE ON nodes", "OLD." + nodeNotDone, oldNode},
-		{"queue_node_update", "AFTER UPDATE OF status,ready_at,claimed_by,team,run_id ON nodes",
+		{
+			"queue_node_update", "AFTER UPDATE OF status,ready_at,claimed_by,team,run_id ON nodes",
 			"OLD.team<>NEW.team OR OLD.run_id<>NEW.run_id OR " + queueBucketSQL("OLD") + "<>" + queueBucketSQL("NEW"),
-			oldNode + " UNION ALL " + newNode},
-		{"queue_run_update", "AFTER UPDATE OF status ON runs", "(OLD." + activity + ")<>(NEW." + activity + ")",
-			tx.operator.queueRunDelta("CASE WHEN NEW." + activity + " THEN 1 ELSE -1 END")},
+			oldNode + " UNION ALL " + newNode,
+		},
+		{
+			"queue_run_update", "AFTER UPDATE OF status ON runs", "(OLD." + activity + ")<>(NEW." + activity + ")",
+			tx.operator.queueRunDelta("CASE WHEN NEW." + activity + " THEN 1 ELSE -1 END"),
+		},
 		{"queue_run_delete", "BEFORE DELETE ON runs", "OLD." + activity, tx.operator.queueRunDelta("-1")},
 	} {
 		if err := installQueueCountTrigger(ctx, tx, change.name, change.event, change.when, queueBucketSums(change.source)); err != nil {

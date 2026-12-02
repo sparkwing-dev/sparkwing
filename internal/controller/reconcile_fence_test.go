@@ -11,7 +11,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/nodehost"
-	"github.com/sparkwing-dev/sparkwing/internal/runners/award"
+	runners "github.com/sparkwing-dev/sparkwing/internal/runners/award"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
@@ -36,7 +36,7 @@ func TestReconcileAwardNegotiatesAcrossPeerVersions(t *testing.T) {
 			f.ready(t, "build")
 			var requestFormat, responseFormat string
 			var response controllerwire.ReconcileResponse
-			var handler = f.server.Handler()
+			handler := f.server.Handler()
 			httpClient := &http.Client{Transport: localHostRoundTripper{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				requestFormat = r.Header.Get(controllerwire.ReconcileAwardRequestHeader)
 				if !test.newController {

@@ -23,7 +23,7 @@ type schemaUpgrade struct {
 // schema47Digest identifies a shipped schema 47 store, the baseline the schema 48 index upgrade starts from.
 const schema47Digest = "750cd7cf8694201ddbd7b6f1dd9f8aa2f45d00ddbd0a28ca3c8df40d8aa931d1"
 
-// schema48Digest identifies a shipped schema 48 store, the baseline the schema 49 reaper index upgrade starts from.
+// safety: schema48Digest identifies a shipped schema 48 store; the schema 49 reaper index upgrade runs only from it.
 const schema48Digest = "183f78599d773e6c6f2f65f1faf2c5c59f3ae96ac67d59aadb803d218fe6c336"
 
 var schemaUpgrades = []schemaUpgrade{
@@ -108,8 +108,10 @@ var schemaUpgrades = []schemaUpgrade{
 		`ALTER TABLE runs ADD COLUMN claim_spec_json BLOB`,
 	}, backfill: func(ctx context.Context, tx *storeTx) error { return tx.operator.backfillClaimSpecTx(ctx, tx) }},
 	{from: 47, release: "schema 47", digest: schema47Digest, statements: schema48IndexStatements},
-	{from: 48, release: "schema 48", digest: schema48Digest,
-		statements: schema49ReaperIndexes, backfill: installSQLiteQueue},
+	{
+		from: 48, release: "schema 48", digest: schema48Digest,
+		statements: schema49ReaperIndexes, backfill: installSQLiteQueue,
+	},
 }
 
 // safety: PostgreSQL index builds take SHARE locks on runs, nodes, triggers and eval_units
