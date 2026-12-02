@@ -21,6 +21,7 @@ type controllerStoreStamp struct {
 }
 
 type controllerWriteStamp struct {
+	enabled   atomic.Bool
 	committed atomic.Uint64
 	pending   atomic.Int64
 }
@@ -58,6 +59,11 @@ func (p *quiescencePass) retryNextTick() {
 func (g *ControllerQuiescence) Sweep(ctx context.Context, s *Store, interval time.Duration, sweep func(context.Context) error) error {
 	if s.dialect != DialectSQLite || s.conn != nil || s.db.Stats().MaxOpenConnections != 1 {
 		return sweep(ctx)
+	}
+	// safety: any transaction that predates tracking has to return SQLite's
+	// only connection before the first probe can observe the store.
+	if !s.controllerWrites.enabled.Load() {
+		s.controllerWrites.enabled.Store(true)
 	}
 	before, started, ok := s.quiescenceProbe(ctx)
 	if !ok {

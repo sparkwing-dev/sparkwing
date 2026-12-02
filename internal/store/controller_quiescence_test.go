@@ -32,6 +32,12 @@ func TestControllerQuiescenceObservesBothWriteSources(t *testing.T) {
 	t.Cleanup(func() { _ = external.Close() })
 
 	ctx := t.Context()
+	if _, err := s.exec(ctx, "INSERT INTO settings(key,value) VALUES('before_gate',?)", []byte("true")); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.controllerWrites.committed.Load(); got != 0 {
+		t.Fatalf("write tracking started before the first sweep: %d commits", got)
+	}
 	var gate ControllerQuiescence
 	passes := 0
 	sweep := func(context.Context) error {

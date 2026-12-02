@@ -1037,11 +1037,12 @@ the team's latest successful execution pin.
 The local SQLite controller reconciles controller-dispatched runs after committed
 writes and when work comes due. The maintenance tick still runs once a second.
 The controller schedules a quiet renewal after about half the shortest remaining
-lease, at most half the one-minute admission horizon. It leaves at least the
-previous sweep's duration plus one tick before the lease expires. The effective
-lease is bounded by the three-minute capacity lease, the admission horizon, and
-any tighter job lease, funding, or cancellation drain deadline. Grouped or
-unsettled work keeps the one-second reconcile cadence.
+lease, capped at half the smaller of the three-minute capacity lease and the
+one-minute admission horizon. It budgets the previous sweep's duration plus
+one tick before expiry. If less time remains, it sweeps again on the next tick.
+A live job lease can extend the effective reservation past the admission
+horizon. Funding and cancellation drain can shorten it. Grouped or unsettled
+work keeps the one-second reconcile cadence.
 
 If the controller crashes, a quiet reservation with a one-minute lease normally
 has about 30 to 60 seconds left. Its queue position lasts while that reservation

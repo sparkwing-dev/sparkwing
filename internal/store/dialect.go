@@ -398,7 +398,7 @@ func (t *storeTx) Commit() error {
 	if t.checkCursor() != nil {
 		return errors.Join(t.err, t.Rollback())
 	}
-	tracked := t.dialect == DialectSQLite && t.wrote
+	tracked := t.wrote && t.dialect == DialectSQLite && t.store.controllerWrites.enabled.Load()
 	if tracked {
 		t.store.controllerWrites.pending.Add(1)
 	}
@@ -441,7 +441,7 @@ func (t *storeTx) noteReturningWrite(q string) {
 		return
 	}
 	t.forgetAuthority()
-	if t.dialect == DialectSQLite || t.store.commits.tracking.Load() {
+	if t.store.commits.tracking.Load() || (t.dialect == DialectSQLite && t.store.controllerWrites.enabled.Load()) {
 		t.wrote = true
 	}
 }
