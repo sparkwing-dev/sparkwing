@@ -80,8 +80,13 @@ func TestAStorageRetentionPassReleasesRunsPastOperatorRetention(t *testing.T) {
 	if err := s.AsOperator().WriteStorageSettings(t.Context(), teststore.OperatorAuthorized(t, s, ""), store.StorageSettings{RunRetentionDays: 1}); err != nil {
 		t.Fatal(err)
 	}
+	// safety: the first pass marks the expired run and reports more work, so the worker runs the pass that deletes it
+	// at once; the pass after that finds nothing left.
+	if more := srv.RetireRuns(t.Context()); !more {
+		t.Fatal("a pass that marked an expired run reported no more work")
+	}
 	if more := srv.RetireRuns(t.Context()); more {
-		t.Fatal("a pass with one expired run reported more work")
+		t.Fatal("the pass that deleted the one marked run reported more work")
 	}
 	var count int
 	if err := teststore.SQL(t, s).QueryRow("SELECT COUNT(*) FROM runs WHERE id='old'").Scan(&count); err != nil || count != 0 {
@@ -117,7 +122,11 @@ func TestRunRetirementDeletesLogObjectsAndTheLocalRunDirectory(t *testing.T) {
 	if err := s.AsOperator().WriteStorageSettings(t.Context(), teststore.OperatorAuthorized(t, s, ""), store.StorageSettings{RunRetentionDays: 1}); err != nil {
 		t.Fatal(err)
 	}
-	srv.RetireRuns(t.Context())
+	for pass := 0; srv.RetireRuns(t.Context()); pass++ {
+		if pass == 3 {
+			t.Fatal("run retention still reports more work after deleting one run with one log object")
+		}
+	}
 	var count int
 	if err := teststore.SQL(t, s).QueryRow("SELECT (SELECT COUNT(*) FROM runs WHERE id='old') + (SELECT COUNT(*) FROM log_slots) + (SELECT COUNT(*) FROM run_retirements)").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("rows left after retirement=%d: %v", count, err)
