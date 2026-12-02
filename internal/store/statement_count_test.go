@@ -18,6 +18,7 @@ import (
 // teams whose Cloud standing was read, PaymentModeReads the reads of the payment mode setting, and RunReads
 // the runs decoded from their stored row. RunWrites counts updates of the run row.
 type StatementCount struct {
+	ControllerSchedulingReads                                                                                                int
 	Statements, ReadTransactions, WriteTransactions, Writes, TeamLocks, StandingReads, PaymentModeReads, RunReads, RunWrites int
 }
 
@@ -40,6 +41,9 @@ func (c *StatementCounter) statement(query string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.count.Statements++
+	if strings.HasPrefix(query, "SELECT "+controllerRunScheduling+" FROM runs") {
+		c.count.ControllerSchedulingReads++
+	}
 	verb, _, _ := strings.Cut(strings.TrimSpace(query), " ")
 	switch strings.ToUpper(verb) {
 	case "INSERT", "UPDATE", "DELETE":

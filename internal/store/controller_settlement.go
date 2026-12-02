@@ -19,7 +19,9 @@ func transitionNodeTx(ctx context.Context, tx *storeTx, team Team, change nodeTr
 	if err := prepareStateActorTx(ctx, tx, team, string(change.Ref.RunID), change.Actor); err != nil {
 		return runstate.Applied{}, err
 	}
-	if err := lockControllerCapacityTx(ctx, tx, team, string(change.Ref.RunID)); err != nil {
+	runID := string(change.Ref.RunID)
+	owner, err := lockControllerCapacityTx(ctx, tx, team, runID)
+	if err != nil {
 		return runstate.Applied{}, err
 	}
 	applied, err := transitionNodeStateTx(ctx, tx, team, change)
@@ -27,7 +29,15 @@ func transitionNodeTx(ctx context.Context, tx *storeTx, team Team, change nodeTr
 		return runstate.Applied{}, err
 	}
 	if !applied.Replayed && !applied.Waiting {
-		if err = settleControllerTx(ctx, tx, team, string(change.Ref.RunID), tx.now(ctx)); err != nil {
+		now := tx.now(ctx)
+		if tx.dialect == DialectSQLite {
+			// safety: the SQLite writer snapshot excludes other writers, and a job transition
+			// cannot change the run's dispatch, intake mode, accepted generation or seal.
+			err = settleControllerOwnerTx(ctx, tx, team, runID, now, owner)
+		} else {
+			err = settleControllerTx(ctx, tx, team, runID, now)
+		}
+		if err != nil {
 			return runstate.Applied{}, err
 		}
 	}
@@ -36,16 +46,16 @@ func transitionNodeTx(ctx context.Context, tx *storeTx, team Team, change nodeTr
 
 // Completion can settle billing before the controller schedules again. Lock
 // every run that admission can affect before that settlement takes the ledger.
-func lockControllerCapacityTx(ctx context.Context, tx *storeTx, team Team, runID string) error {
+func lockControllerCapacityTx(ctx context.Context, tx *storeTx, team Team, runID string) (*runstate.Actor, error) {
 	actor, err := controllerOwnerTx(ctx, tx, team, runID)
 	if err != nil || actor == nil {
-		return err
+		return nil, err
 	}
 	keys, _, err := capacityDeclarationsTx(ctx, tx, team, runstate.CapacityBinding{RunID: runID}, *actor, claimSpecLoader(ctx, tx, team, runID))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return lockCapacityWorkTx(ctx, tx, team, keys, runspec.NodeRef{RunID: runspec.RunID(runID)}, false)
+	return actor, lockCapacityWorkTx(ctx, tx, team, keys, runspec.NodeRef{RunID: runspec.RunID(runID)}, false)
 }
 
 func controllerOwnerTx(ctx context.Context, tx *storeTx, team Team, runID string) (*runstate.Actor, error) {
@@ -62,8 +72,15 @@ func controllerOwnerTx(ctx context.Context, tx *storeTx, team Team, runID string
 
 func settleControllerTx(ctx context.Context, tx *storeTx, team Team, runID string, now time.Time) error {
 	actor, err := controllerOwnerTx(ctx, tx, team, runID)
-	if err != nil || actor == nil {
+	if err != nil {
 		return err
+	}
+	return settleControllerOwnerTx(ctx, tx, team, runID, now, actor)
+}
+
+func settleControllerOwnerTx(ctx context.Context, tx *storeTx, team Team, runID string, now time.Time, actor *runstate.Actor) error {
+	if actor == nil {
+		return tx.err
 	}
 	reuse := &retryReuse{missed: map[string]bool{}}
 	for {

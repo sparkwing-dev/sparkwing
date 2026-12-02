@@ -33,7 +33,7 @@ func (t *Tenant) reconcileNode(ctx context.Context, request ReconcileRequest) (r
 		if err := prepareStateActorTx(ctx, tx, t.team, string(request.Ref.RunID), request.Actor); err != nil {
 			return err
 		}
-		if err := lockControllerCapacityTx(ctx, tx, t.team, string(request.Ref.RunID)); err != nil {
+		if _, err := lockControllerCapacityTx(ctx, tx, t.team, string(request.Ref.RunID)); err != nil {
 			return err
 		}
 

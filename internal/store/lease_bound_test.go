@@ -260,3 +260,21 @@ func TestPlanAdmissionUsesTheLatestLiveLease(t *testing.T) {
 		})
 	}
 }
+
+func TestReadyTransitionReadsControllerOwnershipOnce(t *testing.T) {
+	ctx := t.Context()
+	tenant, plan, _ := planFixtureWithInput(t, runspec.DispatchHost, nil, newTestStore(t))
+	if _, err := tenant.AcceptPlan(ctx, plan); err != nil {
+		t.Fatal(err)
+	}
+	counter := tenant.s.TestOnlyCountStatements(t)
+	got, err := tenant.TransitionNode(ctx, ReadyNode{
+		Ref: runspec.NodeRef{RunID: runspec.RunID(plan.RunID), NodeID: "job"}, Actor: plan.Actor,
+	})
+	if err != nil || got.Waiting || got.Replayed {
+		t.Fatalf("release = %+v, %v", got, err)
+	}
+	if reads := counter.Take().ControllerSchedulingReads; reads != 1 {
+		t.Fatalf("job release read controller ownership %d times, want one", reads)
+	}
+}

@@ -112,7 +112,7 @@ func transitionRunTx(ctx context.Context, tx *storeTx, team Team, change runstat
 		return runstate.Applied{}, err
 	}
 	if change.Cause == runstate.RunCancel {
-		if err := lockControllerCapacityTx(ctx, tx, team, string(change.RunID)); err != nil {
+		if _, err := lockControllerCapacityTx(ctx, tx, team, string(change.RunID)); err != nil {
 			return runstate.Applied{}, err
 		}
 	}

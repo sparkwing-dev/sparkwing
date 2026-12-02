@@ -388,7 +388,7 @@ func lockClaimableUnitTx(ctx context.Context, tx *storeTx, team Team, claimant c
 		return err
 	}
 	if unit.Kind == capability.UnitNode {
-		if err := lockControllerCapacityTx(ctx, tx, team, string(unit.RunID)); err != nil {
+		if _, err := lockControllerCapacityTx(ctx, tx, team, string(unit.RunID)); err != nil {
 			return err
 		}
 	}
