@@ -274,10 +274,14 @@ func noLocalController(home string) error {
 }
 
 func describeLocalHome(home string) string {
-	if resolved, err := paths.DefaultPaths(); err == nil && paths.HomeSource() == "SPARKWING_HOME" && filepath.Clean(resolved.Root) == filepath.Clean(home) {
+	resolved, err := paths.DefaultPaths()
+	if err != nil || filepath.Clean(resolved.Root) != filepath.Clean(home) {
+		return "home " + home
+	}
+	if paths.HomeSource() == "SPARKWING_HOME" {
 		return "home " + home + " (from SPARKWING_HOME)"
 	}
-	return "home " + home
+	return "home " + home + " (default under HOME)"
 }
 
 func controllerOptions(ctx context.Context, profileName string) (client.EngineOptions, func(), error) {

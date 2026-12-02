@@ -154,3 +154,17 @@ func TestEveryCommandDeclaresWhetherItMayStartTheController(t *testing.T) {
 		}
 	}
 }
+
+func TestNoLocalControllerNamesWhereTheHomeCameFrom(t *testing.T) {
+	user := t.TempDir()
+	t.Setenv("HOME", user)
+	t.Setenv("SPARKWING_HOME", "")
+	if got := noLocalController(filepath.Join(user, ".sparkwing")).Error(); !strings.HasSuffix(got, "(default under HOME)") {
+		t.Fatalf("default home refusal = %q", got)
+	}
+	selected := t.TempDir()
+	t.Setenv("SPARKWING_HOME", selected)
+	if got := noLocalController(selected).Error(); !strings.HasSuffix(got, "(from SPARKWING_HOME)") {
+		t.Fatalf("selected home refusal = %q", got)
+	}
+}
