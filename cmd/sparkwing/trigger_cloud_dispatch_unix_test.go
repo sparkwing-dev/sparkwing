@@ -84,10 +84,10 @@ func main() { sw.Register("Deploy", func() sw.Pipeline[sw.NoInputs] { return pip
 	runSnapshotGit(t, repo, "commit", "--quiet", "-m", "cloud source")
 	runSnapshotGit(t, repo, "remote", "add", "origin", "https://git.example/acme/app.git")
 	writeSnapshotFile(t, repo, "edited.txt", "working tree only\n", 0o600)
-	return cloudDispatchSetupIn(t, funded, repo, "deploy-prod", args...)
+	return cloudDispatchSetupIn(t, sqliteControllerStore, funded, repo, "deploy-prod", args...)
 }
 
-func cloudDispatchSetupIn(t *testing.T, funded bool, repo, pipeline string, args ...string) cloudDispatch {
+func cloudDispatchSetupIn(t *testing.T, openStore controllerStore, funded bool, repo, pipeline string, args ...string) cloudDispatch {
 	t.Helper()
 	t.Chdir(repo)
 
@@ -95,7 +95,7 @@ func cloudDispatchSetupIn(t *testing.T, funded bool, repo, pipeline string, args
 	t.Cleanup(api.Close)
 	endpoint := "http://" + api.Listener.Addr().String()
 	now := time.Now().UTC()
-	state, server, member := burstIntakeDeploymentController(t, endpoint, deploymenttest.Cloud(t, endpoint), teststore.WithClock(func() time.Time { return now }))
+	state, server, member := burstIntakeDeploymentControllerOn(t, openStore, endpoint, deploymenttest.Cloud(t, endpoint), teststore.WithClock(func() time.Time { return now }))
 	api.Config.Handler = server.Handler()
 	api.Start()
 	if err := os.WriteFile(os.Getenv("SPARKWING_CONFIG"), []byte("profiles:\n  cloud: { controller: { url: "+endpoint+", token: "+member+" } }\n"), 0o600); err != nil {

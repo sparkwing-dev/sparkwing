@@ -142,7 +142,7 @@ func acceptGeneratedChildren(ctx context.Context, s *store.Store, tenant *store.
 	request := store.ExpansionSubmission{Registration: runspec.SecretRegistration{Version: 1}, Source: source.Ref, SourceGeneration: source.Generation, Actor: runstate.Actor{Kind: runstate.ActorRunHost, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: expander.Capability.Prefix}, CapabilityPrefix: expander.Capability.Prefix}, Body: []byte(`{"jobs":[{"id":"child","groups":["children"],"deps":["alpha"],"steps":[{"id":"body"}]},{"id":"other","groups":["children"],"deps":["alpha"],"steps":[{"id":"body"}]}]}`)}
 	accepted, err := tenant.AcceptExpansion(ctx, request)
 	if err != nil || len(accepted.Nodes) != 2 {
-		return store.ExpansionSubmission{}, fmt.Errorf("accept expansion: %+v, %v", accepted, err)
+		return store.ExpansionSubmission{}, fmt.Errorf("accept expansion: %+v: %w", accepted, err)
 	}
 	return request, nil
 }

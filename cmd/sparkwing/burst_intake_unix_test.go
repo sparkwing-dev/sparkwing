@@ -351,6 +351,32 @@ func burstIntakeController(t *testing.T, endpoint string) (*store.Store, *contro
 
 func burstIntakeDeploymentController(t *testing.T, endpoint string, cfg deployment.Config, options ...store.Option) (*store.Store, *controller.Server, string) {
 	t.Helper()
+	return burstIntakeDeploymentControllerOn(t, sqliteControllerStore, endpoint, cfg, options...)
+}
+
+type controllerStore func(*testing.T, ...store.Option) *store.Store
+
+func sqliteControllerStore(t *testing.T, options ...store.Option) *store.Store {
+	t.Helper()
+	state, err := teststore.Open(t, filepath.Join(t.TempDir(), "controller.db"), options...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := state.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return state
+}
+
+func postgresControllerStore(t *testing.T, options ...store.Option) *store.Store {
+	t.Helper()
+	return teststore.OpenPostgresSchema(t, options...)
+}
+
+func burstIntakeDeploymentControllerOn(t *testing.T, open controllerStore, endpoint string, cfg deployment.Config, options ...store.Option) (*store.Store, *controller.Server, string) {
+	t.Helper()
 	cipher, err := secrets.NewCipher(make([]byte, secrets.KeySize))
 	if err != nil {
 		t.Fatal(err)
@@ -372,15 +398,7 @@ func burstIntakeDeploymentController(t *testing.T, endpoint string, cfg deployme
 		server = controller.NewDeployment(state, cfg, nil).WithSecretsCipher(cipher).WithDashboard(controller.Dashboard{}).WithDataObjects(objects)
 		return server.StorePolicies(), nil
 	}))
-	state, err := teststore.Open(t, filepath.Join(t.TempDir(), "controller.db"), options...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := state.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	state := open(t, options...)
 	for _, query := range []string{
 		`INSERT INTO accounts(id,email,created_at,updated_at) VALUES ('burst-user','burst@example.test',1,1)`,
 		`INSERT INTO memberships(team,account_id,role,created_at) VALUES ('default','burst-user','editor',1)`,

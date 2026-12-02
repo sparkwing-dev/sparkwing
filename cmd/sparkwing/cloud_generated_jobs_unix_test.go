@@ -75,7 +75,17 @@ func requireCloudGeneratedSuccess(t *testing.T, pipeline string, jobs ...string)
 	if testing.Short() {
 		t.Skip("slow: compiles an SDK fixture and hosts every unit on the Cloud path; the full suite runs it")
 	}
-	detail := hostCloudRun(t, pipeline)
+	for _, dialect := range []struct {
+		name string
+		open controllerStore
+	}{{"sqlite", sqliteControllerStore}, {"postgres", postgresControllerStore}} {
+		t.Run(dialect.name, func(t *testing.T) { requireCloudGeneratedSuccessOn(t, dialect.open, pipeline, jobs...) })
+	}
+}
+
+func requireCloudGeneratedSuccessOn(t *testing.T, open controllerStore, pipeline string, jobs ...string) {
+	t.Helper()
+	detail := hostCloudRun(t, open, pipeline)
 	outcomes := map[string]controllerwire.JobDetail{}
 	for _, job := range detail.Jobs {
 		outcomes[job.ID] = job
@@ -91,11 +101,11 @@ func requireCloudGeneratedSuccess(t *testing.T, pipeline string, jobs ...string)
 	}
 }
 
-func hostCloudRun(t *testing.T, pipeline string) controllerwire.RunDetail {
+func hostCloudRun(t *testing.T, open controllerStore, pipeline string) controllerwire.RunDetail {
 	t.Helper()
 	repo := sdkFixtureRepo(t, "pipelines:\n  - name: fanout\n    entrypoint: fanout\n  - name: cross-source\n    entrypoint: cross-source\n", cloudGeneratedProgram)
 	t.Setenv("SPARKWING_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
-	f := cloudDispatchSetupIn(t, true, repo, pipeline)
+	f := cloudDispatchSetupIn(t, open, true, repo, pipeline)
 	created, err := f.member.CreateRun(t.Context(), f.request)
 	if err != nil {
 		t.Fatal(err)
