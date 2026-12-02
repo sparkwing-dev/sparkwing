@@ -34,7 +34,7 @@ SELECT id, pipeline, status, created_at, started_at, finished_at
          THEN 1 ELSE 0
        END AS all_cached
   FROM runs
- WHERE team = ? AND `
+ WHERE team = ?` + notRetiringSQL + ` AND `
 	if pipeline {
 		return selectRuns + runStartedSinceSQL + " AND pipeline = ? ORDER BY COALESCE(started_at,0) ASC"
 	}

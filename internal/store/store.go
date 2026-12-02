@@ -468,7 +468,8 @@ func (op *Operator) runOwnerTx(ctx context.Context, tx *storeTx, runID string) (
 const runSummaryColumns = `runs.team,runs.id,runs.number,runs.pipeline,runs.status,runs.trigger_source,runs.git_branch,runs.git_sha,
  runs.request_json,runs.error,runs.created_at,runs.started_at,runs.finished_at,
  runs.parent_run_id,runs.repo_display,runs.retry_of,
- COALESCE((SELECT retry.id FROM runs retry WHERE retry.team=runs.team AND retry.retry_of=runs.id ORDER BY +retry.created_at DESC,retry.id DESC LIMIT 1),''),
+ COALESCE((SELECT retry.id FROM runs retry WHERE retry.team=runs.team AND retry.retry_of=runs.id
+ AND NOT EXISTS (SELECT 1 FROM run_retirements m WHERE m.team=retry.team AND m.run_id=retry.id) ORDER BY +retry.created_at DESC,retry.id DESC LIMIT 1),''),
  runs.replay_of_run_id,runs.replay_of_node_id,runs.annotation_count,runs.top_annotation,runs.annotations_json,runs.admission,` + runAttentionColumn
 
 const (

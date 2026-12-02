@@ -51,7 +51,8 @@ type RetryTreeMember struct {
 
 // safety: every step of the walk, up and down, carries the team predicate, because retry_of is a bare id and a
 // pointer that crosses teams would otherwise hand the caller the other team's run. UNION drops a row it already
-// produced, so a retry_of cycle ends both walks with no depth limit to cut a long chain short.
+// produced, so a retry_of cycle ends both walks with no depth limit to cut a long chain short. The walk crosses runs
+// retention is deleting so the tree stays whole, and only the returned members leave them out.
 const retryTreeSQL = `WITH RECURSIVE
  up(id, parent) AS (
   SELECT id, retry_of FROM runs WHERE team = ? AND id = ?
@@ -64,7 +65,7 @@ const retryTreeSQL = `WITH RECURSIVE
   SELECT r.id FROM runs r JOIN tree ON r.retry_of = tree.id WHERE r.team = ?
  )
 SELECT id, number, created_at FROM runs
- WHERE team = ? AND id IN (SELECT id FROM tree)
+ WHERE team = ? AND id IN (SELECT id FROM tree)` + notRetiringSQL + `
  ORDER BY created_at, number, id`
 
 // ListRunRetryTree returns every run of t's team in the retry tree runID

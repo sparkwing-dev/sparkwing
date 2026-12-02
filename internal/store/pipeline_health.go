@@ -33,7 +33,7 @@ func (t *Tenant) PipelineHealth(ctx context.Context, limit int) (_ []PipelineHea
 	rows, err := t.s.query(ctx, `WITH ranked AS (
  SELECT id,repo_key,repo_display,pipeline,status,retry_of,created_at,started_at,finished_at,
  ROW_NUMBER() OVER (PARTITION BY repo_key,pipeline ORDER BY created_at DESC,number DESC,id DESC) AS rank
- FROM runs WHERE team=? AND COALESCE(parent_run_id,'')='' AND
+ FROM runs WHERE team=?`+notRetiringSQL+` AND COALESCE(parent_run_id,'')='' AND
  (git_branch=`+branch+` OR git_branch='refs/heads/' || `+branch+`))
  SELECT id,repo_display,pipeline,status,retry_of,created_at,started_at,finished_at
  FROM ranked WHERE rank=1 ORDER BY repo_key,pipeline LIMIT ?`, t.team, limit+1)

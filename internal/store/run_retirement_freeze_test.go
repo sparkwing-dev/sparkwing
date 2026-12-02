@@ -2,8 +2,11 @@ package store
 
 import (
 	"errors"
+	"math"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
@@ -68,5 +71,74 @@ func TestAMarkedRunRefusesNewPublishedUploads(t *testing.T) {
 	var refusal *apierr.Error
 	if _, err := commitTestBlob(t, tenant, intent("b")); !errors.As(err, &refusal) || !strings.Contains(refusal.Message, "being deleted by retention") {
 		t.Fatalf("publication to a marked run = %v, want a retention conflict", err)
+	}
+}
+
+func TestRunListingsLeaveOutRunsRetentionIsDeleting(t *testing.T) {
+	s, tenant, _, _ := resultFixture(t)
+	now := s.now()
+	rewriteSchemaExec(t, s.db, `UPDATE runs SET status='failed',git_branch='main',parent_run_id=NULL,started_at=?,finished_at=? WHERE team='a' AND id='run'`, now.Add(-time.Hour).UnixNano(), now.Add(-time.Hour).UnixNano())
+	// safety: retry-1 retries run and retry-2 retries retry-1, so the tree's walk must cross retry-1 to reach retry-2.
+	for i, retry := range [][2]string{{"retry-1", "run"}, {"retry-2", "retry-1"}} {
+		rewriteSchemaExec(t, s.db, `INSERT INTO runs(team,id,number,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,git_branch,dispatch,intake_mode,created_principal,created_at,started_at,finished_at,log_retention_class,log_retention_days,retry_of,sealed_at,spec_json,spec_hash,plan_json,plan_hash,lineage_json)
+SELECT team,?,number+?,pipeline,'failed',request_json,request_hash,request_sealed_at,repo_key,'main',dispatch,intake_mode,created_principal,created_at+?,started_at+?,finished_at+?,log_retention_class,log_retention_days,?,sealed_at,spec_json,spec_hash,plan_json,plan_hash,lineage_json FROM runs WHERE team='a' AND id='run'`,
+			retry[0], 100*(i+1), i+1, i+1, i+1, retry[1])
+	}
+	health := func() []string {
+		t.Helper()
+		rows, err := tenant.PipelineHealth(t.Context(), 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, row := range rows {
+			ids = append(ids, row.ID)
+		}
+		return ids
+	}
+	if got := health(); !slices.Equal(got, []string{"retry-2"}) {
+		t.Fatalf("pipeline health before any mark = %v, want the newest retry", got)
+	}
+	rewriteSchemaExec(t, s.db, `INSERT INTO run_retirements(team,run_id,reason,marked_at,next_at) VALUES ('a','retry-1','max_age_days',1,1)`)
+
+	tree, err := tenant.ListRunRetryTree(t.Context(), "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var members []string
+	for _, member := range tree {
+		members = append(members, member.ID)
+	}
+	if !slices.Equal(members, []string{"run", "retry-2"}) {
+		t.Fatalf("retry tree = %v, want the root and the retry beyond the marked one", members)
+	}
+	run, err := tenant.GetRun(t.Context(), "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.RetriedAs != "" {
+		t.Fatalf("run names %q as its latest retry, a run retention is deleting", run.RetriedAs)
+	}
+	views, err := tenant.ListRunViews(t.Context(), 0, math.MaxInt64, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, view := range views {
+		if view.Snapshot.Run.ID == "retry-1" {
+			t.Fatal("run views list a run retention is deleting")
+		}
+	}
+	trends, err := tenant.ListRunTrends(t.Context(), now.Add(-24*time.Hour), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, trend := range trends {
+		if trend.RunID == "retry-1" {
+			t.Fatal("run trends count a run retention is deleting")
+		}
+	}
+	rewriteSchemaExec(t, s.db, `INSERT INTO run_retirements(team,run_id,reason,marked_at,next_at) VALUES ('a','retry-2','max_age_days',1,1)`)
+	if got := health(); !slices.Equal(got, []string{"run"}) {
+		t.Fatalf("pipeline health with the newest retries marked = %v, want the newest run retention keeps", got)
 	}
 }
