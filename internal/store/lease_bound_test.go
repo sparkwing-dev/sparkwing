@@ -229,3 +229,34 @@ func TestSelfClaimedJobFundingStopPreservesFundedOwner(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanAdmissionUsesTheLatestLiveLease(t *testing.T) {
+	for _, tc := range []struct {
+		name                      string
+		ownerTTL, jobTTL, wantTTL time.Duration
+	}{
+		{name: "owner covers request", ownerTTL: time.Hour, wantTTL: limits.DefaultLease},
+		{name: "owner bounds request", ownerTTL: time.Minute, wantTTL: time.Minute},
+		{name: "job extends bound", ownerTTL: time.Minute, jobTTL: 2 * time.Minute, wantTTL: 2 * time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			tenant, plan, now := planFixtureWithInput(t, runspec.DispatchHost, nil, newTestStore(t))
+			if _, err := tenant.AcceptPlan(ctx, plan); err != nil {
+				t.Fatal(err)
+			}
+			rewriteSchemaExec(t, tenant.s.db, `UPDATE triggers SET lease_expires_at=? WHERE team='a' AND id=?`, now.Add(tc.ownerTTL).UnixNano(), plan.RunID)
+			if tc.jobTTL != 0 {
+				rewriteSchemaExec(t, tenant.s.db, `UPDATE nodes SET claimed_by='runner',capability_prefix='job-holder',generation=1,lease_expires_at=? WHERE team='a' AND run_id=? AND node_id='job'`, now.Add(tc.jobTTL).UnixNano(), plan.RunID)
+			}
+			counter := tenant.s.TestOnlyCountStatements(t)
+			got, err := tenant.MayStart(ctx, runstate.CapacityBinding{RunID: plan.RunID, Generation: int64(plan.Actor.Owner.Generation)}, plan.Actor)
+			if err != nil || got.Kind != runstate.AcquireGranted || !got.LeaseExpiresAt.Equal(now.Add(tc.wantTTL)) {
+				t.Fatalf("plan admission = %+v, %v, want lease through %v", got, err, now.Add(tc.wantTTL))
+			}
+			if count := counter.Take().Statements; count > 34 {
+				t.Errorf("plan admission used %d statements, want at most 34", count)
+			}
+		})
+	}
+}

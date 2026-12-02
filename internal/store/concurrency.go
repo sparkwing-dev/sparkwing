@@ -714,7 +714,10 @@ const capacityOwnerDeadlineSQL = `CASE WHEN ` + controllerRunOwnership + `
  ELSE (SELECT lease_expires_at FROM triggers WHERE team=r.team AND id=r.id AND status='claimed') END`
 
 func capacityLeaseCeilingTx(ctx context.Context, tx *storeTx, team Team, run, job string, expires int64) (int64, error) {
-	if tx.dialect == DialectSQLite && job != "" {
+	if tx.dialect == DialectSQLite {
+		if job == "" {
+			return sqlitePlanCapacityLeaseCeilingTx(ctx, tx, team, run, expires)
+		}
 		return sqliteJobCapacityLeaseCeilingTx(ctx, tx, team, run, job, expires)
 	}
 	var lease sql.NullInt64
@@ -746,6 +749,30 @@ func capacityLeaseCeilingTx(ctx context.Context, tx *storeTx, team Team, run, jo
 		bounds = append(bounds, funded)
 	}
 	bound, err := leaseBound(now, bounds...)
+	return bound.UnixNano(), err
+}
+
+// perf: a live owner deadline at or beyond the requested expiry makes a longer job lease irrelevant.
+func sqlitePlanCapacityLeaseCeilingTx(ctx context.Context, tx *storeTx, team Team, run string, expires int64) (int64, error) {
+	var lease, drain sql.NullInt64
+	err := tx.QueryRowContext(ctx, `WITH owner AS MATERIALIZED (
+ SELECT `+capacityOwnerDeadlineSQL+` AS deadline, r.drain_deadline_at AS drain FROM runs r WHERE r.team=? AND r.id=?
+)
+SELECT MAX(deadline), MIN(drain) FROM (
+ SELECT deadline,drain FROM owner
+ UNION ALL SELECT CASE WHEN EXISTS (SELECT 1 FROM owner WHERE deadline>=?) THEN NULL ELSE (
+   SELECT MAX(lease_expires_at) FROM nodes WHERE team=? AND run_id=? AND status<>'done' AND claimed_by IS NOT NULL
+ ) END,NULL
+ UNION ALL SELECT NULL,drain_deadline_at FROM triggers WHERE team=? AND id=?
+ UNION ALL SELECT NULL,drain_deadline_at FROM nodes WHERE team=? AND run_id=? AND node_id=''
+) bounds`, tx.now(ctx).Add(controllerOwnedHorizon).UnixNano(), team, run, expires, team, run, team, run, team, run).Scan(&lease, &drain)
+	if err != nil {
+		return 0, err
+	}
+	if !lease.Valid {
+		return 0, holderRefusal()
+	}
+	bound, err := leaseBound(tx.now(ctx), time.Unix(0, expires), deref(stateTime(drain)), time.Unix(0, lease.Int64))
 	return bound.UnixNano(), err
 }
 
