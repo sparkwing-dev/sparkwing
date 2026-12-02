@@ -422,7 +422,7 @@ func runVerdictTx(ctx context.Context, tx *storeTx, team Team, row RunRow) (runs
 		}
 		return runstate.RunFailed, nil
 	}
-	snapshot, err := readSnapshotTx(ctx, tx, team, row.ID)
+	snapshot, err := readSchedulingSnapshotTx(ctx, tx, team, row.ID)
 	if err != nil {
 		return "", err
 	}

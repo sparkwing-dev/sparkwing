@@ -140,6 +140,9 @@ func TestPostgresJobLifecycleClockRoundTrips(t *testing.T) {
 	if totals.ClockReads > 212 {
 		t.Fatalf("job lifecycle exceeded the budget of 212 standalone clock reads")
 	}
+	if totals.WideRunReads != 0 {
+		t.Fatalf("job lifecycle read full job rows for a run %d times, want zero", totals.WideRunReads)
+	}
 }
 
 func planOfLeaves(jobs int) []nodewire.JobSpec {

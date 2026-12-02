@@ -25,7 +25,7 @@ func engineReuseSource(source runstate.MaterializeSource) controllerwire.ReuseSo
 	return result
 }
 
-func engineReconciledClaim(c capability.Capability, result runstate.ReconciledNode, run store.RunRow) *controllerwire.ClaimedUnit {
+func engineReconciledClaim(c capability.Capability, result runstate.ReconciledNode, run store.ClaimRunDocuments) *controllerwire.ClaimedUnit {
 	claim := &controllerwire.ClaimedUnit{Unit: c.Unit, Purpose: c.Purpose, Delivery: c.Delivery, UnitID: c.UnitID, RunID: string(result.Node.Ref.RunID), JobID: string(result.Node.Ref.NodeID), Binding: c.Binding, Capability: string(result.Bearer), Request: run.Request, Execution: &result.Node.Execution, LeaseExpiresAt: result.Claim.LeaseExpiresAt, OwnerDeadline: c.Binding.Deadline, Runner: nodewire.RunnerIdentity{Name: result.Claim.Holder, Labels: []string{}}}
 	if c.Billing != nil {
 		claim.Runner.Type = c.Billing.ExecutorClass

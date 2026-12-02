@@ -21,6 +21,29 @@ type RunRow struct {
 	argumentsUnavailable bool
 }
 
+// ClaimRunDocuments contains the sealed documents sent with a runner award.
+type ClaimRunDocuments struct {
+	Request  runspec.SealedRequest
+	Spec     *runspec.Spec
+	Plan     json.RawMessage
+	PlanHash string
+}
+
+// ClaimDocuments projects the runner's documents from an already loaded run.
+func (r RunRow) ClaimDocuments() ClaimRunDocuments {
+	return ClaimRunDocuments{Request: r.Request, Spec: r.Spec, Plan: r.Plan, PlanHash: r.PlanHash}
+}
+
+// ReadClaimRunDocuments reads the award documents in one tenant-scoped snapshot.
+func (t *Tenant) ReadClaimRunDocuments(ctx context.Context, runID string) (ClaimRunDocuments, error) {
+	tx, err := t.s.beginSnapshotReadTx(ctx)
+	if err != nil {
+		return ClaimRunDocuments{}, err
+	}
+	defer rollbackOrLog(tx)
+	return readClaimRunDocumentsTx(ctx, tx, t.team, runID)
+}
+
 // RunSnapshot contains one consistent read, including accepted expansions in insertion order.
 type RunSnapshot struct {
 	Run        RunRow

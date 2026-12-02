@@ -108,7 +108,7 @@ func (s storeLauncherSync) ReadLauncherSync(ctx context.Context, ref capability.
 			response.Deferred = append(response.Deferred, observation.Award)
 			continue
 		}
-		unit := engineReconciledClaim(award.Capability, runstate.ReconciledNode{Node: award.Node, Claim: &award.Claim.Award}, award.Run)
+		unit := engineReconciledClaim(award.Capability, runstate.ReconciledNode{Node: award.Node, Claim: &award.Claim.Award}, award.Run.ClaimDocuments())
 		unit.RunID, unit.JobID, unit.SourceGeneration = award.Claim.RunID, award.Claim.NodeID, award.Claim.SourceGeneration
 		unit.ParentCapabilityExpiry = award.ParentCapabilityExpiry
 		unit.Delivery = capability.DeliveryBootstrap

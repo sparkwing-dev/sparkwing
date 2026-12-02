@@ -105,6 +105,32 @@ func readRunProjectionTx(ctx context.Context, tx *storeTx, team Team, id, heldSp
 	return v, nil
 }
 
+func readClaimRunDocumentsTx(ctx context.Context, tx *storeTx, team Team, id string) (ClaimRunDocuments, error) {
+	var docs ClaimRunDocuments
+	var request, spec, plan []byte
+	err := tx.QueryRowContext(ctx, `SELECT request_json,spec_json,plan_json,plan_hash FROM runs WHERE team=? AND id=?`, team, id).
+		Scan(&request, &spec, &plan, &docs.PlanHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return docs, notFound("run", id)
+	}
+	if err != nil {
+		return docs, err
+	}
+	if len(request) > 0 {
+		if err := decodeRunRequest(tx.store, team, id, request, &docs.Request); err != nil {
+			return docs, persistedRunError(err)
+		}
+	}
+	if len(spec) > 0 && string(spec) != "null" {
+		docs.Spec = new(runspec.Spec)
+		if err := decodeRunSpec(tx.store, team, id, spec, docs.Spec); err != nil {
+			return docs, persistedRunError(err)
+		}
+	}
+	docs.Plan, err = decodeArgumentBody(tx.store, team, id, planArgumentsScope, plan)
+	return docs, err
+}
+
 func runClaimWait(run RunRow) runspec.Setting[time.Duration] {
 	if run.Spec != nil {
 		return run.Spec.Resolved.Settings.Options.ClaimWait
@@ -129,6 +155,22 @@ func scanNodeRef(s *Store, team Team, ref runspec.NodeRef, row rowScanner) (runs
 		return runstate.NodeRow{Ref: ref}, notFound("job", string(ref.NodeID))
 	}
 	return node, err
+}
+
+const lifecycleNodeColumns = `node_id,status,outcome,COALESCE(claimed_by,''),capability_prefix,owner_capability_prefix,
+ generation,attempt,ready_at,lease_expires_at,finished_at,cancel_requested_at,cancel_reason`
+
+func scanLifecycleNode(row rowScanner, runID runspec.RunID, extra ...any) (runstate.NodeRow, error) {
+	v := runstate.NodeRow{Ref: runspec.NodeRef{RunID: runID}}
+	var ready, lease, finish, cancel sql.NullInt64
+	fields := []any{&v.Ref.NodeID, &v.Status, &v.Outcome, &v.ClaimedBy, &v.CapabilityPrefix, &v.OwnerCapabilityPrefix,
+		&v.Generation, &v.Attempt, &ready, &lease, &finish, &cancel, &v.CancelReason}
+	if err := row.Scan(append(fields, extra...)...); err != nil {
+		return v, err
+	}
+	v.ReadyAt, v.LeaseExpiresAt, v.FinishedAt, v.CancelRequestedAt = stateTime(ready), stateTime(lease), stateTime(finish), stateTime(cancel)
+	_, err := nodeState(v)
+	return v, err
 }
 
 func scanNode(s *Store, team Team, row rowScanner, runID runspec.RunID) (runstate.NodeRow, error) {
@@ -286,8 +328,31 @@ func readSchedulingSnapshotTx(ctx context.Context, tx *storeTx, team Team, id st
 	if out.expansions, _, err = readAcceptedExpansionsTx(ctx, tx, team, id); err != nil {
 		return out, err
 	}
-	out.nodes, err = readSnapshotNodesTx(ctx, tx, team, id, 0, false)
+	out.nodes, err = readSchedulingNodesTx(ctx, tx, team, id)
 	return out, err
+}
+
+func readSchedulingNodesTx(ctx context.Context, tx *storeTx, team Team, id string) ([]runstate.NodeRow, error) {
+	rows, err := tx.queryContext(ctx, `SELECT `+lifecycleNodeColumns+`,expansion,spec_json FROM nodes WHERE team=? AND run_id=? ORDER BY seq,node_id`, team, id)
+	if err != nil {
+		return nil, err
+	}
+	var nodes []runstate.NodeRow
+	for rows.Next() {
+		var expansion runstate.ExpansionState
+		var spec []byte
+		node, err := scanLifecycleNode(rows, runspec.RunID(id), &expansion, &spec)
+		if err != nil {
+			return nil, errors.Join(err, rows.Close())
+		}
+		node.Expansion = expansion
+		node.Spec, err = decodeNodeSpec(tx.store, team, id, string(node.Ref.NodeID), spec)
+		if err != nil {
+			return nil, errors.Join(err, rows.Close())
+		}
+		nodes = append(nodes, node)
+	}
+	return nodes, errors.Join(rows.Err(), rows.Close())
 }
 
 func readSnapshotTx(ctx context.Context, tx *storeTx, team Team, id string) (RunSnapshot, error) {

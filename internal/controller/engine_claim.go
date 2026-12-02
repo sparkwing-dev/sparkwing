@@ -230,7 +230,7 @@ func (s *EngineController) claimedUnit(ctx context.Context, claim store.UnitClai
 	if err != nil {
 		return controllerwire.ClaimedUnit{}, err
 	}
-	run, err := tenant.ReadRun(ctx, claim.RunID)
+	run, err := tenant.ReadClaimRunDocuments(ctx, claim.RunID)
 	if err != nil {
 		return controllerwire.ClaimedUnit{}, err
 	}

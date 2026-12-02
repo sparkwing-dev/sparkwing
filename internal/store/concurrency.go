@@ -722,7 +722,7 @@ func capacityLeaseCeilingTx(ctx context.Context, tx *storeTx, team Team, run, jo
 		return 0, holderRefusal()
 	}
 	var now time.Time
-	drain, err := scanCancelDrain(tx.queryRowWithClock(ctx, &now, cancelDrainSQL, team, run, team, run, team, run, job))
+	drain, err := scanCancelDrain(tx.queryRowWithClock(ctx, &now, cancelDrainQuery(), team, run, team, run, team, run, job))
 	if err != nil {
 		return 0, err
 	}

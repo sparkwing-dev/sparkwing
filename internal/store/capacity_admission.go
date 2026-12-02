@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
@@ -95,18 +96,32 @@ func (t *Tenant) admitWorkTx(ctx context.Context, tx *storeTx, binding runstate.
 	var jobRow runstate.NodeRow
 	// An approval has no execution award and never participates in job groups.
 	if binding.NodeID != "" {
-		row, err := readNodeTx(ctx, tx, t.team, runspec.NodeRef{RunID: runspec.RunID(binding.RunID), NodeID: runspec.NodeID(binding.NodeID)})
+		var spec, execution []byte
+		var wait sql.NullInt64
+		query := `SELECT ` + lifecycleNodeColumns + `,spec_json,execution_json,group_wait_started_at FROM nodes WHERE team=? AND run_id=? AND node_id=?`
+		row, err := scanLifecycleNode(tx.QueryRowContext(ctx, query, t.team, binding.RunID, binding.NodeID), runspec.RunID(binding.RunID), &spec, &execution, &wait)
+		if errors.Is(err, sql.ErrNoRows) {
+			return runstate.AcquireSlotResponse{}, notFound("job", binding.NodeID)
+		}
 		if err != nil {
 			return runstate.AcquireSlotResponse{}, err
 		}
-		jobRow = row
+		spec, err = decodeNodeSpec(tx.store, t.team, binding.RunID, binding.NodeID, spec)
+		if err != nil {
+			return runstate.AcquireSlotResponse{}, err
+		}
+		if err := json.Unmarshal(execution, &row.Execution); err != nil {
+			return runstate.AcquireSlotResponse{}, authorityError(hosterr.IntegrityFailure, "invalid persisted execution: "+err.Error())
+		}
 		var job nodewire.JobSpec
-		if err := json.Unmarshal(row.Spec, &job); err != nil {
+		if err := json.Unmarshal(spec, &job); err != nil {
 			return runstate.AcquireSlotResponse{}, err
 		}
 		if job.Approval != nil {
 			return runstate.AcquireSlotResponse{}, bindingRefusal()
 		}
+		row.GroupWaitStartedAt = stateTime(wait)
+		jobRow = row
 	}
 	now := tx.now(ctx)
 	expires, err := capacityLeaseCeilingTx(ctx, tx, t.team, binding.RunID, binding.NodeID, now.Add(defaultConcurrencyLease).UnixNano())

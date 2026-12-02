@@ -30,7 +30,10 @@ func (t *Tenant) renewNodeClaimTx(ctx context.Context, tx *storeTx, ref runspec.
 	if err := lockStateRunTx(ctx, tx, t.team, string(ref.RunID)); err != nil {
 		return err
 	}
-	row, err := readNodeTx(ctx, tx, t.team, ref)
+	row, err := scanLifecycleNode(tx.QueryRowContext(ctx, `SELECT `+lifecycleNodeColumns+` FROM nodes WHERE team=? AND run_id=? AND node_id=?`, t.team, ref.RunID, ref.NodeID), ref.RunID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return notFound("job", string(ref.NodeID))
+	}
 	if err != nil {
 		return err
 	}
