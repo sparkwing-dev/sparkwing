@@ -1,6 +1,6 @@
 ### Changed
 
-- **cli:** Read-only commands no longer start a local controller
+- **cli (Breaking):** Read-only commands no longer start a local controller
   `runs list`, `runs status`, `runs logs`, `runs grep`, `runs stats`,
   `runs timing`, `runs artifacts`, `runs approvals list`,
   `runs annotations list`, `queue list`, `runners list`, `debug show`,
@@ -13,4 +13,5 @@
   is running or starting they exit nonzero and name the home. `repos list`
   lists the fleet without last-run columns, and `doctor` reports
   `local_controller_stopped` and skips its session checks. Commands that run or
-  change work still start the controller.
+  change work still start the controller. See the
+  [migration guide](docs/migrations/_unreleased.md#read-only-commands-no-longer-start-a-local-controller).
