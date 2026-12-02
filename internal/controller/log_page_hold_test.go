@@ -35,7 +35,12 @@ type heldLogFixture struct {
 
 func newHeldLogFixture(t *testing.T) heldLogFixture {
 	t.Helper()
-	st := openEngineSQLite(t, teststore.WithClock(time.Now))
+	return newHeldLogFixtureWithClock(t, time.Now)
+}
+
+func newHeldLogFixtureWithClock(t *testing.T, clock func() time.Time) heldLogFixture {
+	t.Helper()
+	st := openEngineSQLite(t, teststore.WithClock(clock))
 	var run store.Run
 	run.ID, run.Pipeline, run.Status = outcomeFixtureRun, "fixture", "running"
 	if err := teststore.SeedRun(st, t.Context(), store.DefaultTeam, run); err != nil {
@@ -212,6 +217,58 @@ func TestHeldLogPageWakesAtWriterAbandonment(t *testing.T) {
 		page := readHeldLogPage(t, reply)
 		if reply.Header().Get(localhostwire.LogHeldHeader) != "1" || len(page.Incomplete) != 1 || page.Incomplete[0].Reason != "writer_lost" || !time.Now().Equal(deadline) {
 			t.Fatalf("abandonment page = %+v at %v, want writer_lost at %v", page, time.Now(), deadline)
+		}
+	})
+}
+
+func TestHeldLogPageRescansWhenWriterDeadlineLapsesBeforeDeadlineQuery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var mu sync.Mutex
+		clockNow := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+		var reads, advanceOn int
+		var advanceTo time.Time
+		f := newHeldLogFixtureWithClock(t, func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			reads++
+			if advanceOn > 0 && reads == advanceOn {
+				clockNow = advanceTo
+			}
+			return clockNow
+		})
+		seedHeldFixtureStream(t, f, false)
+		deadline := teststore.Now(f.state).Add(2 * time.Second)
+		engineSQL(t, f.state, `INSERT INTO triggers(team,id,status,unit_kind,available_at,created_at,needs_labels,prefers_labels,generation,lease_expires_at,claimed_by,capability_prefix,claimed_at)
+			VALUES (?,?,'claimed','trigger',1,1,?,?,1,?,'fixture','fixture-prefix',1)`, store.DefaultTeam, outcomeFixtureRun, []byte(`[]`), []byte(`[]`), deadline.UnixNano())
+		first := readHeldLogPage(t, <-f.request(t, "", false))
+
+		mu.Lock()
+		reads = 0
+		mu.Unlock()
+		probeCtx, cancelProbe := context.WithCancel(t.Context())
+		probe := f.requestContext(probeCtx, first.NextCursor, true)
+		synctest.Wait()
+		select {
+		case reply := <-probe:
+			t.Fatalf("calibration read did not wait: %d %s", reply.Code, reply.Body)
+		default:
+		}
+		mu.Lock()
+		deadlineRead := reads
+		mu.Unlock()
+		cancelProbe()
+		<-probe
+
+		mu.Lock()
+		reads = 0
+		advanceOn = deadlineRead
+		advanceTo = deadline
+		mu.Unlock()
+		start := time.Now()
+		reply := <-f.request(t, first.NextCursor, true)
+		page := readHeldLogPage(t, reply)
+		if reply.Header().Get(localhostwire.LogHeldHeader) != "" || len(page.Incomplete) != 1 || page.Incomplete[0].Reason != "writer_lost" || time.Since(start) != 0 {
+			t.Fatalf("raced writer deadline page = %+v (held=%q) after %v, want immediate writer_lost without hold", page, reply.Header().Get(localhostwire.LogHeldHeader), time.Since(start))
 		}
 	})
 }

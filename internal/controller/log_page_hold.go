@@ -48,6 +48,7 @@ func (s *Server) readOrWaitLogPage(w http.ResponseWriter, r *http.Request, tenan
 	}
 	end := time.Now().Add(wait)
 	held := false
+	rescanned := false
 	for {
 		var watch store.RunWatch
 		if stop != nil {
@@ -87,6 +88,16 @@ func (s *Server) readOrWaitLogPage(w http.ResponseWriter, r *http.Request, tenan
 			watch.Release()
 			return page, release, held, nil
 		}
+		if !deadline.IsZero() && !deadline.After(now) {
+			watch.Release()
+			if rescanned {
+				return page, release, held, nil
+			}
+			release()
+			rescanned = true
+			continue
+		}
+		rescanned = false
 		next := end
 		if expiry := a.Principal.Capability.ExpiresAt; expiry != nil && (deadline.IsZero() || expiry.Before(deadline)) {
 			deadline = *expiry

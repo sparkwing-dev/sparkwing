@@ -9,7 +9,8 @@ import (
 )
 
 // LogWatchDeadline returns the snapshot clock and the next time a stream can become abandoned.
-// A zero deadline means visible streams depend on commits. An unbounded result asks callers to poll.
+// A zero deadline means visible streams depend on commits; a deadline at or before now means
+// a stream already passed its abandonment boundary. An unbounded result asks callers to poll.
 func (t *Tenant) LogWatchDeadline(ctx context.Context, run string) (now, deadline time.Time, bounded bool, err error) {
 	if t.s.dialect != DialectSQLite {
 		return now, deadline, false, nil
@@ -27,9 +28,6 @@ func (t *Tenant) LogWatchDeadline(ctx context.Context, run string) (now, deadlin
 	}
 	if ns.Valid {
 		deadline = time.Unix(0, ns.Int64).UTC()
-		if !deadline.After(now) {
-			return now, deadline, false, nil
-		}
 	}
 	return now, deadline, true, tx.Commit() //nolint:contextcheck // Commit uses the context captured by beginSnapshotReadTx.
 }
