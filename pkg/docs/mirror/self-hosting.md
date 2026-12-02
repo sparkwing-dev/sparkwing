@@ -744,7 +744,10 @@ Runs have their own worker: it marks runs that finished longer ago than
 `run_retention_days`, then deletes each one's log objects and rows in short
 transactions, teams taking turns, and starts the next pass at once while a
 backlog remains. A restarted controller finishes the runs an earlier one marked,
-and the controller log names the runs each pass marks and why.
+and the controller log names the runs each pass marks and why. At most 200 runs
+are marked at once, and a run whose deletion fails is retried after a backoff of
+up to an hour, so while log object deletes keep failing, as in an object storage
+outage, retention stops marking rather than making more runs unavailable.
 
 Run retention keeps, whatever their age: the last finished run and the latest
 successful run of each pipeline and branch, runs pinned with

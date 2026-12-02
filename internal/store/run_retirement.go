@@ -27,6 +27,10 @@ const (
 	retireMarkPage   = 50
 	retireMarkPerTx  = 20
 	retireScanLimit  = 500
+	// safety: retireMarkedCeiling caps how many runs may be marked at once. A worker that deletes as fast as it marks
+	// stays under two of its 100-run batches, so the cap never holds it back; when deletes keep failing, as in an
+	// object storage outage, marking stops there instead of making the whole expired history unavailable early.
+	retireMarkedCeiling = 200
 	// safety: retireBackoffCeiling caps how long a run whose step keeps failing waits before its next try.
 	retireBackoffCeiling = time.Hour
 )
@@ -104,19 +108,25 @@ func (r *retirementRotation) setCursor(team Team, at retirementKeyset, exhausted
 
 // MarkExpiredRuns marks up to limit runs that finished longer ago than operator.run_retention_days, oldest first
 // within each team, with teams taking turns. A zero setting marks nothing and writes nothing. Each run is checked
-// against every keep rule under its row lock, and a run another transaction holds is left for a later pass.
+// against every keep rule under its row lock, and a run another transaction holds is left for a later pass. It never
+// lets more than 200 runs stay marked at once, so marking stops while deletion is failing.
 func (o *Operator) MarkExpiredRuns(ctx context.Context, limit int) ([]RunRetirement, error) {
 	if limit <= 0 {
 		return nil, ErrInvalidInput
 	}
-	var days int64
+	var days, held int64
 	err := o.s.inTx(ctx, func(tx *storeTx) error {
 		var err error
-		days, err = numericSettingTx(ctx, tx, storageRunRetentionKey, 0)
-		return err
+		if days, err = numericSettingTx(ctx, tx, storageRunRetentionKey, 0); err != nil || days == 0 {
+			return err
+		}
+		return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM run_retirements`).Scan(&held)
 	})
 	if err != nil || days == 0 {
 		return nil, err
+	}
+	if limit = min(limit, retireMarkedCeiling-int(held)); limit <= 0 {
+		return nil, nil
 	}
 	var teams []Team
 	err = o.s.inTx(ctx, func(tx *storeTx) error {

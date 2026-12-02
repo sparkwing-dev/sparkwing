@@ -35,8 +35,8 @@ func (s *Server) RetireRuns(ctx context.Context) bool {
 	if !caughtUp {
 		return more
 	}
-	// safety: new runs are marked only once draining has stepped every due run, so marks never outrun deletion and
-	// leave runs unavailable that nothing is deleting.
+	// safety: new runs are marked only once draining has stepped every due run, and the store caps how many stay
+	// marked, so runs whose deletes keep failing stop further marks instead of making more runs unavailable.
 	marked, err := s.operator.MarkExpiredRuns(ctx, runRetirementBatch)
 	if err != nil {
 		s.logger.Error("run retention marking failed", "err", err)

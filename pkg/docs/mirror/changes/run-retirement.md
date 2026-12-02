@@ -10,7 +10,7 @@
   the run. Each step deletes at most 100 jobs, 2,000 events or 100 log objects of one run, and runs and teams take
   turns, so other writers wait milliseconds behind it. A restarted controller finishes the runs an earlier one
   marked. Marking a run is final: from then on it cannot be retried, pinned or written to, and reads show it as
-  being deleted.
+  being deleted. At most 200 runs are marked at once, so retention stops marking while deletes keep failing.
 - **controller:** Run retention keeps what a person or live work still needs
   Whatever its age, retention keeps the last finished run and the latest successful run of each pipeline and branch
   (runs with no branch form their own group), a pinned run, a run with claimed work or uploads in progress, and any
