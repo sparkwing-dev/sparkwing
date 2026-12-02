@@ -249,9 +249,11 @@ func (op *Operator) FinishActionsDispatch(ctx context.Context, receipt, state, r
 // receipt's workflow is matched to its job by the claim holder the receipt's exchange names, which node_attempts keeps.
 const actionsHolderSQL = `'github:' || CAST(d.repository_id AS TEXT) || ':' || CAST(d.repository_owner_id AS TEXT) || ':' || d.provider_run_id || ':' || d.provider_attempt`
 
-const actionsDispatchFinished = `provider_run_id<>'' AND EXISTS (SELECT 1 FROM nodes n JOIN node_attempts a ON a.team=n.team AND a.run_id=n.run_id AND a.node_id=n.node_id AND a.attempt=n.attempt WHERE n.team=d.team AND n.run_id=d.run_id AND n.node_id=d.node_id AND n.status='done' AND n.outcome<>'cancelled' AND n.cancel_requested_at IS NULL AND a.holder=` + actionsHolderSQL + `)`
-const actionsDispatchInvalid = `(NOT (` + actionsConsentSQL + `) OR NOT EXISTS (SELECT 1 FROM nodes n JOIN runs r ON r.team=n.team AND r.id=n.run_id WHERE n.team=d.team AND n.run_id=d.run_id AND n.node_id=d.node_id AND n.cancel_requested_at IS NULL AND r.cancel_requested_at IS NULL AND r.status IN ('pending','running') AND (n.status='pending' AND COALESCE(n.queue_started_at,n.ready_at)=d.queue_started_at OR d.provider_run_id<>'' AND n.claimed_by=` + actionsHolderSQL + `)))`
-const actionsCancellationDue = `state='cancelled' AND provider_run_id<>'' AND cancel_sent=0`
+const (
+	actionsDispatchFinished = `provider_run_id<>'' AND EXISTS (SELECT 1 FROM nodes n JOIN node_attempts a ON a.team=n.team AND a.run_id=n.run_id AND a.node_id=n.node_id AND a.attempt=n.attempt WHERE n.team=d.team AND n.run_id=d.run_id AND n.node_id=d.node_id AND n.status='done' AND n.outcome<>'cancelled' AND n.cancel_requested_at IS NULL AND a.holder=` + actionsHolderSQL + `)`
+	actionsDispatchInvalid  = `(NOT (` + actionsConsentSQL + `) OR NOT EXISTS (SELECT 1 FROM nodes n JOIN runs r ON r.team=n.team AND r.id=n.run_id WHERE n.team=d.team AND n.run_id=d.run_id AND n.node_id=d.node_id AND n.cancel_requested_at IS NULL AND r.cancel_requested_at IS NULL AND r.status IN ('pending','running') AND (n.status='pending' AND COALESCE(n.queue_started_at,n.ready_at)=d.queue_started_at OR d.provider_run_id<>'' AND n.claimed_by=` + actionsHolderSQL + `)))`
+	actionsCancellationDue  = `state='cancelled' AND provider_run_id<>'' AND cancel_sent=0`
+)
 
 // PendingActionsCancellations invalidates receipts before asking the provider to cancel known runs.
 // A receipt stays live while its queue generation still waits or its own workflow holds the job. A job its own
