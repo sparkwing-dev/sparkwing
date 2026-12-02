@@ -1,0 +1,114 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"slices"
+
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
+	"github.com/sparkwing-dev/sparkwing/internal/capability"
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
+
+	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
+)
+
+// ReadReplayMembership lists the member job IDs of the accepted expansions on ref's generator ancestry, nearest
+// first, for a host that may read only its own node. In one snapshot it checks that authority holds the live direct
+// award for ref and that every listed member's persisted declaration hash equals its accepted declaration. It
+// returns no declarations or hashes, and a job outside any expansion has an empty membership.
+func (t *Tenant) ReadReplayMembership(ctx context.Context, authority capability.AuthorityRef, ref runspec.NodeRef) (_ runstate.ReplayMembership, err error) {
+	defer func() { err = snapshotReadError(ctx, err) }()
+	tx, err := t.s.beginSnapshotReadTx(ctx)
+	if err != nil {
+		return runstate.ReplayMembership{}, err
+	}
+	defer rollbackOrLog(tx) //nolint:contextcheck // Rollback uses the context captured by beginTx.
+	if err := t.replayAwardTx(ctx, tx, authority, ref); err != nil {
+		return runstate.ReplayMembership{}, err
+	}
+	expansions, _, err := readAcceptedExpansionsTx(ctx, tx, t.team, string(ref.RunID))
+	if err != nil {
+		return runstate.ReplayMembership{}, err
+	}
+	plans := make([]nodewire.PlanDoc, len(expansions))
+	parents := map[string]int{}
+	for i, expansion := range expansions {
+		if json.Unmarshal(expansion.Body, &plans[i]) != nil || plans[i].Jobs == nil {
+			return runstate.ReplayMembership{}, replayDrift("accepted expansion is malformed")
+		}
+		for _, job := range plans[i].Jobs {
+			if _, duplicate := parents[job.ID]; duplicate || job.ID == "" {
+				return runstate.ReplayMembership{}, replayDrift("accepted expansions have ambiguous job membership")
+			}
+			parents[job.ID] = i
+		}
+	}
+	var out runstate.ReplayMembership
+	visited := map[int]bool{}
+	for id := string(ref.NodeID); ; {
+		i, generated := parents[id]
+		if !generated {
+			return out, nil
+		}
+		if visited[i] {
+			return runstate.ReplayMembership{}, replayDrift("generator ancestry contains a cycle")
+		}
+		visited[i] = true
+		expansion := runstate.ReplayExpansion{Source: expansions[i].Source, SourceGeneration: expansions[i].SourceGeneration, BodyHash: expansions[i].BodyHash}
+		for _, job := range plans[i].Jobs {
+			accepted, err := runspec.CanonicalHash(job)
+			if err != nil {
+				return runstate.ReplayMembership{}, err
+			}
+			var persisted string
+			err = tx.QueryRowContext(ctx, `SELECT spec_hash FROM nodes WHERE team=? AND run_id=? AND node_id=?`, t.team, ref.RunID, job.ID).Scan(&persisted)
+			if errors.Is(err, sql.ErrNoRows) {
+				return runstate.ReplayMembership{}, replayDrift("accepted expansion member has no persisted job")
+			}
+			if err != nil {
+				return runstate.ReplayMembership{}, err
+			}
+			if persisted != string(accepted) {
+				return runstate.ReplayMembership{}, replayDrift("persisted job differs from its accepted declaration")
+			}
+			expansion.Members = append(expansion.Members, job.ID)
+		}
+		out.Expansions = append(out.Expansions, expansion)
+		id = string(expansions[i].Source.NodeID)
+	}
+}
+
+// safety: only the current holder of a live, direct, uncancelled award for exactly ref may read. An award issued
+// before its job started carries attempt zero and, as in authentication, holds the current attempt.
+func (t *Tenant) replayAwardTx(ctx context.Context, tx *storeTx, authority capability.AuthorityRef, ref runspec.NodeRef) error {
+	chain, err := teamAuthorityChainTx(ctx, tx, t.team, authority, true, sameTeam)
+	if err != nil {
+		return err
+	}
+	p := chain[0].principal
+	c, b := p.Capability, p.Capability.Binding
+	if c.Unit != capability.UnitNode || c.Delivery != capability.DeliveryDirect || c.Audience != capability.Controller || !slices.Contains(c.Grants, capability.DataRead) {
+		return bindingRefusal()
+	}
+	if err := checkRelationTx(ctx, tx, p, capability.BindOwnNode, capability.Target{RunID: string(ref.RunID), NodeID: string(ref.NodeID)}); err != nil {
+		return err
+	}
+	state, err := authenticationBindingTx(ctx, tx, c)
+	if err != nil {
+		return err
+	}
+	current := state.Current
+	if state.FinishedAt != nil || state.RunFinished || state.RunCancelled || !state.LeaseExpiresAt.After(tx.now(ctx)) ||
+		current.Holder == "" || current.Holder != b.Holder || b.Generation <= 0 || current.Generation != b.Generation || b.Attempt != 0 && current.Attempt != b.Attempt {
+		return bindingRefusal()
+	}
+	return nil
+}
+
+func replayDrift(message string) error {
+	return &apierr.Error{Code: hosterr.PlanDrift, Message: message}
+}
