@@ -214,6 +214,42 @@ func TestPostgresNarrowingCommittedDuringDiscoveryIsRefused(t *testing.T) {
 	}
 }
 
+// A writer keeps its verified authority across an authority-free write only because it still holds the rows every
+// narrowing must lock: the narrowing waits for the writer's commit, so neither resolution sees it, as on a re-read.
+func TestPostgresNarrowingWaitsForAWriterKeepingItsAuthority(t *testing.T) {
+	for _, tc := range narrowings() {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+			t.Cleanup(cancel)
+			f := newNarrowingFixture(t)
+			pids, release, writer := make(chan int, 1), make(chan struct{}), make(chan error, 1)
+			go func() {
+				writer <- f.st.HoldKeptAuthorityForTest(ctx, tc.ref(f), `UPDATE nodes SET last_heartbeat=last_heartbeat WHERE team='none'`, func(pid int) {
+					pids <- pid
+					<-release
+				})
+			}()
+			var pid int
+			select {
+			case pid = <-pids:
+			case err := <-writer:
+				t.Fatalf("writer did not resolve: %v", err)
+			}
+			b := &runBlocker{t: t, ctx: ctx, db: f.st.DB(), pid: pid, done: make(chan error, 1)}
+			b.start(func() error { return tc.narrow(ctx, f) })
+			b.waitBlocked(1)
+			close(release)
+			if err := <-writer; err != nil {
+				t.Fatalf("writer's resolution after its own write: %v", err)
+			}
+			if err := <-b.done; err != nil {
+				t.Fatalf("narrowing after the writer committed: %v", err)
+			}
+			requireAuthorityRefused(t, f.st.ResolveLockedAuthorityForTest(ctx, tc.ref(f)))
+		})
+	}
+}
+
 // A writer that resolved its authority holds the rows every narrowing must
 // lock, so the narrowing waits for the writer to commit.
 func TestPostgresNarrowingWaitsForResolvedWriter(t *testing.T) {

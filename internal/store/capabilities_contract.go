@@ -415,6 +415,7 @@ func verifyAuthorityNodeTx(ctx context.Context, tx *storeTx, node authorityNode)
 	}
 	if c.Subject.Kind == capability.SubjectAccount {
 		if !node.readsMembership() {
+			// safety: no lock covers this account row, so fencedAuthorityNode keeps this node only until the next write.
 			var account string
 			err := tx.QueryRowContext(ctx, "SELECT id FROM accounts WHERE id=?", c.Subject.ID).Scan(&account)
 			return node, err
@@ -455,7 +456,7 @@ func (node authorityNode) readsMembership() bool {
 }
 
 // perf: a locked resolution discovers, locks, then verifies once; the verified nodes serve later resolutions
-// in the same transaction until it writes.
+// in the same transaction until it writes a table verification reads or rolls back to a savepoint.
 func authorityChainTx(ctx context.Context, tx *storeTx, ref capability.AuthorityRef, lock bool, writes ...string) ([]authorityNode, error) {
 	// perf: read snapshots fix authority and time without acquiring locks to revalidate.
 	if lock && !tx.snapshotRead {
@@ -479,14 +480,20 @@ func readAuthorityChainTx(ctx context.Context, tx *storeTx, ref capability.Autho
 func lockedAuthorityChainTx(ctx context.Context, tx *storeTx, ref capability.AuthorityRef, writes []string) ([]authorityNode, error) {
 	// safety: discovery validates the whole chain before locking, so ended authority or lost membership is
 	// refused without taking a team row; its reads never stand in for the locked verification.
-	discovered, chain, _, err := verifyAuthorityChainTx(ctx, tx, ref, nil)
+	discovered, chain, fresh, err := verifyAuthorityChainTx(ctx, tx, ref, nil)
 	if err != nil {
 		return nil, err
+	}
+	set := authorityChainLocks(tx, lockSet{}, discovered, writes).normalized()
+	// safety: discovery acquires no lock, so when this transaction already held every row of the set in at least
+	// the mode it needs, discovery read those rows under their locks and is itself the locked verification.
+	if heldAuthorityLocks(tx, set) {
+		tx.rememberAuthority(fresh)
+		return finishAuthorityChainTx(ctx, tx, chain)
 	}
 	if _, err := finishAuthorityChainTx(ctx, tx, chain); err != nil {
 		return nil, err
 	}
-	set := authorityChainLocks(tx, lockSet{}, discovered, writes).normalized()
 	if err := acquireLockRows(ctx, tx, set); err != nil {
 		return nil, err
 	}

@@ -218,6 +218,19 @@ func acquireLockRows(ctx context.Context, tx *storeTx, set lockSet) error {
 	return nil
 }
 
+// safety: a row skipped at acquisition, such as one this transaction inserted, is not held, so it never counts.
+func heldAuthorityLocks(tx *storeTx, set lockSet) bool {
+	if set.err != nil || len(set.rows) == 0 {
+		return false
+	}
+	for _, row := range set.rows {
+		if !slices.ContainsFunc(tx.authorityLocks, func(held rowLock) bool { return held.sameRow(row) && (held.write || !row.write) }) {
+			return false
+		}
+	}
+	return true
+}
+
 // Financial writers lock the complete team set before any ledger. Existing weaker
 // locks cannot be upgraded, and no new team may be discovered after a ledger is held.
 func lockFinancialTeamsTx(ctx context.Context, tx *storeTx, teams ...Team) error {

@@ -420,7 +420,7 @@ func (t *storeTx) noteReturningWrite(q string) {
 	if !containsFold(q, "returning") {
 		return
 	}
-	t.forgetAuthority()
+	t.forgetAuthorityAfter(q)
 	if t.store.commits.tracking.Load() {
 		t.wrote = true
 	}
@@ -470,7 +470,7 @@ func (t *storeTx) execContext(ctx context.Context, q string, args ...any) (sql.R
 		return nil, err
 	}
 	t.wrote = true
-	t.forgetAuthority()
+	t.forgetAuthorityAfter(q)
 	return t.tx.ExecContext(ctx, rewritePh(t.dialect, q), args...)
 }
 

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"fmt"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -106,4 +107,30 @@ func (c *queryHookConn) Ping(ctx context.Context) error {
 
 func (c *queryHookConn) ResetSession(ctx context.Context) error {
 	return c.Conn.(driver.SessionResetter).ResetSession(ctx)
+}
+
+// AuthorityFreeTablesForTest lists the tables a transaction may write while keeping verified authority.
+func AuthorityFreeTablesForTest() []string { return slices.Clone(authorityFreeTables) }
+
+// AuthorityInputTablesForTest lists the tables an authority verification reads.
+func AuthorityInputTablesForTest() []string { return slices.Clone(authorityInputTables) }
+
+// HoldKeptAuthorityForTest resolves ref with its ancestry locks, makes the authority-free write, calls held with
+// the transaction's backend pid, then resolves ref again in the same transaction before committing.
+func (s *Store) HoldKeptAuthorityForTest(ctx context.Context, ref capability.AuthorityRef, write string, held func(pid int)) error {
+	return s.inTxOnce(ctx, func(tx *storeTx) error {
+		if _, err := tx.ResolveAuthority(ctx, ref); err != nil {
+			return err
+		}
+		if _, err := tx.execContext(ctx, write); err != nil {
+			return err
+		}
+		var pid int
+		if err := tx.QueryRowContext(ctx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+			return err
+		}
+		held(pid)
+		_, err := tx.ResolveAuthority(ctx, ref)
+		return err
+	})
 }

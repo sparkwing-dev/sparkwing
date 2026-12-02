@@ -236,9 +236,9 @@ func TestPlanAdmissionUsesTheLatestLiveLease(t *testing.T) {
 		ownerTTL, jobTTL, wantTTL time.Duration
 		wantStatements            int
 	}{
-		{name: "owner covers request", ownerTTL: time.Hour, wantTTL: limits.DefaultLease, wantStatements: 33},
-		{name: "owner bounds request", ownerTTL: time.Minute, wantTTL: time.Minute, wantStatements: 34},
-		{name: "job extends bound", ownerTTL: time.Minute, jobTTL: 2 * time.Minute, wantTTL: 2 * time.Minute, wantStatements: 34},
+		{name: "owner covers request", ownerTTL: time.Hour, wantTTL: limits.DefaultLease, wantStatements: 29},
+		{name: "owner bounds request", ownerTTL: time.Minute, wantTTL: time.Minute, wantStatements: 30},
+		{name: "job extends bound", ownerTTL: time.Minute, jobTTL: 2 * time.Minute, wantTTL: 2 * time.Minute, wantStatements: 30},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()

@@ -31,6 +31,7 @@ type StatementTrace struct {
 	clockReads          int64
 	wideRunReads        int64
 	bearerPrefixReads   int64
+	authorityReads      int64
 	quotaExpirySweeps   int64
 	splitAdmissionReads int64
 	rowsWritten         int64
@@ -46,6 +47,7 @@ type StatementTraceTotals struct {
 	ClockReads                            int64
 	WideRunReads                          int64
 	BearerPrefixReads                     int64
+	AuthorityReads                        int64
 	QuotaExpirySweeps                     int64
 	SplitAdmissionReads                   int64
 	Held, Longest                         time.Duration
@@ -58,12 +60,12 @@ func (t *StatementTrace) Take() StatementTraceTotals {
 	defer t.mu.Unlock()
 	totals := StatementTraceTotals{
 		Statements: t.statements, RowsWritten: t.rowsWritten, Transactions: t.transactions,
-		ClockReads: t.clockReads, WideRunReads: t.wideRunReads, BearerPrefixReads: t.bearerPrefixReads,
+		ClockReads: t.clockReads, WideRunReads: t.wideRunReads, BearerPrefixReads: t.bearerPrefixReads, AuthorityReads: t.authorityReads,
 		QuotaExpirySweeps: t.quotaExpirySweeps, SplitAdmissionReads: t.splitAdmissionReads,
 		Held: t.held, Longest: t.longest, PeakLiveHeap: t.peakLive,
 	}
 	t.statements, t.rowsWritten, t.transactions, t.held, t.longest, t.peakLive = 0, 0, 0, 0, 0, 0
-	t.clockReads, t.wideRunReads, t.bearerPrefixReads = 0, 0, 0
+	t.clockReads, t.wideRunReads, t.bearerPrefixReads, t.authorityReads = 0, 0, 0, 0
 	t.quotaExpirySweeps, t.splitAdmissionReads = 0, 0
 	return totals
 }
@@ -83,6 +85,9 @@ func (t *StatementTrace) statement(query string) {
 	}
 	if strings.Contains(query, "manifest_record") && strings.Contains(query, "FROM nodes WHERE team=") && strings.Contains(query, "ORDER BY seq,node_id") {
 		t.wideRunReads++
+	}
+	if strings.HasPrefix(query, "SELECT "+capabilityRecordColumns+" FROM capabilities") {
+		t.authorityReads++
 	}
 	if strings.HasPrefix(query, "SELECT prefix FROM capabilities WHERE digest=") {
 		t.bearerPrefixReads++

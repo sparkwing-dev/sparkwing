@@ -86,9 +86,9 @@ func tracePlanAcceptance(t *testing.T, s *store.Store, trace *store.StatementTra
 	return tenant, request.RunID
 }
 
-func TestPostgresJobLifecycleClockRoundTrips(t *testing.T) {
-	storetest.PostgresURL(t)
-	trace := &store.StatementTrace{}
+// perf: step runs after each request of one hosted job so a caller can take that request's statement counts.
+func traceJobLifecycle(t *testing.T, trace *store.StatementTrace, renewals int, step func(string)) {
+	t.Helper()
 	s := tracedPlanStore(t, "controller", trace)
 	tenant, runID := tracePlanAcceptance(t, s, trace, 1)
 	trace.Take()
@@ -111,10 +111,12 @@ func TestPostgresJobLifecycleClockRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	step("claim")
 	issued, err := s.AsOperator().ExchangeCapability(ctx, capability.ExchangeSpec{BootstrapPrefix: claim.Award.CapabilityPrefix})
 	if err != nil {
 		t.Fatal(err)
 	}
+	step("exchange")
 	prefix := issued.Capability.Prefix
 	lookup := capability.CredentialLookup{Class: capability.CredentialBearer, Audience: capability.Controller, Digest: issued.Capability.Digest}
 	auth, err := s.AsOperator().ReadAuthentication(ctx, lookup, capability.RequestEvidence{})
@@ -129,18 +131,38 @@ func TestPostgresJobLifecycleClockRoundTrips(t *testing.T) {
 	if admitted, err := tenant.MayStart(ctx, binding, actor); err != nil || admitted.Kind != runstate.AcquireGranted {
 		t.Fatalf("admit job: %+v, %v", admitted, err)
 	}
+	step("capacity")
 	started, err := tenant.TransitionNode(ctx, store.StartNode{Ref: ref, Actor: actor, SourceAttempt: new(runspec.AttemptOrdinal(0))})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AsOperator().RenewUnit(ctx, prefix, true); err != nil {
-		t.Fatal(err)
+	step("start")
+	for range renewals {
+		if _, err := s.AsOperator().RenewUnit(ctx, prefix, true); err != nil {
+			t.Fatal(err)
+		}
+		step("renewal")
 	}
 	if _, err := tenant.TransitionNode(ctx, store.ReportNode{Ref: ref, Actor: actor, SourceAttempt: &started.Attempt, Outcome: runstate.NodeSuccess, Result: &runstate.NodeResult{Outcome: runstate.NodeSuccess}}); err != nil {
 		t.Fatal(err)
 	}
+	step("completion")
 	trace.Enabled.Store(false)
-	totals := trace.Take()
+}
+
+func TestPostgresJobLifecycleClockRoundTrips(t *testing.T) {
+	storetest.PostgresURL(t)
+	trace := &store.StatementTrace{}
+	var totals store.StatementTraceTotals
+	traceJobLifecycle(t, trace, 1, func(string) {
+		step := trace.Take()
+		totals.Statements += step.Statements
+		totals.ClockReads += step.ClockReads
+		totals.WideRunReads += step.WideRunReads
+		totals.BearerPrefixReads += step.BearerPrefixReads
+		totals.QuotaExpirySweeps += step.QuotaExpirySweeps
+		totals.SplitAdmissionReads += step.SplitAdmissionReads
+	})
 	t.Logf("%d standalone clock reads in %d statements", totals.ClockReads, totals.Statements)
 	if totals.ClockReads > 200 {
 		t.Fatalf("job lifecycle exceeded the budget of 200 standalone clock reads")
@@ -154,6 +176,23 @@ func TestPostgresJobLifecycleClockRoundTrips(t *testing.T) {
 	if totals.QuotaExpirySweeps != 0 || totals.SplitAdmissionReads != 0 {
 		t.Fatalf("job lifecycle issued %d empty quota sweeps and %d split reservation reads", totals.QuotaExpirySweeps, totals.SplitAdmissionReads)
 	}
+}
+
+// A write transaction verifies each credential chain under its locks once and keeps it across writes that cannot
+// change authority, so each request reads the job and launcher credentials a fixed number of times.
+func TestPostgresJobLifecycleReusesLockedAuthority(t *testing.T) {
+	storetest.PostgresURL(t)
+	trace := &store.StatementTrace{}
+	want := map[string]struct{ authority, clocks int64 }{
+		"claim": {11, 51}, "exchange": {11, 6}, "capacity": {6, 18}, "start": {4, 30}, "renewal": {7, 17}, "completion": {4, 41},
+	}
+	traceJobLifecycle(t, trace, 2, func(request string) {
+		got := trace.Take()
+		t.Logf("%s: %d statements, %d credential reads, %d clock reads", request, got.Statements, got.AuthorityReads, got.ClockReads)
+		if w := want[request]; got.AuthorityReads != w.authority || got.ClockReads > w.clocks {
+			t.Errorf("%s read credentials %d times and the clock %d times, want %d and at most %d", request, got.AuthorityReads, got.ClockReads, w.authority, w.clocks)
+		}
+	})
 }
 
 func planOfLeaves(jobs int) []nodewire.JobSpec {

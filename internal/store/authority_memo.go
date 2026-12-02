@@ -1,7 +1,10 @@
 package store
 
 import (
+	"maps"
+	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 )
@@ -26,6 +29,9 @@ func newAuthorityMemoKey(ref capability.AuthorityRef, sessionChild []authorityNo
 // checks run again on every use.
 type verifiedAuthority struct {
 	raw, verified authorityNode
+	// safety: set only when every row the verification read stays locked or immutable until commit; a teamless
+	// account session also reads its unlocked account row, so it is forgotten on any write as before.
+	fenced bool
 }
 
 type rememberedAuthority struct {
@@ -41,14 +47,58 @@ func (t *storeTx) rememberAuthority(reads []rememberedAuthority) {
 		t.verifiedAuthority = map[authorityMemoKey]verifiedAuthority{}
 	}
 	for _, read := range reads {
-		t.verifiedAuthority[read.key] = verifiedAuthority{raw: cloneAuthorityNode(read.entry.raw), verified: cloneAuthorityNode(read.entry.verified)}
+		t.verifiedAuthority[read.key] = verifiedAuthority{raw: cloneAuthorityNode(read.entry.raw), verified: cloneAuthorityNode(read.entry.verified), fenced: fencedAuthorityNode(read.entry.raw)}
 	}
 }
 
-// safety: any write, savepoint or savepoint rollback by this transaction may change ancestry rows or
-// release row locks taken after a savepoint, so every remembered node is read again afterwards.
+// safety: a node's capability or session, membership and team rows stay locked until commit and a session's
+// membership epoch is insert-only; only a teamless account session also reads an account row no lock covers.
+func fencedAuthorityNode(node authorityNode) bool {
+	return node.principal.Capability.Subject.Kind != capability.SubjectAccount || node.readsMembership()
+}
+
+// safety: a savepoint rollback releases row locks taken after the savepoint, and a write this classifier does
+// not recognize may change ancestry rows, so every remembered node is read again afterwards.
 func (t *storeTx) forgetAuthority() {
 	t.verifiedAuthority = nil
+}
+
+// safety: nodes kept across an authority-free write stay locked by this transaction until it commits.
+func (t *storeTx) forgetAuthorityAfter(q string) {
+	if !keepsAuthority(q) {
+		t.forgetAuthority()
+		return
+	}
+	maps.DeleteFunc(t.verifiedAuthority, func(_ authorityMemoKey, entry verifiedAuthority) bool { return !entry.fenced })
+}
+
+// safety: no verification reads these tables and no foreign-key action or trigger reaches an authority row from
+// them (TestAuthorityFreeWritesReachNoAuthorityTable); any other table, a new one included, counts as authority.
+var authorityFreeTables = []string{
+	"admission_work", "audit_events", "billable_intervals", "billing_awards", "blob_records", "claim_awards",
+	"claim_contexts", "cloud_job_capacity", "concurrency_entries", "concurrency_holders", "concurrency_waiters",
+	"credit_charges", "credit_grants", "events", "local_run_secrets", "log_streams", "node_attempts", "node_steps",
+	"nodes", "pipeline_success_pins", "quota_admission", "run_effects", "run_event_counters",
+	"storage_month_usage", "storage_run_usage", "team_first_success",
+}
+
+var (
+	authorityFreeWrite     = regexp.MustCompile(`^(?i:INSERT INTO|UPDATE|DELETE FROM)\s+([a-z_][a-z0-9_]*)[\s(]`)
+	authorityFreeStatement = regexp.MustCompile(`^(?:SELECT pg_advisory_xact_lock\(hashtext\(\?\)\)|SAVEPOINT [a-z_][a-z0-9_]*|RELEASE SAVEPOINT [a-z_][a-z0-9_]*)$`)
+)
+
+// safety: only one statement writing an authority-free table, an advisory lock or a savepoint opened or released
+// keeps authority; WITH, several statements, quoted or qualified names and savepoint rollback all forget it.
+func keepsAuthority(q string) bool {
+	q = strings.TrimSpace(q)
+	if strings.Contains(q, ";") {
+		return false
+	}
+	if authorityFreeStatement.MatchString(q) {
+		return true
+	}
+	match := authorityFreeWrite.FindStringSubmatch(q)
+	return match != nil && slices.Contains(authorityFreeTables, match[1])
 }
 
 // safety: callers own the nodes they receive, so no edit can reach a remembered verification.
