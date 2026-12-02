@@ -129,7 +129,10 @@ browser dashboard. Commands that run or change work start it on demand.
 Commands that only read, such as `runs list`, `runs status`, `queue list` and
 `doctor`, never start it: with no controller running for the resolved home,
 they name that home and exit nonzero, and `doctor` reports
-`local_controller_stopped`. Ordinary foreground runs without
+`local_controller_stopped`. `sparkwing daemon start` starts the controller for
+the resolved home and prints that home and whether `SPARKWING_HOME` or the
+default selected it; it does nothing when a controller already answers.
+Ordinary foreground runs without
 publication and detached submissions enter its queue. The local runner owns
 their SDK processes and output pipes. The CLI submits and observes through the
 controller API.

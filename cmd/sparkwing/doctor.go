@@ -254,7 +254,7 @@ func sweepDoctorSessions(ctx context.Context, services dashboardServices, dryRun
 	}
 	// safety: diagnosing a home must not leave a controller running in it.
 	if !status.Running {
-		return []localhostwire.LocalDoctorFinding{{Code: "local_controller_stopped", Message: "no local controller is running for " + describeLocalHome(services.options.Home) + ", so session checks were skipped", Hint: startLocalControllerHint + ", then run doctor again"}}, nil
+		return []localhostwire.LocalDoctorFinding{{Code: "local_controller_stopped", Message: "no local controller is running for " + describeLocalHome(services.options.Home) + ", so session checks were skipped", Hint: startLocalControllerHint() + ", then run doctor again"}}, nil
 	}
 	socket, err := wingd.APISocketPath(services.options.Home)
 	if err != nil {

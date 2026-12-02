@@ -282,7 +282,7 @@ func runCLITestMain(m *testing.M) int {
 			}
 			main()
 			return 0
-		case "wingd", "pipeline", "run", "runs", "runners", "overflow", "__tick", "__complete":
+		case "wingd", "pipeline", "run", "runs", "runners", "overflow", "daemon", "__tick", "__complete":
 			main()
 			return 0
 		case "__test-runner":
@@ -306,7 +306,7 @@ func runCLITestMain(m *testing.M) int {
 }
 
 func TestDetachedHostEntrypointDoesNotRunPipelineFixtures(t *testing.T) {
-	for _, args := range [][]string{{"wingd", "run"}, {"pipeline", "show"}, {"run"}, {"runs"}, {"runners"}, {"overflow"}, {"__sdk-install"}, {"__tick"}, {"__complete"}} {
+	for _, args := range [][]string{{"wingd", "run"}, {"pipeline", "show"}, {"run"}, {"runs"}, {"runners"}, {"overflow"}, {"daemon"}, {"__sdk-install"}, {"__tick"}, {"__complete"}} {
 		t.Run(strings.Join(args, "_"), func(t *testing.T) {
 			cmd := exec.CommandContext(t.Context(), os.Args[0], append(args, "--help")...)
 			cmd.Env = append(os.Environ(), "SPARKWING_TEST_DAEMON_ENTRYPOINT=1")

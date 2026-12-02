@@ -16,6 +16,7 @@ Inspect and manage the local controller that coordinates runs on this machine.
 - `install` -- Install the local controller as a login service
 - `profile` -- Capture a runtime profile of the local controller
 - `restart` -- Restart an answering local controller
+- `start` -- Start the local controller
 - `status` -- Report local controller status
 - `uninstall` -- Remove the controller login service
 - `stop` -- Stop the local controller
@@ -146,6 +147,30 @@ The local runner and the jobs it holds keep running through the restart; the rep
 ```sh
 # Restart the local controller
 sparkwing daemon restart
+```
+
+## `sparkwing daemon start`
+
+Start the local controller
+
+Start the local controller for this home, or confirm that one is already running.
+
+Starts the local controller, its dashboard and its local runner for the home this environment resolves, through the same startup that runs use. Prints that home and whether SPARKWING_HOME or the default selected it. Does nothing when a controller already answers.
+
+### Flags
+
+| Flag | Description |
+|---|---|
+| `-o, --output FORMAT` | Pretty on a terminal; JSON when piped; explicit format wins. Values: pretty, json, plain. |
+| `-C, --checkout PATH` | Resolve the project from this local checkout path. |
+| `-h, --help` | Show command help without executing. |
+| `--help-all` | Include uncommon flags in command help. |
+
+### Examples
+
+```sh
+# Start the local controller for this home
+sparkwing daemon start
 ```
 
 ## `sparkwing daemon status`

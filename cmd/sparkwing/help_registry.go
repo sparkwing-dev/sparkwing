@@ -516,6 +516,7 @@ var commandSynopses = map[string]string{
 	"sparkwing daemon install":                      "Install the local controller as a login service",
 	"sparkwing daemon profile":                      "Capture a runtime profile of the local controller",
 	"sparkwing daemon restart":                      "Restart an answering local controller",
+	"sparkwing daemon start":                        "Start the local controller",
 	"sparkwing daemon status":                       "Report local controller status",
 	"sparkwing daemon stop":                         "Stop the local controller",
 	"sparkwing daemon uninstall":                    "Remove the controller login service",
@@ -785,6 +786,7 @@ var commandIntros = map[string]string{
 	"sparkwing daemon install":                      "Install the local controller as a login service on Linux or macOS.",
 	"sparkwing daemon profile":                      "Capture a CPU, memory, goroutine or contention profile of the running local controller and save it to a private file.",
 	"sparkwing daemon restart":                      "Restart the local controller while its runner and held jobs keep running.",
+	"sparkwing daemon start":                        "Start the local controller for this home, or confirm that one is already running.",
 	"sparkwing daemon status":                       "Show whether the local controller is running, stopping or stopped.",
 	"sparkwing daemon stop":                         "Stop the local controller, dashboard and runner after held work drains. A stop that exceeds its wait continues draining in the background.",
 	"sparkwing daemon uninstall":                    "Remove the local controller's login service registration.",
@@ -976,6 +978,9 @@ var commandExamples = map[string][]Example{
 	},
 	"sparkwing dashboard open": {
 		{"Print a sign-in link for the local dashboard", "sparkwing dashboard open"},
+	},
+	"sparkwing daemon start": {
+		{"Start the local controller for this home", "sparkwing daemon start"},
 	},
 	"sparkwing daemon stop": {
 		{"Stop the local controller, dashboard and runner", "sparkwing daemon stop"},

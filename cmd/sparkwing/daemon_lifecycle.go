@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/signal"
@@ -13,6 +14,8 @@ import (
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
+	"github.com/sparkwing-dev/sparkwing/internal/opsview"
+	"github.com/sparkwing-dev/sparkwing/internal/paths"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 	"github.com/sparkwing-dev/sparkwing/pkg/color"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
@@ -27,6 +30,9 @@ type daemonLifecycleResult struct {
 	dashboardResult
 	Restarted       bool   `json:"restarted"`
 	Stopped         bool   `json:"stopped"`
+	Started         bool   `json:"started,omitempty"`
+	Home            string `json:"home,omitempty"`
+	HomeSource      string `json:"home_source,omitempty"`
 	PreviousVersion string `json:"previous_version,omitempty"`
 }
 
@@ -48,7 +54,7 @@ func runDaemonLifecycleCommandOn(ctx context.Context, inv clisurface.Invocation,
 	timeout := 2 * time.Second
 	switch inv.Command.Path {
 	case "sparkwing daemon status":
-	case "sparkwing daemon restart":
+	case "sparkwing daemon start", "sparkwing daemon restart":
 		timeout = daemonRestartTimeout
 	case "sparkwing daemon stop":
 		timeout = daemonStopTimeout
@@ -59,7 +65,7 @@ func runDaemonLifecycleCommandOn(ctx context.Context, inv clisurface.Invocation,
 		// safety: installation waits for its successor under the client's own startup budget.
 		timeout = 0
 	default:
-		return &clisurface.UsageError{Path: inv.Command.Path, Message: "expected status, restart, stop, install or uninstall"}
+		return &clisurface.UsageError{Path: inv.Command.Path, Message: "expected status, start, restart, stop, install or uninstall"}
 	}
 	if timeout > 0 {
 		var cancel context.CancelFunc
@@ -101,6 +107,11 @@ func runDaemonLifecycleCommandOn(ctx context.Context, inv clisurface.Invocation,
 	if format == "json" {
 		return json.NewEncoder(out).Encode(result)
 	}
+	if result.Home != "" && format != "plain" {
+		if _, err := fmt.Fprintf(out, "home: %s (%s)\n", opsview.DisplayText(result.Home), result.HomeSource); err != nil {
+			return err
+		}
+	}
 	return renderDashboard(out, result.dashboardResult, format)
 }
 
@@ -131,6 +142,9 @@ func executeDaemonLifecycle(ctx context.Context, inv clisurface.Invocation, serv
 	}
 	if err := ctx.Err(); err != nil {
 		return result, err
+	}
+	if action == "start" {
+		return startDaemon(ctx, services, result, status)
 	}
 	if action == "status" || !status.Running && action != "stop" || action == "restart" && status.Installed && !inv.Bool("force") && status.Version == services.options.Version {
 		return result, nil
@@ -169,6 +183,22 @@ func executeDaemonLifecycle(ctx context.Context, inv clisurface.Invocation, serv
 	result.dashboardResult = localStatusResult("controller", action, stopped)
 	result.PreviousVersion = status.Version
 	result.Restarted, result.Stopped = action == "restart", action == "stop"
+	return result, nil
+}
+
+func startDaemon(ctx context.Context, services dashboardServices, result daemonLifecycleResult, status wingd.LocalStatus) (daemonLifecycleResult, error) {
+	result.Home, result.HomeSource = services.options.Home, paths.HomeSource()
+	if status.Running {
+		return result, nil
+	}
+	started, err := ensureLocalController(ctx, services.options.Home, func(context.Context) (dashboardServices, error) {
+		return services, nil
+	})
+	if err != nil {
+		return result, err
+	}
+	result.dashboardResult = localStatusResult("controller", "start", started)
+	result.Started = true
 	return result, nil
 }
 

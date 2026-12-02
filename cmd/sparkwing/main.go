@@ -454,7 +454,7 @@ func runSparkwing(args []string) (result error) {
 		return runLocalRunnerCommand(inv)
 	case "sparkwing wingd run":
 		return runWingdRun(inv)
-	case "sparkwing daemon status":
+	case "sparkwing daemon status", "sparkwing daemon start":
 		return runDaemonLifecycle(inv)
 	case "sparkwing daemon restart":
 		return runDaemonLifecycle(inv)

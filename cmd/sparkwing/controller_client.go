@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
+	"runtime"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
@@ -74,6 +75,7 @@ var startsLocalController = map[string]bool{
 	"sparkwing daemon install":                      true,
 	"sparkwing daemon profile":                      false,
 	"sparkwing daemon restart":                      true,
+	"sparkwing daemon start":                        true,
 	"sparkwing daemon status":                       false,
 	"sparkwing daemon stop":                         false,
 	"sparkwing daemon uninstall":                    false,
@@ -254,7 +256,12 @@ func runningControllerOptions(ctx context.Context, profileName string) (client.E
 	return localControllerOptions(ctx, home, wingdclient.AwaitLocalController, nil)
 }
 
-const startLocalControllerHint = "read-only commands do not start one; sparkwing run or sparkwing dashboard open starts it"
+func startLocalControllerHint() string {
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+		return "run sparkwing daemon start, or sparkwing daemon install to keep one running as a login service"
+	}
+	return "run sparkwing daemon start"
+}
 
 type noLocalControllerError struct{ refusal *apierr.Error }
 
@@ -263,7 +270,7 @@ func (e noLocalControllerError) Error() string { return e.refusal.Error() }
 func (e noLocalControllerError) Unwrap() error { return e.refusal }
 
 func noLocalController(home string) error {
-	return noLocalControllerError{&apierr.Error{Code: hosterr.Unavailable, Message: "no local controller is running for " + describeLocalHome(home), Hint: startLocalControllerHint}}
+	return noLocalControllerError{&apierr.Error{Code: hosterr.Unavailable, Message: "no local controller is running for " + describeLocalHome(home), Hint: startLocalControllerHint()}}
 }
 
 func describeLocalHome(home string) string {

@@ -134,7 +134,7 @@ func TestLocalControllerOptionsWithoutStarterNamesTheStoppedHome(t *testing.T) {
 	} {
 		_, _, err := localControllerOptions(t.Context(), home, query, nil)
 		var failure *apierr.Error
-		if !errors.As(err, &failure) || failure.Code != hosterr.Unavailable || !strings.Contains(failure.Message, home) || !strings.Contains(failure.Hint, "dashboard open") {
+		if !errors.As(err, &failure) || failure.Code != hosterr.Unavailable || !strings.Contains(failure.Message, home) || !strings.Contains(failure.Hint, "sparkwing daemon start") {
 			t.Fatalf("stopped home: %v", err)
 		}
 	}
