@@ -28,8 +28,8 @@ func resolveEngineController(ctx context.Context, profileName string) (controlle
 	return c, closeTransport, nil
 }
 
-func resolveRunReader(ctx context.Context, profileName string) (controllerwire.RunReader, func(), error) {
-	options, closeTransport, err := controllerOptions(ctx, profileName)
+func resolveRunReader(ctx context.Context, profileName string, connect controllerConnector) (controllerwire.RunReader, func(), error) {
+	options, closeTransport, err := connect(ctx, profileName)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -39,6 +39,62 @@ func resolveRunReader(ctx context.Context, profileName string) (controllerwire.R
 		return nil, nil, err
 	}
 	return c, closeTransport, nil
+}
+
+type controllerConnector func(ctx context.Context, profileName string) (client.EngineOptions, func(), error)
+
+// safety: these commands only read, so they never start a controller; one started here would linger in whatever
+// home the caller resolved, and controllers in different homes do not share CPU admission.
+var readOnlyCommands = map[string]bool{
+	"sparkwing debug show":            true,
+	"sparkwing operator tokens list":  true,
+	"sparkwing pools list":            true,
+	"sparkwing queue list":            true,
+	"sparkwing repos list":            true,
+	"sparkwing repos show":            true,
+	"sparkwing runners list":          true,
+	"sparkwing runs annotations list": true,
+	"sparkwing runs approvals list":   true,
+	"sparkwing runs artifacts":        true,
+	"sparkwing runs grep":             true,
+	"sparkwing runs list":             true,
+	"sparkwing runs logs":             true,
+	"sparkwing runs stats":            true,
+	"sparkwing runs status":           true,
+	"sparkwing runs timing":           true,
+	"sparkwing schedules list":        true,
+	"sparkwing schedules show":        true,
+	"sparkwing secrets list":          true,
+	"sparkwing secrets show":          true,
+	"sparkwing subscriptions list":    true,
+	"sparkwing subscriptions show":    true,
+	"sparkwing tokens list":           true,
+}
+
+func connectorFor(path string) controllerConnector {
+	if readOnlyCommands[path] {
+		return runningControllerOptions
+	}
+	return controllerOptions
+}
+
+func runningControllerOptions(ctx context.Context, profileName string) (client.EngineOptions, func(), error) {
+	if profileName != "" {
+		return controllerOptions(ctx, profileName)
+	}
+	home, err := wingd.HomeDir("")
+	if err != nil {
+		return client.EngineOptions{}, nil, err
+	}
+	return localControllerOptions(ctx, home, wingdclient.QueryLocalController, nil)
+}
+
+func noLocalController(home string) error {
+	return &apierr.Error{
+		Code:    hosterr.Unavailable,
+		Message: "no local controller is running for home " + home,
+		Hint:    "read commands do not start one; sparkwing dashboard open or sparkwing run starts it. If you expected another home, check SPARKWING_HOME",
+	}
 }
 
 func controllerOptions(ctx context.Context, profileName string) (client.EngineOptions, func(), error) {
@@ -89,6 +145,10 @@ func localControllerOptions(ctx context.Context, home string, query func(context
 		return client.EngineOptions{}, nil, err
 	}
 	if err != nil || !status.Running {
+		// safety: a nil resolve marks a read-only caller, which must not start a controller.
+		if resolve == nil {
+			return client.EngineOptions{}, nil, noLocalController(home)
+		}
 		status, err = ensureLocalController(ctx, home, resolve)
 		if err != nil {
 			return client.EngineOptions{}, nil, err

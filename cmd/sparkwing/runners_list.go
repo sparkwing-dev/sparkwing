@@ -24,7 +24,7 @@ func runRunnersList(ctx context.Context, inv clisurface.Invocation) error {
 	if inv.Help() {
 		return writeCommandHelp(surfaceHelp(inv.Command), os.Stdout, inv.Output(color.IsInteractiveStdout()))
 	}
-	options, closeTransport, err := controllerOptions(ctx, inv.Value("profile"))
+	options, closeTransport, err := connectorFor(inv.Command.Path)(ctx, inv.Value("profile"))
 	if err != nil {
 		return err
 	}

@@ -166,7 +166,7 @@ func runRunsTiming(ctx context.Context, inv clisurface.Invocation) error {
 	if _, err := parseRunsTiming(inv); err != nil {
 		return err
 	}
-	options, closeTransport, err := controllerOptions(ctx, inv.Value("profile"))
+	options, closeTransport, err := connectorFor(inv.Command.Path)(ctx, inv.Value("profile"))
 	if err != nil {
 		return observationError(err)
 	}

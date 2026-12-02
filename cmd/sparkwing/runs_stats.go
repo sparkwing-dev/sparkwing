@@ -73,7 +73,7 @@ func runJobsStats(ctx context.Context, inv clisurface.Invocation) error {
 	if err != nil {
 		return err
 	}
-	options, closeTransport, err := controllerOptions(ctx, inv.Value("profile"))
+	options, closeTransport, err := connectorFor(inv.Command.Path)(ctx, inv.Value("profile"))
 	if err != nil {
 		return err
 	}

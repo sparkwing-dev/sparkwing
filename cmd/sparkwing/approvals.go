@@ -20,8 +20,8 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
-func resolveRunReview(ctx context.Context, profile string) (controllerwire.RunReview, func(), error) {
-	options, closeTransport, err := controllerOptions(ctx, profile)
+func resolveRunReview(ctx context.Context, profile string, connect controllerConnector) (controllerwire.RunReview, func(), error) {
+	options, closeTransport, err := connect(ctx, profile)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -29,7 +29,9 @@ type queueDependencies struct {
 
 func runQueue(inv clisurface.Invocation) error {
 	return runQueueCommand(context.Background(), inv, os.Stdout, queueDependencies{
-		connect:    resolveQueueManager,
+		connect: func(ctx context.Context, profile string) (controllerwire.QueueManager, func(), error) {
+			return resolveQueueManager(ctx, profile, connectorFor(inv.Command.Path))
+		},
 		resolveRun: resolveQueueRun,
 		priority: func(ctx context.Context, run string, priority int, mode string) (queuePriorityResult, error) {
 			return applyQueuePriority(ctx, "", run, priority, mode)
@@ -37,8 +39,8 @@ func runQueue(inv clisurface.Invocation) error {
 	})
 }
 
-func resolveQueueManager(ctx context.Context, profile string) (controllerwire.QueueManager, func(), error) {
-	options, closeTransport, err := controllerOptions(ctx, profile)
+func resolveQueueManager(ctx context.Context, profile string, connect controllerConnector) (controllerwire.QueueManager, func(), error) {
+	options, closeTransport, err := connect(ctx, profile)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -112,7 +114,7 @@ func runQueueCommand(ctx context.Context, inv clisurface.Invocation, out io.Writ
 }
 
 func resolveQueueRun(ctx context.Context, selector string) (string, error) {
-	reader, closeTransport, err := resolveRunReader(ctx, "")
+	reader, closeTransport, err := resolveRunReader(ctx, "", controllerOptions)
 	if err != nil {
 		return "", err
 	}

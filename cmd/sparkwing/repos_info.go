@@ -66,7 +66,7 @@ func runReposShow(inv clisurface.Invocation) error {
 	}
 
 	latest, _ := fetchLatestSDK()
-	fleet, err := buildFleet(latest)
+	fleet, err := buildFleet(latest, connectorFor(inv.Command.Path))
 	if err != nil {
 		return err
 	}
@@ -76,7 +76,7 @@ func runReposShow(inv clisurface.Invocation) error {
 	}
 
 	ctx := context.Background()
-	reader, closeTransport, err := resolveRunReader(ctx, "")
+	reader, closeTransport, err := resolveRunReader(ctx, "", connectorFor(inv.Command.Path))
 	if err != nil {
 		return err
 	}

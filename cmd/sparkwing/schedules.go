@@ -113,7 +113,11 @@ func parseScheduleOptions(inv clisurface.Invocation) (scheduleOptions, error) {
 }
 
 func runSchedules(ctx context.Context, inv clisurface.Invocation) error {
-	return runScheduleCommand(ctx, inv, os.Stdout, defaultScheduleCommand())
+	command := defaultScheduleCommand()
+	command.connect = func(ctx context.Context, profile string) (scheduleConnection, error) {
+		return connectSchedules(ctx, profile, connectorFor(inv.Command.Path))
+	}
+	return runScheduleCommand(ctx, inv, os.Stdout, command)
 }
 
 func runScheduleCommand(ctx context.Context, inv clisurface.Invocation, out io.Writer, command scheduleCommand) error {

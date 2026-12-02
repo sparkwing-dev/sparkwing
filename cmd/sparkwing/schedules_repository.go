@@ -50,13 +50,16 @@ type scheduleCommand struct {
 
 func defaultScheduleCommand() scheduleCommand {
 	return scheduleCommand{
-		connect: connectSchedules, local: resolveLocalScheduleServices,
+		connect: func(ctx context.Context, profile string) (scheduleConnection, error) {
+			return connectSchedules(ctx, profile, controllerOptions)
+		},
+		local: resolveLocalScheduleServices,
 		roots: scheduleRoots, load: loadScheduleProject, source: readScheduleRepository, environment: os.Environ, goos: runtime.GOOS,
 	}
 }
 
-func connectSchedules(ctx context.Context, profile string) (scheduleConnection, error) {
-	options, closeTransport, err := controllerOptions(ctx, profile)
+func connectSchedules(ctx context.Context, profile string, connect controllerConnector) (scheduleConnection, error) {
+	options, closeTransport, err := connect(ctx, profile)
 	if err != nil {
 		return scheduleConnection{}, err
 	}

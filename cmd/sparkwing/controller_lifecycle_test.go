@@ -9,8 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
+	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 	wingdclient "github.com/sparkwing-dev/sparkwing/internal/wingd/client"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 type controllerStartLifecycle struct {
@@ -116,5 +119,35 @@ func TestLocalControllerOptionsNamesStartupFailure(t *testing.T) {
 		})
 	if !errors.Is(err, failure) || !strings.Contains(err.Error(), "cannot start local controller") {
 		t.Fatalf("startup diagnostic: %v", err)
+	}
+}
+
+func TestLocalControllerOptionsWithoutStarterNamesTheStoppedHome(t *testing.T) {
+	home := t.TempDir()
+	for _, query := range []func(context.Context, string) (wingd.LocalStatus, error){
+		func(context.Context, string) (wingd.LocalStatus, error) {
+			return wingd.LocalStatus{}, wingdclient.ErrNoDaemon
+		},
+		func(context.Context, string) (wingd.LocalStatus, error) {
+			return wingd.LocalStatus{Running: false}, nil
+		},
+	} {
+		_, _, err := localControllerOptions(t.Context(), home, query, nil)
+		var failure *apierr.Error
+		if !errors.As(err, &failure) || failure.Code != hosterr.Unavailable || !strings.Contains(failure.Message, home) || !strings.Contains(failure.Hint, "dashboard open") {
+			t.Fatalf("stopped home: %v", err)
+		}
+	}
+}
+
+func TestReadOnlyCommandsAreRegisteredCommands(t *testing.T) {
+	registered := map[string]bool{}
+	for _, command := range clisurface.Registry() {
+		registered[command.Path] = true
+	}
+	for path := range readOnlyCommands {
+		if !registered[path] {
+			t.Errorf("%q is not a registered command", path)
+		}
 	}
 }

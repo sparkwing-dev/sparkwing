@@ -54,12 +54,12 @@ func guidesFor(from, to string) []repos.Guide {
 	return out
 }
 
-func buildFleet(latest string) ([]repos.Repo, error) {
+func buildFleet(latest string, connect controllerConnector) ([]repos.Repo, error) {
 	cands, err := repos.CandidatePaths()
 	if err != nil {
 		return nil, err
 	}
-	obs, err := observeRuns()
+	obs, err := observeRuns(connect)
 	if err != nil {
 		return nil, err
 	}
@@ -70,9 +70,9 @@ func buildFleet(latest string) ([]repos.Repo, error) {
 	return fleet, nil
 }
 
-func observeRuns() ([]repos.RunObservation, error) {
+func observeRuns(connect controllerConnector) ([]repos.RunObservation, error) {
 	ctx := context.Background()
-	reader, closeTransport, err := resolveRunReader(ctx, "")
+	reader, closeTransport, err := resolveRunReader(ctx, "", connect)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +114,7 @@ func runReposList(inv clisurface.Invocation) error {
 	}
 
 	latest, _ := fetchLatestSDK()
-	fleet, err := buildFleet(latest)
+	fleet, err := buildFleet(latest, connectorFor(inv.Command.Path))
 	if err != nil {
 		return err
 	}
@@ -217,7 +217,7 @@ func printFleet(fleet []repos.Repo, latest string) {
 }
 
 func runReposUpdate(inv clisurface.Invocation) error {
-	return runReposUpdateWith(inv, buildFleet, func(fleet []repos.Repo, config repos.UpdateConfig) []repos.Verdict {
+	return runReposUpdateWith(inv, func(latest string) ([]repos.Repo, error) { return buildFleet(latest, controllerOptions) }, func(fleet []repos.Repo, config repos.UpdateConfig) []repos.Verdict {
 		return repos.UpdateFleet(&execOps{ctx: config.Context}, fleet, config)
 	})
 }

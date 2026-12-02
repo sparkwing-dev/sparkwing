@@ -248,10 +248,13 @@ func inspectDoctorGoToolchain(ctx context.Context, dir string, env []string) *op
 }
 
 func sweepDoctorSessions(ctx context.Context, services dashboardServices, dryRun bool) ([]localhostwire.LocalDoctorFinding, error) {
-	if _, err := ensureLocalController(ctx, services.options.Home, func(context.Context) (dashboardServices, error) {
-		return services, nil
-	}); err != nil {
+	status, err := services.lifecycle.Status(ctx)
+	if err != nil {
 		return nil, err
+	}
+	// safety: diagnosing a home must not leave a controller running in it.
+	if !status.Running {
+		return []localhostwire.LocalDoctorFinding{{Code: "local_controller_stopped", Message: "no local controller is running for home " + services.options.Home + ", so session checks were skipped", Hint: "doctor does not start a controller; start one with sparkwing dashboard open, then run doctor again"}}, nil
 	}
 	socket, err := wingd.APISocketPath(services.options.Home)
 	if err != nil {

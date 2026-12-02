@@ -14,6 +14,7 @@ import (
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
+	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/orchestrator"
 	"github.com/sparkwing-dev/sparkwing/internal/pipelineentry"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
@@ -346,7 +347,9 @@ func runSparkwing(args []string) (result error) {
 	case strings.HasPrefix(inv.Command.Path, "sparkwing operator secrets "):
 		return runOperatorSecretsCommand(context.Background(), inv, os.Stdout, resolveOperatorManager)
 	case strings.HasPrefix(inv.Command.Path, "sparkwing runs approvals "), strings.HasPrefix(inv.Command.Path, "sparkwing runs annotations "):
-		return runReviewCommand(context.Background(), inv, os.Stdout, resolveRunReview)
+		return runReviewCommand(context.Background(), inv, os.Stdout, func(ctx context.Context, profile string) (controllerwire.RunReview, func(), error) {
+			return resolveRunReview(ctx, profile, connectorFor(inv.Command.Path))
+		})
 	}
 	switch inv.Command.Path {
 	case "sparkwing account delete":

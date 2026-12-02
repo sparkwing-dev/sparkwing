@@ -67,7 +67,7 @@ func runRunsStatus(ctx context.Context, inv clisurface.Invocation) error {
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	reader, closeTransport, err := resolveRunReader(ctx, inv.Value("profile"))
+	reader, closeTransport, err := resolveRunReader(ctx, inv.Value("profile"), connectorFor(inv.Command.Path))
 	if err != nil {
 		return observationError(err)
 	}

@@ -36,7 +36,7 @@ func runRunsLogs(ctx context.Context, inv clisurface.Invocation) error {
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	options, closeTransport, err := controllerOptions(ctx, inv.Value("profile"))
+	options, closeTransport, err := connectorFor(inv.Command.Path)(ctx, inv.Value("profile"))
 	if err != nil {
 		return observationError(err)
 	}

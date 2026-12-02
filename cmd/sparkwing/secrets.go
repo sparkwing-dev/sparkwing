@@ -40,7 +40,7 @@ func runSecret(inv clisurface.Invocation) error {
 	}
 	ctx := context.Background()
 	connectCtx, cancel := context.WithTimeout(ctx, secretConnectTimeout)
-	options, closeTransport, err := controllerOptions(connectCtx, inv.Value("profile"))
+	options, closeTransport, err := connectorFor(inv.Command.Path)(connectCtx, inv.Value("profile"))
 	cancel()
 	if err != nil {
 		return err
