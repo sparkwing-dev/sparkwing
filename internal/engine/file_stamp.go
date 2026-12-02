@@ -20,10 +20,11 @@ import (
 const stampSettle = 2 * time.Second
 
 type fileStamp struct {
-	device, inode uint64
-	size          int64
-	modified      int64
-	changed       int64
+	device   int64
+	inode    uint64
+	size     int64
+	modified int64
+	changed  int64
 }
 
 type fileStamper func(*os.File) (fileStamp, bool)

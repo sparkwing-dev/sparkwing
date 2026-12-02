@@ -23,7 +23,7 @@ func openFileStamp(file *os.File, now time.Time) (fileStamp, bool) {
 	if now.Sub(changed) < stampSettle || now.Sub(info.ModTime()) < stampSettle || !kernelTimedFilesystem(file) {
 		return fileStamp{}, false
 	}
-	return fileStamp{device: uint64(stat.Dev), inode: stat.Ino, size: info.Size(), modified: info.ModTime().UnixNano(), changed: changed.UnixNano()}, true
+	return fileStamp{device: int64(stat.Dev), inode: stat.Ino, size: info.Size(), modified: info.ModTime().UnixNano(), changed: changed.UnixNano()}, true
 }
 
 func kernelTimedFilesystem(file *os.File) bool {
