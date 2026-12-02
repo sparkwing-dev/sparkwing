@@ -33,7 +33,8 @@ func burstPublicPersonalRunner(t *testing.T, ctx context.Context, cli, repo stri
 	environment := append(os.Environ(), "HOME="+runnerHome, "SPARKWING_HOME="+runnerState,
 		"XDG_CONFIG_HOME="+filepath.Join(runnerHome, "config"), "XDG_CACHE_HOME="+filepath.Join(runnerHome, "cache"), "SPARKWING_CONFIG="+config)
 	offlineStopDaemon(t, runnerState) //nolint:contextcheck // Cleanup must outlive runner cancellation.
-	ready := exec.CommandContext(ctx, cli, "runs", "list", "-o=json")
+	// safety: read-only commands never start a controller, so an empty prune starts this one.
+	ready := exec.CommandContext(ctx, cli, "runs", "prune", "--older-than", "36500d", "-o=json")
 	ready.Env, ready.Dir = environment, repo
 	if output, err := ready.CombinedOutput(); err != nil {
 		t.Fatalf("personal machine controller startup: %v\n%s", err, output)

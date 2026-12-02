@@ -137,7 +137,7 @@ func TestSavedDefaultProfileIsGone(t *testing.T) {
 		t.Fatal("profiles set accepted the removed --default")
 	}
 	setProfileCmdFixture(t, "profiles:\n  prod: {controller: {url: https://ci.example.com}, default: true}\n")
-	err := runSparkwing([]string{"runs", "list", "-o", "json"})
+	err := runSparkwing([]string{"daemon", "status", "-o", "json"})
 	var field *userconfig.FieldError
 	if !errors.As(err, &field) || field.Key != "profiles.prod.default" {
 		t.Fatalf("a saved default was accepted: %v", err)
