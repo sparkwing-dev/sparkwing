@@ -56,6 +56,24 @@ var scrubPatterns = []struct {
 
 var knownScrubHits = map[string][]string{}
 
+// safety: a failing scrub writes to shared run logs, so a credential hit shows only its first four characters.
+func scrubShown(why, hit string) string {
+	if why != "a credential" || len(hit) <= 4 {
+		return hit
+	}
+	return hit[:4] + "[redacted]"
+}
+
+func TestScrubFindingsRedactCredentials(t *testing.T) {
+	token := "ghp_" + strings.Repeat("a1", 18)
+	if shown := scrubShown("a credential", token); strings.Contains(shown, token[4:]) {
+		t.Errorf("credential finding shows %q", shown)
+	}
+	if shown := scrubShown("names a host on a private network", "box.ts.net"); shown != "box.ts.net" {
+		t.Errorf("non-credential finding shows %q, want the hit itself", shown)
+	}
+}
+
 func TestEmbeddedDocsCarryNothingPrivate(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: 0.5s of real work; the fast class runs under -short")
@@ -75,7 +93,7 @@ func TestEmbeddedDocsCarryNothingPrivate(t *testing.T) {
 				if containsFold(allowed, hit) {
 					continue
 				}
-				t.Errorf("docs page %q carries %q -- %s: %s", e.Slug, hit, p.name, p.why)
+				t.Errorf("docs page %q carries %q -- %s: %s", e.Slug, scrubShown(p.why, hit), p.name, p.why)
 			}
 		}
 	}
@@ -105,7 +123,7 @@ func TestUnreleasedFragmentsCarryNothingPrivate(t *testing.T) {
 						if containsFold(knownScrubHits[slug], hit) {
 							continue
 						}
-						t.Errorf("fragment %s carries %q -- %s: %s", filepath.ToSlash(file), hit, p.name, p.why)
+						t.Errorf("fragment %s carries %q -- %s: %s", filepath.ToSlash(file), scrubShown(p.why, hit), p.name, p.why)
 					}
 				}
 			}
