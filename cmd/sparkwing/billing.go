@@ -23,7 +23,7 @@ import (
 
 func runBilling(ctx context.Context, inv clisurface.Invocation) error {
 	return runBillingCommand(ctx, inv, os.Stdout, func(ctx context.Context, profile string) (controllerwire.BillingManager, func(), error) {
-		options, closeTransport, err := controllerOptions(ctx, profile)
+		options, closeTransport, err := connectorFor(inv.Command.Path)(ctx, profile)
 		if err != nil {
 			return nil, nil, err
 		}

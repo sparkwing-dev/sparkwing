@@ -18,7 +18,7 @@ import (
 
 func runOverflow(ctx context.Context, inv clisurface.Invocation) error {
 	return runOverflowCommand(ctx, inv, os.Stdout, func(ctx context.Context, profile string) (controllerwire.OverflowManager, func(), error) {
-		options, closeTransport, err := controllerOptions(ctx, profile)
+		options, closeTransport, err := connectorFor(inv.Command.Path)(ctx, profile)
 		if err != nil {
 			return nil, nil, err
 		}
