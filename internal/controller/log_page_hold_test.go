@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -202,22 +203,10 @@ func TestHeldLogPageWakesOnCancelledRun(t *testing.T) {
 func TestHeldLogPageWakesAtWriterAbandonment(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newHeldLogFixture(t)
-		objects, err := blob.NewFilesystem(blob.FilesystemOptions{Directory: t.TempDir(), Endpoint: "https://controller.invalid", SigningKey: bytes.Repeat([]byte{41}, 32)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = objects.Close() })
-		f.server.WithDataObjects(objects)
-		subject := blob.LogSubject{Kind: blob.LogOwnerUnit, Team: string(store.DefaultTeam), RunID: outcomeFixtureRun, Unit: &blob.LogUnit{Kind: blob.LogTrigger, Generation: 1}}
-		raw, err := json.Marshal(subject)
-		if err != nil {
-			t.Fatal(err)
-		}
+		seedHeldFixtureStream(t, f, false)
 		deadline := time.Now().Add(2 * time.Second)
 		engineSQL(t, f.state, `INSERT INTO triggers(team,id,status,unit_kind,available_at,created_at,needs_labels,prefers_labels,generation,lease_expires_at,claimed_by,capability_prefix,claimed_at)
 			VALUES (?,?,'claimed','trigger',1,1,?,?,1,?,'fixture','fixture-prefix',1)`, store.DefaultTeam, outcomeFixtureRun, []byte(`[]`), []byte(`[]`), deadline.UnixNano())
-		engineSQL(t, f.state, `INSERT INTO log_streams(team,run_id,id,subject_kind,generation,unit_kind,prefix,retention_class,created_at,updated_at)
-			VALUES (?,?,?,'owner_unit',1,'trigger','logs/fixture','r30',1,1)`, subject.Team, subject.RunID, fmt.Sprintf("%x", sha256.Sum256(raw)))
 		first := readHeldLogPage(t, <-f.request(t, "", false))
 		reply := <-f.hold(t, first.NextCursor)
 		page := readHeldLogPage(t, reply)
@@ -246,20 +235,7 @@ func (w *logArmBarrier) WatchLogs(team store.Team, run string) store.RunWatch {
 func TestHeldLogPageReadsCommitBetweenWatchAndScanAndResumesInOrder(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newHeldLogFixture(t)
-		objects, err := blob.NewFilesystem(blob.FilesystemOptions{Directory: t.TempDir(), Endpoint: "https://controller.invalid", SigningKey: bytes.Repeat([]byte{41}, 32)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = objects.Close() })
-		f.server.WithDataObjects(objects)
-		subject := blob.LogSubject{Kind: blob.LogOwnerUnit, Team: string(store.DefaultTeam), RunID: outcomeFixtureRun, Unit: &blob.LogUnit{Kind: blob.LogTrigger, Generation: 1}}
-		raw, err := json.Marshal(subject)
-		if err != nil {
-			t.Fatal(err)
-		}
-		stream := fmt.Sprintf("%x", sha256.Sum256(raw))
-		engineSQL(t, f.state, `INSERT INTO log_streams(team,run_id,id,subject_kind,generation,unit_kind,prefix,retention_class,sealed_at,completeness,created_at,updated_at)
-			VALUES (?,?,?,'owner_unit',1,'trigger','logs/fixture','r30',1,'complete',1,1)`, subject.Team, subject.RunID, stream)
+		objects, subject, stream := seedHeldFixtureStream(t, f, true)
 		first := readHeldLogPage(t, <-f.request(t, "", false))
 
 		barrier := &logArmBarrier{Store: f.state, armed: make(chan struct{}), proceed: make(chan struct{})}
@@ -282,6 +258,93 @@ func TestHeldLogPageReadsCommitBetweenWatchAndScanAndResumesInOrder(t *testing.T
 		polled := readHeldLogPage(t, <-f.request(t, first.NextCursor, false))
 		if got := append(second.Records, reconnected.Records...); !reflect.DeepEqual(got, polled.Records) || len(got) != 3 {
 			t.Fatalf("resumed records = %+v, polling = %+v", got, polled.Records)
+		}
+	})
+}
+
+func seedHeldFixtureStream(t *testing.T, f heldLogFixture, sealed bool) (*blob.Filesystem, blob.LogSubject, string) {
+	t.Helper()
+	objects, err := blob.NewFilesystem(blob.FilesystemOptions{Directory: t.TempDir(), Endpoint: "https://controller.invalid", SigningKey: bytes.Repeat([]byte{41}, 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := objects.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	f.server.WithDataObjects(objects)
+	subject := blob.LogSubject{Kind: blob.LogOwnerUnit, Team: string(store.DefaultTeam), RunID: outcomeFixtureRun, Unit: &blob.LogUnit{Kind: blob.LogTrigger, Generation: 1}}
+	raw, err := json.Marshal(subject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := fmt.Sprintf("%x", sha256.Sum256(raw))
+	var seal any
+	completeness := "open"
+	if sealed {
+		seal, completeness = 1, "complete"
+	}
+	engineSQL(t, f.state, `INSERT INTO log_streams(team,run_id,id,subject_kind,generation,unit_kind,prefix,retention_class,sealed_at,completeness,created_at,updated_at)
+		VALUES (?,?,?,'owner_unit',1,'trigger','logs/fixture','r30',?,?,1,1)`, subject.Team, subject.RunID, stream, seal, completeness)
+	return objects, subject, stream
+}
+
+type revokeOnFirstHeldObject struct {
+	*blob.Filesystem
+	opens  int
+	revoke func(context.Context) error
+}
+
+func (o *revokeOnFirstHeldObject) Get(ctx context.Context, key string) (io.ReadCloser, error) {
+	o.opens++
+	rc, err := o.Filesystem.Get(ctx, key)
+	if err == nil && o.opens == 1 {
+		if err := o.revoke(ctx); err != nil {
+			_ = rc.Close()
+			return nil, err
+		}
+	}
+	return rc, err
+}
+
+func TestHeldLogPageRefusesRevocationBetweenSegmentsAfterWaking(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newHeldLogFixture(t)
+		objects, subject, stream := seedHeldFixtureStream(t, f, true)
+		ctx := t.Context()
+		_, admin, err := teststore.ProvisionCredential(ctx, f.state, capability.ProvisionSpec{
+			Kind: capability.ProvisionMember, Team: string(store.DefaultTeam),
+			Subject: capability.Subject{Kind: capability.SubjectAccount, ID: "revoker"},
+			Binding: capability.Binding{Kind: capability.BindingNone}, Grants: []capability.Grant{capability.TeamAdmin},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tenant, err := f.state.ForTeam(ctx, store.DefaultTeam)
+		if err != nil {
+			t.Fatal(err)
+		}
+		first := readHeldLogPage(t, <-f.request(t, "", false))
+		auth, err := f.state.AsOperator().ReadAuthentication(ctx, capability.CredentialLookup{Class: capability.CredentialPeer, Peer: f.peer}, capability.RequestEvidence{})
+		if err != nil || len(auth.Authorities) != 1 {
+			t.Fatalf("resolve peer: %v", err)
+		}
+		revoke := &revokeOnFirstHeldObject{Filesystem: objects, revoke: func(ctx context.Context) error {
+			actor := runstate.Actor{Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: admin.Prefix}}
+			return tenant.RevokeAuthority(ctx, actor, auth.Authorities[0].Principal.Authority)
+		}}
+		f.server.WithDataObjects(revoke)
+		answers := f.hold(t, first.NextCursor)
+		appendHeldFixtureSegment(t, f.state, objects, subject, stream, 1, 0, "first\n")
+		appendHeldFixtureSegment(t, f.state, objects, subject, stream, 2, 6, "second\n")
+		start := time.Now()
+		if err := tenant.AppendEvent(ctx, outcomeFixtureRun, "", "note", []byte("{}")); err != nil {
+			t.Fatal(err)
+		}
+		reply := <-answers
+		if reply.Code != http.StatusUnauthorized || revoke.opens != 1 || time.Since(start) != 0 {
+			t.Fatalf("revoked log scan = %d with %d objects opened after %v: %s", reply.Code, revoke.opens, time.Since(start), reply.Body)
 		}
 	})
 }
