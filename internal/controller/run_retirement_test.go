@@ -54,10 +54,12 @@ func TestRunsWhoseLocalDirectoryCannotBeRemovedBackOffWithoutStallingOthers(t *t
 		t.Fatal("run retention still reports more work every pass while every remaining run waits out a backoff")
 	}
 	var free, held, backedOff int
+	// safety: next_at is set from the store's clock, which the fixture pins, so a backoff is judged against that clock;
+	// the wall clock moves past a short backoff whenever the test runs slowly.
 	if err := teststore.SQL(t, s).QueryRow(`SELECT
 (SELECT COUNT(*) FROM runs WHERE id LIKE 'free-%'),
 (SELECT COUNT(*) FROM runs WHERE id LIKE 'held-%'),
-(SELECT COUNT(*) FROM run_retirements WHERE run_id LIKE 'held-%' AND attempts > 0 AND next_at > ?)`, time.Now().UnixNano()).Scan(&free, &held, &backedOff); err != nil {
+(SELECT COUNT(*) FROM run_retirements WHERE run_id LIKE 'held-%' AND attempts > 0 AND next_at > ?)`, teststore.Now(s).UnixNano()).Scan(&free, &held, &backedOff); err != nil {
 		t.Fatal(err)
 	}
 	if free != 0 {
