@@ -36,6 +36,8 @@ type RunEventOutcome struct {
 	Delay time.Duration
 }
 
+const runEventDeliveryDue = `d.state IN ('pending','sending') AND d.next_at<=? AND (d.state='pending' OR d.send_until<=?)`
+
 // ClaimRunEventDeliveries moves up to limit due deliveries to sending under a
 // lease and returns them. A due delivery is pending with next_at reached, or
 // sending with an expired lease. Deliveries already past their deadline are
@@ -48,14 +50,31 @@ func (op *Operator) ClaimRunEventDeliveries(ctx context.Context, limit int) ([]R
 	if limit <= 0 {
 		return nil, ErrInvalidInput
 	}
+	now, err := op.s.databaseNow(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Only a poll with due work needs the write transaction. Recheck its
+	// deadlines there because another poll can claim the work first.
+	var due bool
+	if err := op.s.queryRow(ctx, `SELECT EXISTS(SELECT 1 FROM run_event_deliveries d WHERE `+runEventDeliveryDue+`)`, now.UnixNano(), now.UnixNano()).Scan(&due); err != nil || !due {
+		return nil, err
+	}
+
 	var out []RunEventDelivery
-	err := op.s.inTx(ctx, func(tx *storeTx) error {
+	err = op.s.inTx(ctx, func(tx *storeTx) error {
 		out = nil
 		now := tx.now(ctx).UnixNano()
-		if _, err := tx.execContext(ctx, `UPDATE run_event_deliveries SET state='failed',finished_at=?,send_until=NULL,last_error=CASE WHEN state='sending' THEN 'timeout' WHEN attempts=0 THEN 'expired' ELSE last_error END WHERE state IN ('pending','sending') AND next_at<=? AND deadline_at<=? AND (state='pending' OR send_until<=?)`, now, now, now, now); err != nil {
+		var expired bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM run_event_deliveries d WHERE `+runEventDeliveryDue+` AND d.deadline_at<=?)`, now, now, now).Scan(&expired); err != nil {
 			return err
 		}
-		rows, err := tx.queryContext(ctx, `SELECT d.team,d.subscription_id,d.event_id,d.run_id,d.event_type,d.body,d.attempts,d.state,s.url,s.secret FROM run_event_deliveries d JOIN run_event_subscriptions s ON s.team=d.team AND s.id=d.subscription_id WHERE d.state IN ('pending','sending') AND d.next_at<=? AND (d.state='pending' OR d.send_until<=?) ORDER BY d.next_at,d.team,d.subscription_id,d.event_id LIMIT ?`, now, now, limit)
+		if expired {
+			if _, err := tx.execContext(ctx, `UPDATE run_event_deliveries AS d SET state='failed',finished_at=?,send_until=NULL,last_error=CASE WHEN state='sending' THEN 'timeout' WHEN attempts=0 THEN 'expired' ELSE last_error END WHERE `+runEventDeliveryDue+` AND d.deadline_at<=?`, now, now, now, now); err != nil {
+				return err
+			}
+		}
+		rows, err := tx.queryContext(ctx, `SELECT d.team,d.subscription_id,d.event_id,d.run_id,d.event_type,d.body,d.attempts,d.state,s.url,s.secret FROM run_event_deliveries d JOIN run_event_subscriptions s ON s.team=d.team AND s.id=d.subscription_id WHERE `+runEventDeliveryDue+` ORDER BY d.next_at,d.team,d.subscription_id,d.event_id LIMIT ?`, now, now, limit)
 		if err != nil {
 			return err
 		}

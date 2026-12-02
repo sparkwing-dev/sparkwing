@@ -1,6 +1,8 @@
 package store_test
 
 import (
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -58,6 +60,41 @@ func (f deliveryFixture) rows(t *testing.T) map[string]teststore.RunEventDeliver
 		out[r.EventID] = r
 	}
 	return out
+}
+
+func TestRunEventDeliveryIdleTickOpensNoWriteTransaction(t *testing.T) {
+	assertIdlePollOpensNoWriteTransaction(t, func(t *testing.T, op *store.Operator) {
+		if rows, err := op.ClaimRunEventDeliveries(t.Context(), 8); err != nil || len(rows) != 0 {
+			t.Fatalf("idle delivery returned rows: %v, %v", rows, err)
+		}
+	})
+}
+
+func assertIdlePollOpensNoWriteTransaction(t *testing.T, poll func(*testing.T, *store.Operator)) {
+	t.Helper()
+	for _, dialect := range []string{"sqlite", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			trace := new(store.StatementTrace)
+			var s *store.Store
+			switch dialect {
+			case "sqlite":
+				s = store.OpenTracedSQLiteForTest(t, filepath.Join(t.TempDir(), "state.db"), trace)
+			case "postgres":
+				if os.Getenv(storetest.URLEnv) == "" {
+					t.Skip(storetest.URLEnv + " not set")
+				}
+				s = store.OpenTracedPostgresForTest(t, freshPostgresDatabase(t), trace)
+			}
+			trace.Enabled.Store(true)
+			const ticks = 5
+			for range ticks {
+				poll(t, s.AsOperator())
+			}
+			if got := trace.Take().Transactions; got != 0 {
+				t.Fatalf("%d idle ticks opened %d write transactions, want 0", ticks, got)
+			}
+		})
+	}
 }
 
 func TestRunEventDeliveryClaimLeaseAndFencedFinish(t *testing.T) {
