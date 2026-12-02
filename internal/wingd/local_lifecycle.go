@@ -240,7 +240,7 @@ func (l *localLifecycle) Status(ctx context.Context) (LocalStatus, error) {
 func (l *localLifecycle) Doctor(ctx context.Context, version string) ([]localhostwire.LocalDoctorFinding, error) {
 	status, err := l.Status(ctx)
 	if errors.Is(err, errLocalStoreIncompatible) {
-		return []localhostwire.LocalDoctorFinding{{Code: "incompatible_store", Message: err.Error(), Hint: "Use the sparkwing version that created this store; run sparkwing update when the store is newer than this CLI."}}, nil
+		return []localhostwire.LocalDoctorFinding{{Code: "incompatible_store", Message: err.Error(), Hint: "Use the Sparkwing release that created this store; run sparkwing update when the store is newer than this CLI."}}, nil
 	}
 	if err != nil {
 		return nil, err
