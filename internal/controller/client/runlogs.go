@@ -27,6 +27,15 @@ func NewLocalLogFollower(options EngineOptions) (controllerwire.LogReader, error
 }
 
 func (c *engineClient) ReadLogs(ctx context.Context, run string, q controllerwire.LogQuery) (controllerwire.LogPage, error) {
+	return c.readLogs(ctx, run, q, false)
+}
+
+// ReadHeldLogs asks a controller to wait when a local attached CLI has seen an idle cursor.
+func (c *engineClient) ReadHeldLogs(ctx context.Context, run string, q controllerwire.LogQuery) (controllerwire.LogPage, error) {
+	return c.readLogs(ctx, run, q, c.holdLogs)
+}
+
+func (c *engineClient) readLogs(ctx context.Context, run string, q controllerwire.LogQuery, hold bool) (controllerwire.LogPage, error) {
 	var result controllerwire.LogPage
 	if !validSelector(run) || q.Job != "" && !validSelector(q.Job) {
 		return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid run or job selector"}
@@ -51,7 +60,7 @@ func (c *engineClient) ReadLogs(ctx context.Context, run string, q controllerwir
 		path += "?" + params.Encode()
 	}
 	var wait *heldRead
-	if c.holdLogs && q.Cursor != "" && q == (controllerwire.LogQuery{Cursor: q.Cursor}) {
+	if hold && q.Cursor != "" && q == (controllerwire.LogQuery{Cursor: q.Cursor}) {
 		wait = &heldRead{logs: true, wait: 5 * time.Second}
 	}
 	err := c.send(ctx, "GET", pattern, path, "", nil, &result, wait)

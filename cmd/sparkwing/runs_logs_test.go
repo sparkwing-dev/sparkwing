@@ -663,25 +663,53 @@ func TestLocalRunVerboseReachesLogWriter(t *testing.T) {
 	}
 }
 
-func TestAttachedLogFollowSkipsOnlyTheWaitTheControllerUsed(t *testing.T) {
-	pages := []controllerwire.LogPage{
-		{NextCursor: "same"},
-		{NextCursor: "same", Held: true},
-		{NextCursor: "end", Complete: true, Records: []controllerwire.LogRecord{jobLogRecord("run", "done")}},
+type fakeHeldLogReader struct {
+	fakeLogReader
+	hold func(context.Context, string, controllerwire.LogQuery) (controllerwire.LogPage, error)
+}
+
+func (f fakeHeldLogReader) ReadHeldLogs(ctx context.Context, run string, q controllerwire.LogQuery) (controllerwire.LogPage, error) {
+	return f.hold(ctx, run, q)
+}
+
+func TestAttachedLogFollowHoldsAfterConsecutiveIdlePagesAndResumesPollingOnOutput(t *testing.T) {
+	polls, holds, waits := 0, 0, 0
+	reader := fakeHeldLogReader{
+		fakeLogReader: fakeLogReader{read: func(_ context.Context, _ string, q controllerwire.LogQuery) (controllerwire.LogPage, error) {
+			polls++
+			switch polls {
+			case 1:
+				return controllerwire.LogPage{NextCursor: "same"}, nil
+			case 2, 3:
+				if q.Cursor != "same" {
+					t.Fatalf("idle cursor = %q", q.Cursor)
+				}
+				return controllerwire.LogPage{NextCursor: "same"}, nil
+			case 4:
+				if holds != 2 || q.Cursor != "new" {
+					t.Fatalf("post-wake cursor = %q after %d holds", q.Cursor, holds)
+				}
+				return controllerwire.LogPage{Complete: true, NextCursor: "end"}, nil
+			default:
+				t.Fatalf("unexpected poll %d", polls)
+				return controllerwire.LogPage{}, nil
+			}
+		}},
+		hold: func(_ context.Context, _ string, q controllerwire.LogQuery) (controllerwire.LogPage, error) {
+			holds++
+			if polls != 3 || q.Cursor != "same" {
+				t.Fatalf("held cursor = %q after %d polls", q.Cursor, polls)
+			}
+			if holds == 1 {
+				return controllerwire.LogPage{NextCursor: "same", Held: true}, nil
+			}
+			return controllerwire.LogPage{NextCursor: "new", Held: true, Records: []controllerwire.LogRecord{jobLogRecord("run", "done")}}, nil
+		},
 	}
-	calls, waits := 0, 0
-	reader := fakeLogReader{read: func(_ context.Context, _ string, q controllerwire.LogQuery) (controllerwire.LogPage, error) {
-		if calls > 0 && q.Cursor != "same" {
-			t.Fatalf("cursor = %q", q.Cursor)
-		}
-		page := pages[calls]
-		calls++
-		return page, nil
-	}}
 	var out bytes.Buffer
 	err := observeRunLogs(t.Context(), logInvocation(t, "logs", "--run", "run", "--follow", "-o", "plain"), reader, nil, &out, io.Discard,
 		func(context.Context, time.Duration) error { waits++; return nil })
-	if err != nil || waits != 1 || calls != 3 || out.String() != "done\n" {
-		t.Fatalf("calls=%d waits=%d output=%q err=%v", calls, waits, out.String(), err)
+	if err != nil || waits != 4 || polls != 4 || holds != 2 || out.String() != "done\n" {
+		t.Fatalf("polls=%d holds=%d waits=%d output=%q err=%v", polls, holds, waits, out.String(), err)
 	}
 }

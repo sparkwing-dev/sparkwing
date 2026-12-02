@@ -107,7 +107,7 @@ func TestLocalLogFollowerUsesOnlyAnExplicitWaitAcknowledgement(t *testing.T) {
 				return response, nil
 			})
 			client.holdLogs = true
-			page, err := client.ReadLogs(t.Context(), "run", controllerwire.LogQuery{Cursor: "cursor"})
+			page, err := client.ReadHeldLogs(t.Context(), "run", controllerwire.LogQuery{Cursor: "cursor"})
 			if err != nil || page.Held != ack || page.NextCursor != "cursor" {
 				t.Fatalf("log page = %+v, %v", page, err)
 			}

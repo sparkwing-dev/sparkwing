@@ -150,8 +150,19 @@ func observeRunLogs(ctx context.Context, inv clisurface.Invocation, reader contr
 	} else {
 		stream.runs, _ = reader.(runDetailReader)
 	}
+	readHeld := reader.ReadLogs
+	if follower, ok := reader.(interface {
+		ReadHeldLogs(context.Context, string, controllerwire.LogQuery) (controllerwire.LogPage, error)
+	}); ok {
+		readHeld = follower.ReadHeldLogs
+	}
+	idlePages := 0
 	for {
-		page, err := reader.ReadLogs(ctx, inv.Value("run"), query)
+		read := reader.ReadLogs
+		if idlePages == 2 {
+			read = readHeld
+		}
+		page, err := read(ctx, inv.Value("run"), query)
 		if err != nil {
 			if inv.Bool("follow") && retryableRunRead(err) {
 				if err := wait(ctx, time.Second); err != nil {
@@ -208,9 +219,16 @@ func observeRunLogs(ctx context.Context, inv clisurface.Invocation, reader contr
 			}
 			return nil
 		}
+		// perf: frequent commits already reach the next poll. Hold once consecutive polls find no progress.
+		idle := !page.Truncated && len(page.Records) == 0 && len(page.Incomplete) == 0 && page.NextCursor == query.Cursor
+		if idle {
+			idlePages = min(2, idlePages+1)
+		} else {
+			idlePages = 0
+		}
 		query.Cursor = page.NextCursor
 		seen[query.Cursor] = true
-		if !page.Truncated && !page.Held {
+		if !page.Truncated && (!page.Held || !idle) {
 			if err := wait(ctx, time.Second); err != nil {
 				return fmt.Errorf("log observation incomplete: %w", err)
 			}
