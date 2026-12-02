@@ -20,6 +20,107 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.84.0] - 2026-12-02
+
+### Added
+
+- **cli:** Add `sparkwing daemon start`
+  It starts the local controller, dashboard and runner for the home the
+  environment resolves, through the same startup that runs use, and prints that
+  home and whether `SPARKWING_HOME` or the default selected it. It does nothing
+  when a controller already answers and supports `-o json` like
+  `daemon status`. When a read-only command finds no controller, its error
+  suggests `daemon start`, and on Linux and macOS also `daemon install`.
+
+### Changed
+
+- **store:** Write each job result and lifecycle event once
+  Starting and finishing a job writes its result row once instead of twice, and
+  lifecycle events are inserted with their state sequence instead of being
+  updated after the insert. Recorded results and events are unchanged.
+
+
+- **controller:** Sample SQLite queue metrics from counts maintained alongside job state
+  The SQLite controller recounts the queue on startup and repairs and logs any difference.
+
+
+- **controller (Breaking):** The runs-store schema baseline advances to version 50.
+  The controller upgrades schema 49 stores in place. Compatible owners apply changed rows and current placement to their existing snapshot. Older binaries refuse the upgraded store. See [the schema 50 upgrade](docs/migrations/v0.84.0.md#upgrade-the-store-in-place-to-schema-baseline-50).
+
+
+- **controller (Breaking):** The runs-store schema baseline advances to version 47
+  Job claim, capacity checks and lease renewal read less run data. The controller
+  upgrades recognized schema 46 stores in place.
+  See [the migration guide](docs/migrations/v0.84.0.md#upgrade-the-store-in-place-to-schema-baseline-47).
+
+
+- **cli (Breaking):** Read-only commands no longer start a local controller
+  `runs list`, `runs status`, `runs logs`, `runs grep`, `runs stats`,
+  `runs timing`, `runs artifacts`, `runs approvals list`,
+  `runs annotations list`, `queue list`, `runners list`, `debug show`,
+  `repos show`, `schedules list`, `schedules show`, `secrets list`,
+  `secrets show`, `pools list`, `subscriptions list`, `subscriptions show`,
+  `tokens list`, `operator tokens list`, `operator limits show`,
+  `operator warm-capacity show` and `operator object-store status` no longer
+  start a controller and runner in the home they resolve. While another
+  process is starting or restarting the controller they wait for it; when none
+  is running or starting they exit nonzero and name the home. `repos list`
+  lists the fleet without last-run columns, and `doctor` reports
+  `local_controller_stopped` and skips its session checks. Commands that run or
+  change work still start the controller. See the
+  [migration guide](docs/migrations/v0.84.0.md#read-only-commands-no-longer-start-a-local-controller).
+
+
+- **controller:** Owner self-claims return faster. In a 10,000-job SQLite run,
+  median wall time fell from 626 ms to 74.5 ms. Owners can request the job
+  lease and bearer alone. Callers that use the full award still receive the
+  accepted spec and plan.
+
+
+- **store (Breaking):** The runs-store schema baseline advances to version 49 to index due work
+  Existing stores upgrade in place and keep their run history. SQLite also
+  initializes maintained queue counts. Older binaries refuse the upgraded store.
+  See the [migration guide](docs/migrations/v0.84.0.md#upgrade-the-store-in-place-to-schema-baseline-49).
+
+
+- **cli:** Error hints no longer steer callers to a new Sparkwing home
+  When a sibling pipeline refuses discovery with `isolated_home_required`, the
+  withheld-output notice now names `sparkwing pipeline show --pipeline <name>
+  --show-withheld` instead of retrying under temporary `HOME` and
+  `SPARKWING_HOME` directories. Version-skew and build-mismatch refusals
+  recommend `sparkwing daemon restart --force`, and an unadmitted run that
+  meets a running controller is told to stop it or run without
+  `--allow-unadmitted`. A separate home starts a second controller that does
+  not share CPU admission with the first, so it is no longer offered as a
+  routine remedy.
+
+### Fixed
+
+- **controller (Breaking):** Keep plan acceptance fast as jobs accumulate
+  The runs-store schema baseline advances to version 48. The controller
+  upgrades existing stores and backs up SQLite before upgrading. See the
+  [migration guide](docs/migrations/v0.84.0.md#upgrade-the-store-in-place-to-schema-baseline-48).
+
+
+- **controller:** Skip queued Cloud jobs that share a CPU class the team cannot currently fund
+  so an exhausted team does not slow other launcher claims.
+
+
+- **controller:** Page run summaries in index order
+  The summary list skips plan bodies and searches only jobs with attention
+  reasons or accepted expansions. An unreadable sealed plan body by itself
+  no longer marks the run's arguments "(unavailable)" in the list.
+
+### Docs
+
+- **docs:** State that admission and concurrency groups are enforced per home
+  The admission policy and the SDK guide's concurrency section now say
+  that each Sparkwing home runs its own controller with its own CPU and memory
+  ledger and concurrency groups. Two homes on one machine do not coordinate: a
+  box group bounds only its own home's jobs, a global group such as a land
+  queue admits one holder in each home, and each controller counts the other's
+  running work as external load.
+
 ## [v0.83.2] - 2026-12-02
 
 ### Changed
