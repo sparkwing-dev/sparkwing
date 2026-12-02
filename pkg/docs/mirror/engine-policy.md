@@ -22,7 +22,7 @@ Local execution reads the cached signed mapping without fetching policy. An unli
 
 Each host process authenticates a cached engine's signatures, release layout, executable version and platform once per trusted key set. Reuse checks the unchanged verification record and the executable's bytes, as described in [Engine reuse within a process](#engine-reuse-within-a-process), before selecting or installing its SDK. Records kept in memory contain digests and identities, never executable bytes. A process restart repeats the signature checks.
 
-### Engine reuse within a process
+## Engine reuse within a process
 
 A run host, runner, local controller or hosted work Pod hashes the whole engine executable the first time it uses it. After a hash that matches, the process remembers that file's identity in memory: its device and inode, size, modification time and change time. A later job attempt reads that identity from the opened file and skips the hash when every field is unchanged. The process applies this to official engines and to the retained engine of a local SDK replacement, keyed by its path, version or pin, target and trusted keys. Signed SDK and engine policy is still evaluated on every attempt. Nothing about the shortcut is written to disk, so a new process hashes the engine again.
 
