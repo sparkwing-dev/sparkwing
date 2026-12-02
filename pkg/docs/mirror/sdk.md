@@ -690,6 +690,13 @@ run can execute across several machines. Attach a box-scoped group to jobs to
 limit work on each machine. Job memberships consume capacity around the job.
 Resource admission remains a separate host responsibility.
 
+Every scope is enforced by the controller that admits the job, against its own
+store. Locally that is one controller per Sparkwing home (`SPARKWING_HOME`, or
+`~/.sparkwing` when unset). Two homes on one machine run two controllers that
+do not coordinate: a box group bounds only its own home's jobs, and a global
+group, such as a land queue, admits one holder in each home. See
+[Local admission policy](admission.md#one-home-per-machine).
+
 ## Secrets and masking
 
 Masking is provided by the Go host. Neither SDK masks output or sends automatic

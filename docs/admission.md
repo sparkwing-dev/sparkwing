@@ -36,7 +36,8 @@ waiter keeps its arrival order through owner handoff.
 
 For a run that waited, was refused, or lost its daemon, see [Diagnosing admission](diagnosing-admission.md).
 
-The local controller starts on demand. Private homes retire after 20 idle minutes
+Commands that run or change work start the local controller on demand; read-only
+commands do not. Private homes retire after 20 idle minutes
 without live work or clients. The OS account's default home and installed login
 services remain running while idle.
 `sparkwing daemon stop` stops it. An installed systemd service or launchd agent
@@ -72,6 +73,25 @@ The modes are:
   classes, bounded short-job backfill, and aging.
 - `custom` runs the deterministic scheduler with operator-selected weights,
   aging, and backfill-delay budgets.
+
+## One home per machine
+
+Admission is enforced per Sparkwing home, not per machine. Each home
+(`SPARKWING_HOME`, or `~/.sparkwing` when unset) runs its own controller with
+its own CPU and memory ledger, headroom and concurrency groups. Two homes on one
+machine do not coordinate:
+
+- Each controller counts the other's running jobs as external load and never
+  sees its queued work.
+- A job admitted while its own home holds nothing else is admitted even when
+  the other home already uses the machine, so the machine can be oversubscribed.
+- Concurrency groups of every scope, including `ScopeBox` groups and global
+  groups such as a land queue, bound only the jobs of their own home.
+
+Keep work that shares a machine in one home. A command run under another `HOME`
+or `SPARKWING_HOME`, such as a temporary directory, starts a second controller
+when it runs or changes work. Read-only commands never start one; with no
+controller running they name the home they resolved.
 
 ## Workload classes
 

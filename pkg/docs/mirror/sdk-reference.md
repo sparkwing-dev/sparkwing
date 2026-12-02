@@ -952,8 +952,10 @@ const (
     // ScopeRun bounds the budget to the nodes of a single run.
     ScopeRun Scope = "run"
     // ScopeBox bounds a job-level budget to one machine, even when a controller
-    // dispatches several runs to it. Pipeline acceptance refuses box-scoped
-    // plan groups because a run can span machines. Use [JobNode.Concurrency].
+    // dispatches several runs to it. The bound holds only for work one
+    // controller admits: a second Sparkwing home on the same machine keeps its
+    // own box budget. Pipeline acceptance refuses box-scoped plan groups
+    // because a run can span machines. Use [JobNode.Concurrency].
     ScopeBox Scope = "box"
     // ScopeGlobal pools the budget across runs naming the group at the same
     // plan or job level, coordinated through the shared backend. The zero value.
