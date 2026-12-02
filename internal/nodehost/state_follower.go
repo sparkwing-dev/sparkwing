@@ -89,7 +89,7 @@ func (f stateFollower) hold(ctx context.Context, before store.RunSnapshot, previ
 			if advanced && snapshot.OwnerRows.Base == after && len(snapshot.Nodes) > 0 {
 				return nil
 			}
-			// A partial projection cannot replace the baseline unless it has
+			// safety: a partial projection cannot replace the baseline unless it has
 			// replacements and a cursor that advances from this read.
 			version, advanced = "", false
 		} else if modified {

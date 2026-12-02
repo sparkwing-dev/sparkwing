@@ -1,9 +1,10 @@
 package store
 
 import (
-	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"strings"
 	"testing"
+
+	"github.com/sparkwing-dev/sparkwing/internal/capability"
 )
 
 func TestRunRevisionTracksOwnerVisibleWriteFamilies(t *testing.T) {
@@ -99,7 +100,7 @@ func TestOwnerRowTriggerCoversScannedColumns(t *testing.T) {
 	}
 	db := tenant.s.db
 	covered := map[string]bool{
-		// A lease renewal does not change the owner's scheduling projection.
+		// safety: a lease renewal does not change the owner's scheduling projection.
 		"lease_expires_at": true,
 	}
 	for _, trigger := range []string{"node_topology", "node_update"} {
@@ -128,7 +129,7 @@ func TestOwnerRowTriggerCoversScannedColumns(t *testing.T) {
 		case column == "COALESCE(claimed_by,'')":
 			column = "claimed_by"
 		case strings.HasPrefix(column, "(SELECT COUNT(*)-COUNT(DISTINCT generation) FROM node_attempts "):
-			// Attempt membership and generation have their own triggers.
+			// safety: attempt membership and generation have their own triggers.
 			continue
 		}
 		if !covered[column] {

@@ -188,7 +188,7 @@ func TestClaimSearchCPUCapPreservesAwardOrderAndBoundsBacklogVisits(t *testing.T
 	for _, want := range []string{"b/job", "c/job", "b/next", "c/next"} {
 		capped.Store(0)
 		claim, err := s.AsOperator().ClaimUnit(t.Context(), demand)
-		award := string(claim.Team) + "/" + string(claim.NodeID)
+		award := string(claim.Team) + "/" + claim.NodeID
 		if err != nil || award != want {
 			t.Fatalf("claim=%s error=%v; want %s", award, err, want)
 		}

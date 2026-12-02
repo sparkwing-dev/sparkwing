@@ -88,7 +88,7 @@ func setOwnerAllowed(node *NodeRow, allowed bool) {
 	if node.OwnerExecution == nil || node.OwnerExecution.Allowed == allowed {
 		return
 	}
-	// Workers may retain the prior row by value while the owner advances.
+	// safety: workers may retain the prior row by value while the owner advances.
 	execution := *node.OwnerExecution
 	execution.Allowed = allowed
 	node.OwnerExecution = &execution

@@ -26,7 +26,7 @@ const schema47Digest = "750cd7cf8694201ddbd7b6f1dd9f8aa2f45d00ddbd0a28ca3c8df40d
 // safety: schema48Digest identifies a shipped schema 48 store; the schema 49 reaper index upgrade runs only from it.
 const schema48Digest = "183f78599d773e6c6f2f65f1faf2c5c59f3ae96ac67d59aadb803d218fe6c336"
 
-// schema49Digest identifies the schema 49 baseline that precedes SQLite owner revisions.
+// safety: schema49Digest identifies the schema 49 baseline that precedes SQLite owner revisions.
 const schema49Digest = "4d232881c3f211d61fa66fcccb232aa57a6503b563c5aff07dc53c8f5c102b32"
 
 var schemaUpgrades = []schemaUpgrade{

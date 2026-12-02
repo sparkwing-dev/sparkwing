@@ -25,7 +25,7 @@ type OwnerSnapshotRows struct {
 	SpecOmitted string
 }
 
-// Bound catch-up work by writes since the baseline, even after a disconnected owner returns.
+// perf: bound catch-up work by writes since the baseline, even after a disconnected owner returns.
 const maxOwnerSnapshotRevisions = 4096
 
 // ReadOwnerSnapshotRows reads rows, their high-water mark, and current placement
@@ -40,7 +40,7 @@ func (t *Tenant) ReadOwnerSnapshotRows(ctx context.Context, authority capability
 	if err != nil {
 		return result, err
 	}
-	defer rollbackOrLog(tx)
+	defer rollbackOrLog(tx) //nolint:contextcheck // Rollback uses the context captured by beginTx.
 	owner, err := t.ownerReadTx(ctx, tx, authority, runID)
 	if err != nil {
 		return result, err
@@ -128,10 +128,10 @@ func (t *Tenant) ReadOwnerSnapshotRows(ctx context.Context, authority capability
 			node.OwnerExecution = &runstate.OwnerExecution{Owner: authority, Team: string(t.team), Generation: c.Binding.Generation, Node: node.Ref, NodeGeneration: int64(node.Generation), SpecHash: node.SpecHash, Allowed: eligible[node.Ref]}
 		}
 	}
-	return result, tx.Commit()
+	return result, tx.Commit() //nolint:contextcheck // Commit uses the context captured by beginTx.
 }
 
-// Changes to run metadata require resync because they need not stamp any job.
+// safety: changes to run metadata require resync because they need not stamp any job.
 type ownerRowsScope struct {
 	storeEpoch, runEpoch string
 	team                 Team
@@ -175,7 +175,7 @@ func ownerRowsBase(after, scope string, revision int64) (int64, bool) {
 }
 
 func readOwnerPlacementCandidates(ctx context.Context, tx *storeTx, team Team, run, ownerPrefix string) (_ []runspec.NodeID, err error) {
-	// Repeat the partial-index predicate so SQLite can use it for the ready-only branch.
+	// perf: repeat the partial-index predicate so SQLite can use it for the ready-only branch.
 	rows, err := tx.queryContext(ctx, `SELECT node_id FROM nodes
 		WHERE team=? AND run_id=? AND status='pending' AND claimed_by IS NULL AND cancel_requested_at IS NULL
 		AND (ready_at IS NOT NULL OR group_wait_started_at IS NOT NULL) AND ready_at IS NOT NULL

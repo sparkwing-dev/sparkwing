@@ -5,7 +5,7 @@ import (
 	"errors"
 )
 
-// ownerRowsRevision versions the store's owner-visible job projection for one run.
+// safety: ownerRowsRevision versions the store's owner-visible job projection for one run.
 // An empty Epoch means the store has no revision for that run.
 type ownerRowsRevision struct {
 	Epoch    string

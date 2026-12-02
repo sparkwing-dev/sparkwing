@@ -150,7 +150,7 @@ func (s *RemoteHostStore) ReadSnapshot(ctx context.Context, run string) (store.R
 	return storeSnapshot(snapshot), err
 }
 
-// refreshOwnerSnapshot gives scheduling its own projection, so concurrent
+// safety: refreshOwnerSnapshot gives scheduling its own projection, so concurrent
 // readers cannot mutate its row slice while decisions are being made.
 func refreshOwnerSnapshot(ctx context.Context, reader stateReader, run string, snapshot *store.RunSnapshot) error {
 	if reader, ok := reader.(interface {

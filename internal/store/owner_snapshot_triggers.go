@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Owner-visible writes such as capacity waits and output publication bypass the
+// safety: owner-visible writes such as capacity waits and output publication bypass the
 // event log. SQLite triggers stamp changes at the tables that own the data, in
 // the same transaction, including writes outside storeTx. A lease-only renewal
 // does not change the owner's scheduling view.
@@ -14,7 +14,7 @@ func installOwnerSnapshotTriggers(ctx context.Context, tx *storeTx) error {
 	if tx.dialect != DialectSQLite {
 		return nil
 	}
-	// A covering lookup avoids traversing overflow pages for the sealed plan and spec.
+	// perf: a covering lookup avoids traversing overflow pages for the sealed plan and spec.
 	for _, query := range []string{
 		`CREATE INDEX idx_runs_owner_snapshot_version ON runs(team,id,spec_hash,plan_hash,status,state_seq,state_digest,cancel_requested_at,cancel_reason)`,
 		`CREATE INDEX idx_nodes_owner_placement_wait ON nodes(team,run_id,node_id) WHERE status='pending' AND claimed_by IS NULL AND cancel_requested_at IS NULL AND (ready_at IS NOT NULL OR group_wait_started_at IS NOT NULL)`,
@@ -66,7 +66,7 @@ func snapshotRunAdvance(row string, topology bool) string {
 		update += ",topology=revision+1"
 		change = "1"
 	}
-	// Finished runs can still receive job updates during retention.
+	// safety: finished runs can still receive job updates during retention.
 	return strings.ReplaceAll(`INSERT INTO run_revisions(team,run_id,epoch,revision,topology)
 		SELECT ROW.team,ROW.run_id,lower(hex(randomblob(16))),1,`+change+`
 		WHERE EXISTS (SELECT 1 FROM runs WHERE team=ROW.team AND id=ROW.run_id AND finished_at IS NULL)

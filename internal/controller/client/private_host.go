@@ -281,7 +281,7 @@ func (c *LocalHostClient) WaitOwnerRows(ctx context.Context, run, after string, 
 	if wait <= 0 {
 		return runstate.RunSnapshot{}, "", false, localHostClientRefusal()
 	}
-	// A wait cannot install a baseline. An owner whose ordinary read used the
+	// safety: a wait cannot install a baseline. An owner whose ordinary read used the
 	// legacy projection must wait on that same projection.
 	if !strings.HasPrefix(after, "rows1.") {
 		return c.WaitSnapshot(ctx, run, after, wait)
