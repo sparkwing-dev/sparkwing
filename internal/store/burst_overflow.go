@@ -81,6 +81,7 @@ func overflowControlTx(ctx context.Context, tx *storeTx, team Team, account stri
 func overflowControlInModeTx(ctx context.Context, tx *storeTx, team Team, account string, mode capability.PaymentMode) (OverflowControl, error) {
 	now := tx.now(ctx).UTC()
 	out := OverflowControl{PeriodStart: time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)}
+	noteClaimWake(ctx, out.PeriodStart.AddDate(0, 1, 0))
 	var limit int64
 	err := tx.QueryRowContext(ctx, `SELECT monthly_minutes FROM overflow_controls WHERE team=? AND account_id=?`, team, account).Scan(&limit)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {

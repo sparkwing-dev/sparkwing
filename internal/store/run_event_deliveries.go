@@ -54,8 +54,7 @@ func (op *Operator) ClaimRunEventDeliveries(ctx context.Context, limit int) ([]R
 	if err != nil {
 		return nil, err
 	}
-	// Only a poll with due work needs the write transaction. Recheck its
-	// deadlines there because another poll can claim the work first.
+	// Only a poll with due work needs the write transaction.
 	var due bool
 	if err := op.s.queryRow(ctx, `SELECT EXISTS(SELECT 1 FROM run_event_deliveries d WHERE `+runEventDeliveryDue+`)`, now.UnixNano(), now.UnixNano()).Scan(&due); err != nil || !due {
 		return nil, err
@@ -65,6 +64,7 @@ func (op *Operator) ClaimRunEventDeliveries(ctx context.Context, limit int) ([]R
 	err = op.s.inTx(ctx, func(tx *storeTx) error {
 		out = nil
 		now := tx.now(ctx).UnixNano()
+		// The clock can advance between the due-work probe and the write transaction.
 		var expired bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM run_event_deliveries d WHERE `+runEventDeliveryDue+` AND d.deadline_at<=?)`, now, now, now).Scan(&expired); err != nil {
 			return err

@@ -48,6 +48,44 @@ func wantNone(t *testing.T, f *store.RankingFixture, prefix string, kind capabil
 	}
 }
 
+func TestClaimWaitUsesRankingWindow(t *testing.T) {
+	f := rankingFixture(t, true)
+	livePolls(t, f, f.Personal)
+	f.At(time.Second)
+	demand := store.UnitDemand{CapabilityPrefix: f.Self, Kinds: []capability.UnitKind{capability.UnitNode}, WakeBefore: f.ReadyAt.Add(10 * time.Second), Labels: []string{"team-4cpu"}}
+	claim, err := f.Store.AsOperator().ClaimUnit(t.Context(), demand)
+	due := f.ReadyAt.Add(limits.RankingWindow)
+	if !errors.Is(err, store.ErrNotFound) || !claim.WakeAt.Equal(due) {
+		t.Fatalf("ranking wake=%s want=%s err=%v", claim.WakeAt, due, err)
+	}
+	f.At(limits.RankingWindow)
+	if claim, err := f.Store.AsOperator().ClaimUnit(t.Context(), demand); err != nil || claim.NodeID != "job" {
+		t.Fatalf("claim after ranking window: %+v %v", claim, err)
+	}
+}
+
+func TestClaimWaitUsesPreferenceHoldForCloud(t *testing.T) {
+	f := rankingFixture(t, true)
+	if err := f.Rank(t, f.Admin); err != nil {
+		t.Fatal(err)
+	}
+	livePolls(t, f, f.Self)
+	f.At(time.Second)
+	const hold = 3 * time.Second
+	ctx := store.WithClaimPlacement(t.Context(), store.ClaimPlacement{Preferences: []store.PlacementPreference{{Prefers: []string{"name=runner"}, Hold: hold}, {}}, Liveness: time.Minute})
+	demand := store.UnitDemand{CapabilityPrefix: f.Launcher, Kinds: []capability.UnitKind{capability.UnitNode}, WakeBefore: f.ReadyAt.Add(10 * time.Second)}
+	due := f.ReadyAt.Add(hold)
+	signal := f.Store.NextCommit()
+	claim, err := f.Store.AsOperator().ClaimUnit(ctx, demand)
+	if !errors.Is(err, store.ErrNotFound) || !claim.WakeAt.Equal(due) || committed(signal) {
+		t.Fatalf("preference wake=%s want=%s err=%v", claim.WakeAt, due, err)
+	}
+	f.At(hold)
+	if claim, err := f.Store.AsOperator().ClaimUnit(ctx, demand); err != nil || claim.NodeID != "job" {
+		t.Fatalf("claim after preference hold: %+v %v", claim, err)
+	}
+}
+
 func TestRankingTopTierPresentClaimsImmediately(t *testing.T) {
 	f := rankingFixture(t, true)
 	livePolls(t, f, f.Personal, f.Actions, f.Self, f.Launcher)

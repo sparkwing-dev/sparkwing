@@ -136,6 +136,9 @@ func claimFactsTx(ctx context.Context, tx *storeTx, demand UnitDemand) (claimFac
 	f.ProvenOnly = boolInt(repositoryScoped(chain))
 	for _, node := range chain {
 		c := node.principal.Capability
+		if c.ExpiresAt != nil {
+			noteClaimWake(ctx, *c.ExpiresAt)
+		}
 		if c.Purpose == capability.PurposeHere {
 			f.HereRun = c.Binding.RunID
 		}
@@ -230,14 +233,16 @@ func recordClaimAwardTx(ctx context.Context, tx *storeTx, team Team) error {
 }
 
 type claimSQL struct {
-	afterNode       *claimHead
-	capacity        *claimCapacitySearch
-	withArrival     bool
-	placementFree   bool
-	preferencesFree bool
-	heads           []claimHead
-	holdProof       bool
-	projected       bool
+	afterNode        *claimHead
+	capacity         *claimCapacitySearch
+	withArrival      bool
+	placementFree    bool
+	preferencesFree  bool
+	heads            []claimHead
+	holdProof        bool
+	holdDeadline     time.Time
+	preferenceLapses string
+	projected        bool
 	// perf: a JSON array narrowing a projection to these jobs of the bound run; empty projects all.
 	projectedNodes string
 	// perf: the CTE grouping a projection's jobs by placement inputs, when it does.
@@ -614,6 +619,8 @@ func (o *Operator) claimObserversTx(ctx context.Context, tx *storeTx, current cl
 		if err != nil {
 			return nil, err
 		}
+		// The comparison is inclusive, and SQLite's store clock resolves to milliseconds.
+		noteClaimWake(ctx, poll.ObservedAt.Add(horizon).Add(time.Millisecond))
 		f.ObservedAt = poll.ObservedAt.UnixNano()
 		facts = append(facts, f)
 	}
@@ -853,6 +860,15 @@ func (q *claimSQL) query(facts []claimFacts, teams []claimTeamFacts, rates Credi
 	if q.holdProof {
 		currentRank := q.claimRankSQL("w", "current.facts")
 		return ctes + ` SELECT DISTINCT w.team,w.run_id,w.node_id,w.source_generation,w.kind FROM admissible w CROSS JOIN current_claimant current JOIN clock ON TRUE WHERE w.ranked=1 AND w.repo=0 AND clock.now<w.arrived+` + fmt.Sprint(int64(limits.RankingWindow)) + ` AND w.claim_rank>=0 AND w.claim_rank<` + currentRank, nil
+	}
+	if !q.holdDeadline.IsZero() {
+		prefix := q.at("w.facts", "prefix") + `=` + q.param(demand.CapabilityPrefix)
+		rank := `SELECT w.arrived+` + fmt.Sprint(int64(limits.RankingWindow)) + ` AS deadline FROM admissible w CROSS JOIN clock WHERE ` + prefix + ` AND w.ranked=1 AND ` + q.rankingHold()
+		if q.preferenceLapses != "" {
+			prefix = q.at("w.facts", "prefix") + `=` + q.param(demand.CapabilityPrefix)
+			rank += ` UNION ALL SELECT ` + q.preferenceLapses + ` FROM admissible w CROSS JOIN clock WHERE ` + prefix + ` AND w.kind='node' AND (w.repo=0 OR w.preference_rank<(SELECT COUNT(*) FROM steps s WHERE ` + unitIdentitySQL("s", "w") + `))`
+		}
+		return ctes + `,claim_lapses(deadline) AS (` + rank + `) SELECT MIN(deadline) FROM claim_lapses WHERE deadline<` + q.param(q.holdDeadline.UnixNano()), nil
 	}
 	columns := `w.team,w.run_id,w.node_id,w.source_generation,w.kind`
 	if q.withArrival {
@@ -1152,7 +1168,12 @@ func (q *claimSQL) placementCTEs(policy ClaimPlacement) (string, error) {
 	stepLabels := q.anyAlternative("s.selectors", func(alt string) string { return q.contains(labels, alt) })
 	stepMatch := `(s.target='' AND (s.selectors='[]' OR ` + stepLabels + `)) OR (s.target='cloud' AND ` + q.number(q.at("e.facts", "cloud")) + `=1) OR (s.target='here' AND ` + q.at("e.facts", "here_run") + `=e.run_id) OR (s.target='machines' AND ` + q.number(q.at("e.facts", "personal")) + `=1) OR (substr(s.target,1,5)<>'repo:' AND ` + q.contains(labels, "s.target") + `) OR ` + q.repositoryTierMatch("s", "e.facts")
 	pairs := `pairs AS MATERIALIZED (SELECT e.*,` + ranked + ` AS ranked,` + ranking + ` AS claim_rank,COALESCE((SELECT MIN(s.step) FROM steps s WHERE ` + same("s", "e") + ` AND (` + stepMatch + `)),(SELECT COUNT(*) FROM steps s WHERE ` + same("s", "e") + `)) AS preference_rank FROM eligible e)`
-	prefHold := `EXISTS (SELECT 1 FROM admissible b JOIN steps s ON ` + same("s", "b") + ` AND s.step=b.preference_rank WHERE ` + same("b", "w") + ` AND b.preference_rank<w.preference_rank AND clock.now<w.placed+(SELECT SUM(s2.hold) FROM steps s2 WHERE ` + same("s2", "w") + ` AND s2.step<=s.step))`
+	lapse := `w.placed+(SELECT SUM(s2.hold) FROM steps s2 WHERE ` + same("s2", "w") + ` AND s2.step<=s.step)`
+	better := ` FROM admissible b JOIN steps s ON ` + same("s", "b") + ` AND s.step=b.preference_rank WHERE ` + same("b", "w") + ` AND b.preference_rank<w.preference_rank AND clock.now<` + lapse
+	prefHold := `EXISTS (SELECT 1` + better + `)`
+	if !q.holdDeadline.IsZero() {
+		q.preferenceLapses = `(SELECT MIN(` + lapse + `)` + better + `)`
+	}
 	// safety: the repository list is the whole allowed set, so an unlisted claimant never takes the job.
 	member := `(w.repo=0 OR w.preference_rank<(SELECT COUNT(*) FROM steps s WHERE ` + same("s", "w") + `))`
 	available := `available AS MATERIALIZED (SELECT w.* FROM admissible w JOIN clock ON TRUE WHERE ` + member + ` AND (w.ranked=0 OR NOT (` + rankHold + `)) AND (w.kind<>'node' OR NOT (` + prefHold + `)))`

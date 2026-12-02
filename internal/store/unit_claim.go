@@ -80,6 +80,10 @@ func (o *Operator) searchClaimUnit(ctx context.Context, demand UnitDemand) (clai
 		return claimHead{}, err
 	}
 	defer rollbackOrLog(tx)
+	wake := claimWakeFrom(ctx)
+	if wake != nil {
+		wake.searched = tx.now(ctx)
+	}
 	p, err := tx.ResolveAuthority(ctx, capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: demand.CapabilityPrefix})
 	if err != nil {
 		return claimHead{}, err
@@ -114,6 +118,17 @@ func (o *Operator) searchClaimUnit(ctx context.Context, demand UnitDemand) (clai
 	tx.claimCapacity = &claimCapacitySearch{accounting: make(map[claimCapacityKey]concurrencyAccounting)}
 	q.capacity = tx.claimCapacity
 	head, searchErr := searchClaimTx(ctx, tx, demand, &q)
+	if wake != nil && errors.Is(searchErr, ErrNotFound) {
+		var wakeErr error
+		if current.Cloud != 0 {
+			wakeErr = o.nextCloudClaimAvailabilityTx(ctx, tx, kinds, q.now)
+		} else {
+			wakeErr = nextTeamClaimAvailabilityTx(ctx, tx, Team(current.Team), kinds, q.now)
+		}
+		if wakeErr != nil {
+			return claimHead{}, wakeErr
+		}
+	}
 	if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
 		return claimHead{}, err
 	}

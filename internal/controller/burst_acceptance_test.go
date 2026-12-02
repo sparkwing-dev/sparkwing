@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
@@ -46,6 +47,12 @@ func TestBurstAcceptanceLabelIneligibleLocalOwnerCloudWorker(t *testing.T) {
 
 func TestBurstAcceptanceLabelIneligibleLocalOwnerCloudRetryWorker(t *testing.T) {
 	burstAcceptanceFlow(t, true, "cloud-retry")
+}
+
+func TestHeldClaimAwardsWhenBurstHereHoldLapses(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		burstAcceptanceFlow(t, false, "held-here")
+	})
 }
 
 func TestBurstAcceptanceLocalOwnerExecutesBeforeOverflow(t *testing.T) {
@@ -198,6 +205,16 @@ func burstAcceptanceExecution(t *testing.T, localIneligible bool, placement stri
 		if result, err := later.Claim(t.Context(), poll); err != nil || result.Claim != nil {
 			t.Fatalf("here preference did not hold later placement: %+v %v", result, err)
 		}
+	}
+	if placement == "held-here" {
+		clock.pin(time.Now)
+		e.ClaimWake = s.store
+		poll.Wait = controllerwire.MaxClaimWait
+		reply, err := worker.Claim(t.Context(), poll)
+		if err != nil || reply.Claim == nil || time.Since(now) != 2*time.Second {
+			t.Fatalf("held burst fallback at %s: awarded=%t err=%v", time.Since(now), reply.Claim != nil, err)
+		}
+		return
 	}
 	var awarded controllerwire.ClaimResponse
 	if placement == "here" {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/limits"
@@ -253,6 +254,18 @@ func searchClaimTx(ctx context.Context, tx *storeTx, demand UnitDemand, template
 			return claimHead{}, err
 		}
 		unit, err := queryClaimTx(ctx, tx, template, query)
+		if wake := claimWakeFrom(ctx); wake != nil && errors.Is(err, ErrNotFound) {
+			probe := *template
+			probe.args = nil
+			probe.holdDeadline = wake.until
+			lapses, lookupErr := probe.query(probe.facts, probe.teams, probe.rates, probe.kinds, demand, probe.now)
+			if lookupErr != nil {
+				return claimHead{}, lookupErr
+			}
+			if lookupErr = scanClaimWake(ctx, tx.QueryRowContext(ctx, lapses, probe.args...)); lookupErr != nil {
+				return claimHead{}, lookupErr
+			}
+		}
 		return claimHead{Unit: unit}, err
 	}
 	// Tied shares still compete by arrival in one indexed lookup.
@@ -313,6 +326,7 @@ func searchClaimRoutesTx(ctx context.Context, tx *storeTx, demand UnitDemand, te
 	heldKeys := map[[2]string]bool{}
 	for _, h := range held {
 		heldKeys[[2]string{string(h.Team), h.Context}] = true
+		noteClaimWake(ctx, time.Unix(0, h.Arrived).Add(limits.RankingWindow))
 	}
 	heads = slices.DeleteFunc(heads, func(h claimHead) bool { return heldKeys[[2]string{string(h.Team), h.Context}] })
 	slices.SortFunc(heads, compareClaimHeads)
@@ -554,6 +568,18 @@ func firstEligibleRouteTx(ctx context.Context, tx *storeTx, demand UnitDemand, t
 		head := route
 		err = tx.QueryRowContext(ctx, query, args...).Scan(&head.Team, &head.Unit.RunID, &head.Unit.NodeID, &head.Unit.SourceGeneration, &head.Unit.Kind, &head.Arrived)
 		if errors.Is(err, sql.ErrNoRows) {
+			if wake := claimWakeFrom(ctx); wake != nil && !template.placementFree {
+				inner.args = nil
+				inner.holdDeadline = wake.until
+				lapses, lookupErr := inner.query(facts, teams, template.rates, kinds, queued, template.now)
+				if lookupErr != nil {
+					return claimHead{}, lookupErr
+				}
+				query := `WITH clock(now) AS (SELECT CAST(` + clock + ` AS BIGINT)), candidates AS (` + source + `) SELECT MIN((` + lapses + `)) FROM candidates candidate`
+				if lookupErr = scanClaimWake(ctx, tx.QueryRowContext(ctx, query, append(outer.args, inner.args...)...)); lookupErr != nil {
+					return claimHead{}, lookupErr
+				}
+			}
 			return claimHead{}, notFound("eligible work", "")
 		}
 		if err != nil {

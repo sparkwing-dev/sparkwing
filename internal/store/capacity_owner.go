@@ -106,7 +106,9 @@ func capacityQueueDeadlineTx(ctx context.Context, tx *storeTx, team Team, waiter
 	}
 	for _, group := range groups {
 		if group.Group == name && group.Scope == scope && group.QueueTimeoutMS != nil && *group.QueueTimeoutMS > 0 {
-			return waiter.ArrivedAt.Add(time.Duration(*group.QueueTimeoutMS) * time.Millisecond), nil
+			deadline := waiter.ArrivedAt.Add(time.Duration(*group.QueueTimeoutMS) * time.Millisecond)
+			noteClaimWake(ctx, deadline)
+			return deadline, nil
 		}
 	}
 	return time.Time{}, nil
@@ -207,6 +209,9 @@ func capacityWorkLiveTx(ctx context.Context, tx *storeTx, team Team, binding run
 	var refusal *ErrIllegalTransition
 	if errors.As(err, &refusal) && refusal.Reason == ReasonHolderRights {
 		return false, nil
+	}
+	if err == nil {
+		noteClaimWake(ctx, time.Unix(0, ceiling))
 	}
 	return ceiling > tx.now(ctx).UnixNano(), err
 }

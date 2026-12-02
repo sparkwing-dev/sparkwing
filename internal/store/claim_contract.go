@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
@@ -22,6 +23,8 @@ type UnitRef struct {
 // come from C2's capability; requirements come from persisted seals, and pool access is
 // decided at each use from the current pool rules.
 type UnitDemand struct {
+	// WakeBefore asks a missed queue search for a timed retry before the hold ends.
+	WakeBefore time.Time `json:"-"`
 	// MaxConcurrent is the runner-reported inventory limit, independent of offered slots.
 	MaxConcurrent int
 	// FreeSlots is remaining poll capacity; nil offers one slot. Awards consume it.
@@ -40,6 +43,7 @@ type UnitDemand struct {
 
 // UnitClaim records the store-derived team and award; source generation remains distinct from eval claim generation.
 type UnitClaim struct {
+	WakeAt           time.Time `json:"-"`
 	Team             Team
 	Kind             capability.UnitKind
 	RunID            string
@@ -60,7 +64,13 @@ type UnitClaim struct {
 // A named trigger Target also accepts the matching here Award's trigger.host after
 // rechecking its first-claim/reclaim window, reservation and requester authority.
 func (o *Operator) ClaimUnit(ctx context.Context, demand UnitDemand) (UnitClaim, error) {
-	return o.claimUnit(ctx, demand)
+	if demand.WakeBefore.IsZero() || demand.Target != nil {
+		return o.claimUnit(ctx, demand)
+	}
+	wake := claimWakeDeadline{until: demand.WakeBefore}
+	claim, err := o.claimUnit(context.WithValue(ctx, claimWakeKey{}, &wake), demand)
+	claim.WakeAt = wake.next
+	return claim, err
 }
 
 // ReleaseUnit returns an unstarted unit without consuming an attempt; cancellation and started leases use transitions.

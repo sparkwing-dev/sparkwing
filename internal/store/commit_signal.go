@@ -46,23 +46,39 @@ func (s *Store) NextCommit() <-chan struct{} {
 }
 
 // NextGroupWaitDeadline reports the earliest instant after the given one at which a
-// team's waiting job's concurrency-group queue timeout lapses, which may already be
-// past; ok is false when no such lapse exists.
+// waiting job's concurrency-group queue timeout lapses. The lapse may already
+// be past. An empty team covers all teams.
 func (s *Store) NextGroupWaitDeadline(ctx context.Context, team Team, after time.Time) (deadline time.Time, ok bool, err error) {
+	if team == "" {
+		return s.AsOperator().nextCloudGroupWaitDeadline(ctx, after)
+	}
+	return s.nextGroupWaitDeadline(ctx, after, `SELECT team,run_id,node_id FROM nodes WHERE `+groupWaitRows+` AND team=?`, team)
+}
+
+const groupWaitRows = `status='pending' AND ready_at IS NOT NULL AND claimed_by IS NULL AND capability_prefix='' AND cancel_requested_at IS NULL AND group_wait_started_at IS NOT NULL`
+
+func (o *Operator) nextCloudGroupWaitDeadline(ctx context.Context, after time.Time) (time.Time, bool, error) {
+	return o.s.nextGroupWaitDeadline(ctx, after, `SELECT team,run_id,node_id FROM nodes WHERE `+groupWaitRows)
+}
+
+func (s *Store) nextGroupWaitDeadline(ctx context.Context, after time.Time, query string, args ...any) (_ time.Time, _ bool, err error) {
 	tx, err := s.beginSnapshotReadTx(ctx)
 	if err != nil {
 		return time.Time{}, false, err
 	}
 	defer func() { err = errors.Join(err, tx.Rollback()) }()
-	// perf: the predicate matches idx_nodes_claim_window, so only ready unclaimed jobs are visited.
-	rows, err := tx.queryContext(ctx, `SELECT run_id,node_id FROM nodes WHERE team=? AND status='pending' AND ready_at IS NOT NULL AND claimed_by IS NULL AND capability_prefix='' AND cancel_requested_at IS NULL AND group_wait_started_at IS NOT NULL`, team)
+	rows, err := tx.queryContext(ctx, query, args...)
 	if err != nil {
 		return time.Time{}, false, err
 	}
-	var jobs []runspec.NodeRef
+	type waitingJob struct {
+		team Team
+		ref  runspec.NodeRef
+	}
+	var jobs []waitingJob
 	for rows.Next() {
-		var job runspec.NodeRef
-		if err := rows.Scan(&job.RunID, &job.NodeID); err != nil {
+		var job waitingJob
+		if err := rows.Scan(&job.team, &job.ref.RunID, &job.ref.NodeID); err != nil {
 			return time.Time{}, false, errors.Join(err, rows.Close())
 		}
 		jobs = append(jobs, job)
@@ -72,7 +88,7 @@ func (s *Store) NextGroupWaitDeadline(ctx context.Context, team Team, after time
 	}
 	var earliest time.Time
 	for _, job := range jobs {
-		row, err := readNodeTx(ctx, tx, team, job)
+		row, err := readNodeTx(ctx, tx, job.team, job.ref)
 		if errors.Is(err, ErrNotFound) {
 			continue
 		}

@@ -95,6 +95,9 @@ func TestNextGroupWaitDeadlineNamesTheEarliestLapse(t *testing.T) {
 	if deadline, timed, err := f.s.NextGroupWaitDeadline(t.Context(), f.tenant.Team(), now); err != nil || !timed || !deadline.Equal(lapse) {
 		t.Fatalf("deadline of a 1s group wait started at %s: %s timed=%v err=%v, want %s", now, deadline, timed, err, lapse)
 	}
+	if deadline, timed, err := f.s.NextGroupWaitDeadline(t.Context(), "", now); err != nil || !timed || !deadline.Equal(lapse) {
+		t.Fatalf("Cloud group deadline %s, want %s: timed=%v err=%v", deadline, lapse, timed, err)
+	}
 	if _, timed, err := f.s.NextGroupWaitDeadline(t.Context(), f.tenant.Team(), lapse); err != nil || timed {
 		t.Fatalf("a lapse the caller already saw was reported again: timed=%v err=%v", timed, err)
 	}

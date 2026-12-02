@@ -128,12 +128,12 @@ func (s *EngineController) claim(ctx context.Context, authorized capability.Auth
 			// safety: taken before the search, so a commit racing it still wakes the hold.
 			committed = wake.NextCommit()
 		}
-		claim, err = s.authority.ClaimUnit(ctx, store.UnitDemand{FreeSlots: body.FreeSlots, CapabilityPrefix: principal.Capability.Prefix, Kinds: body.Kinds, Labels: slices.Clone(body.Labels), JobNamespace: body.JobNamespace, ExcludedTeamLabels: slices.Clone(body.ExcludedTeamLabels), Target: target, OS: profile.OS, Arch: profile.Arch, Kubernetes: body.Kubernetes})
+		claim, err = s.authority.ClaimUnit(ctx, store.UnitDemand{WakeBefore: held, FreeSlots: body.FreeSlots, CapabilityPrefix: principal.Capability.Prefix, Kinds: body.Kinds, Labels: slices.Clone(body.Labels), JobNamespace: body.JobNamespace, ExcludedTeamLabels: slices.Clone(body.ExcludedTeamLabels), Target: target, OS: profile.OS, Arch: profile.Arch, Kubernetes: body.Kubernetes})
 		if target != nil || !errors.Is(err, store.ErrNotFound) {
 			break
 		}
 		if !held.IsZero() {
-			again, err := s.awaitClaimable(ctx, wake, committed, held, store.Team(principal.Capability.Team), searched, capability.CloudLauncher(c))
+			again, err := s.awaitClaimable(ctx, wake, committed, held, store.Team(principal.Capability.Team), searched, claim.WakeAt, capability.CloudLauncher(c))
 			if err != nil {
 				return controllerwire.ClaimResponse{}, err
 			}
@@ -158,9 +158,8 @@ func (s *EngineController) claim(ctx context.Context, authorized capability.Auth
 	return controllerwire.ClaimResponse{Claim: &unit}, nil
 }
 
-// perf: reports whether to search again, which only a commit or a lapsing
-// group wait can make worthwhile; false once the hold reaches until or the claimant leaves.
-func (s *EngineController) awaitClaimable(ctx context.Context, wake ClaimWake, committed <-chan struct{}, until time.Time, team store.Team, searched time.Time, cloud bool) (bool, error) {
+// perf: park until a commit, an eligibility deadline or the request's wait limit.
+func (s *EngineController) awaitClaimable(ctx context.Context, wake ClaimWake, committed <-chan struct{}, until time.Time, team store.Team, searched, claimLapse time.Time, cloud bool) (bool, error) {
 	wait := time.Until(until)
 	if wait <= 0 {
 		return false, nil
@@ -171,6 +170,13 @@ func (s *EngineController) awaitClaimable(ctx context.Context, wake ClaimWake, c
 	lapse, timed, err := wake.NextGroupWaitDeadline(ctx, team, searched)
 	if err != nil {
 		return false, err
+	}
+	wait = time.Until(until)
+	if wait <= 0 {
+		return false, nil
+	}
+	if !claimLapse.IsZero() && (!timed || claimLapse.Before(lapse)) {
+		lapse, timed = claimLapse, true
 	}
 	if timed {
 		wait = min(wait, max(time.Until(lapse), 0))

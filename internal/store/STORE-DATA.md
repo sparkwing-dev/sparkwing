@@ -892,7 +892,10 @@ After the window, any eligible claimant may take it. SQL applies holds before
 and `Prefers` holds remain. There are no ask rows, ask retention or post-window
 grace period. Preference scoring is removed; fair share and arrival order select
 between eligible jobs. Polls report free slots; an omitted count offers one slot,
-and an explicit zero means busy.
+and an explicit zero means busy. A held queue claim retries on the earliest
+observed eligibility deadline or a committed write. The search uses the same
+placement predicate to find hold lapses and checks the ordinary award fences
+again on every retry.
 `explainUnitEligibilityTx` supplies diagnostics for notices; it never selects
 or awards work.
 

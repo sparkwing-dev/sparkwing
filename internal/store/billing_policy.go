@@ -93,6 +93,12 @@ func standingPolicyTx(ctx context.Context, q rowQuerier, team Team, now time.Tim
 	for i, row := range billingPolicy[1:] {
 		if p.history.earns(row, now) {
 			earned = i + 1
+		} else if row.cleanAge > 0 && p.history.PaidMicro >= row.paidCents*MicroCreditsPerCent && !p.history.FirstPaidAt.IsZero() && !held && trust != billingTrustGranted {
+			deadline := p.history.FirstPaidAt.Add(row.cleanAge)
+			if incident := p.history.LastIncidentAt.Add(row.cleanAge); incident.After(deadline) {
+				deadline = incident
+			}
+			noteClaimWake(ctx, deadline)
 		}
 		if balance >= row.backingCents*MicroCreditsPerCent {
 			backed = i + 1
