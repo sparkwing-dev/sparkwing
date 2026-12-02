@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 	"testing"
@@ -819,4 +820,41 @@ func RewindEventCountersForTest(t testing.TB, st *Store) {
 	if _, err := st.db.ExecContext(t.Context(), rewritePh(st.dialect, "UPDATE sparkwing_schema_version SET version=?,baseline_digest=?"), 50, schema50Digest); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// RetirementMarkPageForTest and RetirementScanLimitForTest are how many runs one marking query and one marking pass
+// for a team may read.
+const (
+	RetirementMarkPageForTest  = retireMarkPage
+	RetirementScanLimitForTest = retireScanLimit
+)
+
+// RetirementCandidatesForTest runs one marking query for team from the start of its history, returning each run it
+// read and whether the run was flagged as marked or kept.
+func RetirementCandidatesForTest(ctx context.Context, st *Store, team Team, cutoff time.Time) (map[string]bool, error) {
+	out := map[string]bool{}
+	err := st.inTx(ctx, func(tx *storeTx) error {
+		rows, err := tx.queryContext(ctx, retentionCandidateSQL, team, int64(math.MinInt64), int64(math.MinInt64), "", cutoff.UnixNano(), retireMarkPage)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var id string
+			var finished, skip int64
+			if err := rows.Scan(&id, &finished, &skip); err != nil {
+				return errors.Join(err, rows.Close())
+			}
+			out[id] = skip != 0
+		}
+		return errors.Join(rows.Err(), rows.Close())
+	})
+	return out, err
+}
+
+// RetirementCursorForTest reports where the next marking pass for team resumes, and whether it starts over.
+func RetirementCursorForTest(st *Store, team Team) (finished int64, id string, fromStart bool) {
+	st.retirement.mu.Lock()
+	defer st.retirement.mu.Unlock()
+	at, ok := st.retirement.cursors[team]
+	return at.finished, at.id, !ok
 }
