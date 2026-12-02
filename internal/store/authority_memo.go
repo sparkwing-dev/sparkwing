@@ -2,7 +2,6 @@ package store
 
 import (
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -82,11 +81,6 @@ var authorityFreeTables = []string{
 	"storage_month_usage", "storage_run_usage", "team_first_success",
 }
 
-var (
-	authorityFreeWrite     = regexp.MustCompile(`^(?i:INSERT INTO|UPDATE|DELETE FROM)\s+([a-z_][a-z0-9_]*)[\s(]`)
-	authorityFreeStatement = regexp.MustCompile(`^(?:SELECT pg_advisory_xact_lock\(hashtext\(\?\)\)|SAVEPOINT [a-z_][a-z0-9_]*|RELEASE SAVEPOINT [a-z_][a-z0-9_]*)$`)
-)
-
 // safety: only one statement writing an authority-free table, an advisory lock or a savepoint opened or released
 // keeps authority; WITH, several statements, quoted or qualified names and savepoint rollback all forget it.
 func keepsAuthority(q string) bool {
@@ -94,11 +88,36 @@ func keepsAuthority(q string) bool {
 	if strings.Contains(q, ";") {
 		return false
 	}
-	if authorityFreeStatement.MatchString(q) {
+	if q == "SELECT pg_advisory_xact_lock(hashtext(?))" {
 		return true
 	}
-	match := authorityFreeWrite.FindStringSubmatch(q)
-	return match != nil && slices.Contains(authorityFreeTables, match[1])
+	for _, prefix := range [...]string{"SAVEPOINT ", "RELEASE SAVEPOINT "} {
+		if name, ok := strings.CutPrefix(q, prefix); ok {
+			return identifierLength(name) == len(name) && name != ""
+		}
+	}
+	for _, verb := range [...]string{"INSERT INTO", "UPDATE", "DELETE FROM"} {
+		if len(q) <= len(verb) || !strings.EqualFold(q[:len(verb)], verb) || !sqlSpace(q[len(verb)]) {
+			continue
+		}
+		rest := strings.TrimLeft(q[len(verb):], " \t\n\v\f\r")
+		end := identifierLength(rest)
+		return end != 0 && end < len(rest) && (sqlSpace(rest[end]) || rest[end] == '(') && slices.Contains(authorityFreeTables, rest[:end])
+	}
+	return false
+}
+
+// perf: the write path checks every statement, so the classifier scans bytes rather than allocating a match.
+func identifierLength(s string) int {
+	n := 0
+	for n < len(s) && (s[n] == '_' || 'a' <= s[n] && s[n] <= 'z' || n > 0 && '0' <= s[n] && s[n] <= '9') {
+		n++
+	}
+	return n
+}
+
+func sqlSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r'
 }
 
 // safety: callers own the nodes they receive, so no edit can reach a remembered verification.
