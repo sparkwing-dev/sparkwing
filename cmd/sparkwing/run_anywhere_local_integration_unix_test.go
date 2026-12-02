@@ -25,7 +25,7 @@ func TestLocalRunEvaluatesTheSameGeneratorsAsARunnerHost(t *testing.T) {
 	command := exec.CommandContext(ctx, cli, "run", "anywhere", "-o=json")
 	command.Dir = repo
 	output, err := command.CombinedOutput()
-	if err != nil || !strings.Contains(string(output), "anywhere-generated-ran") || !strings.Contains(string(output), "anywhere-untyped-generated-ran") {
+	if err != nil || !strings.Contains(string(output), "anywhere-generated-ran") || !strings.Contains(string(output), "anywhere-untyped-generated-ran") || !strings.Contains(string(output), "anywhere-untyped-peer-b-ran") || !strings.Contains(string(output), "anywhere-untyped-peer-c-ran") {
 		t.Fatalf("local run: %v\n%s", err, output)
 	}
 }
