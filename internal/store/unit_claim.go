@@ -83,6 +83,8 @@ func (o *Operator) searchClaimUnit(ctx context.Context, demand UnitDemand) (clai
 	wake := claimWakeFrom(ctx)
 	if wake != nil {
 		wake.searched = tx.now(ctx)
+		wake.sampled = time.Now()
+		wake.until = wake.searched.Add(demand.WakeFor)
 	}
 	p, err := tx.ResolveAuthority(ctx, capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: demand.CapabilityPrefix})
 	if err != nil {

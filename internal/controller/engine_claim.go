@@ -19,7 +19,10 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
-const cloudClaimSearchInterval = 250 * time.Millisecond
+const (
+	cloudClaimSearchInterval  = 250 * time.Millisecond
+	repeatedClaimDeadlineWait = 10 * time.Millisecond
+)
 
 // RunnerAdmissionPolicy checks server-owned software policy before a new award.
 // Renewals do not call it because an existing runner must remain able to drain.
@@ -121,6 +124,7 @@ func (s *EngineController) claim(ctx context.Context, authorized capability.Auth
 		held = time.Now().Add(min(body.Wait, controllerwire.MaxClaimWait))
 	}
 	var claim store.UnitClaim
+	var previousDeadline time.Time
 	for {
 		var committed <-chan struct{}
 		searched := time.Now()
@@ -128,12 +132,13 @@ func (s *EngineController) claim(ctx context.Context, authorized capability.Auth
 			// safety: taken before the search, so a commit racing it still wakes the hold.
 			committed = wake.NextCommit()
 		}
-		claim, err = s.authority.ClaimUnit(ctx, store.UnitDemand{WakeBefore: held, FreeSlots: body.FreeSlots, CapabilityPrefix: principal.Capability.Prefix, Kinds: body.Kinds, Labels: slices.Clone(body.Labels), JobNamespace: body.JobNamespace, ExcludedTeamLabels: slices.Clone(body.ExcludedTeamLabels), Target: target, OS: profile.OS, Arch: profile.Arch, Kubernetes: body.Kubernetes})
+		claim, err = s.authority.ClaimUnit(ctx, store.UnitDemand{WakeFor: held.Sub(searched), FreeSlots: body.FreeSlots, CapabilityPrefix: principal.Capability.Prefix, Kinds: body.Kinds, Labels: slices.Clone(body.Labels), JobNamespace: body.JobNamespace, ExcludedTeamLabels: slices.Clone(body.ExcludedTeamLabels), Target: target, OS: profile.OS, Arch: profile.Arch, Kubernetes: body.Kubernetes})
 		if target != nil || !errors.Is(err, store.ErrNotFound) {
 			break
 		}
 		if !held.IsZero() {
-			again, err := s.awaitClaimable(ctx, wake, committed, held, store.Team(principal.Capability.Team), searched, claim.WakeAt, capability.CloudLauncher(c))
+			again, err := s.awaitClaimable(ctx, wake, committed, held, store.Team(principal.Capability.Team), searched, claim, previousDeadline, capability.CloudLauncher(c))
+			previousDeadline = claim.WakeAt
 			if err != nil {
 				return controllerwire.ClaimResponse{}, err
 			}
@@ -159,40 +164,48 @@ func (s *EngineController) claim(ctx context.Context, authorized capability.Auth
 }
 
 // perf: park until a commit, an eligibility deadline or the request's wait limit.
-func (s *EngineController) awaitClaimable(ctx context.Context, wake ClaimWake, committed <-chan struct{}, until time.Time, team store.Team, searched, claimLapse time.Time, cloud bool) (bool, error) {
-	wait := time.Until(until)
-	if wait <= 0 {
+func (s *EngineController) awaitClaimable(ctx context.Context, wake ClaimWake, committed <-chan struct{}, until time.Time, team store.Team, searched time.Time, claim store.UnitClaim, previousDeadline time.Time, cloud bool) (bool, error) {
+	if !time.Now().Before(until) {
 		return false, nil
 	}
-	// safety: the search settles a group wait that has run out. One that lapsed
-	// by the time the search began was already seen, so only a later lapse wakes
-	// the hold, at once if it passed while the search ran.
-	lapse, timed, err := wake.NextGroupWaitDeadline(ctx, team, searched)
+	group, timed, err := wake.NextGroupWaitDeadline(ctx, team, searched)
 	if err != nil {
 		return false, err
 	}
-	wait = time.Until(until)
-	if wait <= 0 {
-		return false, nil
+	lapse := until
+	if timed && group.Before(lapse) {
+		lapse = group
 	}
-	if !claimLapse.IsZero() && (!timed || claimLapse.Before(lapse)) {
-		lapse, timed = claimLapse, true
+
+	now := time.Now()
+	var earliest time.Time
+	if cloud {
+		earliest = searched.Add(cloudClaimSearchInterval)
 	}
-	if timed {
-		wait = min(wait, max(time.Until(lapse), 0))
+	if !claim.WakeAt.IsZero() {
+		if claim.WakeAt.Equal(previousDeadline) {
+			// A coarse or slow store clock can report the same edge on a retry.
+			earliest = laterClaimTime(earliest, now.Add(repeatedClaimDeadlineWait))
+		}
+		if next := now.Add(claim.WakeAfter); next.Before(lapse) {
+			lapse = next
+		}
 	}
-	timer := time.NewTimer(wait)
+	next := laterClaimTime(lapse, earliest)
+	if until.Before(next) {
+		next = until
+	}
+	timer := time.NewTimer(time.Until(next))
 	defer timer.Stop()
 	select {
 	case <-committed:
-		if !cloud {
-			return true, nil
+		if !time.Now().Before(earliest) {
+			return time.Now().Before(until), nil
 		}
-		delay := min(max(time.Until(searched.Add(cloudClaimSearchInterval)), 0), max(time.Until(until), 0))
-		if timed {
-			delay = min(delay, max(time.Until(lapse), 0))
+		if until.Before(earliest) {
+			earliest = until
 		}
-		timer.Reset(delay)
+		timer.Reset(time.Until(earliest))
 		select {
 		case <-timer.C:
 			return time.Now().Before(until), nil
@@ -204,6 +217,13 @@ func (s *EngineController) awaitClaimable(ctx context.Context, wake ClaimWake, c
 	case <-ctx.Done():
 		return false, nil
 	}
+}
+
+func laterClaimTime(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 func engineClaimTarget(body controllerwire.ClaimRequest) (*store.UnitRef, error) {

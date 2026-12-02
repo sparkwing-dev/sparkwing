@@ -23,8 +23,8 @@ type UnitRef struct {
 // come from C2's capability; requirements come from persisted seals, and pool access is
 // decided at each use from the current pool rules.
 type UnitDemand struct {
-	// WakeBefore asks a missed queue search for a timed retry before the hold ends.
-	WakeBefore time.Time `json:"-"`
+	// WakeFor bounds the search for a deadline that can make an idle claim eligible.
+	WakeFor time.Duration `json:"-"`
 	// MaxConcurrent is the runner-reported inventory limit, independent of offered slots.
 	MaxConcurrent int
 	// FreeSlots is remaining poll capacity; nil offers one slot. Awards consume it.
@@ -43,7 +43,9 @@ type UnitDemand struct {
 
 // UnitClaim records the store-derived team and award; source generation remains distinct from eval claim generation.
 type UnitClaim struct {
-	WakeAt           time.Time `json:"-"`
+	// WakeAt identifies the store deadline. WakeAfter measures the remaining wait on the process clock.
+	WakeAt           time.Time     `json:"-"`
+	WakeAfter        time.Duration `json:"-"`
 	Team             Team
 	Kind             capability.UnitKind
 	RunID            string
@@ -64,12 +66,15 @@ type UnitClaim struct {
 // A named trigger Target also accepts the matching here Award's trigger.host after
 // rechecking its first-claim/reclaim window, reservation and requester authority.
 func (o *Operator) ClaimUnit(ctx context.Context, demand UnitDemand) (UnitClaim, error) {
-	if demand.WakeBefore.IsZero() || demand.Target != nil {
+	if demand.WakeFor <= 0 || demand.Target != nil {
 		return o.claimUnit(ctx, demand)
 	}
-	wake := claimWakeDeadline{until: demand.WakeBefore}
+	var wake claimWakeDeadline
 	claim, err := o.claimUnit(context.WithValue(ctx, claimWakeKey{}, &wake), demand)
-	claim.WakeAt = wake.next
+	if !wake.next.IsZero() {
+		claim.WakeAt = wake.next
+		claim.WakeAfter = wake.next.Sub(wake.searched) - time.Since(wake.sampled)
+	}
 	return claim, err
 }
 

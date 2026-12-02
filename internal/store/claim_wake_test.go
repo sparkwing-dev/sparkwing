@@ -11,7 +11,7 @@ import (
 
 func checkTimedAward(t *testing.T, s *Store, demand UnitDemand, clock *time.Time, due time.Time) UnitClaim {
 	t.Helper()
-	demand.WakeBefore = clock.Add(10 * time.Second)
+	demand.WakeFor = 10 * time.Second
 	signal := s.NextCommit()
 	claim, err := s.AsOperator().ClaimUnit(t.Context(), demand)
 	if !errors.Is(err, ErrNotFound) || !claim.WakeAt.Equal(due) {
@@ -105,7 +105,7 @@ func TestClaimWaitUsesPreferredCredentialExpiry(t *testing.T) {
 	}
 	ctx := WithClaimPlacement(t.Context(), ClaimPlacement{Preferences: []PlacementPreference{{Prefers: []string{"gpu"}, Hold: time.Minute}, {}}, Liveness: time.Minute})
 	demand.Target, demand.Kinds = nil, []capability.UnitKind{capability.UnitNode}
-	demand.WakeBefore = now.Add(10 * time.Second)
+	demand.WakeFor = 10 * time.Second
 	claim, err := s.AsOperator().ClaimUnit(ctx, demand)
 	if !errors.Is(err, ErrNotFound) || !claim.WakeAt.Equal(due) {
 		t.Fatalf("credential wake=%s want=%s err=%v", claim.WakeAt, due, err)

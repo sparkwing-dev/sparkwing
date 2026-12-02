@@ -52,7 +52,7 @@ func TestClaimWaitUsesRankingWindow(t *testing.T) {
 	f := rankingFixture(t, true)
 	livePolls(t, f, f.Personal)
 	f.At(time.Second)
-	demand := store.UnitDemand{CapabilityPrefix: f.Self, Kinds: []capability.UnitKind{capability.UnitNode}, WakeBefore: f.ReadyAt.Add(10 * time.Second), Labels: []string{"team-4cpu"}}
+	demand := store.UnitDemand{CapabilityPrefix: f.Self, Kinds: []capability.UnitKind{capability.UnitNode}, WakeFor: 10 * time.Second, Labels: []string{"team-4cpu"}}
 	claim, err := f.Store.AsOperator().ClaimUnit(t.Context(), demand)
 	due := f.ReadyAt.Add(limits.RankingWindow)
 	if !errors.Is(err, store.ErrNotFound) || !claim.WakeAt.Equal(due) {
@@ -73,7 +73,7 @@ func TestClaimWaitUsesPreferenceHoldForCloud(t *testing.T) {
 	f.At(time.Second)
 	const hold = 3 * time.Second
 	ctx := store.WithClaimPlacement(t.Context(), store.ClaimPlacement{Preferences: []store.PlacementPreference{{Prefers: []string{"name=runner"}, Hold: hold}, {}}, Liveness: time.Minute})
-	demand := store.UnitDemand{CapabilityPrefix: f.Launcher, Kinds: []capability.UnitKind{capability.UnitNode}, WakeBefore: f.ReadyAt.Add(10 * time.Second)}
+	demand := store.UnitDemand{CapabilityPrefix: f.Launcher, Kinds: []capability.UnitKind{capability.UnitNode}, WakeFor: 10 * time.Second}
 	due := f.ReadyAt.Add(hold)
 	signal := f.Store.NextCommit()
 	claim, err := f.Store.AsOperator().ClaimUnit(ctx, demand)

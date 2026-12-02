@@ -13,6 +13,7 @@ type claimWakeKey struct{}
 
 type claimWakeDeadline struct {
 	searched time.Time
+	sampled  time.Time
 	until    time.Time
 	next     time.Time
 }
