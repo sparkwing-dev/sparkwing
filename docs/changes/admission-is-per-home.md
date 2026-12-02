@@ -1,7 +1,7 @@
 ### Docs
 
 - **docs:** State that admission and concurrency groups are enforced per home
-  The admission policy and the `ScopeBox` and `Scope` documentation now say
+  The admission policy and the SDK guide's concurrency section now say
   that each Sparkwing home runs its own controller with its own CPU and memory
   ledger and concurrency groups. Two homes on one machine do not coordinate: a
   box group bounds only its own home's jobs, a global group such as a land

@@ -8,20 +8,15 @@ import (
 
 // Scope selects how far a [ConcurrencyGroup]'s budget reaches: only the
 // nodes of one run, every run on one machine, or the whole fleet
-// coordinating through a shared backend. Every scope is enforced by the
-// controller that admits the job. On a developer machine each Sparkwing home
-// runs its own controller, so two homes on one machine do not share any
-// group budget or CPU admission.
+// coordinating through a shared backend.
 type Scope string
 
 const (
 	// ScopeRun bounds the budget to the nodes of a single run.
 	ScopeRun Scope = "run"
 	// ScopeBox bounds a job-level budget to one machine, even when a controller
-	// dispatches several runs to it. The bound holds only for work one
-	// controller admits: a second Sparkwing home on the same machine keeps its
-	// own box budget. Pipeline acceptance refuses box-scoped plan groups
-	// because a run can span machines. Use [JobNode.Concurrency].
+	// dispatches several runs to it. Pipeline acceptance refuses box-scoped
+	// plan groups because a run can span machines. Use [JobNode.Concurrency].
 	ScopeBox Scope = "box"
 	// ScopeGlobal pools the budget across runs naming the group at the same
 	// plan or job level, coordinated through the shared backend. The zero value.
