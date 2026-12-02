@@ -24,6 +24,15 @@ func DefaultPaths() (Paths, error) {
 	return PathsAt(filepath.Join(home, ".sparkwing")), nil
 }
 
+// HomeSource names where DefaultPaths finds the home: "SPARKWING_HOME" when
+// that variable is set, otherwise "default" for ~/.sparkwing.
+func HomeSource() string {
+	if os.Getenv("SPARKWING_HOME") != "" {
+		return "SPARKWING_HOME"
+	}
+	return "default"
+}
+
 // StateDirs lists every directory that may hold runtime state: the home in
 // use and the default ~/.sparkwing, which keeps an earlier home's state after
 // SPARKWING_HOME moves the home elsewhere.

@@ -63,17 +63,35 @@ func LockHeld(home string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	f, err := fssecure.OpenFile(l.lock, os.O_RDWR)
+	return flockHeld(l.lock)
+}
+
+// StartPending reports whether a controller for home is on its way without
+// starting one: another process holds the start claim, or a controller still
+// holds the election lock while its API socket is not answering.
+func StartPending(home string) (bool, error) {
+	l, err := resolveLayout(home)
+	if err != nil {
+		return false, err
+	}
+	if held, err := flockHeld(l.start); err != nil || held {
+		return held, err
+	}
+	return flockHeld(l.lock)
+}
+
+func flockHeld(path string) (bool, error) {
+	f, err := fssecure.OpenFile(path, os.O_RDWR)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("wingd: open lock %s: %w", l.lock, err)
+		return false, fmt.Errorf("wingd: open lock %s: %w", path, err)
 	}
 	defer func() { _ = f.Close() }()
 	ok, err := flockTry(f)
 	if err != nil {
-		return false, fmt.Errorf("wingd: flock %s: %w", l.lock, err)
+		return false, fmt.Errorf("wingd: flock %s: %w", path, err)
 	}
 	if !ok {
 		return true, nil

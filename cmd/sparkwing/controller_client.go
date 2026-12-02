@@ -9,6 +9,7 @@ import (
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
+	"github.com/sparkwing-dev/sparkwing/internal/paths"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 
 	wingdclient "github.com/sparkwing-dev/sparkwing/internal/wingd/client"
@@ -86,15 +87,20 @@ func runningControllerOptions(ctx context.Context, profileName string) (client.E
 	if err != nil {
 		return client.EngineOptions{}, nil, err
 	}
-	return localControllerOptions(ctx, home, wingdclient.QueryLocalController, nil)
+	return localControllerOptions(ctx, home, wingdclient.AwaitLocalController, nil)
 }
 
+const startLocalControllerHint = "read-only commands do not start one; sparkwing run or sparkwing dashboard open starts it"
+
 func noLocalController(home string) error {
-	return &apierr.Error{
-		Code:    hosterr.Unavailable,
-		Message: "no local controller is running for home " + home,
-		Hint:    "read commands do not start one; sparkwing dashboard open or sparkwing run starts it. If you expected another home, check SPARKWING_HOME",
+	return &apierr.Error{Code: hosterr.Unavailable, Message: "no local controller is running for " + describeLocalHome(home), Hint: startLocalControllerHint}
+}
+
+func describeLocalHome(home string) string {
+	if resolved, err := paths.DefaultPaths(); err == nil && paths.HomeSource() == "SPARKWING_HOME" && filepath.Clean(resolved.Root) == filepath.Clean(home) {
+		return "home " + home + " (from SPARKWING_HOME)"
 	}
+	return "home " + home
 }
 
 func controllerOptions(ctx context.Context, profileName string) (client.EngineOptions, func(), error) {
