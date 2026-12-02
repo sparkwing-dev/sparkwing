@@ -11,11 +11,16 @@ func TestListedRunProjectionAllocationBudget(t *testing.T) {
 	request := []byte(`{}`)
 	jobs := strings.Repeat(`"job":{"timeout":100},`, 999)
 	spec := []byte(`{"declarations":{` + jobs + `"last":{}},"resolved":{"settings":{` + jobs + `"last":{}}}}`)
-	allocations := testing.AllocsPerRun(20, func() {
+	project := func() {
 		if _, err := s.decodeListedRun(run, request, spec); err != nil {
 			t.Fatal(err)
 		}
-	})
+	}
+	// safety: background goroutines can only add to the process-wide allocation count.
+	allocations := testing.AllocsPerRun(20, project)
+	for range 4 {
+		allocations = min(allocations, testing.AllocsPerRun(20, project))
+	}
 	// perf: four allocations leave no room for a separate JSON scan of the envelope.
 	// Recheck the projection budget when encoding/json changes its allocation behavior.
 	if allocations > 4 {
