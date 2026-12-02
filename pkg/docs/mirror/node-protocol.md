@@ -133,6 +133,9 @@ operational store. Go pipelines return or wrap `sparkwing.ErrIsolatedHomeRequire
 from `Plan`. The host supplies a temporary `HOME` and `SPARKWING_HOME` remedy
 before intake, even when secret discovery fails. It discards the SDK's message,
 hint and details for this code and keeps other unclassified output withheld.
+That remedy belongs to the refusing pipeline only: when it makes discovery
+incomplete, the withheld-output notice for every other pipeline names
+`sparkwing pipeline show --pipeline <name> --show-withheld`, not a new home.
 
 ```text
 -> {"id":"3","op":"describe"}

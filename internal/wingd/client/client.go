@@ -41,9 +41,10 @@ func protocolTooOld(selfVersion string, ack wingwire.HelloAck) error {
 	}
 	return fmt.Errorf(
 		"%w: daemon speaks protocol %d (sparkwing %s), this pipeline binary speaks protocol %d (sparkwing %s). "+
-			"%s and re-run, or set SPARKWING_HOME to run against a daemon of your own; "+
-			"run `sparkwing pipeline upgrade` to update this pipeline pin",
-		errProtocolTooOld, ack.ProtocolMajor, daemon, wingd.ProtocolMajor, self, pinAdvice)
+			"%s and re-run; run `sparkwing pipeline upgrade` to update this pipeline pin. "+
+			"Setting SPARKWING_HOME to keep the old pin starts a second controller that does not share CPU admission with this one",
+		errProtocolTooOld, ack.ProtocolMajor, daemon, wingd.ProtocolMajor, self, pinAdvice,
+	)
 }
 
 var errDaemonTooOld = errors.New("wingd/client: daemon protocol is older than this client")
@@ -68,7 +69,7 @@ func buildMismatch(selfVersion string, ack wingwire.HelloAck) error {
 	if daemon == "" {
 		daemon = "(unknown)"
 	}
-	return fmt.Errorf("%w: this build is %s and the daemon is %s; the same protocol major does not prove same-build compatibility. When no runs are active, run `sparkwing daemon restart --force` with this build or use a separate SPARKWING_HOME",
+	return fmt.Errorf("%w: this build is %s and the daemon is %s; the same protocol major does not prove same-build compatibility. When no runs are active, run `sparkwing daemon restart --force` with this build",
 		errBuildMismatch, self, daemon)
 }
 
@@ -97,7 +98,8 @@ func daemonTooOld(selfVersion string, ack wingwire.HelloAck) error {
 	return fmt.Errorf(
 		"%w: daemon speaks protocol %d (sparkwing %s), this pipeline binary speaks protocol %d (sparkwing %s). "+
 			"Install sparkwing %s or newer on this host with `sparkwing update`, then run `sparkwing daemon restart --force` when no runs are active",
-		errDaemonTooOld, ack.ProtocolMajor, daemon, wingd.ProtocolMajor, self, minHostingRelease())
+		errDaemonTooOld, ack.ProtocolMajor, daemon, wingd.ProtocolMajor, self, minHostingRelease(),
+	)
 }
 
 var ErrReattachRejected = errors.New("wingd/client: re-attach rejected; lease is gone")
@@ -205,7 +207,7 @@ func (cl *Client) versionSkewHint() string {
 	if self == "" || daemon == "" || self == daemon {
 		return ""
 	}
-	return fmt.Sprintf("admission request rejected as invalid by daemon %s while this sparkwing is %s; a version skew can leave a running daemon unable to admit a newer client. Stop the daemon so the next run brings up a matching one, or run in an isolated SPARKWING_HOME", daemon, self)
+	return fmt.Sprintf("admission request rejected as invalid by daemon %s while this sparkwing is %s; a version skew can leave a running daemon unable to admit a newer client. When no runs are active, run `sparkwing daemon restart --force` with this sparkwing", daemon, self)
 }
 
 type cancelledError struct {

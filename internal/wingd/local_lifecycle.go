@@ -108,7 +108,7 @@ func (l *localLifecycle) reuse(ctx context.Context, opts LocalStartOptions, stat
 		return LocalStatus{}, &apierr.Error{
 			Code:    apierr.Conflict,
 			Message: "the local controller is running and owns this SPARKWING_HOME, so an unadmitted run cannot open its store",
-			Hint:    "Stop the controller with `sparkwing daemon stop`, or set SPARKWING_HOME to a private directory for this run.",
+			Hint:    "Stop the controller with `sparkwing daemon stop`, or run without --allow-unadmitted so the running controller admits the run.",
 		}
 	}
 	status, err := l.Status(ctx)

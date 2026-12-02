@@ -110,9 +110,6 @@ func (g *DeclarationGate) IncompleteReason(pipeline string) string {
 		noun, pronoun = "pipeline", "its"
 	}
 	reason := fmt.Sprintf("%d registered %s failed discovery (%s), so %s secret declarations are unknown", failed, noun, strings.Join(codes, ", "), pronoun)
-	if len(codes) == 1 && codes[0] == string(apierr.IsolatedHomeRequired) {
-		return reason + `; to see this output, retry with HOME="$(mktemp -d)" SPARKWING_HOME="$(mktemp -d)" before the sparkwing command`
-	}
 	return reason + "; to see this output and " + pronoun + " errors, run `" + ShowWithheldCommand(g.masker.Mask(pipeline)) + "`"
 }
 

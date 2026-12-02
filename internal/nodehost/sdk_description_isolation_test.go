@@ -160,7 +160,7 @@ func TestWithheldPlanningOutputExplainsIncompleteDiscovery(t *testing.T) {
 		code apierr.Code
 		want string
 	}{
-		{apierr.IsolatedHomeRequired, `1 registered pipeline failed discovery (isolated_home_required), so its secret declarations are unknown; to see this output, retry with HOME="$(mktemp -d)" SPARKWING_HOME="$(mktemp -d)" before the sparkwing command`},
+		{apierr.IsolatedHomeRequired, "1 registered pipeline failed discovery (isolated_home_required), so its secret declarations are unknown; to see this output and its errors, run `sparkwing pipeline show --pipeline build --show-withheld`"},
 		{apierr.PlanFailed, "1 registered pipeline failed discovery (plan_failed), so its secret declarations are unknown; to see this output and its errors, run `sparkwing pipeline show --pipeline build --show-withheld`"},
 	} {
 		t.Run(string(tc.code), func(t *testing.T) {
