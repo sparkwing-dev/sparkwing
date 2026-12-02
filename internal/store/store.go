@@ -459,11 +459,16 @@ func (op *Operator) runOwnerTx(ctx context.Context, tx *storeTx, runID string) (
 
 // perf: the unary plus on retry.created_at keeps the planner off idx_runs_created, which serves that
 // order but scans every run of the team for each listed row; idx_runs_retry_of finds the few retries.
-const runColumns = `runs.team,runs.id,runs.number,runs.pipeline,runs.status,runs.trigger_source,runs.git_branch,runs.git_sha,
- runs.request_json,runs.plan_json,runs.error,runs.created_at,runs.started_at,runs.finished_at,
+const runSummaryColumns = `runs.team,runs.id,runs.number,runs.pipeline,runs.status,runs.trigger_source,runs.git_branch,runs.git_sha,
+ runs.request_json,runs.error,runs.created_at,runs.started_at,runs.finished_at,
  runs.parent_run_id,runs.repo_display,runs.retry_of,
  COALESCE((SELECT retry.id FROM runs retry WHERE retry.team=runs.team AND retry.retry_of=runs.id ORDER BY +retry.created_at DESC,retry.id DESC LIMIT 1),''),
- runs.lineage_json,runs.replay_of_run_id,runs.replay_of_node_id,runs.annotation_count,runs.top_annotation,runs.annotations_json,runs.admission,` + runAttentionColumn
+ runs.replay_of_run_id,runs.replay_of_node_id,runs.annotation_count,runs.top_annotation,runs.annotations_json,runs.admission,` + runAttentionColumn
+
+const (
+	runColumns     = runSummaryColumns + `,runs.plan_json`
+	runListColumns = runSummaryColumns + `,runs.spec_json`
+)
 
 // RunFilter narrows ListRuns results; zero value matches everything.
 type RunFilter struct {
@@ -537,30 +542,49 @@ func (s *Store) listRuns(ctx context.Context, query string, args []any, f RunFil
 	}
 	query += ` ORDER BY ` + order + ` LIMIT ?`
 
-	rows, err := s.query(ctx, query, args...)
+	tx, err := s.beginSnapshotReadTx(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if cerr := rows.Close(); cerr != nil && err == nil {
-			err = cerr
-		}
-	}()
+	defer rollbackOrLog(tx) //nolint:contextcheck // Rollback uses the context captured by beginTx.
+	tx.listing = true
+	rows, err := tx.queryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer closeRowsInto(rows, &err)
 
-	var out []*Run
+	type listedRun struct {
+		run *Run
+		row RunRow
+	}
+	var page []listedRun
 	for rows.Next() {
-		r, err := scanRun(rows)
+		run := new(Run)
+		var request, spec []byte
+		if err := scanRunSummary(rows, run, &request, &spec); err != nil {
+			return nil, err
+		}
+		row, err := s.decodeListedRun(run, request, spec)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, r)
+		page = append(page, listedRun{run: run, row: row})
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return nil, err
 	}
-	if err := s.refreshRunPresentations(ctx, out, true); err != nil {
+	var out []*Run
+	for _, entry := range page {
+		if err := refreshListedRunTx(ctx, tx, entry.run, entry.row); err != nil {
+			return nil, err
+		}
+		out = append(out, entry.run)
+	}
+	if err := tx.Commit(); err != nil { //nolint:contextcheck // Commit uses the context captured by beginTx.
 		return nil, err
 	}
+
 	if f.hasBeforeCursor() {
 		slices.Reverse(out)
 	}
@@ -577,14 +601,14 @@ func runCursorClause(afterStartedAt int64) string {
 	}
 	// hack: the expanded form rather than a row-value comparison, so the predicate
 	// holds on every SQLite build this driver may sit on.
-	return "(COALESCE(started_at,0) < ? OR (started_at = ? AND id < ?))"
+	return "(COALESCE(started_at,0) <= ? AND (COALESCE(started_at,0) < ? OR (started_at = ? AND id < ?)))"
 }
 
 func runCursorArgs(f RunFilter) []any {
 	if f.AfterStartedAt <= 0 {
 		return []any{f.AfterID}
 	}
-	return []any{f.AfterStartedAt, f.AfterStartedAt, f.AfterID}
+	return []any{f.AfterStartedAt, f.AfterStartedAt, f.AfterStartedAt, f.AfterID}
 }
 
 func runFilterWhere(dialect Dialect, f RunFilter) (string, []any, error) {
@@ -637,7 +661,11 @@ func runFilterWhere(dialect Dialect, f RunFilter) (string, []any, error) {
 		addClause("(parent_run_id IS NULL OR parent_run_id = '')")
 	}
 	if !f.Since.IsZero() {
-		addClause("started_at >= ?", f.Since.UnixNano())
+		since := "started_at >= ?"
+		if len(f.Pipelines)+len(f.GitBranches) > 0 {
+			since = runStartedSinceSQL
+		}
+		addClause(since, f.Since.UnixNano())
 	}
 	if f.hasCursor() && f.hasBeforeCursor() {
 		return "", nil, errBothCursors
@@ -671,32 +699,40 @@ type rowScanner interface {
 }
 
 func scanRun(rs rowScanner, tail ...any) (*Run, error) {
-	var r Run
-	var request, lineage, annotations []byte
+	r := new(Run)
+	var request []byte
+	if err := scanRunSummary(rs, r, &request, append([]any{&r.PlanSnapshot}, tail...)...); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+func scanRunSummary(rs rowScanner, r *Run, request *[]byte, tail ...any) error {
+	var annotations []byte
 	var created int64
 	var started, finished sql.NullInt64
 	var parent sql.NullString
 	destinations := []any{
 		&r.team, &r.ID, &r.Number, &r.Pipeline, &r.Status, &r.TriggerSource, &r.GitBranch, &r.GitSHA,
-		&request, &r.PlanSnapshot, &r.Error, &created, &started, &finished, &parent, &r.DeclaredRepo, &r.RetryOf, &r.RetriedAs,
-		&lineage, &r.ReplayOfRunID, &r.ReplayOfNodeID, &r.AnnotationCount, &r.TopAnnotation, &annotations, &r.Admission, &r.NeedsAttention,
+		request, &r.Error, &created, &started, &finished, &parent, &r.DeclaredRepo, &r.RetryOf, &r.RetriedAs,
+		&r.ReplayOfRunID, &r.ReplayOfNodeID, &r.AnnotationCount, &r.TopAnnotation, &annotations, &r.Admission, &r.NeedsAttention,
 	}
 	if err := rs.Scan(append(destinations, tail...)...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, notFound("run", "")
+			return notFound("run", "")
 		}
-		return nil, err
+		return err
 	}
 	var sealed runspec.SealedRequest
-	if err := json.Unmarshal(request, &sealed); err != nil {
-		return nil, fmt.Errorf("decode run request: %w", err)
+	if err := json.Unmarshal(*request, &sealed); err != nil {
+		return fmt.Errorf("decode run request: %w", err)
 	}
 	display := runspec.DisplayRequest(sealed)
 	r.RepoInherited = sealed.Request.Lineage.RepoInherited
 	r.RepoURL = sealed.Request.Source.Location.RemoteURL
 	if len(annotations) > 0 {
 		if err := json.Unmarshal(annotations, &r.Annotations); err != nil {
-			return nil, fmt.Errorf("decode run annotations: %w", err)
+			return fmt.Errorf("decode run annotations: %w", err)
 		}
 	}
 	r.CreatedAt, r.FinishedAt, r.ParentRunID = time.Unix(0, created).UTC(), stateTime(finished), parent.String
@@ -716,7 +752,7 @@ func scanRun(rs rowScanner, tail ...any) (*Run, error) {
 	if r.RetryOf != "" {
 		r.RetrySource = retrySourceManual
 	}
-	return &r, nil
+	return nil
 }
 
 // Node reports persisted job metadata and attempt history.
@@ -1373,7 +1409,7 @@ func scanApproval(rs rowScanner) (*Approval, error) {
 var schemaNeutral string
 
 // safety: fresh stores get this baseline whole; an older store upgrades only through schemaUpgrades.
-const expectedSchemaVersion = 47
+const expectedSchemaVersion = 48
 
 // ExpectedSchemaVersion returns the schema version this binary
 // understands. Useful for diagnostics, version-mismatch reporting,

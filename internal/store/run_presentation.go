@@ -2,10 +2,10 @@ package store
 
 import (
 	"context"
-
-	"github.com/sparkwing-dev/sparkwing/internal/runstate"
+	"encoding/json"
 
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
 
 // Display projects accepted classifications without changing the immutable seal.
@@ -37,9 +37,72 @@ func (r RunRow) display() runspec.Display {
 
 const unavailableArgumentValue = "(unavailable)"
 
-// safety: isolate lists a run whose sealed arguments cannot be opened with unavailable values;
-// single-run reads keep failing.
-func (s *Store) refreshRunPresentations(ctx context.Context, runs []*Run, isolate bool) error {
+func applyRunPresentation(run *Run, row RunRow) {
+	display := row.Display()
+	run.TrustClass = display.TrustClass
+	run.Args = display.RequestedArgs
+	if row.Spec != nil {
+		run.Args = display.Args
+	}
+	run.Invocation = map[string]any{InvocationSecretArgsKey: display.SecretArgs}
+}
+
+type runPresentationSpec runspec.Spec
+
+// perf: the presentation needs argument slots and display fields, while execution settings can hold one
+// declaration per job. Shadow those fields so encoding/json validates their syntax without decoding them.
+func (s *runPresentationSpec) UnmarshalJSON(body []byte) error {
+	type spec runPresentationSpec
+	type resolved runspec.Resolved
+	projected := struct {
+		*spec
+		Declarations struct{} `json:"declarations"`
+		Resolved     struct {
+			*resolved
+			Settings struct{} `json:"settings"`
+		} `json:"resolved"`
+	}{spec: (*spec)(s)}
+	projected.Resolved.resolved = (*resolved)(&s.Resolved)
+	return json.Unmarshal(body, &projected)
+}
+
+func presentationSpecArgumentSlots(s *runPresentationSpec) argumentSlots {
+	return specArgumentSlots((*runspec.Spec)(s))
+}
+
+// safety: a list isolates unreadable sealed arguments to the affected run.
+func (s *Store) decodeListedRun(run *Run, request, spec []byte) (RunRow, error) {
+	var row RunRow
+	if err := decodeRunRequest(s, run.team, run.ID, request, &row.Request); err != nil {
+		if !runArgumentsUnreadable(err) {
+			return RunRow{}, persistedRunError(err)
+		}
+		row.argumentsUnavailable = true
+	}
+	if len(spec) > 0 && string(spec) != "null" {
+		row.Spec = new(runspec.Spec)
+		if err := decodeRunDocument(s, run.team, run.ID, specArgumentsScope, spec, (*runPresentationSpec)(row.Spec), presentationSpecArgumentSlots); err != nil {
+			if !runArgumentsUnreadable(err) {
+				return RunRow{}, persistedRunError(err)
+			}
+			row.argumentsUnavailable = true
+		}
+	}
+	return row, nil
+}
+
+func refreshListedRunTx(ctx context.Context, tx *storeTx, run *Run, row RunRow) error {
+	expansions, unavailable, err := readAcceptedExpansionsTx(ctx, tx, run.team, run.ID)
+	if err != nil {
+		return err
+	}
+	row.expansions = expansions
+	row.argumentsUnavailable = row.argumentsUnavailable || unavailable
+	applyRunPresentation(run, row)
+	return nil
+}
+
+func (s *Store) refreshRunPresentations(ctx context.Context, runs []*Run) error {
 	if len(runs) == 0 {
 		return nil
 	}
@@ -48,20 +111,13 @@ func (s *Store) refreshRunPresentations(ctx context.Context, runs []*Run, isolat
 		return err
 	}
 	defer rollbackOrLog(tx)
-	tx.listing = isolate
 	for _, run := range runs {
 		row, err := readRunTx(ctx, tx, run.team, run.ID)
 		if err != nil {
 			return err
 		}
 		run.PlanSnapshot = row.Plan
-		display := row.Display()
-		run.TrustClass = display.TrustClass
-		run.Args = display.RequestedArgs
-		if row.Spec != nil {
-			run.Args = display.Args
-		}
-		run.Invocation = map[string]any{InvocationSecretArgsKey: display.SecretArgs}
+		applyRunPresentation(run, row)
 	}
 	return tx.Commit()
 }
@@ -71,7 +127,7 @@ func (s *Store) refreshTriggerPresentations(ctx context.Context, triggers []*Tri
 	for i, trigger := range triggers {
 		runs[i] = &Run{team: trigger.Team, RunSummary: runstate.RunSummary{ID: trigger.ID}}
 	}
-	if err := s.refreshRunPresentations(ctx, runs, false); err != nil {
+	if err := s.refreshRunPresentations(ctx, runs); err != nil {
 		return err
 	}
 	for i, trigger := range triggers {

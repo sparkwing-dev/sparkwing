@@ -69,7 +69,7 @@ func TestReportingReadsSealedFactsWithoutSecretValuesProperty(t *testing.T) {
 
 				filter := store.RunFilter{Pipelines: []string{"fixture"}, Text: []string{"acme"}}
 				runs, err := tenant.ListRuns(t.Context(), filter)
-				if err != nil || len(runs) != 1 || !reflect.DeepEqual(runs[0], run) {
+				if err != nil || len(runs) != 1 || runs[0].PlanSnapshot != nil || !reflect.DeepEqual(runs[0].RunSummary, run.RunSummary) {
 					t.Fatalf("run list = %+v, %v", runs, err)
 				}
 				if count, err := tenant.CountRuns(t.Context(), filter); err != nil || count != 1 {

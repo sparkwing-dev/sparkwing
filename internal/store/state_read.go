@@ -166,8 +166,10 @@ func stateTime(v sql.NullInt64) *time.Time {
 	return &t
 }
 
+const acceptedExpansionsSQL = `SELECT node_id,generation,expansion_body,expansion_digest,expansion_registration FROM nodes WHERE team=? AND run_id=? AND expansion_body IS NOT NULL ORDER BY seq,node_id`
+
 func readAcceptedExpansionsTx(ctx context.Context, tx *storeTx, team Team, id string) (_ []runstate.AcceptedExpansionRow, unavailable bool, _ error) {
-	rows, err := tx.queryContext(ctx, `SELECT node_id,generation,expansion_body,expansion_digest,expansion_registration FROM nodes WHERE team=? AND run_id=? AND expansion_body IS NOT NULL ORDER BY seq,node_id`, team, id)
+	rows, err := tx.queryContext(ctx, acceptedExpansionsSQL, team, id)
 	if err != nil {
 		return nil, false, err
 	}

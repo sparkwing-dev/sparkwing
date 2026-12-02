@@ -37,7 +37,7 @@ func TestListRuns_DisplayFiltersSelectAcrossTheWholeStore(t *testing.T) {
 			t.Fatal(err)
 		}
 		other := r
-		other.ID = "beta-" + r.ID
+		other.ID = "z-beta-" + r.ID
 		if err := beta.TestOnlySeedRun(ctx, other); err != nil {
 			t.Fatal(err)
 		}
@@ -79,6 +79,11 @@ func TestListRuns_DisplayFiltersSelectAcrossTheWholeStore(t *testing.T) {
 				t.Errorf("CountRuns = %d, %v; want %d", n, err, len(tc.want))
 			}
 		})
+	}
+
+	page, err := alpha.ListRuns(ctx, store.RunFilter{RepoNames: []string{"web"}, Limit: 1})
+	if ids := runIDs(page); err != nil || !slices.Equal(ids, []string{"r-manual-feat"}) {
+		t.Fatalf("one-row page = %v, %v; want the first match in alpha", ids, err)
 	}
 }
 

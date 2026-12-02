@@ -1608,11 +1608,11 @@ CREATE UNIQUE INDEX idx_billable_intervals_one_open ON billable_intervals(team,r
 
 CREATE INDEX idx_runs_started ON runs(started_at DESC);
 
-CREATE INDEX idx_runs_pipeline ON runs(team,pipeline, started_at DESC);
+CREATE INDEX idx_runs_pipeline ON runs(team,pipeline,(COALESCE(started_at,0)),id);
 
 CREATE INDEX idx_runs_sha_started ON runs(team,git_sha, started_at DESC);
 
-CREATE INDEX idx_runs_branch_started ON runs(team,git_branch, started_at DESC);
+CREATE INDEX idx_runs_branch_started ON runs(team,git_branch,(COALESCE(started_at,0)),id);
 
 CREATE INDEX idx_runs_retry_of ON runs(team,retry_of);
 
@@ -2027,3 +2027,9 @@ CREATE TABLE audit_privacy_migrations (
     completed BIGINT NOT NULL CHECK(completed IN (0,1))
 );
 INSERT INTO audit_privacy_migrations(version,completed) VALUES (1,1);
+
+CREATE INDEX idx_nodes_claim_context_fk ON nodes(team,claim_context_ref) WHERE claim_context_ref IS NOT NULL;
+CREATE INDEX idx_triggers_claim_context_fk ON triggers(team,claim_context_ref) WHERE claim_context_ref IS NOT NULL;
+CREATE INDEX idx_runs_list_started ON runs(team,(COALESCE(started_at,0)),id);
+CREATE INDEX idx_nodes_run_attention ON nodes(team,run_id,node_id) WHERE ready_at IS NOT NULL AND claimed_by IS NULL AND status != 'done' AND attention_reason != '';
+CREATE INDEX idx_nodes_accepted_expansions ON nodes(team,run_id,seq,node_id) WHERE expansion_body IS NOT NULL;

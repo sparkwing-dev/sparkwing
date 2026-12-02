@@ -114,13 +114,17 @@ func (run claimContextRun) id(nodeID string, kind capability.UnitKind, requireme
 	}{kind, requirements, run.sealed.Request, run.sealed.Provenance, run.options, run.guards, placement, run.repoKey, run.repoDisplay, run.repository, run.dispatch, run.subject, run.principal, run.foreground, tiers})
 }
 
+const claimContextInsertSQL = `INSERT INTO claim_contexts(team,id,requirements,unit_kind,overflow_account,overflow_minutes)
+VALUES (?,?,?,?,?,?) ON CONFLICT(team,id) DO UPDATE SET unit_kind=excluded.unit_kind WHERE FALSE`
+
 func (run claimContextRun) persistTx(ctx context.Context, tx *storeTx, team Team, id, requirements string, kind capability.UnitKind) error {
 	var account, minutes any
 	if run.sealed.Request.Burst != nil {
 		account, minutes = run.principal, run.sealed.Request.Burst.OverflowMinutes
 	}
-	// safety: the upsert locks the context so a concurrent cleanup cannot delete it before its unit is inserted.
-	_, err := tx.execContext(ctx, `INSERT INTO claim_contexts(team,id,requirements,unit_kind,overflow_account,overflow_minutes) VALUES (?,?,?,?,?,?) ON CONFLICT(team,id) DO UPDATE SET id=excluded.id`, team, id, requirements, kind, account, minutes)
+	// safety: PostgreSQL locks the conflicting context before checking WHERE, so retirement cannot remove it
+	// before its unit is inserted. SQLite serializes writes in this transaction.
+	_, err := tx.execContext(ctx, claimContextInsertSQL, team, id, requirements, kind, account, minutes)
 	return err
 }
 
@@ -162,6 +166,6 @@ func deleteUnusedClaimContextTx(ctx context.Context, tx *storeTx, team Team, id 
 	if err := tx.QueryRowContext(ctx, `SELECT id FROM claim_contexts WHERE team=? AND id=?`+tx.forUpdate(), team, id).Scan(&id); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	_, err := tx.execContext(ctx, `DELETE FROM claim_contexts WHERE team=? AND id=? AND NOT EXISTS (SELECT 1 FROM nodes WHERE team=? AND claim_context=?) AND NOT EXISTS (SELECT 1 FROM triggers WHERE team=? AND claim_context=?)`, team, id, team, id, team, id)
+	_, err := tx.execContext(ctx, `DELETE FROM claim_contexts WHERE team=? AND id=? AND NOT EXISTS (SELECT 1 FROM nodes WHERE team=? AND claim_context_ref=?) AND NOT EXISTS (SELECT 1 FROM triggers WHERE team=? AND claim_context_ref=?)`, team, id, team, id, team, id)
 	return err
 }

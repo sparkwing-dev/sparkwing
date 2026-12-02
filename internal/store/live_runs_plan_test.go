@@ -44,7 +44,7 @@ func TestExpiredTriggerSearchStartsFromLiveRuns(t *testing.T) {
 func TestExecutionActivityCountsOnlyLiveRuns(t *testing.T) {
 	now := time.Now().UnixNano()
 	team := "default"
-	got, plan := livePlanIndexes(t, executionActivityQuery, team, team, team, now, team, now, team, now, team, now, team)
+	got, plan := livePlanIndexes(t, executionActivitySQL(DialectSQLite), team, team, team, now, team, now, team, now, team, now, team)
 	var runIndexes []string
 	for _, name := range got {
 		if strings.HasPrefix(name, "idx_runs_") {

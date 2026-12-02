@@ -144,14 +144,14 @@ func runBeforeCursorClause(beforeStartedAt int64) string {
 	if beforeStartedAt <= 0 {
 		return "(started_at > 0 OR (COALESCE(started_at,0) <= 0 AND id > ?))"
 	}
-	return "(started_at > ? OR (started_at = ? AND id > ?))"
+	return "(COALESCE(started_at,0) >= ? AND (started_at > ? OR (started_at = ? AND id > ?)))"
 }
 
 func runBeforeCursorArgs(f RunFilter) []any {
 	if f.BeforeStartedAt <= 0 {
 		return []any{f.BeforeID}
 	}
-	return []any{f.BeforeStartedAt, f.BeforeStartedAt, f.BeforeID}
+	return []any{f.BeforeStartedAt, f.BeforeStartedAt, f.BeforeStartedAt, f.BeforeID}
 }
 
 // RunCursorKey is the started_at value a cursor names for a run that started at

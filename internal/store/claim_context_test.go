@@ -241,3 +241,37 @@ func TestClaimContextRetiresWithItsLastUnfinishedNode(t *testing.T) {
 		}
 	}
 }
+
+func TestClaimContextReuseDoesNotRewriteParent(t *testing.T) {
+	s := newTestStore(t)
+	if _, err := s.db.Exec(`CREATE TRIGGER reject_context_update BEFORE UPDATE ON claim_contexts
+		BEGIN SELECT RAISE(ABORT, 'rewrote claim context'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.inTx(t.Context(), func(tx *storeTx) error {
+		var run claimContextRun
+		for range 2 {
+			if err := run.persistTx(t.Context(), tx, "default", "shared", "", capability.UnitNode); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestClaimContextForeignKeysSeekChildIndexes(t *testing.T) {
+	s := newTestStore(t)
+	conn, err := s.db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	plan := explainLines(t, conn, `EXPLAIN QUERY PLAN DELETE FROM claim_contexts WHERE team=? AND id=?`, "default", "shared")
+	for _, index := range []string{"idx_nodes_claim_context_fk", "idx_triggers_claim_context_fk"} {
+		if !strings.Contains(plan, index+" (team=? AND claim_context_ref=?)") {
+			t.Errorf("foreign-key check does not seek %s:\n%s", index, plan)
+		}
+	}
+}

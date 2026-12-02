@@ -357,7 +357,7 @@ func (o *Operator) ListRuns(ctx context.Context, f RunFilter) (_ []*Run, err err
 	if err != nil {
 		return nil, err
 	}
-	return o.s.listRuns(ctx, `SELECT `+runColumns+` FROM runs`+where, args, f)
+	return o.s.listRuns(ctx, `SELECT `+runListColumns+` FROM runs`+where, args, f)
 }
 
 // GetNode returns this tenant's job or ErrNotFound.

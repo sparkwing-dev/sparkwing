@@ -20,6 +20,9 @@ type schemaUpgrade struct {
 
 // safety: only a store at a listed version whose digest matches that release is changed; every step runs inside
 // the open transaction, which holds the migrate advisory lock on PostgreSQL, so concurrent openers upgrade once.
+// schema47Digest identifies a shipped schema 47 store, the baseline the schema 48 index upgrade starts from.
+const schema47Digest = "750cd7cf8694201ddbd7b6f1dd9f8aa2f45d00ddbd0a28ca3c8df40d8aa931d1"
+
 var schemaUpgrades = []schemaUpgrade{
 	{
 		from: 30, release: "v0.69.2", digest: "d0f42d8e52dd4ce999ace44a3767b6302d87e54c3b79dd544dfc5cd1ff8c0cf4",
@@ -101,7 +104,25 @@ var schemaUpgrades = []schemaUpgrade{
 	{from: 46, release: "schema 46", digest: schema46Digest, statements: []string{
 		`ALTER TABLE runs ADD COLUMN claim_spec_json BLOB`,
 	}, backfill: func(ctx context.Context, tx *storeTx) error { return tx.operator.backfillClaimSpecTx(ctx, tx) }},
+	{from: 47, release: "schema 47", digest: schema47Digest, statements: schema48IndexStatements},
 }
+
+var schema48NewIndexes = []string{
+	`CREATE INDEX idx_nodes_claim_context_fk ON nodes(team,claim_context_ref) WHERE claim_context_ref IS NOT NULL`,
+	`CREATE INDEX idx_triggers_claim_context_fk ON triggers(team,claim_context_ref) WHERE claim_context_ref IS NOT NULL`,
+	`CREATE INDEX idx_runs_list_started ON runs(team,(COALESCE(started_at,0)),id)`,
+	`CREATE INDEX idx_nodes_run_attention ON nodes(team,run_id,node_id) WHERE ready_at IS NOT NULL AND claimed_by IS NULL AND ` + nodeNotDone + ` AND attention_reason != ''`,
+	`CREATE INDEX idx_nodes_accepted_expansions ON nodes(team,run_id,seq,node_id) WHERE expansion_body IS NOT NULL`,
+}
+
+// safety: PostgreSQL holds each build's write lock until the upgrade commits. Three builds scan nodes.
+// Dropping the old list indexes blocks reads of runs until commit. Schedule an in-place upgrade accordingly.
+var schema48IndexStatements = append(slices.Clone(schema48NewIndexes),
+	`DROP INDEX idx_runs_pipeline`,
+	`DROP INDEX idx_runs_branch_started`,
+	`CREATE INDEX idx_runs_pipeline ON runs(team,pipeline,(COALESCE(started_at,0)),id)`,
+	`CREATE INDEX idx_runs_branch_started ON runs(team,git_branch,(COALESCE(started_at,0)),id)`,
+)
 
 // safety: on PostgreSQL each build blocks writes to runs and the drop blocks all access to it until the upgrade
 // commits, which is safe because the controller opens the store before it serves.

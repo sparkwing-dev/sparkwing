@@ -21,13 +21,14 @@ SELECT `+runColumns+`
 	if err != nil {
 		return nil, err
 	}
-	if err := t.s.refreshRunPresentations(ctx, []*Run{run}, false); err != nil {
+	if err := t.s.refreshRunPresentations(ctx, []*Run{run}); err != nil {
 		return nil, err
 	}
 	return run, nil
 }
 
-// ListRuns returns t's runs, newest first, filtered by f.
+// ListRuns returns summaries of t's runs, newest first, filtered by f.
+// ListRuns leaves PlanSnapshot nil.
 func (t *Tenant) ListRuns(ctx context.Context, f RunFilter) ([]*Run, error) {
 	if t.team == "" {
 		return nil, ErrNoTeam
@@ -37,7 +38,7 @@ func (t *Tenant) ListRuns(ctx context.Context, f RunFilter) ([]*Run, error) {
 		return nil, err
 	}
 	where = strings.Replace(where, " WHERE ", " AND ", 1)
-	return t.s.listRuns(ctx, `SELECT `+runColumns+` FROM runs WHERE team = ?`+where, append([]any{t.team}, args...), f)
+	return t.s.listRuns(ctx, `SELECT `+runListColumns+` FROM runs WHERE team = ?`+where, append([]any{t.team}, args...), f)
 }
 
 // RetryTreeMember is one run of a retry tree, carrying only what orders

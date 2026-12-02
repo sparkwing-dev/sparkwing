@@ -1,6 +1,9 @@
 package store
 
-import "context"
+import (
+	"context"
+	"strings"
+)
 
 // ExecutionActivity reports this tenant's executable runs and live resource holders.
 type ExecutionActivity struct{ Runs, QueuedTriggers, HeldLeases int }
@@ -14,14 +17,21 @@ func (t *Tenant) ExecutionActivity(ctx context.Context) (ExecutionActivity, erro
 	defer rollbackOrLog(tx)
 	now := tx.now(ctx).UnixNano()
 	var activity ExecutionActivity
-	err = tx.QueryRowContext(ctx, executionActivityQuery, t.team, t.team, t.team, now, t.team, now, t.team, now, t.team, now, t.team).Scan(&activity.Runs, &activity.QueuedTriggers, &activity.HeldLeases)
+	err = tx.QueryRowContext(ctx, executionActivitySQL(tx.dialect), t.team, t.team, t.team, now, t.team, now, t.team, now, t.team, now, t.team).Scan(&activity.Runs, &activity.QueuedTriggers, &activity.HeldLeases)
 	if err != nil {
 		return ExecutionActivity{}, err
 	}
 	return activity, tx.Commit() //nolint:contextcheck // Commit uses the context captured by beginTx.
 }
 
-// perf: active's status term reads idx_runs_live, so the count costs the live runs, not retained history.
+// perf: SQLite without planner statistics can prefer a list index over the partial live index.
+func executionActivitySQL(dialect Dialect) string {
+	if dialect == DialectSQLite {
+		return strings.Replace(executionActivityQuery, "FROM runs r JOIN", "FROM runs r INDEXED BY idx_runs_live JOIN", 1)
+	}
+	return executionActivityQuery
+}
+
 const executionActivityQuery = `WITH executable AS (
  SELECT id FROM runs WHERE team=? AND intake_mode='execute' AND request_json IS NOT NULL
 ), active AS (

@@ -233,6 +233,7 @@ func TestSchemaUpgradeBackfillsClaimInputsFromAcceptedSeal(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	store.RewindToSchema47ForTest(t, f.s)
 	if _, err := f.s.DB().Exec(`ALTER TABLE runs DROP COLUMN claim_spec_json`); err != nil {
 		t.Fatal(err)
 	}

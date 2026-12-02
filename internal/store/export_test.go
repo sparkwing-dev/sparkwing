@@ -137,6 +137,11 @@ const (
 	limitEventsIndex = "CREATE INDEX idx_limit_events_key ON limit_events(kind, digest, at);\n\n"
 )
 
+var schema48ReplacedRunIndexes = [][2]string{
+	{`CREATE INDEX idx_runs_pipeline ON runs(team,pipeline,(COALESCE(started_at,0)),id)`, `CREATE INDEX idx_runs_pipeline ON runs(team,pipeline, started_at DESC)`},
+	{`CREATE INDEX idx_runs_branch_started ON runs(team,git_branch,(COALESCE(started_at,0)),id)`, `CREATE INDEX idx_runs_branch_started ON runs(team,git_branch, started_at DESC)`},
+}
+
 const (
 	schema45LiveChildIndex = "-- The parent-cancellation sweep reads only live child runs, not retained history.\n" +
 		"CREATE INDEX idx_runs_live_children ON runs(team,id) WHERE parent_run_id <> '' AND status IN ('pending','running');\n"
@@ -148,9 +153,27 @@ const (
 		"CREATE INDEX idx_runs_list_filter ON runs(team,number,status,git_sha,parent_run_id,started_at,finished_at);\n"
 )
 
+// safety: the digest proves the fixture is the shipped schema 47 DDL, which lacks the schema 48 claim context and
+// run-list indexes and keeps the older pipeline and branch list indexes.
+func schema47NeutralForTest(t testing.TB) string {
+	t.Helper()
+	neutral := schemaNeutral
+	for _, ddl := range schema48NewIndexes {
+		neutral = strings.Replace(neutral, "\n"+ddl+";", "", 1)
+	}
+	for _, pair := range schema48ReplacedRunIndexes {
+		neutral = strings.Replace(neutral, pair[0]+";", pair[1]+";", 1)
+	}
+	neutral = strings.TrimSuffix(neutral, "\n")
+	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(neutral))); got != schema47Digest {
+		t.Fatalf("schema 47 fixture digest %s", got)
+	}
+	return neutral
+}
+
 func schema46NeutralForTest(t testing.TB) string {
 	t.Helper()
-	neutral := strings.Replace(schemaNeutral, "    claim_spec_json BLOB,\n", "", 1)
+	neutral := strings.Replace(schema47NeutralForTest(t), "    claim_spec_json BLOB,\n", "", 1)
 	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(neutral))); got != schema46Digest {
 		t.Fatalf("schema 46 fixture digest %s", got)
 	}
@@ -252,10 +275,29 @@ func SeedInvitationEmailsForTest(t testing.TB, st *Store, accountID string, n in
 	}
 }
 
+// RewindToSchema47ForTest returns a store to the schema 47 indexes: without the schema 48 claim context and run-list
+// indexes, and with the older pipeline and branch list indexes.
+func RewindToSchema47ForTest(t testing.TB, st *Store) {
+	t.Helper()
+	var statements []string
+	for _, ddl := range schema48NewIndexes {
+		statements = append(statements, "DROP INDEX "+strings.Fields(ddl)[2])
+	}
+	for _, pair := range schema48ReplacedRunIndexes {
+		statements = append(statements, "DROP INDEX "+strings.Fields(pair[0])[2], pair[1])
+	}
+	for _, statement := range statements {
+		if _, err := st.DB().ExecContext(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // RewindToSchema45ForTest returns a store to the schema 45 run indexes: the live child index in place of the live
 // run and run-list filter indexes.
 func RewindToSchema45ForTest(t testing.TB, st *Store) {
 	t.Helper()
+	RewindToSchema47ForTest(t, st)
 	for _, statement := range []string{
 		`ALTER TABLE runs DROP COLUMN claim_spec_json`,
 		`DROP INDEX idx_runs_list_filter`,
@@ -478,7 +520,7 @@ func LiveRunPlansForTest(t *testing.T, s *Store, team string) map[string]string 
 	}{
 		"reconcile page":     {s.AsOperator().controllerRunsPage(), []any{"", 100}},
 		"expired triggers":   {expiredTriggersQuery, []any{now, now, now}},
-		"execution activity": {executionActivityQuery, []any{team, team, team, now, team, now, team, now, team, now, team}},
+		"execution activity": {executionActivitySQL(s.dialect), []any{team, team, team, now, team, now, team, now, team, now, team}},
 		"unawaited children": {s.AsOperator().unawaitedChildrenQuery(), []any{100}},
 	}
 	explain := `EXPLAIN QUERY PLAN `
