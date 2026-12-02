@@ -106,7 +106,7 @@ func (s *Store) quiescenceProbe(ctx context.Context) (controllerStoreStamp, time
 	if err != nil {
 		return stamp, time.Time{}, false
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	if err := conn.Raw(func(raw any) error {
 		if sqlite, ok := raw.(interface{ controllerConnectionID() uint64 }); ok {
 			stamp.connection = sqlite.controllerConnectionID()

@@ -89,7 +89,7 @@ func TestControllerQuiescenceCannotAcknowledgeOtherWritesDuringPass(t *testing.T
 					return nil
 				}
 				if !scoped {
-					ctx = t.Context()
+					ctx = context.WithValue(ctx, quiescencePassKey{}, (*quiescencePass)(nil))
 				}
 				_, err := s.exec(ctx, "INSERT INTO settings(key,value) VALUES('racing',?)", []byte("true"))
 				return err
