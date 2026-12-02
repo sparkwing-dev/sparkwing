@@ -81,6 +81,8 @@ var authorityFreeTables = []string{
 	"storage_month_usage", "storage_run_usage", "team_first_success",
 }
 
+var authorityFreeVerbs = [...]string{"INSERT INTO", "UPDATE", "DELETE FROM"}
+
 // safety: only one statement writing an authority-free table, an advisory lock or a savepoint opened or released
 // keeps authority; WITH, several statements, quoted or qualified names and savepoint rollback all forget it.
 func keepsAuthority(q string) bool {
@@ -96,7 +98,7 @@ func keepsAuthority(q string) bool {
 			return identifierLength(name) == len(name) && name != ""
 		}
 	}
-	for _, verb := range [...]string{"INSERT INTO", "UPDATE", "DELETE FROM"} {
+	for _, verb := range authorityFreeVerbs {
 		if len(q) <= len(verb) || !strings.EqualFold(q[:len(verb)], verb) || !sqlSpace(q[len(verb)]) {
 			continue
 		}
