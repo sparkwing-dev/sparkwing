@@ -40,7 +40,7 @@ func (t *Tenant) ReadClaimRunDocuments(ctx context.Context, runID string) (Claim
 	if err != nil {
 		return ClaimRunDocuments{}, err
 	}
-	defer rollbackOrLog(tx)
+	defer rollbackOrLog(tx) //nolint:contextcheck // Rollback uses the context captured by beginTx.
 	return readClaimRunDocumentsTx(ctx, tx, t.team, runID)
 }
 

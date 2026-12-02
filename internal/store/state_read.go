@@ -163,8 +163,10 @@ const lifecycleNodeColumns = `node_id,status,outcome,COALESCE(claimed_by,''),cap
 func scanLifecycleNode(row rowScanner, runID runspec.RunID, extra ...any) (runstate.NodeRow, error) {
 	v := runstate.NodeRow{Ref: runspec.NodeRef{RunID: runID}}
 	var ready, lease, finish, cancel sql.NullInt64
-	fields := []any{&v.Ref.NodeID, &v.Status, &v.Outcome, &v.ClaimedBy, &v.CapabilityPrefix, &v.OwnerCapabilityPrefix,
-		&v.Generation, &v.Attempt, &ready, &lease, &finish, &cancel, &v.CancelReason}
+	fields := []any{
+		&v.Ref.NodeID, &v.Status, &v.Outcome, &v.ClaimedBy, &v.CapabilityPrefix, &v.OwnerCapabilityPrefix,
+		&v.Generation, &v.Attempt, &ready, &lease, &finish, &cancel, &v.CancelReason,
+	}
 	if err := row.Scan(append(fields, extra...)...); err != nil {
 		return v, err
 	}
