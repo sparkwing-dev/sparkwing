@@ -188,7 +188,8 @@ func (t *Tenant) admitWorkTx(ctx context.Context, tx *storeTx, binding runstate.
 	}
 	// Trial policy effects commit only if every group grants. A wait retains no
 	// earlier group, and cancel_others cannot preempt before a later group waits.
-	if _, err := tx.execContext(ctx, `SAVEPOINT admission_set`); err != nil {
+	trial, err := savepointTx(ctx, tx, "admission_set")
+	if err != nil {
 		return runstate.AcquireSlotResponse{}, err
 	}
 	result := runstate.AcquireSlotResponse{Kind: runstate.AcquireGranted, HolderID: id, LeaseExpiresAt: time.Unix(0, expires)}
@@ -211,11 +212,11 @@ func (t *Tenant) admitWorkTx(ctx context.Context, tx *storeTx, binding runstate.
 		}
 	}
 	if result.Kind != runstate.AcquireGranted && result.Kind != runstate.AcquireCancellingOthers {
-		if _, err := tx.execContext(ctx, `ROLLBACK TO SAVEPOINT admission_set`); err != nil {
+		if err := trial.rollback(ctx, tx); err != nil {
 			return runstate.AcquireSlotResponse{}, err
 		}
 	}
-	if _, err := tx.execContext(ctx, `RELEASE SAVEPOINT admission_set`); err != nil {
+	if err := trial.release(ctx, tx); err != nil {
 		return runstate.AcquireSlotResponse{}, err
 	}
 	if result.Kind == runstate.AcquireQueued {
