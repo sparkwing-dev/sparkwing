@@ -50,10 +50,11 @@ func (t *storeTx) rememberAuthority(reads []rememberedAuthority) {
 	}
 }
 
-// safety: a node's capability or session, membership and team rows stay locked until commit and a session's
-// membership epoch is insert-only; only a teamless account session also reads an account row no lock covers.
+// safety: a node's capability or session, membership role and team rows stay locked until commit. A requirement
+// also reads membership and session membership epochs, and a teamless account session its account row; no lock
+// covers those rows, so such nodes are read again after any write.
 func fencedAuthorityNode(node authorityNode) bool {
-	return node.principal.Capability.Subject.Kind != capability.SubjectAccount || node.readsMembership()
+	return node.requirement == nil && (node.principal.Capability.Subject.Kind != capability.SubjectAccount || node.readsMembership())
 }
 
 // safety: a savepoint rollback releases row locks taken after the savepoint, and a write this classifier does
