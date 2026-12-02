@@ -773,7 +773,7 @@ func blobLiteral(st *store.Store, statement string) string {
 }
 
 func TestSchema50UpgradesExistingOwnerRuns(t *testing.T) {
-	for _, version := range []int{49, 47, 46} {
+	for _, version := range []int{49, 48, 47, 46} {
 		t.Run(fmt.Sprintf("from_%d", version), func(t *testing.T) {
 			checkSchema50OwnerRevisions(t, version)
 		})
@@ -789,6 +789,9 @@ func checkSchema50OwnerRevisions(t *testing.T, version int) {
 	case 49:
 		store.RewindToSchema49ForTest(t, st)
 		digest = "4d232881c3f211d61fa66fcccb232aa57a6503b563c5aff07dc53c8f5c102b32"
+	case 48:
+		store.RewindToSchema49ForTest(t, st)
+		digest = "183f78599d773e6c6f2f65f1faf2c5c59f3ae96ac67d59aadb803d218fe6c336"
 	case 47:
 		store.RewindToSchema47ForTest(t, st)
 		digest = "750cd7cf8694201ddbd7b6f1dd9f8aa2f45d00ddbd0a28ca3c8df40d8aa931d1"
