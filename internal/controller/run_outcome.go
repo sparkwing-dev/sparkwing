@@ -21,6 +21,7 @@ func (s *Server) handleRunObservation(w http.ResponseWriter, r *http.Request, a 
 	}
 	after, wait := snapshotCondition(r)
 	var stop <-chan struct{}
+	// safety: this hold has no expiry wake, so credentials with a deadline get an immediate read.
 	if wait > 0 && s.runWake != nil && a.Principal.Capability.ExpiresAt == nil {
 		shutdown, release, ok := s.snapshotHolds.admit(team)
 		if ok {
