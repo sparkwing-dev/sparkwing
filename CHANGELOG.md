@@ -20,6 +20,21 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.83.2] - 2026-12-02
+
+### Changed
+
+- **release:** Limit the stale-docs exception to manual runs and record it on the tag
+  Only manual release runs can pass `--allow-stale-docs`. When a cut uses the
+  exception, its annotated release tag records the exact `cut:documented:published`
+  tuple.
+
+### Fixed
+
+- **controller:** Start even if the terminal admission lookup times out
+  The controller logs the lookup failure and retries during its periodic
+  admission sweep.
+
 ## [v0.83.1] - 2026-12-01
 
 ### Added
