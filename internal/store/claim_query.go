@@ -686,6 +686,16 @@ func (q *claimSQL) source(kinds []capability.UnitKind) string {
 	return strings.Join(queries, ` UNION ALL `)
 }
 
+func (q *claimSQL) cloudClassSQL(selectors, labels string) string {
+	var sizes []string
+	for ordinal, size := range match.CloudSizes() {
+		sizes = append(sizes, `SELECT '`+size.Label+`' AS label,`+fmt.Sprint(size.CreditClass)+` AS cpu_class,`+fmt.Sprint(ordinal)+` AS ordinal`)
+	}
+	return `(SELECT size.cpu_class FROM (` + strings.Join(sizes, ` UNION ALL `) + `) size WHERE ` + q.terms(selectors, func(alt string) string {
+		return `(` + alt + `=size.label OR (NOT ` + cloudSizeLabelSQL(alt) + ` AND ` + q.contains(labels, alt) + `))`
+	}) + ` ORDER BY size.ordinal LIMIT 1)`
+}
+
 func (q *claimSQL) query(facts []claimFacts, teams []claimTeamFacts, rates CreditRateTable, kinds []capability.UnitKind, demand UnitDemand, now int64) (string, error) {
 	q.facts = facts
 	q.runScope = ""
@@ -775,13 +785,7 @@ func (q *claimSQL) query(facts []claimFacts, teams []claimTeamFacts, rates Credi
 	// Current funding cannot invalidate a hold for an eligible better tier.
 	fundingNeeded := slices.ContainsFunc(sqlFacts, func(f claimFacts) bool { return f.Metered == 1 })
 	if fundingNeeded {
-		var sizes []string
-		for ordinal, size := range match.CloudSizes() {
-			sizes = append(sizes, `SELECT '`+size.Label+`' AS label,`+fmt.Sprint(size.CreditClass)+` AS cpu_class,`+fmt.Sprint(ordinal)+` AS ordinal`)
-		}
-		class = `(SELECT size.cpu_class FROM (` + strings.Join(sizes, ` UNION ALL `) + `) size WHERE ` + q.terms("unfunded.selectors", func(alt string) string {
-			return `(` + alt + `=size.label OR (NOT ` + cloudSizeLabelSQL(alt) + ` AND ` + q.contains(q.at("unfunded.facts", "labels"), alt) + `))`
-		}) + ` ORDER BY size.ordinal LIMIT 1)`
+		class = q.cloudClassSQL("unfunded.selectors", q.at("unfunded.facts", "labels"))
 	}
 	writer := q.at(request, "provenance", "writer")
 	account, machine := writerPrincipalSQL(writer, "account"), writerPrincipalSQL(writer, "machine")

@@ -321,6 +321,13 @@ func searchClaimRoutesTx(ctx context.Context, tx *storeTx, demand UnitDemand, te
 		if best != nil && compareClaimHeads(route, *best) >= 0 {
 			break
 		}
+		funded, err := claimRouteFundedTx(ctx, tx, template, route)
+		if err != nil {
+			return claimHead{}, err
+		}
+		if !funded {
+			continue
+		}
 		template.placementFree, template.preferencesFree, err = claimPlacementFreeTx(ctx, tx, route.Team, route.Unit, template.policy)
 		if err != nil {
 			return claimHead{}, err
@@ -340,6 +347,43 @@ func searchClaimRoutesTx(ctx context.Context, tx *storeTx, demand UnitDemand, te
 		return claimHead{}, notFound("eligible work", "")
 	}
 	return *best, nil
+}
+
+func claimRouteFundedTx(ctx context.Context, tx *storeTx, template *claimSQL, route claimHead) (bool, error) {
+	current := template.facts[0]
+	if current.Cloud == 0 || current.Metered == 0 || route.Context == "" || route.Unit.Kind != capability.UnitNode {
+		return true, nil
+	}
+	i := slices.IndexFunc(template.teams, func(f claimTeamFacts) bool { return f.Team == string(route.Team) })
+	if i < 0 {
+		return true, nil
+	}
+	team := template.teams[i]
+	unfunded := func(rate CreditRate) bool {
+		return team.Held != 0 || team.Available < rate.Cores || team.Balance < rate.MicroPerSecond*SliceSeconds
+	}
+	if !slices.ContainsFunc(template.rates, unfunded) {
+		return true, nil
+	}
+
+	// safety: the context binds every selector input, so the head's class applies to the whole route.
+	q := claimSQL{dialect: template.dialect}
+	labels, err := q.jsonParam(current.Labels)
+	if err != nil {
+		return false, err
+	}
+	selectors := q.unitSelectors("'node'", q.blob("n.execution_json"), q.blob("r.request_json"), "NULL")
+	query := `SELECT ` + q.cloudClassSQL(selectors, labels) + ` FROM nodes n JOIN runs r ON r.team=n.team AND r.id=n.run_id
+ WHERE n.team=? AND n.run_id=? AND n.node_id=?`
+	var class sql.NullInt64
+	err = tx.QueryRowContext(ctx, query, append(q.args, route.Team, route.Unit.RunID, route.Unit.NodeID)...).Scan(&class)
+	if err != nil || !class.Valid {
+		return false, err
+	}
+	// safety: an unpriced class still reaches the award path so it can fail the job with its diagnostic.
+	return !slices.ContainsFunc(template.rates, func(rate CreditRate) bool {
+		return rate.Cores == class.Int64 && unfunded(rate)
+	}), nil
 }
 
 func claimRouteHeadsTx(ctx context.Context, tx *storeTx, template *claimSQL) ([]claimHead, error) {

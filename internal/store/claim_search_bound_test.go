@@ -142,6 +142,65 @@ func TestClaimSearchCappedBacklogDoesNotExamineNodes(t *testing.T) {
 	}
 }
 
+func TestClaimSearchCPUCapPreservesAwardOrderAndBoundsBacklogVisits(t *testing.T) {
+	s, demand := launcherFairnessFixture(t)
+	rewriteSchemaExec(t, s.db, `INSERT INTO nodes(team,run_id,node_id,status,ready_at,spec_json,execution_json,claim_requirements,claim_context)
+ SELECT team,run_id,'reserve','pending',ready_at,spec_json,execution_json,claim_requirements,claim_context FROM nodes WHERE team='a'`)
+	for _, node := range []runspec.NodeID{"job", "reserve"} {
+		named := demand
+		named.Target = &UnitRef{Kind: capability.UnitNode, RunID: "run", NodeID: node}
+		if _, err := s.AsOperator().ClaimUnit(t.Context(), named); err != nil {
+			t.Fatalf("reserve 4 vCPUs for %s: %v", node, err)
+		}
+	}
+	rewriteSchemaExec(t, s.db, `WITH RECURSIVE backlog(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM backlog WHERE i<400)
+ INSERT INTO nodes(team,run_id,node_id,status,ready_at,spec_json,execution_json,claim_requirements,claim_context)
+ SELECT n.team,n.run_id,'capped-'||i,'pending',1,n.spec_json,n.execution_json,n.claim_requirements,n.claim_context
+ FROM nodes n CROSS JOIN backlog WHERE n.team='a' AND n.node_id='job'`)
+
+	rewriteSchemaExec(t, s.db, `INSERT INTO teams(name,created_at,updated_at) VALUES ('c',1,1)`)
+	if _, err := (&Tenant{s: s, team: "c"}).RecordCreditGrant(t.Context(), CreditGrantRequest{
+		Kind: CreditGrantFree, AmountMicro: 100000000, Reference: "claim-fixture-c", CreatedBy: "fixture",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	body := sealWith(t, runspec.SealedRequest{Request: runspec.Request{
+		Team: "c", Dispatch: runspec.DispatchController,
+		Git: runspec.Git{Repository: runspec.Repository{Key: "gh:1", Display: "https://github.com/acme/repo"}},
+	}}, assertedProvenance(t, "ci", "", ""))
+	rewriteSchemaExec(t, s.db, `INSERT INTO runs(team,id,number,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,repo_display,dispatch,intake_mode,created_principal,created_at,log_retention_class,log_retention_days)
+ SELECT 'c','run-c',number,pipeline,status,?,request_hash,request_sealed_at,repo_key,repo_display,dispatch,intake_mode,created_principal,created_at,log_retention_class,log_retention_days FROM runs WHERE team='b'`, body)
+	rewriteSchemaExec(t, s.db, `UPDATE nodes SET ready_at=100 WHERE team='b'`)
+	rewriteSchemaExec(t, s.db, `INSERT INTO nodes(team,run_id,node_id,status,ready_at,spec_json,execution_json)
+ SELECT 'c','run-c','job','pending',2,spec_json,execution_json FROM nodes WHERE team='b'`)
+	indexFixtureUnit(t, s, "c", UnitRef{Kind: capability.UnitNode, RunID: "run-c", NodeID: "job"})
+	rewriteSchemaExec(t, s.db, `INSERT INTO nodes(team,run_id,node_id,status,ready_at,spec_json,execution_json,claim_requirements,claim_context)
+ SELECT team,run_id,'next','pending',ready_at+1,spec_json,execution_json,claim_requirements,claim_context FROM nodes WHERE team IN ('b','c')`)
+	rewriteSchemaExec(t, s.db, `UPDATE teams SET claim_award_ordinal=CASE name WHEN 'b' THEN 1 WHEN 'c' THEN 2 ELSE 0 END`)
+
+	var capped atomic.Int64
+	countClaimVisits(t, s, func(id string) {
+		if strings.HasPrefix(id, "capped-") {
+			capped.Add(1)
+		}
+	}, nil)
+	var awards []string
+	for _, want := range []string{"b/job", "c/job", "b/next", "c/next"} {
+		capped.Store(0)
+		claim, err := s.AsOperator().ClaimUnit(t.Context(), demand)
+		award := string(claim.Team) + "/" + string(claim.NodeID)
+		if err != nil || award != want {
+			t.Fatalf("claim=%s error=%v; want %s", award, err, want)
+		}
+		awards = append(awards, award)
+		// safety: the launcher still reads one queued node to discover the team.
+		if got := capped.Load(); got > 1 {
+			t.Errorf("examined %d capped nodes while awarding %s; want at most one", got, award)
+		}
+	}
+	t.Logf("awards: %v", awards)
+}
+
 func TestClaimSearchActionsFindsBoundPushBehindOlderRuns(t *testing.T) {
 	s, demand := unitClaimFixture(t)
 	actions := authorityRoot("actions", "a")

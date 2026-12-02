@@ -220,7 +220,7 @@ var reviewedRuntimeRelations = map[string]string{
 	"(*claimSQL).headSQL":            "selects from claim source subqueries whose own statements the guard judges",
 	"(*claimSQL).alternatives":       "selects from json_each or unnest over one value",
 	"(*claimSQL).source":             "selects from its own literal FROM clauses over nodes, eval_units and triggers",
-	"(*claimSQL).query":              "selects from a union of literal cloud sizes",
+	"(*claimSQL).cloudClassSQL":      "selects from a union of literal cloud sizes",
 }
 
 // safety: queue_team routes an App delivery after verification and is filtered by hand; the guard's
