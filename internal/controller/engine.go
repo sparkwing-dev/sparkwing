@@ -2,7 +2,6 @@ package controller
 
 import (
 	"context"
-	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
@@ -40,7 +39,6 @@ type EngineController struct {
 // sole writer may supply one.
 type ClaimWake interface {
 	NextCommit() <-chan struct{}
-	NextGroupWaitDeadline(ctx context.Context, team store.Team, after time.Time) (time.Time, bool, error)
 }
 
 // ReconcileJob uses C1 ReconcileRequest and returns its persisted node and claim.

@@ -241,6 +241,7 @@ type claimSQL struct {
 	heads            []claimHead
 	holdProof        bool
 	holdDeadline     time.Time
+	queueDeadline    time.Time
 	preferenceLapses string
 	projected        bool
 	// perf: a JSON array narrowing a projection to these jobs of the bound run; empty projects all.
@@ -662,7 +663,15 @@ func (q *claimSQL) source(kinds []capability.UnitKind) string {
 			if q.route {
 				from = `nodes n`
 			}
-			queries = append(queries, `SELECT n.team,n.run_id,n.node_id,0 AS source_generation,n.ready_at AS arrived,'node' AS kind,`+q.blob("n.execution_json")+` AS execution,n.claim_requirements AS requirements,COALESCE(n.queue_started_at,n.ready_at) AS placed FROM `+from+` WHERE `+q.sourceScope("n", kind)+` AND n.status='pending' AND n.ready_at IS NOT NULL AND n.ready_at<=`+clockNow+` AND n.claimed_by IS NULL AND n.capability_prefix='' AND n.cancel_requested_at IS NULL AND NOT EXISTS (SELECT 1 FROM runs dr WHERE dr.team=n.team AND dr.id=n.run_id AND dr.claim_wait_ns>0 AND (n.queue_started_at IS NULL OR n.queue_started_at<=`+clockNow+`-dr.claim_wait_ns))`)
+			scope := q.sourceScope("n", kind)
+			readiness := `n.ready_at<=` + clockNow
+			var waitColumn string
+			if !q.queueDeadline.IsZero() {
+				waitColumn = `,n.group_wait_started_at`
+				from += ` JOIN team_facts deadline_team ON deadline_team.team=n.team`
+				readiness = `n.ready_at<` + q.param(q.queueDeadline.UnixNano()) + ` AND (n.ready_at>` + clockNow + ` OR n.group_wait_started_at IS NOT NULL)`
+			}
+			queries = append(queries, `SELECT n.team,n.run_id,n.node_id,0 AS source_generation,n.ready_at AS arrived,'node' AS kind,`+q.blob("n.execution_json")+` AS execution,n.claim_requirements AS requirements,COALESCE(n.queue_started_at,n.ready_at) AS placed`+waitColumn+` FROM `+from+` WHERE `+scope+` AND n.status='pending' AND n.ready_at IS NOT NULL AND `+readiness+` AND n.claimed_by IS NULL AND n.capability_prefix='' AND n.cancel_requested_at IS NULL AND NOT EXISTS (SELECT 1 FROM runs dr WHERE dr.team=n.team AND dr.id=n.run_id AND dr.claim_wait_ns>0 AND (n.queue_started_at IS NULL OR n.queue_started_at<=`+clockNow+`-dr.claim_wait_ns))`)
 		case capability.UnitEval:
 			from := `eval_units e JOIN nodes n ON n.team=e.team AND n.run_id=e.run_id AND n.node_id=e.source_node_id`
 			clockJoin := ` JOIN clock ON TRUE`
@@ -687,7 +696,17 @@ func (q *claimSQL) source(kinds []capability.UnitKind) string {
 			if q.route {
 				from = `triggers t JOIN runs tr ON tr.team=t.team AND tr.id=t.id`
 			}
-			queries = append(queries, `SELECT t.team,t.id AS run_id,'' AS node_id,0 AS source_generation,t.available_at AS arrived,`+q.param(string(kind))+` AS kind,NULL AS execution,t.claim_requirements AS requirements,t.available_at AS placed FROM `+from+` WHERE `+q.sourceScope("t", kind)+` AND t.unit_kind=`+q.param(string(kind))+` AND t.status='pending' AND t.claimed_by IS NULL AND t.capability_prefix='' AND t.cancel_requested_at IS NULL AND t.available_at<=clock.now AND (t.expires_at IS NULL OR t.expires_at>clock.now) AND (t.started_at IS NOT NULL OR tr.claim_wait_ns<=0 OR tr.created_at>clock.now-tr.claim_wait_ns)`)
+			unit := q.param(string(kind))
+			scope := q.sourceScope("t", kind)
+			unitFilter := q.param(string(kind))
+			readiness := `t.available_at<=clock.now`
+			var waitColumn string
+			if !q.queueDeadline.IsZero() {
+				waitColumn = `,CAST(NULL AS BIGINT)`
+				from += ` JOIN team_facts deadline_team ON deadline_team.team=t.team`
+				readiness = `t.available_at>clock.now AND t.available_at<` + q.param(q.queueDeadline.UnixNano())
+			}
+			queries = append(queries, `SELECT t.team,t.id AS run_id,'' AS node_id,0 AS source_generation,t.available_at AS arrived,`+unit+` AS kind,NULL AS execution,t.claim_requirements AS requirements,t.available_at AS placed`+waitColumn+` FROM `+from+` WHERE `+scope+` AND t.unit_kind=`+unitFilter+` AND t.status='pending' AND t.claimed_by IS NULL AND t.capability_prefix='' AND t.cancel_requested_at IS NULL AND `+readiness+` AND (t.expires_at IS NULL OR t.expires_at>clock.now) AND (t.started_at IS NOT NULL OR tr.claim_wait_ns<=0 OR tr.created_at>clock.now-tr.claim_wait_ns)`)
 		}
 	}
 	return strings.Join(queries, ` UNION ALL `)
@@ -795,10 +814,18 @@ func (q *claimSQL) query(facts []claimFacts, teams []claimTeamFacts, rates Credi
 	}
 	writer := q.at(request, "provenance", "writer")
 	account, machine := writerPrincipalSQL(writer, "account"), writerPrincipalSQL(writer, "machine")
+	var timedFields string
+	if !q.queueDeadline.IsZero() {
+		timedFields = ",ready.group_wait_started_at,ready.execution"
+	}
 	raw := `SELECT ready.team,ready.run_id,ready.node_id,ready.source_generation,ready.arrived,ready.placed,ready.kind,ready.requirements,ri.repo_key,ri.repo_display,ri.repo_identity AS repository,` + request + ` AS request,ri.guards AS guards,` + selectors + ` AS selectors,` + prefers + ` AS preferences,ri.created_principal,tm.claim_ranking,tm.claim_award_ordinal,
- CASE WHEN (` + account + `)<>'' THEN ` + account + ` WHEN (` + machine + `)<>'' THEN (SELECT CASE WHEN COUNT(*)>0 AND COUNT(DISTINCT m.created_by)=1 AND MIN(CASE WHEN COALESCE(CAST(` + q.at(q.blob("m.authority_json"), "origin", "personal") + ` AS TEXT),'false') IN ('true','1') AND m.created_by<>'' THEN 1 ELSE 0 END)=1 THEN MIN(m.created_by) ELSE '' END FROM capabilities m WHERE m.team=ri.team AND m.subject_id=(` + machine + `) AND m.subject_kind='machine' AND m.bind_kind='none' AND m.parent_id IS NULL) ELSE '' END AS requester
+ CASE WHEN (` + account + `)<>'' THEN ` + account + ` WHEN (` + machine + `)<>'' THEN (SELECT CASE WHEN COUNT(*)>0 AND COUNT(DISTINCT m.created_by)=1 AND MIN(CASE WHEN COALESCE(CAST(` + q.at(q.blob("m.authority_json"), "origin", "personal") + ` AS TEXT),'false') IN ('true','1') AND m.created_by<>'' THEN 1 ELSE 0 END)=1 THEN MIN(m.created_by) ELSE '' END FROM capabilities m WHERE m.team=ri.team AND m.subject_id=(` + machine + `) AND m.subject_kind='machine' AND m.bind_kind='none' AND m.parent_id IS NULL) ELSE '' END AS requester` + timedFields + `
  FROM ready JOIN run_inputs ri ON ri.team=ready.team AND ri.id=ready.run_id JOIN teams tm ON tm.name=ri.team JOIN clock ON TRUE
  WHERE ri.team IN (` + liveTeamsSQL + `) AND NOT EXISTS (SELECT 1 FROM triggers deadline WHERE deadline.team=ri.team AND deadline.id=ri.id AND deadline.expires_at<=clock.now)`
+	sourceColumns := "team,run_id,node_id,source_generation,arrived,kind,execution,requirements,placed"
+	if !q.queueDeadline.IsZero() {
+		sourceColumns += ",group_wait_started_at"
+	}
 	ancestorOrigin := q.at(q.blob("ar.request_json"), "request", "origin")
 	ancestorParent := `CASE WHEN ` + ancestorOrigin + `='retry' THEN ar.retry_of WHEN ` + ancestorOrigin + `='child' THEN COALESCE(ar.parent_run_id,'') ELSE '' END`
 	funded := `(` + q.number(q.at("sized.facts", "metered")) + `=0 OR (sized.cpu_class IS NOT NULL AND ((rates.price IS NULL AND ` + q.number(q.at("sized.facts", "current")) + `=1) OR (tf.held=0 AND tf.balance>=rates.price*` + fmt.Sprint(SliceSeconds) + ` AND (` + q.number(q.at("sized.facts", "cloud")) + `=0 OR tf.available>=sized.cpu_class)))))`
@@ -819,6 +846,9 @@ func (q *claimSQL) query(facts []claimFacts, teams []claimTeamFacts, rates Credi
 	workProjection := "w.team,w.run_id,w.node_id,w.source_generation,w.kind,w.arrived,w.placed,w.claim_award_ordinal,w.claim_ranking,w.run_anywhere,w.pinned,w.repo,w.request"
 	if fundingNeeded {
 		workProjection += ",w.selectors"
+	}
+	if !q.queueDeadline.IsZero() {
+		workProjection += ",w.group_wait_started_at,w.execution"
 	}
 	if !q.holdProof {
 		workProjection += ",w.created_principal"
@@ -849,7 +879,7 @@ func (q *claimSQL) query(facts []claimFacts, teams []claimTeamFacts, rates Credi
  ` + claimantScopes + `,
  ` + overflowCTE + `,
  rates AS MATERIALIZED (SELECT ` + q.number(q.at("rate.value", "cores")) + ` AS cpu_class,` + q.number(q.at("rate.value", "micro_per_second")) + ` AS price FROM ` + q.array(rateParam, "rate") + `),
- ` + runScopeCTE + headsCTE + q.shapes + `source(team,run_id,node_id,source_generation,arrived,kind,execution,requirements,placed) AS MATERIALIZED (` + ready + `),ready AS NOT MATERIALIZED (SELECT * FROM source ` + readyFilter + `),` + runInputs + `,work_input AS MATERIALIZED (` + raw + `),tiered AS NOT MATERIALIZED (SELECT base.*,` + q.repositoryTiers("base") + ` AS repo_tiers FROM work_input base),work AS MATERIALIZED (SELECT base.*,CASE WHEN ` + q.anywhere("base.request") + ` THEN 1 ELSE 0 END AS run_anywhere,CASE WHEN ` + q.pinned("base.selectors") + ` THEN 1 ELSE 0 END AS pinned,CASE WHEN EXISTS (SELECT 1 FROM ` + q.array("base.repo_tiers", "tier") + `) THEN 1 ELSE 0 END AS repo FROM tiered base),
+ ` + runScopeCTE + headsCTE + q.shapes + `source(` + sourceColumns + `) AS MATERIALIZED (` + ready + `),ready AS NOT MATERIALIZED (SELECT * FROM source ` + readyFilter + `),` + runInputs + `,work_input AS MATERIALIZED (` + raw + `),tiered AS NOT MATERIALIZED (SELECT base.*,` + q.repositoryTiers("base") + ` AS repo_tiers FROM work_input base),work AS MATERIALIZED (SELECT base.*,CASE WHEN ` + q.anywhere("base.request") + ` THEN 1 ELSE 0 END AS run_anywhere,CASE WHEN ` + q.pinned("base.selectors") + ` THEN 1 ELSE 0 END AS pinned,CASE WHEN EXISTS (SELECT 1 FROM ` + q.array("base.repo_tiers", "tier") + `) THEN 1 ELSE 0 END AS repo FROM tiered base),
  ancestors(team,child,id,origin,parent) AS (SELECT ar.team,ar.id,ar.id,` + ancestorOrigin + `,` + ancestorParent + ` FROM runs ar JOIN work aw ON aw.team=ar.team AND aw.run_id=ar.id UNION SELECT a.team,a.child,ar.id,` + ancestorOrigin + `,` + ancestorParent + ` FROM ancestors a JOIN runs ar ON ar.team=a.team AND ar.id=a.parent),
  unfunded AS ` + materialized + ` (SELECT ` + workProjection + `,c.facts FROM work w JOIN claimant_scopes c ON c.team=w.team JOIN clock ON TRUE WHERE ` + eligibility + `)` + fundingCTEs
 	placement, err := q.placementCTEs(q.policy)
@@ -857,6 +887,9 @@ func (q *claimSQL) query(facts []claimFacts, teams []claimTeamFacts, rates Credi
 		return "", err
 	}
 	ctes += placement
+	if !q.queueDeadline.IsZero() {
+		return ctes + q.queueLapsesSQL(), nil
+	}
 	if q.holdProof {
 		currentRank := q.claimRankSQL("w", "current.facts")
 		return ctes + ` SELECT DISTINCT w.team,w.run_id,w.node_id,w.source_generation,w.kind FROM admissible w CROSS JOIN current_claimant current JOIN clock ON TRUE WHERE w.ranked=1 AND w.repo=0 AND clock.now<w.arrived+` + fmt.Sprint(int64(limits.RankingWindow)) + ` AND w.claim_rank>=0 AND w.claim_rank<` + currentRank, nil
@@ -865,8 +898,7 @@ func (q *claimSQL) query(facts []claimFacts, teams []claimTeamFacts, rates Credi
 		prefix := q.at("w.facts", "prefix") + `=` + q.param(demand.CapabilityPrefix)
 		rank := `SELECT w.arrived+` + fmt.Sprint(int64(limits.RankingWindow)) + ` AS deadline FROM admissible w CROSS JOIN clock WHERE ` + prefix + ` AND w.ranked=1 AND ` + q.rankingHold()
 		if q.preferenceLapses != "" {
-			prefix = q.at("w.facts", "prefix") + `=` + q.param(demand.CapabilityPrefix)
-			rank += ` UNION ALL SELECT ` + q.preferenceLapses + ` FROM admissible w CROSS JOIN clock WHERE ` + prefix + ` AND w.kind='node' AND (w.repo=0 OR w.preference_rank<(SELECT COUNT(*) FROM steps s WHERE ` + unitIdentitySQL("s", "w") + `))`
+			rank += ` UNION ALL SELECT ` + q.preferenceLapses + ` FROM admissible w CROSS JOIN clock WHERE ` + q.at("w.facts", "prefix") + `=` + q.param(demand.CapabilityPrefix) + ` AND w.kind='node' AND (w.repo=0 OR w.preference_rank<(SELECT COUNT(*) FROM steps s WHERE ` + unitIdentitySQL("s", "w") + `))`
 		}
 		return ctes + `,claim_lapses(deadline) AS (` + rank + `) SELECT MIN(deadline) FROM claim_lapses WHERE deadline<` + q.param(q.holdDeadline.UnixNano()), nil
 	}

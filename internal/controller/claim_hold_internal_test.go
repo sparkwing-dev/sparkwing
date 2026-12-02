@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -26,9 +25,9 @@ type claimHoldFixture struct {
 
 // safety: the run's trigger is held elsewhere and its one job is not ready yet,
 // so a queue claim for jobs finds nothing.
-func newClaimHoldFixture(t *testing.T, wake func(*store.Store) ClaimWake) claimHoldFixture {
+func newClaimHoldFixture(t *testing.T, wake func(*store.Store) ClaimWake, opts ...store.Option) claimHoldFixture {
 	t.Helper()
-	e, _ := engineRuntimeStore(t)
+	e, _ := engineRuntimeStore(t, opts...)
 	owner := engineRuntimeClaim(t, e, capability.UnitTrigger)
 	engineSQL(t, e.Store, `INSERT INTO nodes(team,run_id,node_id,status,spec_json,execution_json) VALUES ('a','run','job','pending',?,?)`, []byte(`{"id":"job"}`), []byte(`{}`))
 	engineAcceptedFixturePlan(t, e, "a", "run")
@@ -42,9 +41,13 @@ func newClaimHoldFixture(t *testing.T, wake func(*store.Store) ClaimWake) claimH
 }
 
 func (f claimHoldFixture) claim(ctx context.Context, path string, wait time.Duration) <-chan *httptest.ResponseRecorder {
+	return f.claimWithBody(ctx, path, wait, `{"runner_version":"v1","kinds":["node"]}`)
+}
+
+func (f claimHoldFixture) claimWithBody(ctx context.Context, path string, wait time.Duration, body string) <-chan *httptest.ResponseRecorder {
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
-		r := httptest.NewRequestWithContext(ctx, "POST", path, strings.NewReader(`{"runner_version":"v1","kinds":["node"]}`))
+		r := httptest.NewRequestWithContext(ctx, "POST", path, strings.NewReader(body))
 		r.Header.Set("Authorization", "Bearer "+f.raw)
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set(controllerwire.ClaimWaitHeader, strconv.FormatInt(wait.Milliseconds(), 10))
@@ -72,9 +75,13 @@ type waitingWake struct {
 	waiting chan struct{}
 }
 
-func (w waitingWake) NextGroupWaitDeadline(ctx context.Context, team store.Team, after time.Time) (time.Time, bool, error) {
-	w.waiting <- struct{}{}
-	return w.ClaimWake.NextGroupWaitDeadline(ctx, team, after)
+func (w waitingWake) NextCommit() <-chan struct{} {
+	signal := w.ClaimWake.NextCommit()
+	select {
+	case w.waiting <- struct{}{}:
+	default:
+	}
+	return signal
 }
 
 // Runs on the real clock because the award checks leases the fixture took on it.
@@ -118,94 +125,15 @@ func TestHeldClaimAnswersEmptyAtItsBound(t *testing.T) {
 	})
 }
 
-type countingWake struct {
-	ClaimWake
-	searches atomic.Int32
-	lapse    time.Duration
-	lapseAt  time.Time
-	lookup   func()
-}
-
-func (c *countingWake) NextCommit() <-chan struct{} {
-	c.searches.Add(1)
-	return c.ClaimWake.NextCommit()
-}
-
-func (c *countingWake) NextGroupWaitDeadline(_ context.Context, _ store.Team, after time.Time) (time.Time, bool, error) {
-	if c.lookup != nil {
-		c.lookup()
-	}
-	if c.lapseAt.IsZero() {
-		c.lapseAt = time.Now().Add(c.lapse)
-	}
-	return c.lapseAt, c.lapseAt.After(after), nil
-}
-
-// A group wait that runs out is settled by a search, so the hold searches again
-// at that moment rather than leaving the job until the bound.
-func TestHeldClaimSearchesAgainWhenAGroupWaitRunsOut(t *testing.T) {
-	wake := &countingWake{lapse: 2 * time.Second}
-	f := newClaimHoldFixture(t, func(s *store.Store) ClaimWake { wake.ClaimWake = s; return wake })
+func TestHeldClaimWaitsBeforeRepeatingSameDeadline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		done := f.claim(t.Context(), "/api/v1/runners/claim", controllerwire.MaxClaimWait)
-		time.Sleep(wake.lapse - time.Millisecond)
-		synctest.Wait()
-		if n := wake.searches.Load(); n != 1 {
-			t.Fatalf("searches before the group wait ran out: %d, want 1", n)
-		}
-		time.Sleep(time.Millisecond)
-		synctest.Wait()
-		if n := wake.searches.Load(); n != 2 {
-			t.Fatalf("searches once the group wait ran out: %d, want 2", n)
-		}
-		<-done
-	})
-}
-
-// A group wait can run out between the search and the deadline lookup, so the
-// lookup must still wake the hold for it rather than treat it as already settled.
-func TestHeldClaimSearchesAgainWhenAGroupWaitRunsOutDuringTheSearch(t *testing.T) {
-	wake := &countingWake{}
-	f := newClaimHoldFixture(t, func(s *store.Store) ClaimWake { wake.ClaimWake = s; return wake })
-	synctest.Test(t, func(t *testing.T) {
-		wake.lookup = func() {
-			if wake.searches.Load() == 1 {
-				time.Sleep(2 * time.Second)
-			}
-		}
-		wake.lapseAt = time.Now().Add(time.Second)
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		done := f.claim(ctx, "/api/v1/runners/claim", controllerwire.MaxClaimWait)
-		time.Sleep(2 * time.Second)
-		synctest.Wait()
-		searches := wake.searches.Load()
-		cancel()
-		<-done
-		if searches != 2 {
-			t.Fatalf("searches after a group wait lapsed during the lookup: %d, want 2", searches)
-		}
-	})
-}
-
-// A lapse the last search already saw, such as a job this claimant cannot take,
-// must not wake the hold again, or it would search in a loop until the bound.
-func TestHeldClaimDoesNotSpinOnAGroupWaitItAlreadySaw(t *testing.T) {
-	wake := &countingWake{}
-	f := newClaimHoldFixture(t, func(s *store.Store) ClaimWake { wake.ClaimWake = s; return wake })
-	synctest.Test(t, func(t *testing.T) {
-		wake.lapseAt = time.Now().Add(-time.Second)
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		wake.lookup = func() {
-			if wake.searches.Load() > 2 {
-				cancel()
-			}
-		}
 		start := time.Now()
-		<-f.claim(ctx, "/api/v1/runners/claim", controllerwire.MaxClaimWait)
-		if n, elapsed := wake.searches.Load(), time.Since(start); n != 1 || elapsed != controllerwire.MaxClaimWait {
-			t.Fatalf("hold with an already-lapsed group wait: %d searches over %s, want 1 over %s", n, elapsed, controllerwire.MaxClaimWait)
+		claim := store.UnitClaim{WakeAt: start, WakeAfter: 0}
+		if !awaitClaimable(t.Context(), nil, start.Add(time.Second), start, claim, claim.WakeAt, false) {
+			t.Fatal("repeated deadline ended the hold")
+		}
+		if elapsed := time.Since(start); elapsed != repeatedClaimDeadlineWait {
+			t.Fatalf("repeated deadline wait = %s, want %s", elapsed, repeatedClaimDeadlineWait)
 		}
 	})
 }

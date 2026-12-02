@@ -67,7 +67,7 @@ func TestNextCommitWakesOnWritesOnly(t *testing.T) {
 
 // A held claim must search again when a group wait runs out, because that
 // search is what settles the waiting job.
-func TestNextGroupWaitDeadlineNamesTheEarliestLapse(t *testing.T) {
+func TestHeldClaimReadsGroupDeadlineAndSettlesAtTheLapse(t *testing.T) {
 	f := admissionFixture(t, storetest.New(t), 1, 1)
 	admissionWant(t, f, admissionBinding(f), f.holder, runstate.AcquireGranted)
 	plan, owner := admissionAcceptedPlan(t, f, func(doc *nodewire.PlanDoc) {
@@ -78,30 +78,26 @@ func TestNextGroupWaitDeadlineNamesTheEarliestLapse(t *testing.T) {
 	if _, err := f.tenant.TransitionNode(t.Context(), store.ReadyNode{Ref: ref, Actor: owner}); err != nil {
 		t.Fatal(err)
 	}
-	if _, timed, err := f.s.NextGroupWaitDeadline(t.Context(), f.tenant.Team(), time.Time{}); err != nil || timed {
-		t.Fatalf("deadline before any group wait started: timed=%v err=%v", timed, err)
-	}
 	now, err := f.s.TestOnlyDatabaseTime(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(5 * time.Second)
 	f.s.SetTestClock(t, func() time.Time { return now })
-	demand := store.UnitDemand{CapabilityPrefix: owner.CapabilityPrefix, Kinds: []capability.UnitKind{capability.UnitNode}}
-	if _, err := f.s.AsOperator().ClaimUnit(t.Context(), demand); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("full group claim: %v", err)
+	demand := store.UnitDemand{CapabilityPrefix: owner.CapabilityPrefix, Kinds: []capability.UnitKind{capability.UnitNode}, WakeFor: 10 * time.Second}
+	if claim, err := f.s.AsOperator().ClaimUnit(t.Context(), demand); !errors.Is(err, store.ErrNotFound) || !claim.WakeAt.IsZero() {
+		t.Fatalf("claim before recorded group wait = %s, %v", claim.WakeAt, err)
 	}
 	lapse := now.Add(time.Second)
-	if deadline, timed, err := f.s.NextGroupWaitDeadline(t.Context(), f.tenant.Team(), now); err != nil || !timed || !deadline.Equal(lapse) {
-		t.Fatalf("deadline of a 1s group wait started at %s: %s timed=%v err=%v, want %s", now, deadline, timed, err, lapse)
+	if claim, err := f.s.AsOperator().ClaimUnit(t.Context(), demand); !errors.Is(err, store.ErrNotFound) || !claim.WakeAt.Equal(lapse) {
+		t.Fatalf("group wake = %s, want %s: %v", claim.WakeAt, lapse, err)
 	}
-	if deadline, timed, err := f.s.NextGroupWaitDeadline(t.Context(), "", now); err != nil || !timed || !deadline.Equal(lapse) {
-		t.Fatalf("Cloud group deadline %s, want %s: timed=%v err=%v", deadline, lapse, timed, err)
+	now = lapse
+	if claim, err := f.s.AsOperator().ClaimUnit(t.Context(), demand); !errors.Is(err, store.ErrNotFound) || !claim.WakeAt.IsZero() {
+		t.Fatalf("already-lapsed wait was rescheduled: %s, %v", claim.WakeAt, err)
 	}
-	if _, timed, err := f.s.NextGroupWaitDeadline(t.Context(), f.tenant.Team(), lapse); err != nil || timed {
-		t.Fatalf("a lapse the caller already saw was reported again: timed=%v err=%v", timed, err)
-	}
-	if _, timed, err := f.s.NextGroupWaitDeadline(t.Context(), "other-team", time.Time{}); err != nil || timed {
-		t.Fatalf("another team's claim woke for this group wait: timed=%v err=%v", timed, err)
+	row, err := f.tenant.ReadNode(t.Context(), ref)
+	if err != nil || row.Outcome != runstate.NodeFailed {
+		t.Fatalf("lapsed group wait: outcome %q, %v", row.Outcome, err)
 	}
 }

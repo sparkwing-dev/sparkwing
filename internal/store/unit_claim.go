@@ -121,14 +121,8 @@ func (o *Operator) searchClaimUnit(ctx context.Context, demand UnitDemand) (clai
 	q.capacity = tx.claimCapacity
 	head, searchErr := searchClaimTx(ctx, tx, demand, &q)
 	if wake != nil && errors.Is(searchErr, ErrNotFound) {
-		var wakeErr error
-		if current.Cloud != 0 {
-			wakeErr = o.nextCloudClaimAvailabilityTx(ctx, tx, kinds, q.now)
-		} else {
-			wakeErr = nextTeamClaimAvailabilityTx(ctx, tx, Team(current.Team), kinds, q.now)
-		}
-		if wakeErr != nil {
-			return claimHead{}, wakeErr
+		if err := nextClaimQueueDeadlineTx(ctx, tx, &q, demand, wake.until); err != nil {
+			return claimHead{}, err
 		}
 	}
 	if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {

@@ -268,6 +268,7 @@ func searchClaimTx(ctx context.Context, tx *storeTx, demand UnitDemand, template
 		}
 		return claimHead{Unit: unit}, err
 	}
+	var deadlineOverflow []claimOverflowFacts
 	// Tied shares still compete by arrival in one indexed lookup.
 	for remaining := template.teams; len(remaining) > 0; {
 		ordinal := remaining[0].Ordinal
@@ -295,6 +296,9 @@ func searchClaimTx(ctx context.Context, tx *storeTx, demand UnitDemand, template
 
 			scoped.teams = append(scoped.teams, team)
 			scoped.overflow = append(scoped.overflow, teamTemplate.overflow...)
+			if claimWakeFrom(ctx) != nil {
+				deadlineOverflow = append(deadlineOverflow, teamTemplate.overflow...)
+			}
 		}
 		if len(scoped.teams) == 0 {
 			continue
@@ -310,6 +314,9 @@ func searchClaimTx(ctx context.Context, tx *storeTx, demand UnitDemand, template
 			return claimHead{}, err
 		}
 		return head, nil
+	}
+	if claimWakeFrom(ctx) != nil {
+		template.overflow = deadlineOverflow
 	}
 	return claimHead{}, notFound("eligible work", "")
 }

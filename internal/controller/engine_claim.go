@@ -137,11 +137,8 @@ func (s *EngineController) claim(ctx context.Context, authorized capability.Auth
 			break
 		}
 		if !held.IsZero() {
-			again, err := s.awaitClaimable(ctx, wake, committed, held, store.Team(principal.Capability.Team), searched, claim, previousDeadline, capability.CloudLauncher(c))
+			again := awaitClaimable(ctx, committed, held, searched, claim, previousDeadline, capability.CloudLauncher(c))
 			previousDeadline = claim.WakeAt
-			if err != nil {
-				return controllerwire.ClaimResponse{}, err
-			}
 			if again {
 				continue
 			}
@@ -164,20 +161,12 @@ func (s *EngineController) claim(ctx context.Context, authorized capability.Auth
 }
 
 // perf: park until a commit, an eligibility deadline or the request's wait limit.
-func (s *EngineController) awaitClaimable(ctx context.Context, wake ClaimWake, committed <-chan struct{}, until time.Time, team store.Team, searched time.Time, claim store.UnitClaim, previousDeadline time.Time, cloud bool) (bool, error) {
-	if !time.Now().Before(until) {
-		return false, nil
-	}
-	group, timed, err := wake.NextGroupWaitDeadline(ctx, team, searched)
-	if err != nil {
-		return false, err
+func awaitClaimable(ctx context.Context, committed <-chan struct{}, until, searched time.Time, claim store.UnitClaim, previousDeadline time.Time, cloud bool) bool {
+	now := time.Now()
+	if !now.Before(until) {
+		return false
 	}
 	lapse := until
-	if timed && group.Before(lapse) {
-		lapse = group
-	}
-
-	now := time.Now()
 	var earliest time.Time
 	if cloud {
 		earliest = searched.Add(cloudClaimSearchInterval)
@@ -200,7 +189,7 @@ func (s *EngineController) awaitClaimable(ctx context.Context, wake ClaimWake, c
 	select {
 	case <-committed:
 		if !time.Now().Before(earliest) {
-			return time.Now().Before(until), nil
+			return time.Now().Before(until)
 		}
 		if until.Before(earliest) {
 			earliest = until
@@ -208,14 +197,14 @@ func (s *EngineController) awaitClaimable(ctx context.Context, wake ClaimWake, c
 		timer.Reset(time.Until(earliest))
 		select {
 		case <-timer.C:
-			return time.Now().Before(until), nil
+			return time.Now().Before(until)
 		case <-ctx.Done():
-			return false, nil
+			return false
 		}
 	case <-timer.C:
-		return time.Now().Before(until), nil
+		return time.Now().Before(until)
 	case <-ctx.Done():
-		return false, nil
+		return false
 	}
 }
 
