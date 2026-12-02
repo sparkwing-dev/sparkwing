@@ -710,40 +710,42 @@ func resolveActorTx(ctx context.Context, tx *storeTx, actor runstate.Actor) (cap
 
 // RevokeAuthority revokes a member's own authority or a tenant administrator's target.
 func (t *Tenant) RevokeAuthority(ctx context.Context, actor runstate.Actor, target capability.AuthorityRef) error {
-	return t.s.inTx(ctx, func(tx *storeTx) error {
-		if err := tx.operator.lockAuthorityTx(ctx, tx, []capability.AuthorityRef{actor.Authority, target}, target.ID); err != nil {
+	return t.s.inTx(ctx, func(tx *storeTx) error { return t.revokeAuthorityTx(ctx, tx, actor, target) })
+}
+
+func (t *Tenant) revokeAuthorityTx(ctx context.Context, tx *storeTx, actor runstate.Actor, target capability.AuthorityRef) error {
+	if err := tx.operator.lockAuthorityTx(ctx, tx, []capability.AuthorityRef{actor.Authority, target}, target.ID); err != nil {
+		return err
+	}
+	p, err := resolveTeamActorTx(ctx, tx, t.team, actor, sameTeam)
+	if err != nil {
+		return err
+	}
+	if p.Capability.Binding.Kind != capability.BindingNone {
+		return authorityError(hosterr.Forbidden, "revocation requires unbound tenant authority")
+	}
+	targetNode, err := tx.operator.readAuthorityTx(ctx, tx, target, true)
+	if err != nil {
+		return err
+	}
+	if targetNode.principal.Capability.Team != string(t.team) {
+		return authorityError(hosterr.Forbidden, "revocation target belongs to another team")
+	}
+	if err := machineAdministrationTx(ctx, tx, p, targetNode.principal.Capability); err != nil {
+		return err
+	}
+	if !slices.Contains(p.Capability.Grants, capability.TeamAdmin) && p.Authority != target {
+		if target.Kind != capability.AuthorityCapability {
+			return bindingRefusal()
+		}
+		if err := bindingTokenTx(ctx, tx, p.Capability, capability.Target{Team: string(t.team), TokenPrefix: target.ID}); err != nil {
 			return err
 		}
-		p, err := resolveTeamActorTx(ctx, tx, t.team, actor, sameTeam)
-		if err != nil {
-			return err
-		}
-		if p.Capability.Binding.Kind != capability.BindingNone {
-			return authorityError(hosterr.Forbidden, "revocation requires unbound tenant authority")
-		}
-		targetNode, err := tx.operator.readAuthorityTx(ctx, tx, target, true)
-		if err != nil {
-			return err
-		}
-		if targetNode.principal.Capability.Team != string(t.team) {
-			return authorityError(hosterr.Forbidden, "revocation target belongs to another team")
-		}
-		if err := machineAdministrationTx(ctx, tx, p, targetNode.principal.Capability); err != nil {
-			return err
-		}
-		if !slices.Contains(p.Capability.Grants, capability.TeamAdmin) && p.Authority != target {
-			if target.Kind != capability.AuthorityCapability {
-				return bindingRefusal()
-			}
-			if err := bindingTokenTx(ctx, tx, p.Capability, capability.Target{Team: string(t.team), TokenPrefix: target.ID}); err != nil {
-				return err
-			}
-		}
-		if err := tx.operator.revokeAuthorityTx(ctx, tx, target); err != nil {
-			return err
-		}
-		return recordMutationAuditTx(ctx, tx, Team(p.Capability.Team), auditPrincipalActor(p), "authority.revoked", string(target.Kind)+":"+target.ID)
-	})
+	}
+	if err := tx.operator.revokeAuthorityTx(ctx, tx, target); err != nil {
+		return err
+	}
+	return recordMutationAuditTx(ctx, tx, Team(p.Capability.Team), auditPrincipalActor(p), "authority.revoked", string(target.Kind)+":"+target.ID)
 }
 
 // RevokeAuthority limits deployment revocation to service and operator roots.
