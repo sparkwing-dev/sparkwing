@@ -79,7 +79,7 @@ func TestClaimWaitUsesCapacityWaiterLeaseAndTimeout(t *testing.T) {
 			}
 			addCachedClaimJob(t, s, "earlier", 2, 1, 1, timeout)
 			addCachedClaimJob(t, s, "later", 3, 1, 1, nil)
-			rewriteSchemaExec(t, s.db, `UPDATE nodes SET execution_json=? WHERE team='a' AND run_id='run' AND node_id='earlier'`, []byte(`{"requires":{"value":["missing"]},"concurrency":[{"group":"scan","scope":"global","capacity":1,"cost":1,"on_limit":"queue","queue_timeout_ms":2000}]}`))
+			rewriteSchemaExec(t, s.db, `UPDATE nodes SET execution_json=CAST(json_set(CAST(execution_json AS TEXT),'$.requires',json('{"set":true,"value":["missing"]}')) AS BLOB) WHERE team='a' AND run_id='run' AND node_id='earlier'`)
 			indexFixtureUnit(t, s, "a", UnitRef{Kind: capability.UnitNode, RunID: "run", NodeID: "earlier"})
 			key := runspec.ConcurrencyKey("job", "global", "", "scan")
 			rewriteSchemaExec(t, s.db, `INSERT INTO concurrency_waiters(team,key,run_id,node_id,holder_id,arrived_at,policy,cost,declared_capacity,lease_expires_at,generation) VALUES('a',?,'run','earlier','run/earlier',?,'queue',1,1,?,1)`, key, now.UnixNano(), lease.UnixNano())
