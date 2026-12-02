@@ -103,7 +103,7 @@ func TestRetryReuseGoSQLAgreement(t *testing.T) {
 							return err
 						}
 						source := runstate.MaterializedResultSource{Ref: runspec.NodeRef{RunID: "source", NodeID: "job"}, StateSeq: 1}
-						_, goErr := materializationResultTx(t.Context(), tx, tenant.team, run, target, runstate.MaterializeSource{Kind: runstate.SourceManualRetry, Result: &source})
+						_, goErr := materializationResultTx(t.Context(), tx, tenant.team, executionLineage{Lineage: run.Lineage, Retry: run.Retry}, target, runstate.MaterializeSource{Kind: runstate.SourceManualRetry, Result: &source})
 						selected, sqlOK := selection.Results["job"]
 						if sqlOK != (goErr == nil) || sqlOK && selected != source {
 							t.Errorf("SQL selected=%+v present=%v; Go materialization error=%v", selected, sqlOK, goErr)

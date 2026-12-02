@@ -195,7 +195,7 @@ func reapNodeUnitTx(ctx context.Context, tx *storeTx, target expiredUnit, actor 
 		return nil, err
 	}
 	if row.ClaimedBy == "" {
-		return reapUnclaimedNodeTx(ctx, tx, target, actor, row, run, now)
+		return reapUnclaimedNodeTx(ctx, tx, target, actor, row, runClaimWait(run), run.CancelRequestedAt != nil, now)
 	}
 	if row.LeaseExpiresAt == nil || row.LeaseExpiresAt.After(now) {
 		return nil, nil
@@ -236,7 +236,7 @@ func reapNodeUnitTx(ctx context.Context, tx *storeTx, target expiredUnit, actor 
 	return &ReapedUnit{Team: target.team, RunID: string(target.ref.RunID), NodeID: string(target.ref.NodeID), Kind: string(target.kind), Generation: int64(row.Generation), Disruptions: disruptions, Requeued: to == nodePending, Cancelled: to == runstate.NodeCancelled, Failed: to == runstate.NodeFailed}, nil
 }
 
-func reapUnclaimedNodeTx(ctx context.Context, tx *storeTx, target expiredUnit, actor runstate.Actor, row runstate.NodeRow, run RunRow, now time.Time) (*ReapedUnit, error) {
+func reapUnclaimedNodeTx(ctx context.Context, tx *storeTx, target expiredUnit, actor runstate.Actor, row runstate.NodeRow, wait runspec.Setting[time.Duration], runCancelled bool, now time.Time) (*ReapedUnit, error) {
 	to, cause := runstate.NodeFailed, runstate.CauseQueueTimeout
 	if row.Status == runstate.StatusApprovalPending {
 		var policy string
@@ -252,12 +252,11 @@ func reapUnclaimedNodeTx(ctx context.Context, tx *storeTx, target expiredUnit, a
 		cause = causeApprovalTimeout
 		to = approvalTimeoutOutcome(policy)
 	} else {
-		wait := runClaimWait(run)
 		if row.Status != runstate.StatusPending || !groupWaitExpired(row, now) && (row.QueueStartedAt == nil || !wait.Set || wait.Value <= 0 || row.QueueStartedAt.Add(wait.Value).After(now)) {
 			return nil, nil
 		}
 	}
-	if row.CancelRequestedAt != nil || run.CancelRequestedAt != nil {
+	if row.CancelRequestedAt != nil || runCancelled {
 		to, cause = runstate.NodeCancelled, causeCancel
 	}
 	change := nodeTransition{Ref: target.ref, To: to, Cause: cause, Actor: actor}

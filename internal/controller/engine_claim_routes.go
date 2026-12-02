@@ -153,9 +153,13 @@ func (s *EngineController) handleReconcile(w http.ResponseWriter, r *http.Reques
 	if err := decodeEngineRequest(r, &body); err != nil {
 		return err
 	}
+	body.FenceOnly = r.Header.Get(controllerwire.ReconcileAwardRequestHeader) == controllerwire.ReconcileFenceFormat
 	response, err := s.ReconcileJob(r.Context(), a, body)
 	if err != nil {
 		return engineLookupError(err)
+	}
+	if response.Fence != nil {
+		w.Header().Set(controllerwire.ReconcileAwardResponseHeader, controllerwire.ReconcileFenceFormat)
 	}
 	writeJSON(w, http.StatusOK, response)
 	return nil

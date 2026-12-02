@@ -177,6 +177,16 @@ plan together. Retry retains the original request, source authority, SHA and
 accepted seals, with the retrier recorded separately. It never rewrites the
 original seal's identity to match the new run ID.
 
+An owner that only needs the job lease can send
+`X-Sparkwing-Reconcile-Award-Format: fence-v1` on a job reconcile request.
+When the controller makes an execution award in that format, it sends
+`X-Sparkwing-Reconcile-Award: fence-v1` and returns `fence` with the private
+bearer, binding and lease expiry. The body identifies the award format even
+when a proxy removes the response header. Older controllers return the full
+`claim` with its accepted spec and plan. A request without a supported format
+also gets the full award. Authentication and the lease binding apply to both
+formats.
+
 Retry requires `mode=failed|all` and a nonempty `idempotency_key` in the request
 body. The server rejects a missing or unknown selection before creating a run.
 A failed-only retry carries an approval gate forward only when its transitive

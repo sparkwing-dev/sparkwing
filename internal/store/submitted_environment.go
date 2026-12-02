@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
@@ -73,21 +75,26 @@ func (t *Tenant) installSubmittedEnvironmentTx(ctx context.Context, tx *storeTx,
 }
 
 func (t *Tenant) readSubmittedEnvironmentTx(ctx context.Context, tx *storeTx, runID string) (map[string][]byte, error) {
-	run, err := readRunTx(ctx, tx, t.team, runID)
+	var raw []byte
+	var envelope string
+	err := tx.QueryRowContext(ctx, `SELECT request_json,submitted_env FROM runs WHERE team=? AND id=?`, t.team, runID).Scan(&raw, &envelope)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, notFound("run", runID)
+	}
 	if err != nil {
 		return nil, err
 	}
-	var envelope string
-	if err := tx.QueryRowContext(ctx, `SELECT submitted_env FROM runs WHERE team=? AND id=?`, t.team, runID).Scan(&envelope); err != nil {
-		return nil, err
+	var sealed runspec.SealedRequest
+	if err := decodeRunRequest(tx.store, t.team, runID, raw, &sealed); err != nil {
+		return nil, persistedRunError(err)
 	}
-	if run.Request.Request.EnvironmentSource == runspec.EnvironmentCaptured {
+	if sealed.Request.EnvironmentSource == runspec.EnvironmentCaptured {
 		if envelope != "" {
 			return nil, authorityError(hosterr.Unavailable, "captured environment has unexpected submitted values")
 		}
 		return nil, nil
 	}
-	if envelope == "" && len(run.Request.Request.Env.Names) == 0 {
+	if envelope == "" && len(sealed.Request.Env.Names) == 0 {
 		return nil, nil
 	}
 	cipher := t.s.runEnvCipher
@@ -96,7 +103,7 @@ func (t *Tenant) readSubmittedEnvironmentTx(ctx context.Context, tx *storeTx, ru
 	}
 	plain, err := cipher.OpenBound(secrets.PurposeRunEnvironment, string(t.team), runID, "run-environment", false, true, envelope)
 	var values map[string][]byte
-	if err != nil || json.Unmarshal([]byte(plain), &values) != nil || runspec.VerifyEnvironment(run.Request.Request.Env, values) != nil {
+	if err != nil || json.Unmarshal([]byte(plain), &values) != nil || runspec.VerifyEnvironment(sealed.Request.Env, values) != nil {
 		return nil, authorityError(hosterr.Unavailable, "submitted environment is unavailable or corrupt")
 	}
 	return values, nil

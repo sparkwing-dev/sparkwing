@@ -24,7 +24,7 @@ func (s *RemoteOwnerStore) ReconcileNode(ctx context.Context, request store.Reco
 	if s.Controller == nil || request.Ref.RunID == "" || request.Ref.NodeID == "" {
 		return runstate.ReconciledNode{}, errors.New("reconciliation requires a controller and job identity")
 	}
-	body := controllerwire.ReconcileRequest{Policy: string(request.Policy), MaterializeOnly: request.MaterializeOnly}
+	body := controllerwire.ReconcileRequest{Policy: string(request.Policy), MaterializeOnly: request.MaterializeOnly, FenceOnly: true}
 	if request.Source != nil {
 		if request.Policy != request.Source.Kind {
 			return runstate.ReconciledNode{}, errors.New("reconciliation source policy differs from its read edge")
@@ -50,7 +50,16 @@ func (s *RemoteOwnerStore) ReconcileNode(ctx context.Context, request store.Reco
 		}
 	}
 	if result.Kind == runstate.Execute {
-		claim := wire.Claim
+		claim := wire.Fence
+		if legacy := wire.Claim; legacy != nil {
+			if claim != nil {
+				return runstate.ReconciledNode{}, errors.New("reconciliation returned two execution awards")
+			}
+			claim = &controllerwire.ReconcileFence{
+				Unit: legacy.Unit, RunID: legacy.RunID, JobID: legacy.JobID, Binding: legacy.Binding,
+				Capability: legacy.Capability, LeaseExpiresAt: legacy.LeaseExpiresAt,
+			}
+		}
 		if request.MaterializeOnly || claim == nil || claim.Unit != capability.UnitNode || runspec.RunID(claim.RunID) != request.Ref.RunID || runspec.NodeID(claim.JobID) != request.Ref.NodeID || claim.Capability == "" || claim.Binding.Kind != capability.BindingNode || runspec.RunID(claim.Binding.RunID) != request.Ref.RunID || runspec.NodeID(claim.Binding.NodeID) != request.Ref.NodeID || claim.Binding.Holder != row.ClaimedBy || runspec.ClaimGeneration(claim.Binding.Generation) != row.Generation || runspec.AttemptOrdinal(claim.Binding.Attempt) != row.AwardedAttempt() {
 			return runstate.ReconciledNode{}, errors.New("reconciliation returned an inconsistent execution award")
 		}
@@ -59,7 +68,7 @@ func (s *RemoteOwnerStore) ReconcileNode(ctx context.Context, request store.Reco
 		if !reconciledClaimMatches(result) {
 			return runstate.ReconciledNode{}, errors.New("execution award differs from its persisted claim")
 		}
-	} else if wire.Claim != nil {
+	} else if wire.Claim != nil || wire.Fence != nil {
 		return runstate.ReconciledNode{}, errors.New("nonexecuting reconciliation returned an award")
 	}
 	switch result.Kind {

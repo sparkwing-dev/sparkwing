@@ -31,11 +31,8 @@ func cloudAwardResourcesTx(ctx context.Context, tx *storeTx, ref capability.Auth
 	}
 	c := chain[0].principal.Capability
 	if len(chain) > 1 && launcherClaimant(chain[len(chain)-1].principal.Capability) && !capability.CloudLauncher(chain[len(chain)-1].principal.Capability) {
-		run, err := readRunTx(ctx, tx, Team(c.Team), c.Binding.RunID)
-		if err != nil {
-			return nil, err
-		}
-		selectors, err := unitSelectorsTx(ctx, tx, Team(c.Team), run, UnitRef{Kind: c.Unit, RunID: runspec.RunID(c.Binding.RunID), NodeID: runspec.NodeID(c.Binding.NodeID)})
+		unit := UnitRef{Kind: c.Unit, RunID: runspec.RunID(c.Binding.RunID), NodeID: runspec.NodeID(c.Binding.NodeID)}
+		selectors, err := awardSelectorsTx(ctx, tx, Team(c.Team), unit)
 		if err != nil {
 			return nil, err
 		}
@@ -75,4 +72,24 @@ func cloudAwardResourcesTx(ctx context.Context, tx *storeTx, ref capability.Auth
 		return nil, authorityError(hosterr.IntegrityFailure, "Cloud allocation has no priced resources")
 	}
 	return &match.Resources{Cores: float64(class), MemoryBytes: memory}, nil
+}
+
+func awardSelectorsTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef) ([]string, error) {
+	id := string(unit.RunID)
+	if unit.Kind == capability.UnitNode {
+		row, err := readNodeTx(ctx, tx, team, runspec.NodeRef{RunID: unit.RunID, NodeID: unit.NodeID})
+		return row.Execution.Requires.Value, err
+	}
+	spec, err := readClaimSpecTx(ctx, tx, team, id)
+	if err != nil {
+		return nil, err
+	}
+	if spec != nil {
+		if options := spec.Resolved.Settings.Options; options != nil {
+			return options.Requires.Value, nil
+		}
+		return nil, nil
+	}
+	request, err := sealedRequestTx(ctx, tx, team, id)
+	return request.Request.Options.Requires.Value, err
 }

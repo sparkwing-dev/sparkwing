@@ -283,3 +283,61 @@ func TestEngineClientRecoveryPreservesAbsentFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestEngineClientReconcileSelectsAwardFromBody(t *testing.T) {
+	for _, test := range []struct {
+		name                                        string
+		requestFence, marked, fence, claim, refusal bool
+		kind                                        string
+	}{
+		{name: "full award without header", requestFence: true, claim: true, kind: "execute"},
+		{name: "full award with header", requestFence: true, marked: true, claim: true, kind: "execute"},
+		{name: "fence without header", requestFence: true, fence: true, kind: "execute"},
+		{name: "fence with header", requestFence: true, marked: true, fence: true, kind: "execute"},
+		{name: "unsolicited fence", fence: true, kind: "execute", refusal: true},
+		{name: "two awards", requestFence: true, fence: true, claim: true, kind: "execute", refusal: true},
+		{name: "fence on dispatch", requestFence: true, fence: true, kind: "dispatch", refusal: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			reply := controllerwire.ReconcileResponse{Kind: test.kind}
+			if test.fence {
+				reply.Fence = &controllerwire.ReconcileFence{Capability: "private-fence"}
+			}
+			if test.claim {
+				reply.Claim = &controllerwire.ClaimedUnit{Capability: "private-claim"}
+			}
+			body, err := json.Marshal(reply)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := testEngine(t, func(req *http.Request) (*http.Response, error) {
+				want := ""
+				if test.requestFence {
+					want = controllerwire.ReconcileFenceFormat
+				}
+				if got := req.Header.Get(controllerwire.ReconcileAwardRequestHeader); got != want {
+					t.Fatalf("request format %q, want %q", got, want)
+				}
+				response := engineResponse(http.StatusOK, string(body))
+				if test.marked {
+					response.Header.Set(controllerwire.ReconcileAwardResponseHeader, controllerwire.ReconcileFenceFormat)
+				}
+				return response, nil
+			})
+			got, err := c.ReconcileJob(t.Context(), "run", "job", controllerwire.ReconcileRequest{Policy: "none", FenceOnly: test.requestFence})
+			if test.refusal {
+				var failure *apierr.Error
+				if !errors.As(err, &failure) || failure.Code != apierr.ProtocolError {
+					t.Fatalf("inconsistent award should return a protocol error, got %v", err)
+				}
+				return
+			}
+			if err != nil || got.Kind != test.kind || (got.Fence != nil) != test.fence || (got.Claim != nil) != test.claim {
+				t.Fatalf("expected the award selected by the body: %v", err)
+			}
+			if test.fence && got.Fence.Capability != "private-fence" || test.claim && got.Claim.Capability != "private-claim" {
+				t.Fatal("reconcile lost the award bearer")
+			}
+		})
+	}
+}

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -51,12 +52,16 @@ func recordGroupWaitTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef
 	if !groupWaitExpired(row, now) {
 		return nil
 	}
-	run, err := readRunTx(ctx, tx, team, string(unit.RunID))
+	var cancelled bool
+	err = tx.QueryRowContext(ctx, `SELECT cancel_requested_at IS NOT NULL FROM runs WHERE team=? AND id=?`, team, unit.RunID).Scan(&cancelled)
+	if errors.Is(err, sql.ErrNoRows) {
+		return notFound("run", string(unit.RunID))
+	}
 	if err != nil {
 		return err
 	}
 	actor := runstate.Actor{Kind: runstate.ActorReaper, Owner: runstate.OwnerLeaseRef{Kind: runstate.OwnerController}}
-	_, err = reapUnclaimedNodeTx(ctx, tx, expiredUnit{team: team, ref: row.Ref}, actor, row, run, now)
+	_, err = reapUnclaimedNodeTx(ctx, tx, expiredUnit{team: team, ref: row.Ref}, actor, row, runspec.Setting[time.Duration]{}, cancelled, now)
 	return err
 }
 

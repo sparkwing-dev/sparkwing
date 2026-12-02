@@ -112,7 +112,7 @@ func TestSettlementSnapshotMatchesAcceptedSchedulingPolicy(t *testing.T) {
 		{name: "bounds", start: "selected", stop: "other"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			tenant, request := sharedSettingsPlan(t, nodewire.PlanDoc{Jobs: []nodewire.JobSpec{{ID: "selected"}, {ID: "other"}}}, func(options *runspec.Options) {
+			tenant, request := sharedSettingsPlan(t, nodewire.PlanDoc{Jobs: []nodewire.JobSpec{{ID: "approval", Approval: &nodewire.ApprovalSpec{}}, {ID: "selected", Needs: []string{"approval"}}, {ID: "other"}}}, func(options *runspec.Options) {
 				options.DryRun.Optional = runspec.Optional[bool]{Set: true, Value: true}
 				options.Only.Optional = runspec.Optional[string]{Set: test.only != "", Value: test.only}
 				options.StartAt.Optional = runspec.Optional[string]{Set: test.start != "", Value: test.start}
@@ -141,6 +141,9 @@ func TestSettlementSnapshotMatchesAcceptedSchedulingPolicy(t *testing.T) {
 				got, err := projected.Scheduling()
 				if err != nil {
 					return err
+				}
+				if !slices.ContainsFunc(want.Nodes, func(node ScheduleNode) bool { return node.ID == "approval" && node.Kind == "approval" }) {
+					t.Fatal("fixture did not include the approval in the scheduling graph")
 				}
 				if !want.DryRun || want.GuardRefusal != "approval missing" || (test.only != "" && want.SelectionSkips["other"] == "") {
 					t.Fatalf("fixture did not exercise the accepted scheduling policy: %+v", want)

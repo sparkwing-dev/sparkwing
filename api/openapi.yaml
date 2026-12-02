@@ -3490,6 +3490,31 @@ components:
         - outcome
       type: object
       x-sparkwing-go-type: controllerwire.ReceiptStep
+    internal.controllerwire.ReconcileFence:
+      additionalProperties: true
+      properties:
+        binding:
+          $ref: '#/components/schemas/internal.capability.Binding'
+        capability:
+          type: string
+        job_id:
+          type: string
+        lease_expires_at:
+          format: date-time
+          type: string
+        run_id:
+          type: string
+        unit:
+          type: string
+      required:
+        - unit
+        - run_id
+        - job_id
+        - binding
+        - capability
+        - lease_expires_at
+      type: object
+      x-sparkwing-go-type: controllerwire.ReconcileFence
     internal.controllerwire.ReconcileRequest:
       additionalProperties: true
       properties:
@@ -3511,6 +3536,10 @@ components:
         claim:
           anyOf:
             - $ref: '#/components/schemas/internal.controllerwire.ClaimedUnit'
+            - type: "null"
+        fence:
+          anyOf:
+            - $ref: '#/components/schemas/internal.controllerwire.ReconcileFence'
             - type: "null"
         job:
           $ref: '#/components/schemas/internal.controllerwire.ExecutionJob'
@@ -14140,6 +14169,13 @@ paths:
           required: true
           schema:
             type: string
+        - description: An owner that needs only the job lease fence may request this format. Without a supported format, the controller returns the full claim.
+          in: header
+          name: X-Sparkwing-Reconcile-Award-Format
+          schema:
+            enum:
+              - fence-v1
+            type: string
       requestBody:
         content:
           application/json:
@@ -14153,6 +14189,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/internal.controllerwire.ReconcileResponse'
           description: Successful response.
+          headers:
+            X-Sparkwing-Reconcile-Award:
+              description: Informational marker for an execution award returned in the fence field. Clients select the award format from the response body.
+              schema:
+                enum:
+                  - fence-v1
+                type: string
         default:
           content:
             application/json:

@@ -48,7 +48,7 @@ type admissionIdentity struct {
 func materializeRetryDependentsTx(ctx context.Context, tx *storeTx, team Team, gate nodeTransition) error {
 	tx.retryGateGroup = true
 	defer func() { tx.retryGateGroup = false }()
-	snapshot, err := readSnapshotTx(ctx, tx, team, string(gate.Ref.RunID))
+	snapshot, err := readSchedulingSnapshotTx(ctx, tx, team, string(gate.Ref.RunID))
 	if err != nil {
 		return err
 	}
@@ -77,22 +77,22 @@ func materializeRetryDependentsTx(ctx context.Context, tx *storeTx, team Team, g
 			}
 		}
 	}
-	for _, row := range snapshot.Nodes {
+	for _, row := range snapshot.nodes {
 		// safety: an outstanding expansion can introduce a new dependent on the gate.
 		if row.Expansion == runstate.ExpansionExpected {
 			return blob.ErrNotFound
 		}
 	}
 	for id := range group {
-		if _, selected := snapshot.Run.Retry.Results[id]; !selected {
+		if _, selected := snapshot.retry.Results[id]; !selected {
 			return blob.ErrNotFound
 		}
 	}
 	// safety: a gate can cover more jobs than the deferred-read transaction can retry.
-	if err := prefetchRetryReadsTx(ctx, tx, team, snapshot.Nodes, snapshot.Run.Retry, gate.Actor); err != nil {
+	if err := prefetchRetryReadsTx(ctx, tx, team, snapshot.nodes, snapshot.retry, gate.Actor); err != nil {
 		return err
 	}
-	for _, row := range snapshot.Nodes {
+	for _, row := range snapshot.nodes {
 		if !group[string(row.Ref.NodeID)] || row.Ref == gate.Ref {
 			continue
 		}
@@ -106,7 +106,7 @@ func materializeRetryDependentsTx(ctx context.Context, tx *storeTx, team Team, g
 			}
 			continue
 		}
-		selected := snapshot.Run.Retry.Results[string(row.Ref.NodeID)]
+		selected := snapshot.retry.Results[string(row.Ref.NodeID)]
 		source := runstate.MaterializeSource{Kind: runstate.SourceManualRetry, Result: &selected}
 		_, err = transitionNodeStateTx(ctx, tx, team, nodeTransition{Ref: row.Ref, Actor: gate.Actor, Cause: causeMaterialize, Extra: transitionExtra{Materialize: &source}})
 		if err != nil {

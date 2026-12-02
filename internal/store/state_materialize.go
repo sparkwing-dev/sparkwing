@@ -39,18 +39,34 @@ func materializeChangeTx(ctx context.Context, tx *storeTx, team Team, change nod
 	if err := lockReconcileRunsTx(ctx, tx, team, change.Ref, &source); err != nil {
 		return change, err
 	}
-	run, err := readRunTx(ctx, tx, team, string(change.Ref.RunID))
+	id := string(change.Ref.RunID)
+	var stopped bool
+	var specBody, lineageBody []byte
+	err := tx.QueryRowContext(ctx, `SELECT finished_at IS NOT NULL OR cancel_requested_at IS NOT NULL,COALESCE(claim_spec_json,spec_json),lineage_json FROM runs WHERE team=? AND id=?`, team, id).Scan(&stopped, &specBody, &lineageBody)
+	if errors.Is(err, sql.ErrNoRows) {
+		return change, notFound("run", id)
+	}
 	if err != nil {
 		return change, err
+	}
+	spec, err := decodeClaimSpec(specBody)
+	if err != nil {
+		return change, err
+	}
+	var lineage executionLineage
+	if len(lineageBody) > 0 {
+		if err := json.Unmarshal(lineageBody, &lineage); err != nil {
+			return change, persistedRunError(err)
+		}
 	}
 	node, err := readNodeTx(ctx, tx, team, change.Ref)
 	if err != nil {
 		return change, err
 	}
-	if run.CancelRequestedAt != nil || node.CancelRequestedAt != nil || run.FinishedAt != nil {
+	if stopped || node.CancelRequestedAt != nil {
 		return change, holderRefusal()
 	}
-	if reason := runGuardRefusal(run); reason != "" {
+	if spec != nil && guardRefusal(spec.Resolved.Guards) != "" {
 		return change, authorityError(hosterr.IllegalTransition, "guard refused materialization")
 	}
 	if node.ClaimedBy != "" {
@@ -58,7 +74,7 @@ func materializeChangeTx(ctx context.Context, tx *storeTx, team Team, change nod
 			return change, err
 		}
 	}
-	result, err := materializationResultTx(ctx, tx, team, run, node, source)
+	result, err := materializationResultTx(ctx, tx, team, lineage, node, source)
 	if err != nil {
 		return change, err
 	}
@@ -116,7 +132,7 @@ func checkSelfClaimTx(ctx context.Context, tx *storeTx, team Team, actor runstat
 	return nil
 }
 
-func materializationResultTx(ctx context.Context, tx *storeTx, team Team, run RunRow, target runstate.NodeRow, source runstate.MaterializeSource) (runstate.NodeResult, error) {
+func materializationResultTx(ctx context.Context, tx *storeTx, team Team, lineage executionLineage, target runstate.NodeRow, source runstate.MaterializeSource) (runstate.NodeResult, error) {
 	ref, err := materializationRef(team, source)
 	if err != nil {
 		return runstate.NodeResult{}, err
@@ -124,7 +140,7 @@ func materializationResultTx(ctx context.Context, tx *storeTx, team Team, run Ru
 	if source.Kind == runstate.SourceResume && ref != target.Ref {
 		return runstate.NodeResult{}, holderRefusal()
 	}
-	if source.Kind == runstate.SourceManualRetry && (ref.RunID != runspec.RunID(run.Lineage.RetryOf) || ref.NodeID != target.Ref.NodeID) {
+	if source.Kind == runstate.SourceManualRetry && (ref.RunID != runspec.RunID(lineage.RetryOf) || ref.NodeID != target.Ref.NodeID) {
 		return runstate.NodeResult{}, holderRefusal()
 	}
 	node, err := readNodeTx(ctx, tx, team, ref)
@@ -135,10 +151,10 @@ func materializationResultTx(ctx context.Context, tx *storeTx, team Team, run Ru
 		return runstate.NodeResult{}, err
 	}
 	if source.Kind == runstate.SourceManualRetry {
-		if run.Retry == nil || run.Retry.Mode != "failed" {
+		if lineage.Retry == nil || lineage.Retry.Mode != "failed" {
 			return runstate.NodeResult{}, holderRefusal()
 		}
-		selected, ok := run.Retry.Results[string(target.Ref.NodeID)]
+		selected, ok := lineage.Retry.Results[string(target.Ref.NodeID)]
 		if !ok || selected.Ref != ref || selected.StateSeq != node.StateSeq {
 			return runstate.NodeResult{}, holderRefusal()
 		}

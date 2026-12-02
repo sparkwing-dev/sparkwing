@@ -738,12 +738,15 @@ func guardNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row runstate.N
 				return holderRefusal()
 			}
 		case guardQueueDeadline:
+			if groupWaitExpired(row, now) {
+				continue
+			}
 			run, err := readRunTx(ctx, tx, team, string(row.Ref.RunID))
 			if err != nil {
 				return err
 			}
 			wait := runClaimWait(run)
-			if !groupWaitExpired(row, now) && (!wait.Set || wait.Value <= 0 || row.QueueStartedAt == nil || row.QueueStartedAt.Add(wait.Value).After(now)) {
+			if !wait.Set || wait.Value <= 0 || row.QueueStartedAt == nil || row.QueueStartedAt.Add(wait.Value).After(now) {
 				return errors.New("queue deadline not reached")
 			}
 		case guardApproval, guardApprovalTimeout:

@@ -263,3 +263,48 @@ func FuzzRemoteReconciliationPreservesTerminalResult(f *testing.F) {
 		}
 	})
 }
+
+func TestRemoteReconciliationAcceptsOneFenceForExecution(t *testing.T) {
+	for _, test := range []struct {
+		name                string
+		duplicate, dispatch bool
+		wantError           string
+	}{
+		{name: "fence alone"},
+		{name: "fence plus claim", duplicate: true, wantError: "reconciliation returned two execution awards"},
+		{name: "fence on dispatch", dispatch: true, wantError: "nonexecuting reconciliation returned an award"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			job := executionWireFixture()
+			fence := &controllerwire.ReconcileFence{
+				Unit: capability.UnitNode, RunID: "run", JobID: "job", Capability: "private-fence", LeaseExpiresAt: *job.LeaseExpiresAt,
+				Binding: capability.Binding{Kind: capability.BindingNode, RunID: "run", NodeID: "job", Holder: job.ClaimedBy, Generation: job.Generation},
+			}
+			wire := &ownerOperationWire{reconcile: controllerwire.ReconcileResponse{Kind: string(runstate.Execute), Job: job, Fence: fence}}
+			if test.duplicate {
+				wire.reconcile.Claim = &controllerwire.ClaimedUnit{
+					Unit: fence.Unit, RunID: fence.RunID, JobID: fence.JobID, Binding: fence.Binding,
+					Capability: "private-claim", LeaseExpiresAt: fence.LeaseExpiresAt,
+				}
+			}
+			if test.dispatch {
+				wire.reconcile.Kind = string(runstate.Dispatch)
+				wire.reconcile.Job.ClaimedBy = ""
+				wire.reconcile.Job.CapabilityPrefix = ""
+				wire.reconcile.Job.LeaseExpiresAt = nil
+			}
+			got, err := (&RemoteOwnerStore{Controller: wire}).ReconcileNode(t.Context(), store.ReconcileRequest{
+				Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}, Policy: runstate.SourceNone,
+			})
+			if test.wantError != "" {
+				if err == nil || err.Error() != test.wantError {
+					t.Fatalf("got refusal %v, want %q", err, test.wantError)
+				}
+				return
+			}
+			if err != nil || got.Kind != runstate.Execute || !reconciledClaimMatches(got) || string(got.Bearer) != fence.Capability || !wire.request.FenceOnly {
+				t.Fatalf("valid fence was not adopted: %v", err)
+			}
+		})
+	}
+}

@@ -67,12 +67,41 @@ func (s *EngineController) ReconcileJob(ctx context.Context, authorized capabili
 	if result.Claim == nil {
 		return response, nil
 	}
+	if body.FenceOnly {
+		fence, err := s.reconciledFence(ctx, authorized.Target.Team, result)
+		if err != nil {
+			return controllerwire.ReconcileResponse{}, err
+		}
+		response.Fence = &fence
+		return response, nil
+	}
 	claim, err := s.claimedUnit(ctx, store.UnitClaim{Team: store.Team(authorized.Target.Team), Kind: capability.UnitNode, RunID: string(request.Ref.RunID), NodeID: string(request.Ref.NodeID), Award: *result.Claim, Bearer: result.Bearer})
 	if err != nil {
 		return controllerwire.ReconcileResponse{}, err
 	}
 	response.Claim = &claim
 	return response, nil
+}
+
+func (s *EngineController) reconciledFence(ctx context.Context, team string, result runstate.ReconciledNode) (controllerwire.ReconcileFence, error) {
+	principal, err := s.authority.ResolveAuthority(ctx, capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: result.Claim.CapabilityPrefix})
+	if err != nil {
+		return controllerwire.ReconcileFence{}, err
+	}
+	c := principal.Capability
+	row, claim := result.Node, result.Claim
+	if c.Team != team || c.Unit != capability.UnitNode || c.Purpose != capability.PurposeWork || c.Delivery != capability.DeliveryDirect || c.UnitID == "" ||
+		c.Binding.Kind != capability.BindingNode || c.Binding.RunID != string(row.Ref.RunID) || c.Binding.NodeID != string(row.Ref.NodeID) ||
+		c.Binding.Holder != row.ClaimedBy || c.Binding.Holder != claim.Holder || c.Binding.Attempt != int64(row.AwardedAttempt()) ||
+		runspec.ClaimGeneration(c.Binding.Generation) != row.Generation || row.Generation != claim.Generation ||
+		c.Prefix != row.CapabilityPrefix || c.Prefix != claim.CapabilityPrefix || c.Binding.Expansion != nil ||
+		row.LeaseExpiresAt == nil || claim.LeaseExpiresAt.IsZero() || !claim.LeaseExpiresAt.Equal(*row.LeaseExpiresAt) || len(result.Bearer) == 0 {
+		return controllerwire.ReconcileFence{}, invalidEngineBody("reconciliation award differs from its persisted job fence")
+	}
+	return controllerwire.ReconcileFence{
+		Unit: c.Unit, RunID: c.Binding.RunID, JobID: c.Binding.NodeID, Binding: c.Binding,
+		Capability: string(result.Bearer), LeaseExpiresAt: claim.LeaseExpiresAt,
+	}, nil
 }
 
 // Claim checks signed runner policy and registered capacity before awarding work.

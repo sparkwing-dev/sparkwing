@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"slices"
 
@@ -65,11 +66,15 @@ func (t *Tenant) reconcileNode(ctx context.Context, request ReconcileRequest) (r
 			result.Kind = runstate.WaitHolder
 			return nil
 		}
-		run, err := readRunTx(ctx, tx, t.team, string(request.Ref.RunID))
+		var stopped bool
+		err = tx.QueryRowContext(ctx, `SELECT finished_at IS NOT NULL OR cancel_requested_at IS NOT NULL FROM runs WHERE team=? AND id=?`, t.team, request.Ref.RunID).Scan(&stopped)
+		if errors.Is(err, sql.ErrNoRows) {
+			return notFound("run", string(request.Ref.RunID))
+		}
 		if err != nil {
 			return err
 		}
-		if run.CancelRequestedAt != nil || result.Node.CancelRequestedAt != nil || run.FinishedAt != nil {
+		if stopped || result.Node.CancelRequestedAt != nil {
 			return holderRefusal()
 		}
 		if request.Source != nil {
@@ -97,10 +102,10 @@ func (t *Tenant) reconcileNode(ctx context.Context, request ReconcileRequest) (r
 				if err := releaseReconciledNodeTx(ctx, tx, t.team, request); err != nil {
 					return err
 				}
-			}
-			result.Node, err = readNodeTx(ctx, tx, t.team, request.Ref)
-			if err != nil {
-				return err
+				result.Node, err = readNodeTx(ctx, tx, t.team, request.Ref)
+				if err != nil {
+					return err
+				}
 			}
 			if result.Node.ReadyAt == nil || result.Node.Status == runstate.StatusDone {
 				result.Kind = runstate.Dispatch
@@ -116,8 +121,7 @@ func (t *Tenant) reconcileNode(ctx context.Context, request ReconcileRequest) (r
 			}
 			if !eligible {
 				result.Kind = runstate.Dispatch
-				result.Node, err = readNodeTx(ctx, tx, t.team, request.Ref)
-				return err
+				return nil
 			}
 			claim, err := selfClaimNodeTx(ctx, tx, t.team, request.Actor, request.Ref)
 			if errors.Is(err, errClaimCapacityUnavailable) {
@@ -177,7 +181,7 @@ func lockReconcileRunsTx(ctx context.Context, tx *storeTx, team Team, ref runspe
 }
 
 func releaseReconciledNodeTx(ctx context.Context, tx *storeTx, team Team, request ReconcileRequest) error {
-	snapshot, err := readSnapshotTx(ctx, tx, team, string(request.Ref.RunID))
+	snapshot, err := readSchedulingSnapshotTx(ctx, tx, team, string(request.Ref.RunID))
 	if err != nil {
 		return err
 	}

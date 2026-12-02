@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -232,22 +233,38 @@ func materializationActorTx(ctx context.Context, tx *storeTx, team Team, actor r
 	if err := checkOwnerTx(ctx, tx, team, actor, string(ref.RunID)); err != nil {
 		return blobActor{}, err
 	}
-	run, err := readRunTx(ctx, tx, team, string(ref.RunID))
+	id := string(ref.RunID)
+	var stopped bool
+	var requestBody, lineageBody []byte
+	err := tx.QueryRowContext(ctx, `SELECT finished_at IS NOT NULL OR cancel_requested_at IS NOT NULL,request_json,lineage_json FROM runs WHERE team=? AND id=?`, team, ref.RunID).Scan(&stopped, &requestBody, &lineageBody)
+	if errors.Is(err, sql.ErrNoRows) {
+		return blobActor{}, notFound("run", id)
+	}
 	if err != nil {
 		return blobActor{}, err
 	}
-	if run.CancelRequestedAt != nil || run.FinishedAt != nil || run.Retry == nil || run.Retry.Mode != "failed" {
+	var lineage executionLineage
+	if len(lineageBody) > 0 {
+		if err := json.Unmarshal(lineageBody, &lineage); err != nil {
+			return blobActor{}, persistedRunError(err)
+		}
+	}
+	if stopped || lineage.Retry == nil || lineage.Retry.Mode != "failed" {
 		return blobActor{}, holderRefusal()
 	}
-	facts, err := runRefFacts(run.Request, "")
+	var request runspec.SealedRequest
+	if err := decodeRunRequest(tx.store, team, id, requestBody, &request); err != nil {
+		return blobActor{}, persistedRunError(err)
+	}
+	facts, err := runRefFacts(request, "")
 	if err != nil {
 		return blobActor{}, err
 	}
 	return blobActor{
 		owner:      &actor,
-		authority:  blob.Authority{Repo: run.Request.Request.Git.Repository.Key, Ref: facts},
-		source:     blob.UploadIdentity{Kind: blob.UploadOwnerUnit, Team: string(team), RunID: run.ID},
+		authority:  blob.Authority{Repo: request.Request.Git.Repository.Key, Ref: facts},
+		source:     blob.UploadIdentity{Kind: blob.UploadOwnerUnit, Team: string(team), RunID: id},
 		capability: capability.Capability{Team: string(team), Grants: []capability.Grant{capability.DataRead, capability.DataWrite}, Data: &capability.DataScope{WriteRef: facts.Scope.CapabilityScope()}},
-		pipeline:   run.Request.Request.Pipeline,
+		pipeline:   request.Request.Pipeline,
 	}, nil
 }

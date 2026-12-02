@@ -6,9 +6,11 @@ import (
 	"testing"
 	"time"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 type materializationRecordsFunc func(context.Context, *storeTx, Team, runstate.Actor, runspec.NodeRef, runstate.MaterializeSource) (materializedRecords, error)
@@ -52,6 +54,22 @@ func TestReconcileMaterializesPersistedOutcomeOnce(t *testing.T) {
 			}
 			rewriteSchemaCount(t, tenant.s.db, "events", 1)
 		})
+	}
+}
+
+func TestReconcileMaterializationRefusesRunGuard(t *testing.T) {
+	tenant, request := materializationFixture(t, runstate.SourceManualRetry)
+	policy := []byte(`{"resolved":{"guards":{"passed":false,"reason":"run is disabled"}}}`)
+	rewriteSchemaExec(t, tenant.s.db, `UPDATE runs SET spec_json=?,spec_hash='accepted',sealed_at=1,plan_json=?,plan_hash='accepted',claim_spec_json=? WHERE team='a' AND id='run'`, policy, []byte(`{"jobs":[{"id":"job"}]}`), policy)
+
+	_, err := tenant.ReconcileNode(t.Context(), request)
+	var failure *apierr.Error
+	if !errors.As(err, &failure) || failure.Code != hosterr.IllegalTransition || failure.Message != "guard refused materialization" {
+		t.Fatalf("expected the run guard to refuse materialization, got %v", err)
+	}
+	row, err := tenant.ReadNode(t.Context(), request.Ref)
+	if err != nil || row.Status != runstate.StatusPending || row.StateSeq != 0 {
+		t.Fatalf("guard refusal changed the job: status=%s seq=%d err=%v", row.Status, row.StateSeq, err)
 	}
 }
 
