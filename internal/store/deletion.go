@@ -466,7 +466,7 @@ func deleteTenantRowsTx(ctx context.Context, tx *storeTx, team Team) error {
 	tx.noteRevocation()
 	tables := []string{"capabilities", "sessions"}
 	for _, table := range schemaTables {
-		if table.Owner == schemaTenant && !table.RetainOnTeamDeletion {
+		if table.Owner == schemaTenant && !table.RetainOnTeamDeletion && (!table.SQLiteOnly || tx.dialect == DialectSQLite) {
 			tables = append(tables, table.Name)
 		}
 	}

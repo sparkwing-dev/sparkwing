@@ -5275,6 +5275,41 @@ components:
         - StoreNow
       type: object
       x-sparkwing-go-type: localhostwire.LocalNodeSnapshot
+    internal.localhostwire.OwnerSnapshotDelta:
+      additionalProperties: true
+      properties:
+        Allowed:
+          anyOf:
+            - anyOf:
+                - items:
+                    type: string
+                  type: array
+                - type: "null"
+            - type: "null"
+        Expansions:
+          anyOf:
+            - items:
+                $ref: '#/components/schemas/internal.runstate.AcceptedExpansionRow'
+              type: array
+            - type: "null"
+        Nodes:
+          anyOf:
+            - items:
+                $ref: '#/components/schemas/internal.runstate.NodeRow'
+              type: array
+            - type: "null"
+        Run:
+          $ref: '#/components/schemas/internal.runstate.RunRow'
+        StoreNow:
+          format: date-time
+          type: string
+      required:
+        - Run
+        - Nodes
+        - Expansions
+        - StoreNow
+      type: object
+      x-sparkwing-go-type: localhostwire.OwnerSnapshotDelta
     internal.runspec.Actor:
       additionalProperties: true
       properties:
@@ -7217,6 +7252,33 @@ components:
         - StateActor
       type: object
       x-sparkwing-go-type: runstate.RunRow
+    internal.runstate.RunSnapshot:
+      additionalProperties: true
+      properties:
+        Expansions:
+          anyOf:
+            - items:
+                $ref: '#/components/schemas/internal.runstate.AcceptedExpansionRow'
+              type: array
+            - type: "null"
+        Nodes:
+          anyOf:
+            - items:
+                $ref: '#/components/schemas/internal.runstate.NodeRow'
+              type: array
+            - type: "null"
+        Run:
+          $ref: '#/components/schemas/internal.runstate.RunRow'
+        StoreNow:
+          format: date-time
+          type: string
+      required:
+        - Run
+        - Nodes
+        - Expansions
+        - StoreNow
+      type: object
+      x-sparkwing-go-type: runstate.RunSnapshot
     internal.runstate.SummaryPullRequest:
       additionalProperties: true
       properties:
@@ -15345,16 +15407,28 @@ paths:
           name: X-Sparkwing-Spec-Held
           schema:
             type: string
+        - description: Use 1 to request a full baseline, or send the applied snapshot version without quotes and use its weak ETag in If-None-Match to request changed job rows.
+          in: header
+          name: X-Sparkwing-Snapshot-Rows-Held
+          schema:
+            type: string
       responses:
         2XX:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/internal.runstate.LocalPublication'
-          description: Successful response.
+                anyOf:
+                  - $ref: '#/components/schemas/internal.runstate.LocalPublication'
+                  - $ref: '#/components/schemas/internal.runstate.RunSnapshot'
+                  - $ref: '#/components/schemas/internal.localhostwire.OwnerSnapshotDelta'
+          description: Response selected by the request operation.
           headers:
             ETag:
               description: Weak version of what an owner acts on in the snapshot; fields such as the store clock change without changing it.
+              schema:
+                type: string
+            X-Sparkwing-Snapshot-Rows-Base:
+              description: Present on a delta and names its base version. A delta contains at least one replacement job row. Changes without replacement rows return a full snapshot. Nodes replace rows by job ID and Allowed replaces the eligibility set for ready jobs and the owner's current claims. The unchanged sealed plan is omitted and the other fields describe the current snapshot. The owner keeps the last observed lease expiry on jobs without a replacement row.
               schema:
                 type: string
             X-Sparkwing-Spec-Omitted:

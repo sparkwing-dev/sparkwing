@@ -131,10 +131,13 @@ func wireOperations() map[string]wireOperation {
 	snapshot := operation("Read awarded execution state or export completed local history as the verified local peer", nil, runstate.LocalPublication{},
 		schema{"in": "header", "name": "If-None-Match", "schema": schema{"type": "string"}, "description": "An owner's weak snapshot ETag. The controller answers 304 Not Modified while the snapshot still has that version."},
 		schema{"in": "header", "name": localhostwire.SnapshotWaitHeader, "schema": schema{"type": "integer", "minimum": 1}, "description": "Milliseconds, at most 25000, that a conditional owner read may wait at the controller for the snapshot's version to change before it answers 304."},
-		schema{"in": "header", "name": localhostwire.SpecHeldHeader, "schema": schema{"type": "string"}, "description": "Hash of the sealed spec the owner already holds. When it is the run's spec, the answer sends the run's spec as null and names the hash in " + localhostwire.SpecOmittedHeader + "."})
+		schema{"in": "header", "name": localhostwire.SpecHeldHeader, "schema": schema{"type": "string"}, "description": "Hash of the sealed spec the owner already holds. When it is the run's spec, the answer sends the run's spec as null and names the hash in " + localhostwire.SpecOmittedHeader + "."},
+		schema{"in": "header", "name": localhostwire.RowsHeldHeader, "schema": schema{"type": "string"}, "description": "Use 1 to request a full baseline, or send the applied snapshot version without quotes and use its weak ETag in If-None-Match to request changed job rows."})
+	snapshot.variants = []reflect.Type{reflect.TypeFor[runstate.LocalPublication](), reflect.TypeFor[runstate.RunSnapshot](), reflect.TypeFor[localhostwire.OwnerSnapshotDelta]()}
 	etag := schema{"ETag": schema{"description": "Weak version of what an owner acts on in the snapshot; fields such as the store clock change without changing it.", "schema": schema{"type": "string"}}}
 	snapshot.headers = schema{
 		"ETag":                          etag["ETag"],
+		localhostwire.RowsBaseHeader:    schema{"description": "Present on a delta and names its base version. A delta contains at least one replacement job row. Changes without replacement rows return a full snapshot. Nodes replace rows by job ID and Allowed replaces the eligibility set for ready jobs and the owner's current claims. The unchanged sealed plan is omitted and the other fields describe the current snapshot. The owner keeps the last observed lease expiry on jobs without a replacement row.", "schema": schema{"type": "string"}},
 		localhostwire.SpecOmittedHeader: schema{"description": "Hash of the sealed spec left out because the owner named it as held; absent when the answer carries its spec.", "schema": schema{"type": "string"}},
 	}
 	snapshot.responses = schema{

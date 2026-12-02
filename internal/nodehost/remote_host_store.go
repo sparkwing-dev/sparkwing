@@ -6,6 +6,7 @@ import (
 	"time"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
+	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	controllerclient "github.com/sparkwing-dev/sparkwing/internal/controller/client"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/limits"
@@ -139,12 +140,47 @@ func (s *RemoteHostStore) renew(ctx context.Context, executing bool) (runstate.L
 var _ NativeHostStore = (*RemoteHostStore)(nil)
 
 func (s *RemoteHostStore) ReadSnapshot(ctx context.Context, run string) (store.RunSnapshot, error) {
+	if owner, ok := s.PrivateHostState.(interface {
+		ReadOwnerRows(context.Context, string) (runstate.RunSnapshot, error)
+	}); ok && s.unit == string(capability.UnitTrigger) {
+		snapshot, err := owner.ReadOwnerRows(ctx, run)
+		return storeSnapshot(snapshot), err
+	}
 	snapshot, err := s.PrivateHostState.ReadSnapshot(ctx, run)
 	return storeSnapshot(snapshot), err
 }
 
+// refreshOwnerSnapshot gives scheduling its own projection, so concurrent
+// readers cannot mutate its row slice while decisions are being made.
+func refreshOwnerSnapshot(ctx context.Context, reader stateReader, run string, snapshot *store.RunSnapshot) error {
+	if reader, ok := reader.(interface {
+		refreshSnapshot(context.Context, string, *store.RunSnapshot) error
+	}); ok {
+		return reader.refreshSnapshot(ctx, run, snapshot)
+	}
+	next, err := reader.ReadSnapshot(ctx, run)
+	if err == nil {
+		*snapshot = next
+	}
+	return err
+}
+
+func (s *RemoteHostStore) refreshSnapshot(ctx context.Context, run string, snapshot *store.RunSnapshot) error {
+	if owner, ok := s.PrivateHostState.(*controllerclient.LocalHostClient); ok && s.unit == string(capability.UnitTrigger) {
+		held := snapshot.ExecutionSnapshot()
+		err := owner.RefreshOwnerRows(ctx, run, &held)
+		*snapshot = storeSnapshot(held)
+		return err
+	}
+	next, err := s.ReadSnapshot(ctx, run)
+	if err == nil {
+		*snapshot = next
+	}
+	return err
+}
+
 func storeSnapshot(snapshot runstate.RunSnapshot) store.RunSnapshot {
-	return store.RunSnapshot{Run: store.RunRow{Execution: snapshot.Run.Execution, Team: store.Team(snapshot.Run.Team)}, Nodes: snapshot.Nodes, Expansions: snapshot.Expansions, StoreNow: snapshot.StoreNow}
+	return store.RunSnapshot{Run: store.RunRow{Execution: snapshot.Run.Execution, Team: store.Team(snapshot.Run.Team)}, Nodes: snapshot.Nodes, Expansions: snapshot.Expansions, StoreNow: snapshot.StoreNow, OwnerRows: snapshot.OwnerRows}
 }
 
 func (s *RemoteHostStore) TransitionNode(ctx context.Context, command store.NodeCommand) (runstate.Applied, error) {

@@ -82,7 +82,7 @@ WHERE n.nspname = ` + postgresStoreSchema + ` AND c.relkind IN ('r', 'v', 'i')`
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	for _, match := range baselineObject.FindAllStringSubmatch(schemaNeutral, -1) {
+	for _, match := range baselineObject.FindAllStringSubmatch(schemaForDialect(schemaNeutral, tx.dialect), -1) {
 		object := strings.ToLower(match[1]) + " " + match[2]
 		if !objects[object] {
 			return fmt.Errorf("missing baseline object: %s", object)

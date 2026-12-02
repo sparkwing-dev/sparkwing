@@ -6,6 +6,7 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"database/sql/driver"
 	"encoding/json"
@@ -77,6 +78,7 @@ type Store struct {
 	creditMeteringOff  atomic.Bool
 	cloudStorage       atomic.Bool
 	controllerEpoch    int64
+	ownerSnapshotEpoch string
 	credentialEpoch    string
 	controllerFailStop func(error)
 
@@ -305,6 +307,9 @@ func openSQL(ctx context.Context, driver, dsn string, dialect Dialect, path stri
 	configurePool(db, dialect)
 
 	s := &Store{db: db, dialect: dialect}
+	if dialect == DialectSQLite {
+		s.ownerSnapshotEpoch = rand.Text()
+	}
 	for _, opt := range opts {
 		if opt.apply != nil {
 			opt.apply(s)
@@ -1409,7 +1414,7 @@ func scanApproval(rs rowScanner) (*Approval, error) {
 var schemaNeutral string
 
 // safety: fresh stores get this baseline whole; an older store upgrades only through schemaUpgrades.
-const expectedSchemaVersion = 49
+const expectedSchemaVersion = 50
 
 // ExpectedSchemaVersion returns the schema version this binary
 // understands. Useful for diagnostics, version-mismatch reporting,
@@ -1494,6 +1499,9 @@ func (s *Store) createBaseline(ctx context.Context, path string) error {
 	}
 	if err := tx.operator.installAuditProtection(ctx, tx); err != nil {
 		return fmt.Errorf("protect audit history: %w", err)
+	}
+	if err := installOwnerSnapshotTriggers(ctx, tx); err != nil {
+		return err
 	}
 	if _, err := tx.execContext(ctx,
 		`INSERT INTO sparkwing_schema_version (version, applied_at, baseline_digest) VALUES (?, ?, ?)`,

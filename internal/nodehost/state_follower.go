@@ -3,6 +3,8 @@ package nodehost
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
@@ -29,13 +31,17 @@ type stateSubscription struct {
 // between an owner's last snapshot and its wait. Subscribe must be armed before
 // returning; its context bounds setup and remains live until Close.
 type stateFollower struct {
-	Store     stateReader
-	Subscribe func(context.Context, string) (stateSubscription, error)
-	Hold      func(ctx context.Context, run, after string) (snapshot store.RunSnapshot, version string, modified bool, err error)
+	noProgressWarning *sync.Once
+	Store             stateReader
+	Subscribe         func(context.Context, string) (stateSubscription, error)
+	Hold              func(ctx context.Context, run, after string) (snapshot store.RunSnapshot, version string, modified bool, err error)
 }
 
 // wait returns after persisted state or the owner's current execution eligibility changes.
 func (f stateFollower) wait(ctx context.Context, before store.RunSnapshot) error {
+	if f.Hold != nil && before.OwnerRows.Version != "" {
+		return f.hold(ctx, before, stateVersion{})
+	}
 	previous, err := snapshotVersion(before)
 	if err != nil {
 		return err
@@ -65,7 +71,10 @@ const unheldSnapshotPace = 2 * time.Second
 // cap, from a controller that ignores the condition or after a change the owner does not
 // act on, waits out the rest of the cap before the next read.
 func (f stateFollower) hold(ctx context.Context, before store.RunSnapshot, previous stateVersion) error {
-	after := localhostwire.SnapshotVersion(before.ExecutionSnapshot())
+	after := before.OwnerRows.Version
+	if after == "" {
+		after = localhostwire.SnapshotVersion(before.ExecutionSnapshot())
+	}
 	for {
 		if err := context.Cause(ctx); err != nil {
 			return err
@@ -75,7 +84,24 @@ func (f stateFollower) hold(ctx context.Context, before store.RunSnapshot, previ
 		if err != nil {
 			return errors.Join(err, context.Cause(ctx))
 		}
-		if modified {
+		advanced := version != "" && version != after
+		if modified && snapshot.OwnerRows.Base != "" {
+			if advanced && snapshot.OwnerRows.Base == after && len(snapshot.Nodes) > 0 {
+				return nil
+			}
+			// A partial projection cannot replace the baseline unless it has
+			// replacements and a cursor that advances from this read.
+			version, advanced = "", false
+		} else if modified {
+			if before.OwnerRows.Version != "" && snapshot.OwnerRows.Version != "" && advanced {
+				return nil
+			}
+			if previous.run == "" {
+				previous, err = snapshotVersion(before)
+				if err != nil {
+					return err
+				}
+			}
 			current, err := snapshotVersion(snapshot)
 			if err != nil {
 				return err
@@ -88,8 +114,13 @@ func (f stateFollower) hold(ctx context.Context, before store.RunSnapshot, previ
 			after = version
 		}
 		pace := stateFollowMax
-		if !modified {
+		if !modified || before.OwnerRows.Version != "" && !advanced {
 			pace = unheldSnapshotPace
+			if modified && f.noProgressWarning != nil {
+				f.noProgressWarning.Do(func() {
+					slog.WarnContext(ctx, "owner snapshot read made no progress; pacing requests", "run", before.Run.ID)
+				})
+			}
 		}
 		timer := time.NewTimer(time.Until(asked.Add(pace)))
 		select {

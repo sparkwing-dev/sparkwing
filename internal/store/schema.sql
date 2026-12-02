@@ -2042,3 +2042,25 @@ CREATE INDEX idx_runs_reap_cancel ON runs(team,id) WHERE status IN ('pending','r
 CREATE INDEX idx_eval_units_due_lease ON eval_units(lease_expires_at) WHERE status IN ('pending','claimed','running') AND claimed_by IS NOT NULL;
 CREATE INDEX idx_eval_units_due_expiry ON eval_units(expires_at) WHERE status IN ('pending','claimed','running') AND expires_at IS NOT NULL;
 CREATE INDEX idx_eval_units_reap_active ON eval_units(team,run_id) WHERE status IN ('pending','claimed','running');
+
+-- SQLite-only owner revisions
+CREATE TABLE run_revisions (
+    team TEXT NOT NULL REFERENCES teams(name),
+    run_id TEXT NOT NULL,
+    epoch TEXT NOT NULL,
+    revision BIGINT NOT NULL,
+    topology BIGINT NOT NULL,
+    PRIMARY KEY(team,run_id),
+    FOREIGN KEY(team,run_id) REFERENCES runs(team,id) ON DELETE CASCADE
+);
+
+CREATE TABLE node_revisions (
+    team TEXT NOT NULL REFERENCES teams(name),
+    run_id TEXT NOT NULL,
+    node_id TEXT NOT NULL,
+    revision BIGINT NOT NULL,
+    PRIMARY KEY(team,run_id,node_id),
+    FOREIGN KEY(team,run_id) REFERENCES runs(team,id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_node_revisions_revision ON node_revisions(team,run_id,revision);

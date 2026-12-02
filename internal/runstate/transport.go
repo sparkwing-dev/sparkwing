@@ -45,6 +45,7 @@ type RunSnapshot struct {
 	Nodes      []NodeRow
 	Expansions []AcceptedExpansionRow
 	StoreNow   time.Time
+	OwnerRows  OwnerRows `json:"-"`
 }
 
 // LocalPublication carries terminal execution state and selected output records.

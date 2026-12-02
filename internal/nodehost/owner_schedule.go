@@ -26,7 +26,7 @@ type ownerExecution struct {
 	err    error
 }
 
-func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted AcceptedRun, entry *source.Entry) (_ RunCompletion, err error) {
+func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted AcceptedRun, entry *source.Entry, heldSnapshot store.RunSnapshot) (_ RunCompletion, err error) {
 	// safety: a cancelled job's own failures (a lost report, an unreleased admission) must not stop its siblings
 	// settling, so they are logged as they happen and returned with the run's result.
 	var settleFailures []error
@@ -137,10 +137,10 @@ schedule:
 			continue
 		default:
 		}
-		snapshot, err := h.Store.ReadSnapshot(ctx, input.RunID)
-		if err != nil {
+		if err := refreshOwnerSnapshot(ctx, h.Store, input.RunID, &heldSnapshot); err != nil {
 			return RunCompletion{}, err
 		}
+		snapshot := heldSnapshot
 		if snapshot.Run.ID != input.RunID {
 			return RunCompletion{}, errors.New("scheduling changed the run identity")
 		}

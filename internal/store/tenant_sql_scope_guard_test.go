@@ -19,6 +19,7 @@ import (
 // one, because an exemption without a reason is a silenced failure.
 var reviewedUnscopedSQL = map[string]string{
 	"(*Operator).backfillClaimSpecTx":            "the schema upgrade projects each stored seal into the same row inside the exclusive migration transaction",
+	"(*Operator).upgradeOwnerSnapshotTriggers":   "Schema migration initializes revisions for every existing run.",
 	"(*Operator).restoreBillingClock":            "startup recovers the transaction clock floor from every team's unsettled billing facts without returning tenant data",
 	"(*Operator).checkOIDCAuditPrivacy":          "configured startup checks completed privacy reconciliation across every team and refuses late raw OIDC identities without disclosing their values",
 	"(*Operator).reconcileOIDCAudit":             "the pending schema 40 privacy migration scrubs every team's retained OIDC history through exact payload mappings and commits its own audit receipt",
@@ -175,6 +176,10 @@ var reviewedOperatorTableSQL = map[string]string{
 
 // safety: each entry joins a tenant relation pinned by a key other than team, with the reason that key is safe.
 var reviewedForeignKeyedJoins = map[string]string{
+	"snapshotClearFinishedRun":            "SQLite trigger deletes only revisions for the terminal run at NEW.team and NEW.id.",
+	"snapshotStampDelete":                 "SQLite trigger scopes the deletion to the team and run of OLD or NEW.",
+	"snapshotStampWrite":                  "SQLite trigger scopes the stamp to the team and run of OLD or NEW.",
+	"snapshotRunAdvance":                  "SQLite trigger scopes the revision to the team and run of OLD or NEW.",
 	"(*Tenant).recordSessionMembershipTx": "a session is keyed by its hash across teams; m.team binds the tenant the row is written for",
 }
 

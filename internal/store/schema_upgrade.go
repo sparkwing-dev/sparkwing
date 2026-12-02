@@ -26,6 +26,9 @@ const schema47Digest = "750cd7cf8694201ddbd7b6f1dd9f8aa2f45d00ddbd0a28ca3c8df40d
 // safety: schema48Digest identifies a shipped schema 48 store; the schema 49 reaper index upgrade runs only from it.
 const schema48Digest = "183f78599d773e6c6f2f65f1faf2c5c59f3ae96ac67d59aadb803d218fe6c336"
 
+// schema49Digest identifies the schema 49 baseline that precedes SQLite owner revisions.
+const schema49Digest = "4d232881c3f211d61fa66fcccb232aa57a6503b563c5aff07dc53c8f5c102b32"
+
 var schemaUpgrades = []schemaUpgrade{
 	{
 		from: 30, release: "v0.69.2", digest: "d0f42d8e52dd4ce999ace44a3767b6302d87e54c3b79dd544dfc5cd1ff8c0cf4",
@@ -111,6 +114,11 @@ var schemaUpgrades = []schemaUpgrade{
 	{
 		from: 48, release: "schema 48", digest: schema48Digest,
 		statements: schema49ReaperIndexes, backfill: installSQLiteQueue,
+	},
+	{
+		from: 49, release: "schema 49", digest: schema49Digest,
+		statements: schema50OwnerSnapshotStatements, postgresStatements: []string{},
+		backfill: func(ctx context.Context, tx *storeTx) error { return tx.operator.upgradeOwnerSnapshotTriggers(ctx, tx) },
 	},
 }
 
@@ -357,4 +365,26 @@ func recordedBaselineDigestTx(ctx context.Context, tx *storeTx, version int) (st
 		return "", fmt.Errorf("read schema baseline digest: %w", err)
 	}
 	return recorded, nil
+}
+
+// safety: SQLite upgrades under BEGIN IMMEDIATE, so the backup and index builds hold concurrent writers.
+var schema50OwnerSnapshotStatements = []string{
+	`CREATE TABLE run_revisions (
+    team TEXT NOT NULL REFERENCES teams(name),
+    run_id TEXT NOT NULL,
+    epoch TEXT NOT NULL,
+    revision BIGINT NOT NULL,
+    topology BIGINT NOT NULL,
+    PRIMARY KEY(team,run_id),
+    FOREIGN KEY(team,run_id) REFERENCES runs(team,id) ON DELETE CASCADE
+)`,
+	`CREATE TABLE node_revisions (
+    team TEXT NOT NULL REFERENCES teams(name),
+    run_id TEXT NOT NULL,
+    node_id TEXT NOT NULL,
+    revision BIGINT NOT NULL,
+    PRIMARY KEY(team,run_id,node_id),
+    FOREIGN KEY(team,run_id) REFERENCES runs(team,id) ON DELETE CASCADE
+)`,
+	`CREATE INDEX idx_node_revisions_revision ON node_revisions(team,run_id,revision)`,
 }

@@ -139,7 +139,7 @@ func TestDispatchCancelledRunCancelsTheOutstandingNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	completion, err := f.Host.schedule(t.Context(), f.Input, f.Accepted, entry)
+	completion, err := f.Host.schedule(t.Context(), f.Input, f.Accepted, entry, store.RunSnapshot{})
 	if err != nil || completion.Outcome != "cancelled" {
 		t.Fatalf("completion = %+v, error %v", completion, err)
 	}

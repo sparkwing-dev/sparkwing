@@ -52,8 +52,8 @@ func TestSchemaDocumentationNamesBaseline(t *testing.T) {
 	t.Errorf("no migration guide has a \"Recreate the store for schema baseline %d\" or \"Upgrade the store in place to schema baseline %d\" section", want, want)
 }
 
-// safety: neutral-schema translation must preserve every table, column, key,
-// index and seed row across SQLite and PostgreSQL.
+// safety: neutral-schema translation must preserve the shared tables, columns,
+// keys, indexes and seed rows across SQLite and PostgreSQL.
 func TestBaselineSchemaIsTheSameOnBothDialects(t *testing.T) {
 	lite := storetest.OpenSQLite(t)
 	pg := storetest.OpenPostgres(t)
@@ -66,13 +66,16 @@ func TestBaselineSchemaIsTheSameOnBothDialects(t *testing.T) {
 			t.Errorf("%s records schema version %d, want %d", st.Dialect(), version, store.ExpectedSchemaVersion())
 		}
 	}
-	want, got := sqliteShape(t, lite.DB()), postgresShape(t, pg.DB())
+	want, got := sqliteShape(t, lite.DB(), "run_revisions", "node_revisions"), postgresShape(t, pg.DB())
 	want = slices.DeleteFunc(want, func(line string) bool {
 		return strings.HasPrefix(line, "column queue_state_counts.") ||
 			strings.HasPrefix(line, "primary key queue_state_counts(") ||
 			strings.HasPrefix(line, "row queue_state_counts[") ||
 			strings.HasPrefix(line, "index idx_nodes_due_queue ") ||
-			strings.HasPrefix(line, "index idx_runs_due_queue ")
+			strings.HasPrefix(line, "index idx_runs_due_queue ") ||
+			strings.HasPrefix(line, "index idx_runs_owner_snapshot_version ") ||
+			strings.HasPrefix(line, "index idx_nodes_owner_placement_wait ") ||
+			strings.HasPrefix(line, "index idx_nodes_owner_claimed_projection ")
 	})
 	for _, line := range lineDiff(want, got) {
 		t.Error(line)
@@ -153,10 +156,13 @@ func TestOpenRefusesAStoreFromAnotherBaseline(t *testing.T) {
 	}
 }
 
-func sqliteShape(t *testing.T, db *sql.DB) []string {
+func sqliteShape(t *testing.T, db *sql.DB, omitTables ...string) []string {
 	t.Helper()
 	var out []string
 	for _, table := range column(t, db, `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`) {
+		if slices.Contains(omitTables, table) {
+			continue
+		}
 		for _, r := range rows(t, db, `SELECT name, type, "notnull", COALESCE(dflt_value, ''), pk FROM pragma_table_xinfo(?)`, table) {
 			out = append(out, fmt.Sprintf("column %s.%s %s notnull=%t default=%s", table, r[0], typeClass(r[1]),
 				r[2] == "1" || r[4] != "0", normalizeDefault(r[3])))

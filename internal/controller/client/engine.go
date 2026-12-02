@@ -54,6 +54,8 @@ type heldRead struct {
 	// perf: spec names the sealed spec the owner holds; specOmitted is the hash the answer left out.
 	spec        string
 	specOmitted string
+	rowsHeld    string
+	rowsBase    string
 }
 
 func (c *engineClient) send(ctx context.Context, method, pattern, path, key string, input, output any, held *heldRead) (resultErr error) {
@@ -128,6 +130,10 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 	if held != nil && held.spec != "" {
 		req.Header.Set(localhostwire.SpecHeldHeader, held.spec)
 	}
+	if held != nil && held.rowsHeld != "" {
+		req.Header.Set(localhostwire.RowsHeldHeader, held.rowsHeld)
+	}
+
 	if c.bearer != nil {
 		bearerCtx, bearerTiming := otelutil.StartOperation(ctx, "controller.bearer")
 		bearer, err := c.bearer(bearerCtx)
@@ -180,6 +186,7 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 		} else {
 			if held != nil {
 				held.specOmitted = resp.Header.Get(localhostwire.SpecOmittedHeader)
+				held.rowsBase = resp.Header.Get(localhostwire.RowsBaseHeader)
 				held.version, _ = strings.CutPrefix(strings.TrimSuffix(strings.TrimPrefix(resp.Header.Get("ETag"), "W/"), `"`), `"`)
 				if resp.StatusCode == http.StatusNotModified {
 					held.unmodified = true

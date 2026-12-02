@@ -107,6 +107,8 @@ func (s *Server) ownerSnapshot(w http.ResponseWriter, r *http.Request, a capabil
 	ctx := s.placementContext(r.Context())
 	team, run := store.Team(a.Target.Team), a.Target.RunID
 	after, wait := snapshotCondition(r)
+	rowsHeld := r.Header.Get(localhostwire.RowsHeldHeader)
+	rowVersions := rowsHeld == "1" || rowsHeld != "" && rowsHeld == after
 	var stop <-chan struct{}
 	if wait > 0 && s.runWake != nil {
 		var release func()
@@ -128,13 +130,27 @@ func (s *Server) ownerSnapshot(w http.ResponseWriter, r *http.Request, a capabil
 			watch = s.runWake.WatchRun(team, run)
 		}
 		read := time.Now()
-		snapshot, err := tenant.ReadOwnerSnapshot(ctx, a.Principal.Authority, run)
+		var result store.OwnerSnapshotRows
+		var err error
+		if rowVersions {
+			base := ""
+			if rowsHeld == after {
+				base = after
+			}
+			result, err = tenant.ReadOwnerSnapshotRows(ctx, a.Principal.Authority, run, base, r.Header.Get(localhostwire.SpecHeldHeader), wait > 0 && read.Before(until))
+		} else {
+			result.Snapshot, err = tenant.ReadOwnerSnapshot(ctx, a.Principal.Authority, run)
+		}
 		if err != nil {
 			watch.Release()
 			return ownerSnapshotStorageError(a.Principal, engineLookupError(err))
 		}
+		snapshot := result.Snapshot
 		execution := snapshot.ExecutionSnapshot()
-		version := localhostwire.SnapshotVersion(execution)
+		version := result.Version
+		if version == "" {
+			version = localhostwire.SnapshotVersion(execution)
+		}
 		waiting := version == after && wait > 0 && read.Before(until)
 		if wait > 0 && s.snapshotHolds.observeRead != nil {
 			s.snapshotHolds.observeRead(waiting)
@@ -147,9 +163,16 @@ func (s *Server) ownerSnapshot(w http.ResponseWriter, r *http.Request, a capabil
 				return nil
 			}
 			// perf: a sealed spec never changes, so an owner that holds this one is sent none.
-			if held := r.Header.Get(localhostwire.SpecHeldHeader); held != "" && execution.Run.Spec != nil && held == string(execution.Run.Spec.Hash) {
+			if result.SpecOmitted != "" {
+				w.Header().Set(localhostwire.SpecOmittedHeader, result.SpecOmitted)
+			} else if held := r.Header.Get(localhostwire.SpecHeldHeader); held != "" && execution.Run.Spec != nil && held == string(execution.Run.Spec.Hash) {
 				execution.Run.Spec = nil
 				w.Header().Set(localhostwire.SpecOmittedHeader, held)
+			}
+			if result.Delta {
+				w.Header().Set(localhostwire.RowsBaseHeader, after)
+				writeJSON(w, http.StatusOK, localhostwire.OwnerSnapshotDelta{RunSnapshot: execution, Allowed: &result.Allowed})
+				return nil
 			}
 			writeJSON(w, http.StatusOK, execution)
 			return nil

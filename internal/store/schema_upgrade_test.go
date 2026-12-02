@@ -15,6 +15,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/internal/storetest"
+	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 )
 
 const buildTrustSchema35 = `CREATE TABLE team_build_trust (
@@ -500,7 +501,7 @@ func schemaShape(t *testing.T, st *store.Store) string {
 		`SELECT m.name || '.' || p.cid || '.' || p.name || '.' || p.type || '.' || p."notnull" || '.' || COALESCE(p.dflt_value, '') FROM sqlite_master m JOIN pragma_table_xinfo(m.name) p WHERE m.type = 'table' ORDER BY m.name, p.cid`,
 		`SELECT m.name || '.' || p."table" || '.' || p."from" || '.' || p."to" || '.' || p.on_delete FROM sqlite_master m JOIN pragma_foreign_key_list(m.name) p WHERE m.type='table' ORDER BY 1`,
 		`SELECT type || ' ' || name || ' ' || tbl_name FROM sqlite_master WHERE type <> 'table' AND name NOT LIKE 'sqlite_%' ORDER BY type, name`,
-		`SELECT name || ' ' || sql FROM sqlite_master WHERE type = 'view' ORDER BY name`,
+		`SELECT name || ' ' || sql FROM sqlite_master WHERE type IN ('view','trigger') ORDER BY name`,
 	}
 	if st.Dialect() == store.DialectPostgres {
 		// safety: fixture downgrades leave dropped-column ordinal gaps in Postgres; compare visible column order.
@@ -769,4 +770,72 @@ func blobLiteral(st *store.Store, statement string) string {
 		return strings.ReplaceAll(statement, "X'7b7d'", "decode('7b7d','hex')")
 	}
 	return statement
+}
+
+func TestSchema50UpgradesExistingOwnerRuns(t *testing.T) {
+	for _, version := range []int{49, 47, 46} {
+		t.Run(fmt.Sprintf("from_%d", version), func(t *testing.T) {
+			checkSchema50OwnerRevisions(t, version)
+		})
+	}
+}
+
+func checkSchema50OwnerRevisions(t *testing.T, version int) {
+	t.Helper()
+	target := storetest.New(t)
+	st := target.Open(t)
+	var digest string
+	switch version {
+	case 49:
+		store.RewindToSchema49ForTest(t, st)
+		digest = "4d232881c3f211d61fa66fcccb232aa57a6503b563c5aff07dc53c8f5c102b32"
+	case 47:
+		store.RewindToSchema47ForTest(t, st)
+		digest = "750cd7cf8694201ddbd7b6f1dd9f8aa2f45d00ddbd0a28ca3c8df40d8aa931d1"
+	case 46:
+		store.RewindToSchema47ForTest(t, st)
+		if _, err := st.DB().Exec(`ALTER TABLE runs DROP COLUMN claim_spec_json`); err != nil {
+			t.Fatal(err)
+		}
+		digest = "f6fda0e94572855088d83073dac64448df85244b994a9d43e35eaf040b955e35"
+	}
+	if _, err := teststore.Exec(t.Context(), st, `UPDATE sparkwing_schema_version SET version=?, baseline_digest=?`, version, digest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := teststore.Exec(t.Context(), st, `INSERT INTO runs(team,id,number,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,dispatch,intake_mode,created_principal,created_at,log_retention_class,log_retention_days) VALUES ('default','run',1,'ci','running',?,'request',1,'repo','host','execute','account',1,'r30',30)`, []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := teststore.Exec(t.Context(), st, `INSERT INTO nodes(team,run_id,node_id,status,spec_json,execution_json) VALUES ('default','run','job','pending',?,?)`, []byte(`{}`), []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	upgraded := target.Open(t)
+	fresh := storetest.New(t).Open(t)
+	if a, b := schemaShape(t, upgraded), schemaShape(t, fresh); a != b {
+		t.Fatalf("schema upgrade differs: %s", shapeDiff(a, b))
+	}
+	if a, b := schemaStamp(t, upgraded), schemaStamp(t, fresh); a != b {
+		t.Fatalf("upgraded stamp %q, fresh %q", a, b)
+	}
+	if upgraded.Dialect() == store.DialectPostgres {
+		var absent bool
+		if err := upgraded.DB().QueryRow(`SELECT to_regclass('run_revisions') IS NULL AND to_regclass('node_revisions') IS NULL AND to_regclass('idx_node_revisions_revision') IS NULL`).Scan(&absent); err != nil || !absent {
+			t.Fatalf("revision objects must be absent on PostgreSQL: %v", err)
+		}
+		return
+	}
+	tenant := teststore.ForTeam(t, upgraded, store.DefaultTeam)
+	var before, after int64
+	query := storetest.Rebind(upgraded, `SELECT revision FROM run_revisions WHERE team=? AND run_id=?`)
+	if err := upgraded.DB().QueryRow(query, tenant.Team(), "run").Scan(&before); err != nil || before != 0 {
+		t.Fatalf("initial revision %d, want 0: %v", before, err)
+	}
+	if _, err := upgraded.DB().Exec(`UPDATE nodes SET ready_at=2 WHERE team='default' AND run_id='run' AND node_id='job'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := upgraded.DB().QueryRow(query, tenant.Team(), "run").Scan(&after); err != nil || after <= before {
+		t.Fatalf("revision %d after ready write, before %d: %v", after, before, err)
+	}
 }

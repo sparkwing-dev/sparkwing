@@ -16,13 +16,27 @@ import (
 )
 
 func readRunTx(ctx context.Context, tx *storeTx, team Team, id string) (RunRow, error) {
+	return readRunProjectionTx(ctx, tx, team, id, "", false)
+}
+
+func readRunProjectionTx(ctx context.Context, tx *storeTx, team Team, id, heldSpec string, omitPlan bool) (RunRow, error) {
 	v := RunRow{Team: team, Execution: runstate.Execution{ID: id}}
 	var request, spec, lineage, actor, plan []byte
 	var cancel, start, finish sql.NullInt64
 	var created int64
 	var controller bool
 	var execution executionLineage
-	err := tx.QueryRowContext(ctx, `SELECT number,pipeline,status,request_json,spec_json,lineage_json,plan_json,plan_hash,dispatch,cancel_requested_at,cancel_reason,started_at,finished_at,state_seq,state_digest,state_actor,created_at,`+controllerRunOwnership+` FROM runs r WHERE team=? AND id=?`, team, id).Scan(&v.Number, &v.Pipeline, &v.State, &request, &spec, &lineage, &plan, &v.PlanHash, &v.Dispatch, &cancel, &v.CancelReason, &start, &finish, &v.StateSeq, &v.StateDigest, &actor, &created, &controller)
+	specColumn, planColumn := "spec_json", "plan_json"
+	args := make([]any, 0, 3)
+	if heldSpec != "" {
+		specColumn = "CASE WHEN spec_hash=? THEN NULL ELSE spec_json END"
+		args = append(args, heldSpec)
+	}
+	if omitPlan {
+		planColumn = "NULL"
+	}
+	args = append(args, team, id)
+	err := tx.QueryRowContext(ctx, `SELECT number,pipeline,status,request_json,`+specColumn+`,lineage_json,`+planColumn+`,plan_hash,dispatch,cancel_requested_at,cancel_reason,started_at,finished_at,state_seq,state_digest,state_actor,created_at,`+controllerRunOwnership+` FROM runs r WHERE team=? AND id=?`, args...).Scan(&v.Number, &v.Pipeline, &v.State, &request, &spec, &lineage, &plan, &v.PlanHash, &v.Dispatch, &cancel, &v.CancelReason, &start, &finish, &v.StateSeq, &v.StateDigest, &actor, &created, &controller)
 	if errors.Is(err, sql.ErrNoRows) {
 		return v, notFound("run", id)
 	}
@@ -266,7 +280,7 @@ func readSchedulingSnapshotTx(ctx context.Context, tx *storeTx, team Team, id st
 	if out.expansions, _, err = readAcceptedExpansionsTx(ctx, tx, team, id); err != nil {
 		return out, err
 	}
-	out.nodes, err = readSnapshotNodesTx(ctx, tx, team, id)
+	out.nodes, err = readSnapshotNodesTx(ctx, tx, team, id, 0, false)
 	return out, err
 }
 
@@ -277,25 +291,31 @@ func readSnapshotTx(ctx context.Context, tx *storeTx, team Team, id string) (Run
 		return out, err
 	}
 	out.Expansions = out.Run.expansions
-	out.Nodes, err = readSnapshotNodesTx(ctx, tx, team, id)
+	out.Nodes, err = readSnapshotNodesTx(ctx, tx, team, id, 0, false)
 	return out, err
 }
 
-func readSnapshotNodesTx(ctx context.Context, tx *storeTx, team Team, id string) ([]runstate.NodeRow, error) {
-	var nodes []runstate.NodeRow
-	rows, err := tx.queryContext(ctx, `SELECT `+nodeReadColumns+` FROM nodes WHERE team=? AND run_id=? ORDER BY seq,node_id`, team, id)
-	if err != nil {
-		return nodes, err
+func readSnapshotNodesTx(ctx context.Context, tx *storeTx, team Team, id string, after int64, delta bool) (_ []runstate.NodeRow, err error) {
+	query := `SELECT ` + nodeReadColumns + ` FROM nodes WHERE team=? AND run_id=? ORDER BY seq,node_id`
+	args := []any{team, id}
+	if delta {
+		query = `WITH changed AS (
+ SELECT node_id FROM node_revisions WHERE team=? AND run_id=? AND revision>?
+) SELECT ` + nodeReadColumns + ` FROM nodes WHERE team=? AND run_id=? AND node_id IN (SELECT node_id FROM changed) ORDER BY seq,node_id`
+		args = []any{team, id, after, team, id}
 	}
+	rows, err := tx.queryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer closeRowsInto(rows, &err)
+	var nodes []runstate.NodeRow
 	for rows.Next() {
 		node, err := scanNode(tx.store, team, rows, runspec.RunID(id))
 		if err != nil {
-			return nodes, errors.Join(err, rows.Close())
+			return nil, err
 		}
 		nodes = append(nodes, node)
 	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return nodes, err
-	}
-	return nodes, nil
+	return nodes, rows.Err()
 }

@@ -133,7 +133,7 @@ func TestTeamDeletionClosesTheTeamAndKeepsFinancialRecords(t *testing.T) {
 		t.Fatalf("pending = %+v, %v", pending, err)
 	}
 	purge(t, st, "acme", now)
-	for _, table := range store.AllTenantTablesForTest() {
+	for _, table := range store.AllTenantTablesForTest(st.Dialect()) {
 		if slices.Contains(store.RetainedTenantTablesForTest(), table) {
 			continue
 		}

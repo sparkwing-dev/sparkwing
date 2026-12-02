@@ -3,9 +3,12 @@ package nodehost
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -38,7 +41,7 @@ func TestNativeForegroundOwnerPersistsDebugPauseUntilReleased(t *testing.T) {
 					}
 					defer objects.Close()
 					server := controller.New(f.Store, nil).WithDataObjects(objects)
-					transportOptions := client.EngineOptions{URL: "http://local", HTTP: &http.Client{Transport: nativeDebugTransport{server.Handler()}}, Bearer: func(context.Context) (string, error) { return string(f.OwnerBearer), nil }}
+					transportOptions := client.EngineOptions{URL: "http://local", HTTP: &http.Client{Transport: &boundedDebugSnapshotTransport{next: nativeDebugTransport{server.Handler()}}}, Bearer: func(context.Context) (string, error) { return string(f.OwnerBearer), nil }}
 					wire, err := client.NewEngineClient(transportOptions)
 					if err != nil {
 						t.Fatal(err)
@@ -167,4 +170,28 @@ func (tr nativeDebugTransport) RoundTrip(r *http.Request) (*http.Response, error
 		return nil, err
 	}
 	return response.Result(), nil
+}
+
+type boundedDebugSnapshotTransport struct {
+	next  http.RoundTripper
+	mu    sync.Mutex
+	at    time.Time
+	reads int
+}
+
+func (p *boundedDebugSnapshotTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if strings.HasSuffix(r.URL.Path, "/local-host/snapshot") {
+		p.mu.Lock()
+		now := time.Now()
+		if !p.at.Equal(now) {
+			p.at, p.reads = now, 0
+		}
+		p.reads++
+		reads := p.reads
+		p.mu.Unlock()
+		if reads > 16 {
+			return nil, fmt.Errorf("debug pause repeated %d snapshot reads without waiting", reads)
+		}
+	}
+	return p.next.RoundTrip(r)
 }

@@ -67,6 +67,8 @@ partial indexes for due leases, live children and claim attention. SQLite also
 indexes queue deadlines per run and maintains queue counts in the transactions
 that change job state. The SQLite controller recounts on startup and logs any
 correction. PostgreSQL computes the queue metric from the active job rows.
+Schema 50 adds SQLite owner revision tables, scheduling indexes and triggers.
+The upgrade initializes revisions for unfinished runs.
 The schema 35
 digest remains a recognized upgrade
 source. A step adds a
@@ -899,6 +901,20 @@ closes its cursor before committing and issues no clock query while it is open.
 Runner inventory and placement also capture their validation time before
 opening the observation cursor. Future observations remain invalid, and stale
 polls cannot hold placement for a preferred runner.
+
+## Run revisions
+
+SQLite stores keep one revision per run and one latest stamp per changed job.
+Triggers advance the revision for job insertion, deletion, ordering and
+changes to the scheduling row. Attempt insertion, deletion and generation
+changes also advance it because the row projects the number of application
+retries. The trigger definitions in `owner_snapshot_triggers.go` name the
+columns that advance the revision. Node lease expiry, heartbeat, reporting
+counters, run metadata and external placement inputs have separate lifetimes.
+
+The owner snapshot reads the revision, job rows and placement in one
+transaction. A job membership or ordering change invalidates earlier row
+baselines. PostgreSQL serves full owner snapshots.
 
 ## Lock order
 

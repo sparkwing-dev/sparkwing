@@ -87,6 +87,18 @@ func TestGeneratedSpecMatchesThePublishedContract(t *testing.T) {
 	}
 }
 
+func TestOwnerSnapshotSpecDescribesDeltaRows(t *testing.T) {
+	var out bytes.Buffer
+	if err := writeSpec(&out, capability.Routes(), wireOperations()); err != nil {
+		t.Fatal(err)
+	}
+	for _, term := range []string{"X-Sparkwing-Snapshot-Rows-Held", "X-Sparkwing-Snapshot-Rows-Base", "internal.localhostwire.OwnerSnapshotDelta"} {
+		if !bytes.Contains(out.Bytes(), []byte(term)) {
+			t.Errorf("owner snapshot contract is missing %s", term)
+		}
+	}
+}
+
 func TestSpecRefusesInvalidBindingsBeforeWriting(t *testing.T) {
 	route := capability.Routes()[0]
 	for _, test := range []struct {

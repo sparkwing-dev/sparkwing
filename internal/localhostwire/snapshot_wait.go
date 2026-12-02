@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
 
@@ -26,6 +27,21 @@ const SpecHeldHeader = "X-Sparkwing-Spec-Held"
 // SpecOmittedHeader names the spec hash a snapshot answer left out because the
 // owner said it holds that spec. An answer without it carries its spec in full.
 const SpecOmittedHeader = "X-Sparkwing-Spec-Omitted"
+
+// RowsHeldHeader opts in to versioned owner rows with "1", or names the ETag
+// version of the full owner projection the caller has already applied.
+const RowsHeldHeader = "X-Sparkwing-Snapshot-Rows-Held"
+
+// RowsBaseHeader identifies the projection a delta updates. Its absence means
+// the body contains the entire node slice.
+const RowsBaseHeader = "X-Sparkwing-Snapshot-Rows-Base"
+
+// OwnerSnapshotDelta carries the current non-node fields, replacement node
+// rows, and the complete set of jobs eligible to run on this owner.
+type OwnerSnapshotDelta struct {
+	runstate.RunSnapshot
+	Allowed *[]runspec.NodeID `json:"Allowed,omitempty"`
+}
 
 // MaxSnapshotWait caps how long a controller holds a snapshot read. It leaves a
 // held answer room inside the controller's 30 s write timeout and the client's

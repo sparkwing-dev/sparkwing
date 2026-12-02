@@ -22,7 +22,7 @@ import (
 func WithClient(cfg NativeConfig, c *client.LocalHostClient) NativeConfig {
 	cfg.ReadFailure = c.ReadFailure
 	cfg.WaitSnapshot = func(ctx context.Context, run, after string) (store.RunSnapshot, string, bool, error) {
-		snapshot, version, modified, err := c.WaitSnapshot(ctx, run, after, localhostwire.MaxSnapshotWait)
+		snapshot, version, modified, err := c.WaitOwnerRows(ctx, run, after, localhostwire.MaxSnapshotWait)
 		return storeSnapshot(snapshot), version, modified, err
 	}
 	if _, remote := cfg.Store.(*RemoteHostStore); remote {

@@ -5,6 +5,16 @@ import (
 	"strings"
 )
 
+const sqliteOwnerRevisionMarker = "\n-- SQLite-only owner revisions\n"
+
+func schemaForDialect(neutral string, dialect Dialect) string {
+	if dialect == DialectPostgres {
+		shared, _, _ := strings.Cut(neutral, sqliteOwnerRevisionMarker)
+		return shared
+	}
+	return neutral
+}
+
 // translateSchema preserves constraints and emits native scalar types and STRICT SQLite tables.
 func translateSchema(neutral string, dialect Dialect) (string, error) {
 	if dialect != DialectSQLite && dialect != DialectPostgres {
@@ -15,7 +25,7 @@ func translateSchema(neutral string, dialect Dialect) (string, error) {
 	var tableName string
 	var table bool
 	depth := 0
-	err := scanSQL(neutral, func(token string, kind sqlTokenKind) error {
+	err := scanSQL(schemaForDialect(neutral, dialect), func(token string, kind sqlTokenKind) error {
 		if kind == sqlWord {
 			word := strings.ToUpper(token)
 			if word == "TABLE" && previousWord == "CREATE" {
@@ -174,6 +184,7 @@ type schemaTable struct {
 	Name                 string
 	Owner                schemaOwner
 	RetainOnTeamDeletion bool
+	SQLiteOnly           bool
 }
 
 // safety: schemaTables classifies every persisted table, including the SQLite queue counts that the
@@ -245,6 +256,7 @@ var schemaTables = []schemaTable{
 	{Name: "node_metrics", Owner: schemaTenant},
 	{Name: "node_steps", Owner: schemaTenant},
 	{Name: "nodes", Owner: schemaTenant},
+	{Name: "node_revisions", Owner: schemaTenant, SQLiteOnly: true},
 	{Name: "payment_correlations", Owner: schemaTenant},
 	{Name: "payment_events", Owner: schemaOperator},
 	{Name: "payment_warnings", Owner: schemaOperator},
@@ -262,6 +274,7 @@ var schemaTables = []schemaTable{
 	{Name: "run_event_deliveries", Owner: schemaTenant},
 	{Name: "run_event_subscriptions", Owner: schemaTenant},
 	{Name: "run_rate_usage", Owner: schemaTenant},
+	{Name: "run_revisions", Owner: schemaTenant, SQLiteOnly: true},
 	{Name: "runs", Owner: schemaTenant},
 	{Name: "secrets", Owner: schemaTenant},
 	{Name: "sessions", Owner: schemaOperator},

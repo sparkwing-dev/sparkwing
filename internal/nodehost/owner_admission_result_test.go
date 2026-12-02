@@ -99,7 +99,7 @@ func TestOwnerDrainsPendingSupersessionIntent(t *testing.T) {
 			})
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
-			completion, err := f.Host.schedule(ctx, f.Input, f.Accepted, &source.Entry{})
+			completion, err := f.Host.schedule(ctx, f.Input, f.Accepted, &source.Entry{}, store.RunSnapshot{})
 			if err != nil || completion.Outcome != "failed" {
 				t.Fatalf("pending cancellation result=%+v err=%v", completion, err)
 			}

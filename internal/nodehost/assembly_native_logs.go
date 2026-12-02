@@ -43,6 +43,10 @@ type logHostStore struct {
 	unit capability.UnitKind
 }
 
+func (s logHostStore) refreshSnapshot(ctx context.Context, run string, snapshot *store.RunSnapshot) error {
+	return refreshOwnerSnapshot(ctx, s.NativeHostStore, run, snapshot)
+}
+
 func (s logHostStore) AcceptPlan(ctx context.Context, request store.PlanAcceptance) (store.AcceptedPlan, error) {
 	if s.unit == capability.UnitPlan {
 		s.logs.finish(context.WithoutCancel(ctx), "")

@@ -241,7 +241,7 @@ func nativeServices(ctx context.Context, cfg NativeConfig, listen func(string, s
 	}, Resolve: func(ctx context.Context, input NodeInput, cache nodewire.CacheSpec) (string, error) {
 		return processes.Session.Environments.cacheDirectory(ctx, input, cache)
 	}}
-	follower := stateFollower{Store: cfg.Store, Subscribe: localStateSubscription, Hold: cfg.WaitSnapshot}
+	follower := stateFollower{Store: cfg.Store, Subscribe: localStateSubscription, Hold: cfg.WaitSnapshot, noProgressWarning: new(sync.Once)}
 	debug := storeDebugBoundary{store: cfg.Store, follower: follower}
 	config := NativeHostConfig{
 		Store: logHostStore{NativeHostStore: cfg.Store, logs: logs, unit: cfg.Principal.Capability.Unit}, Lease: lease.Keeper{Diagnostics: diagnostics, Lease: limits.DefaultLease, Interval: limits.Renew(limits.DefaultLease), Attempt: limits.DefaultLease / 4},

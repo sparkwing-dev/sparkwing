@@ -153,10 +153,23 @@ const (
 		"CREATE INDEX idx_runs_list_filter ON runs(team,number,status,git_sha,parent_run_id,started_at,finished_at);\n"
 )
 
+// safety: check the original schema 49 digest before deriving older fixtures from it.
+func schema49NeutralForTest(t testing.TB) string {
+	t.Helper()
+	neutral, _, ok := strings.Cut(schemaNeutral, sqliteOwnerRevisionMarker)
+	if !ok {
+		t.Fatal("schema lacks the SQLite owner revisions block")
+	}
+	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(neutral))); got != schema49Digest {
+		t.Fatalf("schema 49 fixture digest %s", got)
+	}
+	return neutral
+}
+
 // safety: the digest proves the fixture is the shipped schema 48 DDL, which lacks the schema 49 reaper indexes.
 func schema48NeutralForTest(t testing.TB) string {
 	t.Helper()
-	neutral := schemaNeutral
+	neutral := schema49NeutralForTest(t)
 	for _, ddl := range schema49ReaperIndexes {
 		neutral = strings.Replace(neutral, strings.Replace(ddl, " IF NOT EXISTS", "", 1)+";\n", "", 1)
 	}
@@ -300,11 +313,48 @@ func SeedInvitationEmailsForTest(t testing.TB, st *Store, accountID string, n in
 	}
 }
 
+// RewindToSchema49ForTest removes the SQLite owner revision tables, indexes and triggers.
+func RewindToSchema49ForTest(t testing.TB, st *Store) {
+	t.Helper()
+	schema49NeutralForTest(t)
+	if st.dialect != DialectSQLite {
+		return
+	}
+	for _, name := range strings.Fields("run_finished node_insert node_delete node_topology node_update attempt_insert attempt_delete attempt_update") {
+		if _, err := st.DB().ExecContext(t.Context(), "DROP TRIGGER owner_snapshot_"+name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, statement := range []string{
+		"DROP INDEX idx_runs_owner_snapshot_version",
+		"DROP INDEX idx_nodes_owner_placement_wait",
+		"DROP INDEX idx_nodes_owner_claimed_projection",
+		"DROP TABLE node_revisions",
+		"DROP TABLE run_revisions",
+	} {
+		if _, err := st.DB().ExecContext(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // RewindToSchema47ForTest returns a store to the schema 47 indexes: without the schema 48 claim context and run-list
 // indexes, and with the older pipeline and branch list indexes.
 func RewindToSchema47ForTest(t testing.TB, st *Store) {
 	t.Helper()
+	schema47NeutralForTest(t)
+	RewindToSchema49ForTest(t, st)
 	var statements []string
+	if st.dialect == DialectSQLite {
+		statements = append(statements,
+			"DROP TRIGGER queue_node_insert", "DROP TRIGGER queue_node_delete", "DROP TRIGGER queue_node_update",
+			"DROP TRIGGER queue_run_update", "DROP TRIGGER queue_run_delete",
+			"DROP INDEX idx_nodes_due_queue", "DROP INDEX idx_runs_due_queue", "DROP TABLE queue_state_counts",
+		)
+	}
+	for _, ddl := range schema49ReaperIndexes {
+		statements = append(statements, "DROP INDEX "+strings.Fields(ddl)[5])
+	}
 	for _, ddl := range schema48NewIndexes {
 		statements = append(statements, "DROP INDEX "+strings.Fields(ddl)[2])
 	}

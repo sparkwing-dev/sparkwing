@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"log/slog"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,7 +30,9 @@ type LocalHostClient struct {
 	nodes     map[string]localNodeBearer
 	closed    bool
 	// perf: the run's sealed spec as last received, which snapshots then share read-only.
-	spec *runspec.Spec
+	spec  *runspec.Spec
+	rowMu sync.Mutex
+	rows  runstate.RunSnapshot
 }
 
 type localNodeBearer struct {
@@ -126,6 +130,54 @@ func (c *LocalHostClient) readState(ctx context.Context, suffix, node string, re
 
 // ReadSnapshot reads the private execution snapshot under the current owner fence.
 func (c *LocalHostClient) ReadSnapshot(ctx context.Context, run string) (runstate.RunSnapshot, error) {
+	return c.readSnapshot(ctx, run, "")
+}
+
+// ReadOwnerRows refreshes the owner baseline and returns an independent snapshot.
+func (c *LocalHostClient) ReadOwnerRows(ctx context.Context, run string) (runstate.RunSnapshot, error) {
+	c.rowMu.Lock()
+	defer c.rowMu.Unlock()
+	if err := c.RefreshOwnerRows(ctx, run, &c.rows); err != nil {
+		return runstate.RunSnapshot{}, err
+	}
+	result := *deepCopy(&c.rows)
+	result.OwnerRows = runstate.OwnerRows{Version: c.rows.OwnerRows.Version}
+	return result, nil
+}
+
+// RefreshOwnerRows reads current state into a projection owned by the caller.
+// The caller must retire its previous view before refreshing in place.
+func (c *LocalHostClient) RefreshOwnerRows(ctx context.Context, run string, snapshot *runstate.RunSnapshot) error {
+	ctx, cancel := c.transport.callContext(ctx, 0)
+	defer cancel()
+	if base := snapshot.OwnerRows.Version; base != "" {
+		update, _, modified, err := c.waitSnapshot(ctx, run, base, base, 0)
+		if err == nil {
+			if !modified {
+				return nil
+			}
+			if update.OwnerRows.Base == "" {
+				*snapshot = update
+				return nil
+			}
+			if err = snapshot.ApplyOwnerRows(update); err == nil {
+				return nil
+			}
+		} else if !errors.Is(err, errInvalidOwnerRows) {
+			return err
+		}
+		slog.WarnContext(ctx, "invalid owner snapshot delta, reading full snapshot", "run", run)
+		snapshot.OwnerRows = runstate.OwnerRows{}
+	}
+	full, err := c.readSnapshot(ctx, run, "1")
+	if err != nil {
+		return err
+	}
+	*snapshot = full
+	return nil
+}
+
+func (c *LocalHostClient) readSnapshot(ctx context.Context, run, rowsHeld string) (runstate.RunSnapshot, error) {
 	var result runstate.RunSnapshot
 	if run != c.run {
 		return result, localHostClientRefusal()
@@ -140,11 +192,11 @@ func (c *LocalHostClient) ReadSnapshot(ctx context.Context, run string) (runstat
 			if err := c.live(); err != nil {
 				return err
 			}
-			result, *held = runstate.RunSnapshot{}, heldRead{spec: c.heldSpec()}
+			result, *held = runstate.RunSnapshot{}, heldRead{spec: c.heldSpec(), rowsHeld: rowsHeld}
 			return c.transport.send(ctx, "GET", "/api/v1/runs/{run}/local-host/snapshot", "/api/v1/runs/"+url.PathEscape(c.run)+"/local-host/snapshot", "", nil, &result, held)
 		})
 		if err == nil {
-			err = c.acceptSnapshot(&result, held)
+			err = c.acceptOwnerRows(&result, nil, held)
 		}
 		if err != nil {
 			return runstate.RunSnapshot{}, err
@@ -183,7 +235,32 @@ func (c *LocalHostClient) acceptSnapshot(snapshot *runstate.RunSnapshot, held *h
 	if snapshot.Run.Spec != nil || held.specOmitted != held.spec || c.spec == nil || string(c.spec.Hash) != held.specOmitted {
 		return errors.New("controller left out a sealed spec this host does not hold")
 	}
-	snapshot.Run.Spec = deepCopy(c.spec)
+	if held.rowsBase == "" {
+		snapshot.Run.Spec = deepCopy(c.spec)
+	}
+	return nil
+}
+
+var errInvalidOwnerRows = errors.New("controller sent an invalid owner snapshot delta")
+
+func (c *LocalHostClient) acceptOwnerRows(snapshot *runstate.RunSnapshot, allowed *[]runspec.NodeID, held *heldRead) error {
+	negotiated := held.rowsHeld != "" && strings.HasPrefix(held.version, "rows1.")
+	if held.rowsBase != "" && (!negotiated || held.rowsBase != held.rowsHeld || held.rowsBase != held.after || held.rowsBase == held.version || allowed == nil || len(snapshot.Nodes) == 0) {
+		return errInvalidOwnerRows
+	}
+	if err := c.acceptSnapshot(snapshot, held); err != nil {
+		if held.rowsBase != "" {
+			return errors.Join(errInvalidOwnerRows, err)
+		}
+		return err
+	}
+	if negotiated {
+		snapshot.OwnerRows = runstate.OwnerRows{Version: held.version, Base: held.rowsBase}
+		if allowed != nil {
+			snapshot.OwnerRows.SpecOmitted = runspec.Hash(held.specOmitted)
+			snapshot.OwnerRows.Allowed = *allowed
+		}
+	}
 	return nil
 }
 
@@ -192,7 +269,36 @@ func (c *LocalHostClient) acceptSnapshot(snapshot *runstate.RunSnapshot, held *h
 // when the bound passed with the version unchanged; the snapshot is then empty.
 // Version is the answer's own, empty from a controller that sends none.
 func (c *LocalHostClient) WaitSnapshot(ctx context.Context, run, after string, wait time.Duration) (snapshot runstate.RunSnapshot, version string, modified bool, err error) {
-	if run != c.run || c.node != "" || after == "" || wait <= 0 {
+	if wait <= 0 {
+		return runstate.RunSnapshot{}, "", false, localHostClientRefusal()
+	}
+	return c.waitSnapshot(ctx, run, after, "", wait)
+}
+
+// WaitOwnerRows requests a delta for an applied owner projection. The caller
+// applies the returned rows before using its version as a new baseline.
+func (c *LocalHostClient) WaitOwnerRows(ctx context.Context, run, after string, wait time.Duration) (runstate.RunSnapshot, string, bool, error) {
+	if wait <= 0 {
+		return runstate.RunSnapshot{}, "", false, localHostClientRefusal()
+	}
+	// A wait cannot install a baseline. An owner whose ordinary read used the
+	// legacy projection must wait on that same projection.
+	if !strings.HasPrefix(after, "rows1.") {
+		return c.WaitSnapshot(ctx, run, after, wait)
+	}
+	ctx, cancel := c.transport.callContext(ctx, wait)
+	defer cancel()
+	snapshot, version, modified, err := c.waitSnapshot(ctx, run, after, after, wait)
+	if errors.Is(err, errInvalidOwnerRows) {
+		slog.WarnContext(ctx, "invalid held owner snapshot delta, reading full snapshot", "run", run)
+		full, err := c.readSnapshot(ctx, run, "1")
+		return full, full.OwnerRows.Version, err == nil, err
+	}
+	return snapshot, version, modified, err
+}
+
+func (c *LocalHostClient) waitSnapshot(ctx context.Context, run, after, rowsHeld string, wait time.Duration) (snapshot runstate.RunSnapshot, version string, modified bool, err error) {
+	if run != c.run || c.node != "" || after == "" {
 		return runstate.RunSnapshot{}, "", false, localHostClientRefusal()
 	}
 	ctx, cancel := c.transport.callContext(ctx, wait)
@@ -202,12 +308,23 @@ func (c *LocalHostClient) WaitSnapshot(ctx context.Context, run, after string, w
 			return err
 		}
 		snapshot = runstate.RunSnapshot{}
-		held := &heldRead{after: after, wait: wait, spec: c.heldSpec()}
+		held := &heldRead{after: after, wait: wait, spec: c.heldSpec(), rowsHeld: rowsHeld}
 		path := "/api/v1/runs/" + url.PathEscape(c.run) + "/local-host/snapshot"
-		err := c.transport.send(ctx, "GET", "/api/v1/runs/{run}/local-host/snapshot", path, "", nil, &snapshot, held)
+		var response localhostwire.OwnerSnapshotDelta
+		err := c.transport.send(ctx, "GET", "/api/v1/runs/{run}/local-host/snapshot", path, "", nil, &response, held)
+		snapshot = response.RunSnapshot
 		version, modified = held.version, !held.unmodified
+		if err != nil && held.rowsBase != "" {
+			return errors.Join(errInvalidOwnerRows, err)
+		}
 		if err == nil && modified {
-			err = c.acceptSnapshot(&snapshot, held)
+			err = c.acceptOwnerRows(&snapshot, response.Allowed, held)
+		}
+		if err == nil && !modified && (held.rowsBase != "" || version != "" && version != after) {
+			if rowsHeld != "" {
+				return errInvalidOwnerRows
+			}
+			return errors.New("controller sent an inconsistent owner snapshot 304")
 		}
 		return err
 	}

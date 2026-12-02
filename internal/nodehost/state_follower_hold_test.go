@@ -1,8 +1,12 @@
 package nodehost
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -183,4 +187,38 @@ func TestSnapshotVersionChangesExactlyWhenTheOwnerActs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestOwnerWaitPacesAnAnswerThatRepeatsItsRowCursor(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var warnings bytes.Buffer
+		logger := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&warnings, nil)))
+		defer slog.SetDefault(logger)
+		before := followerSnapshot()
+		before.OwnerRows.Version = "rows1.baseline"
+		started := time.Now()
+		var calls []time.Time
+		f := stateFollower{noProgressWarning: new(sync.Once), Hold: func(_ context.Context, _, after string) (store.RunSnapshot, string, bool, error) {
+			if after != before.OwnerRows.Version {
+				t.Fatalf("unchanged read moved the cursor to %q", after)
+			}
+			calls = append(calls, time.Now())
+			return before, before.OwnerRows.Version, true, nil
+		}}
+		ctx, cancel := context.WithTimeout(t.Context(), 2*unheldSnapshotPace+time.Millisecond)
+		defer cancel()
+		err := f.wait(ctx, before)
+		if !errors.Is(err, context.DeadlineExceeded) || len(calls) != 3 {
+			t.Fatalf("unchanged row cursor woke the owner or escaped pacing: calls=%d elapsed=%s err=%v", len(calls), time.Since(started), err)
+		}
+		if got := strings.Count(warnings.String(), "owner snapshot read made no progress"); got != 1 {
+			t.Fatalf("warning count %d, want one", got)
+		}
+		for i := 1; i < len(calls); i++ {
+			if gap := calls[i].Sub(calls[i-1]); gap < unheldSnapshotPace {
+				t.Fatalf("requests %d and %d were only %s apart", i, i+1, gap)
+			}
+		}
+	})
 }
