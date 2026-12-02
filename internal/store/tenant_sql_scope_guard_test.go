@@ -69,6 +69,7 @@ var reviewedUnscopedSQL = map[string]string{
 	"(*Operator).lockMaintenanceCapacityTx": "the concurrency pass locks capacity entries across tenants before maintaining each tenant key",
 	"(*Operator).retainedStorageTeams":      "storage billing discovers every live tenant holding retained records or blobs",
 	"(*Operator).PendingRetirements":        "the retirement worker resumes every team's marked runs; the run join equates its team to the mark's",
+	"(*Operator).MarkExpiredRuns":           "the cap on marked runs counts every team's marks, because one deployment's deletes are what stall",
 	"(*Operator).deleteRetentionEffectsTx":  "retention discovers settled effects across tenants before deleting exact tenant effect keys",
 	"(*Operator).SearchTeams":               "the operator console searches every tenant and its owners by deployment search text",
 	"(*Operator).postgresQueueCounts":       "reads the deployment-wide queue metric from the active job snapshot",
