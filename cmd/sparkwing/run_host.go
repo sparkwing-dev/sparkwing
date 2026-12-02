@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/opsview"
 
@@ -286,9 +287,16 @@ func localRunNeedsCLIHost(flags runFlags, publish string) bool {
 func waitLocalRun(ctx context.Context, controller controllerwire.Controller, run string) (nodehost.RunCompletion, error) {
 	read := controller.ReadRun
 	if reader, ok := controller.(interface {
-		ReadRunOutcome(context.Context, string) (controllerwire.RunDetail, error)
+		WaitRunOutcome(context.Context, string, string, time.Duration) (controllerwire.RunDetail, string, error)
 	}); ok {
-		read = reader.ReadRunOutcome
+		var version string
+		read = func(ctx context.Context, run string) (controllerwire.RunDetail, error) {
+			detail, next, err := reader.WaitRunOutcome(ctx, run, version, 5*time.Second)
+			if err == nil {
+				version = next
+			}
+			return detail, err
+		}
 	}
 	for {
 		if err := ctx.Err(); err != nil {

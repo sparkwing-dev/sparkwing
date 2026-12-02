@@ -109,8 +109,8 @@ func TestEngineClientRunOutcomeAcceptsFullRunDetail(t *testing.T) {
 		}
 		return engineResponse(http.StatusOK, `{"id":"r1","status":"cancelled","number":42,"jobs":[]}`), nil
 	})
-	detail, err := c.ReadRunOutcome(t.Context(), "r1")
-	if err != nil || detail.ID != "r1" || detail.Status != "cancelled" {
+	detail, version, err := c.WaitRunOutcome(t.Context(), "r1", "", 0)
+	if err != nil || version != "" || detail.ID != "r1" || detail.Status != "cancelled" {
 		t.Fatalf("legacy run detail = %+v, %v", detail, err)
 	}
 }

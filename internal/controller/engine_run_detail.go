@@ -44,27 +44,11 @@ type RunStatusFacts struct {
 }
 
 func (s *EngineController) handleRunDetail(w http.ResponseWriter, r *http.Request, a capability.Authorized) error {
-	if a.Principal.Class == capability.CredentialPeer && r.URL.Query().Get("projection") == "outcome" {
-		return s.writeRunOutcome(w, r.Context(), a.Target)
-	}
 	detail, err := s.RunDetail(r.Context(), a)
 	if err != nil {
 		return err
 	}
 	writeJSON(w, http.StatusOK, detail)
-	return nil
-}
-
-func (s *EngineController) writeRunOutcome(w http.ResponseWriter, ctx context.Context, target capability.Target) error {
-	tenant, err := s.tenantForTeam(ctx, store.Team(target.Team))
-	if err != nil {
-		return engineLookupError(err)
-	}
-	run, err := tenant.ReadRun(ctx, target.RunID)
-	if err != nil {
-		return engineLookupError(err)
-	}
-	writeJSON(w, http.StatusOK, controllerwire.RunOutcome{ID: run.ID, Status: string(run.State)})
 	return nil
 }
 
