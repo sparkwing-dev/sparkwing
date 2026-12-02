@@ -19,17 +19,20 @@ import (
 )
 
 type narrowingFixture struct {
-	target   *storetest.Target
-	st       *store.Store
-	tn       *store.Tenant
-	owner    runstate.Actor
-	settings capability.Authorized
-	memberID string
-	deletion capability.Authorized
-	session  capability.AuthorityRef
-	machine  capability.AuthorityRef
-	delegate capability.AuthorityRef
-	token    capability.AuthorityRef
+	target       *storetest.Target
+	st           *store.Store
+	tn           *store.Tenant
+	owner        runstate.Actor
+	settings     capability.Authorized
+	memberID     string
+	deletion     capability.Authorized
+	session      capability.AuthorityRef
+	machine      capability.AuthorityRef
+	delegate     capability.AuthorityRef
+	token        capability.AuthorityRef
+	sessionRaw   string
+	rotation     capability.Authorized
+	tokenExpires time.Time
 }
 
 func newNarrowingFixture(t *testing.T) narrowingFixture {
@@ -51,7 +54,8 @@ func newNarrowingFixture(t *testing.T) narrowingFixture {
 	if err := f.tn.SetAuthorizedTeamSettings(ctx, f.settings, store.TeamSettingsUpdate{MembersCanAddMachines: &allow}); err != nil {
 		t.Fatal(err)
 	}
-	f.session = sessionRef(accountSession(t, f.st, f.memberID, f.tn.Team()))
+	f.sessionRaw = accountSession(t, f.st, f.memberID, f.tn.Team())
+	f.session = sessionRef(f.sessionRaw)
 	machine, err := f.st.AsOperator().ProvisionCapability(ctx, capability.ProvisionSpec{
 		Kind: capability.ProvisionMachine, Personal: true, Authority: &f.session, Team: string(f.tn.Team()),
 		RegistrationID: "runner:" + string(f.tn.Team()) + ":mine", Subject: capability.Subject{Kind: capability.SubjectMachine, ID: "mine"},
@@ -66,14 +70,8 @@ func newNarrowingFixture(t *testing.T) narrowingFixture {
 		t.Fatal(err)
 	}
 	f.delegate = capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: delegate.Capability.Prefix}
-	token, err := f.st.AsOperator().ProvisionCapability(ctx, capability.ProvisionSpec{
-		Kind: capability.ProvisionMember, AllowTeamAdmin: true, Authority: &f.session, Team: string(f.tn.Team()),
-		Subject: capability.Subject{Kind: capability.SubjectAccount, ID: f.memberID}, Binding: capability.Binding{Kind: capability.BindingNone}, Grants: []capability.Grant{capability.RunsRead},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.token = capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: token.Capability.Prefix}
+	f.token, f.tokenExpires = memberToken(t, f, f.session)
+	f.rotation = routeAuthority(t, f.st, ownerRaw, "POST", "/api/v1/tokens/{token}/rotate", capability.Target{Team: string(f.tn.Team()), TokenPrefix: f.machine.ID})
 	f.deletion = storetest.AccountAuthority(t, f.st, f.memberID)
 	for _, ref := range []capability.AuthorityRef{f.delegate, f.token} {
 		if err := f.st.ResolveLockedAuthorityForTest(ctx, ref); err != nil {
@@ -81,6 +79,18 @@ func newNarrowingFixture(t *testing.T) narrowingFixture {
 		}
 	}
 	return f
+}
+
+func memberToken(t *testing.T, f narrowingFixture, session capability.AuthorityRef) (capability.AuthorityRef, time.Time) {
+	t.Helper()
+	token, err := f.st.AsOperator().ProvisionCapability(t.Context(), capability.ProvisionSpec{
+		Kind: capability.ProvisionMember, AllowTeamAdmin: true, Authority: &session, Team: string(f.tn.Team()),
+		Subject: capability.Subject{Kind: capability.SubjectAccount, ID: f.memberID}, Binding: capability.Binding{Kind: capability.BindingNone}, Grants: []capability.Grant{capability.RunsRead},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: token.Capability.Prefix}, *token.Capability.ExpiresAt
 }
 
 func accountSession(t *testing.T, st *store.Store, account string, team store.Team) string {
@@ -143,6 +153,14 @@ func narrowings() []struct {
 		}},
 		{"session revoke", func(f narrowingFixture) capability.AuthorityRef { return f.token }, func(ctx context.Context, f narrowingFixture) error {
 			return f.tn.RevokeAuthority(ctx, f.owner, f.session)
+		}},
+		{"logout", func(f narrowingFixture) capability.AuthorityRef { return f.token }, func(ctx context.Context, f narrowingFixture) error {
+			_, err := f.st.AsOperator().DeleteSession(f.sessionRaw)
+			return err
+		}},
+		{"ancestor rotation without grace", delegate, func(ctx context.Context, f narrowingFixture) error {
+			_, err := f.tn.RotateCapability(ctx, f.rotation, 0, nil)
+			return err
 		}},
 		{"account deletion", delegate, func(ctx context.Context, f narrowingFixture) error {
 			a := f.deletion
@@ -214,17 +232,33 @@ func TestPostgresNarrowingCommittedDuringDiscoveryIsRefused(t *testing.T) {
 	}
 }
 
+func countingReader(t *testing.T, dsn string) (*store.Store, *atomic.Bool, *atomic.Int64) {
+	t.Helper()
+	armed, reads := new(atomic.Bool), new(atomic.Int64)
+	reader := store.OpenQueryHookPostgresForTest(t, dsn, func(query string) {
+		if armed.Load() && strings.HasPrefix(query, "SELECT digest,authority_json,") {
+			reads.Add(1)
+		}
+	})
+	return reader, armed, reads
+}
+
 // A writer keeps its verified authority across an authority-free write only because it still holds the rows every
-// narrowing must lock: the narrowing waits for the writer's commit, so neither resolution sees it, as on a re-read.
+// narrowing must lock: the narrowing waits for the writer's commit, so neither resolution sees it, and the second
+// resolution reads less than the first.
 func TestPostgresNarrowingWaitsForAWriterKeepingItsAuthority(t *testing.T) {
 	for _, tc := range narrowings() {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 			t.Cleanup(cancel)
 			f := newNarrowingFixture(t)
+			reader, armed, reads := countingReader(t, f.target.DSN())
 			pids, release, writer := make(chan int, 1), make(chan struct{}), make(chan error, 1)
+			var first int64
+			armed.Store(true)
 			go func() {
-				writer <- f.st.HoldKeptAuthorityForTest(ctx, tc.ref(f), `UPDATE nodes SET last_heartbeat=last_heartbeat WHERE team='none'`, func(pid int) {
+				writer <- reader.HoldKeptAuthorityForTest(ctx, tc.ref(f), `UPDATE nodes SET last_heartbeat=last_heartbeat WHERE team='none'`, func(pid int) {
+					first = reads.Swap(0)
 					pids <- pid
 					<-release
 				})
@@ -242,11 +276,201 @@ func TestPostgresNarrowingWaitsForAWriterKeepingItsAuthority(t *testing.T) {
 			if err := <-writer; err != nil {
 				t.Fatalf("writer's resolution after its own write: %v", err)
 			}
+			if second := reads.Load(); second >= first {
+				t.Fatalf("the resolution after the authority-free write read %d credentials, the first %d; want reuse", second, first)
+			}
 			if err := <-b.done; err != nil {
 				t.Fatalf("narrowing after the writer committed: %v", err)
 			}
 			requireAuthorityRefused(t, f.st.ResolveLockedAuthorityForTest(ctx, tc.ref(f)))
 		})
+	}
+}
+
+// A narrowing that holds its locks makes a writer wait on them; once it commits, the woken writer's locked read
+// sees it.
+func TestPostgresNarrowingCommittedWhileTheWriterWaitsIsRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		ref    func(narrowingFixture) capability.AuthorityRef
+		target func(narrowingFixture) capability.AuthorityRef
+	}{
+		{"leaf revoke", func(f narrowingFixture) capability.AuthorityRef { return f.delegate }, func(f narrowingFixture) capability.AuthorityRef { return f.delegate }},
+		{"ancestor revoke", func(f narrowingFixture) capability.AuthorityRef { return f.delegate }, func(f narrowingFixture) capability.AuthorityRef { return f.machine }},
+		{"session revoke", func(f narrowingFixture) capability.AuthorityRef { return f.token }, func(f narrowingFixture) capability.AuthorityRef { return f.session }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+			t.Cleanup(cancel)
+			f := newNarrowingFixture(t)
+			pids, release, narrowing := make(chan int, 1), make(chan struct{}), make(chan error, 1)
+			go func() {
+				narrowing <- f.tn.HoldRevocationForTest(ctx, f.owner, tc.target(f), func(pid int) {
+					pids <- pid
+					<-release
+				})
+			}()
+			var pid int
+			select {
+			case pid = <-pids:
+			case err := <-narrowing:
+				t.Fatalf("narrowing did not reach its commit: %v", err)
+			}
+			b := &runBlocker{t: t, ctx: ctx, db: f.st.DB(), pid: pid, done: make(chan error, 1)}
+			b.start(func() error { return f.st.ResolveLockedAuthorityForTest(ctx, tc.ref(f)) })
+			b.waitBlocked(1)
+			close(release)
+			if err := <-narrowing; err != nil {
+				t.Fatalf("narrowing: %v", err)
+			}
+			requireAuthorityRefused(t, <-b.done)
+		})
+	}
+}
+
+// Membership and session membership epochs are read without a lock this transaction holds, so a change another
+// transaction commits between two checks must refuse the second, as a fresh read would.
+func TestPostgresUncoveredEpochChangeIsSeenByTheWritersNextCheck(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(*testing.T, narrowingFixture) capability.AuthorityRef
+		write string
+		args  func(narrowingFixture) []any
+	}{
+		{
+			"session membership epoch rewritten", func(_ *testing.T, f narrowingFixture) capability.AuthorityRef { return f.token },
+			`UPDATE session_membership_epochs SET epoch=epoch+7 WHERE session_hash=$1`, sessionEpochKey,
+		},
+		{
+			"session membership epoch deleted", func(_ *testing.T, f narrowingFixture) capability.AuthorityRef { return f.token },
+			`DELETE FROM session_membership_epochs WHERE session_hash=$1`, sessionEpochKey,
+		},
+		{"membership epoch bumped", func(t *testing.T, f narrowingFixture) capability.AuthorityRef {
+			if _, err := f.st.DB().ExecContext(t.Context(), `INSERT INTO membership_epochs(team,account_id,epoch) VALUES ($1,$2,1)`, f.tn.Team(), f.memberID); err != nil {
+				t.Fatal(err)
+			}
+			token, _ := memberToken(t, f, sessionRef(accountSession(t, f.st, f.memberID, f.tn.Team())))
+			return token
+		}, `UPDATE membership_epochs SET epoch=epoch+1 WHERE team=$1 AND account_id=$2`, func(f narrowingFixture) []any { return []any{f.tn.Team(), f.memberID} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+			t.Cleanup(cancel)
+			f := newNarrowingFixture(t)
+			ref := tc.setup(t, f)
+			err := f.st.HoldKeptAuthorityForTest(ctx, ref, `UPDATE nodes SET last_heartbeat=last_heartbeat WHERE team='none'`, func(int) {
+				wctx, wcancel := context.WithTimeout(ctx, 10*time.Second)
+				defer wcancel()
+				result, err := f.st.DB().ExecContext(wctx, tc.write, tc.args(f)...)
+				if err != nil {
+					t.Fatalf("uncovered epoch change: %v", err)
+				}
+				if rows, _ := result.RowsAffected(); rows != 1 {
+					t.Fatalf("uncovered epoch change touched %d rows, want 1", rows)
+				}
+			})
+			requireAuthorityRefused(t, err)
+		})
+	}
+}
+
+func sessionEpochKey(f narrowingFixture) []any { return []any{f.session.ID} }
+
+// A chain with no requirement holds every fact it reads under its locks, so a second check after an authority-free
+// write reads nothing while a revocation of its root waits on those locks.
+func TestPostgresCoveredAuthorityIsReusedWhileARevocationWaits(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	t.Cleanup(cancel)
+	target := storetest.NewPostgres(t)
+	st := target.Open(t)
+	root, leaf, revoke := serviceChain(t, st)
+	reader, armed, reads := countingReader(t, target.DSN())
+	pids, release, writer := make(chan int, 1), make(chan struct{}), make(chan error, 1)
+	armed.Store(true)
+	go func() {
+		writer <- reader.HoldKeptAuthorityForTest(ctx, leaf, `INSERT INTO concurrency_entries(team,key,capacity,updated_at) VALUES ('default','authority-memo-probe',1,1)`, func(pid int) {
+			reads.Store(0)
+			pids <- pid
+			<-release
+		})
+	}()
+	var pid int
+	select {
+	case pid = <-pids:
+	case err := <-writer:
+		t.Fatalf("writer did not resolve: %v", err)
+	}
+	b := &runBlocker{t: t, ctx: ctx, db: st.DB(), pid: pid, done: make(chan error, 1)}
+	b.start(func() error { return revoke(ctx, root) })
+	b.waitBlocked(1)
+	close(release)
+	if err := <-writer; err != nil {
+		t.Fatalf("writer's resolution after its own write: %v", err)
+	}
+	if n := reads.Load(); n != 0 {
+		t.Fatalf("the resolution after an authority-free write read %d credentials, want every covered fact reused", n)
+	}
+	if err := <-b.done; err != nil {
+		t.Fatalf("revocation after the writer committed: %v", err)
+	}
+	requireAuthorityRefused(t, st.ResolveLockedAuthorityForTest(ctx, leaf))
+}
+
+// A resolution whose whole lock set the transaction already holds reads each credential once, under those locks.
+func TestPostgresResolutionUnderHeldLocksReadsEachCredentialOnce(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	t.Cleanup(cancel)
+	target := storetest.NewPostgres(t)
+	st := target.Open(t)
+	_, leaf, _ := serviceChain(t, st)
+	reader, armed, reads := countingReader(t, target.DSN())
+	if err := reader.LockThenResolveForTest(ctx, leaf, func() { armed.Store(true) }); err != nil {
+		t.Fatal(err)
+	}
+	if n := reads.Load(); n != 2 {
+		t.Fatalf("resolution under held locks read %d credentials, want each of the 2 once", n)
+	}
+}
+
+// A kept chain is still judged against the store clock on every use: moving that clock past the member token's
+// expiry between two checks refuses the second.
+func TestPostgresKeptAuthorityExpiresAtTheStoreClock(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	t.Cleanup(cancel)
+	f := newNarrowingFixture(t)
+	now := time.Now().UTC()
+	f.st.SetTestClock(t, func() time.Time { return now })
+	err := f.st.HoldKeptAuthorityForTest(ctx, f.token, `UPDATE nodes SET last_heartbeat=last_heartbeat WHERE team='none'`, func(int) {
+		now = f.tokenExpires
+	})
+	requireAuthorityRefused(t, err)
+}
+
+// safety: neither node carries a membership requirement, so its locks cover every fact the chain reads.
+func serviceChain(t *testing.T, st *store.Store) (root, leaf capability.AuthorityRef, revoke func(context.Context, capability.AuthorityRef) error) {
+	t.Helper()
+	ctx := t.Context()
+	operator, err := acceptanceBootstrap(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	operatorRef := capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: operator.Capability.Prefix}
+	service, err := st.AsOperator().ProvisionCapability(ctx, capability.ProvisionSpec{
+		Kind: capability.ProvisionService, Authority: &operatorRef, RegistrationID: "service:authority-memo", Subject: capability.Subject{Kind: capability.SubjectService, ID: "authority-memo"},
+		Binding: capability.Binding{Kind: capability.BindingNone}, Grants: []capability.Grant{capability.ClaimsLaunch},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root = capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: service.Capability.Prefix}
+	delegate, err := st.AsOperator().DelegateCapability(ctx, capability.DelegateSpec{Parent: root, Audience: capability.Controller, Binding: capability.Binding{Kind: capability.BindingNone}, Grants: []capability.Grant{capability.ClaimsLaunch}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf = capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: delegate.Capability.Prefix}
+	actor := runstate.Actor{Authority: operatorRef, CapabilityPrefix: operatorRef.ID}
+	return root, leaf, func(ctx context.Context, target capability.AuthorityRef) error {
+		return st.AsOperator().RevokeAuthority(ctx, actor, target)
 	}
 }
 

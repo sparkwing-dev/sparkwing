@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
 
 var queryHookDriverSequence atomic.Uint64
@@ -130,6 +131,34 @@ func (s *Store) HoldKeptAuthorityForTest(ctx context.Context, ref capability.Aut
 			return err
 		}
 		held(pid)
+		_, err := tx.ResolveAuthority(ctx, ref)
+		return err
+	})
+}
+
+// HoldRevocationForTest revokes target as actor in one transaction and calls held with that transaction's backend
+// pid before it commits.
+func (t *Tenant) HoldRevocationForTest(ctx context.Context, actor runstate.Actor, target capability.AuthorityRef, held func(pid int)) error {
+	return t.s.inTxOnce(ctx, func(tx *storeTx) error {
+		if err := t.revokeAuthorityTx(ctx, tx, actor, target); err != nil {
+			return err
+		}
+		var pid int
+		if err := tx.QueryRowContext(ctx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+			return err
+		}
+		held(pid)
+		return nil
+	})
+}
+
+// LockThenResolveForTest locks ref's ancestry, calls between, then resolves ref in the same transaction.
+func (s *Store) LockThenResolveForTest(ctx context.Context, ref capability.AuthorityRef, between func()) error {
+	return s.inTxOnce(ctx, func(tx *storeTx) error {
+		if err := tx.operator.lockAuthorityTx(ctx, tx, []capability.AuthorityRef{ref}); err != nil {
+			return err
+		}
+		between()
 		_, err := tx.ResolveAuthority(ctx, ref)
 		return err
 	})
