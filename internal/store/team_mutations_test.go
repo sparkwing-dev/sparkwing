@@ -241,3 +241,23 @@ func TestRunDeletionUsesCredentialGrantsForOtherMembersRuns(t *testing.T) {
 		t.Fatalf("admin deleting another member's run: %v", err)
 	}
 }
+
+func TestOnlyAMissingRunCountsAsAnAlreadyDeletedRun(t *testing.T) {
+	s, ctx := openTestStore(t)
+	err := s.inTx(ctx, func(tx *storeTx) error {
+		missing := lockStateRunTx(ctx, tx, DefaultTeam, "no-such-run")
+		if !errors.Is(missing, ErrNotFound) || !controlledRunGone(missingControlRun(missing)) {
+			t.Fatalf("locking a run that does not exist = %v, want a not-found a deletion treats as done", missing)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// safety: an authorization lookup that finds no row must refuse the deletion, not report the run deleted.
+	for _, refusal := range []error{notFound("authority", "gone"), errors.Join(notFound("membership", "gone"), errors.New("lookup"))} {
+		if controlledRunGone(refusal) || controlledRunGone(missingControlRun(errors.New("busy"))) {
+			t.Fatalf("%v reads as a deleted run", refusal)
+		}
+	}
+}

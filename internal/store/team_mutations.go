@@ -201,11 +201,11 @@ func (t *Tenant) authorizeRunControlTx(ctx context.Context, tx *storeTx, a capab
 		return capability.Principal{}, RunRow{}, err
 	}
 	if err := lockStateRunTx(ctx, tx, t.team, a.Target.RunID); err != nil {
-		return capability.Principal{}, RunRow{}, err
+		return capability.Principal{}, RunRow{}, missingControlRun(err)
 	}
 	run, err := readRunTx(ctx, tx, t.team, a.Target.RunID)
 	if err != nil {
-		return capability.Principal{}, RunRow{}, err
+		return capability.Principal{}, RunRow{}, missingControlRun(err)
 	}
 	if !slices.Contains(p.Capability.Grants, capability.TeamAdmin) {
 		var creator, kind string
@@ -219,13 +219,30 @@ func (t *Tenant) authorizeRunControlTx(ctx context.Context, tx *storeTx, a capab
 	return p, run, nil
 }
 
+// safety: controlRunMissingError marks a not-found that came from the controlled run itself, so a delete can treat an
+// already-deleted run as done without also treating a missing authority or grant as done. It keeps the original
+// error's message and ErrNotFound identity.
+type controlRunMissingError struct{ error }
+
+func (e controlRunMissingError) Unwrap() error { return e.error }
+
+func missingControlRun(err error) error {
+	if errors.Is(err, ErrNotFound) {
+		return controlRunMissingError{err}
+	}
+	return err
+}
+
+// safety: controlledRunGone reports whether authorizing run control failed only because the run no longer exists.
+func controlledRunGone(err error) bool { return errors.As(err, new(controlRunMissingError)) }
+
 // DeleteAuthorizedRun removes a finished run under current control authority. Once the run is known deletable,
 // deleteLogs removes its log objects before the records go; if it fails, the run, its log slots and their counted
 // bytes stay. A nil deleteLogs means the deployment stores no log objects.
 func (t *Tenant) DeleteAuthorizedRun(ctx context.Context, a capability.Authorized, deleteLogs func(context.Context) error) error {
 	return t.s.inTx(ctx, func(tx *storeTx) error {
 		p, run, err := t.authorizeRunControlTx(ctx, tx, a, "DELETE", "/api/v1/runs/{run}", "deleting")
-		if errors.Is(err, ErrNotFound) {
+		if controlledRunGone(err) {
 			return nil
 		}
 		if err != nil {
