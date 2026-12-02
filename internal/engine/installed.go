@@ -2,11 +2,8 @@ package engine
 
 import (
 	"context"
-	"crypto/sha256"
 	"debug/buildinfo"
-	"encoding/hex"
 	"errors"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -56,10 +53,11 @@ func installedEngine(ctx context.Context, pin engineid.Pin, target releaseasset.
 	if err != nil {
 		return Resolved{}, err
 	}
-	return replacementEngineAt(ctx, pin, target, path, false)
+	return replacementEngineAt(ctx, pin, target, path, "", nil)
 }
 
-func replacementEngineAt(ctx context.Context, pin engineid.Pin, target releaseasset.Target, path string, retained bool) (Resolved, error) {
+func replacementEngineAt(ctx context.Context, pin engineid.Pin, target releaseasset.Target, path, accepted string, stamp fileStamper) (Resolved, error) {
+	retained := accepted != ""
 	if err := ctx.Err(); err != nil {
 		return Resolved{}, err
 	}
@@ -93,17 +91,18 @@ func replacementEngineAt(ctx context.Context, pin engineid.Pin, target releaseas
 	if version == "" {
 		version = "(devel)"
 	}
-	digestEngine := executableDigest
+	var digest string
 	if retained {
-		digestEngine = fullExecutableDigest
+		digest, err = retainedMemo(path, pin, target).sum(ctx, path, accepted, stamp)
+	} else {
+		digest, err = executableDigest(ctx, path)
 	}
-	digest, err := digestEngine(ctx, path)
 	if err != nil {
 		return Resolved{}, err
 	}
 	resolved := Resolved{
 		Identity: engineid.Identity{Pin: pin, Version: version, ManifestDigest: digest}, Target: target, AssetDigest: digest, Executable: path,
-		Notices: []engineid.Notice{PinDisabledNotice(version)},
+		Notices: []engineid.Notice{PinDisabledNotice(version)}, stamp: stamp,
 	}
 	if retained {
 		resolved.retainedExecutable = path
@@ -168,12 +167,11 @@ func fullExecutableDigest(ctx context.Context, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	hash := sha256.New()
-	_, readErr := io.Copy(hash, file)
-	if err := errors.Join(readErr, file.Close(), ctx.Err()); err != nil {
+	digest, err := hashFile(ctx, file)
+	if err := errors.Join(err, file.Close()); err != nil {
 		return "", err
 	}
-	return hex.EncodeToString(hash.Sum(nil)), nil
+	return digest, nil
 }
 
 // perf: each sparkwing process hashed its own 100 MB executable (250 ms) before running a replacement-pin
@@ -212,7 +210,7 @@ func (r *Resolver) replacementEngine(ctx context.Context, pin engineid.Pin, targ
 	if err != nil {
 		return Resolved{}, err
 	}
-	resolved, err := replacementEngineAt(ctx, pin, target, path, false)
+	resolved, err := replacementEngineAt(ctx, pin, target, path, "", nil)
 	if err != nil || r.config.LocalBuildDirectory == "" {
 		return resolved, err
 	}
@@ -220,5 +218,5 @@ func (r *Resolver) replacementEngine(ctx context.Context, pin engineid.Pin, targ
 	if err != nil {
 		return Resolved{}, err
 	}
-	return replacementEngineAt(ctx, pin, target, path, true)
+	return replacementEngineAt(ctx, pin, target, path, resolved.AssetDigest, r.stamp)
 }

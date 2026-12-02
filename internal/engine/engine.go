@@ -32,6 +32,7 @@ type Resolved struct {
 	verifiedIdentity   engineid.Identity
 	retainedExecutable string
 	retainedIdentity   engineid.Identity
+	stamp              fileStamper
 }
 
 // ReleaseBundle is untrusted until VerifyRelease checks it against the keys its caller supplies; the resolver supplies the production roots.
@@ -77,6 +78,7 @@ type Resolver struct {
 	notice    sync.Once
 	command   func(context.Context, string, string, ...string) error
 	installed func() (string, error)
+	stamp     fileStamper
 }
 
 // Restriction carries signed notice and enforcement dates; an empty Version means no restriction.

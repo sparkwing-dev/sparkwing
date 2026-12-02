@@ -73,7 +73,7 @@ func NewResolver(config Config) (*Resolver, error) {
 	if config.HTTPClient == nil {
 		config.HTTPClient = http.DefaultClient
 	}
-	return &Resolver{config: config, installed: installedExecutable}, nil
+	return &Resolver{config: config, installed: installedExecutable, stamp: defaultStamper}, nil
 }
 
 // Resolve obtains the exact pin's permitted executable, including on a warm cache.
@@ -113,6 +113,14 @@ func (r *Resolver) EngineVersion(ctx context.Context, pin engineid.Pin) (string,
 // engine after the installed CLI changes; new resolutions still use the installed CLI.
 func (r *Resolver) Ensure(ctx context.Context, identity engineid.Identity, target releaseasset.Target) (Resolved, error) {
 	if identity.Pin.Replacement != "" {
+		retained := r.retainedPath(identity, target)
+		// perf: the accepted digest names its retained copy, so a warm attempt verifies that copy alone instead of
+		// also comparing it byte for byte with the installed CLI.
+		if retained != "" {
+			if resolved, err := replacementEngineAt(ctx, identity.Pin, target, retained, identity.ManifestDigest, r.stamp); err == nil && resolved.Identity == identity {
+				return resolved, nil
+			}
+		}
 		resolved, err := r.replacementEngine(ctx, identity.Pin, target)
 		if err == nil && resolved.Identity == identity {
 			return resolved, nil
@@ -127,15 +135,10 @@ func (r *Resolver) Ensure(ctx context.Context, identity engineid.Identity, targe
 					identity.Version, identity.ManifestDigest, resolved.Identity.Version, resolved.Identity.ManifestDigest, identity.Version, identity.ManifestDigest),
 			}
 		}
-		if !validDigest(identity.ManifestDigest) {
+		if retained == "" {
 			return Resolved{}, integrity(errors.New("accepted local engine digest is invalid"))
 		}
-		name := identity.ManifestDigest
-		if target.GOOS == "windows" {
-			name += ".exe"
-		}
-		path := filepath.Join(r.config.LocalBuildDirectory, name)
-		resolved, err = replacementEngineAt(ctx, identity.Pin, target, path, true)
+		resolved, err = replacementEngineAt(ctx, identity.Pin, target, retained, identity.ManifestDigest, r.stamp)
 		if err != nil {
 			return Resolved{}, integrity(fmt.Errorf("read accepted retained local engine: %w", err))
 		}
@@ -148,6 +151,17 @@ func (r *Resolver) Ensure(ctx context.Context, identity engineid.Identity, targe
 		return Resolved{}, integrity(fmt.Errorf("accepted engine identity is invalid"))
 	}
 	return r.resolve(ctx, identity, target)
+}
+
+func (r *Resolver) retainedPath(identity engineid.Identity, target releaseasset.Target) string {
+	if r.config.LocalBuildDirectory == "" || !validDigest(identity.ManifestDigest) {
+		return ""
+	}
+	name := identity.ManifestDigest
+	if target.GOOS == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(r.config.LocalBuildDirectory, name)
 }
 
 func (r *Resolver) resolve(ctx context.Context, identity engineid.Identity, target releaseasset.Target) (Resolved, error) {
@@ -260,7 +274,7 @@ func (r *Resolver) cached(ctx context.Context, identity engineid.Identity, targe
 	if verified.manifestDigest != identity.ManifestDigest {
 		return Resolved{}, false, cachedIntegrity(executable, errors.New("cached release manifest differs from the accepted engine"))
 	}
-	return Resolved{verifiedIdentity: identity, Identity: identity, Target: target, AssetDigest: verified.assetDigest, Executable: executable, verification: verified}, true, nil
+	return Resolved{verifiedIdentity: identity, Identity: identity, Target: target, AssetDigest: verified.assetDigest, Executable: executable, verification: verified, stamp: r.stamp}, true, nil
 }
 
 func readCachedRelease(version string, target releaseasset.Target, executable string, keys []ed25519.PublicKey) (VerifiedRelease, error) {
@@ -358,13 +372,13 @@ func (r *Resolver) storeVerified(ctx context.Context, pin engineid.Pin, release 
 	}
 	executable := filepath.Join(destination, release.asset.Name())
 	verified := &cacheVerification{executable: executable, version: version, target: release.target, manifestDigest: identity.ManifestDigest, assetDigest: release.asset.Digest(), metadataDigest: digest(metadata)}
-	if err := verified.check(ctx); err != nil {
+	if err := verified.check(ctx, r.stamp); err != nil {
 		return Resolved{}, cachedIntegrity(executable, err)
 	}
 	verifiedReleases.Lock()
 	rememberVerifiedLocked(r.verificationKey(version, release.target, executable), verified)
 	verifiedReleases.Unlock()
-	return Resolved{verifiedIdentity: identity, Identity: identity, Target: release.target, AssetDigest: release.asset.Digest(), Executable: executable, verification: verified}, nil
+	return Resolved{verifiedIdentity: identity, Identity: identity, Target: release.target, AssetDigest: release.asset.Digest(), Executable: executable, verification: verified, stamp: r.stamp}, nil
 }
 
 func (r *Resolver) targetDirectory(version string, target releaseasset.Target) (string, error) {

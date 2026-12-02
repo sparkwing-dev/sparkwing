@@ -126,7 +126,8 @@ func (r Resolved) InstallSDK(ctx context.Context, request SDKInstallRequest) (_ 
 	}
 	// safety: verification selects an absolute executable; PATH cannot substitute the ambient CLI.
 	command := procenv.Command(
-		environment, r.Executable, "__sdk-install")
+		environment, r.Executable, "__sdk-install",
+	)
 	command.Dir, command.Stdin = dir, bytes.NewReader(body)
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
@@ -235,7 +236,7 @@ func (r Resolved) verifyInstalledEngine(ctx context.Context) error {
 			if r.Identity != r.retainedIdentity {
 				return integrity(errors.New("SDK installation requires the accepted local engine identity"))
 			}
-			current, err = replacementEngineAt(ctx, r.Identity.Pin, r.Target, r.retainedExecutable, true)
+			current, err = replacementEngineAt(ctx, r.Identity.Pin, r.Target, r.retainedExecutable, r.Identity.ManifestDigest, r.stamp)
 		} else {
 			current, err = installedEngine(ctx, r.Identity.Pin, r.Target)
 		}
@@ -252,7 +253,7 @@ func (r Resolved) verifyInstalledEngine(ctx context.Context) error {
 	if verified == nil || verified.executable != r.Executable || verified.version != version || verified.target != r.Target || verified.manifestDigest != r.Identity.ManifestDigest || verified.assetDigest != r.AssetDigest {
 		return integrity(errors.New("installed engine differs from the selected release"))
 	}
-	if err := verified.check(ctx); err != nil {
+	if err := verified.check(ctx, r.stamp); err != nil {
 		return cachedIntegrity(r.Executable, err)
 	}
 	return nil
