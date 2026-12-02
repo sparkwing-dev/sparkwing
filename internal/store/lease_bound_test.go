@@ -234,10 +234,11 @@ func TestPlanAdmissionUsesTheLatestLiveLease(t *testing.T) {
 	for _, tc := range []struct {
 		name                      string
 		ownerTTL, jobTTL, wantTTL time.Duration
+		wantStatements            int
 	}{
-		{name: "owner covers request", ownerTTL: time.Hour, wantTTL: limits.DefaultLease},
-		{name: "owner bounds request", ownerTTL: time.Minute, wantTTL: time.Minute},
-		{name: "job extends bound", ownerTTL: time.Minute, jobTTL: 2 * time.Minute, wantTTL: 2 * time.Minute},
+		{name: "owner covers request", ownerTTL: time.Hour, wantTTL: limits.DefaultLease, wantStatements: 34},
+		{name: "owner bounds request", ownerTTL: time.Minute, wantTTL: time.Minute, wantStatements: 35},
+		{name: "job extends bound", ownerTTL: time.Minute, jobTTL: 2 * time.Minute, wantTTL: 2 * time.Minute, wantStatements: 35},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -254,8 +255,8 @@ func TestPlanAdmissionUsesTheLatestLiveLease(t *testing.T) {
 			if err != nil || got.Kind != runstate.AcquireGranted || !got.LeaseExpiresAt.Equal(now.Add(tc.wantTTL)) {
 				t.Fatalf("plan admission = %+v, %v, want lease through %v", got, err, now.Add(tc.wantTTL))
 			}
-			if count := counter.Take().Statements; count > 34 {
-				t.Errorf("plan admission used %d statements, want at most 34", count)
+			if count := counter.Take().Statements; count != tc.wantStatements {
+				t.Errorf("plan admission used %d statements, want %d", count, tc.wantStatements)
 			}
 		})
 	}

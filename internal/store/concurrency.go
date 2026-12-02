@@ -755,19 +755,24 @@ func capacityLeaseCeilingTx(ctx context.Context, tx *storeTx, team Team, run, jo
 // perf: a live owner deadline at or beyond the requested expiry makes a longer job lease irrelevant.
 func sqlitePlanCapacityLeaseCeilingTx(ctx context.Context, tx *storeTx, team Team, run string, expires int64) (int64, error) {
 	var lease, drain sql.NullInt64
-	err := tx.QueryRowContext(ctx, `WITH owner AS MATERIALIZED (
+	err := tx.QueryRowContext(ctx, `SELECT MAX(deadline), MIN(drain) FROM (
  SELECT `+capacityOwnerDeadlineSQL+` AS deadline, r.drain_deadline_at AS drain FROM runs r WHERE r.team=? AND r.id=?
-)
-SELECT MAX(deadline), MIN(drain) FROM (
- SELECT deadline,drain FROM owner
- UNION ALL SELECT CASE WHEN EXISTS (SELECT 1 FROM owner WHERE deadline>=?) THEN NULL ELSE (
-   SELECT MAX(lease_expires_at) FROM nodes WHERE team=? AND run_id=? AND status<>'done' AND claimed_by IS NOT NULL
- ) END,NULL
  UNION ALL SELECT NULL,drain_deadline_at FROM triggers WHERE team=? AND id=?
  UNION ALL SELECT NULL,drain_deadline_at FROM nodes WHERE team=? AND run_id=? AND node_id=''
-) bounds`, tx.now(ctx).Add(controllerOwnedHorizon).UnixNano(), team, run, expires, team, run, team, run, team, run).Scan(&lease, &drain)
+) bounds`, tx.now(ctx).Add(controllerOwnedHorizon).UnixNano(), team, run, team, run, team, run).Scan(&lease, &drain)
 	if err != nil {
 		return 0, err
+	}
+	if !lease.Valid || lease.Int64 < expires {
+		var jobLease sql.NullInt64
+		err := tx.QueryRowContext(ctx, `SELECT MAX(lease_expires_at) FROM nodes
+ WHERE team=? AND run_id=? AND status<>'done' AND claimed_by IS NOT NULL`, team, run).Scan(&jobLease)
+		if err != nil {
+			return 0, err
+		}
+		if jobLease.Valid && (!lease.Valid || jobLease.Int64 > lease.Int64) {
+			lease = jobLease
+		}
 	}
 	if !lease.Valid {
 		return 0, holderRefusal()
