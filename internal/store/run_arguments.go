@@ -180,8 +180,12 @@ func decodeRunDocument[T any](s *Store, team Team, run, scope string, raw []byte
 	if err != nil || envelope == "" {
 		return err
 	}
-	values, err := openRunArguments(s.runEnvCipher, team, run, scope, envelope)
-	if err == nil && !slots(dst).restore(values) {
+	return restoreRunArguments(s.runEnvCipher, team, run, scope, envelope, slots(dst))
+}
+
+func restoreRunArguments(cipher SessionKeyCipher, team Team, run, scope, envelope string, slots argumentSlots) error {
+	values, err := openRunArguments(cipher, team, run, scope, envelope)
+	if err == nil && !slots.restore(values) {
 		err = corruptRunArguments()
 	}
 	return err

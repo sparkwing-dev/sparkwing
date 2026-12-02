@@ -47,27 +47,27 @@ func applyRunPresentation(run *Run, row RunRow) {
 	run.Invocation = map[string]any{InvocationSecretArgsKey: display.SecretArgs}
 }
 
-type runPresentationSpec runspec.Spec
-
-// perf: the presentation needs argument slots and display fields, while execution settings can hold one
-// declaration per job. Shadow those fields so encoding/json validates their syntax without decoding them.
-func (s *runPresentationSpec) UnmarshalJSON(body []byte) error {
-	type spec runPresentationSpec
+// perf: read the argument envelope and presentation fields together. Job declarations and
+// execution settings can have thousands of entries, so validate their JSON without decoding them.
+func (s *Store) decodeListedSpec(run *Run, body []byte, spec *runspec.Spec) error {
 	type resolved runspec.Resolved
 	projected := struct {
-		*spec
+		*runspec.Spec
+		Envelope     string   `json:"sealed_arguments"`
 		Declarations struct{} `json:"declarations"`
 		Resolved     struct {
 			*resolved
 			Settings struct{} `json:"settings"`
 		} `json:"resolved"`
-	}{spec: (*spec)(s)}
-	projected.Resolved.resolved = (*resolved)(&s.Resolved)
-	return json.Unmarshal(body, &projected)
-}
-
-func presentationSpecArgumentSlots(s *runPresentationSpec) argumentSlots {
-	return specArgumentSlots((*runspec.Spec)(s))
+	}{Spec: spec}
+	projected.Resolved.resolved = (*resolved)(&spec.Resolved)
+	if err := json.Unmarshal(body, &projected); err != nil {
+		return err
+	}
+	if projected.Envelope == "" {
+		return nil
+	}
+	return restoreRunArguments(s.runEnvCipher, run.team, run.ID, specArgumentsScope, projected.Envelope, specArgumentSlots(spec))
 }
 
 // safety: a list isolates unreadable sealed arguments to the affected run.
@@ -81,7 +81,7 @@ func (s *Store) decodeListedRun(run *Run, request, spec []byte) (RunRow, error) 
 	}
 	if len(spec) > 0 && string(spec) != "null" {
 		row.Spec = new(runspec.Spec)
-		if err := decodeRunDocument(s, run.team, run.ID, specArgumentsScope, spec, (*runPresentationSpec)(row.Spec), presentationSpecArgumentSlots); err != nil {
+		if err := s.decodeListedSpec(run, spec, row.Spec); err != nil {
 			if !runArgumentsUnreadable(err) {
 				return RunRow{}, persistedRunError(err)
 			}
