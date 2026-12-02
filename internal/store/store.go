@@ -1144,6 +1144,9 @@ func appendEventTx(ctx context.Context, tx *storeTx, team Team, runID, nodeID, k
 	_, err = tx.execContext(ctx, `
 INSERT INTO events (team, run_id, seq, node_id, kind, ts, payload, state_seq)
 VALUES (?,?,?,?,?,?,?,?)`, string(team), runID, seq, nodeID, kind, at.UnixNano(), raw, stateSeq)
+	if err == nil {
+		tx.noteLogChange(team, runID)
+	}
 	return err
 }
 

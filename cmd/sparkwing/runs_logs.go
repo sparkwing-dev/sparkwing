@@ -52,9 +52,13 @@ func runRunsLogs(ctx context.Context, inv clisurface.Invocation) error {
 	return observeRunLogs(ctx, inv, reader, runs, os.Stdout, os.Stderr, waitStatusPoll)
 }
 
-func followControllerRunLogs(ctx context.Context, options client.EngineOptions, run, format string, out io.Writer, wait func(context.Context, time.Duration) error, verbose bool) error {
+func followControllerRunLogs(ctx context.Context, options client.EngineOptions, run, format string, out io.Writer, wait func(context.Context, time.Duration) error, verbose, local bool) error {
 	inv := clisurface.Invocation{Command: clisurface.Command{Path: "sparkwing runs logs"}, Flags: map[string][]string{"run": {run}, "follow": {"true"}, "output": {format}, "verbose": {strconv.FormatBool(verbose)}}}
-	reader, err := client.NewLogReader(options)
+	newReader := client.NewLogReader
+	if local {
+		newReader = client.NewLocalLogFollower
+	}
+	reader, err := newReader(options)
 	if err != nil {
 		return err
 	}
@@ -206,7 +210,7 @@ func observeRunLogs(ctx context.Context, inv clisurface.Invocation, reader contr
 		}
 		query.Cursor = page.NextCursor
 		seen[query.Cursor] = true
-		if !page.Truncated {
+		if !page.Truncated && !page.Held {
 			if err := wait(ctx, time.Second); err != nil {
 				return fmt.Errorf("log observation incomplete: %w", err)
 			}

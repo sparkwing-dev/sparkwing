@@ -21,6 +21,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/egress"
+	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
@@ -189,15 +190,17 @@ func (s *Server) pagedLogRead(fallback func(http.ResponseWriter, *http.Request, 
 			return err
 		}
 		principal := egress.TeamPrincipal(a.Target.Team, a.Principal.Capability.Subject.ID)
-		release, ok := s.holdLogScanSlot(w, r, principal)
-		if !ok {
+		reader := segmentLogs{records: tenant, actor: engineActor(a), objs: s.logObjects()}
+		page, release, held, err := s.readOrWaitLogPage(w, r, tenant, reader, a, q, &cursor, principal)
+		if err != nil {
+			return engineLookupError(err)
+		}
+		if release == nil {
 			return nil
 		}
 		defer release()
-		reader := segmentLogs{records: tenant, actor: engineActor(a), objs: s.logObjects()}
-		page, err := s.readLogPage(r.Context(), tenant, reader, a, q, &cursor)
-		if err != nil {
-			return engineLookupError(err)
+		if held {
+			w.Header().Set(localhostwire.LogHeldHeader, "1")
 		}
 		body, err := json.Marshal(page)
 		if err != nil {

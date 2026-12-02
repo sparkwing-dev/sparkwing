@@ -69,6 +69,9 @@ func createLogStreamTx(ctx context.Context, tx *storeTx, subject blob.LogSubject
 	now := tx.now(ctx).UnixNano()
 	_, err = tx.execContext(ctx, `INSERT INTO log_streams(team,run_id,id,subject_kind,node_id,attempt,generation,unit_kind,source_node_id,source_generation,prefix,retention_class,created_at,updated_at)
 		SELECT team,id,?,?,?,?,?,?,?,?,?,log_retention_class,?,? FROM runs WHERE team=? AND id=?`, identity.id, string(subject.Kind), identity.node, identity.attempt, identity.generation, identity.unit, identity.source, identity.sourceGeneration, identity.id, now, now, subject.Team, subject.RunID)
+	if err == nil {
+		tx.noteLogChange(Team(subject.Team), subject.RunID)
+	}
 	return err
 }
 
@@ -155,6 +158,9 @@ func (t *Tenant) RecordSegments(ctx context.Context, commit SegmentCommit) error
 	if err != nil {
 		return err
 	}
+	if commit.Final {
+		tx.noteLogChange(t.team, commit.Subject.RunID)
+	}
 	return tx.Commit()
 }
 
@@ -238,6 +244,7 @@ func appendSegmentsTx(ctx context.Context, tx *storeTx, team Team, run string, i
 		if err != nil {
 			return err
 		}
+		tx.noteLogChange(team, run)
 		next++
 		offset += segment.Size
 		if err := commitLogSlotTx(ctx, tx, team, run, identity, segment); err != nil {

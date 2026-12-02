@@ -302,6 +302,9 @@ func markRunRetirementTx(ctx context.Context, tx *storeTx, run RunRetirement, no
 		return false, err
 	}
 	n, err := res.RowsAffected()
+	if err == nil && n == 1 {
+		tx.noteLogChange(run.Team, run.RunID)
+	}
 	return n == 1, err
 }
 

@@ -131,6 +131,7 @@ type storeTx struct {
 	finishedLocalSecrets []localSecretKey
 	cancelledRuns        []runCancellationKey
 	changedRuns          []runCancellationKey
+	changedLogs          []runCancellationKey
 	revoked              bool
 	appAdmission         *GitHubAppAdmission
 	scheduleAdmission    *scheduleAdmission
@@ -406,7 +407,7 @@ func (t *storeTx) Commit() error {
 	if t.wrote {
 		t.store.commits.fire()
 	}
-	t.store.runSignals.fire(t.changedRuns, t.revoked)
+	t.store.runSignals.fire(t.changedRuns, t.changedLogs, t.revoked)
 	for _, key := range t.finishedLocalSecrets {
 		t.store.localSecrets.Delete(key)
 	}

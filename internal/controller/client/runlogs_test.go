@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
@@ -89,5 +90,27 @@ func TestLogReaderRetainsStructuredFailure(t *testing.T) {
 	var failure *apierr.Error
 	if !errors.As(err, &failure) || failure.Message != "logs revoked" || failure.Hint != "select a permitted profile" {
 		t.Fatalf("failure = %v", err)
+	}
+}
+
+func TestLocalLogFollowerUsesOnlyAnExplicitWaitAcknowledgement(t *testing.T) {
+	for _, ack := range []bool{false, true} {
+		t.Run(strconv.FormatBool(ack), func(t *testing.T) {
+			client := testEngine(t, func(r *http.Request) (*http.Response, error) {
+				if got := r.Header.Get("X-Sparkwing-Log-Wait"); got != "5000" {
+					t.Fatalf("wait header = %q", got)
+				}
+				response := engineResponse(200, `{"records":[],"next_cursor":"cursor","complete":false,"truncated":false}`)
+				if ack {
+					response.Header.Set("X-Sparkwing-Log-Held", "1")
+				}
+				return response, nil
+			})
+			client.holdLogs = true
+			page, err := client.ReadLogs(t.Context(), "run", controllerwire.LogQuery{Cursor: "cursor"})
+			if err != nil || page.Held != ack || page.NextCursor != "cursor" {
+				t.Fatalf("log page = %+v, %v", page, err)
+			}
+		})
 	}
 }

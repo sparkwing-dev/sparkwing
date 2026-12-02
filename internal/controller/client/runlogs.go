@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
@@ -13,6 +14,16 @@ var _ controllerwire.LogReader = (*engineClient)(nil)
 
 func NewLogReader(options EngineOptions) (controllerwire.LogReader, error) {
 	return newEngineClient(options)
+}
+
+// NewLocalLogFollower opts an attached local CLI into held cursor reads.
+func NewLocalLogFollower(options EngineOptions) (controllerwire.LogReader, error) {
+	reader, err := newEngineClient(options)
+	if err != nil {
+		return nil, err
+	}
+	reader.holdLogs = true
+	return reader, nil
 }
 
 func (c *engineClient) ReadLogs(ctx context.Context, run string, q controllerwire.LogQuery) (controllerwire.LogPage, error) {
@@ -39,7 +50,12 @@ func (c *engineClient) ReadLogs(ctx context.Context, run string, q controllerwir
 	if len(params) != 0 {
 		path += "?" + params.Encode()
 	}
-	err := c.request(ctx, "GET", pattern, path, "", nil, &result)
+	var wait *heldRead
+	if c.holdLogs && q.Cursor != "" && q == (controllerwire.LogQuery{Cursor: q.Cursor}) {
+		wait = &heldRead{logs: true, wait: 5 * time.Second}
+	}
+	err := c.send(ctx, "GET", pattern, path, "", nil, &result, wait)
+	result.Held = wait != nil && wait.logHeld
 	if err == nil {
 		if invalid := result.Validate(q.Cursor); invalid != nil {
 			err = &apierr.Error{Code: apierr.ProtocolError, Message: invalid.Error()}
