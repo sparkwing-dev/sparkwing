@@ -35,7 +35,7 @@ func testGeneratorReplay(t *testing.T, jobBound bool) {
 	t.Helper()
 	modes := []string{"cross_group", "cross_source", "nested", "recovery_ancestry", "duplicate_source", "dropped_peer", "changed_peer", "changed_base", "wrong_group", "unknown_field", "conflicting_source", "conflicting_output", "invalid_output", "undeclared_generator"}
 	if jobBound {
-		modes = append(modes, "foreign_membership", "missing_member", "membership_unsupported")
+		modes = append(modes, "foreign_membership", "missing_member", "membership_other_generation", "membership_other_body", "membership_unsupported")
 	}
 	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) {
@@ -179,6 +179,10 @@ func testGeneratorReplay(t *testing.T, jobBound bool) {
 					membership.Expansions[0].Source.NodeID = "other-source"
 				case "missing_member":
 					membership.Expansions[0].Members = membership.Expansions[0].Members[:1]
+				case "membership_other_generation":
+					membership.Expansions[0].SourceGeneration++
+				case "membership_other_body":
+					membership.Expansions[0].BodyHash = "another-accepted-body"
 				case "membership_unsupported":
 					err = &apierr.Error{Code: hosterr.VersionUnsupported, Message: "controller predates replay membership"}
 				}

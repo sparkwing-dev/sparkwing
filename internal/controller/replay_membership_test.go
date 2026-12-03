@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"testing"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
@@ -16,6 +17,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
+	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
@@ -30,10 +32,22 @@ type replayMembershipFixture struct {
 	host      *client.LocalHostClient
 }
 
-func newReplayMembershipFixture(t *testing.T) *replayMembershipFixture {
+type engineStoreOpener func(*testing.T, ...store.Option) *store.Store
+
+func forEachReplayDialect(t *testing.T, test func(*testing.T, engineStoreOpener)) {
+	t.Helper()
+	for _, dialect := range []struct {
+		name string
+		open engineStoreOpener
+	}{{"sqlite", openEngineSQLite}, {"postgres", OpenPostgresTestStore}} {
+		t.Run(dialect.name, func(t *testing.T) { test(t, dialect.open) })
+	}
+}
+
+func newReplayMembershipFixture(t *testing.T, open engineStoreOpener) *replayMembershipFixture {
 	t.Helper()
 	ctx := t.Context()
-	e, tenant := engineRuntimeStore(t)
+	e, tenant := engineRuntimeStoreOn(t, open)
 	owner := engineRuntimeClaim(t, e, capability.UnitTrigger)
 	job := func(id, group string, generators ...string) nodewire.JobSpec {
 		spec := nodewire.JobSpec{ID: id, Steps: []nodewire.StepSpec{{ID: "body"}}, Closures: nodewire.ClosureSpec{Generate: generators}}
@@ -92,7 +106,11 @@ func newReplayMembershipFixture(t *testing.T) *replayMembershipFixture {
 }
 
 func TestReplayMembershipListsOnlyTheAwardedJobsGeneratorAncestry(t *testing.T) {
-	f := newReplayMembershipFixture(t)
+	forEachReplayDialect(t, testReplayMembershipListsOnlyTheAwardedJobsGeneratorAncestry)
+}
+
+func testReplayMembershipListsOnlyTheAwardedJobsGeneratorAncestry(t *testing.T, open engineStoreOpener) {
+	f := newReplayMembershipFixture(t, open)
 	membership, bound, err := f.host.ReadReplayMembership(t.Context())
 	if err != nil || !bound {
 		t.Fatalf("job-bound replay membership: bound=%v %v", bound, err)
@@ -118,7 +136,11 @@ func TestReplayMembershipListsOnlyTheAwardedJobsGeneratorAncestry(t *testing.T) 
 }
 
 func TestReplayMembershipRefusesAnotherJobRunOrTeam(t *testing.T) {
-	f := newReplayMembershipFixture(t)
+	forEachReplayDialect(t, testReplayMembershipRefusesAnotherJobRunOrTeam)
+}
+
+func testReplayMembershipRefusesAnotherJobRunOrTeam(t *testing.T, open engineStoreOpener) {
+	f := newReplayMembershipFixture(t, open)
 	engineClaimHTTP(t, f.handler, f.bearer, http.MethodGet, "/api/v1/runs/run/local-host/nodes/peer/replay-membership", "", http.StatusForbidden)
 	engineClaimHTTP(t, f.handler, f.bearer, http.MethodGet, "/api/v1/runs/other/local-host/nodes/target/replay-membership", "", http.StatusNotFound)
 	for name, ref := range map[string]runspec.NodeRef{"sibling": {RunID: "run", NodeID: "peer"}, "other_run": {RunID: "other", NodeID: "target"}} {
@@ -137,7 +159,12 @@ func TestReplayMembershipRefusesAnotherJobRunOrTeam(t *testing.T) {
 }
 
 func TestReplayMembershipRefusesAStaleAward(t *testing.T) {
+	forEachReplayDialect(t, testReplayMembershipRefusesAStaleAward)
+}
+
+func testReplayMembershipRefusesAStaleAward(t *testing.T, open engineStoreOpener) {
 	for name, stale := range map[string]string{
+		"run_finished":  `UPDATE runs SET status='success',finished_at=1 WHERE team='a' AND id='run'`,
 		"run_cancelled": `UPDATE runs SET cancel_requested_at=1 WHERE team='a' AND id='run'`,
 		"job_cancelled": `UPDATE nodes SET cancel_requested_at=1 WHERE team='a' AND run_id='run' AND node_id='target'`,
 		"reclaimed":     `UPDATE nodes SET claimed_by='another-holder' WHERE team='a' AND run_id='run' AND node_id='target'`,
@@ -145,7 +172,7 @@ func TestReplayMembershipRefusesAStaleAward(t *testing.T) {
 		"lease_expired": `UPDATE nodes SET lease_expires_at=1 WHERE team='a' AND run_id='run' AND node_id='target'`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := newReplayMembershipFixture(t)
+			f := newReplayMembershipFixture(t, open)
 			if _, err := f.tenant.ReadReplayMembership(t.Context(), f.authority, runspec.NodeRef{RunID: "run", NodeID: "target"}); err != nil {
 				t.Fatalf("live award before %s: %v", name, err)
 			}
@@ -157,10 +184,65 @@ func TestReplayMembershipRefusesAStaleAward(t *testing.T) {
 	}
 }
 
+// safety: the schema keeps a work award a node unit, so only grant, delivery, audience and attempt can differ here.
+func TestReplayMembershipRefusesAnAwardOfAnotherKindOrAttempt(t *testing.T) {
+	forEachReplayDialect(t, testReplayMembershipRefusesAnAwardOfAnotherKindOrAttempt)
+}
+
+func testReplayMembershipRefusesAnAwardOfAnotherKindOrAttempt(t *testing.T, open engineStoreOpener) {
+	for _, variant := range []string{"without_data_read", "bootstrap_delivery", "nodehost_audience", "attempt_advanced"} {
+		t.Run(variant, func(t *testing.T) {
+			f := newReplayMembershipFixture(t, open)
+			ref := runspec.NodeRef{RunID: "run", NodeID: "target"}
+			if _, err := f.tenant.ReadReplayMembership(t.Context(), f.authority, ref); err != nil {
+				t.Fatalf("live award before %s: %v", variant, err)
+			}
+			var raw []byte
+			if err := teststore.SQL(t, f.e.Store).QueryRowContext(t.Context(), `SELECT authority_json FROM capabilities WHERE prefix='`+f.authority.ID+`'`).Scan(&raw); err != nil {
+				t.Fatal(err)
+			}
+			var record store.CapabilityRecord
+			if err := json.Unmarshal(raw, &record); err != nil {
+				t.Fatal(err)
+			}
+			award := &record.Value
+			switch variant {
+			case "without_data_read":
+				award.Grants = slices.DeleteFunc(award.Grants, func(g capability.Grant) bool { return g == capability.DataRead })
+			case "bootstrap_delivery":
+				award.Delivery = capability.DeliveryBootstrap
+				engineSQL(t, f.e.Store, `UPDATE capabilities SET delivery_purpose='bootstrap' WHERE prefix=?`, f.authority.ID)
+			case "nodehost_audience":
+				award.Audience = capability.NodeHost
+				engineSQL(t, f.e.Store, `UPDATE capabilities SET audience='nodehost' WHERE prefix=?`, f.authority.ID)
+			case "attempt_advanced":
+				award.Binding.Attempt = 2
+				engineSQL(t, f.e.Store, `UPDATE nodes SET status='running',started_at=1,attempt=3 WHERE team='a' AND run_id='run' AND node_id='target'`)
+			}
+			encoded, err := json.Marshal(record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			grants, err := json.Marshal(award.Grants)
+			if err != nil {
+				t.Fatal(err)
+			}
+			engineSQL(t, f.e.Store, `UPDATE capabilities SET authority_json=?,grants=? WHERE prefix=?`, encoded, grants, f.authority.ID)
+			if _, err := f.tenant.ReadReplayMembership(t.Context(), f.authority, ref); !replayRefused(err, hosterr.Forbidden) {
+				t.Fatalf("membership for an award %s = %v, want a binding refusal", variant, err)
+			}
+		})
+	}
+}
+
 func TestReplayMembershipRefusesAPersistedMemberThatDriftedFromAcceptance(t *testing.T) {
+	forEachReplayDialect(t, testReplayMembershipRefusesAPersistedMemberThatDriftedFromAcceptance)
+}
+
+func testReplayMembershipRefusesAPersistedMemberThatDriftedFromAcceptance(t *testing.T, open engineStoreOpener) {
 	for _, member := range []string{"peer", "uncle"} {
 		t.Run(member, func(t *testing.T) {
-			f := newReplayMembershipFixture(t)
+			f := newReplayMembershipFixture(t, open)
 			engineSQL(t, f.e.Store, `UPDATE nodes SET spec_hash='tampered' WHERE team='a' AND run_id='run' AND node_id=?`, member)
 			if _, _, err := f.host.ReadReplayMembership(t.Context()); !replayRefused(err, hosterr.PlanDrift) {
 				t.Fatalf("membership with a drifted %s = %v, want plan_drift", member, err)
