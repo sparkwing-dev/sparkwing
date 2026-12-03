@@ -1,6 +1,8 @@
 package runspec
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"maps"
 	"reflect"
@@ -86,14 +88,29 @@ func VerifyRequest(r SealedRequest) error {
 // VerifyRawRequest verifies both the typed sealed request and the raw JSON bytes against r.Hash,
 // rejecting duplicate keys, trailing tokens, and unknown fields.
 func VerifyRawRequest(raw []byte, r SealedRequest) error {
-	if err := verifyRequest(r); err != nil {
-		return err
+	if r.Version != 1 || r.Request.Version != 1 || r.Hash == "" {
+		return errors.New("invalid request seal")
 	}
-	h, err := canonicalHashRaw(raw, true, stripRequestSealFields)
+	marshaled, err := json.Marshal(r)
+	if err != nil {
+		return errors.New("cannot encode canonical input")
+	}
+	rawHash, err := canonicalHashRaw(raw, true, stripRequestSealFields)
 	if err != nil {
 		return err
 	}
-	if h != r.Hash {
+	if rawHash != r.Hash {
+		return drift()
+	}
+	// perf: when raw matches json.Marshal(r) byte-for-byte, the typed canonical hash is identical.
+	if bytes.Equal(raw, marshaled) {
+		return nil
+	}
+	typedHash, err := canonicalHashRaw(marshaled, false, stripRequestSealFields)
+	if err != nil {
+		return err
+	}
+	if typedHash != r.Hash {
 		return drift()
 	}
 	return nil
@@ -189,14 +206,39 @@ func VerifySpec(s Spec) error {
 // VerifyRawSpec verifies both the typed sealed spec and the raw JSON bytes against s.Hash,
 // rejecting duplicate keys, trailing tokens, and unknown fields.
 func VerifyRawSpec(raw []byte, s Spec) error {
-	if err := verifySpec(s); err != nil {
+	if err := CheckMaskingSeal(s); err != nil {
 		return err
 	}
-	h, err := canonicalHashRaw(raw, true, stripSpecSealFields)
+	if s.Version != 1 || s.Hash == "" || s.PlanHash == "" {
+		return errors.New("invalid spec seal")
+	}
+	if err := verifyRequest(s.Request); err != nil {
+		return err
+	}
+	projection, err := BuildSecretRegistration(s.Request.Request, s.Resolved)
+	if err != nil || !reflect.DeepEqual(projection, s.Resolved.SecretRegistration) {
+		return drift()
+	}
+	marshaled, err := json.Marshal(s)
+	if err != nil {
+		return errors.New("cannot encode canonical input")
+	}
+	rawHash, err := canonicalHashRaw(raw, true, stripSpecSealFields)
 	if err != nil {
 		return err
 	}
-	if h != s.Hash {
+	if rawHash != s.Hash {
+		return drift()
+	}
+	// perf: when raw matches json.Marshal(s) byte-for-byte, the typed canonical hash is identical.
+	if bytes.Equal(raw, marshaled) {
+		return nil
+	}
+	typedHash, err := canonicalHashRaw(marshaled, false, stripSpecSealFields)
+	if err != nil {
+		return err
+	}
+	if typedHash != s.Hash {
 		return drift()
 	}
 	return nil
