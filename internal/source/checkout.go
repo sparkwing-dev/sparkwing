@@ -265,21 +265,29 @@ func PrepareCheckout(ctx context.Context, spec Spec, options Options) (entry *En
 			return entry, errors.New("source bundle pipeline entry must be a directory")
 		}
 	}
+	sharedJobCheckout := runRoot != "" && !options.pipelineCheckout
+	pipelineSHA := spec.PipelineSHA
+	if sharedJobCheckout && pipelineSHA == "" {
+		pipelineSHA = actual
+	}
+	if pipelineSHA != "" && (sharedJobCheckout ||
+		pipelineSHA != actual || spec.LocalCheckout != "" && !spec.CommittedCheckout) {
+		code := spec.PipelineSource()
+		code.SHA = pipelineSHA
+		codeOptions := options
+		codeOptions.pipelineCheckout = true
+		entry.pipelineEntry, err = PrepareCheckout(ctx, code, codeOptions)
+		if err != nil {
+			return entry, fmt.Errorf("prepare accepted pipeline checkout: %w", err)
+		}
+		entry.Directory, entry.pipelineCheckout = entry.pipelineEntry.Directory, entry.pipelineEntry.CheckoutDirectory()
+		return entry, nil
+	}
 	entry.Directory, err = pipelineDirectory(checkout, spec.PipelineDir)
 	if err != nil {
 		return entry, err
 	}
 	entry.pipelineCheckout = checkout
-	if spec.PipelineSHA != "" && (spec.PipelineSHA != actual || spec.LocalCheckout != "" && !spec.CommittedCheckout) {
-		code := spec.PipelineSource()
-		codeOptions := options
-		codeOptions.pipelineCheckout = true
-		entry.pipelineEntry, err = PrepareCheckout(ctx, code, codeOptions)
-		if err != nil {
-			return entry, err
-		}
-		entry.Directory, entry.pipelineCheckout = entry.pipelineEntry.Directory, entry.pipelineEntry.CheckoutDirectory()
-	}
 	return entry, nil
 }
 
