@@ -100,7 +100,7 @@ func (t *Tenant) ReadNodeStartup(ctx context.Context, authority capability.Autho
 	if err != nil {
 		return NodeStartupSnapshot{}, err
 	}
-	ancestors, ancestryExpansions := ancestryForNode(allExpansions, string(ref.NodeID))
+	ancestors, ancestryExpansions, maskRegistrations := projectNodeExpansions(allExpansions, string(ref.NodeID))
 	nodes, err := readNodeAndAncestorsTx(ctx, tx, t.team, ref, node, ancestors)
 	if err != nil {
 		return NodeStartupSnapshot{}, err
@@ -112,10 +112,11 @@ func (t *Tenant) ReadNodeStartup(ctx context.Context, authority capability.Autho
 	}
 	return NodeStartupSnapshot{
 		Snapshot: RunSnapshot{
-			Run:        run,
-			Nodes:      nodes,
-			Expansions: ancestryExpansions,
-			StoreNow:   now,
+			Run:               run,
+			Nodes:             nodes,
+			Expansions:        ancestryExpansions,
+			MaskRegistrations: maskRegistrations,
+			StoreNow:          now,
 		},
 		ArtifactSources:    sources,
 		RecoverySource:     recovery,
@@ -151,7 +152,29 @@ func (t *Tenant) authorizeNodeStartupTx(ctx context.Context, tx *storeTx, author
 		if err != nil {
 			return capability.Principal{}, bindingRefusal()
 		}
-		if !sameStartupFence(c.Binding, state.Current) || state.FinishedAt != nil || state.RunFinished || !now.Before(state.LeaseExpiresAt) {
+		// safety: mirror currentControllerAttempt for zero-bound node awards while keeping
+		// explicitly wrong attempts refused.
+		effective := c.Binding
+		if effective.Kind == capability.BindingNode && effective.Expansion == nil &&
+			effective.Attempt == 0 && state.Current.Attempt > 0 &&
+			effective.RunID == state.Current.RunID &&
+			effective.NodeID == state.Current.NodeID &&
+			effective.Generation == state.Current.Generation &&
+			effective.Holder == state.Current.Holder {
+			effective.Attempt = state.Current.Attempt
+		}
+		if !sameStartupFence(effective, state.Current) || state.FinishedAt != nil || state.RunFinished || !now.Before(state.LeaseExpiresAt) {
+			return capability.Principal{}, bindingRefusal()
+		}
+		var livePrefix string
+		if err := tx.QueryRowContext(ctx, `SELECT capability_prefix FROM nodes WHERE team=? AND run_id=? AND node_id=?`, t.team, ref.RunID, ref.NodeID).Scan(&livePrefix); err != nil || livePrefix == "" {
+			return capability.Principal{}, bindingRefusal()
+		}
+		if c.Issuance == capability.Award || c.Issuance == capability.Exchange {
+			if c.Prefix != livePrefix {
+				return capability.Principal{}, bindingRefusal()
+			}
+		} else if !slices.ContainsFunc(chain, func(a authorityNode) bool { return a.principal.Capability.Prefix == livePrefix }) {
 			return capability.Principal{}, bindingRefusal()
 		}
 		return p, nil
@@ -219,47 +242,20 @@ func startupExpansionLive(b capability.Binding, state capability.BindingState, n
 func readNodeStartupRunTx(ctx context.Context, tx *storeTx, team Team, id string, held *AcceptedDocumentsIdentity, mayOmit bool) (RunRow, *AcceptedDocumentsIdentity, int64, error) {
 	v := RunRow{Team: team, Execution: runstate.Execution{ID: id}}
 	var request, spec, plan, lineage, actor []byte
-	var requestHash, specHash string
+	var requestHash, specHash, retryOf string
 	var cancel, start, finish, sealedAt sql.NullInt64
 	var created, acceptedGen int64
-	var controller, omittedBySQL bool
+	var controller bool
 	var execution executionLineage
 
-	var query string
-	var args []any
-	if mayOmit && held != nil {
-		omitExpr := nodeStartupOmissionMatchSQL(tx.dialect)
-		omitPred := `omit_docs=1`
-		if tx.dialect == DialectPostgres {
-			omitPred = `omit_docs`
-		}
-		query = `WITH target AS (` +
-			`SELECT number,pipeline,status,request_json,request_hash,spec_hash,sealed_at,plan_hash,plan_accepted_generation,` +
-			`lineage_json,dispatch,cancel_requested_at,cancel_reason,started_at,finished_at,state_seq,state_digest,state_actor,` +
-			`created_at,` + controllerRunOwnership + ` AS is_controller,spec_json,plan_json,` + omitExpr + ` AS omit_docs ` +
-			`FROM runs r WHERE team=? AND id=?) ` +
-			`SELECT number,pipeline,status,request_json,request_hash,spec_hash,sealed_at,plan_hash,plan_accepted_generation,` +
-			`lineage_json,dispatch,cancel_requested_at,cancel_reason,started_at,finished_at,state_seq,state_digest,state_actor,` +
-			`created_at,is_controller,omit_docs,` +
-			`CASE WHEN ` + omitPred + ` THEN NULL ELSE spec_json END,` +
-			`CASE WHEN ` + omitPred + ` THEN NULL ELSE plan_json END ` +
-			`FROM target`
-		args = []any{held.RequestHash, held.SpecHash, held.PlanHash, held.Generation, team, id}
-	} else {
-		noOmit := "0"
-		if tx.dialect == DialectPostgres {
-			noOmit = "FALSE"
-		}
-		query = `SELECT number,pipeline,status,request_json,request_hash,spec_hash,sealed_at,plan_hash,plan_accepted_generation,` +
-			`lineage_json,dispatch,cancel_requested_at,cancel_reason,started_at,finished_at,state_seq,state_digest,state_actor,` +
-			`created_at,` + controllerRunOwnership + `,` + noOmit + `,spec_json,plan_json ` +
-			`FROM runs r WHERE team=? AND id=?`
-		args = []any{team, id}
-	}
-	err := tx.QueryRowContext(ctx, query, args...).Scan(
+	query := `SELECT number,pipeline,status,request_json,request_hash,spec_hash,sealed_at,plan_hash,plan_accepted_generation,` +
+		`retry_of,lineage_json,dispatch,cancel_requested_at,cancel_reason,started_at,finished_at,state_seq,state_digest,state_actor,` +
+		`created_at,` + controllerRunOwnership + `,spec_json,plan_json ` +
+		`FROM runs r WHERE team=? AND id=?`
+	err := tx.QueryRowContext(ctx, query, team, id).Scan(
 		&v.Number, &v.Pipeline, &v.State, &request, &requestHash, &specHash, &sealedAt, &v.PlanHash, &acceptedGen,
-		&lineage, &v.Dispatch, &cancel, &v.CancelReason, &start, &finish, &v.StateSeq, &v.StateDigest, &actor, &created,
-		&controller, &omittedBySQL, &spec, &plan,
+		&retryOf, &lineage, &v.Dispatch, &cancel, &v.CancelReason, &start, &finish, &v.StateSeq, &v.StateDigest, &actor, &created,
+		&controller, &spec, &plan,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return v, nil, 0, notFound("run", id)
@@ -271,6 +267,16 @@ func readNodeStartupRunTx(ctx context.Context, tx *storeTx, team Team, id string
 		if err := decodeRunRequest(tx.store, team, id, request, &v.Request); err != nil {
 			return v, nil, 0, persistedRunError(err)
 		}
+	}
+	if len(spec) > 0 && string(spec) != "null" {
+		v.Spec = new(runspec.Spec)
+		if err := decodeRunSpec(tx.store, team, id, spec, v.Spec); err != nil {
+			return v, nil, 0, persistedRunError(err)
+		}
+	}
+	v.Plan, err = decodeArgumentBody(tx.store, team, id, planArgumentsScope, plan)
+	if err != nil {
+		return v, nil, 0, err
 	}
 	for _, item := range []struct {
 		raw []byte
@@ -287,42 +293,31 @@ func readNodeStartupRunTx(ctx context.Context, tx *storeTx, team Team, id string
 	v.CreatedAt = time.Unix(0, created).UTC()
 	v.CancelRequestedAt, v.StartedAt, v.FinishedAt = stateTime(cancel), stateTime(start), stateTime(finish)
 
-	reqEligible := mayOmit && sealedAt.Valid && acceptedGen > 0 && !cancel.Valid && !finish.Valid &&
-		requestEligibleForOmission(team, request, v.Request, requestHash)
-
-	omittedBySQL = omittedBySQL && mayOmit && held != nil &&
-		requestHash == held.RequestHash && specHash == held.SpecHash && v.PlanHash == held.PlanHash && acceptedGen == held.Generation &&
-		len(spec) == 0 && len(plan) == 0
+	// safety: omit accepted documents only after strictly validating the exact raw bytes
+	// and seals bound to the matched stamp; otherwise return the full validated snapshot.
+	eligible := mayOmit && sealedAt.Valid && acceptedGen > 0 && !cancel.Valid && !finish.Valid &&
+		retryOf == v.Lineage.RetryOf &&
+		requestEligibleForOmission(team, id, retryOf, request, v.Request, requestHash) &&
+		specAndPlanEligibleForOmission(team, v.Request.RunID, spec, plan, v.Spec, requestHash, specHash, v.PlanHash)
 
 	var omitted *AcceptedDocumentsIdentity
 	var advertisedGen int64
-	if omittedBySQL && reqEligible {
-		idCopy := AcceptedDocumentsIdentity{
-			RequestHash: requestHash,
-			SpecHash:    specHash,
-			PlanHash:    v.PlanHash,
-			Generation:  acceptedGen,
-		}
-		omitted = &idCopy
+	if eligible {
 		advertisedGen = acceptedGen
-	} else {
-		if omittedBySQL {
-			if err := tx.QueryRowContext(ctx, `SELECT spec_json,plan_json FROM runs WHERE team=? AND id=?`, team, id).Scan(&spec, &plan); err != nil {
-				return v, nil, 0, err
+		if held != nil &&
+			requestHash == held.RequestHash &&
+			specHash == held.SpecHash &&
+			v.PlanHash == held.PlanHash &&
+			acceptedGen == held.Generation {
+			v.Spec = nil
+			v.Plan = nil
+			idCopy := AcceptedDocumentsIdentity{
+				RequestHash: requestHash,
+				SpecHash:    specHash,
+				PlanHash:    v.PlanHash,
+				Generation:  acceptedGen,
 			}
-		}
-		if len(spec) > 0 && string(spec) != "null" {
-			v.Spec = new(runspec.Spec)
-			if err := decodeRunSpec(tx.store, team, id, spec, v.Spec); err != nil {
-				return v, nil, 0, persistedRunError(err)
-			}
-		}
-		v.Plan, err = decodeArgumentBody(tx.store, team, id, planArgumentsScope, plan)
-		if err != nil {
-			return v, nil, 0, err
-		}
-		if reqEligible && specAndPlanEligibleForOmission(spec, plan, v.Spec, requestHash, specHash, v.PlanHash) {
-			advertisedGen = acceptedGen
+			omitted = &idCopy
 		}
 	}
 
@@ -343,71 +338,20 @@ func readNodeStartupRunTx(ctx context.Context, tx *storeTx, team Team, id string
 	return v, omitted, advertisedGen, nil
 }
 
-// safety: checks seal-column equality first so mismatches never parse spec_json or plan_json,
-// then positively classifies spec_json and plan_json inside SQL before omitting them.
-func nodeStartupOmissionMatchSQL(dialect Dialect) string {
-	base := `r.request_hash=? AND r.spec_hash=? AND r.plan_hash=? AND r.plan_accepted_generation=? AND r.sealed_at IS NOT NULL AND r.plan_accepted_generation>0 AND r.cancel_requested_at IS NULL AND r.finished_at IS NULL AND r.request_hash<>'' AND r.spec_hash<>'' AND r.plan_hash<>'' AND r.spec_json IS NOT NULL AND r.plan_json IS NOT NULL`
-	if dialect == DialectPostgres {
-		sj := `convert_from(r.spec_json,'UTF8')::jsonb`
-		pj := `convert_from(r.plan_json,'UTF8')::jsonb`
-		return `(CASE WHEN ` + base + ` THEN ` +
-			`jsonb_typeof(` + sj + `)='object' ` +
-			`AND NOT jsonb_exists(` + sj + `,'sealed_arguments') ` +
-			`AND (` + sj + `->>'version')='1' ` +
-			`AND (` + sj + `->>'hash')=r.spec_hash ` +
-			`AND (` + sj + `->>'plan_hash')=r.plan_hash ` +
-			`AND (` + sj + `#>>'{request,hash}')=r.request_hash ` +
-			`AND (` + sj + `#>>'{request,version}')='1' ` +
-			`AND (` + sj + `#>>'{request,request,version}')='1' ` +
-			`AND (` + sj + `#>>'{resolved,secret_registration,version}')='1' ` +
-			`AND COALESCE(jsonb_typeof(` + sj + `#>'{resolved,secret_args}'),'null') IN ('null','array') ` +
-			`AND (CASE WHEN jsonb_typeof(` + sj + `#>'{resolved,secret_args}')='array' THEN jsonb_array_length(` + sj + `#>'{resolved,secret_args}') ELSE 0 END)=0 ` +
-			`AND COALESCE(jsonb_typeof(` + sj + `#>'{resolved,secret_registration,values}'),'null') IN ('null','array') ` +
-			`AND (CASE WHEN jsonb_typeof(` + sj + `#>'{resolved,secret_registration,values}')='array' THEN jsonb_array_length(` + sj + `#>'{resolved,secret_registration,values}') ELSE 0 END)=0 ` +
-			`AND COALESCE(jsonb_typeof(` + sj + `#>'{resolved,secret_registration,defaults}'),'null') IN ('null','array') ` +
-			`AND (CASE WHEN jsonb_typeof(` + sj + `#>'{resolved,secret_registration,defaults}')='array' THEN jsonb_array_length(` + sj + `#>'{resolved,secret_registration,defaults}') ELSE 0 END)=0 ` +
-			`AND jsonb_typeof(` + pj + `)='object' ` +
-			`AND NOT jsonb_exists(` + pj + `,'sealed_arguments') ` +
-			`AND NOT jsonb_exists(` + pj + `,'argument_document_version') ` +
-			`ELSE FALSE END)`
-	}
-	sj := `CAST(r.spec_json AS TEXT)`
-	pj := `CAST(r.plan_json AS TEXT)`
-	return `(CASE WHEN ` + base + ` THEN ` +
-		`json_valid(` + sj + `) ` +
-		`AND json_type(` + sj + `)='object' ` +
-		`AND json_type(` + sj + `,'$.sealed_arguments') IS NULL ` +
-		`AND json_extract(` + sj + `,'$.version')=1 ` +
-		`AND json_extract(` + sj + `,'$.hash')=r.spec_hash ` +
-		`AND json_extract(` + sj + `,'$.plan_hash')=r.plan_hash ` +
-		`AND json_extract(` + sj + `,'$.request.hash')=r.request_hash ` +
-		`AND json_extract(` + sj + `,'$.request.version')=1 ` +
-		`AND json_extract(` + sj + `,'$.request.request.version')=1 ` +
-		`AND json_extract(` + sj + `,'$.resolved.secret_registration.version')=1 ` +
-		`AND COALESCE(json_type(` + sj + `,'$.resolved.secret_args'),'null') IN ('null','array') ` +
-		`AND COALESCE(json_array_length(` + sj + `,'$.resolved.secret_args'),0)=0 ` +
-		`AND COALESCE(json_type(` + sj + `,'$.resolved.secret_registration.values'),'null') IN ('null','array') ` +
-		`AND COALESCE(json_array_length(` + sj + `,'$.resolved.secret_registration.values'),0)=0 ` +
-		`AND COALESCE(json_type(` + sj + `,'$.resolved.secret_registration.defaults'),'null') IN ('null','array') ` +
-		`AND COALESCE(json_array_length(` + sj + `,'$.resolved.secret_registration.defaults'),0)=0 ` +
-		`AND json_valid(` + pj + `) ` +
-		`AND json_type(` + pj + `)='object' ` +
-		`AND json_type(` + pj + `,'$.sealed_arguments') IS NULL ` +
-		`AND json_type(` + pj + `,'$.argument_document_version') IS NULL ` +
-		`ELSE 0 END)`
-}
-
-func requestEligibleForOmission(team Team, raw []byte, request runspec.SealedRequest, requestHash string) bool {
+func requestEligibleForOmission(team Team, runID, retryOf string, raw []byte, request runspec.SealedRequest, requestHash string) bool {
 	if len(raw) == 0 || requestHash == "" || string(request.Hash) != requestHash {
 		return false
 	}
 	if envelope, err := sealedArgumentsEnvelope(raw); err != nil || envelope != "" {
 		return false
 	}
-	if err := runspec.VerifyRequest(request); err != nil {
+	if err := runspec.VerifyRawRequest(raw, request); err != nil {
 		return false
 	}
-	if request.Request.Team != string(team) {
+	if request.Request.Team != string(team) || request.RunID == "" {
+		return false
+	}
+	if retryOf == "" && request.RunID != runID {
 		return false
 	}
 	if len(request.Request.SecretArgs.Value) > 0 {
@@ -419,8 +363,8 @@ func requestEligibleForOmission(team Team, raw []byte, request runspec.SealedReq
 	return true
 }
 
-func specAndPlanEligibleForOmission(specRaw, planRaw []byte, spec *runspec.Spec, requestHash, specHash, planHash string) bool {
-	if spec == nil || len(specRaw) == 0 || len(planRaw) == 0 || requestHash == "" || specHash == "" || planHash == "" {
+func specAndPlanEligibleForOmission(team Team, originRunID string, specRaw, planRaw []byte, spec *runspec.Spec, requestHash, specHash, planHash string) bool {
+	if spec == nil || len(specRaw) == 0 || len(planRaw) == 0 || originRunID == "" || requestHash == "" || specHash == "" || planHash == "" {
 		return false
 	}
 	if envelope, err := sealedArgumentsEnvelope(specRaw); err != nil || envelope != "" {
@@ -429,15 +373,38 @@ func specAndPlanEligibleForOmission(specRaw, planRaw []byte, spec *runspec.Spec,
 	if envelope, err := bodyArgumentsEnvelope(planRaw); err != nil || envelope != "" {
 		return false
 	}
-	if spec.Version != 1 || string(spec.Hash) != specHash || string(spec.PlanHash) != planHash ||
-		string(spec.Request.Hash) != requestHash || spec.Request.Version != 1 || spec.Request.Request.Version != 1 {
+	if err := runspec.VerifyRawSpec(specRaw, *spec); err != nil {
 		return false
 	}
-	if runspec.CheckMaskingSeal(*spec) != nil {
+	if string(spec.Hash) != specHash || string(spec.PlanHash) != planHash ||
+		string(spec.Request.Hash) != requestHash || spec.Request.Request.Team != string(team) ||
+		spec.Request.RunID != originRunID {
 		return false
 	}
-	if len(spec.Resolved.SecretArgs) > 0 || len(spec.Resolved.SecretRegistration.Values) > 0 || len(spec.Resolved.SecretRegistration.Defaults) > 0 {
+	if len(spec.Resolved.SecretArgs) > 0 ||
+		len(spec.Resolved.SecretRegistration.Values) > 0 ||
+		len(spec.Resolved.SecretRegistration.Defaults) > 0 ||
+		len(spec.Resolved.SecretRegistration.ListArgs) > 0 {
 		return false
+	}
+	for _, decl := range spec.Resolved.ArgumentDeclarations {
+		if decl.Secret {
+			return false
+		}
+	}
+	if err := runspec.VerifyRawPlan(planRaw, runspec.Hash(planHash)); err != nil {
+		return false
+	}
+	var plan nodewire.PlanDoc
+	if err := json.Unmarshal(planRaw, &plan); err != nil || plan.Jobs == nil {
+		return false
+	}
+	for _, job := range plan.Jobs {
+		for _, arg := range job.Arguments {
+			if arg.Secret {
+				return false
+			}
+		}
 	}
 	return true
 }
@@ -510,9 +477,9 @@ func readNodeArtifactSourcesTx(ctx context.Context, tx *storeTx, team Team, ref 
 	return sources, rows.Err()
 }
 
-func ancestryForNode(expansions []runstate.AcceptedExpansionRow, nodeID string) (map[string]bool, []runstate.AcceptedExpansionRow) {
+func projectNodeExpansions(expansions []runstate.AcceptedExpansionRow, nodeID string) (map[string]bool, []runstate.AcceptedExpansionRow, []runspec.SecretRegistration) {
 	if len(expansions) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	parents := make(map[string]string, len(expansions))
 	for _, expansion := range expansions {
@@ -528,16 +495,24 @@ func ancestryForNode(expansions []runstate.AcceptedExpansionRow, nodeID string) 
 	for parent, ok := parents[nodeID]; ok && !ancestors[parent]; parent, ok = parents[parent] {
 		ancestors[parent] = true
 	}
-	if len(ancestors) == 0 {
-		return nil, nil
-	}
-	filtered := make([]runstate.AcceptedExpansionRow, 0, len(ancestors))
+	var filtered []runstate.AcceptedExpansionRow
+	var masks []runspec.SecretRegistration
 	for _, expansion := range expansions {
 		if ancestors[string(expansion.Source.NodeID)] {
 			filtered = append(filtered, expansion)
+			continue
+		}
+		if len(expansion.Registration.Values) > 0 {
+			masks = append(masks, runspec.SecretRegistration{
+				Version: expansion.Registration.Version,
+				Values:  slices.Clone(expansion.Registration.Values),
+			})
 		}
 	}
-	return ancestors, filtered
+	if len(ancestors) == 0 {
+		ancestors = nil
+	}
+	return ancestors, filtered, masks
 }
 
 func readNodeAndAncestorsTx(ctx context.Context, tx *storeTx, team Team, ref runspec.NodeRef, node runstate.NodeRow, ancestors map[string]bool) (_ []runstate.NodeRow, err error) {

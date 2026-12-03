@@ -18,6 +18,31 @@ func CanonicalHash(value any) (Hash, error) {
 	if err != nil {
 		return "", errors.New("cannot encode canonical input")
 	}
+	var strip func(map[string]any)
+	switch value.(type) {
+	case Spec, *Spec:
+		strip = stripSpecSealFields
+	case SealedRequest, *SealedRequest:
+		strip = stripRequestSealFields
+	}
+	return canonicalHashRaw(raw, false, strip)
+}
+
+func stripSpecSealFields(m map[string]any) {
+	delete(m, "hash")
+	delete(m, "sealed_at")
+	if r, ok := m["request"].(map[string]any); ok {
+		delete(r, "hash")
+		delete(r, "admitted_at")
+	}
+}
+
+func stripRequestSealFields(m map[string]any) {
+	delete(m, "hash")
+	delete(m, "admitted_at")
+}
+
+func canonicalHashRaw(raw []byte, requireObject bool, strip func(map[string]any)) (Hash, error) {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
 	v, err := decodeValue(d)
@@ -27,28 +52,41 @@ func CanonicalHash(value any) (Hash, error) {
 	if _, err = d.Token(); !errors.Is(err, io.EOF) {
 		return "", errors.New("trailing canonical input")
 	}
-	switch value.(type) {
-	case Spec, *Spec:
-		if m, ok := v.(map[string]any); ok {
-			delete(m, "hash")
-			delete(m, "sealed_at")
-			if r, ok := m["request"].(map[string]any); ok {
-				delete(r, "hash")
-				delete(r, "admitted_at")
-			}
+	if requireObject {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return "", errors.New("canonical input must be a JSON object")
 		}
-	case SealedRequest, *SealedRequest:
+		if strip != nil {
+			strip(m)
+		}
+	} else if strip != nil {
 		if m, ok := v.(map[string]any); ok {
-			delete(m, "hash")
-			delete(m, "admitted_at")
+			strip(m)
 		}
 	}
-	raw, err = json.Marshal(v)
+	encoded, err := json.Marshal(v)
 	if err != nil {
 		return "", errors.New("cannot encode canonical input")
 	}
-	sum := sha256.Sum256(raw)
+	sum := sha256.Sum256(encoded)
 	return Hash(hex.EncodeToString(sum[:])), nil
+}
+
+// VerifyRawPlan strictly checks raw plan JSON bytes for duplicate keys and trailing tokens
+// and verifies that their canonical hash matches want.
+func VerifyRawPlan(raw []byte, want Hash) error {
+	if len(raw) == 0 || want == "" {
+		return errors.New("invalid plan seal")
+	}
+	h, err := canonicalHashRaw(raw, true, nil)
+	if err != nil {
+		return err
+	}
+	if h != want {
+		return drift()
+	}
+	return nil
 }
 
 func decodeValue(d *json.Decoder) (any, error) {

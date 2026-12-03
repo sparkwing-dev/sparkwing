@@ -180,7 +180,7 @@ func (s *RemoteHostStore) refreshSnapshot(ctx context.Context, run string, snaps
 }
 
 func storeSnapshot(snapshot runstate.RunSnapshot) store.RunSnapshot {
-	return store.RunSnapshot{Run: store.RunRow{Execution: snapshot.Run.Execution, Team: store.Team(snapshot.Run.Team)}, Nodes: snapshot.Nodes, Expansions: snapshot.Expansions, StoreNow: snapshot.StoreNow, OwnerRows: snapshot.OwnerRows}
+	return store.RunSnapshot{Run: store.RunRow{Execution: snapshot.Run.Execution, Team: store.Team(snapshot.Run.Team)}, Nodes: snapshot.Nodes, Expansions: snapshot.Expansions, MaskRegistrations: snapshot.MaskRegistrations, StoreNow: snapshot.StoreNow, OwnerRows: snapshot.OwnerRows}
 }
 
 func (s *RemoteHostStore) TransitionNode(ctx context.Context, command store.NodeCommand) (runstate.Applied, error) {

@@ -47,11 +47,12 @@ func (t *Tenant) ReadClaimRunDocuments(ctx context.Context, runID string) (Claim
 
 // RunSnapshot contains one consistent read, including accepted expansions in insertion order.
 type RunSnapshot struct {
-	Run        RunRow
-	Nodes      []runstate.NodeRow
-	Expansions []runstate.AcceptedExpansionRow
-	StoreNow   time.Time
-	OwnerRows  runstate.OwnerRows
+	Run               RunRow
+	Nodes             []runstate.NodeRow
+	Expansions        []runstate.AcceptedExpansionRow
+	MaskRegistrations []runspec.SecretRegistration
+	StoreNow          time.Time
+	OwnerRows         runstate.OwnerRows
 	// AuthorityUntil is when an owner read's credential ancestry, rotation grace or lease
 	// ends on the store clock; it is zero for reads that check no owner.
 	AuthorityUntil time.Time
@@ -59,7 +60,7 @@ type RunSnapshot struct {
 
 // ExecutionSnapshot omits persistence-only metadata at the host boundary.
 func (s RunSnapshot) ExecutionSnapshot() runstate.RunSnapshot {
-	return runstate.RunSnapshot{Run: runstate.RunRow{Execution: s.Run.Execution, Team: string(s.Run.Team)}, Nodes: s.Nodes, Expansions: s.Expansions, StoreNow: s.StoreNow, OwnerRows: s.OwnerRows}
+	return runstate.RunSnapshot{Run: runstate.RunRow{Execution: s.Run.Execution, Team: string(s.Run.Team)}, Nodes: s.Nodes, Expansions: s.Expansions, MaskRegistrations: s.MaskRegistrations, StoreNow: s.StoreNow, OwnerRows: s.OwnerRows}
 }
 
 // ReconcileRequest names a possible source; the store checks it rather than trusting the host's cache hit.

@@ -5264,6 +5264,12 @@ components:
                 $ref: '#/components/schemas/internal.blob.RecordKey'
               type: object
             - type: "null"
+        mask_registrations:
+          anyOf:
+            - items:
+                $ref: '#/components/schemas/internal.runspec.SecretRegistration'
+              type: array
+            - type: "null"
         recovery_source:
           anyOf:
             - $ref: '#/components/schemas/internal.runstate.NodeRow'
@@ -5303,6 +5309,12 @@ components:
         StoreNow:
           format: date-time
           type: string
+        mask_registrations:
+          anyOf:
+            - items:
+                $ref: '#/components/schemas/internal.runspec.SecretRegistration'
+              type: array
+            - type: "null"
       required:
         - Run
         - Nodes
@@ -6897,6 +6909,12 @@ components:
         StoreNow:
           format: date-time
           type: string
+        mask_registrations:
+          anyOf:
+            - items:
+                $ref: '#/components/schemas/internal.runspec.SecretRegistration'
+              type: array
+            - type: "null"
         publication_records:
           anyOf:
             - items:
@@ -7272,6 +7290,12 @@ components:
         StoreNow:
           format: date-time
           type: string
+        mask_registrations:
+          anyOf:
+            - items:
+                $ref: '#/components/schemas/internal.runspec.SecretRegistration'
+              type: array
+            - type: "null"
       required:
         - Run
         - Nodes

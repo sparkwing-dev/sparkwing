@@ -128,5 +128,12 @@ func (r *MaskRegistry) initializeSnapshot(snapshot store.RunSnapshot, accepted A
 			}
 		}
 	}
+	for _, registration := range snapshot.MaskRegistrations {
+		for _, value := range registration.Values {
+			if err := r.registerValue(value); err != nil {
+				return err
+			}
+		}
+	}
 	return r.initialize(snapshot.Run.Spec.Request, &snapshot.Run.Spec.Resolved, &accepted.Plan, snapshot.Nodes, &snapshot.Run.Spec.Declarations)
 }

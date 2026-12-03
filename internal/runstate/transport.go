@@ -41,11 +41,12 @@ type Execution struct {
 
 // RunSnapshot carries a consistent execution projection without persistence metadata.
 type RunSnapshot struct {
-	Run        RunRow
-	Nodes      []NodeRow
-	Expansions []AcceptedExpansionRow
-	StoreNow   time.Time
-	OwnerRows  OwnerRows `json:"-"`
+	Run               RunRow
+	Nodes             []NodeRow
+	Expansions        []AcceptedExpansionRow
+	MaskRegistrations []runspec.SecretRegistration `json:"mask_registrations,omitempty"`
+	StoreNow          time.Time
+	OwnerRows         OwnerRows `json:"-"`
 }
 
 // LocalPublication carries terminal execution state and selected output records.

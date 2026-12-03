@@ -83,6 +83,22 @@ func VerifyRequest(r SealedRequest) error {
 	return verifyRequest(r)
 }
 
+// VerifyRawRequest verifies both the typed sealed request and the raw JSON bytes against r.Hash,
+// rejecting duplicate keys, trailing tokens, and unknown fields.
+func VerifyRawRequest(raw []byte, r SealedRequest) error {
+	if err := verifyRequest(r); err != nil {
+		return err
+	}
+	h, err := canonicalHashRaw(raw, true, stripRequestSealFields)
+	if err != nil {
+		return err
+	}
+	if h != r.Hash {
+		return drift()
+	}
+	return nil
+}
+
 func verifyRequest(r SealedRequest) error {
 	if r.Version != 1 || r.Request.Version != 1 || r.Hash == "" {
 		return errors.New("invalid request seal")
@@ -160,6 +176,28 @@ func SealSpec(input SealInput) (Spec, error) {
 func CheckMaskingSeal(s Spec) error {
 	if s.Resolved.SecretRegistration.Version != 1 {
 		return errors.New("run was sealed without host masking registrations; start a new run instead of resuming")
+	}
+	return nil
+}
+
+// VerifySpec checks that a sealed spec is version 1, carries its masking seal, binds its
+// request, and matches its canonical hash.
+func VerifySpec(s Spec) error {
+	return verifySpec(s)
+}
+
+// VerifyRawSpec verifies both the typed sealed spec and the raw JSON bytes against s.Hash,
+// rejecting duplicate keys, trailing tokens, and unknown fields.
+func VerifyRawSpec(raw []byte, s Spec) error {
+	if err := verifySpec(s); err != nil {
+		return err
+	}
+	h, err := canonicalHashRaw(raw, true, stripSpecSealFields)
+	if err != nil {
+		return err
+	}
+	if h != s.Hash {
+		return drift()
 	}
 	return nil
 }

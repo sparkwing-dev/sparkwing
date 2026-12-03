@@ -108,11 +108,11 @@ func readRunProjectionTx(ctx context.Context, tx *storeTx, team Team, id, heldSp
 func readClaimRunDocumentsTx(ctx context.Context, tx *storeTx, team Team, id string) (ClaimRunDocuments, error) {
 	var docs ClaimRunDocuments
 	var request, spec, plan []byte
-	var requestHash, specHash string
+	var requestHash, specHash, retryOf string
 	var sealedAt sql.NullInt64
 	var acceptedGen int64
-	err := tx.QueryRowContext(ctx, `SELECT request_json,spec_json,plan_json,plan_hash,request_hash,spec_hash,sealed_at,plan_accepted_generation FROM runs WHERE team=? AND id=?`, team, id).
-		Scan(&request, &spec, &plan, &docs.PlanHash, &requestHash, &specHash, &sealedAt, &acceptedGen)
+	err := tx.QueryRowContext(ctx, `SELECT request_json,spec_json,plan_json,plan_hash,request_hash,spec_hash,retry_of,sealed_at,plan_accepted_generation FROM runs WHERE team=? AND id=?`, team, id).
+		Scan(&request, &spec, &plan, &docs.PlanHash, &requestHash, &specHash, &retryOf, &sealedAt, &acceptedGen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return docs, notFound("run", id)
 	}
@@ -135,8 +135,8 @@ func readClaimRunDocumentsTx(ctx context.Context, tx *storeTx, team Team, id str
 		return docs, err
 	}
 	if sealedAt.Valid && acceptedGen > 0 &&
-		requestEligibleForOmission(team, request, docs.Request, requestHash) &&
-		specAndPlanEligibleForOmission(spec, plan, docs.Spec, requestHash, specHash, docs.PlanHash) {
+		requestEligibleForOmission(team, id, retryOf, request, docs.Request, requestHash) &&
+		specAndPlanEligibleForOmission(team, docs.Request.RunID, spec, plan, docs.Spec, requestHash, specHash, docs.PlanHash) {
 		docs.AcceptedGeneration = acceptedGen
 	}
 	return docs, nil
