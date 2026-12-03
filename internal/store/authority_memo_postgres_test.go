@@ -509,3 +509,67 @@ func TestPostgresNarrowingWaitsForResolvedWriter(t *testing.T) {
 		})
 	}
 }
+
+// A row first found absent and then locked inside a savepoint is released when the transaction rolls back to it, so
+// the lock list must not report it held (the single-walk check asks exactly that), another transaction can lock the
+// row at once, and resolving the chain that needs it is refused rather than verified over an unlocked read.
+func TestPostgresRollbackDropsALockTakenOnAOnceAbsentRow(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	t.Cleanup(cancel)
+	f := newNarrowingFixture(t)
+	db := f.st.DB()
+	if _, err := db.ExecContext(ctx, `DELETE FROM memberships WHERE team=$1 AND account_id=$2`, f.tn.Team(), f.memberID); err != nil {
+		t.Fatal(err)
+	}
+	var lockable error
+	held, err := f.st.AbsentMembershipRollbackForTest(ctx, string(f.tn.Team()), f.memberID, f.token, func() {
+		if _, err := db.ExecContext(ctx, `INSERT INTO memberships(team,account_id,role,created_at) VALUES ($1,$2,'editor',1)`, f.tn.Team(), f.memberID); err != nil {
+			t.Fatal(err)
+		}
+	}, func() {
+		_, lockable = db.ExecContext(ctx, `SELECT account_id FROM memberships WHERE team=$1 AND account_id=$2 FOR UPDATE NOWAIT`, f.tn.Team(), f.memberID)
+	})
+	if held {
+		t.Fatal("after rolling back to the savepoint the membership lock taken inside it still counts as held")
+	}
+	if lockable != nil {
+		t.Fatalf("another transaction could not lock the membership row after the rollback: %v", lockable)
+	}
+	if err == nil {
+		t.Fatal("the chain resolved by the single walk although its membership row was no longer locked")
+	}
+	t.Logf("resolution after the rollback: %v", err)
+}
+
+// Asking again for a row first found absent is a new acquisition, so it is refused once a lock later in the order is
+// held, as any out-of-order acquisition is, whether through the lock set or the financial team lock.
+func TestPostgresOnceAbsentRowKeepsTheLockOrder(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		laterTeam store.Team
+		financial bool
+	}{
+		{"lock set after an authority row", "", false},
+		{"financial team lock after a later team", "zz-later", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+			t.Cleanup(cancel)
+			f := newNarrowingFixture(t)
+			db := f.st.DB()
+			if tc.laterTeam != "" {
+				if _, err := db.ExecContext(ctx, `INSERT INTO teams(name,created_at,updated_at) VALUES ($1,1,1)`, tc.laterTeam); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := f.st.AbsentTeamThenLaterLockForTest(ctx, "ghost-team", f.machine, tc.laterTeam, tc.financial, func() {
+				if _, err := db.ExecContext(ctx, `INSERT INTO teams(name,created_at,updated_at) VALUES ('ghost-team',1,1)`); err != nil {
+					t.Fatal(err)
+				}
+			})
+			if err == nil || !strings.Contains(err.Error(), "order") && !strings.Contains(err.Error(), "incomplete authority lock set") {
+				t.Fatalf("a once-absent row locked after a later lock: %v, want a lock-order refusal", err)
+			}
+		})
+	}
+}

@@ -163,3 +163,59 @@ func (s *Store) LockThenResolveForTest(ctx context.Context, ref capability.Autho
 		return err
 	})
 }
+
+// AbsentMembershipRollbackForTest runs in one transaction: an optional lock on the (team, account) membership that
+// finds no row; materialize; that lock again inside a savepoint rolled back afterwards. It reports whether the
+// membership then counts as held, calls afterRollback, and returns the error of resolving ref.
+func (s *Store) AbsentMembershipRollbackForTest(ctx context.Context, team, account string, ref capability.AuthorityRef, materialize, afterRollback func()) (held bool, err error) {
+	err = s.inTxOnce(ctx, func(tx *storeTx) error {
+		membership := rowLock{key: storeLockKey{tier: lockMembership, keys: [3]string{team, account}}}
+		optional := membership
+		optional.optional = true
+		if err := acquireLockRows(ctx, tx, lockSet{rows: []rowLock{optional}}); err != nil {
+			return err
+		}
+		materialize()
+		trial, err := savepointTx(ctx, tx, "absent_row")
+		if err != nil {
+			return err
+		}
+		if err := acquireLockRows(ctx, tx, lockSet{rows: []rowLock{membership}}); err != nil {
+			return err
+		}
+		if err := trial.rollback(ctx, tx); err != nil {
+			return err
+		}
+		held = heldAuthorityLocks(tx, lockSet{rows: []rowLock{membership}})
+		afterRollback()
+		_, err = tx.ResolveAuthority(ctx, ref)
+		return err
+	})
+	return held, err
+}
+
+// AbsentTeamThenLaterLockForTest runs in one transaction: an optional team lock that finds no row, then a lock on the
+// later authority row or, when laterTeam is set, a financial lock on laterTeam, then materialize. It returns the
+// error of a required lock on team, taken as a financial lock when financial is set.
+func (s *Store) AbsentTeamThenLaterLockForTest(ctx context.Context, team string, later capability.AuthorityRef, laterTeam Team, financial bool, materialize func()) error {
+	return s.inTxOnce(ctx, func(tx *storeTx) error {
+		row := rowLock{key: storeLockKey{tier: lockTeam, keys: [3]string{team}}, write: true}
+		optional := row
+		optional.optional = true
+		if err := acquireLockRows(ctx, tx, lockSet{rows: []rowLock{optional}}); err != nil {
+			return err
+		}
+		if laterTeam != "" {
+			if err := lockFinancialTeamsTx(ctx, tx, laterTeam); err != nil {
+				return err
+			}
+		} else if err := acquireLockRows(ctx, tx, lockSet{rows: []rowLock{{key: authorityLockKey(authorityLock{ref: later})}}}); err != nil {
+			return err
+		}
+		materialize()
+		if financial {
+			return lockFinancialTeamsTx(ctx, tx, Team(team))
+		}
+		return acquireLockRows(ctx, tx, lockSet{rows: []rowLock{row}})
+	})
+}
