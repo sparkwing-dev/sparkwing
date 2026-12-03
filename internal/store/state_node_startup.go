@@ -352,7 +352,7 @@ func nodeStartupOmissionMatchSQL(dialect Dialect) string {
 		pj := `convert_from(r.plan_json,'UTF8')::jsonb`
 		return `(CASE WHEN ` + base + ` THEN ` +
 			`jsonb_typeof(` + sj + `)='object' ` +
-			`AND NOT (` + sj + ` ? 'sealed_arguments') ` +
+			`AND NOT jsonb_exists(` + sj + `,'sealed_arguments') ` +
 			`AND (` + sj + `->>'version')='1' ` +
 			`AND (` + sj + `->>'hash')=r.spec_hash ` +
 			`AND (` + sj + `->>'plan_hash')=r.plan_hash ` +
@@ -367,8 +367,8 @@ func nodeStartupOmissionMatchSQL(dialect Dialect) string {
 			`AND COALESCE(jsonb_typeof(` + sj + `#>'{resolved,secret_registration,defaults}'),'null') IN ('null','array') ` +
 			`AND (CASE WHEN jsonb_typeof(` + sj + `#>'{resolved,secret_registration,defaults}')='array' THEN jsonb_array_length(` + sj + `#>'{resolved,secret_registration,defaults}') ELSE 0 END)=0 ` +
 			`AND jsonb_typeof(` + pj + `)='object' ` +
-			`AND NOT (` + pj + ` ? 'sealed_arguments') ` +
-			`AND NOT (` + pj + ` ? 'argument_document_version') ` +
+			`AND NOT jsonb_exists(` + pj + `,'sealed_arguments') ` +
+			`AND NOT jsonb_exists(` + pj + `,'argument_document_version') ` +
 			`ELSE FALSE END)`
 	}
 	sj := `CAST(r.spec_json AS TEXT)`
