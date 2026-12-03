@@ -486,6 +486,24 @@ func TestNodeSnapshotHeldDocumentsStayPrivate(t *testing.T) {
 	}
 }
 
+func TestNodeSnapshotNeverSeedsSpecWithMismatchedSeal(t *testing.T) {
+	f := newNodeSnapshotFixtureData(t)
+	f.spec.Resolved.Args["target"] = "production"
+	var gotHeader string
+	c := newNodeTestClient(t, func(r *http.Request) (*http.Response, error) {
+		gotHeader = r.Header.Get(localhostwire.AcceptedHeldHeader)
+		return engineResponse(http.StatusOK, f.fullBody), nil
+	})
+	c.SeedAccepted(f.request, f.spec, f.plan, f.planHash, f.gen)
+	snapshot, err := c.ReadSnapshot(t.Context(), "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotHeader != "" || snapshot.Run.Spec == nil || snapshot.Run.Spec.Resolved.Args["target"] != "staging" {
+		t.Fatal("client did not request and retain the persisted spec after rejecting the held copy")
+	}
+}
+
 // safety: requests carrying secret or unclassified arguments are never seeded for omission.
 func TestNodeSnapshotNeverSeedsSecretArgsRequest(t *testing.T) {
 	f := newNodeSnapshotFixtureData(t)

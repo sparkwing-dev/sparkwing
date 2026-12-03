@@ -46,7 +46,6 @@ type heldAccepted struct {
 	request  runspec.SealedRequest
 	spec     *runspec.Spec
 	plan     json.RawMessage
-	verified bool
 }
 
 type localNodeBearer struct {
@@ -197,7 +196,7 @@ func (c *LocalHostClient) SeedAccepted(request runspec.SealedRequest, spec runsp
 	if c.node == "" {
 		return
 	}
-	held, ok := buildHeldAccepted(request, spec, plan, planHash, generation, false)
+	held, ok := buildHeldAccepted(request, spec, plan, planHash, generation)
 	if !ok {
 		return
 	}
@@ -209,7 +208,7 @@ func (c *LocalHostClient) SeedAccepted(request runspec.SealedRequest, spec runsp
 	c.accepted = held
 }
 
-func buildHeldAccepted(request runspec.SealedRequest, spec runspec.Spec, plan json.RawMessage, planHash runspec.Hash, generation int64, verified bool) (*heldAccepted, bool) {
+func buildHeldAccepted(request runspec.SealedRequest, spec runspec.Spec, plan json.RawMessage, planHash runspec.Hash, generation int64) (*heldAccepted, bool) {
 	if generation <= 0 || request.Hash == "" || request.Request.Team == "" ||
 		len(request.Request.SecretArgs.Value) > 0 || (!request.Request.SecretArgs.Set && len(request.Request.RequestedArgs) > 0) ||
 		spec.Hash == "" || planHash == "" ||
@@ -226,7 +225,7 @@ func buildHeldAccepted(request runspec.SealedRequest, spec runspec.Spec, plan js
 	if !identity.Valid() {
 		return nil, false
 	}
-	if runspec.VerifyRequest(request) != nil || runspec.CheckMaskingSeal(spec) != nil {
+	if runspec.VerifyRequest(request) != nil || runspec.VerifySpec(spec) != nil {
 		return nil, false
 	}
 	computedPlanHash, err := runspec.CanonicalHash(plan)
@@ -241,7 +240,6 @@ func buildHeldAccepted(request runspec.SealedRequest, spec runspec.Spec, plan js
 		request:  *reqCopy,
 		spec:     specCopy,
 		plan:     planCopy,
-		verified: verified,
 	}, true
 }
 
@@ -307,7 +305,6 @@ func (c *LocalHostClient) acceptNodeSnapshot(snapshot *runstate.RunSnapshot, hel
 		}
 		snapshot.Run.Spec = deepCopy(c.accepted.spec)
 		snapshot.Run.Plan = append(json.RawMessage(nil), c.accepted.plan...)
-		c.accepted.verified = true
 		c.verifiedRequest = deepCopy(&c.accepted.request.Request)
 		c.verifiedSecrets = slices.Clone(c.accepted.spec.Resolved.SecretNames)
 		return nil
@@ -326,7 +323,6 @@ func (c *LocalHostClient) acceptNodeSnapshot(snapshot *runstate.RunSnapshot, hel
 		if err != nil || string(planHash) != c.accepted.identity.PlanHash {
 			return errors.New("controller returned accepted documents that differ from what this host holds")
 		}
-		c.accepted.verified = true
 		c.verifiedRequest = deepCopy(&c.accepted.request.Request)
 		c.verifiedSecrets = slices.Clone(c.accepted.spec.Resolved.SecretNames)
 		return nil
@@ -335,7 +331,7 @@ func (c *LocalHostClient) acceptNodeSnapshot(snapshot *runstate.RunSnapshot, hel
 		c.verifiedRequest = deepCopy(&snapshot.Run.Request.Request)
 		c.verifiedSecrets = slices.Clone(snapshot.Run.Spec.Resolved.SecretNames)
 		if held.acceptedGeneration > 0 {
-			if built, ok := buildHeldAccepted(snapshot.Run.Request, *snapshot.Run.Spec, snapshot.Run.Plan, runspec.Hash(snapshot.Run.PlanHash), held.acceptedGeneration, true); ok {
+			if built, ok := buildHeldAccepted(snapshot.Run.Request, *snapshot.Run.Spec, snapshot.Run.Plan, runspec.Hash(snapshot.Run.PlanHash), held.acceptedGeneration); ok {
 				c.accepted = built
 			}
 		}
