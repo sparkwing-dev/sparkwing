@@ -60,7 +60,8 @@ func TestAuthorityFreeWritesReachNoAuthorityTable(t *testing.T) {
 	}
 }
 
-// safety: on PostgreSQL every function counts as a routine on no table, since any statement may call one.
+// safety: an allowlisted name must be a base table, not a view; a rewrite rule counts as a routine on its table, and
+// every function or procedure as a routine on no table, since any statement may call one.
 func authoritySchema(t *testing.T, st *store.Store) (tables []string, references []schemaReference, routines []schemaRoutine) {
 	t.Helper()
 	ctx := t.Context()
@@ -82,7 +83,7 @@ func authoritySchema(t *testing.T, st *store.Store) (tables []string, references
 		}
 	}
 	if st.Dialect() == store.DialectPostgres {
-		query(`SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema()`, func(r *sql.Rows) error {
+		query(`SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema() AND table_type='BASE TABLE'`, func(r *sql.Rows) error {
 			var name string
 			err := r.Scan(&name)
 			tables = append(tables, name)
@@ -102,7 +103,14 @@ func authoritySchema(t *testing.T, st *store.Store) (tables []string, references
 			routines = append(routines, routine)
 			return err
 		})
-		query(`SELECT pg_get_functiondef(oid) FROM pg_proc WHERE pronamespace=current_schema()::regnamespace AND prokind='f'`, func(r *sql.Rows) error {
+		query(`SELECT c.relname, pg_get_ruledef(r.oid) FROM pg_rewrite r JOIN pg_class c ON c.oid=r.ev_class
+ WHERE c.relnamespace=current_schema()::regnamespace AND r.rulename<>'_RETURN'`, func(r *sql.Rows) error {
+			var routine schemaRoutine
+			err := r.Scan(&routine.table, &routine.body)
+			routines = append(routines, routine)
+			return err
+		})
+		query(`SELECT pg_get_functiondef(oid) FROM pg_proc WHERE pronamespace=current_schema()::regnamespace AND prokind IN ('f','p')`, func(r *sql.Rows) error {
 			var routine schemaRoutine
 			err := r.Scan(&routine.body)
 			routines = append(routines, routine)
