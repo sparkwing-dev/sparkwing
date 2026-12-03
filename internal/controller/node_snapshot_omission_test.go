@@ -342,8 +342,8 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 		if got := fullRec.Header().Get(localhostwire.AcceptedOmittedHeader); got != "" {
 			t.Fatalf("unexpected %s on unhinted read: %q", localhostwire.AcceptedOmittedHeader, got)
 		}
-		if got := fullRec.Header().Get(localhostwire.AcceptedGenerationHeader); got != strconv.FormatInt(f.acceptedGen, 10) {
-			t.Fatalf("%s = %q, want %d", localhostwire.AcceptedGenerationHeader, got, f.acceptedGen)
+		if got := fullRec.Header().Get(localhostwire.AcceptedGenerationHeader); got != "" {
+			t.Fatalf("unhinted snapshot read unexpectedly emitted %s = %q", localhostwire.AcceptedGenerationHeader, got)
 		}
 		fullSnap := decodeNodeSnapshot(t, fullRec)
 		if fullSnap.Run.Spec == nil || len(fullSnap.Run.Plan) == 0 {
@@ -839,9 +839,11 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 			if _, err := teststore.SQL(t, f.store).ExecContext(t.Context(), query, []byte(`{bad-json`)); err != nil {
 				t.Fatal(err)
 			}
-			rec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
-			if rec.Code == http.StatusOK || rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" || rec.Header().Get(localhostwire.AcceptedGenerationHeader) != "" {
-				t.Fatalf("malformed spec_json unexpectedly succeeded: status=%d headers=%+v", rec.Code, rec.Header())
+			for _, h := range []http.Handler{f.server.Handler(), f.serverOff.Handler()} {
+				rec := doNodeSnapshotHTTP(t, h, f.nodeBearer, "run", "job-a", f.identity)
+				if rec.Code == http.StatusOK || rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" || rec.Header().Get(localhostwire.AcceptedGenerationHeader) != "" {
+					t.Fatalf("malformed spec_json unexpectedly succeeded: status=%d headers=%+v", rec.Code, rec.Header())
+				}
 			}
 		})
 

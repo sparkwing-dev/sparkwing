@@ -239,6 +239,10 @@ func startupExpansionLive(b capability.Binding, state capability.BindingState, n
 	return expansion.Lease.Kind == capability.UnitEval || expansion.Lease.Kind == capability.UnitTrigger
 }
 
+// safety: nil in production; unit tests hook it to prove omission-only eligibility is skipped
+// when omission is disabled or no usable held stamp matches the stored stamp columns.
+var onNodeStartupOmissionCheck func()
+
 func readNodeStartupRunTx(ctx context.Context, tx *storeTx, team Team, id string, held *AcceptedDocumentsIdentity, mayOmit bool) (RunRow, *AcceptedDocumentsIdentity, int64, error) {
 	v := RunRow{Team: team, Execution: runstate.Execution{ID: id}}
 	var request, spec, plan, lineage, actor []byte
@@ -293,22 +297,23 @@ func readNodeStartupRunTx(ctx context.Context, tx *storeTx, team Team, id string
 	v.CreatedAt = time.Unix(0, created).UTC()
 	v.CancelRequestedAt, v.StartedAt, v.FinishedAt = stateTime(cancel), stateTime(start), stateTime(finish)
 
-	// safety: omit accepted documents only after strictly validating the exact raw bytes
-	// and seals bound to the matched stamp; otherwise return the full validated snapshot.
-	eligible := mayOmit && sealedAt.Valid && acceptedGen > 0 && !cancel.Valid && !finish.Valid &&
-		retryOf == v.Lineage.RetryOf &&
-		requestEligibleForOmission(team, id, retryOf, request, v.Request, requestHash) &&
-		specAndPlanEligibleForOmission(team, v.Request.RunID, spec, plan, v.Spec, requestHash, specHash, v.PlanHash)
+	// safety: skip omission-only eligibility unless a usable held stamp matches the stored
+	// stamp columns; then strictly validate the exact raw bytes and seals before omitting.
+	stampMatches := held != nil && held.Valid() &&
+		requestHash == held.RequestHash &&
+		specHash == held.SpecHash &&
+		v.PlanHash == held.PlanHash &&
+		acceptedGen == held.Generation
 
 	var omitted *AcceptedDocumentsIdentity
 	var advertisedGen int64
-	if eligible {
-		advertisedGen = acceptedGen
-		if held != nil &&
-			requestHash == held.RequestHash &&
-			specHash == held.SpecHash &&
-			v.PlanHash == held.PlanHash &&
-			acceptedGen == held.Generation {
+	if mayOmit && stampMatches && sealedAt.Valid && acceptedGen > 0 && !cancel.Valid && !finish.Valid &&
+		retryOf == v.Lineage.RetryOf {
+		if onNodeStartupOmissionCheck != nil {
+			onNodeStartupOmissionCheck()
+		}
+		if requestEligibleForOmission(team, id, retryOf, request, v.Request, requestHash) &&
+			specAndPlanEligibleForOmission(team, v.Request.RunID, spec, plan, v.Spec, requestHash, specHash, v.PlanHash) {
 			v.Spec = nil
 			v.Plan = nil
 			idCopy := AcceptedDocumentsIdentity{
@@ -318,6 +323,7 @@ func readNodeStartupRunTx(ctx context.Context, tx *storeTx, team Team, id string
 				Generation:  acceptedGen,
 			}
 			omitted = &idCopy
+			advertisedGen = acceptedGen
 		}
 	}
 
