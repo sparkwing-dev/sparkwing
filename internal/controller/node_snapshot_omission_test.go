@@ -987,6 +987,16 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 			f := newNodeOmissionFixtureOn(t, open)
 			engineSQL(t, f.store, `UPDATE nodes SET generation=generation+1 WHERE team='a' AND run_id='run' AND node_id='job-a'`)
 			assertRefusedIdentically(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
+			held := &store.AcceptedDocumentsIdentity{
+				RequestHash: string(f.nodeClaim.Request.Hash),
+				SpecHash:    string(f.nodeClaim.Accepted.Spec.Hash),
+				PlanHash:    string(f.nodeClaim.Accepted.PlanHash),
+				Generation:  f.acceptedGen,
+			}
+			authRef := capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: f.nodePrefix}
+			if _, err := f.tenant.ReadNodeStartup(t.Context(), authRef, runspec.NodeRef{RunID: "run", NodeID: "job-a"}, held); err == nil {
+				t.Fatal("direct ReadNodeStartup unexpectedly authorized stale generation")
+			}
 		})
 
 		t.Run("stale holder refused identically", func(t *testing.T) {
