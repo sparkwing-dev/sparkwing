@@ -5264,12 +5264,6 @@ components:
                 $ref: '#/components/schemas/internal.blob.RecordKey'
               type: object
             - type: "null"
-        mask_registrations:
-          anyOf:
-            - items:
-                $ref: '#/components/schemas/internal.runspec.SecretRegistration'
-              type: array
-            - type: "null"
         recovery_source:
           anyOf:
             - $ref: '#/components/schemas/internal.runstate.NodeRow'
@@ -5309,12 +5303,6 @@ components:
         StoreNow:
           format: date-time
           type: string
-        mask_registrations:
-          anyOf:
-            - items:
-                $ref: '#/components/schemas/internal.runspec.SecretRegistration'
-              type: array
-            - type: "null"
       required:
         - Run
         - Nodes
@@ -6909,12 +6897,6 @@ components:
         StoreNow:
           format: date-time
           type: string
-        mask_registrations:
-          anyOf:
-            - items:
-                $ref: '#/components/schemas/internal.runspec.SecretRegistration'
-              type: array
-            - type: "null"
         publication_records:
           anyOf:
             - items:
@@ -7290,12 +7272,6 @@ components:
         StoreNow:
           format: date-time
           type: string
-        mask_registrations:
-          anyOf:
-            - items:
-                $ref: '#/components/schemas/internal.runspec.SecretRegistration'
-              type: array
-            - type: "null"
       required:
         - Run
         - Nodes
@@ -8968,7 +8944,7 @@ paths:
           description: Successful response.
           headers:
             X-Sparkwing-Accepted-Generation:
-              description: Positive plan acceptance generation for an eligible direct node award.
+              description: Positive plan acceptance generation for an eligible direct node award, seeding X-Sparkwing-Accepted-Held on subsequent node snapshot reads.
               schema:
                 minimum: 1
                 type: integer
@@ -12072,7 +12048,7 @@ paths:
           description: Successful response.
           headers:
             X-Sparkwing-Accepted-Generation:
-              description: Positive plan acceptance generation for an eligible direct node award.
+              description: Positive plan acceptance generation for an eligible direct node award, seeding X-Sparkwing-Accepted-Held on subsequent node snapshot reads.
               schema:
                 minimum: 1
                 type: integer
@@ -13598,7 +13574,7 @@ paths:
           description: Successful response.
           headers:
             X-Sparkwing-Accepted-Generation:
-              description: Positive plan acceptance generation for an eligible direct node award.
+              description: Positive plan acceptance generation for an eligible direct node award, seeding X-Sparkwing-Accepted-Held on subsequent node snapshot reads.
               schema:
                 minimum: 1
                 type: integer
@@ -15264,7 +15240,7 @@ paths:
           required: true
           schema:
             type: string
-        - description: Accepted request, spec and plan seals plus acceptance generation the node host already holds. When they match an eligible run's stored acceptance, the answer leaves Run.Spec and Run.Plan null and echoes the exact identity in X-Sparkwing-Accepted-Omitted.
+        - description: Accepted request, spec and plan seals plus acceptance generation the node host already holds from direct node claim or claim-exchange seeding (X-Sparkwing-Accepted-Generation). When they match an eligible run's stored acceptance, the answer leaves Run.Spec and Run.Plan null and echoes the exact identity in X-Sparkwing-Accepted-Omitted.
           in: header
           name: X-Sparkwing-Accepted-Held
           schema:
@@ -15277,11 +15253,6 @@ paths:
                 $ref: '#/components/schemas/internal.localhostwire.LocalNodeSnapshot'
           description: Successful response.
           headers:
-            X-Sparkwing-Accepted-Generation:
-              description: Positive plan acceptance generation for an eligible run when the answer carries full documents.
-              schema:
-                minimum: 1
-                type: integer
             X-Sparkwing-Accepted-Omitted:
               description: Accepted identity left out of Run.Spec and Run.Plan because the node host named it as held; absent when the answer carries full documents.
               schema:

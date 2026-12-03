@@ -5,7 +5,6 @@ import (
 	"errors"
 	"math"
 	"net/http"
-	"strconv"
 	"time"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
@@ -72,8 +71,6 @@ func (s *Server) localNodeSnapshot(w http.ResponseWriter, r *http.Request, a cap
 			Generation:  startup.Omitted.Generation,
 		}
 		w.Header().Set(localhostwire.AcceptedOmittedHeader, omitted.Format())
-	} else if !s.nodeSnapshotOmissionDisabled && startup.AcceptedGeneration > 0 {
-		w.Header().Set(localhostwire.AcceptedGenerationHeader, strconv.FormatInt(startup.AcceptedGeneration, 10))
 	}
 	writeJSON(w, http.StatusOK, localhostwire.LocalNodeSnapshot{
 		RunSnapshot:     startup.Snapshot.ExecutionSnapshot(),

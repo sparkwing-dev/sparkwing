@@ -50,7 +50,8 @@ const AcceptedHeldHeader = "X-Sparkwing-Accepted-Held"
 const AcceptedOmittedHeader = "X-Sparkwing-Accepted-Omitted"
 
 // AcceptedGenerationHeader carries the positive plan acceptance generation of a
-// verified, non-protected run on direct awards and full node snapshot reads.
+// verified, non-protected run on direct node claim and claim-exchange responses
+// so node hosts can seed AcceptedHeldHeader on subsequent node snapshot reads.
 const AcceptedGenerationHeader = "X-Sparkwing-Accepted-Generation"
 
 // AcceptedIdentity names the immutable seals and acceptance generation stored

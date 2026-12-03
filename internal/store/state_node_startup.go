@@ -31,16 +31,15 @@ func (id AcceptedDocumentsIdentity) Valid() bool {
 }
 
 // NodeStartupSnapshot carries one authorized, single-snapshot read of a job's
-// live startup facts, its declared recovery and artifact selectors, and its
-// generator ancestry. When Omitted is non-nil, Snapshot.Run.Spec and
-// Snapshot.Run.Plan were intentionally omitted because the stored identity
-// matched the caller's held hint.
+// live startup facts, its declared recovery and artifact selectors, its
+// generator ancestor nodes, and the run's accepted expansions. When Omitted is
+// non-nil, Snapshot.Run.Spec and Snapshot.Run.Plan were intentionally omitted
+// because the stored identity matched the caller's held hint.
 type NodeStartupSnapshot struct {
-	Snapshot           RunSnapshot
-	ArtifactSources    map[string]blob.RecordKey
-	RecoverySource     *runstate.NodeRow
-	Omitted            *AcceptedDocumentsIdentity
-	AcceptedGeneration int64
+	Snapshot        RunSnapshot
+	ArtifactSources map[string]blob.RecordKey
+	RecoverySource  *runstate.NodeRow
+	Omitted         *AcceptedDocumentsIdentity
 }
 
 // ReadNodeStartup authorizes the caller and reads the target job's live facts
@@ -82,7 +81,7 @@ func (t *Tenant) ReadNodeStartup(ctx context.Context, authority capability.Autho
 		wantHeld = held
 	}
 
-	run, omitted, acceptedGen, err := readNodeStartupRunTx(ctx, tx, t.team, string(ref.RunID), wantHeld, mayOmit)
+	run, omitted, err := readNodeStartupRunTx(ctx, tx, t.team, string(ref.RunID), wantHeld, mayOmit)
 	if err != nil {
 		return NodeStartupSnapshot{}, err
 	}
@@ -100,28 +99,28 @@ func (t *Tenant) ReadNodeStartup(ctx context.Context, authority capability.Autho
 	if err != nil {
 		return NodeStartupSnapshot{}, err
 	}
-	ancestors, ancestryExpansions, maskRegistrations := projectNodeExpansions(allExpansions, string(ref.NodeID))
+	// safety: preserve the legacy run-wide Expansions slice so pre-change runners register
+	// non-ancestor expansion masks without needing a new wire field.
+	ancestors := expansionAncestors(allExpansions, string(ref.NodeID))
 	nodes, err := readNodeAndAncestorsTx(ctx, tx, t.team, ref, node, ancestors)
 	if err != nil {
 		return NodeStartupSnapshot{}, err
 	}
-	run.expansions = ancestryExpansions
+	run.expansions = allExpansions
 
 	if err := tx.Commit(); err != nil { //nolint:contextcheck // Commit uses the context captured by beginTx.
 		return NodeStartupSnapshot{}, err
 	}
 	return NodeStartupSnapshot{
 		Snapshot: RunSnapshot{
-			Run:               run,
-			Nodes:             nodes,
-			Expansions:        ancestryExpansions,
-			MaskRegistrations: maskRegistrations,
-			StoreNow:          now,
+			Run:        run,
+			Nodes:      nodes,
+			Expansions: allExpansions,
+			StoreNow:   now,
 		},
-		ArtifactSources:    sources,
-		RecoverySource:     recovery,
-		Omitted:            omitted,
-		AcceptedGeneration: acceptedGen,
+		ArtifactSources: sources,
+		RecoverySource:  recovery,
+		Omitted:         omitted,
 	}, nil
 }
 
@@ -243,7 +242,7 @@ func startupExpansionLive(b capability.Binding, state capability.BindingState, n
 // when omission is disabled or no usable held stamp matches the stored stamp columns.
 var onNodeStartupOmissionCheck func()
 
-func readNodeStartupRunTx(ctx context.Context, tx *storeTx, team Team, id string, held *AcceptedDocumentsIdentity, mayOmit bool) (RunRow, *AcceptedDocumentsIdentity, int64, error) {
+func readNodeStartupRunTx(ctx context.Context, tx *storeTx, team Team, id string, held *AcceptedDocumentsIdentity, mayOmit bool) (RunRow, *AcceptedDocumentsIdentity, error) {
 	v := RunRow{Team: team, Execution: runstate.Execution{ID: id}}
 	var request, spec, plan, lineage, actor []byte
 	var requestHash, specHash, retryOf string
@@ -262,25 +261,25 @@ func readNodeStartupRunTx(ctx context.Context, tx *storeTx, team Team, id string
 		&controller, &spec, &plan,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
-		return v, nil, 0, notFound("run", id)
+		return v, nil, notFound("run", id)
 	}
 	if err != nil {
-		return v, nil, 0, err
+		return v, nil, err
 	}
 	if len(request) > 0 {
 		if err := decodeRunRequest(tx.store, team, id, request, &v.Request); err != nil {
-			return v, nil, 0, persistedRunError(err)
+			return v, nil, persistedRunError(err)
 		}
 	}
 	if len(spec) > 0 && string(spec) != "null" {
 		v.Spec = new(runspec.Spec)
 		if err := decodeRunSpec(tx.store, team, id, spec, v.Spec); err != nil {
-			return v, nil, 0, persistedRunError(err)
+			return v, nil, persistedRunError(err)
 		}
 	}
 	v.Plan, err = decodeArgumentBody(tx.store, team, id, planArgumentsScope, plan)
 	if err != nil {
-		return v, nil, 0, err
+		return v, nil, err
 	}
 	for _, item := range []struct {
 		raw []byte
@@ -288,7 +287,7 @@ func readNodeStartupRunTx(ctx context.Context, tx *storeTx, team Team, id string
 	}{{lineage, &execution}, {actor, &v.StateActor}} {
 		if len(item.raw) > 0 {
 			if err := json.Unmarshal(item.raw, item.dst); err != nil {
-				return v, nil, 0, persistedRunError(err)
+				return v, nil, persistedRunError(err)
 			}
 		}
 	}
@@ -306,7 +305,6 @@ func readNodeStartupRunTx(ctx context.Context, tx *storeTx, team Team, id string
 		acceptedGen == held.Generation
 
 	var omitted *AcceptedDocumentsIdentity
-	var advertisedGen int64
 	if mayOmit && stampMatches && sealedAt.Valid && acceptedGen > 0 && !cancel.Valid && !finish.Valid &&
 		retryOf == v.Lineage.RetryOf {
 		if onNodeStartupOmissionCheck != nil {
@@ -323,7 +321,6 @@ func readNodeStartupRunTx(ctx context.Context, tx *storeTx, team Team, id string
 				Generation:  acceptedGen,
 			}
 			omitted = &idCopy
-			advertisedGen = acceptedGen
 		}
 	}
 
@@ -337,11 +334,11 @@ func readNodeStartupRunTx(ctx context.Context, tx *storeTx, team Team, id string
 			if err == nil {
 				v.Owner = &owner
 			} else if !errors.Is(err, sql.ErrNoRows) {
-				return v, nil, 0, err
+				return v, nil, err
 			}
 		}
 	}
-	return v, omitted, advertisedGen, nil
+	return v, omitted, nil
 }
 
 func requestEligibleForOmission(team Team, runID, retryOf string, raw []byte, request runspec.SealedRequest, requestHash string) bool {
@@ -483,9 +480,9 @@ func readNodeArtifactSourcesTx(ctx context.Context, tx *storeTx, team Team, ref 
 	return sources, rows.Err()
 }
 
-func projectNodeExpansions(expansions []runstate.AcceptedExpansionRow, nodeID string) (map[string]bool, []runstate.AcceptedExpansionRow, []runspec.SecretRegistration) {
+func expansionAncestors(expansions []runstate.AcceptedExpansionRow, nodeID string) map[string]bool {
 	if len(expansions) == 0 {
-		return nil, nil, nil
+		return nil
 	}
 	parents := make(map[string]string, len(expansions))
 	for _, expansion := range expansions {
@@ -501,24 +498,10 @@ func projectNodeExpansions(expansions []runstate.AcceptedExpansionRow, nodeID st
 	for parent, ok := parents[nodeID]; ok && !ancestors[parent]; parent, ok = parents[parent] {
 		ancestors[parent] = true
 	}
-	var filtered []runstate.AcceptedExpansionRow
-	var masks []runspec.SecretRegistration
-	for _, expansion := range expansions {
-		if ancestors[string(expansion.Source.NodeID)] {
-			filtered = append(filtered, expansion)
-			continue
-		}
-		if len(expansion.Registration.Values) > 0 {
-			masks = append(masks, runspec.SecretRegistration{
-				Version: expansion.Registration.Version,
-				Values:  slices.Clone(expansion.Registration.Values),
-			})
-		}
-	}
 	if len(ancestors) == 0 {
-		ancestors = nil
+		return nil
 	}
-	return ancestors, filtered, masks
+	return ancestors
 }
 
 func readNodeAndAncestorsTx(ctx context.Context, tx *storeTx, team Team, ref runspec.NodeRef, node runstate.NodeRow, ancestors map[string]bool) (_ []runstate.NodeRow, err error) {

@@ -146,16 +146,15 @@ func wireOperations() map[string]wireOperation {
 	}
 	result["GET /api/v1/runs/{run}/local-host/snapshot"] = snapshot
 	nodeSnapshot := operation("Read awarded job state and declared artifact and recovery selectors", nil, localhostwire.LocalNodeSnapshot{},
-		schema{"in": "header", "name": localhostwire.AcceptedHeldHeader, "schema": schema{"type": "string"}, "description": "Accepted request, spec and plan seals plus acceptance generation the node host already holds. When they match an eligible run's stored acceptance, the answer leaves Run.Spec and Run.Plan null and echoes the exact identity in " + localhostwire.AcceptedOmittedHeader + "."})
+		schema{"in": "header", "name": localhostwire.AcceptedHeldHeader, "schema": schema{"type": "string"}, "description": "Accepted request, spec and plan seals plus acceptance generation the node host already holds from direct node claim or claim-exchange seeding (" + localhostwire.AcceptedGenerationHeader + "). When they match an eligible run's stored acceptance, the answer leaves Run.Spec and Run.Plan null and echoes the exact identity in " + localhostwire.AcceptedOmittedHeader + "."})
 	nodeSnapshot.headers = schema{
-		localhostwire.AcceptedOmittedHeader:    schema{"description": "Accepted identity left out of Run.Spec and Run.Plan because the node host named it as held; absent when the answer carries full documents.", "schema": schema{"type": "string"}},
-		localhostwire.AcceptedGenerationHeader: schema{"description": "Positive plan acceptance generation for an eligible run when the answer carries full documents.", "schema": schema{"type": "integer", "minimum": 1}},
+		localhostwire.AcceptedOmittedHeader: schema{"description": "Accepted identity left out of Run.Spec and Run.Plan because the node host named it as held; absent when the answer carries full documents.", "schema": schema{"type": "string"}},
 	}
 	result["GET /api/v1/runs/{run}/local-host/nodes/{job}/snapshot"] = nodeSnapshot
 
 	exchangeOp := result["POST /api/v1/claims/exchange"]
 	exchangeOp.headers = schema{
-		localhostwire.AcceptedGenerationHeader: schema{"description": "Positive plan acceptance generation for an eligible direct node award.", "schema": schema{"type": "integer", "minimum": 1}},
+		localhostwire.AcceptedGenerationHeader: schema{"description": "Positive plan acceptance generation for an eligible direct node award, seeding " + localhostwire.AcceptedHeldHeader + " on subsequent node snapshot reads.", "schema": schema{"type": "integer", "minimum": 1}},
 	}
 	result["POST /api/v1/claims/exchange"] = exchangeOp
 
@@ -170,7 +169,7 @@ func wireOperations() map[string]wireOperation {
 		op := operation("Claim work without automatic replay", wire.ClaimRequest{}, wire.ClaimResponse{})
 		if path == "/api/v1/runners/claim" || path == "/api/v1/runs/{run}/jobs/{job}/claim" {
 			op.headers = schema{
-				localhostwire.AcceptedGenerationHeader: schema{"description": "Positive plan acceptance generation for an eligible direct node award.", "schema": schema{"type": "integer", "minimum": 1}},
+				localhostwire.AcceptedGenerationHeader: schema{"description": "Positive plan acceptance generation for an eligible direct node award, seeding " + localhostwire.AcceptedHeldHeader + " on subsequent node snapshot reads.", "schema": schema{"type": "integer", "minimum": 1}},
 			}
 		}
 		result["POST "+path] = op

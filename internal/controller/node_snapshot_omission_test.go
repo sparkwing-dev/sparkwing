@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
@@ -530,7 +531,7 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 		}
 	})
 
-	t.Run("expansion ancestry filtering excludes unrelated expansions", func(t *testing.T) {
+	t.Run("startup snapshot preserves legacy expansions while scoping nodes to target and ancestors", func(t *testing.T) {
 		f := newNodeOmissionFixtureOn(t, open)
 		reg := runspec.SecretRegistration{Version: 1}
 		regBytes, err := json.Marshal(reg)
@@ -563,8 +564,20 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 			t.Fatalf("ancestry read failed: status=%d omitted=%q", omittedRec.Code, omittedRec.Header().Get(localhostwire.AcceptedOmittedHeader))
 		}
 		snap := decodeNodeSnapshot(t, omittedRec)
-		if len(snap.Expansions) != 1 || snap.Expansions[0].Source.NodeID != "gen-parent" {
-			t.Fatalf("expected only ancestry expansion from gen-parent, got %+v", snap.Expansions)
+		if len(snap.Expansions) != 2 {
+			t.Fatalf("expected legacy run-wide expansions (2), got %+v", snap.Expansions)
+		}
+		foundAncExp, foundUnrelExp := false, false
+		for _, exp := range snap.Expansions {
+			if exp.Source.NodeID == "gen-parent" {
+				foundAncExp = true
+			}
+			if exp.Source.NodeID == "job-b" {
+				foundUnrelExp = true
+			}
+		}
+		if !foundAncExp || !foundUnrelExp {
+			t.Fatalf("missing expected expansions in legacy shape: %+v", snap.Expansions)
 		}
 		foundParent := false
 		for _, n := range snap.Nodes {
@@ -580,15 +593,30 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 		}
 	})
 
-	t.Run("non-ancestor expansion masking registrations redact hosted output with omission on and off", func(t *testing.T) {
+	t.Run("old and new runners mask non-ancestor expansion secret values with omission on and off", func(t *testing.T) {
 		const nonAncestorSecret = "non-ancestor-secret-value-42"
+		type legacyRunSnapshot struct {
+			Run        runstate.RunRow                 `json:"Run"`
+			Nodes      []runstate.NodeRow              `json:"Nodes"`
+			Expansions []runstate.AcceptedExpansionRow `json:"Expansions"`
+			StoreNow   time.Time                       `json:"StoreNow"`
+		}
+		type legacyLocalNodeSnapshot struct {
+			legacyRunSnapshot
+			ArtifactSources map[string]blob.RecordKey `json:"artifact_sources,omitempty"`
+			RecoverySource  *runstate.NodeRow         `json:"recovery_source,omitempty"`
+		}
 		for _, tc := range []struct {
-			name   string
-			omitOn bool
-			seed   bool
+			name        string
+			omitOn      bool
+			seed        bool
+			legacyWire  bool
+			wantOmitted bool
 		}{
-			{name: "omission_on", omitOn: true, seed: true},
-			{name: "omission_off", omitOn: false, seed: false},
+			{name: "old_runner_full_no_offer_omission_on", omitOn: true, seed: false, legacyWire: true, wantOmitted: false},
+			{name: "old_runner_full_no_offer_omission_off", omitOn: false, seed: false, legacyWire: true, wantOmitted: false},
+			{name: "new_runner_omission_on_held", omitOn: true, seed: true, legacyWire: false, wantOmitted: true},
+			{name: "new_runner_omission_off", omitOn: false, seed: false, legacyWire: false, wantOmitted: false},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				f := newNodeOmissionFixtureOn(t, open)
@@ -604,7 +632,7 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				unrelBody := []byte(`{"jobs":[{"id":"job-z-hidden","steps":[{"id":"s"}]}]}`)
+				unrelBody := []byte(`{"jobs":[{"id":"job-z-non-ancestor","steps":[{"id":"s"}]}]}`)
 				unrelHash, err := runspec.CanonicalHash(struct {
 					Body         json.RawMessage
 					Registration runspec.SecretRegistration
@@ -620,17 +648,41 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 					handler = f.serverOff.Handler()
 				}
 				omittedCount := 0
-				rawBodies := []string{}
+				snapshotReads := 0
 				transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					if tc.legacyWire && strings.HasSuffix(r.URL.Path, "/snapshot") && r.Header.Get(localhostwire.AcceptedHeldHeader) != "" {
+						t.Errorf("old runner unexpectedly sent %s", localhostwire.AcceptedHeldHeader)
+					}
 					rec := httptest.NewRecorder()
 					handler.ServeHTTP(rec, r)
+					resp := rec.Result()
 					if strings.HasSuffix(r.URL.Path, "/snapshot") {
-						if rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" {
+						snapshotReads++
+						if resp.Header.Get(localhostwire.AcceptedGenerationHeader) != "" {
+							t.Errorf("snapshot unexpectedly emitted %s=%q", localhostwire.AcceptedGenerationHeader, resp.Header.Get(localhostwire.AcceptedGenerationHeader))
+						}
+						if resp.Header.Get(localhostwire.AcceptedOmittedHeader) != "" {
 							omittedCount++
 						}
-						rawBodies = append(rawBodies, rec.Body.String())
+						if tc.legacyWire && resp.StatusCode == http.StatusOK {
+							raw, err := io.ReadAll(resp.Body)
+							_ = resp.Body.Close()
+							if err != nil {
+								return nil, err
+							}
+							var decoded legacyLocalNodeSnapshot
+							if err := json.Unmarshal(raw, &decoded); err != nil {
+								return nil, err
+							}
+							reencoded, err := json.Marshal(decoded)
+							if err != nil {
+								return nil, err
+							}
+							resp.Body = io.NopCloser(bytes.NewReader(reencoded))
+							resp.ContentLength = int64(len(reencoded))
+						}
 					}
-					return rec.Result(), nil
+					return resp, nil
 				})
 				hostClient, err := client.NewNodeHostClient(client.EngineOptions{
 					URL:    "http://local",
@@ -705,19 +757,14 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 				if maskedOutput == "" || maskedOutput == rawOutput || strings.Contains(maskedOutput, nonAncestorSecret) {
 					t.Fatalf("hosted output leaked non-ancestor expansion secret: %q", maskedOutput)
 				}
-				if tc.omitOn && omittedCount == 0 {
-					t.Fatal("expected omitted snapshot reads when omission is enabled")
+				if tc.wantOmitted && omittedCount == 0 {
+					t.Fatal("expected omitted snapshot reads when omission is enabled and held")
 				}
-				if !tc.omitOn && omittedCount != 0 {
-					t.Fatalf("expected zero omitted snapshot reads when omission is disabled, got %d", omittedCount)
+				if !tc.wantOmitted && omittedCount != 0 {
+					t.Fatalf("expected zero omitted snapshot reads, got %d", omittedCount)
 				}
-				if len(rawBodies) == 0 {
+				if snapshotReads == 0 {
 					t.Fatal("expected snapshot responses to be observed")
-				}
-				for _, body := range rawBodies {
-					if strings.Contains(body, "job-z-hidden") {
-						t.Fatalf("unrelated non-ancestor expansion body leaked into job-a snapshot: %s", body)
-					}
 				}
 			})
 		}

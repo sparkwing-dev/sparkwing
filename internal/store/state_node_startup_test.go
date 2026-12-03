@@ -180,11 +180,11 @@ func TestReadNodeStartupSkipsOmissionEligibilityWithoutUsableHeldStamp(t *testin
 	if err != nil {
 		t.Fatalf("unhinted ReadNodeStartup: %v", err)
 	}
-	if checks != 0 || res.Omitted != nil || res.AcceptedGeneration != 0 || res.Snapshot.Run.Spec == nil || len(res.Snapshot.Run.Plan) == 0 {
-		t.Fatalf("unhinted read did not skip omission cleanly: checks=%d omitted=%v gen=%d spec=%v", checks, res.Omitted, res.AcceptedGeneration, res.Snapshot.Run.Spec != nil)
+	if checks != 0 || res.Omitted != nil || res.Snapshot.Run.Spec == nil || len(res.Snapshot.Run.Plan) == 0 {
+		t.Fatalf("unhinted read did not skip omission cleanly: checks=%d omitted=%v spec=%v", checks, res.Omitted, res.Snapshot.Run.Spec != nil)
 	}
-	if len(res.Snapshot.Expansions) != 0 || len(res.Snapshot.MaskRegistrations) != 1 || !slices.Contains(res.Snapshot.MaskRegistrations[0].Values, "sibling-mask-secret-99") {
-		t.Fatalf("unhinted read lost non-ancestor masking registration: expansions=%+v masks=%+v", res.Snapshot.Expansions, res.Snapshot.MaskRegistrations)
+	if len(res.Snapshot.Expansions) != 1 || res.Snapshot.Expansions[0].Source.NodeID != "sibling" || !slices.Contains(res.Snapshot.Expansions[0].Registration.Values, "sibling-mask-secret-99") {
+		t.Fatalf("unhinted read lost non-ancestor expansion masking registration: expansions=%+v", res.Snapshot.Expansions)
 	}
 
 	for _, tc := range []struct {
@@ -202,8 +202,8 @@ func TestReadNodeStartupSkipsOmissionEligibilityWithoutUsableHeldStamp(t *testin
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
-		if checks != 0 || res.Omitted != nil || res.AcceptedGeneration != 0 || res.Snapshot.Run.Spec == nil || len(res.Snapshot.Run.Plan) == 0 {
-			t.Fatalf("%s unexpectedly ran omission check: checks=%d omitted=%v gen=%d", tc.name, checks, res.Omitted, res.AcceptedGeneration)
+		if checks != 0 || res.Omitted != nil || res.Snapshot.Run.Spec == nil || len(res.Snapshot.Run.Plan) == 0 {
+			t.Fatalf("%s unexpectedly ran omission check: checks=%d omitted=%v", tc.name, checks, res.Omitted)
 		}
 	}
 
@@ -212,7 +212,7 @@ func TestReadNodeStartupSkipsOmissionEligibilityWithoutUsableHeldStamp(t *testin
 	if err != nil {
 		t.Fatalf("owner ReadNodeStartup: %v", err)
 	}
-	if checks != 0 || res.Omitted != nil || res.AcceptedGeneration != 0 || res.Snapshot.Run.Spec == nil {
+	if checks != 0 || res.Omitted != nil || res.Snapshot.Run.Spec == nil {
 		t.Fatalf("owner read unexpectedly ran omission check: checks=%d omitted=%v", checks, res.Omitted)
 	}
 
@@ -221,11 +221,11 @@ func TestReadNodeStartupSkipsOmissionEligibilityWithoutUsableHeldStamp(t *testin
 	if err != nil {
 		t.Fatalf("matching ReadNodeStartup: %v", err)
 	}
-	if checks != 1 || res.Omitted == nil || *res.Omitted != *matchingHeld || res.AcceptedGeneration != 3 || res.Snapshot.Run.Spec != nil || len(res.Snapshot.Run.Plan) != 0 {
-		t.Fatalf("matching read unexpected result: checks=%d omitted=%+v gen=%d spec=%v", checks, res.Omitted, res.AcceptedGeneration, res.Snapshot.Run.Spec != nil)
+	if checks != 1 || res.Omitted == nil || *res.Omitted != *matchingHeld || res.Snapshot.Run.Spec != nil || len(res.Snapshot.Run.Plan) != 0 {
+		t.Fatalf("matching read unexpected result: checks=%d omitted=%+v spec=%v", checks, res.Omitted, res.Snapshot.Run.Spec != nil)
 	}
-	if len(res.Snapshot.MaskRegistrations) != 1 || !slices.Contains(res.Snapshot.MaskRegistrations[0].Values, "sibling-mask-secret-99") {
-		t.Fatalf("matching read lost non-ancestor masking registration: %+v", res.Snapshot.MaskRegistrations)
+	if len(res.Snapshot.Expansions) != 1 || res.Snapshot.Expansions[0].Source.NodeID != "sibling" || !slices.Contains(res.Snapshot.Expansions[0].Registration.Values, "sibling-mask-secret-99") {
+		t.Fatalf("matching read lost non-ancestor expansion masking registration: %+v", res.Snapshot.Expansions)
 	}
 
 	rewriteSchemaExec(t, tenant.s.db, `UPDATE nodes SET cancel_requested_at=? WHERE team='a' AND run_id='run' AND node_id='job'`, now.UnixNano())
