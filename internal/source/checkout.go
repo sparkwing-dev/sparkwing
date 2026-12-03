@@ -166,8 +166,14 @@ func PrepareCheckout(ctx context.Context, spec Spec, options Options) (entry *En
 				}
 			}
 			if entry.DefaultBranch != "" {
-				if _, err := client.run(ctx, selected, "", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/"+entry.DefaultBranch); err != nil {
+				defaultRef := "refs/remotes/origin/" + entry.DefaultBranch
+				if _, err := client.run(ctx, selected, "", "symbolic-ref", "refs/remotes/origin/HEAD", defaultRef); err != nil {
 					return err
+				}
+				if checkoutDepth(policy) == 0 {
+					if err := copyTrackedBaseline(ctx, &local, checkout, selected, defaultRef); err != nil {
+						return err
+					}
 				}
 			}
 
@@ -372,6 +378,23 @@ func initCheckout(ctx context.Context, client *gitClient, checkout, origin, sha 
 		return err
 	}
 	_, err := client.run(ctx, checkout, "", "remote", "add", "origin", origin)
+	return err
+}
+
+func copyTrackedBaseline(ctx context.Context, local *gitClient, original, selected, ref string) error {
+	sha, err := local.run(ctx, original, "", "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	if gitExit(err, 1) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := local.run(ctx, selected, "", "cat-file", "-e", sha+"^{commit}"); err != nil {
+		if _, err := local.run(ctx, selected, "", "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--", original, sha); err != nil {
+			return err
+		}
+	}
+	_, err = local.run(ctx, selected, "", "update-ref", ref, sha)
 	return err
 }
 
