@@ -71,7 +71,7 @@ func newNarrowingFixture(t *testing.T) narrowingFixture {
 	}
 	f.delegate = capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: delegate.Capability.Prefix}
 	f.token, f.tokenExpires = memberToken(t, f, f.session)
-	f.rotation = routeAuthority(t, f.st, ownerRaw, "POST", "/api/v1/tokens/{token}/rotate", capability.Target{Team: string(f.tn.Team()), TokenPrefix: f.machine.ID})
+	f.rotation = routeAuthority(t, f.st, f.sessionRaw, "POST", "/api/v1/tokens/{token}/rotate", capability.Target{Team: string(f.tn.Team()), TokenPrefix: f.machine.ID})
 	f.deletion = storetest.AccountAuthority(t, f.st, f.memberID)
 	for _, ref := range []capability.AuthorityRef{f.delegate, f.token} {
 		if err := f.st.ResolveLockedAuthorityForTest(ctx, ref); err != nil {
