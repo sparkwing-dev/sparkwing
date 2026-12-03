@@ -277,8 +277,14 @@ func TestPostgresNarrowingWaitsForAWriterKeepingItsAuthority(t *testing.T) {
 			if err := <-writer; err != nil {
 				t.Fatalf("writer's resolution after its own write: %v", err)
 			}
-			if second := reads.Load(); second >= first {
-				t.Fatalf("the resolution after the authority-free write read %d credentials, the first %d; want reuse", second, first)
+			// safety: the first resolution walks the chain twice; the second walks once, reading every node but the kept,
+			// requirement-free delegate. Forgetting it would add one read; the token's chain keeps no node.
+			want := first / 2
+			if tc.ref(f) == f.delegate {
+				want--
+			}
+			if second := reads.Load(); second != want {
+				t.Fatalf("the resolution after the authority-free write read %d credentials (first read %d), want %d", second, first, want)
 			}
 			if err := <-b.done; err != nil {
 				t.Fatalf("narrowing after the writer committed: %v", err)
@@ -384,7 +390,7 @@ func TestPostgresCoveredAuthorityIsReusedWhileARevocationWaits(t *testing.T) {
 	t.Cleanup(cancel)
 	target := storetest.NewPostgres(t)
 	st := target.Open(t)
-	root, leaf, revoke := serviceChain(t, st)
+	root, leaf, revoke := serviceChain(t, st, nil)
 	reader, armed, reads := countingReader(t, target.DSN())
 	pids, release, writer := make(chan int, 1), make(chan struct{}), make(chan error, 1)
 	armed.Store(true)
@@ -423,7 +429,7 @@ func TestPostgresResolutionUnderHeldLocksReadsEachCredentialOnce(t *testing.T) {
 	t.Cleanup(cancel)
 	target := storetest.NewPostgres(t)
 	st := target.Open(t)
-	_, leaf, _ := serviceChain(t, st)
+	_, leaf, _ := serviceChain(t, st, nil)
 	reader, armed, reads := countingReader(t, target.DSN())
 	if err := reader.LockThenResolveForTest(ctx, leaf, func() { armed.Store(true) }); err != nil {
 		t.Fatal(err)
@@ -433,22 +439,31 @@ func TestPostgresResolutionUnderHeldLocksReadsEachCredentialOnce(t *testing.T) {
 	}
 }
 
-// A kept chain is still judged against the store clock on every use: moving that clock past the member token's
-// expiry between two checks refuses the second.
+// A reused chain is still judged against the clock on every use: the delegate's check is kept across the write, so
+// its expiry, crossed between the two checks, must refuse the second one. The store clock is injected, because the
+// PostgreSQL database clock cannot be moved past an expiry without waiting.
 func TestPostgresKeptAuthorityExpiresAtTheStoreClock(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	t.Cleanup(cancel)
-	f := newNarrowingFixture(t)
+	target := storetest.NewPostgres(t)
+	st := target.Open(t)
+	expires := time.Now().UTC().Add(time.Hour)
+	_, leaf, _ := serviceChain(t, st, &expires)
+	reader, armed, reads := countingReader(t, target.DSN())
 	now := time.Now().UTC()
-	f.st.SetTestClock(t, func() time.Time { return now })
-	err := f.st.HoldKeptAuthorityForTest(ctx, f.token, `UPDATE nodes SET last_heartbeat=last_heartbeat WHERE team='none'`, func(int) {
-		now = f.tokenExpires
+	reader.SetTestClock(t, func() time.Time { return now })
+	err := reader.HoldKeptAuthorityForTest(ctx, leaf, `UPDATE nodes SET last_heartbeat=last_heartbeat WHERE team='none'`, func(int) {
+		now = expires
+		armed.Store(true)
 	})
+	if n := reads.Load(); n != 0 {
+		t.Fatalf("the check after the write read %d credentials, want the delegate's check reused", n)
+	}
 	requireAuthorityRefused(t, err)
 }
 
 // safety: neither node carries a membership requirement, so its locks cover every fact the chain reads.
-func serviceChain(t *testing.T, st *store.Store) (root, leaf capability.AuthorityRef, revoke func(context.Context, capability.AuthorityRef) error) {
+func serviceChain(t *testing.T, st *store.Store, leafExpires *time.Time) (root, leaf capability.AuthorityRef, revoke func(context.Context, capability.AuthorityRef) error) {
 	t.Helper()
 	ctx := t.Context()
 	operator, err := acceptanceBootstrap(ctx, st)
@@ -464,7 +479,7 @@ func serviceChain(t *testing.T, st *store.Store) (root, leaf capability.Authorit
 		t.Fatal(err)
 	}
 	root = capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: service.Capability.Prefix}
-	delegate, err := st.AsOperator().DelegateCapability(ctx, capability.DelegateSpec{Parent: root, Audience: capability.Controller, Binding: capability.Binding{Kind: capability.BindingNone}, Grants: []capability.Grant{capability.ClaimsLaunch}})
+	delegate, err := st.AsOperator().DelegateCapability(ctx, capability.DelegateSpec{Parent: root, Audience: capability.Controller, Binding: capability.Binding{Kind: capability.BindingNone}, Grants: []capability.Grant{capability.ClaimsLaunch}, ExpiresAt: leafExpires})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -609,7 +624,7 @@ func TestPostgresLockListMatchesTheLocksHeldForAOnceAbsentRow(t *testing.T) {
 			t.Cleanup(cancel)
 			target := storetest.NewPostgres(t)
 			st := target.Open(t)
-			root, _, _ := serviceChain(t, st)
+			root, _, _ := serviceChain(t, st, nil)
 			db := st.DB()
 			var team string
 			if err := db.QueryRowContext(ctx, `SELECT name FROM teams ORDER BY name LIMIT 1`).Scan(&team); err != nil {
