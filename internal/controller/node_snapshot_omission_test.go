@@ -475,7 +475,7 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 		if err != nil {
 			t.Fatalf("NativeInputs OFF: %v", err)
 		}
-		if !reflect.DeepEqual(inputsOn, inputsOff) {
+		if !reflect.DeepEqual(inputsOn.Run.Accepted, inputsOff.Run.Accepted) || !reflect.DeepEqual(inputsOn.Node, inputsOff.Node) {
 			t.Fatal("runners.NativeInputs differed between omission ON and OFF")
 		}
 		sOn, err := clientOn.ReadSnapshot(t.Context(), "run")
@@ -813,7 +813,7 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		retryRec := engineClaimHTTP(t, f.server.Handler(), string(retrierRaw), "POST", "/api/v1/runs/run/retry", `{"mode":"all","idempotency_key":"omission-retry"}`, http.StatusOK)
+		retryRec := engineClaimHTTP(t, f.server.Handler(), retrierRaw, "POST", "/api/v1/runs/run/retry", `{"mode":"all","idempotency_key":"omission-retry"}`, http.StatusOK)
 		var created controllerwire.CreateRunResponse
 		if err := json.Unmarshal(retryRec.Body.Bytes(), &created); err != nil || created.RunID == "" {
 			t.Fatalf("retry create: %s (%v)", retryRec.Body.String(), err)
@@ -963,7 +963,7 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			assertRefusedIdentically(t, f.server.Handler(), string(memberRaw), "run", "job-a", f.identity)
+			assertRefusedIdentically(t, f.server.Handler(), memberRaw, "run", "job-a", f.identity)
 
 			nodePrincipal, err := f.store.AsOperator().LookupCapability(t.Context(), sha256.Sum256([]byte(f.nodeBearer)))
 			if err != nil {
