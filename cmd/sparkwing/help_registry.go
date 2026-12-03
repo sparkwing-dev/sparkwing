@@ -776,6 +776,7 @@ var commandIntros = map[string]string{
 	"sparkwing __runner-account-read":               "Read the dedicated account's runner name, controller and token prefix.",
 	"sparkwing __runner-account-pause":              "Pause the dedicated account's runner, or resume it with --resume.",
 	"sparkwing __tick":                              "Evaluate armed local schedules, starting the local controller when needed.",
+	"sparkwing wingd activate":                      "Authorize staged controller and restore executables for a stopped local home.",
 	"sparkwing wingd runner":                        "Run the local runner instance selected by its supervising controller.",
 	"sparkwing wingd run":                           "Run the local controller in the foreground for the selected state home.",
 	"sparkwing billing balance":                     "Show the team's prepaid Cloud balance in credits and dollars.",
