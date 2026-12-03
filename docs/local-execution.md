@@ -1036,9 +1036,9 @@ the team's latest successful execution pin.
 
 The local SQLite controller reconciles controller-dispatched runs after committed
 writes and when work comes due. The maintenance tick still runs once a second.
-The controller renews quiet, ungrouped reservations about every 30 seconds.
-Grouped runs keep their one-second renewal cadence. Shorter lease deadlines
-and unsettled work can require an earlier pass.
+The controller renews quiet reservations about every 30 seconds. Active
+concurrency holders and waiters keep their one-second renewal cadence.
+Shorter lease deadlines and unsettled work can require an earlier pass.
 
 After a crash, an ungrouped reservation with a one-minute lease normally has
 30 to 60 seconds left. Once it expires, the restarted controller reacquires

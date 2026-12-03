@@ -108,14 +108,6 @@ func settleControllerOwnerTx(ctx context.Context, tx *storeTx, team Team, runID 
 		if err != nil {
 			return err
 		}
-		if pass != nil {
-			for _, node := range snapshot.nodes {
-				if node.Status != runstate.StatusDone && len(node.Execution.Concurrency) > 0 {
-					pass.retryNextTick()
-					break
-				}
-			}
-		}
 		decision := Decide(graph)
 		if pass != nil && (len(decision.Nodes) > 0 || decision.Outcome != "") {
 			pass.decisions = true

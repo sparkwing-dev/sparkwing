@@ -609,6 +609,33 @@ func TestControllerReservationCrashWindow(t *testing.T) {
 	}
 }
 
+func TestControllerQuiescenceRenewsActiveJobGroupEachTick(t *testing.T) {
+	s := newTestStore(t)
+	plan := nodewire.PlanDoc{Jobs: []nodewire.JobSpec{{ID: "job", Concurrency: []nodewire.ConcurrencySpec{
+		{Group: "capacity", Scope: new("global"), Capacity: new(1)},
+	}}}}
+	tenant, run, now := quiescencePlanFixture(t, s, plan)
+	var gate ControllerQuiescence
+	passes := 0
+	tick := func(want int) {
+		t.Helper()
+		*now = now.Add(time.Second)
+		err := gate.Sweep(t.Context(), s, time.Second, func(ctx context.Context) error {
+			passes++
+			_, err := s.AsOperator().ReconcileControllerRuns(ctx, "", 10)
+			return err
+		})
+		if err != nil || passes != want {
+			t.Fatalf("sweeps=%d, want %d: %v", passes, want, err)
+		}
+	}
+	tick(1)
+	tick(1)
+	controllerJobActor(t, tenant, run)
+	tick(2)
+	tick(3)
+}
+
 func TestControllerQuiescenceRenewsAtHalfTheAdmissionHorizon(t *testing.T) {
 	s := newTestStore(t)
 	tenant, run, now := quiescencePlanFixture(t, s, nodewire.PlanDoc{Jobs: []nodewire.JobSpec{{ID: "waiting"}}})
