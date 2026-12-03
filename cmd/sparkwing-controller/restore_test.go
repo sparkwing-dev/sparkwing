@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,10 +17,12 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/controller"
 	"github.com/sparkwing-dev/sparkwing/internal/credentials"
 	"github.com/sparkwing-dev/sparkwing/internal/deployment"
+	"github.com/sparkwing-dev/sparkwing/internal/engine"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
+	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 )
 
 func TestRestoreHelpExplainsSecuritySignOut(t *testing.T) {
@@ -41,6 +44,95 @@ func TestRestoreCommandPreservesCredentialsUnlessSignOutRequested(t *testing.T) 
 	for _, signOut := range []bool{false, true} {
 		t.Run(map[bool]string{false: "normal", true: "sign-out-everyone"}[signOut], func(t *testing.T) {
 			checkRestoreCommand(t, signOut)
+		})
+	}
+}
+
+func TestRestoreCanPrepareManagedStoreAfterControllerStops(t *testing.T) {
+	if home := os.Getenv("SPARKWING_TEST_MANAGED_RESTORE_HOME"); home != "" {
+		var out, stderr bytes.Buffer
+		t.Setenv("SPARKWING_HOME", home)
+		if os.Getenv("SPARKWING_TEST_MANAGED_SERVE") == "1" {
+			lock, err := wingd.AcquireControllerLock(home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := runRestore([]string{"prepare"}, &out, &stderr); err == nil || !strings.Contains(err.Error(), "already owns store directory") {
+				_ = lock.Close()
+				t.Fatalf("restore while the controller owns the store: %v", err)
+			}
+			if err := lock.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := runRestore([]string{"prepare"}, &out, &stderr); err == nil || !strings.Contains(err.Error(), "executable is not authorized") {
+				t.Fatalf("restore with only serving authority: %v", err)
+			}
+			return
+		}
+		if lock, err := wingd.AcquireControllerLock(home); err == nil {
+			_ = lock.Close()
+			t.Fatal("the restore executable was authorized to serve")
+		}
+		lock, err := wingd.AcquireRestoreLock(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := runRestore([]string{"prepare"}, &out, &stderr); err == nil || !strings.Contains(err.Error(), "already owns store directory") {
+			_ = lock.Close()
+			t.Fatalf("restore while ownership is held: %v", err)
+		}
+		if err := lock.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := runRestore([]string{"prepare"}, &out, &stderr); err != nil {
+			t.Fatalf("prepare a managed store with no running controller: %v", err)
+		}
+		return
+	}
+
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(root, "home")
+	if err := os.Mkdir(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	epoch, err := credentials.LoadOrCreateEpoch(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(home, "state.db"), store.WithCredentialEpoch(epoch))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	retained, digest, err := engine.RetainExecutable(filepath.Join(root, ".home.sparkwing-owner.builds"), executable, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := strings.Repeat("a", 64)
+	for _, role := range []string{"restore", "controller"} {
+		t.Run(role, func(t *testing.T) {
+			controllerDigest, restoreDigest, serve := other, digest, "0"
+			if role == "controller" {
+				controllerDigest, restoreDigest, serve = digest, other, "1"
+			}
+			record := "controller " + controllerDigest + "\nrestore " + restoreDigest + "\n"
+			if err := os.WriteFile(filepath.Join(root, ".home.sparkwing-owner.sha256"), []byte(record), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(t.Context(), retained, "-test.run=^TestRestoreCanPrepareManagedStoreAfterControllerStops$")
+			cmd.Env = append(cmd.Environ(), "SPARKWING_TEST_MANAGED_RESTORE_HOME="+home, "SPARKWING_TEST_MANAGED_SERVE="+serve)
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("managed %s: %v\n%s", role, err, output)
+			}
 		})
 	}
 }

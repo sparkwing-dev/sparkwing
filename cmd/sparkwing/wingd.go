@@ -17,6 +17,21 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
+func runWingdActivate(inv clisurface.Invocation) error {
+	if inv.Help() {
+		return writeCommandHelp(surfaceHelp(inv.Command), os.Stdout, inv.Output(false))
+	}
+	home, restore := inv.Value("home"), inv.Value("restore")
+	if !filepath.IsAbs(home) || !filepath.IsAbs(restore) {
+		return &clisurface.UsageError{Path: inv.Command.Path, Message: "--home and --restore must be absolute paths"}
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return wingd.ActivateManagedBuilds(home, executable, restore)
+}
+
 func runWingdRun(inv clisurface.Invocation) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

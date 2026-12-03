@@ -149,8 +149,14 @@ func executeDaemonLifecycle(ctx context.Context, inv clisurface.Invocation, serv
 	if action == "status" || !status.Running && action != "stop" || action == "restart" && status.Installed && !inv.Bool("force") && status.Version == services.options.Version {
 		return result, nil
 	}
-	if action == "restart" && services.options.Version == "" {
-		return result, &apierr.Error{Code: hosterr.Unavailable, Message: "daemon restart requires the installed controller version"}
+	if action == "restart" {
+		if services.options.Version == "" {
+			return result, &apierr.Error{Code: hosterr.Unavailable, Message: "daemon restart requires the installed controller version"}
+		}
+		services.options.Executable, err = wingd.PrepareControllerExecutable(services.options.Home, services.options.Executable)
+		if err != nil {
+			return result, fmt.Errorf("wingd: prepare controller executable before draining: %w", err)
+		}
 	}
 	if action == "stop" && services.retireRunner != nil {
 		if err := services.retireRunner(ctx); err != nil {
@@ -166,7 +172,6 @@ func executeDaemonLifecycle(ctx context.Context, inv clisurface.Invocation, serv
 	}
 	if action == "restart" {
 		options := services.options
-		services.options = options
 		stopped, err = ensureLocalController(ctx, options.Home, func(context.Context) (dashboardServices, error) {
 			return services, nil
 		})
