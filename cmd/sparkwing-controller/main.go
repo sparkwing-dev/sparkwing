@@ -293,6 +293,9 @@ func run(args []string) error {
 	allowDevelopmentBuild := fs.Bool("allow-development-build", false,
 		"let a cloud deployment start from a development build, which skips signed version policy for every run's engine. "+
 			"Only for a development cluster; deploy a release or a main build stamped vX.Y.Z-N-gSHA instead")
+	nodeSnapshotOmission := fs.Bool("node-snapshot-omission", true,
+		"omit accepted spec and plan documents from node snapshot reads when the host's held seals match the stored acceptance; "+
+			"pass --node-snapshot-omission=false to always send full documents")
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "usage: sparkwing-controller [flags]\n       sparkwing-controller admin freeze|unfreeze|grant|session|runner-labels [flags]\n       sparkwing-controller restore prepare|acknowledge [flags]\n\nController flags:")
 		fs.PrintDefaults()
@@ -567,6 +570,7 @@ func run(args []string) error {
 			}).
 			WithIdleClaimPoll(*idleClaimPoll).
 			WithIdleClaimPollEnforced(guards.EnforceIdleClaimPoll).
+			WithNodeSnapshotOmission(*nodeSnapshotOmission).
 			WithEgressMeter(egress.New(egressCfg))
 		configureIdentity(srv, identity, slog.Default())
 		if err := configureMailer(ctx, srv, *emailSender, *emailConfigSet); err != nil {

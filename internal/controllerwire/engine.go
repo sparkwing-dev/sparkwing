@@ -48,11 +48,12 @@ type PlanSubmission struct {
 }
 
 type PlanAccepted struct {
-	Spec     runspec.Spec      `json:"spec"`
-	Plan     json.RawMessage   `json:"plan"`
-	PlanHash runspec.Hash      `json:"plan_hash"`
-	Replayed bool              `json:"replayed"`
-	Notices  []engineid.Notice `json:"notices"`
+	Spec               runspec.Spec      `json:"spec"`
+	Plan               json.RawMessage   `json:"plan"`
+	PlanHash           runspec.Hash      `json:"plan_hash"`
+	AcceptedGeneration int64             `json:"-"`
+	Replayed           bool              `json:"replayed"`
+	Notices            []engineid.Notice `json:"notices"`
 }
 
 // RunnerMaxConcurrentHeader reports configured runner capacity without changing the claim body.

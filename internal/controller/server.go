@@ -140,16 +140,24 @@ type Server struct {
 	operators             atomic.Pointer[map[string]bool]
 	consoleWrites         consoleWriteTransactions
 
-	dashboard                 *Dashboard
-	localHTTPOnce             sync.Once
-	localHTTP                 localhostwire.LocalHTTP
-	localSessionMu            sync.Mutex
-	localSessions             *sessionledger.Ledger
-	localRunner               *LocalRunner
-	localSchedules            *crons.Service
-	localScheduleProver       LocalScheduleProver
-	localScheduleEnvironments LocalScheduleEnvironments
-	localAdmission            LocalAdmission
+	dashboard                    *Dashboard
+	localHTTPOnce                sync.Once
+	localHTTP                    localhostwire.LocalHTTP
+	localSessionMu               sync.Mutex
+	localSessions                *sessionledger.Ledger
+	localRunner                  *LocalRunner
+	localSchedules               *crons.Service
+	localScheduleProver          LocalScheduleProver
+	localScheduleEnvironments    LocalScheduleEnvironments
+	localAdmission               LocalAdmission
+	nodeSnapshotOmissionDisabled bool
+}
+
+// WithNodeSnapshotOmission enables or disables omitting held accepted
+// documents from node snapshot reads. Omission is enabled by default.
+func (s *Server) WithNodeSnapshotOmission(enabled bool) *Server {
+	s.nodeSnapshotOmissionDisabled = !enabled
+	return s
 }
 
 type placementPolicy struct {

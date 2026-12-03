@@ -145,7 +145,19 @@ func wireOperations() map[string]wireOperation {
 		"503": schema{"description": "The controller stopped while holding the read; read again.", "content": jsonContent(schema{"$ref": "#/components/schemas/internal.apierr.Envelope"})},
 	}
 	result["GET /api/v1/runs/{run}/local-host/snapshot"] = snapshot
-	result["GET /api/v1/runs/{run}/local-host/nodes/{job}/snapshot"] = operation("Read awarded job state and declared artifact and recovery selectors", nil, localhostwire.LocalNodeSnapshot{})
+	nodeSnapshot := operation("Read awarded job state and declared artifact and recovery selectors", nil, localhostwire.LocalNodeSnapshot{},
+		schema{"in": "header", "name": localhostwire.AcceptedHeldHeader, "schema": schema{"type": "string"}, "description": "Accepted request, spec and plan seals plus acceptance generation the node host already holds. When they match an eligible run's stored acceptance, the answer leaves Run.Spec and Run.Plan null and echoes the exact identity in " + localhostwire.AcceptedOmittedHeader + "."})
+	nodeSnapshot.headers = schema{
+		localhostwire.AcceptedOmittedHeader:    schema{"description": "Accepted identity left out of Run.Spec and Run.Plan because the node host named it as held; absent when the answer carries full documents.", "schema": schema{"type": "string"}},
+		localhostwire.AcceptedGenerationHeader: schema{"description": "Positive plan acceptance generation for an eligible run when the answer carries full documents.", "schema": schema{"type": "integer", "minimum": 1}},
+	}
+	result["GET /api/v1/runs/{run}/local-host/nodes/{job}/snapshot"] = nodeSnapshot
+
+	exchangeOp := result["POST /api/v1/claims/exchange"]
+	exchangeOp.headers = schema{
+		localhostwire.AcceptedGenerationHeader: schema{"description": "Positive plan acceptance generation for an eligible direct node award.", "schema": schema{"type": "integer", "minimum": 1}},
+	}
+	result["POST /api/v1/claims/exchange"] = exchangeOp
 
 	result["POST /api/v1/team/billing/standing-request"] = operation("Contact operators for High standing, higher limits or larger payments", wire.StandingRequestWrite{}, wire.StandingRequest{})
 	result["GET /api/v1/operator/standing-requests"] = operation("List open standing requests", nil, wire.OperatorStandingQueue{})
@@ -155,7 +167,13 @@ func wireOperations() map[string]wireOperation {
 	result["GET /api/v1/runs/{run}/children/{child}/jobs/{job}/output"] = operation("Read an authorized child output", nil, wire.JobOutput{})
 
 	for _, path := range []string{"/api/v1/runners/claim", "/api/v1/launcher/claim", "/api/v1/runs/{run}/claim", "/api/v1/runs/{run}/jobs/{job}/claim"} {
-		result["POST "+path] = operation("Claim work without automatic replay", wire.ClaimRequest{}, wire.ClaimResponse{})
+		op := operation("Claim work without automatic replay", wire.ClaimRequest{}, wire.ClaimResponse{})
+		if path == "/api/v1/runners/claim" || path == "/api/v1/runs/{run}/jobs/{job}/claim" {
+			op.headers = schema{
+				localhostwire.AcceptedGenerationHeader: schema{"description": "Positive plan acceptance generation for an eligible direct node award.", "schema": schema{"type": "integer", "minimum": 1}},
+			}
+		}
+		result["POST "+path] = op
 	}
 	for _, action := range []string{"start", "finish", "skip"} {
 		result["POST /api/v1/runs/{run}/jobs/{job}/steps/"+action] = operation("Persist an attempt-fenced step report", wire.StepReportRequest{}, wire.StepRecorded{})

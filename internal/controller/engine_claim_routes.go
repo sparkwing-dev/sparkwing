@@ -10,6 +10,7 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
+	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/routepolicy"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 )
@@ -21,7 +22,7 @@ func (s *Server) claimEndpoints() []controllerwire.Endpoint {
 		{Method: "POST", Pattern: "/api/v1/launcher/claim", Authentication: capability.AuthCapability, Decode: e.claimTarget, Handle: s.claimHandler(e)},
 		{Method: "POST", Pattern: "/api/v1/launcher/sync", Authentication: capability.AuthCapability, Decode: launcherSyncTarget, Handle: e.handleSyncLauncher},
 		{Method: "POST", Pattern: "/api/v1/runs/{run}/claim", Authentication: capability.AuthCapability, Decode: e.claimTarget, ResolveTarget: e.resolveRunSelector, Handle: s.claimHandler(e)},
-		{Method: "POST", Pattern: "/api/v1/claims/exchange", Authentication: capability.AuthCapability, Decode: authorityTarget, ResolveTarget: ownUnitTarget, Handle: e.handleExchange},
+		{Method: "POST", Pattern: "/api/v1/claims/exchange", Authentication: capability.AuthCapability, Decode: authorityTarget, ResolveTarget: ownUnitTarget, Handle: s.exchangeHandler(e)},
 		{Method: "POST", Pattern: "/api/v1/claims/{claim}/heartbeat", Authentication: capability.AuthCapability, Decode: claimIDTarget, ResolveTarget: ownUnitTarget, Handle: e.handleRenewal},
 		{Method: "POST", Pattern: "/api/v1/runs/{run}/jobs/{job}/reconcile", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: e.resolveRunSelector, Handle: func(w http.ResponseWriter, r *http.Request, a capability.Authorized) error {
 			ctx := s.placementContext(r.Context())
@@ -130,22 +131,30 @@ func (s *Server) claimHandler(engine *EngineController) func(http.ResponseWriter
 				record.emptyPoll = true
 			}
 		}
+		if !s.nodeSnapshotOmissionDisabled && response.Claim != nil && response.Claim.Delivery == capability.DeliveryDirect && response.Claim.Unit == capability.UnitNode && response.Claim.Accepted != nil && response.Claim.Accepted.AcceptedGeneration > 0 {
+			w.Header().Set(localhostwire.AcceptedGenerationHeader, strconv.FormatInt(response.Claim.Accepted.AcceptedGeneration, 10))
+		}
 		writeJSON(w, http.StatusOK, response)
 		return nil
 	}
 }
 
-func (s *EngineController) handleExchange(w http.ResponseWriter, r *http.Request, a capability.Authorized) error {
-	var body struct{}
-	if err := decodeEngineRequest(r, &body); err != nil {
-		return err
+func (s *Server) exchangeHandler(engine *EngineController) func(http.ResponseWriter, *http.Request, capability.Authorized) error {
+	return func(w http.ResponseWriter, r *http.Request, a capability.Authorized) error {
+		var body struct{}
+		if err := decodeEngineRequest(r, &body); err != nil {
+			return err
+		}
+		response, err := engine.Exchange(r.Context(), a)
+		if err != nil {
+			return engineLookupError(err)
+		}
+		if !s.nodeSnapshotOmissionDisabled && response.Claim.Delivery == capability.DeliveryDirect && response.Claim.Unit == capability.UnitNode && response.Claim.Accepted != nil && response.Claim.Accepted.AcceptedGeneration > 0 {
+			w.Header().Set(localhostwire.AcceptedGenerationHeader, strconv.FormatInt(response.Claim.Accepted.AcceptedGeneration, 10))
+		}
+		writeJSON(w, http.StatusOK, response)
+		return nil
 	}
-	response, err := s.Exchange(r.Context(), a)
-	if err != nil {
-		return engineLookupError(err)
-	}
-	writeJSON(w, http.StatusOK, response)
-	return nil
 }
 
 func (s *EngineController) handleReconcile(w http.ResponseWriter, r *http.Request, a capability.Authorized) error {

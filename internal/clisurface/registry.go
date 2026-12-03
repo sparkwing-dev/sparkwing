@@ -911,6 +911,7 @@ func Registry() []Command {
 			{Name: "max-bucket-objects", Argument: "N", Meaning: "Objects across the whole object store at or above which the controller freezes object writes; 0 leaves the count unlimited."},
 			{Name: "max-runs-per-principal-hour", Argument: "N", Meaning: "Cap on the runs one principal may create in a rolling hour."},
 			{Name: "metrics-addr", Argument: "VALUE", Meaning: "Bind address for the Prometheus /metrics endpoint."},
+			{Name: "node-snapshot-omission", Meaning: "Omit accepted spec and plan documents from node snapshot reads when the host's held seals match the stored acceptance; pass --node-snapshot-omission=false to always send full documents."},
 			{Name: "oauth-redirect-uris", Argument: "VALUE", Meaning: "Comma-separated dashboard callback URLs a sign-in may return to, such as https://app.example.com/auth/google/callback."},
 			{Name: "object-store-budget", Argument: "VALUE", Meaning: "Per-process object-store request budgets, as comma-separated class:window=count entries such as put:minute=600,get:day=0, where class is put, get, list or delete, window is minute or day, and 0 leaves that window unlimited."},
 			{Name: "oidc-token-ttl", Argument: "DURATION", Meaning: "Lifetime of an OIDC ID token, from 1m to 1h."},
