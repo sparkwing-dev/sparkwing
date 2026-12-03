@@ -1,3 +1,3 @@
 ### Changed
 
-- **controller:** Reuse a credential chain verified under the write transaction's own locks until that transaction writes a table verification reads, so a hosted heartbeat sends about a fifth fewer database statements; revocation timing is unchanged
+- **controller:** The store reuses locked credential-chain reads within one transaction. Expiry and resource fences are still checked on each use, and the change adds no revocation delay.

@@ -455,8 +455,8 @@ func (node authorityNode) readsMembership() bool {
 	return c.Subject.Kind == capability.SubjectAccount && !(c.Team == "" && node.principal.Class == capability.CredentialSession && c.Parent == nil)
 }
 
-// perf: a locked resolution discovers, locks, then verifies once; the verified nodes serve later resolutions
-// in the same transaction until it writes a table verification reads or rolls back to a savepoint.
+// perf: a locked resolution discovers, locks, then verifies once; the verified nodes serve later resolutions in the
+// same transaction until it sends a statement keepsAuthority does not recognize or rolls back to a savepoint.
 func authorityChainTx(ctx context.Context, tx *storeTx, ref capability.AuthorityRef, lock bool, writes ...string) ([]authorityNode, error) {
 	// perf: read snapshots fix authority and time without acquiring locks to revalidate.
 	if lock && !tx.snapshotRead {
@@ -479,7 +479,8 @@ func readAuthorityChainTx(ctx context.Context, tx *storeTx, ref capability.Autho
 
 func lockedAuthorityChainTx(ctx context.Context, tx *storeTx, ref capability.AuthorityRef, writes []string) ([]authorityNode, error) {
 	// safety: discovery validates the whole chain before locking, so ended authority or lost membership is
-	// refused without taking a team row; its reads never stand in for the locked verification.
+	// refused without taking a team row; its reads stand in for the locked verification only when every lock
+	// they need was already held, below.
 	discovered, chain, fresh, err := verifyAuthorityChainTx(ctx, tx, ref, nil)
 	if err != nil {
 		return nil, err

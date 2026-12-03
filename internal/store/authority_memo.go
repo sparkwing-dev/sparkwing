@@ -24,8 +24,10 @@ func newAuthorityMemoKey(ref capability.AuthorityRef, sessionChild []authorityNo
 	return key
 }
 
-// safety: liveness and inherited grants depend on time and on the whole chain, so only reads are kept and those
-// checks run again on every use.
+// safety: a transaction reuses only chain facts it read while holding the locks that cover them, never an endpoint
+// verdict and never across transactions; time, inheritance and each route's scope, target, resource, permit and
+// lease checks run on every use, and closing checks stay. An unrecognized or credential-affecting write forgets,
+// and a savepoint rollback forgets and trims the acquired-lock list.
 type verifiedAuthority struct {
 	raw, verified authorityNode
 	// safety: set only when every row the verification read stays locked or immutable until commit; a teamless
@@ -72,8 +74,10 @@ func (t *storeTx) forgetAuthorityAfter(q string) {
 	maps.DeleteFunc(t.verifiedAuthority, func(_ authorityMemoKey, entry verifiedAuthority) bool { return !entry.fenced })
 }
 
-// safety: no verification reads these tables and no foreign-key action or trigger reaches an authority row from
-// them (TestAuthorityFreeWritesReachNoAuthorityTable); any other table, a new one included, counts as authority.
+// safety: only a recognized single INSERT, UPDATE or DELETE on a listed table keeps the memo; every other statement
+// forgets it, so no unlisted table is assumed safe. A trigger, rule, view, routine or foreign-key path added to a
+// listed table must be shown not to reach an authority row, or the table leaves this list; the closure test
+// TestAuthorityFreeWritesReachNoAuthorityTable checks each of those it can see.
 var authorityFreeTables = []string{
 	"admission_work", "audit_events", "billable_intervals", "billing_awards", "blob_records", "claim_awards",
 	"claim_contexts", "cloud_job_capacity", "concurrency_entries", "concurrency_holders", "concurrency_waiters",
