@@ -36,15 +36,29 @@ import (
 
 func TestDetachedLocalRunnerSurvivesControllerRestartAndRollsBuild(t *testing.T) {
 	testmanager.Require(t)
-	testDetachedLocalRunnerRestart(t, false)
+	testDetachedLocalRunnerRestart(t, heldSchedule)
 }
 
 func TestDrainingLocalOwnerAwaitsChildWhileSuccessorRunsDependencies(t *testing.T) {
 	testmanager.Require(t)
-	testDetachedLocalRunnerRestart(t, true)
+	testDetachedLocalRunnerRestart(t, awaitingOwner)
 }
 
-func testDetachedLocalRunnerRestart(t *testing.T, childOwner bool) {
+func TestSuccessorReadsCommittedLocalCheckoutOutput(t *testing.T) {
+	testmanager.Require(t)
+	testDetachedLocalRunnerRestart(t, committedAwaitingOwner)
+}
+
+type localRestartFixture uint8
+
+const (
+	heldSchedule localRestartFixture = iota
+	awaitingOwner
+	committedAwaitingOwner
+)
+
+func testDetachedLocalRunnerRestart(t *testing.T, fixture localRestartFixture) {
+	childOwner := fixture != heldSchedule
 	_, bootErr := os.Stat("/run/systemd/system")
 	if bootErr != nil && !errors.Is(bootErr, os.ErrNotExist) {
 		t.Fatal(bootErr)
@@ -227,7 +241,7 @@ func testDetachedLocalRunnerRestart(t *testing.T, childOwner bool) {
 	}
 	var connection client.EngineOptions
 	if childOwner {
-		run, marker, connection = startAwaitingLocalOwner(t, ctx, home, cli)
+		run, marker, connection = startAwaitingLocalOwner(t, ctx, home, cli, fixture == committedAwaitingOwner)
 	} else {
 		run, marker, connection = startHeldRunnerSchedule(t, ctx, home)
 	}
@@ -599,7 +613,7 @@ func main(){sw.Register("CI",func()sw.Pipeline[sw.NoInputs]{return pipeline{}});
 	return launched.RunID, marker, options
 }
 
-func startAwaitingLocalOwner(t *testing.T, ctx context.Context, home, binary string) (string, string, client.EngineOptions) {
+func startAwaitingLocalOwner(t *testing.T, ctx context.Context, home, binary string, committed bool) (string, string, client.EngineOptions) {
 	t.Helper()
 	repo := initSnapshotRepo(t)
 	directory := filepath.Join(repo, ".sparkwing")
@@ -607,7 +621,7 @@ func startAwaitingLocalOwner(t *testing.T, ctx context.Context, home, binary str
 		t.Fatal(err)
 	}
 	writeSDKFixture(t, directory, `package main
-import("context";"os";"time";sw "github.com/sparkwing-dev/sparkwing/sparkwing")
+import("context";"fmt";"os";"time";sw "github.com/sparkwing-dev/sparkwing/sparkwing")
 type out struct { Value string }
 type hold struct { sw.Base; sw.Produces[out] }
 func (*hold) Work(w *sw.Work)(*sw.WorkStep,error){
@@ -621,9 +635,12 @@ type parent struct{sw.Base}
 func(parent) Plan(_ context.Context,p *sw.Plan,_ sw.NoInputs,_ sw.RunContext)error{
  awaited:=sw.Job(p,"await",func(ctx context.Context)error{
   budget,err:=time.ParseDuration(os.Getenv("HOLD_AWAIT_TIMEOUT"));if err!=nil{return err}
-  got,err:=sw.RunAndAwait[out,sw.NoInputs](ctx,"child","held",sw.WithFreshTimeout(budget));if err!=nil{return err};return os.WriteFile(os.Getenv("HOLD_MARKER")+".await",[]byte(got.Value),0600)
+  got,err:=sw.RunAndAwait[out,sw.NoInputs](ctx,"child","held",sw.WithFreshTimeout(budget));if err!=nil{return err}
+  if err:=os.WriteFile("owner-output",[]byte(got.Value),0600);err!=nil{return err}
+  return os.WriteFile(os.Getenv("HOLD_MARKER")+".await",[]byte(got.Value),0600)
  }).StartsChildren("child").Cores(0.25)
  sw.Job(p,"after",func(ctx context.Context)error{
+  output,err:=os.ReadFile("owner-output");if err!=nil{return err};if string(output)!="from-child"{return fmt.Errorf("unexpected owner output: %q",output)}
   data,err:=os.ReadFile("/proc/self/cgroup");if err!=nil{return err};if _,err=sw.Bash(ctx,"echo successor-after").Run();err!=nil{return err};return os.WriteFile(os.Getenv("HOLD_MARKER")+".after",data,0600)
  }).Needs(awaited).Cores(0.25)
  return nil
@@ -639,7 +656,11 @@ func main(){sw.Register("CI",func()sw.Pipeline[sw.NoInputs]{return parent{}});sw
 		t.Fatal("the awaiting owner needs the test's deadline")
 	}
 	await := "HOLD_AWAIT_TIMEOUT=" + time.Until(deadline).Round(time.Second).String()
-	command := procenv.ControlCommandContext(ctx, append(os.Environ(), "HOLD_MARKER="+marker, await), binary, "run", "ci", "--detach", "--no-update", "-o", "json")
+	args := []string{"run", "ci", "--detach", "--no-update", "-o", "json"}
+	if committed {
+		args = append(args, "--ref", "HEAD")
+	}
+	command := procenv.ControlCommandContext(ctx, append(os.Environ(), "HOLD_MARKER="+marker, await), binary, args...)
 	command.Dir = repo
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
