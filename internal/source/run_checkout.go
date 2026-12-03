@@ -6,14 +6,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/sparkwing-dev/sparkwing/internal/fssecure"
-	"github.com/sparkwing-dev/sparkwing/internal/storage"
 )
 
 func runCheckoutPath(runs, run string, pipeline bool) (string, error) {
-	if err := storage.SafeSegment(run); err != nil {
-		return "", err
+	control := strings.IndexFunc(run, func(r rune) bool { return r < 0x20 || r == 0x7f })
+	if !filepath.IsLocal(run) || run == "." || strings.ContainsAny(run, `/\`) || control >= 0 {
+		return "", fmt.Errorf("invalid run checkout identifier %q", run)
 	}
 	if !filepath.IsAbs(runs) {
 		return "", errors.New("run root must be absolute")
