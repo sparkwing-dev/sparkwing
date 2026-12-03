@@ -219,3 +219,35 @@ func (s *Store) AbsentTeamThenLaterLockForTest(ctx context.Context, team string,
 		return acquireLockRows(ctx, tx, lockSet{rows: []rowLock{row}})
 	})
 }
+
+// AbsentRowSequenceForTest drives one transaction through: an optional write lock on the (team, account) membership
+// that finds no row; a lock on later when it is set; materialize; inside a savepoint, a share and then a write request
+// for that membership; a rollback to the savepoint; a write request. After each step it calls check with the step's
+// error and whether the lock list counts the membership held for read and for write.
+func (s *Store) AbsentRowSequenceForTest(ctx context.Context, team, account string, later *capability.AuthorityRef, materialize func(), check func(stage string, err error, held, heldForWrite bool)) error {
+	return s.inTxOnce(ctx, func(tx *storeTx) error {
+		member := storeLockKey{tier: lockMembership, keys: [3]string{team, account}}
+		read := lockSet{rows: []rowLock{{key: member}}}
+		write := lockSet{rows: []rowLock{{key: member, write: true}}}
+		step := func(stage string, err error) {
+			check(stage, err, heldAuthorityLocks(tx, read), heldAuthorityLocks(tx, write))
+		}
+		step("optional write lock", acquireLockRows(ctx, tx, lockSet{rows: []rowLock{{key: member, write: true, optional: true}}}))
+		if later != nil {
+			step("later authority lock", acquireLockRows(ctx, tx, lockSet{rows: []rowLock{{key: authorityLockKey(authorityLock{ref: *later})}}}))
+		}
+		materialize()
+		trial, err := savepointTx(ctx, tx, "absent_row")
+		if err != nil {
+			return err
+		}
+		step("share request in savepoint", acquireLockRows(ctx, tx, read))
+		step("write request in savepoint", acquireLockRows(ctx, tx, write))
+		if err := trial.rollback(ctx, tx); err != nil {
+			return err
+		}
+		step("after rollback", nil)
+		step("write request after rollback", acquireLockRows(ctx, tx, write))
+		return nil
+	})
+}

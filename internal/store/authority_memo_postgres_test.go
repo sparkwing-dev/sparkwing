@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"strings"
@@ -569,6 +570,98 @@ func TestPostgresOnceAbsentRowKeepsTheLockOrder(t *testing.T) {
 			})
 			if err == nil || !strings.Contains(err.Error(), "order") && !strings.Contains(err.Error(), "incomplete authority lock set") {
 				t.Fatalf("a once-absent row locked after a later lock: %v, want a lock-order refusal", err)
+			}
+		})
+	}
+}
+
+// The lock list must agree with PostgreSQL at every step of a once-absent row's life: a re-request after a later lock
+// is refused like any out-of-order request, a share lock is recorded as share so a write request is not skipped, and
+// a lock taken inside a savepoint is gone from the list once the transaction rolls back to it.
+func TestPostgresLockListMatchesTheLocksHeldForAOnceAbsentRow(t *testing.T) {
+	type want struct {
+		refused, held, heldForWrite bool
+		update, share               string
+	}
+	for _, tc := range []struct {
+		name  string
+		later bool
+		want  map[string]want
+	}{
+		{"no later lock", false, map[string]want{
+			"optional write lock":          {held: false, update: "no row", share: "no row"},
+			"share request in savepoint":   {held: true, update: "blocked", share: "free"},
+			"write request in savepoint":   {refused: true, held: true, update: "blocked", share: "free"},
+			"after rollback":               {update: "free", share: "free"},
+			"write request after rollback": {held: true, heldForWrite: true, update: "blocked", share: "blocked"},
+		}},
+		{"after a later authority lock", true, map[string]want{
+			"optional write lock":          {update: "no row", share: "no row"},
+			"later authority lock":         {update: "no row", share: "no row"},
+			"share request in savepoint":   {refused: true, update: "free", share: "free"},
+			"write request in savepoint":   {refused: true, update: "free", share: "free"},
+			"after rollback":               {update: "free", share: "free"},
+			"write request after rollback": {refused: true, update: "free", share: "free"},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+			t.Cleanup(cancel)
+			target := storetest.NewPostgres(t)
+			st := target.Open(t)
+			root, _, _ := serviceChain(t, st)
+			db := st.DB()
+			var team string
+			if err := db.QueryRowContext(ctx, `SELECT name FROM teams ORDER BY name LIMIT 1`).Scan(&team); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.ExecContext(ctx, `INSERT INTO accounts(id,email,created_at,updated_at) VALUES ('ghost','ghost@example.test',1,1)`); err != nil {
+				t.Fatal(err)
+			}
+			other := func(mode string) string {
+				probe, err := db.BeginTx(ctx, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = probe.Rollback() }()
+				if _, err := probe.ExecContext(ctx, `SET LOCAL lock_timeout='300ms'`); err != nil {
+					t.Fatal(err)
+				}
+				var id string
+				switch err := probe.QueryRowContext(ctx, `SELECT account_id FROM memberships WHERE team=$1 AND account_id='ghost' `+mode, team).Scan(&id); {
+				case err == nil:
+					return "free"
+				case errors.Is(err, sql.ErrNoRows):
+					return "no row"
+				default:
+					return "blocked"
+				}
+			}
+			var later *capability.AuthorityRef
+			if tc.later {
+				later = &root
+			}
+			seen := 0
+			err := st.AbsentRowSequenceForTest(ctx, team, "ghost", later, func() {
+				if _, err := db.ExecContext(ctx, `INSERT INTO memberships(team,account_id,role,created_at) VALUES ($1,'ghost','editor',1)`, team); err != nil {
+					t.Fatal(err)
+				}
+			}, func(stage string, err error, held, heldForWrite bool) {
+				w, ok := tc.want[stage]
+				if !ok {
+					t.Fatalf("unexpected stage %q", stage)
+				}
+				seen++
+				got := want{refused: err != nil, held: held, heldForWrite: heldForWrite, update: other("FOR UPDATE"), share: other("FOR SHARE")}
+				if got != w {
+					t.Errorf("%s: list and PostgreSQL report %+v (err %v), want %+v", stage, got, err, w)
+				}
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if seen != len(tc.want) {
+				t.Fatalf("checked %d stages, want %d", seen, len(tc.want))
 			}
 		})
 	}
