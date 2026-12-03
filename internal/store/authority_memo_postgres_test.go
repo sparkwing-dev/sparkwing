@@ -155,7 +155,7 @@ func narrowings() []struct {
 			return f.tn.RevokeAuthority(ctx, f.owner, f.session)
 		}},
 		{"logout", func(f narrowingFixture) capability.AuthorityRef { return f.token }, func(ctx context.Context, f narrowingFixture) error {
-			_, err := f.st.AsOperator().DeleteSession(f.sessionRaw)
+			_, err := f.st.AsOperator().DeleteSession(f.sessionRaw) //nolint:contextcheck // DeleteSession has no caller-context variant.
 			return err
 		}},
 		{"ancestor rotation without grace", delegate, func(ctx context.Context, f narrowingFixture) error {
