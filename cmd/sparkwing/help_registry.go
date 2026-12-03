@@ -401,6 +401,7 @@ var commandFlagDescriptions = map[string]string{
 	"sparkwing run --cache-from":                               "Read authorized cache entries from the named controller profile; empty disables the machine default.",
 	"sparkwing run --no-memo":                                  "Execute jobs without reusing memoized results.",
 	"sparkwing run --allow-risk":                               "Authorize the listed pipeline risks. A run narrowed with --only, --start-at or --stop-at needs only the risks of the steps it selects.",
+	"sparkwing run --commit":                                   "Build and run the exact commit while keeping --ref as the run’s ref.",
 	"sparkwing run --ref":                                      "Build the pipeline and run against this Git ref.",
 	"sparkwing run --pipeline-ref":                             "Load the pipeline from this Git ref.",
 	"sparkwing run --pause-before":                             "Pause before the selected job.",

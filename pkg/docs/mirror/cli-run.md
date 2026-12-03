@@ -55,6 +55,7 @@ Cache-from reads only authorized verified-default-branch memo/artifacts/depcache
 | `--pause-after JOB` | Pause after the selected job. Repeatable; comma-separated values are accepted. |
 | `--pause-on-failure` | Keep failed jobs paused for inspection. |
 | `--ref REF` | Build the pipeline and run against this Git ref. |
+| `--commit SHA` | Build and run the exact commit while keeping --ref as the run’s ref. |
 | `--pipeline-ref REF` | Load the pipeline from this Git ref. |
 | `--detach` | Submit work to the selected controller and return before it finishes. |
 | `--workers N` | Positive foreground worker count; refused for detached runs. Must be at least 1. |
