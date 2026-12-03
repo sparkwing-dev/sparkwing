@@ -63,11 +63,7 @@ func TestCommittedRunCheckoutAcrossProcesses(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(producer.CheckoutDirectory(), sentinel), []byte(sentinel), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	commit := exec.CommandContext(t.Context(), "git", "-c", "user.name=Producer", "-c", "user.email=producer@example.test", "commit", "--allow-empty", "-m", "producer commit")
-	commit.Dir = producer.CheckoutDirectory()
-	if output, err := commit.CombinedOutput(); err != nil {
-		t.Fatalf("producer commit: %v\n%s", err, output)
-	}
+	sourcetest.Git(t, producer.CheckoutDirectory(), "-c", "user.name=Producer", "-c", "user.email=producer@example.test", "commit", "--allow-empty", "-m", "producer commit")
 	if err := os.Rename(repo, repo+"-moved"); err != nil {
 		t.Fatal(err)
 	}
