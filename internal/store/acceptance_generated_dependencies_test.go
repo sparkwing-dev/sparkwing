@@ -46,7 +46,7 @@ func checkStoreGeneratedDependencies(t *testing.T) (err error) {
 			return errors.New("dependent released before expansion")
 		}
 	}
-	request, err := acceptGeneratedChildren(ctx, s, tenant, plan, source)
+	request, err := acceptGeneratedChildren(ctx, s, tenant, plan, source, "child", "other")
 	if err != nil {
 		return err
 	}
@@ -124,7 +124,15 @@ func checkStoreGeneratedMembership(ctx context.Context, s *store.Store, plan sto
 	return nil
 }
 
-func acceptGeneratedChildren(ctx context.Context, s *store.Store, tenant *store.Tenant, plan store.PlanAcceptance, source runstate.NodeRow) (store.ExpansionSubmission, error) {
+func acceptGeneratedChildren(ctx context.Context, s *store.Store, tenant *store.Tenant, plan store.PlanAcceptance, source runstate.NodeRow, members ...string) (store.ExpansionSubmission, error) {
+	jobs := make([]nodewire.JobSpec, 0, len(members))
+	for _, id := range members {
+		jobs = append(jobs, nodewire.JobSpec{ID: id, Groups: []string{"children"}, Needs: []string{"alpha"}, Steps: []nodewire.StepSpec{{ID: "body"}}})
+	}
+	body, err := json.Marshal(nodewire.PlanDoc{Jobs: jobs})
+	if err != nil {
+		return store.ExpansionSubmission{}, err
+	}
 	owner, err := s.AsOperator().ResolveAuthority(ctx, plan.Actor.Authority)
 	if err != nil {
 		return store.ExpansionSubmission{}, err
@@ -139,9 +147,9 @@ func acceptGeneratedChildren(ctx context.Context, s *store.Store, tenant *store.
 	if err != nil {
 		return store.ExpansionSubmission{}, err
 	}
-	request := store.ExpansionSubmission{Registration: runspec.SecretRegistration{Version: 1}, Source: source.Ref, SourceGeneration: source.Generation, Actor: runstate.Actor{Kind: runstate.ActorRunHost, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: expander.Capability.Prefix}, CapabilityPrefix: expander.Capability.Prefix}, Body: []byte(`{"jobs":[{"id":"child","groups":["children"],"deps":["alpha"],"steps":[{"id":"body"}]},{"id":"other","groups":["children"],"deps":["alpha"],"steps":[{"id":"body"}]}]}`)}
+	request := store.ExpansionSubmission{Registration: runspec.SecretRegistration{Version: 1}, Source: source.Ref, SourceGeneration: source.Generation, Actor: runstate.Actor{Kind: runstate.ActorRunHost, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: expander.Capability.Prefix}, CapabilityPrefix: expander.Capability.Prefix}, Body: body}
 	accepted, err := tenant.AcceptExpansion(ctx, request)
-	if err != nil || len(accepted.Nodes) != 2 {
+	if err != nil || len(accepted.Nodes) != len(members) {
 		return store.ExpansionSubmission{}, fmt.Errorf("accept expansion: %+v: %w", accepted, err)
 	}
 	return request, nil

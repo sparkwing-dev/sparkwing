@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -48,6 +47,13 @@ func (t *Tenant) ReadReplayMembership(ctx context.Context, authority capability.
 		}
 	}
 	var out runstate.ReplayMembership
+	if _, generated := parents[string(ref.NodeID)]; !generated {
+		return out, nil
+	}
+	persisted, err := readSpecHashesTx(ctx, tx, t.team, ref.RunID)
+	if err != nil {
+		return runstate.ReplayMembership{}, err
+	}
 	visited := map[int]bool{}
 	for id := string(ref.NodeID); ; {
 		i, generated := parents[id]
@@ -64,15 +70,11 @@ func (t *Tenant) ReadReplayMembership(ctx context.Context, authority capability.
 			if err != nil {
 				return runstate.ReplayMembership{}, err
 			}
-			var persisted string
-			err = tx.QueryRowContext(ctx, `SELECT spec_hash FROM nodes WHERE team=? AND run_id=? AND node_id=?`, t.team, ref.RunID, job.ID).Scan(&persisted)
-			if errors.Is(err, sql.ErrNoRows) {
+			hash, exists := persisted[job.ID]
+			if !exists {
 				return runstate.ReplayMembership{}, replayDrift("accepted expansion member has no persisted job")
 			}
-			if err != nil {
-				return runstate.ReplayMembership{}, err
-			}
-			if persisted != string(accepted) {
+			if hash != string(accepted) {
 				return runstate.ReplayMembership{}, replayDrift("persisted job differs from its accepted declaration")
 			}
 			expansion.Members = append(expansion.Members, job.ID)
@@ -80,6 +82,23 @@ func (t *Tenant) ReadReplayMembership(ctx context.Context, authority capability.
 		out.Expansions = append(out.Expansions, expansion)
 		id = string(expansions[i].Source.NodeID)
 	}
+}
+
+// perf: one statement reads every job's persisted hash, so a read costs the same at 3 members as at 256.
+func readSpecHashesTx(ctx context.Context, tx *storeTx, team Team, run runspec.RunID) (map[string]string, error) {
+	rows, err := tx.queryContext(ctx, `SELECT node_id,spec_hash FROM nodes WHERE team=? AND run_id=?`, team, run)
+	if err != nil {
+		return nil, err
+	}
+	hashes := map[string]string{}
+	for rows.Next() {
+		var id, hash string
+		if err := rows.Scan(&id, &hash); err != nil {
+			return nil, errors.Join(err, rows.Close())
+		}
+		hashes[id] = hash
+	}
+	return hashes, errors.Join(rows.Err(), rows.Close())
 }
 
 // safety: only the current holder of a live, direct, uncancelled award for exactly ref may read. An award issued
