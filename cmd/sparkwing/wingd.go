@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"os/signal"
@@ -81,8 +82,8 @@ func foregroundOptions(inv clisurface.Invocation, options wingd.LocalStartOption
 			return options, err
 		}
 	}
-	if inv.Has("version") {
-		options.Version = inv.Value("version")
+	if inv.Has("version") && inv.Value("version") != options.Version {
+		return options, &clisurface.UsageError{Path: inv.Command.Path, Message: fmt.Sprintf("--version %q does not match the executing build %q", inv.Value("version"), options.Version)}
 	}
 	options.Standalone = options.Standalone || inv.Has("standalone-reason")
 	return options, nil

@@ -352,7 +352,7 @@ var commandFlagDescriptions = map[string]string{
 	"sparkwing wingd run --headroom":                           "Accepted by the parser, but the foreground controller refuses to start when it is given.",
 	"sparkwing wingd run --standalone-reason":                  "Accepted when nonempty but has no effect on the foreground controller.",
 	"sparkwing wingd run --state-db":                           "Accepted by the parser, but the foreground controller refuses to start when it is given.",
-	"sparkwing wingd run --version":                            "Version the foreground controller reports, the installed CLI version by default.",
+	"sparkwing wingd run --version":                            "Expected version of the executing CLI. A mismatch prevents the controller from starting.",
 	"sparkwing-controller admin freeze --operator":             "Your operator account ID, recorded as the actor.",
 	"sparkwing-controller admin freeze --reason":               "Why you are freezing the team, up to 500 characters; audit rows leave it out.",
 	"sparkwing-controller admin freeze --team":                 "Slug of the team to freeze.",
