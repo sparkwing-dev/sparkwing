@@ -15,8 +15,8 @@ type ControllerRun struct {
 	RunID string
 }
 
-// controllerOwnedHorizon bounds the capacity and owner deadlines of controller-owned runs. The controller renews them
-// on every reconciliation pass, so they lapse only while no controller runs.
+// safety: this horizon bounds how long a controller-run reservation outlives the controller.
+// Reconciliation renews capacity subject to the current lease ceilings.
 const controllerOwnedHorizon = time.Minute
 
 // controllerActor is the actor for the controller's own transitions on runID; the single active controller (the

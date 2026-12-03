@@ -52,7 +52,7 @@ func (s *Server) engineEndpoints() []controllerwire.Endpoint {
 		},
 		{
 			Method: "GET", Pattern: "/api/v1/runs/{run}", Authentication: capability.AuthCapability,
-			Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: engine.handleRunDetail,
+			Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.handleRunObservation,
 		},
 		{
 			Method: "GET", Pattern: "/api/v1/runs/{run}/snapshot", Authentication: capability.AuthCapability,

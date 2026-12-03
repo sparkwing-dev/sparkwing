@@ -40,6 +40,7 @@ type engineClient struct {
 	callBound time.Duration
 	bearer    func(context.Context) (string, error)
 	launcher  bool
+	holdLogs  bool
 }
 
 func (c *engineClient) request(ctx context.Context, method, pattern, path, key string, input, output any) error {
@@ -51,6 +52,8 @@ type heldRead struct {
 	wait       time.Duration
 	version    string
 	unmodified bool
+	logs       bool
+	logHeld    bool
 	// perf: spec names the sealed spec the owner holds; specOmitted is the hash the answer left out.
 	spec        string
 	specOmitted string
@@ -121,11 +124,14 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 	if held != nil && held.after != "" {
 		req.Header.Set("If-None-Match", `W/"`+held.after+`"`)
 		req.Header.Set(localhostwire.SnapshotWaitHeader, strconv.FormatInt(held.wait.Milliseconds(), 10))
-		if httpClient.Timeout > 0 {
-			extended := *httpClient
-			extended.Timeout += held.wait
-			httpClient = &extended
-		}
+	}
+	if held != nil && held.logs {
+		req.Header.Set(localhostwire.LogWaitHeader, strconv.FormatInt(held.wait.Milliseconds(), 10))
+	}
+	if held != nil && (held.after != "" || held.logs) && httpClient.Timeout > 0 {
+		extended := *httpClient
+		extended.Timeout += held.wait
+		httpClient = &extended
 	}
 	if held != nil && held.spec != "" {
 		req.Header.Set(localhostwire.SpecHeldHeader, held.spec)
@@ -185,6 +191,7 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 			}
 		} else {
 			if held != nil {
+				held.logHeld = resp.Header.Get(localhostwire.LogHeldHeader) == "1"
 				held.specOmitted = resp.Header.Get(localhostwire.SpecOmittedHeader)
 				held.rowsBase = resp.Header.Get(localhostwire.RowsBaseHeader)
 				held.version, _ = strings.CutPrefix(strings.TrimSuffix(strings.TrimPrefix(resp.Header.Get("ETag"), "W/"), `"`), `"`)

@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
@@ -19,9 +20,28 @@ func (c *engineClient) ReadRun(ctx context.Context, run string) (controllerwire.
 	if !validSelector(run) {
 		return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
 	}
-	err := c.request(ctx, "GET", "/api/v1/runs/{run}", "/api/v1/runs/"+url.PathEscape(run)+"", "", nil, &result)
+	err := c.request(ctx, "GET", "/api/v1/runs/{run}", runDetailPath(run), "", nil, &result)
 	return result, err
 }
+
+// WaitRunOutcome requests the local completion projection and optionally holds it until the status changes.
+func (c *engineClient) WaitRunOutcome(ctx context.Context, run, after string, wait time.Duration) (controllerwire.RunDetail, string, error) {
+	if !validSelector(run) {
+		return controllerwire.RunDetail{}, "", &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
+	}
+	held := heldRead{after: after, wait: wait}
+	var result controllerwire.RunOutcome
+	err := c.send(ctx, "GET", "/api/v1/runs/{run}", runDetailPath(run)+"?projection=outcome", "", nil, &result, &held)
+	if err == nil && held.unmodified {
+		if after == "" || held.version != after {
+			return controllerwire.RunDetail{}, "", &apierr.Error{Code: apierr.ProtocolError, Message: "controller returned an unmatched run outcome version"}
+		}
+		result = controllerwire.RunOutcome{ID: run, Status: after}
+	}
+	return controllerwire.RunDetail{ID: result.ID, Status: result.Status}, held.version, err
+}
+
+func runDetailPath(run string) string { return "/api/v1/runs/" + url.PathEscape(run) }
 
 func (c *engineClient) ReadSnapshot(ctx context.Context, run string) (controllerwire.ScheduleSnapshot, error) {
 	var result controllerwire.ScheduleSnapshot

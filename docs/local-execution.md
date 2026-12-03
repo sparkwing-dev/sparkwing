@@ -1031,3 +1031,20 @@ Local publication has a 45-second request deadline. During publication, a second
 Ctrl-C abandons the upload and reports that the run stayed local-only. Publication
 failure preserves the local execution verdict. Published history never replaces
 the team's latest successful execution pin.
+
+## Local controller reservation recovery
+
+The local SQLite controller reconciles controller-dispatched runs after committed
+writes and when work comes due. The maintenance tick still runs once a second.
+The controller renews quiet reservations about every 30 seconds. Active
+concurrency holders and waiters keep their one-second renewal cadence.
+Shorter lease deadlines and unsettled work can require an earlier pass.
+
+After a crash, an ungrouped reservation with a one-minute lease normally has
+30 to 60 seconds left. Once it expires, the restarted controller reacquires
+capacity through the ordinary admission rules.
+
+In normal operation, a maintenance-loop stall of about 30 seconds can use up
+the remaining time on an ungrouped one-minute lease. Before hourly storage
+maintenance, the controller renews reservations to give that pass about a
+minute. Job leases, funding, and cancellation can change the time available.

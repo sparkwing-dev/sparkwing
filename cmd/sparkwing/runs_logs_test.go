@@ -7,6 +7,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -14,10 +17,15 @@ import (
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
+	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
+	"github.com/sparkwing-dev/sparkwing/internal/controller"
 	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
+	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
+	"github.com/sparkwing-dev/sparkwing/internal/store"
+	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
@@ -237,7 +245,7 @@ func TestRunLogsTriggerFollowPreservesTransportAndBearer(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"records":[],"next_cursor":"","truncated":false,"complete":true}`)), Header: make(http.Header)}, nil
 	})}}
-	if err := followControllerRunLogs(t.Context(), options, "r1", "plain", &out, waitStatusPoll, false); err != nil || out.Len() != 0 {
+	if err := followControllerRunLogs(t.Context(), options, "r1", "plain", &out, waitStatusPoll, false, false); err != nil || out.Len() != 0 {
 		t.Fatalf("follow=%q err=%v", out.String(), err)
 	}
 }
@@ -608,7 +616,7 @@ func TestRunFollowDiagnosticsRequireVerboseOrSearch(t *testing.T) {
 		options := client.EngineOptions{URL: "https://controller.example", HTTP: &http.Client{Transport: logRoundTrip(func(*http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body)), Header: make(http.Header)}, nil
 		})}}
-		if err := followControllerRunLogs(t.Context(), options, "r1", "json", &out, waitStatusPoll, verbose); err != nil {
+		if err := followControllerRunLogs(t.Context(), options, "r1", "json", &out, waitStatusPoll, verbose, false); err != nil {
 			t.Fatal(err)
 		}
 		if strings.Contains(out.String(), "lease_keeper") != verbose || !strings.Contains(out.String(), "hello user") || !strings.Contains(out.String(), "job_succeeded") {
@@ -642,7 +650,7 @@ func TestLocalRunVerboseReachesLogWriter(t *testing.T) {
 			deps.resolve = func(ctx context.Context, options localRunOptions) (localRunRuntime, error) {
 				runtime, err := resolve(ctx, options)
 				runtime.follow = func(ctx context.Context, run, format string, out io.Writer, _ <-chan struct{}) error {
-					return followControllerRunLogs(ctx, transport, run, format, out, nil, options.verbose)
+					return followControllerRunLogs(ctx, transport, run, format, out, nil, options.verbose, false)
 				}
 				return runtime, err
 			}
@@ -661,4 +669,152 @@ func TestLocalRunVerboseReachesLogWriter(t *testing.T) {
 			}
 		})
 	}
+}
+
+type fakeHeldLogReader struct {
+	fakeLogReader
+	hold func(context.Context, string, controllerwire.LogQuery) (controllerwire.LogPage, error)
+}
+
+func (f fakeHeldLogReader) ReadHeldLogs(ctx context.Context, run string, q controllerwire.LogQuery) (controllerwire.LogPage, error) {
+	return f.hold(ctx, run, q)
+}
+
+func TestAttachedLogFollowHoldsAfterConsecutiveIdlePagesAndResumesPollingOnOutput(t *testing.T) {
+	polls, holds, waits := 0, 0, 0
+	reader := fakeHeldLogReader{
+		fakeLogReader: fakeLogReader{read: func(_ context.Context, _ string, q controllerwire.LogQuery) (controllerwire.LogPage, error) {
+			polls++
+			switch polls {
+			case 1:
+				return controllerwire.LogPage{NextCursor: "same"}, nil
+			case 2, 3:
+				if q.Cursor != "same" {
+					t.Fatalf("idle cursor = %q", q.Cursor)
+				}
+				return controllerwire.LogPage{NextCursor: "same"}, nil
+			case 4:
+				if holds != 2 || q.Cursor != "new" {
+					t.Fatalf("post-wake cursor = %q after %d holds", q.Cursor, holds)
+				}
+				return controllerwire.LogPage{Complete: true, NextCursor: "end"}, nil
+			default:
+				t.Fatalf("unexpected poll %d", polls)
+				return controllerwire.LogPage{}, nil
+			}
+		}},
+		hold: func(_ context.Context, _ string, q controllerwire.LogQuery) (controllerwire.LogPage, error) {
+			holds++
+			if polls != 3 || q.Cursor != "same" {
+				t.Fatalf("held cursor = %q after %d polls", q.Cursor, polls)
+			}
+			if holds == 1 {
+				return controllerwire.LogPage{NextCursor: "same", Held: true}, nil
+			}
+			return controllerwire.LogPage{NextCursor: "new", Held: true, Records: []controllerwire.LogRecord{jobLogRecord("run", "done")}}, nil
+		},
+	}
+	var out bytes.Buffer
+	err := observeRunLogs(t.Context(), logInvocation(t, "logs", "--run", "run", "--follow", "-o", "plain"), reader, nil, &out, io.Discard,
+		func(context.Context, time.Duration) error { waits++; return nil })
+	if err != nil || waits != 4 || polls != 4 || holds != 2 || out.String() != "done\n" {
+		t.Fatalf("polls=%d holds=%d waits=%d output=%q err=%v", polls, holds, waits, out.String(), err)
+	}
+}
+
+func TestAttachedLogFollowPollsNormallyWhenControllerAtHoldLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		st, err := teststore.Open(t, filepath.Join(t.TempDir(), "state.db"), teststore.WithClock(time.Now))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := st.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		var run store.Run
+		run.ID, run.Pipeline, run.Status = "run-limit", "fixture", "running"
+		if err := teststore.SeedRun(st, t.Context(), store.DefaultTeam, run); err != nil {
+			t.Fatal(err)
+		}
+		peer := capability.Subject{Kind: capability.SubjectLocal, ID: "local:fixture"}
+		server := controller.New(st, nil).WithPeerIdentity(func(*http.Request) capability.Subject { return peer })
+		handler := server.Handler()
+
+		initialReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/runs/run-limit/logs", nil)
+		initialReq.Header.Set("Accept", "application/json")
+		initialReply := httptest.NewRecorder()
+		handler.ServeHTTP(initialReply, initialReq)
+		var firstPage controllerwire.LogPage
+		if initialReply.Code != http.StatusOK || json.Unmarshal(initialReply.Body.Bytes(), &firstPage) != nil || firstPage.NextCursor == "" {
+			t.Fatalf("initial log page = %d %s", initialReply.Code, initialReply.Body)
+		}
+
+		holdCtx, cancelHolds := context.WithCancel(t.Context())
+		const callerHoldLimit = 8
+		held := make([]chan *httptest.ResponseRecorder, 0, callerHoldLimit)
+		defer func() {
+			cancelHolds()
+			for _, ans := range held {
+				<-ans
+			}
+		}()
+		for range callerHoldLimit {
+			req := httptest.NewRequestWithContext(holdCtx, http.MethodGet, "/api/v1/runs/run-limit/logs?cursor="+url.QueryEscape(firstPage.NextCursor), nil)
+			req.Header.Set("Accept", "application/json")
+			req.Header.Set(localhostwire.LogWaitHeader, "5000")
+			ans := make(chan *httptest.ResponseRecorder, 1)
+			held = append(held, ans)
+			go func() {
+				reply := httptest.NewRecorder()
+				handler.ServeHTTP(reply, req)
+				ans <- reply
+			}()
+			synctest.Wait()
+			select {
+			case reply := <-ans:
+				t.Fatalf("hold saturator returned early: %d %s", reply.Code, reply.Body)
+			default:
+			}
+		}
+
+		var pollTimes []time.Time
+		waitRequests := 0
+		options := client.EngineOptions{
+			URL: "http://local",
+			HTTP: &http.Client{Transport: logRoundTrip(func(req *http.Request) (*http.Response, error) {
+				pollTimes = append(pollTimes, time.Now())
+				reply := httptest.NewRecorder()
+				handler.ServeHTTP(reply, req)
+				if req.Header.Get(localhostwire.LogWaitHeader) != "" {
+					waitRequests++
+					if reply.Header().Get(localhostwire.LogHeldHeader) != "" {
+						t.Errorf("declined hold carried %s=%q", localhostwire.LogHeldHeader, reply.Header().Get(localhostwire.LogHeldHeader))
+					}
+					if waitRequests == 2 {
+						if err := teststore.SeedRunFinish(st, t.Context(), store.DefaultTeam, "run-limit", "success", ""); err != nil {
+							t.Errorf("finish run: %v", err)
+						}
+					}
+				}
+				return reply.Result(), nil
+			})},
+		}
+		followCtx, cancelFollow := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancelFollow()
+		var out bytes.Buffer
+		err = followControllerRunLogs(followCtx, options, "run-limit", "plain", &out, localFollowWait(nil), false, true)
+		if err != nil {
+			t.Fatalf("followControllerRunLogs: %v", err)
+		}
+		if waitRequests != 3 || len(pollTimes) != 6 {
+			t.Fatalf("waitRequests=%d polls=%d, want 3 wait requests across 6 polls", waitRequests, len(pollTimes))
+		}
+		for i := 1; i < len(pollTimes); i++ {
+			if gap := pollTimes[i].Sub(pollTimes[i-1]); gap != localFollowPoll {
+				t.Fatalf("poll %d gap = %v, want %v", i, gap, localFollowPoll)
+			}
+		}
+	})
 }

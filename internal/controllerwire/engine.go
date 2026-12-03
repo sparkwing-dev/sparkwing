@@ -401,6 +401,12 @@ type RunDetail struct {
 	Retry *RetryDetail `json:"retry,omitempty"`
 }
 
+// RunOutcome is the projection used while an attached local run waits to finish.
+type RunOutcome struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+}
+
 // RetryDetail names a retry's mode and jobs whose source results it has materialized.
 type RetryDetail struct {
 	Mode   string   `json:"mode"`
