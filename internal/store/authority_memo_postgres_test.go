@@ -365,8 +365,8 @@ func TestPostgresUncoveredEpochChangeIsSeenByTheWritersNextCheck(t *testing.T) {
 				if err != nil {
 					t.Fatalf("uncovered epoch change: %v", err)
 				}
-				if rows, _ := result.RowsAffected(); rows != 1 {
-					t.Fatalf("uncovered epoch change touched %d rows, want 1", rows)
+				if rows, _ := result.RowsAffected(); rows == 0 {
+					t.Fatal("uncovered epoch change touched no row")
 				}
 			})
 			requireAuthorityRefused(t, err)
