@@ -57,7 +57,9 @@ func (pipeline) Plan(_ context.Context, p *sw.Plan, _ sw.NoInputs, _ sw.RunConte
         return nil
     })
     sw.Job(p, "untyped", func(ctx context.Context) error { return nil }).Generate(func(_ context.Context, plan *sw.Plan) error {
-        sw.Job(plan, "untyped-generated", func(ctx context.Context) error { sw.Info(ctx, "anywhere-untyped-generated-ran"); return nil })
+        for _, member := range []string{"untyped-generated", "untyped-peer-b", "untyped-peer-c"} {
+            sw.Job(plan, member, func(ctx context.Context) error { sw.Info(ctx, "anywhere-%s-ran", member); return nil })
+        }
         return nil
     })
     return nil
@@ -169,7 +171,7 @@ func TestRunAnywhereRunnerHostsPlanEvaluationAndJobs(t *testing.T) {
 	command := exec.CommandContext(triggerCtx, cli, "pipeline", "trigger", "anywhere", "--profile", "cloud", "--working-tree", "-o=json")
 	command.Dir = repo
 	output, err := command.CombinedOutput()
-	if err != nil || !strings.Contains(string(output), "anywhere-source-ran") || !strings.Contains(string(output), "anywhere-generated-ran") || !strings.Contains(string(output), "anywhere-untyped-generated-ran") {
+	if err != nil || !strings.Contains(string(output), "anywhere-source-ran") || !strings.Contains(string(output), "anywhere-generated-ran") || !strings.Contains(string(output), "anywhere-untyped-generated-ran") || !strings.Contains(string(output), "anywhere-untyped-peer-b-ran") || !strings.Contains(string(output), "anywhere-untyped-peer-c-ran") {
 		t.Fatalf("run-anywhere trigger: %v\n%s", err, output)
 	}
 	mu.Lock()
@@ -202,6 +204,11 @@ func TestRunAnywhereRunnerHostsPlanEvaluationAndJobs(t *testing.T) {
 
 func runAnywhereRepo(t *testing.T) string {
 	t.Helper()
+	return sdkFixtureRepo(t, "pipelines:\n  - name: anywhere\n    entrypoint: anywhere\n", runAnywherePipeline)
+}
+
+func sdkFixtureRepo(t *testing.T, configuration, program string) string {
+	t.Helper()
 	t.Setenv("GOMODCACHE", offlineGoEnv(t, "GOMODCACHE"))
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -213,8 +220,8 @@ func runAnywhereRepo(t *testing.T) string {
 	if err := os.Mkdir(directory, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	writeSDKFixture(t, directory, runAnywherePipeline)
-	writeSnapshotFile(t, repo, ".sparkwing/sparkwing.yaml", "pipelines:\n  - name: anywhere\n    entrypoint: anywhere\n", 0o600)
+	writeSDKFixture(t, directory, program)
+	writeSnapshotFile(t, repo, ".sparkwing/sparkwing.yaml", configuration, 0o600)
 	runSnapshotGit(t, repo, "add", ".")
 	runSnapshotGit(t, repo, "commit", "--quiet", "-m", "anywhere source")
 	runSnapshotGit(t, repo, "remote", "add", "origin", "https://example.test/acme/anywhere.git")

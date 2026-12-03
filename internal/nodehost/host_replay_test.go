@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -18,14 +19,25 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 	"github.com/sparkwing-dev/sparkwing/internal/source"
+	"github.com/sparkwing-dev/sparkwing/internal/store"
 
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 func TestGeneratorReplay(t *testing.T) {
+	for _, host := range []string{"run_wide", "job_bound"} {
+		t.Run(host, func(t *testing.T) { testGeneratorReplay(t, host == "job_bound") })
+	}
+}
+
+func testGeneratorReplay(t *testing.T, jobBound bool) {
 	t.Helper()
-	for _, mode := range []string{"cross_group", "cross_source", "nested", "recovery_ancestry", "duplicate_source", "dropped_peer", "changed_peer", "wrong_group", "unknown_field", "conflicting_source", "conflicting_output", "invalid_output", "undeclared_generator"} {
+	modes := []string{"cross_group", "cross_source", "nested", "recovery_ancestry", "duplicate_source", "dropped_peer", "changed_peer", "changed_base", "wrong_group", "unknown_field", "conflicting_source", "conflicting_output", "invalid_output", "undeclared_generator"}
+	if jobBound {
+		modes = append(modes, "foreign_membership", "missing_member", "membership_other_generation", "membership_other_body", "membership_unsupported")
+	}
+	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) {
 			var trace []string
 			var processes []*scriptedSDK
@@ -123,7 +135,12 @@ func TestGeneratorReplay(t *testing.T) {
 				input.Replay[0].GeneratorID = "undeclared"
 			}
 			var calls []string
-			sdk := newExecutionSDK(input.Accepted.Plan, input, "success", &trace)
+			served := input.Accepted.Plan
+			if mode == "changed_base" {
+				served.Jobs = append([]nodewire.JobSpec(nil), served.Jobs...)
+				served.Jobs[0].Steps = append(served.Jobs[0].Steps, nodewire.StepSpec{ID: "extra"})
+			}
+			sdk := newExecutionSDK(served, input, "success", &trace)
 			process := replaySDK(sdk, recovery, func(request nodewire.Request) (json.RawMessage, error) {
 				calls = append(calls, request.Closure)
 				if request.Job != "" || string(request.Input) != `{"value":7}` {
@@ -154,8 +171,25 @@ func TestGeneratorReplay(t *testing.T) {
 				}
 				return json.Marshal(nodewire.PlanDoc{Jobs: jobs})
 			})
+			var executorStore NodeTransitionStore = s
+			if jobBound {
+				membership, err := replayMembershipOracle(persisted.snapshot, input.NodeID)
+				switch mode {
+				case "foreign_membership":
+					membership.Expansions[0].Source.NodeID = "other-source"
+				case "missing_member":
+					membership.Expansions[0].Members = membership.Expansions[0].Members[:1]
+				case "membership_other_generation":
+					membership.Expansions[0].SourceGeneration++
+				case "membership_other_body":
+					membership.Expansions[0].BodyHash = "another-accepted-body"
+				case "membership_unsupported":
+					err = &apierr.Error{Code: hosterr.VersionUnsupported, Message: "controller predates replay membership"}
+				}
+				executorStore = jobBoundReplayStore{executionHostFixtureState: s, own: input.NodeID, recovery: job.OnFailureOf, membership: membership, err: err}
+			}
 			executor, err := NewNodeExecutor(ExecutorDependencies{
-				Store: s, Start: func(_ context.Context, in NodeInput, _ ExecutorActivity) (ExecutorProcess, error) {
+				Store: executorStore, Start: func(_ context.Context, in NodeInput, _ ExecutorActivity) (ExecutorProcess, error) {
 					sdk.input = in
 					return process, nil
 				},
@@ -183,7 +217,8 @@ func TestGeneratorReplay(t *testing.T) {
 			input.Entry = &source.Entry{Engine: input.Engine}
 			before, _ := json.Marshal(s.snapshot)
 			err = executor.Execute(t.Context(), input)
-			ok := mode == "cross_group" || mode == "duplicate_source" || mode == "nested" || crossSource
+			// safety: a job-bound host's membership covers only its own ancestry, so replaying another source fails closed.
+			ok := mode == "cross_group" || mode == "duplicate_source" || mode == "nested" || crossSource && !jobBound
 			if ok {
 				want := []string{"target", "peers", "empty"}
 				if crossSource {
@@ -198,9 +233,13 @@ func TestGeneratorReplay(t *testing.T) {
 			} else if err == nil {
 				t.Fatal("changed expansion reached execution")
 			} else {
+				want := hosterr.PlanDrift
+				if mode == "membership_unsupported" {
+					want = hosterr.VersionUnsupported
+				}
 				var failure *apierr.Error
-				if !errors.As(err, &failure) || failure.Code != hosterr.PlanDrift {
-					t.Fatalf("changed expansion returned %v, want plan_drift", err)
+				if !errors.As(err, &failure) || failure.Code != want {
+					t.Fatalf("changed expansion returned %v, want %s", err, want)
 				}
 			}
 			for _, record := range trace {
@@ -216,5 +255,54 @@ func TestGeneratorReplay(t *testing.T) {
 				t.Fatal("replay changed persisted topology")
 			}
 		})
+	}
+}
+
+// safety: like an award-bound client, this store returns its own row in full, its recovery source without a
+// declaration, and nothing else; membership stands in for the controller's replay projection.
+type jobBoundReplayStore struct {
+	*executionHostFixtureState
+	own, recovery string
+	membership    runstate.ReplayMembership
+	err           error
+}
+
+func (s jobBoundReplayStore) ReadNode(ctx context.Context, ref runspec.NodeRef) (runstate.NodeRow, error) {
+	row, err := s.executionHostFixtureState.ReadNode(ctx, ref)
+	switch {
+	case string(ref.NodeID) == s.own:
+		return row, err
+	case s.recovery != "" && string(ref.NodeID) == s.recovery && err == nil:
+		return runstate.NodeRow{Ref: row.Ref, Status: row.Status, Outcome: row.Outcome, Generation: row.Generation}, nil
+	}
+	return runstate.NodeRow{}, &apierr.Error{Code: hosterr.Forbidden, Message: "operation is outside the local host award"}
+}
+
+func (s jobBoundReplayStore) ReadReplayMembership(context.Context) (runstate.ReplayMembership, bool, error) {
+	return s.membership, true, s.err
+}
+
+func replayMembershipOracle(snapshot store.RunSnapshot, node string) (runstate.ReplayMembership, error) {
+	var out runstate.ReplayMembership
+	for id := node; ; {
+		found := false
+		for _, expansion := range snapshot.Expansions {
+			var plan nodewire.PlanDoc
+			if err := json.Unmarshal(expansion.Body, &plan); err != nil {
+				return out, err
+			}
+			members := make([]string, 0, len(plan.Jobs))
+			for _, job := range plan.Jobs {
+				members = append(members, job.ID)
+			}
+			if slices.Contains(members, id) {
+				out.Expansions = append(out.Expansions, runstate.ReplayExpansion{Source: expansion.Source, SourceGeneration: expansion.SourceGeneration, BodyHash: expansion.BodyHash, Members: members})
+				id, found = string(expansion.Source.NodeID), true
+				break
+			}
+		}
+		if !found {
+			return out, nil
+		}
 	}
 }

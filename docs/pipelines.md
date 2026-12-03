@@ -405,6 +405,12 @@ Each generated job has its own state, attempts and placement. The host validates
 and persists expansions before scheduling them. See
 [Generated jobs](sdk.md#generated-jobs).
 
+From v0.68.0 through v0.85.0, a generator like this one that emits two or more
+jobs fails each of them with `plan_drift`, "generator replay added a job absent
+from the accepted expansion", on Sparkwing Cloud and on registered runners,
+including GitHub Actions runners. A local `sparkwing run` is unaffected. v0.85.1
+fixes it; upgrade the controller and the runners.
+
 ## Modifier scope discipline
 
 | Modifier | Layer | Notes |

@@ -146,6 +146,7 @@ func wireOperations() map[string]wireOperation {
 	}
 	result["GET /api/v1/runs/{run}/local-host/snapshot"] = snapshot
 	result["GET /api/v1/runs/{run}/local-host/nodes/{job}/snapshot"] = operation("Read awarded job state and declared artifact and recovery selectors", nil, localhostwire.LocalNodeSnapshot{})
+	result["GET /api/v1/runs/{run}/local-host/nodes/{job}/replay-membership"] = operation("Read the accepted member job IDs a generated job's replay must reconstruct", nil, runstate.ReplayMembership{})
 
 	result["POST /api/v1/team/billing/standing-request"] = operation("Contact operators for High standing, higher limits or larger payments", wire.StandingRequestWrite{}, wire.StandingRequest{})
 	result["GET /api/v1/operator/standing-requests"] = operation("List open standing requests", nil, wire.OperatorStandingQueue{})

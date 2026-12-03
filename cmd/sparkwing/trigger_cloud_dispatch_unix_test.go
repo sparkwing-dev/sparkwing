@@ -21,6 +21,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/deployment/deploymenttest"
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
+	"github.com/sparkwing-dev/sparkwing/internal/runners"
 	"github.com/sparkwing-dev/sparkwing/internal/runners/launcher"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
@@ -83,13 +84,18 @@ func main() { sw.Register("Deploy", func() sw.Pipeline[sw.NoInputs] { return pip
 	runSnapshotGit(t, repo, "commit", "--quiet", "-m", "cloud source")
 	runSnapshotGit(t, repo, "remote", "add", "origin", "https://git.example/acme/app.git")
 	writeSnapshotFile(t, repo, "edited.txt", "working tree only\n", 0o600)
+	return cloudDispatchSetupIn(t, sqliteControllerStore, funded, repo, "deploy-prod", args...)
+}
+
+func cloudDispatchSetupIn(t *testing.T, openStore controllerStore, funded bool, repo, pipeline string, args ...string) cloudDispatch {
+	t.Helper()
 	t.Chdir(repo)
 
 	api := httptest.NewUnstartedServer(nil)
 	t.Cleanup(api.Close)
 	endpoint := "http://" + api.Listener.Addr().String()
 	now := time.Now().UTC()
-	state, server, member := burstIntakeDeploymentController(t, endpoint, deploymenttest.Cloud(t, endpoint), teststore.WithClock(func() time.Time { return now }))
+	state, server, member := burstIntakeDeploymentControllerOn(t, openStore, endpoint, deploymenttest.Cloud(t, endpoint), teststore.WithClock(func() time.Time { return now }))
 	api.Config.Handler = server.Handler()
 	api.Start()
 	if err := os.WriteFile(os.Getenv("SPARKWING_CONFIG"), []byte("profiles:\n  cloud: { controller: { url: "+endpoint+", token: "+member+" } }\n"), 0o600); err != nil {
@@ -125,7 +131,7 @@ func main() { sw.Register("Deploy", func() sw.Pipeline[sw.NoInputs] { return pip
 			t.Fatal(err)
 		}
 	}
-	flags, err := parseTriggerFlagsArgs(append([]string{"deploy-prod", "--profile=cloud", "--working-tree"}, args...))
+	flags, err := parseTriggerFlagsArgs(append([]string{pipeline, "--profile=cloud", "--working-tree"}, args...))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,8 +422,25 @@ func newCloudDispatchLauncher(t *testing.T, f cloudDispatch) *cloudDispatchLaunc
 
 func (l *cloudDispatchLauncher) launch(t *testing.T, kind capability.UnitKind, job string) controllerwire.ClaimedUnit {
 	t.Helper()
+	var unit controllerwire.ClaimedUnit
+	launched, err := l.bootstrap(t, cloudDispatchHost(func(_ context.Context, exchanged controllerwire.ClaimedUnit) error { unit = exchanged; return nil }))
+	if !launched {
+		t.Fatalf("launcher %s claim: %v", kind, err)
+	}
+	if err != nil {
+		t.Fatalf("Cloud %s bootstrap: %v", kind, err)
+	}
+	if unit.Unit != kind || unit.JobID != job || unit.Delivery != capability.DeliveryDirect {
+		t.Fatalf("launcher awarded %s %q, want %s %q", unit.Unit, unit.JobID, kind, job)
+	}
+	l.claimed = append(l.claimed, unit.Unit)
+	return unit
+}
+
+func (l *cloudDispatchLauncher) bootstrap(t *testing.T, host runners.UnitHost) (bool, error) {
+	t.Helper()
 	if launched, err := l.runtime.LaunchOne(t.Context()); err != nil || !launched {
-		t.Fatalf("launcher %s claim: launched=%v %v", kind, launched, err)
+		return false, err
 	}
 	jobs, err := l.kube.BatchV1().Jobs("cloud").List(t.Context(), metav1.ListOptions{})
 	if err != nil || len(jobs.Items) != 1 {
@@ -437,16 +460,7 @@ func (l *cloudDispatchLauncher) launch(t *testing.T, kind capability.UnitKind, j
 	if err != nil {
 		t.Fatal(err)
 	}
-	var unit controllerwire.ClaimedUnit
-	host := launcher.BootstrapHost{ControllerURL: l.f.endpoint, Host: cloudDispatchHost(func(_ context.Context, exchanged controllerwire.ClaimedUnit) error { unit = exchanged; return nil })}
-	if err := host.Run(t.Context(), award); err != nil {
-		t.Fatalf("Cloud %s bootstrap: %v", kind, err)
-	}
-	if unit.Unit != kind || unit.JobID != job || unit.Delivery != capability.DeliveryDirect {
-		t.Fatalf("launcher awarded %s %q, want %s %q", unit.Unit, unit.JobID, kind, job)
-	}
-	l.claimed = append(l.claimed, unit.Unit)
-	return unit
+	return true, launcher.BootstrapHost{ControllerURL: l.f.endpoint, Host: host}.Run(t.Context(), award)
 }
 
 func (l *cloudDispatchLauncher) complete(t *testing.T, unit controllerwire.ClaimedUnit) {
