@@ -42,6 +42,10 @@ func (c *LocalHostClient) ProcessClient(ctx context.Context, principal capabilit
 	if job == "" || principal.Capability.Unit == capability.UnitNode && principal.Capability.Binding.NodeID != job {
 		return nil, localHostClientRefusal()
 	}
+	// perf: nativeTransport just refreshed authority; reuse controller-verified immutable inputs.
+	if req, secrets, ok := c.verifiedProcessInputs(); ok {
+		return &NativeProcessClient{transport: transport, run: c.run, job: job, request: req, secrets: secrets}, nil
+	}
 	snapshot, err := c.ReadSnapshot(ctx, c.run)
 	if err != nil {
 		return nil, err

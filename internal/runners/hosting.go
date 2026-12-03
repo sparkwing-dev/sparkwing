@@ -100,6 +100,9 @@ func captureUnit(unit controllerwire.ClaimedUnit) (controllerwire.ClaimedUnit, e
 	if err == nil {
 		err = json.Unmarshal(data, &captured)
 	}
+	if err == nil && unit.Accepted != nil && captured.Accepted != nil {
+		captured.Accepted.AcceptedGeneration = unit.Accepted.AcceptedGeneration
+	}
 	return captured, err
 }
 

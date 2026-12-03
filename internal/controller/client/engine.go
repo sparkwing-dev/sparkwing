@@ -56,6 +56,11 @@ type heldRead struct {
 	specOmitted string
 	rowsHeld    string
 	rowsBase    string
+	// perf: accepted names the accepted identity the node host holds; acceptedOmitted is echoed on omission.
+	accepted                 string
+	acceptedOmitted          string
+	acceptedOmittedMalformed bool
+	acceptedGeneration       int64
 }
 
 func (c *engineClient) send(ctx context.Context, method, pattern, path, key string, input, output any, held *heldRead) (resultErr error) {
@@ -133,6 +138,9 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 	if held != nil && held.rowsHeld != "" {
 		req.Header.Set(localhostwire.RowsHeldHeader, held.rowsHeld)
 	}
+	if held != nil && held.accepted != "" {
+		req.Header.Set(localhostwire.AcceptedHeldHeader, held.accepted)
+	}
 
 	if c.bearer != nil {
 		bearerCtx, bearerTiming := otelutil.StartOperation(ctx, "controller.bearer")
@@ -188,6 +196,8 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 				held.specOmitted = resp.Header.Get(localhostwire.SpecOmittedHeader)
 				held.rowsBase = resp.Header.Get(localhostwire.RowsBaseHeader)
 				held.version, _ = strings.CutPrefix(strings.TrimSuffix(strings.TrimPrefix(resp.Header.Get("ETag"), "W/"), `"`), `"`)
+				held.acceptedOmitted, held.acceptedOmittedMalformed = parseAcceptedOmittedHeader(resp.Header)
+				held.acceptedGeneration = parseAcceptedGenerationHeader(resp.Header)
 				if resp.StatusCode == http.StatusNotModified {
 					held.unmodified = true
 					return resp.Body.Close()
@@ -351,8 +361,42 @@ func (c *engineClient) readResponse(resp *http.Response, output any) (bool, erro
 	if claim, ok := output.(*controllerwire.ClaimResponse); ok {
 		claim.PollAfter, _ = parseDelaySeconds(resp.Header.Get(controllerwire.ClaimPollAfterHeader))
 		claim.Held = resp.Header.Get(controllerwire.ClaimHeldHeader) != ""
+		if claim.Claim != nil && claim.Claim.Delivery == capability.DeliveryDirect && claim.Claim.Unit == capability.UnitNode && claim.Claim.Accepted != nil {
+			claim.Claim.Accepted.AcceptedGeneration = parseAcceptedGenerationHeader(resp.Header)
+		}
+	}
+	if exchange, ok := output.(*controllerwire.ExchangeResponse); ok {
+		if exchange.Claim.Delivery == capability.DeliveryDirect && exchange.Claim.Unit == capability.UnitNode && exchange.Claim.Accepted != nil {
+			exchange.Claim.Accepted.AcceptedGeneration = parseAcceptedGenerationHeader(resp.Header)
+		}
 	}
 	return false, nil
+}
+
+func parseAcceptedOmittedHeader(header http.Header) (value string, malformed bool) {
+	values := header.Values(localhostwire.AcceptedOmittedHeader)
+	if len(values) == 0 {
+		return "", false
+	}
+	if len(values) != 1 {
+		return "", true
+	}
+	if _, ok := localhostwire.ParseAcceptedIdentity(values[0]); !ok {
+		return "", true
+	}
+	return values[0], false
+}
+
+func parseAcceptedGenerationHeader(header http.Header) int64 {
+	values := header.Values(localhostwire.AcceptedGenerationHeader)
+	if len(values) != 1 {
+		return 0
+	}
+	gen, err := strconv.ParseInt(values[0], 10, 64)
+	if err != nil || gen <= 0 || strconv.FormatInt(gen, 10) != values[0] {
+		return 0
+	}
+	return gen
 }
 
 func responseObject(data []byte) (map[string]json.RawMessage, error) {

@@ -59,11 +59,12 @@ func (h *ClaimedNodeHost) Execute(parent context.Context, input NodeInput) (err 
 	if err := context.Cause(parent); err != nil {
 		return err
 	}
-	spec, err := h.sourceSpec(parent, input)
+	spec, snapshot, err := h.sourceSpec(parent, input)
 	if err != nil {
 		return err
 	}
-	if err := h.Masks.initializeAccepted(parent, h.Store, input.Accepted); err != nil {
+	// perf: sourceSpec just read this run's snapshot; reuse it rather than reading twice back to back.
+	if err := h.Masks.initializeAcceptedSnapshot(snapshot, input.Accepted); err != nil {
 		return err
 	}
 	actor := executorActor(input)
@@ -136,37 +137,38 @@ func (h *ClaimedNodeHost) execute(ctx context.Context, input NodeInput, spec sou
 	return errors.Join(err, context.Cause(ctx))
 }
 
-func (h *ClaimedNodeHost) sourceSpec(ctx context.Context, input NodeInput) (source.Spec, error) {
+func (h *ClaimedNodeHost) sourceSpec(ctx context.Context, input NodeInput) (source.Spec, store.RunSnapshot, error) {
 	snapshot, err := h.Store.ReadSnapshot(ctx, input.Accepted.RunID)
 	if err != nil {
-		return source.Spec{}, err
+		return source.Spec{}, store.RunSnapshot{}, err
 	}
 	accepted, err := ownerAccepted(snapshot.Run)
 	if err != nil {
-		return source.Spec{}, err
+		return source.Spec{}, store.RunSnapshot{}, err
 	}
 	if !reflect.DeepEqual(accepted, input.Accepted) {
-		return source.Spec{}, executorError(hosterr.SpecDrift, "job award differs from persisted acceptance")
+		return source.Spec{}, store.RunSnapshot{}, executorError(hosterr.SpecDrift, "job award differs from persisted acceptance")
 	}
 	if input.Engine.Identity != snapshot.Run.Spec.Resolved.Engine {
-		return source.Spec{}, executorError(hosterr.SpecDrift, "job award differs from the accepted engine")
+		return source.Spec{}, store.RunSnapshot{}, executorError(hosterr.SpecDrift, "job award differs from the accepted engine")
 	}
 	ref := runspec.NodeRef{RunID: runspec.RunID(input.Accepted.RunID), NodeID: runspec.NodeID(input.NodeID)}
 	row, err := h.Store.ReadNode(ctx, ref)
 	if err != nil {
-		return source.Spec{}, err
+		return source.Spec{}, store.RunSnapshot{}, err
 	}
 	if row.Ref != ref || row.ClaimedBy != input.Authority.Holder || row.CapabilityPrefix != input.Authority.CapabilityPrefix || row.Generation != input.Generation || row.Attempt != input.Attempt {
-		return source.Spec{}, executorError(hosterr.LockHeld, "job award no longer holds the persisted claim")
+		return source.Spec{}, store.RunSnapshot{}, executorError(hosterr.LockHeld, "job award no longer holds the persisted claim")
 	}
 	constructed, err := NewNodeInput(accepted, row, input.Engine, input.GrantedRunner)
 	if err != nil {
-		return source.Spec{}, err
+		return source.Spec{}, store.RunSnapshot{}, err
 	}
 	if constructed.SpecHash != input.SpecHash || !reflect.DeepEqual(constructed.Execution, input.Execution) {
-		return source.Spec{}, executorError(hosterr.SpecDrift, "job award differs from persisted execution settings")
+		return source.Spec{}, store.RunSnapshot{}, executorError(hosterr.SpecDrift, "job award differs from persisted execution settings")
 	}
-	return source.ForExecution(*snapshot.Run.Spec)
+	spec, err := source.ForExecution(*snapshot.Run.Spec)
+	return spec, snapshot, err
 }
 
 func (h *ClaimedNodeHost) setupFailure(ctx context.Context, input NodeInput, failure error) error {
