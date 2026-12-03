@@ -205,23 +205,19 @@ func acquireLockRows(ctx context.Context, tx *storeTx, set lockSet) error {
 		if slices.ContainsFunc(tx.authorityLocks, func(held rowLock) bool { return holds(held, row) }) {
 			continue
 		}
-		// safety: a row first found absent is asked for again in place; a row created since is locked now.
-		if i := slices.IndexFunc(tx.authorityLocks, func(held rowLock) bool { return held.absent && held.sameRow(row) && (held.write || !row.write) }); i >= 0 {
-			absent, err := tx.operator.acquireRowLock(ctx, tx, row)
-			if err != nil {
-				return err
-			}
-			tx.authorityLocks[i].absent = absent
-			continue
-		}
+		// safety: an entry for a row found absent holds nothing, so asking for that row again is a new acquisition:
+		// it passes the same order check, and a lock it takes is a new entry a savepoint rollback can drop.
 		for _, held := range tx.authorityLocks {
-			if compareStoreLocks(row.key, held.key) < 0 || held.sameRow(row) {
+			if compareStoreLocks(row.key, held.key) < 0 || held.sameRow(row) && !held.absent {
 				return fmt.Errorf("incomplete authority lock set: %s %v after %s %v", row.key.tier, row.key.keys, held.key.tier, held.key.keys)
 			}
 		}
 		absent, err := tx.operator.acquireRowLock(ctx, tx, row)
 		if err != nil {
 			return err
+		}
+		if absent && slices.ContainsFunc(tx.authorityLocks, func(held rowLock) bool { return held.absent && held.sameRow(row) }) {
+			continue
 		}
 		row.absent = absent
 		tx.authorityLocks = append(tx.authorityLocks, row)
@@ -259,16 +255,8 @@ func lockFinancialTeamsTx(ctx context.Context, tx *storeTx, teams ...Team) error
 		if slices.ContainsFunc(tx.authorityLocks, func(held rowLock) bool { return holds(held, row) }) {
 			continue
 		}
-		if i := slices.IndexFunc(tx.authorityLocks, func(held rowLock) bool { return held.absent && held.sameRow(row) && held.write }); i >= 0 {
-			absent, err := tx.operator.acquireRowLock(ctx, tx, row)
-			if err != nil {
-				return err
-			}
-			tx.authorityLocks[i].absent = absent
-			continue
-		}
 		for _, held := range tx.authorityLocks {
-			if held.key.tier == lockTeam && (held.sameRow(row) || held.key.keys[0] > string(team)) {
+			if held.key.tier == lockTeam && (held.sameRow(row) && !held.absent || held.key.keys[0] > string(team)) {
 				tx.err = errors.New("financial lock order: declare all teams for update in sorted order before the ledger")
 				return tx.err
 			}
