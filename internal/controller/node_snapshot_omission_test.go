@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -19,7 +20,9 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
+	"github.com/sparkwing-dev/sparkwing/internal/engine"
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
+	"github.com/sparkwing-dev/sparkwing/internal/lease"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/nodehost"
 	"github.com/sparkwing-dev/sparkwing/internal/runners"
@@ -67,7 +70,7 @@ func (f *nodeOmissionFixture) advance(d time.Duration) {
 func newNodeOmissionFixtureOn(t *testing.T, open storeOpener) *nodeOmissionFixture {
 	t.Helper()
 	f := &nodeOmissionFixture{
-		clockNow: time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC),
+		clockNow: time.Now().UTC().Truncate(time.Second),
 	}
 	e, tenant := engineRuntimeStoreOn(t, open, teststore.WithClock(f.now))
 	engineSQL(t, e.Store, `UPDATE triggers SET expires_at=? WHERE team='a' AND id='run'`, f.now().Add(time.Hour).UnixNano())
@@ -294,6 +297,12 @@ func decodeNodeSnapshot(t *testing.T, rec *httptest.ResponseRecorder) localhostw
 		t.Fatalf("decode node snapshot (status %d): %v\nbody: %s", rec.Code, err, rec.Body.String())
 	}
 	return out
+}
+
+type nodeHostFunc func(context.Context, nodehost.NodeInput) error
+
+func (f nodeHostFunc) Execute(ctx context.Context, input nodehost.NodeInput) error {
+	return f(ctx, input)
 }
 
 func TestNodeSnapshotOmissionSQLite(t *testing.T) {
@@ -571,6 +580,149 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 		}
 	})
 
+	t.Run("non-ancestor expansion masking registrations redact hosted output with omission on and off", func(t *testing.T) {
+		const nonAncestorSecret = "non-ancestor-secret-value-42"
+		for _, tc := range []struct {
+			name   string
+			omitOn bool
+			seed   bool
+		}{
+			{name: "omission_on", omitOn: true, seed: true},
+			{name: "omission_off", omitOn: false, seed: false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				f := newNodeOmissionFixtureOn(t, open)
+				unrelReg, err := runspec.BuildSecretRegistration(runspec.Request{}, runspec.Resolved{
+					SecretRegistration: runspec.SecretRegistration{
+						Defaults: []runspec.SecretValue{{Raw: nonAncestorSecret}},
+					},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				unrelRegBytes, err := json.Marshal(unrelReg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				unrelBody := []byte(`{"jobs":[{"id":"job-z-hidden","steps":[{"id":"s"}]}]}`)
+				unrelHash, err := runspec.CanonicalHash(struct {
+					Body         json.RawMessage
+					Registration runspec.SecretRegistration
+				}{unrelBody, unrelReg})
+				if err != nil {
+					t.Fatal(err)
+				}
+				engineSQL(t, f.store, `UPDATE nodes SET expansion_body=?,expansion_digest=?,expansion_registration=? WHERE team='a' AND run_id='run' AND node_id='job-b'`,
+					unrelBody, string(unrelHash), unrelRegBytes)
+
+				handler := f.server.Handler()
+				if !tc.omitOn {
+					handler = f.serverOff.Handler()
+				}
+				omittedCount := 0
+				rawBodies := []string{}
+				transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					rec := httptest.NewRecorder()
+					handler.ServeHTTP(rec, r)
+					if strings.HasSuffix(r.URL.Path, "/snapshot") {
+						if rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" {
+							omittedCount++
+						}
+						rawBodies = append(rawBodies, rec.Body.String())
+					}
+					return rec.Result(), nil
+				})
+				hostClient, err := client.NewNodeHostClient(client.EngineOptions{
+					URL:    "http://local",
+					HTTP:   &http.Client{Transport: transport},
+					Bearer: func(context.Context) (string, error) { return f.nodeBearer, nil },
+				}, "run", "job-a")
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = hostClient.Close() })
+				if tc.seed {
+					hostClient.SeedAccepted(f.nodeClaim.Request, f.nodeClaim.Accepted.Spec, f.nodeClaim.Accepted.Plan, f.nodeClaim.Accepted.PlanHash, f.acceptedGen)
+				}
+				ctrlClient, err := client.NewEngineClient(client.EngineOptions{
+					URL:    "http://local",
+					HTTP:   &http.Client{Transport: transport},
+					Bearer: func(context.Context) (string, error) { return f.nodeBearer, nil },
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				remoteStore, err := nodehost.NewRemoteHostStore(ctrlClient, hostClient, f.nodeClaim.UnitID, func() bool { return false })
+				if err != nil {
+					t.Fatal(err)
+				}
+				principal, err := hostClient.Principal(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				runInput, err := nodehost.NewRunInput(f.nodeClaim)
+				if err != nil {
+					t.Fatal(err)
+				}
+				inputs, err := runners.NativeInputs(t.Context(), remoteStore, f.nodeClaim, principal, runInput)
+				if err != nil {
+					t.Fatalf("NativeInputs: %v", err)
+				}
+
+				masker := secrets.NewMasker()
+				var maskedOutput string
+				executed := false
+				rawOutput := "output leaked " + nonAncestorSecret + " tail"
+				host := &nodehost.ClaimedNodeHost{
+					Store:     remoteStore,
+					Lease:     lease.Keeper{Interval: time.Second, Lease: 5 * time.Second},
+					Masker:    masker,
+					Masks:     nodehost.NewMaskRegistry(masker),
+					Admission: nodehost.ComposeStartGate(remoteStore, nil, false),
+					Acquire: func(_ context.Context, spec source.Spec, _ source.Options) (*source.Entry, error) {
+						return &source.Entry{
+							Engine:  engine.Resolved{Identity: inputs.Node.Engine.Identity},
+							RepoKey: spec.RepoKey,
+							SHA:     spec.SHA,
+						}, nil
+					},
+					Executor: nodeHostFunc(func(context.Context, nodehost.NodeInput) error {
+						executed = true
+						maskedOutput = masker.Mask(rawOutput)
+						return errors.New("executor error with " + nonAncestorSecret)
+					}),
+				}
+				execErr := host.Execute(t.Context(), inputs.Node)
+				if !executed {
+					t.Fatalf("hosted executor did not run; Execute error = %v", execErr)
+				}
+				if execErr == nil {
+					t.Fatal("expected fake executor error")
+				}
+				if strings.Contains(execErr.Error(), nonAncestorSecret) {
+					t.Fatalf("hosted error leaked non-ancestor expansion secret: %v", execErr)
+				}
+				if maskedOutput == "" || maskedOutput == rawOutput || strings.Contains(maskedOutput, nonAncestorSecret) {
+					t.Fatalf("hosted output leaked non-ancestor expansion secret: %q", maskedOutput)
+				}
+				if tc.omitOn && omittedCount == 0 {
+					t.Fatal("expected omitted snapshot reads when omission is enabled")
+				}
+				if !tc.omitOn && omittedCount != 0 {
+					t.Fatalf("expected zero omitted snapshot reads when omission is disabled, got %d", omittedCount)
+				}
+				if len(rawBodies) == 0 {
+					t.Fatal("expected snapshot responses to be observed")
+				}
+				for _, body := range rawBodies {
+					if strings.Contains(body, "job-z-hidden") {
+						t.Fatalf("unrelated non-ancestor expansion body leaked into job-a snapshot: %s", body)
+					}
+				}
+			})
+		}
+	})
+
 	t.Run("draining cancel-requested job and run return full snapshot without omission", func(t *testing.T) {
 		f := newNodeOmissionFixtureOn(t, open)
 		nowNS := f.now().UnixNano()
@@ -648,6 +800,193 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 			snap := decodeNodeSnapshot(t, rec)
 			if snap.Run.Spec == nil || len(snap.Run.Plan) == 0 {
 				t.Fatal("column mismatch did not return full snapshot")
+			}
+		})
+
+		t.Run("missing legacy secret_registration key falls back without NULL scan error", func(t *testing.T) {
+			f := newNodeOmissionFixtureOn(t, open)
+			var specJSON []byte
+			if err := teststore.SQL(t, f.store).QueryRowContext(t.Context(), `SELECT spec_json FROM runs WHERE team='a' AND id='run'`).Scan(&specJSON); err != nil {
+				t.Fatal(err)
+			}
+			var raw map[string]any
+			if err := json.Unmarshal(specJSON, &raw); err != nil {
+				t.Fatal(err)
+			}
+			resolved := raw["resolved"].(map[string]any)
+			delete(resolved, "secret_registration")
+			legacyBytes, err := json.Marshal(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			engineSQL(t, f.store, `UPDATE runs SET spec_json=? WHERE team='a' AND id='run'`, legacyBytes)
+			rec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
+			if rec.Code != http.StatusOK || rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" || rec.Header().Get(localhostwire.AcceptedGenerationHeader) != "" {
+				t.Fatalf("missing legacy field failed: status=%d headers=%+v body=%s", rec.Code, rec.Header(), rec.Body.String())
+			}
+			snap := decodeNodeSnapshot(t, rec)
+			if snap.Run.Spec == nil || len(snap.Run.Plan) == 0 {
+				t.Fatal("missing legacy field did not return full snapshot")
+			}
+		})
+
+		t.Run("malformed spec_json fails closed without omission", func(t *testing.T) {
+			f := newNodeOmissionFixtureOn(t, open)
+			query := `UPDATE runs SET spec_json=? WHERE team='a' AND id='run'`
+			if f.store.Dialect() == store.DialectPostgres {
+				query = `UPDATE runs SET spec_json=$1 WHERE team='a' AND id='run'`
+			}
+			if _, err := teststore.SQL(t, f.store).ExecContext(t.Context(), query, []byte(`{bad-json`)); err != nil {
+				t.Fatal(err)
+			}
+			rec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
+			if rec.Code == http.StatusOK || rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" || rec.Header().Get(localhostwire.AcceptedGenerationHeader) != "" {
+				t.Fatalf("malformed spec_json unexpectedly succeeded: status=%d headers=%+v", rec.Code, rec.Header())
+			}
+		})
+
+		t.Run("malformed plan_json fails closed without omission", func(t *testing.T) {
+			f := newNodeOmissionFixtureOn(t, open)
+			engineSQL(t, f.store, `UPDATE runs SET plan_json=? WHERE team='a' AND id='run'`, []byte(`{bad-json`))
+			rec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
+			if rec.Code == http.StatusOK || rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" || rec.Header().Get(localhostwire.AcceptedGenerationHeader) != "" {
+				t.Fatalf("malformed plan_json unexpectedly succeeded: status=%d headers=%+v", rec.Code, rec.Header())
+			}
+		})
+
+		t.Run("ambiguous duplicate-key spec_json falls back to full without omission", func(t *testing.T) {
+			f := newNodeOmissionFixtureOn(t, open)
+			var specJSON string
+			if err := teststore.SQL(t, f.store).QueryRowContext(t.Context(), `SELECT spec_json FROM runs WHERE team='a' AND id='run'`).Scan(&specJSON); err != nil {
+				t.Fatal(err)
+			}
+			dupSpec := strings.Replace(specJSON, `{"`, `{"version":1,"`, 1)
+			if dupSpec == specJSON {
+				t.Fatal("failed to craft duplicate-key spec_json")
+			}
+			engineSQL(t, f.store, `UPDATE runs SET spec_json=? WHERE team='a' AND id='run'`, []byte(dupSpec))
+			rec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
+			if rec.Code != http.StatusOK || rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" || rec.Header().Get(localhostwire.AcceptedGenerationHeader) != "" {
+				t.Fatalf("duplicate-key spec_json omitted: status=%d headers=%+v", rec.Code, rec.Header())
+			}
+			snap := decodeNodeSnapshot(t, rec)
+			if snap.Run.Spec == nil || len(snap.Run.Plan) == 0 {
+				t.Fatal("duplicate-key spec_json did not return full snapshot")
+			}
+			docs, err := f.tenant.ReadClaimRunDocuments(t.Context(), "run")
+			if err != nil || docs.AcceptedGeneration != 0 {
+				t.Fatalf("ReadClaimRunDocuments advertised generation on duplicate-key spec: gen=%d err=%v", docs.AcceptedGeneration, err)
+			}
+		})
+
+		t.Run("ambiguous duplicate-key plan_json falls back to full without omission", func(t *testing.T) {
+			f := newNodeOmissionFixtureOn(t, open)
+			var planJSON string
+			if err := teststore.SQL(t, f.store).QueryRowContext(t.Context(), `SELECT plan_json FROM runs WHERE team='a' AND id='run'`).Scan(&planJSON); err != nil {
+				t.Fatal(err)
+			}
+			dupPlan := strings.Replace(planJSON, `{"jobs":`, `{"jobs":[],"jobs":`, 1)
+			if dupPlan == planJSON {
+				t.Fatal("failed to craft duplicate-key plan_json")
+			}
+			engineSQL(t, f.store, `UPDATE runs SET plan_json=? WHERE team='a' AND id='run'`, []byte(dupPlan))
+			rec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
+			if rec.Code != http.StatusOK || rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" || rec.Header().Get(localhostwire.AcceptedGenerationHeader) != "" {
+				t.Fatalf("duplicate-key plan_json omitted: status=%d headers=%+v", rec.Code, rec.Header())
+			}
+			snap := decodeNodeSnapshot(t, rec)
+			if snap.Run.Spec == nil || len(snap.Run.Plan) == 0 {
+				t.Fatal("duplicate-key plan_json did not return full snapshot")
+			}
+		})
+
+		t.Run("spec_json body drift under unchanged seal columns falls back without omission", func(t *testing.T) {
+			f := newNodeOmissionFixtureOn(t, open)
+			var specJSON string
+			if err := teststore.SQL(t, f.store).QueryRowContext(t.Context(), `SELECT spec_json FROM runs WHERE team='a' AND id='run'`).Scan(&specJSON); err != nil {
+				t.Fatal(err)
+			}
+			driftedSpec := strings.Replace(specJSON, `"entrypoint":""`, `"entrypoint":"Tampered"`, 1)
+			if driftedSpec == specJSON {
+				t.Fatal("failed to craft drifted spec_json")
+			}
+			engineSQL(t, f.store, `UPDATE runs SET spec_json=? WHERE team='a' AND id='run'`, []byte(driftedSpec))
+			rec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
+			if rec.Code != http.StatusOK || rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" || rec.Header().Get(localhostwire.AcceptedGenerationHeader) != "" {
+				t.Fatalf("drifted spec_json omitted: status=%d headers=%+v", rec.Code, rec.Header())
+			}
+			snap := decodeNodeSnapshot(t, rec)
+			if snap.Run.Spec == nil || len(snap.Run.Plan) == 0 {
+				t.Fatal("drifted spec_json did not return full snapshot")
+			}
+		})
+
+		t.Run("plan_json body drift under unchanged seal columns falls back without omission", func(t *testing.T) {
+			f := newNodeOmissionFixtureOn(t, open)
+			var planJSON string
+			if err := teststore.SQL(t, f.store).QueryRowContext(t.Context(), `SELECT plan_json FROM runs WHERE team='a' AND id='run'`).Scan(&planJSON); err != nil {
+				t.Fatal(err)
+			}
+			driftedPlan := strings.Replace(planJSON, `"step-b"`, `"step-tampered"`, 1)
+			if driftedPlan == planJSON {
+				t.Fatal("failed to craft drifted plan_json")
+			}
+			engineSQL(t, f.store, `UPDATE runs SET plan_json=? WHERE team='a' AND id='run'`, []byte(driftedPlan))
+			rec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
+			if rec.Code != http.StatusOK || rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" || rec.Header().Get(localhostwire.AcceptedGenerationHeader) != "" {
+				t.Fatalf("drifted plan_json omitted: status=%d headers=%+v", rec.Code, rec.Header())
+			}
+			snap := decodeNodeSnapshot(t, rec)
+			if snap.Run.Spec == nil || len(snap.Run.Plan) == 0 {
+				t.Fatal("drifted plan_json did not return full snapshot")
+			}
+		})
+
+		t.Run("protected job-level secret argument in plan_json stays inline without omission", func(t *testing.T) {
+			f := newNodeOmissionFixtureOn(t, open)
+			plan := nodewire.PlanDoc{
+				Jobs: []nodewire.JobSpec{
+					{
+						ID:        "job-a",
+						Steps:     []nodewire.StepSpec{{ID: "step-a"}},
+						Arguments: []nodewire.ArgumentDescription{{Name: "api_key", Type: "string", Secret: true}},
+					},
+					{ID: "job-b", Steps: []nodewire.StepSpec{{ID: "step-b"}}},
+				},
+			}
+			planBytes, err := json.Marshal(plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			planHash, err := runspec.CanonicalHash(json.RawMessage(planBytes))
+			if err != nil {
+				t.Fatal(err)
+			}
+			reSpec := f.nodeClaim.Accepted.Spec
+			reSpec.PlanHash = planHash
+			reSpec.Hash, err = runspec.CanonicalHash(reSpec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reSpecBytes, err := json.Marshal(reSpec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			engineSQL(t, f.store, `UPDATE runs SET spec_json=?,spec_hash=?,plan_json=?,plan_hash=? WHERE team='a' AND id='run'`,
+				reSpecBytes, string(reSpec.Hash), planBytes, string(planHash))
+			reID := localhostwire.AcceptedIdentity{
+				RequestHash: string(f.nodeClaim.Request.Hash),
+				SpecHash:    string(reSpec.Hash),
+				PlanHash:    string(planHash),
+				Generation:  f.acceptedGen,
+			}.Format()
+			rec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, "run", "job-a", reID)
+			if rec.Code != http.StatusOK || rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" || rec.Header().Get(localhostwire.AcceptedGenerationHeader) != "" {
+				t.Fatalf("job-level secret argument omitted: status=%d headers=%+v", rec.Code, rec.Header())
+			}
+			snap := decodeNodeSnapshot(t, rec)
+			if snap.Run.Spec == nil || len(snap.Run.Plan) == 0 {
+				t.Fatal("job-level secret argument did not return full snapshot")
 			}
 		})
 	})
@@ -1005,6 +1344,65 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 			assertRefusedIdentically(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
 		})
 
+		t.Run("started job with zero-bound award succeeds for full and omitted reads", func(t *testing.T) {
+			f := newNodeOmissionFixtureOn(t, open)
+			mayStartBody, err := json.Marshal(localhostwire.LocalCapacityRequest{
+				Binding: runstate.CapacityBinding{
+					RunID:      "run",
+					NodeID:     "job-a",
+					Generation: f.nodeClaim.Binding.Generation,
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			engineClaimHTTP(t, f.server.Handler(), f.nodeBearer, "POST", "/api/v1/runs/run/local-host/may-start", string(mayStartBody), http.StatusOK)
+
+			zero := runspec.AttemptOrdinal(0)
+			startBody, err := json.Marshal(runstate.NodeCommandPayload{
+				To:            runstate.NodeRunning,
+				Cause:         runstate.CauseStart,
+				SourceAttempt: &zero,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			engineClaimHTTP(t, f.server.Handler(), f.nodeBearer, "POST", "/api/v1/runs/run/local-host/nodes/job-a/transition", string(startBody), http.StatusOK)
+
+			var status string
+			var attempt int64
+			if err := teststore.SQL(t, f.store).QueryRowContext(t.Context(), `SELECT status,attempt FROM nodes WHERE team='a' AND run_id='run' AND node_id='job-a'`).Scan(&status, &attempt); err != nil {
+				t.Fatal(err)
+			}
+			if status != string(runstate.StatusRunning) || attempt != 1 {
+				t.Fatalf("expected running job at attempt 1, got status=%q attempt=%d", status, attempt)
+			}
+			if f.nodeClaim.Binding.Attempt != 0 {
+				t.Fatalf("expected zero-bound award attempt, got %d", f.nodeClaim.Binding.Attempt)
+			}
+
+			fullRec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, "run", "job-a")
+			if fullRec.Code != http.StatusOK {
+				t.Fatalf("started full read status %d: %s", fullRec.Code, fullRec.Body.String())
+			}
+			fullSnap := decodeNodeSnapshot(t, fullRec)
+			if fullSnap.Run.Spec == nil || len(fullSnap.Run.Plan) == 0 || len(fullSnap.Nodes) != 1 || fullSnap.Nodes[0].Attempt != 1 {
+				t.Fatalf("unexpected started full snapshot: spec=%v plan=%d nodes=%+v", fullSnap.Run.Spec != nil, len(fullSnap.Run.Plan), fullSnap.Nodes)
+			}
+
+			omittedRec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
+			if omittedRec.Code != http.StatusOK {
+				t.Fatalf("started omitted read status %d: %s", omittedRec.Code, omittedRec.Body.String())
+			}
+			if got := omittedRec.Header().Get(localhostwire.AcceptedOmittedHeader); got != f.identity {
+				t.Fatalf("started omitted header = %q, want %q", got, f.identity)
+			}
+			omittedSnap := decodeNodeSnapshot(t, omittedRec)
+			if omittedSnap.Run.Spec != nil || (len(omittedSnap.Run.Plan) != 0 && string(omittedSnap.Run.Plan) != "null") || len(omittedSnap.Nodes) != 1 || omittedSnap.Nodes[0].Attempt != 1 {
+				t.Fatalf("unexpected started omitted snapshot: spec=%v plan=%s nodes=%+v", omittedSnap.Run.Spec != nil, string(omittedSnap.Run.Plan), omittedSnap.Nodes)
+			}
+		})
+
 		t.Run("stale attempt refused identically", func(t *testing.T) {
 			f := newNodeOmissionFixtureOn(t, open)
 			var rawAuth []byte
@@ -1021,8 +1419,34 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 				t.Fatal(err)
 			}
 			engineSQL(t, f.store, `UPDATE capabilities SET authority_json=? WHERE prefix=?`, updatedAuth, f.nodePrefix)
-			engineSQL(t, f.store, `UPDATE nodes SET attempt=2 WHERE team='a' AND run_id='run' AND node_id='job-a'`)
+			engineSQL(t, f.store, `UPDATE nodes SET status='running',started_at=?,attempt=2 WHERE team='a' AND run_id='run' AND node_id='job-a'`, f.now().UnixNano())
 			assertRefusedIdentically(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
+			held := &store.AcceptedDocumentsIdentity{
+				RequestHash: string(f.nodeClaim.Request.Hash),
+				SpecHash:    string(f.nodeClaim.Accepted.Spec.Hash),
+				PlanHash:    string(f.nodeClaim.Accepted.PlanHash),
+				Generation:  f.acceptedGen,
+			}
+			authRef := capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: f.nodePrefix}
+			if _, err := f.tenant.ReadNodeStartup(t.Context(), authRef, runspec.NodeRef{RunID: "run", NodeID: "job-a"}, held); err == nil {
+				t.Fatal("direct ReadNodeStartup unexpectedly authorized stale attempt")
+			}
+		})
+
+		t.Run("mismatched live capability_prefix refused identically", func(t *testing.T) {
+			f := newNodeOmissionFixtureOn(t, open)
+			engineSQL(t, f.store, `UPDATE nodes SET capability_prefix='rotated-prefix' WHERE team='a' AND run_id='run' AND node_id='job-a'`)
+			assertRefusedIdentically(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
+			held := &store.AcceptedDocumentsIdentity{
+				RequestHash: string(f.nodeClaim.Request.Hash),
+				SpecHash:    string(f.nodeClaim.Accepted.Spec.Hash),
+				PlanHash:    string(f.nodeClaim.Accepted.PlanHash),
+				Generation:  f.acceptedGen,
+			}
+			authRef := capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: f.nodePrefix}
+			if _, err := f.tenant.ReadNodeStartup(t.Context(), authRef, runspec.NodeRef{RunID: "run", NodeID: "job-a"}, held); err == nil {
+				t.Fatal("direct ReadNodeStartup unexpectedly authorized mismatched capability_prefix")
+			}
 		})
 
 		t.Run("expired lease refused identically under fixture clock", func(t *testing.T) {
