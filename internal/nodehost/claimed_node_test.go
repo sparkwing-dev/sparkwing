@@ -282,3 +282,19 @@ func TestClaimedExecutionRefusesLegacyMaskingSealBeforeSourceOrProcess(t *testin
 		})
 	}
 }
+
+func TestClaimedNodeHostAcquiresWithinItsRun(t *testing.T) {
+	input, _, host, _ := claimedNodeFixture(t)
+	acquire := host.Acquire
+	var run string
+	host.Acquire = func(ctx context.Context, spec source.Spec, opts source.Options) (*source.Entry, error) {
+		run = opts.Run
+		return acquire(ctx, spec, opts)
+	}
+	if err := host.Execute(t.Context(), input); err != nil {
+		t.Fatal(err)
+	}
+	if run == "" || run != input.Accepted.RunID {
+		t.Fatalf("claimed job acquired source for run %q, want %q", run, input.Accepted.RunID)
+	}
+}

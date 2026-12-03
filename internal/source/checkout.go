@@ -46,6 +46,22 @@ func PrepareCheckout(ctx context.Context, spec Spec, options Options) (entry *En
 	}()
 	checkout := spec.LocalCheckout
 	client := gitClient{owner: options.ownerGit(), env: gitEnvironment(environment), bundleTransport: options.BundleTransport, masker: options.Base.Masker, lookup: options.LookupHost}
+	var runRoot string
+	var published bool
+	if options.Run != "" && spec.LocalCheckout != "" && spec.CommittedCheckout {
+		runRoot, err = runCheckoutPath(options.RunRoot, options.Run, options.pipelineCheckout)
+		if err != nil {
+			return entry, err
+		}
+		published, err = publishedRunCheckout(runRoot)
+		if err != nil {
+			return entry, err
+		}
+		if published {
+			client.workspace = runRoot
+			checkout = filepath.Join(runRoot, "checkout")
+		}
+	}
 	if checkout == "" {
 		if !filepath.IsAbs(options.Workspace) {
 			return entry, errors.New("remote source requires an absolute host workspace")
@@ -90,17 +106,20 @@ func PrepareCheckout(ctx context.Context, spec Spec, options Options) (entry *En
 			}
 		}
 	}
-	actual, err := client.run(ctx, checkout, "", "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
-	if err != nil {
-		if spec.LocalCheckout == "" || spec.SHA != "" || !gitExit(err, 1) {
-			return entry, err
-		}
-		branch, branchErr := client.run(ctx, checkout, "", "symbolic-ref", "--quiet", "HEAD")
-		if branchErr != nil {
-			return entry, errors.Join(err, branchErr)
-		}
-		if _, refErr := client.run(ctx, checkout, "", "show-ref", "--verify", "--quiet", branch); !gitExit(refErr, 1) {
-			return entry, errors.Join(err, refErr)
+	var actual string
+	if !published {
+		actual, err = client.run(ctx, checkout, "", "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+		if err != nil {
+			if spec.LocalCheckout == "" || spec.SHA != "" || !gitExit(err, 1) {
+				return entry, err
+			}
+			branch, branchErr := client.run(ctx, checkout, "", "symbolic-ref", "--quiet", "HEAD")
+			if branchErr != nil {
+				return entry, errors.Join(err, branchErr)
+			}
+			if _, refErr := client.run(ctx, checkout, "", "show-ref", "--verify", "--quiet", branch); !gitExit(refErr, 1) {
+				return entry, errors.Join(err, refErr)
+			}
 		}
 	}
 	if entry.DefaultBranch == "" && (spec.LocalCheckout != "") {
@@ -111,87 +130,121 @@ func PrepareCheckout(ctx context.Context, spec Spec, options Options) (entry *En
 			return entry, err
 		}
 	}
-	if spec.LocalCheckout != "" && (spec.CommittedCheckout || options.LocalBundle != "" || spec.SHA != "" && !strings.EqualFold(actual, spec.SHA)) {
+	if !published && spec.LocalCheckout != "" && (spec.CommittedCheckout || options.LocalBundle != "" || spec.SHA != "" && !strings.EqualFold(actual, spec.SHA)) {
 		if !filepath.IsAbs(options.Workspace) {
 			return entry, errors.New("selected local revision requires an absolute host workspace")
 		}
 		if err := fssecure.EnsureDir(options.Workspace); err != nil {
 			return entry, err
 		}
-		root, err := fssecure.MkdirPrivateTemp(options.Workspace, "revision-")
-		if err != nil {
-			return entry, err
-		}
-		entry.ownedDirectory = root
-		client.workspace = root
-		selected := filepath.Join(root, "checkout")
 		revision := spec.SHA
 		if revision == "" {
 			revision = actual
 		}
-		local := client
-		local.env = append(append([]string{}, client.env...), "GIT_ALLOW_PROTOCOL=file")
-		policy := spec.Checkout.Policy
-		if err := initCheckout(ctx, &client, selected, checkout, revision); err != nil {
-			return entry, err
-		}
-		if options.LocalBundle != "" {
-			if err := unbundle(ctx, &client, selected, options.LocalBundle, func(missing []string) error {
-				_, err := local.run(ctx, selected, "", append(append(fetchArgs(policy), "--", checkout), missing...)...)
+		materialize := func(root string) error {
+			client.workspace = root
+			selected := filepath.Join(root, "checkout")
+			local := client
+			local.env = append(append([]string{}, client.env...), "GIT_ALLOW_PROTOCOL=file")
+			policy := spec.Checkout.Policy
+			if err := initCheckout(ctx, &client, selected, checkout, revision); err != nil {
 				return err
-			}); err != nil {
-				return entry, err
 			}
-			if err := preserveSnapshotBytes(selected); err != nil {
-				return entry, err
-			}
-		}
-
-		_, presentErr := client.run(ctx, selected, "", "cat-file", "-e", revision+"^{commit}")
-		if presentErr != nil || policy.Tags != nil && *policy.Tags {
-			if _, err := local.run(ctx, selected, "", append(fetchArgs(policy), "--", checkout, revision)...); err != nil {
-				return entry, err
-			}
-		}
-		if entry.DefaultBranch != "" {
-			defaultRef := "refs/remotes/origin/" + entry.DefaultBranch
-			if _, err := client.run(ctx, selected, "", "symbolic-ref", "refs/remotes/origin/HEAD", defaultRef); err != nil {
-				return entry, err
-			}
-			if checkoutDepth(policy) == 0 {
-				if err := copyTrackedBaseline(ctx, &local, checkout, selected, defaultRef); err != nil {
-					return entry, err
+			if options.LocalBundle != "" {
+				if err := unbundle(ctx, &client, selected, options.LocalBundle, func(missing []string) error {
+					_, err := local.run(ctx, selected, "", append(append(fetchArgs(policy), "--", checkout), missing...)...)
+					return err
+				}); err != nil {
+					return err
+				}
+				if err := preserveSnapshotBytes(selected); err != nil {
+					return err
 				}
 			}
-		}
 
-		remote := checkout
-		if policy.Submodules != nil && *policy.Submodules || policy.LFS != nil && *policy.LFS {
-			remote, err = client.run(ctx, checkout, "", "remote", "get-url", "origin")
+			_, presentErr := client.run(ctx, selected, "", "cat-file", "-e", revision+"^{commit}")
+			if presentErr != nil || policy.Tags != nil && *policy.Tags {
+				if _, err := local.run(ctx, selected, "", append(fetchArgs(policy), "--", checkout, revision)...); err != nil {
+					return err
+				}
+			}
+			if entry.DefaultBranch != "" {
+				defaultRef := "refs/remotes/origin/" + entry.DefaultBranch
+				if _, err := client.run(ctx, selected, "", "symbolic-ref", "refs/remotes/origin/HEAD", defaultRef); err != nil {
+					return err
+				}
+				if checkoutDepth(policy) == 0 {
+					if err := copyTrackedBaseline(ctx, &local, checkout, selected, defaultRef); err != nil {
+						return err
+					}
+				}
+			}
+
+			var err error
+			remote := checkout
+			if policy.Submodules != nil && *policy.Submodules || policy.LFS != nil && *policy.LFS {
+				remote, err = client.run(ctx, checkout, "", "remote", "get-url", "origin")
+				if err != nil {
+					return err
+				}
+				if options.Access != nil {
+					remote, err = client.authorizeRemote(ctx, spec, remote, options.Access)
+					if err != nil {
+						return err
+					}
+				}
+				if _, err := client.run(ctx, selected, "", "remote", "set-url", "origin", remote); err != nil {
+					return err
+				}
+			}
+			if err := checkoutCommit(ctx, &client, spec, selected, remote, revision); err != nil {
+				return err
+			}
+			if runRoot != "" {
+				actual, err := client.run(ctx, selected, "", "rev-parse", "--verify", "HEAD^{commit}")
+				if err != nil {
+					return err
+				}
+				if !strings.EqualFold(actual, revision) {
+					return errors.New("source checkout HEAD differs from the selected commit")
+				}
+				return os.WriteFile(filepath.Join(root, runCheckoutCommitFile), []byte(actual), 0o600)
+			}
+			return nil
+		}
+		var root string
+		if runRoot == "" {
+			root, err = fssecure.MkdirPrivateTemp(options.Workspace, "revision-")
 			if err != nil {
 				return entry, err
 			}
-			if options.Access != nil {
-				remote, err = client.authorizeRemote(ctx, spec, remote, options.Access)
-				if err != nil {
-					return entry, err
-				}
+			entry.ownedDirectory = root
+			if err := materialize(root); err != nil {
+				return entry, err
 			}
-			if _, err := client.run(ctx, selected, "", "remote", "set-url", "origin", remote); err != nil {
+		} else {
+			root, err = acquireRunCheckout(ctx, runRoot, materialize)
+			if err != nil {
 				return entry, err
 			}
 		}
-		if err := checkoutCommit(ctx, &client, spec, selected, remote, revision); err != nil {
-			return entry, err
+		client.workspace = root
+		checkout = filepath.Join(root, "checkout")
+		if runRoot == "" {
+			actual, err = client.run(ctx, checkout, "", "rev-parse", "--verify", "HEAD^{commit}")
+			if err != nil {
+				return entry, err
+			}
 		}
-		checkout = selected
-		actual, err = client.run(ctx, checkout, "", "rev-parse", "--verify", "HEAD^{commit}")
+	}
+	if runRoot != "" {
+		actual, err = readRunCheckoutCommit(runRoot)
 		if err != nil {
 			return entry, err
 		}
 	}
 	if spec.SHA != "" && !strings.EqualFold(actual, spec.SHA) {
-		return entry, errors.New("source checkout HEAD differs from the sealed commit")
+		return entry, errors.New("source checkout commit differs from the sealed commit")
 	}
 	entry.SHA = actual
 	checkout, err = filepath.EvalSymlinks(checkout)
@@ -220,6 +273,7 @@ func PrepareCheckout(ctx context.Context, spec Spec, options Options) (entry *En
 	if spec.PipelineSHA != "" && (spec.PipelineSHA != actual || spec.LocalCheckout != "" && !spec.CommittedCheckout) {
 		code := spec.PipelineSource()
 		codeOptions := options
+		codeOptions.pipelineCheckout = true
 		entry.pipelineEntry, err = PrepareCheckout(ctx, code, codeOptions)
 		if err != nil {
 			return entry, err
