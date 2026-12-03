@@ -106,17 +106,20 @@ func PrepareCheckout(ctx context.Context, spec Spec, options Options) (entry *En
 			}
 		}
 	}
-	actual, err := client.run(ctx, checkout, "", "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
-	if err != nil {
-		if spec.LocalCheckout == "" || spec.SHA != "" || !gitExit(err, 1) {
-			return entry, err
-		}
-		branch, branchErr := client.run(ctx, checkout, "", "symbolic-ref", "--quiet", "HEAD")
-		if branchErr != nil {
-			return entry, errors.Join(err, branchErr)
-		}
-		if _, refErr := client.run(ctx, checkout, "", "show-ref", "--verify", "--quiet", branch); !gitExit(refErr, 1) {
-			return entry, errors.Join(err, refErr)
+	var actual string
+	if !published {
+		actual, err = client.run(ctx, checkout, "", "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+		if err != nil {
+			if spec.LocalCheckout == "" || spec.SHA != "" || !gitExit(err, 1) {
+				return entry, err
+			}
+			branch, branchErr := client.run(ctx, checkout, "", "symbolic-ref", "--quiet", "HEAD")
+			if branchErr != nil {
+				return entry, errors.Join(err, branchErr)
+			}
+			if _, refErr := client.run(ctx, checkout, "", "show-ref", "--verify", "--quiet", branch); !gitExit(refErr, 1) {
+				return entry, errors.Join(err, refErr)
+			}
 		}
 	}
 	if entry.DefaultBranch == "" && (spec.LocalCheckout != "") {
@@ -194,7 +197,20 @@ func PrepareCheckout(ctx context.Context, spec Spec, options Options) (entry *En
 					return err
 				}
 			}
-			return checkoutCommit(ctx, &client, spec, selected, remote, revision)
+			if err := checkoutCommit(ctx, &client, spec, selected, remote, revision); err != nil {
+				return err
+			}
+			if runRoot != "" {
+				actual, err := client.run(ctx, selected, "", "rev-parse", "--verify", "HEAD^{commit}")
+				if err != nil {
+					return err
+				}
+				if !strings.EqualFold(actual, revision) {
+					return errors.New("source checkout HEAD differs from the selected commit")
+				}
+				return os.WriteFile(filepath.Join(root, runCheckoutCommitFile), []byte(actual), 0o600)
+			}
+			return nil
 		}
 		var root string
 		if runRoot == "" {
@@ -214,13 +230,21 @@ func PrepareCheckout(ctx context.Context, spec Spec, options Options) (entry *En
 		}
 		client.workspace = root
 		checkout = filepath.Join(root, "checkout")
-		actual, err = client.run(ctx, checkout, "", "rev-parse", "--verify", "HEAD^{commit}")
+		if runRoot == "" {
+			actual, err = client.run(ctx, checkout, "", "rev-parse", "--verify", "HEAD^{commit}")
+			if err != nil {
+				return entry, err
+			}
+		}
+	}
+	if runRoot != "" {
+		actual, err = readRunCheckoutCommit(runRoot)
 		if err != nil {
 			return entry, err
 		}
 	}
 	if spec.SHA != "" && !strings.EqualFold(actual, spec.SHA) {
-		return entry, errors.New("source checkout HEAD differs from the sealed commit")
+		return entry, errors.New("source checkout commit differs from the sealed commit")
 	}
 	entry.SHA = actual
 	checkout, err = filepath.EvalSymlinks(checkout)

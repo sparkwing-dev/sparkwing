@@ -9,7 +9,22 @@ import (
 	"strings"
 
 	"github.com/sparkwing-dev/sparkwing/internal/fssecure"
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 )
+
+const runCheckoutCommitFile = "accepted-commit"
+
+func readRunCheckoutCommit(root string) (string, error) {
+	data, err := os.ReadFile(filepath.Join(root, runCheckoutCommitFile))
+	if err != nil {
+		return "", fmt.Errorf("read run checkout commit: %w", err)
+	}
+	commit := string(data)
+	if !runspec.IsCommitID(commit) {
+		return "", errors.New("invalid run checkout commit")
+	}
+	return commit, nil
+}
 
 func runCheckoutPath(runs, run string, pipeline bool) (string, error) {
 	control := strings.IndexFunc(run, func(r rune) bool { return r < 0x20 || r == 0x7f })

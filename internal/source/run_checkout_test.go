@@ -134,3 +134,24 @@ func TestCommittedRunKeepsSeparatePipelineRevision(t *testing.T) {
 		t.Fatalf("pipeline checkout contains the later source revision: %v", err)
 	}
 }
+
+func TestRunCheckoutRejectsTagObjectAsSealedCommit(t *testing.T) {
+	repo, _ := sourcetest.Repository(t)
+	sourcetest.Git(t, repo, "tag", "-am", "annotated", "fixture-tag")
+	tag := sourcetest.Git(t, repo, "rev-parse", "fixture-tag^{tag}")
+	workspace := t.TempDir()
+	runs := filepath.Join(workspace, "runs")
+	entry, err := source.PrepareCheckout(t.Context(), source.Spec{
+		RepoKey: "local:fixture", LocalCheckout: repo, SHA: tag, CommittedCheckout: true,
+	}, source.Options{
+		Workspace: workspace, Run: "run-a", RunRoot: runs,
+		Base: procenv.Base{Local: true, Captured: sourcetest.Environment(t)}, BuildEnvironment: sourcetest.BuildEnvironment,
+	})
+	if err == nil {
+		_ = entry.Close()
+		t.Fatal("run checkout accepted an annotated tag object as a sealed commit")
+	}
+	if _, err := os.Stat(filepath.Join(runs, "run-a", "committed-source")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("invalid checkout was published: %v", err)
+	}
+}
