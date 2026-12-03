@@ -78,6 +78,7 @@ Sparkwing code. See [node protocol](node-protocol.md).
 
 | Variable | Why it stays |
 |---|---|
+| `SPARKWING_REQUIRE_PG` | Set to `1` when verifying PostgreSQL. PostgreSQL schema fixtures fail if `SPARKWING_TEST_PG_URL` is unset or blank. |
 | `SPARKWING_TESTLEAK_HOST` | Marks the re-executed test binary in `internal/testleak`; it crosses exec, so it cannot be a flag. |
 | `SPARKWING_TEST_MANAGER_GUARD_DIR` | Shares the deny guard and its invocation record with re-executed test children. It is an internal test marker, not permission to use a manager. |
 | `SPARKWING_TEST_PG_URL` | Points the store test suite at a PostgreSQL database. |
