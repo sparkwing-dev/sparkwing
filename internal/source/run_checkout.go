@@ -1,0 +1,66 @@
+package source
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/sparkwing-dev/sparkwing/internal/fssecure"
+	"github.com/sparkwing-dev/sparkwing/internal/storage"
+)
+
+func runCheckoutPath(runs, run string) (string, error) {
+	if err := storage.SafeSegment(run); err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(runs) {
+		return "", errors.New("run root must be absolute")
+	}
+	return filepath.Join(runs, run, "committed-source"), nil
+}
+
+func publishedRunCheckout(root string) (bool, error) {
+	info, err := os.Lstat(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.IsDir() {
+		return false, fmt.Errorf("run checkout %s is not a directory", root)
+	}
+	return true, nil
+}
+
+func acquireRunCheckout(ctx context.Context, root string, materialize func(string) error) (_ string, err error) {
+	if published, err := publishedRunCheckout(root); err != nil || published {
+		return root, err
+	}
+	runDir := filepath.Dir(root)
+	if err := fssecure.EnsureDir(filepath.Dir(runDir)); err != nil {
+		return "", err
+	}
+	if err := fssecure.EnsureDir(runDir); err != nil {
+		return "", err
+	}
+	staging, err := fssecure.MkdirPrivateTemp(runDir, "revision-")
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(staging)) }()
+	if err := materialize(staging); err != nil {
+		return "", err
+	}
+	if err := context.Cause(ctx); err != nil {
+		return "", err
+	}
+	if err := os.Rename(staging, root); err != nil {
+		if info, statErr := os.Lstat(root); statErr != nil || !info.IsDir() {
+			return "", err
+		}
+	}
+	return root, nil
+}
