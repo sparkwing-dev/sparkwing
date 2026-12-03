@@ -72,8 +72,8 @@ func TestRepositoryReviewPolicyParses(t *testing.T) {
 		t.Errorf("docs_only reviewer: %v", err)
 	}
 	docs := []string{"docs/admission.md", "pkg/docs/changelog.md", "CHANGELOG.md", "README.md", "CONTRIBUTING.md"}
-	if got := p.defaultModel(docs); got != "claude-haiku" {
-		t.Errorf("docs-only diff routes to %q, want claude-haiku", got)
+	if got, want := p.defaultModel(docs), p.Reviewers[p.DocsOnly.Reviewer].Model; got != want {
+		t.Errorf("docs-only diff routes to %q, want configured docs model %q", got, want)
 	}
 	for _, mixed := range [][]string{
 		append([]string{"pkg/docs/docs.go"}, docs...),
