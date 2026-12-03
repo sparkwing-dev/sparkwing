@@ -78,6 +78,11 @@ func SealRequest(request Request, facts IntakeFacts) (SealedRequest, error) {
 	return sealed, err
 }
 
+// VerifyRequest checks that a sealed request is version 1 and matches its canonical hash.
+func VerifyRequest(r SealedRequest) error {
+	return verifyRequest(r)
+}
+
 func verifyRequest(r SealedRequest) error {
 	if r.Version != 1 || r.Request.Version != 1 || r.Hash == "" {
 		return errors.New("invalid request seal")

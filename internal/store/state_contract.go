@@ -23,10 +23,11 @@ type RunRow struct {
 
 // ClaimRunDocuments contains the sealed documents sent with a runner award.
 type ClaimRunDocuments struct {
-	Request  runspec.SealedRequest
-	Spec     *runspec.Spec
-	Plan     json.RawMessage
-	PlanHash string
+	Request            runspec.SealedRequest
+	Spec               *runspec.Spec
+	Plan               json.RawMessage
+	PlanHash           string
+	AcceptedGeneration int64
 }
 
 // ClaimDocuments projects the runner's documents from an already loaded run.
