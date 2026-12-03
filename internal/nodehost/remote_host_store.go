@@ -139,6 +139,13 @@ func (s *RemoteHostStore) renew(ctx context.Context, executing bool) (runstate.L
 
 var _ NativeHostStore = (*RemoteHostStore)(nil)
 
+func (s *RemoteHostStore) ReadReplayMembership(ctx context.Context) (runstate.ReplayMembership, bool, error) {
+	if reader, ok := s.PrivateHostState.(replayMembershipReader); ok {
+		return reader.ReadReplayMembership(ctx)
+	}
+	return runstate.ReplayMembership{}, false, nil
+}
+
 func (s *RemoteHostStore) ReadSnapshot(ctx context.Context, run string) (store.RunSnapshot, error) {
 	if owner, ok := s.PrivateHostState.(interface {
 		ReadOwnerRows(context.Context, string) (runstate.RunSnapshot, error)

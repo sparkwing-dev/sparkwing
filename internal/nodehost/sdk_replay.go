@@ -127,6 +127,10 @@ func (h *sdkCode) replay(ctx context.Context, session *executorSession, input No
 		}
 		sources[replay.SourceJob] = replay
 	}
+	membership, err := h.replayMembership(ctx)
+	if err != nil {
+		return nil, err
+	}
 	completed := map[string]bool{}
 	for _, replay := range input.Replay {
 		var source *nodewire.JobSpec
@@ -142,7 +146,7 @@ func (h *sdkCode) replay(ctx context.Context, session *executorSession, input No
 		if completed[replay.SourceJob] {
 			continue
 		}
-		generated, err := h.replaySource(ctx, session, input, *source, replay, snapshot, jobs)
+		generated, err := h.replaySource(ctx, session, input, *source, replay, snapshot, jobs, membership)
 		if err != nil {
 			return nil, err
 		}
@@ -152,11 +156,15 @@ func (h *sdkCode) replay(ctx context.Context, session *executorSession, input No
 	return jobs, nil
 }
 
-func (h *sdkCode) replaySource(ctx context.Context, session *executorSession, input NodeInput, source nodewire.JobSpec, replay GeneratorReplay, snapshot store.RunSnapshot, existing []nodewire.JobSpec) ([]nodewire.JobSpec, error) {
-	expected, err := h.replayMembers(snapshot, replay)
+func (h *sdkCode) replaySource(ctx context.Context, session *executorSession, input NodeInput, source nodewire.JobSpec, replay GeneratorReplay, snapshot store.RunSnapshot, existing []nodewire.JobSpec, membership *runstate.ReplayMembership) ([]nodewire.JobSpec, error) {
+	expected, bodyHash, err := h.replayMembers(snapshot, replay)
 	if err != nil {
 		return nil, err
 	}
+	if err := checkReplayMembership(membership, input.Accepted.RunID, replay, bodyHash, expected); err != nil {
+		return nil, err
+	}
+	awarded := input.NodeID
 	input.NodeID = replay.SourceJob
 	body, err := h.generate(ctx, session, input, source, replay.Output)
 	if err != nil {
@@ -193,26 +201,87 @@ func (h *sdkCode) replaySource(ctx context.Context, session *executorSession, in
 				return nil, executorError(hosterr.PlanDrift, "generator replay overwrote an existing job")
 			}
 		}
-		if !expected[generated.ID] {
+		accepted, ok := expected[generated.ID]
+		if !ok {
 			return nil, executorError(hosterr.PlanDrift, "generator replay changed the accepted member set")
 		}
-		row, err := h.Store.ReadNode(ctx, runspec.NodeRef{RunID: runspec.RunID(input.Accepted.RunID), NodeID: runspec.NodeID(generated.ID)})
-		if err != nil {
-			return nil, executorError(hosterr.PlanDrift, "generator replay added a job absent from the accepted expansion")
-		}
-		hash, err := runspec.CanonicalHash(generated)
-		if err != nil {
+		if err := h.checkReplayedMember(ctx, input.Accepted.RunID, generated, accepted, membership != nil && generated.ID != awarded); err != nil {
 			return nil, err
-		}
-		if string(hash) != row.SpecHash || row.Ref.RunID != runspec.RunID(input.Accepted.RunID) || row.Ref.NodeID != runspec.NodeID(generated.ID) {
-			return nil, executorError(hosterr.PlanDrift, "generator replay changed a persisted job")
 		}
 		delete(expected, generated.ID)
 	}
 	return expansion.Jobs, nil
 }
 
-func replayTopology(reconstructed []nodewire.JobSpec, snapshot store.RunSnapshot, replacing map[string]bool) ([]nodewire.JobSpec, error) {
+// safety: a host that may read only its own node compares a sibling with its accepted declaration, which the
+// controller has checked against the persisted row.
+func (h *sdkCode) checkReplayedMember(ctx context.Context, run string, generated, accepted nodewire.JobSpec, sibling bool) error {
+	hash, err := runspec.CanonicalHash(generated)
+	if err != nil {
+		return err
+	}
+	if sibling {
+		declared, err := runspec.CanonicalHash(accepted)
+		if err != nil {
+			return err
+		}
+		if hash != declared {
+			return executorError(hosterr.PlanDrift, "generator replay changed a persisted job")
+		}
+		return nil
+	}
+	row, err := h.Store.ReadNode(ctx, runspec.NodeRef{RunID: runspec.RunID(run), NodeID: runspec.NodeID(generated.ID)})
+	if err != nil {
+		return executorError(hosterr.PlanDrift, "generator replay added a job absent from the accepted expansion")
+	}
+	if string(hash) != row.SpecHash || row.Ref.RunID != runspec.RunID(run) || row.Ref.NodeID != runspec.NodeID(generated.ID) {
+		return executorError(hosterr.PlanDrift, "generator replay changed a persisted job")
+	}
+	return nil
+}
+
+// safety: bound is false for a run-wide host, which reads sibling jobs directly.
+type replayMembershipReader interface {
+	ReadReplayMembership(context.Context) (membership runstate.ReplayMembership, bound bool, err error)
+}
+
+func (h *sdkCode) replayMembership(ctx context.Context) (*runstate.ReplayMembership, error) {
+	reader, ok := h.Store.(replayMembershipReader)
+	if !ok {
+		return nil, nil
+	}
+	membership, bound, err := reader.ReadReplayMembership(ctx)
+	if err != nil || !bound {
+		return nil, err
+	}
+	return &membership, nil
+}
+
+// safety: the controller's membership for this source generation and body must list exactly the accepted members.
+func checkReplayMembership(membership *runstate.ReplayMembership, run string, replay GeneratorReplay, bodyHash string, expected map[string]nodewire.JobSpec) error {
+	if membership == nil {
+		return nil
+	}
+	for _, accepted := range membership.Expansions {
+		if accepted.Source != (runspec.NodeRef{RunID: runspec.RunID(run), NodeID: runspec.NodeID(replay.SourceJob)}) || accepted.SourceGeneration != replay.SourceGeneration || accepted.BodyHash != bodyHash {
+			continue
+		}
+		listed := map[string]bool{}
+		for _, id := range accepted.Members {
+			if _, ok := expected[id]; !ok || listed[id] {
+				return executorError(hosterr.PlanDrift, "generator replay added a job absent from the accepted expansion")
+			}
+			listed[id] = true
+		}
+		if len(listed) != len(expected) {
+			return executorError(hosterr.PlanDrift, "generator replay added a job absent from the accepted expansion")
+		}
+		return nil
+	}
+	return executorError(hosterr.PlanDrift, "generator replay names an expansion outside the job's accepted ancestry")
+}
+
+func replayTopology(reconstructed []nodewire.JobSpec, snapshot store.RunSnapshot, replacing map[string]nodewire.JobSpec) ([]nodewire.JobSpec, error) {
 	jobs := append([]nodewire.JobSpec(nil), reconstructed...)
 	seen := map[string]bool{}
 	for _, job := range jobs {
@@ -222,7 +291,7 @@ func replayTopology(reconstructed []nodewire.JobSpec, snapshot store.RunSnapshot
 		if row.Ref.RunID != runspec.RunID(snapshot.Run.ID) || row.Ref.NodeID == "" {
 			return nil, executorError(hosterr.PlanDrift, "replay snapshot has a foreign job identity")
 		}
-		if replacing[string(row.Ref.NodeID)] || seen[string(row.Ref.NodeID)] {
+		if _, replaced := replacing[string(row.Ref.NodeID)]; replaced || seen[string(row.Ref.NodeID)] {
 			continue
 		}
 		var job nodewire.JobSpec
@@ -235,30 +304,30 @@ func replayTopology(reconstructed []nodewire.JobSpec, snapshot store.RunSnapshot
 	return jobs, nil
 }
 
-func (h *sdkCode) replayMembers(snapshot store.RunSnapshot, replay GeneratorReplay) (map[string]bool, error) {
+func (h *sdkCode) replayMembers(snapshot store.RunSnapshot, replay GeneratorReplay) (map[string]nodewire.JobSpec, string, error) {
 	for _, accepted := range snapshot.Expansions {
 		if accepted.Source.RunID != runspec.RunID(snapshot.Run.ID) || accepted.Source.NodeID != runspec.NodeID(replay.SourceJob) || accepted.SourceGeneration != replay.SourceGeneration {
 			continue
 		}
 		var plan nodewire.PlanDoc
 		if err := json.Unmarshal(accepted.Body, &plan); err != nil {
-			return nil, executorError(hosterr.PlanDrift, "accepted expansion is malformed")
+			return nil, "", executorError(hosterr.PlanDrift, "accepted expansion is malformed")
 		}
 		hash, err := runspec.CanonicalHash(plan)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		if string(hash) != accepted.BodyHash {
-			return nil, executorError(hosterr.PlanDrift, "accepted expansion hash differs from its body")
+			return nil, "", executorError(hosterr.PlanDrift, "accepted expansion hash differs from its body")
 		}
-		members := map[string]bool{}
+		members := map[string]nodewire.JobSpec{}
 		for _, job := range plan.Jobs {
-			if job.ID == "" || members[job.ID] {
-				return nil, executorError(hosterr.PlanDrift, "accepted expansion has invalid member identities")
+			if _, duplicate := members[job.ID]; job.ID == "" || duplicate {
+				return nil, "", executorError(hosterr.PlanDrift, "accepted expansion has invalid member identities")
 			}
-			members[job.ID] = true
+			members[job.ID] = job
 		}
-		return members, nil
+		return members, accepted.BodyHash, nil
 	}
-	return nil, executorError(hosterr.PlanDrift, "generator replay has no accepted expansion for its source generation")
+	return nil, "", executorError(hosterr.PlanDrift, "generator replay has no accepted expansion for its source generation")
 }
