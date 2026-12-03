@@ -235,6 +235,22 @@ func testReplayMembershipRefusesAnAwardOfAnotherKindOrAttempt(t *testing.T, open
 	}
 }
 
+func TestReplayMembershipRefusesALiveAwardTheJobNoLongerNames(t *testing.T) {
+	forEachReplayDialect(t, testReplayMembershipRefusesALiveAwardTheJobNoLongerNames)
+}
+
+func testReplayMembershipRefusesALiveAwardTheJobNoLongerNames(t *testing.T, open engineStoreOpener) {
+	f := newReplayMembershipFixture(t, open)
+	ref := runspec.NodeRef{RunID: "run", NodeID: "target"}
+	if _, err := f.tenant.ReadReplayMembership(t.Context(), f.authority, ref); err != nil {
+		t.Fatalf("live award before the job names another: %v", err)
+	}
+	engineSQL(t, f.e.Store, `UPDATE nodes SET capability_prefix='another-award' WHERE team='a' AND run_id='run' AND node_id='target'`)
+	if _, err := f.tenant.ReadReplayMembership(t.Context(), f.authority, ref); !replayRefused(err, hosterr.Forbidden) {
+		t.Fatalf("membership for an award the job no longer names = %v, want a binding refusal", err)
+	}
+}
+
 func TestReplayMembershipRefusesAPersistedMemberThatDriftedFromAcceptance(t *testing.T) {
 	forEachReplayDialect(t, testReplayMembershipRefusesAPersistedMemberThatDriftedFromAcceptance)
 }

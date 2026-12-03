@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -101,8 +102,8 @@ func readSpecHashesTx(ctx context.Context, tx *storeTx, team Team, run runspec.R
 	return hashes, errors.Join(rows.Err(), rows.Close())
 }
 
-// safety: only the current holder of a live, direct, uncancelled award for exactly ref may read. An award issued
-// before its job started carries attempt zero and, as in authentication, holds the current attempt.
+// safety: only the award the job's row currently names, live, direct and uncancelled, may read for exactly ref.
+// An award issued before its job started carries attempt zero and, as in authentication, holds the current attempt.
 func (t *Tenant) replayAwardTx(ctx context.Context, tx *storeTx, authority capability.AuthorityRef, ref runspec.NodeRef) error {
 	chain, err := teamAuthorityChainTx(ctx, tx, t.team, authority, true, sameTeam)
 	if err != nil {
@@ -125,7 +126,12 @@ func (t *Tenant) replayAwardTx(ctx context.Context, tx *storeTx, authority capab
 		current.Holder == "" || current.Holder != b.Holder || b.Generation <= 0 || current.Generation != b.Generation || b.Attempt != 0 && current.Attempt != b.Attempt {
 		return bindingRefusal()
 	}
-	return nil
+	var awarded string
+	err = tx.QueryRowContext(ctx, `SELECT capability_prefix FROM nodes WHERE team=? AND run_id=? AND node_id=?`, t.team, ref.RunID, ref.NodeID).Scan(&awarded)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (awarded == "" || awarded != c.Prefix) {
+		return bindingRefusal()
+	}
+	return err
 }
 
 func replayDrift(message string) error {
