@@ -49,7 +49,7 @@ func PrepareCheckout(ctx context.Context, spec Spec, options Options) (entry *En
 	var runRoot string
 	var published bool
 	if options.Run != "" && spec.LocalCheckout != "" && spec.CommittedCheckout {
-		runRoot, err = runCheckoutPath(options.RunRoot, options.Run)
+		runRoot, err = runCheckoutPath(options.RunRoot, options.Run, options.pipelineCheckout)
 		if err != nil {
 			return entry, err
 		}
@@ -243,7 +243,7 @@ func PrepareCheckout(ctx context.Context, spec Spec, options Options) (entry *En
 	if spec.PipelineSHA != "" && (spec.PipelineSHA != actual || spec.LocalCheckout != "" && !spec.CommittedCheckout) {
 		code := spec.PipelineSource()
 		codeOptions := options
-		codeOptions.Run = ""
+		codeOptions.pipelineCheckout = true
 		entry.pipelineEntry, err = PrepareCheckout(ctx, code, codeOptions)
 		if err != nil {
 			return entry, err

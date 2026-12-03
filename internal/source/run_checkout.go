@@ -11,14 +11,18 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/storage"
 )
 
-func runCheckoutPath(runs, run string) (string, error) {
+func runCheckoutPath(runs, run string, pipeline bool) (string, error) {
 	if err := storage.SafeSegment(run); err != nil {
 		return "", err
 	}
 	if !filepath.IsAbs(runs) {
 		return "", errors.New("run root must be absolute")
 	}
-	return filepath.Join(runs, run, "committed-source"), nil
+	name := "committed-source"
+	if pipeline {
+		name = "pipeline-source"
+	}
+	return filepath.Join(runs, run, name), nil
 }
 
 func publishedRunCheckout(root string) (bool, error) {

@@ -63,11 +63,12 @@ type Options struct {
 	Workspace   string
 	RunRoot     string
 	// Run is the accepted run that owns a local committed checkout.
-	Run     string
-	Access  Access
-	Engines EngineResolver
-	Target  releaseasset.Target
-	SDK     engineid.SDKKind
+	Run              string
+	pipelineCheckout bool
+	Access           Access
+	Engines          EngineResolver
+	Target           releaseasset.Target
+	SDK              engineid.SDKKind
 	// ReadPin defaults to engine.ReadPin and must not execute repository code.
 	ReadPin func(string, engineid.SDKKind) (engineid.Pin, error)
 	// InstallSDK defaults to the verified selected engine's InstallSDK method.

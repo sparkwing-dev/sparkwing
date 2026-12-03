@@ -99,24 +99,38 @@ func TestCommittedRunKeepsSeparatePipelineRevision(t *testing.T) {
 	sourcetest.Git(t, repo, "commit", "-qm", "source revision")
 	commit := sourcetest.Git(t, repo, "rev-parse", "HEAD")
 	workspace := t.TempDir()
-	entry, err := source.PrepareCheckout(t.Context(), source.Spec{
+	spec := source.Spec{
 		RepoKey: "local:fixture", LocalCheckout: repo, SHA: commit, PipelineSHA: pipeline, CommittedCheckout: true,
-	}, source.Options{
+	}
+	options := source.Options{
 		Workspace: workspace, Run: "run-a", RunRoot: filepath.Join(workspace, "runs"),
 		Base: procenv.Base{Local: true, Captured: sourcetest.Environment(t)}, BuildEnvironment: sourcetest.BuildEnvironment,
-	})
-	if err != nil {
+	}
+	acquire := func() *source.Entry {
+		t.Helper()
+		entry, err := source.PrepareCheckout(t.Context(), spec, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return entry
+	}
+	first := acquire()
+	if err := first.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Rename(repo, repo+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+	later := acquire()
 	t.Cleanup(func() {
-		if err := entry.Close(); err != nil {
+		if err := later.Close(); err != nil {
 			t.Error(err)
 		}
 	})
-	if _, err := os.Stat(filepath.Join(entry.CheckoutDirectory(), "source.txt")); err != nil {
+	if _, err := os.Stat(filepath.Join(later.CheckoutDirectory(), "source.txt")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(entry.Directory, "source.txt")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(later.Directory, "source.txt")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("pipeline checkout contains the later source revision: %v", err)
 	}
 }
