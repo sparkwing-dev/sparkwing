@@ -867,6 +867,10 @@ func Registry() []Command {
 			{Name: "home", Argument: "PATH", Required: true, Meaning: "State home of the controller supervising this process."},
 			{Name: "instance", Argument: "ID", Required: true, Meaning: "Process identity selected by the supervising controller."},
 		}},
+		{Path: "sparkwing wingd activate", Hidden: true, Flags: []Flag{
+			{Name: "home", Argument: "PATH", Required: true, Meaning: "Stopped local controller home to activate."},
+			{Name: "restore", Argument: "PATH", Required: true, Meaning: "Staged restore executable to authorize with the executing controller."},
+		}},
 		{Path: "sparkwing wingd run", Hidden: true, Flags: []Flag{
 			{Name: "home", Argument: "PATH", Meaning: "Explicit state home for foreground controller ownership."},
 			{Name: "version", Argument: "VERSION"},

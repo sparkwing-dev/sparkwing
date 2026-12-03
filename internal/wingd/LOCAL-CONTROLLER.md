@@ -286,6 +286,13 @@ Transient startup failures can be retried. An incompatible store remains a
 doctor finding. A dashboard serving failure other than the bind reaches the
 caller after that cleanup, with the original service error preserved.
 
+A managed installation records the authorized controller and restore executables
+together after retaining both builds. Activation requires the store owner to
+have stopped. During first enrollment, disable older launchers and preserve the
+home directory until the replacement is ready. Older builds predate the
+authorization check. If installation is interrupted, rerun the installer for the
+selected version to finish restarting the controller.
+
 The daemon accepts live controller counts through `setLocalActivity` for status.
 The runtime counts its dashboard HTTP connections until they close, including
 idle keep-alive sockets and hijacked connections. Controller activity updates

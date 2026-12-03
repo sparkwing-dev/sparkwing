@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,7 +30,7 @@ type Daemon struct {
 	procSampler       ProcSampler
 	ownedSampler      OwnedCPUSampler
 
-	lockFile *os.File
+	lockFile *processLock
 	ln       net.Listener
 	listen   func(string) (net.Listener, error)
 

@@ -120,6 +120,9 @@ func (r *localRuntime) Run(ctx context.Context, opts LocalStartOptions) (err err
 		return ErrNotElected
 	}
 	defer d.releaseLock()
+	if err := d.lockFile.authorizeExecutable(managedController); err != nil {
+		return err
+	}
 	controller, err := r.cfg.Open(ctx, home)
 	if err != nil {
 		return err

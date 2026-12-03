@@ -3,8 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -253,5 +257,56 @@ func TestWingdRunOpensControllerUnderElection(t *testing.T) {
 	}
 	if _, err := os.Stat(sock); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("admission socket opened after factory failure: %v", err)
+	}
+}
+
+func TestWingdActivatePublishesBothBuildsForExplicitHome(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(root, "home")
+	controller, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	restore, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := func(path string) string {
+		t.Helper()
+		file, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hash := sha256.New()
+		_, err = io.Copy(hash, file)
+		if err := errors.Join(err, file.Close()); err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("%x", hash.Sum(nil))
+	}
+	if err := runSparkwing([]string{"wingd", "activate", "--home", home, "--restore", restore}); err != nil {
+		t.Fatal(err)
+	}
+	record, err := os.ReadFile(filepath.Join(root, ".home.sparkwing-owner.sha256"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	controllerDigest, restoreDigest := digest(controller), digest(restore)
+	want := fmt.Sprintf("controller %s\nrestore %s\n", controllerDigest, restoreDigest)
+	if string(record) != want {
+		t.Fatalf("activation record = %q, want %q", record, want)
+	}
+	builds := filepath.Join(root, ".home.sparkwing-owner.builds")
+	for _, want := range []string{controllerDigest, restoreDigest} {
+		name := want
+		if filepath.Ext(controller) == ".exe" {
+			name += ".exe"
+		}
+		if got := digest(filepath.Join(builds, name)); got != want {
+			t.Fatalf("retained executable %s has digest %s", name, got)
+		}
 	}
 }
