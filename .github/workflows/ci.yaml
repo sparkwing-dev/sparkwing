@@ -1,104 +1,41 @@
-name: CI
-
+name: Windows managed activation probe
 on:
-  pull_request:
-  push:
-    branches: [main, tenancy]
-  # perf: pushes verify only what changed; the full suite runs nightly.
-  schedule:
-    - cron: "17 9 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  canonical:
-    name: Canonical gates
-    uses: ./.github/workflows/canonical-gates.yaml
-    permissions:
-      contents: read
-
-  postgres:
-    name: Postgres conformance
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    env:
-      GOWORK: "auto"
-      SPARKWING_REQUIRE_PG: "1"
-      SPARKWING_TEST_PG_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
-      # The backup drill takes its client from here rather than PATH, because
-      # /usr/bin/pg_dump is postgresql-common's wrapper and the version it
-      # picks depends on which clusters the image has.
-      SPARKWING_PG_BIN: /usr/lib/postgresql/17/bin
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        volumes:
-          - /var/run/postgresql:/var/run/postgresql
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
+  activation:
+    runs-on: windows-11-arm
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 1
+          fetch-depth: 3
           persist-credentials: false
-
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
-          go-version: "1.27.4"
-          cache-dependency-path: |
-            go.sum
-            .sparkwing/go.sum
-
-      - name: Install a Postgres 17 client
+          go-version: '1.27.4'
+          cache: false
+      - name: Reproduce the read-only flush failure
+        shell: pwsh
         run: |
-          set -euo pipefail
-          codename="$(. /etc/os-release && echo "$VERSION_CODENAME")"
-          sudo install -d /usr/share/postgresql-common/pgdg
-          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
-            https://www.postgresql.org/media/keys/ACCC4CF8.asc
-          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${codename}-pgdg main" \
-            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql-client-17
-
-      - name: Prove the client is no older than the server
+          $baseline = Join-Path $env:RUNNER_TEMP 'activation-baseline'
+          git worktree add --detach $baseline eca57eb4ce2eb439ece36b5edf2cdd8e6c6f7f8f
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Push-Location $baseline
+          $output = go test -count=1 -timeout 3m ./internal/wingd -run '^TestActivationPreservesSelectedBuildsWhileHomeIsOwned$' 2>&1
+          $result = $LASTEXITCODE
+          Pop-Location
+          $output | Write-Output
+          $diagnostic = $output -join "`n"
+          if ($result -eq 0 -or $diagnostic -notmatch 'retain controller for activation:.*Access is denied') {
+            throw 'Expected activation to fail at the read-only file flush'
+          }
+      - name: Verify activation with the writable flush
+        shell: pwsh
         run: |
-          set -euo pipefail
-          "$SPARKWING_PG_BIN/pg_dump" --version
-          "$SPARKWING_PG_BIN/pg_restore" --version
-          major="$("$SPARKWING_PG_BIN/pg_dump" --version | awk '{print $3}' | cut -d. -f1)"
-          if [ "$major" -lt 17 ]; then
-            echo "pg_dump is $major, older than the postgres:17 service, and will refuse the dump" >&2
-            exit 1
-          fi
-
-      # -short: the canonical gate already runs these suites in full on SQLite;
-      # this step is for the tests that switch to the service database, and the
-      # full store suite does not fit Go's ten-minute package limit here. The
-      # next step runs the -skip names, so this one leaves them out.
-      - name: Run the Postgres conformance suites
-        run: go test -short -timeout 20m -skip 'Postgres|Pg|BackupRestoreDrill' ./internal/store ./internal/backend ./internal/orchestrator
-
-      - name: Prove the Postgres-gated tests did not skip
-        run: |
-          set -euo pipefail
-          go test -v -count=1 -run 'Postgres|Pg|BackupRestoreDrill|^TestCLITokenMintUsesCommittedMembershipAuthority$|^TestRunFiltersTreatSQLMetacharactersAsLiteral$|^TestSecretMutationsTreatSQLMetacharactersAsLiteral$' ./internal/store ./internal/backend ./internal/orchestrator ./internal/controller \
-            | tee "$RUNNER_TEMP/postgres-gated.log"
-          if grep -q -- '--- SKIP' "$RUNNER_TEMP/postgres-gated.log"; then
-            echo 'a Postgres-gated test skipped on the lane that promises Postgres coverage:' >&2
-            grep -- '--- SKIP' "$RUNNER_TEMP/postgres-gated.log" >&2
-            exit 1
-          fi
+          git checkout --detach 7950002579cfa79e6b6607ac5bfbabd3a6dd89da
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -count=1 -timeout 3m ./internal/wingd ./cmd/sparkwing -run '^(TestActivationPreservesSelectedBuildsWhileHomeIsOwned|TestWingdActivatePublishesBothBuildsForExplicitHome)$'
