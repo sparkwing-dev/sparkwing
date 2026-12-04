@@ -296,7 +296,10 @@ one snapshot. It checks the root and service identity, holder, generation,
 expiry and cancellation. Eval awards also require unresolved source expansion,
 and for a controller-dispatched run, that the controller still owns the run.
 Exchange preserves the original award shown by synchronization. Sync never
-changes a claim or returns its bearer.
+mints claims or returns bearer material, while it does persist execution
+activation host seals (`node:<node_uid>`) and capacity grants, renew
+preparation leases (`preparing`), and fail rejected or unconfigured/unavailable
+capacity observations (`rejected`, `capacity`).
 
 The response contains held `awards` without bearer material, a `retired` list of
 ended or unowned fences, optional `deferred` fences when a stored record cannot

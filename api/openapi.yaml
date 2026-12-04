@@ -2492,9 +2492,33 @@ components:
               type: string
             - type: "null"
         award:
-          $ref: '#/components/schemas/internal.capability.LeaseRef'
+          additionalProperties: false
+          properties:
+            generation:
+              type: integer
+            holder:
+              type: string
+            id:
+              type: string
+            kind:
+              type: string
+          required:
+            - kind
+            - id
+            - generation
+            - holder
+          type: object
         cloud_resources:
-          $ref: '#/components/schemas/pkg.match.Resources'
+          additionalProperties: false
+          properties:
+            cores:
+              type: number
+            memory_bytes:
+              type: integer
+          required:
+            - cores
+            - memory_bytes
+          type: object
         job_id:
           type: string
         lease_expires_at:

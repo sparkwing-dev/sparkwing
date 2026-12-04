@@ -173,6 +173,11 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 	case controllerwire.RetryRequest:
 		// safety: the source run's sealed runner selection is unavailable at this boundary.
 		mayRetry = false
+	case controllerwire.LauncherSyncRequest:
+		if len(input.Activations) > 0 {
+			// safety: activations seal hosts and update accounting, so ambiguous replies must never auto-replay.
+			mayRetry = false
+		}
 	}
 	if !mayRetry {
 		// safety: net/http otherwise replays keyed POSTs after a reused connection loses its reply.

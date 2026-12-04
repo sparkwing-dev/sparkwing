@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	runners "github.com/sparkwing-dev/sparkwing/internal/runners/award"
@@ -195,7 +196,7 @@ func (c *ControllerControl) Sync(ctx context.Context, observations []CloudJobObs
 	}
 	response, err := c.client.SyncLauncher(ctx, request)
 	var refused *apierr.Error
-	if errors.As(err, &refused) && refused.Code == apierr.BadRequest && withoutCeilings(request.Capacity) {
+	if errors.As(err, &refused) && refused.Code == apierr.BadRequest && refused.Details[hosterr.DetailUnknownField] == "ceiling" && withoutCeilings(request.Capacity) {
 		// safety: a controller older than the ceiling field rejects the whole sync before any write,
 		// so the field-free form still settles the failure and refunds its hold.
 		response, err = c.client.SyncLauncher(ctx, request)
@@ -232,7 +233,7 @@ func (c *ControllerControl) Sync(ctx context.Context, observations []CloudJobObs
 		}
 		binding, err := cloudBinding(unit, capability.DeliveryBootstrap)
 		if err != nil {
-			return nil, err
+			return nil, &apierr.Error{Code: apierr.ProtocolError, Message: err.Error()}
 		}
 		fence := binding.LeaseRef()
 		i, ok := byAward[fence]

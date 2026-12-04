@@ -390,3 +390,63 @@ func TestLauncherSyncCompactClosedRecordAndProtocolErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestLauncherSyncActivationSuppressesGenericRetryWhileNonActivationRetries(t *testing.T) {
+	fence := capability.LeaseRef{Kind: capability.UnitNode, ID: "unit-1", Holder: "launcher", Generation: 2}
+	activationReq := controllerwire.LauncherSyncRequest{
+		Observed:           []capability.LauncherObservation{{Award: fence}},
+		Activations:        []capability.LauncherActivation{{Award: fence, NodeUID: "node-1", ReservationID: "res-1"}},
+		CompactActivations: true,
+	}
+
+	noRetryCases := []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{name: "malformed_503_with_retry_after", status: http.StatusServiceUnavailable, body: "<html>bad gateway</html>"},
+		{name: "unavailable_503_with_retry_after", status: http.StatusServiceUnavailable, body: `{"error":{"code":"unavailable","message":"overloaded"}}`},
+		{name: "rate_limited_429_with_retry_after", status: http.StatusTooManyRequests, body: `{"error":{"code":"rate_limited","message":"slow down"}}`},
+	}
+
+	for _, tc := range noRetryCases {
+		t.Run("activation_"+tc.name, func(t *testing.T) {
+			calls := 0
+			c := testEngine(t, func(*http.Request) (*http.Response, error) {
+				calls++
+				resp := engineResponse(tc.status, tc.body)
+				resp.Header.Set("Retry-After", "0")
+				return resp, nil
+			})
+			_, err := c.SyncLauncher(t.Context(), activationReq)
+			if err == nil {
+				t.Fatal("expected activation sync error")
+			}
+			if calls != 1 {
+				t.Fatalf("activation sync retried: calls=%d want 1 (err=%v)", calls, err)
+			}
+		})
+	}
+
+	t.Run("non_activation_preserves_malformed_503_retry", func(t *testing.T) {
+		calls := 0
+		c := testEngine(t, func(*http.Request) (*http.Response, error) {
+			calls++
+			if calls == 1 {
+				resp := engineResponse(http.StatusServiceUnavailable, "<html>bad gateway</html>")
+				resp.Header.Set("Retry-After", "0")
+				return resp, nil
+			}
+			return engineResponse(http.StatusOK, `{"awards":[],"retired":[]}`), nil
+		})
+		_, err := c.SyncLauncher(t.Context(), controllerwire.LauncherSyncRequest{
+			Observed: []capability.LauncherObservation{{Award: fence}},
+		})
+		if err != nil {
+			t.Fatalf("non-activation sync did not recover on retry: %v", err)
+		}
+		if calls != 2 {
+			t.Fatalf("non-activation sync calls=%d want 2", calls)
+		}
+	})
+}

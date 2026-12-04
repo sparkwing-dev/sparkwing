@@ -454,7 +454,7 @@ func peerSyncBody(t *testing.T, r *http.Request, peer string, refusals *int) {
 		decoder.DisallowUnknownFields()
 		if decoder.Decode(&old) != nil {
 			*refusals++
-			data = append([]byte(`{"unknown_to_old_controller":true,`), bytes.TrimPrefix(bytes.TrimSpace(data), []byte("{"))...)
+			data = append([]byte(`{"ceiling":true,`), bytes.TrimPrefix(bytes.TrimSpace(data), []byte("{"))...)
 		}
 	case "old launcher", "inflated ceiling":
 		var request controllerwire.LauncherSyncRequest

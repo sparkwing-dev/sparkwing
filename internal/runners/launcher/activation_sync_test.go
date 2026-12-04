@@ -9,12 +9,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controller"
 	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
@@ -77,7 +81,7 @@ func seedLauncherActivationWorkStore(t *testing.T) (*cloudResourceFixture, strin
 	return e, raw
 }
 
-func TestLauncherActivationSyncMixedVersionHTTPParity(t *testing.T) {
+func TestLauncherActivationSyncSimulatedLegacyAndCompactHTTPParity(t *testing.T) {
 	type launchOutcome struct {
 		state           CloudJobState
 		suspended       bool
@@ -108,7 +112,7 @@ func TestLauncherActivationSyncMixedVersionHTTPParity(t *testing.T) {
 					isActivation = true
 					activationPosts++
 				}
-				if mode == "old_launcher_new_controller" || mode == "new_launcher_old_controller" {
+				if mode == "simulated_legacy_launcher_wire" || mode == "simulated_legacy_controller_wire" {
 					r.Header.Del(controllerwire.LauncherSyncResponseFormatHeader)
 				}
 			}
@@ -212,23 +216,23 @@ func TestLauncherActivationSyncMixedVersionHTTPParity(t *testing.T) {
 		}
 	}
 
-	oldLauncher := runMode(t, "old_launcher_new_controller")
-	oldController := runMode(t, "new_launcher_old_controller")
-	newBoth := runMode(t, "new_launcher_new_controller")
+	oldLauncher := runMode(t, "simulated_legacy_launcher_wire")
+	oldController := runMode(t, "simulated_legacy_controller_wire")
+	newBoth := runMode(t, "compact_activation_v1_wire")
 
 	if oldLauncher.activationPosts != 1 || !oldLauncher.sawLegacyWire || oldLauncher.sawCompactWire {
-		t.Fatalf("old_launcher_new_controller wire=%+v", oldLauncher)
+		t.Fatalf("simulated_legacy_launcher_wire=%+v", oldLauncher)
 	}
 	if oldController.activationPosts != 1 || !oldController.sawLegacyWire || oldController.sawCompactWire {
-		t.Fatalf("new_launcher_old_controller wire=%+v", oldController)
+		t.Fatalf("simulated_legacy_controller_wire=%+v", oldController)
 	}
 	if newBoth.activationPosts != 1 || !newBoth.sawCompactWire || newBoth.sawLegacyWire {
-		t.Fatalf("new_launcher_new_controller wire=%+v", newBoth)
+		t.Fatalf("compact_activation_v1_wire=%+v", newBoth)
 	}
 
 	for name, other := range map[string]launchOutcome{
-		"old_launcher_new_controller": oldLauncher,
-		"new_launcher_old_controller": oldController,
+		"simulated_legacy_launcher_wire":   oldLauncher,
+		"simulated_legacy_controller_wire": oldController,
 	} {
 		if other.suspended != newBoth.suspended {
 			t.Fatalf("%s suspend mismatch: got=%v compact=%v", name, other.suspended, newBoth.suspended)
@@ -499,7 +503,7 @@ func TestControllerSyncCompactTimezonesBindingDriftAndRetryBoundary(t *testing.T
 				return &http.Response{
 					StatusCode: http.StatusBadRequest,
 					Header:     http.Header{"Content-Type": []string{"application/json"}},
-					Body:       io.NopCloser(strings.NewReader(`{"error":{"code":"bad_request","message":"unknown field ceiling"}}`)),
+					Body:       io.NopCloser(strings.NewReader(`{"error":{"code":"bad_request","message":"unknown field ceiling","details":{"unknown_field":"ceiling"}}}`)),
 				}, nil
 			}
 			if len(req.Capacity) != 1 || req.Capacity[0].Ceiling != nil {
@@ -517,6 +521,74 @@ func TestControllerSyncCompactTimezonesBindingDriftAndRetryBoundary(t *testing.T
 		states, err := control.Sync(t.Context(), []CloudJobObservation{capObs})
 		if err != nil || posts != 2 || len(states) != 1 || !states[0].Delete {
 			t.Fatalf("ceiling fallback failed: posts=%d states=%+v err=%v", posts, states, err)
+		}
+	})
+
+	t.Run("unrelated_bad_request_with_ceiling_makes_one_post", func(t *testing.T) {
+		capBinding := baseBinding
+		capBinding.UnitID = "cap-unit"
+		capBinding.NodeID = "cap-job"
+		capObs := CloudJobObservation{
+			Binding: capBinding,
+			JobName: jobName(capBinding),
+			Unheld:  true,
+			Capacity: &CloudCapacityObservation{
+				Unconfigured: true,
+				Ceiling:      &match.Resources{Cores: 2, MemoryBytes: store.CPUClassMemoryBytes(2)},
+			},
+		}
+		for _, tc := range []struct {
+			name string
+			body string
+		}{
+			{name: "different_unknown_field", body: `{"error":{"code":"bad_request","message":"unknown field other","details":{"` + hosterr.DetailUnknownField + `":"other"}}}`},
+			{name: "validation_bad_request_without_details", body: `{"error":{"code":"bad_request","message":"invalid launcher observation"}}`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				posts := 0
+				control := newClientControl(t, func(*http.Request) (*http.Response, error) {
+					posts++
+					return &http.Response{
+						StatusCode: http.StatusBadRequest,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body:       io.NopCloser(strings.NewReader(tc.body)),
+					}, nil
+				})
+				states, err := control.Sync(t.Context(), []CloudJobObservation{capObs})
+				if err == nil || states != nil || posts != 1 {
+					t.Fatalf("unrelated 400 retried or succeeded: posts=%d states=%+v err=%v", posts, states, err)
+				}
+			})
+		}
+	})
+
+	t.Run("invalid_legacy_award_classified_as_protocol_error", func(t *testing.T) {
+		invalidLegacy := wireAward(capability.UnitNode)
+		invalidLegacy.Capability = ""
+		invalidLegacy.Delivery = capability.DeliveryDirect
+		binding, err := cloudBinding(wireAward(capability.UnitNode), capability.DeliveryBootstrap)
+		if err != nil {
+			t.Fatal(err)
+		}
+		control, err := NewControllerControl(launcherWireFake{
+			sync: func(context.Context, controllerwire.LauncherSyncRequest) (controllerwire.LauncherSyncResponse, error) {
+				return controllerwire.LauncherSyncResponse{
+					Awards:  []controllerwire.ClaimedUnit{invalidLegacy},
+					Retired: []capability.LeaseRef{},
+				}, nil
+			},
+		}, controllerwire.ClaimRequest{RunnerVersion: "v1", Kinds: []capability.UnitKind{capability.UnitNode}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		obs := CloudJobObservation{Binding: binding, JobNamespace: "cloud", JobName: jobName(binding), JobUID: "job-uid", NodeUID: "node-uid", Unheld: true}
+		states, err := control.Sync(t.Context(), []CloudJobObservation{obs})
+		var failure *apierr.Error
+		if states != nil || !errors.As(err, &failure) || failure.Code != apierr.ProtocolError {
+			t.Fatalf("invalid legacy award states=%+v err=%v want apierr.ProtocolError", states, err)
+		}
+		if reservationRefused(err) {
+			t.Fatalf("invalid legacy award unexpectedly treated as node-local refusal: %v", err)
 		}
 	})
 
@@ -538,4 +610,95 @@ func TestControllerSyncCompactTimezonesBindingDriftAndRetryBoundary(t *testing.T
 			t.Fatalf("Prepare err=%v want apierr.ProtocolError", err)
 		}
 	})
+}
+
+func TestRunQuarantinesOrphanOnJoinedAwardMismatchAndKeepsClaiming(t *testing.T) {
+	for _, mode := range []string{"changed_legacy_binding", "foreign_deferred_fence"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l, kube, boundary, baseControl := fixture()
+				tamperedUnit := wireAward(capability.UnitNode)
+				tamperedUnit.Capability = ""
+				tamperedUnit.UnitID = "tampered"
+				tamperedUnit.Request.Request.Team = "hostile"
+				tamperedUnit.Accepted.Spec.Request.Request.Team = "hostile"
+				tampered, err := cloudBinding(tamperedUnit, capability.DeliveryBootstrap)
+				if err != nil {
+					t.Fatal(err)
+				}
+				healthy := boundaryBinding("team")
+				healthy.UnitID = "healthy"
+
+				for _, node := range []*corev1.Node{reservedNode(t, "tampered", tampered, ""), reservedNode(t, "healthy", healthy, "")} {
+					if _, err := kube.CoreV1().Nodes().Create(t.Context(), node, metav1.CreateOptions{}); err != nil {
+						t.Fatal(err)
+					}
+				}
+
+				syncControl, err := NewControllerControl(launcherWireFake{
+					claim: func(context.Context, controllerwire.ClaimRequest) (controllerwire.ClaimResponse, error) {
+						return controllerwire.ClaimResponse{}, nil
+					},
+					sync: func(_ context.Context, req controllerwire.LauncherSyncRequest) (controllerwire.LauncherSyncResponse, error) {
+						if len(req.Observed) == 1 && req.Observed[0].Award == tampered.LeaseRef() {
+							if mode == "changed_legacy_binding" {
+								drifted := tamperedUnit
+								drifted.Request.Request.Team = "other-team"
+								accepted := *tamperedUnit.Accepted
+								accepted.Spec.Request.Request.Team = "other-team"
+								drifted.Accepted = &accepted
+								return controllerwire.LauncherSyncResponse{Awards: []controllerwire.ClaimedUnit{drifted}, Retired: []capability.LeaseRef{}}, nil
+							}
+							foreign := tampered.LeaseRef()
+							foreign.Generation++
+							return controllerwire.LauncherSyncResponse{Awards: []controllerwire.ClaimedUnit{}, Deferred: []capability.LeaseRef{foreign}, Retired: []capability.LeaseRef{}}, nil
+						}
+						return controllerwire.LauncherSyncResponse{Awards: []controllerwire.ClaimedUnit{}, Retired: []capability.LeaseRef{req.Observed[0].Award}}, nil
+					},
+				}, controllerwire.ClaimRequest{RunnerVersion: "v1", Kinds: []capability.UnitKind{capability.UnitNode}})
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				claimed := make(chan struct{})
+				l.Poll = time.Second
+				l.Control = claimSignalControl{
+					CloudControl: publicationControl{
+						CloudControl: baseControl,
+						sync: func(observed []CloudJobObservation) ([]CloudJobState, error) {
+							return syncControl.Sync(t.Context(), observed)
+						},
+					},
+					claimed: claimed,
+				}
+				ctx, cancel := context.WithCancel(t.Context())
+				done := make(chan error, 1)
+				go func() { done <- l.Run(ctx) }()
+				synctest.Wait()
+				reached := false
+				select {
+				case <-claimed:
+					reached = true
+				default:
+				}
+				cancel()
+				if err := <-done; err != nil {
+					t.Fatal(err)
+				}
+				node, err := kube.CoreV1().Nodes().Get(t.Context(), "tampered", metav1.GetOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reached {
+					t.Fatal("joined award mismatch stopped claims for other teams")
+				}
+				if !node.Spec.Unschedulable || node.Annotations[quarantineAnnotation] == "" || !slices.ContainsFunc(node.Spec.Taints, func(t corev1.Taint) bool { return t.Key == quarantineAnnotation }) {
+					t.Fatalf("tampered node was not quarantined: unschedulable=%v annotations=%v taints=%v", node.Spec.Unschedulable, node.Annotations, node.Spec.Taints)
+				}
+				if boundary.releases != 1 {
+					t.Fatalf("healthy orphaned reservation releases = %d want 1", boundary.releases)
+				}
+			})
+		})
+	}
 }
