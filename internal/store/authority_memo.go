@@ -55,6 +55,7 @@ func (t *storeTx) forgetAuthority() {
 func cloneAuthorityNode(node authorityNode) authorityNode {
 	node.principal.Capability = cloneCapability(node.principal.Capability)
 	node.requirement = clonePointer(node.requirement)
+	node.startupOmission = clonePointer(node.startupOmission)
 	return node
 }
 

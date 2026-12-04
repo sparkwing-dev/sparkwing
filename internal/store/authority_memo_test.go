@@ -342,9 +342,11 @@ func TestAuthorityMemoClearedByMixedCaseReturningWrite(t *testing.T) {
 func TestRememberedAuthorityNodesShareNoMemory(t *testing.T) {
 	var principal capability.Principal
 	var requirement authorityRequirement
+	var omission NodeStartupOmission
 	fillEveryField(reflect.ValueOf(&principal).Elem())
 	fillEveryField(reflect.ValueOf(&requirement).Elem())
-	original := authorityNode{principal: principal, requirement: &requirement, memberToken: true}
+	fillEveryField(reflect.ValueOf(&omission).Elem())
+	original := authorityNode{principal: principal, requirement: &requirement, startupOmission: &omission, memberToken: true}
 	clone := cloneAuthorityNode(original)
 	if !reflect.DeepEqual(original, clone) {
 		t.Fatal("clone changed the node")

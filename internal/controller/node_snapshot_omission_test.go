@@ -1446,7 +1446,7 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 	})
 
 	t.Run("authorization matrix fails identically with and without held header", func(t *testing.T) {
-		assertRefusedIdentically := func(t *testing.T, h http.Handler, bearer, runID, jobID, identity string) {
+		assertRefusedIdentically := func(t *testing.T, h http.Handler, bearer, runID, jobID, identity string) int {
 			t.Helper()
 			withoutHint := doNodeSnapshotHTTP(t, h, bearer, runID, jobID)
 			withHint := doNodeSnapshotHTTP(t, h, bearer, runID, jobID, identity)
@@ -1460,6 +1460,7 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 			if withHint.Header().Get(localhostwire.AcceptedOmittedHeader) != "" || withHint.Header().Get(localhostwire.AcceptedGenerationHeader) != "" {
 				t.Fatalf("refused response carried omission headers: %+v", withHint.Header())
 			}
+			return withHint.Code
 		}
 
 		t.Run("owner credential gets full response and never omits", func(t *testing.T) {
@@ -1683,16 +1684,68 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 			assertRefusedIdentically(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
 		})
 
-		t.Run("revoked node credential refused identically", func(t *testing.T) {
+		readNodeAward := func(t *testing.T, f *nodeOmissionFixture) store.CapabilityRecord {
+			t.Helper()
+			var data []byte
+			query := `SELECT authority_json FROM capabilities WHERE prefix=?`
+			if f.store.Dialect() == store.DialectPostgres {
+				query = `SELECT authority_json FROM capabilities WHERE prefix=$1`
+			}
+			if err := teststore.SQL(t, f.store).QueryRowContext(t.Context(), query, f.nodePrefix).Scan(&data); err != nil {
+				t.Fatal(err)
+			}
+			var record store.CapabilityRecord
+			if err := json.Unmarshal(data, &record); err != nil {
+				t.Fatal(err)
+			}
+			return record
+		}
+
+		t.Run("revoked node credential clears the marker and refuses both reads", func(t *testing.T) {
 			f := newNodeOmissionFixtureOn(t, open)
-			engineSQL(t, f.store, `UPDATE capabilities SET revoked_at=? WHERE prefix=?`, f.now().UnixNano(), f.nodePrefix)
-			assertRefusedIdentically(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
+			if record := readNodeAward(t, f); record.StartupOmission == nil || record.Value.RevokedAt != nil {
+				t.Fatal("expected a live marked job award")
+			}
+			_, admin, err := teststore.ProvisionCredential(t.Context(), f.store, capability.ProvisionSpec{
+				Kind: capability.ProvisionMember, Team: "a", AllowTeamAdmin: true,
+				Subject: capability.Subject{Kind: capability.SubjectAccount, ID: "revoker"},
+				Binding: capability.Binding{Kind: capability.BindingNone}, Grants: []capability.Grant{capability.TeamAdmin},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			actor := runstate.Actor{Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: admin.Prefix}}
+			if err := f.tenant.RevokeAuthority(t.Context(), actor, capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: f.nodePrefix}); err != nil {
+				t.Fatal(err)
+			}
+			if record := readNodeAward(t, f); record.StartupOmission != nil || record.Value.RevokedAt == nil {
+				t.Fatal("revocation did not clear the marker on the job award")
+			}
+			if status := assertRefusedIdentically(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity); status != http.StatusUnauthorized {
+				t.Fatalf("revoked job award got status %d, want %d", status, http.StatusUnauthorized)
+			}
 		})
 
-		t.Run("revoked ancestor credential refused identically", func(t *testing.T) {
+		t.Run("revoked ancestor refuses both reads on a still marked award", func(t *testing.T) {
 			f := newNodeOmissionFixtureOn(t, open)
-			engineSQL(t, f.store, `UPDATE capabilities SET revoked_at=? WHERE prefix='launcher'`, f.now().UnixNano())
-			assertRefusedIdentically(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
+			_, admin, err := teststore.ProvisionCredential(t.Context(), f.store, capability.ProvisionSpec{
+				Kind:    capability.ProvisionBootstrap,
+				Subject: capability.Subject{Kind: capability.SubjectOperator, ID: "revoker"},
+				Binding: capability.Binding{Kind: capability.BindingNone}, Grants: []capability.Grant{capability.OperatorTokens},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			actor := runstate.Actor{Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: admin.Prefix}}
+			if err := f.store.AsOperator().RevokeAuthority(t.Context(), actor, capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: "launcher"}); err != nil {
+				t.Fatal(err)
+			}
+			if record := readNodeAward(t, f); record.StartupOmission == nil || record.Value.RevokedAt != nil {
+				t.Fatal("expected the leaf to remain marked and unrevoked after ancestor revocation")
+			}
+			if status := assertRefusedIdentically(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity); status != http.StatusUnauthorized {
+				t.Fatalf("revoked ancestor got status %d, want %d", status, http.StatusUnauthorized)
+			}
 		})
 
 		t.Run("terminal cancelled job refused identically", func(t *testing.T) {
