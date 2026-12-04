@@ -21,6 +21,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/egress"
+	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
@@ -189,15 +190,17 @@ func (s *Server) pagedLogRead(fallback func(http.ResponseWriter, *http.Request, 
 			return err
 		}
 		principal := egress.TeamPrincipal(a.Target.Team, a.Principal.Capability.Subject.ID)
-		release, ok := s.holdLogScanSlot(w, r, principal)
-		if !ok {
+		reader := segmentLogs{records: tenant, actor: engineActor(a), objs: s.logObjects()}
+		page, release, held, err := s.readOrWaitLogPage(w, r, tenant, reader, a, q, &cursor, principal)
+		if err != nil {
+			return engineLookupError(err)
+		}
+		if release == nil {
 			return nil
 		}
 		defer release()
-		reader := segmentLogs{records: tenant, actor: engineActor(a), objs: s.logObjects()}
-		page, err := s.readLogPage(r.Context(), tenant, reader, a, q, &cursor)
-		if err != nil {
-			return engineLookupError(err)
+		if held {
+			w.Header().Set(localhostwire.LogHeldHeader, "1")
 		}
 		body, err := json.Marshal(page)
 		if err != nil {
@@ -234,12 +237,12 @@ func (s *Server) readLogPage(ctx context.Context, tenant *store.Tenant, reader s
 				return page, err
 			}
 		}
-		view, err := tenant.ReadRunView(ctx, run)
+		view, err := tenant.ReadRunLogView(ctx, run, q.EventsOnly)
 		if err != nil {
 			return page, err
 		}
 		previousComplete := page.Complete
-		page.Complete = view.Snapshot.Run.FinishedAt != nil
+		page.Complete = view.Finished
 		if q.Tree {
 			filter := store.RunFilter{ParentRunID: run, Limit: 100}
 			for {
@@ -264,7 +267,7 @@ func (s *Server) readLogPage(ctx context.Context, tenant *store.Tenant, reader s
 			}
 		}
 		if !q.EventsOnly {
-			for _, subject := range view.Logs {
+			for _, subject := range view.Subjects {
 				if q.Job != "" && (subject.Attempt == nil || subject.Attempt.NodeID != q.Job) {
 					continue
 				}

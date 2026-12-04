@@ -129,7 +129,12 @@ type retrySource struct {
 func retrySourceFixture(t *testing.T, jobs []nodewire.JobSpec, artifacts bool, shape ...func(*capability.Capability)) retrySource {
 	t.Helper()
 	tenant, plan, _ := controllerPlanFixture(t, nodewire.PlanDoc{Jobs: jobs})
-	source := retrySource{tenant: tenant, runID: plan.RunID, reads: fakeBlobManifests{}}
+	return seedRetrySource(t, tenant, plan.RunID, jobs, artifacts, shape...)
+}
+
+func seedRetrySource(t *testing.T, tenant *Tenant, run string, jobs []nodewire.JobSpec, artifacts bool, shape ...func(*capability.Capability)) retrySource {
+	t.Helper()
+	source := retrySource{tenant: tenant, runID: run, reads: fakeBlobManifests{}}
 	records := &blobRecords{manifests: source.reads}
 	tenant.s.resultRecords, tenant.s.materializations = records, records
 	source.runner = authorityRoot("runner", "a")
@@ -142,10 +147,10 @@ func retrySourceFixture(t *testing.T, jobs []nodewire.JobSpec, artifacts bool, s
 	fundUnitClaim(t, tenant.s)
 	for index, job := range jobs {
 		if job.Approval != nil {
-			resolveRetryApproval(t, tenant, plan.RunID, job.ID, "approved")
+			resolveRetryApproval(t, tenant, run, job.ID, "approved")
 			continue
 		}
-		ref := runspec.NodeRef{RunID: runspec.RunID(plan.RunID), NodeID: runspec.NodeID(job.ID)}
+		ref := runspec.NodeRef{RunID: runspec.RunID(run), NodeID: runspec.NodeID(job.ID)}
 		claim, err := tenant.s.AsOperator().ClaimUnit(t.Context(), UnitDemand{CapabilityPrefix: source.runner.Prefix, Target: &UnitRef{Kind: capability.UnitNode, RunID: ref.RunID, NodeID: ref.NodeID}})
 		if err != nil {
 			t.Fatalf("claim %s: %v", job.ID, err)
@@ -165,7 +170,7 @@ func retrySourceFixture(t *testing.T, jobs []nodewire.JobSpec, artifacts bool, s
 		if err != nil {
 			t.Fatal(err)
 		}
-		intent := blobIntent(actor, runspec.AttemptIdentity{Team: "a", RunID: plan.RunID, NodeID: job.ID, Attempt: int64(row.Attempt), Generation: int64(row.Generation)})
+		intent := blobIntent(actor, runspec.AttemptIdentity{Team: "a", RunID: run, NodeID: job.ID, Attempt: int64(row.Attempt), Generation: int64(row.Generation)})
 		intent.Authority.Principal, intent.Identity.Principal = "runner", "runner"
 		authority, err := tenant.ResolveBlobAuthority(t.Context(), intent.Authority, capability.DataWrite)
 		if err != nil {

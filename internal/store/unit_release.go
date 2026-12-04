@@ -86,6 +86,7 @@ func releaseOwnerUnitTx(ctx context.Context, tx *storeTx, claim UnitClaim, unit 
 		claim.Team, claim.RunID, claim.Kind, claim.Award.Generation, claim.NodeID, claim.SourceGeneration); err != nil {
 		return err
 	}
+	tx.noteLogChange(claim.Team, claim.RunID)
 	target := expiredUnit{team: claim.Team, ref: runspec.NodeRef{RunID: runspec.RunID(claim.RunID), NodeID: runspec.NodeID(claim.NodeID)}, kind: claim.Kind, sourceGeneration: unit.SourceGeneration}
 	owner := ownerRecovery{generation: int64(claim.Award.Generation), disruptions: disruptions}
 	if claim.Kind == capability.UnitEval {

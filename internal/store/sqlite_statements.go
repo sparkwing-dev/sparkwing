@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"sync/atomic"
 
 	modernsqlite "modernc.org/sqlite"
 )
@@ -22,19 +23,24 @@ func init() {
 
 type statementCachingDriver struct{}
 
+var sqliteConnectionIdentity atomic.Uint64
+
 func (statementCachingDriver) Open(name string) (driver.Conn, error) {
 	conn, err := (&modernsqlite.Driver{}).Open(name)
 	if err != nil {
 		return nil, err
 	}
-	return &statementCachingConn{Conn: conn, statements: map[string]*cachedStatement{}}, nil
+	return &statementCachingConn{Conn: conn, identity: sqliteConnectionIdentity.Add(1), statements: map[string]*cachedStatement{}}, nil
 }
 
 // hack: omitting ExecerContext and QueryerContext makes database/sql route every call through PrepareContext.
 type statementCachingConn struct {
 	driver.Conn
+	identity   uint64
 	statements map[string]*cachedStatement
 }
+
+func (c *statementCachingConn) controllerConnectionID() uint64 { return c.identity }
 
 type cachedStatement struct {
 	driver.Stmt

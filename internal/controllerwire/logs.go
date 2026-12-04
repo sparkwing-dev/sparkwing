@@ -108,6 +108,8 @@ type LogIncomplete struct {
 // An idle live page retains its cursor. Truncated pages require immediate reads;
 // a nontruncated page with Complete=false requires a later follow poll at NextCursor.
 type LogPage struct {
+	// Held carries the controller's wait acknowledgement from the response header.
+	Held       bool        `json:"-"`
 	Records    []LogRecord `json:"records"`
 	NextCursor string      `json:"next_cursor"`
 	Truncated  bool        `json:"truncated"`

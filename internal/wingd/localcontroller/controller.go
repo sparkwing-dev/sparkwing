@@ -124,6 +124,7 @@ type localController struct {
 	mu       sync.Mutex
 	// reconciled is set once startup recovery has run; workers and admission cancellation need it.
 	reconciled bool
+	quiescence store.ControllerQuiescence
 	running    bool
 	closed     bool
 	closeErr   error
@@ -162,6 +163,10 @@ func (c *localController) Reconcile(ctx context.Context) (wingd.LocalActivity, e
 
 // ownRuns schedules and recovers controller-dispatched runs; the SQLite store has only this process as its controller.
 func (c *localController) ownRuns(ctx context.Context) error {
+	return c.quiescence.Sweep(ctx, c.store, maintenanceInterval, c.reconcileOwnedRuns)
+}
+
+func (c *localController) reconcileOwnedRuns(ctx context.Context) error {
 	for after := ""; ; {
 		page, err := c.operator.ReconcileControllerRuns(ctx, after, 500)
 		if err != nil || len(page) < 500 {
@@ -225,8 +230,10 @@ func (c *localController) Run(ctx context.Context, reports wingd.LocalReports) e
 	return result
 }
 
+const maintenanceInterval = time.Second
+
 func (c *localController) maintain(ctx context.Context) error {
-	tick := time.NewTicker(time.Second)
+	tick := time.NewTicker(maintenanceInterval)
 	defer tick.Stop()
 	var nextMaintenance, nextRetirement time.Time
 	for {
@@ -246,7 +253,9 @@ func (c *localController) maintain(ctx context.Context) error {
 				}
 			}
 			if c.services.Maintain != nil && !time.Now().Before(nextMaintenance) {
-				c.services.Maintain(ctx)
+				if err := c.maintainStorage(ctx); err != nil {
+					return err
+				}
 				nextMaintenance = time.Now().Add(controller.StorageMaintenanceInterval)
 			}
 			if c.services.Retire != nil && !time.Now().Before(nextRetirement) && !c.services.Retire(ctx) {
@@ -254,6 +263,17 @@ func (c *localController) maintain(ctx context.Context) error {
 			}
 		}
 	}
+}
+
+func (c *localController) maintainStorage(ctx context.Context) error {
+	// safety: storage can block on SQLite or walk an entire log tree. Give
+	// reservations a fresh lease before blocking the maintenance loop.
+	c.quiescence = store.ControllerQuiescence{}
+	if err := c.ownRuns(ctx); err != nil {
+		return err
+	}
+	c.services.Maintain(ctx)
+	return nil
 }
 
 func (c *localController) sweep(ctx context.Context) error {

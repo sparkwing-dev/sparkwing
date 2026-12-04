@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -78,7 +79,7 @@ func TestConcurrentJobsOfARunMaterializeOneCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, entry := range entries[1:] {
-		if entry.CheckoutDirectory() != entries[0].CheckoutDirectory() {
+		if entry.CheckoutDirectory() != entries[0].CheckoutDirectory() || entry.Directory != entries[0].Directory {
 			t.Fatalf("jobs of one run acquired %s and %s", entries[0].CheckoutDirectory(), entry.CheckoutDirectory())
 		}
 	}
@@ -87,8 +88,50 @@ func TestConcurrentJobsOfARunMaterializeOneCheckout(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if remaining, err := os.ReadDir(filepath.Join(workspace, "runs", "run-a")); err != nil || len(remaining) != 1 {
-		t.Fatalf("workspace has %d entries, want one shared checkout: %v", len(remaining), err)
+	if remaining, err := os.ReadDir(filepath.Join(workspace, "runs", "run-a")); err != nil || len(remaining) != 2 {
+		t.Fatalf("workspace has %d entries, want one job and one pipeline checkout: %v", len(remaining), err)
+	}
+}
+
+func TestCommittedRunRequiresRetainedPipelineWhenOriginalIsGone(t *testing.T) {
+	repo, sha := sourcetest.Repository(t)
+	workspace := t.TempDir()
+	spec := source.Spec{RepoKey: "local:fixture", LocalCheckout: repo, SHA: sha, CommittedCheckout: true}
+	options := source.Options{
+		Workspace: workspace, RunRoot: filepath.Join(workspace, "runs"), Run: "run-a",
+		Base: procenv.Base{Local: true, Captured: sourcetest.Environment(t)}, BuildEnvironment: sourcetest.BuildEnvironment,
+	}
+	entry, err := source.PrepareCheckout(t.Context(), spec, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := entry.CheckoutDirectory()
+	sourcetest.Write(t, filepath.Join(job, ".sparkwing", "job-only.txt"), "job output")
+	if err := entry.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(repo, repo+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+
+	entry, err = source.PrepareCheckout(t.Context(), spec, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry.CheckoutDirectory() != job || entry.Directory == filepath.Join(job, ".sparkwing") {
+		t.Fatal("recovery did not preserve the job checkout and separate pipeline source")
+	}
+	if _, err := os.Stat(filepath.Join(entry.Directory, "job-only.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("job output leaked into the retained pipeline checkout: %v", err)
+	}
+	if err := entry.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(options.RunRoot, options.Run, "pipeline-source")); err != nil {
+		t.Fatal(err)
+	}
+	if entry, err := source.PrepareCheckout(t.Context(), spec, options); entry != nil || err == nil || !strings.Contains(err.Error(), "prepare accepted pipeline checkout") {
+		t.Fatalf("reacquisition with only a writable job checkout returned entry=%v, error=%v", entry, err)
 	}
 }
 
