@@ -284,23 +284,42 @@ invented attempts or returns a partial status response after a read error.
 ## Launcher reconciliation
 
 `POST /api/v1/launcher/sync` accepts `LauncherSyncRequest`. Each observation
-contains `award: {kind, id, holder, generation}`, `job: {namespace, name, uid}`,
-and the reserved `node_uid`. The award generation identifies the unit award,
-including an eval's own lease. It does not replace that eval's source generation.
-The server compares observations with this launcher's stored awards.
+carries `award: {kind, id, holder, generation}`, reservation/rejection flags and
+startup state; execution activations carry the reserved `node_uid`, reservation
+ID and granted capacity class alongside their matching observation. The award
+generation identifies the unit award, including an eval's own lease. It does not
+replace that eval's source generation. The server compares observations with
+this launcher's stored awards.
 
 The default store adapter reads ancestry, current claims and execution inputs in
 one snapshot. It checks the root and service identity, holder, generation,
 expiry and cancellation. Eval awards also require unresolved source expansion,
-and for a controller-dispatched run, that the controller still owns the run. Exchange preserves the original award shown
-by synchronization. Sync never changes a claim or returns its bearer.
+and for a controller-dispatched run, that the controller still owns the run.
+Exchange preserves the original award shown by synchronization. Sync never
+mints claims or returns bearer material, while it does persist execution
+activation host seals (`node:<node_uid>`) and capacity grants, renew
+preparation leases (`preparing`), and fail rejected or unconfigured/unavailable
+capacity observations (`rejected`, `capacity`).
 
-The response contains held `awards` without bearer material and a `remove` list
-of exact Job instances. Each removal carries namespace, name and UID. The
-launcher must use that UID as a Kubernetes deletion precondition because a new
-Job can reuse the name. A failed transport, decode or validation returns no
-partial sync result. Native Kubernetes adoption and teardown still require
-execution evidence.
+The response contains held `awards` without bearer material, a `retired` list of
+ended or unowned fences, optional `deferred` fences when a stored record cannot
+be validated, and optional `prepared` lease receipts. A launcher sending
+activations may opt in to compact activation decisions with a single
+`X-Sparkwing-Launcher-Sync-Format: activation-v1` request header; absent,
+unknown, repeated or ambiguous header values keep the legacy response. When
+opted in, a validated live Cloud work-node award matched to a request activation
+with the Cloud executor class, sealed `node:<node_uid>` execution host, positive
+committed resources and nonzero lease expiry is returned exclusively in
+`activated_v1` instead of `awards`, carrying only its fence, binding metadata,
+deadlines, live lease expiry and committed `cloud_resources`. Unactivated
+siblings, plan and eval units, and non-eligible awards remain in `awards`, and
+`awards` and `retired` remain required arrays.
+
+Compact `activated_v1` items are decoded as closed records; unexpected fields,
+unsolicited compact entries, binding or deadline drift, invalid resources or
+cross-collection contradictions fail as `protocol_error` with no repeat POST.
+A failed transport, decode or validation returns no partial sync result. Native
+Kubernetes adoption and teardown still require execution evidence.
 
 ## Logs and stored data
 

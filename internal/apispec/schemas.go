@@ -26,7 +26,8 @@ var componentCharacters = regexp.MustCompile(`[^a-zA-Z0-9._-]`)
 // safety: a closed schema promises that the handler refuses unknown fields, so a type joins this set only when its
 // decoder does.
 var closedObjects = map[reflect.Type]bool{
-	reflect.TypeFor[controllerwire.InvitationCreate](): true,
+	reflect.TypeFor[controllerwire.InvitationCreate]():        true,
+	reflect.TypeFor[controllerwire.LauncherActivatedWorkV1](): true,
 }
 
 func (b *schemaBuilder) value(t reflect.Type) schema {
@@ -149,6 +150,12 @@ func (b *schemaBuilder) fields(t reflect.Type, properties schema, required *[]st
 				value = nullable(value)
 			}
 		}
+		if name == "activated_v1" && t == reflect.TypeFor[controllerwire.LauncherSyncResponse]() {
+			value = schema{"type": "array", "items": b.value(field.Type.Elem())}
+		}
+		if t == reflect.TypeFor[controllerwire.LauncherActivatedWorkV1]() && (name == "award" || name == "cloud_resources") {
+			value = b.closedStruct(field.Type)
+		}
 		optional := false
 		for _, option := range tag[1:] {
 			if option == "omitempty" || option == "omitzero" {
@@ -163,6 +170,17 @@ func (b *schemaBuilder) fields(t reflect.Type, properties schema, required *[]st
 			*required = append(*required, name)
 		}
 	}
+}
+
+func (b *schemaBuilder) closedStruct(t reflect.Type) schema {
+	properties := schema{}
+	required := []string{}
+	b.fields(t, properties, &required)
+	definition := schema{"type": "object", "properties": properties, "additionalProperties": false}
+	if len(required) > 0 {
+		definition["required"] = required
+	}
+	return definition
 }
 
 func nullable(value schema) schema {
