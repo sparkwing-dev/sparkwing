@@ -116,7 +116,7 @@ func newNodeOmissionFixtureOn(t *testing.T, open storeOpener) *nodeOmissionFixtu
 			Ref:      commit,
 			Location: runspec.SourceLocation{RemoteURL: "https://example.com/acme/repo.git", PipelineDir: ".sparkwing"},
 		},
-		RequestedArgs: map[string]string{"env": "staging"},
+		RequestedArgs: map[string]string{},
 		SecretArgs:    runspec.Optional[[]string]{Set: true, Value: []string{}},
 	}, runspec.IntakeFacts{
 		RunID:      "run",
@@ -170,7 +170,7 @@ func newNodeOmissionFixtureOn(t *testing.T, open storeOpener) *nodeOmissionFixtu
 					ManifestDigest: "manifest",
 					Pin:            engineid.Pin{SDK: engineid.GoSDK, Version: "v1.0.0"},
 				},
-				Args:                map[string]string{"env": "staging"},
+				Args:                map[string]string{},
 				SecretArgs:          []string{},
 				SecretNames:         []string{"API_KEY"},
 				OptionalSecretNames: []string{"API_KEY"},
@@ -246,6 +246,7 @@ func newNodeOmissionFixtureOn(t *testing.T, open storeOpener) *nodeOmissionFixtu
 	}
 	exchResp.Claim.Accepted.AcceptedGeneration = gen
 	id := localhostwire.AcceptedIdentity{
+		RunID:       "run",
 		RequestHash: string(exchResp.Claim.Request.Hash),
 		SpecHash:    string(exchResp.Claim.Accepted.Spec.Hash),
 		PlanHash:    string(exchResp.Claim.Accepted.PlanHash),
@@ -352,10 +353,11 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 		}
 
 		badHints := [][]string{
-			{"v1;wrong;" + string(f.nodeClaim.Accepted.Spec.Hash) + ";" + string(f.nodeClaim.Accepted.PlanHash) + ";" + strconv.FormatInt(f.acceptedGen, 10)},
-			{"v1;" + string(f.nodeClaim.Request.Hash) + ";wrong;" + string(f.nodeClaim.Accepted.PlanHash) + ";" + strconv.FormatInt(f.acceptedGen, 10)},
-			{"v1;" + string(f.nodeClaim.Request.Hash) + ";" + string(f.nodeClaim.Accepted.Spec.Hash) + ";wrong;" + strconv.FormatInt(f.acceptedGen, 10)},
-			{"v1;" + string(f.nodeClaim.Request.Hash) + ";" + string(f.nodeClaim.Accepted.Spec.Hash) + ";" + string(f.nodeClaim.Accepted.PlanHash) + ";" + strconv.FormatInt(f.acceptedGen+1, 10)},
+			{"v1;other-run;" + string(f.nodeClaim.Request.Hash) + ";" + string(f.nodeClaim.Accepted.Spec.Hash) + ";" + string(f.nodeClaim.Accepted.PlanHash) + ";" + strconv.FormatInt(f.acceptedGen, 10)},
+			{"v1;run;wrong;" + string(f.nodeClaim.Accepted.Spec.Hash) + ";" + string(f.nodeClaim.Accepted.PlanHash) + ";" + strconv.FormatInt(f.acceptedGen, 10)},
+			{"v1;run;" + string(f.nodeClaim.Request.Hash) + ";wrong;" + string(f.nodeClaim.Accepted.PlanHash) + ";" + strconv.FormatInt(f.acceptedGen, 10)},
+			{"v1;run;" + string(f.nodeClaim.Request.Hash) + ";" + string(f.nodeClaim.Accepted.Spec.Hash) + ";wrong;" + strconv.FormatInt(f.acceptedGen, 10)},
+			{"v1;run;" + string(f.nodeClaim.Request.Hash) + ";" + string(f.nodeClaim.Accepted.Spec.Hash) + ";" + string(f.nodeClaim.Accepted.PlanHash) + ";" + strconv.FormatInt(f.acceptedGen+1, 10)},
 			{"garbage-header"},
 			{f.identity, f.identity},
 		}
@@ -406,7 +408,7 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = mixedClient.Close() })
-		mixedClient.SeedAccepted(f.nodeClaim.Request, f.nodeClaim.Accepted.Spec, f.nodeClaim.Accepted.Plan, f.nodeClaim.Accepted.PlanHash, f.acceptedGen)
+		mixedClient.SeedAccepted(f.nodeClaim.RunID, f.nodeClaim.Request, f.nodeClaim.Accepted.Spec, f.nodeClaim.Accepted.Plan, f.nodeClaim.Accepted.PlanHash, f.acceptedGen)
 
 		snapOn, err := mixedClient.ReadSnapshot(t.Context(), "run")
 		if err != nil {
@@ -433,7 +435,7 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = clientOn.Close() })
-		clientOn.SeedAccepted(f.nodeClaim.Request, f.nodeClaim.Accepted.Spec, f.nodeClaim.Accepted.Plan, f.nodeClaim.Accepted.PlanHash, f.acceptedGen)
+		clientOn.SeedAccepted(f.nodeClaim.RunID, f.nodeClaim.Request, f.nodeClaim.Accepted.Spec, f.nodeClaim.Accepted.Plan, f.nodeClaim.Accepted.PlanHash, f.acceptedGen)
 
 		clientOff, err := client.NewNodeHostClient(client.EngineOptions{
 			URL:    "http://local",
@@ -694,7 +696,7 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 				}
 				t.Cleanup(func() { _ = hostClient.Close() })
 				if tc.seed {
-					hostClient.SeedAccepted(f.nodeClaim.Request, f.nodeClaim.Accepted.Spec, f.nodeClaim.Accepted.Plan, f.nodeClaim.Accepted.PlanHash, f.acceptedGen)
+					hostClient.SeedAccepted(f.nodeClaim.RunID, f.nodeClaim.Request, f.nodeClaim.Accepted.Spec, f.nodeClaim.Accepted.Plan, f.nodeClaim.Accepted.PlanHash, f.acceptedGen)
 				}
 				ctrlClient, err := client.NewEngineClient(client.EngineOptions{
 					URL:    "http://local",
@@ -795,8 +797,32 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 		}
 	})
 
-	t.Run("legacy unverified record and column mismatch never omit", func(t *testing.T) {
-		t.Run("zero plan_accepted_generation", func(t *testing.T) {
+	claimAndExchangeNode := func(t *testing.T, f *nodeOmissionFixture, jobID string) (bearer, genHeader string, claim controllerwire.ClaimedUnit) {
+		t.Helper()
+		body, err := json.Marshal(controllerwire.ClaimRequest{
+			RunnerVersion: "v1",
+			Kinds:         []capability.UnitKind{capability.UnitNode},
+			RunID:         "run",
+			JobID:         jobID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		claimRec := engineClaimHTTP(t, f.server.Handler(), f.launcherRaw, "POST", "/api/v1/launcher/claim", string(body), http.StatusOK)
+		var claimResp controllerwire.ClaimResponse
+		if err := json.Unmarshal(claimRec.Body.Bytes(), &claimResp); err != nil || claimResp.Claim == nil {
+			t.Fatalf("claim %s: %s (%v)", jobID, claimRec.Body.String(), err)
+		}
+		exchRec := engineClaimHTTP(t, f.server.Handler(), claimResp.Claim.Capability, "POST", "/api/v1/claims/exchange", `{}`, http.StatusOK)
+		var exchResp controllerwire.ExchangeResponse
+		if err := json.Unmarshal(exchRec.Body.Bytes(), &exchResp); err != nil {
+			t.Fatalf("exchange %s: %v", jobID, err)
+		}
+		return exchResp.Claim.Capability, exchRec.Header().Get(localhostwire.AcceptedGenerationHeader), exchResp.Claim
+	}
+
+	t.Run("legacy unverified record, column mismatch, and replacement award never omit", func(t *testing.T) {
+		t.Run("zero plan_accepted_generation falls back on live read", func(t *testing.T) {
 			f := newNodeOmissionFixtureOn(t, open)
 			engineSQL(t, f.store, `UPDATE runs SET plan_accepted_generation=0 WHERE team='a' AND id='run'`)
 			rec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
@@ -809,7 +835,7 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 			}
 		})
 
-		t.Run("legacy secret_registration version 0", func(t *testing.T) {
+		t.Run("positive-generation legacy secret_registration version 0 excluded at award and forged held header ignored", func(t *testing.T) {
 			f := newNodeOmissionFixtureOn(t, open)
 			var specJSON string
 			if err := teststore.SQL(t, f.store).QueryRowContext(t.Context(), `SELECT spec_json FROM runs WHERE team='a' AND id='run'`).Scan(&specJSON); err != nil {
@@ -820,7 +846,11 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 				t.Fatal("failed to craft legacy spec_json")
 			}
 			engineSQL(t, f.store, `UPDATE runs SET spec_json=? WHERE team='a' AND id='run'`, []byte(legacySpec))
-			rec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
+			bearer, genHdr, _ := claimAndExchangeNode(t, f, "job-b")
+			if genHdr != "" {
+				t.Fatalf("legacy v0 award unexpectedly advertised %s=%q", localhostwire.AcceptedGenerationHeader, genHdr)
+			}
+			rec := doNodeSnapshotHTTP(t, f.server.Handler(), bearer, "run", "job-b", f.identity)
 			if rec.Code != http.StatusOK || rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" {
 				t.Fatalf("legacy record omitted: status=%d omitted=%q", rec.Code, rec.Header().Get(localhostwire.AcceptedOmittedHeader))
 			}
@@ -830,11 +860,12 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 			}
 		})
 
-		t.Run("column spec_hash mismatch vs spec_json hash", func(t *testing.T) {
+		t.Run("column spec_hash mismatch falls back on live read and excluded at award", func(t *testing.T) {
 			f := newNodeOmissionFixtureOn(t, open)
 			fakeHash := strings.Repeat("f", 64)
 			engineSQL(t, f.store, `UPDATE runs SET spec_hash=? WHERE team='a' AND id='run'`, fakeHash)
 			mismatchedID := localhostwire.AcceptedIdentity{
+				RunID:       "run",
 				RequestHash: string(f.nodeClaim.Request.Hash),
 				SpecHash:    fakeHash,
 				PlanHash:    string(f.nodeClaim.Accepted.PlanHash),
@@ -848,9 +879,17 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 			if snap.Run.Spec == nil || len(snap.Run.Plan) == 0 {
 				t.Fatal("column mismatch did not return full snapshot")
 			}
+			bearer, genHdr, _ := claimAndExchangeNode(t, f, "job-b")
+			if genHdr != "" {
+				t.Fatalf("column mismatch award advertised %s=%q", localhostwire.AcceptedGenerationHeader, genHdr)
+			}
+			recB := doNodeSnapshotHTTP(t, f.server.Handler(), bearer, "run", "job-b", mismatchedID)
+			if recB.Code != http.StatusOK || recB.Header().Get(localhostwire.AcceptedOmittedHeader) != "" {
+				t.Fatalf("column mismatch new award omitted: status=%d omitted=%q", recB.Code, recB.Header().Get(localhostwire.AcceptedOmittedHeader))
+			}
 		})
 
-		t.Run("missing legacy secret_registration key falls back without NULL scan error", func(t *testing.T) {
+		t.Run("missing legacy secret_registration key excluded at award without NULL scan error", func(t *testing.T) {
 			f := newNodeOmissionFixtureOn(t, open)
 			var specJSON []byte
 			if err := teststore.SQL(t, f.store).QueryRowContext(t.Context(), `SELECT spec_json FROM runs WHERE team='a' AND id='run'`).Scan(&specJSON); err != nil {
@@ -867,7 +906,11 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 				t.Fatal(err)
 			}
 			engineSQL(t, f.store, `UPDATE runs SET spec_json=? WHERE team='a' AND id='run'`, legacyBytes)
-			rec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
+			bearer, genHdr, _ := claimAndExchangeNode(t, f, "job-b")
+			if genHdr != "" {
+				t.Fatalf("missing legacy secret_registration award advertised %s=%q", localhostwire.AcceptedGenerationHeader, genHdr)
+			}
+			rec := doNodeSnapshotHTTP(t, f.server.Handler(), bearer, "run", "job-b", f.identity)
 			if rec.Code != http.StatusOK || rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" || rec.Header().Get(localhostwire.AcceptedGenerationHeader) != "" {
 				t.Fatalf("missing legacy field failed: status=%d headers=%+v body=%s", rec.Code, rec.Header(), rec.Body.String())
 			}
@@ -877,117 +920,33 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 			}
 		})
 
-		t.Run("malformed spec_json fails closed without omission", func(t *testing.T) {
+		t.Run("malformed spec_json fails closed on full read while omitted fast path does not read blob", func(t *testing.T) {
 			f := newNodeOmissionFixtureOn(t, open)
-			query := `UPDATE runs SET spec_json=? WHERE team='a' AND id='run'`
+			query := `UPDATE runs SET spec_json=?,plan_json=? WHERE team='a' AND id='run'`
 			if f.store.Dialect() == store.DialectPostgres {
-				query = `UPDATE runs SET spec_json=$1 WHERE team='a' AND id='run'`
+				query = `UPDATE runs SET spec_json=$1,plan_json=$2 WHERE team='a' AND id='run'`
 			}
-			if _, err := teststore.SQL(t, f.store).ExecContext(t.Context(), query, []byte(`{bad-json`)); err != nil {
+			if _, err := teststore.SQL(t, f.store).ExecContext(t.Context(), query, []byte(`{bad-json`), []byte(`{bad-json`)); err != nil {
 				t.Fatal(err)
 			}
+			omittedRec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
+			if omittedRec.Code != http.StatusOK || omittedRec.Header().Get(localhostwire.AcceptedOmittedHeader) != f.identity {
+				t.Fatalf("omitted fast path read malformed blobs instead of skipping them: status=%d headers=%+v body=%s", omittedRec.Code, omittedRec.Header(), omittedRec.Body.String())
+			}
 			for _, h := range []http.Handler{f.server.Handler(), f.serverOff.Handler()} {
-				rec := doNodeSnapshotHTTP(t, h, f.nodeBearer, "run", "job-a", f.identity)
+				rec := doNodeSnapshotHTTP(t, h, f.nodeBearer, "run", "job-a")
 				if rec.Code == http.StatusOK || rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" || rec.Header().Get(localhostwire.AcceptedGenerationHeader) != "" {
-					t.Fatalf("malformed spec_json unexpectedly succeeded: status=%d headers=%+v", rec.Code, rec.Header())
+					t.Fatalf("malformed spec_json unexpectedly succeeded on full read: status=%d headers=%+v", rec.Code, rec.Header())
 				}
 			}
 		})
 
-		t.Run("malformed plan_json fails closed without omission", func(t *testing.T) {
+		t.Run("malformed plan_json fails closed on full read without omission", func(t *testing.T) {
 			f := newNodeOmissionFixtureOn(t, open)
 			engineSQL(t, f.store, `UPDATE runs SET plan_json=? WHERE team='a' AND id='run'`, []byte(`{bad-json`))
-			rec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
+			rec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, "run", "job-a")
 			if rec.Code == http.StatusOK || rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" || rec.Header().Get(localhostwire.AcceptedGenerationHeader) != "" {
-				t.Fatalf("malformed plan_json unexpectedly succeeded: status=%d headers=%+v", rec.Code, rec.Header())
-			}
-		})
-
-		t.Run("ambiguous duplicate-key spec_json falls back to full without omission", func(t *testing.T) {
-			f := newNodeOmissionFixtureOn(t, open)
-			var specJSON string
-			if err := teststore.SQL(t, f.store).QueryRowContext(t.Context(), `SELECT spec_json FROM runs WHERE team='a' AND id='run'`).Scan(&specJSON); err != nil {
-				t.Fatal(err)
-			}
-			dupSpec := strings.Replace(specJSON, `{"`, `{"version":1,"`, 1)
-			if dupSpec == specJSON {
-				t.Fatal("failed to craft duplicate-key spec_json")
-			}
-			engineSQL(t, f.store, `UPDATE runs SET spec_json=? WHERE team='a' AND id='run'`, []byte(dupSpec))
-			rec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
-			if rec.Code != http.StatusOK || rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" || rec.Header().Get(localhostwire.AcceptedGenerationHeader) != "" {
-				t.Fatalf("duplicate-key spec_json omitted: status=%d headers=%+v", rec.Code, rec.Header())
-			}
-			snap := decodeNodeSnapshot(t, rec)
-			if snap.Run.Spec == nil || len(snap.Run.Plan) == 0 {
-				t.Fatal("duplicate-key spec_json did not return full snapshot")
-			}
-			docs, err := f.tenant.ReadClaimRunDocuments(t.Context(), "run")
-			if err != nil || docs.AcceptedGeneration != 0 {
-				t.Fatalf("ReadClaimRunDocuments advertised generation on duplicate-key spec: gen=%d err=%v", docs.AcceptedGeneration, err)
-			}
-		})
-
-		t.Run("ambiguous duplicate-key plan_json falls back to full without omission", func(t *testing.T) {
-			f := newNodeOmissionFixtureOn(t, open)
-			var planJSON string
-			if err := teststore.SQL(t, f.store).QueryRowContext(t.Context(), `SELECT plan_json FROM runs WHERE team='a' AND id='run'`).Scan(&planJSON); err != nil {
-				t.Fatal(err)
-			}
-			dupPlan := strings.Replace(planJSON, `{"jobs":`, `{"jobs":[],"jobs":`, 1)
-			if dupPlan == planJSON {
-				t.Fatal("failed to craft duplicate-key plan_json")
-			}
-			engineSQL(t, f.store, `UPDATE runs SET plan_json=? WHERE team='a' AND id='run'`, []byte(dupPlan))
-			rec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
-			if rec.Code != http.StatusOK || rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" || rec.Header().Get(localhostwire.AcceptedGenerationHeader) != "" {
-				t.Fatalf("duplicate-key plan_json omitted: status=%d headers=%+v", rec.Code, rec.Header())
-			}
-			snap := decodeNodeSnapshot(t, rec)
-			if snap.Run.Spec == nil || len(snap.Run.Plan) == 0 {
-				t.Fatal("duplicate-key plan_json did not return full snapshot")
-			}
-		})
-
-		t.Run("spec_json body drift under unchanged seal columns falls back without omission", func(t *testing.T) {
-			f := newNodeOmissionFixtureOn(t, open)
-			var specJSON string
-			if err := teststore.SQL(t, f.store).QueryRowContext(t.Context(), `SELECT spec_json FROM runs WHERE team='a' AND id='run'`).Scan(&specJSON); err != nil {
-				t.Fatal(err)
-			}
-			driftedSpec := strings.Replace(specJSON, `"entrypoint":""`, `"entrypoint":"Tampered"`, 1)
-			if driftedSpec == specJSON {
-				t.Fatal("failed to craft drifted spec_json")
-			}
-			engineSQL(t, f.store, `UPDATE runs SET spec_json=? WHERE team='a' AND id='run'`, []byte(driftedSpec))
-			rec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
-			if rec.Code != http.StatusOK || rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" || rec.Header().Get(localhostwire.AcceptedGenerationHeader) != "" {
-				t.Fatalf("drifted spec_json omitted: status=%d headers=%+v", rec.Code, rec.Header())
-			}
-			snap := decodeNodeSnapshot(t, rec)
-			if snap.Run.Spec == nil || len(snap.Run.Plan) == 0 {
-				t.Fatal("drifted spec_json did not return full snapshot")
-			}
-		})
-
-		t.Run("plan_json body drift under unchanged seal columns falls back without omission", func(t *testing.T) {
-			f := newNodeOmissionFixtureOn(t, open)
-			var planJSON string
-			if err := teststore.SQL(t, f.store).QueryRowContext(t.Context(), `SELECT plan_json FROM runs WHERE team='a' AND id='run'`).Scan(&planJSON); err != nil {
-				t.Fatal(err)
-			}
-			driftedPlan := strings.Replace(planJSON, `"step-b"`, `"step-tampered"`, 1)
-			if driftedPlan == planJSON {
-				t.Fatal("failed to craft drifted plan_json")
-			}
-			engineSQL(t, f.store, `UPDATE runs SET plan_json=? WHERE team='a' AND id='run'`, []byte(driftedPlan))
-			rec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
-			if rec.Code != http.StatusOK || rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" || rec.Header().Get(localhostwire.AcceptedGenerationHeader) != "" {
-				t.Fatalf("drifted plan_json omitted: status=%d headers=%+v", rec.Code, rec.Header())
-			}
-			snap := decodeNodeSnapshot(t, rec)
-			if snap.Run.Spec == nil || len(snap.Run.Plan) == 0 {
-				t.Fatal("drifted plan_json did not return full snapshot")
+				t.Fatalf("malformed plan_json unexpectedly succeeded on full read: status=%d headers=%+v", rec.Code, rec.Header())
 			}
 		})
 
@@ -1011,7 +970,14 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			reSpec := f.nodeClaim.Accepted.Spec
+			var storedSpecBytes []byte
+			if err := teststore.SQL(t, f.store).QueryRowContext(t.Context(), `SELECT spec_json FROM runs WHERE team='a' AND id='run'`).Scan(&storedSpecBytes); err != nil {
+				t.Fatal(err)
+			}
+			var reSpec runspec.Spec
+			if err := json.Unmarshal(storedSpecBytes, &reSpec); err != nil {
+				t.Fatal(err)
+			}
 			reSpec.PlanHash = planHash
 			reSpec.Hash, err = runspec.CanonicalHash(reSpec)
 			if err != nil {
@@ -1023,13 +989,28 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 			}
 			engineSQL(t, f.store, `UPDATE runs SET spec_json=?,spec_hash=?,plan_json=?,plan_hash=? WHERE team='a' AND id='run'`,
 				reSpecBytes, string(reSpec.Hash), planBytes, string(planHash))
+			jobASpecBytes, err := json.Marshal(plan.Jobs[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			jobASpecHash, err := runspec.CanonicalHash(plan.Jobs[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			engineSQL(t, f.store, `UPDATE nodes SET spec_json=?,spec_hash=? WHERE team='a' AND run_id='run' AND node_id='job-a'`,
+				jobASpecBytes, string(jobASpecHash))
 			reID := localhostwire.AcceptedIdentity{
+				RunID:       "run",
 				RequestHash: string(f.nodeClaim.Request.Hash),
 				SpecHash:    string(reSpec.Hash),
 				PlanHash:    string(planHash),
 				Generation:  f.acceptedGen,
 			}.Format()
-			rec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, "run", "job-a", reID)
+			bearer, genHdr, _ := claimAndExchangeNode(t, f, "job-b")
+			if genHdr != "" {
+				t.Fatalf("job-level secret argument award advertised %s=%q", localhostwire.AcceptedGenerationHeader, genHdr)
+			}
+			rec := doNodeSnapshotHTTP(t, f.server.Handler(), bearer, "run", "job-b", reID)
 			if rec.Code != http.StatusOK || rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" || rec.Header().Get(localhostwire.AcceptedGenerationHeader) != "" {
 				t.Fatalf("job-level secret argument omitted: status=%d headers=%+v", rec.Code, rec.Header())
 			}
@@ -1038,6 +1019,183 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 				t.Fatal("job-level secret argument did not return full snapshot")
 			}
 		})
+
+		t.Run("replacement award on reclaim evaluates fresh and never inherits prior StartupOmission", func(t *testing.T) {
+			f := newNodeOmissionFixtureOn(t, open)
+			var specJSON string
+			if err := teststore.SQL(t, f.store).QueryRowContext(t.Context(), `SELECT spec_json FROM runs WHERE team='a' AND id='run'`).Scan(&specJSON); err != nil {
+				t.Fatal(err)
+			}
+			legacySpec := strings.Replace(specJSON, `"secret_registration":{"version":1`, `"secret_registration":{"version":0`, 1)
+			engineSQL(t, f.store, `UPDATE runs SET spec_json=? WHERE team='a' AND id='run'`, []byte(legacySpec))
+			engineSQL(t, f.store, `UPDATE nodes SET status='pending',claimed_by=NULL,capability_prefix='',lease_expires_at=NULL,ready_at=? WHERE team='a' AND run_id='run' AND node_id='job-a'`, f.now().UnixNano())
+			replacementBearer, genHdr, replacementClaim := claimAndExchangeNode(t, f, "job-a")
+			if replacementClaim.Binding.Generation <= f.nodeClaim.Binding.Generation {
+				t.Fatalf("expected higher generation on replacement award, got %d <= %d", replacementClaim.Binding.Generation, f.nodeClaim.Binding.Generation)
+			}
+			if genHdr != "" {
+				t.Fatalf("replacement award on legacy run inherited %s=%q", localhostwire.AcceptedGenerationHeader, genHdr)
+			}
+			rec := doNodeSnapshotHTTP(t, f.server.Handler(), replacementBearer, "run", "job-a", f.identity)
+			if rec.Code != http.StatusOK || rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" {
+				t.Fatalf("replacement award unexpectedly omitted: status=%d omitted=%q", rec.Code, rec.Header().Get(localhostwire.AcceptedOmittedHeader))
+			}
+			snap := decodeNodeSnapshot(t, rec)
+			if snap.Run.Spec == nil || len(snap.Run.Plan) == 0 {
+				t.Fatal("replacement award did not return full snapshot")
+			}
+		})
+	})
+
+	t.Run("actual stored plan_json argument envelope with public default returns full reply", func(t *testing.T) {
+		now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+		cipher, err := secrets.NewCipher(bytes.Repeat([]byte{77}, secrets.KeySize))
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, tenant := engineRuntimeStoreOn(t, open, teststore.WithClock(func() time.Time { return now }), store.WithPolicies(func(*store.Store) (store.Policies, error) {
+			return store.Policies{RunEnvironment: cipher}, nil
+		}))
+		engineSQL(t, e.Store, `UPDATE triggers SET expires_at=? WHERE team='a' AND id='run'`, now.Add(time.Hour).UnixNano())
+		if _, err := tenant.RecordCreditGrant(t.Context(), store.CreditGrantRequest{
+			Kind: store.CreditGrantFree, AmountMicro: 100_000_000, Reference: "pub-plan-env-fix", CreatedBy: "fixture",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		engineRuntimeClaim(t, e, capability.UnitNode)
+		engineSQL(t, e.Store, `DELETE FROM nodes WHERE team='a' AND run_id='run' AND node_id='job'`)
+		e.claimProfiles = engineProfileFake{}
+		e.RunnerPolicy = runnerAdmissionFunc(func(context.Context, string) error { return nil })
+
+		ownerAward, err := e.Store.AsOperator().ClaimUnit(t.Context(), store.UnitDemand{
+			CapabilityPrefix: "runner",
+			Target:           &store.UnitRef{Kind: capability.UnitTrigger, RunID: "run"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ownerPrincipal, err := e.Store.AsOperator().LookupCapability(t.Context(), sha256.Sum256(ownerAward.Bearer))
+		if err != nil {
+			t.Fatal(err)
+		}
+		commit := "0123456789abcdef0123456789abcdef01234567"
+		sealedReq, err := runspec.SealRequest(runspec.Request{
+			Version:       1,
+			Team:          "a",
+			Pipeline:      "ci",
+			Mode:          runspec.IntakeExecute,
+			Dispatch:      runspec.DispatchController,
+			Origin:        runspec.OriginTrigger,
+			Git:           runspec.Git{Repository: runspec.Repository{Key: "gh:1"}, SHA: commit},
+			Source:        runspec.Source{Ref: commit},
+			RequestedArgs: map[string]string{},
+			SecretArgs:    runspec.Optional[[]string]{Set: true, Value: []string{}},
+		}, runspec.IntakeFacts{
+			RunID:      "run",
+			AdmittedAt: now,
+			Provenance: assertedProvenance(t, "ci", "", commit),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		reqBytes, err := json.Marshal(sealedReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		engineSQL(t, e.Store, `UPDATE runs SET request_json=?,request_hash=? WHERE team='a' AND id='run'`, reqBytes, string(sealedReq.Hash))
+		pubDefault := "us-east-1"
+		jobArg := nodewire.ArgumentDescription{Name: "region", Type: "string", Default: &pubDefault, Secret: false}
+		staticDecl := jobArg
+		staticDecl.JobID = "job-pub-def"
+		plan := nodewire.PlanDoc{
+			Jobs: []nodewire.JobSpec{{
+				ID:        "job-pub-def",
+				Steps:     []nodewire.StepSpec{{ID: "s"}},
+				Arguments: []nodewire.ArgumentDescription{jobArg},
+			}},
+		}
+		planBytes, err := json.Marshal(plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		declarations := runspec.CheckoutDeclarations{Version: 1}
+		resolvedSettings, err := settings.ResolvePlan(settings.PlanInputs{Request: sealedReq, Declarations: declarations, Plan: plan})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ownerActor := engineActor(capability.Authorized{
+			Principal: ownerPrincipal,
+			Binding:   ownerPrincipal.Capability.Binding,
+			Target:    capability.Target{Team: "a", RunID: "run"},
+		})
+		if _, err := tenant.AcceptPlan(t.Context(), store.PlanAcceptance{
+			RunID: "run",
+			Actor: ownerActor,
+			Seal: runspec.SealInput{
+				Request:      sealedReq,
+				Declarations: declarations,
+				Plan:         planBytes,
+				Now:          now,
+				Resolved: runspec.Resolved{
+					Engine:               engineid.Identity{Version: "v1.0.0", ManifestDigest: "manifest", Pin: engineid.Pin{SDK: engineid.GoSDK, Version: "v1.0.0"}},
+					ArgumentDeclarations: []nodewire.ArgumentDescription{staticDecl},
+					Args:                 map[string]string{"region": pubDefault},
+					SecretArgs:           []string{},
+					Settings:             resolvedSettings,
+					Guards:               runspec.Guards{Passed: true},
+				},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var storedPlan string
+		if err := teststore.SQL(t, e.Store).QueryRowContext(t.Context(), `SELECT plan_json FROM runs WHERE team='a' AND id='run'`).Scan(&storedPlan); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(storedPlan, "argument_document_version") || !strings.Contains(storedPlan, "sealed_arguments") {
+			t.Fatalf("expected stored plan_json argument envelope for public default, got: %s", storedPlan)
+		}
+		if _, err := tenant.TransitionNode(t.Context(), store.ReadyNode{
+			Ref:   runspec.NodeRef{RunID: "run", NodeID: "job-pub-def"},
+			Actor: ownerActor,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		engineSQL(t, e.Store, `UPDATE runs SET dispatch='controller' WHERE team='a' AND id='run'`)
+		launcherRaw := engineHTTPRoot(t, e, "", "launcher", []capability.Grant{capability.ClaimsLaunch})
+		srv := New(e.Store, slog.New(slog.NewTextHandler(io.Discard, nil))).WithEngineController(e.EngineController)
+		claimRec := engineClaimHTTP(t, srv.Handler(), launcherRaw, "POST", "/api/v1/launcher/claim", `{"runner_version":"v1","kinds":["node"]}`, http.StatusOK)
+		var claimResp controllerwire.ClaimResponse
+		if err := json.Unmarshal(claimRec.Body.Bytes(), &claimResp); err != nil || claimResp.Claim == nil {
+			t.Fatalf("claim pub-def: %s (%v)", claimRec.Body.String(), err)
+		}
+		exchRec := engineClaimHTTP(t, srv.Handler(), claimResp.Claim.Capability, "POST", "/api/v1/claims/exchange", `{}`, http.StatusOK)
+		if exchRec.Header().Get(localhostwire.AcceptedGenerationHeader) != "" {
+			t.Fatalf("public-default enveloped plan leaked %s=%q", localhostwire.AcceptedGenerationHeader, exchRec.Header().Get(localhostwire.AcceptedGenerationHeader))
+		}
+		var exchResp controllerwire.ExchangeResponse
+		if err := json.Unmarshal(exchRec.Body.Bytes(), &exchResp); err != nil {
+			t.Fatal(err)
+		}
+		var gen int64
+		if err := teststore.SQL(t, e.Store).QueryRowContext(t.Context(), `SELECT plan_accepted_generation FROM runs WHERE team='a' AND id='run'`).Scan(&gen); err != nil {
+			t.Fatal(err)
+		}
+		forgedID := localhostwire.AcceptedIdentity{
+			RunID:       "run",
+			RequestHash: string(exchResp.Claim.Request.Hash),
+			SpecHash:    string(exchResp.Claim.Accepted.Spec.Hash),
+			PlanHash:    string(exchResp.Claim.Accepted.PlanHash),
+			Generation:  gen,
+		}.Format()
+		rec := doNodeSnapshotHTTP(t, srv.Handler(), exchResp.Claim.Capability, "run", "job-pub-def", forgedID)
+		if rec.Code != http.StatusOK || rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" {
+			t.Fatalf("public-default enveloped plan omitted: status=%d headers=%+v", rec.Code, rec.Header())
+		}
+		snap := decodeNodeSnapshot(t, rec)
+		if snap.Run.Spec == nil || len(snap.Run.Plan) == 0 {
+			t.Fatal("public-default enveloped plan did not return full Spec and Plan")
+		}
 	})
 
 	t.Run("protected-argument run with encrypted sealed_arguments never omits", func(t *testing.T) {
@@ -1165,6 +1323,7 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 			t.Fatal(err)
 		}
 		protID := localhostwire.AcceptedIdentity{
+			RunID:       "run",
 			RequestHash: string(exchResp.Claim.Request.Hash),
 			SpecHash:    string(exchResp.Claim.Accepted.Spec.Hash),
 			PlanHash:    string(exchResp.Claim.Accepted.PlanHash),
@@ -1241,17 +1400,37 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 			t.Fatal("retry run did not carry origin seals")
 		}
 		retryID := localhostwire.AcceptedIdentity{
+			RunID:       created.RunID,
+			RequestHash: string(exchResp.Claim.Request.Hash),
+			SpecHash:    string(exchResp.Claim.Accepted.Spec.Hash),
+			PlanHash:    string(exchResp.Claim.Accepted.PlanHash),
+			Generation:  retryGen,
+		}.Format()
+		sourceRunHeldID := localhostwire.AcceptedIdentity{
+			RunID:       "run",
 			RequestHash: string(exchResp.Claim.Request.Hash),
 			SpecHash:    string(exchResp.Claim.Accepted.Spec.Hash),
 			PlanHash:    string(exchResp.Claim.Accepted.PlanHash),
 			Generation:  retryGen,
 		}.Format()
 		wrongGenID := localhostwire.AcceptedIdentity{
+			RunID:       created.RunID,
 			RequestHash: string(exchResp.Claim.Request.Hash),
 			SpecHash:    string(exchResp.Claim.Accepted.Spec.Hash),
 			PlanHash:    string(exchResp.Claim.Accepted.PlanHash),
 			Generation:  retryGen + 1,
 		}.Format()
+		sourceHeldRec := doNodeSnapshotHTTP(t, f.server.Handler(), exchResp.Claim.Capability, created.RunID, claimResp.Claim.JobID, sourceRunHeldID)
+		if sourceHeldRec.Code != http.StatusOK || sourceHeldRec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" {
+			t.Fatalf("retry run omitted under source run held identity: %d %q", sourceHeldRec.Code, sourceHeldRec.Header().Get(localhostwire.AcceptedOmittedHeader))
+		}
+		if srcSnap := decodeNodeSnapshot(t, sourceHeldRec); srcSnap.Run.Spec == nil || len(srcSnap.Run.Plan) == 0 {
+			t.Fatal("retry run under source held identity did not return full snapshot")
+		}
+		sourceBearerRec := doNodeSnapshotHTTP(t, f.server.Handler(), f.nodeBearer, created.RunID, claimResp.Claim.JobID, retryID)
+		if sourceBearerRec.Code == http.StatusOK {
+			t.Fatalf("source award bearer unexpectedly accessed retry run snapshot: %d", sourceBearerRec.Code)
+		}
 		wrongGenRec := doNodeSnapshotHTTP(t, f.server.Handler(), exchResp.Claim.Capability, created.RunID, claimResp.Claim.JobID, wrongGenID)
 		if wrongGenRec.Code != http.StatusOK || wrongGenRec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" {
 			t.Fatalf("retry run omitted under wrong generation: %d %q", wrongGenRec.Code, wrongGenRec.Header().Get(localhostwire.AcceptedOmittedHeader))
@@ -1261,8 +1440,8 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 			t.Fatalf("retry run did not omit: status=%d omitted=%q", okRec.Code, okRec.Header().Get(localhostwire.AcceptedOmittedHeader))
 		}
 		snap := decodeNodeSnapshot(t, okRec)
-		if snap.Run.ID != created.RunID || snap.Run.Spec != nil || (len(snap.Run.Plan) != 0 && string(snap.Run.Plan) != "null") {
-			t.Fatalf("unexpected retry omitted snapshot: id=%q spec=%v plan=%s", snap.Run.ID, snap.Run.Spec != nil, string(snap.Run.Plan))
+		if snap.Run.ID != created.RunID || snap.Run.Request.RunID != "run" || snap.Run.Lineage.RetryOf != "run" || snap.Run.Spec != nil || (len(snap.Run.Plan) != 0 && string(snap.Run.Plan) != "null") {
+			t.Fatalf("unexpected retry omitted snapshot: id=%q origin=%q retry_of=%q spec=%v plan=%s", snap.Run.ID, snap.Run.Request.RunID, snap.Run.Lineage.RetryOf, snap.Run.Spec != nil, string(snap.Run.Plan))
 		}
 	})
 

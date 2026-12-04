@@ -51,6 +51,7 @@ func (s *Server) localNodeSnapshot(w http.ResponseWriter, r *http.Request, a cap
 		if values := r.Header.Values(localhostwire.AcceptedHeldHeader); len(values) == 1 {
 			if parsed, ok := localhostwire.ParseAcceptedIdentity(values[0]); ok {
 				held = &store.AcceptedDocumentsIdentity{
+					RunID:       parsed.RunID,
 					RequestHash: parsed.RequestHash,
 					SpecHash:    parsed.SpecHash,
 					PlanHash:    parsed.PlanHash,
@@ -66,6 +67,7 @@ func (s *Server) localNodeSnapshot(w http.ResponseWriter, r *http.Request, a cap
 	}
 	if startup.Omitted != nil {
 		omitted := localhostwire.AcceptedIdentity{
+			RunID:       startup.Omitted.RunID,
 			RequestHash: startup.Omitted.RequestHash,
 			SpecHash:    startup.Omitted.SpecHash,
 			PlanHash:    startup.Omitted.PlanHash,

@@ -27,8 +27,9 @@ type StatementCount struct {
 
 // StatementCounter counts the statements and transactions a store sends to SQLite.
 type StatementCounter struct {
-	mu    sync.Mutex
-	count StatementCount
+	mu      sync.Mutex
+	count   StatementCount
+	queries []string
 }
 
 // Take returns the count since the last Take and starts a new one.
@@ -37,12 +38,25 @@ func (c *StatementCounter) Take() StatementCount {
 	defer c.mu.Unlock()
 	out := c.count
 	c.count = StatementCount{}
+	c.queries = nil
 	return out
+}
+
+// TakeQueries returns the statement counts and exact SQL strings sent since the last Take/TakeQueries.
+func (c *StatementCounter) TakeQueries() (StatementCount, []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := c.count
+	queries := slices.Clone(c.queries)
+	c.count = StatementCount{}
+	c.queries = nil
+	return out, queries
 }
 
 func (c *StatementCounter) statement(query string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.queries = append(c.queries, query)
 	c.count.Statements++
 	if strings.HasPrefix(query, "SELECT "+controllerRunScheduling+" FROM runs") {
 		c.count.ControllerSchedulingReads++

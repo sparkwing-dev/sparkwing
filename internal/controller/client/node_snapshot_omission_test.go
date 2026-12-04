@@ -99,6 +99,7 @@ func newNodeSnapshotFixtureData(t *testing.T) nodeSnapshotFixtureData {
 	}
 	const gen int64 = 7
 	id := localhostwire.AcceptedIdentity{
+		RunID:       "run",
 		RequestHash: string(sealedReq.Hash),
 		SpecHash:    string(sealedSpec.Hash),
 		PlanHash:    string(planHash),
@@ -220,7 +221,7 @@ func TestNodeSnapshotSeededOmissionAndFallback(t *testing.T) {
 			}
 			return engineResponse(http.StatusOK, f.fullBody), nil
 		})
-		c.SeedAccepted(f.request, f.spec, f.plan, f.planHash, f.gen)
+		c.SeedAccepted("run", f.request, f.spec, f.plan, f.planHash, f.gen)
 
 		first, err := c.ReadSnapshot(t.Context(), "run")
 		if err != nil {
@@ -293,16 +294,25 @@ func TestNodeSnapshotRefusesInvalidOmissions(t *testing.T) {
 	f := newNodeSnapshotFixtureData(t)
 
 	otherID := localhostwire.AcceptedIdentity{
+		RunID:       "run",
 		RequestHash: string(f.request.Hash),
 		SpecHash:    string(f.otherSpec.Hash),
 		PlanHash:    string(f.planHash),
 		Generation:  f.gen,
 	}.Format()
 	otherGenID := localhostwire.AcceptedIdentity{
+		RunID:       "run",
 		RequestHash: string(f.request.Hash),
 		SpecHash:    string(f.spec.Hash),
 		PlanHash:    string(f.planHash),
 		Generation:  f.gen + 1,
+	}.Format()
+	otherRunID := localhostwire.AcceptedIdentity{
+		RunID:       "source-run",
+		RequestHash: string(f.request.Hash),
+		SpecHash:    string(f.spec.Hash),
+		PlanHash:    string(f.planHash),
+		Generation:  f.gen,
 	}.Format()
 
 	otherFullSnap := localhostwire.LocalNodeSnapshot{
@@ -369,6 +379,12 @@ func TestNodeSnapshotRefusesInvalidOmissions(t *testing.T) {
 			omittedHeaders: []string{otherGenID},
 		},
 		{
+			name:           "omitted with different execution run id",
+			seed:           true,
+			body:           f.omitBody,
+			omittedHeaders: []string{otherRunID},
+		},
+		{
 			name:           "omitted header present with non-null spec and plan",
 			seed:           true,
 			body:           f.fullBody,
@@ -424,7 +440,7 @@ func TestNodeSnapshotRefusesInvalidOmissions(t *testing.T) {
 				return resp, nil
 			})
 			if tc.seed {
-				c.SeedAccepted(f.request, f.spec, f.plan, f.planHash, f.gen)
+				c.SeedAccepted("run", f.request, f.spec, f.plan, f.planHash, f.gen)
 			}
 			_, err := c.ReadSnapshot(t.Context(), "run")
 			if err == nil {
@@ -457,7 +473,7 @@ func TestNodeSnapshotHeldDocumentsStayPrivate(t *testing.T) {
 	})
 	seedSpec := *deepCopy(&f.spec)
 	seedPlan := append(json.RawMessage(nil), f.plan...)
-	c.SeedAccepted(f.request, seedSpec, seedPlan, f.planHash, f.gen)
+	c.SeedAccepted("run", f.request, seedSpec, seedPlan, f.planHash, f.gen)
 	seedSpec.Resolved.Args["target"] = "mutated-input"
 	seedPlan[0] = 'X'
 
@@ -486,22 +502,47 @@ func TestNodeSnapshotHeldDocumentsStayPrivate(t *testing.T) {
 	}
 }
 
-func TestNodeSnapshotNeverSeedsSpecWithMismatchedSeal(t *testing.T) {
+func TestNodeSnapshotNeverSeedsMismatchedExecutionRunOrLegacyMasking(t *testing.T) {
 	f := newNodeSnapshotFixtureData(t)
-	f.spec.Resolved.Args["target"] = "production"
-	var gotHeader string
-	c := newNodeTestClient(t, func(r *http.Request) (*http.Response, error) {
-		gotHeader = r.Header.Get(localhostwire.AcceptedHeldHeader)
-		return engineResponse(http.StatusOK, f.fullBody), nil
+
+	t.Run("source execution run refused for retry client", func(t *testing.T) {
+		var gotHeader string
+		c := newNodeTestClient(t, func(r *http.Request) (*http.Response, error) {
+			gotHeader = r.Header.Get(localhostwire.AcceptedHeldHeader)
+			return engineResponse(http.StatusOK, f.fullBody), nil
+		})
+		c.SeedAccepted("source-run", f.request, f.spec, f.plan, f.planHash, f.gen)
+		if c.heldAccepted() != "" {
+			t.Fatalf("source-run held copy was seeded on another execution run: %q", c.heldAccepted())
+		}
+		snapshot, err := c.ReadSnapshot(t.Context(), "run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gotHeader != "" || snapshot.Run.Spec == nil {
+			t.Fatal("client did not fall back to full read after refusing foreign execution run seed")
+		}
 	})
-	c.SeedAccepted(f.request, f.spec, f.plan, f.planHash, f.gen)
-	snapshot, err := c.ReadSnapshot(t.Context(), "run")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if gotHeader != "" || snapshot.Run.Spec == nil || snapshot.Run.Spec.Resolved.Args["target"] != "staging" {
-		t.Fatal("client did not request and retain the persisted spec after rejecting the held copy")
-	}
+
+	t.Run("legacy masking seal version 0 refused without rehashing", func(t *testing.T) {
+		legacySpec := *deepCopy(&f.spec)
+		legacySpec.Resolved.SecretRegistration.Version = 0
+		var gotHeader string
+		c := newNodeTestClient(t, func(r *http.Request) (*http.Response, error) {
+			gotHeader = r.Header.Get(localhostwire.AcceptedHeldHeader)
+			return engineResponse(http.StatusOK, f.fullBody), nil
+		})
+		c.SeedAccepted("run", f.request, legacySpec, f.plan, f.planHash, f.gen)
+		if c.heldAccepted() != "" {
+			t.Fatalf("legacy spec was seeded: %q", c.heldAccepted())
+		}
+		if _, err := c.ReadSnapshot(t.Context(), "run"); err != nil {
+			t.Fatal(err)
+		}
+		if gotHeader != "" {
+			t.Fatalf("sent held header %q for legacy spec", gotHeader)
+		}
+	})
 }
 
 // safety: requests carrying secret or unclassified arguments are never seeded for omission.
@@ -534,7 +575,7 @@ func TestNodeSnapshotNeverSeedsSecretArgsRequest(t *testing.T) {
 		gotHeader = r.Header.Get(localhostwire.AcceptedHeldHeader)
 		return engineResponse(http.StatusOK, f.fullBody), nil
 	})
-	c.SeedAccepted(sealedSecret, secretSpec, f.plan, f.planHash, f.gen)
+	c.SeedAccepted("run", sealedSecret, secretSpec, f.plan, f.planHash, f.gen)
 	if c.heldAccepted() != "" {
 		t.Fatalf("secret-arg request was seeded: %q", c.heldAccepted())
 	}

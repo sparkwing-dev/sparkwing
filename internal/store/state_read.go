@@ -105,14 +105,14 @@ func readRunProjectionTx(ctx context.Context, tx *storeTx, team Team, id, heldSp
 	return v, nil
 }
 
-func readClaimRunDocumentsTx(ctx context.Context, tx *storeTx, team Team, id string) (ClaimRunDocuments, error) {
+func readClaimRunDocumentsTx(ctx context.Context, tx *storeTx, team Team, id, awardPrefix string) (ClaimRunDocuments, error) {
 	var docs ClaimRunDocuments
-	var request, spec, plan []byte
+	var request, spec, plan, lineage []byte
 	var requestHash, specHash, retryOf string
-	var sealedAt sql.NullInt64
+	var sealedAt, cancel, finish sql.NullInt64
 	var acceptedGen int64
-	err := tx.QueryRowContext(ctx, `SELECT request_json,spec_json,plan_json,plan_hash,request_hash,spec_hash,retry_of,sealed_at,plan_accepted_generation FROM runs WHERE team=? AND id=?`, team, id).
-		Scan(&request, &spec, &plan, &docs.PlanHash, &requestHash, &specHash, &retryOf, &sealedAt, &acceptedGen)
+	err := tx.QueryRowContext(ctx, `SELECT request_json,spec_json,plan_json,plan_hash,request_hash,spec_hash,retry_of,lineage_json,sealed_at,plan_accepted_generation,cancel_requested_at,finished_at FROM runs WHERE team=? AND id=?`, team, id).
+		Scan(&request, &spec, &plan, &docs.PlanHash, &requestHash, &specHash, &retryOf, &lineage, &sealedAt, &acceptedGen, &cancel, &finish)
 	if errors.Is(err, sql.ErrNoRows) {
 		return docs, notFound("run", id)
 	}
@@ -134,9 +134,31 @@ func readClaimRunDocumentsTx(ctx context.Context, tx *storeTx, team Team, id str
 	if err != nil {
 		return docs, err
 	}
-	if sealedAt.Valid && acceptedGen > 0 &&
-		requestEligibleForOmission(team, id, retryOf, request, docs.Request, requestHash) &&
-		specAndPlanEligibleForOmission(team, docs.Request.RunID, spec, plan, docs.Spec, requestHash, specHash, docs.PlanHash) {
+	if !sealedAt.Valid || acceptedGen <= 0 || cancel.Valid || finish.Valid || docs.Spec == nil {
+		return docs, nil
+	}
+	if awardPrefix != "" {
+		record, recErr := tx.operator.loadCapabilityRecordTx(ctx, tx, awardPrefix)
+		if recErr != nil {
+			return docs, recErr
+		}
+		if o := record.StartupOmission; o != nil &&
+			o.Team == team &&
+			o.RunID == id &&
+			o.Identity.RunID == id &&
+			o.Identity.RequestHash == requestHash &&
+			o.Identity.SpecHash == specHash &&
+			o.Identity.PlanHash == docs.PlanHash &&
+			o.Identity.Generation == acceptedGen &&
+			string(docs.Request.Hash) == requestHash &&
+			string(docs.Spec.Hash) == specHash &&
+			string(docs.Spec.PlanHash) == docs.PlanHash {
+			docs.AcceptedGeneration = o.Identity.Generation
+		}
+		return docs, nil
+	}
+	if lineageRetryOfMatches(lineage, retryOf) &&
+		rawDocumentsEligibleForOmission(team, id, retryOf, request, spec, plan, requestHash, specHash, docs.PlanHash) {
 		docs.AcceptedGeneration = acceptedGen
 	}
 	return docs, nil

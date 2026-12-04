@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -190,13 +191,13 @@ func (c *LocalHostClient) RefreshOwnerRows(ctx context.Context, run string, snap
 	return nil
 }
 
-// SeedAccepted records verified accepted documents from a direct node award so
-// node snapshot reads can omit them when the controller holds the same identity.
-func (c *LocalHostClient) SeedAccepted(request runspec.SealedRequest, spec runspec.Spec, plan json.RawMessage, planHash runspec.Hash, generation int64) {
-	if c.node == "" {
+// SeedAccepted records accepted documents from this client's direct node award so
+// node snapshot reads can omit them when the controller's live award holds the same identity.
+func (c *LocalHostClient) SeedAccepted(executionRunID string, request runspec.SealedRequest, spec runspec.Spec, plan json.RawMessage, planHash runspec.Hash, generation int64) {
+	if c.node == "" || executionRunID == "" || executionRunID != c.run {
 		return
 	}
-	held, ok := buildHeldAccepted(request, spec, plan, planHash, generation)
+	held, ok := buildHeldAccepted(executionRunID, request, spec, plan, planHash, generation)
 	if !ok {
 		return
 	}
@@ -208,28 +209,37 @@ func (c *LocalHostClient) SeedAccepted(request runspec.SealedRequest, spec runsp
 	c.accepted = held
 }
 
-func buildHeldAccepted(request runspec.SealedRequest, spec runspec.Spec, plan json.RawMessage, planHash runspec.Hash, generation int64) (*heldAccepted, bool) {
-	if generation <= 0 || request.Hash == "" || request.Request.Team == "" ||
+// safety: validates award-level structural identity, masking seal and exclusion of
+// protected/rotation-envelopable arguments without repeating full canonical hashing
+// already enforced by the trusted acceptance writer.
+func buildHeldAccepted(executionRunID string, request runspec.SealedRequest, spec runspec.Spec, plan json.RawMessage, planHash runspec.Hash, generation int64) (*heldAccepted, bool) {
+	if executionRunID == "" || generation <= 0 ||
+		request.Version != 1 || request.Hash == "" || request.RunID == "" || request.Request.Team == "" ||
 		len(request.Request.SecretArgs.Value) > 0 || (!request.Request.SecretArgs.Set && len(request.Request.RequestedArgs) > 0) ||
+		spec.Version != 1 || runspec.CheckMaskingSeal(spec) != nil ||
 		spec.Hash == "" || planHash == "" ||
 		spec.PlanHash != planHash || spec.Request.Hash != request.Hash ||
+		spec.Request.RunID != request.RunID || spec.Request.Request.Team != request.Request.Team ||
+		len(spec.Resolved.SecretArgs) > 0 ||
+		len(spec.Resolved.SecretRegistration.Values) > 0 ||
+		len(spec.Resolved.SecretRegistration.Defaults) > 0 ||
+		len(spec.Resolved.SecretRegistration.ListArgs) > 0 ||
 		len(plan) == 0 || string(plan) == "null" {
 		return nil, false
 	}
+	for _, decl := range spec.Resolved.ArgumentDeclarations {
+		if decl.Secret {
+			return nil, false
+		}
+	}
 	identity := localhostwire.AcceptedIdentity{
+		RunID:       executionRunID,
 		RequestHash: string(request.Hash),
 		SpecHash:    string(spec.Hash),
 		PlanHash:    string(planHash),
 		Generation:  generation,
 	}
 	if !identity.Valid() {
-		return nil, false
-	}
-	if runspec.VerifyRequest(request) != nil || runspec.VerifySpec(spec) != nil {
-		return nil, false
-	}
-	computedPlanHash, err := runspec.CanonicalHash(plan)
-	if err != nil || computedPlanHash != planHash {
 		return nil, false
 	}
 	reqCopy := deepCopy(&request)
@@ -319,9 +329,11 @@ func (c *LocalHostClient) acceptNodeSnapshot(snapshot *runstate.RunSnapshot, hel
 			(held.acceptedGeneration != 0 && held.acceptedGeneration != c.accepted.identity.Generation) {
 			return errors.New("controller returned accepted documents that differ from what this host holds")
 		}
-		planHash, err := runspec.CanonicalHash(snapshot.Run.Plan)
-		if err != nil || string(planHash) != c.accepted.identity.PlanHash {
-			return errors.New("controller returned accepted documents that differ from what this host holds")
+		if !bytes.Equal(snapshot.Run.Plan, c.accepted.plan) {
+			planHash, err := runspec.CanonicalHash(snapshot.Run.Plan)
+			if err != nil || string(planHash) != c.accepted.identity.PlanHash {
+				return errors.New("controller returned accepted documents that differ from what this host holds")
+			}
 		}
 		c.verifiedRequest = deepCopy(&c.accepted.request.Request)
 		c.verifiedSecrets = slices.Clone(c.accepted.spec.Resolved.SecretNames)
@@ -331,7 +343,7 @@ func (c *LocalHostClient) acceptNodeSnapshot(snapshot *runstate.RunSnapshot, hel
 		c.verifiedRequest = deepCopy(&snapshot.Run.Request.Request)
 		c.verifiedSecrets = slices.Clone(snapshot.Run.Spec.Resolved.SecretNames)
 		if held.acceptedGeneration > 0 {
-			if built, ok := buildHeldAccepted(snapshot.Run.Request, *snapshot.Run.Spec, snapshot.Run.Plan, runspec.Hash(snapshot.Run.PlanHash), held.acceptedGeneration); ok {
+			if built, ok := buildHeldAccepted(c.run, snapshot.Run.Request, *snapshot.Run.Spec, snapshot.Run.Plan, runspec.Hash(snapshot.Run.PlanHash), held.acceptedGeneration); ok {
 				c.accepted = built
 			}
 		}

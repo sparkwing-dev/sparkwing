@@ -85,7 +85,14 @@ func (s *Store) issueTx(ctx context.Context, tx *storeTx, request capability.Iss
 	if request.Provision != nil {
 		seed = request.Provision.Seed
 	}
-	issued, err := persistIssuedCapabilityTx(ctx, tx, c, seed, request.Provision)
+	var omission *NodeStartupOmission
+	if c.Unit == capability.UnitNode && c.Delivery == capability.DeliveryDirect && (c.Issuance == capability.Award || c.Issuance == capability.Exchange) {
+		omission, err = evaluateNodeStartupOmissionTx(ctx, tx, c)
+		if err != nil {
+			return capability.Issued{}, err
+		}
+	}
+	issued, err := persistIssuedCapabilityTx(ctx, tx, c, seed, omission, request.Provision)
 	if err != nil {
 		return capability.Issued{}, err
 	}
@@ -694,7 +701,7 @@ func bindExchangedUnitTx(ctx context.Context, tx *storeTx, c capability.Capabili
 	return nil
 }
 
-func persistIssuedCapabilityTx(ctx context.Context, tx *storeTx, c capability.Capability, seed string, provision ...*capability.ProvisionSpec) (capability.Issued, error) {
+func persistIssuedCapabilityTx(ctx context.Context, tx *storeTx, c capability.Capability, seed string, omission *NodeStartupOmission, provision ...*capability.ProvisionSpec) (capability.Issued, error) {
 	var secret [32]byte
 	if _, err := rand.Read(secret[:]); err != nil {
 		return capability.Issued{}, err
@@ -728,7 +735,7 @@ func persistIssuedCapabilityTx(ctx context.Context, tx *storeTx, c capability.Ca
 			return capability.Issued{}, err
 		}
 	}
-	if err := tx.operator.persistCapabilityTx(ctx, tx, c, origin); err != nil {
+	if err := tx.operator.persistCapabilityTx(ctx, tx, c, origin, omission); err != nil {
 		return capability.Issued{}, err
 	}
 	if _, err := tx.execContext(ctx, "UPDATE capabilities SET here_proof_public_key=? WHERE prefix=? AND COALESCE(team,'')=?", capability.HereProofPublicKey(raw), c.Prefix, c.Team); err != nil {

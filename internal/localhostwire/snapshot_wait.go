@@ -54,19 +54,20 @@ const AcceptedOmittedHeader = "X-Sparkwing-Accepted-Omitted"
 // so node hosts can seed AcceptedHeldHeader on subsequent node snapshot reads.
 const AcceptedGenerationHeader = "X-Sparkwing-Accepted-Generation"
 
-// AcceptedIdentity names the immutable seals and acceptance generation stored
-// when a run's plan was accepted.
+// AcceptedIdentity names the execution run, immutable seals and acceptance
+// generation stored when a run's plan was accepted.
 type AcceptedIdentity struct {
+	RunID       string
 	RequestHash string
 	SpecHash    string
 	PlanHash    string
 	Generation  int64
 }
 
-// Valid reports whether all seals are well-formed non-empty tokens and
-// Generation is positive.
+// Valid reports whether the execution run and all seals are well-formed
+// non-empty tokens and Generation is positive.
 func (id AcceptedIdentity) Valid() bool {
-	return id.Generation > 0 && validSealToken(id.RequestHash) && validSealToken(id.SpecHash) && validSealToken(id.PlanHash)
+	return id.Generation > 0 && validSealToken(id.RunID) && validSealToken(id.RequestHash) && validSealToken(id.SpecHash) && validSealToken(id.PlanHash)
 }
 
 // Format encodes a valid identity for AcceptedHeldHeader and
@@ -75,23 +76,24 @@ func (id AcceptedIdentity) Format() string {
 	if !id.Valid() {
 		return ""
 	}
-	return "v1;" + id.RequestHash + ";" + id.SpecHash + ";" + id.PlanHash + ";" + strconv.FormatInt(id.Generation, 10)
+	return "v1;" + id.RunID + ";" + id.RequestHash + ";" + id.SpecHash + ";" + id.PlanHash + ";" + strconv.FormatInt(id.Generation, 10)
 }
 
 // ParseAcceptedIdentity parses a formatted accepted identity header value.
 func ParseAcceptedIdentity(raw string) (AcceptedIdentity, bool) {
 	parts := strings.Split(raw, ";")
-	if len(parts) != 5 || parts[0] != "v1" {
+	if len(parts) != 6 || parts[0] != "v1" {
 		return AcceptedIdentity{}, false
 	}
-	gen, err := strconv.ParseInt(parts[4], 10, 64)
-	if err != nil || gen <= 0 || strconv.FormatInt(gen, 10) != parts[4] {
+	gen, err := strconv.ParseInt(parts[5], 10, 64)
+	if err != nil || gen <= 0 || strconv.FormatInt(gen, 10) != parts[5] {
 		return AcceptedIdentity{}, false
 	}
 	id := AcceptedIdentity{
-		RequestHash: parts[1],
-		SpecHash:    parts[2],
-		PlanHash:    parts[3],
+		RunID:       parts[1],
+		RequestHash: parts[2],
+		SpecHash:    parts[3],
+		PlanHash:    parts[4],
 		Generation:  gen,
 	}
 	if !id.Valid() {
