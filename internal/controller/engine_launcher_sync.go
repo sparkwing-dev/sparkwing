@@ -41,6 +41,11 @@ func (s *EngineController) syncLauncher(ctx context.Context, a capability.Author
 	for i := range response.Awards {
 		response.Awards[i].Capability = ""
 	}
+	if len(response.ActivatedV1) > 0 {
+		response.ActivatedV1 = slices.Clone(response.ActivatedV1)
+	} else {
+		response.ActivatedV1 = nil
+	}
 	response.Retired = append([]capability.LeaseRef{}, response.Retired...)
 	return response, nil
 }
@@ -94,6 +99,12 @@ func (s storeLauncherSync) ReadLauncherSync(ctx context.Context, ref capability.
 	for _, award := range awards {
 		current[award.Fence] = award
 	}
+	activations := make(map[capability.LeaseRef]capability.LauncherActivation, len(body.Activations))
+	if body.CompactActivations {
+		for _, activation := range body.Activations {
+			activations[activation.Award] = activation
+		}
+	}
 	response := controllerwire.LauncherSyncResponse{Awards: []controllerwire.ClaimedUnit{}, Retired: []capability.LeaseRef{}}
 	for _, preparation := range prepared {
 		response.Prepared = append(response.Prepared, controllerwire.LauncherPreparation{LeaseRef: preparation.Fence, ExpiresAt: preparation.ExpiresAt})
@@ -121,9 +132,50 @@ func (s storeLauncherSync) ReadLauncherSync(ctx context.Context, ref capability.
 			response.Deferred = append(response.Deferred, observation.Award)
 			continue
 		}
+		if activation, ok := activations[observation.Award]; ok {
+			if compact, eligible := compactActivatedWork(award, *unit, activation); eligible {
+				response.ActivatedV1 = append(response.ActivatedV1, compact)
+				continue
+			}
+		}
 		response.Awards = append(response.Awards, *unit)
 	}
 	return response, nil
+}
+
+func compactActivatedWork(award store.LauncherAward, unit controllerwire.ClaimedUnit, activation capability.LauncherActivation) (controllerwire.LauncherActivatedWorkV1, bool) {
+	if award.Fence != activation.Award ||
+		activation.Award.Kind != capability.UnitNode ||
+		activation.NodeUID == "" ||
+		award.Claim.Kind != capability.UnitNode ||
+		unit.Unit != capability.UnitNode ||
+		unit.Purpose != capability.PurposeWork ||
+		unit.Binding.Kind != capability.BindingNode ||
+		unit.UnitID != activation.Award.ID ||
+		unit.Binding.Holder != activation.Award.Holder ||
+		unit.Binding.Generation != activation.Award.Generation ||
+		award.Capability.Billing == nil ||
+		award.Capability.Billing.ExecutorClass != store.TierCloud ||
+		award.Capability.ExecutionHost != "node:"+activation.NodeUID ||
+		unit.CloudResources == nil {
+		return controllerwire.LauncherActivatedWorkV1{}, false
+	}
+	item := controllerwire.LauncherActivatedWorkV1{
+		Award:                  activation.Award,
+		Team:                   unit.Request.Request.Team,
+		RunID:                  unit.RunID,
+		JobID:                  unit.JobID,
+		Attempt:                unit.Binding.Attempt,
+		OwnerDeadline:          unit.OwnerDeadline,
+		AttemptDeadline:        unit.AttemptDeadline,
+		ParentCapabilityExpiry: unit.ParentCapabilityExpiry,
+		LeaseExpiresAt:         unit.LeaseExpiresAt,
+		CloudResources:         *unit.CloudResources,
+	}
+	if item.Validate() != nil {
+		return controllerwire.LauncherActivatedWorkV1{}, false
+	}
+	return item, true
 }
 
 func validateLauncherSync(body controllerwire.LauncherSyncRequest) ([]capability.LauncherObservation, error) {

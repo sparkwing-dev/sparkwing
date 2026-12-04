@@ -170,6 +170,8 @@ func (s *EngineController) handleSyncLauncher(w http.ResponseWriter, r *http.Req
 	if err := decodeEngineRequest(r, &body); err != nil {
 		return err
 	}
+	values := r.Header.Values(controllerwire.LauncherSyncResponseFormatHeader)
+	body.CompactActivations = len(values) == 1 && values[0] == controllerwire.LauncherSyncActivationCompactV1
 	response, err := s.SyncLauncher(r.Context(), a, body)
 	if err != nil {
 		return engineLookupError(err)

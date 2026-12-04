@@ -109,6 +109,9 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 	if reconcile, ok := input.(controllerwire.ReconcileRequest); ok && reconcile.FenceOnly {
 		req.Header.Set(controllerwire.ReconcileAwardRequestHeader, controllerwire.ReconcileFenceFormat)
 	}
+	if syncReq, ok := input.(controllerwire.LauncherSyncRequest); ok && syncReq.CompactActivations {
+		req.Header.Set(controllerwire.LauncherSyncResponseFormatHeader, controllerwire.LauncherSyncActivationCompactV1)
+	}
 	if command, ok := input.(runstate.NodeCommandPayload); ok && command.Extra.ExitedAt != nil {
 		req.Header.Set(controllerwire.NodeExitedAtHeader, command.Extra.ExitedAt.UTC().Format(time.RFC3339Nano))
 	}
@@ -307,6 +310,9 @@ func (c *engineClient) readResponse(resp *http.Response, output any) (bool, erro
 			}
 			return true, &gatewayError{failure: failure}
 		}
+		if success && resultType == reflect.TypeFor[controllerwire.LauncherSyncResponse]() {
+			return false, launcherSyncProtocolError(err)
+		}
 		return false, fmt.Errorf("controller HTTP %d %s: %w", resp.StatusCode, http.StatusText(resp.StatusCode), err)
 	}
 	if !success {
@@ -344,15 +350,25 @@ func (c *engineClient) readResponse(resp *http.Response, output any) (bool, erro
 	}
 	// safety: recovery carries a persisted inner error as part of its successful result.
 	if check.hasError && resultType != reflect.TypeFor[nodewire.JobFailure]() {
-		return false, fmt.Errorf("successful controller response contains an error")
+		err := fmt.Errorf("successful controller response contains an error")
+		if resultType == reflect.TypeFor[controllerwire.LauncherSyncResponse]() {
+			return false, launcherSyncProtocolError(err)
+		}
+		return false, err
 	}
 	if output == nil {
 		return false, fmt.Errorf("controller operation requires an empty 204 response")
 	}
 	if check.fieldErr != nil {
+		if resultType == reflect.TypeFor[controllerwire.LauncherSyncResponse]() {
+			return false, launcherSyncProtocolError(check.fieldErr)
+		}
 		return false, check.fieldErr
 	}
 	if err := json.Unmarshal(data, output); err != nil {
+		if resultType == reflect.TypeFor[controllerwire.LauncherSyncResponse]() {
+			return false, launcherSyncProtocolError(fmt.Errorf("decode controller response: %w", err))
+		}
 		return false, fmt.Errorf("decode controller response: %w", err)
 	}
 	if claim, ok := output.(*controllerwire.ClaimResponse); ok {
@@ -360,6 +376,14 @@ func (c *engineClient) readResponse(resp *http.Response, output any) (bool, erro
 		claim.Held = resp.Header.Get(controllerwire.ClaimHeldHeader) != ""
 	}
 	return false, nil
+}
+
+func launcherSyncProtocolError(err error) error {
+	var apiErr *apierr.Error
+	if errors.As(err, &apiErr) {
+		return err
+	}
+	return &apierr.Error{Code: apierr.ProtocolError, Message: err.Error()}
 }
 
 func responseObject(data []byte) (map[string]json.RawMessage, error) {

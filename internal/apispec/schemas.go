@@ -26,7 +26,8 @@ var componentCharacters = regexp.MustCompile(`[^a-zA-Z0-9._-]`)
 // safety: a closed schema promises that the handler refuses unknown fields, so a type joins this set only when its
 // decoder does.
 var closedObjects = map[reflect.Type]bool{
-	reflect.TypeFor[controllerwire.InvitationCreate](): true,
+	reflect.TypeFor[controllerwire.InvitationCreate]():        true,
+	reflect.TypeFor[controllerwire.LauncherActivatedWorkV1](): true,
 }
 
 func (b *schemaBuilder) value(t reflect.Type) schema {
@@ -148,6 +149,9 @@ func (b *schemaBuilder) fields(t reflect.Type, properties schema, required *[]st
 			if field.Type.Kind() == reflect.Pointer {
 				value = nullable(value)
 			}
+		}
+		if name == "activated_v1" && t == reflect.TypeFor[controllerwire.LauncherSyncResponse]() {
+			value = schema{"type": "array", "items": b.value(field.Type.Elem())}
 		}
 		optional := false
 		for _, option := range tag[1:] {
