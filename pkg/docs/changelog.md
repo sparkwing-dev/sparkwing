@@ -20,6 +20,57 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.85.3] - 2026-12-04
+
+### Added
+
+- **Run an exact local commit with a named ref.** Use `sparkwing run --ref REF --commit SHA` when automation needs to select an immutable Git commit and retain the ref for run history and branch concurrency.
+
+### Changed
+
+- **controller + runner:** Cloud launcher activation sync supports a compact response projection via `X-Sparkwing-Launcher-Sync-Format: activation-v1`
+  When a launcher opts in with a single `X-Sparkwing-Launcher-Sync-Format: activation-v1` header,
+  the controller returns matched live Cloud work-node activation decisions in `activated_v1`
+  without repeating full sealed specs and plans while keeping `awards`, `retired`, `deferred`,
+  `prepared`, and legacy fallback unchanged.
+
+
+- **logs:** Attached local runs wait for committed log output between reads
+  A current CLI resumes from the same cursor when new output arrives. The CLI
+  keeps its polling cadence when a controller cannot hold the request.
+
+
+- **Local controller:** Quiet SQLite controllers skip full reconciliation until work changes or a lease needs renewal. Quiet reservations renew about every 30 seconds and normally survive for 30 to 60 seconds after a crash when they have a one-minute lease. Active concurrency holders and waiters keep their one-second renewal cadence. [Local reservation recovery](local-execution.md#local-controller-reservation-recovery)
+
+
+- **cli:** Attached local runs wait for a controller notification when the run outcome stays the same
+
+
+- **cli:** Attached local runs read their outcome without loading full run details on each status poll
+
+
+- **controller:** Attached local runs wait for status changes between completion checks
+  A current CLI and local controller use a held request instead of polling run
+  status every 200 ms. A current CLI still polls older controllers.
+
+
+- **logs:** Cursor pages load run completion and log subjects without loading full job and run details
+
+### Fixed
+
+- **Local runner:** Compile the accepted pipeline from a retained checkout after
+  runner handoff. Jobs retain the outputs in their shared execution checkout.
+
+
+- **Local controller:** Reject a foreground startup when its expected version differs from the
+  executing Sparkwing binary. The controller can no longer report a version supplied by a stale
+  launch command.
+
+
+- **Local controller:** Keep exclusive ownership and executable authorization across
+  controller upgrades. A managed home retains one serving executable and one
+  restore executable and checks the selected executable before opening SQLite.
+
 ## [v0.85.2] - 2026-12-03
 
 ### Fixed
