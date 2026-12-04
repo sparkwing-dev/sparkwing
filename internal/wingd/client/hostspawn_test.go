@@ -2,7 +2,9 @@ package client
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -256,5 +258,31 @@ func TestEnsureDaemon_NoTakeoverNeverSelfExecs(t *testing.T) {
 	})
 	if !errors.Is(err, errNoDaemonHost) {
 		t.Fatalf("error %v does not match errNoDaemonHost; an unwired no-takeover client fell back to self-exec", err)
+	}
+}
+
+func TestDetachedManagedControllerLaunchesRetainedExecutable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture uses a Unix shell executable")
+	}
+	t.Setenv("INVOCATION_ID", "")
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(root, "home")
+	bin := filepath.Join(root, "sparkwing")
+	script := []byte("#!/bin/sh\necho \"launched $0\" >&2\nexit 1\n")
+	if err := os.WriteFile(bin, script, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(script))
+	if err := os.WriteFile(filepath.Join(root, ".home.sparkwing-owner.sha256"), []byte("controller "+digest+"\nrestore "+digest+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = spawnDetached(bin, home, "v1.2.3")
+	retained := filepath.Join(root, ".home.sparkwing-owner.builds", digest)
+	if err == nil || !strings.Contains(err.Error(), "launched "+retained) {
+		t.Fatalf("expected the retained executable to run, got %v", err)
 	}
 }

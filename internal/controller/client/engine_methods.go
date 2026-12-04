@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
@@ -19,9 +20,28 @@ func (c *engineClient) ReadRun(ctx context.Context, run string) (controllerwire.
 	if !validSelector(run) {
 		return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
 	}
-	err := c.request(ctx, "GET", "/api/v1/runs/{run}", "/api/v1/runs/"+url.PathEscape(run)+"", "", nil, &result)
+	err := c.request(ctx, "GET", "/api/v1/runs/{run}", runDetailPath(run), "", nil, &result)
 	return result, err
 }
+
+// WaitRunOutcome requests the local completion projection and optionally holds it until the status changes.
+func (c *engineClient) WaitRunOutcome(ctx context.Context, run, after string, wait time.Duration) (controllerwire.RunDetail, string, error) {
+	if !validSelector(run) {
+		return controllerwire.RunDetail{}, "", &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
+	}
+	held := heldRead{after: after, wait: wait}
+	var result controllerwire.RunOutcome
+	err := c.send(ctx, "GET", "/api/v1/runs/{run}", runDetailPath(run)+"?projection=outcome", "", nil, &result, &held)
+	if err == nil && held.unmodified {
+		if after == "" || held.version != after {
+			return controllerwire.RunDetail{}, "", &apierr.Error{Code: apierr.ProtocolError, Message: "controller returned an unmatched run outcome version"}
+		}
+		result = controllerwire.RunOutcome{ID: run, Status: after}
+	}
+	return controllerwire.RunDetail{ID: result.ID, Status: result.Status}, held.version, err
+}
+
+func runDetailPath(run string) string { return "/api/v1/runs/" + url.PathEscape(run) }
 
 func (c *engineClient) ReadSnapshot(ctx context.Context, run string) (controllerwire.ScheduleSnapshot, error) {
 	var result controllerwire.ScheduleSnapshot
@@ -140,14 +160,51 @@ func (c *engineClient) SyncLauncher(ctx context.Context, input controllerwire.La
 	if err != nil {
 		return controllerwire.LauncherSyncResponse{}, err
 	}
+	if !input.CompactActivations && result.ActivatedV1 != nil {
+		return controllerwire.LauncherSyncResponse{}, &apierr.Error{Code: apierr.ProtocolError, Message: "launcher sync returned unsolicited compact activations"}
+	}
+	requestedActivations := make(map[capability.LeaseRef]bool, len(input.Activations))
+	for _, activation := range input.Activations {
+		requestedActivations[activation.Award] = true
+	}
+	compactSeen := make(map[capability.LeaseRef]bool, len(result.ActivatedV1))
+	for _, compact := range result.ActivatedV1 {
+		if err := compact.Validate(); err != nil {
+			return controllerwire.LauncherSyncResponse{}, &apierr.Error{Code: apierr.ProtocolError, Message: err.Error()}
+		}
+		if !requestedActivations[compact.Award] {
+			return controllerwire.LauncherSyncResponse{}, &apierr.Error{Code: apierr.ProtocolError, Message: "launcher sync returned compact activation for unactivated award"}
+		}
+		if compactSeen[compact.Award] {
+			return controllerwire.LauncherSyncResponse{}, &apierr.Error{Code: apierr.ProtocolError, Message: "launcher sync returned duplicate compact activation"}
+		}
+		compactSeen[compact.Award] = true
+	}
 	for _, award := range result.Awards {
 		if award.Capability != "" {
 			return controllerwire.LauncherSyncResponse{}, &apierr.Error{Code: apierr.ProtocolError, Message: "launcher sync returned private bearer material"}
+		}
+		if award.Unit == capability.UnitNode {
+			fence := capability.LeaseRef{Kind: capability.UnitNode, ID: award.UnitID, Holder: award.Binding.Holder, Generation: award.Binding.Generation}
+			if compactSeen[fence] {
+				return controllerwire.LauncherSyncResponse{}, &apierr.Error{Code: apierr.ProtocolError, Message: "launcher sync returned both compact and full decisions for one award"}
+			}
+		}
+	}
+	for _, fence := range result.Deferred {
+		if err := (capability.LauncherObservation{Award: fence}).Validate(); err != nil {
+			return controllerwire.LauncherSyncResponse{}, &apierr.Error{Code: apierr.ProtocolError, Message: "launcher deferral requires a complete award fence"}
+		}
+		if compactSeen[fence] {
+			return controllerwire.LauncherSyncResponse{}, &apierr.Error{Code: apierr.ProtocolError, Message: "launcher sync returned contradictory compact and deferred decisions"}
 		}
 	}
 	for _, fence := range result.Retired {
 		if err := (capability.LauncherObservation{Award: fence}).Validate(); err != nil {
 			return controllerwire.LauncherSyncResponse{}, &apierr.Error{Code: apierr.ProtocolError, Message: "launcher retirement requires a complete award fence"}
+		}
+		if compactSeen[fence] {
+			return controllerwire.LauncherSyncResponse{}, &apierr.Error{Code: apierr.ProtocolError, Message: "launcher sync returned contradictory compact and retired decisions"}
 		}
 	}
 	return result, nil

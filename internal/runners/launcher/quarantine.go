@@ -133,11 +133,14 @@ func blocking(err error) error {
 
 // reservationRefused reports a definitive controller verdict against one node's recorded award.
 func reservationRefused(err error) bool {
+	if errors.Is(err, errAwardMismatch) {
+		return true
+	}
 	var failure *apierr.Error
 	if errors.As(err, &failure) {
 		return failure.Code == apierr.BadRequest || bindingRefused(err)
 	}
-	return errors.Is(err, errAwardMismatch)
+	return false
 }
 
 func bindingRefused(err error) bool {

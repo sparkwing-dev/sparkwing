@@ -66,7 +66,6 @@ func wireOperations() map[string]wireOperation {
 		"POST /api/v1/runs/{run}/retry":                           operation("Retry a sealed run", wire.RetryRequest{}, wire.CreateRunResponse{}),
 		"POST /api/v1/claims/{claim}/heartbeat":                   operation("Renew a claim", wire.RenewalRequest{}, wire.RenewalResponse{}),
 		"POST /api/v1/claims/exchange":                            operation("Exchange a one-use bootstrap", nil, wire.ExchangeResponse{}),
-		"POST /api/v1/launcher/sync":                              operation("Reconcile observed launcher jobs", wire.LauncherSyncRequest{}, wire.LauncherSyncResponse{}),
 		"POST /api/v1/runs/{run}/jobs/{job}/transition":           operation("Apply a fenced job transition", wire.JobTransitionRequest{}, wire.Applied{}),
 		"POST /api/v1/runs/{run}/jobs/{job}/expansion":            operation("Accept a generated expansion", wire.ExpansionSubmission{}, wire.ExpansionAccepted{}),
 		"POST /api/v1/runs/{run}/jobs/{job}/cancel":               operation("Request job cancellation", wire.CancelRequest{}, wire.Applied{}),
@@ -128,6 +127,8 @@ func wireOperations() map[string]wireOperation {
 		schema{"in": "header", "name": wire.ReconcileAwardRequestHeader, "schema": schema{"type": "string", "enum": []string{wire.ReconcileFenceFormat}}, "description": "An owner that needs only the job lease fence may request this format. Without a supported format, the controller returns the full claim."})
 	reconcile.headers = schema{wire.ReconcileAwardResponseHeader: schema{"schema": schema{"type": "string", "enum": []string{wire.ReconcileFenceFormat}}, "description": "Informational marker for an execution award returned in the fence field. Clients select the award format from the response body."}}
 	result["POST /api/v1/runs/{run}/jobs/{job}/reconcile"] = reconcile
+	result["POST /api/v1/launcher/sync"] = operation("Reconcile observed launcher jobs", wire.LauncherSyncRequest{}, wire.LauncherSyncResponse{},
+		schema{"in": "header", "name": wire.LauncherSyncResponseFormatHeader, "schema": schema{"type": "string", "enum": []string{wire.LauncherSyncActivationCompactV1}}, "description": "Optional response format for matched Cloud work-node activations. Exactly one header value of activation-v1 lets the controller return those live decisions in activated_v1 without full run documents; absent, unknown, repeated, or ambiguous values return legacy awards."})
 	snapshot := operation("Read awarded execution state or export completed local history as the verified local peer", nil, runstate.LocalPublication{},
 		schema{"in": "header", "name": "If-None-Match", "schema": schema{"type": "string"}, "description": "An owner's weak snapshot ETag. The controller answers 304 Not Modified while the snapshot still has that version."},
 		schema{"in": "header", "name": localhostwire.SnapshotWaitHeader, "schema": schema{"type": "integer", "minimum": 1}, "description": "Milliseconds, at most 25000, that a conditional owner read may wait at the controller for the snapshot's version to change before it answers 304."},
@@ -157,6 +158,7 @@ func wireOperations() map[string]wireOperation {
 		localhostwire.AcceptedGenerationHeader: schema{"description": "Positive plan acceptance generation for an eligible direct node award, seeding " + localhostwire.AcceptedHeldHeader + " on subsequent node snapshot reads.", "schema": schema{"type": "integer", "minimum": 1}},
 	}
 	result["POST /api/v1/claims/exchange"] = exchangeOp
+	result["GET /api/v1/runs/{run}/local-host/nodes/{job}/replay-membership"] = operation("Read the accepted member job IDs a generated job's replay must reconstruct", nil, runstate.ReplayMembership{})
 
 	result["POST /api/v1/team/billing/standing-request"] = operation("Contact operators for High standing, higher limits or larger payments", wire.StandingRequestWrite{}, wire.StandingRequest{})
 	result["GET /api/v1/operator/standing-requests"] = operation("List open standing requests", nil, wire.OperatorStandingQueue{})

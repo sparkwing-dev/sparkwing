@@ -81,5 +81,9 @@ func sealAbandonedLogStreamTx(ctx context.Context, tx *storeTx, stream abandoned
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected()
+	n, err := result.RowsAffected()
+	if err == nil && n != 0 {
+		tx.noteLogChange(stream.team, stream.run)
+	}
+	return n, err
 }

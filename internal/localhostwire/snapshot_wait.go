@@ -177,3 +177,9 @@ func versionField(h hash.Hash, value string) {
 func versionNumber(h hash.Hash, value int64) {
 	h.Write(binary.BigEndian.AppendUint64(nil, uint64(value)))
 }
+
+// LogWaitHeader opts into a bounded wait for a change to a cursor page. Its value is milliseconds.
+const LogWaitHeader = "X-Sparkwing-Log-Wait"
+
+// LogHeldHeader says a cursor request used the controller's wait.
+const LogHeldHeader = "X-Sparkwing-Log-Held"

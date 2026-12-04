@@ -4,6 +4,8 @@ package controllerwire
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"math"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
@@ -129,13 +131,24 @@ type LauncherCapacityObservation struct {
 	Ceiling *match.Resources `json:"ceiling,omitempty"`
 }
 
+// LauncherSyncResponseFormatHeader requests a versioned compact representation
+// for matched Cloud work-node activations in LauncherSyncResponse without
+// changing LauncherSyncRequest JSON.
+const LauncherSyncResponseFormatHeader = "X-Sparkwing-Launcher-Sync-Format"
+
+// LauncherSyncActivationCompactV1 selects the compact activated_v1 decision
+// representation for matched Cloud work-node activations.
+const LauncherSyncActivationCompactV1 = "activation-v1"
+
 // LauncherSyncRequest reconciles Jobs and node reservations against the launcher's awards.
 type LauncherSyncRequest struct {
-	WarmPools   map[string]int64                 `json:"warm_pools,omitempty"`
-	Observed    []capability.LauncherObservation `json:"observed"`
-	Capacity    []LauncherCapacityObservation    `json:"capacity,omitempty"`
-	Activations []capability.LauncherActivation  `json:"activations,omitempty"`
-	Preparing   []capability.LeaseRef            `json:"preparing,omitempty"`
+	// CompactActivations opts into LauncherSyncActivationCompactV1 via LauncherSyncResponseFormatHeader.
+	CompactActivations bool                             `json:"-"`
+	WarmPools          map[string]int64                 `json:"warm_pools,omitempty"`
+	Observed           []capability.LauncherObservation `json:"observed"`
+	Capacity           []LauncherCapacityObservation    `json:"capacity,omitempty"`
+	Activations        []capability.LauncherActivation  `json:"activations,omitempty"`
+	Preparing          []capability.LeaseRef            `json:"preparing,omitempty"`
 }
 
 // LauncherPreparation carries a bootstrap fence and its committed lease deadline.
@@ -144,12 +157,55 @@ type LauncherPreparation struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
+// LauncherActivatedWorkV1 carries a compact live Cloud work-node decision for a
+// validated activation matched in the same LauncherSyncRequest. It excludes
+// credentials, engine, source, plan, spec and upsize policy.
+type LauncherActivatedWorkV1 struct {
+	Award                  capability.LeaseRef `json:"award"`
+	Team                   string              `json:"team"`
+	RunID                  string              `json:"run_id"`
+	JobID                  string              `json:"job_id"`
+	Attempt                int64               `json:"attempt"`
+	OwnerDeadline          *time.Time          `json:"owner_deadline,omitempty"`
+	AttemptDeadline        *time.Time          `json:"attempt_deadline,omitempty"`
+	ParentCapabilityExpiry *time.Time          `json:"parent_capability_expiry,omitempty"`
+	LeaseExpiresAt         time.Time           `json:"lease_expires_at"`
+	CloudResources         match.Resources     `json:"cloud_resources"`
+}
+
+// ValidCompactResources reports whether a compact Cloud allocation has positive
+// finite cores and positive memory bytes.
+func ValidCompactResources(r match.Resources) bool {
+	return !math.IsNaN(r.Cores) && !math.IsInf(r.Cores, 0) && r.Cores > 0 && r.MemoryBytes > 0
+}
+
+// Validate checks a compact Cloud work-node activation decision.
+func (a LauncherActivatedWorkV1) Validate() error {
+	if a.Award.Kind != capability.UnitNode || a.Award.ID == "" || a.Award.Holder == "" || a.Award.Generation <= 0 {
+		return errors.New("compact launcher activation requires a complete work-node fence")
+	}
+	if a.Team == "" || a.RunID == "" || a.JobID == "" {
+		return errors.New("compact launcher activation requires team, run and job identity")
+	}
+	if a.Attempt < 0 {
+		return errors.New("compact launcher activation requires a nonnegative attempt")
+	}
+	if a.LeaseExpiresAt.IsZero() {
+		return errors.New("compact launcher activation requires a live lease expiry")
+	}
+	if !ValidCompactResources(a.CloudResources) {
+		return errors.New("compact launcher activation requires positive finite CPU and positive memory")
+	}
+	return nil
+}
+
 // LauncherSyncResponse carries execution inputs and retired award fences without bearers.
 type LauncherSyncResponse struct {
-	Deferred []capability.LeaseRef `json:"deferred,omitempty"`
-	Prepared []LauncherPreparation `json:"prepared,omitempty"`
-	Awards   []ClaimedUnit         `json:"awards"`
-	Retired  []capability.LeaseRef `json:"retired"`
+	Deferred    []capability.LeaseRef     `json:"deferred,omitempty"`
+	Prepared    []LauncherPreparation     `json:"prepared,omitempty"`
+	ActivatedV1 []LauncherActivatedWorkV1 `json:"activated_v1,omitempty"`
+	Awards      []ClaimedUnit             `json:"awards"`
+	Retired     []capability.LeaseRef     `json:"retired"`
 }
 
 // ExchangeResponse returns the original unit with its exchanged in-memory authority once.
@@ -400,6 +456,12 @@ type RunDetail struct {
 	Notices           []engineid.Notice         `json:"notices"`
 	// Retry says how a retry run treats its source's jobs; a first run has none.
 	Retry *RetryDetail `json:"retry,omitempty"`
+}
+
+// RunOutcome is the projection used while an attached local run waits to finish.
+type RunOutcome struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
 }
 
 // RetryDetail names a retry's mode and jobs whose source results it has materialized.

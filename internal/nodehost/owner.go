@@ -179,7 +179,7 @@ func (h *OwnerHost) Run(parent context.Context, input RunInput) (completion RunC
 	}
 	entry, err := h.acquire(ctx, input, snapshot.Run)
 	if entry != nil {
-		defer func() { err = errors.Join(err, entry.Close()) }()
+		defer func(planning *source.Entry) { err = errors.Join(err, planning.Close()) }(entry)
 	}
 	if cause := context.Cause(ctx); cause != nil {
 		err = errors.Join(err, cause)
@@ -195,6 +195,21 @@ func (h *OwnerHost) Run(parent context.Context, input RunInput) (completion RunC
 		return completion, err
 	}
 	unaccepted.Store(false)
+	if h.Acquire == nil && snapshot.Run.Spec == nil && snapshot.Run.Request.Request.Source.CommittedCheckout {
+		var sealed runspec.Spec
+		if err := json.Unmarshal(accepted.Spec, &sealed); err != nil {
+			return completion, err
+		}
+		row := snapshot.Run
+		row.Spec = &sealed
+		entry, err = h.acquire(ctx, input, row)
+		if entry != nil {
+			defer func() { err = errors.Join(err, entry.Close()) }()
+		}
+		if err != nil {
+			return completion, err
+		}
+	}
 	if snapshot.Run.State == runstate.RunPending {
 		_, err = h.Store.TransitionRun(ctx, runstate.RunTransition{RunID: runspec.RunID(input.RunID), To: runstate.RunRunning, Actor: input.Owner, Cause: runstate.RunStart})
 		if err != nil {
@@ -224,6 +239,9 @@ func (h *OwnerHost) acquire(ctx context.Context, input RunInput, row store.RunRo
 		return nil, err
 	}
 	options := h.Source
+	if row.Spec != nil {
+		options.Run = input.RunID
+	}
 	options.Base, err = capturedBase(ctx, options.Base, h.Snapshots, row.Request.Request.Env)
 	if err != nil {
 		return nil, err

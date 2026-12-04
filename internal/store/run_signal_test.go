@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
@@ -147,5 +148,28 @@ func TestRelabelledCreatorWakesItsRunsHeldReads(t *testing.T) {
 	}
 	if !signaled(watch.Run) || signaled(other.Run) {
 		t.Fatal("relabelling a run's creator, a placement input, did not wake only that run's held reads")
+	}
+}
+
+func TestLogWatchWakesOnSegmentCommitWithoutWakingOwner(t *testing.T) {
+	s, tenant, actor, attempt := resultFixture(t)
+	if s.Dialect() != DialectSQLite {
+		t.Skip("log waits use the local SQLite commit signal")
+	}
+	owner := s.WatchRun(tenant.Team(), attempt.RunID)
+	defer owner.Release()
+	logs := s.WatchLogs(tenant.Team(), attempt.RunID)
+	defer logs.Release()
+	other := s.WatchLogs(tenant.Team(), "another-run")
+	defer other.Release()
+	commit := logCommit(actor, attempt)
+	if err := tenant.RecordSegments(t.Context(), commit); err != nil {
+		t.Fatal(err)
+	}
+	if !signaled(logs.Logs) || signaled(owner.Run) || signaled(owner.Team) || signaled(other.Logs) {
+		t.Fatal("segment commit did not wake exactly the run's log watch")
+	}
+	if view, err := tenant.ReadLogSegments(t.Context(), actor, blob.LogReadRequest{Subject: commit.Subject}); err != nil || len(view.Segments) != 1 {
+		t.Fatalf("woken reader found %d segments: %v", len(view.Segments), err)
 	}
 }

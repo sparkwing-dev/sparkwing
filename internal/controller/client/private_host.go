@@ -547,6 +547,21 @@ func (c *LocalHostClient) ReadNode(ctx context.Context, ref runspec.NodeRef) (ru
 	return result, nil
 }
 
+// ReadReplayMembership reads the accepted members a job-bound host's generator replay must reconstruct; bound is
+// false for a run-wide host, which reads those jobs directly. A controller that predates the route refuses with a
+// version error instead of the host falling back to a broader read.
+func (c *LocalHostClient) ReadReplayMembership(ctx context.Context) (membership runstate.ReplayMembership, bound bool, err error) {
+	if c.node == "" {
+		return membership, false, nil
+	}
+	err = c.readState(ctx, "/replay-membership", "", &membership)
+	var missing *apierr.Error
+	if errors.As(err, &missing) && missing.Code == apierr.NotFound && missing.Message == "route not found" {
+		err = &apierr.Error{Code: hosterr.VersionUnsupported, Message: "the controller cannot check a generated job's sibling members for replay; upgrade the controller to v0.85.1 or later"}
+	}
+	return membership, true, err
+}
+
 // ReadFailure reads the persisted recovery source under the host's current award.
 func (c *LocalHostClient) ReadFailure(ctx context.Context, source runspec.NodeRef, generation int64) (*nodewire.JobFailure, error) {
 	if source.RunID != runspec.RunID(c.run) {

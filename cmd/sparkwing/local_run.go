@@ -19,6 +19,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 	"github.com/sparkwing-dev/sparkwing/internal/nodehost"
+	"github.com/sparkwing-dev/sparkwing/internal/paths"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/releaseasset"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
@@ -78,7 +79,7 @@ func resolveLocalRunRuntime(ctx context.Context, options localRunOptions) (local
 			return publishLocalProfile(ctx, home, transport, profile, run)
 		},
 		follow: func(ctx context.Context, run, format string, out io.Writer, hosted <-chan struct{}) error {
-			return followControllerRunLogs(ctx, transport, run, format, out, localFollowWait(hosted), options.verbose)
+			return followControllerRunLogs(ctx, transport, run, format, out, localFollowWait(hosted), options.verbose, true)
 		},
 		ensureController: func(ctx context.Context) error {
 			if options.standalone {
@@ -182,7 +183,7 @@ func hostSourceOptions(home string, captured []string, masker *secrets.Masker, l
 	return source.Options{
 		Engines: engines, SDK: engineid.GoSDK,
 		Target:    releaseasset.Target{Binary: releaseasset.Sparkwing, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH},
-		Workspace: filepath.Join(home, "workspaces"), Base: procenv.Base{Local: local, Captured: captured, Ambient: captured, SubmitEnvAllow: []string{"GOCACHE", "GOMODCACHE"}, Masker: masker},
+		Workspace: filepath.Join(home, "workspaces"), RunRoot: paths.PathsAt(home).RunsDir(), Base: procenv.Base{Local: local, Captured: captured, Ambient: captured, SubmitEnvAllow: []string{"GOCACHE", "GOMODCACHE"}, Masker: masker},
 		GitAccess: gitAccess(local),
 	}, nil
 }

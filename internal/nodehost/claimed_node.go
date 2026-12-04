@@ -95,6 +95,7 @@ func (h *ClaimedNodeHost) execute(ctx context.Context, input NodeInput, spec sou
 		return h.setupFailure(ctx, input, err)
 	}
 	options := h.Source
+	options.Run = input.Accepted.RunID
 	observe := options.Timing
 	options.Timing = func(ctx context.Context, timing source.Timing) {
 		if observe != nil {

@@ -38,8 +38,13 @@ var errNoDaemonHost = errors.New("wingd/client: no admission daemon is running a
 var errDaemonHostFailed = errors.New("wingd/client: the daemon host binary exited without serving")
 
 func spawnDetached(bin, home, version string) error {
-	if _, err := exec.LookPath(bin); err != nil {
+	resolved, err := exec.LookPath(bin)
+	if err != nil {
 		return fmt.Errorf("start daemon: %w", err)
+	}
+	bin, err = wingd.PrepareControllerExecutable(home, resolved)
+	if err != nil {
+		return err
 	}
 	if _, err := wingd.EnsureSocketPath(home); err != nil {
 		return err

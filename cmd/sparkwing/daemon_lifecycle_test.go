@@ -3,9 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -372,5 +376,30 @@ func TestDaemonRestartReloadsSameVersionOnDemandController(t *testing.T) {
 	}
 	if !result.Restarted || result.PID == 42 || !reflect.DeepEqual(fake.calls, []string{"status", "stop", "status", "start"}) || fake.options != options {
 		t.Fatalf("same-version restart skipped reload: receipt=%+v calls=%v options=%+v", result, fake.calls, fake.options)
+	}
+}
+
+func TestDaemonRestartLeavesOwnerRunningWhenExecutableIsUnapproved(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	binary := filepath.Join(root, "candidate")
+	if err := os.WriteFile(binary, []byte("candidate build"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	digest := fmt.Sprintf("%x\n", sha256.Sum256([]byte("deployed build")))
+	if err := os.WriteFile(filepath.Join(root, ".home.sparkwing-owner.sha256"), []byte(digest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lifecycle := &daemonLifecycleFake{status: wingd.LocalStatus{Running: true, Version: "v1"}}
+	var out bytes.Buffer
+	err := runDaemonLifecycleCommandArgs(t.Context(), []string{"restart", "--force", "-o", "json"}, &out, func(context.Context) (dashboardServices, error) {
+		return dashboardServices{
+			lifecycle: lifecycle,
+			options:   wingd.LocalStartOptions{Home: home, Executable: binary, Version: "v2"},
+		}, nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "prepare controller executable before draining") ||
+		!lifecycle.status.Running || !reflect.DeepEqual(lifecycle.calls, []string{"status"}) || out.Len() != 0 {
+		t.Fatalf("restart with unapproved executable: running=%t calls=%v err=%v output=%s", lifecycle.status.Running, lifecycle.calls, err, &out)
 	}
 }

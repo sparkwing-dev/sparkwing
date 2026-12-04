@@ -359,6 +359,21 @@ type AcceptedExpansionRow struct {
 	Registration     runspec.SecretRegistration
 }
 
+// ReplayMembership names the accepted members a node award's generator replay must reconstruct, nearest expansion
+// first. It carries no declarations, hashes or state: the controller has already checked each member's persisted
+// declaration against its accepted declaration.
+type ReplayMembership struct {
+	Expansions []ReplayExpansion `json:"expansions"`
+}
+
+// ReplayExpansion binds one accepted expansion's member job IDs to its source job, source generation and body hash.
+type ReplayExpansion struct {
+	Source           runspec.NodeRef `json:"source"`
+	SourceGeneration int64           `json:"source_generation"`
+	BodyHash         string          `json:"body_hash"`
+	Members          []string        `json:"members"`
+}
+
 // SourcePolicy keeps resume, retry and coalescing authority distinct at reconciliation.
 // A memo hit is not a source: it settles through the executing holder's start permit.
 type SourcePolicy string

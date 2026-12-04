@@ -441,6 +441,7 @@ func Registry() []Command {
 			{Name: "pause-after", Argument: "JOB", Repeatable: true, CommaList: true},
 			{Name: "pause-on-failure"},
 			{Name: "ref", Argument: "REF", Conflicts: []string{"pipeline-ref"}},
+			{Name: "commit", Argument: "SHA", Requires: []string{"ref"}},
 			{Name: "pipeline-ref", Argument: "REF", Conflicts: []string{"ref"}},
 			{Name: "detach", Conflicts: []string{"workers"}, Meaning: "Submit work to the selected controller and return before it finishes."},
 			{Name: "workers", Argument: "N", Minimum: 1, HasMinimum: true, Conflicts: []string{"detach"}, Meaning: "Positive foreground worker count; refused for detached runs."},
@@ -865,6 +866,10 @@ func Registry() []Command {
 		{Path: "sparkwing wingd runner", Hidden: true, Flags: []Flag{
 			{Name: "home", Argument: "PATH", Required: true, Meaning: "State home of the controller supervising this process."},
 			{Name: "instance", Argument: "ID", Required: true, Meaning: "Process identity selected by the supervising controller."},
+		}},
+		{Path: "sparkwing wingd activate", Hidden: true, Flags: []Flag{
+			{Name: "home", Argument: "PATH", Required: true, Meaning: "Stopped local controller home to activate."},
+			{Name: "restore", Argument: "PATH", Required: true, Meaning: "Staged restore executable to authorize with the executing controller."},
 		}},
 		{Path: "sparkwing wingd run", Hidden: true, Flags: []Flag{
 			{Name: "home", Argument: "PATH", Meaning: "Explicit state home for foreground controller ownership."},

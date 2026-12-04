@@ -224,6 +224,7 @@ var startsLocalController = map[string]bool{
 	"sparkwing version":                             false,
 	"sparkwing version hold":                        false,
 	"sparkwing wingd":                               false,
+	"sparkwing wingd activate":                      false,
 	"sparkwing wingd run":                           true,
 	"sparkwing wingd runner":                        false,
 	"sparkwing-controller":                          false,

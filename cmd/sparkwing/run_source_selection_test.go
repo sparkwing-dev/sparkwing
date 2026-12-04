@@ -56,21 +56,26 @@ func main(){sw.Register("OLDEntry",func()sw.Pipeline[sw.NoInputs]{return pipelin
 	head := strings.TrimSpace(runSnapshotGit(t, repo, "rev-parse", "HEAD"))
 	runSnapshotGit(t, repo, "remote", "add", "origin", "https://git.example/acme/source.git")
 	runSnapshotGit(t, repo, "update-ref", "refs/remotes/origin/main", head)
+	runSnapshotGit(t, repo, "branch", "feature", head)
 	writeSnapshotFile(t, repo, "revision.txt", "DIRTY", 0o600)
 	t.Chdir(repo)
 	snapshots, err := nodehost.NewFileEnvironmentSnapshots(filepath.Join(home, "environments"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct{ ref, code, entry, execution, sha, pipelineSHA string }{
-		{"OLD", "", "OLDEntry", "OLD", old, old},
-		{"", "OLD", "HEADEntry", "DIRTY", head, old},
-		{"HEAD", "", "HEADEntry", "HEAD", head, head},
+	for _, tc := range []struct{ ref, commit, code, entry, execution, sha, pipelineSHA string }{
+		{ref: "OLD", entry: "OLDEntry", execution: "OLD", sha: old, pipelineSHA: old},
+		{code: "OLD", entry: "HEADEntry", execution: "DIRTY", sha: head, pipelineSHA: old},
+		{ref: "HEAD", entry: "HEADEntry", execution: "HEAD", sha: head, pipelineSHA: head},
+		{ref: "feature", commit: old, entry: "OLDEntry", execution: "OLD", sha: old, pipelineSHA: old},
 	} {
 		t.Run(tc.ref+"/"+tc.code, func(t *testing.T) {
 			args := []string{"run", "deploy-prod"}
 			if tc.ref != "" {
 				args = append(args, "--ref", tc.ref)
+			}
+			if tc.commit != "" {
+				args = append(args, "--commit", tc.commit)
 			}
 			if tc.code != "" {
 				args = append(args, "--pipeline-ref", tc.code)
@@ -122,6 +127,9 @@ func main(){sw.Register("OLDEntry",func()sw.Pipeline[sw.NoInputs]{return pipelin
 			}
 			if sealed.Request.Git.SHA != tc.sha || sealed.Request.Source.Ref != tc.pipelineSHA || sealed.Request.Source.Entrypoint != tc.entry {
 				t.Fatalf("wrong sealed selection: git=%+v source=%+v", sealed.Request.Git, sealed.Request.Source)
+			}
+			if tc.ref != "" && sealed.Request.Git.Ref != tc.ref {
+				t.Fatalf("sealed ref = %q, want %q", sealed.Request.Git.Ref, tc.ref)
 			}
 			if tc.code == "OLD" {
 				submitted, err := prepareNativeTrigger(t.Context(), triggerFlags{pipeline: "deploy-prod", profile: "prod", ref: "HEAD", pipelineRef: "OLD"})
@@ -284,5 +292,71 @@ func TestLocalRunRecordsTheCheckedOutBranch(t *testing.T) {
 	runSnapshotGit(t, repo, "checkout", "-q", "--detach")
 	if got := refFor(runFlags{}); got != "" {
 		t.Fatalf("detached run recorded ref %q", got)
+	}
+}
+
+func TestLocalRunSelectsExactCommitAndKeepsBranch(t *testing.T) {
+	t.Parallel()
+
+	repo := initSnapshotRepo(t)
+	dir := filepath.Join(repo, ".sparkwing")
+	writeSnapshotFile(t, repo, ".sparkwing/sparkwing.yaml", "pipelines:\n  - name: check\n    entrypoint: Check\n", 0o600)
+	writeSnapshotFile(t, repo, "revision.txt", "pushed", 0o600)
+	runSnapshotGit(t, repo, "add", ".")
+	runSnapshotGit(t, repo, "commit", "-qm", "pushed commit")
+	commit := strings.TrimSpace(runSnapshotGit(t, repo, "rev-parse", "HEAD"))
+	runSnapshotGit(t, repo, "checkout", "-qb", "feature")
+	writeSnapshotFile(t, repo, "revision.txt", "newer", 0o600)
+	runSnapshotGit(t, repo, "commit", "-qam", "newer commit")
+
+	inv, err := clisurface.Parse("sparkwing", []string{"run", "check", "--ref", "feature", "--commit", commit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	flags, _ := runFlagsFromInvocation(inv)
+	selection, err := selectLocalRunSource(t.Context(), t.TempDir(), dir, "check", flags, os.Environ(), secrets.NewMasker())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := selection.execution.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if selection.git.SHA != commit || selection.git.Ref != "feature" ||
+		selection.source.Ref != commit || !selection.source.CommittedCheckout || selection.source.WorkingTree {
+		t.Fatalf("selection git=%+v source=%+v, want committed %s on feature", selection.git, selection.source, commit)
+	}
+	data, err := os.ReadFile(filepath.Join(selection.execution.CheckoutDirectory(), "revision.txt"))
+	if err != nil || string(data) != "pushed" {
+		t.Fatalf("selected checkout revision = %q, error=%v", data, err)
+	}
+}
+
+func TestLocalRunCommitDoesNotResolveAnObjectOtherThanTheNamedCommit(t *testing.T) {
+	t.Parallel()
+
+	repo := initSnapshotRepo(t)
+	dir := filepath.Join(repo, ".sparkwing")
+	writeSnapshotFile(t, repo, ".sparkwing/sparkwing.yaml", "pipelines:\n  - name: check\n    entrypoint: Check\n", 0o600)
+	runSnapshotGit(t, repo, "add", ".")
+	runSnapshotGit(t, repo, "commit", "-qm", "accepted commit")
+	runSnapshotGit(t, repo, "tag", "-am", "release", "release")
+	commit := strings.TrimSpace(runSnapshotGit(t, repo, "rev-parse", "HEAD"))
+	tag := strings.TrimSpace(runSnapshotGit(t, repo, "rev-parse", "release^{tag}"))
+
+	for _, test := range []struct{ name, id, want string }{
+		{"abbreviated commit", commit[:12], "--commit requires a full commit ID"},
+		{"annotated tag object", tag, "--commit must name a commit object"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := selectLocalRunSource(t.Context(), t.TempDir(), dir, "check",
+				runFlags{ref: "release", commit: test.id}, os.Environ(), secrets.NewMasker())
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("commit selection = %v, want %q", err, test.want)
+			}
+		})
 	}
 }

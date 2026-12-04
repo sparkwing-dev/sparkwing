@@ -185,3 +185,26 @@ func TestProvenanceSchemaAcceptsEveryPopulatedField(t *testing.T) {
 		}
 	}
 }
+
+func TestLauncherActivatedWorkSchemaClosesNestedRecords(t *testing.T) {
+	b := schemaBuilder{definitions: schema{}}
+	resp := schemaDefinition(t, &b, b.value(reflect.TypeFor[wire.LauncherSyncResponse]()))
+	if b.err != nil {
+		t.Fatal(b.err)
+	}
+	activated, ok := resp["properties"].(schema)["activated_v1"].(schema)
+	if !ok || activated["type"] != "array" {
+		t.Fatalf("activated_v1 must be a non-null array schema: %v", activated)
+	}
+	item := schemaDefinition(t, &b, activated["items"].(schema))
+	if item["additionalProperties"] != false {
+		t.Fatalf("LauncherActivatedWorkV1 must be closed: %v", item)
+	}
+	props := item["properties"].(schema)
+	for _, nested := range []string{"award", "cloud_resources"} {
+		nestedDef := schemaDefinition(t, &b, props[nested].(schema))
+		if nestedDef["additionalProperties"] != false {
+			t.Fatalf("LauncherActivatedWorkV1.%s must be closed: %v", nested, nestedDef)
+		}
+	}
+}

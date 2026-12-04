@@ -11,6 +11,7 @@ var routes = []RoutePolicy{
 	route("GET", "/api/v1/runs/{run}/local-host/nodes/{job}/data-authority", OwnerRun, RetrySafe, claim(DataRead, BindOwnNode, LiveSensitive)),
 	route("POST", "/api/v1/local/doctor", OwnerTeam, RetryNever, member(RunsControl)),
 	route("GET", "/api/v1/runs/{run}/local-host/nodes/{job}/snapshot", OwnerRun, RetrySafe, claim(DataRead, BindOwnNode, LiveReporting), claim(DataRead, BindPlanOwner, LiveReporting), AccessRule{credentialEval, []Grant{ExpansionSubmit}, BindRun, LiveExpansion}),
+	route("GET", "/api/v1/runs/{run}/local-host/nodes/{job}/replay-membership", OwnerRun, RetrySafe, claim(DataRead, BindOwnNode, LiveReporting)),
 	route("POST", "/api/v1/runs/{run}/local-host/nodes/{job}/authentication", OwnerRun, RetrySafe, claim(DataRead, BindOwnNode, LiveReporting), claim(DataRead, BindPlanOwner, LiveReporting), AccessRule{credentialEval, []Grant{ExpansionSubmit}, BindRun, LiveExpansion}),
 	route("POST", "/api/v1/runs/{run}/local-host/nodes/{job}/binding", OwnerRun, RetrySafe, claim(DataRead, BindOwnNode, LiveReporting), claim(DataRead, BindPlanOwner, LiveReporting), AccessRule{credentialEval, []Grant{ExpansionSubmit}, BindRun, LiveExpansion}),
 	route("GET", "/api/v1/runs/{run}/local-host/snapshot", OwnerRun, RetrySafe, claim(TriggerHost, BindRunOfTrigger, LiveReporting), claim(DataRead, BindPlanOwner, LiveReporting), AccessRule{credentialEval, []Grant{ExpansionSubmit}, BindRun, LiveExpansion}, AccessRule{CredentialLocalPeer, []Grant{RunsRead}, BindNone, LiveCredential}),

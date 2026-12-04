@@ -38,9 +38,19 @@ func selectLocalRunSource(ctx context.Context, home, directory, pipeline string,
 	reader := triggerCheckout{directory: root, environment: slices.Collect(environment.Values())}
 	sha := ""
 	if flags.ref != "" {
-		sha, err = reader.read(ctx, "rev-parse", "--verify", "--end-of-options", flags.ref+"^{commit}")
+		revision := flags.ref
+		if flags.commit != "" {
+			if !runspec.IsCommitID(flags.commit) {
+				return localSourceSelection{}, errors.New("run: --commit requires a full commit ID")
+			}
+			revision = flags.commit
+		}
+		sha, err = reader.read(ctx, "rev-parse", "--verify", "--end-of-options", revision+"^{commit}")
 		if err != nil {
 			return localSourceSelection{}, err
+		}
+		if flags.commit != "" && sha != flags.commit {
+			return localSourceSelection{}, errors.New("run: --commit must name a commit object")
 		}
 	}
 	execution := &source.Entry{Directory: directory}

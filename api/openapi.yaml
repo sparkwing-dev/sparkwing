@@ -2481,6 +2481,73 @@ components:
         - started_at
       type: object
       x-sparkwing-go-type: controllerwire.LatestRun
+    internal.controllerwire.LauncherActivatedWorkV1:
+      additionalProperties: false
+      properties:
+        attempt:
+          type: integer
+        attempt_deadline:
+          anyOf:
+            - format: date-time
+              type: string
+            - type: "null"
+        award:
+          additionalProperties: false
+          properties:
+            generation:
+              type: integer
+            holder:
+              type: string
+            id:
+              type: string
+            kind:
+              type: string
+          required:
+            - kind
+            - id
+            - generation
+            - holder
+          type: object
+        cloud_resources:
+          additionalProperties: false
+          properties:
+            cores:
+              type: number
+            memory_bytes:
+              type: integer
+          required:
+            - cores
+            - memory_bytes
+          type: object
+        job_id:
+          type: string
+        lease_expires_at:
+          format: date-time
+          type: string
+        owner_deadline:
+          anyOf:
+            - format: date-time
+              type: string
+            - type: "null"
+        parent_capability_expiry:
+          anyOf:
+            - format: date-time
+              type: string
+            - type: "null"
+        run_id:
+          type: string
+        team:
+          type: string
+      required:
+        - award
+        - team
+        - run_id
+        - job_id
+        - attempt
+        - lease_expires_at
+        - cloud_resources
+      type: object
+      x-sparkwing-go-type: controllerwire.LauncherActivatedWorkV1
     internal.controllerwire.LauncherCapacityObservation:
       additionalProperties: true
       properties:
@@ -2560,6 +2627,10 @@ components:
     internal.controllerwire.LauncherSyncResponse:
       additionalProperties: true
       properties:
+        activated_v1:
+          items:
+            $ref: '#/components/schemas/internal.controllerwire.LauncherActivatedWorkV1'
+          type: array
         awards:
           anyOf:
             - items:
@@ -7152,6 +7223,41 @@ components:
         - Generation
       type: object
       x-sparkwing-go-type: runstate.OwnerLeaseRef
+    internal.runstate.ReplayExpansion:
+      additionalProperties: true
+      properties:
+        body_hash:
+          type: string
+        members:
+          anyOf:
+            - items:
+                type: string
+              type: array
+            - type: "null"
+        source:
+          $ref: '#/components/schemas/internal.runspec.NodeRef'
+        source_generation:
+          type: integer
+      required:
+        - source
+        - source_generation
+        - body_hash
+        - members
+      type: object
+      x-sparkwing-go-type: runstate.ReplayExpansion
+    internal.runstate.ReplayMembership:
+      additionalProperties: true
+      properties:
+        expansions:
+          anyOf:
+            - items:
+                $ref: '#/components/schemas/internal.runstate.ReplayExpansion'
+              type: array
+            - type: "null"
+      required:
+        - expansions
+      type: object
+      x-sparkwing-go-type: runstate.ReplayMembership
     internal.runstate.RetrySelection:
       additionalProperties: true
       properties:
@@ -9746,6 +9852,14 @@ paths:
         retry: never
   /api/v1/launcher/sync:
     post:
+      parameters:
+        - description: Optional response format for matched Cloud work-node activations. Exactly one header value of activation-v1 lets the controller return those live decisions in activated_v1 without full run documents; absent, unknown, repeated, or ambiguous values return legacy awards.
+          in: header
+          name: X-Sparkwing-Launcher-Sync-Format
+          schema:
+            enum:
+              - activation-v1
+            type: string
       requestBody:
         content:
           application/json:
@@ -15227,6 +15341,46 @@ paths:
             binding: runOfTrigger
             liveness: reporting
         retry: exact_body
+  /api/v1/runs/{run}/local-host/nodes/{job}/replay-membership:
+    get:
+      parameters:
+        - in: path
+          name: run
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: job
+          required: true
+          schema:
+            type: string
+      responses:
+        2XX:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/internal.runstate.ReplayMembership'
+          description: Successful response.
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/internal.apierr.Envelope'
+          description: Canonical API failure.
+      summary: Read the accepted member job IDs a generated job's replay must reconstruct
+      x-sparkwing-policy:
+        method: GET
+        path: /api/v1/runs/{run}/local-host/nodes/{job}/replay-membership
+        audience: controller
+        owner: run
+        authentication: capability
+        access:
+          - credential: awarded_or_delegated_claim
+            grants:
+              - data.read
+            binding: ownNode
+            liveness: reporting
+        retry: safe
   /api/v1/runs/{run}/local-host/nodes/{job}/snapshot:
     get:
       parameters:

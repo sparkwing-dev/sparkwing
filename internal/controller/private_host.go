@@ -28,6 +28,7 @@ func (s *Server) localHostEndpoints() []controllerwire.Endpoint {
 		{Method: "GET", Pattern: "/api/v1/runs/{run}/local-host/data-authority", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.localHostDataAuthority},
 		{Method: "GET", Pattern: "/api/v1/runs/{run}/local-host/nodes/{job}/data-authority", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.localHostDataAuthority},
 		{Method: "GET", Pattern: "/api/v1/runs/{run}/local-host/nodes/{job}/snapshot", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.localNodeSnapshot},
+		{Method: "GET", Pattern: "/api/v1/runs/{run}/local-host/nodes/{job}/replay-membership", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.localNodeReplayMembership},
 		{Method: "POST", Pattern: "/api/v1/runs/{run}/local-host/nodes/{job}/authentication", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.localHostAuthentication},
 		{Method: "POST", Pattern: "/api/v1/runs/{run}/local-host/nodes/{job}/binding", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.localHostBinding},
 		{Method: "GET", Pattern: "/api/v1/runs/{run}/local-host/snapshot", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: s.resolveLocalHostSnapshot, Handle: s.localHostSnapshot},
@@ -77,6 +78,19 @@ func (s *Server) localNodeSnapshot(w http.ResponseWriter, r *http.Request, a cap
 		ArtifactSources: startup.ArtifactSources,
 		RecoverySource:  startup.RecoverySource,
 	})
+	return nil
+}
+
+func (s *Server) localNodeReplayMembership(w http.ResponseWriter, r *http.Request, a capability.Authorized) error {
+	tenant, err := s.tenantForTeam(r.Context(), store.Team(a.Target.Team))
+	if err != nil {
+		return err
+	}
+	membership, err := tenant.ReadReplayMembership(r.Context(), a.Principal.Authority, runspec.NodeRef{RunID: runspec.RunID(a.Target.RunID), NodeID: runspec.NodeID(a.Target.NodeID)})
+	if err != nil {
+		return engineLookupError(err)
+	}
+	writeJSON(w, http.StatusOK, membership)
 	return nil
 }
 
