@@ -472,57 +472,65 @@ func TestControllerSyncCompactTimezonesBindingDriftAndRetryBoundary(t *testing.T
 		}
 	})
 
-	t.Run("pre_write_bad_request_still_retries_without_ceiling", func(t *testing.T) {
-		capBinding := baseBinding
-		capBinding.UnitID = "cap-unit"
-		capBinding.NodeID = "cap-job"
-		capObs := CloudJobObservation{
-			Binding: capBinding,
-			JobName: jobName(capBinding),
-			Unheld:  true,
-			Capacity: &CloudCapacityObservation{
-				Unconfigured: true,
-				Ceiling:      &match.Resources{Cores: 2, MemoryBytes: store.CPUClassMemoryBytes(2)},
-			},
-		}
-		posts := 0
-		control := newClientControl(t, func(r *http.Request) (*http.Response, error) {
-			posts++
-			data, err := io.ReadAll(r.Body)
-			if err != nil {
-				t.Fatal(err)
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{name: "explicit_ceiling_rejection", body: `{"error":{"code":"bad_request","message":"unknown field ceiling","details":{"unknown_field":"ceiling"}}}`},
+		{name: "legacy_unknown_field_rejection", body: `{"error":{"code":"bad_request","message":"invalid engine request: body has a field this endpoint does not accept"}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			capBinding := baseBinding
+			capBinding.UnitID = "cap-unit"
+			capBinding.NodeID = "cap-job"
+			capObs := CloudJobObservation{
+				Binding: capBinding,
+				JobName: jobName(capBinding),
+				Unheld:  true,
+				Capacity: &CloudCapacityObservation{
+					Unconfigured: true,
+					Ceiling:      &match.Resources{Cores: 2, MemoryBytes: store.CPUClassMemoryBytes(2)},
+				},
 			}
-			var req controllerwire.LauncherSyncRequest
-			if err := json.Unmarshal(data, &req); err != nil {
-				t.Fatal(err)
-			}
-			if posts == 1 {
-				if len(req.Capacity) != 1 || req.Capacity[0].Ceiling == nil {
-					t.Fatalf("first POST missing ceiling: %+v", req.Capacity)
+			posts := 0
+			control := newClientControl(t, func(r *http.Request) (*http.Response, error) {
+				posts++
+				data, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Fatal(err)
 				}
-				return &http.Response{
-					StatusCode: http.StatusBadRequest,
-					Header:     http.Header{"Content-Type": []string{"application/json"}},
-					Body:       io.NopCloser(strings.NewReader(`{"error":{"code":"bad_request","message":"unknown field ceiling","details":{"unknown_field":"ceiling"}}}`)),
-				}, nil
-			}
-			if len(req.Capacity) != 1 || req.Capacity[0].Ceiling != nil {
-				t.Fatalf("retry POST kept ceiling: %+v", req.Capacity)
-			}
-			retired, err := json.Marshal(controllerwire.LauncherSyncResponse{
-				Awards:  []controllerwire.ClaimedUnit{},
-				Retired: []capability.LeaseRef{capBinding.LeaseRef()},
+				var req controllerwire.LauncherSyncRequest
+				if err := json.Unmarshal(data, &req); err != nil {
+					t.Fatal(err)
+				}
+				if posts == 1 {
+					if len(req.Capacity) != 1 || req.Capacity[0].Ceiling == nil {
+						t.Fatalf("first POST missing ceiling: %+v", req.Capacity)
+					}
+					return &http.Response{
+						StatusCode: http.StatusBadRequest,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body:       io.NopCloser(strings.NewReader(tc.body)),
+					}, nil
+				}
+				if len(req.Capacity) != 1 || req.Capacity[0].Ceiling != nil {
+					t.Fatalf("retry POST kept ceiling: %+v", req.Capacity)
+				}
+				retired, err := json.Marshal(controllerwire.LauncherSyncResponse{
+					Awards:  []controllerwire.ClaimedUnit{},
+					Retired: []capability.LeaseRef{capBinding.LeaseRef()},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(bytes.NewReader(retired))}, nil
 			})
-			if err != nil {
-				t.Fatal(err)
+			states, err := control.Sync(t.Context(), []CloudJobObservation{capObs})
+			if err != nil || posts != 2 || len(states) != 1 || !states[0].Delete {
+				t.Fatalf("ceiling fallback failed: posts=%d states=%+v err=%v", posts, states, err)
 			}
-			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(bytes.NewReader(retired))}, nil
 		})
-		states, err := control.Sync(t.Context(), []CloudJobObservation{capObs})
-		if err != nil || posts != 2 || len(states) != 1 || !states[0].Delete {
-			t.Fatalf("ceiling fallback failed: posts=%d states=%+v err=%v", posts, states, err)
-		}
-	})
+	}
 
 	t.Run("unrelated_bad_request_with_ceiling_makes_one_post", func(t *testing.T) {
 		capBinding := baseBinding
@@ -538,11 +546,13 @@ func TestControllerSyncCompactTimezonesBindingDriftAndRetryBoundary(t *testing.T
 			},
 		}
 		for _, tc := range []struct {
-			name string
-			body string
+			name    string
+			body    string
+			startup bool
 		}{
-			{name: "different_unknown_field", body: `{"error":{"code":"bad_request","message":"unknown field other","details":{"` + hosterr.DetailUnknownField + `":"other"}}}`},
+			{name: "different_unknown_field", body: `{"error":{"code":"bad_request","message":"invalid engine request: body has a field this endpoint does not accept","details":{"` + hosterr.DetailUnknownField + `":"startup"}}}`},
 			{name: "validation_bad_request_without_details", body: `{"error":{"code":"bad_request","message":"invalid launcher observation"}}`},
+			{name: "legacy_unknown_field_with_startup", body: `{"error":{"code":"bad_request","message":"invalid engine request: body has a field this endpoint does not accept"}}`, startup: true},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				posts := 0
@@ -554,7 +564,14 @@ func TestControllerSyncCompactTimezonesBindingDriftAndRetryBoundary(t *testing.T
 						Body:       io.NopCloser(strings.NewReader(tc.body)),
 					}, nil
 				})
-				states, err := control.Sync(t.Context(), []CloudJobObservation{capObs})
+				observations := []CloudJobObservation{capObs}
+				if tc.startup {
+					observation := makeObs(baseBinding)
+					observation.Activation = nil
+					observation.Startup = &capability.PodStartup{PodUID: "pod-uid"}
+					observations = append(observations, observation)
+				}
+				states, err := control.Sync(t.Context(), observations)
 				if err == nil || states != nil || posts != 1 {
 					t.Fatalf("unrelated 400 retried or succeeded: posts=%d states=%+v err=%v", posts, states, err)
 				}

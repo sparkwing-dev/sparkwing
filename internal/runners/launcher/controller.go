@@ -195,10 +195,7 @@ func (c *ControllerControl) Sync(ctx context.Context, observations []CloudJobObs
 		request.CompactActivations = true
 	}
 	response, err := c.client.SyncLauncher(ctx, request)
-	var refused *apierr.Error
-	if errors.As(err, &refused) && refused.Code == apierr.BadRequest && refused.Details[hosterr.DetailUnknownField] == "ceiling" && withoutCeilings(request.Capacity) {
-		// safety: a controller older than the ceiling field rejects the whole sync before any write,
-		// so the field-free form still settles the failure and refunds its hold.
+	if ceilingFieldRejected(err, request.Observed) && withoutCeilings(request.Capacity) {
 		response, err = c.client.SyncLauncher(ctx, request)
 	}
 	if err != nil {
@@ -276,6 +273,22 @@ func cloudActivatedBinding(compact controllerwire.LauncherActivatedWorkV1) Cloud
 }
 
 var _ CloudControl = (*ControllerControl)(nil)
+
+func ceilingFieldRejected(err error, observed []capability.LauncherObservation) bool {
+	var refused *apierr.Error
+	if !errors.As(err, &refused) || refused.Code != apierr.BadRequest {
+		return false
+	}
+	if len(refused.Details) != 0 {
+		return refused.Details[hosterr.DetailUnknownField] == "ceiling"
+	}
+	// safety: older controllers reject unknown fields before reconciliation without naming the field.
+	// Their decoder also rejects startup timing, so a batch carrying it cannot identify a ceiling rejection.
+	return refused.Message == "invalid engine request: body has a field this endpoint does not accept" &&
+		!slices.ContainsFunc(observed, func(observation capability.LauncherObservation) bool {
+			return observation.Startup != nil
+		})
+}
 
 func withoutCeilings(capacity []controllerwire.LauncherCapacityObservation) bool {
 	stripped := false
