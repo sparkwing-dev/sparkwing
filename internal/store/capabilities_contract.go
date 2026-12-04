@@ -285,8 +285,17 @@ func scanCapabilityRecord(row rowScanner) (CapabilityRecord, error) {
 		return CapabilityRecord{}, err
 	}
 	var record CapabilityRecord
-	if err := json.Unmarshal(body, &record); err != nil {
+	envelope := struct {
+		*CapabilityRecord
+		Omission json.RawMessage `json:"startup_omission"`
+	}{CapabilityRecord: &record}
+	if err := json.Unmarshal(body, &envelope); err != nil {
 		return CapabilityRecord{}, authorityError(hosterr.IntegrityFailure, "invalid capability envelope")
+	}
+	// safety: omission metadata only selects a response shape, so invalid metadata leaves live authority intact.
+	var omission NodeStartupOmission
+	if len(envelope.Omission) > 0 && json.Unmarshal(envelope.Omission, &omission) == nil && validNodeStartupOmission(record.Value, omission) {
+		record.StartupOmission = &omission
 	}
 	if err := record.Validate(); err != nil {
 		return CapabilityRecord{}, err

@@ -1701,6 +1701,40 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 			return record
 		}
 
+		for _, name := range []string{"wrong_run", "malformed_marker"} {
+			t.Run("invalid_omission_marker_preserves_live_award/"+name, func(t *testing.T) {
+				f := newNodeOmissionFixtureOn(t, open)
+				record := readNodeAward(t, f)
+				if record.StartupOmission == nil {
+					t.Fatal("expected a marked job award")
+				}
+				var invalid any = "invalid marker"
+				if name == "wrong_run" {
+					marker := *record.StartupOmission
+					marker.RunID = "another-run"
+					invalid = marker
+				}
+				data, err := json.Marshal(struct {
+					store.CapabilityRecord
+					Marker any `json:"startup_omission"`
+				}{record, invalid})
+				if err != nil {
+					t.Fatal(err)
+				}
+				engineSQL(t, f.store, `UPDATE capabilities SET authority_json=? WHERE prefix=?`, data, f.nodePrefix)
+				handler := f.server.Handler()
+				engineClaimHTTP(t, handler, f.nodeBearer, "GET", "/api/v1/runs/run/local-host/nodes/job-a", "", http.StatusOK)
+				reply := doNodeSnapshotHTTP(t, handler, f.nodeBearer, "run", "job-a", f.identity)
+				if reply.Code != http.StatusOK || reply.Header().Get(localhostwire.AcceptedOmittedHeader) != "" {
+					t.Fatalf("expected a full snapshot, got status %d: %s", reply.Code, reply.Body.String())
+				}
+				snapshot := decodeNodeSnapshot(t, reply)
+				if snapshot.Run.Spec == nil || len(snapshot.Run.Plan) == 0 {
+					t.Fatal("full snapshot is missing accepted documents")
+				}
+			})
+		}
+
 		t.Run("revoked node credential clears the marker and refuses both reads", func(t *testing.T) {
 			f := newNodeOmissionFixtureOn(t, open)
 			if record := readNodeAward(t, f); record.StartupOmission == nil || record.Value.RevokedAt != nil {
