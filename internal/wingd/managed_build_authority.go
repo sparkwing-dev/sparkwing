@@ -134,22 +134,11 @@ func ActivateManagedBuilds(home, controller, restore string) (result error) {
 		return err
 	}
 	directory := managedBuildDirectory(lockPath)
-	retain := func(executable string) (string, error) {
-		path, digest, err := engine.RetainExecutable(directory, executable, "")
-		if err != nil {
-			return "", err
-		}
-		file, err := os.Open(path)
-		if err != nil {
-			return "", err
-		}
-		return digest, errors.Join(file.Sync(), file.Close())
-	}
-	controllerDigest, err := retain(controller)
+	_, controllerDigest, err := engine.RetainExecutable(directory, controller, "")
 	if err != nil {
 		return fmt.Errorf("retain controller for activation: %w", err)
 	}
-	restoreDigest, err := retain(restore)
+	_, restoreDigest, err := engine.RetainExecutable(directory, restore, "")
 	if err != nil {
 		return fmt.Errorf("retain restore executable for activation: %w", err)
 	}

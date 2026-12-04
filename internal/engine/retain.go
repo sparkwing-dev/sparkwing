@@ -68,7 +68,7 @@ func RetainExecutable(directory, executable, acceptedBuild string) (_, _ string,
 	}()
 	digest := sha256.New()
 	_, copyErr := io.Copy(io.MultiWriter(file, digest), source)
-	if err := errors.Join(copyErr, file.Chmod(0o700), file.Close()); err != nil {
+	if err := errors.Join(copyErr, file.Chmod(0o700), file.Sync(), file.Close()); err != nil {
 		return "", "", err
 	}
 	if hex.EncodeToString(digest.Sum(nil)) != build {
