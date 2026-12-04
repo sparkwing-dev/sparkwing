@@ -12,7 +12,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 3
+          ref: eca57eb4ce2eb439ece36b5edf2cdd8e6c6f7f8f
+          path: baseline
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
@@ -20,22 +21,23 @@ jobs:
           cache: false
       - name: Reproduce the read-only flush failure
         shell: pwsh
+        working-directory: baseline
         run: |
-          $baseline = Join-Path $env:RUNNER_TEMP 'activation-baseline'
-          git worktree add --detach $baseline eca57eb4ce2eb439ece36b5edf2cdd8e6c6f7f8f
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Push-Location $baseline
           $output = go test -count=1 -timeout 3m ./internal/wingd -run '^TestActivationPreservesSelectedBuildsWhileHomeIsOwned$' 2>&1
           $result = $LASTEXITCODE
-          Pop-Location
           $output | Write-Output
           $diagnostic = $output -join "`n"
           if ($result -eq 0 -or $diagnostic -notmatch 'retain controller for activation:.*Access is denied') {
             throw 'Expected activation to fail at the read-only file flush'
           }
+          exit 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 7950002579cfa79e6b6607ac5bfbabd3a6dd89da
+          path: corrected
+          persist-credentials: false
       - name: Verify activation with the writable flush
         shell: pwsh
+        working-directory: corrected
         run: |
-          git checkout --detach 7950002579cfa79e6b6607ac5bfbabd3a6dd89da
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go test -count=1 -timeout 3m ./internal/wingd ./cmd/sparkwing -run '^(TestActivationPreservesSelectedBuildsWhileHomeIsOwned|TestWingdActivatePublishesBothBuildsForExplicitHome)$'
