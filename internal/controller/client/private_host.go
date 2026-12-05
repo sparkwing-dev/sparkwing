@@ -1,11 +1,15 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/url"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -30,9 +34,19 @@ type LocalHostClient struct {
 	nodes     map[string]localNodeBearer
 	closed    bool
 	// perf: the run's sealed spec as last received, which snapshots then share read-only.
-	spec  *runspec.Spec
-	rowMu sync.Mutex
-	rows  runstate.RunSnapshot
+	spec            *runspec.Spec
+	accepted        *heldAccepted
+	verifiedRequest *runspec.Request
+	verifiedSecrets []string
+	rowMu           sync.Mutex
+	rows            runstate.RunSnapshot
+}
+
+type heldAccepted struct {
+	identity localhostwire.AcceptedIdentity
+	request  runspec.SealedRequest
+	spec     *runspec.Spec
+	plan     json.RawMessage
 }
 
 type localNodeBearer struct {
@@ -177,15 +191,177 @@ func (c *LocalHostClient) RefreshOwnerRows(ctx context.Context, run string, snap
 	return nil
 }
 
+// SeedAccepted records accepted documents from this client's direct node award so
+// node snapshot reads can omit them when the controller's live award holds the same identity.
+func (c *LocalHostClient) SeedAccepted(executionRunID string, request runspec.SealedRequest, spec runspec.Spec, plan json.RawMessage, planHash runspec.Hash, generation int64) {
+	if c.node == "" || executionRunID == "" || executionRunID != c.run {
+		return
+	}
+	held, ok := buildHeldAccepted(executionRunID, request, spec, plan, planHash, generation)
+	if !ok {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed || c.accepted != nil {
+		return
+	}
+	c.accepted = held
+}
+
+// safety: validates award-level structural identity, masking seal and exclusion of
+// protected/rotation-envelopable arguments without repeating full canonical hashing
+// already enforced by the trusted acceptance writer.
+func buildHeldAccepted(executionRunID string, request runspec.SealedRequest, spec runspec.Spec, plan json.RawMessage, planHash runspec.Hash, generation int64) (*heldAccepted, bool) {
+	if executionRunID == "" || generation <= 0 ||
+		request.Version != 1 || request.Hash == "" || request.RunID == "" || request.Request.Team == "" ||
+		len(request.Request.SecretArgs.Value) > 0 || (!request.Request.SecretArgs.Set && len(request.Request.RequestedArgs) > 0) ||
+		spec.Version != 1 || runspec.CheckMaskingSeal(spec) != nil ||
+		spec.Hash == "" || planHash == "" ||
+		spec.PlanHash != planHash || spec.Request.Hash != request.Hash ||
+		spec.Request.RunID != request.RunID || spec.Request.Request.Team != request.Request.Team ||
+		len(spec.Resolved.SecretArgs) > 0 ||
+		len(spec.Resolved.SecretRegistration.Values) > 0 ||
+		len(spec.Resolved.SecretRegistration.Defaults) > 0 ||
+		len(spec.Resolved.SecretRegistration.ListArgs) > 0 ||
+		len(plan) == 0 || string(plan) == "null" {
+		return nil, false
+	}
+	for _, decl := range spec.Resolved.ArgumentDeclarations {
+		if decl.Secret {
+			return nil, false
+		}
+	}
+	identity := localhostwire.AcceptedIdentity{
+		RunID:       executionRunID,
+		RequestHash: string(request.Hash),
+		SpecHash:    string(spec.Hash),
+		PlanHash:    string(planHash),
+		Generation:  generation,
+	}
+	if !identity.Valid() {
+		return nil, false
+	}
+	reqCopy := deepCopy(&request)
+	specCopy := deepCopy(&spec)
+	planCopy := append(json.RawMessage(nil), plan...)
+	return &heldAccepted{
+		identity: identity,
+		request:  *reqCopy,
+		spec:     specCopy,
+		plan:     planCopy,
+	}, true
+}
+
+func (c *LocalHostClient) heldAccepted() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.accepted == nil {
+		return ""
+	}
+	return c.accepted.identity.Format()
+}
+
+func (c *LocalHostClient) verifiedProcessInputs() (runspec.Request, []string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed || c.node == "" || c.verifiedRequest == nil {
+		return runspec.Request{}, nil, false
+	}
+	return *deepCopy(c.verifiedRequest), slices.Clone(c.verifiedSecrets), true
+}
+
+func (c *LocalHostClient) readNodeSnapshot(ctx context.Context) (localhostwire.LocalNodeSnapshot, error) {
+	var result localhostwire.LocalNodeSnapshot
+	held := &heldRead{}
+	path := "/api/v1/runs/" + url.PathEscape(c.run) + "/local-host/nodes/" + url.PathEscape(c.node) + "/snapshot"
+	err := RetryHeldRequest(ctx, c.transport, func(ctx context.Context) error {
+		if err := c.live(); err != nil {
+			return err
+		}
+		result, *held = localhostwire.LocalNodeSnapshot{}, heldRead{accepted: c.heldAccepted()}
+		return c.transport.send(ctx, "GET", "/api/v1/runs/{run}/local-host/nodes/{job}/snapshot", path, "", nil, &result, held)
+	})
+	if err != nil {
+		return localhostwire.LocalNodeSnapshot{}, err
+	}
+	if err := c.acceptNodeSnapshot(&result.RunSnapshot, held); err != nil {
+		return localhostwire.LocalNodeSnapshot{}, err
+	}
+	return result, nil
+}
+
+// safety: verifies node snapshot omissions and full replies against private held copies, failing
+// closed on any mismatch or malformed omission header without exposing seal values.
+func (c *LocalHostClient) acceptNodeSnapshot(snapshot *runstate.RunSnapshot, held *heldRead) error {
+	if snapshot.Run.ID != c.run {
+		return errors.New("local host snapshot names another run")
+	}
+	if held.acceptedOmittedMalformed {
+		return errors.New("controller left out accepted documents with an invalid identity")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if held.acceptedOmitted != "" {
+		planAbsent := len(snapshot.Run.Plan) == 0 || string(snapshot.Run.Plan) == "null"
+		if held.accepted == "" || held.acceptedOmitted != held.accepted ||
+			c.accepted == nil || c.accepted.identity.Format() != held.acceptedOmitted ||
+			snapshot.Run.Spec != nil || !planAbsent ||
+			snapshot.Run.PlanHash != c.accepted.identity.PlanHash ||
+			string(snapshot.Run.Request.Hash) != c.accepted.identity.RequestHash ||
+			!reflect.DeepEqual(snapshot.Run.Request, c.accepted.request) ||
+			(held.acceptedGeneration != 0 && held.acceptedGeneration != c.accepted.identity.Generation) {
+			return errors.New("controller left out accepted documents this host does not hold")
+		}
+		snapshot.Run.Spec = deepCopy(c.accepted.spec)
+		snapshot.Run.Plan = append(json.RawMessage(nil), c.accepted.plan...)
+		c.verifiedRequest = deepCopy(&c.accepted.request.Request)
+		c.verifiedSecrets = slices.Clone(c.accepted.spec.Resolved.SecretNames)
+		return nil
+	}
+	if c.accepted != nil {
+		if snapshot.Run.Spec == nil || len(snapshot.Run.Plan) == 0 || string(snapshot.Run.Plan) == "null" ||
+			string(snapshot.Run.Request.Hash) != c.accepted.identity.RequestHash ||
+			!reflect.DeepEqual(snapshot.Run.Request, c.accepted.request) ||
+			string(snapshot.Run.Spec.Hash) != c.accepted.identity.SpecHash ||
+			!reflect.DeepEqual(snapshot.Run.Spec, c.accepted.spec) ||
+			snapshot.Run.PlanHash != c.accepted.identity.PlanHash ||
+			(held.acceptedGeneration != 0 && held.acceptedGeneration != c.accepted.identity.Generation) {
+			return errors.New("controller returned accepted documents that differ from what this host holds")
+		}
+		if !bytes.Equal(snapshot.Run.Plan, c.accepted.plan) {
+			planHash, err := runspec.CanonicalHash(snapshot.Run.Plan)
+			if err != nil || string(planHash) != c.accepted.identity.PlanHash {
+				return errors.New("controller returned accepted documents that differ from what this host holds")
+			}
+		}
+		c.verifiedRequest = deepCopy(&c.accepted.request.Request)
+		c.verifiedSecrets = slices.Clone(c.accepted.spec.Resolved.SecretNames)
+		return nil
+	}
+	if snapshot.Run.Spec != nil {
+		c.verifiedRequest = deepCopy(&snapshot.Run.Request.Request)
+		c.verifiedSecrets = slices.Clone(snapshot.Run.Spec.Resolved.SecretNames)
+		if held.acceptedGeneration > 0 {
+			if built, ok := buildHeldAccepted(c.run, snapshot.Run.Request, *snapshot.Run.Spec, snapshot.Run.Plan, runspec.Hash(snapshot.Run.PlanHash), held.acceptedGeneration); ok {
+				c.accepted = built
+			}
+		}
+	}
+	return nil
+}
+
 func (c *LocalHostClient) readSnapshot(ctx context.Context, run, rowsHeld string) (runstate.RunSnapshot, error) {
 	var result runstate.RunSnapshot
 	if run != c.run {
 		return result, localHostClientRefusal()
 	}
 	if c.node != "" {
-		if err := c.readState(ctx, "/snapshot", "", &result); err != nil {
+		nodeSnapshot, err := c.readNodeSnapshot(ctx)
+		if err != nil {
 			return runstate.RunSnapshot{}, err
 		}
+		result = nodeSnapshot.RunSnapshot
 	} else {
 		held := &heldRead{}
 		err := RetryHeldRequest(ctx, c.transport, func(ctx context.Context) error {
@@ -356,8 +532,8 @@ func (c *LocalHostClient) ReadNode(ctx context.Context, ref runspec.NodeRef) (ru
 		return result, localHostClientRefusal()
 	}
 	if c.node != "" && ref.NodeID != runspec.NodeID(c.node) {
-		var snapshot localhostwire.LocalNodeSnapshot
-		if err := c.readState(ctx, "/snapshot", "", &snapshot); err != nil {
+		snapshot, err := c.readNodeSnapshot(ctx)
+		if err != nil {
 			return result, err
 		}
 		if snapshot.Run.ID != c.run {
@@ -381,6 +557,21 @@ func (c *LocalHostClient) ReadNode(ctx context.Context, ref runspec.NodeRef) (ru
 		return runstate.NodeRow{}, errors.New("local host node names another execution")
 	}
 	return result, nil
+}
+
+// ReadReplayMembership reads the accepted members a job-bound host's generator replay must reconstruct; bound is
+// false for a run-wide host, which reads those jobs directly. A controller that predates the route refuses with a
+// version error instead of the host falling back to a broader read.
+func (c *LocalHostClient) ReadReplayMembership(ctx context.Context) (membership runstate.ReplayMembership, bound bool, err error) {
+	if c.node == "" {
+		return membership, false, nil
+	}
+	err = c.readState(ctx, "/replay-membership", "", &membership)
+	var missing *apierr.Error
+	if errors.As(err, &missing) && missing.Code == apierr.NotFound && missing.Message == "route not found" {
+		err = &apierr.Error{Code: hosterr.VersionUnsupported, Message: "the controller cannot check a generated job's sibling members for replay; upgrade the controller to v0.85.1 or later"}
+	}
+	return membership, true, err
 }
 
 // ReadFailure reads the persisted recovery source under the host's current award.
@@ -612,6 +803,9 @@ func (c *LocalHostClient) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	clear(c.nodes)
+	c.accepted = nil
+	c.verifiedRequest = nil
+	c.verifiedSecrets = nil
 	c.closed = true
 	return nil
 }

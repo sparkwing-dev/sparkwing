@@ -120,22 +120,24 @@ func (s *Store) queryRow(ctx context.Context, q string, args ...any) rowScanner 
 }
 
 type storeTx struct {
-	retryGateGroup       bool
-	ctx                  context.Context
-	operator             *Operator
-	authorityLocks       []rowLock
-	workLocks            []storeLockKey
-	claimQueueLocked     bool
-	ledgerLocked         bool
-	insertedAuthorities  []capability.AuthorityRef
-	finishedLocalSecrets []localSecretKey
-	cancelledRuns        []runCancellationKey
-	changedRuns          []runCancellationKey
-	revoked              bool
-	appAdmission         *GitHubAppAdmission
-	scheduleAdmission    *scheduleAdmission
-	unpricedDemand       *UnitDemand
-	expiredClaimant      string
+	renewedControllerPlan bool
+	retryGateGroup        bool
+	ctx                   context.Context
+	operator              *Operator
+	authorityLocks        []rowLock
+	workLocks             []storeLockKey
+	claimQueueLocked      bool
+	ledgerLocked          bool
+	insertedAuthorities   []capability.AuthorityRef
+	finishedLocalSecrets  []localSecretKey
+	cancelledRuns         []runCancellationKey
+	changedRuns           []runCancellationKey
+	changedLogs           []runCancellationKey
+	revoked               bool
+	appAdmission          *GitHubAppAdmission
+	scheduleAdmission     *scheduleAdmission
+	unpricedDemand        *UnitDemand
+	expiredClaimant       string
 	// safety: only read-only multi-run reads set listing; there a run whose sealed arguments
 	// cannot be opened shows unavailable values instead of failing every other run.
 	listing       bool
@@ -396,7 +398,18 @@ func (t *storeTx) Commit() error {
 	if t.checkCursor() != nil {
 		return errors.Join(t.err, t.Rollback())
 	}
-	if err := t.tx.Commit(); err != nil {
+	tracked := t.wrote && t.dialect == DialectSQLite && t.store.controllerWrites.enabled.Load()
+	if tracked {
+		t.store.controllerWrites.pending.Add(1)
+	}
+	err := t.tx.Commit()
+	if tracked {
+		if err == nil {
+			t.store.controllerWrites.committed.Add(1)
+		}
+		t.store.controllerWrites.pending.Add(-1)
+	}
+	if err != nil {
 		// database/sql may finish its cancellation rollback before Commit observes it.
 		if errors.Is(err, sql.ErrTxDone) && t.ctx != nil && t.ctx.Err() != nil {
 			return t.ctx.Err()
@@ -405,8 +418,15 @@ func (t *storeTx) Commit() error {
 	}
 	if t.wrote {
 		t.store.commits.fire()
+		if pass := quiescencePassFrom(t.ctx); pass != nil {
+			if t.renewedControllerPlan && len(t.changedRuns) == 0 && !t.revoked {
+				pass.renewals++
+			} else {
+				pass.retryNextTick()
+			}
+		}
 	}
-	t.store.runSignals.fire(t.changedRuns, t.revoked)
+	t.store.runSignals.fire(t.changedRuns, t.changedLogs, t.revoked)
 	for _, key := range t.finishedLocalSecrets {
 		t.store.localSecrets.Delete(key)
 	}
@@ -421,7 +441,7 @@ func (t *storeTx) noteReturningWrite(q string) {
 		return
 	}
 	t.forgetAuthorityAfter(q)
-	if t.store.commits.tracking.Load() {
+	if t.store.commits.tracking.Load() || (t.dialect == DialectSQLite && t.store.controllerWrites.enabled.Load()) {
 		t.wrote = true
 	}
 }

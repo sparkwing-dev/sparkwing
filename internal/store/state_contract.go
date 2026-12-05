@@ -23,10 +23,11 @@ type RunRow struct {
 
 // ClaimRunDocuments contains the sealed documents sent with a runner award.
 type ClaimRunDocuments struct {
-	Request  runspec.SealedRequest
-	Spec     *runspec.Spec
-	Plan     json.RawMessage
-	PlanHash string
+	Request            runspec.SealedRequest
+	Spec               *runspec.Spec
+	Plan               json.RawMessage
+	PlanHash           string
+	AcceptedGeneration int64
 }
 
 // ClaimDocuments projects the runner's documents from an already loaded run.
@@ -41,7 +42,19 @@ func (t *Tenant) ReadClaimRunDocuments(ctx context.Context, runID string) (Claim
 		return ClaimRunDocuments{}, err
 	}
 	defer rollbackOrLog(tx) //nolint:contextcheck // Rollback uses the context captured by beginTx.
-	return readClaimRunDocumentsTx(ctx, tx, t.team, runID)
+	return readClaimRunDocumentsTx(ctx, tx, t.team, runID, "")
+}
+
+// ReadClaimRunDocumentsForAward reads the award documents in one tenant-scoped snapshot
+// and advertises AcceptedGeneration only when the persisted direct node award carries
+// a matching server-only StartupOmission marker.
+func (t *Tenant) ReadClaimRunDocumentsForAward(ctx context.Context, runID, awardPrefix string) (ClaimRunDocuments, error) {
+	tx, err := t.s.beginSnapshotReadTx(ctx)
+	if err != nil {
+		return ClaimRunDocuments{}, err
+	}
+	defer rollbackOrLog(tx) //nolint:contextcheck // Rollback uses the context captured by beginTx.
+	return readClaimRunDocumentsTx(ctx, tx, t.team, runID, awardPrefix)
 }
 
 // RunSnapshot contains one consistent read, including accepted expansions in insertion order.

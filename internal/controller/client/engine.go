@@ -40,6 +40,7 @@ type engineClient struct {
 	callBound time.Duration
 	bearer    func(context.Context) (string, error)
 	launcher  bool
+	holdLogs  bool
 }
 
 func (c *engineClient) request(ctx context.Context, method, pattern, path, key string, input, output any) error {
@@ -51,11 +52,18 @@ type heldRead struct {
 	wait       time.Duration
 	version    string
 	unmodified bool
+	logs       bool
+	logHeld    bool
 	// perf: spec names the sealed spec the owner holds; specOmitted is the hash the answer left out.
 	spec        string
 	specOmitted string
 	rowsHeld    string
 	rowsBase    string
+	// perf: accepted names the accepted identity the node host holds; acceptedOmitted is echoed on omission.
+	accepted                 string
+	acceptedOmitted          string
+	acceptedOmittedMalformed bool
+	acceptedGeneration       int64
 }
 
 func (c *engineClient) send(ctx context.Context, method, pattern, path, key string, input, output any, held *heldRead) (resultErr error) {
@@ -106,6 +114,9 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 	if reconcile, ok := input.(controllerwire.ReconcileRequest); ok && reconcile.FenceOnly {
 		req.Header.Set(controllerwire.ReconcileAwardRequestHeader, controllerwire.ReconcileFenceFormat)
 	}
+	if syncReq, ok := input.(controllerwire.LauncherSyncRequest); ok && syncReq.CompactActivations {
+		req.Header.Set(controllerwire.LauncherSyncResponseFormatHeader, controllerwire.LauncherSyncActivationCompactV1)
+	}
 	if command, ok := input.(runstate.NodeCommandPayload); ok && command.Extra.ExitedAt != nil {
 		req.Header.Set(controllerwire.NodeExitedAtHeader, command.Extra.ExitedAt.UTC().Format(time.RFC3339Nano))
 	}
@@ -121,17 +132,23 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 	if held != nil && held.after != "" {
 		req.Header.Set("If-None-Match", `W/"`+held.after+`"`)
 		req.Header.Set(localhostwire.SnapshotWaitHeader, strconv.FormatInt(held.wait.Milliseconds(), 10))
-		if httpClient.Timeout > 0 {
-			extended := *httpClient
-			extended.Timeout += held.wait
-			httpClient = &extended
-		}
+	}
+	if held != nil && held.logs {
+		req.Header.Set(localhostwire.LogWaitHeader, strconv.FormatInt(held.wait.Milliseconds(), 10))
+	}
+	if held != nil && (held.after != "" || held.logs) && httpClient.Timeout > 0 {
+		extended := *httpClient
+		extended.Timeout += held.wait
+		httpClient = &extended
 	}
 	if held != nil && held.spec != "" {
 		req.Header.Set(localhostwire.SpecHeldHeader, held.spec)
 	}
 	if held != nil && held.rowsHeld != "" {
 		req.Header.Set(localhostwire.RowsHeldHeader, held.rowsHeld)
+	}
+	if held != nil && held.accepted != "" {
+		req.Header.Set(localhostwire.AcceptedHeldHeader, held.accepted)
 	}
 
 	if c.bearer != nil {
@@ -164,6 +181,11 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 	case controllerwire.RetryRequest:
 		// safety: the source run's sealed runner selection is unavailable at this boundary.
 		mayRetry = false
+	case controllerwire.LauncherSyncRequest:
+		if len(input.Activations) > 0 {
+			// safety: activations seal hosts and update accounting, so ambiguous replies must never auto-replay.
+			mayRetry = false
+		}
 	}
 	if !mayRetry {
 		// safety: net/http otherwise replays keyed POSTs after a reused connection loses its reply.
@@ -185,9 +207,12 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 			}
 		} else {
 			if held != nil {
+				held.logHeld = resp.Header.Get(localhostwire.LogHeldHeader) == "1"
 				held.specOmitted = resp.Header.Get(localhostwire.SpecOmittedHeader)
 				held.rowsBase = resp.Header.Get(localhostwire.RowsBaseHeader)
 				held.version, _ = strings.CutPrefix(strings.TrimSuffix(strings.TrimPrefix(resp.Header.Get("ETag"), "W/"), `"`), `"`)
+				held.acceptedOmitted, held.acceptedOmittedMalformed = parseAcceptedOmittedHeader(resp.Header)
+				held.acceptedGeneration = parseAcceptedGenerationHeader(resp.Header)
 				if resp.StatusCode == http.StatusNotModified {
 					held.unmodified = true
 					return resp.Body.Close()
@@ -300,6 +325,9 @@ func (c *engineClient) readResponse(resp *http.Response, output any) (bool, erro
 			}
 			return true, &gatewayError{failure: failure}
 		}
+		if success && resultType == reflect.TypeFor[controllerwire.LauncherSyncResponse]() {
+			return false, launcherSyncProtocolError(err)
+		}
 		return false, fmt.Errorf("controller HTTP %d %s: %w", resp.StatusCode, http.StatusText(resp.StatusCode), err)
 	}
 	if !success {
@@ -337,22 +365,74 @@ func (c *engineClient) readResponse(resp *http.Response, output any) (bool, erro
 	}
 	// safety: recovery carries a persisted inner error as part of its successful result.
 	if check.hasError && resultType != reflect.TypeFor[nodewire.JobFailure]() {
-		return false, fmt.Errorf("successful controller response contains an error")
+		err := fmt.Errorf("successful controller response contains an error")
+		if resultType == reflect.TypeFor[controllerwire.LauncherSyncResponse]() {
+			return false, launcherSyncProtocolError(err)
+		}
+		return false, err
 	}
 	if output == nil {
 		return false, fmt.Errorf("controller operation requires an empty 204 response")
 	}
 	if check.fieldErr != nil {
+		if resultType == reflect.TypeFor[controllerwire.LauncherSyncResponse]() {
+			return false, launcherSyncProtocolError(check.fieldErr)
+		}
 		return false, check.fieldErr
 	}
 	if err := json.Unmarshal(data, output); err != nil {
+		if resultType == reflect.TypeFor[controllerwire.LauncherSyncResponse]() {
+			return false, launcherSyncProtocolError(fmt.Errorf("decode controller response: %w", err))
+		}
 		return false, fmt.Errorf("decode controller response: %w", err)
 	}
 	if claim, ok := output.(*controllerwire.ClaimResponse); ok {
 		claim.PollAfter, _ = parseDelaySeconds(resp.Header.Get(controllerwire.ClaimPollAfterHeader))
 		claim.Held = resp.Header.Get(controllerwire.ClaimHeldHeader) != ""
+		if claim.Claim != nil && claim.Claim.Delivery == capability.DeliveryDirect && claim.Claim.Unit == capability.UnitNode && claim.Claim.Accepted != nil {
+			claim.Claim.Accepted.AcceptedGeneration = parseAcceptedGenerationHeader(resp.Header)
+		}
+	}
+	if exchange, ok := output.(*controllerwire.ExchangeResponse); ok {
+		if exchange.Claim.Delivery == capability.DeliveryDirect && exchange.Claim.Unit == capability.UnitNode && exchange.Claim.Accepted != nil {
+			exchange.Claim.Accepted.AcceptedGeneration = parseAcceptedGenerationHeader(resp.Header)
+		}
 	}
 	return false, nil
+}
+
+func parseAcceptedOmittedHeader(header http.Header) (value string, malformed bool) {
+	values := header.Values(localhostwire.AcceptedOmittedHeader)
+	if len(values) == 0 {
+		return "", false
+	}
+	if len(values) != 1 {
+		return "", true
+	}
+	if _, ok := localhostwire.ParseAcceptedIdentity(values[0]); !ok {
+		return "", true
+	}
+	return values[0], false
+}
+
+func parseAcceptedGenerationHeader(header http.Header) int64 {
+	values := header.Values(localhostwire.AcceptedGenerationHeader)
+	if len(values) != 1 {
+		return 0
+	}
+	gen, err := strconv.ParseInt(values[0], 10, 64)
+	if err != nil || gen <= 0 || strconv.FormatInt(gen, 10) != values[0] {
+		return 0
+	}
+	return gen
+}
+
+func launcherSyncProtocolError(err error) error {
+	var apiErr *apierr.Error
+	if errors.As(err, &apiErr) {
+		return err
+	}
+	return &apierr.Error{Code: apierr.ProtocolError, Message: err.Error()}
 }
 
 func responseObject(data []byte) (map[string]json.RawMessage, error) {

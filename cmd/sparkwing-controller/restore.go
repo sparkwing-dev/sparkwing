@@ -64,7 +64,7 @@ func runRestore(args []string, stdout, stderr io.Writer) error {
 	if *kind == "postgres" && creds.PGURL == "" || *kind == "sqlite" && creds.PGURL != "" {
 		return errors.New("restore --store must agree with the pg-url credential")
 	}
-	lock, err := wingd.AcquireControllerLock(p.Root)
+	lock, err := wingd.AcquireRestoreLock(p.Root)
 	if err != nil {
 		return err
 	}

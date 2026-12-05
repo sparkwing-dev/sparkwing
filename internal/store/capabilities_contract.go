@@ -20,9 +20,10 @@ import (
 
 // CapabilityRecord preserves the complete authority independently of its lookup indexes.
 type CapabilityRecord struct {
-	Version int                   `json:"version"`
-	Value   capability.Capability `json:"value"`
-	Origin  *CapabilityOrigin     `json:"origin,omitempty"`
+	Version         int                   `json:"version"`
+	Value           capability.Capability `json:"value"`
+	Origin          *CapabilityOrigin     `json:"origin,omitempty"`
+	StartupOmission *NodeStartupOmission  `json:"startup_omission,omitempty"`
 }
 
 // CapabilityOrigin retains the trusted provisioning kind and registration.
@@ -119,6 +120,11 @@ func (r CapabilityRecord) Validate() error {
 		}
 		if b.PayerTeam != c.Team || b.ReservationID == "" || b.ExecutorClass == "" || b.Unit != expected || (b.Start != capability.BillingAtStart && b.Start != capability.BillingAtAward) {
 			return authorityError(hosterr.IntegrityFailure, "invalid billing provenance")
+		}
+	}
+	if r.StartupOmission != nil {
+		if !validNodeStartupOmission(c, *r.StartupOmission) {
+			return authorityError(hosterr.IntegrityFailure, "invalid startup omission binding")
 		}
 	}
 	return nil
@@ -223,10 +229,10 @@ func authorityProjection(c capability.Capability) ([]any, error) {
 	return []any{c.Prefix, optionalString(c.Team), string(c.Subject.Kind), c.Subject.ID, string(c.Audience), grants, string(c.Issuance), int64(1), parentKind, parentID, optionalString(string(c.Purpose)), optionalString(string(c.Delivery)), optionalString(c.UnitID), billingUnit, string(c.Binding.Kind), optionalString(c.Binding.RunID), optionalString(c.Binding.NodeID), generation, optionalString(c.Binding.Holder), optionalTime(c.Binding.ClaimBy), pools, c.IssuedAt.UnixNano(), optionalTime(c.ExpiresAt), optionalTime(c.RevokedAt), metered, payer, executor, reservation, start, optionalString(string(c.Unit)), expansion, repo, repos, ref, sha, hostKind}, nil
 }
 
-func (op *Operator) persistCapabilityTx(ctx context.Context, tx *storeTx, c capability.Capability, origin ...*CapabilityOrigin) error {
-	record := CapabilityRecord{Version: 1, Value: c}
-	if len(origin) > 0 {
-		record.Origin = origin[0]
+func (op *Operator) persistCapabilityTx(ctx context.Context, tx *storeTx, c capability.Capability, origin *CapabilityOrigin, omission ...*NodeStartupOmission) error {
+	record := CapabilityRecord{Version: 1, Value: c, Origin: origin}
+	if len(omission) > 0 {
+		record.StartupOmission = omission[0]
 	}
 	if err := record.Validate(); err != nil {
 		return err
@@ -279,8 +285,17 @@ func scanCapabilityRecord(row rowScanner) (CapabilityRecord, error) {
 		return CapabilityRecord{}, err
 	}
 	var record CapabilityRecord
-	if err := json.Unmarshal(body, &record); err != nil {
+	envelope := struct {
+		*CapabilityRecord
+		Omission json.RawMessage `json:"startup_omission"`
+	}{CapabilityRecord: &record}
+	if err := json.Unmarshal(body, &envelope); err != nil {
 		return CapabilityRecord{}, authorityError(hosterr.IntegrityFailure, "invalid capability envelope")
+	}
+	// safety: omission metadata only selects a response shape, so invalid metadata leaves live authority intact.
+	var omission NodeStartupOmission
+	if len(envelope.Omission) > 0 && json.Unmarshal(envelope.Omission, &omission) == nil && validNodeStartupOmission(record.Value, omission) {
+		record.StartupOmission = &omission
 	}
 	if err := record.Validate(); err != nil {
 		return CapabilityRecord{}, err
@@ -313,9 +328,10 @@ func equalProjection(a, b any) bool {
 }
 
 type authorityNode struct {
-	principal   capability.Principal
-	requirement *authorityRequirement
-	memberToken bool
+	principal       capability.Principal
+	requirement     *authorityRequirement
+	memberToken     bool
+	startupOmission *NodeStartupOmission
 }
 
 func bearerAuthorityNode(ref capability.AuthorityRef, record CapabilityRecord, epoch string) (authorityNode, error) {
@@ -328,6 +344,10 @@ func bearerAuthorityNode(ref capability.AuthorityRef, record CapabilityRecord, e
 	if record.Origin != nil {
 		node.requirement = record.Origin.Requirement
 		node.memberToken = record.Origin.Kind == capability.ProvisionMember
+	}
+	if record.StartupOmission != nil {
+		omission := *record.StartupOmission
+		node.startupOmission = &omission
 	}
 	return node, nil
 }
@@ -791,6 +811,7 @@ func (op *Operator) revokeAuthorityTx(ctx context.Context, tx *storeTx, ref capa
 			return err
 		}
 		record.Value.RevokedAt = &now
+		record.StartupOmission = nil
 		body, err := json.Marshal(record)
 		if err != nil {
 			return err

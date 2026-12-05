@@ -193,6 +193,10 @@ func (l *localLifecycle) InstallController(ctx context.Context, opts LocalStartO
 		return LocalStatus{}, errors.New("wingd: service installation requires the bound home, executable and version")
 	}
 	l.home, opts.Home = home, home
+	opts.Executable, err = PrepareControllerExecutable(home, opts.Executable)
+	if err != nil {
+		return LocalStatus{}, fmt.Errorf("wingd: prepare controller executable before draining: %w", err)
+	}
 	previous, err := l.runtime.Status(ctx)
 	if err != nil {
 		return LocalStatus{}, err

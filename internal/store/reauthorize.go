@@ -27,13 +27,13 @@ func (t *Tenant) Reauthorize(ctx context.Context, a capability.Authorized, metho
 	return tx.Commit()
 }
 
-func (t *Tenant) reauthorizeTx(ctx context.Context, tx *storeTx, a capability.Authorized, route capability.RoutePolicy, lock bool) (capability.Authorized, capability.AuthenticationSnapshot, error) {
-	if a.Target.Team != string(t.team) {
-		return capability.Authorized{}, capability.AuthenticationSnapshot{}, bindingRefusal()
+func (t *Tenant) authenticateRouteSnapshotTx(ctx context.Context, tx *storeTx, authority capability.AuthorityRef, target capability.Target, route capability.RoutePolicy, lock bool) (capability.Authenticated, []authorityNode, capability.AuthenticationSnapshot, error) {
+	if target.Team != string(t.team) {
+		return capability.Authenticated{}, nil, capability.AuthenticationSnapshot{}, bindingRefusal()
 	}
-	chain, err := teamAuthorityChainTx(ctx, tx, t.team, a.Principal.Authority, lock, sameTeam)
+	chain, err := teamAuthorityChainTx(ctx, tx, t.team, authority, lock, sameTeam)
 	if err != nil {
-		return capability.Authorized{}, capability.AuthenticationSnapshot{}, err
+		return capability.Authenticated{}, nil, capability.AuthenticationSnapshot{}, err
 	}
 	snapshot := capability.AuthenticationSnapshot{Now: tx.now(ctx)}
 	for _, node := range chain {
@@ -41,9 +41,14 @@ func (t *Tenant) reauthorizeTx(ctx context.Context, tx *storeTx, a capability.Au
 	}
 	snapshot.Binding, err = authenticationBindingTx(ctx, tx, chain[0].principal.Capability)
 	if err != nil {
-		return capability.Authorized{}, snapshot, err
+		return capability.Authenticated{}, nil, snapshot, err
 	}
-	auth, err := capability.AuthenticateSnapshot(snapshot, route, capability.RequestEvidence{Target: a.Target})
+	auth, err := capability.AuthenticateSnapshot(snapshot, route, capability.RequestEvidence{Target: target})
+	return auth, chain, snapshot, err
+}
+
+func (t *Tenant) reauthorizeTx(ctx context.Context, tx *storeTx, a capability.Authorized, route capability.RoutePolicy, lock bool) (capability.Authorized, capability.AuthenticationSnapshot, error) {
+	auth, _, snapshot, err := t.authenticateRouteSnapshotTx(ctx, tx, a.Principal.Authority, a.Target, route, lock)
 	if err != nil {
 		return capability.Authorized{}, snapshot, err
 	}

@@ -42,6 +42,7 @@ func (t *Tenant) admitWorkTx(ctx context.Context, tx *storeTx, binding runstate.
 	if binding.NodeID != "" && actor.Kind != runstate.ActorHolder {
 		return runstate.AcquireSlotResponse{}, holderRefusal()
 	}
+	pass := quiescencePassFrom(ctx)
 	fence := capacityFence{binding: binding, actor: actor}
 	if err := checkCapacityOwnerTx(ctx, tx, t.team, fence); err != nil {
 		return runstate.AcquireSlotResponse{}, err
@@ -65,6 +66,7 @@ func (t *Tenant) admitWorkTx(ctx context.Context, tx *storeTx, binding runstate.
 	}
 	keys, declarations, err := capacityDeclarationsTx(ctx, tx, t.team, binding, actor, loadSpec)
 	if errors.Is(err, errLauncherHostPending) {
+		pass.retryNextTick()
 		return runstate.AcquireSlotResponse{Kind: runstate.AcquireQueued}, nil
 	}
 	if err != nil {
@@ -87,8 +89,12 @@ func (t *Tenant) admitWorkTx(ctx context.Context, tx *storeTx, binding runstate.
 	}
 	slices.Sort(lockKeys)
 	lockKeys = slices.Compact(lockKeys)
+	if len(lockKeys) > 0 {
+		pass.retryNextTick()
+	}
 	if err := prepareCapacityAcquisitionTx(ctx, tx, t.team, lockKeys, fence); err != nil {
 		if errors.Is(err, errCapacityAdmissionBusy) {
+			pass.retryNextTick()
 			return runstate.AcquireSlotResponse{Kind: runstate.AcquireQueued}, nil
 		}
 		return runstate.AcquireSlotResponse{}, err
@@ -131,7 +137,15 @@ func (t *Tenant) admitWorkTx(ctx context.Context, tx *storeTx, binding runstate.
 	id := binding.RunID + "/" + nodeIDOrDash(binding.NodeID)
 	var arrival, previousExpiry int64
 	var retainedGrant bool
-	err = tx.QueryRowContext(ctx, `SELECT arrived_at,lease_expires_at,granted=1 FROM admission_work WHERE team=? AND run_id=? AND node_id=?`, t.team, binding.RunID, binding.NodeID).Scan(&arrival, &previousExpiry, &retainedGrant)
+	admissionColumns := "arrived_at,lease_expires_at,granted=1"
+	admissionRow := []any{&arrival, &previousExpiry, &retainedGrant}
+	var previousGeneration int64
+	var previousHolder string
+	if pass != nil {
+		admissionColumns += ",generation,holder"
+		admissionRow = append(admissionRow, &previousGeneration, &previousHolder)
+	}
+	err = tx.QueryRowContext(ctx, `SELECT `+admissionColumns+` FROM admission_work WHERE team=? AND run_id=? AND node_id=?`, t.team, binding.RunID, binding.NodeID).Scan(admissionRow...)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return runstate.AcquireSlotResponse{}, err
 	}
@@ -155,6 +169,11 @@ func (t *Tenant) admitWorkTx(ctx context.Context, tx *storeTx, binding runstate.
 			return runstate.AcquireSlotResponse{}, err
 		}
 		arrival = max(now.UnixNano(), latest.Int64+1)
+	}
+	if pass != nil {
+		// safety: only refreshing the same live, ungrouped plan grant can close the gate.
+		tx.renewedControllerPlan = binding.NodeID == "" && len(lockKeys) == 0 && retainedGrant &&
+			previousGeneration == binding.Generation && previousHolder == actor.Holder
 	}
 	if _, err := tx.execContext(ctx, `INSERT INTO admission_work(team,run_id,node_id,arrived_at,lease_expires_at,generation,holder) VALUES(?,?,?,?,?,?,?) ON CONFLICT(team,run_id,node_id) DO UPDATE SET arrived_at=excluded.arrived_at,lease_expires_at=excluded.lease_expires_at,granted=0,generation=excluded.generation,holder=excluded.holder`, t.team, binding.RunID, binding.NodeID, arrival, expires, binding.Generation, actor.Holder); err != nil {
 		return runstate.AcquireSlotResponse{}, err

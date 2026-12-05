@@ -68,7 +68,7 @@ func authorityPersist(t testing.TB, s *Store, c capability.Capability) {
 		t.Fatal(err)
 	}
 	defer rollbackOrLog(tx)
-	if err := tx.operator.persistCapabilityTx(t.Context(), tx, c); err != nil {
+	if err := tx.operator.persistCapabilityTx(t.Context(), tx, c, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {

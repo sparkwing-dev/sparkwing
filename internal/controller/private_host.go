@@ -2,15 +2,12 @@ package controller
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
-	"slices"
 	"time"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
-	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
@@ -18,7 +15,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 
-	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
@@ -32,6 +28,7 @@ func (s *Server) localHostEndpoints() []controllerwire.Endpoint {
 		{Method: "GET", Pattern: "/api/v1/runs/{run}/local-host/data-authority", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.localHostDataAuthority},
 		{Method: "GET", Pattern: "/api/v1/runs/{run}/local-host/nodes/{job}/data-authority", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.localHostDataAuthority},
 		{Method: "GET", Pattern: "/api/v1/runs/{run}/local-host/nodes/{job}/snapshot", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.localNodeSnapshot},
+		{Method: "GET", Pattern: "/api/v1/runs/{run}/local-host/nodes/{job}/replay-membership", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.localNodeReplayMembership},
 		{Method: "POST", Pattern: "/api/v1/runs/{run}/local-host/nodes/{job}/authentication", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.localHostAuthentication},
 		{Method: "POST", Pattern: "/api/v1/runs/{run}/local-host/nodes/{job}/binding", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.localHostBinding},
 		{Method: "GET", Pattern: "/api/v1/runs/{run}/local-host/snapshot", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: s.resolveLocalHostSnapshot, Handle: s.localHostSnapshot},
@@ -49,52 +46,54 @@ func (s *Server) localNodeSnapshot(w http.ResponseWriter, r *http.Request, a cap
 	if err != nil {
 		return err
 	}
-	snapshot, err := tenant.ReadSnapshot(r.Context(), a.Target.RunID)
+	var held *store.AcceptedDocumentsIdentity
+	if !s.nodeSnapshotOmissionDisabled {
+		if values := r.Header.Values(localhostwire.AcceptedHeldHeader); len(values) == 1 {
+			if parsed, ok := localhostwire.ParseAcceptedIdentity(values[0]); ok {
+				held = &store.AcceptedDocumentsIdentity{
+					RunID:       parsed.RunID,
+					RequestHash: parsed.RequestHash,
+					SpecHash:    parsed.SpecHash,
+					PlanHash:    parsed.PlanHash,
+					Generation:  parsed.Generation,
+				}
+			}
+		}
+	}
+	ref := runspec.NodeRef{RunID: runspec.RunID(a.Target.RunID), NodeID: runspec.NodeID(a.Target.NodeID)}
+	startup, err := tenant.ReadNodeStartup(r.Context(), a.Principal.Authority, ref, held)
 	if err != nil {
 		return engineLookupError(err)
 	}
-	for _, node := range snapshot.Nodes {
-		if node.Ref.NodeID == runspec.NodeID(a.Target.NodeID) {
-			var job nodewire.JobSpec
-			if err := json.Unmarshal(node.Spec, &job); err != nil {
-				return err
-			}
-			sources := map[string]blob.RecordKey{}
-			var recovery *runstate.NodeRow
-			for _, source := range snapshot.Nodes {
-				if string(source.Ref.NodeID) == job.OnFailureOf {
-					recovery = &runstate.NodeRow{Ref: source.Ref, Status: source.Status, Outcome: source.Outcome, Generation: source.Generation}
-				}
-				if source.Ref == node.Ref || source.Status != runstate.StatusDone || source.ManifestRecord == nil || !slices.ContainsFunc(job.Consumes, func(edge nodewire.ArtifactInput) bool { return runspec.NodeID(edge.Producer) == source.Ref.NodeID }) {
-					continue
-				}
-				sources[string(source.Ref.NodeID)] = *source.ManifestRecord
-			}
-			ancestors := generatorSources(snapshot.Expansions, string(node.Ref.NodeID))
-			snapshot.Nodes = slices.DeleteFunc(snapshot.Nodes, func(row runstate.NodeRow) bool { return row.Ref != node.Ref && !ancestors[string(row.Ref.NodeID)] })
-			writeJSON(w, http.StatusOK, localhostwire.LocalNodeSnapshot{RunSnapshot: snapshot.ExecutionSnapshot(), ArtifactSources: sources, RecoverySource: recovery})
-			return nil
+	if startup.Omitted != nil {
+		omitted := localhostwire.AcceptedIdentity{
+			RunID:       startup.Omitted.RunID,
+			RequestHash: startup.Omitted.RequestHash,
+			SpecHash:    startup.Omitted.SpecHash,
+			PlanHash:    startup.Omitted.PlanHash,
+			Generation:  startup.Omitted.Generation,
 		}
+		w.Header().Set(localhostwire.AcceptedOmittedHeader, omitted.Format())
 	}
-	return engineLookupError(store.ErrNotFound)
+	writeJSON(w, http.StatusOK, localhostwire.LocalNodeSnapshot{
+		RunSnapshot:     startup.Snapshot.ExecutionSnapshot(),
+		ArtifactSources: startup.ArtifactSources,
+		RecoverySource:  startup.RecoverySource,
+	})
+	return nil
 }
 
-func generatorSources(expansions []runstate.AcceptedExpansionRow, id string) map[string]bool {
-	parents := map[string]string{}
-	for _, expansion := range expansions {
-		var plan nodewire.PlanDoc
-		if json.Unmarshal(expansion.Body, &plan) != nil {
-			continue
-		}
-		for _, job := range plan.Jobs {
-			parents[job.ID] = string(expansion.Source.NodeID)
-		}
+func (s *Server) localNodeReplayMembership(w http.ResponseWriter, r *http.Request, a capability.Authorized) error {
+	tenant, err := s.tenantForTeam(r.Context(), store.Team(a.Target.Team))
+	if err != nil {
+		return err
 	}
-	sources := map[string]bool{}
-	for parent, ok := parents[id]; ok && !sources[parent]; parent, ok = parents[parent] {
-		sources[parent] = true
+	membership, err := tenant.ReadReplayMembership(r.Context(), a.Principal.Authority, runspec.NodeRef{RunID: runspec.RunID(a.Target.RunID), NodeID: runspec.NodeID(a.Target.NodeID)})
+	if err != nil {
+		return engineLookupError(err)
 	}
-	return sources
+	writeJSON(w, http.StatusOK, membership)
+	return nil
 }
 
 func (s *Server) resolveLocalHostSnapshot(ctx context.Context, principal capability.Principal, target capability.Target) (capability.Target, error) {

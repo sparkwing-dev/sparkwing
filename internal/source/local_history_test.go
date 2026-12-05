@@ -62,3 +62,44 @@ func TestCommittedCheckoutHistoryAndTagsHaveLocalRemoteParity(t *testing.T) {
 		})
 	}
 }
+
+func TestCommittedLocalCheckoutWithFullHistoryPreservesTheTrackedDefaultBranch(t *testing.T) {
+	owner, baseline := sourcetest.Repository(t)
+	const ref = "refs/remotes/origin/trunk"
+	sourcetest.Write(t, filepath.Join(owner, "default"), "default")
+	sourcetest.Git(t, owner, "add", "default")
+	sourcetest.Git(t, owner, "commit", "-qm", "default")
+	defaultTip := sourcetest.Git(t, owner, "rev-parse", "HEAD")
+	sourcetest.Git(t, owner, "update-ref", ref, defaultTip)
+	sourcetest.Git(t, owner, "switch", "--detach", baseline)
+	sourcetest.Write(t, filepath.Join(owner, "feature"), "feature")
+	sourcetest.Git(t, owner, "add", "feature")
+	sourcetest.Git(t, owner, "commit", "-qm", "feature")
+	tip := sourcetest.Git(t, owner, "rev-parse", "HEAD")
+
+	entry, err := source.PrepareCheckout(t.Context(), source.Spec{
+		RepoKey: "local:fixture", LocalCheckout: owner, SHA: tip, CommittedCheckout: true,
+		Checkout: runspec.CheckoutPolicy{Policy: nodewire.SourceSpec{FullHistory: new(true)}},
+	}, source.Options{
+		Workspace: t.TempDir(), GitAccess: source.GitAccessOwner,
+		Base: procenv.Base{Local: true, Captured: sourcetest.Environment(t)}, BuildEnvironment: sourcetest.BuildEnvironment,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := entry.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	checkout := entry.CheckoutDirectory()
+	if got := sourcetest.Git(t, checkout, "rev-parse", ref); got != defaultTip {
+		t.Fatalf("tracked default branch = %s, want %s", got, defaultTip)
+	}
+	if got := sourcetest.Git(t, checkout, "merge-base", "HEAD", "origin/trunk"); got != baseline {
+		t.Fatalf("merge base = %s, want %s", got, baseline)
+	}
+	if got := sourcetest.Git(t, checkout, "rev-parse", "HEAD"); got != tip {
+		t.Fatalf("selected commit = %s, want %s", got, tip)
+	}
+}

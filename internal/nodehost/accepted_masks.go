@@ -86,6 +86,16 @@ func (r *MaskRegistry) initializeAccepted(ctx context.Context, state EvaluationS
 	if err != nil {
 		return err
 	}
+	return r.initializeAcceptedSnapshot(snapshot, accepted)
+}
+
+func (r *MaskRegistry) initializeAcceptedSnapshot(snapshot store.RunSnapshot, accepted AcceptedRun) error {
+	if r == nil {
+		return nil
+	}
+	if err := r.initializeSeal(accepted); err != nil {
+		return err
+	}
 	persisted, err := ownerAccepted(snapshot.Run)
 	if err != nil {
 		return err

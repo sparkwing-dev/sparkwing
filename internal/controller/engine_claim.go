@@ -245,7 +245,12 @@ func (s *EngineController) claimedUnit(ctx context.Context, claim store.UnitClai
 	if err != nil {
 		return controllerwire.ClaimedUnit{}, err
 	}
-	run, err := tenant.ReadClaimRunDocuments(ctx, claim.RunID)
+	var run store.ClaimRunDocuments
+	if claim.Kind == capability.UnitNode && principal.Capability.Delivery == capability.DeliveryDirect {
+		run, err = tenant.ReadClaimRunDocumentsForAward(ctx, claim.RunID, claim.Award.CapabilityPrefix)
+	} else {
+		run, err = tenant.ReadClaimRunDocuments(ctx, claim.RunID)
+	}
 	if err != nil {
 		return controllerwire.ClaimedUnit{}, err
 	}

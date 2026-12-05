@@ -47,6 +47,13 @@ func (s logHostStore) refreshSnapshot(ctx context.Context, run string, snapshot 
 	return refreshOwnerSnapshot(ctx, s.NativeHostStore, run, snapshot)
 }
 
+func (s logHostStore) ReadReplayMembership(ctx context.Context) (runstate.ReplayMembership, bool, error) {
+	if reader, ok := s.NativeHostStore.(replayMembershipReader); ok {
+		return reader.ReadReplayMembership(ctx)
+	}
+	return runstate.ReplayMembership{}, false, nil
+}
+
 func (s logHostStore) AcceptPlan(ctx context.Context, request store.PlanAcceptance) (store.AcceptedPlan, error) {
 	if s.unit == capability.UnitPlan {
 		s.logs.finish(context.WithoutCancel(ctx), "")

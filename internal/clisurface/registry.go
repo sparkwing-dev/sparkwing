@@ -441,6 +441,7 @@ func Registry() []Command {
 			{Name: "pause-after", Argument: "JOB", Repeatable: true, CommaList: true},
 			{Name: "pause-on-failure"},
 			{Name: "ref", Argument: "REF", Conflicts: []string{"pipeline-ref"}},
+			{Name: "commit", Argument: "SHA", Requires: []string{"ref"}},
 			{Name: "pipeline-ref", Argument: "REF", Conflicts: []string{"ref"}},
 			{Name: "detach", Conflicts: []string{"workers"}, Meaning: "Submit work to the selected controller and return before it finishes."},
 			{Name: "workers", Argument: "N", Minimum: 1, HasMinimum: true, Conflicts: []string{"detach"}, Meaning: "Positive foreground worker count; refused for detached runs."},
@@ -866,6 +867,10 @@ func Registry() []Command {
 			{Name: "home", Argument: "PATH", Required: true, Meaning: "State home of the controller supervising this process."},
 			{Name: "instance", Argument: "ID", Required: true, Meaning: "Process identity selected by the supervising controller."},
 		}},
+		{Path: "sparkwing wingd activate", Hidden: true, Flags: []Flag{
+			{Name: "home", Argument: "PATH", Required: true, Meaning: "Stopped local controller home to activate."},
+			{Name: "restore", Argument: "PATH", Required: true, Meaning: "Staged restore executable to authorize with the executing controller."},
+		}},
 		{Path: "sparkwing wingd run", Hidden: true, Flags: []Flag{
 			{Name: "home", Argument: "PATH", Meaning: "Explicit state home for foreground controller ownership."},
 			{Name: "version", Argument: "VERSION"},
@@ -911,6 +916,7 @@ func Registry() []Command {
 			{Name: "max-bucket-objects", Argument: "N", Meaning: "Objects across the whole object store at or above which the controller freezes object writes; 0 leaves the count unlimited."},
 			{Name: "max-runs-per-principal-hour", Argument: "N", Meaning: "Cap on the runs one principal may create in a rolling hour."},
 			{Name: "metrics-addr", Argument: "VALUE", Meaning: "Bind address for the Prometheus /metrics endpoint."},
+			{Name: "node-snapshot-omission", Meaning: "Omit accepted spec and plan documents from node snapshot reads when the host's held seals match the stored acceptance; pass --node-snapshot-omission=false to always send full documents."},
 			{Name: "oauth-redirect-uris", Argument: "VALUE", Meaning: "Comma-separated dashboard callback URLs a sign-in may return to, such as https://app.example.com/auth/google/callback."},
 			{Name: "object-store-budget", Argument: "VALUE", Meaning: "Per-process object-store request budgets, as comma-separated class:window=count entries such as put:minute=600,get:day=0, where class is put, get, list or delete, window is minute or day, and 0 leaves that window unlimited."},
 			{Name: "oidc-token-ttl", Argument: "DURATION", Meaning: "Lifetime of an OIDC ID token, from 1m to 1h."},

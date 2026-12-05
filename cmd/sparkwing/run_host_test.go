@@ -1291,3 +1291,38 @@ func testLocalRunSecondInterruptStopsObservationAfterDurableCancel(t *testing.T)
 		t.Fatalf("interrupt waited %s after cancellation", elapsed)
 	}
 }
+
+type localOutcomePoller struct {
+	controllerwire.Controller
+	cancelAt time.Time
+	calls    int
+}
+
+func (p *localOutcomePoller) ReadRun(_ context.Context, run string) (controllerwire.RunDetail, error) {
+	p.calls++
+	status := "running"
+	if !time.Now().Before(p.cancelAt) {
+		status = "cancelled"
+	}
+	return controllerwire.RunDetail{ID: run, Status: status}, nil
+}
+
+func (p *localOutcomePoller) WaitRunOutcome(ctx context.Context, run, version string, wait time.Duration) (controllerwire.RunDetail, string, error) {
+	if version != "" {
+		if err := waitStatusPoll(ctx, min(wait, time.Until(p.cancelAt))); err != nil {
+			return controllerwire.RunDetail{}, "", err
+		}
+	}
+	detail, err := p.ReadRun(ctx, run)
+	return detail, detail.Status, err
+}
+
+func TestLocalOutcomeWaitUsesAtMostThirteenReadsPerIdleMinute(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		poller := &localOutcomePoller{cancelAt: time.Now().Add(time.Minute)}
+		result, err := waitLocalRun(t.Context(), poller, "run-id")
+		if err != nil || result.Outcome != "cancelled" || poller.calls > 13 || time.Now().After(poller.cancelAt) {
+			t.Fatalf("outcome = %+v, reads = %d, err = %v", result, poller.calls, err)
+		}
+	})
+}

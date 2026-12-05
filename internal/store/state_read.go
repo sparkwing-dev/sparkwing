@@ -105,11 +105,14 @@ func readRunProjectionTx(ctx context.Context, tx *storeTx, team Team, id, heldSp
 	return v, nil
 }
 
-func readClaimRunDocumentsTx(ctx context.Context, tx *storeTx, team Team, id string) (ClaimRunDocuments, error) {
+func readClaimRunDocumentsTx(ctx context.Context, tx *storeTx, team Team, id, awardPrefix string) (ClaimRunDocuments, error) {
 	var docs ClaimRunDocuments
 	var request, spec, plan []byte
-	err := tx.QueryRowContext(ctx, `SELECT request_json,spec_json,plan_json,plan_hash FROM runs WHERE team=? AND id=?`, team, id).
-		Scan(&request, &spec, &plan, &docs.PlanHash)
+	var requestHash, specHash string
+	var sealedAt, cancel, finish sql.NullInt64
+	var acceptedGen int64
+	err := tx.QueryRowContext(ctx, `SELECT request_json,spec_json,plan_json,plan_hash,request_hash,spec_hash,sealed_at,plan_accepted_generation,cancel_requested_at,finished_at FROM runs WHERE team=? AND id=?`, team, id).
+		Scan(&request, &spec, &plan, &docs.PlanHash, &requestHash, &specHash, &sealedAt, &acceptedGen, &cancel, &finish)
 	if errors.Is(err, sql.ErrNoRows) {
 		return docs, notFound("run", id)
 	}
@@ -128,7 +131,30 @@ func readClaimRunDocumentsTx(ctx context.Context, tx *storeTx, team Team, id str
 		}
 	}
 	docs.Plan, err = decodeArgumentBody(tx.store, team, id, planArgumentsScope, plan)
-	return docs, err
+	if err != nil {
+		return docs, err
+	}
+	if awardPrefix == "" || !sealedAt.Valid || acceptedGen <= 0 || cancel.Valid || finish.Valid || docs.Spec == nil {
+		return docs, nil
+	}
+	record, err := tx.operator.loadCapabilityRecordTx(ctx, tx, awardPrefix)
+	if err != nil {
+		return docs, err
+	}
+	if o := record.StartupOmission; o != nil &&
+		o.Team == team &&
+		o.RunID == id &&
+		o.Identity.RunID == id &&
+		o.Identity.RequestHash == requestHash &&
+		o.Identity.SpecHash == specHash &&
+		o.Identity.PlanHash == docs.PlanHash &&
+		o.Identity.Generation == acceptedGen &&
+		string(docs.Request.Hash) == requestHash &&
+		string(docs.Spec.Hash) == specHash &&
+		string(docs.Spec.PlanHash) == docs.PlanHash {
+		docs.AcceptedGeneration = o.Identity.Generation
+	}
+	return docs, nil
 }
 
 func runClaimWait(run RunRow) runspec.Setting[time.Duration] {

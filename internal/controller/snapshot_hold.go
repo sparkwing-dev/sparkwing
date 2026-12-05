@@ -25,6 +25,7 @@ const (
 	// is answered at once and paces its own next read, as it did before reads were held.
 	maxHeldSnapshotsPerTeam = 256
 	maxHeldSnapshots        = 4096
+	maxHeldLogsPerCaller    = 8
 	// perf: commits come in bursts while a run dispatches, and each full read holds the store's
 	// connection, so a held read reads again no more often than an owner first polled before
 	// reads were held, and probes for another run's commit no more often than it polled after.
@@ -48,29 +49,42 @@ type snapshotHolds struct {
 	capacity    int
 	held        int
 	teams       map[store.Team]int
+	callers     map[string]int
 	stop        chan struct{}
 	stopped     bool
 	observeRead func(waiting bool)
 }
 
 func newSnapshotHolds(perTeam, capacity int) *snapshotHolds {
-	return &snapshotHolds{perTeam: perTeam, capacity: capacity, teams: map[store.Team]int{}, stop: make(chan struct{})}
+	return &snapshotHolds{perTeam: perTeam, capacity: capacity, teams: map[store.Team]int{}, callers: map[string]int{}, stop: make(chan struct{})}
 }
 
 func (h *snapshotHolds) admit(team store.Team) (<-chan struct{}, func(), bool) {
+	return h.admitCaller(team, "")
+}
+
+func (h *snapshotHolds) admitCaller(team store.Team, caller string) (<-chan struct{}, func(), bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.stopped || h.held >= h.capacity || h.teams[team] >= h.perTeam {
+	if h.stopped || h.held >= h.capacity || h.teams[team] >= h.perTeam || caller != "" && h.callers[caller] >= maxHeldLogsPerCaller {
 		return nil, nil, false
 	}
 	h.held++
 	h.teams[team]++
+	if caller != "" {
+		h.callers[caller]++
+	}
 	var once sync.Once
 	return h.stop, func() {
 		once.Do(func() {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			h.held--
+			if caller != "" {
+				if h.callers[caller]--; h.callers[caller] == 0 {
+					delete(h.callers, caller)
+				}
+			}
 			if h.teams[team]--; h.teams[team] == 0 {
 				delete(h.teams, team)
 			}

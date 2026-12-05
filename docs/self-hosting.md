@@ -723,9 +723,11 @@ Native backend and deployment wiring remains an integration requirement. See
 
 ## Bound storage growth
 
-Run retention is disabled by default on a self-hosted controller. A multi-team
-controller defaults to 90 days. An explicit operator value, including zero,
-survives restarts. Node metrics have their own retention window.
+A single-team controller (deployment kind `local`) keeps every run until an
+operator sets `run_retention_days`. A multi-team controller (deployment kinds
+`team` and `cloud`) writes a 90-day `run_retention_days` when it starts and
+finds the setting unset. An explicit operator value, including zero, survives
+restarts. Node metrics have their own retention window.
 
 Read the deployment policy with `GET /api/v1/operator/object-store` and write it with
 `PUT /api/v1/operator/object-store/settings` (grant `operator.object_store`):

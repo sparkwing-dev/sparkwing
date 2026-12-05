@@ -32,6 +32,9 @@ func engineReconciledClaim(c capability.Capability, result runstate.ReconciledNo
 	}
 	if run.Spec != nil {
 		accepted := controllerwire.PlanAccepted{Spec: *run.Spec, Plan: run.Plan, PlanHash: runspec.Hash(run.PlanHash)}
+		if c.Delivery == capability.DeliveryDirect && c.Unit == capability.UnitNode {
+			accepted.AcceptedGeneration = run.AcceptedGeneration
+		}
 		claim.Accepted = &accepted
 		claim.Engine = &run.Spec.Resolved.Engine
 	}

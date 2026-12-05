@@ -11,6 +11,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
+
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 )
 
@@ -24,8 +27,9 @@ type StatementCount struct {
 
 // StatementCounter counts the statements and transactions a store sends to SQLite.
 type StatementCounter struct {
-	mu    sync.Mutex
-	count StatementCount
+	mu      sync.Mutex
+	count   StatementCount
+	queries []string
 }
 
 // Take returns the count since the last Take and starts a new one.
@@ -34,12 +38,25 @@ func (c *StatementCounter) Take() StatementCount {
 	defer c.mu.Unlock()
 	out := c.count
 	c.count = StatementCount{}
+	c.queries = nil
 	return out
+}
+
+// TakeQueries returns the statement counts and exact SQL strings sent since the last Take/TakeQueries.
+func (c *StatementCounter) TakeQueries() (StatementCount, []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := c.count
+	queries := slices.Clone(c.queries)
+	c.count = StatementCount{}
+	c.queries = nil
+	return out, queries
 }
 
 func (c *StatementCounter) statement(query string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.queries = append(c.queries, query)
 	c.count.Statements++
 	if strings.HasPrefix(query, "SELECT "+controllerRunScheduling+" FROM runs") {
 		c.count.ControllerSchedulingReads++
@@ -101,6 +118,49 @@ func (s *Store) TestOnlyCountStatements(t *testing.T) *StatementCounter {
 	counter.Take()
 	return counter
 }
+
+// TestOnlyCountQueries counts the statements a store sends from now on, through the SQLite driver or through
+// pgx's query tracer on PostgreSQL, so a statement budget can be checked on both dialects.
+func (s *Store) TestOnlyCountQueries(t *testing.T) *StatementCounter {
+	t.Helper()
+	if s.dialect == DialectSQLite {
+		return s.TestOnlyCountStatements(t)
+	}
+	conn, err := s.db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config *pgx.ConnConfig
+	err = conn.Raw(func(driverConn any) error {
+		config = driverConn.(*stdlib.Conn).Conn().Config().Copy()
+		return nil
+	})
+	if err := errors.Join(err, conn.Close()); err != nil {
+		t.Fatal(err)
+	}
+	counter := &StatementCounter{}
+	config.Tracer = postgresStatementTracer{counter: counter}
+	db := stdlib.OpenDB(*config)
+	previous := s.db
+	s.db = db
+	t.Cleanup(func() {
+		s.db = previous
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	counter.Take()
+	return counter
+}
+
+type postgresStatementTracer struct{ counter *StatementCounter }
+
+func (p postgresStatementTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	p.counter.statement(data.SQL)
+	return ctx
+}
+
+func (postgresStatementTracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
 type countingConnector struct {
 	dsn     string

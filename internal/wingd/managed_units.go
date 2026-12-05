@@ -235,7 +235,12 @@ func (m *nativeUnits) Refresh(ctx context.Context, executable, version string) e
 		return err
 	}
 	loaded := false
+	controllerExecutable := executable
 	if exists {
+		controllerExecutable, err = PrepareControllerExecutable(m.host.SparkwingHome, executable)
+		if err != nil {
+			return err
+		}
 		loaded, err = m.loaded(ctx)
 		if err != nil {
 			return err
@@ -249,7 +254,7 @@ func (m *nativeUnits) Refresh(ctx context.Context, executable, version string) e
 	if !exists {
 		return nil
 	}
-	body, err = unitfile.RewriteCommand(m.host.GOOS, body, append([]string{executable}, unit.Arguments...), version)
+	body, err = unitfile.RewriteCommand(m.host.GOOS, body, append([]string{controllerExecutable}, unit.Arguments...), version)
 	if err == nil {
 		body, err = unitfile.RewriteWorkingDirectory(m.host.GOOS, body, m.host.SparkwingHome)
 	}

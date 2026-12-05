@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"os/signal"
@@ -15,6 +16,21 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
+
+func runWingdActivate(inv clisurface.Invocation) error {
+	if inv.Help() {
+		return writeCommandHelp(surfaceHelp(inv.Command), os.Stdout, inv.Output(false))
+	}
+	home, restore := inv.Value("home"), inv.Value("restore")
+	if !filepath.IsAbs(home) || !filepath.IsAbs(restore) {
+		return &clisurface.UsageError{Path: inv.Command.Path, Message: "--home and --restore must be absolute paths"}
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return wingd.ActivateManagedBuilds(home, executable, restore)
+}
 
 func runWingdRun(inv clisurface.Invocation) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -81,8 +97,8 @@ func foregroundOptions(inv clisurface.Invocation, options wingd.LocalStartOption
 			return options, err
 		}
 	}
-	if inv.Has("version") {
-		options.Version = inv.Value("version")
+	if inv.Has("version") && inv.Value("version") != options.Version {
+		return options, &clisurface.UsageError{Path: inv.Command.Path, Message: fmt.Sprintf("--version %q does not match the executing build %q", inv.Value("version"), options.Version)}
 	}
 	options.Standalone = options.Standalone || inv.Has("standalone-reason")
 	return options, nil

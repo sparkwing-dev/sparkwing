@@ -55,6 +55,7 @@ UNION SELECT key FROM concurrency_waiters WHERE team = ? AND run_id = ? AND (? =
 
 // safety: callers hold the renewed owner or node fence; an elapsed capacity lease is never revived.
 func renewCapacityTx(ctx context.Context, tx *storeTx, team Team, runID, nodeID string, expires time.Time) error {
+	pass := quiescencePassFrom(ctx)
 	if err := lockBoundCapacityTx(ctx, tx, team, runID, nodeID, true); err != nil {
 		return err
 	}
@@ -93,11 +94,15 @@ AND (node_id='' OR EXISTS (SELECT 1 FROM nodes n WHERE n.team=leased.team AND n.
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			return err
 		}
+		if len(renewals) != 0 {
+			pass.retryNextTick()
+		}
 		for _, r := range renewals {
 			bound, err := capacityLeaseCeilingTx(ctx, tx, team, runID, r.nodeID, max(r.expires, expires.UnixNano()))
 			if err != nil {
 				return err
 			}
+			pass.lease(time.Unix(0, bound))
 			if _, err := tx.execContext(ctx, `UPDATE `+table+` SET lease_expires_at=? WHERE team=? AND key=? AND run_id=? AND node_id=? AND holder_id=?`, bound, team, r.key, runID, r.nodeID, r.holderID); err != nil {
 				return err
 			}
@@ -127,6 +132,7 @@ AND (node_id='' OR EXISTS (SELECT 1 FROM nodes n WHERE n.team=leased.team AND n.
 		if err != nil {
 			return err
 		}
+		pass.lease(time.Unix(0, bound))
 		if _, err = tx.execContext(ctx, `UPDATE admission_work SET lease_expires_at=? WHERE team=? AND run_id=? AND node_id=?`, bound, team, runID, p.node); err != nil {
 			return err
 		}

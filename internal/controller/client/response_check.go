@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 
@@ -67,9 +68,11 @@ type responsePlan struct {
 	shape responseShape
 	// safety: reflect.Invalid accepts null; any other kind refuses it by name.
 	nullKind reflect.Kind
-	elem     *responsePlan
-	fields   []responseField
-	byName   map[string]responseName
+	// safety: closed rejects any unknown JSON member instead of skipping it.
+	closed bool
+	elem   *responsePlan
+	fields []responseField
+	byName map[string]responseName
 	// perf: folded indexes ASCII names by lowercase; nil sends every key through EqualFold.
 	folded map[string][]int
 }
@@ -89,6 +92,7 @@ type responsePlanKey struct {
 	typ reflect.Type
 	// safety: a top-level reply's fields are judged even when its type decodes itself.
 	object bool
+	closed bool
 }
 
 var (
@@ -143,17 +147,18 @@ func buildResponsePlan(key responsePlanKey, building map[responsePlanKey]*respon
 	switch typ.Kind() {
 	case reflect.Pointer:
 		plan.shape = shapePointer
-		plan.elem = buildResponsePlan(responsePlanKey{typ: typ.Elem()}, building)
+		plan.elem = buildResponsePlan(responsePlanKey{typ: typ.Elem(), closed: key.closed}, building)
 	case reflect.Struct:
+		plan.closed = key.closed || typ == reflect.TypeFor[controllerwire.LauncherActivatedWorkV1]()
 		plan.setFields(typ, building)
 	case reflect.Map:
 		plan.shape = shapeMap
-		plan.elem = buildResponsePlan(responsePlanKey{typ: typ.Elem()}, building)
+		plan.elem = buildResponsePlan(responsePlanKey{typ: typ.Elem(), closed: key.closed}, building)
 	case reflect.Slice, reflect.Array:
 		// safety: byte slices use encoding/json's base64 string representation.
 		if typ.Elem().Kind() != reflect.Uint8 {
 			plan.shape = shapeArray
-			plan.elem = buildResponsePlan(responsePlanKey{typ: typ.Elem()}, building)
+			plan.elem = buildResponsePlan(responsePlanKey{typ: typ.Elem(), closed: key.closed}, building)
 		}
 	}
 	return plan
@@ -200,10 +205,16 @@ func (p *responsePlan) appendFields(typ reflect.Type, building map[responsePlanK
 		if name == "" {
 			name = f.Name
 		}
+		fieldPlan := buildResponsePlan(responsePlanKey{typ: f.Type, closed: p.closed}, building)
+		if typ == reflect.TypeFor[controllerwire.LauncherSyncResponse]() && name == "activated_v1" {
+			copied := *fieldPlan
+			copied.nullKind = reflect.Slice
+			fieldPlan = &copied
+		}
 		p.fields = append(p.fields, responseField{
 			name:     name,
 			optional: strings.Contains(options, "omitempty") || strings.Contains(options, "omitzero") || typ == reflect.TypeFor[runspec.Display]() && name == "proof_eligible",
-			plan:     buildResponsePlan(responsePlanKey{typ: f.Type}, building),
+			plan:     fieldPlan,
 		})
 	}
 }
@@ -292,6 +303,7 @@ func (s *responseScanner) object(p *responsePlan) (duplicate bool, err error) {
 	s.marks = append(s.marks, make([]uint8, len(p.fields))...)
 	seen := responseKeySet{base: len(s.keys)}
 	failedField, failed := len(p.fields), error(nil)
+	var unexpected error
 	for first := true; ; first = false {
 		key, more, err := s.member(first, true)
 		if err != nil {
@@ -320,6 +332,9 @@ func (s *responseScanner) object(p *responsePlan) (duplicate bool, err error) {
 		case !known:
 			s.skipSpace()
 			err = s.skip()
+			if p.closed && !errors.Is(err, errMalformedResponse) && unexpected == nil {
+				unexpected = &apierr.Error{Code: apierr.ProtocolError, Message: fmt.Sprintf("controller response contains unexpected field %q", string(key))}
+			}
 		case len(name.fields) == 1:
 			i := name.fields[0]
 			if err = s.value(p.fields[i].plan); err != nil && !errors.Is(err, errMalformedResponse) && i < failedField {
@@ -346,6 +361,9 @@ func (s *responseScanner) object(p *responsePlan) (duplicate bool, err error) {
 	s.depth--
 	if !duplicate {
 		err = p.fieldError(s.marks[marks:], failedField, failed)
+		if err == nil {
+			err = unexpected
+		}
 	}
 	s.marks, s.keys = s.marks[:marks], s.keys[:seen.base]
 	return duplicate, err

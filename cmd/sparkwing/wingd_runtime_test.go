@@ -3,8 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -32,9 +36,9 @@ func TestWingdRunForwardsForegroundOwnership(t *testing.T) {
 	failure := errors.New("runtime stopped")
 	key := struct{}{}
 	ctx := context.WithValue(t.Context(), key, "caller")
-	err := runWingdRunCommandArgs(ctx, []string{"--home", home, "--version", "2.1.0", "-o", "json"}, &bytes.Buffer{}, defaults,
+	err := runWingdRunCommandArgs(ctx, []string{"--home", home, "--version", "2.0.0", "-o", "json"}, &bytes.Buffer{}, defaults,
 		func(_ context.Context, resolved wingd.LocalStartOptions) (wingd.LocalRuntime, error) {
-			if resolved.Home != home || resolved.Version != "2.1.0" {
+			if resolved.Home != home || resolved.Version != defaults.Version {
 				t.Fatalf("resolver received stale start options: %+v", resolved)
 			}
 			return foregroundRuntimeFake{run: func(runCtx context.Context, options wingd.LocalStartOptions) error {
@@ -46,9 +50,23 @@ func TestWingdRunForwardsForegroundOwnership(t *testing.T) {
 			}}, nil
 		})
 	want := defaults
-	want.Home, want.Version = home, "2.1.0"
+	want.Home = home
 	if !errors.Is(err, failure) || !reflect.DeepEqual(got, want) {
 		t.Fatalf("options = %+v, err = %v", got, err)
+	}
+}
+
+func TestWingdRunRejectsVersionDifferentFromTheExecutingBuild(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "controller")
+	build := wingd.LocalStartOptions{Version: "v2.0.0"}
+	resolved := false
+	err := runWingdRunCommandArgs(t.Context(), []string{"--home", home, "--version", "v2.1.0"}, &bytes.Buffer{}, build,
+		func(context.Context, wingd.LocalStartOptions) (wingd.LocalRuntime, error) {
+			resolved = true
+			return nil, errors.New("controller construction was reached")
+		})
+	if resolved || err == nil || !strings.Contains(err.Error(), build.Version) || !strings.Contains(err.Error(), "v2.1.0") {
+		t.Fatalf("controller resolution = %t, error = %v, want refusal naming both versions before opening the home", resolved, err)
 	}
 }
 
@@ -192,7 +210,7 @@ func TestWingdRunResolvesHomeWithoutChangingEnvironment(t *testing.T) {
 
 func TestWingdRunRequiresControllerBeforeOpeningHome(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "controller")
-	err := runWingdRunCommandArgs(t.Context(), []string{"--home", home, "--version", "test"}, &bytes.Buffer{}, wingd.LocalStartOptions{}, func(context.Context, wingd.LocalStartOptions) (wingd.LocalRuntime, error) {
+	err := runWingdRunCommandArgs(t.Context(), []string{"--home", home}, &bytes.Buffer{}, wingd.LocalStartOptions{}, func(context.Context, wingd.LocalStartOptions) (wingd.LocalRuntime, error) {
 		return nil, nil
 	})
 	var structured *apierr.Error
@@ -223,7 +241,7 @@ func TestWingdRunOpensControllerUnderElection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = runWingdRunCommandArgs(t.Context(), []string{"--home", home, "--version", "test"}, &bytes.Buffer{}, wingd.LocalStartOptions{}, func(context.Context, wingd.LocalStartOptions) (wingd.LocalRuntime, error) {
+	err = runWingdRunCommandArgs(t.Context(), []string{"--home", home}, &bytes.Buffer{}, wingd.LocalStartOptions{Version: "test"}, func(context.Context, wingd.LocalStartOptions) (wingd.LocalRuntime, error) {
 		return runtime, nil
 	})
 	if !called || !errors.Is(err, want) {
@@ -239,5 +257,56 @@ func TestWingdRunOpensControllerUnderElection(t *testing.T) {
 	}
 	if _, err := os.Stat(sock); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("admission socket opened after factory failure: %v", err)
+	}
+}
+
+func TestWingdActivatePublishesBothBuildsForExplicitHome(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(root, "home")
+	controller, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	restore, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := func(path string) string {
+		t.Helper()
+		file, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hash := sha256.New()
+		_, err = io.Copy(hash, file)
+		if err := errors.Join(err, file.Close()); err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("%x", hash.Sum(nil))
+	}
+	if err := runSparkwing([]string{"wingd", "activate", "--home", home, "--restore", restore}); err != nil {
+		t.Fatal(err)
+	}
+	record, err := os.ReadFile(filepath.Join(root, ".home.sparkwing-owner.sha256"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	controllerDigest, restoreDigest := digest(controller), digest(restore)
+	want := fmt.Sprintf("controller %s\nrestore %s\n", controllerDigest, restoreDigest)
+	if string(record) != want {
+		t.Fatalf("activation record = %q, want %q", record, want)
+	}
+	builds := filepath.Join(root, ".home.sparkwing-owner.builds")
+	for _, want := range []string{controllerDigest, restoreDigest} {
+		name := want
+		if filepath.Ext(controller) == ".exe" {
+			name += ".exe"
+		}
+		if got := digest(filepath.Join(builds, name)); got != want {
+			t.Fatalf("retained executable %s has digest %s", name, got)
+		}
 	}
 }

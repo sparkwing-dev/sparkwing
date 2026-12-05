@@ -102,6 +102,19 @@ func TestEngineClientRoutes(t *testing.T) {
 	}
 }
 
+func TestEngineClientRunOutcomeAcceptsFullRunDetail(t *testing.T) {
+	c := testEngine(t, func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodGet || r.URL.RequestURI() != "/api/v1/runs/r1?projection=outcome" {
+			t.Fatalf("request = %s %s", r.Method, r.URL.RequestURI())
+		}
+		return engineResponse(http.StatusOK, `{"id":"r1","status":"cancelled","number":42,"jobs":[]}`), nil
+	})
+	detail, version, err := c.WaitRunOutcome(t.Context(), "r1", "", 0)
+	if err != nil || version != "" || detail.ID != "r1" || detail.Status != "cancelled" {
+		t.Fatalf("legacy run detail = %+v, %v", detail, err)
+	}
+}
+
 func TestEngineClientErrorsAndRetry(t *testing.T) {
 	for _, code := range []apierr.Code{hosterr.LockHeld, hosterr.IllegalTransition, hosterr.Forbidden, hosterr.Unauthenticated, "future_code", hosterr.Unavailable} {
 		t.Run(string(code), func(t *testing.T) {

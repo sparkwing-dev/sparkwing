@@ -456,6 +456,8 @@ func runSparkwing(args []string) (result error) {
 		return runScheduleTick(inv)
 	case "sparkwing wingd runner":
 		return runLocalRunnerCommand(inv)
+	case "sparkwing wingd activate":
+		return runWingdActivate(inv)
 	case "sparkwing wingd run":
 		return runWingdRun(inv)
 	case "sparkwing daemon status", "sparkwing daemon start":

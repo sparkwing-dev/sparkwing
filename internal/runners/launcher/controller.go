@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	runners "github.com/sparkwing-dev/sparkwing/internal/runners/award"
@@ -148,7 +149,7 @@ func (c *ControllerControl) Sync(ctx context.Context, observations []CloudJobObs
 		return nil, err
 	}
 	request := controllerwire.LauncherSyncRequest{}
-	byJob, byAward := make(map[string]int), make(map[capability.LeaseRef]int)
+	byJob, byAward, activated := make(map[string]int), make(map[capability.LeaseRef]int), make(map[capability.LeaseRef]bool)
 	for i, observation := range observations {
 		if observation.Binding.UnitID == "" || observation.JobName != jobName(observation.Binding) {
 			return nil, errors.New("Cloud observation is missing its persisted unit, Job or node identity")
@@ -179,6 +180,7 @@ func (c *ControllerControl) Sync(ctx context.Context, observations []CloudJobObs
 				if r.Award != observed.Award || r.NodeUID != observation.NodeUID || r.JobName != observation.JobName || r.Team != observation.Binding.Team || r.NodeName == "" || r.ReservationID == "" || observation.ReservationID != "" || observation.Rejected {
 					return nil, errors.New("activation does not match the execution reservation")
 				}
+				activated[r.Award] = true
 				request.Activations = append(request.Activations, capability.LauncherActivation{Award: r.Award, NodeUID: r.NodeUID, ReservationID: r.ReservationID, Capacity: &capability.CloudCapacityGrant{RequestedClass: "sparkwing-" + r.RequestedClass + "cpu", GrantedClass: "sparkwing-" + r.GrantedClass + "cpu", WaitedForFreshNode: r.WaitedForFreshNode}})
 			}
 		}
@@ -189,53 +191,104 @@ func (c *ControllerControl) Sync(ctx context.Context, observations []CloudJobObs
 	if len(observations) == 0 {
 		return nil, nil
 	}
+	if len(request.Activations) > 0 {
+		request.CompactActivations = true
+	}
 	response, err := c.client.SyncLauncher(ctx, request)
-	var refused *apierr.Error
-	if errors.As(err, &refused) && refused.Code == apierr.BadRequest && withoutCeilings(request.Capacity) {
-		// safety: a controller older than the ceiling field rejects the whole sync before any write,
-		// so the field-free form still settles the failure and refunds its hold.
+	if ceilingFieldRejected(err, request.Observed) && withoutCeilings(request.Capacity) {
 		response, err = c.client.SyncLauncher(ctx, request)
 	}
 	if err != nil {
 		return nil, err
 	}
-	if len(response.Deferred)+len(response.Awards)+len(response.Retired) != len(observations) {
-		return nil, errors.New("controller sync omitted or added Cloud Job decisions")
+	if (!request.CompactActivations || len(activated) == 0) && response.ActivatedV1 != nil {
+		return nil, &apierr.Error{Code: apierr.ProtocolError, Message: "controller sync returned unsolicited compact activations"}
+	}
+	if len(response.Deferred)+len(response.ActivatedV1)+len(response.Awards)+len(response.Retired) != len(observations) {
+		return nil, &apierr.Error{Code: apierr.ProtocolError, Message: "controller sync omitted or added Cloud Job decisions"}
 	}
 	states := make([]CloudJobState, len(observations))
+	for _, compact := range response.ActivatedV1 {
+		if err := compact.Validate(); err != nil {
+			return nil, &apierr.Error{Code: apierr.ProtocolError, Message: err.Error()}
+		}
+		if !activated[compact.Award] {
+			return nil, &apierr.Error{Code: apierr.ProtocolError, Message: "controller sync returned compact activation for unactivated award"}
+		}
+		binding := cloudActivatedBinding(compact)
+		fence := binding.LeaseRef()
+		i, ok := byAward[fence]
+		if !ok || states[i].Binding.UnitID != "" || !sameBinding(binding, observations[i].Binding) {
+			return nil, errors.Join(&apierr.Error{Code: apierr.ProtocolError, Message: errAwardMismatch.Error()}, errAwardMismatch)
+		}
+		resources := compact.CloudResources
+		states[i] = CloudJobState{Binding: observations[i].Binding, Resources: &resources, LeaseExpiresAt: compact.LeaseExpiresAt}
+	}
 	for _, unit := range response.Awards {
 		if unit.Capability != "" {
-			return nil, errors.New("controller sync unexpectedly returned credential material")
+			return nil, &apierr.Error{Code: apierr.ProtocolError, Message: "controller sync unexpectedly returned credential material"}
 		}
 		binding, err := cloudBinding(unit, capability.DeliveryBootstrap)
 		if err != nil {
-			return nil, err
+			return nil, &apierr.Error{Code: apierr.ProtocolError, Message: err.Error()}
 		}
 		fence := binding.LeaseRef()
 		i, ok := byAward[fence]
 		if !ok || states[i].Binding.UnitID != "" || !sameBinding(binding, observations[i].Binding) {
-			return nil, errAwardMismatch
+			return nil, errors.Join(&apierr.Error{Code: apierr.ProtocolError, Message: errAwardMismatch.Error()}, errAwardMismatch)
 		}
 		states[i].Binding, states[i].Resources, states[i].LeaseExpiresAt = observations[i].Binding, unit.CloudResources, unit.LeaseExpiresAt
 	}
 	for _, fence := range response.Deferred {
 		i, ok := byAward[fence]
 		if !ok || states[i].Binding.UnitID != "" {
-			return nil, errAwardMismatch
+			return nil, errors.Join(&apierr.Error{Code: apierr.ProtocolError, Message: errAwardMismatch.Error()}, errAwardMismatch)
 		}
 		states[i] = CloudJobState{Binding: observations[i].Binding, Deferred: true}
 	}
 	for _, fence := range response.Retired {
 		i, ok := byAward[fence]
 		if !ok || states[i].Binding.UnitID != "" {
-			return nil, errors.New("controller sync returned unknown or contradictory award retirement")
+			return nil, &apierr.Error{Code: apierr.ProtocolError, Message: "controller sync returned unknown or contradictory award retirement"}
 		}
 		states[i] = CloudJobState{Binding: observations[i].Binding, Delete: true}
 	}
 	return states, nil
 }
 
+func cloudActivatedBinding(compact controllerwire.LauncherActivatedWorkV1) CloudJobBinding {
+	return CloudJobBinding{
+		Kind:                   CloudWork,
+		UnitID:                 compact.Award.ID,
+		Team:                   compact.Team,
+		RunID:                  runspec.RunID(compact.RunID),
+		NodeID:                 runspec.NodeID(compact.JobID),
+		Holder:                 compact.Award.Holder,
+		Generation:             runspec.ClaimGeneration(compact.Award.Generation),
+		Attempt:                runspec.AttemptOrdinal(compact.Attempt),
+		OwnerDeadline:          deadlineValue(compact.OwnerDeadline),
+		AttemptDeadline:        deadlineValue(compact.AttemptDeadline),
+		ParentCapabilityExpiry: deadlineValue(compact.ParentCapabilityExpiry),
+	}
+}
+
 var _ CloudControl = (*ControllerControl)(nil)
+
+func ceilingFieldRejected(err error, observed []capability.LauncherObservation) bool {
+	var refused *apierr.Error
+	if !errors.As(err, &refused) || refused.Code != apierr.BadRequest {
+		return false
+	}
+	if len(refused.Details) != 0 {
+		return refused.Details[hosterr.DetailUnknownField] == "ceiling"
+	}
+	// safety: older controllers reject unknown fields before reconciliation without naming the field.
+	// Their decoder also rejects startup timing, so a batch carrying it cannot identify a ceiling rejection.
+	return refused.Message == "invalid engine request: body has a field this endpoint does not accept" &&
+		!slices.ContainsFunc(observed, func(observation capability.LauncherObservation) bool {
+			return observation.Startup != nil
+		})
+}
 
 func withoutCeilings(capacity []controllerwire.LauncherCapacityObservation) bool {
 	stripped := false

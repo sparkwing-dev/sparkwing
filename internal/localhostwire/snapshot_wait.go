@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"hash"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
@@ -35,6 +37,82 @@ const RowsHeldHeader = "X-Sparkwing-Snapshot-Rows-Held"
 // RowsBaseHeader identifies the projection a delta updates. Its absence means
 // the body contains the entire node slice.
 const RowsBaseHeader = "X-Sparkwing-Snapshot-Rows-Base"
+
+// AcceptedHeldHeader carries the accepted request, spec and plan seals plus
+// acceptance generation that a node host already holds for its run. When they
+// match the stored identity of an eligible run, the controller omits Run.Spec
+// and Run.Plan and echoes the exact omitted identity in AcceptedOmittedHeader.
+const AcceptedHeldHeader = "X-Sparkwing-Accepted-Held"
+
+// AcceptedOmittedHeader names the accepted identity left out of a node snapshot
+// response because the node host named it in AcceptedHeldHeader. Its absence
+// means the response carries the full accepted documents.
+const AcceptedOmittedHeader = "X-Sparkwing-Accepted-Omitted"
+
+// AcceptedGenerationHeader carries the positive plan acceptance generation of a
+// verified, non-protected run on direct node claim and claim-exchange responses
+// so node hosts can seed AcceptedHeldHeader on subsequent node snapshot reads.
+const AcceptedGenerationHeader = "X-Sparkwing-Accepted-Generation"
+
+// AcceptedIdentity names the execution run, immutable seals and acceptance
+// generation stored when a run's plan was accepted.
+type AcceptedIdentity struct {
+	RunID       string
+	RequestHash string
+	SpecHash    string
+	PlanHash    string
+	Generation  int64
+}
+
+// Valid reports whether the execution run and all seals are well-formed
+// non-empty tokens and Generation is positive.
+func (id AcceptedIdentity) Valid() bool {
+	return id.Generation > 0 && validSealToken(id.RunID) && validSealToken(id.RequestHash) && validSealToken(id.SpecHash) && validSealToken(id.PlanHash)
+}
+
+// Format encodes a valid identity for AcceptedHeldHeader and
+// AcceptedOmittedHeader. Invalid identities format as the empty string.
+func (id AcceptedIdentity) Format() string {
+	if !id.Valid() {
+		return ""
+	}
+	return "v1;" + id.RunID + ";" + id.RequestHash + ";" + id.SpecHash + ";" + id.PlanHash + ";" + strconv.FormatInt(id.Generation, 10)
+}
+
+// ParseAcceptedIdentity parses a formatted accepted identity header value.
+func ParseAcceptedIdentity(raw string) (AcceptedIdentity, bool) {
+	parts := strings.Split(raw, ";")
+	if len(parts) != 6 || parts[0] != "v1" {
+		return AcceptedIdentity{}, false
+	}
+	gen, err := strconv.ParseInt(parts[5], 10, 64)
+	if err != nil || gen <= 0 || strconv.FormatInt(gen, 10) != parts[5] {
+		return AcceptedIdentity{}, false
+	}
+	id := AcceptedIdentity{
+		RunID:       parts[1],
+		RequestHash: parts[2],
+		SpecHash:    parts[3],
+		PlanHash:    parts[4],
+		Generation:  gen,
+	}
+	if !id.Valid() {
+		return AcceptedIdentity{}, false
+	}
+	return id, true
+}
+
+func validSealToken(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] <= 0x20 || s[i] >= 0x7f || s[i] == ';' {
+			return false
+		}
+	}
+	return true
+}
 
 // OwnerSnapshotDelta carries the current non-node fields, replacement node
 // rows, and the complete set of jobs eligible to run on this owner.
@@ -101,3 +179,9 @@ func versionField(h hash.Hash, value string) {
 func versionNumber(h hash.Hash, value int64) {
 	h.Write(binary.BigEndian.AppendUint64(nil, uint64(value)))
 }
+
+// LogWaitHeader opts into a bounded wait for a change to a cursor page. Its value is milliseconds.
+const LogWaitHeader = "X-Sparkwing-Log-Wait"
+
+// LogHeldHeader says a cursor request used the controller's wait.
+const LogHeldHeader = "X-Sparkwing-Log-Held"

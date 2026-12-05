@@ -91,7 +91,7 @@ func (s *Store) readPeerAuthentication(ctx context.Context, lookup capability.Cr
 				c.Grants = append(c.Grants, capability.Grant(scope))
 			}
 			// safety: the peer root bearer must never leave authentication.
-			issued, issueErr := persistIssuedCapabilityTx(ctx, tx, c, "")
+			issued, issueErr := persistIssuedCapabilityTx(ctx, tx, c, "", nil)
 			if issueErr != nil {
 				return capability.AuthenticationSnapshot{}, issueErr
 			}

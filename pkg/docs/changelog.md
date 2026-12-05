@@ -20,6 +20,154 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.85.3] - 2026-12-04
+
+### Added
+
+- **Run an exact local commit with a named ref.** Use `sparkwing run --ref REF --commit SHA` when automation needs to select an immutable Git commit and retain the ref for run history and branch concurrency.
+
+### Changed
+
+- **controller + runner:** Cloud launcher activation sync supports a compact response projection via `X-Sparkwing-Launcher-Sync-Format: activation-v1`
+  When a launcher opts in with a single `X-Sparkwing-Launcher-Sync-Format: activation-v1` header,
+  the controller returns matched live Cloud work-node activation decisions in `activated_v1`
+  without repeating full sealed specs and plans while keeping `awards`, `retired`, `deferred`,
+  `prepared`, and legacy fallback unchanged.
+
+
+- **logs:** Attached local runs wait for committed log output between reads
+  A current CLI resumes from the same cursor when new output arrives. The CLI
+  keeps its polling cadence when a controller cannot hold the request.
+
+
+- **Local controller:** Quiet SQLite controllers skip full reconciliation until work changes or a lease needs renewal. Quiet reservations renew about every 30 seconds and normally survive for 30 to 60 seconds after a crash when they have a one-minute lease. Active concurrency holders and waiters keep their one-second renewal cadence. [Local reservation recovery](local-execution.md#local-controller-reservation-recovery)
+
+
+- **cli:** Attached local runs wait for a controller notification when the run outcome stays the same
+
+
+- **cli:** Attached local runs read their outcome without loading full run details on each status poll
+
+
+- **controller:** Attached local runs wait for status changes between completion checks
+  A current CLI and local controller use a held request instead of polling run
+  status every 200 ms. A current CLI still polls older controllers.
+
+
+- **logs:** Cursor pages load run completion and log subjects without loading full job and run details
+
+### Fixed
+
+- **Local runner:** Compile the accepted pipeline from a retained checkout after
+  runner handoff. Jobs retain the outputs in their shared execution checkout.
+
+
+- **Local controller:** Reject a foreground startup when its expected version differs from the
+  executing Sparkwing binary. The controller can no longer report a version supplied by a stale
+  launch command.
+
+
+- **Local controller:** Keep exclusive ownership and executable authorization across
+  controller upgrades. A managed home retains one serving executable and one
+  restore executable and checks the selected executable before opening SQLite.
+
+## [v0.85.2] - 2026-12-03
+
+### Fixed
+
+- **Local runs:** Jobs of a `--ref` run that the machine's runner claims work in the run's checkout.
+  They see the files earlier jobs of the run left there, as owner-run jobs already did. The checkout
+  remains available to later claims and is removed when the run's history is retired.
+
+## [v0.85.1] - 2026-12-03
+
+### Fixed
+
+- **runner + controller:** v0.85.1 fixes jobs from a generator that emits two or more jobs on Sparkwing Cloud and registered runners
+  From v0.68.0 through v0.85.0, every job created by a generator that emitted two or more jobs failed with
+  `plan_drift`, "generator replay added a job absent from the accepted expansion", when it ran on Sparkwing Cloud or
+  on a registered runner, including GitHub Actions runners. A local `sparkwing run` was unaffected. v0.85.1 fixes it:
+  the job host now asks the controller which jobs the accepted expansion holds, instead of reading its sibling jobs,
+  which its award does not allow. The fix needs both the controller and the runners on v0.85.1, so update your
+  runners as well as the controller. A v0.85.1 runner whose controller is older fails such a job with
+  `version_unsupported` and a message naming the controller upgrade, and an older runner still fails it with
+  `plan_drift`.
+
+## [v0.85.0] - 2026-12-02
+
+### Added
+
+- **cli:** `sparkwing runs pin` and `sparkwing runs unpin` keep a run from retention until it is unpinned
+  A pinned run stays whatever its age, and deleting it is refused until it is unpinned; its logs and outputs still
+  expire on their own schedule. The run's creator or a team admin may pin or unpin it, through `PUT` and
+  `DELETE /api/v1/runs/{run}/pin`.
+
+### Changed
+
+- **controller:** Read admission reservations together and skip empty storage-quota expiry writes
+
+
+- **controller:** Load bearer credentials by digest in one database read
+
+
+- **controller:** Read only scheduling state and sealed documents needed for job awards, admission, and renewal
+
+
+- **controller:** Reduce PostgreSQL round trips during job execution and plan acceptance
+  The controller reads database time alongside existing queries and keeps fresh checks at lease fences.
+
+
+- **store (Breaking):** The runs-store schema baseline advances to version 52 to retire runs without scanning history
+  The schema adds `run_retirements`, a durable mark for each run retention has chosen to delete, `run_pins`, and
+  partial indexes that let deleting a run find its rows by run instead of walking the team's history. Existing
+  stores upgrade in place and keep their run history. Older binaries refuse the upgraded store. See the
+  [migration guide](docs/migrations/v0.85.0.md#upgrade-the-store-in-place-to-schema-baseline-52).
+- **controller:** Run retention deletes a run together with its logs, in short paced steps, with no hourly cap
+  A run past `run_retention_days` no longer waits for its log objects to expire first: retention deletes them, then
+  the run. Each step deletes at most 100 jobs, 2,000 events or 100 log objects of one run, and runs and teams take
+  turns, so other writers wait milliseconds behind it. A restarted controller finishes the runs an earlier one
+  marked. Marking a run is final: from then on it cannot be retried, pinned or written to, and reads show it as
+  being deleted. At most 200 runs are marked at once, so retention stops marking while deletes keep failing.
+- **controller:** Run retention keeps what a person or live work still needs
+  Whatever its age, retention keeps the last finished run and the latest successful run of each pipeline and branch
+  (runs with no branch form their own group), a pinned run, a run with claimed work or uploads in progress, and any
+  run a live run retries or replays, at any depth, or a finished child of a live parent.
+- **controller (Breaking):** Age retention now deletes runs that finished normally, starting with the whole backlog
+  On earlier releases every finished run queued internal effects that nothing delivered, and retention skipped any
+  run with an undelivered effect, so `run_retention_days`, including the 90-day default of multi-team controllers,
+  never deleted a normally finished run. Undelivered effects and webhook deliveries no longer hold a run. Webhook
+  deliveries expire within a day of the finish. A GitHub check or profile update is retried until delivered, so one
+  still undelivered when its run reaches the age limit is dropped with the run: after an outage longer than the
+  retention age, the GitHub check stays at its last delivered state. The first pass after this upgrade
+  deletes every eligible run past the limit; this cannot be undone. It is paced like any other pass, and the
+  controller log reports each pass's count and the oldest and newest run it deleted. See the
+  [migration guide](docs/migrations/v0.85.0.md#the-first-retention-pass-deletes-the-backlog-past-the-limit).
+
+
+- **store (Breaking):** Keep event accounting on a narrow per-run row.
+  The controller preserves event order and retained bytes without rewriting the
+  run document on each append. The schema baseline advances to version 51.
+  See the [upgrade guide](docs/migrations/v0.85.0.md#upgrade-the-store-in-place-to-schema-baseline-51).
+
+### Fixed
+
+- **controller:** Reduce controller startup and reaper delays on stores with many waiting jobs by batching attention updates
+
+
+- **Runners:** Held claims retry when placement holds or other timed eligibility limits lapse.
+
+
+- **GitHub Actions:** An idle dispatcher checks for due work before opening a write transaction.
+
+
+- **Run webhooks:** Idle delivery polls use read-only queries until a delivery is due.
+
+
+- **GitHub App:** An idle webhook inbox poll reads the queue without opening a write transaction.
+
+
+- **Runs:** Listing runs uses less CPU to read accepted plans with many jobs.
+
 ## [v0.84.0] - 2026-12-02
 
 ### Added
