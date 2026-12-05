@@ -876,3 +876,334 @@ func TestDirectNodeAwardPersistsStartupOmissionInSingleInsert(t *testing.T) {
 	}
 	assertNoRunsDocumentBlobSelect(t, readQueries)
 }
+
+// safety: exercises ReadNodeStartup against every GET /local-host/nodes/{job}/snapshot route rule
+// (direct/delegated node with effective attempt and live prefix, plan, Here, eval, revocation, fallback).
+func TestReadNodeStartupRoutePolicyAuthorizationParity(t *testing.T) {
+	nowVal := time.Unix(1700000000, 0).UTC()
+	now := &nowVal
+	s, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.clock = func() time.Time { return *now }
+	t.Cleanup(func() { _ = s.Close() })
+	rewriteSchemaExec(t, s.db, `INSERT INTO teams(name,created_at,updated_at) VALUES ('a',1,1)`)
+
+	tenant, err := s.ForTeam(t.Context(), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	commit := strings.Repeat("d", 40)
+	sealedReq, err := runspec.SealRequest(runspec.Request{
+		Version:       1,
+		Team:          "a",
+		Pipeline:      "ci",
+		Mode:          runspec.IntakeExecute,
+		Dispatch:      runspec.DispatchController,
+		Origin:        runspec.OriginTrigger,
+		Git:           runspec.Git{Repository: runspec.Repository{Key: "gh:1"}, SHA: commit},
+		Source:        runspec.Source{Ref: commit, Location: runspec.SourceLocation{RemoteURL: "https://example.com/acme/repo.git", PipelineDir: ".sparkwing"}},
+		RequestedArgs: map[string]string{},
+		SecretArgs:    runspec.Optional[[]string]{Set: true, Value: []string{}},
+	}, runspec.IntakeFacts{
+		RunID:      "run",
+		AdmittedAt: *now,
+		Provenance: assertedProvenance(t, "ci", "", commit),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := nodewire.PlanDoc{
+		Jobs: []nodewire.JobSpec{
+			{ID: "job", Steps: []nodewire.StepSpec{{ID: "step"}}},
+			{ID: "source", Steps: []nodewire.StepSpec{{ID: "step"}}},
+		},
+	}
+	planBytes, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decls := runspec.CheckoutDeclarations{Version: 1}
+	resolvedSettings, err := settings.ResolvePlan(settings.PlanInputs{Request: sealedReq, Declarations: decls, Plan: plan})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealedSpec, err := runspec.SealSpec(runspec.SealInput{
+		Request:      sealedReq,
+		Declarations: decls,
+		Plan:         planBytes,
+		Now:          *now,
+		Resolved: runspec.Resolved{
+			Engine:     engineid.Identity{Version: "v1.0.0", ManifestDigest: "manifest", Pin: engineid.Pin{SDK: engineid.GoSDK, Version: "v1.0.0"}},
+			Args:       map[string]string{},
+			SecretArgs: []string{},
+			Settings:   resolvedSettings,
+			Guards:     runspec.Guards{Passed: true},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqBytes, _ := json.Marshal(sealedReq)
+	specBytes, _ := json.Marshal(sealedSpec)
+	jobSpecBytes, _ := json.Marshal(plan.Jobs[0])
+	jobSpecHash, _ := runspec.CanonicalHash(plan.Jobs[0])
+	sourceSpecBytes, _ := json.Marshal(plan.Jobs[1])
+	sourceSpecHash, _ := runspec.CanonicalHash(plan.Jobs[1])
+	execBytes, _ := json.Marshal(resolvedSettings.Jobs["job"])
+	sourceExecBytes, _ := json.Marshal(resolvedSettings.Jobs["source"])
+
+	leaseExp := now.Add(time.Hour).UnixNano()
+	rewriteSchemaExec(t, s.db,
+		`INSERT INTO runs(team,id,number,pipeline,status,request_json,request_hash,request_sealed_at,spec_json,spec_hash,sealed_at,plan_json,plan_hash,plan_accepted_generation,repo_key,dispatch,intake_mode,created_principal,created_at,log_retention_class,log_retention_days) VALUES ('a','run',1,'ci','running',?,?,?,?,?,?,?,?,3,'gh:1','controller','execute','tester',?,'standard',30)`,
+		reqBytes, string(sealedReq.Hash), now.UnixNano(), specBytes, string(sealedSpec.Hash), now.UnixNano(), planBytes, string(sealedSpec.PlanHash), now.UnixNano())
+	rewriteSchemaExec(t, s.db,
+		`INSERT INTO triggers(team,id,status,unit_kind,available_at,created_at,expires_at,claimed_by,capability_prefix,generation,claimed_at,lease_expires_at,needs_labels,prefers_labels) VALUES ('a','run','claimed','plan',1,1,?,'plan-host','plan-award',5,1,?,?,?)`,
+		leaseExp, leaseExp, []byte(`[]`), []byte(`[]`))
+	rewriteSchemaExec(t, s.db,
+		`INSERT INTO nodes(team,run_id,node_id,status,ready_at,started_at,spec_json,spec_hash,execution_json,state_seq,claimed_by,capability_prefix,generation,attempt,lease_expires_at) VALUES ('a','run','job','running',1,1,?,?,?,1,'holder-1','node-award',2,1,?)`,
+		jobSpecBytes, string(jobSpecHash), execBytes, leaseExp)
+	rewriteSchemaExec(t, s.db,
+		`INSERT INTO nodes(team,run_id,node_id,status,outcome,ready_at,started_at,finished_at,spec_json,spec_hash,execution_json,state_seq,claimed_by,capability_prefix,generation,attempt,lease_expires_at) VALUES ('a','run','source','done','success',1,1,2,?,?,?,2,NULL,'',4,1,NULL)`,
+		sourceSpecBytes, string(sourceSpecHash), sourceExecBytes)
+	rewriteSchemaExec(t, s.db,
+		`INSERT INTO node_attempts(team,run_id,node_id,attempt,generation,holder,capability_prefix,executor_kind,executor_name,executor_location,started_at,finished_at,outcome) VALUES ('a','run','source',1,4,'src-host','src-award','runner','runner','remote',1,2,'success')`)
+	rewriteSchemaExec(t, s.db,
+		`INSERT INTO eval_units(team,run_id,source_node_id,source_generation,status,generation,claimed_by,capability_prefix,lease_expires_at,claimed_at,started_at) VALUES ('a','run','source',4,'running',8,'eval-host','eval-award',?,1,1)`,
+		leaseExp)
+
+	rootCap := authorityRoot("runner-root", "a")
+	rootCap.Grants = []capability.Grant{capability.NodesClaim, capability.TriggersClaim, capability.RunsWrite}
+	authorityPersist(t, s, rootCap)
+	rootParent := capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: rootCap.Prefix}
+
+	nodeUnitID, err := encodeAwardUnit(UnitRef{Kind: capability.UnitNode, RunID: "run", NodeID: "job"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	evalUnitID, err := encodeAwardUnit(UnitRef{Kind: capability.UnitEval, RunID: "run", NodeID: "source", SourceGeneration: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	matchingHeld := &AcceptedDocumentsIdentity{
+		RunID:       "run",
+		RequestHash: string(sealedReq.Hash),
+		SpecHash:    string(sealedSpec.Hash),
+		PlanHash:    string(sealedSpec.PlanHash),
+		Generation:  3,
+	}
+
+	nodeCap := authorityRoot("node-award", "a")
+	nodeCap.Parent = &rootParent
+	nodeCap.Issuance = capability.Award
+	nodeCap.Delivery = capability.DeliveryDirect
+	nodeCap.Unit = capability.UnitNode
+	nodeCap.UnitID = nodeUnitID
+	nodeCap.Purpose = capability.PurposeWork
+	nodeCap.Billing = &capability.BillingProvenance{PayerTeam: "a", ReservationID: "award:node", ExecutorClass: "runner", Start: capability.BillingAtStart, Unit: capability.BillingJob}
+	nodeCap.Grants = []capability.Grant{capability.DataRead}
+	nodeCap.Binding = capability.Binding{Kind: capability.BindingNode, RunID: "run", NodeID: "job", Generation: 2, Holder: "holder-1", Attempt: 0}
+	persistCapabilityWithOmission(t, s, nodeCap, &NodeStartupOmission{
+		Team:       "a",
+		RunID:      "run",
+		NodeID:     "job",
+		Generation: 2,
+		Attempt:    0,
+		Identity:   *matchingHeld,
+	})
+
+	nodeParent := capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: nodeCap.Prefix}
+	delegatedCap := authorityRoot("node-delegated", "a")
+	delegatedCap.Parent = &nodeParent
+	delegatedCap.Issuance = capability.Delegate
+	delegatedCap.Delivery = capability.DeliveryDirect
+	delegatedCap.Unit = capability.UnitNode
+	delegatedCap.UnitID = nodeUnitID
+	delegatedCap.Purpose = capability.PurposeWork
+	delegatedCap.Billing = nodeCap.Billing
+	delegatedCap.Grants = []capability.Grant{capability.DataRead}
+	delegatedCap.Binding = nodeCap.Binding
+	authorityPersist(t, s, delegatedCap)
+
+	wrongAttemptCap := authorityRoot("node-wrong-attempt", "a")
+	wrongAttemptCap.Parent = &rootParent
+	wrongAttemptCap.Issuance = capability.Award
+	wrongAttemptCap.Delivery = capability.DeliveryDirect
+	wrongAttemptCap.Unit = capability.UnitNode
+	wrongAttemptCap.UnitID = nodeUnitID
+	wrongAttemptCap.Purpose = capability.PurposeWork
+	wrongAttemptCap.Billing = nodeCap.Billing
+	wrongAttemptCap.Grants = []capability.Grant{capability.DataRead}
+	wrongAttemptCap.Binding = capability.Binding{Kind: capability.BindingNode, RunID: "run", NodeID: "job", Generation: 2, Holder: "holder-1", Attempt: 2}
+	authorityPersist(t, s, wrongAttemptCap)
+
+	planCap := authorityRoot("plan-award", "a")
+	planCap.Parent = &rootParent
+	planCap.Issuance = capability.Award
+	planCap.Delivery = capability.DeliveryDirect
+	planCap.Unit = capability.UnitPlan
+	planCap.UnitID = "run"
+	planCap.Purpose = capability.PurposePlan
+	planCap.Billing = &capability.BillingProvenance{PayerTeam: "a", ReservationID: "award:plan", ExecutorClass: "runner", Start: capability.BillingAtAward, Unit: capability.BillingPlan}
+	planCap.Grants = []capability.Grant{capability.DataRead}
+	planCap.Binding = capability.Binding{Kind: capability.BindingRun, RunID: "run", Generation: 5, Holder: "plan-host"}
+	authorityPersist(t, s, planCap)
+
+	hereCap := authorityRoot("here-award", "a")
+	hereCap.Parent = &rootParent
+	hereCap.Issuance = capability.Award
+	hereCap.Delivery = capability.DeliveryDirect
+	hereCap.Unit = capability.UnitTrigger
+	hereCap.UnitID = "run"
+	hereCap.Purpose = capability.PurposeHere
+	hereCap.Billing = &capability.BillingProvenance{PayerTeam: "a", ReservationID: "award:here", ExecutorClass: "customer", Start: capability.BillingAtAward, Unit: capability.BillingHost}
+	hereCap.Grants = []capability.Grant{capability.DataRead}
+	hereCap.Binding = capability.Binding{Kind: capability.BindingTrigger, RunID: "run", Generation: 0, Reservation: "here:run"}
+	authorityPersist(t, s, hereCap)
+
+	evalCap := authorityRoot("eval-award", "a")
+	evalCap.Parent = &rootParent
+	evalCap.Issuance = capability.Award
+	evalCap.Delivery = capability.DeliveryDirect
+	evalCap.Unit = capability.UnitEval
+	evalCap.UnitID = evalUnitID
+	evalCap.Purpose = capability.PurposeEval
+	evalCap.Billing = &capability.BillingProvenance{PayerTeam: "a", ReservationID: "award:eval", ExecutorClass: "runner", Start: capability.BillingAtAward, Unit: capability.BillingEval}
+	evalCap.Grants = []capability.Grant{capability.ExpansionSubmit}
+	evalCap.Binding = capability.Binding{
+		Kind:       capability.BindingNode,
+		RunID:      "run",
+		NodeID:     "source",
+		Generation: 4,
+		Expansion:  &capability.LeaseRef{Kind: capability.UnitEval, ID: evalUnitID, Holder: "eval-host", Generation: 8},
+	}
+	authorityPersist(t, s, evalCap)
+
+	ref := runspec.NodeRef{RunID: "run", NodeID: "job"}
+	nodeAuth := capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: nodeCap.Prefix}
+	delegatedAuth := capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: delegatedCap.Prefix}
+	wrongAttemptAuth := capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: wrongAttemptCap.Prefix}
+	planAuth := capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: planCap.Prefix}
+	hereAuth := capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: hereCap.Prefix}
+	evalAuth := capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: evalCap.Prefix}
+
+	counter := s.TestOnlyCountQueries(t)
+
+	res, err := tenant.ReadNodeStartup(t.Context(), nodeAuth, ref, matchingHeld)
+	if err != nil {
+		t.Fatalf("started zero-bound node award failed: %v", err)
+	}
+	_, queries := counter.TakeQueries()
+	if res.Omitted == nil || *res.Omitted != *matchingHeld || res.Snapshot.Run.Spec != nil || len(res.Snapshot.Run.Plan) != 0 {
+		t.Fatalf("started zero-bound node award did not omit: omitted=%+v spec=%v", res.Omitted, res.Snapshot.Run.Spec != nil)
+	}
+	assertNoRunsDocumentBlobSelect(t, queries)
+
+	if _, err := tenant.ReadNodeStartup(t.Context(), wrongAttemptAuth, ref, matchingHeld); err == nil {
+		t.Fatal("mismatched explicit attempt was unexpectedly authorized")
+	}
+
+	delRes, err := tenant.ReadNodeStartup(t.Context(), delegatedAuth, ref, matchingHeld)
+	if err != nil {
+		t.Fatalf("delegated node award failed: %v", err)
+	}
+	if delRes.Omitted != nil || delRes.Snapshot.Run.Spec == nil || len(delRes.Snapshot.Run.Plan) == 0 {
+		t.Fatalf("delegated node award unexpectedly omitted: omitted=%+v", delRes.Omitted)
+	}
+
+	rewriteSchemaExec(t, s.db, `UPDATE nodes SET capability_prefix='other-prefix' WHERE team='a' AND run_id='run' AND node_id='job'`)
+	if _, err := tenant.ReadNodeStartup(t.Context(), nodeAuth, ref, matchingHeld); err == nil {
+		t.Fatal("mismatched live capability_prefix authorized direct node award")
+	}
+	if _, err := tenant.ReadNodeStartup(t.Context(), delegatedAuth, ref, matchingHeld); err == nil {
+		t.Fatal("mismatched live capability_prefix authorized delegated node award")
+	}
+	rewriteSchemaExec(t, s.db, `UPDATE nodes SET capability_prefix='node-award' WHERE team='a' AND run_id='run' AND node_id='job'`)
+
+	planRes, err := tenant.ReadNodeStartup(t.Context(), planAuth, ref, matchingHeld)
+	if err != nil {
+		t.Fatalf("live plan award failed: %v", err)
+	}
+	if planRes.Omitted != nil || planRes.Snapshot.Run.Spec == nil || len(planRes.Snapshot.Run.Plan) == 0 {
+		t.Fatalf("plan award unexpectedly omitted: omitted=%+v", planRes.Omitted)
+	}
+
+	hereRes, err := tenant.ReadNodeStartup(t.Context(), hereAuth, ref, matchingHeld)
+	if err != nil {
+		t.Fatalf("live Here award failed: %v", err)
+	}
+	if hereRes.Omitted != nil || hereRes.Snapshot.Run.Spec == nil || len(hereRes.Snapshot.Run.Plan) == 0 {
+		t.Fatalf("Here award unexpectedly omitted: omitted=%+v", hereRes.Omitted)
+	}
+
+	rewriteSchemaExec(t, s.db, `UPDATE triggers SET status='pending',claimed_by=NULL,capability_prefix='',lease_expires_at=NULL,claimed_at=NULL,generation=0 WHERE team='a' AND id='run'`)
+	if _, err := tenant.ReadNodeStartup(t.Context(), hereAuth, ref, matchingHeld); err == nil {
+		t.Fatal("unclaimed Here award was unexpectedly authorized")
+	}
+	if _, err := tenant.ReadNodeStartup(t.Context(), planAuth, ref, matchingHeld); err == nil {
+		t.Fatal("stale generation plan award was unexpectedly authorized")
+	}
+	rewriteSchemaExec(t, s.db, `UPDATE triggers SET status='claimed',claimed_by='plan-host',capability_prefix='plan-award',lease_expires_at=?,claimed_at=1,generation=5 WHERE team='a' AND id='run'`, leaseExp)
+
+	evalRes, err := tenant.ReadNodeStartup(t.Context(), evalAuth, ref, matchingHeld)
+	if err != nil {
+		t.Fatalf("live eval award failed: %v", err)
+	}
+	if evalRes.Omitted != nil || evalRes.Snapshot.Run.Spec == nil || len(evalRes.Snapshot.Run.Plan) == 0 {
+		t.Fatalf("eval award unexpectedly omitted: omitted=%+v", evalRes.Omitted)
+	}
+
+	rewriteSchemaExec(t, s.db, `UPDATE runs SET cancel_requested_at=? WHERE team='a' AND id='run'`, now.UnixNano())
+	if _, err := tenant.ReadNodeStartup(t.Context(), evalAuth, ref, matchingHeld); err == nil {
+		t.Fatal("eval award unexpectedly succeeded under cancelled run")
+	}
+	if drainingPlan, err := tenant.ReadNodeStartup(t.Context(), planAuth, ref, matchingHeld); err != nil || drainingPlan.Omitted != nil || drainingPlan.Snapshot.Run.Spec == nil {
+		t.Fatalf("draining plan award failed LiveReporting fallback: err=%v omitted=%+v", err, drainingPlan.Omitted)
+	}
+	rewriteSchemaExec(t, s.db, `UPDATE runs SET cancel_requested_at=NULL WHERE team='a' AND id='run'`)
+
+	rewriteSchemaExec(t, s.db, `UPDATE eval_units SET lease_expires_at=? WHERE team='a' AND run_id='run' AND source_node_id='source' AND source_generation=4`, now.Add(-time.Second).UnixNano())
+	if _, err := tenant.ReadNodeStartup(t.Context(), evalAuth, ref, matchingHeld); err == nil {
+		t.Fatal("expired eval lease was unexpectedly authorized")
+	}
+
+	var rawNodeAuth []byte
+	if err := s.db.QueryRowContext(t.Context(), `SELECT authority_json FROM capabilities WHERE prefix='node-award'`).Scan(&rawNodeAuth); err != nil {
+		t.Fatal(err)
+	}
+	var nodeRec CapabilityRecord
+	if err := json.Unmarshal(rawNodeAuth, &nodeRec); err != nil {
+		t.Fatal(err)
+	}
+	nodeRec.StartupOmission.RunID = "wrong-run"
+	badMarkerJSON, err := json.Marshal(nodeRec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rewriteSchemaExec(t, s.db, `UPDATE capabilities SET authority_json=? WHERE prefix='node-award'`, badMarkerJSON)
+	fallbackRes, err := tenant.ReadNodeStartup(t.Context(), nodeAuth, ref, matchingHeld)
+	if err != nil {
+		t.Fatalf("invalid omission marker broke ordinary full fallback: %v", err)
+	}
+	if fallbackRes.Omitted != nil || fallbackRes.Snapshot.Run.Spec == nil || len(fallbackRes.Snapshot.Run.Plan) == 0 {
+		t.Fatalf("invalid omission marker did not fall back to full snapshot: omitted=%+v", fallbackRes.Omitted)
+	}
+
+	revokedAt := now.Add(-time.Second)
+	nodeRec.StartupOmission = nil
+	nodeRec.Value.RevokedAt = &revokedAt
+	revokedJSON, err := json.Marshal(nodeRec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rewriteSchemaExec(t, s.db, `UPDATE capabilities SET revoked_at=?, authority_json=? WHERE prefix='node-award'`, revokedAt.UnixNano(), revokedJSON)
+	if _, err := tenant.ReadNodeStartup(t.Context(), nodeAuth, ref, matchingHeld); err == nil {
+		t.Fatal("revoked node award was unexpectedly authorized")
+	}
+	if _, err := tenant.ReadNodeStartup(t.Context(), delegatedAuth, ref, matchingHeld); err == nil {
+		t.Fatal("delegated node award with revoked parent was unexpectedly authorized")
+	}
+}

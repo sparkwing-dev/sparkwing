@@ -5,16 +5,20 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
+
+const nodeStartupSnapshotRoute = "/api/v1/runs/{run}/local-host/nodes/{job}/snapshot"
 
 // AcceptedDocumentsIdentity names the execution run, stored seals and acceptance
 // generation for a run's accepted documents.
@@ -161,48 +165,27 @@ func (t *Tenant) ReadNodeStartup(ctx context.Context, authority capability.Autho
 	}, nil
 }
 
-// safety: mirrors the route policy for GET /api/v1/runs/{run}/local-host/nodes/{job}/snapshot
-// inside the same database snapshot as the read, using the snapshot's clock.
+// safety: enforces the canonical snapshot route policy inside the read snapshot transaction,
+// checks the live node award prefix, and returns the authenticated leaf's persisted omission marker.
 func (t *Tenant) authorizeNodeStartupTx(ctx context.Context, tx *storeTx, authority capability.AuthorityRef, ref runspec.NodeRef) (capability.Principal, *NodeStartupOmission, error) {
-	chain, err := teamAuthorityChainTx(ctx, tx, t.team, authority, true, sameTeam)
-	if err != nil {
-		return capability.Principal{}, nil, err
-	}
-	p := chain[0].principal
-	omission := chain[0].startupOmission
-	c := p.Capability
-	if p.Class != capability.CredentialBearer || c.Audience != capability.Controller || c.Delivery != capability.DeliveryDirect || c.Unit == "" {
-		return capability.Principal{}, nil, bindingRefusal()
+	route, ok := capability.LookupRoute(http.MethodGet, nodeStartupSnapshotRoute)
+	if !ok {
+		return capability.Principal{}, nil, authorityError(hosterr.PolicyMissing, "route policy is unavailable")
 	}
 	target := capability.Target{Team: string(t.team), RunID: string(ref.RunID), NodeID: string(ref.NodeID)}
-	now := tx.now(ctx)
-
-	switch c.Unit {
-	case capability.UnitNode:
-		if !slices.Contains(c.Grants, capability.DataRead) {
+	auth, chain, _, err := t.authenticateRouteSnapshotTx(ctx, tx, authority, target, route, false)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) || errors.Is(err, ErrNotFound) {
 			return capability.Principal{}, nil, bindingRefusal()
 		}
-		if err := checkRelationTx(ctx, tx, p, capability.BindOwnNode, target); err != nil {
-			return capability.Principal{}, nil, err
-		}
-		state, err := authenticationBindingTx(ctx, tx, c)
-		if err != nil {
-			return capability.Principal{}, nil, bindingRefusal()
-		}
-		// safety: mirror currentControllerAttempt for zero-bound node awards while keeping
-		// explicitly wrong attempts refused.
-		effective := c.Binding
-		if effective.Kind == capability.BindingNode && effective.Expansion == nil &&
-			effective.Attempt == 0 && state.Current.Attempt > 0 &&
-			effective.RunID == state.Current.RunID &&
-			effective.NodeID == state.Current.NodeID &&
-			effective.Generation == state.Current.Generation &&
-			effective.Holder == state.Current.Holder {
-			effective.Attempt = state.Current.Attempt
-		}
-		if !sameStartupFence(effective, state.Current) || state.FinishedAt != nil || state.RunFinished || !now.Before(state.LeaseExpiresAt) {
-			return capability.Principal{}, nil, bindingRefusal()
-		}
+		return capability.Principal{}, nil, err
+	}
+	if _, err := capability.Authorize(ctx, tx, route, auth, target); err != nil {
+		return capability.Principal{}, nil, err
+	}
+	leaf := chain[0]
+	c := leaf.principal.Capability
+	if c.Unit == capability.UnitNode {
 		var livePrefix string
 		if err := tx.QueryRowContext(ctx, `SELECT capability_prefix FROM nodes WHERE team=? AND run_id=? AND node_id=?`, t.team, ref.RunID, ref.NodeID).Scan(&livePrefix); err != nil || livePrefix == "" {
 			return capability.Principal{}, nil, bindingRefusal()
@@ -214,66 +197,9 @@ func (t *Tenant) authorizeNodeStartupTx(ctx context.Context, tx *storeTx, author
 		} else if !slices.ContainsFunc(chain, func(a authorityNode) bool { return a.principal.Capability.Prefix == livePrefix }) {
 			return capability.Principal{}, nil, bindingRefusal()
 		}
-		return p, omission, nil
-	case capability.UnitTrigger, capability.UnitPlan:
-		if !slices.Contains(c.Grants, capability.DataRead) {
-			return capability.Principal{}, nil, bindingRefusal()
-		}
-		if err := checkRelationTx(ctx, tx, p, capability.BindPlanOwner, target); err != nil {
-			return capability.Principal{}, nil, err
-		}
-		state, err := authenticationBindingTx(ctx, tx, c)
-		if err != nil {
-			return capability.Principal{}, nil, bindingRefusal()
-		}
-		if c.Purpose == capability.PurposeHere && c.Binding.Generation == 0 {
-			if state.RunFinished || !state.HereClaimed || state.FinishedAt != nil || !now.Before(state.LeaseExpiresAt) ||
-				c.Binding.RunID == "" || c.Binding.RunID != state.Current.RunID ||
-				c.Binding.Reservation != "here:"+c.Binding.RunID || c.Binding.Reservation != state.Current.Reservation {
-				return capability.Principal{}, nil, bindingRefusal()
-			}
-			return p, nil, nil
-		}
-		if !sameStartupFence(c.Binding, state.Current) || state.FinishedAt != nil || state.RunFinished || !now.Before(state.LeaseExpiresAt) {
-			return capability.Principal{}, nil, bindingRefusal()
-		}
-		return p, nil, nil
-	case capability.UnitEval:
-		if c.Purpose != capability.PurposeEval || !slices.Contains(c.Grants, capability.ExpansionSubmit) ||
-			c.Binding.Expansion == nil || c.Binding.Expansion.Kind != capability.UnitEval || c.Binding.Expansion.ID != c.UnitID {
-			return capability.Principal{}, nil, bindingRefusal()
-		}
-		if err := checkRelationTx(ctx, tx, p, capability.BindRun, target); err != nil {
-			return capability.Principal{}, nil, err
-		}
-		state, err := authenticationBindingTx(ctx, tx, c)
-		if err != nil {
-			return capability.Principal{}, nil, bindingRefusal()
-		}
-		if !startupExpansionLive(c.Binding, state, now) {
-			return capability.Principal{}, nil, bindingRefusal()
-		}
-		return p, nil, nil
-	default:
-		return capability.Principal{}, nil, bindingRefusal()
+		return leaf.principal, leaf.startupOmission, nil
 	}
-}
-
-func sameStartupFence(a, b capability.Binding) bool {
-	return a.Kind == b.Kind && a.RunID != "" && a.RunID == b.RunID && a.NodeID == b.NodeID &&
-		a.Generation > 0 && a.Generation == b.Generation && a.Holder != "" && a.Holder == b.Holder && a.Attempt == b.Attempt
-}
-
-func startupExpansionLive(b capability.Binding, state capability.BindingState, now time.Time) bool {
-	expansion := state.Expansion
-	if b.Expansion == nil || expansion == nil || expansion.Lease != *b.Expansion ||
-		expansion.Lease.ID == "" || expansion.Lease.Holder == "" || expansion.Lease.Generation <= 0 ||
-		state.RunCancelled || state.RunFinished || state.FinishedAt == nil && !(expansion.Lease.Kind == capability.UnitEval && expansion.ApprovalPredicate) ||
-		b.RunID == "" || b.RunID != state.Current.RunID || b.NodeID == "" || b.NodeID != state.Current.NodeID ||
-		b.Generation < 0 || b.Generation != state.Current.Generation || !now.Before(expansion.ExpiresAt) {
-		return false
-	}
-	return expansion.Lease.Kind == capability.UnitEval || expansion.Lease.Kind == capability.UnitTrigger
+	return leaf.principal, nil, nil
 }
 
 func readNodeStartupRunTx(ctx context.Context, tx *storeTx, team Team, id string, trustedOmission *AcceptedDocumentsIdentity) (RunRow, *AcceptedDocumentsIdentity, error) {
