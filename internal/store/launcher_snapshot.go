@@ -151,7 +151,7 @@ func (o *Operator) ReconcileLauncherAwards(ctx context.Context, authority capabi
 			continue
 		}
 		if err := owner.apply(ctx, key.fence, func() error {
-			award, live, err := readLauncherAwardTx(ctx, tx, key.prefix, claimant, root)
+			award, live, err := readLauncherAwardWithSpecTx(ctx, tx, key.prefix, claimant, root, owner.spec.take)
 			if err == nil && !live && observed != nil {
 				out = append(out, LauncherAward{Fence: key.fence, Gone: true})
 			}
@@ -224,7 +224,7 @@ func (s *Store) launcherAwardOwnership(ctx context.Context, authority capability
 		owner.owned[key.fence] = true
 		if key.live {
 			if err := owner.apply(ctx, key.fence, func() error {
-				_, _, err := readLauncherAwardTx(ctx, tx, key.prefix, claimant, chain[len(chain)-1].principal)
+				_, _, err := readLauncherAwardWithSpecTx(ctx, tx, key.prefix, claimant, chain[len(chain)-1].principal, owner.spec.remember)
 				return err
 			}); err != nil {
 				return nil, err
@@ -237,6 +237,7 @@ func (s *Store) launcherAwardOwnership(ctx context.Context, authority capability
 type launcherAwardResults struct {
 	failed map[capability.LeaseRef]error
 	owned  map[capability.LeaseRef]bool
+	spec   launcherSpecRead
 }
 
 func (r *launcherAwardResults) apply(ctx context.Context, fence capability.LeaseRef, fn func() error) error {
@@ -367,6 +368,10 @@ FROM capabilities c WHERE c.parent_kind=? AND c.parent_id=? AND c.subject_kind=?
 }
 
 func readLauncherAwardTx(ctx context.Context, tx *storeTx, prefix string, claimant capability.Capability, root capability.Principal) (LauncherAward, bool, error) {
+	return readLauncherAwardWithSpecTx(ctx, tx, prefix, claimant, root, decodeRunSpec)
+}
+
+func readLauncherAwardWithSpecTx(ctx context.Context, tx *storeTx, prefix string, claimant capability.Capability, root capability.Principal, decodeSpec runSpecDecoder) (LauncherAward, bool, error) {
 	c, err := loadCapabilityTx(ctx, tx, prefix)
 	var missing *apierr.Error
 	if errors.As(err, &missing) && missing.Code == hosterr.Unauthenticated {
@@ -402,7 +407,7 @@ func readLauncherAwardTx(ctx context.Context, tx *storeTx, prefix string, claima
 	if row.team != c.Team || row.run != c.Binding.RunID || row.node != c.Binding.NodeID || row.holder != fence.Holder || row.generation != fence.Generation || row.prefix != prefix || !row.lease.Valid || row.lease.Int64 <= now.UnixNano() || row.expiry.Valid && row.expiry.Int64 <= now.UnixNano() {
 		return LauncherAward{}, false, nil
 	}
-	run, err := readRunTx(ctx, tx, Team(c.Team), string(unit.RunID))
+	run, err := readRunProjectionTx(ctx, tx, Team(c.Team), string(unit.RunID), "", false, decodeSpec)
 	if errors.Is(err, ErrNotFound) {
 		err = authorityError(hosterr.IntegrityFailure, "launcher award has no run")
 	}
