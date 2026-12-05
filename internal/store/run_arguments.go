@@ -173,14 +173,19 @@ func replaceSealedArguments(raw []byte, envelope string) ([]byte, error) {
 
 // hack: documents stored before argument sealing carry no envelope and decode as written.
 func decodeRunDocument[T any](s *Store, team Team, run, scope string, raw []byte, dst *T, slots func(*T) argumentSlots) error {
+	_, err := decodeRunDocumentWithEnvelope(s, team, run, scope, raw, dst, slots)
+	return err
+}
+
+func decodeRunDocumentWithEnvelope[T any](s *Store, team Team, run, scope string, raw []byte, dst *T, slots func(*T) argumentSlots) (bool, error) {
 	if err := json.Unmarshal(raw, dst); err != nil {
-		return err
+		return false, err
 	}
 	envelope, err := sealedArgumentsEnvelope(raw)
 	if err != nil || envelope == "" {
-		return err
+		return false, err
 	}
-	return restoreRunArguments(s.runEnvCipher, team, run, scope, envelope, slots(dst))
+	return true, restoreRunArguments(s.runEnvCipher, team, run, scope, envelope, slots(dst))
 }
 
 func restoreRunArguments(cipher SessionKeyCipher, team Team, run, scope, envelope string, slots argumentSlots) error {
@@ -251,5 +256,10 @@ func encodeExpansionRegistration(s *Store, team Team, run, node string, registra
 }
 
 func decodeRunSpec(s *Store, team Team, run string, raw []byte, dst *runspec.Spec) error {
-	return decodeRunDocument(s, team, run, specArgumentsScope, raw, dst, specArgumentSlots)
+	_, err := decodeRunSpecWithEnvelope(s, team, run, raw, dst)
+	return err
+}
+
+func decodeRunSpecWithEnvelope(s *Store, team Team, run string, raw []byte, dst *runspec.Spec) (bool, error) {
+	return decodeRunDocumentWithEnvelope(s, team, run, specArgumentsScope, raw, dst, specArgumentSlots)
 }

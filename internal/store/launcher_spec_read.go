@@ -19,17 +19,19 @@ func (r *launcherSpecRead) matches(team Team, run string, raw []byte) bool {
 	return r.raw != nil && r.team == team && r.run == run && bytes.Equal(r.raw, raw)
 }
 
+// safety: the ownership scan discards dst because its fields can alias the cached spec.
 func (r *launcherSpecRead) remember(s *Store, team Team, run string, raw []byte, dst *runspec.Spec) error {
 	if r.matches(team, run, raw) {
 		*dst = r.spec
 		return nil
 	}
 	*r = launcherSpecRead{}
-	if err := decodeRunSpec(s, team, run, raw, dst); err != nil {
+	sealed, err := decodeRunSpecWithEnvelope(s, team, run, raw, dst)
+	if err != nil {
 		return err
 	}
-	if envelope, err := sealedArgumentsEnvelope(raw); err == nil && envelope == "" {
-		*r = launcherSpecRead{team: team, run: run, raw: raw, spec: *dst}
+	if !sealed {
+		*r = launcherSpecRead{team: team, run: run, raw: bytes.Clone(raw), spec: *dst}
 	}
 	return nil
 }
