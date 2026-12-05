@@ -113,7 +113,7 @@ func (t *Tenant) ReadOwnerSnapshotRows(ctx context.Context, authority capability
 		if result.Delta && heldSpec != "" && heldSpec == specHash {
 			result.SpecOmitted = heldSpec
 		}
-		result.Snapshot.Run, err = readRunProjectionTx(ctx, tx, t.team, runID, result.SpecOmitted, result.Delta)
+		result.Snapshot.Run, err = readRunProjectionTx(ctx, tx, t.team, runID, result.SpecOmitted, result.Delta, decodeRunSpec)
 		if err != nil {
 			return result, err
 		}

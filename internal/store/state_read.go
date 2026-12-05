@@ -16,10 +16,12 @@ import (
 )
 
 func readRunTx(ctx context.Context, tx *storeTx, team Team, id string) (RunRow, error) {
-	return readRunProjectionTx(ctx, tx, team, id, "", false)
+	return readRunProjectionTx(ctx, tx, team, id, "", false, decodeRunSpec)
 }
 
-func readRunProjectionTx(ctx context.Context, tx *storeTx, team Team, id, heldSpec string, omitPlan bool) (RunRow, error) {
+type runSpecDecoder func(*Store, Team, string, []byte, *runspec.Spec) error
+
+func readRunProjectionTx(ctx context.Context, tx *storeTx, team Team, id, heldSpec string, omitPlan bool, decodeSpec runSpecDecoder) (RunRow, error) {
 	v := RunRow{Team: team, Execution: runstate.Execution{ID: id}}
 	var request, spec, lineage, actor, plan []byte
 	var cancel, start, finish sql.NullInt64
@@ -53,7 +55,7 @@ func readRunProjectionTx(ctx context.Context, tx *storeTx, team Team, id, heldSp
 	}
 	if len(spec) > 0 && string(spec) != "null" {
 		v.Spec = new(runspec.Spec)
-		if err := decodeRunSpec(tx.store, team, id, spec, v.Spec); err != nil {
+		if err := decodeSpec(tx.store, team, id, spec, v.Spec); err != nil {
 			if !tx.listing || !runArgumentsUnreadable(err) {
 				return v, persistedRunError(err)
 			}
