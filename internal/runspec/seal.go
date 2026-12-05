@@ -1,8 +1,6 @@
 package runspec
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"maps"
 	"reflect"
@@ -78,42 +76,6 @@ func SealRequest(request Request, facts IntakeFacts) (SealedRequest, error) {
 	}
 	sealed.Hash, err = CanonicalHash(sealed)
 	return sealed, err
-}
-
-// VerifyRequest checks that a sealed request is version 1 and matches its canonical hash.
-func VerifyRequest(r SealedRequest) error {
-	return verifyRequest(r)
-}
-
-// VerifyRawRequest verifies both the typed sealed request and the raw JSON bytes against r.Hash,
-// rejecting duplicate keys, trailing tokens, and unknown fields.
-func VerifyRawRequest(raw []byte, r SealedRequest) error {
-	if r.Version != 1 || r.Request.Version != 1 || r.Hash == "" {
-		return errors.New("invalid request seal")
-	}
-	marshaled, err := json.Marshal(r)
-	if err != nil {
-		return errors.New("cannot encode canonical input")
-	}
-	rawHash, err := canonicalHashRaw(raw, true, stripRequestSealFields)
-	if err != nil {
-		return err
-	}
-	if rawHash != r.Hash {
-		return drift()
-	}
-	// perf: when raw matches json.Marshal(r) byte-for-byte, the typed canonical hash is identical.
-	if bytes.Equal(raw, marshaled) {
-		return nil
-	}
-	typedHash, err := canonicalHashRaw(marshaled, false, stripRequestSealFields)
-	if err != nil {
-		return err
-	}
-	if typedHash != r.Hash {
-		return drift()
-	}
-	return nil
 }
 
 func verifyRequest(r SealedRequest) error {
@@ -193,53 +155,6 @@ func SealSpec(input SealInput) (Spec, error) {
 func CheckMaskingSeal(s Spec) error {
 	if s.Resolved.SecretRegistration.Version != 1 {
 		return errors.New("run was sealed without host masking registrations; start a new run instead of resuming")
-	}
-	return nil
-}
-
-// VerifySpec checks that a sealed spec is version 1, carries its masking seal, binds its
-// request, and matches its canonical hash.
-func VerifySpec(s Spec) error {
-	return verifySpec(s)
-}
-
-// VerifyRawSpec verifies both the typed sealed spec and the raw JSON bytes against s.Hash,
-// rejecting duplicate keys, trailing tokens, and unknown fields.
-func VerifyRawSpec(raw []byte, s Spec) error {
-	if err := CheckMaskingSeal(s); err != nil {
-		return err
-	}
-	if s.Version != 1 || s.Hash == "" || s.PlanHash == "" {
-		return errors.New("invalid spec seal")
-	}
-	if err := verifyRequest(s.Request); err != nil {
-		return err
-	}
-	projection, err := BuildSecretRegistration(s.Request.Request, s.Resolved)
-	if err != nil || !reflect.DeepEqual(projection, s.Resolved.SecretRegistration) {
-		return drift()
-	}
-	marshaled, err := json.Marshal(s)
-	if err != nil {
-		return errors.New("cannot encode canonical input")
-	}
-	rawHash, err := canonicalHashRaw(raw, true, stripSpecSealFields)
-	if err != nil {
-		return err
-	}
-	if rawHash != s.Hash {
-		return drift()
-	}
-	// perf: when raw matches json.Marshal(s) byte-for-byte, the typed canonical hash is identical.
-	if bytes.Equal(raw, marshaled) {
-		return nil
-	}
-	typedHash, err := canonicalHashRaw(marshaled, false, stripSpecSealFields)
-	if err != nil {
-		return err
-	}
-	if typedHash != s.Hash {
-		return drift()
 	}
 	return nil
 }
