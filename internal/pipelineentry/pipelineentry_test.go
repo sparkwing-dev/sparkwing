@@ -110,12 +110,8 @@ func TestInstallHooksGetOnlyTheInstallEnvironment(t *testing.T) {
 		t.Skip("npm is not on PATH")
 	}
 	resolved, err := exec.CommandContext(t.Context(), "node", "-p", "process.execPath").Output()
-	if err != nil {
-		t.Skipf("node cannot run: %v", err)
-	}
-	// hack: a version-manager shim resolves through HOME, which the install environment below replaces,
-	// so put the resolved toolchain directory first on PATH while keeping the temporary HOME.
-	if nodeBin := strings.TrimSpace(string(resolved)); filepath.IsAbs(nodeBin) {
+	// hack: the temporary HOME can prevent version-manager shims from finding the toolchain.
+	if nodeBin := strings.TrimSpace(string(resolved)); err == nil && filepath.IsAbs(nodeBin) {
 		nodeDir := filepath.Dir(nodeBin)
 		if info, err := os.Stat(filepath.Join(nodeDir, "npm")); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
 			t.Setenv("PATH", nodeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
