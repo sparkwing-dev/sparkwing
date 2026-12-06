@@ -157,7 +157,9 @@ Two layers, with deliberately separate concerns:
   an undescribed runs-store schema change: when the embedded schema
   version differs from the previous release, the section being cut -- or
   `[Unreleased]` before the rename -- needs a `(Breaking)` entry naming
-  the schema (`unmarked-schema-break`). Output shape:
+  the schema (`unmarked-schema-break`), and every local link target in
+  `[Unreleased]`, where the fragments land, must exist from the repository
+  root (`relative-unreleased-link`). Output shape:
   `CHANGELOG.md:<line>: <category>: <message>`, one issue per violation,
   exit non-zero with a final `<N> issue(s)` summary. Always-on; no
   env-var gate.
@@ -217,3 +219,8 @@ Fragments use the same entry shape as a released section. A breaking entry
 links to `docs/migrations/_unreleased.md#<anchor>`. The linter resolves anchors
 against the collected migration fragments and the release repoints each link
 to the rolled guide. Until paid launch a breaking entry may carry no link.
+
+The release copies each fragment verbatim into the root `CHANGELOG.md`, so
+write every local link as a repository path such as `docs/caching.md`, never
+`../` or `./`. The linter refuses a local target in `[Unreleased]` that does
+not exist from the repository root.

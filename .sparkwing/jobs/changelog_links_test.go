@@ -75,3 +75,46 @@ func TestMigrationAnchor_StillReportsOneNoHeadingMatches(t *testing.T) {
 		t.Fatalf("issues = %v, want one missing-migration-anchor", categories(got))
 	}
 }
+
+func TestLintUnreleasedRelativeLinksResolvesTargetsFromTheRepositoryRoot(t *testing.T) {
+	repo := fstest.MapFS{
+		"docs/caching.md":                &fstest.MapFile{Data: []byte("# Caching\n")},
+		"docs/migrations/_unreleased.md": &fstest.MapFile{Data: []byte("# Unreleased\n")},
+		"VERSIONING.md":                  &fstest.MapFile{Data: []byte("# Versioning\n")},
+	}
+	for _, tc := range []struct {
+		line    string
+		flagged bool
+	}{
+		{"[a](../migrations/_unreleased.md#x)", true},
+		{"![i](./img.png)", true},
+		{`[a](../x.md "title")`, true},
+		{"[a](<../x.md>)", true},
+		{"[a]: ../x.md", true},
+		{"[a](migrations/x.md)", true},
+		{"`[a](../code)` in a code span", false},
+		{"[a](docs/migrations/_unreleased.md#x)", false},
+		{"[a](docs/caching.md#caching)", false},
+		{"[a](VERSIONING.md)", false},
+		{"[a](/docs/caching.md)", false},
+		{"[a](https://example.com/x)", false},
+		{"[a](#anchor)", false},
+	} {
+		entry := "- **cli:** " + tc.line
+		if strings.HasPrefix(tc.line, "[a]:") {
+			entry = tc.line
+		}
+		body := "# Changelog\n\n## [Unreleased]\n\n" + entry + "\n\n## [v1.0.0] - 2026-01-01\n\n- **cli:** Old [link](../old.md).\n"
+		got := LintUnreleasedRelativeLinks(body, repo)
+		if tc.flagged && (len(got) != 1 || got[0].Line != 5 || !strings.Contains(got[0].Message, "use a repository path such as docs/...")) {
+			t.Errorf("%s: issues %+v, want one on line 5 asking for a repository path", tc.line, got)
+		}
+		if !tc.flagged && len(got) != 0 {
+			t.Errorf("%s: issues %+v, want none", tc.line, got)
+		}
+	}
+	fenced := "# Changelog\n\n## [Unreleased]\n\n```markdown\n[a](../x.md)\n```\n"
+	if got := LintUnreleasedRelativeLinks(fenced, repo); len(got) != 0 {
+		t.Errorf("a link inside a fenced block was reported: %+v", got)
+	}
+}
