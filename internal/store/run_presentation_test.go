@@ -3,6 +3,8 @@ package store
 import (
 	"strings"
 	"testing"
+
+	"github.com/sparkwing-dev/sparkwing/internal/race"
 )
 
 func TestListedRunProjectionAllocationBudget(t *testing.T) {
@@ -15,6 +17,11 @@ func TestListedRunProjectionAllocationBudget(t *testing.T) {
 		if _, err := s.decodeListedRun(run, request, spec); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if race.Enabled {
+		// perf: race instrumentation adds allocations, so only the non-race build checks the allocation budget.
+		project()
+		return
 	}
 	// safety: background goroutines can only add to the process-wide allocation count.
 	allocations := testing.AllocsPerRun(20, project)
