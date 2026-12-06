@@ -124,7 +124,7 @@ func TestDeviceLoginRefusals(t *testing.T) {
 	t.Run("expired", func(t *testing.T) {
 		s, raw, csrf := reviewAccount(t, "editor")
 		started := startDevice(t, s, `{"kind":"member","machine":"box"}`)
-		engineSQL(t, s.store, `UPDATE device_logins SET expires_at = ?`, time.Now().Add(-time.Second).UnixNano())
+		engineSQL(t, s.store, `UPDATE device_logins SET expires_at = ?`, teststore.Now(s.store).Add(-time.Second).UnixNano())
 		reviewSessionRequest(t, s, raw, csrf, "POST", "/api/v1/auth/device/lookup", `{"user_code":"`+started.UserCode+`"}`, 404)
 		reviewSessionRequest(t, s, raw, csrf, "POST", "/api/v1/auth/device/approve", `{"user_code":"`+started.UserCode+`"}`, 404)
 		w := devicePost(t, s.Handler(), "/api/v1/auth/device/token", `{"device_code":"`+started.DeviceCode+`"}`, 400)
