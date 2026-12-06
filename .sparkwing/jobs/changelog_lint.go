@@ -46,6 +46,7 @@ func CheckChangelogLint(ctx context.Context, repoRoot string) error {
 	issues := mergeIssues(
 		LintChangelog(string(body), migrationsFS(repoRoot)),
 		LintChangelogDocLinks(string(body), os.DirFS(repoRoot)),
+		LintUnreleasedRelativeLinks(string(body), os.DirFS(repoRoot)),
 	)
 	if len(issues) == 0 {
 		return nil
@@ -99,7 +100,8 @@ func LintSchemaBreak(body, version string, prevSchema, curSchema int) []Changelo
 		Category: schemaBreakCategory,
 		Message: fmt.Sprintf(
 			"runs-store schema changed %d -> %d, so this release refuses every existing store, but [%s] has no `(Breaking)` entry naming the schema; mark the change `(Breaking)`",
-			prevSchema, curSchema, label),
+			prevSchema, curSchema, label,
+		),
 	}}
 }
 
