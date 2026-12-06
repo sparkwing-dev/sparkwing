@@ -139,8 +139,7 @@ var schemaUpgrades = []schemaUpgrade{
 	{from: 52, release: "schema 52", digest: schema52Digest, statements: schema53CapabilitySubjectStatements},
 }
 
-// perf: every authenticated request finds its subject's root capability, which without this index scans every
-// capability of the team, and a busy controller holds a week of job awards.
+// perf: local peer authentication reads roots in creation order. The partial index excludes per-job awards.
 // safety: on PostgreSQL the build blocks writes to capabilities until the upgrade commits, before the controller serves.
 var schema53CapabilitySubjectStatements = []string{
 	`CREATE INDEX idx_capabilities_subject_root ON capabilities(team,subject_kind,subject_id,created_at,prefix) WHERE parent_id IS NULL`,

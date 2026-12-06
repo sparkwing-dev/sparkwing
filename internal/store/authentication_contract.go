@@ -51,7 +51,6 @@ func (o *Operator) ReadAuthentication(ctx context.Context, lookup capability.Cre
 	return out, nil
 }
 
-// perf: idx_capabilities_subject_root serves this lookup in its own order, which every authenticated request makes.
 const subjectRootCapabilitiesSQL = `SELECT prefix FROM capabilities WHERE team=? AND subject_kind=? AND subject_id=? AND parent_id IS NULL ORDER BY created_at,prefix`
 
 func (s *Store) readPeerAuthentication(ctx context.Context, lookup capability.CredentialLookup, evidence capability.RequestEvidence) (capability.AuthenticationSnapshot, error) {
