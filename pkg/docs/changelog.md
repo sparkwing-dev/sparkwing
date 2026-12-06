@@ -20,6 +20,34 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.86.0] - 2026-12-06
+
+### Changed
+
+- **store (Breaking):** The runs-store schema baseline advances to version 53 to index local peer capabilities
+  The controller can find a local peer's root capabilities in creation order without scanning the team's job awards.
+  Existing stores upgrade in place and keep their history. Older binaries refuse the upgraded store. See the
+  [migration guide](docs/migrations/v0.86.0.md#upgrade-the-store-in-place-to-schema-baseline-53).
+- **controller:** Blob record commits skip the digest history lookup when the uploader's receipt authorizes the commit
+  The data-write check also skips that lookup when it finds the caller's receipt. Empty outputs share a digest, so
+  looking up other records for an empty output grew more expensive as jobs finished.
+
+
+- **controller:** The store reuses locked credential-chain reads within one transaction. Expiry and resource fences are still checked on each use, and the change adds no revocation delay.
+
+
+- **controller + runner:** Omit held accepted spec and plan from node startup snapshots
+  Direct node claim and claim-exchange responses seed the acceptance generation in
+  `X-Sparkwing-Accepted-Generation`, job hosts send the sealed identity they already
+  hold via `X-Sparkwing-Accepted-Held`, and the controller omits `Run.Spec` and `Run.Plan`
+  from `GET /api/v1/runs/{run}/local-host/nodes/{job}/snapshot` when the stored verified
+  run matches. Job startup also drops two redundant snapshot reads before the first
+  command, cutting per-job snapshot bytes across 25 sampled jobs from a 1,000-job plan
+  from 5.04 MB across 6 reads to 35.7 KB across 4 reads. Pass
+  `--node-snapshot-omission=false` to `sparkwing-controller` to disable omission and
+  always send full snapshot documents.
+  See the [controller API reference](docs/api-reference.md).
+
 ## [v0.85.3] - 2026-12-04
 
 ### Added
