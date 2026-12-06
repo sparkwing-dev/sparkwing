@@ -51,13 +51,43 @@ func TestStatementCacheReusesStatementsAcrossTransactions(t *testing.T) {
 	defer conn.Close()
 	if err := conn.Raw(func(raw any) error {
 		cached := raw.(*statementCachingConn)
-		if len(cached.statements) != 3 {
-			t.Errorf("cached statements = %d, want the table, insert and count statements", len(cached.statements))
+		if len(cached.statements) != 2 {
+			t.Errorf("cached statements = %d, want the insert and count statements without DDL", len(cached.statements))
 		}
 		for query, statement := range cached.statements {
 			if statement.busy {
 				t.Errorf("statement %q stayed busy after its call", query)
 			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStatementCacheSkipsDDLStatements(t *testing.T) {
+	db := openStatementCachingDB(t)
+	ctx := context.Background()
+	ddl := []string{
+		`-- leading comment
+CREATE INDEX idx_item_name ON item(name)`,
+		`/* block comment */ CREATE TABLE extra (id INTEGER PRIMARY KEY)`,
+		`ALTER TABLE extra ADD COLUMN note TEXT`,
+		`DROP TABLE extra`,
+	}
+	for _, query := range ddl {
+		if _, err := db.ExecContext(ctx, query); err != nil {
+			t.Fatalf("exec %q: %v", query, err)
+		}
+	}
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.Raw(func(raw any) error {
+		if got := len(raw.(*statementCachingConn).statements); got != 0 {
+			t.Errorf("cached statements after DDL = %d, want 0", got)
 		}
 		return nil
 	}); err != nil {
@@ -132,6 +162,203 @@ func TestStatementCacheStopsGrowingAtItsBound(t *testing.T) {
 	if err := conn.Raw(func(raw any) error {
 		if got := len(raw.(*statementCachingConn).statements); got > maxCachedStatements {
 			t.Errorf("cached statements = %d, past the bound %d", got, maxCachedStatements)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStatementCacheAdmitsHotStatementAfterFull(t *testing.T) {
+	db := openStatementCachingDB(t)
+	ctx := context.Background()
+	for i := range maxCachedStatements {
+		var n int
+		if err := db.QueryRowContext(ctx, fmt.Sprintf(`SELECT %d`, i)).Scan(&n); err != nil || n != i {
+			t.Fatalf("SELECT %d = %d, %v", i, n, err)
+		}
+	}
+	const hot = `SELECT 999999`
+	var n int
+	if err := db.QueryRowContext(ctx, hot).Scan(&n); err != nil || n != 999999 {
+		t.Fatalf("hot query = %d, %v", n, err)
+	}
+
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	var firstEntry *cachedStatement
+	if err := conn.Raw(func(raw any) error {
+		cached := raw.(*statementCachingConn)
+		if got := len(cached.statements); got != maxCachedStatements {
+			t.Fatalf("cached statements = %d, want %d", got, maxCachedStatements)
+		}
+		firstEntry = cached.statements[hot]
+		if firstEntry == nil {
+			t.Fatalf("hot statement was not admitted after cache filled")
+		}
+		if _, evicted := cached.statements[`SELECT 0`]; evicted {
+			t.Fatalf("least-recently-used idle statement was not evicted")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := conn.QueryRowContext(ctx, hot).Scan(&n); err != nil || n != 999999 {
+		t.Fatalf("second hot query = %d, %v", n, err)
+	}
+	if err := conn.Raw(func(raw any) error {
+		cached := raw.(*statementCachingConn)
+		if cached.statements[hot] != firstEntry {
+			t.Fatalf("hot statement was re-prepared instead of reused")
+		}
+		if cached.head != firstEntry {
+			t.Fatalf("hot statement was not promoted to most recently used")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStatementCacheNeverEvictsBusyStatement(t *testing.T) {
+	db := openStatementCachingDB(t)
+	ctx := context.Background()
+	for i := range 3 {
+		if _, err := db.ExecContext(ctx, `INSERT INTO item (id, name) VALUES (?, ?)`, i, fmt.Sprint("item", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const lruQuery = `SELECT id FROM item ORDER BY id`
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	rows, err := tx.QueryContext(ctx, lruQuery)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		t.Fatalf("expected first row from busy cursor, err=%v", rows.Err())
+	}
+	var first int
+	if err := rows.Scan(&first); err != nil || first != 0 {
+		t.Fatalf("first row = %d, %v", first, err)
+	}
+
+	for i := range maxCachedStatements {
+		var n int
+		if err := tx.QueryRowContext(ctx, fmt.Sprintf(`SELECT %d`, i)).Scan(&n); err != nil || n != i {
+			t.Fatalf("SELECT %d = %d, %v", i, n, err)
+		}
+	}
+
+	seen := []int{first}
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		seen = append(seen, id)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(seen) != "[0 1 2]" {
+		t.Fatalf("busy cursor rows = %v, want [0 1 2]", seen)
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.Raw(func(raw any) error {
+		cached := raw.(*statementCachingConn)
+		if got := len(cached.statements); got != maxCachedStatements {
+			t.Errorf("cached statements = %d, want %d", got, maxCachedStatements)
+		}
+		entry, ok := cached.statements[lruQuery]
+		if !ok {
+			t.Errorf("busy least-recently-used statement was evicted")
+		} else if entry.busy {
+			t.Errorf("busy statement stayed marked busy after cursor close")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStatementCacheRunsUncachedWhenEveryEntryIsBusy(t *testing.T) {
+	db := openStatementCachingDB(t)
+	ctx := context.Background()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	cursors := make([]*sql.Rows, 0, maxCachedStatements)
+	defer func() {
+		for _, r := range cursors {
+			_ = r.Close()
+		}
+	}()
+	for i := range maxCachedStatements {
+		r, err := tx.QueryContext(ctx, fmt.Sprintf(`SELECT %d`, i))
+		if err != nil {
+			t.Fatalf("open cursor %d: %v", i, err)
+		}
+		if !r.Next() {
+			t.Fatalf("cursor %d returned no row: %v", i, r.Err())
+		}
+		cursors = append(cursors, r)
+	}
+
+	const overflow = `SELECT 999998`
+	var n int
+	if err := tx.QueryRowContext(ctx, overflow).Scan(&n); err != nil || n != 999998 {
+		t.Fatalf("overflow query = %d, %v", n, err)
+	}
+	for i, r := range cursors {
+		var got int
+		if err := r.Scan(&got); err != nil || got != i {
+			t.Fatalf("cursor %d scan = %d, %v", i, got, err)
+		}
+		if err := r.Close(); err != nil {
+			t.Fatalf("cursor %d close: %v", i, err)
+		}
+	}
+	cursors = nil
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.Raw(func(raw any) error {
+		cached := raw.(*statementCachingConn)
+		if got := len(cached.statements); got != maxCachedStatements {
+			t.Errorf("cached statements = %d, want %d", got, maxCachedStatements)
+		}
+		if _, ok := cached.statements[overflow]; ok {
+			t.Errorf("overflow statement should not have evicted a busy statement")
 		}
 		return nil
 	}); err != nil {
