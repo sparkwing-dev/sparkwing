@@ -167,12 +167,13 @@ WHERE schemaname=current_schema() AND tablename IN ('runs','nodes','triggers','e
 	}
 }
 
-// safety: retirementSourceStore rewinds a fresh store to an earlier shipped schema the run retirement upgrade starts
-// from.
+// safety: retirementSourceStore rewinds a fresh store to an earlier shipped schema an upgrade starts from.
 func retirementSourceStore(t *testing.T, target *storetest.Target, version int) {
 	t.Helper()
 	st := target.Open(t)
 	switch version {
+	case 52:
+		store.RewindToSchema52ForTest(t, st)
 	case 51:
 		store.RewindToSchema51ForTest(t, st)
 	case 50:
@@ -225,6 +226,19 @@ func TestSchemaUpgradeAddsRetirementMarksAndPinsFromEarlierSchemas(t *testing.T)
 	}
 }
 
+func TestSchemaUpgradeAddsTheCapabilitySubjectIndexFromSchema52(t *testing.T) {
+	target := storetest.New(t)
+	retirementSourceStore(t, target, 52)
+	upgraded := target.Open(t)
+	fresh := storetest.New(t).Open(t)
+	if a, b := schemaShape(t, upgraded), schemaShape(t, fresh); a != b || !strings.Contains(a, "idx_capabilities_subject_root") {
+		t.Fatalf("schema 52 upgrade differs from a fresh store or lacks the subject index: %s", shapeDiff(a, b))
+	}
+	if a, b := schemaStamp(t, upgraded), schemaStamp(t, fresh); a != b {
+		t.Fatalf("upgraded stamp %q, fresh %q", a, b)
+	}
+}
+
 func TestFailedRetirementUpgradeLeavesTheEarlierStoreUnchanged(t *testing.T) {
 	target := storetest.New(t)
 	retirementSourceStore(t, target, 51)
@@ -234,7 +248,8 @@ func TestFailedRetirementUpgradeLeavesTheEarlierStoreUnchanged(t *testing.T) {
 	}
 	// safety: the planted name fails a later statement after the marker table and earlier indexes are built.
 	mutate(t, dialect, location, `CREATE INDEX idx_cron_fires_run ON cron_fires(team)`)
-	step := fmt.Sprintf("upgrade store schema %d to %d", store.ExpectedSchemaVersion()-1, store.ExpectedSchemaVersion())
+	const retirementFrom = 51
+	step := fmt.Sprintf("upgrade store schema %d to %d", retirementFrom, retirementFrom+1)
 	if st, err := target.TryOpen(); err == nil {
 		_ = st.Close()
 		t.Fatal("upgrade succeeded over a conflicting index")
@@ -244,7 +259,7 @@ func TestFailedRetirementUpgradeLeavesTheEarlierStoreUnchanged(t *testing.T) {
 	mutate(t, dialect, location, `DROP INDEX idx_cron_fires_run`)
 	if dialect == store.DialectSQLite {
 		// hack: the failed attempt's backup name carries the one-second timestamp the retry would use.
-		backups, err := filepath.Glob(fmt.Sprintf("%s.schema-%d-*.bak", location, store.ExpectedSchemaVersion()-1))
+		backups, err := filepath.Glob(fmt.Sprintf("%s.schema-%d-*.bak", location, retirementFrom))
 		if err != nil || len(backups) != 1 {
 			t.Fatalf("failed upgrade backups %q: %v", backups, err)
 		}

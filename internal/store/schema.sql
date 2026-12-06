@@ -1782,6 +1782,8 @@ CREATE INDEX idx_capabilities_recent_claim_observation ON capabilities(last_used
 
 CREATE INDEX idx_capabilities_binding ON capabilities(team,bind_run,bind_node,bind_generation);
 
+CREATE INDEX idx_capabilities_subject_root ON capabilities(team,subject_kind,subject_id,created_at,prefix) WHERE parent_id IS NULL;
+
 CREATE INDEX idx_run_effects_due ON run_effects(team,next_at) WHERE delivered_rev < desired_rev;
 
 CREATE INDEX idx_blob_records_expiry ON blob_records(team,expires_at);

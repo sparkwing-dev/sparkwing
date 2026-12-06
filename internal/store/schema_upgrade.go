@@ -35,6 +35,9 @@ const schema50Digest = "23db2a5f15a55f79c3431e7642aeddf40e0c3ef2bdbfb4d360b9ad26
 // safety: schema51Digest identifies a shipped schema 51 store; the run retirement upgrade runs only from it.
 const schema51Digest = "7026bec654b60746d5356b9025ad1590c5085d97addff79650b902befb04f9e2"
 
+// safety: schema52Digest identifies a shipped schema 52 store; the capability subject index upgrade runs only from it.
+const schema52Digest = "d96919f21bbb83e5bd354a5ca20b0202fca7b2d875c837b5545e34fba935aa47"
+
 var schemaUpgrades = []schemaUpgrade{
 	{
 		from: 30, release: "v0.69.2", digest: "d0f42d8e52dd4ce999ace44a3767b6302d87e54c3b79dd544dfc5cd1ff8c0cf4",
@@ -133,6 +136,14 @@ var schemaUpgrades = []schemaUpgrade{
  ON CONFLICT(team,run_id) DO NOTHING`,
 	}},
 	{from: 51, release: "schema 51", digest: schema51Digest, statements: retirementSchemaStatements},
+	{from: 52, release: "schema 52", digest: schema52Digest, statements: schema53CapabilitySubjectStatements},
+}
+
+// perf: every authenticated request finds its subject's root capability, which without this index scans every
+// capability of the team, and a busy controller holds a week of job awards.
+// safety: on PostgreSQL the build blocks writes to capabilities until the upgrade commits, before the controller serves.
+var schema53CapabilitySubjectStatements = []string{
+	`CREATE INDEX idx_capabilities_subject_root ON capabilities(team,subject_kind,subject_id,created_at,prefix) WHERE parent_id IS NULL`,
 }
 
 // safety: PostgreSQL index builds take SHARE locks on runs, nodes, triggers and eval_units

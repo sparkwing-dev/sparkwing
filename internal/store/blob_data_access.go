@@ -131,11 +131,14 @@ func checkBlobDataWriteTx(ctx context.Context, tx *storeTx, team Team, input blo
 	if err != nil {
 		return err
 	}
+	if receipt.Set {
+		return nil
+	}
 	set, err := blobReadSetTx(ctx, tx, resolved, blob.Digest(target.Digest))
 	if err != nil {
 		return err
 	}
-	if !receipt.Set && len(set.Edges) == 0 {
+	if len(set.Edges) == 0 {
 		return blob.ErrDigestNotReadable
 	}
 	return nil

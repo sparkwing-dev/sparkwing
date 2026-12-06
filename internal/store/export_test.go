@@ -189,13 +189,30 @@ const retirementSchemaDDL = "CREATE TABLE run_retirements (\n" +
 	"CREATE INDEX idx_runs_parent ON runs(team,parent_run_id) WHERE parent_run_id IS NOT NULL AND parent_run_id <> '';\n" +
 	"CREATE INDEX idx_runs_replay_of ON runs(team,replay_of_run_id) WHERE replay_of_run_id <> '';\n"
 
+// safety: capabilitySubjectIndexDDL is the index the schema 53 upgrade adds.
+const capabilitySubjectIndexDDL = "\nCREATE INDEX idx_capabilities_subject_root ON capabilities(team,subject_kind,subject_id,created_at,prefix) WHERE parent_id IS NULL;\n"
+
+// safety: the digest proves the fixture is the shipped schema 52 DDL, without the capability subject index.
+func schema52NeutralForTest(t testing.TB) string {
+	t.Helper()
+	if !strings.Contains(schemaNeutral, capabilitySubjectIndexDDL) {
+		t.Fatal("schema lacks the capability subject index")
+	}
+	neutral := strings.Replace(schemaNeutral, capabilitySubjectIndexDDL, "", 1)
+	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(neutral))); got != schema52Digest {
+		t.Fatalf("schema 52 fixture digest %s", got)
+	}
+	return neutral
+}
+
 // safety: the digest proves the fixture is the shipped schema 51 DDL, without retirement marks, pins and their indexes.
 func schema51NeutralForTest(t testing.TB) string {
 	t.Helper()
-	if !strings.Contains(schemaNeutral, retirementSchemaDDL) {
+	schema52 := schema52NeutralForTest(t)
+	if !strings.Contains(schema52, retirementSchemaDDL) {
 		t.Fatal("schema lacks the run retirement DDL")
 	}
-	neutral := strings.Replace(schemaNeutral, retirementSchemaDDL, "", 1)
+	neutral := strings.Replace(schema52, retirementSchemaDDL, "", 1)
 	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(neutral))); got != schema51Digest {
 		t.Fatalf("schema 51 fixture digest %s", got)
 	}
@@ -374,9 +391,18 @@ func SeedInvitationEmailsForTest(t testing.TB, st *Store, accountID string, n in
 	}
 }
 
+// RewindToSchema52ForTest returns a store to the schema 52 tables, before the capability subject index.
+func RewindToSchema52ForTest(t testing.TB, st *Store) {
+	t.Helper()
+	if _, err := st.DB().ExecContext(t.Context(), `DROP INDEX idx_capabilities_subject_root`); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // RewindToSchema51ForTest returns a store to the schema 51 tables, before retirement marks, pins and their indexes.
 func RewindToSchema51ForTest(t testing.TB, st *Store) {
 	t.Helper()
+	RewindToSchema52ForTest(t, st)
 	for _, statement := range []string{
 		`DROP INDEX idx_runs_replay_of`,
 		`DROP INDEX idx_runs_parent`,
@@ -810,7 +836,7 @@ func RunKeepReasonsForTest(t testing.TB, s *Store, team Team, id string) []strin
 
 // SchemaDigestForTest returns the baseline digest of a shipped schema version this binary upgrades from.
 func SchemaDigestForTest(version int) string {
-	return map[int]string{46: schema46Digest, 47: schema47Digest, 48: schema48Digest, 49: schema49Digest, 50: schema50Digest, 51: schema51Digest}[version]
+	return map[int]string{46: schema46Digest, 47: schema47Digest, 48: schema48Digest, 49: schema49Digest, 50: schema50Digest, 51: schema51Digest, 52: schema52Digest}[version]
 }
 
 // RewindEventCountersForTest returns a store to schema 50: without retirement and the narrow counter table.

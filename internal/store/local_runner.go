@@ -131,7 +131,7 @@ func (o *Operator) ActiveLocalRunner(ctx context.Context, subject string) (_ Loc
 		return LocalRunnerInstance{}, err
 	}
 	defer rollbackUnlessDone(tx, &err)
-	rows, err := tx.queryContext(ctx, `SELECT prefix FROM capabilities WHERE team=? AND subject_kind='local' AND subject_id=? AND parent_id IS NULL ORDER BY created_at,prefix`, DefaultTeam, subject)
+	rows, err := tx.queryContext(ctx, subjectRootCapabilitiesSQL, DefaultTeam, capability.SubjectLocal, subject)
 	if err != nil {
 		return LocalRunnerInstance{}, err
 	}

@@ -112,12 +112,18 @@ func AuthorizeUpload(a Authority, i UploadIdentity, kind Kind) error {
 	return ErrDigestNotReadable
 }
 
+// OwnReceiptAuthorizes reports whether the caller's own receipt for the digest authorizes r, whatever its read set.
+func OwnReceiptAuthorizes(r EdgeRequest) bool {
+	return validDigest(r.Digest) && slices.Contains(Kinds, r.TargetKind) && r.OwnReceipt.Set &&
+		r.OwnReceipt.Value.Digest == r.Digest && AuthorizeUpload(r.Authority, r.OwnReceipt.Value.Identity, r.TargetKind) == nil
+}
+
 // AuthorizeEdge checks receipt identity or a declared readable edge.
 func AuthorizeEdge(r EdgeRequest) error {
 	if !validDigest(r.Digest) || !slices.Contains(Kinds, r.TargetKind) {
 		return ErrDigestNotReadable
 	}
-	if r.OwnReceipt.Set && r.OwnReceipt.Value.Digest == r.Digest && AuthorizeUpload(r.Authority, r.OwnReceipt.Value.Identity, r.TargetKind) == nil {
+	if OwnReceiptAuthorizes(r) {
 		return nil
 	}
 	a := r.Authority

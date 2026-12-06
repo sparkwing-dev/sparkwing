@@ -51,6 +51,9 @@ func (o *Operator) ReadAuthentication(ctx context.Context, lookup capability.Cre
 	return out, nil
 }
 
+// perf: idx_capabilities_subject_root serves this lookup in its own order, which every authenticated request makes.
+const subjectRootCapabilitiesSQL = `SELECT prefix FROM capabilities WHERE team=? AND subject_kind=? AND subject_id=? AND parent_id IS NULL ORDER BY created_at,prefix`
+
 func (s *Store) readPeerAuthentication(ctx context.Context, lookup capability.CredentialLookup, evidence capability.RequestEvidence) (capability.AuthenticationSnapshot, error) {
 	if lookup.Peer.Kind != capability.SubjectLocal || lookup.Peer.ID == "" || lookup.Digest != ([32]byte{}) || lookup.Audience != "" || evidence.Target.Team != "" && evidence.Target.Team != string(DefaultTeam) {
 		return capability.AuthenticationSnapshot{}, authorityError(hosterr.Unauthenticated, "verified local peer required")
@@ -64,7 +67,7 @@ func (s *Store) readPeerAuthentication(ctx context.Context, lookup capability.Cr
 			return capability.AuthenticationSnapshot{}, err
 		}
 		ref := capability.AuthorityRef{Kind: capability.AuthorityCapability}
-		rows, err := tx.queryContext(ctx, `SELECT prefix FROM capabilities WHERE team=? AND subject_kind=? AND subject_id=? AND parent_id IS NULL ORDER BY created_at,prefix`, team, lookup.Peer.Kind, lookup.Peer.ID)
+		rows, err := tx.queryContext(ctx, subjectRootCapabilitiesSQL, team, lookup.Peer.Kind, lookup.Peer.ID)
 		if err != nil {
 			return capability.AuthenticationSnapshot{}, err
 		}
