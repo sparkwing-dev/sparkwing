@@ -6,8 +6,11 @@ rows change. Earlier recognized baselines run their existing upgrades first, and
 backup.
 
 Before upgrading, take a consistent backup with the controller binary that currently opens the store, as
-[Upgrade order and rollback](../backup-restore.md#upgrade-order-and-rollback) describes. The older binary refuses a
-store at a newer schema, so restore that backup to a separate target to roll back.
+[Upgrade order and rollback](../backup-restore.md#upgrade-order-and-rollback) describes. To recover, stop the
+upgraded controller before restoring. Restore the backup to a separate target, such as a new SQLite file or an empty
+PostgreSQL database, and open that target with the older binary. The older binary refuses a store at a newer schema,
+so it cannot open the upgraded store.
 
-For PostgreSQL, the index build reads `capabilities` once and blocks writes to it until the upgrade transaction
-commits. The controller applies the upgrade when it opens the store, before it serves.
+For PostgreSQL, schedule the upgrade in a maintenance window. The index build reads `capabilities` once and blocks
+writes to it until the upgrade transaction commits; the table holds every unexpired per-job award, so it grows with
+the jobs a controller runs. The controller applies the upgrade when it opens the store, before it serves.

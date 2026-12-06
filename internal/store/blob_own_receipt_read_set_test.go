@@ -18,10 +18,12 @@ func TestAnOwnReceiptAuthorizesWithoutReadingTheDigestsOtherRecords(t *testing.T
 	for _, tc := range []struct {
 		name        string
 		intent      blob.UploadIntent
+		kind        blob.Kind
 		readsOthers bool
 	}{
-		{"the uploader commits its own receipt", owner, false},
-		{"a job without a receipt", other, true},
+		{"the uploader commits the kind its receipt covers", owner, blob.KindOutput, false},
+		{"the uploader commits a kind its receipt does not cover", owner, blob.KindPrepared, true},
+		{"a job without a receipt", other, blob.KindOutput, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := s.inTxOnce(t.Context(), func(tx *storeTx) error {
@@ -32,13 +34,15 @@ func TestAnOwnReceiptAuthorizesWithoutReadingTheDigestsOtherRecords(t *testing.T
 				if err != nil {
 					return err
 				}
-				target := capability.DataTarget{Operation: capability.DataRecord, Digest: string(tc.intent.Digest), RecordKind: string(blob.KindOutput)}
-				for check, err := range map[string]error{
-					"record commit":    records.authorizeDigestTx(t.Context(), tx, actor, blob.KindOutput, tc.intent.Digest),
-					"data write check": checkBlobDataWriteTx(t.Context(), tx, "a", tc.intent.Authority, target),
-				} {
-					if read := err != nil && strings.Contains(err.Error(), "blob_records"); read != tc.readsOthers {
-						t.Errorf("%s read the digest's other records = %t, want %t (err %v)", check, read, tc.readsOthers, err)
+				checks := map[string]error{"record commit": records.authorizeDigestTx(t.Context(), tx, actor, tc.kind, tc.intent.Digest)}
+				if tc.kind == blob.KindOutput {
+					target := capability.DataTarget{Operation: capability.DataRecord, Digest: string(tc.intent.Digest), RecordKind: string(tc.kind)}
+					checks["data write check"] = checkBlobDataWriteTx(t.Context(), tx, "a", tc.intent.Authority, target)
+				}
+				for check, err := range checks {
+					read := err != nil && strings.Contains(err.Error(), "blob_records")
+					if tc.readsOthers && !read || !tc.readsOthers && err != nil {
+						t.Errorf("%s = %v, want %s", check, err, map[bool]string{true: "a read of the hidden records", false: "allowed without reading them"}[tc.readsOthers])
 					}
 				}
 				return errRollBack

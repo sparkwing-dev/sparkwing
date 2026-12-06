@@ -231,8 +231,11 @@ func TestSchemaUpgradeAddsTheCapabilitySubjectIndexFromSchema52(t *testing.T) {
 	retirementSourceStore(t, target, 52)
 	upgraded := target.Open(t)
 	fresh := storetest.New(t).Open(t)
-	if a, b := schemaShape(t, upgraded), schemaShape(t, fresh); a != b || !strings.Contains(a, "idx_capabilities_subject_root") {
-		t.Fatalf("schema 52 upgrade differs from a fresh store or lacks the subject index: %s", shapeDiff(a, b))
+	if a, b := schemaShape(t, upgraded), schemaShape(t, fresh); a != b {
+		t.Fatalf("schema 52 upgrade differs from a fresh store: %s", shapeDiff(a, b))
+	}
+	if got, want := tableIndexes(t, upgraded, "capabilities"), tableIndexes(t, fresh, "capabilities"); got != want || !strings.Contains(got, "idx_capabilities_subject_root ") {
+		t.Fatalf("upgraded capability indexes differ from a fresh store's: %s", shapeDiff(got, want))
 	}
 	if a, b := schemaStamp(t, upgraded), schemaStamp(t, fresh); a != b {
 		t.Fatalf("upgraded stamp %q, fresh %q", a, b)
@@ -280,11 +283,17 @@ func TestFailedRetirementUpgradeLeavesTheEarlierStoreUnchanged(t *testing.T) {
 // safety: schemaShape compares index names only, so the definitions of the run indexes are compared here.
 func runIndexes(t *testing.T, st *store.Store) string {
 	t.Helper()
-	query := `SELECT name || ' ' || sql FROM sqlite_master WHERE type='index' AND tbl_name='runs' AND sql IS NOT NULL ORDER BY name`
+	return tableIndexes(t, st, "runs")
+}
+
+// safety: tableIndexes lists each of table's indexes with its definition, which schemaShape leaves out.
+func tableIndexes(t *testing.T, st *store.Store, table string) string {
+	t.Helper()
+	query := `SELECT name || ' ' || sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL ORDER BY name`
 	if st.Dialect() == store.DialectPostgres {
-		query = `SELECT indexname || ' ' || replace(indexdef, current_schema() || '.', '') FROM pg_indexes WHERE schemaname=current_schema() AND tablename='runs' ORDER BY 1`
+		query = `SELECT indexname || ' ' || replace(indexdef, current_schema() || '.', '') FROM pg_indexes WHERE schemaname=current_schema() AND tablename=$1 ORDER BY 1`
 	}
-	rows, err := st.DB().Query(query)
+	rows, err := st.DB().Query(query, table)
 	if err != nil {
 		t.Fatal(err)
 	}
