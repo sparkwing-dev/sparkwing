@@ -63,7 +63,7 @@ func (c *ControllerControl) claim(ctx context.Context, namespace string, exclude
 	demand := c.demand
 	demand.Kinds, demand.Labels = slices.Clone(demand.Kinds), slices.Clone(demand.Labels)
 	demand.Wait = wait
-	demand.CompactSource = true
+	demand.CompactSource = slices.Contains(demand.Kinds, capability.UnitNode)
 	demand.JobNamespace = namespace
 	demand.ExcludedTeamLabels = slices.Clone(excludedTeamLabels)
 	response, err := c.client.Claim(ctx, demand)

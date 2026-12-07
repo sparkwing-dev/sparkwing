@@ -189,7 +189,7 @@ const retirementSchemaDDL = "CREATE TABLE run_retirements (\n" +
 	"CREATE INDEX idx_runs_parent ON runs(team,parent_run_id) WHERE parent_run_id IS NOT NULL AND parent_run_id <> '';\n" +
 	"CREATE INDEX idx_runs_replay_of ON runs(team,replay_of_run_id) WHERE replay_of_run_id <> '';\n"
 
-const awardScheduleIndexDDL = "\nCREATE INDEX idx_nodes_award_schedule_pending ON nodes(team,run_id) WHERE (status='pending' AND (claimed_by IS NULL OR claimed_by='') AND ready_at IS NULL) OR (status<>'done' AND cancel_requested_at IS NOT NULL);\n"
+const awardScheduleIndexDDL = "CREATE INDEX idx_nodes_award_schedule_pending ON nodes(team,run_id) WHERE (status='pending' AND (claimed_by IS NULL OR claimed_by='') AND ready_at IS NULL) OR (status<>'done' AND cancel_requested_at IS NOT NULL);\n"
 
 // safety: capabilitySubjectIndexDDL is the index the schema 53 upgrade adds.
 const capabilitySubjectIndexDDL = "\nCREATE INDEX idx_capabilities_subject_root ON capabilities(team,subject_kind,subject_id,created_at,prefix) WHERE parent_id IS NULL;\n"

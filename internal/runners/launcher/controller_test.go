@@ -99,6 +99,7 @@ func TestControllerClaimPreservesAwardWithoutRetry(t *testing.T) {
 			demand := controllerwire.ClaimRequest{RunnerVersion: "v1.2.3", Kinds: []capability.UnitKind{kind}, Labels: []string{"os=linux"}}
 			want := demand
 			want.JobNamespace = "cloud"
+			want.CompactSource = kind == capability.UnitNode
 			calls := 0
 			control, err := NewControllerControl(launcherWireFake{claim: func(ctx context.Context, got controllerwire.ClaimRequest) (controllerwire.ClaimResponse, error) {
 				calls++
