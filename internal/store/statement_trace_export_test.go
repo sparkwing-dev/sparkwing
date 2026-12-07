@@ -95,7 +95,7 @@ func (t *StatementTrace) statement(query string) {
 	if strings.Contains(query, "manifest_record") && strings.Contains(query, "FROM nodes WHERE team=") && strings.Contains(query, "ORDER BY seq,node_id") {
 		t.wideRunReads++
 	}
-	if strings.HasPrefix(query, "SELECT "+capabilityRecordColumns+" FROM capabilities") {
+	if strings.Contains(query, "SELECT "+capabilityRecordColumns+" FROM capabilities") {
 		t.authorityReads++
 	}
 	if strings.HasPrefix(query, "SELECT prefix FROM capabilities WHERE digest=") {

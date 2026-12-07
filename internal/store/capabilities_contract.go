@@ -264,7 +264,18 @@ func loadCapabilityTx(ctx context.Context, tx *storeTx, prefix string) (capabili
 }
 
 func (op *Operator) loadCapabilityRecordTx(ctx context.Context, tx *storeTx, prefix string) (CapabilityRecord, error) {
-	record, err := scanCapabilityRecord(tx.QueryRowContext(ctx, "SELECT "+capabilityRecordColumns+" FROM capabilities WHERE prefix = ?", prefix))
+	return op.loadCapabilityRecordAtTx(ctx, tx, prefix, nil)
+}
+
+func (op *Operator) loadCapabilityRecordAtTx(ctx context.Context, tx *storeTx, prefix string, sampled *time.Time) (CapabilityRecord, error) {
+	query := "SELECT " + capabilityRecordColumns + " FROM capabilities WHERE prefix = ?"
+	var row rowScanner
+	if sampled != nil && tx.store.usesPostgresClock() && !tx.fixedSnapshot {
+		row = tx.queryRowWithClock(ctx, sampled, query, prefix)
+	} else {
+		row = tx.QueryRowContext(ctx, query, prefix)
+	}
+	record, err := scanCapabilityRecord(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return CapabilityRecord{}, authorityError(hosterr.Unauthenticated, "authority is unavailable")
 	}
@@ -353,13 +364,17 @@ func bearerAuthorityNode(ref capability.AuthorityRef, record CapabilityRecord, e
 }
 
 func (op *Operator) readAuthorityNodeTx(ctx context.Context, tx *storeTx, ref capability.AuthorityRef, sessionChild ...authorityNode) (authorityNode, error) {
+	return op.readAuthorityNodeAtTx(ctx, tx, ref, nil, sessionChild...)
+}
+
+func (op *Operator) readAuthorityNodeAtTx(ctx context.Context, tx *storeTx, ref capability.AuthorityRef, sampled *time.Time, sessionChild ...authorityNode) (authorityNode, error) {
 	if !validAuthorityRef(ref) {
 		return authorityNode{}, authorityError(hosterr.Unauthenticated, "invalid authority reference")
 	}
 	node := authorityNode{principal: capability.Principal{Authority: ref}}
 	if ref.Kind == capability.AuthorityCapability {
 
-		record, err := tx.operator.loadCapabilityRecordTx(ctx, tx, ref.ID)
+		record, err := tx.operator.loadCapabilityRecordAtTx(ctx, tx, ref.ID, sampled)
 		if err != nil {
 			return node, err
 		}
@@ -373,7 +388,14 @@ func (op *Operator) readAuthorityNodeTx(ctx context.Context, tx *storeTx, ref ca
 		if len(sessionChild) != 0 {
 			team = sessionChild[0].principal.Capability.Team
 		}
-		err := tx.QueryRowContext(ctx, "SELECT credential_epoch,principal,COALESCE(?,team,''),account_id,capability_prefix,created_at,expires_at,revoked_at,COALESCE((SELECT epoch FROM session_membership_epochs WHERE session_hash=sessions.hash AND team=COALESCE(?,sessions.team)),-1) FROM sessions WHERE hash = ?", team, team, ref.ID).Scan(&credentialEpoch, &c.Subject.ID, &c.Team, &account, &parent, &created, &expires, &revoked, &epoch)
+		query := "SELECT credential_epoch,principal,COALESCE(?,team,''),account_id,capability_prefix,created_at,expires_at,revoked_at,COALESCE((SELECT epoch FROM session_membership_epochs WHERE session_hash=sessions.hash AND team=COALESCE(?,sessions.team)),-1) FROM sessions WHERE hash = ?"
+		var row rowScanner
+		if sampled != nil && tx.store.usesPostgresClock() && !tx.fixedSnapshot {
+			row = tx.queryRowWithClock(ctx, sampled, query, team, team, ref.ID)
+		} else {
+			row = tx.QueryRowContext(ctx, query, team, team, ref.ID)
+		}
+		err := row.Scan(&credentialEpoch, &c.Subject.ID, &c.Team, &account, &parent, &created, &expires, &revoked, &epoch)
 		if err != nil {
 			return node, err
 		}
@@ -543,13 +565,19 @@ func verifyAuthorityChainTx(ctx context.Context, tx *storeTx, ref capability.Aut
 		key := newAuthorityMemoKey(ref, sessionChild)
 		entry, ok := tx.verifiedAuthority[key]
 		if !ok {
+			var sampled time.Time
 			if leaf != nil && len(chain) == 0 {
 				entry.raw = *leaf
 			} else {
-				entry.raw, err = tx.operator.readAuthorityNodeTx(ctx, tx, ref, sessionChild...)
+				entry.raw, err = tx.operator.readAuthorityNodeAtTx(ctx, tx, ref, &sampled, sessionChild...)
 			}
-			if err == nil && !capability.CredentialAlive(entry.raw.principal.Capability, tx.now(ctx)) {
-				err = authorityError(hosterr.Unauthenticated, "authority has ended")
+			if err == nil {
+				if sampled.IsZero() {
+					sampled = tx.now(ctx)
+				}
+				if !capability.CredentialAlive(entry.raw.principal.Capability, sampled) {
+					err = authorityError(hosterr.Unauthenticated, "authority has ended")
+				}
 			}
 			if err == nil {
 				entry.verified, err = verifyAuthorityNodeTx(ctx, tx, entry.raw)

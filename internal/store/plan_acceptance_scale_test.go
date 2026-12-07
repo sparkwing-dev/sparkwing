@@ -195,7 +195,7 @@ func TestPostgresJobLifecycleReusesLockedAuthority(t *testing.T) {
 	storetest.PostgresURL(t)
 	trace := &store.StatementTrace{}
 	want := map[string]struct{ authority, clocks int64 }{
-		"claim": {11, 51}, "exchange": {11, 6}, "capacity": {6, 18}, "start": {4, 30}, "renewal": {7, 17}, "completion": {4, 41},
+		"claim": {11, 42}, "exchange": {11, 3}, "capacity": {6, 14}, "start": {4, 25}, "renewal": {7, 14}, "completion": {4, 36},
 	}
 	traceJobLifecycle(t, trace, 1, 2, func(request string, _ *store.Store) {
 		got := trace.Take()
