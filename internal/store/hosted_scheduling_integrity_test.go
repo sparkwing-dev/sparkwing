@@ -7,6 +7,7 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/internal/storetest"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
@@ -93,6 +94,54 @@ func TestPostgresHostedSchedulingValidationSwitch(t *testing.T) {
 				if err != nil || row.ClaimedBy != "" || row.Generation != 0 {
 					t.Fatalf("failed claim altered the job fence: holder=%q generation=%d, %v", row.ClaimedBy, row.Generation, err)
 				}
+			}
+		})
+	}
+}
+
+func TestPostgresTouchedSchedulingDeclarationOnStartAndReport(t *testing.T) {
+	storetest.PostgresURL(t)
+	for _, route := range []string{"start", "report"} {
+		t.Run(route, func(t *testing.T) {
+			t.Setenv("SPARKWING_FULL_SCHEDULING_VALIDATION", "")
+			s := tracedPlanStore(t, "controller", &store.StatementTrace{})
+			tenant, ref, claim := compactExchangeFixture(t, s, 2)
+			ctx := t.Context()
+			issued, err := s.AsOperator().ExchangeCapability(ctx, capability.ExchangeSpec{BootstrapPrefix: claim.Award.CapabilityPrefix})
+			if err != nil {
+				t.Fatal(err)
+			}
+			prefix := issued.Capability.Prefix
+			actor := runstate.Actor{
+				Kind: runstate.ActorHolder, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: prefix}, CapabilityPrefix: prefix,
+				NodeFence: runspec.NodeFence{RunID: ref.RunID, NodeID: ref.NodeID, Holder: claim.Award.Holder, Generation: claim.Award.Generation},
+			}
+			binding := runstate.CapacityBinding{RunID: string(ref.RunID), NodeID: string(ref.NodeID), Generation: int64(actor.Generation)}
+			if got, err := tenant.MayStart(ctx, binding, actor); err != nil || got.Kind != runstate.AcquireGranted {
+				t.Fatalf("capacity: %+v, %v", got, err)
+			}
+			start := store.StartNode{Ref: ref, Actor: actor, SourceAttempt: new(runspec.AttemptOrdinal(0))}
+			var command store.NodeCommand = start
+			if route == "report" {
+				started, err := tenant.TransitionNode(ctx, start)
+				if err != nil {
+					t.Fatal(err)
+				}
+				command = store.ReportNode{Ref: ref, Actor: actor, SourceAttempt: &started.Attempt, Outcome: runstate.NodeSuccess, Result: &runstate.NodeResult{Outcome: runstate.NodeSuccess}}
+			}
+			before, err := tenant.ReadNode(ctx, ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.DB().ExecContext(ctx, `UPDATE nodes SET spec_json=$1 WHERE team=$2 AND run_id=$3 AND node_id=$4`, []byte(`{"id":"barrier","steps":[{"id":"changed"}]}`), tenant.Team(), ref.RunID, ref.NodeID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tenant.TransitionNode(ctx, command); err == nil || !strings.Contains(err.Error(), "stored scheduling facts") {
+				t.Fatalf("%s error = %v", route, err)
+			}
+			after, err := tenant.ReadNode(ctx, ref)
+			if err != nil || after.StateSeq != before.StateSeq || after.Status != before.Status {
+				t.Fatalf("refused %s changed the node state: %+v, %v", route, after, err)
 			}
 		})
 	}

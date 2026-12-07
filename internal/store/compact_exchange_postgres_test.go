@@ -183,3 +183,73 @@ func replaceCompactJobProjection(t *testing.T, s *store.Store, ref runspec.NodeR
 		t.Fatal(err)
 	}
 }
+
+func TestPostgresCompactDocumentReadStaysInTeam(t *testing.T) {
+	storetest.PostgresURL(t)
+	s := tracedPlanStore(t, "controller", &store.StatementTrace{})
+	tenant, ref, claim := compactExchangeFixture(t, s, 1)
+	ctx := t.Context()
+	issued, err := s.AsOperator().ExchangeCapability(ctx, capability.ExchangeSpec{BootstrapPrefix: claim.Award.CapabilityPrefix, CompactJob: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shadowScopedJobs(t, s, true, `UPDATE scoped_nodes SET team='foreign',compact_exchange_seal=convert_to('{}','UTF8')`)
+	_, seal, err := tenant.ReadCompactExchangeDocuments(ctx, ref, issued.Capability.Prefix)
+	if err != nil || seal == nil || seal.Root == "foreign-root" {
+		t.Fatalf("scoped compact read returned %v, %v", seal, err)
+	}
+}
+
+func shadowScopedJobs(t *testing.T, s *store.Store, includeRuns bool, changeForeignNode string) {
+	t.Helper()
+	ctx := t.Context()
+	runCommands := []string{
+		`CREATE TABLE scoped_runs AS SELECT * FROM runs WHERE false`,
+		`INSERT INTO scoped_runs SELECT * FROM runs`,
+		`UPDATE scoped_runs SET team='foreign',compact_exchange_root='foreign-root'`,
+		`INSERT INTO scoped_runs SELECT * FROM runs`,
+		`ALTER TABLE runs RENAME TO original_runs`,
+		`ALTER TABLE scoped_runs RENAME TO runs`,
+	}
+	commands := []string{
+		`CREATE TABLE scoped_nodes AS SELECT * FROM nodes WHERE false`,
+		`INSERT INTO scoped_nodes SELECT * FROM nodes`,
+		changeForeignNode,
+		`INSERT INTO scoped_nodes SELECT * FROM nodes`,
+		`ALTER TABLE nodes RENAME TO original_nodes`,
+		`ALTER TABLE scoped_nodes RENAME TO nodes`,
+	}
+	if includeRuns {
+		commands = append(commands, runCommands...)
+	}
+	for _, command := range commands {
+		if _, err := s.DB().ExecContext(ctx, command); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestPostgresClockedCapacityJobReadStaysInTeam(t *testing.T) {
+	storetest.PostgresURL(t)
+	s := tracedPlanStore(t, "controller", &store.StatementTrace{})
+	tenant, ref, claim := compactExchangeFixture(t, s, 1)
+	ctx := t.Context()
+	issued, err := s.AsOperator().ExchangeCapability(ctx, capability.ExchangeSpec{BootstrapPrefix: claim.Award.CapabilityPrefix})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := issued.Capability.Prefix
+	actor := runstate.Actor{
+		Kind: runstate.ActorHolder, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: prefix}, CapabilityPrefix: prefix,
+		NodeFence: runspec.NodeFence{RunID: ref.RunID, NodeID: ref.NodeID, Holder: claim.Award.Holder, Generation: claim.Award.Generation},
+	}
+	shadowScopedJobs(t, s, false, `UPDATE scoped_nodes SET team='foreign',execution_json=convert_to('invalid','UTF8'),spec_json=convert_to('invalid','UTF8')`)
+	binding := runstate.CapacityBinding{RunID: string(ref.RunID), NodeID: string(ref.NodeID), Generation: int64(actor.Generation)}
+	got, err := tenant.MayStart(ctx, binding, actor)
+	if err != nil || got.Kind != runstate.AcquireGranted {
+		t.Fatalf("scoped capacity = %+v, %v", got, err)
+	}
+	if _, err := tenant.TransitionNode(ctx, store.StartNode{Ref: ref, Actor: actor, SourceAttempt: new(runspec.AttemptOrdinal(0))}); err != nil {
+		t.Fatalf("scoped start read: %v", err)
+	}
+}

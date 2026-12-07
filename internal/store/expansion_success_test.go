@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -253,5 +254,35 @@ func TestListDeclaredStepsCarriesAcceptedGeneratedDeclaration(t *testing.T) {
 	}
 	if want := map[string][]string{"job": {"step"}, "generated": {"deploy", "build"}}; !reflect.DeepEqual(declared, want) {
 		t.Fatalf("declared steps = %v, want %v", declared, want)
+	}
+}
+
+// Acceptance validates the intended rows. A write-side fault that changes a
+// stored declaration is caught when the host first reads the persisted graph.
+func TestHostExpansionDetectsPersistedDriftAtFirstSchedulingRead(t *testing.T) {
+	tenant, request := successfulExpansionFixture(t)
+	_, err := tenant.s.db.ExecContext(t.Context(), `CREATE TRIGGER change_generated_declaration
+ AFTER INSERT ON nodes WHEN NEW.team='a' AND NEW.run_id='run' AND NEW.node_id='generated'
+ BEGIN
+   UPDATE nodes SET spec_json=CAST('{"id":"generated","steps":[{"id":"different"}],"groups":["group"],"deps":["job"],"retry":{"attempts":2}}' AS BLOB)
+   WHERE team=NEW.team AND run_id=NEW.run_id AND node_id=NEW.node_id;
+ END`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted, err := tenant.AcceptExpansion(t.Context(), request)
+	if err != nil || accepted.State != runstate.ExpansionAccepted || len(accepted.Nodes) != 1 {
+		t.Fatalf("commit expansion: %+v, %v", accepted, err)
+	}
+	snapshot, err := tenant.ReadSnapshot(t.Context(), string(request.Source.RunID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := snapshot.Scheduling(); err == nil || !strings.Contains(err.Error(), "generated\" differs from its accepted declaration") {
+		t.Fatalf("persisted scheduling read = %v, want a declaration refusal", err)
+	}
+	node, err := tenant.ReadNode(t.Context(), accepted.Nodes[0].Ref)
+	if err != nil || node.ReadyAt != nil || node.Generation != 0 || node.ClaimedBy != "" {
+		t.Fatalf("refused generated job became eligible for award: %+v, %v", node, err)
 	}
 }
