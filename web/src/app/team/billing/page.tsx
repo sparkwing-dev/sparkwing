@@ -308,8 +308,11 @@ function PricesPanel({ billing }: { billing: Billing }) {
       )}
       <div className="px-4 py-3 border-t border-[var(--border)] text-xs text-[var(--muted)] space-y-1">
         <p>
-          Usage is charged in {billing.slice_seconds}-second slices, each paid
-          before it runs; unused slice time is refunded. {fmtCredits(billing.credits_per_dollar)} credits cost $1.
+          {billing.slice_seconds > 60 ? (
+            <>Cloud jobs prepay up to {billing.slice_seconds} seconds at a time, with a 60-second fallback. Unused slice time is refunded.</>
+          ) : (
+            <>Usage is charged in {billing.slice_seconds}-second slices, each paid before it runs; unused slice time is refunded.</>
+          )}{" "}{fmtCredits(billing.credits_per_dollar)} credits cost $1.
         </p>
         {storage ? (
           <p>

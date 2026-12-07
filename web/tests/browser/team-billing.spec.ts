@@ -122,6 +122,12 @@ async function mockController(page: Page, mock: Mock = {}) {
   return seen;
 }
 
+test("the billing page explains the shorter fallback for hosted jobs", async ({ page }) => {
+  await mockController(page, { billing: { slice_seconds: 180 } });
+  await page.goto("/team/billing");
+  await expect(page.getByText(/Cloud jobs prepay up to 180 seconds at a time, with a 60-second fallback/)).toBeVisible();
+});
+
 test("an owner sees prices from the controller and starts a checkout", async ({
   page,
 }) => {

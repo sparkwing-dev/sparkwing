@@ -119,6 +119,8 @@ func CheckHostedSlicePreparation(t *testing.T, s *Store) {
 		t.Fatalf("bootstrap expiry=%v; want %v", claim.Award.LeaseExpiresAt, want)
 	}
 	root, fence := launcherMeteredFence(t, s, demand, claim, capability.UnitNode)
+	// safety: disabling the option while the initial reservation is outstanding must not extend preparation.
+	s.hostedSliceSeconds = SliceSeconds
 	*now = now.Add(30 * time.Second)
 	prepared, err := s.renewLauncherPreparation(ctx, root, []capability.LeaseRef{fence})
 	if want := now.Add(time.Minute); err != nil || len(prepared) != 1 || !prepared[0].ExpiresAt.Equal(want) {

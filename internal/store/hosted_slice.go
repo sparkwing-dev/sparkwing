@@ -36,8 +36,8 @@ func (s *Store) reservationSeconds(unit capability.UnitKind, cloud bool) int64 {
 
 // safety: a longer initial reservation funds execution. Bootstrap authority keeps its preparation deadline.
 func (s *Store) bootstrapSliceBound(c capability.Capability, now time.Time) time.Time {
-	if c.Delivery == capability.DeliveryBootstrap && c.Billing != nil && c.Billing.Metered &&
-		s.reservationSeconds(c.Unit, c.Billing.ExecutorClass == TierCloud) > SliceSeconds {
+	if s.dialect == DialectPostgres && c.Unit == capability.UnitNode && c.Delivery == capability.DeliveryBootstrap &&
+		c.Billing != nil && c.Billing.Metered && c.Billing.ExecutorClass == TierCloud {
 		return now.Add(SliceSeconds * time.Second)
 	}
 	return time.Time{}
