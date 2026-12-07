@@ -815,7 +815,7 @@ var commandIntros = map[string]string{
 	"sparkwing operator object-store reset-breaker": "Clear the controller's tripped object-store budget breaker under operator authority.",
 	"sparkwing operator object-store status":        "Show the controller's object-store request budget and breaker state.",
 	"sparkwing operator object-store show-settings": "Show retention windows, the database alarm threshold and the default storage tier.",
-	"sparkwing operator object-store set-retention": "Update the supplied retention windows. Other storage settings keep their values.",
+	"sparkwing operator object-store set-retention": "Update either retention window or both. Zero disables expiration for that window. Each worker uses the new value on its next pass without a restart.",
 	"sparkwing operator secrets rotate":             "Reseal the controller's stored secrets and keys under its current encryption key. Use --verify to check remaining old-key rows without writing.",
 	"sparkwing operator teams create":               "Create a team and print its first administrator credential once. Existing or retired slugs are refused.",
 	"sparkwing operator teams reissue-admin":        "Print a fresh administrator credential once for a team nobody signs in to. Teams with members who sign in or open invitations are refused.",

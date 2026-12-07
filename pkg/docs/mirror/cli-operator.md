@@ -120,9 +120,7 @@ Clear the controller's tripped object-store budget breaker under operator author
 
 Set run and node metric retention
 
-Update the supplied retention windows. Other storage settings keep their values.
-
-Set either retention window or both. Zero disables expiration for that window. Each retention worker reads the new value on its next pass without a restart.
+Update either retention window or both. Zero disables expiration for that window. Each worker uses the new value on its next pass without a restart.
 
 Use the local controller as its OS owner, or select a deployment administrator profile.
 
