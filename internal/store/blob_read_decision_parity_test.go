@@ -51,15 +51,16 @@ SELECT team,kind,scope,?,digest,run_id,node_id,attempt,generation,?,ref_scope,up
 source_identity_json,source_kind,source_run_id,source_node_id,source_attempt,source_generation,
 verified_ref,verified_default_branch,source_sha,ref_facts_json,pipeline,created_at,?
 FROM blob_records WHERE team='a' AND run_id='run' AND kind='output' AND name='result'`,
-			fmt.Sprintf("history-%d", i), []string{"gh:1", "gh:2", "gh:99"}[rng.IntN(3)], now+int64(rng.IntN(200)-100))
+			fmt.Sprintf("history-%d", i), []string{"gh:1", "gh:2", "gh:99"}[rng.IntN(3)], now+int64(time.Minute)*int64(rng.IntN(60)-30))
 	}
 
-	var randomized int
-	if err := s.queryRow(ctx, "SELECT COUNT(*) FROM blob_records WHERE team='a' AND name LIKE 'history-%'").Scan(&randomized); err != nil {
+	var randomized, unexpired int
+	if err := s.queryRow(ctx, `SELECT COUNT(*),COALESCE(SUM(CASE WHEN expires_at>? THEN 1 ELSE 0 END),0)
+FROM blob_records WHERE team='a' AND name LIKE 'history-%'`, now).Scan(&randomized, &unexpired); err != nil {
 		t.Fatal(err)
 	}
-	if randomized != 48 {
-		t.Fatalf("seeded %d randomized records, want 48", randomized)
+	if randomized != 48 || unexpired == 0 || unexpired == randomized {
+		t.Fatalf("seeded %d randomized records with %d unexpired, want 48 records with mixed expiry", randomized, unexpired)
 	}
 
 	check := func(name string, reader blob.UploadIntent, want bool) {
