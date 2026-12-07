@@ -1,7 +1,9 @@
 package controller
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,7 +23,8 @@ func TestStorageRetentionWriteChecksDeploymentAndCaller(t *testing.T) {
 	for _, cfg := range []deployment.Config{deploymenttest.Local(t, ""), deploymenttest.Team(t), deploymenttest.Cloud(t, "https://controller.test")} {
 		t.Run(string(cfg.Kind()), func(t *testing.T) {
 			st := newStoreForAuth(t)
-			api := NewDeployment(st, cfg, nil).HTTP().API
+			var logs bytes.Buffer
+			api := NewDeployment(st, cfg, slog.New(slog.NewTextHandler(&logs, nil))).HTTP().API
 			member, _, err := teststore.ProvisionCredential(t.Context(), st, capability.ProvisionSpec{
 				Kind: capability.ProvisionMember, Team: string(store.DefaultTeam),
 				Subject: capability.Subject{Kind: capability.SubjectAccount, ID: "storage-admin"},
@@ -58,7 +61,18 @@ func TestStorageRetentionWriteChecksDeploymentAndCaller(t *testing.T) {
 					call(socket, "", body, http.StatusBadRequest, "local owners can change only run and node metric retention")
 				}
 				call(socket, "", `{"retention":null}`, http.StatusBadRequest, "specify at least one retention window")
+				for _, body := range []string{
+					`{"retention":{"run_retention_days":7},"run_retention_days":null}`,
+					`{"retention":{"run_retention_days":7},"node_metric_retention_days":0}`,
+					`{"retention":{"audit_retention_days":7}}`,
+				} {
+					call(socket, "", body, http.StatusBadRequest, "invalid storage settings request")
+				}
+				call(socket, "", `{"run_retention_days":106752}`, http.StatusBadRequest, `"code":"bad_request","message":"retention requires at most 106751 days"`)
 				call(socket, "", update, http.StatusOK, `"run_retention_days":7`)
+				if count := strings.Count(logs.String(), `msg="storage settings updated"`); count != 1 {
+					t.Fatalf("storage update log count = %d, want 1", count)
+				}
 			}
 			if cfg.DeploymentBearer() {
 				raw, _, err := teststore.ProvisionCredential(ctx, st, capability.ProvisionSpec{Kind: capability.ProvisionBootstrap})

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"sync"
 	"time"
@@ -283,11 +284,12 @@ func (s *Server) handleSetStorageSettings(w http.ResponseWriter, r *http.Request
 		}
 	}
 	var body struct {
-		controllerwire.StorageRetentionUpdate
-		AuditRetentionDays storageReplacementField[int64]  `json:"audit_retention_days"`
-		DatabaseAlarmBytes storageReplacementField[int64]  `json:"database_alarm_bytes"`
-		DefaultTier        storageReplacementField[string] `json:"default_tier"`
-		Retention          json.RawMessage                 `json:"retention"`
+		RunRetentionDays        storageReplacementField[*int64] `json:"run_retention_days"`
+		NodeMetricRetentionDays storageReplacementField[*int64] `json:"node_metric_retention_days"`
+		AuditRetentionDays      storageReplacementField[int64]  `json:"audit_retention_days"`
+		DatabaseAlarmBytes      storageReplacementField[int64]  `json:"database_alarm_bytes"`
+		DefaultTier             storageReplacementField[string] `json:"default_tier"`
+		Retention               json.RawMessage                 `json:"retention"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		return &apierr.Error{Code: apierr.BadRequest, Message: "invalid storage settings request"}
@@ -300,25 +302,28 @@ func (s *Server) handleSetStorageSettings(w http.ResponseWriter, r *http.Request
 		var update controllerwire.StorageRetentionUpdate
 		decoder := json.NewDecoder(bytes.NewReader(body.Retention))
 		decoder.DisallowUnknownFields()
-		if hasReplacementFields || body.RunRetentionDays != nil || body.NodeMetricRetentionDays != nil || decoder.Decode(&update) != nil {
+		if hasReplacementFields || body.RunRetentionDays.present || body.NodeMetricRetentionDays.present || decoder.Decode(&update) != nil {
 			return &apierr.Error{Code: apierr.BadRequest, Message: "invalid storage settings request"}
 		}
 		return s.updateStorageRetention(w, r, authorized, update)
 	}
 	if peer {
 		return s.updateStorageRetention(w, r, authorized, controllerwire.StorageRetentionUpdate{
-			RunRetentionDays: body.RunRetentionDays, NodeMetricRetentionDays: body.NodeMetricRetentionDays,
+			RunRetentionDays: body.RunRetentionDays.value, NodeMetricRetentionDays: body.NodeMetricRetentionDays.value,
 		})
 	}
 	settings := store.StorageSettings{
 		AuditRetentionDays:      body.AuditRetentionDays.value,
-		RunRetentionDays:        storageSettingValue(body.RunRetentionDays),
-		NodeMetricRetentionDays: storageSettingValue(body.NodeMetricRetentionDays),
+		RunRetentionDays:        storageSettingValue(body.RunRetentionDays.value),
+		NodeMetricRetentionDays: storageSettingValue(body.NodeMetricRetentionDays.value),
 		DatabaseAlarmBytes:      body.DatabaseAlarmBytes.value,
 		DefaultTier:             body.DefaultTier.value,
 	}
 	if settings.AuditRetentionDays < 0 || settings.RunRetentionDays < 0 || settings.NodeMetricRetentionDays < 0 || settings.DatabaseAlarmBytes < 0 || !validStorageTier(settings.DefaultTier) {
 		return &apierr.Error{Code: apierr.BadRequest, Message: "storage settings require nonnegative limits and a known tier"}
+	}
+	if max(settings.AuditRetentionDays, settings.RunRetentionDays, settings.NodeMetricRetentionDays) > store.MaxRetentionDays {
+		return retentionDaysLimitError()
 	}
 	writer, err := s.settingsWriter()
 	if err != nil {
@@ -327,16 +332,11 @@ func (s *Server) handleSetStorageSettings(w http.ResponseWriter, r *http.Request
 	if err := writer.WriteStorageSettings(r.Context(), authorized, settings); err != nil {
 		return operatorSettingsError(err)
 	}
-	s.logger.Info("storage settings updated",
-		"run_retention_days", settings.RunRetentionDays,
-		"node_metric_retention_days", settings.NodeMetricRetentionDays,
-		"database_alarm_bytes", settings.DatabaseAlarmBytes,
-		"default_tier", settings.DefaultTier)
-	writeJSON(w, http.StatusOK, storageSettingsToJSON(settings))
+	s.writeStorageSettingsResponse(w, settings)
 	return nil
 }
 
-type storageReplacementField[T int64 | string] struct {
+type storageReplacementField[T int64 | string | *int64] struct {
 	value   T
 	present bool
 }
@@ -361,6 +361,9 @@ func (s *Server) updateStorageRetention(w http.ResponseWriter, r *http.Request, 
 		(body.NodeMetricRetentionDays != nil && *body.NodeMetricRetentionDays < 0) {
 		return &apierr.Error{Code: apierr.BadRequest, Message: "storage settings require nonnegative limits and a known tier"}
 	}
+	if max(storageSettingValue(body.RunRetentionDays), storageSettingValue(body.NodeMetricRetentionDays)) > store.MaxRetentionDays {
+		return retentionDaysLimitError()
+	}
 	writer, err := s.settingsWriter()
 	if err != nil {
 		return err
@@ -369,8 +372,21 @@ func (s *Server) updateStorageRetention(w http.ResponseWriter, r *http.Request, 
 	if err != nil {
 		return operatorSettingsError(err)
 	}
-	writeJSON(w, http.StatusOK, storageSettingsToJSON(settings))
+	s.writeStorageSettingsResponse(w, settings)
 	return nil
+}
+
+func retentionDaysLimitError() error {
+	return &apierr.Error{Code: apierr.BadRequest, Message: fmt.Sprintf("retention requires at most %d days", store.MaxRetentionDays)}
+}
+
+func (s *Server) writeStorageSettingsResponse(w http.ResponseWriter, settings store.StorageSettings) {
+	s.logger.Info("storage settings updated",
+		"run_retention_days", settings.RunRetentionDays,
+		"node_metric_retention_days", settings.NodeMetricRetentionDays,
+		"database_alarm_bytes", settings.DatabaseAlarmBytes,
+		"default_tier", settings.DefaultTier)
+	writeJSON(w, http.StatusOK, storageSettingsToJSON(settings))
 }
 
 func (s *Server) handleSetStorageQuota(w http.ResponseWriter, r *http.Request, authorized capability.Authorized) error {

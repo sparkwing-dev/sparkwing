@@ -70,6 +70,19 @@ func TestLocalRetentionCLIChangesPolicyBeforeNextWorkerPass(t *testing.T) {
 		}
 		return settings, nil
 	}
+	for _, output := range []struct{ format, want string }{
+		{"plain", "run_retention_days\t0\n"},
+		{"pretty", "Default tier: none\n"},
+	} {
+		inv, err := clisurface.Parse("sparkwing", []string{"operator", "object-store", "show-settings", "-o", output.format})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := runOperatorObjectStoreCommand(t.Context(), inv, &out, connect); err != nil || !strings.Contains(out.String(), output.want) {
+			t.Fatalf("show-settings %s = %q, %v, want %q", output.format, out.String(), err, output.want)
+		}
+	}
 	if err := st.AsOperator().WriteStorageSettings(t.Context(), teststore.OperatorAuthorized(t, st, ""), store.StorageSettings{AuditRetentionDays: 30, NodeMetricRetentionDays: 14, DatabaseAlarmBytes: 1024, DefaultTier: "free"}); err != nil {
 		t.Fatal(err)
 	}
@@ -100,20 +113,16 @@ func TestLocalRetentionCLIChangesPolicyBeforeNextWorkerPass(t *testing.T) {
 	if ids := remaining(); ids != "expired,latest,newest-success,pinned" {
 		t.Fatalf("runs before setting retention = %s", ids)
 	}
-	for _, invalid := range []struct{ value, message string }{
-		{"-1", "storage settings require nonnegative limits and a known tier"},
-		{"1000000000", "request failed"},
-	} {
-		if _, err := run("set-retention", "--run-retention-days="+invalid.value); err == nil || !strings.Contains(err.Error(), invalid.message) {
-			t.Fatalf("invalid retention %s returned %v, want %q", invalid.value, err, invalid.message)
-		}
-	}
 	want := controllerwire.StorageSettings{AuditRetentionDays: 30, RunRetentionDays: 7, NodeMetricRetentionDays: 14, DatabaseAlarmBytes: 1024, DefaultTier: "free"}
 	if got, err := run("set-retention", "--run-retention-days", "7"); got != want || err != nil {
 		t.Fatalf("set settings = %+v, %v, want %+v", got, err, want)
 	}
 	if got, err := run("show-settings"); got != want || err != nil {
 		t.Fatalf("read settings = %+v, %v, want %+v", got, err, want)
+	}
+	want.NodeMetricRetentionDays = 21
+	if got, err := run("set-retention", "--node-metric-retention-days", "21"); got != want || err != nil {
+		t.Fatalf("set metric retention = %+v, %v, want %+v", got, err, want)
 	}
 	if !retire(t.Context()) {
 		t.Fatal("the next worker pass found no run to retire")
@@ -126,5 +135,23 @@ func TestLocalRetentionCLIChangesPolicyBeforeNextWorkerPass(t *testing.T) {
 	}
 	if ids := remaining(); ids != "latest,newest-success,pinned" {
 		t.Fatalf("runs after next retirement pass = %s", ids)
+	}
+}
+
+func TestRetentionCLIRejectsInvalidFlagsBeforeConnecting(t *testing.T) {
+	for _, flags := range [][]string{nil, {"--run-retention-days=abc"}, {"--run-retention-days=-1"}, {"--node-metric-retention-days=106752"}} {
+		t.Run(strings.Join(flags, " "), func(t *testing.T) {
+			inv, err := clisurface.Parse("sparkwing", append([]string{"operator", "object-store", "set-retention"}, flags...))
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = runOperatorObjectStoreCommand(t.Context(), inv, io.Discard, func(context.Context, string) (controllerwire.OperatorManager, func(), error) {
+				t.Fatal("invalid flags reached the controller connector")
+				return nil, nil, nil
+			})
+			if code := exitCodeFor(err); code != int(clisurface.ExitUsage) {
+				t.Fatalf("exit code = %d, want usage error: %v", code, err)
+			}
+		})
 	}
 }

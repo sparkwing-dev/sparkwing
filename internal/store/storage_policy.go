@@ -81,7 +81,7 @@ func validateStorageSettings(in StorageSettings) error {
 	if in.AuditRetentionDays < 0 || in.RunRetentionDays < 0 || in.NodeMetricRetentionDays < 0 || in.DatabaseAlarmBytes < 0 {
 		return errors.New("storage: settings must not be negative")
 	}
-	if in.AuditRetentionDays > maxRetentionDays || in.RunRetentionDays > maxRetentionDays || in.NodeMetricRetentionDays > maxRetentionDays {
+	if in.AuditRetentionDays > MaxRetentionDays || in.RunRetentionDays > MaxRetentionDays || in.NodeMetricRetentionDays > MaxRetentionDays {
 		return errors.New("storage: retention duration overflows")
 	}
 	if in.DefaultTier != "" {

@@ -10,7 +10,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/opsview"
-	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
+	"github.com/sparkwing-dev/sparkwing/internal/store"
 )
 
 func runObjectStoreSettings(ctx context.Context, inv clisurface.Invocation, out io.Writer, format string, connect operatorConnector) error {
@@ -28,13 +28,16 @@ func runObjectStoreSettings(ctx context.Context, inv clisurface.Invocation, out 
 			if inv.Has(field.flag) {
 				value, err := strconv.ParseInt(inv.Value(field.flag), 10, 64)
 				if err != nil {
-					return &apierr.Error{Code: apierr.BadRequest, Message: fmt.Sprintf("--%s requires whole days", field.flag)}
+					return &clisurface.UsageError{Path: inv.Command.Path, Message: fmt.Sprintf("--%s requires whole days", field.flag)}
+				}
+				if value < 0 || value > store.MaxRetentionDays {
+					return &clisurface.UsageError{Path: inv.Command.Path, Message: fmt.Sprintf("--%s requires 0 to %d days", field.flag, store.MaxRetentionDays)}
 				}
 				*field.days = &value
 			}
 		}
 		if update.RunRetentionDays == nil && update.NodeMetricRetentionDays == nil {
-			return &apierr.Error{Code: apierr.BadRequest, Message: "specify at least one retention window"}
+			return &clisurface.UsageError{Path: inv.Command.Path, Message: "specify at least one retention window"}
 		}
 	}
 	manager, closeTransport, err := connect(ctx, profile)
@@ -60,7 +63,11 @@ func runObjectStoreSettings(ctx context.Context, inv clisurface.Invocation, out 
 			settings.RunRetentionDays, settings.NodeMetricRetentionDays, settings.AuditRetentionDays, settings.DatabaseAlarmBytes, opsview.DisplayText(settings.DefaultTier))
 		return err
 	}
+	tier := settings.DefaultTier
+	if tier == "" {
+		tier = "none"
+	}
 	_, err = fmt.Fprintf(out, "Run retention: %d days\nNode metric retention: %d days\nAudit retention: %d days\nDatabase alarm: %d bytes\nDefault tier: %s\n",
-		settings.RunRetentionDays, settings.NodeMetricRetentionDays, settings.AuditRetentionDays, settings.DatabaseAlarmBytes, opsview.DisplayText(settings.DefaultTier))
+		settings.RunRetentionDays, settings.NodeMetricRetentionDays, settings.AuditRetentionDays, settings.DatabaseAlarmBytes, opsview.DisplayText(tier))
 	return err
 }

@@ -31,6 +31,11 @@ func TestRetentionPeerWriteRechecksSubjectAndGrant(t *testing.T) {
 				Principal: auth.Authorities[0].Principal,
 				Access:    capability.AccessRule{Credential: capability.CredentialLocalPeer},
 			}
+			var replacementRefusal *apierr.Error
+			err = op.WriteStorageSettings(ctx, authorized, StorageSettings{RunRetentionDays: 3})
+			if !errors.As(err, &replacementRefusal) || replacementRefusal.Code != hosterr.Forbidden {
+				t.Fatalf("peer replacement: got %v, want forbidden", err)
+			}
 			days := int64(7)
 			if _, err := op.UpdateStorageRetention(ctx, authorized, &days, nil); err != nil {
 				t.Fatalf("valid peer write: %v", err)

@@ -87,8 +87,8 @@ Manage storage settings and object-store request budgets
 ### Subcommands
 
 - `reset-breaker` -- Clear a tripped object-store budget or ceiling freeze
-- `show-settings` -- Show the controller's storage settings
 - `set-retention` -- Set run and node metric retention
+- `show-settings` -- Show the controller's storage settings
 - `status` -- Show the controller's object-store request budget
 
 ### Flags
@@ -148,6 +148,8 @@ sparkwing operator object-store set-retention --run-retention-days 30
 Show the controller's storage settings
 
 Show retention windows, the database alarm threshold and the default storage tier.
+
+Use the local controller as its OS owner, or select a deployment administrator profile.
 
 ### Flags
 
