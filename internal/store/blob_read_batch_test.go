@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
 
 func TestBlobReadBatchPreservesNodeScanError(t *testing.T) {
@@ -110,8 +112,56 @@ func checkBlobReadBatchMatchesEachProducer(t *testing.T, s *Store, records *blob
 	}
 	finishBlobRecordJob(t, records, owner)
 	finishBlobRecordJob(t, records, second)
+	const otherRun = "pending-producer"
+	s.testOnlyExec(t, `INSERT INTO runs(team,id,number,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,
+dispatch,intake_mode,created_principal,created_at,log_retention_class,log_retention_days)
+SELECT team,?,number+1,pipeline,'running',request_json,request_hash,request_sealed_at,repo_key,
+dispatch,intake_mode,created_principal,created_at,log_retention_class,log_retention_days
+FROM runs WHERE team='a' AND id='run'`, otherRun)
+	s.testOnlyExec(t, `INSERT INTO nodes(team,run_id,node_id,status,spec_json,execution_json)
+SELECT team,?,node_id,'pending',spec_json,execution_json FROM nodes WHERE team='a' AND run_id='run' AND node_id='job'`, otherRun)
+	other := owner
+	other.Identity.RunID = otherRun
+	other.Identity.Attempt.Value.RunID = otherRun
+	namespace, err := blob.RecordNamespace(blobOutputRequest(other).Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := json.Marshal(other.Identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.testOnlyExec(t, `INSERT INTO blob_records(team,kind,scope,name,digest,run_id,node_id,attempt,generation,repo_key,ref_scope,
+uploader_principal,provenance,source_identity_json,source_kind,source_run_id,source_node_id,source_attempt,source_generation,
+verified_ref,verified_default_branch,source_sha,ref_facts_json,pipeline,created_at)
+SELECT team,kind,?,name,digest,?,node_id,attempt,generation,repo_key,ref_scope,
+uploader_principal,provenance,?,source_kind,?,source_node_id,source_attempt,source_generation,
+verified_ref,verified_default_branch,source_sha,ref_facts_json,pipeline,created_at
+FROM blob_records WHERE team='a' AND run_id='run' AND node_id='job' AND kind='output'`, namespace, otherRun, source, otherRun)
+
 	s.testOnlyExec(t, "UPDATE nodes SET spec_json=? WHERE team='a' AND run_id='run' AND node_id='reader'", []byte(`{"id":"reader","deps":["job","active","second"]}`))
 	if err := s.inTxOnce(t.Context(), func(tx *storeTx) error {
+		read := blobCandidateNodeReader(t.Context(), tx, "a", []blobReadCandidate{
+			{run: "run", node: "job"},
+			{run: otherRun, node: "job"},
+		})
+		for _, tc := range []struct {
+			run    runspec.RunID
+			status runstate.NodeStatus
+		}{
+			{"run", runstate.StatusDone},
+			{otherRun, runstate.StatusPending},
+		} {
+			ref := runspec.NodeRef{RunID: tc.run, NodeID: "job"}
+			node, err := read(ref)
+			if err != nil {
+				return err
+			}
+			if node.Ref != ref || node.Status != tc.status {
+				t.Errorf("producer %v: got %v with status %s, want status %s", ref, node.Ref, node.Status, tc.status)
+			}
+		}
+
 		a, err := resolveBlobAuthorityTx(t.Context(), tx, "a", reader.Authority, capability.DataRead)
 		if err != nil {
 			return err
@@ -122,10 +172,10 @@ func checkBlobReadBatchMatchesEachProducer(t *testing.T, s *Store, records *blob
 		}
 		var sources []string
 		for _, edge := range set.Edges {
-			sources = append(sources, edge.Source.NodeID)
+			sources = append(sources, edge.Source.RunID+"/"+edge.Source.NodeID)
 		}
 		slices.Sort(sources)
-		if !slices.Equal(sources, []string{"job", "second"}) {
+		if !slices.Equal(sources, []string{"run/job", "run/second"}) {
 			t.Fatalf("only the selected producers may contribute edges, got %v", sources)
 		}
 		return nil
