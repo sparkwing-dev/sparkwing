@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
@@ -274,6 +275,9 @@ func (s *Server) appendAdminStorage(ctx context.Context, out *storageStateJSON, 
 }
 
 func (s *Server) handleSetStorageSettings(w http.ResponseWriter, r *http.Request, authorized capability.Authorized) error {
+	if authorized.Access.Credential == capability.CredentialLocalPeer && s.deployment.MultiTeam() {
+		return capability.RequiredAuthority(hosterr.ReasonMissingGrant, []capability.Grant{capability.OperatorObjectStore}, []capability.Grant{capability.OperatorConsole})
+	}
 	var body storageSettingsJSON
 	if err := decodeJSON(r, &body); err != nil {
 		return &apierr.Error{Code: apierr.BadRequest, Message: "invalid storage settings request"}

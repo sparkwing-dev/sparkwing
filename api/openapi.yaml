@@ -10696,6 +10696,11 @@ paths:
               - operator.console
             binding: none
             liveness: credential
+          - credential: verified_local_peer
+            grants:
+              - team.admin
+            binding: none
+            liveness: credential
         retry: safe
       x-sparkwing-wire: undocumented
   /api/v1/operator/runners/{runner}/metered:

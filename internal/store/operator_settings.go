@@ -9,6 +9,8 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
+const storageSettingsWriteOperation = "WriteStorageSettings"
+
 func operatorSettingsWrite(ctx context.Context, o *Operator, a capability.Authorized, grant capability.Grant, operation string, write func(*storeTx, capability.Principal) error) error {
 	return o.s.inTx(ctx, func(tx *storeTx) error {
 		if err := acquireLockSet(ctx, tx, func() lockSet {
@@ -24,6 +26,11 @@ func operatorSettingsWrite(ctx context.Context, o *Operator, a capability.Author
 			p, err := resolveProvisionAuthorityTx(ctx, tx, a.Principal.Authority, capability.ProofForConsole(a.Principal))
 			if err != nil {
 				return p, err
+			}
+			if operation == storageSettingsWriteOperation && a.Access.Credential == capability.CredentialLocalPeer &&
+				p.Class == capability.CredentialPeer && p.Capability.Subject == a.Principal.Capability.Subject &&
+				a.Target.Team == "" && a.Target.AccountID == "" && slices.Contains(p.Capability.Grants, capability.TeamAdmin) {
+				return p, nil
 			}
 			if !(capability.DeploymentAuthority(p) && slices.Contains(p.Capability.Grants, grant) || p.Class == capability.CredentialConsole && slices.Contains(p.Capability.Grants, capability.OperatorConsole)) {
 				return p, bindingRefusal()
@@ -91,7 +98,7 @@ func (o *Operator) WriteSignUpSettings(ctx context.Context, a capability.Authori
 
 // WriteStorageSettings replaces deployment storage policy under current authority.
 func (o *Operator) WriteStorageSettings(ctx context.Context, a capability.Authorized, in StorageSettings) error {
-	return operatorSettingsWrite(ctx, o, a, capability.OperatorObjectStore, "WriteStorageSettings", func(tx *storeTx, _ capability.Principal) error {
+	return operatorSettingsWrite(ctx, o, a, capability.OperatorObjectStore, storageSettingsWriteOperation, func(tx *storeTx, _ capability.Principal) error {
 		return setStorageSettingsTx(ctx, tx, in)
 	})
 }

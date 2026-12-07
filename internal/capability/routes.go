@@ -216,7 +216,7 @@ var routes = []RoutePolicy{
 	route("GET", "/api/v1/operator/object-store", OwnerDeployment, RetrySafe, deployment(OperatorObjectStore), console()),
 	route("GET", "/api/v1/operator/object-store/breaker", OwnerDeployment, RetrySafe, deployment(OperatorObjectStore), console()),
 	route("POST", "/api/v1/operator/object-store/reset-breaker", OwnerDeployment, RetryIdempotencyKey, deployment(OperatorObjectStore), console()),
-	route("PUT", "/api/v1/operator/object-store/settings", OwnerDeployment, RetrySafe, deployment(OperatorObjectStore), console()),
+	route("PUT", "/api/v1/operator/object-store/settings", OwnerDeployment, RetrySafe, deployment(OperatorObjectStore), console(), AccessRule{CredentialLocalPeer, []Grant{TeamAdmin}, BindNone, LiveCredential}),
 	route("PUT", "/api/v1/operator/object-store/quotas/{team}", OwnerDeployment, RetrySafe, AccessRule{CredentialDeployment, []Grant{OperatorObjectStore}, BindOperatorSettings, LiveCredential}, AccessRule{CredentialOperator, []Grant{OperatorConsole}, BindOperatorSettings, LiveCredential}),
 	route("PUT", "/api/v1/operator/object-store/quotas/{team}/allowance", OwnerDeployment, RetrySafe, AccessRule{CredentialDeployment, []Grant{OperatorObjectStore}, BindOperatorSettings, LiveCredential}, AccessRule{CredentialOperator, []Grant{OperatorConsole}, BindOperatorSettings, LiveCredential}),
 	route("GET", "/api/v1/operator/tokens", OwnerDeployment, RetrySafe, deployment(OperatorTokens), console()),
