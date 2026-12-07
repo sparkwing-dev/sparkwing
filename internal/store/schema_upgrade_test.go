@@ -240,6 +240,7 @@ func TestSchemaUpgradeAddsTheAwardScheduleIndexFromSchema53(t *testing.T) {
 			}
 			if got, want := tableIndexes(t, upgraded, "nodes"), tableIndexes(t, fresh, "nodes"); got != want || !strings.Contains(got, "idx_nodes_award_schedule_pending ") || !strings.Contains(got, "idx_nodes_run_unfinished ") {
 				t.Fatalf("upgraded node indexes differ from a fresh store's: %s", shapeDiff(got, want))
+			}
 		})
 	}
 }
