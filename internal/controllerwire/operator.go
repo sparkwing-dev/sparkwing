@@ -110,8 +110,40 @@ type ObjectStoreBreaker struct {
 	Cleared []string                `json:"cleared,omitempty"`
 }
 
-// OperatorManager manages team creation, operational guards and storage budgets under operator authority.
+// StorageSettings describes the controller's storage policy.
+type StorageSettings struct {
+	AuditRetentionDays      int64  `json:"audit_retention_days"`
+	RunRetentionDays        int64  `json:"run_retention_days"`
+	NodeMetricRetentionDays int64  `json:"node_metric_retention_days"`
+	DatabaseAlarmBytes      int64  `json:"database_alarm_bytes"`
+	DefaultTier             string `json:"default_tier,omitempty"`
+}
+
+// StorageRetentionUpdate carries only the retention windows the caller wants to change.
+type StorageRetentionUpdate struct {
+	RunRetentionDays        *int64 `json:"run_retention_days,omitempty"`
+	NodeMetricRetentionDays *int64 `json:"node_metric_retention_days,omitempty"`
+}
+
+// StorageSettingsReplacement is the flat form of a storage settings write.
+type StorageSettingsReplacement struct {
+	AuditRetentionDays      *int64  `json:"audit_retention_days,omitempty"`
+	RunRetentionDays        *int64  `json:"run_retention_days,omitempty"`
+	NodeMetricRetentionDays *int64  `json:"node_metric_retention_days,omitempty"`
+	DatabaseAlarmBytes      *int64  `json:"database_alarm_bytes,omitempty"`
+	DefaultTier             *string `json:"default_tier,omitempty"`
+}
+
+// StorageSettingsWrite carries either flat replacement settings or a retention update.
+type StorageSettingsWrite struct {
+	StorageSettingsReplacement
+	Retention *StorageRetentionUpdate `json:"retention,omitempty"`
+}
+
+// OperatorManager manages team creation, operational guards and storage settings under operator authority.
 type OperatorManager interface {
+	ReadStorageSettings(context.Context, bool) (StorageSettings, error)
+	UpdateStorageRetention(context.Context, StorageRetentionUpdate) (StorageSettings, error)
 	ReadWarmCapacity(context.Context) (WarmCapacity, error)
 	WriteWarmCapacity(context.Context, WarmCapacitySettings) (WarmCapacity, error)
 	CreateOperatorTeam(context.Context, OperatorTeamCreate) (OperatorTeamCreated, error)

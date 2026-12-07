@@ -60,6 +60,25 @@ func (c *engineClient) WriteOperatorLimits(ctx context.Context, input controller
 	return out, err
 }
 
+func (c *engineClient) ReadStorageSettings(ctx context.Context, local bool) (controllerwire.StorageSettings, error) {
+	path := "/api/v1/operator/object-store"
+	if local {
+		path = "/api/v1/storage"
+	}
+	var out struct {
+		Settings controllerwire.StorageSettings `json:"settings"`
+	}
+	err := c.request(ctx, "GET", path, path, "", nil, &out)
+	return out.Settings, err
+}
+
+func (c *engineClient) UpdateStorageRetention(ctx context.Context, input controllerwire.StorageRetentionUpdate) (controllerwire.StorageSettings, error) {
+	const path = "/api/v1/operator/object-store/settings"
+	var out controllerwire.StorageSettings
+	err := c.request(ctx, "PUT", path, path, "", controllerwire.StorageSettingsWrite{Retention: &input}, &out)
+	return out, err
+}
+
 func (c *engineClient) ReadObjectStoreBreaker(ctx context.Context) (controllerwire.ObjectStoreBreaker, error) {
 	var out controllerwire.ObjectStoreBreaker
 	err := c.request(ctx, "GET", "/api/v1/operator/object-store/breaker", "/api/v1/operator/object-store/breaker", "", nil, &out)

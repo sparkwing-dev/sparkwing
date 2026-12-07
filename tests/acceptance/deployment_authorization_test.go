@@ -66,6 +66,10 @@ func (f *deploymentWrites) WriteWarmCapacity(_ context.Context, a capability.Aut
 	return nil
 }
 
+func (f *deploymentWrites) UpdateStorageRetention(context.Context, capability.Authorized, *int64, *int64) (store.StorageSettings, error) {
+	panic("unexpected retention update")
+}
+
 func (f *deploymentWrites) WriteStorageSettings(_ context.Context, a capability.Authorized, _ store.StorageSettings) error {
 	f.seen = append(f.seen, a)
 	return nil

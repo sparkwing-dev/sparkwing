@@ -27,6 +27,10 @@ func runOperatorObjectStoreCommand(ctx context.Context, inv clisurface.Invocatio
 	if inv.Help() || inv.Command.Path == "sparkwing operator object-store" {
 		return writeCommandHelp(surfaceHelp(inv.Command), out, format)
 	}
+	switch inv.Command.Path {
+	case "sparkwing operator object-store show-settings", "sparkwing operator object-store set-retention":
+		return runObjectStoreSettings(ctx, inv, out, format, connect)
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}

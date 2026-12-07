@@ -729,8 +729,25 @@ operator sets `run_retention_days`. A multi-team controller (deployment kinds
 finds the setting unset. An explicit operator value, including zero, survives
 restarts. Node metrics have their own retention window.
 
-Read the deployment policy with `GET /api/v1/operator/object-store` and write it with
-`PUT /api/v1/operator/object-store/settings` (grant `operator.object_store`):
+As the local controller's OS owner, set retention from the CLI. The write
+starts the local controller if needed.
+
+```bash
+sparkwing operator object-store set-retention --run-retention-days 30 --node-metric-retention-days 14
+sparkwing operator object-store show-settings -o json
+```
+
+Supply either flag to change only that window. Use `--profile NAME` with
+a deployment administrator credential for a remote controller. The workers
+read the updated values on their next pass without a restart.
+
+For HTTP clients, read `GET /api/v1/storage` on the local private socket
+or `GET /api/v1/operator/object-store` with deployment authority.
+`PUT /api/v1/operator/object-store/settings` accepts a local owner on
+the private socket or a bearer with the `operator.object_store` grant.
+Send `{"retention":{"run_retention_days":30}}` to update only run retention.
+Local owners can change the run and node metric windows. Deployment
+administrators can also replace the storage settings with a flat request body.
 
 ```bash
 curl -sS -X PUT "$CONTROLLER/api/v1/operator/object-store/settings" \

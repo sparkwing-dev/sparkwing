@@ -102,6 +102,8 @@ var startsLocalController = map[string]bool{
 	"sparkwing operator limits show":                false,
 	"sparkwing operator object-store":               false,
 	"sparkwing operator object-store reset-breaker": true,
+	"sparkwing operator object-store show-settings": false,
+	"sparkwing operator object-store set-retention": true,
 	"sparkwing operator object-store status":        false,
 	"sparkwing operator secrets":                    false,
 	"sparkwing operator secrets rotate":             true,
