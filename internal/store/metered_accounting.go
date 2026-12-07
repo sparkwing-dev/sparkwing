@@ -320,8 +320,7 @@ func renewBillingAwardTx(ctx context.Context, tx *storeTx, team Team, reservatio
 			return reservationShortfall(err), err
 		}
 		want, ahead, exhausted = amount, horizon-paidSeconds, false
-		// safety: the requester's overflow budget covers the incremental debit, including
-		// any seconds still prepaid by a previous renewal.
+		// safety: the overflow budget already counts prepaid seconds, so check only the incremental debit.
 		if ahead > 0 && a.provenance.ExecutorClass == TierCloud {
 			exhausted, _, err = overflowExhaustedTx(ctx, tx, team, a.run, ahead)
 		}

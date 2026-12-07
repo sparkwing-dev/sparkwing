@@ -106,13 +106,20 @@ func renewLauncherPreparationTx(ctx context.Context, tx *storeTx, root capabilit
 	}
 	beat := runstate.LeaseBeat{}
 	funded, err := renewUnitBillingTx(ctx, tx, award.Claim.Team, unitRef, fence.Generation, &beat, nil)
+	if errors.Is(err, errLateHoldDrain) {
+		return time.Time{}, nil
+	}
 	if err != nil {
 		return time.Time{}, err
 	}
 	expiry := tx.now(ctx)
 	if !beat.CancelRequested {
 		now := tx.now(ctx)
-		if expiry, err = leaseBoundTx(ctx, tx, current.Capability.Prefix, now, funded, tx.store.bootstrapSliceBound(current.Capability, now)); err != nil {
+		preparation, err := bootstrapSliceBound(ctx, tx, current.Capability, now)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if expiry, err = leaseBoundTx(ctx, tx, current.Capability.Prefix, now, funded, preparation); err != nil {
 			return time.Time{}, err
 		}
 	}

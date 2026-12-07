@@ -57,12 +57,29 @@ func TestPostgresHostedSliceFallback(t *testing.T) {
 	store.CheckHostedSliceFallback(t, hostedSlicePostgres(t))
 }
 
-func TestPostgresHostedSliceOverflowFallback(t *testing.T) {
+func TestPostgresHostedSliceOverflowFixed(t *testing.T) {
 	t.Setenv("SPARKWING_HOSTED_SLICE_SECONDS", "180")
-	t.Run("saved", func(t *testing.T) { store.CheckHostedSliceOverflowFallback(t, hostedSlicePostgres(t), false) })
-	t.Run("per run", func(t *testing.T) { store.CheckHostedSliceOverflowFallback(t, hostedSlicePostgres(t), true) })
+	t.Run("saved", func(t *testing.T) { store.CheckHostedSliceOverflowFixed(t, hostedSlicePostgres(t), false) })
+	t.Run("per run", func(t *testing.T) { store.CheckHostedSliceOverflowFixed(t, hostedSlicePostgres(t), true) })
 }
 
 func TestPostgresHostedSliceAboveLeaseCap(t *testing.T) {
 	store.CheckHostedSliceAboveLeaseCap(t, hostedSlicePostgres(t))
+}
+
+func TestPostgresLateHoldOwnerAndEvaluationKeepTheStop(t *testing.T) {
+	t.Run("owner", func(t *testing.T) { store.CheckLateHoldOwner(t, hostedSlicePostgres(t)) })
+	t.Run("eval", func(t *testing.T) { store.CheckLateHoldEval(t, hostedSlicePostgres(t)) })
+}
+
+func TestPostgresLateHoldReapsAtDrain(t *testing.T) {
+	t.Setenv("SPARKWING_HOSTED_SLICE_SECONDS", "180")
+	store.CheckLateHoldReapsAtDrain(t, hostedSlicePostgres(t))
+}
+
+func TestPostgresHostedSliceRequiresDirectProvenance(t *testing.T) {
+	t.Setenv("SPARKWING_HOSTED_SLICE_SECONDS", "180")
+	for _, mode := range []string{"tenant", "mismatch", "at award"} {
+		t.Run(mode, func(t *testing.T) { store.CheckHostedSliceRequiresDirectProvenance(t, hostedSlicePostgres(t), mode) })
+	}
 }

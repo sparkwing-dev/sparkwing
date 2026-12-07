@@ -74,12 +74,7 @@ func (t *Tenant) renewNodeClaimTx(ctx context.Context, tx *storeTx, ref runspec.
 		beat.CancelReason = row.CancelReason
 	}
 	unit := UnitRef{Kind: capability.UnitNode, RunID: ref.RunID, NodeID: ref.NodeID}
-	if !beat.CancelRequested {
-		if err := computeUnitBillingTx(ctx, tx, t.team, unit, int64(row.Generation), int64(row.Attempt), true); err != nil {
-			return err
-		}
-	}
-	billing := nodeBillingRenewal{directAward: directAward}
+	billing := nodeBillingRenewal{directAward: directAward, attempt: int64(row.Attempt), compute: !beat.CancelRequested}
 	funded, err := renewUnitBillingTx(ctx, tx, t.team, unit, int64(row.Generation), beat, &billing)
 	if err != nil {
 		return err
@@ -90,10 +85,6 @@ func (t *Tenant) renewNodeClaimTx(ctx context.Context, tx *storeTx, ref runspec.
 	now := tx.now(ctx)
 	expiry, err := leaseBoundTx(ctx, tx, actor.CapabilityPrefix, now, funded)
 	if err != nil {
-		var refused *ErrIllegalTransition
-		if !billing.holdDrain.IsZero() && !billing.holdDrain.After(now) && errors.As(err, &refused) && refused.Reason == ReasonHolderRights {
-			return errLateHoldDrain
-		}
 		return err
 	}
 	if _, err = tx.execContext(ctx, `UPDATE nodes SET lease_expires_at=?,last_heartbeat=? WHERE team=? AND run_id=? AND node_id=? AND generation=? AND claimed_by=?`, expiry.UnixNano(), now.UnixNano(), t.team, ref.RunID, ref.NodeID, actor.Generation, actor.Holder); err != nil {
@@ -140,7 +131,8 @@ func (t *Tenant) renewOwnerTx(ctx context.Context, tx *storeTx, actor runstate.A
 	*beat = runstate.LeaseBeat{CancelRequested: cancelled.Valid || ownerCancelled, CancelReason: reason}
 	now := tx.now(ctx)
 	funded, err := renewOwnedNodesBillingTx(ctx, tx, t.team, actor, now)
-	if err != nil {
+	lateHold := errors.Is(err, errLateHoldDrain)
+	if err != nil && !lateHold {
 		return err
 	}
 	var unit UnitRef
@@ -153,6 +145,9 @@ func (t *Tenant) renewOwnerTx(ctx context.Context, tx *storeTx, actor runstate.A
 			return err
 		}
 		funded = append(funded, bound)
+	}
+	if lateHold {
+		return errLateHoldDrain
 	}
 	if err := checkOwnerLeaseTx(ctx, tx, t.team, actor, string(runID)); err != nil {
 		return err

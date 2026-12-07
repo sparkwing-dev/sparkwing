@@ -359,15 +359,15 @@ orchestration and storage remain separately billed.
 
 Cloud work defaults to 60-second prepaid slices. On a hosted PostgreSQL
 controller, set `SPARKWING_HOSTED_SLICE_SECONDS` to `60`, `120`, or `180` at
-startup. A metered Cloud job tries to reserve the configured slice at admission.
-Only the job's direct execution heartbeat attempts to keep that much prepaid
-time ahead of usage. If the balance or an applicable overflow allowance cannot
-cover the preferred slice, the controller tries the default 60 seconds. A later
-heartbeat can return to the preferred slice when both budgets can cover it. During launcher preparation, the job keeps its 60-second lease cap and
-the renewal targets the default 60 seconds of funded time. Owner, plan, trigger,
-and evaluation renewals keep the default 60-second billing slice. SQLite and
-customer-hosted work keep their existing behavior. Admission continues to
-require enough balance and overflow allowance for the default 60 seconds.
+startup. A metered Cloud job with ordinary placement tries to reserve the
+configured slice at admission. Only the job's direct execution heartbeat with
+matching start-time billing provenance attempts to keep that much prepaid time
+ahead of usage. If the balance cannot cover the preferred slice, the controller
+tries 60 seconds. A later heartbeat can return to the preferred slice when the
+balance allows it. Overflow jobs and owner, plan, trigger, and evaluation
+renewals keep the 60-second billing slice. Launcher preparation keeps its
+60-second lease cap and renewal target. SQLite and customer-hosted work keep
+their existing behavior. Startup rejects unsupported values on both databases.
 
 | Slice | Default 2-core rate | Default 4-core rate |
 | --- | ---: | ---: |
@@ -439,7 +439,10 @@ allowance or start new Cloud work.
 A hold stops new Cloud admissions and records cancellation and a drain deadline
 for active metered work in the same transaction. Running Cloud work stops when
 the owner or keeper receives the cancellation, or when its funded lease expires
-if the controller connection is lost. During a launcher outage, Kubernetes
+if the controller connection is lost. A longer prepaid slice can leave a silent
+host running longer after a hold or revocation. A heartbeat received after the
+drain commits the stop and shortens the lease to the drain before refusing
+renewal. During a launcher outage, Kubernetes
 allows at most an extra 60-second allowance plus the delay between Job activation
 and Kubernetes StartTime beyond the last funded deadline. That start delay has
 no fixed upper bound. The customer is never charged for this extra runtime.

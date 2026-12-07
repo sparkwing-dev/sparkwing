@@ -1,4 +1,5 @@
 ### Fixed
 
-- **Cloud billing:** A heartbeat arriving after a payment hold's drain deadline now records the stop and cancellation
-  before refusing renewal. The job's lease does not extend.
+- **Cloud billing:** Late heartbeats record the billing hold stop before refusing renewal
+  A heartbeat after the drain shortens the lease to the drain so settlement
+  charges through that deadline.

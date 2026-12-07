@@ -35,7 +35,16 @@ func persistUnitBillingTx(ctx context.Context, tx *storeTx, c capability.Capabil
 			return err
 		}
 		cloud := c.Billing.ExecutorClass == TierCloud
-		reservedSeconds = tx.store.reservationSeconds(c.Unit, cloud)
+		reservedSeconds = SliceSeconds
+		if tx.store.hostedSliceSeconds > SliceSeconds {
+			eligible, err := hostedSliceAwardTx(ctx, tx, Team(c.Team), c.Binding.RunID, c.Unit, c.Billing)
+			if err != nil {
+				return err
+			}
+			if eligible {
+				reservedSeconds = tx.store.hostedSliceSeconds
+			}
+		}
 		if cloud {
 			if err := checkOverflowTx(ctx, tx, Team(c.Team), c.Binding.RunID); err != nil {
 				return err
@@ -56,8 +65,7 @@ func persistUnitBillingTx(ctx context.Context, tx *storeTx, c capability.Capabil
 				if err := refuseUnfundedTx(ctx, l.view(), amount, c.Binding.RunID, c.Binding.NodeID); err != nil {
 					return reservationShortfall(err), err
 				}
-				exhausted, _, err := overflowExhaustedTx(ctx, tx, Team(c.Team), c.Binding.RunID, seconds)
-				return exhausted && err == nil, err
+				return false, nil
 			})
 			if err != nil {
 				return err
@@ -205,7 +213,8 @@ func settleTeamAwardsTx(ctx context.Context, tx *storeTx, team Team) error {
 
 type nodeBillingRenewal struct {
 	directAward *capability.BillingProvenance
-	holdDrain   time.Time
+	attempt     int64
+	compute     bool
 }
 
 // safety: a renewal charges what the work used and pays for its next slice in one step. A balance or hold that cannot
@@ -236,32 +245,56 @@ func renewUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRe
 	if now.IsZero() {
 		now = tx.now(ctx)
 	}
+	if a.provenance.Metered && !a.drain.Valid {
+		hold, err := teamHoldTx(ctx, tx, team)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if hold != "" {
+			drain, err := billingHoldDrainTx(ctx, tx, team, now)
+			if err != nil {
+				return time.Time{}, err
+			}
+			if !drain.After(now) {
+				refused := &InsufficientCreditsError{RunID: a.run, NodeID: a.node, Hold: hold}
+				if err := stopAwardTx(ctx, tx, team, *a, refused.Error(), drain); err != nil {
+					return time.Time{}, err
+				}
+				if err := clampStoppedAwardTx(ctx, tx, *a, unit, drain); err != nil {
+					return time.Time{}, err
+				}
+				beat.CancelRequested, beat.CancelReason = true, refused.Error()
+				return time.Time{}, errLateHoldDrain
+			}
+		}
+	}
+	if node != nil && node.compute {
+		if err := computeUnitBillingTx(ctx, tx, team, unit, generation, node.attempt, true); err != nil {
+			return time.Time{}, err
+		}
+		now = tx.now(ctx)
+	}
 	slice := int64(SliceSeconds)
-	if node != nil && node.directAward != nil && *node.directAward == a.provenance && a.provenance.Metered && a.provenance.Start == capability.BillingAtStart {
-		slice = tx.store.reservationSeconds(a.unit, a.provenance.ExecutorClass == TierCloud)
+	if node != nil && node.directAward != nil && *node.directAward == a.provenance && tx.store.hostedSliceSeconds > SliceSeconds {
+		eligible, err := hostedSliceAwardTx(ctx, tx, team, a.run, a.unit, &a.provenance)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if eligible {
+			slice = tx.store.hostedSliceSeconds
+		}
 	}
 	selected, err := renewBillingAwardTx(ctx, tx, team, a.provenance.ReservationID, now, a.provenance.Metered && !a.drain.Valid, slice)
 	if refused := (*InsufficientCreditsError)(nil); errors.As(err, &refused) {
 		drain := now.Add(SliceSeconds * time.Second)
 		if refused.Hold != "" {
-			mode, modeErr := creditPaymentMode(ctx, tx)
-			if modeErr != nil {
-				return time.Time{}, modeErr
-			}
-			var deadline sql.NullInt64
-			if err := tx.QueryRowContext(ctx, `SELECT MIN(deadline) FROM (
- SELECT drain_deadline_at AS deadline FROM credit_freezes WHERE team=? AND payment_mode=? AND released_at IS NULL
- UNION ALL SELECT billing_trust_at+? FROM teams WHERE name=? AND billing_trust='revoked' AND billing_trust_at>0) drains`, team, mode, int64(SliceSeconds*time.Second), team).Scan(&deadline); err != nil {
-				return time.Time{}, err
-			}
-			if deadline.Valid && deadline.Int64 < drain.UnixNano() {
-				drain = time.Unix(0, deadline.Int64).UTC()
+			var drainErr error
+			drain, drainErr = billingHoldDrainTx(ctx, tx, team, now)
+			if drainErr != nil {
+				return time.Time{}, drainErr
 			}
 		}
 		err = stopAwardTx(ctx, tx, team, *a, refused.Error(), drain)
-		if err == nil && node != nil && refused.Hold != "" {
-			node.holdDrain = drain
-		}
 	}
 	if err != nil {
 		return time.Time{}, err
@@ -285,6 +318,21 @@ func renewUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRe
 		return funded, err
 	}
 	return fundedBoundTx(ctx, tx, team, unit, generation, now)
+}
+
+func billingHoldDrainTx(ctx context.Context, tx *storeTx, team Team, now time.Time) (time.Time, error) {
+	mode, err := creditPaymentMode(ctx, tx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	drain, err := scanCancelDrain(tx.QueryRowContext(ctx, `SELECT MIN(deadline) FROM (
+ SELECT drain_deadline_at AS deadline FROM credit_freezes WHERE team=? AND payment_mode=? AND released_at IS NULL
+ UNION ALL SELECT billing_trust_at+? FROM teams WHERE name=? AND billing_trust='revoked' AND billing_trust_at>0) drains`,
+		team, mode, int64(SliceSeconds*time.Second), team))
+	if drain.IsZero() || drain.After(now.Add(SliceSeconds*time.Second)) {
+		drain = now.Add(SliceSeconds * time.Second)
+	}
+	return drain, err
 }
 
 func stopAwardTx(ctx context.Context, tx *storeTx, team Team, a billingAward, reason string, drain time.Time) error {
@@ -459,9 +507,14 @@ func renewOwnedNodesBillingTx(ctx context.Context, tx *storeTx, team Team, actor
 		return nil, err
 	}
 	var bounds []time.Time
+	var lateHold bool
 	for _, award := range awards {
 		var beat runstate.LeaseBeat
 		bound, err := renewUnitBillingTx(ctx, tx, team, UnitRef{Kind: capability.UnitNode, RunID: actor.Owner.RunID, NodeID: runspec.NodeID(award.node)}, award.generation, &beat, nil)
+		if errors.Is(err, errLateHoldDrain) {
+			lateHold = true
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -480,6 +533,9 @@ func renewOwnedNodesBillingTx(ctx context.Context, tx *storeTx, team Team, actor
 			continue
 		}
 		bounds = append(bounds, bound)
+	}
+	if lateHold {
+		return nil, errLateHoldDrain
 	}
 	return bounds, nil
 }

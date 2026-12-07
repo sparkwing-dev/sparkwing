@@ -19,8 +19,9 @@ func TestHostedSliceConfiguration(t *testing.T) {
 		if got != tc.want || (err != nil) != (tc.want == 0) {
 			t.Errorf("PostgreSQL setting %q: got %d, %v; want %d", tc.value, got, err, tc.want)
 		}
-		if got, err := configuredHostedSlice(DialectSQLite); got != 60 || err != nil {
-			t.Errorf("SQLite setting %q: got %d, %v; want 60", tc.value, got, err)
+		want := min(tc.want, 60)
+		if got, err := configuredHostedSlice(DialectSQLite); got != want || (err != nil) != (want == 0) {
+			t.Errorf("SQLite setting %q: got %d, %v; want %d", tc.value, got, err, want)
 		}
 	}
 }
@@ -192,7 +193,7 @@ func CheckHostedSliceFallback(t *testing.T, s *Store) {
 	}
 }
 
-func CheckHostedSliceOverflowFallback(t *testing.T, s *Store, perRun bool) {
+func CheckHostedSliceOverflowFixed(t *testing.T, s *Store, perRun bool) {
 	t.Helper()
 	s, demand, now := meteredUnitFixtureStore(t, s, true)
 	ctx := t.Context()
@@ -209,17 +210,20 @@ func CheckHostedSliceOverflowFallback(t *testing.T, s *Store, perRun bool) {
 	s.testOnlyExec(t, `UPDATE runs SET request_json=?,created_principal='owner',created_subject_kind='account'`, body)
 	fixtureRunWriter(t, s, "run", runspec.PrincipalWriter("account", "owner"))
 	indexFixtureUnit(t, s, "a", *demand.Target)
-	if err := tenant.SetOverflowLimit(ctx, owner.Authority, new(int64(2))); err != nil {
+	if err := tenant.SetOverflowLimit(ctx, owner.Authority, new(int64(10))); err != nil {
 		t.Fatal(err)
 	}
 	claim, _ := meteredUnitClaim(t, s, demand)
 	unitBillingTotal(t, s, 600, false)
+	if err := tenant.SetOverflowLimit(ctx, owner.Authority, new(int64(2))); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		wantLease, wantPaid int64
 	}{{60, 600}, {60, 800}} {
 		beat, err := s.AsOperator().RenewUnit(ctx, claim.Award.CapabilityPrefix, false)
 		if want := now.Add(time.Duration(tc.wantLease) * time.Second); err != nil || beat.CancelRequested || !beat.ExpiresAt.Equal(want) {
-			t.Fatalf("overflow fallback: beat=%+v, %v; want expiry %v", beat, err, want)
+			t.Fatalf("overflow renewal: beat=%+v, %v; want expiry %v", beat, err, want)
 		}
 		unitBillingTotal(t, s, tc.wantPaid, false)
 		*now = now.Add(20 * time.Second)
@@ -227,10 +231,7 @@ func CheckHostedSliceOverflowFallback(t *testing.T, s *Store, perRun bool) {
 	if err := tenant.SetOverflowLimit(ctx, owner.Authority, new(int64(10))); err != nil {
 		t.Fatal(err)
 	}
-	var lease, paid int64 = 180, 2200
-	if perRun {
-		lease, paid = 60, 1000
-	}
+	const lease, paid = 60, 1000
 	beat, err := s.AsOperator().RenewUnit(ctx, claim.Award.CapabilityPrefix, false)
 	if want := now.Add(time.Duration(lease) * time.Second); err != nil || beat.CancelRequested || !beat.ExpiresAt.Equal(want) {
 		t.Fatalf("raised saved limit: beat=%+v, %v; want expiry %v", beat, err, want)
@@ -248,4 +249,48 @@ func CheckHostedSliceAboveLeaseCap(t *testing.T, s *Store) {
 	if want := now.Add(3 * time.Minute); err != nil || !beat.ExpiresAt.Equal(want) {
 		t.Fatalf("prepayment larger than the lease cap: beat=%+v, %v; want expiry %v", beat, err, want)
 	}
+}
+
+func CheckHostedSliceRequiresDirectProvenance(t *testing.T, s *Store, mode string) {
+	t.Helper()
+	s, demand, now := meteredUnitFixtureStore(t, s, true)
+	ctx := t.Context()
+	_, actor := meteredUnitClaim(t, s, demand)
+	tenant := &Tenant{s: s, team: "a"}
+	ref := runspec.NodeRef{RunID: "run", NodeID: "job"}
+	admitExecution(t, tenant, actor)
+	if _, err := tenant.TransitionNode(ctx, StartNode{Ref: ref, Actor: actor, SourceAttempt: sourceAttempt(0)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AsOperator().RenewUnit(ctx, actor.CapabilityPrefix, true); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(130 * time.Second)
+	var beat runstate.LeaseBeat
+	var err error
+	if mode == "tenant" {
+		beat, err = tenant.RenewNodeClaim(ctx, ref, actor)
+	} else {
+		principal, resolveErr := s.AsOperator().ResolveAuthority(ctx, actor.Authority)
+		if resolveErr != nil {
+			t.Fatal(resolveErr)
+		}
+		provenance := *principal.Capability.Billing
+		if mode == "at award" {
+			provenance.Start = capability.BillingAtAward
+			s.testOnlyExec(t, `UPDATE billing_awards SET billing_start=? WHERE team=? AND reservation_id=?`, provenance.Start, "a", provenance.ReservationID)
+		} else {
+			provenance.ReservationID += "-mismatch"
+		}
+		err = s.inUnitRenewalTx(ctx, func(tx *storeTx) error {
+			if err := lockActorTx(ctx, tx, actor); err != nil {
+				return err
+			}
+			return tenant.renewNodeClaimTx(ctx, tx, ref, actor, &beat, &provenance)
+		})
+	}
+	if err != nil || !beat.ExpiresAt.Equal(now.Add(time.Minute)) {
+		t.Fatalf("renewal = %+v, %v; want a 60-second lease", beat, err)
+	}
+	unitBillingTotal(t, s, 1900, false)
 }

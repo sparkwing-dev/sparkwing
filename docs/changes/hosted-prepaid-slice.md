@@ -1,5 +1,5 @@
 ### Added
 
-- **Cloud billing:** Hosted PostgreSQL controllers can prepay metered jobs in 120- or 180-second slices
-  with `SPARKWING_HOSTED_SLICE_SECONDS`. The [default 60-second slice](docs/billing.md#metering)
-  also applies when the balance or overflow allowance cannot cover the preferred slice.
+- **Cloud billing:** Hosted PostgreSQL controllers can prepay eligible jobs in 120- or 180-second slices
+  Set `SPARKWING_HOSTED_SLICE_SECONDS` at startup. Overflow jobs and jobs with
+  insufficient funds for the preferred slice use the [60-second slice](docs/billing.md#metering).

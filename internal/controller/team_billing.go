@@ -141,7 +141,7 @@ func (s *Server) handleTeamBilling(w http.ResponseWriter, r *http.Request, a cap
 		BalanceMicro:              state.BalanceMicro,
 		MicroPerCredit:            store.MicroCreditsPerCredit,
 		CreditsPerDollar:          store.CreditsPerDollar,
-		SliceSeconds:              state.HostedJobSliceSeconds,
+		SliceSeconds:              max(state.HostedJobSliceSeconds, store.SliceSeconds),
 		PurchaseMinCents:          store.MinCardPaymentCents,
 		PurchaseMaxCents:          store.MaxCardPaymentCents,
 		RateTable:                 creditRateTableToJSON(state.RateTable),

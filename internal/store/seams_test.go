@@ -253,7 +253,7 @@ func (s *Store) WaitlistedAccounts(ctx context.Context, limit int) ([]Waitlisted
 // RenewOwner renews owner-bound jobs and capacity within the owner lease transaction.
 func (t *Tenant) RenewOwner(ctx context.Context, actor runstate.Actor) (runstate.LeaseBeat, error) {
 	var beat runstate.LeaseBeat
-	err := t.s.inTx(ctx, func(tx *storeTx) error {
+	err := t.s.inUnitRenewalTx(ctx, func(tx *storeTx) error {
 		if err := lockActorTx(ctx, tx, actor); err != nil {
 			return err
 		}

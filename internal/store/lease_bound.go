@@ -144,3 +144,32 @@ func clampRunLeasesTx(ctx context.Context, tx *storeTx, team Team, runID, nodeID
 	}
 	return nil
 }
+
+func clampStoppedAwardTx(ctx context.Context, tx *storeTx, award billingAward, unit UnitRef, drain time.Time) error {
+	tx.noteRunChange(award.team, award.run)
+	query := `UPDATE triggers SET lease_expires_at=? WHERE team=? AND lease_expires_at>? AND id=? AND generation=?`
+	args := []any{drain.UnixNano(), award.team, drain.UnixNano(), award.run, award.generation}
+	switch award.unit {
+	case capability.UnitNode:
+		query = `UPDATE nodes SET lease_expires_at=? WHERE team=? AND lease_expires_at>? AND run_id=? AND generation=? AND node_id=?`
+		args = append(args, award.node)
+	case capability.UnitEval:
+		query = `UPDATE eval_units SET lease_expires_at=? WHERE team=? AND lease_expires_at>? AND run_id=? AND generation=? AND source_node_id=? AND source_generation=?`
+		args = append(args, award.node, unit.SourceGeneration)
+	}
+	if _, err := tx.execContext(ctx, query, args...); err != nil {
+		return err
+	}
+	if err := lockBoundCapacityTx(ctx, tx, award.team, award.run, award.node, false); err != nil {
+		return err
+	}
+	for _, query := range []string{
+		`UPDATE concurrency_holders SET lease_expires_at=? WHERE team=? AND run_id=? AND node_id=? AND lease_expires_at>?`,
+		`UPDATE concurrency_waiters SET lease_expires_at=? WHERE team=? AND run_id=? AND node_id=? AND lease_expires_at>?`,
+	} {
+		if _, err := tx.execContext(ctx, query, drain.UnixNano(), award.team, award.run, award.node, drain.UnixNano()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
