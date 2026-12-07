@@ -99,12 +99,14 @@ func blobUploadReservationSizeTx(ctx context.Context, tx *storeTx, team Team, a 
 	if err != nil {
 		return 0, 0, err
 	}
-	set, err := blobReadSetTx(ctx, tx, a, intent.Digest)
-	if err != nil {
-		return 0, 0, err
-	}
-	if !own.Set && len(set.Edges) == 0 {
-		return intent.Size, 1, nil
+	if !own.Set {
+		set, err := firstBlobReadEdgeTx(ctx, tx, a, intent.Digest)
+		if err != nil {
+			return 0, 0, err
+		}
+		if len(set.Edges) == 0 {
+			return intent.Size, 1, nil
+		}
 	}
 	size, err := requireBlobTx(ctx, tx, team, intent.Digest)
 	if errors.Is(err, blob.ErrNotFound) {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
@@ -131,8 +132,18 @@ func blobReadCandidatesQuery(dialect Dialect) string {
 }
 
 func blobReadSetTx(ctx context.Context, tx *storeTx, a blobActor, digest blob.Digest) (blob.ReadSet, error) {
+	return blobReadEdgesTx(ctx, tx, a, digest, nil)
+}
+
+func firstBlobReadEdgeTx(ctx context.Context, tx *storeTx, a blobActor, digest blob.Digest) (blob.ReadSet, error) {
+	return blobReadEdgesTx(ctx, tx, a, digest, func(blob.ReadEdge) bool { return true })
+}
+
+func blobReadEdgesTx(ctx context.Context, tx *storeTx, a blobActor, digest blob.Digest, accepts func(blob.ReadEdge) bool) (blob.ReadSet, error) {
 	set := blob.ReadSet{Reader: a.authority.Attempt.Value}
-	rows, err := tx.queryContext(ctx, blobReadCandidatesQuery(tx.dialect), a.capability.Team, digest, digest, a.authority.Repo, tx.now(ctx).UnixNano())
+	query := blobReadCandidatesQuery(tx.dialect)
+	args := []any{a.capability.Team, digest, digest, a.authority.Repo, tx.now(ctx).UnixNano()}
+	rows, err := tx.queryContext(ctx, query, args...)
 	if err != nil {
 		return set, err
 	}
@@ -147,8 +158,21 @@ func blobReadSetTx(ctx context.Context, tx *storeTx, a blobActor, digest blob.Di
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return set, err
 	}
+	if accepts != nil {
+		slices.SortStableFunc(candidates, func(left, right blobReadCandidate) int {
+			switch {
+			case left.source == a.source && right.source != a.source:
+				return -1
+			case left.source != a.source && right.source == a.source:
+				return 1
+			default:
+				return 0
+			}
+		})
+	}
+	reads := blobCandidateReadsForActor(ctx, tx, a, blobCandidateNodeReader(ctx, tx, Team(a.capability.Team), query, args))
 	for _, c := range candidates {
-		edge, allowed, err := blobCandidateEdgeTx(ctx, tx, a, c)
+		edge, allowed, err := blobCandidateEdgeWithReadsTx(ctx, tx, a, c, reads)
 		if err != nil {
 			return set, err
 		}
@@ -159,12 +183,66 @@ func blobReadSetTx(ctx context.Context, tx *storeTx, a blobActor, digest blob.Di
 		edge.Source = c.source.Attempt.Value
 		edge.Digest = digest
 		edge.Record = blob.RecordKey{Team: a.capability.Team, Kind: c.kind, Name: c.name, Scope: blob.Scope{Repo: runspec.RepoKey(c.repo), Ref: c.facts.Scope, Pipeline: c.pipeline, Job: c.source.Attempt.Value.NodeID}}
-		set.Edges = append(set.Edges, edge)
+		if accepts == nil {
+			set.Edges = append(set.Edges, edge)
+		} else if accepts(edge) {
+			set.Edges = append(set.Edges, edge)
+			break
+		}
 	}
 	return set, nil
 }
 
 func blobCandidateEdgeTx(ctx context.Context, tx *storeTx, a blobActor, c blobReadCandidate) (blob.ReadEdge, bool, error) {
+	reads := blobCandidateReadsForActor(ctx, tx, a, func(ref runspec.NodeRef) (runstate.NodeRow, error) {
+		return readNodeTx(ctx, tx, Team(a.capability.Team), ref)
+	})
+	return blobCandidateEdgeWithReadsTx(ctx, tx, a, c, reads)
+}
+
+type blobCandidateDependencies struct {
+	nodes map[string]bool
+	refs  []nodewire.PipelineReference
+}
+
+type blobCandidateReads struct {
+	memo         func() error
+	approval     func() (bool, error)
+	node         func(runspec.NodeRef) (runstate.NodeRow, error)
+	dependencies func() (blobCandidateDependencies, error)
+	pinnedRun    func(string) (string, error)
+}
+
+func blobCandidateReadsForActor(ctx context.Context, tx *storeTx, a blobActor, readNode func(runspec.NodeRef) (runstate.NodeRow, error)) blobCandidateReads {
+	reader := a.authority.Attempt.Value
+	team := Team(a.capability.Team)
+	pins := map[string]string{}
+	return blobCandidateReads{
+		node: readNode,
+		memo: sync.OnceValue(func() error {
+			return requireBlobMemoTx(ctx, tx, a)
+		}),
+		approval: sync.OnceValues(func() (bool, error) {
+			return approvalEvaluationReaderTx(ctx, tx, a.capability)
+		}),
+		dependencies: sync.OnceValues(func() (blobCandidateDependencies, error) {
+			nodes, refs, err := blobDependenciesTx(ctx, tx, team, reader.RunID, reader.NodeID)
+			return blobCandidateDependencies{nodes, refs}, err
+		}),
+		pinnedRun: func(pipeline string) (string, error) {
+			if run, ok := pins[pipeline]; ok {
+				return run, nil
+			}
+			run, err := latestSuccessPinnedRunTx(ctx, tx, team, pipeline)
+			if err == nil {
+				pins[pipeline] = run
+			}
+			return run, err
+		},
+	}
+}
+
+func blobCandidateEdgeWithReadsTx(ctx context.Context, tx *storeTx, a blobActor, c blobReadCandidate, reads blobCandidateReads) (blob.ReadEdge, bool, error) {
 	edge := blob.ReadEdge{}
 	if c.kind == blob.KindMemo && c.run != "" {
 		return edge, false, nil
@@ -230,7 +308,7 @@ func blobCandidateEdgeTx(ctx context.Context, tx *storeTx, a blobActor, c blobRe
 		if c.kind == blob.KindMemo {
 			allowed = allowed && c.pipeline == a.pipeline && a.authority.Attempt.Set && c.source.Attempt.Value.NodeID == a.authority.Attempt.Value.NodeID
 			if allowed {
-				if err := requireBlobMemoTx(ctx, tx, a); errors.Is(err, blob.ErrDigestNotReadable) {
+				if err := reads.memo(); errors.Is(err, blob.ErrDigestNotReadable) {
 					return edge, false, nil
 				} else if err != nil {
 					return edge, false, err
@@ -244,7 +322,7 @@ func blobCandidateEdgeTx(ctx context.Context, tx *storeTx, a blobActor, c blobRe
 		if c.run != a.source.RunID {
 			return edge, false, nil
 		}
-		selected, err := blobCandidateSelectedTx(ctx, tx, a.capability.Team, c)
+		selected, err := blobCandidateSelected(a.capability.Team, c, reads.node)
 		edge.Kind = blob.EdgeDependency
 		return edge, selected, err
 	}
@@ -253,14 +331,14 @@ func blobCandidateEdgeTx(ctx context.Context, tx *storeTx, a blobActor, c blobRe
 		if c.kind == blob.KindOutput && c.run == source.Value.RunID && c.node == source.Value.NodeID && c.attempt == source.Value.Attempt && c.generation == source.Value.Generation {
 			return edge, true, nil
 		}
-		approval, err := approvalEvaluationReaderTx(ctx, tx, a.capability)
+		approval, err := reads.approval()
 		if err != nil {
 			return edge, false, err
 		}
 		if !approval || c.kind != blob.KindOutput || c.run != source.Value.RunID {
 			return edge, false, nil
 		}
-		selected, err := blobCandidateSelectedTx(ctx, tx, a.capability.Team, c)
+		selected, err := blobCandidateSelected(a.capability.Team, c, reads.node)
 		if err != nil || !selected {
 			return edge, false, err
 		}
@@ -281,29 +359,29 @@ func blobCandidateEdgeTx(ctx context.Context, tx *storeTx, a blobActor, c blobRe
 	if c.run == "" || c.node == "" {
 		return edge, false, nil
 	}
-	selected, err := blobCandidateSelectedTx(ctx, tx, a.capability.Team, c)
+	selected, err := blobCandidateSelected(a.capability.Team, c, reads.node)
 	if err != nil || !selected {
 		return edge, false, err
 	}
 	if c.run == reader.RunID {
-		deps, _, err := blobDependenciesTx(ctx, tx, Team(a.capability.Team), reader.RunID, reader.NodeID)
+		deps, err := reads.dependencies()
 		edge.Kind = blob.EdgeDependency
-		return edge, deps[c.node], err
+		return edge, deps.nodes[c.node], err
 	}
-	_, refs, err := blobDependenciesTx(ctx, tx, Team(a.capability.Team), reader.RunID, reader.NodeID)
+	deps, err := reads.dependencies()
 	if err != nil {
 		return edge, false, err
 	}
 	if !slices.Contains(scope.ReadRefs, c.ref) {
 		return edge, false, nil
 	}
-	for _, ref := range refs {
+	for _, ref := range deps.refs {
 		if ref.Pipeline != c.pipeline || ref.Job != c.node {
 			continue
 		}
-		pinned, err := latestSuccessPinTx(ctx, tx, Team(a.capability.Team), c.pipeline, c.run)
+		pinned, err := reads.pinnedRun(c.pipeline)
 		edge.Kind = blob.EdgeDeclaredReference
-		return edge, pinned, err
+		return edge, pinned == c.run, err
 	}
 	return edge, false, nil
 }
@@ -407,11 +485,15 @@ func readableBlobsTx(ctx context.Context, tx *storeTx, team Team, request blob.H
 		if err != nil {
 			return result, err
 		}
-		set, err := blobReadSetTx(ctx, tx, a, digest)
+		if own.Set {
+			result.Present = append(result.Present, digest)
+			continue
+		}
+		set, err := firstBlobReadEdgeTx(ctx, tx, a, digest)
 		if err != nil {
 			return result, err
 		}
-		if own.Set || len(set.Edges) > 0 {
+		if len(set.Edges) > 0 {
 			result.Present = append(result.Present, digest)
 		}
 	}
@@ -421,8 +503,39 @@ func readableBlobsTx(ctx context.Context, tx *storeTx, team Team, request blob.H
 	return result, nil
 }
 
-func blobCandidateSelectedTx(ctx context.Context, tx *storeTx, team string, c blobReadCandidate) (bool, error) {
-	row, err := readNodeTx(ctx, tx, Team(team), runspec.NodeRef{RunID: runspec.RunID(c.run), NodeID: runspec.NodeID(c.node)})
+func blobCandidateNodeReader(ctx context.Context, tx *storeTx, team Team, query string, args []any) func(runspec.NodeRef) (runstate.NodeRow, error) {
+	type result struct {
+		node runstate.NodeRow
+		err  error
+	}
+	load := sync.OnceValues(func() (map[runspec.NodeRef]result, error) {
+		refs := strings.Replace(query, "SELECT "+blobReadCandidateColumns+" FROM", "SELECT DISTINCT b.team,b.run_id,b.node_id FROM", 1)
+		rows, err := tx.queryContext(ctx, "SELECT "+nodeReadColumns+",nodes.run_id FROM ("+refs+") refs JOIN nodes USING (team,run_id,node_id)", args...)
+		if err != nil {
+			return nil, err
+		}
+		nodes := map[runspec.NodeRef]result{}
+		for rows.Next() {
+			node, err := scanNodeColumns(tx.store, team, rows, "", true)
+			nodes[node.Ref] = result{node, err}
+		}
+		return nodes, errors.Join(rows.Err(), rows.Close())
+	})
+	return func(ref runspec.NodeRef) (runstate.NodeRow, error) {
+		nodes, err := load()
+		if err != nil {
+			return runstate.NodeRow{}, err
+		}
+		node, ok := nodes[ref]
+		if !ok {
+			return runstate.NodeRow{Ref: ref}, notFound("job", string(ref.NodeID))
+		}
+		return node.node, node.err
+	}
+}
+
+func blobCandidateSelected(team string, c blobReadCandidate, readNode func(runspec.NodeRef) (runstate.NodeRow, error)) (bool, error) {
+	row, err := readNode(runspec.NodeRef{RunID: runspec.RunID(c.run), NodeID: runspec.NodeID(c.node)})
 	if err != nil {
 		return false, err
 	}

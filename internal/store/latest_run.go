@@ -148,15 +148,14 @@ func advanceLatestSuccessPinTx(ctx context.Context, tx *storeTx, team Team, row 
 	return err
 }
 
-func latestSuccessPinTx(ctx context.Context, tx *storeTx, team Team, pipeline, run string) (bool, error) {
-	query := latestRunQuery(`SELECT team,run_id AS id,finished_at,1 AS current_pin FROM pipeline_success_pins WHERE team=? AND pipeline=?`, latestReferencePin)
-	var selectedTeam Team
+func latestSuccessPinnedRunTx(ctx context.Context, tx *storeTx, team Team, pipeline string) (string, error) {
+	const query = "SELECT run_id FROM pipeline_success_pins WHERE team=? AND pipeline=?"
 	var selected string
-	err := tx.QueryRowContext(ctx, query, team, pipeline).Scan(&selectedTeam, &selected)
+	err := tx.QueryRowContext(ctx, query, team, pipeline).Scan(&selected)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return "", nil
 	}
-	return selected == run, err
+	return selected, err
 }
 
 func (s *Store) getLatestRun(ctx context.Context, query string, args []any, pipeline string, statuses []string, maxAge time.Duration, fromAnyRun bool) (*Run, error) {

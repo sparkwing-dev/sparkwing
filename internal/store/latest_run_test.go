@@ -318,8 +318,8 @@ func TestLatestSuccessPinPreservesFinishOrderingAndPublicationExclusion(t *testi
 			if err := advanceLatestSuccessPinTx(t.Context(), tx, tenant.team, row, tc.at); err != nil {
 				return err
 			}
-			pinned, err := latestSuccessPinTx(t.Context(), tx, tenant.team, "build", tc.want)
-			if err == nil && !pinned {
+			pinned, err := latestSuccessPinnedRunTx(t.Context(), tx, tenant.team, "build")
+			if err == nil && pinned != tc.want {
 				return errors.New("success pin changed its selection policy")
 			}
 			return err
