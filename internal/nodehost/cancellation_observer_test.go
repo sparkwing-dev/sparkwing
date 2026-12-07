@@ -21,6 +21,9 @@ func TestClaimCancellationObservationRetriesTransientReads(t *testing.T) {
 		reads := 0
 		read := func(ctx context.Context, ref runspec.NodeRef) (runstate.NodeRow, error) {
 			reads++
+			if elapsed, want := time.Since(at), time.Duration(reads)*10*time.Second; elapsed != want {
+				t.Errorf("read %d at %s, want %s", reads, elapsed, want)
+			}
 			if reads == 1 {
 				return runstate.NodeRow{}, errors.New("temporary transport failure")
 			}
@@ -55,15 +58,20 @@ func TestClaimCancellationObservationRejectsOtherClaims(t *testing.T) {
 				}
 				ctx, cancel := context.WithCancel(t.Context())
 				result := make(chan *lease.CancelError, 1)
+				reads := 0
 				read := func(_ context.Context, requested runspec.NodeRef) (runstate.NodeRow, error) {
+					reads++
 					if requested != ref {
 						return runstate.NodeRow{}, errors.New("observer requested another node")
 					}
 					return state.row, nil
 				}
 				go func() { result <- waitClaimCancellation(ctx, read, ref, actor) }()
-				time.Sleep(7 * time.Second)
+				time.Sleep(11 * time.Second)
 				synctest.Wait()
+				if reads == 0 {
+					t.Error("observer did not read the claim")
+				}
 				select {
 				case cancellation := <-result:
 					t.Fatalf("observed another claim's cancellation: %v", cancellation)
