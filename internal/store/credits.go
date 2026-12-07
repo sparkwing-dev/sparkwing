@@ -24,9 +24,8 @@ const (
 	// MicroCreditsPerCent is what one cent of a payment buys, which a checkout converts by.
 	MicroCreditsPerCent = MicroCreditsPerCredit * CreditsPerDollar / 100
 
-	// SliceSeconds is the metered time paid for ahead: admission reserves the first slice and every lease renewal
-	// the next, and a metered lease ends where that payment does. A refusal grants a drain of at most one slice, so
-	// work runs unpaid for at most one slice per job.
+	// SliceSeconds is the default prepayment duration. Funding refusals and revocations
+	// continue to use this duration for their drain even when a job prepays a longer slice.
 	SliceSeconds = 60
 
 	// MaxCreditGrantMicro caps the size of one grant at ten million dollars.
@@ -136,7 +135,8 @@ type CreditCharge struct {
 
 // CreditState is the ledger as an operator reads it: what was granted, what was spent, what is left, the price of a cloud runner second, and the burn over a recent window.
 type CreditState struct {
-	GrantedMicro int64
+	HostedJobSliceSeconds int64
+	GrantedMicro          int64
 	// ReversedMicro is what reversals took back, reported as a positive amount and already subtracted from the balance.
 	ReversedMicro int64
 	// ChargedMicro is every charge row, reservations, refunds and storage included, so that granted less reversed less charged is the balance.

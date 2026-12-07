@@ -232,6 +232,9 @@ pipelines. It contains Git's ref updates, so checks can distinguish a branch
 push from a push to main. See [hook context](docs/hooks.md#reading-what-is-being-pushed)
 and the [environment reference](docs/environment-variables.md).
 
+Hosted PostgreSQL controllers can set `SPARKWING_HOSTED_SLICE_SECONDS` to choose
+the [prepaid slice for metered Cloud jobs](docs/billing.md#metering).
+
 ## Development candidates
 
 `.xwing-env.yaml` declares an optional Xwing install hook for this repository.

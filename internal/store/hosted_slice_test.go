@@ -28,6 +28,10 @@ func CheckHostedSliceBilling(t *testing.T, s *Store, wantSlice int64) {
 	t.Helper()
 	s, demand, now := meteredUnitFixtureStore(t, s, true)
 	ctx := t.Context()
+	state, err := (&Tenant{s: s, team: "a"}).CreditState(ctx, 0)
+	if err != nil || state.HostedJobSliceSeconds != wantSlice {
+		t.Fatalf("reported slice=%d, %v; want %d", state.HostedJobSliceSeconds, err, wantSlice)
+	}
 	if wantSlice > 60 {
 		rewriteSchemaExec(t, s.db, `UPDATE credit_grants SET amount_micro=600`)
 		if claim, err := s.AsOperator().ClaimUnit(ctx, demand); err == nil || len(claim.Bearer) != 0 {
