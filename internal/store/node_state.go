@@ -227,6 +227,10 @@ func nodeState(row runstate.NodeRow) (runstate.NodeState, error) {
 
 // safety: holder rights and replay digest are rechecked under locks using the store clock before any status write.
 func transitionNodeStateTx(ctx context.Context, tx *storeTx, team Team, change nodeTransition) (runstate.Applied, error) {
+	return transitionNodeStateWithRowTx(ctx, tx, team, change, nil)
+}
+
+func transitionNodeStateWithRowTx(ctx context.Context, tx *storeTx, team Team, change nodeTransition, appliedRow *runstate.NodeRow) (runstate.Applied, error) {
 	tx.noteRunChange(team, string(change.Ref.RunID))
 	if err := validateSourceAttempt(change); err != nil {
 		return runstate.Applied{}, err
@@ -247,7 +251,7 @@ func transitionNodeStateTx(ctx context.Context, tx *storeTx, team Team, change n
 	var now time.Time
 	var row runstate.NodeRow
 	var err error
-	if change.Actor.Kind == runstate.ActorController && tx.store.usesPostgresClock() {
+	if (change.Actor.Kind == runstate.ActorController || change.Cause == runstate.CauseReport) && tx.store.usesPostgresClock() {
 		row, err = scanNodeRef(tx.store, team, change.Ref, tx.queryRowWithClock(ctx, &now, readNodeSQL, team, change.Ref.RunID, change.Ref.NodeID))
 	} else {
 		now = tx.now(ctx)
@@ -417,6 +421,9 @@ func transitionNodeStateTx(ctx context.Context, tx *storeTx, team Team, change n
 		if err := finishApprovalEvaluationTx(ctx, tx, team, previous, change); err != nil {
 			return runstate.Applied{}, err
 		}
+	}
+	if appliedRow != nil {
+		*appliedRow = row
 	}
 	return runstate.Applied{CancelRequested: edge.RequestOnly, StateSeq: row.StateSeq, Generation: row.Generation, Attempt: row.Attempt}, nil
 }

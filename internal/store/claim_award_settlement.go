@@ -29,7 +29,7 @@ func validateTouchedScheduleDeclaration(row runstate.NodeRow) error {
 
 // safety: an awarded or started job is nonterminal. A report needs a separate nonterminal witness.
 // With no approvals, generators, cancellations or unreleased jobs, the graph cannot produce a decision.
-func settleIdleControllerJobTx(ctx context.Context, tx *storeTx, team Team, ref runspec.NodeRef, actor *runstate.Actor, report bool) (bool, error) {
+func settleIdleControllerJobTx(ctx context.Context, tx *storeTx, team Team, ref runspec.NodeRef, actor *runstate.Actor, report bool, appliedRow *runstate.NodeRow) (bool, error) {
 	if actor == nil {
 		return false, tx.err
 	}
@@ -53,11 +53,16 @@ func settleIdleControllerJobTx(ctx context.Context, tx *storeTx, team Team, ref 
 	if err != nil || spec == nil || !spec.AwardCanSkipIdleGraph || guardRefusal(spec.Resolved.Guards) != "" {
 		return false, err
 	}
-	row, err := readNodeTx(ctx, tx, team, ref)
-	if err != nil {
-		return true, err
+	// safety: this transaction still holds the run and job locks and its report cannot rewrite
+	// declaration bytes. Reuse the row returned by the successful state transition.
+	if appliedRow == nil {
+		row, err := readNodeTx(ctx, tx, team, ref)
+		if err != nil {
+			return true, err
+		}
+		appliedRow = &row
 	}
-	if err := validateTouchedScheduleDeclaration(row); err != nil {
+	if err := validateTouchedScheduleDeclaration(*appliedRow); err != nil {
 		return true, err
 	}
 	binding := runstate.CapacityBinding{RunID: runID, Generation: int64(actor.Owner.Generation)}

@@ -9,14 +9,14 @@ import (
 )
 
 func TestPostgresHostedStartSchedulingReadsStayBounded(t *testing.T) {
-	testHostedSchedulingReadsStayBounded(t, "capacity", "start")
+	testHostedSchedulingReadsStayBounded(t, "capacity", "start", 0)
 }
 
 func TestPostgresHostedCompletionSchedulingReadsStayBounded(t *testing.T) {
-	testHostedSchedulingReadsStayBounded(t, "start", "completion")
+	testHostedSchedulingReadsStayBounded(t, "start", "completion", 105)
 }
 
-func testHostedSchedulingReadsStayBounded(t *testing.T, prior, target string) {
+func testHostedSchedulingReadsStayBounded(t *testing.T, prior, target string, maxStatements int64) {
 	t.Helper()
 	storetest.PostgresURL(t)
 	measure := func(jobs int, validation string) (int64, uint64) {
@@ -42,6 +42,9 @@ func testHostedSchedulingReadsStayBounded(t *testing.T, prior, target string) {
 	largeStatements, largeBytes := measure(1000, "")
 	t.Logf("10 jobs: %d statements and %d bytes; 1,000 jobs: %d statements and %d bytes; full scheduler: %d bytes",
 		smallStatements, smallBytes, largeStatements, largeBytes, fullBytes)
+	if maxStatements != 0 && (smallStatements > maxStatements || largeStatements > maxStatements) {
+		t.Errorf("%s used %d and %d statements, want at most %d", target, smallStatements, largeStatements, maxStatements)
+	}
 	const allocationTolerance = 256 << 10
 	if largeStatements > smallStatements+2 || largeBytes > smallBytes+allocationTolerance || fullBytes <= largeBytes+allocationTolerance {
 		t.Fatalf("hosted %s cost grew with plan size or the full-scheduler control did not distinguish the paths", target)
