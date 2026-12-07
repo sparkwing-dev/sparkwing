@@ -60,7 +60,7 @@ type numberedRun interface{ runNumber() int64 }
 
 func (v RunView) runNumber() int64 { return v.Snapshot.Run.Number }
 
-type runBatchReader[T numberedRun] func(context.Context, *storeTx, Team, RunPageQuery, string, []any) ([]T, error)
+type runBatchReader[T numberedRun] func(context.Context, *storeTx, Team, RunPageQuery, string, []any, func(T)) error
 
 func listRunPage[T numberedRun](ctx context.Context, t *Tenant, a capability.Authorized, q RunPageQuery, match func(T) bool, read runBatchReader[T]) (runPage[T], error) {
 	if q.After < 0 || q.Through < q.After || q.Limit < 1 {
@@ -103,22 +103,24 @@ func readRunPageBatch[T numberedRun](ctx context.Context, t *Tenant, a capabilit
 		page.Newest = newest.Int64
 	}
 	want := min(runPageBatch, q.Limit+1-len(page.Views))
-	views, err := read(ctx, tx, t.team, q, where, append(append([]any{t.team, q.After, through}, args...), want))
-	if err != nil {
-		return through, true, err
-	}
-	for _, view := range views {
+	bindings := append(append([]any{t.team, q.After, through}, args...), want)
+	scanned := 0
+	err = read(ctx, tx, t.team, q, where, bindings, func(view T) {
+		scanned++
 		through = view.runNumber() - 1
 		if !match(view) {
-			continue
+			return
 		}
 		if len(page.Views) == q.Limit {
 			page.More = true
-			return through, true, tx.Commit() //nolint:contextcheck // Commit uses the context captured by beginTx.
+			return
 		}
 		page.Views = append(page.Views, view)
+	})
+	if err != nil {
+		return through, true, err
 	}
-	return through, len(views) < want, tx.Commit() //nolint:contextcheck // Commit uses the context captured by beginTx.
+	return through, page.More || scanned < want, tx.Commit() //nolint:contextcheck // Commit uses the context captured by beginTx.
 }
 
 // perf: idx_runs_list_filter tests status, SHA, parent and time filters from the entry, reading a row only for a
@@ -140,31 +142,30 @@ func runListIndexServes(q RunPageQuery) bool {
 		!q.StartedAfter.IsZero() || !q.StartedBefore.IsZero() || !q.FinishedAfter.IsZero() || !q.FinishedBefore.IsZero()
 }
 
-func readRunViewsBatch(ctx context.Context, tx *storeTx, team Team, q RunPageQuery, where string, args []any) ([]RunView, error) {
+func readRunViewsBatch(ctx context.Context, tx *storeTx, team Team, q RunPageQuery, where string, args []any, visit func(RunView)) error {
 	rows, err := tx.queryContext(ctx, runPageQuerySQL(tx.dialect, q, where, "id"), args...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	var ids []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return nil, errors.Join(err, rows.Close())
+			return errors.Join(err, rows.Close())
 		}
 		ids = append(ids, id)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return nil, err
+		return err
 	}
-	views := make([]RunView, 0, len(ids))
 	for _, id := range ids {
 		view, err := readRunViewTx(ctx, tx, team, id)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		views = append(views, view)
+		visit(view)
 	}
-	return views, nil
+	return nil
 }
 
 // safety: each clause keeps a superset of what a Go comparison on the decoded run keeps.

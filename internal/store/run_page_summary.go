@@ -29,20 +29,19 @@ func (t *Tenant) ListRunSummaries(ctx context.Context, a capability.Authorized, 
 	return listRunPage(ctx, t, a, q, match, readRunSummariesBatch)
 }
 
-func readRunSummariesBatch(ctx context.Context, tx *storeTx, team Team, q RunPageQuery, where string, args []any) (_ []RunListEntry, err error) {
+func readRunSummariesBatch(ctx context.Context, tx *storeTx, team Team, q RunPageQuery, where string, args []any, visit func(RunListEntry)) (err error) {
 	const columns = "id,number,pipeline,status,started_at,finished_at,cancel_requested_at,state_seq,request_json,lineage_json"
 	rows, err := tx.queryContext(ctx, runPageQuerySQL(tx.dialect, q, where, columns), args...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer closeRowsInto(rows, &err)
-	var entries []RunListEntry
 	for rows.Next() {
 		var entry RunListEntry
 		var start, finish, cancel sql.NullInt64
 		var request, lineage []byte
 		if err := rows.Scan(&entry.ID, &entry.Number, &entry.Pipeline, &entry.Status, &start, &finish, &cancel, &entry.StateSeq, &request, &lineage); err != nil {
-			return nil, err
+			return err
 		}
 		// safety: listing does not open sealed arguments. Only request fields used by listing can enter the response.
 		var seal struct {
@@ -59,21 +58,21 @@ func readRunSummariesBatch(ctx context.Context, tx *storeTx, team Team, q RunPag
 			} `json:"request"`
 		}
 		if err := json.Unmarshal(request, &seal); err != nil {
-			return nil, persistedRunError(err)
+			return persistedRunError(err)
 		}
 		if len(lineage) > 0 {
 			if err := json.Unmarshal(lineage, &entry.Lineage); err != nil {
-				return nil, persistedRunError(err)
+				return persistedRunError(err)
 			}
 		}
 		if seal.Request.Team != string(team) || seal.RunID == "" || seal.RunID != entry.ID && entry.Lineage.RetryOf == "" {
-			return nil, persistedRunError(errors.New("invalid run identity in listing"))
+			return persistedRunError(errors.New("invalid run identity in listing"))
 		}
 		entry.InputPipeline, entry.Agent = seal.Request.Pipeline, seal.Request.Agent
 		git := seal.Request.Git
 		entry.Git = runspec.Git{Ref: git.Ref, SHA: git.SHA, Repository: git.Repository.ForDisplay()}
 		entry.StartedAt, entry.FinishedAt, entry.CancelRequestedAt = stateTime(start), stateTime(finish), stateTime(cancel)
-		entries = append(entries, entry)
+		visit(entry)
 	}
-	return entries, rows.Err()
+	return rows.Err()
 }

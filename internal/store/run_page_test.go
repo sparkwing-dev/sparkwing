@@ -75,11 +75,19 @@ func TestRunPageReadsOnlyRunsMatchingItsStatus(t *testing.T) {
 	}
 	st, tenant, a := runPageStore(t, runs)
 	count := st.TestOnlyCountStatements(t)
-	unfiltered, err := tenant.ListRunPage(t.Context(), a, store.RunPageQuery{Through: math.MaxInt64, Limit: 20}, statusIs("running"))
+	totalReads := 0
+	unfiltered, err := tenant.ListRunPage(t.Context(), a, store.RunPageQuery{Through: math.MaxInt64, Limit: 20}, func(view store.RunView) bool {
+		reads := count.Take().RunReads
+		if reads == 0 {
+			t.Fatalf("run %s was decoded before the preceding filter call", view.Snapshot.Run.ID)
+		}
+		totalReads += reads
+		return view.Snapshot.Run.State == "running"
+	})
 	if err != nil || !reflect.DeepEqual(pageIDs(unfiltered), []string{"run-31", "run-07"}) {
 		t.Fatalf("Go-only filter: %v %v", pageIDs(unfiltered), err)
 	}
-	perRun := count.Take().RunReads / 60
+	perRun := totalReads / len(runs)
 	if perRun < 1 {
 		t.Fatal("a filter left to Go read fewer runs than history holds")
 	}
