@@ -78,7 +78,7 @@ WHERE b.team=? AND b.repo_key=? AND (b.expires_at IS NULL OR b.expires_at>? OR E
 				if err != nil {
 					return err
 				}
-				got, err := read(blobReadCandidatesSQL, "a", digest, digest, repo, 100)
+				got, err := read(blobReadCandidatesQuery(tx.dialect), "a", digest, digest, repo, 100)
 				if err != nil {
 					return err
 				}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
@@ -90,19 +91,19 @@ const blobReadCandidatesSQL = `WITH input(team,digest,member_digest) AS (
     VALUES (CAST(? AS TEXT),CAST(? AS TEXT),CAST(? AS TEXT))
 ), manifests AS (
     SELECT m.team,m.manifest_digest FROM input i
-    JOIN blob_members m ON m.team=i.team AND m.member_digest=i.member_digest
+    JOIN blob_members m /* members */ ON m.team=i.team AND m.member_digest=i.member_digest
 ), candidates AS (
     SELECT b.team,b.kind,b.scope,b.name FROM input i
-    JOIN blob_records b ON b.team=i.team AND b.digest=i.digest
+    JOIN blob_records b /* digest */ ON b.team=i.team AND b.digest=i.digest
     UNION
     SELECT b.team,b.kind,b.scope,b.name FROM input i
-    JOIN blob_records b ON b.team=i.team AND b.manifest_digest=i.digest
+    JOIN blob_records b /* manifest */ ON b.team=i.team AND b.manifest_digest=i.digest
     UNION
     SELECT b.team,b.kind,b.scope,b.name FROM manifests m
-    JOIN blob_records b ON b.team=m.team AND b.manifest_digest=m.manifest_digest
+    JOIN blob_records b /* manifest */ ON b.team=m.team AND b.manifest_digest=m.manifest_digest
     UNION
     SELECT b.team,b.kind,b.scope,b.name FROM manifests m
-    JOIN blob_records b ON b.team=m.team AND b.digest=m.manifest_digest AND b.kind='manifest'
+    JOIN blob_records b /* digest */ ON b.team=m.team AND b.digest=m.manifest_digest AND b.kind='manifest'
 )
 SELECT ` + blobReadCandidateColumns + ` FROM candidates c
 JOIN blob_records b ON (b.team,b.kind,b.scope,b.name)=(c.team,c.kind,c.scope,c.name)
@@ -110,9 +111,24 @@ WHERE b.repo_key=? AND (b.expires_at IS NULL OR b.expires_at>? OR EXISTS(
     SELECT 1 FROM pipeline_success_pins p WHERE p.team=b.team AND p.run_id=b.run_id
 ))`
 
+// perf: SQLite can choose repository scans when statistics show one digest shared by nearly every record.
+var sqliteBlobReadCandidatesSQL = strings.NewReplacer(
+	"JOIN blob_members m /* members */", "CROSS JOIN blob_members m INDEXED BY idx_blob_members_member",
+	"JOIN blob_records b /* digest */", "CROSS JOIN blob_records b INDEXED BY idx_blob_records_digest",
+	"JOIN blob_records b /* manifest */", "CROSS JOIN blob_records b INDEXED BY idx_blob_records_manifest",
+	"JOIN blob_records b ON (b.team", "CROSS JOIN blob_records b ON (b.team",
+).Replace(blobReadCandidatesSQL)
+
+func blobReadCandidatesQuery(dialect Dialect) string {
+	if dialect == DialectSQLite {
+		return sqliteBlobReadCandidatesSQL
+	}
+	return blobReadCandidatesSQL
+}
+
 func blobReadSetTx(ctx context.Context, tx *storeTx, a blobActor, digest blob.Digest) (blob.ReadSet, error) {
 	set := blob.ReadSet{Reader: a.authority.Attempt.Value}
-	rows, err := tx.queryContext(ctx, blobReadCandidatesSQL, a.capability.Team, digest, digest, a.authority.Repo, tx.now(ctx).UnixNano())
+	rows, err := tx.queryContext(ctx, blobReadCandidatesQuery(tx.dialect), a.capability.Team, digest, digest, a.authority.Repo, tx.now(ctx).UnixNano())
 	if err != nil {
 		return set, err
 	}
