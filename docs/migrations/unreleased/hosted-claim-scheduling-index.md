@@ -1,4 +1,4 @@
-## Hosted claim scheduling index
+## Upgrade the store in place to schema baseline 54
 
 Schema 54 adds a partial index for unreleased and cancelled jobs. The controller
 builds the index while upgrading the store at startup. PostgreSQL takes a lock

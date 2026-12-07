@@ -1,4 +1,4 @@
-## Hosted completion scheduling index
+## Upgrade the store in place to schema baseline 55
 
 Schema 55 adds a partial index for unfinished jobs by run. The controller
 builds the index during startup. PostgreSQL blocks writes to the jobs table
