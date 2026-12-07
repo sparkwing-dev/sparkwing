@@ -2,15 +2,59 @@ package client
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/url"
 	"strconv"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 var _ controllerwire.RunReader = (*engineClient)(nil)
+
+// safety: older controllers answer summary requests with full details, which require different fields.
+type negotiatedRunPage struct {
+	full    *controllerwire.RunPage
+	summary controllerwire.RunSummaryPage
+}
+
+func (p *negotiatedRunPage) destination(body []byte) (any, error) {
+	var page struct {
+		View json.RawMessage `json:"view"`
+	}
+	if err := json.Unmarshal(body, &page); err != nil {
+		return nil, err
+	}
+	if page.View == nil {
+		return p.full, nil
+	}
+	var view string
+	if err := json.Unmarshal(page.View, &view); err != nil {
+		return nil, err
+	}
+	if view != controllerwire.RunViewSummary {
+		return nil, fmt.Errorf("unknown run page view %q", view)
+	}
+	return &p.summary, nil
+}
+
+func (p *negotiatedRunPage) listedRuns() controllerwire.RunPage {
+	summary := p.summary
+	page := controllerwire.RunPage{Runs: make([]controllerwire.RunDetail, 0, len(summary.Runs)), NextCursor: summary.NextCursor, Truncated: summary.Truncated, View: summary.View}
+	for _, row := range summary.Runs {
+		inputs := row.Inputs
+		git := runspec.Git{Repository: inputs.Git.Repository, Ref: inputs.Git.Ref, SHA: inputs.Git.SHA}
+		page.Runs = append(page.Runs, controllerwire.RunDetail{
+			ID: row.ID, Number: row.Number, Team: row.Team, Status: row.Status, StateSeq: row.StateSeq,
+			StartedAt: row.StartedAt, FinishedAt: row.FinishedAt, CancelRequestedAt: row.CancelRequestedAt,
+			Inputs: runspec.Display{Pipeline: inputs.Pipeline, Agent: inputs.Agent, Git: git, Lineage: inputs.Lineage},
+		})
+	}
+	return page
+}
 
 func (c *engineClient) ListRuns(ctx context.Context, query controllerwire.RunQuery) (controllerwire.RunPage, error) {
 	var result controllerwire.RunPage
@@ -18,7 +62,15 @@ func (c *engineClient) ListRuns(ctx context.Context, query controllerwire.RunQue
 	if err != nil {
 		return result, err
 	}
-	err = c.request(ctx, "GET", "/api/v1/runs", "/api/v1/runs?"+params.Encode(), "", nil, &result)
+	page := negotiatedRunPage{full: &result}
+	var response any = &result
+	if query.View == controllerwire.RunViewSummary && !query.MatchesFailureText() {
+		response = &page
+	}
+	err = c.request(ctx, "GET", "/api/v1/runs", "/api/v1/runs?"+params.Encode(), "", nil, response)
+	if err == nil && page.summary.View == controllerwire.RunViewSummary {
+		result = page.listedRuns()
+	}
 	if err == nil && (result.Truncated && (result.NextCursor == "" || result.NextCursor == query.Cursor) || !result.Truncated && result.NextCursor != "") {
 		err = &apierr.Error{Code: apierr.ProtocolError, Message: "controller returned inconsistent run pagination"}
 	}
@@ -46,7 +98,7 @@ func runQueryParams(query controllerwire.RunQuery) (url.Values, error) {
 	params := url.Values{"limit": {strconv.Itoa(query.Limit)}}
 	for key, value := range map[string]string{
 		"parent_run_id": query.ParentRunID, "cursor": query.Cursor, "pipeline": query.Pipeline,
-		"status": query.Status, "sha": query.SHA, "error": query.Error, "search": query.Search,
+		"status": query.Status, "sha": query.SHA, "error": query.Error, "search": query.Search, "view": query.View,
 	} {
 		if value != "" {
 			params.Set(key, value)

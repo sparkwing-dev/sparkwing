@@ -67,10 +67,19 @@ func productionLocalPolicyClient(t *testing.T, opts ...store.Option) client.Engi
 
 func productionLocalPolicyClientAt(t *testing.T, home string, opts ...store.Option) client.EngineOptions {
 	t.Helper()
+	return productionLocalPolicyClientWithBinding(t, home, nil, opts...)
+}
+
+func productionLocalPolicyClientWithBinding(t *testing.T, home string, capture func(localcontroller.Binding, localcontroller.Services), opts ...store.Option) client.EngineOptions {
+	t.Helper()
 	t.Setenv("SPARKWING_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
 	t.Setenv("SPARKWING_SECRETS_KEY_FILE", filepath.Join(t.TempDir(), "secrets.key"))
 	bind := func(ctx context.Context, b localcontroller.Binding) (localcontroller.Services, error) {
-		return bindLocalController(ctx, b)
+		services, err := bindLocalController(ctx, b)
+		if err == nil && capture != nil {
+			capture(b, services)
+		}
+		return services, err
 	}
 	owner, err := (localcontroller.Config{Bind: bind, StoreOptions: opts}).Open(t.Context(), home)
 	if err != nil {

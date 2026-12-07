@@ -24,7 +24,7 @@ func auditRetentionCutoffSQL(d Dialect) string {
 	}
 	return fmt.Sprintf(`(SELECT CASE WHEN days BETWEEN 1 AND %d THEN (%s)-days*%d ELSE NULL END
  FROM (SELECT COALESCE((SELECT %s FROM settings WHERE key='%s'),%d) AS days) policy)`,
-		maxRetentionDays, strings.TrimPrefix(databaseTimeSQL(d), "SELECT "), int64(24*time.Hour), value, storageAuditRetentionKey, defaultAuditRetentionDays)
+		MaxRetentionDays, strings.TrimPrefix(databaseTimeSQL(d), "SELECT "), int64(24*time.Hour), value, storageAuditRetentionKey, defaultAuditRetentionDays)
 }
 
 func (op *Operator) installAuditProtection(ctx context.Context, tx *storeTx) error {

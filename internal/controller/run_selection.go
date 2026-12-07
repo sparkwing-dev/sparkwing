@@ -67,12 +67,12 @@ func parseRunSelection(r *http.Request) (controllerwire.RunQuery, error) {
 func runSelectionMatches(view store.RunView, q controllerwire.RunQuery) bool {
 	run := view.Snapshot.Run
 	display := run.Display()
-	if run.Number <= q.AfterNumber || q.ParentRunID != "" && run.Lineage.ParentRunID != q.ParentRunID || q.ParentRunID == "" && q.RootOnly && run.Lineage.ParentRunID != "" ||
-		!selectionValues([]string{q.Pipeline}, false, run.Pipeline) || !selectionValues([]string{q.Status}, false, string(run.State)) ||
-		!selectionValues(q.Branches, false, display.Git.Ref) || !selectionValues([]string{q.SHA}, true, display.Git.SHA) ||
-		!selectionValues(q.Repos, false, display.Git.Repository.Display, string(display.Git.Repository.Key)) ||
-		!selectionTime(run.StartedAt, q.StartedAfter, q.StartedBefore) || !selectionTime(run.FinishedAt, q.FinishedAfter, q.FinishedBefore) {
+	entry := store.RunListEntry{ID: run.ID, Number: run.Number, Pipeline: run.Pipeline, Status: string(run.State), Git: display.Git.ForList(), Lineage: run.Lineage, StartedAt: run.StartedAt, FinishedAt: run.FinishedAt}
+	if !runListEntryMatches(entry, q) {
 		return false
+	}
+	if !q.MatchesFailureText() {
+		return true
 	}
 	failures := []string{}
 	for _, failure := range view.Failures {
@@ -101,6 +101,16 @@ func runSelectionMatches(view store.RunView, q controllerwire.RunQuery) bool {
 		}
 	}
 	return true
+}
+
+func runListEntryMatches(run store.RunListEntry, q controllerwire.RunQuery) bool {
+	if run.Number <= q.AfterNumber || q.ParentRunID != "" && run.Lineage.ParentRunID != q.ParentRunID || q.ParentRunID == "" && q.RootOnly && run.Lineage.ParentRunID != "" {
+		return false
+	}
+	return selectionValues([]string{q.Pipeline}, false, run.Pipeline) && selectionValues([]string{q.Status}, false, run.Status) &&
+		selectionValues(q.Branches, false, run.Git.Ref) && selectionValues([]string{q.SHA}, true, run.Git.SHA) &&
+		selectionValues(q.Repos, false, run.Git.Repository.Display, string(run.Git.Repository.Key)) &&
+		selectionTime(run.StartedAt, q.StartedAfter, q.StartedBefore) && selectionTime(run.FinishedAt, q.FinishedAfter, q.FinishedBefore)
 }
 
 func selectionValues(expressions []string, prefix bool, values ...string) bool {

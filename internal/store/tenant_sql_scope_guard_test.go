@@ -188,6 +188,7 @@ var reviewedForeignKeyedJoins = map[string]string{
 // safety: a schema upgrade backfill reads one tenant table across every team once, inside the open transaction
 // that migrates the store. Each entry is keyed function|table and covers only a plain read of that one table.
 var reviewedUpgradeBackfillSQL = map[string]string{
+	"backfillRunListInputs|runs": "the schema 55 upgrade projects each run under the team and id from the same row",
 	"backfillTeamInvitationEventsTx|invitations": "the schema 44 upgrade reads every team's invitations of the last day " +
 		"to record each in limit_events under its own team's digest",
 }

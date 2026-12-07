@@ -365,6 +365,9 @@ func Authorize(ctx context.Context, bindings BindingChecker, route RoutePolicy, 
 	}
 	alternatives := make([][]Grant, 0, len(route.Access))
 	for _, rule := range route.Access {
+		if rule.Credential == CredentialLocalPeer && p.Class != CredentialPeer {
+			continue
+		}
 		alternatives = append(alternatives, rule.Grants)
 	}
 	return Authorized{}, RequiredAuthority(hosterr.ReasonMissingGrant, alternatives...)

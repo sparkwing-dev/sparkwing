@@ -3919,6 +3919,85 @@ components:
         - steps
       type: object
       x-sparkwing-go-type: controllerwire.RunSteps
+    internal.controllerwire.RunSummary:
+      additionalProperties: true
+      properties:
+        cancel_requested_at:
+          anyOf:
+            - format: date-time
+              type: string
+            - type: "null"
+        finished_at:
+          anyOf:
+            - format: date-time
+              type: string
+            - type: "null"
+        id:
+          type: string
+        inputs:
+          $ref: '#/components/schemas/internal.controllerwire.RunSummaryInputs'
+        number:
+          type: integer
+        started_at:
+          anyOf:
+            - format: date-time
+              type: string
+            - type: "null"
+        state_seq:
+          type: integer
+        status:
+          type: string
+        team:
+          type: string
+      required:
+        - id
+        - number
+        - team
+        - status
+        - state_seq
+        - inputs
+      type: object
+      x-sparkwing-go-type: controllerwire.RunSummary
+    internal.controllerwire.RunSummaryInputs:
+      additionalProperties: true
+      properties:
+        agent:
+          type: string
+        git:
+          $ref: '#/components/schemas/internal.runspec.ListGit'
+        lineage:
+          $ref: '#/components/schemas/internal.runspec.Lineage'
+        pipeline:
+          type: string
+      required:
+        - pipeline
+        - git
+        - lineage
+      type: object
+      x-sparkwing-go-type: controllerwire.RunSummaryInputs
+    internal.controllerwire.RunSummaryPage:
+      additionalProperties: true
+      properties:
+        next_cursor:
+          type: string
+        runs:
+          anyOf:
+            - items:
+                $ref: '#/components/schemas/internal.controllerwire.RunSummary'
+              type: array
+            - type: "null"
+        truncated:
+          type: boolean
+        view:
+          const: summary
+          type: string
+      required:
+        - runs
+        - next_cursor
+        - truncated
+        - view
+      type: object
+      x-sparkwing-go-type: controllerwire.RunSummaryPage
     internal.controllerwire.RunnerDetail:
       additionalProperties: true
       properties:
@@ -4860,6 +4939,68 @@ components:
         - source_attempt
       type: object
       x-sparkwing-go-type: controllerwire.StepReportRequest
+    internal.controllerwire.StorageRetentionUpdate:
+      additionalProperties: true
+      properties:
+        node_metric_retention_days:
+          anyOf:
+            - type: integer
+            - type: "null"
+        run_retention_days:
+          anyOf:
+            - type: integer
+            - type: "null"
+      type: object
+      x-sparkwing-go-type: controllerwire.StorageRetentionUpdate
+    internal.controllerwire.StorageSettings:
+      additionalProperties: true
+      properties:
+        audit_retention_days:
+          type: integer
+        database_alarm_bytes:
+          type: integer
+        default_tier:
+          type: string
+        node_metric_retention_days:
+          type: integer
+        run_retention_days:
+          type: integer
+      required:
+        - audit_retention_days
+        - run_retention_days
+        - node_metric_retention_days
+        - database_alarm_bytes
+      type: object
+      x-sparkwing-go-type: controllerwire.StorageSettings
+    internal.controllerwire.StorageSettingsWrite:
+      additionalProperties: true
+      properties:
+        audit_retention_days:
+          anyOf:
+            - type: integer
+            - type: "null"
+        database_alarm_bytes:
+          anyOf:
+            - type: integer
+            - type: "null"
+        default_tier:
+          anyOf:
+            - type: string
+            - type: "null"
+        node_metric_retention_days:
+          anyOf:
+            - type: integer
+            - type: "null"
+        retention:
+          anyOf:
+            - $ref: '#/components/schemas/internal.controllerwire.StorageRetentionUpdate'
+            - type: "null"
+        run_retention_days:
+          anyOf:
+            - type: integer
+            - type: "null"
+      type: object
+      x-sparkwing-go-type: controllerwire.StorageSettingsWrite
     internal.controllerwire.Subscription:
       additionalProperties: true
       properties:
@@ -5916,6 +6057,21 @@ components:
         - retrier
       type: object
       x-sparkwing-go-type: runspec.Lineage
+    internal.runspec.ListGit:
+      additionalProperties: true
+      properties:
+        ref:
+          type: string
+        repository:
+          $ref: '#/components/schemas/internal.runspec.Repository'
+        sha:
+          type: string
+      required:
+        - repository
+        - ref
+        - sha
+      type: object
+      x-sparkwing-go-type: runspec.ListGit
     internal.runspec.NodeRef:
       additionalProperties: true
       properties:
@@ -10670,15 +10826,26 @@ paths:
         retry: idempotency_key
   /api/v1/operator/object-store/settings:
     put:
-      description: Authorization is declared by the shared policy. A shared success-body contract is not documented for this operation.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/internal.controllerwire.StorageSettingsWrite'
+        required: true
       responses:
+        2XX:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/internal.controllerwire.StorageSettings'
+          description: Successful response.
         default:
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/internal.apierr.Envelope'
           description: Canonical API failure.
-      summary: PUT /api/v1/operator/object-store/settings
+      summary: Replace storage settings or update the supplied retention windows
       x-sparkwing-policy:
         method: PUT
         path: /api/v1/operator/object-store/settings
@@ -10696,8 +10863,12 @@ paths:
               - operator.console
             binding: none
             liveness: credential
+          - credential: verified_local_peer
+            grants:
+              - team.admin
+            binding: none
+            liveness: credential
         retry: safe
-      x-sparkwing-wire: undocumented
   /api/v1/operator/runners/{runner}/metered:
     post:
       description: Authorization is declared by the shared policy. A shared success-body contract is not documented for this operation.
@@ -12508,13 +12679,22 @@ paths:
           name: root_only
           schema:
             type: boolean
+        - description: Select summary for listing fields only. The controller reads each run's listing inputs and current state. Execution documents, notices and trust class are omitted. Error and search filters require full details and return HTTP 400 with this view.
+          in: query
+          name: view
+          schema:
+            enum:
+              - summary
+            type: string
       responses:
         2XX:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/internal.controllerwire.RunPage'
-          description: Successful response.
+                anyOf:
+                  - $ref: '#/components/schemas/internal.controllerwire.RunPage'
+                  - $ref: '#/components/schemas/internal.controllerwire.RunSummaryPage'
+          description: Response selected by the request operation.
         default:
           content:
             application/json:

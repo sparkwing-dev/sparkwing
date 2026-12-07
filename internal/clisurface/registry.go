@@ -192,6 +192,14 @@ func Registry() []Command {
 		{Path: "sparkwing operator object-store reset-breaker", Authority: deploymentAdmin, Flags: []Flag{
 			{Name: "profile", Argument: "NAME"},
 		}},
+		{Path: "sparkwing operator object-store set-retention", Authority: deploymentAdmin, Rules: []string{"Use the local controller as its OS owner, or select a deployment administrator profile."}, Flags: []Flag{
+			{Name: "profile", Argument: "NAME"},
+			{Name: "run-retention-days", Argument: "DAYS", Meaning: "Keep finished runs for this many days. Zero disables run expiration."},
+			{Name: "node-metric-retention-days", Argument: "DAYS", Meaning: "Keep node metrics for this many days. Zero disables node metric expiration."},
+		}},
+		{Path: "sparkwing operator object-store show-settings", Authority: deploymentAdmin, Rules: []string{"Use the local controller as its OS owner, or select a deployment administrator profile."}, Flags: []Flag{
+			{Name: "profile", Argument: "NAME"},
+		}},
 		{Path: "sparkwing operator object-store status", Authority: deploymentAdmin, Flags: []Flag{
 			{Name: "profile", Argument: "NAME"},
 		}},

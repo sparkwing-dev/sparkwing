@@ -81,7 +81,7 @@ func validateStorageSettings(in StorageSettings) error {
 	if in.AuditRetentionDays < 0 || in.RunRetentionDays < 0 || in.NodeMetricRetentionDays < 0 || in.DatabaseAlarmBytes < 0 {
 		return errors.New("storage: settings must not be negative")
 	}
-	if in.AuditRetentionDays > maxRetentionDays || in.RunRetentionDays > maxRetentionDays || in.NodeMetricRetentionDays > maxRetentionDays {
+	if in.AuditRetentionDays > MaxRetentionDays || in.RunRetentionDays > MaxRetentionDays || in.NodeMetricRetentionDays > MaxRetentionDays {
 		return errors.New("storage: retention duration overflows")
 	}
 	if in.DefaultTier != "" {
@@ -115,6 +115,33 @@ func setStorageSettingsTx(ctx context.Context, tx *storeTx, in StorageSettings) 
 		}
 	}
 	return nil
+}
+
+func updateStorageRetentionTx(ctx context.Context, tx *storeTx, runs, metrics *int64) (StorageSettings, error) {
+	var settings StorageSettings
+	if runs != nil {
+		settings.RunRetentionDays = *runs
+	}
+	if metrics != nil {
+		settings.NodeMetricRetentionDays = *metrics
+	}
+	if err := validateStorageSettings(settings); err != nil {
+		return StorageSettings{}, err
+	}
+	for _, field := range []struct {
+		key   string
+		value *int64
+	}{
+		{storageRunRetentionKey, runs},
+		{storageMetricRetentionKey, metrics},
+	} {
+		if field.value != nil {
+			if err := setCreditSettingTx(ctx, tx, field.key, strconv.FormatInt(*field.value, 10)); err != nil {
+				return StorageSettings{}, err
+			}
+		}
+	}
+	return storageSettingsTx(ctx, tx)
 }
 
 // SeedRunRetention supplies a deployment default only when no value exists.

@@ -144,6 +144,9 @@ func (b *schemaBuilder) fields(t reflect.Type, properties schema, required *[]st
 			continue
 		}
 		value := b.value(field.Type)
+		if name == "view" && t == reflect.TypeFor[controllerwire.RunSummaryPage]() {
+			value = schema{"type": "string", "const": controllerwire.RunViewSummary}
+		}
 		if name == "max_children_per_root" && (t == reflect.TypeFor[controllerwire.TeamSettings]() || t == reflect.TypeFor[controllerwire.TeamSettingsUpdate]()) {
 			value = schema{"type": "integer", "minimum": 1, "maximum": limits.MaxChildrenPerRoot}
 			if field.Type.Kind() == reflect.Pointer {

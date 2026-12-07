@@ -48,6 +48,7 @@ func wireOperations() map[string]wireOperation {
 		"GET /api/v1/operator/health":                             operation("Read the deployment's full health", nil, wire.OperatorHealth{}),
 		"GET /api/v1/operator/limits":                             operation("Read deployment operational guards", nil, wire.OperatorLimits{}),
 		"PUT /api/v1/operator/limits":                             operation("Set deployment operational guards", wire.OperatorLimitsWrite{}, wire.OperatorLimits{}),
+		"PUT /api/v1/operator/object-store/settings":              operation("Replace storage settings or update the supplied retention windows", wire.StorageSettingsWrite{}, wire.StorageSettings{}),
 		"GET /api/v1/operator/object-store/breaker":               operation("Read object-store request budgets", nil, wire.ObjectStoreBreaker{}),
 		"POST /api/v1/operator/object-store/reset-breaker":        operation("Reset object-store request budgets", nil, wire.ObjectStoreBreaker{}),
 		"POST /api/v1/runs":                                       operation("Create a run", wire.CreateRunRequest{}, wire.CreateRunResponse{}),
@@ -242,6 +243,9 @@ func addReadParameters(operations map[string]wireOperation) {
 		op.parameters = append(op.parameters, schema{"in": "query", "name": "limit", "required": true, "schema": schema{"type": "integer", "minimum": 1}}, query("after_number", "integer"), query("root_only", "boolean"))
 		if key == "GET /api/v1/runs/grep" {
 			op.parameters = append(op.parameters, query("grep", "string"), query("job", "string"), query("max_matches", "integer"))
+		} else {
+			op.variants = []reflect.Type{reflect.TypeFor[wire.RunPage](), reflect.TypeFor[wire.RunSummaryPage]()}
+			op.parameters = append(op.parameters, schema{"in": "query", "name": "view", "description": "Select summary for listing fields only. The controller reads each run's listing inputs and current state. Execution documents, notices and trust class are omitted. Error and search filters require full details and return HTTP 400 with this view.", "schema": schema{"type": "string", "enum": []string{wire.RunViewSummary}}})
 		}
 		operations[key] = op
 	}

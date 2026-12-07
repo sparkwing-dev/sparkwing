@@ -1,17 +1,21 @@
 package store_test
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/internal/storetest"
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 type pageRun struct {
@@ -74,11 +78,19 @@ func TestRunPageReadsOnlyRunsMatchingItsStatus(t *testing.T) {
 	}
 	st, tenant, a := runPageStore(t, runs)
 	count := st.TestOnlyCountStatements(t)
-	unfiltered, err := tenant.ListRunPage(t.Context(), a, store.RunPageQuery{Through: math.MaxInt64, Limit: 20}, statusIs("running"))
+	totalReads := 0
+	unfiltered, err := tenant.ListRunPage(t.Context(), a, store.RunPageQuery{Through: math.MaxInt64, Limit: 20}, func(view store.RunView) bool {
+		reads := count.Take().RunReads
+		if reads == 0 {
+			t.Fatalf("run %s was decoded before the preceding filter call", view.Snapshot.Run.ID)
+		}
+		totalReads += reads
+		return view.Snapshot.Run.State == "running"
+	})
 	if err != nil || !reflect.DeepEqual(pageIDs(unfiltered), []string{"run-31", "run-07"}) {
 		t.Fatalf("Go-only filter: %v %v", pageIDs(unfiltered), err)
 	}
-	perRun := count.Take().RunReads / 60
+	perRun := totalReads / len(runs)
 	if perRun < 1 {
 		t.Fatal("a filter left to Go read fewer runs than history holds")
 	}
@@ -91,38 +103,58 @@ func TestRunPageReadsOnlyRunsMatchingItsStatus(t *testing.T) {
 	}
 }
 
+type runPageReader func(*testing.T, *store.Tenant, capability.Authorized, store.RunPageQuery, func(string) bool) ([]string, bool, error)
+
+var runPageReaders = map[string]runPageReader{
+	"details": func(t *testing.T, tenant *store.Tenant, a capability.Authorized, q store.RunPageQuery, keep func(string) bool) ([]string, bool, error) {
+		page, err := tenant.ListRunPage(t.Context(), a, q, func(v store.RunView) bool { return keep(v.Snapshot.Run.ID) })
+		return pageIDs(page), page.More, err
+	},
+	"summary": func(t *testing.T, tenant *store.Tenant, a capability.Authorized, q store.RunPageQuery, keep func(string) bool) ([]string, bool, error) {
+		page, err := tenant.ListRunSummaries(t.Context(), a, q, func(v store.RunListEntry) bool { return keep(v.ID) })
+		var ids []string
+		for _, view := range page.Views {
+			ids = append(ids, view.ID)
+		}
+		return ids, page.More, err
+	},
+}
+
 func TestRunPageSeesOnlyTheCallersTeam(t *testing.T) {
 	var runs []pageRun
 	for i := 1; i <= 6; i++ {
 		runs = append(runs, pageRun{team: "b", id: fmt.Sprintf("b-%d", i), pipeline: []string{"ci", "deploy"}[i%2], status: "running"})
 	}
 	runs = append(runs, pageRun{team: "a", id: "a-1", pipeline: "ci", status: "running"}, pageRun{team: "a", id: "a-2", pipeline: "deploy", status: "running"})
-	st, tenant, a := runPageStore(t, runs)
-	match := func(store.RunView) bool { return true }
-	for _, q := range []store.RunPageQuery{
-		{Through: math.MaxInt64, Limit: 1, Pipelines: []string{"ci"}},
-		{Through: math.MaxInt64, Limit: 1, Statuses: []string{"running"}, ExcludePipelines: []string{"deploy"}},
-		{Through: 6, Limit: 1, Pipelines: []string{"ci"}},
-	} {
-		page, err := tenant.ListRunPage(t.Context(), a, q, match)
-		if err != nil || !reflect.DeepEqual(pageIDs(page), []string{"a-1"}) || page.More {
-			t.Fatalf("%+v: %v more=%v %v", q, pageIDs(page), page.More, err)
-		}
-	}
-	page, err := tenant.ListRunPage(t.Context(), a, store.RunPageQuery{Through: math.MaxInt64, Limit: 1}, match)
-	if err != nil || !reflect.DeepEqual(pageIDs(page), []string{"a-2"}) || !page.More {
-		t.Fatalf("own next page: %v more=%v %v", pageIDs(page), page.More, err)
-	}
-	page, err = tenant.ListRunPage(t.Context(), a, store.RunPageQuery{Through: 1, Limit: 1}, match)
-	if err != nil || !reflect.DeepEqual(pageIDs(page), []string{"a-1"}) || page.More {
-		t.Fatalf("own last page beside a longer foreign history: %v more=%v %v", pageIDs(page), page.More, err)
-	}
-	if _, err := teststore.Exec(t.Context(), st, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, a.Principal.Authority.ID); err != nil {
-		t.Fatal(err)
-	}
-	page, err = tenant.ListRunPage(t.Context(), a, store.RunPageQuery{Through: math.MaxInt64, Limit: 5}, match)
-	if err == nil || len(page.Views) != 0 || page.More {
-		t.Fatalf("revoked authority read a page: %v more=%v %v", pageIDs(page), page.More, err)
+	for name, read := range runPageReaders {
+		t.Run(name, func(t *testing.T) {
+			st, tenant, a := runPageStore(t, runs)
+			match := func(string) bool { return true }
+			for _, tc := range []struct {
+				q    store.RunPageQuery
+				id   string
+				more bool
+			}{
+				{store.RunPageQuery{Through: math.MaxInt64, Limit: 1, Pipelines: []string{"ci"}}, "a-1", false},
+				{store.RunPageQuery{Through: math.MaxInt64, Limit: 1, Branches: []string{""}}, "a-2", true},
+				{store.RunPageQuery{Through: math.MaxInt64, Limit: 1, Statuses: []string{"running"}, ExcludePipelines: []string{"deploy"}}, "a-1", false},
+				{store.RunPageQuery{Through: 6, Limit: 1, Pipelines: []string{"ci"}}, "a-1", false},
+				{store.RunPageQuery{Through: math.MaxInt64, Limit: 1}, "a-2", true},
+				{store.RunPageQuery{Through: 1, Limit: 1}, "a-1", false},
+			} {
+				ids, more, err := read(t, tenant, a, tc.q, match)
+				if err != nil || !slices.Equal(ids, []string{tc.id}) || more != tc.more {
+					t.Fatalf("%+v: %v more=%v %v", tc.q, ids, more, err)
+				}
+			}
+			if _, err := teststore.Exec(t.Context(), st, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, a.Principal.Authority.ID); err != nil {
+				t.Fatal(err)
+			}
+			ids, more, err := read(t, tenant, a, store.RunPageQuery{Through: math.MaxInt64, Limit: 5}, match)
+			if err == nil || len(ids) != 0 || more {
+				t.Fatalf("revoked authority read %v more=%v %v", ids, more, err)
+			}
+		})
 	}
 }
 
@@ -134,10 +166,12 @@ func TestRunPageRefusesAuthorityNarrowerThanTheTeam(t *testing.T) {
 	foreign.Target.Team = "b"
 	rule := a
 	rule.Access.Binding = capability.BindRun
-	for name, authority := range map[string]capability.Authorized{"run-bound capability": bound, "other team": foreign, "run binding rule": rule} {
-		page, err := tenant.ListRunPage(t.Context(), authority, store.RunPageQuery{Through: math.MaxInt64, Limit: 5}, func(store.RunView) bool { return true })
-		if err == nil || len(page.Views) != 0 {
-			t.Fatalf("%s read a page: %v %v", name, pageIDs(page), err)
+	for view, read := range runPageReaders {
+		for name, authority := range map[string]capability.Authorized{"run-bound capability": bound, "other team": foreign, "run binding rule": rule} {
+			ids, _, err := read(t, tenant, authority, store.RunPageQuery{Through: math.MaxInt64, Limit: 5}, func(string) bool { return true })
+			if err == nil || len(ids) != 0 {
+				t.Fatalf("%s %s read %v: %v", view, name, ids, err)
+			}
 		}
 	}
 }
@@ -250,22 +284,26 @@ func TestRunPageStopsAtTheFirstBatchAfterARevocation(t *testing.T) {
 	for i := 1; i <= 10; i++ {
 		runs = append(runs, pageRun{team: "a", id: fmt.Sprintf("run-%02d", i), pipeline: "ci", status: "success", started: int64(i)})
 	}
-	st, tenant, a := runPageStore(t, runs)
-	if st.Dialect() != store.DialectPostgres {
-		t.Skip("revoking during a batch needs a second connection, which SQLite's single connection cannot give")
-	}
-	var seen []string
-	page, err := tenant.ListRunPage(t.Context(), a, store.RunPageQuery{Through: math.MaxInt64, Limit: 1}, func(view store.RunView) bool {
-		if len(seen) == 0 {
-			if _, err := teststore.Exec(t.Context(), st, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, a.Principal.Authority.ID); err != nil {
-				t.Fatal(err)
+	for name, read := range runPageReaders {
+		t.Run(name, func(t *testing.T) {
+			st, tenant, a := runPageStore(t, runs)
+			if st.Dialect() != store.DialectPostgres {
+				t.Skip("revoking during a batch needs a second connection, which SQLite's single connection cannot give")
 			}
-		}
-		seen = append(seen, view.Snapshot.Run.ID)
-		return false
-	})
-	if err == nil || len(page.Views) != 0 || !reflect.DeepEqual(seen, []string{"run-10", "run-09"}) {
-		t.Fatalf("revoked walk read %v and returned %v: %v", seen, pageIDs(page), err)
+			var seen []string
+			ids, _, err := read(t, tenant, a, store.RunPageQuery{Through: math.MaxInt64, Limit: 1}, func(id string) bool {
+				if len(seen) == 0 {
+					if _, err := teststore.Exec(t.Context(), st, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, a.Principal.Authority.ID); err != nil {
+						t.Fatal(err)
+					}
+				}
+				seen = append(seen, id)
+				return false
+			})
+			if err == nil || len(ids) != 0 || !reflect.DeepEqual(seen, []string{"run-10", "run-09"}) {
+				t.Fatalf("revoked walk read %v and returned %v: %v", seen, ids, err)
+			}
+		})
 	}
 }
 
@@ -297,5 +335,79 @@ func TestRunPageLeavesOversizedListsToTheCallersMatch(t *testing.T) {
 	oversized, err := tenant.ListRunPage(t.Context(), a, store.RunPageQuery{Through: math.MaxInt64, Limit: 5, Branches: list(70000, "main"), Repos: list(70000, "acme/main"), ExcludeBranches: list(70000, "x"), ExcludeRepos: list(70000, "y")}, all)
 	if err != nil || !reflect.DeepEqual(pageIDs(oversized), []string{"run-other", "run-main"}) {
 		t.Fatalf("oversized lists: %v %v", pageIDs(oversized), err)
+	}
+}
+
+func TestRunSummaryPagesReadOneSetOfRunRowsPerBatch(t *testing.T) {
+	var runs []pageRun
+	for i := 0; i < 201; i++ {
+		runs = append(runs, pageRun{team: "a", id: fmt.Sprintf("run-%03d", i), pipeline: "build", status: "running", started: int64(i + 1)})
+	}
+	st, tenant, a := runPageStore(t, runs)
+	if err := teststore.SeedNode(st, t.Context(), store.Node{RunID: "run-200", NodeID: "compile", Status: "pending"}); err != nil {
+		t.Fatal(err)
+	}
+	q := store.RunPageQuery{Through: math.MaxInt64, Limit: 1}
+	full, err := tenant.ListRunPage(t.Context(), a, q, func(store.RunView) bool { return true })
+	if err != nil || len(full.Views) != 1 || len(full.Views[0].Snapshot.Nodes) == 0 {
+		t.Fatalf("expected a run with jobs: %v", err)
+	}
+	count := st.TestOnlyCountQueries(t)
+	for _, tc := range []struct{ limit, batches int }{{1, 1}, {20, 1}, {200, 3}} {
+		q.Limit = tc.limit
+		page, err := tenant.ListRunSummaries(t.Context(), a, q, func(store.RunListEntry) bool { return true })
+		if err != nil || len(page.Views) != q.Limit || !page.More || page.Newest != full.Newest {
+			t.Fatalf("limit %d: %d views, more=%t newest=%d: %v", q.Limit, len(page.Views), page.More, page.Newest, err)
+		}
+		_, queries := count.TakeQueries()
+		dataQueries := 0
+		for _, query := range queries {
+			sql := " " + strings.Join(strings.Fields(strings.ToLower(query)), " ") + " "
+			for _, detail := range []string{"request_json", "lineage_json", "spec_json", "plan_json", " nodes ", " events ", " node_attempts ", " triggers "} {
+				if strings.Contains(sql, detail) {
+					t.Fatalf("summary read %q in %s", detail, query)
+				}
+			}
+			if !strings.HasPrefix(sql, " begin ") && sql != " commit " && !strings.Contains(sql, " from sparkwing_schema_version ") && !strings.Contains(sql, " from capabilities ") &&
+				!strings.Contains(sql, " from memberships ") && !strings.Contains(sql, " from sessions ") {
+				dataQueries++
+			}
+		}
+		if dataQueries != 1+tc.batches {
+			t.Fatalf("limit %d used %d data queries, want one number boundary and %d batches", tc.limit, dataQueries, tc.batches)
+		}
+		for i, entry := range page.Views {
+			if entry.ID != fmt.Sprintf("run-%03d", 200-i) || entry.Number != int64(201-i) || entry.Status != "running" || entry.InputPipeline != "build" || entry.StartedAt == nil || entry.StartedAt.UnixNano() != int64(201-i) {
+				t.Fatalf("limit %d entry %d: %+v", tc.limit, i, entry)
+			}
+		}
+	}
+}
+
+func TestRunSummaryPageDoesNotDecodeExecutionDocuments(t *testing.T) {
+	st, tenant, a := runPageStore(t, []pageRun{{team: "a", id: "build-1", pipeline: "build", status: "success", started: 1}})
+	if _, err := teststore.Exec(t.Context(), st, `UPDATE runs SET sealed_at=1, spec_json=?, spec_hash='spec', plan_json=?, plan_hash='plan' WHERE id=?`, []byte("unreadable"), []byte("unreadable"), "build-1"); err != nil {
+		t.Fatal(err)
+	}
+	q := store.RunPageQuery{Through: math.MaxInt64, Limit: 10}
+	if _, err := tenant.ListRunPage(t.Context(), a, q, func(store.RunView) bool { return true }); err == nil {
+		t.Fatal("full page accepted an unreadable spec")
+	}
+	summary, err := tenant.ListRunSummaries(t.Context(), a, q, func(store.RunListEntry) bool { return true })
+	if err != nil || len(summary.Views) != 1 || summary.Views[0].ID != "build-1" {
+		t.Fatalf("summary: %+v, %v", summary, err)
+	}
+}
+
+func TestRunSummaryChecksTheTeamInItsStoredInputs(t *testing.T) {
+	st, tenant, a := runPageStore(t, []pageRun{{team: "a", id: "build-1", pipeline: "build", status: "pending"}})
+	if _, err := teststore.Exec(t.Context(), st, `UPDATE runs SET list_inputs_json=? WHERE team=? AND id=?`,
+		[]byte(`{"run_id":"build-1","request":{"team":"b","pipeline":"build"}}`), "a", "build-1"); err != nil {
+		t.Fatal(err)
+	}
+	page, err := tenant.ListRunSummaries(t.Context(), a, store.RunPageQuery{Through: math.MaxInt64, Limit: 1}, func(store.RunListEntry) bool { return true })
+	var typed *apierr.Error
+	if !errors.As(err, &typed) || typed.Code != hosterr.IntegrityFailure || len(page.Views) != 0 {
+		t.Fatalf("mismatched team returned %d rows and error %v", len(page.Views), err)
 	}
 }

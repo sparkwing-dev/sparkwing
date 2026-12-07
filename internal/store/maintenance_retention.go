@@ -74,10 +74,11 @@ func (op *Operator) maintainRetentionTx(ctx context.Context, tx *storeTx, reques
 	return result, nil
 }
 
-const maxRetentionDays = math.MaxInt64 / int64(24*time.Hour)
+// MaxRetentionDays is the largest whole-day interval representable as a time.Duration.
+const MaxRetentionDays = math.MaxInt64 / int64(24*time.Hour)
 
 func retentionBoundary(now time.Time, days int64) (time.Time, error) {
-	if days > maxRetentionDays {
+	if days > MaxRetentionDays {
 		return time.Time{}, fmt.Errorf("retention duration overflows")
 	}
 	return now.Add(-time.Duration(days) * 24 * time.Hour), nil
