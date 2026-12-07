@@ -155,14 +155,22 @@ func unitBillingAwardAtTx(ctx context.Context, tx *storeTx, team Team, unit Unit
 
 func computeUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, generation, attempt int64, executing bool) error {
 	a, err := unitBillingAwardTx(ctx, tx, team, unit, generation)
-	if err != nil || a == nil || !a.provenance.Metered {
+	if err != nil || a == nil {
 		return err
+	}
+	return computeBillingAwardTx(ctx, tx, *a, attempt, executing, time.Time{})
+}
+
+func computeBillingAwardTx(ctx context.Context, tx *storeTx, a billingAward, attempt int64, executing bool, now time.Time) error {
+	if !a.provenance.Metered {
+		return nil
 	}
 	if a.settled.Valid {
 		return authorityError(apierr.Conflict, "billing award has ended")
 	}
+	team := a.team
 	var active string
-	err = tx.QueryRowContext(ctx, `SELECT id FROM billable_intervals WHERE team=? AND reservation_id=? AND finished_at IS NULL`, team, a.provenance.ReservationID).Scan(&active)
+	err := tx.QueryRowContext(ctx, `SELECT id FROM billable_intervals WHERE team=? AND reservation_id=? AND finished_at IS NULL`, team, a.provenance.ReservationID).Scan(&active)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -173,14 +181,17 @@ func computeUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit Unit
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM billable_intervals WHERE team=? AND reservation_id=?`, team, a.provenance.ReservationID).Scan(&count); err != nil {
 		return err
 	}
+	if now.IsZero() {
+		now = tx.now(ctx)
+	}
 	if executing {
-		return startBillableIntervalTx(ctx, tx, team, a.provenance.ReservationID, fmt.Sprintf("compute:%d", count), attempt, tx.now(ctx))
+		return startBillableIntervalTx(ctx, tx, team, a.provenance.ReservationID, fmt.Sprintf("compute:%d", count), attempt, now)
 	}
 	key := fmt.Sprintf("compute:%d", count-1)
 	if active == billingID("interval", team, a.provenance.ReservationID, "award") {
 		key = "award"
 	}
-	return finishBillableIntervalTx(ctx, tx, team, a.provenance.ReservationID, key, tx.now(ctx))
+	return finishBillableIntervalTx(ctx, tx, team, a.provenance.ReservationID, key, now)
 }
 
 func settleUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, generation int64, through time.Time) error {
@@ -269,10 +280,10 @@ func renewUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRe
 		}
 	}
 	if node != nil && node.compute {
-		if err := computeUnitBillingTx(ctx, tx, team, unit, generation, node.attempt, true); err != nil {
+		// safety: a newly started interval cannot begin after the billing checkpoint.
+		if err := computeBillingAwardTx(ctx, tx, *a, node.attempt, true, now); err != nil {
 			return time.Time{}, err
 		}
-		now = tx.now(ctx)
 	}
 	slice := int64(SliceSeconds)
 	if node != nil && node.directAward != nil && *node.directAward == a.provenance && tx.store.hostedSliceSeconds > SliceSeconds {
