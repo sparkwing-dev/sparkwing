@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"strconv"
 	"time"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
@@ -67,6 +68,7 @@ func (s *Server) localNodeSnapshot(w http.ResponseWriter, r *http.Request, a cap
 	}
 	if startup.CompactRoot != "" {
 		w.Header().Set(controllerwire.CompactExchangeRootHeader, string(startup.CompactRoot))
+		w.Header().Set(localhostwire.AcceptedGenerationHeader, strconv.FormatInt(startup.CompactGeneration, 10))
 	}
 	if startup.Omitted != nil {
 		omitted := localhostwire.AcceptedIdentity{

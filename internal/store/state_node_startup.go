@@ -67,11 +67,12 @@ func validNodeStartupOmission(c capability.Capability, o NodeStartupOmission) bo
 // non-nil, Snapshot.Run.Spec and Snapshot.Run.Plan were intentionally omitted
 // because the stored identity matched the caller's held hint.
 type NodeStartupSnapshot struct {
-	CompactRoot     runspec.Hash
-	Snapshot        RunSnapshot
-	ArtifactSources map[string]blob.RecordKey
-	RecoverySource  *runstate.NodeRow
-	Omitted         *AcceptedDocumentsIdentity
+	CompactRoot       runspec.Hash
+	CompactGeneration int64
+	Snapshot          RunSnapshot
+	ArtifactSources   map[string]blob.RecordKey
+	RecoverySource    *runstate.NodeRow
+	Omitted           *AcceptedDocumentsIdentity
 }
 
 // ReadNodeStartup authorizes the caller and reads the target job's live facts
@@ -169,10 +170,11 @@ func (t *Tenant) ReadNodeStartupWithSeal(ctx context.Context, authority capabili
 			Expansions: allExpansions,
 			StoreNow:   now,
 		},
-		ArtifactSources: sources,
-		RecoverySource:  recovery,
-		Omitted:         omitted,
-		CompactRoot:     compactRoot,
+		ArtifactSources:   sources,
+		RecoverySource:    recovery,
+		Omitted:           omitted,
+		CompactRoot:       compactRoot,
+		CompactGeneration: run.compactGeneration,
 	}, nil
 }
 
@@ -288,6 +290,7 @@ func readNodeStartupRunOmittedTx(ctx context.Context, tx *storeTx, team Team, id
 	if err := populateNodeStartupRunOwnerTx(ctx, tx, team, id, controller, &v); err != nil {
 		return v, nil, false, err
 	}
+	v.compactGeneration = acceptedGen
 	idCopy := trusted
 	return v, &idCopy, true, nil
 }
@@ -302,11 +305,11 @@ func readNodeStartupRunFullTx(ctx context.Context, tx *storeTx, team Team, id st
 
 	query := `SELECT number,pipeline,status,request_json,plan_hash,` +
 		`lineage_json,dispatch,cancel_requested_at,cancel_reason,started_at,finished_at,state_seq,state_digest,state_actor,` +
-		`created_at,compact_exchange_root,` + controllerRunOwnership + `,spec_json,plan_json ` +
+		`created_at,compact_exchange_root,plan_accepted_generation,` + controllerRunOwnership + `,spec_json,plan_json ` +
 		`FROM runs r WHERE team=? AND id=?`
 	err := tx.QueryRowContext(ctx, query, team, id).Scan(
 		&v.Number, &v.Pipeline, &v.State, &request, &v.PlanHash,
-		&lineage, &v.Dispatch, &cancel, &v.CancelReason, &start, &finish, &v.StateSeq, &v.StateDigest, &actor, &created, &v.compactRoot,
+		&lineage, &v.Dispatch, &cancel, &v.CancelReason, &start, &finish, &v.StateSeq, &v.StateDigest, &actor, &created, &v.compactRoot, &v.compactGeneration,
 		&controller, &spec, &plan,
 	)
 	if errors.Is(err, sql.ErrNoRows) {

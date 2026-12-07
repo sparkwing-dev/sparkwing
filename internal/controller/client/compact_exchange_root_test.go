@@ -45,12 +45,12 @@ func TestCompactStartupUsesHeldProjectionWhenFullSnapshotIsRequired(t *testing.T
 	plan := []byte(`{"jobs":[{"id":"job"}]}`)
 	client := LocalHostClient{run: "run", accepted: &heldAccepted{
 		compactRoot: "accepted-root", plan: plan, spec: spec,
-		identity: localhostwire.AcceptedIdentity{SpecHash: "accepted-spec", PlanHash: "accepted-plan"},
+		identity: localhostwire.AcceptedIdentity{SpecHash: "accepted-spec", PlanHash: "accepted-plan", Generation: 7},
 	}}
 	snapshot := runstate.RunSnapshot{Run: runstate.RunRow{Execution: runstate.Execution{
 		ID: "run", Spec: spec, PlanHash: "accepted-plan", Plan: []byte(`{"jobs":[{"id":"job"},{"id":"other"}]}`),
 	}}}
-	if err := client.acceptNodeSnapshot(&snapshot, &heldRead{compactRoot: "accepted-root"}); err != nil {
+	if err := client.acceptNodeSnapshot(&snapshot, &heldRead{compactRoot: "accepted-root", acceptedGeneration: 7}); err != nil {
 		t.Fatal(err)
 	}
 	if string(snapshot.Run.Plan) != string(plan) {
@@ -97,13 +97,15 @@ func TestCompactFullSnapshotChecksAcceptance(t *testing.T) {
 	request := runspec.SealedRequest{Hash: "request"}
 	spec := runspec.Spec{Hash: "spec"}
 	id := localhostwire.AcceptedIdentity{RunID: "run", RequestHash: "request", SpecHash: "spec", PlanHash: "plan", Generation: 7}
-	for _, name := range []string{"generation", "missing plan", "null plan", "spec hash", "plan hash", "request"} {
+	for _, name := range []string{"generation", "missing generation", "missing plan", "null plan", "spec hash", "plan hash", "request"} {
 		t.Run(name, func(t *testing.T) {
 			snap := runstate.RunSnapshot{Run: runstate.RunRow{Execution: runstate.Execution{ID: "run", Request: request, Spec: &spec, PlanHash: "plan", Plan: []byte(`{"jobs":[]}`)}}}
 			held := heldRead{compactRoot: "root", acceptedGeneration: 7}
 			switch name {
 			case "generation":
 				held.acceptedGeneration++
+			case "missing generation":
+				held.acceptedGeneration = 0
 			case "missing plan":
 				snap.Run.Plan = nil
 			case "null plan":

@@ -342,7 +342,7 @@ func (c *LocalHostClient) acceptNodeSnapshot(snapshot *runstate.RunSnapshot, hel
 		// safety: when omission is unavailable, the matching live root still vouches for the verified held job.
 		if held.acceptedOmitted == "" {
 			if snapshot.Run.Spec == nil || len(snapshot.Run.Plan) == 0 || string(snapshot.Run.Plan) == "null" ||
-				(held.acceptedGeneration != 0 && held.acceptedGeneration != c.accepted.identity.Generation) ||
+				held.acceptedGeneration != c.accepted.identity.Generation ||
 				string(snapshot.Run.Spec.Hash) != c.accepted.identity.SpecHash ||
 				snapshot.Run.PlanHash != c.accepted.identity.PlanHash || !reflect.DeepEqual(snapshot.Run.Request, c.accepted.request) {
 				return errors.New("controller returned a full snapshot inconsistent with the stored root")

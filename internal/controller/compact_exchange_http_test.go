@@ -10,6 +10,7 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
+	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
@@ -134,6 +135,9 @@ func TestPostgresCompactExchangeNegotiatesOnWire(t *testing.T) {
 						t.Fatalf("startup snapshot HTTP %d: %s", rec.Code, rec.Body)
 					}
 					root := rec.Header().Get(controllerwire.CompactExchangeRootHeader)
+					if generation := rec.Header().Get(localhostwire.AcceptedGenerationHeader); format == "v1" && generation != "1" {
+						t.Fatalf("compact startup served acceptance generation %q", generation)
+					}
 					if (root != "") != (format == "v1") || root != "" && root != string(exchanged.Claim.Accepted.JobSeal.Root) {
 						t.Fatalf("unexpected startup root for compact format %q", format)
 					}
