@@ -40,8 +40,10 @@ func compactExchangeFixture(t *testing.T, s *store.Store, jobs int) (*store.Tena
 		t.Fatal(err)
 	}
 	operatorRef := capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: operator.Capability.Prefix}
-	launcher, err := s.AsOperator().ProvisionCapability(ctx, capability.ProvisionSpec{Kind: capability.ProvisionService, Authority: &operatorRef,
-		RegistrationID: fmt.Sprintf("service:compact-%d", jobs), Subject: capability.Subject{Kind: capability.SubjectService, ID: fmt.Sprintf("compact-%d", jobs)}, Binding: capability.Binding{Kind: capability.BindingNone}, Grants: []capability.Grant{capability.ClaimsLaunch}, Metered: true})
+	launcher, err := s.AsOperator().ProvisionCapability(ctx, capability.ProvisionSpec{
+		Kind: capability.ProvisionService, Authority: &operatorRef,
+		RegistrationID: fmt.Sprintf("service:compact-%d", jobs), Subject: capability.Subject{Kind: capability.SubjectService, ID: fmt.Sprintf("compact-%d", jobs)}, Binding: capability.Binding{Kind: capability.BindingNone}, Grants: []capability.Grant{capability.ClaimsLaunch}, Metered: true,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

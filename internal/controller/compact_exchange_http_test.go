@@ -61,8 +61,10 @@ func compactExchangeHTTPFixture(t *testing.T) (*engineFixture, *store.Tenant) {
 		}
 		return raw
 	}
-	projection := map[string]any{"award_engine": run.Spec.Resolved.Engine, "award_request_hash": run.Request.Hash,
-		"resolved": map[string]any{"settings": map[string]any{"options": run.Spec.Resolved.Settings.Options}, "guards": run.Spec.Resolved.Guards}}
+	projection := map[string]any{
+		"award_engine": run.Spec.Resolved.Engine, "award_request_hash": run.Request.Hash,
+		"resolved": map[string]any{"settings": map[string]any{"options": run.Spec.Resolved.Settings.Options}, "guards": run.Spec.Resolved.Guards},
+	}
 	engineSQL(t, e.Store, `UPDATE runs SET claim_spec_json=?,compact_exchange_json=?,compact_exchange_root=?,plan_accepted_generation=1 WHERE team='a' AND id='run'`, marshal(projection), marshal(part), root)
 	engineSQL(t, e.Store, `UPDATE nodes SET execution_json=?,compact_exchange_seal=? WHERE team='a' AND run_id='run' AND node_id='job'`, marshal(execution), marshal(proofs[0]))
 	if _, err := tenant.RecordCreditGrant(t.Context(), store.CreditGrantRequest{Kind: store.CreditGrantFree, AmountMicro: 100 * store.MicroCreditsPerCredit, Reference: "compact-exchange-http", CreatedBy: "fixture"}); err != nil {

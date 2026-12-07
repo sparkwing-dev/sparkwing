@@ -229,15 +229,18 @@ func TestSchemaUpgradeAddsRetirementMarksAndPinsFromEarlierSchemas(t *testing.T)
 }
 
 func TestSchemaUpgradeAddsTheAwardScheduleIndexFromSchema53(t *testing.T) {
-	target := storetest.New(t)
-	retirementSourceStore(t, target, 53)
-	upgraded := target.Open(t)
-	fresh := storetest.New(t).Open(t)
-	if a, b := schemaShape(t, upgraded), schemaShape(t, fresh); a != b {
-		t.Fatalf("schema 53 upgrade differs from a fresh store: %s", shapeDiff(a, b))
-	}
-	if got, want := tableIndexes(t, upgraded, "nodes"), tableIndexes(t, fresh, "nodes"); got != want || !strings.Contains(got, "idx_nodes_award_schedule_pending ") || !strings.Contains(got, "idx_nodes_run_unfinished ") {
-		t.Fatalf("upgraded node indexes differ from a fresh store's: %s", shapeDiff(got, want))
+	for name, open := range map[string]func(*testing.T) *storetest.Target{"sqlite": storetest.New, "postgres": storetest.NewPostgres} {
+		t.Run(name, func(t *testing.T) {
+			target := open(t)
+			retirementSourceStore(t, target, 53)
+			upgraded := target.Open(t)
+			fresh := open(t).Open(t)
+			if a, b := schemaShape(t, upgraded), schemaShape(t, fresh); a != b {
+				t.Fatalf("schema 53 upgrade differs from a fresh store: %s", shapeDiff(a, b))
+			}
+			if got, want := tableIndexes(t, upgraded, "nodes"), tableIndexes(t, fresh, "nodes"); got != want || !strings.Contains(got, "idx_nodes_award_schedule_pending ") || !strings.Contains(got, "idx_nodes_run_unfinished ") {
+				t.Fatalf("upgraded node indexes differ from a fresh store's: %s", shapeDiff(got, want))
+		})
 	}
 }
 

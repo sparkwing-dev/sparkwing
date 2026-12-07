@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 	"time"
@@ -41,13 +42,17 @@ func TestClaimNegotiatesCompactSource(t *testing.T) {
 }
 
 func TestCompactExchangeRequestHeader(t *testing.T) {
+	body, err := json.Marshal(controllerwire.ExchangeResponse{Claim: controllerwire.ClaimedUnit{RunID: "r1", Capability: "private-exchanged", Unit: capability.UnitNode}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, optIn := range []bool{false, true} {
 		c := testEngine(t, func(req *http.Request) (*http.Response, error) {
 			got := req.Header.Get(controllerwire.CompactExchangeHeader)
 			if optIn && got != "v1" || !optIn && got != "" {
 				t.Errorf("compact exchange opt-in %t sent %q", optIn, got)
 			}
-			return engineResponse(http.StatusOK, `{}`), nil
+			return engineResponse(http.StatusOK, string(body)), nil
 		})
 		c.compactExchange = optIn
 		if _, err := c.Exchange(t.Context()); err != nil {

@@ -196,24 +196,23 @@ func validateCompactExchangeTx(ctx context.Context, tx *storeTx, team Team, runI
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
 	for rows.Next() {
 		var id string
 		var rawExecution, rawProof []byte
 		if err := rows.Scan(&id, &rawExecution, &rawProof); err != nil {
-			return err
+			return errors.Join(err, rows.Close())
 		}
 		i, found := expected[id]
 		var execution runspec.JobExecutionSettings
 		if !found || json.Unmarshal(rawExecution, &execution) != nil || !reflect.DeepEqual(execution, spec.Resolved.Settings.Jobs[id]) {
-			return mismatch
+			return errors.Join(mismatch, rows.Close())
 		}
 		if rawProof != nil {
 			var proof, expectedProof runspec.JobSeal
 			if json.Unmarshal(rawProof, &proof) != nil || json.Unmarshal(proofs[i], &expectedProof) != nil || !reflect.DeepEqual(proof, expectedProof) {
-				return mismatch
+				return errors.Join(mismatch, rows.Close())
 			}
 		}
 	}
-	return rows.Err()
+	return errors.Join(rows.Err(), rows.Close())
 }
