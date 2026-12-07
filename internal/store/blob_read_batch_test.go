@@ -7,6 +7,7 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 )
 
 func TestBlobReadBatchPreservesNodeScanError(t *testing.T) {
@@ -28,6 +29,17 @@ func TestBlobReadBatchPreservesNodeScanError(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), `column index 10, name "disruptions"`) {
 		t.Fatalf("want the underlying disruptions scan error, got %v", err)
+	}
+	err = s.inTxOnce(t.Context(), func(tx *storeTx) error {
+		read := blobCandidateNodeReader(t.Context(), tx, "a", []blobReadCandidate{
+			{run: "run", node: "job"},
+			{run: "run", node: "consumer"},
+		})
+		_, err := read(runspec.NodeRef{RunID: "run", NodeID: "consumer"})
+		return err
+	})
+	if err == nil || !strings.Contains(err.Error(), `column index 10, name "disruptions"`) {
+		t.Fatalf("the batch must return a scan error before looking up a healthy row, got %v", err)
 	}
 }
 

@@ -107,6 +107,9 @@ FROM blob_records WHERE team='a' AND name LIKE 'history-%'`, now).Scan(&randomiz
 	otherTeam := addBlobParityReader(t, s, consumer, "b", "other-team", "gh:1", 1)
 	s.testOnlyExec(t, "INSERT INTO pipeline_success_pins(team,pipeline,run_id,finished_at) VALUES ('a','ci','run',?) ON CONFLICT(team,pipeline) DO UPDATE SET run_id=excluded.run_id,finished_at=excluded.finished_at", now)
 	check("same repository pinned reference", sameRepo, true)
+	s.testOnlyExec(t, "UPDATE pipeline_success_pins SET run_id='other-repo' WHERE team='a' AND pipeline='ci'")
+	check("declared reference pinned to another run", sameRepo, false)
+	s.testOnlyExec(t, "UPDATE pipeline_success_pins SET run_id='run' WHERE team='a' AND pipeline='ci'")
 	check("another repository", otherRepo, false)
 	check("another team", otherTeam, false)
 
@@ -116,6 +119,8 @@ FROM blob_records WHERE team='a' AND name LIKE 'history-%'`, now).Scan(&randomiz
 	check("record that lost its success pin", sameRepo, false)
 	check("expired record", consumer, false)
 	s.testOnlyExec(t, "UPDATE blob_records SET expires_at=NULL WHERE team='a' AND run_id='run' AND kind='output' AND name='result'")
+	s.testOnlyExec(t, "INSERT INTO pipeline_success_pins(team,pipeline,run_id,finished_at) VALUES ('a','ci','run',?)", now)
+	check("reader before cancellation", sameRepo, true)
 	s.testOnlyExec(t, "UPDATE runs SET cancel_requested_at=? WHERE team='a' AND id='same-repo'", now)
 	check("cancelled run", sameRepo, false)
 	s.testOnlyExec(t, "UPDATE nodes SET spec_json=? WHERE team='a' AND run_id='run' AND node_id='expired-consumer'", []byte(`{"id":"expired-consumer","deps":["job"]}`))
@@ -153,63 +158,24 @@ func blobParityRefusal(err error) bool {
 
 func legacyBlobWriteDecision(ctx context.Context, tx *storeTx, a blobActor, digest blob.Digest, writeCheck bool) error {
 	team := Team(a.capability.Team)
-	if writeCheck {
-		if _, err := requireBlobTx(ctx, tx, team, digest); err != nil {
-			return err
-		}
+	if !writeCheck {
+		return (&blobRecords{tenant: &Tenant{s: tx.store, team: team}}).legacyAuthorizeDigestTx(ctx, tx, a, blob.KindOutput, digest)
+	}
+	if _, err := requireBlobTx(ctx, tx, team, digest); err != nil {
+		return err
 	}
 	own, err := readOwnBlobReceiptTx(ctx, tx, a.source, digest)
+	if err != nil || own.Set {
+		return err
+	}
+	set, err := legacyBlobReadSetTx(ctx, tx, a, digest)
 	if err != nil {
 		return err
 	}
-	req := blob.EdgeRequest{TargetKind: blob.KindOutput, Authority: a.authority, Digest: digest, OwnReceipt: own}
-	if writeCheck && own.Set {
-		return nil
+	if len(set.Edges) == 0 {
+		return blob.ErrDigestNotReadable
 	}
-	if !writeCheck && blob.OwnReceiptAuthorizes(req) {
-		_, err := requireBlobTx(ctx, tx, team, digest)
-		return err
-	}
-	rows, err := tx.queryContext(ctx, legacyBlobReadCandidatesSQL, team, a.authority.Repo, tx.now(ctx).UnixNano(), digest, digest, digest)
-	if err != nil {
-		return err
-	}
-	var candidates []blobReadCandidate
-	for rows.Next() {
-		candidate, err := scanBlobReadCandidate(rows)
-		if err != nil {
-			return errors.Join(err, rows.Close())
-		}
-		candidates = append(candidates, candidate)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return err
-	}
-	req.ReadSet.Reader = a.authority.Attempt.Value
-	for _, candidate := range candidates {
-		edge, allowed, err := blobCandidateEdgeTx(ctx, tx, a, candidate)
-		if err != nil {
-			return err
-		}
-		if allowed {
-			edge.Reader, edge.Source, edge.Digest = req.ReadSet.Reader, candidate.source.Attempt.Value, digest
-			edge.Record = blob.RecordKey{Team: string(team), Kind: candidate.kind, Name: candidate.name, Scope: blob.Scope{
-				Repo: runspec.RepoKey(candidate.repo), Ref: candidate.facts.Scope, Pipeline: candidate.pipeline, Job: candidate.source.Attempt.Value.NodeID,
-			}}
-			req.ReadSet.Edges = append(req.ReadSet.Edges, edge)
-		}
-	}
-	if writeCheck {
-		if len(req.ReadSet.Edges) == 0 {
-			return blob.ErrDigestNotReadable
-		}
-		return nil
-	}
-	if err := blob.AuthorizeEdge(req); err != nil {
-		return err
-	}
-	_, err = requireBlobTx(ctx, tx, team, digest)
-	return err
+	return nil
 }
 
 func addBlobParityReader(t *testing.T, s *Store, original blob.UploadIntent, team, run, repo string, number int) blob.UploadIntent {
