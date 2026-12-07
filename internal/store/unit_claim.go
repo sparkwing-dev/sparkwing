@@ -229,11 +229,11 @@ func (op *Operator) claimUnitTx(ctx context.Context, tx *storeTx, demand UnitDem
 	if launcherClaimant(p.Capability) {
 		spec.Delivery = capability.DeliveryBootstrap
 	}
-	row, err := tx.operator.loadAwardRowTx(ctx, tx, spec)
+	var now time.Time
+	row, err := tx.operator.loadAwardRowAtTx(ctx, tx, spec, &now)
 	if err != nil {
 		return UnitClaim{}, err
 	}
-	now := tx.now(ctx)
 	var deadline time.Time
 	if row.expiry.Valid {
 		deadline = time.Unix(0, row.expiry.Int64).UTC()
@@ -253,6 +253,10 @@ func (op *Operator) claimUnitTx(ctx context.Context, tx *storeTx, demand UnitDem
 		}
 		row.selectedPrice = &selected
 	}
+	if tx.dialect == DialectPostgres {
+		locked := row
+		row.lockedInputs = &locked
+	}
 	row.holder, row.generation, row.lease = p.Capability.Subject.ID, row.generation+1, sql.NullInt64{Int64: until.UnixNano(), Valid: true}
 	issued, err := tx.store.issueTx(ctx, tx, capability.IssueRequest{Kind: capability.Award, Award: &spec}, &row)
 	if err != nil {
@@ -268,11 +272,22 @@ func (op *Operator) claimUnitTx(ctx context.Context, tx *storeTx, demand UnitDem
 		return UnitClaim{}, err
 	}
 	claim := UnitClaim{Team: team, Kind: unit.Kind, RunID: string(unit.RunID), NodeID: string(unit.NodeID), SourceGeneration: unit.SourceGeneration, Award: runstate.ClaimAward{CapabilityPrefix: issued.Capability.Prefix, Holder: row.holder, Generation: runspec.ClaimGeneration(row.generation), LeaseExpiresAt: until}, Bearer: []byte(issued.Raw)}
+	var current time.Time
 	if unit.Kind == capability.UnitNode {
 		actor := runstate.Actor{Kind: runstate.ActorHolder, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: issued.Capability.Prefix}, CapabilityPrefix: issued.Capability.Prefix, NodeFence: runspec.NodeFence{RunID: unit.RunID, NodeID: unit.NodeID, Holder: row.holder, Generation: runspec.ClaimGeneration(row.generation)}}
 		_, err = transitionNodeTx(ctx, tx, team, nodeTransition{Ref: runspec.NodeRef{RunID: unit.RunID, NodeID: unit.NodeID}, To: runstate.NodeClaimed, Cause: runstate.CauseAward, Actor: actor, Extra: transitionExtra{Claim: &claim.Award}})
 		if err == nil {
-			_, err = tx.execContext(ctx, `UPDATE nodes SET placement_reason=? WHERE team=? AND run_id=? AND node_id=?`, placement, team, unit.RunID, unit.NodeID)
+			if tx.store.usesPostgresClock() {
+				var count, ns int64
+				err = tx.QueryRowContext(ctx, `WITH placed AS (
+      UPDATE nodes SET placement_reason=? WHERE team=? AND run_id=? AND node_id=? RETURNING 1
+     ) SELECT COUNT(*), `+postgresClockNS+` FROM placed`, placement, team, unit.RunID, unit.NodeID).Scan(&count, &ns)
+				if err == nil {
+					current = tx.store.monotonic(time.Unix(0, ns).UTC())
+				}
+			} else {
+				_, err = tx.execContext(ctx, `UPDATE nodes SET placement_reason=? WHERE team=? AND run_id=? AND node_id=?`, placement, team, unit.RunID, unit.NodeID)
+			}
 		}
 	} else {
 		err = writeOwnerClaimTx(ctx, tx, claim)
@@ -281,7 +296,9 @@ func (op *Operator) claimUnitTx(ctx context.Context, tx *storeTx, demand UnitDem
 		return UnitClaim{}, err
 	}
 	deadline = until
-	current := tx.now(ctx)
+	if current.IsZero() {
+		current = tx.now(ctx)
+	}
 	if !deadline.After(current) {
 		return UnitClaim{}, holderRefusal()
 	}

@@ -198,6 +198,7 @@ func decodeAwardUnit(kind capability.UnitKind, id string) (UnitRef, error) {
 }
 
 type awardRow struct {
+	lockedInputs                                   *awardRow
 	selectedPrice                                  *CreditRate
 	team, run, node, holder, prefix, repo, display string
 	generation, attempt, created                   int64
@@ -206,6 +207,10 @@ type awardRow struct {
 }
 
 func (op *Operator) loadAwardRowTx(ctx context.Context, tx *storeTx, spec capability.AwardSpec) (awardRow, error) {
+	return op.loadAwardRowAtTx(ctx, tx, spec, nil)
+}
+
+func (op *Operator) loadAwardRowAtTx(ctx context.Context, tx *storeTx, spec capability.AwardSpec, now *time.Time) (awardRow, error) {
 	unit, err := decodeAwardUnit(spec.Unit, spec.UnitID)
 	if err != nil {
 		return awardRow{}, err
@@ -229,18 +234,33 @@ func (op *Operator) loadAwardRowTx(ctx context.Context, tx *storeTx, spec capabi
 	}
 	var status string
 	var runCancel sql.NullInt64
-	err = tx.QueryRowContext(ctx, "SELECT status,cancel_requested_at,repo_key,repo_display,request_json,COALESCE(claim_spec_json,spec_json) FROM runs WHERE team = ? AND id = ?", row.team, row.run).Scan(&status, &runCancel, &row.repo, &row.display, &row.request, &row.runSpec)
-	if err != nil {
+	const runQuery = "SELECT status,cancel_requested_at,repo_key,repo_display,request_json,COALESCE(claim_spec_json,spec_json) FROM runs WHERE team = ? AND id = ?"
+	needsExpiry := !row.expiry.Valid && (spec.Unit == capability.UnitNode || spec.Unit == capability.UnitEval)
+	var facts rowScanner
+	if now != nil && !needsExpiry && tx.store.usesPostgresClock() {
+		facts = tx.queryRowWithClock(ctx, now, runQuery, row.team, row.run)
+	} else {
+		facts = tx.QueryRowContext(ctx, runQuery, row.team, row.run)
+	}
+	if err := facts.Scan(&status, &runCancel, &row.repo, &row.display, &row.request, &row.runSpec); err != nil {
 		return row, err
 	}
 	if runCancel.Valid || row.cancel.Valid || (status != "pending" && status != "running") {
 		return row, authorityError(hosterr.LockHeld, "award run is no longer executable")
 	}
-	if !row.expiry.Valid && (spec.Unit == capability.UnitNode || spec.Unit == capability.UnitEval) {
-		err = tx.QueryRowContext(ctx, "SELECT expires_at FROM triggers WHERE team = ? AND id = ?", row.team, row.run).Scan(&row.expiry)
-		if err != nil && err != sql.ErrNoRows {
+	if needsExpiry {
+		var err error
+		if now != nil && tx.store.usesPostgresClock() {
+			err = tx.queryRowWithClock(ctx, now, `SELECT (SELECT expires_at FROM triggers WHERE team=? AND id=?)`, row.team, row.run).Scan(&row.expiry)
+		} else {
+			err = tx.QueryRowContext(ctx, `SELECT expires_at FROM triggers WHERE team=? AND id=?`, row.team, row.run).Scan(&row.expiry)
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return row, err
 		}
+	}
+	if now != nil && !tx.store.usesPostgresClock() {
+		*now = tx.now(ctx)
 	}
 	return row, nil
 }
@@ -317,9 +337,16 @@ func awardCapabilityTx(ctx context.Context, tx *storeTx, spec capability.AwardSp
 	if spec.Delivery == capability.DeliveryBootstrap && (!capability.Launcher(claimant.Capability) || !slices.Contains(capability.BootstrapUnits(), spec.Unit)) {
 		return capability.Capability{}, authorityError(hosterr.Forbidden, "bootstrap requires launcher authority")
 	}
-	row, err := tx.operator.loadAwardRowTx(ctx, tx, spec)
-	if err != nil {
-		return capability.Capability{}, err
+	var row awardRow
+	// safety: the claim writer read these inputs under team, run and unit locks in this transaction.
+	// No award or run writes intervene. Other issuance paths still load their own locked inputs.
+	if prospective != nil && prospective.lockedInputs != nil && tx.dialect == DialectPostgres {
+		row = *prospective.lockedInputs
+	} else {
+		row, err = tx.operator.loadAwardRowTx(ctx, tx, spec)
+		if err != nil {
+			return capability.Capability{}, err
+		}
 	}
 	var sealed runspec.SealedRequest
 	if err := json.Unmarshal(row.request, &sealed); err != nil {

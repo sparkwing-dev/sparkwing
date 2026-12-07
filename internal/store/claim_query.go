@@ -225,6 +225,12 @@ func claimFactsTx(ctx context.Context, tx *storeTx, demand UnitDemand) (claimFac
 }
 
 func recordClaimAwardTx(ctx context.Context, tx *storeTx, team Team) error {
+	if tx.dialect == DialectPostgres {
+		_, err := tx.execContext(ctx, `WITH award AS (
+   UPDATE claim_awards SET ordinal=ordinal+1 WHERE singleton=1 RETURNING ordinal
+  ) UPDATE teams SET claim_award_ordinal=(SELECT ordinal FROM award) WHERE name=?`, team)
+		return err
+	}
 	if _, err := tx.execContext(ctx, `UPDATE claim_awards SET ordinal=ordinal+1 WHERE singleton=1`); err != nil {
 		return err
 	}

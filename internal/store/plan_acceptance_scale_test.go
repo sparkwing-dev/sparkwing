@@ -199,6 +199,9 @@ func TestPostgresJobLifecycleReusesLockedAuthority(t *testing.T) {
 	}
 	traceJobLifecycle(t, trace, 1, 2, func(request string, _ *store.Store) {
 		got := trace.Take()
+		if request == "claim" && got.Statements > 192 {
+			t.Errorf("claim used %d statements, want at most 192", got.Statements)
+		}
 		if request == "renewal" && got.LedgerLocks != 1 {
 			t.Errorf("heartbeat acquired the ledger lock %d times, want one", got.LedgerLocks)
 		}
