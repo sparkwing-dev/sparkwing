@@ -4860,6 +4860,68 @@ components:
         - source_attempt
       type: object
       x-sparkwing-go-type: controllerwire.StepReportRequest
+    internal.controllerwire.StorageRetentionUpdate:
+      additionalProperties: true
+      properties:
+        node_metric_retention_days:
+          anyOf:
+            - type: integer
+            - type: "null"
+        run_retention_days:
+          anyOf:
+            - type: integer
+            - type: "null"
+      type: object
+      x-sparkwing-go-type: controllerwire.StorageRetentionUpdate
+    internal.controllerwire.StorageSettings:
+      additionalProperties: true
+      properties:
+        audit_retention_days:
+          type: integer
+        database_alarm_bytes:
+          type: integer
+        default_tier:
+          type: string
+        node_metric_retention_days:
+          type: integer
+        run_retention_days:
+          type: integer
+      required:
+        - audit_retention_days
+        - run_retention_days
+        - node_metric_retention_days
+        - database_alarm_bytes
+      type: object
+      x-sparkwing-go-type: controllerwire.StorageSettings
+    internal.controllerwire.StorageSettingsWrite:
+      additionalProperties: true
+      properties:
+        audit_retention_days:
+          anyOf:
+            - type: integer
+            - type: "null"
+        database_alarm_bytes:
+          anyOf:
+            - type: integer
+            - type: "null"
+        default_tier:
+          anyOf:
+            - type: string
+            - type: "null"
+        node_metric_retention_days:
+          anyOf:
+            - type: integer
+            - type: "null"
+        retention:
+          anyOf:
+            - $ref: '#/components/schemas/internal.controllerwire.StorageRetentionUpdate'
+            - type: "null"
+        run_retention_days:
+          anyOf:
+            - type: integer
+            - type: "null"
+      type: object
+      x-sparkwing-go-type: controllerwire.StorageSettingsWrite
     internal.controllerwire.Subscription:
       additionalProperties: true
       properties:
@@ -10670,15 +10732,26 @@ paths:
         retry: idempotency_key
   /api/v1/operator/object-store/settings:
     put:
-      description: Authorization is declared by the shared policy. A shared success-body contract is not documented for this operation.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/internal.controllerwire.StorageSettingsWrite'
+        required: true
       responses:
+        2XX:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/internal.controllerwire.StorageSettings'
+          description: Successful response.
         default:
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/internal.apierr.Envelope'
           description: Canonical API failure.
-      summary: PUT /api/v1/operator/object-store/settings
+      summary: Replace storage settings or update the supplied retention windows
       x-sparkwing-policy:
         method: PUT
         path: /api/v1/operator/object-store/settings
@@ -10702,7 +10775,6 @@ paths:
             binding: none
             liveness: credential
         retry: safe
-      x-sparkwing-wire: undocumented
   /api/v1/operator/runners/{runner}/metered:
     post:
       description: Authorization is declared by the shared policy. A shared success-body contract is not documented for this operation.

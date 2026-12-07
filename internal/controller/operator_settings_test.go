@@ -91,6 +91,10 @@ func (f *operatorSettingsFixture) StorageSettings(context.Context) (store.Storag
 	return f.settings, f.failure
 }
 
+func (f *operatorSettingsFixture) UpdateStorageRetention(context.Context, capability.Authorized, *int64, *int64) (store.StorageSettings, error) {
+	panic("unexpected retention update")
+}
+
 func (f *operatorSettingsFixture) WriteStorageSettings(_ context.Context, a capability.Authorized, settings store.StorageSettings) error {
 	f.seen = a
 	if f.failure != nil {

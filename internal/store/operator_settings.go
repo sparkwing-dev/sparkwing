@@ -9,7 +9,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
-const storageSettingsWriteOperation = "WriteStorageSettings"
+const storageRetentionUpdateOperation = "UpdateStorageRetention"
 
 func operatorSettingsWrite(ctx context.Context, o *Operator, a capability.Authorized, grant capability.Grant, operation string, write func(*storeTx, capability.Principal) error) error {
 	return o.s.inTx(ctx, func(tx *storeTx) error {
@@ -27,7 +27,7 @@ func operatorSettingsWrite(ctx context.Context, o *Operator, a capability.Author
 			if err != nil {
 				return p, err
 			}
-			if operation == storageSettingsWriteOperation && a.Access.Credential == capability.CredentialLocalPeer &&
+			if operation == storageRetentionUpdateOperation && a.Access.Credential == capability.CredentialLocalPeer &&
 				p.Class == capability.CredentialPeer && p.Capability.Subject == a.Principal.Capability.Subject &&
 				a.Target.Team == "" && a.Target.AccountID == "" && slices.Contains(p.Capability.Grants, capability.TeamAdmin) {
 				return p, nil
@@ -47,7 +47,11 @@ func operatorSettingsWrite(ctx context.Context, o *Operator, a capability.Author
 		if _, err = check(); err != nil {
 			return err
 		}
-		return recordMutationAuditTx(ctx, tx, Team(a.Target.Team), auditPrincipalActor(p), operation, string(grant))
+		auditGrant := grant
+		if p.Class == capability.CredentialPeer {
+			auditGrant = capability.TeamAdmin
+		}
+		return recordMutationAuditTx(ctx, tx, Team(a.Target.Team), auditPrincipalActor(p), operation, string(auditGrant))
 	})
 }
 
@@ -98,9 +102,20 @@ func (o *Operator) WriteSignUpSettings(ctx context.Context, a capability.Authori
 
 // WriteStorageSettings replaces deployment storage policy under current authority.
 func (o *Operator) WriteStorageSettings(ctx context.Context, a capability.Authorized, in StorageSettings) error {
-	return operatorSettingsWrite(ctx, o, a, capability.OperatorObjectStore, storageSettingsWriteOperation, func(tx *storeTx, _ capability.Principal) error {
+	return operatorSettingsWrite(ctx, o, a, capability.OperatorObjectStore, "WriteStorageSettings", func(tx *storeTx, _ capability.Principal) error {
 		return setStorageSettingsTx(ctx, tx, in)
 	})
+}
+
+// UpdateStorageRetention changes only supplied windows under current authority.
+func (o *Operator) UpdateStorageRetention(ctx context.Context, a capability.Authorized, runs, metrics *int64) (StorageSettings, error) {
+	var out StorageSettings
+	err := operatorSettingsWrite(ctx, o, a, capability.OperatorObjectStore, storageRetentionUpdateOperation, func(tx *storeTx, _ capability.Principal) error {
+		var err error
+		out, err = updateStorageRetentionTx(ctx, tx, runs, metrics)
+		return err
+	})
+	return out, err
 }
 
 func operatorStorageTeam(ctx context.Context, tx *storeTx, a capability.Authorized) (Team, error) {

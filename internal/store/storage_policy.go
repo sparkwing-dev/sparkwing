@@ -117,6 +117,33 @@ func setStorageSettingsTx(ctx context.Context, tx *storeTx, in StorageSettings) 
 	return nil
 }
 
+func updateStorageRetentionTx(ctx context.Context, tx *storeTx, runs, metrics *int64) (StorageSettings, error) {
+	var settings StorageSettings
+	if runs != nil {
+		settings.RunRetentionDays = *runs
+	}
+	if metrics != nil {
+		settings.NodeMetricRetentionDays = *metrics
+	}
+	if err := validateStorageSettings(settings); err != nil {
+		return StorageSettings{}, err
+	}
+	for _, field := range []struct {
+		key   string
+		value *int64
+	}{
+		{storageRunRetentionKey, runs},
+		{storageMetricRetentionKey, metrics},
+	} {
+		if field.value != nil {
+			if err := setCreditSettingTx(ctx, tx, field.key, strconv.FormatInt(*field.value, 10)); err != nil {
+				return StorageSettings{}, err
+			}
+		}
+	}
+	return storageSettingsTx(ctx, tx)
+}
+
 // SeedRunRetention supplies a deployment default only when no value exists.
 // Explicit zero survives restarts, and metric retention keeps its independent policy.
 func (o *Operator) SeedRunRetention(ctx context.Context, days int64) (bool, error) {

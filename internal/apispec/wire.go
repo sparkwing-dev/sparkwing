@@ -48,6 +48,7 @@ func wireOperations() map[string]wireOperation {
 		"GET /api/v1/operator/health":                             operation("Read the deployment's full health", nil, wire.OperatorHealth{}),
 		"GET /api/v1/operator/limits":                             operation("Read deployment operational guards", nil, wire.OperatorLimits{}),
 		"PUT /api/v1/operator/limits":                             operation("Set deployment operational guards", wire.OperatorLimitsWrite{}, wire.OperatorLimits{}),
+		"PUT /api/v1/operator/object-store/settings":              operation("Replace storage settings or update the supplied retention windows", wire.StorageSettingsWrite{}, wire.StorageSettings{}),
 		"GET /api/v1/operator/object-store/breaker":               operation("Read object-store request budgets", nil, wire.ObjectStoreBreaker{}),
 		"POST /api/v1/operator/object-store/reset-breaker":        operation("Reset object-store request budgets", nil, wire.ObjectStoreBreaker{}),
 		"POST /api/v1/runs":                                       operation("Create a run", wire.CreateRunRequest{}, wire.CreateRunResponse{}),
