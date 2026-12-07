@@ -9,6 +9,28 @@ import (
 
 func TestBlobReadCandidatesMatchRepositoryScan(t *testing.T) {
 	s, _, _ := blobRecordFixture(t)
+	checkBlobReadCandidates(t, s)
+}
+
+func CheckPostgresBlobReadCandidatesForTest(t *testing.T, s *Store) {
+	t.Helper()
+	if s.dialect != DialectPostgres {
+		t.Fatal("fixture requires PostgreSQL")
+	}
+	if _, err := s.exec(t.Context(), "INSERT INTO teams(name,created_at,updated_at) VALUES ('a',1,1)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.exec(t.Context(), `INSERT INTO runs
+(team,id,number,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,repo_display,
+repo_identity,dispatch,intake_mode,created_principal,created_at,log_retention_class,log_retention_days,finished_at)
+VALUES ('a','run',1,'ci','success',?,'fixture',1,'gh:1','repo','repo','host','execute','',1,'r30',30,2)`, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	checkBlobReadCandidates(t, s)
+}
+
+func checkBlobReadCandidates(t *testing.T, s *Store) {
+	t.Helper()
 	ctx := t.Context()
 	err := s.inTxOnce(ctx, func(tx *storeTx) error {
 		rng := rand.New(rand.NewPCG(17, 53))
