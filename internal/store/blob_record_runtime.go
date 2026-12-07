@@ -343,7 +343,12 @@ func (r *blobRecords) authorizeDigestTx(ctx context.Context, tx *storeTx, a blob
 	request := blob.EdgeRequest{TargetKind: kind, Authority: a.authority, Digest: digest, OwnReceipt: own}
 	// perf: the read set holds every record sharing the digest, and every job's empty output shares one.
 	if !blob.OwnReceiptAuthorizes(request) {
-		if request.ReadSet, err = blobReadSetTx(ctx, tx, a, digest); err != nil {
+		accepts := func(edge blob.ReadEdge) bool {
+			candidate := request
+			candidate.ReadSet = blob.ReadSet{Reader: a.authority.Attempt.Value, Edges: []blob.ReadEdge{edge}}
+			return blob.AuthorizeEdge(candidate) == nil
+		}
+		if request.ReadSet, err = blobReadEdgesTx(ctx, tx, a, digest, accepts); err != nil {
 			return err
 		}
 		if err := blob.AuthorizeEdge(request); err != nil {

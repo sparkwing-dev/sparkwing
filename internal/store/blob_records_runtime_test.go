@@ -40,8 +40,13 @@ func (f fakeBlobManifests) VerifyBlobManifest(ctx context.Context, team Team, di
 
 func blobRecordFixture(t *testing.T) (*Store, *blobRecords, blob.UploadIntent) {
 	t.Helper()
-	s, tenant, actor, attempt := resultFixture(t)
-	rewriteSchemaExec(t, s.db, "UPDATE nodes SET spec_json=? WHERE team='a' AND run_id='run' AND node_id='job'", []byte(`{"id":"job","memo":{}}`))
+	return blobRecordFixtureOnStore(t, authorityStore(t))
+}
+
+func blobRecordFixtureOnStore(t *testing.T, s *Store) (*Store, *blobRecords, blob.UploadIntent) {
+	t.Helper()
+	s, tenant, actor, attempt := resultFixtureOnStore(t, s)
+	s.testOnlyExec(t, "UPDATE nodes SET spec_json=? WHERE team='a' AND run_id='run' AND node_id='job'", []byte(`{"id":"job","memo":{}}`))
 	intent := blobIntent(actor, attempt)
 	setBlobRecordRef(t, s, intent.Authority.CapabilityRef)
 	intent.Authority.Ref.Scope = assertedRef("main")
@@ -96,8 +101,8 @@ func addBlobJob(t *testing.T, s *Store, original blob.UploadIntent, id string) b
 		t.Fatal(err)
 	}
 	authorityPersist(t, s, c)
-	rewriteSchemaExec(t, s.db, `INSERT INTO nodes(team,run_id,node_id,status,claimed_by,capability_prefix,generation,attempt,lease_expires_at,started_at,spec_json,execution_json) SELECT team,run_id,?,'running',claimed_by,?,generation,attempt,lease_expires_at,started_at,?,execution_json FROM nodes WHERE team='a' AND run_id='run' AND node_id='job'`, id, c.Prefix, []byte(`{"id":"`+id+`"}`))
-	rewriteSchemaExec(t, s.db, `INSERT INTO node_attempts(team,run_id,node_id,attempt,generation,holder,capability_prefix,executor_kind,executor_name,executor_location,started_at) SELECT team,run_id,?,attempt,generation,holder,?,executor_kind,executor_name,executor_location,started_at FROM node_attempts WHERE team='a' AND run_id='run' AND node_id='job'`, id, c.Prefix)
+	s.testOnlyExec(t, `INSERT INTO nodes(team,run_id,node_id,status,claimed_by,capability_prefix,generation,attempt,lease_expires_at,started_at,spec_json,execution_json) SELECT team,run_id,?,'running',claimed_by,?,generation,attempt,lease_expires_at,started_at,?,execution_json FROM nodes WHERE team='a' AND run_id='run' AND node_id='job'`, id, c.Prefix, []byte(`{"id":"`+id+`"}`))
+	s.testOnlyExec(t, `INSERT INTO node_attempts(team,run_id,node_id,attempt,generation,holder,capability_prefix,executor_kind,executor_name,executor_location,started_at) SELECT team,run_id,?,attempt,generation,holder,?,executor_kind,executor_name,executor_location,started_at FROM node_attempts WHERE team='a' AND run_id='run' AND node_id='job'`, id, c.Prefix)
 	intent := original
 	intent.Authority.CapabilityRef = c.Prefix
 	intent.Authority.Attempt.Value.NodeID = id

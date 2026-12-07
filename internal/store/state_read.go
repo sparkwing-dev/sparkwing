@@ -204,14 +204,22 @@ func scanLifecycleNode(row rowScanner, runID runspec.RunID, extra ...any) (runst
 }
 
 func scanNode(s *Store, team Team, row rowScanner, runID runspec.RunID) (runstate.NodeRow, error) {
+	return scanNodeColumns(s, team, row, runID, false)
+}
+
+func scanNodeColumns(s *Store, team Team, row rowScanner, runID runspec.RunID, includesRun bool) (runstate.NodeRow, error) {
 	v := runstate.NodeRow{Ref: runspec.NodeRef{RunID: runID}}
 	var ready, queued, groupWait, lease, start, finish, cancel sql.NullInt64
 	var actor, execution, output, manifest []byte
-	err := row.Scan(&v.Ref.NodeID, &v.Status, &v.Outcome, &v.StatusDetail, &v.FailureReason, &v.ClaimedBy, &v.CapabilityPrefix, &v.OwnerCapabilityPrefix, &v.Generation, &v.Attempt, &v.Disruptions, &ready, &queued, &groupWait, &lease, &start, &finish, &cancel, &v.CancelReason, &v.StateSeq, &v.StateDigest, &actor, &v.Expansion, &v.ExpansionDigest, &execution, &v.Spec, &v.SpecHash, &output, &manifest, &v.ApplicationRetries)
+	fields := []any{&v.Ref.NodeID, &v.Status, &v.Outcome, &v.StatusDetail, &v.FailureReason, &v.ClaimedBy, &v.CapabilityPrefix, &v.OwnerCapabilityPrefix, &v.Generation, &v.Attempt, &v.Disruptions, &ready, &queued, &groupWait, &lease, &start, &finish, &cancel, &v.CancelReason, &v.StateSeq, &v.StateDigest, &actor, &v.Expansion, &v.ExpansionDigest, &execution, &v.Spec, &v.SpecHash, &output, &manifest, &v.ApplicationRetries}
+	if includesRun {
+		fields = append(fields, &v.Ref.RunID)
+	}
+	err := row.Scan(fields...)
 	if err != nil {
 		return v, err
 	}
-	v.Spec, err = decodeNodeSpec(s, team, string(runID), string(v.Ref.NodeID), v.Spec)
+	v.Spec, err = decodeNodeSpec(s, team, string(v.Ref.RunID), string(v.Ref.NodeID), v.Spec)
 	if err != nil {
 		return v, err
 	}

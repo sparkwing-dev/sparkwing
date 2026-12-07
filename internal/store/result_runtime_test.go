@@ -17,7 +17,11 @@ import (
 
 func resultFixture(t *testing.T) (*Store, *Tenant, runstate.Actor, runspec.AttemptIdentity) {
 	t.Helper()
-	s := authorityStore(t)
+	return resultFixtureOnStore(t, authorityStore(t))
+}
+
+func resultFixtureOnStore(t *testing.T, s *Store) (*Store, *Tenant, runstate.Actor, runspec.AttemptIdentity) {
+	t.Helper()
 	s.clock = func() time.Time { return time.Unix(1000, 0).UTC() }
 	spec := authorityClaimFixture(t, s, authorityRoot("machine", "a"))
 	tx, err := s.beginTx(t.Context())
