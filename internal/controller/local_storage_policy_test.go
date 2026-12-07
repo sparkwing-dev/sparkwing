@@ -54,7 +54,7 @@ func TestStorageRetentionWriteChecksDeploymentAndCaller(t *testing.T) {
 				call(socket, "", update, http.StatusForbidden, "operation requires operator.object_store or operator.console\"")
 			} else {
 				call(localhostwire.WithLocalPeer(ctx, peer), "", update, http.StatusForbidden, "local retention updates require the local API socket")
-				for _, body := range []string{`{"audit_retention_days":1}`, `{"database_alarm_bytes":1}`, `{"default_tier":"free"}`} {
+				for _, body := range []string{`{"audit_retention_days":1}`, `{"database_alarm_bytes":1}`, `{"default_tier":"free"}`, `{"audit_retention_days":null,"run_retention_days":7}`} {
 					call(socket, "", body, http.StatusBadRequest, "local owners can change only run and node metric retention")
 				}
 				call(socket, "", `{"retention":null}`, http.StatusBadRequest, "specify at least one retention window")
