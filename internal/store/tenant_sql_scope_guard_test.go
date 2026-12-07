@@ -358,7 +358,7 @@ func TestTenantSQLScope_EveryTenantTableStatementCarriesTheKey(t *testing.T) {
 	}
 }
 
-// The outer SELECT samples a clock and counts rows touched by the placement
+// safety: The outer SELECT samples a clock and counts rows touched by the placement
 // write. The tenant predicate belongs to the UPDATE inside the CTE.
 func scopedPlacementClockWrite(sql string) bool {
 	inner, prefix := strings.CutPrefix(collapse(sql), "WITH placed AS ( ")

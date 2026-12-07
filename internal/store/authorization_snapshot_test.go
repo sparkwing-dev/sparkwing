@@ -44,7 +44,7 @@ func (c *authorizationConnection) QueryContext(ctx context.Context, query string
 	if c.rowsOpen {
 		return nil, errors.New("conn busy: query before closing rows")
 	}
-	// These fixtures emulate PostgreSQL row locks on SQLite. Observe the
+	// hack: These fixtures emulate PostgreSQL row locks on SQLite. Observe the
 	// folded row and clock at their logical points, then translate its clock.
 	inner, prefix := strings.CutPrefix(query, "WITH clock_row AS MATERIALIZED (")
 	inner, suffix := strings.CutSuffix(inner, ") SELECT clock_row.*, "+postgresClockNS+" FROM clock_row")

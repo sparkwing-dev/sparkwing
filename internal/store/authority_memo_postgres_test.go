@@ -237,7 +237,7 @@ func countingReader(t *testing.T, dsn string) (*store.Store, *atomic.Bool, *atom
 	t.Helper()
 	armed, reads := new(atomic.Bool), new(atomic.Int64)
 	reader := store.OpenQueryHookPostgresForTest(t, dsn, func(query string) {
-		// Count envelope reads themselves, including the same read when it supplies a post-lock clock.
+		// hack: Count envelope reads themselves, including the same read when it supplies a post-lock clock.
 		query = strings.TrimPrefix(query, "WITH clock_row AS MATERIALIZED (")
 		if armed.Load() && strings.HasPrefix(query, "SELECT digest,authority_json,") {
 			reads.Add(1)

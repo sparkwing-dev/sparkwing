@@ -13,7 +13,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
 
-// The released schema has globally unique run IDs. Temporary relations let an
+// hack: The released schema has globally unique run IDs. Temporary relations let an
 // isolation test vary the team predicate independently of global uniqueness.
 func scopedReadTestTx(t *testing.T) *storeTx {
 	t.Helper()
@@ -63,7 +63,7 @@ func TestPostgresBoundedIdleReadsStayInTeam(t *testing.T) {
 			tx := scopedReadTestTx(t)
 			scopeFixtureExec(t, tx, `CREATE TEMP TABLE runs(team text,id text,claim_spec_json bytea,dispatch text,plan_accepted_generation bigint,intake_mode text,sealed_at bigint,cancel_requested_at bigint,finished_at bigint)`)
 			scopeFixtureExec(t, tx, `CREATE TEMP TABLE nodes(team text,run_id text,node_id text,status text,claimed_by text,ready_at bigint,cancel_requested_at bigint)`)
-			// Put the foreign row first so an unscoped QueryRow reads its run.
+			// hack: Put the foreign row first so an unscoped QueryRow reads its run.
 			scopeFixtureExec(t, tx, `INSERT INTO runs VALUES ('b','shared','{}','controller',1,'execute',1,1,NULL),
  ('a','shared','{"award_can_skip_idle_graph":true}','controller',1,'execute',1,NULL,NULL)`)
 			scopeFixtureExec(t, tx, `INSERT INTO nodes VALUES ('b','shared','job','pending',NULL,NULL,NULL),
@@ -75,7 +75,7 @@ func TestPostgresBoundedIdleReadsStayInTeam(t *testing.T) {
 			if name == "run" {
 				scopeFixtureExec(t, tx, `UPDATE nodes SET ready_at=1 WHERE team='b'`)
 			}
-			// A rejected declaration identifies the path past the run and witness
+			// hack: A rejected declaration identifies the path past the run and witness
 			// reads without depending on admission or the billing configuration.
 			ref := runspec.NodeRef{RunID: "shared", NodeID: "job"}
 			row := runstate.NodeRow{Ref: ref, Spec: []byte("[]")}
@@ -122,7 +122,7 @@ func TestPostgresClockedBillingReadStaysInTeam(t *testing.T) {
 
 func TestPostgresClockedAwardInputsStayInTeam(t *testing.T) {
 	tx := scopedReadTestTx(t)
-	// The preliminary lookup discovers scope by globally unique run ID in
+	// hack: The preliminary lookup discovers scope by globally unique run ID in
 	// production. Here the node read selects the only nonterminal job.
 	tx.snapshotRead = true
 	scopeFixtureExec(t, tx, `CREATE TEMP TABLE runs(team text,id text,status text,cancel_requested_at bigint,repo_key text,

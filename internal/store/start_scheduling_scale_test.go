@@ -55,7 +55,7 @@ func testHostedSchedulingReadsStayBounded(t *testing.T, prior, target string, ma
 	if maxStatements != 0 && (smallStatements > maxStatements || largeStatements > maxStatements) {
 		t.Errorf("%s used %d and %d statements, want at most %d", target, smallStatements, largeStatements, maxStatements)
 	}
-	// The applied transition already returned the complete declaration. This
+	// safety: The applied transition already returned the complete declaration. This
 	// separate count catches rereads even if another statement is saved.
 	if smallRereads != 0 || largeRereads != 0 {
 		t.Errorf("%s reread the applied job %d and %d times", target, smallRereads, largeRereads)

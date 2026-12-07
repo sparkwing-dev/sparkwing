@@ -204,7 +204,7 @@ func OpenTracedControllerPostgresForTest(t testing.TB, dsn string, trace *Statem
 type controllerQueryTrace struct{ trace *StatementTrace }
 
 func (c controllerQueryTrace) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
-	// The leader-lock watchdog uses another connection and is not part of
+	// hack: The leader-lock watchdog uses another connection and is not part of
 	// the traced request. Its tick can otherwise make exact budgets flaky.
 	if data.SQL != controllerLeaderLockProbeSQL {
 		c.trace.statement(data.SQL)

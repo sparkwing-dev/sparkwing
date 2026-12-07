@@ -295,7 +295,7 @@ func (s *EngineController) claimedUnitProjected(ctx context.Context, claim store
 	}
 	var node runstate.NodeRow
 	if jobSeal != nil {
-		// The compact document read verified the job's execution settings against its proof.
+		// safety: The compact document read verified the job's execution settings against its proof.
 		node.Ref = runspec.NodeRef{RunID: runspec.RunID(claim.RunID), NodeID: runspec.NodeID(claim.NodeID)}
 		node.Execution = run.Spec.Resolved.Settings.Jobs[claim.NodeID]
 	} else if claim.Kind == capability.UnitNode {
