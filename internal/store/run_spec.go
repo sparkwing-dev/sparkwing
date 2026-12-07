@@ -454,7 +454,20 @@ func writeAcceptedPlanTx(ctx context.Context, tx *storeTx, team Team, id string,
 	if err != nil {
 		return err
 	}
-	projection, err := json.Marshal(claimSpecFrom(&spec))
+	claimProjection := claimSpecFrom(&spec)
+	claimProjection.AwardRequestHash = spec.Request.Hash
+	claimProjection.AwardEngine, err = json.Marshal(spec.Resolved.Engine)
+	if err != nil {
+		return err
+	}
+	claimProjection.AwardCanSkipIdleGraph = true
+	for _, job := range plan.Jobs {
+		if job.Approval != nil || len(job.Closures.Generate) != 0 {
+			claimProjection.AwardCanSkipIdleGraph = false
+			break
+		}
+	}
+	projection, err := json.Marshal(claimProjection)
 	if err != nil {
 		return err
 	}

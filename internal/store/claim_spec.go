@@ -13,7 +13,10 @@ import (
 const schema46Digest = "f6fda0e94572855088d83073dac64448df85244b994a9d43e35eaf040b955e35"
 
 type claimSpec struct {
-	Resolved struct {
+	AwardCanSkipIdleGraph bool            `json:"award_can_skip_idle_graph,omitempty"`
+	AwardEngine           json.RawMessage `json:"award_engine,omitempty"`
+	AwardRequestHash      runspec.Hash    `json:"award_request_hash,omitempty"`
+	Resolved              struct {
 		Settings struct {
 			Options     *runspec.Options      `json:"options"`
 			Concurrency []runspec.Concurrency `json:"concurrency"`

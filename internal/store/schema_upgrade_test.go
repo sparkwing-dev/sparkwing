@@ -172,6 +172,8 @@ func retirementSourceStore(t *testing.T, target *storetest.Target, version int) 
 	t.Helper()
 	st := target.Open(t)
 	switch version {
+	case 53:
+		store.RewindToSchema53ForTest(t, st)
 	case 52:
 		store.RewindToSchema52ForTest(t, st)
 	case 51:
@@ -223,6 +225,19 @@ func TestSchemaUpgradeAddsRetirementMarksAndPinsFromEarlierSchemas(t *testing.T)
 				t.Fatalf("reopen upgraded store: %v", err)
 			}
 		})
+	}
+}
+
+func TestSchemaUpgradeAddsTheAwardScheduleIndexFromSchema53(t *testing.T) {
+	target := storetest.New(t)
+	retirementSourceStore(t, target, 53)
+	upgraded := target.Open(t)
+	fresh := storetest.New(t).Open(t)
+	if a, b := schemaShape(t, upgraded), schemaShape(t, fresh); a != b {
+		t.Fatalf("schema 53 upgrade differs from a fresh store: %s", shapeDiff(a, b))
+	}
+	if got, want := tableIndexes(t, upgraded, "nodes"), tableIndexes(t, fresh, "nodes"); got != want || !strings.Contains(got, "idx_nodes_award_schedule_pending ") {
+		t.Fatalf("upgraded node indexes differ from a fresh store's: %s", shapeDiff(got, want))
 	}
 }
 

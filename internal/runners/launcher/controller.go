@@ -63,6 +63,7 @@ func (c *ControllerControl) claim(ctx context.Context, namespace string, exclude
 	demand := c.demand
 	demand.Kinds, demand.Labels = slices.Clone(demand.Kinds), slices.Clone(demand.Labels)
 	demand.Wait = wait
+	demand.CompactSource = true
 	demand.JobNamespace = namespace
 	demand.ExcludedTeamLabels = slices.Clone(excludedTeamLabels)
 	response, err := c.client.Claim(ctx, demand)
@@ -109,6 +110,9 @@ func (c *ControllerControl) claim(ctx context.Context, namespace string, exclude
 func cloudSource(unit controllerwire.ClaimedUnit) (source.Spec, error) {
 	if unit.Unit == capability.UnitPlan {
 		return source.ForRequest(unit.Request)
+	}
+	if unit.BootstrapSource != nil {
+		return *unit.BootstrapSource, nil
 	}
 	if unit.Accepted == nil || unit.Engine == nil || *unit.Engine != unit.Accepted.Spec.Resolved.Engine {
 		return source.Spec{}, errors.New("Cloud execution award does not match its accepted engine and run")

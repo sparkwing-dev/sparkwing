@@ -15,6 +15,7 @@ import (
 
 	runners "github.com/sparkwing-dev/sparkwing/internal/runners/award"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
+	"github.com/sparkwing-dev/sparkwing/internal/source"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
@@ -153,7 +154,7 @@ func (s *EngineController) claim(ctx context.Context, authorized capability.Auth
 	if err != nil {
 		return controllerwire.ClaimResponse{}, err
 	}
-	unit, err := s.claimedUnit(ctx, claim)
+	unit, err := s.claimedUnitWithSource(ctx, claim, body.CompactSource && capability.CloudLauncher(c))
 	if err != nil {
 		return controllerwire.ClaimResponse{}, err
 	}
@@ -237,6 +238,10 @@ func engineClaimTarget(body controllerwire.ClaimRequest) (*store.UnitRef, error)
 }
 
 func (s *EngineController) claimedUnit(ctx context.Context, claim store.UnitClaim) (controllerwire.ClaimedUnit, error) {
+	return s.claimedUnitWithSource(ctx, claim, false)
+}
+
+func (s *EngineController) claimedUnitWithSource(ctx context.Context, claim store.UnitClaim, compact bool) (controllerwire.ClaimedUnit, error) {
 	principal, err := s.authority.ResolveAuthority(ctx, capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: claim.Award.CapabilityPrefix})
 	if err != nil {
 		return controllerwire.ClaimedUnit{}, err
@@ -246,7 +251,15 @@ func (s *EngineController) claimedUnit(ctx context.Context, claim store.UnitClai
 		return controllerwire.ClaimedUnit{}, err
 	}
 	var run store.ClaimRunDocuments
-	if claim.Kind == capability.UnitNode && principal.Capability.Delivery == capability.DeliveryDirect {
+	var bootstrapSource *source.Spec
+	if compact && claim.Kind == capability.UnitNode && principal.Capability.Delivery == capability.DeliveryBootstrap {
+		var projected *runspec.Spec
+		run, projected, err = tenant.ReadBootstrapClaimSpec(ctx, claim.RunID)
+		if err == nil && projected != nil {
+			projectedSource, sourceErr := source.ForExecution(*projected)
+			bootstrapSource, err = &projectedSource, sourceErr
+		}
+	} else if claim.Kind == capability.UnitNode && principal.Capability.Delivery == capability.DeliveryDirect {
 		run, err = tenant.ReadClaimRunDocumentsForAward(ctx, claim.RunID, claim.Award.CapabilityPrefix)
 	} else {
 		run, err = tenant.ReadClaimRunDocuments(ctx, claim.RunID)
@@ -262,6 +275,9 @@ func (s *EngineController) claimedUnit(ctx context.Context, claim store.UnitClai
 		}
 	}
 	unit := engineReconciledClaim(principal.Capability, runstate.ReconciledNode{Node: node, Claim: &claim.Award, Bearer: claim.Bearer}, run)
+	if bootstrapSource != nil {
+		unit.BootstrapSource, unit.Engine = bootstrapSource, bootstrapSource.Engine
+	}
 	unit.RunID, unit.JobID, unit.SourceGeneration = claim.RunID, claim.NodeID, claim.SourceGeneration
 	if unit.OwnerMachine, err = tenant.OwnerMachineClaimant(ctx, principal, claim.RunID); err != nil {
 		return controllerwire.ClaimedUnit{}, err

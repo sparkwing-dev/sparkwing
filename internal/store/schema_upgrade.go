@@ -38,6 +38,8 @@ const schema51Digest = "7026bec654b60746d5356b9025ad1590c5085d97addff79650b902be
 // safety: schema52Digest identifies a shipped schema 52 store; the capability subject index upgrade runs only from it.
 const schema52Digest = "d96919f21bbb83e5bd354a5ca20b0202fca7b2d875c837b5545e34fba935aa47"
 
+const schema53Digest = "8f17ce321b9992a10b3e1c3c356af3ade9b682473f9eba86ce568b07d89cbbbf"
+
 var schemaUpgrades = []schemaUpgrade{
 	{
 		from: 30, release: "v0.69.2", digest: "d0f42d8e52dd4ce999ace44a3767b6302d87e54c3b79dd544dfc5cd1ff8c0cf4",
@@ -137,6 +139,9 @@ var schemaUpgrades = []schemaUpgrade{
 	}},
 	{from: 51, release: "schema 51", digest: schema51Digest, statements: retirementSchemaStatements},
 	{from: 52, release: "schema 52", digest: schema52Digest, statements: schema53CapabilitySubjectStatements},
+	{from: 53, release: "schema 53", digest: schema53Digest, statements: []string{
+		`CREATE INDEX idx_nodes_award_schedule_pending ON nodes(team,run_id) WHERE (status='pending' AND (claimed_by IS NULL OR claimed_by='') AND ready_at IS NULL) OR (status<>'done' AND cancel_requested_at IS NOT NULL)`,
+	}},
 }
 
 // perf: local peer authentication reads roots in creation order. The partial index excludes per-job awards.

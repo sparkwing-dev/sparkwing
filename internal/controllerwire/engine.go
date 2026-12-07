@@ -13,6 +13,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
+	"github.com/sparkwing-dev/sparkwing/internal/source"
 	"github.com/sparkwing-dev/sparkwing/pkg/match"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
@@ -67,8 +68,14 @@ const NodeExitedAtHeader = "X-Sparkwing-Exited-At"
 // NodeBodySkippedHeader carries executor evidence through the private host transport.
 const NodeBodySkippedHeader = "X-Sparkwing-Body-Skipped"
 
+// ClaimSourceFormatHeader lets a launcher opt in to the compact source award.
+const ClaimSourceFormatHeader = "X-Sparkwing-Claim-Source-Format"
+
+const ClaimSourceFormatV1 = "v1"
+
 // ClaimRequest proposes selectors, labels and free capacity for a server-authorized award.
 type ClaimRequest struct {
+	CompactSource bool `json:"-"`
 	// MaxConcurrent reports configured capacity for inventory; it grants no slots.
 	MaxConcurrent      int                   `json:"-"`
 	FreeSlots          *int                  `json:"free_slots,omitempty"`
@@ -89,6 +96,7 @@ type ClaimRequest struct {
 
 // ClaimedUnit carries the one-time private execution award over authenticated transport.
 type ClaimedUnit struct {
+	BootstrapSource        *source.Spec                  `json:"bootstrap_source,omitempty"`
 	SubmittedEnv           map[string][]byte             `json:"submitted_env,omitempty"`
 	OwnerMachine           bool                          `json:"owner_machine,omitempty"`
 	CloudUpsizeEnabled     bool                          `json:"cloud_upsize_enabled"`

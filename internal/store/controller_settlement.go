@@ -30,6 +30,12 @@ func transitionNodeTx(ctx context.Context, tx *storeTx, team Team, change nodeTr
 	}
 	if !applied.Replayed && !applied.Waiting {
 		now := tx.now(ctx)
+		if change.Cause == runstate.CauseAward && tx.dialect == DialectPostgres && !tx.store.fullSchedulingValidation {
+			handled, err := settleIdleControllerAwardTx(ctx, tx, team, change.Ref, owner)
+			if handled || err != nil {
+				return applied, err
+			}
+		}
 		if tx.dialect == DialectSQLite {
 			// safety: the SQLite writer snapshot excludes other writers, and a job transition
 			// cannot change the run's dispatch, intake mode, accepted generation or seal.

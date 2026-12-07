@@ -23,7 +23,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
-func tracedPlanStore(tb testing.TB, dialect string, trace *store.StatementTrace) *store.Store {
+func tracedPlanStore(tb testing.TB, dialect string, trace *store.StatementTrace, extra ...store.Option) *store.Store {
 	tb.Helper()
 	cipher, err := secrets.NewCipher(make([]byte, secrets.KeySize))
 	if err != nil {
@@ -35,6 +35,7 @@ func tracedPlanStore(tb testing.TB, dialect string, trace *store.StatementTrace)
 		}),
 		store.WithPolicies(sealStorePolicies),
 	}
+	opts = append(opts, extra...)
 	var s *store.Store
 	switch dialect {
 	case "sqlite":

@@ -72,7 +72,8 @@ const retrySourceManual = "manual"
 // underlying database is SQLite or Postgres depending on which
 // constructor opened it; dialect-aware methods branch on s.dialect.
 type Store struct {
-	metricCap metricCapAllowance
+	fullSchedulingValidation bool
+	metricCap                metricCapAllowance
 
 	runCancellations   atomic.Pointer[runCancellationObserver]
 	creditMeteringOff  atomic.Bool
@@ -308,7 +309,7 @@ func openSQL(ctx context.Context, driver, dsn string, dialect Dialect, path stri
 	}
 	configurePool(db, dialect)
 
-	s := &Store{db: db, dialect: dialect}
+	s := &Store{db: db, dialect: dialect, fullSchedulingValidation: os.Getenv("SPARKWING_FULL_SCHEDULING_VALIDATION") == "1"}
 	if dialect == DialectSQLite {
 		s.ownerSnapshotEpoch = rand.Text()
 	}
@@ -1421,7 +1422,7 @@ func scanApproval(rs rowScanner) (*Approval, error) {
 var schemaNeutral string
 
 // safety: fresh stores get this baseline whole; an older store upgrades only through schemaUpgrades.
-const expectedSchemaVersion = 53
+const expectedSchemaVersion = 54
 
 // ExpectedSchemaVersion returns the schema version this binary
 // understands. Useful for diagnostics, version-mismatch reporting,

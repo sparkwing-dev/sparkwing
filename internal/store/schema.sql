@@ -2043,6 +2043,7 @@ INSERT INTO audit_privacy_migrations(version,completed) VALUES (1,1);
 CREATE INDEX idx_nodes_claim_context_fk ON nodes(team,claim_context_ref) WHERE claim_context_ref IS NOT NULL;
 CREATE INDEX idx_triggers_claim_context_fk ON triggers(team,claim_context_ref) WHERE claim_context_ref IS NOT NULL;
 CREATE INDEX idx_runs_list_started ON runs(team,(COALESCE(started_at,0)),id);
+CREATE INDEX idx_nodes_award_schedule_pending ON nodes(team,run_id) WHERE (status='pending' AND (claimed_by IS NULL OR claimed_by='') AND ready_at IS NULL) OR (status<>'done' AND cancel_requested_at IS NOT NULL);
 CREATE INDEX idx_nodes_run_attention ON nodes(team,run_id,node_id) WHERE ready_at IS NOT NULL AND claimed_by IS NULL AND status != 'done' AND attention_reason != '';
 CREATE INDEX idx_nodes_accepted_expansions ON nodes(team,run_id,seq,node_id) WHERE expansion_body IS NOT NULL;
 CREATE INDEX idx_nodes_due_lease ON nodes(lease_expires_at) WHERE claimed_by IS NOT NULL AND status<>'done';

@@ -7,6 +7,13 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 )
 
+func matchesNodeEngine(unit controllerwire.ClaimedUnit) bool {
+	if unit.BootstrapSource != nil {
+		return unit.Delivery == capability.DeliveryBootstrap && unit.Accepted == nil && unit.BootstrapSource.Engine != nil && *unit.BootstrapSource.Engine == *unit.Engine
+	}
+	return unit.Accepted != nil && unit.Accepted.Spec.Resolved.Engine == *unit.Engine
+}
+
 func validateAwardIdentity(unit controllerwire.ClaimedUnit) error {
 	request := unit.Request
 	if unit.RunID == "" || unit.Binding.RunID != unit.RunID || request.RunID == "" || request.Request.Team == "" {
@@ -39,7 +46,7 @@ func ValidateAward(unit controllerwire.ClaimedUnit, delivery capability.Delivery
 		if unit.Purpose != capability.PurposeWork || binding.Kind != capability.BindingNode || unit.JobID == "" || binding.NodeID != unit.JobID || binding.Attempt < 0 || binding.Expansion != nil || unit.SourceGeneration != 0 {
 			return errors.New("runner award has an invalid job or attempt binding")
 		}
-		if unit.Engine == nil || unit.Accepted == nil || unit.Execution == nil || unit.Accepted.Spec.Resolved.Engine != *unit.Engine {
+		if unit.Engine == nil || unit.Execution == nil || !matchesNodeEngine(unit) {
 			return errors.New("runner award is missing its matching accepted engine, execution settings and run")
 		}
 		if unit.Delivery == capability.DeliveryDirect && (unit.Runner.Name == "" || unit.Runner.Type == "") {

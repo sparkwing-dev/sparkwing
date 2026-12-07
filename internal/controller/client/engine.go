@@ -108,6 +108,9 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 	if claim, ok := input.(controllerwire.ClaimRequest); ok && claim.MaxConcurrent > 0 {
 		req.Header.Set(controllerwire.RunnerMaxConcurrentHeader, strconv.Itoa(claim.MaxConcurrent))
 	}
+	if claim, ok := input.(controllerwire.ClaimRequest); ok && claim.CompactSource {
+		req.Header.Set(controllerwire.ClaimSourceFormatHeader, controllerwire.ClaimSourceFormatV1)
+	}
 	if claim, ok := input.(controllerwire.ClaimRequest); ok && claim.Wait > 0 {
 		req.Header.Set(controllerwire.ClaimWaitHeader, strconv.FormatInt(claim.Wait.Milliseconds(), 10))
 	}

@@ -65,6 +65,7 @@ func decodeClaimRequest(r *http.Request) (controllerwire.ClaimRequest, error) {
 	if err := decodeEngineRequest(r, &body); err != nil {
 		return body, err
 	}
+	body.CompactSource = r.Header.Get(controllerwire.ClaimSourceFormatHeader) == controllerwire.ClaimSourceFormatV1
 	if raw := r.Header.Get(controllerwire.RunnerMaxConcurrentHeader); raw != "" {
 		value, err := strconv.Atoi(raw)
 		if err != nil || value < 1 {

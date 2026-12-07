@@ -189,6 +189,8 @@ const retirementSchemaDDL = "CREATE TABLE run_retirements (\n" +
 	"CREATE INDEX idx_runs_parent ON runs(team,parent_run_id) WHERE parent_run_id IS NOT NULL AND parent_run_id <> '';\n" +
 	"CREATE INDEX idx_runs_replay_of ON runs(team,replay_of_run_id) WHERE replay_of_run_id <> '';\n"
 
+const awardScheduleIndexDDL = "\nCREATE INDEX idx_nodes_award_schedule_pending ON nodes(team,run_id) WHERE (status='pending' AND (claimed_by IS NULL OR claimed_by='') AND ready_at IS NULL) OR (status<>'done' AND cancel_requested_at IS NOT NULL);\n"
+
 // safety: capabilitySubjectIndexDDL is the index the schema 53 upgrade adds.
 const capabilitySubjectIndexDDL = "\nCREATE INDEX idx_capabilities_subject_root ON capabilities(team,subject_kind,subject_id,created_at,prefix) WHERE parent_id IS NULL;\n"
 
@@ -198,7 +200,8 @@ func schema52NeutralForTest(t testing.TB) string {
 	if !strings.Contains(schemaNeutral, capabilitySubjectIndexDDL) {
 		t.Fatal("schema lacks the capability subject index")
 	}
-	neutral := strings.Replace(schemaNeutral, capabilitySubjectIndexDDL, "", 1)
+	neutral := strings.Replace(schemaNeutral, awardScheduleIndexDDL, "", 1)
+	neutral = strings.Replace(neutral, capabilitySubjectIndexDDL, "", 1)
 	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(neutral))); got != schema52Digest {
 		t.Fatalf("schema 52 fixture digest %s", got)
 	}
@@ -391,9 +394,17 @@ func SeedInvitationEmailsForTest(t testing.TB, st *Store, accountID string, n in
 	}
 }
 
+func RewindToSchema53ForTest(t testing.TB, st *Store) {
+	t.Helper()
+	if _, err := st.DB().ExecContext(t.Context(), `DROP INDEX idx_nodes_award_schedule_pending`); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // RewindToSchema52ForTest returns a store to the schema 52 tables, before the capability subject index.
 func RewindToSchema52ForTest(t testing.TB, st *Store) {
 	t.Helper()
+	RewindToSchema53ForTest(t, st)
 	if _, err := st.DB().ExecContext(t.Context(), `DROP INDEX idx_capabilities_subject_root`); err != nil {
 		t.Fatal(err)
 	}
@@ -836,7 +847,7 @@ func RunKeepReasonsForTest(t testing.TB, s *Store, team Team, id string) []strin
 
 // SchemaDigestForTest returns the baseline digest of a shipped schema version this binary upgrades from.
 func SchemaDigestForTest(version int) string {
-	return map[int]string{46: schema46Digest, 47: schema47Digest, 48: schema48Digest, 49: schema49Digest, 50: schema50Digest, 51: schema51Digest, 52: schema52Digest}[version]
+	return map[int]string{46: schema46Digest, 47: schema47Digest, 48: schema48Digest, 49: schema49Digest, 50: schema50Digest, 51: schema51Digest, 52: schema52Digest, 53: schema53Digest}[version]
 }
 
 // RewindEventCountersForTest returns a store to schema 50: without retirement and the narrow counter table.

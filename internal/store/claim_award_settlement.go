@@ -1,0 +1,68 @@
+package store
+
+import (
+	"context"
+
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
+	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
+)
+
+func validateAwardDeclaration(row runstate.NodeRow) error {
+	var job nodewire.JobSpec
+	if err := decodeScheduleDeclaration(row.Spec, &job); err != nil {
+		return err
+	}
+	hash, err := runspec.CanonicalHash(job)
+	if err != nil {
+		return err
+	}
+	if job.ID != string(row.Ref.NodeID) || string(hash) != row.SpecHash {
+		return authorityError(hosterr.IntegrityFailure, "job declaration differs from its accepted seal")
+	}
+	return validateScheduleState(row)
+}
+
+// safety: the awarded job is nonterminal. With no approvals, generators, cancellations
+// or unreleased jobs, the graph cannot produce a node decision or a run verdict.
+func settleIdleControllerAwardTx(ctx context.Context, tx *storeTx, team Team, ref runspec.NodeRef, actor *runstate.Actor) (bool, error) {
+	if actor == nil {
+		return false, tx.err
+	}
+	runID := string(ref.RunID)
+	var raw []byte
+	var scheduled, active, candidates bool
+	if err := tx.QueryRowContext(ctx, `SELECT claim_spec_json,`+controllerRunScheduling+`,cancel_requested_at IS NULL AND finished_at IS NULL,
+ EXISTS(SELECT 1 FROM nodes WHERE team=? AND run_id=? AND
+ ((status='pending' AND (claimed_by IS NULL OR claimed_by='') AND ready_at IS NULL) OR (status<>'done' AND cancel_requested_at IS NOT NULL)))
+ FROM runs r WHERE team=? AND id=?`, team, runID, team, runID).Scan(&raw, &scheduled, &active, &candidates); err != nil {
+		return false, err
+	}
+	if !scheduled {
+		return true, nil
+	}
+	if !active || candidates {
+		return false, nil
+	}
+	spec, err := decodeClaimSpec(raw)
+	if err != nil || spec == nil || !spec.AwardCanSkipIdleGraph || guardRefusal(spec.Resolved.Guards) != "" {
+		return false, err
+	}
+	row, err := readNodeTx(ctx, tx, team, ref)
+	if err != nil {
+		return true, err
+	}
+	if err := validateAwardDeclaration(row); err != nil {
+		return true, err
+	}
+	binding := runstate.CapacityBinding{RunID: runID, Generation: int64(actor.Owner.Generation)}
+	result, err := (&Tenant{s: tx.store, team: team}).admitWorkTx(ctx, tx, binding, *actor, func() (*claimSpec, error) { return spec, nil })
+	if err != nil {
+		return true, err
+	}
+	if result.Kind == runstate.AcquireSkipped || result.Kind == runstate.AcquireFailed {
+		return true, settleAdmissionTx(ctx, tx, team, binding, *actor, result)
+	}
+	return true, nil
+}
