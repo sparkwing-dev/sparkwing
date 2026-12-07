@@ -754,19 +754,23 @@ func TestSchemaUpgrade36PreservesActionsRows(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rows, err := st.DB().Query(`SELECT * FROM runs WHERE 1=0`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	columns, err := rows.Columns()
-	if err := errors.Join(err, rows.Close()); err != nil {
-		t.Fatal(err)
+	columnsBeforeUpgrade := func(table string) string {
+		t.Helper()
+		rows, err := st.DB().Query("SELECT * FROM " + table + " WHERE 1=0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		columns, err := rows.Columns()
+		if err := errors.Join(err, rows.Close()); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(columns, ",")
 	}
 	queries := []string{
 		`SELECT * FROM teams ORDER BY name`, `SELECT * FROM secrets ORDER BY name`,
 		`SELECT * FROM github_app_installations ORDER BY installation_id`, `SELECT * FROM github_runner_bindings ORDER BY repository_id`,
 		`SELECT * FROM github_actions_approvals ORDER BY approval_id`, `SELECT * FROM github_actions_dispatches ORDER BY receipt`,
-		`SELECT ` + strings.Join(columns, ",") + ` FROM runs ORDER BY id`, `SELECT * FROM nodes ORDER BY node_id`,
+		`SELECT ` + columnsBeforeUpgrade("runs") + ` FROM runs ORDER BY id`, `SELECT ` + columnsBeforeUpgrade("nodes") + ` FROM nodes ORDER BY node_id`,
 	}
 	before := snapshotRows(t, st, queries)
 	if err := st.Close(); err != nil {

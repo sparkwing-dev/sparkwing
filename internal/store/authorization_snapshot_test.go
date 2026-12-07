@@ -44,6 +44,14 @@ func (c *authorizationConnection) QueryContext(ctx context.Context, query string
 	if c.rowsOpen {
 		return nil, errors.New("conn busy: query before closing rows")
 	}
+	// These fixtures emulate PostgreSQL row locks on SQLite. Observe the
+	// folded row and clock at their logical points, then translate its clock.
+	inner, prefix := strings.CutPrefix(query, "WITH clock_row AS MATERIALIZED (")
+	inner, suffix := strings.CutSuffix(inner, ") SELECT clock_row.*, "+postgresClockNS+" FROM clock_row")
+	folded := prefix && suffix
+	if folded {
+		query = inner
+	}
 	if c.beforeQuery != nil {
 		if err := c.beforeQuery(query); err != nil {
 			return nil, err
@@ -60,6 +68,15 @@ func (c *authorizationConnection) QueryContext(ctx context.Context, query string
 			}
 			query = strings.TrimSuffix(query, suffix)
 		}
+	}
+	if folded {
+		if c.beforeQuery != nil {
+			if err := c.beforeQuery(databaseTimeSQL(DialectPostgres)); err != nil {
+				return nil, err
+			}
+		}
+		query = postgresRowWithClock(query)
+		query = strings.ReplaceAll(query, postgresClockNS, strings.TrimPrefix(databaseTimeSQL(DialectSQLite), "SELECT "))
 	}
 	if query == databaseTimeSQL(DialectPostgres) {
 		query = databaseTimeSQL(DialectSQLite)

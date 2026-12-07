@@ -42,7 +42,7 @@ var reviewedUnscopedSQL = map[string]string{
 	"(*Operator).AcknowledgeRestore":             "offline restore acknowledgement advances every tenant schedule past the recovery window before schedules resume",
 	"(*Operator).installAuditProtection":         "baseline audit collision protection checks globally unique event IDs across teams",
 	"(*Operator).installRunTombstones":           "baseline tombstone trigger writes OLD.team for each deleted run, including bulk retention and purge",
-	"(*Operator).readAuthorityNodeTx":            "a global capability prefix or session hash identifies authority before its authenticated team and immutable membership epoch can be resolved",
+	"(*Operator).readAuthorityNodeAtTx":          "a global capability prefix or session hash identifies authority before its authenticated team and immutable membership epoch can be resolved",
 	"(*Operator).recordSessionMembershipsTx":     "sign-in discovers all current memberships of its authenticated session before recording each through a tenant handle",
 	"(*Operator).lookupSessionTx":                "a global session digest identifies the one session being validated and renewed before its team is known",
 	"(*Operator).setupAuthorityRefsTx":           "bootstrap completion discovers the deployment seed and its complete descendant graph across teams before locking them",
@@ -94,7 +94,7 @@ var reviewedUnscopedSQL = map[string]string{
 	"(*Operator).bindCompletedPageTx":           "a verified page completion resolves its team from the session correlation committed before payment",
 	"(*Operator).RecordsPaymentParent":          "a verified provider event names provider identities before its tenant is known",
 	"(*Operator).OpenStandingRequests":          "the operator console queue lists every team's open standing requests",
-	"(*Operator).loadCapabilityRecordTx":        "globally unique prefixes resolve the complete authority envelope before its tenant and ancestry are checked",
+	"(*Operator).loadCapabilityRecordAtTx":      "globally unique prefixes resolve the complete authority envelope before its tenant and ancestry are checked",
 	"(*Operator).persistCapabilityTx":           "indexed columns, including nullable team, are serialized from the complete authority envelope in one INSERT",
 	"(*Operator).deleteRetentionCapabilitiesTx": "the elected deployment pass removes ended credentials across teams while preserving cross-team ancestry",
 
@@ -108,7 +108,7 @@ var reviewedUnscopedSQL = map[string]string{
 	"(*Operator).revokeAuthorityTx":         "the authorized revocation path names its exact capability or session by global identity",
 	"(*Operator).lockUnitsTx":               "a unit's globally unique run id yields the team its owner, run and job locks are scoped by",
 	"(*Operator).loadMatchingRunTx":         "reads the run's team by global id, then refuses a foreign claimant unless it holds deployment launcher authority",
-	"(*Operator).loadAwardRowTx":            "awards derive team from the globally identified unit and check it against the authenticated claimant before issuing authority",
+	"(*Operator).loadAwardRowAtTx":          "awards derive team from the globally identified unit and check it against the authenticated claimant before issuing authority",
 	"(*Operator).deleteRetentionMetricsTx":  "the elected deployment maintenance pass selects expired metrics across teams and deletes each exact team/run/job/time identity",
 	"(*Operator).deleteRetentionIdentityTx": "the elected deployment maintenance pass expires every team's spent identity rows while preserving session ancestry",
 	"(*Operator).closeRefundedQueueTx":      "a provider refund names a payment identity, and a queued refund it covers is settled for whichever team queued it",
@@ -269,6 +269,9 @@ func TestTenantSQLScope_EveryTenantTableStatementCarriesTheKey(t *testing.T) {
 				continue
 			}
 		}
+		if scopedPlacementClockWrite(stmt.text) {
+			continue
+		}
 		unscoped := unscopedSubqueries(stmt.text)
 		if outerCarriesTeam(stmt.text) && len(unscoped) == 0 {
 			continue
@@ -353,6 +356,15 @@ func TestTenantSQLScope_EveryTenantTableStatementCarriesTheKey(t *testing.T) {
 			t.Errorf("reviewedUnscopedSQL exempts %q, which no longer has an unscoped statement; delete the entry", key)
 		}
 	}
+}
+
+// The outer SELECT samples a clock and counts rows touched by the placement
+// write. The tenant predicate belongs to the UPDATE inside the CTE.
+func scopedPlacementClockWrite(sql string) bool {
+	inner, prefix := strings.CutPrefix(collapse(sql), "WITH placed AS ( ")
+	inner, suffix := strings.CutSuffix(inner, " RETURNING 1 ) SELECT COUNT(*), "+postgresClockNS+" FROM placed")
+	return prefix && suffix && inner == "UPDATE nodes SET placement_reason=? WHERE team=? AND run_id=? AND node_id=?" &&
+		statementCarriesTeam(inner) && len(unscopedSubqueries(inner)) == 0
 }
 
 func exemptFromScope(key string) bool {
@@ -1059,5 +1071,21 @@ func TestEmptyPollExistenceCheckScopesEveryBranchToTheTeam(t *testing.T) {
 	query, _ := claimableUnitQueuedSQL("x", []capability.UnitKind{capability.UnitNode, capability.UnitEval, capability.UnitTrigger, capability.UnitPlan})
 	if unscoped := unscopedSubqueries(query); len(unscoped) > 0 {
 		t.Fatalf("the existence check has unscoped branches %q:\n%s", unscoped, collapse(query))
+	}
+}
+
+func TestPlacementClockScopeJudgesTheInnerWrite(t *testing.T) {
+	const scoped = `WITH placed AS ( UPDATE nodes SET placement_reason=? WHERE team=? AND run_id=? AND node_id=? RETURNING 1 )
+ SELECT COUNT(*), ` + postgresClockNS + ` FROM placed`
+	if !scopedPlacementClockWrite(scoped) {
+		t.Fatal("the scoped placement-clock write was not recognized")
+	}
+	for _, sql := range []string{
+		strings.Replace(scoped, "team=? AND ", "", 1),
+		strings.Replace(scoped, "placement_reason=?", "placement_reason=?,spec_hash=?", 1),
+	} {
+		if scopedPlacementClockWrite(sql) {
+			t.Fatalf("the placement-clock guard accepted an unreviewed write: %s", sql)
+		}
 	}
 }
