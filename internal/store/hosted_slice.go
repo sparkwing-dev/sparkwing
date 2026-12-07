@@ -3,6 +3,7 @@ package store
 import (
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 )
@@ -30,4 +31,13 @@ func (s *Store) reservationSeconds(unit capability.UnitKind, cloud bool) int64 {
 		return max(s.hostedSliceSeconds, SliceSeconds)
 	}
 	return SliceSeconds
+}
+
+// safety: a longer initial reservation funds execution. Bootstrap authority keeps its preparation deadline.
+func (s *Store) bootstrapSliceBound(c capability.Capability, now time.Time) time.Time {
+	if c.Delivery == capability.DeliveryBootstrap && c.Billing != nil && c.Billing.Metered &&
+		s.reservationSeconds(c.Unit, c.Billing.ExecutorClass == TierCloud) > SliceSeconds {
+		return now.Add(SliceSeconds * time.Second)
+	}
+	return time.Time{}
 }

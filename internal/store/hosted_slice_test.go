@@ -6,6 +6,7 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
 
 func TestHostedSliceConfiguration(t *testing.T) {
@@ -51,6 +52,17 @@ func CheckHostedSliceBilling(t *testing.T, s *Store, wantSlice int64) {
 		unitBillingTotal(t, s, (wantSlice+elapsed)*10, false)
 	}
 	if err := s.ReleaseUnit(ctx, claim, claim.Award.CapabilityPrefix); err != nil {
+		t.Fatal(err)
+	}
+	unitBillingTotal(t, s, 600, true)
+	*now = now.Add(2 * time.Second)
+	s.testOnlyExec(t, `UPDATE nodes SET ready_at=?`, now.UnixNano())
+	replacement, _ := meteredUnitClaim(t, s, demand)
+	if replacement.Award.Generation <= claim.Award.Generation {
+		t.Fatal("requeue reused the settled generation")
+	}
+	unitBillingTotal(t, s, 600+wantSlice*10, false)
+	if err := s.ReleaseUnit(ctx, replacement, replacement.Award.CapabilityPrefix); err != nil {
 		t.Fatal(err)
 	}
 	unitBillingTotal(t, s, 600, true)
@@ -100,4 +112,58 @@ func CheckHostedSliceReap(t *testing.T, s *Store, wantSlice int64) {
 	}
 	t.Logf("dead host reaped %v after its last beat", now.Sub(start))
 	unitBillingTotal(t, s, wantSlice*10, true)
+}
+
+func CheckHostedSlicePreparation(t *testing.T, s *Store) {
+	t.Helper()
+	s, demand, now := meteredUnitFixtureStore(t, s, true)
+	ctx := t.Context()
+	claim, err := s.AsOperator().ClaimUnit(ctx, demand)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := now.Add(time.Minute); !claim.Award.LeaseExpiresAt.Equal(want) {
+		t.Fatalf("bootstrap expiry=%v; want %v", claim.Award.LeaseExpiresAt, want)
+	}
+	root, fence := launcherMeteredFence(t, s, demand, claim, capability.UnitNode)
+	*now = now.Add(30 * time.Second)
+	prepared, err := s.renewLauncherPreparation(ctx, root, []capability.LeaseRef{fence})
+	if want := now.Add(time.Minute); err != nil || len(prepared) != 1 || !prepared[0].ExpiresAt.Equal(want) {
+		t.Fatalf("launcher preparation=%+v, %v; want expiry %v", prepared, err, want)
+	}
+	unitBillingTotal(t, s, 1800, false)
+	operator := authorityMember(t, s, "operator", RoleOwner)
+	operator.Kind = runstate.ActorOperator
+	tenant := &Tenant{s: s, team: "a"}
+	if _, err := tenant.TransitionRun(ctx, runstate.RunTransition{RunID: "run", To: runstate.RunCancelled, Cause: runstate.RunCancel, Actor: operator, Reason: "user_cancelled"}); err != nil {
+		t.Fatal(err)
+	}
+	unitBillingTotal(t, s, 0, true)
+}
+
+func CheckHostedSliceRetry(t *testing.T, s *Store) {
+	t.Helper()
+	s, demand, now := meteredUnitFixtureStore(t, s, true)
+	ctx := t.Context()
+	s.testOnlyExec(t, `UPDATE nodes SET execution_json=?`, []byte(`{"requires":{"set":true,"value":["sparkwing-4cpu"]},"retry":{"set":true,"value":1}}`))
+	_, actor := meteredUnitClaim(t, s, demand)
+	tenant := &Tenant{s: s, team: "a"}
+	admitExecution(t, tenant, actor)
+	ref := runspec.NodeRef{RunID: "run", NodeID: "job"}
+	if _, err := tenant.TransitionNode(ctx, StartNode{Ref: ref, Actor: actor, SourceAttempt: sourceAttempt(0)}); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(2 * time.Second)
+	retry := RetryNode{Ref: ref, Actor: actor, SourceAttempt: sourceAttempt(1), Result: &runstate.NodeResult{Outcome: runstate.NodeFailed, Reason: "verify", MaskedError: "try again"}}
+	if applied, err := tenant.TransitionNode(ctx, retry); err != nil || applied.Attempt != 2 {
+		t.Fatalf("retry: %+v, %v", applied, err)
+	}
+	unitBillingTotal(t, s, 1800, false)
+	*now = now.Add(3 * time.Second)
+	if _, err := tenant.TransitionNode(ctx, ReportNode{Ref: ref, Actor: actor, SourceAttempt: sourceAttempt(2), Outcome: runstate.NodeSuccess}); err != nil {
+		t.Fatal(err)
+	}
+	unitBillingTotal(t, s, 600, true)
+	rewriteSchemaCount(t, s.db, "billing_awards", 1)
+	rewriteSchemaCount(t, s.db, "billable_intervals", 2)
 }

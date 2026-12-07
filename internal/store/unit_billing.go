@@ -188,7 +188,7 @@ func settleTeamAwardsTx(ctx context.Context, tx *storeTx, team Team) error {
 // pay writes the award's durable stop, a drain deadline at most one slice out and the job's cancellation in the same
 // transaction, so every later renewal reports the refusal and no lease outlives the drain. It returns the unit's
 // funded bound for leaseBoundTx.
-func renewUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, generation int64, beat *runstate.LeaseBeat) (time.Time, error) {
+func renewUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, generation int64, beat *runstate.LeaseBeat, directAward *capability.BillingProvenance) (time.Time, error) {
 	var now time.Time
 	a, err := unitBillingAwardAtTx(ctx, tx, team, unit, generation, &now)
 	if err != nil || a == nil {
@@ -212,7 +212,11 @@ func renewUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRe
 	if now.IsZero() {
 		now = tx.now(ctx)
 	}
-	err = renewBillingAwardTx(ctx, tx, team, a.provenance.ReservationID, now, a.provenance.Metered && !a.drain.Valid)
+	slice := int64(SliceSeconds)
+	if directAward != nil && *directAward == a.provenance && a.provenance.Metered && a.provenance.Start == capability.BillingAtStart {
+		slice = tx.store.reservationSeconds(a.unit, a.provenance.ExecutorClass == TierCloud)
+	}
+	err = renewBillingAwardTx(ctx, tx, team, a.provenance.ReservationID, now, a.provenance.Metered && !a.drain.Valid, slice)
 	if refused := (*InsufficientCreditsError)(nil); errors.As(err, &refused) {
 		drain := now.Add(SliceSeconds * time.Second)
 		if refused.Hold != "" {
@@ -422,7 +426,7 @@ func renewOwnedNodesBillingTx(ctx context.Context, tx *storeTx, team Team, actor
 	var bounds []time.Time
 	for _, award := range awards {
 		var beat runstate.LeaseBeat
-		bound, err := renewUnitBillingTx(ctx, tx, team, UnitRef{Kind: capability.UnitNode, RunID: actor.Owner.RunID, NodeID: runspec.NodeID(award.node)}, award.generation, &beat)
+		bound, err := renewUnitBillingTx(ctx, tx, team, UnitRef{Kind: capability.UnitNode, RunID: actor.Owner.RunID, NodeID: runspec.NodeID(award.node)}, award.generation, &beat, nil)
 		if err != nil {
 			return nil, err
 		}

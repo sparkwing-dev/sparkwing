@@ -285,7 +285,7 @@ func accountBillingAwardWithSkipTx(ctx context.Context, tx *storeTx, team Team, 
 
 // safety: balance checks and slice debits share the team lock and startup payment mode.
 // Cutover requires settled awards; a refusal still charges work already used.
-func renewBillingAwardTx(ctx context.Context, tx *storeTx, team Team, reservation string, through time.Time, reserve bool) error {
+func renewBillingAwardTx(ctx context.Context, tx *storeTx, team Team, reservation string, through time.Time, reserve bool, slice int64) error {
 	result, err := accountBillingAwardTx(ctx, tx, team, reservation, through, false)
 	if err != nil || !reserve {
 		return err
@@ -308,7 +308,6 @@ func renewBillingAwardTx(ctx context.Context, tx *storeTx, team Team, reservatio
 	}
 	// safety: the funded horizon is one slice past the compute used, and at least the minimum already owed, so a
 	// minimum charged at the first renewal does not also need a second slice before the job runs.
-	slice := tx.store.reservationSeconds(a.unit, a.provenance.ExecutorClass == TierCloud)
 	horizon := max(result.ElapsedSeconds+slice, result.BillableSeconds)
 	want, err := billingProduct(horizon, rate)
 	if err != nil {

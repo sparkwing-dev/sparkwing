@@ -356,13 +356,6 @@ func overflowBudgetAgreement(t *testing.T, db *sql.DB, dialect Dialect) {
 				}
 				exec(`INSERT INTO billing_awards(team,reservation_id,capability_prefix,run_id,generation,payer_team,metered,executor_class,billing_start,unit_kind,billing_unit,awarded_at,requester_account) VALUES ('a','award','cloud','run',1,'a',1,'cloud','at_start','node','job',?,'owner')`, now.UnixNano())
 				exec(`INSERT INTO credit_charges(team,id,run_id,node_id,capability_prefix,kind,seconds,amount_micro,charged_at) VALUES ('a','reservation','run','job','cloud','reservation',?,1,?)`, used, now.UnixNano())
-				exhausted, control, err := overflowExhaustedTx(t.Context(), tx, "a", "run", SliceSeconds)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if control.UsedSeconds != used {
-					t.Fatalf("Go usage=%d, seeded reservation=%d", control.UsedSeconds, used)
-				}
 				mode, err := creditPaymentMode(t.Context(), tx)
 				if err != nil {
 					t.Fatal(err)
@@ -371,19 +364,28 @@ func overflowBudgetAgreement(t *testing.T, db *sql.DB, dialect Dialect) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				q := claimSQL{dialect: dialect, overflow: facts}
-				cte, err := q.overflowFactsSQL()
-				if err != nil {
-					t.Fatal(err)
-				}
-				minutes := "CAST(" + q.param(limits.request) + " AS BIGINT)"
-				query := `WITH ` + cte + `,budget(minutes) AS (SELECT ` + minutes + `) SELECT ` + q.overflowBudgetAllowedSQL("'a'", "'owner'", "budget.minutes", "1", "'node'") + ` FROM budget`
-				var allowed bool
-				if err := tx.QueryRowContext(t.Context(), query, q.args...).Scan(&allowed); err != nil {
-					t.Fatal(err)
-				}
-				if allowed == exhausted {
-					t.Fatalf("monthly=%v request=%v used=%d reservation=%d: SQL allowed=%v Go exhausted=%v", limits.monthly, limits.request, used, SliceSeconds, allowed, exhausted)
+				for _, reservation := range []int64{SliceSeconds, 180} {
+					exhausted, control, err := overflowExhaustedTx(t.Context(), tx, "a", "run", reservation)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if control.UsedSeconds != used {
+						t.Fatalf("Go usage=%d, seeded reservation=%d", control.UsedSeconds, used)
+					}
+					q := claimSQL{dialect: dialect, overflow: facts, hostedSliceSeconds: reservation}
+					cte, err := q.overflowFactsSQL()
+					if err != nil {
+						t.Fatal(err)
+					}
+					minutes := "CAST(" + q.param(limits.request) + " AS BIGINT)"
+					query := `WITH ` + cte + `,budget(minutes) AS (SELECT ` + minutes + `) SELECT ` + q.overflowBudgetAllowedSQL("'a'", "'owner'", "budget.minutes", "1", "'node'") + ` FROM budget`
+					var allowed bool
+					if err := tx.QueryRowContext(t.Context(), query, q.args...).Scan(&allowed); err != nil {
+						t.Fatal(err)
+					}
+					if allowed == exhausted {
+						t.Fatalf("monthly=%v request=%v used=%d reservation=%d: SQL allowed=%v Go exhausted=%v", limits.monthly, limits.request, used, reservation, allowed, exhausted)
+					}
 				}
 			})
 		}

@@ -31,3 +31,10 @@ func hostedSlicePostgres(t *testing.T) *store.Store {
 	}
 	return s
 }
+
+func TestPostgresHostedSlicePreparationAndRetry(t *testing.T) {
+	t.Setenv("SPARKWING_HOSTED_SLICE_SECONDS", "180")
+	t.Run("launcher preparation and unstarted cancel", func(t *testing.T) { store.CheckHostedSlicePreparation(t, hostedSlicePostgres(t)) })
+	t.Run("retry", func(t *testing.T) { store.CheckHostedSliceRetry(t, hostedSlicePostgres(t)) })
+	t.Run("memo", func(t *testing.T) { store.CloudMemoBilling(t, hostedSlicePostgres) })
+}

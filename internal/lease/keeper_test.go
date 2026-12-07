@@ -224,6 +224,7 @@ func TestKeeperObservesCancellationOnTheNextFundedBeat(t *testing.T) {
 				start := time.Now()
 				keeper := Keeper{
 					Lease: 3 * time.Minute, Interval: time.Minute,
+					WaitCancellation: func(context.Context) *CancelError { return nil },
 					Renew: func(context.Context) (Beat, error) {
 						now := time.Now()
 						return Beat{ExpiresAt: now.Add(bound), CancelRequested: now.After(start)}, nil
@@ -232,12 +233,42 @@ func TestKeeperObservesCancellationOnTheNextFundedBeat(t *testing.T) {
 				ctx, stop := keeper.Run(t.Context())
 				defer stop()
 				<-ctx.Done()
-				if elapsed := time.Since(start); elapsed != bound/3 {
+				elapsed := time.Since(start)
+				if elapsed != bound/3 {
 					t.Fatalf("observed cancellation after %v, want %v", elapsed, bound/3)
 				}
+				t.Logf("renewal observed cancellation after %v with the watch unavailable", elapsed)
 				if _, ok := errors.AsType[*CancelError](context.Cause(ctx)); !ok {
 					t.Fatalf("renewal did not deliver cancellation: %v", context.Cause(ctx))
 				}
+			})
+		})
+	}
+}
+
+func TestKeeperStopsAtFundedExpiryWithTheControllerUnreachable(t *testing.T) {
+	for _, bound := range []time.Duration{time.Minute, 3 * time.Minute} {
+		t.Run(bound.String(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				keeper := Keeper{
+					Lease: 3 * time.Minute, Interval: time.Minute, Attempt: 45 * time.Second,
+					WaitCancellation: func(context.Context) *CancelError { return nil },
+					Renew: func(context.Context) (Beat, error) {
+						if time.Now().Equal(start) {
+							return Beat{ExpiresAt: start.Add(bound)}, nil
+						}
+						return Beat{}, errors.New("controller unreachable")
+					},
+				}
+				ctx, stop := keeper.Run(t.Context())
+				defer stop()
+				<-ctx.Done()
+				elapsed := time.Since(start)
+				if elapsed != bound || !errors.Is(context.Cause(ctx), ErrSilent) {
+					t.Fatalf("keeper stopped after %v with %v; want %v and lease silence", elapsed, context.Cause(ctx), bound)
+				}
+				t.Logf("keeper stopped execution %v after the last successful beat", elapsed)
 			})
 		})
 	}

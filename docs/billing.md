@@ -359,9 +359,13 @@ orchestration and storage remain separately billed.
 
 Cloud work defaults to 60-second prepaid slices. On a hosted PostgreSQL
 controller, set `SPARKWING_HOSTED_SLICE_SECONDS` to `60`, `120`, or `180` at
-startup to select the slice for metered Cloud jobs. Other work keeps its current
-slice. Admission needs the full slice in both the team balance and any applicable
-overflow budget.
+startup. A metered Cloud job reserves the configured slice at admission. Only
+the job's direct execution heartbeat targets that much prepaid time ahead of
+usage. During launcher preparation, the job keeps its 60-second lease cap and
+the renewal targets the default 60 seconds of funded time. Owner, plan, trigger,
+and evaluation renewals keep the default 60-second billing slice. SQLite and
+customer-hosted work keep their existing behavior. Admission needs the full
+configured slice in both the team balance and any applicable overflow budget.
 
 | Slice | Default 2-core rate | Default 4-core rate |
 | --- | ---: | ---: |
@@ -370,12 +374,16 @@ overflow budget.
 | 180 seconds | 1,620,000 micro-credits | 3,240,000 micro-credits |
 
 Longer slices raise the admission threshold. Settlement refunds unused prepaid
-time above the existing job minimum. If a host disappears, settlement can charge
+time above the existing 60-second job minimum. If a host disappears, settlement can charge
 through the last lease expiry. With a full funded lease, job hosts ordinarily
 renew about every 20, 40, or 60 seconds for the three settings. If the
 cancellation watch fails, cancellation is observed on the next successful
 renewal. A dead host's lease can last for the configured slice after the last
-renewal, followed by the controller's 10-second reaper interval.
+renewal, followed by up to one 10-second reaper interval when the controller is
+healthy. The execution lease also respects credential and cancellation
+deadlines. The run, trigger, and job cancellation grace is five minutes,
+subject to the lease's earlier bounds. The funding-stop drain is at most
+60 seconds, and Kubernetes gets its separate 60-second allowance.
 
 Admission reserves the first slice
 from the balance; a job whose first slice the balance cannot cover is refused

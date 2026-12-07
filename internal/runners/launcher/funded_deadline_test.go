@@ -42,7 +42,7 @@ func TestJobDeadlineFollowsFundedLeaseAcrossRenewalAndOutage(t *testing.T) {
 	if _, err := jobs.UpdateStatus(t.Context(), job, metav1.UpdateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	second := time.Now().Add(2 * time.Minute)
+	second := time.Now().Add(3 * time.Minute)
 	control.award.LeaseExpiresAt = second
 	if err := l.Sync(t.Context()); err != nil {
 		t.Fatal(err)
@@ -57,6 +57,7 @@ func TestJobDeadlineFollowsFundedLeaseAcrossRenewalAndOutage(t *testing.T) {
 	if deadline := start.Add(time.Duration(*renewed.Spec.ActiveDeadlineSeconds) * time.Second); deadline.After(second.Add(time.Minute)) || second.Add(time.Minute).Sub(deadline) >= time.Second {
 		t.Fatalf("Kubernetes deadline %v exceeds funded %v plus one slice", deadline, second)
 	}
+	t.Logf("simulated Kubernetes deadline is %v after funding expires", start.Add(time.Duration(*renewed.Spec.ActiveDeadlineSeconds)*time.Second).Sub(second))
 	control.fail = errors.New("controller offline")
 	if err := l.Sync(t.Context()); err == nil {
 		t.Fatal("controller outage hidden")
@@ -138,7 +139,7 @@ func TestJobDeadlineAddsOneSliceWithoutRoundingUp(t *testing.T) {
 		remaining time.Duration
 		seconds   int64
 	}{
-		{time.Second / 2, 60}, {time.Second, 61}, {1500 * time.Millisecond, 61}, {time.Minute, 120},
+		{time.Second / 2, 60}, {time.Second, 61}, {1500 * time.Millisecond, 61}, {time.Minute, 120}, {3 * time.Minute, 240},
 	} {
 		if got := jobDeadlineSeconds(now.Add(test.remaining), now); got != test.seconds {
 			t.Fatalf("%v plus one slice became %d seconds, want %d", test.remaining, got, test.seconds)

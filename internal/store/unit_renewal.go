@@ -28,7 +28,7 @@ func (s *Store) renewUnit(ctx context.Context, prefix string, executing bool) (r
 		tenant := &Tenant{s: s, team: Team(c.Team)}
 		switch unit.Kind {
 		case capability.UnitNode:
-			if err := tenant.renewNodeClaimTx(ctx, tx, runspec.NodeRef{RunID: unit.RunID, NodeID: unit.NodeID}, actor, &beat); err != nil {
+			if err := tenant.renewNodeClaimTx(ctx, tx, runspec.NodeRef{RunID: unit.RunID, NodeID: unit.NodeID}, actor, &beat, c.Billing); err != nil {
 				return err
 			}
 			if executing && !beat.CancelRequested {
@@ -132,7 +132,7 @@ func renewEvalTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, acto
 		return holderRefusal()
 	}
 	*beat = runstate.LeaseBeat{CancelRequested: cancelled, CancelReason: reason}
-	funded, err := renewUnitBillingTx(ctx, tx, team, unit, int64(actor.Generation), beat)
+	funded, err := renewUnitBillingTx(ctx, tx, team, unit, int64(actor.Generation), beat, nil)
 	if err != nil {
 		return err
 	}

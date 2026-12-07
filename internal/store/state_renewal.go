@@ -19,12 +19,12 @@ func (t *Tenant) RenewNodeClaim(ctx context.Context, ref runspec.NodeRef, actor 
 		if err := lockActorTx(ctx, tx, actor); err != nil {
 			return err
 		}
-		return t.renewNodeClaimTx(ctx, tx, ref, actor, &beat)
+		return t.renewNodeClaimTx(ctx, tx, ref, actor, &beat, nil)
 	})
 	return beat, err
 }
 
-func (t *Tenant) renewNodeClaimTx(ctx context.Context, tx *storeTx, ref runspec.NodeRef, actor runstate.Actor, beat *runstate.LeaseBeat) error {
+func (t *Tenant) renewNodeClaimTx(ctx context.Context, tx *storeTx, ref runspec.NodeRef, actor runstate.Actor, beat *runstate.LeaseBeat, directAward *capability.BillingProvenance) error {
 	if err := prepareStateActorTx(ctx, tx, t.team, string(ref.RunID), actor); err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func (t *Tenant) renewNodeClaimTx(ctx context.Context, tx *storeTx, ref runspec.
 			return err
 		}
 	}
-	funded, err := renewUnitBillingTx(ctx, tx, t.team, unit, int64(row.Generation), beat)
+	funded, err := renewUnitBillingTx(ctx, tx, t.team, unit, int64(row.Generation), beat, directAward)
 	if err != nil {
 		return err
 	}
@@ -123,7 +123,7 @@ func (t *Tenant) renewOwnerTx(ctx context.Context, tx *storeTx, actor runstate.A
 		if unit, err = ownerUnitTx(ctx, tx, t.team, string(runID)); err != nil {
 			return err
 		}
-		bound, err := renewUnitBillingTx(ctx, tx, t.team, unit, int64(actor.Owner.Generation), beat)
+		bound, err := renewUnitBillingTx(ctx, tx, t.team, unit, int64(actor.Owner.Generation), beat, nil)
 		if err != nil {
 			return err
 		}
