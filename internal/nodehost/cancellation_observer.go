@@ -9,7 +9,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
 
-const claimCancellationInterval = 3 * time.Second
+const claimCancellationInterval = 10 * time.Second
 
 func waitClaimCancellation(ctx context.Context, read func(context.Context, runspec.NodeRef) (runstate.NodeRow, error), ref runspec.NodeRef, actor runstate.Actor) *lease.CancelError {
 	// perf: Point reads at a fixed cadence bound cancellation traffic per awarded claim.
