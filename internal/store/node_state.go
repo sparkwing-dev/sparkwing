@@ -451,7 +451,7 @@ func validateRecordedFailure(ref runspec.NodeRef, failure *nodewire.JobFailure) 
 // safety: plan and expansion insertion share state_seq=0 and reject a conflicting spec hash. Row validity, the
 // node limit and placement are judged for every job in plan order before anything is written, so the first job
 // they refuse and its refusal match inserting the jobs one at a time; encoding and SQL errors surface after them.
-func insertNodesTx(ctx context.Context, tx *storeTx, team Team, runID string, rows []runstate.NodeRow) error {
+func insertNodesTx(ctx context.Context, tx *storeTx, team Team, runID string, rows []runstate.NodeRow, jobSeals [][]byte) error {
 	if len(rows) == 0 {
 		return nil
 	}
@@ -535,9 +535,13 @@ func insertNodesTx(ctx context.Context, tx *storeTx, team Team, runID string, ro
 			if err != nil {
 				return err
 			}
-			args = append(args, team, runID, row.Ref.NodeID, storedSpec, row.SpecHash, execution, row.Expansion, claims[i].requirements, claims[i].context, seq+int64(i))
+			var seal []byte
+			if jobSeals != nil {
+				seal = jobSeals[i]
+			}
+			args = append(args, team, runID, row.Ref.NodeID, storedSpec, row.SpecHash, execution, row.Expansion, claims[i].requirements, claims[i].context, seq+int64(i), seal)
 		}
-		if _, err := tx.execContext(ctx, `INSERT INTO nodes(team,run_id,node_id,spec_json,spec_hash,execution_json,expansion,claim_requirements,claim_context,seq,status) VALUES `+insertNodeRow+strings.Repeat(`,`+insertNodeRow, size-1), args...); err != nil {
+		if _, err := tx.execContext(ctx, `INSERT INTO nodes(team,run_id,node_id,spec_json,spec_hash,execution_json,expansion,claim_requirements,claim_context,seq,compact_exchange_seal,status) VALUES `+insertNodeRow+strings.Repeat(`,`+insertNodeRow, size-1), args...); err != nil {
 			return err
 		}
 		clear(args)
@@ -547,8 +551,8 @@ func insertNodesTx(ctx context.Context, tx *storeTx, team Team, runID string, ro
 }
 
 const (
-	insertNodeColumns = 10
-	insertNodeRow     = `(?,?,?,?,?,?,?,?,?,?,'pending')`
+	insertNodeColumns = 11
+	insertNodeRow     = `(?,?,?,?,?,?,?,?,?,?,?,'pending')`
 	// safety: 128 rows of ten parameters stay far below both dialects' parameter limits.
 	insertNodeBatch = 128
 )

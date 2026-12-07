@@ -146,7 +146,7 @@ func (s *Server) exchangeHandler(engine *EngineController) func(http.ResponseWri
 		if err := decodeEngineRequest(r, &body); err != nil {
 			return err
 		}
-		response, err := engine.Exchange(r.Context(), a)
+		response, err := engine.exchange(r.Context(), a, !s.nodeSnapshotOmissionDisabled && r.Header.Get(controllerwire.CompactExchangeHeader) == "v1")
 		if err != nil {
 			return engineLookupError(err)
 		}

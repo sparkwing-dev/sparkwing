@@ -61,9 +61,12 @@ func (s *Server) localNodeSnapshot(w http.ResponseWriter, r *http.Request, a cap
 		}
 	}
 	ref := runspec.NodeRef{RunID: runspec.RunID(a.Target.RunID), NodeID: runspec.NodeID(a.Target.NodeID)}
-	startup, err := tenant.ReadNodeStartup(r.Context(), a.Principal.Authority, ref, held)
+	startup, err := tenant.ReadNodeStartupWithSeal(r.Context(), a.Principal.Authority, ref, held, r.Header.Get(controllerwire.CompactExchangeHeader) == "v1")
 	if err != nil {
 		return engineLookupError(err)
+	}
+	if startup.CompactRoot != "" {
+		w.Header().Set(controllerwire.CompactExchangeRootHeader, string(startup.CompactRoot))
 	}
 	if startup.Omitted != nil {
 		omitted := localhostwire.AcceptedIdentity{

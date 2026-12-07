@@ -3264,6 +3264,10 @@ components:
     internal.controllerwire.PlanAccepted:
       additionalProperties: true
       properties:
+        job_seal:
+          anyOf:
+            - $ref: '#/components/schemas/internal.runspec.JobSeal'
+            - type: "null"
         notices:
           anyOf:
             - items:
@@ -5842,6 +5846,44 @@ components:
         - prefers
       type: object
       x-sparkwing-go-type: runspec.JobExecutionSettings
+    internal.runspec.JobSeal:
+      additionalProperties: true
+      properties:
+        digest:
+          type: string
+        identifiers:
+          anyOf:
+            - items:
+                type: string
+              type: array
+            - type: "null"
+        root:
+          type: string
+        siblings:
+          anyOf:
+            - items:
+                $ref: '#/components/schemas/internal.runspec.JobSealSibling'
+              type: array
+            - type: "null"
+      required:
+        - root
+        - digest
+        - siblings
+        - identifiers
+      type: object
+      x-sparkwing-go-type: runspec.JobSeal
+    internal.runspec.JobSealSibling:
+      additionalProperties: true
+      properties:
+        hash:
+          type: string
+        left:
+          type: boolean
+      required:
+        - hash
+        - left
+      type: object
+      x-sparkwing-go-type: runspec.JobSealSibling
     internal.runspec.Lineage:
       additionalProperties: true
       properties:

@@ -18,7 +18,8 @@ type EngineOptions struct {
 	HTTP   *http.Client
 	Bearer func(context.Context) (string, error)
 	// Launcher selects /launcher/claim; the credential must independently hold claims.launch.
-	Launcher bool
+	Launcher        bool
+	CompactExchange bool
 	// Calls, when set with a positive CallBound, carries controller calls in place of HTTP and must impose no fixed
 	// timeout of its own: each call, with its retries and its reply, instead ends CallBound after it starts, plus any
 	// snapshot wait it asks the controller to hold. HTTP still carries storage, log and source transfers.
@@ -55,7 +56,7 @@ func newEngineClient(options EngineOptions) (*engineClient, error) {
 	}
 	// safety: credentials and private execution inputs must stay at the selected controller.
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	c := &engineClient{base: strings.TrimRight(base.String(), "/"), http: &hc, bearer: options.Bearer, launcher: options.Launcher}
+	c := &engineClient{base: strings.TrimRight(base.String(), "/"), http: &hc, bearer: options.Bearer, launcher: options.Launcher, compactExchange: options.CompactExchange}
 	if options.Calls != nil {
 		calls := *options.Calls
 		calls.CheckRedirect = hc.CheckRedirect

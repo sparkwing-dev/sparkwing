@@ -238,13 +238,16 @@ func (h *nodeExecutor) accepted(ctx context.Context, input NodeInput) (runspec.S
 	if input.RouteBinding.RunID != input.Accepted.RunID || input.RouteBinding.JobID != input.NodeID {
 		return spec, row, job, executorError(hosterr.SpecDrift, "process binding does not match the accepted job")
 	}
-	hash, err := runspec.CanonicalHash(input.Accepted.Plan)
-	if err != nil {
-		return spec, row, job, err
+	if input.Accepted.JobSeal == nil {
+		hash, err := runspec.CanonicalHash(input.Accepted.Plan)
+		if err != nil {
+			return spec, row, job, err
+		}
+		if string(hash) != input.Accepted.PlanHash {
+			return spec, row, job, executorError(hosterr.PlanDrift, "accepted plan hash does not match its declarations")
+		}
 	}
-	if string(hash) != input.Accepted.PlanHash {
-		return spec, row, job, executorError(hosterr.PlanDrift, "accepted plan hash does not match its declarations")
-	}
+	var err error
 	row, err = h.deps.Store.ReadNode(ctx, runspec.NodeRef{RunID: runspec.RunID(input.Accepted.RunID), NodeID: runspec.NodeID(input.NodeID)})
 	if err != nil {
 		return spec, row, job, err
@@ -265,7 +268,7 @@ func (h *nodeExecutor) accepted(ctx context.Context, input NodeInput) (runspec.S
 	if err = json.Unmarshal(row.Spec, &job); err != nil || job.ID != input.NodeID {
 		return spec, row, job, executorError(hosterr.PlanDrift, "persisted job specification is invalid")
 	}
-	hash, err = runspec.CanonicalHash(job)
+	hash, err := runspec.CanonicalHash(job)
 	if err != nil {
 		return spec, row, job, err
 	}

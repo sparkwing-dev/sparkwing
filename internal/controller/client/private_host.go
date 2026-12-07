@@ -43,10 +43,11 @@ type LocalHostClient struct {
 }
 
 type heldAccepted struct {
-	identity localhostwire.AcceptedIdentity
-	request  runspec.SealedRequest
-	spec     *runspec.Spec
-	plan     json.RawMessage
+	compactRoot runspec.Hash
+	identity    localhostwire.AcceptedIdentity
+	request     runspec.SealedRequest
+	spec        *runspec.Spec
+	plan        json.RawMessage
 }
 
 type localNodeBearer struct {
@@ -253,6 +254,35 @@ func buildHeldAccepted(executionRunID string, request runspec.SealedRequest, spe
 	}, true
 }
 
+// SeedCompactAccepted binds a verified job projection to its private snapshot before startup.
+func (c *LocalHostClient) SeedCompactAccepted(request runspec.SealedRequest, accepted controllerwire.PlanAccepted) error {
+	var plan nodewire.PlanDoc
+	if accepted.JobSeal == nil || json.Unmarshal(accepted.Plan, &plan) != nil {
+		return errors.New("compact award lacks a sealed job projection")
+	}
+	if err := runspec.VerifyHostedJobSeal(c.run, c.node, accepted.JobSeal.Root, accepted.Spec, plan, *accepted.JobSeal); err != nil {
+		return err
+	}
+	held, ok := buildHeldAccepted(c.run, request, accepted.Spec, accepted.Plan, accepted.PlanHash, accepted.AcceptedGeneration)
+	if !ok {
+		return errors.New("compact award lacks a valid startup identity")
+	}
+	held.compactRoot = accepted.JobSeal.Root
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed || c.accepted != nil {
+		return errors.New("compact award cannot replace held acceptance")
+	}
+	c.accepted = held
+	return nil
+}
+
+func (c *LocalHostClient) hasCompactAccepted() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.accepted != nil && c.accepted.compactRoot != ""
+}
+
 func (c *LocalHostClient) heldAccepted() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -279,7 +309,7 @@ func (c *LocalHostClient) readNodeSnapshot(ctx context.Context) (localhostwire.L
 		if err := c.live(); err != nil {
 			return err
 		}
-		result, *held = localhostwire.LocalNodeSnapshot{}, heldRead{accepted: c.heldAccepted()}
+		result, *held = localhostwire.LocalNodeSnapshot{}, heldRead{accepted: c.heldAccepted(), compact: c.hasCompactAccepted()}
 		return c.transport.send(ctx, "GET", "/api/v1/runs/{run}/local-host/nodes/{job}/snapshot", path, "", nil, &result, held)
 	})
 	if err != nil {
@@ -302,6 +332,9 @@ func (c *LocalHostClient) acceptNodeSnapshot(snapshot *runstate.RunSnapshot, hel
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.accepted != nil && c.accepted.compactRoot != "" && (held.acceptedOmitted == "" || held.compactRoot != c.accepted.compactRoot) {
+		return errors.New("controller did not verify the compact award against the stored root")
+	}
 	if held.acceptedOmitted != "" {
 		planAbsent := len(snapshot.Run.Plan) == 0 || string(snapshot.Run.Plan) == "null"
 		if held.accepted == "" || held.acceptedOmitted != held.accepted ||

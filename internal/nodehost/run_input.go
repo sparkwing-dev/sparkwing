@@ -42,13 +42,21 @@ func NewRunInput(unit controllerwire.ClaimedUnit) (RunInput, error) {
 		if err != nil {
 			return RunInput{}, err
 		}
+		if value.JobSeal != nil {
+			if unit.Unit != capability.UnitNode || unit.Delivery != capability.DeliveryDirect {
+				return RunInput{}, errors.New("compact exchange requires a direct job award")
+			}
+			if err := runspec.VerifyHostedJobSeal(unit.RunID, unit.JobID, value.JobSeal.Root, accepted.Spec, value.Plan, *value.JobSeal); err != nil {
+				return RunInput{}, err
+			}
+		}
 		input.Accepted = &value
 	}
 	return input, nil
 }
 
 func acceptedInput(runID string, accepted controllerwire.PlanAccepted) (AcceptedRun, error) {
-	input := AcceptedRun{RunID: runID, SpecHash: string(accepted.Spec.Hash), PlanHash: string(accepted.PlanHash)}
+	input := AcceptedRun{JobSeal: accepted.JobSeal, RunID: runID, SpecHash: string(accepted.Spec.Hash), PlanHash: string(accepted.PlanHash)}
 	var err error
 	input.Spec, err = json.Marshal(accepted.Spec)
 	if err == nil {

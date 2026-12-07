@@ -185,7 +185,7 @@ func insertExpansionTx(ctx context.Context, tx *storeTx, team Team, request Expa
 		}
 		nodes = append(nodes, runstate.NodeRow{Ref: runspec.NodeRef{RunID: request.Source.RunID, NodeID: runspec.NodeID(job.ID)}, Status: runstate.StatusPending, Spec: spec, SpecHash: string(hash), Execution: execution, Expansion: expansion})
 	}
-	if err := insertNodesTx(ctx, tx, team, string(request.Source.RunID), nodes); err != nil {
+	if err := insertNodesTx(ctx, tx, team, string(request.Source.RunID), nodes, nil); err != nil {
 		return nil, err
 	}
 	snapshot.Nodes = append(snapshot.Nodes, nodes...)

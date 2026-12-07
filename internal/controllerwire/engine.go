@@ -49,7 +49,14 @@ type PlanSubmission struct {
 	Plan         json.RawMessage              `json:"plan"`
 }
 
+// CompactExchangeHeader negotiates a sealed job projection for a hosted Pod.
+const CompactExchangeHeader = "X-Sparkwing-Compact-Exchange"
+
+// CompactExchangeRootHeader binds a private startup omission to the stored job seal root.
+const CompactExchangeRootHeader = "X-Sparkwing-Compact-Exchange-Root"
+
 type PlanAccepted struct {
+	JobSeal            *runspec.JobSeal  `json:"job_seal,omitempty"`
 	Spec               runspec.Spec      `json:"spec"`
 	Plan               json.RawMessage   `json:"plan"`
 	PlanHash           runspec.Hash      `json:"plan_hash"`

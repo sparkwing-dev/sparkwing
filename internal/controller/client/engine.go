@@ -34,13 +34,14 @@ import (
 var ErrResponseNotObject = errors.New("controller response must be a JSON object")
 
 type engineClient struct {
-	base      string
-	http      *http.Client
-	calls     *http.Client
-	callBound time.Duration
-	bearer    func(context.Context) (string, error)
-	launcher  bool
-	holdLogs  bool
+	compactExchange bool
+	base            string
+	http            *http.Client
+	calls           *http.Client
+	callBound       time.Duration
+	bearer          func(context.Context) (string, error)
+	launcher        bool
+	holdLogs        bool
 }
 
 func (c *engineClient) request(ctx context.Context, method, pattern, path, key string, input, output any) error {
@@ -48,12 +49,14 @@ func (c *engineClient) request(ctx context.Context, method, pattern, path, key s
 }
 
 type heldRead struct {
-	after      string
-	wait       time.Duration
-	version    string
-	unmodified bool
-	logs       bool
-	logHeld    bool
+	compact     bool
+	compactRoot runspec.Hash
+	after       string
+	wait        time.Duration
+	version     string
+	unmodified  bool
+	logs        bool
+	logHeld     bool
 	// perf: spec names the sealed spec the owner holds; specOmitted is the hash the answer left out.
 	spec        string
 	specOmitted string
@@ -105,6 +108,9 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 	// safety: propagate trace identity only; baggage can contain arbitrary caller data.
 	(propagation.TraceContext{}).Inject(ctx, propagation.HeaderCarrier(req.Header))
 	req.Header.Set("Accept", "application/json")
+	if c.compactExchange && path == "/api/v1/claims/exchange" || held != nil && held.compact {
+		req.Header.Set(controllerwire.CompactExchangeHeader, "v1")
+	}
 	if claim, ok := input.(controllerwire.ClaimRequest); ok && claim.MaxConcurrent > 0 {
 		req.Header.Set(controllerwire.RunnerMaxConcurrentHeader, strconv.Itoa(claim.MaxConcurrent))
 	}
@@ -216,6 +222,10 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 				held.version, _ = strings.CutPrefix(strings.TrimSuffix(strings.TrimPrefix(resp.Header.Get("ETag"), "W/"), `"`), `"`)
 				held.acceptedOmitted, held.acceptedOmittedMalformed = parseAcceptedOmittedHeader(resp.Header)
 				held.acceptedGeneration = parseAcceptedGenerationHeader(resp.Header)
+				held.compactRoot = ""
+				if roots := resp.Header.Values(controllerwire.CompactExchangeRootHeader); len(roots) == 1 {
+					held.compactRoot = runspec.Hash(roots[0])
+				}
 				if resp.StatusCode == http.StatusNotModified {
 					held.unmodified = true
 					return resp.Body.Close()

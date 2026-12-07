@@ -67,6 +67,7 @@ func validNodeStartupOmission(c capability.Capability, o NodeStartupOmission) bo
 // non-nil, Snapshot.Run.Spec and Snapshot.Run.Plan were intentionally omitted
 // because the stored identity matched the caller's held hint.
 type NodeStartupSnapshot struct {
+	CompactRoot     runspec.Hash
 	Snapshot        RunSnapshot
 	ArtifactSources map[string]blob.RecordKey
 	RecoverySource  *runstate.NodeRow
@@ -78,7 +79,12 @@ type NodeStartupSnapshot struct {
 // carries persisted server-only StartupOmission metadata matching the caller's
 // held identity and live run columns remain active and unchanged, Spec and Plan
 // are omitted without selecting, decoding or hashing them.
-func (t *Tenant) ReadNodeStartup(ctx context.Context, authority capability.AuthorityRef, ref runspec.NodeRef, held *AcceptedDocumentsIdentity) (result NodeStartupSnapshot, err error) {
+func (t *Tenant) ReadNodeStartup(ctx context.Context, authority capability.AuthorityRef, ref runspec.NodeRef, held *AcceptedDocumentsIdentity) (NodeStartupSnapshot, error) {
+	return t.ReadNodeStartupWithSeal(ctx, authority, ref, held, false)
+}
+
+// ReadNodeStartupWithSeal returns the compact root only under the already-authorized omission.
+func (t *Tenant) ReadNodeStartupWithSeal(ctx context.Context, authority capability.AuthorityRef, ref runspec.NodeRef, held *AcceptedDocumentsIdentity, compact bool) (result NodeStartupSnapshot, err error) {
 	defer func() { err = snapshotReadError(ctx, err) }()
 	tx, err := t.s.beginSnapshotReadTx(ctx)
 	if err != nil {
@@ -148,6 +154,12 @@ func (t *Tenant) ReadNodeStartup(ctx context.Context, authority capability.Autho
 		return NodeStartupSnapshot{}, err
 	}
 	run.expansions = allExpansions
+	var compactRoot runspec.Hash
+	if compact && omitted != nil && tx.dialect == DialectPostgres {
+		if err := tx.QueryRowContext(ctx, `SELECT compact_exchange_root FROM runs WHERE team=? AND id=?`, t.team, ref.RunID).Scan(&compactRoot); err != nil {
+			return NodeStartupSnapshot{}, err
+		}
+	}
 
 	if err := tx.Commit(); err != nil { //nolint:contextcheck // Commit uses the context captured by beginTx.
 		return NodeStartupSnapshot{}, err
@@ -162,6 +174,7 @@ func (t *Tenant) ReadNodeStartup(ctx context.Context, authority capability.Autho
 		ArtifactSources: sources,
 		RecoverySource:  recovery,
 		Omitted:         omitted,
+		CompactRoot:     compactRoot,
 	}, nil
 }
 

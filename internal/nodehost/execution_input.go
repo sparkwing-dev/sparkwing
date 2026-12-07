@@ -34,6 +34,15 @@ func NewNodeInput(accepted AcceptedRun, row runstate.NodeRow, selected engine.Re
 	if row.SpecHash == "" {
 		return NodeInput{}, executorError(hosterr.SpecDrift, "execution requires the persisted job hash")
 	}
+	if accepted.JobSeal != nil {
+		if err := runspec.VerifyHostedJobSeal(accepted.RunID, string(row.Ref.NodeID), accepted.JobSeal.Root, spec, accepted.Plan, *accepted.JobSeal); err != nil {
+			return NodeInput{}, executorError(hosterr.PlanDrift, err.Error())
+		}
+		digest, err := runspec.CanonicalHash(accepted.Plan.Jobs[0])
+		if err != nil || string(digest) != row.SpecHash {
+			return NodeInput{}, executorError(hosterr.PlanDrift, "persisted job differs from its compact job seal")
+		}
+	}
 	if execution, ok := spec.Resolved.Settings.Jobs[string(row.Ref.NodeID)]; ok && !reflect.DeepEqual(execution, row.Execution) {
 		return NodeInput{}, executorError(hosterr.SpecDrift, "job settings differ from the accepted run")
 	}

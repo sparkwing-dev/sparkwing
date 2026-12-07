@@ -50,7 +50,7 @@ func (h BootstrapHost) Run(ctx context.Context, award CloudJobAward) (result err
 	if open == nil {
 		open = client.NewEngineClient
 	}
-	controller, err := open(client.EngineOptions{URL: h.ControllerURL, HTTP: h.HTTP, Bearer: func(ctx context.Context) (string, error) {
+	controller, err := open(client.EngineOptions{URL: h.ControllerURL, HTTP: h.HTTP, CompactExchange: true, Bearer: func(ctx context.Context) (string, error) {
 		if err := context.Cause(ctx); err != nil {
 			return "", err
 		}

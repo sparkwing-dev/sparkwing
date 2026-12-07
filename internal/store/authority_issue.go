@@ -87,7 +87,12 @@ func (s *Store) issueTx(ctx context.Context, tx *storeTx, request capability.Iss
 	}
 	var omission *NodeStartupOmission
 	if c.Unit == capability.UnitNode && c.Delivery == capability.DeliveryDirect && (c.Issuance == capability.Award || c.Issuance == capability.Exchange) {
-		omission, err = evaluateNodeStartupOmissionTx(ctx, tx, c)
+		if request.Exchange != nil && request.Exchange.CompactJob && tx.dialect == DialectPostgres && c.Billing != nil && c.Billing.ExecutorClass == TierCloud {
+			omission, err = compactStartupOmissionTx(ctx, tx, c)
+		}
+		if omission == nil && err == nil {
+			omission, err = evaluateNodeStartupOmissionTx(ctx, tx, c)
+		}
 		if err != nil {
 			return capability.Issued{}, err
 		}

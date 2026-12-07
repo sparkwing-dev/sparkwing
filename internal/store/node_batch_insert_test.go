@@ -113,7 +113,7 @@ func TestBatchedJobInsertionHoldsOneBatchOfEncodings(t *testing.T) {
 			trace.Take()
 			trace.SampleLiveHeap.Store(true)
 			trace.Enabled.Store(true)
-			err := insertNodesTx(t.Context(), tx, "a", request.RunID, rows)
+			err := insertNodesTx(t.Context(), tx, "a", request.RunID, rows, nil)
 			trace.Enabled.Store(false)
 			live := trace.Take().PeakLiveHeap
 			growth = live - min(base, live)

@@ -114,7 +114,7 @@ func (s *EngineController) SyncLauncher(ctx context.Context, authorized capabili
 
 // Exchange consumes the authenticated bootstrap once and returns its original unit policy.
 func (s *EngineController) Exchange(ctx context.Context, authorized capability.Authorized) (controllerwire.ExchangeResponse, error) {
-	return s.exchange(ctx, authorized)
+	return s.exchange(ctx, authorized, false)
 }
 
 // Cross-team claims and credential exchange resolve authority before tenant selection.

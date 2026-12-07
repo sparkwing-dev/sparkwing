@@ -40,7 +40,12 @@ func NativeHosting(cfg NativeHostingConfig) Hosting {
 		var private *client.LocalHostClient
 		if unit.Unit == capability.UnitNode {
 			private, err = client.NewNodeHostClient(options, unit.RunID, unit.JobID)
-			if err == nil && unit.Accepted != nil && unit.Accepted.AcceptedGeneration > 0 {
+			if err == nil && unit.Accepted != nil && unit.Accepted.JobSeal != nil {
+				err = private.SeedCompactAccepted(unit.Request, *unit.Accepted)
+				if err != nil {
+					err = errors.Join(err, private.Close())
+				}
+			} else if err == nil && unit.Accepted != nil && unit.Accepted.AcceptedGeneration > 0 {
 				private.SeedAccepted(unit.RunID, unit.Request, unit.Accepted.Spec, unit.Accepted.Plan, unit.Accepted.PlanHash, unit.Accepted.AcceptedGeneration)
 			}
 		} else {

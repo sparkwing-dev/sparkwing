@@ -31,7 +31,7 @@ func NativeInputs(ctx context.Context, state nodehost.NativeHostStore, unit cont
 	}
 	if snapshot.Run.Spec != nil {
 		persisted := unit
-		persisted.Accepted = &controllerwire.PlanAccepted{Spec: *snapshot.Run.Spec, Plan: snapshot.Run.Plan, PlanHash: runspec.Hash(snapshot.Run.PlanHash)}
+		persisted.Accepted = &controllerwire.PlanAccepted{Spec: *snapshot.Run.Spec, Plan: snapshot.Run.Plan, PlanHash: runspec.Hash(snapshot.Run.PlanHash), JobSeal: unit.Accepted.JobSeal}
 		accepted, err := nodehost.NewRunInput(persisted)
 		if err != nil {
 			return HostInputs{}, err

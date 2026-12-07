@@ -177,6 +177,7 @@ type AwardSpec struct {
 // The original unit kind and billing provenance survive, while the bootstrap is revoked atomically.
 type ExchangeSpec struct {
 	BootstrapPrefix string
+	CompactJob      bool
 }
 
 // ProvisionKind names origins that Store.Issue rechecks before issuing authority.

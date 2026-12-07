@@ -172,6 +172,8 @@ func retirementSourceStore(t *testing.T, target *storetest.Target, version int) 
 	t.Helper()
 	st := target.Open(t)
 	switch version {
+	case 54:
+		store.RewindToSchema54ForTest(t, st)
 	case 53:
 		store.RewindToSchema53ForTest(t, st)
 	case 52:
@@ -225,6 +227,16 @@ func TestSchemaUpgradeAddsRetirementMarksAndPinsFromEarlierSchemas(t *testing.T)
 				t.Fatalf("reopen upgraded store: %v", err)
 			}
 		})
+	}
+}
+
+func TestSchemaUpgradeAddsCompactExchangeFromSchema54(t *testing.T) {
+	target := storetest.New(t)
+	retirementSourceStore(t, target, 54)
+	upgraded := target.Open(t)
+	fresh := storetest.New(t).Open(t)
+	if got, want := schemaShape(t, upgraded), schemaShape(t, fresh); got != want {
+		t.Fatalf("schema 54 upgrade differs from a fresh store: %s", shapeDiff(got, want))
 	}
 }
 

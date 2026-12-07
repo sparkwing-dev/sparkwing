@@ -18,6 +18,7 @@ import (
 // Spec is the canonical runspec document stored by C1; hosts cannot reinterpret
 // flags, YAML, machine defaults or environment after accepting its hash.
 type AcceptedRun struct {
+	JobSeal  *runspec.JobSeal
 	RunID    string
 	Spec     json.RawMessage
 	SpecHash string

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/sparkwing-dev/sparkwing/internal/nodeproto"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
@@ -100,6 +101,7 @@ func (r *MaskRegistry) initializeAcceptedSnapshot(snapshot store.RunSnapshot, ac
 	if err != nil {
 		return err
 	}
+	persisted.JobSeal = accepted.JobSeal
 	persistedHash, err := runspec.CanonicalHash(persisted)
 	if err != nil {
 		return err
@@ -110,6 +112,9 @@ func (r *MaskRegistry) initializeAcceptedSnapshot(snapshot store.RunSnapshot, ac
 	}
 	if persistedHash != acceptedHash {
 		return errors.New("mask initialization differs from persisted acceptance")
+	}
+	if accepted.JobSeal != nil {
+		return r.initializeCompactNamespace(snapshot, accepted)
 	}
 	return r.initializeSnapshot(snapshot, persisted)
 }
@@ -129,4 +134,22 @@ func (r *MaskRegistry) initializeSnapshot(snapshot store.RunSnapshot, accepted A
 		}
 	}
 	return r.initialize(snapshot.Run.Spec.Request, &snapshot.Run.Spec.Resolved, &accepted.Plan, snapshot.Nodes, &snapshot.Run.Spec.Declarations)
+}
+
+func (r *MaskRegistry) initializeCompactNamespace(snapshot store.RunSnapshot, accepted AcceptedRun) error {
+	if len(snapshot.Expansions) != 0 || len(accepted.Plan.Jobs) != 1 {
+		return errors.New("compact award has an unexpected masking namespace")
+	}
+	if err := runspec.VerifyHostedJobSeal(accepted.RunID, accepted.Plan.Jobs[0].ID, accepted.JobSeal.Root, *snapshot.Run.Spec, accepted.Plan, *accepted.JobSeal); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, id := range accepted.JobSeal.Identifiers {
+		if err := nodeproto.ValidateIdentifierSecret(id, "accepted plan", r.replayMasks); err != nil {
+			return err
+		}
+		r.identifiers[id] = "accepted plan"
+	}
+	return nil
 }

@@ -202,7 +202,12 @@ func schema52NeutralForTest(t testing.TB) string {
 	if !strings.Contains(schemaNeutral, capabilitySubjectIndexDDL) {
 		t.Fatal("schema lacks the capability subject index")
 	}
-	neutral := strings.Replace(schemaNeutral, unfinishedJobIndexDDL, "", 1)
+	neutral := strings.NewReplacer(
+		"    compact_exchange_json BLOB,\n", "",
+		"    compact_exchange_root TEXT NOT NULL DEFAULT '',\n", "",
+		"    compact_exchange_seal BLOB,\n", "",
+	).Replace(schemaNeutral)
+	neutral = strings.Replace(neutral, unfinishedJobIndexDDL, "", 1)
 	neutral = strings.Replace(neutral, awardScheduleIndexDDL, "", 1)
 	neutral = strings.Replace(neutral, capabilitySubjectIndexDDL, "", 1)
 	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(neutral))); got != schema52Digest {
@@ -397,8 +402,23 @@ func SeedInvitationEmailsForTest(t testing.TB, st *Store, accountID string, n in
 	}
 }
 
+// RewindToSchema54ForTest reconstructs the pre-exchange store shape.
+func RewindToSchema54ForTest(t testing.TB, st *Store) {
+	t.Helper()
+	for _, statement := range []string{
+		`ALTER TABLE runs DROP COLUMN compact_exchange_json`,
+		`ALTER TABLE runs DROP COLUMN compact_exchange_root`,
+		`ALTER TABLE nodes DROP COLUMN compact_exchange_seal`,
+	} {
+		if _, err := st.DB().ExecContext(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func RewindToSchema53ForTest(t testing.TB, st *Store) {
 	t.Helper()
+	RewindToSchema54ForTest(t, st)
 	if _, err := st.DB().ExecContext(t.Context(), `DROP INDEX idx_nodes_run_unfinished`); err != nil {
 		t.Fatal(err)
 	}
@@ -853,7 +873,7 @@ func RunKeepReasonsForTest(t testing.TB, s *Store, team Team, id string) []strin
 
 // SchemaDigestForTest returns the baseline digest of a shipped schema version this binary upgrades from.
 func SchemaDigestForTest(version int) string {
-	return map[int]string{46: schema46Digest, 47: schema47Digest, 48: schema48Digest, 49: schema49Digest, 50: schema50Digest, 51: schema51Digest, 52: schema52Digest, 53: schema53Digest}[version]
+	return map[int]string{46: schema46Digest, 47: schema47Digest, 48: schema48Digest, 49: schema49Digest, 50: schema50Digest, 51: schema51Digest, 52: schema52Digest, 53: schema53Digest, 54: schema54Digest}[version]
 }
 
 // RewindEventCountersForTest returns a store to schema 50: without retirement and the narrow counter table.

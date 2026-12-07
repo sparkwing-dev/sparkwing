@@ -147,6 +147,7 @@ func (h *ClaimedNodeHost) sourceSpec(ctx context.Context, input NodeInput) (sour
 	if err != nil {
 		return source.Spec{}, store.RunSnapshot{}, err
 	}
+	accepted.JobSeal = input.Accepted.JobSeal
 	if !reflect.DeepEqual(accepted, input.Accepted) {
 		return source.Spec{}, store.RunSnapshot{}, executorError(hosterr.SpecDrift, "job award differs from persisted acceptance")
 	}

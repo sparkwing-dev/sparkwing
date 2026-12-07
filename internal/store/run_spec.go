@@ -471,8 +471,17 @@ func writeAcceptedPlanTx(ctx context.Context, tx *storeTx, team Team, id string,
 	if err != nil {
 		return err
 	}
+	var compact []byte
+	var compactRoot runspec.Hash
+	var jobSeals [][]byte
+	if tx.dialect == DialectPostgres && claimProjection.AwardCanSkipIdleGraph && spec.Request.Request.Dispatch == runspec.DispatchController {
+		compact, compactRoot, jobSeals, err = prepareCompactExchange(team, id, spec, plan, raw, storedPlan)
+		if err != nil {
+			return err
+		}
+	}
 	tx.noteRunChange(team, id)
-	write, err := tx.execContext(ctx, `UPDATE runs SET spec_json=?,claim_spec_json=?,spec_hash=?,sealed_at=?,plan_json=?,plan_hash=?,plan_accepted_generation=?,claim_wait_ns=?,admission=? WHERE team=? AND id=? AND sealed_at IS NULL`, raw, projection, spec.Hash, spec.SealedAt.UnixNano(), storedPlan, spec.PlanHash, generation, int64(spec.Resolved.Settings.Options.ClaimWait.Value), spec.Resolved.Settings.Options.AdmissionClass.Value, team, id)
+	write, err := tx.execContext(ctx, `UPDATE runs SET spec_json=?,claim_spec_json=?,compact_exchange_json=?,compact_exchange_root=?,spec_hash=?,sealed_at=?,plan_json=?,plan_hash=?,plan_accepted_generation=?,claim_wait_ns=?,admission=? WHERE team=? AND id=? AND sealed_at IS NULL`, raw, projection, compact, compactRoot, spec.Hash, spec.SealedAt.UnixNano(), storedPlan, spec.PlanHash, generation, int64(spec.Resolved.Settings.Options.ClaimWait.Value), spec.Resolved.Settings.Options.AdmissionClass.Value, team, id)
 	if err != nil {
 		return err
 	}
@@ -528,7 +537,7 @@ func writeAcceptedPlanTx(ctx context.Context, tx *storeTx, team Team, id string,
 		}
 		rows = append(rows, runstate.NodeRow{Ref: runspec.NodeRef{RunID: runspec.RunID(id), NodeID: runspec.NodeID(job.ID)}, Status: runstate.StatusPending, Spec: raw, SpecHash: string(hash), Execution: execution, Expansion: expansion})
 	}
-	if err := insertNodesTx(ctx, tx, team, id, rows); err != nil {
+	if err := insertNodesTx(ctx, tx, team, id, rows, jobSeals); err != nil {
 		return err
 	}
 	snapshot, err := readSnapshotTx(ctx, tx, team, id)

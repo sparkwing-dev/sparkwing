@@ -154,7 +154,7 @@ func (s *EngineController) claim(ctx context.Context, authorized capability.Auth
 	if err != nil {
 		return controllerwire.ClaimResponse{}, err
 	}
-	unit, err := s.claimedUnitWithSource(ctx, claim, body.CompactSource && capability.CloudLauncher(c))
+	unit, err := s.claimedUnitProjected(ctx, claim, body.CompactSource && capability.CloudLauncher(c), false)
 	if err != nil {
 		return controllerwire.ClaimResponse{}, err
 	}
@@ -238,10 +238,10 @@ func engineClaimTarget(body controllerwire.ClaimRequest) (*store.UnitRef, error)
 }
 
 func (s *EngineController) claimedUnit(ctx context.Context, claim store.UnitClaim) (controllerwire.ClaimedUnit, error) {
-	return s.claimedUnitWithSource(ctx, claim, false)
+	return s.claimedUnitProjected(ctx, claim, false, false)
 }
 
-func (s *EngineController) claimedUnitWithSource(ctx context.Context, claim store.UnitClaim, compact bool) (controllerwire.ClaimedUnit, error) {
+func (s *EngineController) claimedUnitProjected(ctx context.Context, claim store.UnitClaim, compact, compactExchange bool) (controllerwire.ClaimedUnit, error) {
 	principal, err := s.authority.ResolveAuthority(ctx, capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: claim.Award.CapabilityPrefix})
 	if err != nil {
 		return controllerwire.ClaimedUnit{}, err
@@ -252,17 +252,26 @@ func (s *EngineController) claimedUnitWithSource(ctx context.Context, claim stor
 	}
 	var run store.ClaimRunDocuments
 	var bootstrapSource *source.Spec
-	if compact && claim.Kind == capability.UnitNode && principal.Capability.Delivery == capability.DeliveryBootstrap {
-		var projected *runspec.Spec
-		run, projected, err = tenant.ReadBootstrapClaimSpec(ctx, claim.RunID)
-		if err == nil && projected != nil {
-			projectedSource, sourceErr := source.ForExecution(*projected)
-			bootstrapSource, err = &projectedSource, sourceErr
+	var jobSeal *runspec.JobSeal
+	if compactExchange && claim.Kind == capability.UnitNode && principal.Capability.Delivery == capability.DeliveryDirect && principal.Capability.Billing != nil && principal.Capability.Billing.ExecutorClass == store.TierCloud {
+		run, jobSeal, err = tenant.ReadCompactExchangeDocuments(ctx, runspec.NodeRef{RunID: runspec.RunID(claim.RunID), NodeID: runspec.NodeID(claim.NodeID)}, claim.Award.CapabilityPrefix)
+	}
+	if err != nil {
+		return controllerwire.ClaimedUnit{}, err
+	}
+	if jobSeal == nil {
+		if compact && claim.Kind == capability.UnitNode && principal.Capability.Delivery == capability.DeliveryBootstrap {
+			var projected *runspec.Spec
+			run, projected, err = tenant.ReadBootstrapClaimSpec(ctx, claim.RunID)
+			if err == nil && projected != nil {
+				projectedSource, sourceErr := source.ForExecution(*projected)
+				bootstrapSource, err = &projectedSource, sourceErr
+			}
+		} else if claim.Kind == capability.UnitNode && principal.Capability.Delivery == capability.DeliveryDirect {
+			run, err = tenant.ReadClaimRunDocumentsForAward(ctx, claim.RunID, claim.Award.CapabilityPrefix)
+		} else {
+			run, err = tenant.ReadClaimRunDocuments(ctx, claim.RunID)
 		}
-	} else if claim.Kind == capability.UnitNode && principal.Capability.Delivery == capability.DeliveryDirect {
-		run, err = tenant.ReadClaimRunDocumentsForAward(ctx, claim.RunID, claim.Award.CapabilityPrefix)
-	} else {
-		run, err = tenant.ReadClaimRunDocuments(ctx, claim.RunID)
 	}
 	if err != nil {
 		return controllerwire.ClaimedUnit{}, err
@@ -275,6 +284,9 @@ func (s *EngineController) claimedUnitWithSource(ctx context.Context, claim stor
 		}
 	}
 	unit := engineReconciledClaim(principal.Capability, runstate.ReconciledNode{Node: node, Claim: &claim.Award, Bearer: claim.Bearer}, run)
+	if jobSeal != nil {
+		unit.Accepted.JobSeal = jobSeal
+	}
 	if bootstrapSource != nil {
 		projected := controllerwire.BootstrapSource(*bootstrapSource)
 		unit.BootstrapSource, unit.Engine = &projected, projected.Engine
@@ -320,7 +332,7 @@ func (s *EngineController) claimedUnitWithSource(ctx context.Context, claim stor
 	return *unit, nil
 }
 
-func (s *EngineController) exchange(ctx context.Context, authorized capability.Authorized) (controllerwire.ExchangeResponse, error) {
+func (s *EngineController) exchange(ctx context.Context, authorized capability.Authorized, compact bool) (controllerwire.ExchangeResponse, error) {
 	if s.authority == nil {
 		return controllerwire.ExchangeResponse{}, routepolicy.MissingEndpointPolicy()
 	}
@@ -328,7 +340,7 @@ func (s *EngineController) exchange(ctx context.Context, authorized capability.A
 	if ref.Kind != capability.AuthorityCapability || ref.ID == "" || ref.ID != authorized.Principal.Capability.Prefix {
 		return controllerwire.ExchangeResponse{}, invalidEngineBody("exchange requires bootstrap authority")
 	}
-	issued, err := s.authority.ExchangeCapability(ctx, capability.ExchangeSpec{BootstrapPrefix: ref.ID})
+	issued, err := s.authority.ExchangeCapability(ctx, capability.ExchangeSpec{BootstrapPrefix: ref.ID, CompactJob: compact})
 	if err != nil {
 		return controllerwire.ExchangeResponse{}, err
 	}
@@ -346,7 +358,7 @@ func (s *EngineController) exchange(ctx context.Context, authorized capability.A
 		claim.Award.Generation = runspec.ClaimGeneration(snapshot.Binding.Expansion.Lease.Generation)
 		claim.Award.LeaseExpiresAt = snapshot.Binding.Expansion.ExpiresAt
 	}
-	unit, err := s.claimedUnit(ctx, claim)
+	unit, err := s.claimedUnitProjected(ctx, claim, false, compact)
 	if err != nil {
 		return controllerwire.ExchangeResponse{}, err
 	}
