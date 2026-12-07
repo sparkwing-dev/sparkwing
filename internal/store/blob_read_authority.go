@@ -86,9 +86,33 @@ func requireBlobMemoTx(ctx context.Context, tx *storeTx, a blobActor) error {
 	return nil
 }
 
+const blobReadCandidatesSQL = `WITH input(team,digest,member_digest) AS (
+    VALUES (CAST(? AS TEXT),CAST(? AS TEXT),CAST(? AS TEXT))
+), manifests AS (
+    SELECT m.team,m.manifest_digest FROM input i
+    JOIN blob_members m ON m.team=i.team AND m.member_digest=i.member_digest
+), candidates AS (
+    SELECT b.team,b.kind,b.scope,b.name FROM input i
+    JOIN blob_records b ON b.team=i.team AND b.digest=i.digest
+    UNION
+    SELECT b.team,b.kind,b.scope,b.name FROM input i
+    JOIN blob_records b ON b.team=i.team AND b.manifest_digest=i.digest
+    UNION
+    SELECT b.team,b.kind,b.scope,b.name FROM manifests m
+    JOIN blob_records b ON b.team=m.team AND b.manifest_digest=m.manifest_digest
+    UNION
+    SELECT b.team,b.kind,b.scope,b.name FROM manifests m
+    JOIN blob_records b ON b.team=m.team AND b.digest=m.manifest_digest AND b.kind='manifest'
+)
+SELECT ` + blobReadCandidateColumns + ` FROM candidates c
+JOIN blob_records b ON (b.team,b.kind,b.scope,b.name)=(c.team,c.kind,c.scope,c.name)
+WHERE b.repo_key=? AND (b.expires_at IS NULL OR b.expires_at>? OR EXISTS(
+    SELECT 1 FROM pipeline_success_pins p WHERE p.team=b.team AND p.run_id=b.run_id
+))`
+
 func blobReadSetTx(ctx context.Context, tx *storeTx, a blobActor, digest blob.Digest) (blob.ReadSet, error) {
 	set := blob.ReadSet{Reader: a.authority.Attempt.Value}
-	rows, err := tx.queryContext(ctx, `SELECT `+blobReadCandidateColumns+` FROM blob_records b WHERE b.team=? AND b.repo_key=? AND (b.expires_at IS NULL OR b.expires_at>? OR EXISTS(SELECT 1 FROM pipeline_success_pins p WHERE p.team=b.team AND p.run_id=b.run_id)) AND (b.digest=? OR b.manifest_digest=? OR EXISTS(SELECT 1 FROM blob_members m WHERE m.team=b.team AND m.member_digest=? AND (m.manifest_digest=b.manifest_digest OR (b.kind='manifest' AND m.manifest_digest=b.digest))))`, a.capability.Team, a.authority.Repo, tx.now(ctx).UnixNano(), digest, digest, digest)
+	rows, err := tx.queryContext(ctx, blobReadCandidatesSQL, a.capability.Team, digest, digest, a.authority.Repo, tx.now(ctx).UnixNano())
 	if err != nil {
 		return set, err
 	}
