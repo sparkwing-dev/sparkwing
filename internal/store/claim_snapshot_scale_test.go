@@ -1,6 +1,10 @@
 package store_test
 
 import (
+	"errors"
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 	"reflect"
 	"strings"
 	"testing"
@@ -60,4 +64,32 @@ func TestPostgresCloudClaimInputsUseOneSnapshot(t *testing.T) {
 		t.Fatalf("shared read used %d snapshots and %d statements, want one snapshot and fewer than %d statements", snapshots, got.Statements, old.Statements)
 	}
 	t.Logf("shared read used %d statements, separate reads used %d", got.Statements, old.Statements)
+	t.Run("non-cloud authority", func(t *testing.T) {
+		if _, _, shared, err := op.ReadCloudClaimInputs(t.Context(), operatorRef); err != nil || shared {
+			t.Fatalf("operator preflight supported=%v, err=%v", shared, err)
+		}
+	})
+	t.Run("revoked launcher", func(t *testing.T) {
+		actor := runstate.Actor{Kind: runstate.ActorOperator, Authority: operatorRef}
+		if err := op.RevokeAuthority(t.Context(), actor, ref); err != nil {
+			t.Fatal(err)
+		}
+		_, _, shared, err := op.ReadCloudClaimInputs(t.Context(), ref)
+		var failure *apierr.Error
+		if shared || !errors.As(err, &failure) || failure.Code != hosterr.Unauthenticated {
+			t.Fatalf("revoked launcher preflight supported=%v, err=%v", shared, err)
+		}
+	})
+}
+
+func TestSQLiteCloudClaimInputsUseLegacyReads(t *testing.T) {
+	trace := &store.StatementTrace{}
+	s := tracedPlanStore(t, "sqlite", trace)
+	trace.Enabled.Store(true)
+	if _, _, shared, err := s.AsOperator().ReadCloudClaimInputs(t.Context(), capability.AuthorityRef{}); err != nil || shared {
+		t.Fatalf("SQLite preflight supported=%v, err=%v", shared, err)
+	}
+	if got := trace.Take().Statements; got != 0 {
+		t.Fatalf("SQLite issued %d statements before legacy preflight", got)
+	}
 }

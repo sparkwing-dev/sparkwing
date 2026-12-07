@@ -22,6 +22,8 @@ func OpenControllerPostgres(ctx context.Context, dsn string, failStop func(error
 	return openControllerPostgresConfig(ctx, cfg, failStop, opts...)
 }
 
+const controllerLeaderLockProbeSQL = `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND classid = $1::oid AND objid = $2::oid AND objsubid = 1 AND granted)`
+
 func openControllerPostgresConfig(ctx context.Context, cfg *pgx.ConnConfig, failStop func(error), opts ...Option) (*Store, error) {
 	conn, err := pgx.ConnectConfig(ctx, cfg)
 	if err != nil {
@@ -81,7 +83,7 @@ RETURNING convert_from(value,'UTF8')::bigint`).Scan(&st.controllerEpoch)
 			case <-tick.C:
 				pingCtx, stop := context.WithTimeout(watchCtx, 5*time.Second)
 				var held bool
-				err := conn.QueryRow(pingCtx, `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND classid = $1::oid AND objid = $2::oid AND objsubid = 1 AND granted)`, uint32(uint64(key)>>32), uint32(key)).Scan(&held)
+				err := conn.QueryRow(pingCtx, controllerLeaderLockProbeSQL, uint32(uint64(key)>>32), uint32(key)).Scan(&held)
 				stop()
 				if watchCtx.Err() != nil {
 					return

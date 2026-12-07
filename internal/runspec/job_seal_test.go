@@ -79,6 +79,9 @@ func TestHostedJobSealRejectsChangedContent(t *testing.T) {
 			plan.Jobs[0], *proof = jobs[1], proofs[1]
 		}},
 		{"different run", func(run *string, _ *Spec, _ *nodewire.PlanDoc, _ *JobSeal) { *run = "run-2" }},
+		{"different digest", func(_ *string, _ *Spec, _ *nodewire.PlanDoc, proof *JobSeal) {
+			proof.Digest = proofs[1].Digest
+		}},
 		{"missing digest", func(_ *string, _ *Spec, _ *nodewire.PlanDoc, proof *JobSeal) { proof.Digest = "" }},
 		{"missing identifier", func(_ *string, _ *Spec, _ *nodewire.PlanDoc, proof *JobSeal) {
 			proof.Identifiers = proof.Identifiers[1:]

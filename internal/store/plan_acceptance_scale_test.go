@@ -194,25 +194,14 @@ func TestPostgresJobLifecycleClockRoundTrips(t *testing.T) {
 func TestPostgresJobLifecycleReusesLockedAuthority(t *testing.T) {
 	storetest.PostgresURL(t)
 	trace := &store.StatementTrace{}
-	want := map[string]struct{ authority, clocks int64 }{
-		"claim": {11, 42}, "exchange": {11, 3}, "capacity": {6, 14}, "start": {4, 25}, "renewal": {7, 14}, "completion": {4, 36},
+	want := map[string]struct{ authority, clocks, statements int64 }{
+		"claim": {11, 42, 185}, "exchange": {11, 3, 31}, "capacity": {6, 13, 64}, "start": {4, 25, 95},
+		"renewal": {7, 14, 76}, "completion": {4, 36, 164},
 	}
 	traceJobLifecycle(t, trace, 1, 2, func(request string, _ *store.Store) {
 		got := trace.Take()
-		if request == "capacity" && got.Statements > 68 {
-			t.Errorf("capacity used %d statements, want at most 68", got.Statements)
-		}
-		if request == "renewal" && got.Statements > 77 {
-			t.Errorf("renewal used %d statements, want at most 77", got.Statements)
-		}
-		if request == "exchange" && got.Statements > 33 {
-			t.Errorf("exchange used %d statements, want at most 33", got.Statements)
-		}
-		if request == "start" && got.Statements > 99 {
-			t.Errorf("start used %d statements, want at most 99", got.Statements)
-		}
-		if request == "claim" && got.Statements > 192 {
-			t.Errorf("claim used %d statements, want at most 192", got.Statements)
+		if limit := want[request].statements; got.Statements > limit {
+			t.Errorf("%s used %d statements, want at most %d", request, got.Statements, limit)
 		}
 		if request == "renewal" && got.LedgerLocks != 1 {
 			t.Errorf("heartbeat acquired the ledger lock %d times, want one", got.LedgerLocks)
