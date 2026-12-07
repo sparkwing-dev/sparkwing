@@ -140,7 +140,7 @@ var schemaUpgrades = []schemaUpgrade{
 }
 
 // perf: local peer authentication reads roots in creation order. The partial index excludes per-job awards.
-// safety: on PostgreSQL the build blocks writes to capabilities until the upgrade commits, before the controller serves.
+// safety: on PostgreSQL index creation blocks capability writes until the upgrade commits.
 var schema53CapabilitySubjectStatements = []string{
 	`CREATE INDEX idx_capabilities_subject_root ON capabilities(team,subject_kind,subject_id,created_at,prefix) WHERE parent_id IS NULL`,
 }
