@@ -28,3 +28,27 @@ func TestRunQueryFiltersReachController(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRunPageValidatesTheReturnedView(t *testing.T) {
+	for _, tc := range []struct {
+		name, fields string
+		valid        bool
+	}{
+		{"previous controller", "", true},
+		{"summary", `,"view":"summary"`, true},
+		{"unknown", `,"view":"other"`, false},
+		{"duplicate", `,"view":"summary","view":"summary"`, false},
+		{"noncanonical", `,"View":"summary"`, false},
+		{"null", `,"view":null`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := testEngine(t, func(*http.Request) (*http.Response, error) {
+				return engineResponse(200, `{"runs":[],"next_cursor":"","truncated":false`+tc.fields+`}`), nil
+			})
+			_, err := c.ListRuns(t.Context(), controllerwire.RunQuery{Limit: 1, View: controllerwire.RunViewSummary})
+			if (err == nil) != tc.valid {
+				t.Fatalf("valid %v, error %v", tc.valid, err)
+			}
+		})
+	}
+}

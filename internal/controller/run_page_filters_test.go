@@ -147,6 +147,11 @@ func TestRunListServesSummariesOnlyWhenItsFiltersReadNoFailures(t *testing.T) {
 	}
 	run.Request.RunID = "original"
 	run.Request.Request.Agent = "build-bot"
+	run.Request.Request.Actor = runspec.Actor{Kind: "user", ID: "maintainer", Display: "Maintainer"}
+	run.Request.Request.PullRequest = runspec.Optional[runspec.PullRequest]{Set: true, Value: runspec.PullRequest{Number: 42}}
+	run.Request.Request.Git.DefaultBranch = runspec.Optional[string]{Set: true, Value: "main"}
+	run.Request.Request.Git.RepositoryName = runspec.Optional[string]{Set: true, Value: "org/build"}
+	run.Request.Request.Git.App = runspec.Optional[runspec.AppFacts]{Set: true, Value: runspec.AppFacts{InstallationID: 42}}
 	run.Request.Request.RequestedArgs = map[string]string{"platform": "arm64"}
 	request, err := json.Marshal(run.Request)
 	if err != nil {
@@ -158,7 +163,7 @@ func TestRunListServesSummariesOnlyWhenItsFiltersReadNoFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	engineSQL(t, server.Store, `UPDATE runs SET request_json=?,lineage_json=?,retry_of='original' WHERE team='a' AND id='run'`, request, encoded)
-	options, _, _ := memberObservationOptions(t, server.Store, nil)
+	options, _, api := memberObservationOptions(t, server.Store, nil)
 	reader, err := client.NewRunReader(options)
 	if err != nil {
 		t.Fatal(err)
@@ -173,10 +178,33 @@ func TestRunListServesSummariesOnlyWhenItsFiltersReadNoFailures(t *testing.T) {
 	}
 	got, want := summary.Runs[0], full.Runs[0]
 	if got.ID != want.ID || got.Number != want.Number || got.Status != want.Status || !reflect.DeepEqual(got.StartedAt, want.StartedAt) ||
-		!reflect.DeepEqual(got.FinishedAt, want.FinishedAt) || got.Inputs.Pipeline != want.Inputs.Pipeline || !reflect.DeepEqual(got.Inputs.Git, want.Inputs.Git) ||
+		!reflect.DeepEqual(got.FinishedAt, want.FinishedAt) || got.Inputs.Pipeline != want.Inputs.Pipeline || got.Inputs.Git.ForList() != want.Inputs.Git.ForList() ||
 		got.Inputs.Agent != want.Inputs.Agent || !reflect.DeepEqual(got.Inputs.Lineage, want.Inputs.Lineage) {
 		t.Fatalf("summary detail %+v differs from the full detail %+v in a listed field", got, want)
 	}
+	if !want.Inputs.ProofEligible || !want.Inputs.PullRequest.Set || want.Inputs.Actor.ID == "" || !want.Inputs.Git.DefaultBranch.Set || !want.Inputs.Git.App.Set {
+		t.Fatal("full run is missing the execution facts used to check the summary")
+	}
+	token, err := options.Bearer(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := func(query string) map[string]any {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/runs?limit=1"+query, nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set("Accept", "application/json")
+		w := httptest.NewRecorder()
+		api.Handler().ServeHTTP(w, r)
+		var page struct {
+			Runs []map[string]any `json:"runs"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || w.Code != http.StatusOK || len(page.Runs) != 1 {
+			t.Fatalf("run list returned HTTP %d with %d rows: %v", w.Code, len(page.Runs), err)
+		}
+		return page.Runs[0]
+	}
+	assertRunSummarySubset(t, row("&view=summary"), row(""))
 	if got.Inputs.Agent != "build-bot" || got.Inputs.Lineage != lineage {
 		t.Fatalf("summary lost retry metadata: %+v", got.Inputs)
 	}
@@ -184,9 +212,24 @@ func TestRunListServesSummariesOnlyWhenItsFiltersReadNoFailures(t *testing.T) {
 		t.Fatal("summary must exclude arguments and execution details")
 	}
 	for _, query := range []controllerwire.RunQuery{{Limit: 5, View: controllerwire.RunViewSummary, Error: "x"}, {Limit: 5, View: controllerwire.RunViewSummary, Search: "ci"}} {
-		page, err := reader.ListRuns(t.Context(), query)
-		if err != nil || page.View != "" {
-			t.Fatalf("%+v: page view %q %v, want full details for a filter that reads failures", query, page.View, err)
+		if _, err := reader.ListRuns(t.Context(), query); err == nil {
+			t.Fatalf("summary accepted a filter on execution details: %+v", query)
+		}
+	}
+}
+
+func assertRunSummarySubset(t *testing.T, summary, full map[string]any) {
+	t.Helper()
+	for key, value := range summary {
+		want, present := full[key]
+		if object, ok := value.(map[string]any); ok {
+			other, ok := want.(map[string]any)
+			if !ok {
+				t.Fatalf("summary object %q missing from full row", key)
+			}
+			assertRunSummarySubset(t, object, other)
+		} else if !present || !reflect.DeepEqual(value, want) {
+			t.Errorf("summary field %q = %v, full row = %v", key, value, want)
 		}
 	}
 }
@@ -230,6 +273,8 @@ func TestRunListViewMustNameOneSupportedProjection(t *testing.T) {
 		{"view=details", http.StatusBadRequest},
 		{"view=", http.StatusBadRequest},
 		{"view=summary&view=summary", http.StatusBadRequest},
+		{"view=summary&error=failure", http.StatusBadRequest},
+		{"view=summary&search=build", http.StatusBadRequest},
 	} {
 		r := httptest.NewRequest(http.MethodGet, "/api/v1/runs?limit=1&"+test.query, nil)
 		r.Header.Set("Authorization", "Bearer "+token)
@@ -239,9 +284,34 @@ func TestRunListViewMustNameOneSupportedProjection(t *testing.T) {
 			t.Errorf("%s: got %d, want %d", test.query, w.Code, test.status)
 		}
 		if test.status == http.StatusOK {
-			var page controllerwire.RunPage
-			if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || page.View != controllerwire.RunViewSummary {
-				t.Errorf("summary without Accept header: view %q, %v", page.View, err)
+			var page struct {
+				View string                       `json:"view"`
+				Runs []map[string]json.RawMessage `json:"runs"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || page.View != controllerwire.RunViewSummary || len(page.Runs) != 1 {
+				t.Fatalf("summary response: view %q, rows %d, error %v", page.View, len(page.Runs), err)
+			}
+			row := page.Runs[0]
+			var inputs, git map[string]json.RawMessage
+			if err := json.Unmarshal(row["inputs"], &inputs); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(inputs["git"], &git); err != nil {
+				t.Fatal(err)
+			}
+			for _, object := range []struct {
+				fields  map[string]json.RawMessage
+				allowed []string
+			}{
+				{row, []string{"id", "number", "team", "status", "state_seq", "started_at", "finished_at", "cancel_requested_at", "inputs"}},
+				{inputs, []string{"pipeline", "agent", "git", "lineage"}},
+				{git, []string{"repository", "ref", "sha"}},
+			} {
+				for key := range object.fields {
+					if !slices.Contains(object.allowed, key) {
+						t.Errorf("summary includes unselected field %q", key)
+					}
+				}
 			}
 		}
 	}
@@ -282,9 +352,12 @@ func TestRunPageCursorIgnoresAnotherTeamsMatchingRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, query := range []controllerwire.RunQuery{{Limit: 1, Pipeline: "ci"}, {Limit: 1, Status: "running"}, {Limit: 1}} {
-		page, err := reader.ListRuns(t.Context(), query)
-		if err != nil || len(page.Runs) != 1 || page.Runs[0].ID != "run" || page.Truncated || page.NextCursor != "" {
-			t.Fatalf("%+v: %+v %v", query, page, err)
+		for _, view := range []string{"", controllerwire.RunViewSummary} {
+			query.View = view
+			page, err := reader.ListRuns(t.Context(), query)
+			if err != nil || len(page.Runs) != 1 || page.Runs[0].ID != "run" || page.Truncated || page.NextCursor != "" {
+				t.Fatalf("%+v: %+v %v", query, page, err)
+			}
 		}
 	}
 }

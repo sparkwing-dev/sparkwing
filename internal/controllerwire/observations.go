@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
@@ -39,7 +40,34 @@ type RunPage struct {
 	NextCursor string      `json:"next_cursor"`
 	Truncated  bool        `json:"truncated"`
 	// View is RunViewSummary when every detail on the page is a summary, and empty for full details.
-	View string `json:"view,omitempty"`
+	View string `json:"-"`
+}
+
+// RunSummaryPage carries only the fields selected by the summary view.
+type RunSummaryPage struct {
+	Runs       []RunSummary `json:"runs"`
+	NextCursor string       `json:"next_cursor"`
+	Truncated  bool         `json:"truncated"`
+	View       string       `json:"view"`
+}
+
+type RunSummary struct {
+	ID                string           `json:"id"`
+	Number            int64            `json:"number"`
+	Team              string           `json:"team"`
+	Status            string           `json:"status"`
+	StateSeq          int64            `json:"state_seq"`
+	StartedAt         *time.Time       `json:"started_at,omitempty"`
+	FinishedAt        *time.Time       `json:"finished_at,omitempty"`
+	CancelRequestedAt *time.Time       `json:"cancel_requested_at,omitempty"`
+	Inputs            RunSummaryInputs `json:"inputs"`
+}
+
+type RunSummaryInputs struct {
+	Pipeline string          `json:"pipeline"`
+	Agent    string          `json:"agent,omitempty"`
+	Git      runspec.ListGit `json:"git"`
+	Lineage  runspec.Lineage `json:"lineage"`
 }
 
 // StepDetail contains display state only. Step inputs and execution credentials

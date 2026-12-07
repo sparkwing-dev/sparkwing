@@ -19,14 +19,20 @@ func TestSQLiteRunSummaryPlanReadsOnlyCoveringIndexes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
-	for _, q := range []RunPageQuery{{}, {Statuses: []string{"running"}, Pipelines: []string{"build"}}, {Repos: []string{"org/repo"}, RootOnly: true}} {
+	for _, q := range []RunPageQuery{{}, {Statuses: []string{"running"}, Pipelines: []string{"build"}}, {Branches: []string{"missing"}}, {Repos: []string{"org/repo"}, RootOnly: true}} {
 		where, values := runPageWhere(DialectSQLite, q)
-		args := append([]any{"acme", 0, 1000}, append(values, 20)...)
+		args := append([]any{"acme", "acme", 0, 1000}, append(values, 20)...)
 		plan := explainLines(t, conn, "EXPLAIN QUERY PLAN "+runSummaryPageSQL(DialectSQLite, q, where), args...)
 		for _, index := range []string{"idx_runs_list_inputs", "idx_runs_list_filter", "idx_runs_owner_snapshot_version"} {
 			if !strings.Contains(plan, "USING COVERING INDEX "+index+" ") {
 				t.Fatalf("run list needs a table row for %s:\n%s", index, plan)
 			}
+		}
+		if len(q.Pipelines) == 1 && !strings.Contains(plan, "idx_runs_list_pipeline_number (team=? AND pipeline=? AND number>? AND number<?)") {
+			t.Fatalf("pipeline listing scans unrelated runs:\n%s", plan)
+		}
+		if len(q.Branches) == 1 && !strings.Contains(plan, "idx_runs_list_branch_number (team=? AND git_branch=? AND number>? AND number<?)") {
+			t.Fatalf("branch listing scans unrelated runs:\n%s", plan)
 		}
 		if strings.Contains(plan, "TEMP B-TREE") {
 			t.Fatalf("run list sorts the range before returning a page:\n%s", plan)

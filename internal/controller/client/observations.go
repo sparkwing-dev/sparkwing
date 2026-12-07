@@ -2,7 +2,10 @@ package client
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/url"
+	"reflect"
 	"strconv"
 	"time"
 
@@ -12,13 +15,40 @@ import (
 
 var _ controllerwire.RunReader = (*engineClient)(nil)
 
+// safety: older controllers answer summary requests with full details, which require different fields.
+type negotiatedRunPage controllerwire.RunPage
+
+func runPageResponseType(body []byte) (reflect.Type, error) {
+	var page struct {
+		View json.RawMessage `json:"view"`
+	}
+	if err := json.Unmarshal(body, &page); err != nil {
+		return nil, err
+	}
+	if page.View == nil {
+		return reflect.TypeFor[controllerwire.RunPage](), nil
+	}
+	var view string
+	if err := json.Unmarshal(page.View, &view); err != nil {
+		return nil, err
+	}
+	if view != controllerwire.RunViewSummary {
+		return nil, fmt.Errorf("unknown run page view %q", view)
+	}
+	return reflect.TypeFor[controllerwire.RunSummaryPage](), nil
+}
+
 func (c *engineClient) ListRuns(ctx context.Context, query controllerwire.RunQuery) (controllerwire.RunPage, error) {
 	var result controllerwire.RunPage
 	params, err := runQueryParams(query)
 	if err != nil {
 		return result, err
 	}
-	err = c.request(ctx, "GET", "/api/v1/runs", "/api/v1/runs?"+params.Encode(), "", nil, &result)
+	var response any = &result
+	if query.View == controllerwire.RunViewSummary && !query.MatchesFailureText() {
+		response = (*negotiatedRunPage)(&result)
+	}
+	err = c.request(ctx, "GET", "/api/v1/runs", "/api/v1/runs?"+params.Encode(), "", nil, response)
 	if err == nil && (result.Truncated && (result.NextCursor == "" || result.NextCursor == query.Cursor) || !result.Truncated && result.NextCursor != "") {
 		err = &apierr.Error{Code: apierr.ProtocolError, Message: "controller returned inconsistent run pagination"}
 	}

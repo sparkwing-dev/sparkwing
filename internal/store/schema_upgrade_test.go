@@ -993,6 +993,12 @@ func TestSchema54BackfillsOnlyListInputs(t *testing.T) {
 	if err := teststore.SeedRun(st, t.Context(), store.DefaultTeam, run); err != nil {
 		t.Fatal(err)
 	}
+	for i := range 130 {
+		run.ID = fmt.Sprintf("historical-%03d", i)
+		if err := teststore.SeedRun(st, t.Context(), store.DefaultTeam, run); err != nil {
+			t.Fatal(err)
+		}
+	}
 	request := []byte(`{"run_id":"original","request":{"team":"default","pipeline":"build","agent":"builder","requested_args":{"private":"\u0000"},"git":{"ref":"main","sha":"abc","repository":{"key":"gh:1","display":"https://example.com/repo?private=1"}}}}`)
 	lineage := []byte(`{"parent_run_id":"parent","root_run_id":"root","retry_of":"original","retry_reason":"retest","retry":{"results":{"job":"` + strings.Repeat("x", 128<<10) + `"}}}`)
 	store.RewindToSchema54ForTest(t, st)
@@ -1006,6 +1012,10 @@ func TestSchema54BackfillsOnlyListInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	upgraded := target.Open(t)
+	var total, filled int
+	if err := upgraded.DB().QueryRow("SELECT COUNT(*),COUNT(list_inputs_json) FROM runs").Scan(&total, &filled); err != nil || total != 131 || filled != total {
+		t.Fatalf("upgraded %d of %d runs: %v", filled, total, err)
+	}
 	var raw []byte
 	if err := upgraded.DB().QueryRow(`SELECT list_inputs_json FROM runs WHERE team='default' AND id='attempt'`).Scan(&raw); err != nil {
 		t.Fatal(err)

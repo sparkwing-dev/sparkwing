@@ -17,21 +17,28 @@ type listRequest struct {
 	Team     string  `json:"team"`
 	Pipeline string  `json:"pipeline"`
 	Agent    string  `json:"agent,omitempty"`
-	Git      listGit `json:"git"`
+	Git      ListGit `json:"git"`
 }
 
-type listGit struct {
+// ListGit contains the repository and revision shown by run listings.
+type ListGit struct {
 	Repository Repository `json:"repository"`
 	Ref        string     `json:"ref"`
 	SHA        string     `json:"sha"`
 }
 
+// ForList keeps the repository spelling supplied by the caller.
+func (g Git) ForList() ListGit {
+	return ListGit{Repository: g.Repository, Ref: g.Ref, SHA: g.SHA}
+}
+
 // NewListInputs projects an admitted request and the lineage of this attempt.
 func NewListInputs(seal SealedRequest, lineage Lineage) ListInputs {
 	r := seal.Request
+	r.Git.Repository = r.Git.Repository.ForDisplay()
 	req := listRequest{
 		Team: r.Team, Pipeline: r.Pipeline, Agent: r.Agent,
-		Git: listGit{Repository: r.Git.Repository.ForDisplay(), Ref: r.Git.Ref, SHA: r.Git.SHA},
+		Git: r.Git.ForList(),
 	}
 	return ListInputs{listSeal: listSeal{RunID: seal.RunID, Request: req}, Lineage: lineage}
 }

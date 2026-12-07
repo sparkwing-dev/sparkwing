@@ -326,6 +326,15 @@ func (c *engineClient) readResponse(resp *http.Response, output any) (bool, erro
 	var fields map[string]json.RawMessage
 	var check responseCheck
 	if success {
+		if page, negotiated := output.(*negotiatedRunPage); negotiated {
+			resultType, err = runPageResponseType(data)
+			if err != nil {
+				return false, fmt.Errorf("decode run page view: %w", err)
+			}
+			if resultType == reflect.TypeFor[controllerwire.RunSummaryPage]() {
+				page.View = controllerwire.RunViewSummary
+			}
+		}
 		check, err = checkResponse(data, resultType)
 	} else {
 		fields, err = responseObject(data)

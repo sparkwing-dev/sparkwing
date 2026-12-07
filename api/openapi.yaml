@@ -3900,8 +3900,6 @@ components:
             - type: "null"
         truncated:
           type: boolean
-        view:
-          type: string
       required:
         - runs
         - next_cursor
@@ -3921,6 +3919,85 @@ components:
         - steps
       type: object
       x-sparkwing-go-type: controllerwire.RunSteps
+    internal.controllerwire.RunSummary:
+      additionalProperties: true
+      properties:
+        cancel_requested_at:
+          anyOf:
+            - format: date-time
+              type: string
+            - type: "null"
+        finished_at:
+          anyOf:
+            - format: date-time
+              type: string
+            - type: "null"
+        id:
+          type: string
+        inputs:
+          $ref: '#/components/schemas/internal.controllerwire.RunSummaryInputs'
+        number:
+          type: integer
+        started_at:
+          anyOf:
+            - format: date-time
+              type: string
+            - type: "null"
+        state_seq:
+          type: integer
+        status:
+          type: string
+        team:
+          type: string
+      required:
+        - id
+        - number
+        - team
+        - status
+        - state_seq
+        - inputs
+      type: object
+      x-sparkwing-go-type: controllerwire.RunSummary
+    internal.controllerwire.RunSummaryInputs:
+      additionalProperties: true
+      properties:
+        agent:
+          type: string
+        git:
+          $ref: '#/components/schemas/internal.runspec.ListGit'
+        lineage:
+          $ref: '#/components/schemas/internal.runspec.Lineage'
+        pipeline:
+          type: string
+      required:
+        - pipeline
+        - git
+        - lineage
+      type: object
+      x-sparkwing-go-type: controllerwire.RunSummaryInputs
+    internal.controllerwire.RunSummaryPage:
+      additionalProperties: true
+      properties:
+        next_cursor:
+          type: string
+        runs:
+          anyOf:
+            - items:
+                $ref: '#/components/schemas/internal.controllerwire.RunSummary'
+              type: array
+            - type: "null"
+        truncated:
+          type: boolean
+        view:
+          const: summary
+          type: string
+      required:
+        - runs
+        - next_cursor
+        - truncated
+        - view
+      type: object
+      x-sparkwing-go-type: controllerwire.RunSummaryPage
     internal.controllerwire.RunnerDetail:
       additionalProperties: true
       properties:
@@ -5918,6 +5995,21 @@ components:
         - retrier
       type: object
       x-sparkwing-go-type: runspec.Lineage
+    internal.runspec.ListGit:
+      additionalProperties: true
+      properties:
+        ref:
+          type: string
+        repository:
+          $ref: '#/components/schemas/internal.runspec.Repository'
+        sha:
+          type: string
+      required:
+        - repository
+        - ref
+        - sha
+      type: object
+      x-sparkwing-go-type: runspec.ListGit
     internal.runspec.NodeRef:
       additionalProperties: true
       properties:
@@ -12510,7 +12602,7 @@ paths:
           name: root_only
           schema:
             type: boolean
-        - description: Select summary for listing fields only. Error and search filters return full details. A summary page reports view=summary.
+        - description: Select summary for listing fields only. The controller reads each run's listing inputs and current state. Execution documents, notices and trust class are omitted. Error and search filters require full details and return HTTP 400 with this view.
           in: query
           name: view
           schema:
@@ -12522,8 +12614,10 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/internal.controllerwire.RunPage'
-          description: Successful response.
+                anyOf:
+                  - $ref: '#/components/schemas/internal.controllerwire.RunPage'
+                  - $ref: '#/components/schemas/internal.controllerwire.RunSummaryPage'
+          description: Response selected by the request operation.
         default:
           content:
             application/json:
@@ -12873,8 +12967,6 @@ paths:
                       - type: "null"
                   truncated:
                     type: boolean
-                  view:
-                    type: string
                 required:
                   - runs
                   - next_cursor

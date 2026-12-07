@@ -10,7 +10,6 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
-	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 )
 
@@ -48,6 +47,9 @@ func (s *Server) handleRunPage(w http.ResponseWriter, r *http.Request, a capabil
 		if len(views) != 1 || views[0] != controllerwire.RunViewSummary {
 			return invalidEngineBody("view must be summary or absent")
 		}
+		if query.MatchesFailureText() {
+			return invalidEngineBody("summary view does not support error or search filters")
+		}
 		query.View = views[0]
 	}
 	tenant, err := s.reportingTenant(r, a)
@@ -67,59 +69,61 @@ func (s *Server) handleRunPage(w http.ResponseWriter, r *http.Request, a capabil
 	return nil
 }
 
-func (s *Server) readRunPage(ctx context.Context, tenant *store.Tenant, a capability.Authorized, query controllerwire.RunQuery, cursor *runPageCursor) (controllerwire.RunPage, error) {
+func (s *Server) readRunPage(ctx context.Context, tenant *store.Tenant, a capability.Authorized, query controllerwire.RunQuery, cursor *runPageCursor) (any, error) {
 	q := runPageQuery(query, cursor.Through)
-	if query.View == controllerwire.RunViewSummary && !query.MatchesFailureText() {
+	if query.View == controllerwire.RunViewSummary {
 		result, err := tenant.ListRunSummaries(ctx, a, q, func(run store.RunListEntry) bool { return runListEntryMatches(run, query) })
 		if err != nil {
-			return controllerwire.RunPage{}, err
+			return nil, err
 		}
-		page := controllerwire.RunPage{View: controllerwire.RunViewSummary, Runs: make([]controllerwire.RunDetail, 0, len(result.Views))}
+		page := controllerwire.RunSummaryPage{View: controllerwire.RunViewSummary, Truncated: result.More, Runs: make([]controllerwire.RunSummary, 0, len(result.Views))}
 		for _, row := range result.Views {
-			page.Runs = append(page.Runs, controllerwire.RunDetail{
+			page.Runs = append(page.Runs, controllerwire.RunSummary{
 				ID: row.ID, Number: row.Number, Status: row.Status, Team: a.Target.Team, StateSeq: row.StateSeq,
 				StartedAt: row.StartedAt, FinishedAt: row.FinishedAt, CancelRequestedAt: row.CancelRequestedAt,
-				Inputs: runspec.Display{Pipeline: row.InputPipeline, Git: row.Git, Agent: row.Agent, Lineage: row.Lineage},
+				Inputs: controllerwire.RunSummaryInputs{Pipeline: row.InputPipeline, Git: row.Git, Agent: row.Agent, Lineage: row.Lineage},
 			})
 		}
-		return cursor.finish(page, result.Newest, result.More)
+		if result.More {
+			page.NextCursor, err = cursor.next(result.Newest, page.Runs[len(page.Runs)-1].Number)
+		}
+		return page, err
 	}
 	result, err := tenant.ListRunPage(ctx, a, q, func(view store.RunView) bool { return runSelectionMatches(view, query) })
 	if err != nil {
-		return controllerwire.RunPage{}, err
+		return nil, err
 	}
-	page := controllerwire.RunPage{Runs: make([]controllerwire.RunDetail, 0, len(result.Views))}
+	page := controllerwire.RunPage{Truncated: result.More, Runs: make([]controllerwire.RunDetail, 0, len(result.Views))}
 	for _, view := range result.Views {
 		target := a.Target
 		target.RunID = view.Snapshot.Run.ID
 		facts, err := s.engineController.runViewStatus(ctx, view)
 		if err != nil {
-			return controllerwire.RunPage{}, err
+			return nil, err
 		}
 		detail, err := runDetailResponse(target, facts)
 		if err != nil {
-			return controllerwire.RunPage{}, err
+			return nil, err
 		}
 		page.Runs = append(page.Runs, detail)
 	}
-	return cursor.finish(page, result.Newest, result.More)
+	if result.More {
+		page.NextCursor, err = cursor.next(result.Newest, page.Runs[len(page.Runs)-1].Number)
+	}
+	return page, err
 }
 
-func (cursor *runPageCursor) finish(page controllerwire.RunPage, newest int64, more bool) (controllerwire.RunPage, error) {
-	if !more {
-		return page, nil
-	}
+func (cursor *runPageCursor) next(newest, last int64) (string, error) {
 	// safety: pin the newest run in range even when it did not match, so later pages exclude new arrivals.
 	if cursor.Snapshot == math.MaxInt64 {
 		cursor.Snapshot = newest
 	}
-	cursor.Through = page.Runs[len(page.Runs)-1].Number - 1
+	cursor.Through = last - 1
 	body, err := json.Marshal(cursor)
 	if err != nil {
-		return controllerwire.RunPage{}, err
+		return "", err
 	}
-	page.NextCursor, page.Truncated = base64.RawURLEncoding.EncodeToString(body), true
-	return page, nil
+	return base64.RawURLEncoding.EncodeToString(body), nil
 }
 
 func runPageQuery(q controllerwire.RunQuery, through int64) store.RunPageQuery {

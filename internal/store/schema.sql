@@ -2091,6 +2091,8 @@ CREATE INDEX idx_runs_parent ON runs(team,parent_run_id) WHERE parent_run_id IS 
 CREATE INDEX idx_runs_replay_of ON runs(team,replay_of_run_id) WHERE replay_of_run_id <> '';
 -- SQLite-only owner revisions
 CREATE INDEX idx_runs_list_inputs ON runs(team,number,id,pipeline,git_branch,git_sha,repo_key,repo_display,parent_run_id,list_inputs_json);
+CREATE INDEX idx_runs_list_pipeline_number ON runs(team,pipeline,number);
+CREATE INDEX idx_runs_list_branch_number ON runs(team,git_branch,number);
 
 CREATE TABLE run_revisions (
     team TEXT NOT NULL REFERENCES teams(name),

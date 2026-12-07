@@ -67,7 +67,7 @@ func parseRunSelection(r *http.Request) (controllerwire.RunQuery, error) {
 func runSelectionMatches(view store.RunView, q controllerwire.RunQuery) bool {
 	run := view.Snapshot.Run
 	display := run.Display()
-	entry := store.RunListEntry{ID: run.ID, Number: run.Number, Pipeline: run.Pipeline, Status: string(run.State), Git: display.Git, Lineage: run.Lineage, StartedAt: run.StartedAt, FinishedAt: run.FinishedAt}
+	entry := store.RunListEntry{ID: run.ID, Number: run.Number, Pipeline: run.Pipeline, Status: string(run.State), Git: display.Git.ForList(), Lineage: run.Lineage, StartedAt: run.StartedAt, FinishedAt: run.FinishedAt}
 	if !runListEntryMatches(entry, q) {
 		return false
 	}

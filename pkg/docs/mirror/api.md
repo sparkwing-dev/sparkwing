@@ -244,6 +244,21 @@ structured failure. The inner error retains its code, message, hint and details.
 Recovery reads that same persisted failure. An outcome or reason cannot replace
 its stage. The error-only result field is removed.
 
+## Run listings
+
+`GET /api/v1/runs?limit=20` with `Accept: application/json` returns full run details. Add `view=summary` to request
+only identity, team, run number, status, state sequence, and start, finish and
+cancellation-request times. Each row's `inputs` contains the requested pipeline,
+repository, Git ref and SHA, agent and parent or retry lineage. The page returns
+`"view":"summary"`. Both views use the same filters, number order and cursors,
+except that `error` and `search` require execution details. Combining either
+filter with `view=summary` returns HTTP 400.
+
+A summary reads the stored listing fields independently of execution documents.
+A run whose spec or plan cannot be decoded can still appear in a summary.
+Arguments, proof eligibility, trust class, jobs, attempts, logs and notices
+are omitted. Read the full run for those fields.
+
 ## Run detail
 
 `GET /api/v1/runs/{run}/attempts` returns retry history as a cursor-paginated
