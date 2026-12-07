@@ -88,32 +88,42 @@ func requireBlobMemoTx(ctx context.Context, tx *storeTx, a blobActor) error {
 	return nil
 }
 
-const blobReadCandidatesSQL = `WITH input(team,digest,member_digest) AS (
-    VALUES (CAST(? AS TEXT),CAST(? AS TEXT),CAST(? AS TEXT))
+const blobReadCandidatesCTE = `WITH input(digest,member_digest) AS (
+    VALUES (CAST(? AS TEXT),CAST(? AS TEXT))
 ), manifests AS (
     SELECT m.team,m.manifest_digest FROM input i
-    JOIN blob_members m /* members */ ON m.team=i.team AND m.member_digest=i.member_digest
+    JOIN blob_members m /* members */ ON m.member_digest=i.member_digest WHERE m.team=?
 ), candidates AS (
     SELECT b.team,b.kind,b.scope,b.name FROM input i
-    JOIN blob_records b /* digest */ ON b.team=i.team AND b.digest=i.digest
+    JOIN blob_records b /* digest */ ON b.digest=i.digest WHERE b.team=?
     UNION
     SELECT b.team,b.kind,b.scope,b.name FROM input i
-    JOIN blob_records b /* manifest */ ON b.team=i.team AND b.manifest_digest=i.digest
+    JOIN blob_records b /* manifest */ ON b.manifest_digest=i.digest WHERE b.team=?
     UNION
     SELECT b.team,b.kind,b.scope,b.name FROM manifests m
-    JOIN blob_records b /* manifest */ ON b.team=m.team AND b.manifest_digest=m.manifest_digest
+    JOIN blob_records b /* manifest */ ON b.team=m.team AND b.manifest_digest=m.manifest_digest WHERE b.team=?
     UNION
     SELECT b.team,b.kind,b.scope,b.name FROM manifests m
-    JOIN blob_records b /* digest */ ON b.team=m.team AND b.digest=m.manifest_digest AND b.kind='manifest'
-)
-SELECT ` + blobReadCandidateColumns + ` FROM candidates c
+    JOIN blob_records b /* digest */ ON b.team=m.team AND b.digest=m.manifest_digest AND b.kind='manifest' WHERE b.team=?
+)`
+
+const blobReadCandidateRows = ` FROM candidates c
 JOIN blob_records b ON (b.team,b.kind,b.scope,b.name)=(c.team,c.kind,c.scope,c.name)
-WHERE b.repo_key=? AND (b.expires_at IS NULL OR b.expires_at>? OR EXISTS(
+WHERE b.team=? AND b.repo_key=? AND (b.expires_at IS NULL OR b.expires_at>? OR EXISTS(
     SELECT 1 FROM pipeline_success_pins p WHERE p.team=b.team AND p.run_id=b.run_id
 ))`
 
+const blobReadCandidatesSQL = blobReadCandidatesCTE + ` SELECT ` + blobReadCandidateColumns + blobReadCandidateRows
+
+const blobCandidateNodesSQL = blobReadCandidatesCTE + `, candidate_nodes AS (
+    SELECT DISTINCT b.team AS candidate_team,b.run_id AS candidate_run,b.node_id AS candidate_node` + blobReadCandidateRows + `
+)
+SELECT ` + nodeReadColumns + `,nodes.run_id FROM candidate_nodes c
+JOIN nodes ON nodes.team=c.candidate_team AND nodes.run_id=c.candidate_run AND nodes.node_id=c.candidate_node
+WHERE nodes.team=?`
+
 // perf: SQLite estimates a narrow range as a seek even when statistics suggest all digest keys are equal.
-var sqliteBlobReadCandidatesSQL = strings.NewReplacer(
+var sqliteBlobReadCandidateIndexes = strings.NewReplacer(
 	"JOIN blob_members m /* members */", "CROSS JOIN blob_members m INDEXED BY idx_blob_members_member",
 	"JOIN blob_records b /* digest */", "CROSS JOIN blob_records b INDEXED BY idx_blob_records_digest",
 	"JOIN blob_records b /* manifest */", "CROSS JOIN blob_records b INDEXED BY idx_blob_records_manifest",
@@ -122,13 +132,17 @@ var sqliteBlobReadCandidatesSQL = strings.NewReplacer(
 	"b.manifest_digest=i.digest", "b.manifest_digest BETWEEN i.digest AND i.digest",
 	"b.digest=m.manifest_digest", "b.digest BETWEEN m.manifest_digest AND m.manifest_digest",
 	"b.manifest_digest=m.manifest_digest", "b.manifest_digest BETWEEN m.manifest_digest AND m.manifest_digest",
-).Replace(blobReadCandidatesSQL)
+)
 
-func blobReadCandidatesQuery(dialect Dialect) string {
+func blobReadCandidatesQuery(dialect Dialect, query string) string {
 	if dialect == DialectSQLite {
-		return sqliteBlobReadCandidatesSQL
+		return sqliteBlobReadCandidateIndexes.Replace(query)
 	}
-	return blobReadCandidatesSQL
+	return query
+}
+
+func blobReadCandidateArgs(team string, digest blob.Digest, repo runspec.RepoKey, now int64) []any {
+	return []any{digest, digest, team, team, team, team, team, team, repo, now}
 }
 
 func blobReadSetTx(ctx context.Context, tx *storeTx, a blobActor, digest blob.Digest) (blob.ReadSet, error) {
@@ -141,8 +155,8 @@ func firstBlobReadEdgeTx(ctx context.Context, tx *storeTx, a blobActor, digest b
 
 func blobReadEdgesTx(ctx context.Context, tx *storeTx, a blobActor, digest blob.Digest, accepts func(blob.ReadEdge) bool) (blob.ReadSet, error) {
 	set := blob.ReadSet{Reader: a.authority.Attempt.Value}
-	query := blobReadCandidatesQuery(tx.dialect)
-	args := []any{a.capability.Team, digest, digest, a.authority.Repo, tx.now(ctx).UnixNano()}
+	query := blobReadCandidatesQuery(tx.dialect, blobReadCandidatesSQL)
+	args := blobReadCandidateArgs(a.capability.Team, digest, a.authority.Repo, tx.now(ctx).UnixNano())
 	rows, err := tx.queryContext(ctx, query, args...)
 	if err != nil {
 		return set, err
@@ -170,7 +184,7 @@ func blobReadEdgesTx(ctx context.Context, tx *storeTx, a blobActor, digest blob.
 			}
 		})
 	}
-	reads := blobCandidateReadsForActor(ctx, tx, a, blobCandidateNodeReader(ctx, tx, Team(a.capability.Team), query, args))
+	reads := blobCandidateReadsForActor(ctx, tx, a, blobCandidateNodeReader(ctx, tx, Team(a.capability.Team), args))
 	for _, c := range candidates {
 		edge, allowed, err := blobCandidateEdgeWithReadsTx(ctx, tx, a, c, reads)
 		if err != nil {
@@ -503,14 +517,14 @@ func readableBlobsTx(ctx context.Context, tx *storeTx, team Team, request blob.H
 	return result, nil
 }
 
-func blobCandidateNodeReader(ctx context.Context, tx *storeTx, team Team, query string, args []any) func(runspec.NodeRef) (runstate.NodeRow, error) {
+func blobCandidateNodeReader(ctx context.Context, tx *storeTx, team Team, args []any) func(runspec.NodeRef) (runstate.NodeRow, error) {
 	type result struct {
 		node runstate.NodeRow
 		err  error
 	}
 	load := sync.OnceValues(func() (map[runspec.NodeRef]result, error) {
-		refs := strings.Replace(query, "SELECT "+blobReadCandidateColumns+" FROM", "SELECT DISTINCT b.team,b.run_id,b.node_id FROM", 1)
-		rows, err := tx.queryContext(ctx, "SELECT "+nodeReadColumns+",nodes.run_id FROM ("+refs+") refs JOIN nodes USING (team,run_id,node_id)", args...)
+		query := blobReadCandidatesQuery(tx.dialect, blobCandidateNodesSQL)
+		rows, err := tx.queryContext(ctx, query, append(args, team)...)
 		if err != nil {
 			return nil, err
 		}

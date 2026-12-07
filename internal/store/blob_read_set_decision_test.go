@@ -44,7 +44,7 @@ func TestBlobReadSetBulkEvaluationMatchesIndividualCandidates(t *testing.T) {
 					if err != nil {
 						return err
 					}
-					rows, err := tx.queryContext(ctx, blobReadCandidatesQuery(tx.dialect), probe.capability.Team, owner.Digest, owner.Digest, probe.authority.Repo, tx.now(ctx).UnixNano())
+					rows, err := tx.queryContext(ctx, blobReadCandidatesQuery(tx.dialect, blobReadCandidatesSQL), blobReadCandidateArgs(probe.capability.Team, owner.Digest, probe.authority.Repo, tx.now(ctx).UnixNano())...)
 					if err != nil {
 						return err
 					}
