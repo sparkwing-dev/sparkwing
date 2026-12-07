@@ -12,11 +12,6 @@ import (
 
 func TestBlobReadSetStatementCountDoesNotGrowWithUnselectedHistory(t *testing.T) {
 	s, records, owner := blobRecordFixture(t)
-	ctx := t.Context()
-	other := addBlobJob(t, s, owner, "consumer")
-	if _, err := records.CommitRecord(ctx, blobOutputRequest(owner)); err != nil {
-		t.Fatal(err)
-	}
 	path := filepath.Join(t.TempDir(), "state.db")
 	rewriteSchemaExec(t, s.db, "VACUUM INTO ?", path)
 	disk, err := sql.Open("sqlite", sqliteDSN(path))
@@ -31,6 +26,31 @@ func TestBlobReadSetStatementCountDoesNotGrowWithUnselectedHistory(t *testing.T)
 			t.Error(err)
 		}
 	})
+	checkBlobReadSetStatementCount(t, s, records, owner)
+}
+
+func CheckPostgresBlobReadSetStatementCountForTest(t *testing.T, s *Store) {
+	t.Helper()
+	s, records, owner := postgresBlobRecordFixture(t, s)
+	checkBlobReadSetStatementCount(t, s, records, owner)
+}
+
+func postgresBlobRecordFixture(t *testing.T, s *Store) (*Store, *blobRecords, blob.UploadIntent) {
+	t.Helper()
+	if s.dialect != DialectPostgres {
+		t.Fatal("fixture requires PostgreSQL")
+	}
+	s.testOnlyExec(t, "INSERT INTO teams(name,created_at,updated_at) VALUES ('a',1,1),('b',1,1)")
+	return blobRecordFixtureOnStore(t, s)
+}
+
+func checkBlobReadSetStatementCount(t *testing.T, s *Store, records *blobRecords, owner blob.UploadIntent) {
+	t.Helper()
+	ctx := t.Context()
+	other := addBlobJob(t, s, owner, "consumer")
+	if _, err := records.CommitRecord(ctx, blobOutputRequest(owner)); err != nil {
+		t.Fatal(err)
+	}
 	counter := s.TestOnlyCountQueries(t)
 	request := blobOutputRequest(other)
 	target := capability.DataTarget{Operation: capability.DataRecord, Digest: string(request.Digest), RecordKind: string(request.Key.Kind)}

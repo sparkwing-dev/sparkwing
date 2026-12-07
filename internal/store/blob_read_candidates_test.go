@@ -71,13 +71,7 @@ VALUES ('a',?,'scope',?,?,?,?,?,'main','fixture','local',?,'job','run',0,0,?,0,?
 				return err
 			}
 		}
-		legacy := `SELECT ` + blobReadCandidateColumns + ` FROM blob_records b
-WHERE b.team=? AND b.repo_key=? AND (b.expires_at IS NULL OR b.expires_at>? OR EXISTS(
-    SELECT 1 FROM pipeline_success_pins p WHERE p.team=b.team AND p.run_id=b.run_id
-)) AND (b.digest=? OR b.manifest_digest=? OR EXISTS(
-    SELECT 1 FROM blob_members m WHERE m.team=b.team AND m.member_digest=?
-    AND (m.manifest_digest=b.manifest_digest OR (b.kind='manifest' AND m.manifest_digest=b.digest))
-))`
+
 		read := func(query string, args ...any) (map[string]int, error) {
 			rows, err := tx.queryContext(ctx, query, args...)
 			if err != nil {
@@ -99,7 +93,7 @@ WHERE b.team=? AND b.repo_key=? AND (b.expires_at IS NULL OR b.expires_at>? OR E
 		}
 		for _, repo := range []string{"gh:1", "gh:2", "gh:3"} {
 			for _, digest := range append(digests, "absent") {
-				want, err := read(legacy, "a", repo, 100, digest, digest, digest)
+				want, err := read(legacyBlobReadCandidatesSQL, "a", repo, 100, digest, digest, digest)
 				if err != nil {
 					return err
 				}
@@ -118,3 +112,11 @@ WHERE b.team=? AND b.repo_key=? AND (b.expires_at IS NULL OR b.expires_at>? OR E
 		t.Fatal(err)
 	}
 }
+
+const legacyBlobReadCandidatesSQL = `SELECT ` + blobReadCandidateColumns + ` FROM blob_records b
+WHERE b.team=? AND b.repo_key=? AND (b.expires_at IS NULL OR b.expires_at>? OR EXISTS(
+    SELECT 1 FROM pipeline_success_pins p WHERE p.team=b.team AND p.run_id=b.run_id
+)) AND (b.digest=? OR b.manifest_digest=? OR EXISTS(
+    SELECT 1 FROM blob_members m WHERE m.team=b.team AND m.member_digest=?
+    AND (m.manifest_digest=b.manifest_digest OR (b.kind='manifest' AND m.manifest_digest=b.digest))
+))`
