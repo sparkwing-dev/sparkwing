@@ -115,12 +115,15 @@ WHERE b.team=? AND b.repo_key=? AND (b.expires_at IS NULL OR b.expires_at>? OR E
 
 const blobReadCandidatesSQL = blobReadCandidatesCTE + ` SELECT ` + blobReadCandidateColumns + blobReadCandidateRows
 
-const blobCandidateNodesSQL = blobReadCandidatesCTE + `, candidate_nodes AS (
-    SELECT DISTINCT b.team AS candidate_team,b.run_id AS candidate_run,b.node_id AS candidate_node` + blobReadCandidateRows + `
-)
-SELECT ` + nodeReadColumns + `,nodes.run_id FROM candidate_nodes c
-JOIN nodes ON nodes.team=c.candidate_team AND nodes.run_id=c.candidate_run AND nodes.node_id=c.candidate_node
-WHERE nodes.team=?`
+const blobCandidateNodesSQL = `SELECT ` + nodeReadColumns + `,nodes.run_id
+FROM nodes WHERE nodes.team=? AND (nodes.run_id,nodes.node_id) IN (
+    SELECT value->>'run_id',value->>'job_id' FROM json_each(?)
+)`
+
+const postgresBlobCandidateNodesSQL = `SELECT ` + nodeReadColumns + `,nodes.run_id
+FROM nodes WHERE nodes.team=? AND (nodes.run_id,nodes.node_id) IN (
+    SELECT value->>'run_id',value->>'job_id' FROM json_array_elements(CAST(? AS JSON))
+)`
 
 // perf: SQLite estimates a narrow range as a seek even when statistics suggest all digest keys are equal.
 var sqliteBlobReadCandidateIndexes = strings.NewReplacer(
@@ -184,7 +187,7 @@ func blobReadEdgesTx(ctx context.Context, tx *storeTx, a blobActor, digest blob.
 			}
 		})
 	}
-	reads := blobCandidateReadsForActor(ctx, tx, a, blobCandidateNodeReader(ctx, tx, Team(a.capability.Team), args))
+	reads := blobCandidateReadsForActor(ctx, tx, a, blobCandidateNodeReader(ctx, tx, Team(a.capability.Team), candidates))
 	for _, c := range candidates {
 		edge, allowed, err := blobCandidateEdgeWithReadsTx(ctx, tx, a, c, reads)
 		if err != nil {
@@ -517,20 +520,41 @@ func readableBlobsTx(ctx context.Context, tx *storeTx, team Team, request blob.H
 	return result, nil
 }
 
-func blobCandidateNodeReader(ctx context.Context, tx *storeTx, team Team, args []any) func(runspec.NodeRef) (runstate.NodeRow, error) {
+func blobCandidateNodeReader(ctx context.Context, tx *storeTx, team Team, candidates []blobReadCandidate) func(runspec.NodeRef) (runstate.NodeRow, error) {
 	type result struct {
 		node runstate.NodeRow
 		err  error
 	}
 	load := sync.OnceValues(func() (map[runspec.NodeRef]result, error) {
-		query := blobReadCandidatesQuery(tx.dialect, blobCandidateNodesSQL)
-		rows, err := tx.queryContext(ctx, query, append(args, team)...)
+		refs := make([]runspec.NodeRef, 0)
+		seen := map[runspec.NodeRef]bool{}
+		for _, c := range candidates {
+			ref := runspec.NodeRef{RunID: runspec.RunID(c.run), NodeID: runspec.NodeID(c.node)}
+			if ref.RunID == "" || ref.NodeID == "" || seen[ref] {
+				continue
+			}
+			seen[ref] = true
+			refs = append(refs, ref)
+		}
+		keys, err := json.Marshal(refs)
+		if err != nil {
+			return nil, err
+		}
+		query := blobCandidateNodesSQL
+		if tx.dialect == DialectPostgres {
+			query = postgresBlobCandidateNodesSQL
+		}
+		rows, err := tx.queryContext(ctx, query, team, string(keys))
 		if err != nil {
 			return nil, err
 		}
 		nodes := map[runspec.NodeRef]result{}
 		for rows.Next() {
-			node, err := scanNodeColumns(tx.store, team, rows, "", true)
+			scanner := blobBatchNodeScanner{rowScanner: rows}
+			node, err := scanNodeColumns(tx.store, team, &scanner, "", true)
+			if scanner.err != nil {
+				return nil, errors.Join(scanner.err, rows.Close())
+			}
 			nodes[node.Ref] = result{node, err}
 		}
 		return nodes, errors.Join(rows.Err(), rows.Close())
@@ -542,10 +566,20 @@ func blobCandidateNodeReader(ctx context.Context, tx *storeTx, team Team, args [
 		}
 		node, ok := nodes[ref]
 		if !ok {
-			return runstate.NodeRow{Ref: ref}, notFound("job", string(ref.NodeID))
+			return readNodeTx(ctx, tx, team, ref)
 		}
 		return node.node, node.err
 	}
+}
+
+type blobBatchNodeScanner struct {
+	rowScanner
+	err error
+}
+
+func (r *blobBatchNodeScanner) Scan(dest ...any) error {
+	r.err = r.rowScanner.Scan(dest...)
+	return r.err
 }
 
 func blobCandidateSelected(team string, c blobReadCandidate, readNode func(runspec.NodeRef) (runstate.NodeRow, error)) (bool, error) {

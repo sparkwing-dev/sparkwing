@@ -56,19 +56,34 @@ func checkBlobReadSetStatementCount(t *testing.T, s *Store, records *blobRecords
 	target := capability.DataTarget{Operation: capability.DataRecord, Digest: string(request.Digest), RecordKind: string(request.Key.Kind)}
 	measure := func(history int) [2]int {
 		t.Helper()
-		if _, err := s.exec(ctx, "DELETE FROM blob_records WHERE name LIKE 'history-%'"); err != nil {
+		if _, err := s.exec(ctx, "DELETE FROM runs WHERE team='a' AND id LIKE 'history-%'"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.exec(ctx, `WITH RECURSIVE seq(i) AS (
+		const historyRows = `WITH RECURSIVE seq(i) AS (
  VALUES (1) UNION ALL SELECT i+1 FROM seq WHERE i<?
-)
+)`
+		if _, err := s.exec(ctx, historyRows+`
+INSERT INTO runs(team,id,number,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,dispatch,
+intake_mode,created_principal,created_at,log_retention_class,log_retention_days)
+SELECT team,'history-'||CAST(i AS TEXT),i+100,pipeline,'running',request_json,request_hash,request_sealed_at,
+repo_key,dispatch,intake_mode,created_principal,created_at,log_retention_class,log_retention_days
+FROM runs CROSS JOIN seq WHERE team='a' AND id='run'`, history); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.exec(ctx, historyRows+`
+INSERT INTO nodes(team,run_id,node_id,status,spec_json,execution_json)
+SELECT team,'history-'||CAST(i AS TEXT),'producer-'||CAST(i AS TEXT),'pending',spec_json,execution_json
+FROM nodes CROSS JOIN seq WHERE team='a' AND run_id='run' AND node_id='job'`, history); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.exec(ctx, historyRows+`
 INSERT INTO blob_records (team,kind,scope,name,digest,run_id,node_id,attempt,generation,repo_key,ref_scope,
  uploader_principal,provenance,source_identity_json,source_kind,source_run_id,source_node_id,source_attempt,
  source_generation,verified_ref,verified_default_branch,source_sha,ref_facts_json,pipeline,created_at)
-SELECT team,kind,scope,'history-'||CAST(i AS TEXT),digest,run_id,node_id,attempt,generation,repo_key,ref_scope,
+SELECT team,kind,scope,'history-'||CAST(i AS TEXT),digest,'history-'||CAST(i AS TEXT),'producer-'||CAST(i AS TEXT),attempt,generation,repo_key,ref_scope,
  uploader_principal,provenance,source_identity_json,source_kind,source_run_id,source_node_id,source_attempt,
  source_generation,verified_ref,verified_default_branch,source_sha,ref_facts_json,pipeline,created_at
-FROM blob_records CROSS JOIN seq WHERE team='a' AND kind='output'`, history); err != nil {
+FROM blob_records CROSS JOIN seq WHERE team='a' AND run_id='run' AND kind='output'`, history); err != nil {
 			t.Fatal(err)
 		}
 		counter.Take()
