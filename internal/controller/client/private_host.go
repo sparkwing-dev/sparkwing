@@ -332,8 +332,19 @@ func (c *LocalHostClient) acceptNodeSnapshot(snapshot *runstate.RunSnapshot, hel
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.accepted != nil && c.accepted.compactRoot != "" && (held.acceptedOmitted == "" || held.compactRoot != c.accepted.compactRoot) {
-		return errors.New("controller did not verify the compact award against the stored root")
+	if c.accepted != nil && c.accepted.compactRoot != "" {
+		if held.compactRoot != c.accepted.compactRoot {
+			return errors.New("controller did not verify the compact award against the stored root")
+		}
+		// safety: when omission is unavailable, the matching live root still vouches for the verified held job.
+		if held.acceptedOmitted == "" {
+			if snapshot.Run.Spec == nil || string(snapshot.Run.Spec.Hash) != c.accepted.identity.SpecHash ||
+				snapshot.Run.PlanHash != c.accepted.identity.PlanHash || !reflect.DeepEqual(snapshot.Run.Request, c.accepted.request) {
+				return errors.New("controller returned a full snapshot inconsistent with the stored root")
+			}
+			c.restoreAcceptedNodeDocuments(snapshot)
+			return nil
+		}
 	}
 	if held.acceptedOmitted != "" {
 		planAbsent := len(snapshot.Run.Plan) == 0 || string(snapshot.Run.Plan) == "null"
@@ -346,10 +357,7 @@ func (c *LocalHostClient) acceptNodeSnapshot(snapshot *runstate.RunSnapshot, hel
 			(held.acceptedGeneration != 0 && held.acceptedGeneration != c.accepted.identity.Generation) {
 			return errors.New("controller left out accepted documents this host does not hold")
 		}
-		snapshot.Run.Spec = deepCopy(c.accepted.spec)
-		snapshot.Run.Plan = append(json.RawMessage(nil), c.accepted.plan...)
-		c.verifiedRequest = deepCopy(&c.accepted.request.Request)
-		c.verifiedSecrets = slices.Clone(c.accepted.spec.Resolved.SecretNames)
+		c.restoreAcceptedNodeDocuments(snapshot)
 		return nil
 	}
 	if c.accepted != nil {
@@ -382,6 +390,13 @@ func (c *LocalHostClient) acceptNodeSnapshot(snapshot *runstate.RunSnapshot, hel
 		}
 	}
 	return nil
+}
+
+func (c *LocalHostClient) restoreAcceptedNodeDocuments(snapshot *runstate.RunSnapshot) {
+	snapshot.Run.Spec = deepCopy(c.accepted.spec)
+	snapshot.Run.Plan = append(json.RawMessage(nil), c.accepted.plan...)
+	c.verifiedRequest = deepCopy(&c.accepted.request.Request)
+	c.verifiedSecrets = slices.Clone(c.accepted.spec.Resolved.SecretNames)
 }
 
 func (c *LocalHostClient) readSnapshot(ctx context.Context, run, rowsHeld string) (runstate.RunSnapshot, error) {

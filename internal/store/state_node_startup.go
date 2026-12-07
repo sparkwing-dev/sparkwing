@@ -83,7 +83,7 @@ func (t *Tenant) ReadNodeStartup(ctx context.Context, authority capability.Autho
 	return t.ReadNodeStartupWithSeal(ctx, authority, ref, held, false)
 }
 
-// ReadNodeStartupWithSeal returns the compact root only under the already-authorized omission.
+// ReadNodeStartupWithSeal returns the compact root under the same snapshot authorization.
 func (t *Tenant) ReadNodeStartupWithSeal(ctx context.Context, authority capability.AuthorityRef, ref runspec.NodeRef, held *AcceptedDocumentsIdentity, compact bool) (result NodeStartupSnapshot, err error) {
 	defer func() { err = snapshotReadError(ctx, err) }()
 	tx, err := t.s.beginSnapshotReadTx(ctx)
@@ -155,7 +155,7 @@ func (t *Tenant) ReadNodeStartupWithSeal(ctx context.Context, authority capabili
 	}
 	run.expansions = allExpansions
 	var compactRoot runspec.Hash
-	if compact && omitted != nil && tx.dialect == DialectPostgres {
+	if compact && tx.dialect == DialectPostgres {
 		if err := tx.QueryRowContext(ctx, `SELECT compact_exchange_root FROM runs WHERE team=? AND id=?`, t.team, ref.RunID).Scan(&compactRoot); err != nil {
 			return NodeStartupSnapshot{}, err
 		}
