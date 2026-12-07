@@ -62,9 +62,15 @@ func redactArgs(args map[string]string, names []string, classified bool) map[str
 	return out
 }
 
+// ForDisplay removes credentials, query parameters and fragments from the repository display.
+func (r Repository) ForDisplay() Repository {
+	r.Display = safeDisplay(r.Display)
+	return r
+}
+
 func displayBase(r Request) Display {
 	git := r.Git
-	git.Repository.Display = safeDisplay(git.Repository.Display)
+	git.Repository = git.Repository.ForDisplay()
 	return Display{ProofEligible: r.ProofEligible(), Pipeline: r.Pipeline, Git: git, Actor: r.Actor, Agent: r.Agent, PullRequest: r.PullRequest, Lineage: r.Lineage, EnvNames: append([]string(nil), r.Env.Names...)}
 }
 

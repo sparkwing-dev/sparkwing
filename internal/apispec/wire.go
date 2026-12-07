@@ -243,6 +243,9 @@ func addReadParameters(operations map[string]wireOperation) {
 		op.parameters = append(op.parameters, schema{"in": "query", "name": "limit", "required": true, "schema": schema{"type": "integer", "minimum": 1}}, query("after_number", "integer"), query("root_only", "boolean"))
 		if key == "GET /api/v1/runs/grep" {
 			op.parameters = append(op.parameters, query("grep", "string"), query("job", "string"), query("max_matches", "integer"))
+		} else {
+			op.variants = []reflect.Type{reflect.TypeFor[wire.RunPage](), reflect.TypeFor[wire.RunSummaryPage]()}
+			op.parameters = append(op.parameters, schema{"in": "query", "name": "view", "description": "Select summary for listing fields only. The controller reads each run's listing inputs and current state. Execution documents, notices and trust class are omitted. Error and search filters require full details and return HTTP 400 with this view.", "schema": schema{"type": "string", "enum": []string{wire.RunViewSummary}}})
 		}
 		operations[key] = op
 	}

@@ -114,6 +114,9 @@ func parseRunList(inv clisurface.Invocation) (runListOptions, error) {
 			return invalid("--group-by and --by-pipeline select different views")
 		}
 	}
+	if o.group == "" && !q.MatchesFailureText() {
+		o.query.View = controllerwire.RunViewSummary
+	}
 	return o, nil
 }
 

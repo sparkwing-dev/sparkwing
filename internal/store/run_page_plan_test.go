@@ -67,7 +67,7 @@ SELECT 'default','run-'||i,i,'pipeline-'||i,'success',X'7B7D','h',1,'gh:1','host
 	}
 	// perf: with statistics, one pipeline among 10,000 is a seek in idx_runs_pipeline, not a walk of every run.
 	for _, name := range []string{"pipeline", "status and pipeline"} {
-		if !strings.Contains(plans[name], "idx_runs_pipeline") {
+		if !strings.Contains(plans[name], "(team=? AND pipeline=?") {
 			t.Errorf("%s does not seek its pipeline:\n%s", name, plans[name])
 		}
 	}
