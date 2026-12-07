@@ -25,7 +25,7 @@ func transitionNodeTx(ctx context.Context, tx *storeTx, team Team, change nodeTr
 		return runstate.Applied{}, err
 	}
 	var appliedRow *runstate.NodeRow
-	if tx.dialect == DialectPostgres && change.Cause == runstate.CauseReport {
+	if tx.dialect == DialectPostgres && (change.Cause == runstate.CauseReport || change.Cause == runstate.CauseStart) {
 		appliedRow = new(runstate.NodeRow)
 	}
 	applied, err := transitionNodeStateWithRowTx(ctx, tx, team, change, appliedRow)

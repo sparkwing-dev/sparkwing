@@ -9,7 +9,7 @@ import (
 )
 
 func TestPostgresHostedStartSchedulingReadsStayBounded(t *testing.T) {
-	testHostedSchedulingReadsStayBounded(t, "capacity", "start", 0)
+	testHostedSchedulingReadsStayBounded(t, "capacity", "start", 99)
 }
 
 func TestPostgresHostedCompletionSchedulingReadsStayBounded(t *testing.T) {

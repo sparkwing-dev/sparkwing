@@ -251,7 +251,7 @@ func transitionNodeStateWithRowTx(ctx context.Context, tx *storeTx, team Team, c
 	var now time.Time
 	var row runstate.NodeRow
 	var err error
-	if (change.Actor.Kind == runstate.ActorController || change.Cause == runstate.CauseReport) && tx.store.usesPostgresClock() {
+	if (change.Actor.Kind == runstate.ActorController || change.Cause == runstate.CauseReport || change.Cause == runstate.CauseStart) && tx.store.usesPostgresClock() {
 		row, err = scanNodeRef(tx.store, team, change.Ref, tx.queryRowWithClock(ctx, &now, readNodeSQL, team, change.Ref.RunID, change.Ref.NodeID))
 	} else {
 		now = tx.now(ctx)
