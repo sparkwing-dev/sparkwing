@@ -101,6 +101,10 @@ func unitCreditRefusalViewTx(ctx context.Context, view ledgerView, unit UnitRef,
 }
 
 func unitBillingAwardTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, generation int64) (*billingAward, error) {
+	return unitBillingAwardAtTx(ctx, tx, team, unit, generation, nil)
+}
+
+func unitBillingAwardAtTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, generation int64, sampled *time.Time) (*billingAward, error) {
 	if generation <= 0 {
 		return nil, nil
 	}
@@ -117,7 +121,7 @@ func unitBillingAwardTx(ctx context.Context, tx *storeTx, team Team, unit UnitRe
 			return nil, err
 		}
 	}
-	award, err := readBillingAwardTx(ctx, tx, team, reservation)
+	award, err := readBillingAwardAtTx(ctx, tx, team, reservation, sampled)
 	return &award, err
 }
 
@@ -184,7 +188,8 @@ func settleTeamAwardsTx(ctx context.Context, tx *storeTx, team Team) error {
 // transaction, so every later renewal reports the refusal and no lease outlives the drain. It returns the unit's
 // funded bound for leaseBoundTx.
 func renewUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, generation int64, beat *runstate.LeaseBeat) (time.Time, error) {
-	a, err := unitBillingAwardTx(ctx, tx, team, unit, generation)
+	var now time.Time
+	a, err := unitBillingAwardAtTx(ctx, tx, team, unit, generation, &now)
 	if err != nil || a == nil {
 		return time.Time{}, err
 	}
@@ -195,9 +200,17 @@ func renewUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRe
 		if a.provenance.Metered && !a.drain.Valid {
 			return time.Time{}, holderRefusal()
 		}
+		if tx.dialect == DialectPostgres {
+			if now.IsZero() {
+				now = tx.now(ctx)
+			}
+			return fundedAwardBoundTx(ctx, tx, a, now)
+		}
 		return fundedBoundTx(ctx, tx, team, unit, generation, tx.now(ctx))
 	}
-	now := tx.now(ctx)
+	if now.IsZero() {
+		now = tx.now(ctx)
+	}
 	err = renewBillingAwardTx(ctx, tx, team, a.provenance.ReservationID, now, a.provenance.Metered && !a.drain.Valid)
 	if refused := (*InsufficientCreditsError)(nil); errors.As(err, &refused) {
 		drain := now.Add(SliceSeconds * time.Second)
@@ -227,6 +240,9 @@ func renewUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRe
 	}
 	if a.stop != "" && a.stop != overflowAllowanceReached {
 		beat.CancelRequested, beat.CancelReason = true, a.stop
+	}
+	if tx.dialect == DialectPostgres {
+		return fundedAwardBoundTx(ctx, tx, a, now)
 	}
 	return fundedBoundTx(ctx, tx, team, unit, generation, now)
 }

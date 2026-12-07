@@ -42,8 +42,15 @@ func leaseBound(now time.Time, bounds ...time.Time) (time.Time, error) {
 // drain deadline. Work that is not metered has no funded bound.
 func fundedBoundTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, generation int64, now time.Time) (time.Time, error) {
 	a, err := unitBillingAwardTx(ctx, tx, team, unit, generation)
-	if err != nil || a == nil || !a.provenance.Metered {
+	if err != nil {
 		return time.Time{}, err
+	}
+	return fundedAwardBoundTx(ctx, tx, a, now)
+}
+
+func fundedAwardBoundTx(ctx context.Context, tx *storeTx, a *billingAward, now time.Time) (time.Time, error) {
+	if a == nil || !a.provenance.Metered {
+		return time.Time{}, nil
 	}
 	if a.settled.Valid {
 		if a.drain.Valid {

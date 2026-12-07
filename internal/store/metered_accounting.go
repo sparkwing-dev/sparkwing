@@ -43,9 +43,20 @@ func billingProduct(seconds, rate int64) (int64, error) {
 }
 
 func readBillingAwardTx(ctx context.Context, tx *storeTx, team Team, reservation string) (billingAward, error) {
+	return readBillingAwardAtTx(ctx, tx, team, reservation, nil)
+}
+
+func readBillingAwardAtTx(ctx context.Context, tx *storeTx, team Team, reservation string, sampled *time.Time) (billingAward, error) {
 	a := billingAward{team: team}
 	a.provenance.ReservationID = reservation
-	err := tx.QueryRowContext(ctx, `SELECT capability_prefix,run_id,node_id,generation,payer_team,metered,executor_class,billing_start,unit_kind,billing_unit,awarded_at,settled_at,stop_reason,drain_deadline_at FROM billing_awards WHERE team=? AND reservation_id=?`+tx.forUpdate(), team, reservation).Scan(&a.prefix, &a.run, &a.node, &a.generation, &a.provenance.PayerTeam, &a.provenance.Metered, &a.provenance.ExecutorClass, &a.provenance.Start, &a.unit, &a.provenance.Unit, &a.awarded, &a.settled, &a.stop, &a.drain)
+	query := `SELECT capability_prefix,run_id,node_id,generation,payer_team,metered,executor_class,billing_start,unit_kind,billing_unit,awarded_at,settled_at,stop_reason,drain_deadline_at FROM billing_awards WHERE team=? AND reservation_id=?` + tx.forUpdate()
+	var row rowScanner
+	if sampled != nil && tx.store.usesPostgresClock() {
+		row = tx.queryRowWithClock(ctx, sampled, query, team, reservation)
+	} else {
+		row = tx.QueryRowContext(ctx, query, team, reservation)
+	}
+	err := row.Scan(&a.prefix, &a.run, &a.node, &a.generation, &a.provenance.PayerTeam, &a.provenance.Metered, &a.provenance.ExecutorClass, &a.provenance.Start, &a.unit, &a.provenance.Unit, &a.awarded, &a.settled, &a.stop, &a.drain)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, ErrNotFound
 	}
