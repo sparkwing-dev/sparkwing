@@ -20,6 +20,25 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.87.0] - 2026-12-07
+
+### Changed
+
+- **controller:** PostgreSQL heartbeats reuse the team ledger lock within a transaction
+
+
+- **controller:** PostgreSQL claims reuse locked award facts and combine lease clock samples and queue bookkeeping with existing statements
+
+
+- **controller (Breaking):** Hosted controllers support opt-in bounded scheduling and compact exchange
+  The schema baseline advances to version 54. See the [in-place upgrade guide](docs/migrations/v0.87.0.md#upgrade-the-store-in-place-to-schema-baseline-54).
+  Opted-in hosted launchers receive compact bootstrap source metadata for newly accepted work.
+  Set `SPARKWING_BOUNDED_SCHEDULING=1` to validate only the touched job rows on eligible transitions until full settlement checks.
+  Set `SPARKWING_COMPACT_EXCHANGE=1` to let opted-in hosted Pods fetch job-scoped documents verified against the compact projection. Both switches default to off.
+
+
+- **controller:** Hosted job starts skip the full scheduling read when no other job needs a decision
+
 ## [v0.86.1] - 2026-12-07
 
 ### Changed
