@@ -82,7 +82,7 @@ func prepareCompactExchange(team Team, runID string, spec runspec.Spec, plan nod
 // ReadCompactExchangeDocuments selects the common projection and the awarded job's proof.
 func (t *Tenant) ReadCompactExchangeDocuments(ctx context.Context, ref runspec.NodeRef, prefix string) (ClaimRunDocuments, *runspec.JobSeal, error) {
 	var docs ClaimRunDocuments
-	if t.s.dialect != DialectPostgres {
+	if !t.s.compactExchange || t.s.dialect != DialectPostgres {
 		return docs, nil, nil
 	}
 	tx, err := t.s.beginSnapshotReadTx(ctx)

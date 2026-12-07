@@ -11,7 +11,7 @@ import (
 
 // safety: compares the declaration with the hash stored on its row. Paired edits can pass, as can extra
 // or missing rows. The bounded path trusts award_can_skip_idle_graph from claim_spec_json. Full checks
-// catch persistent drift when they run. SPARKWING_FULL_SCHEDULING_VALIDATION=1 restores those checks.
+// catch persistent drift when they run. The bounded path is enabled only by SPARKWING_BOUNDED_SCHEDULING=1.
 func validateTouchedScheduleDeclaration(row runstate.NodeRow) error {
 	var job nodewire.JobSpec
 	if err := decodeScheduleDeclaration(row.Spec, &job); err != nil {

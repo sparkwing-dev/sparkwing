@@ -72,8 +72,9 @@ const retrySourceManual = "manual"
 // underlying database is SQLite or Postgres depending on which
 // constructor opened it; dialect-aware methods branch on s.dialect.
 type Store struct {
-	fullSchedulingValidation bool
-	metricCap                metricCapAllowance
+	boundedScheduling bool
+	compactExchange   bool
+	metricCap         metricCapAllowance
 
 	runCancellations   atomic.Pointer[runCancellationObserver]
 	creditMeteringOff  atomic.Bool
@@ -309,7 +310,12 @@ func openSQL(ctx context.Context, driver, dsn string, dialect Dialect, path stri
 	}
 	configurePool(db, dialect)
 
-	s := &Store{db: db, dialect: dialect, fullSchedulingValidation: os.Getenv("SPARKWING_FULL_SCHEDULING_VALIDATION") == "1"}
+	s := &Store{
+		db:                db,
+		dialect:           dialect,
+		boundedScheduling: os.Getenv("SPARKWING_BOUNDED_SCHEDULING") == "1",
+		compactExchange:   os.Getenv("SPARKWING_COMPACT_EXCHANGE") == "1",
+	}
 	if dialect == DialectSQLite {
 		s.ownerSnapshotEpoch = rand.Text()
 	}

@@ -33,6 +33,7 @@ type hostedHistoryStep struct {
 }
 
 func TestHostedSchedulingHistoryParity(t *testing.T) {
+	t.Setenv("SPARKWING_COMPACT_EXCHANGE", "1")
 	for _, seed := range []uint64{2, 3, 9} {
 		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
 			var reference []hostedHistoryStep
@@ -44,9 +45,9 @@ func TestHostedSchedulingHistoryParity(t *testing.T) {
 							storetest.PostgresURL(t)
 						}
 						if full {
-							t.Setenv("SPARKWING_FULL_SCHEDULING_VALIDATION", "1")
+							t.Setenv("SPARKWING_BOUNDED_SCHEDULING", "")
 						} else {
-							t.Setenv("SPARKWING_FULL_SCHEDULING_VALIDATION", "")
+							t.Setenv("SPARKWING_BOUNDED_SCHEDULING", "1")
 						}
 						got, fullReads := replayHostedSchedulingHistory(t, dialect, seed)
 						if dialect == "controller" {

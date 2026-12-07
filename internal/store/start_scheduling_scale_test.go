@@ -22,7 +22,7 @@ func testHostedSchedulingReadsStayBounded(t *testing.T, prior, target string, ma
 	storetest.PostgresURL(t)
 	measure := func(jobs int, validation string) (int64, uint64, int) {
 		t.Helper()
-		t.Setenv("SPARKWING_FULL_SCHEDULING_VALIDATION", validation)
+		t.Setenv("SPARKWING_BOUNDED_SCHEDULING", validation)
 		var nodeRereads int
 		trace := &store.StatementTrace{BeforeStatement: func(query string) {
 			if strings.HasPrefix(query, "SELECT node_id,status,outcome,status_detail,") &&
@@ -47,9 +47,9 @@ func testHostedSchedulingReadsStayBounded(t *testing.T, prior, target string, ma
 		})
 		return statements, after.TotalAlloc - before.TotalAlloc, rereads
 	}
-	_, fullBytes, _ := measure(1000, "1")
-	smallStatements, smallBytes, smallRereads := measure(10, "")
-	largeStatements, largeBytes, largeRereads := measure(1000, "")
+	_, fullBytes, _ := measure(1000, "")
+	smallStatements, smallBytes, smallRereads := measure(10, "1")
+	largeStatements, largeBytes, largeRereads := measure(1000, "1")
 	t.Logf("10 jobs: %d statements and %d bytes; 1,000 jobs: %d statements and %d bytes; full scheduler: %d bytes",
 		smallStatements, smallBytes, largeStatements, largeBytes, fullBytes)
 	if maxStatements != 0 && (smallStatements > maxStatements || largeStatements > maxStatements) {

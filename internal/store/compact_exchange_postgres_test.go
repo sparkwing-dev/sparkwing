@@ -3,6 +3,7 @@ package store_test
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -14,7 +15,7 @@ import (
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
-func compactExchangeFixture(t *testing.T, s *store.Store, jobs int) (*store.Tenant, runspec.NodeRef, store.UnitClaim) {
+func compactExchangeFixture(t *testing.T, s *store.Store, jobs int, noRoot ...bool) (*store.Tenant, runspec.NodeRef, store.UnitClaim) {
 	t.Helper()
 	ctx := t.Context()
 	tenant, request, err := storePlanSealRequestFor(ctx, s, fmt.Sprintf("compact-%d", jobs), false, func(input *store.IntakeRequest, doc *nodewire.PlanDoc) {
@@ -32,7 +33,7 @@ func compactExchangeFixture(t *testing.T, s *store.Store, jobs int) (*store.Tena
 		t.Fatalf("accept plan: %v", err)
 	}
 	var root string
-	if err := s.DB().QueryRowContext(ctx, `SELECT compact_exchange_root FROM runs WHERE id=$1`, request.RunID).Scan(&root); err != nil || root == "" {
+	if err := s.DB().QueryRowContext(ctx, `SELECT compact_exchange_root FROM runs WHERE id=$1`, request.RunID).Scan(&root); err != nil || (root != "") == (len(noRoot) > 0 && noRoot[0]) {
 		t.Fatalf("accepted compact root %q: %v", root, err)
 	}
 	operator, err := acceptanceBootstrap(ctx, s)
@@ -56,6 +57,8 @@ func compactExchangeFixture(t *testing.T, s *store.Store, jobs int) (*store.Tena
 }
 
 func TestPostgresCompactExchangeReadsOneJob(t *testing.T) {
+	t.Setenv("SPARKWING_COMPACT_EXCHANGE", "1")
+	t.Setenv("SPARKWING_BOUNDED_SCHEDULING", "1")
 	storetest.PostgresURL(t)
 	var queries []string
 	trace := &store.StatementTrace{BeforeStatement: func(q string) { queries = append(queries, q) }}
@@ -100,6 +103,8 @@ func TestPostgresCompactExchangeReadsOneJob(t *testing.T) {
 }
 
 func TestPostgresCompactExchangeTerminalCheckRejectsCoordinatedDrift(t *testing.T) {
+	t.Setenv("SPARKWING_COMPACT_EXCHANGE", "1")
+	t.Setenv("SPARKWING_BOUNDED_SCHEDULING", "1")
 	storetest.PostgresURL(t)
 	s := tracedPlanStore(t, "controller", &store.StatementTrace{})
 	tenant, ref, claim := compactExchangeFixture(t, s, 1)
@@ -185,6 +190,8 @@ func replaceCompactJobProjection(t *testing.T, s *store.Store, ref runspec.NodeR
 }
 
 func TestPostgresCompactDocumentReadStaysInTeam(t *testing.T) {
+	t.Setenv("SPARKWING_COMPACT_EXCHANGE", "1")
+	t.Setenv("SPARKWING_BOUNDED_SCHEDULING", "1")
 	storetest.PostgresURL(t)
 	s := tracedPlanStore(t, "controller", &store.StatementTrace{})
 	tenant, ref, claim := compactExchangeFixture(t, s, 1)
@@ -230,6 +237,8 @@ func shadowScopedJobs(t *testing.T, s *store.Store, includeRuns bool, changeFore
 }
 
 func TestPostgresClockedCapacityJobReadStaysInTeam(t *testing.T) {
+	t.Setenv("SPARKWING_COMPACT_EXCHANGE", "1")
+	t.Setenv("SPARKWING_BOUNDED_SCHEDULING", "1")
 	storetest.PostgresURL(t)
 	s := tracedPlanStore(t, "controller", &store.StatementTrace{})
 	tenant, ref, claim := compactExchangeFixture(t, s, 1)
@@ -251,5 +260,45 @@ func TestPostgresClockedCapacityJobReadStaysInTeam(t *testing.T) {
 	}
 	if _, err := tenant.TransitionNode(ctx, store.StartNode{Ref: ref, Actor: actor, SourceAttempt: new(runspec.AttemptOrdinal(0))}); err != nil {
 		t.Fatalf("scoped start read: %v", err)
+	}
+}
+
+func TestPostgresPlanAcceptedWithoutCompactExchangeKeepsFullReply(t *testing.T) {
+	base := storetest.PostgresURL(t)
+	t.Setenv("SPARKWING_COMPACT_EXCHANGE", "")
+	s := tracedPlanStore(t, "controller", &store.StatementTrace{})
+	tenant, ref, claim := compactExchangeFixture(t, s, 1, true)
+	ctx := t.Context()
+	issued, err := s.AsOperator().ExchangeCapability(ctx, capability.ExchangeSpec{BootstrapPrefix: claim.Award.CapabilityPrefix, CompactJob: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var db string
+	var projection, proof bool
+	if err := s.DB().QueryRowContext(ctx, `SELECT current_database(),r.compact_exchange_json IS NOT NULL,n.compact_exchange_seal IS NOT NULL
+ FROM runs r JOIN nodes n ON n.team=r.team AND n.run_id=r.id WHERE r.team=$1 AND r.id=$2 AND n.node_id=$3`, tenant.Team(), ref.RunID, ref.NodeID).Scan(&db, &projection, &proof); err != nil || projection || proof {
+		t.Fatalf("acceptance with compact exchange disabled: projection=%v proof=%v error=%v", projection, proof, err)
+	}
+	dsn, err := url.Parse(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dsn.Path = "/" + db
+	t.Setenv("SPARKWING_COMPACT_EXCHANGE", "1")
+	reopened, err := store.OpenPostgres(ctx, dsn.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := reopened.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	recovered, err := reopened.ForTeam(ctx, tenant.Team())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, seal, err := recovered.ReadCompactExchangeDocuments(ctx, ref, issued.Capability.Prefix); err != nil || seal != nil {
+		t.Fatalf("run accepted without a projection returned compact data: seal=%v error=%v", seal != nil, err)
 	}
 }

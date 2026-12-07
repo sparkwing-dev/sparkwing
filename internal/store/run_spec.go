@@ -474,7 +474,7 @@ func writeAcceptedPlanTx(ctx context.Context, tx *storeTx, team Team, id string,
 	var compact []byte
 	var compactRoot runspec.Hash
 	var jobSeals [][]byte
-	if tx.dialect == DialectPostgres && claimProjection.AwardCanSkipIdleGraph && spec.Request.Request.Dispatch == runspec.DispatchController {
+	if tx.store.compactExchange && tx.dialect == DialectPostgres && claimProjection.AwardCanSkipIdleGraph && spec.Request.Request.Dispatch == runspec.DispatchController {
 		compact, compactRoot, jobSeals, err = prepareCompactExchange(team, id, spec, plan, raw, storedPlan)
 		if err != nil {
 			return err

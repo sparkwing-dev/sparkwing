@@ -162,6 +162,7 @@ func traceJobLifecycle(t *testing.T, trace *store.StatementTrace, jobs, renewals
 }
 
 func TestPostgresJobLifecycleClockRoundTrips(t *testing.T) {
+	t.Setenv("SPARKWING_BOUNDED_SCHEDULING", "1")
 	storetest.PostgresURL(t)
 	trace := &store.StatementTrace{}
 	var totals store.StatementTraceTotals
@@ -192,6 +193,7 @@ func TestPostgresJobLifecycleClockRoundTrips(t *testing.T) {
 // A write transaction verifies each credential chain under its locks once and keeps it across writes that cannot
 // change authority, so each request reads the job and launcher credentials a fixed number of times.
 func TestPostgresJobLifecycleReusesLockedAuthority(t *testing.T) {
+	t.Setenv("SPARKWING_BOUNDED_SCHEDULING", "1")
 	storetest.PostgresURL(t)
 	trace := &store.StatementTrace{}
 	want := map[string]struct{ authority, clocks, statements int64 }{

@@ -15,14 +15,14 @@ import (
 
 func TestPostgresHostedClaimReadsStayBounded(t *testing.T) {
 	storetest.PostgresURL(t)
-	config := "SPARKWING_FULL_SCHEDULING_VALIDATION"
+	config := "SPARKWING_BOUNDED_SCHEDULING"
 	var firstAward store.UnitClaim
 	measure := func(jobs int, full bool) (int64, uint64) {
 		t.Helper()
 		if full {
-			t.Setenv(config, "1")
-		} else {
 			t.Setenv(config, "")
+		} else {
+			t.Setenv(config, "1")
 		}
 		trace := &store.StatementTrace{}
 		st := tracedPlanStore(t, "controller", trace, fixturePolicies(store.Policies{Intake: hostedClaimIntake{}}))

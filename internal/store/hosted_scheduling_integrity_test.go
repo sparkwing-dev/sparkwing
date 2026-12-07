@@ -21,17 +21,17 @@ func TestPostgresHostedSchedulingValidationSwitch(t *testing.T) {
 	}{
 		{"touched", "barrier", "declaration", "stored scheduling facts", false},
 		{"unrelated", "leaf-0000", "declaration", "", false},
-		{"full unrelated", "leaf-0000", "declaration", "differs from its accepted declaration", true},
+		{"default unrelated", "leaf-0000", "declaration", "differs from its accepted declaration", true},
 		{"full paired edit", "barrier", "paired", "differs from its accepted declaration", true},
 		{"full added row", "extra", "added", "undeclared topology", true},
 		{"full missing row", "leaf-0000", "missing", "has no persisted row", true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			mode := ""
-			if scenario.full {
+			if !scenario.full {
 				mode = "1"
 			}
-			t.Setenv("SPARKWING_FULL_SCHEDULING_VALIDATION", mode)
+			t.Setenv("SPARKWING_BOUNDED_SCHEDULING", mode)
 			trace := &store.StatementTrace{}
 			st := tracedPlanStore(t, "controller", trace)
 			ctx := t.Context()
@@ -103,7 +103,8 @@ func TestPostgresTouchedSchedulingDeclarationOnStartAndReport(t *testing.T) {
 	storetest.PostgresURL(t)
 	for _, route := range []string{"start", "report"} {
 		t.Run(route, func(t *testing.T) {
-			t.Setenv("SPARKWING_FULL_SCHEDULING_VALIDATION", "")
+			t.Setenv("SPARKWING_BOUNDED_SCHEDULING", "1")
+			t.Setenv("SPARKWING_COMPACT_EXCHANGE", "1")
 			s := tracedPlanStore(t, "controller", &store.StatementTrace{})
 			tenant, ref, claim := compactExchangeFixture(t, s, 2)
 			ctx := t.Context()

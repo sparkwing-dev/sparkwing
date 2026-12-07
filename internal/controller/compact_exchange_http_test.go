@@ -77,16 +77,19 @@ func compactExchangeHTTPFixture(t *testing.T) (*engineFixture, *store.Tenant) {
 
 func TestPostgresCompactExchangeNegotiatesOnWire(t *testing.T) {
 	for _, tc := range []struct {
-		name, header          string
+		name, header, mode    string
 		clearRoot, clearProof bool
 	}{
-		{name: "present", header: "v1"},
-		{name: "absent"},
-		{name: "unknown", header: "v99"},
-		{name: "pre-upgrade", header: "v1", clearRoot: true, clearProof: true},
-		{name: "missing proof", header: "v1", clearProof: true},
+		{name: "present", header: "v1", mode: "1"},
+		{name: "default off", header: "v1"},
+		{name: "unknown mode", header: "v1", mode: "unknown"},
+		{name: "absent", mode: "1"},
+		{name: "unknown", header: "v99", mode: "1"},
+		{name: "pre-upgrade", header: "v1", mode: "1", clearRoot: true, clearProof: true},
+		{name: "missing proof", header: "v1", mode: "1", clearProof: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("SPARKWING_COMPACT_EXCHANGE", tc.mode)
 			e, _ := compactExchangeHTTPFixture(t)
 			if tc.clearRoot {
 				engineSQL(t, e.Store, `UPDATE runs SET compact_exchange_root='',compact_exchange_json=NULL WHERE id='run'`)
@@ -119,8 +122,23 @@ func TestPostgresCompactExchangeNegotiatesOnWire(t *testing.T) {
 			if exchanged.Claim.Accepted == nil {
 				t.Fatal("exchange omitted acceptance")
 			}
-			if got, want := exchanged.Claim.Accepted.JobSeal != nil, tc.header == "v1" && !tc.clearProof; got != want {
+			if got, want := exchanged.Claim.Accepted.JobSeal != nil, tc.mode == "1" && tc.header == "v1" && !tc.clearProof; got != want {
 				t.Fatalf("compact=%t, want %t", got, want)
+			}
+			if tc.mode != "1" {
+				accepted := exchanged.Claim.Accepted
+				hint := localhostwire.AcceptedIdentity{RunID: "run", RequestHash: string(accepted.Spec.Request.Hash), SpecHash: string(accepted.Spec.Hash), PlanHash: string(accepted.PlanHash), Generation: 1}
+				r := httptest.NewRequest(http.MethodGet, "/api/v1/runs/run/local-host/nodes/job/snapshot", nil)
+				r.Header.Set("Authorization", "Bearer "+exchanged.Claim.Capability)
+				r.Header.Set(controllerwire.CompactExchangeHeader, "v1")
+				r.Header.Set(localhostwire.AcceptedHeldHeader, hint.Format())
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, r)
+				var snap localhostwire.LocalNodeSnapshot
+				if rec.Code != http.StatusOK || rec.Header().Get(controllerwire.CompactExchangeRootHeader) != "" ||
+					rec.Header().Get(localhostwire.AcceptedOmittedHeader) != "" || json.Unmarshal(rec.Body.Bytes(), &snap) != nil || snap.RunSnapshot.Run.Spec == nil {
+					t.Fatalf("compact-disabled startup did not return full documents: HTTP %d", rec.Code)
+				}
 			}
 			if tc.name == "present" {
 				for _, format := range []string{"v1", "", "v99"} {
@@ -148,6 +166,7 @@ func TestPostgresCompactExchangeNegotiatesOnWire(t *testing.T) {
 }
 
 func TestPostgresCompactExchangeDoesNotProjectDirectRunner(t *testing.T) {
+	t.Setenv("SPARKWING_COMPACT_EXCHANGE", "1")
 	e, _ := compactExchangeHTTPFixture(t)
 	engineHTTPRoot(t, e, "a", "direct", []capability.Grant{capability.NodesClaim})
 	claim, err := e.Store.AsOperator().ClaimUnit(t.Context(), store.UnitDemand{CapabilityPrefix: "direct", Target: &store.UnitRef{Kind: capability.UnitNode, RunID: "run", NodeID: "job"}})

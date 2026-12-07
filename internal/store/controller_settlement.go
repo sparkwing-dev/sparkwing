@@ -34,7 +34,7 @@ func transitionNodeTx(ctx context.Context, tx *storeTx, team Team, change nodeTr
 	}
 	if !applied.Replayed && !applied.Waiting {
 		now := tx.now(ctx)
-		if (change.Cause == runstate.CauseAward || change.Cause == runstate.CauseStart || change.Cause == runstate.CauseReport) && tx.dialect == DialectPostgres && !tx.store.fullSchedulingValidation {
+		if (change.Cause == runstate.CauseAward || change.Cause == runstate.CauseStart || change.Cause == runstate.CauseReport) && tx.dialect == DialectPostgres && tx.store.boundedScheduling {
 			handled, err := settleIdleControllerJobTx(ctx, tx, team, change.Ref, owner, change.Cause == runstate.CauseReport, appliedRow)
 			if handled || err != nil {
 				return applied, err
