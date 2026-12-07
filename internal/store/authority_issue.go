@@ -687,7 +687,14 @@ func exchangeCapabilityTx(ctx context.Context, tx *storeTx, spec capability.Exch
 	if c.Delivery != capability.DeliveryBootstrap || c.Parent == nil || !slices.Contains(c.Grants, capability.ClaimExchange) {
 		return capability.Capability{}, authorityError(hosterr.Forbidden, "authority is not an exchangeable bootstrap")
 	}
-	row, err := tx.operator.loadAwardRowTx(ctx, tx, capability.AwardSpec{Unit: c.Unit, UnitID: c.UnitID})
+	var now time.Time
+	var row awardRow
+	award := capability.AwardSpec{Unit: c.Unit, UnitID: c.UnitID}
+	if tx.store.usesPostgresClock() {
+		row, err = tx.operator.loadAwardRowAtTx(ctx, tx, award, &now)
+	} else {
+		row, err = tx.operator.loadAwardRowTx(ctx, tx, award)
+	}
 	if err != nil {
 		return capability.Capability{}, err
 	}
@@ -695,7 +702,13 @@ func exchangeCapabilityTx(ctx context.Context, tx *storeTx, spec capability.Exch
 	if c.Binding.Expansion != nil {
 		generation = c.Binding.Expansion.Generation
 	}
-	if row.prefix != spec.BootstrapPrefix || row.holder != c.Binding.Holder || row.generation != generation || !row.lease.Valid || row.lease.Int64 <= tx.now(ctx).UnixNano() {
+	if row.prefix != spec.BootstrapPrefix || row.holder != c.Binding.Holder || row.generation != generation || !row.lease.Valid {
+		return capability.Capability{}, authorityError(hosterr.LockHeld, "bootstrap unit fence has ended")
+	}
+	if now.IsZero() {
+		now = tx.now(ctx)
+	}
+	if row.lease.Int64 <= now.UnixNano() {
 		return capability.Capability{}, authorityError(hosterr.LockHeld, "bootstrap unit fence has ended")
 	}
 	policy, ok := awardPolicy(c.Purpose)
