@@ -9,7 +9,7 @@ import (
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
-func validateAwardDeclaration(row runstate.NodeRow) error {
+func validateTouchedScheduleDeclaration(row runstate.NodeRow) error {
 	var job nodewire.JobSpec
 	if err := decodeScheduleDeclaration(row.Spec, &job); err != nil {
 		return err
@@ -24,9 +24,9 @@ func validateAwardDeclaration(row runstate.NodeRow) error {
 	return validateScheduleState(row)
 }
 
-// safety: the awarded job is nonterminal. With no approvals, generators, cancellations
+// safety: an awarded or started job is nonterminal. With no approvals, generators, cancellations
 // or unreleased jobs, the graph cannot produce a node decision or a run verdict.
-func settleIdleControllerAwardTx(ctx context.Context, tx *storeTx, team Team, ref runspec.NodeRef, actor *runstate.Actor) (bool, error) {
+func settleIdleControllerJobTx(ctx context.Context, tx *storeTx, team Team, ref runspec.NodeRef, actor *runstate.Actor) (bool, error) {
 	if actor == nil {
 		return false, tx.err
 	}
@@ -53,7 +53,7 @@ func settleIdleControllerAwardTx(ctx context.Context, tx *storeTx, team Team, re
 	if err != nil {
 		return true, err
 	}
-	if err := validateAwardDeclaration(row); err != nil {
+	if err := validateTouchedScheduleDeclaration(row); err != nil {
 		return true, err
 	}
 	binding := runstate.CapacityBinding{RunID: runID, Generation: int64(actor.Owner.Generation)}

@@ -88,10 +88,10 @@ func tracePlanAcceptance(t *testing.T, s *store.Store, trace *store.StatementTra
 }
 
 // perf: step runs after each request of one hosted job so a caller can take that request's statement counts.
-func traceJobLifecycle(t *testing.T, trace *store.StatementTrace, renewals int, step func(string)) {
+func traceJobLifecycle(t *testing.T, trace *store.StatementTrace, jobs, renewals int, step func(string)) {
 	t.Helper()
 	s := tracedPlanStore(t, "controller", trace)
-	tenant, runID := tracePlanAcceptance(t, s, trace, 1)
+	tenant, runID := tracePlanAcceptance(t, s, trace, jobs)
 	trace.Take()
 	ctx := t.Context()
 	operator, err := acceptanceBootstrap(ctx, s)
@@ -155,7 +155,7 @@ func TestPostgresJobLifecycleClockRoundTrips(t *testing.T) {
 	storetest.PostgresURL(t)
 	trace := &store.StatementTrace{}
 	var totals store.StatementTraceTotals
-	traceJobLifecycle(t, trace, 1, func(string) {
+	traceJobLifecycle(t, trace, 1, 1, func(string) {
 		step := trace.Take()
 		totals.Statements += step.Statements
 		totals.ClockReads += step.ClockReads
@@ -187,7 +187,7 @@ func TestPostgresJobLifecycleReusesLockedAuthority(t *testing.T) {
 	want := map[string]struct{ authority, clocks int64 }{
 		"claim": {11, 51}, "exchange": {11, 6}, "capacity": {6, 18}, "start": {4, 30}, "renewal": {7, 17}, "completion": {4, 41},
 	}
-	traceJobLifecycle(t, trace, 2, func(request string) {
+	traceJobLifecycle(t, trace, 1, 2, func(request string) {
 		got := trace.Take()
 		t.Logf("%s: %d statements, %d credential reads, %d clock reads", request, got.Statements, got.AuthorityReads, got.ClockReads)
 		if w := want[request]; got.AuthorityReads != w.authority || got.ClockReads > w.clocks {

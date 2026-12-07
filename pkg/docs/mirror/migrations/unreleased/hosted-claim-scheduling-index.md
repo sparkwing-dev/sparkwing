@@ -8,4 +8,4 @@ pre-upgrade backup before building the index.
 Newly accepted plans store the source fields used by the hosted launcher. Older
 plans and launchers continue to use the full claim response. On PostgreSQL, set
 `SPARKWING_FULL_SCHEDULING_VALIDATION=1` in the controller environment and
-restart it to check the full scheduling graph on every job award.
+restart it to check the full scheduling graph on every job award and start.
