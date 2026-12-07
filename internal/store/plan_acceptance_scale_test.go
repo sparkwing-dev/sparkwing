@@ -199,6 +199,9 @@ func TestPostgresJobLifecycleReusesLockedAuthority(t *testing.T) {
 	}
 	traceJobLifecycle(t, trace, 1, 2, func(request string, _ *store.Store) {
 		got := trace.Take()
+		if request == "capacity" && got.Statements > 68 {
+			t.Errorf("capacity used %d statements, want at most 68", got.Statements)
+		}
 		if request == "renewal" && got.Statements > 77 {
 			t.Errorf("renewal used %d statements, want at most 77", got.Statements)
 		}

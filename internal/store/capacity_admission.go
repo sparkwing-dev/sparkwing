@@ -100,12 +100,19 @@ func (t *Tenant) admitWorkTx(ctx context.Context, tx *storeTx, binding runstate.
 		return runstate.AcquireSlotResponse{}, err
 	}
 	var jobRow runstate.NodeRow
+	var now time.Time
 	// An approval has no execution award and never participates in job groups.
 	if binding.NodeID != "" {
 		var spec, execution []byte
 		var wait sql.NullInt64
 		query := `SELECT ` + lifecycleNodeColumns + `,spec_json,execution_json,group_wait_started_at FROM nodes WHERE team=? AND run_id=? AND node_id=?`
-		row, err := scanLifecycleNode(tx.QueryRowContext(ctx, query, t.team, binding.RunID, binding.NodeID), runspec.RunID(binding.RunID), &spec, &execution, &wait)
+		var facts rowScanner
+		if tx.store.usesPostgresClock() {
+			facts = tx.queryRowWithClock(ctx, &now, query, t.team, binding.RunID, binding.NodeID)
+		} else {
+			facts = tx.QueryRowContext(ctx, query, t.team, binding.RunID, binding.NodeID)
+		}
+		row, err := scanLifecycleNode(facts, runspec.RunID(binding.RunID), &spec, &execution, &wait)
 		if errors.Is(err, sql.ErrNoRows) {
 			return runstate.AcquireSlotResponse{}, notFound("job", binding.NodeID)
 		}
@@ -129,7 +136,9 @@ func (t *Tenant) admitWorkTx(ctx context.Context, tx *storeTx, binding runstate.
 		row.GroupWaitStartedAt = stateTime(wait)
 		jobRow = row
 	}
-	now := tx.now(ctx)
+	if now.IsZero() {
+		now = tx.now(ctx)
+	}
 	expires, err := capacityLeaseCeilingTx(ctx, tx, t.team, binding.RunID, binding.NodeID, now.Add(defaultConcurrencyLease).UnixNano())
 	if err != nil {
 		return runstate.AcquireSlotResponse{}, err
