@@ -60,7 +60,13 @@ func TestSQLiteRunSummaryRespectsStatementLimits(t *testing.T) {
 		branches, statuses int
 		compound           bool
 	}{
-		{500, 0, true}, {501, 0, false}, {100, 400, false},
+		{16, 0, true},
+		{17, 0, false},
+		{8, 122, true},
+		{8, 123, false},
+		{500, 0, false},
+		{252, 125, false},
+		{100, 400, false},
 	} {
 		q := RunPageQuery{Limit: 20, Through: 1000}
 		for i := range tc.branches {

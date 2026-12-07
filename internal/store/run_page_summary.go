@@ -81,8 +81,9 @@ func runSummaryPageStatement(dialect Dialect, team Team, q RunPageQuery, where s
 	pipelines, branches := max(1, len(q.Pipelines)), max(1, len(q.Branches))
 	// perf: SQLite merges equality ranges in number order. One range per distinct pair
 	// keeps repeated selectors from duplicating runs and avoids sorting the matching history.
-	// safety: the compound-select and variable limits apply to the whole statement.
-	const maxTerms, maxVariables = 500, 32766
+	// perf: preparing many ranges or repeating long filter lists can cost more than
+	// scanning the covering index once.
+	const maxTerms, maxVariables = 16, 1024
 	terms := pipelines * branches
 	paramsPerTerm := 4 + len(values) - (pipelines - 1) - (branches - 1)
 	if terms == 1 || terms > maxTerms || terms*paramsPerTerm+1 > maxVariables {
