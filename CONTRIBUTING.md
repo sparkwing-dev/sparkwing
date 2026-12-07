@@ -598,6 +598,14 @@ store startup reconciles before serving and preserves audit retention. The tempo
 exception requires the current schema and baseline digest.
 `TestSchema41ScrubsPendingSchema40OIDCAuditInEachDialect` guards reconciliation
 after the argument-format upgrade on both store dialects.
+The local API socket owner can update only run and node metric retention.
+`internal/controller/storage.go` checks the transport and deployment.
+`internal/store/operator_settings.go` rechecks the subject and grant in the write
+transaction and records the grant in the audit event. Guards:
+`TestStorageRetentionWriteChecksDeploymentAndCaller`,
+`TestRetentionPeerWriteRechecksSubjectAndGrant` and
+`TestLocalRetentionCLIChangesPolicyBeforeNextWorkerPass`.
+
 Run retention marks an expired run only under its row lock and after every keep
 rule holds no longer: the latest finished and successful run of each pipeline and
 branch, pins, claimed work, uploads in progress and live dependents; undelivered

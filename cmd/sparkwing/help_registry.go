@@ -545,7 +545,9 @@ var commandSynopses = map[string]string{
 	"sparkwing operator limits":                     "Manage deployment operational ceilings",
 	"sparkwing operator limits set":                 "Set a deployment operational ceiling",
 	"sparkwing operator limits show":                "Print every compute guard and visible runner usage",
-	"sparkwing operator object-store":               "Operate the controller's object-store request budget",
+	"sparkwing operator object-store":               "Manage storage settings and object-store request budgets",
+	"sparkwing operator object-store show-settings": "Show the controller's storage settings",
+	"sparkwing operator object-store set-retention": "Set run and node metric retention",
 	"sparkwing operator object-store reset-breaker": "Clear a tripped object-store budget or ceiling freeze",
 	"sparkwing operator object-store status":        "Show the controller's object-store request budget",
 	"sparkwing operator secrets":                    "Maintain the controller's sealed values",
@@ -812,6 +814,8 @@ var commandIntros = map[string]string{
 	"sparkwing operator limits show":                "Show operational limits and visible runner usage under operator authority.",
 	"sparkwing operator object-store reset-breaker": "Clear the controller's tripped object-store budget breaker under operator authority.",
 	"sparkwing operator object-store status":        "Show the controller's object-store request budget and breaker state.",
+	"sparkwing operator object-store show-settings": "Show retention windows, the database alarm threshold and the default storage tier.",
+	"sparkwing operator object-store set-retention": "Update the supplied retention windows. Other storage settings keep their values.",
 	"sparkwing operator secrets rotate":             "Reseal the controller's stored secrets and keys under its current encryption key. Use --verify to check remaining old-key rows without writing.",
 	"sparkwing operator teams create":               "Create a team and print its first administrator credential once. Existing or retired slugs are refused.",
 	"sparkwing operator teams reissue-admin":        "Print a fresh administrator credential once for a team nobody signs in to. Teams with members who sign in or open invitations are refused.",
@@ -900,6 +904,8 @@ var briefFlags = map[string]bool{
 }
 
 var commandExamples = map[string][]Example{
+	"sparkwing operator object-store set-retention": {{"Keep finished runs for 30 days", "sparkwing operator object-store set-retention --run-retention-days 30"}},
+
 	"sparkwing billing balance":  {{"Show the balance", "sparkwing billing balance --profile prod"}, {"Print only the credits", "sparkwing billing balance --profile prod -o plain"}},
 	"sparkwing runs":             {{"Find a run to inspect", "sparkwing runs list"}},
 	"sparkwing pipeline":         {{"Inspect the available pipelines", "sparkwing pipeline list"}},

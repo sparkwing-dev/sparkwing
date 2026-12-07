@@ -13,7 +13,7 @@ Manage deployment operations
 - `teams` -- Create teams and renew their administrators under operator authority
 - `warm-capacity` -- Manage warm Cloud capacity per hardware class
 - `limits` -- Manage deployment operational ceilings
-- `object-store` -- Operate the controller's object-store request budget
+- `object-store` -- Manage storage settings and object-store request budgets
 - `secrets` -- Maintain the controller's sealed values
 - `tokens` -- Manage deployment service credentials
 
@@ -82,11 +82,13 @@ Show operational limits and visible runner usage under operator authority.
 
 ## `sparkwing operator object-store`
 
-Operate the controller's object-store request budget
+Manage storage settings and object-store request budgets
 
 ### Subcommands
 
 - `reset-breaker` -- Clear a tripped object-store budget or ceiling freeze
+- `show-settings` -- Show the controller's storage settings
+- `set-retention` -- Set run and node metric retention
 - `status` -- Show the controller's object-store request budget
 
 ### Flags
@@ -103,6 +105,51 @@ Operate the controller's object-store request budget
 Clear a tripped object-store budget or ceiling freeze
 
 Clear the controller's tripped object-store budget breaker under operator authority.
+
+### Flags
+
+| Flag | Description |
+|---|---|
+| `-o, --output FORMAT` | Pretty on a terminal; JSON when piped; explicit format wins. Values: pretty, json, plain. |
+| `-C, --checkout PATH` | Resolve the project from this local checkout path. |
+| `-h, --help` | Show command help without executing. |
+| `--help-all` | Include uncommon flags in command help. |
+| `--profile NAME` | Controller connection profile from your config. Without it, or with --profile=, the command uses the local controller. |
+
+## `sparkwing operator object-store set-retention`
+
+Set run and node metric retention
+
+Update the supplied retention windows. Other storage settings keep their values.
+
+Set either retention window or both. Zero disables expiration for that window. Each retention worker reads the new value on its next pass without a restart.
+
+Use the local controller as its OS owner, or select a deployment administrator profile.
+
+### Flags
+
+| Flag | Description |
+|---|---|
+| `-o, --output FORMAT` | Pretty on a terminal; JSON when piped; explicit format wins. Values: pretty, json, plain. |
+| `-C, --checkout PATH` | Resolve the project from this local checkout path. |
+| `-h, --help` | Show command help without executing. |
+| `--help-all` | Include uncommon flags in command help. |
+| `--profile NAME` | Controller connection profile from your config. Without it, or with --profile=, the command uses the local controller. |
+| `--run-retention-days DAYS` | Keep finished runs for this many days. Zero disables run expiration. |
+| `--node-metric-retention-days DAYS` | Keep node metrics for this many days. Zero disables node metric expiration. |
+
+### Examples
+
+```sh
+# Keep finished runs for 30 days
+sparkwing operator object-store set-retention --run-retention-days 30
+```
+
+## `sparkwing operator object-store show-settings`
+
+Show the controller's storage settings
+
+Show retention windows, the database alarm threshold and the default storage tier.
 
 ### Flags
 

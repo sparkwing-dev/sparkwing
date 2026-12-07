@@ -1,10 +1,23 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
+	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
+	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
+	"github.com/sparkwing-dev/sparkwing/internal/store"
+	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
+	"github.com/sparkwing-dev/sparkwing/internal/wingd/localcontroller"
 )
 
 func TestLocalControllerOwnerCanWriteStorageSettings(t *testing.T) {
@@ -22,5 +35,96 @@ func TestLocalControllerOwnerCanWriteStorageSettings(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(response.Body)
 		t.Fatalf("storage settings write returned %d: %s", response.StatusCode, body)
+	}
+}
+
+func TestLocalRetentionCLIChangesPolicyBeforeNextWorkerPass(t *testing.T) {
+	now := time.Now()
+	var st *store.Store
+	var retire func(context.Context) bool
+	options := productionLocalPolicyClientWithBinding(t, t.TempDir(), func(b localcontroller.Binding, services localcontroller.Services) {
+		st, retire = b.Store, services.Retire
+		teststore.RegisterSQLite(t, b.Store, filepath.Join(b.Home, "state.db"))
+	}, teststore.WithClock(func() time.Time { return now }))
+	manager, err := client.NewOperatorManager(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connect := func(context.Context, string) (controllerwire.OperatorManager, func(), error) {
+		return manager, func() {}, nil
+	}
+	run := func(command string, flags ...string) (controllerwire.StorageSettings, error) {
+		t.Helper()
+		args := append([]string{"operator", "object-store", command, "-o", "json"}, flags...)
+		inv, err := clisurface.Parse("sparkwing", args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := runOperatorObjectStoreCommand(t.Context(), inv, &out, connect); err != nil {
+			return controllerwire.StorageSettings{}, err
+		}
+		var settings controllerwire.StorageSettings
+		if err := json.Unmarshal(out.Bytes(), &settings); err != nil {
+			t.Fatal(err)
+		}
+		return settings, nil
+	}
+	if err := st.AsOperator().WriteStorageSettings(t.Context(), teststore.OperatorAuthorized(t, st, ""), store.StorageSettings{AuditRetentionDays: 30, NodeMetricRetentionDays: 14, DatabaseAlarmBytes: 1024, DefaultTier: "free"}); err != nil {
+		t.Fatal(err)
+	}
+	for i, seed := range []struct{ id, status string }{
+		{"expired", "success"}, {"pinned", "success"}, {"newest-success", "success"}, {"latest", "failed"},
+	} {
+		created := now.AddDate(0, 0, -45+i)
+		if err := teststore.SeedRun(st, t.Context(), store.DefaultTeam, store.Run{RunSummary: runstate.RunSummary{
+			ID: seed.id, Number: int64(i + 1), Pipeline: "retention", Status: seed.status, CreatedAt: created,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db := teststore.SQL(t, st)
+	if _, err := db.Exec(`INSERT INTO run_pins(team,run_id,pinned_by,pinned_at) VALUES (?,?,?,?)`,
+		store.DefaultTeam, "pinned", "fixture", now.UnixNano()); err != nil {
+		t.Fatal(err)
+	}
+	remaining := func() string {
+		t.Helper()
+		var ids string
+		if err := db.QueryRow(`SELECT group_concat(id, ',') FROM (SELECT id FROM runs ORDER BY id)`).Scan(&ids); err != nil {
+			t.Fatal(err)
+		}
+		return ids
+	}
+	retire(t.Context())
+	if ids := remaining(); ids != "expired,latest,newest-success,pinned" {
+		t.Fatalf("runs before setting retention = %s", ids)
+	}
+	for _, invalid := range []struct{ value, message string }{
+		{"-1", "storage settings require nonnegative limits and a known tier"},
+		{"1000000000", "request failed"},
+	} {
+		if _, err := run("set-retention", "--run-retention-days="+invalid.value); err == nil || !strings.Contains(err.Error(), invalid.message) {
+			t.Fatalf("invalid retention %s returned %v, want %q", invalid.value, err, invalid.message)
+		}
+	}
+	want := controllerwire.StorageSettings{AuditRetentionDays: 30, RunRetentionDays: 7, NodeMetricRetentionDays: 14, DatabaseAlarmBytes: 1024, DefaultTier: "free"}
+	if got, err := run("set-retention", "--run-retention-days", "7"); got != want || err != nil {
+		t.Fatalf("set settings = %+v, %v, want %+v", got, err, want)
+	}
+	if got, err := run("show-settings"); got != want || err != nil {
+		t.Fatalf("read settings = %+v, %v, want %+v", got, err, want)
+	}
+	if !retire(t.Context()) {
+		t.Fatal("the next worker pass found no run to retire")
+	}
+	var marked string
+	if err := db.QueryRow(`SELECT run_id FROM run_retirements`).Scan(&marked); err != nil || marked != "expired" {
+		t.Fatalf("marked run = %q, %v", marked, err)
+	}
+	for pass := 0; pass < 5 && retire(t.Context()); pass++ {
+	}
+	if ids := remaining(); ids != "latest,newest-success,pinned" {
+		t.Fatalf("runs after next retirement pass = %s", ids)
 	}
 }
