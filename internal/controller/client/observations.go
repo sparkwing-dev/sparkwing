@@ -46,7 +46,7 @@ func runQueryParams(query controllerwire.RunQuery) (url.Values, error) {
 	params := url.Values{"limit": {strconv.Itoa(query.Limit)}}
 	for key, value := range map[string]string{
 		"parent_run_id": query.ParentRunID, "cursor": query.Cursor, "pipeline": query.Pipeline,
-		"status": query.Status, "sha": query.SHA, "error": query.Error, "search": query.Search,
+		"status": query.Status, "sha": query.SHA, "error": query.Error, "search": query.Search, "view": query.View,
 	} {
 		if value != "" {
 			params.Set(key, value)

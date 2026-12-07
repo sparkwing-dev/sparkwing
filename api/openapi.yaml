@@ -3900,6 +3900,8 @@ components:
             - type: "null"
         truncated:
           type: boolean
+        view:
+          type: string
       required:
         - runs
         - next_cursor
@@ -12508,6 +12510,13 @@ paths:
           name: root_only
           schema:
             type: boolean
+        - description: Select summary for listing fields only. Error and search filters return full details. A summary page reports view=summary.
+          in: query
+          name: view
+          schema:
+            enum:
+              - summary
+            type: string
       responses:
         2XX:
           content:
@@ -12864,6 +12873,8 @@ paths:
                       - type: "null"
                   truncated:
                     type: boolean
+                  view:
+                    type: string
                 required:
                   - runs
                   - next_cursor

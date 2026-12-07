@@ -3,6 +3,8 @@ package controller
 import (
 	"encoding/json"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strconv"
@@ -117,6 +119,130 @@ func TestRunPagePushedFiltersSelectExactlyWhatTheGoFilterSelects(t *testing.T) {
 		}
 		if !tc.sqlKeepsMore && !reflect.DeepEqual(candidates, want) {
 			t.Errorf("%+v: SQL loads %v, want exactly %v", tc.query, candidates, want)
+		}
+		if tc.query.MatchesFailureText() {
+			continue
+		}
+		query := runPageQuery(tc.query, math.MaxInt64)
+		query.Limit = 50
+		summaries, err := tenant.ListRunSummaries(t.Context(), a, query, func(run store.RunListEntry) bool { return runListEntryMatches(run, tc.query) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := []string{}
+		for _, run := range summaries.Views {
+			ids = append(ids, run.ID)
+		}
+		if !reflect.DeepEqual(ids, want) {
+			t.Errorf("%+v: summary selection %v, full selection %v", tc.query, ids, want)
+		}
+	}
+}
+
+func TestRunListServesSummariesOnlyWhenItsFiltersReadNoFailures(t *testing.T) {
+	server, tenant := engineRuntimeStore(t)
+	run, err := tenant.ReadRun(t.Context(), "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.Request.RunID = "original"
+	run.Request.Request.Agent = "build-bot"
+	run.Request.Request.RequestedArgs = map[string]string{"platform": "arm64"}
+	request, err := json.Marshal(run.Request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lineage := runspec.Lineage{RetryOf: "original", RetryReason: "rerun after runner restart"}
+	encoded, err := json.Marshal(lineage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	engineSQL(t, server.Store, `UPDATE runs SET request_json=?,lineage_json=?,retry_of='original' WHERE team='a' AND id='run'`, request, encoded)
+	options, _, _ := memberObservationOptions(t, server.Store, nil)
+	reader, err := client.NewRunReader(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, err := reader.ListRuns(t.Context(), controllerwire.RunQuery{Limit: 5})
+	if err != nil || len(full.Runs) != 1 || full.View != "" {
+		t.Fatalf("full page: %+v %v", full, err)
+	}
+	summary, err := reader.ListRuns(t.Context(), controllerwire.RunQuery{Limit: 5, View: controllerwire.RunViewSummary})
+	if err != nil || len(summary.Runs) != 1 || summary.View != controllerwire.RunViewSummary {
+		t.Fatalf("summary page: %+v %v", summary, err)
+	}
+	got, want := summary.Runs[0], full.Runs[0]
+	if got.ID != want.ID || got.Number != want.Number || got.Status != want.Status || !reflect.DeepEqual(got.StartedAt, want.StartedAt) ||
+		!reflect.DeepEqual(got.FinishedAt, want.FinishedAt) || got.Inputs.Pipeline != want.Inputs.Pipeline || !reflect.DeepEqual(got.Inputs.Git, want.Inputs.Git) ||
+		got.Inputs.Agent != want.Inputs.Agent || !reflect.DeepEqual(got.Inputs.Lineage, want.Inputs.Lineage) {
+		t.Fatalf("summary detail %+v differs from the full detail %+v in a listed field", got, want)
+	}
+	if got.Inputs.Agent != "build-bot" || got.Inputs.Lineage != lineage {
+		t.Fatalf("summary lost retry metadata: %+v", got.Inputs)
+	}
+	if len(want.Inputs.RequestedArgs) != 1 || len(got.Inputs.RequestedArgs) != 0 || len(got.Inputs.Args) != 0 || len(got.Jobs) != 0 || got.Engine != nil {
+		t.Fatal("summary must exclude arguments and execution details")
+	}
+	for _, query := range []controllerwire.RunQuery{{Limit: 5, View: controllerwire.RunViewSummary, Error: "x"}, {Limit: 5, View: controllerwire.RunViewSummary, Search: "ci"}} {
+		page, err := reader.ListRuns(t.Context(), query)
+		if err != nil || page.View != "" {
+			t.Fatalf("%+v: page view %q %v, want full details for a filter that reads failures", query, page.View, err)
+		}
+	}
+}
+
+func TestRunListProjectionPreservesIssuedCursors(t *testing.T) {
+	server, _ := engineRuntimeStore(t)
+	logSearchCandidate(t, server.Store, "second", 2, "ci")
+	options, _, _ := memberObservationOptions(t, server.Store, nil)
+	reader, err := client.NewRunReader(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// safety: re-encoding the v0.86.1 cursor with today's encoder would hide changes that invalidate issued cursors.
+	const previous = "eyJzY29wZSI6IjM5MTM0NzVmMDA0NDc1YWE1NTdjZTdmZTZhMDhhOTAwNTdlYjJlYTg4MzMwOGI0MjBkZTEyOWE4NDIyMmVlMWYiLCJzbmFwc2hvdCI6MiwidGhyb3VnaCI6MX0"
+	for _, view := range []string{"", controllerwire.RunViewSummary} {
+		q := controllerwire.RunQuery{Limit: 1, View: view}
+		first, err := reader.ListRuns(t.Context(), q)
+		if err != nil || first.NextCursor != previous {
+			t.Fatalf("view %q produced cursor %q: %v", view, first.NextCursor, err)
+		}
+		q.Cursor = previous
+		next, err := reader.ListRuns(t.Context(), q)
+		if err != nil || len(next.Runs) != 1 || next.Runs[0].ID != "run" || next.Truncated {
+			t.Fatalf("view %q after old cursor: %+v, %v", view, next, err)
+		}
+	}
+}
+
+func TestRunListViewMustNameOneSupportedProjection(t *testing.T) {
+	fixture, _ := engineRuntimeStore(t)
+	options, _, server := memberObservationOptions(t, fixture.Store, nil)
+	token, err := options.Bearer(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		query  string
+		status int
+	}{
+		{"view=summary", http.StatusOK},
+		{"view=details", http.StatusBadRequest},
+		{"view=", http.StatusBadRequest},
+		{"view=summary&view=summary", http.StatusBadRequest},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/runs?limit=1&"+test.query, nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		server.Handler().ServeHTTP(w, r)
+		if w.Code != test.status {
+			t.Errorf("%s: got %d, want %d", test.query, w.Code, test.status)
+		}
+		if test.status == http.StatusOK {
+			var page controllerwire.RunPage
+			if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || page.View != controllerwire.RunViewSummary {
+				t.Errorf("summary without Accept header: view %q, %v", page.View, err)
+			}
 		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 )
 
@@ -43,6 +44,12 @@ func (s *Server) handleRunPage(w http.ResponseWriter, r *http.Request, a capabil
 	if err != nil {
 		return err
 	}
+	if views, ok := r.URL.Query()["view"]; ok {
+		if len(views) != 1 || views[0] != controllerwire.RunViewSummary {
+			return invalidEngineBody("view must be summary or absent")
+		}
+		query.View = views[0]
+	}
 	tenant, err := s.reportingTenant(r, a)
 	if err != nil {
 		return engineLookupError(err)
@@ -61,20 +68,30 @@ func (s *Server) handleRunPage(w http.ResponseWriter, r *http.Request, a capabil
 }
 
 func (s *Server) readRunPage(ctx context.Context, tenant *store.Tenant, a capability.Authorized, query controllerwire.RunQuery, cursor *runPageCursor) (controllerwire.RunPage, error) {
-	result, err := tenant.ListRunPage(ctx, a, runPageQuery(query, cursor.Through), func(view store.RunView) bool { return runSelectionMatches(view, query) })
+	q := runPageQuery(query, cursor.Through)
+	if query.View == controllerwire.RunViewSummary && !query.MatchesFailureText() {
+		result, err := tenant.ListRunSummaries(ctx, a, q, func(run store.RunListEntry) bool { return runListEntryMatches(run, query) })
+		if err != nil {
+			return controllerwire.RunPage{}, err
+		}
+		page := controllerwire.RunPage{View: controllerwire.RunViewSummary, Runs: make([]controllerwire.RunDetail, 0, len(result.Views))}
+		for _, row := range result.Views {
+			page.Runs = append(page.Runs, controllerwire.RunDetail{
+				ID: row.ID, Number: row.Number, Status: row.Status, Team: a.Target.Team, StateSeq: row.StateSeq,
+				StartedAt: row.StartedAt, FinishedAt: row.FinishedAt, CancelRequestedAt: row.CancelRequestedAt,
+				Inputs: runspec.Display{Pipeline: row.InputPipeline, Git: row.Git, Agent: row.Agent, Lineage: row.Lineage},
+			})
+		}
+		return cursor.finish(page, result.Newest, result.More)
+	}
+	result, err := tenant.ListRunPage(ctx, a, q, func(view store.RunView) bool { return runSelectionMatches(view, query) })
 	if err != nil {
 		return controllerwire.RunPage{}, err
 	}
-	// safety: the cursor pins the newest run in range, matching or not, so later pages exclude runs admitted after
-	// the first page.
-	if cursor.Snapshot == math.MaxInt64 && result.Newest > 0 {
-		cursor.Snapshot = result.Newest
-	}
 	page := controllerwire.RunPage{Runs: make([]controllerwire.RunDetail, 0, len(result.Views))}
 	for _, view := range result.Views {
-		run := view.Snapshot.Run
 		target := a.Target
-		target.RunID = run.ID
+		target.RunID = view.Snapshot.Run.ID
 		facts, err := s.engineController.runViewStatus(ctx, view)
 		if err != nil {
 			return controllerwire.RunPage{}, err
@@ -84,15 +101,24 @@ func (s *Server) readRunPage(ctx context.Context, tenant *store.Tenant, a capabi
 			return controllerwire.RunPage{}, err
 		}
 		page.Runs = append(page.Runs, detail)
-		cursor.Through = run.Number - 1
 	}
-	if result.More {
-		body, err := json.Marshal(cursor)
-		if err != nil {
-			return controllerwire.RunPage{}, err
-		}
-		page.NextCursor, page.Truncated = base64.RawURLEncoding.EncodeToString(body), true
+	return cursor.finish(page, result.Newest, result.More)
+}
+
+func (cursor *runPageCursor) finish(page controllerwire.RunPage, newest int64, more bool) (controllerwire.RunPage, error) {
+	if !more {
+		return page, nil
 	}
+	// safety: pin the newest run in range even when it did not match, so later pages exclude new arrivals.
+	if cursor.Snapshot == math.MaxInt64 {
+		cursor.Snapshot = newest
+	}
+	cursor.Through = page.Runs[len(page.Runs)-1].Number - 1
+	body, err := json.Marshal(cursor)
+	if err != nil {
+		return controllerwire.RunPage{}, err
+	}
+	page.NextCursor, page.Truncated = base64.RawURLEncoding.EncodeToString(body), true
 	return page, nil
 }
 

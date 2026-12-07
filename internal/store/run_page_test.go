@@ -5,6 +5,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -297,5 +298,65 @@ func TestRunPageLeavesOversizedListsToTheCallersMatch(t *testing.T) {
 	oversized, err := tenant.ListRunPage(t.Context(), a, store.RunPageQuery{Through: math.MaxInt64, Limit: 5, Branches: list(70000, "main"), Repos: list(70000, "acme/main"), ExcludeBranches: list(70000, "x"), ExcludeRepos: list(70000, "y")}, all)
 	if err != nil || !reflect.DeepEqual(pageIDs(oversized), []string{"run-other", "run-main"}) {
 		t.Fatalf("oversized lists: %v %v", pageIDs(oversized), err)
+	}
+}
+
+func TestRunSummaryPagesReadOneSetOfRunRowsPerBatch(t *testing.T) {
+	var runs []pageRun
+	for i := 0; i < 201; i++ {
+		runs = append(runs, pageRun{team: "a", id: fmt.Sprintf("run-%03d", i), pipeline: "build", status: "running", started: int64(i + 1)})
+	}
+	st, tenant, a := runPageStore(t, runs)
+	if err := teststore.SeedNode(st, t.Context(), store.Node{RunID: "run-200", NodeID: "compile", Status: "pending"}); err != nil {
+		t.Fatal(err)
+	}
+	q := store.RunPageQuery{Through: math.MaxInt64, Limit: 1}
+	full, err := tenant.ListRunPage(t.Context(), a, q, func(store.RunView) bool { return true })
+	if err != nil || len(full.Views) != 1 || len(full.Views[0].Snapshot.Nodes) == 0 {
+		t.Fatalf("expected a run with jobs: %v", err)
+	}
+	count := st.TestOnlyCountQueries(t)
+	for _, tc := range []struct{ limit, batches int }{{1, 1}, {20, 1}, {200, 3}} {
+		q.Limit = tc.limit
+		page, err := tenant.ListRunSummaries(t.Context(), a, q, func(store.RunListEntry) bool { return true })
+		if err != nil || len(page.Views) != q.Limit || !page.More || page.Newest != full.Newest {
+			t.Fatalf("limit %d: %d views, more=%t newest=%d: %v", q.Limit, len(page.Views), page.More, page.Newest, err)
+		}
+		_, queries := count.TakeQueries()
+		runQueries := 0
+		for _, query := range queries {
+			sql := " " + strings.Join(strings.Fields(strings.ToLower(query)), " ") + " "
+			for _, detail := range []string{"spec_json", "plan_json", " nodes ", " events ", " node_attempts ", " triggers "} {
+				if strings.Contains(sql, detail) {
+					t.Fatalf("summary read %q in %s", detail, query)
+				}
+			}
+			if strings.Contains(sql, " from runs ") && !strings.Contains(sql, "max(number)") {
+				runQueries++
+			}
+		}
+		if runQueries != tc.batches {
+			t.Fatalf("limit %d read the runs table %d times, want %d batches including lookahead", tc.limit, runQueries, tc.batches)
+		}
+		for i, entry := range page.Views {
+			if entry.ID != fmt.Sprintf("run-%03d", 200-i) || entry.Number != int64(201-i) || entry.Status != "running" || entry.InputPipeline != "build" || entry.StartedAt == nil || entry.StartedAt.UnixNano() != int64(201-i) {
+				t.Fatalf("limit %d entry %d: %+v", tc.limit, i, entry)
+			}
+		}
+	}
+}
+
+func TestRunSummaryPageDoesNotDecodeExecutionDocuments(t *testing.T) {
+	st, tenant, a := runPageStore(t, []pageRun{{team: "a", id: "build-1", pipeline: "build", status: "success", started: 1}})
+	if _, err := teststore.Exec(t.Context(), st, `UPDATE runs SET sealed_at=1, spec_json=?, spec_hash='spec', plan_json=?, plan_hash='plan' WHERE id=?`, []byte("unreadable"), []byte("unreadable"), "build-1"); err != nil {
+		t.Fatal(err)
+	}
+	q := store.RunPageQuery{Through: math.MaxInt64, Limit: 10}
+	if _, err := tenant.ListRunPage(t.Context(), a, q, func(store.RunView) bool { return true }); err == nil {
+		t.Fatal("full page accepted an unreadable spec")
+	}
+	summary, err := tenant.ListRunSummaries(t.Context(), a, q, func(store.RunListEntry) bool { return true })
+	if err != nil || len(summary.Views) != 1 || summary.Views[0].ID != "build-1" {
+		t.Fatalf("summary: %+v, %v", summary, err)
 	}
 }

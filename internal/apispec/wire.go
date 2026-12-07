@@ -242,6 +242,8 @@ func addReadParameters(operations map[string]wireOperation) {
 		op.parameters = append(op.parameters, schema{"in": "query", "name": "limit", "required": true, "schema": schema{"type": "integer", "minimum": 1}}, query("after_number", "integer"), query("root_only", "boolean"))
 		if key == "GET /api/v1/runs/grep" {
 			op.parameters = append(op.parameters, query("grep", "string"), query("job", "string"), query("max_matches", "integer"))
+		} else {
+			op.parameters = append(op.parameters, schema{"in": "query", "name": "view", "description": "Select summary for listing fields only. Error and search filters return full details. A summary page reports view=summary.", "schema": schema{"type": "string", "enum": []string{wire.RunViewSummary}}})
 		}
 		operations[key] = op
 	}

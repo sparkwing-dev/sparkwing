@@ -819,7 +819,7 @@ func RunPageIDPlansForTest(t *testing.T, s *Store, team string, queries map[stri
 	for name, q := range queries {
 		where, args := runPageWhere(s.dialect, q)
 		args = append([]any{team, q.After, q.Through}, append(args, q.Limit+1)...)
-		plans[name] = explainLines(t, conn, explain+rewritePh(s.dialect, runPageIDQuery(s.dialect, q, where)), args...)
+		plans[name] = explainLines(t, conn, explain+rewritePh(s.dialect, runPageQuerySQL(s.dialect, q, where, "id")), args...)
 	}
 	return plans
 }
@@ -835,7 +835,7 @@ func AnalyzeForTest(t *testing.T, s *Store) {
 // RunPageIDQueryForTest returns the run page id SQL the store sends for q.
 func RunPageIDQueryForTest(s *Store, q RunPageQuery) string {
 	where, _ := runPageWhere(s.dialect, q)
-	return runPageIDQuery(s.dialect, q, where)
+	return runPageQuerySQL(s.dialect, q, where, "id")
 }
 
 // AddNewerRunOnBranchForTest stores a run finished now beside id on its pipeline and branch, so id falls outside

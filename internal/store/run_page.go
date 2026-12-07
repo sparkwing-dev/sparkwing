@@ -37,8 +37,10 @@ type RunPageQuery struct {
 }
 
 // RunViewPage is one page of runs the caller may read, newest first.
-type RunViewPage struct {
-	Views []RunView
+type RunViewPage = runPage[RunView]
+
+type runPage[T any] struct {
+	Views []T
 	// More reports that another matching run lies below the last view.
 	More bool
 	// Newest is the highest run number in the queried range, whether or not it matches; 0 when the range is empty.
@@ -51,20 +53,30 @@ const runPageBatch = 100
 // ListRunPage reads up to q.Limit runs, newest first, that match accepts and the caller may read.
 // Only team-wide reads are served: the id query is scoped to the caller's team.
 func (t *Tenant) ListRunPage(ctx context.Context, a capability.Authorized, q RunPageQuery, match func(RunView) bool) (RunViewPage, error) {
+	return listRunPage(ctx, t, a, q, match, readRunViewsBatch)
+}
+
+type numberedRun interface{ runNumber() int64 }
+
+func (v RunView) runNumber() int64 { return v.Snapshot.Run.Number }
+
+type runBatchReader[T numberedRun] func(context.Context, *storeTx, Team, RunPageQuery, string, []any) ([]T, error)
+
+func listRunPage[T numberedRun](ctx context.Context, t *Tenant, a capability.Authorized, q RunPageQuery, match func(T) bool, read runBatchReader[T]) (runPage[T], error) {
 	if q.After < 0 || q.Through < q.After || q.Limit < 1 {
-		return RunViewPage{}, fmt.Errorf("run page requires ordered nonnegative bounds and a positive limit")
+		return runPage[T]{}, fmt.Errorf("run page requires ordered nonnegative bounds and a positive limit")
 	}
 	scope := a.Target
 	if a.Access.Binding != capability.BindNone || a.Principal.Capability.Binding.Kind != capability.BindingNone || scope.Team != string(t.team) || scope.RunID != "" || scope.NodeID != "" {
-		return RunViewPage{}, bindingRefusal()
+		return runPage[T]{}, bindingRefusal()
 	}
 	where, args := runPageWhere(t.s.dialect, q)
-	var page RunViewPage
+	var page runPage[T]
 	for through, done := q.Through, false; !done && through > q.After; {
 		var err error
-		through, done, err = t.readRunPageBatch(ctx, a, q, where, args, through, match, &page)
+		through, done, err = readRunPageBatch(ctx, t, a, q, where, args, through, match, read, &page)
 		if err != nil {
-			return RunViewPage{}, err
+			return runPage[T]{}, err
 		}
 	}
 	return page, nil
@@ -73,7 +85,7 @@ func (t *Tenant) ListRunPage(ctx context.Context, a capability.Authorized, q Run
 // safety: each batch checks the caller's authority and reads its runs in one snapshot, then releases the connection,
 // so a long walk neither holds the store nor admits a row after a revocation commits. With the rule BindNone and an
 // unbound capability of this team, the team check is the whole binding check for any run this team's query returns.
-func (t *Tenant) readRunPageBatch(ctx context.Context, a capability.Authorized, q RunPageQuery, where string, args []any, through int64, match func(RunView) bool, page *RunViewPage) (int64, bool, error) {
+func readRunPageBatch[T numberedRun](ctx context.Context, t *Tenant, a capability.Authorized, q RunPageQuery, where string, args []any, through int64, match func(T) bool, read runBatchReader[T], page *runPage[T]) (int64, bool, error) {
 	tx, err := t.s.beginSnapshotReadTx(ctx)
 	if err != nil {
 		return through, true, err
@@ -91,16 +103,12 @@ func (t *Tenant) readRunPageBatch(ctx context.Context, a capability.Authorized, 
 		page.Newest = newest.Int64
 	}
 	want := min(runPageBatch, q.Limit+1-len(page.Views))
-	ids, numbers, err := runPageIDsTx(ctx, tx, q, where, append(append([]any{t.team, q.After, through}, args...), want))
+	views, err := read(ctx, tx, t.team, q, where, append(append([]any{t.team, q.After, through}, args...), want))
 	if err != nil {
 		return through, true, err
 	}
-	for i, id := range ids {
-		through = numbers[i] - 1
-		view, err := readRunViewTx(ctx, tx, t.team, id)
-		if err != nil {
-			return through, true, err
-		}
+	for _, view := range views {
+		through = view.runNumber() - 1
 		if !match(view) {
 			continue
 		}
@@ -110,18 +118,18 @@ func (t *Tenant) readRunPageBatch(ctx context.Context, a capability.Authorized, 
 		}
 		page.Views = append(page.Views, view)
 	}
-	return through, len(ids) < want, tx.Commit() //nolint:contextcheck // Commit uses the context captured by beginTx.
+	return through, len(views) < want, tx.Commit() //nolint:contextcheck // Commit uses the context captured by beginTx.
 }
 
 // perf: idx_runs_list_filter tests status, SHA, parent and time filters from the entry, reading a row only for a
 // match; without statistics SQLite 3.53 prefers the narrower (team,number) key, which reads every row, so SQLite names
 // it. Pipeline, branch and repository filters have their own indexes, and an unfiltered page reads only its own rows,
 // so neither is hinted.
-func runPageIDQuery(dialect Dialect, q RunPageQuery, where string) string {
+func runPageQuerySQL(dialect Dialect, q RunPageQuery, where, columns string) string {
 	if dialect == DialectSQLite && runListIndexServes(q) {
-		return `SELECT id,number FROM runs INDEXED BY idx_runs_list_filter WHERE team=? AND number>? AND number<=?` + where + notRetiringSQL + ` ORDER BY number DESC LIMIT ?`
+		return `SELECT ` + columns + ` FROM runs INDEXED BY idx_runs_list_filter WHERE team=? AND number>? AND number<=?` + where + notRetiringSQL + ` ORDER BY number DESC LIMIT ?`
 	}
-	return `SELECT id,number FROM runs WHERE team=? AND number>? AND number<=?` + where + notRetiringSQL + ` ORDER BY number DESC LIMIT ?`
+	return `SELECT ` + columns + ` FROM runs WHERE team=? AND number>? AND number<=?` + where + notRetiringSQL + ` ORDER BY number DESC LIMIT ?`
 }
 
 func runListIndexServes(q RunPageQuery) bool {
@@ -132,22 +140,31 @@ func runListIndexServes(q RunPageQuery) bool {
 		!q.StartedAfter.IsZero() || !q.StartedBefore.IsZero() || !q.FinishedAfter.IsZero() || !q.FinishedBefore.IsZero()
 }
 
-func runPageIDsTx(ctx context.Context, tx *storeTx, q RunPageQuery, where string, args []any) ([]string, []int64, error) {
-	rows, err := tx.queryContext(ctx, runPageIDQuery(tx.dialect, q, where), args...)
+func readRunViewsBatch(ctx context.Context, tx *storeTx, team Team, q RunPageQuery, where string, args []any) ([]RunView, error) {
+	rows, err := tx.queryContext(ctx, runPageQuerySQL(tx.dialect, q, where, "id"), args...)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	var ids []string
-	var numbers []int64
 	for rows.Next() {
 		var id string
-		var number int64
-		if err := rows.Scan(&id, &number); err != nil {
-			return nil, nil, errors.Join(err, rows.Close())
+		if err := rows.Scan(&id); err != nil {
+			return nil, errors.Join(err, rows.Close())
 		}
-		ids, numbers = append(ids, id), append(numbers, number)
+		ids = append(ids, id)
 	}
-	return ids, numbers, errors.Join(rows.Err(), rows.Close())
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	views := make([]RunView, 0, len(ids))
+	for _, id := range ids {
+		view, err := readRunViewTx(ctx, tx, team, id)
+		if err != nil {
+			return nil, err
+		}
+		views = append(views, view)
+	}
+	return views, nil
 }
 
 // safety: each clause keeps a superset of what a Go comparison on the decoded run keeps.

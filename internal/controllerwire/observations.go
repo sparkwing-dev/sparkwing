@@ -24,12 +24,22 @@ type RunQuery struct {
 	StartedAfter, StartedBefore   time.Time
 	FinishedAfter, FinishedBefore time.Time
 	AfterNumber                   int64
+	// View selects the response projection. It is independent of the selection hashed into pagination cursors.
+	View string `json:"-"`
 }
+
+// MatchesFailureText reports whether selecting runs needs job or attempt details.
+func (q RunQuery) MatchesFailureText() bool { return q.Error != "" || q.Search != "" }
+
+// RunViewSummary requests identity, status, times, pipeline, repository, revision, agent and lineage.
+const RunViewSummary = "summary"
 
 type RunPage struct {
 	Runs       []RunDetail `json:"runs"`
 	NextCursor string      `json:"next_cursor"`
 	Truncated  bool        `json:"truncated"`
+	// View is RunViewSummary when every detail on the page is a summary, and empty for full details.
+	View string `json:"view,omitempty"`
 }
 
 // StepDetail contains display state only. Step inputs and execution credentials

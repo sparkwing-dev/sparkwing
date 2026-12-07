@@ -352,3 +352,37 @@ func TestRunStatusFilterRefusesUnknownStates(t *testing.T) {
 		}
 	}
 }
+
+func TestRunListingAsksForSummariesUnlessItReadsFailures(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-o", "json"}, controllerwire.RunViewSummary},
+		{[]string{"-o", "plain"}, controllerwire.RunViewSummary},
+		{[]string{"-q"}, controllerwire.RunViewSummary},
+		{[]string{"--by-pipeline", "-o", "json"}, controllerwire.RunViewSummary},
+		{[]string{"--error", "compile failed", "-o", "json"}, ""},
+		{[]string{"--search", "build", "-o", "json"}, ""},
+		{[]string{"--status", "failed", "--group-by", "job", "-o", "json"}, ""},
+	} {
+		var views []string
+		reader := listingReader{list: func(_ context.Context, q controllerwire.RunQuery) (controllerwire.RunPage, error) {
+			views = append(views, q.View)
+			return controllerwire.RunPage{Runs: []controllerwire.RunDetail{listedRun("run-build-1", 1)}}, nil
+		}, steps: func(context.Context, string) (controllerwire.RunSteps, error) {
+			return controllerwire.RunSteps{}, nil
+		}}
+		if err := observeRunList(t.Context(), listingInvocation(t, tc.args...), reader, &bytes.Buffer{}, &bytes.Buffer{}, nil); err != nil {
+			t.Fatalf("%v: %v", tc.args, err)
+		}
+		if len(views) == 0 {
+			t.Fatalf("%v: listing read no page", tc.args)
+		}
+		for _, view := range views {
+			if view != tc.want {
+				t.Fatalf("%v: asked for view %q, want %q", tc.args, view, tc.want)
+			}
+		}
+	}
+}
