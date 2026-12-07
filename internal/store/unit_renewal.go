@@ -132,16 +132,18 @@ func renewEvalTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, acto
 		return holderRefusal()
 	}
 	*beat = runstate.LeaseBeat{CancelRequested: cancelled, CancelReason: reason}
-	funded, err := renewUnitBillingTx(ctx, tx, team, unit, int64(actor.Generation), beat, nil)
+	var holdStop renewalHoldStop
+	funded, err := renewUnitBillingTx(ctx, tx, team, unit, int64(actor.Generation), beat, nil, &holdStop)
 	if err != nil {
 		return err
 	}
 	if err := expansionAuthorityTx(ctx, tx, team, request); err != nil {
 		return err
 	}
-	expiry, err := leaseBoundTx(ctx, tx, actor.CapabilityPrefix, tx.now(ctx), funded)
+	now := tx.now(ctx)
+	expiry, err := leaseBoundTx(ctx, tx, actor.CapabilityPrefix, now, funded)
 	if err != nil {
-		return err
+		return holdStop.leaseError(ctx, tx, now, err)
 	}
 	_, err = tx.execContext(ctx, `UPDATE eval_units SET lease_expires_at=? WHERE team=? AND run_id=? AND source_node_id=? AND source_generation=? AND generation=? AND capability_prefix=?`, expiry.UnixNano(), team, unit.RunID, unit.NodeID, unit.SourceGeneration, actor.Generation, actor.CapabilityPrefix)
 	if err != nil {

@@ -440,9 +440,9 @@ A hold stops new Cloud admissions and records cancellation and a drain deadline
 for active metered work in the same transaction. Running Cloud work stops when
 the owner or keeper receives the cancellation, or when its funded lease expires
 if the controller connection is lost. A longer prepaid slice can leave a silent
-host running longer after a hold or revocation. A heartbeat received after the
-drain commits the stop and shortens the lease to the drain before refusing
-renewal. During a launcher outage, Kubernetes
+host running longer after a hold or revocation. When the controller first sees
+a heartbeat after the drain, it records the stop, expires the lease, and bills
+the job through the moment it refuses renewal. During a launcher outage, Kubernetes
 allows at most an extra 60-second allowance plus the delay between Job activation
 and Kubernetes StartTime beyond the last funded deadline. That start delay has
 no fixed upper bound. The customer is never charged for this extra runtime.

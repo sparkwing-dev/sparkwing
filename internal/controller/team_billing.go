@@ -101,6 +101,10 @@ type teamLimitsJSON struct {
 	MaxJobSeconds int64  `json:"max_job_seconds"`
 }
 
+func teamBillingSliceSeconds(state store.CreditState) int64 {
+	return max(state.HostedJobSliceSeconds, store.SliceSeconds)
+}
+
 func (s *Server) handleTeamBilling(w http.ResponseWriter, r *http.Request, a capability.Authorized) error {
 	t, err := s.reportingTenant(r, a)
 	if err != nil {
@@ -141,7 +145,7 @@ func (s *Server) handleTeamBilling(w http.ResponseWriter, r *http.Request, a cap
 		BalanceMicro:              state.BalanceMicro,
 		MicroPerCredit:            store.MicroCreditsPerCredit,
 		CreditsPerDollar:          store.CreditsPerDollar,
-		SliceSeconds:              max(state.HostedJobSliceSeconds, store.SliceSeconds),
+		SliceSeconds:              teamBillingSliceSeconds(state),
 		PurchaseMinCents:          store.MinCardPaymentCents,
 		PurchaseMaxCents:          store.MaxCardPaymentCents,
 		RateTable:                 creditRateTableToJSON(state.RateTable),

@@ -145,10 +145,17 @@ func clampRunLeasesTx(ctx context.Context, tx *storeTx, team Team, runID, nodeID
 	return nil
 }
 
-func clampStoppedAwardTx(ctx context.Context, tx *storeTx, award billingAward, unit UnitRef, drain time.Time) error {
+func clampStoppedAwardTx(ctx context.Context, tx *storeTx, award billingAward, unit UnitRef, now time.Time) error {
+	// safety: another controller can persist compute later than this controller's clock sample.
+	var latest int64
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(CASE WHEN finished_at>charged_through THEN finished_at ELSE charged_through END),0)
+ FROM billable_intervals WHERE team=? AND reservation_id=?`, award.team, award.provenance.ReservationID).Scan(&latest); err != nil {
+		return err
+	}
+	expiry := max(now.UnixNano(), latest)
 	tx.noteRunChange(award.team, award.run)
 	query := `UPDATE triggers SET lease_expires_at=? WHERE team=? AND lease_expires_at>? AND id=? AND generation=?`
-	args := []any{drain.UnixNano(), award.team, drain.UnixNano(), award.run, award.generation}
+	args := []any{expiry, award.team, expiry, award.run, award.generation}
 	switch award.unit {
 	case capability.UnitNode:
 		query = `UPDATE nodes SET lease_expires_at=? WHERE team=? AND lease_expires_at>? AND run_id=? AND generation=? AND node_id=?`
@@ -167,7 +174,7 @@ func clampStoppedAwardTx(ctx context.Context, tx *storeTx, award billingAward, u
 		`UPDATE concurrency_holders SET lease_expires_at=? WHERE team=? AND run_id=? AND node_id=? AND lease_expires_at>?`,
 		`UPDATE concurrency_waiters SET lease_expires_at=? WHERE team=? AND run_id=? AND node_id=? AND lease_expires_at>?`,
 	} {
-		if _, err := tx.execContext(ctx, query, drain.UnixNano(), award.team, award.run, award.node, drain.UnixNano()); err != nil {
+		if _, err := tx.execContext(ctx, query, expiry, award.team, award.run, award.node, expiry); err != nil {
 			return err
 		}
 	}

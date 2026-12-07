@@ -228,11 +228,35 @@ type nodeBillingRenewal struct {
 	compute     bool
 }
 
+type renewalHoldStop struct {
+	award *billingAward
+	unit  UnitRef
+	drain time.Time
+}
+
+func (h renewalHoldStop) leaseError(ctx context.Context, tx *storeTx, now time.Time, err error) error {
+	if h.award == nil || h.drain.After(now) {
+		return err
+	}
+	refusal, ok := errors.AsType[*ErrIllegalTransition](err)
+	if !ok || refusal.Reason != ReasonHolderRights {
+		return err
+	}
+	return h.expire(ctx, tx, now)
+}
+
+func (h renewalHoldStop) expire(ctx context.Context, tx *storeTx, now time.Time) error {
+	if err := clampStoppedAwardTx(ctx, tx, *h.award, h.unit, now); err != nil {
+		return err
+	}
+	return errLateHoldDrain
+}
+
 // safety: a renewal charges what the work used and pays for its next slice in one step. A balance or hold that cannot
 // pay writes the award's durable stop, a drain deadline at most 60 seconds out and the job's cancellation in the same
 // transaction, so every later renewal reports the refusal and no lease outlives the drain. It returns the unit's
 // funded bound for leaseBoundTx.
-func renewUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, generation int64, beat *runstate.LeaseBeat, node *nodeBillingRenewal) (time.Time, error) {
+func renewUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, generation int64, beat *runstate.LeaseBeat, node *nodeBillingRenewal, holdStop *renewalHoldStop) (time.Time, error) {
 	var now time.Time
 	a, err := unitBillingAwardAtTx(ctx, tx, team, unit, generation, &now)
 	if err != nil || a == nil {
@@ -271,11 +295,8 @@ func renewUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRe
 				if err := stopAwardTx(ctx, tx, team, *a, refused.Error(), drain); err != nil {
 					return time.Time{}, err
 				}
-				if err := clampStoppedAwardTx(ctx, tx, *a, unit, drain); err != nil {
-					return time.Time{}, err
-				}
 				beat.CancelRequested, beat.CancelReason = true, refused.Error()
-				return time.Time{}, errLateHoldDrain
+				return time.Time{}, (renewalHoldStop{award: a, unit: unit, drain: drain}).expire(ctx, tx, now)
 			}
 		}
 	}
@@ -306,6 +327,9 @@ func renewUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRe
 			}
 		}
 		err = stopAwardTx(ctx, tx, team, *a, refused.Error(), drain)
+		if err == nil && holdStop != nil && refused.Hold != "" {
+			*holdStop = renewalHoldStop{award: a, unit: unit, drain: drain}
+		}
 	}
 	if err != nil {
 		return time.Time{}, err
@@ -521,7 +545,8 @@ func renewOwnedNodesBillingTx(ctx context.Context, tx *storeTx, team Team, actor
 	var lateHold bool
 	for _, award := range awards {
 		var beat runstate.LeaseBeat
-		bound, err := renewUnitBillingTx(ctx, tx, team, UnitRef{Kind: capability.UnitNode, RunID: actor.Owner.RunID, NodeID: runspec.NodeID(award.node)}, award.generation, &beat, nil)
+		var holdStop renewalHoldStop
+		bound, err := renewUnitBillingTx(ctx, tx, team, UnitRef{Kind: capability.UnitNode, RunID: actor.Owner.RunID, NodeID: runspec.NodeID(award.node)}, award.generation, &beat, nil, &holdStop)
 		if errors.Is(err, errLateHoldDrain) {
 			lateHold = true
 			continue
@@ -533,7 +558,16 @@ func renewOwnedNodesBillingTx(ctx context.Context, tx *storeTx, team Team, actor
 		if beat.CancelRequested {
 			previous = time.Unix(0, award.expiry)
 		}
-		bound, err = leaseBoundTx(ctx, tx, award.prefix, now, bound, previous)
+		leaseClock := now
+		if holdStop.award != nil {
+			leaseClock = tx.now(ctx)
+		}
+		bound, err = leaseBoundTx(ctx, tx, award.prefix, leaseClock, bound, previous)
+		err = holdStop.leaseError(ctx, tx, leaseClock, err)
+		if errors.Is(err, errLateHoldDrain) {
+			lateHold = true
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}

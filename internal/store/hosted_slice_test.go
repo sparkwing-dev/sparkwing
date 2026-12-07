@@ -68,14 +68,42 @@ func TestSQLiteIgnoresHostedSlice(t *testing.T) {
 }
 
 func TestHostedSliceExcludesOtherAwards(t *testing.T) {
-	s := &Store{dialect: DialectPostgres, hostedSliceSeconds: 180}
-	for _, unit := range []capability.UnitKind{capability.UnitPlan, capability.UnitTrigger, capability.UnitEval} {
-		if got := s.reservationSeconds(unit, true); got != 60 {
-			t.Errorf("Cloud %s reservation = %d, want 60", unit, got)
-		}
-	}
-	if got := s.reservationSeconds(capability.UnitNode, false); got != 60 {
-		t.Errorf("customer-hosted reservation = %d, want 60", got)
+	s, _ := unitClaimFixture(t)
+	for _, tc := range []struct {
+		name     string
+		dialect  Dialect
+		unit     capability.UnitKind
+		executor string
+		metered  bool
+		start    capability.BillingStart
+		want     bool
+	}{
+		{"eligible", DialectPostgres, capability.UnitNode, TierCloud, true, capability.BillingAtStart, true},
+		{"plan", DialectPostgres, capability.UnitPlan, TierCloud, true, capability.BillingAtStart, false},
+		{"trigger", DialectPostgres, capability.UnitTrigger, TierCloud, true, capability.BillingAtStart, false},
+		{"eval", DialectPostgres, capability.UnitEval, TierCloud, true, capability.BillingAtStart, false},
+		{"customer", DialectPostgres, capability.UnitNode, "customer", true, capability.BillingAtStart, false},
+		{"unmetered", DialectPostgres, capability.UnitNode, TierCloud, false, capability.BillingAtStart, false},
+		{"award time", DialectPostgres, capability.UnitNode, TierCloud, true, capability.BillingAtAward, false},
+		{"sqlite", DialectSQLite, capability.UnitNode, TierCloud, true, capability.BillingAtStart, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			err := s.inTx(ctx, func(tx *storeTx) error {
+				dialect := tx.dialect
+				tx.dialect = tc.dialect
+				billing := capability.BillingProvenance{Metered: tc.metered, ExecutorClass: tc.executor, Start: tc.start}
+				got, err := hostedSliceAwardTx(ctx, tx, "a", "run", tc.unit, &billing)
+				if got != tc.want || err != nil {
+					t.Errorf("eligible = %v, %v; want %v", got, err, tc.want)
+				}
+				tx.dialect = dialect
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 

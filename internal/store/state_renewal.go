@@ -75,7 +75,8 @@ func (t *Tenant) renewNodeClaimTx(ctx context.Context, tx *storeTx, ref runspec.
 	}
 	unit := UnitRef{Kind: capability.UnitNode, RunID: ref.RunID, NodeID: ref.NodeID}
 	billing := nodeBillingRenewal{directAward: directAward, attempt: int64(row.Attempt), compute: !beat.CancelRequested}
-	funded, err := renewUnitBillingTx(ctx, tx, t.team, unit, int64(row.Generation), beat, &billing)
+	var holdStop renewalHoldStop
+	funded, err := renewUnitBillingTx(ctx, tx, t.team, unit, int64(row.Generation), beat, &billing, &holdStop)
 	if err != nil {
 		return err
 	}
@@ -85,7 +86,7 @@ func (t *Tenant) renewNodeClaimTx(ctx context.Context, tx *storeTx, ref runspec.
 	now := tx.now(ctx)
 	expiry, err := leaseBoundTx(ctx, tx, actor.CapabilityPrefix, now, funded)
 	if err != nil {
-		return err
+		return holdStop.leaseError(ctx, tx, now, err)
 	}
 	if _, err = tx.execContext(ctx, `UPDATE nodes SET lease_expires_at=?,last_heartbeat=? WHERE team=? AND run_id=? AND node_id=? AND generation=? AND claimed_by=?`, expiry.UnixNano(), now.UnixNano(), t.team, ref.RunID, ref.NodeID, actor.Generation, actor.Holder); err != nil {
 		return err
@@ -136,11 +137,12 @@ func (t *Tenant) renewOwnerTx(ctx context.Context, tx *storeTx, actor runstate.A
 		return err
 	}
 	var unit UnitRef
+	var holdStop renewalHoldStop
 	if actor.Owner.Kind == runstate.OwnerTrigger {
 		if unit, err = ownerUnitTx(ctx, tx, t.team, string(runID)); err != nil {
 			return err
 		}
-		bound, err := renewUnitBillingTx(ctx, tx, t.team, unit, int64(actor.Owner.Generation), beat, nil)
+		bound, err := renewUnitBillingTx(ctx, tx, t.team, unit, int64(actor.Owner.Generation), beat, nil, &holdStop)
 		if err != nil {
 			return err
 		}
@@ -164,7 +166,7 @@ func (t *Tenant) renewOwnerTx(ctx context.Context, tx *storeTx, actor runstate.A
 		expiry, err = leaseBoundTx(ctx, tx, actor.CapabilityPrefix, now, funded...)
 	}
 	if err != nil {
-		return err
+		return holdStop.leaseError(ctx, tx, now, err)
 	}
 	if actor.Owner.Kind != runstate.OwnerController {
 		if _, err = tx.execContext(ctx, `UPDATE triggers SET lease_expires_at=? WHERE team=? AND id=? AND generation=? AND claimed_by=?`, expiry.UnixNano(), t.team, runID, actor.Owner.Generation, actor.Owner.Holder); err != nil {

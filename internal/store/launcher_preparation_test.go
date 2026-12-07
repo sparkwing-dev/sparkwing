@@ -198,3 +198,47 @@ func TestLauncherPreparationReturnsCapabilityBound(t *testing.T) {
 		})
 	}
 }
+
+func TestLauncherPreparationLateHoldKeepsOtherTeam(t *testing.T) {
+	s, demand, now := meteredUnitFixtureStore(t, authorityStore(t), true)
+	ctx := t.Context()
+	first, err := s.AsOperator().ClaimUnit(ctx, demand)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, held := launcherMeteredFence(t, s, demand, first, capability.UnitNode)
+	s.testOnlyExec(t, `INSERT INTO runs(team,id,number,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,repo_display,dispatch,intake_mode,created_principal,created_at,log_retention_class,log_retention_days)
+ SELECT 'b','other',number,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,repo_display,dispatch,intake_mode,created_principal,created_at,log_retention_class,log_retention_days FROM runs WHERE team='a' AND id='run'`)
+	s.testOnlyExec(t, `INSERT INTO triggers(team,id,unit_kind,available_at,created_at,expires_at,needs_labels,prefers_labels)
+ SELECT 'b','other',unit_kind,available_at,created_at,expires_at,needs_labels,prefers_labels FROM triggers WHERE team='a' AND id='run'`)
+	s.testOnlyExec(t, `INSERT INTO nodes(team,run_id,node_id,status,ready_at,spec_json,execution_json)
+ SELECT 'b','other',node_id,status,ready_at,spec_json,execution_json FROM nodes WHERE team='a' AND run_id='run'`)
+	otherTeam := &Tenant{s: s, team: "b"}
+	if _, err := otherTeam.RecordCreditGrant(ctx, CreditGrantRequest{Kind: CreditGrantFree, AmountMicro: 1000000, Reference: "other-team", CreatedBy: "fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	demand.Target.RunID = "other"
+	indexFixtureUnit(t, s, "b", *demand.Target)
+	second, err := s.AsOperator().ClaimUnit(ctx, demand)
+	if err != nil {
+		t.Fatal(err)
+	}
+	principal, err := s.AsOperator().ResolveAuthority(ctx, capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: second.Award.CapabilityPrefix})
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := capability.LeaseRef{Kind: capability.UnitNode, ID: principal.Capability.UnitID, Holder: second.Award.Holder, Generation: int64(second.Award.Generation)}
+	heldTeam := &Tenant{s: s, team: "a"}
+	if _, err := heldTeam.TestOnlyHoldForDispute(ctx, "late-preparation", "", "dispute", now.Add(-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(59*time.Second + time.Millisecond)
+	prepared, err := s.renewLauncherPreparation(ctx, root, []capability.LeaseRef{held, live})
+	if err != nil || len(prepared) != 1 || prepared[0].Fence != live || !prepared[0].ExpiresAt.After(second.Award.LeaseExpiresAt) {
+		t.Fatalf("preparation batch = %+v, %v; want only the renewed live fence", prepared, err)
+	}
+	var stop string
+	if err := s.queryRow(ctx, `SELECT stop_reason FROM billing_awards WHERE team=? AND run_id=?`, "a", "run").Scan(&stop); err != nil || stop == "" {
+		t.Fatalf("held preparation stop = %q, %v", stop, err)
+	}
+}

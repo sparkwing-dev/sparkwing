@@ -29,8 +29,8 @@ func configuredHostedSlice(dialect Dialect) (int64, error) {
 	return seconds, nil
 }
 
-func (s *Store) reservationSeconds(unit capability.UnitKind, cloud bool) int64 {
-	if cloud && unit == capability.UnitNode && s.dialect == DialectPostgres {
+func (s *Store) preferredHostedJobSlice() int64 {
+	if s.dialect == DialectPostgres {
 		return max(s.hostedSliceSeconds, SliceSeconds)
 	}
 	return SliceSeconds
@@ -58,7 +58,7 @@ func bootstrapSliceBound(ctx context.Context, tx *storeTx, c capability.Capabili
 	return time.Time{}, err
 }
 
-// safety: a short balance or overflow allowance can fall back; a hold or read failure cannot.
+// safety: a short balance can fall back; a hold or read failure cannot.
 func selectReservationSlice(preferred int64, check func(int64) (bool, error)) (int64, error) {
 	fallback, err := check(preferred)
 	if !fallback || preferred == SliceSeconds {

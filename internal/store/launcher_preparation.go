@@ -105,7 +105,7 @@ func renewLauncherPreparationTx(ctx context.Context, tx *storeTx, root capabilit
 		return time.Time{}, err
 	}
 	beat := runstate.LeaseBeat{}
-	funded, err := renewUnitBillingTx(ctx, tx, award.Claim.Team, unitRef, fence.Generation, &beat, nil)
+	funded, err := renewUnitBillingTx(ctx, tx, award.Claim.Team, unitRef, fence.Generation, &beat, nil, nil)
 	if errors.Is(err, errLateHoldDrain) {
 		return time.Time{}, nil
 	}

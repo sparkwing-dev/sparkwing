@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"time"
-
-	"github.com/sparkwing-dev/sparkwing/internal/capability"
 )
 
 // CreditBalanceMicro returns the tenant's grants minus its charges.
@@ -15,7 +13,7 @@ func (t *Tenant) CreditBalanceMicro(ctx context.Context) (int64, error) {
 
 // CreditState reads tenant finances and deployment prices from one snapshot.
 func (t *Tenant) CreditState(ctx context.Context, window time.Duration) (CreditState, error) {
-	out := CreditState{BurnWindow: window, HostedJobSliceSeconds: t.s.reservationSeconds(capability.UnitNode, true)}
+	out := CreditState{BurnWindow: window, HostedJobSliceSeconds: t.s.preferredHostedJobSlice()}
 	tx, err := t.s.beginSnapshotReadTx(ctx)
 	if err != nil {
 		return out, err

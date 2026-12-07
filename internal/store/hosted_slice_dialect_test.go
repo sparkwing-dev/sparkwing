@@ -68,18 +68,26 @@ func TestPostgresHostedSliceAboveLeaseCap(t *testing.T) {
 }
 
 func TestPostgresLateHoldOwnerAndEvaluationKeepTheStop(t *testing.T) {
-	t.Run("owner", func(t *testing.T) { store.CheckLateHoldOwner(t, hostedSlicePostgres(t)) })
+	t.Run("owner", func(t *testing.T) { store.CheckLateHoldOwner(t, hostedSlicePostgres(t), true) })
+	t.Run("unmetered owner", func(t *testing.T) { store.CheckLateHoldOwner(t, hostedSlicePostgres(t), false) })
 	t.Run("eval", func(t *testing.T) { store.CheckLateHoldEval(t, hostedSlicePostgres(t)) })
 }
 
-func TestPostgresLateHoldReapsAtDrain(t *testing.T) {
+func TestPostgresLateHoldReapsAtRefusal(t *testing.T) {
 	t.Setenv("SPARKWING_HOSTED_SLICE_SECONDS", "180")
-	store.CheckLateHoldReapsAtDrain(t, hostedSlicePostgres(t))
+	store.CheckLateHoldReapsAtRefusal(t, hostedSlicePostgres(t))
 }
 
 func TestPostgresHostedSliceRequiresDirectProvenance(t *testing.T) {
 	t.Setenv("SPARKWING_HOSTED_SLICE_SECONDS", "180")
 	for _, mode := range []string{"tenant", "mismatch", "at award"} {
 		t.Run(mode, func(t *testing.T) { store.CheckHostedSliceRequiresDirectProvenance(t, hostedSlicePostgres(t), mode) })
+	}
+}
+
+func TestPostgresLateHoldReapsAfterComputeTransition(t *testing.T) {
+	t.Setenv("SPARKWING_HOSTED_SLICE_SECONDS", "180")
+	for _, mode := range []string{"start", "retry", "clock behind"} {
+		t.Run(mode, func(t *testing.T) { store.CheckLateHoldReapsAfterComputeTransition(t, hostedSlicePostgres(t), mode) })
 	}
 }
