@@ -111,12 +111,16 @@ WHERE b.repo_key=? AND (b.expires_at IS NULL OR b.expires_at>? OR EXISTS(
     SELECT 1 FROM pipeline_success_pins p WHERE p.team=b.team AND p.run_id=b.run_id
 ))`
 
-// perf: SQLite can choose repository scans when statistics show one digest shared by nearly every record.
+// perf: SQLite estimates a narrow range as a seek even when statistics suggest all digest keys are equal.
 var sqliteBlobReadCandidatesSQL = strings.NewReplacer(
 	"JOIN blob_members m /* members */", "CROSS JOIN blob_members m INDEXED BY idx_blob_members_member",
 	"JOIN blob_records b /* digest */", "CROSS JOIN blob_records b INDEXED BY idx_blob_records_digest",
 	"JOIN blob_records b /* manifest */", "CROSS JOIN blob_records b INDEXED BY idx_blob_records_manifest",
 	"JOIN blob_records b ON (b.team", "CROSS JOIN blob_records b ON (b.team",
+	"b.digest=i.digest", "b.digest BETWEEN i.digest AND i.digest",
+	"b.manifest_digest=i.digest", "b.manifest_digest BETWEEN i.digest AND i.digest",
+	"b.digest=m.manifest_digest", "b.digest BETWEEN m.manifest_digest AND m.manifest_digest",
+	"b.manifest_digest=m.manifest_digest", "b.manifest_digest BETWEEN m.manifest_digest AND m.manifest_digest",
 ).Replace(blobReadCandidatesSQL)
 
 func blobReadCandidatesQuery(dialect Dialect) string {
