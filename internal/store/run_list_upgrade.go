@@ -37,7 +37,7 @@ func backfillRunListInputs(ctx context.Context, tx *storeTx) error {
 				return errors.Join(err, rows.Close())
 			}
 			afterTeam, afterID = team, id
-			// safety: a corrupt document stays unreadable on its own summary page. It cannot block other runs from upgrading.
+			// safety: leave corrupt inputs unset so other runs can upgrade. Summary scans that reach the row fail.
 			inputs, err := runspec.PersistedListInputs(request, lineage)
 			if err != nil {
 				continue

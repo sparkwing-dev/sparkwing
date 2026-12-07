@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"reflect"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/internal/storetest"
+	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 )
 
 type retrySourcePolicy struct {
@@ -71,6 +73,34 @@ func TestManualRetryPreservesOnlyItsTeamsSealedSourceProperty(t *testing.T) {
 			t.Fatalf("foreign retry read: %v", err)
 		}
 		if i == 0 {
+			_, member, err := teststore.ProvisionCredential(t.Context(), s, capability.ProvisionSpec{
+				Kind: capability.ProvisionMember, Team: string(own.Team()),
+				Subject: capability.Subject{Kind: capability.SubjectAccount, ID: "summary-reader"},
+				Binding: capability.Binding{Kind: capability.BindingNone}, Grants: []capability.Grant{capability.RunsRead},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			authority := capability.Authorized{
+				Principal: capability.Principal{Class: capability.CredentialBearer, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: member.Prefix}, Capability: *member},
+				Target:    capability.Target{Team: string(own.Team())},
+				Access:    capability.AccessRule{Credential: capability.CredentialMember, Grants: []capability.Grant{capability.RunsRead}, Binding: capability.BindNone},
+			}
+			q := store.RunPageQuery{Through: math.MaxInt64, Limit: 2}
+			want := []string{retry.RunID, source.RunID}
+			for name, read := range runPageReaders {
+				ids, more, err := read(t, own, authority, q, func(id string) bool { return id == retry.RunID || id == source.RunID })
+				if err != nil || more || !reflect.DeepEqual(ids, want) {
+					t.Fatalf("admitted %s: %v, more=%v, %v", name, ids, more, err)
+				}
+			}
+			page, err := own.ListRunSummaries(t.Context(), authority, q, func(entry store.RunListEntry) bool {
+				return entry.ID == retry.RunID
+			})
+			if err != nil || len(page.Views) != 1 || !reflect.DeepEqual(page.Views[0].Lineage, row.Lineage) {
+				t.Fatalf("admitted retry summary: %+v, %v", page, err)
+			}
+
 			owner, err := s.AsOperator().ResolveAuthority(t.Context(), plan.Actor.Authority)
 			if err != nil {
 				t.Fatal(err)

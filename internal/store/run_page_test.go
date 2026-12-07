@@ -20,6 +20,7 @@ import (
 
 type pageRun struct {
 	team, id, pipeline, status string
+	branch                     string
 	started                    int64
 }
 
@@ -31,7 +32,7 @@ func runPageStore(t *testing.T, runs []pageRun) (*store.Store, *store.Tenant, ca
 	}
 	for _, r := range runs {
 		run := store.Run{}
-		run.ID, run.Pipeline, run.Status = r.id, r.pipeline, r.status
+		run.ID, run.Pipeline, run.Status, run.GitBranch = r.id, r.pipeline, r.status, r.branch
 		if r.started != 0 {
 			run.StartedAt = time.Unix(0, r.started).UTC()
 		}
@@ -123,9 +124,9 @@ var runPageReaders = map[string]runPageReader{
 func TestRunPageSeesOnlyTheCallersTeam(t *testing.T) {
 	var runs []pageRun
 	for i := 1; i <= 6; i++ {
-		runs = append(runs, pageRun{team: "b", id: fmt.Sprintf("b-%d", i), pipeline: []string{"ci", "deploy"}[i%2], status: "running"})
+		runs = append(runs, pageRun{team: "b", id: fmt.Sprintf("b-%d", i), pipeline: []string{"ci", "deploy"}[i%2], status: "running", branch: []string{"feature", "main"}[i%2]})
 	}
-	runs = append(runs, pageRun{team: "a", id: "a-1", pipeline: "ci", status: "running"}, pageRun{team: "a", id: "a-2", pipeline: "deploy", status: "running"})
+	runs = append(runs, pageRun{team: "a", id: "a-1", pipeline: "ci", status: "running", branch: "main"}, pageRun{team: "a", id: "a-2", pipeline: "deploy", status: "running", branch: "feature"})
 	for name, read := range runPageReaders {
 		t.Run(name, func(t *testing.T) {
 			st, tenant, a := runPageStore(t, runs)
@@ -136,15 +137,17 @@ func TestRunPageSeesOnlyTheCallersTeam(t *testing.T) {
 				more bool
 			}{
 				{store.RunPageQuery{Through: math.MaxInt64, Limit: 1, Pipelines: []string{"ci"}}, "a-1", false},
-				{store.RunPageQuery{Through: math.MaxInt64, Limit: 1, Branches: []string{""}}, "a-2", true},
+				{store.RunPageQuery{Through: math.MaxInt64, Limit: 1, Branches: []string{"feature"}}, "a-2", false},
 				{store.RunPageQuery{Through: math.MaxInt64, Limit: 1, Statuses: []string{"running"}, ExcludePipelines: []string{"deploy"}}, "a-1", false},
+				{store.RunPageQuery{Through: math.MaxInt64, Limit: 1, Pipelines: []string{"ci"}, Branches: []string{"main"}}, "a-1", false},
+				{store.RunPageQuery{Through: math.MaxInt64, Limit: 1, Branches: []string{"main", "feature"}}, "a-2", true},
 				{store.RunPageQuery{Through: 6, Limit: 1, Pipelines: []string{"ci"}}, "a-1", false},
 				{store.RunPageQuery{Through: math.MaxInt64, Limit: 1}, "a-2", true},
 				{store.RunPageQuery{Through: 1, Limit: 1}, "a-1", false},
 			} {
 				ids, more, err := read(t, tenant, a, tc.q, match)
 				if err != nil || !slices.Equal(ids, []string{tc.id}) || more != tc.more {
-					t.Fatalf("%+v: %v more=%v %v", tc.q, ids, more, err)
+					t.Errorf("%+v: %v more=%v %v", tc.q, ids, more, err)
 				}
 			}
 			if _, err := teststore.Exec(t.Context(), st, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, a.Principal.Authority.ID); err != nil {
@@ -409,5 +412,64 @@ func TestRunSummaryChecksTheTeamInItsStoredInputs(t *testing.T) {
 	var typed *apierr.Error
 	if !errors.As(err, &typed) || typed.Code != hosterr.IntegrityFailure || len(page.Views) != 0 {
 		t.Fatalf("mismatched team returned %d rows and error %v", len(page.Views), err)
+	}
+}
+
+func TestRunSummaryExcludesRetiringRuns(t *testing.T) {
+	st, tenant, a := runPageStore(t, []pageRun{
+		{team: "a", id: "retiring", pipeline: "ci", status: "running"},
+		{team: "a", id: "active", pipeline: "ci", status: "running"},
+	})
+	if _, err := teststore.Exec(t.Context(), st, `INSERT INTO run_retirements(team,run_id,reason,marked_at,next_at) VALUES ('a','retiring','max_age_days',1,1)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, pipelines := range [][]string{nil, {"ci"}, {"ci", "deploy"}} {
+		q := store.RunPageQuery{Through: math.MaxInt64, Limit: 5, Pipelines: pipelines}
+		ids, more, err := runPageReaders["summary"](t, tenant, a, q, func(string) bool { return true })
+		if err != nil || more || !slices.Equal(ids, []string{"active"}) {
+			t.Errorf("pipelines %v: got %v, more=%v, error=%v", pipelines, ids, more, err)
+		}
+	}
+}
+
+func TestRunSummaryPagesAcrossMergedBranches(t *testing.T) {
+	var runs []pageRun
+	for i := range 240 {
+		branch := []string{"main", "feature", "unselected"}[i%3]
+		runs = append(runs, pageRun{team: "a", id: fmt.Sprintf("run-%03d", i), pipeline: "ci", branch: branch, status: "running"})
+	}
+	_, tenant, a := runPageStore(t, runs)
+	q := store.RunPageQuery{Through: math.MaxInt64, Limit: 120, Pipelines: []string{"ci"}, Branches: []string{"main", "feature", "main"}}
+	var got []string
+	for _, more := range []bool{true, false} {
+		page, err := tenant.ListRunSummaries(t.Context(), a, q, func(store.RunListEntry) bool { return true })
+		if err != nil || page.More != more || len(page.Views) == 0 {
+			t.Fatalf("through %d: got %d runs, more=%v, error=%v", q.Through, len(page.Views), page.More, err)
+		}
+		for _, entry := range page.Views {
+			got = append(got, entry.ID)
+			q.Through = entry.Number - 1
+		}
+	}
+	var want []string
+	for i := 239; i >= 0; i-- {
+		if i%3 != 2 {
+			want = append(want, fmt.Sprintf("run-%03d", i))
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("merged pages: got %v, want %v", got, want)
+	}
+}
+
+func TestRunSummarySanitizesStoredRepositoryDisplay(t *testing.T) {
+	st, tenant, a := runPageStore(t, []pageRun{{team: "a", id: "build-1", pipeline: "build", status: "pending"}})
+	if _, err := teststore.Exec(t.Context(), st, `UPDATE runs SET list_inputs_json=? WHERE team=? AND id=?`,
+		[]byte(`{"run_id":"build-1","request":{"team":"a","pipeline":"build","git":{"repository":{"key":"gh:1","display":"https://example.com/repo?private=1"}}}}`), "a", "build-1"); err != nil {
+		t.Fatal(err)
+	}
+	page, err := tenant.ListRunSummaries(t.Context(), a, store.RunPageQuery{Through: math.MaxInt64, Limit: 1}, func(store.RunListEntry) bool { return true })
+	if err != nil || len(page.Views) != 1 || page.Views[0].Git.Repository.Display != "https://example.com/repo" {
+		t.Fatalf("listing repository: %+v, %v", page, err)
 	}
 }

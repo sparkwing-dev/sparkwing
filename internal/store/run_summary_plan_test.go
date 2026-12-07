@@ -86,6 +86,7 @@ func TestSQLiteRunSummaryRespectsStatementLimits(t *testing.T) {
 func TestRunAdmissionsWriteListingInputsWithTheirSource(t *testing.T) {
 	insert := regexp.MustCompile(`(?i)\binsert\s+into\s+runs\s*\(([^)]+)\)`)
 	update := regexp.MustCompile(`(?is)\bupdate\s+runs\s+set\b.*?\b(?:request_json|lineage_json)\s*=`)
+	updateProjection := regexp.MustCompile(`(?is)\bupdate\s+runs\s+set\b.*?\blist_inputs_json\s*=`)
 	var admissions int
 	for _, stmt := range tenantSQLStatements(t) {
 		if cols := insert.FindStringSubmatch(stmt.text); cols != nil {
@@ -94,7 +95,7 @@ func TestRunAdmissionsWriteListingInputsWithTheirSource(t *testing.T) {
 				t.Errorf("%s: run admission omits list_inputs_json", stmt.pos)
 			}
 		}
-		if update.MatchString(stmt.text) {
+		if update.MatchString(stmt.text) || (stmt.key != "backfillRunListInputs" && updateProjection.MatchString(stmt.text)) {
 			t.Errorf("%s: sealed run inputs change after admission", stmt.pos)
 		}
 	}
