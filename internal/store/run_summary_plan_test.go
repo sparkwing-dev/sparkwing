@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -19,23 +20,59 @@ func TestSQLiteRunSummaryPlanReadsOnlyCoveringIndexes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
-	for _, q := range []RunPageQuery{{}, {Statuses: []string{"running"}, Pipelines: []string{"build"}}, {Branches: []string{"missing"}}, {Repos: []string{"org/repo"}, RootOnly: true}} {
+	for _, q := range []RunPageQuery{
+		{},
+		{Statuses: []string{"running"}, Pipelines: []string{"build"}},
+		{Branches: []string{"missing"}},
+		{Branches: []string{"main", "rare"}},
+		{Pipelines: []string{"build"}, Branches: []string{"main", "rare"}},
+		{Repos: []string{"org/repo"}, RootOnly: true},
+	} {
+		q.Through, q.Limit = 1000, 20
 		where, values := runPageWhere(DialectSQLite, q)
-		args := append([]any{"acme", "acme", 0, 1000}, append(values, 20)...)
-		plan := explainLines(t, conn, "EXPLAIN QUERY PLAN "+runSummaryPageSQL(DialectSQLite, q, where), args...)
+		query, args := runSummaryPageStatement(DialectSQLite, "acme", q, where, values)
+		plan := explainLines(t, conn, "EXPLAIN QUERY PLAN "+query, args...)
 		for _, index := range []string{"idx_runs_list_inputs", "idx_runs_list_filter", "idx_runs_owner_snapshot_version"} {
 			if !strings.Contains(plan, "USING COVERING INDEX "+index+" ") {
 				t.Fatalf("run list needs a table row for %s:\n%s", index, plan)
 			}
 		}
-		if len(q.Pipelines) == 1 && !strings.Contains(plan, "idx_runs_list_pipeline_number (team=? AND pipeline=? AND number>? AND number<?)") {
+		if len(q.Pipelines) == 1 && len(q.Branches) == 0 && !strings.Contains(plan, "idx_runs_list_pipeline_number (team=? AND pipeline=? AND number>? AND number<?)") {
 			t.Fatalf("pipeline listing scans unrelated runs:\n%s", plan)
 		}
-		if len(q.Branches) == 1 && !strings.Contains(plan, "idx_runs_list_branch_number (team=? AND git_branch=? AND number>? AND number<?)") {
+		if len(q.Pipelines) == 0 && len(q.Branches) > 0 && !strings.Contains(plan, "idx_runs_list_branch_number (team=? AND git_branch=? AND number>? AND number<?)") {
 			t.Fatalf("branch listing scans unrelated runs:\n%s", plan)
+		}
+		if len(q.Pipelines) > 0 && len(q.Branches) > 0 && !strings.Contains(plan, "idx_runs_list_pipeline_branch_number (team=? AND pipeline=? AND git_branch=? AND number>? AND number<?)") {
+			t.Fatalf("combined listing scans unrelated branches or pipelines:\n%s", plan)
+		}
+		if len(q.Branches) > 1 && !strings.Contains(plan, "MERGE (UNION ALL)") {
+			t.Fatalf("branch ranges are not merged in page order:\n%s", plan)
 		}
 		if strings.Contains(plan, "TEMP B-TREE") {
 			t.Fatalf("run list sorts the range before returning a page:\n%s", plan)
+		}
+	}
+}
+
+func TestSQLiteRunSummaryRespectsStatementLimits(t *testing.T) {
+	for _, tc := range []struct {
+		branches, statuses int
+		compound           bool
+	}{
+		{500, 0, true}, {501, 0, false}, {100, 400, false},
+	} {
+		q := RunPageQuery{Limit: 20, Through: 1000}
+		for i := range tc.branches {
+			q.Branches = append(q.Branches, strconv.Itoa(i))
+		}
+		for i := range tc.statuses {
+			q.Statuses = append(q.Statuses, strconv.Itoa(i))
+		}
+		where, values := runPageWhere(DialectSQLite, q)
+		query, args := runSummaryPageStatement(DialectSQLite, "acme", q, where, values)
+		if strings.Contains(query, "UNION ALL") != tc.compound || len(args) > 32766 {
+			t.Fatalf("%d branches and %d statuses produced %d compound terms and %d parameters", tc.branches, tc.statuses, strings.Count(query, "UNION ALL")+1, len(args))
 		}
 	}
 }

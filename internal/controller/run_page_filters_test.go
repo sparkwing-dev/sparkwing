@@ -72,6 +72,8 @@ func TestRunPagePushedFiltersSelectExactlyWhatTheGoFilterSelects(t *testing.T) {
 		{query: controllerwire.RunQuery{Pipeline: "ci"}},
 		{query: controllerwire.RunQuery{Pipeline: "!ci"}},
 		{query: controllerwire.RunQuery{Pipeline: "missing"}},
+		{query: controllerwire.RunQuery{Branches: []string{"main", "main", "release"}}},
+		{query: controllerwire.RunQuery{Pipeline: "ci", Branches: []string{"release", "main", "main"}}},
 		{query: controllerwire.RunQuery{Status: "running"}},
 		{query: controllerwire.RunQuery{Status: "!success"}},
 		{query: controllerwire.RunQuery{Branches: []string{"main"}}},

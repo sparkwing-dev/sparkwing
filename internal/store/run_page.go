@@ -103,9 +103,10 @@ func readRunPageBatch[T numberedRun](ctx context.Context, t *Tenant, a capabilit
 		page.Newest = newest.Int64
 	}
 	want := min(runPageBatch, q.Limit+1-len(page.Views))
-	bindings := append(append([]any{t.team, q.After, through}, args...), want)
+	batch := q
+	batch.Through, batch.Limit = through, want
 	scanned := 0
-	err = read(ctx, tx, t.team, q, where, bindings, func(view T) {
+	err = read(ctx, tx, t.team, batch, where, args, func(view T) {
 		scanned++
 		through = view.runNumber() - 1
 		if !match(view) {
@@ -143,7 +144,8 @@ func runListIndexServes(q RunPageQuery) bool {
 }
 
 func readRunViewsBatch(ctx context.Context, tx *storeTx, team Team, q RunPageQuery, where string, args []any, visit func(RunView)) error {
-	rows, err := tx.queryContext(ctx, runPageQuerySQL(tx.dialect, q, where, "id"), args...)
+	bindings := append(append([]any{team, q.After, q.Through}, args...), q.Limit)
+	rows, err := tx.queryContext(ctx, runPageQuerySQL(tx.dialect, q, where, "id"), bindings...)
 	if err != nil {
 		return err
 	}

@@ -2093,6 +2093,7 @@ CREATE INDEX idx_runs_replay_of ON runs(team,replay_of_run_id) WHERE replay_of_r
 CREATE INDEX idx_runs_list_inputs ON runs(team,number,id,pipeline,git_branch,git_sha,repo_key,repo_display,parent_run_id,list_inputs_json);
 CREATE INDEX idx_runs_list_pipeline_number ON runs(team,pipeline,number);
 CREATE INDEX idx_runs_list_branch_number ON runs(team,git_branch,number);
+CREATE INDEX idx_runs_list_pipeline_branch_number ON runs(team,pipeline,git_branch,number);
 
 CREATE TABLE run_revisions (
     team TEXT NOT NULL REFERENCES teams(name),

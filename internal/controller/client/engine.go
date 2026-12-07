@@ -312,6 +312,13 @@ func (c *engineClient) readResponse(resp *http.Response, output any) (bool, erro
 	if resp.StatusCode == http.StatusNoContent && output == nil && len(bytes.TrimSpace(data)) == 0 {
 		return false, nil
 	}
+	success := resp.StatusCode >= 200 && resp.StatusCode < 300
+	if page, ok := output.(*negotiatedRunPage); ok && success {
+		output, err = page.destination(data)
+		if err != nil {
+			return false, fmt.Errorf("decode run page view: %w", err)
+		}
+	}
 	var resultType reflect.Type
 	if output != nil {
 		resultType = reflect.TypeOf(output).Elem()
@@ -322,19 +329,9 @@ func (c *engineClient) readResponse(resp *http.Response, output any) (bool, erro
 		}
 		resultType = resultType.Elem()
 	}
-	success := resp.StatusCode >= 200 && resp.StatusCode < 300
 	var fields map[string]json.RawMessage
 	var check responseCheck
 	if success {
-		if page, negotiated := output.(*negotiatedRunPage); negotiated {
-			resultType, err = runPageResponseType(data)
-			if err != nil {
-				return false, fmt.Errorf("decode run page view: %w", err)
-			}
-			if resultType == reflect.TypeFor[controllerwire.RunSummaryPage]() {
-				page.View = controllerwire.RunViewSummary
-			}
-		}
 		check, err = checkResponse(data, resultType)
 	} else {
 		fields, err = responseObject(data)

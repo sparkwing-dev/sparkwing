@@ -5,20 +5,23 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"reflect"
 	"strconv"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 var _ controllerwire.RunReader = (*engineClient)(nil)
 
 // safety: older controllers answer summary requests with full details, which require different fields.
-type negotiatedRunPage controllerwire.RunPage
+type negotiatedRunPage struct {
+	full    *controllerwire.RunPage
+	summary controllerwire.RunSummaryPage
+}
 
-func runPageResponseType(body []byte) (reflect.Type, error) {
+func (p *negotiatedRunPage) destination(body []byte) (any, error) {
 	var page struct {
 		View json.RawMessage `json:"view"`
 	}
@@ -26,7 +29,7 @@ func runPageResponseType(body []byte) (reflect.Type, error) {
 		return nil, err
 	}
 	if page.View == nil {
-		return reflect.TypeFor[controllerwire.RunPage](), nil
+		return p.full, nil
 	}
 	var view string
 	if err := json.Unmarshal(page.View, &view); err != nil {
@@ -35,7 +38,22 @@ func runPageResponseType(body []byte) (reflect.Type, error) {
 	if view != controllerwire.RunViewSummary {
 		return nil, fmt.Errorf("unknown run page view %q", view)
 	}
-	return reflect.TypeFor[controllerwire.RunSummaryPage](), nil
+	return &p.summary, nil
+}
+
+func (p *negotiatedRunPage) listedRuns() controllerwire.RunPage {
+	summary := p.summary
+	page := controllerwire.RunPage{Runs: make([]controllerwire.RunDetail, 0, len(summary.Runs)), NextCursor: summary.NextCursor, Truncated: summary.Truncated, View: summary.View}
+	for _, row := range summary.Runs {
+		inputs := row.Inputs
+		git := runspec.Git{Repository: inputs.Git.Repository, Ref: inputs.Git.Ref, SHA: inputs.Git.SHA}
+		page.Runs = append(page.Runs, controllerwire.RunDetail{
+			ID: row.ID, Number: row.Number, Team: row.Team, Status: row.Status, StateSeq: row.StateSeq,
+			StartedAt: row.StartedAt, FinishedAt: row.FinishedAt, CancelRequestedAt: row.CancelRequestedAt,
+			Inputs: runspec.Display{Pipeline: inputs.Pipeline, Agent: inputs.Agent, Git: git, Lineage: inputs.Lineage},
+		})
+	}
+	return page
 }
 
 func (c *engineClient) ListRuns(ctx context.Context, query controllerwire.RunQuery) (controllerwire.RunPage, error) {
@@ -44,11 +62,15 @@ func (c *engineClient) ListRuns(ctx context.Context, query controllerwire.RunQue
 	if err != nil {
 		return result, err
 	}
+	page := negotiatedRunPage{full: &result}
 	var response any = &result
 	if query.View == controllerwire.RunViewSummary && !query.MatchesFailureText() {
-		response = (*negotiatedRunPage)(&result)
+		response = &page
 	}
 	err = c.request(ctx, "GET", "/api/v1/runs", "/api/v1/runs?"+params.Encode(), "", nil, response)
+	if err == nil && page.summary.View == controllerwire.RunViewSummary {
+		result = page.listedRuns()
+	}
 	if err == nil && (result.Truncated && (result.NextCursor == "" || result.NextCursor == query.Cursor) || !result.Truncated && result.NextCursor != "") {
 		err = &apierr.Error{Code: apierr.ProtocolError, Message: "controller returned inconsistent run pagination"}
 	}

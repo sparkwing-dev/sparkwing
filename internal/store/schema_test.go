@@ -89,6 +89,7 @@ func TestBaselineSchemaIsTheSameOnBothDialects(t *testing.T) {
 			strings.HasPrefix(line, "index idx_runs_list_inputs ") ||
 			strings.HasPrefix(line, "index idx_runs_list_pipeline_number ") ||
 			strings.HasPrefix(line, "index idx_runs_list_branch_number ") ||
+			strings.HasPrefix(line, "index idx_runs_list_pipeline_branch_number ") ||
 			strings.HasPrefix(line, "index idx_runs_owner_snapshot_version ") ||
 			strings.HasPrefix(line, "index idx_nodes_owner_placement_wait ") ||
 			strings.HasPrefix(line, "index idx_nodes_owner_claimed_projection ")

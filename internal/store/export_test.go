@@ -408,7 +408,7 @@ func SeedInvitationEmailsForTest(t testing.TB, st *Store, accountID string, n in
 func RewindToSchema54ForTest(t testing.TB, st *Store) {
 	t.Helper()
 	if st.dialect == DialectSQLite {
-		for _, name := range []string{"idx_runs_list_inputs", "idx_runs_list_pipeline_number", "idx_runs_list_branch_number"} {
+		for _, name := range []string{"idx_runs_list_inputs", "idx_runs_list_pipeline_number", "idx_runs_list_branch_number", "idx_runs_list_pipeline_branch_number"} {
 			if _, err := st.DB().ExecContext(t.Context(), "DROP INDEX "+name); err != nil {
 				t.Fatal(err)
 			}
