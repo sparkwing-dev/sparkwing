@@ -305,15 +305,15 @@ func (o *Operator) setNodeAttentionBatch(ctx context.Context, batch []NodeAttent
 	}
 
 	values := strings.Repeat("(?,?,?,?),", len(batch)-1) + "(?,?,?,?)"
-	query := `WITH changes(team,run_id,node_id,reason) AS (VALUES ` + values + `),
+	query := fmt.Sprintf(`WITH changes(team,run_id,node_id,reason) AS (VALUES %s),
  eligible AS (
    SELECT n.team,n.run_id,n.node_id,c.reason
    FROM changes c JOIN nodes n ON n.team=c.team AND n.run_id=c.run_id AND n.node_id=c.node_id
    WHERE n.ready_at IS NOT NULL AND n.claimed_by IS NULL AND n.status='pending' AND n.cancel_requested_at IS NULL
    AND EXISTS (SELECT 1 FROM runs r WHERE r.team=n.team AND r.id=n.run_id
-               AND r.status IN ('pending','running') AND r.cancel_requested_at IS NULL)` + o.s.nodeAttentionLock(len(batch) > 1) + `)
+               AND r.status IN ('pending','running') AND r.cancel_requested_at IS NULL)%s)
  UPDATE nodes SET attention_reason=e.reason FROM eligible e
- WHERE nodes.team=e.team AND nodes.run_id=e.run_id AND nodes.node_id=e.node_id`
+ WHERE nodes.team=e.team AND nodes.run_id=e.run_id AND nodes.node_id=e.node_id`, values, o.s.nodeAttentionLock(len(batch) > 1))
 	_, err := o.s.exec(ctx, query, args...)
 	if err == nil || len(batch) == 1 || ctx.Err() != nil || errors.Is(err, errControllerFenced) {
 		return err

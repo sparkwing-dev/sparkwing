@@ -276,7 +276,8 @@ func (s *EngineController) claimedUnitWithSource(ctx context.Context, claim stor
 	}
 	unit := engineReconciledClaim(principal.Capability, runstate.ReconciledNode{Node: node, Claim: &claim.Award, Bearer: claim.Bearer}, run)
 	if bootstrapSource != nil {
-		unit.BootstrapSource, unit.Engine = bootstrapSource, bootstrapSource.Engine
+		projected := controllerwire.BootstrapSource(*bootstrapSource)
+		unit.BootstrapSource, unit.Engine = &projected, projected.Engine
 	}
 	unit.RunID, unit.JobID, unit.SourceGeneration = claim.RunID, claim.NodeID, claim.SourceGeneration
 	if unit.OwnerMachine, err = tenant.OwnerMachineClaimant(ctx, principal, claim.RunID); err != nil {

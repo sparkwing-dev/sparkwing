@@ -9,6 +9,9 @@ import (
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
+// safety: compares the declaration with the hash stored on its row. Paired edits can pass, as can extra
+// or missing rows. The bounded path trusts award_can_skip_idle_graph from claim_spec_json. Full checks
+// catch persistent drift when they run. SPARKWING_FULL_SCHEDULING_VALIDATION=1 restores those checks.
 func validateTouchedScheduleDeclaration(row runstate.NodeRow) error {
 	var job nodewire.JobSpec
 	if err := decodeScheduleDeclaration(row.Spec, &job); err != nil {
@@ -18,8 +21,8 @@ func validateTouchedScheduleDeclaration(row runstate.NodeRow) error {
 	if err != nil {
 		return err
 	}
-	if job.ID != string(row.Ref.NodeID) || string(hash) != row.SpecHash {
-		return authorityError(hosterr.IntegrityFailure, "job declaration differs from its accepted seal")
+	if job.ID != string(row.Ref.NodeID) || string(hash) != row.SpecHash || job.Approval != nil || len(job.Closures.Generate) != 0 || row.Expansion != runstate.ExpansionAbsent {
+		return authorityError(hosterr.IntegrityFailure, "job declaration or expansion differs from its stored scheduling facts")
 	}
 	return validateScheduleState(row)
 }

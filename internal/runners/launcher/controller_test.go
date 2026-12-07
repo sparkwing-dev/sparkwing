@@ -536,3 +536,36 @@ func FuzzControllerSyncRetainsObservedAwardFence(f *testing.F) {
 		}
 	})
 }
+
+func TestControllerClaimCompactSourceMatchesLegacy(t *testing.T) {
+	legacy := wireAward(capability.UnitNode)
+	want, err := cloudSource(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projected := controllerwire.BootstrapSource(want)
+	compact := legacy
+	compact.BootstrapSource, compact.Accepted = &projected, nil
+	for _, unit := range []controllerwire.ClaimedUnit{legacy, compact} {
+		control, err := NewControllerControl(launcherWireFake{claim: func(_ context.Context, body controllerwire.ClaimRequest) (controllerwire.ClaimResponse, error) {
+			if !body.CompactSource {
+				t.Fatal("node claim did not negotiate compact source")
+			}
+			return controllerwire.ClaimResponse{Claim: &unit}, nil
+		}}, controllerwire.ClaimRequest{RunnerVersion: "v1", Kinds: []capability.UnitKind{capability.UnitNode}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		award, _, err := control.Claim(t.Context(), "cloud", nil)
+		if err != nil || award == nil || !reflect.DeepEqual(award.Source, want) {
+			t.Fatalf("claim source differs from legacy source: %v", err)
+		}
+	}
+	for _, kind := range []capability.UnitKind{capability.UnitEval, capability.UnitPlan, capability.UnitTrigger} {
+		unit := wireAward(kind)
+		unit.BootstrapSource = &projected
+		if _, err := cloudSource(unit); err == nil {
+			t.Fatalf("compact source accepted for %s", kind)
+		}
+	}
+}

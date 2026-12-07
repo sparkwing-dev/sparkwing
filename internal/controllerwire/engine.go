@@ -13,7 +13,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
-	"github.com/sparkwing-dev/sparkwing/internal/source"
 	"github.com/sparkwing-dev/sparkwing/pkg/match"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
@@ -94,9 +93,26 @@ type ClaimRequest struct {
 	Wait time.Duration `json:"-"`
 }
 
+// BootstrapSource carries accepted checkout metadata for a hosted node bootstrap award.
+type BootstrapSource struct {
+	RepoKey           string                 `json:"repo_key"`
+	RemoteURL         string                 `json:"remote_url"`
+	SHA               string                 `json:"sha"`
+	PipelineSHA       string                 `json:"pipeline_sha"`
+	CommittedCheckout bool                   `json:"committed_checkout"`
+	DefaultBranch     string                 `json:"default_branch"`
+	LocalCheckout     string                 `json:"local_checkout"`
+	PipelineDir       string                 `json:"pipeline_dir"`
+	Checkout          runspec.CheckoutPolicy `json:"checkout"`
+	Engine            *engineid.Identity     `json:"engine"`
+	NoBincache        bool                   `json:"no_bincache"`
+	HashAllFiles      bool                   `json:"hash_all_files"`
+	BundleDigest      string                 `json:"bundle_digest"`
+}
+
 // ClaimedUnit carries the one-time private execution award over authenticated transport.
 type ClaimedUnit struct {
-	BootstrapSource        *source.Spec                  `json:"bootstrap_source,omitempty"`
+	BootstrapSource        *BootstrapSource              `json:"bootstrap_source,omitempty"`
 	SubmittedEnv           map[string][]byte             `json:"submitted_env,omitempty"`
 	OwnerMachine           bool                          `json:"owner_machine,omitempty"`
 	CloudUpsizeEnabled     bool                          `json:"cloud_upsize_enabled"`

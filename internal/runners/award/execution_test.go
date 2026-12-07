@@ -39,3 +39,41 @@ func TestAwardShapeSeparatesEvalLeaseFromSource(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateCompactBootstrapAward(t *testing.T) {
+	engine := engineid.Identity{Version: "v1.2.3"}
+	request := runspec.SealedRequest{RunID: "run", Request: runspec.Request{Team: "team"}}
+	for _, tt := range []struct {
+		name string
+		edit func(*controllerwire.ClaimedUnit)
+		want bool
+	}{
+		{"compact", func(*controllerwire.ClaimedUnit) {}, true},
+		{"legacy", func(u *controllerwire.ClaimedUnit) {
+			u.BootstrapSource = nil
+			u.Accepted = &controllerwire.PlanAccepted{Spec: runspec.Spec{Request: request, Resolved: runspec.Resolved{Engine: engine}}}
+		}, true},
+		{"direct", func(u *controllerwire.ClaimedUnit) { u.Delivery = capability.DeliveryDirect }, false},
+		{"eval", func(u *controllerwire.ClaimedUnit) { u.Unit = capability.UnitEval }, false},
+		{"plan", func(u *controllerwire.ClaimedUnit) { u.Unit = capability.UnitPlan }, false},
+		{"trigger", func(u *controllerwire.ClaimedUnit) { u.Unit = capability.UnitTrigger }, false},
+		{"both formats", func(u *controllerwire.ClaimedUnit) {
+			u.Accepted = &controllerwire.PlanAccepted{Spec: runspec.Spec{Request: request, Resolved: runspec.Resolved{Engine: engine}}}
+		}, false},
+		{"missing engine", func(u *controllerwire.ClaimedUnit) { u.BootstrapSource.Engine = nil }, false},
+		{"different engine", func(u *controllerwire.ClaimedUnit) { u.BootstrapSource.Engine = &engineid.Identity{Version: "v2"} }, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			unit := controllerwire.ClaimedUnit{
+				Unit: capability.UnitNode, Purpose: capability.PurposeWork, Delivery: capability.DeliveryBootstrap,
+				UnitID: "unit", RunID: "run", JobID: "job", Request: request, Engine: &engine, Execution: &runspec.JobExecutionSettings{},
+				Binding:         capability.Binding{Kind: capability.BindingNode, RunID: "run", NodeID: "job", Holder: "worker", Generation: 1},
+				BootstrapSource: &controllerwire.BootstrapSource{Engine: &engine}, LeaseExpiresAt: time.Unix(1000, 0),
+			}
+			tt.edit(&unit)
+			if err := runners.ValidateAward(unit, unit.Delivery); (err == nil) != tt.want {
+				t.Fatalf("ValidateAward = %v, want success %t", err, tt.want)
+			}
+		})
+	}
+}

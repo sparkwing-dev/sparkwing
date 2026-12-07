@@ -385,3 +385,89 @@ func TestEngineNamedClaimMissingOwnerKind(t *testing.T) {
 		})
 	}
 }
+
+func TestClaimSourceHeaderAndDirectAwardIsolation(t *testing.T) {
+	for _, value := range []string{"", "unknown", controllerwire.ClaimSourceFormatV1} {
+		t.Run(value, func(t *testing.T) {
+			_, h, token := engineClaimHTTPFixture(t, []capability.Grant{capability.NodesClaim})
+			r := httptest.NewRequest(http.MethodPost, "/api/v1/runners/claim", strings.NewReader(`{"runner_version":"v1","kinds":["node"]}`))
+			r.Header.Set("Authorization", "Bearer "+token)
+			r.Header.Set("Content-Type", "application/json")
+			if value != "" {
+				r.Header.Set(controllerwire.ClaimSourceFormatHeader, value)
+			}
+			probe := httptest.NewRequest(http.MethodPost, "/api/v1/launcher/claim", strings.NewReader(`{"runner_version":"v1","kinds":["node"]}`))
+			probe.Header = r.Header.Clone()
+			body, err := decodeClaimRequest(probe)
+			if err != nil || body.CompactSource != (value == controllerwire.ClaimSourceFormatV1) {
+				t.Fatalf("negotiation = %t, %v", body.CompactSource, err)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			var response controllerwire.ClaimResponse
+			if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &response) != nil || response.Claim == nil {
+				t.Fatalf("direct claim = HTTP %d", w.Code)
+			}
+			if response.Claim.BootstrapSource != nil || response.Claim.Accepted == nil {
+				t.Fatal("direct runner received a compact source reply")
+			}
+		})
+	}
+}
+
+func TestPostgresHostedClaimSourceNegotiatesOnWire(t *testing.T) {
+	for _, format := range []string{"", "future", controllerwire.ClaimSourceFormatV1} {
+		t.Run(format, func(t *testing.T) {
+			e, tenant := engineRuntimeStoreOn(t, OpenPostgresTestStore)
+			engineRuntimeClaim(t, e, capability.UnitTrigger)
+			engineSQL(t, e.Store, `INSERT INTO nodes(team,run_id,node_id,status,ready_at,spec_json,execution_json) VALUES ('a','run','job','pending',1,?,?)`, []byte(`{"id":"job"}`), []byte(`{}`))
+			run, err := tenant.ReadRun(t.Context(), "run")
+			if err != nil {
+				t.Fatal(err)
+			}
+			run.Request.Request.Source.Location = runspec.SourceLocation{RemoteURL: "https://github.com/acme/repo", PipelineDir: ".sparkwing"}
+			requestJSON, err := json.Marshal(run.Request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			engineSQL(t, e.Store, `UPDATE runs SET request_json=? WHERE team='a' AND id='run'`, requestJSON)
+			engineAcceptedFixturePlan(t, e, "a", "run")
+			run, err = tenant.ReadRun(t.Context(), "run")
+			if err != nil {
+				t.Fatal(err)
+			}
+			projection, err := json.Marshal(map[string]any{
+				"award_engine": run.Spec.Resolved.Engine, "award_request_hash": run.Request.Hash,
+				"resolved": map[string]any{"settings": map[string]any{"options": run.Spec.Resolved.Settings.Options}, "guards": run.Spec.Resolved.Guards},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			engineSQL(t, e.Store, `UPDATE runs SET claim_spec_json=? WHERE team='a' AND id='run'`, projection)
+			if _, err := tenant.RecordCreditGrant(t.Context(), store.CreditGrantRequest{Kind: store.CreditGrantFree, AmountMicro: 100 * store.MicroCreditsPerCredit, Reference: "compact-source-test", CreatedBy: "fixture"}); err != nil {
+				t.Fatal(err)
+			}
+			e.RunnerPolicy = runnerAdmissionFunc(func(context.Context, string) error { return nil })
+			token := engineHTTPRoot(t, e, "", "launcher", []capability.Grant{capability.ClaimsLaunch})
+			r := httptest.NewRequest(http.MethodPost, "/api/v1/launcher/claim", strings.NewReader(`{"runner_version":"v1","kinds":["node"]}`))
+			r.Header.Set("Authorization", "Bearer "+token)
+			r.Header.Set("Content-Type", "application/json")
+			if format != "" {
+				r.Header.Set(controllerwire.ClaimSourceFormatHeader, format)
+			}
+			w := httptest.NewRecorder()
+			e.Server.Handler().ServeHTTP(w, r)
+			var response controllerwire.ClaimResponse
+			if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &response) != nil || response.Claim == nil {
+				t.Fatalf("hosted claim = HTTP %d: %s", w.Code, w.Body.String())
+			}
+			compact := response.Claim.BootstrapSource != nil
+			if compact != (format == controllerwire.ClaimSourceFormatV1) || compact == (response.Claim.Accepted != nil) {
+				t.Fatalf("compact=%t full=%t for desired format %q", compact, response.Claim.Accepted != nil, format)
+			}
+			if compact && (!strings.Contains(w.Body.String(), `"repo_key"`) || strings.Contains(w.Body.String(), `"RepoKey"`)) {
+				t.Fatal("compact source did not use its documented wire names")
+			}
+		})
+	}
+}

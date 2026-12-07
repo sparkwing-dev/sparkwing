@@ -962,6 +962,53 @@ components:
         - executor
       type: object
       x-sparkwing-go-type: controllerwire.AttemptDetail
+    internal.controllerwire.BootstrapSource:
+      additionalProperties: true
+      properties:
+        bundle_digest:
+          type: string
+        checkout:
+          $ref: '#/components/schemas/internal.runspec.CheckoutPolicy'
+        committed_checkout:
+          type: boolean
+        default_branch:
+          type: string
+        engine:
+          anyOf:
+            - $ref: '#/components/schemas/internal.engineid.Identity'
+            - type: "null"
+        hash_all_files:
+          type: boolean
+        local_checkout:
+          type: string
+        no_bincache:
+          type: boolean
+        pipeline_dir:
+          type: string
+        pipeline_sha:
+          type: string
+        remote_url:
+          type: string
+        repo_key:
+          type: string
+        sha:
+          type: string
+      required:
+        - repo_key
+        - remote_url
+        - sha
+        - pipeline_sha
+        - committed_checkout
+        - default_branch
+        - local_checkout
+        - pipeline_dir
+        - checkout
+        - engine
+        - no_bincache
+        - hash_all_files
+        - bundle_digest
+      type: object
+      x-sparkwing-go-type: controllerwire.BootstrapSource
     internal.controllerwire.CancelRequest:
       additionalProperties: true
       properties:
@@ -1039,6 +1086,10 @@ components:
             - type: "null"
         binding:
           $ref: '#/components/schemas/internal.capability.Binding'
+        bootstrap_source:
+          anyOf:
+            - $ref: '#/components/schemas/internal.controllerwire.BootstrapSource'
+            - type: "null"
         capability:
           type: string
         cloud_resources:

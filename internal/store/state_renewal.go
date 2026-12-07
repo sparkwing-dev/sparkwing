@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
@@ -151,9 +152,9 @@ func (t *Tenant) renewOwnerTx(ctx context.Context, tx *storeTx, actor runstate.A
 		}
 	}
 	// safety: awards parent to the claimant root; only the persisted self-claim fence identifies jobs this owner may renew.
-	_, err = tx.execContext(ctx, `UPDATE nodes SET lease_expires_at=?,last_heartbeat=?
+	_, err = tx.execContext(ctx, fmt.Sprintf(`UPDATE nodes SET lease_expires_at=?,last_heartbeat=?
  WHERE team=? AND run_id=? AND status<>'done' AND cancel_requested_at IS NULL AND claimed_by=? AND lease_expires_at>? AND owner_capability_prefix=?
- AND capability_prefix IN (SELECT prefix FROM capabilities WHERE team=? AND `+liveCredentialSQL("")+`)`, expiry.UnixNano(), now.UnixNano(), t.team, runID, actor.Owner.Holder, now.UnixNano(), actor.CapabilityPrefix, t.team, now.UnixNano(), now.UnixNano())
+ AND capability_prefix IN (SELECT prefix FROM capabilities WHERE team=? AND %s)`, liveCredentialSQL("")), expiry.UnixNano(), now.UnixNano(), t.team, runID, actor.Owner.Holder, now.UnixNano(), actor.CapabilityPrefix, t.team, now.UnixNano(), now.UnixNano())
 	if err != nil {
 		return err
 	}

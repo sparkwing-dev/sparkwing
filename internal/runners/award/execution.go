@@ -28,6 +28,9 @@ func validateAwardIdentity(unit controllerwire.ClaimedUnit) error {
 // ValidateAward checks a persisted award for hosting, bootstrap exchange and launcher reconciliation.
 // Credential material may be absent during reconciliation.
 func ValidateAward(unit controllerwire.ClaimedUnit, delivery capability.DeliveryPurpose) error {
+	if unit.BootstrapSource != nil && unit.Unit != capability.UnitNode {
+		return errors.New("bootstrap source requires a job award")
+	}
 	if err := validateAwardIdentity(unit); err != nil {
 		return err
 	}

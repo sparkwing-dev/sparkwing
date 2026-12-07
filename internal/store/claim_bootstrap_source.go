@@ -26,6 +26,8 @@ func (t *Tenant) ReadBootstrapClaimSpec(ctx context.Context, runID string) (Clai
 	return docs, nil, err
 }
 
+// safety: the bootstrap uses the stored source projection. Full scheduling validation does not
+// authenticate it; the Pod compares the bootstrap with the full exchange award.
 func readBootstrapClaimSpecTx(ctx context.Context, tx *storeTx, team Team, runID string) (ClaimRunDocuments, *runspec.Spec, error) {
 	var docs ClaimRunDocuments
 	var request, projection []byte
