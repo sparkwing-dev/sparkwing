@@ -208,7 +208,7 @@ func (q *claimSQL) readyClaimContextSQL() string {
 
 func (q *claimSQL) routesSQL() (string, []any, error) {
 	template := q
-	q = &claimSQL{dialect: template.dialect, hostedSliceSeconds: template.hostedSliceSeconds, route: true, team: template.team, ordinal: template.ordinal, overflow: template.overflow}
+	q = &claimSQL{dialect: template.dialect, route: true, team: template.team, ordinal: template.ordinal, overflow: template.overflow}
 	clock := q.param(template.now)
 	overflow, err := q.overflowFactsSQL()
 	if err != nil {
@@ -224,7 +224,7 @@ func (q *claimSQL) routesSQL() (string, []any, error) {
 	}
 	contexts := `,contexts AS MATERIALIZED (SELECT routes.*,cc.id AS context FROM routes JOIN claim_contexts cc ON cc.team=routes.team AND cc.requirements=routes.requirements CROSS JOIN clock WHERE cc.unit_kind IN (` + strings.Join(kinds, ",") + `) AND ` + q.readyClaimContextSQL()
 	if template.facts[0].Cloud != 0 {
-		contexts += ` AND ` + q.overflowBudgetAllowedSQL("cc.team", "cc.overflow_account", "cc.overflow_minutes", "1", "cc.unit_kind")
+		contexts += ` AND ` + q.overflowBudgetAllowedSQL("cc.team", "cc.overflow_account", "cc.overflow_minutes", "1")
 	}
 	if slices.Contains(template.kinds, capability.UnitEval) {
 		contexts += ` UNION ALL SELECT routes.*,'' AS context FROM routes WHERE routes.requirements=''`
@@ -381,7 +381,7 @@ func claimRouteFundedTx(ctx context.Context, tx *storeTx, template *claimSQL, ro
 	}
 	team := template.teams[i]
 	unfunded := func(rate CreditRate) bool {
-		return team.Held != 0 || team.Available < rate.Cores || team.Balance < rate.MicroPerSecond*tx.store.reservationSeconds(route.Unit.Kind, true)
+		return team.Held != 0 || team.Available < rate.Cores || team.Balance < rate.MicroPerSecond*SliceSeconds
 	}
 	if !slices.ContainsFunc(template.rates, unfunded) {
 		return true, nil
@@ -473,7 +473,7 @@ func rankingHeldContextsTx(ctx context.Context, tx *storeTx, demand UnitDemand, 
 		return nil, nil
 	}
 	funding := slices.DeleteFunc(slices.Clone(template.teams), func(t claimTeamFacts) bool { return !teams[t.Team] })
-	q := claimSQL{dialect: template.dialect, hostedSliceSeconds: template.hostedSliceSeconds, policy: template.policy, overflow: template.overflow, heads: fresh, holdProof: true, preferencesFree: true}
+	q := claimSQL{dialect: template.dialect, policy: template.policy, overflow: template.overflow, heads: fresh, holdProof: true, preferencesFree: true}
 	query, err := q.query(facts, funding, template.rates, template.kinds, demand, template.now)
 	if err != nil {
 		return nil, err
@@ -556,7 +556,7 @@ func firstEligibleRouteTx(ctx context.Context, tx *storeTx, demand UnitDemand, t
 		source := outer.source(kinds)
 		teams := slices.DeleteFunc(slices.Clone(template.teams), func(team claimTeamFacts) bool { return team.Team != string(route.Team) })
 		facts := claimFactsForTeams(template.facts, map[string]bool{string(route.Team): true})
-		inner := claimSQL{dialect: template.dialect, hostedSliceSeconds: template.hostedSliceSeconds, policy: template.policy, overflow: template.overflow, candidate: true, placementFree: template.placementFree, preferencesFree: template.preferencesFree}
+		inner := claimSQL{dialect: template.dialect, policy: template.policy, overflow: template.overflow, candidate: true, placementFree: template.placementFree, preferencesFree: template.preferencesFree}
 		queued := demand
 		queued.Target = nil
 		eligible, err := inner.query(facts, teams, template.rates, kinds, queued, template.now)

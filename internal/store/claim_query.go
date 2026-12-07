@@ -239,8 +239,6 @@ func recordClaimAwardTx(ctx context.Context, tx *storeTx, team Team) error {
 }
 
 type claimSQL struct {
-	hostedSliceSeconds int64
-
 	afterNode        *claimHead
 	capacity         *claimCapacitySearch
 	withArrival      bool
@@ -836,7 +834,7 @@ func (q *claimSQL) query(facts []claimFacts, teams []claimTeamFacts, rates Credi
 	}
 	ancestorOrigin := q.at(q.blob("ar.request_json"), "request", "origin")
 	ancestorParent := `CASE WHEN ` + ancestorOrigin + `='retry' THEN ar.retry_of WHEN ` + ancestorOrigin + `='child' THEN COALESCE(ar.parent_run_id,'') ELSE '' END`
-	funded := `(` + q.number(q.at("sized.facts", "metered")) + `=0 OR (sized.cpu_class IS NOT NULL AND ((rates.price IS NULL AND ` + q.number(q.at("sized.facts", "current")) + `=1) OR (tf.held=0 AND tf.balance>=rates.price*` + q.sliceSecondsSQL("sized.kind", q.number(q.at("sized.facts", "cloud"))) + ` AND (` + q.number(q.at("sized.facts", "cloud")) + `=0 OR tf.available>=sized.cpu_class)))))`
+	funded := `(` + q.number(q.at("sized.facts", "metered")) + `=0 OR (sized.cpu_class IS NOT NULL AND ((rates.price IS NULL AND ` + q.number(q.at("sized.facts", "current")) + `=1) OR (tf.held=0 AND tf.balance>=rates.price*` + fmt.Sprint(SliceSeconds) + ` AND (` + q.number(q.at("sized.facts", "cloud")) + `=0 OR tf.available>=sized.cpu_class)))))`
 
 	overflowAllowed := q.overflowAllowedSQL("sized", q.number(q.at("sized.facts", "cloud")))
 	cloudObservers := slices.ContainsFunc(sqlFacts, func(f claimFacts) bool { return f.Cloud != 0 })
@@ -945,7 +943,6 @@ func claimInputsTx(ctx context.Context, tx *storeTx, demand UnitDemand, kinds []
 func claimInputsForTx(ctx context.Context, tx *storeTx, demand UnitDemand, kinds []capability.UnitKind, current claimFacts, q *claimSQL) error {
 	var err error
 	current.Current = 1
-	q.hostedSliceSeconds = tx.store.reservationSeconds(capability.UnitNode, true)
 	scopeTeam := ""
 	if current.Cloud == 0 {
 		scopeTeam = current.Team
@@ -1234,27 +1231,17 @@ func (q *claimSQL) rankingHold() string {
 	return `w.repo=0 AND w.claim_rank>0 AND clock.now<w.arrived+` + fmt.Sprint(int64(limits.RankingWindow)) + ` AND ` + better
 }
 
-func (q *claimSQL) sliceSecondsSQL(kind, cloud string) string {
-	if q.hostedSliceSeconds <= SliceSeconds {
-		return fmt.Sprint(SliceSeconds)
-	}
-	return `(CASE WHEN ` + kind + `='node' AND ` + cloud + `=1 THEN ` + fmt.Sprint(q.hostedSliceSeconds) + ` ELSE ` + fmt.Sprint(SliceSeconds) + ` END)`
-}
-
 func (q *claimSQL) overflowAllowedSQL(alias, cloud string) string {
-	return `(` + q.at(alias+".request", "request", "burst") + ` IS NULL OR ` + q.overflowBudgetAllowedSQL(alias+`.team`, alias+`.created_principal`, q.at(alias+".request", "request", "burst", "overflow_minutes"), cloud, alias+".kind") + `)`
+	return `(` + q.at(alias+".request", "request", "burst") + ` IS NULL OR ` + q.overflowBudgetAllowedSQL(alias+`.team`, alias+`.created_principal`, q.at(alias+".request", "request", "burst", "overflow_minutes"), cloud) + `)`
 }
 
-func (q *claimSQL) overflowBudgetAllowedSQL(team, account, minutes, cloud, kind string) string {
-	minimum := q.overflowMinimumMinutesSQL("of.used_seconds", kind, cloud)
+func (q *claimSQL) overflowBudgetAllowedSQL(team, account, minutes, cloud string) string {
+	minimum := q.overflowMinimumMinutesSQL("of.used_seconds")
 	return `(` + cloud + `=0 OR NOT EXISTS (SELECT 1 FROM overflow_facts of WHERE of.team=` + team + ` AND of.account=` + account + ` AND ((of.monthly_minutes IS NOT NULL AND ` + q.number("of.monthly_minutes") + `<` + minimum + `) OR (` + minutes + ` IS NOT NULL AND ` + q.number(minutes) + `<` + minimum + `))))`
 }
 
-func (q *claimSQL) overflowMinimumMinutesSQL(used, kind, cloud string) string {
-	if q.hostedSliceSeconds <= SliceSeconds {
-		return `((` + q.number(used) + `+` + fmt.Sprint(SliceSeconds+59) + `)/60)`
-	}
-	return `((` + q.number(used) + `+` + q.sliceSecondsSQL(kind, cloud) + `+59)/60)`
+func (q *claimSQL) overflowMinimumMinutesSQL(used string) string {
+	return `((` + q.number(used) + `+` + fmt.Sprint(SliceSeconds+59) + `)/60)`
 }
 
 func (q *claimSQL) overflowFactsSQL() (string, error) {

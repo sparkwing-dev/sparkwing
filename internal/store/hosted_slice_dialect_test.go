@@ -51,3 +51,18 @@ func TestPostgresLateHoldRenewalKeepsTheStop(t *testing.T) {
 		})
 	}
 }
+
+func TestPostgresHostedSliceFallback(t *testing.T) {
+	t.Setenv("SPARKWING_HOSTED_SLICE_SECONDS", "180")
+	store.CheckHostedSliceFallback(t, hostedSlicePostgres(t))
+}
+
+func TestPostgresHostedSliceOverflowFallback(t *testing.T) {
+	t.Setenv("SPARKWING_HOSTED_SLICE_SECONDS", "180")
+	t.Run("saved", func(t *testing.T) { store.CheckHostedSliceOverflowFallback(t, hostedSlicePostgres(t), false) })
+	t.Run("per run", func(t *testing.T) { store.CheckHostedSliceOverflowFallback(t, hostedSlicePostgres(t), true) })
+}
+
+func TestPostgresHostedSliceAboveLeaseCap(t *testing.T) {
+	store.CheckHostedSliceAboveLeaseCap(t, hostedSlicePostgres(t))
+}

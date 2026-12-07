@@ -37,10 +37,29 @@ func persistUnitBillingTx(ctx context.Context, tx *storeTx, c capability.Capabil
 		cloud := c.Billing.ExecutorClass == TierCloud
 		reservedSeconds = tx.store.reservationSeconds(c.Unit, cloud)
 		if cloud {
-			if err := checkOverflowTx(ctx, tx, Team(c.Team), c.Binding.RunID, reservedSeconds); err != nil {
+			if err := checkOverflowTx(ctx, tx, Team(c.Team), c.Binding.RunID); err != nil {
 				return err
 			}
 			if err := checkCloudCapacityTx(ctx, l.view(), price.Cores); err != nil {
+				return err
+			}
+		}
+		if reservedSeconds > SliceSeconds {
+			reservedSeconds, err = selectReservationSlice(reservedSeconds, func(seconds int64) (bool, error) {
+				if seconds == SliceSeconds {
+					return false, nil
+				}
+				amount, err := billingProduct(seconds, price.MicroPerSecond)
+				if err != nil {
+					return false, err
+				}
+				if err := refuseUnfundedTx(ctx, l.view(), amount, c.Binding.RunID, c.Binding.NodeID); err != nil {
+					return reservationShortfall(err), err
+				}
+				exhausted, _, err := overflowExhaustedTx(ctx, tx, Team(c.Team), c.Binding.RunID, seconds)
+				return exhausted && err == nil, err
+			})
+			if err != nil {
 				return err
 			}
 		}
@@ -79,22 +98,22 @@ func unitBillingPriceTx(ctx context.Context, tx *storeTx, selectors []string, pr
 func checkUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, price CreditRate, cloud bool) error {
 	view := ledgerView{tx: tx, team: team}
 	if cloud {
-		if err := checkOverflowTx(ctx, tx, team, string(unit.RunID), tx.store.reservationSeconds(unit.Kind, cloud)); err != nil {
+		if err := checkOverflowTx(ctx, tx, team, string(unit.RunID)); err != nil {
 			return err
 		}
 		if err := checkCloudCapacityTx(ctx, view, price.Cores); err != nil {
 			return err
 		}
 	}
-	return unitCreditRefusalViewTx(ctx, view, unit, price, cloud)
+	return unitCreditRefusalViewTx(ctx, view, unit, price)
 }
 
 func unitCreditRefusalTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, price CreditRate) error {
-	return unitCreditRefusalViewTx(ctx, ledgerView{tx: tx, team: team}, unit, price, true)
+	return unitCreditRefusalViewTx(ctx, ledgerView{tx: tx, team: team}, unit, price)
 }
 
-func unitCreditRefusalViewTx(ctx context.Context, view ledgerView, unit UnitRef, price CreditRate, cloud bool) error {
-	amount, err := billingProduct(view.tx.store.reservationSeconds(unit.Kind, cloud), price.MicroPerSecond)
+func unitCreditRefusalViewTx(ctx context.Context, view ledgerView, unit UnitRef, price CreditRate) error {
+	amount, err := billingProduct(SliceSeconds, price.MicroPerSecond)
 	if err != nil {
 		return err
 	}
@@ -221,7 +240,7 @@ func renewUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRe
 	if node != nil && node.directAward != nil && *node.directAward == a.provenance && a.provenance.Metered && a.provenance.Start == capability.BillingAtStart {
 		slice = tx.store.reservationSeconds(a.unit, a.provenance.ExecutorClass == TierCloud)
 	}
-	err = renewBillingAwardTx(ctx, tx, team, a.provenance.ReservationID, now, a.provenance.Metered && !a.drain.Valid, slice)
+	selected, err := renewBillingAwardTx(ctx, tx, team, a.provenance.ReservationID, now, a.provenance.Metered && !a.drain.Valid, slice)
 	if refused := (*InsufficientCreditsError)(nil); errors.As(err, &refused) {
 		drain := now.Add(SliceSeconds * time.Second)
 		if refused.Hold != "" {
@@ -255,7 +274,15 @@ func renewUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRe
 		beat.CancelRequested, beat.CancelReason = true, a.stop
 	}
 	if tx.dialect == DialectPostgres {
-		return fundedAwardBoundTx(ctx, tx, a, now)
+		funded, err := fundedAwardBoundTx(ctx, tx, a, now)
+		// safety: a fallback can inherit prepaid seconds from a longer slice. The committed
+		// lease reflects this beat's selected duration as well as the ledger's paid horizon.
+		if slice > SliceSeconds && selected > 0 && a.stop == "" && !funded.IsZero() {
+			if selectedEnd := now.Add(time.Duration(selected) * time.Second); selectedEnd.Before(funded) {
+				funded = selectedEnd
+			}
+		}
+		return funded, err
 	}
 	return fundedBoundTx(ctx, tx, team, unit, generation, now)
 }

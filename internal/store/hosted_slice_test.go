@@ -33,14 +33,7 @@ func CheckHostedSliceBilling(t *testing.T, s *Store, wantSlice int64) {
 	if err != nil || state.HostedJobSliceSeconds != wantSlice {
 		t.Fatalf("reported slice=%d, %v; want %d", state.HostedJobSliceSeconds, err, wantSlice)
 	}
-	if wantSlice > 60 {
-		rewriteSchemaExec(t, s.db, `UPDATE credit_grants SET amount_micro=600`)
-		if claim, err := s.AsOperator().ClaimUnit(ctx, demand); err == nil || len(claim.Bearer) != 0 {
-			t.Fatal("admitted work that could only fund the default slice")
-		}
-		unitBillingTotal(t, s, 0, true)
-		rewriteSchemaExec(t, s.db, `UPDATE credit_grants SET amount_micro=1000000`)
-	}
+
 	claim, _ := meteredUnitClaim(t, s, demand)
 	unitBillingTotal(t, s, wantSlice*10, false)
 	for _, elapsed := range []int64{0, 21} {
@@ -166,4 +159,91 @@ func CheckHostedSliceRetry(t *testing.T, s *Store) {
 	unitBillingTotal(t, s, 600, true)
 	rewriteSchemaCount(t, s.db, "billing_awards", 1)
 	rewriteSchemaCount(t, s.db, "billable_intervals", 2)
+}
+
+func CheckHostedSliceFallback(t *testing.T, s *Store) {
+	t.Helper()
+	s, demand, now := meteredUnitFixtureStore(t, s, true)
+	ctx := t.Context()
+	rewriteSchemaExec(t, s.db, `UPDATE credit_grants SET amount_micro=600`)
+	demand.Target = nil
+	demand.Kinds = []capability.UnitKind{capability.UnitNode}
+	claim, _ := meteredUnitClaim(t, s, demand)
+	unitBillingTotal(t, s, 600, false)
+	start := *now
+	for _, step := range []struct {
+		elapsed, funds, wantLease, wantDebit int64
+	}{
+		{0, 600, 60, 600},
+		{20, 800, 60, 800},
+		{40, 10000, 180, 2200},
+		{100, 2200, 60, 2200},
+		{120, 10000, 180, 3000},
+	} {
+		rewriteSchemaExec(t, s.db, rewritePh(s.dialect, `UPDATE credit_grants SET amount_micro=?`), step.funds)
+		*now = start.Add(time.Duration(step.elapsed) * time.Second)
+		beat, err := s.AsOperator().RenewUnit(ctx, claim.Award.CapabilityPrefix, false)
+		if want := now.Add(time.Duration(step.wantLease) * time.Second); err != nil || beat.CancelRequested || !beat.ExpiresAt.Equal(want) {
+			t.Fatalf("funds=%d: beat=%+v, %v; want expiry %v", step.funds, beat, err, want)
+		}
+		unitBillingTotal(t, s, step.wantDebit, false)
+	}
+}
+
+func CheckHostedSliceOverflowFallback(t *testing.T, s *Store, perRun bool) {
+	t.Helper()
+	s, demand, now := meteredUnitFixtureStore(t, s, true)
+	ctx := t.Context()
+	tenant := &Tenant{s: s, team: "a"}
+	owner := authorityMember(t, s, "owner", RoleOwner)
+	policy := runspec.BurstPlacement{Preferences: []runspec.PlacementStep{{Target: "cloud"}}}
+	if perRun {
+		policy.OverflowMinutes = new(int64(2))
+	}
+	req := runspec.SealedRequest{Request: runspec.Request{Burst: &policy, Git: runspec.Git{
+		Repository: runspec.Repository{Key: "gh:1", Display: "https://github.com/acme/repo"},
+	}}}
+	body := sealWith(t, req, assertedProvenance(t, "ci", "", ""))
+	s.testOnlyExec(t, `UPDATE runs SET request_json=?,created_principal='owner',created_subject_kind='account'`, body)
+	fixtureRunWriter(t, s, "run", runspec.PrincipalWriter("account", "owner"))
+	indexFixtureUnit(t, s, "a", *demand.Target)
+	if err := tenant.SetOverflowLimit(ctx, owner.Authority, new(int64(2))); err != nil {
+		t.Fatal(err)
+	}
+	claim, _ := meteredUnitClaim(t, s, demand)
+	unitBillingTotal(t, s, 600, false)
+	for _, tc := range []struct {
+		wantLease, wantPaid int64
+	}{{60, 600}, {60, 800}} {
+		beat, err := s.AsOperator().RenewUnit(ctx, claim.Award.CapabilityPrefix, false)
+		if want := now.Add(time.Duration(tc.wantLease) * time.Second); err != nil || beat.CancelRequested || !beat.ExpiresAt.Equal(want) {
+			t.Fatalf("overflow fallback: beat=%+v, %v; want expiry %v", beat, err, want)
+		}
+		unitBillingTotal(t, s, tc.wantPaid, false)
+		*now = now.Add(20 * time.Second)
+	}
+	if err := tenant.SetOverflowLimit(ctx, owner.Authority, new(int64(10))); err != nil {
+		t.Fatal(err)
+	}
+	var lease, paid int64 = 180, 2200
+	if perRun {
+		lease, paid = 60, 1000
+	}
+	beat, err := s.AsOperator().RenewUnit(ctx, claim.Award.CapabilityPrefix, false)
+	if want := now.Add(time.Duration(lease) * time.Second); err != nil || beat.CancelRequested || !beat.ExpiresAt.Equal(want) {
+		t.Fatalf("raised saved limit: beat=%+v, %v; want expiry %v", beat, err, want)
+	}
+	unitBillingTotal(t, s, paid, false)
+}
+
+func CheckHostedSliceAboveLeaseCap(t *testing.T, s *Store) {
+	t.Helper()
+	s.hostedSliceSeconds = 240
+	s, demand, now := meteredUnitFixtureStore(t, s, true)
+	claim, _ := meteredUnitClaim(t, s, demand)
+	unitBillingTotal(t, s, 2400, false)
+	beat, err := s.AsOperator().RenewUnit(t.Context(), claim.Award.CapabilityPrefix, false)
+	if want := now.Add(3 * time.Minute); err != nil || !beat.ExpiresAt.Equal(want) {
+		t.Fatalf("prepayment larger than the lease cap: beat=%+v, %v; want expiry %v", beat, err, want)
+	}
 }

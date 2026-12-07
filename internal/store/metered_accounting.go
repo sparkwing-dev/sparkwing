@@ -285,60 +285,64 @@ func accountBillingAwardWithSkipTx(ctx context.Context, tx *storeTx, team Team, 
 
 // safety: balance checks and slice debits share the team lock and startup payment mode.
 // Cutover requires settled awards; a refusal still charges work already used.
-func renewBillingAwardTx(ctx context.Context, tx *storeTx, team Team, reservation string, through time.Time, reserve bool, slice int64) error {
+func renewBillingAwardTx(ctx context.Context, tx *storeTx, team Team, reservation string, through time.Time, reserve bool, slice int64) (int64, error) {
 	result, err := accountBillingAwardTx(ctx, tx, team, reservation, through, false)
 	if err != nil || !reserve {
-		return err
+		return 0, err
 	}
 	l, err := lockLedgerTx(ctx, tx, team)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	a, err := readBillingAwardTx(ctx, tx, team, reservation)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	rate, class, _, err := billingPriceTx(ctx, tx, a)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	paid, paidSeconds, err := paidBillingTx(ctx, tx, a)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	// safety: the funded horizon is one slice past the compute used, and at least the minimum already owed, so a
 	// minimum charged at the first renewal does not also need a second slice before the job runs.
-	horizon := max(result.ElapsedSeconds+slice, result.BillableSeconds)
-	want, err := billingProduct(horizon, rate)
-	if err != nil {
-		return err
-	}
-	if err := refuseUnfundedTx(ctx, l.view(), max(want-paid, 0), a.run, a.node); err != nil {
-		return err
-	}
-	ahead := horizon - paidSeconds
-	if ahead <= 0 {
-		return nil
-	}
-	// safety: a member's overflow budget is the customer's own spending brake, so each renewal checks the reservation
-	// it is about to add, not a fresh slice on top of what the award already prepaid. Work the budget cannot extend
-	// keeps only the time it prepaid; the award records why, and its lease and drain end there.
-	if a.provenance.ExecutorClass == TierCloud {
-		exhausted, _, err := overflowExhaustedTx(ctx, tx, team, a.run, ahead)
+	var want, ahead int64
+	var exhausted bool
+	selected, err := selectReservationSlice(slice, func(candidate int64) (bool, error) {
+		horizon := max(result.ElapsedSeconds+candidate, result.BillableSeconds)
+		amount, err := billingProduct(horizon, rate)
 		if err != nil {
-			return err
+			return false, err
 		}
-		if exhausted {
-			prepaidEnd, err := prepaidEndTx(ctx, tx, a, through, paidSeconds)
-			if err != nil {
-				return err
-			}
-			_, err = tx.execContext(ctx, `UPDATE billing_awards SET stop_reason=?,drain_deadline_at=? WHERE team=? AND reservation_id=? AND stop_reason=''`,
-				overflowAllowanceReached, prepaidEnd.UnixNano(), team, reservation)
-			return err
+		if err := refuseUnfundedTx(ctx, l.view(), max(amount-paid, 0), a.run, a.node); err != nil {
+			return reservationShortfall(err), err
 		}
+		want, ahead, exhausted = amount, horizon-paidSeconds, false
+		// safety: the requester's overflow budget covers the incremental debit, including
+		// any seconds still prepaid by a previous renewal.
+		if ahead > 0 && a.provenance.ExecutorClass == TierCloud {
+			exhausted, _, err = overflowExhaustedTx(ctx, tx, team, a.run, ahead)
+		}
+		return exhausted && err == nil, err
+	})
+	if err != nil {
+		return 0, err
 	}
-	return l.insertCharge(ctx, CreditCharge{
+	if exhausted {
+		prepaidEnd, err := prepaidEndTx(ctx, tx, a, through, paidSeconds)
+		if err != nil {
+			return 0, err
+		}
+		_, err = tx.execContext(ctx, `UPDATE billing_awards SET stop_reason=?,drain_deadline_at=? WHERE team=? AND reservation_id=? AND stop_reason=''`,
+			overflowAllowanceReached, prepaidEnd.UnixNano(), team, reservation)
+		return 0, err
+	}
+	if ahead <= 0 {
+		return selected, nil
+	}
+	return selected, l.insertCharge(ctx, CreditCharge{
 		ID: billingID("slice", team, reservation, through.UTC().Format(time.RFC3339Nano)), Team: team, RunID: a.run,
 		NodeID: a.node, TokenPrefix: a.prefix, Kind: creditChargeSlice, Seconds: ahead, AmountMicro: want - paid,
 		CPUClassCores: class, RateMicroPerSecond: rate, ChargedAt: tx.now(ctx),

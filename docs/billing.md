@@ -359,13 +359,15 @@ orchestration and storage remain separately billed.
 
 Cloud work defaults to 60-second prepaid slices. On a hosted PostgreSQL
 controller, set `SPARKWING_HOSTED_SLICE_SECONDS` to `60`, `120`, or `180` at
-startup. A metered Cloud job reserves the configured slice at admission. Only
-the job's direct execution heartbeat targets that much prepaid time ahead of
-usage. During launcher preparation, the job keeps its 60-second lease cap and
+startup. A metered Cloud job tries to reserve the configured slice at admission.
+Only the job's direct execution heartbeat attempts to keep that much prepaid
+time ahead of usage. If the balance or an applicable overflow allowance cannot
+cover the preferred slice, the controller tries the default 60 seconds. A later
+heartbeat can return to the preferred slice when both budgets can cover it. During launcher preparation, the job keeps its 60-second lease cap and
 the renewal targets the default 60 seconds of funded time. Owner, plan, trigger,
 and evaluation renewals keep the default 60-second billing slice. SQLite and
-customer-hosted work keep their existing behavior. Admission needs the full
-configured slice in both the team balance and any applicable overflow budget.
+customer-hosted work keep their existing behavior. Admission continues to
+require enough balance and overflow allowance for the default 60 seconds.
 
 | Slice | Default 2-core rate | Default 4-core rate |
 | --- | ---: | ---: |
@@ -373,12 +375,14 @@ configured slice in both the team balance and any applicable overflow budget.
 | 120 seconds | 1,080,000 micro-credits | 2,160,000 micro-credits |
 | 180 seconds | 1,620,000 micro-credits | 3,240,000 micro-credits |
 
-Longer slices raise the admission threshold. Settlement refunds unused prepaid
+Settlement refunds unused prepaid
 time above the existing 60-second job minimum. If a host disappears, settlement can charge
 through the last lease expiry. With a full funded lease, job hosts ordinarily
-renew about every 20, 40, or 60 seconds for the three settings. If the
+renew about every 20, 40, or 60 seconds when the selected slice is 60, 120, or
+180 seconds. A fallback lease reaches at most 60 seconds. The natural execution
+lease cap is three minutes, independent of the prepayment setting. If the
 cancellation watch fails, cancellation is observed on the next successful
-renewal. A dead host's lease can last for the configured slice after the last
+renewal. A dead host's lease can last for the funded lease duration after the last
 renewal, followed by up to one 10-second reaper interval when the controller is
 healthy. The execution lease also respects credential and cancellation
 deadlines. The run, trigger, and job cancellation grace is five minutes,
@@ -391,7 +395,7 @@ with "out of credits", naming the balance and what the slice needs. Each lease
 renewal charges the time used, at least the job minimum, and reserves one
 slice past the time used in the same transaction, so the slice admission
 reserved also pays the minimum the first renewal charges. A metered lease never runs past its funded horizon. When the
-balance cannot pay the next slice, the renewal records
+balance cannot pay for even 60 seconds of funded time ahead, the renewal records
 the stop and cancels the metered job in the same transaction. A hold records
 its drain deadline with the financial obligation. The next renewal applies
 that deadline and cancels the metered job. The reason names the shortfall or hold

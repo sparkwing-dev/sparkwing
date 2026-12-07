@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -40,4 +41,19 @@ func (s *Store) bootstrapSliceBound(c capability.Capability, now time.Time) time
 		return now.Add(SliceSeconds * time.Second)
 	}
 	return time.Time{}
+}
+
+// safety: a short balance or overflow allowance can fall back; a hold or read failure cannot.
+func selectReservationSlice(preferred int64, check func(int64) (bool, error)) (int64, error) {
+	fallback, err := check(preferred)
+	if !fallback || preferred == SliceSeconds {
+		return preferred, err
+	}
+	_, err = check(SliceSeconds)
+	return SliceSeconds, err
+}
+
+func reservationShortfall(err error) bool {
+	refusal, ok := errors.AsType[*InsufficientCreditsError](err)
+	return ok && refusal.Hold == ""
 }
