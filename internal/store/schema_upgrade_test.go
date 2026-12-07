@@ -947,7 +947,7 @@ func checkSchema50OwnerRevisions(t *testing.T, version int) {
 	if _, err := teststore.Exec(t.Context(), st, `UPDATE sparkwing_schema_version SET version=?, baseline_digest=?`, version, digest); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := teststore.Exec(t.Context(), st, `INSERT INTO runs(team,id,number,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,dispatch,intake_mode,created_principal,created_at,log_retention_class,log_retention_days) VALUES ('default','run',1,'ci','running',?,'request',1,'repo','host','execute','account',1,'r30',30)`, []byte(`{}`)); err != nil {
+	if _, err := st.DB().ExecContext(t.Context(), storetest.Rebind(st, `INSERT INTO runs(team,id,number,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,dispatch,intake_mode,created_principal,created_at,log_retention_class,log_retention_days) VALUES ('default','run',1,'ci','running',?,'request',1,'repo','host','execute','account',1,'r30',30)`), []byte(`{}`)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := teststore.Exec(t.Context(), st, `INSERT INTO nodes(team,run_id,node_id,status,spec_json,execution_json) VALUES ('default','run','job','pending',?,?)`, []byte(`{}`), []byte(`{}`)); err != nil {
@@ -982,5 +982,40 @@ func checkSchema50OwnerRevisions(t *testing.T, version int) {
 	}
 	if err := upgraded.DB().QueryRow(query, tenant.Team(), "run").Scan(&after); err != nil || after <= before {
 		t.Fatalf("revision %d after ready write, before %d: %v", after, before, err)
+	}
+}
+
+func TestSchema54BackfillsOnlyListInputs(t *testing.T) {
+	target := storetest.New(t)
+	st := target.Open(t)
+	run := store.Run{}
+	run.ID, run.Pipeline, run.Status = "attempt", "build", "pending"
+	if err := teststore.SeedRun(st, t.Context(), store.DefaultTeam, run); err != nil {
+		t.Fatal(err)
+	}
+	request := []byte(`{"run_id":"original","request":{"team":"default","pipeline":"build","agent":"builder","requested_args":{"private":"\u0000"},"git":{"ref":"main","sha":"abc","repository":{"key":"gh:1","display":"https://example.com/repo?private=1"}}}}`)
+	lineage := []byte(`{"parent_run_id":"parent","root_run_id":"root","retry_of":"original","retry_reason":"retest","retry":{"results":{"job":"` + strings.Repeat("x", 128<<10) + `"}}}`)
+	store.RewindToSchema54ForTest(t, st)
+	if _, err := st.DB().Exec(storetest.Rebind(st, `UPDATE runs SET request_json=?,lineage_json=? WHERE id='attempt'`), request, lineage); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB().Exec(storetest.Rebind(st, `UPDATE sparkwing_schema_version SET version=54,baseline_digest=?`), store.SchemaDigestForTest(54)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	upgraded := target.Open(t)
+	var raw []byte
+	if err := upgraded.DB().QueryRow(`SELECT list_inputs_json FROM runs WHERE team='default' AND id='attempt'`).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var inputs runspec.ListInputs
+	if err := json.Unmarshal(raw, &inputs); err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) > 1024 || strings.Contains(string(raw), "private") || inputs.RunID != "original" || inputs.Request.Agent != "builder" ||
+		inputs.Request.Git.Ref != "main" || inputs.Lineage.ParentRunID != "parent" || inputs.Lineage.RetryOf != "original" || inputs.Lineage.RetryReason != "retest" {
+		t.Fatalf("upgraded listing inputs: %d bytes, %+v", len(raw), inputs)
 	}
 }

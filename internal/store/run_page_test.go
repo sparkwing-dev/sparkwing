@@ -334,7 +334,7 @@ func TestRunSummaryPagesReadOneSetOfRunRowsPerBatch(t *testing.T) {
 		runQueries := 0
 		for _, query := range queries {
 			sql := " " + strings.Join(strings.Fields(strings.ToLower(query)), " ") + " "
-			for _, detail := range []string{"spec_json", "plan_json", " nodes ", " events ", " node_attempts ", " triggers "} {
+			for _, detail := range []string{"request_json", "lineage_json", "spec_json", "plan_json", " nodes ", " events ", " node_attempts ", " triggers "} {
 				if strings.Contains(sql, detail) {
 					t.Fatalf("summary read %q in %s", detail, query)
 				}

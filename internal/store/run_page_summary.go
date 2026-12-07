@@ -30,8 +30,7 @@ func (t *Tenant) ListRunSummaries(ctx context.Context, a capability.Authorized, 
 }
 
 func readRunSummariesBatch(ctx context.Context, tx *storeTx, team Team, q RunPageQuery, where string, args []any, visit func(RunListEntry)) (err error) {
-	const columns = "id,number,pipeline,status,started_at,finished_at,cancel_requested_at,state_seq,request_json,lineage_json"
-	rows, err := tx.queryContext(ctx, runPageQuerySQL(tx.dialect, q, where, columns), args...)
+	rows, err := tx.queryContext(ctx, runSummaryPageSQL(tx.dialect, q, where), args...)
 	if err != nil {
 		return err
 	}
@@ -39,40 +38,39 @@ func readRunSummariesBatch(ctx context.Context, tx *storeTx, team Team, q RunPag
 	for rows.Next() {
 		var entry RunListEntry
 		var start, finish, cancel sql.NullInt64
-		var request, lineage []byte
-		if err := rows.Scan(&entry.ID, &entry.Number, &entry.Pipeline, &entry.Status, &start, &finish, &cancel, &entry.StateSeq, &request, &lineage); err != nil {
+		var raw []byte
+		if err := rows.Scan(&entry.ID, &entry.Number, &entry.Pipeline, &entry.Status, &start, &finish, &cancel, &entry.StateSeq, &raw); err != nil {
 			return err
 		}
-		// safety: listing does not open sealed arguments. Only request fields used by listing can enter the response.
-		var seal struct {
-			RunID   string `json:"run_id"`
-			Request struct {
-				Team     string `json:"team"`
-				Pipeline string `json:"pipeline"`
-				Agent    string `json:"agent"`
-				Git      struct {
-					Ref        string             `json:"ref"`
-					SHA        string             `json:"sha"`
-					Repository runspec.Repository `json:"repository"`
-				} `json:"git"`
-			} `json:"request"`
-		}
-		if err := json.Unmarshal(request, &seal); err != nil {
+		var inputs runspec.ListInputs
+		if err := json.Unmarshal(raw, &inputs); err != nil {
 			return persistedRunError(err)
 		}
-		if len(lineage) > 0 {
-			if err := json.Unmarshal(lineage, &entry.Lineage); err != nil {
-				return persistedRunError(err)
-			}
-		}
-		if seal.Request.Team != string(team) || seal.RunID == "" || seal.RunID != entry.ID && entry.Lineage.RetryOf == "" {
+		if inputs.Request.Team != string(team) || inputs.RunID == "" || inputs.RunID != entry.ID && inputs.Lineage.RetryOf == "" {
 			return persistedRunError(errors.New("invalid run identity in listing"))
 		}
-		entry.InputPipeline, entry.Agent = seal.Request.Pipeline, seal.Request.Agent
-		git := seal.Request.Git
-		entry.Git = runspec.Git{Ref: git.Ref, SHA: git.SHA, Repository: git.Repository.ForDisplay()}
+		entry.InputPipeline, entry.Agent, entry.Lineage = inputs.Request.Pipeline, inputs.Request.Agent, inputs.Lineage
+		git := inputs.Request.Git
+		entry.Git = runspec.Git{Ref: git.Ref, SHA: git.SHA, Repository: git.Repository}
 		entry.StartedAt, entry.FinishedAt, entry.CancelRequestedAt = stateTime(start), stateTime(finish), stateTime(cancel)
 		visit(entry)
 	}
 	return rows.Err()
 }
+
+func runSummaryPageSQL(dialect Dialect, q RunPageQuery, where string) string {
+	const columns = "id,number,pipeline,status,started_at,finished_at,cancel_requested_at,state_seq,list_inputs_json"
+	if dialect == DialectSQLite {
+		return "SELECT " + columns + " FROM (" + sqliteRunListRows + ") AS listed WHERE number>? AND number<=?" + where + " ORDER BY number DESC LIMIT ?"
+	}
+	return runPageQuerySQL(dialect, q, where, columns)
+}
+
+// perf: SQLite stores large run records across overflow pages. Each alias reads a covering
+// index so listing an immutable input, a timestamp or a state change never visits those pages.
+const sqliteRunListRows = `SELECT inputs.team,inputs.number,inputs.id,inputs.pipeline,inputs.git_branch,inputs.git_sha,inputs.repo_key,inputs.repo_display,
+	inputs.parent_run_id,inputs.list_inputs_json,times.status,times.started_at,times.finished_at,state.cancel_requested_at,state.state_seq
+	FROM runs AS inputs INDEXED BY idx_runs_list_inputs
+	CROSS JOIN runs AS times INDEXED BY idx_runs_list_filter ON times.team=inputs.team AND times.number=inputs.number
+	CROSS JOIN runs AS state INDEXED BY idx_runs_owner_snapshot_version ON state.team=inputs.team AND state.id=inputs.id
+	WHERE inputs.team=? AND NOT EXISTS (SELECT 1 FROM run_retirements m WHERE m.team=inputs.team AND m.run_id=inputs.id)`

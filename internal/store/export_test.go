@@ -203,6 +203,8 @@ func schema52NeutralForTest(t testing.TB) string {
 		t.Fatal("schema lacks the capability subject index")
 	}
 	neutral := strings.NewReplacer(
+		"    list_inputs_json BLOB,\n", "",
+		runListInputsIndex+";\n\n", "",
 		"    compact_exchange_json BLOB,\n", "",
 		"    compact_exchange_root TEXT NOT NULL DEFAULT '',\n", "",
 		"    compact_exchange_seal BLOB,\n", "",
@@ -402,9 +404,23 @@ func SeedInvitationEmailsForTest(t testing.TB, st *Store, accountID string, n in
 	}
 }
 
+// RewindToSchema54ForTest removes the run list projection added in schema 55.
+func RewindToSchema54ForTest(t testing.TB, st *Store) {
+	t.Helper()
+	if st.dialect == DialectSQLite {
+		if _, err := st.DB().ExecContext(t.Context(), "DROP INDEX idx_runs_list_inputs"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.DB().ExecContext(t.Context(), "ALTER TABLE runs DROP COLUMN list_inputs_json"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // RewindToSchema53ForTest reconstructs the schema 53 store shape.
 func RewindToSchema53ForTest(t testing.TB, st *Store) {
 	t.Helper()
+	RewindToSchema54ForTest(t, st)
 	for _, statement := range []string{
 		`ALTER TABLE runs DROP COLUMN compact_exchange_json`,
 		`ALTER TABLE runs DROP COLUMN compact_exchange_root`,
@@ -868,7 +884,7 @@ func RunKeepReasonsForTest(t testing.TB, s *Store, team Team, id string) []strin
 
 // SchemaDigestForTest returns the baseline digest of a shipped schema version this binary upgrades from.
 func SchemaDigestForTest(version int) string {
-	return map[int]string{46: schema46Digest, 47: schema47Digest, 48: schema48Digest, 49: schema49Digest, 50: schema50Digest, 51: schema51Digest, 52: schema52Digest, 53: schema53Digest}[version]
+	return map[int]string{46: schema46Digest, 47: schema47Digest, 48: schema48Digest, 49: schema49Digest, 50: schema50Digest, 51: schema51Digest, 52: schema52Digest, 53: schema53Digest, 54: schema54Digest}[version]
 }
 
 // RewindEventCountersForTest returns a store to schema 50: without retirement and the narrow counter table.
