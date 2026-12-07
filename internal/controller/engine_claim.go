@@ -17,6 +17,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/source"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
+	"github.com/sparkwing-dev/sparkwing/pkg/match"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
@@ -72,6 +73,26 @@ func (s *EngineController) CheckRunner(ctx context.Context, authority capability
 	return principal, policy.CheckRunner(ctx, version)
 }
 
+type cloudClaimInputReader interface {
+	ReadCloudClaimInputs(context.Context, capability.AuthorityRef) (capability.Principal, match.Profile, bool, error)
+}
+
+func (s *EngineController) readClaimInputs(ctx context.Context, p capability.Principal, version string) (capability.Principal, match.Profile, error) {
+	// safety: the route principal selects a read method only; that method revalidates Cloud enrollment.
+	if reader, ok := s.authority.(cloudClaimInputReader); ok && s.RunnerPolicy != nil && capability.CloudLauncher(p.Capability) {
+		principal, profile, shared, err := reader.ReadCloudClaimInputs(ctx, p.Authority)
+		if shared || err != nil {
+			return principal, profile, err
+		}
+	}
+	principal, err := s.CheckRunner(ctx, p.Authority, version)
+	if err != nil {
+		return capability.Principal{}, match.Profile{}, err
+	}
+	profile, err := s.authority.ReadClaimProfile(ctx, principal.Authority)
+	return principal, profile, err
+}
+
 func (s *EngineController) claim(ctx context.Context, authorized capability.Authorized, body controllerwire.ClaimRequest) (controllerwire.ClaimResponse, error) {
 	if authorized.Principal.Authority.Kind != capability.AuthorityCapability || authorized.Principal.Authority.ID == "" || authorized.Principal.Authority.ID != authorized.Principal.Capability.Prefix {
 		return controllerwire.ClaimResponse{}, invalidEngineBody("claim requires capability authority")
@@ -82,11 +103,7 @@ func (s *EngineController) claim(ctx context.Context, authorized capability.Auth
 	if len(body.Kinds) == 0 {
 		return controllerwire.ClaimResponse{}, invalidEngineBody("claim requires unit kinds")
 	}
-	principal, err := s.CheckRunner(ctx, authorized.Principal.Authority, body.RunnerVersion)
-	if err != nil {
-		return controllerwire.ClaimResponse{}, err
-	}
-	profile, err := s.authority.ReadClaimProfile(ctx, principal.Authority)
+	principal, profile, err := s.readClaimInputs(ctx, authorized.Principal, body.RunnerVersion)
 	if err != nil {
 		return controllerwire.ClaimResponse{}, err
 	}
@@ -278,6 +295,7 @@ func (s *EngineController) claimedUnitProjected(ctx context.Context, claim store
 	}
 	var node runstate.NodeRow
 	if jobSeal != nil {
+		// The compact document read verified the job's execution settings against its proof.
 		node.Ref = runspec.NodeRef{RunID: runspec.RunID(claim.RunID), NodeID: runspec.NodeID(claim.NodeID)}
 		node.Execution = run.Spec.Resolved.Settings.Jobs[claim.NodeID]
 	} else if claim.Kind == capability.UnitNode {

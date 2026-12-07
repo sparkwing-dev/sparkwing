@@ -23,6 +23,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
+	"github.com/sparkwing-dev/sparkwing/pkg/match"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
@@ -415,6 +416,22 @@ func TestClaimSourceHeaderAndDirectAwardIsolation(t *testing.T) {
 	}
 }
 
+type claimPreflightTrace struct {
+	engineAuthority
+	combinedReads    int
+	separateProfiles int
+}
+
+func (a *claimPreflightTrace) ReadCloudClaimInputs(ctx context.Context, ref capability.AuthorityRef) (capability.Principal, match.Profile, bool, error) {
+	a.combinedReads++
+	return a.engineAuthority.(cloudClaimInputReader).ReadCloudClaimInputs(ctx, ref)
+}
+
+func (a *claimPreflightTrace) ReadClaimProfile(ctx context.Context, ref capability.AuthorityRef) (match.Profile, error) {
+	a.separateProfiles++
+	return a.engineAuthority.ReadClaimProfile(ctx, ref)
+}
+
 func TestPostgresHostedClaimSourceNegotiatesOnWire(t *testing.T) {
 	for _, format := range []string{"", "future", controllerwire.ClaimSourceFormatV1} {
 		t.Run(format, func(t *testing.T) {
@@ -449,6 +466,8 @@ func TestPostgresHostedClaimSourceNegotiatesOnWire(t *testing.T) {
 			}
 			e.RunnerPolicy = runnerAdmissionFunc(func(context.Context, string) error { return nil })
 			token := engineHTTPRoot(t, e, "", "launcher", []capability.Grant{capability.ClaimsLaunch})
+			preflight := &claimPreflightTrace{engineAuthority: e.authority}
+			e.authority = preflight
 			r := httptest.NewRequest(http.MethodPost, "/api/v1/launcher/claim", strings.NewReader(`{"runner_version":"v1","kinds":["node"]}`))
 			r.Header.Set("Authorization", "Bearer "+token)
 			r.Header.Set("Content-Type", "application/json")
@@ -460,6 +479,9 @@ func TestPostgresHostedClaimSourceNegotiatesOnWire(t *testing.T) {
 			var response controllerwire.ClaimResponse
 			if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &response) != nil || response.Claim == nil {
 				t.Fatalf("hosted claim = HTTP %d: %s", w.Code, w.Body.String())
+			}
+			if preflight.combinedReads != 1 || preflight.separateProfiles != 0 {
+				t.Fatalf("hosted claim used %d shared preflight reads and %d separate profile reads, want one shared read", preflight.combinedReads, preflight.separateProfiles)
 			}
 			compact := response.Claim.BootstrapSource != nil
 			if compact != (format == controllerwire.ClaimSourceFormatV1) || compact == (response.Claim.Accepted != nil) {
