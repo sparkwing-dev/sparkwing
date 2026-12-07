@@ -17,6 +17,7 @@ Format conventions live in `CHANGELOG-STYLE.md` at the repository root.
 
 | Version | Date | Summary |
 |---|---|---|
+| [v0.88.0](v0.88.0.md) | 2026-12-07 | Run lists read a compact copy of the inputs fixed at admission The schema baseline advances to version 55. |
 | [v0.87.0](v0.87.0.md) | 2026-12-07 | Hosted controllers support opt-in bounded scheduling and compact exchange The schema baseline advances to version 54. |
 | [v0.86.0](v0.86.0.md) | 2026-12-06 | The runs-store schema baseline advances to version 53 to index local peer capabilities The controller can find a local peer's root capabilities in creation order without scanning the team's job awards. |
 | [v0.85.0](v0.85.0.md) | 2026-12-02 | The runs-store schema baseline advances to version 52 to retire runs without scanning history The schema adds `run_retirements`, a durable mark for each run retention has chosen to delete, `run_pins`, and partial indexes that let deleting a run find its rows by run instead of walking the team's history; Age retention now deletes runs that finished normally, starting with the whole backlog On earlier releases every finished run queued internal effects that nothing delivered, and retention skipped any run with an undelivered effect, so `run_retention_days`, including the 90-day default of multi-team controllers, never deleted a normally finished run; Keep event accounting on a narrow per-run row. |
