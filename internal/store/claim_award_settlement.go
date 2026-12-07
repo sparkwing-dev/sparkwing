@@ -24,25 +24,26 @@ func validateTouchedScheduleDeclaration(row runstate.NodeRow) error {
 	return validateScheduleState(row)
 }
 
-// safety: an awarded or started job is nonterminal. With no approvals, generators, cancellations
-// or unreleased jobs, the graph cannot produce a node decision or a run verdict.
-func settleIdleControllerJobTx(ctx context.Context, tx *storeTx, team Team, ref runspec.NodeRef, actor *runstate.Actor) (bool, error) {
+// safety: an awarded or started job is nonterminal. A report needs a separate nonterminal witness.
+// With no approvals, generators, cancellations or unreleased jobs, the graph cannot produce a decision.
+func settleIdleControllerJobTx(ctx context.Context, tx *storeTx, team Team, ref runspec.NodeRef, actor *runstate.Actor, report bool) (bool, error) {
 	if actor == nil {
 		return false, tx.err
 	}
 	runID := string(ref.RunID)
 	var raw []byte
-	var scheduled, active, candidates bool
+	var scheduled, active, candidates, unfinished bool
 	if err := tx.QueryRowContext(ctx, `SELECT claim_spec_json,`+controllerRunScheduling+`,cancel_requested_at IS NULL AND finished_at IS NULL,
  EXISTS(SELECT 1 FROM nodes WHERE team=? AND run_id=? AND
- ((status='pending' AND (claimed_by IS NULL OR claimed_by='') AND ready_at IS NULL) OR (status<>'done' AND cancel_requested_at IS NOT NULL)))
- FROM runs r WHERE team=? AND id=?`, team, runID, team, runID).Scan(&raw, &scheduled, &active, &candidates); err != nil {
+ ((status='pending' AND (claimed_by IS NULL OR claimed_by='') AND ready_at IS NULL) OR (status<>'done' AND cancel_requested_at IS NOT NULL))),
+ NOT ? OR EXISTS(SELECT 1 FROM nodes WHERE team=? AND run_id=? AND status<>'done')
+ FROM runs r WHERE team=? AND id=?`, team, runID, report, team, runID, team, runID).Scan(&raw, &scheduled, &active, &candidates, &unfinished); err != nil {
 		return false, err
 	}
 	if !scheduled {
 		return true, nil
 	}
-	if !active || candidates {
+	if !active || candidates || !unfinished {
 		return false, nil
 	}
 	spec, err := decodeClaimSpec(raw)

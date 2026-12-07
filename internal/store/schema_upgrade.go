@@ -40,6 +40,8 @@ const schema52Digest = "d96919f21bbb83e5bd354a5ca20b0202fca7b2d875c837b5545e34fb
 
 const schema53Digest = "8f17ce321b9992a10b3e1c3c356af3ade9b682473f9eba86ce568b07d89cbbbf"
 
+const schema54Digest = "0b7c9e82ba49b15470303033eb5dbafaf20699b06e998f10b2fcc4f2a8d3483d"
+
 var schemaUpgrades = []schemaUpgrade{
 	{
 		from: 30, release: "v0.69.2", digest: "d0f42d8e52dd4ce999ace44a3767b6302d87e54c3b79dd544dfc5cd1ff8c0cf4",
@@ -141,6 +143,9 @@ var schemaUpgrades = []schemaUpgrade{
 	{from: 52, release: "schema 52", digest: schema52Digest, statements: schema53CapabilitySubjectStatements},
 	{from: 53, release: "schema 53", digest: schema53Digest, statements: []string{
 		`CREATE INDEX idx_nodes_award_schedule_pending ON nodes(team,run_id) WHERE (status='pending' AND (claimed_by IS NULL OR claimed_by='') AND ready_at IS NULL) OR (status<>'done' AND cancel_requested_at IS NOT NULL)`,
+	}},
+	{from: 54, release: "schema 54", digest: schema54Digest, statements: []string{
+		`CREATE INDEX idx_nodes_run_unfinished ON nodes(team,run_id) WHERE status<>'done'`,
 	}},
 }
 

@@ -9,6 +9,15 @@ import (
 )
 
 func TestPostgresHostedStartSchedulingReadsStayBounded(t *testing.T) {
+	testHostedSchedulingReadsStayBounded(t, "capacity", "start")
+}
+
+func TestPostgresHostedCompletionSchedulingReadsStayBounded(t *testing.T) {
+	testHostedSchedulingReadsStayBounded(t, "start", "completion")
+}
+
+func testHostedSchedulingReadsStayBounded(t *testing.T, prior, target string) {
+	t.Helper()
 	storetest.PostgresURL(t)
 	measure := func(jobs int, validation string) (int64, uint64) {
 		t.Helper()
@@ -18,10 +27,10 @@ func TestPostgresHostedStartSchedulingReadsStayBounded(t *testing.T) {
 		var statements int64
 		traceJobLifecycle(t, trace, jobs, 0, func(step string) {
 			switch step {
-			case "capacity":
+			case prior:
 				trace.Take()
 				runtime.ReadMemStats(&before)
-			case "start":
+			case target:
 				runtime.ReadMemStats(&after)
 				statements = trace.Take().Statements
 			}
@@ -35,6 +44,6 @@ func TestPostgresHostedStartSchedulingReadsStayBounded(t *testing.T) {
 		smallStatements, smallBytes, largeStatements, largeBytes, fullBytes)
 	const allocationTolerance = 256 << 10
 	if largeStatements > smallStatements+2 || largeBytes > smallBytes+allocationTolerance || fullBytes <= largeBytes+allocationTolerance {
-		t.Fatal("hosted start cost grew with plan size or the full-scheduler control did not distinguish the paths")
+		t.Fatalf("hosted %s cost grew with plan size or the full-scheduler control did not distinguish the paths", target)
 	}
 }

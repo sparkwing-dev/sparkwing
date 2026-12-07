@@ -149,6 +149,16 @@ func traceJobLifecycle(t *testing.T, trace *store.StatementTrace, jobs, renewals
 	}
 	step("completion")
 	trace.Enabled.Store(false)
+	run, err := tenant.ReadRun(ctx, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if jobs == 1 && (run.State != runstate.RunSuccess || run.FinishedAt == nil) {
+		t.Fatalf("last job did not settle the run: state=%s finished=%v", run.State, run.FinishedAt)
+	}
+	if jobs > 1 && run.FinishedAt != nil {
+		t.Fatal("reported a terminal run with other jobs awaiting execution")
+	}
 }
 
 func TestPostgresJobLifecycleClockRoundTrips(t *testing.T) {
