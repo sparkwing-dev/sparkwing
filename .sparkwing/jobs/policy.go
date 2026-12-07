@@ -88,7 +88,7 @@ func checkDocsSidebar(ctx context.Context) error {
 func checkTrackedChangelogLinks(ctx context.Context) error {
 	err := withTrackedPolicyDocs(ctx, func(root string) error { return CheckChangelogLint(ctx, root) })
 	if err != nil {
-		return fmt.Errorf("a released changelog entry may be edited to repair a link: restore the document, or repoint at a github.com/sparkwing-dev/sparkwing/blob/<commit-or-tag>/ permalink that still carries it: %w", err)
+		return fmt.Errorf("repair each link the changelog lint names: in an unreleased fragment under docs/changes, link a repository path such as docs/...; a released changelog entry may be edited to repair a link: restore the document, or repoint at a github.com/sparkwing-dev/sparkwing/blob/<commit-or-tag>/ permalink that still carries it: %w", err)
 	}
 	return nil
 }

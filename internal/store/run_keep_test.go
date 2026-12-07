@@ -221,6 +221,12 @@ func TestRetentionNeverSelectsAKeptRunInRandomRunGraphs(t *testing.T) {
 func retirableRetrySource(t *testing.T) (*store.Store, *store.Tenant, store.RunRow) {
 	t.Helper()
 	st := storetest.Open(t, store.WithPolicies(sealStorePolicies))
+	tenant, source := seedRetirableRetrySource(t, st)
+	return st, tenant, source
+}
+
+func seedRetirableRetrySource(t *testing.T, st *store.Store) (*store.Tenant, store.RunRow) {
+	t.Helper()
 	ctx := t.Context()
 	tenant, finish := runCompletionFixture(t, st)
 	if _, err := tenant.FinishRunAndUnit(ctx, finish); err != nil {
@@ -235,7 +241,7 @@ func retirableRetrySource(t *testing.T) (*store.Store, *store.Tenant, store.RunR
 SELECT team,'newer',number+1000,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,git_branch,dispatch,intake_mode,created_principal,created_at,?,'r30',30 FROM runs WHERE team=? AND id=?`, time.Now().UnixNano(), string(tenant.Team()), source.ID)
 	retirementExec(t, st, `UPDATE pipeline_success_pins SET run_id='newer',finished_at=? WHERE team=?`, time.Now().UnixNano(), string(tenant.Team()))
 	setRunRetentionDays(t, st, 30)
-	return st, tenant, source
+	return tenant, source
 }
 
 func TestRetentionRetiresARetrySourceNobodyRetries(t *testing.T) {
@@ -309,10 +315,8 @@ func TestARetryAndRetentionOrderedEitherWayNeverLoseTheRetrysSource(t *testing.T
 }
 
 func TestMarkingSkipsARunAnotherTransactionHoldsOnPostgres(t *testing.T) {
-	st, tenant, source := retirableRetrySource(t)
-	if st.Dialect() != store.DialectPostgres {
-		t.Skip("SQLite runs one writer at a time, so no transaction can hold a run while marking runs")
-	}
+	st := storetest.NewPostgres(t).Open(t, store.WithPolicies(sealStorePolicies))
+	tenant, source := seedRetirableRetrySource(t, st)
 	held, err := st.DB().BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)

@@ -16,6 +16,7 @@ import (
 	"testing/quick"
 	"time"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/limits"
@@ -24,6 +25,8 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/storage"
 	"github.com/sparkwing-dev/sparkwing/internal/storage/logseg"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
+	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 type scriptedSegmentLogs struct {
@@ -251,9 +254,13 @@ func TestCommittedDashboardLogUsesFinalStore(t *testing.T) {
 	if err != nil || !found || verdict.State != logseg.StateComplete {
 		t.Fatalf("final-schema seal=%+v,%v: %v", verdict, found, err)
 	}
-	engineSQL(t, engine.Store, `UPDATE capabilities SET revoked_at=? WHERE prefix=?`, time.Now().Add(-time.Second).UnixNano(), authorized.Principal.Capability.Prefix)
+	revoked := teststore.Now(engine.Store).Add(-time.Second)
+	// safety: keep the record and its index in agreement so the read tests revocation.
+	engineSQL(t, engine.Store, `UPDATE capabilities SET revoked_at=?,authority_json=CAST(json_set(CAST(authority_json AS TEXT),'$.value.revoked_at',?) AS BLOB) WHERE prefix=?`,
+		revoked.UnixNano(), revoked.UTC().Format(time.RFC3339Nano), authorized.Principal.Capability.Prefix)
 	before := objects.gets
-	if body, err := reader.Read(t.Context(), "run", "job", storage.ReadOpts{}); err == nil || len(body) != 0 || objects.gets != before {
+	var refusal *apierr.Error
+	if body, err := reader.Read(t.Context(), "run", "job", storage.ReadOpts{}); !errors.As(err, &refusal) || refusal.Code != hosterr.Unauthenticated || len(body) != 0 || objects.gets != before {
 		t.Fatalf("revoked final-schema read=%q: %v", body, err)
 	}
 }

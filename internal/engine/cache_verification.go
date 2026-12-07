@@ -21,9 +21,10 @@ type cacheVerification struct {
 	manifestDigest string
 	assetDigest    string
 	metadataDigest string
+	file           fileMemo
 }
 
-func (v *cacheVerification) check(ctx context.Context) error {
+func (v *cacheVerification) check(ctx context.Context, stamp fileStamper) error {
 	metadata, err := os.ReadFile(filepath.Join(filepath.Dir(v.executable), "verification.json"))
 	if err != nil {
 		return err
@@ -31,7 +32,7 @@ func (v *cacheVerification) check(ctx context.Context) error {
 	if digest(metadata) != v.metadataDigest {
 		return errors.New("cached release verification record changed")
 	}
-	actual, err := fullExecutableDigest(ctx, v.executable)
+	actual, err := v.file.sum(ctx, v.executable, v.assetDigest, stamp)
 	if err != nil {
 		return err
 	}
@@ -66,7 +67,7 @@ func (r *Resolver) verifyCached(ctx context.Context, version string, target rele
 	verifiedReleases.Lock()
 	if verified := verifiedReleases.entries[key]; verified != nil {
 		verifiedReleases.Unlock()
-		return verified, verified.check(ctx)
+		return verified, verified.check(ctx, r.stamper())
 	}
 	defer verifiedReleases.Unlock()
 	metadata, err := os.ReadFile(filepath.Join(filepath.Dir(executable), "verification.json"))
@@ -79,7 +80,7 @@ func (r *Resolver) verifyCached(ctx context.Context, version string, target rele
 	}
 	verified := &cacheVerification{executable: executable, version: version, target: target, manifestDigest: digest(release.bundle.Manifest), assetDigest: release.asset.Digest(), metadataDigest: digest(metadata)}
 	// safety: only the verification record read with these authenticated bytes can be reused.
-	if err := verified.check(ctx); err != nil {
+	if err := verified.check(ctx, r.stamper()); err != nil {
 		return nil, err
 	}
 	rememberVerifiedLocked(key, verified)

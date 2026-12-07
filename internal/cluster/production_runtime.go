@@ -42,7 +42,7 @@ func productionRuntimeWith(version string, lookup hostLookup) clusterRuntime {
 			if err != nil {
 				return runners.RuntimeConfig{}, err
 			}
-			engines, err := engine.NewResolver(engine.Config{BuildVersion: version, CacheDirectory: filepath.Join(home, "engines"), LocalBuildDirectory: filepath.Join(home, "runners", "builds")})
+			engines, err := engine.NewResolver(runnerEngineConfig(home, version, ""))
 			if err != nil {
 				return runners.RuntimeConfig{}, err
 			}
@@ -101,6 +101,12 @@ func productionRuntimeWith(version string, lookup hostLookup) clusterRuntime {
 }
 
 // safety: the owner's pause wraps every other claim adjustment, so a paused runner offers nothing.
+// safety: a runner process cannot prove whose jobs it runs (a personal role is known only to the controller), so
+// every runner and hosted Pod hashes the engine on every attempt.
+func runnerEngineConfig(home, version, shipped string) engine.Config {
+	return engine.Config{BuildVersion: version, CacheDirectory: filepath.Join(home, "engines"), LocalBuildDirectory: filepath.Join(home, "runners", "builds"), ShippedDirectory: shipped, FullVerify: true}
+}
+
 func pausableClient(open func(client.EngineOptions) (controllerwire.Controller, error), credentialsDir string) func(client.EngineOptions) (controllerwire.Controller, error) {
 	return func(options client.EngineOptions) (controllerwire.Controller, error) {
 		controller, err := open(options)
@@ -125,7 +131,7 @@ func productionHostingAt(home, version string, connection client.EngineOptions, 
 	hosting := runners.NativeHosting(runners.NativeHostingConfig{
 		Home: home, Controller: connection, Admission: machineAdmission, SubmitAccept: accept, PrepareSource: modules != "",
 		Source: func(ctx context.Context, unit controllerwire.ClaimedUnit, options client.EngineOptions) (source.Options, error) {
-			engines, err := engine.NewResolver(engine.Config{BuildVersion: version, CacheDirectory: filepath.Join(home, "engines"), LocalBuildDirectory: filepath.Join(home, "runners", "builds"), ShippedDirectory: engine.ShippedReleasesDirectory})
+			engines, err := engine.NewResolver(runnerEngineConfig(home, version, engine.ShippedReleasesDirectory))
 			if err != nil {
 				return source.Options{}, err
 			}

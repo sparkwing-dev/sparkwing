@@ -89,6 +89,19 @@ func TestTrackedPolicyChangelogIgnoresScratch(t *testing.T) {
 	}
 }
 
+func TestTrackedPolicyChangelogRefusesARelativeFragmentLink(t *testing.T) {
+	root := gateFixtureRepo(t)
+	writeGoFile(t, filepath.Join(root, "CHANGELOG.md"), "# Changelog\n\n## [Unreleased]\n")
+	writeGoFile(t, filepath.Join(root, "docs/migrations/_unreleased.md"), "# Unreleased\n")
+	writeGoFile(t, filepath.Join(root, "docs/changes/relative.md"),
+		"### Changed\n\n- **store:** Move counters.\n  See the [guide](../migrations/_unreleased.md#a).\n")
+	gitAddAll(t, root)
+	err := checkTrackedChangelogLinks(newTestContext(t))
+	if err == nil || !strings.Contains(err.Error(), "relative-unreleased-link") || !strings.Contains(err.Error(), "docs/changes") {
+		t.Fatalf("a tracked fragment with a relative link = %v, want a relative-unreleased-link finding with fragment advice", err)
+	}
+}
+
 func TestGeneratedPagesJudgeOnlyTrackedDocs(t *testing.T) {
 	script, err := os.ReadFile(filepath.Join(sourceTreeRoot(), "bin/check-generated-pages.sh"))
 	if err != nil {

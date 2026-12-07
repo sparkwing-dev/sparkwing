@@ -109,6 +109,14 @@ func TestInstallHooksGetOnlyTheInstallEnvironment(t *testing.T) {
 	if _, err := exec.LookPath("npm"); err != nil {
 		t.Skip("npm is not on PATH")
 	}
+	resolved, err := exec.CommandContext(t.Context(), "node", "-p", "process.execPath").Output()
+	// hack: the temporary HOME can prevent version-manager shims from finding the toolchain.
+	if nodeBin := strings.TrimSpace(string(resolved)); err == nil && filepath.IsAbs(nodeBin) {
+		nodeDir := filepath.Dir(nodeBin)
+		if info, err := os.Stat(filepath.Join(nodeDir, "npm")); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			t.Setenv("PATH", nodeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		}
+	}
 	t.Setenv("GITHUB_TOKEN", "runner-github")
 	t.Setenv("AWS_ACCESS_KEY_ID", "runner-aws")
 	t.Setenv("NODE_OPTIONS", "--no-deprecation")
