@@ -149,6 +149,8 @@ func (r *MaskRegistry) initializeCompactNamespace(snapshot store.RunSnapshot, ac
 		if err := nodeproto.ValidateIdentifierSecret(id, "accepted plan", r.replayMasks); err != nil {
 			return err
 		}
+	}
+	for _, id := range accepted.JobSeal.Identifiers {
 		r.identifiers[id] = "accepted plan"
 	}
 	return nil

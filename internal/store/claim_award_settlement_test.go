@@ -63,7 +63,8 @@ func TestNodeDeclarationWritesUseAcceptanceTransactions(t *testing.T) {
 	fileset := token.NewFileSet()
 	insert := regexp.MustCompile(`(?i)\bINSERT\s+INTO\s+nodes\b`)
 	update := regexp.MustCompile(`(?i)\bUPDATE\s+nodes\s+SET\s+`)
-	declaration := regexp.MustCompile(`(?i)\b(?:spec_json|spec_hash)\s*=`)
+	declaration := regexp.MustCompile(`(?i)\b(?:spec_json|spec_hash|compact_exchange_seal)\s*=`)
+	runCompactUpdate := regexp.MustCompile(`(?i)\bUPDATE\s+runs\s+SET\s+[^;]*(?:compact_exchange_json|compact_exchange_root)\s*=`)
 	where := regexp.MustCompile(`(?i)\bWHERE\b`)
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {
@@ -100,6 +101,9 @@ func TestNodeDeclarationWritesUseAcceptanceTransactions(t *testing.T) {
 					sql, err := strconv.Unquote(n.Value)
 					if err != nil {
 						t.Fatal(err)
+					}
+					if runCompactUpdate.MatchString(sql) && fn.Name.Name != "writeAcceptedPlanTx" {
+						t.Errorf("%s writes compact run content outside plan acceptance", fileset.Position(n.Pos()))
 					}
 					if insert.MatchString(sql) && fn.Name.Name != "insertNodesTx" {
 						t.Errorf("%s writes node declarations outside the acceptance insert", fileset.Position(n.Pos()))

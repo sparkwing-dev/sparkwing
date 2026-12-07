@@ -24,3 +24,34 @@ func TestClaimRetainsIdlePollAdvice(t *testing.T) {
 		t.Fatalf("poll advice = %+v, %v", result, err)
 	}
 }
+
+func TestClaimNegotiatesCompactSource(t *testing.T) {
+	for _, optIn := range []bool{false, true} {
+		c := testEngine(t, func(req *http.Request) (*http.Response, error) {
+			header := req.Header.Values(controllerwire.ClaimSourceFormatHeader)
+			if optIn && (len(header) != 1 || header[0] != controllerwire.ClaimSourceFormatV1) || !optIn && len(header) != 0 {
+				t.Errorf("opt-in %t sent header %q", optIn, header)
+			}
+			return engineResponse(http.StatusOK, `{}`), nil
+		})
+		if _, err := c.Claim(t.Context(), controllerwire.ClaimRequest{CompactSource: optIn, Kinds: []capability.UnitKind{capability.UnitNode}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestCompactExchangeRequestHeader(t *testing.T) {
+	for _, optIn := range []bool{false, true} {
+		c := testEngine(t, func(req *http.Request) (*http.Response, error) {
+			got := req.Header.Get(controllerwire.CompactExchangeHeader)
+			if optIn && got != "v1" || !optIn && got != "" {
+				t.Errorf("compact exchange opt-in %t sent %q", optIn, got)
+			}
+			return engineResponse(http.StatusOK, `{}`), nil
+		})
+		c.compactExchange = optIn
+		if _, err := c.Exchange(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

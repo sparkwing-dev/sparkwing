@@ -5849,6 +5849,8 @@ components:
     internal.runspec.JobSeal:
       additionalProperties: true
       properties:
+        count:
+          type: integer
         digest:
           type: string
         identifiers:
@@ -5857,6 +5859,8 @@ components:
                 type: string
               type: array
             - type: "null"
+        index:
+          type: integer
         root:
           type: string
         siblings:
@@ -5866,6 +5870,8 @@ components:
               type: array
             - type: "null"
       required:
+        - index
+        - count
         - root
         - digest
         - siblings

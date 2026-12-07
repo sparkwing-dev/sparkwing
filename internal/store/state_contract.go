@@ -13,6 +13,7 @@ import (
 
 // RunRow is the immutable request/spec plus the mutable lifecycle read model used by hosts.
 type RunRow struct {
+	compactRoot runspec.Hash
 	runstate.Execution
 	Team       Team
 	expansions []runstate.AcceptedExpansionRow

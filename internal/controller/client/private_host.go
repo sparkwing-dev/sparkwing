@@ -333,12 +333,17 @@ func (c *LocalHostClient) acceptNodeSnapshot(snapshot *runstate.RunSnapshot, hel
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.accepted != nil && c.accepted.compactRoot != "" {
+		if held.compactRoot == "" {
+			return &apierr.Error{Code: hosterr.Unavailable, Message: "controller omitted the stored root for a compact award; retry after hosted controllers finish upgrading"}
+		}
 		if held.compactRoot != c.accepted.compactRoot {
 			return errors.New("controller did not verify the compact award against the stored root")
 		}
 		// safety: when omission is unavailable, the matching live root still vouches for the verified held job.
 		if held.acceptedOmitted == "" {
-			if snapshot.Run.Spec == nil || string(snapshot.Run.Spec.Hash) != c.accepted.identity.SpecHash ||
+			if snapshot.Run.Spec == nil || len(snapshot.Run.Plan) == 0 || string(snapshot.Run.Plan) == "null" ||
+				(held.acceptedGeneration != 0 && held.acceptedGeneration != c.accepted.identity.Generation) ||
+				string(snapshot.Run.Spec.Hash) != c.accepted.identity.SpecHash ||
 				snapshot.Run.PlanHash != c.accepted.identity.PlanHash || !reflect.DeepEqual(snapshot.Run.Request, c.accepted.request) {
 				return errors.New("controller returned a full snapshot inconsistent with the stored root")
 			}

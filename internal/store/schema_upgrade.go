@@ -40,8 +40,6 @@ const schema52Digest = "d96919f21bbb83e5bd354a5ca20b0202fca7b2d875c837b5545e34fb
 
 const schema53Digest = "8f17ce321b9992a10b3e1c3c356af3ade9b682473f9eba86ce568b07d89cbbbf"
 
-const schema54Digest = "923ab217ad8a48884e6375856a70e7daaddc0940078c0c7ec3691f09513cbc48"
-
 var schemaUpgrades = []schemaUpgrade{
 	{
 		from: 30, release: "v0.69.2", digest: "d0f42d8e52dd4ce999ace44a3767b6302d87e54c3b79dd544dfc5cd1ff8c0cf4",
@@ -141,12 +139,10 @@ var schemaUpgrades = []schemaUpgrade{
 	}},
 	{from: 51, release: "schema 51", digest: schema51Digest, statements: retirementSchemaStatements},
 	{from: 52, release: "schema 52", digest: schema52Digest, statements: schema53CapabilitySubjectStatements},
-	// safety: PostgreSQL holds SHARE on nodes during both index builds, before the controller serves.
+	// safety: PostgreSQL uses ACCESS EXCLUSIVE for additive column changes and SHARE for index creation before serving.
 	{from: 53, release: "schema 53", digest: schema53Digest, statements: []string{
 		`CREATE INDEX IF NOT EXISTS idx_nodes_award_schedule_pending ON nodes(team,run_id) WHERE (status='pending' AND (claimed_by IS NULL OR claimed_by='') AND ready_at IS NULL) OR (status<>'done' AND cancel_requested_at IS NOT NULL)`,
 		`CREATE INDEX IF NOT EXISTS idx_nodes_run_unfinished ON nodes(team,run_id) WHERE status<>'done'`,
-	}},
-	{from: 54, release: "schema 54", digest: schema54Digest, statements: []string{
 		`ALTER TABLE runs ADD COLUMN compact_exchange_json BLOB`,
 		`ALTER TABLE runs ADD COLUMN compact_exchange_root TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE nodes ADD COLUMN compact_exchange_seal BLOB`,

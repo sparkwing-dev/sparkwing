@@ -553,7 +553,7 @@ func insertNodesTx(ctx context.Context, tx *storeTx, team Team, runID string, ro
 const (
 	insertNodeColumns = 11
 	insertNodeRow     = `(?,?,?,?,?,?,?,?,?,?,?,'pending')`
-	// safety: 128 rows of ten parameters stay far below both dialects' parameter limits.
+	// safety: 128 rows of eleven parameters stay far below both dialects' parameter limits.
 	insertNodeBatch = 128
 )
 

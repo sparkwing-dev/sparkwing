@@ -156,9 +156,7 @@ func (t *Tenant) ReadNodeStartupWithSeal(ctx context.Context, authority capabili
 	run.expansions = allExpansions
 	var compactRoot runspec.Hash
 	if compact && tx.dialect == DialectPostgres {
-		if err := tx.QueryRowContext(ctx, `SELECT compact_exchange_root FROM runs WHERE team=? AND id=?`, t.team, ref.RunID).Scan(&compactRoot); err != nil {
-			return NodeStartupSnapshot{}, err
-		}
+		compactRoot = run.compactRoot
 	}
 
 	if err := tx.Commit(); err != nil { //nolint:contextcheck // Commit uses the context captured by beginTx.
@@ -245,11 +243,11 @@ func readNodeStartupRunOmittedTx(ctx context.Context, tx *storeTx, team Team, id
 
 	query := `SELECT number,pipeline,status,request_json,request_hash,spec_hash,sealed_at,plan_hash,plan_accepted_generation,` +
 		`retry_of,lineage_json,dispatch,cancel_requested_at,cancel_reason,started_at,finished_at,state_seq,state_digest,state_actor,` +
-		`created_at,` + controllerRunOwnership + ` ` +
+		`created_at,compact_exchange_root,` + controllerRunOwnership + ` ` +
 		`FROM runs r WHERE team=? AND id=?`
 	err := tx.QueryRowContext(ctx, query, team, id).Scan(
 		&v.Number, &v.Pipeline, &v.State, &request, &requestHash, &specHash, &sealedAt, &v.PlanHash, &acceptedGen,
-		&retryOf, &lineage, &v.Dispatch, &cancel, &v.CancelReason, &start, &finish, &v.StateSeq, &v.StateDigest, &actor, &created,
+		&retryOf, &lineage, &v.Dispatch, &cancel, &v.CancelReason, &start, &finish, &v.StateSeq, &v.StateDigest, &actor, &created, &v.compactRoot,
 		&controller,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -304,11 +302,11 @@ func readNodeStartupRunFullTx(ctx context.Context, tx *storeTx, team Team, id st
 
 	query := `SELECT number,pipeline,status,request_json,plan_hash,` +
 		`lineage_json,dispatch,cancel_requested_at,cancel_reason,started_at,finished_at,state_seq,state_digest,state_actor,` +
-		`created_at,` + controllerRunOwnership + `,spec_json,plan_json ` +
+		`created_at,compact_exchange_root,` + controllerRunOwnership + `,spec_json,plan_json ` +
 		`FROM runs r WHERE team=? AND id=?`
 	err := tx.QueryRowContext(ctx, query, team, id).Scan(
 		&v.Number, &v.Pipeline, &v.State, &request, &v.PlanHash,
-		&lineage, &v.Dispatch, &cancel, &v.CancelReason, &start, &finish, &v.StateSeq, &v.StateDigest, &actor, &created,
+		&lineage, &v.Dispatch, &cancel, &v.CancelReason, &start, &finish, &v.StateSeq, &v.StateDigest, &actor, &created, &v.compactRoot,
 		&controller, &spec, &plan,
 	)
 	if errors.Is(err, sql.ErrNoRows) {

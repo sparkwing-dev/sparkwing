@@ -2,6 +2,7 @@ package runspec
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"slices"
@@ -24,6 +25,8 @@ type JobSealSibling struct {
 
 // JobSeal proves that one job belongs to the ordered accepted job digests.
 type JobSeal struct {
+	Index       int              `json:"index"`
+	Count       int              `json:"count"`
 	Root        Hash             `json:"root"`
 	Digest      Hash             `json:"digest"`
 	Siblings    []JobSealSibling `json:"siblings"`
@@ -54,13 +57,17 @@ func BuildHostedJobSeals(digests []Hash) (Hash, []JobSeal, error) {
 		return "", nil, errors.New("hosted job seal requires an accepted job")
 	}
 	proofs := make([]JobSeal, len(digests))
+	leaves := make([]Hash, len(digests))
 	for i, digest := range digests {
-		if _, ok := jobSealBytes(digest); !ok {
+		value, ok := jobSealBytes(digest)
+		if !ok {
 			return "", nil, errors.New("invalid hosted job digest")
 		}
-		proofs[i].Digest = digest
+		proofs[i] = JobSeal{Digest: digest, Index: i, Count: len(digests)}
+		leaves[i] = indexedJobLeaf(value, i, len(digests))
 	}
-	for nodes, width := slices.Clone(digests), 1; len(nodes) > 1; width *= 2 {
+	nodes := leaves
+	for width := 1; len(nodes) > 1; width *= 2 {
 		for i := range proofs {
 			index := i / width
 			other := min(index^1, len(nodes)-1)
@@ -72,10 +79,9 @@ func BuildHostedJobSeals(digests []Hash) (Hash, []JobSeal, error) {
 			right, _ := jobSealBytes(nodes[min(i+1, len(nodes)-1)])
 			parents = append(parents, joinJobSeals(left, right))
 		}
-		digests = parents
 		nodes = parents
 	}
-	root := digests[0]
+	root := nodes[0]
 	for i := range proofs {
 		proofs[i].Root = root
 	}
@@ -102,7 +108,18 @@ func VerifyHostedJobSeal(run, node string, root Hash, spec Spec, plan nodewire.P
 	if err != nil || proof.Digest == "" || proof.Digest != digest {
 		return errors.New("compact award differs from the sealed job digest")
 	}
+	if proof.Count < 1 || proof.Index < 0 || proof.Index >= proof.Count {
+		return errors.New("compact award has an invalid job proof position")
+	}
+	value, _ := jobSealBytes(digest)
+	digest = indexedJobLeaf(value, proof.Index, proof.Count)
+	index, remaining := proof.Index, proof.Count
 	for _, sibling := range proof.Siblings {
+		if remaining == 1 || sibling.Left != (index%2 == 1) {
+			return errors.New("compact award has an invalid job proof position")
+		}
+		index /= 2
+		remaining = remaining/2 + remaining%2
 		value, _ := jobSealBytes(digest)
 		other, valid := jobSealBytes(sibling.Hash)
 		if !valid {
@@ -113,6 +130,9 @@ func VerifyHostedJobSeal(run, node string, root Hash, spec Spec, plan nodewire.P
 		}
 		digest = joinJobSeals(value, other)
 	}
+	if remaining != 1 {
+		return errors.New("compact award has an incomplete job proof")
+	}
 	if digest != root {
 		return errors.New("compact award job proof differs from the accepted root")
 	}
@@ -121,6 +141,9 @@ func VerifyHostedJobSeal(run, node string, root Hash, spec Spec, plan nodewire.P
 
 func jobSealBytes(hash Hash) ([sha256.Size]byte, bool) {
 	var raw [sha256.Size]byte
+	if len(hash) != hex.EncodedLen(len(raw)) {
+		return raw, false
+	}
 	size, err := hex.Decode(raw[:], []byte(hash))
 	return raw, err == nil && size == len(raw)
 }
@@ -130,6 +153,16 @@ func joinJobSeals(left, right [sha256.Size]byte) Hash {
 	input[0] = 1
 	copy(input[1:], left[:])
 	copy(input[1+sha256.Size:], right[:])
+	sum := sha256.Sum256(input[:])
+	return Hash(hex.EncodeToString(sum[:]))
+}
+
+func indexedJobLeaf(digest [sha256.Size]byte, index, count int) Hash {
+	var input [1 + 16 + sha256.Size]byte
+	input[0] = 2
+	binary.BigEndian.PutUint64(input[1:9], uint64(index))
+	binary.BigEndian.PutUint64(input[9:17], uint64(count))
+	copy(input[17:], digest[:])
 	sum := sha256.Sum256(input[:])
 	return Hash(hex.EncodeToString(sum[:]))
 }

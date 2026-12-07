@@ -277,7 +277,10 @@ func (s *EngineController) claimedUnitProjected(ctx context.Context, claim store
 		return controllerwire.ClaimedUnit{}, err
 	}
 	var node runstate.NodeRow
-	if claim.Kind == capability.UnitNode {
+	if jobSeal != nil {
+		node.Ref = runspec.NodeRef{RunID: runspec.RunID(claim.RunID), NodeID: runspec.NodeID(claim.NodeID)}
+		node.Execution = run.Spec.Resolved.Settings.Jobs[claim.NodeID]
+	} else if claim.Kind == capability.UnitNode {
 		node, err = tenant.ReadNode(ctx, runspec.NodeRef{RunID: runspec.RunID(claim.RunID), NodeID: runspec.NodeID(claim.NodeID)})
 		if err != nil {
 			return controllerwire.ClaimedUnit{}, err

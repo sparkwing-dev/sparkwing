@@ -333,8 +333,10 @@ func readAcceptedExpansionsTx(ctx context.Context, tx *storeTx, team Team, id st
 func readSchedulingSnapshotTx(ctx context.Context, tx *storeTx, team Team, id string) (schedulingSnapshot, error) {
 	out := schedulingSnapshot{id: id}
 	var cancel, finish sql.NullInt64
-	var spec, plan, lineage []byte
-	err := tx.QueryRowContext(ctx, `SELECT cancel_requested_at,finished_at,COALESCE(claim_spec_json,spec_json),plan_json,lineage_json FROM runs WHERE team=? AND id=?`, team, id).Scan(&cancel, &finish, &spec, &plan, &lineage)
+	var spec, plan, lineage, fullSpec, compactShared []byte
+	var compactRoot runspec.Hash
+	err := tx.QueryRowContext(ctx, `SELECT compact_exchange_root,compact_exchange_json,CASE WHEN compact_exchange_root <> '' THEN spec_json END,
+ cancel_requested_at,finished_at,COALESCE(claim_spec_json,spec_json),plan_json,lineage_json FROM runs WHERE team=? AND id=?`, team, id).Scan(&compactRoot, &compactShared, &fullSpec, &cancel, &finish, &spec, &plan, &lineage)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, notFound("run", id)
 	}
@@ -359,6 +361,9 @@ func readSchedulingSnapshotTx(ctx context.Context, tx *storeTx, team Team, id st
 		return out, err
 	}
 	out.nodes, err = readSchedulingNodesTx(ctx, tx, team, id)
+	if err == nil && compactRoot != "" {
+		err = validateCompactExchangeTx(ctx, tx, team, id, fullSpec, plan, compactShared, compactRoot, out.nodes)
+	}
 	return out, err
 }
 

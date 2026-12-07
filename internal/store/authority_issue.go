@@ -97,6 +97,12 @@ func (s *Store) issueTx(ctx context.Context, tx *storeTx, request capability.Iss
 			return capability.Issued{}, err
 		}
 	}
+	if request.Exchange != nil {
+		bootstrap := capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: request.Exchange.BootstrapPrefix}
+		if err := tx.operator.revokeAuthorityTx(ctx, tx, bootstrap); err != nil {
+			return capability.Issued{}, err
+		}
+	}
 	issued, err := persistIssuedCapabilityTx(ctx, tx, c, seed, omission, request.Provision)
 	if err != nil {
 		return capability.Issued{}, err
@@ -664,9 +670,6 @@ func exchangeCapabilityTx(ctx context.Context, tx *storeTx, spec capability.Exch
 	}
 	if row.prefix != spec.BootstrapPrefix || row.holder != c.Binding.Holder || row.generation != generation || !row.lease.Valid || row.lease.Int64 <= tx.now(ctx).UnixNano() {
 		return capability.Capability{}, authorityError(hosterr.LockHeld, "bootstrap unit fence has ended")
-	}
-	if err := tx.operator.revokeAuthorityTx(ctx, tx, ref); err != nil {
-		return capability.Capability{}, err
 	}
 	policy, ok := awardPolicy(c.Purpose)
 	if !ok {
