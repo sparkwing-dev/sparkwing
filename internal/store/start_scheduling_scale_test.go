@@ -25,7 +25,7 @@ func testHostedSchedulingReadsStayBounded(t *testing.T, prior, target string) {
 		trace := &store.StatementTrace{}
 		var before, after runtime.MemStats
 		var statements int64
-		traceJobLifecycle(t, trace, jobs, 0, func(step string) {
+		traceJobLifecycle(t, trace, jobs, 0, func(step string, _ *store.Store) {
 			switch step {
 			case prior:
 				trace.Take()

@@ -352,10 +352,11 @@ func lockLedgerTx(ctx context.Context, tx *storeTx, team Team) (*ledgerTx, error
 	if err := lockFinancialTeamsTx(ctx, tx, team); err != nil {
 		return nil, err
 	}
-	if tx.dialect == DialectPostgres {
+	if tx.dialect == DialectPostgres && !slices.Contains(tx.ledgerTeams, team) {
 		if _, err := tx.execContext(ctx, `SELECT pg_advisory_xact_lock(hashtext(?))`, "sparkwing/ledger/"+string(team)); err != nil {
 			return nil, err
 		}
+		tx.ledgerTeams = append(tx.ledgerTeams, team)
 	}
 	tx.ledgerLocked = true
 	return &ledgerTx{storeTx: tx, team: team}, nil
@@ -622,18 +623,20 @@ const controllerEpochLockSQL = `SELECT convert_from(value,'UTF8')::bigint FROM s
 type savepoint struct {
 	name            string
 	work, authority int
+	ledger          int
 }
 
 func savepointTx(ctx context.Context, tx *storeTx, name string) (savepoint, error) {
 	_, err := tx.execContext(ctx, "SAVEPOINT "+name)
-	return savepoint{name: name, work: len(tx.workLocks), authority: len(tx.authorityLocks)}, err
+	return savepoint{name: name, work: len(tx.workLocks), authority: len(tx.authorityLocks), ledger: len(tx.ledgerTeams)}, err
 }
 
-// safety: PostgreSQL releases row locks taken after a savepoint when it rolls back to it, so the lock
+// safety: PostgreSQL releases row and advisory locks taken after a savepoint when it rolls back to it, so the lock
 // caches forget them and a later lock call takes them again.
 func (p savepoint) rollback(ctx context.Context, tx *storeTx) error {
 	_, err := tx.execContext(ctx, "ROLLBACK TO SAVEPOINT "+p.name)
 	tx.workLocks, tx.authorityLocks = tx.workLocks[:p.work], tx.authorityLocks[:p.authority]
+	tx.ledgerTeams = tx.ledgerTeams[:p.ledger]
 	return err
 }
 

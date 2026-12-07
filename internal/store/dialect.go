@@ -128,6 +128,7 @@ type storeTx struct {
 	workLocks             []storeLockKey
 	claimQueueLocked      bool
 	ledgerLocked          bool
+	ledgerTeams           []Team
 	insertedAuthorities   []capability.AuthorityRef
 	finishedLocalSecrets  []localSecretKey
 	cancelledRuns         []runCancellationKey

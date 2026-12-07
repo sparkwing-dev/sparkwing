@@ -88,7 +88,7 @@ func tracePlanAcceptance(t *testing.T, s *store.Store, trace *store.StatementTra
 }
 
 // perf: step runs after each request of one hosted job so a caller can take that request's statement counts.
-func traceJobLifecycle(t *testing.T, trace *store.StatementTrace, jobs, renewals int, step func(string)) {
+func traceJobLifecycle(t *testing.T, trace *store.StatementTrace, jobs, renewals int, step func(string, *store.Store)) {
 	t.Helper()
 	s := tracedPlanStore(t, "controller", trace)
 	tenant, runID := tracePlanAcceptance(t, s, trace, jobs)
@@ -112,12 +112,12 @@ func traceJobLifecycle(t *testing.T, trace *store.StatementTrace, jobs, renewals
 	if err != nil {
 		t.Fatal(err)
 	}
-	step("claim")
+	step("claim", s)
 	issued, err := s.AsOperator().ExchangeCapability(ctx, capability.ExchangeSpec{BootstrapPrefix: claim.Award.CapabilityPrefix})
 	if err != nil {
 		t.Fatal(err)
 	}
-	step("exchange")
+	step("exchange", s)
 	prefix := issued.Capability.Prefix
 	lookup := capability.CredentialLookup{Class: capability.CredentialBearer, Audience: capability.Controller, Digest: issued.Capability.Digest}
 	auth, err := s.AsOperator().ReadAuthentication(ctx, lookup, capability.RequestEvidence{})
@@ -132,22 +132,22 @@ func traceJobLifecycle(t *testing.T, trace *store.StatementTrace, jobs, renewals
 	if admitted, err := tenant.MayStart(ctx, binding, actor); err != nil || admitted.Kind != runstate.AcquireGranted {
 		t.Fatalf("admit job: %+v, %v", admitted, err)
 	}
-	step("capacity")
+	step("capacity", s)
 	started, err := tenant.TransitionNode(ctx, store.StartNode{Ref: ref, Actor: actor, SourceAttempt: new(runspec.AttemptOrdinal(0))})
 	if err != nil {
 		t.Fatal(err)
 	}
-	step("start")
+	step("start", s)
 	for range renewals {
 		if _, err := s.AsOperator().RenewUnit(ctx, prefix, true); err != nil {
 			t.Fatal(err)
 		}
-		step("renewal")
+		step("renewal", s)
 	}
 	if _, err := tenant.TransitionNode(ctx, store.ReportNode{Ref: ref, Actor: actor, SourceAttempt: &started.Attempt, Outcome: runstate.NodeSuccess, Result: &runstate.NodeResult{Outcome: runstate.NodeSuccess}}); err != nil {
 		t.Fatal(err)
 	}
-	step("completion")
+	step("completion", s)
 	trace.Enabled.Store(false)
 	run, err := tenant.ReadRun(ctx, runID)
 	if err != nil {
@@ -165,7 +165,7 @@ func TestPostgresJobLifecycleClockRoundTrips(t *testing.T) {
 	storetest.PostgresURL(t)
 	trace := &store.StatementTrace{}
 	var totals store.StatementTraceTotals
-	traceJobLifecycle(t, trace, 1, 1, func(string) {
+	traceJobLifecycle(t, trace, 1, 1, func(string, *store.Store) {
 		step := trace.Take()
 		totals.Statements += step.Statements
 		totals.ClockReads += step.ClockReads
@@ -197,8 +197,11 @@ func TestPostgresJobLifecycleReusesLockedAuthority(t *testing.T) {
 	want := map[string]struct{ authority, clocks int64 }{
 		"claim": {11, 51}, "exchange": {11, 6}, "capacity": {6, 18}, "start": {4, 30}, "renewal": {7, 17}, "completion": {4, 41},
 	}
-	traceJobLifecycle(t, trace, 1, 2, func(request string) {
+	traceJobLifecycle(t, trace, 1, 2, func(request string, _ *store.Store) {
 		got := trace.Take()
+		if request == "renewal" && got.LedgerLocks != 1 {
+			t.Errorf("heartbeat acquired the ledger lock %d times, want one", got.LedgerLocks)
+		}
 		t.Logf("%s: %d statements, %d credential reads, %d clock reads", request, got.Statements, got.AuthorityReads, got.ClockReads)
 		if w := want[request]; got.AuthorityReads != w.authority || got.ClockReads > w.clocks {
 			t.Errorf("%s read credentials %d times and the clock %d times, want %d and at most %d", request, got.AuthorityReads, got.ClockReads, w.authority, w.clocks)

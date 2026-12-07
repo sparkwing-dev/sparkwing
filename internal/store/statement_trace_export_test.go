@@ -23,12 +23,14 @@ import (
 // Enabled is set. With SampleLiveHeap also set, it collects garbage before
 // each statement and records the largest live heap it sees.
 type StatementTrace struct {
-	Enabled        atomic.Bool
-	SampleLiveHeap atomic.Bool
+	Enabled         atomic.Bool
+	SampleLiveHeap  atomic.Bool
+	BeforeStatement func(string)
 
 	mu                  sync.Mutex
 	statements          int64
 	clockReads          int64
+	ledgerLocks         int64
 	wideRunReads        int64
 	bearerPrefixReads   int64
 	authorityReads      int64
@@ -45,6 +47,7 @@ type StatementTrace struct {
 type StatementTraceTotals struct {
 	Statements, RowsWritten, Transactions int64
 	ClockReads                            int64
+	LedgerLocks                           int64
 	WideRunReads                          int64
 	BearerPrefixReads                     int64
 	AuthorityReads                        int64
@@ -60,12 +63,12 @@ func (t *StatementTrace) Take() StatementTraceTotals {
 	defer t.mu.Unlock()
 	totals := StatementTraceTotals{
 		Statements: t.statements, RowsWritten: t.rowsWritten, Transactions: t.transactions,
-		ClockReads: t.clockReads, WideRunReads: t.wideRunReads, BearerPrefixReads: t.bearerPrefixReads, AuthorityReads: t.authorityReads,
+		ClockReads: t.clockReads, LedgerLocks: t.ledgerLocks, WideRunReads: t.wideRunReads, BearerPrefixReads: t.bearerPrefixReads, AuthorityReads: t.authorityReads,
 		QuotaExpirySweeps: t.quotaExpirySweeps, SplitAdmissionReads: t.splitAdmissionReads,
 		Held: t.held, Longest: t.longest, PeakLiveHeap: t.peakLive,
 	}
 	t.statements, t.rowsWritten, t.transactions, t.held, t.longest, t.peakLive = 0, 0, 0, 0, 0, 0
-	t.clockReads, t.wideRunReads, t.bearerPrefixReads, t.authorityReads = 0, 0, 0, 0
+	t.clockReads, t.ledgerLocks, t.wideRunReads, t.bearerPrefixReads, t.authorityReads = 0, 0, 0, 0, 0
 	t.quotaExpirySweeps, t.splitAdmissionReads = 0, 0
 	return totals
 }
@@ -74,12 +77,18 @@ func (t *StatementTrace) statement(query string) {
 	if !t.Enabled.Load() {
 		return
 	}
+	if t.BeforeStatement != nil {
+		t.BeforeStatement(query)
+	}
 	var live uint64
 	if t.SampleLiveHeap.Load() {
 		live = LiveHeapForTest()
 	}
 	t.mu.Lock()
 	t.statements++
+	if query == `SELECT pg_advisory_xact_lock(hashtext($1))` {
+		t.ledgerLocks++
+	}
 	if query == databaseTimeSQL(DialectPostgres) {
 		t.clockReads++
 	}
