@@ -45,6 +45,7 @@ chose.
 | `SPARKWING_BOUNDED_SCHEDULING` | Set to `1` before starting the controller to enable bounded scheduling on eligible PostgreSQL job transitions. By default the controller validates the full scheduling graph. |
 | `SPARKWING_COMPACT_EXCHANGE` | Set to `1` before starting all hosted controllers to let eligible PostgreSQL jobs exchange compact documents. By default the controller sends full exchange replies and skips storing compact projections. |
 | `SPARKWING_ENGINE_FULL_VERIFY` | [engine-policy](engine-policy.md#engine-reuse-within-a-process), [shared-runners](shared-runners.md#what-the-runners-os-user-exposes) |
+| `SPARKWING_HOSTED_SLICE_SECONDS` | Select the prepaid slice for metered Cloud jobs on hosted PostgreSQL controllers. See [billing](billing.md#metering). |
 | `SPARKWING_LOG_FORMAT` | [hooks](hooks.md), [cli-run](cli-run.md) |
 | `SPARKWING_SECRETS_KEY` | [git-credentials](git-credentials.md), [machine-config](machine-config.md), [security](security.md), [cli-secrets](cli-secrets.md) |
 | `SPARKWING_SECRETS_KEY_FILE` | [machine-config](machine-config.md), [cli-secrets](cli-secrets.md) |

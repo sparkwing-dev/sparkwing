@@ -377,7 +377,7 @@ func overflowBudgetAgreement(t *testing.T, db *sql.DB, dialect Dialect) {
 					t.Fatal(err)
 				}
 				minutes := "CAST(" + q.param(limits.request) + " AS BIGINT)"
-				query := `WITH ` + cte + `,budget(minutes) AS (SELECT ` + minutes + `) SELECT ` + q.overflowBudgetAllowedSQL("'a'", "'owner'", "budget.minutes", "1") + ` FROM budget`
+				query := `WITH ` + cte + `,budget(minutes) AS (SELECT ` + minutes + `) SELECT ` + q.overflowBudgetAllowedSQL("'a'", "'owner'", "budget.minutes", "1", "'node'") + ` FROM budget`
 				var allowed bool
 				if err := tx.QueryRowContext(t.Context(), query, q.args...).Scan(&allowed); err != nil {
 					t.Fatal(err)

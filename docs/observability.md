@@ -706,7 +706,7 @@ backend you run (e.g. Tempo for traces, Loki for logs).
 
 `sparkwing_node_seconds_total{placement="cloud"}` is the billing line, and it
 comes from the credit ledger rather than from a request handler. A metered claim
-reserves its first 60-second slice up front, and each renewal reserves the next. The series
+reserves its first [billing slice](billing.md#metering) up front, and each renewal reserves the next. The series
 leaves a node's reservation out until billing starts on the machine that runs
 it, and a trigger's until its claim settles, so queueing and Kubernetes
 provisioning add no cloud seconds and a claim whose machine never started

@@ -504,7 +504,7 @@ request leaves Kubernetes deletion as the backstop. The native Docker sidecar
 terminates when the workload ends or Kubernetes deletes the Pod.
 While available, the launcher deletes Jobs at that deadline and applies acknowledged
 renewals to Kubernetes. ActiveDeadlineSeconds provides an independent backstop:
-remaining funded time plus one 60-second billing slice, rounded down to seconds.
+remaining funded time plus a fixed 60-second allowance, rounded down to seconds.
 The launcher corrects that relative duration against Job StartTime on sync,
 before contacting the controller. Pod termination grace is zero.
 

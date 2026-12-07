@@ -357,7 +357,27 @@ recorded. Jobs skipped by a user condition (SkipIf), jobs that execute a body,
 retries and partial runs keep normal billing and the job minimum. Cloud-hosted
 orchestration and storage remain separately billed.
 
-Cloud work is metered in 60-second slices. Admission reserves the first slice
+Cloud work defaults to 60-second prepaid slices. On a hosted PostgreSQL
+controller, set `SPARKWING_HOSTED_SLICE_SECONDS` to `60`, `120`, or `180` at
+startup to select the slice for metered Cloud jobs. Other work keeps its current
+slice. Admission needs the full slice in both the team balance and any applicable
+overflow budget.
+
+| Slice | Default 2-core rate | Default 4-core rate |
+| --- | ---: | ---: |
+| 60 seconds | 540,000 micro-credits | 1,080,000 micro-credits |
+| 120 seconds | 1,080,000 micro-credits | 2,160,000 micro-credits |
+| 180 seconds | 1,620,000 micro-credits | 3,240,000 micro-credits |
+
+Longer slices raise the admission threshold. Settlement refunds unused prepaid
+time above the existing job minimum. If a host disappears, settlement can charge
+through the last lease expiry. With a full funded lease, job hosts ordinarily
+renew about every 20, 40, or 60 seconds for the three settings. If the
+cancellation watch fails, cancellation is observed on the next successful
+renewal. A dead host's lease can last for the configured slice after the last
+renewal, followed by the controller's 10-second reaper interval.
+
+Admission reserves the first slice
 from the balance; a job whose first slice the balance cannot cover is refused
 with "out of credits", naming the balance and what the slice needs. Each lease
 renewal charges the time used, at least the job minimum, and reserves one
@@ -368,13 +388,13 @@ the stop and cancels the metered job in the same transaction. A hold records
 its drain deadline with the financial obligation. The next renewal applies
 that deadline and cancels the metered job. The reason names the shortfall or hold
 and what resolves it. The owner and keeper stop execution when they receive that
-cancellation. The lease ends at the earlier of its paid horizon and a drain deadline at most one slice away. The host kills the SDK
+cancellation. The lease ends at the earlier of its paid horizon and a drain deadline at most 60 seconds away. The host kills the SDK
 process tree at that bound, including commands that ignore cancellation, and
 asks DinD to kill its containers within the same stop budget. SDK cancellation
 and cleanup share the time remaining under the bound. The launcher tears down
 the pod at the funded bound while it is reachable. During a launcher outage,
-Kubernetes Jobs enforce the last funded duration plus at most one extra
-60-second slice, with zero termination grace. Their clock starts at Kubernetes
+Kubernetes Jobs enforce the last funded duration plus at most an extra
+60-second allowance, with zero termination grace. Their clock starts at Kubernetes
 StartTime, so the pod can also outlive the funded bound by its activation-to-start
 delay, which has no fixed upper bound. This extra runtime is never charged to
 the customer. Only an acknowledged renewal extends the funded deadline.
@@ -408,7 +428,7 @@ A hold stops new Cloud admissions and records cancellation and a drain deadline
 for active metered work in the same transaction. Running Cloud work stops when
 the owner or keeper receives the cancellation, or when its funded lease expires
 if the controller connection is lost. During a launcher outage, Kubernetes
-allows at most one extra 60-second slice plus the delay between Job activation
+allows at most an extra 60-second allowance plus the delay between Job activation
 and Kubernetes StartTime beyond the last funded deadline. That start delay has
 no fixed upper bound. The customer is never charged for this extra runtime.
 Releasing the hold before the next

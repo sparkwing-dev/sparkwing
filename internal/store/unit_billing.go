@@ -34,15 +34,16 @@ func persistUnitBillingTx(ctx context.Context, tx *storeTx, c capability.Capabil
 		if err != nil {
 			return err
 		}
-		if c.Billing.ExecutorClass == TierCloud {
-			if err := checkOverflowTx(ctx, tx, Team(c.Team), c.Binding.RunID); err != nil {
+		cloud := c.Billing.ExecutorClass == TierCloud
+		reservedSeconds = tx.store.reservationSeconds(c.Unit, cloud)
+		if cloud {
+			if err := checkOverflowTx(ctx, tx, Team(c.Team), c.Binding.RunID, reservedSeconds); err != nil {
 				return err
 			}
 			if err := checkCloudCapacityTx(ctx, l.view(), price.Cores); err != nil {
 				return err
 			}
 		}
-		reservedSeconds = SliceSeconds
 	}
 	return recordBillingAwardTx(ctx, tx, c, price, reservedSeconds)
 }
@@ -78,22 +79,22 @@ func unitBillingPriceTx(ctx context.Context, tx *storeTx, selectors []string, pr
 func checkUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, price CreditRate, cloud bool) error {
 	view := ledgerView{tx: tx, team: team}
 	if cloud {
-		if err := checkOverflowTx(ctx, tx, team, string(unit.RunID)); err != nil {
+		if err := checkOverflowTx(ctx, tx, team, string(unit.RunID), tx.store.reservationSeconds(unit.Kind, cloud)); err != nil {
 			return err
 		}
 		if err := checkCloudCapacityTx(ctx, view, price.Cores); err != nil {
 			return err
 		}
 	}
-	return unitCreditRefusalViewTx(ctx, view, unit, price)
+	return unitCreditRefusalViewTx(ctx, view, unit, price, cloud)
 }
 
 func unitCreditRefusalTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, price CreditRate) error {
-	return unitCreditRefusalViewTx(ctx, ledgerView{tx: tx, team: team}, unit, price)
+	return unitCreditRefusalViewTx(ctx, ledgerView{tx: tx, team: team}, unit, price, true)
 }
 
-func unitCreditRefusalViewTx(ctx context.Context, view ledgerView, unit UnitRef, price CreditRate) error {
-	amount, err := billingProduct(SliceSeconds, price.MicroPerSecond)
+func unitCreditRefusalViewTx(ctx context.Context, view ledgerView, unit UnitRef, price CreditRate, cloud bool) error {
+	amount, err := billingProduct(view.tx.store.reservationSeconds(unit.Kind, cloud), price.MicroPerSecond)
 	if err != nil {
 		return err
 	}

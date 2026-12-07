@@ -216,3 +216,29 @@ func TestKeeperWithoutAnAttemptBoundWaitsForASlowRenewal(t *testing.T) {
 		}
 	})
 }
+
+func TestKeeperObservesCancellationOnTheNextFundedBeat(t *testing.T) {
+	for _, bound := range []time.Duration{time.Minute, 2 * time.Minute, 3 * time.Minute} {
+		t.Run(bound.String(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				keeper := Keeper{
+					Lease: 3 * time.Minute, Interval: time.Minute,
+					Renew: func(context.Context) (Beat, error) {
+						now := time.Now()
+						return Beat{ExpiresAt: now.Add(bound), CancelRequested: now.After(start)}, nil
+					},
+				}
+				ctx, stop := keeper.Run(t.Context())
+				defer stop()
+				<-ctx.Done()
+				if elapsed := time.Since(start); elapsed != bound/3 {
+					t.Fatalf("observed cancellation after %v, want %v", elapsed, bound/3)
+				}
+				if _, ok := errors.AsType[*CancelError](context.Cause(ctx)); !ok {
+					t.Fatalf("renewal did not deliver cancellation: %v", context.Cause(ctx))
+				}
+			})
+		})
+	}
+}

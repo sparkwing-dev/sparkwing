@@ -145,12 +145,12 @@ func overflowControlInModeTx(ctx context.Context, tx *storeTx, team Team, accoun
 // overflowAllowanceReached is why Cloud work stops when its requester's overflow allowance cannot extend its lease.
 const overflowAllowanceReached = "monthly overflow allowance reached"
 
-func checkOverflowTx(ctx context.Context, tx *storeTx, team Team, run string) error {
-	exhausted, control, err := overflowExhaustedTx(ctx, tx, team, run, SliceSeconds)
+func checkOverflowTx(ctx context.Context, tx *storeTx, team Team, run string, reservation int64) error {
+	exhausted, control, err := overflowExhaustedTx(ctx, tx, team, run, reservation)
 	if err != nil || !exhausted {
 		return err
 	}
-	return authorityError(hosterr.LockHeld, fmt.Sprintf("monthly Cloud overflow limit is %d minutes, current usage is %d seconds, requested reservation is %d seconds; raise your overflow setting and any lower run overflow setting, wait for the next month, or contact support@sparkwing.dev; local capacity remains available", *control.MonthlyMinutes, control.UsedSeconds, SliceSeconds))
+	return authorityError(hosterr.LockHeld, fmt.Sprintf("monthly Cloud overflow limit is %d minutes, current usage is %d seconds, requested reservation is %d seconds; raise your overflow setting and any lower run overflow setting, wait for the next month, or contact support@sparkwing.dev; local capacity remains available", *control.MonthlyMinutes, control.UsedSeconds, reservation))
 }
 
 // overflowExhaustedTx reports whether run's requester lacks room for reserving seconds more in its monthly overflow

@@ -131,7 +131,7 @@ func TestOverflowLimitIsPerUserAndDefaultsUncapped(t *testing.T) {
 	if err := tenant.SetOverflowLimit(t.Context(), owner.Authority, &zero); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.inTx(t.Context(), func(tx *storeTx) error { return checkOverflowTx(t.Context(), tx, "a", "run") }); err == nil {
+	if err := s.inTx(t.Context(), func(tx *storeTx) error { return checkOverflowTx(t.Context(), tx, "a", "run", SliceSeconds) }); err == nil {
 		t.Fatal("zero limit admitted Cloud")
 	} else {
 		for _, want := range []string{"overflow limit is 0 minutes", "current usage is 0 seconds", fmt.Sprintf("requested reservation is %d seconds", SliceSeconds), "raise your overflow setting", "next month", "support@sparkwing.dev"} {
@@ -147,7 +147,7 @@ func TestOverflowLimitIsPerUserAndDefaultsUncapped(t *testing.T) {
 	if err := tenant.SetOverflowLimit(t.Context(), owner.Authority, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.inTx(t.Context(), func(tx *storeTx) error { return checkOverflowTx(t.Context(), tx, "a", "run") }); err != nil {
+	if err := s.inTx(t.Context(), func(tx *storeTx) error { return checkOverflowTx(t.Context(), tx, "a", "run", SliceSeconds) }); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -239,7 +239,7 @@ func TestBurstOverflowRequestNeverRaisesStoredBudgetProperty(t *testing.T) {
 			if err := tenant.SetOverflowLimit(t.Context(), owner.Authority, &stored); err != nil {
 				t.Fatal(err)
 			}
-			err := s.inTx(t.Context(), func(tx *storeTx) error { return checkOverflowTx(t.Context(), tx, "a", "run") })
+			err := s.inTx(t.Context(), func(tx *storeTx) error { return checkOverflowTx(t.Context(), tx, "a", "run", SliceSeconds) })
 			if min(stored, requested) == 0 && err == nil {
 				t.Fatal("request bypassed lower user limit")
 			}
@@ -270,7 +270,7 @@ func TestOverflowUsageIncludesCloudWorkAcrossMonthBoundary(t *testing.T) {
 	if err := (&Tenant{s: s, team: "a"}).SetOverflowLimit(t.Context(), owner.Authority, &limit); err != nil {
 		t.Fatal(err)
 	}
-	err = s.inTx(t.Context(), func(tx *storeTx) error { return checkOverflowTx(t.Context(), tx, "a", "run") })
+	err = s.inTx(t.Context(), func(tx *storeTx) error { return checkOverflowTx(t.Context(), tx, "a", "run", SliceSeconds) })
 	var refusal *apierr.Error
 	if !errors.As(err, &refusal) || refusal.Code != hosterr.LockHeld {
 		t.Fatalf("overflow allowance accepted another reservation: %v", err)
