@@ -32,7 +32,7 @@ func (o *Operator) ReadClaimProfile(ctx context.Context, authority capability.Au
 	if err != nil {
 		return match.Profile{}, err
 	}
-	return profile, tx.Commit()
+	return profile, tx.Commit() //nolint:contextcheck // Commit uses the context captured by beginSnapshotReadTx.
 }
 
 // ReadCloudClaimInputs reads preflight identity and placement in one PostgreSQL read snapshot.
@@ -45,7 +45,7 @@ func (o *Operator) ReadCloudClaimInputs(ctx context.Context, ref capability.Auth
 	if err != nil {
 		return capability.Principal{}, match.Profile{}, false, err
 	}
-	defer rollbackOrLog(tx)
+	defer rollbackOrLog(tx) //nolint:contextcheck // Rollback uses the context captured by beginSnapshotReadTx.
 	chain, err := authorityChainTx(ctx, tx, ref, false)
 	if err != nil {
 		return capability.Principal{}, match.Profile{}, false, err
@@ -58,7 +58,7 @@ func (o *Operator) ReadCloudClaimInputs(ctx context.Context, ref capability.Auth
 	if err != nil {
 		return capability.Principal{}, match.Profile{}, true, err
 	}
-	return principal, profile, true, tx.Commit()
+	return principal, profile, true, tx.Commit() //nolint:contextcheck // Commit uses the context captured by beginSnapshotReadTx.
 }
 
 func claimProfileFromChainTx(ctx context.Context, tx *storeTx, chain []authorityNode) (match.Profile, error) {

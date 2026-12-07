@@ -281,7 +281,7 @@ func (op *Operator) claimUnitTx(ctx context.Context, tx *storeTx, demand UnitDem
 				var count, ns int64
 				err = tx.QueryRowContext(ctx, `WITH placed AS (
       UPDATE nodes SET placement_reason=? WHERE team=? AND run_id=? AND node_id=? RETURNING 1
-     ) SELECT COUNT(*), `+postgresClockNS+` FROM placed`, placement, team, unit.RunID, unit.NodeID).Scan(&count, &ns)
+     ) SELECT COUNT(*), (extract(epoch FROM clock_timestamp())*1000000000)::bigint FROM placed`, placement, team, unit.RunID, unit.NodeID).Scan(&count, &ns)
 				if err == nil {
 					current = tx.store.monotonic(time.Unix(0, ns).UTC())
 				}
