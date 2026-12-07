@@ -15,13 +15,33 @@ import (
 // RenewNodeClaim extends only a live exact claim and its continuously retained capacity.
 func (t *Tenant) RenewNodeClaim(ctx context.Context, ref runspec.NodeRef, actor runstate.Actor) (runstate.LeaseBeat, error) {
 	var beat runstate.LeaseBeat
-	err := t.s.inTx(ctx, func(tx *storeTx) error {
+	err := t.s.inUnitRenewalTx(ctx, func(tx *storeTx) error {
 		if err := lockActorTx(ctx, tx, actor); err != nil {
 			return err
 		}
 		return t.renewNodeClaimTx(ctx, tx, ref, actor, &beat, nil)
 	})
 	return beat, err
+}
+
+var errLateHoldDrain = errors.New("billing hold drain elapsed")
+
+// safety: a late hold commits its stop and cancellation without renewing the lease.
+// Report the holder refusal only after the transaction, including any conflict retries, commits.
+func (s *Store) inUnitRenewalTx(ctx context.Context, renew func(*storeTx) error) error {
+	var lateHold bool
+	err := s.inTx(ctx, func(tx *storeTx) error {
+		err := renew(tx)
+		lateHold = errors.Is(err, errLateHoldDrain)
+		if lateHold {
+			return nil
+		}
+		return err
+	})
+	if err == nil && lateHold {
+		return holderRefusal()
+	}
+	return err
 }
 
 func (t *Tenant) renewNodeClaimTx(ctx context.Context, tx *storeTx, ref runspec.NodeRef, actor runstate.Actor, beat *runstate.LeaseBeat, directAward *capability.BillingProvenance) error {
@@ -59,7 +79,8 @@ func (t *Tenant) renewNodeClaimTx(ctx context.Context, tx *storeTx, ref runspec.
 			return err
 		}
 	}
-	funded, err := renewUnitBillingTx(ctx, tx, t.team, unit, int64(row.Generation), beat, directAward)
+	billing := nodeBillingRenewal{directAward: directAward}
+	funded, err := renewUnitBillingTx(ctx, tx, t.team, unit, int64(row.Generation), beat, &billing)
 	if err != nil {
 		return err
 	}
@@ -69,6 +90,10 @@ func (t *Tenant) renewNodeClaimTx(ctx context.Context, tx *storeTx, ref runspec.
 	now := tx.now(ctx)
 	expiry, err := leaseBoundTx(ctx, tx, actor.CapabilityPrefix, now, funded)
 	if err != nil {
+		var refused *ErrIllegalTransition
+		if !billing.holdDrain.IsZero() && !billing.holdDrain.After(now) && errors.As(err, &refused) && refused.Reason == ReasonHolderRights {
+			return errLateHoldDrain
+		}
 		return err
 	}
 	if _, err = tx.execContext(ctx, `UPDATE nodes SET lease_expires_at=?,last_heartbeat=? WHERE team=? AND run_id=? AND node_id=? AND generation=? AND claimed_by=?`, expiry.UnixNano(), now.UnixNano(), t.team, ref.RunID, ref.NodeID, actor.Generation, actor.Holder); err != nil {

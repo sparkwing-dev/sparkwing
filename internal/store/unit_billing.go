@@ -184,11 +184,16 @@ func settleTeamAwardsTx(ctx context.Context, tx *storeTx, team Team) error {
 	return nil
 }
 
+type nodeBillingRenewal struct {
+	directAward *capability.BillingProvenance
+	holdDrain   time.Time
+}
+
 // safety: a renewal charges what the work used and pays for its next slice in one step. A balance or hold that cannot
-// pay writes the award's durable stop, a drain deadline at most one slice out and the job's cancellation in the same
+// pay writes the award's durable stop, a drain deadline at most 60 seconds out and the job's cancellation in the same
 // transaction, so every later renewal reports the refusal and no lease outlives the drain. It returns the unit's
 // funded bound for leaseBoundTx.
-func renewUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, generation int64, beat *runstate.LeaseBeat, directAward *capability.BillingProvenance) (time.Time, error) {
+func renewUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, generation int64, beat *runstate.LeaseBeat, node *nodeBillingRenewal) (time.Time, error) {
 	var now time.Time
 	a, err := unitBillingAwardAtTx(ctx, tx, team, unit, generation, &now)
 	if err != nil || a == nil {
@@ -213,7 +218,7 @@ func renewUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRe
 		now = tx.now(ctx)
 	}
 	slice := int64(SliceSeconds)
-	if directAward != nil && *directAward == a.provenance && a.provenance.Metered && a.provenance.Start == capability.BillingAtStart {
+	if node != nil && node.directAward != nil && *node.directAward == a.provenance && a.provenance.Metered && a.provenance.Start == capability.BillingAtStart {
 		slice = tx.store.reservationSeconds(a.unit, a.provenance.ExecutorClass == TierCloud)
 	}
 	err = renewBillingAwardTx(ctx, tx, team, a.provenance.ReservationID, now, a.provenance.Metered && !a.drain.Valid, slice)
@@ -235,6 +240,9 @@ func renewUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRe
 			}
 		}
 		err = stopAwardTx(ctx, tx, team, *a, refused.Error(), drain)
+		if err == nil && node != nil && refused.Hold != "" {
+			node.holdDrain = drain
+		}
 	}
 	if err != nil {
 		return time.Time{}, err

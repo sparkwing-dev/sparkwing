@@ -38,3 +38,16 @@ func TestPostgresHostedSlicePreparationAndRetry(t *testing.T) {
 	t.Run("retry", func(t *testing.T) { store.CheckHostedSliceRetry(t, hostedSlicePostgres(t)) })
 	t.Run("memo", func(t *testing.T) { store.CloudMemoBilling(t, hostedSlicePostgres) })
 }
+
+func TestPostgresLateHoldRenewalKeepsTheStop(t *testing.T) {
+	for _, value := range []string{"", "180"} {
+		name := "default"
+		if value != "" {
+			name = value
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("SPARKWING_HOSTED_SLICE_SECONDS", value)
+			store.CheckLateHoldRenewal(t, hostedSlicePostgres(t))
+		})
+	}
+}
