@@ -17,6 +17,7 @@ Format conventions live in `CHANGELOG-STYLE.md` at the repository root.
 
 | Version | Date | Summary |
 |---|---|---|
+| [v0.89.0](v0.89.0.md) | 2026-12-08 | Runner inventory searches each team's machine registrations and looks up awards by the capability on each held lease. |
 | [v0.88.0](v0.88.0.md) | 2026-12-07 | Run lists read a compact copy of the inputs fixed at admission The schema baseline advances to version 55. |
 | [v0.87.0](v0.87.0.md) | 2026-12-07 | Hosted controllers support opt-in bounded scheduling and compact exchange The schema baseline advances to version 54. |
 | [v0.86.0](v0.86.0.md) | 2026-12-06 | The runs-store schema baseline advances to version 53 to index local peer capabilities The controller can find a local peer's root capabilities in creation order without scanning the team's job awards. |
