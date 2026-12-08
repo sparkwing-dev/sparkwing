@@ -11,15 +11,10 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 )
 
-const (
-	gracefulShutdown = 1
-	forcedShutdown   = 2
-)
-
 func (d *Daemon) launchLocalRunner(start func(func(localhostwire.LocalRunnerInstance)) error) error {
 	d.runnerChanges.lock()
 	defer d.runnerChanges.unlock()
-	if d.drainShutdown.Load() == forcedShutdown {
+	if d.isDraining() || d.controlState().shuttingDown {
 		return errControllerStopping
 	}
 	return start(func(instance localhostwire.LocalRunnerInstance) {
@@ -28,17 +23,23 @@ func (d *Daemon) launchLocalRunner(start func(func(localhostwire.LocalRunnerInst
 }
 
 func (d *Daemon) finishGracefulDrain(reason string) {
-	if d.drainShutdown.CompareAndSwap(0, gracefulShutdown) {
+	d.runnerChanges.lock()
+	defer d.runnerChanges.unlock()
+	if !d.forceInProgress && !d.controlState().shuttingDown {
 		d.shutdownWithReason(reason)
 	}
 }
 
-func (d *Daemon) forceLocalRunnerShutdown(ctx context.Context, subject string) (int, error) {
-	if !d.drainShutdown.CompareAndSwap(0, forcedShutdown) && d.drainShutdown.Load() != forcedShutdown {
-		return 0, errControllerStopping
-	}
-	d.runnerChanges.lock()
-	defer d.runnerChanges.unlock()
+func (d *Daemon) forceLocalRunnerShutdown(ctx context.Context, subject string) (remaining int, result error) {
+	wasDraining := d.isDraining()
+	defer func() {
+		if result != nil && !wasDraining {
+			d.mu.Lock()
+			d.draining = false
+			d.publishControlLocked()
+			d.mu.Unlock()
+		}
+	}()
 	remaining, err := d.beginDrain()
 	if err != nil {
 		return remaining, err

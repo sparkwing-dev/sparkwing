@@ -170,3 +170,43 @@ func TestForcedControllerStopSkipsAnExitedLaunchdRunner(t *testing.T) {
 		t.Fatalf("force stop with a stale record = %d %s", w.Code, w.Body)
 	}
 }
+
+func TestCancelledForceLeavesTheControllerAvailableForAnotherStop(t *testing.T) {
+	for _, retry := range []string{"drain?runner=retire", "drain", "drain-force"} {
+		t.Run(retry, func(t *testing.T) {
+			testhome.Set(t, testhome.TempDir(t))
+			d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
+			t.Setenv("SPARKWING_HOME", d.layout.home)
+			d.cfg.Runs = &runnerHTTPFixture{}
+			d.runnerHost = crontimer.Host{
+				GOOS: "linux", SparkwingHome: d.layout.home,
+				Stat: func(string) (os.FileInfo, error) { return os.Stat(d.layout.home) },
+				Exec: func(context.Context, string, ...string) (string, error) {
+					return "[]", nil
+				},
+			}
+			handler := d.controllerHTTP(http.NotFoundHandler())
+			force := controllerHTTPRequest(t, http.MethodPost, "drain-force", "", true)
+			ctx, cancel := context.WithCancel(force.Context())
+			cancel()
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, force.WithContext(ctx))
+			if w.Code == http.StatusOK {
+				t.Fatalf("cancelled force acknowledged success: %s", w.Body)
+			}
+			if d.isDraining() {
+				t.Error("cancelled force left the controller draining")
+			}
+			w = httptest.NewRecorder()
+			handler.ServeHTTP(w, controllerHTTPRequest(t, http.MethodPost, retry, "", true))
+			if w.Code != http.StatusOK {
+				t.Fatalf("retry %s = %d %s", retry, w.Code, w.Body)
+			}
+			select {
+			case <-d.quit:
+			default:
+				t.Fatal("retry acknowledged stop without shutting down")
+			}
+		})
+	}
+}

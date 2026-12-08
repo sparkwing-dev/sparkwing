@@ -76,12 +76,29 @@ func (d *Daemon) controllerHTTP(next http.Handler) http.Handler {
 		case "drain", "drain-force":
 			d.recordJournal("drain_begin", nil, nil)
 			force := path == "drain-force"
+			d.runnerChanges.lock()
+			if d.forceInProgress || d.controlState().shuttingDown {
+				d.runnerChanges.unlock()
+				writeLocalRunnerFailure(w, errControllerStopping)
+				return
+			}
 			var remaining int
 			if force {
+				d.forceInProgress = true
 				remaining, err = d.forceLocalRunnerShutdown(r.Context(), subject)
+				if err == nil {
+					defer func() {
+						d.runnerChanges.lock()
+						d.forceInProgress = false
+						d.runnerChanges.unlock()
+					}()
+				} else {
+					d.forceInProgress = false
+				}
 			} else {
 				remaining, err = d.beginDrain()
 			}
+			d.runnerChanges.unlock()
 			retirementFailed := force && err != nil
 			if !force && err == nil && r.URL.Query().Get("runner") == "retire" {
 				err = d.retireLocalRunner(r.Context())

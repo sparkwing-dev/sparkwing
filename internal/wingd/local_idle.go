@@ -81,7 +81,7 @@ func (d *Daemon) watchPrivateIdle(ctx context.Context) {
 		d.mu.Lock()
 		d.idleMu.Lock()
 		// safety: requests and activity reports can arrive while the store snapshot is read.
-		if d.privateIdleBusyLocked(true) || time.Since(d.idleSince) < privateControllerIdle {
+		if d.draining || d.shuttingDown || d.privateIdleBusyLocked(true) || time.Since(d.idleSince) < privateControllerIdle {
 			d.idleMu.Unlock()
 			d.mu.Unlock()
 			continue
@@ -183,7 +183,7 @@ func (d *Daemon) resumePrivateIdle() bool {
 	defer d.mu.Unlock()
 	d.idleMu.Lock()
 	defer d.idleMu.Unlock()
-	if !d.idleRetiring || d.drainShutdown.Load() == forcedShutdown || d.shuttingDown {
+	if !d.idleRetiring || d.shuttingDown {
 		return false
 	}
 	// safety: resumed service may replace the runner before the next retirement attempt.
