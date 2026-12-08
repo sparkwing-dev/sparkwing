@@ -19,6 +19,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/paths"
 	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
 	"github.com/sparkwing-dev/sparkwing/internal/sessionledger"
+	"github.com/sparkwing-dev/sparkwing/internal/wingd/journal"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/testsupport/testhome"
 )
 
@@ -135,6 +136,9 @@ func TestForcedControllerStopTerminatesTheHomeUnitBeforeAcknowledging(t *testing
 				if slices.Equal(args, []string{"--user", "kill", "--signal=SIGKILL", unit}) {
 					kills++
 					if kills == 1 {
+						return "Unit not found", errors.New("unit exited before kill")
+					}
+					if kills == 2 {
 						return "Unit is not active", errors.New("no process yet")
 					}
 					return "", nil
@@ -142,7 +146,7 @@ func TestForcedControllerStopTerminatesTheHomeUnitBeforeAcknowledging(t *testing
 				if len(args) < 2 || args[1] != "list-units" {
 					t.Fatalf("unexpected systemctl request %v", args)
 				}
-				if kills == 2 {
+				if kills == 3 {
 					return "[]", nil
 				}
 				return fmt.Sprintf(`[{"unit":%q}]`, unit), nil
@@ -153,7 +157,7 @@ func TestForcedControllerStopTerminatesTheHomeUnitBeforeAcknowledging(t *testing
 		ctx, cancel := context.WithTimeout(request.Context(), 250*time.Millisecond)
 		defer cancel()
 		d.controllerHTTP(http.NotFoundHandler()).ServeHTTP(w, request.WithContext(ctx))
-		if w.Code != http.StatusOK || kills != 2 {
+		if w.Code != http.StatusOK || kills != 3 {
 			t.Fatalf("force stop = %d %s, kill attempts = %d", w.Code, w.Body, kills)
 		}
 		if _, err := os.Stat(env); !errors.Is(err, os.ErrNotExist) {
@@ -188,17 +192,21 @@ func TestCancelledForceLeavesTheControllerAvailableForAnotherStop(t *testing.T) 
 			d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
 			t.Setenv("SPARKWING_HOME", d.layout.home)
 			d.cfg.Runs = &runnerHTTPFixture{}
+			force := controllerHTTPRequest(t, http.MethodPost, "drain-force", "", true)
+			ctx, cancel := context.WithCancel(force.Context())
+			defer cancel()
 			d.runnerHost = crontimer.Host{
 				GOOS: "linux", SparkwingHome: d.layout.home,
 				Stat: func(string) (os.FileInfo, error) { return os.Stat(d.layout.home) },
-				Exec: func(context.Context, string, ...string) (string, error) {
+				Exec: func(callCtx context.Context, _ string, _ ...string) (string, error) {
+					if callCtx == ctx {
+						cancel()
+						return "", ctx.Err()
+					}
 					return "[]", nil
 				},
 			}
 			handler := d.controllerHTTP(http.NotFoundHandler())
-			force := controllerHTTPRequest(t, http.MethodPost, "drain-force", "", true)
-			ctx, cancel := context.WithCancel(force.Context())
-			cancel()
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, force.WithContext(ctx))
 			if w.Code == http.StatusOK {
@@ -326,4 +334,25 @@ func TestDrainingControllerRefusesLateAdmissionProcessWrites(t *testing.T) {
 	if response.Code != http.StatusServiceUnavailable {
 		t.Fatalf("draining controller recorded a measurement root: %d %s", response.Code, response.Body)
 	}
+}
+
+func TestForcedControllerStopJournalsTheForceReason(t *testing.T) {
+	testhome.Set(t, testhome.TempDir(t))
+	d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
+	t.Setenv("SPARKWING_HOME", d.layout.home)
+	d.cfg.Runs = &runnerHTTPFixture{}
+	d.journal = journal.NewWriter(d.layout.dir, 1, nil)
+	w := httptest.NewRecorder()
+	d.controllerHTTP(http.NotFoundHandler()).ServeHTTP(w, controllerHTTPRequest(t, http.MethodPost, "drain-force", "", true))
+	d.journal.Close()
+	records, _, err := journal.ReadWithStats(d.layout.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, record := range records {
+		if record.Kind == "shutdown" && record.Data["reason"] == "drain-force" {
+			return
+		}
+	}
+	t.Fatalf("forced stop did not journal its reason: response %d, records %+v", w.Code, records)
 }

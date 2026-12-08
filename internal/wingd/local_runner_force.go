@@ -34,6 +34,9 @@ func (d *Daemon) finishGracefulDrain(reason string) {
 }
 
 func (d *Daemon) forceLocalRunnerShutdown(ctx context.Context, subject string) (remaining int, result error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	wasDraining := d.isDraining()
 	defer func() {
 		if result != nil && !wasDraining {

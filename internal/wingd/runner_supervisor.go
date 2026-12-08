@@ -187,7 +187,7 @@ func runnerManagerMissing(err error) bool {
 	}
 	output := strings.ToLower(manager.output)
 	return strings.Contains(output, "could not find") || strings.Contains(output, "no such process") ||
-		strings.Contains(output, "not loaded") || strings.Contains(output, "not active")
+		strings.Contains(output, "not loaded") || strings.Contains(output, "not active") || strings.Contains(output, "not found")
 }
 
 // WaitLocalRunnerShutdown verifies that supervised Linux runners have exited after
