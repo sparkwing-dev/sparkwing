@@ -57,7 +57,7 @@ func memoAdmissionDaemon(t *testing.T, db *store.Store) (*LocalAdmission, func(c
 		cancel()
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { cancel(); _ = <-done })
+	t.Cleanup(func() { cancel(); <-done })
 	machine := MachineAdmission(home, "v1.0.0")
 	query := machine.Daemon.(machineQueue).QueueState
 	held, err := machine.Daemon.Acquire(t.Context(), wingwire.AdmissionRequest{
