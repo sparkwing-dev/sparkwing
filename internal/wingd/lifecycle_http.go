@@ -77,7 +77,7 @@ func (d *Daemon) controllerHTTP(next http.Handler) http.Handler {
 			d.recordJournal("drain_begin", nil, nil)
 			force := path == "drain-force"
 			d.runnerChanges.lock()
-			if d.forceInProgress || d.controlState().shuttingDown {
+			if d.forceInProgress || force && d.controlState().shuttingDown {
 				d.runnerChanges.unlock()
 				writeLocalRunnerFailure(w, errControllerStopping)
 				return
@@ -122,8 +122,10 @@ func (d *Daemon) controllerHTTP(next http.Handler) http.Handler {
 			case errors.As(err, &holds):
 				d.finishDrainAfterRunner(context.WithoutCancel(r.Context()), holds.instance)
 				writeLoginFailure(w, holds.failure())
-			case err != nil:
+			case err != nil && force:
 				writeLocalRunnerFailure(w, err)
+			case err != nil:
+				writeLoginFailure(w, &apierr.Error{Code: hosterr.Internal, Message: err.Error()})
 			default:
 				writeControllerHTTP(w, wingwire.DrainAck{HoldersRemaining: remaining})
 			}
