@@ -123,11 +123,13 @@ func registeredAgentsTx(ctx context.Context, tx *storeTx, team Team) ([]Register
 	return out, nil
 }
 
+var registeredAgentObservationsSQL = `SELECT prefix,advertised_labels_json,last_used_at,claim_observation_json FROM capabilities
+ WHERE team=? AND subject_kind='machine' AND audience='controller' AND bind_kind='none'
+ AND ` + liveCredentialSQL("") + ` ORDER BY prefix`
+
 func registeredAgentObservationsTx(ctx context.Context, tx *storeTx, team Team) ([]RegisteredAgent, error) {
 	now := tx.now(ctx)
-	rows, err := tx.queryContext(ctx, `SELECT prefix,advertised_labels_json,last_used_at,claim_observation_json FROM capabilities
- WHERE team=? AND subject_kind='machine' AND audience='controller' AND bind_kind='none'
- AND `+liveCredentialSQL("")+` ORDER BY prefix`, team, now.UnixNano(), now.UnixNano())
+	rows, err := tx.queryContext(ctx, registeredAgentObservationsSQL, team, now.UnixNano(), now.UnixNano())
 	if err != nil {
 		return nil, err
 	}

@@ -42,6 +42,13 @@ const schema53Digest = "8f17ce321b9992a10b3e1c3c356af3ade9b682473f9eba86ce568b07
 
 const schema54Digest = "c63784e491a768d4cb3b671f869beded9af81ec87ba18042f0230d97321e944b"
 
+const schema55Digest = "558ce00781d4cb19dabc92c4976fcc96ceb741cdff81a32b9ac65359c4b7701e"
+
+var runnerInventoryIndexes = []string{
+	`CREATE INDEX idx_capabilities_runner_registration ON capabilities(team,prefix) WHERE subject_kind='machine' AND audience='controller' AND bind_kind='none'`,
+	`CREATE INDEX idx_eval_units_claimed_lease ON eval_units(team,lease_expires_at) WHERE status IN ('claimed','running')`,
+}
+
 var schemaUpgrades = []schemaUpgrade{
 	{
 		from: 30, release: "v0.69.2", digest: "d0f42d8e52dd4ce999ace44a3767b6302d87e54c3b79dd544dfc5cd1ff8c0cf4",
@@ -152,6 +159,7 @@ var schemaUpgrades = []schemaUpgrade{
 	{from: 54, release: "schema 54", digest: schema54Digest, statements: []string{
 		`ALTER TABLE runs ADD COLUMN list_inputs_json BLOB`,
 	}, backfill: backfillRunListInputs},
+	{from: 55, release: "schema 55", digest: schema55Digest, statements: runnerInventoryIndexes},
 }
 
 // perf: local peer authentication reads roots in creation order. The partial index excludes per-job awards.

@@ -172,6 +172,8 @@ func retirementSourceStore(t *testing.T, target *storetest.Target, version int) 
 	t.Helper()
 	st := target.Open(t)
 	switch version {
+	case 55:
+		store.RewindToSchema55ForTest(t, st)
 	case 53:
 		store.RewindToSchema53ForTest(t, st)
 	case 52:
@@ -223,6 +225,29 @@ func TestSchemaUpgradeAddsRetirementMarksAndPinsFromEarlierSchemas(t *testing.T)
 			}
 			if err := target.Open(t).Close(); err != nil {
 				t.Fatalf("reopen upgraded store: %v", err)
+			}
+		})
+	}
+}
+
+func TestSchemaUpgradeAddsRunnerInventoryIndexesFromSchema55(t *testing.T) {
+	for name, open := range map[string]func(*testing.T) *storetest.Target{"sqlite": storetest.New, "postgres": storetest.NewPostgres} {
+		t.Run(name, func(t *testing.T) {
+			target := open(t)
+			retirementSourceStore(t, target, 55)
+			upgraded := target.Open(t)
+			tenant := teststore.ForTeam(t, upgraded, store.DefaultTeam)
+			if snapshot, err := tenant.ReadRunners(t.Context()); err != nil || len(snapshot.Runners) != 0 {
+				t.Fatalf("runner inventory after upgrade: %+v, %v", snapshot.Runners, err)
+			}
+			fresh := open(t).Open(t)
+			for _, table := range []string{"capabilities", "eval_units"} {
+				if got, want := tableIndexes(t, upgraded, table), tableIndexes(t, fresh, table); got != want {
+					t.Fatalf("upgraded %s indexes differ from a fresh store's: %s", table, shapeDiff(got, want))
+				}
+			}
+			if got, want := schemaStamp(t, upgraded), schemaStamp(t, fresh); got != want {
+				t.Fatalf("upgraded stamp %q, fresh %q", got, want)
 			}
 		})
 	}
