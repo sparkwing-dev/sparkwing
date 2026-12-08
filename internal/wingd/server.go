@@ -73,7 +73,7 @@ type Daemon struct {
 	draining           bool
 	runnerHost         crontimer.Host
 	launchedRunners    []localhostwire.LocalRunnerInstance
-	forceStopping      bool
+	drainShutdown      atomic.Uint32
 	runnerWake         runnerWake
 	runnerChanges      runnerGate
 	retiringRunner     *localhostwire.LocalRunnerInstance

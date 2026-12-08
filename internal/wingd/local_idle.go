@@ -183,7 +183,7 @@ func (d *Daemon) resumePrivateIdle() bool {
 	defer d.mu.Unlock()
 	d.idleMu.Lock()
 	defer d.idleMu.Unlock()
-	if !d.idleRetiring || d.forceStopping || d.shuttingDown {
+	if !d.idleRetiring || d.drainShutdown.Load() == forcedShutdown || d.shuttingDown {
 		return false
 	}
 	// safety: resumed service may replace the runner before the next retirement attempt.

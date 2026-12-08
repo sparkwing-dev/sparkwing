@@ -32,7 +32,14 @@ func TestForcedControllerStopEndsTheRunnerSession(t *testing.T) {
 			registerAdmissionOrphan(t, d, job)
 			job.stop()
 
-			runner := exec.Command("/bin/sh", "-c", "sleep 3600 & echo $!; wait")
+			read, write, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer read.Close()
+			defer write.Close()
+			runner := exec.Command("/bin/sh", "-c", "cat <&3 & echo $!; wait")
+			runner.ExtraFiles = []*os.File{read}
 			if err := configureDetachedLocalRunner(runner); err != nil {
 				t.Fatal(err)
 			}
