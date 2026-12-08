@@ -20,6 +20,14 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.89.0] - 2026-12-08
+
+### Changed
+
+- **store (Breaking):** Runner inventory searches each team's machine registrations and looks up awards by the
+  capability on each held lease. The schema baseline advances to version 56.
+  See the [schema 56 upgrade guide](docs/migrations/v0.89.0.md#upgrade-the-store-in-place-to-schema-baseline-56).
+
 ## [v0.88.2] - 2026-12-08
 
 ### Fixed
