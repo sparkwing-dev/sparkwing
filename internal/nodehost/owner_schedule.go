@@ -30,8 +30,25 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 	// safety: a cancelled job's own failures (a lost report, an unreleased admission) must not stop its siblings
 	// settling, so they are logged as they happen and returned with the run's result.
 	var settleFailures []error
+	queued := make(map[string]queuedRelease)
+	var stopPlanCheck context.CancelFunc
+	var checking runspec.NodeRef
 	defer func() { err = errors.Join(err, errors.Join(settleFailures...)) }()
 	finished := func(result ownerExecution) error {
+		if result.nodeID == "" {
+			stopPlanCheck()
+			stopPlanCheck = nil
+			if errors.Is(result.err, context.Canceled) {
+				return nil
+			}
+			clear(queued)
+			return result.err
+		}
+		var wait queuedRelease
+		if errors.As(result.err, &wait) {
+			queued[result.nodeID] = wait
+			return nil
+		}
 		var failure *settleFailure
 		if !errors.As(result.err, &failure) {
 			return result.err
@@ -145,6 +162,9 @@ schedule:
 			return RunCompletion{}, errors.New("scheduling changed the run identity")
 		}
 		holders.observe(snapshot.Nodes)
+		if len(queued) != 0 {
+			queued = currentQueuedReleases(snapshot, queued)
+		}
 		for _, row := range snapshot.Nodes {
 			stop := active[string(row.Ref.NodeID)]
 			if stop != nil && releasing[string(row.Ref.NodeID)] != nil && releasing[string(row.Ref.NodeID)].Load() && row.Status == runstate.StatusDone {
@@ -213,9 +233,20 @@ schedule:
 			return h.finish(ctx, input, decision)
 		}
 		changed := false
+		var candidate runspec.NodeRef
 		for _, action := range decision.Nodes {
 			if active[action.NodeID] != nil {
 				continue
+			}
+			if wait, ok := queued[action.NodeID]; ok {
+				if wait.kind == action.Kind && wait.generation == runspec.ClaimGeneration(action.Generation) {
+					ref := runspec.NodeRef{RunID: runspec.RunID(input.RunID), NodeID: runspec.NodeID(action.NodeID)}
+					if candidate.NodeID == "" || checking == ref {
+						candidate = ref
+					}
+					continue
+				}
+				delete(queued, action.NodeID)
 			}
 			row, ok := ownerNode(snapshot, action.NodeID)
 			if !ok || row.Generation != runspec.ClaimGeneration(action.Generation) {
@@ -244,7 +275,7 @@ schedule:
 						return err
 					}
 					if applied.Waiting {
-						return deferRelease(ctx)
+						return queuedRelease{action.Kind, row.Generation, row.StateSeq, nil}
 					}
 					return h.expand(ctx, input, accepted, entry, row)
 				})
@@ -259,6 +290,21 @@ schedule:
 				continue schedule
 			}
 			changed = true
+		}
+		if candidate.NodeID != "" && stopPlanCheck == nil {
+			checking = candidate
+			release := queued[string(candidate.NodeID)]
+			checkCtx, stop := context.WithCancel(ctx)
+			stopPlanCheck = stop
+			workers.Go(func() {
+				err := h.retryPlanRelease(checkCtx, input, candidate, release, &workerSlot{slots: releases})
+				select {
+				case completed <- ownerExecution{err: err}:
+				case <-ctx.Done():
+				}
+			})
+		} else if stopPlanCheck != nil && checking != candidate {
+			stopPlanCheck()
 		}
 		// safety: ready work and live holders can predate this owner; neither needs a second release event.
 		for _, row := range snapshot.Nodes {
@@ -446,7 +492,7 @@ func (h *OwnerHost) release(ctx context.Context, input RunInput, accepted Accept
 			return settled(err)
 		}
 		if permission.Waiting {
-			return deferRelease(ctx)
+			return queuedRelease{kind, row.Generation, row.StateSeq, nil}
 		}
 	}
 	apply := func(policy OwnerPolicy) (bool, error) {
@@ -487,7 +533,7 @@ func (h *OwnerHost) release(ctx context.Context, input RunInput, accepted Accept
 			return settled(err)
 		}
 		if applied.Waiting {
-			return deferRelease(ctx)
+			return queuedRelease{kind, row.Generation, row.StateSeq, change}
 		}
 		if local {
 			if err := next(ctx, request); err != nil {
@@ -735,10 +781,14 @@ func deferRelease(ctx context.Context) error {
 // cancellation, settled it after the snapshot was read; the owner reads again and reschedules
 // rather than failing the run, in process and through a controller alike.
 func settledElsewhere(err error) bool {
+	return transitionRefused(err, store.ReasonTerminal)
+}
+
+func transitionRefused(err error, reason store.IllegalTransitionReason) bool {
 	var transition *store.ErrIllegalTransition
 	if errors.As(err, &transition) {
-		return transition.Reason == store.ReasonTerminal
+		return transition.Reason == reason
 	}
 	var refused *apierr.Error
-	return errors.As(err, &refused) && refused.Code == hosterr.IllegalTransition && refused.Details["reason"] == string(store.ReasonTerminal)
+	return errors.As(err, &refused) && refused.Code == hosterr.IllegalTransition && refused.Details["reason"] == string(reason)
 }
