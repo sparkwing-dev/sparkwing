@@ -67,6 +67,12 @@ func (d *Daemon) forceLocalRunnerShutdown(ctx context.Context, subject string) (
 
 func (d *Daemon) killLocalRunner(ctx context.Context, instance localhostwire.LocalRunnerInstance) (result error) {
 	host := d.runnerHost
+	if instance.PID != 0 && (host.GOOS == "darwin" || host.GOOS == "windows") {
+		alive, err := LocalRunnerProcessAlive(instance)
+		if err != nil || !alive {
+			return err
+		}
+	}
 	switch host.GOOS {
 	case "darwin":
 		name := LocalRunnerServiceName(host.SparkwingHome, instance.ID)
@@ -82,16 +88,12 @@ func (d *Daemon) killLocalRunner(ctx context.Context, instance localhostwire.Loc
 			}
 		}
 	case "windows":
-		alive, err := LocalRunnerProcessAlive(instance)
-		if err != nil || !alive {
-			return err
-		}
 		process, err := os.FindProcess(instance.PID)
 		if err != nil {
 			return err
 		}
 		defer func() { result = errors.Join(result, process.Release()) }()
-		alive, err = LocalRunnerProcessAlive(instance)
+		alive, err := LocalRunnerProcessAlive(instance)
 		if err != nil || !alive {
 			return err
 		}
