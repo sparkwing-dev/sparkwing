@@ -20,6 +20,27 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.88.2] - 2026-12-08
+
+### Fixed
+
+- **runner:** Jobs in one run share retries while waiting for plan concurrency
+
+
+- **controller:** Renewing a run owner's job leases looks up each job's capability by its prefix
+
+## [v0.88.1] - 2026-12-07
+
+### Changed
+
+- **runner:** A running job can take about 10 seconds to observe a
+  cancellation request through polling, up from about 3 seconds
+
+### Docs
+
+- **store:** Correct the [v0.88.0 migration guide](docs/migrations/v0.88.0.md#upgrade-the-store-in-place-to-schema-baseline-55)
+  to stop older controllers that share the database before backing up and upgrading the store.
+
 ## [v0.88.0] - 2026-12-07
 
 ### Added

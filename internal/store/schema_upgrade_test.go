@@ -172,6 +172,8 @@ func retirementSourceStore(t *testing.T, target *storetest.Target, version int) 
 	t.Helper()
 	st := target.Open(t)
 	switch version {
+	case 55:
+		store.RewindToSchema55ForTest(t, st)
 	case 53:
 		store.RewindToSchema53ForTest(t, st)
 	case 52:
@@ -223,6 +225,29 @@ func TestSchemaUpgradeAddsRetirementMarksAndPinsFromEarlierSchemas(t *testing.T)
 			}
 			if err := target.Open(t).Close(); err != nil {
 				t.Fatalf("reopen upgraded store: %v", err)
+			}
+		})
+	}
+}
+
+func TestSchemaUpgradeAddsRunnerInventoryIndexesFromSchema55(t *testing.T) {
+	for name, open := range map[string]func(*testing.T) *storetest.Target{"sqlite": storetest.New, "postgres": storetest.NewPostgres} {
+		t.Run(name, func(t *testing.T) {
+			target := open(t)
+			retirementSourceStore(t, target, 55)
+			upgraded := target.Open(t)
+			tenant := teststore.ForTeam(t, upgraded, store.DefaultTeam)
+			if snapshot, err := tenant.ReadRunners(t.Context()); err != nil || len(snapshot.Runners) != 0 {
+				t.Fatalf("runner inventory after upgrade: %+v, %v", snapshot.Runners, err)
+			}
+			fresh := open(t).Open(t)
+			for _, table := range []string{"capabilities", "eval_units"} {
+				if got, want := tableIndexes(t, upgraded, table), tableIndexes(t, fresh, table); got != want {
+					t.Fatalf("upgraded %s indexes differ from a fresh store's: %s", table, shapeDiff(got, want))
+				}
+			}
+			if got, want := schemaStamp(t, upgraded), schemaStamp(t, fresh); got != want {
+				t.Fatalf("upgraded stamp %q, fresh %q", got, want)
 			}
 		})
 	}
@@ -1005,6 +1030,14 @@ func TestSchema54BackfillsOnlyListInputs(t *testing.T) {
 	if _, err := st.DB().Exec(storetest.Rebind(st, `UPDATE runs SET request_json=?,lineage_json=? WHERE id='attempt'`), request, lineage); err != nil {
 		t.Fatal(err)
 	}
+	for _, query := range []string{
+		"UPDATE runs SET request_json=? WHERE team='default' AND id='historical-000'",
+		"UPDATE runs SET lineage_json=? WHERE team='default' AND id='historical-129'",
+	} {
+		if _, err := st.DB().Exec(storetest.Rebind(st, query), []byte("{")); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := st.DB().Exec(storetest.Rebind(st, `UPDATE sparkwing_schema_version SET version=54,baseline_digest=?`), store.SchemaDigestForTest(54)); err != nil {
 		t.Fatal(err)
 	}
@@ -1013,8 +1046,14 @@ func TestSchema54BackfillsOnlyListInputs(t *testing.T) {
 	}
 	upgraded := target.Open(t)
 	var total, filled int
-	if err := upgraded.DB().QueryRow("SELECT COUNT(*),COUNT(list_inputs_json) FROM runs").Scan(&total, &filled); err != nil || total != 131 || filled != total {
+	if err := upgraded.DB().QueryRow("SELECT COUNT(*),COUNT(list_inputs_json) FROM runs").Scan(&total, &filled); err != nil || total != 131 || filled != total-2 {
 		t.Fatalf("upgraded %d of %d runs: %v", filled, total, err)
+	}
+	for _, id := range []string{"historical-000", "historical-129"} {
+		var corrupt []byte
+		if err := upgraded.DB().QueryRow(storetest.Rebind(upgraded, "SELECT list_inputs_json FROM runs WHERE team='default' AND id=?"), id).Scan(&corrupt); err != nil || corrupt != nil {
+			t.Fatalf("corrupt run %s has listing inputs %q: %v", id, corrupt, err)
+		}
 	}
 	var raw []byte
 	if err := upgraded.DB().QueryRow(`SELECT list_inputs_json FROM runs WHERE team='default' AND id='attempt'`).Scan(&raw); err != nil {

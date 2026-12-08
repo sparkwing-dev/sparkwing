@@ -63,24 +63,37 @@ func unavailableRunner(err error) bool {
 }
 
 func currentRunnerAwardsTx(ctx context.Context, tx *storeTx, team Team) ([]string, error) {
-	now := tx.now(ctx)
-	rows, err := tx.queryContext(ctx, `SELECT c.prefix FROM capabilities c JOIN runs r ON r.team=c.team AND r.id=c.bind_run
-	WHERE c.team=? AND c.audience='controller' AND c.issuance IN ('award','exchange') AND r.finished_at IS NULL AND r.status IN ('pending','running')
- AND `+liveCredentialSQL("c.")+` AND (
- EXISTS (SELECT 1 FROM nodes n WHERE c.unit_kind='node' AND n.team=c.team AND n.run_id=c.bind_run AND n.node_id=c.bind_node
- AND n.capability_prefix=c.prefix AND n.generation=c.bind_generation AND n.claimed_by=c.bind_holder AND n.status<>'done' AND n.lease_expires_at>?)
- OR EXISTS (SELECT 1 FROM triggers t WHERE c.unit_kind=t.unit_kind AND t.team=c.team AND t.id=c.bind_run
- AND t.capability_prefix=c.prefix AND t.generation=c.bind_generation AND t.claimed_by=c.bind_holder AND t.status='claimed' AND t.finished_at IS NULL AND t.lease_expires_at>?)
-	OR EXISTS (SELECT 1 FROM eval_units e
-	JOIN nodes n ON n.team=e.team AND n.run_id=e.run_id AND n.node_id=e.source_node_id AND n.generation=e.source_generation
-	WHERE c.unit_kind='eval' AND e.team=c.team AND e.run_id=c.bind_run AND `+evaluationSourceSQL(&claimSQL{dialect: tx.dialect}, "n")+`
- AND e.source_node_id=c.bind_node AND e.source_generation=c.bind_generation AND e.capability_prefix=c.prefix AND e.generation=c.eval_unit_generation
- AND e.claimed_by=c.bind_holder AND e.status IN ('claimed','running') AND e.lease_expires_at>?))
- ORDER BY c.prefix`, team, now.UnixNano(), now.UnixNano(), now.UnixNano(), now.UnixNano(), now.UnixNano())
+	now := tx.now(ctx).UnixNano()
+	rows, err := tx.queryContext(ctx, runnerAwardsSQL(tx.dialect), team, now, team, now, team, now, team, now, now)
 	if err != nil {
 		return nil, err
 	}
 	return scanPrefixes(rows)
+}
+
+// perf: CROSS JOIN keeps SQLite on the team's held leases before looking up capabilities and runs by key.
+func runnerAwardsSQL(dialect Dialect) string {
+	return `WITH held(run_id,prefix,holder,kind,node_id,generation,eval_generation) AS (
+ SELECT run_id,capability_prefix,claimed_by,'node',node_id,generation,CAST(NULL AS BIGINT) FROM nodes
+ WHERE team=? AND claimed_by IS NOT NULL AND lease_expires_at>? AND status<>'done'
+ UNION ALL
+ SELECT id,capability_prefix,claimed_by,unit_kind,NULL,generation,NULL FROM triggers
+ WHERE team=? AND status='claimed' AND lease_expires_at>? AND finished_at IS NULL
+ UNION ALL
+ SELECT run_id,capability_prefix,claimed_by,'eval',source_node_id,source_generation,generation FROM eval_units
+ WHERE team=? AND status IN ('claimed','running') AND lease_expires_at>?
+)
+SELECT c.prefix FROM held h CROSS JOIN capabilities c CROSS JOIN runs r
+ WHERE c.prefix=h.prefix AND c.team=? AND c.bind_run=h.run_id AND c.bind_holder=h.holder
+ AND c.unit_kind=h.kind AND c.bind_generation=h.generation
+ AND (h.node_id IS NULL OR c.bind_node=h.node_id) AND (h.eval_generation IS NULL OR c.eval_unit_generation=h.eval_generation)
+ AND r.id=h.run_id AND r.team=c.team
+ AND c.audience='controller' AND c.issuance IN ('award','exchange') AND ` + liveCredentialSQL("c.") + `
+ AND (CASE WHEN r.finished_at IS NOT NULL OR r.status NOT IN ('pending','running') THEN FALSE
+ WHEN c.unit_kind<>'eval' THEN TRUE
+ ELSE (SELECT ` + evaluationSourceSQL(&claimSQL{dialect: dialect}, "n") + ` FROM nodes n
+ WHERE n.team=c.team AND n.run_id=r.id AND n.node_id=h.node_id AND n.generation=h.generation) END)
+ ORDER BY c.prefix`
 }
 
 func appendRunnerAwardTx(ctx context.Context, tx *storeTx, team Team, prefix string, indices map[string]int, out *capability.RunnerSnapshot) error {

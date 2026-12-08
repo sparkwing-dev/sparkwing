@@ -2,7 +2,7 @@ package runspec
 
 import "encoding/json"
 
-// ListInputs carries the sealed request identity and the fields displayed in a run list.
+// ListInputs projects request identity and display fields from the sealed request and lineage.
 type ListInputs struct {
 	listSeal
 	Lineage Lineage `json:"lineage"`

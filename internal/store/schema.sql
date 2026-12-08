@@ -1652,6 +1652,9 @@ CREATE INDEX idx_nodes_claimed_lease ON nodes(team,lease_expires_at) WHERE claim
 
 CREATE INDEX idx_triggers_claimed_lease ON triggers(team,status, lease_expires_at) WHERE status = 'claimed';
 
+CREATE INDEX idx_capabilities_runner_registration ON capabilities(team,prefix) WHERE subject_kind='machine' AND audience='controller' AND bind_kind='none';
+CREATE INDEX idx_eval_units_claimed_lease ON eval_units(team,lease_expires_at) WHERE status IN ('claimed','running');
+
 CREATE INDEX idx_sessions_expires ON sessions(team,expires_at);
 
 CREATE INDEX idx_debug_pauses_open ON debug_pauses(team,run_id) WHERE released_at IS NULL;

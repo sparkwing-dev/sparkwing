@@ -205,6 +205,7 @@ func schema52NeutralForTest(t testing.TB) string {
 	neutral := strings.NewReplacer(
 		"    list_inputs_json BLOB,\n", "",
 		strings.Join(runListIndexes, ";\n")+";\n\n", "",
+		strings.Join(runnerInventoryIndexes, ";\n")+";\n\n", "",
 		"    compact_exchange_json BLOB,\n", "",
 		"    compact_exchange_root TEXT NOT NULL DEFAULT '',\n", "",
 		"    compact_exchange_seal BLOB,\n", "",
@@ -404,9 +405,20 @@ func SeedInvitationEmailsForTest(t testing.TB, st *Store, accountID string, n in
 	}
 }
 
+// RewindToSchema55ForTest removes the runner inventory indexes added in schema 56.
+func RewindToSchema55ForTest(t testing.TB, st *Store) {
+	t.Helper()
+	for _, name := range []string{"idx_capabilities_runner_registration", "idx_eval_units_claimed_lease"} {
+		if _, err := st.DB().ExecContext(t.Context(), "DROP INDEX "+name); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // RewindToSchema54ForTest removes the run list projection added in schema 55.
 func RewindToSchema54ForTest(t testing.TB, st *Store) {
 	t.Helper()
+	RewindToSchema55ForTest(t, st)
 	if st.dialect == DialectSQLite {
 		for _, name := range []string{"idx_runs_list_inputs", "idx_runs_list_pipeline_number", "idx_runs_list_branch_number", "idx_runs_list_pipeline_branch_number"} {
 			if _, err := st.DB().ExecContext(t.Context(), "DROP INDEX "+name); err != nil {
@@ -886,7 +898,7 @@ func RunKeepReasonsForTest(t testing.TB, s *Store, team Team, id string) []strin
 
 // SchemaDigestForTest returns the baseline digest of a shipped schema version this binary upgrades from.
 func SchemaDigestForTest(version int) string {
-	return map[int]string{46: schema46Digest, 47: schema47Digest, 48: schema48Digest, 49: schema49Digest, 50: schema50Digest, 51: schema51Digest, 52: schema52Digest, 53: schema53Digest, 54: schema54Digest}[version]
+	return map[int]string{46: schema46Digest, 47: schema47Digest, 48: schema48Digest, 49: schema49Digest, 50: schema50Digest, 51: schema51Digest, 52: schema52Digest, 53: schema53Digest, 54: schema54Digest, 55: schema55Digest}[version]
 }
 
 // RewindEventCountersForTest returns a store to schema 50: without retirement and the narrow counter table.
