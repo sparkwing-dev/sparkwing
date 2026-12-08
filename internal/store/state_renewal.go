@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
@@ -81,6 +80,10 @@ func (t *Tenant) renewNodeClaimTx(ctx context.Context, tx *storeTx, ref runspec.
 	return observeUnitTx(ctx, tx, actor.CapabilityPrefix)
 }
 
+var ownerNodeRenewalSQL = `UPDATE nodes SET lease_expires_at=?,last_heartbeat=?
+ WHERE team=? AND run_id=? AND status<>'done' AND cancel_requested_at IS NULL AND claimed_by=? AND lease_expires_at>? AND owner_capability_prefix=?
+ AND EXISTS (SELECT 1 FROM capabilities c WHERE c.team=nodes.team AND c.prefix=nodes.capability_prefix AND ` + liveCredentialSQL("c.") + `)`
+
 func (t *Tenant) renewOwnerTx(ctx context.Context, tx *storeTx, actor runstate.Actor, beat *runstate.LeaseBeat) error {
 	runID := actor.Owner.RunID
 	if runID == "" {
@@ -152,9 +155,7 @@ func (t *Tenant) renewOwnerTx(ctx context.Context, tx *storeTx, actor runstate.A
 		}
 	}
 	// safety: awards parent to the claimant root; only the persisted self-claim fence identifies jobs this owner may renew.
-	_, err = tx.execContext(ctx, fmt.Sprintf(`UPDATE nodes SET lease_expires_at=?,last_heartbeat=?
- WHERE team=? AND run_id=? AND status<>'done' AND cancel_requested_at IS NULL AND claimed_by=? AND lease_expires_at>? AND owner_capability_prefix=?
- AND capability_prefix IN (SELECT prefix FROM capabilities WHERE team=? AND %s)`, liveCredentialSQL("")), expiry.UnixNano(), now.UnixNano(), t.team, runID, actor.Owner.Holder, now.UnixNano(), actor.CapabilityPrefix, t.team, now.UnixNano(), now.UnixNano())
+	_, err = tx.execContext(ctx, ownerNodeRenewalSQL, expiry.UnixNano(), now.UnixNano(), t.team, runID, actor.Owner.Holder, now.UnixNano(), actor.CapabilityPrefix, now.UnixNano(), now.UnixNano())
 	if err != nil {
 		return err
 	}
