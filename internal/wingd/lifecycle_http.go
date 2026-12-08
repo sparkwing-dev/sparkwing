@@ -111,7 +111,7 @@ func (d *Daemon) controllerHTTP(next http.Handler) http.Handler {
 				}
 				if !retirementFailed {
 					if force {
-						d.shutdownWithReason("drain")
+						d.shutdownWithReason("drain-force")
 					} else {
 						d.finishGracefulDrain("drain")
 					}
@@ -123,7 +123,7 @@ func (d *Daemon) controllerHTTP(next http.Handler) http.Handler {
 				d.finishDrainAfterRunner(context.WithoutCancel(r.Context()), holds.instance)
 				writeLoginFailure(w, holds.failure())
 			case err != nil:
-				writeLoginFailure(w, &apierr.Error{Code: hosterr.Internal, Message: err.Error()})
+				writeLocalRunnerFailure(w, err)
 			default:
 				writeControllerHTTP(w, wingwire.DrainAck{HoldersRemaining: remaining})
 			}

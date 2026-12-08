@@ -295,17 +295,19 @@ func TestLocalRunnerConcurrentActivationKeepsOneActiveInstance(t *testing.T) {
 }
 
 func TestLocalRunnerStoppedIdentityRetiresWithItsEndedCredential(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("SPARKWING_HOME", t.TempDir())
 	s := localRunnerStore(t)
 	instance := registerLocalRunner(t, s, "instance")
-	if err := s.AsOperator().StopLocalRunner(t.Context(), localRunnerSubject, instance.ID); err != nil {
-		t.Fatal(err)
-	}
 	ref := capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: instance.CapabilityPrefix}
 	principal, err := s.AsOperator().ResolveAuthority(t.Context(), ref)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := (&Tenant{s: s, team: DefaultTeam}).RevokeAuthority(t.Context(), runstate.Actor{Authority: *principal.Capability.Parent}, ref); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AsOperator().StopLocalRunner(t.Context(), localRunnerSubject, instance.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.inTx(t.Context(), func(tx *storeTx) error {

@@ -224,6 +224,8 @@ type SweepOptions struct {
 	Run string
 	// DryRun reports what would be reaped without killing or removing.
 	DryRun bool
+	// StoppedOwner selects process handles whose owner the caller has already proved exited.
+	StoppedOwner func(pid int, birth string) bool
 }
 
 // Sweep ends every session whose owner is gone and removes its record.
@@ -236,6 +238,9 @@ func (l *Ledger) Sweep(ctx context.Context, opts SweepOptions) ([]Outcome, error
 	var out []Outcome
 	for _, rec := range records {
 		if opts.Run != "" && rec.Run != opts.Run {
+			continue
+		}
+		if opts.StoppedOwner != nil && (rec.Handle.Kind == "command" || !opts.StoppedOwner(rec.OwnerPID, rec.OwnerBirth)) {
 			continue
 		}
 		if err := ctx.Err(); err != nil {
@@ -252,7 +257,11 @@ func (l *Ledger) Sweep(ctx context.Context, opts SweepOptions) ([]Outcome, error
 				o.Description = "registered cleanup"
 			}
 		}
-		alive, err := l.probe.OwnerAlive(rec)
+		var alive bool
+		var err error
+		if opts.StoppedOwner == nil {
+			alive, err = l.probe.OwnerAlive(rec)
+		}
 		switch {
 		case err != nil:
 			o.Verdict, o.Err = verdictFailed, err

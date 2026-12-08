@@ -89,6 +89,16 @@ func (o *Operator) changeLocalRunner(ctx context.Context, subject, id, state str
 			return err
 		}
 		instance, err := authorizedLocalRunnerTx(ctx, tx, subject, id)
+		if state == "stopped" && unavailableRunner(err) {
+			result, updateErr := tx.execContext(ctx, `UPDATE local_runner_instances SET state='stopped'
+				WHERE id=? AND machine IN (`+subjectRootCapabilitiesSQL+`)`, id, DefaultTeam, capability.SubjectLocal, subject)
+			if updateErr != nil {
+				return updateErr
+			}
+			if count, countErr := result.RowsAffected(); count != 0 || countErr != nil {
+				return countErr
+			}
+		}
 		if err != nil {
 			return err
 		}

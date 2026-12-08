@@ -1,14 +1,12 @@
 package wingd
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -18,7 +16,9 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/crontimer"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
+	"github.com/sparkwing-dev/sparkwing/internal/paths"
 	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
+	"github.com/sparkwing-dev/sparkwing/internal/sessionledger"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/testsupport/testhome"
 )
 
@@ -31,44 +31,31 @@ func TestForcedControllerStopEndsTheRunnerSession(t *testing.T) {
 
 			job := startAdmissionOrphan(t)
 			registerAdmissionOrphan(t, d, job)
-			job.stop()
-
-			read, write, err := os.Pipe()
+			step := startAdmissionOrphan(t)
+			cliStep := startAdmissionOrphan(t)
+			birth, err := admissionProcessBirth(job.holder)
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer read.Close()
-			defer write.Close()
-			runner := exec.Command("/bin/sh", "-c", "cat <&3 & echo $!; wait")
-			runner.ExtraFiles = []*os.File{read}
-			if err := configureDetachedLocalRunner(runner); err != nil {
-				t.Fatal(err)
-			}
-			stdout, err := runner.StdoutPipe()
+			cliBirth, err := admissionProcessBirth(os.Getpid())
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := runner.Start(); err != nil {
-				t.Fatal(err)
-			}
-			birth, err := admissionProcessBirth(runner.Process.Pid)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() {
-				_ = killAdmissionExecution(runner.Process.Pid, birth)
-				_ = runner.Wait()
-			}()
-			var child int
-			if _, err := fmt.Fscan(bufio.NewReader(stdout), &child); err != nil {
-				t.Fatal(err)
-			}
-			childBirth, err := admissionProcessBirth(child)
-			if err != nil {
-				t.Fatal(err)
+			ledger := sessionledger.Open(paths.PathsAt(d.layout.home).SessionLedgerDir())
+			for _, rec := range []sessionledger.Record{
+				{Run: "runner-run", Node: "job", OwnerPID: job.holder, OwnerBirth: birth,
+					Handle: sessionledger.Handle{Kind: "session", LeaderPID: step.root, SessionID: step.root, LeaderBirth: step.birth}},
+				{Run: "cli-run", Node: "job", OwnerPID: os.Getpid(), OwnerBirth: cliBirth,
+					Handle: sessionledger.Handle{Kind: "session", LeaderPID: cliStep.root, SessionID: cliStep.root, LeaderBirth: cliStep.birth}},
+			} {
+				release, err := ledger.Record(rec)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(release)
 			}
 			registry := &runnerHTTPFixture{instance: localhostwire.LocalRunnerInstance{
-				ID: "fixture", PID: runner.Process.Pid, ProcessBirth: birth, State: "active",
+				ID: "fixture", PID: job.holder, ProcessBirth: birth, State: "active",
 			}}
 			d.cfg.Runs = registry
 			t.Cleanup(func() { d.shutdownWithReason("fixture cleanup") })
@@ -85,7 +72,7 @@ func TestForcedControllerStopEndsTheRunnerSession(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, controllerHTTPRequest(t, http.MethodPost, "drain-force", "", false))
-			if w.Code != http.StatusUnauthorized || !processStillMatches(t, runner.Process.Pid, birth) {
+			if w.Code != http.StatusUnauthorized || !processStillMatches(t, job.holder, birth) {
 				t.Fatalf("unverified stop = %d %s", w.Code, w.Body)
 			}
 			w = httptest.NewRecorder()
@@ -93,11 +80,16 @@ func TestForcedControllerStopEndsTheRunnerSession(t *testing.T) {
 			if w.Code != http.StatusOK {
 				t.Fatalf("forced stop = %d %s", w.Code, w.Body)
 			}
-			if processStillMatches(t, runner.Process.Pid, birth) || processStillMatches(t, child, childBirth) {
+			if processStillMatches(t, job.holder, birth) {
 				t.Fatal("forced stop acknowledged a live runner session")
 			}
-			if err := admissionProcessRunning(job.child); !errors.Is(err, procgroup.ErrProcessAbsent) {
-				t.Fatalf("force left an orphaned job process: %v", err)
+			for _, pid := range []int{job.root, job.child, step.root, step.child} {
+				if err := admissionProcessRunning(pid); !errors.Is(err, procgroup.ErrProcessAbsent) {
+					t.Errorf("force kept owned process %d alive: %v", pid, err)
+				}
+			}
+			if !processStillMatches(t, cliStep.root, cliStep.birth) {
+				t.Error("force ended a session with a live CLI owner")
 			}
 			select {
 			case <-d.quit:
@@ -255,5 +247,47 @@ func TestForcedControllerStopBootsOutTheUserLaunchdAgent(t *testing.T) {
 	unit := LocalRunnerServiceName(d.layout.home, "starting")
 	if want := []string{"kill gui/42/" + unit, "kill user/42/" + unit, "bootout user/42/" + unit}; w.Code != http.StatusOK || !slices.Equal(calls, want) {
 		t.Fatalf("force stop = %d %s, commands = %v", w.Code, w.Body, calls)
+	}
+}
+
+func TestForcedControllerStopRetiresAReusedPIDWithoutSignalingItsSession(t *testing.T) {
+	testhome.Set(t, testhome.TempDir(t))
+	d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
+	t.Setenv("SPARKWING_HOME", d.layout.home)
+	unrelated := startAdmissionOrphan(t)
+	registry := &runnerHTTPFixture{instance: localhostwire.LocalRunnerInstance{
+		ID: "stale", PID: unrelated.root, ProcessBirth: "old identity", State: "draining",
+	}}
+	d.cfg.Runs = registry
+	w := httptest.NewRecorder()
+	d.controllerHTTP(http.NotFoundHandler()).ServeHTTP(w, controllerHTTPRequest(t, http.MethodPost, "drain-force", "", true))
+	if w.Code != http.StatusOK {
+		t.Errorf("force stop with a reused PID = %d %s", w.Code, w.Body)
+	}
+	if !processStillMatches(t, unrelated.root, unrelated.birth) || admissionProcessRunning(unrelated.child) != nil {
+		t.Error("force signaled the unrelated session")
+	}
+	state, err := registry.ReadLocalRunner(t.Context(), "", "stale")
+	if err != nil || state.State != "stopped" {
+		t.Fatalf("stale row was not retired: %+v %v", state, err)
+	}
+}
+
+func TestForcedControllerStopPreservesTheUserManagerFailure(t *testing.T) {
+	testhome.Set(t, testhome.TempDir(t))
+	d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
+	t.Setenv("SPARKWING_HOME", d.layout.home)
+	d.cfg.Runs = &runnerHTTPFixture{}
+	d.runnerHost = crontimer.Host{
+		GOOS: "linux", SparkwingHome: d.layout.home,
+		Stat: func(string) (os.FileInfo, error) { return os.Stat(d.layout.home) },
+		Exec: func(context.Context, string, ...string) (string, error) {
+			return "Failed to connect to bus", errors.New("manager unavailable")
+		},
+	}
+	w := httptest.NewRecorder()
+	d.controllerHTTP(http.NotFoundHandler()).ServeHTTP(w, controllerHTTPRequest(t, http.MethodPost, "drain-force", "", true))
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "systemctl --user status") {
+		t.Fatalf("force lost the manager error: %d %s", w.Code, w.Body)
 	}
 }
