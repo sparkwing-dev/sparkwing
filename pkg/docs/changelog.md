@@ -20,6 +20,15 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.88.2] - 2026-12-08
+
+### Fixed
+
+- **runner:** Jobs in one run share retries while waiting for plan concurrency
+
+
+- **controller:** Renewing a run owner's job leases looks up each job's capability by its prefix
+
 ## [v0.88.1] - 2026-12-07
 
 ### Changed
