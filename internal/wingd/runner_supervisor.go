@@ -34,7 +34,10 @@ func LocalRunnerServiceName(home, id string) string {
 // RemoveLocalRunnerStartupEnvironment removes private launcher inputs after the
 // service manager has loaded them. Retired identities are never restarted.
 func RemoveLocalRunnerStartupEnvironment(home, id string) error {
-	dir := filepath.Join(home, "runners", LocalRunnerServiceName(home, id))
+	return removeLocalRunnerStartupFiles(filepath.Join(home, "runners", LocalRunnerServiceName(home, id)))
+}
+
+func removeLocalRunnerStartupFiles(dir string) error {
 	var result error
 	for _, name := range []string{"runner.env", "runner.plist"} {
 		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -177,13 +180,19 @@ func userManagerUnreachable(what string, err error) error {
 	return failure
 }
 
-// WaitLocalRunnerShutdown verifies that supervised Linux runners have exited after
-// the controller has joined its supervisor, including processes not yet registered.
-func WaitLocalRunnerShutdown(ctx context.Context, host crontimer.Host) error {
-	return waitLocalRunnerUnits(ctx, host, false)
+func runnerManagerMissing(err error) bool {
+	var manager *runnerManagerError
+	if !errors.As(err, &manager) {
+		return false
+	}
+	output := strings.ToLower(manager.output)
+	return strings.Contains(output, "could not find") || strings.Contains(output, "no such process") ||
+		strings.Contains(output, "not loaded") || strings.Contains(output, "not active")
 }
 
-func waitLocalRunnerUnits(ctx context.Context, host crontimer.Host, force bool) error {
+// WaitLocalRunnerShutdown verifies that supervised Linux runners have exited after
+// the controller has joined its supervisor, including processes not yet registered.
+func WaitLocalRunnerShutdown(ctx context.Context, host crontimer.Host, force bool) error {
 	if host.GOOS != "linux" {
 		return nil
 	}
@@ -195,12 +204,15 @@ func waitLocalRunnerUnits(ctx context.Context, host crontimer.Host, force bool) 
 	name := LocalRunnerServiceName(host.SparkwingHome, "")
 	prefix := name[:strings.LastIndex(name, "-")+1]
 	var pending []string
-	var killErr error
+	retry := "sparkwing daemon stop"
+	if force {
+		retry += " --force"
+	}
 	for {
 		output, err := runnerManagerOutput(ctx, host, "systemctl", "--user", "list-units", "--all", "--type=service", "--output=json", "--no-pager", prefix+"*.service")
 		if err != nil {
 			return userManagerUnreachable("could not confirm the local runner stopped",
-				fmt.Errorf("local runner shutdown is incomplete; could not verify supervised units %s; retry sparkwing daemon stop: %w", strings.Join(pending, ", "), err))
+				fmt.Errorf("local runner shutdown is incomplete; could not verify supervised units %s; retry %s: %w", strings.Join(pending, ", "), retry, err))
 		}
 		var units []struct {
 			Unit string `json:"unit"`
@@ -222,12 +234,22 @@ func waitLocalRunnerUnits(ctx context.Context, host crontimer.Host, force bool) 
 			return nil
 		}
 		if force {
-			killErr = runnerManagerCommand(ctx, host, "systemctl", slices.Concat([]string{"--user", "kill", "--signal=SIGKILL"}, pending)...)
-			force = false
+			for _, unit := range pending {
+				dir := strings.TrimSuffix(unit, ".service")
+				if _, err := hex.DecodeString(strings.TrimPrefix(dir, prefix)); err != nil || len(dir) != len(name) {
+					return errors.New("local runner shutdown is incomplete; invalid supervised unit identity")
+				}
+				if err := runnerManagerCommand(ctx, host, "systemctl", "--user", "kill", "--signal=SIGKILL", unit); err != nil && !runnerManagerMissing(err) {
+					return err
+				}
+				if err := removeLocalRunnerStartupFiles(filepath.Join(host.SparkwingHome, "runners", dir)); err != nil {
+					return err
+				}
+			}
 		}
 		select {
 		case <-ctx.Done():
-			return errors.Join(killErr, fmt.Errorf("local runner shutdown is incomplete; supervised units still present: %s; let held work finish, then retry sparkwing daemon stop: %w", strings.Join(pending, ", "), ctx.Err()))
+			return fmt.Errorf("local runner shutdown is incomplete; supervised units still present: %s; retry %s: %w", strings.Join(pending, ", "), retry, ctx.Err())
 		case <-time.After(50 * time.Millisecond):
 		}
 	}

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
@@ -55,11 +54,14 @@ func (d *Daemon) forceLocalRunnerShutdown(ctx context.Context, subject string) (
 		return remaining, err
 	}
 	instances = append(instances, d.launchedRunners...)
-	if err := waitLocalRunnerUnits(ctx, d.runnerHost, true); err != nil {
+	if err := WaitLocalRunnerShutdown(ctx, d.runnerHost, true); err != nil {
 		return remaining, err
 	}
 	for _, instance := range instances {
 		if err := d.killLocalRunner(ctx, instance); err != nil {
+			return remaining, err
+		}
+		if err := RemoveLocalRunnerStartupEnvironment(d.layout.home, instance.ID); err != nil {
 			return remaining, err
 		}
 	}
@@ -80,13 +82,15 @@ func (d *Daemon) killLocalRunner(ctx context.Context, instance localhostwire.Loc
 		for _, domain := range []string{"gui", "user"} {
 			target := fmt.Sprintf("%s/%d/%s", domain, host.UID, name)
 			if err := runnerManagerCommand(ctx, host, "launchctl", "kill", "SIGKILL", target); err != nil {
-				var manager *runnerManagerError
-				if !errors.As(err, &manager) || !strings.Contains(manager.output, "Could not find") {
-					return err
+				if runnerManagerMissing(err) {
+					continue
 				}
-			} else if instance.PID == 0 {
-				return runnerManagerCommand(ctx, host, "launchctl", "bootout", target)
+				return err
 			}
+			if err := runnerManagerCommand(ctx, host, "launchctl", "bootout", target); err != nil && !runnerManagerMissing(err) {
+				return err
+			}
+			break
 		}
 	case "windows":
 		process, err := os.FindProcess(instance.PID)

@@ -163,7 +163,7 @@ func executeDaemonLifecycle(ctx context.Context, inv clisurface.Invocation, serv
 			return result, err
 		}
 	}
-	if !status.Running {
+	if !status.Running && !(action == "stop" && inv.Bool("force") && status.Stopping) {
 		return result, nil
 	}
 	stopped, err := stopLocalController(ctx, services.lifecycle)

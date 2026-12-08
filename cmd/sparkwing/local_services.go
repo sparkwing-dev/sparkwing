@@ -283,10 +283,13 @@ func composeLocalServices(ctx context.Context, config wingd.LocalRuntimeConfig, 
 		if force && err == nil || err != nil && !errors.Is(err, wingdclient.ErrNoDaemon) {
 			return err
 		}
+		if force {
+			return waitLocalRunnerShutdown(ctx, host, true)
+		}
 		// safety: the joined controller cannot launch another runner after this inventory.
 		wait, cancel := context.WithDeadline(ctx, deadline)
 		defer cancel()
-		return waitLocalRunnerShutdown(wait, host)
+		return waitLocalRunnerShutdown(wait, host, false)
 	}
 	return result, nil
 }

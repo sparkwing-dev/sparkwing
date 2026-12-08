@@ -18,8 +18,8 @@ func fixtureUseUnmanagedUserManager() {
 		}
 		return nil
 	}
-	waitLocalRunnerShutdown = func(ctx context.Context, host crontimer.Host) error {
-		return wingd.WaitLocalRunnerShutdown(ctx, fixtureUnmanagedRunnerHost(host))
+	waitLocalRunnerShutdown = func(ctx context.Context, host crontimer.Host, force bool) error {
+		return wingd.WaitLocalRunnerShutdown(ctx, fixtureUnmanagedRunnerHost(host), force)
 	}
 }
 

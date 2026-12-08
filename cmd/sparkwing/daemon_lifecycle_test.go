@@ -433,3 +433,31 @@ func TestDaemonStopPassesForceToRunnerShutdown(t *testing.T) {
 		})
 	}
 }
+
+func TestDaemonStopForceReportsTheFinalStateAfterGracefulTimeout(t *testing.T) {
+	for _, format := range []string{"pretty", "plain", "json"} {
+		t.Run(format, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("SPARKWING_HOME", t.TempDir())
+			fake := &daemonLifecycleFake{status: wingd.LocalStatus{Stopping: true, PID: 4242, Version: "test"}}
+			var out bytes.Buffer
+			err := runDaemonLifecycleCommandArgs(t.Context(), []string{"stop", "--force", "-o", format}, &out, func(context.Context) (dashboardServices, error) {
+				return dashboardServices{lifecycle: fake, retireRunner: func(_ context.Context, _ bool) error {
+					fake.status = wingd.LocalStatus{}
+					return nil
+				}}, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if format == "json" {
+				var result daemonLifecycleResult
+				if err := json.Unmarshal(out.Bytes(), &result); err != nil || result.State != "stopped" || !result.Stopped || result.PID != 0 {
+					t.Fatalf("force stop output = %s (%v)", &out, err)
+				}
+			} else if !strings.Contains(out.String(), "stopped") || strings.Contains(out.String(), "4242") {
+				t.Fatalf("force stop output = %s", &out)
+			}
+		})
+	}
+}

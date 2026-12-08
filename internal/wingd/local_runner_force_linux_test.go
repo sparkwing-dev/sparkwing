@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -123,7 +124,15 @@ func TestForcedControllerStopTerminatesTheHomeUnitBeforeAcknowledging(t *testing
 		d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
 		d.cfg.Runs = &runnerHTTPFixture{}
 		unit := LocalRunnerServiceName(d.layout.home, "pending") + ".service"
-		var killed bool
+		var kills int
+		dir := filepath.Join(d.layout.home, "runners", strings.TrimSuffix(unit, ".service"))
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		env := filepath.Join(dir, "runner.env")
+		if err := os.WriteFile(env, []byte("HOME=/fixture"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		d.runnerHost = crontimer.Host{
 			GOOS: "linux", SparkwingHome: d.layout.home,
 			Stat: func(string) (os.FileInfo, error) { return os.Stat(d.layout.home) },
@@ -132,22 +141,31 @@ func TestForcedControllerStopTerminatesTheHomeUnitBeforeAcknowledging(t *testing
 					t.Fatalf("unexpected manager %q", name)
 				}
 				if slices.Equal(args, []string{"--user", "kill", "--signal=SIGKILL", unit}) {
-					killed = true
+					kills++
+					if kills == 1 {
+						return "Unit is not active", errors.New("no process yet")
+					}
 					return "", nil
 				}
 				if len(args) < 2 || args[1] != "list-units" {
 					t.Fatalf("unexpected systemctl request %v", args)
 				}
-				if killed {
+				if kills == 2 {
 					return "[]", nil
 				}
 				return fmt.Sprintf(`[{"unit":%q}]`, unit), nil
 			},
 		}
 		w := httptest.NewRecorder()
-		d.controllerHTTP(http.NotFoundHandler()).ServeHTTP(w, controllerHTTPRequest(t, http.MethodPost, "drain-force", "", true))
-		if w.Code != http.StatusOK || !killed {
-			t.Fatalf("force stop = %d %s, unit killed = %t", w.Code, w.Body, killed)
+		request := controllerHTTPRequest(t, http.MethodPost, "drain-force", "", true)
+		ctx, cancel := context.WithTimeout(request.Context(), 250*time.Millisecond)
+		defer cancel()
+		d.controllerHTTP(http.NotFoundHandler()).ServeHTTP(w, request.WithContext(ctx))
+		if w.Code != http.StatusOK || kills != 2 {
+			t.Fatalf("force stop = %d %s, kill attempts = %d", w.Code, w.Body, kills)
+		}
+		if _, err := os.Stat(env); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("startup environment survived force: %v", err)
 		}
 	})
 }
@@ -208,5 +226,34 @@ func TestCancelledForceLeavesTheControllerAvailableForAnotherStop(t *testing.T) 
 				t.Fatal("retry acknowledged stop without shutting down")
 			}
 		})
+	}
+}
+
+func TestForcedControllerStopBootsOutTheUserLaunchdAgent(t *testing.T) {
+	testhome.Set(t, testhome.TempDir(t))
+	d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
+	t.Setenv("SPARKWING_HOME", d.layout.home)
+	d.cfg.Runs = &runnerHTTPFixture{}
+	d.launchedRunners = []localhostwire.LocalRunnerInstance{{ID: "starting"}}
+	var calls []string
+	d.runnerHost = crontimer.Host{
+		GOOS: "darwin", SparkwingHome: d.layout.home, UID: 42,
+		Exec: func(_ context.Context, name string, args ...string) (string, error) {
+			if name != "launchctl" {
+				t.Fatalf("unexpected manager %s", name)
+			}
+			target := args[len(args)-1]
+			calls = append(calls, args[0]+" "+target)
+			if strings.HasPrefix(target, "gui/") {
+				return "Could NOT FIND DOMAIN", errors.New("headless session")
+			}
+			return "", nil
+		},
+	}
+	w := httptest.NewRecorder()
+	d.controllerHTTP(http.NotFoundHandler()).ServeHTTP(w, controllerHTTPRequest(t, http.MethodPost, "drain-force", "", true))
+	unit := LocalRunnerServiceName(d.layout.home, "starting")
+	if want := []string{"kill gui/42/" + unit, "kill user/42/" + unit, "bootout user/42/" + unit}; w.Code != http.StatusOK || !slices.Equal(calls, want) {
+		t.Fatalf("force stop = %d %s, commands = %v", w.Code, w.Body, calls)
 	}
 }
