@@ -27,7 +27,8 @@ func (d *Daemon) controllerHTTP(next http.Handler) http.Handler {
 			writeLoginFailure(w, &apierr.Error{Code: hosterr.Unauthenticated, Message: "controller lifecycle requires a verified local socket peer"})
 			return
 		}
-		if _, err := LocalSubject(peer, owner); err != nil {
+		subject, err := LocalSubject(peer, owner)
+		if err != nil {
 			writeLoginFailure(w, &apierr.Error{Code: hosterr.Unauthenticated, Message: err.Error()})
 			return
 		}
@@ -72,11 +73,17 @@ func (d *Daemon) controllerHTTP(next http.Handler) http.Handler {
 				Message: "this local controller removed POST /api/v1/local/controller/dashboard; it serves the dashboard whenever it runs",
 				Hint:    "run sparkwing dashboard open from a current CLI: sparkwing update for the installed one, sparkwing pipeline upgrade for a repository pin",
 			})
-		case "drain":
+		case "drain", "drain-force":
 			d.recordJournal("drain_begin", nil, nil)
-			remaining, err := d.beginDrain()
-			retirementFailed := false
-			if err == nil && r.URL.Query().Get("runner") == "retire" {
+			force := path == "drain-force"
+			var remaining int
+			if force {
+				remaining, err = d.forceLocalRunnerShutdown(r.Context(), subject)
+			} else {
+				remaining, err = d.beginDrain()
+			}
+			retirementFailed := force && err != nil
+			if !force && err == nil && r.URL.Query().Get("runner") == "retire" {
 				err = d.retireLocalRunner(r.Context())
 				retirementFailed = err != nil
 			}
@@ -86,14 +93,18 @@ func (d *Daemon) controllerHTTP(next http.Handler) http.Handler {
 					flush.Flush()
 				}
 				if !retirementFailed {
-					d.shutdownWithReason("drain")
+					if force {
+						d.shutdownWithReason("drain")
+					} else {
+						d.finishGracefulDrain("drain")
+					}
 				}
 			}()
 			var holds *runnerHoldsWork
 			switch {
 			case errors.As(err, &holds):
 				d.finishDrainAfterRunner(context.WithoutCancel(r.Context()), holds.instance)
-				writeLoginFailure(w, holds.failure(d.layout.home))
+				writeLoginFailure(w, holds.failure())
 			case err != nil:
 				writeLoginFailure(w, &apierr.Error{Code: hosterr.Internal, Message: err.Error()})
 			default:

@@ -89,7 +89,7 @@ func TestDaemonStopRefusesASupervisedRunnerWithoutAnActiveRegistration(t *testin
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = services.retireRunner(t.Context())
+		err = services.retireRunner(t.Context(), false)
 		if err == nil || !strings.Contains(err.Error(), "shutdown is incomplete") || !strings.Contains(err.Error(), unit) {
 			t.Fatalf("stop ignored a supervised runner with no active registration: %v", err)
 		}
@@ -116,7 +116,7 @@ func TestDaemonStopWaitsForSupervisedUnitCollection(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := services.retireRunner(t.Context()); err != nil {
+		if err := services.retireRunner(t.Context(), false); err != nil {
 			t.Fatal(err)
 		}
 		if calls != 2 {
@@ -141,7 +141,7 @@ func TestDaemonStopRefusesAnUnreadableSupervisedUnitInventory(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := services.retireRunner(t.Context()); err == nil || !strings.Contains(err.Error(), "shutdown is incomplete") {
+			if err := services.retireRunner(t.Context(), false); err == nil || !strings.Contains(err.Error(), "shutdown is incomplete") {
 				t.Fatalf("unverified shutdown succeeded: %v", err)
 			}
 		})
@@ -171,7 +171,7 @@ func TestDaemonStopChecksOnlySystemdHosts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := services.retireRunner(t.Context()); err != nil {
+			if err := services.retireRunner(t.Context(), false); err != nil {
 				t.Fatal(err)
 			}
 			if want := map[bool]int{false: 0, true: 1}[present]; calls != want {

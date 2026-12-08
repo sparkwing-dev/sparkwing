@@ -255,7 +255,7 @@ func TestDaemonStopRetiresTheRunnerAndRestartKeepsIt(t *testing.T) {
 		{[]string{"stop"}, []string{"status", "retire"}, true},
 	} {
 		fake := &daemonLifecycleFake{status: wingd.LocalStatus{Running: !test.stopped, Version: "v2"}}
-		services := dashboardServices{lifecycle: fake, options: wingd.LocalStartOptions{Home: "/private/home", Executable: "/bin/sparkwing", Version: "v2"}, retireRunner: func(context.Context) error {
+		services := dashboardServices{lifecycle: fake, options: wingd.LocalStartOptions{Home: "/private/home", Executable: "/bin/sparkwing", Version: "v2"}, retireRunner: func(context.Context, bool) error {
 			fake.calls = append(fake.calls, "retire")
 			return nil
 		}}
@@ -267,7 +267,7 @@ func TestDaemonStopRetiresTheRunnerAndRestartKeepsIt(t *testing.T) {
 	}
 	failure := errors.New("runner drain refused")
 	fake := &daemonLifecycleFake{status: wingd.LocalStatus{Running: true, Version: "v2"}}
-	services := dashboardServices{lifecycle: fake, retireRunner: func(context.Context) error { return failure }}
+	services := dashboardServices{lifecycle: fake, retireRunner: func(context.Context, bool) error { return failure }}
 	var out bytes.Buffer
 	err := runDaemonLifecycleCommandArgs(t.Context(), []string{"stop", "-o", "json"}, &out, func(context.Context) (dashboardServices, error) { return services, nil })
 	if !errors.Is(err, failure) || out.Len() != 0 || !reflect.DeepEqual(fake.calls, []string{"status"}) {
@@ -362,7 +362,7 @@ func TestDaemonRestartReloadsSameVersionOnDemandController(t *testing.T) {
 	options := wingd.LocalStartOptions{Home: t.TempDir(), Executable: "/bin/sparkwing", Version: "v2"}
 	var out bytes.Buffer
 	err := runDaemonLifecycleCommandArgs(t.Context(), []string{"restart", "-o", "json"}, &out, func(context.Context) (dashboardServices, error) {
-		return dashboardServices{lifecycle: fake, options: options, retireRunner: func(context.Context) error {
+		return dashboardServices{lifecycle: fake, options: options, retireRunner: func(context.Context, bool) error {
 			t.Fatal("restart retired held runner jobs")
 			return nil
 		}}, nil
@@ -401,5 +401,35 @@ func TestDaemonRestartLeavesOwnerRunningWhenExecutableIsUnapproved(t *testing.T)
 	if err == nil || !strings.Contains(err.Error(), "prepare controller executable before draining") ||
 		!lifecycle.status.Running || !reflect.DeepEqual(lifecycle.calls, []string{"status"}) || out.Len() != 0 {
 		t.Fatalf("restart with unapproved executable: running=%t calls=%v err=%v output=%s", lifecycle.status.Running, lifecycle.calls, err, &out)
+	}
+}
+
+func TestDaemonStopPassesForceToRunnerShutdown(t *testing.T) {
+	for _, force := range []bool{false, true} {
+		t.Run(fmt.Sprint(force), func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("SPARKWING_HOME", t.TempDir())
+			args := []string{"stop", "-o", "json"}
+			if force {
+				args = append(args, "--force")
+			}
+			var out bytes.Buffer
+			var called bool
+			err := runDaemonLifecycleCommandArgs(t.Context(), args, &out, func(context.Context) (dashboardServices, error) {
+				return dashboardServices{
+					lifecycle: &daemonLifecycleFake{},
+					retireRunner: func(_ context.Context, got bool) error {
+						called = true
+						if got != force {
+							t.Fatalf("force = %t, want %t", got, force)
+						}
+						return nil
+					},
+				}, nil
+			})
+			if err != nil || !called {
+				t.Fatalf("stop = %v, called = %t", err, called)
+			}
+		})
 	}
 }

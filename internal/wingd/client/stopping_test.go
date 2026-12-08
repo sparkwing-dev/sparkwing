@@ -85,3 +85,27 @@ func TestEnsureDaemonDropsStoppingOnceTheControllerIsGone(t *testing.T) {
 		t.Fatalf("connect after the controller exited = %v", err)
 	}
 }
+
+func TestForcedStopRefusesAnOlderControllerWithoutDraining(t *testing.T) {
+	home := shortHome(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("SPARKWING_HOME", home)
+	requested := make(chan string, 4)
+	serveHTTPFixture(t, home, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requested <- r.URL.RequestURI()
+		http.NotFound(w, r)
+	}))
+	err := Stop(t.Context(), Options{Home: home, ForceRunner: true})
+	var failure *apierr.Error
+	if !errors.As(err, &failure) || !strings.Contains(failure.Message, "predates daemon stop --force") || !strings.Contains(failure.Hint, "daemon restart --force") {
+		t.Fatalf("forced stop against an old controller = %v", err)
+	}
+	if path := <-requested; path != controllerPath+"drain-force" {
+		t.Fatalf("force sent %q to an older controller", path)
+	}
+	select {
+	case path := <-requested:
+		t.Fatalf("force retried against the older controller at %q", path)
+	default:
+	}
+}

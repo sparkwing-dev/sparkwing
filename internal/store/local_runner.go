@@ -167,6 +167,30 @@ func (o *Operator) ActiveLocalRunner(ctx context.Context, subject string) (_ Loc
 	return instance, err
 }
 
+// LocalRunnerProcesses lists the peer's registered processes, including draining predecessors.
+func (o *Operator) LocalRunnerProcesses(ctx context.Context, subject string) (_ []LocalRunnerInstance, err error) {
+	tx, err := o.s.beginSnapshotReadTx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer rollbackUnlessDone(tx, &err)
+	rows, err := tx.queryContext(ctx, `SELECT id,pid,process_birth FROM local_runner_instances
+		WHERE state != 'stopped' AND machine IN (`+subjectRootCapabilitiesSQL+`)`, DefaultTeam, capability.SubjectLocal, subject)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var instances []LocalRunnerInstance
+	for rows.Next() {
+		var instance LocalRunnerInstance
+		if err := rows.Scan(&instance.ID, &instance.PID, &instance.ProcessBirth); err != nil {
+			return nil, err
+		}
+		instances = append(instances, instance)
+	}
+	return instances, rows.Err()
+}
+
 func authorizedLocalRunnerTx(ctx context.Context, tx *storeTx, subject, id string) (LocalRunnerInstance, error) {
 	instance, err := readLocalRunnerTx(ctx, tx, id)
 	if err != nil {

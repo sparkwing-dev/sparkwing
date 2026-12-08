@@ -208,6 +208,7 @@ var commandFlagDescriptions = map[string]string{
 	"sparkwing login --machine":                                "Name the approval page shows for this machine; defaults to the host name.",
 	"sparkwing login --team":                                   "Team this machine may join. Defaults to the saved profile token's team. An approver from another team is refused.",
 	"sparkwing login --scope":                                  "Grants to ask for; defaults to every run and log grant your role holds.",
+	"sparkwing daemon stop --force":                            "Abandon held work and stop the local runner immediately.",
 	"sparkwing login --force":                                  "Point an existing profile at a different controller.",
 	"sparkwing profiles add --profile":                         "Name for this saved connection; defaults to the controller host.",
 	"sparkwing pipeline plan --dry-run":                        "Preview dry-run bodies as would_dry_run, safe steps as would_run, and steps without either as would_skip. SkipIf remains evaluated at run time.",

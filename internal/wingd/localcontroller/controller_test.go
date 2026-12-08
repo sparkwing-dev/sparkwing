@@ -56,7 +56,7 @@ func serviceFixture(b Binding) Services {
 	return Services{
 		State:  &stateFixture{},
 		HTTP:   localhostwire.LocalHTTP{API: http.NotFoundHandler(), Dashboard: http.NotFoundHandler()},
-		Runner: func(ctx context.Context, _ func(error)) error { <-ctx.Done(); return ctx.Err() },
+		Runner: func(ctx context.Context, _ wingd.LocalReports) error { <-ctx.Done(); return ctx.Err() },
 	}
 }
 
@@ -358,7 +358,7 @@ func TestCompositionJoinsQueueAndActivityBeforeStoreClose(t *testing.T) {
 		var closeCount atomic.Int32
 		c := openFixture(t, func(_ context.Context, b Binding) (Services, error) {
 			services := serviceFixture(b)
-			services.Runner = func(ctx context.Context, _ func(error)) error {
+			services.Runner = func(ctx context.Context, _ wingd.LocalReports) error {
 				close(started)
 				<-ctx.Done()
 				<-release

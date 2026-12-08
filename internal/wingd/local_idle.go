@@ -106,7 +106,7 @@ func (d *Daemon) watchPrivateIdle(ctx context.Context) {
 			d.resumePrivateIdle()
 			continue
 		}
-		d.shutdownWithReason("private home idle")
+		d.finishGracefulDrain("private home idle")
 		return
 	}
 }
@@ -183,7 +183,7 @@ func (d *Daemon) resumePrivateIdle() bool {
 	defer d.mu.Unlock()
 	d.idleMu.Lock()
 	defer d.idleMu.Unlock()
-	if !d.idleRetiring || d.shuttingDown {
+	if !d.idleRetiring || d.forceStopping || d.shuttingDown {
 		return false
 	}
 	// safety: resumed service may replace the runner before the next retirement attempt.

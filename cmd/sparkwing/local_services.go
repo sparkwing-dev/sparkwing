@@ -230,8 +230,8 @@ func bindLocalController(ctx context.Context, b localcontroller.Binding) (_ loca
 		Complete:      server.ReconcileRunEffects,
 		Deliver:       server.DeliverRunEvents,
 		SealPlaintext: server.RunStartupSealing,
-		Runner: func(ctx context.Context, report func(error)) error {
-			return superviseLocalRunnerProcess(ctx, timerHost, report)
+		Runner: func(ctx context.Context, reports wingd.LocalReports) error {
+			return superviseLocalRunnerProcess(ctx, timerHost, reports)
 		},
 	}, nil
 }
@@ -249,6 +249,7 @@ func composeLocalServices(ctx context.Context, config wingd.LocalRuntimeConfig, 
 		return result, &apierr.Error{Code: apierr.BadRequest, Message: "local runtime and managed units must use the same home"}
 	}
 	config.Admission.Home = home
+	config.RunnerHost = host
 	result.units, err = wingd.NewManagedUnitManager(host)
 	if err != nil {
 		return dashboardServices{}, err
@@ -276,10 +277,10 @@ func composeLocalServices(ctx context.Context, config wingd.LocalRuntimeConfig, 
 	result.mintLogin = func(ctx context.Context, host string) (wingd.DashboardLogin, error) {
 		return wingdclient.MintDashboardLogin(ctx, home, host)
 	}
-	result.retireRunner = func(ctx context.Context) error {
+	result.retireRunner = func(ctx context.Context, force bool) error {
 		deadline := time.Now().Add(wingd.LocalRunnerRetireWait)
-		err := wingdclient.Stop(ctx, wingdclient.Options{Home: home, RetireRunner: true})
-		if err != nil && !errors.Is(err, wingdclient.ErrNoDaemon) {
+		err := wingdclient.Stop(ctx, wingdclient.Options{Home: home, RetireRunner: true, ForceRunner: force})
+		if force && err == nil || err != nil && !errors.Is(err, wingdclient.ErrNoDaemon) {
 			return err
 		}
 		// safety: the joined controller cannot launch another runner after this inventory.

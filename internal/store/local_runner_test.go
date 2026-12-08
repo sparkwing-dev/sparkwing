@@ -405,3 +405,29 @@ func TestActiveLocalRunnerReplacesInstanceWithRevokedCredential(t *testing.T) {
 		t.Fatalf("revoked runner row was not retired: %s %v", state, err)
 	}
 }
+
+func TestLocalRunnerProcessesIncludesThePeersDrainingPredecessor(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("SPARKWING_HOME", t.TempDir())
+	s := localRunnerStore(t)
+	op := s.AsOperator()
+	for _, id := range []string{"first", "second"} {
+		runner := registerLocalRunner(t, s, id)
+		if err := op.ActivateLocalRunner(t.Context(), localRunnerSubject, runner.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	instances, err := op.LocalRunnerProcesses(t.Context(), localRunnerSubject)
+	if err != nil || len(instances) != 2 || instances[0].ID == instances[1].ID {
+		t.Fatalf("peer process inventory = %+v, %v", instances, err)
+	}
+	for _, instance := range instances {
+		if instance.PID != 123 || instance.ProcessBirth != "birth" {
+			t.Fatalf("process identity = %+v", instance)
+		}
+	}
+	foreign, err := op.LocalRunnerProcesses(t.Context(), "uid:2000")
+	if err != nil || len(foreign) != 0 {
+		t.Fatalf("foreign process inventory = %+v, %v", foreign, err)
+	}
+}
