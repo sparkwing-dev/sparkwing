@@ -2,6 +2,7 @@ package wingd
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -46,9 +47,7 @@ func startUnmanagedLocalRunner(ctx context.Context, host crontimer.Host, id stri
 	if record != nil {
 		birth, err := admissionProcessBirth(command.Process.Pid)
 		if err != nil {
-			_ = command.Process.Kill()
-			_ = command.Wait()
-			return err
+			return errors.Join(err, command.Process.Kill(), command.Wait())
 		}
 		record(localhostwire.LocalRunnerInstance{ID: id, PID: command.Process.Pid, ProcessBirth: birth})
 	}

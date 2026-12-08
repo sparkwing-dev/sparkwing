@@ -179,7 +179,7 @@ func (o *Operator) LocalRunnerProcesses(ctx context.Context, subject string) (_ 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { err = errors.Join(err, rows.Close()) }()
 	var instances []LocalRunnerInstance
 	for rows.Next() {
 		var instance LocalRunnerInstance

@@ -65,7 +65,7 @@ func (d *Daemon) forceLocalRunnerShutdown(ctx context.Context, subject string) (
 	return remaining, d.cleanupAdmissionProcesses(ctx)
 }
 
-func (d *Daemon) killLocalRunner(ctx context.Context, instance localhostwire.LocalRunnerInstance) error {
+func (d *Daemon) killLocalRunner(ctx context.Context, instance localhostwire.LocalRunnerInstance) (result error) {
 	host := d.runnerHost
 	switch host.GOOS {
 	case "darwin":
@@ -90,7 +90,7 @@ func (d *Daemon) killLocalRunner(ctx context.Context, instance localhostwire.Loc
 		if err != nil {
 			return err
 		}
-		defer process.Release()
+		defer func() { result = errors.Join(result, process.Release()) }()
 		alive, err = LocalRunnerProcessAlive(instance)
 		if err != nil || !alive {
 			return err
@@ -100,7 +100,6 @@ func (d *Daemon) killLocalRunner(ctx context.Context, instance localhostwire.Loc
 		}
 	default:
 		if instance.PID != 0 {
-			//nolint:contextcheck // safety: the guarded session kill bounds its own wait.
 			if err := killAdmissionExecution(instance.PID, instance.ProcessBirth); err != nil {
 				return err
 			}
