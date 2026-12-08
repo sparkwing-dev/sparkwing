@@ -59,7 +59,7 @@ func (h *ClaimedNodeHost) Execute(parent context.Context, input NodeInput) (err 
 	if err := context.Cause(parent); err != nil {
 		return err
 	}
-	spec, snapshot, err := h.sourceSpec(parent, input)
+	spec, snapshot, err := h.sourceSpec(parent, &input)
 	if err != nil {
 		return err
 	}
@@ -74,18 +74,18 @@ func (h *ClaimedNodeHost) Execute(parent context.Context, input NodeInput) (err 
 	if err := context.Cause(ctx); err != nil {
 		return h.setupFailure(ctx, input, err)
 	}
-	admitted := false
-	err = h.Admission.claimedNode(ctx, input, nil, func(ctx context.Context) error {
-		admitted = true
-		return h.execute(ctx, input, spec)
+	entered := false
+	err = h.Admission.executeClaim(ctx, input, nil, h.Executor, func(ctx context.Context, execute func(context.Context, NodeInput) error) error {
+		entered = true
+		return h.execute(ctx, input, spec, execute)
 	})
-	if err != nil && !admitted {
+	if err != nil && !entered {
 		return h.setupFailure(ctx, input, err)
 	}
 	return err
 }
 
-func (h *ClaimedNodeHost) execute(ctx context.Context, input NodeInput, spec source.Spec) (err error) {
+func (h *ClaimedNodeHost) execute(ctx context.Context, input NodeInput, spec source.Spec, execute func(context.Context, NodeInput) error) (err error) {
 	acquire := h.Acquire
 	if acquire == nil {
 		acquire = source.Acquire
@@ -134,11 +134,11 @@ func (h *ClaimedNodeHost) execute(ctx context.Context, input NodeInput, spec sou
 		return h.setupFailure(ctx, input, err)
 	}
 	input.Entry, input.Engine = entry, entry.Engine
-	err = h.Executor.Execute(ctx, input)
+	err = execute(ctx, input)
 	return errors.Join(err, context.Cause(ctx))
 }
 
-func (h *ClaimedNodeHost) sourceSpec(ctx context.Context, input NodeInput) (source.Spec, store.RunSnapshot, error) {
+func (h *ClaimedNodeHost) sourceSpec(ctx context.Context, input *NodeInput) (source.Spec, store.RunSnapshot, error) {
 	snapshot, err := h.Store.ReadSnapshot(ctx, input.Accepted.RunID)
 	if err != nil {
 		return source.Spec{}, store.RunSnapshot{}, err
@@ -169,6 +169,7 @@ func (h *ClaimedNodeHost) sourceSpec(ctx context.Context, input NodeInput) (sour
 	if constructed.SpecHash != input.SpecHash || !reflect.DeepEqual(constructed.Execution, input.Execution) {
 		return source.Spec{}, store.RunSnapshot{}, executorError(hosterr.SpecDrift, "job award differs from persisted execution settings")
 	}
+	input.memoBeforeAdmission = constructed.memoBeforeAdmission
 	spec, err := source.ForExecution(*snapshot.Run.Spec)
 	return spec, snapshot, err
 }

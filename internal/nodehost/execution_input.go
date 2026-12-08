@@ -52,5 +52,17 @@ func NewNodeInput(accepted AcceptedRun, row runstate.NodeRow, selected engine.Re
 		Generation: row.Generation, Attempt: row.Attempt, SpecHash: row.SpecHash, Execution: row.Execution,
 		Authority:    ClaimAuthority{Holder: row.ClaimedBy, CapabilityPrefix: row.CapabilityPrefix},
 		RouteBinding: nodewire.ProcessBinding{RunID: accepted.RunID, JobID: string(row.Ref.NodeID)},
+
+		memoBeforeAdmission: memoBeforeAdmission(spec, row.Spec),
 	}, nil
+}
+
+func memoBeforeAdmission(spec runspec.Spec, declaration json.RawMessage) bool {
+	if spec.Request.Request.Burst != nil || spec.Resolved.Settings.Options.NoMemo.Value {
+		return false
+	}
+	var job struct {
+		Memo *json.RawMessage `json:"memo"`
+	}
+	return json.Unmarshal(declaration, &job) == nil && job.Memo != nil
 }

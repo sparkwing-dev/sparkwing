@@ -670,9 +670,9 @@ func (h *OwnerHost) executeAward(ctx context.Context, run RunInput, accepted Acc
 		return h.executionError(ctx, accepted.RunID, ownerExecution{nodeID: input.NodeID, err: err}, run.Owner)
 	}
 	started := false
-	err = h.executionAdmission.claimedNode(workCtx, input, admitted, func(ctx context.Context) error {
+	err = h.executionAdmission.executeClaim(workCtx, input, admitted, h.Executor, func(ctx context.Context, execute func(context.Context, NodeInput) error) error {
 		started = true
-		return h.Executor.Execute(ctx, input)
+		return execute(ctx, input)
 	})
 	if err != nil && !started {
 		err = claimSetupFailure(workCtx, input, err, h.Masker.Mask, h.Store.TransitionNode, h.Store.ReadSnapshot)

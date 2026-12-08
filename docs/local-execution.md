@@ -908,8 +908,11 @@ logs `runner takes jobs again` once the controller answers. If the controller
 cannot be read for another reason, the runner still claims and the job's own
 admission decides.
 
-Each claimed job holds its machine lease through source preparation, execution
-and cleanup. Busy local work does not prevent jobs from becoming ready for overflow.
+Machine leases cover job execution and cleanup. For ordinary jobs with memo
+reuse enabled, source preparation and memo verification precede the machine
+lease. A verified hit finishes without a machine reservation or queue entry.
+An attempt that misses can appear running while it waits for machine capacity.
+Busy local work does not prevent jobs from becoming ready for overflow.
 The store commits plan capacity with permission to release work. Each executing
 host requests its complete job group set under its actual award before compute.
 Scheduling holds no compute while logical admission waits. The requester takes a
