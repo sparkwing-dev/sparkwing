@@ -9,6 +9,10 @@ import (
 
 type sqliteReader struct{ pool *sql.DB }
 
+func sqliteReaderDSN(path string) string {
+	return sqliteBusyDSN(path) + "&mode=ro&_pragma=query_only(on)"
+}
+
 func (s *Store) openSQLiteReader(ctx context.Context, path string) error {
 	var mode string
 	if err := s.db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil {
@@ -17,7 +21,7 @@ func (s *Store) openSQLiteReader(ctx context.Context, path string) error {
 	if mode != "wal" {
 		return nil
 	}
-	db, err := sql.Open(cachedSQLiteDriver, sqliteBusyDSN(path)+"&mode=ro&_pragma=query_only(on)")
+	db, err := sql.Open(cachedSQLiteDriver, sqliteReaderDSN(path))
 	if err != nil {
 		return fmt.Errorf("open SQLite reader: %w", err)
 	}
