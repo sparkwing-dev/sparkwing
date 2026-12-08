@@ -279,7 +279,7 @@ func CheckHostedSliceAboveLeaseCap(t *testing.T, s *Store) {
 	}
 }
 
-func CheckHostedSliceRequiresDirectProvenance(t *testing.T, s *Store, mode string) {
+func CheckHostedSliceRequiresDirectProvenance(t *testing.T, s *Store, mode string, wait time.Duration, paid int64) {
 	t.Helper()
 	s, demand, now := meteredUnitFixtureStore(t, s, true)
 	ctx := t.Context()
@@ -293,7 +293,7 @@ func CheckHostedSliceRequiresDirectProvenance(t *testing.T, s *Store, mode strin
 	if _, err := s.AsOperator().RenewUnit(ctx, actor.CapabilityPrefix, true); err != nil {
 		t.Fatal(err)
 	}
-	*now = now.Add(130 * time.Second)
+	*now = now.Add(wait)
 	var beat runstate.LeaseBeat
 	var err error
 	if mode == "tenant" {
@@ -320,5 +320,5 @@ func CheckHostedSliceRequiresDirectProvenance(t *testing.T, s *Store, mode strin
 	if err != nil || !beat.ExpiresAt.Equal(now.Add(time.Minute)) {
 		t.Fatalf("renewal = %+v, %v; want a 60-second lease", beat, err)
 	}
-	unitBillingTotal(t, s, 1900, false)
+	unitBillingTotal(t, s, paid, false)
 }

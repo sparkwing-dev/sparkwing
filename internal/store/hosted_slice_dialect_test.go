@@ -3,6 +3,7 @@ package store_test
 import (
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/internal/storetest"
@@ -81,7 +82,12 @@ func TestPostgresLateHoldReapsAtRefusal(t *testing.T) {
 func TestPostgresHostedSliceRequiresDirectProvenance(t *testing.T) {
 	t.Setenv("SPARKWING_HOSTED_SLICE_SECONDS", "180")
 	for _, mode := range []string{"tenant", "mismatch", "at award"} {
-		t.Run(mode, func(t *testing.T) { store.CheckHostedSliceRequiresDirectProvenance(t, hostedSlicePostgres(t), mode) })
+		t.Run(mode, func(t *testing.T) {
+			store.CheckHostedSliceRequiresDirectProvenance(t, hostedSlicePostgres(t), mode, 130*time.Second, 1900)
+		})
+		t.Run(mode+" with prepaid time left", func(t *testing.T) {
+			store.CheckHostedSliceRequiresDirectProvenance(t, hostedSlicePostgres(t), mode, 20*time.Second, 1800)
+		})
 	}
 }
 

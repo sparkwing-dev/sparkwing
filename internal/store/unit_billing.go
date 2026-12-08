@@ -343,9 +343,9 @@ func renewUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRe
 	}
 	if tx.dialect == DialectPostgres {
 		funded, err := fundedAwardBoundTx(ctx, tx, a, now)
-		// safety: a fallback can inherit prepaid seconds from a longer slice. The committed
+		// safety: a fallback or an ineligible renewal can inherit prepaid seconds from a longer slice. The committed
 		// lease reflects this beat's selected duration as well as the ledger's paid horizon.
-		if slice > SliceSeconds && selected > 0 && a.stop == "" && !funded.IsZero() {
+		if tx.store.hostedSliceSeconds > SliceSeconds && selected > 0 && a.stop == "" && !funded.IsZero() {
 			if selectedEnd := now.Add(time.Duration(selected) * time.Second); selectedEnd.Before(funded) {
 				funded = selectedEnd
 			}
