@@ -41,7 +41,7 @@ AND CASE
 AND (b.expires_at IS NULL OR b.expires_at>i.now OR
     (b.run_id IS NOT NULL AND b.run_id IN (SELECT run_id FROM retained_runs)))`
 
-// perf: Existence checks can stop on the first authorized match, even when several records or manifests name the same bytes.
+// perf: One authorized match suffices when several records or manifests name the same bytes.
 const jobBlobCandidatesSQL = jobBlobInput +
 	jobBlobRows + `blob_records b INDEXED BY idx_blob_records_digest WHERE b.digest=i.digest` + jobBlobScope + ` UNION ALL ` +
 	jobBlobRows + `blob_records b INDEXED BY idx_blob_records_manifest WHERE b.manifest_digest=i.digest` + jobBlobScope + ` UNION ALL ` +
