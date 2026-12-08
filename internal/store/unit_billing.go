@@ -254,8 +254,8 @@ func (h renewalHoldStop) expire(ctx context.Context, tx *storeTx, now time.Time)
 
 // safety: a renewal charges what the work used and pays for its next slice in one step. A balance or hold that cannot
 // pay writes the award's durable stop, a drain deadline at most 60 seconds out and the job's cancellation in the same
-// transaction, so every later renewal reports the refusal and no lease outlives the drain. It returns the unit's
-// funded bound for leaseBoundTx.
+// transaction, so every later renewal reports the refusal and no lease outlives the later of the drain and the
+// first refused renewal. It returns the unit's funded bound for leaseBoundTx.
 func renewUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, generation int64, beat *runstate.LeaseBeat, node *nodeBillingRenewal, holdStop *renewalHoldStop) (time.Time, error) {
 	var now time.Time
 	a, err := unitBillingAwardAtTx(ctx, tx, team, unit, generation, &now)
