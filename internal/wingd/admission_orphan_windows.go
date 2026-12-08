@@ -20,5 +20,5 @@ func killAdmissionExecution(pid int, birth string) error {
 		return err
 	}
 	// safety: the runner owns the kill-on-close Job Object; retain capacity until its handle closes.
-	return errors.New("waiting for the runner's Job Object to close")
+	return errRunnerJobClosing
 }

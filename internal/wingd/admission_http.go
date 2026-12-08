@@ -697,6 +697,10 @@ func (d *Daemon) processAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if !command && (d.draining || d.shuttingDown) {
+		writeLocalRunnerFailure(w, errControllerStopping)
+		return
+	}
 	ticket := d.admissionTickets[id]
 	if ticket == nil || ticket.Subject != subject {
 		writeLoginFailure(w, &apierr.Error{Code: apierr.NotFound, Message: "admission ticket not found"})

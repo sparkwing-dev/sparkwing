@@ -15,6 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/crontimer"
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
 
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
@@ -395,5 +396,15 @@ func TestLocalRunnerSupervisorRollsRunnerStartedUnderAnotherBudget(t *testing.T)
 				t.Fatal("the successor was not recorded as started under the current limits")
 			}
 		})
+	}
+}
+
+func TestLocalRunnerSupervisorRequiresTheLaunchGuard(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("SPARKWING_HOME", home)
+	err := superviseLocalRunnerProcess(t.Context(), crontimer.Host{SparkwingHome: home}, wingd.LocalReports{})
+	if err == nil || !strings.Contains(err.Error(), "launch guard") {
+		t.Fatalf("runner supervisor without launch guard = %v", err)
 	}
 }

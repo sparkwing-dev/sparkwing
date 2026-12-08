@@ -70,7 +70,7 @@ func (d *Daemon) forceLocalRunnerShutdown(ctx context.Context, subject string) (
 			return remaining, err
 		}
 	}
-	if err := d.cleanupAdmissionProcesses(ctx); err != nil {
+	if err := waitForRunnerJobs(ctx, d.cleanupAdmissionProcesses); err != nil {
 		return remaining, err
 	}
 	ledger := sessionledger.Open(paths.PathsAt(d.layout.home).SessionLedgerDir())
@@ -145,6 +145,22 @@ func (d *Daemon) killLocalRunner(ctx context.Context, instance localhostwire.Loc
 	for {
 		alive, err := LocalRunnerProcessAlive(instance)
 		if err != nil || !alive {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+}
+
+var errRunnerJobClosing = errors.New("waiting for the runner's Job Object to close")
+
+func waitForRunnerJobs(ctx context.Context, cleanup func(context.Context) error) error {
+	for {
+		err := cleanup(ctx)
+		if !errors.Is(err, errRunnerJobClosing) {
 			return err
 		}
 		select {

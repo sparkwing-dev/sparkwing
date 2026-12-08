@@ -291,3 +291,39 @@ func TestForcedControllerStopPreservesTheUserManagerFailure(t *testing.T) {
 		t.Fatalf("force lost the manager error: %d %s", w.Code, w.Body)
 	}
 }
+
+func TestForcedControllerStopWaitsForClosingRunnerJobs(t *testing.T) {
+	testhome.Set(t, testhome.TempDir(t))
+	t.Setenv("SPARKWING_HOME", t.TempDir())
+	synctest.Test(t, func(t *testing.T) {
+		attempts := 0
+		err := waitForRunnerJobs(t.Context(), func(context.Context) error {
+			attempts++
+			if attempts == 1 {
+				return fmt.Errorf("kill orphan job: %w", errRunnerJobClosing)
+			}
+			return nil
+		})
+		if err != nil || attempts != 2 {
+			t.Fatalf("job cleanup returned %v after %d attempts", err, attempts)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := waitForRunnerJobs(ctx, func(context.Context) error { return errRunnerJobClosing }); !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled cleanup = %v", err)
+		}
+	})
+}
+
+func TestDrainingControllerRefusesLateAdmissionProcessWrites(t *testing.T) {
+	testhome.Set(t, testhome.TempDir(t))
+	d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
+	t.Setenv("SPARKWING_HOME", d.layout.home)
+	job := startAdmissionOrphan(t)
+	held := registerAdmissionOrphan(t, d, job)
+	d.markDraining()
+	response := admissionHTTPCall(t, d, http.MethodPost, "/requests/"+held.ID+"/process", map[string]any{"pid": job.root, "process_birth": job.birth})
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("draining controller recorded a measurement root: %d %s", response.Code, response.Body)
+	}
+}

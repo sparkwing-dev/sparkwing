@@ -52,6 +52,9 @@ func superviseLocalRunnerProcess(ctx context.Context, host crontimer.Host, repor
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if reports.LaunchRunner == nil {
+		return errors.New("local runner supervisor requires a launch guard")
+	}
 	executable, build, err := engine.RetainExecutable(filepath.Join(host.SparkwingHome, "runners", "builds"), host.Binary, "")
 	if err != nil {
 		return err
