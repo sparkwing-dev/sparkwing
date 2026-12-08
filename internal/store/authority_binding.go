@@ -15,7 +15,7 @@ import (
 // CheckBinding checks committed resource relations against current authority in one snapshot.
 // Mutations must repeat the relation in their committing transaction.
 func (o *Operator) CheckBinding(ctx context.Context, principal capability.Principal, rule capability.BindingRule, target capability.Target) error {
-	tx, err := o.s.beginSnapshotReadTx(ctx)
+	tx, err := o.s.beginCommittedReadTx(ctx)
 	if err != nil {
 		return err
 	}

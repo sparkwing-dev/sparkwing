@@ -17,7 +17,7 @@ func (o *Operator) ReadAuthentication(ctx context.Context, lookup capability.Cre
 	if lookup.Class == capability.CredentialPeer {
 		return o.s.readPeerAuthentication(ctx, lookup, evidence)
 	}
-	tx, err := o.s.beginSnapshotReadTx(ctx)
+	tx, err := o.s.beginCommittedReadTx(ctx)
 	if err != nil {
 		return capability.AuthenticationSnapshot{}, err
 	}

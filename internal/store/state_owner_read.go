@@ -32,7 +32,7 @@ func (t *Tenant) ReadOwnerNode(ctx context.Context, authority capability.Authori
 
 func (t *Tenant) readOwnerSnapshot(ctx context.Context, authority capability.AuthorityRef, runID string, target *runspec.NodeRef) (snapshot RunSnapshot, err error) {
 	defer func() { err = snapshotReadError(ctx, err) }()
-	tx, err := t.s.beginSnapshotReadTx(ctx)
+	tx, err := t.s.beginCommittedReadTx(ctx)
 	if err != nil {
 		return RunSnapshot{}, err
 	}
@@ -83,7 +83,7 @@ type OwnerPlacementProbe struct {
 // waiting, so a held read can poll placement inputs that carry no commit signal.
 func (t *Tenant) ProbeOwnerPlacement(ctx context.Context, authority capability.AuthorityRef, runID string, jobs []runspec.NodeID) (probe OwnerPlacementProbe, err error) {
 	defer func() { err = snapshotReadError(ctx, err) }()
-	tx, err := t.s.beginSnapshotReadTx(ctx)
+	tx, err := t.s.beginCommittedReadTx(ctx)
 	if err != nil {
 		return OwnerPlacementProbe{}, err
 	}

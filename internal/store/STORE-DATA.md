@@ -926,6 +926,20 @@ Runner inventory and placement also capture their validation time before
 opening the observation cursor. Future observations remain invalid, and stale
 polls cannot hold placement for a preferred runner.
 
+## SQLite connections
+
+A file-backed WAL store uses one operational connection and one read-only
+connection. Team and run routing lookups, request authentication and binding
+checks, and run, owner, and node startup snapshots can read the last committed
+state while a write is in flight. A snapshot that begins after a commit sees
+that commit. Mutations check authority and fences in their write transaction.
+In-memory and rollback-journal SQLite use one connection.
+
+The store opens the reader after schema setup. Each snapshot releases its
+transaction before returning, and a held owner request waits between snapshots.
+SQLite still checkpoints automatically. A long read can delay WAL reuse, so
+the WAL can grow until that read ends.
+
 ## Run revisions
 
 SQLite stores keep one revision per run and one latest stamp per changed job.

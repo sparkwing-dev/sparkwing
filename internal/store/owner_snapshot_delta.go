@@ -36,7 +36,7 @@ func (t *Tenant) ReadOwnerSnapshotRows(ctx context.Context, authority capability
 		return OwnerSnapshotRows{Snapshot: snapshot}, err
 	}
 	defer func() { err = snapshotReadError(ctx, err) }()
-	tx, err := t.s.beginSnapshotReadTx(ctx)
+	tx, err := t.s.beginCommittedReadTx(ctx)
 	if err != nil {
 		return result, err
 	}

@@ -55,7 +55,7 @@ func (s *Store) forTeam(ctx context.Context, team Team) (*Tenant, error) {
 		return nil, ErrNoTeam
 	}
 	var name string
-	err := s.queryRow(ctx, liveTeamsSQL+` AND name = ?`, string(team)).Scan(&name)
+	err := s.queryCommittedRow(ctx, liveTeamsSQL+` AND name = ?`, string(team)).Scan(&name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s", ErrUnknownTeam, team)
 	}
