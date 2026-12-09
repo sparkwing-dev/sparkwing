@@ -908,10 +908,15 @@ logs `runner takes jobs again` once the controller answers. If the controller
 cannot be read for another reason, the runner still claims and the job's own
 admission decides.
 
-Machine leases cover job execution and cleanup. For ordinary jobs with memo
-reuse enabled, source preparation and memo verification precede the machine
-lease. A verified hit finishes without a machine reservation or queue entry.
-An attempt that misses can appear running while it waits for machine capacity.
+Machine leases normally cover job execution and cleanup. When an eligible
+memo job would have to queue, it can prepare claimed source and check the
+memo outside the lease. A verified hit finishes without a machine
+reservation or queue entry. On a miss, the attempt shows as running with
+its admission wait detail, and its elapsed time includes that wait. If
+its host dies and the award lapses during this wait, the store counts a
+disruption. An unstarted award lapses without using a disruption.
+The host checks the memo again and runs the body and its cleanup under
+the lease. Source prepared for the early check is closed outside the lease.
 Busy local work does not prevent jobs from becoming ready for overflow.
 The store commits plan capacity with permission to release work. Each executing
 host requests its complete job group set under its actual award before compute.

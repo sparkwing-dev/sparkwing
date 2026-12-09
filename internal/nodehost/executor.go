@@ -96,11 +96,6 @@ type nodeExecutor struct {
 	sdkCode
 }
 
-type memoAdmission struct {
-	sessions chan struct{}
-	acquire  func(context.Context, func(context.Context) error) error
-}
-
 // NewNodeExecutor builds the common executor for local and dispatched claims.
 // Validation, hashing and deadlines are owned by their contract packages.
 func NewNodeExecutor(deps ExecutorDependencies) (NodeHost, error) {
@@ -123,7 +118,7 @@ func (h *nodeExecutor) Execute(ctx context.Context, input NodeInput) error {
 	return h.execute(ctx, input, nil)
 }
 
-func (h *nodeExecutor) execute(ctx context.Context, input NodeInput, admission *memoAdmission) (err error) {
+func (h *nodeExecutor) execute(ctx context.Context, input NodeInput, onMiss acquireNode) (err error) {
 	defer func() {
 		err = maskHostError(err, h.deps.Masker)
 	}()
@@ -188,24 +183,17 @@ func (h *nodeExecutor) execute(ctx context.Context, input NodeInput, admission *
 		observe(ctx, timing)
 	}
 	input.Preparation = nil
-	memoHash, result, err := h.beforeBody(ctx, input, spec, job, admission)
-	if err != nil {
-		return h.report(ctx, input, h.failure(err), err)
-	}
-	if result != nil {
-		if result.Outcome == runstate.NodeMemoized {
-			input.bodySkipped = "memo"
-		}
-		return h.report(ctx, input, *result, nil)
-	}
 	body := func(ctx context.Context) error {
-		return h.runBody(ctx, input, spec, row, job, memoHash)
+		return h.runAdmitted(ctx, input, spec, row, job)
 	}
-	if admission == nil {
+	if onMiss == nil {
 		return body(ctx)
 	}
+	if hit, err := h.probeMemo(ctx, input, spec, job); hit != nil || err != nil {
+		return h.finishMemo(ctx, input, hit, err)
+	}
 	admitted := false
-	err = admission.acquire(ctx, func(ctx context.Context) error {
+	err = onMiss(ctx, func(ctx context.Context) error {
 		admitted = true
 		return body(ctx)
 	})
@@ -215,29 +203,44 @@ func (h *nodeExecutor) execute(ctx context.Context, input NodeInput, admission *
 	return err
 }
 
-func (h *nodeExecutor) beforeBody(ctx context.Context, input NodeInput, spec runspec.Spec, job nodewire.JobSpec, admission *memoAdmission) (runspec.Hash, *runstate.NodeResult, error) {
-	if admission != nil {
-		select {
-		case admission.sessions <- struct{}{}:
-			defer func() { <-admission.sessions }()
-		case <-ctx.Done():
-			return "", nil, context.Cause(ctx)
-		}
+// safety: only a key evaluated under the lease may be used to publish a body result.
+func (h *nodeExecutor) probeMemo(ctx context.Context, input NodeInput, spec runspec.Spec, job nodewire.JobSpec) (*runstate.NodeResult, error) {
+	_, hit, err := h.lookupMemo(ctx, input, spec, job)
+	return hit, err
+}
+
+func (h *nodeExecutor) finishMemo(ctx context.Context, input NodeInput, hit *runstate.NodeResult, err error) error {
+	if err != nil {
+		return h.report(ctx, input, h.failure(err), err)
 	}
+	input.bodySkipped = "memo"
+	return h.report(ctx, input, *hit, nil)
+}
+
+func (h *nodeExecutor) runAdmitted(ctx context.Context, input NodeInput, spec runspec.Spec, row runstate.NodeRow, job nodewire.JobSpec) error {
 	decision, err := h.skipIf(ctx, input, spec, job)
 	if err != nil {
-		return "", nil, err
+		return h.report(ctx, input, h.failure(err), err)
 	}
 	for _, index := range decision.TimedOut {
 		if err := h.diagnostic(ctx, input, "warn", "skip_if_timeout", "", "SkipIf predicate exceeded its budget; continuing without skipping", map[string]any{"predicate": index}); err != nil {
-			return "", nil, err
+			return h.report(ctx, input, h.failure(err), err)
 		}
 	}
 	if decision.Skip {
-		return "", &runstate.NodeResult{Outcome: runstate.NodeSkipped, Reason: "skip_if"}, nil
+		return h.report(ctx, input, runstate.NodeResult{Outcome: runstate.NodeSkipped, Reason: "skip_if"}, nil)
 	}
+	memoHash, hit, err := h.lookupMemo(ctx, input, spec, job)
+	if hit != nil || err != nil {
+		return h.finishMemo(ctx, input, hit, err)
+	}
+	return h.runBody(ctx, input, spec, row, job, memoHash)
+}
+
+func (h *nodeExecutor) lookupMemo(ctx context.Context, input NodeInput, spec runspec.Spec, job nodewire.JobSpec) (runspec.Hash, *runstate.NodeResult, error) {
 	var memoHash runspec.Hash
 	var memoResult *runstate.NodeResult
+	var err error
 	if job.Memo != nil || job.Closures.MemoKey != "" {
 		err = h.withProcess(ctx, input, spec, func(session *executorSession, code NodeInput) error {
 			var memoErr error

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
+	"github.com/sparkwing-dev/sparkwing/internal/wingd/client"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd/journal"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
@@ -26,6 +27,10 @@ func TestJournalRecordsQueueBlockerAndGrant(t *testing.T) {
 	if lease, err := deniedClient.Acquire(context.Background(), deniedReq, nil); err == nil {
 		_ = lease.Release()
 		t.Fatal("nonblocking request acquired a held semaphore")
+	}
+	state, err := client.Query(t.Context(), client.Options{Home: home})
+	if err != nil || len(state.Waiters) != 0 {
+		t.Fatalf("nonblocking refusal left a waiter: %+v, %v", state.Waiters, err)
 	}
 	positions, result := acquireAsync(t, queuedClient, semReq("waiting", "pool", 1, 1, wingwire.PolicyQueue))
 	waitForQueue(t, positions)
@@ -50,6 +55,9 @@ func TestJournalRecordsQueueBlockerAndGrant(t *testing.T) {
 	}
 	var requested, queued, grantedRecord, denied bool
 	for _, record := range records {
+		if record.RunID == "nonblocking" && (record.Kind == "queued" || record.Kind == "grant") {
+			t.Fatalf("nonblocking refusal recorded admission: %+v", record)
+		}
 		if record.RunID == "nonblocking" && record.Kind == "denied" {
 			denied = record.Data["reason"] == "capacity" && record.Data["nonblocking"] == true
 		}

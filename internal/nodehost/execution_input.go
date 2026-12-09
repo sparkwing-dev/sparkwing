@@ -58,11 +58,14 @@ func NewNodeInput(accepted AcceptedRun, row runstate.NodeRow, selected engine.Re
 }
 
 func memoBeforeAdmission(spec runspec.Spec, declaration json.RawMessage) bool {
-	if spec.Request.Request.Burst != nil || spec.Resolved.Settings.Options.NoMemo.Value {
+	if spec.Resolved.Settings.Options.NoMemo.Value {
 		return false
 	}
 	var job struct {
-		Memo *json.RawMessage `json:"memo"`
+		Memo     *json.RawMessage `json:"memo"`
+		Closures struct {
+			SkipIf []string `json:"skip_if"`
+		} `json:"closures"`
 	}
-	return json.Unmarshal(declaration, &job) == nil && job.Memo != nil
+	return json.Unmarshal(declaration, &job) == nil && job.Memo != nil && len(job.Closures.SkipIf) == 0
 }

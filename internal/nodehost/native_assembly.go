@@ -243,6 +243,13 @@ func nativeServices(ctx context.Context, cfg NativeConfig, listen func(string, s
 	}}
 	follower := stateFollower{Store: cfg.Store, Subscribe: localStateSubscription, Hold: cfg.WaitSnapshot, noProgressWarning: new(sync.Once)}
 	debug := storeDebugBoundary{store: cfg.Store, follower: follower}
+	cfg.Admission.billing = func(ctx context.Context, input NodeInput) *capability.BillingProvenance {
+		principal, err := claims.principal(ctx, input.NodeID, int64(input.Generation), int64(input.Attempt))
+		if err != nil {
+			return nil
+		}
+		return principal.Capability.Billing
+	}
 	config := NativeHostConfig{
 		Store: logHostStore{NativeHostStore: cfg.Store, logs: logs, unit: cfg.Principal.Capability.Unit}, Lease: lease.Keeper{Diagnostics: diagnostics, Lease: limits.DefaultLease, Interval: limits.Renew(limits.DefaultLease), Attempt: limits.DefaultLease / 4},
 		Source: sourceOptions, Snapshots: snapshots, Masks: masks, Processes: processes, Router: router,

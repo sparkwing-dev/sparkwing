@@ -402,7 +402,7 @@ Artifact manifest admission and reads share `internal/blob/manifest.go`: `CheckM
 | Rule | Owner | Guard test |
 | --- | --- | --- |
 | Local claims reuse memoized results within repository, host, ref and job scope | `blob_lookup.go`: `lookupMemoTx`; `internal/nodehost/executor_memo.go`: `saveMemo` | `blob_local_cache_test.go`: `TestLocalCacheWriteScopeProperty`; `internal/nodehost/native_memo_test.go`: `TestNativeExecutorLocalRepositoryMemoReusesResult` |
-| Verified ordinary local memo hits bypass machine admission after an award, while misses take the normal lease before the body. Pre-admission SDK sessions share one slot per process. Burst keeps its unstarted-award release on busy compute | `internal/nodehost/executor.go`: `execute`; `internal/nodehost/native_admission.go`: `executeClaim` | `TestMemoAdmissionOnSaturatedMachine`, `TestMemoAdmissionSerializesCallbackSessions`, `TestBurstBusyComputeRelinquishesPermitCapacityAndAward` |
+| Idle memo jobs start under a lease. A busy machine allows one unmetered memo probe per process for jobs without a skip predicate. A miss evaluates its key again under the lease. Burst keeps its unstarted-award release on busy compute | `internal/nodehost/executor.go`: `execute`; `internal/nodehost/native_admission.go`: `admitClaim` | `TestMemoAdmissionOnSaturatedMachine`, `TestMemoAdmissionRunsIdleCallbackSessionsConcurrently`, `TestMemoAdmissionBusySlotLetsAnAwaitedChildQueueNormally`, `TestBurstBusyComputeRelinquishesPermitCapacityAndAward` |
 
 ### Metrics
 

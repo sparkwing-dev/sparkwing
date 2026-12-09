@@ -16,10 +16,12 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
+	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 	"github.com/sparkwing-dev/sparkwing/internal/lease"
 	"github.com/sparkwing-dev/sparkwing/internal/nodeproto"
+	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/releaseasset"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
@@ -28,6 +30,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
+	wingdclient "github.com/sparkwing-dev/sparkwing/internal/wingd/client"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/testsupport/testhome"
@@ -91,6 +94,11 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 		{name: "unverifiable", record: "unverifiable"},
 		{name: "cancel", runner: true, cancel: true},
 		{name: "hosted", record: "hit", callback: true, runner: true, hosted: true},
+		{name: "changed-file"},
+		{name: "no-memo"},
+		{name: "skip-predicate"},
+		{name: "unauthorized", record: "unauthorized", runner: true},
+		{name: "metered-runner", runner: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			objects, directory := nativeStoreObjects(t)
@@ -99,20 +107,38 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 			}))
 			machine, query, unsaturate := memoAdmissionDaemon(t, db)
 			plan := memoAdmissionPlan(tc.callback)
+			if tc.name == "skip-predicate" {
+				plan.Jobs[0].Closures.SkipIf = []string{"skip-key"}
+			}
+			var workspace string
+			if tc.name == "changed-file" {
+				workspace = createTestRepository(t, map[string]string{"input.txt": "old"})
+				plan.Jobs[0].Memo.Input = &nodewire.MemoInput{Kind: "files", Patterns: []string{"input.txt"}}
+			}
 			request := runspec.Request{
 				Version: 1, Team: string(store.DefaultTeam), Pipeline: "memo-admission", Mode: runspec.IntakeExecute, Origin: runspec.OriginTrigger, Dispatch: runspec.DispatchHost,
 				Git: runspec.Git{Repository: runspec.Repository{Key: "gh:1"}, SHA: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, Source: runspec.Source{Location: runspec.SourceLocation{RemoteURL: "https://example.com/acme/repo.git", PipelineDir: ".sparkwing"}},
 			}
+			if tc.name == "no-memo" {
+				request.Options.NoMemo = runspec.Setting[bool]{Optional: runspec.Optional[bool]{Set: true, Value: true}}
+			}
 			executor := func(f *storeHostFixture, invalid bool, body func(context.Context)) NodeHost {
 				outputs := nativeStoreOutputRecords(t, t.Context(), f, request, objects)
+				records := outputs.Records
+				if invalid && tc.record == "unauthorized" {
+					records = refusingMemoLookup{RecordStore: records}
+				}
 				host, err := NewNodeExecutor(ExecutorDependencies{
 					Store: f.State, Masker: f.Host.Masker, Validation: nodeproto.ValidationContext{Placement: nodeproto.PlacementLocal, Secrets: noV2Secrets{}},
+					memoEnvironment: func(context.Context, NodeInput) (procenv.Env, error) {
+						return procenv.Build(procenv.Attempt, procenv.Base{Local: true, Captured: os.Environ()}, procenv.Runtime{})
+					},
 					EnsureEngine: func(_ context.Context, identity engineid.Identity, target releaseasset.Target) (engine.Resolved, error) {
 						return engine.Resolved{Identity: identity, Target: target}, nil
 					},
 					BindStorage: func(ctx context.Context, input NodeInput) (StorageBinding, error) {
 						upload, err := outputs.Bind(ctx, input)
-						return StorageBinding{Authority: upload.Authority, Records: outputs.Records, Bytes: &scriptedStorage{
+						return StorageBinding{Authority: upload.Authority, Records: records, Bytes: &scriptedStorage{
 							onPut: outputs.Blobs.Put,
 							onGet: func(ctx context.Context, req blob.GetRequest) (blob.VerifiedReader, error) {
 								if _, err := f.Tenant.ReadDataBlob(ctx, req.Authority, req.Digest); err != nil {
@@ -132,7 +158,23 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 					},
 					PublishOutput: outputs.PublishOutput,
 					Start: func(context.Context, NodeInput, ExecutorActivity) (ExecutorProcess, error) {
-						return &executorProcess{plan: plan, result: nodewire.RunResult{Outcome: "success", Output: json.RawMessage(`"cached"`)}, onRun: body, answer: memoAdmissionCallback}, nil
+						answer := memoAdmissionCallback
+						if workspace != "" {
+							answer = func(ctx context.Context, req nodewire.Request) (any, error) {
+								if req.Op != nodewire.OpRunStep {
+									return nil, nil
+								}
+								if body != nil {
+									body(ctx)
+								}
+								raw, err := os.ReadFile(filepath.Join(workspace, "input.txt"))
+								if err != nil {
+									return nil, err
+								}
+								return nodewire.RunResult{Outcome: "success", Output: mustMemoJSON(t, string(raw))}, nil
+							}
+						}
+						return &executorProcess{plan: plan, result: nodewire.RunResult{Outcome: "success", Output: json.RawMessage(`"cached"`)}, onRun: body, answer: answer}, nil
 					},
 				})
 				if err != nil {
@@ -140,8 +182,20 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 				}
 				return host
 			}
+			fixture := func() *storeHostFixture {
+				f := newStoreHostFixtureForRequest(t, db, plan, request)
+				acquire := f.Host.Acquire
+				f.Host.Acquire = func(ctx context.Context, input RunInput) (*source.Entry, error) {
+					entry, err := acquire(ctx, input)
+					if entry != nil {
+						entry.Directory = workspace
+					}
+					return entry, err
+				}
+				return f
+			}
 			if tc.record != "" {
-				warm := newStoreHostFixtureForRequest(t, db, plan, request)
+				warm := fixture()
 				warm.Host.Executor = executor(warm, false, nil)
 				if result, err := warm.Host.Run(t.Context(), warm.Input); err != nil || result.Outcome != "success" {
 					events, _ := warm.Tenant.ReadStateEvents(t.Context(), warm.Input.RunID, 0, 100)
@@ -154,19 +208,32 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 				}
 			}
 
-			f := newStoreHostFixtureForRequest(t, db, plan, request)
+			f := fixture()
+			if tc.name == "metered-runner" {
+				f.Control.CapabilityPrefix = meteredMemoRunner(t, f)
+			}
 			ref := runspec.NodeRef{RunID: runspec.RunID(f.Input.RunID), NodeID: "memo"}
-			var requests atomic.Int32
+			var tries, blocking atomic.Int32
 			queued := make(chan struct{}, 1)
 			admit := *machine
 			admit.Daemon = admissionAcquireFunc(func(ctx context.Context, req wingwire.AdmissionRequest, notify func(wingwire.Queued)) (Lease, error) {
-				requests.Add(1)
+				if req.NonBlocking {
+					tries.Add(1)
+				} else {
+					blocking.Add(1)
+				}
 				return machine.Daemon.Acquire(ctx, req, notify)
 			})
 			admit.Queued = func(context.Context, runspec.NodeRef, wingwire.Queued) { queued <- struct{}{} }
 			var bodies atomic.Int32
-			host := executor(f, tc.record == "unverifiable", func(ctx context.Context) {
+			host := executor(f, tc.record == "unverifiable" || tc.record == "unauthorized", func(ctx context.Context) {
 				bodies.Add(1)
+				if workspace != "" {
+					got, err := os.ReadFile(filepath.Join(workspace, "input.txt"))
+					if err != nil || string(got) != "new" {
+						t.Errorf("body read %q, %v", got, err)
+					}
+				}
 				state, err := query(ctx)
 				want := wingwire.HostResources{Cores: 1.25}
 				if err != nil || len(state.Holders) != 1 || state.Holders[0].Resources != want {
@@ -178,6 +245,7 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 				compute = nil
 			}
 			gate := ComposeStartGate(f.Tenant, compute, compute != nil)
+			gate.billing = memoFixtureBilling(f.Store)
 			execute := func(ctx context.Context) error {
 				_, err := f.Host.Run(ctx, f.Input)
 				return err
@@ -205,15 +273,22 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 			case err = <-done:
 			case <-queued:
 				sawQueue = true
+				row, readErr := f.Tenant.ReadNode(ctx, ref)
+				waitStatus, wantAttempt := runstate.StatusRunning, runspec.AttemptOrdinal(1)
+				if tc.name == "no-memo" || tc.name == "skip-predicate" || tc.name == "metered-runner" {
+					waitStatus, wantAttempt = runstate.StatusPending, 0
+				}
+				if readErr != nil || row.Status != waitStatus || row.Attempt != wantAttempt {
+					t.Errorf("queued job status=%s attempt=%d, want %s and %d: %v", row.Status, row.Attempt, waitStatus, wantAttempt, readErr)
+				}
+				if workspace != "" {
+					writeAll(t, workspace, map[string]string{"input.txt": "new"})
+				}
 				state, queryErr := query(ctx)
 				if queryErr != nil || len(state.Waiters) != 1 {
 					t.Errorf("missing queued job: %+v, %v", state.Waiters, queryErr)
 				}
 				if tc.cancel {
-					row, readErr := f.Tenant.ReadNode(ctx, ref)
-					if readErr != nil || row.Status != runstate.StatusRunning || row.Attempt != 1 {
-						t.Errorf("queued miss lacks a running attempt: %+v, %v", row, readErr)
-					}
 					_, cancelErr := f.Tenant.TransitionRun(ctx, runstate.RunTransition{RunID: ref.RunID, Actor: f.Control, To: runstate.RunCancelled, Cause: runstate.RunCancel})
 					if cancelErr != nil {
 						t.Error(cancelErr)
@@ -226,15 +301,24 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 				err = <-done
 			}
 
-			want, wantBodies, wantRequests, wantHolders := runstate.NodeMemoized, int32(0), int32(0), 1
+			want, wantBodies, wantBlocking, wantHolders := runstate.NodeMemoized, int32(0), int32(0), 1
+			wantTries := int32(1)
+			if tc.hosted || tc.name == "no-memo" || tc.name == "skip-predicate" {
+				wantTries = 0
+			}
 			if tc.record != "hit" {
-				want, wantBodies, wantRequests, wantHolders = runstate.NodeSuccess, 1, 1, 0
+				want, wantBodies, wantBlocking, wantHolders = runstate.NodeSuccess, 1, 1, 0
 			}
 			if tc.cancel {
 				want, wantBodies, wantHolders = runstate.NodeCancelled, 0, 1
 				var cancelled *lease.CancelError
 				if !errors.As(err, &cancelled) {
 					t.Errorf("missing persisted cancellation: %v", err)
+				}
+			} else if tc.record == "unauthorized" {
+				want, wantBodies, wantBlocking, wantHolders = runstate.NodeFailed, 0, 0, 1
+				if !errors.Is(err, blob.ErrDigestNotReadable) {
+					t.Errorf("record refusal disappeared: %v", err)
 				}
 			} else if err != nil {
 				t.Error(err)
@@ -244,9 +328,32 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 				t.Errorf("job did not settle as %s: %+v, %v", want, row, readErr)
 			}
 			state, queryErr := query(t.Context())
-			if queryErr != nil || requests.Load() != wantRequests || bodies.Load() != wantBodies || len(state.Holders) != wantHolders || len(state.Waiters) != 0 || sawQueue != (wantRequests > 0) {
-				t.Errorf("outcome=%s machine requests=%d, body calls=%d, holders=%+v, waiters=%+v, queued=%t, error=%v",
-					row.Outcome, requests.Load(), bodies.Load(), state.Holders, state.Waiters, sawQueue, queryErr)
+			if queryErr != nil || tries.Load() != wantTries || blocking.Load() != wantBlocking || bodies.Load() != wantBodies || len(state.Holders) != wantHolders || len(state.Waiters) != 0 || sawQueue != (wantBlocking > 0) {
+				t.Errorf("outcome=%s machine tries=%d, blocking=%d, body calls=%d, holders=%+v, waiters=%+v, queued=%t, error=%v",
+					row.Outcome, tries.Load(), blocking.Load(), bodies.Load(), state.Holders, state.Waiters, sawQueue, queryErr)
+			}
+			var intervals int
+			err = teststore.SQL(t, db).QueryRowContext(t.Context(), "SELECT count(*) FROM billable_intervals WHERE run_id=? AND node_id=?", ref.RunID, ref.NodeID).Scan(&intervals)
+			if err != nil || (intervals > 0) != (tc.name == "metered-runner") {
+				t.Errorf("billable intervals for job: %d, %v", intervals, err)
+			}
+			if workspace != "" {
+				for _, check := range []struct {
+					input string
+					want  runstate.NodeState
+				}{{"new", runstate.NodeMemoized}, {"old", runstate.NodeSuccess}} {
+					writeAll(t, workspace, map[string]string{"input.txt": check.input})
+					repeat := fixture()
+					repeat.Host.Executor = executor(repeat, false, nil)
+					if _, err := repeat.Host.Run(t.Context(), repeat.Input); err != nil {
+						t.Fatal(err)
+					}
+					ref := runspec.NodeRef{RunID: runspec.RunID(repeat.Input.RunID), NodeID: "memo"}
+					row, err := repeat.Tenant.ReadNode(t.Context(), ref)
+					if err != nil || row.Outcome != check.want {
+						t.Errorf("inputs %q reused outcome %s, want %s: %v", check.input, row.Outcome, check.want, err)
+					}
+				}
 			}
 			events, err := f.Tenant.ReadStateEvents(t.Context(), f.Input.RunID, 0, 100)
 			if err != nil {
@@ -279,6 +386,9 @@ func memoAdmissionCallback(_ context.Context, req nodewire.Request) (any, error)
 	if req.Op != nodewire.OpEval {
 		return nil, nil
 	}
+	if req.Closure == "skip-key" {
+		return nodewire.EvalResult{Value: json.RawMessage("false")}, nil
+	}
 	if req.Closure != "memo-key" {
 		return nil, fmt.Errorf("unexpected closure %q", req.Closure)
 	}
@@ -293,13 +403,47 @@ type memoFixtureReader struct {
 func (r *memoFixtureReader) Verified() bool { return r.valid && r.Len() == 0 }
 func (*memoFixtureReader) Close() error     { return nil }
 
-func TestMemoAdmissionSerializesCallbackSessions(t *testing.T) {
+type refusingMemoLookup struct{ blob.RecordStore }
+
+func (refusingMemoLookup) LookupMemo(context.Context, blob.MemoLookup) (blob.MemoHit, error) {
+	return blob.MemoHit{}, blob.ErrDigestNotReadable
+}
+
+func memoFixtureBilling(db *store.Store) func(context.Context, NodeInput) *capability.BillingProvenance {
+	return func(ctx context.Context, input NodeInput) *capability.BillingProvenance {
+		p, err := db.AsOperator().ResolveAuthority(ctx, executorActor(input).Authority)
+		if err != nil {
+			return nil
+		}
+		return p.Capability.Billing
+	}
+}
+
+func meteredMemoRunner(t *testing.T, f *storeHostFixture) string {
+	t.Helper()
+	if _, err := f.Tenant.RecordCreditGrant(t.Context(), store.CreditGrantRequest{Kind: store.CreditGrantFree, AmountMicro: 100000000, Reference: "memo-fixture", CreatedBy: "fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	table := store.CreditRateTable{{Cores: 2, MicroPerSecond: 2}}
+	teststore.SeedCreditRates(t, f.Store, table)
+	principal, err := f.Store.AsOperator().ResolveAuthority(t.Context(), f.Control.Authority)
+	if err != nil {
+		t.Fatal(err)
+	}
+	credential := principal.Capability
+	credential.RootMetered = true
+	record := mustMemoJSON(t, store.CapabilityRecord{Version: 1, Value: credential})
+	if _, err := teststore.Exec(t.Context(), f.Store, "UPDATE capabilities SET metered=1, authority_json=? WHERE prefix=?", record, credential.Prefix); err != nil {
+		t.Fatal(err)
+	}
+	return credential.Prefix
+}
+
+func TestMemoAdmissionRunsIdleCallbackSessionsConcurrently(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
 		sessions := make(chan struct{}, 3)
-		probeSlot := make(chan struct{}, 1)
 		machine := newFakeDaemon()
-		machine.hostGate = make(chan struct{})
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		var done []<-chan error
@@ -323,23 +467,126 @@ func TestMemoAdmissionSerializesCallbackSessions(t *testing.T) {
 			host.Admission = ComposeStartGate(&capacityProbe{admit: func(context.Context) (runstate.AcquireSlotResponse, error) {
 				return runstate.AcquireSlotResponse{Kind: runstate.AcquireGranted}, nil
 			}}, &LocalAdmission{Daemon: machine}, true)
-			host.Admission.memoSessions = probeSlot
+			host.Admission.billing = func(context.Context, NodeInput) *capability.BillingProvenance {
+				return &capability.BillingProvenance{}
+			}
 			finished := make(chan error, 1)
 			done = append(done, finished)
 			go func() { finished <- host.Execute(ctx, input) }()
 		}
 		synctest.Wait()
-		if len(sessions) != 1 || len(machine.requests()) != 0 {
-			t.Errorf("before first probe completes: sessions=%d machine requests=%d", len(sessions), len(machine.requests()))
+		if live, _, _ := machine.counts(); len(sessions) != 3 || live != 3 {
+			t.Errorf("idle callbacks started %d SDK sessions under %d machine leases, want 3 under 3", len(sessions), live)
 		}
 		close(release)
-		synctest.Wait()
-		if len(sessions) != 3 || len(machine.requests()) != 3 {
-			t.Errorf("memo probes did not reach admission: sessions=%d machine requests=%d", len(sessions), len(machine.requests()))
-		}
 		cancel()
 		for _, finished := range done {
 			<-finished
 		}
 	})
+}
+
+func TestMemoAdmissionBusySlotLetsAnAwaitedChildQueueNormally(t *testing.T) {
+	for _, fromSource := range []bool{false, true} {
+		label := "from-key"
+		if fromSource {
+			label = "from-source"
+		}
+		t.Run(label, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				machine := newFakeDaemon()
+				machine.hostGate = make(chan struct{})
+				admit := &LocalAdmission{Daemon: admissionAcquireFunc(func(ctx context.Context, req wingwire.AdmissionRequest, queued func(wingwire.Queued)) (Lease, error) {
+					if req.NonBlocking {
+						select {
+						case <-machine.hostGate:
+						default:
+							return nil, &wingdclient.AdmissionError{Key: "capacity", Policy: wingwire.PolicyFail}
+						}
+					}
+					return machine.Acquire(ctx, req, queued)
+				})}
+				node := func(eval func(context.Context, nodewire.Request) (any, error)) (NodeInput, ClaimedNodeHost) {
+					input, _, host, _ := claimedNodeFixture(t, func(input *NodeInput, deps *ExecutorDependencies) {
+						job := input.Accepted.Plan.Jobs[0]
+						job.Memo = &nodewire.MemoSpec{}
+						job.Closures.MemoKey = "memo-key"
+						executorChangeJob(t, input, deps.Store.(*executorStore), job)
+						deps.Start = func(context.Context, NodeInput, ExecutorActivity) (ExecutorProcess, error) {
+							return &executorProcess{
+								plan: input.Accepted.Plan, result: nodewire.RunResult{Outcome: "success"}, answer: eval,
+							}, nil
+						}
+					})
+					host.Admission = ComposeStartGate(&capacityProbe{admit: func(context.Context) (runstate.AcquireSlotResponse, error) {
+						return runstate.AcquireSlotResponse{Kind: runstate.AcquireGranted}, nil
+					}}, admit, true)
+					host.Admission.billing = func(context.Context, NodeInput) *capability.BillingProvenance {
+						return &capability.BillingProvenance{}
+					}
+					return input, host
+				}
+				childKeys := 0
+				child, childHost := node(func(_ context.Context, req nodewire.Request) (any, error) {
+					if req.Op != nodewire.OpEval {
+						return nil, nil
+					}
+					childKeys++
+					if live, _, _ := machine.counts(); live != 1 {
+						t.Errorf("child evaluated its key with %d machine leases", live)
+					}
+					return nodewire.EvalResult{Value: json.RawMessage("null")}, nil
+				})
+				awaitChild := func(ctx context.Context) error {
+					childDone := make(chan error, 1)
+					go func() { childDone <- childHost.Execute(ctx, child) }()
+					return <-childDone
+				}
+				parentKeys := 0
+				parent, parentHost := node(func(ctx context.Context, req nodewire.Request) (any, error) {
+					if req.Op != nodewire.OpEval {
+						return nil, nil
+					}
+					parentKeys++
+					if parentKeys == 1 && !fromSource {
+						if err := awaitChild(ctx); err != nil {
+							return nil, err
+						}
+					}
+					return nodewire.EvalResult{Value: json.RawMessage("null")}, nil
+				})
+				if fromSource {
+					acquire := parentHost.Acquire
+					parentHost.Acquire = func(ctx context.Context, spec source.Spec, options source.Options) (*source.Entry, error) {
+						if err := awaitChild(ctx); err != nil {
+							return nil, err
+						}
+						return acquire(ctx, spec, options)
+					}
+				}
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				done := make(chan error, 1)
+				go func() { done <- parentHost.Execute(ctx, parent) }()
+				synctest.Wait()
+				wantParentKeys := 1
+				if fromSource {
+					wantParentKeys = 0
+				}
+				if parentKeys != wantParentKeys || childKeys != 0 || len(machine.queued) != 1 {
+					t.Errorf("before granting the child: parent keys=%d, child keys=%d, machine waiters=%d", parentKeys, childKeys, len(machine.queued))
+				}
+				close(machine.hostGate)
+				synctest.Wait()
+				select {
+				case err := <-done:
+					if err != nil || childKeys != 1 || parentKeys != 2 {
+						t.Errorf("child keys=%d parent keys=%d: %v", childKeys, parentKeys, err)
+					}
+				default:
+					t.Error("awaited child stalled behind the parent's probe")
+				}
+			})
+		})
+	}
 }

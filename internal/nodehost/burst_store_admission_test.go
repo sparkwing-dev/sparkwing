@@ -5,18 +5,22 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 
 	wingdclient "github.com/sparkwing-dev/sparkwing/internal/wingd/client"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
+	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
 func TestBurstBusyComputeRelinquishesPermitCapacityAndAward(t *testing.T) {
 	request := runspec.Request{Version: 1, Team: string(store.DefaultTeam), Pipeline: "p", Mode: runspec.IntakeExecute, Origin: runspec.OriginTrigger, Dispatch: runspec.DispatchHost, Git: runspec.Git{Repository: runspec.Repository{Key: "gh:1"}}, Burst: &runspec.BurstPlacement{Preferences: []runspec.PlacementStep{{Target: "here"}, {Target: "cloud"}}}}
 	request.Options.OwnerExecutionTimeout = runspec.Setting[time.Duration]{Optional: runspec.Optional[time.Duration]{Set: true, Value: time.Hour}}
-	fixture := newStoreHostFixtureForRequest(t, openStore(t), capacityPlan("queue", 0, "job"), request)
+	plan := capacityPlan("queue", 0, "job")
+	plan.Jobs[0].Memo = &nodewire.MemoSpec{Input: &nodewire.MemoInput{Kind: "parts", Parts: []any{"key"}}}
+	fixture := newStoreHostFixtureForRequest(t, openStore(t), plan, request)
 	ref := runspec.NodeRef{RunID: runspec.RunID(fixture.Input.RunID), NodeID: "job"}
 	if _, err := fixture.Tenant.TransitionNode(t.Context(), store.ReadyNode{Ref: ref, Actor: fixture.Actor}); err != nil {
 		t.Fatal(err)
@@ -42,7 +46,18 @@ func TestBurstBusyComputeRelinquishesPermitCapacityAndAward(t *testing.T) {
 		return nil, &wingdclient.AdmissionError{Key: "capacity", Policy: wingwire.PolicyFail}
 	})}
 	gate := ComposeStartGate(fixture.Tenant, compute, true)
-	if err := gate.claimedNode(t.Context(), input, nil, func(context.Context) error { t.Fatal("busy compute executed"); return nil }); err != nil {
+	gate.billing = func(context.Context, NodeInput) *capability.BillingProvenance {
+		return &capability.BillingProvenance{}
+	}
+	_, _, deps, _ := executorFixture(t)
+	host, err := NewNodeExecutor(deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gate.executeClaim(t.Context(), input, nil, host, func(context.Context, func(context.Context, NodeInput) error) error {
+		t.Fatal("busy burst compute entered the executor")
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	after := capacityRow(t, fixture, "job")

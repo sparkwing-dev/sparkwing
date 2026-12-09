@@ -4,25 +4,28 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
+	"sync/atomic"
 
+	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
 
 // StartGate asks the store for permission before acquiring optional host compute.
 type StartGate struct {
-	state        CapacityStore
-	compute      *LocalAdmission
-	required     bool
-	memoSessions chan struct{}
-	Queued       func(context.Context, runspec.NodeRef, runstate.AcquireSlotResponse) error
+	state    CapacityStore
+	compute  *LocalAdmission
+	required bool
+	billing  func(context.Context, NodeInput) *capability.BillingProvenance
+	Queued   func(context.Context, runspec.NodeRef, runstate.AcquireSlotResponse) error
 }
 
 // perf: each award constructs its own host, so pre-admission SDK sessions share one process-wide slot.
-var processMemoSessions = make(chan struct{}, 1)
+var processMemoActive atomic.Bool
 
 func ComposeStartGate(state CapacityStore, compute *LocalAdmission, required bool) StartGate {
-	return StartGate{state: state, compute: compute, required: required, memoSessions: processMemoSessions}
+	return StartGate{state: state, compute: compute, required: required}
 }
 
 // perf: one run holds no more claims waiting for this machine than its grantable cores admit as one-core jobs,
@@ -59,57 +62,66 @@ func (g StartGate) claimPermit(ctx context.Context, input NodeInput, leave func(
 }
 
 func (g StartGate) executeClaim(ctx context.Context, input NodeInput, leave func(), host NodeHost, execute func(context.Context, func(context.Context, NodeInput) error) error) error {
-	native, ok := host.(*nodeExecutor)
-	if !ok || g.compute == nil || !input.memoBeforeAdmission {
-		return g.claimedNode(ctx, input, leave, func(ctx context.Context) error { return execute(ctx, host.Execute) })
+	var probe func(context.Context, acquireNode) error
+	if native, ok := host.(*nodeExecutor); ok && input.memoBeforeAdmission && g.billing != nil {
+		probe = func(ctx context.Context, onMiss acquireNode) error {
+			return execute(ctx, func(ctx context.Context, current NodeInput) error {
+				return native.execute(ctx, current, onMiss)
+			})
+		}
 	}
-	granted, err := g.claimPermit(ctx, input, leave)
-	if err != nil || !granted {
-		return err
-	}
-	admission := &memoAdmission{sessions: g.memoSessions, acquire: func(ctx context.Context, body func(context.Context) error) error {
-		return g.compute.node(ctx, input.Accepted, admissionRow(input), func(ctx context.Context) error {
-			if leave != nil {
-				leave()
-			}
-			return body(ctx)
-		})
-	}}
-	return execute(ctx, func(ctx context.Context, current NodeInput) error {
-		return native.execute(ctx, current, admission)
-	})
+	return g.admitClaim(ctx, input, leave, func(ctx context.Context) error { return execute(ctx, host.Execute) }, probe)
 }
 
+type acquireNode func(context.Context, func(context.Context) error) error
+
 // safety: leave releases claim inventory when the job waits for a concurrency group or reaches machine capacity.
-func (g StartGate) claimedNode(ctx context.Context, input NodeInput, leave func(), body func(context.Context) error) error {
+func (g StartGate) admitClaim(ctx context.Context, input NodeInput, leave func(), body func(context.Context) error, probe func(context.Context, acquireNode) error) error {
 	granted, err := g.claimPermit(ctx, input, leave)
 	if err != nil || !granted {
 		return err
 	}
-	admitted := func(ctx context.Context) error {
+	admitted := func(ctx context.Context, run func(context.Context) error) error {
 		if leave != nil {
 			leave()
 		}
-		return body(ctx)
+		return run(ctx)
 	}
 	if g.compute == nil {
-		return admitted(ctx)
+		return admitted(ctx, body)
 	}
 	row := admissionRow(input)
 	var spec runspec.Spec
 	if err := json.Unmarshal(input.Accepted.Spec, &spec); err != nil {
 		return err
 	}
-	if spec.Request.Request.Burst == nil {
-		return g.compute.node(ctx, input.Accepted, row, admitted)
+	blocking := func(ctx context.Context, run func(context.Context) error) error {
+		return g.compute.node(ctx, input.Accepted, row, func(ctx context.Context) error { return admitted(ctx, run) })
 	}
-	err = g.compute.tryNode(ctx, input.Accepted, row, admitted)
-	if !errors.Is(err, errComputeBusy) {
-		return err
+	burst := spec.Request.Request.Burst != nil
+	if burst || probe != nil {
+		err := g.compute.tryNode(ctx, input.Accepted, row, func(ctx context.Context) error { return admitted(ctx, body) })
+		if !errors.Is(err, errComputeBusy) {
+			return err
+		}
+		if burst {
+			binding := runstate.CapacityBinding{RunID: input.Accepted.RunID, NodeID: input.NodeID, Generation: int64(input.Generation)}
+			return g.state.RelinquishStart(ctx, binding, executorActor(input))
+		}
+		if processMemoActive.CompareAndSwap(false, true) {
+			release := sync.OnceFunc(func() { processMemoActive.Store(false) })
+			defer release()
+			// safety: a probe starts an attempt, which may start or affect billing before admission.
+			if billing := g.billing(ctx, input); billing != nil && !billing.Metered {
+				return probe(ctx, func(ctx context.Context, run func(context.Context) error) error {
+					release()
+					return blocking(ctx, run)
+				})
+			}
+			release()
+		}
 	}
-
-	binding := runstate.CapacityBinding{RunID: input.Accepted.RunID, NodeID: input.NodeID, Generation: int64(input.Generation)}
-	return g.state.RelinquishStart(ctx, binding, executorActor(input))
+	return blocking(ctx, body)
 }
 
 func admissionRow(input NodeInput) runstate.NodeRow {

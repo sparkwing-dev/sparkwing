@@ -11,6 +11,10 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
 
+func (g StartGate) claimedNode(ctx context.Context, input NodeInput, leave func(), body func(context.Context) error) error {
+	return g.admitClaim(ctx, input, leave, body, nil)
+}
+
 type capacityProbe struct {
 	bindings     []runstate.CapacityBinding
 	admit        func(context.Context) (runstate.AcquireSlotResponse, error)

@@ -99,11 +99,13 @@ needs its own key when its inputs differ.
 
 A hit restores the recorded output and artifact references. The host skips the
 job's body and execution hooks, then settles it as memoized and releases its
-job groups. The job still waits for its concurrency slot. Ordinary local jobs
-and jobs already claimed by a runner that shares local admission verify the
-memo before asking the machine for CPU or memory. On a miss, the attempt's
-elapsed time includes its machine-admission wait. Burst jobs still try machine
-admission first. A runner on a full machine still withdraws new job claims.
+job groups. The job still waits for its concurrency slot. When machine
+admission would make an ordinary local job or an already-awarded runner job
+wait, the host can check the memo first. One job per process can use this
+check. Metered jobs and jobs with `SkipIf` use normal admission. A miss
+recomputes the key and checks the memo again after obtaining the lease.
+Burst jobs still check the memo under their lease. A runner on a full
+machine still withdraws new job claims.
 Declare file results with
 [`Artifacts`](artifacts.md); `Consumes` stages those files for a dependent job.
 
