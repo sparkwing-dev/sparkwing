@@ -1785,6 +1785,10 @@ CREATE INDEX idx_capabilities_parent ON capabilities(parent_kind,parent_id);
 
 CREATE INDEX idx_capabilities_team_expiry ON capabilities(team,expires_at);
 
+CREATE INDEX idx_capabilities_retention ON capabilities((CASE WHEN revoked_at IS NULL OR expires_at < revoked_at THEN expires_at ELSE revoked_at END),prefix);
+
+CREATE INDEX idx_capabilities_retention_prefix ON capabilities(prefix,(CASE WHEN revoked_at IS NULL OR expires_at < revoked_at THEN expires_at ELSE revoked_at END));
+
 CREATE INDEX idx_capabilities_recent_claim_observation ON capabilities(last_used_at) WHERE claim_observation_json IS NOT NULL;
 
 CREATE INDEX idx_capabilities_binding ON capabilities(team,bind_run,bind_node,bind_generation);
@@ -1795,9 +1799,9 @@ CREATE INDEX idx_run_effects_due ON run_effects(team,next_at) WHERE delivered_re
 
 CREATE INDEX idx_blob_records_expiry ON blob_records(team,expires_at);
 
-CREATE INDEX idx_blob_records_digest ON blob_records(team,digest);
+CREATE INDEX idx_blob_records_digest ON blob_records(team,digest,repo_key);
 
-CREATE INDEX idx_blob_records_manifest ON blob_records(team,manifest_digest);
+CREATE INDEX idx_blob_records_manifest ON blob_records(team,manifest_digest,repo_key);
 
 CREATE INDEX idx_blob_records_repo_ref ON blob_records(team,repo_key,ref_scope,kind);
 

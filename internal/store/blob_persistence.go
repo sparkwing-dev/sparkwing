@@ -75,6 +75,7 @@ func validBlobDigest(digest blob.Digest) bool {
 }
 
 type blobActor struct {
+	jobSpec json.RawMessage
 	// safety: prepared artifacts cross worker host partitions within a sealed run or its exact-source child.
 	preparedFacts blob.RefFacts
 	request       runspec.Request
@@ -196,6 +197,7 @@ func resolveBlobAuthorityTx(ctx context.Context, tx *storeTx, team Team, input b
 			return a, holderRefusal()
 		}
 		a.source.Kind = blob.UploadJob
+		a.jobSpec = row.Spec
 		a.source.Attempt = runspec.Optional[runspec.AttemptIdentity]{Set: true, Value: runspec.AttemptIdentity{Team: string(team), RunID: c.Binding.RunID, NodeID: c.Binding.NodeID, Attempt: int64(row.Attempt), Generation: int64(row.Generation)}}
 		a.authority.Attempt = a.source.Attempt
 	case c.Unit == capability.UnitTrigger || c.Unit == capability.UnitPlan || c.Unit == capability.UnitEval:

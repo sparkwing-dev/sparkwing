@@ -153,8 +153,16 @@ func blobReadSetTx(ctx context.Context, tx *storeTx, a blobActor, digest blob.Di
 }
 
 func firstBlobReadEdgeTx(ctx context.Context, tx *storeTx, a blobActor, digest blob.Digest) (blob.ReadSet, error) {
-	return blobReadEdgesTx(ctx, tx, a, digest, func(blob.ReadEdge) bool { return true })
+	if tx.dialect == DialectSQLite && a.source.Kind == blob.UploadJob {
+		var spec nodewire.JobSpec
+		if json.Unmarshal(a.jobSpec, &spec) == nil {
+			return firstJobBlobEdgeTx(ctx, tx, a, digest, spec)
+		}
+	}
+	return blobReadEdgesTx(ctx, tx, a, digest, anyBlobReadEdge)
 }
+
+func anyBlobReadEdge(blob.ReadEdge) bool { return true }
 
 func blobReadEdgesTx(ctx context.Context, tx *storeTx, a blobActor, digest blob.Digest, accepts func(blob.ReadEdge) bool) (blob.ReadSet, error) {
 	set := blob.ReadSet{Reader: a.authority.Attempt.Value}
@@ -175,6 +183,11 @@ func blobReadEdgesTx(ctx context.Context, tx *storeTx, a blobActor, digest blob.
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return set, err
 	}
+	return blobReadCandidateEdgesTx(ctx, tx, a, digest, candidates, accepts)
+}
+
+func blobReadCandidateEdgesTx(ctx context.Context, tx *storeTx, a blobActor, digest blob.Digest, candidates []blobReadCandidate, accepts func(blob.ReadEdge) bool) (blob.ReadSet, error) {
+	set := blob.ReadSet{Reader: a.authority.Attempt.Value}
 	if accepts != nil {
 		slices.SortStableFunc(candidates, func(left, right blobReadCandidate) int {
 			switch {
@@ -196,10 +209,7 @@ func blobReadEdgesTx(ctx context.Context, tx *storeTx, a blobActor, digest blob.
 		if !allowed {
 			continue
 		}
-		edge.Reader = set.Reader
-		edge.Source = c.source.Attempt.Value
-		edge.Digest = digest
-		edge.Record = blob.RecordKey{Team: a.capability.Team, Kind: c.kind, Name: c.name, Scope: blob.Scope{Repo: runspec.RepoKey(c.repo), Ref: c.facts.Scope, Pipeline: c.pipeline, Job: c.source.Attempt.Value.NodeID}}
+		edge = c.readEdge(a, digest, edge)
 		if accepts == nil {
 			set.Edges = append(set.Edges, edge)
 		} else if accepts(edge) {
@@ -208,6 +218,14 @@ func blobReadEdgesTx(ctx context.Context, tx *storeTx, a blobActor, digest blob.
 		}
 	}
 	return set, nil
+}
+
+func (c blobReadCandidate) readEdge(a blobActor, digest blob.Digest, edge blob.ReadEdge) blob.ReadEdge {
+	edge.Reader = a.authority.Attempt.Value
+	edge.Source = c.source.Attempt.Value
+	edge.Digest = digest
+	edge.Record = blob.RecordKey{Team: a.capability.Team, Kind: c.kind, Name: c.name, Scope: blob.Scope{Repo: runspec.RepoKey(c.repo), Ref: c.facts.Scope, Pipeline: c.pipeline, Job: c.source.Attempt.Value.NodeID}}
+	return edge
 }
 
 func blobCandidateEdgeTx(ctx context.Context, tx *storeTx, a blobActor, c blobReadCandidate) (blob.ReadEdge, bool, error) {

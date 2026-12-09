@@ -105,19 +105,31 @@ ORDER BY b.created_at,b.team,b.kind,b.scope,b.name LIMIT ?)`, now.UnixNano(), no
 	return res.RowsAffected()
 }
 
+const capabilityRetentionDeadlineSQL = `CASE WHEN revoked_at IS NULL OR expires_at < revoked_at THEN expires_at ELSE revoked_at END`
+
 func (op *Operator) deleteRetentionCapabilitiesTx(ctx context.Context, tx *storeTx, cutoff time.Time, limit int) (int64, error) {
-	res, err := tx.execContext(ctx, `DELETE FROM capabilities WHERE prefix IN (SELECT c.prefix FROM capabilities c
-WHERE ((c.expires_at IS NOT NULL AND c.expires_at <= ?) OR (c.revoked_at IS NOT NULL AND c.revoked_at <= ?))
-AND NOT EXISTS (SELECT 1 FROM capabilities child WHERE child.parent_kind = 'capability' AND child.parent_id = c.prefix)
-ORDER BY c.prefix LIMIT ?)`, cutoff.UnixNano(), cutoff.UnixNano(), limit)
+	var indexHint string
+	if tx.dialect == DialectSQLite {
+		// perf: sort a bounded set of due keys. A larger backlog is cheaper to read in deletion order.
+		const batches = 8
+		probe := batches * min(limit, math.MaxInt/batches)
+		var large bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM capabilities INDEXED BY idx_capabilities_retention
+WHERE (`+capabilityRetentionDeadlineSQL+`) <= ? LIMIT 1 OFFSET ?)`, cutoff.UnixNano(), probe).Scan(&large); err != nil {
+			return 0, err
+		}
+		indexHint = " INDEXED BY idx_capabilities_retention"
+		if large {
+			indexHint = " INDEXED BY idx_capabilities_retention_prefix"
+		}
+	}
+	res, err := tx.execContext(ctx, `DELETE FROM capabilities WHERE prefix IN (SELECT c.prefix FROM capabilities c`+indexHint+`
+WHERE (`+capabilityRetentionDeadlineSQL+`) <= ? AND NOT EXISTS (SELECT 1 FROM capabilities child WHERE child.parent_kind = 'capability' AND child.parent_id = c.prefix)
+ORDER BY c.prefix LIMIT ?)`, cutoff.UnixNano(), limit)
 	if err != nil {
 		return 0, err
 	}
-	count, err := res.RowsAffected()
-	if err != nil {
-		return 0, err
-	}
-	return count, nil
+	return res.RowsAffected()
 }
 
 func (op *Operator) deleteRetentionEffectsTx(ctx context.Context, tx *storeTx, cutoff time.Time, limit int) (int64, error) {
