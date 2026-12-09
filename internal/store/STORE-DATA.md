@@ -9,8 +9,14 @@ counter domains, boolean flags, and nonempty concurrency keys. Installations
 are referenced with their tenant. Job receipts reference the exact attempt and
 generation. Sessions, memberships and identities reference an existing account.
 The schema counterexample suites exercise these rules against either dialect.
-The baseline version is 55. Both dialects are translated from `schema.sql`.
+The baseline version is 57. Both dialects are translated from `schema.sql`.
 Schema 55 records the source and lineage fields displayed in run listings.
+Schema 56 indexes runner registrations and claimed evaluation leases. Schema 57
+indexes the earlier of capability expiration and revocation in two orders. A
+deadline-first lookup finds small batches. A prefix-first lookup can stop
+after finding a full batch without reading credential payloads. The
+blob digest and manifest digest indexes also cover the repository key used
+to authorize shared uploads.
 A fresh store gets the baseline whole. `schemaUpgrades` in `schema_upgrade.go`
 lists the forward steps, each keyed by the version and baseline digest a release
 recorded, and an older supported store takes every later step in the same open

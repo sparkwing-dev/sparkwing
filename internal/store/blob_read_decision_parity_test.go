@@ -80,6 +80,17 @@ FROM blob_records WHERE team='a' AND name LIKE 'history-%'`, now).Scan(&randomiz
 							return err
 						}
 						if !legacy {
+							first, err := firstBlobReadEdgeTx(ctx, tx, a, reader.Digest)
+							if err != nil {
+								return err
+							}
+							all, err := blobReadSetTx(ctx, tx, a, reader.Digest)
+							if err != nil {
+								return err
+							}
+							if (len(first.Edges) > 0) != (len(all.Edges) > 0) {
+								t.Errorf("first-edge lookup returned %d edges for a read set of size %d", len(first.Edges), len(all.Edges))
+							}
 							return (&blobRecords{tenant: &Tenant{s: s, team: team}}).authorizeDigestTx(ctx, tx, a, blob.KindOutput, reader.Digest)
 						}
 						return legacyBlobWriteDecision(ctx, tx, a, reader.Digest, writeCheck)
