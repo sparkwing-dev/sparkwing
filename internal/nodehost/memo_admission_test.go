@@ -91,6 +91,7 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 		{name: "callback", record: "hit", callback: true},
 		{name: "runner", record: "hit", callback: true, runner: true},
 		{name: "miss"},
+		{name: "hit-after-queue", record: "late-hit"},
 		{name: "unverifiable", record: "unverifiable"},
 		{name: "cancel", runner: true, cancel: true},
 		{name: "hosted", record: "hit", callback: true, runner: true, hosted: true},
@@ -194,7 +195,7 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 				}
 				return f
 			}
-			if tc.record != "" {
+			publishMemo := func() {
 				warm := fixture()
 				warm.Host.Executor = executor(warm, false, nil)
 				if result, err := warm.Host.Run(t.Context(), warm.Input); err != nil || result.Outcome != "success" {
@@ -206,6 +207,9 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 					}
 					t.Fatalf("populate cache: %+v, %v", result, err)
 				}
+			}
+			if tc.record != "" && tc.record != "late-hit" {
+				publishMemo()
 			}
 
 			f := fixture()
@@ -288,6 +292,9 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 				if queryErr != nil || len(state.Waiters) != 1 {
 					t.Errorf("missing queued job: %+v, %v", state.Waiters, queryErr)
 				}
+				if tc.record == "late-hit" {
+					publishMemo()
+				}
 				if tc.cancel {
 					_, cancelErr := f.Tenant.TransitionRun(ctx, runstate.RunTransition{RunID: ref.RunID, Actor: f.Control, To: runstate.RunCancelled, Cause: runstate.RunCancel})
 					if cancelErr != nil {
@@ -309,6 +316,9 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 			if tc.record != "hit" {
 				want, wantBodies, wantBlocking, wantHolders = runstate.NodeSuccess, 1, 1, 0
 			}
+			if tc.record == "late-hit" {
+				want, wantBodies = runstate.NodeMemoized, 0
+			}
 			if tc.cancel {
 				want, wantBodies, wantHolders = runstate.NodeCancelled, 0, 1
 				var cancelled *lease.CancelError
@@ -326,6 +336,13 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 			row, readErr := f.Tenant.ReadNode(t.Context(), ref)
 			if readErr != nil || row.Outcome != want || row.Status != runstate.StatusDone || row.ClaimedBy != "" {
 				t.Errorf("job did not settle as %s: %+v, %v", want, row, readErr)
+			}
+			if tc.record == "late-hit" {
+				var attempts int
+				err := teststore.SQL(t, db).QueryRowContext(t.Context(), "SELECT count(*) FROM node_attempts WHERE run_id=? AND node_id=?", ref.RunID, ref.NodeID).Scan(&attempts)
+				if err != nil || attempts != 1 || row.Attempt != 1 {
+					t.Errorf("memo hit after admission: ordinal=%d attempts=%d, want one attempt at ordinal 1: %v", row.Attempt, attempts, err)
+				}
 			}
 			state, queryErr := query(t.Context())
 			if queryErr != nil || tries.Load() != wantTries || blocking.Load() != wantBlocking || bodies.Load() != wantBodies || len(state.Holders) != wantHolders || len(state.Waiters) != 0 || sawQueue != (wantBlocking > 0) {
