@@ -10,7 +10,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
 	"github.com/sparkwing-dev/sparkwing/internal/nodehost"
-	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/runners"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
@@ -43,13 +42,7 @@ func bindLocalRunHost(ctx context.Context, home string, options client.EngineOpt
 	if options.URL != wingdclient.APIBaseURL {
 		admission.Controller = options.URL
 	}
-	hosting := runners.NativeHosting(runners.NativeHostingConfig{
-		Home: home, Controller: options, Admission: admission, SubmitAccept: procenv.SubmitAcceptAll(), RequesterSecrets: requesterSecrets,
-		LocalController: usesLocalControllerSocket(options),
-		Source: func(_ context.Context, unit controllerwire.ClaimedUnit, connection client.EngineOptions) (source.Options, error) {
-			return localAwardSourceOptions(home, unit, connection)
-		},
-	})
+	hosting := runners.NativeHosting(localNativeHostingConfig(home, options, admission, requesterSecrets))
 	services, principal, err := hosting.Bind(ctx, award, controller)
 	defer func() {
 		if err != nil && services.Close != nil {

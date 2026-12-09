@@ -16,14 +16,18 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/source"
 )
 
-func localRunnerHosting(home string, options client.EngineOptions) runners.Hosting {
-	hosting := runners.NativeHosting(runners.NativeHostingConfig{
-		Home: home, Controller: options, Admission: nodehost.MachineAdmission(home, installedVersion()), SubmitAccept: procenv.SubmitAcceptAll(),
+func localNativeHostingConfig(home string, options client.EngineOptions, admission *nodehost.LocalAdmission, requesterSecrets map[string]string) runners.NativeHostingConfig {
+	return runners.NativeHostingConfig{
+		Home: home, Controller: options, Admission: admission, SubmitAccept: procenv.SubmitAcceptAll(), RequesterSecrets: requesterSecrets,
 		LocalController: usesLocalControllerSocket(options),
 		Source: func(_ context.Context, unit controllerwire.ClaimedUnit, connection client.EngineOptions) (source.Options, error) {
 			return localAwardSourceOptions(home, unit, connection)
 		},
-	})
+	}
+}
+
+func localRunnerHosting(home string, options client.EngineOptions) runners.Hosting {
+	hosting := runners.NativeHosting(localNativeHostingConfig(home, options, nodehost.MachineAdmission(home, installedVersion()), nil))
 	bind := hosting.Bind
 	hosting.Bind = func(ctx context.Context, unit controllerwire.ClaimedUnit, controller controllerwire.Controller) (nodehost.NativeServices, capability.Principal, error) {
 		services, principal, err := bind(ctx, unit, controller)

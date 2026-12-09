@@ -61,11 +61,6 @@ func memoBeforeAdmission(spec runspec.Spec, declaration json.RawMessage) bool {
 	if spec.Resolved.Settings.Options.NoMemo.Value {
 		return false
 	}
-	var job struct {
-		Memo     *json.RawMessage `json:"memo"`
-		Closures struct {
-			SkipIf []string `json:"skip_if"`
-		} `json:"closures"`
-	}
+	var job nodewire.JobSpec
 	return json.Unmarshal(declaration, &job) == nil && job.Memo != nil && len(job.Closures.SkipIf) == 0
 }

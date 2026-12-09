@@ -29,6 +29,27 @@ type nativeHostingTransport func(*http.Request) (*http.Response, error)
 
 func (f nativeHostingTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+func TestNativeHostingLocalMemoRequiresDirectNonLauncherAward(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		local, launcher bool
+		delivery        capability.DeliveryPurpose
+		want            bool
+	}{
+		{name: "direct local", local: true, delivery: capability.DeliveryDirect, want: true},
+		{name: "hosted", delivery: capability.DeliveryDirect},
+		{name: "launcher", local: true, launcher: true, delivery: capability.DeliveryDirect},
+		{name: "bootstrap", local: true, delivery: capability.DeliveryBootstrap},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := NativeHostingConfig{LocalController: tc.local, Controller: client.EngineOptions{Launcher: tc.launcher}}
+			if got := cfg.localMemoController(controllerwire.ClaimedUnit{Delivery: tc.delivery}); got != tc.want {
+				t.Fatalf("launcher=%t delivery=%s early probe=%t, want %t", tc.launcher, tc.delivery, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestNativeHostingKeepsAwardTransportAndCapturedInputs(t *testing.T) {
 	for _, kind := range []capability.UnitKind{capability.UnitTrigger, capability.UnitNode} {
 		for _, local := range []bool{false, true} {

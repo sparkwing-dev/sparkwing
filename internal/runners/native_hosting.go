@@ -31,6 +31,10 @@ type NativeHostingConfig struct {
 	LocalController bool
 }
 
+func (cfg NativeHostingConfig) localMemoController(unit controllerwire.ClaimedUnit) bool {
+	return cfg.LocalController && !cfg.Controller.Launcher && unit.Delivery == capability.DeliveryDirect
+}
+
 // NativeHosting shares the native owner and job composition across runner placements.
 func NativeHosting(cfg NativeHostingConfig) Hosting {
 	return Hosting{ControllerURL: cfg.Controller.URL, HTTP: cfg.Controller.HTTP, Calls: cfg.Controller.Calls, CallBound: cfg.Controller.CallBound, Bind: func(ctx context.Context, unit controllerwire.ClaimedUnit, controller controllerwire.Controller) (services nodehost.NativeServices, principal capability.Principal, err error) {
@@ -104,7 +108,7 @@ func NativeHosting(cfg NativeHostingConfig) Hosting {
 			Renew: func(ctx context.Context, _ string, computing bool) (runstate.LeaseBeat, error) {
 				return state.RenewOwner(ctx, runstate.Actor{}, computing)
 			},
-			LocalController: cfg.LocalController && !cfg.Controller.Launcher && unit.Delivery == capability.DeliveryDirect,
+			LocalController: cfg.localMemoController(unit),
 		}, private))
 		if err != nil {
 			return services, principal, err

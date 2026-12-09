@@ -113,12 +113,13 @@ func TestNativeServicesUsesSharedInterfacesAndCapturedEnvironment(t *testing.T) 
 
 func TestNativeClaimMemoProbeRequiresLocalControllerAndDirectUnmeteredAward(t *testing.T) {
 	for _, tc := range []struct {
-		name                      string
-		local, metered, wantProbe bool
-		delivery                  capability.DeliveryPurpose
+		name                                string
+		local, nonLocal, metered, wantProbe bool
+		delivery                            capability.DeliveryPurpose
 	}{
 		{name: "hosted", delivery: capability.DeliveryDirect},
 		{name: "local", local: true, delivery: capability.DeliveryDirect, wantProbe: true},
+		{name: "non-local-subject", local: true, nonLocal: true, delivery: capability.DeliveryDirect},
 		{name: "metered", local: true, metered: true, delivery: capability.DeliveryDirect},
 		{name: "bootstrap", local: true, delivery: capability.DeliveryBootstrap},
 	} {
@@ -136,6 +137,9 @@ func TestNativeClaimMemoProbeRequiresLocalControllerAndDirectUnmeteredAward(t *t
 			principal.Capability.Unit = capability.UnitNode
 			principal.Capability.Purpose = capability.PurposeWork
 			principal.Capability.Delivery = tc.delivery
+			if tc.nonLocal {
+				principal.Capability.Subject.Kind = capability.SubjectMachine
+			}
 			principal.Capability.Binding = capability.Binding{
 				Kind: capability.BindingNode, RunID: input.Accepted.RunID, NodeID: input.NodeID,
 				Holder: input.Authority.Holder, Generation: int64(input.Generation),

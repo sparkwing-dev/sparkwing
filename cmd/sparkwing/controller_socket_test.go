@@ -35,12 +35,12 @@ func TestMemoProbeLocalControllerProofUsesPrivateTransport(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeTransport()
-	if !usesLocalControllerSocket(options) {
-		t.Fatal("private controller socket was not recognized")
+	if !localNativeHostingConfig(t.TempDir(), options, nil, nil).LocalController {
+		t.Fatal("native CLI and runner hosts did not receive local-controller proof from the private socket")
 	}
 	options.HTTP = &http.Client{}
-	if usesLocalControllerSocket(options) {
-		t.Fatal("HTTP client was accepted based on its URL")
+	if localNativeHostingConfig(t.TempDir(), options, nil, nil).LocalController {
+		t.Fatal("native CLI and runner hosts received local-controller proof from an HTTP URL")
 	}
 }
 

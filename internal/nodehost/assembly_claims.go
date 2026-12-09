@@ -77,7 +77,7 @@ func (c *nodeClaims) memoBilling(principal capability.Principal, input NodeInput
 }
 
 func memoWorkBilling(credential capability.Capability) *capability.BillingProvenance {
-	if credential.Unit != capability.UnitNode || credential.Purpose != capability.PurposeWork || credential.Delivery != capability.DeliveryDirect {
+	if credential.Subject.Kind != capability.SubjectLocal || credential.Unit != capability.UnitNode || credential.Purpose != capability.PurposeWork || credential.Delivery != capability.DeliveryDirect {
 		return nil
 	}
 	return credential.Billing
