@@ -20,6 +20,41 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.90.0] - 2026-12-09
+
+### Added
+
+- **cli:** Add `sparkwing daemon stop --force` to abandon held local jobs
+  and stop the runner, controller and dashboard
+
+
+- **Cloud billing:** Hosted PostgreSQL controllers can prepay eligible jobs in 120- or 180-second slices
+  Set `SPARKWING_HOSTED_SLICE_SECONDS` at startup. Overflow jobs and jobs with
+  insufficient funds for the preferred slice use the [60-second slice](docs/billing.md#metering).
+
+### Changed
+
+- **controller:** Let local snapshot and node lookup requests read during SQLite writes
+  File-backed WAL stores use one read-only connection for these requests, which see the last committed state.
+
+
+- **Storage (Breaking):** Retention sweeps and shared uploads use narrower lookups
+  The controller indexes capability expiration and revocation and includes the
+  repository in its blob and manifest digest indexes. The schema baseline advances to version 57.
+  See the [schema 57 upgrade guide](docs/migrations/v0.90.0.md#upgrade-the-store-in-place-to-schema-baseline-57).
+
+### Fixed
+
+- **Cloud billing:** Late heartbeats record the billing hold stop before refusing renewal
+  When the controller first sees a job heartbeat after the drain, it expires
+  the lease and bills the job through the moment it refuses renewal.
+
+
+- **Storage:** Empty job outputs hold the SQLite connection for less time
+  Upload reservations check matching records in the job's repository before
+  loading their source and job data. A digest shared by many records in that
+  repository or by many manifests in the team can still take longer to check.
+
 ## [v0.89.0] - 2026-12-08
 
 ### Changed
