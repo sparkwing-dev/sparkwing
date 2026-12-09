@@ -77,23 +77,23 @@ func (d *Daemon) controllerHTTP(next http.Handler) http.Handler {
 			d.recordJournal("drain_begin", nil, nil)
 			force := path == "drain-force"
 			d.runnerChanges.lock()
-			if d.forceInProgress || force && d.controlState().shuttingDown {
+			if d.forceInProgress.Load() || force && d.controlState().shuttingDown {
 				d.runnerChanges.unlock()
 				writeLocalRunnerFailure(w, errControllerStopping)
 				return
 			}
 			var remaining int
 			if force {
-				d.forceInProgress = true
+				d.forceInProgress.Store(true)
 				remaining, err = d.forceLocalRunnerShutdown(r.Context(), subject)
 				if err == nil {
 					defer func() {
 						d.runnerChanges.lock()
-						d.forceInProgress = false
+						d.forceInProgress.Store(false)
 						d.runnerChanges.unlock()
 					}()
 				} else {
-					d.forceInProgress = false
+					d.forceInProgress.Store(false)
 				}
 			} else {
 				remaining, err = d.beginDrain()

@@ -28,7 +28,7 @@ func (d *Daemon) launchLocalRunner(start func(func(localhostwire.LocalRunnerInst
 func (d *Daemon) finishGracefulDrain(reason string) {
 	d.runnerChanges.lock()
 	defer d.runnerChanges.unlock()
-	if !d.forceInProgress && !d.controlState().shuttingDown {
+	if !d.forceInProgress.Load() && !d.controlState().shuttingDown {
 		d.shutdownWithReason(reason)
 	}
 }

@@ -327,16 +327,41 @@ func TestForcedControllerStopWaitsForClosingRunnerJobs(t *testing.T) {
 	})
 }
 
-func TestDrainingControllerRefusesLateAdmissionProcessWrites(t *testing.T) {
-	testhome.Set(t, testhome.TempDir(t))
-	d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
-	t.Setenv("SPARKWING_HOME", d.layout.home)
-	job := startAdmissionOrphan(t)
-	held := registerAdmissionOrphan(t, d, job)
-	d.markDraining()
-	response := admissionHTTPCall(t, d, http.MethodPost, "/requests/"+held.ID+"/process", map[string]any{"pid": job.root, "process_birth": job.birth})
-	if response.Code != http.StatusServiceUnavailable {
-		t.Fatalf("draining controller recorded a measurement root: %d %s", response.Code, response.Body)
+func TestAdmissionProcessWritesDuringGracefulAndForcedDrain(t *testing.T) {
+	for _, force := range []bool{false, true} {
+		t.Run(fmt.Sprint(force), func(t *testing.T) {
+			testhome.Set(t, testhome.TempDir(t))
+			d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
+			t.Setenv("SPARKWING_HOME", d.layout.home)
+			job := startAdmissionOrphan(t)
+			held := registerAdmissionOrphan(t, d, job)
+			writeProcess := func() int {
+				return admissionHTTPCall(t, d, http.MethodPost, "/requests/"+held.ID+"/process", map[string]any{"pid": job.root, "process_birth": job.birth}).Code
+			}
+			if !force {
+				d.markDraining()
+				if status := writeProcess(); status != http.StatusOK {
+					t.Fatalf("graceful drain process write = %d", status)
+				}
+				return
+			}
+			d.cfg.Runs = &runnerHTTPFixture{}
+			d.runnerHost = crontimer.Host{
+				GOOS: "linux", SparkwingHome: d.layout.home,
+				Stat: func(string) (os.FileInfo, error) { return os.Stat(d.layout.home) },
+				Exec: func(context.Context, string, ...string) (string, error) {
+					if status := writeProcess(); status != http.StatusServiceUnavailable {
+						t.Errorf("process write during force = %d", status)
+					}
+					return "[]", nil
+				},
+			}
+			w := httptest.NewRecorder()
+			d.controllerHTTP(http.NotFoundHandler()).ServeHTTP(w, controllerHTTPRequest(t, http.MethodPost, "drain-force", "", true))
+			if w.Code != http.StatusOK {
+				t.Fatalf("force stop = %d %s", w.Code, w.Body)
+			}
+		})
 	}
 }
 

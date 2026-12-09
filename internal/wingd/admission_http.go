@@ -697,7 +697,7 @@ func (d *Daemon) processAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if !command && (d.draining || d.shuttingDown) {
+	if !command && (d.forceInProgress.Load() || d.shuttingDown) {
 		writeLocalRunnerFailure(w, errControllerStopping)
 		return
 	}
