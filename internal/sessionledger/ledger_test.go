@@ -217,3 +217,15 @@ func TestSweepOfAMissingLedgerIsEmpty(t *testing.T) {
 
 // OpenWithProbe returns the ledger at dir with a caller-supplied probe.
 func OpenWithProbe(dir string, probe probe) *Ledger { return &Ledger{dir: dir, probe: probe} }
+
+func TestSweepChecksLivenessOfSelectedOwners(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("SPARKWING_HOME", t.TempDir())
+	probe := &fakeProbe{alive: map[int]bool{1000: true}}
+	ledger := OpenWithProbe(t.TempDir(), probe)
+	record(t, ledger, "run", "job", 1000)
+	outcomes, err := ledger.Sweep(t.Context(), SweepOptions{StoppedOwner: func(int, string) bool { return true }})
+	if err != nil || len(outcomes) != 1 || outcomes[0].Verdict != VerdictLive || len(probe.terminated) != 0 {
+		t.Fatalf("selected live owner was not spared: outcomes=%+v terminated=%+v err=%v", outcomes, probe.terminated, err)
+	}
+}

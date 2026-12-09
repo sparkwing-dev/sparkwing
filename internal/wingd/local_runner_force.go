@@ -79,7 +79,7 @@ func (d *Daemon) forceLocalRunnerShutdown(ctx context.Context, subject string) (
 	}
 	ledger := sessionledger.Open(paths.PathsAt(d.layout.home).SessionLedgerDir())
 	outcomes, err := ledger.Sweep(ctx, sessionledger.SweepOptions{StoppedOwner: func(pid int, birth string) bool {
-		return slices.ContainsFunc(owned, func(instance localhostwire.LocalRunnerInstance) bool {
+		return pid > 1 && birth != "" && slices.ContainsFunc(owned, func(instance localhostwire.LocalRunnerInstance) bool {
 			return instance.PID == pid && instance.ProcessBirth == birth
 		})
 	}})

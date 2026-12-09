@@ -2,6 +2,7 @@ package wingd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -450,6 +451,41 @@ func TestForcedControllerStopBootsOutLaunchdAfterRunnerExit(t *testing.T) {
 			d.controllerHTTP(http.NotFoundHandler()).ServeHTTP(w, controllerHTTPRequest(t, http.MethodPost, "drain-force", "", true))
 			if want := []string{"kill gui/42/" + unit, "bootout gui/42/" + unit}; w.Code != http.StatusOK || !slices.Equal(calls, want) {
 				t.Fatalf("force stop = %d %s, commands = %v", w.Code, w.Body, calls)
+			}
+		})
+	}
+}
+
+func TestForcedControllerStopIgnoresInvalidLedgerOwners(t *testing.T) {
+	for _, pid := range []int{0, 1, os.Getpid()} {
+		t.Run(fmt.Sprint(pid), func(t *testing.T) {
+			testhome.Set(t, testhome.TempDir(t))
+			d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
+			t.Setenv("SPARKWING_HOME", d.layout.home)
+			unrelated := startAdmissionOrphan(t)
+			d.cfg.Runs = &runnerHTTPFixture{}
+			d.launchedRunners = []localhostwire.LocalRunnerInstance{{ID: "starting", PID: pid}}
+			dir := filepath.Join(paths.PathsAt(d.layout.home).SessionLedgerDir(), "run", "job")
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			data, err := json.Marshal(sessionledger.Record{
+				Run: "run", Node: "job", OwnerPID: pid,
+				Handle: sessionledger.Handle{Kind: "session", LeaderPID: unrelated.root, SessionID: unrelated.root, LeaderBirth: unrelated.birth},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "invalid.json"), data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			d.controllerHTTP(http.NotFoundHandler()).ServeHTTP(w, controllerHTTPRequest(t, http.MethodPost, "drain-force", "", true))
+			if w.Code != http.StatusOK {
+				t.Errorf("force stop = %d %s", w.Code, w.Body)
+			}
+			if !processStillMatches(t, unrelated.root, unrelated.birth) || admissionProcessRunning(unrelated.child) != nil {
+				t.Error("force signaled a session with an invalid owner")
 			}
 		})
 	}

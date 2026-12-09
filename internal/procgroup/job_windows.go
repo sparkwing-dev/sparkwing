@@ -21,7 +21,20 @@ var (
 // ProcessBirth returns the token that distinguishes this incarnation of pid
 // from any later process that reuses the number: its creation time.
 func ProcessBirth(pid int) (string, error) {
-	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	return processBirth(pid, false)
+}
+
+// LiveProcessBirth returns the birth token of a process still executing.
+func LiveProcessBirth(pid int) (string, error) {
+	return processBirth(pid, true)
+}
+
+func processBirth(pid int, liveOnly bool) (string, error) {
+	access := uint32(windows.PROCESS_QUERY_LIMITED_INFORMATION)
+	if liveOnly {
+		access |= windows.SYNCHRONIZE
+	}
+	handle, err := windows.OpenProcess(access, false, uint32(pid))
 	if err != nil {
 		if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
 			return "", fmt.Errorf("%w: process %d", ErrProcessAbsent, pid)
@@ -29,6 +42,18 @@ func ProcessBirth(pid int) (string, error) {
 		return "", err
 	}
 	defer windows.CloseHandle(handle)
+	if liveOnly {
+		state, err := windows.WaitForSingleObject(handle, 0)
+		if err != nil {
+			return "", err
+		}
+		if state == windows.WAIT_OBJECT_0 {
+			return "", fmt.Errorf("%w: process %d exited", ErrProcessAbsent, pid)
+		}
+		if state != uint32(windows.WAIT_TIMEOUT) {
+			return "", fmt.Errorf("process %d liveness wait returned %d", pid, state)
+		}
+	}
 	var creation, exit, kernel, user windows.Filetime
 	if err := windows.GetProcessTimes(handle, &creation, &exit, &kernel, &user); err != nil {
 		return "", err

@@ -13,7 +13,7 @@ import (
 type platformProbe struct{}
 
 func (platformProbe) OwnerAlive(rec Record) (bool, error) {
-	birth, err := procgroup.ProcessBirth(rec.OwnerPID)
+	birth, err := procgroup.LiveProcessBirth(rec.OwnerPID)
 	if errors.Is(err, procgroup.ErrProcessAbsent) || errors.Is(err, syscall.ESRCH) {
 		return false, nil
 	}
