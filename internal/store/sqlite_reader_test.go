@@ -80,6 +80,14 @@ func TestSQLiteWALReaderRejectsWrites(t *testing.T) {
 			t.Errorf("reader write = %v, want SQLITE_READONLY", err)
 		}
 	}
+	if _, err := tx.execContext(t.Context(), `PRAGMA query_only=0`); err != nil {
+		t.Fatal(err)
+	}
+	_, err = tx.execContext(t.Context(), `UPDATE teams SET updated_at=updated_at+1 WHERE name='default'`)
+	var failure interface{ Code() int }
+	if !errors.As(err, &failure) || failure.Code()&0xff != sqlite3.SQLITE_READONLY {
+		t.Errorf("reader write without query_only = %v, want SQLITE_READONLY", err)
+	}
 }
 
 func TestSQLiteReaderQueuesAndCancellationReleasesIt(t *testing.T) {

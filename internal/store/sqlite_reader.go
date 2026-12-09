@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 type sqliteReader struct{ pool *sql.DB }
@@ -18,7 +19,7 @@ func (s *Store) openSQLiteReader(ctx context.Context, path string) error {
 	if err := s.db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil {
 		return fmt.Errorf("read SQLite journal mode: %w", err)
 	}
-	if mode != "wal" {
+	if !strings.EqualFold(mode, "wal") {
 		return nil
 	}
 	db, err := sql.Open(cachedSQLiteDriver, sqliteReaderDSN(path))
