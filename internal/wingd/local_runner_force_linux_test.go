@@ -418,3 +418,39 @@ func TestForcedControllerStopRemovesAReusedStepSessionRecord(t *testing.T) {
 		t.Error("force signaled the unrelated session")
 	}
 }
+
+func TestForcedControllerStopBootsOutLaunchdAfterRunnerExit(t *testing.T) {
+	for _, bootoutMissing := range []bool{false, true} {
+		t.Run(fmt.Sprint(bootoutMissing), func(t *testing.T) {
+			testhome.Set(t, testhome.TempDir(t))
+			d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
+			t.Setenv("SPARKWING_HOME", d.layout.home)
+			d.cfg.Runs = &runnerHTTPFixture{}
+			d.launchedRunners = []localhostwire.LocalRunnerInstance{{ID: "starting"}}
+			unit := LocalRunnerServiceName(d.layout.home, "starting")
+			var calls []string
+			d.runnerHost = crontimer.Host{
+				GOOS: "darwin", SparkwingHome: d.layout.home, UID: 42,
+				Exec: func(_ context.Context, name string, args ...string) (string, error) {
+					if name != "launchctl" {
+						t.Fatalf("unexpected manager %s", name)
+					}
+					target := args[len(args)-1]
+					calls = append(calls, args[0]+" "+target)
+					if args[0] == "kill" && strings.HasPrefix(target, "gui/") {
+						return "No such process", os.ErrNotExist
+					}
+					if args[0] == "bootout" && bootoutMissing {
+						return "Could not find service", os.ErrNotExist
+					}
+					return "", nil
+				},
+			}
+			w := httptest.NewRecorder()
+			d.controllerHTTP(http.NotFoundHandler()).ServeHTTP(w, controllerHTTPRequest(t, http.MethodPost, "drain-force", "", true))
+			if want := []string{"kill gui/42/" + unit, "bootout gui/42/" + unit}; w.Code != http.StatusOK || !slices.Equal(calls, want) {
+				t.Fatalf("force stop = %d %s, commands = %v", w.Code, w.Body, calls)
+			}
+		})
+	}
+}

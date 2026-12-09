@@ -180,12 +180,16 @@ func userManagerUnreachable(what string, err error) error {
 	return failure
 }
 
-func runnerManagerMissing(err error) bool {
+func runnerManagerMessage(err error) string {
 	var manager *runnerManagerError
 	if !errors.As(err, &manager) {
-		return false
+		return ""
 	}
-	output := strings.ToLower(manager.output)
+	return strings.ToLower(manager.output)
+}
+
+func runnerManagerMissing(err error) bool {
+	output := runnerManagerMessage(err)
 	return strings.Contains(output, "could not find") || strings.Contains(output, "no such process") ||
 		strings.Contains(output, "not loaded") || strings.Contains(output, "not active") || strings.Contains(output, "not found")
 }

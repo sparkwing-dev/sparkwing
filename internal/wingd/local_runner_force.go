@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
@@ -109,7 +110,7 @@ func (d *Daemon) killLocalRunner(ctx context.Context, instance localhostwire.Loc
 		name := LocalRunnerServiceName(host.SparkwingHome, instance.ID)
 		for _, domain := range []string{"gui", "user"} {
 			target := fmt.Sprintf("%s/%d/%s", domain, host.UID, name)
-			if err := runnerManagerCommand(ctx, host, "launchctl", "kill", "SIGKILL", target); err != nil {
+			if err := runnerManagerCommand(ctx, host, "launchctl", "kill", "SIGKILL", target); err != nil && !strings.Contains(runnerManagerMessage(err), "no such process") {
 				if runnerManagerMissing(err) {
 					continue
 				}
