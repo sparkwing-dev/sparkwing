@@ -121,7 +121,7 @@ func (t *Tenant) ReadNode(ctx context.Context, ref runspec.NodeRef) (row runstat
 // ReadSnapshot prevents scheduling from a mix of states observed in different transactions.
 func (t *Tenant) ReadSnapshot(ctx context.Context, runID string) (snapshot RunSnapshot, err error) {
 	defer func() { err = snapshotReadError(ctx, err) }()
-	tx, err := t.s.beginSnapshotReadTx(ctx)
+	tx, err := t.s.beginCommittedReadTx(ctx)
 	if err != nil {
 		return RunSnapshot{}, err
 	}

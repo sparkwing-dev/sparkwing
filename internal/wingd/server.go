@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/sparkwing-dev/sparkwing/internal/admission"
+	"github.com/sparkwing-dev/sparkwing/internal/crontimer"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd/journal"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
@@ -70,6 +71,9 @@ type Daemon struct {
 	cancelledRuns      map[string]struct{}
 	cancelledRunOrder  []string
 	draining           bool
+	runnerHost         crontimer.Host
+	launchedRunners    []localhostwire.LocalRunnerInstance
+	forceInProgress    atomic.Bool
 	runnerWake         runnerWake
 	runnerChanges      runnerGate
 	retiringRunner     *localhostwire.LocalRunnerInstance

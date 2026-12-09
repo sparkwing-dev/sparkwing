@@ -53,3 +53,16 @@ func (c *localController) ActiveLocalRunner(ctx context.Context, subject string)
 	result, err := c.operator.ActiveLocalRunner(ctx, subject)
 	return runnerInstance(result), localRunnerError(err)
 }
+
+// LocalRunnerProcesses returns the verified peer's persisted process identities.
+func (c *localController) LocalRunnerProcesses(ctx context.Context, subject string) ([]localhostwire.LocalRunnerInstance, error) {
+	instances, err := c.operator.LocalRunnerProcesses(ctx, subject)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]localhostwire.LocalRunnerInstance, 0, len(instances))
+	for _, instance := range instances {
+		result = append(result, runnerInstance(instance))
+	}
+	return result, nil
+}

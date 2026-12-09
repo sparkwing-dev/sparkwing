@@ -13,7 +13,7 @@ import (
 type platformProbe struct{}
 
 func (platformProbe) OwnerAlive(rec Record) (bool, error) {
-	birth, err := procgroup.ProcessBirth(rec.OwnerPID)
+	birth, err := procgroup.LiveProcessBirth(rec.OwnerPID)
 	if errors.Is(err, procgroup.ErrProcessAbsent) || errors.Is(err, syscall.ESRCH) {
 		return false, nil
 	}
@@ -28,9 +28,9 @@ func (platformProbe) Terminate(ctx context.Context, h Handle) error {
 		return errors.New("sessionledger: handle kind " + h.Kind + " is not a unix session")
 	}
 	identity := procgroup.SessionIdentity{LeaderPID: h.LeaderPID, SessionID: h.SessionID, BirthToken: h.LeaderBirth}
-	empty, err := procgroup.SessionEmpty(identity)
-	if err != nil || empty {
-		return err
+	err := procgroup.TerminateSession(identity)
+	if errors.Is(err, procgroup.ErrSessionLeaderReused) {
+		return nil
 	}
-	return procgroup.TerminateSession(identity)
+	return err
 }

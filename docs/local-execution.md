@@ -219,10 +219,10 @@ work. If the runner still holds jobs when the stop wait ends, the command exits
 nonzero and names the runner. The controller keeps accepting that runner's
 results and exits on its own once the runner does. Until then, commands that
 need the controller, `sparkwing runs cancel` included, wait briefly and fail
-with "the local controller is still stopping". To abandon the held work, kill
-the runner by the command the stop prints: on a systemd host,
-`systemctl --user kill --signal=SIGKILL` on its exact unit, because
-`systemctl --user stop` waits for the work. `sparkwing daemon restart`
+with "the local controller is still stopping". Run `sparkwing daemon stop --force` to abandon held work immediately. The
+command waits for the runner, controller and dashboard to exit, and the
+controller recovers abandoned jobs as it would after a runner crash.
+`sparkwing daemon restart`
 leaves the runner and its jobs running. A runner stop ignores only its own
 watch or drain cancellation; lifecycle failures remain errors, including when
 they occur alongside cancellation. Other cancellations remain errors, even if

@@ -46,7 +46,7 @@ func TestDaemonStopWithoutAUserBusSaysTheManagerIsUnreachable(t *testing.T) {
 	host.Exec = func(context.Context, string, ...string) (string, error) {
 		return "Failed to connect to bus: No medium found", errors.New("exit status 1")
 	}
-	err := WaitLocalRunnerShutdown(t.Context(), host)
+	err := WaitLocalRunnerShutdown(t.Context(), host, false)
 	var failure *protocol.Error
 	if !errors.As(err, &failure) || failure.Code != hosterr.Unavailable {
 		t.Fatalf("no-bus stop = %#v; want an unavailable refusal", err)

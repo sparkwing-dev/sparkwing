@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -226,11 +225,7 @@ func TestControllerStopRefusesAnUnretiredRunner(t *testing.T) {
 		if w.Code != http.StatusServiceUnavailable {
 			t.Fatalf("stop response while its runner was still alive: %d %s", w.Code, w.Body.String())
 		}
-		abandon := abandonRunnerCommand(d.layout.home, localhostwire.LocalRunnerInstance{ID: "held-runner", PID: os.Getpid()})
-		if info, err := os.Stat("/run/systemd/system"); runtime.GOOS == "linux" && err == nil && info.IsDir() && abandon != "systemctl --user kill --signal=SIGKILL "+LocalRunnerServiceName(d.layout.home, "held-runner")+".service" {
-			t.Fatalf("systemd runner abandon command = %q", abandon)
-		}
-		for _, text := range []string{"held-runner", "still finishing held work", "stops on its own", "sparkwing daemon status", "`sparkwing runs cancel` included", "the local controller is still stopping", abandon} {
+		for _, text := range []string{"held-runner", "still finishing held work", "stops on its own", "sparkwing daemon status", "`sparkwing runs cancel` included", "the local controller is still stopping", "sparkwing daemon stop --force"} {
 			if !strings.Contains(w.Body.String(), text) {
 				t.Fatalf("incomplete shutdown lost %q: %s", text, w.Body.String())
 			}
@@ -415,4 +410,13 @@ func TestControllerStopRetryWaitsForPersistedDrainingRunner(t *testing.T) {
 		// safety: the runner here is this test process, so only shutdown releases the controller's wait for it.
 		d.shutdownWithReason("test")
 	})
+}
+
+func (f *runnerHTTPFixture) LocalRunnerProcesses(context.Context, string) ([]localhostwire.LocalRunnerInstance, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.instance.ID == "" {
+		return nil, nil
+	}
+	return []localhostwire.LocalRunnerInstance{f.instance}, nil
 }

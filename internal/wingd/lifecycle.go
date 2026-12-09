@@ -92,6 +92,8 @@ type LocalReports struct {
 	Activity func(LocalActivity) error
 	// Runner records each local runner check: nil while a runner can take jobs, otherwise why none can.
 	Runner func(error)
+	// LaunchRunner serializes process startup with forced shutdown.
+	LaunchRunner func(func(func(localhostwire.LocalRunnerInstance)) error) error
 }
 
 // ManagedUnitKind gives schedules and the controller one upgrade path.

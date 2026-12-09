@@ -89,6 +89,16 @@ func (o *Operator) changeLocalRunner(ctx context.Context, subject, id, state str
 			return err
 		}
 		instance, err := authorizedLocalRunnerTx(ctx, tx, subject, id)
+		if state == "stopped" && unavailableRunner(err) {
+			result, updateErr := tx.execContext(ctx, `UPDATE local_runner_instances SET state='stopped'
+				WHERE id=? AND machine IN (`+subjectRootCapabilitiesSQL+`)`, id, DefaultTeam, capability.SubjectLocal, subject)
+			if updateErr != nil {
+				return updateErr
+			}
+			if count, countErr := result.RowsAffected(); count != 0 || countErr != nil {
+				return countErr
+			}
+		}
 		if err != nil {
 			return err
 		}
@@ -165,6 +175,30 @@ func (o *Operator) ActiveLocalRunner(ctx context.Context, subject string) (_ Loc
 		return LocalRunnerInstance{}, notFound("active local runner", "")
 	}
 	return instance, err
+}
+
+// LocalRunnerProcesses lists the peer's registered processes, including draining predecessors.
+func (o *Operator) LocalRunnerProcesses(ctx context.Context, subject string) (_ []LocalRunnerInstance, err error) {
+	tx, err := o.s.beginSnapshotReadTx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer rollbackUnlessDone(tx, &err)
+	rows, err := tx.queryContext(ctx, `SELECT id,pid,process_birth FROM local_runner_instances
+		WHERE state != 'stopped' AND machine IN (`+subjectRootCapabilitiesSQL+`)`, DefaultTeam, capability.SubjectLocal, subject)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	var instances []LocalRunnerInstance
+	for rows.Next() {
+		var instance LocalRunnerInstance
+		if err := rows.Scan(&instance.ID, &instance.PID, &instance.ProcessBirth); err != nil {
+			return nil, err
+		}
+		instances = append(instances, instance)
+	}
+	return instances, rows.Err()
 }
 
 func authorizedLocalRunnerTx(ctx context.Context, tx *storeTx, subject, id string) (LocalRunnerInstance, error) {

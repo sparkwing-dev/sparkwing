@@ -115,6 +115,7 @@ type Options struct {
 
 	// RetireRunner makes Stop drain the supervised local runner too; a restart leaves it running.
 	RetireRunner bool
+	ForceRunner  bool
 
 	DialTimeout time.Duration
 

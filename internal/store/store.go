@@ -100,6 +100,7 @@ type Store struct {
 	clockFloor         atomic.Int64
 	wallClock          func() time.Time // safety: fixtures replace wall time while retaining the production clock floor.
 	db                 *sql.DB
+	sqliteReader       *sqliteReader
 	conn               *sql.Conn // safety: break-glass writes must use the verified session.
 	githubLocks        *sql.DB
 	dialect            Dialect
@@ -169,9 +170,13 @@ func Open(path string, opts ...Option) (*Store, error) {
 	} else if err := tightenExistingSQLite(path); err != nil {
 		return nil, err
 	}
-	st, err := openSQL(context.Background(), cachedSQLiteDriver, sqliteDSN(path), DialectSQLite, path, opts)
+	ctx := context.Background()
+	st, err := openSQL(ctx, cachedSQLiteDriver, sqliteDSN(path), DialectSQLite, path, opts)
 	if err != nil {
 		return nil, err
+	}
+	if err := st.openSQLiteReader(ctx, path); err != nil {
+		return nil, errors.Join(err, st.Close())
 	}
 	return st, nil
 }
@@ -243,7 +248,11 @@ func tightenSQLiteFile(name string) error {
 }
 
 func sqliteDSN(path string) string {
-	return fmt.Sprintf("%s?_txlock=immediate&_pragma=busy_timeout(%d)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(on)", sqliteURI(path), busyTimeoutMS)
+	return sqliteBusyDSN(path) + "&_txlock=immediate&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(on)"
+}
+
+func sqliteBusyDSN(path string) string {
+	return fmt.Sprintf("%s?_pragma=busy_timeout(%d)", sqliteURI(path), busyTimeoutMS)
 }
 
 // safety: SQLite ends a file: URI path at the first unescaped `?` or `#` and
@@ -355,8 +364,11 @@ func openSQL(ctx context.Context, driver, dsn string, dialect Dialect, path stri
 func (s *Store) Close() error {
 	s.localSecrets.Clear()
 	var dbErr error
+	if s.sqliteReader != nil {
+		dbErr = s.sqliteReader.pool.Close()
+	}
 	if s.conn != nil {
-		dbErr = s.conn.Close()
+		dbErr = errors.Join(dbErr, s.conn.Close())
 	}
 	dbErr = errors.Join(dbErr, s.db.Close())
 	if s.githubLocks != nil {
@@ -1434,7 +1446,7 @@ func scanApproval(rs rowScanner) (*Approval, error) {
 var schemaNeutral string
 
 // safety: fresh stores get this baseline whole; an older store upgrades only through schemaUpgrades.
-const expectedSchemaVersion = 56
+const expectedSchemaVersion = 57
 
 // ExpectedSchemaVersion returns the schema version this binary
 // understands. Useful for diagnostics, version-mismatch reporting,

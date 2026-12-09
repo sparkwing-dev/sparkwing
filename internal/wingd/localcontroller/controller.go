@@ -38,7 +38,7 @@ type Services struct {
 	State    State
 	HTTP     localhostwire.LocalHTTP
 	// Runner supervises the local runner and reports each check to its callback.
-	Runner   func(context.Context, func(error)) error
+	Runner   func(context.Context, wingd.LocalReports) error
 	Close    func() error
 	Maintain func(context.Context)
 	// Retire advances run retention by one bounded pass and reports whether
@@ -216,7 +216,7 @@ func (c *localController) Run(ctx context.Context, reports wingd.LocalReports) e
 			results <- err
 		}()
 	}
-	start("queue", func(ctx context.Context) error { return c.services.Runner(ctx, reports.Runner) })
+	start("queue", func(ctx context.Context) error { return c.services.Runner(ctx, reports) })
 	start("activity", func(ctx context.Context) error { return c.State.Watch(ctx, reports.Activity) })
 	start("maintenance", func(ctx context.Context) error { return c.maintain(ctx) })
 	if c.services.Deliver != nil {

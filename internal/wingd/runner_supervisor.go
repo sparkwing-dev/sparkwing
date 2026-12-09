@@ -18,6 +18,7 @@ import (
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/crontimer"
 	"github.com/sparkwing-dev/sparkwing/internal/fssecure"
+	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/runners/service/unitfile"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
@@ -33,7 +34,10 @@ func LocalRunnerServiceName(home, id string) string {
 // RemoveLocalRunnerStartupEnvironment removes private launcher inputs after the
 // service manager has loaded them. Retired identities are never restarted.
 func RemoveLocalRunnerStartupEnvironment(home, id string) error {
-	dir := filepath.Join(home, "runners", LocalRunnerServiceName(home, id))
+	return removeLocalRunnerStartupFiles(filepath.Join(home, "runners", LocalRunnerServiceName(home, id)))
+}
+
+func removeLocalRunnerStartupFiles(dir string) error {
 	var result error
 	for _, name := range []string{"runner.env", "runner.plist"} {
 		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -45,7 +49,7 @@ func RemoveLocalRunnerStartupEnvironment(home, id string) error {
 
 // StartLocalRunnerProcess starts an independently supervised runner. Cancellation
 // bounds startup only; a launched runner drains through its own control protocol.
-func StartLocalRunnerProcess(ctx context.Context, host crontimer.Host, id string, limits RunnerLimits) (result error) {
+func StartLocalRunnerProcess(ctx context.Context, host crontimer.Host, id string, limits RunnerLimits, record func(localhostwire.LocalRunnerInstance)) (result error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -67,11 +71,15 @@ func StartLocalRunnerProcess(ctx context.Context, host crontimer.Host, id string
 	}()
 	switch host.GOOS {
 	case "linux":
-		return startLocalRunnerLinux(ctx, host, id, "/run/systemd/system", limits)
+		return startLocalRunnerLinux(ctx, host, id, "/run/systemd/system", limits, record)
 	case "darwin":
-		return startLocalRunnerDarwin(ctx, host, id)
+		err := startLocalRunnerDarwin(ctx, host, id)
+		if err == nil && record != nil {
+			record(localhostwire.LocalRunnerInstance{ID: id})
+		}
+		return err
 	case "windows":
-		return startUnmanagedLocalRunner(ctx, host, id)
+		return startUnmanagedLocalRunner(ctx, host, id, record)
 	default:
 		return fmt.Errorf("wingd: local runner supervision is unavailable on %q", host.GOOS)
 	}
@@ -172,9 +180,23 @@ func userManagerUnreachable(what string, err error) error {
 	return failure
 }
 
+func runnerManagerMessage(err error) string {
+	var manager *runnerManagerError
+	if !errors.As(err, &manager) {
+		return ""
+	}
+	return strings.ToLower(manager.output)
+}
+
+func runnerManagerMissing(err error) bool {
+	output := runnerManagerMessage(err)
+	return strings.Contains(output, "could not find") || strings.Contains(output, "no such process") ||
+		strings.Contains(output, "not loaded") || strings.Contains(output, "not active") || strings.Contains(output, "not found")
+}
+
 // WaitLocalRunnerShutdown verifies that supervised Linux runners have exited after
 // the controller has joined its supervisor, including processes not yet registered.
-func WaitLocalRunnerShutdown(ctx context.Context, host crontimer.Host) error {
+func WaitLocalRunnerShutdown(ctx context.Context, host crontimer.Host, force bool) error {
 	if host.GOOS != "linux" {
 		return nil
 	}
@@ -186,11 +208,15 @@ func WaitLocalRunnerShutdown(ctx context.Context, host crontimer.Host) error {
 	name := LocalRunnerServiceName(host.SparkwingHome, "")
 	prefix := name[:strings.LastIndex(name, "-")+1]
 	var pending []string
+	retry := "sparkwing daemon stop"
+	if force {
+		retry += " --force"
+	}
 	for {
 		output, err := runnerManagerOutput(ctx, host, "systemctl", "--user", "list-units", "--all", "--type=service", "--output=json", "--no-pager", prefix+"*.service")
 		if err != nil {
 			return userManagerUnreachable("could not confirm the local runner stopped",
-				fmt.Errorf("local runner shutdown is incomplete; could not verify supervised units %s; retry sparkwing daemon stop: %w", strings.Join(pending, ", "), err))
+				fmt.Errorf("local runner shutdown is incomplete; could not verify supervised units %s; retry %s: %w", strings.Join(pending, ", "), retry, err))
 		}
 		var units []struct {
 			Unit string `json:"unit"`
@@ -211,9 +237,23 @@ func WaitLocalRunnerShutdown(ctx context.Context, host crontimer.Host) error {
 		if len(pending) == 0 {
 			return nil
 		}
+		if force {
+			for _, unit := range pending {
+				dir := strings.TrimSuffix(unit, ".service")
+				if _, err := hex.DecodeString(strings.TrimPrefix(dir, prefix)); err != nil || len(dir) != len(name) {
+					return errors.New("local runner shutdown is incomplete; invalid supervised unit identity")
+				}
+				if err := runnerManagerCommand(ctx, host, "systemctl", "--user", "kill", "--signal=SIGKILL", unit); err != nil && !runnerManagerMissing(err) {
+					return err
+				}
+				if err := removeLocalRunnerStartupFiles(filepath.Join(host.SparkwingHome, "runners", dir)); err != nil {
+					return err
+				}
+			}
+		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("local runner shutdown is incomplete; supervised units still present: %s; let held work finish, then retry sparkwing daemon stop: %w", strings.Join(pending, ", "), ctx.Err())
+			return fmt.Errorf("local runner shutdown is incomplete; supervised units still present: %s; retry %s: %w", strings.Join(pending, ", "), retry, ctx.Err())
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
@@ -226,10 +266,10 @@ func runnerHostStat(host crontimer.Host, path string) (os.FileInfo, error) {
 	return os.Stat(path)
 }
 
-func startLocalRunnerLinux(ctx context.Context, host crontimer.Host, id, bootPath string, limits RunnerLimits) error {
+func startLocalRunnerLinux(ctx context.Context, host crontimer.Host, id, bootPath string, limits RunnerLimits, record func(localhostwire.LocalRunnerInstance)) error {
 	info, err := runnerHostStat(host, bootPath)
 	if errors.Is(err, os.ErrNotExist) {
-		return startUnmanagedLocalRunner(ctx, host, id)
+		return startUnmanagedLocalRunner(ctx, host, id, record)
 	}
 	if err != nil {
 		return fmt.Errorf("wingd: inspect systemd boot: %w", err)

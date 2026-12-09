@@ -93,8 +93,8 @@ func (c *StatementCounter) begin(read bool) {
 	}
 }
 
-// TestOnlyCountStatements reopens a SQLite store's database through a counting
-// connection; the store sends every later statement through it.
+// TestOnlyCountStatements counts later statements on the SQLite store's
+// operational connection and its WAL reader when present.
 func (s *Store) TestOnlyCountStatements(t *testing.T) *StatementCounter {
 	t.Helper()
 	if s.dialect != DialectSQLite {
@@ -105,17 +105,22 @@ func (s *Store) TestOnlyCountStatements(t *testing.T) *StatementCounter {
 		t.Fatal(err)
 	}
 	counter := &StatementCounter{}
-	db := sql.OpenDB(countingConnector{dsn: sqliteDSN(path), counter: counter})
-	db.SetMaxOpenConns(1)
-	previous := s.db
-	s.db = db
-	t.Cleanup(func() {
-		s.db = previous
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	counter.Take()
+	counted := func(dsn string) *sql.DB {
+		db := sql.OpenDB(countingConnector{dsn: dsn, counter: counter})
+		db.SetMaxOpenConns(1)
+		t.Cleanup(func() {
+			if err := db.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		return db
+	}
+	writer, reader := s.db, s.sqliteReader
+	s.db = counted(sqliteDSN(path))
+	if reader != nil {
+		s.sqliteReader = &sqliteReader{pool: counted(sqliteReaderDSN(path))}
+	}
+	t.Cleanup(func() { s.db, s.sqliteReader = writer, reader })
 	return counter
 }
 

@@ -44,6 +44,17 @@ const schema54Digest = "c63784e491a768d4cb3b671f869beded9af81ec87ba18042f0230d97
 
 const schema55Digest = "558ce00781d4cb19dabc92c4976fcc96ceb741cdff81a32b9ac65359c4b7701e"
 
+const schema56Digest = "da4df65e4836a031e78b903db92fc8b8d1b0debc3a8282a7e2491c7c76d1974c"
+
+const capabilityRetentionIndex = `CREATE INDEX idx_capabilities_retention ON capabilities((` + capabilityRetentionDeadlineSQL + `),prefix)`
+
+const capabilityRetentionPrefixIndex = `CREATE INDEX idx_capabilities_retention_prefix ON capabilities(prefix,(` + capabilityRetentionDeadlineSQL + `))`
+
+const (
+	blobDigestRepoIndex   = `CREATE INDEX idx_blob_records_digest ON blob_records(team,digest,repo_key)`
+	blobManifestRepoIndex = `CREATE INDEX idx_blob_records_manifest ON blob_records(team,manifest_digest,repo_key)`
+)
+
 var runnerInventoryIndexes = []string{
 	`CREATE INDEX idx_capabilities_runner_registration ON capabilities(team,prefix) WHERE subject_kind='machine' AND audience='controller' AND bind_kind='none'`,
 	`CREATE INDEX idx_eval_units_claimed_lease ON eval_units(team,lease_expires_at) WHERE status IN ('claimed','running')`,
@@ -160,6 +171,11 @@ var schemaUpgrades = []schemaUpgrade{
 		`ALTER TABLE runs ADD COLUMN list_inputs_json BLOB`,
 	}, backfill: backfillRunListInputs},
 	{from: 55, release: "schema 55", digest: schema55Digest, statements: runnerInventoryIndexes},
+	{from: 56, release: "schema 56", digest: schema56Digest, statements: []string{
+		capabilityRetentionIndex, capabilityRetentionPrefixIndex,
+		`DROP INDEX idx_blob_records_digest`, blobDigestRepoIndex,
+		`DROP INDEX idx_blob_records_manifest`, blobManifestRepoIndex,
+	}},
 }
 
 // perf: local peer authentication reads roots in creation order. The partial index excludes per-job awards.

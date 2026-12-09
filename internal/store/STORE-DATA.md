@@ -9,8 +9,14 @@ counter domains, boolean flags, and nonempty concurrency keys. Installations
 are referenced with their tenant. Job receipts reference the exact attempt and
 generation. Sessions, memberships and identities reference an existing account.
 The schema counterexample suites exercise these rules against either dialect.
-The baseline version is 55. Both dialects are translated from `schema.sql`.
+The baseline version is 57. Both dialects are translated from `schema.sql`.
 Schema 55 records the source and lineage fields displayed in run listings.
+Schema 56 indexes runner registrations and claimed evaluation leases. Schema 57
+indexes the earlier of capability expiration and revocation in two orders. A
+deadline-first lookup finds small batches. A prefix-first lookup can stop
+after finding a full batch without reading credential payloads. The
+blob digest and manifest digest indexes also cover the repository key used
+to authorize shared uploads.
 A fresh store gets the baseline whole. `schemaUpgrades` in `schema_upgrade.go`
 lists the forward steps, each keyed by the version and baseline digest a release
 recorded, and an older supported store takes every later step in the same open
@@ -925,6 +931,21 @@ closes its cursor before committing and issues no clock query while it is open.
 Runner inventory and placement also capture their validation time before
 opening the observation cursor. Future observations remain invalid, and stale
 polls cannot hold placement for a preferred runner.
+
+## SQLite connections
+
+A file-backed WAL store uses one operational connection and one read-only
+connection. Team and run routing lookups, bearer and session authentication and
+binding checks, and run, owner, and node startup snapshots can read the last committed
+state while a write is in flight. A snapshot that begins after a commit sees
+that commit. Mutations check authority and fences in their write transaction.
+Peer authentication can issue a credential, so it stays on the operational
+connection. In-memory and rollback-journal SQLite use one connection.
+
+The store opens the reader after schema setup. Each snapshot releases its
+transaction before returning, and a held owner request waits between snapshots.
+SQLite still checkpoints automatically. A long read can delay WAL reuse, so
+the WAL can grow until that read ends.
 
 ## Run revisions
 

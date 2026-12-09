@@ -159,11 +159,11 @@ func executeDaemonLifecycle(ctx context.Context, inv clisurface.Invocation, serv
 		}
 	}
 	if action == "stop" && services.retireRunner != nil {
-		if err := services.retireRunner(ctx); err != nil {
+		if err := services.retireRunner(ctx, inv.Bool("force")); err != nil {
 			return result, err
 		}
 	}
-	if !status.Running {
+	if !status.Running && !(action == "stop" && inv.Bool("force") && status.Stopping) {
 		return result, nil
 	}
 	stopped, err := stopLocalController(ctx, services.lifecycle)

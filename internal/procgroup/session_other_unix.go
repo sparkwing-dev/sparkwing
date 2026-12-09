@@ -11,3 +11,6 @@ func guardedSessionSupport() error { return errGuardedSessionUnsupported }
 func sessionIdentity(int) (int, string, error) { return 0, "", errGuardedSessionUnsupported }
 
 func signalGuardSession(int, bool) error { return errGuardedSessionUnsupported }
+
+// LiveProcessBirth reports that process inspection is unavailable on this platform.
+func LiveProcessBirth(int) (string, error) { return "", errGuardedSessionUnsupported }

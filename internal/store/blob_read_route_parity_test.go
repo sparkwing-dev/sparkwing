@@ -4,17 +4,123 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
+	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
 func TestBlobReadRoutesMatchLegacy(t *testing.T) {
 	s, records, owner := blobRecordFixture(t)
 	checkBlobReadRoutesMatchLegacy(t, s, records, owner)
+}
+
+func TestSQLiteJobBlobReadWitnesses(t *testing.T) {
+	for _, tc := range []struct {
+		kind         blob.Kind
+		owner, other blob.EdgeKind
+	}{
+		{blob.KindMemo, blob.EdgeMemoScope, ""},
+		{blob.KindDepcache, blob.EdgeMemoScope, blob.EdgeMemoScope},
+		{blob.KindBinary, blob.EdgeOwnUpload, ""},
+		{blob.KindSourceBundle, blob.EdgeOwnUpload, ""},
+		{blob.KindManifest, blob.EdgeMemoHit, ""},
+	} {
+		t.Run(string(tc.kind), func(t *testing.T) {
+			s, records, owner := blobRecordFixture(t)
+			other := addBlobJob(t, s, owner, "consumer")
+			req := blobOutputRequest(owner)
+			req.Key.Kind = tc.kind
+			switch tc.kind {
+			case blob.KindMemo:
+				req.Key.Name, req.Key.Scope.Key = "output", fixtureMemoHash
+			case blob.KindDepcache:
+				req.Key = blob.RecordKey{Team: "a", Kind: tc.kind, Name: "modules", Scope: blob.Scope{
+					Repo: "gh:1", Ref: assertedRef("main"), Key: "v1",
+				}}
+			case blob.KindManifest:
+				req = blobReadManifestRequest(t, records, owner)
+			}
+			if _, err := records.CommitRecord(t.Context(), req); err != nil {
+				t.Fatal(err)
+			}
+			if tc.kind == blob.KindMemo {
+				checkSQLiteJobBlobRead(t, s, owner, "")
+				activateMemoFixture(t, s)
+			}
+			checkSQLiteJobBlobRead(t, s, owner, tc.owner)
+			checkSQLiteJobBlobRead(t, s, other, tc.other)
+		})
+	}
+}
+
+func TestSQLiteJobBlobReadParentPrepared(t *testing.T) {
+	s, _, owner := blobRecordFixture(t)
+	other := addBlobJob(t, s, owner, "consumer")
+	child := addBlobParityReader(t, s, other, "a", "child", "gh:1", 2)
+	sha := strings.Repeat("a", 40)
+	s.testOnlyExec(t, `UPDATE runs SET request_json=CAST(json_set(request_json,'$.request.git.sha',?,
+'$.request.git.repository.key','gh:1','$.request.source.ref',?,'$.request.pipeline',pipeline) AS BLOB) WHERE team='a'`, sha, sha)
+	s.testOnlyExec(t, `UPDATE runs SET request_json=CAST(json_set(request_json,'$.request.lineage.parent_run_id','run') AS BLOB) WHERE team='a' AND id='child'`)
+	ctx := t.Context()
+	if err := s.inTxOnce(ctx, func(tx *storeTx) error {
+		a, err := resolveBlobAuthorityTx(ctx, tx, "a", owner.Authority, capability.DataRead)
+		if err != nil {
+			return err
+		}
+		key := blob.PreparedRecordKey("a", "run", "gh:1", "ci")
+		scope, err := blob.RecordNamespace(key)
+		if err != nil {
+			return err
+		}
+		source := blob.UploadIdentity{
+			Kind: blob.UploadOwnerUnit, Team: "a", RunID: "run", Principal: "launcher", CapabilityRef: "plan-claim",
+			Unit: runspec.Optional[blob.UploadUnit]{Set: true, Value: blob.UploadUnit{Kind: blob.UploadPlanUnit, ID: "run", Generation: 1}},
+		}
+		record := blob.Record{
+			Key: key, Digest: owner.Digest, Source: source, RefFacts: a.preparedFacts,
+			Uploader: source.Principal, Provenance: blob.ProvenanceLocal, CreatedAt: tx.now(ctx),
+		}
+		return persistBlobRecordTx(ctx, tx, record, scope, source, nil)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	checkSQLiteJobBlobRead(t, s, child, blob.EdgePrepared)
+	s.testOnlyExec(t, `UPDATE runs SET request_json=CAST(json_set(request_json,'$.request.source.ref',?) AS BLOB) WHERE team='a' AND id='child'`, strings.Repeat("b", 40))
+	checkSQLiteJobBlobRead(t, s, child, "")
+}
+
+func checkSQLiteJobBlobRead(t *testing.T, s *Store, reader blob.UploadIntent, want blob.EdgeKind) {
+	t.Helper()
+	ctx := t.Context()
+	if err := s.inTxOnce(ctx, func(tx *storeTx) error {
+		a, err := resolveBlobAuthorityTx(ctx, tx, "a", reader.Authority, capability.DataRead)
+		if err != nil {
+			return err
+		}
+		var spec nodewire.JobSpec
+		if tx.dialect != DialectSQLite || a.source.Kind != blob.UploadJob || json.Unmarshal(a.jobSpec, &spec) != nil {
+			t.Fatal("fixture must exercise the SQLite job query")
+		}
+		all, err := blobReadSetTx(ctx, tx, a, reader.Digest)
+		if err != nil {
+			return err
+		}
+		if want == "" && len(all.Edges) != 0 || want != "" && (len(all.Edges) != 1 || all.Edges[0].Kind != want) {
+			t.Fatalf("canonical edges %v, want %q", all.Edges, want)
+		}
+		first, err := firstBlobReadEdgeTx(ctx, tx, a, reader.Digest)
+		if err == nil && (first.Reader != all.Reader || !slices.Equal(first.Edges, all.Edges)) {
+			t.Fatalf("first edge %v, canonical %v", first, all)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func CheckPostgresBlobReadRoutesMatchLegacyForTest(t *testing.T, s *Store) {
@@ -23,12 +129,9 @@ func CheckPostgresBlobReadRoutesMatchLegacyForTest(t *testing.T, s *Store) {
 	checkBlobReadRoutesMatchLegacy(t, s, records, owner)
 }
 
-func checkBlobReadRoutesMatchLegacy(t *testing.T, s *Store, records *blobRecords, owner blob.UploadIntent) {
+func blobReadManifestRequest(t *testing.T, records *blobRecords, owner blob.UploadIntent) blob.CommitRecordRequest {
 	t.Helper()
-	ctx := t.Context()
-	other := addBlobJob(t, s, owner, "consumer")
-	output := blobOutputRequest(owner)
-	manifest := output
+	manifest := blobOutputRequest(owner)
 	manifest.Digest = blob.Digest(strings.Repeat("b", 64))
 	manifest.Key.Kind = blob.KindManifest
 	member := blob.Member{Team: "a", ManifestDigest: manifest.Digest, Digest: owner.Digest, Path: "bin/run", Mode: 0o755, Size: owner.Size}
@@ -39,6 +142,15 @@ func checkBlobReadRoutesMatchLegacy(t *testing.T, s *Store, records *blobRecords
 	if _, err := commitTestBlob(t, records.tenant, upload); err != nil {
 		t.Fatal(err)
 	}
+	return manifest
+}
+
+func checkBlobReadRoutesMatchLegacy(t *testing.T, s *Store, records *blobRecords, owner blob.UploadIntent) {
+	t.Helper()
+	ctx := t.Context()
+	other := addBlobJob(t, s, owner, "consumer")
+	output := blobOutputRequest(owner)
+	manifest := blobReadManifestRequest(t, records, owner)
 	memo := output
 	memo.Key.Kind, memo.Key.Name, memo.Key.Scope.Key = blob.KindMemo, "output", strings.Repeat("e", 64)
 	depcache := output

@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/crontimer"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/originguard"
 )
@@ -27,9 +28,10 @@ type LocalController interface {
 // Open runs only under the home's election lock. It must clean up partial opens on error.
 // Admission.Runs and Admission.ServeAPI are supplied by Open and must be unset.
 type LocalRuntimeConfig struct {
-	Admission Config
-	Dashboard DashboardSettings
-	Open      func(context.Context, string) (LocalController, error)
+	Admission  Config
+	Dashboard  DashboardSettings
+	RunnerHost crontimer.Host
+	Open       func(context.Context, string) (LocalController, error)
 	// Installed reports whether this home has a persistent login service.
 	Installed func(context.Context) (bool, error)
 }
@@ -92,6 +94,7 @@ func (r *localRuntime) Run(ctx context.Context, opts LocalStartOptions) (err err
 	if err != nil {
 		return err
 	}
+	d.runnerHost = r.cfg.RunnerHost
 	if r.listen != nil {
 		d.listen = func(path string) (net.Listener, error) { return r.listen("unix", path) }
 	}
@@ -252,7 +255,7 @@ func (r *localRuntime) serve(ctx context.Context, session *localRuntimeSession, 
 		session.ready.Store(true)
 		workers.Go(func() {
 			serve("controller workers", func() error {
-				return controller.Run(ctx, LocalReports{Activity: d.setLocalActivity, Runner: d.reportLocalRunner})
+				return controller.Run(ctx, LocalReports{Activity: d.setLocalActivity, Runner: d.reportLocalRunner, LaunchRunner: d.launchLocalRunner})
 			})
 		})
 		r.changed()

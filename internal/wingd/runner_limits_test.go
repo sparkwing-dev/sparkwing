@@ -32,7 +32,7 @@ func TestLocalRunnerSystemdAppliesEnforcedBudget(t *testing.T) {
 				}
 				return "", nil
 			}
-			if err := startLocalRunnerLinux(t.Context(), host, "instance", t.TempDir(), tc.limits); err != nil {
+			if err := startLocalRunnerLinux(t.Context(), host, "instance", t.TempDir(), tc.limits, nil); err != nil {
 				t.Fatal(err)
 			}
 			separator := slices.Index(launch, "--")
@@ -65,7 +65,7 @@ func TestLocalRunnerStartsWithoutLimitsTheManagerRefuses(t *testing.T) {
 		}
 		return "", nil
 	}
-	if err := startLocalRunnerLinux(t.Context(), host, "instance", t.TempDir(), RunnerLimits{CPUCores: 2, Nice: 10}); err != nil {
+	if err := startLocalRunnerLinux(t.Context(), host, "instance", t.TempDir(), RunnerLimits{CPUCores: 2, Nice: 10}, nil); err != nil {
 		t.Fatalf("a refused limit stopped the runner: %v", err)
 	}
 	if len(launches) != 2 || slices.Contains(launches[1], "--nice=10") || slices.Contains(launches[1], "--property=CPUQuota=200%") {

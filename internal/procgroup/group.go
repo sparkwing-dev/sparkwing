@@ -15,6 +15,9 @@ var ErrCleanup = errors.New("process group cleanup failed")
 
 var ErrProcessAbsent = errors.New("process is absent")
 
+// ErrSessionLeaderReused reports live members under a different leader incarnation.
+var ErrSessionLeaderReused = errors.New("live members after leader identity reuse")
+
 var sessionProcessTable = processTable
 
 var sessionIdentityLookup = sessionIdentity
@@ -242,7 +245,7 @@ func inspectSessionTable(processes []Info, identity SessionIdentity) (bool, erro
 			continue
 		}
 		if leaderReused {
-			return false, fmt.Errorf("session %d has live members after leader identity reuse", identity.SessionID)
+			return false, fmt.Errorf("session %d has %w", identity.SessionID, ErrSessionLeaderReused)
 		}
 		return false, nil
 	}

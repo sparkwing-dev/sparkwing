@@ -269,7 +269,7 @@ func checkNativeStoreOwnerW8(t *testing.T, mode string) {
 				Policies: store.Policies{ClaimProfiles: runnerStorePolicyW8{}},
 				State:    &nativeLocalStateW8{done: done, stop: cancel},
 				HTTP:     localhostwire.LocalHTTP{API: http.NotFoundHandler(), Dashboard: http.NotFoundHandler()},
-				Runner: func(ctx context.Context, _ func(error)) error {
+				Runner: func(ctx context.Context, _ wingd.LocalReports) error {
 					// safety: real HTTP preserves client cancellation instead of returning the fixture's sanitized server error.
 					httpServer := httptest.NewServer(controller.New(server.Store, nil).WithEngineController(server.EngineController).Handler())
 					defer httpServer.Close()

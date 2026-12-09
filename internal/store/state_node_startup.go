@@ -90,7 +90,7 @@ func (t *Tenant) ReadNodeStartupWithSeal(ctx context.Context, authority capabili
 		held = nil
 	}
 	defer func() { err = snapshotReadError(ctx, err) }()
-	tx, err := t.s.beginSnapshotReadTx(ctx)
+	tx, err := t.s.beginCommittedReadTx(ctx)
 	if err != nil {
 		return NodeStartupSnapshot{}, err
 	}
