@@ -17,6 +17,7 @@ Format conventions live in `CHANGELOG-STYLE.md` at the repository root.
 
 | Version | Date | Summary |
 |---|---|---|
+| [v0.90.0](v0.90.0.md) | 2026-12-09 | Retention sweeps and shared uploads use narrower lookups The controller indexes capability expiration and revocation and includes the repository in its blob and manifest digest indexes. |
 | [v0.89.0](v0.89.0.md) | 2026-12-08 | Runner inventory searches each team's machine registrations and looks up awards by the capability on each held lease. |
 | [v0.88.0](v0.88.0.md) | 2026-12-07 | Run lists read a compact copy of the inputs fixed at admission The schema baseline advances to version 55. |
 | [v0.87.0](v0.87.0.md) | 2026-12-07 | Hosted controllers support opt-in bounded scheduling and compact exchange The schema baseline advances to version 54. |
