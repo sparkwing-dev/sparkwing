@@ -314,6 +314,14 @@ type controllerSocketTransport struct {
 	socket string
 }
 
+func usesLocalControllerSocket(options client.EngineOptions) bool {
+	if options.HTTP == nil {
+		return false
+	}
+	socket, ok := options.HTTP.Transport.(*controllerSocketTransport)
+	return ok && socket != nil
+}
+
 func controllerSocketOptions(socket string) (client.EngineOptions, func(), error) {
 	if !filepath.IsAbs(socket) {
 		return client.EngineOptions{}, nil, &apierr.Error{Code: hosterr.Unavailable, Message: "local controller returned a non-absolute API socket"}

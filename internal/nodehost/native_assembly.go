@@ -64,6 +64,8 @@ type NativeConfig struct {
 	// WaitSnapshot holds an owner's snapshot read at the controller until the run's
 	// version differs from after; nil paces owner waits by polling the store instead.
 	WaitSnapshot func(ctx context.Context, run, after string) (snapshot store.RunSnapshot, version string, modified bool, err error)
+	// LocalController identifies hosts bound to the private local-controller socket.
+	LocalController bool
 }
 
 // NewNativeServices constructs the shared host services without opening a state store.
@@ -243,12 +245,11 @@ func nativeServices(ctx context.Context, cfg NativeConfig, listen func(string, s
 	}}
 	follower := stateFollower{Store: cfg.Store, Subscribe: localStateSubscription, Hold: cfg.WaitSnapshot, noProgressWarning: new(sync.Once)}
 	debug := storeDebugBoundary{store: cfg.Store, follower: follower}
-	cfg.Admission.billing = func(ctx context.Context, input NodeInput) *capability.BillingProvenance {
-		principal, err := claims.principal(ctx, input.NodeID, int64(input.Generation), int64(input.Attempt))
-		if err != nil {
-			return nil
+	cfg.Admission.billing = nil
+	if cfg.LocalController {
+		cfg.Admission.billing = func(_ context.Context, input NodeInput) *capability.BillingProvenance {
+			return claims.memoBilling(cfg.Principal, input)
 		}
-		return principal.Capability.Billing
 	}
 	config := NativeHostConfig{
 		Store: logHostStore{NativeHostStore: cfg.Store, logs: logs, unit: cfg.Principal.Capability.Unit}, Lease: lease.Keeper{Diagnostics: diagnostics, Lease: limits.DefaultLease, Interval: limits.Renew(limits.DefaultLease), Attempt: limits.DefaultLease / 4},

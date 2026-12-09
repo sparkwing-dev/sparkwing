@@ -99,11 +99,13 @@ needs its own key when its inputs differ.
 
 A hit restores the recorded output and artifact references. The host skips the
 job's body and execution hooks, then settles it as memoized and releases its
-job groups. The job still waits for its concurrency slot. When machine
-admission would make an ordinary local job or an already-awarded runner job
-wait, the host can check the memo first. One job per process can use this
-check. Metered jobs and jobs with `SkipIf` use normal admission. A miss
-recomputes the key and checks the memo again after obtaining the lease.
+job groups. The job still waits for its concurrency slot. On local
+controllers, when machine admission would make a job wait, the CLI host or
+the built-in runner on the private controller socket can check the memo
+first. One job per process can use this check. Metered jobs, launcher or
+bootstrap awards, jobs with `SkipIf`, and runners using an HTTP controller
+connection use normal admission. A miss recomputes the key and checks the
+memo again after obtaining the lease.
 Burst jobs still check the memo under their lease. A runner on a full
 machine still withdraws new job claims.
 Declare file results with

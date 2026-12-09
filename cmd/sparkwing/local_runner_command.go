@@ -15,7 +15,6 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
 	"github.com/sparkwing-dev/sparkwing/internal/controller"
-	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
 	"github.com/sparkwing-dev/sparkwing/internal/limits"
 	"github.com/sparkwing-dev/sparkwing/internal/runners"
@@ -39,9 +38,11 @@ func runLocalRunnerCommand(inv clisurface.Invocation) error {
 	if err != nil {
 		return err
 	}
-	transport := wingdclient.NewAPIClient(socket)
-	defer transport.CloseIdleConnections()
-	options := client.EngineOptions{URL: wingdclient.APIBaseURL, HTTP: transport}
+	options, closeTransport, err := controllerSocketOptions(socket)
+	if err != nil {
+		return err
+	}
+	defer closeTransport()
 	// perf: a claimed unit's controller calls wait up to one lease for a slow controller instead of being abandoned at
 	// RequestTimeout, which ended the unit while the controller still committed the call; claim polls and transfers
 	// keep the fixed timeout.

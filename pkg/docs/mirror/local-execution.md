@@ -908,11 +908,13 @@ logs `runner takes jobs again` once the controller answers. If the controller
 cannot be read for another reason, the runner still claims and the job's own
 admission decides.
 
-Machine leases normally cover job execution and cleanup. When an eligible
-memo job would have to queue, it can prepare claimed source and check the
-memo outside the lease. A verified hit finishes without a machine
-reservation or queue entry. On a miss, the attempt shows as running with
-its admission wait detail, and its elapsed time includes that wait. If
+Machine leases normally cover job execution and cleanup. On local
+controllers, when an eligible memo job would have to queue, the CLI host
+or built-in runner on the private controller socket can prepare claimed
+source and check the memo outside the lease. A verified hit finishes
+without a machine reservation or queue entry. On a miss, the local run view
+shows a running attempt and its admission wait detail. Its elapsed time
+includes that wait. If
 its host dies and the award lapses during this wait, the store counts a
 disruption. An unstarted award lapses without using a disruption.
 The host checks the memo again and runs the body and its cleanup under

@@ -32,6 +32,7 @@ type nodeClaim struct {
 	raw        string
 	prefix     string
 	generation int64
+	billing    *capability.BillingProvenance
 }
 
 func (c *nodeClaims) adopt(ctx context.Context, result runstate.ReconciledNode) error {
@@ -44,9 +45,11 @@ func (c *nodeClaims) adopt(ctx context.Context, result runstate.ReconciledNode) 
 		return nodeClaimMismatch()
 	}
 	award := nodeClaim{raw: string(result.Bearer), prefix: row.CapabilityPrefix, generation: int64(row.Generation)}
-	if _, err := c.authenticate(ctx, owner, award, string(row.Ref.NodeID), int64(row.Attempt)); err != nil {
+	principal, err := c.authenticate(ctx, owner, award, string(row.Ref.NodeID), int64(row.Attempt))
+	if err != nil {
 		return err
 	}
+	award.billing = memoWorkBilling(principal.Capability)
 	c.masker.Register(award.raw)
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -55,6 +58,29 @@ func (c *nodeClaims) adopt(ctx context.Context, result runstate.ReconciledNode) 
 	}
 	c.nodes[string(row.Ref.NodeID)] = award
 	return nil
+}
+
+// safety: the issuer fixes billing for the award. Start permits and execution still check live authority.
+func (c *nodeClaims) memoBilling(principal capability.Principal, input NodeInput) *capability.BillingProvenance {
+	credential := principal.Capability
+	if credential.Unit == capability.UnitNode && credential.Prefix == input.Authority.CapabilityPrefix &&
+		credential.Binding.NodeID == input.NodeID && credential.Binding.Generation == int64(input.Generation) {
+		return memoWorkBilling(credential)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	award, ok := c.nodes[input.NodeID]
+	if !ok || award.prefix != input.Authority.CapabilityPrefix || award.generation != int64(input.Generation) {
+		return nil
+	}
+	return award.billing
+}
+
+func memoWorkBilling(credential capability.Capability) *capability.BillingProvenance {
+	if credential.Unit != capability.UnitNode || credential.Purpose != capability.PurposeWork || credential.Delivery != capability.DeliveryDirect {
+		return nil
+	}
+	return credential.Billing
 }
 
 func (c *nodeClaims) principal(ctx context.Context, node string, generation, attempt int64) (capability.Principal, error) {

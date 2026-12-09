@@ -19,6 +19,7 @@ import (
 func localRunnerHosting(home string, options client.EngineOptions) runners.Hosting {
 	hosting := runners.NativeHosting(runners.NativeHostingConfig{
 		Home: home, Controller: options, Admission: nodehost.MachineAdmission(home, installedVersion()), SubmitAccept: procenv.SubmitAcceptAll(),
+		LocalController: usesLocalControllerSocket(options),
 		Source: func(_ context.Context, unit controllerwire.ClaimedUnit, connection client.EngineOptions) (source.Options, error) {
 			return localAwardSourceOptions(home, unit, connection)
 		},

@@ -29,6 +29,21 @@ func TestHereCredentialsRequireMatchingLocalTransport(t *testing.T) {
 	}
 }
 
+func TestMemoProbeLocalControllerProofUsesPrivateTransport(t *testing.T) {
+	options, closeTransport, err := controllerSocketOptions(filepath.Join(t.TempDir(), "api.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTransport()
+	if !usesLocalControllerSocket(options) {
+		t.Fatal("private controller socket was not recognized")
+	}
+	options.HTTP = &http.Client{}
+	if usesLocalControllerSocket(options) {
+		t.Fatal("HTTP client was accepted based on its URL")
+	}
+}
+
 func TestLocalControllerClaimDoesNotRetryDialFailure(t *testing.T) {
 	options, closeTransport, err := controllerSocketOptions(filepath.Join(t.TempDir(), "api.sock"))
 	if err != nil {

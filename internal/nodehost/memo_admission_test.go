@@ -303,7 +303,7 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 
 			want, wantBodies, wantBlocking, wantHolders := runstate.NodeMemoized, int32(0), int32(0), 1
 			wantTries := int32(1)
-			if tc.hosted || tc.name == "no-memo" || tc.name == "skip-predicate" {
+			if tc.hosted || tc.name == "no-memo" || tc.name == "skip-predicate" || tc.name == "metered-runner" {
 				wantTries = 0
 			}
 			if tc.record != "hit" {

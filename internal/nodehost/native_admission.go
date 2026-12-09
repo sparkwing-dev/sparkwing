@@ -64,10 +64,12 @@ func (g StartGate) claimPermit(ctx context.Context, input NodeInput, leave func(
 func (g StartGate) executeClaim(ctx context.Context, input NodeInput, leave func(), host NodeHost, execute func(context.Context, func(context.Context, NodeInput) error) error) error {
 	var probe func(context.Context, acquireNode) error
 	if native, ok := host.(*nodeExecutor); ok && input.memoBeforeAdmission && g.billing != nil {
-		probe = func(ctx context.Context, onMiss acquireNode) error {
-			return execute(ctx, func(ctx context.Context, current NodeInput) error {
-				return native.execute(ctx, current, onMiss)
-			})
+		if billing := g.billing(ctx, input); billing != nil && !billing.Metered {
+			probe = func(ctx context.Context, onMiss acquireNode) error {
+				return execute(ctx, func(ctx context.Context, current NodeInput) error {
+					return native.execute(ctx, current, onMiss)
+				})
+			}
 		}
 	}
 	return g.admitClaim(ctx, input, leave, func(ctx context.Context) error { return execute(ctx, host.Execute) }, probe)
@@ -111,14 +113,10 @@ func (g StartGate) admitClaim(ctx context.Context, input NodeInput, leave func()
 		if processMemoActive.CompareAndSwap(false, true) {
 			release := sync.OnceFunc(func() { processMemoActive.Store(false) })
 			defer release()
-			// safety: a probe starts an attempt, which may start or affect billing before admission.
-			if billing := g.billing(ctx, input); billing != nil && !billing.Metered {
-				return probe(ctx, func(ctx context.Context, run func(context.Context) error) error {
-					release()
-					return blocking(ctx, run)
-				})
-			}
-			release()
+			return probe(ctx, func(ctx context.Context, run func(context.Context) error) error {
+				release()
+				return blocking(ctx, run)
+			})
 		}
 	}
 	return blocking(ctx, body)

@@ -45,6 +45,7 @@ func bindLocalRunHost(ctx context.Context, home string, options client.EngineOpt
 	}
 	hosting := runners.NativeHosting(runners.NativeHostingConfig{
 		Home: home, Controller: options, Admission: admission, SubmitAccept: procenv.SubmitAcceptAll(), RequesterSecrets: requesterSecrets,
+		LocalController: usesLocalControllerSocket(options),
 		Source: func(_ context.Context, unit controllerwire.ClaimedUnit, connection client.EngineOptions) (source.Options, error) {
 			return localAwardSourceOptions(home, unit, connection)
 		},

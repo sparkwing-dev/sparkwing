@@ -27,6 +27,8 @@ type NativeHostingConfig struct {
 	PrepareSource bool
 	// RequesterSecrets carries captured burst inputs for this hosting instance.
 	RequesterSecrets map[string]string
+	// LocalController is set by hosts bound to the private local-controller socket.
+	LocalController bool
 }
 
 // NativeHosting shares the native owner and job composition across runner placements.
@@ -102,6 +104,7 @@ func NativeHosting(cfg NativeHostingConfig) Hosting {
 			Renew: func(ctx context.Context, _ string, computing bool) (runstate.LeaseBeat, error) {
 				return state.RenewOwner(ctx, runstate.Actor{}, computing)
 			},
+			LocalController: cfg.LocalController && !cfg.Controller.Launcher && unit.Delivery == capability.DeliveryDirect,
 		}, private))
 		if err != nil {
 			return services, principal, err

@@ -27,6 +27,8 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/source/sourcetest"
 	"github.com/sparkwing-dev/sparkwing/internal/storage/logseg"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
+	wingdclient "github.com/sparkwing-dev/sparkwing/internal/wingd/client"
+	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
@@ -106,6 +108,77 @@ func TestNativeServicesUsesSharedInterfacesAndCapturedEnvironment(t *testing.T) 
 	owner, claimed, evaluator, err := NewNativeHost(services.Config)
 	if err != nil || owner == nil || claimed == nil || evaluator == nil {
 		t.Fatalf("shared native hosts cannot use the supplied interfaces: %v", err)
+	}
+}
+
+func TestNativeClaimMemoProbeRequiresLocalControllerAndDirectUnmeteredAward(t *testing.T) {
+	for _, tc := range []struct {
+		name                      string
+		local, metered, wantProbe bool
+		delivery                  capability.DeliveryPurpose
+	}{
+		{name: "hosted", delivery: capability.DeliveryDirect},
+		{name: "local", local: true, delivery: capability.DeliveryDirect, wantProbe: true},
+		{name: "metered", local: true, metered: true, delivery: capability.DeliveryDirect},
+		{name: "bootstrap", local: true, delivery: capability.DeliveryBootstrap},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input, state, host, _ := claimedNodeFixture(t, func(input *NodeInput, deps *ExecutorDependencies) {
+				job := input.Accepted.Plan.Jobs[0]
+				job.Memo = &nodewire.MemoSpec{Input: &nodewire.MemoInput{Kind: "parts", Parts: []any{"key"}}}
+				executorChangeJob(t, input, deps.Store.(*executorStore), job)
+			})
+			cfg, _ := nativeConfigFixture(t)
+			cfg.LocalController = tc.local
+			principal := cfg.Principal
+			principal.Authority = executorActor(input).Authority
+			principal.Capability.Prefix = input.Authority.CapabilityPrefix
+			principal.Capability.Unit = capability.UnitNode
+			principal.Capability.Purpose = capability.PurposeWork
+			principal.Capability.Delivery = tc.delivery
+			principal.Capability.Binding = capability.Binding{
+				Kind: capability.BindingNode, RunID: input.Accepted.RunID, NodeID: input.NodeID,
+				Holder: input.Authority.Holder, Generation: int64(input.Generation),
+			}
+			principal.Capability.Billing = &capability.BillingProvenance{Metered: tc.metered}
+			cfg.Principal = principal
+			cfg.Refresh = func(context.Context) (capability.Principal, error) { return principal, nil }
+			boundary := errors.New("blocking machine admission reached")
+			var tries, waits int
+			compute := &LocalAdmission{Daemon: admissionAcquireFunc(func(_ context.Context, req wingwire.AdmissionRequest, _ func(wingwire.Queued)) (Lease, error) {
+				if req.NonBlocking {
+					tries++
+					return nil, &wingdclient.AdmissionError{Key: "capacity", Policy: wingwire.PolicyFail}
+				}
+				waits++
+				return nil, boundary
+			})}
+			cfg.Admission = ComposeStartGate(host.Admission.state, compute, true)
+			listener := &processListener{closed: make(chan struct{})}
+			services, err := nativeServices(t.Context(), cfg, func(string, string) (net.Listener, error) { return listener, nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := services.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			host.Admission = services.Config.Admission
+			acquired := 0
+			host.Acquire = func(context.Context, source.Spec, source.Options) (*source.Entry, error) {
+				acquired++
+				return nil, errors.New("source acquired without compute")
+			}
+			err = host.Execute(t.Context(), input)
+			wantTries, wantWaits, wantSource := 0, 1, 0
+			if tc.wantProbe {
+				wantTries, wantWaits, wantSource = 1, 0, 1
+			}
+			if tries != wantTries || waits != wantWaits || acquired != wantSource || state.row.Attempt != input.Attempt {
+				t.Fatalf("claim before grant: tries=%d waits=%d source=%d attempt=%d: %v", tries, waits, acquired, state.row.Attempt, err)
+			}
+		})
 	}
 }
 
