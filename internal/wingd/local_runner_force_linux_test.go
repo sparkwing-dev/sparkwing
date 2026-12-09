@@ -360,3 +360,36 @@ func TestForcedControllerStopJournalsTheForceReason(t *testing.T) {
 	}
 	t.Fatalf("forced stop did not journal its reason: response %d, records %+v", w.Code, records)
 }
+
+func TestForcedControllerStopRemovesAReusedStepSessionRecord(t *testing.T) {
+	testhome.Set(t, testhome.TempDir(t))
+	d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
+	t.Setenv("SPARKWING_HOME", d.layout.home)
+	unrelated := startAdmissionOrphan(t)
+	registry := &runnerHTTPFixture{instance: localhostwire.LocalRunnerInstance{
+		ID: "crashed", PID: unrelated.holder, ProcessBirth: "old owner", State: "draining",
+	}}
+	d.cfg.Runs = registry
+	ledger := sessionledger.Open(paths.PathsAt(d.layout.home).SessionLedgerDir())
+	if _, err := ledger.Record(sessionledger.Record{
+		Run: "old-run", Node: "job", OwnerPID: unrelated.holder, OwnerBirth: "old owner",
+		Handle: sessionledger.Handle{Kind: "session", LeaderPID: unrelated.root, SessionID: unrelated.root, LeaderBirth: "old leader"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	d.controllerHTTP(http.NotFoundHandler()).ServeHTTP(w, controllerHTTPRequest(t, http.MethodPost, "drain-force", "", true))
+	if w.Code != http.StatusOK {
+		t.Errorf("force stop = %d %s", w.Code, w.Body)
+	}
+	if records, err := ledger.List(); err != nil || len(records) != 0 {
+		t.Errorf("stale record remains: %v, %v", records, err)
+	}
+	state, err := registry.ReadLocalRunner(t.Context(), "", "crashed")
+	if err != nil || state.State != "stopped" {
+		t.Errorf("stale runner remains: %+v, %v", state, err)
+	}
+	if !processStillMatches(t, unrelated.root, unrelated.birth) || admissionProcessRunning(unrelated.child) != nil {
+		t.Error("force signaled the unrelated session")
+	}
+}
