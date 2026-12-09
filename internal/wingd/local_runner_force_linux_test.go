@@ -44,10 +44,14 @@ func TestForcedControllerStopEndsTheRunnerSession(t *testing.T) {
 			}
 			ledger := sessionledger.Open(paths.PathsAt(d.layout.home).SessionLedgerDir())
 			for _, rec := range []sessionledger.Record{
-				{Run: "runner-run", Node: "job", OwnerPID: job.holder, OwnerBirth: birth,
-					Handle: sessionledger.Handle{Kind: "session", LeaderPID: step.root, SessionID: step.root, LeaderBirth: step.birth}},
-				{Run: "cli-run", Node: "job", OwnerPID: os.Getpid(), OwnerBirth: cliBirth,
-					Handle: sessionledger.Handle{Kind: "session", LeaderPID: cliStep.root, SessionID: cliStep.root, LeaderBirth: cliStep.birth}},
+				{
+					Run: "runner-run", Node: "job", OwnerPID: job.holder, OwnerBirth: birth,
+					Handle: sessionledger.Handle{Kind: "session", LeaderPID: step.root, SessionID: step.root, LeaderBirth: step.birth},
+				},
+				{
+					Run: "cli-run", Node: "job", OwnerPID: os.Getpid(), OwnerBirth: cliBirth,
+					Handle: sessionledger.Handle{Kind: "session", LeaderPID: cliStep.root, SessionID: cliStep.root, LeaderBirth: cliStep.birth},
+				},
 			} {
 				release, err := ledger.Record(rec)
 				if err != nil {
