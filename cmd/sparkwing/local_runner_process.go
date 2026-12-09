@@ -48,9 +48,12 @@ type localRunnerProcessSupervisor struct {
 	started map[string]bool
 }
 
-func superviseLocalRunnerProcess(ctx context.Context, host crontimer.Host, report func(error)) error {
+func superviseLocalRunnerProcess(ctx context.Context, host crontimer.Host, reports wingd.LocalReports) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if reports.LaunchRunner == nil {
+		return errors.New("local runner supervisor requires a launch guard")
 	}
 	executable, build, err := engine.RetainExecutable(filepath.Join(host.SparkwingHome, "runners", "builds"), host.Binary, "")
 	if err != nil {
@@ -70,9 +73,11 @@ func superviseLocalRunnerProcess(ctx context.Context, host crontimer.Host, repor
 	}
 	limits := localRunnerLimits()
 	supervisor := localRunnerProcessSupervisor{
-		registry: registry, version: host.Version, build: build, alive: wingd.LocalRunnerProcessAlive, report: report,
+		registry: registry, version: host.Version, build: build, alive: wingd.LocalRunnerProcessAlive, report: reports.Runner,
 		start: func(ctx context.Context, id string) error {
-			return startLocalRunnerProcess(ctx, host, id, limits)
+			return reports.LaunchRunner(func(record func(localhostwire.LocalRunnerInstance)) error {
+				return startLocalRunnerProcess(ctx, host, id, limits, record)
+			})
 		},
 		limits: limits, started: make(map[string]bool),
 		applied: func(instance localhostwire.LocalRunnerInstance) (wingd.RunnerLimits, bool) {

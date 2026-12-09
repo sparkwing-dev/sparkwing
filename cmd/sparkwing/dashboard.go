@@ -26,7 +26,7 @@ type dashboardServices struct {
 	openLog   func(context.Context) (*os.File, error)
 	mintLogin func(context.Context, string) (wingd.DashboardLogin, error)
 	// safety: only daemon stop retires the runner; a restart must leave it and its jobs running.
-	retireRunner func(context.Context) error
+	retireRunner func(context.Context, bool) error
 }
 
 func runDashboard(inv clisurface.Invocation) error {

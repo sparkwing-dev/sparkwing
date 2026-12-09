@@ -267,7 +267,8 @@ The local controller starts on demand and serves the dashboard for its whole
 lifetime. `sparkwing dashboard open` prints a sign-in link. On Linux and macOS,
 `sparkwing daemon install` keeps the controller running as a login service.
 Use `sparkwing daemon status` to inspect it and `sparkwing daemon stop` to stop
-it. See [Local dashboard](native-mode.md) for service requirements.
+it. Use `sparkwing daemon stop --force` to abandon held jobs when stopping.
+See [Local dashboard](native-mode.md) for service requirements.
 Daemon records include `url` when known. Use `--output plain` for a single
 `running` or `stopped` value, or `--output pretty` for the terminal layout.
 A stopped `daemon status` exits 1. On Linux with systemd, `daemon stop` also

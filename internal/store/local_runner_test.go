@@ -295,17 +295,19 @@ func TestLocalRunnerConcurrentActivationKeepsOneActiveInstance(t *testing.T) {
 }
 
 func TestLocalRunnerStoppedIdentityRetiresWithItsEndedCredential(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("SPARKWING_HOME", t.TempDir())
 	s := localRunnerStore(t)
 	instance := registerLocalRunner(t, s, "instance")
-	if err := s.AsOperator().StopLocalRunner(t.Context(), localRunnerSubject, instance.ID); err != nil {
-		t.Fatal(err)
-	}
 	ref := capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: instance.CapabilityPrefix}
 	principal, err := s.AsOperator().ResolveAuthority(t.Context(), ref)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := (&Tenant{s: s, team: DefaultTeam}).RevokeAuthority(t.Context(), runstate.Actor{Authority: *principal.Capability.Parent}, ref); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AsOperator().StopLocalRunner(t.Context(), localRunnerSubject, instance.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.inTx(t.Context(), func(tx *storeTx) error {
@@ -403,5 +405,31 @@ func TestActiveLocalRunnerReplacesInstanceWithRevokedCredential(t *testing.T) {
 	var state string
 	if err := s.db.QueryRowContext(t.Context(), `SELECT state FROM local_runner_instances WHERE id=?`, old.ID).Scan(&state); err != nil || state != "draining" {
 		t.Fatalf("revoked runner row was not retired: %s %v", state, err)
+	}
+}
+
+func TestLocalRunnerProcessesIncludesThePeersDrainingPredecessor(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("SPARKWING_HOME", t.TempDir())
+	s := localRunnerStore(t)
+	op := s.AsOperator()
+	for _, id := range []string{"first", "second"} {
+		runner := registerLocalRunner(t, s, id)
+		if err := op.ActivateLocalRunner(t.Context(), localRunnerSubject, runner.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	instances, err := op.LocalRunnerProcesses(t.Context(), localRunnerSubject)
+	if err != nil || len(instances) != 2 || instances[0].ID == instances[1].ID {
+		t.Fatalf("peer process inventory = %+v, %v", instances, err)
+	}
+	for _, instance := range instances {
+		if instance.PID != 123 || instance.ProcessBirth != "birth" {
+			t.Fatalf("process identity = %+v", instance)
+		}
+	}
+	foreign, err := op.LocalRunnerProcesses(t.Context(), "uid:2000")
+	if err != nil || len(foreign) != 0 {
+		t.Fatalf("foreign process inventory = %+v, %v", foreign, err)
 	}
 }

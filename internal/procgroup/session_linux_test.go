@@ -12,7 +12,7 @@ func TestSessionIdentityVanished(t *testing.T) {
 		t.Run(cause.Error(), func(t *testing.T) {
 			_, _, err := sessionIdentityRead(123, func(string) ([]byte, error) {
 				return nil, &os.PathError{Op: "open", Path: "/proc/123/stat", Err: cause}
-			})
+			}, false)
 			if errors.Is(cause, syscall.EACCES) {
 				if !errors.Is(err, cause) {
 					t.Fatalf("inspection error = %v", err)

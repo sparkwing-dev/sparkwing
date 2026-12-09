@@ -33,7 +33,7 @@ func TestUpdateRefreshesRunningPrivateController(t *testing.T) {
 	lifecycle := &daemonLifecycleFake{status: wingd.LocalStatus{Running: true, PID: 42, Version: "v1.2.2"}}
 	manager := updateLocalUnits{ManagedUnitManager: units, services: dashboardServices{
 		lifecycle: lifecycle, options: wingd.LocalStartOptions{Home: home, Executable: filepath.Join(home, "old-sparkwing"), Version: "v1.2.2"},
-		retireRunner: func(context.Context) error { t.Fatal("update retired held runner jobs"); return nil },
+		retireRunner: func(context.Context, bool) error { t.Fatal("update retired held runner jobs"); return nil },
 	}}
 	if err := manager.Refresh(t.Context(), executable, "v1.2.3"); err != nil {
 		t.Fatal(err)

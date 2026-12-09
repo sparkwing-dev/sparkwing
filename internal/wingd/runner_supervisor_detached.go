@@ -2,16 +2,18 @@ package wingd
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
 
 	"github.com/sparkwing-dev/sparkwing/internal/crontimer"
 	"github.com/sparkwing-dev/sparkwing/internal/fssecure"
+	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 )
 
-func startUnmanagedLocalRunner(ctx context.Context, host crontimer.Host, id string) error {
+func startUnmanagedLocalRunner(ctx context.Context, host crontimer.Host, id string, record func(localhostwire.LocalRunnerInstance)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -41,6 +43,13 @@ func startUnmanagedLocalRunner(ctx context.Context, host crontimer.Host, id stri
 	}
 	if err := command.Start(); err != nil {
 		return err
+	}
+	if record != nil {
+		birth, err := admissionProcessBirth(command.Process.Pid)
+		if err != nil {
+			return errors.Join(err, command.Process.Kill(), command.Wait())
+		}
+		record(localhostwire.LocalRunnerInstance{ID: id, PID: command.Process.Pid, ProcessBirth: birth})
 	}
 	// safety: reaping the child never binds its lifetime to the controller's context.
 	go func() {

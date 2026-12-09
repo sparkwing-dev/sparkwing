@@ -89,7 +89,7 @@ func TestDaemonStopRefusesASupervisedRunnerWithoutAnActiveRegistration(t *testin
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = services.retireRunner(t.Context())
+		err = services.retireRunner(t.Context(), false)
 		if err == nil || !strings.Contains(err.Error(), "shutdown is incomplete") || !strings.Contains(err.Error(), unit) {
 			t.Fatalf("stop ignored a supervised runner with no active registration: %v", err)
 		}
@@ -116,7 +116,7 @@ func TestDaemonStopWaitsForSupervisedUnitCollection(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := services.retireRunner(t.Context()); err != nil {
+		if err := services.retireRunner(t.Context(), false); err != nil {
 			t.Fatal(err)
 		}
 		if calls != 2 {
@@ -141,7 +141,7 @@ func TestDaemonStopRefusesAnUnreadableSupervisedUnitInventory(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := services.retireRunner(t.Context()); err == nil || !strings.Contains(err.Error(), "shutdown is incomplete") {
+			if err := services.retireRunner(t.Context(), false); err == nil || !strings.Contains(err.Error(), "shutdown is incomplete") {
 				t.Fatalf("unverified shutdown succeeded: %v", err)
 			}
 		})
@@ -171,7 +171,7 @@ func TestDaemonStopChecksOnlySystemdHosts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := services.retireRunner(t.Context()); err != nil {
+			if err := services.retireRunner(t.Context(), false); err != nil {
 				t.Fatal(err)
 			}
 			if want := map[bool]int{false: 0, true: 1}[present]; calls != want {
@@ -179,4 +179,44 @@ func TestDaemonStopChecksOnlySystemdHosts(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDaemonStopForceTerminatesUnitsWithoutAController(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("SPARKWING_HOME", home)
+	synctest.Test(t, func(t *testing.T) {
+		config, host := localServicesFixture(t, home)
+		host.Stat = func(string) (os.FileInfo, error) { return os.Stat(host.Home) }
+		unit := wingd.LocalRunnerServiceName(home, "lingering") + ".service"
+		killed := false
+		host.Exec = func(_ context.Context, name string, args ...string) (string, error) {
+			if name != "systemctl" {
+				t.Fatalf("unexpected manager %s", name)
+			}
+			switch args[1] {
+			case "kill":
+				if args[len(args)-1] != unit {
+					t.Fatalf("kill targeted %v", args)
+				}
+				killed = true
+				return "", nil
+			case "list-units":
+				if killed {
+					return "[]", nil
+				}
+				return fmt.Sprintf(`[{"unit":%q,"active":"active","sub":"running"}]`, unit), nil
+			default:
+				t.Fatalf("unexpected command %v", args)
+				return "", nil
+			}
+		}
+		services, err := composeLocalServices(t.Context(), config, host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := services.retireRunner(t.Context(), true); err != nil || !killed {
+			t.Fatalf("forced shutdown with no controller = %v, killed = %v", err, killed)
+		}
+	})
 }

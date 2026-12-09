@@ -17,10 +17,16 @@ import (
 func guardedSessionSupport() error { return nil }
 
 func sessionIdentity(pid int) (int, string, error) {
-	return sessionIdentityRead(pid, os.ReadFile)
+	return sessionIdentityRead(pid, os.ReadFile, false)
 }
 
-func sessionIdentityRead(pid int, readFile func(string) ([]byte, error)) (int, string, error) {
+// LiveProcessBirth returns the birth token of a process still executing.
+func LiveProcessBirth(pid int) (string, error) {
+	_, birth, err := sessionIdentityRead(pid, os.ReadFile, true)
+	return birth, err
+}
+
+func sessionIdentityRead(pid int, readFile func(string) ([]byte, error), liveOnly bool) (int, string, error) {
 	data, err := readFile(fmt.Sprintf("/proc/%d/stat", pid))
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
@@ -36,6 +42,9 @@ func sessionIdentityRead(pid int, readFile func(string) ([]byte, error)) (int, s
 	fields := strings.Fields(line[rparen+2:])
 	if len(fields) < 20 {
 		return 0, "", fmt.Errorf("short process stat for %d", pid)
+	}
+	if liveOnly && (Info{State: fields[0]}).Terminated() {
+		return 0, "", fmt.Errorf("%w: process %d exited", ErrProcessAbsent, pid)
 	}
 	start, err := strconv.ParseUint(fields[19], 10, 64)
 	if err != nil {

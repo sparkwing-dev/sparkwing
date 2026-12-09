@@ -26,12 +26,17 @@ func Stop(ctx context.Context, opts Options) error {
 	cl := &Client{sock: sock, opts: opts}
 	var ack wingwire.DrainAck
 	path := controllerPath + "drain"
-	if opts.RetireRunner {
+	if opts.ForceRunner {
+		path += "-force"
+	} else if opts.RetireRunner {
 		path += "?runner=retire"
 	}
 	if err := cl.apiCall(ctx, http.MethodPost, path, nil, &ack); err != nil {
 		if dialMeansAbsent(err) {
 			return ErrNoDaemon
+		}
+		if opts.ForceRunner && admissionNotFound(err) {
+			return &apierr.Error{Code: hosterr.Unavailable, Message: "the running local controller predates daemon stop --force", Hint: "Use sparkwing daemon stop to drain held work, or sparkwing daemon restart --force to load the installed controller and then retry."}
 		}
 		var failure *apierr.Error
 		if errors.As(err, &failure) && failure.Code == hosterr.Unavailable {

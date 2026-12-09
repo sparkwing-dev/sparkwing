@@ -65,6 +65,9 @@ func startAdmissionOrphan(t *testing.T) orphanFixture {
 		t.Fatal(err)
 	}
 	cmd := procenv.ControlCommand(nil, binary, "-test.run=^TestAdmissionOrphanHelper$")
+	if err := configureDetachedLocalRunner(cmd); err != nil {
+		t.Fatal(err)
+	}
 	cmd.Env = append(os.Environ(), "SPARKWING_TEST_ORPHAN_HELPER=1")
 	cmd.Stdin = read
 	output, err := cmd.StdoutPipe()
