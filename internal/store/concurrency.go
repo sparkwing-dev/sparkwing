@@ -516,6 +516,15 @@ func (q queueOrder) blocks(runID, nodeID string) bool {
 
 func readQueueOrder(ctx context.Context, tx *storeTx, team Team, key string, nowNS int64, acct concurrencyAccounting, cleanup bool, runID, nodeID string) (queueOrder, error) {
 	var order queueOrder
+	if runID != "" {
+		arrived, queued, err := txQueueWaiterArrivedAt(ctx, tx, team, key, runID, nodeID)
+		if err != nil {
+			return order, err
+		}
+		if queued {
+			order.arrivals = map[[2]string]int64{{runID, nodeID}: arrived}
+		}
+	}
 	rows, err := tx.queryContext(
 		ctx,
 		`SELECT `+waiterColumns+`
@@ -534,7 +543,7 @@ func readQueueOrder(ctx context.Context, tx *storeTx, team Team, key string, now
 			_ = rows.Close()
 			return queueOrder{}, serr
 		}
-		if runID == "" || w.RunID == runID && w.NodeID == nodeID {
+		if runID == "" {
 			if order.arrivals == nil {
 				order.arrivals = make(map[[2]string]int64)
 			}
