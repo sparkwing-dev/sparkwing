@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +21,48 @@ func coreReq(runID string, cores float64) wingwire.AdmissionRequest {
 	return wingwire.AdmissionRequest{
 		RunID:     wingwire.HolderRef(runID),
 		Resources: wingwire.HostResources{Cores: cores},
+	}
+}
+
+func TestRunningDaemonRotatesGrowingLog(t *testing.T) {
+	if testing.Short() {
+		t.Skip("uses the daemon's one-minute rotation interval")
+	}
+	t.Parallel()
+	home := shortHome(t)
+	startDaemon(t, wingd.Config{Home: home})
+	path, err := wingd.LogPath(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if err := file.Truncate(wingd.LogCapBytes + 1); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.NewTimer(90 * time.Second)
+	defer deadline.Stop()
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-deadline.C:
+			t.Fatal("running daemon did not rotate its growing log")
+		case <-tick.C:
+			archived, err := os.Stat(path + ".1")
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if archived.Size() > wingd.LogCapBytes {
+				return
+			}
+		}
 	}
 }
 
