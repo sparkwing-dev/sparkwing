@@ -61,8 +61,6 @@ The old `pkg/localws` server, trigger-consumer election and `RunHosted` entrypoi
 are removed with their state, admission, logging and child-dispatch backends.
 They cannot serve as a fallback for missing native controller or host bindings.
 
-The controller checks `wingd/d.log` each minute. When it exceeds 1 MiB, the most recent 2 MiB are retained in `d.log.1` and the current log continues on its existing file descriptor.
-
 ## Execution commands
 
 ```bash
@@ -200,6 +198,8 @@ sparkwing dashboard open
 sparkwing dashboard status
 sparkwing doctor -o json
 ```
+
+The controller checks `wingd/d.log` each minute. When it exceeds 1 MiB, the most recent 2 MiB are retained in `d.log.1` and the current log continues on its existing file descriptor.
 
 Daemon status, stop and restart use the shared local lifecycle. JSON reports
 `state`, `version`, `pid`, `installed` and the four activity counts. `state` is
