@@ -30,11 +30,11 @@ func RotateLogOverCap(home string) (bool, error) {
 	if fi.Size() <= LogCapBytes {
 		return false, nil
 	}
-	lock, err := os.OpenFile(path+".rotate.lock", os.O_CREATE|os.O_RDWR, 0600)
+	lock, err := os.OpenFile(path+".rotate.lock", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return false, err
 	}
-	defer lock.Close()
+	defer func() { _ = lock.Close() }()
 	if acquired, err := flockTry(lock); err != nil || !acquired {
 		return false, err
 	}
@@ -51,6 +51,11 @@ func RotateLogOverCap(home string) (bool, error) {
 		return false, err
 	}
 	if err := writeAtomicFile(path+".1", tail); err != nil {
+		return false, err
+	}
+	// Keep records appended while the archive was being written for the next rotation.
+	current, err := f.Stat()
+	if err != nil || current.Size() != fi.Size() {
 		return false, err
 	}
 	if err := f.Truncate(0); err != nil {
