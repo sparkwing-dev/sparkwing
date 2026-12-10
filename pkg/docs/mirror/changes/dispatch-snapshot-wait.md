@@ -1,5 +1,6 @@
 ### Fixed
 
-- **local execution:** A ready job that misses its claim keeps the owner's
-  snapshot subscription open. The job releases its worker slot and retries
-  when its state changes or the eligibility check is due.
+- **local execution:** An owner checks shared concurrency slots before trying to
+  claim a ready job. If another worker wins the slot, the job releases its
+  worker capacity and keeps the owner's snapshot wait open until state changes
+  or its next eligibility check.

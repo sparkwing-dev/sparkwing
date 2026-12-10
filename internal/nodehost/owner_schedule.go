@@ -170,7 +170,7 @@ schedule:
 			if stop != nil && releasing[string(row.Ref.NodeID)] != nil && releasing[string(row.Ref.NodeID)].Load() && row.Status == runstate.StatusDone {
 				stop(context.Canceled)
 			}
-			if stopWaiting := waiting[string(row.Ref.NodeID)]; stopWaiting != nil && (row.ClaimedBy != "" || row.Status == runstate.StatusDone) {
+			if stopWaiting := waiting[string(row.Ref.NodeID)]; stopWaiting != nil && (row.ClaimedBy != "" || row.Status == runstate.StatusDone || row.ReadyAt != nil && h.Local != nil && !h.Local(row)) {
 				stopWaiting()
 			}
 			if row.CancelRequestedAt == nil || row.Status == runstate.StatusDone {
@@ -647,6 +647,11 @@ func (h *OwnerHost) reconcileLocal(ctx context.Context, request store.ReconcileR
 		turn.slot.give()
 		if err := waitForDispatch(ctx, turn.wait, request.Ref, result.Node.StateSeq); err != nil {
 			return runstate.ReconciledNode{}, err
+		}
+		select {
+		case <-turn.leftReady:
+			return result, nil
+		default:
 		}
 	}
 }

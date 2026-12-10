@@ -134,10 +134,10 @@ func ownerAllowedTx(ctx context.Context, tx *storeTx, owner capability.Principal
 	if !observed || err != nil {
 		return nil, nil //nolint:nilerr // safety: a refused placement denies every job, as no observation does.
 	}
-	return ownerEligibleNodesTx(ctx, tx, owner, demand, only)
+	return ownerEligibleNodesTx(ctx, tx, owner, demand, only, true)
 }
 
-func ownerEligibleNodesTx(ctx context.Context, tx *storeTx, owner capability.Principal, demand UnitDemand, only []runspec.NodeID) (_ map[runspec.NodeRef]bool, err error) {
+func ownerEligibleNodesTx(ctx context.Context, tx *storeTx, owner capability.Principal, demand UnitDemand, only []runspec.NodeID, checkGroups bool) (_ map[runspec.NodeRef]bool, err error) {
 	unit := UnitRef{Kind: capability.UnitNode, RunID: runspec.RunID(owner.Capability.Binding.RunID)}
 	if _, err := claimKinds(owner.Capability, UnitDemand{Target: &unit}); err != nil {
 		return nil, nil
@@ -156,19 +156,63 @@ func ownerEligibleNodesTx(ctx context.Context, tx *storeTx, owner capability.Pri
 	if err != nil {
 		return nil, err
 	}
+	if checkGroups {
+		groups := q.at(q.blob("n.execution_json"), "concurrency")
+		query = `SELECT p.*, CASE WHEN n.claimed_by IS NULL THEN ` + groups + ` END, n.group_wait_started_at
+			FROM (` + query + `) p JOIN nodes n ON n.team=p.team AND n.run_id=p.run_id AND n.node_id=p.node_id`
+	}
 	rows, err := tx.queryContext(ctx, query, q.args...)
 	if err != nil {
 		return nil, err
 	}
 	defer closeRowsInto(rows, &err)
 	eligible := make(map[runspec.NodeRef]bool)
+	var constrained []runstate.NodeRow
 	for rows.Next() {
 		var team Team
 		var selected UnitRef
-		if err := rows.Scan(&team, &selected.RunID, &selected.NodeID, &selected.SourceGeneration, &selected.Kind); err != nil {
+		columns := []any{&team, &selected.RunID, &selected.NodeID, &selected.SourceGeneration, &selected.Kind}
+		var groups sql.NullString
+		var started sql.NullInt64
+		if checkGroups {
+			columns = append(columns, &groups, &started)
+		}
+		if err := rows.Scan(columns...); err != nil {
 			return nil, err
 		}
-		eligible[runspec.NodeRef{RunID: selected.RunID, NodeID: selected.NodeID}] = true
+		ref := runspec.NodeRef{RunID: selected.RunID, NodeID: selected.NodeID}
+		eligible[ref] = true
+		if groups.Valid && groups.String != "[]" {
+			row := runstate.NodeRow{Ref: ref, GroupWaitStartedAt: stateTime(started)}
+			if err := json.Unmarshal([]byte(groups.String), &row.Execution.Concurrency); err != nil {
+				return nil, err
+			}
+			constrained = append(constrained, row)
+		}
 	}
-	return eligible, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(constrained) == 0 {
+		return eligible, nil
+	}
+	probe := *tx
+	probe.snapshotRead = true
+	probe.claimCapacity = &claimCapacitySearch{accounting: make(map[claimCapacityKey]concurrencyAccounting), queues: make(map[claimCapacityKey]queueOrder)}
+	var host string
+	for _, row := range constrained {
+		// safety: the claim transaction starts and expires group wait timers.
+		// It must see the first attempt and the first attempt past the deadline.
+		if groupWaitExpired(row, tx.now(ctx)) || row.GroupWaitStartedAt == nil && hasGroupWaitTimeout(row) {
+			continue
+		}
+		fits, err := nodeClaimCapacityReadyTx(ctx, &probe, owner.Capability.Prefix, Team(owner.Capability.Team), row, &host)
+		if err != nil {
+			return nil, err
+		}
+		if !fits {
+			delete(eligible, row.Ref)
+		}
+	}
+	return eligible, nil
 }

@@ -6,6 +6,7 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
 
 var errClaimCapacityUnavailable = notFound("concurrency capacity", "")
@@ -14,8 +15,7 @@ func claimCapacityReadyTx(ctx context.Context, tx *storeTx, prefix string, team 
 	if unit.Kind != capability.UnitNode {
 		return true, nil
 	}
-	// safety: capacity is a hint until MayStart; its billing reads must not take
-	// the ledger before the claim locks.
+	// safety: the capacity probe reads the node without acquiring billing locks.
 	probe := *tx
 	probe.snapshotRead = true
 	tx = &probe
@@ -23,24 +23,29 @@ func claimCapacityReadyTx(ctx context.Context, tx *storeTx, prefix string, team 
 	if err != nil {
 		return false, err
 	}
+	var host string
+	return nodeClaimCapacityReadyTx(ctx, tx, prefix, team, row, &host)
+}
+
+func nodeClaimCapacityReadyTx(ctx context.Context, tx *storeTx, prefix string, team Team, row runstate.NodeRow, host *string) (bool, error) {
+	unit := UnitRef{Kind: capability.UnitNode, RunID: row.Ref.RunID, NodeID: row.Ref.NodeID}
 	now := tx.now(ctx)
 	if groupWaitExpired(row, now) {
 		noteGroupWait(tx, unit, row, now)
 		return false, nil
 	}
-	var host string
 	for _, group := range row.Execution.Concurrency {
 		if group.OnLimit != "" && group.OnLimit != onLimitQueue || max(group.Cost, 1) > max(group.Capacity, 1) {
 			continue
 		}
-		if group.Scope == "box" && host == "" {
+		if group.Scope == "box" && *host == "" {
 			chain, err := teamAuthorityChainTx(ctx, tx, team, capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: prefix}, false, sameTeamOrCloudLauncher)
 			if err != nil {
 				return false, err
 			}
-			host = awardExecutionHost(chain, runspec.SealedRequest{}, false)
+			*host = awardExecutionHost(chain, runspec.SealedRequest{}, false)
 		}
-		key, err := capacityScopeKey(string(unit.RunID), string(unit.NodeID), group.Scope, group.Group, host)
+		key, err := capacityScopeKey(string(unit.RunID), string(unit.NodeID), group.Scope, group.Group, *host)
 		if errors.Is(err, errLauncherHostPending) {
 			continue
 		}
