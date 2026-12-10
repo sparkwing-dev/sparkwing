@@ -48,7 +48,11 @@ func (d *Daemon) recordJournal(kind string, c *conn, data map[string]any) {
 			r.Data["owner_run_id"] = c.ownerRunID
 		}
 	}
-	if decision {
+	changedSample := kind == "headroom_sample" && data["changed"] == true
+	if changedSample {
+		data["admission_revision"] = d.admissionRevision + 1
+	}
+	if decision || changedSample {
 		d.admissionJournal = append(d.admissionJournal, r)
 		return
 	}

@@ -8,6 +8,8 @@ import (
 )
 
 type HostStat struct {
+	hostCPUs           float64
+	scopedCPU          *cpuScopeReading
 	sampleFailed       bool
 	deferredOwnedCores float64
 	TotalCores         float64
@@ -55,7 +57,7 @@ func (p *platformSampler) Sample() (HostStat, error) {
 		p.lastHostRead = time.Time{}
 		return stat, err
 	}
-	stat.BusyCores, stat.CPUMeasured = p.cpu.busyCores(stat.TotalCores)
+	p.cpu.sampleCPU(&stat)
 	now := time.Now()
 	if stat.CPUMeasured {
 		stat.CPUWindowStart, stat.CPUWindowEnd = p.lastHostRead, now
@@ -182,7 +184,6 @@ type processCPUReading struct {
 	ownerSince time.Time
 }
 
-// processCPUInterval assigns a delta only when its observations establish one owner.
 func processCPUInterval(before, after map[int]processCPUReading, start, end time.Time, cores float64) (map[int]float64, float64) {
 	seconds := end.Sub(start).Seconds()
 	if seconds <= 0 || cores <= 0 {
@@ -266,7 +267,6 @@ func ownersByNearestRoot(parentOf map[int]int, rootPIDs map[int]struct{}) map[in
 	return owners
 }
 
-// ownedTreeOwners partitions observed processes among lease roots and their registered commands.
 func ownedTreeOwners(parents map[int]int, roots []OwnedRoot) map[int]int {
 	anchors := make(map[int]struct{}, len(roots))
 	destinations := make(map[int]int, len(roots))
@@ -305,7 +305,6 @@ func ownedTreeOwners(parents map[int]int, roots []OwnedRoot) map[int]int {
 	return owners
 }
 
-// verifiedRoots checks each registration against the identity in this process table.
 func verifiedRoots(roots []OwnedRoot, valid func(int, string) bool) []OwnedRoot {
 	verified := make([]OwnedRoot, 0, len(roots))
 	for _, root := range roots {

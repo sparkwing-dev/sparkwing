@@ -176,6 +176,12 @@ load. CPU with uncertain ownership counts toward external load. An unavailable
 host CPU reading closes ordinary CPU headroom until another valid measurement.
 The configured idle, soft CPU, burst and ignore-external policies still apply.
 
+On Linux, a CPU quota can be shared with sibling cgroups. The controller
+checks each applicable quota and processor set. Where host and cgroup
+counters cannot identify exactly how much of the same work belongs to a job,
+the controller reports the uncertainty and uses the upper bound on external
+load for admission.
+
 The queue shows available cores to millicore precision. Each grant records
 the available CPU immediately before and after that grant, its charge, the
 admission revision and any policy exception.

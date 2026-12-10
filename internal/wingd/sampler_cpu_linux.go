@@ -2,28 +2,36 @@
 
 package wingd
 
-import "os"
+import (
+	"bytes"
+	"os"
+)
 
 type cpuTracker struct {
-	prev cpuTotals
-	seen bool
+	prev  cpuTotals
+	seen  bool
+	cores int
 }
 
-func (c *cpuTracker) busyCores(totalCores float64) (float64, bool) {
+func (c *cpuTracker) sampleCPU(stat *HostStat) {
 	data, err := os.ReadFile("/proc/stat")
 	if err != nil {
 		c.seen = false
-		return 0, false
+		return
 	}
-	cur, ok := parseProcStatCPU(string(data))
-	if !ok {
+	line, _, _ := bytes.Cut(data, []byte("\n"))
+	cur, ok := parseProcStatCPU(string(line))
+	cores := bytes.Count(data, []byte("\ncpu"))
+	if !ok || cores == 0 {
 		c.seen = false
-		return 0, false
+		return
 	}
-	prev, seen := c.prev, c.seen
-	c.prev, c.seen = cur, true
+	stat.hostCPUs = float64(cores)
+	stat.HasExternalBreakdown = true
+	prev, seen := c.prev, c.seen && c.cores == cores
+	c.prev, c.seen, c.cores = cur, true, cores
 	if !seen {
-		return 0, false
+		return
 	}
-	return busyCoresFromTotals(prev, cur, totalCores)
+	stat.BusyCores, stat.CPUMeasured = busyCoresFromTotals(prev, cur, stat.hostCPUs)
 }

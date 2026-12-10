@@ -16,7 +16,6 @@ func TestGrantJournalReplaysCommittedCapacity(t *testing.T) {
 	submit := func(id string, charge float64) AdmissionHTTPState {
 		return admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, id, charge)))
 	}
-	// A two-core budget caps a host whose idle headroom is eight cores.
 	d.applyHeadroomSample(attributionHost(8, 0), nil, true)
 	store.fail = true
 	response := admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "rolled-back", 1))

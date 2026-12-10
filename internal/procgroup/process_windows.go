@@ -4,8 +4,9 @@ package procgroup
 
 import (
 	"errors"
-	"golang.org/x/sys/windows"
 	"os/exec"
+
+	"golang.org/x/sys/windows"
 )
 
 var errUnsupported = errors.New("exact process-group ownership is unavailable on Windows")

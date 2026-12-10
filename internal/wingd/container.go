@@ -13,10 +13,12 @@ type containerSensor struct {
 	root string
 	now  func() time.Time
 
-	mu        sync.Mutex
-	haveUsage bool
-	lastUsage uint64
-	lastAt    time.Time
+	mu            sync.Mutex
+	haveUsage     bool
+	lastUsage     uint64
+	lastAt        time.Time
+	quotaCounters map[string]quotaCounter
+	setCounters   map[string]cpuTotals
 }
 
 func newContainerSensor(root string) *containerSensor {
@@ -42,8 +44,14 @@ func (s *containerSensor) capacityLimits() (cores float64, memBytes uint64) {
 		return 0, 0
 	}
 	cores, memBytes = s.v2Limits("self")
-	if cores == 0 && memBytes == 0 {
-		cores, memBytes = s.capacityV1()
+	if cores == 0 || memBytes == 0 {
+		cpu, mem := s.capacityV1()
+		if cores == 0 {
+			cores = cpu
+		}
+		if memBytes == 0 {
+			memBytes = mem
+		}
 	}
 	return cores, memBytes
 }
@@ -88,8 +96,17 @@ func (s *containerSensor) apply(stat HostStat) HostStat {
 	cores, memBytes := s.capacityLimits()
 	coresClamped := cores > 0 && cores < stat.TotalCores
 	memClamped := memBytes > 0 && memBytes < stat.TotalMemoryBytes
+	host := max(stat.hostCPUs, stat.TotalCores)
 	if coresClamped {
 		stat.TotalCores = cores
+	}
+	if stat.TotalCores < host {
+		stat.scopedCPU = s.readCPUScopes(host, stat.TotalCores)
+	} else {
+		s.mu.Lock()
+		s.quotaCounters = nil
+		s.setCounters = nil
+		s.mu.Unlock()
 	}
 	if memClamped {
 		stat.TotalMemoryBytes = memBytes
@@ -149,17 +166,11 @@ func (s *containerSensor) v2Ancestry(process string) []string {
 func (s *containerSensor) capacityV1() (cores float64, memBytes uint64) {
 	content := s.readFile(filepath.Join("proc", "self", "cgroup"))
 	base := filepath.Join(s.root, "sys", "fs", "cgroup")
-	if p, ok := cgroupV1Path(content, "cpu"); ok {
-		for _, ctl := range []string{"cpu", "cpu,cpuacct"} {
-			dir := filepath.Join(base, ctl, p)
-			quota, qok := parseInt(s.readTrim(filepath.Join(dir, "cpu.cfs_quota_us")))
-			period, pok := parseInt(s.readTrim(filepath.Join(dir, "cpu.cfs_period_us")))
-			if qok && pok && quota > 0 && period > 0 {
-				cores = float64(quota) / float64(period)
-				break
-			}
+	s.v1CPUQuotas(content, func(_ string, quota float64) {
+		if cores == 0 || quota < cores {
+			cores = quota
 		}
-	}
+	})
 	if p, ok := cgroupV1Path(content, "memory"); ok {
 		dir := filepath.Join(base, "memory", p)
 		if m, ok := parseMemMax(s.readTrim(filepath.Join(dir, "memory.limit_in_bytes"))); ok {

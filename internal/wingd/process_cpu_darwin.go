@@ -9,7 +9,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// rusageInfoV0 is Apple's rusage_info_v0 from sys/resource.h.
+// safety: The kernel expects the rusage_info_v0 layout from sys/resource.h.
 type rusageInfoV0 struct {
 	UUID                                          [16]byte
 	User, System                                  uint64

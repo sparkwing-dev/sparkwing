@@ -1,0 +1,34 @@
+name: Native CPU accounting
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/native-cpu-accounting.yaml
+      - go.mod
+      - internal/nodehost/host_exec*.go
+      - internal/procgroup/**
+      - internal/wingd/*cpu*.go
+      - internal/wingd/admission*.go
+      - internal/wingd/headroom.go
+      - internal/wingd/sampler*.go
+
+permissions:
+  contents: read
+
+jobs:
+  kernel:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Verify supervised exit counters and durable command identity
+        run: go test -count=3 -run 'TestCompletedCommandCountsOnceAfterLeaseRelease|TestWindowsCommandExitAgreesWithProcessState|TestRegisteredCommandRetainsOneLeaseAcrossRestart' ./internal/wingd

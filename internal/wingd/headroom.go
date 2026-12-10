@@ -137,7 +137,17 @@ func (d *Daemon) applyHeadroomForRoots(stat HostStat, roots []OwnedRoot, ownedBy
 		d.measuredAt = now
 	}
 
-	rawExternal := coresExternal(stat, stat.BusyCores, ownedBusy, ownedMeasured)
+	hostExternal := coresExternal(stat, stat.BusyCores, ownedBusy, ownedMeasured)
+	rawExternal, knownExternal := hostExternal, hostExternal
+	switch {
+	case !ownedMeasured || withoutProcess || awaitingMeasure || processGone:
+		knownExternal = 0
+	case stat.HasExternalBreakdown:
+		knownExternal = min(hostExternal, stat.KnownExternalCores)
+	}
+	if stat.scopedCPU != nil {
+		knownExternal, rawExternal = stat.scopedCPU.externalBounds(stat.TotalCores, stat.BusyCores, knownExternal, hostExternal)
+	}
 	if !d.loadInit {
 		d.smoothedLoad = stat.LoadAverage
 		d.loadInit = true
@@ -156,15 +166,10 @@ func (d *Daemon) applyHeadroomForRoots(stat HostStat, roots []OwnedRoot, ownedBy
 		d.smoothedExternal = loadEMAAlpha*rawExternal + (1-loadEMAAlpha)*d.smoothedExternal
 	}
 	load, externalCores := d.smoothedLoad, d.smoothedExternal
-	unresolved := 0.0
-	switch {
-	case !stat.CPUMeasured:
+	unresolved := max(0, rawExternal-knownExternal)
+	if !stat.CPUMeasured {
 		unresolved = stat.TotalCores * (1 - d.cfg.headroomFraction())
 		externalCores = unresolved
-	case !ownedMeasured || withoutProcess || awaitingMeasure || processGone:
-		unresolved = rawExternal
-	case stat.HasExternalBreakdown:
-		unresolved = max(0, rawExternal-stat.KnownExternalCores)
 	}
 	if unresolved > 0 {
 		externalCores = max(externalCores, rawExternal)
@@ -218,6 +223,9 @@ func (d *Daemon) applyHeadroomForRoots(stat HostStat, roots []OwnedRoot, ownedBy
 	}
 	if stat.CPUMeasured && !stat.CPUWindowStart.IsZero() && stat.CPUWindowEnd.After(stat.CPUWindowStart) {
 		sample["sample_start"], sample["sample_end"] = stat.CPUWindowStart.UTC(), stat.CPUWindowEnd.UTC()
+	}
+	if stat.scopedCPU != nil {
+		sample["host_capacity_cores"], sample["host_external_upper_cores"] = stat.scopedCPU.host, hostExternal
 	}
 	d.recordJournal("headroom_sample", nil, sample)
 	if !changed {
