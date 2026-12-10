@@ -2,7 +2,10 @@
 
 package procgroup
 
-import "time"
+import (
+	"errors"
+	"time"
+)
 
 func waitLeaderExit(pid int) error {
 	for {
@@ -36,3 +39,5 @@ func leaderExitedNow(pid int) (bool, error) {
 	}
 	return true, nil
 }
+
+func WaitForExitCode(int) (int, error) { return -1, errors.ErrUnsupported }

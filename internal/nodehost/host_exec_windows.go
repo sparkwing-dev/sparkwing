@@ -17,6 +17,7 @@ import (
 )
 
 type commandSession struct {
+	reaped     <-chan error
 	pid        int
 	birth      string
 	job        *procgroup.Job
@@ -84,13 +85,13 @@ func (c *commandSession) kill() error {
 	return nil
 }
 
-func (*commandSession) signaled(cmd *exec.Cmd) bool {
-	return uint32(cmd.ProcessState.ExitCode()) == commandCancellationExitCode
+func (*commandSession) signaled(code int) bool {
+	return uint32(code) == commandCancellationExitCode
 }
 
 func (c *commandSession) failure() error { return c.cleanupErr }
 
-func endCommandSessions(sessions []*commandSession) error {
+func cleanupCommandSessions(sessions []*commandSession) error {
 	var errs []error
 	for _, session := range sessions {
 		errs = append(errs, session.failure(), session.job.Close())

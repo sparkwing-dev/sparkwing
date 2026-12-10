@@ -189,8 +189,6 @@ func runHostCommandStarted(req nodewire.ExecRequest, masker *secrets.Masker, kil
 	}
 	// safety: the child owns the write ends now; dropping ours lets the readers see EOF.
 	closeFiles(outW, errW)
-	pid, birth, captured := session.leader()
-	measuring := measure != nil && captured
 	var cleanupMu sync.Mutex
 	var cleanupErr error
 	killSession := func() {
@@ -275,13 +273,7 @@ func runHostCommandStarted(req nodewire.ExecRequest, masker *secrets.Masker, kil
 			sinkMu.Unlock()
 		}()
 	}
-	if measuring {
-		measure(pid, birth, false)
-		if procgroup.WaitForExit(pid) == nil {
-			measure(pid, birth, true)
-		}
-	}
-	waitErr := cmd.Wait()
+	done.ExitCode, done.Signaled = waitCommand(cmd, session, measure)
 	close(exited)
 	// safety: reaping the leader can finish before cancellation has killed its other process groups.
 	<-cleanupDone
@@ -296,21 +288,81 @@ func runHostCommandStarted(req nodewire.ExecRequest, masker *secrets.Masker, kil
 	cleanupMu.Lock()
 	killErr := cleanupErr
 	cleanupMu.Unlock()
-	session.cleanupErr = killErr
-	var exit *exec.ExitError
-	if waitErr != nil && !errors.As(waitErr, &exit) && !errors.Is(waitErr, exec.ErrWaitDelay) {
-		session.cleanupErr = errors.Join(session.cleanupErr, fmt.Errorf("wait for SDK command: %w", waitErr))
-	}
-	if cmd.ProcessState != nil {
-		done.ExitCode = cmd.ProcessState.ExitCode()
-		done.Signaled = session.signaled(cmd)
-		if done.Signaled {
-			done.ExitCode = -1
-		}
-	}
+	session.cleanupErr = errors.Join(session.cleanupErr, killErr)
 
 	done.Stdout, done.Stderr = tails[0].bytes(), tails[1].bytes()
 	return done, session
+}
+
+// safety: a command can return before its observer finishes while a slot is available.
+// With all slots in use, the command waits for its own receipt and reap.
+var pendingCommandReaps = make(chan struct{}, 32)
+
+func waitCommand(cmd *exec.Cmd, session *commandSession, measure func(int, string, bool)) (int, bool) {
+	pid, birth, captured := session.leader()
+	if measure != nil && captured {
+		started := make(chan struct{})
+		go func() {
+			measure(pid, birth, false)
+			close(started)
+		}()
+		code, err := procgroup.WaitForExitCode(pid)
+		if err == nil {
+			finish := func() error {
+				<-started
+				measure(pid, birth, true)
+				return reapCommand(cmd)
+			}
+			select {
+			case pendingCommandReaps <- struct{}{}:
+				reaped := make(chan error, 1)
+				session.reaped = reaped
+				go func() {
+					err := finish()
+					<-pendingCommandReaps
+					reaped <- err
+				}()
+			default:
+				session.cleanupErr = finish()
+			}
+			if session.signaled(code) {
+				return -1, true
+			}
+			return code, false
+		}
+		<-started
+		if procgroup.WaitForExit(pid) == nil {
+			measure(pid, birth, true)
+		}
+	}
+	session.cleanupErr = reapCommand(cmd)
+	if cmd.ProcessState == nil {
+		return -1, false
+	}
+	code := cmd.ProcessState.ExitCode()
+	if session.signaled(code) {
+		return -1, true
+	}
+	return code, false
+}
+
+func reapCommand(cmd *exec.Cmd) error {
+	err := cmd.Wait()
+	var exit *exec.ExitError
+	if err == nil || errors.As(err, &exit) || errors.Is(err, exec.ErrWaitDelay) {
+		return nil
+	}
+	return fmt.Errorf("wait for SDK command: %w", err)
+}
+
+func endCommandSessions(sessions []*commandSession) error {
+	for _, session := range sessions {
+		if session.reaped != nil {
+			session.cleanupErr = errors.Join(session.cleanupErr, <-session.reaped)
+			session.reaped = nil
+		}
+	}
+	return cleanupCommandSessions(sessions)
 }
 
 type commandTail struct {

@@ -20,13 +20,33 @@ func ignoreTermination() {}
 func processTable(bool) ([]Info, error) { return nil, errUnsupported }
 
 func waitLeaderExit(pid int) error {
-	handle, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
+	return waitProcess(pid, nil)
+}
+
+// WaitForExitCode reads the native exit status while the caller retains its process handle.
+func WaitForExitCode(pid int) (int, error) {
+	var code uint32
+	err := waitProcess(pid, &code)
+	return int(code), err
+}
+
+func waitProcess(pid int, code *uint32) error {
+	access := uint32(windows.SYNCHRONIZE)
+	if code != nil {
+		access |= windows.PROCESS_QUERY_LIMITED_INFORMATION
+	}
+	handle, err := windows.OpenProcess(access, false, uint32(pid))
 	if err != nil {
 		return err
 	}
 	defer windows.CloseHandle(handle)
-	_, err = windows.WaitForSingleObject(handle, windows.INFINITE)
-	return err
+	if _, err := windows.WaitForSingleObject(handle, windows.INFINITE); err != nil {
+		return err
+	}
+	if code != nil {
+		return windows.GetExitCodeProcess(handle, code)
+	}
+	return nil
 }
 
 func signalTerminate(int, bool, bool) error { return errUnsupported }

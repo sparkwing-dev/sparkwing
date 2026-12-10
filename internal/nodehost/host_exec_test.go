@@ -467,6 +467,9 @@ func TestHostExecRegistersCommandsBeforeReaping(t *testing.T) {
 	if err := <-release; err != nil {
 		t.Fatal(err)
 	}
+	if err := h.session.Close(); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case end := <-tracker.tracked:
 		if !end.finished || end.kernelBirth == "" || end.kernelBirth != end.birth {
