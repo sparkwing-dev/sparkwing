@@ -53,11 +53,6 @@ func RotateLogOverCap(home string) (bool, error) {
 	if err := writeAtomicFile(path+".1", tail); err != nil {
 		return false, err
 	}
-	// safety: Keep records appended while the archive was being written for the next rotation.
-	current, err := f.Stat()
-	if err != nil || current.Size() != fi.Size() {
-		return false, err
-	}
 	if err := f.Truncate(0); err != nil {
 		return false, err
 	}

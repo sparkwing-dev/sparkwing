@@ -199,7 +199,10 @@ sparkwing dashboard status
 sparkwing doctor -o json
 ```
 
-The controller checks `wingd/d.log` each minute. When it exceeds 1 MiB, the most recent 2 MiB are retained in `d.log.1` and the current log continues on its existing file descriptor.
+The controller checks `wingd/d.log` each minute. When it exceeds 1 MiB, the
+controller copies up to the last 2 MiB to `d.log.1` and truncates the active
+file. Inherited descriptors continue writing to the active file. A write
+between the copy and truncation can be lost.
 
 Daemon status, stop and restart use the shared local lifecycle. JSON reports
 `state`, `version`, `pid`, `installed` and the four activity counts. `state` is

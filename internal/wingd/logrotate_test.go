@@ -52,3 +52,51 @@ func TestActiveControllerRotatesAndBoundsAnInheritedLog(t *testing.T) {
 		}
 	})
 }
+
+func TestRotationMakesProgressWhileRequestsAppend(t *testing.T) {
+	home := t.TempDir()
+	path, err := LogPath(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := f.Truncate(3 * LogCapBytes); err != nil {
+		t.Fatal(err)
+	}
+	started, stop := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.WriteString("first request\n")
+		close(started)
+		for err == nil {
+			select {
+			case <-stop:
+				done <- nil
+				return
+			default:
+				_, err = f.WriteString("request\n")
+			}
+		}
+		done <- err
+	}()
+	<-started
+	rotated, err := RotateLogOverCap(home)
+	close(stop)
+	if writeErr := <-done; writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	if err != nil || !rotated {
+		t.Fatalf("rotation during writes: rotated=%t, err=%v", rotated, err)
+	}
+	archive, err := os.Stat(path + ".1")
+	if err != nil || archive.Size() != 2*LogCapBytes {
+		t.Fatalf("archive: %v, err=%v", archive, err)
+	}
+}
