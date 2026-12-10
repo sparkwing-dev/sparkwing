@@ -143,7 +143,7 @@ func ownerEligibleNodesTx(ctx context.Context, tx *storeTx, owner capability.Pri
 		return nil, nil
 	}
 	demand.Target, demand.Kinds = nil, nil
-	q := claimSQL{projected: true}
+	q := claimSQL{projected: true, projectedGroups: checkGroups}
 	if only != nil {
 		// perf: one parameter carries the whole list, which has no bound on its length.
 		named, err := json.Marshal(only)
@@ -155,11 +155,6 @@ func ownerEligibleNodesTx(ctx context.Context, tx *storeTx, owner capability.Pri
 	query, err := claimQueryTx(ctx, tx, demand, []capability.UnitKind{capability.UnitNode}, &q)
 	if err != nil {
 		return nil, err
-	}
-	if checkGroups {
-		groups := q.at(q.blob("n.execution_json"), "concurrency")
-		query = `SELECT p.*, CASE WHEN n.claimed_by IS NULL THEN ` + groups + ` END, n.group_wait_started_at
-			FROM (` + query + `) p JOIN nodes n ON n.team=p.team AND n.run_id=p.run_id AND n.node_id=p.node_id`
 	}
 	rows, err := tx.queryContext(ctx, query, q.args...)
 	if err != nil {
