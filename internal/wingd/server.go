@@ -255,7 +255,7 @@ func (d *Daemon) runElected(ctx context.Context) error {
 	diagnosticsDone := d.startDiagnostics(ctx.Done())
 
 	var workers sync.WaitGroup
-	for _, run := range []func(context.Context){d.watchContext, d.sampleLoop, d.stallLoop, d.admissionLivenessLoop} {
+	for _, run := range []func(context.Context){d.watchContext, d.rotateLogs, d.sampleLoop, d.stallLoop, d.admissionLivenessLoop} {
 		workers.Go(func() { run(ctx) })
 	}
 	defer func() {

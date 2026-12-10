@@ -61,6 +61,8 @@ The old `pkg/localws` server, trigger-consumer election and `RunHosted` entrypoi
 are removed with their state, admission, logging and child-dispatch backends.
 They cannot serve as a fallback for missing native controller or host bindings.
 
+The controller checks `wingd/d.log` each minute. When it exceeds 1 MiB, the most recent 2 MiB are retained in `d.log.1` and the current log continues on its existing file descriptor.
+
 ## Execution commands
 
 ```bash
