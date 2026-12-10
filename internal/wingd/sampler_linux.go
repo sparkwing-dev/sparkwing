@@ -280,6 +280,8 @@ func readCommandExit(pid int, token string) (commandExit, error) {
 		return commandExit{}, fmt.Errorf("exit CPU unavailable for PID %d", pid)
 	}
 	now := time.Now()
-	return commandExit{PID: pid, Birth: linuxProcessStart(now, linuxUptime(), proc.startTicks), Finished: now,
-		Seconds: proc.selfCPUSeconds, StartTicks: proc.startTicks}, nil
+	return commandExit{
+		PID: pid, Birth: linuxProcessStart(now, linuxUptime(), proc.startTicks), Finished: now,
+		Seconds: proc.selfCPUSeconds, StartTicks: proc.startTicks,
+	}, nil
 }

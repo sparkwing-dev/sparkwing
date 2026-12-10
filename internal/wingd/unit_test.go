@@ -410,7 +410,8 @@ func TestClampHostChargeLocked_CapsMemoryLikeCores(t *testing.T) {
 	}
 
 	got := d.clampHostChargeLocked(
-		wingwire.HostResources{Cores: 20, MemoryBytes: 32 << 30}, wingwire.CostSourceFloor)
+		wingwire.HostResources{Cores: 20, MemoryBytes: 32 << 30}, wingwire.CostSourceFloor,
+	)
 	if got.Cores != 7.2 {
 		t.Errorf("cores = %v, want the grantable 7.2", got.Cores)
 	}
@@ -420,7 +421,8 @@ func TestClampHostChargeLocked_CapsMemoryLikeCores(t *testing.T) {
 	}
 
 	pinned := d.clampHostChargeLocked(
-		wingwire.HostResources{Cores: 20, MemoryBytes: 32 << 30}, wingwire.CostSourcePin)
+		wingwire.HostResources{Cores: 20, MemoryBytes: 32 << 30}, wingwire.CostSourcePin,
+	)
 	if pinned.Cores != 20 || pinned.MemoryBytes != 32<<30 {
 		t.Errorf("pin clamped to %+v, want it left hard", pinned)
 	}

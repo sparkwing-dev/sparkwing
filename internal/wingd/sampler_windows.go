@@ -288,6 +288,8 @@ func readCommandExit(pid int, token string) (commandExit, error) {
 	if windowsFiletimeTicks(exit) == 0 || strconv.FormatInt(creation.Nanoseconds(), 10) != token {
 		return commandExit{}, fmt.Errorf("exit CPU unavailable for PID %d", pid)
 	}
-	return commandExit{PID: pid, Birth: time.Unix(0, creation.Nanoseconds()), Finished: time.Unix(0, exit.Nanoseconds()),
-		Seconds: float64(windowsFiletimeTicks(kernel)+windowsFiletimeTicks(user)) / windowsFiletimeTicksPerSecond, StartTicks: windowsFiletimeTicks(creation)}, nil
+	return commandExit{
+		PID: pid, Birth: time.Unix(0, creation.Nanoseconds()), Finished: time.Unix(0, exit.Nanoseconds()),
+		Seconds: float64(windowsFiletimeTicks(kernel)+windowsFiletimeTicks(user)) / windowsFiletimeTicksPerSecond, StartTicks: windowsFiletimeTicks(creation),
+	}, nil
 }
