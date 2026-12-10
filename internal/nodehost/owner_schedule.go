@@ -604,25 +604,9 @@ func (h *OwnerHost) execute(ctx context.Context, run RunInput, accepted Accepted
 	if err := json.Unmarshal(accepted.Spec, &spec); err != nil {
 		return err
 	}
-	// safety: an owner whose machine cannot fit a burst job leaves it ready for other executors until the machine
-	// fits it or leftReady reports that another executor holds or finished it.
-	if spec.Request.Request.Burst != nil {
-		if err := h.executionAdmission.compute.awaitJobFits(ctx, turn.cores, turn.leftReady); err != nil {
-			return err
-		}
-	}
-	if err := turn.slot.take(ctx); err != nil {
-		return err
-	}
 	defer turn.slot.give()
-	// safety: a job takes its worker slot before its claim slot, also when it resumes after following another
-	// holder, so no job holds a claim slot while it waits for a worker slot another job holds for a claim slot.
-	if err := turn.claim.take(ctx); err != nil {
-		return err
-	}
 	defer turn.claim.give()
-
-	result, err := followReconciliation(ctx, h.Store, request, turn.claim.whileFollowing(turn.slot.whileFollowing(turn.wait)))
+	result, err := h.reconcileLocal(ctx, request, turn, spec.Request.Request.Burst != nil)
 	if err != nil {
 		// safety: completion or cancellation can commit while reconciliation is in flight, and a cancellation can
 		// also end this job's context, so the persisted state is read under a settle context.
@@ -635,13 +619,48 @@ func (h *OwnerHost) execute(ctx context.Context, run RunInput, accepted Accepted
 		}
 		return errors.Join(err, readErr)
 	}
-	if result.Kind == runstate.Dispatch {
-		return deferRelease(ctx)
-	}
 	if result.Kind != runstate.Execute {
 		return nil
 	}
 	return h.executeAward(ctx, run, accepted, entry, result, turn.claim.give)
+}
+
+func (h *OwnerHost) reconcileLocal(ctx context.Context, request store.ReconcileRequest, turn localTurn, burst bool) (runstate.ReconciledNode, error) {
+	wait := turn.claim.whileFollowing(turn.slot.whileFollowing(turn.wait))
+	for {
+		if burst {
+			if err := h.executionAdmission.compute.awaitJobFits(ctx, turn.cores, turn.leftReady); err != nil {
+				return runstate.ReconciledNode{}, err
+			}
+		}
+		if err := turn.slot.take(ctx); err != nil {
+			return runstate.ReconciledNode{}, err
+		}
+		if err := turn.claim.take(ctx); err != nil {
+			return runstate.ReconciledNode{}, err
+		}
+		result, err := followReconciliation(ctx, h.Store, request, wait)
+		if err != nil || result.Kind != runstate.Dispatch {
+			return result, err
+		}
+		turn.claim.give()
+		turn.slot.give()
+		if err := waitForDispatch(ctx, turn.wait, request.Ref, result.Node.StateSeq); err != nil {
+			return runstate.ReconciledNode{}, err
+		}
+	}
+}
+
+// Eligibility can also change without advancing the node sequence.
+func waitForDispatch(ctx context.Context, wait WaitNodeChange, ref runspec.NodeRef, after int64) error {
+	window, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if wait == nil {
+		<-window.Done()
+	} else if err := wait(window, ref, after); !errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return context.Cause(ctx)
 }
 
 func (h *OwnerHost) executeAward(ctx context.Context, run RunInput, accepted AcceptedRun, entry *source.Entry, result runstate.ReconciledNode, admitted func()) error {
