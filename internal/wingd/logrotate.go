@@ -42,7 +42,7 @@ func RotateLogOverCap(home string) (bool, error) {
 	if err != nil || fi.Size() <= LogCapBytes {
 		return false, err
 	}
-	// An inherited append descriptor must keep pointing at the active log.
+	// safety: An inherited append descriptor must keep pointing at the active log.
 	// Bound the archive even on the first start after a long-running older daemon.
 	const archiveLimit = 2 * LogCapBytes
 	start := max(int64(0), fi.Size()-archiveLimit)
@@ -53,7 +53,7 @@ func RotateLogOverCap(home string) (bool, error) {
 	if err := writeAtomicFile(path+".1", tail); err != nil {
 		return false, err
 	}
-	// Keep records appended while the archive was being written for the next rotation.
+	// safety: Keep records appended while the archive was being written for the next rotation.
 	current, err := f.Stat()
 	if err != nil || current.Size() != fi.Size() {
 		return false, err
