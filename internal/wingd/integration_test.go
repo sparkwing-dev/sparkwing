@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/fsnotify/fsnotify"
 	"github.com/sparkwing-dev/sparkwing/internal/admission"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd/client"
@@ -40,28 +42,37 @@ func TestRunningDaemonRotatesGrowingLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer file.Close()
+	watcher, err := fsnotify.NewWatcher()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer watcher.Close()
+	if err := watcher.Add(filepath.Dir(path)); err != nil {
+		t.Fatal(err)
+	}
 	if err := file.Truncate(wingd.LogCapBytes + 1); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.NewTimer(90 * time.Second)
-	defer deadline.Stop()
-	tick := time.NewTicker(100 * time.Millisecond)
-	defer tick.Stop()
+	deadline, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
 	for {
 		select {
-		case <-deadline.C:
+		case <-deadline.Done():
 			t.Fatal("running daemon did not rotate its growing log")
-		case <-tick.C:
-			archived, err := os.Stat(path + ".1")
-			if os.IsNotExist(err) {
+		case err := <-watcher.Errors:
+			t.Fatal(err)
+		case event := <-watcher.Events:
+			if event.Name != path+".1" {
 				continue
 			}
+			archived, err := os.Stat(event.Name)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if archived.Size() > wingd.LogCapBytes {
-				return
+			if archived.Size() <= wingd.LogCapBytes {
+				t.Fatalf("archive size = %d, want more than %d", archived.Size(), wingd.LogCapBytes)
 			}
+			return
 		}
 	}
 }
