@@ -207,12 +207,13 @@ outputs back to the store on success. The producer and consumer never
 share a filesystem --- the store is the only channel --- which is why
 the edge has to be content-addressed rather than a path handoff.
 
-One local asymmetry survives and is worth naming: a run's node
-processes do share a working directory, so a producer that writes a
-file and a consumer that reads it by path still work locally without
-declaring anything, and still break the first time that pipeline runs
-in a pod. Declare `Artifacts` and `Consumes` for anything that has to
-travel between jobs.
+Local jobs may see each other's files when they run in the same checkout.
+A local run submitted with `--ref` on one controller shares its writable
+committed checkout across job claims. The pipeline definition has a separate
+checkout. A run submitted from a working tree can need a private checkout of
+the accepted revision if the original tree advances. Jobs placed on different
+machines have separate filesystems. Declare `Artifacts` and `Consumes` for
+files that later jobs need in every placement.
 
 ## Non-goals
 
