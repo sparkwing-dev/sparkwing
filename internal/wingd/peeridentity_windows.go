@@ -126,5 +126,9 @@ func pipeClientIdentity(handle windows.Handle) (localhostwire.LocalPeerIdentity,
 		reply.peer = localhostwire.LocalPeerIdentity{GOOS: "windows", SID: user.User.Sid.String()}
 	}()
 	reply := <-done
+	var pid uint32
+	if reply.err == nil && windows.GetNamedPipeClientProcessId(handle, &pid) == nil {
+		reply.peer.PID = int(pid)
+	}
 	return reply.peer, reply.err
 }
