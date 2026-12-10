@@ -371,6 +371,9 @@ func (s *ownedProcSampler) creditScan(
 			if live, seen := processes[exit.PID]; seen && live.identity == id {
 				delete(processes, exit.PID)
 			}
+			if !root.retired && !root.HeldSince.Equal(exit.HeldSince) {
+				continue
+			}
 			prior, seen := s.last[id]
 			if seen && (prior.owner != exit.Owner || prior.at.Before(exit.HeldSince)) {
 				continue

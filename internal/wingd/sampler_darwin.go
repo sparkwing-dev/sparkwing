@@ -134,7 +134,11 @@ func (p *platformSampler) SampleWithOwned(roots []OwnedRoot, arbitratedCores flo
 	if !ok || !stat.CPUMeasured || len(before) == 0 {
 		return stat, nil, false, nil
 	}
-	completed := make(map[int]float64)
+	type lease struct {
+		pid   int
+		since time.Time
+	}
+	completed := make(map[lease]float64)
 	for _, exit := range exits {
 		if !exit.Finished.After(start) || exit.Finished.After(now) {
 			continue
@@ -149,14 +153,15 @@ func (p *platformSampler) SampleWithOwned(roots []OwnedRoot, arbitratedCores flo
 		}
 		delta, valid := exit.intervalCPU(start, prior.cpuSeconds, sameProcess)
 		if valid {
-			completed[exit.Owner] += delta / now.Sub(start).Seconds()
+			completed[lease{exit.Owner, exit.HeldSince.UTC()}] += delta / now.Sub(start).Seconds()
 		}
 	}
 	owned, outside := processCPUInterval(before, current, start, now, arbitratedCores)
 	for _, root := range roots {
-		if cores, ok := completed[root.PID]; ok {
+		key := lease{root.PID, root.HeldSince.UTC()}
+		if cores, ok := completed[key]; ok {
 			owned[root.PID] += cores
-			delete(completed, root.PID)
+			delete(completed, key)
 		}
 	}
 	for _, cores := range completed {

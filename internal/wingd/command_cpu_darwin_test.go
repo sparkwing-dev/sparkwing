@@ -1,6 +1,7 @@
 package wingd
 
 import (
+	"context"
 	"io"
 	"math"
 	"net/http"
@@ -72,17 +73,22 @@ func TestCompletedCommandCountsOnceAfterLeaseRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	admissionResponse(t, admissionHTTPCall(t, d, http.MethodDelete, ticket, nil))
+	later := admissionTestInput(t, "later", 1)
+	later.RootPID, later.ProcessBirth, later.Request.PID = rootPID, rootBirth, rootPID
+	next := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", later))
 	stat, owned := sample()
-	for deadline := time.Now().Add(3 * time.Second); !stat.CPUMeasured && time.Now().Before(deadline); {
-		time.Sleep(20 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	for !stat.CPUMeasured && ctx.Err() == nil {
 		stat, owned = sample()
 	}
 	interval := stat.CPUWindowEnd.Sub(stat.CPUWindowStart)
 	actual := (child.ProcessState.UserTime() + child.ProcessState.SystemTime()).Seconds()
-	got := (owned[rootPID] + stat.deferredOwnedCores) * interval.Seconds()
-	if !stat.CPUMeasured || actual < .01 || math.Abs(got-actual) > .002 {
+	got := stat.deferredOwnedCores * interval.Seconds()
+	if !stat.CPUMeasured || actual < .01 || math.Abs(got-actual) > .002 || owned[rootPID] > .001 {
 		t.Fatalf("supervised child consumed %.6f CPU seconds, controller credited %.6f in %s (measured=%t)", actual, got, interval, stat.CPUMeasured)
 	}
+	admissionResponse(t, admissionHTTPCall(t, d, http.MethodDelete, "/requests/"+next.ID, nil))
 	if got := d.holderSample(); len(got) != 0 {
 		t.Fatalf("completed command retained after sampling: %+v", got)
 	}

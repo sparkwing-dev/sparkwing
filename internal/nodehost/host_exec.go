@@ -30,8 +30,6 @@ func (c *hostCommand) stop() { c.killOnce.Do(func() { close(c.kill) }) }
 // safety: a background child holding the pipes cannot keep the command open past this.
 const commandDrainGrace = 500 * time.Millisecond
 
-// perf: the daemon samples every few seconds, so a command that ends sooner skips the registration call.
-
 // safety: the frame reader must keep draining log frames while the command runs, so this never blocks it.
 func (s *protocolSession) startExec(req nodewire.ExecRequest) {
 	step := s.attributeProtocolLog(nodewire.FrameLog{Step: req.Step}).Step

@@ -5,7 +5,6 @@ import (
 	"math"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
@@ -14,7 +13,7 @@ import (
 func TestWindowsCommandExitAgreesWithProcessState(t *testing.T) {
 	if os.Args[len(os.Args)-1] == "cpu-worker" {
 		data := make([]byte, 1<<20)
-		for end := time.Now().Add(300 * time.Millisecond); time.Now().Before(end); {
+		for range 512 {
 			data[0] = sha256.Sum256(data)[0]
 		}
 		return

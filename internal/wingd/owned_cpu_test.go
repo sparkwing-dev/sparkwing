@@ -15,6 +15,23 @@ func heldRoots(pids ...int) []OwnedRoot {
 	return roots
 }
 
+func TestCompletedCPUDoesNotMoveToANewerLeaseWithTheSamePID(t *testing.T) {
+	start := time.Unix(100, 0)
+	exit := commandExit{PID: 11, Owner: 10, Birth: start.Add(time.Second), HeldSince: start, Finished: start.Add(2 * time.Second), Seconds: 1}
+	window := scanWindow{startedListingAt: start.Add(3 * time.Second), readAt: start.Add(3 * time.Second)}
+	for _, tc := range []struct {
+		hold time.Time
+		want float64
+	}{{start, 1. / 3}, {exit.Finished, 0}} {
+		s := &ownedProcSampler{lastAt: start}
+		roots := []OwnedRoot{{PID: 10, HeldSince: tc.hold, finished: []commandExit{exit}}}
+		got := s.creditScan(nil, roots, window, 8)
+		if got[10] != tc.want {
+			t.Fatalf("lease start %s, credited %v, want %v", tc.hold, got[10], tc.want)
+		}
+	}
+}
+
 func TestOwnedCPU_ReapedChildIsNotCountedAgainThroughParent(t *testing.T) {
 	previousAt := time.Unix(100, 0)
 	now := previousAt.Add(time.Second)
