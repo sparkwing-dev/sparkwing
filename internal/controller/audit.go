@@ -160,9 +160,6 @@ func logRequest(ctx context.Context, logger *slog.Logger, r *http.Request, rec *
 	status int, elapsed time.Duration, clientIP string,
 ) {
 	peer, local := localhostwire.LocalSocketPeer(ctx)
-	if rec.emptyPoll && !local {
-		return
-	}
 	denied := status == http.StatusUnauthorized || status == http.StatusForbidden
 	var pathAttrs []any
 	if rec.path != "" {

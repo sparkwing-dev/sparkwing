@@ -17,7 +17,7 @@ func TestRequestLogIdentifiesSocketCaller(t *testing.T) {
 		local, empty bool
 		method, line string
 	}{
-		{"read", true, false, "GET", "http"}, {"write", true, false, "POST", "audit"}, {"empty local poll", true, true, "POST", "http"}, {"remote read", false, false, "GET", "http"},
+		{"read", true, false, "GET", "http"}, {"write", true, false, "POST", "audit"}, {"empty local poll", true, true, "POST", "http"}, {"remote read", false, false, "GET", "http"}, {"empty remote poll", false, true, "POST", "http"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer
