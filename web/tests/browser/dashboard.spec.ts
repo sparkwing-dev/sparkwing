@@ -2164,6 +2164,10 @@ test("the capacity panel shows the ledger under a capped machine budget", async 
   await expect(cores.getByRole("cell").last()).toHaveText("0.001");
   await expect(cores.getByText("8.61 (2.50 unresolved)")).toBeVisible();
   await expect(page.getByText(/operands leave/)).toHaveCount(0);
+  await page.goto("/queue");
+  await expect(page.getByText("Admission ceiling", { exact: true })).toBeVisible();
+  await expect(page.getByText("Held reservations", { exact: true })).toBeVisible();
+  await expect(page.getByText(/External pressure includes CPU whose owner is unresolved/)).toBeVisible();
 });
 
 test("says plainly when the local admission daemon is not running", async ({

@@ -210,8 +210,8 @@ type Grant struct {
 	// external load or reserve that only a sole run could fit. The client
 	// narrates that additional runs will queue. Zero for a normal admission.
 	SoleRunUnderLoad bool `json:"sole_run_under_load,omitempty"`
-	// ExternalCores is the measured non-sparkwing load in cores at the moment
-	// of a SoleRunUnderLoad grant, for the narration. Zero otherwise.
+	// ExternalCores is the external pressure reported for a SoleRunUnderLoad grant,
+	// including CPU whose ownership is unresolved. Zero otherwise.
 	ExternalCores float64 `json:"external_cores,omitempty"`
 }
 
@@ -544,10 +544,8 @@ type QueueState struct {
 	// so a daemon in a resource-limited container shows the true ceiling.
 	// Nil when no container limit binds (the host total stands).
 	Container *ContainerLimit `json:"container,omitempty"`
-	// IgnoreExternal reports that the operator has told admission to ignore
-	// measured non-sparkwing load: the External column still shows the real
-	// reading, but admission does not subtract it. False for older daemons
-	// and the default configuration.
+	// IgnoreExternal reports that admission ignores the observed external pressure.
+	// The External column continues to report that pressure.
 	IgnoreExternal bool `json:"ignore_external,omitempty"`
 	// ExternalSampleAgeMS is how old the host reading behind the External
 	// and Available columns is, in milliseconds. The daemon re-applies a
@@ -665,8 +663,7 @@ type BudgetState struct {
 	// reports the limits the OS actually applies to runner-hosted jobs, read
 	// back from the running runner, not the configured request.
 	Enforcement *BudgetEnforcement `json:"enforcement,omitempty"`
-	// IgnoreExternal reports that the budget tells admission to stop
-	// subtracting measured non-sparkwing load. It repeats
+	// IgnoreExternal reports whether admission ignores external pressure. It repeats
 	// [QueueState.IgnoreExternal] so the setting and its source travel
 	// together.
 	IgnoreExternal bool `json:"ignore_external,omitempty"`
