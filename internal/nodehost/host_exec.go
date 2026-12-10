@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
+	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
@@ -30,7 +31,6 @@ func (c *hostCommand) stop() { c.killOnce.Do(func() { close(c.kill) }) }
 const commandDrainGrace = 500 * time.Millisecond
 
 // perf: the daemon samples every few seconds, so a command that ends sooner skips the registration call.
-const commandMeasureDelay = time.Second
 
 // safety: the frame reader must keep draining log frames while the command runs, so this never blocks it.
 func (s *protocolSession) startExec(req nodewire.ExecRequest) {
@@ -77,10 +77,12 @@ func (s *protocolSession) startExec(req nodewire.ExecRequest) {
 				return s.cfg.output.stream(s.logCtx, key+stream, base, chunk, eof)
 			}
 		}
-		var measure func(int, string)
+		var measure func(int, string, bool)
 		if s.measureCommand != nil {
-			measure = func(pid int, birth string) {
-				if err := s.measureCommand(s.executionCtx, pid, birth); err != nil {
+			measure = func(pid int, birth string, finished bool) {
+				ctx, cancel := context.WithTimeout(s.executionCtx, machineProbeTimeout)
+				defer cancel()
+				if err := s.measureCommand(ctx, pid, birth, finished); err != nil {
 					slog.Default().Debug("SDK command not measured", "err", err)
 				}
 			}
@@ -128,13 +130,12 @@ func (s *protocolSession) writeHostLine(value any) error {
 var commandBuffers = sync.Pool{New: func() any { return new([64 << 10]byte) }}
 
 // safety: a normal exit returns the session alive; the end of the SDK session kills what it left running.
-// measure, when set, adds a command still running after commandMeasureDelay to the job's machine measurement.
-func runHostCommand(req nodewire.ExecRequest, masker *secrets.Masker, kill, closed <-chan struct{}, sink func(stream string, chunk []byte, eof bool) error, measure func(pid int, birth string)) (nodewire.ExecDone, *commandSession) {
+func runHostCommand(req nodewire.ExecRequest, masker *secrets.Masker, kill, closed <-chan struct{}, sink func(stream string, chunk []byte, eof bool) error, measure func(pid int, birth string, finished bool)) (nodewire.ExecDone, *commandSession) {
 	return runHostCommandStarted(req, masker, kill, closed, sink, measure, startHostCommand)
 }
 
 // safety: a per-call starter keeps injected ownership failures isolated from concurrent commands.
-func runHostCommandStarted(req nodewire.ExecRequest, masker *secrets.Masker, kill, closed <-chan struct{}, sink func(stream string, chunk []byte, eof bool) error, measure func(pid int, birth string), start func(*exec.Cmd, []string) (*commandSession, error)) (nodewire.ExecDone, *commandSession) {
+func runHostCommandStarted(req nodewire.ExecRequest, masker *secrets.Masker, kill, closed <-chan struct{}, sink func(stream string, chunk []byte, eof bool) error, measure func(pid int, birth string, finished bool), start func(*exec.Cmd, []string) (*commandSession, error)) (nodewire.ExecDone, *commandSession) {
 	done := nodewire.ExecDone{ID: req.ID, ExitCode: -1}
 	if info, err := os.Stat(req.Dir); err != nil {
 		done.StartError = fmt.Sprintf("dir %q: %v", req.Dir, err)
@@ -190,10 +191,8 @@ func runHostCommandStarted(req nodewire.ExecRequest, masker *secrets.Masker, kil
 	}
 	// safety: the child owns the write ends now; dropping ours lets the readers see EOF.
 	closeFiles(outW, errW)
-	stopMeasure := func() bool { return false }
-	if pid, birth, ok := session.leader(); ok && measure != nil {
-		stopMeasure = time.AfterFunc(commandMeasureDelay, func() { measure(pid, birth) }).Stop
-	}
+	pid, birth, captured := session.leader()
+	measuring := measure != nil && captured
 	var cleanupMu sync.Mutex
 	var cleanupErr error
 	killSession := func() {
@@ -278,8 +277,13 @@ func runHostCommandStarted(req nodewire.ExecRequest, masker *secrets.Masker, kil
 			sinkMu.Unlock()
 		}()
 	}
+	if measuring {
+		measure(pid, birth, false)
+		if procgroup.WaitForExit(pid) == nil {
+			measure(pid, birth, true)
+		}
+	}
 	waitErr := cmd.Wait()
-	stopMeasure()
 	close(exited)
 	// safety: reaping the leader can finish before cancellation has killed its other process groups.
 	<-cleanupDone

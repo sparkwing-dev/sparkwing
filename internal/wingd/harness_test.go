@@ -25,6 +25,7 @@ func newFakeSampler(cores float64, mem uint64) *fakeSampler {
 		TotalCores:       cores,
 		TotalMemoryBytes: mem,
 		FreeMemoryBytes:  mem,
+		CPUMeasured:      true,
 		LoadMeasured:     true,
 		MemoryMeasured:   true,
 	}}

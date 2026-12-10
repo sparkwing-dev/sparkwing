@@ -3,7 +3,9 @@
 package wingd
 
 import (
+	"fmt"
 	"runtime"
+	"strconv"
 	"time"
 	"unsafe"
 
@@ -64,15 +66,15 @@ func sampleHost() (HostStat, error) {
 }
 
 func (p *procSampler) sample(pid int) (ProcUsage, bool) {
-	usages := p.sampleMany([]int{pid}, nil)
+	usages := p.sampleMany([]int{pid}, nil, nil)
 	usage, ok := usages[pid]
 	return usage, ok
 }
 
-func (p *procSampler) sampleMany(pids []int, _ map[int][]int) map[int]ProcUsage {
+func (p *procSampler) sampleMany(pids []int, _ map[int][]int, observation *processCPUObservation) map[int]ProcUsage {
 	procs, ok := windowsProcesses()
 	if !ok {
-		p.unmeasuredMetrics(pids)
+		p.unmeasuredMetrics(pids, observation)
 		return nil
 	}
 	now := time.Now()
@@ -97,7 +99,7 @@ func (p *procSampler) sampleMany(pids []int, _ map[int][]int) map[int]ProcUsage 
 	for pid, tree := range trees {
 		p.pruneTreeLocked(pid, trackedPIDs(tree))
 		if !windowsTreeMeasured(tree, procs) {
-			p.recordMetricsLocked(pid, procs[pid].startTicks, 0, false, 0, false, now)
+			p.recordMetricsLocked(pid, procs[pid].startTicks, 0, false, 0, false, now, observation)
 			for _, treePID := range tree {
 				delete(p.last, treePID)
 			}
@@ -128,7 +130,7 @@ func (p *procSampler) sampleMany(pids []int, _ map[int][]int) map[int]ProcUsage 
 			usage.Fraction += fraction
 			sampled = true
 		}
-		p.recordMetricsLocked(pid, procs[pid].startTicks, usage.Fraction, sampled, memory, memoryMeasured, now)
+		p.recordMetricsLocked(pid, procs[pid].startTicks, usage.Fraction, sampled, memory, memoryMeasured, now, observation)
 		if sampled {
 			usages[pid] = usage
 		}
@@ -271,4 +273,21 @@ func windowsProcessStart(now time.Time, startTicks uint64) time.Time {
 		HighDateTime: uint32(startTicks >> 32),
 	}
 	return processStartFromCreation(now, time.Unix(0, filetime.Nanoseconds()))
+}
+
+func readCommandExit(pid int, token string) (commandExit, error) {
+	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return commandExit{}, err
+	}
+	defer windows.CloseHandle(handle)
+	var creation, exit, kernel, user windows.Filetime
+	if err := windows.GetProcessTimes(handle, &creation, &exit, &kernel, &user); err != nil {
+		return commandExit{}, err
+	}
+	if windowsFiletimeTicks(exit) == 0 || strconv.FormatInt(creation.Nanoseconds(), 10) != token {
+		return commandExit{}, fmt.Errorf("exit CPU unavailable for PID %d", pid)
+	}
+	return commandExit{PID: pid, Birth: time.Unix(0, creation.Nanoseconds()), Finished: time.Unix(0, exit.Nanoseconds()),
+		Seconds: float64(windowsFiletimeTicks(kernel)+windowsFiletimeTicks(user)) / windowsFiletimeTicksPerSecond, StartTicks: windowsFiletimeTicks(creation)}, nil
 }

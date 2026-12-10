@@ -1,7 +1,7 @@
 package wingd
 
 import (
-	"sort"
+	"slices"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
@@ -36,13 +36,18 @@ func (m *usageMetric) average() float64 {
 	return m.integral / m.seconds
 }
 
+type processCPUObservation struct {
+	at     time.Time
+	byRoot map[int]float64
+}
+
 type processMetrics struct {
 	heldSince   time.Time
 	birth       uint64
 	cpu, memory usageMetric
 }
 
-func (p *procSampler) recordMetricsLocked(pid int, birth uint64, cpu float64, cpuMeasured bool, memory uint64, memoryMeasured bool, now time.Time) {
+func (p *procSampler) recordMetricsLocked(pid int, birth uint64, cpu float64, cpuMeasured bool, memory uint64, memoryMeasured bool, now time.Time, observation *processCPUObservation) {
 	if p.metrics == nil {
 		p.metrics = map[int]*processMetrics{}
 	}
@@ -55,7 +60,9 @@ func (p *procSampler) recordMetricsLocked(pid int, birth uint64, cpu float64, cp
 		m = &processMetrics{birth: birth, heldSince: heldSince}
 		p.metrics[pid] = m
 	}
-	m.cpu.observe(cpu, cpuMeasured, now)
+	if observation == nil {
+		m.cpu.observe(cpu, cpuMeasured, now)
+	}
 	m.memory.observe(float64(memory), memoryMeasured, now)
 }
 
@@ -143,18 +150,8 @@ func (d *Daemon) holderProcessUsagesLocked() map[*conn]*wingwire.ProcessUsage {
 	return usages
 }
 
-func (d *Daemon) measurementSample() []OwnedRoot {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	roots := make([]OwnedRoot, 0, len(d.byRun))
-	for c, pid := range d.measurementPIDsLocked() {
-		roots = append(roots, OwnedRoot{PID: pid, HeldSince: c.startAt, Members: c.measuredCommands()})
-	}
-	sort.Slice(roots, func(i, j int) bool { return roots[i].PID < roots[j].PID })
-	return roots
-}
-
-func (d *Daemon) sampleProcessUsage(roots []OwnedRoot) {
+func (d *Daemon) sampleProcessUsage(roots []OwnedRoot, observation *processCPUObservation) {
+	roots = slices.DeleteFunc(slices.Clone(roots), func(root OwnedRoot) bool { return root.retired })
 	pids := make([]int, 0, len(roots))
 	members := map[int][]int{}
 	for _, root := range roots {
@@ -171,7 +168,25 @@ func (d *Daemon) sampleProcessUsage(roots []OwnedRoot) {
 		measurement := sampler.measurement
 		sampler.mu.Unlock()
 		measurement.retainMetrics(roots)
-		measurement.sampleMany(pids, members)
+		measurement.sampleMany(pids, members, observation)
+		if observation != nil {
+			measurement.mu.Lock()
+			for _, root := range roots {
+				m := measurement.metrics[root.PID]
+				if m == nil {
+					continue
+				}
+				value, ok := observation.byRoot[root.PID]
+				for _, exit := range root.finished {
+					if !exit.HeldSince.Equal(root.HeldSince) {
+						ok = false
+						break
+					}
+				}
+				m.cpu.observe(value, ok, observation.at)
+			}
+			measurement.mu.Unlock()
+		}
 		return
 	}
 	if sampler, ok := d.procSampler.(procBatchSampler); ok {
@@ -179,13 +194,15 @@ func (d *Daemon) sampleProcessUsage(roots []OwnedRoot) {
 	}
 }
 
-func (p *procSampler) unmeasuredMetrics(pids []int) {
+func (p *procSampler) unmeasuredMetrics(pids []int, observation *processCPUObservation) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := time.Now()
 	for _, pid := range pids {
 		if m := p.metrics[pid]; m != nil {
-			m.cpu.observe(0, false, now)
+			if observation == nil {
+				m.cpu.observe(0, false, now)
+			}
 			m.memory.observe(0, false, now)
 		}
 	}

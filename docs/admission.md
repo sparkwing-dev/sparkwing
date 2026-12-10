@@ -162,14 +162,23 @@ leaves it out of the plan and the job keeps the one-core charge there.
 
 ## External load
 
-Admission subtracts CPU that other programs use from what it grants. CPU used
-by a job's own processes is never external: on Linux, Windows and macOS the
-daemon follows the process tree of the host process that started the job and
-counts all of that tree's CPU as Sparkwing load. Admission charges the job its
-declared request, so a job charged one core that runs eight processes
-overcommits the machine, as a fixed runner slot would; it does not shrink what
-other jobs are granted. Where the daemon cannot read process CPU, all host
-load counts as external.
+The controller measures busy logical cores over a sampling interval. On macOS,
+kernel host counters include CPU used by processes that exited between reads.
+The controller credits observed job CPU to its lease. A host command
+registered by the SDK can belong to that lease even when its parent runs
+outside the job's process tree. The controller reads the command's final CPU
+counter before the SDK reaps it.
+
+The ledger reserves each active lease's declared charge. For a hard request,
+available CPU is the smaller of the budget and applied headroom, less held
+charges, floored at zero. Headroom accounts for the machine reserve and external
+load. CPU with uncertain ownership counts toward external load. An unavailable
+host CPU reading closes ordinary CPU headroom until another valid measurement.
+The configured idle, soft CPU, burst and ignore-external policies still apply.
+
+The queue shows available cores to millicore precision. Each grant records
+the available CPU immediately before and after that grant, its charge, the
+admission revision and any policy exception.
 
 ## Custom policy
 

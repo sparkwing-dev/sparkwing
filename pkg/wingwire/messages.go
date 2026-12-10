@@ -318,6 +318,8 @@ type ResourceState struct {
 	// already holds, floored at zero. This, not Capacity-Held, is what
 	// gates host admission. Zero for semaphore rows.
 	Available float64 `json:"available,omitempty"`
+	// Unresolved is the portion of the external CPU deduction whose ownership could not be measured.
+	Unresolved float64 `json:"unresolved,omitempty"`
 }
 
 // ExternalAttribution says how much of the daemon's own CPU it managed to
@@ -543,9 +545,10 @@ type Waiter struct {
 // Waiters appear in admission order -- index zero is admitted next.
 // This is the payload behind the CLI's queue view.
 type QueueState struct {
-	Resources []ResourceState `json:"resources,omitempty"`
-	Holders   []Holder        `json:"holders,omitempty"`
-	Waiters   []Waiter        `json:"waiters,omitempty"`
+	AdmissionRevision uint64          `json:"admission_revision,omitempty"`
+	Resources         []ResourceState `json:"resources,omitempty"`
+	Holders           []Holder        `json:"holders,omitempty"`
+	Waiters           []Waiter        `json:"waiters,omitempty"`
 	// AdmissionMode is the machine-local host contention policy. Empty means
 	// the serving daemon predates configurable admission.
 	AdmissionMode string `json:"admission_mode,omitempty"`

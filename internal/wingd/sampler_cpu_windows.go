@@ -18,6 +18,7 @@ type cpuTracker struct {
 func (c *cpuTracker) busyCores(totalCores float64) (float64, bool) {
 	cur, ok := windowsCPUTotals()
 	if !ok {
+		c.seen = false
 		return 0, false
 	}
 	previous, seen := c.prev, c.seen

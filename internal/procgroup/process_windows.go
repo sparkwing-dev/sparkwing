@@ -4,6 +4,7 @@ package procgroup
 
 import (
 	"errors"
+	"golang.org/x/sys/windows"
 	"os/exec"
 )
 
@@ -17,7 +18,15 @@ func ignoreTermination() {}
 
 func processTable(bool) ([]Info, error) { return nil, errUnsupported }
 
-func waitLeaderExit(int) error { return errUnsupported }
+func waitLeaderExit(pid int) error {
+	handle, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(handle)
+	_, err = windows.WaitForSingleObject(handle, windows.INFINITE)
+	return err
+}
 
 func signalTerminate(int, bool, bool) error { return errUnsupported }
 

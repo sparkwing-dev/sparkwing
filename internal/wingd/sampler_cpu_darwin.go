@@ -3,23 +3,40 @@
 package wingd
 
 import (
-	"context"
 	"time"
 
-	"github.com/sparkwing-dev/sparkwing/internal/procenv"
+	"github.com/shirou/gopsutil/v4/cpu"
 )
 
-// hack: macOS exposes no cumulative per-core tick counter through sysctl,
-// and kinfo_proc's own percentage field is unmaintained, so the figure
-// comes from ps for the same reason the per-holder sampler's does.
-type cpuTracker struct{}
+type cpuTracker struct {
+	unchanged bool
+	processes map[int]processCPUReading
+	readAt    time.Time
+	exits     []commandExit
+	previous  cpu.TimesStat
+	cores     float64
+}
 
 func (c *cpuTracker) busyCores(totalCores float64) (float64, bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	out, err := procenv.HostCommandContext(ctx, "ps", "-Ao", "pcpu=").Output()
-	if err != nil {
+	times, err := cpu.Times(false)
+	if err != nil || len(times) != 1 {
+		*c = cpuTracker{}
 		return 0, false
 	}
-	return sumProcessCPUPercent(string(out), totalCores)
+	return c.observe(times[0], totalCores)
+}
+
+func (c *cpuTracker) observe(now cpu.TimesStat, totalCores float64) (float64, bool) {
+	prior, cores := c.previous, c.cores
+	c.previous, c.cores, c.unchanged = now, totalCores, false
+	if totalCores <= 0 || cores != totalCores || now.User < prior.User || now.System < prior.System || now.Nice < prior.Nice || now.Idle < prior.Idle {
+		return 0, false
+	}
+	busy := (now.User - prior.User) + (now.System - prior.System) + (now.Nice - prior.Nice)
+	total := busy + (now.Idle - prior.Idle)
+	if total <= 0 {
+		c.unchanged = true
+		return 0, false
+	}
+	return totalCores * busy / total, true
 }

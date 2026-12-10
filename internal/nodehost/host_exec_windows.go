@@ -17,6 +17,8 @@ import (
 )
 
 type commandSession struct {
+	pid        int
+	birth      string
 	job        *procgroup.Job
 	cleanupErr error
 }
@@ -69,10 +71,11 @@ func startHostCommand(cmd *exec.Cmd, _ []string) (*commandSession, error) {
 		}
 		return nil, errors.Join(err, closeErr)
 	}
-	return &commandSession{job: job}, nil
+	birth, _ := procgroup.ProcessBirth(cmd.Process.Pid)
+	return &commandSession{job: job, pid: cmd.Process.Pid, birth: birth}, nil
 }
 
-func (c *commandSession) leader() (int, string, bool) { return 0, "", false }
+func (c *commandSession) leader() (int, string, bool) { return c.pid, c.birth, c.birth != "" }
 
 func (c *commandSession) kill() error {
 	if err := c.job.TerminateWithCode(commandCancellationExitCode); err != nil {

@@ -653,3 +653,11 @@ func TestProcessStartFromUptime_RefusesAnUptimeTooWideToKeepAMonotonicReading(t 
 			started)
 	}
 }
+
+func sumOwnedCPU(byRoot map[int]float64) float64 {
+	var total float64
+	for _, fraction := range byRoot {
+		total += fraction
+	}
+	return total
+}

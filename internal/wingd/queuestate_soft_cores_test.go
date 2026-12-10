@@ -33,7 +33,7 @@ func TestQueueReasonUsesAdmissionCorePolicy(t *testing.T) {
 			if tc.soft {
 				source = wingwire.CostSourceMeasured
 			}
-			c := &conn{resources: wingwire.HostResources{Cores: 6, MemoryBytes: 1 << 30}, costSource: string(source)}
+			c := &conn{runID: "waiter", resources: wingwire.HostResources{Cores: 6, MemoryBytes: 1 << 30}, costSource: string(source)}
 			d.byRun["waiter"] = c
 			qs := queueState(t, d)
 			if len(qs.Waiters) != 1 {

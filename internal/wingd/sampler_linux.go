@@ -18,15 +18,15 @@ import (
 const linuxClockTicks = 100.0
 
 func (p *procSampler) sample(pid int) (ProcUsage, bool) {
-	usages := p.sampleMany([]int{pid}, nil)
+	usages := p.sampleMany([]int{pid}, nil, nil)
 	usage, ok := usages[pid]
 	return usage, ok
 }
 
-func (p *procSampler) sampleMany(pids []int, members map[int][]int) map[int]ProcUsage {
+func (p *procSampler) sampleMany(pids []int, members map[int][]int, observation *processCPUObservation) map[int]ProcUsage {
 	procs, ok := linuxProcesses()
 	if !ok {
-		p.unmeasuredMetrics(pids)
+		p.unmeasuredMetrics(pids, observation)
 		return nil
 	}
 	now := time.Now()
@@ -85,7 +85,7 @@ func (p *procSampler) sampleMany(pids []int, members map[int][]int) map[int]Proc
 			}
 			sampled = true
 		}
-		p.recordMetricsLocked(pid, procs[pid].startTicks, usage.Fraction, sampled, memory, memoryMeasured, now)
+		p.recordMetricsLocked(pid, procs[pid].startTicks, usage.Fraction, sampled, memory, memoryMeasured, now, observation)
 		if sampled {
 			usages[pid] = usage
 		}
@@ -133,6 +133,7 @@ func linuxOwnedProcesses(procs map[int]linuxProc, now time.Time, uptimeSeconds f
 }
 
 type linuxProc struct {
+	exited         bool
 	memoryBytes    uint64
 	memoryMeasured bool
 	parentPID      int
@@ -201,6 +202,7 @@ func parseLinuxProcessStat(line string) (linuxProc, bool) {
 		}
 	}
 	return linuxProc{
+		exited:      fields[0] == "Z",
 		memoryBytes: memory, memoryMeasured: memoryMeasured,
 		parentPID:      parent,
 		startTicks:     startTicks,
@@ -270,4 +272,14 @@ func linuxUptime() float64 {
 		return 0
 	}
 	return seconds
+}
+
+func readCommandExit(pid int, token string) (commandExit, error) {
+	proc, ok := linuxProcess(pid)
+	if !ok || !proc.exited || strconv.FormatUint(proc.startTicks, 10) != token {
+		return commandExit{}, fmt.Errorf("exit CPU unavailable for PID %d", pid)
+	}
+	now := time.Now()
+	return commandExit{PID: pid, Birth: linuxProcessStart(now, linuxUptime(), proc.startTicks), Finished: now,
+		Seconds: proc.selfCPUSeconds, StartTicks: proc.startTicks}, nil
 }

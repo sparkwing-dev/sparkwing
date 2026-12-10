@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sparkwing-dev/sparkwing/internal/admission"
+
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
@@ -86,29 +88,6 @@ func TestQueueState_UnmeasuredMemorySaysSoAndIsNotSubtracted(t *testing.T) {
 	}
 }
 
-func TestQueueState_UnmeasuredCPUSaysSoAndIsNotSubtracted(t *testing.T) {
-	d := newHeadroomDaemon(t, 8, 0.2)
-	d.applyHeadroom(HostStat{
-		TotalCores:       8,
-		TotalMemoryBytes: ledgerMemory,
-		FreeMemoryBytes:  ledgerMemory,
-		BusyCores:        7.5,
-		CPUMeasured:      false,
-		MemoryMeasured:   true,
-	})
-
-	cores := queueRow(t, queueState(t, d), "cores")
-	if cores.ExternalSource != wingwire.ExternalUnmeasured {
-		t.Fatalf("cores external source = %q, want %q", cores.ExternalSource, wingwire.ExternalUnmeasured)
-	}
-	if cores.External != 0 {
-		t.Fatalf("cores external = %v, want no figure at all for a dimension nobody read", cores.External)
-	}
-	if cores.Available != 6.4 {
-		t.Fatalf("cores available = %v, want 6.4 (8 minus the 20%% reserve)", cores.Available)
-	}
-}
-
 func TestQueueState_MeasuredExternalIsLabeledMeasured(t *testing.T) {
 	d := newHeadroomDaemon(t, 8, 0.2)
 	d.applyHeadroom(HostStat{
@@ -155,15 +134,8 @@ func TestApplyHeadroom_MeasuredFlipReappliesPastTheDeadband(t *testing.T) {
 }
 
 func TestHostBlockingReason_UnmeasuredExternalMakesNoClaim(t *testing.T) {
-	available := map[string]wingwire.ResourceState{
-		"memory": {
-			Key:            "memory",
-			Available:      0,
-			External:       17179869184,
-			ExternalSource: wingwire.ExternalUnmeasured,
-		},
-	}
-	got := hostBlockingReason(0, 1<<30, available, "")
+	d := &Daemon{externalMem: 16 << 30}
+	got := d.waiterHostReason(admission.WaiterState{MemoryBytes: 1 << 30, MemoryBlocked: true}, admission.HostResources{}, "")
 	if got == "" {
 		t.Fatal("a blocked run must still say it is blocked")
 	}

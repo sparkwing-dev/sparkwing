@@ -6,6 +6,8 @@ import (
 )
 
 type Snapshot struct {
+	Available           HostResources    `json:"-"`
+	Held                HostResources    `json:"-"`
 	TotalMilliCores     int64            `json:"total_milli_cores"`
 	TotalMemoryBytes    uint64           `json:"total_memory_bytes"`
 	HeadroomMilliCores  int64            `json:"headroom_milli_cores"`
@@ -68,6 +70,8 @@ type HoldState struct {
 }
 
 type WaiterState struct {
+	CPUBlocked      bool          `json:"-"`
+	MemoryBlocked   bool          `json:"-"`
 	Arrival         uint64        `json:"arrival"`
 	Admit           uint64        `json:"admit,omitempty"`
 	OwnerID         string        `json:"owner_id,omitempty"`
@@ -91,6 +95,8 @@ func (l *Ledger) Snapshot() Snapshot {
 	defer l.mu.Unlock()
 
 	snap := Snapshot{
+		Available:           l.availableHost(),
+		Held:                HostResources{MilliCores: l.usedMilliCores, MemoryBytes: l.usedMemory},
 		TotalMilliCores:     l.totalMilliCores,
 		TotalMemoryBytes:    l.totalMemory,
 		HeadroomMilliCores:  l.headroomMilliCores,
@@ -161,7 +167,10 @@ func (l *Ledger) Snapshot() Snapshot {
 		snap.Semaphores = append(snap.Semaphores, state)
 	}
 	for _, w := range l.waiters {
+		cpu, memory := l.hostBlockers(w.spec)
 		snap.Waiters = append(snap.Waiters, WaiterState{
+			CPUBlocked:      cpu,
+			MemoryBlocked:   memory,
 			Arrival:         w.arrival,
 			Admit:           w.spec.admit,
 			OwnerID:         w.spec.ownerID,

@@ -2,11 +2,14 @@ package wingd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"runtime"
 	"sort"
 	"time"
+
+	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
 )
 
 const loadEMAAlpha = 0.4
@@ -41,17 +44,22 @@ func (d *Daemon) refreshHeadroom() {
 
 func (d *Daemon) refreshHostSample(refreshCapacity bool) {
 	roots := d.holderSample()
-	d.sampleProcessUsage(d.measurementSample())
 	stat, ownedByRoot, ownedMeasured, err := d.sampleHostAndOwned(roots)
 	if err != nil {
 		d.cfg.logf("host sample: %v", err)
+		d.applyHeadroomForRoots(HostStat{sampleFailed: true}, roots, nil, false)
 		return
 	}
+	at := stat.CPUWindowEnd
+	if at.IsZero() {
+		at = d.now()
+	}
+	d.sampleProcessUsage(roots, &processCPUObservation{at: at, byRoot: ownedByRoot})
 	if refreshCapacity {
 		d.applyCapacity(stat)
 	}
 	stat = d.container.apply(stat)
-	d.applyHeadroomSample(stat, ownedByRoot, ownedMeasured)
+	d.applyHeadroomForRoots(stat, roots, ownedByRoot, ownedMeasured)
 }
 
 func (d *Daemon) sampleHostAndOwned(roots []OwnedRoot) (HostStat, map[int]float64, bool, error) {
@@ -74,7 +82,7 @@ func (d *Daemon) sampleHostAndOwned(roots []OwnedRoot) (HostStat, map[int]float6
 	return stat, byRoot, measured, nil
 }
 
-func (d *Daemon) applyHeadroomSample(stat HostStat, ownedByRoot map[int]float64, ownedMeasured bool) {
+func (d *Daemon) applyHeadroomForRoots(stat HostStat, roots []OwnedRoot, ownedByRoot map[int]float64, ownedMeasured bool) {
 	d.mu.Lock()
 	if err := d.reapAdmissionLocked(); err != nil {
 		d.mu.Unlock()
@@ -82,7 +90,12 @@ func (d *Daemon) applyHeadroomSample(stat HostStat, ownedByRoot map[int]float64,
 		return
 	}
 	now := d.now()
-	ownedBusy, withoutProcess, awaitingMeasure, processGone := d.ownedBusyLocked(ownedByRoot)
+	if stat.sampleFailed {
+		stat.TotalCores, stat.TotalMemoryBytes = d.machineCores, d.machineMemory
+	}
+	ownedBusy, withoutProcess, awaitingMeasure, processGone := d.ownedBusyLocked(roots, ownedByRoot)
+
+	ownedBusy += stat.deferredOwnedCores
 	impossible := false
 	if stat.CPUMeasured && ownedBusy > stat.BusyCores {
 		// safety: this daemon's runs cannot have used more CPU than the host ran. A
@@ -120,7 +133,7 @@ func (d *Daemon) applyHeadroomSample(stat HostStat, ownedByRoot map[int]float64,
 			d.smoothedUnattributed = loadEMAAlpha*unattributed + (1-loadEMAAlpha)*d.smoothedUnattributed
 		}
 	}
-	if stat.LoadMeasured || stat.MemoryMeasured {
+	if stat.CPUMeasured || stat.LoadMeasured || stat.MemoryMeasured {
 		d.measuredAt = now
 	}
 
@@ -143,12 +156,29 @@ func (d *Daemon) applyHeadroomSample(stat HostStat, ownedByRoot map[int]float64,
 		d.smoothedExternal = loadEMAAlpha*rawExternal + (1-loadEMAAlpha)*d.smoothedExternal
 	}
 	load, externalCores := d.smoothedLoad, d.smoothedExternal
+	unresolved := 0.0
+	switch {
+	case !stat.CPUMeasured:
+		unresolved = stat.TotalCores * (1 - d.cfg.headroomFraction())
+		externalCores = unresolved
+	case !ownedMeasured || withoutProcess || awaitingMeasure || processGone:
+		unresolved = rawExternal
+	case stat.HasExternalBreakdown:
+		unresolved = max(0, rawExternal-stat.KnownExternalCores)
+	}
+	if unresolved > 0 {
+		externalCores = max(externalCores, rawExternal)
+	}
 
 	usedCores, usedMem := d.usedLocked()
 	frac := d.cfg.headroomFraction()
 
 	reservedCores := frac * stat.TotalCores
 	reservedMem, externalMem := memReserveAndExternal(stat, usedMem, frac)
+
+	if stat.sampleFailed && d.headroomInit {
+		reservedMem, externalMem = d.reservedMem, d.externalMem
+	}
 
 	admitExternalCores, admitExternalMem := externalCores, externalMem
 	if d.cfg.Budget.IgnoreExternal {
@@ -159,6 +189,9 @@ func (d *Daemon) applyHeadroomSample(stat HostStat, ownedByRoot map[int]float64,
 		targetCores = 0
 	}
 	targetMem := headroomFromReserveExternal(stat.TotalMemoryBytes, reservedMem, admitExternalMem)
+	if stat.sampleFailed && d.headroomInit {
+		targetMem = d.appliedMem
+	}
 
 	grantable := stat.TotalCores - reservedCores
 
@@ -170,10 +203,23 @@ func (d *Daemon) applyHeadroomSample(stat HostStat, ownedByRoot map[int]float64,
 	changed := !d.headroomInit ||
 		math.Abs(targetCores-d.appliedCores) >= coresBand ||
 		absDiffU(targetMem, d.appliedMem) >= memBand ||
+		(unresolved > 0 && targetCores < d.appliedCores) ||
+		(unresolved > 0) != (d.unresolvedCores > 0) ||
 		d.cpuMeasured != stat.CPUMeasured ||
 		d.memMeasured != stat.MemoryMeasured ||
 		now.Sub(d.headroomAt) >= d.cfg.headroomMaxAge()
-	d.recordJournal("headroom_sample", nil, map[string]any{"total_cores": stat.TotalCores, "total_memory": stat.TotalMemoryBytes, "reserved_cores": reservedCores, "reserved_memory": reservedMem, "external_cores": externalCores, "external_memory": externalMem, "budget": journalBudget(d.cfg.Budget), "target_cores": targetCores, "target_memory": targetMem, "changed": changed})
+	sample := map[string]any{
+		"total_cores": stat.TotalCores, "total_memory": stat.TotalMemoryBytes,
+		"reserved_cores": reservedCores, "reserved_memory": reservedMem,
+		"cpu_measured": stat.CPUMeasured, "host_busy_cores": stat.BusyCores, "owned_cores": ownedBusy,
+		"raw_external_cores": rawExternal, "known_external_cores": max(0, rawExternal-unresolved), "unresolved_cores": unresolved,
+		"external_cores": externalCores, "external_memory": externalMem,
+		"budget": journalBudget(d.cfg.Budget), "target_cores": targetCores, "target_memory": targetMem, "changed": changed,
+	}
+	if stat.CPUMeasured && !stat.CPUWindowStart.IsZero() && stat.CPUWindowEnd.After(stat.CPUWindowStart) {
+		sample["sample_start"], sample["sample_end"] = stat.CPUWindowStart.UTC(), stat.CPUWindowEnd.UTC()
+	}
+	d.recordJournal("headroom_sample", nil, sample)
 	if !changed {
 		d.mu.Unlock()
 		return
@@ -184,7 +230,8 @@ func (d *Daemon) applyHeadroomSample(stat HostStat, ownedByRoot map[int]float64,
 	// table that does not balance against the headroom admission is on.
 	d.reservedCores = reservedCores
 	d.externalCores = externalCores
-	d.externalAttributed = d.smoothedUnattributed < unattributedResidual
+	d.unresolvedCores = unresolved
+	d.externalAttributed = unresolved == 0 && d.smoothedUnattributed < unattributedResidual
 	d.reservedMem = reservedMem
 	d.externalMem = externalMem
 	d.cpuMeasured = stat.CPUMeasured
@@ -262,34 +309,29 @@ type externalAttribution struct {
 	attributed          int64
 }
 
-func (d *Daemon) ownedBusyLocked(ownedByRoot map[int]float64) (owned float64, withoutProcess, awaitingMeasure, processGone bool) {
+func (d *Daemon) ownedBusyLocked(roots []OwnedRoot, ownedByRoot map[int]float64) (owned float64, withoutProcess, awaitingMeasure, processGone bool) {
 	counted := map[int]struct{}{}
 	for _, c := range d.byRun {
-		if c.role != roleHolder {
-			continue
-		}
-		if c.pid <= 0 {
+		if c.role == roleHolder && c.pid <= 0 {
 			withoutProcess = true
-			continue
 		}
-		if _, done := counted[c.pid]; done {
-			continue
-		}
-		counted[c.pid] = struct{}{}
-		cores, measured := ownedByRoot[c.pid]
+	}
+	for _, root := range roots {
+		counted[root.PID] = struct{}{}
+		cores, measured := ownedByRoot[root.PID]
 		if !measured {
 			// safety: a run this daemon has already measured, whose process is now
 			// gone while it still holds, is a run that died without releasing. That
 			// is a fault, where a run waiting for its second reading is not, and the
 			// two are only separable by remembering which pids had a figure.
-			if _, seen := d.measuredPIDs[c.pid]; seen {
+			if _, seen := d.measuredPIDs[root.PID]; seen {
 				processGone = true
 			} else {
 				awaitingMeasure = true
 			}
 			continue
 		}
-		d.measuredPIDs[c.pid] = struct{}{}
+		d.measuredPIDs[root.PID] = struct{}{}
 		owned += cores
 	}
 	for pid := range d.measuredPIDs {
@@ -303,26 +345,59 @@ func (d *Daemon) ownedBusyLocked(ownedByRoot map[int]float64) (owned float64, wi
 func (d *Daemon) holderSample() []OwnedRoot {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	since := map[int]time.Time{}
+	byPID := map[int]*OwnedRoot{}
+	add := func(pid int, since time.Time) *OwnedRoot {
+		root := byPID[pid]
+		if root == nil {
+			root = &OwnedRoot{PID: pid, HeldSince: since, Births: map[int]string{}}
+			byPID[pid] = root
+		} else if since.Before(root.HeldSince) {
+			root.HeldSince = since
+		}
+		return root
+	}
 	for _, c := range d.byRun {
 		if c.role != roleHolder || c.pid <= 0 {
 			continue
 		}
-		// safety: two runs sharing a process tree are one root, and the earlier
-		// hold bounds how old that tree's processes can be.
-		if held, seen := since[c.pid]; !seen || c.startAt.Before(held) {
-			since[c.pid] = c.startAt
+		root := add(c.pid, c.startAt)
+		if ticket := d.admissionTickets[c.ticketID]; ticket != nil {
+			root.Births[c.pid] = ticket.Input.ProcessBirth
+		}
+		if pid := c.samplePID(); pid > 0 && pid != c.pid {
+			root = add(pid, c.startAt)
+			root.Births[pid] = c.measurementBirth
+		}
+		if ticket := d.admissionTickets[c.ticketID]; ticket != nil {
+			for pid, cmd := range ticket.Commands {
+				actual, err := procgroup.ProcessBirth(pid)
+				if errors.Is(err, procgroup.ErrProcessAbsent) || err == nil && actual != cmd.Birth {
+					delete(ticket.Commands, pid)
+					continue
+				}
+				if err != nil {
+					continue
+				}
+				root.Members = append(root.Members, pid)
+				root.Births[pid] = cmd.Birth
+			}
 		}
 	}
-	pids := make([]int, 0, len(since))
-	for pid := range since {
-		pids = append(pids, pid)
+	for _, exit := range d.commandExits {
+		root := byPID[exit.Owner]
+		if root == nil {
+			root = add(exit.Owner, exit.HeldSince)
+			root.retired = true
+		}
+		root.finished = append(root.finished, exit)
 	}
-	sort.Ints(pids)
-	roots := make([]OwnedRoot, 0, len(pids))
-	for _, pid := range pids {
-		roots = append(roots, OwnedRoot{PID: pid, HeldSince: since[pid]})
+	d.commandExits = nil
+	roots := make([]OwnedRoot, 0, len(byPID))
+	for _, root := range byPID {
+		sort.Ints(root.Members)
+		roots = append(roots, *root)
 	}
+	sort.Slice(roots, func(i, j int) bool { return roots[i].PID < roots[j].PID })
 	return roots
 }
 

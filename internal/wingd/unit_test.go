@@ -126,6 +126,7 @@ func newHeadroomDaemon(t *testing.T, totalCores, frac float64) *Daemon {
 		t.Fatalf("new ledger: %v", err)
 	}
 	d.ledger = lg
+	d.machineCores, d.machineMemory = totalCores, 16<<30
 	// safety: a live sensor mixes the real machine's cgroup into a stand-in
 	// sampler's figures, so a verdict here would turn on the box's core count.
 	d.container = nil
@@ -361,7 +362,7 @@ func TestApplyHeadroom_DeadbandDoesNotFlapBeforeBound(t *testing.T) {
 	}
 }
 
-func TestRefreshHeadroom_FailedSampleDoesNotRefreshOrAdmit(t *testing.T) {
+func TestRefreshHeadroom_FailedSamplePreservesMemoryAndClosesCPU(t *testing.T) {
 	d := newHeadroomDaemon(t, 8, 0.2)
 	now := time.Unix(1_700_000_000, 0)
 	d.cfg.Now = func() time.Time { return now }
@@ -370,6 +371,7 @@ func TestRefreshHeadroom_FailedSampleDoesNotRefreshOrAdmit(t *testing.T) {
 		TotalCores:       8,
 		TotalMemoryBytes: 16 << 30,
 		FreeMemoryBytes:  2 << 30,
+		CPUMeasured:      true,
 		LoadMeasured:     true,
 		MemoryMeasured:   true,
 	}
@@ -378,7 +380,7 @@ func TestRefreshHeadroom_FailedSampleDoesNotRefreshOrAdmit(t *testing.T) {
 	if err != nil || holder.Kind != admission.DecisionGranted {
 		t.Fatalf("submit holder = (%s, %v), want granted", holder.Kind, err)
 	}
-	measuredAt, effectiveAt := d.measuredAt, d.headroomAt
+	measuredAt, memory := d.measuredAt, d.appliedMem
 	dec, _, err := d.ledger.Submit(admission.Request{ID: "waiter", MemoryBytes: 512 << 20})
 	if err != nil || dec.Kind != admission.DecisionQueued {
 		t.Fatalf("submit waiter = (%s, %v), want queued", dec.Kind, err)
@@ -391,7 +393,7 @@ func TestRefreshHeadroom_FailedSampleDoesNotRefreshOrAdmit(t *testing.T) {
 		return idle, errors.New("sensor unavailable")
 	})
 	d.refreshHeadroom()
-	if d.measuredAt != measuredAt || d.headroomAt != effectiveAt {
+	if d.measuredAt != measuredAt || d.headroomAt != now || d.appliedCores != 0 || d.unresolvedCores <= 0 || d.appliedMem != memory {
 		t.Fatalf("failed sample advanced timestamps: measured=%v effective=%v", d.measuredAt, d.headroomAt)
 	}
 	snap := d.ledger.Snapshot()
@@ -438,4 +440,8 @@ func LockPath(home string) (string, error) {
 		return "", err
 	}
 	return l.lock, nil
+}
+
+func (d *Daemon) applyHeadroomSample(stat HostStat, owned map[int]float64, measured bool) {
+	d.applyHeadroomForRoots(stat, d.holderSample(), owned, measured)
 }

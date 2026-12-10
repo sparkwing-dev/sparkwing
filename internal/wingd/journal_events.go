@@ -8,7 +8,25 @@ import (
 )
 
 func (d *Daemon) recordJournal(kind string, c *conn, data map[string]any) {
-	if c != nil && (kind == "queued" || kind == "grant") {
+	decision := c != nil && (kind == "queued" || kind == "grant")
+	if decision {
+		if data == nil {
+			data = make(map[string]any)
+		}
+		data["admission_revision"] = d.admissionRevision + 1
+		if kind == "queued" {
+			data["budget_cores"] = d.budgetCores
+		}
+		appliedExternal := d.externalCores
+		if d.cfg.Budget.IgnoreExternal {
+			appliedExternal = 0
+		}
+		data["applied_external_cores"] = appliedExternal
+		data["reserved_cores"] = d.reservedCores
+		data["unresolved_cores"] = d.unresolvedCores
+		if !d.headroomAt.IsZero() {
+			data["sample_at"] = d.headroomAt.UTC()
+		}
 		if kind == "queued" {
 			data["wait_ms"] = max(int64(0), d.now().Sub(c.startAt).Milliseconds())
 		}
@@ -29,6 +47,10 @@ func (d *Daemon) recordJournal(kind string, c *conn, data map[string]any) {
 			}
 			r.Data["owner_run_id"] = c.ownerRunID
 		}
+	}
+	if decision {
+		d.admissionJournal = append(d.admissionJournal, r)
+		return
 	}
 	d.journal.Enqueue(r)
 }

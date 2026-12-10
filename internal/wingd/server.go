@@ -45,9 +45,11 @@ type Daemon struct {
 	shutdownOne sync.Once
 	connections sync.WaitGroup
 
-	events      eventWindow
-	journal     *journal.Writer
-	incarnation uint64
+	events           eventWindow
+	journal          *journal.Writer
+	admissionJournal []journal.Record
+	commandExits     map[commandKey]commandExit
+	incarnation      uint64
 
 	queueStateReads singleflight.Group
 
@@ -106,6 +108,7 @@ type Daemon struct {
 
 	reservedCores      float64
 	externalCores      float64
+	unresolvedCores    float64
 	externalAttributed bool
 	reservedMem        uint64
 	externalMem        uint64

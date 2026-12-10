@@ -12,10 +12,12 @@ type cpuTracker struct {
 func (c *cpuTracker) busyCores(totalCores float64) (float64, bool) {
 	data, err := os.ReadFile("/proc/stat")
 	if err != nil {
+		c.seen = false
 		return 0, false
 	}
 	cur, ok := parseProcStatCPU(string(data))
 	if !ok {
+		c.seen = false
 		return 0, false
 	}
 	prev, seen := c.prev, c.seen

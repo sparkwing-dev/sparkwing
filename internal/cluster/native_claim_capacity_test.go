@@ -23,7 +23,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
-func TestProductionRunnerDoesNotAdvertiseSaturatedNativeJobCapacity(t *testing.T) {
+func TestRunnerOffersNativeJobsToAdmissionWhenTheirChargeIsUnknown(t *testing.T) {
 	for _, resource := range []struct {
 		name          string
 		full, partial wingwire.HostResources
@@ -104,11 +104,8 @@ func TestProductionRunnerDoesNotAdvertiseSaturatedNativeJobCapacity(t *testing.T
 							}
 							claims++
 							hasNodes := slices.Contains(request.Kinds, capability.UnitNode)
-							if enabled && saturated && hasNodes && (request.FreeSlots == nil || *request.FreeSlots != 0) {
-								t.Errorf("saturated machine offered job capacity: %+v", request)
-							}
-							if (!enabled || !saturated) && (!hasNodes || request.FreeSlots == nil || *request.FreeSlots != 1) {
-								t.Errorf("disabled admission changed claims: %+v", request)
+							if !hasNodes || request.FreeSlots == nil || *request.FreeSlots != 1 {
+								t.Errorf("claim filtered before admission knew the job charge: %+v", request)
 							}
 							if len(kinds) > 1 && (!slices.Contains(request.Kinds, capability.UnitTrigger) || !slices.Contains(request.Kinds, capability.UnitPlan) || request.FreeSlots == nil || *request.FreeSlots != 1) {
 								t.Errorf("saturation blocked planning owners: %+v", request)

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -368,6 +369,9 @@ func externalAmount(r wingwire.ResourceState) string {
 	if !isHostResource(r.Key) {
 		return "-"
 	}
+	if r.Key == "cores" && r.Unresolved > 0 {
+		return fmtAmount(r.Key, r.External) + " (" + fmtAmount(r.Key, r.Unresolved) + " unresolved)"
+	}
 	switch r.ExternalSource {
 	case "":
 		return "unknown"
@@ -384,14 +388,20 @@ func externalUnmeasuredNote(qs wingwire.QueueState) string {
 	if qs.IgnoreExternal {
 		return ""
 	}
-	var keys []string
+	var keys, held []string
 	for _, r := range qs.Resources {
 		if isHostResource(r.Key) && r.ExternalSource == wingwire.ExternalUnmeasured {
 			keys = append(keys, r.Key)
+			if r.External > 0 {
+				held = append(held, fmtAmount(r.Key, r.External)+" "+r.Key)
+			}
 		}
 	}
 	if len(keys) == 0 {
 		return ""
+	}
+	if len(held) > 0 {
+		return "external: unmeasured on " + strings.Join(keys, ", ") + " (host sensor unavailable); deduction in effect: " + strings.Join(held, ", ")
 	}
 	return "external: unmeasured on " + strings.Join(keys, ", ") +
 		" (host sensor unavailable); no external load subtracted from available"
@@ -894,6 +904,9 @@ func fmtElapsed(ms int64) string {
 func trimFloat(v float64) string {
 	if v == float64(int64(v)) {
 		return fmt.Sprintf("%d", int64(v))
+	}
+	if math.Round(v*1000) != math.Round(v*100)*10 {
+		return fmt.Sprintf("%.3f", v)
 	}
 	return fmt.Sprintf("%.2f", v)
 }
