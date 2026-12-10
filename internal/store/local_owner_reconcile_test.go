@@ -12,7 +12,8 @@ import (
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
-func TestLocalAcceptedPlanReconcilesIndependentJobAwards(t *testing.T) {
+func acceptLocalOwnerPlan(t *testing.T, plan nodewire.PlanDoc) (*Tenant, AdmissionResult, runstate.Actor) {
+	t.Helper()
 	ctx := t.Context()
 	tenant, in, _ := intakeFixture(t)
 	s := tenant.s
@@ -33,7 +34,6 @@ func TestLocalAcceptedPlanReconcilesIndependentJobAwards(t *testing.T) {
 		t.Fatal(err)
 	}
 	actor := runstate.Actor{Kind: runstate.ActorRunHost, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: award.Award.CapabilityPrefix}, CapabilityPrefix: award.Award.CapabilityPrefix, Owner: award.Owner}
-	plan := nodewire.PlanDoc{Jobs: []nodewire.JobSpec{{ID: "first", Inline: true, ResultStep: "run", Steps: []nodewire.StepSpec{{ID: "run"}}}, {ID: "second", Inline: true, ResultStep: "run", Steps: []nodewire.StepSpec{{ID: "run"}}, Needs: []string{"first"}}}}
 	declarations := runspec.CheckoutDeclarations{Version: runspec.CheckoutDeclarationsVersion}
 	resolved, err := settings.ResolvePlan(settings.PlanInputs{Request: admitted.Request, Declarations: declarations, Plan: plan, Context: settings.Context{Local: true}})
 	if err != nil {
@@ -47,6 +47,13 @@ func TestLocalAcceptedPlanReconcilesIndependentJobAwards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return tenant, admitted, actor
+}
+
+func TestLocalAcceptedPlanReconcilesIndependentJobAwards(t *testing.T) {
+	ctx := t.Context()
+	plan := nodewire.PlanDoc{Jobs: []nodewire.JobSpec{{ID: "first", Inline: true, ResultStep: "run", Steps: []nodewire.StepSpec{{ID: "run"}}}, {ID: "second", Inline: true, ResultStep: "run", Steps: []nodewire.StepSpec{{ID: "run"}}, Needs: []string{"first"}}}}
+	tenant, admitted, actor := acceptLocalOwnerPlan(t, plan)
 	snapshot, err := tenant.ReadOwnerSnapshot(ctx, actor.Authority, admitted.RunID)
 	if err != nil {
 		t.Fatal(err)
@@ -81,5 +88,69 @@ func TestLocalAcceptedPlanReconcilesIndependentJobAwards(t *testing.T) {
 		if _, err := tenant.ReadOwnerSnapshot(ctx, actor.Authority, admitted.RunID); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestOwnerWaitsForOccupiedConcurrencyGroup(t *testing.T) {
+	ctx := t.Context()
+	plan := nodewire.PlanDoc{Jobs: []nodewire.JobSpec{{ID: "first", Inline: true, ResultStep: "run", Steps: []nodewire.StepSpec{{ID: "run"}}}, {ID: "second", Inline: true, ResultStep: "run", Steps: []nodewire.StepSpec{{ID: "run"}}}}}
+	cap := 1
+	scope := "box"
+	for i := range plan.Jobs {
+		plan.Jobs[i].Concurrency = []nodewire.ConcurrencySpec{{Group: "shared", Scope: &scope, Capacity: &cap}}
+	}
+	tenant, admitted, actor := acceptLocalOwnerPlan(t, plan)
+	for _, s := range []string{"first", "second"} {
+		if _, err := tenant.TransitionNode(ctx, ReadyNode{Ref: runspec.NodeRef{RunID: runspec.RunID(admitted.RunID), NodeID: runspec.NodeID(s)}, Actor: actor}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	claim := func(id string) runstate.ReconciledNode {
+		r, err := tenant.ReconcileNode(ctx, ReconcileRequest{Ref: runspec.NodeRef{RunID: runspec.RunID(admitted.RunID), NodeID: runspec.NodeID(id)}, Actor: actor, Policy: runstate.SourceNone})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	first := claim("first")
+	if first.Claim == nil {
+		t.Fatalf("first %+v", first)
+	}
+	ref := first.Node.Ref
+	holder := runstate.Actor{Kind: runstate.ActorHolder, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: first.Claim.CapabilityPrefix}, CapabilityPrefix: first.Claim.CapabilityPrefix, NodeFence: runspec.NodeFence{RunID: ref.RunID, NodeID: ref.NodeID, Holder: first.Claim.Holder, Generation: first.Claim.Generation}}
+	perm, err := tenant.MayStart(ctx, runstate.CapacityBinding{RunID: admitted.RunID, NodeID: "first", Generation: int64(first.Claim.Generation)}, holder)
+	if err != nil || perm.Kind != runstate.AcquireGranted {
+		t.Fatalf("permission %+v %v", perm, err)
+	}
+	if _, err := tenant.TransitionNode(ctx, StartNode{Ref: ref, Actor: holder, SourceAttempt: sourceAttempt(0)}); err != nil {
+		t.Fatal(err)
+	}
+	allowed := func() bool {
+		snap, err := tenant.ReadOwnerSnapshot(ctx, actor.Authority, admitted.RunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range snap.Nodes {
+			if n.Ref.NodeID == "second" {
+				return n.OwnerExecution != nil && n.OwnerExecution.Allowed
+			}
+		}
+		t.Fatal("missing second")
+		return false
+	}
+	before := allowed()
+	blocked := claim("second")
+	t.Logf("holder running; second ready=%t owner-advertised=%t reconcile=%s claim=%t group=%+v", blocked.Node.ReadyAt != nil, before, blocked.Kind, blocked.Claim != nil, blocked.Node.Execution.Concurrency)
+	if before || blocked.Kind != runstate.Dispatch || blocked.Claim != nil {
+		t.Fatalf("expected capacity refusal %+v", blocked)
+	}
+	if _, err := tenant.TransitionNode(ctx, ReportNode{Ref: ref, Actor: holder, Outcome: runstate.NodeSuccess, SourceAttempt: sourceAttempt(1)}); err != nil {
+		t.Fatal(err)
+	}
+	after := allowed()
+	next := claim("second")
+	t.Logf("holder released; second owner-advertised=%t reconcile=%s claim=%t", after, next.Kind, next.Claim != nil)
+	if !after || next.Kind != runstate.Execute || next.Claim == nil {
+		t.Fatal("release failed to unblock second")
 	}
 }
