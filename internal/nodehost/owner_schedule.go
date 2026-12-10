@@ -651,7 +651,7 @@ func (h *OwnerHost) reconcileLocal(ctx context.Context, request store.ReconcileR
 	}
 }
 
-// Eligibility can also change without advancing the node sequence.
+// perf: Eligibility can change without advancing the node sequence.
 func waitForDispatch(ctx context.Context, wait WaitNodeChange, ref runspec.NodeRef, after int64) error {
 	window, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
