@@ -17,11 +17,8 @@ import {
   getQueue,
 } from "@/lib/api";
 import {
-  availabilityResidual,
-  availabilityTerms,
   daemonUptimeLabel,
   externalCell,
-  externalPressureNote,
   externalUnmeasuredNote,
   fmtAmount,
   fmtCost,
@@ -264,7 +261,6 @@ function HostSection({
   const waiters = qs.waiters ?? [];
   const holders = groupHolders(queueLifecycleRows(qs.holders ?? [], waiters));
   const unmeasured = externalUnmeasuredNote(qs);
-  const pressure = externalPressureNote(qs);
   const sampleAge = qs.external_sample_age_ms ?? 0;
   return (
     <Section
@@ -294,14 +290,9 @@ function HostSection({
                 </td>
               </tr>
             ) : (
-              (qs.resources ?? []).flatMap((r) => {
-                const terms = availabilityTerms(r);
-                const residual = availabilityResidual(
-                  r,
-                  qs.ignore_external ?? false,
-                );
+              (qs.resources ?? []).map((r) => {
                 const available = resourceAvailable(r);
-                const rows = [
+                return (
                   <tr
                     key={r.key}
                     className="border-t border-[var(--border)] bg-[var(--surface)]"
@@ -334,33 +325,8 @@ function HostSection({
                         {fmtAmount(r.key, available)}
                       </span>
                     </Td>
-                  </tr>,
-                ];
-                if (terms.length > 0) {
-                  rows.push(
-                    <tr key={`${r.key}-math`} className="bg-[var(--surface)]">
-                      <td
-                        colSpan={6}
-                        className="px-3 pb-2 text-[11px] font-mono text-[var(--muted)]"
-                      >
-                        {terms
-                          .map((t) =>
-                            t.sign ? `${t.sign} ${t.value}` : t.value,
-                          )
-                          .join(" ")}{" "}
-                        = {fmtAmount(r.key, available)}
-                        {residual != null &&
-                        Math.abs(residual - available) > 0.001 ? (
-                          <span className="ml-2 text-[var(--warning)]">
-                            (operands leave {fmtAmount(r.key, residual)}; the
-                            daemon reports {fmtAmount(r.key, available)})
-                          </span>
-                        ) : null}
-                      </td>
-                    </tr>,
-                  );
-                }
-                return rows;
+                  </tr>
+                );
               })
             )}
           </tbody>
@@ -368,18 +334,13 @@ function HostSection({
       </div>
       {sampleAge > 0 && (
         <div className="mt-2 text-[11px] font-mono text-[var(--muted)]">
-          external reading applied {fmtDuration(sampleAge)} ago
+          external reading {fmtDuration(sampleAge)} old
           {qs.ignore_external ? "; admission is configured to ignore it" : ""}
         </div>
       )}
       {unmeasured && (
         <div className="mt-2">
           <Callout tone="warning">{unmeasured}</Callout>
-        </div>
-      )}
-      {pressure && (
-        <div className="mt-2">
-          <Callout tone="warning">{pressure}</Callout>
         </div>
       )}
 
@@ -467,11 +428,11 @@ function externalSourceTooltip(source: string): string {
     case "":
       return "This daemon predates the field that says where the figure came from, so whether it was measured is unknown";
     case "unmeasured":
-      return "No host sensor for this dimension; nothing was subtracted for external load";
+      return "The host sensor did not provide a measurement for this dimension";
     case "measured":
       return "Measured from the host, outside sparkwing";
     case "unattributed":
-      return "Measured from the host, but recent readings carry some of sparkwing's own runs' CPU, so external reads high and available reads low by it";
+      return "Recent CPU readings include work whose owner could not be identified";
     default:
       return `Measured from the host, reported as "${source}" -- a provenance this page does not know`;
   }

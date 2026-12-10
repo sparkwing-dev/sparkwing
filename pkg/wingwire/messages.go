@@ -260,30 +260,17 @@ const (
 	// ExternalMeasured marks an External figure that came from a live host
 	// reading.
 	ExternalMeasured = "measured"
-	// ExternalUnattributed marks an External figure the host sampler did
-	// read, but which carries some of this daemon's own runs' CPU because
-	// their share could not be measured and separated out. The figure is a
-	// real reading that reads high, so Available reads low by the same
-	// amount. The label is smoothed across readings rather than describing
-	// the one on screen, so it outlasts the cause that raised it and a
-	// single clean reading does not clear it.
-	// [QueueState.ExternalAttribution] says how often that happens and why.
+	// ExternalUnattributed marks a host CPU estimate with uncertain ownership.
+	// The estimate may include work from an admitted job. The label can
+	// persist across samples as the estimate settles.
 	ExternalUnattributed = "unattributed"
 	// ExternalUnmeasured marks a dimension the host sampler could not read.
-	// Renderers print the word, never a byte or core count, because a
-	// substituted number in a measurement's format is what made a healthy
-	// machine read as full.
+	// An unresolved allowance can still close ordinary CPU headroom.
 	ExternalUnmeasured = "unmeasured"
 )
 
-// ResourceState is one capacity row in a [QueueState]: a host resource
-// dimension ("cores", "memory") or a semaphore name, with its total
-// capacity and the amount currently held. For the host dimensions it also
-// carries the live headroom arithmetic -- the reserved margin, the
-// measured non-sparkwing load, and what remains grantable right now --
-// so the queue view can explain a wait that free capacity alone cannot.
-// These headroom fields are zero for semaphore rows and for older daemons
-// that predate them.
+// ResourceState reports the ledger capacity, charge and availability for one resource.
+// Host rows also include the machine reserve and external load observations.
 type ResourceState struct {
 	Key      string  `json:"key"`
 	Capacity float64 `json:"capacity"`
@@ -291,41 +278,25 @@ type ResourceState struct {
 	// Reserved is the margin held back from admission (the headroom
 	// reserve). Zero for semaphore rows.
 	Reserved float64 `json:"reserved,omitempty"`
-	// External is the measured load from processes the daemon did not
-	// admit -- other apps, the OS. Zero for semaphore rows. Read it only
-	// together with ExternalSource: a zero here means "no external load"
-	// when the source is measured and "nobody looked" when it is not.
+	// External is machine load attributed to other work or held as unresolved.
+	// IgnoreExternal keeps the observation visible while omitting it from admission.
 	External float64 `json:"external,omitempty"`
-	// ExternalSource says where External came from:
-	// [ExternalMeasured] for a host reading, [ExternalUnmeasured] when the
-	// sampler could not read this dimension, in which case External carries
-	// no measurement and admission subtracted none, and
-	// [ExternalUnattributed] for a reading that carries some of this
-	// daemon's own runs' CPU. Empty for semaphore rows and for daemons that
-	// predate the field.
-	//
-	// Read this as an open set: a later daemon may report a value this build
-	// does not know. Every named value other than [ExternalUnmeasured] is a
-	// real host reading, so branch on [ExternalUnmeasured] and treat the
-	// other named values as measured rather than switching on the known
-	// values and falling through. Empty is the one value outside that rule:
-	// it says the daemon predates the field, so whether External was
-	// measured is unknown and treating it as measured renders a zero the
-	// daemon never stood behind.
+	// ExternalSource classifies the host observation. ExternalUnmeasured can
+	// accompany a conservative allowance when the sensor is unavailable.
+	// An empty value means no source was reported. Readers must accept future values.
 	ExternalSource string `json:"external_source,omitempty"`
-	// Available is what a new run can actually draw right now: capacity
-	// minus the reserve, minus external load, minus what sparkwing
-	// already holds, floored at zero. This, not Capacity-Held, is what
-	// gates host admission. Zero for semaphore rows.
+	// Available is ordinary grantable room from the ledger. Host admission caps
+	// machine headroom at the configured budget before subtracting held charges.
+	// Semaphore rows use Capacity and Held.
 	Available float64 `json:"available,omitempty"`
-	// Unresolved is the portion of the external CPU deduction whose ownership could not be measured.
+	// Unresolved is the portion of External whose CPU ownership could not be established.
 	Unresolved float64 `json:"unresolved,omitempty"`
 }
 
 // ExternalAttribution says how much of the daemon's own CPU it managed to
 // separate from the rest of the machine's, over the host readings it has taken
-// since starting. CPU it cannot separate out is charged to the machine, which
-// reads as External too high and Available too low.
+// since starting. Uncertain ownership can reduce ordinary headroom when
+// admission takes external pressure into account.
 //
 // A daemon reports it whether or not anything went wrong, because "every
 // reading attributed" and "a build that does not track this" are different

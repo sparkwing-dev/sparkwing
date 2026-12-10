@@ -182,7 +182,11 @@ counters cannot identify exactly how much of the same work belongs to a job,
 the controller reports the uncertainty and uses the upper bound on external
 load for admission.
 
-The queue shows available cores to millicore precision. Each grant records
+In the queue, capacity is the configured ceiling. Reserve and external load
+describe the machine. For example, a two-core budget on a machine with six
+cores of headroom has two cores available before any leases are held. With
+`ignore-external`, the external reading remains visible. Use `available` for
+the room the ledger can grant, reported to millicore precision. Each grant records
 the available CPU immediately before and after that grant, its charge, the
 admission revision and any policy exception.
 

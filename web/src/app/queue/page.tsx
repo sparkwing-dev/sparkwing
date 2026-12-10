@@ -15,7 +15,6 @@ import {
   driftNotes,
   eventsLine,
   externalCell,
-  externalPressureNote,
   externalUnmeasuredNote,
   fmtAmount,
   fmtCost,
@@ -179,7 +178,6 @@ function QueueBody({
   const waiters = qs.waiters ?? [];
   const groups = groupHolders(queueLifecycleHolders(qs.holders ?? [], waiters));
   const connections = queueLifecycleConnections(qs.holders ?? []);
-  const pressure = externalPressureNote(qs);
   const drifts = driftNotes(qs);
   return (
     <div className="flex flex-col gap-6">
@@ -187,7 +185,7 @@ function QueueBody({
         samples={pressureHistory}
         ignoreExternal={qs.ignore_external}
       />
-      <ResourcesSection qs={qs} pressure={pressure} />
+      <ResourcesSection qs={qs} />
       <HoldersSection groups={groups} />
       {connections.length > 0 && (
         <ConnectionsSection connections={connections} />
@@ -224,13 +222,7 @@ function Section({
   );
 }
 
-function ResourcesSection({
-  qs,
-  pressure,
-}: {
-  qs: QueueState;
-  pressure: string;
-}) {
+function ResourcesSection({ qs }: { qs: QueueState }) {
   const rows = qs.resources ?? [];
   const unmeasured = externalUnmeasuredNote(qs);
   return (
@@ -307,11 +299,6 @@ function ResourcesSection({
       {unmeasured && (
         <div className="mt-2">
           <Callout tone="warning">{unmeasured}</Callout>
-        </div>
-      )}
-      {pressure && (
-        <div className="mt-2">
-          <Callout tone="warning">{pressure}</Callout>
         </div>
       )}
     </Section>

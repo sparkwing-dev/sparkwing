@@ -173,9 +173,6 @@ func renderQueuePrettyAt(out io.Writer, qs wingwire.QueueState, now time.Time) e
 	if note := externalAttributionNote(qs); note != "" {
 		fmt.Fprintln(out, DisplayText(note))
 	}
-	if note := ExternalPressureNote(qs); note != "" {
-		fmt.Fprintf(out, "\n%s\n", DisplayText(note))
-	}
 
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, "Running")
@@ -423,8 +420,7 @@ func externalAttributionNote(qs wingwire.QueueState) string {
 	if qs.IgnoreExternal || a == nil || a.Samples == 0 || !coresExternalUnattributed(qs) {
 		return ""
 	}
-	return "external attribution: recent readings carry some of this daemon's own runs' CPU," +
-		" so external reads high and available reads low by it" +
+	return "external attribution: recent CPU readings include work whose owner could not be identified" +
 		" (-o plain breaks the readings down by cause)"
 }
 
@@ -557,22 +553,6 @@ func externalIgnoredNote(qs wingwire.QueueState) string {
 		note += ", " + src
 	}
 	return note + ")"
-}
-
-func ExternalPressureNote(qs wingwire.QueueState) string {
-	if qs.IgnoreExternal || len(qs.Waiters) == 0 {
-		return ""
-	}
-	for _, r := range qs.Resources {
-		if isHostResource(r.Key) && r.External > 0 && r.Held < r.Capacity {
-			for _, wt := range qs.Waiters {
-				if wt.BlockingReason != "" {
-					return "note: external (non-sparkwing) load is the binding constraint; free capacity above is reserved or already in use by other processes"
-				}
-			}
-		}
-	}
-	return ""
 }
 
 type queueDriftNote struct {

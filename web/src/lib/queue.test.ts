@@ -4,12 +4,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { QueueHolder, QueueResource, QueueState } from "./api";
 import {
-  availabilityResidual,
-  availabilityTerms,
   daemonUptimeLabel,
   eventsLine,
   externalCell,
-  externalPressureNote,
   externalUnmeasuredNote,
   fmtCost,
   fmtDuration,
@@ -28,9 +25,10 @@ import {
 } from "./queue";
 
 describe("trimFloat", () => {
-  it("renders whole numbers bare and fractions to two places", () => {
+  it("preserves whole cores and millicore precision", () => {
     assert.equal(trimFloat(4), "4");
     assert.equal(trimFloat(4.5), "4.50");
+    assert.equal(trimFloat(0.001), "0.001");
   });
 });
 
@@ -96,6 +94,21 @@ describe("fmtETA", () => {
 });
 
 describe("resourceAvailable", () => {
+  it("uses the ledger under a budget below machine headroom", () => {
+    const cores = {
+      key: "cores",
+      capacity: 2,
+      held: 0,
+      reserved: 2.8,
+      external: 8.61,
+      available: 2,
+    };
+    assert.equal(resourceAvailable(cores), 2);
+    assert.equal(
+      resourceAvailable({ ...cores, held: 1.999, available: 0.001 }),
+      0.001,
+    );
+  });
   it("uses headroom-aware available for host dimensions", () => {
     assert.equal(
       resourceAvailable({
@@ -122,6 +135,17 @@ describe("externalCell", () => {
   const row = { key: "memory", capacity: 17179869184, held: 0, external: 0 };
   const fmt = (_key: string, v: number) => `${v} B`;
 
+  it("displays unresolved pressure when the sensor cannot measure ownership", () => {
+    const row = {
+      key: "cores",
+      capacity: 2,
+      held: 0,
+      external: 1.5,
+      unresolved: 1.25,
+      external_source: "unmeasured",
+    };
+    assert.equal(externalCell(row, (_, n) => String(n)), "1.5 (1.25 unresolved)");
+  });
   it("prints the word for a dimension nobody read", () => {
     assert.equal(
       externalCell({ ...row, external_source: "unmeasured" }, fmt),
@@ -146,7 +170,7 @@ describe("externalCell", () => {
 });
 
 describe("externalUnmeasuredNote", () => {
-  it("names the dimension and says nothing was subtracted", () => {
+  it("names the dimension with an unavailable sensor", () => {
     const qs: QueueState = {
       resources: [
         { key: "cores", capacity: 8, held: 0, external_source: "measured" },
@@ -155,7 +179,7 @@ describe("externalUnmeasuredNote", () => {
     };
     assert.equal(
       externalUnmeasuredNote(qs),
-      "External load is unmeasured on memory (host sensor unavailable); none was subtracted from available.",
+      "External load is unmeasured on memory (host sensor unavailable).",
     );
   });
   it("stays quiet when every dimension was measured", () => {
@@ -174,51 +198,6 @@ describe("externalUnmeasuredNote", () => {
       ],
     };
     assert.equal(externalUnmeasuredNote(qs), "");
-  });
-});
-
-describe("externalPressureNote", () => {
-  it("fires only when external load is the binding constraint on a waiter", () => {
-    const qs: QueueState = {
-      resources: [{ key: "cores", capacity: 8, held: 2, external: 5 }],
-      waiters: [
-        {
-          run_id: "w",
-          position: 1,
-          resources: { cores: 4 },
-          blocking_reason: "needs 4.0 cores; 1.0 available (external load 5.0)",
-        },
-      ],
-    };
-    assert.match(externalPressureNote(qs), /External .* binding constraint/);
-  });
-  it("stays quiet with no waiters", () => {
-    const qs: QueueState = {
-      resources: [{ key: "cores", capacity: 8, held: 2, external: 5 }],
-    };
-    assert.equal(externalPressureNote(qs), "");
-  });
-  it("stays quiet when the wait is pure arrival order, not external load", () => {
-    const qs: QueueState = {
-      resources: [{ key: "cores", capacity: 8, held: 2, external: 0 }],
-      waiters: [{ run_id: "w", position: 1, resources: { cores: 4 } }],
-    };
-    assert.equal(externalPressureNote(qs), "");
-  });
-  it("stays quiet when admission ignores external load", () => {
-    const qs: QueueState = {
-      ignore_external: true,
-      resources: [{ key: "cores", capacity: 8, held: 2, external: 5 }],
-      waiters: [
-        {
-          run_id: "w",
-          position: 1,
-          resources: { cores: 4 },
-          blocking_reason: "waiting on cores",
-        },
-      ],
-    };
-    assert.equal(externalPressureNote(qs), "");
   });
 });
 
@@ -500,60 +479,10 @@ describe("hasDaemon", () => {
     );
     assert.equal(
       externalUnmeasuredNote(qs),
-      "External load is unmeasured on memory (host sensor unavailable); none was subtracted from available.",
+      "External load is unmeasured on memory (host sensor unavailable).",
     );
   });
 });
-
-describe("availabilityTerms", () => {
-  it("prints every operand admission subtracted", () => {
-    const r: QueueResource = {
-      key: "cores",
-      capacity: 10,
-      held: 2,
-      reserved: 1,
-      external: 3,
-      external_source: "measured",
-      available: 4,
-    };
-    assert.deepEqual(
-      availabilityTerms(r).map((t) => `${t.sign}${t.value} ${t.label}`),
-      ["10 capacity", "-2 held", "-1 reserved", "-3 external"],
-    );
-    assert.equal(availabilityResidual(r, false), 4);
-  });
-
-  it("names an unmeasured dimension rather than printing a figure", () => {
-    const r: QueueResource = {
-      key: "memory",
-      capacity: 1024,
-      held: 0,
-      external_source: "unmeasured",
-    };
-    const terms = availabilityTerms(r);
-    assert.equal(terms[terms.length - 1].value, "unmeasured");
-    assert.equal(availabilityResidual(r, false), null);
-  });
-
-  it("leaves semaphore rows out of the headroom arithmetic", () => {
-    const r: QueueResource = { key: "deploy-lock", capacity: 1, held: 1 };
-    assert.deepEqual(availabilityTerms(r), []);
-    assert.equal(availabilityResidual(r, false), null);
-  });
-
-  it("withholds the residual when the daemon ignores external load", () => {
-    const r: QueueResource = {
-      key: "cores",
-      capacity: 8,
-      held: 0,
-      external: 6,
-      external_source: "measured",
-      available: 8,
-    };
-    assert.equal(availabilityResidual(r, true), null);
-  });
-});
-
 
 describe("fmtLiveUsage", () => {
   it("shows current, peak, and average process measurements", () => {

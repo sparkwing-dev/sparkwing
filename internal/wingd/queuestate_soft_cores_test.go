@@ -60,3 +60,29 @@ func TestQueueReasonUsesAdmissionCorePolicy(t *testing.T) {
 		})
 	}
 }
+
+func TestQueueReportsBudgetAndMachineHeadroom(t *testing.T) {
+	for _, tc := range []struct {
+		name                    string
+		external, wantAvailable float64
+		ignoreExternal          bool
+	}{
+		{"budget below headroom", 8, 2, false},
+		{"headroom below budget", 10, 1.2, false},
+		{"ignore external", 10, 2, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newHeadroomDaemon(t, 14, 0.2)
+			d.cfg.Budget.Cores, d.cfg.Budget.IgnoreExternal = 2, tc.ignoreExternal
+			if err := d.ledger.ResizeTotals(2, 16<<30); err != nil {
+				t.Fatal(err)
+			}
+			d.applyHeadroomSample(attributionHost(14, tc.external), nil, true)
+			qs := queueState(t, d)
+			row := queueRow(t, qs, "cores")
+			if qs.Budget.MachineCores != 14 || qs.IgnoreExternal != tc.ignoreExternal || row.Capacity != 2 || row.External != tc.external || row.Available != tc.wantAvailable {
+				t.Fatalf("budget %+v, core row %+v, want available %v", qs.Budget, row, tc.wantAvailable)
+			}
+		})
+	}
+}

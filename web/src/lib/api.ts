@@ -1157,6 +1157,7 @@ export interface QueueResource {
   reserved?: number;
   external?: number;
   external_source?: string;
+  unresolved?: number;
   available?: number;
 }
 

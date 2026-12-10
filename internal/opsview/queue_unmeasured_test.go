@@ -137,8 +137,7 @@ func TestExternalAttributionNote_SaysWhichWayTheFigureIsWrong(t *testing.T) {
 	qs := coresUnattributed(&wingwire.ExternalAttribution{
 		Samples: 120, SamplerUnreadable: 7, RunsAwaitingMeasure: 3,
 	})
-	want := "external attribution: recent readings carry some of this daemon's own runs' CPU," +
-		" so external reads high and available reads low by it" +
+	want := "external attribution: recent CPU readings include work whose owner could not be identified" +
 		" (-o plain breaks the readings down by cause)"
 	if got := externalAttributionNote(qs); got != want {
 		t.Fatalf("attribution note = %q, want %q: the note reports a condition holding now, so lifetime counts belong in the rows that are labelled as lifetime",

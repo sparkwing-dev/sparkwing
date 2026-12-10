@@ -2144,6 +2144,28 @@ test("the local Queue and Capacity panels show the machine's admission daemon", 
   await expect(page.getByText("Daemon not running", { exact: false })).toHaveCount(0);
 });
 
+test("the capacity panel shows the ledger under a capped machine budget", async ({ page }) => {
+  await installMockAPI(page, {
+    queue: {
+      daemon_version: "v1.2.3",
+      ignore_external: true,
+      resources: [{
+        key: "cores", capacity: 2, held: 1.999, reserved: 2.8,
+        external: 8.61, unresolved: 2.5, external_source: "unattributed", available: 0.001,
+      }],
+      holders: [],
+      waiters: [],
+    },
+  });
+  await page.goto("/capacity");
+  const cores = page.getByRole("row").filter({
+    has: page.getByRole("cell", { name: "cores", exact: true }),
+  });
+  await expect(cores.getByRole("cell").last()).toHaveText("0.001");
+  await expect(cores.getByText("8.61 (2.50 unresolved)")).toBeVisible();
+  await expect(page.getByText(/operands leave/)).toHaveCount(0);
+});
+
 test("says plainly when the local admission daemon is not running", async ({
   page,
 }) => {

@@ -20,5 +20,3 @@ func fmtEventsLine(ev *wingwire.EventsWindow) string { return opsview.FmtEventsL
 func fmtDaemonHeader(qs wingwire.QueueState) string { return opsview.FmtDaemonHeader(qs) }
 
 func originWord(o wingwire.Origin) string { return opsview.OriginWord(o) }
-
-func externalPressureNote(qs wingwire.QueueState) string { return opsview.ExternalPressureNote(qs) }
