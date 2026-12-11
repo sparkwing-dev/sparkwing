@@ -123,7 +123,7 @@ type ownedProcSampler struct {
 	//lint:ignore U1000 used by platform implementations
 	mu             sync.Mutex
 	last           map[processIdentity]cpuSample
-	lastMembership *familyCustody
+	lastMembership *cpuMembership
 	lastFamily     map[int]processCPUReading
 	lastAt         time.Time
 	seenSince      time.Time
@@ -199,6 +199,7 @@ func (e commandExit) intervalCPU(start time.Time, prior float64, sampled bool) (
 }
 
 type processCPUReading struct {
+	anchor           bool
 	reapedSeconds    float64
 	reapsUncertain   bool
 	parentStartTicks uint64
@@ -414,7 +415,12 @@ func (s *ownedProcSampler) creditFamilyScan(processes map[int]ownedProcess, fami
 		return present && (token == "" || token == proc.birthToken())
 	})
 	owners := ownedProcessOwners(verified, processes)
+	if sample != nil && family == nil {
+		family = liveCPUReadings(processes, owners, verified)
+	}
+	sample.measureContinuing(s.lastFamily, family, exits, s.lastAt, window.readAt, physicalCores)
 	byRoot, next := ownedCPUByRoot(s.last, processes, owners, verified, s.lastAt, s.seenSince, window.readAt, physicalCores)
+	deferred += sample.unassignedCores(byRoot)
 	for _, root := range roots {
 		key := processLease{root.PID, root.HeldSince.UTC()}
 		if cores, present := completed[key]; present {
@@ -473,7 +479,11 @@ func ownedCPUByRoot(
 				unreadable[root] = struct{}{}
 				continue
 			}
-			firstSight[root] += rootByPID[root].registered[identity.pid].selfDelta(process.cpuSeconds, process.cpuSeconds)
+			used := rootByPID[root].registered[identity.pid].selfDelta(process.cpuSeconds, process.cpuSeconds)
+			firstSight[root] += used
+			if window > 0 {
+				rootByPID[root].ownership.assignLive(identity.pid, root, used/window)
+			}
 			continue
 		}
 		wall := now.Sub(prior.at).Seconds()
@@ -490,7 +500,9 @@ func ownedCPUByRoot(
 			unreadable[root] = struct{}{}
 			continue
 		}
-		byRoot[root] += delta / wall
+		rate := delta / wall
+		byRoot[root] += rate
+		rootByPID[root].ownership.assignLive(identity.pid, root, rate)
 	}
 	for root, cpuSeconds := range firstSight {
 		credit, ok := firstSightCredit(cpuSeconds, window, physicalCores)

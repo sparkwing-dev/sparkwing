@@ -163,7 +163,9 @@ func (p *platformSampler) SampleWithOwned(roots []OwnedRoot, arbitratedCores flo
 			completed[processLease{exit.Owner, exit.HeldSince.UTC()}] += cores
 		}
 	}
+	sample.measureContinuing(before, live, exits, start, now, arbitratedCores)
 	owned, outside := processCPUInterval(before, live, start, now, arbitratedCores, roots...)
+	workloadOnly += sample.unassignedCores(owned)
 	for _, root := range roots {
 		key := processLease{root.PID, root.HeldSince.UTC()}
 		if cores, ok := completed[key]; ok {
@@ -211,7 +213,9 @@ func processCPUInterval(before, after map[int]processCPUReading, start, end time
 		}
 		if current.owner > 0 {
 			if root.coversCPU(pid, current.birth, start) {
-				owned[current.owner] += used / seconds
+				rate := used / seconds
+				owned[current.owner] += rate
+				root.ownership.assignLive(pid, current.owner, rate)
 			}
 		} else if pid == 1 {
 			// safety: launchd adopts orphans, so current parentage cannot prove a worker ran outside the jobs.

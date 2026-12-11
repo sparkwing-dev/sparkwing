@@ -251,6 +251,16 @@ func assignProcessCPUOwners(before, after, rows map[int]processCPUReading, roots
 	scopes := make(map[int]*jobCPUScope, len(verified))
 	since := make(map[int]time.Time, len(verified))
 	for _, root := range verified {
+		if row, ok := rows[root.PID]; ok && root.Births[root.PID] != "" {
+			row.anchor = true
+			rows[root.PID] = row
+		}
+		for _, pid := range root.Members {
+			if row, ok := rows[pid]; ok && root.Births[pid] != "" {
+				row.anchor = true
+				rows[pid] = row
+			}
+		}
 		since[root.PID] = root.HeldSince
 		scopes[root.PID] = root.scope
 		if root.scope != nil {

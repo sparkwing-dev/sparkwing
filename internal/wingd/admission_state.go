@@ -152,7 +152,7 @@ func (d *Daemon) restoreAdmissionPayloadLocked(data []byte) error {
 			c.role = roleWaiter
 		}
 	}
-	d.resetFamilyCustodyLocked()
+	d.resetFamilyCustodyLocked(coverageRevoked)
 	return nil
 }
 

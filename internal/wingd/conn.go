@@ -60,7 +60,7 @@ type conn struct {
 	stallTree          bool
 	measurementVersion uint64
 	observedVersion    uint64
-	observedMembership *familyCustody
+	observedMembership *cpuMembership
 	stallPID           int
 	stallBirth         string
 

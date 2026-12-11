@@ -9,7 +9,7 @@ import (
 )
 
 type cpuTracker struct {
-	membership *familyCustody
+	membership *cpuMembership
 	unchanged  bool
 	processes  map[int]processCPUReading
 	readAt     time.Time

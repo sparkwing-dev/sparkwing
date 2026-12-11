@@ -422,7 +422,7 @@ func (d *Daemon) removeAdmissionParticipantLocked(ticket *admissionTicket) {
 		held := c.role == roleHolder
 		c.role = roleNone
 		if held {
-			d.resetFamilyCustodyLocked(c.pid, c.measurementPID)
+			d.resetFamilyCustodyLocked(coverageRevoked, c.pid, c.measurementPID)
 		}
 	}
 }
@@ -758,7 +758,11 @@ func (d *Daemon) processAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 			ticket.Commands = make(map[int]trackedCommand)
 		}
 		if prior.Birth != request.ProcessBirth {
-			d.changeMembershipLocked()
+			change := coveragePreserved
+			if prior.Birth != "" {
+				change = coverageRevoked
+			}
+			d.changeMembershipLocked(change)
 			if reading, err := readCommandCPU(request.PID, request.ProcessBirth, false); err == nil {
 				prior.Counters = &commandCounters{At: time.Now(), Self: reading.Seconds, Children: reading.reapedSeconds, FamilyUncertain: reading.familyUncertain}
 			} else {
@@ -790,7 +794,7 @@ func (d *Daemon) processAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 		return
 	}
 	if ticket.MeasurementPID != request.PID || ticket.MeasurementBirth != request.ProcessBirth {
-		d.changeMembershipLocked(ticket.MeasurementPID, request.PID)
+		d.changeMembershipLocked(coverageRevoked, ticket.MeasurementPID, request.PID)
 		ticket.participant.changedMeasurement()
 	}
 	ticket.MeasurementPID = request.PID

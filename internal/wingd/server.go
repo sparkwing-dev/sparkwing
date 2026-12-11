@@ -32,7 +32,7 @@ type Daemon struct {
 	ownedSampler        OwnedCPUSampler
 	sampleMu            sync.Mutex
 	lastPoll            time.Time
-	membership          *familyCustody
+	membership          *cpuMembership
 	familyObservedSince time.Time
 	familyHolder        *conn
 	familyCustody       *familyCustody

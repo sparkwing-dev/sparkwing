@@ -346,7 +346,7 @@ type externalAttribution struct {
 
 func (d *Daemon) ownedBusyLocked(roots []OwnedRoot, ownedByRoot map[int]float64) (owned float64, withoutProcess, awaitingMeasure, processGone bool) {
 	if sample := ownershipOf(roots); sample.stale() {
-		return sample.receiptCores, false, true, false
+		return sample.retainedCores(), false, true, false
 	}
 	counted := map[int]struct{}{}
 	for _, c := range d.byRun {
@@ -388,8 +388,8 @@ func (d *Daemon) closeFamilyCustodyLocked() {
 }
 
 // safety: a collector running across a lease transition must lose its earlier proof of sole ownership.
-func (d *Daemon) resetFamilyCustodyLocked(primaryPIDs ...int) {
-	d.changeMembershipLocked(primaryPIDs...)
+func (d *Daemon) resetFamilyCustodyLocked(change membershipChange, primaryPIDs ...int) {
+	d.changeMembershipLocked(change, primaryPIDs...)
 	d.closeFamilyCustodyLocked()
 	var sole *conn
 	for _, c := range d.byRun {
@@ -457,7 +457,7 @@ func (d *Daemon) holderSample() []OwnedRoot {
 					}
 					delete(ticket.Commands, pid)
 					if !cmd.Finished {
-						d.changeMembershipLocked()
+						d.changeMembershipLocked(coverageRevoked)
 					}
 					continue
 				}
@@ -489,7 +489,7 @@ func (d *Daemon) holderSample() []OwnedRoot {
 	}
 	d.commandExits = nil
 	if d.membership == nil {
-		d.changeMembershipLocked()
+		d.changeMembershipLocked(coverageRevoked)
 	}
 	sample := &ownershipSample{membership: d.membership}
 	roots := make([]OwnedRoot, 0, len(byPID))

@@ -29,9 +29,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
       - name: Verify native command accounting and capacity
         run: >-
           go test -count=3
-          -run 'Test(CPUMembershipCovers|CommandCPUStartsAtRegistration|CompletedCommand|WindowsCommandExit|RegisteredCommandRetains|ReapedCPU|LinuxCommandFamily|LinuxReapedCPU|ExclusiveFamily|StallFollowsRegisteredJobCPU|StallEvidenceRequires|StallRecommendationExpires|RepeatedHostEndpointPreserves|QueueState_IdleDescendantTreeStillStalls|MachineCapacityFollowsLiveAffinity|CommandResultPrecedesSlowAccounting|DeferredCommandReapsApplyBackpressure|WaitForExitCodePreservesProcess)'
+          -run 'Test(CPUMembership|CommandCPUStartsAtRegistration|CompletedCommand|WindowsCommandExit|RegisteredCommandRetains|ReapedCPU|LinuxCommandFamily|LinuxReapedCPU|ExclusiveFamily|StallFollowsRegisteredJobCPU|StallEvidenceRequires|StallRecommendationExpires|RepeatedHostEndpointPreserves|QueueState_IdleDescendantTreeStillStalls|MachineCapacityFollowsLiveAffinity|CommandResultPrecedesSlowAccounting|DeferredCommandReapsApplyBackpressure|WaitForExitCodePreservesProcess)'
           ./internal/wingd ./internal/nodehost ./internal/procgroup

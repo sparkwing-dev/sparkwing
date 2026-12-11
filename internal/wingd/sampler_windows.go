@@ -142,10 +142,19 @@ func (p *procSampler) sampleMany(pids []int, _ map[int][]int, observation *proce
 }
 
 func (s *ownedProcSampler) sampleOwned(roots []OwnedRoot, arbitratedCores float64) (map[int]float64, bool) {
+	owned, _, ok := s.sampleWithDeferred(roots, arbitratedCores)
+	return owned, ok
+}
+
+func (s *ownedProcSampler) sampleWithDeferred(roots []OwnedRoot, arbitratedCores float64) (map[int]float64, float64, bool) {
+	if len(roots) == 0 {
+		s.forgetSamples(time.Now())
+		return nil, 0, true
+	}
 	scanStart := time.Now()
 	procs, ok := windowsProcesses()
 	if !ok {
-		return nil, false
+		return nil, 0, false
 	}
 	children := windowsProcessChildren(procs)
 	readable := make([]OwnedRoot, 0, len(roots))
@@ -159,11 +168,13 @@ func (s *ownedProcSampler) sampleOwned(roots []OwnedRoot, arbitratedCores float6
 		readable = append(readable, root)
 	}
 	if len(readable) == 0 {
-		return nil, true
+		s.forgetSamples(time.Now())
+		return nil, 0, true
 	}
 	now := time.Now()
 	processes := windowsOwnedProcesses(procs, children, now)
-	return s.creditScan(processes, readable, scanWindow{startedListingAt: scanStart, readAt: now}, arbitratedCores), true
+	owned, shared := s.creditFamilyScan(processes, nil, readable, scanWindow{startedListingAt: scanStart, readAt: now}, arbitratedCores)
+	return owned, shared, true
 }
 
 func windowsProcesses() (map[int]windowsProc, bool) {
