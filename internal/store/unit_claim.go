@@ -117,7 +117,7 @@ func (o *Operator) searchClaimUnit(ctx context.Context, demand UnitDemand) (clai
 		return claimHead{}, err
 	}
 	tx.groupWaits = make(map[UnitRef]groupWaitObservation)
-	tx.claimCapacity = &claimCapacitySearch{accounting: make(map[claimCapacityKey]concurrencyAccounting)}
+	tx.claimCapacity = &claimCapacitySearch{accounting: make(map[claimCapacityKey]concurrencyAccounting), blocked: []claimBlockedGroup{}}
 	q.capacity = tx.claimCapacity
 	head, searchErr := searchClaimTx(ctx, tx, demand, &q)
 	if wake != nil && errors.Is(searchErr, ErrNotFound) {

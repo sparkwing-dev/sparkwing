@@ -20,6 +20,50 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.90.1] - 2026-12-11
+
+### Changed
+
+- **controller:** Request logs include the client class and, on local sockets
+  that expose it, the connecting process ID. Local empty claim polls also
+  identify their caller.
+
+### Fixed
+
+- **daemon:** Check the controller log size each minute while serving. Preserve
+  the most recent 2 MiB in the previous log when rotating an oversized file.
+
+
+- **Discard stale process rows on macOS.** A session scan omits a process when the kernel reports it exited between the process snapshot and session lookup.
+
+
+- **local execution:** An owner checks shared concurrency slots before trying to
+  claim a ready job. If another worker wins the slot, the job releases its
+  worker capacity and keeps the owner's snapshot wait open until state changes
+  or its next eligibility check.
+
+
+- **cache:** Let verified memo hits on local controllers skip a busy machine's queue
+  A CLI host or built-in runner on the private controller socket can check
+  a direct, unmetered job's memo before reservation only when the machine
+  is too full to grant the job immediately and the job has no `SkipIf`.
+  On the built-in runner, unreserved work can include checkout, engine
+  resolution, SDK installation, and building the pipeline. Each
+  execution process allows one early check at a time, including that
+  preparation. A miss checks the key again under the lease. The local run view shows the running attempt's
+  wait, and elapsed time includes it. Losing an already-started host
+  during this wait counts as a disruption. Hosted controllers, burst
+  admission, and saturated-runner claim selection follow their usual rules.
+
+### Security
+
+- **deps:** Build Sparkwing with Go 1.27.5 and update `golang.org/x/net` to v0.64.0
+  to pick up upstream security fixes.
+
+
+- **sdk:** Build the TypeScript SDK 0.75.1 Windows binaries with Go 1.27.5
+  to pick up Go security fixes. New TypeScript pipelines pin 0.75.1.
+
 ## [v0.90.0] - 2026-12-09
 
 ### Added

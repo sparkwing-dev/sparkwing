@@ -61,6 +61,8 @@ The old `pkg/localws` server, trigger-consumer election and `RunHosted` entrypoi
 are removed with their state, admission, logging and child-dispatch backends.
 They cannot serve as a fallback for missing native controller or host bindings.
 
+Controller request logs identify the client class. Local socket requests also include the connecting process ID when the OS supplies one. The PID belongs to the process that opened the connection.
+
 ## Execution commands
 
 ```bash
@@ -198,6 +200,11 @@ sparkwing dashboard open
 sparkwing dashboard status
 sparkwing doctor -o json
 ```
+
+The controller checks `wingd/d.log` each minute. When it exceeds 1 MiB, the
+controller copies up to the last 2 MiB to `d.log.1` and truncates the active
+file. Inherited descriptors continue writing to the active file. A write
+between the copy and truncation can be lost.
 
 Daemon status, stop and restart use the shared local lifecycle. JSON reports
 `state`, `version`, `pid`, `installed` and the four activity counts. `state` is

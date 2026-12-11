@@ -23,6 +23,15 @@ func groupWaitExpired(row runstate.NodeRow, now time.Time) bool {
 	return false
 }
 
+func hasGroupWaitTimeout(row runstate.NodeRow) bool {
+	for _, group := range row.Execution.Concurrency {
+		if group.QueueTimeoutMS != nil && *group.QueueTimeoutMS > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func recordGroupWaitTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, observed groupWaitObservation) error {
 	row, err := readNodeTx(ctx, tx, team, runspec.NodeRef{RunID: unit.RunID, NodeID: unit.NodeID})
 	if err != nil {
@@ -32,11 +41,7 @@ func recordGroupWaitTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef
 	if !observed.at.IsZero() && (row.Generation != observed.generation || groupWaitQueue(row) != observed.queue) {
 		return nil
 	}
-	timed := false
-	for _, group := range row.Execution.Concurrency {
-		timed = timed || group.QueueTimeoutMS != nil && *group.QueueTimeoutMS > 0
-	}
-	if !timed {
+	if !hasGroupWaitTimeout(row) {
 		return nil
 	}
 	now := tx.now(ctx)

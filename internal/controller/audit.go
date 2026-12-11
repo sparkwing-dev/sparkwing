@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
+	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/otelutil"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 )
@@ -158,7 +159,8 @@ func readOnlyMethod(method string) bool {
 func logRequest(ctx context.Context, logger *slog.Logger, r *http.Request, rec *auditRecord,
 	status int, elapsed time.Duration, clientIP string,
 ) {
-	if rec.emptyPoll {
+	peer, local := localhostwire.LocalSocketPeer(ctx)
+	if rec.emptyPoll && !local {
 		return
 	}
 	denied := status == http.StatusUnauthorized || status == http.StatusForbidden
@@ -166,8 +168,11 @@ func logRequest(ctx context.Context, logger *slog.Logger, r *http.Request, rec *
 	if rec.path != "" {
 		pathAttrs = []any{"path", rec.path}
 	}
-	if readOnlyMethod(r.Method) && !denied && !rec.write && !auditedRead(rec.route) {
-		attrs := []any{"request_id", rec.id, "method", r.Method, "route", rec.route, "status", status, "dur_ms", elapsed.Milliseconds()}
+	if local && peer.PID > 0 {
+		pathAttrs = append(pathAttrs, "client_pid", peer.PID)
+	}
+	if rec.emptyPoll || readOnlyMethod(r.Method) && !denied && !rec.write && !auditedRead(rec.route) {
+		attrs := []any{"request_id", rec.id, "method", r.Method, "route", rec.route, "status", status, "dur_ms", elapsed.Milliseconds(), "client_class", clientClass(r.UserAgent())}
 		logger.InfoContext(ctx, "http", append(attrs, pathAttrs...)...)
 		return
 	}

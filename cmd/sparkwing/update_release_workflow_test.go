@@ -56,9 +56,9 @@ func TestReleaseWorkflowUsesTheRunnerImageContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	instructions := dockerfileInstructions(runnerDockerfile)
-	const goVersion = "1.27.4"
-	const buildImage = "golang:" + goVersion + "-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280"
-	const goImage = "golang:" + goVersion + "-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34"
+	const goVersion = "1.27.5"
+	const buildImage = "golang:" + goVersion + "-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d"
+	const goImage = "golang:" + goVersion + "-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f"
 	const runtimeImage = "debian:bookworm-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251"
 	for _, required := range []string{
 		"FROM --platform=$BUILDPLATFORM " + buildImage + " AS build",

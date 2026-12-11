@@ -400,13 +400,17 @@ func concurrencyFitsTx(ctx context.Context, tx *storeTx, team Team, req acquireS
 			return true, nil
 		}
 	}
+	fits := fitsBudget(acct.used, req.Cost, acct.effectiveCapacity(req.Capacity))
+	if !cleanup && !fits {
+		return false, nil
+	}
 	if req.Policy == onLimitQueue {
 		blocked, err := txEarlierRunnableQueueWaiter(ctx, tx, team, req.Key, req.RunID, req.NodeID, nowNS, acct, cleanup)
 		if err != nil || blocked {
 			return false, err
 		}
 	}
-	return fitsBudget(acct.used, req.Cost, acct.effectiveCapacity(req.Capacity)), nil
+	return fits, nil
 }
 
 func txActiveHolders(ctx context.Context, tx *storeTx, team Team, key string, nowNS int64) ([]ConcurrencyHolder, error) {
@@ -482,34 +486,76 @@ func txConcurrencyAccounting(ctx context.Context, tx *storeTx, team Team, key st
 }
 
 func txEarlierRunnableQueueWaiter(ctx context.Context, tx *storeTx, team Team, key, runID, nodeID string, nowNS int64, acct concurrencyAccounting, cleanup bool) (bool, error) {
-	currentArrivedNS, currentQueued, err := txQueueWaiterArrivedAt(ctx, tx, team, key, runID, nodeID)
-	if err != nil {
-		return false, err
+	keyID := claimCapacityKey{team, key}
+	if !cleanup && tx.claimCapacity != nil && tx.claimCapacity.queues != nil {
+		if order, ok := tx.claimCapacity.queues[keyID]; ok {
+			return order.blocks(runID, nodeID), nil
+		}
+		order, err := readQueueOrder(ctx, tx, team, key, nowNS, acct, false, "", "")
+		if err == nil {
+			tx.claimCapacity.queues[keyID] = order
+		}
+		return order.blocks(runID, nodeID), err
 	}
+	order, err := readQueueOrder(ctx, tx, team, key, nowNS, acct, cleanup, runID, nodeID)
+	return order.blocks(runID, nodeID), err
+}
 
+type queueOrder struct {
+	arrivals map[[2]string]int64
+	first    *ConcurrencyWaiter
+}
+
+func (q queueOrder) blocks(runID, nodeID string) bool {
+	if q.first == nil {
+		return false
+	}
+	arrived, queued := q.arrivals[[2]string{runID, nodeID}]
+	return !queued || q.first.ArrivedAt.UnixNano() < arrived
+}
+
+func readQueueOrder(ctx context.Context, tx *storeTx, team Team, key string, nowNS int64, acct concurrencyAccounting, cleanup bool, runID, nodeID string) (queueOrder, error) {
+	var order queueOrder
+	if runID != "" {
+		arrived, queued, err := txQueueWaiterArrivedAt(ctx, tx, team, key, runID, nodeID)
+		if err != nil {
+			return order, err
+		}
+		if queued {
+			order.arrivals = map[[2]string]int64{{runID, nodeID}: arrived}
+		}
+	}
 	rows, err := tx.queryContext(
 		ctx,
 		`SELECT `+waiterColumns+`
 		   FROM concurrency_waiters
-		  WHERE team = ? AND key = ? AND policy = ? AND (run_id != ? OR node_id != ?) AND lease_expires_at > ?
+		  WHERE team = ? AND key = ? AND policy = ? AND lease_expires_at > ?
 		  ORDER BY arrived_at ASC`,
-		string(team), key, onLimitQueue, runID, nodeID, nowNS,
+		string(team), key, onLimitQueue, nowNS,
 	)
 	if err != nil {
-		return false, err
+		return queueOrder{}, err
 	}
 	var waiters []ConcurrencyWaiter
 	for rows.Next() {
 		w, serr := scanWaiter(rows)
 		if serr != nil {
 			_ = rows.Close()
-			return false, serr
+			return queueOrder{}, serr
 		}
-		waiters = append(waiters, w)
+		if runID == "" {
+			if order.arrivals == nil {
+				order.arrivals = make(map[[2]string]int64)
+			}
+			order.arrivals[[2]string{w.RunID, w.NodeID}] = w.ArrivedAt.UnixNano()
+		}
+		if w.RunID != runID || w.NodeID != nodeID {
+			waiters = append(waiters, w)
+		}
 	}
 	_ = rows.Close()
 	if err := rows.Err(); err != nil {
-		return false, err
+		return queueOrder{}, err
 	}
 
 	used := acct.used
@@ -521,31 +567,29 @@ func txEarlierRunnableQueueWaiter(ctx context.Context, tx *storeTx, team Team, k
 	for _, w := range waiters {
 		current, err := currentWaiter(ctx, tx, team, w)
 		if err != nil {
-			return false, err
+			return queueOrder{}, err
 		}
 		if !current {
 			continue
 		}
 		deadline, err := capacityQueueDeadlineTx(ctx, tx, team, w)
 		if err != nil {
-			return false, err
+			return queueOrder{}, err
 		}
 		if !deadline.IsZero() && !deadline.After(tx.now(ctx)) {
 			continue
 		}
-		if currentQueued && w.ArrivedAt.UnixNano() >= currentArrivedNS {
+
+		if arrival, queued := order.arrivals[[2]string{runID, nodeID}]; queued && w.ArrivedAt.UnixNano() >= arrival {
 			continue
 		}
-
 		cost, capacity := waiterBudget(w, acct.entryCap, holderMin)
-		if fitsBudget(used, cost, capacity) {
-			return true, nil
-		}
-		if blockedByYoungerHolders(acct.holders, w.ArrivedAt.UnixNano(), cost, capacity) {
-			return true, nil
+		if fitsBudget(used, cost, capacity) || blockedByYoungerHolders(acct.holders, w.ArrivedAt.UnixNano(), cost, capacity) {
+			order.first = &w
+			break
 		}
 	}
-	return false, nil
+	return order, nil
 }
 
 // safety: promotion orders waiters by arrived_at, and a wall clock that

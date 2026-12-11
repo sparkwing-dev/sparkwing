@@ -5,6 +5,8 @@ package procgroup
 import (
 	"errors"
 	"os"
+	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -108,5 +110,37 @@ func TestShortKernelListingFallsBack(t *testing.T) {
 
 	if _, ok := nativeProcessTable(true); ok {
 		t.Fatal("a truncated kernel listing was accepted as the process table")
+	}
+}
+
+func TestNativeSessionListingDropsAProcessThatExitedAfterTheSnapshot(t *testing.T) {
+	child := exec.CommandContext(t.Context(), "/bin/sleep", "60")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	listing, err := darwinProcessListing()
+	pid := child.Process.Pid
+	if killErr := child.Process.Kill(); killErr != nil {
+		t.Error(killErr)
+	}
+	_ = child.Wait()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	original := darwinProcessListing
+	t.Cleanup(func() { darwinProcessListing = original })
+	darwinProcessListing = func() ([]byte, error) { return listing, nil }
+	isChild := func(process Info) bool { return process.PID == pid }
+	snapshot, ok := nativeProcessTable(false)
+	if !ok || !slices.ContainsFunc(snapshot, isChild) {
+		t.Fatal("captured process table did not contain the child")
+	}
+	processes, ok := nativeProcessTable(true)
+	if !ok {
+		t.Fatal("kernel snapshot did not decode")
+	}
+	if i := slices.IndexFunc(processes, isChild); i != -1 {
+		t.Fatalf("session listing retained a process that exited after the snapshot: %+v", processes[i])
 	}
 }
