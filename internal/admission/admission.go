@@ -126,7 +126,25 @@ const (
 	EventOrphaned EventKind = "orphaned"
 )
 
+// HostResources describes CPU and memory in the units used by the ledger.
+type HostResources struct {
+	MilliCores  int64  `json:"milli_cores"`
+	MemoryBytes uint64 `json:"memory_bytes"`
+}
+
+// GrantCapacity captures the available resources on either side of one grant.
+type GrantCapacity struct {
+	BudgetMilliCores   int64         `json:"budget_milli_cores"`
+	HeadroomMilliCores int64         `json:"headroom_milli_cores"`
+	ChargeMilliCores   int64         `json:"charge_milli_cores"`
+	Before             HostResources `json:"before"`
+	After              HostResources `json:"after"`
+	Exception          string        `json:"exception,omitempty"`
+}
+
 type Event struct {
+	Capacity *GrantCapacity `json:"capacity,omitempty"`
+
 	Seq uint64 `json:"seq"`
 
 	Kind EventKind `json:"kind"`

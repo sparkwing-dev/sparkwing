@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -39,19 +40,14 @@ func (d *Daemon) readQueueStateWithEstimator(estimate func(*wingwire.QueueState,
 func (d *Daemon) buildQueueStateLocked() (wingwire.QueueState, admission.Snapshot) {
 	snap := d.ledger.Snapshot()
 	var qs wingwire.QueueState
+	qs.AdmissionRevision = d.admissionRevision
 	qs.DaemonVersion = d.cfg.Version
 	qs.AdmissionMode = string(d.cfg.admissionPolicy().Mode)
 	if !d.startedAt.IsZero() {
 		qs.DaemonUptimeMS = d.now().Sub(d.startedAt).Milliseconds()
 	}
 
-	var usedMilli int64
-	var usedMem uint64
 	semHeld := map[string]int{}
-	for _, ls := range snap.Leases {
-		usedMilli += ls.MilliCores
-		usedMem += ls.MemoryBytes
-	}
 	for _, ss := range snap.Semaphores {
 		held := 0
 		for _, h := range ss.Holds {
@@ -62,18 +58,10 @@ func (d *Daemon) buildQueueStateLocked() (wingwire.QueueState, admission.Snapsho
 		semHeld[ss.Key] = held
 	}
 
-	grantCores := float64(min64(snap.TotalMilliCores, snap.HeadroomMilliCores)-usedMilli) / 1000.0
-	if grantCores < 0 {
-		grantCores = 0
-	}
-	grantMem := float64(int64(minU64(snap.TotalMemoryBytes, snap.HeadroomMemoryBytes)) - int64(usedMem))
-	if grantMem < 0 {
-		grantMem = 0
-	}
-	capCores := float64(snap.TotalMilliCores) / 1000.0
-	heldCores := float64(usedMilli) / 1000.0
+	capCores := float64(snap.TotalMilliCores) / 1000
+	heldCores := float64(snap.Held.MilliCores) / 1000
 	capMem := float64(snap.TotalMemoryBytes)
-	heldMem := float64(usedMem)
+	heldMem := float64(snap.Held.MemoryBytes)
 	qs.Resources = append(qs.Resources,
 		wingwire.ResourceState{
 			Key:            "cores",
@@ -81,8 +69,9 @@ func (d *Daemon) buildQueueStateLocked() (wingwire.QueueState, admission.Snapsho
 			Held:           heldCores,
 			Reserved:       d.reservedCores,
 			External:       d.externalCores,
+			Unresolved:     d.unresolvedCores,
 			ExternalSource: coresExternalSource(d.cpuMeasured, d.externalAttributed),
-			Available:      grantCores,
+			Available:      float64(snap.Available.MilliCores) / 1000,
 		},
 		wingwire.ResourceState{
 			Key:            "memory",
@@ -91,7 +80,7 @@ func (d *Daemon) buildQueueStateLocked() (wingwire.QueueState, admission.Snapsho
 			Reserved:       float64(d.reservedMem),
 			External:       float64(d.externalMem),
 			ExternalSource: externalSource(d.memMeasured),
-			Available:      grantMem,
+			Available:      float64(snap.Available.MemoryBytes),
 		},
 	)
 	if d.headroomInit {
@@ -145,7 +134,7 @@ func (d *Daemon) buildQueueStateLocked() (wingwire.QueueState, admission.Snapsho
 			h.ExpectedDurationMS = c.expectedDurationMS
 			h.DriftWarning = c.driftWarning
 			h.Origin = c.origin
-			if c.stalled {
+			if _, unique := usages[c]; unique && len(snap.Waiters) > 0 && d.reportsStall(c, now) {
 				h.Stalled = true
 				h.Recovery = stallRecoveryCommand(rowID.runID)
 			}
@@ -183,35 +172,11 @@ func (d *Daemon) buildQueueStateLocked() (wingwire.QueueState, admission.Snapsho
 	qs.IgnoreExternal = d.cfg.Budget.IgnoreExternal
 	qs.CapacityChange = d.capacityChange
 
-	remaining := map[string]float64{}
-	for _, r := range qs.Resources {
-		if r.Key == "cores" || r.Key == "memory" {
-			remaining[r.Key] = r.Available
-		} else {
-			remaining[r.Key] = r.Capacity - r.Held
-		}
-	}
-	available := map[string]wingwire.ResourceState{}
-	for _, r := range qs.Resources {
-		if qs.IgnoreExternal {
-			r.External = 0
-		}
-		available[r.Key] = r
-	}
-	if usedMilli == 0 {
-		remaining["cores"] = capCores
-		cores := available["cores"]
-		cores.Available = capCores
-		available["cores"] = cores
-	}
+	remaining := semaphoreRemaining(snap)
 	for i, w := range snap.Waiters {
 		c := d.byRun[w.RequestID]
 		rowID := queueRowIdentity(w.RequestID, c)
 		rationale := d.costRationale(c)
-		blocking := w
-		if w.SoftCores && admission.SoftCoresFit(w.MilliCores, usedMilli, snap.TotalMilliCores, snap.HeadroomMilliCores) {
-			blocking.MilliCores = 0
-		}
 		waiter := wingwire.Waiter{
 			RunID:           rowID.runID,
 			ParticipantID:   rowID.participantID,
@@ -227,8 +192,8 @@ func (d *Daemon) buildQueueStateLocked() (wingwire.QueueState, admission.Snapsho
 			},
 			Burst:          w.BurstCores,
 			Semaphores:     claimKeys(w.Claims),
-			WaitingOn:      waitingOn(blocking, remaining),
-			BlockingReason: hostBlockingReason(float64(blocking.MilliCores)/1000.0, float64(w.MemoryBytes), available, rationale),
+			WaitingOn:      waitingOn(w, remaining),
+			BlockingReason: d.waiterHostReason(w, snap.Available, rationale),
 			CostRationale:  rationale,
 		}
 		waiter.BlockingReason = queueBlockingReason(waiter.BlockingReason, waiter.WaitingOn, i+1)
@@ -439,20 +404,6 @@ func durationMS(expectedMS int64) float64 {
 	return float64(expectedMS)
 }
 
-func min64(a, b int64) int64 {
-	if a < b {
-		return a
-	}
-	return b
-}
-
-func minU64(a, b uint64) uint64 {
-	if a < b {
-		return a
-	}
-	return b
-}
-
 func coresExternalSource(measured, attributed bool) string {
 	if measured && !attributed {
 		return wingwire.ExternalUnattributed
@@ -467,16 +418,16 @@ func externalSource(measured bool) string {
 	return wingwire.ExternalUnmeasured
 }
 
-func waitingOn(w admission.WaiterState, remaining map[string]float64) []string {
+func waitingOn(w admission.WaiterState, remaining map[string]int) []string {
 	var keys []string
-	if cores := float64(w.MilliCores) / 1000.0; cores > 0 && remaining["cores"] < cores {
+	if w.CPUBlocked {
 		keys = append(keys, "cores")
 	}
-	if mem := float64(w.MemoryBytes); mem > 0 && remaining["memory"] < mem {
+	if w.MemoryBlocked {
 		keys = append(keys, "memory")
 	}
 	for _, c := range w.Claims {
-		if room, ok := remaining[c.Key]; ok && room < float64(c.Cost) {
+		if room, ok := remaining[c.Key]; ok && room < c.Cost {
 			keys = append(keys, c.Key)
 		}
 	}
@@ -500,60 +451,31 @@ func effectiveCapacity(ss admission.SemaphoreState) int {
 }
 
 func (d *Daemon) hostBlockingReasonLocked(c *conn, snap admission.Snapshot) string {
-	res := c.resources
-	if res.Cores <= 0 && res.MemoryBytes <= 0 {
-		return ""
+	for _, w := range snap.Waiters {
+		if w.RequestID == c.runID {
+			return d.waiterHostReason(w, snap.Available, d.costRationale(c))
+		}
 	}
-	var usedMilli int64
-	var usedMem uint64
-	for _, ls := range snap.Leases {
-		usedMilli += ls.MilliCores
-		usedMem += ls.MemoryBytes
-	}
-	grantCores := float64(min64(snap.TotalMilliCores, snap.HeadroomMilliCores)-usedMilli) / 1000.0
-	if grantCores < 0 {
-		grantCores = 0
-	}
-	if usedMilli == 0 {
-		grantCores = float64(snap.TotalMilliCores) / 1000.0
-	}
-	grantMem := float64(int64(minU64(snap.TotalMemoryBytes, snap.HeadroomMemoryBytes)) - int64(usedMem))
-	if grantMem < 0 {
-		grantMem = 0
-	}
-	extCores, extMem := d.externalCores, float64(d.externalMem)
-	if d.cfg.Budget.IgnoreExternal {
-		extCores, extMem = 0, 0
-	}
-	avail := map[string]wingwire.ResourceState{
-		"cores":  {Key: "cores", Available: grantCores, External: extCores, ExternalSource: coresExternalSource(d.cpuMeasured, d.externalAttributed)},
-		"memory": {Key: "memory", Available: grantMem, External: extMem, ExternalSource: externalSource(d.memMeasured)},
-	}
-	if softCoreCostSource(wingwire.CostSource(c.costSource)) &&
-		admission.SoftCoresFit(int64(math.Round(res.Cores*1000)), usedMilli, snap.TotalMilliCores, snap.HeadroomMilliCores) {
-		res.Cores = 0
-	}
-	return hostBlockingReason(res.Cores, float64(res.MemoryBytes), avail, d.costRationale(c))
+	return ""
 }
 
-func hostBlockingReason(needCores, needMem float64, available map[string]wingwire.ResourceState, rationale string) string {
-	if needCores > 0 {
-		if r, ok := available["cores"]; ok && r.Available < needCores {
-			ext := ""
-			if r.External > 0 && r.ExternalSource != wingwire.ExternalUnmeasured {
-				ext = fmt.Sprintf(" (external load %s)", trimCores(r.External))
-			}
-			return fmt.Sprintf("needs %s cores%s; %s available%s", trimCores(needCores), costParen(rationale), trimCores(r.Available), ext)
+func (d *Daemon) waiterHostReason(w admission.WaiterState, room admission.HostResources, rationale string) string {
+	if w.CPUBlocked {
+		external := ""
+		if !d.cfg.Budget.IgnoreExternal && d.cpuMeasured && d.externalCores > 0 {
+			external = fmt.Sprintf(" (external load %s)", trimCores(d.externalCores))
 		}
+		if !d.cfg.Budget.IgnoreExternal && d.unresolvedCores > 0 {
+			external = fmt.Sprintf(" (%s cores unresolved pending the next CPU sample)", trimCores(d.unresolvedCores))
+		}
+		return "needs " + trimCores(float64(w.MilliCores)/1000) + " cores" + costParen(rationale) + "; " + trimCores(float64(room.MilliCores)/1000) + " available" + external
 	}
-	if needMem > 0 {
-		if r, ok := available["memory"]; ok && r.Available < needMem {
-			ext := ""
-			if r.External > 0 && r.ExternalSource != wingwire.ExternalUnmeasured {
-				ext = fmt.Sprintf(" (external load %s)", humanBytesShort(r.External))
-			}
-			return fmt.Sprintf("needs %s%s; %s available%s", humanBytesShort(needMem), costParen(rationale), humanBytesShort(r.Available), ext)
+	if w.MemoryBlocked {
+		external := ""
+		if !d.cfg.Budget.IgnoreExternal && d.memMeasured && d.externalMem > 0 {
+			external = fmt.Sprintf(" (external load %s)", humanBytesShort(float64(d.externalMem)))
 		}
+		return fmt.Sprintf("needs %s%s; %s available%s", humanBytesShort(float64(w.MemoryBytes)), costParen(rationale), humanBytesShort(float64(room.MemoryBytes)), external)
 	}
 	return ""
 }
@@ -572,7 +494,15 @@ func (d *Daemon) costRationale(c *conn) string {
 	return wingwire.CostRationale(wingwire.CostSource(c.costSource), c.sampleCount)
 }
 
-func trimCores(v float64) string { return fmt.Sprintf("%.1f", v) }
+func trimCores(v float64) string {
+	var buffer [32]byte
+	digits := strconv.AppendFloat(buffer[:0], v, 'f', 3, 64)
+	n := len(digits)
+	for n > 1 && digits[n-1] == '0' && digits[n-2] != '.' {
+		n--
+	}
+	return string(digits[:n])
+}
 
 func humanBytesShort(v float64) string {
 	const unit = 1024.0

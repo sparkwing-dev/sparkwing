@@ -48,14 +48,8 @@ func (w *admissionWarning) observe(version string, err error) bool {
 
 func (c nativeCapacityController) Claim(ctx context.Context, request controllerwire.ClaimRequest) (controllerwire.ClaimResponse, error) {
 	if slices.Contains(request.Kinds, capability.UnitNode) {
-		state, err := wingdclient.Query(ctx, wingdclient.Options{Home: c.home, Version: c.version})
-		definite := c.unavailable.observe(c.version, err)
-		switch {
-		case definite:
-			request = withoutJobCapacity(request)
-		case err != nil:
-			// safety: an unexplained read failure leaves the claim to admission at the host, which stays authoritative.
-		case !wingdclient.HasJobCapacity(state):
+		_, err := wingdclient.Query(ctx, wingdclient.Options{Home: c.home, Version: c.version})
+		if c.unavailable.observe(c.version, err) {
 			request = withoutJobCapacity(request)
 		}
 	}

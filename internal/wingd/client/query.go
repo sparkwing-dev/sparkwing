@@ -65,16 +65,6 @@ func queryOptions(opts Options) Options {
 	return opts
 }
 
-// HasJobCapacity reports whether the ledger can admit another native job.
-func HasJobCapacity(state wingwire.QueueState) bool {
-	for _, resource := range state.Resources {
-		if (resource.Key == "cores" || resource.Key == "memory") && resource.Capacity > 0 && resource.Available <= 0 {
-			return false
-		}
-	}
-	return true
-}
-
 // JobFits is an advisory estimate of whether the ledger could grant a native job
 // charging cores right now, judged from the daemon's queue state. It reports
 // false only when the charge certainly cannot fit, and true whenever it cannot

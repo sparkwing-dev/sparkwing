@@ -5,30 +5,53 @@ package wingd
 import (
 	"unsafe"
 
+	"github.com/shirou/gopsutil/v4/cpu"
 	"golang.org/x/sys/windows"
 )
 
 var getSystemTimes = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetSystemTimes")
 
 type cpuTracker struct {
-	prev cpuTotals
-	seen bool
+	prev  cpuTotals
+	seen  bool
+	cores uint32
 }
 
-func (c *cpuTracker) busyCores(totalCores float64) (float64, bool) {
-	cur, ok := windowsCPUTotals()
+func (c *cpuTracker) sampleCPU(stat *HostStat) {
+	const allGroups = 0xffff
+	cores := windows.GetActiveProcessorCount(allGroups)
+	cur, ok := windowsCPUTotals(cores)
 	if !ok {
-		return 0, false
+		c.seen = false
+		return
 	}
-	previous, seen := c.prev, c.seen
-	c.prev, c.seen = cur, true
+	stat.hostCPUs = float64(cores)
+	stat.HasExternalBreakdown = true
+	previous, seen := c.prev, c.seen && c.cores == cores
+	c.prev, c.seen, c.cores = cur, true, cores
 	if !seen {
-		return 0, false
+		return
 	}
-	return busyCoresFromTotals(previous, cur, totalCores)
+	stat.BusyCores, stat.CPUMeasured = busyCoresFromTotals(previous, cur, stat.hostCPUs)
 }
 
-func windowsCPUTotals() (cpuTotals, bool) {
+func windowsCPUTotals(cores uint32) (cpuTotals, bool) {
+	if cores == 0 {
+		return cpuTotals{}, false
+	}
+	// safety: GetSystemTimes covers only the calling processor group on larger hosts.
+	if cores > 64 {
+		times, err := cpu.Times(true)
+		if err != nil || len(times) != int(cores) {
+			return cpuTotals{}, false
+		}
+		var total cpuTotals
+		for _, t := range times {
+			total.busy += t.User + t.System
+			total.total += t.User + t.System + t.Idle
+		}
+		return total, true
+	}
 	var idle, kernel, user windows.Filetime
 	result, _, _ := getSystemTimes.Call(
 		uintptr(unsafe.Pointer(&idle)),

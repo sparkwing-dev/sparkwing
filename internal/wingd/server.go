@@ -24,12 +24,18 @@ import (
 const maxCancelledRunTombstones = 4096
 
 type Daemon struct {
-	admissionRevision uint64
-	cfg               Config
-	layout            layout
-	sampler           HostSampler
-	procSampler       ProcSampler
-	ownedSampler      OwnedCPUSampler
+	admissionRevision   uint64
+	cfg                 Config
+	layout              layout
+	sampler             HostSampler
+	procSampler         ProcSampler
+	ownedSampler        OwnedCPUSampler
+	sampleMu            sync.Mutex
+	lastPoll            time.Time
+	membership          *cpuMembership
+	familyObservedSince time.Time
+	familyHolder        *conn
+	familyCustody       *familyCustody
 
 	lockFile *processLock
 	ln       net.Listener
@@ -45,9 +51,11 @@ type Daemon struct {
 	shutdownOne sync.Once
 	connections sync.WaitGroup
 
-	events      eventWindow
-	journal     *journal.Writer
-	incarnation uint64
+	events           eventWindow
+	journal          *journal.Writer
+	admissionJournal []journal.Record
+	commandExits     map[commandKey]commandExit
+	incarnation      uint64
 
 	queueStateReads singleflight.Group
 
@@ -102,10 +110,13 @@ type Daemon struct {
 	smoothedExternal     float64
 	headroomInit         bool
 	appliedCores         float64
+	appliedMachineCores  float64
+	appliedAffinity      string
 	appliedMem           uint64
 
 	reservedCores      float64
 	externalCores      float64
+	unresolvedCores    float64
 	externalAttributed bool
 	reservedMem        uint64
 	externalMem        uint64
@@ -153,7 +164,7 @@ func New(cfg Config) (*Daemon, error) {
 	sampler := cfg.Sampler
 	if sampler == nil {
 		sampler = &platformSampler{}
-		if cfg.OwnedCPUSampler != nil {
+		if cfg.OwnedCPUSampler != nil || cfg.ProcSampler != nil {
 			sampler = hostSamplerOnly{HostSampler: sampler}
 		}
 	}
@@ -163,28 +174,33 @@ func New(cfg Config) (*Daemon, error) {
 	}
 	ownedSampler := cfg.OwnedCPUSampler
 	if ownedSampler == nil {
-		ownedSampler = newOwnedCPUSampler()
+		if cfg.ProcSampler != nil {
+			ownedSampler = processTreeSampler{cfg.ProcSampler}
+		} else {
+			ownedSampler = newOwnedCPUSampler()
+		}
 	}
 	return &Daemon{
-		cfg:              cfg,
-		admissionContext: context.Background(),
-		admissionTickets: map[string]*admissionTicket{},
-		admissionKeys:    map[string]string{},
-		admissionChanged: make(chan struct{}),
-		layout:           lay,
-		sampler:          sampler,
-		procSampler:      procSampler,
-		ownedSampler:     ownedSampler,
-		container:        containerSensorFor(cfg),
-		ready:            make(chan struct{}),
-		quit:             make(chan struct{}),
-		conns:            map[*conn]struct{}{},
-		byRun:            map[string]*conn{},
-		measuredPIDs:     map[int]struct{}{},
-		leaseRun:         map[admission.LeaseID]string{},
-		leaseCharge:      map[admission.LeaseID]wingwire.HostResources{},
-		leaseMembers:     map[admission.LeaseID][]string{},
-		cancelledRuns:    map[string]struct{}{},
+		cfg:                 cfg,
+		familyObservedSince: cfg.now(),
+		admissionContext:    context.Background(),
+		admissionTickets:    map[string]*admissionTicket{},
+		admissionKeys:       map[string]string{},
+		admissionChanged:    make(chan struct{}),
+		layout:              lay,
+		sampler:             sampler,
+		procSampler:         procSampler,
+		ownedSampler:        ownedSampler,
+		container:           containerSensorFor(cfg),
+		ready:               make(chan struct{}),
+		quit:                make(chan struct{}),
+		conns:               map[*conn]struct{}{},
+		byRun:               map[string]*conn{},
+		measuredPIDs:        map[int]struct{}{},
+		leaseRun:            map[admission.LeaseID]string{},
+		leaseCharge:         map[admission.LeaseID]wingwire.HostResources{},
+		leaseMembers:        map[admission.LeaseID][]string{},
+		cancelledRuns:       map[string]struct{}{},
 	}, nil
 }
 

@@ -3,7 +3,11 @@
 package wingd
 
 import (
+	"errors"
+	"fmt"
 	"runtime"
+	"slices"
+	"strconv"
 	"time"
 	"unsafe"
 
@@ -64,15 +68,15 @@ func sampleHost() (HostStat, error) {
 }
 
 func (p *procSampler) sample(pid int) (ProcUsage, bool) {
-	usages := p.sampleMany([]int{pid}, nil)
+	usages := p.sampleMany([]int{pid}, nil, nil)
 	usage, ok := usages[pid]
 	return usage, ok
 }
 
-func (p *procSampler) sampleMany(pids []int, _ map[int][]int) map[int]ProcUsage {
+func (p *procSampler) sampleMany(pids []int, _ map[int][]int, observation *processCPUObservation) map[int]ProcUsage {
 	procs, ok := windowsProcesses()
 	if !ok {
-		p.unmeasuredMetrics(pids)
+		p.unmeasuredMetrics(pids, observation)
 		return nil
 	}
 	now := time.Now()
@@ -97,7 +101,7 @@ func (p *procSampler) sampleMany(pids []int, _ map[int][]int) map[int]ProcUsage 
 	for pid, tree := range trees {
 		p.pruneTreeLocked(pid, trackedPIDs(tree))
 		if !windowsTreeMeasured(tree, procs) {
-			p.recordMetricsLocked(pid, procs[pid].startTicks, 0, false, 0, false, now)
+			p.recordMetricsLocked(pid, procs[pid].startTicks, 0, false, 0, false, now, observation)
 			for _, treePID := range tree {
 				delete(p.last, treePID)
 			}
@@ -128,7 +132,7 @@ func (p *procSampler) sampleMany(pids []int, _ map[int][]int) map[int]ProcUsage 
 			usage.Fraction += fraction
 			sampled = true
 		}
-		p.recordMetricsLocked(pid, procs[pid].startTicks, usage.Fraction, sampled, memory, memoryMeasured, now)
+		p.recordMetricsLocked(pid, procs[pid].startTicks, usage.Fraction, sampled, memory, memoryMeasured, now, observation)
 		if sampled {
 			usages[pid] = usage
 		}
@@ -140,28 +144,32 @@ func (p *procSampler) sampleMany(pids []int, _ map[int][]int) map[int]ProcUsage 
 }
 
 func (s *ownedProcSampler) sampleOwned(roots []OwnedRoot, arbitratedCores float64) (map[int]float64, bool) {
+	owned, _, ok := s.sampleWithDeferred(roots, arbitratedCores)
+	return owned, ok
+}
+
+func (s *ownedProcSampler) sampleWithDeferred(roots []OwnedRoot, arbitratedCores float64) (map[int]float64, float64, bool) {
+	if len(roots) == 0 {
+		s.forgetSamples(time.Now())
+		return nil, 0, true
+	}
 	scanStart := time.Now()
 	procs, ok := windowsProcesses()
 	if !ok {
-		return nil, false
+		return s.unreadableCensus()
 	}
 	children := windowsProcessChildren(procs)
-	readable := make([]OwnedRoot, 0, len(roots))
-	for _, root := range roots {
-		if _, ok := procs[root.PID]; !ok {
-			continue
+	roots = slices.Clone(roots)
+	for i, root := range roots {
+		if _, present := procs[root.PID]; !present || !windowsTreeMeasured(collectSubtree(root.PID, children, root.Members...), procs) {
+			// safety: a missing live tree can still carry a verified exit from this interval.
+			roots[i].retired = true
 		}
-		if !windowsTreeMeasured(collectSubtree(root.PID, children), procs) {
-			continue
-		}
-		readable = append(readable, root)
-	}
-	if len(readable) == 0 {
-		return nil, true
 	}
 	now := time.Now()
 	processes := windowsOwnedProcesses(procs, children, now)
-	return s.creditScan(processes, readable, scanWindow{startedListingAt: scanStart, readAt: now}, arbitratedCores), true
+	owned, shared := s.creditFamilyScan(processes, nil, roots, scanWindow{startedListingAt: scanStart, readAt: now}, arbitratedCores)
+	return owned, shared, true
 }
 
 func windowsProcesses() (map[int]windowsProc, bool) {
@@ -271,4 +279,27 @@ func windowsProcessStart(now time.Time, startTicks uint64) time.Time {
 		HighDateTime: uint32(startTicks >> 32),
 	}
 	return processStartFromCreation(now, time.Unix(0, filetime.Nanoseconds()))
+}
+
+func readCommandCPU(pid int, token string, terminal bool) (receipt commandExit, err error) {
+	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return commandExit{}, err
+	}
+	defer func() {
+		if closeErr := windows.CloseHandle(handle); closeErr != nil {
+			err = errors.Join(err, closeErr)
+		}
+	}()
+	var creation, exit, kernel, user windows.Filetime
+	if err := windows.GetProcessTimes(handle, &creation, &exit, &kernel, &user); err != nil {
+		return commandExit{}, err
+	}
+	if terminal && windowsFiletimeTicks(exit) == 0 || strconv.FormatInt(creation.Nanoseconds(), 10) != token {
+		return commandExit{}, fmt.Errorf("exit CPU unavailable for PID %d", pid)
+	}
+	return commandExit{
+		PID: pid, Birth: time.Unix(0, creation.Nanoseconds()), Finished: time.Unix(0, exit.Nanoseconds()),
+		Seconds: float64(windowsFiletimeTicks(kernel)+windowsFiletimeTicks(user)) / windowsFiletimeTicksPerSecond, StartTicks: windowsFiletimeTicks(creation),
+	}, nil
 }

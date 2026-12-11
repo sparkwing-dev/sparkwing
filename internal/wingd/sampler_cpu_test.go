@@ -59,9 +59,10 @@ func TestBusyCoresFromTotals_RejectsSpansThatMeasureNothing(t *testing.T) {
 	t.Parallel()
 	base := cpuTotals{busy: 100, total: 1000}
 	for name, tc := range map[string]struct{ prev, cur cpuTotals }{
-		"repeated reading": {base, base},
-		"counter reset":    {base, cpuTotals{busy: 10, total: 100}},
-		"busy went back":   {base, cpuTotals{busy: 90, total: 2000}},
+		"repeated reading":       {base, base},
+		"counter reset":          {base, cpuTotals{busy: 10, total: 100}},
+		"idle counter went back": {base, cpuTotals{busy: 130, total: 1010}},
+		"busy went back":         {base, cpuTotals{busy: 90, total: 2000}},
 	} {
 		if _, ok := busyCoresFromTotals(tc.prev, tc.cur, 8); ok {
 			t.Errorf("%s: reported a measurement; an idle machine looks identical and must not be assumed", name)
@@ -102,51 +103,5 @@ func TestProcessCPUFraction_MeasuresAnUnchangedIdentity(t *testing.T) {
 	current := cpuSample{cpuSeconds: 3, at: before.Add(time.Second), startTicks: 1000}
 	if usage, measured := processCPUFraction(previous, current); !measured || usage != 2 {
 		t.Fatalf("process CPU = %v, measured %v; want two cores", usage, measured)
-	}
-}
-
-func TestSumProcessCPUPercent_SumsRowsIntoCores(t *testing.T) {
-	t.Parallel()
-	got, ok := sumProcessCPUPercent(" 99.5\n  0.0\n 45.5\n 55.0\n", 8)
-	if !ok {
-		t.Fatal("four parsable rows are a reading")
-	}
-	if got != 2 {
-		t.Errorf("busy cores = %v, want 2 from 200%% of one core", got)
-	}
-}
-
-func TestSumProcessCPUPercent_RejectsOutputWithNoRow(t *testing.T) {
-	t.Parallel()
-	for name, out := range map[string]string{
-		"empty":      "",
-		"whitespace": "\n  \n\t\n",
-		"unparsable": "ps: command failed\n",
-	} {
-		if _, ok := sumProcessCPUPercent(out, 8); ok {
-			t.Errorf("%s: a process table that could not be listed must not read as an idle machine", name)
-		}
-	}
-}
-
-func TestSumProcessCPUPercent_SkipsUnparsableRowAmongGoodOnes(t *testing.T) {
-	t.Parallel()
-	got, ok := sumProcessCPUPercent("100.0\n<defunct>\n100.0\n", 8)
-	if !ok {
-		t.Fatal("two parsable rows are a reading")
-	}
-	if got != 2 {
-		t.Errorf("busy cores = %v, want 2; the process table races the processes in it", got)
-	}
-}
-
-func TestSumProcessCPUPercent_ClampsToTheMachine(t *testing.T) {
-	t.Parallel()
-	got, ok := sumProcessCPUPercent("400.0\n400.0\n", 2)
-	if !ok {
-		t.Fatal("two parsable rows are a reading")
-	}
-	if got != 2 {
-		t.Errorf("busy cores = %v, want the 2-core capacity", got)
 	}
 }

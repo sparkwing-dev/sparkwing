@@ -21,7 +21,7 @@ func parseProcStatCPU(data string) (cpuTotals, bool) {
 		var totals cpuTotals
 		for index, field := range fields[1:9] {
 			ticks, err := strconv.ParseFloat(field, 64)
-			if err != nil {
+			if err != nil || ticks < 0 || math.IsNaN(ticks) || math.IsInf(ticks, 0) {
 				return cpuTotals{}, false
 			}
 			totals.total += ticks
@@ -39,31 +39,10 @@ func parseProcStatCPU(data string) (cpuTotals, bool) {
 func busyCoresFromTotals(prev, cur cpuTotals, totalCores float64) (float64, bool) {
 	totalDelta := cur.total - prev.total
 	busyDelta := cur.busy - prev.busy
-	if totalDelta <= 0 || busyDelta < 0 || totalCores <= 0 {
+	if totalDelta <= 0 || busyDelta < 0 || busyDelta > totalDelta || totalCores <= 0 {
 		return 0, false
 	}
 	return clampCores(busyDelta/totalDelta*totalCores, totalCores), true
-}
-
-func sumProcessCPUPercent(out string, totalCores float64) (float64, bool) {
-	var percent float64
-	var rows int
-	for _, line := range strings.Split(out, "\n") {
-		field := strings.TrimSpace(line)
-		if field == "" {
-			continue
-		}
-		value, err := strconv.ParseFloat(field, 64)
-		if err != nil || value < 0 {
-			continue
-		}
-		percent += value
-		rows++
-	}
-	if rows == 0 {
-		return 0, false
-	}
-	return clampCores(percent/100.0, totalCores), true
 }
 
 func clampCores(cores, totalCores float64) float64 {

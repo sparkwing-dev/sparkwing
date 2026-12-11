@@ -179,14 +179,41 @@ leaves it out of the plan and the job keeps the one-core charge there.
 
 ## External load
 
-Admission subtracts CPU that other programs use from what it grants. CPU used
-by a job's own processes is never external: on Linux, Windows and macOS the
-daemon follows the process tree of the host process that started the job and
-counts all of that tree's CPU as Sparkwing load. Admission charges the job its
-declared request, so a job charged one core that runs eight processes
-overcommits the machine, as a fixed runner slot would; it does not shrink what
-other jobs are granted. Where the daemon cannot read process CPU, all host
-load counts as external.
+The controller measures busy logical cores over a sampling interval. On macOS,
+kernel host counters include CPU used by processes that exited between reads.
+The controller credits observed job CPU to its lease. A host command
+registered by the SDK can belong to that lease even when its parent runs
+outside the job's process tree. On macOS and Linux the controller reads the
+command's own CPU time and the CPU time of children it has reaped. A child's
+time already observed while it was running counts once. When several leases
+could own a verified family total, it contributes to total job CPU and the
+individual lease's reading is incomplete. For a process already running when
+it registers, the controller can credit CPU measured during its verified
+ownership. If a lease changes while the controller is measuring, CPU it cannot
+assign stays in host busy time and contributes to unresolved pressure. The
+same rule applies to a process that detaches before its job can be identified.
+On Windows the final process counter covers the registered process itself.
+
+The ledger reserves each active lease's declared charge. For a hard request,
+available CPU is the smaller of the budget and applied headroom, less held
+charges, floored at zero. Headroom accounts for the machine reserve and external
+load. CPU with uncertain ownership counts toward external load. An unavailable
+host CPU reading closes ordinary CPU headroom until another valid measurement.
+The configured idle, soft CPU, burst and ignore-external policies still apply.
+
+On Linux, a CPU quota can be shared with sibling cgroups. The controller
+checks each applicable quota and processor set. Where host and cgroup
+counters cannot identify exactly how much of the same work belongs to a job,
+the controller reports the uncertainty and uses the upper bound on external
+load for admission.
+
+In the queue, capacity is the configured ceiling. Reserve and external load
+describe the machine. For example, a two-core budget on a machine with six
+cores of headroom has two cores available before any leases are held. With
+`ignore-external`, the external reading remains visible. Use `available` for
+the room the ledger can grant, reported to millicore precision. Each grant records
+the available CPU immediately before and after that grant, its charge, the
+admission revision and any policy exception.
 
 ## Custom policy
 

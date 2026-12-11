@@ -329,7 +329,7 @@ func TestQueueState_RecoveryCommandUsesOwnerRunID(t *testing.T) {
 	startDaemon(t, wingd.Config{
 		Home:             home,
 		Version:          "v1",
-		Sampler:          newFakeSampler(4, 8<<30),
+		Sampler:          struct{ wingd.HostSampler }{newFakeSampler(4, 8<<30)},
 		HeadroomFraction: -1,
 		ProcSampler:      proc,
 		Now:              proc.now,
@@ -337,7 +337,7 @@ func TestQueueState_RecoveryCommandUsesOwnerRunID(t *testing.T) {
 		StallWindow:      20 * time.Millisecond,
 	})
 
-	owner := mustAcquire(t, ensure(t, home, "v1"), wingwire.AdmissionRequest{RunID: "run-1", SemaphoresOnly: true})
+	owner := mustAcquire(t, ensure(t, home, "v1"), wingwire.AdmissionRequest{RunID: "run-1", PID: os.Getppid(), SemaphoresOnly: true})
 	holderClient := ensure(t, home, "v1")
 	mustAcquire(t, holderClient, wingwire.AdmissionRequest{
 		RunID:           "internal-holder",
@@ -456,7 +456,7 @@ type fakeProcSampler struct {
 func (f *fakeProcSampler) CPUUsage(pid int) (wingd.ProcUsage, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.at = f.at.Add(10 * time.Millisecond)
+	f.at = f.at.Add(5 * time.Millisecond)
 	if f.changed != nil {
 		close(f.changed)
 	}
@@ -682,7 +682,7 @@ func TestQueueState_FlagsStalledHolderWithRecoveryCommand(t *testing.T) {
 	proc := &fakeProcSampler{usage: map[int]wingd.ProcUsage{os.Getpid(): {}}}
 	startDaemon(t, wingd.Config{
 		Home:             home,
-		Sampler:          newFakeSampler(4, 8<<30),
+		Sampler:          struct{ wingd.HostSampler }{newFakeSampler(4, 8<<30)},
 		HeadroomFraction: -1,
 		ProcSampler:      proc,
 		Now:              proc.now,
@@ -717,7 +717,7 @@ func TestQueueState_AdmissionWaitingParentIsNotStalled(t *testing.T) {
 	}}
 	startDaemon(t, wingd.Config{
 		Home:             home,
-		Sampler:          newFakeSampler(1, 8<<30),
+		Sampler:          struct{ wingd.HostSampler }{newFakeSampler(1, 8<<30)},
 		HeadroomFraction: -1,
 		ProcSampler:      proc,
 		Now:              proc.now,
@@ -789,7 +789,7 @@ func TestQueueState_BusyHolderIsNotStalled(t *testing.T) {
 	proc := &fakeProcSampler{usage: map[int]wingd.ProcUsage{os.Getpid(): {Fraction: 0.9}}}
 	startDaemon(t, wingd.Config{
 		Home:             home,
-		Sampler:          newFakeSampler(4, 8<<30),
+		Sampler:          struct{ wingd.HostSampler }{newFakeSampler(4, 8<<30)},
 		HeadroomFraction: -1,
 		ProcSampler:      proc,
 		Now:              proc.now,
@@ -820,7 +820,7 @@ func TestQueueState_IdleDescendantTreeStillStalls(t *testing.T) {
 	proc := &fakeProcSampler{usage: map[int]wingd.ProcUsage{os.Getpid(): {HasDescendant: true}}}
 	startDaemon(t, wingd.Config{
 		Home:             home,
-		Sampler:          newFakeSampler(4, 8<<30),
+		Sampler:          struct{ wingd.HostSampler }{newFakeSampler(4, 8<<30)},
 		HeadroomFraction: -1,
 		ProcSampler:      proc,
 		Now:              proc.now,

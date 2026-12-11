@@ -24,7 +24,14 @@ const (
 	queueEventRefreshInterval   = 10 * time.Second
 )
 
+type trackedCommand struct {
+	Counters *commandCounters `json:"counters,omitempty"`
+	Birth    string           `json:"birth"`
+	Finished bool             `json:"finished,omitempty"`
+}
+
 type admissionTicket struct {
+	Commands         map[int]trackedCommand `json:"commands,omitempty"`
 	TerminalAt       time.Time              `json:"terminal_at,omitempty"`
 	TerminalRevision uint64                 `json:"terminal_revision,omitempty"`
 	MeasurementPID   int                    `json:"measurement_pid,omitempty"`
@@ -42,7 +49,20 @@ type admissionTicket struct {
 	lastQueueEventAt time.Time
 }
 
+type appliedHeadroom struct {
+	At              time.Time `json:"at"`
+	ReservedCores   float64   `json:"reserved_cores"`
+	ExternalCores   float64   `json:"external_cores"`
+	UnresolvedCores float64   `json:"unresolved_cores"`
+	ReservedMemory  uint64    `json:"reserved_memory"`
+	ExternalMemory  uint64    `json:"external_memory"`
+	CPURead         bool      `json:"cpu_measured"`
+	MemoryRead      bool      `json:"memory_measured"`
+	Attributed      bool      `json:"attributed"`
+}
+
 type durableAdmission struct {
+	Headroom      *appliedHeadroom   `json:"applied_sample,omitempty"`
 	Revision      uint64             `json:"revision"`
 	Snapshot      admission.Snapshot `json:"snapshot"`
 	Tickets       []*admissionTicket `json:"tickets"`
@@ -58,10 +78,20 @@ func (d *Daemon) admissionPayloadLocked() ([]byte, error) {
 		tickets = append(tickets, ticket)
 	}
 	sort.Slice(tickets, func(i, j int) bool { return tickets[i].Result.ID < tickets[j].Result.ID })
-	return json.Marshal(durableAdmission{Revision: d.admissionRevision, Snapshot: d.ledger.Snapshot(), Tickets: tickets, Events: d.events.snapshot(d.now()), CancelledRuns: d.cancelledRunOrder})
+	var sample *appliedHeadroom
+	if d.headroomInit {
+		sample = &appliedHeadroom{
+			At: d.headroomAt, ReservedCores: d.reservedCores, ExternalCores: d.externalCores,
+			UnresolvedCores: d.unresolvedCores, ReservedMemory: d.reservedMem, ExternalMemory: d.externalMem,
+			CPURead: d.cpuMeasured, MemoryRead: d.memMeasured, Attributed: d.externalAttributed,
+		}
+	}
+	return json.Marshal(durableAdmission{Headroom: sample, Revision: d.admissionRevision, Snapshot: d.ledger.Snapshot(), Tickets: tickets, Events: d.events.snapshot(d.now()), CancelledRuns: d.cancelledRunOrder})
 }
 
 func (d *Daemon) restoreAdmissionPayloadLocked(data []byte) error {
+	d.closeFamilyCustodyLocked()
+	d.familyObservedSince = d.now()
 	var state durableAdmission
 	if err := json.Unmarshal(data, &state); err != nil {
 		return fmt.Errorf("wingd: decode machine admission: %w", err)
@@ -74,6 +104,17 @@ func (d *Daemon) restoreAdmissionPayloadLocked(data []byte) error {
 	d.admissionRevision = state.Revision
 	d.appliedCores = float64(state.Snapshot.HeadroomMilliCores) / 1000
 	d.appliedMem = state.Snapshot.HeadroomMemoryBytes
+	d.headroomInit = state.Headroom != nil
+	d.appliedMachineCores, d.appliedAffinity = 0, ""
+	var sample appliedHeadroom
+	if d.headroomInit {
+		sample = *state.Headroom
+	}
+	d.headroomAt, d.reservedCores, d.externalCores, d.unresolvedCores = sample.At, sample.ReservedCores, sample.ExternalCores, sample.UnresolvedCores
+	d.reservedMem, d.externalMem = sample.ReservedMemory, sample.ExternalMemory
+	d.cpuMeasured, d.memMeasured, d.externalAttributed = sample.CPURead, sample.MemoryRead, sample.Attributed
+	d.externalInit, d.unattributedInit = false, false
+
 	d.admissionTickets = map[string]*admissionTicket{}
 	d.admissionKeys = map[string]string{}
 	d.conns = map[*conn]struct{}{}
@@ -111,6 +152,7 @@ func (d *Daemon) restoreAdmissionPayloadLocked(data []byte) error {
 			c.role = roleWaiter
 		}
 	}
+	d.resetFamilyCustodyLocked(coverageRevoked)
 	return nil
 }
 
@@ -212,6 +254,7 @@ func (d *Daemon) pruneAdmissionTicketsLocked() {
 }
 
 func (d *Daemon) rollbackAdmissionLocked(err error) error {
+	d.admissionJournal = nil
 	clear(d.admissionRunEvents)
 	d.admissionRunEvents = d.admissionRunEvents[:0]
 	if len(d.admissionCommitted) > 0 {
@@ -229,6 +272,22 @@ func (d *Daemon) commitAdmissionLocked() error {
 	for _, ticket := range d.admissionTickets {
 		ticket.Result.Revision = d.admissionRevision
 	}
+	if err := d.saveAdmissionLocked(); err != nil {
+		return err
+	}
+	for _, record := range d.admissionJournal {
+		d.journal.Enqueue(record)
+	}
+	d.admissionJournal = nil
+	d.publishAdmissionRunEvents()
+	if d.admissionChanged != nil {
+		close(d.admissionChanged)
+	}
+	d.admissionChanged = make(chan struct{})
+	return nil
+}
+
+func (d *Daemon) saveAdmissionLocked() error {
 	data, err := d.admissionPayloadLocked()
 	if err == nil && d.admissionStore != nil {
 		err = d.admissionStore.SaveMachineAdmission(d.admissionContext, data)
@@ -237,10 +296,5 @@ func (d *Daemon) commitAdmissionLocked() error {
 		return d.rollbackAdmissionLocked(fmt.Errorf("wingd: commit machine admission: %w", err))
 	}
 	d.admissionCommitted = data
-	d.publishAdmissionRunEvents()
-	if d.admissionChanged != nil {
-		close(d.admissionChanged)
-	}
-	d.admissionChanged = make(chan struct{})
 	return nil
 }

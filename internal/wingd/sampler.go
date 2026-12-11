@@ -1,20 +1,30 @@
 package wingd
 
 import (
+	"runtime"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 )
 
 type HostStat struct {
-	TotalCores float64
+	hostCPUs           float64
+	cpuAffinity        string
+	scopedCPU          *cpuScopeReading
+	sampleFailed       bool
+	deferredOwnedCores float64
+	cpuWindowUnchanged bool
+	TotalCores         float64
 
 	TotalMemoryBytes uint64
 
 	LoadAverage float64
 
 	BusyCores float64
+	// KnownExternalCores is the lower bound on CPU proven external during the sampled interval.
+	KnownExternalCores           float64
+	HasExternalBreakdown         bool
+	CPUWindowStart, CPUWindowEnd time.Time
 
 	FreeMemoryBytes uint64
 
@@ -38,20 +48,23 @@ type hostSamplerOnly struct {
 }
 
 type platformSampler struct {
-	cpu cpuTracker
-
-	//lint:ignore U1000 Used by the Darwin sampler in sampler_darwin.go.
-	darwinPrev map[int]darwinCPUProcess
-	//lint:ignore U1000 Used by the Darwin sampler in sampler_darwin.go.
-	darwinPrevAt time.Time
+	cpu          cpuTracker
+	lastHostRead time.Time
 }
 
 func (p *platformSampler) Sample() (HostStat, error) {
 	stat, err := sampleHost()
 	if err != nil {
+		p.cpu = cpuTracker{}
+		p.lastHostRead = time.Time{}
 		return stat, err
 	}
-	stat.BusyCores, stat.CPUMeasured = p.cpu.busyCores(stat.TotalCores)
+	p.cpu.sampleCPU(&stat)
+	now := time.Now()
+	if stat.CPUMeasured {
+		stat.CPUWindowStart, stat.CPUWindowEnd = p.lastHostRead, now
+	}
+	p.lastHostRead = now
 	return stat, nil
 }
 
@@ -69,7 +82,18 @@ type OwnedRoot struct {
 	PID       int
 	HeldSince time.Time
 	// Members are processes outside PID's tree whose own trees count toward the job's measured usage.
-	Members []int
+	uncertainFamilySince time.Time
+	registered           map[int]*commandCounters
+	Members              []int
+	Births               map[int]string
+	finished             []commandExit
+	retired              bool
+	treeOnly             bool
+	scope                *jobCPUScope
+	custody              *familyCustody
+	familyObservedSince  time.Time
+	ownership            *ownershipSample
+	leaseRootSince       time.Time
 }
 
 // OwnedCPUSampler reports the CPU each held run's process tree ran, keyed by
@@ -89,20 +113,20 @@ type OwnedRoot struct {
 // the expected shape. An empty map with measured true says the table was read
 // and every root in it was individually unreadable, a different fault.
 //
-// arbitratedCores is the capacity these runs physically execute on: a cgroup
-// limit where one caps them below the machine's core count, and the machine's
-// otherwise. An implementation bounds a figure it cannot otherwise justify
-// against it, because no tree under that limit can have run more.
+// arbitratedCores is the daemon's scheduling capacity. A Linux quota limits
+// CPU time per period; observed CPU over a shorter interval can exceed it.
 type OwnedCPUSampler interface {
 	CPUUsage(roots []OwnedRoot, arbitratedCores float64) (byRoot map[int]float64, measured bool)
 }
 
 type ownedProcSampler struct {
 	//lint:ignore U1000 used by platform implementations
-	mu        sync.Mutex
-	last      map[processIdentity]cpuSample
-	lastAt    time.Time
-	seenSince time.Time
+	mu             sync.Mutex
+	last           map[processIdentity]cpuSample
+	lastMembership *cpuMembership
+	lastFamily     map[int]processCPUReading
+	lastAt         time.Time
+	seenSince      time.Time
 }
 
 func newOwnedCPUSampler() *ownedProcSampler {
@@ -130,11 +154,72 @@ func newProcSampler() *procSampler {
 
 func (p *procSampler) CPUUsage(pid int) (ProcUsage, bool) { return p.sample(pid) }
 
-func (p *procSampler) CPUUsages(pids []int) map[int]ProcUsage { return p.sampleMany(pids, nil) }
+func (p *procSampler) CPUUsages(pids []int) map[int]ProcUsage { return p.sampleMany(pids, nil, nil) }
 
 type processIdentity struct {
 	pid        int
 	startTicks uint64
+}
+
+type commandKey struct {
+	pid   int
+	birth string
+}
+
+type commandExit struct {
+	familyUncertain     bool
+	registered          *commandCounters
+	Owner               int
+	HeldSince           time.Time
+	StartTicks          uint64
+	PID                 int
+	Birth, Finished     time.Time
+	Seconds             float64
+	reapedSeconds       float64
+	exclusiveFamily     bool
+	familyObservedSince time.Time
+	parentChain         []processIdentity
+}
+
+func (e commandExit) intervalCPU(start time.Time, prior float64, sampled bool) (float64, bool) {
+	if e.registered != nil && !e.registered.uncontested(start) {
+		return 0, false
+	}
+	if sampled {
+		delta := e.registered.selfDelta(e.Seconds, e.Seconds-prior)
+		return delta, delta >= 0
+	}
+	if e.registered.inside(start) {
+		return e.registered.selfDelta(e.Seconds, e.Seconds), true
+	}
+	if e.Birth.Before(start) || e.Birth.Before(e.HeldSince) {
+		return 0, false
+	}
+	return e.registered.selfDelta(e.Seconds, e.Seconds), true
+}
+
+type processCPUReading struct {
+	anchor     bool
+	enrolledAt time.Time
+	// safety: a boot-clock lower bound orders first-sight CPU against enrollment despite a wall-clock change.
+	earliestBirth    time.Time
+	parentUncertain  bool
+	reapedSeconds    float64
+	reapsUncertain   bool
+	parentStartTicks uint64
+	startTicks       uint64
+	parentPID        int
+	birth            time.Time
+	cpuSeconds       float64
+	owner            int
+	ownerSince       time.Time
+}
+
+func (p ownedProcess) birthToken() string {
+	if runtime.GOOS == "windows" {
+		return strconv.FormatInt(p.startedAt.UnixNano(), 10)
+	}
+	return strconv.FormatUint(p.identity.startTicks, 10)
 }
 
 type ownedProcess struct {
@@ -182,21 +267,87 @@ func ownersByNearestRoot(parentOf map[int]int, rootPIDs map[int]struct{}) map[in
 	return owners
 }
 
+func ownedTreeOwners(parents map[int]int, roots []OwnedRoot) map[int]int {
+	scopes := make(map[int]*jobCPUScope, len(roots))
+	anchors := make(map[int]struct{}, len(roots))
+	destinations := make(map[int]int, len(roots))
+	for _, root := range roots {
+		if _, present := parents[root.PID]; root.retired || !present {
+			continue
+		}
+		scopes[root.PID] = root.scope
+		anchors[root.PID] = struct{}{}
+		destinations[root.PID] = root.PID
+	}
+	for _, root := range roots {
+		if _, present := anchors[root.PID]; !present {
+			continue
+		}
+		for _, member := range root.Members {
+			if _, present := parents[member]; !present {
+				continue
+			}
+			owner, exists := destinations[member]
+			if !exists {
+				anchors[member] = struct{}{}
+				destinations[member] = root.PID
+			} else if owner != member && owner != root.PID {
+				destinations[member] = -1
+			}
+		}
+	}
+	owners := ownersByNearestRoot(parents, anchors)
+	for pid, anchor := range owners {
+		if owner := destinations[anchor]; owner != 0 {
+			owners[pid] = owner
+		} else {
+			delete(owners, pid)
+		}
+	}
+	for pid, owner := range owners {
+		if pid != owner && pid > 0 && owner > 0 {
+			if scope := scopes[owner]; scope != nil {
+				scope.descendants = true
+			}
+		}
+	}
+	return owners
+}
+
+func verifiedRoots(roots []OwnedRoot, valid func(int, string) bool) []OwnedRoot {
+	verified := make([]OwnedRoot, 0, len(roots))
+	for _, root := range roots {
+		if root.retired || !valid(root.PID, root.Births[root.PID]) {
+			if root.scope != nil {
+				root.scope.partial = true
+			}
+			continue
+		}
+		var members []int
+		for _, pid := range root.Members {
+			if valid(pid, root.Births[pid]) {
+				members = append(members, pid)
+			} else if root.scope != nil {
+				root.scope.partial = true
+			}
+		}
+		root.Members = members
+		verified = append(verified, root)
+	}
+	return verified
+}
+
 func ownedProcessOwners(roots []OwnedRoot, processes map[int]ownedProcess) map[processIdentity]int {
 	parentOf := make(map[int]int, len(processes))
 	for processID, process := range processes {
 		parentOf[processID] = process.parentPID
 	}
-	rootPIDs := make(map[int]struct{}, len(roots))
-	for _, root := range roots {
-		if _, ok := processes[root.PID]; ok {
-			rootPIDs[root.PID] = struct{}{}
-		}
-	}
-	byPID := ownersByNearestRoot(parentOf, rootPIDs)
+	byPID := ownedTreeOwners(parentOf, roots)
 	owners := make(map[processIdentity]int, len(byPID))
 	for processID, root := range byPID {
-		owners[processes[processID].identity] = root
+		if root > 0 {
+			owners[processes[processID].identity] = root
+		}
 	}
 	return owners
 }
@@ -206,7 +357,14 @@ func (s *ownedProcSampler) forgetSamples(now time.Time) {
 	// no later window can span a stretch this sampler sat out.
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.last, s.lastAt, s.seenSince = nil, now, now
+	s.lastMembership = nil
+	s.last, s.lastFamily, s.lastAt, s.seenSince = nil, nil, now, now
+}
+
+// safety: a failed census supplies no starting point for a live delta or an exit receipt.
+func (s *ownedProcSampler) unreadableCensus() (map[int]float64, float64, bool) {
+	s.forgetSamples(time.Time{})
+	return nil, 0, false
 }
 
 // safety: one argument, because two adjacent times of the same type invite a
@@ -220,16 +378,71 @@ func (s *ownedProcSampler) creditScan(
 	processes map[int]ownedProcess,
 	roots []OwnedRoot,
 	window scanWindow,
-	arbitratedCores float64,
+	physicalCores float64,
 ) map[int]float64 {
-	owners := ownedProcessOwners(roots, processes)
+	byRoot, _ := s.creditFamilyScan(processes, nil, roots, window, physicalCores)
+	return byRoot
+}
+
+func (s *ownedProcSampler) creditFamilyScan(processes map[int]ownedProcess, family map[int]processCPUReading, roots []OwnedRoot, window scanWindow, physicalCores float64) (map[int]float64, float64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// safety: both ends of every window come from readAt, so the offset between it and
-	// the counter reads cancels across readings.
-	byRoot, next := ownedCPUByRoot(s.last, processes, owners, roots, s.lastAt, s.seenSince, window.readAt, arbitratedCores)
-	s.last, s.lastAt, s.seenSince = next, window.readAt, window.startedListingAt
-	return byRoot
+	if !s.lastAt.IsZero() && !window.readAt.After(s.lastAt) {
+		return nil, 0
+	}
+	sample := ownershipOf(roots)
+	sample.begin(&s.lastMembership)
+	var exits []commandExit
+	for _, root := range roots {
+		exits = append(exits, root.finished...)
+	}
+	completed := make(map[processLease]float64)
+	var deferred float64
+	if len(s.lastFamily) > 0 && len(family) > 0 {
+		completed, deferred = reapedCPUInterval(s.lastFamily, family, exits, s.lastAt, window.readAt, physicalCores, roots)
+	}
+	for _, exit := range exits {
+		if s.lastAt.IsZero() || !exit.Finished.After(s.lastAt) || exit.Finished.After(window.readAt) {
+			continue
+		}
+		id := processIdentity{pid: exit.PID, startTicks: exit.StartTicks}
+		if live, seen := processes[exit.PID]; seen && live.identity == id {
+			delete(processes, exit.PID)
+		}
+		prior, seen := s.last[id]
+		if seen && (prior.owner != exit.Owner || prior.at.Before(exit.HeldSince)) && !exit.registered.inside(s.lastAt) {
+			continue
+		}
+		used, ok := exit.intervalCPU(s.lastAt, prior.cpuSeconds, seen)
+		if ok {
+			cores := used / window.readAt.Sub(s.lastAt).Seconds()
+			sample.receipt(cores)
+			completed[processLease{exit.Owner, exit.HeldSince.UTC()}] += cores
+		}
+	}
+	verified := verifiedRoots(roots, func(pid int, token string) bool {
+		proc, present := processes[pid]
+		return present && (token == "" || token == proc.birthToken())
+	})
+	owners := ownedProcessOwners(verified, processes)
+	if sample != nil && family == nil {
+		family = liveCPUReadings(processes, owners, verified)
+	}
+	sample.measureContinuing(s.lastFamily, family, exits, s.lastAt, window.readAt, physicalCores)
+	byRoot, next := ownedCPUByRoot(s.last, processes, owners, verified, s.lastAt, s.seenSince, window.readAt, physicalCores)
+	deferred += sample.unassignedCores(byRoot)
+	for _, root := range roots {
+		key := processLease{root.PID, root.HeldSince.UTC()}
+		if cores, present := completed[key]; present {
+			byRoot[root.PID] += cores
+			delete(completed, key)
+		}
+	}
+	for _, cores := range completed {
+		deferred += cores
+	}
+	s.last, s.lastFamily, s.lastAt, s.seenSince = next, family, window.readAt, window.startedListingAt
+	return byRoot, deferred
 }
 
 func ownedCPUByRoot(
@@ -240,7 +453,7 @@ func ownedCPUByRoot(
 	lastAt time.Time,
 	seenSince time.Time,
 	now time.Time,
-	arbitratedCores float64,
+	physicalCores float64,
 ) (map[int]float64, map[processIdentity]cpuSample) {
 	// safety: with no reading behind it there is no window, and a process's
 	// counter says nothing about when its CPU ran. Leaving the window at zero
@@ -249,6 +462,10 @@ func ownedCPUByRoot(
 	window := 0.0
 	if !lastAt.IsZero() {
 		window = now.Sub(lastAt).Seconds()
+	}
+	rootByPID := make(map[int]OwnedRoot, len(roots))
+	for _, root := range roots {
+		rootByPID[root.PID] = root
 	}
 	creditable := creditableRoots(previous, processes, roots, lastAt, now)
 	next := make(map[processIdentity]cpuSample, len(owners))
@@ -260,23 +477,31 @@ func ownedCPUByRoot(
 		if !ok {
 			continue
 		}
-		next[identity] = cpuSample{cpuSeconds: process.cpuSeconds, at: now}
-		if _, ok := creditable[root]; !ok {
+		next[identity] = cpuSample{cpuSeconds: process.cpuSeconds, at: now, owner: root}
+		if _, ok := creditable[root]; !ok || !rootByPID[root].coversCPU(identity.pid, process.startedAt, lastAt) {
 			continue
 		}
 		prior, seen := previous[identity]
 		if !seen {
-			if !startedInWindow(process.startedAt, seenSince, now) {
+			if !startedInWindow(process.startedAt, seenSince, now) && !rootByPID[root].registered[identity.pid].inside(lastAt) {
 				// safety: a counter covering time nobody watched charges this window for
 				// CPU that ran outside it.
 				unreadable[root] = struct{}{}
 				continue
 			}
-			firstSight[root] += process.cpuSeconds
+			used := rootByPID[root].registered[identity.pid].selfDelta(process.cpuSeconds, process.cpuSeconds)
+			firstSight[root] += used
+			if window > 0 {
+				rootByPID[root].ownership.assignLive(identity.pid, root, used/window)
+			}
 			continue
 		}
 		wall := now.Sub(prior.at).Seconds()
-		delta := process.cpuSeconds - prior.cpuSeconds
+		delta := rootByPID[root].registered[identity.pid].selfDelta(process.cpuSeconds, process.cpuSeconds-prior.cpuSeconds)
+		if delta != 0 && ((prior.owner != 0 && prior.owner != root) || rootByPID[root].HeldSince.After(prior.at)) && !rootByPID[root].registered[identity.pid].inside(lastAt) {
+			unreadable[root] = struct{}{}
+			continue
+		}
 		if wall <= 0 || delta < 0 {
 			// safety: a counter that stood still or ran backwards says nothing about
 			// this process, and the rest of the tree's figure without it is short by an
@@ -285,10 +510,12 @@ func ownedCPUByRoot(
 			unreadable[root] = struct{}{}
 			continue
 		}
-		byRoot[root] += delta / wall
+		rate := delta / wall
+		byRoot[root] += rate
+		rootByPID[root].ownership.assignLive(identity.pid, root, rate)
 	}
 	for root, cpuSeconds := range firstSight {
-		credit, ok := firstSightCredit(cpuSeconds, window, arbitratedCores)
+		credit, ok := firstSightCredit(cpuSeconds, window, physicalCores)
 		if !ok {
 			delete(byRoot, root)
 			continue
@@ -318,7 +545,7 @@ func measureUnownedSurvivors(
 		if !alive || process.identity != identity {
 			continue
 		}
-		next[identity] = cpuSample{cpuSeconds: process.cpuSeconds, at: now}
+		next[identity] = cpuSample{cpuSeconds: process.cpuSeconds, at: now, owner: -1}
 	}
 }
 
@@ -360,12 +587,12 @@ func startedInWindow(startedAt, seenSince, now time.Time) bool {
 	return !startedAt.Before(seenSince.Add(-processDatingSlack)) && !startedAt.After(now)
 }
 
-func firstSightCredit(cpuSeconds, window, arbitratedCores float64) (float64, bool) {
+func firstSightCredit(cpuSeconds, window, physicalCores float64) (float64, bool) {
 	// safety: processes first seen in one tree ran all their CPU inside this window,
 	// so the whole total belongs here. More than the window could hold proves some of
 	// it predates the window, and nothing here can say how much, so the tree's figure
-	// cannot stand. The ceiling is the capacity admission arbitrates, not the host's.
-	if window <= 0 || arbitratedCores <= 0 || cpuSeconds > window*arbitratedCores {
+	// cannot stand. The ceiling bounds instantaneous parallelism.
+	if window <= 0 || physicalCores <= 0 || cpuSeconds > window*physicalCores {
 		return 0, false
 	}
 	return cpuSeconds / window, true
@@ -383,9 +610,11 @@ type procSampler struct {
 	tree        map[int]map[int]struct{}
 	metrics     map[int]*processMetrics
 	measurement *procSampler
+	families    ownedProcSampler
 }
 
 type cpuSample struct {
+	owner      int
 	cpuSeconds float64
 	at         time.Time
 	startTicks uint64
@@ -401,156 +630,6 @@ func processCPUFraction(previous, current cpuSample) (float64, bool) {
 		return 0, false
 	}
 	return delta / wall, true
-}
-
-type darwinCPUProcess struct {
-	parentPID int
-
-	cpuSeconds float64
-}
-
-func parseDarwinCPUTime(field string) (float64, bool) {
-	days := 0.0
-	if dash := strings.IndexByte(field, '-'); dash >= 0 {
-		parsed, err := strconv.ParseFloat(field[:dash], 64)
-		if err != nil {
-			return 0, false
-		}
-		days, field = parsed, field[dash+1:]
-	}
-	parts := strings.Split(field, ":")
-	if len(parts) < 2 || len(parts) > 3 {
-		return 0, false
-	}
-	total := 0.0
-	for _, part := range parts {
-		value, err := strconv.ParseFloat(part, 64)
-		if err != nil || value < 0 {
-			return 0, false
-		}
-		total = total*60 + value
-	}
-	return days*86400 + total, true
-}
-
-func parseDarwinCPUSnapshot(output string) (map[int]darwinCPUProcess, bool) {
-	processes := map[int]darwinCPUProcess{}
-	for _, line := range strings.Split(output, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) != 3 {
-			continue
-		}
-		processID, pidErr := strconv.Atoi(fields[0])
-		parentPID, parentErr := strconv.Atoi(fields[1])
-		cpuSeconds, cpuOK := parseDarwinCPUTime(fields[2])
-		if pidErr != nil || parentErr != nil || !cpuOK || processID <= 0 || parentPID < 0 {
-			continue
-		}
-		processes[processID] = darwinCPUProcess{parentPID: parentPID, cpuSeconds: cpuSeconds}
-	}
-	return processes, len(processes) > 0
-}
-
-func darwinCPUFromSnapshot(
-	processes map[int]darwinCPUProcess,
-	previous map[int]darwinCPUProcess,
-	elapsedSeconds float64,
-	roots []OwnedRoot,
-	lastAt time.Time,
-	now time.Time,
-	machineCores float64,
-	arbitratedCores float64,
-) (float64, bool, map[int]float64, bool) {
-	if len(processes) == 0 || len(previous) == 0 || elapsedSeconds <= 0 {
-		return 0, false, nil, false
-	}
-	fractions := make(map[int]float64, len(processes))
-	firstSeen := make(map[int]float64, len(processes))
-	backwards := map[int]struct{}{}
-	var host float64
-	for processID, process := range processes {
-		// bug: this snapshot carries no process start time, so a pid the OS
-		// recycles within one interval reads as the dead process continuing.
-		// Only a falling cpuSeconds catches it.
-		prior, seen := previous[processID]
-		if !seen {
-			// safety: a process the previous snapshot did not carry ran its CPU inside
-			// this window, so the host ran it too. Counting it in owned and not in host
-			// would let a run's own work exceed the machine's and drive external to zero.
-			if credit, ok := firstSightCredit(process.cpuSeconds, elapsedSeconds, machineCores); ok {
-				firstSeen[processID] = credit
-				host += credit
-			}
-			continue
-		}
-		delta := process.cpuSeconds - prior.cpuSeconds
-		if delta < 0 {
-			backwards[processID] = struct{}{}
-			continue
-		}
-		fraction := delta / elapsedSeconds
-		fractions[processID] = fraction
-		host += fraction
-	}
-	host = clampCores(host, machineCores)
-	if len(roots) == 0 {
-		return host, true, nil, true
-	}
-	rootPIDs := make(map[int]struct{}, len(roots))
-	creditable := make(map[int]struct{}, len(roots))
-	for _, root := range roots {
-		if _, ok := processes[root.PID]; !ok {
-			continue
-		}
-		rootPIDs[root.PID] = struct{}{}
-		if _, based := previous[root.PID]; based {
-			creditable[root.PID] = struct{}{}
-			continue
-		}
-		if !root.HeldSince.IsZero() && !root.HeldSince.Before(lastAt) && !root.HeldSince.After(now) {
-			creditable[root.PID] = struct{}{}
-		}
-	}
-	parentOf := make(map[int]int, len(processes))
-	for processID, process := range processes {
-		parentOf[processID] = process.parentPID
-	}
-	owners := ownersByNearestRoot(parentOf, rootPIDs)
-	byRoot := make(map[int]float64, len(rootPIDs))
-	unbounded := map[int]struct{}{}
-	for processID := range processes {
-		root, ok := owners[processID]
-		if !ok {
-			continue
-		}
-		if _, ok := creditable[root]; !ok {
-			continue
-		}
-		if fraction, measured := fractions[processID]; measured {
-			byRoot[root] += fraction
-			continue
-		}
-		if _, ran := backwards[processID]; ran {
-			// safety: a counter that ran backwards is unreadable, so the tree it sits
-			// under gets no figure. Reporting zero for it subtracts nothing from
-			// external, which admits against CPU this daemon never measured.
-			unbounded[root] = struct{}{}
-			continue
-		}
-		credit, sighted := firstSeen[processID]
-		if _, seen := previous[processID]; !seen && !sighted {
-			unbounded[root] = struct{}{}
-			continue
-		}
-		byRoot[root] += credit
-	}
-	for root := range unbounded {
-		delete(byRoot, root)
-	}
-	for root, owned := range byRoot {
-		byRoot[root] = clampCores(owned, arbitratedCores)
-	}
-	return host, true, byRoot, true
 }
 
 func collectSubtree(root int, children map[int][]int, extra ...int) []int {

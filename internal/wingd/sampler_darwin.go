@@ -6,11 +6,11 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"maps"
 	"runtime"
 	"strconv"
 	"strings"
 	"time"
-	"unsafe"
 
 	"golang.org/x/sys/unix"
 
@@ -18,7 +18,7 @@ import (
 )
 
 func (p *procSampler) sample(pid int) (ProcUsage, bool) {
-	usages := p.sampleMany([]int{pid}, nil)
+	usages := p.sampleMany([]int{pid}, nil, nil)
 	usage, ok := usages[pid]
 	return usage, ok
 }
@@ -26,10 +26,10 @@ func (p *procSampler) sample(pid int) (ProcUsage, bool) {
 // hack: kinfo_proc's own P_pctcpu field is unmaintained on current macOS
 // releases -- it reads zero even for a pegged process -- so the CPU
 // percentages come from ps while the sysctl supplies only the tree shape.
-func (p *procSampler) sampleMany(pids []int, members map[int][]int) map[int]ProcUsage {
+func (p *procSampler) sampleMany(pids []int, members map[int][]int, observation *processCPUObservation) map[int]ProcUsage {
 	procs, ok := darwinProcesses()
 	if !ok {
-		p.unmeasuredMetrics(pids)
+		p.unmeasuredMetrics(pids, observation)
 		return nil
 	}
 	children := map[int][]int{}
@@ -66,7 +66,7 @@ func (p *procSampler) sampleMany(pids []int, members map[int][]int) map[int]Proc
 	}
 	cpu, memoryByPID, ok := darwinProcessResources(allPIDs)
 	if !ok {
-		p.unmeasuredMetrics(pids)
+		p.unmeasuredMetrics(pids, observation)
 		return nil
 	}
 
@@ -91,7 +91,7 @@ func (p *procSampler) sampleMany(pids []int, members map[int][]int) map[int]Proc
 			sampled = true
 		}
 		birth := byPID[pid].Proc.P_starttime
-		p.recordMetricsLocked(pid, uint64(birth.Sec)*1_000_000+uint64(birth.Usec), usage.Fraction, sampled, memory, memoryMeasured, now)
+		p.recordMetricsLocked(pid, uint64(birth.Sec)*1_000_000+uint64(birth.Usec), usage.Fraction, sampled, memory, memoryMeasured, now, observation)
 		if sampled {
 			usages[pid] = usage
 		}
@@ -114,62 +114,167 @@ var _ pairedHostOwnedSampler = (*platformSampler)(nil)
 func (p *platformSampler) SampleWithOwned(roots []OwnedRoot, arbitratedCores float64) (HostStat, map[int]float64, bool, error) {
 	stat, err := sampleHost()
 	if err != nil {
+		p.cpu = cpuTracker{}
 		return stat, nil, false, err
 	}
-	snapshot, ok := darwinProcessCPUSnapshot()
-	if !ok {
+	for _, root := range roots {
+		p.cpu.exits = append(p.cpu.exits, root.finished...)
+	}
+	current, ok := darwinProcessCPUSnapshot(roots)
+	now := time.Now()
+	stat.BusyCores, stat.CPUMeasured = p.cpu.busyCores(stat.TotalCores)
+	before, start := p.cpu.processes, p.cpu.readAt
+	stat.CPUWindowStart, stat.CPUWindowEnd = start, now
+	stat.HasExternalBreakdown = true
+	if p.cpu.unchanged && !start.IsZero() {
+		stat.cpuWindowUnchanged = true
+		stat.CPUWindowEnd = start
 		return stat, nil, false, nil
 	}
-
-	now := time.Now()
-	previous, previousAt := p.darwinPrev, p.darwinPrevAt
-	p.darwinPrev, p.darwinPrevAt = snapshot, now
-	elapsedSeconds := 0.0
-	if !previousAt.IsZero() {
-		elapsedSeconds = now.Sub(previousAt).Seconds()
+	sample := ownershipOf(roots)
+	sample.begin(&p.cpu.membership)
+	p.cpu.processes, p.cpu.readAt = current, now
+	exits := p.cpu.exits
+	p.cpu.exits = nil
+	if !ok || !stat.CPUMeasured || len(before) == 0 {
+		return stat, nil, false, nil
 	}
-	host, hostMeasured, owned, ownedMeasured := darwinCPUFromSnapshot(
-		snapshot,
-		previous,
-		elapsedSeconds,
-		roots,
-		previousAt,
-		now,
-		stat.TotalCores,
-		arbitratedCores,
-	)
-	stat.BusyCores = host
-	stat.CPUMeasured = hostMeasured
-	return stat, owned, ownedMeasured, nil
+	completed, workloadOnly := reapedCPUInterval(before, current, exits, start, now, arbitratedCores, roots)
+	live := current
+	for _, exit := range exits {
+		if !exit.Finished.After(start) || exit.Finished.After(now) {
+			continue
+		}
+		if row, seen := current[exit.PID]; seen && row.birth.Equal(exit.Birth) {
+			if len(live) == len(current) {
+				live = maps.Clone(current)
+			}
+			delete(live, exit.PID)
+		}
+		prior := before[exit.PID]
+		sameProcess := prior.birth.Equal(exit.Birth)
+		if sameProcess && (prior.owner != exit.Owner || !prior.ownerSince.Equal(exit.HeldSince)) && !exit.registered.inside(start) {
+			continue
+		}
+		delta, valid := exit.intervalCPU(start, prior.cpuSeconds, sameProcess)
+		if valid {
+			cores := delta / now.Sub(start).Seconds()
+			sample.receipt(cores)
+			completed[processLease{exit.Owner, exit.HeldSince.UTC()}] += cores
+		}
+	}
+	sample.measureContinuing(before, live, exits, start, now, arbitratedCores)
+	owned, outside := processCPUInterval(before, live, start, now, arbitratedCores, roots...)
+	workloadOnly += sample.unassignedCores(owned)
+	for _, root := range roots {
+		key := processLease{root.PID, root.HeldSince.UTC()}
+		if cores, ok := completed[key]; ok {
+			owned[root.PID] += cores
+			delete(completed, key)
+		}
+	}
+	stat.deferredOwnedCores = workloadOnly
+	for _, cores := range completed {
+		stat.deferredOwnedCores += cores
+	}
+	stat.KnownExternalCores = outside
+	return stat, owned, true, nil
 }
 
-func darwinProcessCPUSnapshot() (map[int]darwinCPUProcess, bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	output, err := procenv.HostCommandContext(ctx, "ps", "-Ao", "pid=,ppid=,time=").Output()
+func processCPUInterval(before, after map[int]processCPUReading, start, end time.Time, cores float64, roots ...OwnedRoot) (map[int]float64, float64) {
+	seconds := end.Sub(start).Seconds()
+	if seconds <= 0 || cores <= 0 {
+		return nil, 0
+	}
+	owned := make(map[int]float64)
+	rootByPID := make(map[int]OwnedRoot, len(roots))
+	for _, root := range roots {
+		rootByPID[root.PID] = root
+	}
+	var external float64
+	for pid, current := range after {
+		prior, seen := before[pid]
+		root := rootByPID[current.owner]
+		registered := root.registered[pid]
+		used := current.cpuSeconds
+		switch {
+		case seen && prior.birth == current.birth:
+			sameParent := prior.parentPID == current.parentPID && prior.parentStartTicks == current.parentStartTicks
+			if !sameParent && !(prior.anchor && current.anchor) || (prior.owner != current.owner || prior.ownerSince != current.ownerSince) && !registered.inside(start) {
+				continue
+			}
+			used -= prior.cpuSeconds
+		case current.birth.After(end) || (current.birth.Before(start) || current.birth.Before(current.ownerSince)) && !registered.inside(start):
+			continue
+		}
+		used = registered.selfDelta(current.cpuSeconds, used)
+		if used < 0 || used > seconds*cores || current.owner < 0 {
+			continue
+		}
+		if current.owner > 0 {
+			if root.coversCPU(pid, current.birth, start) {
+				rate := used / seconds
+				owned[current.owner] += rate
+				root.ownership.assignLive(pid, current.owner, rate)
+			}
+		} else if pid == 1 {
+			// safety: launchd adopts orphans, so current parentage cannot prove a worker ran outside the jobs.
+			external += used / seconds
+		}
+	}
+	return owned, external
+}
+
+func darwinProcessCPUSnapshot(roots []OwnedRoot) (map[int]processCPUReading, bool) {
+	before, ok := darwinProcessBirths()
+	if !ok {
+		return nil, false
+	}
+	clock, err := loadDarwinCPUClock()
 	if err != nil {
 		return nil, false
 	}
-	return parseDarwinCPUSnapshot(string(output))
+	sampledAt := time.Now()
+	absoluteNow := clock.now()
+	rows := make(map[int]processCPUReading, len(before))
+	for pid, row := range before {
+		if info, ok := clock.processUsage(pid); ok {
+			if info.Start != 0 && info.Start <= absoluteNow {
+				row.earliestBirth = datedOrUndatable(sampledAt, time.Duration(float64(absoluteNow-info.Start)*clock.nanosPerTick)+time.Nanosecond)
+			}
+			row.cpuSeconds = clock.seconds(info.User, info.System)
+			row.reapedSeconds = clock.seconds(info.ChildUser, info.ChildSystem)
+			rows[pid] = row
+		}
+	}
+	after, ok := darwinProcessBirths()
+	if !ok {
+		return nil, false
+	}
+	assignProcessCPUOwners(before, after, rows, roots, func(row processCPUReading, token string) bool {
+		return token == fmt.Sprintf("%d:%d", row.birth.Unix(), row.birth.Nanosecond()/1000)
+	})
+	return rows, len(rows) > 0
+}
+
+func darwinProcessBirths() (map[int]processCPUReading, bool) {
+	procs, ok := darwinProcesses()
+	if !ok {
+		return nil, false
+	}
+	births := make(map[int]processCPUReading, len(procs))
+	for _, proc := range procs {
+		start := proc.Proc.P_starttime
+		if start.Sec > 0 {
+			births[int(proc.Proc.P_pid)] = processCPUReading{birth: time.Unix(start.Sec, int64(start.Usec)*1000), startTicks: uint64(start.Sec)*1_000_000 + uint64(start.Usec), parentPID: int(proc.Eproc.Ppid), parentUncertain: proc.Eproc.Ppid == 1 || darwinTraced(proc)}
+		}
+	}
+	return births, true
 }
 
 func darwinProcesses() ([]unix.KinfoProc, bool) {
-	raw, err := unix.SysctlRaw("kern.proc.all")
-	if err != nil {
-		return nil, false
-	}
-	size := int(unsafe.Sizeof(unix.KinfoProc{}))
-	if size == 0 || len(raw) < size {
-		return nil, false
-	}
-	count := len(raw) / size
-	procs := make([]unix.KinfoProc, 0, count)
-	for i := 0; i < count; i++ {
-		start := i * size
-		// #nosec G103 -- decodes a fixed-size kernel struct from a bounds-checked buffer
-		procs = append(procs, *(*unix.KinfoProc)(unsafe.Pointer(&raw[start])))
-	}
-	return procs, true
+	procs, err := unix.SysctlKinfoProcSlice("kern.proc.all")
+	return procs, err == nil && len(procs) > 0
 }
 
 func darwinProcessCPUFractions(pids []int) (map[int]float64, bool) {

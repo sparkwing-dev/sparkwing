@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -171,9 +172,6 @@ func renderQueuePrettyAt(out io.Writer, qs wingwire.QueueState, now time.Time) e
 	}
 	if note := externalAttributionNote(qs); note != "" {
 		fmt.Fprintln(out, DisplayText(note))
-	}
-	if note := ExternalPressureNote(qs); note != "" {
-		fmt.Fprintf(out, "\n%s\n", DisplayText(note))
 	}
 
 	fmt.Fprintln(out)
@@ -368,6 +366,9 @@ func externalAmount(r wingwire.ResourceState) string {
 	if !isHostResource(r.Key) {
 		return "-"
 	}
+	if r.Key == "cores" && r.Unresolved > 0 {
+		return fmtAmount(r.Key, r.External) + " (" + fmtAmount(r.Key, r.Unresolved) + " unresolved)"
+	}
 	switch r.ExternalSource {
 	case "":
 		return "unknown"
@@ -384,14 +385,20 @@ func externalUnmeasuredNote(qs wingwire.QueueState) string {
 	if qs.IgnoreExternal {
 		return ""
 	}
-	var keys []string
+	var keys, held []string
 	for _, r := range qs.Resources {
 		if isHostResource(r.Key) && r.ExternalSource == wingwire.ExternalUnmeasured {
 			keys = append(keys, r.Key)
+			if r.External > 0 {
+				held = append(held, fmtAmount(r.Key, r.External)+" "+r.Key)
+			}
 		}
 	}
 	if len(keys) == 0 {
 		return ""
+	}
+	if len(held) > 0 {
+		return "external: unmeasured on " + strings.Join(keys, ", ") + " (host sensor unavailable); deduction in effect: " + strings.Join(held, ", ")
 	}
 	return "external: unmeasured on " + strings.Join(keys, ", ") +
 		" (host sensor unavailable); no external load subtracted from available"
@@ -413,8 +420,7 @@ func externalAttributionNote(qs wingwire.QueueState) string {
 	if qs.IgnoreExternal || a == nil || a.Samples == 0 || !coresExternalUnattributed(qs) {
 		return ""
 	}
-	return "external attribution: recent readings carry some of this daemon's own runs' CPU," +
-		" so external reads high and available reads low by it" +
+	return "external attribution: recent CPU readings include work whose owner could not be identified" +
 		" (-o plain breaks the readings down by cause)"
 }
 
@@ -547,22 +553,6 @@ func externalIgnoredNote(qs wingwire.QueueState) string {
 		note += ", " + src
 	}
 	return note + ")"
-}
-
-func ExternalPressureNote(qs wingwire.QueueState) string {
-	if qs.IgnoreExternal || len(qs.Waiters) == 0 {
-		return ""
-	}
-	for _, r := range qs.Resources {
-		if isHostResource(r.Key) && r.External > 0 && r.Held < r.Capacity {
-			for _, wt := range qs.Waiters {
-				if wt.BlockingReason != "" {
-					return "note: external (non-sparkwing) load is the binding constraint; free capacity above is reserved or already in use by other processes"
-				}
-			}
-		}
-	}
-	return ""
 }
 
 type queueDriftNote struct {
@@ -894,6 +884,9 @@ func fmtElapsed(ms int64) string {
 func trimFloat(v float64) string {
 	if v == float64(int64(v)) {
 		return fmt.Sprintf("%d", int64(v))
+	}
+	if math.Round(v*1000) != math.Round(v*100)*10 {
+		return fmt.Sprintf("%.3f", v)
 	}
 	return fmt.Sprintf("%.2f", v)
 }

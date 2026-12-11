@@ -421,7 +421,11 @@ func (d *Daemon) removeAdmissionParticipantLocked(ticket *admissionTicket) {
 	if c := ticket.participant; c != nil {
 		delete(d.byRun, c.runID)
 		delete(d.conns, c)
+		held := c.role == roleHolder
 		c.role = roleNone
+		if held {
+			d.resetFamilyCustodyLocked(coverageRevoked, c.pid, c.measurementPID)
+		}
 	}
 }
 
@@ -685,6 +689,7 @@ func (d *Daemon) processAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 	var request struct {
 		PID          int    `json:"pid"`
 		ProcessBirth string `json:"process_birth"`
+		Finished     bool   `json:"finished,omitempty"`
 	}
 	if !decodeAdmissionHTTP(w, r, &request) {
 		return
@@ -693,7 +698,23 @@ func (d *Daemon) processAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 		writeLoginFailure(w, &apierr.Error{Code: apierr.BadRequest, Message: "pid and process_birth are required"})
 		return
 	}
-	if err := verifyAdmissionProcess(peer, request.PID, request.ProcessBirth); err != nil {
+	var exit commandExit
+	var err error
+	if command {
+		err = verifyProcessAccount(peer, request.PID)
+		if err == nil && request.Finished {
+			exit, err = readCommandExit(request.PID, request.ProcessBirth)
+		} else if err == nil {
+			var birth string
+			birth, err = procgroup.ProcessBirth(request.PID)
+			if err == nil && birth != request.ProcessBirth {
+				err = fmt.Errorf("command PID %d changed identity", request.PID)
+			}
+		}
+	} else {
+		err = verifyAdmissionProcess(peer, request.PID, request.ProcessBirth)
+	}
+	if err != nil {
 		writeLoginFailure(w, &apierr.Error{Code: hosterr.Forbidden, Message: err.Error()})
 		return
 	}
@@ -713,14 +734,70 @@ func (d *Daemon) processAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 		return
 	}
 	if command {
-		c := ticket.participant
-		c.measuredCommands()
-		if c.commands == nil {
-			c.commands = map[int]string{}
+		prior := ticket.Commands[request.PID]
+		if prior.Birth == request.ProcessBirth && (prior.Finished || !request.Finished) {
+			writeAdmissionJSON(w, ticket.Result)
+			return
 		}
-		c.commands[request.PID] = request.ProcessBirth
+		if request.Finished && prior.Birth != request.ProcessBirth {
+			writeLoginFailure(w, &apierr.Error{Code: apierr.Conflict, Message: "command was not registered on this lease"})
+			return
+		}
+		var otherPrimary bool
+		for _, other := range d.admissionTickets {
+			if other == ticket || !other.Active {
+				continue
+			}
+			if c := other.participant; c != nil && c.role == roleHolder && (c.pid == request.PID || c.samplePID() == request.PID) {
+				otherPrimary = true
+			}
+			if other.Commands[request.PID].Birth == request.ProcessBirth {
+				writeLoginFailure(w, &apierr.Error{Code: apierr.Conflict, Message: "command already belongs to another lease"})
+				return
+			}
+		}
+		if ticket.Commands == nil {
+			ticket.Commands = make(map[int]trackedCommand)
+		}
+		if prior.Birth != request.ProcessBirth {
+			change := coveragePreserved
+			if prior.Birth != "" {
+				change = coverageRevoked
+			}
+			d.changeMembershipLocked(change)
+			if reading, err := readCommandCPU(request.PID, request.ProcessBirth, false); err == nil {
+				prior.Counters = &commandCounters{At: time.Now(), Self: reading.Seconds, Children: reading.reapedSeconds, FamilyUncertain: reading.familyUncertain}
+			} else {
+				prior.Counters = nil
+			}
+		}
+		ticket.participant.changedMeasurement()
+		ticket.Commands[request.PID] = trackedCommand{Birth: request.ProcessBirth, Finished: request.Finished, Counters: prior.Counters}
+		if err := d.saveAdmissionLocked(); err != nil {
+			admissionHTTPFailure(w, err)
+			return
+		}
+		if request.Finished && !otherPrimary && prior.Counters != nil {
+			c := ticket.participant
+			exit.registered = prior.Counters
+			verifiedOwner := c.samplePID()
+			exit.Owner, exit.HeldSince = verifiedOwner, c.startAt
+			if exit.Owner <= 0 {
+				exit.Owner = c.pid
+			}
+			exit.familyObservedSince = d.familyObservedSince
+			exit.exclusiveFamily = d.familyHolder == c && verifiedOwner > 0 && d.familyCustody.covers(exit.Birth) && !exit.Finished.Before(exit.Birth)
+			if d.commandExits == nil {
+				d.commandExits = make(map[commandKey]commandExit)
+			}
+			d.commandExits[commandKey{request.PID, request.ProcessBirth}] = exit
+		}
 		writeAdmissionJSON(w, ticket.Result)
 		return
+	}
+	if ticket.MeasurementPID != request.PID || ticket.MeasurementBirth != request.ProcessBirth {
+		d.changeMembershipLocked(coverageRevoked, ticket.MeasurementPID, request.PID)
+		ticket.participant.changedMeasurement()
 	}
 	ticket.MeasurementPID = request.PID
 	ticket.MeasurementBirth = request.ProcessBirth

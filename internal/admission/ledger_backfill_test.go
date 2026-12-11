@@ -136,6 +136,39 @@ func TestAutoBackfillUnknownDurationCannotSpendProtectedDelayBudget(t *testing.T
 	}
 }
 
+func TestWideCPUReservationSurvivesYoungerArrivals(t *testing.T) {
+	l, err := New(Config{TotalCores: 10, Scheduling: AutoPolicy()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.SetHeadroom(6.693, 0); err != nil {
+		t.Fatal(err)
+	}
+	pinned := func(id string, cores float64) Request {
+		return Request{ID: id, Cores: cores, StrictCores: true}
+	}
+	holder := mustGrant(t, l, pinned("build", 4))
+	mustGrant(t, l, pinned("index", 1))
+	for _, id := range []string{"first", "second", "third"} {
+		mustQueue(t, l, pinned(id, 4))
+	}
+	mustQueue(t, l, pinned("three", 3))
+	for i := range 50 {
+		submit(t, l, pinned(fmt.Sprintf("small-%d", i), 1))
+	}
+	l = restoreRoundTrip(t, l)
+	events := mustRelease(t, l, holder.ID, "build")
+	for _, e := range events {
+		if e.Kind == EventPromoted {
+			if e.RequestID != "first" {
+				t.Fatalf("promoted %s ahead of the oldest wide job", e.RequestID)
+			}
+			return
+		}
+	}
+	t.Fatal("releasing four cores did not promote the oldest four-core job")
+}
+
 func TestInteractiveBurstAllowsOneBoundedCPUOvercommit(t *testing.T) {
 	l, err := New(Config{TotalCores: 10, TotalMemoryBytes: 8 << 30, Scheduling: AutoPolicy()})
 	if err != nil {

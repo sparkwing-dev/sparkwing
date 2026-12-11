@@ -2,6 +2,7 @@ package wingd
 
 import (
 	"context"
+	"math"
 	"time"
 )
 
@@ -22,87 +23,116 @@ func (d *Daemon) stallLoop(ctx context.Context) {
 	}
 }
 
-func (d *Daemon) stallTick() {
-	window := d.cfg.stallWindow()
-	threshold := d.cfg.stallCPUFraction()
-	now := d.now()
+type jobCPUScope struct {
+	holder               *conn
+	version              uint64
+	partial, descendants bool
+}
 
+func (c *conn) resetStall() {
+	c.stalled = false
+	c.lowSince, c.lastCPU = time.Time{}, time.Time{}
+}
+
+func (c *conn) changedMeasurement() {
+	c.measurementVersion++
+	c.resetStall()
+}
+
+func (d *Daemon) stallTick() {
 	d.mu.Lock()
-	hasWaiters := d.waiterCountLocked() > 0
-	if !hasWaiters {
+	waiting := d.waiterCountLocked() > 0
+	if !waiting {
 		for c := range d.conns {
-			c.stalled = false
-			c.lowSince = time.Time{}
+			c.resetStall()
 		}
-		d.mu.Unlock()
+	}
+	d.mu.Unlock()
+	if !waiting {
 		return
 	}
-	var holders []*conn
-	for c := range d.conns {
-		if c.role == roleHolder && c.pid > 0 {
-			if d.orchestrationHolderWaitingLocked(c) {
-				c.stalled = false
-				c.lowSince = time.Time{}
-				continue
-			}
-			holders = append(holders, c)
-		}
-	}
-	d.mu.Unlock()
 
-	holderPIDs := make([]int, 0, len(holders))
-	holderByPID := make(map[int][]*conn, len(holders))
-	for _, c := range holders {
-		holderPIDs = append(holderPIDs, c.pid)
-		holderByPID[c.pid] = append(holderByPID[c.pid], c)
-	}
-
-	readings := make(map[*conn]ProcUsage, len(holders))
-	sampled := make(map[*conn]bool, len(holders))
-	if batch, ok := d.procSampler.(procBatchSampler); ok {
-		for pid, usage := range batch.CPUUsages(holderPIDs) {
-			for _, c := range holderByPID[pid] {
-				readings[c] = usage
-				sampled[c] = true
-			}
-		}
-	} else {
-		for _, c := range holders {
-			if usage, ok := d.procSampler.CPUUsage(c.pid); ok {
-				readings[c] = usage
-				sampled[c] = true
-			}
-		}
-	}
-
+	d.pollHost(false, min(d.cfg.stallInterval(), d.cfg.sampleInterval()))
 	d.mu.Lock()
-	for _, c := range holders {
-		if c.role != roleHolder || !sampled[c] {
+	defer d.mu.Unlock()
+	waiting = d.waiterCountLocked() > 0
+	for _, c := range d.byRun {
+		if !waiting || c.role != roleHolder || d.orchestrationHolderWaitingLocked(c) {
+			c.resetStall()
 			continue
 		}
-		if d.orchestrationHolderWaitingLocked(c) {
-			c.stalled = false
-			c.lowSince = time.Time{}
+		window := d.cfg.stallWindow()
+		if c.stallTree {
+			window *= descendantStallWindowMultiplier
+		}
+		c.stalled = !c.lowSince.IsZero() && c.lastCPU.Sub(c.lowSince) >= window
+	}
+}
+
+func (d *Daemon) stallSampleMaxAge() time.Duration {
+	return 2 * min(d.cfg.sampleInterval(), d.cfg.stallInterval())
+}
+
+func (d *Daemon) reportsStall(c *conn, at time.Time) bool {
+	age := at.Sub(c.lastCPU)
+	if c.observedMembership != d.membership || !c.stalled || age < 0 || age > d.stallSampleMaxAge() || c.stallPID <= 0 || c.stallBirth == "" {
+		return false
+	}
+	birth, err := admissionProcessBirth(c.stallPID)
+	return err == nil && birth == c.stallBirth
+}
+
+func (d *Daemon) recordJobCPU(roots []OwnedRoot, byRoot map[int]float64, at time.Time) map[int]float64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	pids := d.measurementPIDsLocked()
+	byJob := make(map[int]float64, len(pids))
+	seen := make(map[*conn]bool, len(pids))
+	waiting := d.waiterCountLocked() > 0
+	maxGap := d.stallSampleMaxAge()
+	for _, root := range roots {
+		scope := root.scope
+		if scope == nil {
 			continue
 		}
-		usage := readings[c]
-		stallWindow := window
-		if usage.HasDescendant {
-			stallWindow *= descendantStallWindowMultiplier
+		c := scope.holder
+		used, measured := byRoot[root.PID]
+		if root.ownership.stale() || !measured || !(used >= 0 && used < math.Inf(1)) || scope.partial || pids[c] != root.PID || !c.startAt.Equal(root.HeldSince) || c.measurementVersion != scope.version {
+			continue
 		}
-		if usage.Fraction < threshold {
-			if c.lowSince.IsZero() {
-				c.lowSince = now
+		for _, exit := range root.finished {
+			if !exit.HeldSince.Equal(root.HeldSince) {
+				measured = false
+				break
 			}
-			if now.Sub(c.lowSince) >= stallWindow {
-				c.stalled = true
-			}
-		} else {
-			c.lowSince = time.Time{}
+		}
+		if !measured {
+			continue
+		}
+		byJob[root.PID] = used
+		seen[c] = true
+		if c.observedMembership != d.membership {
+			c.resetStall()
+		}
+		c.observedMembership = d.membership
+		c.observedVersion = scope.version
+		if !waiting || used >= d.cfg.stallCPUFraction() || d.orchestrationHolderWaitingLocked(c) {
+			c.resetStall()
+			continue
+		}
+		if c.lowSince.IsZero() || !at.After(c.lastCPU) || at.Sub(c.lastCPU) > maxGap {
+			c.lowSince = at
 			c.stalled = false
+		}
+		c.lastCPU, c.stallTree = at, scope.descendants || len(root.Members) > 0
+		c.stallPID, c.stallBirth = root.PID, root.Births[root.PID]
+	}
+	for _, c := range d.byRun {
+		if !seen[c] {
+			c.resetStall()
 		}
 	}
-	d.mu.Unlock()
+	return byJob
 }
 
 func (d *Daemon) orchestrationHolderWaitingLocked(holder *conn) bool {

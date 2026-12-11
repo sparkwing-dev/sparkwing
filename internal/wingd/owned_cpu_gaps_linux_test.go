@@ -37,7 +37,7 @@ func TestLinuxProcess_RefusesAStatLineEndingBeforeTheStartTicks(t *testing.T) {
 func TestLinuxOwnedProcesses_CreditsAProcessItsOwnCPUAndNotItsTreeTotal(t *testing.T) {
 	now := time.Now()
 	procs := map[int]linuxProc{
-		10: {parentPID: 7, startTicks: 600, selfCPUSeconds: 5, cpuSeconds: 14},
+		10: {parentPID: 7, startTicks: 600, selfCPUSeconds: 5, reapedSeconds: 9},
 	}
 
 	processes := linuxOwnedProcesses(procs, now, 3600)

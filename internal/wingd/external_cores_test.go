@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
+
 	"github.com/sparkwing-dev/sparkwing/internal/admission"
 )
 
@@ -147,52 +149,25 @@ func TestApplyHeadroom_ExternalCoresStillChargeABusyMachine(t *testing.T) {
 	}
 }
 
-func TestApplyHeadroom_UnreadCPUSubtractsNothing(t *testing.T) {
-	d := newHeadroomDaemon(t, 8, 0.2)
-	d.applyHeadroom(HostStat{
-		TotalCores:       8,
-		TotalMemoryBytes: ledgerMemory,
-		FreeMemoryBytes:  ledgerMemory,
-		LoadAverage:      8,
-		LoadMeasured:     true,
-		MemoryMeasured:   true,
-	})
-
-	cores := queueRow(t, queueState(t, d), "cores")
-	if cores.External != 0 {
-		t.Errorf("cores external = %v, want 0 when utilization was never read", cores.External)
-	}
-	if cores.ExternalSource != "unmeasured" {
-		t.Errorf("cores external source = %q, want \"unmeasured\"", cores.ExternalSource)
-	}
-	if want := 8 - 0.2*8; math.Abs(cores.Available-want) > coresEpsilon {
-		t.Errorf("cores available = %v, want the whole machine less the reserve, %v", cores.Available, want)
-	}
-}
-
-func TestApplyHeadroom_MeasuredThenBlindCPUResetsEffectiveExternal(t *testing.T) {
-	d := newHeadroomDaemon(t, 8, 0.2)
-	stat := HostStat{
-		TotalCores:       8,
-		TotalMemoryBytes: ledgerMemory,
-		FreeMemoryBytes:  ledgerMemory,
-		BusyCores:        4,
-		CPUMeasured:      true,
-		MemoryMeasured:   true,
-	}
-	d.applyHeadroom(stat)
-	stat.CPUMeasured = false
-	d.applyHeadroom(stat)
-
-	cores := queueRow(t, queueState(t, d), "cores")
-	if cores.ExternalSource != "unmeasured" {
-		t.Fatalf("external source = %q, want unmeasured", cores.ExternalSource)
-	}
-	if cores.External != 0 {
-		t.Fatalf("external cores = %v, want zero after the host sensor went blind", cores.External)
-	}
-	if want := 8 - 0.2*8; math.Abs(cores.Available-want) > coresEpsilon {
-		t.Fatalf("available cores = %v, want %v so telemetry and effective headroom agree", cores.Available, want)
+func TestMissingCPUReadingReservesUnresolvedCapacity(t *testing.T) {
+	for _, measuredFirst := range []bool{false, true} {
+		d := newHeadroomDaemon(t, 8, 0.2)
+		stat := attributionHost(8, 4)
+		if measuredFirst {
+			d.applyHeadroom(stat)
+		}
+		stat.CPUMeasured = false
+		d.applyHeadroom(stat)
+		cores := queueRow(t, queueState(t, d), "cores")
+		if cores.ExternalSource != wingwire.ExternalUnmeasured || cores.Available != 0 || cores.Unresolved != 6.4 {
+			t.Errorf("prior measurement %t: blind CPU = %+v", measuredFirst, cores)
+		}
+		stat.CPUMeasured = true
+		d.applyHeadroom(stat)
+		cores = queueRow(t, queueState(t, d), "cores")
+		if cores.Unresolved != 0 || cores.Available != 2.4 {
+			t.Errorf("prior measurement %t: recovered CPU = %+v", measuredFirst, cores)
+		}
 	}
 }
 
@@ -448,20 +423,5 @@ func TestRefreshHeadroom_AReadingWithNothingHeldStillReachesTheSampler(t *testin
 	if kept || !moved {
 		t.Fatalf("after a reading with nothing held: samples kept=%v, clock moved=%v; want the sampler reached and its window ended, because a frozen clock charges a re-held run every interval nobody held it",
 			kept, moved)
-	}
-}
-
-// Host busy measures the whole machine, so a container limit is not its ceiling.
-func TestDarwinCPUSnapshot_HostBusyIsNotClampedToTheContainerLimit(t *testing.T) {
-	now := time.Unix(1_000_000, 0)
-	previous, _ := parseDarwinCPUSnapshot("1 0 0:00.00\n100 1 0:00.00\n")
-	current, _ := parseDarwinCPUSnapshot("1 0 0:00.00\n100 1 1:00.00\n")
-
-	host, measured, _, _ := darwinCPUFromSnapshot(
-		current, previous, 10, nil, now.Add(-10*time.Second), now, 16, 2)
-
-	if !measured || host < 5.9 {
-		t.Fatalf("host busy = %v (measured %v); want the six cores the machine ran, because clamping it to the container's two understates external and admits against cores the machine is already using",
-			host, measured)
 	}
 }

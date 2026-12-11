@@ -1180,22 +1180,42 @@ func touchesAny(s spec, set map[resource]bool) bool {
 	return false
 }
 
+func (l *Ledger) availableHost() HostResources {
+	memory := min(l.totalMemory, l.headroomMemory)
+	return HostResources{
+		MilliCores:  max(0, min(l.totalMilliCores, l.headroomMilliCores)-l.usedMilliCores),
+		MemoryBytes: memory - min(memory, l.usedMemory),
+	}
+}
+
 func (l *Ledger) hostFits(s spec) bool {
-	if l.resourcesIdle() {
-		return true
-	}
-	effMemory := min(l.totalMemory, l.headroomMemory)
-	effCores := min(l.totalMilliCores, l.headroomMilliCores)
-	coresOK := s.milliCores == 0 ||
-		(l.usedMilliCores <= effCores && s.milliCores <= effCores-l.usedMilliCores)
+	cpu, memory := l.hostBlockers(s)
+	return !cpu && !memory
+}
+
+func (l *Ledger) hostBlockers(s spec) (cpu, memory bool) {
+	cpu, memory, _ = l.hostFit(s)
+	return cpu, memory
+}
+
+func (l *Ledger) hostFit(s spec) (cpu, memory bool, exception string) {
+	room := l.availableHost()
+	cpu = s.milliCores > room.MilliCores
+	memory = s.memory > room.MemoryBytes
 	if s.softCores {
-		coresOK = l.coresFitSoft(s)
+		hardBlocked := cpu
+		cpu = !l.coresFitSoft(s)
+		if hardBlocked && !cpu {
+			exception = "soft"
+		}
 	}
-	if !coresOK && s.burstCores {
-		coresOK = l.coresFitBurst(s)
+	if (cpu || memory) && l.resourcesIdle() {
+		return false, false, "idle"
 	}
-	memoryOK := s.memory == 0 || (l.usedMemory <= effMemory && s.memory <= effMemory-l.usedMemory)
-	return coresOK && memoryOK
+	if cpu && s.burstCores && l.coresFitBurst(s) {
+		return false, memory, "burst"
+	}
+	return cpu, memory, exception
 }
 
 func (l *Ledger) coresFitBurst(s spec) bool {
@@ -1308,9 +1328,7 @@ func (l *Ledger) fits(s spec) bool {
 }
 
 func (l *Ledger) grant(s spec, kind EventKind) (Lease, []LeaseID, []Event) {
-	normal := s
-	normal.burstCores = false
-	usedBurst := s.burstCores && !l.hostFits(normal)
+	_, _, exception := l.hostFit(s)
 	l.leaseSeq++
 	id := LeaseID(fmt.Sprintf("lease-%d", l.leaseSeq))
 	token := l.mintToken()
@@ -1328,6 +1346,7 @@ func (l *Ledger) grant(s spec, kind EventKind) (Lease, []LeaseID, []Event) {
 		sem.lastCapacity = c.capacity
 		sem.holds = append(sem.holds, &hold{lease: id, cost: c.cost, capacity: c.capacity})
 	}
+	before := l.availableHost()
 	l.usedMilliCores += s.milliCores
 	l.usedMemory += s.memory
 	l.leases[id] = &lease{
@@ -1341,7 +1360,7 @@ func (l *Ledger) grant(s spec, kind EventKind) (Lease, []LeaseID, []Event) {
 		milliCores:  s.milliCores,
 		softCores:   s.softCores,
 		strictCores: s.strictCores,
-		burstCores:  usedBurst,
+		burstCores:  exception == "burst",
 		memory:      s.memory,
 		claims:      s.claims,
 		members:     map[string]struct{}{s.id: {}},
@@ -1350,6 +1369,10 @@ func (l *Ledger) grant(s spec, kind EventKind) (Lease, []LeaseID, []Event) {
 	l.tokens[token] = id
 	l.memberOf[s.id] = id
 	ev := l.newEvent(kind, s.id)
+	ev.Capacity = &GrantCapacity{
+		Before: before, After: l.availableHost(), Exception: exception,
+		BudgetMilliCores: l.totalMilliCores, HeadroomMilliCores: l.headroomMilliCores, ChargeMilliCores: s.milliCores,
+	}
 	ev.Lease = id
 	events = append(events, ev)
 	return Lease{ID: id, Token: token}, evicted, events

@@ -14,7 +14,7 @@ export function isHostResource(key: string): boolean {
 
 export function trimFloat(v: number): string {
   if (Number.isInteger(v)) return String(v);
-  return v.toFixed(2);
+  return v.toFixed(Math.round(v * 1000) === Math.round(v * 100) * 10 ? 2 : 3);
 }
 
 export function humanBytes(n: number): string {
@@ -105,48 +105,11 @@ export function externalCell(
   fmtAmount: (key: string, v: number) => string,
 ): string {
   if (!isHostResource(r.key)) return "-";
+  if (r.key === "cores" && (r.unresolved ?? 0) > 0) {
+    return `${fmtAmount(r.key, r.external ?? 0)} (${fmtAmount(r.key, r.unresolved ?? 0)} unresolved)`;
+  }
   if (r.external_source === EXTERNAL_UNMEASURED) return "unmeasured";
   return fmtAmount(r.key, r.external ?? 0);
-}
-
-export interface AvailabilityTerm {
-  label: string;
-  value: string;
-  sign: "" | "-";
-}
-
-export function availabilityTerms(r: QueueResource): AvailabilityTerm[] {
-  if (!isHostResource(r.key)) return [];
-  const terms: AvailabilityTerm[] = [
-    { label: "capacity", value: fmtAmount(r.key, r.capacity), sign: "" },
-    { label: "held", value: fmtAmount(r.key, r.held), sign: "-" },
-  ];
-  if ((r.reserved ?? 0) > 0) {
-    terms.push({
-      label: "reserved",
-      value: fmtAmount(r.key, r.reserved ?? 0),
-      sign: "-",
-    });
-  }
-  if (r.external_source === EXTERNAL_UNMEASURED) {
-    terms.push({ label: "external", value: "unmeasured", sign: "-" });
-  } else if ((r.external ?? 0) > 0) {
-    terms.push({
-      label: "external",
-      value: fmtAmount(r.key, r.external ?? 0),
-      sign: "-",
-    });
-  }
-  return terms;
-}
-
-export function availabilityResidual(
-  r: QueueResource,
-  ignoreExternal: boolean,
-): number | null {
-  if (!isHostResource(r.key)) return null;
-  if (ignoreExternal || r.external_source === EXTERNAL_UNMEASURED) return null;
-  return r.capacity - r.held - (r.reserved ?? 0) - (r.external ?? 0);
 }
 
 export function externalUnmeasuredNote(qs: QueueState): string {
@@ -157,21 +120,7 @@ export function externalUnmeasuredNote(qs: QueueState): string {
     )
     .map((r) => r.key);
   if (keys.length === 0) return "";
-  return `External load is unmeasured on ${keys.join(", ")} (host sensor unavailable); none was subtracted from available.`;
-}
-
-export function externalPressureNote(qs: QueueState): string {
-  if (qs.ignore_external) return "";
-  const waiters = qs.waiters ?? [];
-  if (waiters.length === 0) return "";
-  const anyBlocked = waiters.some((w) => !!w.blocking_reason);
-  if (!anyBlocked) return "";
-  for (const r of qs.resources ?? []) {
-    if (isHostResource(r.key) && (r.external ?? 0) > 0 && r.held < r.capacity) {
-      return "External (non-sparkwing) load is the binding constraint; the free capacity above is reserved or already in use by other processes.";
-    }
-  }
-  return "";
+  return `External load is unmeasured on ${keys.join(", ")} (host sensor unavailable).`;
 }
 
 export interface HolderGroup {

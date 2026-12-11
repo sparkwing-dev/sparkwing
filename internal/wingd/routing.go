@@ -42,13 +42,22 @@ func (d *Daemon) routeLocked(events []admission.Event) []delivery {
 			if !c.startAt.IsZero() {
 				wait = now.Sub(c.startAt).Milliseconds()
 			}
-			usedCores, usedMem := d.usedLocked()
-			freeCores := max(0, d.appliedCores-usedCores)
-			freeMem := uint64(0)
-			if d.appliedMem > usedMem {
-				freeMem = d.appliedMem - usedMem
+			room := ev.Capacity
+			grantData := map[string]any{
+				"backfill": ev.BackfillCount > 0, "lease_id": ev.Lease,
+				"headroom_before_cores":  float64(room.Before.MilliCores) / 1000,
+				"headroom_after_cores":   float64(room.After.MilliCores) / 1000,
+				"headroom_before_memory": room.Before.MemoryBytes,
+				"headroom_after_memory":  room.After.MemoryBytes,
+				"external_cores":         d.externalCores, "external_memory": d.externalMem,
+				"ledger_sequence": ev.Seq,
 			}
-			grantData := map[string]any{"backfill": ev.BackfillCount > 0, "headroom_before_cores": freeCores + c.resources.Cores, "headroom_after_cores": freeCores, "headroom_before_memory": freeMem + uint64(max(0, c.resources.MemoryBytes)), "headroom_after_memory": freeMem, "external_cores": d.externalCores, "external_memory": d.externalMem, "lease_id": ev.Lease}
+			grantData["budget_cores"] = float64(room.BudgetMilliCores) / 1000
+			grantData["applied_headroom_cores"] = float64(room.HeadroomMilliCores) / 1000
+			grantData["charged_cores"] = float64(room.ChargeMilliCores) / 1000
+			if room.Exception != "" {
+				grantData["capacity_exception"] = room.Exception
+			}
 			if c.finalizable {
 				d.recordWindow(now, admissionEvent{Kind: eventGrant, WaitMS: wait}, c, grantData)
 			} else {
@@ -56,6 +65,7 @@ func (d *Daemon) routeLocked(events []admission.Event) []delivery {
 				d.recordJournal("grant", c, grantData)
 			}
 			c.role = roleHolder
+			d.resetFamilyCustodyLocked(coveragePreserved, c.pid, c.measurementPID)
 			c.leaseID = ev.Lease
 			c.members = []string{ev.RequestID}
 			d.leaseMembers[ev.Lease] = append([]string(nil), c.members...)
@@ -234,7 +244,7 @@ func (d *Daemon) waiterDeliveriesLocked() []delivery {
 			Key:            blockingSemaphoreKey(remaining, waiter),
 			Position:       waiterPosition(snap.Waiters[:i], waiter) + 1,
 			QueueLength:    qlen,
-			BlockingReason: d.hostBlockingReasonLocked(c, snap),
+			BlockingReason: d.waiterHostReason(waiter, snap.Available, d.costRationale(c)),
 		}})
 	}
 	return out

@@ -42,16 +42,17 @@ func TestRenderQueuePretty_ResourceRowReconciles(t *testing.T) {
 
 func TestExternalAmountDistinguishesUnknownAndUnattributed(t *testing.T) {
 	for _, tc := range []struct {
-		name, source, want string
-		external           float64
+		name, source, want   string
+		external, unresolved float64
 	}{
 		{name: "missing measurement", want: "unknown"},
 		{name: "unmeasured", source: wingwire.ExternalUnmeasured, want: "unmeasured"},
 		{name: "measured", source: wingwire.ExternalMeasured, external: 1.25, want: "1.25"},
 		{name: "unattributed", source: wingwire.ExternalUnattributed, external: 1.25, want: "1.25 (unattributed)"},
+		{name: "unresolved millicores", source: wingwire.ExternalUnattributed, external: 1.003, unresolved: .043, want: "1.003 (0.043 unresolved)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := externalAmount(wingwire.ResourceState{Key: "cores", External: tc.external, ExternalSource: tc.source})
+			got := externalAmount(wingwire.ResourceState{Key: "cores", External: tc.external, ExternalSource: tc.source, Unresolved: tc.unresolved})
 			if got != tc.want {
 				t.Fatalf("ExternalAmount() = %q, want %q", got, tc.want)
 			}

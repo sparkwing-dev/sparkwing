@@ -13,9 +13,9 @@ import (
 func TestProcessMetrics_TimeWeightedAverageAndPIDReuse(t *testing.T) {
 	p := newProcSampler()
 	base := time.Unix(100, 0)
-	p.recordMetricsLocked(42, 7, 1, true, 100, true, base)
-	p.recordMetricsLocked(42, 7, 2, true, 200, true, base.Add(time.Second))
-	p.recordMetricsLocked(42, 7, 4, true, 400, true, base.Add(4*time.Second))
+	p.recordMetricsLocked(42, 7, 1, true, 100, true, base, nil)
+	p.recordMetricsLocked(42, 7, 2, true, 200, true, base.Add(time.Second), nil)
+	p.recordMetricsLocked(42, 7, 4, true, 400, true, base.Add(4*time.Second), nil)
 	usage := p.ProcessUsage(42)
 	if usage.CurrentCPUCores != 4 || usage.PeakCPUCores != 4 || usage.AverageCPUCores != 3.5 {
 		t.Fatalf("CPU measurements = %+v", usage)
@@ -23,7 +23,7 @@ func TestProcessMetrics_TimeWeightedAverageAndPIDReuse(t *testing.T) {
 	if usage.CurrentMemoryBytes != 400 || usage.PeakMemoryBytes != 400 || usage.AverageMemoryBytes != 350 {
 		t.Fatalf("memory measurements = %+v", usage)
 	}
-	p.recordMetricsLocked(42, 8, 0.5, true, 50, true, base.Add(5*time.Second))
+	p.recordMetricsLocked(42, 8, 0.5, true, 50, true, base.Add(5*time.Second), nil)
 	usage = p.ProcessUsage(42)
 	if usage.PeakCPUCores != 0.5 || usage.AverageCPUCores != 0.5 || usage.PeakMemoryBytes != 50 {
 		t.Fatalf("reused PID retained prior process measurements: %+v", usage)
@@ -44,17 +44,14 @@ func TestProcessMetricsSeparateJobsSharingOneHolderProcess(t *testing.T) {
 			t.Fatal(err)
 		}
 		d.byRun[id] = &conn{runID: id, role: roleHolder, pid: 9999, measurementPID: pid, measurementBirth: birth}
-		p.recordMetricsLocked(pid, 7, float64(i+1), true, uint64((i+1)*100), true, time.Unix(100, 0))
+		p.recordMetricsLocked(pid, 7, float64(i+1), true, uint64((i+1)*100), true, time.Unix(100, 0), nil)
 	}
 	qs := d.readQueueState()
 	if len(qs.Holders) != 2 || qs.Holders[0].Usage == nil || qs.Holders[1].Usage == nil || qs.Holders[0].Usage.CurrentMemoryBytes == qs.Holders[1].Usage.CurrentMemoryBytes {
 		t.Fatalf("job readings were not distinct: %+v", qs.Holders)
 	}
-	if roots := d.measurementSample(); len(roots) != 2 {
-		t.Fatalf("job sampling roots = %+v", roots)
-	}
-	if roots := d.holderSample(); len(roots) != 1 || roots[0].PID != 9999 {
-		t.Fatalf("per-job measurement changed owned host attribution: %+v", roots)
+	if roots := d.holderSample(); len(roots) != 3 {
+		t.Fatalf("expected both jobs and their shared holder in the ownership sample, got %+v", roots)
 	}
 	d.byRun["second"].measurementBirth = "reused"
 	qs = d.readQueueState()
@@ -66,7 +63,7 @@ func TestProcessMetricsSeparateJobsSharingOneHolderProcess(t *testing.T) {
 	for _, c := range d.byRun {
 		c.measurementPID = 0
 	}
-	p.recordMetricsLocked(9999, 7, 3, true, 300, true, time.Unix(100, 0))
+	p.recordMetricsLocked(9999, 7, 3, true, 300, true, time.Unix(100, 0), nil)
 	for _, holder := range d.readQueueState().Holders {
 		if holder.Usage != nil {
 			t.Fatalf("shared runner total was reported as job usage: %+v", holder.Usage)
@@ -80,7 +77,7 @@ func TestQueueStateIncludesLiveMeasurementsApartFromCharge(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := newProcSampler()
-	p.recordMetricsLocked(42, 7, 1.5, true, 1024, true, time.Unix(100, 0))
+	p.recordMetricsLocked(42, 7, 1.5, true, 1024, true, time.Unix(100, 0), nil)
 	d.procSampler = p
 	d.byRun["job"] = &conn{runID: "job", role: roleHolder, pid: 42}
 	qs := d.readQueueState()
@@ -97,9 +94,9 @@ func TestProcessMetrics_NewHoldStartsFreshForTheSameProcess(t *testing.T) {
 	p := newProcSampler()
 	base := time.Unix(100, 0)
 	p.retainMetrics([]OwnedRoot{{PID: 42, HeldSince: base}})
-	p.recordMetricsLocked(42, 7, 4, true, 400, true, base)
+	p.recordMetricsLocked(42, 7, 4, true, 400, true, base, nil)
 	p.retainMetrics([]OwnedRoot{{PID: 42, HeldSince: base.Add(time.Second)}})
-	p.recordMetricsLocked(42, 7, 1, true, 100, true, base.Add(time.Second))
+	p.recordMetricsLocked(42, 7, 1, true, 100, true, base.Add(time.Second), nil)
 	usage := p.ProcessUsage(42)
 	if usage.PeakCPUCores != 1 || usage.PeakMemoryBytes != 100 {
 		t.Fatalf("new holder retained prior holder's peaks: %+v", usage)
@@ -109,13 +106,13 @@ func TestProcessMetrics_NewHoldStartsFreshForTheSameProcess(t *testing.T) {
 func TestProcessMetrics_UnreadableIntervalsDoNotChangeAverage(t *testing.T) {
 	p := newProcSampler()
 	base := time.Unix(100, 0)
-	p.recordMetricsLocked(42, 7, 1, true, 100, true, base)
-	p.recordMetricsLocked(42, 7, 2, true, 200, true, base.Add(time.Second))
-	p.recordMetricsLocked(42, 7, 0, false, 0, false, base.Add(10*time.Second))
+	p.recordMetricsLocked(42, 7, 1, true, 100, true, base, nil)
+	p.recordMetricsLocked(42, 7, 2, true, 200, true, base.Add(time.Second), nil)
+	p.recordMetricsLocked(42, 7, 0, false, 0, false, base.Add(10*time.Second), nil)
 	if usage := p.ProcessUsage(42); usage.CPUMeasured || usage.MemoryMeasured {
 		t.Fatalf("unreadable process reported measured: %+v", usage)
 	}
-	p.recordMetricsLocked(42, 7, 3, true, 300, true, base.Add(20*time.Second))
+	p.recordMetricsLocked(42, 7, 3, true, 300, true, base.Add(20*time.Second), nil)
 	usage := p.ProcessUsage(42)
 	if usage.AverageCPUCores != 2 || usage.AverageMemoryBytes != 200 {
 		t.Fatalf("unreadable interval changed averages: %+v", usage)
@@ -134,7 +131,7 @@ func TestProcessMetrics_StallSamplingDoesNotAdvanceMeasurement(t *testing.T) {
 	d := &Daemon{procSampler: p}
 	pid := os.Getpid()
 	roots := []OwnedRoot{{PID: pid, HeldSince: time.Now()}}
-	d.sampleProcessUsage(roots)
+	d.sampleProcessUsage(roots, nil)
 	before := p.ProcessUsage(pid)
 	if before == nil || !before.MemoryMeasured || before.CPUMeasured {
 		t.Fatalf("first measurement = %+v", before)
@@ -146,20 +143,20 @@ func TestProcessMetrics_StallSamplingDoesNotAdvanceMeasurement(t *testing.T) {
 	if *after != *before {
 		t.Fatalf("stall sampling changed job measurement: before %+v, after %+v", before, after)
 	}
-	d.sampleProcessUsage(roots)
+	d.sampleProcessUsage(roots, nil)
 	if usage := p.ProcessUsage(pid); !usage.CPUMeasured {
 		t.Fatalf("second measurement lost its CPU baseline: %+v", usage)
 	}
 	for _, gap := range []bool{false, true} {
 		if gap {
-			d.sampleProcessUsage(nil)
+			d.sampleProcessUsage(nil, nil)
 		}
 		roots[0].HeldSince = roots[0].HeldSince.Add(time.Second)
-		d.sampleProcessUsage(roots)
+		d.sampleProcessUsage(roots, nil)
 		if usage := p.ProcessUsage(pid); usage.CPUMeasured {
 			t.Fatalf("new hold inherited an earlier CPU interval (gap=%t): %+v", gap, usage)
 		}
-		d.sampleProcessUsage(roots)
+		d.sampleProcessUsage(roots, nil)
 		if usage := p.ProcessUsage(pid); !usage.CPUMeasured {
 			t.Fatalf("new hold lost its own CPU baseline (gap=%t): %+v", gap, usage)
 		}
