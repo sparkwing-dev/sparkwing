@@ -64,7 +64,7 @@ func (clock darwinCPUClock) processUsage(pid int) (rusageInfoV1, bool) {
 
 // safety: ptrace temporarily makes the debugger the tracee’s reported parent.
 func darwinTraced(proc unix.KinfoProc) bool {
-	const pTraced = 0x00000800 // P_TRACED in sys/proc.h
+	const pTraced = 0x00000800
 	return proc.Proc.P_flag&pTraced != 0 || proc.Proc.P_oppid != 0
 }
 

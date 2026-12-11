@@ -161,7 +161,7 @@ func (s *ownedProcSampler) sampleWithDeferred(roots []OwnedRoot, arbitratedCores
 	roots = slices.Clone(roots)
 	for i, root := range roots {
 		if _, present := procs[root.PID]; !present || !windowsTreeMeasured(collectSubtree(root.PID, children, root.Members...), procs) {
-			// A missing live tree can still carry a verified exit from this interval.
+			// safety: a missing live tree can still carry a verified exit from this interval.
 			roots[i].retired = true
 		}
 	}

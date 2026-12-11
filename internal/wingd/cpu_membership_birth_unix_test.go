@@ -38,7 +38,7 @@ func TestFirstWindowCPURequiresEnrollmentBeforeFork(t *testing.T) {
 			job, _, _ := grant("compiler")
 			neighbor, otherPID, otherBirth := grant("neighbor")
 			baselineReady := false
-			for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
+			for range 100 {
 				st, _, ok, err := d.sampleHostAndOwned(d.holderSample())
 				if err != nil {
 					t.Fatal(err)
@@ -47,6 +47,7 @@ func TestFirstWindowCPURequiresEnrollmentBeforeFork(t *testing.T) {
 					baselineReady = true
 					break
 				}
+				consumeProcessCPU(t, 25*time.Millisecond)
 			}
 			if !baselineReady {
 				t.Fatal("host and process counters did not establish a baseline")
@@ -99,7 +100,7 @@ func TestFirstWindowCPURequiresEnrollmentBeforeFork(t *testing.T) {
 			var byRoot map[int]float64
 			var ok bool
 			previous := sampler.lastAt
-			for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
+			for range 100 {
 				stat, byRoot, ok, err = d.sampleHostAndOwned(d.holderSample())
 				if err != nil {
 					t.Fatal(err)
@@ -107,6 +108,7 @@ func TestFirstWindowCPURequiresEnrollmentBeforeFork(t *testing.T) {
 				if !stat.cpuWindowUnchanged {
 					break
 				}
+				consumeProcessCPU(t, 25*time.Millisecond)
 			}
 			if !ok {
 				t.Fatalf("first CPU window unavailable: measured=%v, unchanged=%v, start=%v, end=%v", stat.CPUMeasured, stat.cpuWindowUnchanged, stat.CPUWindowStart, stat.CPUWindowEnd)
