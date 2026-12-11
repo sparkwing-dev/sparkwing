@@ -383,16 +383,20 @@ func TestCPUMembershipPublishesReconciledCPUAcrossAdditions(t *testing.T) {
 				PID: root, HeldSince: held, Members: []int{command}, familyObservedSince: held, ownership: sample,
 				Births:     map[int]string{root: processes[root].birthToken(), command: processes[command].birthToken()},
 				registered: map[int]*commandCounters{command: counters},
-				finished: []commandExit{{PID: child, StartTicks: 3, Owner: root, HeldSince: held, Finished: end, Seconds: .125,
-					registered: &commandCounters{At: counters.At}, parentChain: []processIdentity{{command, 2}}}},
+				finished: []commandExit{{
+					PID: child, StartTicks: 3, Owner: root, HeldSince: held, Finished: end, Seconds: .125,
+					registered: &commandCounters{At: counters.At}, parentChain: []processIdentity{{command, 2}},
+				}},
 			}}
 			prior := map[int]processCPUReading{
 				root:    {startTicks: 1, owner: root, ownerSince: held, birth: born, anchor: true},
 				command: {startTicks: 2, birth: born, cpuSeconds: .1, reapedSeconds: .0625},
 			}
 			current := maps.Clone(prior)
-			current[command] = processCPUReading{startTicks: 2, owner: root, ownerSince: held, birth: born, anchor: true,
-				enrolledAt: counters.At, cpuSeconds: .625, reapedSeconds: .5}
+			current[command] = processCPUReading{
+				startTicks: 2, owner: root, ownerSince: held, birth: born, anchor: true,
+				enrolledAt: counters.At, cpuSeconds: .625, reapedSeconds: .5,
+			}
 			sampler := &ownedProcSampler{
 				last:       map[processIdentity]cpuSample{{root, 1}: {owner: root, at: start}},
 				lastFamily: prior, lastMembership: previous, lastAt: start, seenSince: start,
