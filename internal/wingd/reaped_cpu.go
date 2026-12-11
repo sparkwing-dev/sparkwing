@@ -261,14 +261,12 @@ func assignProcessCPUOwners(before, after, rows map[int]processCPUReading, roots
 	since := make(map[int]time.Time, len(verified))
 	for _, root := range verified {
 		if row, ok := rows[root.PID]; ok && root.Births[root.PID] != "" {
-			row.anchor = true
-			row.enrolledAt = root.enrollment(root.PID)
+			row.markAnchor(root, root.PID)
 			rows[root.PID] = row
 		}
 		for _, pid := range root.Members {
 			if row, ok := rows[pid]; ok && root.Births[pid] != "" {
-				row.anchor = true
-				row.enrolledAt = root.enrollment(pid)
+				row.markAnchor(root, pid)
 				rows[pid] = row
 			}
 		}

@@ -154,6 +154,12 @@ func (s *ownershipSample) measureContinuing(before, after map[int]processCPURead
 	}
 	continuous := s.continuous()
 	continuing := make(map[int]bool)
+	sameParent := func(pid int) bool {
+		old, now := before[pid], after[pid]
+		return old.startTicks != 0 && old.startTicks == now.startTicks && !old.parentUncertain && !now.parentUncertain &&
+			old.parentPID > 0 && old.parentPID == now.parentPID && old.parentStartTicks != 0 && old.parentStartTicks == now.parentStartTicks &&
+			old.parentStartTicks == before[old.parentPID].startTicks && now.parentStartTicks == after[now.parentPID].startTicks
+	}
 	var covered func(int) bool
 	covered = func(pid int) bool {
 		if known, ok := continuing[pid]; ok {
@@ -164,9 +170,9 @@ func (s *ownershipSample) measureContinuing(before, after map[int]processCPURead
 		if !continuous || old.owner <= 0 || now.owner <= 0 || old.startTicks == 0 || old.startTicks != now.startTicks {
 			return false
 		}
-		if old.anchor {
-			continuing[pid] = now.anchor
-		} else if !old.parentUncertain && !now.parentUncertain && old.parentPID > 0 && old.parentPID == now.parentPID && old.parentStartTicks != 0 && old.parentStartTicks == now.parentStartTicks && old.parentStartTicks == before[old.parentPID].startTicks {
+		if old.anchor && now.anchor {
+			continuing[pid] = true
+		} else if sameParent(pid) {
 			continuing[pid] = covered(old.parentPID)
 		}
 		return continuing[pid]
@@ -190,14 +196,32 @@ func (s *ownershipSample) measureContinuing(before, after map[int]processCPURead
 				since = s.membership.coverage.since
 			}
 			enrolled[pid] = since
-		} else if covered(pid) {
-			enrolled[pid] = start
-		} else if before[pid].startTicks != row.startTicks && row.bornAfter(start, after[row.parentPID]) {
-			since := enrolledSince(row.parentPID)
-			if !since.IsZero() && row.earliestBirth.After(since) {
-				enrolled[pid] = row.earliestBirth
+		}
+		if since := enrolled[pid]; !since.IsZero() && !since.After(start) {
+			return since
+		}
+		// safety: a later explicit claim must preserve earlier machine ownership
+		// proved by the same process or its independently verified ancestry.
+		var inherited time.Time
+		switch {
+		case covered(pid):
+			inherited = start
+		case sameParent(pid):
+			if since := enrolledSince(row.parentPID); !since.IsZero() {
+				inherited = since
+				if inherited.Before(start) {
+					inherited = start
+				}
+			}
+		case before[pid].startTicks != row.startTicks && row.bornAfter(start, after[row.parentPID]):
+			if since := enrolledSince(row.parentPID); !since.IsZero() {
+				inherited = since
+				if row.earliestBirth.After(since) {
+					inherited = row.earliestBirth
+				}
 			}
 		}
+		enrolled[pid] = earliestCoverage(enrolled[pid], inherited)
 		return enrolled[pid]
 	}
 	terminal := make(map[int]bool, len(exits))
@@ -263,14 +287,21 @@ func (s *ownershipSample) unassignedCores(byRoot map[int]float64) float64 {
 	return max(0, unassigned)
 }
 
-func (root OwnedRoot) enrollment(pid int) time.Time {
-	if pid == root.PID && !root.leaseRootSince.IsZero() {
-		return root.leaseRootSince
+func earliestCoverage(a, b time.Time) time.Time {
+	if a.IsZero() || !b.IsZero() && b.Before(a) {
+		return b
+	}
+	return a
+}
+
+func (r *processCPUReading) markAnchor(root OwnedRoot, pid int) {
+	r.anchor = true
+	if pid == root.PID {
+		r.enrolledAt = earliestCoverage(r.enrolledAt, root.leaseRootSince)
 	}
 	if cmd := root.registered[pid]; cmd != nil {
-		return cmd.At
+		r.enrolledAt = earliestCoverage(r.enrolledAt, cmd.At)
 	}
-	return time.Time{}
 }
 
 func liveCPUReadings(processes map[int]ownedProcess, owners map[processIdentity]int, roots []OwnedRoot) map[int]processCPUReading {
@@ -282,8 +313,7 @@ func liveCPUReadings(processes map[int]ownedProcess, owners map[processIdentity]
 	for _, root := range roots {
 		for pid, token := range root.Births {
 			if row, ok := rows[pid]; ok && token != "" && processes[pid].birthToken() == token {
-				row.anchor = true
-				row.enrolledAt = root.enrollment(pid)
+				row.markAnchor(root, pid)
 				rows[pid] = row
 			}
 		}

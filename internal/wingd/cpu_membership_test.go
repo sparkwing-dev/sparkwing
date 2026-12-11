@@ -234,3 +234,110 @@ func TestFirstWindowCPURequiresDatedAncestry(t *testing.T) {
 		})
 	}
 }
+
+func TestFirstWindowCPURequiresContinuousOuterCoverageAcrossNestedClaims(t *testing.T) {
+	const used = .2
+	check := func(t *testing.T, scope string, expected float64, depth, claims int, differentJob, reverse bool) {
+		t.Helper()
+		start := time.Now()
+		end := start.Add(time.Second)
+		worker := 3 + depth
+		before := make(map[int]processCPUReading)
+		rows := make(map[int]processCPUReading)
+		coverage := &familyCustody{since: start}
+		earlier, later := &cpuMembership{coverage: coverage}, &cpuMembership{coverage: coverage}
+		outer := processCPUReading{owner: 2, startTicks: 2, anchor: true, enrolledAt: start.Add(10 * time.Millisecond)}
+		if scope == "born before outer enrollment" {
+			outer.enrolledAt = start.Add(time.Duration(worker*20-10) * time.Millisecond)
+		}
+		if scope == "late outer" {
+			outer.enrolledAt = start.Add(850 * time.Millisecond)
+		}
+		rows[2] = outer
+		if scope == "present before outer enrollment" {
+			before[2] = processCPUReading{startTicks: 2}
+		}
+		if scope == "revoked" {
+			later.coverage = &familyCustody{since: start.Add(800 * time.Millisecond)}
+		}
+		for pid := 3; pid <= worker; pid++ {
+			birth := start.Add(time.Duration(pid*20) * time.Millisecond)
+			row := processCPUReading{owner: rows[pid-1].owner, startTicks: uint64(pid), parentPID: pid - 1, parentStartTicks: uint64(pid - 1), earliestBirth: birth}
+			if pid == worker {
+				row.cpuSeconds = used
+			} else {
+				if scope == "born before outer enrollment" || scope == "present before outer enrollment" {
+					row.cpuSeconds = .025
+				}
+				if scope == "present before outer enrollment" {
+					row.earliestBirth = start.Add(-time.Second)
+					old := row
+					old.owner, old.cpuSeconds = 0, .01
+					before[pid] = old
+				}
+				if claims&(1<<(pid-3)) != 0 {
+					rank := pid
+					if reverse {
+						rank = worker - pid
+					}
+					row.anchor = true
+					row.enrolledAt = start.Add(time.Duration(700+rank) * time.Millisecond)
+					if differentJob {
+						row.owner = pid
+					}
+				}
+			}
+			if pid == 3 && scope == "uncertain edge" {
+				row.parentUncertain = true
+			}
+			rows[pid] = row
+		}
+		var exits []commandExit
+		if scope == "terminal ancestor" {
+			exits = []commandExit{{PID: 3, StartTicks: 3, Finished: end}}
+		}
+		sample := &ownershipSample{membership: later, previous: earlier}
+		sample.measureContinuing(before, rows, exits, start, end, 4)
+		got := sample.retainedCores()
+		sample.assignLive(worker, rows[worker].owner, expected/2)
+		combined := expected/2 + sample.unassignedCores(map[int]float64{rows[worker].owner: expected / 2})
+		if got != expected || combined != expected {
+			t.Fatalf("%s, depth=%d claims=%b different job=%v reverse=%v: aggregate %.3f, combined %.3f, want %.3f", scope, depth, claims, differentJob, reverse, got, combined, expected)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		want float64
+	}{
+		{"born under outer", used}, {"born before outer enrollment", used}, {"present before outer enrollment", used},
+		{"late outer", 0}, {"revoked", 0}, {"uncertain edge", 0}, {"terminal ancestor", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for depth := 1; depth <= 4; depth++ {
+				for claims := 0; claims < 1<<depth; claims++ {
+					for _, differentJob := range []bool{false, true} {
+						for _, reverse := range []bool{false, true} {
+							check(t, tc.name, tc.want, depth, claims, differentJob, reverse)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestFirstWindowCPURequiresEarliestVerifiedEnrollment(t *testing.T) {
+	old := time.Now()
+	recent := old.Add(time.Second)
+	outer := OwnedRoot{PID: 2, leaseRootSince: recent, registered: map[int]*commandCounters{2: {At: old}}}
+	inner := OwnedRoot{PID: 3, registered: map[int]*commandCounters{2: {At: recent}}}
+	for _, roots := range [][]OwnedRoot{{outer, inner}, {inner, outer}} {
+		var row processCPUReading
+		for _, root := range roots {
+			row.markAnchor(root, 2)
+		}
+		if !row.anchor || !row.enrolledAt.Equal(old) {
+			t.Fatalf("overlapping verified enrollments produced %v, want %v", row.enrolledAt, old)
+		}
+	}
+}
