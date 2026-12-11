@@ -313,10 +313,9 @@ type ResourceState struct {
 	// measured is unknown and treating it as measured renders a zero the
 	// daemon never stood behind.
 	ExternalSource string `json:"external_source,omitempty"`
-	// Available is what a new run can actually draw right now: capacity
-	// minus the reserve, minus external load, minus what sparkwing
-	// already holds, floored at zero. This, not Capacity-Held, is what
-	// gates host admission. Zero for semaphore rows.
+	// Available is ordinary grantable room from the ledger. Host admission caps
+	// machine headroom at the configured budget before subtracting held charges.
+	// Semaphore rows use Capacity and Held.
 	Available float64 `json:"available,omitempty"`
 }
 
@@ -543,9 +542,11 @@ type Waiter struct {
 // Waiters appear in admission order -- index zero is admitted next.
 // This is the payload behind the CLI's queue view.
 type QueueState struct {
-	Resources []ResourceState `json:"resources,omitempty"`
-	Holders   []Holder        `json:"holders,omitempty"`
-	Waiters   []Waiter        `json:"waiters,omitempty"`
+	// AdmissionRevision identifies the committed admission state used for this view.
+	AdmissionRevision uint64          `json:"admission_revision,omitempty"`
+	Resources         []ResourceState `json:"resources,omitempty"`
+	Holders           []Holder        `json:"holders,omitempty"`
+	Waiters           []Waiter        `json:"waiters,omitempty"`
 	// AdmissionMode is the machine-local host contention policy. Empty means
 	// the serving daemon predates configurable admission.
 	AdmissionMode string `json:"admission_mode,omitempty"`

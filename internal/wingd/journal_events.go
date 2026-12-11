@@ -30,6 +30,10 @@ func (d *Daemon) recordJournal(kind string, c *conn, data map[string]any) {
 			r.Data["owner_run_id"] = c.ownerRunID
 		}
 	}
+	if kind == "grant" && c != nil {
+		d.admissionGrantJournal = append(d.admissionGrantJournal, r)
+		return
+	}
 	d.journal.Enqueue(r)
 }
 

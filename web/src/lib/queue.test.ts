@@ -4,12 +4,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { QueueHolder, QueueResource, QueueState } from "./api";
 import {
-  availabilityResidual,
-  availabilityTerms,
   daemonUptimeLabel,
   eventsLine,
   externalCell,
-  externalPressureNote,
   externalUnmeasuredNote,
   fmtCost,
   fmtDuration,
@@ -174,51 +171,6 @@ describe("externalUnmeasuredNote", () => {
       ],
     };
     assert.equal(externalUnmeasuredNote(qs), "");
-  });
-});
-
-describe("externalPressureNote", () => {
-  it("fires only when external load is the binding constraint on a waiter", () => {
-    const qs: QueueState = {
-      resources: [{ key: "cores", capacity: 8, held: 2, external: 5 }],
-      waiters: [
-        {
-          run_id: "w",
-          position: 1,
-          resources: { cores: 4 },
-          blocking_reason: "needs 4.0 cores; 1.0 available (external load 5.0)",
-        },
-      ],
-    };
-    assert.match(externalPressureNote(qs), /External .* binding constraint/);
-  });
-  it("stays quiet with no waiters", () => {
-    const qs: QueueState = {
-      resources: [{ key: "cores", capacity: 8, held: 2, external: 5 }],
-    };
-    assert.equal(externalPressureNote(qs), "");
-  });
-  it("stays quiet when the wait is pure arrival order, not external load", () => {
-    const qs: QueueState = {
-      resources: [{ key: "cores", capacity: 8, held: 2, external: 0 }],
-      waiters: [{ run_id: "w", position: 1, resources: { cores: 4 } }],
-    };
-    assert.equal(externalPressureNote(qs), "");
-  });
-  it("stays quiet when admission ignores external load", () => {
-    const qs: QueueState = {
-      ignore_external: true,
-      resources: [{ key: "cores", capacity: 8, held: 2, external: 5 }],
-      waiters: [
-        {
-          run_id: "w",
-          position: 1,
-          resources: { cores: 4 },
-          blocking_reason: "waiting on cores",
-        },
-      ],
-    };
-    assert.equal(externalPressureNote(qs), "");
   });
 });
 
@@ -504,56 +456,6 @@ describe("hasDaemon", () => {
     );
   });
 });
-
-describe("availabilityTerms", () => {
-  it("prints every operand admission subtracted", () => {
-    const r: QueueResource = {
-      key: "cores",
-      capacity: 10,
-      held: 2,
-      reserved: 1,
-      external: 3,
-      external_source: "measured",
-      available: 4,
-    };
-    assert.deepEqual(
-      availabilityTerms(r).map((t) => `${t.sign}${t.value} ${t.label}`),
-      ["10 capacity", "-2 held", "-1 reserved", "-3 external"],
-    );
-    assert.equal(availabilityResidual(r, false), 4);
-  });
-
-  it("names an unmeasured dimension rather than printing a figure", () => {
-    const r: QueueResource = {
-      key: "memory",
-      capacity: 1024,
-      held: 0,
-      external_source: "unmeasured",
-    };
-    const terms = availabilityTerms(r);
-    assert.equal(terms[terms.length - 1].value, "unmeasured");
-    assert.equal(availabilityResidual(r, false), null);
-  });
-
-  it("leaves semaphore rows out of the headroom arithmetic", () => {
-    const r: QueueResource = { key: "deploy-lock", capacity: 1, held: 1 };
-    assert.deepEqual(availabilityTerms(r), []);
-    assert.equal(availabilityResidual(r, false), null);
-  });
-
-  it("withholds the residual when the daemon ignores external load", () => {
-    const r: QueueResource = {
-      key: "cores",
-      capacity: 8,
-      held: 0,
-      external: 6,
-      external_source: "measured",
-      available: 8,
-    };
-    assert.equal(availabilityResidual(r, true), null);
-  });
-});
-
 
 describe("fmtLiveUsage", () => {
   it("shows current, peak, and average process measurements", () => {

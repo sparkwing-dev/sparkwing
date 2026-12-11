@@ -212,6 +212,7 @@ func (d *Daemon) pruneAdmissionTicketsLocked() {
 }
 
 func (d *Daemon) rollbackAdmissionLocked(err error) error {
+	d.admissionGrantJournal = nil
 	clear(d.admissionRunEvents)
 	d.admissionRunEvents = d.admissionRunEvents[:0]
 	if len(d.admissionCommitted) > 0 {
@@ -237,6 +238,10 @@ func (d *Daemon) commitAdmissionLocked() error {
 		return d.rollbackAdmissionLocked(fmt.Errorf("wingd: commit machine admission: %w", err))
 	}
 	d.admissionCommitted = data
+	for _, record := range d.admissionGrantJournal {
+		d.journal.Enqueue(record)
+	}
+	d.admissionGrantJournal = nil
 	d.publishAdmissionRunEvents()
 	if d.admissionChanged != nil {
 		close(d.admissionChanged)

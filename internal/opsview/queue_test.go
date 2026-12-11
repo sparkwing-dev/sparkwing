@@ -3,7 +3,6 @@ package opsview
 import (
 	"bytes"
 	"encoding/json"
-	"math"
 	"strconv"
 	"strings"
 	"testing"
@@ -11,10 +10,10 @@ import (
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
-func TestRenderQueuePretty_ResourceRowReconciles(t *testing.T) {
+func TestRenderQueuePretty_ReportsCappedLedgerAvailability(t *testing.T) {
 	qs := wingwire.QueueState{
 		Resources: []wingwire.ResourceState{
-			{Key: "cores", Capacity: 10, Held: 0, Reserved: 2, External: 4.07, ExternalSource: wingwire.ExternalMeasured, Available: 3.93},
+			{Key: "cores", Capacity: 2, Held: 1.999, Reserved: 2, External: 4.07, ExternalSource: wingwire.ExternalMeasured, Available: 0.001},
 		},
 		Holders: []wingwire.Holder{{RunID: "run-a", Resources: wingwire.HostResources{Cores: 1}}},
 		Waiters: []wingwire.Waiter{{RunID: "run-b", Position: 1, Resources: wingwire.HostResources{Cores: 5}}},
@@ -24,7 +23,7 @@ func TestRenderQueuePretty_ResourceRowReconciles(t *testing.T) {
 		t.Fatalf("render pretty: %v", err)
 	}
 	out := buf.String()
-	if !strings.Contains(out, "available = capacity - in use - reserved") {
+	if !strings.Contains(out, "Available shows ordinary grantable capacity. External shows observed host pressure.") {
 		t.Fatalf("missing legend line:\n%s", out)
 	}
 	if !strings.Contains(out, "\nRunning\n") || !strings.Contains(out, "\nQueued\n") {
@@ -34,9 +33,8 @@ func TestRenderQueuePretty_ResourceRowReconciles(t *testing.T) {
 	if !ok {
 		t.Fatalf("no cores row parsed from:\n%s", out)
 	}
-	if got := cap - held - reserved - external; math.Abs(got-available) > 1e-9 {
-		t.Fatalf("row does not reconcile: %v - %v - %v - %v = %v, printed available %v",
-			cap, held, reserved, external, got, available)
+	if cap != 2 || held != 1.999 || reserved != 2 || external != 4.07 || available != 0.001 {
+		t.Fatalf("unexpected resource row:\n%s", out)
 	}
 }
 

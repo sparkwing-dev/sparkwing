@@ -1180,6 +1180,14 @@ func touchesAny(s spec, set map[resource]bool) bool {
 	return false
 }
 
+func (l *Ledger) availableHost() grantRoom {
+	memory := min(l.totalMemory, l.headroomMemory)
+	return grantRoom{
+		MilliCores:  max(0, min(l.totalMilliCores, l.headroomMilliCores)-l.usedMilliCores),
+		MemoryBytes: memory - min(memory, l.usedMemory),
+	}
+}
+
 func (l *Ledger) hostFits(s spec) bool {
 	if l.resourcesIdle() {
 		return true
@@ -1328,6 +1336,7 @@ func (l *Ledger) grant(s spec, kind EventKind) (Lease, []LeaseID, []Event) {
 		sem.lastCapacity = c.capacity
 		sem.holds = append(sem.holds, &hold{lease: id, cost: c.cost, capacity: c.capacity})
 	}
+	before := l.availableHost()
 	l.usedMilliCores += s.milliCores
 	l.usedMemory += s.memory
 	l.leases[id] = &lease{
@@ -1350,6 +1359,10 @@ func (l *Ledger) grant(s spec, kind EventKind) (Lease, []LeaseID, []Event) {
 	l.tokens[token] = id
 	l.memberOf[s.id] = id
 	ev := l.newEvent(kind, s.id)
+	ev.Capacity = &GrantCapacity{
+		Before: before, After: l.availableHost(),
+		BudgetMilliCores: l.totalMilliCores, HeadroomMilliCores: l.headroomMilliCores, ChargeMilliCores: s.milliCores,
+	}
 	ev.Lease = id
 	events = append(events, ev)
 	return Lease{ID: id, Token: token}, evicted, events

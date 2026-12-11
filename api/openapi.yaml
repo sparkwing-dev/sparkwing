@@ -7961,6 +7961,8 @@ components:
       properties:
         admission_mode:
           type: string
+        admission_revision:
+          type: integer
         budget:
           anyOf:
             - $ref: '#/components/schemas/pkg.wingwire.BudgetState'

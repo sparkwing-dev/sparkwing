@@ -38,7 +38,7 @@ func (d *Daemon) readQueueStateWithEstimator(estimate func(*wingwire.QueueState,
 
 func (d *Daemon) buildQueueStateLocked() (wingwire.QueueState, admission.Snapshot) {
 	snap := d.ledger.Snapshot()
-	var qs wingwire.QueueState
+	qs := wingwire.QueueState{AdmissionRevision: d.admissionRevision}
 	qs.DaemonVersion = d.cfg.Version
 	qs.AdmissionMode = string(d.cfg.admissionPolicy().Mode)
 	if !d.startedAt.IsZero() {

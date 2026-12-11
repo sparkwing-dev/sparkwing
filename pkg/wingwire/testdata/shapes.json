@@ -374,6 +374,11 @@
       "type": "QueueState",
       "fields": [
         {
+          "name": "admission_revision",
+          "kind": "uint64",
+          "omitempty": true
+        },
+        {
           "name": "resources",
           "kind": "[]struct",
           "omitempty": true,

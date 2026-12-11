@@ -126,7 +126,20 @@ const (
 	EventOrphaned EventKind = "orphaned"
 )
 
+type grantRoom struct {
+	MilliCores  int64
+	MemoryBytes uint64
+}
+
+// GrantCapacity records ordinary host availability at one ledger transition.
+type GrantCapacity struct {
+	Before, After                                          grantRoom
+	BudgetMilliCores, HeadroomMilliCores, ChargeMilliCores int64
+}
+
 type Event struct {
+	Capacity *GrantCapacity `json:"-"`
+
 	Seq uint64 `json:"seq"`
 
 	Kind EventKind `json:"kind"`

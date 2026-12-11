@@ -6,9 +6,8 @@ import type {
 } from "@/lib/resourceObservability";
 import { humanBytes, trimFloat } from "@/lib/queue";
 import {
-  Area,
   CartesianGrid,
-  ComposedChart,
+  LineChart,
   Line,
   ResponsiveContainer,
   Tooltip,
@@ -52,37 +51,36 @@ export default function HostPressureChart({
             Live host pressure
           </div>
           <div className="text-[10px] text-[var(--muted)]">
-            Sparkwing jobs are held reservations. External apps are measured
-            host use outside Sparkwing.
+            Held reservations and the admission ceiling use ledger values.
+            External pressure comes from host observations.
           </div>
         </div>
         <div className="flex flex-wrap gap-3 text-[10px] text-[var(--muted)]">
-          <Legend color="var(--chart-cpu)" label="Sparkwing jobs" />
-          <Legend color="var(--chart-external)" label="External apps" />
+          <Legend color="var(--chart-cpu)" label="Held reservations" />
+          <Legend color="var(--chart-external)" label="External pressure" />
           <Legend color="var(--chart-host-reserve)" label="Host reserve" />
-          <Legend color="var(--chart-capacity)" label="Capacity" line />
+          <Legend color="var(--chart-capacity)" label="Admission ceiling" />
         </div>
       </div>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {cpu.length > 0 && (
-          <PressureArea
+          <PressureLines
             title="CPU"
             data={cpu}
             formatter={(value) => `${trimFloat(value)} cores`}
           />
         )}
         {memory.length > 0 && (
-          <PressureArea title="Memory" data={memory} formatter={humanBytes} />
+          <PressureLines title="Memory" data={memory} formatter={humanBytes} />
         )}
       </div>
       <div className="text-[10px] text-[var(--muted)]">
         History starts when this page opens and keeps the latest five minutes.
-        An external gap means the host sensor reported unmeasured, not zero.
+        A gap marks an unavailable external reading.
       </div>
       {ignoreExternal && (
         <div className="text-[10px] text-[var(--warning)]">
-          External load is shown, but this daemon is configured not to subtract
-          it from admission capacity.
+          This daemon displays external pressure and ignores it when admitting work.
         </div>
       )}
     </div>
@@ -92,18 +90,14 @@ export default function HostPressureChart({
 function Legend({
   color,
   label,
-  line,
 }: {
   color: string;
   label: string;
-  line?: boolean;
 }) {
   return (
     <span className="inline-flex items-center gap-1">
       <span
-        className={
-          line ? "h-px w-3" : "h-2 w-2 rounded-[var(--radius-control)]"
-        }
+        className="h-px w-3"
         style={{ background: color }}
       />
       {label}
@@ -139,7 +133,7 @@ function chartData(
   });
 }
 
-function PressureArea({
+function PressureLines({
   title,
   data,
   formatter,
@@ -155,7 +149,7 @@ function PressureArea({
       </div>
       <div className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--chart-surface)]">
         <ResponsiveContainer width="100%" height={180}>
-          <ComposedChart data={data}>
+          <LineChart data={data}>
             <CartesianGrid
               strokeDasharray="3 3"
               stroke="var(--chart-grid)"
@@ -175,39 +169,30 @@ function PressureArea({
               labelFormatter={(value) => elapsedLabel(value as number)}
               formatter={(value) => formatter(Number(value))}
             />
-            <Area
-              name="Sparkwing jobs"
-              type="monotone"
+            <Line
+              name="Held reservations"
+              type="stepAfter"
               dataKey="held"
-              stackId="pressure"
               stroke="var(--chart-cpu)"
-              fill="var(--chart-cpu)"
-              fillOpacity={0.45}
               dot={false}
             />
-            <Area
+            <Line
               name="Host reserve"
-              type="monotone"
+              type="stepAfter"
               dataKey="reserved"
-              stackId="pressure"
               stroke="var(--chart-host-reserve)"
-              fill="var(--chart-host-reserve)"
-              fillOpacity={0.4}
               dot={false}
             />
-            <Area
-              name="External apps"
-              type="monotone"
+            <Line
+              name="External pressure"
+              type="stepAfter"
               dataKey="external"
-              stackId="pressure"
               stroke="var(--chart-external)"
-              fill="var(--chart-external)"
-              fillOpacity={0.5}
               connectNulls={false}
               dot={false}
             />
             <Line
-              name="Capacity"
+              name="Admission ceiling"
               type="stepAfter"
               dataKey="capacity"
               stroke="var(--chart-capacity)"
@@ -215,7 +200,7 @@ function PressureArea({
               strokeWidth={1}
               dot={false}
             />
-          </ComposedChart>
+          </LineChart>
         </ResponsiveContainer>
       </div>
     </div>

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -172,9 +173,6 @@ func renderQueuePrettyAt(out io.Writer, qs wingwire.QueueState, now time.Time) e
 	if note := externalAttributionNote(qs); note != "" {
 		fmt.Fprintln(out, DisplayText(note))
 	}
-	if note := ExternalPressureNote(qs); note != "" {
-		fmt.Fprintf(out, "\n%s\n", DisplayText(note))
-	}
 
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, "Running")
@@ -313,7 +311,7 @@ func resourceAvailable(r wingwire.ResourceState) float64 {
 func resourceLegend(qs wingwire.QueueState) string {
 	for _, r := range qs.Resources {
 		if isHostResource(r.Key) {
-			return "available = capacity - in use - reserved (kept free for the rest of the machine) - external (other processes, smoothed)"
+			return "Available shows ordinary grantable capacity. External shows observed host pressure."
 		}
 	}
 	return ""
@@ -547,22 +545,6 @@ func externalIgnoredNote(qs wingwire.QueueState) string {
 		note += ", " + src
 	}
 	return note + ")"
-}
-
-func ExternalPressureNote(qs wingwire.QueueState) string {
-	if qs.IgnoreExternal || len(qs.Waiters) == 0 {
-		return ""
-	}
-	for _, r := range qs.Resources {
-		if isHostResource(r.Key) && r.External > 0 && r.Held < r.Capacity {
-			for _, wt := range qs.Waiters {
-				if wt.BlockingReason != "" {
-					return "note: external (non-sparkwing) load is the binding constraint; free capacity above is reserved or already in use by other processes"
-				}
-			}
-		}
-	}
-	return ""
 }
 
 type queueDriftNote struct {
@@ -894,6 +876,9 @@ func fmtElapsed(ms int64) string {
 func trimFloat(v float64) string {
 	if v == float64(int64(v)) {
 		return fmt.Sprintf("%d", int64(v))
+	}
+	if math.Round(v*1000) != math.Round(v*100)*10 {
+		return fmt.Sprintf("%.3f", v)
 	}
 	return fmt.Sprintf("%.2f", v)
 }

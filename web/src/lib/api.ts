@@ -1226,6 +1226,7 @@ export interface QueueEvents {
 }
 
 export interface QueueState {
+  admission_revision?: number;
   resources?: QueueResource[];
   holders?: QueueHolder[];
   waiters?: QueueWaiter[];

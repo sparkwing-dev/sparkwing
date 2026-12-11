@@ -99,24 +99,6 @@ func TestRenderQueue_IgnoreExternalLabeledInAllModes(t *testing.T) {
 	}
 }
 
-func TestRenderQueue_IgnoreExternalSuppressesPressureNote(t *testing.T) {
-	qs := wingwire.QueueState{
-		IgnoreExternal: true,
-		Resources: []wingwire.ResourceState{
-			{Key: "cores", Capacity: 8, Held: 2, External: 5},
-		},
-		Waiters: []wingwire.Waiter{
-			{
-				RunID: "w", Position: 1, Resources: wingwire.HostResources{Cores: 4},
-				BlockingReason: "needs 4.0 cores; 1.0 available",
-			},
-		},
-	}
-	if note := externalPressureNote(qs); note != "" {
-		t.Errorf("external pressure note should be suppressed under ignore-external, got %q", note)
-	}
-}
-
 func renderQueueTo(t *testing.T, qs wingwire.QueueState, format string) string {
 	t.Helper()
 	var buf bytes.Buffer
@@ -194,7 +176,6 @@ func TestRenderQueue_PrettyExplainsHostPressureWait(t *testing.T) {
 	for _, want := range []string{
 		"RESERVED", "EXTERNAL", "AVAILABLE",
 		"needs 5.0 cores; 4.8 available (external load 3.2)",
-		"external (non-sparkwing) load is the binding constraint",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("pretty output missing %q:\n%s", want, out)

@@ -295,9 +295,10 @@ func (f ProtocolFloors) MinVersionSpeaking(major int) (version string, ok bool)
 func (f ProtocolFloors) Newest() (floor ProtocolFloor, ok bool)
 const ProtocolMajor = 4
 type QueueState struct {
-	Resources []ResourceState
-	Holders   []Holder
-	Waiters   []Waiter
+	AdmissionRevision uint64
+	Resources         []ResourceState
+	Holders           []Holder
+	Waiters           []Waiter
 
 	AdmissionMode string
 

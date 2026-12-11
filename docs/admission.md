@@ -177,6 +177,17 @@ is charged the whole machine. Hosts without local admission ignore the request.
 A host older than this setting does not name it in its handshake, so the SDK
 leaves it out of the plan and the job keeps the one-core charge there.
 
+## Reported capacity
+
+The queue and dashboard show ordinary grantable capacity from the reservation
+ledger. The ledger caps applied host headroom at the configured budget, then
+subtracts held reservations and floors the result at zero. External pressure
+is a host observation shown alongside the ledger values.
+
+Each committed grant or promotion records its own before and after availability
+in the daemon journal. Grant records include the ledger sequence and admission
+revision, so promotions saved together can be read in order.
+
 ## External load
 
 Admission subtracts CPU that other programs use from what it grants. CPU used
