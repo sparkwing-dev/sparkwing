@@ -282,7 +282,11 @@ func TestReapedCPUNestedLeases(t *testing.T) {
 				registerWrapper()
 			}
 			expect("finish", "finished")
+			var childTerminal procFamilyTicks
 			if mode == "both receipts" {
+				if runtime.GOOS == "linux" {
+					childTerminal = readProcFamilyTicks(t, child)
+				}
 				register(second, child, childBirth, true)
 			}
 			if mode == "foreign lease released" {
@@ -309,33 +313,34 @@ func TestReapedCPUNestedLeases(t *testing.T) {
 			}
 			sample()
 			actual := (cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()).Seconds()
-			tol, wantTotal, wantWorker := .004, actual, childCPU
+			tol, wantTotal, reaped := .004, actual, childCPU
+			direct := childCPU
 			if runtime.GOOS == "linux" {
 				terminal.checkRusage(t, cmd.ProcessState, childUser, childSystem)
 				wantTotal = float64(terminal.total()) / cpu.ClocksPerSec
-				wantWorker = float64(terminal[2]+terminal[3]) / cpu.ClocksPerSec
+				reaped = float64(terminal[2]+terminal[3]) / cpu.ClocksPerSec
+				direct = float64(childTerminal[0]+childTerminal[1]) / cpu.ClocksPerSec
 				tol = 1e-8
 			}
-			if mode == "pre-existing child" {
-				wantTotal -= wantWorker
-			}
 			wantTotal -= wrapperAtRegistration
-			if mode == "both receipts" {
-				wantWorker -= childAtRegistration
-				wantTotal -= childAtRegistration
-			}
-			if childCPU < .05 || math.Abs(parent+worker+shared-wantTotal) > tol {
-				t.Fatalf("wait4 %.6f CPU seconds, parent %.6f, child %.6f, aggregate only %.6f", actual, parent, worker, shared)
-			}
 			wantChild, wantShared := 0.0, 0.0
 			switch mode {
+			case "pre-existing child":
+				wantTotal -= reaped
 			case "both receipts":
-				wantChild = wantWorker
+				// safety: Linux exposes the child's exit and its parent's rollup in
+				// independently rounded ticks. Each can prove CPU the other missed.
+				wantChild = direct - childAtRegistration
+				wantShared = max(0, reaped-direct)
+				wantTotal += max(0, direct-reaped) - childAtRegistration
 			case "foreign child exits without receipt", "foreign lease released":
-				wantShared = wantWorker
+				wantShared = reaped
+			}
+			if childCPU < .05 || math.Abs(parent+worker+shared-wantTotal) > tol {
+				t.Fatalf("wait4 %.6f CPU seconds, total %.6f, want %.6f", actual, parent+worker+shared, wantTotal)
 			}
 			if math.Abs(worker-wantChild) > tol || math.Abs(shared-wantShared) > tol {
-				t.Fatalf("child wait4 %.6f CPU seconds, parent %.6f, child %.6f, aggregate only %.6f", childCPU, parent, worker, shared)
+				t.Fatalf("child %.6f, want %.6f; aggregate only %.6f, want %.6f; exit %.6f, reaped %.6f", worker, wantChild, shared, wantShared, direct, reaped)
 			}
 			if wantShared > 0 && (!partial[a] || mode != "foreign lease released" && !partial[b]) {
 				t.Fatal("ambiguous rollup reported as a complete lease measurement", partial)
