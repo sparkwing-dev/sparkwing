@@ -64,7 +64,8 @@ func resolveSource(ctx context.Context, f docsWebFlags) (webResolution, error) {
 	if err != nil {
 		r.discoveryW = fmt.Sprintf(
 			"unable to reach %s/versions.json (%v). Proceeding without version validation; the per-resource fetch may also fail. Use --no-cache to bypass any stale cache.",
-			r.client.BaseURL, err)
+			r.client.BaseURL, err,
+		)
 	} else {
 		r.versions = &v
 	}
@@ -88,7 +89,8 @@ func resolveSource(ctx context.Context, f docsWebFlags) (webResolution, error) {
 		if !containsVersion(r.versions.Versions, r.version) {
 			return r, fmt.Errorf(
 				"version %s not available on %s. Available: %s (see %s/versions.json)",
-				r.version, r.client.BaseURL, strings.Join(r.versions.Versions, ", "), r.client.BaseURL)
+				r.version, r.client.BaseURL, strings.Join(r.versions.Versions, ", "), r.client.BaseURL,
+			)
 		}
 	}
 	return r, nil

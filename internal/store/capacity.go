@@ -289,7 +289,7 @@ const profileColumns = `p50_duration_ms, p99_duration_ms, peak_cores, peak_memor
 // RecentLocalAttemptHistory measures completed jobs for local burst admission.
 // Only the local controller calls it, so it can use SQLite's pipeline-order index.
 func (t *Tenant) RecentLocalAttemptHistory(ctx context.Context, runID, nodeID string) (int64, int, error) {
-	// With at most 20 observations, the nearest-rank p99 is the maximum.
+	// safety: with at most 20 observations, the nearest-rank p99 is the maximum.
 	var p99Nanos int64
 	var samples int
 	err := t.s.queryCommittedRow(ctx, `

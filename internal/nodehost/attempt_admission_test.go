@@ -48,7 +48,7 @@ func TestLocalAttemptHistoryAdmitsOnFullMachine(t *testing.T) {
 				if _, err := teststore.Exec(t.Context(), f.Store, "UPDATE node_attempts SET started_at=-9000000000000000000,finished_at=9000000000000000000 WHERE run_id LIKE 'history-%'"); err != nil {
 					t.Fatal(err)
 				}
-				// The malformed history must fail the aggregate, not the start permit.
+				// safety: the malformed history must fail the aggregate, not the start permit.
 				if _, _, err := f.Tenant.RecentLocalAttemptHistory(t.Context(), f.Accepted.RunID, string(ref.NodeID)); err == nil {
 					t.Fatal("fixture did not break the history lookup")
 				}

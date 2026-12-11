@@ -30,7 +30,7 @@ func (s *Server) localHostCapacity(w http.ResponseWriter, r *http.Request, a cap
 	}
 	if usesLocalAttemptHistory(r.Context(), a.Principal.Capability) &&
 		(result.Kind == runstate.AcquireGranted || result.Kind == runstate.AcquireCancellingOthers) {
-		// A busy history reader must leave the committed permit usable.
+		// safety: a busy history reader must leave the committed permit usable.
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Millisecond)
 		defer cancel()
 		p99, count, err := tenant.RecentLocalAttemptHistory(ctx, body.Binding.RunID, body.Binding.NodeID)

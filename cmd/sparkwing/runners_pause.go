@@ -24,7 +24,8 @@ type runnerPauseResult struct {
 	Changed bool   `json:"changed"`
 }
 
-func runRunnersPause(inv clisurface.Invocation) error  { return setRunnerPaused(inv, true, os.Stdout) }
+func runRunnersPause(inv clisurface.Invocation) error { return setRunnerPaused(inv, true, os.Stdout) }
+
 func runRunnersResume(inv clisurface.Invocation) error { return setRunnerPaused(inv, false, os.Stdout) }
 
 func setRunnerPaused(inv clisurface.Invocation, paused bool, out io.Writer) error {
