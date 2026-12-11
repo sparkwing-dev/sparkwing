@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -41,6 +42,12 @@ func TestPeerUID_ReadsTheConnectingUser(t *testing.T) {
 	}
 	if uid != os.Getuid() {
 		t.Fatalf("peerUID = %d, want this process's uid %d", uid, os.Getuid())
+	}
+	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+		peer, err := acceptedPeerIdentity(server)
+		if err != nil || peer.PID != os.Getpid() {
+			t.Fatalf("socket peer PID = %d, want %d (error %v)", peer.PID, os.Getpid(), err)
+		}
 	}
 	if err := checkPeerCredentials(server); err != nil {
 		t.Fatalf("checkPeerCredentials refused this user's own connection: %v", err)

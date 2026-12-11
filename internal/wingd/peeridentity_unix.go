@@ -26,7 +26,7 @@ func acceptedPeerIdentity(nc net.Conn) (localhostwire.LocalPeerIdentity, error) 
 	}
 
 	value := uint32(uid)
-	peer := localhostwire.LocalPeerIdentity{GOOS: runtime.GOOS, UID: &value}
+	peer := localhostwire.LocalPeerIdentity{GOOS: runtime.GOOS, UID: &value, PID: socketPeerPID(nc)}
 	owner, err := controllerPeerIdentity()
 	if err == nil {
 		_, err = LocalSubject(peer, owner)

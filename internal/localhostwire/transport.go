@@ -15,6 +15,7 @@ type LocalHTTP struct {
 // LocalPeerIdentity comes from the transport's kernel credentials, never request input.
 type LocalPeerIdentity struct {
 	GOOS string
+	PID  int
 	UID  *uint32
 	SID  string
 }

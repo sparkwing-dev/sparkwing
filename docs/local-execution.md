@@ -61,6 +61,8 @@ The old `pkg/localws` server, trigger-consumer election and `RunHosted` entrypoi
 are removed with their state, admission, logging and child-dispatch backends.
 They cannot serve as a fallback for missing native controller or host bindings.
 
+Controller request logs identify the client class. Local socket requests also include the connecting process ID when the OS supplies one. The PID belongs to the process that opened the connection.
+
 ## Execution commands
 
 ```bash
