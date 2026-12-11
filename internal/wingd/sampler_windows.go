@@ -3,6 +3,7 @@
 package wingd
 
 import (
+	"errors"
 	"fmt"
 	"runtime"
 	"slices"
@@ -280,12 +281,16 @@ func windowsProcessStart(now time.Time, startTicks uint64) time.Time {
 	return processStartFromCreation(now, time.Unix(0, filetime.Nanoseconds()))
 }
 
-func readCommandCPU(pid int, token string, terminal bool) (commandExit, error) {
+func readCommandCPU(pid int, token string, terminal bool) (receipt commandExit, err error) {
 	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {
 		return commandExit{}, err
 	}
-	defer windows.CloseHandle(handle)
+	defer func() {
+		if closeErr := windows.CloseHandle(handle); closeErr != nil {
+			err = errors.Join(err, closeErr)
+		}
+	}()
 	var creation, exit, kernel, user windows.Filetime
 	if err := windows.GetProcessTimes(handle, &creation, &exit, &kernel, &user); err != nil {
 		return commandExit{}, err

@@ -30,7 +30,7 @@ func WaitForExitCode(pid int) (int, error) {
 	return int(code), err
 }
 
-func waitProcess(pid int, code *uint32) error {
+func waitProcess(pid int, code *uint32) (err error) {
 	access := uint32(windows.SYNCHRONIZE)
 	if code != nil {
 		access |= windows.PROCESS_QUERY_LIMITED_INFORMATION
@@ -39,7 +39,11 @@ func waitProcess(pid int, code *uint32) error {
 	if err != nil {
 		return err
 	}
-	defer windows.CloseHandle(handle)
+	defer func() {
+		if closeErr := windows.CloseHandle(handle); closeErr != nil {
+			err = errors.Join(err, closeErr)
+		}
+	}()
 	if _, err := windows.WaitForSingleObject(handle, windows.INFINITE); err != nil {
 		return err
 	}
