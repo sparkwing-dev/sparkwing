@@ -109,12 +109,12 @@ func simulateNativeRecovery(t *testing.T, random *rand.Rand, compute bool) {
 				}
 			}
 		}
-		// safety: retry completions can keep the scheduler out of Wait indefinitely.
 		if queued.Load() && !releasedDone.Swap(true) {
 			if err := f.report(t.Context(), running, runstate.NodeSuccess); err != nil {
 				return store.ScheduleSnapshot{}, err
 			}
-		} else if otherHeld.Load() && queued.Load() {
+		}
+		if otherHeld.Load() && queued.Load() {
 			if _, err := other.Tenant.TransitionNode(t.Context(), store.CancelNode{Ref: runspec.NodeRef{RunID: runspec.RunID(other.Input.RunID), NodeID: "hold"}, Actor: other.Actor}); err != nil {
 				return store.ScheduleSnapshot{}, fmt.Errorf("cancel competitor: %w", err)
 			}
@@ -130,15 +130,6 @@ func simulateNativeRecovery(t *testing.T, random *rand.Rand, compute bool) {
 			approved.Store(true)
 		}
 		return snapshot.Scheduling()
-	}
-	// safety: external recovery events must progress even when every wait loses to a retry.
-	wait := owner.Wait
-	owner.Wait = func(ctx context.Context, snapshot store.RunSnapshot) error {
-		if otherHeld.Load() {
-			<-ctx.Done()
-			return context.Cause(ctx)
-		}
-		return wait(ctx, snapshot)
 	}
 	owner.Executor = ownerNodeFunc(func(ctx context.Context, input NodeInput) error {
 		if otherHeld.Load() {

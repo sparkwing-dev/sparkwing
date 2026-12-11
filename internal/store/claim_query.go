@@ -251,7 +251,8 @@ type claimSQL struct {
 	preferenceLapses string
 	projected        bool
 	// perf: a JSON array narrowing a projection to these jobs of the bound run; empty projects all.
-	projectedNodes string
+	projectedNodes  string
+	projectedGroups bool
 	// perf: the CTE grouping a projection's jobs by placement inputs, when it does.
 	shapes string
 	// safety: bounds every preference hold of the projected run's jobs when only the
@@ -652,8 +653,12 @@ func (q *claimSQL) source(kinds []capability.UnitKind) string {
 				// perf: a run's jobs mostly share their placement inputs, as leaves waiting on one
 				// barrier do, so the rule runs once per distinct shape and maps its answer back.
 				shape := q.projectedShape()
+				var groupFields string
+				if q.projectedGroups {
+					groupFields = ",n.claimed_by,n.group_wait_started_at"
+				}
 				// perf: a finished job never runs again, so its permission is not computed.
-				q.shapes = `projected_shapes AS MATERIALIZED (SELECT n.team,n.run_id,n.node_id,MIN(n.node_id) OVER (PARTITION BY ` + shape + `) AS shape,COALESCE(n.ready_at,clock.now) AS arrived,` + q.blob("n.execution_json") + ` AS execution,n.claim_requirements AS requirements,COALESCE(n.queue_started_at,n.ready_at,clock.now) AS placed FROM nodes n JOIN clock ON TRUE WHERE ` + scope + ` AND n.status<>'done'),`
+				q.shapes = `projected_shapes AS MATERIALIZED (SELECT n.team,n.run_id,n.node_id,MIN(n.node_id) OVER (PARTITION BY ` + shape + `) AS shape,COALESCE(n.ready_at,clock.now) AS arrived,` + q.blob("n.execution_json") + ` AS execution,n.claim_requirements AS requirements,COALESCE(n.queue_started_at,n.ready_at,clock.now) AS placed` + groupFields + ` FROM nodes n JOIN clock ON TRUE WHERE ` + scope + ` AND n.status<>'done'),`
 				queries = append(queries, `SELECT team,run_id,node_id,0 AS source_generation,arrived,'node' AS kind,execution,requirements,placed FROM projected_shapes WHERE node_id=shape`)
 				continue
 			}
@@ -915,6 +920,9 @@ func (q *claimSQL) query(facts []claimFacts, teams []claimTeamFacts, rates Credi
 	from := ` FROM available w`
 	if q.shapes != "" {
 		columns = strings.Replace(columns, "w.node_id", "member.node_id", 1)
+		if q.projectedGroups {
+			columns += `,CASE WHEN member.claimed_by IS NULL THEN ` + q.at("member.execution", "concurrency") + ` END,member.group_wait_started_at`
+		}
 		from += ` JOIN projected_shapes member ON member.team=w.team AND member.run_id=w.run_id AND member.shape=w.node_id`
 	}
 	final := ` SELECT ` + columns + from + ` WHERE ` + q.at("w.facts", "prefix") + `=` + q.param(demand.CapabilityPrefix)

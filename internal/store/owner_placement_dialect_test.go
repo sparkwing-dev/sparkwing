@@ -26,3 +26,7 @@ func TestPostgresOwnerPlacementByShapeKeepsEveryPerJobInput(t *testing.T) {
 func TestPostgresOwnerPlacementShapeKeepsOnlyReadSettings(t *testing.T) {
 	store.OwnerPlacementShapeKey(t, func(t *testing.T) *store.Store { return storetest.OpenPostgres(t) })
 }
+
+func TestPostgresOwnerWaitsForOccupiedConcurrencyGroup(t *testing.T) {
+	store.OwnerGroupWait(t, func(t *testing.T) *store.Store { return storetest.OpenPostgres(t) })
+}

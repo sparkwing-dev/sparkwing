@@ -25,7 +25,7 @@ func TestOwnerSnapshotPlacementWorkDoesNotMultiplyByJobCount(t *testing.T) {
 	want := map[runspec.NodeID]bool{"job": true}
 	for i := 0; i < 199; i++ {
 		id := fmt.Sprintf("wide-%03d", i)
-		execution := []byte(`{}`)
+		execution := []byte(`{"concurrency":[{"group":"shared","scope":"global","capacity":1,"cost":1,"on_limit":"queue"}]}`)
 		want[runspec.NodeID(id)] = i%3 != 0
 		if i%3 == 0 {
 			execution = []byte(`{"requires":{"value":["gpu"]}}`)
@@ -43,6 +43,7 @@ func TestOwnerSnapshotPlacementWorkDoesNotMultiplyByJobCount(t *testing.T) {
 	}
 	rewriteSchemaExec(t, s.db, `UPDATE runs SET spec_json=?,spec_hash='spec',sealed_at=1,plan_json=x'7b7d',plan_hash='plan' WHERE team='a' AND id='run'`, spec)
 	trace := countClaimVisits(t, s, func(string) {}, nil)
+	trace.allStatements = true
 	trace.enabled = true
 	snapshot, err := tenant.ReadOwnerSnapshot(t.Context(), actor.Authority, "run")
 	if err != nil {
@@ -56,14 +57,17 @@ func TestOwnerSnapshotPlacementWorkDoesNotMultiplyByJobCount(t *testing.T) {
 			t.Fatalf("wrong placement for %s", node.Ref.NodeID)
 		}
 	}
-	count := 0
+	placementReads, queueReads := 0, 0
 	for _, statement := range trace.statements {
 		if strings.Contains(statement.query, "work_input AS MATERIALIZED") {
-			count++
+			placementReads++
+		}
+		if strings.Contains(statement.query, "FROM concurrency_waiters") {
+			queueReads++
 		}
 	}
-	if count > 1 {
-		t.Fatalf("snapshot compiled %d placement queries for 200 jobs; want one shared eligibility read", count)
+	if placementReads != 1 || queueReads != 1 {
+		t.Fatalf("200 jobs sharing one group used %d placement and %d wait queue reads", placementReads, queueReads)
 	}
 }
 

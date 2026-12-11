@@ -15,7 +15,9 @@ type claimCapacityKey struct {
 // safety: budget hints belong to one search snapshot; award and admission transactions recompute them.
 type claimCapacitySearch struct {
 	accounting map[claimCapacityKey]concurrencyAccounting
-	blocked    []claimBlockedGroup
+	queues     map[claimCapacityKey]queueOrder
+	// perf: only searches that page through candidates collect exclusions for the next query.
+	blocked []claimBlockedGroup
 }
 
 type claimBlockedGroup struct {
@@ -42,7 +44,7 @@ func (s *claimCapacitySearch) read(ctx context.Context, tx *storeTx, team Team, 
 }
 
 func (s *claimCapacitySearch) block(team Team, key string, capacity, cost int, acct concurrencyAccounting) {
-	if s == nil || fitsBudget(acct.used, cost, acct.effectiveCapacity(capacity)) {
+	if s == nil || s.blocked == nil || fitsBudget(acct.used, cost, acct.effectiveCapacity(capacity)) {
 		return
 	}
 	_, scope, identity, group, ok := runspec.ParseConcurrencyKey(key)

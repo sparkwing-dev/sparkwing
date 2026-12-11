@@ -53,7 +53,7 @@ func readHostIneligibleTx(ctx context.Context, tx *storeTx, team Team, snapshot 
 	if err != nil || !observed {
 		return nil, err
 	}
-	eligible, err := ownerEligibleNodesTx(ctx, tx, owner, demand, nil)
+	eligible, err := ownerEligibleNodesTx(ctx, tx, owner, demand, nil, false)
 	if err != nil {
 		return nil, err
 	}
