@@ -67,8 +67,13 @@ func TestLocalAttemptHistoryAdmitsOnFullMachine(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer host.Close()
-			input := NodeInput{Accepted: f.Accepted, NodeID: string(ref.NodeID), Generation: award.Node.Generation,
-				Execution: award.Node.Execution, Authority: ClaimAuthority{Holder: award.Node.ClaimedBy, CapabilityPrefix: award.Node.CapabilityPrefix}}
+			input := NodeInput{
+				Accepted:   f.Accepted,
+				NodeID:     string(ref.NodeID),
+				Generation: award.Node.Generation,
+				Execution:  award.Node.Execution,
+				Authority:  ClaimAuthority{Holder: award.Node.ClaimedBy, CapabilityPrefix: award.Node.CapabilityPrefix},
+			}
 			input.Execution.Cores = 1
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
