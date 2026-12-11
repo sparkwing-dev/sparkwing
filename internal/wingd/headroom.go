@@ -124,7 +124,7 @@ func (d *Daemon) applyHeadroomForRoots(stat HostStat, roots []OwnedRoot, ownedBy
 	}
 	ownedBusy, withoutProcess, awaitingMeasure, processGone := d.ownedBusyLocked(roots, ownedByRoot)
 
-	if !ownershipOf(roots).stale() {
+	if !ownershipOf(roots).revoked() {
 		ownedBusy += stat.deferredOwnedCores
 	}
 	impossible := false
@@ -348,8 +348,17 @@ type externalAttribution struct {
 }
 
 func (d *Daemon) ownedBusyLocked(roots []OwnedRoot, ownedByRoot map[int]float64) (owned float64, withoutProcess, awaitingMeasure, processGone bool) {
-	if sample := ownershipOf(roots); sample.stale() {
-		return sample.retainedCores(), false, true, false
+	sample := ownershipOf(roots)
+	if sample.revoked() {
+		return sample.receiptCores, false, true, false
+	}
+	if sample.stale() {
+		// safety: adding a claim preserves CPU measured under the captured roots.
+		// The changed membership can invalidate its distribution among jobs.
+		for _, root := range roots {
+			owned += ownedByRoot[root.PID]
+		}
+		return owned, false, true, false
 	}
 	counted := map[int]struct{}{}
 	for _, c := range d.byRun {

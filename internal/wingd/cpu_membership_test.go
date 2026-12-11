@@ -157,8 +157,8 @@ func TestCPUMembershipRequiresAnUnbrokenPathToTheOriginalAnchor(t *testing.T) {
 				exits = []commandExit{{PID: 3, StartTicks: 30, Finished: start.Add(time.Second)}}
 			}
 			sample.measureContinuing(old, after, exits, start, start.Add(time.Second), 2)
-			if sample.retainedCores() != tc.want {
-				t.Fatalf("continued CPU %.3f, want %.3f", sample.retainedCores(), tc.want)
+			if sample.unassignedCores(nil) != tc.want {
+				t.Fatalf("continued CPU %.3f, want %.3f", sample.unassignedCores(nil), tc.want)
 			}
 			sample.assignLive(3, 2, .25)
 			if got := sample.unassignedCores(map[int]float64{2: .25}); got != max(0, tc.want-.25) {
@@ -166,7 +166,7 @@ func TestCPUMembershipRequiresAnUnbrokenPathToTheOriginalAnchor(t *testing.T) {
 			}
 			sample.receipt(.125)
 			d.changeMembershipLocked(coverageRevoked)
-			if got := sample.retainedCores(); got != .125 {
+			if got, _, _, _ := d.ownedBusyLocked([]OwnedRoot{{ownership: sample}}, nil); got != .125 {
 				t.Fatalf("revoked ownership retained %.3f", got)
 			}
 		})
@@ -219,7 +219,7 @@ func TestFirstWindowCPURequiresDatedAncestry(t *testing.T) {
 				exits = []commandExit{{PID: 3, StartTicks: 30, Finished: end}}
 			}
 			sample.measureContinuing(nil, rows, exits, start, end, 2)
-			if got := sample.retainedCores(); got != tc.want {
+			if got := sample.unassignedCores(nil); got != tc.want {
 				t.Fatalf("retained %.3f, want %.3f", got, tc.want)
 			}
 			sample.assignLive(3, 2, .125)
@@ -228,7 +228,7 @@ func TestFirstWindowCPURequiresDatedAncestry(t *testing.T) {
 			}
 			sample.receipt(.1)
 			coverage.closed.Store(true)
-			if got := sample.retainedCores(); got != .1 {
+			if got, _, _, _ := (&Daemon{}).ownedBusyLocked([]OwnedRoot{{ownership: sample}}, nil); got != .1 {
 				t.Fatalf("publication after loss retained %.3f", got)
 			}
 		})
@@ -298,7 +298,7 @@ func TestFirstWindowCPURequiresContinuousOuterCoverageAcrossNestedClaims(t *test
 		}
 		sample := &ownershipSample{membership: later, previous: earlier}
 		sample.measureContinuing(before, rows, exits, start, end, 4)
-		got := sample.retainedCores()
+		got := sample.unassignedCores(nil)
 		sample.assignLive(worker, rows[worker].owner, expected/2)
 		combined := expected/2 + sample.unassignedCores(map[int]float64{rows[worker].owner: expected / 2})
 		if got != expected || combined != expected {
@@ -344,5 +344,116 @@ func TestFirstWindowCPURequiresEarliestVerifiedEnrollment(t *testing.T) {
 		if !row.anchor || !row.enrolledAt.Equal(old) {
 			t.Fatalf("overlapping verified enrollments produced %v, want %v", row.enrolledAt, old)
 		}
+	}
+}
+
+func TestCPUMembershipPublishesReconciledCPUAcrossAdditions(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change membershipChange
+		before bool
+		grant  bool
+		want   float64
+	}{
+		{"unchanged", coveragePreserved, false, false, .75},
+		{"addition before accounting", coveragePreserved, true, false, .75},
+		{"addition before publication", coveragePreserved, false, false, .75},
+		{"holder grant before accounting", coveragePreserved, true, true, .75},
+		{"holder grant before publication", coveragePreserved, false, true, .75},
+		{"revocation before accounting", coverageRevoked, true, false, .125},
+		{"revocation before publication", coverageRevoked, false, false, .125},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			start := time.Now().Add(-2 * time.Second)
+			end := start.Add(time.Second)
+			held := start.Add(-time.Hour)
+			born := start.Add(-time.Minute)
+			counters := &commandCounters{At: start.Add(250 * time.Millisecond), Self: .25, Children: .125}
+			scope := &familyCustody{since: held}
+			previous := &cpuMembership{familyCustody: familyCustody{since: held}, coverage: scope}
+			d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
+			d.membership = &cpuMembership{familyCustody: familyCustody{since: counters.At}, coverage: scope}
+			sample := &ownershipSample{membership: d.membership}
+			const root, command, child = 10, 20, 30
+			processes := map[int]ownedProcess{
+				root:    {identity: processIdentity{root, 1}, startedAt: born},
+				command: {identity: processIdentity{command, 2}, startedAt: born, cpuSeconds: .625},
+			}
+			roots := []OwnedRoot{{
+				PID: root, HeldSince: held, Members: []int{command}, familyObservedSince: held, ownership: sample,
+				Births:     map[int]string{root: processes[root].birthToken(), command: processes[command].birthToken()},
+				registered: map[int]*commandCounters{command: counters},
+				finished: []commandExit{{PID: child, StartTicks: 3, Owner: root, HeldSince: held, Finished: end, Seconds: .125,
+					registered: &commandCounters{At: counters.At}, parentChain: []processIdentity{{command, 2}}}},
+			}}
+			prior := map[int]processCPUReading{
+				root:    {startTicks: 1, owner: root, ownerSince: held, birth: born, anchor: true},
+				command: {startTicks: 2, birth: born, cpuSeconds: .1, reapedSeconds: .0625},
+			}
+			current := maps.Clone(prior)
+			current[command] = processCPUReading{startTicks: 2, owner: root, ownerSince: held, birth: born, anchor: true,
+				enrolledAt: counters.At, cpuSeconds: .625, reapedSeconds: .5}
+			sampler := &ownedProcSampler{
+				last:       map[processIdentity]cpuSample{{root, 1}: {owner: root, at: start}},
+				lastFamily: prior, lastMembership: previous, lastAt: start, seenSince: start,
+			}
+			change := func() { d.changeMembershipLocked(tc.change) }
+			if tc.grant {
+				d.familyCustody = &familyCustody{since: held}
+				roots[0].custody = d.familyCustody
+				roots[0].Members, roots[0].registered = nil, nil
+				proc := processes[command]
+				proc.parentPID = root
+				processes[command] = proc
+				row := current[command]
+				row.anchor, row.enrolledAt = false, time.Time{}
+				row.parentPID, row.parentStartTicks = root, 1
+				current[command] = row
+				row.cpuSeconds, row.reapedSeconds = counters.Self, counters.Children
+				prior[command] = row
+				sampler.last[proc.identity] = cpuSample{owner: root, at: start, cpuSeconds: row.cpuSeconds}
+				change = func() { d.resetFamilyCustodyLocked(coveragePreserved) }
+			}
+			if tc.before {
+				change()
+			}
+			owned, shared := sampler.creditFamilyScan(processes, current, roots, scanWindow{startedListingAt: end, readAt: end}, 2)
+			if tc.name != "unchanged" && !tc.before {
+				change()
+			}
+			d.applyHeadroomForRoots(HostStat{CPUMeasured: true, TotalCores: 2, BusyCores: 1, TotalMemoryBytes: 8 << 30, deferredOwnedCores: shared}, roots, owned, true)
+			if got := 1 - d.externalCores; got != tc.want {
+				t.Fatalf("machine credited %.3f, want %.3f (captured roots %v, aggregate only %.3f)", got, tc.want, owned, shared)
+			}
+		})
+	}
+}
+
+func TestCPUMembershipKeepsVerifiedCPUWhenASiblingLacksABaseline(t *testing.T) {
+	at := time.Now()
+	birth := at.Add(-time.Hour)
+	root := ownedProcess{identity: processIdentity{10, 1}, startedAt: birth}
+	processes := map[int]ownedProcess{10: root, 20: {identity: processIdentity{20, 2}, parentPID: 10, startedAt: birth}}
+	d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
+	d.changeMembershipLocked(coveragePreserved)
+	sampler := newOwnedCPUSampler()
+	census := func(end time.Time) ([]OwnedRoot, map[int]float64, float64) {
+		roots := []OwnedRoot{{PID: 10, HeldSince: birth, Births: map[int]string{10: root.birthToken()}, ownership: &ownershipSample{membership: d.membership}}}
+		owned, shared := sampler.creditFamilyScan(processes, nil, roots, scanWindow{startedListingAt: end, readAt: end}, 2)
+		return roots, owned, shared
+	}
+	census(at)
+	worker := processes[20]
+	worker.cpuSeconds = .25
+	processes[20] = worker
+	processes[30] = ownedProcess{identity: processIdentity{30, 3}, parentPID: 10, startedAt: birth, cpuSeconds: 9}
+	roots, owned, shared := census(at.Add(time.Second))
+	if _, measured := owned[10]; measured || shared != .25 {
+		t.Fatalf("incomplete job %v, independently measured machine CPU %.3f", owned, shared)
+	}
+	d.changeMembershipLocked(coveragePreserved)
+	d.applyHeadroomForRoots(HostStat{TotalCores: 2, BusyCores: 1, CPUMeasured: true, TotalMemoryBytes: 8 << 30, deferredOwnedCores: shared}, roots, owned, true)
+	if d.externalCores != .75 {
+		t.Fatalf("external CPU %.3f, want .750", d.externalCores)
 	}
 }

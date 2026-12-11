@@ -88,7 +88,7 @@ func (root OwnedRoot) coversCPU(pid int, birth, start time.Time) bool {
 	if s == nil {
 		return true
 	}
-	if !s.stale() {
+	if !s.revoked() {
 		if root.uncertainFamilySince.After(start) && birth.Before(root.uncertainFamilySince) && root.PID != pid && root.registered[pid] == nil {
 			if root.scope != nil {
 				root.scope.partial = true
@@ -96,7 +96,7 @@ func (root OwnedRoot) coversCPU(pid int, birth, start time.Time) bool {
 			return false
 		}
 		switch {
-		case s.previous == s.membership, !birth.Before(s.membership.since), root.custody.covers(birth):
+		case s.previous == s.membership, !birth.Before(s.membership.since), root.custody.beganBy(birth):
 			return true
 		case !root.leaseRootSince.IsZero() && pid == root.PID && !root.leaseRootSince.After(start):
 			return true
@@ -139,11 +139,8 @@ func (s *ownershipSample) continuous() bool {
 	return s != nil && s.previous != nil && s.previous.coverage == s.membership.coverage && !s.membership.coverage.closed.Load()
 }
 
-func (s *ownershipSample) retainedCores() float64 {
-	if !s.membership.coverage.closed.Load() {
-		return s.receiptCores + s.continuedCores
-	}
-	return s.receiptCores
+func (s *ownershipSample) revoked() bool {
+	return s != nil && s.membership.coverage.closed.Load()
 }
 
 // safety: a new claim can move a process between jobs while its original ancestor still
@@ -277,7 +274,7 @@ func (s *ownershipSample) assignLive(pid, owner int, cores float64) {
 }
 
 func (s *ownershipSample) unassignedCores(byRoot map[int]float64) float64 {
-	if s == nil || s.membership.coverage.closed.Load() || s.previous == s.membership && !s.stale() {
+	if s == nil || s.revoked() {
 		return 0
 	}
 	unassigned := s.continuedCores

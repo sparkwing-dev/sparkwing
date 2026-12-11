@@ -10,8 +10,12 @@ type familyCustody struct {
 	closed atomic.Bool
 }
 
+func (c *familyCustody) beganBy(birth time.Time) bool {
+	return c != nil && !c.since.IsZero() && !birth.Before(c.since)
+}
+
 func (c *familyCustody) covers(birth time.Time) bool {
-	return c != nil && !c.since.IsZero() && !birth.Before(c.since) && !c.closed.Load()
+	return c.beganBy(birth) && !c.closed.Load()
 }
 
 type processLease struct {
