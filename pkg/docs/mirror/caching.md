@@ -108,8 +108,9 @@ normal admission. Metered jobs, launcher or
 bootstrap awards, jobs with `SkipIf`, and runners using an HTTP controller
 connection use normal admission. A miss recomputes the key and checks the
 memo again after obtaining the lease.
-Burst jobs still check the memo under their lease. A runner on a full
-machine still withdraws new job claims.
+Burst jobs still check the memo under their lease. Memoized attempts do not
+contribute to [CPU burst history](admission.md#cpu-burst-lane). A runner on a
+full machine still withdraws new job claims.
 Declare file results with
 [`Artifacts`](artifacts.md); `Consumes` stages those files for a dependent job.
 

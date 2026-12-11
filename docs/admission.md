@@ -124,15 +124,24 @@ pass a head that way.
 In auto mode, one local job at a time can start when CPU reservations are
 full. The job must request at most one core before any machine-size clamp and
 have at least three qualifying attempts with a p99 of at most 30 seconds. Any
-workload class can qualify. Memory and semaphore limits still apply.
+workload class can qualify. Custom mode can set its own thresholds. Memory and
+semaphore limits still apply.
 
 The local controller looks at up to 20 previous finished execution runs of the
-same repository and pipeline in the machine's Sparkwing home. It counts only
-successful jobs with the same job ID, one local attempt, and a positive duration.
-Duration runs from the recorded attempt start to exit. It includes in-attempt
-setup and excludes admission wait and source acquisition. The p99 is rounded up
-to a whole millisecond. Missing history or an unavailable lookup leaves the job
-in the normal admission queue.
+same repository and pipeline in the machine's Sparkwing home. For the same job
+ID, it counts successful attempts and admitted attempts that ended because
+`SkipIf` returned true. Each sample must be the job's only attempt, run locally,
+and have a positive duration. Memo hits and other kinds of skips are excluded.
+
+Duration runs from the recorded attempt start to exit and includes in-attempt
+setup. Within this window, the p99 is the longest qualifying attempt rounded up
+to a whole millisecond. A long qualifying attempt can keep the job in the normal
+queue until it ages out. Missing history or an unavailable lookup also leaves
+the job in the normal queue.
+
+A job that usually skips can enter the burst lane on short history and then
+do long work. The lane is limited to one job at a time and defaults to at
+most one extra core.
 
 On a full machine, eligible jobs can also [check a memo before acquiring a
 lease](caching.md#what-a-cache-hit-skips). An execution process can run up
