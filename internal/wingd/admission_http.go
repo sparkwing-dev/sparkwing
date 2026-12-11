@@ -268,6 +268,8 @@ func (d *Daemon) requestAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 	} else {
 		req.OwnerRunID = d.validatedOwnerRunIDLocked(req.OwnerRunID, req.OwnerLeaseToken)
 		req.Priority = d.ledger.EffectivePriority(string(req.RunID), req.OwnerRunID, req.Priority)
+		policy := d.cfg.admissionPolicy()
+		req.ExpectedP99MS = policy.measuredP99(&req)
 		ticket.Input.Request = req
 		charge := chargedResources(req.Resources)
 		if req.SemaphoresOnly {
@@ -282,11 +284,11 @@ func (d *Daemon) requestAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 		d.byRun[participant.runID] = participant
 		d.conns[participant] = struct{}{}
 		ledgerCharge := charge
-		if d.cfg.admissionPolicy().Mode == admission.ModeOff {
+		if policy.Mode == admission.ModeOff {
 			ledgerCharge = wingwire.HostResources{}
 		}
 		request := requestFromWireWithMetadata(string(req.RunID), req.OwnerRunID, ledgerCharge, req.Semaphores, req.CostSource, req.Priority, req.Class, req.ExpectedP99MS)
-		request.BurstCores = d.cfg.admissionPolicy().interactiveBurstEligible(&req, ledgerCharge)
+		request.BurstCores = policy.burstEligible(&req, ledgerCharge)
 		decision, events, err := d.ledger.Submit(request)
 		if err != nil {
 			d.removeAdmissionParticipantLocked(ticket)

@@ -60,7 +60,7 @@ func runDaemonLifecycleCommandOn(ctx context.Context, inv clisurface.Invocation,
 		timeout = daemonStopTimeout
 	case "sparkwing daemon install", "sparkwing daemon uninstall":
 		if goos != "linux" && goos != "darwin" {
-			return &apierr.Error{Code: apierr.BadRequest, Message: "controller login services are supported on Linux and macOS", Hint: "sparkwing dashboard open starts the controller on demand"}
+			return &apierr.Error{Code: apierr.BadRequest, Message: "controller login services are supported on Linux and macOS", Hint: followUpCommand("dashboard open") + " starts the controller on demand"}
 		}
 		// safety: installation waits for its successor under the client's own startup budget.
 		timeout = 0

@@ -676,3 +676,40 @@ func TestMachineAdmissionBoundsCancellationTombstones(t *testing.T) {
 		}
 	}
 }
+
+func TestUnderSampledAdmissionCannotSpendBackfillDelay(t *testing.T) {
+	policy := AdmissionPolicy{Mode: admission.ModeAuto, Scheduling: admission.AutoPolicy()}
+	for _, samples := range []int{1, 2, 3} {
+		t.Run(strconv.Itoa(samples), func(t *testing.T) {
+			d, err := New(Config{Home: t.TempDir(), Sampler: admissionTestSampler{}, AdmissionPolicy: &policy, HeadroomFraction: -1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := d.initLedger(); err != nil {
+				t.Fatal(err)
+			}
+			holder := policyRequest(t, d, wingwire.AdmissionRequest{RunID: "holder", Resources: wingwire.HostResources{MemoryBytes: 1}})
+			if holder.Grant == nil {
+				t.Fatal("holder did not start")
+			}
+			if _, err := d.ledger.SetHeadroom(2, 5<<30); err != nil {
+				t.Fatal(err)
+			}
+			head := policyRequest(t, d, wingwire.AdmissionRequest{RunID: "head", Resources: wingwire.HostResources{MemoryBytes: 6 << 30}, CostSource: wingwire.CostSourcePin})
+			if head.Queued == nil {
+				t.Fatal("head did not queue")
+			}
+			short := policyRequest(t, d, wingwire.AdmissionRequest{
+				RunID: "short", Resources: wingwire.HostResources{MemoryBytes: 4 << 30},
+				ExpectedP99MS: 500, SampleCount: samples,
+			})
+			waiter := d.ledger.Snapshot().Waiters[0]
+			if samples < 3 && (short.Queued == nil || waiter.BackfillDelayMS != 0) {
+				t.Fatalf("under-sampled job spent backfill delay: %+v, %+v", short, waiter)
+			}
+			if samples == 3 && (short.Grant == nil || waiter.BackfillDelayMS != 500) {
+				t.Fatalf("measured job did not use its backfill allowance: %+v, %+v", short, waiter)
+			}
+		})
+	}
+}

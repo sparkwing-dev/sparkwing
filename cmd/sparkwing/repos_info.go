@@ -233,7 +233,7 @@ func pipelineStates(ctx context.Context, repo repos.Repo, reader controllerwire.
 
 func repoSuggestion(info repoInfo) string {
 	if info.GuidesBehind > 0 && info.Replace == "" && info.Latest != "" {
-		return fmt.Sprintf("pin is %d guide(s) behind: sparkwing repos update --version %s --in-place", info.GuidesBehind, info.Latest)
+		return fmt.Sprintf("pin is %d guide(s) behind: %s", info.GuidesBehind, followUpCommand("repos update --version %s --in-place", info.Latest))
 	}
 	if info.Dirty {
 		return "working tree has uncommitted changes; commit or stash before bumping the SDK pin"

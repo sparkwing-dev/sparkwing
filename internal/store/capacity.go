@@ -286,6 +286,37 @@ func loadProfileMutState(ctx context.Context, tx *storeTx, team Team, pipeline, 
 
 const profileColumns = `p50_duration_ms, p99_duration_ms, peak_cores, peak_memory_bytes, sample_count, cpu_measured, updated_at, samples_json, plan_hash, prev_peak_cores, prev_peak_memory_bytes, sustained_cores, prev_sustained_cores`
 
+// RecentLocalAttemptHistory measures completed jobs for local burst admission.
+// Only the local controller calls it, so it can use SQLite's pipeline-order index.
+func (t *Tenant) RecentLocalAttemptHistory(ctx context.Context, runID, nodeID string) (int64, int, error) {
+	// safety: with at most 20 observations, the nearest-rank p99 is the maximum.
+	var p99Nanos int64
+	var samples int
+	err := t.s.queryCommittedRow(ctx, `
+WITH recent AS (
+  SELECT team,id FROM runs INDEXED BY idx_runs_list_pipeline_number
+  WHERE team=? AND pipeline=(SELECT pipeline FROM runs WHERE team=? AND id=?)
+    AND repo_key=(SELECT repo_key FROM runs WHERE team=? AND id=?)
+    AND id<>? AND finished_at IS NOT NULL AND intake_mode='execute'
+  ORDER BY number DESC LIMIT 20
+)
+SELECT COALESCE(MAX(a.finished_at-a.started_at),0), COUNT(*)
+FROM recent r
+JOIN nodes n ON n.team=r.team AND n.run_id=r.id AND n.node_id=?
+JOIN node_attempts a ON a.team=n.team AND a.run_id=n.run_id AND a.node_id=n.node_id AND a.attempt=1
+WHERE n.team=?
+  AND n.outcome='success' AND n.attempt=1 AND a.outcome='success'
+  AND a.executor_kind='local' AND a.executor_location='local'
+  AND a.finished_at>a.started_at`, t.team, t.team, runID, t.team, runID, runID, nodeID, t.team).Scan(&p99Nanos, &samples)
+	if err != nil {
+		return 0, 0, err
+	}
+	if p99Nanos == 0 {
+		return 0, 0, nil
+	}
+	return (p99Nanos-1)/int64(time.Millisecond) + 1, samples, nil
+}
+
 // GetPipelineProfile returns this tenant's profile, or nil when absent.
 func (t *Tenant) GetPipelineProfile(ctx context.Context, pipeline, nodeID string) (*PipelineProfile, error) {
 	row := t.s.queryRow(ctx, `

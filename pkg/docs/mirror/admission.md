@@ -113,9 +113,26 @@ Admission class is resolved into the sealed execution options. Local run and
 job admission consume that winner. Explicit request settings outrank pipeline
 declarations, which outrank the inferred class.
 
-Auto backfill uses measured p99 duration. Measured short jobs may also use
-capacity a blocked head has reserved, until the head's delay budget is spent.
-Unknown-duration jobs never pass a head that way.
+Auto backfill uses measured p99 duration. A local job needs at least three
+qualifying attempts to supply a duration, and custom policy can require more.
+A short measured job may use capacity a blocked head has reserved while its
+p99 fits within the head's remaining delay budget. Unknown-duration jobs never
+pass a head that way.
+
+## CPU burst lane
+
+In auto mode, one local job at a time can start when CPU reservations are
+full. The job must request at most one core before any machine-size clamp and
+have at least three qualifying attempts with a p99 of at most 30 seconds. Any
+workload class can qualify. Memory and semaphore limits still apply.
+
+The local controller looks at up to 20 previous finished execution runs of the
+same repository and pipeline in the machine's Sparkwing home. It counts only
+successful jobs with the same job ID, one local attempt, and a positive duration.
+Duration runs from the recorded attempt start to exit. It includes in-attempt
+setup and excludes admission wait and source acquisition. The p99 is rounded up
+to a whole millisecond. Missing history or an unavailable lookup leaves the job
+in the normal admission queue.
 
 ## Queue order
 
@@ -218,16 +235,16 @@ custom:
     batch: 30s
   interactive_burst:
     cores: 1
-    max_p99: 2s
+    max_p99: 30s
     min_samples: 3
 ```
 
 `aging_every` is the number of newer admissions that add one point to an older
 waiter's class score. Zero disables class-weighted ordering. Omitted values keep
-the `auto` defaults. The interactive burst is a single CPU-only lane: eligible
-work must have at least `min_samples`, fit within both `cores` and `max_p99`, and
-be interactive or explicitly critical. It may exceed CPU reservations by at
-most `cores`; memory and semaphores remain hard limits, and a second burst waits.
+the `auto` defaults. The `interactive_burst` settings apply across workload
+classes. Eligible work must have at least `min_samples` and fit within both
+`cores` and `max_p99`. One job at a time may exceed CPU reservations by at most
+`cores`, and memory and semaphore limits still apply.
 
 ## Stress-testing admission
 

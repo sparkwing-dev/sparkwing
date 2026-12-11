@@ -24,7 +24,8 @@ type runnerPauseResult struct {
 	Changed bool   `json:"changed"`
 }
 
-func runRunnersPause(inv clisurface.Invocation) error  { return setRunnerPaused(inv, true, os.Stdout) }
+func runRunnersPause(inv clisurface.Invocation) error { return setRunnerPaused(inv, true, os.Stdout) }
+
 func runRunnersResume(inv clisurface.Invocation) error { return setRunnerPaused(inv, false, os.Stdout) }
 
 func setRunnerPaused(inv clisurface.Invocation, paused bool, out io.Writer) error {
@@ -53,7 +54,7 @@ func setRunnerPaused(inv clisurface.Invocation, paused bool, out io.Writer) erro
 		_, err := fmt.Fprintln(out, opsview.DisplayText(result.Runner))
 		return err
 	}
-	shown, resume := opsview.DisplayText(result.Runner), "sparkwing runners resume"
+	shown, resume := opsview.DisplayText(result.Runner), followUpCommand("runners resume")
 	if serviceUser != "" {
 		resume += " --service-user " + opsview.DisplayText(serviceUser)
 	}
@@ -114,7 +115,7 @@ func setServiceUserPaused(ctx context.Context, goos, name string, paused bool) (
 		return runnerPauseResult{}, err
 	}
 	if !found {
-		return runnerPauseResult{}, fmt.Errorf("no OS user %s holds a runner; sparkwing runners add --service-user %s enrolls one: %w", name, name, os.ErrNotExist)
+		return runnerPauseResult{}, fmt.Errorf("no OS user %s holds a runner; %s enrolls one: %w", name, followUpCommand("runners add --service-user %s", name), os.ErrNotExist)
 	}
 	self, _, cleanup, err := serviceUserStage(goos, "")
 	if err != nil {
@@ -154,7 +155,7 @@ func pausableRunner(path string) (name, credentials string, err error) {
 		return "", "", err
 	}
 	if cfg.Runner == nil {
-		return "", "", fmt.Errorf("%s has no runner section; sparkwing runners add enrolls this machine: %w", path, os.ErrNotExist)
+		return "", "", fmt.Errorf("%s has no runner section; %s enrolls this machine: %w", path, followUpCommand("runners add"), os.ErrNotExist)
 	}
 	if cfg.Runner.HolderPrefix != nil {
 		name = *cfg.Runner.HolderPrefix

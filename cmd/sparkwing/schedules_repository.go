@@ -93,7 +93,7 @@ func scheduleRoots(all, cleanup bool) ([]string, error) {
 	if all {
 		roots, err := fleetRepoRoots(runGit)
 		if err == nil && len(roots) == 0 {
-			err = fmt.Errorf("no repositories are registered; run sparkwing repos add --checkout DIR")
+			err = fmt.Errorf("no repositories are registered; run %s", followUpCommand("repos add --checkout DIR"))
 		}
 		return roots, err
 	}

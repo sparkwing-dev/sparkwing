@@ -79,7 +79,7 @@ func findExample(name string) (exampleEntry, error) {
 			return e, nil
 		}
 	}
-	return exampleEntry{}, &apierr.Error{Code: apierr.NotFound, Message: fmt.Sprintf("template %q not found -- run `sparkwing examples` to list them", name)}
+	return exampleEntry{}, &apierr.Error{Code: apierr.NotFound, Message: fmt.Sprintf("template %q not found -- run `%s` to list them", name, followUpCommand("examples"))}
 }
 
 func runExamples(inv clisurface.Invocation) error {
@@ -133,8 +133,8 @@ func listTemplates(category, cloud, language, output string) error {
 			if clouds := templateClouds(list); cloud != "" && len(clouds) > 0 {
 				fmt.Printf("%s %s\n", color.Dim("clouds:"), strings.Join(clouds, ", "))
 			}
-			fmt.Printf("%s sparkwing examples%s\n",
-				color.Dim("browse all:"), clearedFilterSuffix(category, cloud, language))
+			fmt.Printf("%s %s\n",
+				color.Dim("browse all:"), followUpCommand("examples%s", clearedFilterSuffix(category, cloud, language)))
 			return nil
 		}
 		renderTemplateList(filtered)
@@ -234,11 +234,11 @@ func groupTemplatesByCategory(list []exampleEntry) []templateCategoryGroup {
 func printTemplateListFooter(shown, categories int) {
 	fmt.Println()
 	printAlignedSteps([]InfoNextStep{
-		{Command: "sparkwing docs search --search <what you are doing>", Purpose: "usually the faster way in than this list"},
-		{Command: "sparkwing examples --example <example> --body", Purpose: "read one in full"},
-		{Command: "sparkwing examples --category <c> --cloud <aws|gcp>", Purpose: "narrow the list"},
-		{Command: "sparkwing examples --language typescript", Purpose: "only TypeScript pipelines"},
-		{Command: "sparkwing pipeline new --pipeline <n> --template <shape>", Purpose: "start a pipeline (a shape, not an example)"},
+		{Command: followUpCommand("docs search --search <what you are doing>"), Purpose: "usually the faster way in than this list"},
+		{Command: followUpCommand("examples --example <example> --body"), Purpose: "read one in full"},
+		{Command: followUpCommand("examples --category <c> --cloud <aws|gcp>"), Purpose: "narrow the list"},
+		{Command: followUpCommand("examples --language typescript"), Purpose: "only TypeScript pipelines"},
+		{Command: followUpCommand("pipeline new --pipeline <n> --template <shape>"), Purpose: "start a pipeline (a shape, not an example)"},
 	})
 	fmt.Printf("\n%s\n", color.Dim(fmt.Sprintf("%s across %s -- working pipelines to read, not starting points",
 		countNoun(shown, "example", "examples"), countNoun(categories, "category", "categories"))))
@@ -364,11 +364,11 @@ func printTemplateDetail(entry exampleEntry, rendered string, body bool) {
 func printExampleFooter(body bool) {
 	fmt.Println()
 	if !body {
-		fmt.Printf("%s sparkwing examples --example <name> --body\n",
-			color.Dim("read the code:"))
+		fmt.Printf("%s %s\n",
+			color.Dim("read the code:"), followUpCommand("examples --example <name> --body"))
 	}
-	fmt.Printf("%s sparkwing pipeline new --pipeline <name> --template <shape>  (%s)\n",
-		color.Dim("start your own:"), strings.Join(builtinShapeNames(), " | "))
+	fmt.Printf("%s %s  (%s)\n",
+		color.Dim("start your own:"), followUpCommand("pipeline new --pipeline <name> --template <shape>"), strings.Join(builtinShapeNames(), " | "))
 }
 
 func renderTemplateWithPlaceholders(tmpl templates.Template) (string, error) {

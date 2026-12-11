@@ -456,3 +456,19 @@ func TestWeighted_ReservationCountsYoungerHoldersAgainstTheProtectedHead(t *test
 			"heavy's 5GiB plus another 2GiB overruns the 8GiB the host can offer heavy", candidate)
 	}
 }
+
+func TestQueuedInteractiveJobWinsAfterNormalBurst(t *testing.T) {
+	ledger, err := New(Config{TotalCores: 2, Scheduling: AutoPolicy()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustGrant(t, ledger, Request{ID: "holder", Cores: 2})
+	burst := mustGrant(t, ledger, Request{ID: "normal-burst", Cores: 1, Class: classNormal, BurstCores: true})
+	mustQueue(t, ledger, Request{ID: "next-normal", Cores: 1, Class: classNormal, BurstCores: true})
+	mustQueue(t, ledger, Request{ID: "next-interactive", Cores: 1, Class: ClassInteractive, BurstCores: true})
+	events := mustRelease(t, ledger, burst.ID, "normal-burst")
+	wantKinds(t, events, EventReleased, EventPromoted)
+	if events[1].RequestID != "next-interactive" {
+		t.Fatalf("promoted %q, want next-interactive", events[1].RequestID)
+	}
+}

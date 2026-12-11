@@ -1,8 +1,6 @@
 package wingd
 
 import (
-	"time"
-
 	"github.com/sparkwing-dev/sparkwing/internal/admission"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
@@ -25,16 +23,22 @@ func (c Config) admissionPolicy() AdmissionPolicy {
 	return *c.AdmissionPolicy
 }
 
-func (p AdmissionPolicy) interactiveBurstEligible(req *wingwire.AdmissionRequest, resources wingwire.HostResources) bool {
-	if p.Mode == admission.ModeOff || resources.Cores <= 0 || req.ExpectedP99MS <= 0 {
-		return false
-	}
-	class := admission.NormalizeWorkloadClass(admission.WorkloadClass(req.Class))
-	if class != admission.ClassInteractive && class != admission.ClassCritical {
-		return false
-	}
+func (p AdmissionPolicy) burstEnabled() bool {
 	burst := p.Scheduling.Burst
-	return burst.MaxCores > 0 && resources.Cores <= burst.MaxCores &&
-		burst.MaxP99 > 0 && time.Duration(req.ExpectedP99MS)*time.Millisecond <= burst.MaxP99 &&
-		req.SampleCount >= burst.MinSamples
+	return (p.Mode == admission.ModeAuto || p.Mode == admission.ModeCustom) &&
+		burst.MaxCores > 0 && burst.MaxP99 > 0
+}
+
+func (p AdmissionPolicy) measuredP99(req *wingwire.AdmissionRequest) int64 {
+	if req.SampleCount < max(1, p.Scheduling.Burst.MinSamples) {
+		return 0
+	}
+	return req.ExpectedP99MS
+}
+
+func (p AdmissionPolicy) burstEligible(req *wingwire.AdmissionRequest, resources wingwire.HostResources) bool {
+	burst := p.Scheduling.Burst
+	p99 := p.measuredP99(req)
+	return p.burstEnabled() && p99 > 0 && p99 <= burst.MaxP99.Milliseconds() &&
+		req.Resources.Cores <= burst.MaxCores && resources.Cores > 0 && resources.Cores <= burst.MaxCores
 }

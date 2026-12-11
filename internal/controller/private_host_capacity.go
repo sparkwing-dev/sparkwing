@@ -1,11 +1,14 @@
 package controller
 
 import (
+	"context"
 	"net/http"
+	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 )
 
@@ -25,8 +28,24 @@ func (s *Server) localHostCapacity(w http.ResponseWriter, r *http.Request, a cap
 	if err != nil {
 		return engineLookupError(err)
 	}
+	if usesLocalAttemptHistory(r.Context(), a.Principal.Capability) &&
+		(result.Kind == runstate.AcquireGranted || result.Kind == runstate.AcquireCancellingOthers) {
+		// safety: a busy history reader must leave the committed permit usable.
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Millisecond)
+		defer cancel()
+		p99, count, err := tenant.RecentLocalAttemptHistory(ctx, body.Binding.RunID, body.Binding.NodeID)
+		if err == nil && ctx.Err() == nil && count >= 3 && p99 > 0 {
+			result.ExpectedP99MS, result.SampleCount = p99, count
+		}
+	}
 	writeJSON(w, http.StatusOK, result)
 	return nil
+}
+
+func usesLocalAttemptHistory(ctx context.Context, award capability.Capability) bool {
+	_, local := localhostwire.LocalSocketPeer(ctx)
+	return local && localhostwire.LocalBurstHistory(ctx) && award.Unit == capability.UnitNode && award.Delivery == capability.DeliveryDirect &&
+		!award.RootMetered && (award.Billing == nil || !award.Billing.Metered)
 }
 
 func (s *Server) localHostRelinquishStart(w http.ResponseWriter, r *http.Request, a capability.Authorized) error {

@@ -228,14 +228,14 @@ func printVersionChangelog(w io.Writer, r VersionReport) {
 	if !printed {
 		fmt.Fprintf(w, "no embedded changelog entry for %s\n", r.CLI.Installed)
 		fmt.Fprintf(w, "full changelog: %s -- see %s\n",
-			"sparkwing docs read --topic "+docs.ChangelogSlug, releasesURL)
+			followUpCommand("docs read --topic %s", docs.ChangelogSlug), releasesURL)
 		return
 	}
 	fmt.Fprintln(w)
 	if r.Behind {
 		fmt.Fprintf(w, "%s newer releases exist -- see %s\n", color.Yellow("note:"), releasesURL)
 	}
-	fmt.Fprintf(w, "full changelog: %s\n", "sparkwing docs read --topic "+docs.ChangelogSlug)
+	fmt.Fprintf(w, "full changelog: %s\n", followUpCommand("docs read --topic %s", docs.ChangelogSlug))
 }
 
 func printVersionTable(r VersionReport) {
@@ -269,9 +269,9 @@ func printVersionTable(r VersionReport) {
 		fmt.Printf("  latest:   %s %s\n", r.LatestRelease, color.Green("up to date"))
 	}
 	if r.Behind {
-		fmt.Printf("  upgrade:  %s\n", "sparkwing update")
+		fmt.Printf("  upgrade:  %s\n", followUpCommand("update"))
 	} else {
-		fmt.Printf("  upgrade:  %s\n", color.Dim("sparkwing update"))
+		fmt.Printf("  upgrade:  %s\n", color.Dim(followUpCommand("update")))
 	}
 	if r.Hold != nil && r.Hold.Error != "" {
 		fmt.Printf("  hold:     %s\n", color.Yellow(opsview.DisplayText(r.Hold.Error)))
@@ -309,7 +309,7 @@ func printVersionTable(r VersionReport) {
 		}
 		fmt.Printf("  sdk:      %s   %s\n", p.SDKPin, label)
 		if p.SDKBehind {
-			fmt.Printf("  upgrade:  sparkwing repos update --in-place\n")
+			fmt.Printf("  upgrade:  %s\n", followUpCommand("repos update --in-place"))
 		}
 	}
 	if len(p.Sparks) > 0 {

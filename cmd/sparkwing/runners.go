@@ -285,9 +285,9 @@ func renderRunnerEnrollment(enrollment runnerEnrollment, token controllerwire.To
 	}
 	if installed != nil {
 		renderServiceUserEnrollment(enrollment, *installed)
-		fmt.Println("what a shared runner trusts and isolates: sparkwing docs read --topic shared-runners")
-		fmt.Printf("revoke this runner with:\n  sparkwing runners delete --profile %s --service-user %s\n", opsview.DisplayText(enrollment.profileName), opsview.DisplayText(enrollment.serviceUser))
-		fmt.Printf("or revoke its token with:\n  sparkwing tokens revoke --profile %s --token %s\n", opsview.DisplayText(enrollment.profileName), token.Prefix)
+		fmt.Println("what a shared runner trusts and isolates: " + followUpCommand("docs read --topic shared-runners"))
+		fmt.Printf("revoke this runner with:\n  %s\n", followUpCommand("runners delete --profile %s --service-user %s", opsview.DisplayText(enrollment.profileName), opsview.DisplayText(enrollment.serviceUser)))
+		fmt.Printf("or revoke its token with:\n  %s\n", followUpCommand("tokens revoke --profile %s --token %s", opsview.DisplayText(enrollment.profileName), token.Prefix))
 		return nil
 	}
 	fmt.Printf("wrote the runner section of %s (mode 0600)\n", opsview.DisplayText(enrollment.path))
@@ -301,9 +301,9 @@ func renderRunnerEnrollment(enrollment runnerEnrollment, token controllerwire.To
 	if len(service.Command) > 0 {
 		fmt.Printf("start the runner with argv: %q\n", service.Command)
 	}
-	fmt.Println("what this machine accepts and isolates: sparkwing docs read --topic threat-model")
-	fmt.Printf("revoke this runner with:\n  sparkwing runners delete --profile %s --config %s\n", opsview.DisplayText(enrollment.profileName), opsview.DisplayText(enrollment.path))
-	fmt.Printf("or revoke its token with:\n  sparkwing tokens revoke --profile %s --token %s\n", opsview.DisplayText(enrollment.profileName), token.Prefix)
+	fmt.Println("what this machine accepts and isolates: " + followUpCommand("docs read --topic threat-model"))
+	fmt.Printf("revoke this runner with:\n  %s\n", followUpCommand("runners delete --profile %s --config %s", opsview.DisplayText(enrollment.profileName), opsview.DisplayText(enrollment.path)))
+	fmt.Printf("or revoke its token with:\n  %s\n", followUpCommand("tokens revoke --profile %s --token %s", opsview.DisplayText(enrollment.profileName), token.Prefix))
 	return nil
 }
 
@@ -322,7 +322,7 @@ func finishRunnerEnrollment(path string, cfg userconfig.RunnerConfig, bearer str
 
 // safety: a failed revocation leaves authority live even after its local file is removed.
 func printRunnerRevokeHint(profileName, prefix string) {
-	fmt.Fprintf(os.Stderr, "the token %s is live; revoke it with:\n  sparkwing tokens revoke --profile %s --token %s\n", opsview.DisplayText(prefix), opsview.DisplayText(profileName), opsview.DisplayText(prefix))
+	fmt.Fprintf(os.Stderr, "the token %s is live; revoke it with:\n  %s\n", opsview.DisplayText(prefix), followUpCommand("tokens revoke --profile %s --token %s", opsview.DisplayText(profileName), opsview.DisplayText(prefix)))
 }
 
 type runnerRemoval struct {
@@ -400,7 +400,7 @@ func readEnrolledCredential(path string) (enrolledCredential, error) {
 		return enrolled, err
 	}
 	if cfg.Runner == nil {
-		return enrolled, fmt.Errorf("%s has no runner section; sparkwing runners add writes one: %w", path, os.ErrNotExist)
+		return enrolled, fmt.Errorf("%s has no runner section; %s writes one: %w", path, followUpCommand("runners add"), os.ErrNotExist)
 	}
 	raw := cfg.Runner
 	if raw.HolderPrefix != nil {
@@ -457,7 +457,7 @@ func removeRunner(ctx context.Context, manager controllerwire.TokenManager, remo
 		return err
 	}
 	fmt.Printf("revoked %s on profile %s\n", removal.tokenPrefix, opsview.DisplayText(removal.profileName))
-	fmt.Printf("the runner section of %s retains the revoked credential file; sparkwing runners add --force replaces it\n", opsview.DisplayText(removal.path))
+	fmt.Printf("the runner section of %s retains the revoked credential file; %s replaces it\n", opsview.DisplayText(removal.path), followUpCommand("runners add --force"))
 	return nil
 }
 
@@ -475,7 +475,7 @@ func requireRunnerToken(ctx context.Context, manager controllerwire.TokenManager
 	}
 	// safety: principal spelling cannot grant runner identity or justify revoking a member.
 	if found.Kind != "runner" {
-		return fmt.Errorf("%s names token %s, which is a %s token held by %q, not a runner token; use sparkwing tokens revoke if required", configPath, prefix, found.Kind, found.Principal)
+		return fmt.Errorf("%s names token %s, which is a %s token held by %q, not a runner token; use %s if required", configPath, prefix, found.Kind, found.Principal, followUpCommand("tokens revoke"))
 	}
 	return nil
 }

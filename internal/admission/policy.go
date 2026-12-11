@@ -36,7 +36,7 @@ type SchedulingPolicy struct {
 	Burst      BurstPolicy
 }
 
-// BurstPolicy bounds the single CPU-only lane for well-profiled interactive
+// BurstPolicy bounds the single CPU-only lane for well-profiled
 // work. Memory and semaphores never burst.
 type BurstPolicy struct {
 	MaxCores   float64
@@ -57,7 +57,7 @@ func AutoPolicy() SchedulingPolicy {
 		ClassInteractive: 8,
 		classNormal:      4,
 		classBatch:       0,
-	}, AgingEvery: 4, Burst: BurstPolicy{MaxCores: 1, MaxP99: 2 * time.Second, MinSamples: 3}}
+	}, AgingEvery: 4, Burst: BurstPolicy{MaxCores: 1, MaxP99: 30 * time.Second, MinSamples: 3}}
 }
 
 func normalizeClass(class WorkloadClass) WorkloadClass {

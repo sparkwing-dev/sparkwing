@@ -275,7 +275,7 @@ func unmatchedPathError(prefix string, hiddenMatches int) error {
 	if hiddenMatches > 0 {
 		return fmt.Errorf("commands: --path %q matched only hidden commands; pass --all to list them", prefix)
 	}
-	return fmt.Errorf("commands: --path %q matched no command; `sparkwing commands -o plain` lists command paths", prefix)
+	return fmt.Errorf("commands: --path %q matched no command; `%s` lists command paths", prefix, followUpCommand("commands -o plain"))
 }
 
 func renderCommandsMarkdown(cmds []CommandJSON) string {

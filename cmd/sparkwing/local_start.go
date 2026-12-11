@@ -70,7 +70,7 @@ func localRunnerUnavailable(ctx context.Context, status func(context.Context) (w
 			if current.RunnerError != nil {
 				return current.RunnerError, nil
 			}
-			return &apierr.Error{Code: hosterr.Unavailable, Message: "the local runner cannot start", Hint: "run sparkwing daemon status"}, nil
+			return &apierr.Error{Code: hosterr.Unavailable, Message: "the local runner cannot start", Hint: "run " + followUpCommand("daemon status")}, nil
 		case wingd.LocalRunnerStarting:
 		default:
 			return nil, nil

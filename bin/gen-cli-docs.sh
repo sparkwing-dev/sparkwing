@@ -15,6 +15,7 @@ generate() {
   go -C "$REPO_ROOT" run \
     ./cmd/sparkwing/reference_generate.go \
     ./cmd/sparkwing/commands.go \
+    ./cmd/sparkwing/invoked_name.go \
     ./cmd/sparkwing/help.go \
     ./cmd/sparkwing/help_registry.go \
     ./cmd/sparkwing/discovery_page.go \

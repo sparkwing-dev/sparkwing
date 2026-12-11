@@ -247,7 +247,7 @@ func pinnedProfileHere(pipelineName string) (string, error) {
 
 func printPin(pipelineName string) {
 	if pin, err := pinnedProfileHere(pipelineName); err == nil && pin != "" {
-		fmt.Printf("Pinned: profile %s; run it with `sparkwing pipeline trigger %s --profile %s`\n", opsview.DisplayText(pin), opsview.DisplayText(pipelineName), opsview.DisplayText(pin))
+		fmt.Printf("Pinned: profile %s; run it with `%s`\n", opsview.DisplayText(pin), followUpCommand("pipeline trigger %s --profile %s", opsview.DisplayText(pipelineName), opsview.DisplayText(pin)))
 	}
 }
 
@@ -541,7 +541,7 @@ func findSparkwingDirFrom(start string) (string, error) {
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return "", &apierr.Error{Code: apierr.NotFound, Message: fmt.Sprintf("no .sparkwing/main.go or TypeScript .sparkwing/package.json found from %s up", abs), Hint: "Run sparkwing pipeline new --pipeline NAME to create one, or select a checkout with -C."}
+			return "", &apierr.Error{Code: apierr.NotFound, Message: fmt.Sprintf("no .sparkwing/main.go or TypeScript .sparkwing/package.json found from %s up", abs), Hint: "Run " + followUpCommand("pipeline new --pipeline NAME") + " to create one, or select a checkout with -C."}
 		}
 		dir = parent
 	}

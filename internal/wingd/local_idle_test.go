@@ -665,3 +665,60 @@ func TestPrivateDrainLivenessFailureResumesIdleService(t *testing.T) {
 		}
 	})
 }
+
+func TestPrivateAPIBurstHistoryFollowsAdmissionMode(t *testing.T) {
+	for _, tc := range []struct {
+		mode   string
+		config string
+		want   bool
+	}{
+		{"auto", "mode: auto\n", true},
+		{"custom", "mode: custom\n", true},
+		{"classic", "mode: classic\n", false},
+		{"off", "mode: off\n", false},
+		{"custom disabled", "mode: custom\ncustom:\n  interactive_burst:\n    cores: 0\n", false},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			writeAdmissionConfig(t, tc.config)
+			policy, _, err := ResolveAdmissionPolicy()
+			if err != nil {
+				t.Fatal(err)
+			}
+			d, err := New(Config{Home: t.TempDir(), AdmissionPolicy: &policy})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			listener := &localHTTPListener{connections: make(chan net.Conn, 1), closed: make(chan struct{})}
+			client, server := net.Pipe()
+			defer client.Close()
+			owner, err := controllerPeerIdentity()
+			if err != nil {
+				cancel()
+				t.Fatal(err)
+			}
+			listener.connections <- localHTTPConnection{Conn: server, peer: owner}
+			done := make(chan error, 1)
+			api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if localhostwire.LocalBurstHistory(r.Context()) {
+					w.WriteHeader(http.StatusAccepted)
+				} else {
+					w.WriteHeader(http.StatusNoContent)
+				}
+			})
+			go func() { done <- d.serveIdleAPI(ctx, listener, localhostwire.LocalHTTP{API: api}) }()
+			defer func() { cancel(); <-done }()
+			if _, err := fmt.Fprint(client, "GET /history HTTP/1.1\r\nHost: localhost\r\n\r\n"); err != nil {
+				t.Fatal(err)
+			}
+			response, err := http.ReadResponse(bufio.NewReader(client), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer response.Body.Close()
+			if got := response.StatusCode == http.StatusAccepted; got != tc.want {
+				t.Fatalf("local history enabled = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
