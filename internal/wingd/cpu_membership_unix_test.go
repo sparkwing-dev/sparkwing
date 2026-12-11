@@ -4,6 +4,7 @@ package wingd
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"math"
 	"net/http"
@@ -64,24 +65,32 @@ func TestCommandCPUStartsAtRegistration(t *testing.T) {
 			want := burn()
 			sample := func() float64 {
 				t.Helper()
-				consumeProcessCPU(t, 25*time.Millisecond)
-				begin := sampler.lastAt
-				roots := d.holderSample()
-				st, byRoot, ok, err := d.sampleHostAndOwned(roots)
-				if err != nil {
-					t.Fatal(err)
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				defer cancel()
+				for ctx.Err() == nil {
+					begin := sampler.lastAt
+					roots := d.holderSample()
+					st, byRoot, ok, err := d.sampleHostAndOwned(roots)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if st.cpuWindowUnchanged {
+						continue
+					}
+					if !ok {
+						t.Fatal("no measured CPU interval")
+					}
+					duration := st.CPUWindowEnd.Sub(st.CPUWindowStart)
+					if runtime.GOOS == "linux" {
+						duration = sampler.lastAt.Sub(begin)
+					}
+					d.mu.Lock()
+					owned, _, _, _ := d.ownedBusyLocked(roots, byRoot)
+					d.mu.Unlock()
+					return duration.Seconds() * (owned + st.deferredOwnedCores)
 				}
-				if !ok {
-					t.Fatal("no measured CPU interval")
-				}
-				duration := st.CPUWindowEnd.Sub(st.CPUWindowStart)
-				if runtime.GOOS == "linux" {
-					duration = sampler.lastAt.Sub(begin)
-				}
-				d.mu.Lock()
-				owned, _, _, _ := d.ownedBusyLocked(roots, byRoot)
-				d.mu.Unlock()
-				return duration.Seconds() * (owned + st.deferredOwnedCores)
+				t.Fatal("host CPU counters did not advance")
+				return 0
 			}
 			var got float64
 			if live {

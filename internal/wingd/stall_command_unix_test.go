@@ -3,6 +3,7 @@
 package wingd
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"testing"
@@ -74,13 +75,29 @@ func TestStallFollowsRegisteredJobCPU(t *testing.T) {
 	if !measuredBusy || kernelCPU()-before < minimum {
 		t.Fatal("kernel did not observe the commanded work")
 	}
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
 	var idle wingwire.Holder
-	for i := 0; i < 20 && !idle.Stalled; i++ {
+	var first, last time.Time
+	window := descendantStallWindowMultiplier * d.cfg.stallWindow()
+	for ctx.Err() == nil {
 		consumeProcessCPU(t, 40*time.Millisecond)
 		idle = poll()
+		metric := d.procSampler.(*procSampler).measurement.metrics[root.Process.Pid].cpu
+		if !metric.measured || metric.current >= d.cfg.stallCPUFraction() {
+			first, last = time.Time{}, time.Time{}
+		} else {
+			if first.IsZero() || metric.at.Sub(last) > d.stallSampleMaxAge() {
+				first = metric.at
+			}
+			last = metric.at
+		}
+		if idle.Stalled || last.Sub(first) >= window {
+			break
+		}
 	}
-	if !idle.Stalled || idle.Recovery == "" || idle.Usage == nil || !idle.Usage.CPUMeasured || idle.Usage.CurrentCPUCores >= d.cfg.stallCPUFraction() {
-		t.Fatalf("idle registered command: %+v", idle)
+	if first.IsZero() || last.Sub(first) < window || !idle.Stalled || idle.Recovery == "" || idle.Usage == nil || !idle.Usage.CPUMeasured || idle.Usage.CurrentCPUCores >= d.cfg.stallCPUFraction() {
+		t.Fatalf("idle observations spanned %v, need %v: %+v", last.Sub(first), window, idle)
 	}
 	second, _, _, secondBirth := startCPUFamilyCommand(t, procenv.ControlCommand(nil, "/bin/sh", "-c", "read x"))
 	register(second.Process.Pid, secondBirth)
