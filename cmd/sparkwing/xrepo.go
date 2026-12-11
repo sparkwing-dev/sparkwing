@@ -55,7 +55,7 @@ func listCheckouts(outputFormat string, withPipelines bool) error {
 	}
 	if len(rows) == 0 {
 		fmt.Println("no repos registered")
-		fmt.Println("(register with `sparkwing repos add --checkout <path>` or just run `sparkwing run` in a .sparkwing/-bearing repo)")
+		fmt.Println("(register with `" + followUpCommand("repos add --checkout <path>") + "` or just run `" + followUpCommand("run") + "` in a .sparkwing/-bearing repo)")
 		return nil
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)

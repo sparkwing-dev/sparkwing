@@ -123,7 +123,7 @@ func login(inv clisurface.Invocation, console deviceConsole) error {
 	}
 	if replaced != nil && replaced.ControllerURL() == base && replaced.MemberToken() != token.Capability {
 		if err := revokeToken(base, replaced.MemberToken()); err != nil && !credentialEnded(err) {
-			fmt.Fprintf(os.Stderr, "warning: the profile's previous token was not revoked; revoke it from the console's Machines page or with sparkwing tokens revoke --profile %s\n", opsview.DisplayText(name))
+			fmt.Fprintf(os.Stderr, "warning: the profile's previous token was not revoked; revoke it from the console's Machines page or with %s\n", followUpCommand("tokens revoke --profile %s", opsview.DisplayText(name)))
 		}
 	}
 	// safety: a live administration token left behind is a failure, not a warning, so scripts cannot miss it.

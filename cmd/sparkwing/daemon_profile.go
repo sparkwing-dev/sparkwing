@@ -74,7 +74,7 @@ func runDaemonProfileCommand(ctx context.Context, inv clisurface.Invocation, out
 	}
 	data, err := capture(ctx, kind, result.Seconds)
 	if errors.Is(err, wingdclient.ErrNoDaemon) {
-		return &apierr.Error{Code: hosterr.Unavailable, Message: "no local controller is running for this Sparkwing home", Hint: "start one with sparkwing dashboard open, then profile it"}
+		return &apierr.Error{Code: hosterr.Unavailable, Message: "no local controller is running for this Sparkwing home", Hint: "start one with " + followUpCommand("dashboard open") + ", then profile it"}
 	}
 	if err := errors.Join(err, ctx.Err()); err != nil {
 		return err

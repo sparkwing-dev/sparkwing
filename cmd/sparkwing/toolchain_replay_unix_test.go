@@ -47,7 +47,8 @@ func TestEngineHandoffReplaysRelativeCheckoutAndOpaqueArgs(t *testing.T) {
 		if err := json.NewEncoder(os.Stdout).Encode(struct {
 			Directory string
 			Args      []string
-		}{directory, os.Args[3:]}); err != nil {
+			Command   string
+		}{directory, os.Args[3:], followUpCommand("runs list")}); err != nil {
 			t.Fatal(err)
 		}
 		os.Exit(0)
@@ -61,6 +62,7 @@ func TestEngineHandoffReplaysRelativeCheckoutAndOpaqueArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 	command := exec.CommandContext(t.Context(), executable, "-test.run=^TestEngineHandoffReplaysRelativeCheckoutAndOpaqueArgs$")
+	command.Args[0] = "wing"
 	command.Dir = directory
 	command.Env = append(os.Environ(), "SPARKWING_TEST_REPLAY_STAGE=select")
 	out, err := command.CombinedOutput()
@@ -70,11 +72,12 @@ func TestEngineHandoffReplaysRelativeCheckoutAndOpaqueArgs(t *testing.T) {
 	var replay struct {
 		Directory string
 		Args      []string
+		Command   string
 	}
 	if err := json.Unmarshal(out, &replay); err != nil {
 		t.Fatal(err)
 	}
-	if replay.Directory != directory || !reflect.DeepEqual(replay.Args, args) {
+	if replay.Directory != directory || !reflect.DeepEqual(replay.Args, args) || replay.Command != "wing runs list" {
 		t.Fatalf("replayed invocation: %+v", replay)
 	}
 }

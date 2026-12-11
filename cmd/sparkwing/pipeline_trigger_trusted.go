@@ -43,7 +43,7 @@ func trustedRunner(ctx context.Context, controllerURL, configPath, checkout stri
 			return "", err
 		}
 	}
-	enroll := "enroll this machine with `sparkwing runners add --runner NAME --repos OWNER/REPO --profile PROFILE`"
+	enroll := "enroll this machine with `" + followUpCommand("runners add --runner NAME --repos OWNER/REPO --profile PROFILE") + "`"
 	if runner.Controller == nil || runner.HolderPrefix == nil || *runner.HolderPrefix == "" || strings.TrimRight(*runner.Controller, "/") != strings.TrimRight(controllerURL, "/") {
 		return refuse("this machine has no runner enrolled with the profile's controller", enroll)
 	}

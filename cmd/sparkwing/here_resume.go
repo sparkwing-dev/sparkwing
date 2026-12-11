@@ -77,7 +77,7 @@ func ensureHereAdmission(ctx context.Context) error {
 		})
 	}
 	if err != nil {
-		return fmt.Errorf("cannot prepare here host admission: %w; start the local controller with `sparkwing dashboard open` and retry", err)
+		return fmt.Errorf("cannot prepare here host admission: %w; start the local controller with `%s` and retry", err, followUpCommand("dashboard open"))
 	}
 	return nil
 }

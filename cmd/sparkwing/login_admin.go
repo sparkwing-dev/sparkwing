@@ -41,7 +41,7 @@ func loginAdmin(inv clisurface.Invocation, console deviceConsole, format string)
 	}
 	existing, ok := profiles[name]
 	if !ok || existing.Controller.Token == nil || *existing.Controller.Token == "" {
-		return &clisurface.UsageError{Path: inv.Command.Path, Message: "--admin steps up a signed-in profile; run sparkwing login first, then sparkwing login --admin"}
+		return &clisurface.UsageError{Path: inv.Command.Path, Message: "--admin steps up a signed-in profile; run " + followUpCommand("login") + " first, then " + followUpCommand("login --admin")}
 	}
 	previous := &namedProfile{Name: name, Profile: existing}
 	base, member := existing.Controller.URL, *existing.Controller.Token
@@ -73,7 +73,7 @@ func loginAdmin(inv clisurface.Invocation, console deviceConsole, format string)
 	err = userconfig.Update(path, userconfig.Profiles, "profiles", &profiles, func(bool) error {
 		current, ok := profiles[name]
 		if !ok || current.Controller.URL != base || !sameProfileToken(current.Controller.Token, existing.Controller.Token) {
-			return fmt.Errorf("login --admin: profile %q changed while waiting for approval; run sparkwing login --admin again", name)
+			return fmt.Errorf("login --admin: profile %q changed while waiting for approval; run %s again", name, followUpCommand("login --admin"))
 		}
 		current.Controller.Token = &renewed.Capability
 		current.Controller.AdminToken, current.Controller.AdminExpiresAt = &admin.Capability, admin.ExpiresAt
@@ -86,13 +86,13 @@ func loginAdmin(inv clisurface.Invocation, console deviceConsole, format string)
 	}
 	previousMember, previousAdmin := revokeProfileTokens(previous)
 	if previousMember != nil && !credentialEnded(previousMember) {
-		fmt.Fprintf(os.Stderr, "warning: the profile's previous token was not revoked; revoke it from the console's Machines page or with sparkwing tokens revoke --profile %s\n", opsview.DisplayText(name))
+		fmt.Fprintf(os.Stderr, "warning: the profile's previous token was not revoked; revoke it from the console's Machines page or with %s\n", followUpCommand("tokens revoke --profile %s", opsview.DisplayText(name)))
 	}
 	if previousAdmin != nil {
 		return fmt.Errorf("login --admin: saved the new tokens in profile %q, but %w", name, previousAdmin)
 	}
-	fmt.Fprintf(os.Stderr, "This profile holds team.admin until %s, in about %d minutes. After that it uses its member token; run sparkwing login --admin again when you need administration.\n",
-		admin.ExpiresAt.Local().Format("15:04 MST"), int(math.Round(time.Until(*admin.ExpiresAt).Minutes())))
+	fmt.Fprintf(os.Stderr, "This profile holds team.admin until %s, in about %d minutes. After that it uses its member token; run %s again when you need administration.\n",
+		admin.ExpiresAt.Local().Format("15:04 MST"), int(math.Round(time.Until(*admin.ExpiresAt).Minutes())), followUpCommand("login --admin"))
 	return writeProfile(p, format)
 }
 

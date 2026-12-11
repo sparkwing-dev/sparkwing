@@ -233,7 +233,7 @@ func statusHooks(git githooks.Git, repoRoot, mode string) error {
 	}
 	for _, hook := range hooks {
 		if !hook.Current {
-			fmt.Fprintf(os.Stderr, "warning: %s differs from the expected hook content or format version; run sparkwing pipeline hooks install\n", hook.Name)
+			fmt.Fprintf(os.Stderr, "warning: %s differs from the expected hook content or format version; run %s\n", hook.Name, followUpCommand("pipeline hooks install"))
 		}
 		if mode == "json" {
 			if err := json.NewEncoder(os.Stdout).Encode(hook); err != nil {
@@ -256,7 +256,7 @@ func statusHooks(git githooks.Git, repoRoot, mode string) error {
 	}
 	if mode == "pretty" && len(hooks) == 0 {
 		fmt.Fprintln(os.Stdout, "no sparkwing hooks installed")
-		fmt.Fprintln(os.Stdout, "run: sparkwing pipeline hooks install")
+		fmt.Fprintln(os.Stdout, "run: "+followUpCommand("pipeline hooks install"))
 	}
 	if survey.Err != nil {
 		return survey.Err

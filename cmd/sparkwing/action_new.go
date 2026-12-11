@@ -44,8 +44,8 @@ func runPipelineNew(inv clisurface.Invocation) error {
 	shape, ok := builtinShapeByName(template)
 	if !ok {
 		return fmt.Errorf("new: unknown shape %q -- pipeline new takes a shape, one of: %s\n"+
-			"  a worked pipeline to read instead: sparkwing examples --example %s --body",
-			template, strings.Join(append(builtinShapeNames(), "typescript", "merge-queue-typescript"), ", "), template)
+			"  a worked pipeline to read instead: %s",
+			template, strings.Join(append(builtinShapeNames(), "typescript", "merge-queue-typescript"), ", "), followUpCommand("examples --example %s --body", template))
 	}
 	sparkwingDir, ok := walkUpForSparkwing(cwd)
 	bootstrapped := !ok
@@ -65,7 +65,7 @@ func runPipelineNew(inv clisurface.Invocation) error {
 	}
 
 	if hint := goInstallHint(); hint != "" {
-		fmt.Fprintln(os.Stderr, "warning: Go is not on PATH. Scaffolding will succeed but `sparkwing run "+name+"` will fail until Go is installed.")
+		fmt.Fprintln(os.Stderr, "warning: Go is not on PATH. Scaffolding will succeed but `"+followUpCommand("run %s", name)+"` will fail until Go is installed.")
 		fmt.Fprintln(os.Stderr, "  "+hint)
 		fmt.Fprintln(os.Stderr)
 	}
@@ -93,8 +93,8 @@ func printExamplesHint() {
 		color.Dim("note:"), color.Bold("minimal"))
 	fmt.Printf("      %d worked pipelines exist to read for how a real one is built:\n", len(list))
 	printAlignedSteps([]InfoNextStep{
-		{Command: "sparkwing docs search --search <what you are doing>", Purpose: "usually the fastest way in"},
-		{Command: "sparkwing examples --example <name> --body", Purpose: "read one in full"},
+		{Command: followUpCommand("docs search --search <what you are doing>"), Purpose: "usually the fastest way in"},
+		{Command: followUpCommand("examples --example <name> --body"), Purpose: "read one in full"},
 	})
 }
 
@@ -276,8 +276,8 @@ func resolveTrigger(shape builtinShape, on []string, explicit bool) (string, err
 		if !ok {
 			return "", fmt.Errorf("new: unknown trigger %q -- --on takes any of: %s\n"+
 				"  combine them with a comma or by repeating --on\n"+
-				"  every trigger type and its fields: sparkwing docs search --search \"on: trigger\"",
-				event, strings.Join(triggerEventNames, ", "))
+				"  every trigger type and its fields: %s",
+				event, strings.Join(triggerEventNames, ", "), followUpCommand(`docs search --search "on: trigger"`))
 		}
 		if event == manualTrigger {
 			if len(events) > 1 {
@@ -386,7 +386,7 @@ func finishScaffold(sparkwingDir, file, name string, bootstrapped bool, trigger,
 			color.Green("+"), color.Bold(strings.Join(events, " + ")+" trigger"))
 
 		if slices.Contains(events, "schedule") {
-			fmt.Printf("    %s\n", color.Dim("schedule: arm it on this host with `sparkwing schedules install`"))
+			fmt.Printf("    %s\n", color.Dim("schedule: arm it on this host with `"+followUpCommand("schedules install")+"`"))
 		}
 		if slices.Contains(events, "push") || slices.Contains(events, "pull_request") {
 			fmt.Printf("    %s\n", color.Dim("not yet live: point the repo's GitHub webhook at this pipeline to deliver the event"))
@@ -404,24 +404,24 @@ func finishScaffold(sparkwingDir, file, name string, bootstrapped bool, trigger,
 	fmt.Println()
 	fmt.Println(color.Bold("TIPS"))
 	tips := []InfoNextStep{
-		{Command: "sparkwing run " + name, Purpose: "run it"},
-		{Command: "sparkwing docs read --topic sdk", Purpose: "SDK reference for editing the stub"},
+		{Command: followUpCommand("run %s", name), Purpose: "run it"},
+		{Command: followUpCommand("docs read --topic sdk"), Purpose: "SDK reference for editing the stub"},
 	}
 
 	if len(triggerEvents(trigger)) == 0 {
 		tips = append(tips, InfoNextStep{
-			Command: `sparkwing docs search --search "on: trigger"`,
+			Command: followUpCommand(`docs search --search "on: trigger"`),
 			Purpose: "fire it on push / pull request / schedule instead of by hand",
 		})
 	} else {
 		tips = append(tips, InfoNextStep{
-			Command: `sparkwing docs search --search "on: trigger"`,
+			Command: followUpCommand(`docs search --search "on: trigger"`),
 			Purpose: "the other trigger types, and the fields this one takes",
 		})
 	}
 	tips = append(tips,
-		InfoNextStep{Command: "sparkwing docs read --topic pipelines", Purpose: "sparkwing.yaml + DAG concepts"},
-		InfoNextStep{Command: "sparkwing dashboard open", Purpose: "see runs in local dashboard"},
+		InfoNextStep{Command: followUpCommand("docs read --topic pipelines"), Purpose: "sparkwing.yaml + DAG concepts"},
+		InfoNextStep{Command: followUpCommand("dashboard open"), Purpose: "see runs in local dashboard"},
 	)
 	printAlignedSteps(tips)
 	return nil
@@ -442,12 +442,12 @@ func gateArmingHint(events []string) (string, bool) {
 		return "", false
 	}
 	if slices.Contains(events, "pre_commit") {
-		return "declared, not armed: nothing here refuses a commit until `sparkwing pipeline hooks install` writes the hook", true
+		return "declared, not armed: nothing here refuses a commit until `" + followUpCommand("pipeline hooks install") + "` writes the hook", true
 	}
 	if slices.Contains(events, "pre_push") {
-		return "declared, not armed: nothing here refuses a push until `sparkwing pipeline hooks install` writes the hook", true
+		return "declared, not armed: nothing here refuses a push until `" + followUpCommand("pipeline hooks install") + "` writes the hook", true
 	}
-	return "declared, not armed: arm it in this checkout with `sparkwing pipeline hooks install`", true
+	return "declared, not armed: arm it in this checkout with `" + followUpCommand("pipeline hooks install") + "`", true
 }
 
 const minimalTemplate = `package jobs

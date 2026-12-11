@@ -263,9 +263,9 @@ func writeFailureBlock(out io.Writer, detail controllerwire.RunDetail, job, prof
 		}
 		text.WriteString("\n")
 		if job == "" {
-			fmt.Fprintf(&text, "Show the failed job's log:  sparkwing runs logs --run %s --job %s%s\n", opsview.DisplayText(run), shellWord(failed[0]), suffix)
+			fmt.Fprintf(&text, "Show the failed job's log:  %s\n", followUpCommand("runs logs --run %s --job %s%s", opsview.DisplayText(run), shellWord(failed[0]), suffix))
 		}
-		fmt.Fprintf(&text, "Retry the failed jobs:      sparkwing runs retry --failed --run %s%s\n", opsview.DisplayText(run), suffix)
+		fmt.Fprintf(&text, "Retry the failed jobs:      %s\n", followUpCommand("runs retry --failed --run %s%s", opsview.DisplayText(run), suffix))
 	}
 	_, err := io.WriteString(out, "\n"+text.String())
 	return err

@@ -166,7 +166,7 @@ func timerRefusal(install bool, err error) error {
 	if !install {
 		return err
 	}
-	return fmt.Errorf("no schedule was armed because the schedule timer cannot be installed: %w; resolve that, then run `sparkwing schedules install` again", err)
+	return fmt.Errorf("no schedule was armed because the schedule timer cannot be installed: %w; resolve that, then run `%s` again", err, followUpCommand("schedules install"))
 }
 
 func installLocalSchedules(ctx context.Context, inv clisurface.Invocation, opts scheduleOptions, out io.Writer, command scheduleCommand) (err error) {
@@ -216,7 +216,7 @@ func installLocalSchedules(ctx context.Context, inv clisurface.Invocation, opts 
 		// safety: the timer goes in before anything is armed, so a timer that
 		// cannot fire never leaves schedules that look armed.
 		if err := timer(ctx); err != nil {
-			return fmt.Errorf("the schedule timer could not be installed, so no schedule was armed: %w; fix that and run `sparkwing schedules install` again", err)
+			return fmt.Errorf("the schedule timer could not be installed, so no schedule was armed: %w; fix that and run `%s` again", err, followUpCommand("schedules install"))
 		}
 		rollback = fresh
 	}

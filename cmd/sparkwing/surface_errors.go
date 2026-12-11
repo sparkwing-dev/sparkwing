@@ -80,7 +80,7 @@ func writeInvocationError(w io.Writer, err error, encode func(io.Writer, *apierr
 			profile = "NAME"
 		}
 		guided := *failure
-		guided.Hint = "Sign in again to the dashboard and create a replacement token, then run `sparkwing profiles set --profile " + shellSingleQuote(profile) + " --token-stdin` and paste it on stdin"
+		guided.Hint = "Sign in again to the dashboard and create a replacement token, then run `" + followUpCommand("profiles set --profile %s --token-stdin", shellSingleQuote(profile)) + "` and paste it on stdin"
 		failure = &guided
 	}
 	if invocationOutput(inv) == "json" {
@@ -133,12 +133,12 @@ func notFoundRefusal(inv clisurface.Invocation, failure *apierr.Error) *apierr.E
 	if noun == "run" {
 		group = "runs"
 	}
-	list := "sparkwing " + group + " list"
-	if refusal.Hint == "" && registered(list) {
+	list := group + " list"
+	if refusal.Hint == "" && registered("sparkwing "+list) {
 		if profile := inv.Value("profile"); profile != "" {
 			list += " --profile " + shellSingleQuote(profile)
 		}
-		refusal.Hint = "list " + group + " with `" + list + "`"
+		refusal.Hint = "list " + group + " with `" + followUpCommand("%s", list) + "`"
 	}
 	return &refusal
 }

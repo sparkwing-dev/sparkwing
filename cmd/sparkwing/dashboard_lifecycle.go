@@ -110,7 +110,7 @@ func stopLocalController(ctx context.Context, lifecycle wingd.LocalLifecycle) (w
 		return wingd.LocalStatus{}, err
 	}
 	if status.Running {
-		return wingd.LocalStatus{}, &apierr.Error{Code: hosterr.Unavailable, Message: fmt.Sprintf("controller %s still answers after drain", status.Version), Hint: "run sparkwing doctor"}
+		return wingd.LocalStatus{}, &apierr.Error{Code: hosterr.Unavailable, Message: fmt.Sprintf("controller %s still answers after drain", status.Version), Hint: "run " + followUpCommand("doctor")}
 	}
 	return status, nil
 }
@@ -130,11 +130,11 @@ func renderDashboard(out io.Writer, result dashboardResult, mode string) error {
 		if err == nil {
 			switch {
 			case result.Dashboard == "serving":
-				_, err = fmt.Fprintf(out, "dashboard: serving at %s (sign in with sparkwing dashboard open)\n", opsview.DisplayText(result.URL))
+				_, err = fmt.Fprintf(out, "dashboard: serving at %s (sign in with %s)\n", opsview.DisplayText(result.URL), followUpCommand("dashboard open"))
 			case result.DashboardError != "":
 				_, err = fmt.Fprintf(out, "dashboard: not serving: %s\n", opsview.DisplayText(result.DashboardError))
 			default:
-				_, err = fmt.Fprintln(out, "dashboard: not serving (sparkwing dashboard open starts the controller and prints a sign-in link)")
+				_, err = fmt.Fprintln(out, "dashboard: not serving ("+followUpCommand("dashboard open")+" starts the controller and prints a sign-in link)")
 			}
 		}
 		if err == nil && result.Runner != "" {
@@ -180,7 +180,7 @@ func openDashboard(ctx context.Context, services dashboardServices, host string,
 	if status.DashboardError != "" {
 		return &apierr.Error{
 			Code: hosterr.Unavailable, Message: "the local controller serves no dashboard: " + status.DashboardError,
-			Hint: "free the port or set dashboard.address in config.yaml, then run sparkwing daemon restart --force",
+			Hint: "free the port or set dashboard.address in config.yaml, then run " + followUpCommand("daemon restart --force"),
 		}
 	}
 	login, err := services.mintLogin(ctx, host)

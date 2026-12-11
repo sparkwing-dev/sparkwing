@@ -16,9 +16,9 @@ var pendingUpgradeNotice string
 
 func upgradeNoticeLine(prev, cur string) string {
 	return fmt.Sprintf(
-		"sparkwing changed %s -> %s: see `sparkwing docs read --topic %s`; "+
-			"recovery controls: `sparkwing docs read --topic local-execution`",
-		prev, cur, "changelog")
+		"sparkwing changed %s -> %s: see `%s`; recovery controls: `%s`",
+		prev, cur, followUpCommand("docs read --topic changelog"), followUpCommand("docs read --topic local-execution"),
+	)
 }
 
 func versionTransition(prev, cur string) bool {

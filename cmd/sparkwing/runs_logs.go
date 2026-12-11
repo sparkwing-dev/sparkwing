@@ -112,7 +112,7 @@ func parseRunLogs(inv clisurface.Invocation) (controllerwire.LogQuery, error) {
 	searching := inv.Command.Path == "sparkwing runs grep"
 	switch {
 	case inv.Value("run") == "" && !searching:
-		return q, logUsage(inv, "pass --run <id> to read a run's logs, or search across runs with sparkwing runs grep --grep <pattern>; sparkwing runs list shows run IDs")
+		return q, logUsage(inv, "pass --run <id> to read a run's logs, or search across runs with "+followUpCommand("runs grep --grep <pattern>")+"; "+followUpCommand("runs list")+" shows run IDs")
 	case inv.Value("run") == "":
 		if _, err := parseLogSearch(inv, time.Now()); err != nil {
 			return q, err
