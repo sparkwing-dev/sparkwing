@@ -20,6 +20,14 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.90.3] - 2026-12-11
+
+### Fixed
+
+- **admission:** Report available capacity at each committed local grant
+  The queue and dashboard show ledger capacity separately from observed host
+  pressure.
+
 ## [v0.90.2] - 2026-12-11
 
 ### Changed
