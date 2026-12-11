@@ -296,6 +296,10 @@ function ResourcesSection({ qs }: { qs: QueueState }) {
           </tbody>
         </table>
       </div>
+      <p className="mt-2 text-[11px] text-[var(--muted)]">
+        Capacity, In use, and Available come from the budgeted ledger. Reserved
+        and External describe the whole machine.
+      </p>
       {unmeasured && (
         <div className="mt-2">
           <Callout tone="warning">{unmeasured}</Callout>

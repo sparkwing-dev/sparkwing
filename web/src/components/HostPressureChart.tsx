@@ -51,8 +51,8 @@ export default function HostPressureChart({
             Live host pressure
           </div>
           <div className="text-[10px] text-[var(--muted)]">
-            Held reservations and the admission ceiling use ledger values.
-            External pressure comes from host observations.
+            Held reservations and the admission ceiling come from the budgeted
+            ledger. Host reserve and external pressure describe the whole machine.
           </div>
         </div>
         <div className="flex flex-wrap gap-3 text-[10px] text-[var(--muted)]">

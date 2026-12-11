@@ -23,7 +23,7 @@ func TestRenderQueuePretty_ReportsCappedLedgerAvailability(t *testing.T) {
 		t.Fatalf("render pretty: %v", err)
 	}
 	out := buf.String()
-	if !strings.Contains(out, "Available shows ordinary grantable capacity. External shows observed host pressure.") {
+	if !strings.Contains(out, "Capacity, In use, and Available come from the budgeted ledger. Reserved and External describe the whole machine.") {
 		t.Fatalf("missing legend line:\n%s", out)
 	}
 	if !strings.Contains(out, "\nRunning\n") || !strings.Contains(out, "\nQueued\n") {

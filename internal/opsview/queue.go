@@ -311,7 +311,7 @@ func resourceAvailable(r wingwire.ResourceState) float64 {
 func resourceLegend(qs wingwire.QueueState) string {
 	for _, r := range qs.Resources {
 		if isHostResource(r.Key) {
-			return "Available shows ordinary grantable capacity. External shows observed host pressure."
+			return "Capacity, In use, and Available come from the budgeted ledger. Reserved and External describe the whole machine."
 		}
 	}
 	return ""
@@ -411,8 +411,7 @@ func externalAttributionNote(qs wingwire.QueueState) string {
 	if qs.IgnoreExternal || a == nil || a.Samples == 0 || !coresExternalUnattributed(qs) {
 		return ""
 	}
-	return "external attribution: recent readings carry some of this daemon's own runs' CPU," +
-		" so external reads high and available reads low by it" +
+	return "external attribution: recent CPU readings include work whose owner could not be identified" +
 		" (-o plain breaks the readings down by cause)"
 }
 

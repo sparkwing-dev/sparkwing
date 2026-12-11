@@ -332,11 +332,19 @@ function HostSection({
           </tbody>
         </table>
       </div>
+      <p className="mt-2 text-[11px] text-[var(--muted)]">
+        Capacity, Held, and Available come from the budgeted ledger. Reserved
+        and External describe the whole machine.
+      </p>
       {sampleAge > 0 && (
         <div className="mt-2 text-[11px] font-mono text-[var(--muted)]">
           external reading {fmtDuration(sampleAge)} old
-          {qs.ignore_external ? "; admission is configured to ignore it" : ""}
         </div>
+      )}
+      {qs.ignore_external && (
+        <p className="mt-2 text-[11px] text-[var(--warning)]">
+          Admission is configured to ignore external load.
+        </p>
       )}
       {unmeasured && (
         <div className="mt-2">

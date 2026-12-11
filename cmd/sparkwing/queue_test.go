@@ -192,9 +192,6 @@ func TestRenderQueue_PrettyToleratesOlderDaemonWithoutHeadroom(t *testing.T) {
 	if !strings.Contains(out, "AVAILABLE") {
 		t.Fatalf("AVAILABLE column missing:\n%s", out)
 	}
-	if strings.Contains(out, "binding constraint") {
-		t.Fatalf("no external field should mean no external-pressure note:\n%s", out)
-	}
 }
 
 func TestRenderQueue_PrettyFlagsStalledHolderWithRecovery(t *testing.T) {

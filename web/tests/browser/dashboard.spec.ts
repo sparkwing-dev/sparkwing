@@ -2134,6 +2134,7 @@ test("the local Queue and Capacity panels show the machine's admission daemon", 
   await expect(page.getByText("daemon v1.2.3, up 1h")).toBeVisible();
   await expect(page.getByText("1 holding, 0 connected, 1 queued")).toBeVisible();
   await expect(page.getByRole("row", { name: "cores 8 4 1 1.50 1.50" })).toBeVisible();
+  await expect(page.getByText(/Capacity, In use, and Available come from the budgeted ledger/)).toBeVisible();
   await expect(
     page.getByRole("row", { name: "1 run-plan hello app 3 cores, 2.0 GiB default 48s cores 4s" }),
   ).toBeVisible();
@@ -2157,13 +2158,17 @@ test("the capacity panel shows the ledger under a capped machine budget", async 
       waiters: [],
     },
   });
+  await page.goto("/queue");
+  await expect(page.getByRole("row", { name: "cores 2 1.999 2.80 8.61 0.001" })).toBeVisible();
+  await expect(page.getByText(/Capacity, In use, and Available come from the budgeted ledger/)).toBeVisible();
   await page.goto("/capacity");
   const cores = page.getByRole("row").filter({
     has: page.getByRole("cell", { name: "cores", exact: true }),
   });
   await expect(cores.getByRole("cell").last()).toHaveText("0.001");
   await expect(cores.getByText("8.61", { exact: true })).toBeVisible();
-  await expect(page.getByText(/operands leave/)).toHaveCount(0);
+  await expect(page.getByText(/Capacity, Held, and Available come from the budgeted ledger/)).toBeVisible();
+  await expect(page.getByText("Admission is configured to ignore external load.")).toBeVisible();
 });
 
 test("says plainly when the local admission daemon is not running", async ({
