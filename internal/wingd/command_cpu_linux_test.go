@@ -63,7 +63,6 @@ func TestLinuxCommandFamilyMatchesWait4(t *testing.T) {
 			consumeProcessCPU(t, time.Duration(2*float64(time.Second)/linuxClockTicks))
 			command, input, output, birth := startCPUFamilyCommand(t, procenv.HostCommand(os.Args[0], "-test.run=^TestLinuxCommandFamilyMatchesWait4$", "--", "cpu-family-wrapper"))
 			wrapper := command.Process.Pid
-			post("command", wrapper, birth, false)
 			stall := newProcSampler()
 			var stallSeconds float64
 			var initialLow, initialHigh, finalLow, finalHigh int64
@@ -104,6 +103,12 @@ func TestLinuxCommandFamilyMatchesWait4(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if got := read(); got != "ready to register" {
+				t.Fatal(got)
+			}
+			post("command", wrapper, birth, false)
+			registrationTicks := readProcFamilyTicks(t, wrapper).total()
+			send("start")
 			child, err := strconv.Atoi(read())
 			if err != nil {
 				t.Fatal(err)
@@ -114,6 +119,7 @@ func TestLinuxCommandFamilyMatchesWait4(t *testing.T) {
 			}
 			if tc.reportChild {
 				post("command", child, childBirth, false)
+				registrationTicks += readProcFamilyTicks(t, child).total()
 			}
 			if tc.sampleAfterReap {
 				send("warm")
@@ -152,7 +158,7 @@ func TestLinuxCommandFamilyMatchesWait4(t *testing.T) {
 				sampleStall(0)
 			}
 			send("usage")
-			childUser, childSystem := childWaitCPU(t, read())
+			childUser, childSystem := reapedChildCPU(t, read())
 			send("exit")
 			if err := procgroup.WaitForExit(wrapper); err != nil {
 				t.Fatal(err)
@@ -164,7 +170,7 @@ func TestLinuxCommandFamilyMatchesWait4(t *testing.T) {
 			}
 			sample()
 			want := (command.ProcessState.UserTime() + command.ProcessState.SystemTime()).Seconds()
-			terminal.checkWait4(t, command.ProcessState, childUser, childSystem)
+			terminal.checkRusage(t, command.ProcessState, childUser, childSystem)
 			if tc.sampleAfterReap {
 				minTicks, maxTicks := finalLow-initialHigh, finalHigh-initialLow
 				got := int64(math.Round(stallSeconds * linuxClockTicks))
@@ -172,7 +178,7 @@ func TestLinuxCommandFamilyMatchesWait4(t *testing.T) {
 					t.Fatalf("live tree measured %d ticks, kernel interval [%d, %d]", got, minTicks, maxTicks)
 				}
 			}
-			if want < .05 || math.Abs(credited*linuxClockTicks-float64(terminal.total())) > 1e-8 {
+			if want < .05 || math.Abs(credited*linuxClockTicks-float64(terminal.total()-registrationTicks)) > 1e-8 {
 				t.Fatalf("credited %.4f CPU seconds, kernel %d ticks, wait4 %.4f", credited, terminal.total(), want)
 			}
 		})

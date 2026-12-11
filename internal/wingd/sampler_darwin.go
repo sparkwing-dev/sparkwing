@@ -131,6 +131,8 @@ func (p *platformSampler) SampleWithOwned(roots []OwnedRoot, arbitratedCores flo
 		stat.CPUWindowEnd = start
 		return stat, nil, false, nil
 	}
+	sample := ownershipOf(roots)
+	sample.begin(&p.cpu.membership)
 	p.cpu.processes, p.cpu.readAt = current, now
 	exits := p.cpu.exits
 	p.cpu.exits = nil
@@ -151,15 +153,17 @@ func (p *platformSampler) SampleWithOwned(roots []OwnedRoot, arbitratedCores flo
 		}
 		prior := before[exit.PID]
 		sameProcess := prior.birth.Equal(exit.Birth)
-		if sameProcess && (prior.owner != exit.Owner || !prior.ownerSince.Equal(exit.HeldSince)) {
+		if sameProcess && (prior.owner != exit.Owner || !prior.ownerSince.Equal(exit.HeldSince)) && !exit.registered.inside(start) {
 			continue
 		}
 		delta, valid := exit.intervalCPU(start, prior.cpuSeconds, sameProcess)
 		if valid {
-			completed[processLease{exit.Owner, exit.HeldSince.UTC()}] += delta / now.Sub(start).Seconds()
+			cores := delta / now.Sub(start).Seconds()
+			sample.receipt(cores)
+			completed[processLease{exit.Owner, exit.HeldSince.UTC()}] += cores
 		}
 	}
-	owned, outside := processCPUInterval(before, live, start, now, arbitratedCores)
+	owned, outside := processCPUInterval(before, live, start, now, arbitratedCores, roots...)
 	for _, root := range roots {
 		key := processLease{root.PID, root.HeldSince.UTC()}
 		if cores, ok := completed[key]; ok {
@@ -175,31 +179,40 @@ func (p *platformSampler) SampleWithOwned(roots []OwnedRoot, arbitratedCores flo
 	return stat, owned, true, nil
 }
 
-func processCPUInterval(before, after map[int]processCPUReading, start, end time.Time, cores float64) (map[int]float64, float64) {
+func processCPUInterval(before, after map[int]processCPUReading, start, end time.Time, cores float64, roots ...OwnedRoot) (map[int]float64, float64) {
 	seconds := end.Sub(start).Seconds()
 	if seconds <= 0 || cores <= 0 {
 		return nil, 0
 	}
 	owned := make(map[int]float64)
+	rootByPID := make(map[int]OwnedRoot, len(roots))
+	for _, root := range roots {
+		rootByPID[root.PID] = root
+	}
 	var external float64
 	for pid, current := range after {
 		prior, seen := before[pid]
+		root := rootByPID[current.owner]
+		registered := root.registered[pid]
 		used := current.cpuSeconds
 		switch {
 		case seen && prior.birth == current.birth:
 			sameParent := prior.parentPID == current.parentPID && prior.parentStartTicks == current.parentStartTicks
-			if prior.owner != current.owner || prior.ownerSince != current.ownerSince || !sameParent {
+			if !sameParent || (prior.owner != current.owner || prior.ownerSince != current.ownerSince) && !registered.inside(start) {
 				continue
 			}
 			used -= prior.cpuSeconds
-		case current.birth.Before(start) || current.birth.After(end) || current.birth.Before(current.ownerSince):
+		case current.birth.After(end) || (current.birth.Before(start) || current.birth.Before(current.ownerSince)) && !registered.inside(start):
 			continue
 		}
+		used = registered.selfDelta(current.cpuSeconds, used)
 		if used < 0 || used > seconds*cores || current.owner < 0 {
 			continue
 		}
 		if current.owner > 0 {
-			owned[current.owner] += used / seconds
+			if root.coversCPU(pid, current.birth, start) {
+				owned[current.owner] += used / seconds
+			}
 		} else if pid == 1 {
 			// safety: launchd adopts orphans, so current parentage cannot prove a worker ran outside the jobs.
 			external += used / seconds

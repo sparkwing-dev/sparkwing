@@ -25,8 +25,9 @@ const (
 )
 
 type trackedCommand struct {
-	Birth    string `json:"birth"`
-	Finished bool   `json:"finished,omitempty"`
+	Counters *commandCounters `json:"counters,omitempty"`
+	Birth    string           `json:"birth"`
+	Finished bool             `json:"finished,omitempty"`
 }
 
 type admissionTicket struct {

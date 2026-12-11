@@ -357,10 +357,24 @@ func linuxUptime() float64 {
 	return 0
 }
 
-func readCommandExit(pid int, token string) (commandExit, error) {
+func readCommandCPU(pid int, token string, terminal bool) (commandExit, error) {
+	familyUncertain := false
+	if !terminal {
+		processes, complete, ok := linuxProcesses()
+		familyUncertain = !ok || !complete || !linuxProcMountVisible(readWholeFile("/proc/self/mounts"))
+		for _, row := range processes {
+			if row.parentPID == pid {
+				familyUncertain = true
+				break
+			}
+		}
+	}
 	proc, ok := linuxProcess(pid)
-	if !ok || !proc.exited || strconv.FormatUint(proc.startTicks, 10) != token {
+	if !ok || terminal && !proc.exited || strconv.FormatUint(proc.startTicks, 10) != token {
 		return commandExit{}, fmt.Errorf("exit CPU unavailable for PID %d", pid)
+	}
+	if !terminal {
+		return commandExit{Seconds: proc.selfCPUSeconds, reapedSeconds: proc.reapedSeconds, familyUncertain: familyUncertain}, nil
 	}
 	now := time.Now()
 	return commandExit{

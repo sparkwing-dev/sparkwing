@@ -170,10 +170,12 @@ outside the job's process tree. On macOS and Linux the controller reads the
 command's own CPU time and the CPU time of children it has reaped. A child's
 time already observed while it was running counts once. When several leases
 could own a verified family total, it contributes to total job CPU and the
-individual lease's reading is incomplete. When a process
-detaches before its job identity can be established, its CPU remains in host
-busy time and contributes to unresolved pressure. On Windows the final process
-counter covers the registered process itself.
+individual lease's reading is incomplete. For a process already running when
+it registers, the controller can credit CPU measured during its verified
+ownership. If a lease changes while the controller is measuring, CPU it cannot
+assign stays in host busy time and contributes to unresolved pressure. The
+same rule applies to a process that detaches before its job can be identified.
+On Windows the final process counter covers the registered process itself.
 
 The ledger reserves each active lease's declared charge. For a hard request,
 available CPU is the smaller of the budget and applied headroom, less held

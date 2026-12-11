@@ -126,32 +126,50 @@ func reapedCPUInterval(before, after map[int]processCPUReading, exits []commandE
 	}
 	partial := false
 	var workloadOnly float64
-	credit := func(id processIdentity, birth time.Time, owner int, since time.Time, children float64, exclusiveFamily bool, observedSince time.Time) {
+	credit := func(id processIdentity, birth time.Time, owner int, since time.Time, children float64, exclusiveFamily bool, observedSince time.Time, terminal bool, registered *commandCounters) {
 		t := debits[id]
 		if id.startTicks == 0 || owner <= 0 || children <= 0 {
 			return
 		}
+		lease := processLease{owner, since.UTC()}
+		root := leases[lease]
+		if !terminal {
+			registered = root.registered[id.pid]
+		}
 		used := children - t.seconds - (unlinked - t.unlinked)
+		var floor float64
+		if registered != nil {
+			if !registered.uncontested(start) || registered.FamilyUncertain && registered.inside(start) {
+				partial = true
+				return
+			}
+			floor = registered.Children
+		}
 		prior := before[id.pid]
 		if t.uncertain {
 			partial = partial || prior.startTicks != id.startTicks || children > prior.reapedSeconds
 			return
 		}
 		if prior.startTicks == id.startTicks {
-			if prior.reapsUncertain || prior.owner != owner || !prior.ownerSince.Equal(since) {
+			if prior.reapsUncertain || (prior.owner != owner || !prior.ownerSince.Equal(since)) && !registered.inside(start) {
 				partial = partial || children > prior.reapedSeconds
 				return
 			}
-			used -= prior.reapedSeconds
-		} else if birth.Before(start) || birth.Before(since) || birth.After(end) {
+			floor = max(floor, prior.reapedSeconds)
+		} else if birth.After(end) || (birth.Before(start) || birth.Before(since)) && !registered.inside(start) {
 			return
 		}
+		used -= floor
 		if used <= 0 || used > seconds*cores {
 			return
 		}
-		lease := processLease{owner, since.UTC()}
-		root := leases[lease]
+		if !terminal && !root.coversCPU(id.pid, birth, start) {
+			return
+		}
 		if !t.shared && (root.treeOnly || exclusiveFamily || root.custody.covers(birth)) {
+			if terminal {
+				ownershipOf(roots).receipt(used / seconds)
+			}
 			credits[lease] += used / seconds
 			return
 		}
@@ -161,6 +179,9 @@ func reapedCPUInterval(before, after map[int]processCPUReading, exits []commandE
 		}
 		if !observedSince.IsZero() && !birth.Before(observedSince) && !birth.Before(since) {
 			// safety: the family belongs to the workload, but a nested lease may own its child.
+			if terminal {
+				ownershipOf(roots).receipt(used / seconds)
+			}
 			workloadOnly += used / seconds
 		}
 	}
@@ -173,13 +194,13 @@ func reapedCPUInterval(before, after map[int]processCPUReading, exits []commandE
 		if prior.startTicks == row.startTicks && (prior.parentPID != row.parentPID || prior.parentStartTicks != row.parentStartTicks) {
 			continue
 		}
-		credit(id, row.birth, row.owner, row.ownerSince, row.reapedSeconds, false, time.Time{})
+		credit(id, row.birth, row.owner, row.ownerSince, row.reapedSeconds, false, time.Time{}, false, nil)
 	}
 	for id, exit := range c.final {
 		if live := after[id.pid]; live.startTicks == id.startTicks && live.reapsUncertain {
 			continue
 		}
-		credit(id, exit.Birth, exit.Owner, exit.HeldSince, exit.reapedSeconds, exit.exclusiveFamily, exit.familyObservedSince)
+		credit(id, exit.Birth, exit.Owner, exit.HeldSince, exit.reapedSeconds, exit.exclusiveFamily, exit.familyObservedSince, true, exit.registered)
 	}
 	if partial {
 		for _, root := range roots {

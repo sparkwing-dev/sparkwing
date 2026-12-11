@@ -21,6 +21,6 @@ func (s *ownedProcSampler) sampleOwned([]OwnedRoot, float64) (map[int]float64, b
 	return nil, false
 }
 
-func readCommandExit(int, string) (commandExit, error) {
+func readCommandCPU(int, string, bool) (commandExit, error) {
 	return commandExit{}, errors.New("command exit CPU unavailable")
 }

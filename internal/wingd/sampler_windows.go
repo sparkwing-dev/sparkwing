@@ -275,7 +275,7 @@ func windowsProcessStart(now time.Time, startTicks uint64) time.Time {
 	return processStartFromCreation(now, time.Unix(0, filetime.Nanoseconds()))
 }
 
-func readCommandExit(pid int, token string) (commandExit, error) {
+func readCommandCPU(pid int, token string, terminal bool) (commandExit, error) {
 	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {
 		return commandExit{}, err
@@ -285,7 +285,7 @@ func readCommandExit(pid int, token string) (commandExit, error) {
 	if err := windows.GetProcessTimes(handle, &creation, &exit, &kernel, &user); err != nil {
 		return commandExit{}, err
 	}
-	if windowsFiletimeTicks(exit) == 0 || strconv.FormatInt(creation.Nanoseconds(), 10) != token {
+	if terminal && windowsFiletimeTicks(exit) == 0 || strconv.FormatInt(creation.Nanoseconds(), 10) != token {
 		return commandExit{}, fmt.Errorf("exit CPU unavailable for PID %d", pid)
 	}
 	return commandExit{

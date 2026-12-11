@@ -174,7 +174,7 @@ func (d *Daemon) holderProcessUsagesLocked() map[*conn]*wingwire.ProcessUsage {
 	for c, pid := range d.measurementPIDsLocked() {
 		if sampler, ok := d.procSampler.(*procSampler); ok {
 			usage := sampler.usageSince(pid, c.startAt)
-			if usage != nil && c.observedVersion != c.measurementVersion {
+			if usage != nil && (c.observedMembership != d.membership || c.observedVersion != c.measurementVersion) {
 				usage.CPUMeasured = false
 			}
 			usages[c] = usage

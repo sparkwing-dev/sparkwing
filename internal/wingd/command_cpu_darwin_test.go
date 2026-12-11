@@ -85,6 +85,7 @@ func checkCompletedCommandCPU(t *testing.T, script string, sampleZombie bool) {
 	}
 	command := map[string]any{"pid": pid, "process_birth": birth}
 	admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, ticket+"/command", command))
+	registrationCPU := processSelfSeconds(t, pid)
 	if _, err := io.WriteString(inputPipe, "go\n"); err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +110,7 @@ func checkCompletedCommandCPU(t *testing.T, script string, sampleZombie bool) {
 	next := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", later))
 	stat, owned := measuredSample()
 	interval := stat.CPUWindowEnd.Sub(stat.CPUWindowStart)
-	actual := (child.ProcessState.UserTime() + child.ProcessState.SystemTime()).Seconds()
+	actual := (child.ProcessState.UserTime() + child.ProcessState.SystemTime()).Seconds() - registrationCPU
 	if sampleZombie && stat.deferredOwnedCores != 0 {
 		t.Fatalf("late receipt credited %.6f cores to a later interval", stat.deferredOwnedCores)
 	}

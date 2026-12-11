@@ -82,14 +82,18 @@ type OwnedRoot struct {
 	PID       int
 	HeldSince time.Time
 	// Members are processes outside PID's tree whose own trees count toward the job's measured usage.
-	Members             []int
-	Births              map[int]string
-	finished            []commandExit
-	retired             bool
-	treeOnly            bool
-	scope               *jobCPUScope
-	custody             *familyCustody
-	familyObservedSince time.Time
+	uncertainFamilySince time.Time
+	registered           map[int]*commandCounters
+	Members              []int
+	Births               map[int]string
+	finished             []commandExit
+	retired              bool
+	treeOnly             bool
+	scope                *jobCPUScope
+	custody              *familyCustody
+	familyObservedSince  time.Time
+	ownership            *ownershipSample
+	leaseRoot            bool
 }
 
 // OwnedCPUSampler reports the CPU each held run's process tree ran, keyed by
@@ -117,11 +121,12 @@ type OwnedCPUSampler interface {
 
 type ownedProcSampler struct {
 	//lint:ignore U1000 used by platform implementations
-	mu         sync.Mutex
-	last       map[processIdentity]cpuSample
-	lastFamily map[int]processCPUReading
-	lastAt     time.Time
-	seenSince  time.Time
+	mu             sync.Mutex
+	last           map[processIdentity]cpuSample
+	lastMembership *familyCustody
+	lastFamily     map[int]processCPUReading
+	lastAt         time.Time
+	seenSince      time.Time
 }
 
 func newOwnedCPUSampler() *ownedProcSampler {
@@ -162,6 +167,8 @@ type commandKey struct {
 }
 
 type commandExit struct {
+	familyUncertain     bool
+	registered          *commandCounters
 	Owner               int
 	HeldSince           time.Time
 	StartTicks          uint64
@@ -175,14 +182,20 @@ type commandExit struct {
 }
 
 func (e commandExit) intervalCPU(start time.Time, prior float64, sampled bool) (float64, bool) {
+	if e.registered != nil && !e.registered.uncontested(start) {
+		return 0, false
+	}
 	if sampled {
-		delta := e.Seconds - prior
+		delta := e.registered.selfDelta(e.Seconds, e.Seconds-prior)
 		return delta, delta >= 0
+	}
+	if e.registered.inside(start) {
+		return e.registered.selfDelta(e.Seconds, e.Seconds), true
 	}
 	if e.Birth.Before(start) || e.Birth.Before(e.HeldSince) {
 		return 0, false
 	}
-	return e.Seconds, true
+	return e.registered.selfDelta(e.Seconds, e.Seconds), true
 }
 
 type processCPUReading struct {
@@ -339,6 +352,7 @@ func (s *ownedProcSampler) forgetSamples(now time.Time) {
 	// no later window can span a stretch this sampler sat out.
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.lastMembership = nil
 	s.last, s.lastFamily, s.lastAt, s.seenSince = nil, nil, now, now
 }
 
@@ -365,6 +379,8 @@ func (s *ownedProcSampler) creditFamilyScan(processes map[int]ownedProcess, fami
 	if !s.lastAt.IsZero() && !window.readAt.After(s.lastAt) {
 		return nil, 0
 	}
+	sample := ownershipOf(roots)
+	sample.begin(&s.lastMembership)
 	var exits []commandExit
 	for _, root := range roots {
 		exits = append(exits, root.finished...)
@@ -383,12 +399,14 @@ func (s *ownedProcSampler) creditFamilyScan(processes map[int]ownedProcess, fami
 			delete(processes, exit.PID)
 		}
 		prior, seen := s.last[id]
-		if seen && (prior.owner != exit.Owner || prior.at.Before(exit.HeldSince)) {
+		if seen && (prior.owner != exit.Owner || prior.at.Before(exit.HeldSince)) && !exit.registered.inside(s.lastAt) {
 			continue
 		}
 		used, ok := exit.intervalCPU(s.lastAt, prior.cpuSeconds, seen)
 		if ok {
-			completed[processLease{exit.Owner, exit.HeldSince.UTC()}] += used / window.readAt.Sub(s.lastAt).Seconds()
+			cores := used / window.readAt.Sub(s.lastAt).Seconds()
+			sample.receipt(cores)
+			completed[processLease{exit.Owner, exit.HeldSince.UTC()}] += cores
 		}
 	}
 	verified := verifiedRoots(roots, func(pid int, token string) bool {
@@ -429,9 +447,9 @@ func ownedCPUByRoot(
 	if !lastAt.IsZero() {
 		window = now.Sub(lastAt).Seconds()
 	}
-	heldSince := make(map[int]time.Time, len(roots))
+	rootByPID := make(map[int]OwnedRoot, len(roots))
 	for _, root := range roots {
-		heldSince[root.PID] = root.HeldSince
+		rootByPID[root.PID] = root
 	}
 	creditable := creditableRoots(previous, processes, roots, lastAt, now)
 	next := make(map[processIdentity]cpuSample, len(owners))
@@ -444,23 +462,23 @@ func ownedCPUByRoot(
 			continue
 		}
 		next[identity] = cpuSample{cpuSeconds: process.cpuSeconds, at: now, owner: root}
-		if _, ok := creditable[root]; !ok {
+		if _, ok := creditable[root]; !ok || !rootByPID[root].coversCPU(identity.pid, process.startedAt, lastAt) {
 			continue
 		}
 		prior, seen := previous[identity]
 		if !seen {
-			if !startedInWindow(process.startedAt, seenSince, now) {
+			if !startedInWindow(process.startedAt, seenSince, now) && !rootByPID[root].registered[identity.pid].inside(lastAt) {
 				// safety: a counter covering time nobody watched charges this window for
 				// CPU that ran outside it.
 				unreadable[root] = struct{}{}
 				continue
 			}
-			firstSight[root] += process.cpuSeconds
+			firstSight[root] += rootByPID[root].registered[identity.pid].selfDelta(process.cpuSeconds, process.cpuSeconds)
 			continue
 		}
 		wall := now.Sub(prior.at).Seconds()
-		delta := process.cpuSeconds - prior.cpuSeconds
-		if delta != 0 && ((prior.owner != 0 && prior.owner != root) || heldSince[root].After(prior.at)) {
+		delta := rootByPID[root].registered[identity.pid].selfDelta(process.cpuSeconds, process.cpuSeconds-prior.cpuSeconds)
+		if delta != 0 && ((prior.owner != 0 && prior.owner != root) || rootByPID[root].HeldSince.After(prior.at)) && !rootByPID[root].registered[identity.pid].inside(lastAt) {
 			unreadable[root] = struct{}{}
 			continue
 		}

@@ -422,7 +422,7 @@ func (d *Daemon) removeAdmissionParticipantLocked(ticket *admissionTicket) {
 		held := c.role == roleHolder
 		c.role = roleNone
 		if held {
-			d.resetFamilyCustodyLocked()
+			d.resetFamilyCustodyLocked(c.pid, c.measurementPID)
 		}
 	}
 }
@@ -741,8 +741,15 @@ func (d *Daemon) processAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 			writeLoginFailure(w, &apierr.Error{Code: apierr.Conflict, Message: "command was not registered on this lease"})
 			return
 		}
+		var otherPrimary bool
 		for _, other := range d.admissionTickets {
-			if other != ticket && other.Active && other.Commands[request.PID].Birth == request.ProcessBirth {
+			if other == ticket || !other.Active {
+				continue
+			}
+			if c := other.participant; c != nil && c.role == roleHolder && (c.pid == request.PID || c.samplePID() == request.PID) {
+				otherPrimary = true
+			}
+			if other.Commands[request.PID].Birth == request.ProcessBirth {
 				writeLoginFailure(w, &apierr.Error{Code: apierr.Conflict, Message: "command already belongs to another lease"})
 				return
 			}
@@ -750,14 +757,23 @@ func (d *Daemon) processAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 		if ticket.Commands == nil {
 			ticket.Commands = make(map[int]trackedCommand)
 		}
+		if prior.Birth != request.ProcessBirth {
+			d.changeMembershipLocked()
+			if reading, err := readCommandCPU(request.PID, request.ProcessBirth, false); err == nil {
+				prior.Counters = &commandCounters{At: time.Now(), Self: reading.Seconds, Children: reading.reapedSeconds, FamilyUncertain: reading.familyUncertain}
+			} else {
+				prior.Counters = nil
+			}
+		}
 		ticket.participant.changedMeasurement()
-		ticket.Commands[request.PID] = trackedCommand{Birth: request.ProcessBirth, Finished: request.Finished}
+		ticket.Commands[request.PID] = trackedCommand{Birth: request.ProcessBirth, Finished: request.Finished, Counters: prior.Counters}
 		if err := d.saveAdmissionLocked(); err != nil {
 			admissionHTTPFailure(w, err)
 			return
 		}
-		if request.Finished {
+		if request.Finished && !otherPrimary && prior.Counters != nil {
 			c := ticket.participant
+			exit.registered = prior.Counters
 			verifiedOwner := c.samplePID()
 			exit.Owner, exit.HeldSince = verifiedOwner, c.startAt
 			if exit.Owner <= 0 {
@@ -774,6 +790,7 @@ func (d *Daemon) processAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 		return
 	}
 	if ticket.MeasurementPID != request.PID || ticket.MeasurementBirth != request.ProcessBirth {
+		d.changeMembershipLocked(ticket.MeasurementPID, request.PID)
 		ticket.participant.changedMeasurement()
 	}
 	ticket.MeasurementPID = request.PID

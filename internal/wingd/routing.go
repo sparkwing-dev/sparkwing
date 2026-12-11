@@ -65,7 +65,7 @@ func (d *Daemon) routeLocked(events []admission.Event) []delivery {
 				d.recordJournal("grant", c, grantData)
 			}
 			c.role = roleHolder
-			d.resetFamilyCustodyLocked()
+			d.resetFamilyCustodyLocked(c.pid, c.measurementPID)
 			c.leaseID = ev.Lease
 			c.members = []string{ev.RequestID}
 			d.leaseMembers[ev.Lease] = append([]string(nil), c.members...)

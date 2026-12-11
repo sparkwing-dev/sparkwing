@@ -75,7 +75,7 @@ func (d *Daemon) stallSampleMaxAge() time.Duration {
 
 func (d *Daemon) reportsStall(c *conn, at time.Time) bool {
 	age := at.Sub(c.lastCPU)
-	if !c.stalled || age < 0 || age > d.stallSampleMaxAge() || c.stallPID <= 0 || c.stallBirth == "" {
+	if c.observedMembership != d.membership || !c.stalled || age < 0 || age > d.stallSampleMaxAge() || c.stallPID <= 0 || c.stallBirth == "" {
 		return false
 	}
 	birth, err := admissionProcessBirth(c.stallPID)
@@ -97,7 +97,7 @@ func (d *Daemon) recordJobCPU(roots []OwnedRoot, byRoot map[int]float64, at time
 		}
 		c := scope.holder
 		used, measured := byRoot[root.PID]
-		if !measured || !(used >= 0 && used < math.Inf(1)) || scope.partial || pids[c] != root.PID || !c.startAt.Equal(root.HeldSince) || c.measurementVersion != scope.version {
+		if root.ownership.stale() || !measured || !(used >= 0 && used < math.Inf(1)) || scope.partial || pids[c] != root.PID || !c.startAt.Equal(root.HeldSince) || c.measurementVersion != scope.version {
 			continue
 		}
 		for _, exit := range root.finished {
@@ -111,6 +111,10 @@ func (d *Daemon) recordJobCPU(roots []OwnedRoot, byRoot map[int]float64, at time
 		}
 		byJob[root.PID] = used
 		seen[c] = true
+		if c.observedMembership != d.membership {
+			c.resetStall()
+		}
+		c.observedMembership = d.membership
 		c.observedVersion = scope.version
 		if !waiting || used >= d.cfg.stallCPUFraction() || d.orchestrationHolderWaitingLocked(c) {
 			c.resetStall()

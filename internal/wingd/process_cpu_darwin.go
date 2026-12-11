@@ -62,7 +62,7 @@ func (clock darwinCPUClock) processUsage(pid int) (rusageInfoV1, bool) {
 	return info, result == 0
 }
 
-func readCommandExit(pid int, token string) (commandExit, error) {
+func readCommandCPU(pid int, token string, terminal bool) (commandExit, error) {
 	proc, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 	if err != nil {
 		return commandExit{}, err
@@ -75,15 +75,32 @@ func readCommandExit(pid int, token string) (commandExit, error) {
 	if err != nil {
 		return commandExit{}, err
 	}
+	familyUncertain := false
+	if !terminal {
+		rows, complete := darwinProcesses()
+		familyUncertain = !complete
+		for _, row := range rows {
+			if int(row.Eproc.Ppid) == pid {
+				familyUncertain = true
+				break
+			}
+		}
+	}
 	info, ok := clock.processUsage(pid)
-	if !ok || info.Exit == 0 {
+	if !ok || terminal && info.Exit == 0 {
 		return commandExit{}, fmt.Errorf("exit CPU unavailable for PID %d", pid)
 	}
 	created := time.Unix(birth.Sec, int64(birth.Usec)*1000)
-	parents := darwinParentChain(int(proc.Eproc.Ppid), created)
+	var parents []processIdentity
+	if terminal {
+		parents = darwinParentChain(int(proc.Eproc.Ppid), created)
+	}
 	current, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 	if err != nil || current.Proc.P_starttime != birth {
 		return commandExit{}, fmt.Errorf("command PID %d changed during exit read", pid)
+	}
+	if !terminal {
+		return commandExit{Seconds: clock.seconds(info.User, info.System), reapedSeconds: clock.seconds(info.ChildUser, info.ChildSystem), familyUncertain: familyUncertain}, nil
 	}
 	if current.Eproc.Ppid != proc.Eproc.Ppid {
 		parents = nil

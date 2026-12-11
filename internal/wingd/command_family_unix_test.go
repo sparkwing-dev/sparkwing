@@ -14,14 +14,29 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/shirou/gopsutil/v4/cpu"
+	"github.com/shirou/gopsutil/v4/process"
 
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
 )
+
+func processSelfSeconds(t *testing.T, pid int) float64 {
+	t.Helper()
+	p, err := process.NewProcess(int32(pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	counters, err := p.Times()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return counters.User + counters.System
+}
 
 func startCPUFamilyCommand(t *testing.T, cmd *exec.Cmd) (*exec.Cmd, io.Writer, *bufio.Reader, string) {
 	t.Helper()
@@ -46,6 +61,11 @@ func startCPUFamilyCommand(t *testing.T, cmd *exec.Cmd) (*exec.Cmd, io.Writer, *
 
 func runCPUFamilyWrapper(t *testing.T) {
 	t.Helper()
+	scanner := bufio.NewScanner(os.Stdin)
+	fmt.Println("ready to register")
+	if !scanner.Scan() || scanner.Text() != "start" {
+		return
+	}
 	child := procenv.HostCommand("/bin/sh", "-c", `burn() { i=0; while [ "$i" -lt 120000 ]; do i=$((i+1)); done; }; read x; burn; echo midway; read x; burn`)
 	child.Stdout = os.Stdout
 	input, err := child.StdinPipe()
@@ -62,7 +82,6 @@ func runCPUFamilyWrapper(t *testing.T) {
 		}
 	}()
 	fmt.Println(child.Process.Pid)
-	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {
 		switch scanner.Text() {
 		case "warm":
@@ -84,7 +103,15 @@ func runCPUFamilyWrapper(t *testing.T) {
 			}
 			fmt.Println("reaped")
 		case "usage":
-			fmt.Println(child.ProcessState.UserTime().Nanoseconds(), child.ProcessState.SystemTime().Nanoseconds())
+			if runtime.GOOS == "linux" {
+				var reaped syscall.Rusage
+				if err := syscall.Getrusage(syscall.RUSAGE_CHILDREN, &reaped); err != nil {
+					t.Fatal(err)
+				}
+				fmt.Println(reaped.Utime.Nano(), reaped.Stime.Nano())
+			} else {
+				fmt.Println(child.ProcessState.UserTime().Nanoseconds(), child.ProcessState.SystemTime().Nanoseconds())
+			}
 		case "exit":
 			return
 		}
@@ -115,7 +142,7 @@ func readProcFamilyTicks(t *testing.T, pid int) procFamilyTicks {
 
 func (ticks procFamilyTicks) total() int64 { return ticks[0] + ticks[1] + ticks[2] + ticks[3] }
 
-func childWaitCPU(t *testing.T, reply string) (user, system time.Duration) {
+func reapedChildCPU(t *testing.T, reply string) (user, system time.Duration) {
 	t.Helper()
 	var u, s int64
 	if _, err := fmt.Sscan(reply, &u, &s); err != nil {
@@ -124,11 +151,11 @@ func childWaitCPU(t *testing.T, reply string) (user, system time.Duration) {
 	return time.Duration(u), time.Duration(s)
 }
 
-func (ticks procFamilyTicks) checkWait4(t *testing.T, state *os.ProcessState, childUser, childSystem time.Duration) {
+func (ticks procFamilyTicks) checkRusage(t *testing.T, state *os.ProcessState, childUser, childSystem time.Duration) {
 	t.Helper()
 	actual := []time.Duration{state.UserTime() - childUser, state.SystemTime() - childSystem, childUser, childSystem}
 	for i, v := range actual {
-		// safety: procfs truncates each field to USER_HZ ticks. Both wait4 readings truncate to microseconds.
+		// safety: procfs truncates to USER_HZ. The wrapper's RUSAGE_CHILDREN observes its cumulative reaped counters.
 		difference := v.Seconds() - float64(ticks[i])/cpu.ClocksPerSec
 		if difference < -2e-6 || difference > 1/cpu.ClocksPerSec+2e-6 {
 			t.Fatalf("CPU field %d: procfs %d ticks at %.0f Hz, wait4 %s", i, ticks[i], cpu.ClocksPerSec, v)
@@ -141,7 +168,7 @@ func TestReapedCPUNestedLeases(t *testing.T) {
 		runCPUFamilyWrapper(t)
 		return
 	}
-	for _, mode := range []string{"one lease", "foreign child exits without receipt", "foreign lease released", "both receipts"} {
+	for _, mode := range []string{"one lease", "pre-existing child", "foreign child exits without receipt", "foreign lease released", "both receipts"} {
 		t.Run(mode, func(t *testing.T) {
 			d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
 			d.sampler = &platformSampler{}
@@ -158,7 +185,7 @@ func TestReapedCPUNestedLeases(t *testing.T) {
 			}
 			a, first := grant("parent")
 			b, second := 0, ""
-			if mode != "one lease" {
+			if mode != "one lease" && mode != "pre-existing child" {
 				b, second = grant("child")
 			}
 			var parent, worker, shared float64
@@ -225,7 +252,18 @@ func TestReapedCPUNestedLeases(t *testing.T) {
 				t.Helper()
 				admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, ticket+"/command", map[string]any{"pid": pid, "process_birth": token, "finished": finished}))
 			}
-			register(first, cmd.Process.Pid, birth, false)
+			if got := read(); got != "ready to register" {
+				t.Fatal(got)
+			}
+			var wrapperAtRegistration float64
+			registerWrapper := func() {
+				register(first, cmd.Process.Pid, birth, false)
+				wrapperAtRegistration = processSelfSeconds(t, cmd.Process.Pid)
+			}
+			if mode != "pre-existing child" {
+				registerWrapper()
+			}
+			send("start")
 			child, err := strconv.Atoi(read())
 			if err != nil {
 				t.Fatal(err)
@@ -234,10 +272,15 @@ func TestReapedCPUNestedLeases(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			var childAtRegistration float64
 			if second != "" {
 				register(second, child, childBirth, false)
+				childAtRegistration = processSelfSeconds(t, child)
 			}
 			expect("run", "midway")
+			if mode == "pre-existing child" {
+				registerWrapper()
+			}
 			expect("finish", "finished")
 			if mode == "both receipts" {
 				register(second, child, childBirth, true)
@@ -247,7 +290,7 @@ func TestReapedCPUNestedLeases(t *testing.T) {
 			}
 			expect("reap", "reaped")
 			send("usage")
-			childUser, childSystem := childWaitCPU(t, read())
+			childUser, childSystem := reapedChildCPU(t, read())
 			childCPU := (childUser + childSystem).Seconds()
 			if mode == "foreign child exits without receipt" || mode == "both receipts" {
 				sample()
@@ -268,10 +311,18 @@ func TestReapedCPUNestedLeases(t *testing.T) {
 			actual := (cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()).Seconds()
 			tol, wantTotal, wantWorker := .004, actual, childCPU
 			if runtime.GOOS == "linux" {
-				terminal.checkWait4(t, cmd.ProcessState, childUser, childSystem)
+				terminal.checkRusage(t, cmd.ProcessState, childUser, childSystem)
 				wantTotal = float64(terminal.total()) / cpu.ClocksPerSec
 				wantWorker = float64(terminal[2]+terminal[3]) / cpu.ClocksPerSec
 				tol = 1e-8
+			}
+			if mode == "pre-existing child" {
+				wantTotal -= wantWorker
+			}
+			wantTotal -= wrapperAtRegistration
+			if mode == "both receipts" {
+				wantWorker -= childAtRegistration
+				wantTotal -= childAtRegistration
 			}
 			if childCPU < .05 || math.Abs(parent+worker+shared-wantTotal) > tol {
 				t.Fatalf("wait4 %.6f CPU seconds, parent %.6f, child %.6f, aggregate only %.6f", actual, parent, worker, shared)

@@ -121,7 +121,9 @@ func (d *Daemon) applyHeadroomForRoots(stat HostStat, roots []OwnedRoot, ownedBy
 	}
 	ownedBusy, withoutProcess, awaitingMeasure, processGone := d.ownedBusyLocked(roots, ownedByRoot)
 
-	ownedBusy += stat.deferredOwnedCores
+	if !ownershipOf(roots).stale() {
+		ownedBusy += stat.deferredOwnedCores
+	}
 	impossible := false
 	if stat.CPUMeasured && ownedBusy > stat.BusyCores {
 		// safety: this daemon's runs cannot have used more CPU than the host ran. A
@@ -343,6 +345,9 @@ type externalAttribution struct {
 }
 
 func (d *Daemon) ownedBusyLocked(roots []OwnedRoot, ownedByRoot map[int]float64) (owned float64, withoutProcess, awaitingMeasure, processGone bool) {
+	if sample := ownershipOf(roots); sample.stale() {
+		return sample.receiptCores, false, true, false
+	}
 	counted := map[int]struct{}{}
 	for _, c := range d.byRun {
 		if c.role == roleHolder && c.pid <= 0 {
@@ -383,7 +388,8 @@ func (d *Daemon) closeFamilyCustodyLocked() {
 }
 
 // safety: a collector running across a lease transition must lose its earlier proof of sole ownership.
-func (d *Daemon) resetFamilyCustodyLocked() {
+func (d *Daemon) resetFamilyCustodyLocked(primaryPIDs ...int) {
+	d.changeMembershipLocked(primaryPIDs...)
 	d.closeFamilyCustodyLocked()
 	var sole *conn
 	for _, c := range d.byRun {
@@ -420,6 +426,7 @@ func (d *Daemon) holderSample() []OwnedRoot {
 			continue
 		}
 		root := add(c.pid, c.startAt)
+		root.leaseRoot = true
 		if c == d.familyHolder {
 			root.custody = d.familyCustody
 		}
@@ -449,6 +456,9 @@ func (d *Daemon) holderSample() []OwnedRoot {
 						scope.partial = true
 					}
 					delete(ticket.Commands, pid)
+					if !cmd.Finished {
+						d.changeMembershipLocked()
+					}
 					continue
 				}
 				if err != nil {
@@ -456,6 +466,13 @@ func (d *Daemon) holderSample() []OwnedRoot {
 						scope.partial = true
 					}
 					continue
+				}
+				if root.registered == nil {
+					root.registered = make(map[int]*commandCounters)
+				}
+				root.registered[pid] = cmd.Counters
+				if cmd.Counters != nil && cmd.Counters.FamilyUncertain && cmd.Counters.At.After(root.uncertainFamilySince) {
+					root.uncertainFamilySince = cmd.Counters.At
 				}
 				root.Members = append(root.Members, pid)
 				root.Births[pid] = cmd.Birth
@@ -471,8 +488,13 @@ func (d *Daemon) holderSample() []OwnedRoot {
 		root.finished = append(root.finished, exit)
 	}
 	d.commandExits = nil
+	if d.membership == nil {
+		d.changeMembershipLocked()
+	}
+	sample := &ownershipSample{membership: d.membership}
 	roots := make([]OwnedRoot, 0, len(byPID))
 	for _, root := range byPID {
+		root.ownership = sample
 		root.familyObservedSince = d.familyObservedSince
 		sort.Ints(root.Members)
 		roots = append(roots, *root)

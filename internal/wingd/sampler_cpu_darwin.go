@@ -9,12 +9,13 @@ import (
 )
 
 type cpuTracker struct {
-	unchanged bool
-	processes map[int]processCPUReading
-	readAt    time.Time
-	exits     []commandExit
-	previous  cpu.TimesStat
-	cores     float64
+	membership *familyCustody
+	unchanged  bool
+	processes  map[int]processCPUReading
+	readAt     time.Time
+	exits      []commandExit
+	previous   cpu.TimesStat
+	cores      float64
 }
 
 func (c *cpuTracker) busyCores(totalCores float64) (float64, bool) {
