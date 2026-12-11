@@ -299,10 +299,10 @@ SELECT COALESCE(MAX(a.finished_at-a.started_at),0), COUNT(*)
 FROM recent r
 JOIN nodes n ON n.team=r.team AND n.run_id=r.id AND n.node_id=?
 JOIN node_attempts a ON a.team=n.team AND a.run_id=n.run_id AND a.node_id=n.node_id AND a.attempt=1
-WHERE r.finished_at IS NOT NULL AND r.intake_mode='execute'
+WHERE n.team=? AND r.finished_at IS NOT NULL AND r.intake_mode='execute'
   AND n.outcome='success' AND n.attempt=1 AND a.outcome='success'
   AND a.executor_kind='local' AND a.executor_location='local'
-  AND a.finished_at>a.started_at`, t.team, t.team, runID, nodeID).Scan(&p99MS, &samples)
+  AND a.finished_at>a.started_at`, t.team, t.team, runID, nodeID, t.team).Scan(&p99MS, &samples)
 	if err != nil {
 		return 0, 0, err
 	}
