@@ -17,7 +17,11 @@ func TestRequestLogIdentifiesSocketCaller(t *testing.T) {
 		local, empty bool
 		method, line string
 	}{
-		{"read", true, false, "GET", "http"}, {"write", true, false, "POST", "audit"}, {"empty local poll", true, true, "POST", "http"}, {"remote read", false, false, "GET", "http"}, {"empty remote poll", false, true, "POST", "http"},
+		{"read", true, false, "GET", "http"},
+		{"write", true, false, "POST", "audit"},
+		{"empty local poll", true, true, "POST", "http"},
+		{"remote read", false, false, "GET", "http"},
+		{"empty remote poll", false, true, "POST", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer
@@ -30,6 +34,12 @@ func TestRequestLogIdentifiesSocketCaller(t *testing.T) {
 			r.Header.Set("X-Client-Pid", "99999")
 			logger := slog.New(slog.NewJSONHandler(&out, nil))
 			logRequest(ctx, logger, r, &auditRecord{route: r.URL.Path, emptyPoll: tc.empty}, http.StatusOK, 0, "")
+			if tc.line == "" {
+				if out.Len() != 0 {
+					t.Fatalf("empty remote poll emitted a record: %s", out.String())
+				}
+				return
+			}
 			records := auditLines(t, &out, tc.line)
 			if len(records) != 1 || records[0]["client_class"] != "sparkwing-runner/v1.2.3" || strings.Contains(out.String(), "synthetic-secret") || strings.Contains(out.String(), "99999") {
 				t.Fatalf("caller log %s", out.String())
