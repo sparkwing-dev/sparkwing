@@ -78,8 +78,6 @@ func (s *containerSensor) v2Limits(process string) (cores float64, memBytes uint
 }
 
 func (s *containerSensor) arbitratedCores(hostCores float64) float64 {
-	// safety: this is the capacity the kernel lets these runs use, which a
-	// sampler bounds an unjustified figure against. No tree here can run more.
 	if s == nil {
 		return hostCores
 	}
@@ -101,7 +99,7 @@ func (s *containerSensor) apply(stat HostStat) HostStat {
 		stat.TotalCores = cores
 	}
 	if stat.TotalCores < host {
-		stat.scopedCPU = s.readCPUScopes(host, stat.TotalCores)
+		stat.scopedCPU = s.readCPUScopes(host, stat.TotalCores, stat.cpuAffinity)
 	} else {
 		s.mu.Lock()
 		s.quotaCounters = nil

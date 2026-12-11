@@ -89,6 +89,8 @@ func (d *Daemon) admissionPayloadLocked() ([]byte, error) {
 }
 
 func (d *Daemon) restoreAdmissionPayloadLocked(data []byte) error {
+	d.closeFamilyCustodyLocked()
+	d.familyObservedSince = d.now()
 	var state durableAdmission
 	if err := json.Unmarshal(data, &state); err != nil {
 		return fmt.Errorf("wingd: decode machine admission: %w", err)
@@ -102,6 +104,7 @@ func (d *Daemon) restoreAdmissionPayloadLocked(data []byte) error {
 	d.appliedCores = float64(state.Snapshot.HeadroomMilliCores) / 1000
 	d.appliedMem = state.Snapshot.HeadroomMemoryBytes
 	d.headroomInit = state.Headroom != nil
+	d.appliedMachineCores, d.appliedAffinity = 0, ""
 	var sample appliedHeadroom
 	if d.headroomInit {
 		sample = *state.Headroom
@@ -148,6 +151,7 @@ func (d *Daemon) restoreAdmissionPayloadLocked(data []byte) error {
 			c.role = roleWaiter
 		}
 	}
+	d.resetFamilyCustodyLocked()
 	return nil
 }
 

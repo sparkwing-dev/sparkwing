@@ -43,9 +43,22 @@ func (d *Daemon) refreshHeadroom() {
 }
 
 func (d *Daemon) refreshHostSample(refreshCapacity bool) {
+	d.pollHost(refreshCapacity, 0)
+}
+
+func (d *Daemon) pollHost(refreshCapacity bool, maxAge time.Duration) {
+	d.sampleMu.Lock()
+	defer d.sampleMu.Unlock()
+	if maxAge > 0 && time.Since(d.lastPoll) < maxAge {
+		return
+	}
 	roots := d.holderSample()
 	stat, ownedByRoot, ownedMeasured, err := d.sampleHostAndOwned(roots)
+	d.lastPoll = time.Now()
 	if err != nil {
+		at := d.now()
+		d.recordJobCPU(roots, nil, at)
+		d.sampleProcessUsage(roots, &processCPUObservation{at: at})
 		d.cfg.logf("host sample: %v", err)
 		d.applyHeadroomForRoots(HostStat{sampleFailed: true}, roots, nil, false)
 		return
@@ -54,7 +67,15 @@ func (d *Daemon) refreshHostSample(refreshCapacity bool) {
 	if at.IsZero() {
 		at = d.now()
 	}
-	d.sampleProcessUsage(roots, &processCPUObservation{at: at, byRoot: ownedByRoot})
+	if !ownedMeasured {
+		ownedByRoot = nil
+	}
+	age := d.now().Sub(at)
+	obs := &processCPUObservation{at: at, unchanged: stat.cpuWindowUnchanged && age >= 0 && age <= d.stallSampleMaxAge()}
+	if !obs.unchanged {
+		obs.byRoot = d.recordJobCPU(roots, ownedByRoot, at)
+	}
+	d.sampleProcessUsage(roots, obs)
 	if refreshCapacity {
 		d.applyCapacity(stat)
 	}
@@ -63,12 +84,8 @@ func (d *Daemon) refreshHostSample(refreshCapacity bool) {
 }
 
 func (d *Daemon) sampleHostAndOwned(roots []OwnedRoot) (HostStat, map[int]float64, bool, error) {
-	// safety: the container clamp runs on the stat after this call, so reading
-	// TotalCores off the returned stat would bound owned CPU at the machine's
-	// capacity rather than at the smaller one admission actually hands out.
-	arbitrated := d.container.arbitratedCores(float64(runtime.NumCPU()))
 	if paired, ok := d.sampler.(pairedHostOwnedSampler); ok {
-		return paired.SampleWithOwned(roots, arbitrated)
+		return paired.SampleWithOwned(roots, d.container.arbitratedCores(float64(runtime.NumCPU())))
 	}
 	stat, err := d.sampler.Sample()
 	if err != nil {
@@ -78,7 +95,16 @@ func (d *Daemon) sampleHostAndOwned(roots []OwnedRoot) (HostStat, map[int]float6
 	// is the reading where it drops what it measured and moves its clock. Returning
 	// here instead freezes both, and holding a run again then charges it every
 	// interval nobody held it.
-	byRoot, measured := d.ownedSampler.CPUUsage(roots, arbitrated)
+	if sampler, ok := d.ownedSampler.(interface {
+		sampleWithDeferred([]OwnedRoot, float64) (map[int]float64, float64, bool)
+	}); ok {
+		// safety: Linux grants CPU quota over a period. A process can run faster during
+		// a shorter interval and can have a wider affinity than the controller.
+		byRoot, deferred, measured := sampler.sampleWithDeferred(roots, max(stat.hostCPUs, stat.TotalCores))
+		stat.deferredOwnedCores = deferred
+		return stat, byRoot, measured, nil
+	}
+	byRoot, measured := d.ownedSampler.CPUUsage(roots, d.container.arbitratedCores(stat.TotalCores))
 	return stat, byRoot, measured, nil
 }
 
@@ -148,7 +174,8 @@ func (d *Daemon) applyHeadroomForRoots(stat HostStat, roots []OwnedRoot, ownedBy
 	if stat.scopedCPU != nil {
 		knownExternal, rawExternal = stat.scopedCPU.externalBounds(stat.TotalCores, stat.BusyCores, knownExternal, hostExternal)
 	}
-	if !d.loadInit {
+	scopeChanged := stat.TotalCores != d.appliedMachineCores || stat.cpuAffinity != d.appliedAffinity
+	if !d.loadInit || scopeChanged {
 		d.smoothedLoad = stat.LoadAverage
 		d.loadInit = true
 	} else {
@@ -159,7 +186,7 @@ func (d *Daemon) applyHeadroomForRoots(stat HostStat, roots []OwnedRoot, ownedBy
 		d.externalInit = false
 		d.smoothedUnattributed = 0
 		d.unattributedInit = false
-	} else if !d.externalInit {
+	} else if !d.externalInit || scopeChanged {
 		d.smoothedExternal = rawExternal
 		d.externalInit = true
 	} else {
@@ -205,7 +232,7 @@ func (d *Daemon) applyHeadroomForRoots(stat HostStat, roots []OwnedRoot, ownedBy
 
 	coresBand := math.Max(0.5, 0.05*stat.TotalCores)
 	memBand := uint64(0.05 * float64(stat.TotalMemoryBytes))
-	changed := !d.headroomInit ||
+	changed := !d.headroomInit || scopeChanged ||
 		math.Abs(targetCores-d.appliedCores) >= coresBand ||
 		absDiffU(targetMem, d.appliedMem) >= memBand ||
 		(unresolved > 0 && targetCores < d.appliedCores) ||
@@ -232,10 +259,7 @@ func (d *Daemon) applyHeadroomForRoots(stat HostStat, roots []OwnedRoot, ownedBy
 		d.mu.Unlock()
 		return
 	}
-	// safety: the decomposition is stored only past the deadband, with the
-	// headroom it produced. The queue view subtracts these from capacity to
-	// show what is available, so a fresher sample stored here would print a
-	// table that does not balance against the headroom admission is on.
+	// safety: queue reports must use the observations that determined the applied headroom.
 	d.reservedCores = reservedCores
 	d.externalCores = externalCores
 	d.unresolvedCores = unresolved
@@ -245,6 +269,7 @@ func (d *Daemon) applyHeadroomForRoots(stat HostStat, roots []OwnedRoot, ownedBy
 	d.cpuMeasured = stat.CPUMeasured
 	d.memMeasured = stat.MemoryMeasured
 	d.headroomAt = now
+	d.appliedMachineCores, d.appliedAffinity = stat.TotalCores, stat.cpuAffinity
 	d.appliedCores = targetCores
 	d.appliedMem = targetMem
 	d.headroomInit = true
@@ -350,6 +375,31 @@ func (d *Daemon) ownedBusyLocked(roots []OwnedRoot, ownedByRoot map[int]float64)
 	return owned, withoutProcess, awaitingMeasure, processGone
 }
 
+func (d *Daemon) closeFamilyCustodyLocked() {
+	if d.familyCustody != nil {
+		d.familyCustody.closed.Store(true)
+	}
+	d.familyHolder, d.familyCustody = nil, nil
+}
+
+// safety: a collector running across a lease transition must lose its earlier proof of sole ownership.
+func (d *Daemon) resetFamilyCustodyLocked() {
+	d.closeFamilyCustodyLocked()
+	var sole *conn
+	for _, c := range d.byRun {
+		if c.role != roleHolder {
+			continue
+		}
+		if sole != nil || c.pid <= 0 {
+			return
+		}
+		sole = c
+	}
+	if sole != nil {
+		d.familyHolder, d.familyCustody = sole, &familyCustody{since: d.now()}
+	}
+}
+
 func (d *Daemon) holderSample() []OwnedRoot {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -364,26 +414,47 @@ func (d *Daemon) holderSample() []OwnedRoot {
 		}
 		return root
 	}
+	jobs := d.measurementPIDsLocked()
 	for _, c := range d.byRun {
 		if c.role != roleHolder || c.pid <= 0 {
 			continue
 		}
 		root := add(c.pid, c.startAt)
+		if c == d.familyHolder {
+			root.custody = d.familyCustody
+		}
 		if ticket := d.admissionTickets[c.ticketID]; ticket != nil {
 			root.Births[c.pid] = ticket.Input.ProcessBirth
 		}
 		if pid := c.samplePID(); pid > 0 && pid != c.pid {
 			root = add(pid, c.startAt)
+			if c == d.familyHolder {
+				root.custody = d.familyCustody
+			}
 			root.Births[pid] = c.measurementBirth
+		}
+		var scope *jobCPUScope
+		if pid := jobs[c]; pid != 0 && pid == root.PID {
+			if c.measurementPID == pid {
+				root.Births[pid] = c.measurementBirth
+			}
+			scope = &jobCPUScope{holder: c, version: c.measurementVersion, partial: root.Births[pid] == ""}
+			root.scope = scope
 		}
 		if ticket := d.admissionTickets[c.ticketID]; ticket != nil {
 			for pid, cmd := range ticket.Commands {
 				actual, err := procgroup.ProcessBirth(pid)
 				if errors.Is(err, procgroup.ErrProcessAbsent) || err == nil && actual != cmd.Birth {
+					if scope != nil && !cmd.Finished {
+						scope.partial = true
+					}
 					delete(ticket.Commands, pid)
 					continue
 				}
 				if err != nil {
+					if scope != nil {
+						scope.partial = true
+					}
 					continue
 				}
 				root.Members = append(root.Members, pid)
@@ -402,6 +473,7 @@ func (d *Daemon) holderSample() []OwnedRoot {
 	d.commandExits = nil
 	roots := make([]OwnedRoot, 0, len(byPID))
 	for _, root := range byPID {
+		root.familyObservedSince = d.familyObservedSince
 		sort.Ints(root.Members)
 		roots = append(roots, *root)
 	}

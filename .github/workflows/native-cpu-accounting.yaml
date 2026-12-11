@@ -5,12 +5,12 @@ on:
     paths:
       - .github/workflows/native-cpu-accounting.yaml
       - go.mod
-      - internal/nodehost/host_exec*.go
+      - go.sum
+      - internal/admission/**
+      - internal/nodehost/**
       - internal/procgroup/**
-      - internal/wingd/*cpu*.go
-      - internal/wingd/admission*.go
-      - internal/wingd/headroom.go
-      - internal/wingd/sampler*.go
+      - internal/wingd/**
+      - pkg/wingwire/**
 
 permissions:
   contents: read
@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, windows-latest]
+        runner: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,5 +30,8 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.27.4"
-      - name: Verify supervised exit counters and durable command identity
-        run: go test -count=3 -run 'TestCompletedCommandCountsOnceAfterLeaseRelease|TestWindowsCommandExitAgreesWithProcessState|TestRegisteredCommandRetainsOneLeaseAcrossRestart' ./internal/wingd
+      - name: Verify native command accounting and capacity
+        run: >-
+          go test -count=3
+          -run 'Test(CompletedCommand|WindowsCommandExit|RegisteredCommandRetains|ReapedCPU|LinuxCommandFamily|LinuxReapedCPU|ExclusiveFamily|StallFollowsRegisteredJobCPU|StallEvidenceRequires|StallRecommendationExpires|RepeatedHostEndpointPreserves|QueueState_IdleDescendantTreeStillStalls|MachineCapacityFollowsLiveAffinity|CommandResultPrecedesSlowAccounting|DeferredCommandReapsApplyBackpressure|WaitForExitCodePreservesProcess)'
+          ./internal/wingd ./internal/nodehost ./internal/procgroup

@@ -419,7 +419,11 @@ func (d *Daemon) removeAdmissionParticipantLocked(ticket *admissionTicket) {
 	if c := ticket.participant; c != nil {
 		delete(d.byRun, c.runID)
 		delete(d.conns, c)
+		held := c.role == roleHolder
 		c.role = roleNone
+		if held {
+			d.resetFamilyCustodyLocked()
+		}
 	}
 }
 
@@ -746,6 +750,7 @@ func (d *Daemon) processAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 		if ticket.Commands == nil {
 			ticket.Commands = make(map[int]trackedCommand)
 		}
+		ticket.participant.changedMeasurement()
 		ticket.Commands[request.PID] = trackedCommand{Birth: request.ProcessBirth, Finished: request.Finished}
 		if err := d.saveAdmissionLocked(); err != nil {
 			admissionHTTPFailure(w, err)
@@ -753,10 +758,13 @@ func (d *Daemon) processAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 		}
 		if request.Finished {
 			c := ticket.participant
-			exit.Owner, exit.HeldSince = c.samplePID(), c.startAt
+			verifiedOwner := c.samplePID()
+			exit.Owner, exit.HeldSince = verifiedOwner, c.startAt
 			if exit.Owner <= 0 {
 				exit.Owner = c.pid
 			}
+			exit.familyObservedSince = d.familyObservedSince
+			exit.exclusiveFamily = d.familyHolder == c && verifiedOwner > 0 && d.familyCustody.covers(exit.Birth) && !exit.Finished.Before(exit.Birth)
 			if d.commandExits == nil {
 				d.commandExits = make(map[commandKey]commandExit)
 			}
@@ -764,6 +772,9 @@ func (d *Daemon) processAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 		}
 		writeAdmissionJSON(w, ticket.Result)
 		return
+	}
+	if ticket.MeasurementPID != request.PID || ticket.MeasurementBirth != request.ProcessBirth {
+		ticket.participant.changedMeasurement()
 	}
 	ticket.MeasurementPID = request.PID
 	ticket.MeasurementBirth = request.ProcessBirth

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"maps"
 	"runtime"
 	"strconv"
 	"strings"
@@ -126,6 +127,8 @@ func (p *platformSampler) SampleWithOwned(roots []OwnedRoot, arbitratedCores flo
 	stat.CPUWindowStart, stat.CPUWindowEnd = start, now
 	stat.HasExternalBreakdown = true
 	if p.cpu.unchanged && !start.IsZero() {
+		stat.cpuWindowUnchanged = true
+		stat.CPUWindowEnd = start
 		return stat, nil, false, nil
 	}
 	p.cpu.processes, p.cpu.readAt = current, now
@@ -134,17 +137,17 @@ func (p *platformSampler) SampleWithOwned(roots []OwnedRoot, arbitratedCores flo
 	if !ok || !stat.CPUMeasured || len(before) == 0 {
 		return stat, nil, false, nil
 	}
-	type lease struct {
-		pid   int
-		since time.Time
-	}
-	completed := make(map[lease]float64)
+	completed, workloadOnly := reapedCPUInterval(before, current, exits, start, now, arbitratedCores, roots)
+	live := current
 	for _, exit := range exits {
 		if !exit.Finished.After(start) || exit.Finished.After(now) {
 			continue
 		}
-		if live, seen := current[exit.PID]; seen && live.birth.Equal(exit.Birth) {
-			delete(current, exit.PID)
+		if row, seen := current[exit.PID]; seen && row.birth.Equal(exit.Birth) {
+			if len(live) == len(current) {
+				live = maps.Clone(current)
+			}
+			delete(live, exit.PID)
 		}
 		prior := before[exit.PID]
 		sameProcess := prior.birth.Equal(exit.Birth)
@@ -153,22 +156,56 @@ func (p *platformSampler) SampleWithOwned(roots []OwnedRoot, arbitratedCores flo
 		}
 		delta, valid := exit.intervalCPU(start, prior.cpuSeconds, sameProcess)
 		if valid {
-			completed[lease{exit.Owner, exit.HeldSince.UTC()}] += delta / now.Sub(start).Seconds()
+			completed[processLease{exit.Owner, exit.HeldSince.UTC()}] += delta / now.Sub(start).Seconds()
 		}
 	}
-	owned, outside := processCPUInterval(before, current, start, now, arbitratedCores)
+	owned, outside := processCPUInterval(before, live, start, now, arbitratedCores)
 	for _, root := range roots {
-		key := lease{root.PID, root.HeldSince.UTC()}
+		key := processLease{root.PID, root.HeldSince.UTC()}
 		if cores, ok := completed[key]; ok {
 			owned[root.PID] += cores
 			delete(completed, key)
 		}
 	}
+	stat.deferredOwnedCores = workloadOnly
 	for _, cores := range completed {
 		stat.deferredOwnedCores += cores
 	}
 	stat.KnownExternalCores = outside
 	return stat, owned, true, nil
+}
+
+func processCPUInterval(before, after map[int]processCPUReading, start, end time.Time, cores float64) (map[int]float64, float64) {
+	seconds := end.Sub(start).Seconds()
+	if seconds <= 0 || cores <= 0 {
+		return nil, 0
+	}
+	owned := make(map[int]float64)
+	var external float64
+	for pid, current := range after {
+		prior, seen := before[pid]
+		used := current.cpuSeconds
+		switch {
+		case seen && prior.birth == current.birth:
+			sameParent := prior.parentPID == current.parentPID && prior.parentStartTicks == current.parentStartTicks
+			if prior.owner != current.owner || prior.ownerSince != current.ownerSince || !sameParent {
+				continue
+			}
+			used -= prior.cpuSeconds
+		case current.birth.Before(start) || current.birth.After(end) || current.birth.Before(current.ownerSince):
+			continue
+		}
+		if used < 0 || used > seconds*cores || current.owner < 0 {
+			continue
+		}
+		if current.owner > 0 {
+			owned[current.owner] += used / seconds
+		} else if pid == 1 {
+			// safety: launchd adopts orphans, so current parentage cannot prove a worker ran outside the jobs.
+			external += used / seconds
+		}
+	}
+	return owned, external
 }
 
 func darwinProcessCPUSnapshot(roots []OwnedRoot) (map[int]processCPUReading, bool) {
@@ -182,9 +219,9 @@ func darwinProcessCPUSnapshot(roots []OwnedRoot) (map[int]processCPUReading, boo
 	}
 	rows := make(map[int]processCPUReading, len(before))
 	for pid, row := range before {
-		var info rusageInfoV0
-		if clock.usage(int32(pid), 0, &info) == 0 {
-			row.cpuSeconds = clock.seconds(info)
+		if info, ok := clock.processUsage(pid); ok {
+			row.cpuSeconds = clock.seconds(info.User, info.System)
+			row.reapedSeconds = clock.seconds(info.ChildUser, info.ChildSystem)
 			rows[pid] = row
 		}
 	}
@@ -192,29 +229,9 @@ func darwinProcessCPUSnapshot(roots []OwnedRoot) (map[int]processCPUReading, boo
 	if !ok {
 		return nil, false
 	}
-	parents := make(map[int]int, len(after))
-	for pid, row := range before {
-		if row.birth != after[pid].birth || row.parentPID != after[pid].parentPID {
-			delete(rows, pid)
-			continue
-		}
-		parents[pid] = row.parentPID
-	}
-	verified := verifiedRoots(roots, func(pid int, token string) bool {
-		_, present := parents[pid]
-		birth := before[pid].birth
-		return present && (token == "" || token == fmt.Sprintf("%d:%d", birth.Unix(), birth.Nanosecond()/1000))
+	assignProcessCPUOwners(before, after, rows, roots, func(row processCPUReading, token string) bool {
+		return token == fmt.Sprintf("%d:%d", row.birth.Unix(), row.birth.Nanosecond()/1000)
 	})
-	owners := ownedTreeOwners(parents, verified)
-	since := make(map[int]time.Time, len(verified))
-	for _, root := range verified {
-		since[root.PID] = root.HeldSince
-	}
-	for pid, row := range rows {
-		owner := owners[pid]
-		row.owner, row.ownerSince = owner, since[owner]
-		rows[pid] = row
-	}
 	return rows, len(rows) > 0
 }
 
@@ -227,7 +244,7 @@ func darwinProcessBirths() (map[int]processCPUReading, bool) {
 	for _, proc := range procs {
 		start := proc.Proc.P_starttime
 		if start.Sec > 0 {
-			births[int(proc.Proc.P_pid)] = processCPUReading{birth: time.Unix(start.Sec, int64(start.Usec)*1000), parentPID: int(proc.Eproc.Ppid)}
+			births[int(proc.Proc.P_pid)] = processCPUReading{birth: time.Unix(start.Sec, int64(start.Usec)*1000), startTicks: uint64(start.Sec)*1_000_000 + uint64(start.Usec), parentPID: int(proc.Eproc.Ppid)}
 		}
 	}
 	return births, true

@@ -134,7 +134,7 @@ func (d *Daemon) buildQueueStateLocked() (wingwire.QueueState, admission.Snapsho
 			h.ExpectedDurationMS = c.expectedDurationMS
 			h.DriftWarning = c.driftWarning
 			h.Origin = c.origin
-			if c.stalled {
+			if _, unique := usages[c]; unique && len(snap.Waiters) > 0 && d.reportsStall(c, now) {
 				h.Stalled = true
 				h.Recovery = stallRecoveryCommand(rowID.runID)
 			}

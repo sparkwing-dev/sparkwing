@@ -17,8 +17,6 @@ import (
 	"time"
 )
 
-const subtreeSampleWindow = 500 * time.Millisecond
-
 const subtreeCPUWork = 150 * time.Millisecond
 
 // safety: Linux process counters quantize both endpoints to 10ms ticks.
@@ -72,7 +70,7 @@ func TestProcSampler_CountsChildSubtreeCPU(t *testing.T) {
 	}
 	p := newProcSampler()
 	p.CPUUsage(root)
-	before := p.last[root].at
+	before := p.families.lastAt
 	if _, err := stdin.Write([]byte{1}); err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +82,7 @@ func TestProcSampler_CountsChildSubtreeCPU(t *testing.T) {
 	if !ok || !usage.HasDescendant {
 		t.Fatalf("root pid %d produced no descendant CPU sample", root)
 	}
-	credited := usage.Fraction * p.last[root].at.Sub(before).Seconds()
+	credited := usage.Fraction * p.families.lastAt.Sub(before).Seconds()
 	minimum := (time.Duration(childCPU) - subtreeCPUPrecision).Seconds()
 	if credited < minimum {
 		t.Fatalf("subtree CPU credited %.3fs, want at least %.3fs from child oracle", credited, minimum)
@@ -101,24 +99,29 @@ func TestProcSamplerCPUChild(t *testing.T) {
 		if _, err := io.ReadFull(os.Stdin, signal[:]); err != nil {
 			return
 		}
-		var before, after syscall.Rusage
-		if err := syscall.Getrusage(syscall.RUSAGE_SELF, &before); err != nil {
+		fmt.Println(consumeProcessCPU(t, subtreeCPUWork).Nanoseconds())
+	}
+}
+
+func consumeProcessCPU(t *testing.T, minimum time.Duration) time.Duration {
+	t.Helper()
+	var before, after syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &before); err != nil {
+		t.Fatal(err)
+	}
+	var used time.Duration
+	for used < minimum {
+		value := uint64(1)
+		for range 100_000 {
+			value = (value << 1) ^ (value*17 + 3)
+		}
+		runtime.KeepAlive(value)
+		if err := syscall.Getrusage(syscall.RUSAGE_SELF, &after); err != nil {
 			t.Fatal(err)
 		}
-		var cpu int64
-		for cpu < int64(subtreeCPUWork) {
-			value := uint64(1)
-			for range 100_000 {
-				value = (value << 1) ^ (value*17 + 3)
-			}
-			runtime.KeepAlive(value)
-			if err := syscall.Getrusage(syscall.RUSAGE_SELF, &after); err != nil {
-				t.Fatal(err)
-			}
-			cpu = after.Utime.Nano() + after.Stime.Nano() - before.Utime.Nano() - before.Stime.Nano()
-		}
-		fmt.Println(cpu)
+		used = time.Duration(after.Utime.Nano() + after.Stime.Nano() - before.Utime.Nano() - before.Stime.Nano())
 	}
+	return used
 }
 
 func TestProcSampler_IdleTreeIsZero(t *testing.T) {
@@ -148,10 +151,7 @@ func TestProcSampler_IdleTreeIsZero(t *testing.T) {
 func sampleSubtreeCPU(t *testing.T, sampler *procSampler, root int) ProcUsage {
 	t.Helper()
 	sampler.CPUUsage(root)
-	for pid, baseline := range sampler.last {
-		baseline.at = baseline.at.Add(-subtreeSampleWindow)
-		sampler.last[pid] = baseline
-	}
+	consumeProcessCPU(t, 2*subtreeCPUPrecision)
 	usage, ok := sampler.CPUUsage(root)
 	if !ok {
 		t.Fatalf("root pid %d produced no CPU sample", root)

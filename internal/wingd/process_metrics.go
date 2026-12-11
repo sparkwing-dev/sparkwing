@@ -1,9 +1,11 @@
 package wingd
 
 import (
+	"math"
 	"slices"
 	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
@@ -37,8 +39,9 @@ func (m *usageMetric) average() float64 {
 }
 
 type processCPUObservation struct {
-	at     time.Time
-	byRoot map[int]float64
+	unchanged bool
+	at        time.Time
+	byRoot    map[int]float64
 }
 
 type processMetrics struct {
@@ -67,13 +70,17 @@ func (p *procSampler) recordMetricsLocked(pid int, birth uint64, cpu float64, cp
 }
 
 func (p *procSampler) ProcessUsage(pid int) *wingwire.ProcessUsage {
+	return p.usageSince(pid, time.Time{})
+}
+
+func (p *procSampler) usageSince(pid int, since time.Time) *wingwire.ProcessUsage {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.measurement != nil {
-		return p.measurement.ProcessUsage(pid)
+		return p.measurement.usageSince(pid, since)
 	}
 	m := p.metrics[pid]
-	if m == nil {
+	if m == nil || !since.IsZero() && !m.heldSince.Equal(since) {
 		return nil
 	}
 	return &wingwire.ProcessUsage{
@@ -87,10 +94,15 @@ func (p *procSampler) retainMetrics(roots []OwnedRoot) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	live := make(map[int]bool, len(roots))
+	var forgotten map[int]bool
 	if p.metrics == nil {
 		p.metrics = map[int]*processMetrics{}
 	}
 	forget := func(root int) {
+		if forgotten == nil {
+			forgotten = make(map[int]bool)
+		}
+		forgotten[root] = true
 		delete(p.last, root)
 		for pid := range p.tree[root] {
 			delete(p.last, pid)
@@ -108,6 +120,21 @@ func (p *procSampler) retainMetrics(roots []OwnedRoot) {
 		if !live[pid] {
 			forget(pid)
 			delete(p.metrics, pid)
+		}
+	}
+	if len(forgotten) != 0 {
+		p.families.mu.Lock()
+		defer p.families.mu.Unlock()
+		for id, sample := range p.families.last {
+			if forgotten[sample.owner] {
+				delete(p.families.last, id)
+			}
+		}
+		for pid, row := range p.families.lastFamily {
+			if forgotten[row.owner] {
+				row.owner = -1
+				p.families.lastFamily[pid] = row
+			}
 		}
 	}
 }
@@ -135,7 +162,7 @@ func (d *Daemon) measurementPIDsLocked() map[*conn]int {
 		byHolder[c.pid]++
 	}
 	for c, pid := range pids {
-		if pid <= 0 || bySample[pid] > 1 || c.measurementPID == 0 && byHolder[c.pid] > 1 {
+		if pid <= 0 || bySample[pid] > 1 || byHolder[pid] > 1 || byHolder[pid] == 1 && c.pid != pid {
 			delete(pids, c)
 		}
 	}
@@ -145,7 +172,15 @@ func (d *Daemon) measurementPIDsLocked() map[*conn]int {
 func (d *Daemon) holderProcessUsagesLocked() map[*conn]*wingwire.ProcessUsage {
 	usages := make(map[*conn]*wingwire.ProcessUsage, len(d.byRun))
 	for c, pid := range d.measurementPIDsLocked() {
-		usages[c] = d.processUsage(pid)
+		if sampler, ok := d.procSampler.(*procSampler); ok {
+			usage := sampler.usageSince(pid, c.startAt)
+			if usage != nil && c.observedVersion != c.measurementVersion {
+				usage.CPUMeasured = false
+			}
+			usages[c] = usage
+		} else {
+			usages[c] = d.processUsage(pid)
+		}
 	}
 	return usages
 }
@@ -169,7 +204,7 @@ func (d *Daemon) sampleProcessUsage(roots []OwnedRoot, observation *processCPUOb
 		sampler.mu.Unlock()
 		measurement.retainMetrics(roots)
 		measurement.sampleMany(pids, members, observation)
-		if observation != nil {
+		if observation != nil && !observation.unchanged {
 			measurement.mu.Lock()
 			for _, root := range roots {
 				m := measurement.metrics[root.PID]
@@ -206,4 +241,32 @@ func (p *procSampler) unmeasuredMetrics(pids []int, observation *processCPUObser
 			m.memory.observe(0, false, now)
 		}
 	}
+}
+
+// safety: a PID-only custom sampler cannot separate overlapping trees or independently
+// registered commands. An idle tree contributes zero even if another root contains it.
+type processTreeSampler struct{ ProcSampler }
+
+func (s processTreeSampler) CPUUsage(roots []OwnedRoot, _ float64) (map[int]float64, bool) {
+	owned := make(map[int]float64)
+	for _, root := range roots {
+		if root.retired || len(root.Members) != 0 || len(root.finished) != 0 {
+			continue
+		}
+		token := root.Births[root.PID]
+		birth, err := procgroup.ProcessBirth(root.PID)
+		if err != nil || (token != "" && token != birth) {
+			continue
+		}
+		usage, ok := s.ProcSampler.CPUUsage(root.PID)
+		end, err := procgroup.ProcessBirth(root.PID)
+		if !ok || err != nil || end != birth || usage.Fraction < 0 || math.IsNaN(usage.Fraction) || math.IsInf(usage.Fraction, 0) || (usage.Fraction > 0 && len(roots) > 1) {
+			continue
+		}
+		if root.scope != nil {
+			root.scope.descendants = usage.HasDescendant
+		}
+		owned[root.PID] = usage.Fraction
+	}
+	return owned, true
 }

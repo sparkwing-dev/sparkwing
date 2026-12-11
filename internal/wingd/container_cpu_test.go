@@ -89,3 +89,26 @@ func TestCgroupV1QuotaUsesNanosecondsAndResetsMissingCounters(t *testing.T) {
 		now = now.Add(time.Second)
 	}
 }
+
+func TestCPUAllocationChangeReplacesPressureFromThePriorMask(t *testing.T) {
+	d := newHeadroomDaemon(t, 2, 0.2)
+	d.cfg.Budget.Cores = 2
+	for _, sample := range []struct {
+		mask          string
+		cores, busy   float64
+		wantAvailable int64
+	}{
+		{"0-3", 4, 3, 200},
+		{"4-7", 4, 0, 2000},
+		{"4-6", 3, 0, 2000},
+	} {
+		stat := attributionHost(sample.cores, sample.busy)
+		stat.cpuAffinity = sample.mask
+		d.applyCapacity(stat)
+		d.applyHeadroomSample(stat, nil, true)
+		got := d.ledger.Snapshot()
+		if d.machineCores != sample.cores || got.TotalMilliCores != 2000 || got.Available.MilliCores != sample.wantAvailable {
+			t.Fatalf("mask %s: machine %.3f, budget %d, available %d; want %.3f, 2000, %d", sample.mask, d.machineCores, got.TotalMilliCores, got.Available.MilliCores, sample.cores, sample.wantAvailable)
+		}
+	}
+}

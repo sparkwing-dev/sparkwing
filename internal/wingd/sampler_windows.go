@@ -153,7 +153,7 @@ func (s *ownedProcSampler) sampleOwned(roots []OwnedRoot, arbitratedCores float6
 		if _, ok := procs[root.PID]; !ok {
 			continue
 		}
-		if !windowsTreeMeasured(collectSubtree(root.PID, children), procs) {
+		if !windowsTreeMeasured(collectSubtree(root.PID, children, root.Members...), procs) {
 			continue
 		}
 		readable = append(readable, root)

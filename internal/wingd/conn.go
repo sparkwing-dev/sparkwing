@@ -54,8 +54,14 @@ type conn struct {
 	driftWarning       string
 	origin             wingwire.Origin
 
-	stalled  bool
-	lowSince time.Time
+	stalled            bool
+	lowSince           time.Time
+	lastCPU            time.Time
+	stallTree          bool
+	measurementVersion uint64
+	observedVersion    uint64
+	stallPID           int
+	stallBirth         string
 
 	expectedP99MS int64
 	sampleCount   int

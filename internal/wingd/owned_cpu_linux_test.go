@@ -15,7 +15,7 @@ func TestLinuxProcess_SeparatesSelfCPUAndStartIdentity(t *testing.T) {
 	if process.selfCPUSeconds != 5 {
 		t.Fatalf("self CPU seconds = %v, want 5", process.selfCPUSeconds)
 	}
-	if process.cpuSeconds != 14 {
-		t.Fatalf("stall CPU seconds = %v, want 14 including reaped children", process.cpuSeconds)
+	if process.reapedSeconds != 9 {
+		t.Fatalf("reaped CPU seconds = %v, want 9", process.reapedSeconds)
 	}
 }

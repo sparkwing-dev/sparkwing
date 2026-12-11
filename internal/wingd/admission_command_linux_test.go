@@ -12,29 +12,11 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
-	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
 )
 
 func startMeasuredTestProcess(t *testing.T, script string) (*exec.Cmd, io.Writer, *bufio.Reader, string) {
 	t.Helper()
-	cmd := procenv.ControlCommand(nil, "/bin/sh", "-c", script)
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	birth, err := procgroup.ProcessBirth(cmd.Process.Pid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return cmd, stdin, bufio.NewReader(stdout), birth
+	return startCPUFamilyCommand(t, procenv.ControlCommand(nil, "/bin/sh", "-c", script))
 }
 
 // A host-run command is a sibling of the SDK process, so only its registration puts its CPU in the job's usage.

@@ -18,8 +18,15 @@ type rusageInfoV0 struct {
 	Start, Exit                                   uint64
 }
 
+// safety: the kernel adds a child's accumulated CPU to its parent when the parent reaps it.
+type rusageInfoV1 struct {
+	rusageInfoV0
+	ChildUser, ChildSystem                                                     uint64
+	ChildPackageIdleWakeups, ChildInterruptWakeups, ChildPageIns, ChildElapsed uint64
+}
+
 type darwinCPUClock struct {
-	usage        func(int32, int32, *rusageInfoV0) int32
+	usage        func(int32, int32, *rusageInfoV1) int32
 	now          func() uint64
 	nanosPerTick float64
 }
@@ -45,8 +52,14 @@ var loadDarwinCPUClock = sync.OnceValues(func() (darwinCPUClock, error) {
 	return clock, nil
 })
 
-func (clock darwinCPUClock) seconds(usage rusageInfoV0) float64 {
-	return (float64(usage.User) + float64(usage.System)) * clock.nanosPerTick / float64(time.Second)
+func (clock darwinCPUClock) seconds(user, system uint64) float64 {
+	return (float64(user) + float64(system)) * clock.nanosPerTick / float64(time.Second)
+}
+
+func (clock darwinCPUClock) processUsage(pid int) (rusageInfoV1, bool) {
+	var info rusageInfoV1
+	result := clock.usage(int32(pid), 1, &info)
+	return info, result == 0
 }
 
 func readCommandExit(pid int, token string) (commandExit, error) {
@@ -62,18 +75,47 @@ func readCommandExit(pid int, token string) (commandExit, error) {
 	if err != nil {
 		return commandExit{}, err
 	}
-	var info rusageInfoV0
-	if clock.usage(int32(pid), 0, &info) != 0 || info.Exit == 0 {
+	info, ok := clock.processUsage(pid)
+	if !ok || info.Exit == 0 {
 		return commandExit{}, fmt.Errorf("exit CPU unavailable for PID %d", pid)
 	}
+	created := time.Unix(birth.Sec, int64(birth.Usec)*1000)
+	parents := darwinParentChain(int(proc.Eproc.Ppid), created)
 	current, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 	if err != nil || current.Proc.P_starttime != birth {
 		return commandExit{}, fmt.Errorf("command PID %d changed during exit read", pid)
+	}
+	if current.Eproc.Ppid != proc.Eproc.Ppid {
+		parents = nil
 	}
 	now := time.Now()
 	ticks := clock.now()
 	if ticks < info.Exit {
 		return commandExit{}, fmt.Errorf("command exit follows the kernel clock")
 	}
-	return commandExit{PID: pid, Birth: time.Unix(birth.Sec, int64(birth.Usec)*1000), Finished: now.Add(-time.Duration(float64(ticks-info.Exit) * clock.nanosPerTick)), Seconds: clock.seconds(info)}, nil
+	return commandExit{
+		PID: pid, Birth: created, StartTicks: uint64(created.UnixMicro()),
+		Finished:      now.Add(-time.Duration(float64(ticks-info.Exit) * clock.nanosPerTick)),
+		Seconds:       clock.seconds(info.User, info.System),
+		reapedSeconds: clock.seconds(info.ChildUser, info.ChildSystem), parentChain: parents,
+	}, nil
+}
+
+func darwinParentChain(pid int, childBirth time.Time) []processIdentity {
+	var parents []processIdentity
+	for pid > 0 {
+		proc, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+		if err != nil || int(proc.Proc.P_pid) != pid {
+			break
+		}
+		start := proc.Proc.P_starttime
+		birth := time.Unix(start.Sec, int64(start.Usec)*1000)
+		if start.Sec == 0 || !birth.Before(childBirth) {
+			break
+		}
+		parents = append(parents, processIdentity{pid, uint64(birth.UnixMicro())})
+		childBirth = birth
+		pid = int(proc.Eproc.Ppid)
+	}
+	return parents
 }

@@ -166,8 +166,14 @@ The controller measures busy logical cores over a sampling interval. On macOS,
 kernel host counters include CPU used by processes that exited between reads.
 The controller credits observed job CPU to its lease. A host command
 registered by the SDK can belong to that lease even when its parent runs
-outside the job's process tree. The controller reads the command's final CPU
-counter before the SDK reaps it.
+outside the job's process tree. On macOS and Linux the controller reads the
+command's own CPU time and the CPU time of children it has reaped. A child's
+time already observed while it was running counts once. When several leases
+could own a verified family total, it contributes to total job CPU and the
+individual lease's reading is incomplete. When a process
+detaches before its job identity can be established, its CPU remains in host
+busy time and contributes to unresolved pressure. On Windows the final process
+counter covers the registered process itself.
 
 The ledger reserves each active lease's declared charge. For a hard request,
 available CPU is the smaller of the budget and applied headroom, less held

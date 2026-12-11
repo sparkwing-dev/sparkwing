@@ -45,7 +45,7 @@ func (s cpuScopeReading) externalBounds(capacity, hostBusy, known, upper float64
 	return low, high
 }
 
-func (s *containerSensor) readCPUScopes(host, capacity float64) *cpuScopeReading {
+func (s *containerSensor) readCPUScopes(host, capacity float64, affinity string) *cpuScopeReading {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.clock()
@@ -96,12 +96,7 @@ func (s *containerSensor) readCPUScopes(host, capacity float64) *cpuScopeReading
 		}
 		addSet(s.readTrim(filepath.Join(dir, "cpuset.cpus.effective")))
 	}
-	for _, line := range strings.Split(s.readFile(filepath.Join("proc", "self", "status")), "\n") {
-		if mask, ok := strings.CutPrefix(line, "Cpus_allowed_list:"); ok {
-			addSet(strings.TrimSpace(mask))
-			break
-		}
-	}
+	addSet(affinity)
 	// safety: A separate v1 cpuacct hierarchy need not contain the same tasks as cpu.
 	// Only a co-mounted accounting counter proves usage under the quota.
 	s.v1CPUQuotas(s.readFile(filepath.Join("proc", "self", "cgroup")), func(dir string, cores float64) {

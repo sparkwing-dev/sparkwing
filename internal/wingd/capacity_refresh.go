@@ -6,11 +6,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
-const (
-	capacityCoreBand = 0.5
-
-	capacityBandFraction = 0.05
-)
+const capacityBandFraction = 0.05
 
 type capacityReading struct {
 	hostCores       float64
@@ -25,7 +21,7 @@ type capacityReading struct {
 
 func (d *Daemon) deriveCapacity(stat HostStat) capacityReading {
 	r := capacityReading{
-		hostCores:     stat.TotalCores,
+		hostCores:     max(stat.TotalCores, stat.hostCPUs),
 		hostMemory:    stat.TotalMemoryBytes,
 		machineCores:  stat.TotalCores,
 		machineMemory: stat.TotalMemoryBytes,
@@ -54,9 +50,11 @@ func (d *Daemon) applyCapacity(stat HostStat) {
 		d.cfg.logf("reconcile admission process: %v", err)
 		return
 	}
-	coreBand := math.Max(capacityCoreBand, capacityBandFraction*d.budgetCores)
+	d.hostCores, d.hostMemory = cap.hostCores, cap.hostMemory
+	d.machineCores, d.machineMemory = cap.machineCores, cap.machineMemory
+	d.containerCores, d.containerMemory = cap.containerCores, cap.containerMemory
 	memBand := uint64(capacityBandFraction * float64(d.budgetMemory))
-	coresMoved := math.Abs(cap.budgetCores-d.budgetCores) >= coreBand
+	coresMoved := cap.budgetCores != d.budgetCores
 	memMoved := absDiffU(cap.budgetMemory, d.budgetMemory) >= memBand
 	if !coresMoved && !memMoved {
 		d.mu.Unlock()
@@ -84,9 +82,6 @@ func (d *Daemon) applyCapacity(stat HostStat) {
 		return
 	}
 	oldCores := d.budgetCores
-	d.hostCores, d.hostMemory = cap.hostCores, cap.hostMemory
-	d.machineCores, d.machineMemory = cap.machineCores, cap.machineMemory
-	d.containerCores, d.containerMemory = cap.containerCores, cap.containerMemory
 	d.budgetCores, d.budgetMemory = applyCores, applyMem
 	d.capacityChange = &wingwire.CapacityChange{
 		FromCores: oldCores,

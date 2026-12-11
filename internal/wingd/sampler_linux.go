@@ -5,17 +5,19 @@ package wingd
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/shirou/gopsutil/v4/cpu"
 	"golang.org/x/sys/unix"
 )
 
-const linuxClockTicks = 100.0
+var linuxClockTicks = cpu.ClocksPerSec
 
 func (p *procSampler) sample(pid int) (ProcUsage, bool) {
 	usages := p.sampleMany([]int{pid}, nil, nil)
@@ -24,10 +26,21 @@ func (p *procSampler) sample(pid int) (ProcUsage, bool) {
 }
 
 func (p *procSampler) sampleMany(pids []int, members map[int][]int, observation *processCPUObservation) map[int]ProcUsage {
-	procs, ok := linuxProcesses()
+	scanStart := time.Now()
+	procs, complete, ok := linuxProcesses()
 	if !ok {
 		p.unmeasuredMetrics(pids, observation)
 		return nil
+	}
+	var owned map[int]float64
+	if observation == nil && len(pids) > 0 {
+		roots := make([]OwnedRoot, 0, len(pids))
+		for _, pid := range pids {
+			roots = append(roots, OwnedRoot{PID: pid, Members: members[pid], treeOnly: true})
+		}
+		if online, err := cpu.Counts(true); err == nil {
+			owned, _, _ = p.families.sampleLinuxProcesses(procs, complete, roots, scanStart, time.Now, float64(online))
+		}
 	}
 	now := time.Now()
 
@@ -48,55 +61,28 @@ func (p *procSampler) sampleMany(pids []int, members map[int][]int, observation 
 	usages := make(map[int]ProcUsage, len(trees))
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	previous := make(map[int]cpuSample, len(p.last))
-	for pid, sample := range p.last {
-		previous[pid] = sample
-	}
-	nextSamples := map[int]cpuSample{}
 	for pid, tree := range trees {
-		usage := ProcUsage{HasDescendant: len(tree) > 1}
-		var sampled bool
+		fraction, sampled := owned[pid]
+		usage := ProcUsage{Fraction: fraction, HasDescendant: len(tree) > 1}
 		var memory uint64
 		memoryMeasured := true
-		p.pruneTreeLocked(pid, trackedPIDs(tree))
-		for _, treePID := range tree {
-			proc, ok := procs[treePID]
-			if !ok {
-				continue
-			}
+		for _, member := range tree {
+			proc := procs[member]
 			memory += proc.memoryBytes
 			memoryMeasured = memoryMeasured && proc.memoryMeasured
-			current := cpuSample{
-				cpuSeconds: proc.cpuSeconds,
-				at:         now,
-				startTicks: proc.startTicks,
-			}
-			nextSamples[treePID] = current
-			prev, ok := previous[treePID]
-			if !ok {
-				continue
-			}
-			frac, ok := processCPUFraction(prev, current)
-			if !ok {
-				continue
-			}
-			if frac > 0 {
-				usage.Fraction += frac
-			}
-			sampled = true
 		}
 		p.recordMetricsLocked(pid, procs[pid].startTicks, usage.Fraction, sampled, memory, memoryMeasured, now, observation)
 		if sampled {
 			usages[pid] = usage
 		}
 	}
-	for pid, sample := range nextSamples {
-		p.last[pid] = sample
-	}
 	return usages
 }
 
 func (s *ownedProcSampler) sampleOwned(roots []OwnedRoot, arbitratedCores float64) (map[int]float64, bool) {
+	if online, err := cpu.Counts(true); err == nil {
+		arbitratedCores = float64(online)
+	}
 	return s.sampleOwnedFrom(time.Now, roots, arbitratedCores)
 }
 
@@ -107,18 +93,40 @@ func (s *ownedProcSampler) sampleOwnedFrom(
 	roots []OwnedRoot,
 	arbitratedCores float64,
 ) (map[int]float64, bool) {
+	byRoot, _, ok := s.sampleLinuxOwned(clock, roots, arbitratedCores)
+	return byRoot, ok
+}
+
+func (s *ownedProcSampler) sampleWithDeferred(roots []OwnedRoot, cores float64) (map[int]float64, float64, bool) {
+	if len(roots) == 0 {
+		s.forgetSamples(time.Now())
+		return nil, 0, true
+	}
+	return s.sampleLinuxOwned(time.Now, roots, cores)
+}
+
+func (s *ownedProcSampler) sampleLinuxOwned(clock func() time.Time, roots []OwnedRoot, cores float64) (map[int]float64, float64, bool) {
 	scanStart := clock()
-	procs, ok := linuxProcesses()
+	procs, complete, ok := linuxProcesses()
 	if !ok {
-		return nil, false
+		return nil, 0, false
+	}
+	return s.sampleLinuxProcesses(procs, complete, roots, scanStart, clock, cores)
+}
+
+func (s *ownedProcSampler) sampleLinuxProcesses(procs map[int]linuxProc, complete bool, roots []OwnedRoot, scanStart time.Time, clock func() time.Time, cores float64) (map[int]float64, float64, bool) {
+	verified, completeAfter, ok := linuxProcesses()
+	if !ok {
+		return nil, 0, false
 	}
 	now := clock()
 	processes := linuxOwnedProcesses(procs, now, linuxUptime())
-	return s.creditScan(processes, roots, scanWindow{startedListingAt: scanStart, readAt: now}, arbitratedCores), true
+	family := linuxFamilyReadings(procs, verified, processes, roots, complete && completeAfter && linuxProcMountVisible(readWholeFile("/proc/self/mounts")))
+	byRoot, deferred := s.creditFamilyScan(processes, family, roots, scanWindow{startedListingAt: scanStart, readAt: now}, cores)
+	return byRoot, deferred, true
 }
 
-// safety: the tree total a parent carries already holds every child it reaped, so
-// crediting it here counts one reaped child under every ancestor it had.
+// safety: a live process contributes its own CPU. Its reaped descendants are reconciled separately.
 func linuxOwnedProcesses(procs map[int]linuxProc, now time.Time, uptimeSeconds float64) map[int]ownedProcess {
 	processes := make(map[int]ownedProcess, len(procs))
 	for processID, proc := range procs {
@@ -132,6 +140,31 @@ func linuxOwnedProcesses(procs map[int]linuxProc, now time.Time, uptimeSeconds f
 	return processes
 }
 
+func linuxFamilyReadings(procs, verified map[int]linuxProc, processes map[int]ownedProcess, roots []OwnedRoot, complete bool) map[int]processCPUReading {
+	before := make(map[int]processCPUReading, len(procs))
+	for pid, proc := range procs {
+		before[pid] = processCPUReading{
+			startTicks: proc.startTicks, parentPID: proc.parentPID, birth: processes[pid].startedAt,
+			cpuSeconds: proc.selfCPUSeconds, reapedSeconds: proc.reapedSeconds,
+			reapsUncertain: !complete || proc.reapedSeconds != verified[pid].reapedSeconds,
+		}
+	}
+	after := make(map[int]processCPUReading, len(verified))
+	for pid, proc := range verified {
+		after[pid] = processCPUReading{startTicks: proc.startTicks, parentPID: proc.parentPID}
+	}
+	rows := maps.Clone(before)
+	assignProcessCPUOwners(before, after, rows, roots, func(row processCPUReading, token string) bool {
+		return token == strconv.FormatUint(row.startTicks, 10)
+	})
+	for pid := range processes {
+		if _, ok := rows[pid]; !ok {
+			delete(processes, pid)
+		}
+	}
+	return rows
+}
+
 type linuxProc struct {
 	exited         bool
 	memoryBytes    uint64
@@ -139,14 +172,15 @@ type linuxProc struct {
 	parentPID      int
 	startTicks     uint64
 	selfCPUSeconds float64
-	cpuSeconds     float64
+	reapedSeconds  float64
 }
 
-func linuxProcesses() (map[int]linuxProc, bool) {
+func linuxProcesses() (map[int]linuxProc, bool, bool) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
-		return nil, false
+		return nil, false, false
 	}
+	complete := true
 	procs := map[int]linuxProc{}
 	for _, entry := range entries {
 		if !entry.IsDir() {
@@ -156,20 +190,48 @@ func linuxProcesses() (map[int]linuxProc, bool) {
 		if err != nil {
 			continue
 		}
-		proc, ok := linuxProcess(pid)
-		if ok {
+		proc, err := readLinuxProcess(pid)
+		if err == nil {
 			procs[pid] = proc
+		} else if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, unix.ESRCH) {
+			complete = false
 		}
 	}
-	return procs, true
+	return procs, complete, true
 }
 
 func linuxProcess(pid int) (linuxProc, bool) {
+	proc, err := readLinuxProcess(pid)
+	return proc, err == nil
+}
+
+func readLinuxProcess(pid int) (linuxProc, error) {
 	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
 	if err != nil {
-		return linuxProc{}, false
+		return linuxProc{}, err
 	}
-	return parseLinuxProcessStat(string(data))
+	proc, ok := parseLinuxProcessStat(string(data))
+	if !ok {
+		return linuxProc{}, fmt.Errorf("invalid stat for PID %d", pid)
+	}
+	return proc, nil
+}
+
+func linuxProcMountVisible(mounts string) bool {
+	var found bool
+	for line := range strings.SplitSeq(mounts, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 4 || fields[1] != "/proc" || fields[2] != "proc" {
+			continue
+		}
+		found = true
+		for option := range strings.SplitSeq(fields[3], ",") {
+			if mode, ok := strings.CutPrefix(option, "hidepid="); ok && mode != "0" && mode != "off" {
+				return false
+			}
+		}
+	}
+	return found
 }
 
 func parseLinuxProcessStat(line string) (linuxProc, bool) {
@@ -207,12 +269,33 @@ func parseLinuxProcessStat(line string) (linuxProc, bool) {
 		parentPID:      parent,
 		startTicks:     startTicks,
 		selfCPUSeconds: (utime + stime) / linuxClockTicks,
-		cpuSeconds:     (utime + stime + cutime + cstime) / linuxClockTicks,
+		reapedSeconds:  (cutime + cstime) / linuxClockTicks,
 	}, true
 }
 
+func linuxCPUAffinity() (string, int, error) {
+	status := readWholeFile("/proc/self/status")
+	for line := range strings.SplitSeq(status, "\n") {
+		if mask, ok := strings.CutPrefix(line, "Cpus_allowed_list:"); ok {
+			mask = strings.TrimSpace(mask)
+			if count, ok := parseCpuset(mask); ok {
+				return mask, count, nil
+			}
+		}
+	}
+	var mask unix.CPUSet
+	if err := unix.SchedGetaffinity(os.Getpid(), &mask); err != nil {
+		return "", 0, fmt.Errorf("read CPU affinity: %w", err)
+	}
+	return "", mask.Count(), nil
+}
+
 func sampleHost() (HostStat, error) {
-	stat := HostStat{TotalCores: float64(runtime.NumCPU())}
+	mask, cores, err := linuxCPUAffinity()
+	if err != nil {
+		return HostStat{}, err
+	}
+	stat := HostStat{TotalCores: float64(cores), cpuAffinity: mask}
 
 	var si unix.Sysinfo_t
 	if err := unix.Sysinfo(&si); err != nil {
@@ -263,15 +346,15 @@ func linuxProcessStart(now time.Time, uptimeSeconds float64, startTicks uint64) 
 }
 
 func linuxUptime() float64 {
-	data, err := os.ReadFile("/proc/uptime")
-	if err != nil {
-		return 0
+	var uptime unix.Timespec
+	if unix.ClockGettime(unix.CLOCK_BOOTTIME, &uptime) == nil {
+		return float64(uptime.Nano()) / float64(time.Second)
 	}
-	seconds, ok := parseProcUptime(string(data))
-	if !ok {
-		return 0
+	if seconds, ok := parseProcUptime(readWholeFile("/proc/uptime")); ok {
+		// safety: procfs truncates uptime to centiseconds. Use the earlier possible birth.
+		return seconds + 0.01
 	}
-	return seconds
+	return 0
 }
 
 func readCommandExit(pid int, token string) (commandExit, error) {
@@ -283,5 +366,30 @@ func readCommandExit(pid int, token string) (commandExit, error) {
 	return commandExit{
 		PID: pid, Birth: linuxProcessStart(now, linuxUptime(), proc.startTicks), Finished: now,
 		Seconds: proc.selfCPUSeconds, StartTicks: proc.startTicks,
+		reapedSeconds: proc.reapedSeconds, parentChain: linuxParentChain(pid, proc),
 	}, nil
+}
+
+func linuxParentChain(pid int, proc linuxProc) []processIdentity {
+	var chain []processIdentity
+	seen := make(map[processIdentity]bool)
+	for proc.parentPID > 0 {
+		parentPID := proc.parentPID
+		parent, ok := linuxProcess(parentPID)
+		if !ok || parent.startTicks > proc.startTicks {
+			break
+		}
+		current, ok := linuxProcess(pid)
+		if !ok || current.startTicks != proc.startTicks || current.parentPID != parentPID {
+			break
+		}
+		id := processIdentity{parentPID, parent.startTicks}
+		if seen[id] {
+			break
+		}
+		seen[id] = true
+		chain = append(chain, id)
+		pid, proc = parentPID, parent
+	}
+	return chain
 }
