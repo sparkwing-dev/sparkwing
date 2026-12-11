@@ -5,6 +5,7 @@ package wingd
 import (
 	"fmt"
 	"runtime"
+	"slices"
 	"strconv"
 	"time"
 	"unsafe"
@@ -154,26 +155,19 @@ func (s *ownedProcSampler) sampleWithDeferred(roots []OwnedRoot, arbitratedCores
 	scanStart := time.Now()
 	procs, ok := windowsProcesses()
 	if !ok {
-		return nil, 0, false
+		return s.unreadableCensus()
 	}
 	children := windowsProcessChildren(procs)
-	readable := make([]OwnedRoot, 0, len(roots))
-	for _, root := range roots {
-		if _, ok := procs[root.PID]; !ok {
-			continue
+	roots = slices.Clone(roots)
+	for i, root := range roots {
+		if _, present := procs[root.PID]; !present || !windowsTreeMeasured(collectSubtree(root.PID, children, root.Members...), procs) {
+			// A missing live tree can still carry a verified exit from this interval.
+			roots[i].retired = true
 		}
-		if !windowsTreeMeasured(collectSubtree(root.PID, children, root.Members...), procs) {
-			continue
-		}
-		readable = append(readable, root)
-	}
-	if len(readable) == 0 {
-		s.forgetSamples(time.Now())
-		return nil, 0, true
 	}
 	now := time.Now()
 	processes := windowsOwnedProcesses(procs, children, now)
-	owned, shared := s.creditFamilyScan(processes, nil, readable, scanWindow{startedListingAt: scanStart, readAt: now}, arbitratedCores)
+	owned, shared := s.creditFamilyScan(processes, nil, roots, scanWindow{startedListingAt: scanStart, readAt: now}, arbitratedCores)
 	return owned, shared, true
 }
 

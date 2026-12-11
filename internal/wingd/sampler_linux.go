@@ -40,6 +40,8 @@ func (p *procSampler) sampleMany(pids []int, members map[int][]int, observation 
 		}
 		if online, err := cpu.Counts(true); err == nil {
 			owned, _, _ = p.families.sampleLinuxProcesses(procs, complete, roots, scanStart, time.Now, float64(online))
+		} else {
+			p.families.forgetSamples(time.Time{})
 		}
 	}
 	now := time.Now()
@@ -109,7 +111,7 @@ func (s *ownedProcSampler) sampleLinuxOwned(clock func() time.Time, roots []Owne
 	scanStart := clock()
 	procs, complete, ok := linuxProcesses()
 	if !ok {
-		return nil, 0, false
+		return s.unreadableCensus()
 	}
 	return s.sampleLinuxProcesses(procs, complete, roots, scanStart, clock, cores)
 }
@@ -117,7 +119,7 @@ func (s *ownedProcSampler) sampleLinuxOwned(clock func() time.Time, roots []Owne
 func (s *ownedProcSampler) sampleLinuxProcesses(procs map[int]linuxProc, complete bool, roots []OwnedRoot, scanStart time.Time, clock func() time.Time, cores float64) (map[int]float64, float64, bool) {
 	verified, completeAfter, ok := linuxProcesses()
 	if !ok {
-		return nil, 0, false
+		return s.unreadableCensus()
 	}
 	now := clock()
 	processes := linuxOwnedProcesses(procs, now, linuxUptime())

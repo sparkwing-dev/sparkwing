@@ -357,6 +357,12 @@ func (s *ownedProcSampler) forgetSamples(now time.Time) {
 	s.last, s.lastFamily, s.lastAt, s.seenSince = nil, nil, now, now
 }
 
+// safety: a failed census supplies no starting point for a live delta or an exit receipt.
+func (s *ownedProcSampler) unreadableCensus() (map[int]float64, float64, bool) {
+	s.forgetSamples(time.Time{})
+	return nil, 0, false
+}
+
 // safety: one argument, because two adjacent times of the same type invite a
 // transposition that dates against the scan's end.
 type scanWindow struct {

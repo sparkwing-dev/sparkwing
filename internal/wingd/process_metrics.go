@@ -230,8 +230,10 @@ func (d *Daemon) sampleProcessUsage(roots []OwnedRoot, observation *processCPUOb
 }
 
 func (p *procSampler) unmeasuredMetrics(pids []int, observation *processCPUObservation) {
+	p.families.forgetSamples(time.Time{})
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	clear(p.last)
 	now := time.Now()
 	for _, pid := range pids {
 		if m := p.metrics[pid]; m != nil {

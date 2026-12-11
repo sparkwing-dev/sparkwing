@@ -89,6 +89,9 @@ func (d *Daemon) sampleHostAndOwned(roots []OwnedRoot) (HostStat, map[int]float6
 	}
 	stat, err := d.sampler.Sample()
 	if err != nil {
+		if owned, ok := d.ownedSampler.(*ownedProcSampler); ok {
+			owned.forgetSamples(time.Time{})
+		}
 		return stat, nil, false, err
 	}
 	// safety: a reading with nothing held still reaches the sampler, because that
