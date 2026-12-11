@@ -286,7 +286,7 @@ func (d *Daemon) requestAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 			ledgerCharge = wingwire.HostResources{}
 		}
 		request := requestFromWireWithMetadata(string(req.RunID), req.OwnerRunID, ledgerCharge, req.Semaphores, req.CostSource, req.Priority, req.Class, req.ExpectedP99MS)
-		request.BurstCores = d.cfg.admissionPolicy().interactiveBurstEligible(&req, ledgerCharge)
+		request.BurstCores = d.cfg.admissionPolicy().burstEligible(&req, ledgerCharge)
 		decision, events, err := d.ledger.Submit(request)
 		if err != nil {
 			d.removeAdmissionParticipantLocked(ticket)

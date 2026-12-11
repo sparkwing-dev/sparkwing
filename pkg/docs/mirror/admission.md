@@ -117,6 +117,19 @@ Auto backfill uses measured p99 duration. Measured short jobs may also use
 capacity a blocked head has reserved, until the head's delay budget is spent.
 Unknown-duration jobs never pass a head that way.
 
+## CPU burst lane
+
+In auto mode, one job at a time can start when CPU reservations are full. The
+job must be charged at most one core and have at least three samples with a
+measured p99 of at most 30 seconds. Any workload class can qualify. Memory
+and semaphore limits still apply.
+
+Admission reads the measured p99 in milliseconds from the request's
+`ExpectedP99MS` field. Per-job profiles measure wall-clock time between the
+first and last job metric readings. Setup or checkout contributes only when it
+falls inside that sampling window. Run-level profiles use elapsed time from run
+start to finish. Requests with missing duration history cannot use the lane.
+
 ## Queue order
 
 Within one priority and class, waiters start in arrival order: an older waiter
@@ -191,16 +204,16 @@ custom:
     batch: 30s
   interactive_burst:
     cores: 1
-    max_p99: 2s
+    max_p99: 30s
     min_samples: 3
 ```
 
 `aging_every` is the number of newer admissions that add one point to an older
 waiter's class score. Zero disables class-weighted ordering. Omitted values keep
-the `auto` defaults. The interactive burst is a single CPU-only lane: eligible
-work must have at least `min_samples`, fit within both `cores` and `max_p99`, and
-be interactive or explicitly critical. It may exceed CPU reservations by at
-most `cores`; memory and semaphores remain hard limits, and a second burst waits.
+the `auto` defaults. The `interactive_burst` settings apply across workload
+classes. Eligible work must have at least `min_samples` and fit within both
+`cores` and `max_p99`. One job at a time may exceed CPU reservations by at most
+`cores`, and memory and semaphore limits still apply.
 
 ## Stress-testing admission
 

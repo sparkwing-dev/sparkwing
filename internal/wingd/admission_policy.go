@@ -25,12 +25,8 @@ func (c Config) admissionPolicy() AdmissionPolicy {
 	return *c.AdmissionPolicy
 }
 
-func (p AdmissionPolicy) interactiveBurstEligible(req *wingwire.AdmissionRequest, resources wingwire.HostResources) bool {
+func (p AdmissionPolicy) burstEligible(req *wingwire.AdmissionRequest, resources wingwire.HostResources) bool {
 	if p.Mode == admission.ModeOff || resources.Cores <= 0 || req.ExpectedP99MS <= 0 {
-		return false
-	}
-	class := admission.NormalizeWorkloadClass(admission.WorkloadClass(req.Class))
-	if class != admission.ClassInteractive && class != admission.ClassCritical {
 		return false
 	}
 	burst := p.Scheduling.Burst
