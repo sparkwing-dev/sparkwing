@@ -201,3 +201,61 @@ func TestReapedCPUDetachedWorkerAfterNestedRegistration(t *testing.T) {
 		})
 	}
 }
+
+func TestFirstWindowCPURequiresAnUntracedDarwinParent(t *testing.T) {
+	start := time.Now()
+	birth := start.Add(-time.Hour)
+	roots := []OwnedRoot{{PID: 10, Members: []int{30}, Births: map[int]string{10: "job", 30: "command"}, HeldSince: birth}}
+	for _, tc := range []struct {
+		name          string
+		first, second bool
+		want          int
+	}{{"ordinary", false, false, 10}, {"traced at first read", true, false, 0}, {"traced at second read", false, true, 0}, {"traced throughout", true, true, 0}} {
+		t.Run(tc.name, func(t *testing.T) {
+			mark := func(rows map[int]processCPUReading, trace bool) {
+				for _, pid := range []int{20, 30} {
+					var kp unix.KinfoProc
+					if trace {
+						kp.Proc.P_flag = 0x800
+					}
+					row := rows[pid]
+					row.parentUncertain = darwinTraced(kp)
+					rows[pid] = row
+				}
+			}
+			first := map[int]processCPUReading{
+				10: {startTicks: 10, birth: birth},
+				20: {parentPID: 10, startTicks: 20, birth: birth},
+				21: {parentPID: 20, startTicks: 21, birth: birth},
+				30: {parentPID: 10, startTicks: 30, birth: birth},
+			}
+			second := maps.Clone(first)
+			mark(first, tc.first)
+			mark(second, tc.second)
+			before := maps.Clone(first)
+			assignProcessCPUOwners(first, second, before, roots, func(processCPUReading, string) bool { return true })
+			if before[20].owner != tc.want || before[21].owner != tc.want || !before[30].anchor || before[30].owner != 10 || before[10].reapsUncertain != (tc.want == 0) {
+				t.Fatalf("owners or reaped evidence across debugger edge: %v", before)
+			}
+			after := maps.Clone(before)
+			for _, pid := range []int{20, 21, 30} {
+				p := after[pid]
+				p.cpuSeconds = .25
+				after[pid] = p
+			}
+			got, _ := processCPUInterval(before, after, start, start.Add(time.Second), 4, roots...)
+			want := .25
+			if tc.want != 0 {
+				want = .75
+			}
+			if got[10] != want {
+				t.Fatalf("CPU across debugger edge %.3f, want %.3f", got[10], want)
+			}
+		})
+	}
+	var reparented unix.KinfoProc
+	reparented.Proc.P_oppid = 99
+	if !darwinTraced(reparented) {
+		t.Fatal("saved original parent allowed debugger ancestry")
+	}
+}

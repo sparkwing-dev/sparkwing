@@ -33,5 +33,5 @@ jobs:
       - name: Verify native command accounting and capacity
         run: >-
           go test -count=3
-          -run 'Test(CPUMembership|CommandCPUStartsAtRegistration|CompletedCommand|WindowsCommandExit|RegisteredCommandRetains|ReapedCPU|LinuxCommandFamily|LinuxReapedCPU|ExclusiveFamily|StallFollowsRegisteredJobCPU|StallEvidenceRequires|StallRecommendationExpires|RepeatedHostEndpointPreserves|QueueState_IdleDescendantTreeStillStalls|MachineCapacityFollowsLiveAffinity|CommandResultPrecedesSlowAccounting|DeferredCommandReapsApplyBackpressure|WaitForExitCodePreservesProcess)'
+          -run 'Test(CPUMembership|FirstWindowCPURequires|UnreadableProcessCensus|CommandCPUStartsAtRegistration|CompletedCommand|WindowsCommandExit|RegisteredCommandRetains|ReapedCPU|LinuxCommandFamily|LinuxReapedCPU|ExclusiveFamily|StallFollowsRegisteredJobCPU|StallEvidenceRequires|StallRecommendationExpires|RepeatedHostEndpointPreserves|QueueState_IdleDescendantTreeStillStalls|MachineCapacityFollowsLiveAffinity|CommandResultPrecedesSlowAccounting|DeferredCommandReapsApplyBackpressure|WaitForExitCodePreservesProcess)'
           ./internal/wingd ./internal/nodehost ./internal/procgroup

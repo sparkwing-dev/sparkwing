@@ -35,6 +35,14 @@ func TestReapedCPUTransfers(t *testing.T) {
 	}
 	t.Run("disappeared child", func(t *testing.T) { check(t, before, after, nil, .5) })
 	t.Run("nested receipt", func(t *testing.T) { check(t, before, after, []commandExit{terminal}, .25) })
+	t.Run("adopting parent receipt", func(t *testing.T) {
+		adopter := terminal
+		adopter.familyUncertain = true
+		check(t, before, after, []commandExit{adopter}, 0)
+		if used, ok := adopter.intervalCPU(start, child.cpuSeconds, true); !ok || used != .25 {
+			t.Fatalf("own CPU on receipt %.3f, measured=%v", used, ok)
+		}
+	})
 	t.Run("nested receipt and earlier grandchild sample", func(t *testing.T) {
 		left := maps.Clone(before)
 		left[3] = processCPUReading{parentPID: 2, parentStartTicks: 11, startTicks: 12, birth: child.birth.Add(time.Second), cpuSeconds: .125, owner: 1, ownerSince: born}

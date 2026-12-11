@@ -2,6 +2,7 @@ package wingd
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"os"
@@ -208,5 +209,51 @@ func TestLinuxReapedCPURequiresACompleteCensus(t *testing.T) {
 		if row := rows[7]; row.reapsUncertain == tc.want || row.owner != 7 {
 			t.Fatalf("mount %q, complete %v, reaped %.0f, got %+v", tc.mounts, tc.complete, tc.rollup, row)
 		}
+	}
+}
+
+func TestFirstWindowCPURequiresAVerifiedLinuxNamespaceParent(t *testing.T) {
+	for _, tc := range []struct {
+		name, status string
+		normal       bool
+	}{
+		{"ordinary", "Name:\tworker\nNSpid:\t10\n", true},
+		{"nested ordinary", "NSpid:\t10\t42\n", true},
+		{"namespace init", "NSpid:\t10\t1\n", false},
+		{"unreadable", "", false},
+		{"wrong process", "NSpid:\t11\n", false},
+		{"malformed", "NSpid:\t10\t?\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			roots := []OwnedRoot{{PID: 10, Members: []int{30}, Births: map[int]string{10: "10", 30: "30"}}}
+			first := map[int]linuxProc{
+				10: {startTicks: 10, reapedSeconds: .5}, 20: {parentPID: 10, startTicks: 20}, 21: {parentPID: 20, startTicks: 21},
+				30: {parentPID: 10, startTicks: 30}, 40: {startTicks: 40}, 41: {parentPID: 40, startTicks: 41},
+			}
+			second := maps.Clone(first)
+			reads := make(map[int]int)
+			linuxMarkAdoptingParents(first, roots, func(pid int) bool {
+				reads[pid]++
+				return pid == 10 && !linuxNormalNamespacePID(tc.status, pid)
+			})
+			if !maps.Equal(reads, map[int]int{10: 1, 20: 1}) {
+				t.Fatalf("namespace status reads: %v", reads)
+			}
+			procs := linuxOwnedProcesses(first, time.Now(), 100)
+			family := linuxFamilyReadings(first, second, procs, roots, true)
+			direct := ownedProcessOwners(roots, procs)
+			owner := 0
+			if tc.normal {
+				owner = 10
+			}
+			for _, pid := range []int{20, 21} {
+				if family[pid].owner != owner || direct[procs[pid].identity] != owner {
+					t.Fatalf("PID %d family owner %d, direct owner %d, want %d", pid, family[pid].owner, direct[procs[pid].identity], owner)
+				}
+			}
+			if family[30].owner != 10 || !family[30].anchor || direct[procs[30].identity] != 10 || family[10].reapsUncertain == tc.normal {
+				t.Fatalf("registered member or reaped counter: %v", family)
+			}
+		})
 	}
 }

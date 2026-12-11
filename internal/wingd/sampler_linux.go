@@ -117,6 +117,7 @@ func (s *ownedProcSampler) sampleLinuxOwned(clock func() time.Time, roots []Owne
 }
 
 func (s *ownedProcSampler) sampleLinuxProcesses(procs map[int]linuxProc, complete bool, roots []OwnedRoot, scanStart time.Time, clock func() time.Time, cores float64) (map[int]float64, float64, bool) {
+	linuxMarkAdoptingParents(procs, roots, linuxMayAdopt)
 	verified, completeAfter, ok := linuxProcesses()
 	if !ok {
 		return s.unreadableCensus()
@@ -146,9 +147,10 @@ func linuxFamilyReadings(procs, verified map[int]linuxProc, processes map[int]ow
 	before := make(map[int]processCPUReading, len(procs))
 	for pid, proc := range procs {
 		before[pid] = processCPUReading{
-			startTicks: proc.startTicks, parentPID: proc.parentPID, birth: processes[pid].startedAt,
+			startTicks: proc.startTicks, parentPID: proc.parentPID, birth: processes[pid].startedAt, earliestBirth: processes[pid].startedAt,
 			cpuSeconds: proc.selfCPUSeconds, reapedSeconds: proc.reapedSeconds,
-			reapsUncertain: !complete || proc.reapedSeconds != verified[pid].reapedSeconds,
+			parentUncertain: procs[proc.parentPID].mayAdopt,
+			reapsUncertain:  proc.mayAdopt || !complete || proc.reapedSeconds != verified[pid].reapedSeconds,
 		}
 	}
 	after := make(map[int]processCPUReading, len(verified))
@@ -160,14 +162,69 @@ func linuxFamilyReadings(procs, verified map[int]linuxProc, processes map[int]ow
 		return token == strconv.FormatUint(row.startTicks, 10)
 	})
 	for pid := range processes {
-		if _, ok := rows[pid]; !ok {
+		if row, ok := rows[pid]; !ok {
 			delete(processes, pid)
+		} else if row.parentUncertain {
+			proc := processes[pid]
+			proc.parentPID = 0
+			processes[pid] = proc
 		}
 	}
 	return rows
 }
 
+// safety: namespace init can inherit an orphan from outside its own descendants.
+// Check candidate parents between the two identity censuses, including parents
+// whose only observable children are already in their reaped counters.
+func linuxMarkAdoptingParents(procs map[int]linuxProc, roots []OwnedRoot, mayAdopt func(int) bool) {
+	var anchors []int
+	for _, root := range roots {
+		if !root.retired && root.PID > 0 {
+			anchors = append(anchors, root.PID)
+			anchors = append(anchors, root.Members...)
+		}
+	}
+	if len(anchors) == 0 {
+		return
+	}
+	children := make(map[int][]int)
+	for pid, row := range procs {
+		children[row.parentPID] = append(children[row.parentPID], pid)
+	}
+	for _, pid := range collectSubtree(anchors[0], children, anchors[1:]...) {
+		row, ok := procs[pid]
+		if ok && (len(children[pid]) != 0 || row.reapedSeconds > 0) && mayAdopt(pid) {
+			row.mayAdopt = true
+			procs[pid] = row
+		}
+	}
+}
+
+func linuxMayAdopt(pid int) bool {
+	return pid <= 1 || !linuxNormalNamespacePID(readWholeFile(fmt.Sprintf("/proc/%d/status", pid)), pid)
+}
+
+func linuxNormalNamespacePID(status string, pid int) bool {
+	for line := range strings.SplitSeq(status, "\n") {
+		if value, ok := strings.CutPrefix(line, "NSpid:"); ok {
+			ids := strings.Fields(value)
+			if len(ids) == 0 || ids[0] != strconv.Itoa(pid) {
+				return false
+			}
+			for _, id := range ids {
+				n, err := strconv.Atoi(id)
+				if err != nil || n <= 1 {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	return false
+}
+
 type linuxProc struct {
+	mayAdopt       bool
 	exited         bool
 	memoryBytes    uint64
 	memoryMeasured bool
@@ -378,11 +435,14 @@ func readCommandCPU(pid int, token string, terminal bool) (commandExit, error) {
 	if !terminal {
 		return commandExit{Seconds: proc.selfCPUSeconds, reapedSeconds: proc.reapedSeconds, familyUncertain: familyUncertain}, nil
 	}
+	mayAdopt := proc.reapedSeconds > 0 && linuxMayAdopt(pid)
+	parents := linuxParentChain(pid, proc)
 	now := time.Now()
 	return commandExit{
-		PID: pid, Birth: linuxProcessStart(now, linuxUptime(), proc.startTicks), Finished: now,
+		familyUncertain: mayAdopt || proc.reapedSeconds > 0 && len(parents) == 0,
+		PID:             pid, Birth: linuxProcessStart(now, linuxUptime(), proc.startTicks), Finished: now,
 		Seconds: proc.selfCPUSeconds, StartTicks: proc.startTicks,
-		reapedSeconds: proc.reapedSeconds, parentChain: linuxParentChain(pid, proc),
+		reapedSeconds: proc.reapedSeconds, parentChain: parents,
 	}, nil
 }
 

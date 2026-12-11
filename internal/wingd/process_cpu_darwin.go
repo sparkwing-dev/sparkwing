@@ -62,6 +62,12 @@ func (clock darwinCPUClock) processUsage(pid int) (rusageInfoV1, bool) {
 	return info, result == 0
 }
 
+// safety: ptrace temporarily makes the debugger the tracee’s reported parent.
+func darwinTraced(proc unix.KinfoProc) bool {
+	const pTraced = 0x00000800 // P_TRACED in sys/proc.h
+	return proc.Proc.P_flag&pTraced != 0 || proc.Proc.P_oppid != 0
+}
+
 func readCommandCPU(pid int, token string, terminal bool) (commandExit, error) {
 	proc, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 	if err != nil {
@@ -102,7 +108,7 @@ func readCommandCPU(pid int, token string, terminal bool) (commandExit, error) {
 	if !terminal {
 		return commandExit{Seconds: clock.seconds(info.User, info.System), reapedSeconds: clock.seconds(info.ChildUser, info.ChildSystem), familyUncertain: familyUncertain}, nil
 	}
-	if current.Eproc.Ppid != proc.Eproc.Ppid {
+	if current.Eproc.Ppid != proc.Eproc.Ppid || darwinTraced(*proc) || darwinTraced(*current) {
 		parents = nil
 	}
 	now := time.Now()
@@ -131,6 +137,9 @@ func darwinParentChain(pid int, childBirth time.Time) []processIdentity {
 			break
 		}
 		parents = append(parents, processIdentity{pid, uint64(birth.UnixMicro())})
+		if darwinTraced(*proc) {
+			break
+		}
 		childBirth = birth
 		pid = int(proc.Eproc.Ppid)
 	}

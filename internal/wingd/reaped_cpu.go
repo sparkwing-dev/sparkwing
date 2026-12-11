@@ -197,7 +197,7 @@ func reapedCPUInterval(before, after map[int]processCPUReading, exits []commandE
 		credit(id, row.birth, row.owner, row.ownerSince, row.reapedSeconds, false, time.Time{}, false, nil)
 	}
 	for id, exit := range c.final {
-		if live := after[id.pid]; live.startTicks == id.startTicks && live.reapsUncertain {
+		if live := after[id.pid]; exit.familyUncertain || live.startTicks == id.startTicks && live.reapsUncertain {
 			continue
 		}
 		credit(id, exit.Birth, exit.Owner, exit.HeldSince, exit.reapedSeconds, exit.exclusiveFamily, exit.familyObservedSince, true, exit.registered)
@@ -242,6 +242,15 @@ func assignProcessCPUOwners(before, after, rows map[int]processCPUReading, roots
 			markParents(before, row.parentPID, missing)
 		}
 		parents[pid] = row.parentPID
+		if row.parentUncertain || last.parentUncertain {
+			// safety: debugger and namespace-init adoption can cross a job boundary.
+			parents[pid] = 0
+			markParents(before, row.parentPID, missing)
+			if reading, ok := rows[pid]; ok {
+				reading.parentUncertain = true
+				rows[pid] = reading
+			}
+		}
 	}
 	verified := verifiedRoots(roots, func(pid int, token string) bool {
 		_, present := parents[pid]
@@ -253,11 +262,13 @@ func assignProcessCPUOwners(before, after, rows map[int]processCPUReading, roots
 	for _, root := range verified {
 		if row, ok := rows[root.PID]; ok && root.Births[root.PID] != "" {
 			row.anchor = true
+			row.enrolledAt = root.enrollment(root.PID)
 			rows[root.PID] = row
 		}
 		for _, pid := range root.Members {
 			if row, ok := rows[pid]; ok && root.Births[pid] != "" {
 				row.anchor = true
+				row.enrolledAt = root.enrollment(pid)
 				rows[pid] = row
 			}
 		}

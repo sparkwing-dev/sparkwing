@@ -98,7 +98,7 @@ func (root OwnedRoot) coversCPU(pid int, birth, start time.Time) bool {
 		switch {
 		case s.previous == s.membership, !birth.Before(s.membership.since), root.custody.covers(birth):
 			return true
-		case root.leaseRoot && pid == root.PID && !root.HeldSince.After(start):
+		case !root.leaseRootSince.IsZero() && pid == root.PID && !root.leaseRootSince.After(start):
 			return true
 		case root.registered[pid].uncontested(start):
 			return true
@@ -140,7 +140,7 @@ func (s *ownershipSample) continuous() bool {
 }
 
 func (s *ownershipSample) retainedCores() float64 {
-	if s.continuous() {
+	if !s.membership.coverage.closed.Load() {
 		return s.receiptCores + s.continuedCores
 	}
 	return s.receiptCores
@@ -149,9 +149,10 @@ func (s *ownershipSample) retainedCores() float64 {
 // safety: a new claim can move a process between jobs while its original ancestor still
 // covers it for the machine. Every link back to that ancestor must survive both censuses.
 func (s *ownershipSample) measureContinuing(before, after map[int]processCPUReading, exits []commandExit, start, end time.Time, cores float64) {
-	if !s.continuous() || len(before) == 0 || !end.After(start) || cores <= 0 {
+	if s == nil || s.membership.coverage.closed.Load() || start.IsZero() || !end.After(start) || cores <= 0 {
 		return
 	}
+	continuous := s.continuous()
 	continuing := make(map[int]bool)
 	var covered func(int) bool
 	covered = func(pid int) bool {
@@ -160,26 +161,76 @@ func (s *ownershipSample) measureContinuing(before, after map[int]processCPURead
 		}
 		continuing[pid] = false
 		old, now := before[pid], after[pid]
-		if old.owner <= 0 || now.owner <= 0 || old.startTicks == 0 || old.startTicks != now.startTicks {
+		if !continuous || old.owner <= 0 || now.owner <= 0 || old.startTicks == 0 || old.startTicks != now.startTicks {
 			return false
 		}
 		if old.anchor {
 			continuing[pid] = now.anchor
-		} else if old.parentPID > 0 && old.parentPID == now.parentPID && old.parentStartTicks != 0 && old.parentStartTicks == now.parentStartTicks && old.parentStartTicks == before[old.parentPID].startTicks {
+		} else if !old.parentUncertain && !now.parentUncertain && old.parentPID > 0 && old.parentPID == now.parentPID && old.parentStartTicks != 0 && old.parentStartTicks == now.parentStartTicks && old.parentStartTicks == before[old.parentPID].startTicks {
 			continuing[pid] = covered(old.parentPID)
 		}
 		return continuing[pid]
 	}
+	// safety: first sight can prove lifetime CPU only when the process was born in
+	// this window beneath an anchor that was already enrolled.
+	enrolled := make(map[int]time.Time)
+	var enrolledSince func(int) time.Time
+	enrolledSince = func(pid int) time.Time {
+		if since, known := enrolled[pid]; known {
+			return since
+		}
+		enrolled[pid] = time.Time{}
+		row := after[pid]
+		if pid <= 1 || row.owner <= 0 || row.startTicks == 0 {
+			return time.Time{}
+		}
+		if row.anchor && !row.enrolledAt.IsZero() {
+			since := row.enrolledAt
+			if since.Before(s.membership.coverage.since) {
+				since = s.membership.coverage.since
+			}
+			enrolled[pid] = since
+		} else if covered(pid) {
+			enrolled[pid] = start
+		} else if before[pid].startTicks != row.startTicks && row.bornAfter(start, after[row.parentPID]) {
+			since := enrolledSince(row.parentPID)
+			if !since.IsZero() && row.earliestBirth.After(since) {
+				enrolled[pid] = row.earliestBirth
+			}
+		}
+		return enrolled[pid]
+	}
+	terminal := make(map[int]bool, len(exits))
 	for _, exit := range exits {
 		if exit.Finished.After(start) && !exit.Finished.After(end) && after[exit.PID].startTicks == exit.StartTicks {
 			continuing[exit.PID] = false
+			terminal[exit.PID] = true
+			enrolled[exit.PID] = time.Time{}
 		}
 	}
 	seconds := end.Sub(start).Seconds()
 	for pid, now := range after {
 		old := before[pid]
-		used := (now.cpuSeconds - old.cpuSeconds) / seconds
-		if !(used > 0 && used <= cores) || !covered(pid) {
+		if terminal[pid] || now.owner <= 0 || now.startTicks == 0 {
+			continue
+		}
+		used := now.cpuSeconds
+		if now.startTicks == old.startTicks {
+			used -= old.cpuSeconds
+			if used <= 0 || !covered(pid) {
+				continue
+			}
+		} else {
+			if used <= 0 || !now.bornAfter(start, after[now.parentPID]) || now.earliestBirth.After(end) || used > end.Sub(now.earliestBirth).Seconds()*cores {
+				continue
+			}
+			since := enrolledSince(now.parentPID)
+			if since.IsZero() || !now.earliestBirth.After(since) {
+				continue
+			}
+		}
+		used /= seconds
+		if !(used > 0 && used <= cores) {
 			continue
 		}
 		if s.continued == nil {
@@ -191,6 +242,10 @@ func (s *ownershipSample) measureContinuing(before, after map[int]processCPURead
 	}
 }
 
+func (r processCPUReading) bornAfter(start time.Time, parent processCPUReading) bool {
+	return !r.parentUncertain && r.parentStartTicks != 0 && r.parentStartTicks == parent.startTicks && r.earliestBirth.After(start)
+}
+
 func (s *ownershipSample) assignLive(pid, owner int, cores float64) {
 	if s != nil && s.continued[pid] > 0 {
 		s.assigned[owner] += min(s.continued[pid], cores)
@@ -198,7 +253,7 @@ func (s *ownershipSample) assignLive(pid, owner int, cores float64) {
 }
 
 func (s *ownershipSample) unassignedCores(byRoot map[int]float64) float64 {
-	if !s.continuous() || s.previous == s.membership && !s.stale() {
+	if s == nil || s.membership.coverage.closed.Load() || s.previous == s.membership && !s.stale() {
 		return 0
 	}
 	unassigned := s.continuedCores
@@ -206,6 +261,16 @@ func (s *ownershipSample) unassignedCores(byRoot map[int]float64) float64 {
 		unassigned -= min(byRoot[owner], cores)
 	}
 	return max(0, unassigned)
+}
+
+func (root OwnedRoot) enrollment(pid int) time.Time {
+	if pid == root.PID && !root.leaseRootSince.IsZero() {
+		return root.leaseRootSince
+	}
+	if cmd := root.registered[pid]; cmd != nil {
+		return cmd.At
+	}
+	return time.Time{}
 }
 
 func liveCPUReadings(processes map[int]ownedProcess, owners map[processIdentity]int, roots []OwnedRoot) map[int]processCPUReading {
@@ -218,6 +283,7 @@ func liveCPUReadings(processes map[int]ownedProcess, owners map[processIdentity]
 		for pid, token := range root.Births {
 			if row, ok := rows[pid]; ok && token != "" && processes[pid].birthToken() == token {
 				row.anchor = true
+				row.enrolledAt = root.enrollment(pid)
 				rows[pid] = row
 			}
 		}

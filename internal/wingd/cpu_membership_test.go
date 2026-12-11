@@ -134,6 +134,7 @@ func TestCPUMembershipRequiresAnUnbrokenPathToTheOriginalAnchor(t *testing.T) {
 		{"nested claim", func(m map[int]processCPUReading) { m[2] = row(20, 1, 10, 2, true); m[3] = row(30, 2, 20, 2, false) }, false, .75},
 		{"reparented ancestor", func(m map[int]processCPUReading) { m[2] = row(20, 4, 40, 4, false); m[3] = row(30, 2, 20, 4, false) }, false, 0},
 		{"recycled ancestor", func(m map[int]processCPUReading) { m[2] = row(21, 1, 10, 1, false); m[3] = row(30, 2, 21, 1, false) }, false, 0},
+		{"ambiguous parent edge", func(m map[int]processCPUReading) { p := m[2]; p.parentUncertain = true; m[2] = p }, false, 0},
 		{"recycled worker", func(m map[int]processCPUReading) { m[3] = row(31, 2, 20, 1, false) }, false, 0},
 		{"missing parent", func(m map[int]processCPUReading) { delete(m, 2) }, false, 0},
 		{"missing old anchor", func(m map[int]processCPUReading) { m[1] = row(10, 4, 40, 4, false) }, false, 0},
@@ -167,6 +168,68 @@ func TestCPUMembershipRequiresAnUnbrokenPathToTheOriginalAnchor(t *testing.T) {
 			d.changeMembershipLocked(coverageRevoked)
 			if got := sample.retainedCores(); got != .125 {
 				t.Fatalf("revoked ownership retained %.3f", got)
+			}
+		})
+	}
+}
+
+func TestFirstWindowCPURequiresDatedAncestry(t *testing.T) {
+	start := time.Now()
+	end := start.Add(time.Second)
+	enrolled := start.Add(100 * time.Millisecond)
+	born := start.Add(300 * time.Millisecond)
+	for _, tc := range []struct {
+		name     string
+		edit     func(map[int]processCPUReading)
+		terminal bool
+		want     float64
+	}{
+		{"after enrollment", func(map[int]processCPUReading) {}, false, .25},
+		{"before enrollment", func(r map[int]processCPUReading) {
+			p := r[3]
+			p.earliestBirth = enrolled.Add(-time.Nanosecond)
+			r[3] = p
+		}, false, 0},
+		{"same clock tick", func(r map[int]processCPUReading) { p := r[3]; p.earliestBirth = enrolled; r[3] = p }, false, 0},
+		{"before window", func(r map[int]processCPUReading) { p := r[3]; p.earliestBirth = start.Add(-time.Second); r[3] = p }, false, 0},
+		{"missing kernel birth", func(r map[int]processCPUReading) { p := r[3]; p.earliestBirth = time.Time{}; r[3] = p }, false, 0},
+		{"ambiguous parent edge", func(r map[int]processCPUReading) { p := r[3]; p.parentUncertain = true; r[3] = p }, false, 0},
+		{"missing enrollment", func(r map[int]processCPUReading) { p := r[2]; p.enrolledAt = time.Time{}; r[2] = p }, false, 0},
+		{"parent identity changed", func(r map[int]processCPUReading) { p := r[2]; p.startTicks++; r[2] = p }, false, 0},
+		{"impossible since birth", func(r map[int]processCPUReading) { p := r[3]; p.cpuSeconds = 1.5; r[3] = p }, false, 0},
+		{"verified exit", func(map[int]processCPUReading) {}, true, 0},
+		{"nested new ancestor", func(r map[int]processCPUReading) {
+			r[4] = processCPUReading{owner: 2, parentPID: 2, startTicks: 40, parentStartTicks: 20, earliestBirth: enrolled.Add(time.Millisecond)}
+			p := r[3]
+			p.parentPID, p.parentStartTicks = 4, 40
+			r[3] = p
+		}, false, .25},
+		{"adopted by init", func(r map[int]processCPUReading) { r[1] = r[2]; delete(r, 2); p := r[3]; p.parentPID = 1; r[3] = p }, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			coverage := &familyCustody{since: start}
+			sample := &ownershipSample{membership: &cpuMembership{coverage: coverage}}
+			rows := map[int]processCPUReading{
+				2: {anchor: true, startTicks: 20, owner: 2, enrolledAt: enrolled},
+				3: {parentPID: 2, parentStartTicks: 20, startTicks: 30, owner: 2, earliestBirth: born, cpuSeconds: .25},
+			}
+			tc.edit(rows)
+			var exits []commandExit
+			if tc.terminal {
+				exits = []commandExit{{PID: 3, StartTicks: 30, Finished: end}}
+			}
+			sample.measureContinuing(nil, rows, exits, start, end, 2)
+			if got := sample.retainedCores(); got != tc.want {
+				t.Fatalf("retained %.3f, want %.3f", got, tc.want)
+			}
+			sample.assignLive(3, 2, .125)
+			if got := sample.unassignedCores(map[int]float64{2: .125}); got != max(0, tc.want-.125) {
+				t.Fatalf("additional machine-only CPU %.3f", got)
+			}
+			sample.receipt(.1)
+			coverage.closed.Store(true)
+			if got := sample.retainedCores(); got != .1 {
+				t.Fatalf("publication after loss retained %.3f", got)
 			}
 		})
 	}

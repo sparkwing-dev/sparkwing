@@ -200,7 +200,7 @@ func processCPUInterval(before, after map[int]processCPUReading, start, end time
 		switch {
 		case seen && prior.birth == current.birth:
 			sameParent := prior.parentPID == current.parentPID && prior.parentStartTicks == current.parentStartTicks
-			if !sameParent || (prior.owner != current.owner || prior.ownerSince != current.ownerSince) && !registered.inside(start) {
+			if !sameParent && !(prior.anchor && current.anchor) || (prior.owner != current.owner || prior.ownerSince != current.ownerSince) && !registered.inside(start) {
 				continue
 			}
 			used -= prior.cpuSeconds
@@ -234,9 +234,14 @@ func darwinProcessCPUSnapshot(roots []OwnedRoot) (map[int]processCPUReading, boo
 	if err != nil {
 		return nil, false
 	}
+	sampledAt := time.Now()
+	absoluteNow := clock.now()
 	rows := make(map[int]processCPUReading, len(before))
 	for pid, row := range before {
 		if info, ok := clock.processUsage(pid); ok {
+			if info.Start != 0 && info.Start <= absoluteNow {
+				row.earliestBirth = datedOrUndatable(sampledAt, time.Duration(float64(absoluteNow-info.Start)*clock.nanosPerTick)+time.Nanosecond)
+			}
 			row.cpuSeconds = clock.seconds(info.User, info.System)
 			row.reapedSeconds = clock.seconds(info.ChildUser, info.ChildSystem)
 			rows[pid] = row
@@ -261,7 +266,7 @@ func darwinProcessBirths() (map[int]processCPUReading, bool) {
 	for _, proc := range procs {
 		start := proc.Proc.P_starttime
 		if start.Sec > 0 {
-			births[int(proc.Proc.P_pid)] = processCPUReading{birth: time.Unix(start.Sec, int64(start.Usec)*1000), startTicks: uint64(start.Sec)*1_000_000 + uint64(start.Usec), parentPID: int(proc.Eproc.Ppid)}
+			births[int(proc.Proc.P_pid)] = processCPUReading{birth: time.Unix(start.Sec, int64(start.Usec)*1000), startTicks: uint64(start.Sec)*1_000_000 + uint64(start.Usec), parentPID: int(proc.Eproc.Ppid), parentUncertain: proc.Eproc.Ppid == 1 || darwinTraced(proc)}
 		}
 	}
 	return births, true

@@ -429,7 +429,9 @@ func (d *Daemon) holderSample() []OwnedRoot {
 			continue
 		}
 		root := add(c.pid, c.startAt)
-		root.leaseRoot = true
+		if root.leaseRootSince.IsZero() || c.startAt.Before(root.leaseRootSince) {
+			root.leaseRootSince = c.startAt
+		}
 		if c == d.familyHolder {
 			root.custody = d.familyCustody
 		}

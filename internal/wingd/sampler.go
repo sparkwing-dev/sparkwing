@@ -93,7 +93,7 @@ type OwnedRoot struct {
 	custody              *familyCustody
 	familyObservedSince  time.Time
 	ownership            *ownershipSample
-	leaseRoot            bool
+	leaseRootSince       time.Time
 }
 
 // OwnedCPUSampler reports the CPU each held run's process tree ran, keyed by
@@ -199,7 +199,11 @@ func (e commandExit) intervalCPU(start time.Time, prior float64, sampled bool) (
 }
 
 type processCPUReading struct {
-	anchor           bool
+	anchor     bool
+	enrolledAt time.Time
+	// safety: a boot-clock lower bound orders first-sight CPU against enrollment despite a wall-clock change.
+	earliestBirth    time.Time
+	parentUncertain  bool
 	reapedSeconds    float64
 	reapsUncertain   bool
 	parentStartTicks uint64
