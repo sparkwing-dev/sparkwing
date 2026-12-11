@@ -38,14 +38,10 @@ type LocalAdmission struct {
 var errComputeBusy = errors.New("machine compute is busy")
 
 func (a *LocalAdmission) node(ctx context.Context, accepted AcceptedRun, row runstate.NodeRow, body func(context.Context) error) error {
-	return a.machine(ctx, accepted, row, false, body)
+	return a.machine(ctx, accepted, row, runstate.AcquireSlotResponse{}, false, body)
 }
 
-func (a *LocalAdmission) tryNode(ctx context.Context, accepted AcceptedRun, row runstate.NodeRow, body func(context.Context) error) error {
-	return a.machine(ctx, accepted, row, true, body)
-}
-
-func (a *LocalAdmission) machine(ctx context.Context, accepted AcceptedRun, row runstate.NodeRow, nonblocking bool, body func(context.Context) error) error {
+func (a *LocalAdmission) machine(ctx context.Context, accepted AcceptedRun, row runstate.NodeRow, permit runstate.AcquireSlotResponse, nonblocking bool, body func(context.Context) error) error {
 	spec, err := admissionSpec(accepted)
 	if err != nil {
 		return err
@@ -58,7 +54,8 @@ func (a *LocalAdmission) machine(ctx context.Context, accepted AcceptedRun, row 
 		RunID:        wingwire.NodeHostParticipant(a.holderRunID(accepted.RunID), string(row.Ref.NodeID)),
 		DisplayRunID: accepted.RunID + "/" + string(row.Ref.NodeID), Pipeline: spec.Request.Request.Pipeline,
 		Priority: options.Priority.Value, Class: options.AdmissionClass.Value, NonBlocking: nonblocking,
-		Resources: wingwire.HostResources{Cores: row.Execution.Cores},
+		Resources:     wingwire.HostResources{Cores: row.Execution.Cores},
+		ExpectedP99MS: permit.ExpectedP99MS, SampleCount: permit.SampleCount,
 		// safety: job processes descend from this host process, so the daemon counts their CPU as this
 		// lease's load up to its charge; without a pid every job's CPU reads as external load.
 		PID: os.Getpid(),

@@ -7066,6 +7066,10 @@ components:
                 type: string
               type: array
             - type: "null"
+        expected_p99_ms:
+          type: integer
+        sample_count:
+          type: integer
       required:
         - FailureReason
         - Kind

@@ -46,7 +46,7 @@ type admissionFailure struct {
 func (e *admissionFailure) Error() string { return e.Err.Error() }
 func (e *admissionFailure) Unwrap() error { return e.Err }
 
-func awaitStart(ctx context.Context, state CapacityStore, binding runstate.CapacityBinding, actor runstate.Actor, queued func(runstate.AcquireSlotResponse) error) (bool, error) {
+func awaitStart(ctx context.Context, state CapacityStore, binding runstate.CapacityBinding, actor runstate.Actor, queued func(runstate.AcquireSlotResponse) error) (runstate.AcquireSlotResponse, error) {
 	tick := time.NewTimer(waiterPoll)
 	defer tick.Stop()
 	delay := waiterPoll
@@ -55,46 +55,46 @@ func awaitStart(ctx context.Context, state CapacityStore, binding runstate.Capac
 	defer func() { stop() }()
 	for {
 		if err := context.Cause(ctx); err != nil {
-			return false, err
+			return runstate.AcquireSlotResponse{}, err
 		}
 		response, err := state.MayStart(ctx, binding, actor)
 		if err != nil {
-			return false, err
+			return runstate.AcquireSlotResponse{}, err
 		}
 		switch response.Kind {
 		case runstate.AcquireGranted, runstate.AcquireCancellingOthers:
 			if resume != nil {
 				resume(ctx)
 			}
-			return true, context.Cause(ctx)
+			return response, context.Cause(ctx)
 		case runstate.AcquireSkipped:
-			return false, &admissionFailure{Outcome: runstate.NodeSkipped, Err: errors.New("concurrency capacity is full"), committed: true}
+			return runstate.AcquireSlotResponse{}, &admissionFailure{Outcome: runstate.NodeSkipped, Err: errors.New("concurrency capacity is full"), committed: true}
 		case runstate.AcquireFailed:
 			failure := errors.New("concurrency capacity is full")
 			if response.FailureReason == store.FailureQueueTimeout {
 				failure = errQueueTimeout
 			}
-			return false, &admissionFailure{Outcome: runstate.NodeFailed, Reason: response.FailureReason, Err: failure, committed: true}
+			return runstate.AcquireSlotResponse{}, &admissionFailure{Outcome: runstate.NodeFailed, Reason: response.FailureReason, Err: failure, committed: true}
 		case runstate.AcquireQueued:
 			if resume == nil {
 				resume, stop = AdmissionWait(ctx)
 				if resume == nil {
-					return false, state.RelinquishStart(ctx, binding, actor)
+					return runstate.AcquireSlotResponse{}, state.RelinquishStart(ctx, binding, actor)
 				}
 			}
 			if queued != nil {
 				if err := queued(response); err != nil {
-					return false, err
+					return runstate.AcquireSlotResponse{}, err
 				}
 				queued = nil
 			}
 		default:
-			return false, errors.New("start decision is unknown")
+			return runstate.AcquireSlotResponse{}, errors.New("start decision is unknown")
 		}
 		tick.Reset(delay)
 		select {
 		case <-ctx.Done():
-			return false, context.Cause(ctx)
+			return runstate.AcquireSlotResponse{}, context.Cause(ctx)
 		case <-tick.C:
 		}
 		delay = min(2*delay, time.Second)

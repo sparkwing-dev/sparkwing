@@ -26,8 +26,9 @@ type LocalDoctorFinding struct {
 }
 
 type (
-	localPeerKey       struct{}
-	localSocketPeerKey struct{}
+	localPeerKey         struct{}
+	localSocketPeerKey   struct{}
+	localBurstHistoryKey struct{}
 )
 
 // LocalPeer reads the identity verified by the local transport or dashboard login.
@@ -51,6 +52,17 @@ func LocalSocketPeer(ctx context.Context) (LocalPeerIdentity, bool) {
 	socket, _ := ctx.Value(localSocketPeerKey{}).(bool)
 	peer, ok := LocalPeer(ctx)
 	return peer, socket && ok
+}
+
+// WithLocalBurstHistory enables attempt history on the daemon's private API.
+func WithLocalBurstHistory(ctx context.Context) context.Context {
+	return context.WithValue(ctx, localBurstHistoryKey{}, true)
+}
+
+// LocalBurstHistory reports whether the daemon has enabled its CPU burst lane.
+func LocalBurstHistory(ctx context.Context) bool {
+	enabled, _ := ctx.Value(localBurstHistoryKey{}).(bool)
+	return enabled
 }
 
 // Clone keeps a request from mutating another request's verified UID.

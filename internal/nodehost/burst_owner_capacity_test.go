@@ -106,13 +106,17 @@ type burstOwner struct {
 }
 
 func fullMachine(t *testing.T, budget string) (string, *wingdclient.Lease) {
+	return fullMachineWithPolicy(t, budget, nil)
+}
+
+func fullMachineWithPolicy(t *testing.T, budget string, policy *wingd.AdmissionPolicy) (string, *wingdclient.Lease) {
 	t.Helper()
 	home := t.TempDir()
 	parsed, err := userconfig.ParseBudget(budget)
 	if err != nil {
 		t.Fatal(err)
 	}
-	daemon, err := wingd.New(wingd.Config{Home: home, Version: "v1.0.0", Budget: parsed})
+	daemon, err := wingd.New(wingd.Config{Home: home, Version: "v1.0.0", Budget: parsed, AdmissionPolicy: policy})
 	if err != nil {
 		t.Fatal(err)
 	}

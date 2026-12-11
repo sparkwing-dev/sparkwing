@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/admission"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/paths"
 )
@@ -116,6 +117,9 @@ func idleRunnerRequest(path string) bool {
 }
 
 func (d *Daemon) serveIdleAPI(ctx context.Context, listener net.Listener, local localhostwire.LocalHTTP) error {
+	policy := d.cfg.admissionPolicy()
+	burst := policy.Scheduling.Burst
+	history := (policy.Mode == admission.ModeAuto || policy.Mode == admission.ModeCustom) && burst.MaxCores > 0 && burst.MaxP99 > 0
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		connection, _ := r.Context().Value(idleConnectionKey{}).(net.Conn)
 		background := idleRunnerRequest(r.URL.Path)
@@ -136,6 +140,9 @@ func (d *Daemon) serveIdleAPI(ctx context.Context, listener net.Listener, local 
 	})
 	return serveLocalHTTP(ctx, localAPIListener{listener}, handler, func(ctx context.Context, connection net.Conn) context.Context {
 		ctx = localhostwire.WithLocalSocketPeer(ctx, connection.(authenticatedAPIConn).PeerIdentity())
+		if history {
+			ctx = localhostwire.WithLocalBurstHistory(ctx)
+		}
 		return context.WithValue(context.WithValue(ctx, socketPeerContextKey{}, true), idleConnectionKey{}, connection)
 	}, nil, 0, func(connection net.Conn, state http.ConnState) {
 		d.idleMu.Lock()

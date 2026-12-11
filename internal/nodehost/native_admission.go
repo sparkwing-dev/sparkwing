@@ -42,12 +42,12 @@ func (g StartGate) claimWidth(ctx context.Context, workers int) int {
 	return width
 }
 
-func (g StartGate) claimPermit(ctx context.Context, input NodeInput, leave func()) (bool, error) {
+func (g StartGate) claimPermit(ctx context.Context, input NodeInput, leave func()) (runstate.AcquireSlotResponse, error) {
 	if g.state == nil {
-		return false, errors.New("execution requires the store start boundary")
+		return runstate.AcquireSlotResponse{}, errors.New("execution requires the store start boundary")
 	}
 	if g.required && g.compute == nil {
-		return false, errors.New("local execution requires machine admission")
+		return runstate.AcquireSlotResponse{}, errors.New("local execution requires machine admission")
 	}
 	binding := runstate.CapacityBinding{RunID: input.Accepted.RunID, NodeID: input.NodeID, Generation: int64(input.Generation)}
 	return awaitStart(ctx, g.state, binding, executorActor(input), func(response runstate.AcquireSlotResponse) error {
@@ -79,8 +79,8 @@ type acquireNode func(context.Context, func(context.Context) error) error
 
 // safety: leave releases claim inventory when the job waits for a concurrency group or reaches machine capacity.
 func (g StartGate) admitClaim(ctx context.Context, input NodeInput, leave func(), body func(context.Context) error, probe func(context.Context, acquireNode) error) error {
-	granted, err := g.claimPermit(ctx, input, leave)
-	if err != nil || !granted {
+	permit, err := g.claimPermit(ctx, input, leave)
+	if err != nil || permit.Kind == "" {
 		return err
 	}
 	admitted := func(ctx context.Context, run func(context.Context) error) error {
@@ -98,11 +98,11 @@ func (g StartGate) admitClaim(ctx context.Context, input NodeInput, leave func()
 		return err
 	}
 	blocking := func(ctx context.Context, run func(context.Context) error) error {
-		return g.compute.node(ctx, input.Accepted, row, func(ctx context.Context) error { return admitted(ctx, run) })
+		return g.compute.machine(ctx, input.Accepted, row, permit, false, func(ctx context.Context) error { return admitted(ctx, run) })
 	}
 	burst := spec.Request.Request.Burst != nil
 	if burst || probe != nil {
-		err := g.compute.tryNode(ctx, input.Accepted, row, func(ctx context.Context) error { return admitted(ctx, body) })
+		err := g.compute.machine(ctx, input.Accepted, row, permit, true, func(ctx context.Context) error { return admitted(ctx, body) })
 		if !errors.Is(err, errComputeBusy) {
 			return err
 		}

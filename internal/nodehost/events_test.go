@@ -23,7 +23,7 @@ func (f *storeHostFixture) report(ctx context.Context, input NodeInput, outcome 
 	if err != nil {
 		return err
 	}
-	if !granted {
+	if granted.Kind != runstate.AcquireGranted && granted.Kind != runstate.AcquireCancellingOthers {
 		return errors.New("test report did not receive admission")
 	}
 	started, err := f.State.TransitionNode(ctx, store.StartNode{Ref: runspec.NodeRef{RunID: runspec.RunID(input.Accepted.RunID), NodeID: runspec.NodeID(input.NodeID)}, Actor: actor, SourceAttempt: new(input.Attempt)})

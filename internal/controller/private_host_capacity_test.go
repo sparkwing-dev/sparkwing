@@ -148,3 +148,61 @@ func TestPrivateStartRequiresAwardAndUsesAcceptedGroupSet(t *testing.T) {
 		}
 	}
 }
+
+func TestPrivateStartReturnsLocalAttemptHistory(t *testing.T) {
+	server, _, tenant, owner, _ := localHostAwardFixture(t)
+	acceptCapacityDocument(t, server, tenant, owner, nodewire.PlanDoc{Jobs: []nodewire.JobSpec{{ID: "build", Steps: []nodewire.StepSpec{{ID: "body"}}}}})
+	run, err := tenant.ReadRun(t.Context(), "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	teststore.SeedLocalAttemptHistory(t, server.store, "a", run.Request.Request.Pipeline, "build", 3)
+	ref := runspec.NodeRef{RunID: "run", NodeID: "build"}
+	actor := engineActor(capability.Authorized{Principal: owner, Binding: owner.Capability.Binding, Target: capability.Target{Team: "a", RunID: "run"}})
+	if _, err := tenant.TransitionNode(t.Context(), store.ReadyNode{Ref: ref, Actor: actor}); err != nil {
+		t.Fatal(err)
+	}
+	award, err := tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: actor, Policy: runstate.SourceNone})
+	if err != nil || award.Kind != runstate.Execute {
+		t.Fatalf("award = %+v, %v", award, err)
+	}
+	body, err := json.Marshal(localhostwire.LocalCapacityRequest{Binding: runstate.CapacityBinding{RunID: "run", NodeID: "build", Generation: int64(award.Node.Generation)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		local   bool
+		history bool
+		want    int64
+	}{
+		{"auto private socket", true, true, 5000},
+		{"classic private socket", true, false, 0},
+		{"HTTP runner", false, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/runs/run/local-host/may-start", bytes.NewReader(body))
+			if tc.local {
+				req = req.WithContext(localhostwire.WithLocalSocketPeer(req.Context(), localhostwire.LocalPeerIdentity{GOOS: "linux", UID: new(uint32(1000))}))
+			}
+			if tc.history {
+				req = req.WithContext(localhostwire.WithLocalBurstHistory(req.Context()))
+			}
+			req.Header.Set("Authorization", "Bearer "+string(award.Bearer))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			server.Handler().ServeHTTP(w, req)
+			var result struct {
+				Kind          runstate.AcquireKind
+				ExpectedP99MS int64 `json:"expected_p99_ms"`
+				SampleCount   int   `json:"sample_count"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != http.StatusOK || result.Kind != runstate.AcquireGranted {
+				t.Fatalf("permit HTTP %d = %s, %v", w.Code, w.Body, err)
+			}
+			if result.ExpectedP99MS != tc.want || (result.SampleCount == 3) != (tc.want != 0) {
+				t.Fatalf("permit history = %d ms, %d samples; want %d ms", result.ExpectedP99MS, result.SampleCount, tc.want)
+			}
+		})
+	}
+}

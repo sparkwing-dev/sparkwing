@@ -119,16 +119,17 @@ Unknown-duration jobs never pass a head that way.
 
 ## CPU burst lane
 
-In auto mode, one job at a time can start when CPU reservations are full. The
-job must be charged at most one core and have at least three samples with a
-measured p99 of at most 30 seconds. Any workload class can qualify. Memory
-and semaphore limits still apply.
+In auto mode, one local job at a time can start when CPU reservations are
+full. The job must be charged at most one core and have at least three
+qualifying attempts with a p99 of at most 30 seconds. Any workload class can
+qualify. Memory and semaphore limits still apply.
 
-Admission reads the measured p99 in milliseconds from the request's
-`ExpectedP99MS` field. Per-job profiles measure wall-clock time between the
-first and last job metric readings. Setup or checkout contributes only when it
-falls inside that sampling window. Run-level profiles use elapsed time from run
-start to finish. Requests with missing duration history cannot use the lane.
+The local controller looks at the latest 20 runs of that pipeline in the
+machine's Sparkwing home. It counts only finished, successful jobs with one
+local attempt and a positive duration. Duration runs from the recorded
+attempt start to exit, including setup inside the attempt. It excludes
+admission wait and source acquisition. Missing history or an unavailable
+lookup leaves the job in the normal admission queue.
 
 ## Queue order
 

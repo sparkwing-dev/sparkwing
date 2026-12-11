@@ -73,6 +73,9 @@ type AcquireSlotResponse struct {
 	PreviousCapacity int
 	DriftNote        string
 
+	ExpectedP99MS int64 `json:"expected_p99_ms,omitempty"`
+	SampleCount   int   `json:"sample_count,omitempty"`
+
 	// Observability for a queued arrival (Kind == AcquireQueued):
 	// Position is the number of queue-policy waiters that arrived earlier,
 	// QueueLength is the total queued for the key, and Holders are the slots
