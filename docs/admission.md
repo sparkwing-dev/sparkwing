@@ -134,6 +134,10 @@ setup and excludes admission wait and source acquisition. The p99 is rounded up
 to a whole millisecond. Missing history or an unavailable lookup leaves the job
 in the normal admission queue.
 
+On a full machine, eligible jobs can also [check a memo before acquiring a
+lease](caching.md#what-a-cache-hit-skips). An execution process can run up
+to four early checks, with only one in preparation at a time.
+
 ## Queue order
 
 Within one priority and class, waiters start in arrival order: an older waiter

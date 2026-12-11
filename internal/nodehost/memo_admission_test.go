@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -97,7 +98,9 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 		{name: "hosted", record: "hit", callback: true, runner: true, hosted: true},
 		{name: "changed-file"},
 		{name: "no-memo"},
-		{name: "skip-predicate"},
+		{name: "skip-predicate", record: "hit"},
+		{name: "skip-true"},
+		{name: "concurrent-probe", record: "hit", callback: true},
 		{name: "unauthorized", record: "unauthorized", runner: true},
 		{name: "metered-runner", runner: true},
 	} {
@@ -111,6 +114,14 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 			if tc.name == "skip-predicate" {
 				plan.Jobs[0].Closures.SkipIf = []string{"skip-key"}
 			}
+			if tc.name == "skip-true" {
+				plan.Jobs[0].Memo = nil
+				plan.Jobs[0].Closures.SkipIf = []string{"skip-true"}
+			}
+			probing, finishProbe := make(chan struct{}, 4), make(chan struct{})
+			finishProbes := sync.OnceFunc(func() { close(finishProbe) })
+			earlyProbes := make(map[*storeHostFixture]bool)
+			var skipCalls atomic.Int32
 			var workspace string
 			if tc.name == "changed-file" {
 				workspace = createTestRepository(t, map[string]string{"input.txt": "old"})
@@ -159,7 +170,25 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 					},
 					PublishOutput: outputs.PublishOutput,
 					Start: func(context.Context, NodeInput, ExecutorActivity) (ExecutorProcess, error) {
-						answer := memoAdmissionCallback
+						answer := func(ctx context.Context, req nodewire.Request) (any, error) {
+							if req.Op == nodewire.OpEval && req.Closure == "skip-true" {
+								skipCalls.Add(1)
+							}
+							return memoAdmissionCallback(ctx, req)
+						}
+						if earlyProbes[f] {
+							answer = func(ctx context.Context, req nodewire.Request) (any, error) {
+								if req.Op == nodewire.OpEval {
+									probing <- struct{}{}
+									select {
+									case <-finishProbe:
+									case <-ctx.Done():
+										return nil, context.Cause(ctx)
+									}
+								}
+								return memoAdmissionCallback(ctx, req)
+							}
+						}
 						if workspace != "" {
 							answer = func(ctx context.Context, req nodewire.Request) (any, error) {
 								if req.Op != nodewire.OpRunStep {
@@ -267,6 +296,52 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 				input.Entry = nil
 				execute = func(ctx context.Context) error { return claimed.Execute(ctx, input) }
 			}
+			var waitForProbes []func()
+			if tc.name == "concurrent-probe" {
+				firsts := make([]*storeHostFixture, 4)
+				for i := range firsts {
+					firsts[i] = fixture()
+					earlyProbes[firsts[i]] = true
+				}
+				defer finishProbes()
+				for _, first := range firsts {
+					first.Host.Executor = executor(first, false, func(context.Context) {
+						t.Error("early memo hit ran its body")
+					})
+					firstQueued := make(chan struct{}, 1)
+					firstAdmission := *machine
+					firstAdmission.Queued = func(context.Context, runspec.NodeRef, wingwire.Queued) { firstQueued <- struct{}{} }
+					firstGate := ComposeStartGate(first.Tenant, &firstAdmission, true)
+					firstGate.billing = memoFixtureBilling(first.Store)
+					first.Host.executionAdmission = firstGate
+					firstCtx, cancelFirst := context.WithCancel(t.Context())
+					defer cancelFirst()
+					firstDone := make(chan error, 1)
+					go func() {
+						_, err := first.Host.Run(firstCtx, first.Input)
+						firstDone <- err
+					}()
+					select {
+					case <-probing:
+						waitForProbes = append(waitForProbes, func() {
+							if err := <-firstDone; err != nil {
+								t.Error(err)
+							}
+							ref := runspec.NodeRef{RunID: runspec.RunID(first.Input.RunID), NodeID: "memo"}
+							row, err := first.Tenant.ReadNode(t.Context(), ref)
+							if err != nil || row.Outcome != runstate.NodeMemoized {
+								t.Errorf("early probe outcome=%s: %v", row.Outcome, err)
+							}
+						})
+					case err := <-firstDone:
+						t.Fatalf("job finished without probing: %v", err)
+					case <-firstQueued:
+						cancelFirst()
+						<-firstDone
+						t.Fatal("job queued without probing")
+					}
+				}
+			}
 			ctx, stop := context.WithCancel(t.Context())
 			defer stop()
 			done := make(chan error, 1)
@@ -277,9 +352,12 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 			case err = <-done:
 			case <-queued:
 				sawQueue = true
+				if tc.name == "skip-true" && skipCalls.Load() != 0 {
+					t.Error("skip predicate already ran before machine admission")
+				}
 				row, readErr := f.Tenant.ReadNode(ctx, ref)
 				waitStatus, wantAttempt := runstate.StatusRunning, runspec.AttemptOrdinal(1)
-				if tc.name == "no-memo" || tc.name == "skip-predicate" || tc.name == "metered-runner" {
+				if tc.name == "no-memo" || tc.name == "skip-predicate" || tc.name == "skip-true" || tc.name == "concurrent-probe" || tc.name == "metered-runner" {
 					waitStatus, wantAttempt = runstate.StatusPending, 0
 				}
 				if readErr != nil || row.Status != waitStatus || row.Attempt != wantAttempt {
@@ -291,6 +369,16 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 				state, queryErr := query(ctx)
 				if queryErr != nil || len(state.Waiters) != 1 {
 					t.Errorf("missing queued job: %+v, %v", state.Waiters, queryErr)
+				}
+				if tc.name == "concurrent-probe" {
+					finishProbes()
+					for _, wait := range waitForProbes {
+						wait()
+					}
+					state, err := query(ctx)
+					if err != nil || len(state.Holders) != 1 {
+						t.Errorf("probes changed machine holders: %+v, %v", state.Holders, err)
+					}
 				}
 				if tc.record == "late-hit" {
 					publishMemo()
@@ -310,11 +398,17 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 
 			want, wantBodies, wantBlocking, wantHolders := runstate.NodeMemoized, int32(0), int32(0), 1
 			wantTries := int32(1)
-			if tc.hosted || tc.name == "no-memo" || tc.name == "skip-predicate" || tc.name == "metered-runner" {
+			if tc.hosted || tc.name == "no-memo" || tc.name == "skip-predicate" || tc.name == "skip-true" || tc.name == "metered-runner" {
 				wantTries = 0
 			}
 			if tc.record != "hit" {
 				want, wantBodies, wantBlocking, wantHolders = runstate.NodeSuccess, 1, 1, 0
+			}
+			switch tc.name {
+			case "skip-predicate", "concurrent-probe":
+				wantBlocking, wantHolders = 1, 0
+			case "skip-true":
+				want, wantBodies = runstate.NodeSkipped, 0
 			}
 			if tc.record == "late-hit" {
 				want, wantBodies = runstate.NodeMemoized, 0
@@ -337,11 +431,18 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 			if readErr != nil || row.Outcome != want || row.Status != runstate.StatusDone || row.ClaimedBy != "" {
 				t.Errorf("job did not settle as %s: %+v, %v", want, row, readErr)
 			}
-			if tc.record == "late-hit" {
-				var attempts int
-				err := teststore.SQL(t, db).QueryRowContext(t.Context(), "SELECT count(*) FROM node_attempts WHERE run_id=? AND node_id=?", ref.RunID, ref.NodeID).Scan(&attempts)
-				if err != nil || attempts != 1 || row.Attempt != 1 {
-					t.Errorf("memo hit after admission: ordinal=%d attempts=%d, want one attempt at ordinal 1: %v", row.Attempt, attempts, err)
+			if tc.name == "skip-true" && (skipCalls.Load() != 1 || row.FailureReason != "skip_if") {
+				t.Errorf("skip calls=%d, reason=%q", skipCalls.Load(), row.FailureReason)
+			}
+			switch tc.name {
+			case "static", "hit-after-queue", "skip-true", "skip-predicate":
+				var outcome, reason string
+				var started, finished int64
+				err := teststore.SQL(t, db).QueryRowContext(t.Context(), `SELECT outcome, failure_reason, started_at, finished_at
+					FROM node_attempts WHERE team=? AND run_id=? AND node_id=? AND attempt=1`, store.DefaultTeam, ref.RunID, ref.NodeID).
+					Scan(&outcome, &reason, &started, &finished)
+				if err != nil || row.Attempt != 1 || outcome != string(want) || reason != row.FailureReason || finished <= started {
+					t.Errorf("attempt=%d outcome=%q reason=%q duration=%dns: %v", row.Attempt, outcome, reason, finished-started, err)
 				}
 			}
 			state, queryErr := query(t.Context())
@@ -403,6 +504,9 @@ func memoAdmissionCallback(_ context.Context, req nodewire.Request) (any, error)
 	if req.Op != nodewire.OpEval {
 		return nil, nil
 	}
+	if req.Closure == "skip-true" {
+		return nodewire.EvalResult{Value: json.RawMessage("true")}, nil
+	}
 	if req.Closure == "skip-key" {
 		return nodewire.EvalResult{Value: json.RawMessage("false")}, nil
 	}
@@ -459,7 +563,7 @@ func meteredMemoRunner(t *testing.T, f *storeHostFixture) string {
 func TestMemoAdmissionRunsIdleCallbackSessionsConcurrently(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
-		sessions := make(chan struct{}, 3)
+		sessions := make(chan struct{}, 6)
 		machine := newFakeDaemon()
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -503,107 +607,88 @@ func TestMemoAdmissionRunsIdleCallbackSessionsConcurrently(t *testing.T) {
 	})
 }
 
-func TestMemoAdmissionBusySlotLetsAnAwaitedChildQueueNormally(t *testing.T) {
-	for _, fromSource := range []bool{false, true} {
-		label := "from-key"
-		if fromSource {
-			label = "from-source"
-		}
-		t.Run(label, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				machine := newFakeDaemon()
-				machine.hostGate = make(chan struct{})
-				admit := &LocalAdmission{Daemon: admissionAcquireFunc(func(ctx context.Context, req wingwire.AdmissionRequest, queued func(wingwire.Queued)) (Lease, error) {
-					if req.NonBlocking {
-						select {
-						case <-machine.hostGate:
-						default:
-							return nil, &wingdclient.AdmissionError{Key: "capacity", Policy: wingwire.PolicyFail}
-						}
-					}
-					return machine.Acquire(ctx, req, queued)
-				})}
-				node := func(eval func(context.Context, nodewire.Request) (any, error)) (NodeInput, ClaimedNodeHost) {
-					input, _, host, _ := claimedNodeFixture(t, func(input *NodeInput, deps *ExecutorDependencies) {
-						job := input.Accepted.Plan.Jobs[0]
-						job.Memo = &nodewire.MemoSpec{}
-						job.Closures.MemoKey = "memo-key"
-						executorChangeJob(t, input, deps.Store.(*executorStore), job)
-						deps.Start = func(context.Context, NodeInput, ExecutorActivity) (ExecutorProcess, error) {
-							return &executorProcess{
-								plan: input.Accepted.Plan, result: nodewire.RunResult{Outcome: "success"}, answer: eval,
-							}, nil
-						}
-					})
-					host.Admission = ComposeStartGate(&capacityProbe{admit: func(context.Context) (runstate.AcquireSlotResponse, error) {
-						return runstate.AcquireSlotResponse{Kind: runstate.AcquireGranted}, nil
-					}}, admit, true)
-					host.Admission.billing = func(context.Context, NodeInput) *capability.BillingProvenance {
-						return &capability.BillingProvenance{}
-					}
-					return input, host
-				}
-				childKeys := 0
-				child, childHost := node(func(_ context.Context, req nodewire.Request) (any, error) {
-					if req.Op != nodewire.OpEval {
-						return nil, nil
-					}
-					childKeys++
-					if live, _, _ := machine.counts(); live != 1 {
-						t.Errorf("child evaluated its key with %d machine leases", live)
-					}
-					return nodewire.EvalResult{Value: json.RawMessage("null")}, nil
-				})
-				awaitChild := func(ctx context.Context) error {
-					childDone := make(chan error, 1)
-					go func() { childDone <- childHost.Execute(ctx, child) }()
-					return <-childDone
-				}
-				parentKeys := 0
-				parent, parentHost := node(func(ctx context.Context, req nodewire.Request) (any, error) {
-					if req.Op != nodewire.OpEval {
-						return nil, nil
-					}
-					parentKeys++
-					if parentKeys == 1 && !fromSource {
-						if err := awaitChild(ctx); err != nil {
-							return nil, err
-						}
-					}
-					return nodewire.EvalResult{Value: json.RawMessage("null")}, nil
-				})
-				if fromSource {
-					acquire := parentHost.Acquire
-					parentHost.Acquire = func(ctx context.Context, spec source.Spec, options source.Options) (*source.Entry, error) {
-						if err := awaitChild(ctx); err != nil {
-							return nil, err
-						}
-						return acquire(ctx, spec, options)
-					}
-				}
-				ctx, cancel := context.WithCancel(t.Context())
-				defer cancel()
-				done := make(chan error, 1)
-				go func() { done <- parentHost.Execute(ctx, parent) }()
-				synctest.Wait()
-				wantParentKeys := 1
-				if fromSource {
-					wantParentKeys = 0
-				}
-				if parentKeys != wantParentKeys || childKeys != 0 || len(machine.queued) != 1 {
-					t.Errorf("before granting the child: parent keys=%d, child keys=%d, machine waiters=%d", parentKeys, childKeys, len(machine.queued))
-				}
-				close(machine.hostGate)
-				synctest.Wait()
+func TestMemoAdmissionBusyPreparationLetsAnAwaitedChildQueueNormally(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		machine := newFakeDaemon()
+		machine.hostGate = make(chan struct{})
+		admit := &LocalAdmission{Daemon: admissionAcquireFunc(func(ctx context.Context, req wingwire.AdmissionRequest, queued func(wingwire.Queued)) (Lease, error) {
+			if req.NonBlocking {
 				select {
-				case err := <-done:
-					if err != nil || childKeys != 1 || parentKeys != 2 {
-						t.Errorf("child keys=%d parent keys=%d: %v", childKeys, parentKeys, err)
-					}
+				case <-machine.hostGate:
 				default:
-					t.Error("awaited child stalled behind the parent's probe")
+					return nil, &wingdclient.AdmissionError{Key: "capacity", Policy: wingwire.PolicyFail}
+				}
+			}
+			return machine.Acquire(ctx, req, queued)
+		})}
+		node := func(eval func(context.Context, nodewire.Request) (any, error)) (NodeInput, ClaimedNodeHost) {
+			input, _, host, _ := claimedNodeFixture(t, func(input *NodeInput, deps *ExecutorDependencies) {
+				job := input.Accepted.Plan.Jobs[0]
+				job.Memo = &nodewire.MemoSpec{}
+				job.Closures.MemoKey = "memo-key"
+				executorChangeJob(t, input, deps.Store.(*executorStore), job)
+				deps.Start = func(context.Context, NodeInput, ExecutorActivity) (ExecutorProcess, error) {
+					return &executorProcess{
+						plan: input.Accepted.Plan, result: nodewire.RunResult{Outcome: "success"}, answer: eval,
+					}, nil
 				}
 			})
+			host.Admission = ComposeStartGate(&capacityProbe{admit: func(context.Context) (runstate.AcquireSlotResponse, error) {
+				return runstate.AcquireSlotResponse{Kind: runstate.AcquireGranted}, nil
+			}}, admit, true)
+			host.Admission.billing = func(context.Context, NodeInput) *capability.BillingProvenance {
+				return &capability.BillingProvenance{}
+			}
+			return input, host
+		}
+		childKeys := 0
+		child, childHost := node(func(_ context.Context, req nodewire.Request) (any, error) {
+			if req.Op != nodewire.OpEval {
+				return nil, nil
+			}
+			childKeys++
+			if live, _, _ := machine.counts(); live != 1 {
+				t.Errorf("child evaluated its key with %d machine leases", live)
+			}
+			return nodewire.EvalResult{Value: json.RawMessage("null")}, nil
 		})
-	}
+		awaitChild := func(ctx context.Context) error {
+			childDone := make(chan error, 1)
+			go func() { childDone <- childHost.Execute(ctx, child) }()
+			return <-childDone
+		}
+		parentKeys := 0
+		parent, parentHost := node(func(_ context.Context, req nodewire.Request) (any, error) {
+			if req.Op != nodewire.OpEval {
+				return nil, nil
+			}
+			parentKeys++
+			return nodewire.EvalResult{Value: json.RawMessage("null")}, nil
+		})
+		acquire := parentHost.Acquire
+		parentHost.Acquire = func(ctx context.Context, spec source.Spec, options source.Options) (*source.Entry, error) {
+			if err := awaitChild(ctx); err != nil {
+				return nil, err
+			}
+			return acquire(ctx, spec, options)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- parentHost.Execute(ctx, parent) }()
+		synctest.Wait()
+		if parentKeys != 0 || childKeys != 0 || len(machine.queued) != 1 {
+			t.Errorf("before granting the child: parent keys=%d, child keys=%d, machine waiters=%d", parentKeys, childKeys, len(machine.queued))
+		}
+		close(machine.hostGate)
+		synctest.Wait()
+		select {
+		case err := <-done:
+			if err != nil || childKeys != 1 || parentKeys != 2 {
+				t.Errorf("child keys=%d parent keys=%d: %v", childKeys, parentKeys, err)
+			}
+		default:
+			t.Error("awaited child stalled behind the parent's probe")
+		}
+	})
 }

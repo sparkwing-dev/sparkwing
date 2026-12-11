@@ -115,10 +115,10 @@ func NewNodeExecutor(deps ExecutorDependencies) (NodeHost, error) {
 }
 
 func (h *nodeExecutor) Execute(ctx context.Context, input NodeInput) error {
-	return h.execute(ctx, input, nil)
+	return h.execute(ctx, input, nil, nil)
 }
 
-func (h *nodeExecutor) execute(ctx context.Context, input NodeInput, onMiss acquireNode) (err error) {
+func (h *nodeExecutor) execute(ctx context.Context, input NodeInput, onMiss acquireNode, prepared func()) (err error) {
 	defer func() {
 		err = maskHostError(err, h.deps.Masker)
 	}()
@@ -189,7 +189,7 @@ func (h *nodeExecutor) execute(ctx context.Context, input NodeInput, onMiss acqu
 	if onMiss == nil {
 		return body(ctx)
 	}
-	if hit, err := h.probeMemo(ctx, input, spec, job); hit != nil || err != nil {
+	if hit, err := h.probeMemo(ctx, input, spec, job, prepared); hit != nil || err != nil {
 		return h.finishMemo(ctx, input, hit, err)
 	}
 	admitted := false
@@ -204,8 +204,8 @@ func (h *nodeExecutor) execute(ctx context.Context, input NodeInput, onMiss acqu
 }
 
 // safety: only a key evaluated under the lease may be used to publish a body result.
-func (h *nodeExecutor) probeMemo(ctx context.Context, input NodeInput, spec runspec.Spec, job nodewire.JobSpec) (*runstate.NodeResult, error) {
-	_, hit, err := h.lookupMemo(ctx, input, spec, job)
+func (h *nodeExecutor) probeMemo(ctx context.Context, input NodeInput, spec runspec.Spec, job nodewire.JobSpec, prepared func()) (*runstate.NodeResult, error) {
+	_, hit, err := h.lookupMemo(ctx, input, spec, job, prepared)
 	return hit, err
 }
 
@@ -230,19 +230,22 @@ func (h *nodeExecutor) runAdmitted(ctx context.Context, input NodeInput, spec ru
 	if decision.Skip {
 		return h.report(ctx, input, runstate.NodeResult{Outcome: runstate.NodeSkipped, Reason: "skip_if"}, nil)
 	}
-	memoHash, hit, err := h.lookupMemo(ctx, input, spec, job)
+	memoHash, hit, err := h.lookupMemo(ctx, input, spec, job, nil)
 	if hit != nil || err != nil {
 		return h.finishMemo(ctx, input, hit, err)
 	}
 	return h.runBody(ctx, input, spec, row, job, memoHash)
 }
 
-func (h *nodeExecutor) lookupMemo(ctx context.Context, input NodeInput, spec runspec.Spec, job nodewire.JobSpec) (runspec.Hash, *runstate.NodeResult, error) {
+func (h *nodeExecutor) lookupMemo(ctx context.Context, input NodeInput, spec runspec.Spec, job nodewire.JobSpec, prepared func()) (runspec.Hash, *runstate.NodeResult, error) {
 	var memoHash runspec.Hash
 	var memoResult *runstate.NodeResult
 	var err error
 	if job.Memo != nil || job.Closures.MemoKey != "" {
 		err = h.withProcess(ctx, input, spec, func(session *executorSession, code NodeInput) error {
+			if prepared != nil {
+				prepared()
+			}
 			var memoErr error
 			memoHash, memoResult, memoErr = h.memo(ctx, session, code, job, spec)
 			return memoErr

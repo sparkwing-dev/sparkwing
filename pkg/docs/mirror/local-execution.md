@@ -920,8 +920,9 @@ controller, the CLI host or built-in runner on the private socket can
 check an eligible memo job before reservation only when the machine is too
 full to grant the job immediately. For the built-in runner, this
 unreserved work can include checkout, engine resolution, SDK installation,
-and building the pipeline. Each execution process allows one early check
-at a time, including that preparation.
+and building the pipeline. Each execution process allows up to four early
+checks, with only one in preparation at a time. A job that cannot enter
+the check or its preparation waits for normal admission.
 
 A verified hit finishes without a machine reservation or queue entry.
 On a miss, the local run view shows a running attempt and its admission

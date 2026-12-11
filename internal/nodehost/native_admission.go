@@ -21,8 +21,13 @@ type StartGate struct {
 	Queued   func(context.Context, runspec.NodeRef, runstate.AcquireSlotResponse) error
 }
 
-// perf: each award constructs its own host, so pre-admission SDK sessions share one process-wide slot.
-var processMemoActive atomic.Bool
+// safety: four slots let warm lookups overlap while bounding work outside machine admission.
+const earlyMemoLimit = 4
+
+var (
+	processMemoSlots     = make(chan struct{}, earlyMemoLimit)
+	processMemoPreparing atomic.Bool
+)
 
 func ComposeStartGate(state CapacityStore, compute *LocalAdmission, required bool) StartGate {
 	return StartGate{state: state, compute: compute, required: required}
@@ -62,12 +67,12 @@ func (g StartGate) claimPermit(ctx context.Context, input NodeInput, leave func(
 }
 
 func (g StartGate) executeClaim(ctx context.Context, input NodeInput, leave func(), host NodeHost, execute func(context.Context, func(context.Context, NodeInput) error) error) error {
-	var probe func(context.Context, acquireNode) error
+	var probe func(context.Context, acquireNode, func()) error
 	if native, ok := host.(*nodeExecutor); ok && input.memoBeforeAdmission && g.billing != nil {
 		if billing := g.billing(ctx, input); billing != nil && !billing.Metered {
-			probe = func(ctx context.Context, onMiss acquireNode) error {
+			probe = func(ctx context.Context, onMiss acquireNode, prepared func()) error {
 				return execute(ctx, func(ctx context.Context, current NodeInput) error {
-					return native.execute(ctx, current, onMiss)
+					return native.execute(ctx, current, onMiss, prepared)
 				})
 			}
 		}
@@ -78,7 +83,7 @@ func (g StartGate) executeClaim(ctx context.Context, input NodeInput, leave func
 type acquireNode func(context.Context, func(context.Context) error) error
 
 // safety: leave releases claim inventory when the job waits for a concurrency group or reaches machine capacity.
-func (g StartGate) admitClaim(ctx context.Context, input NodeInput, leave func(), body func(context.Context) error, probe func(context.Context, acquireNode) error) error {
+func (g StartGate) admitClaim(ctx context.Context, input NodeInput, leave func(), body func(context.Context) error, probe func(context.Context, acquireNode, func()) error) error {
 	permit, err := g.claimPermit(ctx, input, leave)
 	if err != nil || permit.Kind == "" {
 		return err
@@ -110,13 +115,22 @@ func (g StartGate) admitClaim(ctx context.Context, input NodeInput, leave func()
 			binding := runstate.CapacityBinding{RunID: input.Accepted.RunID, NodeID: input.NodeID, Generation: int64(input.Generation)}
 			return g.state.RelinquishStart(ctx, binding, executorActor(input))
 		}
-		if processMemoActive.CompareAndSwap(false, true) {
-			release := sync.OnceFunc(func() { processMemoActive.Store(false) })
-			defer release()
-			return probe(ctx, func(ctx context.Context, run func(context.Context) error) error {
-				release()
-				return blocking(ctx, run)
-			})
+		select {
+		case processMemoSlots <- struct{}{}:
+			releaseSlot := sync.OnceFunc(func() { <-processMemoSlots })
+			defer releaseSlot()
+			// safety: a cold award can fetch source or build an SDK before evaluating its key.
+			if processMemoPreparing.CompareAndSwap(false, true) {
+				prepared := sync.OnceFunc(func() { processMemoPreparing.Store(false) })
+				defer prepared()
+				return probe(ctx, func(ctx context.Context, run func(context.Context) error) error {
+					prepared()
+					releaseSlot()
+					return blocking(ctx, run)
+				}, prepared)
+			}
+			releaseSlot()
+		default:
 		}
 	}
 	return blocking(ctx, body)
