@@ -563,7 +563,7 @@ func meteredMemoRunner(t *testing.T, f *storeHostFixture) string {
 func TestMemoAdmissionRunsIdleCallbackSessionsConcurrently(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
-		sessions := make(chan struct{}, 6)
+		sessions := make(chan struct{}, 3)
 		machine := newFakeDaemon()
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()

@@ -141,7 +141,9 @@ the job in the normal queue.
 
 A job that usually skips can enter the burst lane on short history and then
 do long work. The lane is limited to one job at a time and defaults to at
-most one extra core.
+most one extra core. The same short history can let such a job pass a
+blocked queue head within that head's delay budget, whatever its core
+request, until a long successful run enters the window.
 
 On a full machine, eligible jobs can also [check a memo before acquiring a
 lease](caching.md#what-a-cache-hit-skips). An execution process can run up
