@@ -1,8 +1,11 @@
 package wingd
 
 import (
+	"context"
+	"errors"
 	"io"
 	"os"
+	"time"
 )
 
 const LogCapBytes = 1 << 20
@@ -13,8 +16,11 @@ func RotateLogOverCap(home string) (bool, error) {
 		return false, err
 	}
 	f, err := os.OpenFile(path, os.O_RDWR, 0o600)
-	if err != nil {
+	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
+	}
+	if err != nil {
+		return false, err
 	}
 	defer func() { _ = f.Close() }()
 	fi, err := f.Stat()
@@ -24,21 +30,46 @@ func RotateLogOverCap(home string) (bool, error) {
 	if fi.Size() <= LogCapBytes {
 		return false, nil
 	}
-	archive, err := os.OpenFile(path+".1", os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	lock, err := os.OpenFile(path+".rotate.lock", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return false, err
 	}
-	if _, err := io.Copy(archive, f); err != nil {
-		_ = archive.Close()
+	defer func() { _ = lock.Close() }()
+	if acquired, err := flockTry(lock); err != nil || !acquired {
 		return false, err
 	}
-	if err := archive.Close(); err != nil {
+	fi, err = f.Stat()
+	if err != nil || fi.Size() <= LogCapBytes {
 		return false, err
 	}
-	// safety: truncate only after the archive is closed clean, so a
-	// failed copy never empties the only copy of the log.
+	// safety: An inherited append descriptor must keep pointing at the active log.
+	// Bound the archive even on the first start after a long-running older daemon.
+	const archiveLimit = 2 * LogCapBytes
+	start := max(int64(0), fi.Size()-archiveLimit)
+	tail, err := io.ReadAll(io.NewSectionReader(f, start, fi.Size()-start))
+	if err != nil {
+		return false, err
+	}
+	if err := writeAtomicFile(path+".1", tail); err != nil {
+		return false, err
+	}
 	if err := f.Truncate(0); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+func (d *Daemon) rotateLogs(ctx context.Context) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if _, err := RotateLogOverCap(d.cfg.Home); err != nil {
+				d.cfg.logf("rotate daemon log: %v", err)
+			}
+		}
+	}
 }
