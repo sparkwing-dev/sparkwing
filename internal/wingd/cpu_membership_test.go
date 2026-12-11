@@ -309,8 +309,13 @@ func TestFirstWindowCPURequiresContinuousOuterCoverageAcrossNestedClaims(t *test
 		name string
 		want float64
 	}{
-		{"born under outer", used}, {"born before outer enrollment", used}, {"present before outer enrollment", used},
-		{"late outer", 0}, {"revoked", 0}, {"uncertain edge", 0}, {"terminal ancestor", 0},
+		{"born under outer", used},
+		{"born before outer enrollment", used},
+		{"present before outer enrollment", used},
+		{"late outer", 0},
+		{"revoked", 0},
+		{"uncertain edge", 0},
+		{"terminal ancestor", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for depth := 1; depth <= 4; depth++ {
