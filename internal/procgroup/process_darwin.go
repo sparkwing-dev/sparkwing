@@ -48,9 +48,10 @@ func nativeProcessTable(withSessions bool) ([]Info, bool) {
 		}
 		sid := 0
 		if withSessions {
-			// safety: exit between sysctl and this call yields session zero, which
-			// callers treat as outside the guarded session.
-			sid, _ = unix.Getsid(pid)
+			sid, err = unix.Getsid(pid)
+			if err == unix.ESRCH {
+				continue
+			}
 		}
 		processes = append(processes, Info{
 			PID:     pid,
