@@ -174,13 +174,18 @@ func TestPrivateStartReturnsLocalAttemptHistory(t *testing.T) {
 		name    string
 		local   bool
 		history bool
+		thin    bool
 		want    int64
 	}{
-		{"auto private socket", true, true, 5000},
-		{"classic private socket", true, false, 0},
-		{"HTTP runner", false, false, 0},
+		{"auto private socket", true, true, false, 5000},
+		{"classic private socket", true, false, false, 0},
+		{"HTTP runner", false, false, false, 0},
+		{"under-sampled private socket", true, true, true, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.thin {
+				engineSQL(t, server.store, "UPDATE node_attempts SET outcome='failed' WHERE run_id LIKE 'history-%-0'")
+			}
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/runs/run/local-host/may-start", bytes.NewReader(body))
 			if tc.local {
 				req = req.WithContext(localhostwire.WithLocalSocketPeer(req.Context(), localhostwire.LocalPeerIdentity{GOOS: "linux", UID: new(uint32(1000))}))
@@ -202,6 +207,29 @@ func TestPrivateStartReturnsLocalAttemptHistory(t *testing.T) {
 			}
 			if result.ExpectedP99MS != tc.want || (result.SampleCount == 3) != (tc.want != 0) {
 				t.Fatalf("permit history = %d ms, %d samples; want %d ms", result.ExpectedP99MS, result.SampleCount, tc.want)
+			}
+		})
+	}
+}
+
+func TestLocalAttemptHistoryRequiresDirectUnmeteredJobAward(t *testing.T) {
+	ctx := localhostwire.WithLocalSocketPeer(t.Context(), localhostwire.LocalPeerIdentity{GOOS: "linux", UID: new(uint32(1000))})
+	ctx = localhostwire.WithLocalBurstHistory(ctx)
+	direct := capability.Capability{Unit: capability.UnitNode, Delivery: capability.DeliveryDirect}
+	for _, tc := range []struct {
+		name  string
+		award capability.Capability
+		want  bool
+	}{
+		{"direct job", direct, true},
+		{"metered root", capability.Capability{Unit: capability.UnitNode, Delivery: capability.DeliveryDirect, RootMetered: true}, false},
+		{"metered award", capability.Capability{Unit: capability.UnitNode, Delivery: capability.DeliveryDirect, Billing: &capability.BillingProvenance{Metered: true}}, false},
+		{"bootstrap", capability.Capability{Unit: capability.UnitNode, Delivery: capability.DeliveryBootstrap}, false},
+		{"evaluation", capability.Capability{Unit: capability.UnitEval, Delivery: capability.DeliveryDirect}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := usesLocalAttemptHistory(ctx, tc.award); got != tc.want {
+				t.Fatalf("history enabled = %v, want %v", got, tc.want)
 			}
 		})
 	}

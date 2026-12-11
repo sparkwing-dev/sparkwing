@@ -46,7 +46,7 @@ func TestResolveAdmissionPolicyAutoEnablesAdaptiveScheduling(t *testing.T) {
 }
 
 func TestResolveAdmissionPolicyCustomBounds(t *testing.T) {
-	content := ("mode: custom\ncustom:\n  backfill_delay:\n    interactive: 750ms\n  class_weight:\n    interactive: 20\n  aging_every: 3\n  interactive_burst:\n    cores: 0.5\n    max_p99: 1500ms\n    min_samples: 5\n")
+	content := "mode: custom\ncustom:\n  backfill_delay:\n    interactive: 750ms\n  class_weight:\n    interactive: 20\n  aging_every: 3\n  interactive_burst:\n    cores: 0.5\n    max_p99: 1500ms\n    min_samples: 5\n"
 	writeAdmissionConfig(t, content)
 	policy, _, err := ResolveAdmissionPolicy()
 	if err != nil {
@@ -104,5 +104,26 @@ func TestAutoBurstAdmissionByHistory(t *testing.T) {
 				t.Fatalf("admission = %v, %v; want %v", got.Kind, err, tc.want)
 			}
 		})
+	}
+}
+
+func TestBurstEligibilityRejectsClampedCoresAndDurationOverflow(t *testing.T) {
+	policy := AdmissionPolicy{Mode: admission.ModeAuto, Scheduling: admission.AutoPolicy()}
+	oneCore := wingwire.HostResources{Cores: 1}
+	request := wingwire.AdmissionRequest{Resources: wingwire.HostResources{Cores: 2}, ExpectedP99MS: 5000, SampleCount: 3}
+	if policy.burstEligible(&request, oneCore) {
+		t.Fatal("a two-core request became eligible after clamping")
+	}
+	request.Resources = oneCore
+	request.ExpectedP99MS = 1 << 62
+	if policy.burstEligible(&request, oneCore) {
+		t.Fatal("an overflowing duration became eligible")
+	}
+	request.ExpectedP99MS = 30000
+	for _, mode := range []admission.Mode{admission.ModeClassic, admission.ModeOff, ""} {
+		policy.Mode = mode
+		if policy.burstEligible(&request, oneCore) {
+			t.Fatalf("mode %q enabled burst", mode)
+		}
 	}
 }

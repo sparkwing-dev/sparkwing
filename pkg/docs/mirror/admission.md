@@ -113,23 +113,26 @@ Admission class is resolved into the sealed execution options. Local run and
 job admission consume that winner. Explicit request settings outrank pipeline
 declarations, which outrank the inferred class.
 
-Auto backfill uses measured p99 duration. Measured short jobs may also use
-capacity a blocked head has reserved, until the head's delay budget is spent.
-Unknown-duration jobs never pass a head that way.
+Auto backfill uses measured p99 duration. A local job needs at least three
+qualifying attempts to supply a duration, and custom policy can require more.
+A short measured job may use capacity a blocked head has reserved while its
+p99 fits within the head's remaining delay budget. Unknown-duration jobs never
+pass a head that way.
 
 ## CPU burst lane
 
 In auto mode, one local job at a time can start when CPU reservations are
-full. The job must be charged at most one core and have at least three
-qualifying attempts with a p99 of at most 30 seconds. Any workload class can
-qualify. Memory and semaphore limits still apply.
+full. The job must request at most one core before any machine-size clamp and
+have at least three qualifying attempts with a p99 of at most 30 seconds. Any
+workload class can qualify. Memory and semaphore limits still apply.
 
-The local controller looks at the latest 20 runs of that pipeline in the
-machine's Sparkwing home. It counts only finished, successful jobs with one
-local attempt and a positive duration. Duration runs from the recorded
-attempt start to exit, including setup inside the attempt. It excludes
-admission wait and source acquisition. Missing history or an unavailable
-lookup leaves the job in the normal admission queue.
+The local controller looks at up to 20 previous finished execution runs of the
+same repository and pipeline in the machine's Sparkwing home. It counts only
+successful jobs with the same job ID, one local attempt, and a positive duration.
+Duration runs from the recorded attempt start to exit. It includes in-attempt
+setup and excludes admission wait and source acquisition. The p99 is rounded up
+to a whole millisecond. Missing history or an unavailable lookup leaves the job
+in the normal admission queue.
 
 ## Queue order
 

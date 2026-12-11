@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sparkwing-dev/sparkwing/internal/admission"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/paths"
 )
@@ -117,9 +116,7 @@ func idleRunnerRequest(path string) bool {
 }
 
 func (d *Daemon) serveIdleAPI(ctx context.Context, listener net.Listener, local localhostwire.LocalHTTP) error {
-	policy := d.cfg.admissionPolicy()
-	burst := policy.Scheduling.Burst
-	history := (policy.Mode == admission.ModeAuto || policy.Mode == admission.ModeCustom) && burst.MaxCores > 0 && burst.MaxP99 > 0
+	history := d.cfg.admissionPolicy().burstEnabled()
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		connection, _ := r.Context().Value(idleConnectionKey{}).(net.Conn)
 		background := idleRunnerRequest(r.URL.Path)

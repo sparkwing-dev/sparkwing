@@ -34,7 +34,7 @@ func (s *Server) localHostCapacity(w http.ResponseWriter, r *http.Request, a cap
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Millisecond)
 		defer cancel()
 		p99, count, err := tenant.RecentLocalAttemptHistory(ctx, body.Binding.RunID, body.Binding.NodeID)
-		if err == nil && ctx.Err() == nil && p99 > 0 {
+		if err == nil && ctx.Err() == nil && count >= 3 && p99 > 0 {
 			result.ExpectedP99MS, result.SampleCount = p99, count
 		}
 	}
