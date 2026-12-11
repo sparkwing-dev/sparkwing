@@ -56,7 +56,7 @@ func docsMigrationsList(wf docsWebFlags, output string) error {
 
 func docsMigrationsRead(wf docsWebFlags, output string) error {
 	if !semver.IsValid(wf.version) {
-		return fmt.Errorf("docs migrations: %q is not a valid semver (e.g. v0.4.0); run `sparkwing docs migrations` to see available versions", wf.version)
+		return fmt.Errorf("docs migrations: %q is not a valid semver (e.g. v0.4.0); run `%s` to see available versions", wf.version, followUpCommand("docs migrations"))
 	}
 
 	ctx, cancel := newWebContext()
@@ -275,6 +275,6 @@ func renderStaleCLIHint(entries []docs.MigrationEntry, output string) {
 	}
 	fmt.Fprintf(os.Stderr,
 		"%s this CLI is at %s; the newest embedded migration guide is %s. "+
-			"Install a newer CLI (`sparkwing update`) to ensure you see every guide that applies.\n",
-		color.Dim("note:"), cliVersion, newest)
+			"Install a newer CLI (`%s`) to ensure you see every guide that applies.\n",
+		color.Dim("note:"), cliVersion, newest, followUpCommand("update"))
 }

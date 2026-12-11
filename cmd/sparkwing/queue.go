@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -194,5 +195,13 @@ func fmtQueueTime(value time.Time) string {
 }
 
 func renderQueue(w io.Writer, qs wingwire.QueueState, format string) error {
+	if invokedName() != defaultCLIName {
+		qs.Holders = slices.Clone(qs.Holders)
+		for i, holder := range qs.Holders {
+			if command, ok := strings.CutPrefix(holder.Recovery, defaultCLIName+" "); holder.Stalled && ok {
+				qs.Holders[i].Recovery = followUpCommand("%s", command)
+			}
+		}
+	}
 	return opsview.RenderQueue(w, qs, format)
 }

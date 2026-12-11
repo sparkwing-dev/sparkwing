@@ -85,7 +85,7 @@ func renderDocsGuides(output string) error {
 			fmt.Printf("%s\n", color.Bold(g.Name))
 			fmt.Printf("  %s\n", g.Summary)
 			fmt.Printf("  %s %s\n", color.Dim("topics:"), strings.Join(g.Topics, ", "))
-			fmt.Printf("  %s\n\n", color.Cyan("sparkwing docs read --guide "+g.Name))
+			fmt.Printf("  %s\n\n", color.Cyan(followUpCommand("docs read --guide %s", g.Name)))
 		}
 		return nil
 	default:
@@ -139,7 +139,7 @@ func runDocsRead(inv clisurface.Invocation) error {
 	if !resolution.useWeb {
 		body, err := docs.Read(topic)
 		if err != nil {
-			return fmt.Errorf("%w; use sparkwing docs list --search <topic>", err)
+			return fmt.Errorf("%w; use %s", err, followUpCommand("docs list --search <topic>"))
 		}
 		if section > 0 {
 			sections, err := docs.Sections(topic)
@@ -279,8 +279,8 @@ func renderDocsSections(hits []docs.Section, query string, withBody bool, output
 	case "pretty", "":
 		if len(hits) == 0 {
 			fmt.Printf("no section matches %q\n", query)
-			fmt.Printf("%s sparkwing docs search --search %q --topics\n",
-				color.Dim("whole topics:"), query)
+			fmt.Printf("%s %s\n",
+				color.Dim("whole topics:"), followUpCommand("docs search --search %q --topics", query))
 			return nil
 		}
 		for _, h := range hits {
@@ -297,7 +297,7 @@ func renderDocsSections(hits []docs.Section, query string, withBody bool, output
 		}
 		if !withBody {
 			fmt.Printf("%s %s\n", color.Dim("read them in full:"),
-				color.Cyan("sparkwing docs read --topic <slug> --section <start_line>"))
+				color.Cyan(followUpCommand("docs read --topic <slug> --section <start_line>")))
 		}
 		return nil
 	default:

@@ -283,7 +283,7 @@ func runRunnersUninstallService(inv clisurface.Invocation) error {
 	if format == "json" {
 		return json.NewEncoder(os.Stdout).Encode(removed)
 	}
-	fmt.Printf("%s; revoke its token %s with sparkwing tokens revoke\n", opsview.DisplayText(removed.Detail), opsview.DisplayText(removed.TokenPrefix))
+	fmt.Printf("%s; revoke its token %s with %s\n", opsview.DisplayText(removed.Detail), opsview.DisplayText(removed.TokenPrefix), followUpCommand("tokens revoke"))
 	return nil
 }
 
@@ -315,7 +315,7 @@ func uninstallServiceUser(ctx context.Context, goos, name string) (serviceUserRe
 	}
 	removed.Account, removed.Home, removed.Detail = account.Name, account.Home, state.Detail
 	if recordErr != nil {
-		return removed, fmt.Errorf("%s, but nothing names its runner token (%w); find it with sparkwing tokens list --type runner and revoke it with sparkwing tokens revoke", state.Detail, recordErr)
+		return removed, fmt.Errorf("%s, but nothing names its runner token (%w); find it with %s and revoke it with %s", state.Detail, recordErr, followUpCommand("tokens list --type runner"), followUpCommand("tokens revoke"))
 	}
 	return removed, nil
 }
@@ -460,7 +460,7 @@ func writeRunnerAccount(payload serviceUserEnrollment, runnerBinary string) (res
 	}()
 	if err != nil {
 		if strings.Contains(err.Error(), "--force") {
-			err = fmt.Errorf("%w; rerun sparkwing runners add --service-user with --force", err)
+			err = fmt.Errorf("%w; rerun %s with --force", err, followUpCommand("runners add --service-user"))
 		}
 		return result, err
 	}
@@ -505,7 +505,7 @@ func removeServiceUserRunner(ctx context.Context, manager controllerwire.TokenMa
 	hint := fmt.Sprintf("the service is stopped, but its token %s stays live", removed.TokenPrefix)
 	configured, err := normalizeControllerURL(removed.Controller)
 	if err != nil || configured != removal.controller {
-		return fmt.Errorf("%s: the runner of %s belongs to controller %s, not profile %s's; revoke it with sparkwing tokens revoke on that profile", hint, removal.serviceUser, removed.Controller, removal.profileName)
+		return fmt.Errorf("%s: the runner of %s belongs to controller %s, not profile %s's; revoke it with %s on that profile", hint, removal.serviceUser, removed.Controller, removal.profileName, followUpCommand("tokens revoke"))
 	}
 	if removal.name != "" && removal.name != removed.Runner {
 		return fmt.Errorf("%s: %s holds runner %q, not --runner %q", hint, removal.serviceUser, removed.Runner, removal.name)
@@ -516,7 +516,7 @@ func removeServiceUserRunner(ctx context.Context, manager controllerwire.TokenMa
 	}
 	revoked, err := manager.RevokeToken(ctx, removal.tokenPrefix)
 	if err != nil {
-		return fmt.Errorf("the service is stopped, but revoking its token %s failed: %w; the enrollment record still names it, so rerun sparkwing runners delete --profile %s --service-user %s", removal.tokenPrefix, err, removal.profileName, removal.serviceUser)
+		return fmt.Errorf("the service is stopped, but revoking its token %s failed: %w; the enrollment record still names it, so rerun %s", removal.tokenPrefix, err, followUpCommand("runners delete --profile %s --service-user %s", removal.profileName, removal.serviceUser))
 	}
 	if _, err := serviceUserPrivilege.Run(ctx, []string{"runners", "uninstall-service", "--service-user", removal.serviceUser, "--revoked", "--output", "json"}, nil); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: revoked %s, but its enrollment record remains: %v\n", removal.tokenPrefix, err)
@@ -565,7 +565,7 @@ func runnerEnrollmentWarnings(enrollment runnerEnrollment) []string {
 				if user := os.Getenv("USER"); user != "" {
 					who += " (" + user + ")"
 				}
-				warnings = append(warnings, fmt.Sprintf("this shared runner runs any pushed branch of its repositories as %s, and that code can read %s. Run it under a dedicated OS user instead: add --service-user sparkwing-runner (sparkwing docs read --topic shared-runners)", who, strings.Join(found, ", ")))
+				warnings = append(warnings, fmt.Sprintf("this shared runner runs any pushed branch of its repositories as %s, and that code can read %s. Run it under a dedicated OS user instead: add --service-user sparkwing-runner (%s)", who, strings.Join(found, ", "), followUpCommand("docs read --topic shared-runners")))
 			}
 		}
 	}

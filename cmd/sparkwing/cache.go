@@ -105,7 +105,7 @@ func runCacheStatus(inv clisurface.Invocation) error {
 		}
 		fmt.Printf("  ceiling:  %s / %s\n", limitLabel(report.MaxBytes), entryLimitLabel(report.MaxEntries))
 		if report.OverLimit {
-			fmt.Printf("  %s\n", color.Yellow("over ceiling -- the next compile will prune, or run `sparkwing cache prune`"))
+			fmt.Printf("  %s\n", color.Yellow("over ceiling -- the next compile will prune, or run `"+followUpCommand("cache prune")+"`"))
 		}
 		fmt.Println()
 		heading := fmt.Sprintf("MOST RECENTLY USED (%d managed of %d total)", len(shown), report.Entries)

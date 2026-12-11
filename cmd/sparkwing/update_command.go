@@ -76,7 +76,7 @@ func (c updateCommand) run(ctx context.Context, inv clisurface.Invocation) error
 		return err
 	}
 	if err := units.Refresh(ctx, result.After.Path, result.After.Version); err != nil {
-		return fmt.Errorf("CLI %s is installed at %s, but managed-unit refresh failed: %w; run sparkwing doctor, then sparkwing update --version %s to retry", result.After.Version, result.After.Path, err, result.After.Version)
+		return fmt.Errorf("CLI %s is installed at %s, but managed-unit refresh failed: %w; run %s, then %s to retry", result.After.Version, result.After.Path, err, followUpCommand("doctor"), followUpCommand("update --version %s", result.After.Version))
 	}
 	result.ManagedUnits = "refreshed"
 	result.VersionPolicy = c.refreshPolicy(ctx)
@@ -90,7 +90,7 @@ func validateManagedUpdate(result updateReceipt) error {
 	if result.Target != "cli" || result.Status != "current" && result.Status != "updated" ||
 		!filepath.IsAbs(result.After.Path) || !validUpdateVersion(result.After.Version) ||
 		result.Status == "updated" && (!isSHA256Digest(result.Digest) || result.ResolvedRelease != result.After.Version) {
-		return &apierr.Error{Code: hosterr.IntegrityFailure, Message: "installed CLI identity is unconfirmed; managed units were not refreshed", Hint: "inspect the installed binary with sparkwing doctor"}
+		return &apierr.Error{Code: hosterr.IntegrityFailure, Message: "installed CLI identity is unconfirmed; managed units were not refreshed", Hint: "inspect the installed binary with " + followUpCommand("doctor")}
 	}
 	return nil
 }

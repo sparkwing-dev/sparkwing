@@ -129,7 +129,7 @@ func observeHereRun(ctx context.Context, run string, observe hereObservation, si
 		return result.completion, incompleteHereHandoff(run, err)
 	}
 	if logFailure != nil {
-		if _, err := fmt.Fprintf(os.Stderr, "warning: run %s finished %s, but log observation was incomplete; read retained logs with sparkwing runs logs --run %s\n", opsview.DisplayText(run), result.completion.Outcome, opsview.DisplayText(run)); err != nil {
+		if _, err := fmt.Fprintf(os.Stderr, "warning: run %s finished %s, but log observation was incomplete; read retained logs with %s\n", opsview.DisplayText(run), result.completion.Outcome, followUpCommand("runs logs --run %s", opsview.DisplayText(run))); err != nil {
 			return result.completion, incompleteHereHandoff(run, errors.Join(logFailure, err))
 		}
 	}

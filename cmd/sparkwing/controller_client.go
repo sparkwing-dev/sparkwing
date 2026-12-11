@@ -263,9 +263,9 @@ func runningControllerOptions(ctx context.Context, profileName string) (client.E
 
 func startLocalControllerHint() string {
 	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
-		return "run sparkwing daemon start, or sparkwing daemon install to keep one running as a login service"
+		return "run " + followUpCommand("daemon start") + ", or " + followUpCommand("daemon install") + " to keep one running as a login service"
 	}
-	return "run sparkwing daemon start"
+	return "run " + followUpCommand("daemon start")
 }
 
 type noLocalControllerError struct{ refusal *apierr.Error }

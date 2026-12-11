@@ -171,7 +171,7 @@ func refuseRenamedRunFlags(engineVersion string, args []string) error {
 		name, ok := strings.CutPrefix(arg, "--")
 		if name, _, _ = strings.Cut(name, "="); ok && renamedRunFlags[name] {
 			return &apierr.Error{Code: apierr.InvalidArgs, Message: "run: this pipeline's SDK pin selects engine " + engineVersion +
-				", which predates --" + name + " and the other run flag names; run sparkwing pipeline upgrade, then run it again"}
+				", which predates --" + name + " and the other run flag names; run " + followUpCommand("pipeline upgrade") + ", then run it again"}
 		}
 	}
 	return nil

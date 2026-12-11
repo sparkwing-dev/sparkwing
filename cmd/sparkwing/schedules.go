@@ -292,7 +292,7 @@ func listSchedules(ctx context.Context, inv clisurface.Invocation, opts schedule
 		}
 	}
 	if len(result.Schedules) == 0 && opts.format == "pretty" {
-		_, err = fmt.Fprintln(out, "no schedules are armed; run sparkwing schedules install")
+		_, err = fmt.Fprintln(out, "no schedules are armed; run "+followUpCommand("schedules install"))
 	}
 	if err == nil && result.Health.Armed > 0 && !scheduleTimerFires(result.Health) {
 		// safety: an armed row prints its next due time, which no timer will honor here.
@@ -341,7 +341,7 @@ func renderScheduleRecord(out io.Writer, value any, plain, format string) error 
 		_, err := fmt.Fprintf(out, "%s  %s  %s  %s  %s %s  %s  next %s%s  owner %s  armed by %s\n", opsview.DisplayText(row.ID), opsview.DisplayText(row.Name), opsview.DisplayText(row.Cron), opsview.DisplayText(row.TZ), opsview.DisplayText(row.LockState), opsview.DisplayText(row.LockRef), opsview.DisplayText(row.State), opsview.DisplayText(next), override, opsview.DisplayText(row.Owner), opsview.DisplayText(row.ArmedBy))
 		return err
 	case controllerwire.ScheduleRun:
-		_, err := fmt.Fprintf(out, "run %s submitted (%s)\n  follow: sparkwing runs logs --run %s --follow\n", opsview.DisplayText(row.RunID), opsview.DisplayText(row.Schedule.Name), opsview.DisplayText(row.RunID))
+		_, err := fmt.Fprintf(out, "run %s submitted (%s)\n  follow: %s\n", opsview.DisplayText(row.RunID), opsview.DisplayText(row.Schedule.Name), followUpCommand("runs logs --run %s --follow", opsview.DisplayText(row.RunID)))
 		return err
 	case controllerwire.ScheduleDeletion:
 		state := "already absent"
@@ -386,7 +386,7 @@ func renderScheduleDetail(out io.Writer, detail controllerwire.DetailView) error
 	fmt.Fprintln(tw, "FIELD\tDECLARED\tOVERRIDE\tEFFECTIVE")
 	fmt.Fprintf(tw, "cron\t%s\t%s\t%s\ntz\t%s\t%s\t%s\noverlap\t%s\t%s\t%s\ncatch up\t%s\t%s\t%s\nargs\t%s\t%s\t%s\n", opsview.DisplayText(row.Cron), opsview.DisplayText(row.Override.Cron), opsview.DisplayText(row.Effective.Cron), opsview.DisplayText(row.TZ), opsview.DisplayText(row.Override.TZ), opsview.DisplayText(row.Effective.TZ), opsview.DisplayText(row.Overlap), opsview.DisplayText(row.Override.Overlap), opsview.DisplayText(row.Effective.Overlap), time.Duration(row.CatchUpNS), time.Duration(row.Override.CatchUpNS), time.Duration(row.Effective.CatchUpNS), opsview.DisplayText(renderScheduleArgs(row.Args)), opsview.DisplayText(renderScheduleArgs(row.Override.Args)), opsview.DisplayText(renderScheduleArgs(row.Effective.Args)))
 	if row.Override.Stale {
-		fmt.Fprintln(tw, "override\tdeclaration changed; run sparkwing schedules install")
+		fmt.Fprintln(tw, "override\tdeclaration changed; run "+followUpCommand("schedules install"))
 	}
 	fmt.Fprintln(tw, "DUE\tDECIDED\tOUTCOME\tRUN\tSTATUS\tDETAIL")
 	for _, fire := range detail.Fires {

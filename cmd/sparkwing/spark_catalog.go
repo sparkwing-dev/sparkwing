@@ -224,12 +224,12 @@ func printSparkCatalog(summary sparkCatalogSummary, field, libModule string, blo
 		fmt.Printf("import: %s/<name>\n", opsview.DisplayText(libModule))
 	}
 	if field == "modules" {
-		fmt.Printf("edit one: sparkwing pipeline sparks inflate --library %s\n", opsview.DisplayText(blockValue(blocks[0])))
+		fmt.Printf("edit one: %s\n", followUpCommand("pipeline sparks inflate --library %s", opsview.DisplayText(blockValue(blocks[0]))))
 		return
 	}
 	if libModule != "" {
 		fmt.Printf("these are packages inside one Go module; edit the library: "+
-			"sparkwing pipeline sparks inflate --library %s\n", opsview.DisplayText(libModule))
+			"%s\n", followUpCommand("pipeline sparks inflate --library %s", opsview.DisplayText(libModule)))
 		return
 	}
 	fmt.Println("these are packages inside one Go module; inflate the library by its module path.")

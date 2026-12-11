@@ -13,8 +13,8 @@ func emitLocalRunEvent(out io.Writer, format, event, run, pipeline, status strin
 	attrs := map[string]string{"run_id": run, "pipeline": pipeline}
 	if status != "" {
 		attrs["status"] = status
-		attrs["status_command"] = "sparkwing runs status --run " + run
-		attrs["logs_command"] = "sparkwing runs logs --run " + run
+		attrs["status_command"] = followUpCommand("runs status --run %s", run)
+		attrs["logs_command"] = followUpCommand("runs logs --run %s", run)
 	}
 	if format == "json" {
 		return json.NewEncoder(out).Encode(struct {

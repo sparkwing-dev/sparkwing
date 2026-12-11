@@ -117,7 +117,7 @@ func searchPipelines(query, format string) error {
 		return nil
 	}
 	if len(results) == 0 {
-		fmt.Printf("no pipelines matched %q (try `sparkwing pipeline list` to see everything)\n", query)
+		fmt.Printf("no pipelines matched %q (try `%s` to see everything)\n", query, followUpCommand("pipeline list"))
 		return nil
 	}
 	const widthCap = 24
@@ -352,7 +352,7 @@ func printPipelineTable(w io.Writer, pipelineList []Pipeline, built func() bool)
 		fmt.Fprintf(w, "  %-*s  %s\n", nameWidth, opsview.DisplayText(a.Name), opsview.DisplayText(short))
 	}
 	if !slices.ContainsFunc(pipelineList, func(a Pipeline) bool { return a.Short != "" || a.Help != "" }) && !built() {
-		fmt.Fprintln(w, "\nDescriptions appear once the pipelines are built; run `sparkwing cache warm` to build them now.")
+		fmt.Fprintln(w, "\nDescriptions appear once the pipelines are built; run `"+followUpCommand("cache warm")+"` to build them now.")
 	}
 }
 
@@ -386,7 +386,7 @@ func printPipelineDetail(a *Pipeline) {
 		fmt.Printf("entrypoint: %s\n", opsview.DisplayText(a.Entrypoint))
 	}
 	if a.PinnedProfile != "" {
-		fmt.Printf("pinned: profile %s (run with: sparkwing pipeline trigger %s --profile %s)\n", opsview.DisplayText(a.PinnedProfile), opsview.DisplayText(a.Name), opsview.DisplayText(a.PinnedProfile))
+		fmt.Printf("pinned: profile %s (run with: %s)\n", opsview.DisplayText(a.PinnedProfile), followUpCommand("pipeline trigger %s --profile %s", opsview.DisplayText(a.Name), opsview.DisplayText(a.PinnedProfile)))
 	}
 	if len(a.Risks) > 0 {
 		fmt.Printf("risks: %s\n", opsview.DisplayText(strings.Join(a.Risks, ", ")))

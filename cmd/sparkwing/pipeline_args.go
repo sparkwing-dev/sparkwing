@@ -73,7 +73,7 @@ func parsePipelineArgs(schema nodewire.PipelineDescription, args []string) (map[
 			arg, found = byShort[name]
 		}
 		if !found && !schema.Extra {
-			return nil, fmt.Errorf("unknown flag %s%s (run `sparkwing run %s --help` for valid flags)", dashes, name, schema.Name)
+			return nil, fmt.Errorf("unknown flag %s%s (run `%s` for valid flags)", dashes, name, followUpCommand("run %s --help", schema.Name))
 		}
 		if found {
 			name = arg.Name

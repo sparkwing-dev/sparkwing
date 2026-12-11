@@ -52,8 +52,9 @@ func resolveSource(ctx context.Context, f docsWebFlags) (webResolution, error) {
 		return r, fmt.Errorf(
 			"version %s not in this binary's embed (this CLI is %s). "+
 				"Rerun with --web to fetch from sparkwing.dev, or install the "+
-				"matching CLI: sparkwing update --version %s",
-			r.version, displayEmbedded(embedVer), r.version)
+				"matching CLI: %s",
+			r.version, displayEmbedded(embedVer), followUpCommand("update --version %s", r.version),
+		)
 	}
 
 	r.client = docs.NewWebClient()
@@ -126,8 +127,9 @@ func fetchDocWeb(ctx context.Context, r webResolution, slug string) (string, err
 	}
 	if errors.Is(err, docs.ErrNotFound) {
 		return "", fmt.Errorf(
-			"topic %q not found at %s (%s/docs/%s/%s.md returned 404); try `sparkwing docs list --versions --web` to confirm the version exists",
-			slug, displayVersion(r.version), r.client.BaseURL, r.version, slug)
+			"topic %q not found at %s (%s/docs/%s/%s.md returned 404); try `%s` to confirm the version exists",
+			slug, displayVersion(r.version), r.client.BaseURL, r.version, slug, followUpCommand("docs list --versions --web"),
+		)
 	}
 	return "", err
 }
@@ -142,8 +144,9 @@ func fetchMigrationWeb(ctx context.Context, r webResolution) (string, error) {
 	}
 	if errors.Is(err, docs.ErrNotFound) {
 		return "", fmt.Errorf(
-			"migration guide for %s not found (%s/migrations/%s.md returned 404); try `sparkwing docs list --versions --web` to confirm the version exists",
-			r.version, r.client.BaseURL, r.version)
+			"migration guide for %s not found (%s/migrations/%s.md returned 404); try `%s` to confirm the version exists",
+			r.version, r.client.BaseURL, r.version, followUpCommand("docs list --versions --web"),
+		)
 	}
 	return "", err
 }

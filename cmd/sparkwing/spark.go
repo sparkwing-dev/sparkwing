@@ -541,7 +541,7 @@ func runSparksInflateCommand(ctx context.Context, inv clisurface.Invocation, out
 	}
 	module := strings.TrimSpace(inv.Value("library"))
 	if module == "" {
-		return &clisurface.UsageError{Path: inv.Command.Path, Message: "--library is required; list choices with sparkwing pipeline sparks catalog"}
+		return &clisurface.UsageError{Path: inv.Command.Path, Message: "--library is required; list choices with " + followUpCommand("pipeline sparks catalog")}
 	}
 	if err := ctx.Err(); err != nil {
 		return err

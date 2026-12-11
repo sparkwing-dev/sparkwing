@@ -149,7 +149,7 @@ func revokeAdminToken(p *namedProfile, saved string) error {
 	if prefixErr != nil {
 		return fmt.Errorf("the previous administration token may still be live on %s because revoking it failed (%w); revoke it from the Machines page of the console at %s", p.ControllerURL(), err, p.ControllerURL())
 	}
-	how := fmt.Sprintf("with sparkwing tokens revoke --profile %s --token %s or from the console's Machines page", p.Name, prefix)
+	how := fmt.Sprintf("with %s or from the console's Machines page", followUpCommand("tokens revoke --profile %s --token %s", p.Name, prefix))
 	if saved != p.ControllerURL() {
 		how = "from the Machines page of the console at " + p.ControllerURL()
 	}
