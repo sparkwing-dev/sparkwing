@@ -51,9 +51,9 @@ type Daemon struct {
 
 	queueStateReads singleflight.Group
 
-	admissionProjection   chan admissionRunEvent
-	admissionRunEvents    []admissionRunEvent
-	admissionGrantJournal []journal.Record
+	admissionProjection chan admissionRunEvent
+	admissionRunEvents  []admissionRunEvent
+	admissionJournal    []journal.Record
 
 	mu                 sync.Mutex
 	admissionContext   context.Context
