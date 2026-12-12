@@ -31,6 +31,8 @@ func runnerSlotsPath(home, id string) string {
 func PublishRunnerSlots(ctx context.Context, home, id string, sample func() (int, int)) {
 	ticker := time.NewTicker(runnerSlotsInterval)
 	defer ticker.Stop()
+	heartbeat := time.NewTimer(runnerSlotsHeartbeat)
+	defer heartbeat.Stop()
 	path := runnerSlotsPath(home, id)
 	defer func() {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -38,10 +40,11 @@ func PublishRunnerSlots(ctx context.Context, home, id string, sample func() (int
 		}
 	}()
 	var last RunnerSlots
+	heartbeatDue := true
 	for {
 		used, capacity := sample()
 		next := RunnerSlots{Used: used, Capacity: capacity, Sampled: time.Now()}
-		if next.Used != last.Used || next.Capacity != last.Capacity || next.Sampled.Sub(last.Sampled) >= runnerSlotsHeartbeat {
+		if heartbeatDue || next.Used != last.Used || next.Capacity != last.Capacity {
 			data, err := json.Marshal(next)
 			if err == nil {
 				err = replaceAtomicFile(path, data, false)
@@ -50,12 +53,16 @@ func PublishRunnerSlots(ctx context.Context, home, id string, sample func() (int
 				slog.Debug("could not publish runner slots sample", "err", err)
 			} else {
 				last = next
+				heartbeatDue = false
+				heartbeat.Reset(runnerSlotsHeartbeat)
 			}
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		case <-heartbeat.C:
+			heartbeatDue = true
 		}
 	}
 }
