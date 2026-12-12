@@ -221,3 +221,23 @@ func TestEngineRunDetailDerivesOwnerClaimTiming(t *testing.T) {
 		t.Fatalf("unsafe or missing owner timing: %s", body)
 	}
 }
+
+func TestRunDetailProjectsLocalSlotWaitOnlyForUnclaimedTrigger(t *testing.T) {
+	server, _ := engineRuntimeStore(t)
+	engineSQL(t, server.Store, `INSERT INTO runs(team,id,number,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,dispatch,intake_mode,created_principal,created_at,lineage_json,log_retention_class,log_retention_days)
+		SELECT 'default','local-run',number,pipeline,'pending',CAST(json_set(request_json,'$.request.team','default','$.run_id','local-run') AS BLOB),request_hash,request_sealed_at,repo_key,dispatch,intake_mode,created_principal,created_at,lineage_json,log_retention_class,log_retention_days FROM runs WHERE team='a'`)
+	engineSQL(t, server.Store, `INSERT INTO triggers(team,id,unit_kind,available_at,created_at,needs_labels,prefers_labels) VALUES ('default','local-run','trigger',1,1,?,?)`, []byte(`[]`), []byte(`[]`))
+	server.ReadRunnerSlotWait = func(string) *controllerwire.RunnerSlotWait {
+		return &controllerwire.RunnerSlotWait{Used: 2, Capacity: 2}
+	}
+	auth := capability.Authorized{Target: capability.Target{Team: string(store.DefaultTeam), RunID: "local-run"}}
+	for _, claimed := range []bool{false, true} {
+		if claimed {
+			engineSQL(t, server.Store, `UPDATE triggers SET status='claimed',claimed_by='runner',capability_prefix='claim',generation=1,claimed_at=1,lease_expires_at=2 WHERE team='default' AND id='local-run'`)
+		}
+		detail, err := server.RunDetail(t.Context(), auth)
+		if err != nil || detail.Status != "pending" || (detail.RunnerSlotWait != nil) == claimed {
+			t.Errorf("claimed=%t: status=%q wait=%+v err=%v", claimed, detail.Status, detail.RunnerSlotWait, err)
+		}
+	}
+}
