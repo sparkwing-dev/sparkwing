@@ -91,7 +91,8 @@ type LocalReports struct {
 	// Activity replaces the live activity counts.
 	Activity func(LocalActivity) error
 	// Runner records each local runner check: nil while a runner can take jobs, otherwise why none can.
-	Runner func(error)
+	Runner  func(error)
+	Journal func(string, map[string]any)
 	// LaunchRunner serializes process startup with forced shutdown.
 	LaunchRunner func(func(func(localhostwire.LocalRunnerInstance)) error) error
 }

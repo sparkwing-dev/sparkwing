@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"sync/atomic"
@@ -11,7 +13,11 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 )
 
-const pendingRunnerSampleInterval = 10 * time.Second
+const (
+	pendingRunnerSampleInterval = 10 * time.Second
+	// The threshold leaves ordinary claim polling and transient controller delays time to clear.
+	pendingRunnerWarningInterval = 3 * time.Minute
+)
 
 type pendingRunnerSnapshot struct {
 	slots wingd.RunnerSlots
@@ -19,15 +25,25 @@ type pendingRunnerSnapshot struct {
 }
 
 type pendingRunnerMonitor struct {
-	current atomic.Pointer[pendingRunnerSnapshot]
+	current     atomic.Pointer[pendingRunnerSnapshot]
+	lastWarning time.Time
 }
 
-func (m *pendingRunnerMonitor) observe(slots wingd.RunnerSlots, waits map[string]time.Time) {
+func (m *pendingRunnerMonitor) observe(now time.Time, slots wingd.RunnerSlots, waits map[string]time.Time) (time.Duration, bool) {
+	var oldest time.Duration
+	for _, available := range waits {
+		oldest = max(oldest, now.Sub(available))
+	}
 	if slots.Capacity > 0 {
 		m.current.Store(&pendingRunnerSnapshot{slots: slots, waits: waits})
 	} else {
 		m.current.Store(nil)
 	}
+	if oldest < pendingRunnerWarningInterval || (!m.lastWarning.IsZero() && now.Sub(m.lastWarning) < pendingRunnerWarningInterval) {
+		return oldest, false
+	}
+	m.lastWarning = now
+	return oldest, true
 }
 
 func (m *pendingRunnerMonitor) status(runID string) *controllerwire.RunnerSlotWait {
@@ -53,7 +69,7 @@ func (m *pendingRunnerMonitor) queue() []controllerwire.QueuedRunnerSlotWait {
 	return queue
 }
 
-func (m *pendingRunnerMonitor) sample(ctx context.Context, home string, pending func(context.Context, time.Time) (map[string]time.Time, error), checks <-chan string) {
+func (m *pendingRunnerMonitor) sample(ctx context.Context, home string, pending func(context.Context, time.Time) (map[string]time.Time, error), journal func(string, map[string]any), checks <-chan string) {
 	var sampled time.Time
 	for {
 		select {
@@ -81,7 +97,21 @@ func (m *pendingRunnerMonitor) sample(ctx context.Context, home string, pending 
 			if !ok {
 				slots = wingd.RunnerSlots{}
 			}
-			m.observe(slots, waits)
+			oldest, warn := m.observe(now, slots, waits)
+			if warn {
+				reportPendingRunnerWait(len(waits), slots, oldest, journal)
+			}
 		}
+	}
+}
+
+func reportPendingRunnerWait(count int, slots wingd.RunnerSlots, oldest time.Duration, journal func(string, map[string]any)) {
+	used := "unavailable"
+	if slots.Capacity > 0 {
+		used = fmt.Sprintf("%d/%d", slots.Used, slots.Capacity)
+	}
+	slog.Warn("runs pending without a runner claim", "pending_runs", count, "runner_slots", used, "oldest_wait", oldest.Round(time.Second))
+	if journal != nil {
+		journal("runner_claim_wait", map[string]any{"pending_runs": count, "runner_slots": used, "oldest_wait_ms": oldest.Milliseconds()})
 	}
 }

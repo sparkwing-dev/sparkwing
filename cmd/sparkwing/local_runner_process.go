@@ -80,7 +80,7 @@ func superviseLocalRunnerProcess(ctx context.Context, host crontimer.Host, repor
 		observed := make(chan struct{})
 		go func() {
 			defer close(observed)
-			monitor.sample(observeCtx, host.SparkwingHome, pending, observations)
+			monitor.sample(observeCtx, host.SparkwingHome, pending, reports.Journal, observations)
 		}()
 		defer func() { stop(); <-observed }()
 	}

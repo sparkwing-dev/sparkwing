@@ -255,7 +255,7 @@ func (r *localRuntime) serve(ctx context.Context, session *localRuntimeSession, 
 		session.ready.Store(true)
 		workers.Go(func() {
 			serve("controller workers", func() error {
-				return controller.Run(ctx, LocalReports{Activity: d.setLocalActivity, Runner: d.reportLocalRunner, LaunchRunner: d.launchLocalRunner})
+				return controller.Run(ctx, LocalReports{Activity: d.setLocalActivity, Runner: d.reportLocalRunner, Journal: func(kind string, data map[string]any) { d.recordJournal(kind, nil, data) }, LaunchRunner: d.launchLocalRunner})
 			})
 		})
 		r.changed()
