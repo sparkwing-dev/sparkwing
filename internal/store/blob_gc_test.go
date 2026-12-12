@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -115,5 +117,50 @@ func TestBlobGCReferenceProtectsOldBytesAcrossTeams(t *testing.T) {
 			}
 			rewriteSchemaCount(t, s.db, "blobs", 2*protected)
 		})
+	}
+}
+
+func TestSQLiteBlobMarkingReleasesWriterBetweenBatches(t *testing.T) {
+	s, trace := newRecordingStore(t)
+	rewriteSchemaExec(t, s.db, "INSERT INTO teams(name,created_at,updated_at) VALUES ('a',1,1)")
+	const candidates = 150
+	for i := 1; i <= candidates; i++ {
+		rewriteSchemaExec(t, s.db, "INSERT INTO blobs(team,digest,size,created_at) VALUES ('a',?,1,1)", fmt.Sprintf("%064x", i))
+	}
+
+	writer, err := sql.Open(cachedSQLiteDriver, sqliteDSN(filepath.Join(trace.dir, "state.db")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = writer.Close() })
+	digest := fmt.Sprintf("%064x", candidates)
+	trace.reset()
+	var markingCommits int
+	trace.afterCommit = func() {
+		var statements int
+		for _, stmt := range trace.snapshot() {
+			if strings.HasPrefix(stmt, reachableBlobsSQL) {
+				statements++
+			}
+		}
+		trace.reset()
+		if statements == 0 {
+			return
+		}
+		if statements != 1 {
+			t.Errorf("reachability statements in one transaction = %d, want 1", statements)
+		}
+		markingCommits++
+		if markingCommits == 1 {
+			rewriteSchemaExec(t, writer, `INSERT INTO blob_records(team,kind,scope,name,digest,repo_key,ref_scope,uploader_principal,provenance,source_identity_json,source_kind,source_run_id,verified_ref,verified_default_branch,ref_facts_json,created_at) VALUES ('a','depcache','fixture','modules',?,'gh:1','manual:','runner','local',?,'job','retired',0,0,?,1)`, digest, []byte(`{}`), []byte(`{}`))
+		}
+	}
+	marked, err := s.AsOperator().MarkBlobTombstones(t.Context(), candidates)
+	if err != nil || marked != candidates-1 || markingCommits < 2 {
+		t.Fatalf("marked=%d, marking commits=%d, err=%v, want %d marks across multiple commits", marked, markingCommits, err, candidates-1)
+	}
+	var tombstones int
+	if err := s.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM blob_tombstones WHERE team='a' AND digest=?", digest).Scan(&tombstones); err != nil || tombstones != 0 {
+		t.Fatalf("newly referenced blob has %d tombstones, err=%v", tombstones, err)
 	}
 }

@@ -26,6 +26,8 @@ UNION SELECT team,digest FROM uploads WHERE store='blob' AND committed_at=0 AND 
 UNION SELECT m.team,m.member_digest FROM blob_members m JOIN reachable r ON r.team=m.team AND r.digest=m.manifest_digest
 ) `
 
+const unmarkedUnreachableBlobsSQL = ` FROM blobs b WHERE NOT EXISTS(SELECT 1 FROM reachable r WHERE r.team=b.team AND r.digest=b.digest) AND NOT EXISTS(SELECT 1 FROM blob_tombstones t WHERE t.team=b.team AND t.digest=b.digest) ORDER BY b.team,b.digest LIMIT ?`
+
 // MarkBlobTombstones starts the grace period for blobs outside all live reference graphs.
 // Receipt authority remains a root until run retention removes its uploader.
 func (o *Operator) MarkBlobTombstones(ctx context.Context, limit int) (int64, error) {
@@ -35,11 +37,14 @@ func (o *Operator) MarkBlobTombstones(ctx context.Context, limit int) (int64, er
 	if err := o.abandonExpiredBlobUploads(ctx, limit); err != nil {
 		return 0, err
 	}
+	if o.s.dialect == DialectSQLite {
+		return o.markSQLiteBlobTombstones(ctx, limit)
+	}
 	var marked int64
 	err := o.s.inTx(ctx, func(tx *storeTx) error {
 		marked = 0
 
-		candidates, err := teamKeysTx(ctx, tx, reachableBlobsSQL+`SELECT b.team,b.digest FROM blobs b WHERE NOT EXISTS(SELECT 1 FROM reachable r WHERE r.team=b.team AND r.digest=b.digest) AND NOT EXISTS(SELECT 1 FROM blob_tombstones t WHERE t.team=b.team AND t.digest=b.digest) ORDER BY b.team,b.digest LIMIT ?`, limit)
+		candidates, err := teamKeysTx(ctx, tx, reachableBlobsSQL+"SELECT b.team,b.digest"+unmarkedUnreachableBlobsSQL, limit)
 		if err != nil {
 			return err
 		}
@@ -67,6 +72,33 @@ func (o *Operator) MarkBlobTombstones(ctx context.Context, limit int) (int64, er
 		return nil
 	})
 	return marked, err
+}
+
+// safety: SQLite serializes writers, so each batch can select and mark against
+// one live graph. Committing between batches lets other writers use the connection.
+func (o *Operator) markSQLiteBlobTombstones(ctx context.Context, limit int) (int64, error) {
+	const batchSize = 64
+	var marked int64
+	for marked < int64(limit) {
+		batch := min(batchSize, limit-int(marked))
+		count, err := inTxResult(ctx, o.s, func(tx *storeTx) (int64, error) {
+			result, err := tx.execContext(ctx, reachableBlobsSQL+
+				"INSERT INTO blob_tombstones(team,digest,marked_at) SELECT b.team,b.digest,?"+
+				unmarkedUnreachableBlobsSQL, tx.now(ctx).UnixNano(), batch)
+			if err != nil {
+				return 0, err
+			}
+			return result.RowsAffected()
+		})
+		if err != nil {
+			return marked, err
+		}
+		marked += count
+		if count < int64(batch) {
+			break
+		}
+	}
+	return marked, nil
 }
 
 // safety: one ticket per transaction keeps cleanup from holding one ticket's

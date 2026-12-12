@@ -60,6 +60,7 @@ var reviewedUnscopedSQL = map[string]string{
 	"(*Operator).ListWaitingNodes":          "deployment attention samples every tenant queue before updating individual tenant nodes",
 	"(*Operator).setNodeAttentionBatch":     "the deployment attention sweep joins every bound batch tuple by team, run and node, and joins its eligibility check by the same team and run",
 	"(*Operator).MarkBlobTombstones":        "garbage collection compares every tenant blob with the complete live reference graph",
+	"(*Operator).markSQLiteBlobTombstones":  "each tombstone copies its team and digest from the corresponding blob, checked against reachability for that same team",
 	"(*Operator).SealAbandonedLogStreams":   "log maintenance discovers abandoned streams across every tenant",
 	"(*Operator).dueRunEffects":             "the completion worker discovers due effects across tenants before dispatching each tenant run",
 	"(*Operator).cancelUnawaitedChildren":   "the reaper discovers live child runs across tenants whose parent no longer awaits them, then cancels each by its own team key",
