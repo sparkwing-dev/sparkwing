@@ -280,7 +280,7 @@ func TestRunStatusTextIncludesRunAndJobTiming(t *testing.T) {
 	for _, format := range []string{"plain", "pretty"} {
 		t.Run(format, func(t *testing.T) {
 			detail := controllerwire.RunDetail{
-				ID: "r1", Status: "success", StartedAt: &start, FinishedAt: &finish,
+				ID: "r1", Status: "success", CreatedAt: &start, StartedAt: &start, FinishedAt: &finish,
 				Jobs: []controllerwire.JobDetail{{ID: "hello", Status: "done", Outcome: "success", StartedAt: &jobStart, FinishedAt: &jobFinish}},
 			}
 			r := &statusReader{details: []controllerwire.RunDetail{detail}}
@@ -288,7 +288,7 @@ func TestRunStatusTextIncludesRunAndJobTiming(t *testing.T) {
 			if err := observeRunStatus(t.Context(), statusInvocation(t, "-o", format), r, &out, nil); err != nil {
 				t.Fatal(err)
 			}
-			for _, want := range []string{"started_at\t2026-10-29T19:57:48.559Z", "finished_at\t2026-10-29T19:57:50.803Z", "duration\t2.244s", "2026-10-29T19:57:49.559Z", "2026-10-29T19:57:49.803Z", "244ms"} {
+			for _, want := range []string{"created_at\t2026-10-29T19:57:48.559Z", "started_at\t2026-10-29T19:57:48.559Z", "finished_at\t2026-10-29T19:57:50.803Z", "duration\t2.244s", "2026-10-29T19:57:49.559Z", "2026-10-29T19:57:49.803Z", "244ms"} {
 				if !strings.Contains(out.String(), want) {
 					t.Errorf("missing %q in %s", want, &out)
 				}

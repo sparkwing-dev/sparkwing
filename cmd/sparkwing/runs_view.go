@@ -209,6 +209,9 @@ func writeRunDetail(out io.Writer, detail controllerwire.RunDetail, opts runStat
 	} else {
 		fmt.Fprintf(&text, "%s\t%s\t%s\n", opsview.DisplayText(detail.ID), opsview.DisplayText(detail.Inputs.Pipeline), opsview.DisplayText(detail.Status))
 	}
+	if detail.CreatedAt != nil {
+		fmt.Fprintf(&text, "created_at\t%s\n", displayTime(detail.CreatedAt))
+	}
 	fmt.Fprintf(&text, "started_at\t%s\nfinished_at\t%s\nduration\t%s\n", displayTime(detail.StartedAt), displayTime(detail.FinishedAt), displayDuration(detail.StartedAt, detail.FinishedAt))
 	if detail.Engine != nil {
 		fmt.Fprintf(&text, "engine\t%s\n", opsview.DisplayText(detail.Engine.Version))

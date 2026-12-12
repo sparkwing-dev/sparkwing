@@ -3810,6 +3810,11 @@ components:
             - format: date-time
               type: string
             - type: "null"
+        created_at:
+          anyOf:
+            - format: date-time
+              type: string
+            - type: "null"
         engine:
           anyOf:
             - $ref: '#/components/schemas/internal.engineid.Identity'
@@ -3856,6 +3861,11 @@ components:
         retry:
           anyOf:
             - $ref: '#/components/schemas/internal.controllerwire.RetryDetail'
+            - type: "null"
+        sealed_at:
+          anyOf:
+            - format: date-time
+              type: string
             - type: "null"
         started_at:
           anyOf:

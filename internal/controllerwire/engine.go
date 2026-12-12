@@ -480,6 +480,8 @@ type RunDetail struct {
 	Steps             []StepDetail              `json:"steps,omitempty"`
 	Logs              []blob.LogSubject         `json:"logs"`
 	OwnerClaims       []runstate.OwnerClaimTime `json:"owner_claims,omitempty"`
+	CreatedAt         *time.Time                `json:"created_at,omitempty"`
+	SealedAt          *time.Time                `json:"sealed_at,omitempty"`
 	StartedAt         *time.Time                `json:"started_at,omitempty"`
 	FinishedAt        *time.Time                `json:"finished_at,omitempty"`
 	CancelRequestedAt *time.Time                `json:"cancel_requested_at,omitempty"`

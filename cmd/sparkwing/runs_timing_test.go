@@ -25,7 +25,7 @@ func timingEvent(seq int64, job, kind string, seconds float64) controllerwire.Lo
 }
 
 func timingFixture() (controllerwire.RunDetail, []controllerwire.StepDetail, []controllerwire.LogRecord) {
-	run := controllerwire.RunDetail{ID: "r1", Number: 7, Status: "failed", StartedAt: at(0), FinishedAt: at(80)}
+	run := controllerwire.RunDetail{ID: "r1", Number: 7, Status: "failed", CreatedAt: at(-1562), SealedAt: at(-2), StartedAt: at(0), FinishedAt: at(80)}
 	run.Inputs.Pipeline, run.Inputs.Git.SHA = "check", "abc"
 	run.Jobs = []controllerwire.JobDetail{
 		{ID: "build", Outcome: "success"},
@@ -148,6 +148,9 @@ func TestRunsTimingReadsFinishedRunsAndEmitsNDJSON(t *testing.T) {
 	if kinds["run"] != 2 || kinds["job"] != 2 || kinds["failure"] != 1 || kinds["summary"] != 1 || kinds["page"] != 1 {
 		t.Fatalf("records %v", kinds)
 	}
+	if summary.BeforeSeal == nil || summary.BeforeSeal.P90 != 26*time.Minute {
+		t.Fatalf("created to sealed percentiles: %+v", summary.BeforeSeal)
+	}
 	if summary.Runs != 2 || summary.Success != 1 || summary.Failed != 1 || summary.RepeatedCommits != 1 || summary.Admit.P50 != 40*time.Second+500*time.Millisecond {
 		t.Fatalf("summary %+v", summary)
 	}
@@ -159,7 +162,7 @@ func TestRunsTimingTextNamesItsPhases(t *testing.T) {
 	if err := writeRunsTiming(&out, "check", nil, 20, []runTiming{measureRun(run, steps, events)}, "pretty"); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"check: 1 finished runs", "admit", "idle", "build", "Longest waits:", "#7", "Failed jobs", "sdk_error"} {
+	for _, want := range []string{"check: 1 finished runs", "admit", "idle", "build", "Longest waits:", "created to sealed", "#7", "Failed jobs", "sdk_error"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("missing %q in\n%s", want, out.String())
 		}

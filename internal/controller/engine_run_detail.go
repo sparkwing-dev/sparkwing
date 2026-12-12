@@ -97,6 +97,9 @@ func runDetailResponse(target capability.Target, facts RunStatusFacts) (controll
 		Notices:     append([]engineid.Notice{}, facts.Notices...), StartedAt: run.StartedAt,
 		FinishedAt: run.FinishedAt, CancelRequestedAt: run.CancelRequestedAt,
 	}
+	if !run.CreatedAt.IsZero() {
+		detail.CreatedAt = &run.CreatedAt
+	}
 	if reason := run.Request.Provenance.UnverifiedReason(); reason != "" {
 		detail.Notices = append(detail.Notices, engineid.Notice{Kind: engineid.NoticeUnverified, Reason: reason})
 	}
@@ -107,6 +110,9 @@ func runDetailResponse(target capability.Target, facts RunStatusFacts) (controll
 		detail.Inputs = run.Display()
 		identity := run.Spec.Resolved.Engine
 		detail.Engine = &identity
+		if !run.Spec.SealedAt.IsZero() {
+			detail.SealedAt = &run.Spec.SealedAt
+		}
 	}
 	errorsByJob := make(map[string]string, len(facts.Failures))
 	for _, failure := range facts.Failures {

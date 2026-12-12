@@ -57,17 +57,18 @@ type timingSpan struct {
 }
 
 type runTiming struct {
-	Startup   []startupObservation
-	ID        string
-	Number    int64
-	Status    string
-	SHA       string
-	Rerun     bool
-	Wall      time.Duration
-	Phases    phaseDurations
-	Jobs      map[string]jobRunTiming
-	Failures  []timingFailureKey
-	StepShift time.Duration
+	Startup    []startupObservation
+	ID         string
+	Number     int64
+	Status     string
+	SHA        string
+	Rerun      bool
+	BeforeSeal *time.Duration
+	Wall       time.Duration
+	Phases     phaseDurations
+	Jobs       map[string]jobRunTiming
+	Failures   []timingFailureKey
+	StepShift  time.Duration
 }
 
 type jobRunTiming struct {
@@ -88,40 +89,42 @@ type percentiles struct {
 }
 
 type timingRunRecord struct {
-	Startup   []startupObservation `json:"startup,omitempty"`
-	Kind      string               `json:"kind"`
-	Number    int64                `json:"number"`
-	ID        string               `json:"id"`
-	Status    string               `json:"status"`
-	Rerun     bool                 `json:"rerun"`
-	WallNS    time.Duration        `json:"wall_ns"`
-	QueueNS   time.Duration        `json:"queue_ns"`
-	AdmitNS   time.Duration        `json:"admit_ns"`
-	Approval  time.Duration        `json:"approval_ns"`
-	SetupNS   time.Duration        `json:"setup_ns"`
-	RunningNS time.Duration        `json:"running_ns"`
-	GapNS     time.Duration        `json:"gap_ns"`
-	IdleNS    time.Duration        `json:"idle_ns"`
-	ShiftNS   time.Duration        `json:"step_clock_shift_ns"`
+	Startup    []startupObservation `json:"startup,omitempty"`
+	Kind       string               `json:"kind"`
+	Number     int64                `json:"number"`
+	ID         string               `json:"id"`
+	Status     string               `json:"status"`
+	Rerun      bool                 `json:"rerun"`
+	BeforeSeal *time.Duration       `json:"created_to_sealed_ns,omitempty"`
+	WallNS     time.Duration        `json:"wall_ns"`
+	QueueNS    time.Duration        `json:"queue_ns"`
+	AdmitNS    time.Duration        `json:"admit_ns"`
+	Approval   time.Duration        `json:"approval_ns"`
+	SetupNS    time.Duration        `json:"setup_ns"`
+	RunningNS  time.Duration        `json:"running_ns"`
+	GapNS      time.Duration        `json:"gap_ns"`
+	IdleNS     time.Duration        `json:"idle_ns"`
+	ShiftNS    time.Duration        `json:"step_clock_shift_ns"`
 }
 
 type timingSummaryRecord struct {
-	Kind            string      `json:"kind"`
-	Pipeline        string      `json:"pipeline"`
-	Runs            int         `json:"runs"`
-	Success         int         `json:"success"`
-	Failed          int         `json:"failed"`
-	Cancelled       int         `json:"cancelled"`
-	Reruns          int         `json:"reruns"`
-	RepeatedCommits int         `json:"repeated_commits"`
-	Wall            percentiles `json:"wall"`
-	Queue           percentiles `json:"queue"`
-	Admit           percentiles `json:"admit"`
-	Approval        percentiles `json:"approval"`
-	Setup           percentiles `json:"setup"`
-	Running         percentiles `json:"running"`
-	Gap             percentiles `json:"gap"`
-	Idle            percentiles `json:"idle"`
+	Kind            string       `json:"kind"`
+	Pipeline        string       `json:"pipeline"`
+	Runs            int          `json:"runs"`
+	Success         int          `json:"success"`
+	Failed          int          `json:"failed"`
+	Cancelled       int          `json:"cancelled"`
+	Reruns          int          `json:"reruns"`
+	RepeatedCommits int          `json:"repeated_commits"`
+	BeforeSeal      *percentiles `json:"created_to_sealed,omitempty"`
+	Wall            percentiles  `json:"wall"`
+	Queue           percentiles  `json:"queue"`
+	Admit           percentiles  `json:"admit"`
+	Approval        percentiles  `json:"approval"`
+	Setup           percentiles  `json:"setup"`
+	Running         percentiles  `json:"running"`
+	Gap             percentiles  `json:"gap"`
+	Idle            percentiles  `json:"idle"`
 }
 
 type timingJobRecord struct {
@@ -272,6 +275,10 @@ func readRunEvents(ctx context.Context, logs controllerwire.LogReader, run strin
 func measureRun(run controllerwire.RunDetail, steps []controllerwire.StepDetail, events []controllerwire.LogRecord) runTiming {
 	timing := runTiming{ID: run.ID, Number: run.Number, Status: run.Status, SHA: run.Inputs.Git.SHA, Rerun: run.Retry != nil, Jobs: map[string]jobRunTiming{}}
 	start, end := *run.StartedAt, *run.FinishedAt
+	if run.CreatedAt != nil && run.SealedAt != nil && !run.SealedAt.Before(*run.CreatedAt) {
+		duration := run.SealedAt.Sub(*run.CreatedAt)
+		timing.BeforeSeal = &duration
+	}
 	timing.Wall = end.Sub(start)
 	byJob := map[string][]controllerwire.LogRecord{}
 	for _, event := range events {
@@ -548,7 +555,7 @@ func selected(filter []string, job string) bool {
 
 func summarizeTiming(pipeline string, jobFilter []string, timings []runTiming) (timingSummaryRecord, []timingJobRecord, []timingFailureRecord) {
 	summary := timingSummaryRecord{Kind: "summary", Pipeline: pipeline, Runs: len(timings)}
-	var walls []time.Duration
+	var walls, beforeSeal []time.Duration
 	var phases [phaseCount][]time.Duration
 	commits := map[string]int{}
 	type jobSamples struct {
@@ -573,6 +580,9 @@ func summarizeTiming(pipeline string, jobFilter []string, timings []runTiming) (
 		}
 		if run.SHA != "" {
 			commits[run.SHA]++
+		}
+		if run.BeforeSeal != nil {
+			beforeSeal = append(beforeSeal, *run.BeforeSeal)
 		}
 		walls = append(walls, run.Wall)
 		for phase, d := range run.Phases {
@@ -614,6 +624,10 @@ func summarizeTiming(pipeline string, jobFilter []string, timings []runTiming) (
 	for _, n := range commits {
 		summary.RepeatedCommits += n - 1
 	}
+	if len(beforeSeal) > 0 {
+		percentiles := spread(beforeSeal)
+		summary.BeforeSeal = &percentiles
+	}
 	summary.Wall = spread(walls)
 	summary.Queue, summary.Admit, summary.Approval = spread(phases[phaseQueue]), spread(phases[phaseAdmit]), spread(phases[phaseApproval])
 	summary.Setup, summary.Running = spread(phases[phaseSetup]), spread(phases[phaseRunning])
@@ -654,7 +668,7 @@ func writeRunsTiming(out io.Writer, pipeline string, jobFilter []string, rows in
 		for _, run := range timings {
 			p := run.Phases
 			if err := enc.Encode(timingRunRecord{
-				Startup: run.Startup, Kind: "run", Number: run.Number, ID: run.ID, Status: run.Status, Rerun: run.Rerun, WallNS: run.Wall,
+				BeforeSeal: run.BeforeSeal, Startup: run.Startup, Kind: "run", Number: run.Number, ID: run.ID, Status: run.Status, Rerun: run.Rerun, WallNS: run.Wall,
 				QueueNS: p[phaseQueue], AdmitNS: p[phaseAdmit], Approval: p[phaseApproval], SetupNS: p[phaseSetup], RunningNS: p[phaseRunning], GapNS: p[phaseGap], IdleNS: p[phaseIdle], ShiftNS: run.StepShift,
 			}); err != nil {
 				return err
@@ -692,8 +706,11 @@ func writeRunsTiming(out io.Writer, pipeline string, jobFilter []string, rows in
 		return nil
 	}
 	for _, run := range timings {
-		if len(run.Startup) > 0 {
+		if len(run.Startup) > 0 || run.BeforeSeal != nil {
 			fmt.Fprintf(out, "Run #%d (%s)\n", run.Number, opsview.DisplayText(run.ID))
+			if run.BeforeSeal != nil {
+				fmt.Fprintf(out, "  created to sealed: %s\n", fmtDur(*run.BeforeSeal))
+			}
 			if err := writeStartup(out, run.Startup); err != nil {
 				return err
 			}
@@ -701,7 +718,10 @@ func writeRunsTiming(out io.Writer, pipeline string, jobFilter []string, rows in
 	}
 	pair := func(p percentiles) string { return fmtDur(p.P50) + " / " + fmtDur(p.P90) }
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "RUN WALL\tP50 / P90\tMAX")
+	fmt.Fprintln(tw, "RUN TIMING\tP50 / P90\tMAX")
+	if p := summary.BeforeSeal; p != nil {
+		fmt.Fprintf(tw, "created to sealed\t%s\t%s\n", pair(*p), fmtDur(p.Max))
+	}
 	for _, row := range []struct {
 		name string
 		p    percentiles
