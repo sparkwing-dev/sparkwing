@@ -168,8 +168,12 @@ func TestStorageMaintenanceStartsWithFreshControllerReservation(t *testing.T) {
 	if remaining := left(ctx); remaining != 31*time.Second {
 		t.Fatalf("quiet tick left %v, want 31 seconds", remaining)
 	}
-	if err := c.maintainStorage(ctx); err != nil || !called {
-		t.Fatalf("maintenance ran=%t: %v", called, err)
+	if err := c.refreshStorageReservations(ctx); err != nil {
+		t.Fatal(err)
+	}
+	c.services.Maintain(ctx)
+	if !called {
+		t.Fatal("storage maintenance did not run")
 	}
 }
 
@@ -510,6 +514,57 @@ func TestLocalStartupSealingMissingKeyStops(t *testing.T) {
 		var count int
 		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM audit_events WHERE kind='secrets.startup_sealed' AND attrs LIKE '%"outcome":"skipped"%'`).Scan(&count); err != nil || count != 1 {
 			t.Fatalf("audit count=%d err=%v", count, err)
+		}
+	})
+}
+
+func TestBlockedStorageMaintenanceKeepsReapingAndJoins(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ticks := 0
+		passes := 0
+		started := make(chan struct{})
+		cancelled := make(chan struct{})
+		release := make(chan struct{})
+		c := openFixture(t, func(_ context.Context, b Binding) (Services, error) {
+			services := serviceFixture(b)
+			services.Complete = func(context.Context) error {
+				ticks++
+				return nil
+			}
+			services.Maintain = func(ctx context.Context) {
+				passes++
+				if passes == 1 {
+					close(started)
+					<-ctx.Done()
+					close(cancelled)
+					<-release
+				}
+			}
+			return services, nil
+		})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		done := make(chan error, 1)
+		go func() { done <- c.maintain(ctx) }()
+		<-started
+		<-time.After(controller.StorageMaintenanceInterval + 2*time.Second)
+		synctest.Wait()
+		if ticks < 3 || passes != 1 {
+			t.Errorf("while storage blocked: %d reaper ticks, %d storage passes", ticks, passes)
+		}
+		cancel()
+		<-cancelled
+		synctest.Wait()
+		select {
+		case err := <-done:
+			close(release)
+			t.Fatalf("maintenance exited before storage joined: %v", err)
+		default:
+		}
+		close(release)
+		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
 		}
 	})
 }

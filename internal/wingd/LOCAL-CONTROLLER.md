@@ -351,9 +351,13 @@ reconciliation and live activity observation. The CLI binder supplies the
 production state projection, shared API/dashboard handlers, peer claimant and
 native host configuration. `Open` constructs the shared queue from those inputs.
 `Run` joins the queue, activity observer and maintenance before returning.
-The maintenance loop runs the shared server's storage pass after readiness,
-on its first renewal tick and then at `StorageMaintenanceInterval`. It joins
-before the elected store and object backend close.
+The local controller starts its first storage pass on the first renewal tick
+after readiness and waits an hour after each pass completes before starting
+another. The reaper continues to check for expired leases and orphaned work
+each second while a storage pass is in flight. Both use the same SQLite
+writer, so a storage transaction can still delay a reaper tick. On shutdown
+the controller cancels the pass and waits for it before closing the store
+and object backend.
 The runtime adds its dashboard connection count. Its API server consumes the
 kernel identity on `authenticatedAPIConn`. Its dashboard server retains browser authentication.
 

@@ -236,11 +236,25 @@ func (c *localController) maintain(ctx context.Context) error {
 	tick := time.NewTicker(maintenanceInterval)
 	defer tick.Stop()
 	var nextMaintenance, nextRetirement time.Time
+	var storageDone chan time.Time
+	ctx, cancel := context.WithCancel(ctx)
+	defer func() {
+		cancel()
+		if storageDone != nil {
+			<-storageDone
+		}
+	}()
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
+		case completed := <-storageDone:
+			storageDone = nil
+			nextMaintenance = completed.Add(controller.StorageMaintenanceInterval)
 		case <-tick.C:
+			if ctx.Err() != nil {
+				return nil
+			}
 			if err := c.ownRuns(ctx); err != nil {
 				return err
 			}
@@ -252,11 +266,15 @@ func (c *localController) maintain(ctx context.Context) error {
 					return err
 				}
 			}
-			if c.services.Maintain != nil && !time.Now().Before(nextMaintenance) {
-				if err := c.maintainStorage(ctx); err != nil {
+			if c.services.Maintain != nil && storageDone == nil && !time.Now().Before(nextMaintenance) {
+				if err := c.refreshStorageReservations(ctx); err != nil {
 					return err
 				}
-				nextMaintenance = time.Now().Add(controller.StorageMaintenanceInterval)
+				storageDone = make(chan time.Time, 1)
+				go func(done chan<- time.Time) {
+					c.services.Maintain(ctx)
+					done <- time.Now()
+				}(storageDone)
 			}
 			if c.services.Retire != nil && !time.Now().Before(nextRetirement) && !c.services.Retire(ctx) {
 				nextRetirement = time.Now().Add(controller.RunRetirementInterval)
@@ -265,15 +283,11 @@ func (c *localController) maintain(ctx context.Context) error {
 	}
 }
 
-func (c *localController) maintainStorage(ctx context.Context) error {
-	// safety: storage can block on SQLite or walk an entire log tree. Give
-	// reservations a fresh lease before blocking the maintenance loop.
+func (c *localController) refreshStorageReservations(ctx context.Context) error {
+	// safety: storage and reaping share the SQLite writer. Renew reservations
+	// before starting a pass that can hold the writer across renewal ticks.
 	c.quiescence = store.ControllerQuiescence{}
-	if err := c.ownRuns(ctx); err != nil {
-		return err
-	}
-	c.services.Maintain(ctx)
-	return nil
+	return c.ownRuns(ctx)
 }
 
 func (c *localController) sweep(ctx context.Context) error {
