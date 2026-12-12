@@ -3,6 +3,8 @@ package wingd
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -25,12 +27,20 @@ func runnerSlotsPath(home, id string) string {
 func PublishRunnerSlots(ctx context.Context, home, id string, sample func() (int, int)) {
 	ticker := time.NewTicker(runnerSlotsInterval)
 	defer ticker.Stop()
-	defer func() { _ = os.Remove(runnerSlotsPath(home, id)) }()
+	path := runnerSlotsPath(home, id)
+	defer func() {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			slog.Debug("could not remove runner slots sample", "err", err)
+		}
+	}()
 	for {
 		used, capacity := sample()
 		data, err := json.Marshal(RunnerSlots{Used: used, Capacity: capacity, Sampled: time.Now()})
 		if err == nil {
-			_ = writeAtomicFile(runnerSlotsPath(home, id), data)
+			err = writeAtomicFile(path, data)
+		}
+		if err != nil {
+			slog.Debug("could not publish runner slots sample", "err", err)
 		}
 		select {
 		case <-ctx.Done():
