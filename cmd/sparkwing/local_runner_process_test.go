@@ -408,3 +408,27 @@ func TestLocalRunnerSupervisorRequiresTheLaunchGuard(t *testing.T) {
 		t.Fatalf("runner supervisor without launch guard = %v", err)
 	}
 }
+
+func TestLocalRunnerSupervisorPublishesAbsenceBeforeRestart(t *testing.T) {
+	observations := make(chan string, 1)
+	observations <- "stale-runner"
+	restart := errors.New("fixture restart")
+	supervisor := localRunnerProcessSupervisor{
+		observations: observations,
+		registry:     runnerDiscoveryFixture{},
+		start: func(context.Context, string) error {
+			select {
+			case id := <-observations:
+				if id != "" {
+					t.Errorf("runner observation during restart: %q", id)
+				}
+			default:
+				t.Error("restart began before absence was reported")
+			}
+			return restart
+		},
+	}
+	if serving, err := supervisor.ensure(t.Context()); serving || !errors.Is(err, restart) {
+		t.Fatalf("serving=%t, err=%v", serving, err)
+	}
+}

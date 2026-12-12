@@ -46,9 +46,21 @@ func (m *pendingRunnerMonitor) observe(now time.Time, slots wingd.RunnerSlots, w
 	return oldest, true
 }
 
-func (m *pendingRunnerMonitor) status(runID string) *controllerwire.RunnerSlotWait {
+func (m *pendingRunnerMonitor) saturated() *pendingRunnerSnapshot {
 	snapshot := m.current.Load()
-	if snapshot == nil || time.Since(snapshot.slots.Sampled) > pendingRunnerSampleInterval+5*time.Second || snapshot.slots.Used < snapshot.slots.Capacity {
+	if snapshot == nil || snapshot.slots.Used < snapshot.slots.Capacity {
+		return nil
+	}
+	age := time.Since(snapshot.slots.Sampled)
+	if age < 0 || age > pendingRunnerSampleInterval+5*time.Second {
+		return nil
+	}
+	return snapshot
+}
+
+func (m *pendingRunnerMonitor) status(runID string) *controllerwire.RunnerSlotWait {
+	snapshot := m.saturated()
+	if snapshot == nil {
 		return nil
 	}
 	if _, waiting := snapshot.waits[runID]; !waiting {
@@ -58,8 +70,8 @@ func (m *pendingRunnerMonitor) status(runID string) *controllerwire.RunnerSlotWa
 }
 
 func (m *pendingRunnerMonitor) queue() []controllerwire.QueuedRunnerSlotWait {
-	snapshot := m.current.Load()
-	if snapshot == nil || time.Since(snapshot.slots.Sampled) > pendingRunnerSampleInterval+5*time.Second || snapshot.slots.Used < snapshot.slots.Capacity {
+	snapshot := m.saturated()
+	if snapshot == nil {
 		return nil
 	}
 	var queue []controllerwire.QueuedRunnerSlotWait
@@ -71,14 +83,18 @@ func (m *pendingRunnerMonitor) queue() []controllerwire.QueuedRunnerSlotWait {
 
 func (m *pendingRunnerMonitor) sample(ctx context.Context, home string, pending func(context.Context, time.Time) (map[string]time.Time, error), journal func(string, map[string]any), checks <-chan string) {
 	var sampled time.Time
+	var previousID string
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case id := <-checks:
-			if id == "" {
+			if id != previousID {
 				m.current.Store(nil)
 				sampled = time.Time{}
+				previousID = id
+			}
+			if id == "" {
 				continue
 			}
 			now := time.Now()

@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
@@ -207,10 +208,15 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 	workSlots := make(chan struct{}, l.Config.MaxConcurrent)
 	admissionWaiters := make(chan struct{}, l.Config.MaxConcurrent)
 	ownerSlots := make(chan struct{}, l.Config.MaxConcurrent)
+	var owned atomic.Int64
 	if l.ObserveOwnerSlots != nil {
 		observeCtx, stop := context.WithCancel(ctx)
-		defer stop()
-		go l.ObserveOwnerSlots(observeCtx, func() (int, int) { return len(ownerSlots), cap(ownerSlots) })
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			l.ObserveOwnerSlots(observeCtx, func() (int, int) { return int(owned.Load()), cap(ownerSlots) })
+		}()
+		defer func() { stop(); <-done }()
 	}
 	active := make(map[capability.LeaseRef]struct{})
 	awaitChanged := make(chan struct{}, 1)
@@ -309,6 +315,17 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 			hostCtx = nodehost.WithOutcomeNotify(ctx, failed.record)
 		}
 
+		isOwner := unit.Unit == capability.UnitTrigger
+		hold := func(release func()) func() {
+			if !isOwner || release == nil {
+				return release
+			}
+			owned.Add(1)
+			return func() {
+				owned.Add(-1)
+				release()
+			}
+		}
 		slots, release := workSlots, outcome.workSlot
 		if unit.Unit == capability.UnitTrigger {
 			slots, release = ownerSlots, outcome.ownerSlot
@@ -316,6 +333,7 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 		} else {
 			outcome.workSlot = nil
 		}
+		release = hold(release)
 		go func() {
 			var slotMu sync.Mutex
 			// safety: a wait resumed after Host returned must not take a slot nothing would release.
@@ -340,7 +358,7 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 					if release == nil && !finished && ctx.Err() == nil {
 						select {
 						case slots <- struct{}{}:
-							release = func() { <-slots }
+							release = hold(func() { <-slots })
 						case <-ctx.Done():
 						}
 					}

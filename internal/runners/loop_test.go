@@ -2,6 +2,7 @@ package runners
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -1603,4 +1604,70 @@ func TestLoopDoesNotClaimAfterPolicyCancelsContext(t *testing.T) {
 	if claims != 0 {
 		t.Fatalf("issued %d claims after policy cancelled context", claims)
 	}
+}
+
+func TestLoopObservesOwnedSlotsWithoutCountingClaimReservations(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		poll := make(chan struct{})
+		award := make(chan struct{})
+		hosted := make(chan struct{})
+		sample := make(chan func() (int, int), 1)
+		clean := make(chan struct{})
+		stopping := make(chan struct{})
+		loop := &Loop{
+			Config:       LoopConfig{Version: "v1.0.0", MaxConcurrent: 2, Kinds: []capability.UnitKind{capability.UnitTrigger}},
+			CheckVersion: func(context.Context, string) error { return nil },
+			ObserveOwnerSlots: func(ctx context.Context, read func() (int, int)) {
+				sample <- read
+				<-ctx.Done()
+				close(stopping)
+				<-clean
+			},
+			Controller: claimFunc(func(ctx context.Context, _ controllerwire.ClaimRequest) (controllerwire.ClaimResponse, error) {
+				select {
+				case poll <- struct{}{}:
+				case <-ctx.Done():
+					return controllerwire.ClaimResponse{}, ctx.Err()
+				}
+				select {
+				case <-award:
+				case <-ctx.Done():
+					return controllerwire.ClaimResponse{}, ctx.Err()
+				}
+				id := rand.Text()
+				return controllerwire.ClaimResponse{Claim: &controllerwire.ClaimedUnit{Unit: capability.UnitTrigger, UnitID: id, RunID: id, Capability: "fixture"}}, nil
+			}),
+			Host: hostFunc(func(ctx context.Context, _ controllerwire.ClaimedUnit) error {
+				hosted <- struct{}{}
+				<-ctx.Done()
+				return nil
+			}),
+		}
+		done := make(chan struct{})
+		go func() { defer close(done); _ = loop.Run(ctx) }()
+		read := <-sample
+		for expected := 0; expected < 2; expected++ {
+			<-poll
+			if used, capacity := read(); used != expected || capacity != 2 {
+				t.Errorf("during claim %d: %d/%d in use", expected, used, capacity)
+			}
+			award <- struct{}{}
+			<-hosted
+		}
+		if used, capacity := read(); used != 2 || capacity != 2 {
+			t.Errorf("after both awards: %d/%d in use", used, capacity)
+		}
+		cancel()
+		<-stopping
+		synctest.Wait()
+		select {
+		case <-done:
+			t.Error("loop returned before the observer finished")
+		default:
+		}
+		close(clean)
+		<-done
+	})
 }

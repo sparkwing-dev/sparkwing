@@ -41,7 +41,7 @@ type localRunnerProcessSupervisor struct {
 	start        func(context.Context, string) error
 	alive        func(localhostwire.LocalRunnerInstance) (bool, error)
 	report       func(error)
-	observations chan<- string
+	observations chan string
 	liveID       string
 	limits       wingd.RunnerLimits
 	applied      func(localhostwire.LocalRunnerInstance) (wingd.RunnerLimits, bool)
@@ -113,10 +113,7 @@ func (s localRunnerProcessSupervisor) run(ctx context.Context) error {
 				s.report(err)
 			}
 		}
-		select {
-		case s.observations <- s.liveID:
-		default:
-		}
+		s.observeRunner(s.liveID)
 		if err != nil && ctx.Err() == nil {
 			slog.Error("local runner unavailable; queued jobs wait until it starts", "err", err, "retry_in", delay)
 			delay = min(2*delay, localRunnerMaxRetry)
@@ -130,6 +127,17 @@ func (s localRunnerProcessSupervisor) run(ctx context.Context) error {
 		case <-time.After(delay):
 		}
 	}
+}
+
+func (s *localRunnerProcessSupervisor) observeRunner(id string) {
+	if s.observations == nil {
+		return
+	}
+	select {
+	case <-s.observations:
+	default:
+	}
+	s.observations <- id
 }
 
 // safety: serving counts an outdated runner still active while its successor fails to start; its jobs still run.
@@ -153,6 +161,9 @@ func (s *localRunnerProcessSupervisor) ensure(ctx context.Context) (serving bool
 		serving = alive
 	} else if !localRunnerNotFound(err) {
 		return false, err
+	}
+	if !serving {
+		s.observeRunner("")
 	}
 	id := rand.Text()
 	if s.started != nil {

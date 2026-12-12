@@ -10,7 +10,11 @@ import (
 	"time"
 )
 
-const runnerSlotsInterval = 2 * time.Second
+const (
+	runnerSlotsInterval  = 2 * time.Second
+	runnerSlotsFreshness = 3 * runnerSlotsInterval
+	runnerSlotsHeartbeat = runnerSlotsFreshness - runnerSlotsInterval
+)
 
 // RunnerSlots is an observation of the runner's in-process owner semaphore.
 type RunnerSlots struct {
@@ -33,14 +37,20 @@ func PublishRunnerSlots(ctx context.Context, home, id string, sample func() (int
 			slog.Debug("could not remove runner slots sample", "err", err)
 		}
 	}()
+	var last RunnerSlots
 	for {
 		used, capacity := sample()
-		data, err := json.Marshal(RunnerSlots{Used: used, Capacity: capacity, Sampled: time.Now()})
-		if err == nil {
-			err = writeAtomicFile(path, data)
-		}
-		if err != nil {
-			slog.Debug("could not publish runner slots sample", "err", err)
+		next := RunnerSlots{Used: used, Capacity: capacity, Sampled: time.Now()}
+		if next.Used != last.Used || next.Capacity != last.Capacity || next.Sampled.Sub(last.Sampled) >= runnerSlotsHeartbeat {
+			data, err := json.Marshal(next)
+			if err == nil {
+				err = replaceAtomicFile(path, data, false)
+			}
+			if err != nil {
+				slog.Debug("could not publish runner slots sample", "err", err)
+			} else {
+				last = next
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -58,5 +68,5 @@ func ReadRunnerSlots(home, id string, now time.Time) (RunnerSlots, bool) {
 		return slots, false
 	}
 	age := now.Sub(slots.Sampled)
-	return slots, age >= 0 && age <= 3*runnerSlotsInterval && slots.Capacity > 0 && slots.Used >= 0 && slots.Used <= slots.Capacity
+	return slots, age >= 0 && age <= runnerSlotsFreshness && slots.Capacity > 0 && slots.Used >= 0 && slots.Used <= slots.Capacity
 }

@@ -42,6 +42,12 @@ func TestRunnerSlotWaitInStatusAndQueueCommands(t *testing.T) {
 			if format == "json" {
 				want = `"used":4,"capacity":4`
 			}
+			if format == "plain" && !strings.Contains(queue.String(), "runner_slot_wait\tr1\t") {
+				t.Errorf("missing plain runner wait record kind: %s", &queue)
+			}
+			if format == "pretty" && strings.Contains(queue.String(), "r1\twaiting") {
+				t.Errorf("literal tab in pretty runner wait: %s", &queue)
+			}
 			for _, out := range []*bytes.Buffer{&status, &queue} {
 				if !strings.Contains(out.String(), want) {
 					t.Fatalf("missing %q in %s", want, out)
@@ -86,5 +92,14 @@ func TestPendingRunnerWarningJournal(t *testing.T) {
 	})
 	if !recorded {
 		t.Fatal("missing runner claim wait journal record")
+	}
+}
+
+func TestRunnerSlotWaitRejectsFutureSample(t *testing.T) {
+	now := time.Now()
+	var monitor pendingRunnerMonitor
+	monitor.observe(now, wingd.RunnerSlots{Used: 1, Capacity: 1, Sampled: now.Add(time.Hour)}, map[string]time.Time{"r1": now})
+	if monitor.status("r1") != nil || len(monitor.queue()) != 0 {
+		t.Fatal("future sample produced a runner slot wait")
 	}
 }
