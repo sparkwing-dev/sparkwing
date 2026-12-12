@@ -64,10 +64,6 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 		return RunCompletion{}, err
 	}
 	ctx, cancel := context.WithCancelCause(parent)
-	// safety: returning a job can end its node lease while the run is still waiting for its slot.
-	slotCtx, stopSlotWait := context.WithCancel(ctx)
-	defer stopSlotWait()
-	h.executionAdmission.waitForOwnerSlot = func(resume func(context.Context)) { resume(slotCtx) }
 	var workers sync.WaitGroup
 	defer func() { cancel(context.Canceled); workers.Wait() }()
 	holders := ownerJobChanges{changed: make(chan struct{})}
@@ -88,10 +84,14 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 			claims = make(chan struct{}, width)
 		}
 	}
-	execute := func(ctx context.Context, request store.ReconcileRequest, cores float64, leftReady <-chan struct{}) error {
-		return h.execute(ctx, input, accepted, entry, request, localTurn{cores: cores, leftReady: leftReady, wait: holders.wait, slot: &workerSlot{slots: slots}, claim: &workerSlot{slots: claims}})
+	execute := func(ctx, slotCtx context.Context, request store.ReconcileRequest, cores float64, leftReady <-chan struct{}) error {
+		return h.execute(ctx, input, accepted, entry, request, localTurn{cores: cores, leftReady: leftReady, wait: holders.wait, slot: &workerSlot{slots: slots}, claim: &workerSlot{slots: claims}, slotCtx: slotCtx})
 	}
-	active := map[string]context.CancelCauseFunc{}
+	type jobContexts struct {
+		cancel       context.CancelCauseFunc
+		stopSlotWait context.CancelFunc
+	}
+	active := map[string]jobContexts{}
 	releasing := map[string]*atomic.Bool{}
 	// safety: a worker waiting for machine capacity keeps its job reported as running, so it must stop waiting once
 	// another executor holds or finishes the job and leave the outcome to reconciliation.
@@ -120,15 +120,18 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 	if decide == nil {
 		decide = store.Decide
 	}
-	launch := func(nodeID string, work func(context.Context) error) {
+	launch := func(nodeID string, work func(context.Context, context.Context) error) {
 		workCtx, stop := context.WithCancelCause(ctx)
-		active[nodeID] = stop
+		// safety: releasing an award can end its lease. Persisted settlement stops
+		// the inventory wait without interrupting the job's final reports.
+		slotCtx, stopSlotWait := context.WithCancel(workCtx)
+		active[nodeID] = jobContexts{cancel: stop, stopSlotWait: stopSlotWait}
 		workers.Add(1)
 		isRelease := releasing[nodeID] != nil
 		go func() {
 			defer workers.Done()
 			defer stop(nil)
-			err := work(workCtx)
+			err := work(workCtx, slotCtx)
 			if isRelease && context.Cause(workCtx) == context.Canceled && waitFailure(err, context.Canceled) == nil {
 				err = nil
 			}
@@ -162,9 +165,6 @@ schedule:
 			return RunCompletion{}, err
 		}
 		snapshot := heldSnapshot
-		if snapshot.Run.CancelRequestedAt != nil {
-			stopSlotWait()
-		}
 		if snapshot.Run.ID != input.RunID {
 			return RunCompletion{}, errors.New("scheduling changed the run identity")
 		}
@@ -173,7 +173,11 @@ schedule:
 			queued = currentQueuedReleases(snapshot, queued)
 		}
 		for _, row := range snapshot.Nodes {
-			stop := active[string(row.Ref.NodeID)]
+			job := active[string(row.Ref.NodeID)]
+			stop := job.cancel
+			if stop != nil && (row.Status == runstate.StatusDone || row.CancelRequestedAt != nil || snapshot.Run.CancelRequestedAt != nil) {
+				job.stopSlotWait()
+			}
 			if stop != nil && releasing[string(row.Ref.NodeID)] != nil && releasing[string(row.Ref.NodeID)].Load() && row.Status == runstate.StatusDone {
 				stop(context.Canceled)
 			}
@@ -208,7 +212,7 @@ schedule:
 			}
 		}
 		for _, row := range snapshot.Nodes {
-			if row.Status != runstate.StatusDone || active[string(row.Ref.NodeID)] != nil {
+			if row.Status != runstate.StatusDone || active[string(row.Ref.NodeID)].cancel != nil {
 				continue
 			}
 			if generation, ok := debugged[string(row.Ref.NodeID)]; ok && runspec.ClaimGeneration(generation) == row.Generation {
@@ -220,7 +224,7 @@ schedule:
 				return RunCompletion{}, err
 			}
 			if boundary != nil {
-				launch(string(row.Ref.NodeID), func(ctx context.Context) error { return h.debugBoundary(ctx, input, accepted, row, false) })
+				launch(string(row.Ref.NodeID), func(ctx, _ context.Context) error { return h.debugBoundary(ctx, input, accepted, row, false) })
 			}
 		}
 		graph, err := project(snapshot)
@@ -231,7 +235,7 @@ schedule:
 			return RunCompletion{}, errors.New("controller does not support --only (missing selection_skips); update the controller before retrying")
 		}
 		for i := range graph.Nodes {
-			if !graph.CancelRequested && active[graph.Nodes[i].ID] != nil && graph.Nodes[i].Status == string(runstate.StatusDone) {
+			if !graph.CancelRequested && active[graph.Nodes[i].ID].cancel != nil && graph.Nodes[i].Status == string(runstate.StatusDone) {
 				graph.Nodes[i].Status, graph.Nodes[i].Outcome = string(runstate.StatusRunning), ""
 			}
 		}
@@ -242,7 +246,7 @@ schedule:
 		changed := false
 		var candidate runspec.NodeRef
 		for _, action := range decision.Nodes {
-			if active[action.NodeID] != nil {
+			if active[action.NodeID].cancel != nil {
 				continue
 			}
 			if wait, ok := queued[action.NodeID]; ok {
@@ -267,16 +271,16 @@ schedule:
 				releasePending.Store(true)
 				releasing[action.NodeID] = releasePending
 				leftReady := awaitLocal(row)
-				launch(action.NodeID, func(ctx context.Context) error {
+				launch(action.NodeID, func(ctx, slotCtx context.Context) error {
 					return h.release(ctx, input, accepted, entry, snapshot.Run, row, action.Kind, holders.wait, &workerSlot{slots: releases}, func(ctx context.Context, request store.ReconcileRequest) error {
 						releasePending.Store(false)
-						return execute(ctx, request, row.Execution.Cores, leftReady)
+						return execute(ctx, slotCtx, request, row.Execution.Cores, leftReady)
 					})
 				})
 				continue
 			}
 			if action.Kind == store.DecisionExpand {
-				launch(action.NodeID, func(ctx context.Context) error {
+				launch(action.NodeID, func(ctx, _ context.Context) error {
 					applied, err := h.Store.ReleaseEvaluation(ctx, row.Ref, input.Owner)
 					if err != nil {
 						return err
@@ -315,7 +319,7 @@ schedule:
 		}
 		// safety: ready work and live holders can predate this owner; neither needs a second release event.
 		for _, row := range snapshot.Nodes {
-			if active[string(row.Ref.NodeID)] != nil || row.Status == runstate.StatusDone || row.CancelRequestedAt != nil {
+			if active[string(row.Ref.NodeID)].cancel != nil || row.Status == runstate.StatusDone || row.CancelRequestedAt != nil {
 				continue
 			}
 			if h.Local == nil || !h.Local(row) {
@@ -323,8 +327,8 @@ schedule:
 			}
 			if row.ReadyAt != nil || row.ClaimedBy != "" {
 				leftReady := awaitLocal(row)
-				launch(string(row.Ref.NodeID), func(ctx context.Context) error {
-					return execute(ctx, store.ReconcileRequest{Ref: row.Ref, Actor: input.Owner, Policy: runstate.SourceNone}, row.Execution.Cores, leftReady)
+				launch(string(row.Ref.NodeID), func(ctx, slotCtx context.Context) error {
+					return execute(ctx, slotCtx, store.ReconcileRequest{Ref: row.Ref, Actor: input.Owner, Policy: runstate.SourceNone}, row.Execution.Cores, leftReady)
 				})
 			}
 		}
@@ -559,7 +563,8 @@ type localTurn struct {
 	leftReady <-chan struct{}
 	slot      *workerSlot
 	// safety: claim is held from reconciliation until this machine admits the job or the store queues it for capacity.
-	claim *workerSlot
+	claim   *workerSlot
+	slotCtx context.Context
 }
 
 // safety: a --workers slot is held only while its job reconciles or executes, so a job waiting for machine capacity
@@ -629,7 +634,11 @@ func (h *OwnerHost) execute(ctx context.Context, run RunInput, accepted Accepted
 	if result.Kind != runstate.Execute {
 		return nil
 	}
-	return h.executeAward(ctx, run, accepted, entry, result, turn.claim.give)
+	slotCtx := turn.slotCtx
+	if slotCtx == nil {
+		slotCtx = ctx
+	}
+	return h.executeAward(ctx, slotCtx, run, accepted, entry, result, turn.claim.give)
 }
 
 func (h *OwnerHost) reconcileLocal(ctx context.Context, request store.ReconcileRequest, turn localTurn, burst bool) (runstate.ReconciledNode, error) {
@@ -675,7 +684,7 @@ func waitForDispatch(ctx context.Context, wait WaitNodeChange, ref runspec.NodeR
 	return context.Cause(ctx)
 }
 
-func (h *OwnerHost) executeAward(ctx context.Context, run RunInput, accepted AcceptedRun, entry *source.Entry, result runstate.ReconciledNode, admitted func()) error {
+func (h *OwnerHost) executeAward(ctx, slotCtx context.Context, run RunInput, accepted AcceptedRun, entry *source.Entry, result runstate.ReconciledNode, admitted func()) error {
 	input, err := NewNodeInput(accepted, result.Node, entry.Engine, run.GrantedRunner)
 	if err != nil {
 		return err
@@ -701,7 +710,9 @@ func (h *OwnerHost) executeAward(ctx context.Context, run RunInput, accepted Acc
 		return h.executionError(ctx, accepted.RunID, ownerExecution{nodeID: input.NodeID, err: err}, run.Owner)
 	}
 	started := false
-	err = h.executionAdmission.executeClaim(workCtx, input, admitted, h.Executor, func(ctx context.Context, execute func(context.Context, NodeInput) error) error {
+	gate := h.executionAdmission
+	gate.waitForOwnerSlot = func(resume func(context.Context)) { resume(slotCtx) }
+	err = gate.executeClaim(workCtx, input, admitted, h.Executor, func(ctx context.Context, execute func(context.Context, NodeInput) error) error {
 		started = true
 		return execute(ctx, input)
 	})
@@ -709,7 +720,11 @@ func (h *OwnerHost) executeAward(ctx context.Context, run RunInput, accepted Acc
 		err = claimSetupFailure(workCtx, input, err, h.Masker.Mask, h.Store.TransitionNode, h.Store.ReadSnapshot)
 	}
 	if err == nil && !started {
-		return deferRelease(ctx)
+		// safety: ending only the inventory wait does not fail the job or its run.
+		if deferRelease(slotCtx) != nil {
+			return context.Cause(ctx)
+		}
+		return nil
 	}
 	return h.executionError(ctx, accepted.RunID, ownerExecution{nodeID: input.NodeID, err: errors.Join(err, context.Cause(workCtx))}, run.Owner)
 }

@@ -46,13 +46,17 @@ A job waiting for a group releases its runner slot. A directly claimed job uses
 a work slot. A job hosted by a trigger shares the run's owner slot. On a group
 grant the runner tries to reacquire its slot immediately. If another award holds
 the slot or a sibling is reacquiring it, the runner returns the job claim and
-group permit to the store. The direct job host then exits. A run owner waits for its
-slot until inventory is available or the run is cancelled. Child awaits also
-release their slot. An already-started owner in the private local runner can
-resume a child wait when its slot is busy. Its job can then finish and release
-permits another owner needs. Other hosts reacquire their slot before the SDK
-continues. The slot limit still bounds new claims. The waiting job retains its
-concurrency-group permits and machine admission lease.
+group permit to the store. The direct job host then exits. A run owner waits for
+its slot until inventory becomes available, cancellation is recorded for the
+job or run, or the store records a terminal outcome for the job. A sibling can
+suspend while the owner waits to reacquire inventory.
+
+Child awaits also release their slot. An already-started owner in the private
+local runner can resume a child wait when its slot is busy. Its job can then
+finish and release permits another owner needs. Other hosts reacquire their slot
+before the SDK continues. A resumed local owner counts against new owner claims
+and the runner's reported slot usage until it suspends again or exits. The
+waiting job retains its concurrency-group permits and machine admission lease.
 Claim selection leaves jobs unclaimed while their queue-policy groups have no
 capacity. It reuses admission's scoped keys, weighted budgets and FIFO checks;
 selection reserves no group and retries against current state on every poll.

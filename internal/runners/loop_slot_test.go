@@ -206,3 +206,41 @@ func TestLocalOwnerChildWaitsLeaveTheBackfilledSlotWithItsOwner(t *testing.T) {
 		}
 	})
 }
+
+func TestResumedLocalOwnerCountsAgainstNewClaims(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		units, sample := holdRunnerUnits(t, capability.UnitTrigger, 3, true)
+		first := <-units
+		resume := nodehost.AwaitSlot(first.ctx)()
+		second := <-units
+		resumeAdmission, stop := nodehost.AdmissionWait(first.ctx)
+		if resumeAdmission == nil {
+			t.Fatal("sibling could not suspend for group admission")
+		}
+		acquired, afterReturn := resumeAdmission(first.ctx)
+		stop()
+		if acquired || afterReturn == nil {
+			t.Fatal("sibling did not return its unstarted claim")
+		}
+		resume(first.ctx)
+		if occupied, limit := sample(); occupied != 1 || limit != 1 {
+			t.Errorf("after child resume, occupancy = %d/%d, want 1/1", occupied, limit)
+		}
+
+		close(second.release)
+		synctest.Wait()
+		if occupied, _ := sample(); occupied != 1 {
+			t.Errorf("after backfill exited, occupancy = %d, want 1", occupied)
+		}
+		select {
+		case third := <-units:
+			close(third.release)
+			t.Fatal("third owner was claimed while the first owner was active")
+		default:
+		}
+		afterReturn(first.ctx)
+		close(first.release)
+		third := <-units
+		close(third.release)
+	})
+}

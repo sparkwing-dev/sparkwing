@@ -130,3 +130,49 @@ func TestBackfilledSlotAfterAdmissionGrant(t *testing.T) {
 		})
 	}
 }
+
+func TestReturnedAdmissionWaitDoesNotBlockSiblingSuspension(t *testing.T) {
+	for _, wait := range []string{"admission", "child"} {
+		t.Run(wait, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				units, _ := holdRunnerUnits(t, capability.UnitTrigger, 2, false)
+				first := <-units
+				resume, stop := nodehost.AdmissionWait(first.ctx)
+				second := <-units
+				acquired, afterReturn := resume(first.ctx)
+				stop()
+				if acquired || afterReturn == nil {
+					t.Fatal("admission did not return its claim")
+				}
+				waitCtx, cancelWait := context.WithCancel(first.ctx)
+				defer cancelWait()
+				go afterReturn(waitCtx)
+				synctest.Wait()
+
+				suspended := make(chan struct{})
+				go func() {
+					if wait == "admission" {
+						sibling, stop := nodehost.AdmissionWait(first.ctx)
+						defer stop()
+						if sibling == nil {
+							t.Error("admission waiter inventory was unavailable")
+						}
+					} else {
+						nodehost.AwaitSlot(first.ctx)()
+					}
+					close(suspended)
+				}()
+				synctest.Wait()
+				select {
+				case <-suspended:
+				default:
+					t.Error("sibling suspension blocked behind a returned job waiting for inventory")
+				}
+				cancelWait()
+				<-suspended
+				close(first.release)
+				close(second.release)
+			})
+		})
+	}
+}
