@@ -85,7 +85,7 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 		}
 	}
 	execute := func(ctx, slotCtx context.Context, request store.ReconcileRequest, cores float64, leftReady <-chan struct{}) error {
-		return h.execute(ctx, input, accepted, entry, request, localTurn{cores: cores, leftReady: leftReady, wait: holders.wait, slot: &workerSlot{slots: slots}, claim: &workerSlot{slots: claims}, slotCtx: slotCtx})
+		return h.execute(ctx, slotCtx, input, accepted, entry, request, localTurn{cores: cores, leftReady: leftReady, wait: holders.wait, slot: &workerSlot{slots: slots}, claim: &workerSlot{slots: claims}})
 	}
 	type jobContexts struct {
 		cancel       context.CancelCauseFunc
@@ -563,8 +563,7 @@ type localTurn struct {
 	leftReady <-chan struct{}
 	slot      *workerSlot
 	// safety: claim is held from reconciliation until this machine admits the job or the store queues it for capacity.
-	claim   *workerSlot
-	slotCtx context.Context
+	claim *workerSlot
 }
 
 // safety: a --workers slot is held only while its job reconciles or executes, so a job waiting for machine capacity
@@ -607,7 +606,7 @@ func (s *workerSlot) whileFollowing(wait WaitNodeChange) WaitNodeChange {
 	}
 }
 
-func (h *OwnerHost) execute(ctx context.Context, run RunInput, accepted AcceptedRun, entry *source.Entry, request store.ReconcileRequest, turn localTurn) error {
+func (h *OwnerHost) execute(ctx, slotCtx context.Context, run RunInput, accepted AcceptedRun, entry *source.Entry, request store.ReconcileRequest, turn localTurn) error {
 	if h.Executor == nil || entry == nil {
 		return errors.New("self execution requires a node host and acquired entry")
 	}
@@ -633,10 +632,6 @@ func (h *OwnerHost) execute(ctx context.Context, run RunInput, accepted Accepted
 	}
 	if result.Kind != runstate.Execute {
 		return nil
-	}
-	slotCtx := turn.slotCtx
-	if slotCtx == nil {
-		slotCtx = ctx
 	}
 	return h.executeAward(ctx, slotCtx, run, accepted, entry, result, turn.claim.give)
 }
