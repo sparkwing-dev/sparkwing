@@ -271,14 +271,8 @@ func (c *localController) maintain(ctx context.Context) error {
 					if storageDone == nil || ctx.Err() != nil || !errors.Is(err, context.DeadlineExceeded) {
 						return err
 					}
-					select {
-					case <-storageDone:
-						storageDone = nil
-						return err
-					default:
-						slog.WarnContext(ctx, "run effect reconciliation timed out during local storage maintenance", "err", err)
-						continue
-					}
+					slog.WarnContext(ctx, "run effect reconciliation timed out during local storage maintenance", "err", err)
+					continue
 				}
 			}
 			if c.services.Maintain != nil && storageDone == nil && !time.Now().Before(nextMaintenance) {
