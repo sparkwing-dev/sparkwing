@@ -31,15 +31,23 @@ func RenderQueueObservation(w io.Writer, qs wingwire.QueueState, waits []control
 	if err := RenderQueue(w, qs, format); err != nil {
 		return err
 	}
+	var rows io.Writer = w
+	prefix := "runner_slot_wait\t"
+	var aligned *tabwriter.Writer
 	if format == "pretty" {
 		if _, err := fmt.Fprintln(w, "\nWaiting for a runner claim"); err != nil {
 			return err
 		}
+		aligned = tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+		rows, prefix = aligned, ""
 	}
 	for _, wait := range waits {
-		if _, err := fmt.Fprintf(w, "%s\twaiting for a runner slot (%d/%d in use)\n", DisplayText(wait.RunID), wait.Used, wait.Capacity); err != nil {
+		if _, err := fmt.Fprintf(rows, "%s%s\twaiting for a runner slot (%d/%d in use)\n", prefix, DisplayText(wait.RunID), wait.Used, wait.Capacity); err != nil {
 			return err
 		}
+	}
+	if aligned != nil {
+		return aligned.Flush()
 	}
 	return nil
 }

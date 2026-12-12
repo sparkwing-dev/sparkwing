@@ -162,7 +162,7 @@ func TestRunsTimingTextNamesItsPhases(t *testing.T) {
 	if err := writeRunsTiming(&out, "check", nil, 20, []runTiming{measureRun(run, steps, events)}, "pretty"); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"check: 1 finished runs", "admit", "idle", "build", "Longest waits:", "created to sealed", "#7", "Failed jobs", "sdk_error"} {
+	for _, want := range []string{"check: 1 finished runs", "admit", "idle", "build", "Longest waits:", "created to sealed: 26m0s\n\nRUN TIMING", "#7", "Failed jobs", "sdk_error"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("missing %q in\n%s", want, out.String())
 		}
@@ -235,5 +235,20 @@ func TestRunsTimingTopRaisesTheBound(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), `"jobs":2,"jobs_returned":2`) || !strings.Contains(out.String(), `"truncated":false`) {
 		t.Fatalf("json page:\n%s", out.String())
+	}
+}
+
+func TestRunsTimingExcludesUnknownAndReversedSealTimes(t *testing.T) {
+	fixture, _, _ := timingFixture()
+	var timings []runTiming
+	for _, timestamps := range [][2]*time.Time{
+		{nil, at(0)}, {at(-60), nil}, {at(0), at(-1)}, {at(-60), at(0)},
+	} {
+		fixture.CreatedAt, fixture.SealedAt = timestamps[0], timestamps[1]
+		timings = append(timings, measureRun(fixture, nil, nil))
+	}
+	summary, _, _ := summarizeTiming("check", nil, timings)
+	if summary.BeforeSeal == nil || summary.BeforeSeal.P50 != time.Minute || summary.BeforeSeal.P90 != time.Minute {
+		t.Fatalf("created-to-sealed percentiles: %+v", summary.BeforeSeal)
 	}
 }

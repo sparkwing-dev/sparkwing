@@ -202,8 +202,9 @@ sparkwing doctor -o json
 ```
 
 The controller checks `wingd/d.log` each minute. When it exceeds 1 MiB, the
-controller copies up to the last 2 MiB to `d.log.1` and truncates the active
-file. Inherited descriptors continue writing to the active file. A write
+controller saves up to the last 2 MiB in `d.log.1` and truncates the active
+file. Older archives move through `d.log.2` to `d.log.5`, for a total archive
+limit of 10 MiB. Inherited descriptors continue writing to the active file. A write
 between the copy and truncation can be lost.
 
 Daemon status, stop and restart use the shared local lifecycle. JSON reports

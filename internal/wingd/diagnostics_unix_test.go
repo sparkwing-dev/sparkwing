@@ -239,24 +239,27 @@ func TestLocalRunnerDiagnosticsDumpsOnSIGUSR1(t *testing.T) {
 	dumped := make(chan error, 1)
 	done := startLocalRunnerDiagnostics(stop, home, id, func(err error) { dumped <- err })
 	defer func() { close(stop); <-done }()
-	if err := syscall.Kill(os.Getpid(), syscall.SIGUSR1); err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	select {
-	case <-ctx.Done():
-		t.Fatal("SIGUSR1 did not produce runner.log.stacks")
-	case err := <-dumped:
+	path := filepath.Join(dir, "runner.log.stacks")
+	for range 2 {
+		if err := syscall.Kill(os.Getpid(), syscall.SIGUSR1); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("SIGUSR1 did not produce runner.log.stacks")
+		case err := <-dumped:
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	data, err := os.ReadFile(filepath.Join(dir, "runner.log.stacks"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(data), "goroutine ") || !strings.Contains(string(data), "goroutines=") {
-		t.Fatalf("invalid stack dump: %s", data)
+		if !strings.Contains(string(data), "goroutine ") || strings.Count(string(data), "goroutines=") != 1 {
+			t.Fatalf("expected a single stack dump: %s", data)
+		}
 	}
 }

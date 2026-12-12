@@ -705,8 +705,10 @@ func writeRunsTiming(out io.Writer, pipeline string, jobFilter []string, rows in
 	if summary.Runs == 0 {
 		return nil
 	}
+	printedRun := false
 	for _, run := range timings {
 		if len(run.Startup) > 0 || run.BeforeSeal != nil {
+			printedRun = true
 			fmt.Fprintf(out, "Run #%d (%s)\n", run.Number, opsview.DisplayText(run.ID))
 			if run.BeforeSeal != nil {
 				fmt.Fprintf(out, "  created to sealed: %s\n", fmtDur(*run.BeforeSeal))
@@ -715,6 +717,9 @@ func writeRunsTiming(out io.Writer, pipeline string, jobFilter []string, rows in
 				return err
 			}
 		}
+	}
+	if printedRun {
+		fmt.Fprintln(out)
 	}
 	pair := func(p percentiles) string { return fmtDur(p.P50) + " / " + fmtDur(p.P90) }
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
