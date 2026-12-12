@@ -31,6 +31,11 @@ func RenderQueueObservation(w io.Writer, qs wingwire.QueueState, waits []control
 	if err := RenderQueue(w, qs, format); err != nil {
 		return err
 	}
+	if format == "pretty" {
+		if _, err := fmt.Fprintln(w, "\nWaiting for a runner claim"); err != nil {
+			return err
+		}
+	}
 	for _, wait := range waits {
 		if _, err := fmt.Fprintf(w, "%s\twaiting for a runner slot (%d/%d in use)\n", DisplayText(wait.RunID), wait.Used, wait.Capacity); err != nil {
 			return err

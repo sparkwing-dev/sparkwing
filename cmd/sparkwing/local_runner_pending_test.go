@@ -76,10 +76,15 @@ func TestPendingRunnerWarningRate(t *testing.T) {
 }
 
 func TestPendingRunnerWarningJournal(t *testing.T) {
+	recorded := false
 	reportPendingRunnerWait(2, wingd.RunnerSlots{Used: 4, Capacity: 4}, 3*time.Minute, func(kind string, data map[string]any) {
 		if kind != "runner_claim_wait" || data["pending_runs"] != 2 || data["runner_slots"] != "4/4" || data["oldest_wait_ms"] != int64(180000) {
 			t.Fatalf("warning journal %s: %v", kind, data)
 		}
+		recorded = true
 		t.Logf("journal %s: %v", kind, data)
 	})
+	if !recorded {
+		t.Fatal("missing runner claim wait journal record")
+	}
 }
