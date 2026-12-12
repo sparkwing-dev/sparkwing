@@ -123,11 +123,12 @@ type localController struct {
 	tenant   *store.Tenant
 	mu       sync.Mutex
 	// reconciled is set once startup recovery has run; workers and admission cancellation need it.
-	reconciled bool
-	quiescence store.ControllerQuiescence
-	running    bool
-	closed     bool
-	closeErr   error
+	reconciled      bool
+	quiescence      store.ControllerQuiescence
+	storageInterval time.Duration
+	running         bool
+	closed          bool
+	closeErr        error
 }
 
 // LocalIdleActivity reads fresh work counts before the controller retires.
@@ -236,7 +237,11 @@ func (c *localController) maintain(ctx context.Context) error {
 	tick := time.NewTicker(maintenanceInterval)
 	defer tick.Stop()
 	var nextMaintenance, nextRetirement time.Time
-	var storageDone chan time.Time
+	var storageDone <-chan time.Time
+	interval := c.storageInterval
+	if interval <= 0 {
+		interval = controller.StorageMaintenanceInterval
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer func() {
 		cancel()
@@ -250,7 +255,7 @@ func (c *localController) maintain(ctx context.Context) error {
 			return nil
 		case completed := <-storageDone:
 			storageDone = nil
-			nextMaintenance = completed.Add(controller.StorageMaintenanceInterval)
+			nextMaintenance = completed.Add(interval)
 		case <-tick.C:
 			if ctx.Err() != nil {
 				return nil
@@ -263,18 +268,25 @@ func (c *localController) maintain(ctx context.Context) error {
 			}
 			if c.services.Complete != nil {
 				if err := c.services.Complete(ctx); err != nil {
-					return err
+					if storageDone == nil || ctx.Err() != nil || !errors.Is(err, context.DeadlineExceeded) {
+						return err
+					}
+					select {
+					case <-storageDone:
+						storageDone = nil
+						return err
+					default:
+						slog.WarnContext(ctx, "run effect reconciliation timed out during local storage maintenance", "err", err)
+						continue
+					}
 				}
 			}
 			if c.services.Maintain != nil && storageDone == nil && !time.Now().Before(nextMaintenance) {
-				if err := c.refreshStorageReservations(ctx); err != nil {
+				done, err := c.startStorageMaintenance(ctx)
+				if err != nil {
 					return err
 				}
-				storageDone = make(chan time.Time, 1)
-				go func(done chan<- time.Time) {
-					c.services.Maintain(ctx)
-					done <- time.Now()
-				}(storageDone)
+				storageDone = done
 			}
 			if c.services.Retire != nil && !time.Now().Before(nextRetirement) && !c.services.Retire(ctx) {
 				nextRetirement = time.Now().Add(controller.RunRetirementInterval)
@@ -283,11 +295,19 @@ func (c *localController) maintain(ctx context.Context) error {
 	}
 }
 
-func (c *localController) refreshStorageReservations(ctx context.Context) error {
+func (c *localController) startStorageMaintenance(ctx context.Context) (<-chan time.Time, error) {
 	// safety: storage and reaping share the SQLite writer. Renew reservations
 	// before starting a pass that can hold the writer across renewal ticks.
 	c.quiescence = store.ControllerQuiescence{}
-	return c.ownRuns(ctx)
+	if err := c.ownRuns(ctx); err != nil {
+		return nil, err
+	}
+	done := make(chan time.Time, 1)
+	go func() {
+		defer func() { done <- time.Now() }()
+		c.services.Maintain(ctx)
+	}()
+	return done, nil
 }
 
 func (c *localController) sweep(ctx context.Context) error {

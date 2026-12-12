@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -168,10 +170,11 @@ func TestStorageMaintenanceStartsWithFreshControllerReservation(t *testing.T) {
 	if remaining := left(ctx); remaining != 31*time.Second {
 		t.Fatalf("quiet tick left %v, want 31 seconds", remaining)
 	}
-	if err := c.refreshStorageReservations(ctx); err != nil {
+	done, err := c.startStorageMaintenance(ctx)
+	if err != nil {
 		t.Fatal(err)
 	}
-	c.services.Maintain(ctx)
+	<-done
 	if !called {
 		t.Fatal("storage maintenance did not run")
 	}
@@ -292,6 +295,7 @@ func TestCompositionMaintainsStorageAfterReadinessWhileOwningStore(t *testing.T)
 		if err := c.Ready(); err != nil {
 			t.Fatal(err)
 		}
+		c.storageInterval = 3 * time.Second
 		ready.Store(true)
 		ctx, cancel := context.WithCancel(t.Context())
 		joined := make(chan error, 1)
@@ -305,8 +309,8 @@ func TestCompositionMaintainsStorageAfterReadinessWhileOwningStore(t *testing.T)
 			}
 		})
 		first, second := <-maintained, <-maintained
-		if second.Sub(first) != controller.StorageMaintenanceInterval {
-			t.Errorf("storage scan interval %s, expected %s", second.Sub(first), controller.StorageMaintenanceInterval)
+		if second.Sub(first) != c.storageInterval {
+			t.Errorf("storage scan interval %s, expected %s", second.Sub(first), c.storageInterval)
 		}
 		if err := c.Close(); err == nil {
 			t.Error("elected store closed while maintenance worker was running")
@@ -520,49 +524,146 @@ func TestLocalStartupSealingMissingKeyStops(t *testing.T) {
 
 func TestBlockedStorageMaintenanceKeepsReapingAndJoins(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ticks := 0
-		passes := 0
+		var ticks, passes atomic.Int32
 		started := make(chan struct{})
 		cancelled := make(chan struct{})
-		release := make(chan struct{})
+		releaseFirst := make(chan struct{})
+		releaseSecond := make(chan struct{})
 		c := openFixture(t, func(_ context.Context, b Binding) (Services, error) {
 			services := serviceFixture(b)
 			services.Complete = func(context.Context) error {
-				ticks++
+				ticks.Add(1)
 				return nil
 			}
 			services.Maintain = func(ctx context.Context) {
-				passes++
-				if passes == 1 {
+				switch passes.Add(1) {
+				case 1:
 					close(started)
+					select {
+					case <-releaseFirst:
+					case <-ctx.Done():
+					}
+				case 2:
 					<-ctx.Done()
 					close(cancelled)
-					<-release
+					<-releaseSecond
 				}
 			}
 			return services, nil
 		})
+		c.storageInterval = 3 * time.Second
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-
 		done := make(chan error, 1)
 		go func() { done <- c.maintain(ctx) }()
+		defer func() {
+			cancel()
+			close(releaseSecond)
+			if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+				t.Error(err)
+			}
+		}()
 		<-started
-		<-time.After(controller.StorageMaintenanceInterval + 2*time.Second)
+		<-time.After(c.storageInterval + time.Second)
 		synctest.Wait()
-		if ticks < 3 || passes != 1 {
-			t.Errorf("while storage blocked: %d reaper ticks, %d storage passes", ticks, passes)
+		if ticks.Load() < 3 || passes.Load() != 1 {
+			t.Errorf("while storage blocked: %d reaper ticks, %d storage passes", ticks.Load(), passes.Load())
+		}
+		close(releaseFirst)
+		synctest.Wait()
+		<-time.After(c.storageInterval - time.Nanosecond)
+		synctest.Wait()
+		if got := passes.Load(); got != 1 {
+			t.Errorf("storage started early: %d passes", got)
+		}
+		<-time.After(time.Nanosecond)
+		synctest.Wait()
+		if got := passes.Load(); got != 2 {
+			t.Fatalf("one interval after completion: %d passes, want 2", got)
 		}
 		cancel()
 		<-cancelled
 		synctest.Wait()
 		select {
 		case err := <-done:
-			close(release)
-			t.Fatalf("maintenance exited before storage joined: %v", err)
+			done <- err
+			t.Errorf("maintenance exited before storage joined: %v", err)
 		default:
 		}
-		close(release)
+	})
+}
+
+func TestRunEffectDeadlineDuringStorageMaintenance(t *testing.T) {
+	for _, active := range []bool{false, true} {
+		t.Run(fmt.Sprintf("active=%t", active), func(t *testing.T) {
+			var logs bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+			t.Cleanup(func() { slog.SetDefault(previous) })
+			synctest.Test(t, func(t *testing.T) {
+				var attempts atomic.Int32
+				c := openFixture(t, func(_ context.Context, b Binding) (Services, error) {
+					services := serviceFixture(b)
+					services.Complete = func(context.Context) error {
+						if attempts.Add(1) == 2 {
+							return fmt.Errorf("reconcile effects: %w", context.DeadlineExceeded)
+						}
+						return nil
+					}
+					if active {
+						services.Maintain = func(ctx context.Context) { <-ctx.Done() }
+					}
+					return services, nil
+				})
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				done := make(chan error, 1)
+				go func() { done <- c.maintain(ctx) }()
+				<-time.After(4 * time.Second)
+				synctest.Wait()
+				if !active {
+					select {
+					case err := <-done:
+						if !errors.Is(err, context.DeadlineExceeded) {
+							t.Errorf("maintenance returned %v, want deadline error", err)
+						}
+					default:
+						t.Error("maintenance kept running without a storage pass")
+					}
+					return
+				}
+				if got := attempts.Load(); got < 3 {
+					t.Errorf("effect reconciliation stopped after %d attempts", got)
+				}
+				if got := strings.Count(logs.String(), "run effect reconciliation timed out during local storage maintenance"); got != 1 {
+					t.Errorf("logged %d timeout warnings, want 1", got)
+				}
+				cancel()
+				if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+					t.Error(err)
+				}
+			})
+		})
+	}
+}
+
+func TestStorageMaintenanceGoexitStillJoins(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		exited := make(chan struct{})
+		c := openFixture(t, func(_ context.Context, b Binding) (Services, error) {
+			services := serviceFixture(b)
+			services.Maintain = func(context.Context) {
+				defer close(exited)
+				runtime.Goexit()
+			}
+			return services, nil
+		})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- c.maintain(ctx) }()
+		<-exited
+		cancel()
 		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
 			t.Fatal(err)
 		}
