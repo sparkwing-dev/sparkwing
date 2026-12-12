@@ -146,7 +146,11 @@ func (o Options) recordTiming(ctx context.Context, stage string, started time.Ti
 		cache = nil
 	}
 	receipt := Timing{Cache: cache, Stage: stage, StartedAt: started.UTC(), DurationMS: max(0, time.Since(started).Milliseconds()), Success: success, Reused: reused}
-	slog.InfoContext(ctx, "source preparation", "stage", stage, "duration_ms", receipt.DurationMS, "success", success, "reused", reused)
+	logger := slog.Default()
+	if o.DiagnosticRunID != "" {
+		logger = logger.With("run_id", o.DiagnosticRunID)
+	}
+	logger.InfoContext(ctx, "source preparation", "stage", stage, "duration_ms", receipt.DurationMS, "success", success, "reused", reused)
 	if o.Timing != nil {
 		o.Timing(ctx, receipt)
 	}

@@ -9,6 +9,10 @@ import (
 )
 
 func (d *Daemon) startDiagnostics(ctxDone <-chan struct{}) <-chan struct{} {
+	return watchDiagnosticSignal(ctxDone, d.quit, d.writeDiagnosticDump)
+}
+
+func watchDiagnosticSignal(ctxDone, quit <-chan struct{}, dump func()) <-chan struct{} {
 	ch := make(chan os.Signal, 1)
 	done := make(chan struct{})
 	signal.Notify(ch, syscall.SIGUSR1)
@@ -19,10 +23,10 @@ func (d *Daemon) startDiagnostics(ctxDone <-chan struct{}) <-chan struct{} {
 			select {
 			case <-ctxDone:
 				return
-			case <-d.quit:
+			case <-quit:
 				return
 			case <-ch:
-				d.writeDiagnosticDump()
+				dump()
 			}
 		}
 	}()

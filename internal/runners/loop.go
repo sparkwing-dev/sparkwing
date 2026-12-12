@@ -360,6 +360,9 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 				}
 				return func(ctx context.Context) { resume(ctx); stop() }, stop
 			})
+			if unit.Unit == capability.UnitTrigger {
+				slog.InfoContext(hostCtx, "runner claimed run", "run_id", unit.RunID)
+			}
 			err := l.Host.Host(hostCtx, unit)
 			slotMu.Lock()
 			finished = true
@@ -368,6 +371,9 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 				release = nil
 			}
 			slotMu.Unlock()
+			if unit.Unit == capability.UnitTrigger {
+				slog.InfoContext(hostCtx, "runner released run", "run_id", unit.RunID)
+			}
 			results <- unitResult{key: key, err: err}
 		}()
 		return nil

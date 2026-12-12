@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"slices"
 	"sync/atomic"
@@ -193,6 +194,9 @@ func (h *OwnerHost) Run(parent context.Context, input RunInput) (completion RunC
 	accepted, err := h.accept(ctx, input, snapshot.Run, entry)
 	if err != nil {
 		return completion, err
+	}
+	if snapshot.Run.Spec == nil {
+		slog.InfoContext(ctx, "run plan sealed", "run_id", input.RunID)
 	}
 	unaccepted.Store(false)
 	if h.Acquire == nil && snapshot.Run.Spec == nil && snapshot.Run.Request.Request.Source.CommittedCheckout {

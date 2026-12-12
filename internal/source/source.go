@@ -56,6 +56,7 @@ type EngineResolver interface {
 
 // Options supplies host-owned workspace and authority separately from sealed source data.
 type Options struct {
+	DiagnosticRunID string
 	// Timing receives host-owned stage receipts independently of SDK output discovery.
 	Timing      func(context.Context, Timing)
 	Prepared    *Prepared

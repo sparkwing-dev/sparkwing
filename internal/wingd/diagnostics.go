@@ -2,6 +2,8 @@ package wingd
 
 import (
 	"fmt"
+	"log/slog"
+	"path/filepath"
 	"runtime"
 	"time"
 )
@@ -53,4 +55,19 @@ func dumpGoroutineStacks(maxBytes int) string {
 	buf := make([]byte, maxBytes)
 	n := runtime.Stack(buf, true)
 	return string(buf[:n])
+}
+
+// StartLocalRunnerDiagnostics listens for stack dump requests until done closes.
+func StartLocalRunnerDiagnostics(done <-chan struct{}, home, id string) <-chan struct{} {
+	path := filepath.Join(home, "runners", LocalRunnerServiceName(home, id), "runner.log.stacks")
+	return watchDiagnosticSignal(done, nil, func() {
+		if err := writeRunnerDiagnosticDump(path); err != nil {
+			slog.Warn("could not save runner goroutine dump", "err", err)
+		}
+	})
+}
+
+func writeRunnerDiagnosticDump(path string) error {
+	return writeAtomicFile(path, []byte(fmt.Sprintf("%s goroutines=%d\n%s",
+		time.Now().UTC().Format(time.RFC3339Nano), runtime.NumGoroutine(), dumpGoroutineStacks(diagnosticsStackBytes))))
 }

@@ -84,5 +84,6 @@ func localAwardSourceOptions(home string, award controllerwire.ClaimedUnit, opti
 			return source.Options{}, err
 		}
 	}
+	sourceOptions.DiagnosticRunID = award.RunID
 	return sourceOptions, nil
 }

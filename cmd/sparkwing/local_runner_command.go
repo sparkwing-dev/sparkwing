@@ -69,6 +69,7 @@ func runLocalRunnerCommand(inv clisurface.Invocation) error {
 	stopping, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	done := make(chan struct{})
+	diagnostics := wingd.StartLocalRunnerDiagnostics(done, home, id)
 	joined := make(chan struct{})
 	go func() {
 		defer close(joined)
@@ -78,7 +79,7 @@ func runLocalRunnerCommand(inv clisurface.Invocation) error {
 		case <-done:
 		}
 	}()
-	defer func() { close(done); <-joined }()
+	defer func() { close(done); <-joined; <-diagnostics }()
 	queue := make(chan error, 1)
 	go func() {
 		// safety: a service stop drains claims without cancelling held jobs or terminal uploads.
