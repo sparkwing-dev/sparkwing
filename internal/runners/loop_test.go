@@ -1391,10 +1391,14 @@ func TestLoopReportsStoppedClaimsBeforeHeldHostJoins(t *testing.T) {
 }
 
 func TestLoopAwaitResumeWaitsForRunnerSlot(t *testing.T) {
-	for _, scenario := range []string{"working", "cancelled", "claim-pending"} {
+	for _, scenario := range []string{"working", "cancelled", "claim-pending", "hosted-owner"} {
 		cancelled := scenario == "cancelled"
 		t.Run(scenario, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
+				kind := capability.UnitNode
+				if scenario == "hosted-owner" {
+					kind = capability.UnitTrigger
+				}
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				finishChild, releaseOther := make(chan struct{}), make(chan struct{})
@@ -1402,7 +1406,7 @@ func TestLoopAwaitResumeWaitsForRunnerSlot(t *testing.T) {
 				returnClaim, otherStarted := make(chan struct{}), make(chan struct{})
 				claims := 0
 				loop := &Loop{
-					Config:       LoopConfig{Version: "v1.0.0", MaxConcurrent: 1, MaxClaims: 2, Kinds: []capability.UnitKind{capability.UnitNode}},
+					Config:       LoopConfig{Version: "v1.0.0", MaxConcurrent: 1, MaxClaims: 2, Kinds: []capability.UnitKind{kind}, LocalController: scenario != "hosted-owner"},
 					CheckVersion: func(context.Context, string) error { return nil },
 					Controller: claimFunc(func(context.Context, controllerwire.ClaimRequest) (controllerwire.ClaimResponse, error) {
 						claims++
@@ -1411,7 +1415,7 @@ func TestLoopAwaitResumeWaitsForRunnerSlot(t *testing.T) {
 							<-returnClaim
 						}
 						id := fmt.Sprint(claims)
-						return controllerwire.ClaimResponse{Claim: &controllerwire.ClaimedUnit{Unit: capability.UnitNode, UnitID: id, RunID: id, Capability: "private"}}, nil
+						return controllerwire.ClaimResponse{Claim: &controllerwire.ClaimedUnit{Unit: kind, UnitID: id, RunID: id, Capability: "private"}}, nil
 					}),
 					Host: hostFunc(func(ctx context.Context, unit controllerwire.ClaimedUnit) error {
 						if unit.RunID == "2" {
@@ -1435,7 +1439,7 @@ func TestLoopAwaitResumeWaitsForRunnerSlot(t *testing.T) {
 				synctest.Wait()
 				select {
 				case <-resumed:
-					t.Error("parent resumed while another job held the only slot")
+					t.Error("parent resumed while another unit held the only slot")
 				default:
 				}
 				if scenario == "claim-pending" {
@@ -1514,8 +1518,11 @@ func TestLoopBoundsQueuedFanoutAndKeepsChildPlanningLive(t *testing.T) {
 				defer func() { suspended.Add(-1); stop() }()
 				select {
 				case group <- struct{}{}:
-					resume(ctx)
+					_, afterRelease := resume(ctx)
 					<-group
+					if afterRelease != nil {
+						afterRelease(ctx)
+					}
 				case <-ctx.Done():
 				}
 				return nil

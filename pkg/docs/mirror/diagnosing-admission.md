@@ -52,6 +52,32 @@ connections and dropped polls hold no admission authority.
 Journal writes do not hold admission. Policy endpoint URLs in records keep only
 the scheme, host and path. Userinfo, query parameters and fragments are omitted.
 
+## When several runs lose their leases together
+
+Use `sparkwing runs logs --run RUN --events-only -o json` to find the recovery
+event for each affected run or job, such as `run_requeued`, `job_requeued` or
+`run_failed`. The event records when the controller changed that claim's
+state. The lease may have expired earlier.
+
+Read `sparkwing runs grep --run RUN --grep host_lease_keeper -o json` for
+each affected run. Group records by keeper instance. Within each instance,
+find the last successful `renewal_finish` and the next failed renewal, or a
+`renewal_start` with no recorded finish. Compare those times with the runner
+log. A missing finish can also mean the trace was incomplete. Check the
+[sequence numbers and stream summary](observability.md#finding-a-run-and-its-logs).
+When a run owner claims a job itself, its renewals can extend the job lease.
+Check the OWNER records for that run as well as the NODE records for the job.
+
+On Unix, capture both processes while renewals are still stalled. Send
+`SIGUSR1` to the daemon and local runner for the affected Sparkwing home.
+Each signal replaces the stack file beside the process log. Copy
+`d.log.stacks` and `runner.log.stacks` to timestamped files before signaling
+the processes again. Compare the heartbeat handler and the headroom sampler
+in the daemon dump. If both are waiting for a database connection, look for
+the goroutine already using the SQLite writer. The runner dump shows whether
+a renewal is waiting for a response. A later snapshot can show whether the
+same operation is still in progress.
+
 ## Queue views
 
 ```sh
