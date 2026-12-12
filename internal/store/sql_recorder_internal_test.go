@@ -17,10 +17,10 @@ var recordingSQLiteDriverSequence atomic.Uint64
 
 func newRecordingStore(t *testing.T) (*Store, *sqlStatementRecorder) {
 	t.Helper()
-	recorder := &sqlStatementRecorder{}
+	recorder := &sqlStatementRecorder{dir: t.TempDir()}
 	driverName := fmt.Sprintf("sparkwing_recording_sqlite_%d", recordingSQLiteDriverSequence.Add(1))
 	sql.Register(driverName, &recordingSQLiteDriver{recorder: recorder})
-	path := filepath.Join(t.TempDir(), "state.db")
+	path := filepath.Join(recorder.dir, "state.db")
 	if err := preparePrivateSQLite(path); err != nil {
 		t.Fatal(err)
 	}
@@ -33,9 +33,11 @@ func newRecordingStore(t *testing.T) (*Store, *sqlStatementRecorder) {
 }
 
 type sqlStatementRecorder struct {
-	mu         sync.Mutex
-	statements []string
-	calls      []recordedSQLCall
+	dir         string
+	afterCommit func()
+	mu          sync.Mutex
+	statements  []string
+	calls       []recordedSQLCall
 }
 
 type recordedSQLCall struct {
@@ -95,7 +97,11 @@ func (c *recordingSQLiteConn) QueryContext(ctx context.Context, query string, ar
 }
 
 func (c *recordingSQLiteConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
-	return c.Conn.(driver.ConnBeginTx).BeginTx(ctx, opts)
+	tx, err := c.Conn.(driver.ConnBeginTx).BeginTx(ctx, opts)
+	if err != nil || c.recorder.afterCommit == nil {
+		return tx, err
+	}
+	return recordingSQLiteTx{Tx: tx, afterCommit: c.recorder.afterCommit}, nil
 }
 
 func (c *recordingSQLiteConn) Ping(ctx context.Context) error {
@@ -121,4 +127,17 @@ func (c *recordingSQLiteConn) CheckNamedValue(value *driver.NamedValue) error {
 		return checker.CheckNamedValue(value)
 	}
 	return driver.ErrSkip
+}
+
+type recordingSQLiteTx struct {
+	driver.Tx
+	afterCommit func()
+}
+
+func (tx recordingSQLiteTx) Commit() error {
+	if err := tx.Tx.Commit(); err != nil {
+		return err
+	}
+	tx.afterCommit()
+	return nil
 }

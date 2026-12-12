@@ -548,7 +548,10 @@ then rechecks cancellation after its final metadata read before returning
 any presence result.
 
 `MarkBlobTombstones` and `CollectBlobTombstones` run in the controller's
-maintenance pass. Record expiry and reachability GC replace `ExpiredOutputRuns`,
+maintenance pass. SQLite selects and marks each batch against the same live
+reference graph in one write transaction, releasing the connection between
+batches. PostgreSQL rechecks each candidate after acquiring its blob lock.
+Record expiry and reachability GC replace `ExpiredOutputRuns`,
 `ReleaseRunOutputs` and `ForgetRunOutputs`. The controller's output-key sweep
 and its separate `output_runs` and `output_tombstones` bookkeeping are removed.
 Copied output records keep their bytes and manifest members after the source

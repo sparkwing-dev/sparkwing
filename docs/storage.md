@@ -48,7 +48,9 @@ retry keeps the staged object; after settlement, it replays the stored receipt
 under current authority. Staging cleanup follows settlement.
 
 Blob collection uses the store's live reference graph and a 24-hour tombstone
-grace period. References added after marking protect their bytes at collection.
+grace period. SQLite marks tombstones in small transactions so lease renewals
+and other writes can run between batches. Each batch checks the current
+reference graph. References added after marking protect their bytes at collection.
 Object age alone cannot delete a live blob. Both physical backends implement the
 collector's deletion interface. Replaying a deletion of absent bytes
 succeeds. The controller supplies its configured backend to the
