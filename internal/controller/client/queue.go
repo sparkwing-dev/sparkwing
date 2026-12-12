@@ -18,7 +18,12 @@ func NewQueueManager(options EngineOptions) (controllerwire.QueueManager, error)
 }
 
 func (c *engineClient) ReadQueue(ctx context.Context) (wingwire.QueueState, error) {
-	var result wingwire.QueueState
+	result, err := c.ReadQueueObservation(ctx)
+	return result.QueueState, err
+}
+
+func (c *engineClient) ReadQueueObservation(ctx context.Context) (controllerwire.QueueObservation, error) {
+	var result controllerwire.QueueObservation
 	err := c.request(ctx, "GET", "/api/v1/queue", "/api/v1/queue", "", nil, &result)
 	return result, err
 }

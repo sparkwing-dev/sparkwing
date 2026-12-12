@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
+	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/cronspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
@@ -12,7 +13,6 @@ import (
 
 	wire "github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
-	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
 type wireOperation struct {
@@ -105,7 +105,7 @@ func wireOperations() map[string]wireOperation {
 		"POST /api/v1/schedules/{schedule}/run":                   operation("Trigger a scheduled run", nil, wire.ScheduleRun{}),
 		"PUT /api/v1/schedules/repos":                             operation("Register repository schedules", wire.ScheduleRepoRequest{}, wire.ScheduleRepoWritten{}),
 		"DELETE /api/v1/schedules/repos":                          operation("Remove repository schedules", nil, wire.ScheduleRepoDeletion{}, query("repo_url", "string")),
-		"GET /api/v1/queue":                                       operation("Read admission state", nil, wingwire.QueueState{}),
+		"GET /api/v1/queue":                                       operation("Read admission state", nil, controllerwire.QueueObservation{}),
 		"GET /api/v1/queue/groups/{group}":                        operation("Read a concurrency group", nil, wire.QueueGroup{}),
 		"POST /api/v1/repositories/resolve":                       operation("Resolve repository identity through team source access", wire.RepositoryResolveRequest{}, runspec.Repository{}),
 		"POST /api/v1/data/source":                                operation("Reserve a source snapshot upload", wire.SourceUploadRequest{}, wire.DataUploadTicket{}),

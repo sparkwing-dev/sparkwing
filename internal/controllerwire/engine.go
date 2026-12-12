@@ -481,6 +481,7 @@ type RunDetail struct {
 	Logs              []blob.LogSubject         `json:"logs"`
 	OwnerClaims       []runstate.OwnerClaimTime `json:"owner_claims,omitempty"`
 	CreatedAt         *time.Time                `json:"created_at,omitempty"`
+	RunnerSlotWait    *RunnerSlotWait           `json:"runner_slot_wait,omitempty"`
 	SealedAt          *time.Time                `json:"sealed_at,omitempty"`
 	StartedAt         *time.Time                `json:"started_at,omitempty"`
 	FinishedAt        *time.Time                `json:"finished_at,omitempty"`

@@ -70,14 +70,15 @@ type Loop struct {
 	CheckVersion func(context.Context, string) error
 	OnError      func(error)
 	// OnClaimsStopped runs once before joining hosts when the claim loop exits.
-	OnClaimsStopped  func()
-	mu               sync.Mutex
-	drain            chan struct{}
-	running          bool
-	draining         bool
-	unreachableSince time.Time
-	claimFailure     error
-	drainingUnits    int
+	OnClaimsStopped   func()
+	ObserveOwnerSlots func(context.Context, func() (int, int))
+	mu                sync.Mutex
+	drain             chan struct{}
+	running           bool
+	draining          bool
+	unreachableSince  time.Time
+	claimFailure      error
+	drainingUnits     int
 }
 
 // HealthError reports unavailable claims while preserving held work and transport recovery.
@@ -206,6 +207,11 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 	workSlots := make(chan struct{}, l.Config.MaxConcurrent)
 	admissionWaiters := make(chan struct{}, l.Config.MaxConcurrent)
 	ownerSlots := make(chan struct{}, l.Config.MaxConcurrent)
+	if l.ObserveOwnerSlots != nil {
+		observeCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		go l.ObserveOwnerSlots(observeCtx, func() (int, int) { return len(ownerSlots), cap(ownerSlots) })
+	}
 	active := make(map[capability.LeaseRef]struct{})
 	awaitChanged := make(chan struct{}, 1)
 	idleSince, pollAt, backoffUntil := time.Now(), time.Time{}, time.Time{}

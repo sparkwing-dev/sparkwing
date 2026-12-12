@@ -35,20 +35,22 @@ type localRunnerDiscovery interface {
 }
 
 type localRunnerProcessSupervisor struct {
-	registry localRunnerDiscovery
-	version  string
-	build    string
-	start    func(context.Context, string) error
-	alive    func(localhostwire.LocalRunnerInstance) (bool, error)
-	report   func(error)
-	limits   wingd.RunnerLimits
-	applied  func(localhostwire.LocalRunnerInstance) (wingd.RunnerLimits, bool)
+	registry     localRunnerDiscovery
+	version      string
+	build        string
+	start        func(context.Context, string) error
+	alive        func(localhostwire.LocalRunnerInstance) (bool, error)
+	report       func(error)
+	observations chan<- string
+	liveID       string
+	limits       wingd.RunnerLimits
+	applied      func(localhostwire.LocalRunnerInstance) (wingd.RunnerLimits, bool)
 	// safety: runners this supervisor started keep whatever limits the service manager granted,
 	// so a refused limit cannot restart them on every check.
 	started map[string]bool
 }
 
-func superviseLocalRunnerProcess(ctx context.Context, host crontimer.Host, reports wingd.LocalReports) error {
+func superviseLocalRunnerProcess(ctx context.Context, host crontimer.Host, reports wingd.LocalReports, monitor *pendingRunnerMonitor, pending func(context.Context, time.Time) (map[string]time.Time, error)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -71,9 +73,20 @@ func superviseLocalRunnerProcess(ctx context.Context, host crontimer.Host, repor
 	if err != nil {
 		return err
 	}
+	var observations chan string
+	if monitor != nil {
+		observations = make(chan string, 1)
+		observeCtx, stop := context.WithCancel(ctx)
+		observed := make(chan struct{})
+		go func() {
+			defer close(observed)
+			monitor.sample(observeCtx, host.SparkwingHome, pending, observations)
+		}()
+		defer func() { stop(); <-observed }()
+	}
 	limits := localRunnerLimits()
 	supervisor := localRunnerProcessSupervisor{
-		registry: registry, version: host.Version, build: build, alive: wingd.LocalRunnerProcessAlive, report: reports.Runner,
+		observations: observations, registry: registry, version: host.Version, build: build, alive: wingd.LocalRunnerProcessAlive, report: reports.Runner,
 		start: func(ctx context.Context, id string) error {
 			return reports.LaunchRunner(func(record func(localhostwire.LocalRunnerInstance)) error {
 				return startLocalRunnerProcess(ctx, host, id, limits, record)
@@ -100,6 +113,10 @@ func (s localRunnerProcessSupervisor) run(ctx context.Context) error {
 				s.report(err)
 			}
 		}
+		select {
+		case s.observations <- s.liveID:
+		default:
+		}
 		if err != nil && ctx.Err() == nil {
 			slog.Error("local runner unavailable; queued jobs wait until it starts", "err", err, "retry_in", delay)
 			delay = min(2*delay, localRunnerMaxRetry)
@@ -116,7 +133,8 @@ func (s localRunnerProcessSupervisor) run(ctx context.Context) error {
 }
 
 // safety: serving counts an outdated runner still active while its successor fails to start; its jobs still run.
-func (s localRunnerProcessSupervisor) ensure(ctx context.Context) (serving bool, err error) {
+func (s *localRunnerProcessSupervisor) ensure(ctx context.Context) (serving bool, err error) {
+	s.liveID = ""
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -125,6 +143,9 @@ func (s localRunnerProcessSupervisor) ensure(ctx context.Context) (serving bool,
 		alive, err := s.alive(instance)
 		if err != nil {
 			return false, fmt.Errorf("inspect local runner %s: %w", instance.ID, err)
+		}
+		if alive {
+			s.liveID = instance.ID
 		}
 		if alive && instance.Version == s.version && instance.BuildIdentity == s.build && s.limitsCurrent(instance) {
 			return true, nil
@@ -158,6 +179,7 @@ func (s localRunnerProcessSupervisor) ensure(ctx context.Context) (serving bool,
 				return serving, errors.New("local runner stopped before activation")
 			}
 			if instance.State == "active" {
+				s.liveID = instance.ID
 				return true, nil
 			}
 		} else if !localRunnerNotFound(err) {

@@ -209,6 +209,9 @@ func writeRunDetail(out io.Writer, detail controllerwire.RunDetail, opts runStat
 	} else {
 		fmt.Fprintf(&text, "%s\t%s\t%s\n", opsview.DisplayText(detail.ID), opsview.DisplayText(detail.Inputs.Pipeline), opsview.DisplayText(detail.Status))
 	}
+	if wait := detail.RunnerSlotWait; wait != nil {
+		fmt.Fprintf(&text, "waiting for a runner slot (%d/%d in use)\n", wait.Used, wait.Capacity)
+	}
 	if detail.CreatedAt != nil {
 		fmt.Fprintf(&text, "created_at\t%s\n", displayTime(detail.CreatedAt))
 	}

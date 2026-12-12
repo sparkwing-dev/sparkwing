@@ -98,3 +98,21 @@ func ValidateQueueGroupName(group string) error {
 func validQueueSelector(s string) bool {
 	return strings.TrimSpace(s) != "" && !strings.ContainsFunc(s, unicode.IsControl)
 }
+
+// RunnerSlotWait describes saturation of the local runner's run-owner slots.
+type RunnerSlotWait struct {
+	Used     int `json:"used"`
+	Capacity int `json:"capacity"`
+}
+
+// QueuedRunnerSlotWait identifies a run in the unclaimed trigger queue.
+type QueuedRunnerSlotWait struct {
+	RunID string `json:"run_id"`
+	RunnerSlotWait
+}
+
+// QueueObservation adds start diagnostics to the controller's queue view.
+type QueueObservation struct {
+	wingwire.QueueState
+	RunnerSlotWaits []QueuedRunnerSlotWait `json:"runner_slot_waits,omitempty"`
+}

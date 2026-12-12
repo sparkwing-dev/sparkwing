@@ -9,11 +9,34 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
 func RenderQueue(w io.Writer, qs wingwire.QueueState, format string) error {
 	return renderQueueAt(w, qs, format, time.Now())
+}
+
+// RenderQueueObservation includes runner waits alongside the admission queue.
+func RenderQueueObservation(w io.Writer, qs wingwire.QueueState, waits []controllerwire.QueuedRunnerSlotWait, format string) error {
+	if len(waits) == 0 {
+		return RenderQueue(w, qs, format)
+	}
+	if format == "json" {
+		return json.NewEncoder(w).Encode(struct {
+			queueStateView
+			RunnerSlotWaits []controllerwire.QueuedRunnerSlotWait `json:"runner_slot_waits"`
+		}{queueStateViewOf(qs, time.Now()), waits})
+	}
+	if err := RenderQueue(w, qs, format); err != nil {
+		return err
+	}
+	for _, wait := range waits {
+		if _, err := fmt.Fprintf(w, "%s\twaiting for a runner slot (%d/%d in use)\n", DisplayText(wait.RunID), wait.Used, wait.Capacity); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // renderQueueAt renders a queue snapshot as of now. Every expected-finish time

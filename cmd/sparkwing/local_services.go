@@ -203,6 +203,9 @@ func bindLocalController(ctx context.Context, b localcontroller.Binding) (_ loca
 		return localcontroller.Services{}, err
 	}
 	schedules.NativeTimer = &timerHost
+	var pendingRunner pendingRunnerMonitor
+	b.Controller.ReadRunnerSlotWait = pendingRunner.status
+	server.WithRunnerSlotQueue(pendingRunner.queue)
 	server.WithLocalSessions(paths.PathsAt(b.Home).SessionLedgerDir())
 	server.WithLocalRunner(controller.LocalRunner{Name: localRunnerName(), Labels: match.SelfAsserted(machineRunner.Labels)})
 	server.WithLocalAdmission(func(ctx context.Context) (wingwire.QueueState, error) {
@@ -231,7 +234,7 @@ func bindLocalController(ctx context.Context, b localcontroller.Binding) (_ loca
 		Deliver:       server.DeliverRunEvents,
 		SealPlaintext: server.RunStartupSealing,
 		Runner: func(ctx context.Context, reports wingd.LocalReports) error {
-			return superviseLocalRunnerProcess(ctx, timerHost, reports)
+			return superviseLocalRunnerProcess(ctx, timerHost, reports, &pendingRunner, b.Store.AsOperator().PendingLocalTriggers)
 		},
 	}, nil
 }

@@ -519,6 +519,8 @@ Read one run's status, attempts, notices and selected view
 
 Show a run's outcome and jobs. Follow it to wait for a final result.
 
+Show when the run was created and, for an unclaimed local run with a saturated runner, the runner slots in use.
+
 Read the same public run detail through a controller profile or the local controller. Numeric run selectors are per-team numbers.
 
 Views: summary, timeline, receipt, errors, tree. Summary includes recorded failing steps and errors for failed jobs. --steps includes all recorded steps. Receipts retain the controller's hashes and settled cost.

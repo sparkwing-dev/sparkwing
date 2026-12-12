@@ -28,6 +28,8 @@ List running and queued work with expected start and finish
 
 Show admission capacity, running holders and waiting work. Use --group to inspect one concurrency group.
 
+On the local controller, show unclaimed runs waiting while all runner owner slots are in use.
+
 ### Flags
 
 | Flag | Description |

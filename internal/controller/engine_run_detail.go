@@ -80,6 +80,9 @@ func (s *EngineController) RunDetail(ctx context.Context, a capability.Authorize
 	if a.Access.Credential == capability.CredentialMember && facts.SecretPreflightRefusal != "" {
 		detail.Notices = append(detail.Notices, engineid.Notice{Kind: engineid.NoticeSecretPreflightRefused, Reason: facts.SecretPreflightRefusal})
 	}
+	if s.ReadRunnerSlotWait != nil && a.Target.Team == string(store.DefaultTeam) && detail.Status == string(runstate.RunPending) && facts.Snapshot.Run.Owner == nil {
+		detail.RunnerSlotWait = s.ReadRunnerSlotWait(detail.ID)
+	}
 	return detail, nil
 }
 

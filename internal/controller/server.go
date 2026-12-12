@@ -149,6 +149,7 @@ type Server struct {
 	localSchedules               *crons.Service
 	localScheduleProver          LocalScheduleProver
 	localScheduleEnvironments    LocalScheduleEnvironments
+	runnerSlotQueue              func() []controllerwire.QueuedRunnerSlotWait
 	localAdmission               LocalAdmission
 	nodeSnapshotOmissionDisabled bool
 }

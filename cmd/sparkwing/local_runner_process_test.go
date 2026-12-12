@@ -403,7 +403,7 @@ func TestLocalRunnerSupervisorRequiresTheLaunchGuard(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	home := t.TempDir()
 	t.Setenv("SPARKWING_HOME", home)
-	err := superviseLocalRunnerProcess(t.Context(), crontimer.Host{SparkwingHome: home}, wingd.LocalReports{})
+	err := superviseLocalRunnerProcess(t.Context(), crontimer.Host{SparkwingHome: home}, wingd.LocalReports{}, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "launch guard") {
 		t.Fatalf("runner supervisor without launch guard = %v", err)
 	}

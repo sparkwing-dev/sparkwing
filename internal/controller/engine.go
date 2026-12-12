@@ -14,20 +14,21 @@ import (
 
 // EngineController applies authorized operations through store transactions.
 type EngineController struct {
-	authority         engineAuthority
-	cancelCommitted   func()
-	planAccepted      func(store.Team)
-	operator          AuthorityRevoker
-	authorization     routepolicy.Authorization
-	RunnerPolicy      RunnerAdmissionPolicy
-	LocalRunnerPolicy RunnerAdmissionPolicy
-	VersionPolicy     *SignedEngineVersionPolicy
-	Units             UnitRenewer
-	Launcher          LauncherSyncReader
-	ResolveTenant     func(context.Context, store.Team) (TenantHandle, error)
-	ResolveOperator   func(context.Context) (AuthorityRevoker, error)
-	ProjectScheduling func(store.RunSnapshot) (store.ScheduleSnapshot, error)
-	ReadRunStatus     func(context.Context, store.Team, string) (RunStatusFacts, error)
+	authority          engineAuthority
+	cancelCommitted    func()
+	planAccepted       func(store.Team)
+	operator           AuthorityRevoker
+	authorization      routepolicy.Authorization
+	RunnerPolicy       RunnerAdmissionPolicy
+	LocalRunnerPolicy  RunnerAdmissionPolicy
+	VersionPolicy      *SignedEngineVersionPolicy
+	Units              UnitRenewer
+	Launcher           LauncherSyncReader
+	ResolveTenant      func(context.Context, store.Team) (TenantHandle, error)
+	ResolveOperator    func(context.Context) (AuthorityRevoker, error)
+	ProjectScheduling  func(store.RunSnapshot) (store.ScheduleSnapshot, error)
+	ReadRunnerSlotWait func(string) *controllerwire.RunnerSlotWait
+	ReadRunStatus      func(context.Context, store.Team, string) (RunStatusFacts, error)
 	// ClaimWake lets an empty untargeted claim that asks to wait be held until
 	// work may have arrived. Nil answers non-Cloud claims at once.
 	ClaimWake    ClaimWake
