@@ -20,6 +20,27 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.90.7] - 2026-12-12
+
+### Fixed
+
+- **runner:** Jobs sharing a concurrency group can proceed when another run takes a waiting job's runner slot
+  Returning an unstarted job preserves its queue deadline. Cancelling its run
+  ends the wait for a runner slot so the run can finish.
+
+## [v0.90.6] - 2026-12-12
+
+### Fixed
+
+- **controller:** Keep local lease reaping active during storage maintenance
+  The hourly pass runs alongside the reaper and joins on controller shutdown.
+  If run effect reconciliation times out during a storage pass, the local
+  controller logs a warning and retries on the next tick.
+
+### Docs
+
+- **controller:** Explain how to capture a stalled lease renewal across multiple local runs
+
 ## [v0.90.5] - 2026-12-12
 
 ### Added

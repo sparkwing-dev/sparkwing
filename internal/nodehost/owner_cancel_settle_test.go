@@ -126,7 +126,7 @@ func TestOwnerSettlesAJobItsRunCancelledJustAfterMachineAdmission(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := host.executeAward(t.Context(), RunInput{GrantedRunner: input.GrantedRunner}, input.Accepted, &source.Entry{Engine: input.Engine}, runstate.ReconciledNode{Node: award}, nil); err != nil {
+	if err := host.executeAward(t.Context(), t.Context(), RunInput{GrantedRunner: input.GrantedRunner}, input.Accepted, &source.Entry{Engine: input.Engine}, runstate.ReconciledNode{Node: award}, nil); err != nil {
 		t.Fatalf("the run's cancellation failed its owner: %v", err)
 	}
 	storedCancellation(t, f, input)

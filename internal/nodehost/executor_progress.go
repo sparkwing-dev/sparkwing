@@ -24,8 +24,8 @@ func executorAttemptTimeout(ctx context.Context) error {
 
 type awaitSlotKey struct{}
 
-// WithAwaitSlot installs a slot suspension hook. Suspending releases capacity;
-// its returned resume function must reacquire it or wait for context cancellation.
+// WithAwaitSlot installs a slot suspension hook for child waits. The hook
+// releases capacity and returns a resume function that follows the host's slot policy.
 func WithAwaitSlot(ctx context.Context, suspend func() func(context.Context)) context.Context {
 	return context.WithValue(ctx, awaitSlotKey{}, suspend)
 }
