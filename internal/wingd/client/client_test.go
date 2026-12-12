@@ -113,14 +113,15 @@ func TestEnsureDaemon_SpawnsWhenAbsent(t *testing.T) {
 
 func TestEnsureDaemon_BoundsAnUnreachablePredecessorElection(t *testing.T) {
 	home := shortHome(t)
-	_ = runDaemon(t, home, "v1.0.0")
-	sock, err := wingd.EnsureSocketPath(home)
+	lock, err := wingd.AcquireControllerLock(home)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(wingd.APISocketBeside(sock)); err != nil {
-		t.Fatalf("hide predecessor listener: %v", err)
-	}
+	t.Cleanup(func() {
+		if err := lock.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()

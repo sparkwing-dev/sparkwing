@@ -2,9 +2,11 @@ package client
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -28,28 +30,35 @@ func TestEnsureDaemon_SurfacesDaemonBindFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(sock, "block"), 0o700); err != nil {
+	if runtime.GOOS == "windows" {
+		listener, err := wingd.ListenSocket(sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = listener.Close() })
+	} else if err := os.MkdirAll(filepath.Join(sock, "block"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	logPath, _ := wingd.LogPath(home)
 
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	var bindErr error
 	spawn := func(h, v string) error {
 		d, derr := wingd.New(wingd.Config{Home: h, Version: v, Sampler: bindDiagnosticSampler{}})
 		if derr != nil {
 			return derr
 		}
-		runErr := d.Run(context.Background())
-		if runErr != nil {
+		bindErr = d.Run(ctx)
+		if bindErr != nil {
 			if f, ferr := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); ferr == nil {
-				fmt.Fprintf(f, "sparkwing error: %v\n", runErr)
+				fmt.Fprintf(f, "sparkwing error: %v\n", bindErr)
 				_ = f.Close()
 			}
 		}
 		return nil
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-	defer cancel()
 	_, err = EnsureDaemon(ctx, Options{
 		Home:        home,
 		Spawn:       spawn,
@@ -59,7 +68,7 @@ func TestEnsureDaemon_SurfacesDaemonBindFailure(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected EnsureDaemon to fail when the daemon cannot bind")
 	}
-	if !strings.Contains(err.Error(), "bind") {
+	if bindErr == nil || errors.Is(bindErr, context.DeadlineExceeded) || !strings.Contains(err.Error(), bindErr.Error()) {
 		t.Fatalf("error should surface the daemon bind failure, got: %v", err)
 	}
 	if !strings.Contains(err.Error(), logPath) {

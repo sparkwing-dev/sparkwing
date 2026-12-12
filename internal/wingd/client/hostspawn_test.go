@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -51,8 +52,12 @@ func TestSpawnUnstartableHostNamesTheExecutable(t *testing.T) {
 	home := shortHome(t)
 	missing := filepath.Join(t.TempDir(), "sparkwign")
 	spawn := func(home, version string) error { return spawnDetached(missing, home, version) }
+	namesMissingExecutable := func(err error) bool {
+		return (errors.Is(err, os.ErrNotExist) || errors.Is(err, exec.ErrNotFound)) &&
+			(strings.Contains(err.Error(), missing) || strings.Contains(err.Error(), strconv.Quote(missing)))
+	}
 	err := spawn(home, "")
-	if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), missing) {
+	if !namesMissingExecutable(err) {
 		t.Fatalf("spawn error = %v, want missing executable %s", err, missing)
 	}
 
@@ -63,7 +68,7 @@ func TestSpawnUnstartableHostNamesTheExecutable(t *testing.T) {
 		DialTimeout: 200 * time.Millisecond,
 		Backoff:     10 * time.Millisecond,
 	})
-	if !errors.Is(cerr, os.ErrNotExist) || !strings.Contains(cerr.Error(), missing) {
+	if !namesMissingExecutable(cerr) {
 		t.Fatalf("connect error = %v, want missing executable %s", cerr, missing)
 	}
 	if errors.Is(cerr, errDaemonUnreachable) {

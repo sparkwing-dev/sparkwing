@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -21,6 +20,17 @@ func blockSocket(t *testing.T, home string) {
 		t.Fatalf("socket path: %v", err)
 	}
 	dir := filepath.Dir(sock)
+	if runtime.GOOS == "windows" {
+		file, err := os.OpenFile(dir, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Remove(dir) })
+		if err := file.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatalf("mkdir socket dir: %v", err)
 	}
@@ -46,8 +56,8 @@ func TestQuery_UnreachableSocketIsNotAnIdleMachine(t *testing.T) {
 	if !errors.Is(err, errDaemonUnreachable) {
 		t.Fatalf("Query against a blocked socket: got %v, want errDaemonUnreachable", err)
 	}
-	if runtime.GOOS == "windows" && !errors.Is(err, syscall.Errno(10061)) {
-		t.Errorf("error does not retain native connection refusal: %v", err)
+	if !errors.Is(err, os.ErrPermission) {
+		t.Errorf("error does not retain socket directory refusal: %v", err)
 	}
 	if errors.Is(err, ErrNoDaemon) {
 		t.Errorf("a blocked socket was reported as no daemon running: %v", err)
