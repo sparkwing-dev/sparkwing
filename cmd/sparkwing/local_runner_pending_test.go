@@ -9,16 +9,8 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
+	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
-
-type queueSlotReader struct {
-	queueManagerFake
-	waits []controllerwire.QueuedRunnerSlotWait
-}
-
-func (f *queueSlotReader) ReadQueueObservation(context.Context) (controllerwire.QueueObservation, error) {
-	return controllerwire.QueueObservation{QueueState: f.queue, RunnerSlotWaits: f.waits}, nil
-}
 
 func TestRunnerSlotWaitInStatusAndQueueCommands(t *testing.T) {
 	now := time.Now()
@@ -31,7 +23,7 @@ func TestRunnerSlotWaitInStatusAndQueueCommands(t *testing.T) {
 			if err := observeRunStatus(t.Context(), statusInvocation(t, "-o", format, "--exit-zero"), &statusReader{details: []controllerwire.RunDetail{detail}}, &status, nil); exitCodeFor(err) != 3 {
 				t.Fatalf("pending exit: %v", err)
 			}
-			manager := &queueSlotReader{waits: monitor.queue()}
+			manager := &queueManagerFake{queue: wingwire.QueueState{RunnerSlotWaits: monitor.queue()}}
 			deps := queueDependencies{connect: func(context.Context, string) (controllerwire.QueueManager, func(), error) {
 				return manager, func() {}, nil
 			}}

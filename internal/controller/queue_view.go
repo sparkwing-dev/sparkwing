@@ -41,7 +41,7 @@ func (s *Server) WithLocalAdmission(read LocalAdmission) *Server {
 }
 
 // WithRunnerSlotQueue adds local run-owner waits to the queue observation.
-func (s *Server) WithRunnerSlotQueue(read func() []controllerwire.QueuedRunnerSlotWait) {
+func (s *Server) WithRunnerSlotQueue(read func() []wingwire.QueuedRunnerSlotWait) {
 	s.runnerSlotQueue = read
 }
 
@@ -120,11 +120,10 @@ func (s *Server) handleQueueStateView(w http.ResponseWriter, r *http.Request, a 
 		}
 	}
 
-	observation := controllerwire.QueueObservation{QueueState: qs}
 	if s.runnerSlotQueue != nil && a.Target.Team == string(store.DefaultTeam) {
-		observation.RunnerSlotWaits = s.runnerSlotQueue()
+		qs.RunnerSlotWaits = s.runnerSlotQueue()
 	}
-	writeJSON(w, http.StatusOK, observation)
+	writeJSON(w, http.StatusOK, qs)
 	return nil
 }
 

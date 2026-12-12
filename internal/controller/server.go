@@ -34,6 +34,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/sourceurl"
 	"github.com/sparkwing-dev/sparkwing/internal/storage"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
+	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
@@ -149,7 +150,7 @@ type Server struct {
 	localSchedules               *crons.Service
 	localScheduleProver          LocalScheduleProver
 	localScheduleEnvironments    LocalScheduleEnvironments
-	runnerSlotQueue              func() []controllerwire.QueuedRunnerSlotWait
+	runnerSlotQueue              func() []wingwire.QueuedRunnerSlotWait
 	localAdmission               LocalAdmission
 	nodeSnapshotOmissionDisabled bool
 }

@@ -603,6 +603,15 @@ type QueueState struct {
 	// the state comes from a controller's unified admission view. Empty for
 	// the local daemon, which arbitrates only its own host.
 	Runners []RunnerHeadroom `json:"runners,omitempty"`
+	// RunnerSlotWaits lists unclaimed runs observed while the local runner's owner slots are full.
+	RunnerSlotWaits []QueuedRunnerSlotWait `json:"runner_slot_waits,omitempty"`
+}
+
+// QueuedRunnerSlotWait reports owner-slot occupancy for an unclaimed run.
+type QueuedRunnerSlotWait struct {
+	RunID    string `json:"run_id"`
+	Used     int    `json:"used"`
+	Capacity int    `json:"capacity"`
 }
 
 // RunnerHeadroom is one registered runner's most recently advertised free

@@ -11,6 +11,7 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
+	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
 const (
@@ -69,14 +70,14 @@ func (m *pendingRunnerMonitor) status(runID string) *controllerwire.RunnerSlotWa
 	return &controllerwire.RunnerSlotWait{Used: snapshot.slots.Used, Capacity: snapshot.slots.Capacity}
 }
 
-func (m *pendingRunnerMonitor) queue() []controllerwire.QueuedRunnerSlotWait {
+func (m *pendingRunnerMonitor) queue() []wingwire.QueuedRunnerSlotWait {
 	snapshot := m.saturated()
 	if snapshot == nil {
 		return nil
 	}
-	var queue []controllerwire.QueuedRunnerSlotWait
+	var queue []wingwire.QueuedRunnerSlotWait
 	for _, id := range slices.Sorted(maps.Keys(snapshot.waits)) {
-		queue = append(queue, controllerwire.QueuedRunnerSlotWait{RunID: id, RunnerSlotWait: controllerwire.RunnerSlotWait{Used: snapshot.slots.Used, Capacity: snapshot.slots.Capacity}})
+		queue = append(queue, wingwire.QueuedRunnerSlotWait{RunID: id, Used: snapshot.slots.Used, Capacity: snapshot.slots.Capacity})
 	}
 	return queue
 }

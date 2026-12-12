@@ -9,7 +9,6 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
@@ -17,20 +16,7 @@ func RenderQueue(w io.Writer, qs wingwire.QueueState, format string) error {
 	return renderQueueAt(w, qs, format, time.Now())
 }
 
-// RenderQueueObservation includes runner waits alongside the admission queue.
-func RenderQueueObservation(w io.Writer, qs wingwire.QueueState, waits []controllerwire.QueuedRunnerSlotWait, format string) error {
-	if len(waits) == 0 {
-		return RenderQueue(w, qs, format)
-	}
-	if format == "json" {
-		return json.NewEncoder(w).Encode(struct {
-			queueStateView
-			RunnerSlotWaits []controllerwire.QueuedRunnerSlotWait `json:"runner_slot_waits"`
-		}{queueStateViewOf(qs, time.Now()), waits})
-	}
-	if err := RenderQueue(w, qs, format); err != nil {
-		return err
-	}
+func renderRunnerSlotWaits(w io.Writer, waits []wingwire.QueuedRunnerSlotWait, format string) error {
 	rows := w
 	prefix := "runner_slot_wait\t"
 	var aligned *tabwriter.Writer
@@ -56,15 +42,20 @@ func RenderQueueObservation(w io.Writer, qs wingwire.QueueState, waits []control
 // is projected from that instant, so a caller holding a fixed clock gets
 // deterministic output.
 func renderQueueAt(w io.Writer, qs wingwire.QueueState, format string, now time.Time) error {
-	switch format {
-	case "json":
-		enc := json.NewEncoder(w)
-		return enc.Encode(queueStateViewOf(qs, now))
-	case "plain":
-		return renderQueuePlain(w, qs, now)
-	default:
-		return renderQueuePrettyAt(w, qs, now)
+	if format == "json" {
+		return json.NewEncoder(w).Encode(queueStateViewOf(qs, now))
 	}
+	render := renderQueuePrettyAt
+	if format == "plain" {
+		render = renderQueuePlain
+	}
+	if err := render(w, qs, now); err != nil {
+		return err
+	}
+	if len(qs.RunnerSlotWaits) > 0 {
+		return renderRunnerSlotWaits(w, qs.RunnerSlotWaits, format)
+	}
+	return nil
 }
 
 func renderQueuePlain(w io.Writer, qs wingwire.QueueState, now time.Time) error {

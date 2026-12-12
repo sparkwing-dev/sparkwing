@@ -136,24 +136,13 @@ func manageQueue(ctx context.Context, inv clisurface.Invocation, manager control
 		}
 		return renderQueueGroup(out, result, format)
 	}
-	var waits []controllerwire.QueuedRunnerSlotWait
-	var result wingwire.QueueState
-	var err error
-	if reader, ok := manager.(interface {
-		ReadQueueObservation(context.Context) (controllerwire.QueueObservation, error)
-	}); ok {
-		var observation controllerwire.QueueObservation
-		observation, err = reader.ReadQueueObservation(ctx)
-		result, waits = observation.QueueState, observation.RunnerSlotWaits
-	} else {
-		result, err = manager.ReadQueue(ctx)
-	}
+	result, err := manager.ReadQueue(ctx)
 	if err != nil {
 		return err
 	}
 	// safety: buffer the shared renderer because its text paths do not return write failures.
 	var buffer bytes.Buffer
-	if err := renderQueueObservation(&buffer, result, waits, format); err != nil {
+	if err := renderQueue(&buffer, result, format); err != nil {
 		return err
 	}
 	_, err = out.Write(buffer.Bytes())
@@ -206,10 +195,6 @@ func fmtQueueTime(value time.Time) string {
 }
 
 func renderQueue(w io.Writer, qs wingwire.QueueState, format string) error {
-	return renderQueueObservation(w, qs, nil, format)
-}
-
-func renderQueueObservation(w io.Writer, qs wingwire.QueueState, waits []controllerwire.QueuedRunnerSlotWait, format string) error {
 	if invokedName() != defaultCLIName {
 		qs.Holders = slices.Clone(qs.Holders)
 		for i, holder := range qs.Holders {
@@ -218,5 +203,5 @@ func renderQueueObservation(w io.Writer, qs wingwire.QueueState, waits []control
 			}
 		}
 	}
-	return opsview.RenderQueueObservation(w, qs, waits, format)
+	return opsview.RenderQueue(w, qs, format)
 }

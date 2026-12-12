@@ -3509,94 +3509,6 @@ components:
         - position
       type: object
       x-sparkwing-go-type: controllerwire.QueueGroupWaiter
-    internal.controllerwire.QueueObservation:
-      additionalProperties: true
-      properties:
-        admission_mode:
-          type: string
-        admission_revision:
-          type: integer
-        budget:
-          anyOf:
-            - $ref: '#/components/schemas/pkg.wingwire.BudgetState'
-            - type: "null"
-        capacity_change:
-          anyOf:
-            - $ref: '#/components/schemas/pkg.wingwire.CapacityChange'
-            - type: "null"
-        container:
-          anyOf:
-            - $ref: '#/components/schemas/pkg.wingwire.ContainerLimit'
-            - type: "null"
-        daemon_uptime_ms:
-          type: integer
-        daemon_version:
-          type: string
-        events:
-          anyOf:
-            - $ref: '#/components/schemas/pkg.wingwire.EventsWindow'
-            - type: "null"
-        expected_clear_ms:
-          anyOf:
-            - type: integer
-            - type: "null"
-        external_attribution:
-          anyOf:
-            - $ref: '#/components/schemas/pkg.wingwire.ExternalAttribution'
-            - type: "null"
-        external_measurement_age_ms:
-          type: integer
-        external_sample_age_ms:
-          type: integer
-        holders:
-          anyOf:
-            - items:
-                $ref: '#/components/schemas/pkg.wingwire.Holder'
-              type: array
-            - type: "null"
-        ignore_external:
-          type: boolean
-        resources:
-          anyOf:
-            - items:
-                $ref: '#/components/schemas/pkg.wingwire.ResourceState'
-              type: array
-            - type: "null"
-        runner_slot_waits:
-          anyOf:
-            - items:
-                $ref: '#/components/schemas/internal.controllerwire.QueuedRunnerSlotWait'
-              type: array
-            - type: "null"
-        runners:
-          anyOf:
-            - items:
-                $ref: '#/components/schemas/pkg.wingwire.RunnerHeadroom'
-              type: array
-            - type: "null"
-        waiters:
-          anyOf:
-            - items:
-                $ref: '#/components/schemas/pkg.wingwire.Waiter'
-              type: array
-            - type: "null"
-      type: object
-      x-sparkwing-go-type: controllerwire.QueueObservation
-    internal.controllerwire.QueuedRunnerSlotWait:
-      additionalProperties: true
-      properties:
-        capacity:
-          type: integer
-        run_id:
-          type: string
-        used:
-          type: integer
-      required:
-        - run_id
-        - used
-        - capacity
-      type: object
-      x-sparkwing-go-type: controllerwire.QueuedRunnerSlotWait
     internal.controllerwire.Receipt:
       additionalProperties: true
       properties:
@@ -8070,6 +7982,94 @@ components:
         - average_memory_bytes
       type: object
       x-sparkwing-go-type: wingwire.ProcessUsage
+    pkg.wingwire.QueueState:
+      additionalProperties: true
+      properties:
+        admission_mode:
+          type: string
+        admission_revision:
+          type: integer
+        budget:
+          anyOf:
+            - $ref: '#/components/schemas/pkg.wingwire.BudgetState'
+            - type: "null"
+        capacity_change:
+          anyOf:
+            - $ref: '#/components/schemas/pkg.wingwire.CapacityChange'
+            - type: "null"
+        container:
+          anyOf:
+            - $ref: '#/components/schemas/pkg.wingwire.ContainerLimit'
+            - type: "null"
+        daemon_uptime_ms:
+          type: integer
+        daemon_version:
+          type: string
+        events:
+          anyOf:
+            - $ref: '#/components/schemas/pkg.wingwire.EventsWindow'
+            - type: "null"
+        expected_clear_ms:
+          anyOf:
+            - type: integer
+            - type: "null"
+        external_attribution:
+          anyOf:
+            - $ref: '#/components/schemas/pkg.wingwire.ExternalAttribution'
+            - type: "null"
+        external_measurement_age_ms:
+          type: integer
+        external_sample_age_ms:
+          type: integer
+        holders:
+          anyOf:
+            - items:
+                $ref: '#/components/schemas/pkg.wingwire.Holder'
+              type: array
+            - type: "null"
+        ignore_external:
+          type: boolean
+        resources:
+          anyOf:
+            - items:
+                $ref: '#/components/schemas/pkg.wingwire.ResourceState'
+              type: array
+            - type: "null"
+        runner_slot_waits:
+          anyOf:
+            - items:
+                $ref: '#/components/schemas/pkg.wingwire.QueuedRunnerSlotWait'
+              type: array
+            - type: "null"
+        runners:
+          anyOf:
+            - items:
+                $ref: '#/components/schemas/pkg.wingwire.RunnerHeadroom'
+              type: array
+            - type: "null"
+        waiters:
+          anyOf:
+            - items:
+                $ref: '#/components/schemas/pkg.wingwire.Waiter'
+              type: array
+            - type: "null"
+      type: object
+      x-sparkwing-go-type: wingwire.QueueState
+    pkg.wingwire.QueuedRunnerSlotWait:
+      additionalProperties: true
+      properties:
+        capacity:
+          type: integer
+        run_id:
+          type: string
+        used:
+          type: integer
+      required:
+        - run_id
+        - used
+        - capacity
+      type: object
+      x-sparkwing-go-type: wingwire.QueuedRunnerSlotWait
     pkg.wingwire.RejectionCount:
       additionalProperties: true
       properties:
@@ -12231,7 +12231,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/internal.controllerwire.QueueObservation'
+                $ref: '#/components/schemas/pkg.wingwire.QueueState'
           description: Successful response.
         default:
           content:

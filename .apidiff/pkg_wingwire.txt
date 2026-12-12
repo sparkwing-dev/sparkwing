@@ -325,6 +325,8 @@ type QueueState struct {
 	ExternalAttribution *ExternalAttribution
 
 	Runners []RunnerHeadroom
+
+	RunnerSlotWaits []QueuedRunnerSlotWait
 }
 type Queued struct {
 	RunID string
@@ -334,6 +336,11 @@ type Queued struct {
 	QueueLength int
 
 	BlockingReason string
+}
+type QueuedRunnerSlotWait struct {
+	RunID    string
+	Used     int
+	Capacity int
 }
 type RejectionCount struct {
 	Cause string
