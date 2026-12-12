@@ -20,6 +20,21 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.90.4] - 2026-12-12
+
+### Changed
+
+- **admission:** Count local jobs skipped by their own condition in CPU burst history
+  An admitted job that ends on a true `SkipIf` contributes the recorded
+  duration of its sole attempt. The longest qualifying attempt in the
+  window still sets the p99.
+
+
+- **cache:** Let up to four jobs per process check memos before machine admission
+  Early checks share one preparation slot so a busy machine can resolve
+  several warm hits without starting several unreserved builds. Jobs that
+  cannot enter an early check wait for normal admission.
+
 ## [v0.90.3] - 2026-12-11
 
 ### Fixed
