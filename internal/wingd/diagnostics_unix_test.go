@@ -236,27 +236,27 @@ func TestLocalRunnerDiagnosticsDumpsOnSIGUSR1(t *testing.T) {
 		t.Fatal(err)
 	}
 	stop := make(chan struct{})
-	done := StartLocalRunnerDiagnostics(stop, home, id)
+	dumped := make(chan error, 1)
+	done := startLocalRunnerDiagnostics(stop, home, id, func(err error) { dumped <- err })
 	defer func() { close(stop); <-done }()
 	if err := syscall.Kill(os.Getpid(), syscall.SIGUSR1); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			t.Fatal("SIGUSR1 did not produce runner.log.stacks")
-		case <-ticker.C:
-			data, err := os.ReadFile(filepath.Join(dir, "runner.log.stacks"))
-			if err == nil {
-				if !strings.Contains(string(data), "goroutine ") || !strings.Contains(string(data), "goroutines=") {
-					t.Fatalf("invalid stack dump: %s", data)
-				}
-				return
-			}
+	select {
+	case <-ctx.Done():
+		t.Fatal("SIGUSR1 did not produce runner.log.stacks")
+	case err := <-dumped:
+		if err != nil {
+			t.Fatal(err)
 		}
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "runner.log.stacks"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "goroutine ") || !strings.Contains(string(data), "goroutines=") {
+		t.Fatalf("invalid stack dump: %s", data)
 	}
 }

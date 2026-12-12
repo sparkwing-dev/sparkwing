@@ -59,12 +59,16 @@ func dumpGoroutineStacks(maxBytes int) string {
 
 // StartLocalRunnerDiagnostics listens for stack dump requests until done closes.
 func StartLocalRunnerDiagnostics(done <-chan struct{}, home, id string) <-chan struct{} {
-	path := filepath.Join(home, "runners", LocalRunnerServiceName(home, id), "runner.log.stacks")
-	return watchDiagnosticSignal(done, nil, func() {
-		if err := writeRunnerDiagnosticDump(path); err != nil {
+	return startLocalRunnerDiagnostics(done, home, id, func(err error) {
+		if err != nil {
 			slog.Warn("could not save runner goroutine dump", "err", err)
 		}
 	})
+}
+
+func startLocalRunnerDiagnostics(done <-chan struct{}, home, id string, report func(error)) <-chan struct{} {
+	path := filepath.Join(home, "runners", LocalRunnerServiceName(home, id), "runner.log.stacks")
+	return watchDiagnosticSignal(done, nil, func() { report(writeRunnerDiagnosticDump(path)) })
 }
 
 func writeRunnerDiagnosticDump(path string) error {

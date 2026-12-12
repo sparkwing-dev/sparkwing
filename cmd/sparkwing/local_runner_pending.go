@@ -15,7 +15,7 @@ import (
 
 const (
 	pendingRunnerSampleInterval = 10 * time.Second
-	// The threshold leaves ordinary claim polling and transient controller delays time to clear.
+	// safety: The threshold leaves ordinary claim polling and transient controller delays time to clear.
 	pendingRunnerWarningInterval = 3 * time.Minute
 )
 
