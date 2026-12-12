@@ -20,6 +20,29 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.90.5] - 2026-12-12
+
+### Added
+
+- **cli:** Show creation through plan acceptance in run timing
+  and the creation timestamp in run status
+
+
+- **controller:** Log and journal a warning when a run has waited three minutes
+  for a local runner claim
+
+
+- **cli:** Show unclaimed local runs waiting when all runner owner slots are
+  in use
+
+
+- **runner:** Dump goroutine stacks on SIGUSR1 on Unix and include run IDs
+  in run claim, preparation, plan seal, and release logs
+
+### Changed
+
+- **controller:** Retain five rotated controller logs of up to 2 MiB each
+
 ## [v0.90.4] - 2026-12-12
 
 ### Changed
