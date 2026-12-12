@@ -31,7 +31,7 @@ func RenderQueueObservation(w io.Writer, qs wingwire.QueueState, waits []control
 	if err := RenderQueue(w, qs, format); err != nil {
 		return err
 	}
-	var rows io.Writer = w
+	rows := w
 	prefix := "runner_slot_wait\t"
 	var aligned *tabwriter.Writer
 	if format == "pretty" {
