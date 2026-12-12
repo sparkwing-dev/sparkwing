@@ -1047,6 +1047,28 @@
               "omitempty": true
             }
           ]
+        },
+        {
+          "name": "runner_slot_waits",
+          "kind": "[]struct",
+          "omitempty": true,
+          "fields": [
+            {
+              "name": "run_id",
+              "kind": "string",
+              "omitempty": false
+            },
+            {
+              "name": "used",
+              "kind": "int",
+              "omitempty": false
+            },
+            {
+              "name": "capacity",
+              "kind": "int",
+              "omitempty": false
+            }
+          ]
         }
       ]
     },
