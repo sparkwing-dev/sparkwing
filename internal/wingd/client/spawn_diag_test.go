@@ -2,7 +2,6 @@ package client
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -68,7 +67,10 @@ func TestEnsureDaemon_SurfacesDaemonBindFailure(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected EnsureDaemon to fail when the daemon cannot bind")
 	}
-	if bindErr == nil || errors.Is(bindErr, context.DeadlineExceeded) || !strings.Contains(err.Error(), bindErr.Error()) {
+	if bindErr == nil || !strings.HasPrefix(bindErr.Error(), "wingd: listen "+sock+": ") {
+		t.Fatalf("daemon returned %v, want listener failure at %s", bindErr, sock)
+	}
+	if !strings.Contains(err.Error(), bindErr.Error()) {
 		t.Fatalf("error should surface the daemon bind failure, got: %v", err)
 	}
 	if !strings.Contains(err.Error(), logPath) {
