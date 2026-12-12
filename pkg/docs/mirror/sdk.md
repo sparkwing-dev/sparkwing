@@ -1012,9 +1012,11 @@ children remain attached and are cancelled when their creating job can no longer
 await them. TypeScript does not expose detached child submission.
 
 A job can observe a child it started with `status, err := sparkwing.AwaitChild(ctx, run)`.
-The native wait releases runner capacity and returns the terminal status, including `failed`
-or `cancelled`, without requiring a job output. A transport failure or cancelled wait returns
-an error. This observes only that job's own children. It does not attach to unrelated runs.
+The native wait releases the runner slot and returns the terminal status, including `failed`
+or `cancelled`, without requiring a job output. The job retains its concurrency-group permits
+and any machine admission lease during the wait. In the private local runner, an already-started
+run owner can resume the job when another run has taken the slot. A transport failure or
+cancelled wait returns an error. The wait observes only that job's own children.
 
 ## Protocol compatibility
 

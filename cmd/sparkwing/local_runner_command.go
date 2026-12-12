@@ -60,7 +60,7 @@ func runLocalRunnerCommand(inv clisurface.Invocation) error {
 		return err
 	}
 	loop := &runners.Loop{
-		Config: runners.LoopConfig{Version: installedVersion(), MaxConcurrent: runtime.NumCPU()},
+		Config: runners.LoopConfig{Version: installedVersion(), MaxConcurrent: runtime.NumCPU(), LocalController: true},
 		ObserveOwnerSlots: func(ctx context.Context, sample func() (int, int)) {
 			wingd.PublishRunnerSlots(ctx, home, id, sample)
 		},

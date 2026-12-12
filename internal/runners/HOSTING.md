@@ -48,7 +48,11 @@ grant the runner tries to reacquire its slot immediately. If another award holds
 the slot or a sibling is reacquiring it, the runner returns the job claim and
 group permit to the store. The direct job host then exits. A run owner waits for its
 slot until inventory is available or the run is cancelled. Child awaits also
-release their slot and reacquire it before SDK execution continues.
+release their slot. An already-started owner in the private local runner can
+resume a child wait when its slot is busy. Its job can then finish and release
+permits another owner needs. Other hosts reacquire their slot before the SDK
+continues. The slot limit still bounds new claims. The waiting job retains its
+concurrency-group permits and machine admission lease.
 Claim selection leaves jobs unclaimed while their queue-policy groups have no
 capacity. It reuses admission's scoped keys, weighted budgets and FIFO checks;
 selection reserves no group and retries against current state on every poll.
@@ -67,6 +71,8 @@ resumption behind unrelated work and cancellation at concurrency one.
 `TestLoopOwnerDoesNotOccupyItsJobsOnlySlot` covers a waiting owner and its job
 at concurrency one. `TestQueuedAdmissionLeavesRunnerSlotForAwaitedChild` covers
 child planning while a sibling waits for its parent's concurrency group.
+`TestChildAwaitHoldingABoxGroupResumesWhenAnotherOwnerTakesTheRunnerSlot`
+covers a local owner resuming and releasing the group.
 Claims report the configured limit in the optional
 `X-Sparkwing-Max-Concurrent` header, independently of `free_slots`. Older
 controllers ignore this header and continue awarding work. Renewals retain

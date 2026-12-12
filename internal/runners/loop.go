@@ -43,6 +43,9 @@ type LoopConfig struct {
 	PollInterval  time.Duration
 	IdleExit      time.Duration
 	ClaimUntil    time.Time
+	// LocalController lets an already-started run owner resume a child wait
+	// without blocking on owner inventory in the private local runner.
+	LocalController bool
 	// VersionPinned stops self-update toward a newer release: a GitHub Actions
 	// job gets its version from .sparkwing/go.mod, and a restarted process
 	// cannot exchange the run attempt's one-shot OIDC token again.
@@ -335,14 +338,24 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 		}
 		release = hold(release)
 		go func() {
+			localOwner := isOwner && l.Config.LocalController
 			slotGuard := make(chan struct{}, 1)
 			unlockSlot := func() { <-slotGuard }
+			var slotMu sync.Mutex
 			// safety: a wait resumed after Host returned must not take a slot nothing would release.
 			finished := false
 			changed := func() {
 				select {
 				case awaitChanged <- struct{}{}:
 				default:
+				}
+			}
+			releaseSlot := func() {
+				slotMu.Lock()
+				defer slotMu.Unlock()
+				if release != nil {
+					release()
+					release = nil
 				}
 			}
 			tryResume := func() bool {
@@ -353,6 +366,8 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 					return false
 				}
 				defer unlockSlot()
+				slotMu.Lock()
+				defer slotMu.Unlock()
 				if finished {
 					return false
 				}
@@ -368,29 +383,45 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 					return false
 				}
 			}
-			hostCtx = nodehost.WithAwaitSlot(hostCtx, func() func(context.Context) {
+			suspendSlot := func() {
 				slotGuard <- struct{}{}
-				if release != nil {
-					release()
-					release = nil
-				}
+				releaseSlot()
 				changed()
 				unlockSlot()
-				return func(ctx context.Context) {
+			}
+			resumeSlot := func(ctx context.Context) {
+				select {
+				case slotGuard <- struct{}{}:
+				case <-ctx.Done():
+					return
+				}
+				defer unlockSlot()
+				slotMu.Lock()
+				needsSlot := release == nil && !finished && ctx.Err() == nil
+				slotMu.Unlock()
+				if needsSlot {
 					select {
-					case slotGuard <- struct{}{}:
+					case slots <- struct{}{}:
+						slotMu.Lock()
+						release = hold(func() { <-slots })
+						slotMu.Unlock()
 					case <-ctx.Done():
-						return
 					}
-					defer unlockSlot()
-					if release == nil && !finished && ctx.Err() == nil {
-						select {
-						case slots <- struct{}{}:
-							release = hold(func() { <-slots })
-						case <-ctx.Done():
-						}
+				}
+				changed()
+			}
+			hostCtx = nodehost.WithAwaitSlot(hostCtx, func() func(context.Context) {
+				if !localOwner {
+					suspendSlot()
+					return resumeSlot
+				}
+				// safety: a sibling waiting to reclaim the owner slot must not block another child poll.
+				releaseSlot()
+				changed()
+				return func(ctx context.Context) {
+					if ctx.Err() == nil {
+						tryResume()
 					}
-					changed()
 				}
 			})
 			hostCtx = nodehost.WithAdmissionWait(hostCtx, func() (nodehost.ResumeAdmission, func()) {
@@ -399,7 +430,7 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 				default:
 					return nil, func() {}
 				}
-				resume := nodehost.AwaitSlot(hostCtx)()
+				suspendSlot()
 				var once sync.Once
 				stop := func() {
 					once.Do(func() { <-admissionWaiters; changed() })
@@ -412,7 +443,7 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 						return true, nil
 					}
 					if isOwner {
-						return false, resume
+						return false, resumeSlot
 					}
 					return false, nil
 				}, stop
@@ -423,10 +454,7 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 			err := l.Host.Host(hostCtx, unit)
 			slotGuard <- struct{}{}
 			finished = true
-			if release != nil {
-				release()
-				release = nil
-			}
+			releaseSlot()
 			unlockSlot()
 			if unit.Unit == capability.UnitTrigger {
 				slog.InfoContext(hostCtx, "runner released run", "run_id", unit.RunID)

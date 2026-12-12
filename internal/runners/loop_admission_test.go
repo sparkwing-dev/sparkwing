@@ -18,14 +18,18 @@ type heldRunnerUnit struct {
 	release chan struct{}
 }
 
-func holdRunnerUnits(t *testing.T, kind capability.UnitKind, count int) <-chan heldRunnerUnit {
+func holdRunnerUnits(t *testing.T, kind capability.UnitKind, count int, localController bool) (<-chan heldRunnerUnit, func() (int, int)) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	units := make(chan heldRunnerUnit, count)
+	samples := make(chan func() (int, int), 1)
 	claimed := 0
 	loop := Loop{
-		Config:       LoopConfig{Version: "v1.0.0", MaxConcurrent: 1, MaxClaims: count, Kinds: []capability.UnitKind{kind}},
+		Config:       LoopConfig{Version: "v1.0.0", MaxConcurrent: 1, MaxClaims: count, Kinds: []capability.UnitKind{kind}, LocalController: localController},
 		CheckVersion: func(context.Context, string) error { return nil },
+		ObserveOwnerSlots: func(_ context.Context, sample func() (int, int)) {
+			samples <- sample
+		},
 		Controller: claimFunc(func(context.Context, controllerwire.ClaimRequest) (controllerwire.ClaimResponse, error) {
 			claimed++
 			id := fmt.Sprint(claimed)
@@ -50,14 +54,15 @@ func holdRunnerUnits(t *testing.T, kind capability.UnitKind, count int) <-chan h
 			t.Errorf("runner failed: %v", err)
 		}
 	})
-	return units
+	return units, <-samples
 }
 
 func TestAdmissionResumeWithAvailableInventory(t *testing.T) {
 	for _, mode := range []string{"free", "sibling holds slot", "cancelled"} {
 		t.Run(mode, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				unit := <-holdRunnerUnits(t, capability.UnitTrigger, 1)
+				units, _ := holdRunnerUnits(t, capability.UnitTrigger, 1, false)
+				unit := <-units
 				resume, stop := nodehost.AdmissionWait(unit.ctx)
 				defer stop()
 				if mode == "sibling holds slot" {
@@ -82,7 +87,7 @@ func TestBackfilledSlotAfterAdmissionGrant(t *testing.T) {
 	for _, kind := range []capability.UnitKind{capability.UnitTrigger, capability.UnitNode} {
 		t.Run(string(kind), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				units := holdRunnerUnits(t, kind, 2)
+				units, _ := holdRunnerUnits(t, kind, 2, false)
 				first := <-units
 				resume, stop := nodehost.AdmissionWait(first.ctx)
 				second := <-units

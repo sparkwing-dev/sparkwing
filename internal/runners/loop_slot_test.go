@@ -130,3 +130,79 @@ func TestLoopResumeInsideHostReacquiresTheSlot(t *testing.T) {
 		}
 	})
 }
+
+func TestLocalOwnerChildWaitsLeaveTheBackfilledSlotWithItsOwner(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		units, sample := holdRunnerUnits(t, capability.UnitTrigger, 3, true)
+		first := <-units
+		resumeChild := nodehost.AwaitSlot(first.ctx)()
+		second := <-units
+
+		resumeAdmission, stop := nodehost.AdmissionWait(first.ctx)
+		if resumeAdmission == nil {
+			t.Fatal("first owner's sibling could not suspend for group admission")
+		}
+		acquired, waitForSlot := resumeAdmission(first.ctx)
+		stop()
+		if acquired || waitForSlot == nil {
+			t.Fatal("unstarted admission did not defer to the backfilled owner")
+		}
+		waitCtx, cancelWait := context.WithCancel(first.ctx)
+		defer cancelWait()
+		admissionDone := make(chan struct{})
+		go func() {
+			waitForSlot(waitCtx)
+			close(admissionDone)
+		}()
+		synctest.Wait()
+		select {
+		case <-admissionDone:
+			t.Fatal("unstarted admission resumed while the second owner held the slot")
+		default:
+		}
+
+		childDone := make(chan struct{})
+		go func() {
+			resumeChild(first.ctx)
+			for range 3 {
+				nodehost.AwaitSlot(first.ctx)()(first.ctx)
+			}
+			close(childDone)
+		}()
+		synctest.Wait()
+		select {
+		case <-childDone:
+		default:
+			t.Fatal("a child poll could not finish while the sibling waited for the owner slot")
+		}
+
+		cancelWait()
+		<-admissionDone
+		close(first.release)
+		synctest.Wait()
+		select {
+		case <-units:
+			t.Fatal("the second owner's slot was released by the first owner")
+		default:
+		}
+		close(second.release)
+		third := <-units
+		var resume func(context.Context)
+		for range 3 {
+			resume = nodehost.AwaitSlot(third.ctx)()
+			if occupied, _ := sample(); occupied != 0 {
+				t.Fatalf("suspended owner holds %d slots, want zero", occupied)
+			}
+			resume(third.ctx)
+			if occupied, _ := sample(); occupied != 1 {
+				t.Fatalf("resumed owner holds %d slots, want one", occupied)
+			}
+		}
+		close(third.release)
+		synctest.Wait()
+		resume(third.ctx)
+		if occupied, _ := sample(); occupied != 0 {
+			t.Fatalf("late resume left %d slots held after the host returned, want zero", occupied)
+		}
+	})
+}
