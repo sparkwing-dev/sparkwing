@@ -5,10 +5,15 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strconv"
 	"time"
 )
 
-const LogCapBytes = 1 << 20
+const (
+	LogCapBytes           = 1 << 20
+	logArchiveGenerations = 5
+	logArchiveLimit       = 2 * LogCapBytes
+)
 
 func RotateLogOverCap(home string) (bool, error) {
 	path, err := LogPath(home)
@@ -44,11 +49,17 @@ func RotateLogOverCap(home string) (bool, error) {
 	}
 	// safety: An inherited append descriptor must keep pointing at the active log.
 	// Bound the archive even on the first start after a long-running older daemon.
-	const archiveLimit = 2 * LogCapBytes
-	start := max(int64(0), fi.Size()-archiveLimit)
+	start := max(int64(0), fi.Size()-logArchiveLimit)
 	tail, err := io.ReadAll(io.NewSectionReader(f, start, fi.Size()-start))
 	if err != nil {
 		return false, err
+	}
+	for generation := logArchiveGenerations; generation > 1; generation-- {
+		from := path + "." + strconv.Itoa(generation-1)
+		to := path + "." + strconv.Itoa(generation)
+		if err := os.Rename(from, to); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return false, err
+		}
 	}
 	if err := writeAtomicFile(path+".1", tail); err != nil {
 		return false, err

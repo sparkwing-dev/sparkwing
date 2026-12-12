@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -98,5 +99,33 @@ func TestRotationMakesProgressWhileRequestsAppend(t *testing.T) {
 	archive, err := os.Stat(path + ".1")
 	if err != nil || archive.Size() != 2*LogCapBytes {
 		t.Fatalf("archive: %v, err=%v", archive, err)
+	}
+}
+
+func TestControllerLogRetainsFiveRotations(t *testing.T) {
+	home := t.TempDir()
+	path, err := LogPath(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := byte(1); i <= 6; i++ {
+		if err := os.WriteFile(path, bytes.Repeat([]byte{i}, LogCapBytes+1), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if rotated, err := RotateLogOverCap(home); err != nil || !rotated {
+			t.Fatalf("rotation %d: %t, %v", i, rotated, err)
+		}
+	}
+	for generation := 1; generation <= 5; generation++ {
+		data, err := os.ReadFile(path + "." + strconv.Itoa(generation))
+		if err != nil || !bytes.Equal(data, bytes.Repeat([]byte{byte(7 - generation)}, LogCapBytes+1)) {
+			t.Fatalf("generation %d: %d bytes, %v", generation, len(data), err)
+		}
+	}
+	if _, err := os.Stat(path + ".6"); !os.IsNotExist(err) {
+		t.Fatalf("unexpected sixth archive: %v", err)
 	}
 }

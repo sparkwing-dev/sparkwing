@@ -1115,3 +1115,29 @@ shutdown stops intake and delivers records already queued, waiting at most two
 seconds. A closed stream, a record arriving after shutdown starts, a delivery
 still running at that bound or queue overflow can discard a diagnostic.
 Missing records therefore do not prove that a request was fast.
+
+## Runs are queued and nothing starts
+
+Run `sparkwing runs status --run <id>` to see when the controller created the
+run. If the local runner's owner slots are full, status and `sparkwing queue
+list` show how many slots are in use and which sampled runs are still waiting
+for a claim. These slots count runs the local runner owns. A run can still
+occupy a slot while its jobs wait for machine cores.
+
+Run `sparkwing runs timing --pipeline <name>` after runs finish. The creation
+through plan acceptance interval includes waiting for a claim, preparation,
+and planning. Compare it with the startup milestones and the wall time
+measured after the run starts.
+
+After three minutes without a claim, the controller logs the pending count,
+the oldest wait, and sampled slot occupancy when available. The controller
+journal records the same warning as `runner_claim_wait`. Use `sparkwing daemon
+events` to inspect it. Look for the run ID in the local runner's `runner.log`
+to correlate the claim, source preparation stages, plan seal, and release.
+
+On Unix, send `SIGUSR1` to the local runner PID to write its goroutine stacks
+to `runner.log.stacks` beside its log. Use the runner PID for the state home
+you are diagnosing. Windows does not support this signal. The controller
+keeps five rotated archives, from `d.log.1` through `d.log.5`, with the newest
+first. Each archive holds at most 2 MiB. The active log has a periodic 1 MiB
+rotation threshold and can grow beyond it between checks.
