@@ -102,6 +102,18 @@ func TestPlanGraphMatchesSchedulerForTypeScript(t *testing.T) {
 		!cleanup.Finally || cleanup.RangeSkip == "" {
 		t.Fatalf("upload = %+v, verify = %+v, cleanup = %+v", upload, verify, cleanup)
 	}
+	pretty := captureStdout(t, func() { printPlanGraph(graph) })
+	for _, field := range []string{
+		`Generator "discover/generate/0" from "discover" (opaque, membership unknown)`,
+		`Approval "approve"`, "needs if present: audit, external-audit",
+		"needs generated: discover/generate/0", `on failure of: "publish"`,
+		"failure policy: collect all", "continue on error", "optional",
+		"risks: publish-packages", "finally", "excluded by range:",
+	} {
+		if !strings.Contains(pretty, field) {
+			t.Errorf("pretty graph missing %q:\n%s", field, pretty)
+		}
+	}
 }
 
 func TestPlanGraphAcceptsOlderGoSDKReply(t *testing.T) {

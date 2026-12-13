@@ -22,8 +22,9 @@ builds use public SDK pins.
 
 TypeScript pipelines use the same `pipeline list`, `pipeline show`,
 `pipeline plan` and `run` commands. Start with the
-[TypeScript scaffold](getting-started.md#quick-start). `pipeline plan` renders the resolved DAG without dispatching
-jobs. `pipeline lint` checks Go source only, and reports that TypeScript lint is unsupported without failing. JSON output includes
+[TypeScript scaffold](getting-started.md#quick-start). `pipeline plan` previews jobs and steps without dispatching
+them. Use `pipeline plan --graph` to see dependencies and which decisions remain unknown until runtime.
+`pipeline lint` checks Go source only, and reports that TypeScript lint is unsupported without failing. JSON output includes
 `status: "unsupported"` and a `notice`. The notice exits zero and does not
 certify TypeScript source as linted. The TypeScript scaffold writes
 `.sparkwing/package-lock.json` with npm, so the first run needs no other step.
