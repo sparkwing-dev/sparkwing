@@ -20,6 +20,31 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.90.8] - 2026-12-13
+
+### Fixed
+
+- **runner:** Jobs sharing a concurrency group can proceed when another run takes a waiting job's runner slot
+  Returning an unstarted job preserves its queue deadline. Once the store
+  records cancellation or a terminal outcome for the job, its owner can stop
+  waiting for a runner slot and settle the run. Siblings can suspend while
+  the owner waits for inventory.
+
+
+- **admission:** Account for CPU used between host samples
+  External programs that exit between readings now contribute to macOS host
+  pressure. A registered command's measured CPU counts toward its job through
+  exit, including when registration or exit occurs during a sample.
+
+
+- **runner:** Let a local run resume from a child wait when another run holds the owner slot
+  This resolves a deadlock when the other run needs a concurrency group held
+  by the parent. The resumed owner counts against new owner claims and reported
+  slot usage.
+
+
+- **controller:** Let local job lease renewals run between blob tombstone batches
+
 ## [v0.90.7] - 2026-12-12
 
 ### Fixed
