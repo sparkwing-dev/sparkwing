@@ -42,7 +42,7 @@ func TestHeldChildReadsSurviveControllerRestart(t *testing.T) {
 						return engineResponse(http.StatusOK, string(body)), nil
 					})}
 					if kind == "status" {
-						_, err = process.Child(t.Context(), "child", time.Second)
+						_, err = process.Child(t.Context(), "child", time.Second, nil)
 					} else {
 						_, err = process.ChildOutput(t.Context(), "child", "result")
 					}

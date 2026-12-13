@@ -25,7 +25,7 @@ func TestChildAwaitPacesImmediatePendingResponses(t *testing.T) {
 			}
 			return childPollResponse(t, "queued"), nil
 		})}
-		child, err := process.Child(t.Context(), "child", time.Minute)
+		child, err := process.Child(t.Context(), "child", time.Minute, nil)
 		if err != nil || child.Status != "queued" {
 			t.Fatalf("child await: %+v, %v", child, err)
 		}
@@ -54,7 +54,7 @@ func TestChildAwaitObservesCompletionAndCancellation(t *testing.T) {
 					}
 					return childPollResponse(t, "running"), nil
 				})}
-				child, err := process.Child(ctx, "child", time.Minute)
+				child, err := process.Child(ctx, "child", time.Minute, nil)
 				if outcome == "cancel" {
 					if !errors.Is(err, context.Canceled) {
 						t.Fatalf("cancelled await: %v", err)
@@ -91,7 +91,7 @@ func TestChildAwaitReturnsMidAwaitForbiddenImmediately(t *testing.T) {
 				return childPollResponse(t, "success"), nil
 			}
 		})}
-		_, err = process.Child(t.Context(), "child", time.Minute)
+		_, err = process.Child(t.Context(), "child", time.Minute, nil)
 		var refused *apierr.Error
 		if !errors.As(err, &refused) || refused.Code != hosterr.Forbidden || refused.Message != "parent attempt cancelled" {
 			t.Fatalf("child await lost controller refusal: %v", err)

@@ -151,6 +151,21 @@ func (l *Lease) Release() error {
 	return l.releaseErr
 }
 
+// QueueState reads the machine queue from this lease's controller.
+func (l *Lease) QueueState(ctx context.Context) (wingwire.QueueState, error) {
+	return l.cl.QueueState(ctx)
+}
+
+// HeldAt confirms the queue snapshot fell within this exact ticket's grant.
+func (l *Lease) HeldAt(ctx context.Context, revision uint64) bool {
+	if revision < l.revision || l.ctx.Err() != nil {
+		return false
+	}
+	var state wingd.AdmissionHTTPState
+	err := l.cl.admissionCall(ctx, http.MethodGet, "/requests/"+url.PathEscape(l.id), nil, &state, readOnlyRetryLimit)
+	return err == nil && state.State == "granted" && state.Grant != nil && state.Grant.LeaseToken == l.Token && l.ctx.Err() == nil
+}
+
 // Watch observes durable lease cancellation until Release.
 func (l *Lease) Watch(onEvicted func(wingwire.Evicted)) {
 	if err := l.WatchControl(onEvicted, nil); err != nil {

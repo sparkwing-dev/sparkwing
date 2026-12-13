@@ -66,7 +66,7 @@ func FuzzLocalHostCloseRetiresProcessClients(f *testing.F) {
 		case 6:
 			_, err = process.StartChild(t.Context(), "ci", map[string]string{"value": value}, "", "", false)
 		case 7:
-			_, err = process.Child(t.Context(), "child", 0)
+			_, err = process.Child(t.Context(), "child", 0, nil)
 		}
 		if err == nil || !strings.Contains(err.Error(), "local host client is closed") {
 			t.Fatalf("retained process operation %d reused a closed host: %v", operation%8, err)

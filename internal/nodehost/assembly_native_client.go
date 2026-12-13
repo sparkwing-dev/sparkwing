@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
@@ -14,6 +15,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
+	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
@@ -74,8 +76,17 @@ func WithClient(cfg NativeConfig, c *client.LocalHostClient) NativeConfig {
 		service.StartChild = func(ctx context.Context, _ capability.Authorized, request ChildRequest) (string, error) {
 			return remote.StartChild(ctx, request.Pipeline, request.Args, request.Repo, request.Branch, request.Detached)
 		}
+		var observe func(context.Context, string)
+		held, ok := ctx.Value(admissionProcessObserverKey{}).(machineLease)
+		if cfg.LocalController && ok && held.lease.RunID == string(wingwire.NodeHostParticipant(service.RunID, job.ID)) {
+			diagnostic := awaitChildCores{
+				parentRun: service.RunID, parentJob: job.ID, participant: held.lease.RunID,
+				queue: held.lease.QueueState, held: held.lease.HeldAt,
+			}
+			observe = func(ctx context.Context, child string) { diagnostic.check(ctx, slog.Default(), child) }
+		}
 		service.AwaitChild = func(ctx context.Context, _ capability.Authorized, run, job string, wait time.Duration) (ProcessChildResult, error) {
-			child, err := remote.Child(ctx, run, wait)
+			child, err := remote.Child(ctx, run, wait, observe)
 			result := ProcessChildResult{RunID: child.ID, Status: child.Status}
 			if err == nil && child.FinishedAt != nil && job != "" {
 				if child.Status == "success" || child.Status == "memoized" {

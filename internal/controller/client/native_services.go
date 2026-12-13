@@ -178,7 +178,8 @@ func (c *NativeProcessClient) StartChild(ctx context.Context, pipeline string, a
 }
 
 // Child observes an authorized child until it finishes or the requested wait elapses.
-func (c *NativeProcessClient) Child(ctx context.Context, run string, wait time.Duration) (controllerwire.RunDetail, error) {
+// If supplied, observe receives each authorized nonterminal status for the requested run.
+func (c *NativeProcessClient) Child(ctx context.Context, run string, wait time.Duration, observe func(context.Context, string)) (controllerwire.RunDetail, error) {
 	var result controllerwire.RunDetail
 	query := url.Values{"wait": {wait.String()}}
 	until := time.Now().Add(wait)
@@ -192,6 +193,9 @@ func (c *NativeProcessClient) Child(ctx context.Context, run string, wait time.D
 		}
 		switch result.Status {
 		case "pending", "running", "queued":
+			if observe != nil && result.ID == run {
+				observe(ctx, run)
+			}
 		default:
 			return result, nil
 		}
