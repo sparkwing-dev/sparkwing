@@ -11,7 +11,7 @@ import (
 )
 
 func selectionSkips(doc nodewire.PlanDoc, options runspec.Options) (map[string]string, error) {
-	if err := validateStepRange(doc, options.StartAt.Value, options.StopAt.Value); err != nil {
+	if err := ValidateStepRange(doc, options.StartAt.Value, options.StopAt.Value); err != nil {
 		return nil, err
 	}
 	return store.PlanSelectionSkips(doc, options.Only.Value, options.StartAt.Value, options.StopAt.Value)
@@ -29,13 +29,7 @@ func unapprovedRisk(doc nodewire.PlanDoc, options runspec.Options, jobSkips map[
 		if _, skipped := jobSkips[job.ID]; skipped {
 			continue
 		}
-		children := map[string][]string{}
-		for _, step := range job.Steps {
-			for _, need := range step.Needs {
-				children[need] = append(children[need], step.ID)
-			}
-		}
-		stepSkips := rangeSkips(job.Steps, children, options.StartAt.Value, options.StopAt.Value)
+		stepSkips := StepRangeSkips(job.Steps, options.StartAt.Value, options.StopAt.Value)
 		for _, step := range job.Steps {
 			if _, skipped := stepSkips[step.ID]; skipped {
 				continue

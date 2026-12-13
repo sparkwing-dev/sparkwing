@@ -9,9 +9,10 @@ import (
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
-// safety: a bound naming no step anywhere in the plan is a typo, and running
-// the whole pipeline in its place could deploy what the author meant to skip.
-func validateStepRange(doc nodewire.PlanDoc, start, stop string) error {
+// ValidateStepRange rejects bounds that name unknown steps or select an empty path.
+// safety: an unknown bound must fail before dispatch because running the full
+// pipeline could deploy what the author meant to skip.
+func ValidateStepRange(doc nodewire.PlanDoc, start, stop string) error {
 	if start == "" && stop == "" {
 		return nil
 	}
@@ -43,22 +44,19 @@ func validateStepRange(doc nodewire.PlanDoc, start, stop string) error {
 		if len(job.Steps) == 0 {
 			continue
 		}
-		children := map[string][]string{}
-		for _, step := range job.Steps {
-			for _, need := range step.Needs {
-				children[need] = append(children[need], step.ID)
-			}
-		}
-		if len(rangeSkips(job.Steps, children, start, stop)) == len(job.Steps) {
+		if len(StepRangeSkips(job.Steps, start, stop)) == len(job.Steps) {
 			return fmt.Errorf("sparkwing: --start-at=%q --stop-at=%q selects no steps in job %q; bounds must follow a dependency path (use a single bound or omit both to run parallel steps)", start, stop, job.ID)
 		}
 	}
 	return nil
 }
 
-// safety: a node holding neither bound runs every step, since the window may
-// name another node's steps.
-func rangeSkips(steps []nodewire.StepSpec, children map[string][]string, start, stop string) map[string]string {
+// StepRangeSkips returns the exclusion reason for each step outside the selected
+// dependency path. A bound belonging to another job does not constrain these steps.
+func StepRangeSkips(steps []nodewire.StepSpec, start, stop string) map[string]string {
+	if start == "" && stop == "" {
+		return nil
+	}
 	parents := make(map[string][]string, len(steps))
 	for _, st := range steps {
 		parents[st.ID] = st.Needs
@@ -71,6 +69,12 @@ func rangeSkips(steps []nodewire.StepSpec, children map[string][]string, start, 
 	}
 	var after, before map[string]bool
 	if hasStart {
+		children := make(map[string][]string, len(steps))
+		for _, step := range steps {
+			for _, need := range step.Needs {
+				children[need] = append(children[need], step.ID)
+			}
+		}
 		after = reachable(start, children)
 	}
 	if hasStop {

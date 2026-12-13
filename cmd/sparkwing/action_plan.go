@@ -64,6 +64,7 @@ type planPreviewItemDoc struct {
 
 type pipelinePlanArgs struct {
 	output      string
+	graph       bool
 	pipeline    string
 	startAt     string
 	stopAt      string
@@ -72,22 +73,31 @@ type pipelinePlanArgs struct {
 }
 
 func pipelinePlanOptions(inv clisurface.Invocation) pipelinePlanArgs {
-	return pipelinePlanArgs{dryRun: inv.Bool("dry-run"), output: inv.Output(color.IsInteractiveStdout()), pipeline: inv.Value("pipeline"), startAt: inv.Value("start-at"), stopAt: inv.Value("stop-at"), passthrough: inv.Args}
+	return pipelinePlanArgs{graph: inv.Bool("graph"), dryRun: inv.Bool("dry-run"), output: inv.Output(color.IsInteractiveStdout()), pipeline: inv.Value("pipeline"), startAt: inv.Value("start-at"), stopAt: inv.Value("stop-at"), passthrough: inv.Args}
 }
 
 func runPipelinePlan(inv clisurface.Invocation) error {
 	parsed := pipelinePlanOptions(inv)
 	var doc planPreviewDoc
+	var graph planGraphDoc
 	err := withPipelineEntry(parsed.pipeline, func(ctx context.Context, entry pipelineInspection, _ string) error {
 		entry.input.Run.DryRun = parsed.dryRun
 		planned, err := planPipelineEntry(ctx, entry, parsed.pipeline, parsed.passthrough)
-		if err == nil {
+		if err != nil {
+			return err
+		}
+		if parsed.graph {
+			graph, err = previewPlanGraph(planned, parsed.startAt, parsed.stopAt, entry.planner.Masker)
+		} else {
 			doc, err = previewPlan(planned, parsed.startAt, parsed.stopAt)
 		}
 		return err
 	})
 	if err != nil {
 		return fmt.Errorf("plan: %w", err)
+	}
+	if parsed.graph {
+		return writePlanGraph(graph, parsed.output)
 	}
 	if parsed.output == "json" {
 		return json.NewEncoder(os.Stdout).Encode(doc)

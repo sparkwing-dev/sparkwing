@@ -532,7 +532,14 @@ project settings.
 package's `main` entry and call `await main()` there. The YAML `entrypoint`
 names that registration, while YAML `name` is the name passed to `sparkwing run`.
 `pipeline list` reads YAML. `pipeline show` reads declarations and
-`pipeline plan` renders the resolved DAG without dispatching jobs.
+`pipeline plan` previews jobs and steps without dispatching them. Use
+`sparkwing pipeline plan --pipeline deploy-prod --graph -o json` to inspect
+the initial declarations when debugging dependencies in Go or TypeScript.
+Look for opaque generators and joins, approval jobs, recovery sources and
+cleanup steps. A prerequisite declared with `needsIfPresent` can be absent
+from the initial graph and appear after expansion. The preview leaves
+`SkipIf` outcomes and generated membership unresolved. See the
+[CLI graph output contract](cli.md#pipeline-inspection) for the fields.
 
 ```ts
 import { definePipeline, main } from "@sparkwing/sdk";

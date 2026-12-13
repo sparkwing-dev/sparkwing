@@ -1,0 +1,120 @@
+{
+  "jobs": [
+    {
+      "id": "discover",
+      "closures": {
+        "generate": [
+          "discover/generate/0"
+        ]
+      },
+      "steps": [
+        {
+          "id": "run"
+        }
+      ],
+      "result_step": "run"
+    },
+    {
+      "id": "audit",
+      "optional": true,
+      "continue_on_error": true,
+      "steps": [
+        {
+          "id": "run"
+        }
+      ],
+      "result_step": "run"
+    },
+    {
+      "id": "approve",
+      "approval": {
+        "message": "Release the packages?"
+      },
+      "deps": [
+        "discover"
+      ],
+      "deps_if_present": [
+        "audit",
+        "external-audit"
+      ],
+      "needs_generated": [
+        "discover/generate/0"
+      ]
+    },
+    {
+      "id": "publish",
+      "deps": [
+        "approve"
+      ],
+      "failure_policy": "collect_all",
+      "closures": {
+        "skip_if": [
+          "publish/skip_if/0"
+        ]
+      },
+      "steps": [
+        {
+          "id": "prepare",
+          "safe_without_dry_run": true
+        },
+        {
+          "id": "upload",
+          "needs": [
+            "prepare"
+          ],
+          "has_dry_run": true,
+          "risks": [
+            "publish-packages"
+          ],
+          "continue_on_error": true,
+          "closures": {
+            "skip_if": [
+              "publish/step/upload/skip_if/0"
+            ]
+          }
+        },
+        {
+          "id": "verify",
+          "needs": [
+            "upload"
+          ],
+          "safe_without_dry_run": true,
+          "optional": true,
+          "continue_on_error": true
+        },
+        {
+          "id": "notify",
+          "needs": [
+            "prepare"
+          ],
+          "risks": [
+            "notify-customers"
+          ]
+        },
+        {
+          "id": "report",
+          "needs": [
+            "verify"
+          ]
+        },
+        {
+          "id": "cleanup",
+          "finally": true,
+          "safe_without_dry_run": true
+        }
+      ],
+      "result_step": "report"
+    },
+    {
+      "id": "recover",
+      "on_failure_of": "publish",
+      "continue_on_error": true,
+      "steps": [
+        {
+          "id": "run"
+        }
+      ],
+      "result_step": "run"
+    }
+  ]
+}

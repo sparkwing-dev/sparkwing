@@ -234,6 +234,8 @@ Command records carry `path`, `synopsis`, and `subcommand_count`.
 Help supplies descriptions, flags, and examples. Hidden commands require
 `--all`. See [Bounded discovery](#bounded-discovery) for pagination.
 
+### Pipeline inspection
+
 The describe schema uses the shared protocol v2 pipeline description. Project
 metadata comes from the `pipelines:` block in `.sparkwing/sparkwing.yaml`.
 Named `pipeline show` reads the selected SDK's current protocol response,
@@ -255,6 +257,33 @@ labels containing registered secrets are refused before output. The host trims w
 empty labels and deduplicates each list before returning it. Empty lists are
 omitted. For example, repeated `" sparkwing-2cpu "` requirements appear as
 `"requires":["sparkwing-2cpu"]`.
+
+Use `sparkwing pipeline plan --pipeline deploy-prod --graph -o json` to export
+the initial declarations as one `plan_graph` record. Pretty output shows the
+graph and any controller profile pin. Plain output lists one declared job ID
+per line.
+
+JSON uses arrays for jobs, generators, steps, prerequisites and risks, even
+when empty. `needs` lists hard prerequisites, `needs_if_present` lists
+prerequisites the scheduler checks for as the graph expands, and
+`needs_generated` identifies opaque generators whose members a job waits for.
+`on_failure_of` names the failed prerequisite that would trigger a recovery
+job. Artifact provenance alone creates no scheduler edge. An absent Boolean
+means false, and `failure_policy` appears when the plan declares it.
+
+A `guard` of `unknown` means the author declared a `SkipIf` predicate.
+`none_declared` means the plan carries no such declaration. The
+`unavailable` array names information the preview cannot resolve:
+`generator_input_bindings`, `generated_job_templates`, `guard_input_bindings`,
+`choice_paths`, and `runtime_outcomes`. The graph omits argument values and
+callback handles other than generator IDs referenced by joins.
+
+Graph mode validates step bounds using the host's step dependency rules.
+`range_skip` gives the host's exclusion reason when a step falls outside the
+window. `body_mode_if_reached` is `normal` without `--dry-run`. With
+`--dry-run`, it is `dry_run_body`, `safe_real_body`, or `no_dry_run_body`.
+These values describe how the host would handle the step if execution reached
+it. The preview calls no step body, predicate, or generator.
 
 ## Headless hosts
 

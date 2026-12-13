@@ -258,8 +258,12 @@ func Registry() []Command {
 			{Name: "hidden"},
 			{Name: "short", Argument: "TEXT"},
 		}},
-		{Path: "sparkwing pipeline plan", PipelineArgsAfterSeparator: true, Flags: []Flag{
+		{Path: "sparkwing pipeline plan", PipelineArgsAfterSeparator: true, Rules: []string{
+			"With --graph, pretty and JSON show declared prerequisites, failure policy, approvals, recovery sources and step risks. JSON emits one plan_graph record without argument values. Plain lists declared job IDs.",
+			"The graph leaves guard outcomes and generated membership unresolved. A presence-sensitive prerequisite absent from the initial plan may appear after expansion. Step bounds in graph mode must select a dependency path.",
+		}, Flags: []Flag{
 			{Name: "dry-run"},
+			{Name: "graph", Meaning: "Export the declared graph. Plain emits one declared job ID per line."},
 			{Name: "pipeline", Argument: "NAME", Required: true},
 			{Name: "start-at", Argument: "STEP"},
 			{Name: "stop-at", Argument: "STEP"},

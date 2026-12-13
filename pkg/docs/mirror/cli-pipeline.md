@@ -17,7 +17,7 @@ Create, inspect and maintain this repository's pipelines, or trigger a run on a 
 - `lint` -- Check Go pipeline source for idiomatic anti-patterns; report TypeScript lint as unsupported
 - `list` -- Enumerate every pipeline with metadata
 - `new` -- Scaffold a new Go or TypeScript pipeline
-- `plan` -- Render the runtime-resolved DAG without dispatching any jobs
+- `plan` -- Preview a pipeline plan without dispatching jobs
 - `sparks` -- Manage sparks libraries declared in .sparkwing/sparkwing.yaml
 - `upgrade` -- Upgrade repository SDK pins
 - `trigger` -- Submit a pipeline run to a controller
@@ -197,9 +197,13 @@ sparkwing pipeline new --pipeline lint
 
 ## `sparkwing pipeline plan`
 
-Render the runtime-resolved DAG without dispatching any jobs
+Preview a pipeline plan without dispatching jobs
 
-Preview the jobs and steps a pipeline would select without executing them.
+Preview the jobs and steps a pipeline would select without executing them. Use --graph to export the initial declarations.
+
+With --graph, pretty and JSON show declared prerequisites, failure policy, approvals, recovery sources and step risks. JSON emits one plan_graph record without argument values. Plain lists declared job IDs.
+
+The graph leaves guard outcomes and generated membership unresolved. A presence-sensitive prerequisite absent from the initial plan may appear after expansion. Step bounds in graph mode must select a dependency path.
 
 ### Flags
 
@@ -209,7 +213,8 @@ Preview the jobs and steps a pipeline would select without executing them.
 | `-C, --checkout PATH` | Resolve the project from this local checkout path. |
 | `-h, --help` | Show command help without executing. |
 | `--help-all` | Include uncommon flags in command help. |
-| `--dry-run` | Preview dry-run bodies as would_dry_run, safe steps as would_run, and steps without either as would_skip. SkipIf remains evaluated at run time. |
+| `--dry-run` | Preview dry-run behavior without calling step bodies. The default preview shows decisions such as would_dry_run. The graph shows the body mode each step would use if reached. SkipIf stays unresolved until execution. |
+| `--graph` | Export the declared graph. Plain emits one declared job ID per line. |
 | `--pipeline NAME` | Pipeline name. (required) |
 | `--start-at STEP` | Preview the run as if it started at this step, marking steps that are neither this step nor downstream of it as skipped. |
 | `--stop-at STEP` | Preview the run as if it stopped after this step, marking steps that are neither this step nor upstream of it as skipped. |
@@ -219,6 +224,9 @@ Preview the jobs and steps a pipeline would select without executing them.
 ```sh
 # Preview the build pipeline
 sparkwing pipeline plan --pipeline build
+
+# Export the declared build graph
+sparkwing pipeline plan --pipeline build --graph -o json
 ```
 
 ## `sparkwing pipeline show`
