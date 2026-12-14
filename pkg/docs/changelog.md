@@ -20,6 +20,22 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.91.0] - 2026-12-14
+
+### Added
+
+- **runner:** Warn in the local runner log when a parent's CPU reservation may block its awaited child
+
+
+- **cli:** Export initial jobs, steps and dependencies with `pipeline plan --graph`
+  The graph shows opaque generators, approvals, recovery, cleanup, step risks
+  and dry-run body modes.
+
+### Fixed
+
+- **cli:** Show concurrency group waits in `runs status` before a job is claimed
+  when the controller can establish that group admission would block it.
+
 ## [v0.90.8] - 2026-12-13
 
 ### Fixed
