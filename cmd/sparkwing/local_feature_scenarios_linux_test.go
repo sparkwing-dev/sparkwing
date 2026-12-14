@@ -146,7 +146,25 @@ type localScenario struct {
 	cli, home, repo string
 }
 
+type localScenarioSpec struct {
+	config    string
+	pipelines []string
+	preCommit string
+	source    string
+	holds     []string
+}
+
 func newLocalScenario(t *testing.T) *localScenario {
+	t.Helper()
+	return startLocalScenario(t, localScenarioSpec{
+		config:    "admission:\n  budget: 1,ignore-external\n",
+		pipelines: []string{"blocker", "queued", "tree", "parent", "child"},
+		source:    localScenarioPipeline,
+		holds:     []string{"blocker.hold", "normal.hold", "escaped.hold", "child.hold", "parent.hold"},
+	})
+}
+
+func startLocalScenario(t *testing.T, spec localScenarioSpec) *localScenario {
 	t.Helper()
 	cli := buildSubmitCLI(t)
 	_ = sdkFixtureModuleRoot(t)
@@ -166,10 +184,10 @@ func newLocalScenario(t *testing.T) *localScenario {
 	t.Setenv("SCENARIO_DIR", home)
 	config := filepath.Join(user, "config.yaml")
 	t.Setenv("SPARKWING_CONFIG", config)
-	if err := os.WriteFile(config, []byte("admission:\n  budget: 1,ignore-external\n"), 0o600); err != nil {
+	if err := os.WriteFile(config, []byte(spec.config), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"blocker.hold", "normal.hold", "escaped.hold", "child.hold", "parent.hold"} {
+	for _, name := range spec.holds {
 		if err := unix.Mkfifo(filepath.Join(home, name), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -179,11 +197,14 @@ func newLocalScenario(t *testing.T) *localScenario {
 	f := &localScenario{t: t, ctx: ctx, cli: cli, home: home, repo: initSnapshotRepo(t)}
 	var configBody strings.Builder
 	configBody.WriteString("pipelines:\n")
-	for _, name := range []string{"blocker", "queued", "tree", "parent", "child"} {
+	for _, name := range spec.pipelines {
 		fmt.Fprintf(&configBody, "  - name: %s\n    entrypoint: %s\n", name, name)
+		if name == spec.preCommit {
+			configBody.WriteString("    on:\n      pre_commit: {}\n")
+		}
 	}
 	writeSnapshotFile(t, f.repo, ".sparkwing/sparkwing.yaml", configBody.String(), 0o600)
-	writeSDKFixture(t, filepath.Join(f.repo, ".sparkwing"), localScenarioPipeline)
+	writeSDKFixture(t, filepath.Join(f.repo, ".sparkwing"), spec.source)
 	runSnapshotGit(t, f.repo, "add", ".")
 	runSnapshotGit(t, f.repo, "commit", "-qm", "local feature scenarios")
 	logPath := filepath.Join(user, "controller.log")
@@ -202,7 +223,7 @@ func newLocalScenario(t *testing.T) *localScenario {
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 20*time.Second)
 		defer stop()
-		for _, name := range []string{"blocker.hold", "normal.hold", "escaped.hold", "child.hold", "parent.hold"} {
+		for _, name := range spec.holds {
 			pipe, err := os.OpenFile(filepath.Join(home, name), os.O_WRONLY|unix.O_NONBLOCK, 0)
 			if err == nil {
 				_, err = pipe.WriteString("release\n")
@@ -296,11 +317,17 @@ func (f *localScenario) awaitFile(name string) string {
 
 func (f *localScenario) release(name string) {
 	f.t.Helper()
-	pipe, err := os.OpenFile(filepath.Join(f.home, name), os.O_WRONLY|unix.O_NONBLOCK, 0)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	_, err = pipe.WriteString("release\n")
+	var pipe *os.File
+	// safety: a holder writes its marker before it opens the FIFO, so retry the open until that reader exists.
+	awaitLocalRunnerCondition(f.t, f.ctx, func() bool {
+		var err error
+		pipe, err = os.OpenFile(filepath.Join(f.home, name), os.O_WRONLY|unix.O_NONBLOCK, 0)
+		if err != nil && !errors.Is(err, unix.ENXIO) {
+			f.t.Fatal(err)
+		}
+		return err == nil
+	})
+	_, err := pipe.WriteString("release\n")
 	if err := errors.Join(err, pipe.Close()); err != nil {
 		f.t.Fatal(err)
 	}
