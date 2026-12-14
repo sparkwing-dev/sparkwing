@@ -116,7 +116,9 @@ includes the group scope. The controller checks live usage, the job's cost and
 whether an earlier runnable waiter has priority. A box-scoped wait requires a
 known execution host. This reason can appear before the group queue has a
 waiter record for the job, so use the group view for recorded queue positions.
-Local CPU admission has its own status detail and machine queue.
+When the run's execution deadline expires, the group wait detail clears even
+if the job still appears pending. Local CPU admission has its own status detail
+and machine queue.
 
 `queue priority` changes local machine admission priority. It accepts an
 integer, including zero, or `front`/`back`, resolved against the other runs in

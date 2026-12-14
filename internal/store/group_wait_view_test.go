@@ -15,12 +15,16 @@ func TestRunViewExplainsUnclaimedGroupWait(t *testing.T) {
 	tests := []struct {
 		name, scope, identity, policy, jobChange string
 		hostOnly, missingLabel, fifo, blocked    bool
+		triggerDeadline                          string
 	}{
 		{name: "global", scope: "global", blocked: true},
+		{name: "no execution deadline", scope: "global", triggerDeadline: "none", blocked: true},
+		{name: "expired execution deadline", scope: "global", triggerDeadline: "expired"},
 		{name: "earlier runnable waiter", scope: "global", fifo: true, blocked: true},
 		{name: "run", scope: "run", identity: "run", blocked: true},
 		{name: "different run", scope: "run", identity: "other"},
 		{name: "box", scope: "box", identity: "runner", hostOnly: true, blocked: true},
+		{name: "expired host execution deadline", scope: "box", identity: "runner", hostOnly: true, triggerDeadline: "expired"},
 		{name: "different box", scope: "box", identity: "other", hostOnly: true},
 		{name: "unknown box", scope: "box", identity: "runner"},
 		{name: "ineligible host", scope: "global", hostOnly: true, missingLabel: true},
@@ -82,6 +86,12 @@ func TestRunViewExplainsUnclaimedGroupWait(t *testing.T) {
 			if tt.jobChange != "" {
 				rewriteSchemaExec(t, s.db, `UPDATE nodes SET `+tt.jobChange+` WHERE node_id='waiting'`)
 			}
+			switch tt.triggerDeadline {
+			case "none":
+				rewriteSchemaExec(t, s.db, `UPDATE triggers SET expires_at=NULL`)
+			case "expired":
+				rewriteSchemaExec(t, s.db, `UPDATE triggers SET expires_at=?`, s.now().UnixNano())
+			}
 			read := func() string {
 				t.Helper()
 				view, err := tenant.ReadRunView(t.Context(), "run")
@@ -126,8 +136,12 @@ func TestRunViewExplainsUnclaimedGroupWait(t *testing.T) {
 	}
 }
 
-func TestRunViewSharesGroupReadsAcrossJobs(t *testing.T) {
-	s, _ := unitClaimFixture(t)
+func TestRunPageSharesGroupReadsAcrossJobsAndRuns(t *testing.T) {
+	s, demand := unitClaimFixture(t)
+	head, err := s.AsOperator().ClaimUnit(t.Context(), demand)
+	if err != nil {
+		t.Fatal(err)
+	}
 	tenant := &Tenant{s: s, team: "a"}
 	request := sealWith(t, runspec.SealedRequest{Request: runspec.Request{Mode: runspec.IntakeExecute, Dispatch: runspec.DispatchController}}, assertedProvenance(t, "ci", "", ""))
 	rewriteSchemaExec(t, s.db, `UPDATE runs SET request_json=?`, request)
@@ -136,21 +150,50 @@ func TestRunViewSharesGroupReadsAcrossJobs(t *testing.T) {
 	rewriteSchemaExec(t, s.db, `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<200)
 		INSERT INTO nodes(team,run_id,node_id,status,ready_at,spec_json,execution_json)
 		SELECT 'a','run','job-'||n,'pending',1,?,? FROM seq`, []byte(`{}`), execution)
+	rewriteSchemaExec(t, s.db, `INSERT INTO runs(team,id,number,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,dispatch,intake_mode,created_principal,created_at,log_retention_class,log_retention_days)
+		SELECT team,'second',2,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,dispatch,intake_mode,created_principal,created_at,log_retention_class,log_retention_days FROM runs WHERE team='a' AND id='run'`)
+	rewriteSchemaExec(t, s.db, `INSERT INTO nodes(team,run_id,node_id,status,ready_at,spec_json,execution_json) VALUES('a','second','job','pending',1,?,?)`, []byte(`{"id":"job"}`), execution)
+	key := runspec.ConcurrencyKey("job", "global", "", "shared")
+	rewriteSchemaExec(t, s.db, `INSERT INTO concurrency_entries(team,key,capacity,updated_at) VALUES('a',?,1,1)`, key)
+	rewriteSchemaExec(t, s.db, `INSERT INTO concurrency_waiters(team,key,holder_id,run_id,node_id,arrived_at,lease_expires_at,cost,declared_capacity,generation,policy)
+		VALUES('a',?,'run/job','run','job',1,?,1,1,?,'queue')`, key, s.now().Add(time.Hour).UnixNano(), head.Award.Generation)
+	reader := authorityRoot(demand.CapabilityPrefix, "a")
+	auth := capability.Authorized{
+		Principal: capability.Principal{Class: capability.CredentialBearer, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: reader.Prefix}, Capability: reader},
+		Target:    capability.Target{Team: "a"},
+		Access:    capability.AccessRule{Binding: capability.BindNone},
+	}
 	trace := countClaimVisits(t, s, func(string) {}, nil)
 	trace.allStatements = true
 	trace.enabled = true
-	if _, err := tenant.ReadRunView(t.Context(), "run"); err != nil {
-		t.Fatal(err)
+	page, err := tenant.ListRunPage(t.Context(), auth, RunPageQuery{Through: 2, Limit: 2}, func(RunView) bool { return true })
+	views := page.Views
+	if err != nil || len(views) != 2 || len(views[0].Snapshot.Nodes) != 1 || len(views[1].Snapshot.Nodes) != 201 {
+		t.Fatalf("expected both runs with 202 jobs: got %d runs, error %v", len(views), err)
 	}
-	for _, table := range []string{"concurrency_entries", "concurrency_holders", "concurrency_waiters"} {
+	const waiting = "waiting for concurrency group capacity (global scope)"
+	for _, view := range views {
+		for _, node := range view.Snapshot.Nodes {
+			if node.ClaimedBy == "" && node.StatusDetail != waiting {
+				t.Fatalf("%s/%s status detail = %q, want %q", view.Snapshot.Run.ID, node.Ref.NodeID, node.StatusDetail, waiting)
+			}
+		}
+	}
+	for table, want := range map[string]int{"concurrency_entries": 1, "concurrency_holders": 1, "concurrency_waiters": 2} {
 		var reads int
 		for _, statement := range trace.statements {
 			if strings.Contains(statement.query, "FROM "+table) {
 				reads++
 			}
 		}
-		if reads != 1 {
-			t.Errorf("%s reads for 201 jobs sharing one group = %d, want 1", table, reads)
+		if reads != want {
+			t.Errorf("%s reads across two runs sharing one group = %d, want %d", table, reads, want)
 		}
+	}
+	trace.enabled = false
+	rewriteSchemaExec(t, s.db, `DELETE FROM concurrency_waiters WHERE team='a' AND key=?`, key)
+	view, err := tenant.ReadRunView(t.Context(), "second")
+	if err != nil || len(view.Snapshot.Nodes) != 1 || view.Snapshot.Nodes[0].StatusDetail != "" {
+		t.Fatalf("later snapshot kept the released wait: %+v, %v", view.Snapshot.Nodes, err)
 	}
 }

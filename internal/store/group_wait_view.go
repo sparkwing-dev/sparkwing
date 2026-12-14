@@ -13,11 +13,12 @@ func fillGroupWaitsTx(ctx context.Context, tx *storeTx, team Team, snapshot *Run
 		(run.State != runstate.RunPending && run.State != runstate.RunRunning) {
 		return nil
 	}
-	if hostOnlyRun(run) && placement.ineligible == nil {
+	hostOnly := hostOnlyRun(run)
+	if hostOnly && placement.ineligible == nil {
 		return nil
 	}
-	probe := *tx
-	probe.claimCapacity = nil
+	// safety: host eligibility already applies the execution deadline.
+	deadlineChecked := hostOnly
 	claimWait := runClaimWait(run).Value
 	for i, row := range snapshot.Nodes {
 		if len(row.Execution.Concurrency) == 0 || row.Status != runstate.StatusPending || row.ReadyAt == nil || row.ReadyAt.After(now) ||
@@ -32,10 +33,21 @@ func fillGroupWaitsTx(ctx context.Context, tx *storeTx, team Team, snapshot *Run
 			if !preclaimQueueGroup(group) || group.Scope == "box" && placement.host == "" {
 				continue
 			}
-			if probe.claimCapacity == nil {
-				probe.claimCapacity = &claimCapacitySearch{accounting: make(map[claimCapacityKey]concurrencyAccounting), queues: make(map[claimCapacityKey]queueOrder)}
+			if !deadlineChecked {
+				var expired bool
+				if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM triggers WHERE team=? AND id=? AND expires_at<=?)`, team, run.ID, now.UnixNano()).Scan(&expired); err != nil {
+					return err
+				}
+				if expired {
+					return nil
+				}
+				deadlineChecked = true
 			}
-			fits, err := claimGroupFitTx(ctx, &probe, team, row.Ref, group, placement.host)
+			if tx.claimCapacity == nil {
+				// safety: this fixed read snapshot reuses observations and collects no claim exclusions.
+				tx.claimCapacity = &claimCapacitySearch{accounting: make(map[claimCapacityKey]concurrencyAccounting), queues: make(map[claimCapacityKey]queueOrder)}
+			}
+			fits, err := claimGroupFitTx(ctx, tx, team, row.Ref, group, placement.host)
 			if err != nil {
 				return err
 			}
