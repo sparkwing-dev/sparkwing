@@ -25,13 +25,16 @@ func writeAttemptHistory(text *strings.Builder, detail controllerwire.RunDetail)
 		slices.SortFunc(attempts, func(a, b controllerwire.AttemptDetail) int { return cmp.Compare(a.Attempt, b.Attempt) })
 		gap := attemptHistoryGap(job, attempts)
 		last := attempts[len(attempts)-1]
-		if len(attempts) == 1 && gap == "" && (last.FinishedAt == nil || job.Status == "done" && job.Outcome == last.Outcome) {
+		sameEnd := job.Status == "done" && job.Outcome == last.Outcome &&
+			(job.Reason == "" || last.Reason == "" || job.Reason == last.Reason) &&
+			(job.Generation <= 0 || job.Generation == last.Generation)
+		if len(attempts) == 1 && gap == "" && (last.FinishedAt == nil || sameEnd) {
 			continue
 		}
 		fmt.Fprintf(text, "%s attempts:\n", opsview.DisplayText(job.ID))
 		retries := 0
 		for i, attempt := range attempts {
-			fmt.Fprintf(text, "  attempt %d: %s\n", attempt.Attempt, recordedAttempt(attempt))
+			fmt.Fprintf(text, "  attempt %d: %s\n", attempt.Attempt, recordedAttempt(attempt, gap == ""))
 			if gap != "" {
 				continue
 			}
@@ -63,20 +66,23 @@ func attemptHistoryGap(job controllerwire.JobDetail, attempts []controllerwire.A
 		if attempt.Generation <= 0 || i > 0 && attempt.Generation < attempts[i-1].Generation {
 			return "some attempts have no valid claim generation"
 		}
-		if (attempt.FinishedAt == nil) != (attempt.Outcome == "") || attempt.FinishedAt == nil && (i+1 < len(attempts) || job.Status == "done") {
+		if (attempt.FinishedAt == nil) != (attempt.Outcome == "") {
 			return "some attempts have an outcome without a finish time or a finish time without an outcome"
+		}
+		if attempt.FinishedAt == nil && (i+1 < len(attempts) || job.Status == "done") {
+			return "an attempt has no recorded end"
 		}
 	}
 	return ""
 }
 
-func recordedAttempt(attempt controllerwire.AttemptDetail) string {
+func recordedAttempt(attempt controllerwire.AttemptDetail, consistent bool) string {
 	recorded := opsview.DisplayText(attempt.Outcome)
 	if attempt.Reason != "" {
 		recorded += " (" + opsview.DisplayText(attempt.Reason) + ")"
 	}
 	switch {
-	case attempt.Outcome == "" && attempt.FinishedAt == nil:
+	case attempt.Outcome == "" && attempt.FinishedAt == nil && consistent:
 		return "running."
 	case attempt.Outcome == "":
 		return "no outcome recorded."
@@ -94,6 +100,8 @@ func jobAfterLastAttempt(job controllerwire.JobDetail, last controllerwire.Attem
 		return fmt.Sprintf("the job is %s. No attempt after attempt %d has started.", opsview.DisplayText(job.Status), last.Attempt)
 	case job.Outcome != last.Outcome:
 		return fmt.Sprintf("the job finished %s before another attempt started.", opsview.DisplayText(job.Outcome))
+	case job.Outcome == "failed" && job.Reason != "" && last.Reason != "" && job.Reason != last.Reason:
+		return fmt.Sprintf("the job failed (%s) before another attempt started.", opsview.DisplayText(job.Reason))
 	case job.Outcome == "failed":
 		plural := "retries"
 		if retries == 1 {

@@ -100,10 +100,15 @@ func TestRunStatusReportsTheJobEndAfterAnAttemptWithoutClaimingALimit(t *testing
 		attempts []controllerwire.AttemptDetail
 		want     string
 	}{
+		"job timed out after its only attempt": {
+			job:      doneJob("job", "failed", "queue_timeout", 1, 1),
+			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 1, "failed", "agent_lost")},
+			want:     "attempt 1: failed (agent_lost).\nthen: the job failed (queue_timeout) before another attempt started.",
+		},
 		"failed before another attempt at the same finish time": {
 			job:      doneJob("job", "failed", "queue_timeout", 2, 3),
 			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 1, "failed", "agent_lost"), finishedAttempt("job", 2, 2, "failed", "agent_lost")},
-			want:     "attempt 1: failed (agent_lost).\nthen: started again on a new claim. Run status does not record why the job was claimed again.\nattempt 2: failed (agent_lost).\nthen: the job finished failed after 0 application retries. Run status does not record why no further attempt ran.",
+			want:     "attempt 1: failed (agent_lost).\nthen: started again on a new claim. Run status does not record why the job was claimed again.\nattempt 2: failed (agent_lost).\nthen: the job failed (queue_timeout) before another attempt started.",
 		},
 		"cancelled before another attempt": {
 			job:      doneJob("job", "cancelled", "", 1, 2),
@@ -139,6 +144,11 @@ func TestRunStatusDoesNotExplainTransitionsInPartialAttemptHistory(t *testing.T)
 		attempts []controllerwire.AttemptDetail
 		want     string
 	}{
+		"open attempt on completed job": {
+			job:      doneJob("job", "failed", "", 1, 1),
+			attempts: []controllerwire.AttemptDetail{{JobID: "job", Attempt: 1, Generation: 1}},
+			want:     "attempt 1: no outcome recorded.\nnote: an attempt has no recorded end, so run status does not explain how one attempt led to the next.",
+		},
 		"missing generations": {
 			job:      doneJob("job", "failed", "", 2, 0),
 			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 0, "failed", "agent_lost"), finishedAttempt("job", 2, 0, "failed", "")},
