@@ -1,11 +1,10 @@
 ### Added
 
-- **cli:** Explain repeated and interrupted job attempts in `runs status`
-  Pretty summary and timeline output list each attempt of a job that ran more
-  than once or lost its runner, with its recorded outcome and reason. Each
-  attempt is followed by what Sparkwing did next: an application retry under the
-  job's retry policy, a requeue on a new claim after runner loss, or a stop at
-  cancellation, the runner-loss limit or the last application failure. A lost
-  runner's attempt says that whether the job's code finished is unknown. Run
-  status does not record a job's configured retry limit, so the output names
-  retries used rather than retries remaining.
+- **cli:** List repeated job attempts in `runs status`
+  Pretty summary and timeline output list the attempts of each job that ran
+  more than once or changed state after its only attempt, with each attempt's
+  recorded outcome and reason. A later attempt on the same claim is shown as an
+  application retry under the job's retry policy. A later claim, and the job's
+  end after its last attempt, are shown without a cause, because run status
+  does not record one. When attempt records are missing or inconsistent, the
+  attempts are listed without explaining how one led to the next.

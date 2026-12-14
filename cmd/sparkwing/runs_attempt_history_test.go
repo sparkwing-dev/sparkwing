@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -8,10 +9,10 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 )
 
-func attemptHistorySection(t *testing.T, detail controllerwire.RunDetail, job string) string {
+func attemptHistorySection(t *testing.T, detail controllerwire.RunDetail, view, job string) string {
 	t.Helper()
 	var out strings.Builder
-	if err := writeRunDetail(&out, detail, runStatusOptions{format: "pretty"}); err != nil {
+	if err := writeRunDetail(&out, detail, runStatusOptions{format: "pretty", view: view}); err != nil {
 		t.Fatal(err)
 	}
 	_, section, found := strings.Cut(out.String(), job+" attempts:\n")
@@ -28,111 +29,204 @@ func attemptHistorySection(t *testing.T, detail controllerwire.RunDetail, job st
 	return strings.Join(lines, "\n")
 }
 
-func inOrder(text string, phrases ...string) bool {
-	for _, phrase := range phrases {
-		_, rest, found := strings.Cut(text, phrase)
-		if !found {
-			return false
-		}
-		text = rest
-	}
-	return true
-}
-
 func finishedAttempt(job string, attempt, generation int64, outcome, reason string) controllerwire.AttemptDetail {
 	at := time.Unix(attempt, 0).UTC()
 	return controllerwire.AttemptDetail{JobID: job, Attempt: attempt, Generation: generation, Outcome: outcome, Reason: reason, StartedAt: &at, FinishedAt: &at}
 }
 
-func TestRunStatusExplainsRunnerLossThenApplicationRetryThenStop(t *testing.T) {
-	detail := controllerwire.RunDetail{
-		ID: "run", Status: "failed",
-		Jobs: []controllerwire.JobDetail{{ID: "test-api", Status: "done", Outcome: "failed", Attempt: 3, Generation: 2}, {ID: "publish", Status: "done", Outcome: "cancelled"}},
-		Attempts: []controllerwire.AttemptDetail{
-			finishedAttempt("test-api", 3, 2, "failed", ""),
-			finishedAttempt("test-api", 1, 1, "failed", "agent_lost"),
-			finishedAttempt("test-api", 2, 2, "failed", "timeout"),
-		},
-	}
-	got := attemptHistorySection(t, detail, "test-api")
-	if !inOrder(got,
-		"attempt 1: failed (agent_lost)", "whether the job's code finished is unknown",
-		"then: requeued on a new claim after runner loss 1.",
-		"attempt 2: failed (timeout).",
-		"then: retried on the same claim under the job's retry policy, application retry 1.",
-		"attempt 3: failed.",
-		"then: stopped after 1 application retry.", "does not record the job's retry limit",
-	) {
-		t.Fatalf("attempt history:\n%s", got)
+func doneJob(id, outcome, reason string, attempt, generation int64) controllerwire.JobDetail {
+	at := time.Unix(attempt, 0).UTC()
+	return controllerwire.JobDetail{ID: id, Status: "done", Outcome: outcome, Reason: reason, Attempt: attempt, Generation: generation, FinishedAt: &at}
+}
+
+func runWith(jobs []controllerwire.JobDetail, attempts ...controllerwire.AttemptDetail) controllerwire.RunDetail {
+	return controllerwire.RunDetail{ID: "run", Status: "failed", Jobs: jobs, Attempts: attempts}
+}
+
+func noInferredCause(t *testing.T, got string) {
+	t.Helper()
+	for _, claim := range []string{"runner", "limit", "unknown", "requeue", "No later attempt"} {
+		if strings.Contains(got, claim) {
+			t.Fatalf("history infers %q:\n%s", claim, got)
+		}
 	}
 }
 
-func TestRunStatusExplainsStopsForRunnerLossLimitAndCancellation(t *testing.T) {
-	limitReached, later := time.Unix(3, 0).UTC(), time.Unix(9, 0).UTC()
-	detail := controllerwire.RunDetail{
-		ID: "run", Status: "failed",
-		Jobs: []controllerwire.JobDetail{
-			{ID: "lost", Status: "done", Outcome: "failed", FinishedAt: &limitReached},
-			{ID: "cancelled", Status: "done", Outcome: "cancelled"},
-			{ID: "requeued", Status: "pending"},
-			{ID: "unclaimed", Status: "done", Outcome: "failed", Reason: "queue_timeout", FinishedAt: &later},
+func TestRunStatusShowsRecordedAttemptsWithSameClaimRetriesAndNewClaims(t *testing.T) {
+	for _, view := range []string{"summary", "timeline"} {
+		t.Run(view, func(t *testing.T) {
+			detail := runWith([]controllerwire.JobDetail{doneJob("test-api", "failed", "", 3, 2)},
+				finishedAttempt("test-api", 3, 2, "failed", ""),
+				finishedAttempt("test-api", 1, 1, "failed", "agent_lost"),
+				finishedAttempt("test-api", 2, 2, "failed", "timeout"),
+			)
+			got := attemptHistorySection(t, detail, view, "test-api")
+			want := "attempt 1: failed (agent_lost).\n" +
+				"then: started again on a new claim. Run status does not record why the job was claimed again.\n" +
+				"attempt 2: failed (timeout).\n" +
+				"then: retried on the same claim under the job's retry policy, application retry 1.\n" +
+				"attempt 3: failed.\n" +
+				"then: the job finished failed after 1 application retry. Run status does not record why no further attempt ran."
+			if got != want {
+				t.Fatalf("attempt history:\n%s", got)
+			}
+		})
+	}
+}
+
+func TestRunStatusDoesNotReadRunnerLossFromAReportedFailureCode(t *testing.T) {
+	retried := runWith([]controllerwire.JobDetail{doneJob("step", "success", "", 2, 1)},
+		finishedAttempt("step", 1, 1, "failed", "agent_lost"),
+		finishedAttempt("step", 2, 1, "success", ""),
+	)
+	got := attemptHistorySection(t, retried, "summary", "step")
+	if got != "attempt 1: failed (agent_lost).\nthen: retried on the same claim under the job's retry policy, application retry 1.\nattempt 2: success.\nthen: the job finished success." {
+		t.Fatalf("same-claim retry after a reported agent_lost:\n%s", got)
+	}
+
+	reported := runWith([]controllerwire.JobDetail{doneJob("step", "failed", "agent_lost", 1, 1)}, finishedAttempt("step", 1, 1, "failed", "agent_lost"))
+	var out strings.Builder
+	if err := writeRunDetail(&out, reported, runStatusOptions{format: "pretty"}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "attempts:") {
+		t.Fatalf("single attempt matching its job needs no history:\n%s", out.String())
+	}
+}
+
+func TestRunStatusReportsTheJobEndAfterAnAttemptWithoutClaimingALimit(t *testing.T) {
+	cases := map[string]struct {
+		job      controllerwire.JobDetail
+		attempts []controllerwire.AttemptDetail
+		want     string
+	}{
+		"failed before another attempt at the same finish time": {
+			job:      doneJob("job", "failed", "queue_timeout", 2, 3),
+			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 1, "failed", "agent_lost"), finishedAttempt("job", 2, 2, "failed", "agent_lost")},
+			want:     "attempt 1: failed (agent_lost).\nthen: started again on a new claim. Run status does not record why the job was claimed again.\nattempt 2: failed (agent_lost).\nthen: the job finished failed after 0 application retries. Run status does not record why no further attempt ran.",
 		},
-		Attempts: []controllerwire.AttemptDetail{
-			finishedAttempt("lost", 1, 1, "failed", "agent_lost"),
-			finishedAttempt("lost", 2, 3, "failed", "agent_lost"),
-			finishedAttempt("lost", 3, 4, "failed", "agent_lost"),
-			finishedAttempt("cancelled", 1, 1, "failed", "oom_killed"),
-			finishedAttempt("cancelled", 2, 1, "cancelled", "cancel_requested"),
-			finishedAttempt("requeued", 1, 1, "failed", "agent_lost"),
-			finishedAttempt("unclaimed", 1, 1, "failed", "agent_lost"),
+		"cancelled before another attempt": {
+			job:      doneJob("job", "cancelled", "", 1, 2),
+			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 1, "failed", "agent_lost")},
+			want:     "attempt 1: failed (agent_lost).\nthen: the job finished cancelled before another attempt started.",
+		},
+		"pending after the attempt": {
+			job:      controllerwire.JobDetail{ID: "job", Status: "pending", Attempt: 1, Generation: 1},
+			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 1, "failed", "agent_lost")},
+			want:     "attempt 1: failed (agent_lost).\nthen: the job is pending. No attempt after attempt 1 has started.",
+		},
+		"launcher rejection after a retry": {
+			job:      doneJob("job", "failed", "pod_rejected", 2, 1),
+			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 1, "failed", "sdk_error"), finishedAttempt("job", 2, 1, "failed", "pod_rejected")},
+			want:     "attempt 1: failed (sdk_error).\nthen: retried on the same claim under the job's retry policy, application retry 1.\nattempt 2: failed (pod_rejected).\nthen: the job finished failed after 1 application retry. Run status does not record why no further attempt ran.",
 		},
 	}
-	lost := attemptHistorySection(t, detail, "lost")
-	if !strings.Contains(lost, "then: requeued on a new claim after runner loss 2.") || !strings.HasSuffix(lost, "then: stopped after runner loss 3, the limit for requeueing after runner loss.") {
-		t.Fatalf("runner loss limit:\n%s", lost)
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := attemptHistorySection(t, runWith([]controllerwire.JobDetail{tc.job}, tc.attempts...), "summary", "job")
+			if got != tc.want {
+				t.Fatalf("attempt history:\n%s", got)
+			}
+		})
 	}
-	cancelled := attemptHistorySection(t, detail, "cancelled")
-	if !strings.Contains(cancelled, "attempt 1: failed (oom_killed).") || !strings.HasSuffix(cancelled, "attempt 2: cancelled (cancel_requested).\nthen: stopped because the job was cancelled.") {
-		t.Fatalf("cancellation:\n%s", cancelled)
+}
+
+func TestRunStatusDoesNotExplainTransitionsInPartialAttemptHistory(t *testing.T) {
+	unfinished := finishedAttempt("job", 1, 1, "failed", "agent_lost")
+	unfinished.FinishedAt = nil
+	cases := map[string]struct {
+		job      controllerwire.JobDetail
+		attempts []controllerwire.AttemptDetail
+		want     string
+	}{
+		"missing generations": {
+			job:      doneJob("job", "failed", "", 2, 0),
+			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 0, "failed", "agent_lost"), finishedAttempt("job", 2, 0, "failed", "")},
+			want:     "attempt 1: failed (agent_lost).\nattempt 2: failed.\nnote: some attempts have no valid claim generation, so run status does not explain how one attempt led to the next.",
+		},
+		"missing trailing attempt": {
+			job:      doneJob("job", "success", "", 3, 1),
+			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 1, "failed", ""), finishedAttempt("job", 2, 1, "failed", "")},
+			want:     "attempt 1: failed.\nattempt 2: failed.\nnote: some of this job's attempts are missing from the run record, so run status does not explain how one attempt led to the next.",
+		},
+		"gapped ordinals": {
+			job:      doneJob("job", "failed", "", 3, 1),
+			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 1, "failed", ""), finishedAttempt("job", 3, 1, "failed", "")},
+			want:     "attempt 1: failed.\nattempt 3: failed.\nnote: some of this job's attempts are missing from the run record, so run status does not explain how one attempt led to the next.",
+		},
+		"outcome without finish time": {
+			job:      controllerwire.JobDetail{ID: "job", Status: "pending", Attempt: 2, Generation: 2},
+			attempts: []controllerwire.AttemptDetail{unfinished, finishedAttempt("job", 2, 2, "failed", "")},
+			want:     "attempt 1: failed (agent_lost), with no finish time recorded.\nattempt 2: failed.\nnote: some attempts have an outcome without a finish time or a finish time without an outcome, so run status does not explain how one attempt led to the next.",
+		},
+		"finish time without outcome": {
+			job:      doneJob("job", "failed", "", 2, 1),
+			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 1, "", ""), finishedAttempt("job", 2, 1, "failed", "")},
+			want:     "attempt 1: no outcome recorded.\nattempt 2: failed.\nnote: some attempts have an outcome without a finish time or a finish time without an outcome, so run status does not explain how one attempt led to the next.",
+		},
+		"published attempt without earlier attempts": {
+			job:      doneJob("job", "success", "", 3, 1),
+			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 3, 1, "success", "")},
+			want:     "attempt 3: success.\nnote: some of this job's attempts are missing from the run record, so run status does not explain how one attempt led to the next.",
+		},
 	}
-	requeued := attemptHistorySection(t, detail, "requeued")
-	if !strings.HasSuffix(requeued, "then: requeued after runner loss 1. No later attempt has started.") {
-		t.Fatalf("pending requeue:\n%s", requeued)
-	}
-	if unclaimed := attemptHistorySection(t, detail, "unclaimed"); !strings.HasSuffix(unclaimed, "then: requeued after runner loss 1. No later attempt has started.") {
-		t.Fatalf("failure after requeue:\n%s", unclaimed)
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := attemptHistorySection(t, runWith([]controllerwire.JobDetail{tc.job}, tc.attempts...), "summary", "job")
+			if got != tc.want {
+				t.Fatalf("attempt history:\n%s", got)
+			}
+			noInferredCause(t, got)
+		})
 	}
 }
 
 func TestRunStatusOmitsAttemptHistoryForSingleOrdinaryAttempt(t *testing.T) {
 	running := time.Unix(1, 0).UTC()
-	detail := controllerwire.RunDetail{
-		ID: "run", Status: "failed",
-		Jobs: []controllerwire.JobDetail{{ID: "build", Status: "done", Outcome: "failed"}, {ID: "deploy", Status: "running"}},
-		Attempts: []controllerwire.AttemptDetail{
-			finishedAttempt("build", 1, 1, "failed", "sdk_error"),
-			{JobID: "deploy", Attempt: 1, Generation: 1, StartedAt: &running},
-		},
-	}
+	detail := runWith([]controllerwire.JobDetail{doneJob("build", "failed", "sdk_error", 1, 1), {ID: "deploy", Status: "running", Attempt: 1, Generation: 1}},
+		finishedAttempt("build", 1, 1, "failed", "sdk_error"),
+		controllerwire.AttemptDetail{JobID: "deploy", Attempt: 1, Generation: 1, StartedAt: &running},
+	)
 	for _, job := range []string{"build", "deploy"} {
-		if got := attemptHistorySection(t, detail, job); got != "" {
+		if got := attemptHistorySection(t, detail, "summary", job); got != "" {
 			t.Fatalf("%s should have no attempt history:\n%s", job, got)
 		}
 	}
 }
 
-func TestRunStatusDescribesNewClaimWithoutRunnerLossAsUnexplained(t *testing.T) {
+func TestRunStatusShowsRunningAttemptAfterNewClaim(t *testing.T) {
 	running := time.Unix(3, 0).UTC()
-	detail := controllerwire.RunDetail{
-		ID: "run", Status: "running",
-		Jobs: []controllerwire.JobDetail{{ID: "resumed", Status: "running"}},
-		Attempts: []controllerwire.AttemptDetail{
-			finishedAttempt("resumed", 1, 1, "failed", ""),
-			{JobID: "resumed", Attempt: 2, Generation: 2, StartedAt: &running},
-		},
-	}
-	got := attemptHistorySection(t, detail, "resumed")
-	if got != "attempt 1: failed.\nthen: started again on a new claim.\nattempt 2: running." {
+	detail := runWith([]controllerwire.JobDetail{{ID: "resumed", Status: "running", Attempt: 2, Generation: 2}},
+		finishedAttempt("resumed", 1, 1, "failed", ""),
+		controllerwire.AttemptDetail{JobID: "resumed", Attempt: 2, Generation: 2, StartedAt: &running},
+	)
+	got := attemptHistorySection(t, detail, "summary", "resumed")
+	if got != "attempt 1: failed.\nthen: started again on a new claim. Run status does not record why the job was claimed again.\nattempt 2: running." {
 		t.Fatalf("attempt history:\n%s", got)
+	}
+}
+
+func TestRunStatusPlainAndJSONOmitAttemptHistory(t *testing.T) {
+	detail := runWith([]controllerwire.JobDetail{doneJob("test-api", "failed", "", 2, 2)},
+		finishedAttempt("test-api", 1, 1, "failed", "agent_lost"),
+		finishedAttempt("test-api", 2, 2, "failed", ""),
+	)
+	for _, format := range []string{"plain", "json"} {
+		var out strings.Builder
+		if err := renderObservedRun(t.Context(), &statusReader{details: []controllerwire.RunDetail{detail}}, &out, detail, runStatusOptions{format: format}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out.String(), "attempts:") || strings.Contains(out.String(), "then:") {
+			t.Fatalf("%s output carries attempt history:\n%s", format, out.String())
+		}
+		if format == "json" {
+			var decoded controllerwire.RunDetail
+			if err := json.Unmarshal([]byte(out.String()), &decoded); err != nil {
+				t.Fatal(err)
+			}
+			if len(decoded.Attempts) != 2 || decoded.Attempts[0].Reason != "agent_lost" {
+				t.Fatalf("JSON attempts changed: %+v", decoded.Attempts)
+			}
+		}
 	}
 }

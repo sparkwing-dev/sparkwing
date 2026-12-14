@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -83,7 +84,12 @@ func TestPrettyStoredTextRenderers(t *testing.T) {
 	detail.Inputs.Lineage.RetryOf, detail.Inputs.Lineage.RetryReason = input, input
 	detail.Jobs = []controllerwire.JobDetail{{ID: input, Outcome: "failed", StatusDetail: input, Error: input}}
 	detail.Steps = []controllerwire.StepDetail{{ID: input, JobID: input, Outcome: "failed", Reason: input}}
-	detail.Attempts = []controllerwire.AttemptDetail{{JobID: input}}
+	detail.Jobs[0].Status, detail.Jobs[0].Attempt, detail.Jobs[0].Generation = input, 2, 1
+	finished := time.Unix(1, 0).UTC()
+	detail.Attempts = []controllerwire.AttemptDetail{
+		{JobID: input, Attempt: 1, Generation: 1, Outcome: input, Reason: input, StartedAt: &finished, FinishedAt: &finished},
+		{JobID: input, Attempt: 2, Generation: 1, Outcome: input, Reason: input, StartedAt: &finished, FinishedAt: &finished},
+	}
 	for name, render := range map[string]func(*strings.Builder) error{
 		"run list": func(out *strings.Builder) error { return writeListedRun(out, detail, "pretty", false) },
 		"run detail": func(out *strings.Builder) error {
@@ -129,6 +135,11 @@ func TestPrettyStoredTextRenderers(t *testing.T) {
 			}
 			if !strings.Contains(out.String(), `\`) {
 				t.Fatalf("stored text lost: %q", out.String())
+			}
+			if strings.HasPrefix(name, "run detail") || name == "run timeline" {
+				if !strings.Contains(out.String(), "application retry 1") {
+					t.Fatalf("attempt history not rendered: %q", out.String())
+				}
 			}
 		})
 	}
