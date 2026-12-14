@@ -523,7 +523,7 @@ Show when the run was created and, for an unclaimed local run with a saturated r
 
 Read the same public run detail through a controller profile or the local controller. Numeric run selectors are per-team numbers.
 
-Views: summary, timeline, receipt, errors, tree. Summary includes recorded failing steps and errors for failed jobs. --steps includes all recorded steps. Receipts retain the controller's hashes and settled cost.
+Views: summary, timeline, receipt, errors, tree. Summary includes recorded failing steps and errors for failed jobs. Pretty summary and timeline list the attempts of each job that ran more than once or lost its runner, with each attempt's recorded outcome and reason and whether Sparkwing retried it under the job's retry policy, requeued it after runner loss, or stopped. --steps includes all recorded steps. Receipts retain the controller's hashes and settled cost.
 
 --follow streams observations until the run ends. Exit 0 means success or a completed dry run, 1 means a failed or cancelled run, 2 means invalid usage, 3 means the observation is incomplete and may be retried, and 4 means the run does not exist or the credential cannot read it, so polling again will not help. --exit-zero suppresses terminal failure only.
 
