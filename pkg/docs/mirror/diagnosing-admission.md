@@ -110,6 +110,14 @@ concurrency group, including its effective capacity, used cost, separate run
 and job IDs, holder leases, supersession and waiter positions. JSON returns one
 snapshot. Plain output uses tab-separated records.
 
+`sparkwing runs status --run RUN_ID` can report `waiting for concurrency group
+capacity` for a ready job before a runner claims it. The job's `status_detail`
+includes the group scope. The controller checks live usage, the job's cost and
+whether an earlier runnable waiter has priority. A box-scoped wait requires a
+known execution host. This reason can appear before the group queue has a
+waiter record for the job, so use the group view for recorded queue positions.
+Local CPU admission has its own status detail and machine queue.
+
 `queue priority` changes local machine admission priority. It accepts an
 integer, including zero, or `front`/`back`, resolved against the other runs in
 the queue. It runs on the machine whose admission queue holds the run and

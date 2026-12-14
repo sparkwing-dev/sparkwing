@@ -1,0 +1,156 @@
+package store
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sparkwing-dev/sparkwing/internal/capability"
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
+	"github.com/sparkwing-dev/sparkwing/pkg/match"
+)
+
+func TestRunViewExplainsUnclaimedGroupWait(t *testing.T) {
+	tests := []struct {
+		name, scope, identity, policy, jobChange string
+		hostOnly, missingLabel, fifo, blocked    bool
+	}{
+		{name: "global", scope: "global", blocked: true},
+		{name: "earlier runnable waiter", scope: "global", fifo: true, blocked: true},
+		{name: "run", scope: "run", identity: "run", blocked: true},
+		{name: "different run", scope: "run", identity: "other"},
+		{name: "box", scope: "box", identity: "runner", hostOnly: true, blocked: true},
+		{name: "different box", scope: "box", identity: "other", hostOnly: true},
+		{name: "unknown box", scope: "box", identity: "runner"},
+		{name: "ineligible host", scope: "global", hostOnly: true, missingLabel: true},
+		{name: "unmet dependency", scope: "global", jobChange: "ready_at=NULL"},
+		{name: "future readiness", scope: "global", jobChange: "ready_at=9223372036854775807"},
+		{name: "cancelled", scope: "global", jobChange: "cancel_requested_at=1"},
+		{name: "already expired", scope: "global", jobChange: "group_wait_started_at=1"},
+		{name: "existing reason", scope: "global", jobChange: "status_detail='paused'"},
+		{name: "claimed", scope: "global", jobChange: "claimed_by='runner',capability_prefix='claimed',generation=1,lease_expires_at=9223372036854775807"},
+		{name: "skip policy", scope: "global", policy: onLimitSkip},
+		{name: "fail policy", scope: "global", policy: onLimitFail},
+		{name: "cancel others policy", scope: "global", policy: onLimitCancelOthers},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, demand := unitClaimFixture(t)
+			tenant := &Tenant{s: s, team: "a"}
+			dispatch := runspec.DispatchController
+			if tt.hostOnly {
+				dispatch = runspec.DispatchHost
+			}
+			request := sealWith(t, runspec.SealedRequest{Request: runspec.Request{
+				Mode: runspec.IntakeExecute, Dispatch: dispatch,
+				Git: runspec.Git{Repository: runspec.Repository{Key: "gh:1", Display: "https://github.com/acme/repo"}},
+			}}, assertedProvenance(t, "ci", "", ""))
+			rewriteSchemaExec(t, s.db, `UPDATE runs SET request_json=?`, request)
+			holder, err := s.AsOperator().ClaimUnit(t.Context(), demand)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.hostOnly {
+				demand.Target = &UnitRef{Kind: capability.UnitTrigger, RunID: "run"}
+				if _, err := s.AsOperator().ClaimUnit(t.Context(), demand); err != nil {
+					t.Fatal(err)
+				}
+				s.claimProfiles = claimProfileFake{profile: match.Profile{Labels: demand.Labels}}
+			}
+			key := runspec.ConcurrencyKey("job", tt.scope, tt.identity, "private-name")
+			rewriteSchemaExec(t, s.db, `INSERT INTO concurrency_entries(team,key,capacity,updated_at) VALUES('a',?,1,1)`, key)
+			expires := s.now().Add(time.Hour).UnixNano()
+			if tt.fifo {
+				rewriteSchemaExec(t, s.db, `INSERT INTO concurrency_waiters(team,key,holder_id,run_id,node_id,arrived_at,lease_expires_at,cost,declared_capacity,generation,policy) VALUES('a',?,'run/job','run','job',1,?,1,1,?,'queue')`, key, expires, holder.Award.Generation)
+			} else {
+				rewriteSchemaExec(t, s.db, `INSERT INTO concurrency_holders(team,key,holder_id,run_id,node_id,claimed_at,lease_expires_at,cost,declared_capacity,generation) VALUES('a',?,'run/job','run','job',1,?,1,1,?)`, key, expires, holder.Award.Generation)
+			}
+			timeout := int64(time.Minute / time.Millisecond)
+			execution := runspec.JobExecutionSettings{Concurrency: []runspec.Concurrency{
+				{Group: "private-name", Scope: tt.scope, Capacity: 2, Cost: 1, OnLimit: tt.policy, QueueTimeoutMS: &timeout},
+			}}
+			if tt.missingLabel {
+				execution.Requires.Optional = runspec.Optional[[]string]{Set: true, Value: []string{"gpu"}}
+			}
+			body, err := json.Marshal(execution)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rewriteSchemaExec(t, s.db, `INSERT INTO nodes(team,run_id,node_id,status,ready_at,spec_json,execution_json) VALUES('a','run','waiting','pending',1,?,?)`, []byte(`{"id":"waiting"}`), body)
+			indexFixtureUnit(t, s, "a", UnitRef{Kind: capability.UnitNode, RunID: "run", NodeID: "waiting"})
+			if tt.jobChange != "" {
+				rewriteSchemaExec(t, s.db, `UPDATE nodes SET `+tt.jobChange+` WHERE node_id='waiting'`)
+			}
+			read := func() string {
+				t.Helper()
+				view, err := tenant.ReadRunView(t.Context(), "run")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tt.missingLabel && view.HostIneligible["waiting"] == "" {
+					t.Fatal("fixture did not establish a placement refusal")
+				}
+				for _, row := range view.Snapshot.Nodes {
+					if row.Ref.NodeID == "waiting" {
+						return row.StatusDetail
+					}
+				}
+				t.Fatal("missing job")
+				return ""
+			}
+			want := ""
+			switch {
+			case tt.blocked:
+				want = "waiting for concurrency group capacity (" + tt.scope + " scope)"
+			case tt.name == "existing reason":
+				want = "paused"
+			}
+			if detail := read(); detail != want {
+				t.Fatalf("status detail = %q, want %q", detail, want)
+			}
+			if !tt.blocked {
+				return
+			}
+			var persisted string
+			var untimed bool
+			if err := s.db.QueryRow(`SELECT status_detail,group_wait_started_at IS NULL FROM nodes WHERE node_id='waiting'`).Scan(&persisted, &untimed); err != nil || persisted != "" || !untimed {
+				t.Fatalf("status read persisted detail %q or started a wait timer (untimed=%t): %v", persisted, untimed, err)
+			}
+			rewriteSchemaExec(t, s.db, `DELETE FROM concurrency_holders WHERE team='a' AND key=?`, key)
+			rewriteSchemaExec(t, s.db, `DELETE FROM concurrency_waiters WHERE team='a' AND key=?`, key)
+			if detail := read(); detail != "" {
+				t.Fatalf("status detail after release = %q", detail)
+			}
+		})
+	}
+}
+
+func TestRunViewSharesGroupReadsAcrossJobs(t *testing.T) {
+	s, _ := unitClaimFixture(t)
+	tenant := &Tenant{s: s, team: "a"}
+	request := sealWith(t, runspec.SealedRequest{Request: runspec.Request{Mode: runspec.IntakeExecute, Dispatch: runspec.DispatchController}}, assertedProvenance(t, "ci", "", ""))
+	rewriteSchemaExec(t, s.db, `UPDATE runs SET request_json=?`, request)
+	execution := []byte(`{"concurrency":[{"group":"shared","scope":"global","capacity":1,"cost":1}]}`)
+	rewriteSchemaExec(t, s.db, `UPDATE nodes SET execution_json=?`, execution)
+	rewriteSchemaExec(t, s.db, `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<200)
+		INSERT INTO nodes(team,run_id,node_id,status,ready_at,spec_json,execution_json)
+		SELECT 'a','run','job-'||n,'pending',1,?,? FROM seq`, []byte(`{}`), execution)
+	trace := countClaimVisits(t, s, func(string) {}, nil)
+	trace.allStatements = true
+	trace.enabled = true
+	if _, err := tenant.ReadRunView(t.Context(), "run"); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"concurrency_entries", "concurrency_holders", "concurrency_waiters"} {
+		var reads int
+		for _, statement := range trace.statements {
+			if strings.Contains(statement.query, "FROM "+table) {
+				reads++
+			}
+		}
+		if reads != 1 {
+			t.Errorf("%s reads for 201 jobs sharing one group = %d, want 1", table, reads)
+		}
+	}
+}

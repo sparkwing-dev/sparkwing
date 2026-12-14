@@ -12,12 +12,21 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
 
+type runHostPlacement struct {
+	host       string
+	ineligible map[string]string
+}
+
+func hostOnlyRun(run RunRow) bool {
+	return run.Request.Request.Dispatch == runspec.DispatchHost && run.Request.Request.Burst == nil
+}
+
 // safety: only the owner of a host-dispatched run claims its jobs, so an ineligible ready job never runs;
 // this names the cause instead of leaving it pending without a detail.
-func readHostIneligibleTx(ctx context.Context, tx *storeTx, team Team, snapshot RunSnapshot) (map[string]string, error) {
+func readRunHostPlacementTx(ctx context.Context, tx *storeTx, team Team, snapshot RunSnapshot) (runHostPlacement, error) {
 	run := snapshot.Run
-	if run.FinishedAt != nil || run.CancelRequestedAt != nil || run.Request.Request.Dispatch != runspec.DispatchHost || run.Request.Request.Burst != nil {
-		return nil, nil
+	if run.FinishedAt != nil || run.CancelRequestedAt != nil || !hostOnlyRun(run) {
+		return runHostPlacement{}, nil
 	}
 	var waiting []runstate.NodeRow
 	for _, node := range snapshot.Nodes {
@@ -26,20 +35,20 @@ func readHostIneligibleTx(ctx context.Context, tx *storeTx, team Team, snapshot 
 		}
 	}
 	if len(waiting) == 0 {
-		return nil, nil
+		return runHostPlacement{}, nil
 	}
 	now := tx.now(ctx).UnixNano()
 	var prefix string
 	err := tx.QueryRowContext(ctx, `SELECT capability_prefix FROM triggers WHERE team=? AND id=? AND status='claimed' AND lease_expires_at>?`, team, run.ID, now).Scan(&prefix)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return runHostPlacement{}, nil
 	}
 	if err != nil {
-		return nil, err
+		return runHostPlacement{}, err
 	}
 	chain, err := teamAuthorityChainTx(ctx, tx, team, capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: prefix}, false, sameTeam)
 	if err != nil || len(chain) == 0 {
-		return nil, nil //nolint:nilerr // safety: an owner whose authority lapsed mid-read is transient and must not fail the run page.
+		return runHostPlacement{}, nil //nolint:nilerr // safety: an owner whose authority lapsed mid-read is transient and must not fail the run page.
 	}
 	owner := chain[0].principal
 	demand, observed, err := ownerExecutionDemandTx(ctx, tx, owner)
@@ -48,14 +57,14 @@ func readHostIneligibleTx(ctx context.Context, tx *storeTx, team Team, snapshot 
 		for _, node := range waiting {
 			reasons[string(node.Ref.NodeID)] = "waiting: " + err.Error()
 		}
-		return reasons, nil
+		return runHostPlacement{ineligible: reasons}, nil
 	}
 	if err != nil || !observed {
-		return nil, err
+		return runHostPlacement{}, err
 	}
 	eligible, err := ownerEligibleNodesTx(ctx, tx, owner, demand, nil, false)
 	if err != nil {
-		return nil, err
+		return runHostPlacement{}, err
 	}
 	reasons := map[string]string{}
 	for _, node := range waiting {
@@ -72,5 +81,5 @@ func readHostIneligibleTx(ctx context.Context, tx *storeTx, team Team, snapshot 
 		}
 		reasons[string(node.Ref.NodeID)] = reason
 	}
-	return reasons, nil
+	return runHostPlacement{host: awardExecutionHost(chain, runspec.SealedRequest{}, false), ineligible: reasons}, nil
 }

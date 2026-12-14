@@ -156,7 +156,12 @@ func readRunViewTx(ctx context.Context, tx *storeTx, team Team, runID string) (R
 	if view.CloudCapacitySince, err = readCloudCapacityWaitTx(ctx, tx, team, view.Snapshot.Run); err != nil {
 		return RunView{}, err
 	}
-	if view.HostIneligible, err = readHostIneligibleTx(ctx, tx, team, view.Snapshot); err != nil {
+	placement, err := readRunHostPlacementTx(ctx, tx, team, view.Snapshot)
+	if err != nil {
+		return RunView{}, err
+	}
+	view.HostIneligible = placement.ineligible
+	if err := fillGroupWaitsTx(ctx, tx, team, &view.Snapshot, placement); err != nil {
 		return RunView{}, err
 	}
 	if err := fillAdmissionWaitsTx(ctx, tx, team, &view.Snapshot); err != nil {
