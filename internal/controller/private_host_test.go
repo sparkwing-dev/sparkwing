@@ -418,7 +418,7 @@ func TestLocalHostSnapshotRejectsMalformedRunningState(t *testing.T) {
 }
 
 func TestLocalHostSnapshotFailuresLogStoreCauseOnce(t *testing.T) {
-	for _, stage := range []string{"store", "handler_cancel", "binding_bad_connection", "authentication_cancel"} {
+	for _, stage := range []string{"store", "handler_cancel", "binding_bad_connection", "binding_failure_during_cancel", "authentication_cancel"} {
 		t.Run(stage, func(t *testing.T) {
 			engine, _ := engineRuntimeStore(t)
 			engineRuntimeClaim(t, engine, capability.UnitNode)
@@ -443,6 +443,9 @@ func TestLocalHostSnapshotFailuresLogStoreCauseOnce(t *testing.T) {
 			case "binding_bad_connection":
 				server.authorization.Bindings = cancelSnapshotBinding{BindingChecker: server.authorization.Bindings, cancel: cancel, err: driver.ErrBadConn}
 				wantStatus, wantCause, wantLevel = statusClientClosedRequest, "driver: bad connection", "INFO"
+			case "binding_failure_during_cancel":
+				server.authorization.Bindings = cancelSnapshotBinding{BindingChecker: server.authorization.Bindings, cancel: cancel, err: errors.New("database unavailable")}
+				wantStatus, wantCause, wantLevel = http.StatusServiceUnavailable, "database unavailable", "ERROR"
 			case "authentication_cancel":
 				cancel()
 				wantStatus, wantCause, wantLevel = statusClientClosedRequest, "context canceled", "INFO"
