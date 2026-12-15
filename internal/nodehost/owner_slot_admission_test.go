@@ -44,3 +44,21 @@ func TestARunHoldsNoRunSlotWhileItsOnlyJobWaitsForTheMachine(t *testing.T) {
 		}
 	})
 }
+
+func TestLastAdmissionReleaseGivesUpSlotForWaitingSibling(t *testing.T) {
+	suspended := false
+	ctx := WithAwaitSlot(t.Context(), func() func(context.Context) {
+		suspended = true
+		return func(context.Context) { suspended = false }
+	})
+	holders := runSlotHoldersIn(withRunSlotHolders(ctx))
+	holders.jobAdmitted()
+	holders.jobQueued()
+	if suspended {
+		t.Fatal("run gave up its slot with one job still running")
+	}
+	holders.jobReleased()
+	if !suspended {
+		t.Fatal("run kept its slot after its last running job finished with a sibling waiting")
+	}
+}
