@@ -3,6 +3,7 @@ package wingd
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/sparkwing-dev/sparkwing/internal/admission"
 	"github.com/sparkwing-dev/sparkwing/internal/limits"
@@ -36,12 +37,19 @@ func (d *Daemon) firstRunArrival(run string) (uint64, error) {
 	return d.admissionStore.MachineRunArrival(d.admissionContext, run)
 }
 
-// safety: a missing rank is an ended run only when the store confirms it, as after retention deletes the run;
-// a live or remote run missing its rank, or a conflicting rank, stops startup.
+// safety: a run left without a rank, or one about to receive a seeded rank on the first upgrade, may lose its queued
+// work only when the store confirms it can no longer admit work, as after retention deletes it. A live or remote run
+// missing its rank, a conflicting rank, or a failed liveness lookup stops startup.
 func (d *Daemon) checkStoredRunArrivals() ([]string, error) {
+	var lookup []string
+	for run := range d.newRunArrivals {
+		if !wingwire.RunID(run).Remote() {
+			lookup = append(lookup, run)
+		}
+	}
+	slices.Sort(lookup)
 	checked := make(map[string]uint64)
 	unranked := make(map[string]string)
-	var gone []string
 	for _, w := range d.ledger.Snapshot().Waiters {
 		run := admission.SchedulingRunID(wingwire.HolderRef(w.RequestID))
 		first, ok := checked[run]
@@ -56,7 +64,7 @@ func (d *Daemon) checkStoredRunArrivals() ([]string, error) {
 		if first == 0 && !wingwire.RunID(run).Remote() {
 			if _, seen := unranked[run]; !seen {
 				unranked[run] = w.RequestID
-				gone = append(gone, run)
+				lookup = append(lookup, run)
 			}
 			continue
 		}
@@ -64,22 +72,31 @@ func (d *Daemon) checkStoredRunArrivals() ([]string, error) {
 			return nil, fmt.Errorf("restore waiter %q: run arrival %d conflicts with stored rank %d at revision %d", w.RequestID, w.RunArrival, first, d.admissionRevision)
 		}
 	}
-	if len(gone) == 0 {
+	if len(lookup) == 0 {
 		return nil, nil
 	}
 	runs, ok := d.cfg.Runs.(localRunPriorityStore)
 	if !ok {
-		return nil, fmt.Errorf("restore waiter %q: run %q has no stored rank", unranked[gone[0]], gone[0])
+		for _, run := range lookup {
+			if waiter, missing := unranked[run]; missing {
+				return nil, fmt.Errorf("restore waiter %q: run %q has no stored rank", waiter, run)
+			}
+		}
+		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(d.admissionContext, limits.HeartbeatTimeout)
 	defer cancel()
-	live, err := runs.LiveRunIDs(ctx, gone)
+	live, err := runs.LiveRunIDs(ctx, lookup)
 	if err != nil {
-		return nil, fmt.Errorf("restore arrivals of unranked runs: %w", err)
+		return nil, fmt.Errorf("restore arrivals of local runs: %w", err)
 	}
-	for _, run := range gone {
-		if live[run] {
-			return nil, fmt.Errorf("restore waiter %q: live run %q has no stored rank", unranked[run], run)
+	var gone []string
+	for _, run := range lookup {
+		if !live[run] {
+			delete(d.newRunArrivals, run)
+			gone = append(gone, run)
+		} else if waiter, missing := unranked[run]; missing {
+			return nil, fmt.Errorf("restore waiter %q: live run %q has no stored rank", waiter, run)
 		}
 	}
 	return gone, nil

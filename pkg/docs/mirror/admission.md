@@ -117,8 +117,12 @@ work until it overtakes newer arrivals. Between waiters of equal priority and
 class score, the run that first requested capacity from this machine controller gets the
 next available grant when both jobs fit. It keeps that order across job gaps and controller
 restarts. Work from different originating controllers has distinct run identities.
-On upgrade, runs already holding or waiting for capacity use their earliest surviving
-request. Previous versions did not record run order during a gap between jobs.
+On upgrade, live local runs and remote runs already holding or waiting for capacity use
+their earliest surviving request. Local runs that have ended, including runs storage
+retention deleted, get no order; their requests are withdrawn as on any restart. If the
+controller cannot read which local runs are live, it stops without changing the stored
+queue and upgrades on its next start. Previous versions did not record run order during
+a gap between jobs.
 Run duration and dependencies still determine finish order. Under `auto`, a
 waiter becomes overdue after `priority_aging_after` newer requests. Overdue
 waiters get first choice in job arrival order, subject to resource limits.

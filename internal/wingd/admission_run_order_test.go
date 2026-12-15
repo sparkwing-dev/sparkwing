@@ -1,10 +1,12 @@
 package wingd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -209,6 +211,9 @@ func TestFailedFirstSaveOfARunLeavesItsRankFree(t *testing.T) {
 type tenantAdmissionRuns struct{ *store.Tenant }
 
 func (r tenantAdmissionRuns) IsRunTerminal(id wingwire.RunID) (bool, error) {
+	if id.Remote() {
+		return false, nil
+	}
 	if _, err := r.ReadRun(context.Background(), string(id)); err != nil {
 		return false, err
 	}
@@ -459,5 +464,146 @@ func TestStartupNeverGrantsAWaiterOfAnObsoleteRun(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+var errLiveRunsUnavailable = errors.New("store unavailable")
+
+type failingLiveRuns struct{ tenantAdmissionRuns }
+
+func (failingLiveRuns) LiveRunIDs(context.Context, []string) (map[string]bool, error) {
+	return nil, errLiveRunsUnavailable
+}
+
+// Retention deleted one run that held and queued work and another that only held work before the controller's first
+// start on indexed ranks. Both must leave without a grant or a seeded rank, while a live local run and a remote run
+// keep the order their earliest requests gave them through that start and the next.
+func TestFirstUpgradeWithdrawsRetiredRunsAndKeepsLiveOrder(t *testing.T) {
+	st, err := teststore.Open(t, filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	tenant, err := st.ForTeam(t.Context(), store.DefaultTeam)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for number, id := range []string{"live", "retired", "holder-only"} {
+		insertAdmissionRun(t, st, id, number+1, "running", time.Time{})
+	}
+	remote := string(wingwire.RemoteRunID("https://remote.test", "far"))
+	policy := AdmissionPolicy{Mode: admission.ModeAuto, Scheduling: admission.AutoPolicy()}
+	budget := 3.0
+	start := func(runs RunStore) (*Daemon, error) {
+		d, err := New(Config{Home: t.TempDir(), Sampler: idleHostSampler(8), Budget: userconfig.Budget{Cores: budget}, AdmissionStore: st, AdmissionPolicy: &policy, Runs: runs, HeadroomFraction: -1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.admissionProjection = make(chan admissionRunEvent, admissionProjectionCapacity)
+		return d, d.initLedger()
+	}
+	d, err := start(tenantAdmissionRuns{tenant})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.refreshHostSample(false)
+	job := func(run, node string, cores float64) AdmissionHTTPState {
+		return admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, string(wingwire.NodeHostParticipant(run, node)), cores)))
+	}
+	running := job("live", "first", 1)
+	obsolete := []AdmissionHTTPState{job("retired", "hold", 1), job("holder-only", "hold", 1)}
+	remoteWait := job(remote, "build", 2)
+	obsolete = append(obsolete, job("retired", "wait", 1))
+	liveNext, liveLast := job("live", "next", 2), job("live", "last", 2)
+	if running.Grant == nil || obsolete[0].Grant == nil || obsolete[1].Grant == nil || remoteWait.Queued == nil || obsolete[2].Queued == nil || liveNext.Queued == nil || liveLast.Queued == nil {
+		t.Fatal("expected three one-core holders and every later request queued")
+	}
+	finished := time.Now().Add(-72 * time.Hour)
+	if _, err := teststore.SQL(t, st).ExecContext(t.Context(), `UPDATE runs SET status='failed',finished_at=? WHERE id IN ('retired','holder-only')`, finished.UnixNano()); err != nil {
+		t.Fatal(err)
+	}
+	retireFinishedRuns(t, st, finished, "retired", "holder-only")
+
+	data, err := st.LoadMachineAdmission(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var legacy durableAdmission
+	if err := json.Unmarshal(data, &legacy); err != nil {
+		t.Fatal(err)
+	}
+	legacy.RunArrivalsIndexed = false
+	for i := range legacy.Snapshot.Waiters {
+		legacy.Snapshot.Waiters[i].RunArrival = 0
+	}
+	// safety: restore rejects a legacy queue unless it is in admission order, as it was before run ranks.
+	slices.SortFunc(legacy.Snapshot.Waiters, func(a, b admission.WaiterState) int { return cmp.Compare(a.Admit, b.Admit) })
+	if _, err := teststore.SQL(t, st).ExecContext(t.Context(), `DELETE FROM local_machine_run_arrivals`); err != nil {
+		t.Fatal(err)
+	}
+	if data, err = json.Marshal(legacy); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveMachineAdmission(t.Context(), data); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := start(failingLiveRuns{tenantAdmissionRuns{tenant}}); !errors.Is(err, errLiveRunsUnavailable) {
+		t.Fatalf("first upgrade without a liveness lookup returned %v, want the lookup failure", err)
+	}
+	if kept, err := st.LoadMachineAdmission(t.Context()); err != nil || string(kept) != string(data) {
+		t.Fatalf("failed first upgrade changed the stored ledger: %v", err)
+	}
+
+	budget = 4
+	var ranks map[string]uint64
+	for restart := 1; restart <= 2; restart++ {
+		d, err := start(tenantAdmissionRuns{tenant})
+		if err != nil {
+			t.Fatalf("restart %d: %v", restart, err)
+		}
+		var granted []string
+		for len(d.admissionProjection) > 0 {
+			if ev := <-d.admissionProjection; ev.kind == "grant" {
+				granted = append(granted, ev.holder)
+			}
+		}
+		if want := []string{string(wingwire.NodeHostParticipant("live", "next"))}; restart == 1 && !slices.Equal(granted, want) || restart == 2 && len(granted) != 0 {
+			t.Fatalf("restart %d published grants %v", restart, granted)
+		}
+		for _, state := range obsolete {
+			if ticket := d.admissionTickets[state.ID]; ticket == nil || ticket.Active || ticket.Result.Grant != nil || ticket.Result.Cancel == nil {
+				t.Fatalf("restart %d kept retired run's request %s, want it cancelled without a grant", restart, state.ID)
+			}
+		}
+		for _, state := range []AdmissionHTTPState{running, liveNext} {
+			if ticket := d.admissionTickets[state.ID]; ticket == nil || !ticket.Active || ticket.Result.Grant == nil {
+				t.Fatalf("restart %d dropped live grant %s", restart, state.ID)
+			}
+		}
+		var waiting []string
+		for _, w := range d.ledger.Snapshot().Waiters {
+			waiting = append(waiting, w.RequestID)
+		}
+		if want := []string{string(wingwire.NodeHostParticipant("live", "last")), string(wingwire.NodeHostParticipant(remote, "build"))}; !slices.Equal(waiting, want) {
+			t.Fatalf("restart %d queue %v, want %v", restart, waiting, want)
+		}
+		stored := map[string]uint64{}
+		for _, run := range []string{"live", remote, "retired", "holder-only"} {
+			if stored[run], err = st.MachineRunArrival(t.Context(), run); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if stored["retired"] != 0 || stored["holder-only"] != 0 || stored["live"] == 0 || stored["live"] >= stored[remote] {
+			t.Fatalf("restart %d stored ranks %v, want live before remote and none for retired runs", restart, stored)
+		}
+		if ranks != nil && !maps.Equal(ranks, stored) {
+			t.Fatalf("second restart moved ranks from %v to %v", ranks, stored)
+		}
+		ranks = stored
 	}
 }
