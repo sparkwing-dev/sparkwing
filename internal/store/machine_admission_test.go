@@ -127,7 +127,38 @@ func TestMachineAdmissionRestartPreservesQueueOrderAndGrants(t *testing.T) {
 }
 
 func TestMachineRunArrivalCommitsWithTicketAndFollowsLocalRunLifetime(t *testing.T) {
-	st := storetest.Open(t)
+	verifyMachineRunArrivals(t, storetest.Open(t))
+}
+
+func TestMachineRunArrivalsUpgradeFromSchema57(t *testing.T) {
+	target := storetest.New(t)
+	st := target.Open(t)
+	state := []byte(`{"revision":1}`)
+	if err := st.SaveMachineAdmission(t.Context(), state); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB().ExecContext(t.Context(), "DROP TABLE local_machine_run_arrivals"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB().ExecContext(t.Context(), storetest.Rebind(st, "UPDATE sparkwing_schema_version SET version=57, baseline_digest=?"), store.SchemaDigestForTest(57)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	upgraded, fresh := target.Open(t), storetest.Open(t)
+	if got, err := upgraded.LoadMachineAdmission(t.Context()); err != nil || !bytes.Equal(got, state) {
+		t.Fatalf("admission state after upgrade = %s, %v; want %s", got, err, state)
+	}
+	const table = "local_machine_run_arrivals"
+	if got, want := tableIndexes(t, upgraded, table), tableIndexes(t, fresh, table); got != want {
+		t.Fatalf("arrival indexes differ after upgrade: %s", shapeDiff(got, want))
+	}
+	verifyMachineRunArrivals(t, upgraded)
+}
+
+func verifyMachineRunArrivals(t *testing.T, st *store.Store) {
+	t.Helper()
 	ctx := t.Context()
 	tenant := tenantFor(t, st, store.DefaultTeam)
 	const local = "same"

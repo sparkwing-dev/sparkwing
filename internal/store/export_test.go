@@ -924,7 +924,7 @@ func RunKeepReasonsForTest(t testing.TB, s *Store, team Team, id string) []strin
 
 // SchemaDigestForTest returns the baseline digest of a shipped schema version this binary upgrades from.
 func SchemaDigestForTest(version int) string {
-	return map[int]string{46: schema46Digest, 47: schema47Digest, 48: schema48Digest, 49: schema49Digest, 50: schema50Digest, 51: schema51Digest, 52: schema52Digest, 53: schema53Digest, 54: schema54Digest, 55: schema55Digest, 56: schema56Digest}[version]
+	return map[int]string{46: schema46Digest, 47: schema47Digest, 48: schema48Digest, 49: schema49Digest, 50: schema50Digest, 51: schema51Digest, 52: schema52Digest, 53: schema53Digest, 54: schema54Digest, 55: schema55Digest, 56: schema56Digest, 57: schema57Digest}[version]
 }
 
 // RewindEventCountersForTest returns a store to schema 50: without retirement and the narrow counter table.
