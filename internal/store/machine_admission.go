@@ -52,7 +52,7 @@ func (s *Store) SaveMachineAdmissionWithArrivals(ctx context.Context, state []by
 				local = run
 			}
 			if _, err := tx.execContext(ctx, `INSERT INTO local_machine_run_arrivals(run_id,first_request,local_run_id)
-VALUES(?,?,(SELECT id FROM runs WHERE id=?))`, run, first, local); err != nil {
+VALUES(?,?,(SELECT id FROM runs WHERE team=? AND id=?))`, run, first, DefaultTeam, local); err != nil {
 				return err
 			}
 		}

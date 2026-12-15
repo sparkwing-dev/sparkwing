@@ -129,7 +129,7 @@ func TestMachineAdmissionRestartPreservesQueueOrderAndGrants(t *testing.T) {
 func TestMachineRunArrivalCommitsWithTicketAndFollowsLocalRunLifetime(t *testing.T) {
 	st := storetest.Open(t)
 	ctx := t.Context()
-	tenant := tenantFor(t, st, "machine")
+	tenant := tenantFor(t, st, store.DefaultTeam)
 	const local = "same"
 	remote := string(wingwire.RemoteRunID("https://origin.test", local))
 	if err := tenant.TestOnlySeedRun(ctx, store.Run{RunSummary: runstate.RunSummary{ID: local, Pipeline: "build", Status: "success"}}); err != nil {
