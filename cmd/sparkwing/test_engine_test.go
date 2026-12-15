@@ -72,7 +72,6 @@ func useTestEngine() func() {
 	}
 }
 
-// testPackageDir returns the directory the suite started in, recording it for the helpers the suite re-execs.
 func testPackageDir() (string, error) {
 	if dir := os.Getenv(testPackageDirVariable); dir != "" {
 		return dir, nil
