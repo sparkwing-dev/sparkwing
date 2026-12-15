@@ -49,9 +49,14 @@ func (router *Router) Register(endpoint controllerwire.Endpoint) (err error) {
 		if err := router.serveEndpoint(w, r, endpoint); err != nil {
 			// safety: a stopping controller cancels in-flight handlers, and their
 			// clients must retry against its successor; a client that cancelled
-			// reads nothing.
+			// reads nothing. The cancellation cause tells a stop that the local
+			// server marked apart from a client that hung up.
 			if r.Context().Err() != nil {
-				err = errors.Join(&apierr.Error{Code: hosterr.Unavailable, Message: "the controller stopped before answering"}, err)
+				cause := context.Cause(r.Context()) //nolint:contextcheck // safety: reading the cancellation cause starts no work.
+				if errors.Is(err, cause) {
+					cause = nil
+				}
+				err = errors.Join(&apierr.Error{Code: hosterr.Unavailable, Message: "the controller stopped before answering"}, cause, err)
 			}
 			WritePolicyError(w, err)
 		}

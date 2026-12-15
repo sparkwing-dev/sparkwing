@@ -12,7 +12,9 @@ before returning. The runtime port must honor cancellation after cleanup.
 with `runner=retire`, which only `sparkwing daemon stop` sends, first refuses
 runner registration and active-runner discovery, drains the active runner while
 the API still answers and waits up to five seconds for an idle runner to exit.
-A restart drain leaves the runner running. The verified `drain-force` action
+A restart drain leaves the runner running. The stop answers a held runner claim
+with HTTP 503 `unavailable`, so an idle runner retries and claims from the
+successor. The verified `drain-force` action
 fences runner launches and shuts down owned runners and orphan job processes
 before acknowledging the stop. The existing lease reaper settles held jobs.
 `InstallController` holds the same lifecycle gate through drain, managed-unit

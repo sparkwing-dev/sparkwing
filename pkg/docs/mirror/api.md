@@ -141,7 +141,9 @@ unknown additive fields and future codes. They reject duplicate keys, null
 required fields, malformed bodies and nested envelopes without echoing the body.
 
 A client-canceled request returns HTTP 499 (Client Closed Request) when its
-response headers have not been sent. A named claim for a missing execution unit
+response headers have not been sent. A request that a stopping local controller
+cuts short returns HTTP 503 `unavailable`, so its client retries against the
+successor controller. A named claim for a missing execution unit
 returns HTTP 404. Neither case is a server fault.
 
 The route's retry policy governs the shared HTTP/socket transport. Exact-body

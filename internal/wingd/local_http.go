@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/apierrhttp"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 )
 
@@ -96,8 +97,21 @@ func serveLocalHTTP(ctx context.Context, listener net.Listener, handler http.Han
 	if listener == nil || handler == nil {
 		return errors.New("wingd: controller HTTP requires a listener and shared handler")
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	// safety: a handler cut short by this stop reads ErrStoppedRetryable as its cause, so its client retries the
+	// successor, while a client that hung up still cancels only its own request with a plain cause.
+	parent := ctx
+	ctx, cancel := context.WithCancelCause(context.WithoutCancel(parent))
+	stop := func() { cancel(apierrhttp.ErrStoppedRetryable) }
+	defer stop()
+	if deadline, ok := parent.Deadline(); ok {
+		var stopAtDeadline context.CancelFunc
+		ctx, stopAtDeadline = context.WithDeadlineCause(ctx, deadline, apierrhttp.ErrStoppedRetryable)
+		defer stopAtDeadline()
+	}
+	defer context.AfterFunc(parent, stop)()
+	if parent.Err() != nil {
+		stop()
+	}
 	var connections, handlers sync.WaitGroup
 	var hijacked sync.Map
 	server := &http.Server{
@@ -133,7 +147,7 @@ func serveLocalHTTP(ctx context.Context, listener net.Listener, handler http.Han
 		shutdown <- server.Shutdown(drain)
 	}()
 	err := server.Serve(localHTTPConnections{Listener: listener, hijacked: &hijacked, observe: observe})
-	cancel()
+	stop()
 	drainErr := <-shutdown
 	closeErr := server.Close()
 	connections.Wait()

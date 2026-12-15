@@ -12,7 +12,9 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/apierrhttp"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 )
 
@@ -41,7 +43,8 @@ type localHTTPConnection struct {
 func (c localHTTPConnection) PeerIdentity() localhostwire.LocalPeerIdentity { return c.peer }
 
 func TestLocalHTTPPropagatesVerifiedIdentityAndJoinsRequests(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
+	deadline := time.Now().Add(time.Hour)
+	ctx, cancel := context.WithDeadline(t.Context(), deadline)
 	defer cancel()
 	owner, err := controllerPeerIdentity()
 	if err != nil {
@@ -65,8 +68,14 @@ func TestLocalHTTPPropagatesVerifiedIdentityAndJoinsRequests(t *testing.T) {
 		if again, _ := localhostwire.LocalPeer(r.Context()); *again.UID != uid {
 			t.Error("request changed connection identity")
 		}
+		if got, ok := r.Context().Deadline(); !ok || !got.Equal(deadline) {
+			t.Errorf("request deadline %v %v, want the server's %v", got, ok, deadline)
+		}
 		close(entered)
 		<-r.Context().Done()
+		if cause := context.Cause(r.Context()); !errors.Is(cause, apierrhttp.ErrStoppedRetryable) {
+			t.Errorf("stopped request cause %v, want a retryable stop", cause)
+		}
 		close(stopped)
 	})}
 	done := make(chan error, 1)
