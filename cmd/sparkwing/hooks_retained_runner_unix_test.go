@@ -164,6 +164,8 @@ func TestHookRunPlannedByARunnerThatPredatesHooksKeepsItsOrdinaryClass(t *testin
 		{name: "current runner, post-commit", hook: runspec.HookPostCommit, planner: runspec.HookPostCommit, wantClass: "batch", wantLayer: runspec.LayerDefault},
 		{name: "current runner, request class", hook: runspec.HookPreCommit, planner: runspec.HookPreCommit, options: critical, wantClass: "critical", wantLayer: runspec.LayerFlag},
 		{name: "ordinary settings under the header", hook: runspec.HookPreCommit, header: []string{"pre-commit"}, wantCode: "spec_drift"},
+		{name: "empty plan header", hook: runspec.HookPreCommit, header: []string{""}, wantCode: "spec_drift"},
+		{name: "repeated plan header", hook: runspec.HookPreCommit, header: []string{"pre-commit", "post-commit"}, wantCode: "spec_drift"},
 		{name: "hook settings without the header", hook: runspec.HookPreCommit, planner: runspec.HookPreCommit, header: []string{}, wantCode: "spec_drift"},
 		{name: "header names another hook", hook: runspec.HookPreCommit, planner: runspec.HookPrePush, wantCode: "spec_drift"},
 		{name: "header on a manual run", planner: runspec.HookPreCommit, wantCode: "spec_drift"},

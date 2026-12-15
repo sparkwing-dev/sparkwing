@@ -266,16 +266,11 @@ func (s *Server) handleIntake(engine *EngineController) func(http.ResponseWriter
 // refused, because a pinned engine may be newer than the controller that admits it.
 func observeIntakeHook(r *http.Request, body *controllerwire.CreateRunRequest) {
 	body.Request.Hook = ""
-	if hook := headerHook(r); hook.Known() {
-		body.Request.Hook = hook
-	}
-}
-
-func headerHook(r *http.Request) runspec.Hook {
 	if values := r.Header.Values(controllerwire.HookHeader); len(values) == 1 {
-		return runspec.Hook(values[0])
+		if hook := runspec.Hook(values[0]); hook.Known() {
+			body.Request.Hook = hook
+		}
 	}
-	return ""
 }
 
 func (s *EngineController) handlePlan(w http.ResponseWriter, r *http.Request, a capability.Authorized) error {
@@ -283,7 +278,12 @@ func (s *EngineController) handlePlan(w http.ResponseWriter, r *http.Request, a 
 	if err := decodeEngineRequest(r, &body); err != nil {
 		return err
 	}
-	body.Hook = headerHook(r)
+	if values := r.Header.Values(controllerwire.HookHeader); len(values) != 0 {
+		if len(values) != 1 || values[0] == "" {
+			return &apierr.Error{Code: hosterr.SpecDrift, Message: "plan hook header must contain one nonempty value"}
+		}
+		body.Hook = runspec.Hook(values[0])
+	}
 	response, err := s.AcceptPlan(r.Context(), a, body)
 	if err != nil {
 		return err
