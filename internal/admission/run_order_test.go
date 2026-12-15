@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
 func burstFinishOrder(t *testing.T, runs, chain int) (finished, served []string) {
@@ -204,5 +206,40 @@ func TestRestoreAcceptsPreviousAutoQueueOrder(t *testing.T) {
 	restored.SetSchedulingPolicy(AutoPolicy())
 	if next := restored.Snapshot().Waiters[0].RequestID; next != "second-ready" {
 		t.Fatalf("upgraded queue favors %q", next)
+	}
+}
+
+func TestRelativePriorityRespectsOverdueWaiters(t *testing.T) {
+	for _, tc := range []struct {
+		mode, target string
+	}{
+		{wingwire.PriorityFront, "later"},
+		{wingwire.PriorityBack, "first"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			for _, after := range []uint64{0, 1} {
+				policy := AutoPolicy()
+				policy.PriorityAgingAfter = after
+				l, err := New(Config{TotalCores: 1, TokenGen: sequentialTokens(), Scheduling: policy})
+				if err != nil {
+					t.Fatal(err)
+				}
+				holder := mustGrant(t, l, Request{ID: "holder", Cores: 1})
+				mustQueue(t, l, Request{ID: "first", Cores: 1})
+				mustQueue(t, l, Request{ID: "later", Cores: 1})
+				priority := wingwire.ResolveRelativePriority([]wingwire.Waiter{{Priority: 0}}, tc.mode)
+				if changed, _ := l.SetPriority(tc.target, priority); changed != 1 {
+					t.Fatalf("changed %d priorities, want 1", changed)
+				}
+				mustRelease(t, l, holder.ID, "holder")
+				want := "later"
+				if after == 1 {
+					want = "first"
+				}
+				if got := l.Snapshot().Leases[0].RequestID; got != want {
+					t.Fatalf("priority aging after %d: granted %q, want %q", after, got, want)
+				}
+			}
+		})
 	}
 }

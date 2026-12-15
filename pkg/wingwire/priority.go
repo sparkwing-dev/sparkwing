@@ -9,14 +9,10 @@ const (
 	PriorityBack  = "back"
 )
 
-// ResolveRelativePriority turns [PriorityFront] or [PriorityBack] into the
-// integer priority that sorts ahead of, or behind, every waiter in waiters.
-// An empty queue counts as priority zero, so the two modes answer +1 and -1
-// there. Any other mode answers 0.
-//
-// Admission orders waiters by priority descending and breaks ties FIFO, so one
-// past the extreme is enough to clear the whole queue, and answering the
-// extreme itself would only tie.
+// ResolveRelativePriority returns one more than the highest waiting priority
+// for [PriorityFront] or one less than the lowest for [PriorityBack]. An empty
+// queue counts as priority zero. Other modes return zero. The scheduler still
+// serves overdue waiters in arrival order.
 func ResolveRelativePriority(waiters []Waiter, mode string) int {
 	switch mode {
 	case PriorityFront:

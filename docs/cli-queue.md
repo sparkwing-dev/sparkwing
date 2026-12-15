@@ -54,7 +54,7 @@ Change the priority of queued work
 
 Change a local run's admission priority. Use --set front or --set back to move it within the waiting queue.
 
-Queued local jobs follow their run's priority. --set front moves a visible waiting run ahead of the other queued runs.
+Queued local jobs follow their run's priority. In auto and custom modes, overdue jobs keep their turn ahead of other jobs, even after --set front or --set back.
 
 ### Flags
 
@@ -66,4 +66,4 @@ Queued local jobs follow their run's priority. --set front moves a visible waiti
 | `--help-all` | Include uncommon flags in command help. |
 | `--profile PROFILE` | Controller connection profile from your config. Without it, or with --profile=, the command uses the local controller. |
 | `--run ID` | Run ID or per-team run number. (required) |
-| `--set VALUE` | New admission priority for the run on this machine: an integer, where higher is admitted sooner, or front or back to place it ahead of or behind every other waiting run; refused with --profile. (required) |
+| `--set VALUE` | Set an integer priority or use front or back for a value above or below the other waiting runs. Unavailable with --profile. (required) |
