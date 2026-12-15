@@ -20,6 +20,75 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.92.0] - 2026-12-15
+
+### Added
+
+- **cli:** List repeated job attempts in `runs status`
+  Pretty summary and timeline output list the attempts of each job that ran
+  more than once or changed state after its only attempt, with each attempt's
+  recorded outcome and reason. A later attempt on the same claim is shown as an
+  application retry under the job's retry policy. Run status does not record
+  why a job was claimed again or why no further attempt ran.
+  When attempt records are missing or inconsistent, the
+  attempts are listed without explaining how one led to the next.
+
+### Changed
+
+- **admission:** Bound how long a lower priority waits under `auto`
+  `Plan.Priority` and `--priority` were strict, so a lower-priority job could
+  wait indefinitely while higher-priority work kept arriving. Under `auto`, a
+  waiting job joins the front of the queue once 64 newer requests have
+  arrived. Overdue jobs compete in job arrival order, even after
+  `queue priority --set front` or `--set back`. In `custom` mode,
+  `priority_aging_after` sets the bound. Set it to zero to keep priority
+  strict. The `classic` order is unchanged.
+
+
+- **Storage (Breaking):** Record the first machine capacity request for each run
+  The schema baseline advances to version 58. The controller stores the run's
+  arrival alongside its first admission ticket so later jobs retain their place
+  after the ticket expires or the controller restarts. See the
+  [store upgrade guide](docs/migrations/v0.92.0.md#upgrade-the-store-in-place-to-schema-baseline-58).
+
+
+- **Releases:** Allow releases any day when people are waiting for a change
+  Monday remains the default for batching changes. Breaking changes still
+  require a minor release and a migration guide before 1.0.
+
+### Fixed
+
+- **admission:** Favor the earlier run when ready jobs tie under adaptive scheduling
+  Jobs from several runs previously competed only by the time each job became
+  ready. Under class aging, equal-priority, equal-score jobs now prefer the
+  run that first requested capacity on this machine when both fit. An older waiting job still gains class score
+  as more work arrives.
+
+
+- **admission:** Grant queued local work when machine capacity grows instead of crashing the daemon
+  A larger container CPU quota, or a daemon restart with a larger
+  `admission.budget`, crashed the local daemon when a queued job then fit. The
+  daemon now grants that job once. On restart it first cancels requests whose
+  process exited or whose run it confirms has ended, so the added capacity goes
+  to live work.
+
+
+- **runner:** Release a local run's runner slot while all its jobs wait for cores
+  On the private local runner, a run with queued jobs could occupy a runner
+  slot without executing a job. Releasing that slot lets another run start, and
+  the run resumes as soon as a job receives its machine grant. Enrolled runners
+  keep the slot, because a waiting job can hold a concurrency group permit that
+  the next run needs.
+
+
+- **admission:** Withdraw queued work together when several runs end
+  Releasing one run's lease could briefly grant capacity to another finished
+  run. At startup and during periodic cleanup, the local daemon now removes
+  all queued requests for the runs it identifies as finished before releasing
+  their leases. Startup also handles runs deleted by storage retention,
+  including on the first start after upgrading, which no longer records a
+  run order for an ended run or grants it capacity.
+
 ## [v0.91.0] - 2026-12-14
 
 ### Added
