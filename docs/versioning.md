@@ -21,13 +21,12 @@ the release refuses an SDK break whose changelog entry links no guide section.
 `sparkwing/runtime`, `sparkwing/protocol/...` and `sparkwing/testsupport/...`
 are the host's side of the SDK, are not covered, and change with it.
 
-- Sparkwing ships on a weekly train. Each Monday, the minor release
-  (`v0.Y.0`) is cut from `main` if it has unreleased changes. Patch releases
-  (`v0.Y.Z`) ship between trains for fixes.
-- Breaking changes ship only in the Monday minor release. Each one is listed in
-  that release's notes with a `(Breaking)` marker and a migration guide. A patch
-  release never contains a breaking change; the release pipeline refuses to cut
-  a patch whose changelog section has a `(Breaking)` entry.
+- We normally batch changes for Monday's release from `main`. When people
+  are waiting for a change, we can release it any day once checks pass.
+- Before 1.0, breaking changes require a minor release (`v0.Y.0`). The
+  release notes mark each one `(Breaking)` and link to a migration guide.
+  The release pipeline rejects a patch release (`v0.Y.Z`) that contains a
+  `(Breaking)` entry.
 - An SDK pin stays runnable. Each new run resolves the newest permitted engine
   that accepts the pin's SDK, so a later run of an unchanged pin can use a newer
   engine; a run already accepted keeps its exact engine through retries and
