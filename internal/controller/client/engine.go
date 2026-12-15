@@ -133,7 +133,10 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 		req.Header.Set(controllerwire.NodeBodySkippedHeader, command.Extra.BodySkipped)
 	}
 	if create, ok := input.(controllerwire.CreateRunRequest); ok && create.Hook != "" {
-		req.Header.Set(controllerwire.IntakeHookHeader, string(create.Hook))
+		req.Header.Set(controllerwire.HookHeader, string(create.Hook))
+	}
+	if plan, ok := input.(controllerwire.PlanSubmission); ok && plan.Hook != "" {
+		req.Header.Set(controllerwire.HookHeader, string(plan.Hook))
 	}
 	if input != nil {
 		req.Header.Set("Content-Type", "application/json")

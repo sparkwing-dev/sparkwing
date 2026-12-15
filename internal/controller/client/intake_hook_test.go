@@ -29,7 +29,7 @@ func TestCreateRunSendsTheHookOnlyAsAHeader(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				headers, bodies = append(headers, r.Header.Values(controllerwire.IntakeHookHeader)), append(bodies, body)
+				headers, bodies = append(headers, r.Header.Values(controllerwire.HookHeader)), append(bodies, body)
 				return engineResponse(http.StatusCreated, string(response)), nil
 			})
 			request := controllerwire.CreateRunRequest{IdempotencyKey: "hook-key", Hook: hook}
@@ -70,7 +70,7 @@ func TestCreateRunResendsTheHookHeaderOnRecovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			headers = append(headers, r.Header.Values(controllerwire.IntakeHookHeader))
+			headers = append(headers, r.Header.Values(controllerwire.HookHeader))
 			keys, bodies = append(keys, r.Header.Get("Idempotency-Key")), append(bodies, string(body))
 			if len(bodies) == 1 {
 				return engineResponse(http.StatusServiceUnavailable, `{"error":{"code":"unavailable","message":"the controller stopped before answering"}}`), nil
@@ -103,7 +103,7 @@ func TestPublishLocalRunSendsNoHook(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		headers, bodies = append(headers, r.Header.Values(controllerwire.IntakeHookHeader)), append(bodies, body)
+		headers, bodies = append(headers, r.Header.Values(controllerwire.HookHeader)), append(bodies, body)
 		return engineResponse(http.StatusBadRequest, `{"error":{"code":"bad_request","message":"intake inspected"}}`), nil
 	})}}
 	if _, err := PublishLocalRun(t.Context(), options, PublicationInput{State: local}); err == nil {

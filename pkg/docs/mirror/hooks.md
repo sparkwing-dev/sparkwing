@@ -213,6 +213,12 @@ keeps its ordinary class. The CLI passes the hook to the local controller in a
 request header, so a controller from an earlier release admits the run with its
 ordinary class. Upgrade the controller to apply the hook defaults.
 
+A local runner from an earlier release can keep serving after the controller
+upgrades, for example when it held work during `sparkwing daemon restart` and
+its replacement could not start. Hook runs it plans keep their ordinary class
+and still run. Once the replacement runner starts, hook runs get their hook
+defaults again.
+
 ### Repository hook paths
 
 Each repository installs hooks in its own Git hook directory. Linked worktrees

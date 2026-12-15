@@ -135,7 +135,7 @@ func TestIntakeTakesTheHookOnlyFromOneKnownHeader(t *testing.T) {
 			r := httptest.NewRequest(http.MethodPost, "/api/v1/runs", bytes.NewReader(tc.body))
 			r.Header.Set("Content-Type", "application/json")
 			for _, value := range tc.header {
-				r.Header.Add(controllerwire.IntakeHookHeader, value)
+				r.Header.Add(controllerwire.HookHeader, value)
 			}
 			w := httptest.NewRecorder()
 			server.Handler().ServeHTTP(w, r)

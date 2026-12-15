@@ -239,8 +239,13 @@ func (s *EngineController) AcceptPlan(ctx context.Context, a capability.Authoriz
 			return controllerwire.PlanAccepted{}, err
 		}
 	}
+	// safety: a runner that predates hooks cannot see the sealed hook, so its plan is resolved as it resolved it,
+	// with the ordinary class. A runner that names a hook must name the sealed one.
+	if body.Hook != "" && body.Hook != run.Request.Request.Hook {
+		return controllerwire.PlanAccepted{}, &apierr.Error{Code: hosterr.SpecDrift, Message: "plan hook differs from the sealed request"}
+	}
 	accepted, err := tenant.AcceptPlan(ctx, store.PlanAcceptance{
-		RunID: a.Target.RunID, Actor: engineActor(a),
+		RunID: a.Target.RunID, Actor: engineActor(a), WithoutHook: body.Hook == "",
 		Seal: runspec.SealInput{Declarations: body.Declarations, Request: run.Request, Resolved: body.Resolved, Plan: body.Plan},
 	})
 	if err != nil {

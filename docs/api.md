@@ -193,6 +193,13 @@ one known value as the request's `hook`, which sets the admission class default
 and is part of the idempotency identity. It ignores an unknown or repeated value
 and any `hook` in the body, so the intake body stays what a manual run sends.
 
+The runner that plans a hook run returns the sealed hook in the same header on
+`POST /api/v1/runs/{run}/plan`, and the controller resolves the plan's settings
+with it. A plan without the header comes from a runner that does not know hooks,
+so the controller resolves its settings without the hook and the run keeps its
+ordinary class. The sealed request keeps the hook either way. A header that
+names a hook other than the sealed one fails with `spec_drift`.
+
 Retry requires `mode=failed|all` and a nonempty `idempotency_key` in the request
 body. The server rejects a missing or unknown selection before creating a run.
 A failed-only retry carries an approval gate forward only when its transitive
