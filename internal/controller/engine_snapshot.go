@@ -95,7 +95,7 @@ func schedulingResponse(snapshot store.RunSnapshot, graph store.ScheduleSnapshot
 func snapshotExpansions(snapshot store.RunSnapshot) ([]controllerwire.AcceptedExpansion, error) {
 	out := make([]controllerwire.AcceptedExpansion, 0, len(snapshot.Expansions))
 	for _, row := range snapshot.Expansions {
-		if row.Source.RunID != runspec.RunID(snapshot.Run.ID) || row.Source.NodeID == "" || row.SourceGeneration <= 0 || row.BodyHash == "" || !json.Valid(row.Body) {
+		if row.Source.RunID != runspec.RunID(snapshot.Run.ID) || row.Source.NodeID == "" || row.SourceGeneration < 0 || row.BodyHash == "" || !json.Valid(row.Body) {
 			return nil, errors.New("invalid persisted expansion snapshot")
 		}
 		out = append(out, controllerwire.AcceptedExpansion{

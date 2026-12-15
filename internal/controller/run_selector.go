@@ -55,7 +55,7 @@ func (s *EngineController) resolveExpansionTarget(ctx context.Context, principal
 	if err != nil {
 		return target, engineLookupError(err)
 	}
-	if node.Ref != ref || node.Generation <= 0 {
+	if node.Ref != ref || node.Generation < 0 {
 		return target, routepolicy.MissingEndpointPolicy()
 	}
 	target.UnitSourceNodeID, target.UnitSourceGeneration = string(node.Ref.NodeID), int64(node.Generation)

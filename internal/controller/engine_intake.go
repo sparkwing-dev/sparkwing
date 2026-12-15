@@ -111,14 +111,14 @@ func createRunResponse(admitted store.AdmissionResult) controllerwire.CreateRunR
 // compares its immutable generation, and requires Body XOR Failure. Failure code
 // and masked message enter the same transaction as a successful expansion.
 func ExpansionForStore(a capability.Authorized, body controllerwire.ExpansionSubmission) (store.ExpansionSubmission, error) {
-	if a.Target.RunID == "" || a.Target.NodeID == "" || a.Target.UnitSourceGeneration <= 0 || a.Principal.Authority.ID == "" {
+	if a.Target.RunID == "" || a.Target.NodeID == "" || a.Target.UnitSourceGeneration < 0 || a.Principal.Authority.ID == "" {
 		return store.ExpansionSubmission{}, routepolicy.MissingEndpointPolicy()
 	}
 	if a.Binding.RunID != a.Target.RunID || a.Binding.NodeID != a.Target.NodeID {
 		return store.ExpansionSubmission{}, routepolicy.MissingEndpointPolicy()
 	}
-	if body.SourceGeneration <= 0 {
-		return store.ExpansionSubmission{}, invalidEngineBody("source_generation must be positive")
+	if body.SourceGeneration < 0 {
+		return store.ExpansionSubmission{}, invalidEngineBody("source_generation must not be negative")
 	}
 	if body.SourceGeneration != a.Target.UnitSourceGeneration || a.Binding.Generation != a.Target.UnitSourceGeneration {
 		return store.ExpansionSubmission{}, &apierr.Error{Code: hosterr.LockHeld, Message: "expansion source generation changed"}
