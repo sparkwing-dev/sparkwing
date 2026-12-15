@@ -232,9 +232,12 @@ func startLocalScenario(t *testing.T, spec localScenarioSpec) *localScenario {
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 20*time.Second)
 		defer stop()
-		// safety: a failed test can leave jobs blocked on any FIFO phase, so the stop kills the runner and joins
-		// their process sessions instead of draining barriers it cannot see.
-		if err := wingdclient.Stop(cleanup, wingdclient.Options{Home: home, RetireRunner: true, ForceRunner: true}); err != nil && !errors.Is(err, wingdclient.ErrNoDaemon) {
+		// safety: a failed test can leave jobs blocked on any FIFO phase, and the runner retires only once they end;
+		// cancelling joins their process groups instead of driving barriers into phases that start more work.
+		if err := f.cancelUnfinished(cleanup); err != nil {
+			t.Error(err)
+		}
+		if err := wingdclient.Stop(cleanup, wingdclient.Options{Home: home, RetireRunner: true}); err != nil && !errors.Is(err, wingdclient.ErrNoDaemon) {
 			t.Error(err)
 		}
 		select {
@@ -271,6 +274,54 @@ func (f *localScenario) invoke(args ...string) []byte {
 		f.t.Fatalf("CLI %v: %v\n%s\n%s", args, err, output, &stderr)
 	}
 	return output
+}
+
+func (f *localScenario) cancelUnfinished(ctx context.Context) error {
+	cli := func(args ...string) ([]byte, error) {
+		command := procenv.ControlCommandContext(ctx, os.Environ(), f.cli, args...)
+		command.Dir = f.repo
+		var stderr bytes.Buffer
+		command.Stderr = &stderr
+		output, err := command.Output()
+		if err != nil {
+			return nil, fmt.Errorf("CLI %v: %w\n%s", args, err, &stderr)
+		}
+		return output, nil
+	}
+	unfinished := func() ([]string, error) {
+		output, err := cli("runs", "list", "--limit", "100", "-o=json")
+		if err != nil {
+			return nil, err
+		}
+		var runs []string
+		for _, line := range bytes.Split(output, []byte("\n")) {
+			var run struct {
+				ID     string `json:"id"`
+				Status string `json:"status"`
+			}
+			if json.Unmarshal(line, &run) != nil || run.ID == "" {
+				continue
+			}
+			if run.Status != "success" && run.Status != "failed" && run.Status != "cancelled" {
+				runs = append(runs, run.ID)
+			}
+		}
+		return runs, nil
+	}
+	runs, err := unfinished()
+	for _, run := range runs {
+		// safety: a run can finish between the listing and its cancel; the wait below judges every run.
+		_, _ = cli("runs", "cancel", "--run", run, "-o=json")
+	}
+	if err == nil && len(runs) > 0 {
+		if waitErr := pollLocalRunner(ctx, func() bool {
+			runs, err = unfinished()
+			return err != nil || len(runs) == 0
+		}); waitErr != nil {
+			err = fmt.Errorf("runs %v did not finish after cancellation: %w", runs, waitErr)
+		}
+	}
+	return err
 }
 
 func (f *localScenario) submit(pipeline string) string {
