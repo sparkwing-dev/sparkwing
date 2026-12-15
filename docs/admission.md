@@ -51,7 +51,10 @@ leases for two minutes after it starts, so clients can reattach after a
 restart. These waits require no admission setting. Before it applies a larger
 budget or container limit, the replacement daemon cancels restored requests
 whose process exited or whose run it confirms has ended, so the added capacity
-goes to live work.
+goes to live work. That includes a run that storage retention deleted while the
+daemon was stopped. It removes the queued requests of every such run in one
+step, before releasing their leases, so capacity freed by one ended run never
+goes to another.
 
 The default `classic` mode preserves Sparkwing's admission behavior from before
 selectable modes. To change the machine-wide

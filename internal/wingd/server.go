@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -387,28 +388,45 @@ func (d *Daemon) initLedger() error {
 		if err := d.restoreAdmissionPayloadLocked(payload); err != nil {
 			return err
 		}
-		if err := d.checkStoredRunArrivals(); err != nil {
+		obsolete, err := d.checkStoredRunArrivals()
+		if err != nil {
 			return err
 		}
 		d.admissionCommitted = payload
 		d.ledger.SetSchedulingPolicy(d.cfg.admissionPolicy().Scheduling)
+		if runs, ok := d.cfg.Runs.(terminalAdmissionStore); ok {
+			obsolete = append(obsolete, d.startupTerminalRunIDsLocked(context.Background(), runs)...)
+		}
+		withdrawn := d.exactRunWaitersLocked(obsolete)
 		usedCores, usedMemory := d.ledger.Used()
 		totalCores, totalMemory = max(d.budgetCores, usedCores), max(d.budgetMemory, usedMemory)
 		snap := d.ledger.Snapshot()
 		for _, waiter := range snap.Waiters {
+			if slices.Contains(withdrawn, waiter.RequestID) {
+				continue
+			}
 			totalCores = max(totalCores, float64(waiter.MilliCores)/1000)
 			totalMemory = max(totalMemory, waiter.MemoryBytes)
 		}
-		// safety: growth waits until tickets whose run or process ended are
-		// cancelled, so a larger total never grants one of them; shrinking now
-		// keeps the releases below within the new budget.
+		// safety: every waiter of a run that can no longer admit work leaves the
+		// queue in one step, before any release or resize can promote it. Growth
+		// waits until the tickets of those runs and of ended processes are
+		// cancelled; shrinking now keeps the releases below within the new budget.
 		restoredCores := float64(snap.TotalMilliCores) / 1000
+		var events []admission.Event
 		if totalCores < restoredCores || totalMemory < snap.TotalMemoryBytes {
-			events, err := d.ledger.ResizeTotals(min(totalCores, restoredCores), min(totalMemory, snap.TotalMemoryBytes))
+			events, err = d.ledger.ResizeTotals(min(totalCores, restoredCores), min(totalMemory, snap.TotalMemoryBytes), withdrawn...)
 			if err != nil {
 				return err
 			}
-			d.routeLocked(events)
+		} else {
+			events = d.ledger.CancelWaiter(withdrawn...)
+		}
+		d.routeLocked(events)
+		for _, run := range obsolete {
+			if err := d.cancelExactRunAdmissionLocked(run); err != nil {
+				return err
+			}
 		}
 	} else {
 		lg, err := admission.New(admission.Config{TotalCores: d.budgetCores, TotalMemoryBytes: d.budgetMemory, Scheduling: d.cfg.admissionPolicy().Scheduling})
@@ -417,11 +435,7 @@ func (d *Daemon) initLedger() error {
 		}
 		d.ledger = lg
 	}
-	if runs, ok := d.cfg.Runs.(terminalAdmissionStore); ok {
-		if err := d.reconcileStartupAdmissionLocked(context.Background(), runs); err != nil {
-			return err
-		}
-	} else if d.cfg.Runs != nil {
+	if _, ok := d.cfg.Runs.(terminalAdmissionStore); !ok && d.cfg.Runs != nil {
 		checked := map[wingwire.RunID]bool{}
 		for _, ticket := range d.admissionTickets {
 			if !ticket.Active {

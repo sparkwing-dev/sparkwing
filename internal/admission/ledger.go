@@ -297,22 +297,22 @@ func (l *Ledger) terminalClaimDecision(s spec) (Decision, bool) {
 	return Decision{}, false
 }
 
-func (l *Ledger) CancelWaiter(id string) []Event {
+// CancelWaiter removes the named waiters and then promotes whatever now fits,
+// so cancelling several at once never grants one of them on capacity another
+// frees.
+func (l *Ledger) CancelWaiter(ids ...string) []Event {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	for i, w := range l.waiters {
-		if w.spec.id != id {
-			continue
-		}
-		l.waiters = append(l.waiters[:i], l.waiters[i+1:]...)
-		events := l.promote()
+	queued := len(l.waiters)
+	l.waiters = slices.DeleteFunc(l.waiters, func(w *waiter) bool { return slices.Contains(ids, w.spec.id) })
+	var events []Event
+	if len(l.waiters) < queued {
+		events = l.promote()
 		l.pruneOverrides()
-		l.mustHoldInvariants()
-		return events
 	}
 	l.mustHoldInvariants()
-	return nil
+	return events
 }
 
 func (l *Ledger) Attach(id LeaseID, memberID, parentID string) error {
@@ -544,7 +544,11 @@ func (l *Ledger) SetHeadroom(cores float64, memoryBytes uint64) ([]Event, error)
 // events for waiters the new totals let in. It refuses a total below the
 // resources already granted, beyond what soft or burst overcommit allows, or
 // below what any queued request asks for.
-func (l *Ledger) ResizeTotals(cores float64, memoryBytes uint64) ([]Event, error) {
+//
+// It first removes the waiters named in withdrawn, without granting anything
+// in between, so a caller retiring several waiters at once never promotes one
+// of them on capacity another frees. A refused resize removes none of them.
+func (l *Ledger) ResizeTotals(cores float64, memoryBytes uint64, withdrawn ...string) ([]Event, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -558,7 +562,11 @@ func (l *Ledger) ResizeTotals(cores float64, memoryBytes uint64) ([]Event, error
 	if l.usedMemory > memoryBytes {
 		return nil, fmt.Errorf("%w: granted memory %d exceeds total %d", errInvalidResize, l.usedMemory, memoryBytes)
 	}
+	withdraw := func(w *waiter) bool { return slices.Contains(withdrawn, w.spec.id) }
 	for _, w := range l.waiters {
+		if withdraw(w) {
+			continue
+		}
 		if w.spec.milliCores > mc {
 			return nil, fmt.Errorf("%w: waiter %q cores %d exceed total %d", errInvalidResize, w.spec.id, w.spec.milliCores, mc)
 		}
@@ -567,6 +575,9 @@ func (l *Ledger) ResizeTotals(cores float64, memoryBytes uint64) ([]Event, error
 		}
 	}
 
+	queued := len(l.waiters)
+	l.waiters = slices.DeleteFunc(l.waiters, withdraw)
+	removed := len(l.waiters) < queued
 	l.totalMilliCores = mc
 	l.totalMemory = memoryBytes
 	l.headroomMilliCores = min(l.headroomMilliCores, mc)
@@ -574,6 +585,9 @@ func (l *Ledger) ResizeTotals(cores float64, memoryBytes uint64) ([]Event, error
 	// safety: headroom can already exceed the old total, so a larger total
 	// alone can make a waiter fit.
 	events := l.promote()
+	if removed {
+		l.pruneOverrides()
+	}
 	l.mustHoldInvariants()
 	return events, nil
 }

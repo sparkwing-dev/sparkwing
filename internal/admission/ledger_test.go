@@ -854,6 +854,58 @@ func TestResizeTotals_GatesNewAdmission(t *testing.T) {
 	mustQueue(t, l, Request{ID: "waiter", Cores: 2, MemoryBytes: 1024})
 }
 
+func TestResizeTotals_WithdrawnWaitersAreNeverGranted(t *testing.T) {
+	l := testLedger(t, 4, 4<<30)
+	mustGrant(t, l, Request{ID: "holder", Cores: 2})
+	mustQueue(t, l, Request{ID: "gone-a", Cores: 4})
+	mustQueue(t, l, Request{ID: "gone-b", Cores: 2})
+	mustQueue(t, l, Request{ID: "live", Cores: 2})
+
+	if _, err := l.ResizeTotals(1, 4<<30, "gone-a"); err == nil {
+		t.Fatal("resize below the granted cores succeeded")
+	}
+	if got := len(l.Snapshot().Waiters); got != 3 {
+		t.Fatalf("refused resize left %d waiters, want all 3", got)
+	}
+
+	// safety: this shrink is below gone-a's demand, so it succeeds only because gone-a leaves in the same step.
+	events, err := l.ResizeTotals(3, 4<<30, "gone-a", "gone-b")
+	if err != nil {
+		t.Fatalf("ResizeTotals: %v", err)
+	}
+	if containsKind(events, EventPromoted) {
+		t.Fatalf("shrink promoted a waiter: %v", eventKinds(events))
+	}
+	if _, err := l.ResizeTotals(4, 4<<30); err != nil {
+		t.Fatalf("ResizeTotals: %v", err)
+	}
+	if events, err = l.SetHeadroom(4, 4<<30); err != nil {
+		t.Fatalf("SetHeadroom: %v", err)
+	}
+	if len(events) != 1 || events[0].Kind != EventPromoted || events[0].RequestID != "live" {
+		t.Fatalf("growth events %+v, want only live promoted", events)
+	}
+	if waiters := l.Snapshot().Waiters; len(waiters) != 0 {
+		t.Fatalf("waiters %+v remain, want none", waiters)
+	}
+}
+
+func TestCancelWaiter_CancelsSeveralBeforeGrantingAny(t *testing.T) {
+	l := testLedger(t, 4, 4<<30)
+	mustGrant(t, l, Request{ID: "holder", Cores: 2})
+	mustQueue(t, l, Request{ID: "gone-a", Cores: 4})
+	mustQueue(t, l, Request{ID: "gone-b", Cores: 2})
+	mustQueue(t, l, Request{ID: "live", Cores: 2})
+
+	events := l.CancelWaiter("gone-a", "gone-b")
+	if len(events) != 1 || events[0].Kind != EventPromoted || events[0].RequestID != "live" {
+		t.Fatalf("cancellation events %+v, want only live promoted", events)
+	}
+	if waiters := l.Snapshot().Waiters; len(waiters) != 0 {
+		t.Fatalf("waiters %+v remain, want none", waiters)
+	}
+}
+
 func TestLivenessFloor_IdleBoxAdmitsChargeAboveHeadroom(t *testing.T) {
 	l := testLedger(t, 4, 8<<30)
 	if _, err := l.SetHeadroom(3.199, 8<<30); err != nil {

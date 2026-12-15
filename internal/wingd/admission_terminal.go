@@ -60,16 +60,34 @@ func (d *Daemon) reconcileTerminalAdmission(ctx context.Context, runs terminalAd
 }
 
 func (d *Daemon) cancelExactRunAdmissionLocked(id string) error {
+	return d.cancelAdmissionTargetsLocked(id, "run cannot admit work", d.exactRunConnsLocked(id))
+}
+
+func (d *Daemon) exactRunConnsLocked(id string) []*conn {
 	var targets []*conn
 	for _, target := range d.runConnsLocked(id) {
 		if string(wingwire.HolderRef(target.runID).RunID()) == id {
 			targets = append(targets, target)
 		}
 	}
-	return d.cancelAdmissionTargetsLocked(id, "run cannot admit work", targets)
+	return targets
 }
 
-func (d *Daemon) reconcileStartupAdmissionLocked(ctx context.Context, runs terminalAdmissionStore) error {
+// safety: startup withdraws exactly the waiters cancelExactRunAdmissionLocked cancels, so ledger and tickets agree.
+func (d *Daemon) exactRunWaitersLocked(runs []string) []string {
+	var waiters []string
+	for _, run := range runs {
+		for _, target := range d.exactRunConnsLocked(run) {
+			if ticket := d.admissionTickets[target.ticketID]; target.role == roleWaiter && ticket != nil && ticket.Active {
+				waiters = append(waiters, target.runID)
+			}
+		}
+	}
+	return waiters
+}
+
+// safety: a failed lookup cancels nothing, because the periodic sweep retries it.
+func (d *Daemon) startupTerminalRunIDsLocked(ctx context.Context, runs terminalAdmissionStore) []string {
 	ctx, cancel := context.WithTimeout(ctx, limits.HeartbeatTimeout)
 	defer cancel()
 	ids := d.activeAdmissionRunIDsLocked()
@@ -86,10 +104,5 @@ func (d *Daemon) reconcileStartupAdmissionLocked(ctx context.Context, runs termi
 		}
 		return nil
 	}
-	for _, id := range terminal {
-		if err := d.cancelExactRunAdmissionLocked(id); err != nil {
-			return err
-		}
-	}
-	return nil
+	return terminal
 }
