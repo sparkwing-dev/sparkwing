@@ -51,6 +51,8 @@ func (d *Daemon) reconcileTerminalAdmission(ctx context.Context, runs terminalAd
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	// safety: releasing one run's lease can promote another finished run.
+	d.routeLocked(d.ledger.CancelWaiter(d.exactRunWaitersLocked(terminal)...))
 	for _, id := range terminal {
 		if err := d.cancelExactRunAdmissionLocked(id); err != nil {
 			return d.rollbackAdmissionLocked(err)
@@ -73,7 +75,7 @@ func (d *Daemon) exactRunConnsLocked(id string) []*conn {
 	return targets
 }
 
-// safety: startup withdraws exactly the waiters cancelExactRunAdmissionLocked cancels, so ledger and tickets agree.
+// safety: withdraw exactly the waiters cancelExactRunAdmissionLocked cancels, so ledger and tickets agree.
 func (d *Daemon) exactRunWaitersLocked(runs []string) []string {
 	var waiters []string
 	for _, run := range runs {

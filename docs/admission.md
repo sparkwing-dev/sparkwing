@@ -54,7 +54,8 @@ whose process exited or whose run it confirms has ended, so the added capacity
 goes to live work. That includes a run that storage retention deleted while the
 daemon was stopped. It removes the queued requests of every such run in one
 step, before releasing their leases, so capacity freed by one ended run never
-goes to another.
+goes to another. Periodic cleanup follows the same order for runs it
+identifies as finished or cancelled.
 
 The default `classic` mode preserves Sparkwing's admission behavior from before
 selectable modes. To change the machine-wide

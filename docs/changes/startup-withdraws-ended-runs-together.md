@@ -1,8 +1,7 @@
 ### Fixed
 
-- **admission:** Never grant queued work of an ended run when the daemon restarts
-  When several runs ended or were deleted by storage retention while the local
-  daemon was stopped, releasing one run's lease at startup could briefly grant
-  another ended run's queued job and record that grant. The daemon now removes
-  the queued requests of all such runs together before it releases anything, so
-  the freed capacity goes to live work.
+- **admission:** Withdraw queued work together when several runs end
+  Releasing one run's lease could briefly grant capacity to another finished
+  run. At startup and during periodic cleanup, the local daemon now removes
+  all queued requests for the runs it identifies as finished before releasing
+  their leases. Startup also handles runs deleted by storage retention.

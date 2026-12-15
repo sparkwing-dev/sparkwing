@@ -360,13 +360,15 @@ func TestStartupNeverGrantsAWaiterOfAnObsoleteRun(t *testing.T) {
 		name    string
 		retired bool
 		budget  float64
+		sweep   bool
 	}{
-		{"retired runs, budget shrinks", true, 2},
-		{"retired runs, budget holds", true, 3},
-		{"retired runs, budget grows", true, 4},
-		{"finished runs, budget shrinks", false, 2},
-		{"finished runs, budget holds", false, 3},
-		{"finished runs, budget grows", false, 4},
+		{name: "retired runs, budget shrinks", retired: true, budget: 2},
+		{name: "retired runs, budget holds", retired: true, budget: 3},
+		{name: "retired runs, budget grows", retired: true, budget: 4},
+		{name: "finished runs, budget shrinks", budget: 2},
+		{name: "finished runs, budget holds", budget: 3},
+		{name: "finished runs, budget grows", budget: 4},
+		{name: "periodic sweep before restart", budget: 3, sweep: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st, err := teststore.Open(t, filepath.Join(t.TempDir(), "state.db"))
@@ -415,28 +417,41 @@ func TestStartupNeverGrantsAWaiterOfAnObsoleteRun(t *testing.T) {
 			if tc.retired {
 				retireFinishedRuns(t, st, finished, "r1", "r2")
 			}
+			checkGrants := func(d *Daemon) {
+				t.Helper()
+				for len(d.admissionProjection) > 0 {
+					ev := <-d.admissionProjection
+					if ev.kind == "grant" && admission.SchedulingRunID(wingwire.HolderRef(ev.holder)) != "live" {
+						t.Fatalf("published a grant to %s after its run ended", ev.holder)
+					}
+				}
+			}
+			if tc.sweep {
+				d.admissionProjection = make(chan admissionRunEvent, admissionProjectionCapacity)
+				if err := d.sweepTerminalAdmission(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				checkGrants(d)
+			}
 
 			budget = tc.budget
 			for restartNumber := 1; restartNumber <= 2; restartNumber++ {
 				d := restart()
-				for len(d.admissionProjection) > 0 {
-					ev := <-d.admissionProjection
-					run := admission.SchedulingRunID(wingwire.HolderRef(ev.holder))
-					if ev.kind == "grant" && run != "live" {
-						t.Fatalf("restart %d published a grant to %s", restartNumber, ev.holder)
-					}
-				}
+				checkGrants(d)
 				for _, state := range obsolete {
 					ticket := d.admissionTickets[state.ID]
 					if ticket == nil && restartNumber > 1 {
 						continue
 					}
-					if ticket == nil || ticket.Active || ticket.Result.Grant != nil || ticket.Result.Cancel == nil {
+					if ticket == nil {
+						t.Fatalf("restart %d lost cancelled ticket %s", restartNumber, state.ID)
+					}
+					if ticket.Active || ticket.Result.Grant != nil || ticket.Result.Cancel == nil {
 						t.Fatalf("restart %d left obsolete ticket %s as %+v, want cancelled without a grant", restartNumber, state.ID, ticket.Result)
 					}
 				}
-				if ticket := d.admissionTickets[live.ID]; !ticket.Active || ticket.Result.Grant == nil {
-					t.Fatalf("restart %d left the live waiter as %+v, want granted", restartNumber, ticket.Result)
+				if ticket := d.admissionTickets[live.ID]; ticket == nil || !ticket.Active || ticket.Result.Grant == nil {
+					t.Fatalf("restart %d did not grant the live waiter %s", restartNumber, live.ID)
 				}
 				snap := d.ledger.Snapshot()
 				if len(snap.Leases) != 1 || len(snap.Waiters) != 0 {
