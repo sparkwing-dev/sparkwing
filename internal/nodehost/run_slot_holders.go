@@ -15,8 +15,24 @@ type runSlotHolders struct {
 
 type runSlotHoldersKey struct{}
 
+type machineWaitSlotKey struct{}
+
+// WithMachineWaitSlot lets a run give up its runner slot while every local job
+// it has started waits for machine capacity. The hook releases the slot and
+// returns the resume called when a job receives capacity. That resume must
+// not block on the slot: a waiting job can hold a concurrency permit that the
+// run now in the slot needs. A run hosted without this hook keeps its slot
+// through machine waits.
+func WithMachineWaitSlot(ctx context.Context, suspend func() func(context.Context)) context.Context {
+	return context.WithValue(ctx, machineWaitSlotKey{}, suspend)
+}
+
 func withRunSlotHolders(ctx context.Context) context.Context {
-	return context.WithValue(ctx, runSlotHoldersKey{}, &runSlotHolders{suspend: AwaitSlot(ctx)})
+	var holders *runSlotHolders
+	if suspend, ok := ctx.Value(machineWaitSlotKey{}).(func() func(context.Context)); ok {
+		holders = &runSlotHolders{suspend: suspend}
+	}
+	return context.WithValue(ctx, runSlotHoldersKey{}, holders)
 }
 
 func runSlotHoldersIn(ctx context.Context) *runSlotHolders {

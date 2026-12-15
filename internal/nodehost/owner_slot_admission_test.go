@@ -18,7 +18,7 @@ func TestARunHoldsNoRunSlotWhileItsOnlyJobWaitsForTheMachine(t *testing.T) {
 		finish := make(chan struct{})
 		host.Executor = blockingExecutor(state, finish, func(string) {})
 		var suspended, resumed atomic.Int32
-		ctx := WithAwaitSlot(t.Context(), func() func(context.Context) {
+		ctx := WithMachineWaitSlot(t.Context(), func() func(context.Context) {
 			suspended.Add(1)
 			return func(context.Context) { resumed.Add(1) }
 		})
@@ -47,7 +47,7 @@ func TestARunHoldsNoRunSlotWhileItsOnlyJobWaitsForTheMachine(t *testing.T) {
 
 func TestLastAdmissionReleaseGivesUpSlotForWaitingSibling(t *testing.T) {
 	suspended := false
-	ctx := WithAwaitSlot(t.Context(), func() func(context.Context) {
+	ctx := WithMachineWaitSlot(t.Context(), func() func(context.Context) {
 		suspended = true
 		return func(context.Context) { suspended = false }
 	})
@@ -77,7 +77,7 @@ func TestBurstOwnerGivesUpSlotWhileProbingForCores(t *testing.T) {
 		machine := newFakeMachine(1, 1)
 		admission := LocalAdmission{Daemon: machine}
 		var suspended atomic.Bool
-		ctx := withRunSlotHolders(WithAwaitSlot(t.Context(), func() func(context.Context) {
+		ctx := withRunSlotHolders(WithMachineWaitSlot(t.Context(), func() func(context.Context) {
 			suspended.Store(true)
 			return func(context.Context) { suspended.Store(false) }
 		}))
@@ -100,7 +100,7 @@ func TestCancelledSlotResumeLeavesTheNextAdmissionAbleToResume(t *testing.T) {
 	cancelled, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	held := true
-	ctx := WithAwaitSlot(t.Context(), func() func(context.Context) {
+	ctx := WithMachineWaitSlot(t.Context(), func() func(context.Context) {
 		held = false
 		return func(resuming context.Context) {
 			held = true
