@@ -126,6 +126,7 @@ func (a *LocalAdmission) grantableCores(ctx context.Context) (float64, bool) {
 // perf: waiting here on the local daemon, rather than returning to the scheduler, keeps a job the machine
 // cannot fit from reading the controller's snapshot every poll.
 func (a *LocalAdmission) awaitJobFits(ctx context.Context, cores float64, leftReady <-chan struct{}) error {
+	var waiting *runSlotHolders
 	for {
 		probe, cancel := context.WithTimeout(ctx, machineProbeTimeout)
 		go func() {
@@ -147,6 +148,13 @@ func (a *LocalAdmission) awaitJobFits(ctx context.Context, cores float64, leftRe
 		}
 		if fits {
 			return nil
+		}
+		if waiting == nil {
+			waiting = runSlotHoldersIn(ctx)
+			if waiting != nil {
+				waiting.jobQueued(ctx)
+				defer waiting.jobLeftQueue(ctx, false)
+			}
 		}
 		timer := time.NewTimer(waiterPoll)
 		select {

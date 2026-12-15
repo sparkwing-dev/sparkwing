@@ -63,7 +63,8 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 	if err := json.Unmarshal(accepted.Spec, &spec); err != nil {
 		return RunCompletion{}, err
 	}
-	ctx, cancel := context.WithCancelCause(withRunSlotHolders(parent))
+	ctx, cancel := context.WithCancelCause(parent)
+	ctx = withRunSlotHolders(ctx)
 	var workers sync.WaitGroup
 	defer func() { cancel(context.Canceled); workers.Wait() }()
 	holders := ownerJobChanges{changed: make(chan struct{})}

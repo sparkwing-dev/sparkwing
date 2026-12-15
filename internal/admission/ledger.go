@@ -1,6 +1,7 @@
 package admission
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -203,7 +204,7 @@ func (l *Ledger) Submit(req Request) (Decision, []Event, error) {
 		s.ownerAdmit = l.admitSeq + 1
 	}
 	s.admit = l.admitSeq + 1
-	if l.scheduling.AgingEvery > 0 && l.scheduling.ClassWeight != nil {
+	if l.agingEnabled() || l.scheduling.PriorityAgingAfter != 0 {
 		return l.submitWithAging(s)
 	}
 
@@ -1446,46 +1447,46 @@ func (l *Ledger) sortWaiters() {
 }
 
 func (l *Ledger) waiterPrecedesSpec(w *waiter, s spec) bool {
-	if left, right := l.rank(w.spec), l.rank(s); left != right {
-		return left > right
-	}
-	if left, right := l.classScore(w.spec), l.classScore(s); left != right {
-		return left > right
-	}
-	if l.agingEnabled() && w.spec.ownerAdmit != s.ownerAdmit {
-		return w.spec.ownerAdmit < s.ownerAdmit
-	}
-	return w.spec.admit <= s.admit
+	return l.compareOrder(w.spec, s) <= 0
 }
 
 func (l *Ledger) waiterLess(a, b *waiter) bool {
-	if left, right := l.rank(a.spec), l.rank(b.spec); left != right {
-		return left > right
-	}
-	if left, right := l.classScore(a.spec), l.classScore(b.spec); left != right {
-		return left > right
-	}
-	if l.agingEnabled() && a.spec.ownerAdmit != b.spec.ownerAdmit {
-		return a.spec.ownerAdmit < b.spec.ownerAdmit
-	}
-	if a.spec.admit != b.spec.admit {
-		return a.spec.admit < b.spec.admit
+	if order := l.compareOrder(a.spec, b.spec); order != 0 {
+		return order < 0
 	}
 	return a.arrival < b.arrival
 }
 
-// rank is s's priority, or the highest rank once s has seen PriorityAgingAfter newer arrivals, so a lower priority
-// waits behind a bounded number of higher-priority grants.
-func (l *Ledger) rank(s spec) int {
-	if after := l.scheduling.PriorityAgingAfter; after != 0 && l.admitSeq >= s.admit+after {
-		return math.MaxInt
+// safety: fresh admissions and queue promotions must agree on which waiting jobs they can pass.
+func (l *Ledger) compareOrder(a, b spec) int {
+	aDue, bDue := l.overdue(a), l.overdue(b)
+	switch {
+	case aDue && bDue:
+		return cmp.Compare(a.admit, b.admit)
+	case aDue:
+		return -1
+	case bDue:
+		return 1
 	}
-	return s.priority
+	if order := cmp.Compare(b.priority, a.priority); order != 0 {
+		return order
+	}
+	if l.agingEnabled() {
+		if order := cmp.Compare(l.classScore(b), l.classScore(a)); order != 0 {
+			return order
+		}
+		if l.scheduling.PreferEarlierRun && a.ownerAdmit != b.ownerAdmit {
+			return cmp.Compare(a.ownerAdmit, b.ownerAdmit)
+		}
+	}
+	return cmp.Compare(a.admit, b.admit)
 }
 
-// agingEnabled reports whether waiters age by class score. Where they do, a score tie goes to the older run: the
-// score's aging bounds how long a newer run's node waits, so the oldest run's ready nodes go first without
-// starving a later one.
+func (l *Ledger) overdue(s spec) bool {
+	after := l.scheduling.PriorityAgingAfter
+	return after != 0 && l.admitSeq >= s.admit && l.admitSeq-s.admit >= after
+}
+
 func (l *Ledger) agingEnabled() bool {
 	return l.scheduling.AgingEvery != 0 && l.scheduling.ClassWeight != nil
 }

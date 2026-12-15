@@ -36,7 +36,10 @@ type SchedulingPolicy struct {
 	// PriorityAgingAfter lets a waiter that has seen this many newer arrivals go ahead of every higher priority.
 	// Zero keeps priority strict.
 	PriorityAgingAfter uint64
-	Burst              BurstPolicy
+	// PreferEarlierRun records the equal-score tie breaker in persisted queues.
+	// Prior releases stored job arrival order and restore with the zero value.
+	PreferEarlierRun bool
+	Burst            BurstPolicy
 }
 
 // BurstPolicy bounds the single CPU-only lane for well-profiled
@@ -60,7 +63,7 @@ func AutoPolicy() SchedulingPolicy {
 		ClassInteractive: 8,
 		classNormal:      4,
 		classBatch:       0,
-	}, AgingEvery: 4, PriorityAgingAfter: 64, Burst: BurstPolicy{MaxCores: 1, MaxP99: 30 * time.Second, MinSamples: 3}}
+	}, AgingEvery: 4, PriorityAgingAfter: 64, PreferEarlierRun: true, Burst: BurstPolicy{MaxCores: 1, MaxP99: 30 * time.Second, MinSamples: 3}}
 }
 
 func normalizeClass(class WorkloadClass) WorkloadClass {

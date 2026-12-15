@@ -107,11 +107,10 @@ plan.AdmissionClass(sparkwing.AdmissionInteractive)
 
 Higher-weight classes are considered more frequently, while aging raises older
 work until it overtakes newer arrivals. Between waiters of equal priority and
-class score, the job of the earlier run goes first, so a burst of runs finishes
-in arrival order; aging still lets a waiting job pass fewer than `aging_every`
-later jobs of an earlier run. `Plan.Priority` and `--priority` order work ahead
-of workload class, and under `auto` a lower priority waits behind at most
-`priority_aging_after` newer admissions before it goes next.
+class score, the earlier run gets the next available grant when both jobs fit.
+Run duration and dependencies still determine finish order. Under `auto`, a
+waiter becomes overdue after `priority_aging_after` newer requests. Overdue
+waiters get first choice in job arrival order, subject to resource limits.
 
 Admission class is resolved into the sealed execution options. Local run and
 job admission consume that winner. Explicit request settings outrank pipeline
@@ -155,8 +154,8 @@ to four early checks, with only one in preparation at a time.
 
 ## Queue order
 
-Within one priority and class, waiters start in arrival order: an older waiter
-that fits is never passed by a newer one. When the oldest waiter does not fit,
+In `classic` mode, waiters of equal priority start in job arrival order.
+When the first waiter in the selected scheduling order does not fit,
 a later, smaller waiter may start first only if the older one would still fit
 beside it, and beside every job admitted after the older one, as soon as the
 jobs admitted before the older one end. The check uses the CPU and memory the
@@ -249,7 +248,7 @@ custom:
 `aging_every` is the number of newer admissions that add one point to an older
 waiter's class score. Zero disables class-weighted ordering.
 `priority_aging_after` is the number of newer admissions after which a waiter
-goes ahead of every higher priority. Zero keeps priority strict. Omitted values keep
+enters the overdue queue. Zero keeps priority strict. Omitted values keep
 the `auto` defaults. The `interactive_burst` settings apply across workload
 classes. Eligible work must have at least `min_samples` and fit within both
 `cores` and `max_p99`. One job at a time may exceed CPU reservations by at most

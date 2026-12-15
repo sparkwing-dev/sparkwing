@@ -5,8 +5,6 @@ import (
 	"sync"
 )
 
-// runSlotHolders gives up a run's runner slot while every job of the run that wants the machine is queued for it, and
-// takes the slot back when one is admitted, so a run waiting for cores leaves its slot to a run that can work.
 type runSlotHolders struct {
 	suspend  func() func(context.Context)
 	mu       sync.Mutex
@@ -26,53 +24,38 @@ func runSlotHoldersIn(ctx context.Context) *runSlotHolders {
 	return holders
 }
 
-func (r *runSlotHolders) jobQueued() {
-	if r == nil {
-		return
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.queued++
-	if r.admitted == 0 && r.resume == nil {
-		r.resume = r.suspend()
-	}
-}
+func (r *runSlotHolders) jobQueued(ctx context.Context)   { r.update(ctx, 1, 0) }
+func (r *runSlotHolders) jobAdmitted(ctx context.Context) { r.update(ctx, 0, 1) }
+func (r *runSlotHolders) jobReleased(ctx context.Context) { r.update(ctx, 0, -1) }
 
-// jobLeftQueue records a queued job's admission, or its giving up when admitted is false, and takes the slot back when
-// the run has a job admitted or none still queued.
 func (r *runSlotHolders) jobLeftQueue(ctx context.Context, admitted bool) {
-	if r == nil {
-		return
-	}
-	r.mu.Lock()
-	r.queued--
 	if admitted {
-		r.admitted++
-	}
-	var resume func(context.Context)
-	if r.resume != nil && (r.admitted > 0 || r.queued == 0) {
-		resume, r.resume = r.resume, nil
-	}
-	r.mu.Unlock()
-	if resume != nil {
-		resume(ctx)
+		r.update(ctx, -1, 1)
+	} else {
+		r.update(ctx, -1, 0)
 	}
 }
 
-func (r *runSlotHolders) jobAdmitted() {
+// safety: slot callbacks follow the same order as the job transitions; a late resume could otherwise undo a suspend.
+func (r *runSlotHolders) update(ctx context.Context, queuedDelta, admittedDelta int) {
 	if r == nil {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.admitted++
-}
-
-func (r *runSlotHolders) jobReleased() {
-	if r == nil {
-		return
+	r.queued += queuedDelta
+	r.admitted += admittedDelta
+	waiting := r.queued > 0 && r.admitted == 0
+	switch {
+	case waiting && r.resume == nil:
+		r.resume = r.suspend()
+	case !waiting && r.resume != nil && ctx.Err() == nil:
+		r.resume(ctx)
+		r.resume = nil
+		if ctx.Err() != nil {
+			// safety: a cancellation racing slot acquisition leaves its result unknown. Release any acquired slot
+			// and retain a fresh resume for the next live sibling.
+			r.resume = r.suspend()
+		}
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.admitted--
 }

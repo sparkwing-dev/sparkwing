@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// burstFinishOrder runs a burst of equal-priority runs, each a chain of one-core nodes where a node becomes ready
-// when the one before it finishes, through a one-core auto-policy ledger, and returns the runs in the order their last
-// node finished and the service order of every node.
 func burstFinishOrder(t *testing.T, runs, chain int) (finished, served []string) {
 	t.Helper()
 	l, err := New(Config{TotalCores: 1, TokenGen: sequentialTokens(), Scheduling: AutoPolicy()})
@@ -70,8 +67,6 @@ func TestABurstOfRunsFinishesInArrivalOrder(t *testing.T) {
 	}
 }
 
-// grantsBeforeNewerRunServed queues one node of a newer run, then arrivals of an older run's nodes, one per grant, on
-// a one-core auto-policy ledger, and returns how many older nodes were served before the newer run's node.
 func grantsBeforeNewerRunServed(t *testing.T, arrivals int) int {
 	t.Helper()
 	l, err := New(Config{TotalCores: 1, TokenGen: sequentialTokens(), Scheduling: AutoPolicy()})
@@ -106,8 +101,6 @@ func TestAnOlderRunsArrivalsPassANewerRunsNodeABoundedNumberOfTimes(t *testing.T
 	}
 }
 
-// grantsBeforeLowerPriorityServed queues one priority-9 job, then one priority-10 arrival per grant, on a one-core
-// auto-policy ledger, and returns how many priority-10 jobs were served before it.
 func grantsBeforeLowerPriorityServed(t *testing.T, arrivals int) int {
 	t.Helper()
 	l, err := New(Config{TotalCores: 1, TokenGen: sequentialTokens(), Scheduling: AutoPolicy()})
@@ -138,5 +131,78 @@ func TestALowerPriorityJobIsPassedABoundedNumberOfTimes(t *testing.T) {
 	bound := int(AutoPolicy().PriorityAgingAfter)
 	if got := grantsBeforeLowerPriorityServed(t, 4*bound+8); got > bound {
 		t.Fatalf("higher-priority jobs passed a lower-priority one %d times, want at most PriorityAgingAfter (%d)", got, bound)
+	}
+}
+
+func TestOverdueFittingWaitersRetainArrivalOrderAcrossClasses(t *testing.T) {
+	policy := AutoPolicy()
+	policy.PriorityAgingAfter = 2
+	l, err := New(Config{TotalCores: 1, TokenGen: sequentialTokens(), Scheduling: policy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder := mustGrant(t, l, Request{ID: "holder", Cores: 1})
+	mustQueue(t, l, Request{ID: "first", Class: classBatch, Priority: 1, Cores: 1})
+	for i := range 5 {
+		mustQueue(t, l, Request{ID: fmt.Sprintf("later-%d", i), Class: ClassCritical, Priority: 10, Cores: 1})
+	}
+	mustRelease(t, l, holder.ID, "holder")
+	if got := l.Snapshot().Leases[0].RequestID; got != "first" {
+		t.Fatalf("first fitting overdue waiter lost its turn to %q", got)
+	}
+}
+
+func TestPriorityAgingWorksWithoutClassAging(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		after uint64
+		first string
+	}{
+		{"threshold reached", 2, "low"},
+		{"strict priority", 0, "high"},
+		{"threshold beyond current sequence", ^uint64(0), "high"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l, err := New(Config{TotalCores: 1, Scheduling: SchedulingPolicy{PriorityAgingAfter: tc.after}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			holder := mustGrant(t, l, Request{ID: "holder", Cores: 1})
+			mustQueue(t, l, Request{ID: "low", Priority: -1, Cores: 1})
+			mustQueue(t, l, Request{ID: "high", Priority: 1, Cores: 1})
+			mustGrant(t, l, Request{ID: "unrelated"})
+			mustRelease(t, l, holder.ID, "holder")
+			for _, lease := range l.Snapshot().Leases {
+				if lease.MilliCores > 0 && lease.RequestID == tc.first {
+					return
+				}
+			}
+			t.Fatalf("expected the next core grant to go to %q", tc.first)
+		})
+	}
+}
+
+func TestRestoreAcceptsPreviousAutoQueueOrder(t *testing.T) {
+	l, err := New(Config{TotalCores: 1, TokenGen: sequentialTokens()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustGrant(t, l, Request{ID: "earlier-run"})
+	mustGrant(t, l, Request{ID: "later-run"})
+	mustGrant(t, l, Request{ID: "holder", Cores: 1})
+	mustQueue(t, l, Request{ID: "first-ready", OwnerID: "later-run", Cores: 1})
+	mustQueue(t, l, Request{ID: "second-ready", OwnerID: "earlier-run", Cores: 1})
+	snap := l.Snapshot()
+	snap.Scheduling = SchedulingPolicy{
+		AgingEvery:  4,
+		ClassWeight: map[WorkloadClass]int{classNormal: 4},
+	}
+	restored, err := Restore(snap, sequentialTokens())
+	if err != nil {
+		t.Fatalf("restore previous auto queue: %v", err)
+	}
+	restored.SetSchedulingPolicy(AutoPolicy())
+	if next := restored.Snapshot().Waiters[0].RequestID; next != "second-ready" {
+		t.Fatalf("upgraded queue favors %q", next)
 	}
 }
