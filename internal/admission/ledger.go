@@ -540,26 +540,30 @@ func (l *Ledger) SetHeadroom(cores float64, memoryBytes uint64) ([]Event, error)
 	return events, nil
 }
 
-func (l *Ledger) ResizeTotals(cores float64, memoryBytes uint64) error {
+// ResizeTotals sets the capacity the ledger admits against and returns the
+// events for waiters the new totals let in. It refuses a total below the
+// resources already granted, beyond what soft or burst overcommit allows, or
+// below what any queued request asks for.
+func (l *Ledger) ResizeTotals(cores float64, memoryBytes uint64) ([]Event, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
 	mc, err := toMilliCores(cores)
 	if err != nil {
-		return fmt.Errorf("%w: cores %v", errInvalidResize, cores)
+		return nil, fmt.Errorf("%w: cores %v", errInvalidResize, cores)
 	}
 	if l.usedMilliCores > mc && !l.softCoreOvercommit() && !l.burstCoreOvercommitAt(mc) {
-		return fmt.Errorf("%w: granted cores %d exceed total %d", errInvalidResize, l.usedMilliCores, mc)
+		return nil, fmt.Errorf("%w: granted cores %d exceed total %d", errInvalidResize, l.usedMilliCores, mc)
 	}
 	if l.usedMemory > memoryBytes {
-		return fmt.Errorf("%w: granted memory %d exceeds total %d", errInvalidResize, l.usedMemory, memoryBytes)
+		return nil, fmt.Errorf("%w: granted memory %d exceeds total %d", errInvalidResize, l.usedMemory, memoryBytes)
 	}
 	for _, w := range l.waiters {
 		if w.spec.milliCores > mc {
-			return fmt.Errorf("%w: waiter %q cores %d exceed total %d", errInvalidResize, w.spec.id, w.spec.milliCores, mc)
+			return nil, fmt.Errorf("%w: waiter %q cores %d exceed total %d", errInvalidResize, w.spec.id, w.spec.milliCores, mc)
 		}
 		if w.spec.memory > memoryBytes {
-			return fmt.Errorf("%w: waiter %q memory %d exceeds total %d", errInvalidResize, w.spec.id, w.spec.memory, memoryBytes)
+			return nil, fmt.Errorf("%w: waiter %q memory %d exceeds total %d", errInvalidResize, w.spec.id, w.spec.memory, memoryBytes)
 		}
 	}
 
@@ -567,8 +571,11 @@ func (l *Ledger) ResizeTotals(cores float64, memoryBytes uint64) error {
 	l.totalMemory = memoryBytes
 	l.headroomMilliCores = min(l.headroomMilliCores, mc)
 	l.headroomMemory = min(l.headroomMemory, memoryBytes)
+	// safety: headroom can already exceed the old total, so a larger total
+	// alone can make a waiter fit.
+	events := l.promote()
 	l.mustHoldInvariants()
-	return nil
+	return events, nil
 }
 
 func (l *Ledger) normalize(req Request) (spec, error) {

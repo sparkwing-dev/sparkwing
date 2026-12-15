@@ -48,7 +48,10 @@ after a connection breaks. A missing daemon host fails immediately, and a daemon
 host that exits before serving gets at most three attempts. Each handshake can
 wait a minute for an overloaded daemon. The replacement daemon keeps restored
 leases for two minutes after it starts, so clients can reattach after a
-restart. These waits require no admission setting.
+restart. These waits require no admission setting. Before it applies a larger
+budget or container limit, the replacement daemon cancels restored requests
+whose process exited or whose run it confirms has ended, so the added capacity
+goes to live work.
 
 The default `classic` mode preserves Sparkwing's admission behavior from before
 selectable modes. To change the machine-wide
