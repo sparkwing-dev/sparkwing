@@ -4,13 +4,17 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	wingdclient "github.com/sparkwing-dev/sparkwing/internal/wingd/client"
 	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
@@ -18,12 +22,8 @@ import (
 )
 
 // TestManagedPreCommitGatesTheCommitWhileBackgroundHoldsTheCPUBudget commits
-// through an installed pre-commit hook while a normal and a batch run each hold
-// one core of a two-core budget, with no pre-commit history to qualify for a
-// burst grant. Each holder moves through a CPU-heavy, an idle and a busy phase
-// only when the test writes to its FIFO. The required check decides the commit,
-// a wait for admission names its reason, and the background runs finish
-// unharmed. The hook's class, wait and starting phase are logged, not asserted.
+// through an installed pre-commit hook while a normal and a batch run hold the
+// whole CPU budget, and holds the check on a FIFO so the commit cannot outrun it.
 func TestManagedPreCommitGatesTheCommitWhileBackgroundHoldsTheCPUBudget(t *testing.T) {
 	for _, mode := range []string{"classic", "auto"} {
 		t.Run(mode, func(t *testing.T) {
@@ -40,10 +40,17 @@ func TestManagedPreCommitGatesTheCommitWhileBackgroundHoldsTheCPUBudget(t *testi
 	}
 }
 
-var commitScenarioHolders = []string{"background", "nightly"}
+var (
+	commitScenarioHolders = []string{"background", "nightly"}
+	commitHolderPhases    = []string{"heavy", "waiting", "busy", "done"}
+)
+
+// safety: the daemon keeps a fifth of its cores in reserve, so the budget and both 0.25-core holders fit
+// within 0.8 cores; a cgroup quota of one core cannot then stall the second holder.
+const commitScenarioBudget = 0.5
 
 const commitScenarioHolder = `n="$1"; d="$SCENARIO_DIR"; r=$(cat "$d/round")
-spin(){ timeout 300 sh -c 'while :; do :; done' & spin=$!; }
+spin(){ sh -c 'while :; do :; done' & spin=$!; }
 halt(){ kill "$spin"; wait "$spin" || true; }
 phase(){ echo "$n-$1"; echo "$1" > "$d/$n-$r.$1"; }
 spin; phase heavy; read line < "$d/$n.hold"; halt
@@ -55,6 +62,7 @@ phase done
 const commitScenarioCheck = `d="$SCENARIO_DIR"; IFS=: read round verdict < "$d/verdict"
 echo started > "$d/check-$round.started"
 echo "check-start $round"
+read line < "$d/check.hold"
 if [ "$verdict" = pass ]; then echo check-passed; exit 0; fi
 echo check-failed; exit 1
 `
@@ -66,8 +74,8 @@ func(p pipeline) Plan(_ context.Context,plan *sw.Plan,_ sw.NoInputs,_ sw.RunCont
  script:=func(s string)func(context.Context)error{return func(ctx context.Context)error{_,err:=sw.Bash(ctx,s).Run();return err}}
  switch p.name{
  case "precommit":sw.Job(plan,"check",script("sh \"$SCENARIO_DIR/check.sh\""))
- case "background":sw.Job(plan,"build",script("sh \"$SCENARIO_DIR/holder.sh\" background")).Cores(1)
- case "nightly":plan.AdmissionClass(sw.AdmissionBatch);sw.Job(plan,"index",script("sh \"$SCENARIO_DIR/holder.sh\" nightly")).Cores(1)
+ case "background":sw.Job(plan,"build",script("sh \"$SCENARIO_DIR/holder.sh\" background")).Cores(0.25)
+ case "nightly":plan.AdmissionClass(sw.AdmissionBatch);sw.Job(plan,"index",script("sh \"$SCENARIO_DIR/holder.sh\" nightly")).Cores(0.25)
  };return nil
 }
 func main(){for _,name:=range []string{"precommit","background","nightly"}{sw.Register(name,func()sw.Pipeline[sw.NoInputs]{return pipeline{name:name}})};sw.Main()}
@@ -77,12 +85,15 @@ type commitScenario struct{ *localScenario }
 
 func newCommitScenario(t *testing.T, mode string) commitScenario {
 	t.Helper()
+	if runtime.NumCPU() < 3 {
+		t.Skipf("the local runner here has slots for %d of the 3 runs the scenario holds at once: both background runs and the hook", runtime.NumCPU())
+	}
 	f := commitScenario{startLocalScenario(t, localScenarioSpec{
-		config:    "admission:\n  mode: " + mode + "\n  budget: 2,ignore-external\n",
+		config:    fmt.Sprintf("admission:\n  mode: %s\n  budget: %g,ignore-external\n", mode, commitScenarioBudget),
 		pipelines: []string{"precommit", "background", "nightly"},
 		preCommit: "precommit",
 		source:    commitScenarioPipeline,
-		holds:     []string{"background.hold", "nightly.hold"},
+		holds:     []string{"background.hold", "nightly.hold", "check.hold"},
 	})}
 	writeSnapshotFile(t, f.home, "holder.sh", commitScenarioHolder, 0o600)
 	writeSnapshotFile(t, f.home, "check.sh", commitScenarioCheck, 0o600)
@@ -92,11 +103,11 @@ func newCommitScenario(t *testing.T, mode string) commitScenario {
 }
 
 type commitObservation struct {
-	exit          int
-	committed     bool
-	output        []byte
-	queued        *wingwire.Waiter
-	startedDuring string
+	exit        int
+	committed   bool
+	output      []byte
+	queued      *wingwire.Waiter
+	seenRunning string
 }
 
 type heldCommit struct {
@@ -104,6 +115,7 @@ type heldCommit struct {
 	round   int
 	verdict string
 	runs    map[string]string
+	stage   map[string]int
 	head    string
 	output  bytes.Buffer
 	exited  chan error
@@ -115,7 +127,7 @@ type heldCommit struct {
 func (f commitScenario) startCommitWhileBudgetIsHeld(round int, pass bool) *heldCommit {
 	t := f.t
 	t.Helper()
-	c := &heldCommit{f: f, round: round, verdict: "fail", runs: map[string]string{}, exited: make(chan error, 1)}
+	c := &heldCommit{f: f, round: round, verdict: "fail", runs: map[string]string{}, stage: map[string]int{}, exited: make(chan error, 1)}
 	if pass {
 		c.verdict = "pass"
 	}
@@ -123,26 +135,35 @@ func (f commitScenario) startCommitWhileBudgetIsHeld(round int, pass bool) *held
 	for _, holder := range commitScenarioHolders {
 		c.runs[holder] = f.submit(holder)
 	}
-	f.advanceHolders(round, "heavy")
-	if held := f.reservedCores(); held != 2 {
-		t.Fatalf("background runs reserve %v cores, want the whole two-core budget", held)
+	c.awaitPhase(commitScenarioHolders...)
+	if held := f.reservedCores(); held != commitScenarioBudget {
+		t.Fatalf("background runs reserve %v cores, want the whole %v-core budget", held, commitScenarioBudget)
 	}
-	for _, holder := range commitScenarioHolders {
-		f.release(holder + ".hold")
-	}
-	f.advanceHolders(round, "waiting")
+	c.advance(commitScenarioHolders...)
 
 	writeSnapshotFile(t, f.home, "verdict", fmt.Sprintf("%d:%s", round, c.verdict), 0o600)
 	writeSnapshotFile(t, f.repo, "notes.txt", fmt.Sprintf("round %d\n", round), 0o644)
 	runSnapshotGit(t, f.repo, "add", "notes.txt")
 	c.head = runSnapshotGit(t, f.repo, "rev-parse", "HEAD")
-	commit := testgit.CommandContext(f.ctx, "git", "-c", "commit.gpgSign=false", "-C", f.repo, "commit", "-q", "-m", fmt.Sprintf("round %d", round))
+	ctx, cancel := context.WithCancel(f.ctx)
+	commit := testgit.CommandContext(ctx, "git", "-c", "commit.gpgSign=false", "-C", f.repo, "commit", "-q", "-m", fmt.Sprintf("round %d", round))
 	commit.Stdout, commit.Stderr = &c.output, &c.output
+	// safety: the hook's shell and CLI share git's process group, so one kill reaches all of them on an early
+	// failure; WaitDelay bounds the join if a descendant left the group still holding the output pipe.
+	commit.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	commit.Cancel = func() error { return syscall.Kill(-commit.Process.Pid, syscall.SIGKILL) }
+	commit.WaitDelay = 10 * time.Second
 	if err := commit.Start(); err != nil {
+		cancel()
 		t.Fatal(err)
 	}
 	go func() { c.exited <- commit.Wait() }()
-	// safety: return with both reservations still held, so a caller can judge the hook against a full budget.
+	t.Cleanup(func() {
+		cancel()
+		if !c.done {
+			c.exitErr, c.done = <-c.exited, true
+		}
+	})
 	awaitLocalRunnerCondition(t, f.ctx, func() bool {
 		if c.checkStarted() || c.exitedNow() {
 			return true
@@ -155,51 +176,42 @@ func (f commitScenario) startCommitWhileBudgetIsHeld(round int, pass bool) *held
 		}
 		return false
 	})
-	if c.obs.queued != nil {
-		if c.obs.queued.BlockingReason == "" && len(c.obs.queued.WaitingOn) == 0 {
-			t.Errorf("queued pre-commit job names no reason for its wait: %+v", *c.obs.queued)
-		}
-		if got := runSnapshotGit(t, f.repo, "rev-parse", "HEAD"); got != c.head {
-			t.Errorf("commit %s landed while its check was still queued", strings.TrimSpace(got))
-		}
+	c.notePhase("while both runs sat idle")
+	if q := c.obs.queued; q != nil && q.BlockingReason == "" && len(q.WaitingOn) == 0 {
+		t.Errorf("queued pre-commit job names no reason for its wait: %+v", *q)
 	}
+	c.requireHeld("before its check could finish")
 	return c
-}
-
-func (c *heldCommit) checkStarted() bool {
-	return c.f.exists(fmt.Sprintf("check-%d.started", c.round))
-}
-
-func (c *heldCommit) exitedNow() bool {
-	if !c.done {
-		select {
-		case c.exitErr = <-c.exited:
-			c.done = true
-		default:
-		}
-	}
-	return c.done
 }
 
 func (c *heldCommit) finish() commitObservation {
 	f, t := c.f, c.f.t
 	t.Helper()
-	phase := func(name string) {
-		if c.obs.startedDuring == "" && c.checkStarted() {
-			c.obs.startedDuring = name
+	for _, step := range []struct {
+		phase   string
+		holders []string
+	}{
+		{"while both runs were busy", commitScenarioHolders},
+		{"after the normal run finished", []string{"background"}},
+		{"after both runs finished", []string{"nightly"}},
+	} {
+		if c.checkStarted() {
+			break
+		}
+		c.advance(step.holders...)
+		c.notePhase(step.phase)
+	}
+	// safety: the unhinted job is charged the whole budget, so only an empty ledger guarantees its admission.
+	f.awaitFile(fmt.Sprintf("check-%d.started", c.round))
+	c.notePhase("after both runs finished")
+	c.requireHeld("while its check was blocked")
+	f.release("check.hold")
+	awaitLocalRunnerCondition(t, f.ctx, c.exitedNow)
+	for _, holder := range commitScenarioHolders {
+		for c.stage[holder] < len(commitHolderPhases)-1 {
+			c.advance(holder)
 		}
 	}
-	phase("waiting")
-	for _, holder := range commitScenarioHolders {
-		f.release(holder + ".hold")
-	}
-	f.advanceHolders(c.round, "busy")
-	phase("busy")
-	f.release("background.hold")
-	f.awaitFile(fmt.Sprintf("background-%d.done", c.round))
-	awaitLocalRunnerCondition(t, f.ctx, c.exitedNow)
-	phase("after a background release")
-	f.release("nightly.hold")
 	for _, holder := range commitScenarioHolders {
 		if got := f.awaitTerminal(c.runs[holder]); got.Status != "success" {
 			t.Errorf("%s run did not finish beside the commit: %+v", holder, got)
@@ -216,22 +228,66 @@ func (c *heldCommit) finish() commitObservation {
 	}
 	c.obs.output = c.output.Bytes()
 	c.obs.committed = runSnapshotGit(t, f.repo, "rev-parse", "HEAD") != c.head
-	if !c.obs.committed && c.obs.startedDuring == "" {
-		t.Errorf("commit was refused without running its check:\n%s", c.obs.output)
-	}
 	waited := "started without queueing"
 	if q := c.obs.queued; q != nil {
 		waited = fmt.Sprintf("queued as class %q waiting on %v (%s), burst=%t", q.Class, q.WaitingOn, q.BlockingReason, q.Burst)
 	}
-	t.Logf("round %d %s: hook %s; check started during %s; exit %d", c.round, c.verdict, waited, c.obs.startedDuring, c.obs.exit)
+	t.Logf("round %d %s: hook %s; check first seen running %s; exit %d", c.round, c.verdict, waited, c.obs.seenRunning, c.obs.exit)
 	return c.obs
 }
 
-func (f commitScenario) advanceHolders(round int, phase string) {
-	f.t.Helper()
-	for _, holder := range commitScenarioHolders {
-		f.awaitFile(fmt.Sprintf("%s-%d.%s", holder, round, phase))
+// safety: the check cannot finish before finish releases its FIFO, so git waiting with HEAD unchanged holds
+// whenever the hook gates the commit, however soon admission starts the job.
+func (c *heldCommit) requireHeld(when string) {
+	t := c.f.t
+	t.Helper()
+	if c.exitedNow() {
+		started := "before its check started"
+		if c.checkStarted() {
+			started = "while its check was blocked"
+		}
+		t.Fatalf("git commit finished %s (%v):\n%s", started, c.exitErr, c.output.Bytes())
 	}
+	if got := runSnapshotGit(t, c.f.repo, "rev-parse", "HEAD"); got != c.head {
+		t.Fatalf("commit %s landed %s", strings.TrimSpace(got), when)
+	}
+}
+
+func (c *heldCommit) advance(holders ...string) {
+	c.f.t.Helper()
+	for _, holder := range holders {
+		c.f.release(holder + ".hold")
+		c.stage[holder]++
+	}
+	c.awaitPhase(holders...)
+}
+
+func (c *heldCommit) awaitPhase(holders ...string) {
+	c.f.t.Helper()
+	for _, holder := range holders {
+		c.f.awaitFile(fmt.Sprintf("%s-%d.%s", holder, c.round, commitHolderPhases[c.stage[holder]]))
+	}
+}
+
+func (c *heldCommit) notePhase(name string) {
+	if c.obs.seenRunning == "" && c.checkStarted() {
+		c.obs.seenRunning = name
+	}
+}
+
+func (c *heldCommit) checkStarted() bool {
+	return c.f.exists(fmt.Sprintf("check-%d.started", c.round))
+}
+
+func (c *heldCommit) exitedNow() bool {
+	if !c.done {
+		select {
+		case c.exitErr = <-c.exited:
+			c.done = true
+		default:
+		}
+	}
+	return c.done
 }
 
 func (f commitScenario) queue() wingwire.QueueState {

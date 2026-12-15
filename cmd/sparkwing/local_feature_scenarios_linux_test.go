@@ -171,6 +171,15 @@ func startLocalScenario(t *testing.T, spec localScenarioSpec) *localScenario {
 	for _, name := range []string{"GOCACHE", "GOMODCACHE"} {
 		t.Setenv(name, offlineGoEnv(t, name))
 	}
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		if strings.HasPrefix(name, "SPARKWING_") && !strings.HasPrefix(name, "SPARKWING_TEST_") {
+			t.Setenv(name, "")
+			if err := os.Unsetenv(name); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	user := t.TempDir()
 	home := filepath.Join(user, "state")
 	if err := os.Mkdir(home, 0o700); err != nil {
@@ -223,18 +232,9 @@ func startLocalScenario(t *testing.T, spec localScenarioSpec) *localScenario {
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 20*time.Second)
 		defer stop()
-		for _, name := range spec.holds {
-			pipe, err := os.OpenFile(filepath.Join(home, name), os.O_WRONLY|unix.O_NONBLOCK, 0)
-			if err == nil {
-				_, err = pipe.WriteString("release\n")
-				if err := errors.Join(err, pipe.Close()); err != nil {
-					t.Error(err)
-				}
-			} else if !errors.Is(err, unix.ENXIO) {
-				t.Error(err)
-			}
-		}
-		if err := wingdclient.Stop(cleanup, wingdclient.Options{Home: home, RetireRunner: true}); err != nil && !errors.Is(err, wingdclient.ErrNoDaemon) {
+		// safety: a failed test can leave jobs blocked on any FIFO phase, so the stop kills the runner and joins
+		// their process sessions instead of draining barriers it cannot see.
+		if err := wingdclient.Stop(cleanup, wingdclient.Options{Home: home, RetireRunner: true, ForceRunner: true}); err != nil && !errors.Is(err, wingdclient.ErrNoDaemon) {
 			t.Error(err)
 		}
 		select {
