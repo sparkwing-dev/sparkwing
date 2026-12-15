@@ -380,6 +380,8 @@ func (d *Daemon) initLedger() error {
 	if d.cfg.Budget.IgnoreExternal {
 		d.cfg.logf("budget: ignoring external load in admission headroom (operator setting)")
 	}
+	var totalCores float64
+	var totalMemory uint64
 	if len(payload) > 0 {
 		if err := d.restoreAdmissionPayloadLocked(payload); err != nil {
 			return err
@@ -387,13 +389,22 @@ func (d *Daemon) initLedger() error {
 		d.admissionCommitted = payload
 		d.ledger.SetSchedulingPolicy(d.cfg.admissionPolicy().Scheduling)
 		usedCores, usedMemory := d.ledger.Used()
-		totalCores, totalMemory := max(d.budgetCores, usedCores), max(d.budgetMemory, usedMemory)
-		for _, waiter := range d.ledger.Snapshot().Waiters {
+		totalCores, totalMemory = max(d.budgetCores, usedCores), max(d.budgetMemory, usedMemory)
+		snap := d.ledger.Snapshot()
+		for _, waiter := range snap.Waiters {
 			totalCores = max(totalCores, float64(waiter.MilliCores)/1000)
 			totalMemory = max(totalMemory, waiter.MemoryBytes)
 		}
-		if err := d.ledger.ResizeTotals(totalCores, totalMemory); err != nil {
-			return err
+		// safety: growth waits until tickets whose run or process ended are
+		// cancelled, so a larger total never grants one of them; shrinking now
+		// keeps the releases below within the new budget.
+		restoredCores := float64(snap.TotalMilliCores) / 1000
+		if totalCores < restoredCores || totalMemory < snap.TotalMemoryBytes {
+			events, err := d.ledger.ResizeTotals(min(totalCores, restoredCores), min(totalMemory, snap.TotalMemoryBytes))
+			if err != nil {
+				return err
+			}
+			d.routeLocked(events)
 		}
 	} else {
 		lg, err := admission.New(admission.Config{TotalCores: d.budgetCores, TotalMemoryBytes: d.budgetMemory, Scheduling: d.cfg.admissionPolicy().Scheduling})
@@ -430,6 +441,13 @@ func (d *Daemon) initLedger() error {
 	}
 	if err := d.reapAdmissionLocked(); err != nil {
 		return err
+	}
+	if len(payload) > 0 {
+		events, err := d.ledger.ResizeTotals(totalCores, totalMemory)
+		if err != nil {
+			return err
+		}
+		d.routeLocked(events)
 	}
 	if err := d.commitAdmissionLocked(); err != nil {
 		return err
