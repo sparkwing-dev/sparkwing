@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync/atomic"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/lease"
@@ -87,11 +88,25 @@ func (a *LocalAdmission) hold(parent context.Context, ref runspec.NodeRef, reque
 	}
 	ctx, cancel := context.WithCancelCause(parent)
 	defer cancel(nil)
+	holders := runSlotHoldersIn(ctx)
+	var wasQueued atomic.Bool
 	held, err := a.Daemon.Acquire(ctx, request, func(queued wingwire.Queued) {
+		if wasQueued.CompareAndSwap(false, true) {
+			holders.jobQueued()
+		}
 		if a.Queued != nil {
 			a.Queued(ctx, ref, queued)
 		}
 	})
+	switch {
+	case wasQueued.Load():
+		holders.jobLeftQueue(ctx, held != nil)
+	case held != nil:
+		holders.jobAdmitted()
+	}
+	if held != nil {
+		defer holders.jobReleased()
+	}
 	if held == nil {
 		if err == nil {
 			err = errors.New("local admission returned no lease")
