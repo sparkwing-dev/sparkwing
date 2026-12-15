@@ -58,6 +58,7 @@ func (l *Ledger) Used() (float64, uint64) {
 }
 
 type spec struct {
+	runArrival    uint64
 	id            string
 	admit         uint64
 	ownerID       string
@@ -202,6 +203,10 @@ func (l *Ledger) Submit(req Request) (Decision, []Event, error) {
 	s.ownerAdmit = l.ownerAdmissionRank(s.ownerID)
 	if s.ownerAdmit == 0 {
 		s.ownerAdmit = l.admitSeq + 1
+	}
+	s.runArrival = req.RunArrival
+	if s.runArrival == 0 {
+		s.runArrival = s.ownerAdmit
 	}
 	s.admit = l.admitSeq + 1
 	if l.agingEnabled() || l.scheduling.PriorityAgingAfter != 0 {
@@ -611,6 +616,11 @@ func (l *Ledger) normalize(req Request) (spec, error) {
 	}
 	l.applyPriorityOverride(&s)
 	return s, nil
+}
+
+// SchedulingRunID groups node holders by run. An opaque standalone holder keeps its own rank.
+func SchedulingRunID(holder wingwire.HolderRef) string {
+	return cmp.Or(string(holder.RunID()), string(holder))
 }
 
 func (l *Ledger) ownerAdmissionRank(ownerID string) uint64 {
@@ -1475,8 +1485,8 @@ func (l *Ledger) compareOrder(a, b spec) int {
 		if order := cmp.Compare(l.classScore(b), l.classScore(a)); order != 0 {
 			return order
 		}
-		if l.scheduling.PreferEarlierRun && a.ownerAdmit != b.ownerAdmit {
-			return cmp.Compare(a.ownerAdmit, b.ownerAdmit)
+		if l.scheduling.PreferEarlierRun && a.runArrival != b.runArrival {
+			return cmp.Compare(a.runArrival, b.runArrival)
 		}
 	}
 	return cmp.Compare(a.admit, b.admit)

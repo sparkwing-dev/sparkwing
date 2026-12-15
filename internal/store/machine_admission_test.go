@@ -8,7 +8,10 @@ import (
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/admission"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
+	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/internal/storetest"
+	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
 func TestMachineAdmissionStateRoundTrip(t *testing.T) {
@@ -120,5 +123,34 @@ func TestMachineAdmissionRestartPreservesQueueOrderAndGrants(t *testing.T) {
 		}
 		holder.ID = events[1].Lease
 		member = id
+	}
+}
+
+func TestMachineRunArrivalCommitsWithTicketAndFollowsLocalRunLifetime(t *testing.T) {
+	st := storetest.Open(t)
+	ctx := t.Context()
+	tenant := tenantFor(t, st, "machine")
+	const local = "same"
+	remote := string(wingwire.RemoteRunID("https://origin.test", local))
+	if err := tenant.TestOnlySeedRun(ctx, store.Run{RunSummary: runstate.RunSummary{ID: local, Pipeline: "build", Status: "success"}}); err != nil {
+		t.Fatal(err)
+	}
+	first := []byte(`{"revision":2}`)
+	if err := st.SaveMachineAdmissionWithArrivals(ctx, first, map[string]uint64{local: 1, remote: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveMachineAdmissionWithArrivals(ctx, []byte(`{"revision":3}`), map[string]uint64{"other": 2}); err == nil {
+		t.Fatal("two runs received the same arrival ordinal")
+	}
+	if got, err := st.LoadMachineAdmission(ctx); err != nil || !bytes.Equal(first, got) {
+		t.Fatalf("failed admission changed committed state: %s, %v", got, err)
+	}
+	if _, err := st.DB().ExecContext(ctx, storetest.Rebind(st, `DELETE FROM runs WHERE id=?`), local); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]uint64{local: 0, "other": 0, remote: 2} {
+		if got, err := st.MachineRunArrival(ctx, id); err != nil || got != want {
+			t.Errorf("arrival of %q = %d, %v; want %d", id, got, err, want)
+		}
 	}
 }

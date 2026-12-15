@@ -46,6 +46,15 @@ const schema55Digest = "558ce00781d4cb19dabc92c4976fcc96ceb741cdff81a32b9ac65359
 
 const schema56Digest = "da4df65e4836a031e78b903db92fc8b8d1b0debc3a8282a7e2491c7c76d1974c"
 
+const schema57Digest = "db19e9d897bac15c489f166fc0c70ffbed282f77e764b4624604b9e7bffced5e"
+
+const machineRunArrivalsDDL = `CREATE TABLE local_machine_run_arrivals (
+    run_id TEXT NOT NULL PRIMARY KEY CHECK(run_id <> ''),
+    first_request BIGINT NOT NULL UNIQUE CHECK(first_request > 0),
+    local_run_id TEXT REFERENCES runs(id) ON DELETE CASCADE
+)`
+const machineRunArrivalsIndex = `CREATE INDEX idx_machine_arrivals_local_run ON local_machine_run_arrivals(local_run_id) WHERE local_run_id IS NOT NULL`
+
 const capabilityRetentionIndex = `CREATE INDEX idx_capabilities_retention ON capabilities((` + capabilityRetentionDeadlineSQL + `),prefix)`
 
 const capabilityRetentionPrefixIndex = `CREATE INDEX idx_capabilities_retention_prefix ON capabilities(prefix,(` + capabilityRetentionDeadlineSQL + `))`
@@ -176,6 +185,7 @@ var schemaUpgrades = []schemaUpgrade{
 		`DROP INDEX idx_blob_records_digest`, blobDigestRepoIndex,
 		`DROP INDEX idx_blob_records_manifest`, blobManifestRepoIndex,
 	}},
+	{from: 57, release: "schema 57", digest: schema57Digest, statements: []string{machineRunArrivalsDDL, machineRunArrivalsIndex}},
 }
 
 // perf: local peer authentication reads roots in creation order. The partial index excludes per-job awards.

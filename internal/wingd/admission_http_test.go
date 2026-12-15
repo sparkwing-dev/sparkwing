@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -27,9 +28,10 @@ import (
 )
 
 type admissionMemoryStore struct {
-	mu   sync.Mutex
-	data []byte
-	fail bool
+	mu       sync.Mutex
+	data     []byte
+	arrivals map[string]uint64
+	fail     bool
 }
 
 func (s *admissionMemoryStore) LoadMachineAdmission(context.Context) ([]byte, error) {
@@ -38,12 +40,22 @@ func (s *admissionMemoryStore) LoadMachineAdmission(context.Context) ([]byte, er
 	return bytes.Clone(s.data), nil
 }
 
-func (s *admissionMemoryStore) SaveMachineAdmission(_ context.Context, data []byte) error {
+func (s *admissionMemoryStore) MachineRunArrival(_ context.Context, run string) (uint64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.arrivals[run], nil
+}
+
+func (s *admissionMemoryStore) SaveMachineAdmissionWithArrivals(_ context.Context, data []byte, arrivals map[string]uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.fail {
 		return errors.New("disk unavailable")
 	}
+	if s.arrivals == nil {
+		s.arrivals = make(map[string]uint64)
+	}
+	maps.Copy(s.arrivals, arrivals)
 	s.data = bytes.Clone(data)
 	return nil
 }
@@ -491,8 +503,8 @@ type admissionTimedStore struct {
 	committed time.Time
 }
 
-func (s *admissionTimedStore) SaveMachineAdmission(ctx context.Context, data []byte) error {
-	if err := s.MachineAdmissionStore.SaveMachineAdmission(ctx, data); err != nil {
+func (s *admissionTimedStore) SaveMachineAdmissionWithArrivals(ctx context.Context, data []byte, arrivals map[string]uint64) error {
+	if err := s.MachineAdmissionStore.SaveMachineAdmissionWithArrivals(ctx, data, arrivals); err != nil {
 		return err
 	}
 	s.mu.Lock()

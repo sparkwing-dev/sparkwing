@@ -27,6 +27,7 @@ type Daemon struct {
 	commandExits      []commandCPUReading
 	sampleMu          sync.Mutex
 	admissionRevision uint64
+	newRunArrivals    map[string]uint64
 	cfg               Config
 	layout            layout
 	sampler           HostSampler
@@ -382,6 +383,9 @@ func (d *Daemon) initLedger() error {
 	}
 	if len(payload) > 0 {
 		if err := d.restoreAdmissionPayloadLocked(payload); err != nil {
+			return err
+		}
+		if err := d.checkStoredRunArrivals(); err != nil {
 			return err
 		}
 		d.admissionCommitted = payload

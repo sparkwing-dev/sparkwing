@@ -3,6 +3,8 @@ package admission
 import (
 	"fmt"
 	"sort"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
 type Snapshot struct {
@@ -68,6 +70,7 @@ type HoldState struct {
 }
 
 type WaiterState struct {
+	RunArrival      uint64        `json:"run_arrival,omitempty"`
 	Arrival         uint64        `json:"arrival"`
 	Admit           uint64        `json:"admit,omitempty"`
 	OwnerID         string        `json:"owner_id,omitempty"`
@@ -163,6 +166,7 @@ func (l *Ledger) Snapshot() Snapshot {
 	for _, w := range l.waiters {
 		snap.Waiters = append(snap.Waiters, WaiterState{
 			Arrival:         w.arrival,
+			RunArrival:      w.spec.runArrival,
 			Admit:           w.spec.admit,
 			OwnerID:         w.spec.ownerID,
 			OwnerAdmit:      w.spec.ownerAdmit,
@@ -265,6 +269,18 @@ func Restore(snap Snapshot, tokenGen func() string) (*Ledger, error) {
 		return nil, fmt.Errorf("%w: %v", errInvalidSnapshot, err)
 	}
 	return l, nil
+}
+
+// RestoreRunArrivals upgrades active waiters from a snapshot predating machine run ranks.
+func (l *Ledger) RestoreRunArrivals(first map[string]uint64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, w := range l.waiters {
+		if rank := first[SchedulingRunID(wingwire.HolderRef(w.spec.id))]; rank != 0 {
+			w.spec.runArrival = rank
+		}
+	}
+	l.sortWaiters()
 }
 
 func (l *Ledger) restoreLease(ls LeaseState) error {
@@ -404,12 +420,16 @@ func (l *Ledger) restoreWaiter(ws WaiterState) error {
 	if err != nil {
 		return fmt.Errorf("%w: waiter %q: %v", errInvalidSnapshot, ws.RequestID, err)
 	}
+	if ws.RunArrival == 0 {
+		ws.RunArrival = ws.OwnerAdmit
+	}
 	l.waiters = append(l.waiters, &waiter{
 		arrival:         ws.Arrival,
 		backfillCount:   ws.BackfillCount,
 		backfillDelayMS: ws.BackfillDelayMS,
 		spec: spec{
 			id:            ws.RequestID,
+			runArrival:    ws.RunArrival,
 			admit:         ws.Admit,
 			ownerID:       ws.OwnerID,
 			ownerAdmit:    ws.OwnerAdmit,

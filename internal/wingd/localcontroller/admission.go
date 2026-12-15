@@ -83,6 +83,10 @@ func (c *localController) LoadMachineAdmission(ctx context.Context) ([]byte, err
 	return c.store.LoadMachineAdmission(ctx)
 }
 
-func (c *localController) SaveMachineAdmission(ctx context.Context, data []byte) error {
-	return c.store.SaveMachineAdmission(ctx, data)
+func (c *localController) MachineRunArrival(ctx context.Context, run string) (uint64, error) {
+	return c.store.MachineRunArrival(ctx, run)
+}
+
+func (c *localController) SaveMachineAdmissionWithArrivals(ctx context.Context, data []byte, arrivals map[string]uint64) error {
+	return c.store.SaveMachineAdmissionWithArrivals(ctx, data, arrivals)
 }

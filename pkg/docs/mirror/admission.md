@@ -107,7 +107,11 @@ plan.AdmissionClass(sparkwing.AdmissionInteractive)
 
 Higher-weight classes are considered more frequently, while aging raises older
 work until it overtakes newer arrivals. Between waiters of equal priority and
-class score, the earlier run gets the next available grant when both jobs fit.
+class score, the run that first requested capacity from this machine controller gets the
+next available grant when both jobs fit. It keeps that order across job gaps and controller
+restarts. Work from different originating controllers has distinct run identities.
+On upgrade, runs already holding or waiting for capacity use their earliest surviving
+request. Previous versions did not record run order during a gap between jobs.
 Run duration and dependencies still determine finish order. Under `auto`, a
 waiter becomes overdue after `priority_aging_after` newer requests. Overdue
 waiters get first choice in job arrival order, subject to resource limits.

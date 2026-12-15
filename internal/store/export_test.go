@@ -208,6 +208,7 @@ func schema52NeutralForTest(t testing.TB) string {
 		t.Fatal("schema lacks the capability subject index")
 	}
 	neutral := strings.NewReplacer(
+		machineRunArrivalsDDL+";\n"+machineRunArrivalsIndex+";\n\n", "",
 		"    list_inputs_json BLOB,\n", "",
 		strings.Join(runListIndexes, ";\n")+";\n\n", "",
 		strings.Join(runnerInventoryIndexes, ";\n")+";\n\n", "",
@@ -418,6 +419,7 @@ func SeedInvitationEmailsForTest(t testing.TB, st *Store, accountID string, n in
 func RewindToSchema56ForTest(t testing.TB, st *Store) {
 	t.Helper()
 	for _, statement := range []string{
+		"DROP TABLE local_machine_run_arrivals",
 		"DROP INDEX idx_capabilities_retention", "DROP INDEX idx_capabilities_retention_prefix",
 		"DROP INDEX idx_blob_records_digest", schema56BlobDigestIndex,
 		"DROP INDEX idx_blob_records_manifest", schema56BlobManifestIndex,

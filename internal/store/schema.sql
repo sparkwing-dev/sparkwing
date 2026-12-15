@@ -1941,6 +1941,13 @@ CREATE TABLE local_run_secrets (
     FOREIGN KEY(team,run_id) REFERENCES runs(team,id) ON DELETE CASCADE
 );
 
+CREATE TABLE local_machine_run_arrivals (
+    run_id TEXT NOT NULL PRIMARY KEY CHECK(run_id <> ''),
+    first_request BIGINT NOT NULL UNIQUE CHECK(first_request > 0),
+    local_run_id TEXT REFERENCES runs(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_machine_arrivals_local_run ON local_machine_run_arrivals(local_run_id) WHERE local_run_id IS NOT NULL;
+
 CREATE TABLE local_runner_instances (
     id TEXT NOT NULL PRIMARY KEY CHECK(id <> ''),
     capability_prefix TEXT NOT NULL UNIQUE REFERENCES capabilities(prefix) ON DELETE CASCADE,
