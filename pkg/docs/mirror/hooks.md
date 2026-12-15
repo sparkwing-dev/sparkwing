@@ -206,11 +206,11 @@ it. It is hook context, not a setting.
 Hooks installed by an earlier release do not set it, so their runs stay
 `normal` until `sparkwing pipeline hooks install` rewrites them; until then
 `status` reports them as modified. An older `sparkwing`, whether on `PATH` or
-selected as the repository's pinned engine, does not classify the run and
-passes the variable to its pipelines like any other. The CLI passes the hook
-to the local controller in a request header, so a controller from an earlier
-release admits the run with its ordinary class until `sparkwing daemon restart`
-or `sparkwing update` restarts it.
+selected as the repository's pinned engine, does not classify the run, so it
+keeps its ordinary class. The CLI passes the hook to the local controller in a
+request header, so a controller from an earlier release admits the run with its
+ordinary class until `sparkwing daemon restart` or `sparkwing update` restarts
+it.
 
 ### Repository hook paths
 
