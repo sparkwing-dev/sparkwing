@@ -48,7 +48,14 @@ after a connection breaks. A missing daemon host fails immediately, and a daemon
 host that exits before serving gets at most three attempts. Each handshake can
 wait a minute for an overloaded daemon. The replacement daemon keeps restored
 leases for two minutes after it starts, so clients can reattach after a
-restart. These waits require no admission setting.
+restart. These waits require no admission setting. Before it applies a larger
+budget or container limit, the replacement daemon cancels restored requests
+whose process exited or whose run it confirms has ended, so the added capacity
+goes to live work. That includes a run that storage retention deleted while the
+daemon was stopped. It removes the queued requests of every such run in one
+step, before releasing their leases, so capacity freed by one ended run never
+goes to another. Periodic cleanup follows the same order for runs it
+identifies as finished or cancelled.
 
 The default `classic` mode preserves Sparkwing's admission behavior from before
 selectable modes. To change the machine-wide
@@ -109,8 +116,19 @@ plan.AdmissionClass(sparkwing.AdmissionInteractive)
 ```
 
 Higher-weight classes are considered more frequently, while aging raises older
-work until it overtakes newer arrivals. `Plan.Priority` and `--priority`
-remain explicit strict ordering overrides and are separate from workload class.
+work until it overtakes newer arrivals. Between waiters of equal priority and
+class score, the run that first requested capacity from this machine controller gets the
+next available grant when both jobs fit. It keeps that order across job gaps and controller
+restarts. Work from different originating controllers has distinct run identities.
+On upgrade, live local runs and remote runs already holding or waiting for capacity use
+their earliest surviving request. Local runs that have ended, including runs storage
+retention deleted, get no order; their requests are withdrawn as on any restart. If the
+controller cannot read which local runs are live, it stops without changing the stored
+queue and upgrades on its next start. Previous versions did not record run order during
+a gap between jobs.
+Run duration and dependencies still determine finish order. Under `auto`, a
+waiter becomes overdue after `priority_aging_after` newer requests. Overdue
+waiters get first choice in job arrival order, subject to resource limits.
 
 Admission class is resolved into the sealed execution options. Local run and
 job admission consume that winner. Explicit request settings outrank pipeline
@@ -154,8 +172,8 @@ to four early checks, with only one in preparation at a time.
 
 ## Queue order
 
-Within one priority and class, waiters start in arrival order: an older waiter
-that fits is never passed by a newer one. When the oldest waiter does not fit,
+In `classic` mode, waiters of equal priority start in job arrival order.
+When the first waiter in the selected scheduling order does not fit,
 a later, smaller waiter may start first only if the older one would still fit
 beside it, and beside every job admitted after the older one, as soon as the
 jobs admitted before the older one end. The check uses the CPU and memory the
@@ -233,6 +251,7 @@ custom:
     normal: 4
     batch: 0
   aging_every: 4
+  priority_aging_after: 64
   backfill_delay:
     critical: 0s
     interactive: 2s
@@ -245,7 +264,9 @@ custom:
 ```
 
 `aging_every` is the number of newer admissions that add one point to an older
-waiter's class score. Zero disables class-weighted ordering. Omitted values keep
+waiter's class score. Zero disables class-weighted ordering.
+`priority_aging_after` is the number of newer admissions after which a waiter
+enters the overdue queue. Zero keeps priority strict. Omitted values keep
 the `auto` defaults. The `interactive_burst` settings apply across workload
 classes. Eligible work must have at least `min_samples` and fit within both
 `cores` and `max_p99`. One job at a time may exceed CPU reservations by at most

@@ -23,11 +23,15 @@ func (s *admissionStore) LoadMachineAdmission(ctx context.Context) ([]byte, erro
 	return s.db.LoadMachineAdmission(ctx)
 }
 
-func (s *admissionStore) SaveMachineAdmission(ctx context.Context, state []byte) error {
+func (s *admissionStore) MachineRunArrival(ctx context.Context, run string) (uint64, error) {
+	return s.db.MachineRunArrival(ctx, run)
+}
+
+func (s *admissionStore) SaveMachineAdmissionWithArrivals(ctx context.Context, state []byte, arrivals map[string]uint64) error {
 	if s.db == nil {
 		return errors.New("admission state must be loaded before saving")
 	}
-	return s.db.SaveMachineAdmission(ctx, state)
+	return s.db.SaveMachineAdmissionWithArrivals(ctx, state, arrivals)
 }
 
 func (s *admissionStore) close() error {

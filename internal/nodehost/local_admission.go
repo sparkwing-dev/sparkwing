@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync/atomic"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/lease"
@@ -87,12 +88,20 @@ func (a *LocalAdmission) hold(parent context.Context, ref runspec.NodeRef, reque
 	}
 	ctx, cancel := context.WithCancelCause(parent)
 	defer cancel(nil)
+	holders := runSlotHoldersIn(ctx)
+	var wasQueued atomic.Bool
 	held, err := a.Daemon.Acquire(ctx, request, func(queued wingwire.Queued) {
+		if wasQueued.CompareAndSwap(false, true) {
+			holders.jobQueued(ctx)
+		}
 		if a.Queued != nil {
 			a.Queued(ctx, ref, queued)
 		}
 	})
 	if held == nil {
+		if wasQueued.Load() {
+			holders.jobLeftQueue(ctx, false)
+		}
 		if err == nil {
 			err = errors.New("local admission returned no lease")
 		}
@@ -104,6 +113,7 @@ func (a *LocalAdmission) hold(parent context.Context, ref runspec.NodeRef, reque
 		}
 		return localAdmissionFailure(errors.Join(context.Cause(ctx), err))
 	}
+	defer holders.jobReleased(ctx)
 	joined := make(chan error, 1)
 	go func() {
 		err := held.Watch(func(evicted wingwire.Evicted) {
@@ -125,6 +135,11 @@ func (a *LocalAdmission) hold(parent context.Context, ref runspec.NodeRef, reque
 		watchErr := <-joined
 		err = errors.Join(err, localAdmissionFailure(context.Cause(ctx)), releaseErr, watchErr)
 	}()
+	if wasQueued.Load() {
+		holders.jobLeftQueue(ctx, true)
+	} else {
+		holders.jobAdmitted(ctx)
+	}
 	if err == nil && context.Cause(ctx) == nil {
 		if tracker, ok := held.(admissionProcessTracker); ok {
 			ctx = context.WithValue(ctx, admissionProcessObserverKey{}, tracker)

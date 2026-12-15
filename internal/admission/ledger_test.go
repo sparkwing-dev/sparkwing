@@ -847,11 +847,63 @@ func TestSetHeadroom_ZeroCostLeaseDoesNotSuppressLivenessFloor(t *testing.T) {
 func TestResizeTotals_GatesNewAdmission(t *testing.T) {
 	l := testLedger(t, 8, 2048)
 	mustGrant(t, l, Request{ID: "holder", Cores: 1, MemoryBytes: 512})
-	if err := l.ResizeTotals(2, 1024); err != nil {
+	if _, err := l.ResizeTotals(2, 1024); err != nil {
 		t.Fatalf("ResizeTotals: %v", err)
 	}
 
 	mustQueue(t, l, Request{ID: "waiter", Cores: 2, MemoryBytes: 1024})
+}
+
+func TestResizeTotals_WithdrawnWaitersAreNeverGranted(t *testing.T) {
+	l := testLedger(t, 4, 4<<30)
+	mustGrant(t, l, Request{ID: "holder", Cores: 2})
+	mustQueue(t, l, Request{ID: "gone-a", Cores: 4})
+	mustQueue(t, l, Request{ID: "gone-b", Cores: 2})
+	mustQueue(t, l, Request{ID: "live", Cores: 2})
+
+	if _, err := l.ResizeTotals(1, 4<<30, "gone-a"); err == nil {
+		t.Fatal("resize below the granted cores succeeded")
+	}
+	if got := len(l.Snapshot().Waiters); got != 3 {
+		t.Fatalf("refused resize left %d waiters, want all 3", got)
+	}
+
+	// safety: this shrink is below gone-a's demand, so it succeeds only because gone-a leaves in the same step.
+	events, err := l.ResizeTotals(3, 4<<30, "gone-a", "gone-b")
+	if err != nil {
+		t.Fatalf("ResizeTotals: %v", err)
+	}
+	if containsKind(events, EventPromoted) {
+		t.Fatalf("shrink promoted a waiter: %v", eventKinds(events))
+	}
+	if _, err := l.ResizeTotals(4, 4<<30); err != nil {
+		t.Fatalf("ResizeTotals: %v", err)
+	}
+	if events, err = l.SetHeadroom(4, 4<<30); err != nil {
+		t.Fatalf("SetHeadroom: %v", err)
+	}
+	if len(events) != 1 || events[0].Kind != EventPromoted || events[0].RequestID != "live" {
+		t.Fatalf("growth events %+v, want only live promoted", events)
+	}
+	if waiters := l.Snapshot().Waiters; len(waiters) != 0 {
+		t.Fatalf("waiters %+v remain, want none", waiters)
+	}
+}
+
+func TestCancelWaiter_CancelsSeveralBeforeGrantingAny(t *testing.T) {
+	l := testLedger(t, 4, 4<<30)
+	mustGrant(t, l, Request{ID: "holder", Cores: 2})
+	mustQueue(t, l, Request{ID: "gone-a", Cores: 4})
+	mustQueue(t, l, Request{ID: "gone-b", Cores: 2})
+	mustQueue(t, l, Request{ID: "live", Cores: 2})
+
+	events := l.CancelWaiter("gone-a", "gone-b")
+	if len(events) != 1 || events[0].Kind != EventPromoted || events[0].RequestID != "live" {
+		t.Fatalf("cancellation events %+v, want only live promoted", events)
+	}
+	if waiters := l.Snapshot().Waiters; len(waiters) != 0 {
+		t.Fatalf("waiters %+v remain, want none", waiters)
+	}
 }
 
 func TestLivenessFloor_IdleBoxAdmitsChargeAboveHeadroom(t *testing.T) {
@@ -874,7 +926,7 @@ func TestResizeTotals_GrowAdmitsSecondRunAgainstRealBudget(t *testing.T) {
 	mustGrant(t, l, Request{ID: "holder", Cores: 3})
 	mustQueue(t, l, Request{ID: "second", Cores: 3})
 
-	if err := l.ResizeTotals(8, 4<<30); err != nil {
+	if _, err := l.ResizeTotals(8, 4<<30); err != nil {
 		t.Fatalf("ResizeTotals: %v", err)
 	}
 	events, err := l.SetHeadroom(8, 4<<30)
@@ -886,15 +938,102 @@ func TestResizeTotals_GrowAdmitsSecondRunAgainstRealBudget(t *testing.T) {
 	}
 }
 
+func TestResizeTotals_GrowthGrantsWaiterThatNowFitsOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		total    float64
+		holder   Request
+		waiter   Request
+		headroom float64
+		grow     float64
+	}{
+		{
+			name: "strict waiter", total: 2, holder: Request{ID: "holder", Cores: 1, StrictCores: true},
+			waiter: Request{ID: "waiter", Cores: 2, StrictCores: true}, headroom: 3.2, grow: 4,
+		},
+		{
+			name: "strict waiter kept by a refused shrink", total: 4, holder: Request{ID: "holder", Cores: 2, StrictCores: true},
+			waiter: Request{ID: "waiter", Cores: 3, StrictCores: true}, headroom: 12.8, grow: 16,
+		},
+		{
+			name: "soft waiter on a full total", total: 2, holder: Request{ID: "holder", Cores: 2, StrictCores: true},
+			waiter: Request{ID: "waiter", Cores: 1, SoftCores: true}, headroom: 3.2, grow: 4,
+		},
+		// safety: the soft rule reads the total, so headroom at the old total
+		// still admits once the total grows.
+		{
+			name: "soft waiter with headroom at the old total", total: 2, holder: Request{ID: "holder", Cores: 2, StrictCores: true},
+			waiter: Request{ID: "waiter", Cores: 1, SoftCores: true}, headroom: 2, grow: 4,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := testLedger(t, tc.total, 0)
+			mustGrant(t, l, tc.holder)
+			if _, err := l.SetHeadroom(tc.headroom, 0); err != nil {
+				t.Fatalf("SetHeadroom: %v", err)
+			}
+			mustQueue(t, l, tc.waiter)
+
+			events, err := l.ResizeTotals(tc.grow, 0)
+			if err != nil {
+				t.Fatalf("ResizeTotals: %v", err)
+			}
+			wantKinds(t, events, EventPromoted)
+			if events[0].RequestID != tc.waiter.ID {
+				t.Fatalf("promoted %q, want %q", events[0].RequestID, tc.waiter.ID)
+			}
+			snap := l.Snapshot()
+			if len(snap.Leases) != 2 || len(snap.Waiters) != 0 {
+				t.Fatalf("after growth: %d leases and %d waiters, want 2 and 0", len(snap.Leases), len(snap.Waiters))
+			}
+			again, err := l.SetHeadroom(tc.headroom, 0)
+			if err != nil {
+				t.Fatalf("SetHeadroom after growth: %v", err)
+			}
+			if len(again) != 0 || len(l.Snapshot().Leases) != 2 {
+				t.Fatalf("the next sample granted again: %v", eventKinds(again))
+			}
+		})
+	}
+}
+
+func TestResizeTotals_GrowthWithoutRoomGrantsNothing(t *testing.T) {
+	l := testLedger(t, 2, 0)
+	mustGrant(t, l, Request{ID: "holder", Cores: 2, StrictCores: true})
+	mustQueue(t, l, Request{ID: "waiter", Cores: 2, StrictCores: true})
+
+	events, err := l.ResizeTotals(4, 0)
+	if err != nil {
+		t.Fatalf("ResizeTotals: %v", err)
+	}
+	if len(events) != 0 || len(l.Snapshot().Waiters) != 1 {
+		t.Fatalf("waiter granted beyond headroom: %v", eventKinds(events))
+	}
+}
+
+func TestResizeTotals_RefusedShrinkLeavesLedgerUnchanged(t *testing.T) {
+	l := testLedger(t, 4, 0)
+	mustGrant(t, l, Request{ID: "holder", Cores: 2, StrictCores: true})
+	mustQueue(t, l, Request{ID: "waiter", Cores: 3, StrictCores: true})
+
+	events, err := l.ResizeTotals(2, 0)
+	if !errors.Is(err, errInvalidResize) {
+		t.Fatalf("shrink below a queued request = %v, want %v", err, errInvalidResize)
+	}
+	if snap := l.Snapshot(); len(events) != 0 || snap.TotalMilliCores != 4000 || len(snap.Waiters) != 1 {
+		t.Fatalf("refused resize changed the ledger: events %v, total %d, waiters %d", eventKinds(events), snap.TotalMilliCores, len(snap.Waiters))
+	}
+}
+
 func TestResizeTotals_SoftOvercommitSurvivesShrink(t *testing.T) {
 	l := testLedger(t, 14, 4<<30)
 	a := mustGrant(t, l, Request{ID: "a", Cores: 11.2, SoftCores: true})
 	b := mustGrant(t, l, Request{ID: "b", Cores: 11.2, SoftCores: true})
 
-	if err := l.ResizeTotals(14, 4<<30); err != nil {
+	if _, err := l.ResizeTotals(14, 4<<30); err != nil {
 		t.Fatalf("ResizeTotals same totals under soft overcommit: %v", err)
 	}
-	if err := l.ResizeTotals(10, 4<<30); err != nil {
+	if _, err := l.ResizeTotals(10, 4<<30); err != nil {
 		t.Fatalf("ResizeTotals shrink under soft overcommit: %v", err)
 	}
 	for _, id := range []LeaseID{a.ID, b.ID} {
@@ -907,7 +1046,7 @@ func TestResizeTotals_SoftOvercommitSurvivesShrink(t *testing.T) {
 func TestResizeTotals_HardOvercommitStillRejected(t *testing.T) {
 	l := testLedger(t, 4, 2048)
 	mustGrant(t, l, Request{ID: "holder", Cores: 3})
-	if err := l.ResizeTotals(2, 2048); !errors.Is(err, errInvalidResize) {
+	if _, err := l.ResizeTotals(2, 2048); !errors.Is(err, errInvalidResize) {
 		t.Fatalf("ResizeTotals under hard overcommit = %v, want %v", err, errInvalidResize)
 	}
 }
@@ -915,7 +1054,7 @@ func TestResizeTotals_HardOvercommitStillRejected(t *testing.T) {
 func TestResizeTotals_MemoryOvercommitRejectedEvenWithSoftCores(t *testing.T) {
 	l := testLedger(t, 4, 2048)
 	mustGrant(t, l, Request{ID: "holder", Cores: 1, MemoryBytes: 512, SoftCores: true})
-	if err := l.ResizeTotals(4, 256); !errors.Is(err, errInvalidResize) {
+	if _, err := l.ResizeTotals(4, 256); !errors.Is(err, errInvalidResize) {
 		t.Fatalf("ResizeTotals under memory overcommit = %v, want %v", err, errInvalidResize)
 	}
 }

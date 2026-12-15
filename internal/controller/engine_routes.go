@@ -403,7 +403,7 @@ func engineLookupError(err error) error {
 
 func decodeExpansion(r *http.Request) (controllerwire.ExpansionSubmission, error) {
 	var wire struct {
-		SourceGeneration int64                      `json:"source_generation"`
+		SourceGeneration *int64                     `json:"source_generation"`
 		Body             json.RawMessage            `json:"body"`
 		Registration     runspec.SecretRegistration `json:"registration"`
 		Failure          json.RawMessage            `json:"failure"`
@@ -411,7 +411,10 @@ func decodeExpansion(r *http.Request) (controllerwire.ExpansionSubmission, error
 	if err := decodeEngineRequest(r, &wire); err != nil {
 		return controllerwire.ExpansionSubmission{}, err
 	}
-	body := controllerwire.ExpansionSubmission{SourceGeneration: wire.SourceGeneration, Body: wire.Body, Registration: wire.Registration}
+	if wire.SourceGeneration == nil {
+		return controllerwire.ExpansionSubmission{}, invalidEngineBody("source_generation is required")
+	}
+	body := controllerwire.ExpansionSubmission{SourceGeneration: *wire.SourceGeneration, Body: wire.Body, Registration: wire.Registration}
 	if len(wire.Failure) > 0 && !bytes.Equal(bytes.TrimSpace(wire.Failure), []byte("null")) {
 		failure, err := apierr.DecodeInner(wire.Failure)
 		if err != nil {

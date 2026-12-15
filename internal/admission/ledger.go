@@ -1,6 +1,7 @@
 package admission
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -57,6 +58,7 @@ func (l *Ledger) Used() (float64, uint64) {
 }
 
 type spec struct {
+	runArrival    uint64
 	id            string
 	admit         uint64
 	ownerID       string
@@ -202,8 +204,12 @@ func (l *Ledger) Submit(req Request) (Decision, []Event, error) {
 	if s.ownerAdmit == 0 {
 		s.ownerAdmit = l.admitSeq + 1
 	}
+	s.runArrival = req.RunArrival
+	if s.runArrival == 0 {
+		s.runArrival = s.ownerAdmit
+	}
 	s.admit = l.admitSeq + 1
-	if l.scheduling.AgingEvery > 0 && l.scheduling.ClassWeight != nil {
+	if l.agingEnabled() || l.scheduling.PriorityAgingAfter != 0 {
 		return l.submitWithAging(s)
 	}
 
@@ -291,22 +297,22 @@ func (l *Ledger) terminalClaimDecision(s spec) (Decision, bool) {
 	return Decision{}, false
 }
 
-func (l *Ledger) CancelWaiter(id string) []Event {
+// CancelWaiter removes the named waiters and then promotes whatever now fits,
+// so cancelling several at once never grants one of them on capacity another
+// frees.
+func (l *Ledger) CancelWaiter(ids ...string) []Event {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	for i, w := range l.waiters {
-		if w.spec.id != id {
-			continue
-		}
-		l.waiters = append(l.waiters[:i], l.waiters[i+1:]...)
-		events := l.promote()
+	queued := len(l.waiters)
+	l.waiters = slices.DeleteFunc(l.waiters, func(w *waiter) bool { return slices.Contains(ids, w.spec.id) })
+	var events []Event
+	if len(l.waiters) < queued {
+		events = l.promote()
 		l.pruneOverrides()
-		l.mustHoldInvariants()
-		return events
 	}
 	l.mustHoldInvariants()
-	return nil
+	return events
 }
 
 func (l *Ledger) Attach(id LeaseID, memberID, parentID string) error {
@@ -534,35 +540,56 @@ func (l *Ledger) SetHeadroom(cores float64, memoryBytes uint64) ([]Event, error)
 	return events, nil
 }
 
-func (l *Ledger) ResizeTotals(cores float64, memoryBytes uint64) error {
+// ResizeTotals sets the capacity the ledger admits against and returns the
+// events for waiters the new totals let in. It refuses a total below the
+// resources already granted, beyond what soft or burst overcommit allows, or
+// below what any queued request asks for.
+//
+// It first removes the waiters named in withdrawn, without granting anything
+// in between, so a caller retiring several waiters at once never promotes one
+// of them on capacity another frees. A refused resize removes none of them.
+func (l *Ledger) ResizeTotals(cores float64, memoryBytes uint64, withdrawn ...string) ([]Event, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
 	mc, err := toMilliCores(cores)
 	if err != nil {
-		return fmt.Errorf("%w: cores %v", errInvalidResize, cores)
+		return nil, fmt.Errorf("%w: cores %v", errInvalidResize, cores)
 	}
 	if l.usedMilliCores > mc && !l.softCoreOvercommit() && !l.burstCoreOvercommitAt(mc) {
-		return fmt.Errorf("%w: granted cores %d exceed total %d", errInvalidResize, l.usedMilliCores, mc)
+		return nil, fmt.Errorf("%w: granted cores %d exceed total %d", errInvalidResize, l.usedMilliCores, mc)
 	}
 	if l.usedMemory > memoryBytes {
-		return fmt.Errorf("%w: granted memory %d exceeds total %d", errInvalidResize, l.usedMemory, memoryBytes)
+		return nil, fmt.Errorf("%w: granted memory %d exceeds total %d", errInvalidResize, l.usedMemory, memoryBytes)
 	}
+	withdraw := func(w *waiter) bool { return slices.Contains(withdrawn, w.spec.id) }
 	for _, w := range l.waiters {
+		if withdraw(w) {
+			continue
+		}
 		if w.spec.milliCores > mc {
-			return fmt.Errorf("%w: waiter %q cores %d exceed total %d", errInvalidResize, w.spec.id, w.spec.milliCores, mc)
+			return nil, fmt.Errorf("%w: waiter %q cores %d exceed total %d", errInvalidResize, w.spec.id, w.spec.milliCores, mc)
 		}
 		if w.spec.memory > memoryBytes {
-			return fmt.Errorf("%w: waiter %q memory %d exceeds total %d", errInvalidResize, w.spec.id, w.spec.memory, memoryBytes)
+			return nil, fmt.Errorf("%w: waiter %q memory %d exceeds total %d", errInvalidResize, w.spec.id, w.spec.memory, memoryBytes)
 		}
 	}
 
+	queued := len(l.waiters)
+	l.waiters = slices.DeleteFunc(l.waiters, withdraw)
+	removed := len(l.waiters) < queued
 	l.totalMilliCores = mc
 	l.totalMemory = memoryBytes
 	l.headroomMilliCores = min(l.headroomMilliCores, mc)
 	l.headroomMemory = min(l.headroomMemory, memoryBytes)
+	// safety: headroom can already exceed the old total, so a larger total
+	// alone can make a waiter fit.
+	events := l.promote()
+	if removed {
+		l.pruneOverrides()
+	}
 	l.mustHoldInvariants()
-	return nil
+	return events, nil
 }
 
 func (l *Ledger) normalize(req Request) (spec, error) {
@@ -610,6 +637,11 @@ func (l *Ledger) normalize(req Request) (spec, error) {
 	}
 	l.applyPriorityOverride(&s)
 	return s, nil
+}
+
+// SchedulingRunID groups node holders by run. An opaque standalone holder keeps its own rank.
+func SchedulingRunID(holder wingwire.HolderRef) string {
+	return cmp.Or(string(holder.RunID()), string(holder))
 }
 
 func (l *Ledger) ownerAdmissionRank(ownerID string) uint64 {
@@ -1446,30 +1478,52 @@ func (l *Ledger) sortWaiters() {
 }
 
 func (l *Ledger) waiterPrecedesSpec(w *waiter, s spec) bool {
-	if w.spec.priority != s.priority {
-		return w.spec.priority > s.priority
-	}
-	if left, right := l.classScore(w.spec), l.classScore(s); left != right {
-		return left > right
-	}
-	return w.spec.admit <= s.admit
+	return l.compareOrder(w.spec, s) <= 0
 }
 
 func (l *Ledger) waiterLess(a, b *waiter) bool {
-	if a.spec.priority != b.spec.priority {
-		return a.spec.priority > b.spec.priority
-	}
-	if left, right := l.classScore(a.spec), l.classScore(b.spec); left != right {
-		return left > right
-	}
-	if a.spec.admit != b.spec.admit {
-		return a.spec.admit < b.spec.admit
+	if order := l.compareOrder(a.spec, b.spec); order != 0 {
+		return order < 0
 	}
 	return a.arrival < b.arrival
 }
 
+// safety: fresh admissions and queue promotions must agree on which waiting jobs they can pass.
+func (l *Ledger) compareOrder(a, b spec) int {
+	aDue, bDue := l.overdue(a), l.overdue(b)
+	switch {
+	case aDue && bDue:
+		return cmp.Compare(a.admit, b.admit)
+	case aDue:
+		return -1
+	case bDue:
+		return 1
+	}
+	if order := cmp.Compare(b.priority, a.priority); order != 0 {
+		return order
+	}
+	if l.agingEnabled() {
+		if order := cmp.Compare(l.classScore(b), l.classScore(a)); order != 0 {
+			return order
+		}
+		if l.scheduling.PreferEarlierRun && a.runArrival != b.runArrival {
+			return cmp.Compare(a.runArrival, b.runArrival)
+		}
+	}
+	return cmp.Compare(a.admit, b.admit)
+}
+
+func (l *Ledger) overdue(s spec) bool {
+	after := l.scheduling.PriorityAgingAfter
+	return after != 0 && l.admitSeq >= s.admit && l.admitSeq-s.admit >= after
+}
+
+func (l *Ledger) agingEnabled() bool {
+	return l.scheduling.AgingEvery != 0 && l.scheduling.ClassWeight != nil
+}
+
 func (l *Ledger) classScore(s spec) int {
-	if l.scheduling.AgingEvery == 0 || l.scheduling.ClassWeight == nil {
+	if !l.agingEnabled() {
 		return 0
 	}
 	age := uint64(0)

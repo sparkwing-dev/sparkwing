@@ -457,13 +457,19 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 				ownerMu.Unlock()
 				changed()
 			}
-			hostCtx = nodehost.WithAwaitSlot(hostCtx, func() func(context.Context) {
+			awaitSlot := func() func(context.Context) {
 				suspendSlot()
 				if localOwner {
 					return resumeLocalChild
 				}
 				return resumeSlot
-			})
+			}
+			hostCtx = nodehost.WithAwaitSlot(hostCtx, awaitSlot)
+			if localOwner {
+				// safety: a job waiting for cores can hold a concurrency permit that the run taking
+				// this slot needs, so only an owner that resumes without the slot gives it up.
+				hostCtx = nodehost.WithMachineWaitSlot(hostCtx, awaitSlot)
+			}
 			hostCtx = nodehost.WithAdmissionWait(hostCtx, func() (nodehost.ResumeAdmission, func()) {
 				select {
 				case admissionWaiters <- struct{}{}:

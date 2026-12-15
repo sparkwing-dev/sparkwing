@@ -153,6 +153,12 @@ commits the complete ledger snapshot, waiters and request receipts to
 `local_machine_admission` in the elected controller's `state.db`. Startup restores
 that payload before serving admission. The former `wingd/state.json` sidecar
 supplies no authority. Commit failures restore the previous committed state.
+The first accepted capacity request also inserts the run's rank in
+`local_machine_run_arrivals` in that transaction. Later requests look up the rank
+by run ID. Remote run IDs include their controller. Local run retirement removes
+the corresponding row. The machine retains one indexed row per remote run because
+it does not observe every remote completion. Historical rows stay out of the
+snapshot rewritten for each admission.
 In-memory wake channels only prompt pollers to reread their durable tickets.
 
 Tickets and leases bind the holder root PID to its `procgroup.ProcessBirth`

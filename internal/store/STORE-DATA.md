@@ -9,7 +9,7 @@ counter domains, boolean flags, and nonempty concurrency keys. Installations
 are referenced with their tenant. Job receipts reference the exact attempt and
 generation. Sessions, memberships and identities reference an existing account.
 The schema counterexample suites exercise these rules against either dialect.
-The baseline version is 57. Both dialects are translated from `schema.sql`.
+The baseline version is 58. Schema 58 indexes the first machine capacity request per run. Local run retirement deletes its arrival record. Both dialects are translated from `schema.sql`.
 Schema 55 records the source and lineage fields displayed in run listings.
 Schema 56 indexes runner registrations and claimed evaluation leases. Schema 57
 indexes the earlier of capability expiration and revocation in two orders. A

@@ -54,6 +54,9 @@ type Request struct {
 
 	OwnerID string
 
+	// RunArrival is the machine-assigned order of the run across its participants.
+	RunArrival uint64
+
 	Cores float64
 
 	SoftCores bool

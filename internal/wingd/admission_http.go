@@ -240,6 +240,16 @@ func (d *Daemon) requestAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 		writeLoginFailure(w, &apierr.Error{Code: hosterr.Unavailable, Message: "local controller is draining"})
 		return
 	}
+	cancelled := terminal || d.runCancelledLocked(string(req.RunID))
+	runID := admission.SchedulingRunID(req.RunID)
+	var first uint64
+	if runID != "" && !cancelled && terminalErr == nil && d.byRun[string(req.RunID)] == nil {
+		first, err = d.firstRunArrival(runID)
+		if err != nil {
+			admissionHTTPFailure(w, err)
+			return
+		}
+	}
 	id := rand.Text()
 	ticket := &admissionTicket{Subject: subject, Input: input, Result: AdmissionHTTPState{ID: id}, Fingerprint: string(fingerprint), Started: d.now()}
 	identity := &conn{runID: string(req.RunID), displayRunID: req.DisplayRunID, pipeline: req.Pipeline, repo: req.Repo, pid: req.PID}
@@ -258,7 +268,6 @@ func (d *Daemon) requestAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 		ticket.Result.State = "evicted"
 		ticket.Result.Evicted = &wingwire.Evicted{RunID: string(req.RunID), Key: key, Reason: reason, Policy: policy}
 	}
-	cancelled := terminal || d.runCancelledLocked(string(req.RunID))
 	if !cancelled && terminalErr != nil {
 		deny("terminal-check", fmt.Sprintf("controller %s could not read the runs store: %v", d.cfg.Version, terminalErr), wingwire.PolicyFail)
 	} else if cancelled {
@@ -288,12 +297,22 @@ func (d *Daemon) requestAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 			ledgerCharge = wingwire.HostResources{}
 		}
 		request := requestFromWireWithMetadata(string(req.RunID), req.OwnerRunID, ledgerCharge, req.Semaphores, req.CostSource, req.Priority, req.Class, req.ExpectedP99MS)
+		request.RunArrival = first
+		if first == 0 {
+			request.RunArrival = d.admissionRevision + 1
+		}
 		request.BurstCores = policy.burstEligible(&req, ledgerCharge)
 		decision, events, err := d.ledger.Submit(request)
 		if err != nil {
 			d.removeAdmissionParticipantLocked(ticket)
 			deny(submitErrorKey(err), refusalReason(err), wingwire.PolicyFail)
 		} else {
+			if first == 0 && runID != "" {
+				if d.newRunArrivals == nil {
+					d.newRunArrivals = make(map[string]uint64)
+				}
+				d.newRunArrivals[runID] = request.RunArrival
+			}
 			switch decision.Kind {
 			case admission.DecisionQueued:
 				participant.role = roleWaiter

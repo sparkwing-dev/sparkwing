@@ -33,12 +33,16 @@ func (s *pausedAdmissionStore) LoadMachineAdmission(ctx context.Context) ([]byte
 	return s.inner.Load().LoadMachineAdmission(ctx)
 }
 
-func (s *pausedAdmissionStore) SaveMachineAdmission(ctx context.Context, data []byte) error {
+func (s *pausedAdmissionStore) MachineRunArrival(ctx context.Context, run string) (uint64, error) {
+	return s.inner.Load().MachineRunArrival(ctx, run)
+}
+
+func (s *pausedAdmissionStore) SaveMachineAdmissionWithArrivals(ctx context.Context, data []byte, arrivals map[string]uint64) error {
 	if s.armed.CompareAndSwap(true, false) {
 		s.entered <- struct{}{}
 		<-s.proceed
 	}
-	return s.inner.Load().SaveMachineAdmission(ctx, data)
+	return s.inner.Load().SaveMachineAdmissionWithArrivals(ctx, data, arrivals)
 }
 
 type contendedController struct {

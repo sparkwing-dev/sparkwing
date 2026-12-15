@@ -73,11 +73,13 @@ func (d *Daemon) applyCapacity(stat HostStat) {
 		d.mu.Unlock()
 		return
 	}
-	if err := d.ledger.ResizeTotals(applyCores, applyMem); err != nil {
+	events, err := d.ledger.ResizeTotals(applyCores, applyMem)
+	if err != nil {
 		d.mu.Unlock()
 		d.cfg.logf("capacity resize: %v", err)
 		return
 	}
+	d.routeLocked(events)
 	if err := d.commitAdmissionLocked(); err != nil {
 		d.mu.Unlock()
 		d.cfg.logf("persist capacity: %v", err)

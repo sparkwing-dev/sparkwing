@@ -15,7 +15,8 @@ import (
 // MachineAdmissionStore atomically stores the ledger and request replay receipts.
 type MachineAdmissionStore interface {
 	LoadMachineAdmission(context.Context) ([]byte, error)
-	SaveMachineAdmission(context.Context, []byte) error
+	MachineRunArrival(context.Context, string) (uint64, error)
+	SaveMachineAdmissionWithArrivals(context.Context, []byte, map[string]uint64) error
 }
 
 const (
@@ -51,11 +52,12 @@ type admissionTicket struct {
 }
 
 type durableAdmission struct {
-	Revision      uint64             `json:"revision"`
-	Snapshot      admission.Snapshot `json:"snapshot"`
-	Tickets       []*admissionTicket `json:"tickets"`
-	Events        []admissionEvent   `json:"events,omitempty"`
-	CancelledRuns []string           `json:"cancelled_runs,omitempty"`
+	RunArrivalsIndexed bool               `json:"run_arrivals_indexed,omitempty"`
+	Revision           uint64             `json:"revision"`
+	Snapshot           admission.Snapshot `json:"snapshot"`
+	Tickets            []*admissionTicket `json:"tickets"`
+	Events             []admissionEvent   `json:"events,omitempty"`
+	CancelledRuns      []string           `json:"cancelled_runs,omitempty"`
 }
 
 func admissionRequestKey(subject, key string) string { return subject + "\x00" + key }
@@ -66,7 +68,7 @@ func (d *Daemon) admissionPayloadLocked() ([]byte, error) {
 		tickets = append(tickets, ticket)
 	}
 	sort.Slice(tickets, func(i, j int) bool { return tickets[i].Result.ID < tickets[j].Result.ID })
-	return json.Marshal(durableAdmission{Revision: d.admissionRevision, Snapshot: d.ledger.Snapshot(), Tickets: tickets, Events: d.events.snapshot(d.now()), CancelledRuns: d.cancelledRunOrder})
+	return json.Marshal(durableAdmission{RunArrivalsIndexed: true, Revision: d.admissionRevision, Snapshot: d.ledger.Snapshot(), Tickets: tickets, Events: d.events.snapshot(d.now()), CancelledRuns: d.cancelledRunOrder})
 }
 
 func (d *Daemon) restoreAdmissionPayloadLocked(data []byte) error {
@@ -80,6 +82,10 @@ func (d *Daemon) restoreAdmissionPayloadLocked(data []byte) error {
 	}
 	d.ledger = ledger
 	d.admissionRevision = state.Revision
+	d.newRunArrivals = nil
+	if !state.RunArrivalsIndexed {
+		d.restoreLegacyRunArrivals(state.Snapshot)
+	}
 	d.appliedCores = float64(state.Snapshot.HeadroomMilliCores) / 1000
 	d.appliedMem = state.Snapshot.HeadroomMemoryBytes
 	d.admissionTickets = map[string]*admissionTicket{}
@@ -276,10 +282,13 @@ func (d *Daemon) commitAdmissionLocked() error {
 func (d *Daemon) saveAdmissionStateLocked() error {
 	data, err := d.admissionPayloadLocked()
 	if err == nil && d.admissionStore != nil {
-		err = d.admissionStore.SaveMachineAdmission(d.admissionContext, data)
+		err = d.admissionStore.SaveMachineAdmissionWithArrivals(d.admissionContext, data, d.newRunArrivals)
 	}
 	if err != nil {
 		return d.rollbackAdmissionLocked(fmt.Errorf("wingd: commit machine admission: %w", err))
+	}
+	if d.admissionStore != nil {
+		d.newRunArrivals = nil
 	}
 	d.admissionCommitted = data
 	return nil

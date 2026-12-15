@@ -212,8 +212,9 @@ some packages and surfaces carry stability promises. The short version
 is that `pkg/...`, the Go and TypeScript author SDK, CLI flags, wire
 formats, and YAML configs are covered; everything under `internal/...`
 is implementation detail and may change at any time. The author SDK
-takes additive changes only. Releases ship on a weekly train, and
-breaking changes ship only in its Monday minor release, never in a patch.
+takes additive changes only. We normally batch changes for Monday, but
+we can release any day once checks pass if people are waiting. Before 1.0,
+breaking changes require a minor release.
 
 See [VERSIONING.md](./VERSIONING.md) for the full policy, the
 removal procedure, the release cadence and the pre-1.0 caveat.

@@ -234,7 +234,7 @@ var commandFlagDescriptions = map[string]string{
 	"sparkwing pools allow --source":                           "Admit only runs that a GitHub App webhook delivery started; omitted, schedules whose commit the GitHub App resolved also qualify, while runs proved by GitHub Actions or fetched by the controller never do.",
 	"sparkwing pools disallow --rule":                          "ID of the pool rule to delete, as pools list shows it.",
 	"sparkwing queue list --group":                             "Show only this concurrency group's capacity, lease holders and waiting runs instead of the whole queue.",
-	"sparkwing queue priority --set":                           "New admission priority for the run on this machine: an integer, where higher is admitted sooner, or front or back to place it ahead of or behind every other waiting run; refused with --profile.",
+	"sparkwing queue priority --set":                           "Set an integer priority or use front or back for a value above or below the other waiting runs. Unavailable with --profile.",
 	"sparkwing repos list --checkouts":                         "List each registered local checkout with its status instead of the per-repository version summary.",
 	"sparkwing repos list --pipelines":                         "With --checkouts, include each checkout's pipeline names, on by default and turned off with --pipelines=false; refused without --checkouts.",
 	"sparkwing repos update --all-repos":                       "Update every registered repository instead of only the current one; requires --yes unless --dry-run is given.",
