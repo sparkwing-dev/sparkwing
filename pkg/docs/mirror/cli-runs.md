@@ -523,7 +523,7 @@ Show when the run was created and, for an unclaimed local run with a saturated r
 
 Read the same public run detail through a controller profile or the local controller. Numeric run selectors are per-team numbers.
 
-Views: summary, timeline, receipt, errors, tree. Summary includes recorded failing steps and errors for failed jobs. --steps includes all recorded steps. Receipts retain the controller's hashes and settled cost.
+Views: summary, timeline, receipt, errors, tree. Summary includes recorded failing steps and errors for failed jobs. Pretty summary and timeline list the attempts of each job that ran more than once or changed state after its only attempt, with each attempt's recorded outcome and reason. A later attempt on the same claim is an application retry under the job's retry policy. Run status does not record why a job was claimed again or why no further attempt ran. Incomplete or inconsistent attempt records are listed without explaining transitions. --steps includes all recorded steps. Receipts retain the controller's hashes and settled cost.
 
 --follow streams observations until the run ends. Exit 0 means success or a completed dry run, 1 means a failed or cancelled run, 2 means invalid usage, 3 means the observation is incomplete and may be retried, and 4 means the run does not exist or the credential cannot read it, so polling again will not help. --exit-zero suppresses terminal failure only.
 

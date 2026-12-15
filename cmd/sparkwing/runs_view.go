@@ -244,6 +244,9 @@ func writeRunDetail(out io.Writer, detail controllerwire.RunDetail, opts runStat
 	for _, step := range detail.Steps {
 		fmt.Fprintf(&text, "%s/%s\t%s\t%s\tattempt=%d\t%s\n", opsview.DisplayText(step.JobID), opsview.DisplayText(step.ID), opsview.DisplayText(step.Status), opsview.DisplayText(step.Outcome), step.Attempt, opsview.DisplayLines(step.Reason, failureLineBytes)[0])
 	}
+	if opts.format == "pretty" {
+		writeAttemptHistory(&text, detail)
+	}
 	for _, job := range detail.Jobs {
 		if job.Error != "" {
 			fmt.Fprintf(&text, "%s error:\n  %s\n", opsview.DisplayText(job.ID), opsview.DisplayBlock(job.Error, "  "))
