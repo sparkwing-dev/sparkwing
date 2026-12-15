@@ -78,6 +78,8 @@ type PlanAcceptance struct {
 	RunID string
 	Actor runstate.Actor
 	Seal  runspec.SealInput
+	// WithoutHook resolves settings as a planner that cannot see the sealed hook does. The hook stays sealed.
+	WithoutHook bool
 }
 
 // AcceptedPlan is immutable after its first commit; an identical resubmission is replayed.

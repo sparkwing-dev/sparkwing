@@ -112,7 +112,7 @@ func prepareLocalRunRequest(ctx context.Context, input localRunPreparation, flag
 			secretArgs = append(secretArgs, argument.Name)
 		}
 	}
-	return controllerwire.CreateRunRequest{IdempotencyKey: flags.idempotencyKey, LocalSecrets: maps.Clone(input.localSecrets), Request: runspec.Request{
+	return controllerwire.CreateRunRequest{IdempotencyKey: flags.idempotencyKey, LocalSecrets: maps.Clone(input.localSecrets), Hook: flags.hook, Request: runspec.Request{
 		Version: 1, RequestID: flags.requestID, Agent: flags.agent, Pipeline: input.identity.Name, Mode: runspec.IntakeExecute, Origin: runspec.OriginLocal, Dispatch: runspec.DispatchHost,
 		LocalSecretNames: slices.Sorted(maps.Keys(input.localSecrets)),
 		LocalForeground:  localRunNeedsCLIHost(flags, options.Publish.Value),

@@ -50,6 +50,9 @@ func SealRequest(request Request, facts IntakeFacts) (SealedRequest, error) {
 	if request.LocalForeground && (request.Mode != IntakeExecute || request.Origin != OriginLocal || request.Dispatch != DispatchHost) {
 		return SealedRequest{}, errors.New("foreground reservation requires local host execution")
 	}
+	if request.Hook != "" && (!request.Hook.Known() || request.Mode != IntakeExecute || request.Origin != OriginLocal || request.Dispatch != DispatchHost) {
+		return SealedRequest{}, errors.New("hook context requires a known managed hook and local host execution")
+	}
 	if request.Mode == IntakeExecute && (!IsCommitID(request.Git.SHA) || !IsCommitID(request.Source.Ref)) {
 		return SealedRequest{}, &apierr.Error{Code: apierr.InvalidArgs, Message: "executable intake requires resolved execution and code commits"}
 	}

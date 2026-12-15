@@ -121,7 +121,11 @@ func preparePlanSealTx(ctx context.Context, tx *storeTx, team Team, request Plan
 	if err := nodeproto.ValidateInitialJobArguments(input.Resolved.ArgumentDeclarations, plan.Jobs); err != nil {
 		return runspec.Spec{}, nil, err
 	}
-	resolved, err := settings.ResolvePlan(settings.PlanInputs{Request: run.Request, Declarations: input.Declarations, Plan: plan, Context: settings.Context{Local: RequestPlacement(run.Request.Request) == nodeproto.PlacementLocal}})
+	planned := run.Request
+	if request.WithoutHook {
+		planned.Request.Hook = ""
+	}
+	resolved, err := settings.ResolvePlan(settings.PlanInputs{Request: planned, Declarations: input.Declarations, Plan: plan, Context: settings.Context{Local: RequestPlacement(run.Request.Request) == nodeproto.PlacementLocal}})
 	if err != nil {
 		return runspec.Spec{}, nil, err
 	}

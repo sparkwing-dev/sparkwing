@@ -89,6 +89,21 @@ const (
 	OriginPublish  Origin = "publish"
 )
 
+// Hook names the managed Git hook that submitted a local run. It chooses the
+// admission class a run gets when nothing else sets one; it is not a setting.
+type Hook string
+
+const (
+	HookPreCommit  Hook = "pre-commit"
+	HookPrePush    Hook = "pre-push"
+	HookPostCommit Hook = "post-commit"
+)
+
+// Known reports whether h is a hook whose runs Sparkwing classifies.
+func (h Hook) Known() bool {
+	return h == HookPreCommit || h == HookPrePush || h == HookPostCommit
+}
+
 // safety: Actor preserves the original actor when a different person retries a run.
 type Actor struct {
 	Kind    string `json:"kind"`
@@ -368,6 +383,7 @@ type Request struct {
 	SourceCredentialVerified bool            `json:"-"`
 	SourceUnverifiedReason   string          `json:"-"`
 	LocalForeground          bool            `json:"local_foreground,omitempty"`
+	Hook                     Hook            `json:"hook,omitempty"`
 	Burst                    *BurstPlacement `json:"burst,omitempty"`
 	// Placement is server-derived from the verified default-branch configuration
 	// of a repository-proven run; intake discards any submitted value.

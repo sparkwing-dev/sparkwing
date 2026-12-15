@@ -56,6 +56,9 @@ func admissionClass(in Inputs) (string, Origin, error) {
 	if in.Context.Origin == runspec.OriginSchedule || in.Context.Origin == runspec.OriginRetry {
 		fallback = "batch"
 	}
+	if class := hookAdmissionClass(in); class != "" {
+		fallback = class
+	}
 
 	value, origin, err := pickRun(in, "admission_class", func(v runspec.Options) runspec.Setting[string] { return v.AdmissionClass }, fallback)
 	if err != nil {
@@ -75,6 +78,29 @@ func admissionClass(in Inputs) (string, Origin, error) {
 		err = invalid("admission_class", origin, "not permitted by operator admission classes")
 	}
 	return value, origin, err
+}
+
+// safety: a class the operator does not allow leaves the ordinary default in place,
+// so hook context never refuses a run the ordinary default would admit.
+func hookAdmissionClass(in Inputs) string {
+	if in.Context.Origin != runspec.OriginLocal {
+		return ""
+	}
+	var class string
+	switch in.Context.Hook {
+	case runspec.HookPreCommit, runspec.HookPrePush:
+		class = "interactive"
+	case runspec.HookPostCommit:
+		class = "batch"
+	default:
+		return ""
+	}
+	if in.Context.Submitter {
+		if op, err := operatorCeilings(in); err != nil || op.AllowedAdmissionClasses.Set && !slices.Contains(op.AllowedAdmissionClasses.Value, class) {
+			return ""
+		}
+	}
+	return class
 }
 
 // priority resolves priority from its permitted sources.

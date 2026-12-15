@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/settings"
 	"github.com/sparkwing-dev/sparkwing/pkg/color"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
@@ -54,6 +55,7 @@ type runFlags struct {
 	pipelineRef    string
 	requestID      string
 	agent          string
+	hook           runspec.Hook
 	idempotencyKey string
 	outputFormat   string
 	outputOrigin   settings.Origin
@@ -110,6 +112,7 @@ func runFlagsFromInvocation(inv clisurface.Invocation) (runFlags, []string) {
 		index: inv.Value("index"), runHandleFile: inv.Value("run-handle-file"),
 		detached: inv.Bool("detach"), idempotencyKey: inv.Value("idempotency-key"), requestID: inv.Value("request-id"),
 		agent:        agent,
+		hook:         startupGateHook,
 		outputFormat: output, outputOrigin: outputOrigin,
 	}, inv.Args
 }

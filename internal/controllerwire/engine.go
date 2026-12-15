@@ -27,7 +27,14 @@ type CreateRunRequest struct {
 	// OriginMachine is a short-lived proof that the submitter holds this machine's runner credential, bound to the
 	// request's idempotency key; it never carries the credential itself.
 	OriginMachine string `json:"origin_machine,omitempty"`
+	// Hook is the managed Git hook that started a local run; it travels as [HookHeader].
+	Hook runspec.Hook `json:"-"`
 }
+
+// HookHeader carries the managed hook on intake and the sealed hook on plan
+// submission without changing either body, so a controller or runner that does
+// not know hooks keeps the run's ordinary class.
+const HookHeader = "X-Sparkwing-Gate-Hook"
 
 // CreateRunResponse returns the accepted run and any first-intake here bearer.
 type CreateRunResponse struct {
@@ -47,6 +54,9 @@ type PlanSubmission struct {
 	Declarations runspec.CheckoutDeclarations `json:"declarations"`
 	Resolved     runspec.Resolved             `json:"resolved"`
 	Plan         json.RawMessage              `json:"plan"`
+	// Hook is the sealed hook the planner resolved settings with; it travels as [HookHeader].
+	// A plan without it came from a runner that predates hooks.
+	Hook runspec.Hook `json:"-"`
 }
 
 // CompactExchangeHeader negotiates a sealed job projection for a hosted Pod.

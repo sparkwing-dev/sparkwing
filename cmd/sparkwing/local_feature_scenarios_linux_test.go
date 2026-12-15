@@ -146,12 +146,39 @@ type localScenario struct {
 	cli, home, repo string
 }
 
+type localScenarioSpec struct {
+	config    string
+	pipelines []string
+	preCommit string
+	source    string
+	holds     []string
+}
+
 func newLocalScenario(t *testing.T) *localScenario {
+	t.Helper()
+	return startLocalScenario(t, localScenarioSpec{
+		config:    "admission:\n  budget: 1,ignore-external\n",
+		pipelines: []string{"blocker", "queued", "tree", "parent", "child"},
+		source:    localScenarioPipeline,
+		holds:     []string{"blocker.hold", "normal.hold", "escaped.hold", "child.hold", "parent.hold"},
+	})
+}
+
+func startLocalScenario(t *testing.T, spec localScenarioSpec) *localScenario {
 	t.Helper()
 	cli := buildSubmitCLI(t)
 	_ = sdkFixtureModuleRoot(t)
 	for _, name := range []string{"GOCACHE", "GOMODCACHE"} {
 		t.Setenv(name, offlineGoEnv(t, name))
+	}
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		if strings.HasPrefix(name, "SPARKWING_") && !strings.HasPrefix(name, "SPARKWING_TEST_") {
+			t.Setenv(name, "")
+			if err := os.Unsetenv(name); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	user := t.TempDir()
 	home := filepath.Join(user, "state")
@@ -166,10 +193,10 @@ func newLocalScenario(t *testing.T) *localScenario {
 	t.Setenv("SCENARIO_DIR", home)
 	config := filepath.Join(user, "config.yaml")
 	t.Setenv("SPARKWING_CONFIG", config)
-	if err := os.WriteFile(config, []byte("admission:\n  budget: 1,ignore-external\n"), 0o600); err != nil {
+	if err := os.WriteFile(config, []byte(spec.config), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"blocker.hold", "normal.hold", "escaped.hold", "child.hold", "parent.hold"} {
+	for _, name := range spec.holds {
 		if err := unix.Mkfifo(filepath.Join(home, name), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -179,11 +206,14 @@ func newLocalScenario(t *testing.T) *localScenario {
 	f := &localScenario{t: t, ctx: ctx, cli: cli, home: home, repo: initSnapshotRepo(t)}
 	var configBody strings.Builder
 	configBody.WriteString("pipelines:\n")
-	for _, name := range []string{"blocker", "queued", "tree", "parent", "child"} {
+	for _, name := range spec.pipelines {
 		fmt.Fprintf(&configBody, "  - name: %s\n    entrypoint: %s\n", name, name)
+		if name == spec.preCommit {
+			configBody.WriteString("    on:\n      pre_commit: {}\n")
+		}
 	}
 	writeSnapshotFile(t, f.repo, ".sparkwing/sparkwing.yaml", configBody.String(), 0o600)
-	writeSDKFixture(t, filepath.Join(f.repo, ".sparkwing"), localScenarioPipeline)
+	writeSDKFixture(t, filepath.Join(f.repo, ".sparkwing"), spec.source)
 	runSnapshotGit(t, f.repo, "add", ".")
 	runSnapshotGit(t, f.repo, "commit", "-qm", "local feature scenarios")
 	logPath := filepath.Join(user, "controller.log")
@@ -202,16 +232,10 @@ func newLocalScenario(t *testing.T) *localScenario {
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 20*time.Second)
 		defer stop()
-		for _, name := range []string{"blocker.hold", "normal.hold", "escaped.hold", "child.hold", "parent.hold"} {
-			pipe, err := os.OpenFile(filepath.Join(home, name), os.O_WRONLY|unix.O_NONBLOCK, 0)
-			if err == nil {
-				_, err = pipe.WriteString("release\n")
-				if err := errors.Join(err, pipe.Close()); err != nil {
-					t.Error(err)
-				}
-			} else if !errors.Is(err, unix.ENXIO) {
-				t.Error(err)
-			}
+		// safety: a failed test can leave jobs blocked on any FIFO phase, and the runner retires only once they end;
+		// cancelling joins their process groups instead of driving barriers into phases that start more work.
+		if err := f.cancelUnfinished(cleanup); err != nil {
+			t.Error(err)
 		}
 		if err := wingdclient.Stop(cleanup, wingdclient.Options{Home: home, RetireRunner: true}); err != nil && !errors.Is(err, wingdclient.ErrNoDaemon) {
 			t.Error(err)
@@ -250,6 +274,54 @@ func (f *localScenario) invoke(args ...string) []byte {
 		f.t.Fatalf("CLI %v: %v\n%s\n%s", args, err, output, &stderr)
 	}
 	return output
+}
+
+func (f *localScenario) cancelUnfinished(ctx context.Context) error {
+	cli := func(args ...string) ([]byte, error) {
+		command := procenv.ControlCommandContext(ctx, os.Environ(), f.cli, args...)
+		command.Dir = f.repo
+		var stderr bytes.Buffer
+		command.Stderr = &stderr
+		output, err := command.Output()
+		if err != nil {
+			return nil, fmt.Errorf("CLI %v: %w\n%s", args, err, &stderr)
+		}
+		return output, nil
+	}
+	unfinished := func() ([]string, error) {
+		output, err := cli("runs", "list", "--limit", "100", "-o=json")
+		if err != nil {
+			return nil, err
+		}
+		var runs []string
+		for _, line := range bytes.Split(output, []byte("\n")) {
+			var run struct {
+				ID     string `json:"id"`
+				Status string `json:"status"`
+			}
+			if json.Unmarshal(line, &run) != nil || run.ID == "" {
+				continue
+			}
+			if run.Status != "success" && run.Status != "failed" && run.Status != "cancelled" {
+				runs = append(runs, run.ID)
+			}
+		}
+		return runs, nil
+	}
+	runs, err := unfinished()
+	for _, run := range runs {
+		// safety: a run can finish between the listing and its cancel; the wait below judges every run.
+		_, _ = cli("runs", "cancel", "--run", run, "-o=json")
+	}
+	if err == nil && len(runs) > 0 {
+		if waitErr := pollLocalRunner(ctx, func() bool {
+			runs, err = unfinished()
+			return err != nil || len(runs) == 0
+		}); waitErr != nil {
+			err = fmt.Errorf("runs %v did not finish after cancellation: %w", runs, waitErr)
+		}
+	}
+	return err
 }
 
 func (f *localScenario) submit(pipeline string) string {
@@ -296,11 +368,17 @@ func (f *localScenario) awaitFile(name string) string {
 
 func (f *localScenario) release(name string) {
 	f.t.Helper()
-	pipe, err := os.OpenFile(filepath.Join(f.home, name), os.O_WRONLY|unix.O_NONBLOCK, 0)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	_, err = pipe.WriteString("release\n")
+	var pipe *os.File
+	// safety: a holder writes its marker before it opens the FIFO, so retry the open until that reader exists.
+	awaitLocalRunnerCondition(f.t, f.ctx, func() bool {
+		var err error
+		pipe, err = os.OpenFile(filepath.Join(f.home, name), os.O_WRONLY|unix.O_NONBLOCK, 0)
+		if err != nil && !errors.Is(err, unix.ENXIO) {
+			f.t.Fatal(err)
+		}
+		return err == nil
+	})
+	_, err := pipe.WriteString("release\n")
 	if err := errors.Join(err, pipe.Close()); err != nil {
 		f.t.Fatal(err)
 	}

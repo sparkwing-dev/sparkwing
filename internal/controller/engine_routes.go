@@ -186,6 +186,7 @@ func (s *Server) handleIntake(engine *EngineController) func(http.ResponseWriter
 		if err := decodeEngineRequest(r, &body); err != nil {
 			return err
 		}
+		observeIntakeHook(r, &body)
 		if err := validateGitSHA(body.Request.Git.SHA); err != nil {
 			return invalidEngineBody(err.Error())
 		}
@@ -261,10 +262,27 @@ func (s *Server) handleIntake(engine *EngineController) func(http.ResponseWriter
 	}
 }
 
+// safety: the hook comes only from its header and before the replay digest. An unknown value is ignored, not
+// refused, because a pinned engine may be newer than the controller that admits it.
+func observeIntakeHook(r *http.Request, body *controllerwire.CreateRunRequest) {
+	body.Request.Hook = ""
+	if values := r.Header.Values(controllerwire.HookHeader); len(values) == 1 {
+		if hook := runspec.Hook(values[0]); hook.Known() {
+			body.Request.Hook = hook
+		}
+	}
+}
+
 func (s *EngineController) handlePlan(w http.ResponseWriter, r *http.Request, a capability.Authorized) error {
 	var body controllerwire.PlanSubmission
 	if err := decodeEngineRequest(r, &body); err != nil {
 		return err
+	}
+	if values := r.Header.Values(controllerwire.HookHeader); len(values) != 0 {
+		if len(values) != 1 || values[0] == "" {
+			return &apierr.Error{Code: hosterr.SpecDrift, Message: "plan hook header must contain one nonempty value"}
+		}
+		body.Hook = runspec.Hook(values[0])
 	}
 	response, err := s.AcceptPlan(r.Context(), a, body)
 	if err != nil {

@@ -253,6 +253,11 @@ func printPin(pipelineName string) {
 
 func runSparkwing(args []string) (result error) {
 	gitenv.Unbind()
+	hook, err := takeGateHook()
+	if err != nil {
+		return err
+	}
+	startupGateHook = hook
 	inv, err := clisurface.Parse("sparkwing", args)
 	defer func() {
 		if result != nil {
