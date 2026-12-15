@@ -1452,6 +1452,9 @@ func (l *Ledger) waiterPrecedesSpec(w *waiter, s spec) bool {
 	if left, right := l.classScore(w.spec), l.classScore(s); left != right {
 		return left > right
 	}
+	if l.agingEnabled() && w.spec.ownerAdmit != s.ownerAdmit {
+		return w.spec.ownerAdmit < s.ownerAdmit
+	}
 	return w.spec.admit <= s.admit
 }
 
@@ -1462,14 +1465,24 @@ func (l *Ledger) waiterLess(a, b *waiter) bool {
 	if left, right := l.classScore(a.spec), l.classScore(b.spec); left != right {
 		return left > right
 	}
+	if l.agingEnabled() && a.spec.ownerAdmit != b.spec.ownerAdmit {
+		return a.spec.ownerAdmit < b.spec.ownerAdmit
+	}
 	if a.spec.admit != b.spec.admit {
 		return a.spec.admit < b.spec.admit
 	}
 	return a.arrival < b.arrival
 }
 
+// agingEnabled reports whether waiters age by class score. Where they do, a score tie goes to the older run: the
+// score's aging bounds how long a newer run's node waits, so the oldest run's ready nodes go first without
+// starving a later one.
+func (l *Ledger) agingEnabled() bool {
+	return l.scheduling.AgingEvery != 0 && l.scheduling.ClassWeight != nil
+}
+
 func (l *Ledger) classScore(s spec) int {
-	if l.scheduling.AgingEvery == 0 || l.scheduling.ClassWeight == nil {
+	if !l.agingEnabled() {
 		return 0
 	}
 	age := uint64(0)

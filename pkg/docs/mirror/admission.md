@@ -106,8 +106,11 @@ plan.AdmissionClass(sparkwing.AdmissionInteractive)
 ```
 
 Higher-weight classes are considered more frequently, while aging raises older
-work until it overtakes newer arrivals. `Plan.Priority` and `--priority`
-remain explicit strict ordering overrides and are separate from workload class.
+work until it overtakes newer arrivals. Between waiters of equal priority and
+class score, the job of the earlier run goes first, so a burst of runs finishes
+in arrival order; aging still lets a waiting job pass fewer than `aging_every`
+later jobs of an earlier run. `Plan.Priority` and `--priority` remain explicit
+strict ordering overrides and are separate from workload class.
 
 Admission class is resolved into the sealed execution options. Local run and
 job admission consume that winner. Explicit request settings outrank pipeline
