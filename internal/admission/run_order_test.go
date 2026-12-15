@@ -105,3 +105,38 @@ func TestAnOlderRunsArrivalsPassANewerRunsNodeABoundedNumberOfTimes(t *testing.T
 		t.Fatalf("an older run's nodes passed a newer run's queued node %d times, want fewer than AgingEvery (%d)", got, bound)
 	}
 }
+
+// grantsBeforeLowerPriorityServed queues one priority-9 job, then one priority-10 arrival per grant, on a one-core
+// auto-policy ledger, and returns how many priority-10 jobs were served before it.
+func grantsBeforeLowerPriorityServed(t *testing.T, arrivals int) int {
+	t.Helper()
+	l, err := New(Config{TotalCores: 1, TokenGen: sequentialTokens(), Scheduling: AutoPolicy()})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	holder := mustGrant(t, l, Request{ID: "holder", Cores: 1})
+	running, member := holder.ID, "holder"
+	mustQueue(t, l, Request{ID: "low", Cores: 1, Priority: 9})
+	for i := range arrivals {
+		mustQueue(t, l, Request{ID: fmt.Sprintf("high-%03d", i), Cores: 1, Priority: 10})
+		for _, event := range mustRelease(t, l, running, member) {
+			if event.Kind != EventPromoted {
+				continue
+			}
+			if event.RequestID == "low" {
+				return i
+			}
+			running, member = event.Lease, event.RequestID
+		}
+	}
+	t.Fatalf("the priority-9 job waited through %d priority-10 arrivals", arrivals)
+	return arrivals
+}
+
+func TestALowerPriorityJobIsPassedABoundedNumberOfTimes(t *testing.T) {
+	t.Parallel()
+	bound := int(AutoPolicy().PriorityAgingAfter)
+	if got := grantsBeforeLowerPriorityServed(t, 4*bound+8); got > bound {
+		t.Fatalf("higher-priority jobs passed a lower-priority one %d times, want at most PriorityAgingAfter (%d)", got, bound)
+	}
+}

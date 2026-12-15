@@ -33,7 +33,10 @@ type SchedulingPolicy struct {
 	// AgingEvery raises a waiter's class score by one after this many newer
 	// arrivals. Zero disables class-weighted ordering.
 	AgingEvery uint64
-	Burst      BurstPolicy
+	// PriorityAgingAfter lets a waiter that has seen this many newer arrivals go ahead of every higher priority.
+	// Zero keeps priority strict.
+	PriorityAgingAfter uint64
+	Burst              BurstPolicy
 }
 
 // BurstPolicy bounds the single CPU-only lane for well-profiled
@@ -57,7 +60,7 @@ func AutoPolicy() SchedulingPolicy {
 		ClassInteractive: 8,
 		classNormal:      4,
 		classBatch:       0,
-	}, AgingEvery: 4, Burst: BurstPolicy{MaxCores: 1, MaxP99: 30 * time.Second, MinSamples: 3}}
+	}, AgingEvery: 4, PriorityAgingAfter: 64, Burst: BurstPolicy{MaxCores: 1, MaxP99: 30 * time.Second, MinSamples: 3}}
 }
 
 func normalizeClass(class WorkloadClass) WorkloadClass {
