@@ -9,13 +9,20 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
+	"strings"
 	"sync"
+	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
 )
 
 // perf: the helpers a suite re-execs inherit its CLI build, so one package run builds it once.
 const testEngineVariable = "SPARKWING_TEST_ENGINE_BINARY"
+
+// safety: go test starts the suite in this package's directory, and a helper the suite re-execs may run anywhere, so
+// the suite hands its directory down and a helper building the engine builds this package wherever it runs.
+const testPackageDirVariable = "SPARKWING_TEST_PACKAGE_DIR"
 
 var testEngine func() (string, error)
 
@@ -24,13 +31,13 @@ var testEngine func() (string, error)
 // build waits for the first replacement pin, so a helper started with a bare environment never needs a go command,
 // and it uses the go command, environment, package directory and temporary root seen before any test replaced them.
 func useTestEngine() func() {
+	packageDir, dirErr := testPackageDir()
 	if binary := os.Getenv(testEngineVariable); binary != "" {
 		testEngine = func() (string, error) { return binary, nil }
 		engine.UseInstalledExecutableForTest(testEngine)
 		return func() {}
 	}
 	environment, root := os.Environ(), os.TempDir()
-	packageDir, dirErr := os.Getwd()
 	goCommand, lookErr := exec.LookPath("go")
 	var (
 		once     sync.Once
@@ -65,6 +72,18 @@ func useTestEngine() func() {
 	}
 }
 
+// testPackageDir returns the directory the suite started in, recording it for the helpers the suite re-execs.
+func testPackageDir() (string, error) {
+	if dir := os.Getenv(testPackageDirVariable); dir != "" {
+		return dir, nil
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return dir, os.Setenv(testPackageDirVariable, dir)
+}
+
 func buildTestEngine(goCommand string, environment []string, packageDir, binary string) error {
 	suite, ok := debug.ReadBuildInfo()
 	if !ok {
@@ -95,4 +114,31 @@ func buildTestEngine(goCommand string, environment []string, packageDir, binary 
 		return fmt.Errorf("CLI test engine built with %s, but the suite runs %s", built.GoVersion, suite.GoVersion)
 	}
 	return nil
+}
+
+func TestAHelperRunFromAnotherDirectoryBuildsTheSuitesPackage(t *testing.T) {
+	const probe = "SPARKWING_TEST_BUILD_ENGINE"
+	if os.Getenv(probe) == "1" {
+		binary, err := testEngine()
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := buildinfo.ReadFile(binary)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Path != "github.com/sparkwing-dev/sparkwing/cmd/sparkwing" {
+			t.Fatalf("helper built %q", info.Path)
+		}
+		return
+	}
+
+	helper := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+t.Name()+"$")
+	helper.Dir = t.TempDir()
+	helper.Env = append(slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		return strings.HasPrefix(entry, testEngineVariable+"=")
+	}), probe+"=1")
+	if output, err := helper.CombinedOutput(); err != nil {
+		t.Fatalf("build the CLI test engine outside the checkout: %v\n%s", err, output)
+	}
 }
