@@ -6500,6 +6500,8 @@ components:
           type: string
         git:
           $ref: '#/components/schemas/internal.runspec.Git'
+        hook:
+          type: string
         lineage:
           $ref: '#/components/schemas/internal.runspec.Lineage'
         local_foreground:

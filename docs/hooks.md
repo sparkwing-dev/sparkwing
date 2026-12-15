@@ -186,6 +186,32 @@ start and finish records with the run ID and status. The hook sets
 `SPARKWING_LOG_FORMAT=plain`. Export `pretty` or `json` before the Git command
 to select another format.
 
+### Hook admission class
+
+Each managed hook names itself to the `sparkwing run` it starts through
+`SPARKWING_GATE_HOOK`, set to `pre-commit`, `pre-push` or `post-commit`.
+Sparkwing uses it only to choose the run's
+[admission class](admission.md#workload-classes) when nothing else sets one.
+Pre-commit and pre-push runs are interactive, so a commit or push waiting on
+its gate is considered more often than background work. Post-commit runs are
+batch.
+A pipeline's `plan.AdmissionClass` still wins, and the operator's allowed
+classes still apply. The same pipeline run by hand or on a schedule keeps its
+usual class.
+
+The CLI reads the variable and removes it from its own environment at
+startup, so pipelines, the runs they start and the local controller never see
+it. It is hook context, not a setting.
+
+Hooks installed by an earlier release do not set it, so their runs stay
+`normal` until `sparkwing pipeline hooks install` rewrites them; until then
+`status` reports them as modified. An older `sparkwing`, whether on `PATH` or
+selected as the repository's pinned engine, does not classify the run and
+passes the variable to its pipelines like any other. The CLI passes the hook
+to the local controller in a request header, so a controller from an earlier
+release admits the run with its ordinary class until `sparkwing daemon restart`
+or `sparkwing update` restarts it.
+
 ### Repository hook paths
 
 Each repository installs hooks in its own Git hook directory. Linked worktrees

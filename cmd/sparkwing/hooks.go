@@ -20,11 +20,30 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 
 	"github.com/sparkwing-dev/sparkwing/internal/githooks"
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/pkg/gitenv"
 	"github.com/sparkwing-dev/sparkwing/pkg/projectconfig"
 )
 
 const sparkwingHookMarker = githooks.Marker
+
+const gateHookVar = "SPARKWING_GATE_HOOK"
+
+var startupGateHook runspec.Hook
+
+// safety: the marker leaves the environment before anything runs,
+// so no controller, runner, snapshot or child inherits it.
+// An unknown value is ignored, as an older CLI ignores the whole variable.
+func takeGateHook() (runspec.Hook, error) {
+	value := runspec.Hook(os.Getenv(gateHookVar))
+	if err := os.Unsetenv(gateHookVar); err != nil {
+		return "", fmt.Errorf("remove %s from the environment: %w", gateHookVar, err)
+	}
+	if !value.Known() {
+		return "", nil
+	}
+	return value, nil
+}
 
 func runHooksInstall(inv clisurface.Invocation) error {
 	repoRoot, sparkwingDir, err := resolveHooksRepo()
@@ -411,6 +430,8 @@ func renderHookScript(hookName string, pipes []string) string {
 	if len(pipes) > 0 {
 		b.WriteString("(\n")
 		b.WriteString(gitenv.ShellUnbind())
+		b.WriteString(gateHookVar + "=" + hookName + "\n")
+		b.WriteString("export " + gateHookVar + "\n")
 		if hookName == "pre-push" {
 			b.WriteString(gitenv.PushRefsVar + "=\"$(cat)\"\n")
 			b.WriteString("export " + gitenv.PushRefsVar + "\n")

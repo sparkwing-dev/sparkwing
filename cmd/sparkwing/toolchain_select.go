@@ -79,7 +79,16 @@ func switchToolchain(dir string, beforeExec func() error) error {
 		}, diagnostics: os.Stderr,
 		resolve: resolveEnginePin,
 	}
-	return command.run(ctx, dir, sdk, os.Getenv(toolchainModeEnv), toolchainArgs(), os.Environ())
+	return command.run(ctx, dir, sdk, os.Getenv(toolchainModeEnv), toolchainArgs(), toolchainEnvironment())
+}
+
+// safety: startup removed the hook marker, so the selected engine gets it back to classify the run the same way.
+func toolchainEnvironment() []string {
+	environment := os.Environ()
+	if startupGateHook != "" {
+		environment = append(environment, gateHookVar+"="+string(startupGateHook))
+	}
+	return environment
 }
 
 func replayToolchain(binary string, args, environment []string) (result error) {

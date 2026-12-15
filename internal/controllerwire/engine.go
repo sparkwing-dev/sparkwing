@@ -27,7 +27,13 @@ type CreateRunRequest struct {
 	// OriginMachine is a short-lived proof that the submitter holds this machine's runner credential, bound to the
 	// request's idempotency key; it never carries the credential itself.
 	OriginMachine string `json:"origin_machine,omitempty"`
+	// Hook is the managed Git hook that started a local run; it travels as [IntakeHookHeader].
+	Hook runspec.Hook `json:"-"`
 }
+
+// IntakeHookHeader carries the managed hook without changing the intake body,
+// so a controller that does not know it admits the run with its ordinary class.
+const IntakeHookHeader = "X-Sparkwing-Gate-Hook"
 
 // CreateRunResponse returns the accepted run and any first-intake here bearer.
 type CreateRunResponse struct {

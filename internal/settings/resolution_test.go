@@ -58,6 +58,53 @@ func TestAdmissionClassInferenceAtPlanSeal(t *testing.T) {
 	}
 }
 
+func TestManagedHookRunsResolveTheirAdmissionClassAtPlanSeal(t *testing.T) {
+	options, err := ResolveRequest(Inputs{Context: Context{Submitter: true, Local: true, NumCPU: 4}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		hook    runspec.Hook
+		code    *string
+		request *string
+		allowed []string
+		want    string
+		layer   runspec.Layer
+	}{
+		{"pre-commit", runspec.HookPreCommit, nil, nil, nil, "interactive", runspec.LayerDefault},
+		{"pre-push", runspec.HookPrePush, nil, nil, nil, "interactive", runspec.LayerDefault},
+		{"post-commit", runspec.HookPostCommit, nil, nil, nil, "batch", runspec.LayerDefault},
+		{"manual", "", nil, nil, nil, "normal", runspec.LayerDefault},
+		{"pipeline code", runspec.HookPreCommit, ptr("batch"), nil, nil, "batch", runspec.LayerCode},
+		{"request", runspec.HookPostCommit, ptr("normal"), ptr("critical"), nil, "critical", runspec.LayerSealed},
+		{"operator excludes the hook class", runspec.HookPreCommit, nil, nil, []string{"normal", "batch"}, "normal", runspec.LayerDefault},
+		{"operator allows the hook class", runspec.HookPrePush, nil, nil, []string{"interactive"}, "interactive", runspec.LayerDefault},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := options
+			if tc.request != nil {
+				opts.AdmissionClass = runspec.Setting[string]{Optional: runspec.Optional[string]{Set: true, Value: *tc.request}, Origin: runspec.SettingOrigin{Layer: runspec.LayerSealed, Key: "admission_class"}}
+			}
+			var ceilings runspec.Ceilings
+			if tc.allowed != nil {
+				ceilings.AllowedAdmissionClasses = runspec.Setting[[]string]{Optional: runspec.Optional[[]string]{Set: true, Value: tc.allowed}, Origin: runspec.SettingOrigin{Layer: runspec.LayerFlag, Key: "operator.allowed_admission_classes"}}
+			}
+			request, err := runspec.SealRequest(runspec.Request{Version: 1, Team: "team", Pipeline: "gate", Mode: runspec.IntakeExecute, Dispatch: runspec.DispatchHost, Origin: runspec.OriginLocal, Hook: tc.hook, Options: opts, Git: runspec.Git{Repository: runspec.Repository{Key: "gh:42"}, SHA: "0123456789abcdef0123456789abcdef01234567"}, Source: runspec.Source{Ref: "0123456789abcdef0123456789abcdef01234567"}}, runspec.IntakeFacts{RunID: "run", Ceilings: ceilings})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := ResolvePlan(PlanInputs{Request: request, Declarations: runspec.CheckoutDeclarations{Version: runspec.CheckoutDeclarationsVersion}, Plan: nodewire.PlanDoc{AdmissionClass: tc.code}, Context: Context{Local: true}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Options.AdmissionClass.Value != tc.want || got.Options.AdmissionClass.Origin.Layer != tc.layer {
+				t.Fatalf("admission class = %+v", got.Options.AdmissionClass)
+			}
+		})
+	}
+}
+
 func TestRequestOverridesSurvivePlan(t *testing.T) {
 	request, err := ResolveRequest(Inputs{Context: Context{Submitter: true, Local: true, NumCPU: 8}, Flags: Values{Options: runspec.Options{Priority: present(0), Requires: present([]string{}), DryRun: present(false), StartAt: present("build/compile"), StopAt: present("test/verify"), Only: present("build*")}}})
 	if err != nil {

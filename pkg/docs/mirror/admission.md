@@ -96,10 +96,13 @@ controller running they name the home they resolved.
 ## Workload classes
 
 Classes express latency sensitivity without becoming absolute priority:
-`critical`, `interactive`, `normal`, and `batch`. Managed pre-commit and
-pre-push hooks are interactive; post-commit and scheduled work are batch; other
-work is normal. Sparkwing never infers critical work. A pipeline can override
-the inference when it has a stable operational reason:
+`critical`, `interactive`, `normal`, and `batch`. A run that a managed
+pre-commit or pre-push hook starts is interactive. A run that a managed
+post-commit hook starts is batch, and so is scheduled work. Other work is
+normal, including a gate pipeline run by hand, and a retry keeps the class of
+the run it retries. Sparkwing never infers critical work. When the operator's
+allowed classes exclude a hook's class, its runs keep the ordinary default.
+A pipeline can override the inference when it has a stable operational reason:
 
 ```go
 plan.AdmissionClass(sparkwing.AdmissionInteractive)

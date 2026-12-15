@@ -116,6 +116,7 @@ type OperatorInputs struct {
 // Schedule and host argument overrides become request args before intake seals.
 type Context struct {
 	Origin              runspec.Origin
+	Hook                runspec.Hook
 	Submitter           bool
 	Local               bool
 	Detached            bool

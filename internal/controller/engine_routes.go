@@ -186,6 +186,7 @@ func (s *Server) handleIntake(engine *EngineController) func(http.ResponseWriter
 		if err := decodeEngineRequest(r, &body); err != nil {
 			return err
 		}
+		observeIntakeHook(r, &body)
 		if err := validateGitSHA(body.Request.Git.SHA); err != nil {
 			return invalidEngineBody(err.Error())
 		}
@@ -258,6 +259,15 @@ func (s *Server) handleIntake(engine *EngineController) func(http.ResponseWriter
 		}
 		writeJSON(w, status, response)
 		return nil
+	}
+}
+
+// safety: the hook comes only from its header and before the replay digest. An unknown value is ignored, not
+// refused, because a pinned engine may be newer than the controller that admits it.
+func observeIntakeHook(r *http.Request, body *controllerwire.CreateRunRequest) {
+	body.Request.Hook = ""
+	if values := r.Header.Values(controllerwire.IntakeHookHeader); len(values) == 1 && runspec.Hook(values[0]).Known() {
+		body.Request.Hook = runspec.Hook(values[0])
 	}
 }
 

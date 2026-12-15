@@ -187,6 +187,12 @@ when a proxy removes the response header. Older controllers return the full
 also gets the full award. Authentication and the lease binding apply to both
 formats.
 
+A run that a managed Git hook starts sends `X-Sparkwing-Gate-Hook` with
+`pre-commit`, `pre-push` or `post-commit` on local intake. The controller seals
+one known value as the request's `hook`, which sets the admission class default
+and is part of the idempotency identity. It ignores an unknown or repeated value
+and any `hook` in the body, so the intake body stays what a manual run sends.
+
 Retry requires `mode=failed|all` and a nonempty `idempotency_key` in the request
 body. The server rejects a missing or unknown selection before creating a run.
 A failed-only retry carries an approval gate forward only when its transitive
