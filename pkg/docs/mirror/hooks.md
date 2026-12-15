@@ -192,9 +192,10 @@ Each managed hook names itself to the `sparkwing run` it starts through
 `SPARKWING_GATE_HOOK`, set to `pre-commit`, `pre-push` or `post-commit`.
 Sparkwing uses it only to choose the run's
 [admission class](admission.md#workload-classes) when nothing else sets one.
-Pre-commit and pre-push runs are interactive, so a commit or push waiting on
-its gate is considered more often than background work. Post-commit runs are
-batch.
+Pre-commit and pre-push runs default to interactive. Post-commit runs default
+to batch. In auto mode, the scheduler considers interactive work more often
+than background work. Classic mode keeps its usual queue order.
+
 A pipeline's `plan.AdmissionClass` still wins, and the operator's allowed
 classes still apply. The same pipeline run by hand or on a schedule keeps its
 usual class.
@@ -203,14 +204,14 @@ The CLI reads the variable and removes it from its own environment at
 startup, so pipelines, the runs they start and the local controller never see
 it. It is hook context, not a setting.
 
-Hooks installed by an earlier release do not set it, so their runs stay
-`normal` until `sparkwing pipeline hooks install` rewrites them; until then
-`status` reports them as modified. An older `sparkwing`, whether on `PATH` or
+Hooks installed by an earlier release omit the marker. Their runs keep their
+ordinary class and `sparkwing pipeline hooks status` reports the hooks as
+modified until you run `sparkwing pipeline hooks install` in that checkout.
+An older `sparkwing`, whether on `PATH` or
 selected as the repository's pinned engine, does not classify the run, so it
 keeps its ordinary class. The CLI passes the hook to the local controller in a
 request header, so a controller from an earlier release admits the run with its
-ordinary class until `sparkwing daemon restart` or `sparkwing update` restarts
-it.
+ordinary class. Upgrade the controller to apply the hook defaults.
 
 ### Repository hook paths
 
