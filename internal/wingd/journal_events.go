@@ -44,7 +44,7 @@ func journalBudget(b userconfig.Budget) map[string]any {
 
 func journalPolicy(p AdmissionPolicy) map[string]any {
 	s := p.Scheduling
-	scheduling := map[string]any{"aging_every": s.AgingEvery, "burst": map[string]any{"max_cores": s.Burst.MaxCores, "max_p99": s.Burst.MaxP99, "min_samples": s.Burst.MinSamples}}
+	scheduling := map[string]any{"aging_every": s.AgingEvery, "priority_aging_after": s.PriorityAgingAfter, "burst": map[string]any{"max_cores": s.Burst.MaxCores, "max_p99": s.Burst.MaxP99, "min_samples": s.Burst.MinSamples}}
 	if len(s.BackfillDelay) > 0 {
 		scheduling["backfill_delay"] = s.BackfillDelay
 	}

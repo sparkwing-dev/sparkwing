@@ -54,10 +54,11 @@ type AdmissionConfig struct {
 
 // AdmissionCustom records explicit zero separately from the policy defaults.
 type AdmissionCustom struct {
-	BackfillDelay    map[string]string `yaml:"backfill_delay,omitempty" json:"backfill_delay,omitempty"`
-	ClassWeight      map[string]int    `yaml:"class_weight,omitempty" json:"class_weight,omitempty"`
-	AgingEvery       *uint64           `yaml:"aging_every,omitempty" json:"aging_every,omitempty"`
-	InteractiveBurst *AdmissionBurst   `yaml:"interactive_burst,omitempty" json:"interactive_burst,omitempty"`
+	BackfillDelay      map[string]string `yaml:"backfill_delay,omitempty" json:"backfill_delay,omitempty"`
+	ClassWeight        map[string]int    `yaml:"class_weight,omitempty" json:"class_weight,omitempty"`
+	AgingEvery         *uint64           `yaml:"aging_every,omitempty" json:"aging_every,omitempty"`
+	PriorityAgingAfter *uint64           `yaml:"priority_aging_after,omitempty" json:"priority_aging_after,omitempty"`
+	InteractiveBurst   *AdmissionBurst   `yaml:"interactive_burst,omitempty" json:"interactive_burst,omitempty"`
 }
 
 // AdmissionBurst retains the existing admission policy's measured burst bound.

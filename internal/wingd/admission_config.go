@@ -47,6 +47,7 @@ func admissionPolicyFrom(raw userconfig.AdmissionConfig) (AdmissionPolicy, error
 			policy.Scheduling.ClassWeight[admission.WorkloadClass(name)] = weight
 		}
 		policy.Scheduling.AgingEvery = configured(custom.AgingEvery, policy.Scheduling.AgingEvery)
+		policy.Scheduling.PriorityAgingAfter = configured(custom.PriorityAgingAfter, policy.Scheduling.PriorityAgingAfter)
 		if burst := custom.InteractiveBurst; burst != nil {
 			policy.Scheduling.Burst.MaxCores = configured(burst.Cores, policy.Scheduling.Burst.MaxCores)
 			policy.Scheduling.Burst.MinSamples = configured(burst.MinSamples, policy.Scheduling.Burst.MinSamples)

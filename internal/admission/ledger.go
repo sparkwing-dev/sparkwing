@@ -1446,8 +1446,8 @@ func (l *Ledger) sortWaiters() {
 }
 
 func (l *Ledger) waiterPrecedesSpec(w *waiter, s spec) bool {
-	if w.spec.priority != s.priority {
-		return w.spec.priority > s.priority
+	if left, right := l.rank(w.spec), l.rank(s); left != right {
+		return left > right
 	}
 	if left, right := l.classScore(w.spec), l.classScore(s); left != right {
 		return left > right
@@ -1459,8 +1459,8 @@ func (l *Ledger) waiterPrecedesSpec(w *waiter, s spec) bool {
 }
 
 func (l *Ledger) waiterLess(a, b *waiter) bool {
-	if a.spec.priority != b.spec.priority {
-		return a.spec.priority > b.spec.priority
+	if left, right := l.rank(a.spec), l.rank(b.spec); left != right {
+		return left > right
 	}
 	if left, right := l.classScore(a.spec), l.classScore(b.spec); left != right {
 		return left > right
@@ -1472,6 +1472,15 @@ func (l *Ledger) waiterLess(a, b *waiter) bool {
 		return a.spec.admit < b.spec.admit
 	}
 	return a.arrival < b.arrival
+}
+
+// rank is s's priority, or the highest rank once s has seen PriorityAgingAfter newer arrivals, so a lower priority
+// waits behind a bounded number of higher-priority grants.
+func (l *Ledger) rank(s spec) int {
+	if after := l.scheduling.PriorityAgingAfter; after != 0 && l.admitSeq >= s.admit+after {
+		return math.MaxInt
+	}
+	return s.priority
 }
 
 // agingEnabled reports whether waiters age by class score. Where they do, a score tie goes to the older run: the

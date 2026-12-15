@@ -46,7 +46,7 @@ func TestResolveAdmissionPolicyAutoEnablesAdaptiveScheduling(t *testing.T) {
 }
 
 func TestResolveAdmissionPolicyCustomBounds(t *testing.T) {
-	content := "mode: custom\ncustom:\n  backfill_delay:\n    interactive: 750ms\n  class_weight:\n    interactive: 20\n  aging_every: 3\n  interactive_burst:\n    cores: 0.5\n    max_p99: 1500ms\n    min_samples: 5\n"
+	content := "mode: custom\ncustom:\n  backfill_delay:\n    interactive: 750ms\n  class_weight:\n    interactive: 20\n  aging_every: 3\n  priority_aging_after: 9\n  interactive_burst:\n    cores: 0.5\n    max_p99: 1500ms\n    min_samples: 5\n"
 	writeAdmissionConfig(t, content)
 	policy, _, err := ResolveAdmissionPolicy()
 	if err != nil {
@@ -58,7 +58,7 @@ func TestResolveAdmissionPolicyCustomBounds(t *testing.T) {
 	if got := policy.Scheduling.BackfillDelay[admission.ClassInteractive]; got != 750*time.Millisecond {
 		t.Fatalf("interactive delay = %s", got)
 	}
-	if policy.Scheduling.ClassWeight[admission.ClassInteractive] != 20 || policy.Scheduling.AgingEvery != 3 {
+	if policy.Scheduling.ClassWeight[admission.ClassInteractive] != 20 || policy.Scheduling.AgingEvery != 3 || policy.Scheduling.PriorityAgingAfter != 9 {
 		t.Fatalf("custom scheduling = %+v", policy.Scheduling)
 	}
 	if policy.Scheduling.Burst.MaxCores != 0.5 || policy.Scheduling.Burst.MaxP99 != 1500*time.Millisecond || policy.Scheduling.Burst.MinSamples != 5 {
