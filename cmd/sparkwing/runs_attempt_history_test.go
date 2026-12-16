@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
+	"github.com/sparkwing-dev/sparkwing/internal/opsview"
 )
 
 func attemptHistorySection(t *testing.T, detail controllerwire.RunDetail, view, job string) string {
@@ -238,5 +239,114 @@ func TestRunStatusPlainAndJSONOmitAttemptHistory(t *testing.T) {
 				t.Fatalf("JSON attempts changed: %+v", decoded.Attempts)
 			}
 		}
+	}
+}
+
+func jobRowDetail(t *testing.T, detail controllerwire.RunDetail, format, job string) string {
+	t.Helper()
+	var out strings.Builder
+	if err := writeRunDetail(&out, detail, runStatusOptions{format: format}); err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(out.String()) {
+		if fields := strings.Split(strings.TrimSuffix(line, "\n"), "\t"); len(fields) == 9 && fields[0] == job {
+			return fields[5]
+		}
+	}
+	t.Fatalf("%s output has no row for %s:\n%s", format, job, out.String())
+	return ""
+}
+
+func TestRunStatusDetailShowsTheFinalAttemptReasonOnlyWhenItEndedTheJob(t *testing.T) {
+	queued := doneJob("job", "failed", "queue_timeout", 2, 2)
+	queued.StatusDetail = "queue_timeout: timed out waiting to start"
+	running := controllerwire.JobDetail{ID: "job", Status: "running", Attempt: 1, Generation: 1}
+	long := "line one\nline two " + strings.Repeat("x", 400)
+	cases := map[string]struct {
+		job      controllerwire.JobDetail
+		attempts []controllerwire.AttemptDetail
+		steps    []controllerwire.StepDetail
+		want     string
+	}{
+		"lease lapsed at the disruption cap": {
+			job:      doneJob("job", "failed", "", 3, 3),
+			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 1, "failed", "agent_lost"), finishedAttempt("job", 2, 2, "failed", "agent_lost"), finishedAttempt("job", 3, 3, "failed", "agent_lost")},
+			want:     "agent_lost",
+		},
+		"only attempt carries the reason": {
+			job:      doneJob("job", "failed", "", 1, 1),
+			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 1, "failed", "reported_by_job")},
+			want:     "reported_by_job",
+		},
+		"job's own explanation": {
+			job:      queued,
+			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 1, "failed", "agent_lost"), finishedAttempt("job", 2, 2, "failed", "agent_lost")},
+			want:     "queue_timeout: timed out waiting to start",
+		},
+		"job reason without a detail": {
+			job:      doneJob("job", "failed", "pod_rejected", 1, 1),
+			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 1, "failed", "agent_lost")},
+		},
+		"job code returned an error": {
+			job:      doneJob("job", "failed", "", 1, 1),
+			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 1, "failed", "sdk_error")},
+			steps:    []controllerwire.StepDetail{{JobID: "job", ID: "deploy", Attempt: 1, Status: "failed", Outcome: "failed"}},
+			want:     "step deploy failed",
+		},
+		"final attempt from an earlier claim": {
+			job:      doneJob("job", "failed", "", 2, 3),
+			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 1, "failed", "agent_lost"), finishedAttempt("job", 2, 2, "failed", "agent_lost")},
+		},
+		"missing earlier attempt": {
+			job:      doneJob("job", "failed", "", 3, 3),
+			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 1, "failed", "agent_lost"), finishedAttempt("job", 3, 3, "failed", "agent_lost")},
+		},
+		"duplicate final attempt": {
+			job:      doneJob("job", "failed", "", 1, 1),
+			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 1, "failed", "agent_lost"), finishedAttempt("job", 1, 1, "failed", "timeout")},
+		},
+		"final attempt ended differently": {
+			job:      doneJob("job", "failed", "", 1, 1),
+			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 1, "success", "agent_lost")},
+		},
+		"cancelled job": {
+			job:      doneJob("job", "cancelled", "", 1, 1),
+			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 1, "failed", "agent_lost")},
+		},
+		"running job": {
+			job:      running,
+			attempts: []controllerwire.AttemptDetail{{JobID: "job", Attempt: 1, Generation: 1, Outcome: "failed", Reason: "agent_lost"}},
+		},
+		"multi-line reported reason": {
+			job:      doneJob("job", "failed", "", 1, 1),
+			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 1, "failed", long)},
+			want:     opsview.DisplayText(long, failureLineBytes),
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			detail := runWith([]controllerwire.JobDetail{tc.job}, tc.attempts...)
+			detail.Steps = tc.steps
+			for _, format := range []string{"plain", "pretty"} {
+				if got := jobRowDetail(t, detail, format, "job"); got != tc.want {
+					t.Fatalf("%s detail = %q, want %q", format, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestRunStatusJSONKeepsTheAttemptReasonOutOfJobDetail(t *testing.T) {
+	detail := runWith([]controllerwire.JobDetail{doneJob("job", "failed", "", 1, 1)}, finishedAttempt("job", 1, 1, "failed", "agent_lost"))
+	var out strings.Builder
+	if err := renderObservedRun(t.Context(), &statusReader{details: []controllerwire.RunDetail{detail}}, &out, detail, runStatusOptions{format: "json"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var decoded controllerwire.RunDetail
+	if err := json.Unmarshal([]byte(out.String()), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Jobs[0].StatusDetail != "" || decoded.Jobs[0].Reason != "" || decoded.Attempts[0].Reason != "agent_lost" {
+		t.Fatalf("JSON detail changed: jobs %+v attempts %+v", decoded.Jobs, decoded.Attempts)
 	}
 }

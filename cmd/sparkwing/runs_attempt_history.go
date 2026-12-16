@@ -12,17 +12,12 @@ import (
 
 // safety: only an application retry adds an attempt under one claim generation, so complete history proves retries.
 // A job's own code can report any failure reason, agent_lost included, so reasons are shown, never read as causes.
-func writeAttemptHistory(text *strings.Builder, detail controllerwire.RunDetail) {
-	byJob := map[string][]controllerwire.AttemptDetail{}
-	for _, attempt := range detail.Attempts {
-		byJob[attempt.JobID] = append(byJob[attempt.JobID], attempt)
-	}
+func writeAttemptHistory(text *strings.Builder, detail controllerwire.RunDetail, byJob map[string][]controllerwire.AttemptDetail) {
 	for _, job := range detail.Jobs {
 		attempts := byJob[job.ID]
 		if len(attempts) == 0 {
 			continue
 		}
-		slices.SortFunc(attempts, func(a, b controllerwire.AttemptDetail) int { return cmp.Compare(a.Attempt, b.Attempt) })
 		gap := attemptHistoryGap(job, attempts)
 		last := attempts[len(attempts)-1]
 		sameEnd := job.Status == "done" && job.Outcome == last.Outcome &&
@@ -56,6 +51,30 @@ func writeAttemptHistory(text *strings.Builder, detail controllerwire.RunDetail)
 			fmt.Fprintf(text, "  note: %s, so run status does not explain how one attempt led to the next.\n", gap)
 		}
 	}
+}
+
+func attemptsByJob(detail controllerwire.RunDetail) map[string][]controllerwire.AttemptDetail {
+	byJob := map[string][]controllerwire.AttemptDetail{}
+	for _, attempt := range detail.Attempts {
+		byJob[attempt.JobID] = append(byJob[attempt.JobID], attempt)
+	}
+	for _, attempts := range byJob {
+		slices.SortFunc(attempts, func(a, b controllerwire.AttemptDetail) int { return cmp.Compare(a.Attempt, b.Attempt) })
+	}
+	return byJob
+}
+
+// safety: only complete history ties the attempt to the job's final ordinal, generation and outcome, and the job's
+// own reason wins. A job's code can report any reason, so this one is shown as data, never read as a cause.
+func finalAttemptReason(job controllerwire.JobDetail, attempts []controllerwire.AttemptDetail) string {
+	if job.Status != "done" || job.Outcome != "failed" || job.Reason != "" || job.Generation <= 0 || len(attempts) == 0 || attemptHistoryGap(job, attempts) != "" {
+		return ""
+	}
+	last := attempts[len(attempts)-1]
+	if last.Outcome != job.Outcome || last.Generation != job.Generation {
+		return ""
+	}
+	return last.Reason
 }
 
 func attemptHistoryGap(job controllerwire.JobDetail, attempts []controllerwire.AttemptDetail) string {

@@ -122,6 +122,14 @@ An upstream failure names the dependency that blocked the job. A queue deadline
 shows `queue_timeout: timed out waiting to start` even when no execution attempt
 exists.
 
+When a failed job records no reason of its own, plain and pretty `sparkwing runs
+status` show the reason recorded on its final attempt in the `DETAIL` column. A job
+that fails at the cap of three disruptions shows `agent_lost` this way.
+The column stays empty unless the complete attempt history ties that attempt to the
+job's final attempt number and claim generation. The reason is reported data,
+because a job's own code can report any reason. JSON output leaves the job's
+`status_detail` empty and keeps the reason under `attempts`.
+
 Local daemon readiness reports whether its controller has opened and reconciled.
 A busy database writer does not make a readiness probe wait. Status requests
 still read committed database state and report database errors.
