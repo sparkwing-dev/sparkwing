@@ -240,28 +240,35 @@ load counts as external.
 
 ## Custom policy
 
-Custom fields tune the deterministic scheduler:
+Custom fields tune the deterministic scheduler. This complete `config.yaml`
+selects `custom` mode and sets every field to its `auto` default:
 
 ```yaml
-mode: custom
-custom:
-  class_weight:
-    critical: 12
-    interactive: 8
-    normal: 4
-    batch: 0
-  aging_every: 4
-  priority_aging_after: 64
-  backfill_delay:
-    critical: 0s
-    interactive: 2s
-    normal: 10s
-    batch: 30s
-  interactive_burst:
-    cores: 1
-    max_p99: 30s
-    min_samples: 3
+admission:
+  mode: custom
+  custom:
+    class_weight:
+      critical: 12
+      interactive: 8
+      normal: 4
+      batch: 0
+    aging_every: 4
+    priority_aging_after: 64
+    backfill_delay:
+      critical: 0s
+      interactive: 2s
+      normal: 10s
+      batch: 30s
+    interactive_burst:
+      cores: 1
+      max_p99: 30s
+      min_samples: 3
 ```
+
+When the file already has an `admission` section, put `mode: custom` and the
+`custom` block inside that section. A second `admission` key makes the file
+invalid. The scheduler reads `custom` values only when `mode` is `custom`.
+The `classic`, `off` and `auto` modes ignore them.
 
 `aging_every` is the number of newer admissions that add one point to an older
 waiter's class score. Zero disables class-weighted ordering.
