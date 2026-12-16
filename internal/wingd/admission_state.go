@@ -247,6 +247,7 @@ func (d *Daemon) pruneAdmissionTicketsLocked() {
 
 func (d *Daemon) rollbackAdmissionLocked(err error) error {
 	d.admissionJournal = nil
+	d.pendingEnforcement = nil
 	clear(d.admissionRunEvents)
 	d.admissionRunEvents = d.admissionRunEvents[:0]
 	if len(d.admissionCommitted) > 0 {
@@ -271,6 +272,7 @@ func (d *Daemon) commitAdmissionLocked() error {
 		d.journal.Enqueue(record)
 	}
 	d.admissionJournal = nil
+	d.startCommittedEnforcementLocked()
 	d.publishAdmissionRunEvents()
 	if d.admissionChanged != nil {
 		close(d.admissionChanged)

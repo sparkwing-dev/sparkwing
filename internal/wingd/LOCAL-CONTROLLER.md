@@ -169,7 +169,11 @@ Each admission decision and a periodic check release dead or reused holders.
 A cancelled job's ticket is also released once its recorded execution session is
 empty, even while its holder lives, so a long-lived runner whose release request
 was lost does not keep that capacity. Process inspection errors retain capacity. There is no machine renewal, expiry
-or timeout setting, and a connection closing releases nothing. Hosts still own
+or timeout setting, and a connection closing releases nothing.
+Under an `enforce` budget, a holder's process is niced and joined to the
+controller's cgroup only after its grant commits, and only if it still holds
+that lease, so a rolled-back grant or one released by startup cleanup never
+touches a process. Hosts still own
 job execution and the existing logical claim renewals.
 
 Runner instances persist in `local_runner_instances` with a claim credential

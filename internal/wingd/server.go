@@ -58,6 +58,7 @@ type Daemon struct {
 	admissionProjection chan admissionRunEvent
 	admissionRunEvents  []admissionRunEvent
 	admissionJournal    []journal.Record
+	pendingEnforcement  []holderEnforcement
 
 	mu                 sync.Mutex
 	admissionContext   context.Context
@@ -137,7 +138,8 @@ type Daemon struct {
 
 	container *containerSensor
 
-	cgroup *cgroupLimiter
+	cgroup        *cgroupLimiter
+	enforceHolder func(pid int, runID string)
 }
 
 type delivery struct {
@@ -238,7 +240,6 @@ func (d *Daemon) runElected(ctx context.Context) error {
 	}
 	startSnapshot := d.ledger.Snapshot()
 	d.recordJournal("start", nil, map[string]any{"version": d.cfg.Version, "build_identity": wingwire.BuildIdentity, "restored_leases": len(startSnapshot.Leases), "restored_waiters": len(startSnapshot.Waiters), "budget": journalBudget(d.cfg.Budget), "policy": journalPolicy(d.cfg.admissionPolicy())})
-	d.setupEnforcement()
 	d.refreshHeadroom()
 
 	ln, err := d.bindListener()
@@ -382,6 +383,8 @@ func (d *Daemon) initLedger() error {
 	if d.cfg.Budget.IgnoreExternal {
 		d.cfg.logf("budget: ignoring external load in admission headroom (operator setting)")
 	}
+	// safety: startup routing below can promote waiters, so the limiter they join must exist first.
+	d.setupEnforcement()
 	var totalCores float64
 	var totalMemory uint64
 	if len(payload) > 0 {

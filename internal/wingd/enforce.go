@@ -3,6 +3,8 @@ package wingd
 import (
 	"fmt"
 	"strconv"
+
+	"github.com/sparkwing-dev/sparkwing/internal/admission"
 )
 
 const cgroupCPUPeriodUS = 100000
@@ -18,12 +20,39 @@ func (d *Daemon) setupEnforcement() {
 	if !d.cfg.Budget.Enforcing() || !cgroupSupported {
 		return
 	}
-	cg, err := newCgroupLimiter(d.layout.dir, d.budgetCores, d.budgetMemory)
+	cg, err := newCgroupLimiter(d.cfg.ContainerRoot, d.layout.dir, d.budgetCores, d.budgetMemory)
 	if err != nil {
 		d.cfg.logf("budget enforce: cgroup unavailable, admission cap and per-process limits still apply: %v", err)
 		return
 	}
 	d.cgroup = cg
+}
+
+type holderEnforcement struct {
+	c     *conn
+	runID string
+	lease admission.LeaseID
+	pid   int
+}
+
+// safety: runs only after a durable commit and skips a holder whose lease was released, superseded or
+// rebuilt since routing, so a process is never limited for a grant that did not survive.
+func (d *Daemon) startCommittedEnforcementLocked() {
+	pending := d.pendingEnforcement
+	d.pendingEnforcement = nil
+	for _, e := range pending {
+		if d.byRun[e.runID] != e.c || e.c.role != roleHolder || e.c.leaseID != e.lease || e.c.pid != e.pid {
+			continue
+		}
+		if _, live := d.ledger.LeaseByID(e.lease); !live {
+			continue
+		}
+		if d.enforceHolder != nil {
+			d.enforceHolder(e.pid, e.runID)
+			continue
+		}
+		go d.enforceHolderProcess(e.pid, e.runID)
+	}
 }
 
 func (d *Daemon) enforceHolderProcess(pid int, runID string) {

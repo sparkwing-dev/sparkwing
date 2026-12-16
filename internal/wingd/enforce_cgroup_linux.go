@@ -11,11 +11,11 @@ import (
 	"strconv"
 )
 
-const cgroupRoot = "/sys/fs/cgroup"
-
 const cgroupSupported = true
 
-func newCgroupLimiter(homeDir string, cores float64, mem uint64) (*cgroupLimiter, error) {
+// safety: fsRoot is the filesystem root container sensing also reads; it is empty, meaning the host, in production.
+func newCgroupLimiter(fsRoot, homeDir string, cores float64, mem uint64) (*cgroupLimiter, error) {
+	cgroupRoot := filepath.Join(fsRoot, "/sys/fs/cgroup")
 	if _, err := os.Stat(filepath.Join(cgroupRoot, "cgroup.controllers")); err != nil {
 		return nil, fmt.Errorf("cgroup v2 not available at %s: %w", cgroupRoot, err)
 	}

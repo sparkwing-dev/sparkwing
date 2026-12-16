@@ -72,7 +72,7 @@ func (d *Daemon) routeLocked(events []admission.Event) []delivery {
 			c.contentionReason = ""
 			d.leaseCharge[ev.Lease] = c.resources
 			if d.cfg.Budget.Enforcing() && c.finalizable && c.pid > 0 {
-				go d.enforceHolderProcess(c.pid, ev.RequestID)
+				d.pendingEnforcement = append(d.pendingEnforcement, holderEnforcement{c: c, runID: ev.RequestID, lease: ev.Lease, pid: c.pid})
 			}
 			soleUnderLoad := d.soleRunUnderLoadLocked(c)
 			grant := &wingwire.Grant{
