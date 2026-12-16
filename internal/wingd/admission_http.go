@@ -583,6 +583,14 @@ func (d *Daemon) birthReader() func(int) (string, error) {
 }
 
 func (d *Daemon) reapAdmissionLocked() error {
+	changed, err := d.reapAdmissionTicketsLocked()
+	if err != nil || !changed {
+		return err
+	}
+	return d.commitAdmissionLocked()
+}
+
+func (d *Daemon) reapAdmissionTicketsLocked() (bool, error) {
 	birth := d.birthReader()
 	changed := false
 	type birthResult struct {
@@ -620,16 +628,15 @@ func (d *Daemon) reapAdmissionLocked() error {
 		}
 		released, err := d.releaseAdmissionTicketLocked(ticket)
 		if err != nil {
-			return err
+			return false, err
 		}
 		events = append(events, released...)
 		changed = true
 	}
 	if changed {
 		d.routeLocked(events)
-		return d.commitAdmissionLocked()
 	}
-	return nil
+	return changed, nil
 }
 
 func (d *Daemon) admissionLivenessLoop(ctx context.Context) {

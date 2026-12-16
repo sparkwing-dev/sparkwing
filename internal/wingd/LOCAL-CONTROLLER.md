@@ -172,13 +172,15 @@ was lost does not keep that capacity. Process inspection errors retain capacity.
 or timeout setting, and a connection closing releases nothing.
 Under an `enforce` budget, the controller writes its cgroup limits only after
 startup reconciliation commits, so a failed restore or save leaves the limits
-from the previous controller in place. A holder's root process is niced and
-joined to that cgroup by a worker that starts after the grant commits. The
-worker acts only while the ticket is still granted on the same lease and
-process, and only when a fresh read of the root's start identity still matches
-the recorded one. A PID reused between that read and the system calls can still
-be niced or joined, and enforcement is not undone when a grant ends. Hosts still
-own job execution and the existing logical claim renewals.
+from the previous controller in place. Startup reconciliation saves once, so
+when that save fails nothing it changed is stored. A holder's root process is niced
+and joined to that cgroup by a worker that starts after the grant commits. When
+it runs, the worker checks that the ticket is still granted on the same lease
+and root, held by the run's current participant, and that a fresh read of the
+root's start identity matches the one recorded at admission. A release, or a
+PID reused, between those checks and the system calls can still be niced or
+joined, and enforcement is not undone when a grant ends. Hosts still own job
+execution and the existing logical claim renewals.
 
 Runner instances persist in `local_runner_instances` with a claim credential
 prefix, PID, process birth, version, executable SHA-256 and lifecycle state.

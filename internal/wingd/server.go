@@ -461,7 +461,9 @@ func (d *Daemon) initLedger() error {
 			}
 		}
 	}
-	if err := d.reapAdmissionLocked(); err != nil {
+	// safety: startup commits once, after every reconciliation step, so a failed save leaves no promotion durable
+	// and the next start routes, and enforces, each promotion again.
+	if _, err := d.reapAdmissionTicketsLocked(); err != nil {
 		return err
 	}
 	if len(payload) > 0 {

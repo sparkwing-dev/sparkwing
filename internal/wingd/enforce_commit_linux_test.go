@@ -25,7 +25,7 @@ type failingAdmissionStore struct {
 	MachineAdmissionStore
 	fail        bool
 	corruptLoad bool
-	onSave      func()
+	onSave      func(data []byte)
 }
 
 func (s *failingAdmissionStore) LoadMachineAdmission(ctx context.Context) ([]byte, error) {
@@ -37,7 +37,7 @@ func (s *failingAdmissionStore) LoadMachineAdmission(ctx context.Context) ([]byt
 
 func (s *failingAdmissionStore) SaveMachineAdmissionWithArrivals(ctx context.Context, data []byte, arrivals map[string]uint64) error {
 	if s.onSave != nil {
-		s.onSave()
+		s.onSave(data)
 	}
 	if s.fail {
 		return errors.New("disk unavailable")
@@ -357,7 +357,7 @@ func TestEnforcement_RootReplacedWhileTheGrantSavesIsSkipped(t *testing.T) {
 	f.d.mu.Lock()
 	pid := f.d.admissionTickets[queued[0].ID].Input.RootPID
 	f.d.mu.Unlock()
-	store.onSave = func() {
+	store.onSave = func([]byte) {
 		store.onSave = nil
 		f.procs.replace(pid)
 	}
@@ -369,6 +369,70 @@ func TestEnforcement_RootReplacedWhileTheGrantSavesIsSkipped(t *testing.T) {
 		t.Fatalf("waiter %q, want granted before the reaper sees the reused root", state)
 	}
 	f.requireEnforced()
+}
+
+func TestEnforcement_DelayedWorkerEnforcesAGrantRestoredByAnUnrelatedFailedSave(t *testing.T) {
+	store := openAdmissionStateDB(t)
+	f := startEnforcingDaemon(t, Config{Sampler: idleHostSampler(8), AdmissionStore: store, Budget: enforcingBudget(2)}, newSimulatedProcesses(t))
+	f.d.refreshHostSample(false)
+	holder, queued := f.queueBehindHolder(admissionTestInput(t, "waiter", 2))
+	f.release(holder.ID)
+	if len(f.delayed) == 0 {
+		t.Fatal("promoting the waiter queued no enforcement")
+	}
+	f.d.mu.Lock()
+	granted := f.d.admissionTickets[queued[0].ID].participant
+	f.d.mu.Unlock()
+
+	store.fail = true
+	if response := admissionHTTPCall(t, f.d, http.MethodPost, "/requests", admissionTestInput(t, "unrelated", 1)); response.Code == http.StatusOK {
+		t.Fatalf("unrelated request succeeded while the store refused writes: %s", response.Body.String())
+	}
+	store.fail = false
+	f.d.mu.Lock()
+	ticket := f.d.admissionTickets[queued[0].ID]
+	restored, state := ticket.participant, ticket.Result.State
+	f.d.mu.Unlock()
+	if restored == granted || state != "granted" {
+		t.Fatalf("after the rollback the waiter is %q on the same participant %v; want granted on a rebuilt participant", state, restored == granted)
+	}
+	f.requireEnforced("waiter")
+}
+
+func TestStartup_FailedFinalSaveLeavesTheReapedPromotionToTheNextStart(t *testing.T) {
+	ended := string(wingwire.NodeHostParticipant("ended-run", "build"))
+	live := string(wingwire.NodeHostParticipant("live-run", "build"))
+	procs := newSimulatedProcesses(t)
+	store := openAdmissionStateDB(t)
+	first := startEnforcingDaemon(t, Config{Sampler: idleHostSampler(8), AdmissionStore: store, Budget: enforcingBudget(2)}, procs)
+	first.d.refreshHostSample(false)
+	endedState := first.submit(admissionTestInput(t, ended, 2))
+	liveState := first.submit(admissionTestInput(t, live, 2))
+	if endedState.Grant == nil || liveState.Queued == nil {
+		t.Fatalf("holder %q and waiter %q, want granted and queued", endedState.State, liveState.State)
+	}
+	procs.exit(first.simulate(endedState.ID))
+	first.simulate(liveState.ID)
+
+	// safety: the reaper promotes the live waiter before startup resizes to the larger budget, so failing only the
+	// save that carries the 4-core total fails startup after the promotion and before reconciliation finishes.
+	restart := Config{Sampler: idleHostSampler(8), AdmissionStore: store, Budget: enforcingBudget(4)}
+	store.onSave = func(data []byte) {
+		var saved durableAdmission
+		if err := json.Unmarshal(data, &saved); err != nil {
+			t.Errorf("decode saved admission: %v", err)
+		}
+		store.fail = saved.Snapshot.TotalMilliCores == 4000
+	}
+	failed, err := bootEnforcingDaemon(t, restart, procs)
+	if err == nil {
+		t.Fatal("startup succeeded although its final save failed")
+	}
+	failed.requireEnforced()
+
+	store.onSave, store.fail = nil, false
+	restarted := startEnforcingDaemon(t, restart, procs)
+	restarted.requireEnforced(live)
 }
 
 func TestStartup_FailedRestoreOrSaveLeavesLimitsAndProcessesAlone(t *testing.T) {

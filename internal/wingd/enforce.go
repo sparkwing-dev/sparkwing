@@ -28,11 +28,22 @@ func (d *Daemon) setupEnforcement() {
 	d.cgroup = cg
 }
 
+// safety: a rollback rebuilds every participant from the saved payload, so a staged grant names its ticket, run,
+// lease and root by value rather than by connection.
 type holderEnforcement struct {
-	c     *conn
-	runID string
-	lease admission.LeaseID
-	pid   int
+	ticketID string
+	runID    string
+	lease    admission.LeaseID
+	pid      int
+	birth    string
+}
+
+func (d *Daemon) stageEnforcementLocked(c *conn, runID string, lease admission.LeaseID) {
+	ticket := d.admissionTickets[c.ticketID]
+	if ticket == nil || ticket.Input.ProcessBirth == "" {
+		return
+	}
+	d.pendingEnforcement = append(d.pendingEnforcement, holderEnforcement{ticketID: c.ticketID, runID: runID, lease: lease, pid: c.pid, birth: ticket.Input.ProcessBirth})
 }
 
 // safety: the limiter rewrites the limits of a cgroup that jobs from a previous controller may still be in, so it is
@@ -61,34 +72,32 @@ func (d *Daemon) startCommittedEnforcementLocked() {
 }
 
 // safety: an evicted, cancelled or released ticket can keep its lease and connection, so only the ticket's granted
-// state on the same lease, connection and root PID makes a holder enforceable.
-func (d *Daemon) enforcedBirthLocked(e holderEnforcement) (string, bool) {
-	c := d.byRun[e.runID]
-	if c != e.c || c.role != roleHolder || c.leaseID != e.lease || c.pid != e.pid {
-		return "", false
+// state on the same lease and root, held by the run's current participant, makes a holder enforceable.
+func (d *Daemon) holderStillGrantedLocked(e holderEnforcement) bool {
+	ticket := d.admissionTickets[e.ticketID]
+	if ticket == nil || !ticket.Active || ticket.LeaseID != e.lease || ticket.Result.State != "granted" || ticket.Result.Grant == nil ||
+		ticket.Input.RootPID != e.pid || ticket.Input.ProcessBirth != e.birth {
+		return false
 	}
-	ticket := d.admissionTickets[c.ticketID]
-	if ticket == nil || ticket.participant != c || !ticket.Active || ticket.LeaseID != e.lease ||
-		ticket.Result.State != "granted" || ticket.Result.Grant == nil || ticket.Input.RootPID != e.pid || ticket.Input.ProcessBirth == "" {
-		return "", false
+	c := ticket.participant
+	if c == nil || d.byRun[e.runID] != c || c.role != roleHolder || c.leaseID != e.lease || c.pid != e.pid {
+		return false
 	}
-	if _, live := d.ledger.LeaseByID(e.lease); !live {
-		return "", false
-	}
-	return ticket.Input.ProcessBirth, true
+	_, live := d.ledger.LeaseByID(e.lease)
+	return live
 }
 
 // safety: state is checked under the lock and the birth read outside it, immediately before acting, so a grant
-// released or a root PID reused while this worker waited is skipped. A PID reused between the birth read and the
-// syscalls can still be affected; closing that needs a process handle, such as a pidfd.
+// released or a root PID reused while this worker waited is skipped. A release or a PID reused between those checks
+// and the syscalls can still be affected; closing that needs a process handle, such as a pidfd.
 func (d *Daemon) enforceHolderProcess(e holderEnforcement) {
 	d.mu.Lock()
-	want, live := d.enforcedBirthLocked(e)
+	granted := d.holderStillGrantedLocked(e)
 	d.mu.Unlock()
-	if !live {
+	if !granted {
 		return
 	}
-	if got, err := d.birthReader()(e.pid); err != nil || got != want {
+	if got, err := d.birthReader()(e.pid); err != nil || got != e.birth {
 		return
 	}
 	if d.enforceHolder != nil {
