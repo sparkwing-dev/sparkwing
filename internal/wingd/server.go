@@ -59,6 +59,7 @@ type Daemon struct {
 	admissionRunEvents  []admissionRunEvent
 	admissionJournal    []journal.Record
 	pendingEnforcement  []holderEnforcement
+	enforcementStarted  bool
 
 	mu                 sync.Mutex
 	admissionContext   context.Context
@@ -140,6 +141,7 @@ type Daemon struct {
 
 	cgroup        *cgroupLimiter
 	enforceHolder func(pid int, runID string)
+	enforceLater  func(work func())
 }
 
 type delivery struct {
@@ -235,6 +237,7 @@ func (d *Daemon) runElected(ctx context.Context) error {
 		d.recordJournal("shutdown", nil, map[string]any{"reason": "ledger initialization failed", "error": err.Error()})
 		return err
 	}
+	d.startEnforcement()
 	if err := d.sweepLocalRunPriorities(ctx); err != nil {
 		d.cfg.logf("reconcile run priorities: %v", err)
 	}
@@ -383,8 +386,6 @@ func (d *Daemon) initLedger() error {
 	if d.cfg.Budget.IgnoreExternal {
 		d.cfg.logf("budget: ignoring external load in admission headroom (operator setting)")
 	}
-	// safety: startup routing below can promote waiters, so the limiter they join must exist first.
-	d.setupEnforcement()
 	var totalCores float64
 	var totalMemory uint64
 	if len(payload) > 0 {

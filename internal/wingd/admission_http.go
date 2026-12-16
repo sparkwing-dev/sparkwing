@@ -575,11 +575,15 @@ func (d *Daemon) reapAdmission() error {
 	return d.reapAdmissionLocked()
 }
 
-func (d *Daemon) reapAdmissionLocked() error {
-	birth := d.processBirth
-	if birth == nil {
-		birth = admissionProcessBirth
+func (d *Daemon) birthReader() func(int) (string, error) {
+	if d.processBirth != nil {
+		return d.processBirth
 	}
+	return admissionProcessBirth
+}
+
+func (d *Daemon) reapAdmissionLocked() error {
+	birth := d.birthReader()
 	changed := false
 	type birthResult struct {
 		birth string

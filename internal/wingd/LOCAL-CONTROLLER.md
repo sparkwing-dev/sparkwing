@@ -170,11 +170,15 @@ A cancelled job's ticket is also released once its recorded execution session is
 empty, even while its holder lives, so a long-lived runner whose release request
 was lost does not keep that capacity. Process inspection errors retain capacity. There is no machine renewal, expiry
 or timeout setting, and a connection closing releases nothing.
-Under an `enforce` budget, a holder's process is niced and joined to the
-controller's cgroup only after its grant commits, and only if it still holds
-that lease, so a rolled-back grant or one released by startup cleanup never
-touches a process. Hosts still own
-job execution and the existing logical claim renewals.
+Under an `enforce` budget, the controller writes its cgroup limits only after
+startup reconciliation commits, so a failed restore or save leaves the limits
+from the previous controller in place. A holder's root process is niced and
+joined to that cgroup by a worker that starts after the grant commits. The
+worker acts only while the ticket is still granted on the same lease and
+process, and only when a fresh read of the root's start identity still matches
+the recorded one. A PID reused between that read and the system calls can still
+be niced or joined, and enforcement is not undone when a grant ends. Hosts still
+own job execution and the existing logical claim renewals.
 
 Runner instances persist in `local_runner_instances` with a claim credential
 prefix, PID, process birth, version, executable SHA-256 and lifecycle state.

@@ -1,8 +1,11 @@
 ### Fixed
 
-- **daemon:** Lower job priority only for grants the controller saved
-  Under an `enforce` budget on Linux, a grant whose state save failed, or a
-  waiter granted and then released during controller startup cleanup, could
-  still have its process niced, including a process that had reused an ended
-  job's PID. The controller now enforces a grant only after it is saved, only
-  while the job still holds it, and only once the budget's limiter is set up.
+- **daemon:** Lower job priority only for saved, still-granted jobs
+  Under an `enforce` budget on Linux, the controller could nice a job whose
+  grant failed to save, a job superseded by a `cancel_others` semaphore claim,
+  or a process that had reused an ended job's PID, and jobs granted during
+  startup were niced before the budget's cgroup existed. The controller now
+  sets up the cgroup once startup succeeds, then nices a job only while its
+  ticket is still granted and its root process still has the start time
+  recorded at admission. A PID reused in the moment between that check and the
+  change can still be affected.
