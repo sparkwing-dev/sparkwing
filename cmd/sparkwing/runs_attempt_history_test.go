@@ -262,6 +262,7 @@ func TestRunStatusDetailShowsTheFinalAttemptReasonOnlyWhenItEndedTheJob(t *testi
 	queued.StatusDetail = "queue_timeout: timed out waiting to start"
 	running := controllerwire.JobDetail{ID: "job", Status: "running", Attempt: 1, Generation: 1}
 	long := "line one\nline two " + strings.Repeat("x", 400)
+	longStep := strings.Repeat("界", 80)
 	cases := map[string]struct {
 		job      controllerwire.JobDetail
 		attempts []controllerwire.AttemptDetail
@@ -292,6 +293,12 @@ func TestRunStatusDetailShowsTheFinalAttemptReasonOnlyWhenItEndedTheJob(t *testi
 			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 1, "failed", "sdk_error")},
 			steps:    []controllerwire.StepDetail{{JobID: "job", ID: "deploy", Attempt: 1, Status: "failed", Outcome: "failed"}},
 			want:     "step deploy failed",
+		},
+		"long step in an attempt explanation": {
+			job:      doneJob("job", "failed", "", 1, 1),
+			attempts: []controllerwire.AttemptDetail{finishedAttempt("job", 1, 1, "failed", "sdk_error")},
+			steps:    []controllerwire.StepDetail{{JobID: "job", ID: longStep, Attempt: 1, Status: "failed", Outcome: "failed"}},
+			want:     opsview.DisplayText("step "+longStep+" failed", failureLineBytes),
 		},
 		"final attempt from an earlier claim": {
 			job:      doneJob("job", "failed", "", 2, 3),

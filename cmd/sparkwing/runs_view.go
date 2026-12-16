@@ -231,7 +231,10 @@ func writeRunDetail(out io.Writer, detail controllerwire.RunDetail, opts runStat
 	if err := writeEngineNotices(&text, detail.Notices); err != nil {
 		return err
 	}
-	attempts := attemptsByJob(detail)
+	var attempts map[string][]controllerwire.AttemptDetail
+	if opts.view != "timeline" || opts.format == "pretty" {
+		attempts = attemptsByJob(detail)
+	}
 	if opts.view == "timeline" {
 		writeRunTimeline(&text, detail, opts.width)
 	} else {
@@ -279,15 +282,18 @@ func planFailureHint(detail controllerwire.RunDetail) string {
 func jobDetailText(detail controllerwire.RunDetail, job controllerwire.JobDetail, attempts []controllerwire.AttemptDetail) string {
 	reason := job.StatusDetail
 	if reason == "" {
-		reason = opsview.DisplayText(finalAttemptReason(job, attempts), failureLineBytes)
+		reason = finalAttemptReason(job, attempts)
 	}
-	if reason != string(apierr.SDKError) {
-		return reason
+	if reason == string(apierr.SDKError) {
+		reason = "failed"
+		if step := failedStep(detail, job); step != "" {
+			reason = "step " + step + " failed"
+		}
 	}
-	if step := failedStep(detail, job); step != "" {
-		return "step " + step + " failed"
+	if job.StatusDetail == "" {
+		return opsview.DisplayText(reason, failureLineBytes)
 	}
-	return "failed"
+	return reason
 }
 
 // jobFailureText prefers the job's recorded error, the only account of a failure reported before any attempt started.
