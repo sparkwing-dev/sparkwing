@@ -461,6 +461,43 @@ func TestAdmissionRetryCarriesSealsAndKeepsRetrierSeparate(t *testing.T) {
 	}
 }
 
+func TestHereReplacementSettlesUnstartedMeteredAward(t *testing.T) {
+	tenant, request, _ := intakeFixture(t)
+	fundUnitClaim(t, tenant.s)
+	launcher := authorityRoot("launcher", "")
+	launcher.Subject.Kind = capability.SubjectService
+	launcher.Grants = []capability.Grant{capability.ClaimsLaunch}
+	authorityPersist(t, tenant.s, launcher)
+
+	request.Request.Dispatch = ""
+	request.Request.Concurrency = &runspec.RunConcurrency{
+		Repository: request.Request.Git.Repository.Key, Ref: request.Request.Git.Ref, MaxActiveRuns: 1, Eviction: "fifo",
+	}
+	request.IdempotencyKey = "cloud"
+	first, err := tenant.AdmitRun(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := UnitRef{Kind: capability.UnitPlan, RunID: runspec.RunID(first.RunID)}
+	if _, err := tenant.s.AsOperator().ClaimUnit(t.Context(), UnitDemand{CapabilityPrefix: launcher.Prefix, Target: &target}); err != nil {
+		t.Fatal(err)
+	}
+	rewriteSchemaCount(t, tenant.s.db, "billing_awards WHERE metered=1 AND settled_at IS NULL", 1)
+	rewriteSchemaCount(t, tenant.s.db, "billable_intervals", 0)
+
+	request.IdempotencyKey = "here"
+	request.Request.Options.Runner = runspec.Setting[runspec.RunnerSelection]{Optional: runspec.Optional[runspec.RunnerSelection]{Set: true, Value: runspec.RunnerSelection{Kind: runspec.RunnerHere}}}
+	replacement, err := tenant.AdmitRun(t.Context(), request)
+	if err != nil || replacement.HereCapabilityPrefix == "" {
+		t.Fatalf("replacement has here award = %t, err = %v", replacement.HereCapabilityPrefix != "", err)
+	}
+	row, err := tenant.ReadRun(t.Context(), first.RunID)
+	if err != nil || row.CancelRequestedAt == nil || row.CancelReason != "replaced by "+replacement.RunID {
+		t.Fatalf("victim cancellation = %q, err = %v", row.CancelReason, err)
+	}
+	rewriteSchemaCount(t, tenant.s.db, "billing_awards WHERE metered=1 AND settled_at IS NOT NULL", 1)
+}
+
 func TestAdmissionHereAwardRetainsRequestingAuthority(t *testing.T) {
 	tenant, request, _ := intakeFixture(t)
 	request.Request.Options.Runner = runspec.Setting[runspec.RunnerSelection]{Optional: runspec.Optional[runspec.RunnerSelection]{Set: true, Value: runspec.RunnerSelection{Kind: runspec.RunnerHere}}}

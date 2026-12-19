@@ -49,6 +49,9 @@ func enforceRunConcurrencyTx(ctx context.Context, tx *storeTx, team Team, reques
 	if err := authorizeRunGroup(tx, principal, source, group.Repository); err != nil {
 		return err
 	}
+	if admitted.OwnerUnit == nil {
+		return nil
+	}
 	rows, err := tx.queryContext(ctx, `SELECT id FROM (
 	SELECT id, ROW_NUMBER() OVER (ORDER BY number DESC) AS position FROM runs
 	WHERE team=? AND concurrency_repository=? AND pipeline=? AND concurrency_ref=? AND concurrency_ref<>''

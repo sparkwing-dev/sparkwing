@@ -80,6 +80,51 @@ func testUnfundedPushIsHistoryAndNeverStartsAfterFunding(t *testing.T, requireme
 	}
 }
 
+func TestUnfundedPushKeepsPriorCIClaimable(t *testing.T) {
+	ctx := t.Context()
+	s, tenant, push := appAdmissionFixture(t, true, "first")
+	defer s.Close()
+	rates := CreditRateTable{{Cores: 2, MicroPerSecond: 2}}
+	if _, err := s.AsOperator().SetCreditSettings(ctx, CreditSettingsUpdate{RateTable: &rates}); err != nil {
+		t.Fatal(err)
+	}
+	push.Request.Dispatch = runspec.DispatchController
+	push.Request.Concurrency = &runspec.RunConcurrency{Repository: push.Request.Git.Repository.Key, Ref: "main", MaxActiveRuns: 1, Eviction: "fifo"}
+	first, err := tenant.AdmitGitHubAppRun(ctx, push)
+	if err != nil || first.OwnerUnit == nil {
+		t.Fatalf("first push must be runnable: owner=%v err=%v", first.OwnerUnit, err)
+	}
+
+	rewriteSchemaExec(t, s.db, `INSERT INTO github_app_deliveries(digest,delivery_id,received_at,event,installation_id,connection_generation)
+SELECT 'second','second',received_at,event,installation_id,connection_generation FROM github_app_deliveries WHERE digest='first'`)
+	sha := strings.Repeat("b", 40)
+	push.Request.Git.SHA, push.Request.Source.Ref = sha, sha
+	push.Request.Git.App.Value.SHA, push.Request.Git.App.Value.DeliveryKey = sha, "second"
+	push.Request.Options.Requires = runspec.Setting[[]string]{Optional: runspec.Optional[[]string]{Set: true, Value: []string{"class=cloud"}}}
+	second, err := tenant.AdmitGitHubAppRun(ctx, push)
+	if err != nil || second.Replayed || second.RunID == first.RunID || second.OwnerUnit != nil {
+		t.Fatalf("unfunded push receipt: id=%s replayed=%t owner=%v err=%v", second.RunID, second.Replayed, second.OwnerUnit, err)
+	}
+	failed, err := tenant.ReadRunView(ctx, second.RunID)
+	if err != nil || failed.Snapshot.Run.State != runstate.RunFailed || failed.Snapshot.Run.FinishedAt == nil || len(failed.Failures) != 1 || !strings.HasPrefix(failed.Failures[0].Error, "run did not start: out of credits:") {
+		t.Fatalf("unfunded push was not recorded as a credit refusal: %v, %v", failed.Failures, err)
+	}
+
+	prior, err := tenant.ReadRun(ctx, first.RunID)
+	if err != nil || prior.State != runstate.RunPending || prior.CancelRequestedAt != nil {
+		t.Fatalf("unfunded push displaced prior CI: state=%s cancel_reason=%q err=%v", prior.State, prior.CancelReason, err)
+	}
+	runner := authorityRoot("runner", "a")
+	expires := push.Request.Git.App.Value.VerifiedAt.AddDate(0, 0, 1)
+	runner.ExpiresAt = &expires
+	runner.Grants = []capability.Grant{capability.TriggersClaim}
+	authorityPersist(t, s, runner)
+	claim, err := s.AsOperator().ClaimUnit(ctx, UnitDemand{CapabilityPrefix: runner.Prefix, Kinds: []capability.UnitKind{capability.UnitPlan}})
+	if err != nil || claim.RunID != first.RunID {
+		t.Fatalf("claim after unfunded push: id=%s want=%s err=%v", claim.RunID, first.RunID, err)
+	}
+}
+
 func TestUnfundedPushCanStillUseAnEligibleUnmeteredRunner(t *testing.T) {
 	s, tenant, in := appAdmissionFixture(t, true, "unmetered")
 	defer s.Close()

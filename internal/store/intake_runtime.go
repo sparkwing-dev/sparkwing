@@ -226,9 +226,6 @@ func admitRun(ctx context.Context, tx *storeTx, team Team, request IntakeRequest
 	if err = insertAdmissionTx(ctx, tx, team, result, snapshot, principal, request.IdempotencyKey, scope, string(digest), policy, now); err != nil {
 		return AdmissionResult{}, err
 	}
-	if err := enforceRunConcurrencyTx(ctx, tx, team, request, result, principal); err != nil {
-		return AdmissionResult{}, err
-	}
 	if err := bindSourceUploadTx(ctx, tx, team, request, result, principal); err != nil {
 		return AdmissionResult{}, err
 	}
@@ -303,6 +300,10 @@ func admitRun(ctx context.Context, tx *storeTx, team Team, request IntakeRequest
 			}
 			result.OwnerUnit = nil
 		}
+	}
+	// safety: finish the replacement's work locks before cancelling a victim can take the billing ledger lock.
+	if err := enforceRunConcurrencyTx(ctx, tx, team, request, result, principal); err != nil {
+		return AdmissionResult{}, err
 	}
 	return result, nil
 }
