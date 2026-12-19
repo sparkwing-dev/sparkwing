@@ -25,6 +25,9 @@ type Config struct {
 // and triggers. One registration can back many pipelines, each with its
 // own policy.
 type Pipeline struct {
+	// Cancellation bounds active standalone runs of this pipeline on each branch.
+	Cancellation *Cancellation `yaml:"cancellation,omitempty"`
+
 	// Name is the invocable name (`sparkwing run <name>`), independent of
 	// the SDK registration key. It must match
 	// `^[A-Za-z0-9][A-Za-z0-9._-]*$`.
@@ -191,7 +194,7 @@ func (p *Pipeline) UnmarshalYAML(node *yaml.Node) error {
 func pipelineKnownYAMLFields() map[string]struct{} {
 	return map[string]struct{}{
 		"name": {}, "entrypoint": {}, "description": {}, "source": {},
-		"on": {}, "hidden": {},
+		"on": {}, "hidden": {}, "cancellation": {},
 		"guards": {}, "args": {}, "profile": {}, "requires": {},
 	}
 }
@@ -453,7 +456,8 @@ func (s *ScheduleTriggers) UnmarshalYAML(node *yaml.Node) error {
 			"on.schedule: a schedule is a mapping or a list of mappings, not a bare cron string, "+
 				"because every entry must declare `where` (%s or %s). Write:\n"+
 				"  schedule:\n    cron: %q\n    where: %s",
-			ScheduleWhereLocal, ScheduleWhereController, node.Value, ScheduleWhereLocal)
+			ScheduleWhereLocal, ScheduleWhereController, node.Value, ScheduleWhereLocal,
+		)
 	case node.Kind == yaml.MappingNode:
 		var one ScheduleTrigger
 		if err := node.Decode(&one); err != nil {
@@ -719,6 +723,9 @@ var pipelineNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 func (c *Config) Validate() error {
 	seen := map[string]struct{}{}
 	for i, p := range c.Pipelines {
+		if err := p.Cancellation.Validate(); err != nil {
+			return fmt.Errorf("pipeline %q cancellation: %w", p.Name, err)
+		}
 		if p.Name == "" {
 			return fmt.Errorf("pipelines[%d]: name is required", i)
 		}

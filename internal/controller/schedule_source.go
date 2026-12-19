@@ -3,14 +3,18 @@ package controller
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/crons"
 	"github.com/sparkwing-dev/sparkwing/internal/githubapp"
+	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
+	"github.com/sparkwing-dev/sparkwing/internal/source"
 	"github.com/sparkwing-dev/sparkwing/internal/sourceurl"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
@@ -26,6 +30,8 @@ func (s *Server) ResolveScheduleSource(ctx context.Context, row store.CronSchedu
 	request.Mode = runspec.IntakeExecute
 	request.Origin = runspec.OriginSchedule
 	request.RequestedArgs = row.Effective().Args
+	request.Concurrency = nil
+	var localGit []string
 	if row.Where != store.CronWhereLocal {
 		request.Git.Ref = "refs/heads/" + strings.TrimPrefix(row.GitBranch, "refs/heads/")
 	}
@@ -38,6 +44,21 @@ func (s *Server) ResolveScheduleSource(ctx context.Context, row store.CronSchedu
 			return request, err
 		}
 		request.Git.Repository = repository
+		if row.LockedRef == "" {
+			env, err := procenv.Build(procenv.Git, procenv.Base{Local: true, Captured: os.Environ(), Masker: requestMasker(ctx)}, procenv.Runtime{})
+			if err != nil {
+				return request, err
+			}
+			localGit = slices.Collect(env.Values())
+			branch, err := source.AttachedBranch(ctx, row.RepoPath, localGit)
+			if err != nil {
+				return request, err
+			}
+			request.Git.Ref = ""
+			if branch != "" {
+				request.Git.Ref = "refs/heads/" + branch
+			}
+		}
 		if err := s.verifyPreparedSchedulePin(ctx, row, request); err != nil {
 			return request, err
 		}
@@ -67,11 +88,24 @@ func (s *Server) ResolveScheduleSource(ctx context.Context, row store.CronSchedu
 			return request, err
 		}
 	}
-	git, code, err := s.selectIntakeSource(ctx, row.Team, &request, read)
+	git, code, config, err := s.selectIntakeSource(ctx, row.Team, &request, read)
 	if err != nil {
 		return request, err
 	}
 	request.Git, request.Source = git, code
+	if branch, ok := strings.CutPrefix(git.Ref, "refs/heads/"); ok && row.LockedRef == "" {
+		request.Concurrency = source.RunGroup(config.CancellationFor(row.Pipeline), git.Repository.Key, branch)
+		if request.Concurrency != nil && row.Where == store.CronWhereLocal {
+			request.Concurrency.Repository, err = source.LocalGroupRepository(ctx, row.RepoPath, localGit, func(ctx context.Context, remote string) (runspec.Repository, error) {
+				lookup := runspec.Request{Source: runspec.Source{Location: runspec.SourceLocation{RemoteURL: remote}}}
+				err := s.resolveIntakeSource(ctx, string(row.Team), &lookup)
+				return lookup.Git.Repository, err
+			})
+			if err != nil {
+				return request, err
+			}
+		}
+	}
 	if row.Where != store.CronWhereLocal && s.githubApp != nil && strings.HasPrefix(string(request.Git.Repository.Key), "gh:") {
 		repo, err := s.githubScheduleRepository(ctx, row)
 		if err != nil {

@@ -675,7 +675,7 @@ func (d *Daemon) cancelCommittedRunAdmission(_ context.Context, runID string) er
 		return errors.New("machine admission is not initialized")
 	}
 	if err := d.cancelAdmissionRunLocked(runID, "run cancellation committed"); err != nil {
-		return err
+		return d.rollbackAdmissionLocked(err)
 	}
 	return d.commitAdmissionLocked()
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"net"
 	"slices"
@@ -398,10 +399,14 @@ func (d *Daemon) initLedger() error {
 		}
 		d.admissionCommitted = payload
 		d.ledger.SetSchedulingPolicy(d.cfg.admissionPolicy().Scheduling)
-		if runs, ok := d.cfg.Runs.(terminalAdmissionStore); ok {
-			obsolete = append(obsolete, d.startupTerminalRunIDsLocked(context.Background(), runs)...)
+		terminal := make(map[string]bool, len(obsolete))
+		for _, id := range obsolete {
+			terminal[id] = false
 		}
-		withdrawn := d.exactRunWaitersLocked(obsolete)
+		if runs, ok := d.cfg.Runs.(terminalAdmissionStore); ok {
+			maps.Copy(terminal, d.startupTerminalRunIDsLocked(context.Background(), runs))
+		}
+		targets, withdrawn := d.terminalAdmissionTargetsLocked(terminal)
 		usedCores, usedMemory := d.ledger.Used()
 		totalCores, totalMemory = max(d.budgetCores, usedCores), max(d.budgetMemory, usedMemory)
 		snap := d.ledger.Snapshot()
@@ -427,8 +432,8 @@ func (d *Daemon) initLedger() error {
 			events = d.ledger.CancelWaiter(withdrawn...)
 		}
 		d.routeLocked(events)
-		for _, run := range obsolete {
-			if err := d.cancelExactRunAdmissionLocked(run); err != nil {
+		for id := range terminal {
+			if err := d.cancelAdmissionTargetsLocked(id, "run cannot admit work", targets[id]); err != nil {
 				return err
 			}
 		}

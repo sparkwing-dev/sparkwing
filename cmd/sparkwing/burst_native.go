@@ -153,10 +153,6 @@ func prepareNativeBurst(ctx context.Context, pipeline string, flags runFlags, ar
 	if err := selected.checkProfile(*route.Profile); err != nil {
 		return controllerwire.CreateRunRequest{}, err
 	}
-	selected.git.Ref, err = snapshot.branch(ctx)
-	if err != nil {
-		return controllerwire.CreateRunRequest{}, err
-	}
 	defaultBranch, err := checkoutDefaultBranch(ctx, captured, snapshot.RepoRoot, masker)
 	if err != nil {
 		return controllerwire.CreateRunRequest{}, err

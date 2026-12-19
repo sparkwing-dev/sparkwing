@@ -158,6 +158,9 @@ func (s *Server) selectFetchedSource(ctx context.Context, request *runspec.Reque
 		}
 		git.Ref = request.Git.Ref
 		request.Git, request.Source = git, selected
+		if request.Concurrency == nil {
+			request.Concurrency = probe.Concurrency
+		}
 		request.Options.Requires = probe.Options.Requires
 		return fetched, nil
 	}
@@ -205,12 +208,15 @@ func (s *Server) appSourceSelector(team store.Team) func(context.Context, *runsp
 		read := func(ctx context.Context, sha, name string) ([]byte, bool, error) {
 			return s.githubApp.client.FileAtCommit(ctx, installation.InstallationID, repository.ID, repo.Owner, repo.Name, sha, name)
 		}
-		git, selected, err := s.selectIntakeSource(ctx, team, request, read)
+		git, selected, config, err := s.selectIntakeSource(ctx, team, request, read)
 		if err != nil {
 			return git, selected, err
 		}
 		git.RepositoryName = runspec.Optional[string]{Set: true, Value: repository.FullName}
 		git, err = qualifyFetchedRef(ctx, git, access.resolveGitHubAppRef(spec))
+		if branch, ok := strings.CutPrefix(git.Ref, "refs/heads/"); ok {
+			request.Concurrency = source.RunGroup(config.CancellationFor(request.Pipeline), git.Repository.Key, branch)
+		}
 		return git, selected, err
 	}
 }

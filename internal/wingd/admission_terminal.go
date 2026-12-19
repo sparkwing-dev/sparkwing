@@ -9,7 +9,7 @@ import (
 )
 
 type terminalAdmissionStore interface {
-	TerminalRunIDs(context.Context, []string) ([]string, error)
+	TerminalRunIDs(context.Context, []string) (map[string]bool, error)
 }
 
 func (d *Daemon) sweepTerminalAdmission(ctx context.Context) error {
@@ -28,10 +28,14 @@ func (d *Daemon) activeAdmissionRunIDsLocked() []string {
 	seen := make(map[string]bool)
 	var ids []string
 	for _, ticket := range d.admissionTickets {
-		id := ticket.Input.Request.RunID.RunID()
-		if ticket.Active && ticket.Result.Cancel == nil && id != "" && !id.Remote() && !seen[string(id)] {
-			ids = append(ids, string(id))
-			seen[string(id)] = true
+		if !ticket.Active || ticket.Result.Cancel != nil {
+			continue
+		}
+		for _, id := range []wingwire.RunID{ticket.Input.Request.RunID.RunID(), wingwire.RunID(ticket.Input.Request.OwnerRunID)} {
+			if id != "" && !id.Remote() && !seen[string(id)] {
+				ids = append(ids, string(id))
+				seen[string(id)] = true
+			}
 		}
 	}
 	return ids
@@ -51,45 +55,45 @@ func (d *Daemon) reconcileTerminalAdmission(ctx context.Context, runs terminalAd
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	targets, waiters := d.terminalAdmissionTargetsLocked(terminal)
+	if len(targets) == 0 {
+		return nil
+	}
 	// safety: releasing one run's lease can promote another finished run.
-	d.routeLocked(d.ledger.CancelWaiter(d.exactRunWaitersLocked(terminal)...))
-	for _, id := range terminal {
-		if err := d.cancelExactRunAdmissionLocked(id); err != nil {
+	d.routeLocked(d.ledger.CancelWaiter(waiters...))
+	for id := range terminal {
+		if err := d.cancelAdmissionTargetsLocked(id, "run cannot admit work", targets[id]); err != nil {
 			return d.rollbackAdmissionLocked(err)
 		}
 	}
 	return d.commitAdmissionLocked()
 }
 
-func (d *Daemon) cancelExactRunAdmissionLocked(id string) error {
-	return d.cancelAdmissionTargetsLocked(id, "run cannot admit work", d.exactRunConnsLocked(id))
-}
-
-func (d *Daemon) exactRunConnsLocked(id string) []*conn {
-	var targets []*conn
-	for _, target := range d.runConnsLocked(id) {
-		if string(wingwire.HolderRef(target.runID).RunID()) == id {
-			targets = append(targets, target)
-		}
-	}
-	return targets
-}
-
-// safety: withdraw exactly the waiters cancelExactRunAdmissionLocked cancels, so ledger and tickets agree.
-func (d *Daemon) exactRunWaitersLocked(runs []string) []string {
+func (d *Daemon) terminalAdmissionTargetsLocked(runs map[string]bool) (map[string][]*conn, []string) {
+	targets := make(map[string][]*conn)
 	var waiters []string
-	for _, run := range runs {
-		for _, target := range d.exactRunConnsLocked(run) {
-			if ticket := d.admissionTickets[target.ticketID]; target.role == roleWaiter && ticket != nil && ticket.Active {
-				waiters = append(waiters, target.runID)
+	for _, ticket := range d.admissionTickets {
+		if !ticket.Active || ticket.Result.Cancel != nil {
+			continue
+		}
+		run := string(ticket.Input.Request.RunID.RunID())
+		if _, terminal := runs[run]; !terminal {
+			run = ticket.Input.Request.OwnerRunID
+			if !runs[run] {
+				continue
 			}
 		}
+		target := ticket.participant
+		targets[run] = append(targets[run], target)
+		if target.role == roleWaiter {
+			waiters = append(waiters, target.runID)
+		}
 	}
-	return waiters
+	return targets, waiters
 }
 
 // safety: a failed lookup cancels nothing, because the periodic sweep retries it.
-func (d *Daemon) startupTerminalRunIDsLocked(ctx context.Context, runs terminalAdmissionStore) []string {
+func (d *Daemon) startupTerminalRunIDsLocked(ctx context.Context, runs terminalAdmissionStore) map[string]bool {
 	ctx, cancel := context.WithTimeout(ctx, limits.HeartbeatTimeout)
 	defer cancel()
 	ids := d.activeAdmissionRunIDsLocked()

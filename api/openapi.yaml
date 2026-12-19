@@ -6490,6 +6490,10 @@ components:
           anyOf:
             - $ref: '#/components/schemas/internal.runspec.BurstPlacement'
             - type: "null"
+        concurrency:
+          anyOf:
+            - $ref: '#/components/schemas/internal.runspec.RunConcurrency'
+            - type: "null"
         dispatch:
           type: string
         env:
@@ -6628,6 +6632,24 @@ components:
         - env
       type: object
       x-sparkwing-go-type: runspec.Resolved
+    internal.runspec.RunConcurrency:
+      additionalProperties: true
+      properties:
+        eviction:
+          type: string
+        max_active_runs:
+          type: integer
+        ref:
+          type: string
+        repository:
+          type: string
+      required:
+        - repository
+        - ref
+        - max_active_runs
+        - eviction
+      type: object
+      x-sparkwing-go-type: runspec.RunConcurrency
     internal.runspec.RunnerSelection:
       additionalProperties: true
       properties:

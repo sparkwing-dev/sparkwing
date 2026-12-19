@@ -61,7 +61,7 @@ func (s *Server) resolveChildRevisions(ctx context.Context, engine *EngineContro
 		// resolves where the parent fetched and never at a requested address.
 		request.Source.Location = from.Source.Location
 	}
-	git, code, err := s.selectIntakeSource(ctx, store.Team(a.Target.Team), request, nil)
+	git, code, _, err := s.selectIntakeSource(ctx, store.Team(a.Target.Team), request, nil)
 	if err != nil {
 		return err
 	}
@@ -69,7 +69,7 @@ func (s *Server) resolveChildRevisions(ctx context.Context, engine *EngineContro
 	return nil
 }
 
-func (s *Server) selectIntakeSource(ctx context.Context, team store.Team, request *runspec.Request, read func(context.Context, string, string) ([]byte, bool, error)) (runspec.Git, runspec.Source, error) {
+func (s *Server) selectIntakeSource(ctx context.Context, team store.Team, request *runspec.Request, read func(context.Context, string, string) ([]byte, bool, error)) (runspec.Git, runspec.Source, *projectconfig.Config, error) {
 	spec := source.Spec{RepoKey: string(request.Git.Repository.Key), RemoteURL: request.Source.Location.RemoteURL, LocalCheckout: request.Source.Location.LocalCheckout}
 	access := &intakeRevisionAccess{server: s, team: team}
 	options := source.Options{Access: access, Base: procenv.Base{Ambient: os.Environ(), Masker: requestMasker(ctx)}, ReadFile: read, LookupHost: s.sourceLookup}
@@ -88,7 +88,7 @@ func (s *Server) selectIntakeSource(ctx context.Context, team store.Team, reques
 		}
 		request.Options.Requires, err = settings.PlanningRequirements(config.Raw, path.Join(directory, projectconfig.Filename), request.Pipeline, request.Options)
 	}
-	return git, code, err
+	return git, code, config.Project(), err
 }
 
 type intakeRevisionAccess struct {

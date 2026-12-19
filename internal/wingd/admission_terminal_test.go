@@ -15,7 +15,8 @@ import (
 
 type terminalAdmissionRuns struct {
 	FuncRunStore
-	terminal []string
+	terminal  []string
+	cancelled []string
 }
 
 type slowStartupAdmissionRuns struct {
@@ -23,7 +24,7 @@ type slowStartupAdmissionRuns struct {
 	firstLookup bool
 }
 
-func (s *slowStartupAdmissionRuns) TerminalRunIDs(ctx context.Context, ids []string) ([]string, error) {
+func (s *slowStartupAdmissionRuns) TerminalRunIDs(ctx context.Context, ids []string) (map[string]bool, error) {
 	if s.firstLookup {
 		s.firstLookup = false
 		<-ctx.Done()
@@ -32,11 +33,13 @@ func (s *slowStartupAdmissionRuns) TerminalRunIDs(ctx context.Context, ids []str
 	return s.terminalAdmissionRuns.TerminalRunIDs(ctx, ids)
 }
 
-func (s terminalAdmissionRuns) TerminalRunIDs(_ context.Context, ids []string) ([]string, error) {
-	var terminal []string
+func (s terminalAdmissionRuns) TerminalRunIDs(_ context.Context, ids []string) (map[string]bool, error) {
+	terminal := make(map[string]bool)
 	for _, id := range ids {
-		if slices.Contains(s.terminal, id) {
-			terminal = append(terminal, id)
+		if slices.Contains(s.cancelled, id) {
+			terminal[id] = true
+		} else if slices.Contains(s.terminal, id) {
+			terminal[id] = false
 		}
 	}
 	return terminal, nil
@@ -192,13 +195,19 @@ func TestTerminalAdmissionStartupDefersSlowLookupToSweep(t *testing.T) {
 	})
 }
 
-func TestTerminalAdmissionPreservesOwnerLinkedWaiter(t *testing.T) {
-	for _, startup := range []bool{false, true} {
-		name := "periodic"
-		if startup {
-			name = "startup"
-		}
-		t.Run(name, func(t *testing.T) {
+func TestTerminalAdmissionRecoversOwnerLinkedWork(t *testing.T) {
+	for _, tc := range []struct {
+		name                             string
+		startup, cancelled, releaseOwner bool
+	}{
+		{name: "finished/periodic"},
+		{name: "finished/startup", startup: true},
+		{name: "cancelled/periodic", cancelled: true},
+		{name: "cancelled/startup", startup: true, cancelled: true},
+		{name: "cancelled_after_owner_released/periodic", cancelled: true, releaseOwner: true},
+		{name: "cancelled_after_owner_released/startup", startup: true, cancelled: true, releaseOwner: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			persistence := &admissionMemoryStore{}
 			d := newHTTPAdmissionTest(t, persistence)
 			owner := admissionTestInput(t, "finished", 2)
@@ -213,8 +222,17 @@ func TestTerminalAdmissionPreservesOwnerLinkedWaiter(t *testing.T) {
 			if ticket := d.admissionTickets[queued.ID]; queued.Queued == nil || ticket.participant.ownerRunID != "finished" {
 				t.Fatal("live job did not queue with its validated owner link")
 			}
+			if tc.releaseOwner {
+				admissionResponse(t, admissionHTTPCall(t, d, http.MethodDelete, "/requests/"+held.ID, nil))
+				if got := d.admissionTickets[queued.ID]; got.Result.Grant == nil {
+					t.Fatal("owner-linked job did not receive its own grant")
+				}
+			}
 			runs := &terminalAdmissionRuns{terminal: []string{"finished"}}
-			if startup {
+			if tc.cancelled {
+				runs.cancelled = []string{"finished"}
+			}
+			if tc.startup {
 				var err error
 				d, err = New(Config{
 					Home: t.TempDir(), Sampler: admissionTestSampler{}, AdmissionStore: persistence,
@@ -232,8 +250,20 @@ func TestTerminalAdmissionPreservesOwnerLinkedWaiter(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if got := d.admissionTickets[queued.ID]; got == nil || !got.Active || got.Result.Grant == nil {
+			got := d.admissionTickets[queued.ID]
+			if tc.cancelled {
+				if got != nil && (got.Active || got.Result.Cancel == nil) {
+					t.Fatal("cancelled owner left its linked job active")
+				}
+			} else if got == nil || !got.Active || got.Result.Grant == nil {
 				t.Fatal("terminal cleanup did not preserve and admit the live linked job")
+			}
+			revision := d.admissionRevision
+			if err := d.sweepTerminalAdmission(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if d.admissionRevision != revision {
+				t.Fatal("repeat sweep committed a machine revision without changing a ticket")
 			}
 		})
 	}

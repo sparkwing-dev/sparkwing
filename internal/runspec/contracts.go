@@ -41,6 +41,14 @@ type RepoInput struct {
 	Display            string
 }
 
+// RunConcurrency carries a resolved policy for one repository, pipeline and ref.
+type RunConcurrency struct {
+	Repository    RepoKey `json:"repository"`
+	Ref           string  `json:"ref"`
+	MaxActiveRuns int     `json:"max_active_runs"`
+	Eviction      string  `json:"eviction"`
+}
+
 // safety: Repository retains a human spelling beside the canonical key.
 type Repository struct {
 	Key     RepoKey `json:"key"`
@@ -379,6 +387,8 @@ type Concurrency struct {
 // Raw requested argument values are restricted execution inputs, not a display document.
 // SecretArgs is unset before describe. Display must then redact every requested value.
 type Request struct {
+	// Concurrency enrolls this invocation in a bounded group at run admission.
+	Concurrency *RunConcurrency `json:"concurrency,omitempty"`
 	// SourceCredentialVerified carries a controller's schedule lookup into intake; it never crosses the wire or persists.
 	SourceCredentialVerified bool            `json:"-"`
 	SourceUnverifiedReason   string          `json:"-"`

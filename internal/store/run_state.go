@@ -105,8 +105,12 @@ func (t *Tenant) FinishRunAndUnit(ctx context.Context, finish runstate.FinishRun
 	return out, err
 }
 
-// safety: all run status updates use this path so events and desired effect revisions cannot drift.
 func transitionRunTx(ctx context.Context, tx *storeTx, team Team, change runstate.RunTransition) (runstate.Applied, error) {
+	return applyRunTransitionTx(ctx, tx, team, change, requireCancellationNotice)
+}
+
+// safety: all run status updates use this path so events and desired effect revisions cannot drift.
+func applyRunTransitionTx(ctx context.Context, tx *storeTx, team Team, change runstate.RunTransition, delivery cancellationDelivery) (runstate.Applied, error) {
 	tx.noteRunChange(team, string(change.RunID))
 	if err := prepareStateActorTx(ctx, tx, team, string(change.RunID), change.Actor); err != nil {
 		return runstate.Applied{}, err
@@ -176,7 +180,7 @@ func transitionRunTx(ctx context.Context, tx *storeTx, team Team, change runstat
 	}
 	if row.StateDigest == digest && reflect.DeepEqual(row.StateActor, change.Actor) {
 		if change.Cause == runstate.RunCancel && row.CancelRequestedAt != nil {
-			tx.recordRunCancellation(team, row.ID)
+			tx.recordRunCancellation(team, row.ID, delivery)
 		}
 		return runstate.Applied{Replayed: true, StateSeq: row.StateSeq, Outcome: row.State, Reason: change.Reason, CancelRequested: row.CancelRequestedAt != nil && row.FinishedAt == nil}, nil
 	}
@@ -297,7 +301,7 @@ func transitionRunTx(ctx context.Context, tx *storeTx, team Team, change runstat
 		}
 	}
 	if change.Cause == runstate.RunCancel {
-		tx.recordRunCancellation(team, row.ID)
+		tx.recordRunCancellation(team, row.ID, delivery)
 		if err := settleControllerTx(ctx, tx, team, row.ID, now); err != nil {
 			return runstate.Applied{}, err
 		}

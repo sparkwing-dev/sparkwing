@@ -72,3 +72,36 @@ pipelines:
 		t.Fatal("runtime mutation changed declarations")
 	}
 }
+
+func TestPipelineConcurrentRunLimit(t *testing.T) {
+	cfg, err := projectconfig.Parse([]byte(`defaults:
+  cancellation: {max_active_runs: 1, eviction: fifo}
+pipelines:
+  - {name: test, entrypoint: Test}
+  - {name: build, entrypoint: Build, cancellation: {max_active_runs: 3, eviction: fifo}}
+  - {name: land, entrypoint: Land, cancellation: {}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, limit := range map[string]int{"test": 1, "new": 1, "build": 3} {
+		policy := cfg.CancellationFor(name)
+		if policy == nil || policy.MaxActiveRuns == nil || *policy.MaxActiveRuns != limit || policy.Eviction != "fifo" {
+			t.Errorf("%s: expected limit %d and replacement, got %+v", name, limit, policy)
+		}
+	}
+	if cfg.CancellationFor("land").MaxActiveRuns != nil {
+		t.Error("explicit empty override still inherited the project limit")
+	}
+	for _, policy := range []string{
+		"{max_active_runs: 0, eviction: fifo}",
+		"{max_active_runs: -1, eviction: fifo}",
+		"{max_active_runs: 2}",
+		"{eviction: fifo}",
+		"{max_active_runs: 2, eviction: unknown}",
+	} {
+		if _, err := projectconfig.Parse([]byte("defaults: {cancellation: " + policy + "}")); err == nil {
+			t.Errorf("accepted invalid policy %s", policy)
+		}
+	}
+}

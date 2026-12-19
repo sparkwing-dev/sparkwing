@@ -23,6 +23,9 @@ func Validate(cfg Config) error {
 		return userconfig.Invalid("allow_secret_files", err.Error())
 	}
 	if cfg.Defaults != nil {
+		if err := cfg.Defaults.Cancellation.Validate(); err != nil {
+			return userconfig.Invalid("defaults.cancellation", err.Error())
+		}
 		if err := validateRunRestrictions("defaults.run", cfg.Defaults.Run); err != nil {
 			return err
 		}
@@ -56,6 +59,9 @@ func Validate(cfg Config) error {
 			if err := validateSchedules(key+".on.schedule", p.On.Schedule); err != nil {
 				return err
 			}
+		}
+		if err := p.Cancellation.Validate(); err != nil {
+			return userconfig.Invalid(key+".cancellation", err.Error())
 		}
 		if err := validatePlacement(key, p, cfg.Defaults); err != nil {
 			return err

@@ -2,7 +2,6 @@ package store_test
 
 import (
 	"maps"
-	"slices"
 	"strconv"
 	"testing"
 
@@ -43,10 +42,10 @@ func TestAdmissionRunIDsFilterEveryBatchByTenantAndState(t *testing.T) {
 	for _, tc := range []struct {
 		tenant   *store.Tenant
 		live     map[string]bool
-		terminal []string
+		terminal map[string]bool
 	}{
-		{local, map[string]bool{ids[0]: true, ids[128]: true}, []string{ids[127], ids[129]}},
-		{other, map[string]bool{ids[130]: true}, []string{ids[131]}},
+		{local, map[string]bool{ids[0]: true, ids[128]: true}, map[string]bool{ids[127]: false, ids[129]: true}},
+		{other, map[string]bool{ids[130]: true}, map[string]bool{ids[131]: false}},
 	} {
 		t.Run(string(tc.tenant.Team()), func(t *testing.T) {
 			live, err := tc.tenant.LiveRunIDs(ctx, ids)
@@ -54,8 +53,7 @@ func TestAdmissionRunIDsFilterEveryBatchByTenantAndState(t *testing.T) {
 				t.Errorf("live runs = %v, %v; want %v", live, err, tc.live)
 			}
 			terminal, err := tc.tenant.TerminalRunIDs(ctx, ids)
-			slices.Sort(terminal)
-			if err != nil || !slices.Equal(terminal, tc.terminal) {
+			if err != nil || !maps.Equal(terminal, tc.terminal) {
 				t.Errorf("terminal runs = %v, %v; want %v", terminal, err, tc.terminal)
 			}
 		})

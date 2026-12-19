@@ -143,7 +143,7 @@ func (t *Tenant) admitSchedule(ctx context.Context, schedule CronSchedule, key s
 		if err != nil {
 			return err
 		}
-		replay, _, err = replayAdmissionTx(ctx, tx, t.team, scope, key, string(digest))
+		replay, _, err = replayAdmissionTx(ctx, tx, t.team, scope, key, string(digest), p)
 		return err
 	})
 	if err != nil || replay.Replayed {

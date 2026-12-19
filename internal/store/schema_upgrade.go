@@ -48,6 +48,11 @@ const schema56Digest = "da4df65e4836a031e78b903db92fc8b8d1b0debc3a8282a7e2491c7c
 
 const schema57Digest = "db19e9d897bac15c489f166fc0c70ffbed282f77e764b4624604b9e7bffced5e"
 
+const (
+	schema58Digest         = "7d377ef3f474c4b8b2796c877675c41905220cedced92f7d3a73d025eb7ec4c5"
+	activeConcurrencyIndex = `CREATE INDEX idx_runs_active_concurrency ON runs(team,concurrency_repository,pipeline,concurrency_ref,number DESC) WHERE concurrency_ref<>'' AND cancel_requested_at IS NULL AND finished_at IS NULL`
+)
+
 const machineRunArrivalsDDL = `CREATE TABLE local_machine_run_arrivals (
     run_id TEXT NOT NULL PRIMARY KEY CHECK(run_id <> ''),
     first_request BIGINT NOT NULL UNIQUE CHECK(first_request > 0),
@@ -186,6 +191,11 @@ var schemaUpgrades = []schemaUpgrade{
 		`DROP INDEX idx_blob_records_manifest`, blobManifestRepoIndex,
 	}},
 	{from: 57, release: "schema 57", digest: schema57Digest, statements: []string{machineRunArrivalsDDL, machineRunArrivalsIndex}},
+	{from: 58, release: "schema 58", digest: schema58Digest, statements: []string{
+		`ALTER TABLE runs ADD COLUMN concurrency_repository TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN concurrency_ref TEXT NOT NULL DEFAULT ''`,
+		activeConcurrencyIndex,
+	}},
 }
 
 // perf: local peer authentication reads roots in creation order. The partial index excludes per-job awards.

@@ -426,6 +426,40 @@ The host validates the complete expansion before accepting it. Each generator
 can declare at most 256 jobs. A failed source settles the barrier without
 executing the callback. See [Generated jobs](sdk.md#generated-jobs).
 
+## Limit active runs per pipeline and ref
+
+A project can limit the number of queued and running standalone runs for each
+pipeline on a branch. When a new run is admitted to a full group, FIFO cancels
+the earliest-admitted runs until the new run fits. A failed submission or a
+replay of an existing submission leaves the group unchanged.
+
+```yaml
+defaults:
+  cancellation: {max_active_runs: 1, eviction: fifo}
+pipelines:
+  - name: test
+    entrypoint: Test
+  - name: build
+    entrypoint: Build
+    cancellation: {max_active_runs: 3, eviction: fifo}
+  - name: deploy
+    entrypoint: Deploy
+    cancellation: {}
+```
+
+Each team, repository, pipeline name, and branch has its own group. Runs with
+different arguments share the same slots. A pipeline inherits the project
+policy or overrides it in full. Without a policy, runs stay independent. An
+explicit commit pin, a retry, or a child pipeline also runs independently.
+A local working tree with uncommitted changes runs independently. Uploaded
+working trees participate when their submitted contents match the branch.
+Schedules that follow a branch use its policy at fire time. GitHub branch push,
+branch creation and open pull-request runs participate when their pipeline
+opts in. A same-repository pull request uses its head branch. A tag, release,
+branch deletion or explicitly pinned schedule runs independently.
+Cancellation requests can take time to stop executing jobs. A change to the
+branch alone does not submit a run or evict one.
+
 ## Declarative trigger filters and run guards
 
 The `branches`, `paths`, and `actions` fields under `on.push` and

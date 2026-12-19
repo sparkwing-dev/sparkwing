@@ -36,12 +36,13 @@ type triggerSourceInput struct {
 }
 
 type preparedTriggerSource struct {
-	project  *projectconfig.Config
-	pipeline string
-	profile  string
-	git      runspec.Git
-	source   runspec.Source
-	checkout triggerCheckout
+	concurrency *runspec.RunConcurrency
+	project     *projectconfig.Config
+	pipeline    string
+	profile     string
+	git         runspec.Git
+	source      runspec.Source
+	checkout    triggerCheckout
 }
 
 type triggerCheckout struct {
@@ -65,6 +66,10 @@ func (c triggerCheckout) read(ctx context.Context, args ...string) (string, erro
 		return "", fmt.Errorf("inspect trigger checkout: %w", errors.Join(ctx.Err(), err))
 	}
 	return strings.TrimSuffix(string(out), "\n"), nil
+}
+
+func (c triggerCheckout) attachedBranch(ctx context.Context) (string, error) {
+	return source.AttachedBranch(ctx, c.directory, c.environment)
 }
 
 const maxGitDiagnostic = 512
@@ -196,8 +201,8 @@ func prepareTriggerSource(ctx context.Context, input triggerSourceInput) (prepar
 	}
 	git := runspec.Git{Repository: repository, SHA: sha, Ref: input.ref}
 	if input.ref == "" {
-		git.Ref, err = read("symbolic-ref", "--quiet", "--short", "HEAD")
-		if err != nil && !gitExitCode(err, 1) {
+		git.Ref, err = reader.attachedBranch(ctx)
+		if err != nil {
 			return result, err
 		}
 	}
@@ -222,7 +227,11 @@ func prepareTriggerSource(ctx context.Context, input triggerSourceInput) (prepar
 	if entry := cfg.Project().Registry().Find(identity.Name); entry != nil {
 		profile = entry.Profile
 	}
-	return preparedTriggerSource{pipeline: identity.Name, project: cfg.Project(), profile: profile, git: git, source: selected, checkout: reader}, nil
+	group, err := reader.runConcurrency(ctx, git, input.ref, cfg.Project().CancellationFor(identity.Name), input.snapshot)
+	if err != nil {
+		return result, err
+	}
+	return preparedTriggerSource{concurrency: group, pipeline: identity.Name, project: cfg.Project(), profile: profile, git: git, source: selected, checkout: reader}, nil
 }
 
 func (s preparedTriggerSource) checkProfile(profile string) error {
@@ -344,7 +353,7 @@ func prepareTriggerRequest(input triggerRequestInput) (request controllerwire.Cr
 		key = rand.Text()
 	}
 	return controllerwire.CreateRunRequest{IdempotencyKey: key, SubmittedEnv: input.submittedEnv, Request: runspec.Request{
-		Version: 1, Pipeline: pipeline, Mode: runspec.IntakeExecute, Origin: runspec.OriginTrigger, Reason: input.reason, Agent: input.agent,
+		Concurrency: input.source.concurrency, Version: 1, Pipeline: pipeline, Mode: runspec.IntakeExecute, Origin: runspec.OriginTrigger, Reason: input.reason, Agent: input.agent,
 		Git: input.source.git, Source: input.source.source, Options: options, Env: env, EnvironmentSource: runspec.EnvironmentSubmitted,
 		RequestedArgs: args, SecretArgs: runspec.Optional[[]string]{Set: true, Value: secretArgs},
 	}}, nil

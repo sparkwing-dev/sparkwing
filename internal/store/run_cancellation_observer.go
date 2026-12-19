@@ -4,14 +4,26 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
+	"log/slog"
 )
 
 type runCancellationObserver func(context.Context, Team, string) error
 
+type cancellationDelivery uint8
+
+const (
+	requireCancellationNotice cancellationDelivery = iota
+	reconcileCancellationNotice
+)
+
 type runCancellationKey struct {
 	team  Team
 	runID string
+}
+
+type runCancellationNotice struct {
+	runCancellationKey
+	delivery cancellationDelivery
 }
 
 // SetRunCancellationObserver replaces the observer of committed run cancellation.
@@ -25,11 +37,17 @@ func (s *Store) SetRunCancellationObserver(observe func(context.Context, Team, s
 	s.runCancellations.Store(&observer)
 }
 
-func (t *storeTx) recordRunCancellation(team Team, runID string) {
+func (t *storeTx) recordRunCancellation(team Team, runID string, delivery cancellationDelivery) {
 	key := runCancellationKey{team, runID}
-	if !slices.Contains(t.cancelledRuns, key) {
-		t.cancelledRuns = append(t.cancelledRuns, key)
+	for i, notice := range t.cancelledRuns {
+		if notice.runCancellationKey == key {
+			if delivery == requireCancellationNotice {
+				t.cancelledRuns[i].delivery = delivery
+			}
+			return
+		}
 	}
+	t.cancelledRuns = append(t.cancelledRuns, runCancellationNotice{key, delivery})
 }
 
 func (t *storeTx) notifyRunCancellations() error {
@@ -41,8 +59,14 @@ func (t *storeTx) notifyRunCancellations() error {
 		return nil
 	}
 	var result error
-	for _, key := range t.cancelledRuns {
-		result = errors.Join(result, (*observer)(context.WithoutCancel(t.ctx), key.team, key.runID))
+	ctx := context.WithoutCancel(t.ctx)
+	for _, notice := range t.cancelledRuns {
+		err := (*observer)(ctx, notice.team, notice.runID)
+		if err != nil && notice.delivery == reconcileCancellationNotice {
+			slog.WarnContext(ctx, "machine cancellation deferred to reconciliation", "team", notice.team, "run", notice.runID, "err", err)
+			continue
+		}
+		result = errors.Join(result, err)
 	}
 	if result != nil {
 		return &runCancellationNotificationError{result}

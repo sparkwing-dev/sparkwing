@@ -113,6 +113,8 @@ CREATE TABLE runs (
     compact_exchange_json BLOB,
     compact_exchange_root TEXT NOT NULL DEFAULT '',
     list_inputs_json BLOB,
+    concurrency_repository TEXT NOT NULL DEFAULT '',
+    concurrency_ref TEXT NOT NULL DEFAULT '',
     UNIQUE(team,id),
     UNIQUE(team,number),
     CHECK((idempotency_key = '' AND idempotency_scope = '' AND idempotency_digest = '') OR (idempotency_key <> '' AND idempotency_scope <> '' AND idempotency_digest <> '')),
@@ -1625,6 +1627,8 @@ CREATE INDEX idx_runs_started ON runs(started_at DESC);
 CREATE INDEX idx_runs_pipeline ON runs(team,pipeline,(COALESCE(started_at,0)),id);
 
 CREATE INDEX idx_runs_sha_started ON runs(team,git_sha, started_at DESC);
+
+CREATE INDEX idx_runs_active_concurrency ON runs(team,concurrency_repository,pipeline,concurrency_ref,number DESC) WHERE concurrency_ref<>'' AND cancel_requested_at IS NULL AND finished_at IS NULL;
 
 CREATE INDEX idx_runs_branch_started ON runs(team,git_branch,(COALESCE(started_at,0)),id);
 

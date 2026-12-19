@@ -131,7 +131,7 @@ func openLocalProfileCache(ctx context.Context, environment []string, profile st
 	}
 	cache, closeCache, err := openProfileCache(ctx, environment, profile, selected.git, request.Source.Location.LocalCheckout)
 	if err == nil {
-		request.Git.Repository, request.Git.Ref, request.Git.DefaultBranch = selected.git.Repository, selected.git.Ref, selected.git.DefaultBranch
+		request.Git.Repository, request.Git.DefaultBranch = selected.git.Repository, selected.git.DefaultBranch
 	}
 	return cache, closeCache, err
 }
@@ -208,6 +208,10 @@ func prepareNativeLocalRun(ctx context.Context, home, directory, pipeline string
 			return localRunPreparation{}, err
 		}
 		defer func() { err = errors.Join(err, selection.execution.Close()) }()
+	}
+	group, err := selection.runConcurrency(ctx, flags, environment)
+	if err != nil {
+		return localRunPreparation{}, err
 	}
 	seal, err := captureLocalRunEnvironment(ctx, home, filepath.Dir(directory), flags.index, environment, snapshots, masker)
 	if err != nil {
@@ -292,7 +296,7 @@ func prepareNativeLocalRun(ctx context.Context, home, directory, pipeline string
 		return localRunPreparation{}, prepared.Declarations.Error(err)
 	}
 	return localRunPreparation{
-		identity: identity, project: selection.project, declarations: prepared.Declarations,
+		concurrency: group, identity: identity, project: selection.project, declarations: prepared.Declarations,
 		git:         selection.git,
 		source:      selection.source,
 		environment: seal, localSecrets: localSecrets, machine: machine, machineFile: configFile,

@@ -25,7 +25,7 @@ func (c *localController) LiveRunIDs(ctx context.Context, ids []string) (map[str
 	return c.tenant.LiveRunIDs(ctx, ids)
 }
 
-func (c *localController) TerminalRunIDs(ctx context.Context, ids []string) ([]string, error) {
+func (c *localController) TerminalRunIDs(ctx context.Context, ids []string) (map[string]bool, error) {
 	return c.tenant.TerminalRunIDs(ctx, ids)
 }
 

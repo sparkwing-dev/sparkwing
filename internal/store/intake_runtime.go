@@ -45,7 +45,7 @@ func (t *Tenant) ReplayRun(ctx context.Context, request IntakeRequest) (Admissio
 		if err != nil {
 			return err
 		}
-		result, found, err = replayAdmissionTx(ctx, tx, t.team, scope, request.IdempotencyKey, string(digest))
+		result, found, err = replayAdmissionTx(ctx, tx, t.team, scope, request.IdempotencyKey, string(digest), principal)
 		if err == nil && found {
 			_, err = t.validateAdmissionInputsTx(ctx, tx, result, request)
 		}
@@ -95,7 +95,7 @@ func admitRun(ctx context.Context, tx *storeTx, team Team, request IntakeRequest
 		return AdmissionResult{}, err
 	}
 	if request.IdempotencyKey != "" {
-		replay, found, err := replayAdmissionTx(ctx, tx, team, scope, request.IdempotencyKey, string(digest))
+		replay, found, err := replayAdmissionTx(ctx, tx, team, scope, request.IdempotencyKey, string(digest), principal)
 		if err == nil && found {
 			_, err = intakeAuthorityTx(ctx, tx, team, request)
 		}
@@ -224,6 +224,9 @@ func admitRun(ctx context.Context, tx *storeTx, team Team, request IntakeRequest
 		return AdmissionResult{}, err
 	}
 	if err = insertAdmissionTx(ctx, tx, team, result, snapshot, principal, request.IdempotencyKey, scope, string(digest), policy, now); err != nil {
+		return AdmissionResult{}, err
+	}
+	if err := enforceRunConcurrencyTx(ctx, tx, team, request, result, principal); err != nil {
 		return AdmissionResult{}, err
 	}
 	if err := bindSourceUploadTx(ctx, tx, team, request, result, principal); err != nil {
@@ -589,14 +592,21 @@ func routeIntakeTx(ctx context.Context, tx *storeTx, team Team, input *runspec.R
 	return nil
 }
 
-func replayAdmissionTx(ctx context.Context, tx *storeTx, team Team, scope, key, digest string) (AdmissionResult, bool, error) {
+func replayAdmissionTx(ctx context.Context, tx *storeTx, team Team, scope, key, digest string, principal capability.Principal) (AdmissionResult, bool, error) {
 	var id, previous string
-	err := tx.QueryRowContext(ctx, `SELECT id,idempotency_digest FROM runs WHERE team=? AND idempotency_scope=? AND idempotency_key=?`, team, scope, key).Scan(&id, &previous)
+	var enrolled runspec.RepoKey
+	var source runspec.Repository
+	err := tx.QueryRowContext(ctx, `SELECT id,idempotency_digest,concurrency_repository,repo_key,repo_display FROM runs WHERE team=? AND idempotency_scope=? AND idempotency_key=?`, team, scope, key).Scan(&id, &previous, &enrolled, &source.Key, &source.Display)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AdmissionResult{}, false, nil
 	}
 	if err != nil {
 		return AdmissionResult{}, false, err
+	}
+	if enrolled != "" {
+		if err := authorizeRunGroup(tx, principal, source, enrolled); err != nil {
+			return AdmissionResult{}, true, err
+		}
 	}
 	if previous != digest {
 		return AdmissionResult{}, true, authorityError(apierr.Conflict, "idempotency key has different intake inputs")

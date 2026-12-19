@@ -775,6 +775,58 @@ func TestGitHubAppPushRunsOnlyInTheInstallationsTeam(t *testing.T) {
 	}
 }
 
+func TestGitHubPushReplacesEarlierRunOnSameBranch(t *testing.T) {
+	f := newAppFixture(t)
+	who := f.ghUser(501, "olga")
+	f.connect(who, 501, 7, acmeAdmin)
+	team, err := f.store.ForTeam(t.Context(), store.Team(who.team))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := team.RecordCreditGrant(t.Context(), store.CreditGrantRequest{Kind: store.CreditGrantFree, AmountMicro: 100 * store.MicroCreditsPerCredit, Reference: "app-team-fixture", CreatedBy: "fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	if code := f.subscribe(who, "acme/widgets", "build", map[string]any{"push": true, "pull_request": true}); code != http.StatusOK {
+		t.Fatalf("subscribe=%d", code)
+	}
+	config := []byte("pipelines:\n- name: build\n  entrypoint: Build\n  cancellation: {max_active_runs: 1, eviction: fifo}\n")
+	for _, sha := range []string{headSHA, strings.Repeat("e", 40)} {
+		f.app.SetFile("acme/widgets", sha, ".sparkwing/sparkwing.yaml", config)
+		payload := pushPayload(7, 701, "acme/widgets", sha)
+		payload["ref"] = "refs/heads/feature"
+		code, out := f.deliver("push", payload, "")
+		if code != http.StatusAccepted || out["status"] != "dispatched" {
+			t.Fatalf("push=%d %v", code, out)
+		}
+	}
+	triggers := f.triggers(who.team)
+	if len(triggers) != 2 {
+		t.Fatalf("triggers=%+v", triggers)
+	}
+	for _, trigger := range triggers {
+		run, err := team.ReadRun(t.Context(), trigger.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if group := run.Request.Request.Concurrency; group == nil || group.Ref != "feature" || group.Repository != "gh:701" ||
+			(run.CancelRequestedAt != nil) != (trigger.GitSHA == headSHA) {
+			t.Fatalf("sha=%s, group=%+v, cancelled=%v", trigger.GitSHA, group, run.CancelRequestedAt)
+		}
+	}
+	if code, out := f.deliver("pull_request", prPayload(7, 701, "acme/widgets", 701), ""); code != http.StatusAccepted || out["status"] != "dispatched" {
+		t.Fatalf("PR=%d %v", code, out)
+	}
+	for _, trigger := range f.triggers(who.team) {
+		run, err := team.ReadRun(t.Context(), trigger.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if group := run.Request.Request.Concurrency; group == nil || group.Ref != "feature" || (run.CancelRequestedAt == nil) != run.Request.Request.PullRequest.Set {
+			t.Fatalf("PR head shared with push: group=%+v, cancelled=%v", group, run.CancelRequestedAt)
+		}
+	}
+}
+
 func TestGitHubAppRunLimitRefusesWithoutConsumingDelivery(t *testing.T) {
 	f := newAppFixture(t)
 	olga := f.ghUser(501, "olga")

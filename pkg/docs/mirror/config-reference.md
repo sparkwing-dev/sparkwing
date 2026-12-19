@@ -17,6 +17,7 @@ Reference tables for selected `.sparkwing/sparkwing.yaml` structs, generated fro
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `cancellation` | `pipelines.Cancellation` | no | Cancellation applies to pipelines that omit their own policy. |
 | `run` | `RunRestrictions` | no |  |
 | `args` | `map[string]string` | no |  |
 | `guards` | `Guards` | no |  |
@@ -27,6 +28,7 @@ Reference tables for selected `.sparkwing/sparkwing.yaml` structs, generated fro
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `cancellation` | `Cancellation` | no | Cancellation selects which events cancel matching standalone branch runs. |
 | `name` | `string` | **yes** | Name is the invocable name (`sparkwing run <name>`), independent of the SDK registration key. It must match `^[A-Za-z0-9][A-Za-z0-9._-]*$`. |
 | `entrypoint` | `string` | **yes** | Entrypoint is the key the SDK registered this entry's pipeline under, such as sparkwing.Register("Deploy", ...). Required. |
 | `source` | `string` | no | Source selects the Git ref to compile; jobs still execute in the submitted checkout. |
@@ -36,6 +38,13 @@ Reference tables for selected `.sparkwing/sparkwing.yaml` structs, generated fro
 | `guards` | `Guards` | no | Guards gate dispatch on where the run is dispatched, args, and git branch. Reject fires before any step runs when any token matches; Require fires when not every token matches. Token vocabulary: `where:local`, `where:controller`, `arg:<flag>=<value>`, `git:branch=<name>`, `git:branch=default`. A literal branch matches the checked-out head. The default token matches the repository's default branch: a GitHub App trigger records it, and any other run reads origin's HEAD from its checkout; a run that cannot resolve it is refused. `arg:` tokens read the merged argument set the run executes with, so a value supplied by defaults.args, this entry's own args: block or a flag's SDK default is guarded exactly like one typed on the command line. See pkg/pipelines/guards.go. |
 | `args` | `map[string]string` | no | Args supplies per-arg default values. Higher priority than a field's `default` tag; lower than an explicit operator CLI flag. Keyed by the field's `flag` tag on pipeline Inputs or a job's WithArgs[T]. |
 | `profile` | `string` | no | Profile pins the pipeline to the controller profile it names: `sparkwing run` refuses it, and `sparkwing pipeline trigger` accepts only --profile with this name. Empty leaves the pipeline unpinned. |
+
+## `cancellation`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `max_active_runs` | `int` | no | MaxActiveRuns limits queued and running invocations of one pipeline on the same ref. |
+| `eviction` | `string` | no | Eviction selects which active runs to cancel at capacity. fifo evicts in admission order. |
 
 ## Repository placement on a pipeline entry
 

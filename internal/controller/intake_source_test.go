@@ -462,7 +462,9 @@ func TestConsoleTriggerAdmitsSelectedSourceAndProvesRepository(t *testing.T) {
 			payload = `{"ref":"refs/heads/main","object":{"type":"commit","sha":"` + head + `"}}`
 		case "/repos/acme/app/compare/" + head + "...refs/heads/main":
 			payload = `{"status":"identical"}`
-		case "/repos/acme/app/git/ref/tags/main", "/repos/acme/app/contents/.sparkwing/sparkwing.yaml":
+		case "/repos/acme/app/contents/.sparkwing/sparkwing.yaml":
+			payload = "defaults:\n  cancellation: {max_active_runs: 1, eviction: fifo}\n"
+		case "/repos/acme/app/git/ref/tags/main":
 			status, payload = 404, `{"message":"Not Found"}`
 		default:
 			return nil, fmt.Errorf("unexpected GitHub request %s", r.URL)
@@ -489,6 +491,9 @@ func TestConsoleTriggerAdmitsSelectedSourceAndProvesRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := run.Request
+	if group := got.Request.Concurrency; group == nil || group.Ref != "main" || group.Repository != "gh:42" {
+		t.Fatalf("branch-only request has no run group: %+v", group)
+	}
 	if got.Request.Git.SHA != head || got.Request.Source.Ref != head || got.Provenance.Trust() != runspec.TrustAsserted || got.Provenance.ProvenRepository() != "gh:42" || !got.Provenance.SourceCredentialVerified() {
 		t.Fatalf("sealed git=%+v source ref=%q trust=%s proven=%q", got.Request.Git, got.Request.Source.Ref, got.Provenance.Trust(), got.Provenance.ProvenRepository())
 	}

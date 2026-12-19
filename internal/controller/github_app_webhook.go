@@ -20,6 +20,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/crons"
 	"github.com/sparkwing-dev/sparkwing/internal/routepolicy"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
+	"github.com/sparkwing-dev/sparkwing/internal/source"
 	"github.com/sparkwing-dev/sparkwing/internal/sourceurl"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/pkg/pipelines"
@@ -1018,7 +1019,7 @@ func (s *Server) startGitHubAppRun(
 		},
 		Source: runspec.Source{Location: runspec.SourceLocation{RemoteURL: "https://github.com/" + repo.Slug() + ".git", PipelineDir: ".sparkwing"}},
 	}
-	git, code, err := s.selectIntakeSource(r.Context(), tenant.Team(), &request, func(ctx context.Context, sha, name string) ([]byte, bool, error) {
+	git, code, config, err := s.selectIntakeSource(r.Context(), tenant.Team(), &request, func(ctx context.Context, sha, name string) ([]byte, bool, error) {
 		return s.githubApp.client.FileAtCommit(ctx, installation.InstallationID, repo.ID, repo.Owner, repo.Name, sha, name)
 	})
 	if refusal := (*apierr.Error)(nil); errors.As(err, &refusal) && refusal.Code == apierr.InvalidArgs {
@@ -1033,6 +1034,18 @@ func (s *Server) startGitHubAppRun(
 		head := runspec.RepoKey(fmt.Sprintf("gh:%d", in.headRepo))
 		request.PullRequest = runspec.Optional[runspec.PullRequest]{Set: true, Value: runspec.PullRequest{Number: int64(pr.Number), Action: pr.Action, BaseRepo: key, HeadRepo: head, Fork: head != key, BaseRef: pr.BaseRef, BaseSHA: pr.BaseSHA, HeadRef: pr.HeadRef, HeadSHA: pr.HeadSHA, Label: in.env["GITHUB_LABEL"], Merged: runspec.Optional[bool]{Set: in.env["GITHUB_MERGED"] != "", Value: in.env["GITHUB_MERGED"] == "true"}}}
 	}
+	var branch string
+	switch r.Header.Get("X-GitHub-Event") {
+	case "push", "create":
+		if head, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
+			branch = head
+		}
+	case "pull_request":
+		if request.PullRequest.Set && !request.PullRequest.Value.Fork && request.PullRequest.Value.Action != "closed" {
+			branch = request.PullRequest.Value.HeadRef
+		}
+	}
+	request.Concurrency = source.RunGroup(config.CancellationFor(plan.pipeline), key, branch)
 	_, credentialVerified, err := s.verifyIntakeSourceCredential(r.Context(), tenant.Team(), request)
 	unverifiedReason := ""
 	if err != nil {

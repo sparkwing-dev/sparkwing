@@ -77,11 +77,6 @@ func prepareNativeTrigger(ctx context.Context, flags triggerFlags) (result contr
 			return result, err
 		}
 	} else {
-		branch, branchErr := (triggerCheckout{directory: originalCheckout, environment: selected.checkout.environment}).read(ctx, "symbolic-ref", "--quiet", "--short", "HEAD")
-		if branchErr != nil && !gitExitCode(branchErr, 1) {
-			return result, branchErr
-		}
-		selected.git.Ref = branch
 		if err := snapshot.includeRevisions(ctx, selected.source.Location.RemoteURL, selected.git.SHA, selected.source.Ref); err != nil {
 			return result, err
 		}

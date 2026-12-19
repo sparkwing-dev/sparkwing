@@ -45,6 +45,7 @@ func main() {
 	section(&b, "Top level", structFields(cf, "Config"))
 	section(&b, "`defaults`", structFields(cf, "Defaults"))
 	section(&b, "Pipeline entry (a `pipelines:` list item)", structFields(pf, "Pipeline"))
+	section(&b, "`cancellation`", structFields(mustParse(filepath.Join(root, "pkg", "pipelines", "cancellation.go")), "Cancellation"))
 	var placementFields []fieldDoc
 	for _, field := range structFields(cf, "Pipeline") {
 		if field.yaml == "placement" || field.yaml == "jobs" {

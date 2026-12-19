@@ -44,6 +44,7 @@ var defaultWorktreeSnapshotLimits = worktreeSnapshotLimits{
 }
 
 type worktreeSnapshot struct {
+	tree        string
 	RepoRoot    string
 	BaseSHA     string
 	Baseline    bincache.WorkspaceBaseline
@@ -222,6 +223,7 @@ func captureSnapshot(ctx context.Context, env []string, start string, limits wor
 	if info.Size() > maxWorktreeSnapshotBytes {
 		return fail(fmt.Errorf("working-tree snapshot bundle is %d bytes; limit is %d bytes"+snapshotSizeRemedy, info.Size(), maxWorktreeSnapshotBytes))
 	}
+	snapshot.tree = tree
 	snapshot.SHA = sha
 	snapshot.BundlePath = bundlePath
 	snapshot.Size = sourceBytes

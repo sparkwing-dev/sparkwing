@@ -131,7 +131,7 @@ type storeTx struct {
 	ledgerTeams           []Team
 	insertedAuthorities   []capability.AuthorityRef
 	finishedLocalSecrets  []localSecretKey
-	cancelledRuns         []runCancellationKey
+	cancelledRuns         []runCancellationNotice
 	changedRuns           []runCancellationKey
 	changedLogs           []runCancellationKey
 	revoked               bool

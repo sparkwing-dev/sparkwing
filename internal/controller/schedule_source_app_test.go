@@ -104,7 +104,7 @@ func TestAppScheduleFireResolvesBothRevisionsThroughGitHub(t *testing.T) {
 					if got := r.URL.Query().Get("ref"); got != selectedExecution && got != execution {
 						t.Fatalf("configuration read at %q, want the fire-time execution commit or the default-branch head", got)
 					}
-					body = "pipelines:\n  - name: nightly\n    entrypoint: Nightly\n    placement:\n      prefer:\n        - target: team\n"
+					body = "defaults:\n  cancellation: {max_active_runs: 1, eviction: fifo}\npipelines:\n  - name: nightly\n    entrypoint: Nightly\n    placement:\n      prefer:\n        - target: team\n"
 					if tc.pin != "" {
 						body += "    source: " + tc.pin + "\n"
 					}
@@ -172,6 +172,9 @@ func TestAppScheduleFireResolvesBothRevisionsThroughGitHub(t *testing.T) {
 				t.Fatal(err)
 			}
 			request := admitted.Request.Request
+			if (request.Concurrency != nil) == tc.locked || !tc.locked && (request.Concurrency.Ref != "main" || request.Concurrency.Repository != "gh:701") {
+				t.Fatalf("locked=%v, group=%+v", tc.locked, request.Concurrency)
+			}
 			if request.Placement == nil || request.Placement.Revision != execution || len(request.Placement.Prefer) != 1 {
 				t.Fatalf("App schedule did not seal the default-branch placement at fire time: %+v", request.Placement)
 			}

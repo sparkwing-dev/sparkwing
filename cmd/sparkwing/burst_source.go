@@ -47,14 +47,6 @@ func captureBurstSnapshot(ctx context.Context, env []string, start string, inclu
 	return captureSnapshot(ctx, env, start, defaultWorktreeSnapshotLimits, nil, &burstSourceSelection{include: includedUntracked, exclude: excludedSecretFiles})
 }
 
-func (s *worktreeSnapshot) branch(ctx context.Context) (string, error) {
-	branch, err := gitOutput(ctx, s.RepoRoot, s.environment, "symbolic-ref", "--quiet", "--short", "HEAD")
-	if gitExitCode(err, 1) {
-		return "", nil
-	}
-	return strings.TrimSpace(branch), err
-}
-
 func checkoutDefaultBranch(ctx context.Context, env []string, root string, masker *secrets.Masker) (string, error) {
 	if !filepath.IsAbs(root) {
 		return "", errors.New("default branch lookup requires an absolute checkout")

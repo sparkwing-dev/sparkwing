@@ -137,6 +137,7 @@ func TestMachineRunArrivalsUpgradeFromSchema57(t *testing.T) {
 	if err := st.SaveMachineAdmission(t.Context(), state); err != nil {
 		t.Fatal(err)
 	}
+	store.RewindToSchema58ForTest(t, st)
 	if _, err := st.DB().ExecContext(t.Context(), "DROP TABLE local_machine_run_arrivals"); err != nil {
 		t.Fatal(err)
 	}

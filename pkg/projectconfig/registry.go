@@ -15,7 +15,7 @@ func (c *Config) Registry() *pipelines.Config {
 		return out
 	}
 	for _, p := range c.Pipelines {
-		entry := pipelines.Pipeline{Name: p.Name, Entrypoint: p.Entrypoint, Description: value(p.Description), Source: value(p.Source), Profile: value(p.Profile), Hidden: value(p.Hidden), Args: maps.Clone(p.Args)}
+		entry := pipelines.Pipeline{Cancellation: c.effectiveCancellation(p.Cancellation), Name: p.Name, Entrypoint: p.Entrypoint, Description: value(p.Description), Source: value(p.Source), Profile: value(p.Profile), Hidden: value(p.Hidden), Args: maps.Clone(p.Args)}
 		guards := p.Guards
 		if c.Defaults != nil {
 			entry.Args = maps.Clone(c.Defaults.Args)
@@ -36,6 +36,26 @@ func (c *Config) Registry() *pipelines.Config {
 		out.Pipelines = append(out.Pipelines, entry)
 	}
 	return out
+}
+
+// CancellationFor resolves the policy of a named pipeline, including an unlisted SDK entrypoint.
+func (c *Config) CancellationFor(name string) *pipelines.Cancellation {
+	if c == nil {
+		return nil
+	}
+	for _, p := range c.Pipelines {
+		if p.Name == name {
+			return c.effectiveCancellation(p.Cancellation)
+		}
+	}
+	return c.effectiveCancellation(nil)
+}
+
+func (c *Config) effectiveCancellation(override *pipelines.Cancellation) *pipelines.Cancellation {
+	if override == nil && c.Defaults != nil {
+		return c.Defaults.Cancellation
+	}
+	return override
 }
 
 func registryEvents(e Events) pipelines.Triggers {

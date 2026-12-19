@@ -1,5 +1,7 @@
 package projectconfig
 
+import "github.com/sparkwing-dev/sparkwing/pkg/pipelines"
+
 // Config excludes connection credentials because a checkout cannot choose where
 // a user's secrets are sent. Nil optional fields mean unset; explicit null fails.
 type Config struct {
@@ -12,6 +14,9 @@ type Config struct {
 
 // Defaults applies even when a pipeline has no entry in the project file.
 type Defaults struct {
+	// Cancellation applies to pipelines that omit their own policy.
+	Cancellation *pipelines.Cancellation `yaml:"cancellation,omitempty" json:"cancellation,omitempty"`
+
 	Run      *RunRestrictions  `yaml:"run,omitempty" json:"run,omitempty"`
 	Args     map[string]string `yaml:"args,omitempty" json:"args,omitempty"`
 	Guards   *Guards           `yaml:"guards,omitempty" json:"guards,omitempty"`
@@ -21,6 +26,9 @@ type Defaults struct {
 
 // Pipeline keeps author declarations separate from the host's sealed run spec.
 type Pipeline struct {
+	// Cancellation replaces this project's default for the pipeline.
+	Cancellation *pipelines.Cancellation `yaml:"cancellation,omitempty" json:"cancellation,omitempty"`
+
 	Run         *RunRestrictions  `yaml:"run,omitempty" json:"run,omitempty"`
 	Name        string            `yaml:"name" json:"name"`
 	Entrypoint  string            `yaml:"entrypoint" json:"entrypoint"`

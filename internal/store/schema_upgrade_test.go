@@ -172,6 +172,8 @@ func retirementSourceStore(t *testing.T, target *storetest.Target, version int) 
 	t.Helper()
 	st := target.Open(t)
 	switch version {
+	case 58:
+		store.RewindToSchema58ForTest(t, st)
 	case 56:
 		store.RewindToSchema56ForTest(t, st)
 	case 55:
@@ -1087,4 +1089,17 @@ func TestSchema54BackfillsOnlyListInputs(t *testing.T) {
 		inputs.Request.Git.Ref != "main" || inputs.Lineage.ParentRunID != "parent" || inputs.Lineage.RetryOf != "original" || inputs.Lineage.RetryReason != "retest" {
 		t.Fatalf("upgraded listing inputs: %d bytes, %+v", len(raw), inputs)
 	}
+}
+
+func TestSchema58UpgradesRunConcurrency(t *testing.T) {
+	bothDialects(t, func(t *testing.T, target *storetest.Target) {
+		retirementSourceStore(t, target, 58)
+		upgraded := target.Open(t)
+		if _, err := upgraded.DB().ExecContext(t.Context(), "SELECT concurrency_repository, concurrency_ref FROM runs LIMIT 0"); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(tableIndexes(t, upgraded, "runs"), "idx_runs_active_concurrency") {
+			t.Fatal("missing active concurrency index after upgrade")
+		}
+	})
 }

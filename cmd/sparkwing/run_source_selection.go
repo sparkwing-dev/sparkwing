@@ -18,11 +18,12 @@ import (
 )
 
 type localSourceSelection struct {
-	identity  clisurface.PipelineIdentity
-	project   *projectconfig.Config
-	git       runspec.Git
-	source    runspec.Source
-	execution *source.Entry
+	checkoutReader triggerCheckout
+	identity       clisurface.PipelineIdentity
+	project        *projectconfig.Config
+	git            runspec.Git
+	source         runspec.Source
+	execution      *source.Entry
 }
 
 func selectLocalRunSource(ctx context.Context, home, directory, pipeline string, flags runFlags, captured []string, masker *secrets.Masker) (_ localSourceSelection, resultErr error) {
@@ -95,8 +96,8 @@ func selectLocalRunSource(ctx context.Context, home, directory, pipeline string,
 	if flags.ref == "" {
 		// safety: a detached HEAD (exit 1) or a directory outside any repository
 		// (exit 128) records no branch; source acquisition reports a missing repository.
-		git.Ref, err = reader.read(ctx, "symbolic-ref", "--quiet", "--short", "HEAD")
-		if err != nil && !gitExitCode(err, 1) && !gitExitCode(err, 128) {
+		git.Ref, err = reader.attachedBranch(ctx)
+		if err != nil && !gitExitCode(err, 128) {
 			return localSourceSelection{}, err
 		}
 	}
@@ -112,7 +113,7 @@ func selectLocalRunSource(ctx context.Context, home, directory, pipeline string,
 	}
 	git.SHA = execution.SHA
 	selected.Ref, selected.WorkingTree, selected.CommittedCheckout = revision, working, flags.ref != ""
-	return localSourceSelection{identity: identity, project: cfg, execution: execution, git: git, source: selected}, nil
+	return localSourceSelection{checkoutReader: reader, identity: identity, project: cfg, execution: execution, git: git, source: selected}, nil
 }
 
 func (s localSourceSelection) checkout(ctx context.Context, home string, captured []string) (*source.Entry, error) {

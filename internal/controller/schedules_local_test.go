@@ -293,7 +293,7 @@ func checkLocalControllerScheduledIntake(t *testing.T, native bool) {
 	if err := os.Chmod(home, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	config := []byte("pipelines:\n  - name: ci\n    entrypoint: CI\n    source: origin/main\n    on:\n      schedule:\n        - cron: '* * * * *'\n          where: local\n")
+	config := []byte("defaults:\n  cancellation: {max_active_runs: 1, eviction: fifo}\npipelines:\n  - name: ci\n    entrypoint: CI\n    source: origin/main\n    on:\n      schedule:\n        - cron: '* * * * *'\n          where: local\n")
 	if err := os.MkdirAll(filepath.Join(checkout, ".sparkwing"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -409,6 +409,9 @@ func checkLocalControllerScheduledIntake(t *testing.T, native bool) {
 		t.Fatal(err)
 	}
 	request := sealed.Request.Request
+	if group := request.Concurrency; group == nil || group.Ref == "" || group.MaxActiveRuns != 1 {
+		t.Fatalf("following local schedule has no run group: %+v", group)
+	}
 	if sealed.Request.Hash == "" || !sealed.Request.AdmittedAt.Equal(due) || request.Origin != runspec.OriginSchedule || request.Source.Entrypoint != "CI" || request.Source.Ref != request.Git.SHA || request.Source.RequestedRef != "origin/main" || request.Source.Location.LocalCheckout != checkout || request.Env.Digest == "" || request.Actor.ID == "" || request.Git.App.Set || !strings.HasPrefix(request.Actor.ID, "local:") {
 		t.Fatalf("schedule lost sealed source or authority: %+v", sealed.Request)
 	}

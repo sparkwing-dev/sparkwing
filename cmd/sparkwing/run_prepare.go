@@ -20,6 +20,7 @@ import (
 )
 
 type localRunPreparation struct {
+	concurrency  *runspec.RunConcurrency
 	identity     clisurface.PipelineIdentity
 	project      *projectconfig.Config
 	declarations *runspec.DeclarationGate
@@ -113,7 +114,7 @@ func prepareLocalRunRequest(ctx context.Context, input localRunPreparation, flag
 		}
 	}
 	return controllerwire.CreateRunRequest{IdempotencyKey: flags.idempotencyKey, LocalSecrets: maps.Clone(input.localSecrets), Hook: flags.hook, Request: runspec.Request{
-		Version: 1, RequestID: flags.requestID, Agent: flags.agent, Pipeline: input.identity.Name, Mode: runspec.IntakeExecute, Origin: runspec.OriginLocal, Dispatch: runspec.DispatchHost,
+		Concurrency: input.concurrency, Version: 1, RequestID: flags.requestID, Agent: flags.agent, Pipeline: input.identity.Name, Mode: runspec.IntakeExecute, Origin: runspec.OriginLocal, Dispatch: runspec.DispatchHost,
 		LocalSecretNames: slices.Sorted(maps.Keys(input.localSecrets)),
 		LocalForeground:  localRunNeedsCLIHost(flags, options.Publish.Value),
 		RequestedArgs:    requested, SecretArgs: runspec.Optional[[]string]{Set: true, Value: secretArgs},
