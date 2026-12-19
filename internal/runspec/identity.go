@@ -10,6 +10,16 @@ import (
 	"strings"
 )
 
+// OriginTrackingBranch returns the branch selected by an origin-qualified remote fetch.
+func OriginTrackingBranch(ref string) (string, bool) {
+	for _, prefix := range []string{"origin/", "refs/remotes/origin/"} {
+		if branch, ok := strings.CutPrefix(ref, prefix); ok {
+			return branch, true
+		}
+	}
+	return "", false
+}
+
 // CanonicalRepository treats resolved GitHub IDs as identity, never authority.
 func CanonicalRepository(in RepoInput) (Repository, error) {
 	display := safeDisplay(in.Display)

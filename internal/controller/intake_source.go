@@ -141,11 +141,13 @@ func (s *Server) selectFetchedSource(ctx context.Context, request *runspec.Reque
 		return store.FetchedRepository{}, nil
 	}
 	ref := request.Git.Ref
-	if ref == "" || runspec.IsCommitID(ref) || strings.HasPrefix(ref, "refs/") && !strings.HasPrefix(ref, "refs/heads/") && !strings.HasPrefix(ref, "refs/tags/") {
+	_, originBranch := runspec.OriginTrackingBranch(ref)
+	if ref == "" || runspec.IsCommitID(ref) || strings.HasPrefix(ref, "refs/") && !strings.HasPrefix(ref, "refs/heads/") && !strings.HasPrefix(ref, "refs/tags/") && !originBranch {
 		return store.FetchedRepository{}, nil
 	}
 	probe := *request
 	probe.Git.SHA, probe.Source.Ref, probe.Source.RequestedRef = "", "", ""
+	probe.Concurrency = nil
 	git, selected, err := selectSource(ctx, &probe)
 	fetched := store.FetchedRepository{ID: id, Name: git.RepositoryName.Value}
 	// safety: the head the App resolved is claimed when the code ran there.
@@ -158,9 +160,7 @@ func (s *Server) selectFetchedSource(ctx context.Context, request *runspec.Reque
 		}
 		git.Ref = request.Git.Ref
 		request.Git, request.Source = git, selected
-		if request.Concurrency == nil {
-			request.Concurrency = probe.Concurrency
-		}
+		request.Concurrency = probe.Concurrency
 		request.Options.Requires = probe.Options.Requires
 		return fetched, nil
 	}
@@ -214,9 +214,11 @@ func (s *Server) appSourceSelector(team store.Team) func(context.Context, *runsp
 		}
 		git.RepositoryName = runspec.Optional[string]{Set: true, Value: repository.FullName}
 		git, err = qualifyFetchedRef(ctx, git, access.resolveGitHubAppRef(spec))
-		if branch, ok := strings.CutPrefix(git.Ref, "refs/heads/"); ok {
-			request.Concurrency = source.RunGroup(config.CancellationFor(request.Pipeline), git.Repository.Key, branch)
+		branch, named := strings.CutPrefix(git.Ref, "refs/heads/")
+		if !named {
+			branch, _ = runspec.OriginTrackingBranch(git.Ref)
 		}
+		request.Concurrency = source.RunGroup(config.CancellationFor(request.Pipeline), git.Repository.Key, branch)
 		return git, selected, err
 	}
 }

@@ -385,6 +385,7 @@ type scheduleFollowPolicy struct {
 	scheduleFixturePolicy
 	revision *string
 	failure  *error
+	limit    int
 }
 
 func (p scheduleFollowPolicy) ResolveScheduleSource(ctx context.Context, row CronSchedule, request runspec.Request) (runspec.Request, error) {
@@ -394,6 +395,9 @@ func (p scheduleFollowPolicy) ResolveScheduleSource(ctx context.Context, row Cro
 	request, err := p.scheduleFixturePolicy.ResolveScheduleSource(ctx, row, request)
 	request.Git.SHA = *p.revision
 	request.Source.Ref = request.Git.SHA
+	if p.limit > 0 && row.LockedRef == "" {
+		request.Concurrency = &runspec.RunConcurrency{Repository: request.Git.Repository.Key, Ref: request.Git.Ref, MaxActiveRuns: p.limit, Eviction: "fifo"}
+	}
 	return request, err
 }
 
@@ -431,7 +435,7 @@ func TestAppScheduleReplayKeepsFirstSealWithoutSourceProvider(t *testing.T) {
 func TestScheduleReplayKeepsFirstSealAfterFollowedRevisionMoves(t *testing.T) {
 	tenant, a, body, now := consentedScheduleFixture(t)
 	revision := "0123456789abcdef0123456789abcdef01234567"
-	tenant.s.intakePolicy = scheduleFollowPolicy{scheduleFixturePolicy: tenant.s.intakePolicy.(scheduleFixturePolicy), revision: &revision}
+	tenant.s.intakePolicy = scheduleFollowPolicy{scheduleFixturePolicy: tenant.s.intakePolicy.(scheduleFixturePolicy), revision: &revision, limit: 1}
 	body.Follow = true
 	ids, _, err := tenant.ReplaceAuthorizedSchedules(t.Context(), a, body)
 	if err != nil {
@@ -459,6 +463,17 @@ func TestScheduleReplayKeepsFirstSealAfterFollowedRevisionMoves(t *testing.T) {
 	_, again, replayed, err := tenant.RunAuthorizedSchedule(t.Context(), a, row.ID, "manual-follow")
 	if err != nil || !replayed || manual != again {
 		t.Fatalf("manual followed replay: %s %t %v", again, replayed, err)
+	}
+	if err := tenant.SetCronScheduleLock(t.Context(), row.ID, CronLock{Ref: revision}); err != nil {
+		t.Fatal(err)
+	}
+	_, again, replayed, err = tenant.RunAuthorizedSchedule(t.Context(), a, row.ID, "manual-follow")
+	if err != nil || !replayed || manual != again {
+		t.Fatalf("replay after pinning schedule: %s %t %v", again, replayed, err)
+	}
+	survivor, err := tenant.ReadRun(t.Context(), manual)
+	if err != nil || survivor.CancelRequestedAt != nil {
+		t.Fatalf("replay retired its original run: cancelled=%v, err=%v", survivor.CancelRequestedAt, err)
 	}
 	rewriteSchemaCount(t, tenant.s.db, "runs", 2)
 }

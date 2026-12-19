@@ -55,10 +55,8 @@ func ResolveRef(ctx context.Context, spec Spec, ref string, options Options) (st
 }
 
 func normalizeRef(ref string) (string, bool) {
-	for _, prefix := range []string{"origin/", "refs/remotes/origin/"} {
-		if branch, ok := strings.CutPrefix(ref, prefix); ok {
-			return "refs/heads/" + branch, true
-		}
+	if branch, ok := runspec.OriginTrackingBranch(ref); ok {
+		return "refs/heads/" + branch, true
 	}
 	return ref, false
 }

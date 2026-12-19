@@ -18,7 +18,7 @@ func (s localSourceSelection) runConcurrency(ctx context.Context, flags runFlags
 	if err != nil || group == nil {
 		return nil, err
 	}
-	if s.source.WorkingTree {
+	if !s.source.CommittedCheckout {
 		status, err := s.checkoutReader.read(ctx, "status", "--porcelain=v1", "--untracked-files=normal")
 		if err != nil || status != "" {
 			return nil, err

@@ -23,7 +23,7 @@ gives a ready workflow. Move triggers, secrets and runners over once the pipelin
 | [`if`](#if) | `SkipIf`, `OnFailure`, `AfterRun` | Works today |
 | [`secrets.*`](#secrets) | Declared secrets, `sparkwing secrets set` | Works today. Environments: [Not yet](known-limitations.md#no-deployment-environments) |
 | [`upload-artifact` / `download-artifact`](#artifacts) | `Artifacts` and `Consumes` | Works differently |
-| [`concurrency`](#concurrency) | Concurrency groups | Works today. `cancel-in-progress`: [Not yet](known-limitations.md#superseded-runs-are-not-cancelled) |
+| [`concurrency`](#concurrency) | Job concurrency groups and [pipeline run limits](authoring-pipelines.md#limit-active-runs-per-pipeline-and-ref) | Supports job capacity and replacing older branch runs |
 | [`on.schedule`](#schedule) | `on.schedule` in `.sparkwing/sparkwing.yaml` | Works today |
 | [`workflow_dispatch` inputs](#workflow_dispatch-inputs) | Typed pipeline inputs | Works today |
 | [Deploy on push to `main`](#deploy-on-main) | `on.push.branches` plus run guards | Works differently |
@@ -492,8 +492,10 @@ const deploys = new ConcurrencyGroup("production-deploy", { scope: "global", cap
 plan.job("deploy", async (ctx) => { await ctx.bash("echo deploying").run(); }).concurrency(deploys);
 ```
 
-`cancel-in-progress: true`, which cancels the older run of a branch when a newer push arrives, has no equivalent yet.
-See [known limitations](known-limitations.md#superseded-runs-are-not-cancelled).
+For a workflow that replaces its previous run on the same branch, set
+`cancellation: {max_active_runs: 1, eviction: fifo}` on the equivalent pipeline.
+Use `defaults.cancellation` to apply the limit across pipelines. Each pipeline
+has its own slots. See [active run limits](authoring-pipelines.md#limit-active-runs-per-pipeline-and-ref).
 
 ## Schedule
 

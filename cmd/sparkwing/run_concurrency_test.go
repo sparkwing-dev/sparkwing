@@ -92,7 +92,6 @@ pipelines:
 	if err != nil || hosted.concurrency == nil || hosted.concurrency.Ref != numericBranch {
 		t.Fatalf("implicit hex branch: hosted=%+v, err=%v", hosted.concurrency, err)
 	}
-
 }
 
 func TestFilesystemOriginsShareRunLimit(t *testing.T) {
@@ -144,13 +143,18 @@ func TestUploadedRunLimitUsesCapturedTree(t *testing.T) {
 		if err != nil || (selected.concurrency != nil) == dirty {
 			t.Fatalf("dirty=%v: group=%+v, err=%v", dirty, selected.concurrency, err)
 		}
-		local, err := selectLocalRunSource(t.Context(), t.TempDir(), filepath.Join(repo, ".sparkwing"), "ci", runFlags{}, os.Environ(), secrets.NewMasker())
-		if err != nil {
-			t.Fatal(err)
-		}
-		group, err := local.runConcurrency(t.Context(), runFlags{}, os.Environ())
-		if err != nil || (group != nil) == dirty {
-			t.Fatalf("local dirty=%v: group=%+v, err=%v", dirty, group, err)
+		for _, flags := range []runFlags{{}, {pipelineRef: "HEAD"}} {
+			local, err := selectLocalRunSource(t.Context(), t.TempDir(), filepath.Join(repo, ".sparkwing"), "ci", flags, os.Environ(), secrets.NewMasker())
+			if err != nil {
+				t.Fatal(err)
+			}
+			group, err := local.runConcurrency(t.Context(), flags, os.Environ())
+			if closeErr := local.execution.Close(); closeErr != nil {
+				t.Fatal(closeErr)
+			}
+			if err != nil || (group != nil) == dirty {
+				t.Fatalf("local dirty=%v, pipeline-ref=%q: group=%+v, err=%v", dirty, flags.pipelineRef, group, err)
+			}
 		}
 	}
 }

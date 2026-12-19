@@ -65,10 +65,12 @@ Drop `paths` and skip jobs in code instead: compare `changedFiles` from the Git 
 Repository YAML reads only `on.push.branches` and `on.pull_request`. Subscribe a release pipeline to tags or releases
 under **Team → GitHub → Advanced** ([manual subscriptions](github-app.md#manual-subscriptions)).
 
-### Superseded runs are not cancelled
+### Run replacement requires an admitted run
 
-A new push to a branch or pull request does not cancel its older run, so both run to completion. Cancel the older one
-with `sparkwing runs cancel`, and keep pull request pipelines short.
+Set `max_active_runs: 1` and `eviction: fifo` on a pipeline to cancel its older
+run when the next run on that branch is admitted. A push that starts no pipeline
+leaves existing runs active. You can cancel one with `sparkwing runs cancel`.
+See [active run limits](authoring-pipelines.md#limit-active-runs-per-pipeline-and-ref).
 
 ## Secrets and deployments
 

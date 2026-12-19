@@ -463,7 +463,7 @@ func TestConsoleTriggerAdmitsSelectedSourceAndProvesRepository(t *testing.T) {
 		case "/repos/acme/app/compare/" + head + "...refs/heads/main":
 			payload = `{"status":"identical"}`
 		case "/repos/acme/app/contents/.sparkwing/sparkwing.yaml":
-			payload = "defaults:\n  cancellation: {max_active_runs: 1, eviction: fifo}\n"
+			payload = "defaults:\n  cancellation: {max_active_runs: 1, eviction: fifo}\npipelines:\n- {name: owned, entrypoint: Owned, cancellation: {}}\n"
 		case "/repos/acme/app/git/ref/tags/main":
 			status, payload = 404, `{"message":"Not Found"}`
 		default:
@@ -499,5 +499,30 @@ func TestConsoleTriggerAdmitsSelectedSourceAndProvesRepository(t *testing.T) {
 	}
 	if trigger, id, ref, sha := got.Provenance.OIDC(); trigger != "manual" || id != 42 || ref != "refs/heads/main" || sha != head || got.Provenance.Repository() != "acme/app" || got.Request.Git.Ref != "main" {
 		t.Fatalf("OIDC identity = %s %d %q %q repository %q", trigger, id, ref, sha, got.Provenance.Repository())
+	}
+	body = strings.Replace(body, `"console"`, `"origin-follow"`, 1)
+	body = strings.Replace(body, `"ref":"main"`, `"ref":"origin/main"`, 1)
+	body = strings.Replace(body, `"version":1`, `"version":1,"concurrency":{"repository":"gh:42","ref":"main","max_active_runs":8,"eviction":"fifo"}`, 1)
+	w = resumeHTTP(s, session, "/api/v1/runs", body)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("origin/main trigger: HTTP %d %s", w.Code, w.Body)
+	}
+	prior, err := tenant.ReadRun(t.Context(), created.RunID)
+	if err != nil || prior.CancelRequestedAt == nil {
+		t.Fatalf("origin/main must replace main at the selected manifest's limit: cancelled=%v, err=%v", prior.CancelRequestedAt, err)
+	}
+	body = strings.Replace(body, `"origin-follow"`, `"pipeline-override"`, 1)
+	body = strings.Replace(body, `"pipeline":"p"`, `"pipeline":"owned"`, 1)
+	body = strings.Replace(body, `"ref":"origin/main"`, `"ref":"refs/remotes/origin/main"`, 1)
+	w = resumeHTTP(s, session, "/api/v1/runs", body)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("opted-out pipeline: HTTP %d %s", w.Code, w.Body)
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	owned, err := tenant.ReadRun(t.Context(), created.RunID)
+	if err != nil || owned.Request.Request.Concurrency != nil {
+		t.Fatalf("caller overrode pipeline opt-out: group=%+v, err=%v", owned.Request.Request.Concurrency, err)
 	}
 }

@@ -20,7 +20,13 @@ func enforceRunConcurrencyTx(ctx context.Context, tx *storeTx, team Team, reques
 	if group == nil || input.Mode != runspec.IntakeExecute || request.Request.Lineage.RetryOf != "" || input.Lineage.ParentRunID != "" {
 		return nil
 	}
+	if tx.scheduleAdmission != nil && tx.scheduleAdmission.schedule.LockedRef != "" {
+		return ErrInvalidInput
+	}
 	ref := input.Git.Ref
+	if branch, ok := runspec.OriginTrackingBranch(ref); ok && input.Source.FetchedFromRemote() && ref != group.Ref {
+		ref = "refs/heads/" + branch
+	}
 	if tx.appAdmission != nil && input.PullRequest.Set {
 		pr := input.PullRequest.Value
 		if !pr.Fork && pr.HeadRepo == input.Git.Repository.Key && ref == "refs/pull/"+strconv.FormatInt(pr.Number, 10)+"/head" {
@@ -102,7 +108,7 @@ func authorizeRunGroup(tx *storeTx, p capability.Principal, source runspec.Repos
 	// A verified delivery or schedule rechecks its repository consent in this
 	// transaction. Its limit came from the controller's selected project config.
 	if tx.appAdmission != nil && tx.appAdmission.authority() == p.Authority && group == source.Key ||
-		tx.scheduleAdmission != nil && tx.scheduleAdmission.authority() == p.Authority && tx.scheduleAdmission.schedule.LockedRef == "" {
+		tx.scheduleAdmission != nil && tx.scheduleAdmission.authority() == p.Authority {
 		return nil
 	}
 	if !slices.Contains(p.Capability.Grants, capability.RunsControl) || p.Capability.Binding.Kind != capability.BindingNone {
