@@ -83,6 +83,9 @@ func (g *gitClient) output(ctx context.Context, directory, remote, input string,
 		if !g.combined {
 			out = nil
 		}
+		for len(args) > 2 && args[0] == "-c" {
+			args = args[2:]
+		}
 		return out, fmt.Errorf("source git %s failed: %w", args[0], err)
 	}
 	return out, nil

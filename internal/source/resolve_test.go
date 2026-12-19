@@ -104,3 +104,11 @@ func TestResolveRefRefusesAmbiguousNamesAndCommitPrefixes(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveRefNamesTheFailedGitCommand(t *testing.T) {
+	spec := source.Spec{LocalCheckout: t.TempDir()}
+	options := source.Options{GitAccess: source.GitAccessOwner, Base: procenv.Base{Local: true, Captured: sourcetest.Environment(t)}}
+	if _, err := source.ResolveRef(t.Context(), spec, "topic", options); err == nil || !strings.Contains(err.Error(), "source git rev-parse failed") {
+		t.Fatalf("ref resolution outside a checkout returned %v", err)
+	}
+}
