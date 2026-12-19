@@ -12,8 +12,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
 
-// The team intake lock serializes selection with insertion. A replay returns
-// before this point and any subsequent admission failure rolls back evictions.
+// safety: intake holds the team lock after replay detection, so insertion and eviction commit together.
 func enforceRunConcurrencyTx(ctx context.Context, tx *storeTx, team Team, request IntakeRequest, admitted AdmissionResult, principal capability.Principal) error {
 	input := admitted.Request.Request
 	group := input.Concurrency
@@ -69,8 +68,7 @@ func enforceRunConcurrencyTx(ctx context.Context, tx *storeTx, team Team, reques
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return err
 	}
-	// A reduced limit can evict several runs. Acquire all work locks before
-	// any cancellation takes the shared billing ledger lock.
+	// safety: when the limit shrinks, all victim locks must precede the shared billing ledger lock.
 	if len(victims) > 1 {
 		for _, id := range victims {
 			if err := lockStateRunTx(ctx, tx, team, string(id)); err != nil {
@@ -105,8 +103,7 @@ func enforceRunConcurrencyTx(ctx context.Context, tx *storeTx, team Team, reques
 }
 
 func authorizeRunGroup(tx *storeTx, p capability.Principal, source runspec.Repository, group runspec.RepoKey) error {
-	// A verified delivery or schedule rechecks its repository consent in this
-	// transaction. Its limit came from the controller's selected project config.
+	// safety: automatic admissions recheck repository consent in this transaction and use controller-selected limits.
 	if tx.appAdmission != nil && tx.appAdmission.authority() == p.Authority && group == source.Key ||
 		tx.scheduleAdmission != nil && tx.scheduleAdmission.authority() == p.Authority {
 		return nil

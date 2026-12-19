@@ -36,8 +36,7 @@ func LocalGroupRepository(ctx context.Context, directory string, environment []s
 	if err != nil && !gitExit(err, 2) {
 		return "", err
 	}
-	// Git treats a colon before the first slash as an SSH remote. A colon
-	// later in a relative or absolute filesystem path is a filename character.
+	// safety: Git recognizes an SSH remote only if the colon precedes the first slash.
 	first, _, _ := strings.Cut(filepath.ToSlash(remote), "/")
 	switch {
 	case strings.HasPrefix(remote, "file://"):

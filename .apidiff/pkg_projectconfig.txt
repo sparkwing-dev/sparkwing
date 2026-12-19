@@ -6,9 +6,12 @@ type Config struct {
 	Pipelines        []Pipeline
 	Sparks           []Spark
 }
+func (c *Config) CancellationFor(name string) *pipelines.Cancellation
 func (c *Config) Registry() *pipelines.Config
 func (c *Config) RepositoryPlacement(pipeline, revision string) (*runspec.RepositoryPlacement, error)
 type Defaults struct {
+	Cancellation *pipelines.Cancellation
+
 	Run      *RunRestrictions
 	Args     map[string]string
 	Guards   *Guards
@@ -38,6 +41,8 @@ func Load(path string) (*Config, error)
 func LoadSparksManifest(sparkwingDir string) (*sparks.Manifest, error)
 func Parse(raw []byte) (*Config, error)
 type Pipeline struct {
+	Cancellation *pipelines.Cancellation
+
 	Run         *RunRestrictions
 	Name        string
 	Entrypoint  string

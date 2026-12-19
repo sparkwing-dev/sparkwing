@@ -68,7 +68,7 @@ func (c triggerCheckout) runConcurrency(ctx context.Context, git *runspec.Git, r
 		}
 	}
 	if requested, ok := runspec.OriginTrackingBranch(git.Ref); !local && (!ok || requested != branch) {
-		// A custom fetch mapping or origin/HEAD can use a different local name for the selected branch.
+		// safety: a custom fetch mapping or origin/HEAD can name the same upstream branch differently.
 		git.Ref = "refs/heads/" + branch
 	}
 	return source.RunGroup(policy, git.Repository.Key, branch), nil

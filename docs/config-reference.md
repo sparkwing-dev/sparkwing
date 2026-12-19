@@ -28,7 +28,7 @@ Reference tables for selected `.sparkwing/sparkwing.yaml` structs, generated fro
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `cancellation` | `Cancellation` | no | Cancellation selects which events cancel matching standalone branch runs. |
+| `cancellation` | `Cancellation` | no | Cancellation bounds active standalone runs of this pipeline on each branch. |
 | `name` | `string` | **yes** | Name is the invocable name (`sparkwing run <name>`), independent of the SDK registration key. It must match `^[A-Za-z0-9][A-Za-z0-9._-]*$`. |
 | `entrypoint` | `string` | **yes** | Entrypoint is the key the SDK registered this entry's pipeline under, such as sparkwing.Register("Deploy", ...). Required. |
 | `source` | `string` | no | Source selects the Git ref to compile; jobs still execute in the submitted checkout. |

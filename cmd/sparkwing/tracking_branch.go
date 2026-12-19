@@ -2,8 +2,7 @@ package main
 
 import "strings"
 
-// trackedSourceBranch reverses origin's fetch mappings. A tag, custom ref, or
-// tracking ref that could have come from different sources identifies no branch.
+// safety: only an unambiguous mapping to an upstream branch can identify a group for cancellation.
 func trackedSourceBranch(tracking string, refspecs []string) string {
 	var selected string
 	for _, spec := range refspecs {

@@ -1,5 +1,11 @@
 # pkg/pipelines
 
+type Cancellation struct {
+	MaxActiveRuns *int
+
+	Eviction string
+}
+func (p *Cancellation) Validate() error
 type Config struct {
 	Pipelines []Pipeline
 }
@@ -49,6 +55,8 @@ const MaxScheduleNameLen = 40
 func Parse(r io.Reader) (*Config, error)
 func ParseGuardToken(raw string) (GuardToken, error)
 type Pipeline struct {
+	Cancellation *Cancellation
+
 	Name string
 
 	Entrypoint string
