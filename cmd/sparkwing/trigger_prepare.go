@@ -68,6 +68,10 @@ func (c triggerCheckout) read(ctx context.Context, args ...string) (string, erro
 	return strings.TrimSuffix(string(out), "\n"), nil
 }
 
+func (c triggerCheckout) resolveRevision(ctx context.Context, ref string) (string, string, error) {
+	return source.ResolveCheckoutRevision(ref, func(args ...string) (string, error) { return c.read(ctx, args...) })
+}
+
 func (c triggerCheckout) attachedBranch(ctx context.Context) (string, error) {
 	return source.AttachedBranch(ctx, c.directory, c.environment)
 }
@@ -173,11 +177,11 @@ func prepareTriggerSource(ctx context.Context, input triggerSourceInput) (prepar
 		ref = "HEAD"
 	}
 	options := source.Options{GitAccess: source.GitAccessOwner, Base: procenv.Base{Local: true, Captured: input.environment, Masker: secrets.NewMasker()}, BuildEnvironment: buildEnv}
-	var sha string
+	var sha, selector string
 	if input.snapshot != nil && input.ref == "" {
-		sha = input.snapshot.SHA
+		sha, selector = input.snapshot.SHA, input.snapshot.selectedRef
 	} else {
-		sha, err = source.ResolveRef(ctx, source.Spec{LocalCheckout: checkout}, ref, options)
+		sha, selector, err = source.ResolveNamedRef(ctx, source.Spec{LocalCheckout: checkout}, ref, options)
 		if err != nil {
 			return result, err
 		}
@@ -199,11 +203,13 @@ func prepareTriggerSource(ctx context.Context, input triggerSourceInput) (prepar
 	if err != nil {
 		return result, err
 	}
+	if input.ref == "HEAD" {
+		selector = ""
+	}
 	git := runspec.Git{Repository: repository, SHA: sha, Ref: input.ref}
 	if input.ref == "" {
-		git.Ref, err = reader.attachedBranch(ctx)
-		if err != nil {
-			return result, err
+		if branch, attached := strings.CutPrefix(selector, "refs/heads/"); attached {
+			git.Ref = branch
 		}
 	}
 	branch, err := read("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
@@ -227,7 +233,7 @@ func prepareTriggerSource(ctx context.Context, input triggerSourceInput) (prepar
 	if entry := cfg.Project().Registry().Find(identity.Name); entry != nil {
 		profile = entry.Profile
 	}
-	group, err := reader.runConcurrency(ctx, git, input.ref, cfg.Project().CancellationFor(identity.Name), input.snapshot)
+	group, err := reader.runConcurrency(ctx, &git, selector, cfg.Project().CancellationFor(identity.Name), input.snapshot)
 	if err != nil {
 		return result, err
 	}

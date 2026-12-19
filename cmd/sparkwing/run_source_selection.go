@@ -19,6 +19,7 @@ import (
 
 type localSourceSelection struct {
 	checkoutReader triggerCheckout
+	selectedRef    string
 	identity       clisurface.PipelineIdentity
 	project        *projectconfig.Config
 	git            runspec.Git
@@ -37,7 +38,7 @@ func selectLocalRunSource(ctx context.Context, home, directory, pipeline string,
 		return localSourceSelection{}, err
 	}
 	reader := triggerCheckout{directory: root, environment: slices.Collect(environment.Values())}
-	sha := ""
+	var sha, selectedRef string
 	if flags.ref != "" {
 		revision := flags.ref
 		if flags.commit != "" {
@@ -46,7 +47,7 @@ func selectLocalRunSource(ctx context.Context, home, directory, pipeline string,
 			}
 			revision = flags.commit
 		}
-		sha, err = reader.read(ctx, "rev-parse", "--verify", "--end-of-options", revision+"^{commit}")
+		sha, selectedRef, err = reader.resolveRevision(ctx, revision)
 		if err != nil {
 			return localSourceSelection{}, err
 		}
@@ -97,6 +98,7 @@ func selectLocalRunSource(ctx context.Context, home, directory, pipeline string,
 		// safety: a detached HEAD (exit 1) or a directory outside any repository
 		// (exit 128) records no branch; source acquisition reports a missing repository.
 		git.Ref, err = reader.attachedBranch(ctx)
+		selectedRef = "refs/heads/" + git.Ref
 		if err != nil && !gitExitCode(err, 128) {
 			return localSourceSelection{}, err
 		}
@@ -113,7 +115,7 @@ func selectLocalRunSource(ctx context.Context, home, directory, pipeline string,
 	}
 	git.SHA = execution.SHA
 	selected.Ref, selected.WorkingTree, selected.CommittedCheckout = revision, working, flags.ref != ""
-	return localSourceSelection{checkoutReader: reader, identity: identity, project: cfg, execution: execution, git: git, source: selected}, nil
+	return localSourceSelection{checkoutReader: reader, selectedRef: selectedRef, identity: identity, project: cfg, execution: execution, git: git, source: selected}, nil
 }
 
 func (s localSourceSelection) checkout(ctx context.Context, home string, captured []string) (*source.Entry, error) {

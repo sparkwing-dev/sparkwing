@@ -46,7 +46,7 @@ func Select(ctx context.Context, spec Spec, pipeline string, git runspec.Git, co
 		var sha string
 		var err error
 		if options.ResolveRef != nil {
-			sha, err = resolveReference(ref, false, func(refs []string) (map[string]string, error) {
+			sha, _, err = resolveReference(ref, false, func(refs []string) (map[string]string, error) {
 				commits := make(map[string]string)
 				for _, candidate := range refs {
 					sha, err := options.ResolveRef(ctx, candidate)

@@ -45,6 +45,7 @@ var defaultWorktreeSnapshotLimits = worktreeSnapshotLimits{
 
 type worktreeSnapshot struct {
 	tree        string
+	selectedRef string
 	RepoRoot    string
 	BaseSHA     string
 	Baseline    bincache.WorkspaceBaseline
@@ -93,11 +94,11 @@ func captureSnapshot(ctx context.Context, env []string, start string, limits wor
 	if cfg != nil {
 		allowedSecretFiles = append(allowedSecretFiles, cfg.AllowSecretFiles...)
 	}
-	baseSHA, err := gitOutput(ctx, repoRoot, env, "rev-parse", "--verify", "HEAD^{commit}")
+	reader := triggerCheckout{directory: repoRoot, environment: env}
+	baseSHA, selectedRef, err := reader.resolveRevision(ctx, "HEAD")
 	if err != nil {
 		return nil, fmt.Errorf("working-tree snapshot requires an existing HEAD commit: %w", err)
 	}
-	baseSHA = strings.TrimSpace(baseSHA)
 	objectFormat, err := gitOutput(ctx, repoRoot, env, "rev-parse", "--show-object-format")
 	if err != nil {
 		return nil, fmt.Errorf("inspect Git object format: %w", err)
@@ -139,6 +140,7 @@ func captureSnapshot(ctx context.Context, env []string, start string, limits wor
 	snapshot := &worktreeSnapshot{
 		RepoRoot:    repoRoot,
 		BaseSHA:     baseSHA,
+		selectedRef: selectedRef,
 		Baseline:    resolveSnapshotBaseline(ctx, env, repoRoot),
 		tempDir:     tempDir,
 		environment: env,

@@ -14,22 +14,31 @@ var errRefUnavailable = errors.New("source revision is unavailable")
 
 // ResolveRef looks up ref in the authorized acquisition location without selecting an SDK.
 func ResolveRef(ctx context.Context, spec Spec, ref string, options Options) (string, error) {
+	sha, _, err := ResolveNamedRef(ctx, spec, ref, options)
+	return sha, err
+}
+
+// ResolveNamedRef also returns the selected ref name when exactly one ref supplied the commit.
+func ResolveNamedRef(ctx context.Context, spec Spec, ref string, options Options) (string, string, error) {
 	if (spec.LocalCheckout == "") == (spec.RemoteURL == "") {
-		return "", errors.New("source resolution requires exactly one acquisition location")
+		return "", "", errors.New("source resolution requires exactly one acquisition location")
 	}
 	env, err := sourceEnvironment(options, procenv.Git)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if spec.RemoteURL, err = tenantRemote(spec.RemoteURL, options); err != nil {
-		return "", err
+		return "", "", err
 	}
 	client := &gitClient{owner: options.ownerGit(), env: gitEnvironment(env), workspace: options.Workspace, masker: options.Base.Masker, lookup: options.LookupHost}
 	if spec.LocalCheckout != "" {
-		return resolveReference(ref, true, func(refs []string) (map[string]string, error) {
+		names := make(map[string]string)
+		sha, name, err := resolveReference(ref, true, func(refs []string) (map[string]string, error) {
 			commits := make(map[string]string)
 			for _, candidate := range refs {
-				sha, err := client.run(ctx, spec.LocalCheckout, "", "rev-parse", "--verify", "--quiet", "--end-of-options", candidate+"^{commit}")
+				sha, name, err := ResolveCheckoutRevision(candidate, func(args ...string) (string, error) {
+					return client.run(ctx, spec.LocalCheckout, "", args...)
+				})
 				if err != nil {
 					var exit *exec.ExitError
 					if errors.As(err, &exit) && exit.ExitCode() == 1 {
@@ -37,21 +46,37 @@ func ResolveRef(ctx context.Context, spec Spec, ref string, options Options) (st
 					}
 					return nil, err
 				}
-				commits[candidate] = sha
+				commits[candidate], names[candidate] = sha, name
 			}
 			return commits, nil
 		})
+		return sha, names[name], err
 	}
 	remote := spec.RemoteURL
 	if options.Access != nil {
 		remote, err = client.authorizeRemote(ctx, spec, remote, options.Access)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 	}
 	return resolveReference(ref, false, func(refs []string) (map[string]string, error) {
 		return resolveRemoteRefs(ctx, client, remote, refs)
 	})
+}
+
+// ResolveCheckoutRevision fixes a symbolic ref's target before reading the commit used for execution.
+func ResolveCheckoutRevision(revision string, read func(...string) (string, error)) (sha, name string, err error) {
+	if !runspec.IsCommitID(revision) {
+		name, err = read("-c", "core.warnAmbiguousRefs=false", "rev-parse", "--verify", "--quiet", "--symbolic-full-name", "--end-of-options", revision)
+		if err != nil {
+			return "", "", err
+		}
+	}
+	if name != "" {
+		revision = name
+	}
+	sha, err = read("rev-parse", "--verify", "--quiet", "--end-of-options", revision+"^{commit}")
+	return sha, name, err
 }
 
 func normalizeRef(ref string) (string, bool) {
@@ -61,9 +86,9 @@ func normalizeRef(ref string) (string, bool) {
 	return ref, false
 }
 
-func resolveReference(ref string, local bool, lookup func([]string) (map[string]string, error)) (string, error) {
+func resolveReference(ref string, local bool, lookup func([]string) (map[string]string, error)) (string, string, error) {
 	if !validRefName(ref) {
-		return "", errors.New("source revision is not a valid ref")
+		return "", "", errors.New("source revision is not a valid ref")
 	}
 	ref, origin := normalizeRef(ref)
 	if local && origin {
@@ -75,26 +100,31 @@ func resolveReference(ref string, local bool, lookup func([]string) (map[string]
 	}
 	commits, err := lookup(refs)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	selected := ""
+	var selected, name string
 	for _, candidate := range refs {
 		sha := commits[candidate]
 		if sha == "" {
 			continue
 		}
 		if !runspec.IsCommitID(sha) {
-			return "", errors.New("source ref returned an invalid commit")
+			return "", "", errors.New("source ref returned an invalid commit")
 		}
 		if selected != "" && selected != sha {
-			return "", errors.New("source revision is ambiguous")
+			return "", "", errors.New("source revision is ambiguous")
+		}
+		if selected == "" {
+			name = candidate
+		} else {
+			name = ""
 		}
 		selected = sha
 	}
 	if selected == "" {
-		return "", errRefUnavailable
+		return "", "", errRefUnavailable
 	}
-	return selected, nil
+	return selected, name, nil
 }
 
 func validRefName(ref string) bool {

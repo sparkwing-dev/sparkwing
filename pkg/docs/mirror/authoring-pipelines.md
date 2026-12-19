@@ -457,6 +457,17 @@ Schedules that follow a branch use its policy at fire time. GitHub branch push,
 branch creation and open pull-request runs participate when their pipeline
 opts in. A same-repository pull request uses its head branch. A tag, release,
 branch deletion or explicitly pinned schedule runs independently.
+A checkout also groups an origin-tracking ref with its source branch when
+the checkout's fetch mappings identify one branch. A tracking ref mapped
+from a tag or another Git namespace stays independent. Use a full ref name
+when a branch and a tag share a short name.
+
+Local working trees and local schedules identify the repository by the
+checkout's configured origin. Changing that origin changes which repository's
+runs the machine owner can replace. The controller still checks run-control
+authority and repository access. A GitHub origin requires a resolved GitHub
+repository ID.
+
 Cancellation requests can take time to stop executing jobs. A change to the
 branch alone does not submit a run or evict one.
 

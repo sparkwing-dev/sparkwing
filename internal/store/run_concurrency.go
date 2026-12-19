@@ -24,7 +24,7 @@ func enforceRunConcurrencyTx(ctx context.Context, tx *storeTx, team Team, reques
 		return ErrInvalidInput
 	}
 	ref := input.Git.Ref
-	if branch, ok := runspec.OriginTrackingBranch(ref); ok && input.Source.FetchedFromRemote() && ref != group.Ref {
+	if branch, ok := runspec.OriginTrackingBranch(ref); ok && ref != group.Ref {
 		ref = "refs/heads/" + branch
 	}
 	if tx.appAdmission != nil && input.PullRequest.Set {
