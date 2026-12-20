@@ -1,12 +1,14 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
 
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
+	"github.com/sparkwing-dev/sparkwing/internal/envredact"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/settings"
 	"github.com/sparkwing-dev/sparkwing/pkg/color"
@@ -19,6 +21,7 @@ type runFlags struct {
 	invocation              clisurface.Invocation
 	parseErr                error
 	ref, commit, forBranch  string
+	expectOrigin            string
 	route, profile          string
 	publish, cacheFrom      string
 	pauseBefore, pauseAfter []string
@@ -83,6 +86,15 @@ func runFlagsFromInvocation(inv clisurface.Invocation) (runFlags, []string) {
 	if err != nil {
 		return runFlags{parseErr: err}, nil
 	}
+	expectOrigin := inv.Value("expect-origin")
+	if inv.Has("expect-origin") {
+		if inv.Value("for-branch") == "" {
+			return runFlags{parseErr: errors.New("--expect-origin requires a named --for-branch")}, nil
+		}
+		if expectOrigin == "" || envredact.ValidateSourceReference(expectOrigin) != nil {
+			return runFlags{parseErr: errors.New("--expect-origin requires a credential-free Git address or absolute path")}, nil
+		}
+	}
 	workers := 0
 	if inv.Has("workers") {
 		n, err := strconv.Atoi(inv.Value("workers"))
@@ -101,7 +113,7 @@ func runFlagsFromInvocation(inv clisurface.Invocation) (runFlags, []string) {
 		route:      inv.Value("route"), profile: inv.Value("profile"),
 		publish: inv.Value("publish"), cacheFrom: inv.Value("cache-from"),
 		pauseBefore: inv.Flags["pause-before"], pauseAfter: inv.Flags["pause-after"], pauseOnFailure: pause,
-		ref: inv.Value("ref"), commit: inv.Value("commit"), forBranch: inv.Value("for-branch"), pipelineRef: inv.Value("pipeline-ref"),
+		ref: inv.Value("ref"), commit: inv.Value("commit"), forBranch: inv.Value("for-branch"), expectOrigin: expectOrigin, pipelineRef: inv.Value("pipeline-ref"),
 		noUpdate: inv.Bool("no-update"), verbose: inv.Bool("verbose"),
 		noBincache: inv.Bool("no-bincache"), hashAllFiles: inv.Bool("hash-all-files"),
 		allowUnadmitted: inv.Bool("allow-unadmitted"), workers: workers,

@@ -29,15 +29,31 @@ func AttachedBranch(ctx context.Context, directory string, environment []string)
 	return strings.TrimPrefix(ref, "refs/heads/"), err
 }
 
-// LocalGroupRepository identifies the origin shared by this checkout and other clients.
-func LocalGroupRepository(ctx context.Context, directory string, environment []string, hosted func(context.Context, string) (runspec.Repository, error)) (runspec.RepoKey, error) {
+// LocalOrigin captures the address used to check a submitter's expectation and select its run group.
+func LocalOrigin(ctx context.Context, directory string, environment []string) (string, error) {
 	client := gitClient{env: gitEnvironment(environment)}
 	remote, err := client.run(ctx, directory, "", "remote", "get-url", "origin")
-	if err != nil && !gitExit(err, 2) {
+	if gitExit(err, 2) {
+		return "", nil
+	}
+	if err != nil {
 		return "", err
 	}
 	// safety: Git recognizes an SSH remote only if the colon precedes the first slash.
 	first, _, _ := strings.Cut(filepath.ToSlash(remote), "/")
+	if remote != "" && !filepath.IsAbs(remote) && !strings.Contains(first, ":") {
+		root, err := client.run(ctx, directory, "", "rev-parse", "--show-toplevel")
+		if err != nil {
+			return "", err
+		}
+		// Join would clean ".." before the filesystem follows an intervening symlink.
+		return filepath.EvalSymlinks(root + string(filepath.Separator) + remote)
+	}
+	return remote, nil
+}
+
+// LocalGroupRepository identifies a captured origin, or the checkout itself when it has no origin.
+func LocalGroupRepository(ctx context.Context, directory, remote string, environment []string, hosted func(context.Context, string) (runspec.Repository, error)) (runspec.RepoKey, error) {
 	switch {
 	case strings.HasPrefix(remote, "file://"):
 		u, err := url.Parse(remote)
@@ -48,12 +64,11 @@ func LocalGroupRepository(ctx context.Context, directory string, environment []s
 	case remote == "":
 	case filepath.IsAbs(remote):
 		directory = remote
-	case !strings.Contains(first, ":"):
-		directory = filepath.Join(directory, remote)
 	default:
 		repo, err := hosted(ctx, remote)
 		return repo.Key, err
 	}
+	client := gitClient{env: gitEnvironment(environment)}
 	common, err := client.run(ctx, directory, "", "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return "", err

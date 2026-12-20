@@ -457,6 +457,7 @@ func Registry() []Command {
 			{Name: "pause-on-failure"},
 			{Name: "ref", Argument: "REF", Conflicts: []string{"pipeline-ref"}},
 			{Name: "for-branch", Argument: "BRANCH", Requires: []string{"ref"}, Conflicts: []string{"commit", "index", "allow-unadmitted"}, Meaning: "Count this exact commit toward the named branch's pipeline run limit. Pass a full commit ID with --ref."},
+			{Name: "expect-origin", Argument: "ADDRESS", Requires: []string{"for-branch"}, Meaning: "Require the checkout's origin to match this credential-free Git address or absolute path before admitting the branch run."},
 			{Name: "commit", Argument: "SHA", Requires: []string{"ref"}},
 			{Name: "pipeline-ref", Argument: "REF", Conflicts: []string{"ref"}},
 			{Name: "detach", Conflicts: []string{"workers"}, Meaning: "Submit work to the selected controller and return before it finishes."},

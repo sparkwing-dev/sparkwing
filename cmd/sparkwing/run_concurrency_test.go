@@ -8,6 +8,7 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
+	"github.com/sparkwing-dev/sparkwing/internal/source"
 )
 
 func TestLocalAndHostedRunConcurrency(t *testing.T) {
@@ -50,6 +51,17 @@ pipelines:
 			localGroup, err := local.runConcurrency(t.Context(), flags, os.Environ())
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tc.branch != "" {
+				flags.expectOrigin = "ssh://git@ci.example.com/team/repo.git"
+				matching, err := local.runConcurrency(t.Context(), flags, os.Environ())
+				if err != nil || (matching == nil) != (localGroup == nil) {
+					t.Fatalf("matching origin: group=%v, error=%v", matching, err)
+				}
+				flags.expectOrigin = "ssh://git@ci.example.com/team/other.git"
+				if _, err := local.runConcurrency(t.Context(), flags, os.Environ()); err == nil || !strings.Contains(err.Error(), "--expect-origin") {
+					t.Fatalf("mismatched origin for %s: %v", tc.pipeline, err)
+				}
 			}
 			input := triggerPreparationInput(repo)
 			input.pipeline, input.ref, input.forBranch = tc.pipeline, tc.ref, tc.branch
@@ -100,6 +112,17 @@ func TestBranchRunRequiresExactCommitAndValidBranch(t *testing.T) {
 	if local.parseErr == nil {
 		t.Fatal("branch run accepted an implicit working tree")
 	}
+	for _, args := range [][]string{
+		{"--expect-origin", "/upstream"},
+		{"--ref", sha, "--for-branch=", "--expect-origin", "/upstream"},
+		{"--ref", sha, "--for-branch", "topic", "--expect-origin="},
+		{"--ref", sha, "--for-branch", "topic", "--expect-origin", "https://user:password@example.org/repo"},
+	} {
+		parsed, _ := parseRunFlagsArgs(args)
+		if parsed.parseErr == nil {
+			t.Fatal("accepted an invalid origin assertion")
+		}
+	}
 	if _, err := parseTriggerFlagsArgs([]string{"ci", "--ref", sha, "--for-branch", "topic", "--working-tree"}); err == nil {
 		t.Fatal("branch run accepted an uploaded working tree")
 	}
@@ -134,16 +157,49 @@ func TestFilesystemOriginsShareRunLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	reader := triggerCheckout{directory: repo, environment: os.Environ()}
-	want, err := reader.localConcurrencyRepository(t.Context(), "", nil)
+	want, err := reader.localConcurrencyRepository(t.Context(), "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	reader.directory = clone
 	for _, origin := range []string{repo, relative, "file://" + repo} {
 		runSnapshotGit(t, clone, "remote", "set-url", "origin", origin)
-		got, err := reader.localConcurrencyRepository(t.Context(), "", nil)
+		address, err := source.LocalOrigin(t.Context(), clone, reader.environment)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := reader.localConcurrencyRepository(t.Context(), address, "", nil)
 		if err != nil || got != want {
 			t.Errorf("origin %q: %q, %v; want %q", origin, got, err, want)
+		}
+	}
+}
+
+func TestRelativeOriginUsesThePhysicalWorktree(t *testing.T) {
+	repo, _ := triggerPreparationRepo(t)
+	parent := t.TempDir()
+	checkout := filepath.Join(parent, "checkout")
+	runSnapshotGit(t, repo, "clone", "--quiet", repo, checkout)
+	link := filepath.Join(t.TempDir(), "linked")
+	if err := os.Symlink(parent, link); err != nil {
+		t.Skipf("cannot create directory symlink: %v", err)
+	}
+	relative, err := filepath.Rel(checkout, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(repo, ".git"), filepath.Join(checkout, "depot")); err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, address := range []string{relative, "depot/.."} {
+		runSnapshotGit(t, checkout, "remote", "set-url", "origin", address)
+		got, err := source.LocalOrigin(t.Context(), filepath.Join(link, "checkout"), os.Environ())
+		if err != nil || got != want {
+			t.Fatalf("relative origin %q from linked checkout = %q, want %q: %v", address, got, want, err)
 		}
 	}
 }

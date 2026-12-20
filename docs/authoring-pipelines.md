@@ -460,7 +460,13 @@ sparkwing run test --ref "$sha" --for-branch feature/login
 sparkwing pipeline trigger test --profile ci --ref "$sha" --for-branch feature/login
 ```
 
-Both execute the specified commit even if the branch moves before the run
+A local client that knows which repository accepted the push can also pass
+`--expect-origin "$accepted_origin"` to `sparkwing run`. Supply the credential-free
+Git address from that push, or an absolute path for a filesystem origin.
+Sparkwing compares it to the checkout's origin and uses the same address to
+select the run group. A mismatch refuses the submission before changing any run.
+
+Both commands execute the specified commit even if the branch moves before the run
 starts. Use `main` or `refs/heads/main` for the destination branch `main`.
 Passing `origin/main` selects a branch literally named `refs/heads/origin/main`.
 Sparkwing orders replacements by admission time. Another submission

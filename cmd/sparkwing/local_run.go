@@ -209,6 +209,10 @@ func prepareNativeLocalRun(ctx context.Context, home, directory, pipeline string
 		}
 		defer func() { err = errors.Join(err, selection.execution.Close()) }()
 	}
+	group, err := selection.runConcurrency(ctx, flags, environment)
+	if err != nil {
+		return localRunPreparation{}, err
+	}
 	seal, err := captureLocalRunEnvironment(ctx, home, filepath.Dir(directory), flags.index, environment, snapshots, masker)
 	if err != nil {
 		return localRunPreparation{}, err
@@ -261,10 +265,6 @@ func prepareNativeLocalRun(ctx context.Context, home, directory, pipeline string
 	}
 	if selection.git.SHA == "" {
 		selection.git.SHA = entry.SHA
-	}
-	group, err := selection.runConcurrency(ctx, flags, environment)
-	if err != nil {
-		return localRunPreparation{}, err
 	}
 	if selection.source.Ref == "" {
 		selection.source.Ref = entry.SHA
