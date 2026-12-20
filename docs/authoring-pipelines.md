@@ -461,14 +461,18 @@ sparkwing pipeline trigger test --profile ci --ref "$sha" --for-branch feature/l
 ```
 
 Both execute the specified commit even if the branch moves before the run
-starts. Sparkwing orders replacements by admission time. Another submission
+starts. Use `main` or `refs/heads/main` for the destination branch `main`.
+Passing `origin/main` selects a branch literally named `refs/heads/origin/main`.
+Sparkwing orders replacements by admission time. Another submission
 for an earlier commit can replace a later commit if it arrives last.
 
 Omit `--for-branch` to run independently. This includes ordinary working-tree
 runs, uploads, and `--ref` selectors used on their own. Retries and child
 pipelines also run independently. Local branch runs identify their repository
 by the checkout's configured origin, or by its common Git directory when it has
-no origin. A GitHub origin requires a resolved GitHub repository ID.
+no origin. A GitHub origin requires a resolved GitHub repository ID. For a
+private GitHub repository cloned over SSH, grant the controller access to the
+repository or supply a `GH_TOKEN` or `GITHUB_TOKEN` that can read its metadata.
 
 Hosted schedules that follow a named branch participate when they fire. GitHub
 branch pushes, branch creation and open pull-request runs can participate too.
