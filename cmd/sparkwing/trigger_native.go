@@ -63,7 +63,7 @@ func prepareNativeTrigger(ctx context.Context, flags triggerFlags) (result contr
 		}
 		defer func() { resultErr = errors.Join(resultErr, snapshot.close()) }()
 	}
-	selected, err := prepareTriggerSource(ctx, triggerSourceInput{checkout: originalCheckout, snapshot: snapshot, pipeline: flags.pipeline, ref: flags.ref, pipelineRef: flags.pipelineRef, environment: captured, githubID: func(ctx context.Context, remote string) (int64, error) {
+	selected, err := prepareTriggerSource(ctx, triggerSourceInput{checkout: originalCheckout, snapshot: snapshot, pipeline: flags.pipeline, ref: flags.ref, forBranch: flags.forBranch, pipelineRef: flags.pipelineRef, environment: captured, githubID: func(ctx context.Context, remote string) (int64, error) {
 		return lookupTriggerGitHubID(ctx, remote, flags.profile, captured)
 	}})
 	if err != nil {
@@ -73,7 +73,7 @@ func prepareNativeTrigger(ctx context.Context, flags triggerFlags) (result contr
 		return controllerwire.CreateRunRequest{}, err
 	}
 	if snapshot == nil {
-		if err := selected.checkReachable(ctx); err != nil {
+		if err := selected.checkReachable(ctx, flags.forBranch != ""); err != nil {
 			return result, err
 		}
 	} else {

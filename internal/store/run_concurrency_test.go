@@ -76,6 +76,20 @@ func TestConcurrentRunLimitEvictsInAdmissionOrder(t *testing.T) {
 		}
 		check(b, false)
 		check(c, false)
+		for _, change := range []func(*runspec.Source){
+			func(s *runspec.Source) { s.WorkingTree = true },
+			func(s *runspec.Source) { s.Location.LocalCheckout = t.TempDir() },
+			func(s *runspec.Source) { s.BundleDigest = runspec.Optional[string]{Set: true, Value: "uploaded"} },
+		} {
+			unpublished := failed
+			unpublished.LocalSecrets = nil
+			change(&unpublished.Request.Source)
+			if _, err := tenant.AdmitRun(t.Context(), unpublished); err == nil {
+				t.Fatal("unpublished source replaced a branch run")
+			}
+			check(b, false)
+			check(c, false)
+		}
 		d := submit("lower-limit", "ci", "topic", 1)
 		check(b, true)
 		check(c, true)

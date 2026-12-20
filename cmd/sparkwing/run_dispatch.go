@@ -18,7 +18,7 @@ type runFlags struct {
 	sourceSelection         *localSourceSelection
 	invocation              clisurface.Invocation
 	parseErr                error
-	ref, commit             string
+	ref, commit, forBranch  string
 	route, profile          string
 	publish, cacheFrom      string
 	pauseBefore, pauseAfter []string
@@ -101,7 +101,7 @@ func runFlagsFromInvocation(inv clisurface.Invocation) (runFlags, []string) {
 		route:      inv.Value("route"), profile: inv.Value("profile"),
 		publish: inv.Value("publish"), cacheFrom: inv.Value("cache-from"),
 		pauseBefore: inv.Flags["pause-before"], pauseAfter: inv.Flags["pause-after"], pauseOnFailure: pause,
-		ref: inv.Value("ref"), commit: inv.Value("commit"), pipelineRef: inv.Value("pipeline-ref"),
+		ref: inv.Value("ref"), commit: inv.Value("commit"), forBranch: inv.Value("for-branch"), pipelineRef: inv.Value("pipeline-ref"),
 		noUpdate: inv.Bool("no-update"), verbose: inv.Bool("verbose"),
 		noBincache: inv.Bool("no-bincache"), hashAllFiles: inv.Bool("hash-all-files"),
 		allowUnadmitted: inv.Bool("allow-unadmitted"), workers: workers,

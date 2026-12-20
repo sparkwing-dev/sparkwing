@@ -22,6 +22,9 @@ func enforceRunConcurrencyTx(ctx context.Context, tx *storeTx, team Team, reques
 	if tx.scheduleAdmission != nil && tx.scheduleAdmission.schedule.LockedRef != "" {
 		return ErrInvalidInput
 	}
+	if input.Source.WorkingTree || input.Source.BundleDigest.Set || input.Source.Location.LocalCheckout != "" && !input.Source.CommittedCheckout {
+		return ErrInvalidInput
+	}
 	ref := input.Git.Ref
 	if branch, ok := runspec.OriginTrackingBranch(ref); ok && ref != group.Ref {
 		ref = "refs/heads/" + branch
@@ -40,9 +43,7 @@ func enforceRunConcurrencyTx(ctx context.Context, tx *storeTx, team Team, reques
 	if group.Repository != source.Key {
 		checkout, err := runspec.CanonicalRepository(runspec.RepoInput{AbsolutePath: input.Source.Location.LocalCheckout})
 		localPeer := principal.Class == capability.CredentialPeer && input.Origin == runspec.OriginLocal
-		localSchedule := tx.scheduleAdmission != nil && tx.scheduleAdmission.authority() == principal.Authority &&
-			tx.scheduleAdmission.schedule.Where == CronWhereLocal && tx.scheduleAdmission.schedule.RepoPath == input.Source.Location.LocalCheckout
-		if err != nil || checkout.Key != source.Key || (!localPeer && !localSchedule) || input.Source.Location.RemoteURL != "" {
+		if err != nil || checkout.Key != source.Key || !localPeer || input.Source.Location.RemoteURL != "" {
 			return ErrInvalidInput
 		}
 	}

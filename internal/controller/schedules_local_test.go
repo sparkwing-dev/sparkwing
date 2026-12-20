@@ -409,8 +409,8 @@ func checkLocalControllerScheduledIntake(t *testing.T, native bool) {
 		t.Fatal(err)
 	}
 	request := sealed.Request.Request
-	if group := request.Concurrency; group == nil || group.Ref == "" || group.MaxActiveRuns != 1 {
-		t.Fatalf("following local schedule has no run group: %+v", group)
+	if request.Concurrency != nil {
+		t.Fatalf("schedule following a working checkout acquired a branch group: %+v", request.Concurrency)
 	}
 	if sealed.Request.Hash == "" || !sealed.Request.AdmittedAt.Equal(due) || request.Origin != runspec.OriginSchedule || request.Source.Entrypoint != "CI" || request.Source.Ref != request.Git.SHA || request.Source.RequestedRef != "origin/main" || request.Source.Location.LocalCheckout != checkout || request.Env.Digest == "" || request.Actor.ID == "" || request.Git.App.Set || !strings.HasPrefix(request.Actor.ID, "local:") {
 		t.Fatalf("schedule lost sealed source or authority: %+v", sealed.Request)

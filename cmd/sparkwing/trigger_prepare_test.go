@@ -179,7 +179,11 @@ func TestPreparedTriggerSourceRequiresBothCommitsOnOrigin(t *testing.T) {
 		case "both":
 			runSnapshotGit(t, repo, "update-ref", "refs/remotes/origin/pipeline", pipelineSHA)
 		}
-		err := got.checkReachable(t.Context())
+		explicitErr := got.checkReachable(t.Context(), true)
+		if (explicitErr == nil) != (mode == "pipeline only" || mode == "both") {
+			t.Fatalf("%s: branch submission pipeline revision reachability = %v", mode, explicitErr)
+		}
+		err := got.checkReachable(t.Context(), false)
 		if (err == nil) != (mode == "both") {
 			t.Fatalf("%s: reachability = %v", mode, err)
 		}
@@ -192,7 +196,7 @@ func TestPreparedTriggerSourceRequiresBothCommitsOnOrigin(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := got.checkReachable(ctx); !errors.Is(err, context.Canceled) {
+	if err := got.checkReachable(ctx, false); !errors.Is(err, context.Canceled) {
 		t.Fatalf("reachability cancellation lost: %v", err)
 	}
 }

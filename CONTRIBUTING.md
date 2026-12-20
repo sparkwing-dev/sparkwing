@@ -21,6 +21,12 @@ SDKs declare and relay only. Policy and security behavior live in the host behin
 | --- | --- | --- |
 | Intake classifies supplied secret arguments, preserves optional omission and validates required inputs against configured and supplied arguments before submission. Defaults are classified when resolved. Invalid intake classifications receive HTTP 400 | `cmd/sparkwing/run_prepare.go`, `trigger_prepare.go`; `internal/runspec/seal.go` | `TestOptionalSecretIntake`, `TestMissingRequiredSecretPreparation`, `TestPrepareTriggerRequestBindsAliasArgumentsAndIntake`, `TestRequiredSecretFromConfiguredArguments` |
 
+### Branch run limits
+
+| Rule | Owner | Guard test |
+| --- | --- | --- |
+| Branch submissions execute an exact commit. Successful admission enforces the configured FIFO limit across eligible queued and running work. | `cmd/sparkwing/run_concurrency.go`, `internal/store/run_concurrency.go` | `TestLocalAndHostedRunConcurrency`, `TestConcurrentRunLimitEvictsInAdmissionOrder` |
+
 ### Run event accounting
 
 | Rule | Owner | Guard test |

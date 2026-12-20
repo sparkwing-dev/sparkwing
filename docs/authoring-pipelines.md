@@ -447,26 +447,33 @@ pipelines:
     cancellation: {}
 ```
 
-Each team, repository, pipeline name, and branch has its own group. Runs with
+Each team, repository, pipeline and branch has its own limit. Runs with
 different arguments share the same slots. A pipeline inherits the project
-policy or overrides it in full. Without a policy, runs stay independent. An
-explicit commit pin, a retry, or a child pipeline also runs independently.
-A local working tree with uncommitted changes runs independently. Uploaded
-working trees participate when their submitted contents match the branch.
-Schedules that follow a branch use its policy at fire time. GitHub branch push,
-branch creation and open pull-request runs participate when their pipeline
-opts in. A same-repository pull request uses its head branch. A tag, release,
-branch deletion or explicitly pinned schedule runs independently.
-A checkout also groups an origin-tracking ref with its source branch when
-the checkout's fetch mappings identify one branch. A tracking ref mapped
-from a tag or another Git namespace stays independent. Use a full ref name
-when a branch and a tag share a short name.
+policy or replaces it in full. Without a policy, runs stay independent.
 
-Local working trees and local schedules identify the repository by the
-checkout's configured origin. Changing that origin changes which repository's
-runs the machine owner can replace. The controller still checks run-control
-authority and repository access. A GitHub origin requires a resolved GitHub
-repository ID.
+When your CI client receives a successful push, pass its full commit ID and
+destination branch to Sparkwing. These commands show the local and hosted
+forms for the same branch run:
+
+```sh
+sparkwing run test --ref "$sha" --for-branch feature/login
+sparkwing pipeline trigger test --profile ci --ref "$sha" --for-branch feature/login
+```
+
+Both execute the specified commit even if the branch moves before the run
+starts. Sparkwing orders replacements by admission time. Another submission
+for an earlier commit can replace a later commit if it arrives last.
+
+Omit `--for-branch` to run independently. This includes ordinary working-tree
+runs, uploads, and `--ref` selectors used on their own. Retries and child
+pipelines also run independently. Local branch runs identify their repository
+by the checkout's configured origin, or by its common Git directory when it has
+no origin. A GitHub origin requires a resolved GitHub repository ID.
+
+Hosted schedules that follow a named branch participate when they fire. GitHub
+branch pushes, branch creation and open pull-request runs can participate too.
+A same-repository pull request uses its head branch. Tags, releases, pinned
+schedules and schedules following a local working checkout run independently.
 
 Cancellation requests can take time to stop executing jobs. A change to the
 branch alone does not submit a run or evict one.

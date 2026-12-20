@@ -28,11 +28,11 @@ import (
 )
 
 type triggerSourceInput struct {
-	checkout, ref, pipeline, pipelineRef string
-	snapshot                             *worktreeSnapshot
-	environment                          []string
-	githubID                             func(context.Context, string) (int64, error)
-	buildEnv                             func(procenv.Kind, procenv.Base, procenv.Runtime) (procenv.Env, error)
+	checkout, ref, forBranch, pipeline, pipelineRef string
+	snapshot                                        *worktreeSnapshot
+	environment                                     []string
+	githubID                                        func(context.Context, string) (int64, error)
+	buildEnv                                        func(procenv.Kind, procenv.Base, procenv.Runtime) (procenv.Env, error)
 }
 
 type preparedTriggerSource struct {
@@ -91,8 +91,12 @@ func gitDiagnostic(stderr []byte) string {
 	return detail
 }
 
-func (s preparedTriggerSource) checkReachable(ctx context.Context) error {
+func (s preparedTriggerSource) checkReachable(ctx context.Context, forBranch bool) error {
 	for _, sha := range []string{s.git.SHA, s.source.Ref} {
+		// bug: a successful push to a raw URL can leave the submitting checkout without an origin-tracking ref.
+		if forBranch && sha == s.git.SHA {
+			continue
+		}
 		refs, err := s.checkout.read(ctx, "for-each-ref", "--count=1", "--contains="+sha, "--format=%(refname)", "refs/remotes/origin/")
 		if err != nil {
 			return err
@@ -107,7 +111,7 @@ func (s preparedTriggerSource) checkReachable(ctx context.Context) error {
 			}
 		}
 	}
-	return nil
+	return ctx.Err()
 }
 
 func (c triggerCheckout) fetchedFromOrigin(ctx context.Context, sha string) (bool, error) {
@@ -186,6 +190,10 @@ func prepareTriggerSource(ctx context.Context, input triggerSourceInput) (prepar
 			return result, err
 		}
 	}
+	branchRef, err := reader.branchRunRef(ctx, input.ref, sha, input.forBranch)
+	if err != nil {
+		return result, err
+	}
 	if input.snapshot != nil {
 		options.LocalBundle = input.snapshot.BundlePath
 	}
@@ -203,11 +211,10 @@ func prepareTriggerSource(ctx context.Context, input triggerSourceInput) (prepar
 	if err != nil {
 		return result, err
 	}
-	if input.ref == "HEAD" {
-		selector = ""
-	}
 	git := runspec.Git{Repository: repository, SHA: sha, Ref: input.ref}
-	if input.ref == "" {
+	if branchRef != "" {
+		git.Ref = branchRef
+	} else if input.ref == "" {
 		if branch, attached := strings.CutPrefix(selector, "refs/heads/"); attached {
 			git.Ref = branch
 		}
@@ -233,10 +240,7 @@ func prepareTriggerSource(ctx context.Context, input triggerSourceInput) (prepar
 	if entry := cfg.Project().Registry().Find(identity.Name); entry != nil {
 		profile = entry.Profile
 	}
-	group, err := reader.runConcurrency(ctx, &git, selector, cfg.Project().CancellationFor(identity.Name), input.snapshot)
-	if err != nil {
-		return result, err
-	}
+	group := source.RunGroup(cfg.Project().CancellationFor(identity.Name), repository.Key, strings.TrimPrefix(branchRef, "refs/heads/"))
 	return preparedTriggerSource{concurrency: group, pipeline: identity.Name, project: cfg.Project(), profile: profile, git: git, source: selected, checkout: reader}, nil
 }
 

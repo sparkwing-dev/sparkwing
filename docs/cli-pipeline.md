@@ -430,6 +430,7 @@ Against Sparkwing Cloud, a run without --runner executes on Cloud unless a repos
 | `--agent NAME` | Coding agent starting this run, such as claude-code:land-agent; none records no agent. Display-only. |
 | `--resume RUN` | Host an interrupted --runner here run again in this CLI, using the credential this machine saved and the run's original pipeline and arguments. |
 | `--ref REF` | Git revision of this checkout to run, resolved locally, HEAD by default. |
+| `--for-branch BRANCH` | Count this exact commit toward the named branch's pipeline run limit. Pass a full commit ID with --ref. |
 | `--pipeline-ref REF` | Git revision to load the pipeline definitions from when it differs from the revision being run; it must match any source pin in the repository's configuration. |
 
 ### Examples

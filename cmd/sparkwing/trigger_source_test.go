@@ -40,7 +40,7 @@ func TestTriggerPreflightSeesOnlyPushedCommits(t *testing.T) {
 	work, pushed, local := pushedAndLocalCommits(t)
 	check := func(directory, sha string) error {
 		selected := preparedTriggerSource{git: runspec.Git{SHA: sha}, source: runspec.Source{Ref: sha}, checkout: triggerCheckout{directory: directory, environment: gitcontrol.Env(os.Environ())}}
-		return selected.checkReachable(t.Context())
+		return selected.checkReachable(t.Context(), false)
 	}
 	if err := check(work, pushed); err != nil {
 		t.Fatalf("pushed source refused: %v", err)
@@ -56,7 +56,7 @@ func TestTriggerPreflightRejectsCommitOnlyOnAnotherRemote(t *testing.T) {
 	work, _, local := pushedAndLocalCommits(t)
 	gitInRepo(t, work, "update-ref", "refs/remotes/upstream/main", local)
 	selection := preparedTriggerSource{git: runspec.Git{SHA: local}, source: runspec.Source{Ref: local}, checkout: triggerCheckout{directory: work, environment: gitcontrol.Env(os.Environ())}}
-	if err := selection.checkReachable(t.Context()); err == nil || !strings.Contains(err.Error(), "not on origin") {
+	if err := selection.checkReachable(t.Context(), false); err == nil || !strings.Contains(err.Error(), "not on origin") {
 		t.Fatalf("preflight accepted an unpushed origin commit: %v", err)
 	}
 }

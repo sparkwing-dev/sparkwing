@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,88 +12,115 @@ import (
 
 func TestLocalAndHostedRunConcurrency(t *testing.T) {
 	repo, _ := triggerPreparationRepo(t)
-	runSnapshotGit(t, repo, "remote", "set-url", "origin", "https://ci.example.com/org/project.git")
-	cfg := `defaults:
+	runSnapshotGit(t, repo, "remote", "set-url", "origin", "ssh://git@ci.example.com/team/repo.git")
+	const config = `defaults:
   cancellation: {max_active_runs: 2, eviction: fifo}
 pipelines:
   - {name: ci, entrypoint: Deploy}
   - {name: owned, entrypoint: Deploy, cancellation: {}}
 `
-	writeSnapshotFile(t, repo, ".sparkwing/sparkwing.yaml", cfg, 0o600)
-	runSnapshotGit(t, repo, "add", ".sparkwing")
-	runSnapshotGit(t, repo, "commit", "--quiet", "-m", "enable concurrency")
-	runSnapshotGit(t, repo, "checkout", "-qb", "topic")
-	runSnapshotGit(t, repo, "tag", "pinned")
-	runSnapshotGit(t, repo, "update-ref", "refs/remotes/origin/topic", "HEAD")
+	writeSnapshotFile(t, repo, ".sparkwing/sparkwing.yaml", config, 0o600)
+	writeSnapshotFile(t, repo, "input", "published", 0o600)
+	runSnapshotGit(t, repo, "add", ".")
+	runSnapshotGit(t, repo, "commit", "-qm", "publish pipeline")
 	sha := strings.TrimSpace(runSnapshotGit(t, repo, "rev-parse", "HEAD"))
-	want := runspec.RunConcurrency{Repository: "git:ci.example.com/org/project", Ref: "topic", MaxActiveRuns: 2, Eviction: "fifo"}
+	runSnapshotGit(t, repo, "checkout", "-qb", "local-only")
+	writeSnapshotFile(t, repo, "input", "unpublished", 0o600)
+	runSnapshotGit(t, repo, "commit", "-qam", "other checkout")
+	writeSnapshotFile(t, repo, "input", "working tree", 0o600)
 	for _, tc := range []struct {
-		name, ref string
-		enabled   bool
+		pipeline, ref, branch string
+		grouped               bool
 	}{
-		{"ci", "", true},
-		{"ci", "topic", true},
-		{"ci", "refs/heads/topic", true},
-		{"ci", "origin/topic", true},
-		{"ci", "refs/remotes/origin/topic", true},
-		{"ci", "pinned", false},
-		{"ci", sha, false},
-		{"owned", "topic", false},
+		{"ci", sha, "topic", true},
+		{"ci", sha, "refs/heads/topic", true},
+		{"ci", sha, "", false},
+		{"ci", "", "", false},
+		{"ci", "local-only", "", false},
+		{"owned", sha, "topic", false},
 	} {
-		t.Run(tc.name+"/"+tc.ref, func(t *testing.T) {
-			flags := runFlags{ref: tc.ref}
-			local, err := selectLocalRunSource(t.Context(), t.TempDir(), filepath.Join(repo, ".sparkwing"), tc.name, flags, os.Environ(), secrets.NewMasker())
+		t.Run(tc.pipeline+"/"+tc.ref+"/"+tc.branch, func(t *testing.T) {
+			flags := runFlags{ref: tc.ref, forBranch: tc.branch}
+			home := t.TempDir()
+			local, err := selectLocalRunSource(t.Context(), home, filepath.Join(repo, ".sparkwing"), tc.pipeline, flags, os.Environ(), secrets.NewMasker())
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer local.execution.Close()
-			input := triggerPreparationInput(repo)
-			input.pipeline, input.ref = tc.name, tc.ref
-			hosted, err := prepareTriggerSource(t.Context(), input)
-			if err != nil {
-				t.Fatal(err)
-			}
 			localGroup, err := local.runConcurrency(t.Context(), flags, os.Environ())
 			if err != nil {
 				t.Fatal(err)
 			}
-			for label, group := range map[string]*runspec.RunConcurrency{"local": localGroup, "hosted": hosted.concurrency} {
-				if tc.enabled && (group == nil || *group != want) || !tc.enabled && group != nil {
-					t.Errorf("%s group = %+v, expected participation %t", label, group, tc.enabled)
+			input := triggerPreparationInput(repo)
+			input.pipeline, input.ref, input.forBranch = tc.pipeline, tc.ref, tc.branch
+			hosted, err := prepareTriggerSource(t.Context(), input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, group := range []*runspec.RunConcurrency{localGroup, hosted.concurrency} {
+				if !tc.grouped {
+					if group != nil {
+						t.Fatalf("independent run has group %+v", group)
+					}
+					continue
+				}
+				want := runspec.RunConcurrency{Repository: "git:ci.example.com/team/repo", Ref: "topic", MaxActiveRuns: 2, Eviction: "fifo"}
+				if group == nil || *group != want {
+					t.Fatalf("group = %+v, want %+v", group, want)
+				}
+			}
+			if tc.branch != "" {
+				for _, git := range []runspec.Git{local.git, hosted.git} {
+					if git.SHA != sha || git.Ref != "refs/heads/topic" {
+						t.Fatalf("branch run selected %+v", git)
+					}
+				}
+				checkout, err := local.checkout(t.Context(), home, os.Environ())
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer checkout.Close()
+				bytes, err := os.ReadFile(filepath.Join(checkout.CheckoutDirectory(), "input"))
+				if err != nil || string(bytes) != "published" {
+					t.Fatalf("branch run read %q: %v", bytes, err)
 				}
 			}
 		})
 	}
-	runSnapshotGit(t, repo, "tag", "topic")
-	local, err := selectLocalRunSource(t.Context(), t.TempDir(), filepath.Join(repo, ".sparkwing"), "ci", runFlags{}, os.Environ(), secrets.NewMasker())
-	if err != nil {
-		t.Fatal(err)
+}
+
+func TestBranchRunRequiresExactCommitAndValidBranch(t *testing.T) {
+	repo, sha := triggerPreparationRepo(t)
+	local, _ := parseRunFlagsArgs([]string{"--ref", sha, "--for-branch", "topic"})
+	hosted, err := parseTriggerFlagsArgs([]string{"ci", "--profile", "ci", "--ref", sha, "--for-branch", "topic"})
+	if local.parseErr != nil || err != nil || local.forBranch != "topic" || hosted.forBranch != "topic" {
+		t.Fatalf("branch arguments: local=%q (%v), hosted=%q (%v)", local.forBranch, local.parseErr, hosted.forBranch, err)
 	}
-	defer local.execution.Close()
-	group, err := local.runConcurrency(t.Context(), runFlags{}, os.Environ())
-	if err != nil || group == nil || *group != want {
-		t.Fatalf("branch with same-named tag: local=%+v, err=%v", group, err)
+	local, _ = parseRunFlagsArgs([]string{"--for-branch", "topic"})
+	if local.parseErr == nil {
+		t.Fatal("branch run accepted an implicit working tree")
+	}
+	if _, err := parseTriggerFlagsArgs([]string{"ci", "--ref", sha, "--for-branch", "topic", "--working-tree"}); err == nil {
+		t.Fatal("branch run accepted an uploaded working tree")
+	}
+	runSnapshotGit(t, repo, "tag", "-a", "annotated", "-m", "label", sha)
+	tag := strings.TrimSpace(runSnapshotGit(t, repo, "rev-parse", "refs/tags/annotated"))
+	flags := runFlags{ref: tag, forBranch: "topic"}
+	if _, err := selectLocalRunSource(t.Context(), t.TempDir(), filepath.Join(repo, ".sparkwing"), "deploy-prod", flags, os.Environ(), secrets.NewMasker()); err == nil {
+		t.Fatal("local branch run accepted the object ID of an annotated tag")
 	}
 	input := triggerPreparationInput(repo)
-	input.pipeline = "ci"
-	hosted, err := prepareTriggerSource(t.Context(), input)
-	if err != nil || hosted.concurrency == nil || *hosted.concurrency != want {
-		t.Fatalf("branch with same-named tag: hosted=%+v, err=%v", hosted.concurrency, err)
+	input.ref, input.forBranch = tag, "topic"
+	if _, err := prepareTriggerSource(t.Context(), input); err == nil {
+		t.Fatal("hosted branch run accepted the object ID of an annotated tag")
 	}
-	flags := runFlags{ref: "topic", commit: sha}
-	pin, err := selectLocalRunSource(t.Context(), t.TempDir(), filepath.Join(repo, ".sparkwing"), "ci", flags, os.Environ(), secrets.NewMasker())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pin.execution.Close()
-	if group, err := pin.runConcurrency(t.Context(), flags, os.Environ()); err != nil || group != nil {
-		t.Fatalf("explicit pin grouping: %+v, %v", group, err)
-	}
-	numericBranch := strings.Repeat("a", 40)
-	runSnapshotGit(t, repo, "checkout", "-qb", numericBranch)
-	hosted, err = prepareTriggerSource(t.Context(), input)
-	if err != nil || hosted.concurrency == nil || hosted.concurrency.Ref != numericBranch {
-		t.Fatalf("implicit hex branch: hosted=%+v, err=%v", hosted.concurrency, err)
+	reader := triggerCheckout{directory: repo, environment: os.Environ()}
+	for _, pair := range []struct{ ref, branch string }{
+		{"topic", "topic"}, {"HEAD", "topic"}, {"", "topic"}, {sha, "bad..name"}, {sha, "refs/heads/"},
+	} {
+		if _, err := reader.branchRunRef(t.Context(), pair.ref, sha, pair.branch); err == nil {
+			t.Errorf("accepted ref %q for branch %q", pair.ref, pair.branch)
+		}
 	}
 }
 
@@ -119,179 +145,5 @@ func TestFilesystemOriginsShareRunLimit(t *testing.T) {
 		if err != nil || got != want {
 			t.Errorf("origin %q: %q, %v; want %q", origin, got, err, want)
 		}
-	}
-}
-
-func TestUploadedRunLimitUsesCapturedTree(t *testing.T) {
-	repo, _ := triggerPreparationRepo(t)
-	runSnapshotGit(t, repo, "remote", "set-url", "origin", "https://ci.example.com/org/project.git")
-	writeSnapshotFile(t, repo, ".sparkwing/sparkwing.yaml", "defaults:\n  cancellation: {max_active_runs: 1, eviction: fifo}\npipelines:\n- {name: ci, entrypoint: Deploy}\n", 0o600)
-	runSnapshotGit(t, repo, "add", ".sparkwing")
-	runSnapshotGit(t, repo, "commit", "--quiet", "-m", "enable limit")
-	for _, dirty := range []bool{false, true} {
-		if dirty {
-			writeSnapshotFile(t, repo, "pending", "local changes", 0o600)
-		}
-		snapshot, err := captureWorktreeSnapshot(t.Context(), os.Environ(), repo, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := snapshot.close(); err != nil {
-				t.Error(err)
-			}
-		})
-		input := triggerPreparationInput(repo)
-		input.pipeline, input.snapshot = "ci", snapshot
-		selected, err := prepareTriggerSource(t.Context(), input)
-		if err != nil || (selected.concurrency != nil) == dirty {
-			t.Fatalf("dirty=%v: group=%+v, err=%v", dirty, selected.concurrency, err)
-		}
-		for _, flags := range []runFlags{{}, {pipelineRef: "HEAD"}} {
-			local, err := selectLocalRunSource(t.Context(), t.TempDir(), filepath.Join(repo, ".sparkwing"), "ci", flags, os.Environ(), secrets.NewMasker())
-			if err != nil {
-				t.Fatal(err)
-			}
-			group, err := local.runConcurrency(t.Context(), flags, os.Environ())
-			if closeErr := local.execution.Close(); closeErr != nil {
-				t.Fatal(closeErr)
-			}
-			if err != nil || (group != nil) == dirty {
-				t.Fatalf("local dirty=%v, pipeline-ref=%q: group=%+v, err=%v", dirty, flags.pipelineRef, group, err)
-			}
-		}
-	}
-}
-
-func TestRunLimitUsesSelectedTrackingRef(t *testing.T) {
-	repo, _ := triggerPreparationRepo(t)
-	runSnapshotGit(t, repo, "remote", "set-url", "origin", "https://ci.example.com/acme/team.git")
-	writeSnapshotFile(t, repo, ".sparkwing/sparkwing.yaml", "defaults:\n  cancellation: {max_active_runs: 1, eviction: fifo}\npipelines:\n- {name: ci, entrypoint: Deploy}\n", 0o600)
-	runSnapshotGit(t, repo, "commit", "-qam", "enable cap")
-	runSnapshotGit(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
-	runSnapshotGit(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-	runSnapshotGit(t, repo, "switch", "-c", "remotes/origin/main")
-	runSnapshotGit(t, repo, "commit", "--allow-empty", "-qm", "separate local branch")
-	literalTip := strings.TrimSpace(runSnapshotGit(t, repo, "rev-parse", "HEAD"))
-	runSnapshotGit(t, repo, "update-ref", "refs/heads/origin/main", literalTip)
-	runSnapshotGit(t, repo, "tag", "origin/main", literalTip)
-	runSnapshotGit(t, repo, "config", "--add", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/stable")
-	runSnapshotGit(t, repo, "config", "--add", "remote.origin.fetch", "^refs/heads/stable")
-	runSnapshotGit(t, repo, "config", "--add", "remote.origin.fetch", "+refs/lkgc/*:refs/remotes/origin/refs/lkgc/*")
-	for _, name := range []string{"stable", "refs/lkgc/main"} {
-		runSnapshotGit(t, repo, "update-ref", "refs/remotes/origin/"+name, "HEAD")
-	}
-	for _, tc := range []struct{ selector, local, trigger string }{
-		{"origin/main", "", "main"},
-		{"refs/heads/origin/main", "origin/main", "origin/main"},
-		{"refs/remotes/origin/main", "main", "main"},
-		{"remotes/origin/main", "main", "remotes/origin/main"},
-		{"origin/HEAD", "main", "main"},
-		{"origin/stable", "main", "main"},
-		{"origin/refs/lkgc/main", "", ""},
-	} {
-		t.Run(tc.selector, func(t *testing.T) {
-			flags := runFlags{ref: tc.selector}
-			checkout, err := selectLocalRunSource(t.Context(), t.TempDir(), filepath.Join(repo, ".sparkwing"), "ci", flags, os.Environ(), secrets.NewMasker())
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer checkout.execution.Close()
-			local, err := checkout.runConcurrency(t.Context(), flags, os.Environ())
-			if err != nil {
-				t.Fatal(err)
-			}
-			input := triggerPreparationInput(repo)
-			input.ref, input.pipeline = tc.selector, "ci"
-			trigger, err := prepareTriggerSource(t.Context(), input)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tc.selector == "remotes/origin/main" && trigger.git.SHA != literalTip {
-				t.Fatalf("trigger selected %s, want literal branch at %s", trigger.git.SHA, literalTip)
-			}
-			for _, actual := range []struct {
-				group *runspec.RunConcurrency
-				git   runspec.Git
-				want  string
-			}{
-				{local, checkout.git, tc.local}, {trigger.concurrency, trigger.git, tc.trigger},
-			} {
-				if actual.want == "" && actual.group != nil || actual.want != "" && (actual.group == nil || actual.group.Ref != actual.want) {
-					t.Errorf("selector %s resolved to %+v, want branch %q", tc.selector, actual.group, actual.want)
-				}
-				if (tc.selector == "origin/stable" || tc.selector == "origin/HEAD") && actual.git.Ref != "refs/heads/main" {
-					t.Errorf("selected branch alias retained the wrong provenance: %q", actual.git.Ref)
-				}
-			}
-		})
-	}
-	flags := runFlags{ref: "origin/HEAD"}
-	checkout, err := selectLocalRunSource(t.Context(), t.TempDir(), filepath.Join(repo, ".sparkwing"), "ci", flags, os.Environ(), secrets.NewMasker())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer checkout.execution.Close()
-	runSnapshotGit(t, repo, "update-ref", "refs/remotes/origin/release", literalTip)
-	runSnapshotGit(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release")
-	group, err := checkout.runConcurrency(t.Context(), flags, os.Environ())
-	if err != nil || group == nil || group.Ref != "main" || checkout.git.SHA == literalTip {
-		t.Fatalf("retargeted origin/HEAD changed the selected run: group=%+v git=%+v err=%v", group, checkout.git, err)
-	}
-}
-
-func TestTriggerRetainsBranchSelectedBeforeRepositoryLookup(t *testing.T) {
-	repo, _ := triggerPreparationRepo(t)
-	writeSnapshotFile(t, repo, ".sparkwing/sparkwing.yaml", "defaults:\n  cancellation: {max_active_runs: 1, eviction: fifo}\npipelines:\n- {name: ci, entrypoint: Deploy}\n", 0o600)
-	runSnapshotGit(t, repo, "commit", "-qam", "enable cap")
-	runSnapshotGit(t, repo, "checkout", "-qb", "topic")
-	runSnapshotGit(t, repo, "branch", "another-topic")
-	for _, upload := range []bool{false, true} {
-		runSnapshotGit(t, repo, "checkout", "-q", "topic")
-		input := triggerPreparationInput(repo)
-		input.pipeline = "ci"
-		if upload {
-			snapshot, err := captureWorktreeSnapshot(t.Context(), os.Environ(), repo, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() {
-				if err := snapshot.close(); err != nil {
-					t.Error(err)
-				}
-			})
-			input.snapshot = snapshot
-		}
-		input.githubID = func(context.Context, string) (int64, error) {
-			runSnapshotGit(t, repo, "checkout", "-q", "another-topic")
-			return 17, nil
-		}
-		selected, err := prepareTriggerSource(t.Context(), input)
-		if err != nil || selected.git.Ref != "topic" || selected.concurrency == nil || selected.concurrency.Ref != "topic" {
-			t.Fatalf("upload=%t git=%+v group=%+v err=%v", upload, selected.git, selected.concurrency, err)
-		}
-	}
-}
-
-func TestLocalMutableCheckoutMustStillMatchAcquiredRevision(t *testing.T) {
-	repo, _ := triggerPreparationRepo(t)
-	writeSnapshotFile(t, repo, ".sparkwing/sparkwing.yaml", "defaults:\n  cancellation: {max_active_runs: 1, eviction: fifo}\npipelines:\n- {name: ci, entrypoint: Deploy}\n", 0o600)
-	runSnapshotGit(t, repo, "commit", "-qam", "enable cap")
-	runSnapshotGit(t, repo, "checkout", "-qb", "topic")
-	selected, err := selectLocalRunSource(t.Context(), t.TempDir(), filepath.Join(repo, ".sparkwing"), "ci", runFlags{}, os.Environ(), secrets.NewMasker())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer selected.execution.Close()
-	selected.git.SHA = strings.TrimSpace(runSnapshotGit(t, repo, "rev-parse", "HEAD"))
-	runSnapshotGit(t, repo, "checkout", "-qb", "second")
-	switched := selected
-	if group, err := switched.runConcurrency(t.Context(), runFlags{}, os.Environ()); err != nil || group != nil || switched.git.Ref != "" {
-		t.Fatalf("changed branch at the acquired SHA joined %+v: %v", group, err)
-	}
-	runSnapshotGit(t, repo, "checkout", "-q", "topic")
-	runSnapshotGit(t, repo, "commit", "--allow-empty", "-qm", "new tip")
-	if group, err := selected.runConcurrency(t.Context(), runFlags{}, os.Environ()); err != nil || group != nil || selected.git.Ref != "" {
-		t.Fatalf("changed commit on the acquired branch joined %+v: %v", group, err)
 	}
 }

@@ -52,7 +52,7 @@ func TestTriggerPreflightFromRunnerSourceCheckout(t *testing.T) {
 	if refs := runSnapshotGit(t, checkout, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/"); refs != "" {
 		t.Fatalf("raw SHA fetch unexpectedly created tracking refs: %s", refs)
 	}
-	if err := selected.checkReachable(t.Context()); err != nil {
+	if err := selected.checkReachable(t.Context(), false); err != nil {
 		t.Fatalf("runner-fetched pushed commit refused: %v", err)
 	}
 	for _, record := range []string{
@@ -63,14 +63,14 @@ func TestTriggerPreflightFromRunnerSourceCheckout(t *testing.T) {
 		if err := os.WriteFile(fetchHead, []byte(record), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := selected.checkReachable(t.Context()); err == nil {
+		if err := selected.checkReachable(t.Context(), false); err == nil {
 			t.Fatalf("unrelated fetch accepted: %q", record)
 		}
 	}
 	if err := os.Remove(fetchHead); err != nil {
 		t.Fatal(err)
 	}
-	if err := selected.checkReachable(t.Context()); err == nil {
+	if err := selected.checkReachable(t.Context(), false); err == nil {
 		t.Fatal("missing fetch evidence accepted")
 	}
 }
@@ -87,7 +87,7 @@ func TestTriggerPreflightFromReferenceClone(t *testing.T) {
 	if selected.git.SHA != sha || selected.source.Ref != sha {
 		t.Fatalf("reference clone selected different revisions: %+v %+v", selected.git, selected.source)
 	}
-	if err := selected.checkReachable(t.Context()); err != nil {
+	if err := selected.checkReachable(t.Context(), false); err != nil {
 		t.Fatalf("reference clone refused: %v", err)
 	}
 }
@@ -109,14 +109,14 @@ func TestTriggerPreflightRequiresBothRevisionsWithFetchEvidence(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(repo, ".git", "FETCH_HEAD"), []byte(records), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		err := selected.checkReachable(t.Context())
+		err := selected.checkReachable(t.Context(), false)
 		if (err == nil) != (len(commits) == 2) {
 			t.Fatalf("fetches %v: %v", commits, err)
 		}
 	}
 	for _, origin := range []string{cloneURL + ".git", cloneURL + ".git/", cloneURL + "/"} {
 		runSnapshotGit(t, repo, "remote", "set-url", "origin", origin)
-		if err := selected.checkReachable(t.Context()); err != nil {
+		if err := selected.checkReachable(t.Context(), false); err != nil {
 			t.Fatalf("Git's shortened fetch URL for origin %s refused: %v", origin, err)
 		}
 	}
@@ -130,7 +130,7 @@ func TestTriggerPreflightRequiresBothRevisionsWithFetchEvidence(t *testing.T) {
 			t.Fatal(err)
 		}
 		selected.git.SHA = pushed
-		if err := selected.checkReachable(t.Context()); err != nil {
+		if err := selected.checkReachable(t.Context(), false); err != nil {
 			t.Fatalf("Git's fetch description for origin %s refused: %v", remote.origin, err)
 		}
 	}

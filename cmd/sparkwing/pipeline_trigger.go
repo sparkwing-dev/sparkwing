@@ -21,17 +21,17 @@ import (
 )
 
 type triggerFlags struct {
-	pipeline                         string
-	profile                          string
-	detach                           bool
-	workingTree                      bool
-	trusted                          bool
-	wantHelp                         bool
-	runner                           string
-	reason                           string
-	agent                            string
-	passthrough                      []string
-	resume, ref, pipelineRef, output string
+	pipeline                                    string
+	profile                                     string
+	detach                                      bool
+	workingTree                                 bool
+	trusted                                     bool
+	wantHelp                                    bool
+	runner                                      string
+	reason                                      string
+	agent                                       string
+	passthrough                                 []string
+	resume, ref, forBranch, pipelineRef, output string
 }
 
 func triggerFlagsFromInvocation(inv clisurface.Invocation) (triggerFlags, error) {
@@ -40,7 +40,7 @@ func triggerFlagsFromInvocation(inv clisurface.Invocation) (triggerFlags, error)
 		workingTree: inv.Bool("working-tree"), trusted: inv.Bool("trusted"), wantHelp: inv.Help(),
 		runner: inv.Value("runner"),
 		reason: inv.Value("reason"), passthrough: inv.Args, resume: inv.Value("resume"),
-		ref: inv.Value("ref"), pipelineRef: inv.Value("pipeline-ref"), output: inv.Output(color.IsInteractiveStdout()),
+		ref: inv.Value("ref"), forBranch: inv.Value("for-branch"), pipelineRef: inv.Value("pipeline-ref"), output: inv.Output(color.IsInteractiveStdout()),
 	}
 	if !flags.wantHelp && flags.resume == "" {
 		if err := errors.Join(checkHereFlags(flags), checkTrustedFlags(flags)); err != nil {
