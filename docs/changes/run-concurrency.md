@@ -8,7 +8,7 @@
 
 ### Changed
 
-- **store (Breaking):** The runs-store schema advances from version 58 to 59
+- **store (Breaking):** The schema baseline advances to version 59.
   SQLite and PostgreSQL stores upgrade in place. Existing runs remain independent.
   Older controllers cannot open the upgraded store. See the
   [migration guide](docs/migrations/_unreleased.md#upgrade-the-store-in-place-to-schema-baseline-59).
