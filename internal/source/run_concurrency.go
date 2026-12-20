@@ -46,7 +46,7 @@ func LocalOrigin(ctx context.Context, directory string, environment []string) (s
 		if err != nil {
 			return "", err
 		}
-		// Join would clean ".." before the filesystem follows an intervening symlink.
+		// safety: Git follows symlinks before "..", while filepath.Join would eliminate ".." first.
 		return filepath.EvalSymlinks(root + string(filepath.Separator) + remote)
 	}
 	return remote, nil
