@@ -11,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/apierrhttp"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
@@ -121,6 +122,20 @@ func TestHeldClaimAnswersEmptyAtItsBound(t *testing.T) {
 		}
 		if w.Header().Get(controllerwire.ClaimHeldHeader) == "" {
 			t.Fatal("a held empty answer did not say it waited")
+		}
+	})
+}
+
+func TestControllerStopInterruptsAnIdleClaim(t *testing.T) {
+	f := newClaimHoldFixture(t, func(s *store.Store) ClaimWake { return s })
+	synctest.Test(t, func(t *testing.T) {
+		ctx, stop := context.WithCancelCause(t.Context())
+		done := f.claim(ctx, "/api/v1/runners/claim", controllerwire.MaxClaimWait)
+		synctest.Wait()
+		stop(apierrhttp.ErrStoppedRetryable)
+		w := <-done
+		if w.Code != http.StatusServiceUnavailable {
+			t.Fatalf("interrupted claim: %d %s", w.Code, w.Body.String())
 		}
 	})
 }
