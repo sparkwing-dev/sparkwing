@@ -161,6 +161,9 @@ func (s *EngineController) claim(ctx context.Context, authorized capability.Auth
 				continue
 			}
 		}
+		if err := ctx.Err(); err != nil {
+			return controllerwire.ClaimResponse{}, err
+		}
 		observeEmptyClaim(principal.Capability)
 		return controllerwire.ClaimResponse{Held: !held.IsZero()}, nil
 	}
