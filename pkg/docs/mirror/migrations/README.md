@@ -17,6 +17,7 @@ Format conventions live in `CHANGELOG-STYLE.md` at the repository root.
 
 | Version | Date | Summary |
 |---|---|---|
+| [v0.93.0](v0.93.0.md) | 2026-12-22 | The schema baseline advances to version 59. |
 | [v0.92.0](v0.92.0.md) | 2026-12-15 | Record the first machine capacity request for each run The schema baseline advances to version 58. |
 | [v0.90.0](v0.90.0.md) | 2026-12-09 | Retention sweeps and shared uploads use narrower lookups The controller indexes capability expiration and revocation and includes the repository in its blob and manifest digest indexes. |
 | [v0.89.0](v0.89.0.md) | 2026-12-08 | Runner inventory searches each team's machine registrations and looks up awards by the capability on each held lease. |

@@ -20,6 +20,86 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.93.0] - 2026-12-22
+
+### Added
+
+- **runs:** Local submitters can pass `--expect-origin ADDRESS` with `--for-branch`.
+  An origin mismatch refuses the new run and preserves existing runs.
+
+
+- **runs:** Limit active standalone runs per pipeline and branch
+  Set `max_active_runs` and `eviction: fifo` under `defaults.cancellation` or
+  a pipeline's `cancellation` block. A CI client can pass the commit and branch
+  with `--ref SHA --for-branch BRANCH`. Admitting a new run at capacity cancels
+  the oldest participating run. See [active run limits](docs/authoring-pipelines.md#limit-active-runs-per-pipeline-and-ref).
+
+### Changed
+
+- **store (Breaking):** The schema baseline advances to version 59.
+  SQLite and PostgreSQL stores upgrade in place. Existing runs remain independent.
+  Older controllers cannot open the upgraded store. See the
+  [migration guide](docs/migrations/v0.93.0.md#upgrade-the-store-in-place-to-schema-baseline-59).
+
+### Fixed
+
+- **daemon:** Check that a job is still granted before lowering its priority
+  Under an `enforce` budget on Linux, the controller could nice a job whose
+  grant failed to save, a job superseded by a `cancel_others` semaphore claim,
+  or a process that had reused an ended job's PID, and jobs granted during
+  startup were niced before the budget's cgroup existed. The controller now
+  writes the cgroup limits after startup reconciliation commits. When the
+  worker for a saved grant runs, it checks that the ticket is still granted on
+  the same lease and that the root process still has the start time recorded
+  at admission. A release, or a PID reused, between those checks and the
+  priority and cgroup changes can still be affected.
+
+
+- **cli:** Run managed hook pipelines in their documented admission class
+  Managed pre-commit and pre-push runs default to interactive. Post-commit
+  runs default to batch. Pipeline code and the operator's allowed classes
+  still take precedence. See [admission](docs/admission.md#workload-classes).
+  Run `sparkwing pipeline hooks install` in each checkout to refresh its
+  hooks. Until then, `sparkwing pipeline hooks status` reports the hooks as
+  modified and runs keep their ordinary class. An older local controller,
+  or an older local runner that keeps serving after an upgrade, also keeps
+  the ordinary class.
+
+
+- **daemon:** Keep an idle local runner through a controller restart
+  A runner waiting on a claim when the local controller stopped got HTTP 499,
+  treated it as fatal and exited. The stop now answers HTTP 503 `unavailable`,
+  so the runner retries and claims from the replacement controller. A runner
+  that hangs up is still recorded as HTTP 499.
+
+
+- **controller:** Tell waiting runners to retry when shutdown interrupts an idle claim
+  The controller could report an empty queue when shutdown interrupted the wait.
+  A claim that reaches its normal wait limit still succeeds with no work.
+
+
+- **cli:** Show a failed job's final attempt reason when the job records none
+  A job that failed at the cap of three disruptions left the `DETAIL` column of
+  plain and pretty `sparkwing runs status` empty, because only its attempts
+  recorded `agent_lost`. The column now shows the final attempt's recorded
+  reason when complete attempt history ties that attempt to the job's final
+  attempt number and claim generation. JSON output is unchanged.
+
+
+- **controller:** Retry failed generated jobs when the source job was reused
+  A failed-only retry could end with `owner execution lost` before any
+  generated job ran. The controller now accepts generation zero when a
+  successful source job supplied a reused result without a new claim.
+
+### Docs
+
+- **docs:** Custom admission example loads as a complete config file
+  The custom policy example in `docs/admission.md` now nests its fields under
+  `admission`, so a copied file selects `custom` mode instead of failing with an
+  unknown `mode` key. The page also explains how to merge the fields into an
+  existing `admission` section and that `custom` values apply only in `custom`
+  mode.
+
 ## [v0.92.0] - 2026-12-15
 
 ### Added
