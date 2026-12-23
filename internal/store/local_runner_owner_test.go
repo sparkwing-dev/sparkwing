@@ -150,8 +150,15 @@ func TestLocalRunnerClaimsUseNearestRegisteredAncestor(t *testing.T) {
 	descendant := delegate(second.CapabilityPrefix)
 	demand := localRunnerTrigger(t, s, "first-work", 1)
 	demand.CapabilityPrefix = descendant
-	if _, err := s.AsOperator().ClaimUnit(t.Context(), demand); err != nil {
+	claimed, err := s.AsOperator().ClaimUnit(t.Context(), demand)
+	if err != nil {
 		t.Fatal("nearest active runner lost to its draining ancestor:", err)
+	}
+	if err := s.AsOperator().SettleJoinedLocalRunner(t.Context(), localRunnerSubject, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AsOperator().RenewUnit(t.Context(), claimed.Award.CapabilityPrefix, false); err != nil {
+		t.Fatal("joining the parent expired its separately registered descendant's work:", err)
 	}
 	if err := s.AsOperator().DrainLocalRunner(t.Context(), localRunnerSubject, second.ID); err != nil {
 		t.Fatal(err)

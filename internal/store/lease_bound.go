@@ -154,17 +154,7 @@ func clampStoppedAwardTx(ctx context.Context, tx *storeTx, award billingAward, u
 	}
 	expiry := max(now.UnixNano(), latest)
 	tx.noteRunChange(award.team, award.run)
-	query := `UPDATE triggers SET lease_expires_at=? WHERE team=? AND lease_expires_at>? AND id=? AND generation=?`
-	args := []any{expiry, award.team, expiry, award.run, award.generation}
-	switch award.unit {
-	case capability.UnitNode:
-		query = `UPDATE nodes SET lease_expires_at=? WHERE team=? AND lease_expires_at>? AND run_id=? AND generation=? AND node_id=?`
-		args = append(args, award.node)
-	case capability.UnitEval:
-		query = `UPDATE eval_units SET lease_expires_at=? WHERE team=? AND lease_expires_at>? AND run_id=? AND generation=? AND source_node_id=? AND source_generation=?`
-		args = append(args, award.node, unit.SourceGeneration)
-	}
-	if _, err := tx.execContext(ctx, query, args...); err != nil {
+	if err := shortenUnitLeaseTx(ctx, tx, award.team, unit, award.generation, expiry); err != nil {
 		return err
 	}
 	if err := lockBoundCapacityTx(ctx, tx, award.team, award.run, award.node, false); err != nil {
@@ -179,4 +169,19 @@ func clampStoppedAwardTx(ctx context.Context, tx *storeTx, award billingAward, u
 		}
 	}
 	return nil
+}
+
+func shortenUnitLeaseTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, generation, expiry int64) error {
+	query := `UPDATE triggers SET lease_expires_at=? WHERE team=? AND lease_expires_at>? AND id=? AND generation=?`
+	args := []any{expiry, team, expiry, unit.RunID, generation}
+	switch unit.Kind {
+	case capability.UnitNode:
+		query = `UPDATE nodes SET lease_expires_at=? WHERE team=? AND lease_expires_at>? AND run_id=? AND generation=? AND node_id=?`
+		args = append(args, unit.NodeID)
+	case capability.UnitEval:
+		query = `UPDATE eval_units SET lease_expires_at=? WHERE team=? AND lease_expires_at>? AND run_id=? AND generation=? AND source_node_id=? AND source_generation=?`
+		args = append(args, unit.NodeID, unit.SourceGeneration)
+	}
+	_, err := tx.execContext(ctx, query, args...)
+	return err
 }

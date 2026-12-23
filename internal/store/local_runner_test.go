@@ -157,7 +157,7 @@ func TestLocalRunnerRegistrationRejectsInvalidIdentityAndAuthority(t *testing.T)
 
 func localRunnerTrigger(t *testing.T, s *Store, id string, number int) UnitDemand {
 	t.Helper()
-	request := sealWith(t, runspec.SealedRequest{Request: runspec.Request{Git: runspec.Git{Repository: runspec.Repository{Key: "gh:1", Display: "https://github.com/acme/repo"}}}}, assertedProvenance(t, "ci", "", ""))
+	request := sealWith(t, runspec.SealedRequest{Request: runspec.Request{Origin: runspec.OriginLocal, Git: runspec.Git{Repository: runspec.Repository{Key: "gh:1", Display: "https://github.com/acme/repo"}}}}, assertedProvenance(t, "ci", "", ""))
 	rewriteSchemaExec(t, s.db, `INSERT INTO runs(team,id,number,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,repo_display,dispatch,intake_mode,created_principal,created_at,log_retention_class,log_retention_days) VALUES ('default',?,?,'ci','pending',?,'request',1,'gh:1','https://github.com/acme/repo','host','execute','local',1,'r30',30)`, id, number, request)
 	rewriteSchemaExec(t, s.db, `INSERT INTO triggers(team,id,unit_kind,available_at,created_at,needs_labels,prefers_labels) VALUES ('default',?,'trigger',1,1,?,?)`, id, []byte(`[]`), []byte(`[]`))
 	indexFixtureUnit(t, s, DefaultTeam, UnitRef{Kind: capability.UnitTrigger, RunID: runspec.RunID(id)})
@@ -252,6 +252,94 @@ func TestLocalRunnerLifecycleIsMonotonicAndSubjectScoped(t *testing.T) {
 	}
 	if err := s.AsOperator().DrainLocalRunner(t.Context(), localRunnerSubject, "missing"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing instance: %v", err)
+	}
+}
+
+func TestJoinedLocalRunnerReleasesItsWorkBeforeTheLeaseDeadline(t *testing.T) {
+	s := localRunnerStore(t)
+	operator := s.AsOperator()
+	ctx := t.Context()
+	claim := func(id, run string, number int) (LocalRunnerInstance, UnitClaim) {
+		t.Helper()
+		runner := registerLocalRunner(t, s, id)
+		if err := operator.ActivateLocalRunner(ctx, localRunnerSubject, id); err != nil {
+			t.Fatal(err)
+		}
+		demand := localRunnerTrigger(t, s, run, number)
+		demand.CapabilityPrefix = runner.CapabilityPrefix
+		work, err := operator.ClaimUnit(ctx, demand)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return runner, work
+	}
+	first, old := claim("first", "old", 1)
+	second, current := claim("second", "current", 2)
+	if _, err := operator.RenewUnit(ctx, old.Award.CapabilityPrefix, false); err != nil {
+		t.Fatalf("draining runner lost its claim before joining: %v", err)
+	}
+	if err := operator.SettleJoinedLocalRunner(ctx, "uid:2000", first.ID); err == nil {
+		t.Fatal("a different peer settled the runner")
+	}
+	for range 2 {
+		if err := operator.SettleJoinedLocalRunner(ctx, localRunnerSubject, first.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := operator.RenewUnit(ctx, current.Award.CapabilityPrefix, false); err != nil {
+		t.Fatalf("another instance lost its live work: %v", err)
+	}
+	next, err := operator.ClaimUnit(ctx, UnitDemand{CapabilityPrefix: second.CapabilityPrefix, Target: &UnitRef{Kind: capability.UnitTrigger, RunID: "old"}})
+	if err != nil || next.Award.Generation != old.Award.Generation+1 {
+		t.Fatalf("successor could not reclaim the joined runner's unstarted work: %+v, %v", next.Award, err)
+	}
+}
+
+func TestJoinedLocalRunnerSettlesStartedAndCancelledRuns(t *testing.T) {
+	for _, want := range []runstate.RunState{runstate.RunFailed, runstate.RunCancelled} {
+		t.Run(string(want), func(t *testing.T) {
+			ctx := t.Context()
+			s := localRunnerStore(t)
+			op := s.AsOperator()
+			instance := registerLocalRunner(t, s, "runner")
+			if err := op.ActivateLocalRunner(ctx, localRunnerSubject, instance.ID); err != nil {
+				t.Fatal(err)
+			}
+			demand := localRunnerTrigger(t, s, "interrupted", 1)
+			demand.CapabilityPrefix = instance.CapabilityPrefix
+			claim, err := op.ClaimUnit(ctx, demand)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := op.RenewUnit(ctx, claim.Award.CapabilityPrefix, true); err != nil {
+				t.Fatal(err)
+			}
+			tenant := &Tenant{s: s, team: DefaultTeam}
+			if want == runstate.RunCancelled {
+				principal, err := op.ResolveAuthority(ctx, capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: instance.CapabilityPrefix})
+				if err != nil {
+					t.Fatal(err)
+				}
+				actor := runstate.Actor{Kind: runstate.ActorOperator, Authority: *principal.Capability.Parent}
+				if _, err := tenant.TransitionRun(ctx, runstate.RunTransition{RunID: "interrupted", To: want, Cause: runstate.RunCancel, Actor: actor, Reason: "user_cancelled"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := op.StopLocalRunner(ctx, localRunnerSubject, instance.ID); err != nil {
+				t.Fatal(err)
+			}
+			row, err := tenant.ReadRun(ctx, "interrupted")
+			if err != nil || row.FinishedAt != nil {
+				t.Fatalf("the runner's own stop notification finished its work: %+v, %v", row.Execution, err)
+			}
+			if err := op.SettleJoinedLocalRunner(ctx, localRunnerSubject, instance.ID); err != nil {
+				t.Fatal(err)
+			}
+			row, err = tenant.ReadRun(ctx, "interrupted")
+			if err != nil || row.FinishedAt == nil || row.State != want {
+				t.Fatalf("joined run = %v, finished %v, want %s: %v", row.State, row.FinishedAt, want, err)
+			}
+		})
 	}
 }
 

@@ -58,6 +58,10 @@ func (f *runnerHTTPFixture) StopLocalRunner(context.Context, string, string) err
 	return nil
 }
 
+func (f *runnerHTTPFixture) SettleJoinedLocalRunner(ctx context.Context, subject, id string) error {
+	return f.StopLocalRunner(ctx, subject, id)
+}
+
 func runnerHTTPRequest(t *testing.T, ctx context.Context, method, path string, input any) *http.Request {
 	t.Helper()
 	r := admissionHTTPRequest(t, ctx, method, "", input)

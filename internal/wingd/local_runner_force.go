@@ -53,7 +53,7 @@ func (d *Daemon) forceLocalRunnerShutdown(ctx context.Context, subject string) (
 	}
 	registry, ok := d.cfg.Runs.(interface {
 		LocalRunnerProcesses(context.Context, string) ([]localhostwire.LocalRunnerInstance, error)
-		StopLocalRunner(context.Context, string, string) error
+		SettleJoinedLocalRunner(context.Context, string, string) error
 	})
 	if !ok {
 		return remaining, errors.New("local runner process inventory is unavailable")
@@ -90,7 +90,7 @@ func (d *Daemon) forceLocalRunnerShutdown(ctx context.Context, subject string) (
 		return remaining, err
 	}
 	for _, instance := range instances {
-		if err := registry.StopLocalRunner(ctx, subject, instance.ID); err != nil {
+		if err := registry.SettleJoinedLocalRunner(ctx, subject, instance.ID); err != nil {
 			return remaining, err
 		}
 	}

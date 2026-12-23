@@ -85,37 +85,41 @@ func (o *Operator) StopLocalRunner(ctx context.Context, subject, id string) erro
 
 func (o *Operator) changeLocalRunner(ctx context.Context, subject, id, state string) error {
 	return o.s.inTx(ctx, func(tx *storeTx) error {
-		if err := lockClaimQueueTx(ctx, tx); err != nil {
-			return err
-		}
-		instance, err := authorizedLocalRunnerTx(ctx, tx, subject, id)
-		if state == "stopped" && unavailableRunner(err) {
-			result, updateErr := tx.execContext(ctx, `UPDATE local_runner_instances SET state='stopped'
-				WHERE id=? AND machine IN (`+subjectRootCapabilitiesSQL+`)`, id, DefaultTeam, capability.SubjectLocal, subject)
-			if updateErr != nil {
-				return updateErr
-			}
-			if count, countErr := result.RowsAffected(); count != 0 || countErr != nil {
-				return countErr
-			}
-		}
-		if err != nil {
-			return err
-		}
-		if instance.State == state || state == "draining" && instance.State == "stopped" {
-			return nil
-		}
-		if state == "active" {
-			if instance.State != "registered" {
-				return authorityError(apierr.Conflict, "a drained or stopped local runner cannot activate")
-			}
-			if _, err := tx.execContext(ctx, `UPDATE local_runner_instances SET state='draining' WHERE machine=? AND state='active'`, instance.Machine); err != nil {
-				return err
-			}
-		}
-		_, err = tx.execContext(ctx, `UPDATE local_runner_instances SET state=? WHERE id=?`, state, id)
-		return err
+		return changeLocalRunnerTx(ctx, tx, subject, id, state)
 	})
+}
+
+func changeLocalRunnerTx(ctx context.Context, tx *storeTx, subject, id, state string) error {
+	if err := lockClaimQueueTx(ctx, tx); err != nil {
+		return err
+	}
+	instance, err := authorizedLocalRunnerTx(ctx, tx, subject, id)
+	if state == "stopped" && unavailableRunner(err) {
+		result, updateErr := tx.execContext(ctx, `UPDATE local_runner_instances SET state='stopped'
+				WHERE id=? AND machine IN (`+subjectRootCapabilitiesSQL+`)`, id, DefaultTeam, capability.SubjectLocal, subject)
+		if updateErr != nil {
+			return updateErr
+		}
+		if count, countErr := result.RowsAffected(); count != 0 || countErr != nil {
+			return countErr
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if instance.State == state || state == "draining" && instance.State == "stopped" {
+		return nil
+	}
+	if state == "active" {
+		if instance.State != "registered" {
+			return authorityError(apierr.Conflict, "a drained or stopped local runner cannot activate")
+		}
+		if _, err := tx.execContext(ctx, `UPDATE local_runner_instances SET state='draining' WHERE machine=? AND state='active'`, instance.Machine); err != nil {
+			return err
+		}
+	}
+	_, err = tx.execContext(ctx, `UPDATE local_runner_instances SET state=? WHERE id=?`, state, id)
+	return err
 }
 
 // ReadLocalRunner reads one instance belonging to the verified local subject.

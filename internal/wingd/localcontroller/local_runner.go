@@ -42,6 +42,10 @@ func (c *localController) StopLocalRunner(ctx context.Context, subject, id strin
 	return localRunnerError(c.operator.StopLocalRunner(ctx, subject, id))
 }
 
+func (c *localController) SettleJoinedLocalRunner(ctx context.Context, subject, id string) error {
+	return localRunnerError(c.operator.SettleJoinedLocalRunner(ctx, subject, id))
+}
+
 func localRunnerError(err error) error {
 	if errors.Is(err, store.ErrNotFound) {
 		return &apierr.Error{Code: apierr.NotFound, Message: "local runner instance not found"}

@@ -25,20 +25,7 @@ func (o *Operator) ReapUnits(ctx context.Context, limit int) ([]ReapedUnit, erro
 	var out []ReapedUnit
 	var failures error
 	for _, target := range targets {
-		var result *ReapedUnit
-		err := o.s.inBlobTx(ctx, func(tx *storeTx) error {
-			now := tx.now(ctx)
-			actor := runstate.Actor{Kind: runstate.ActorReaper, Owner: runstate.OwnerLeaseRef{Kind: runstate.OwnerController}}
-			var err error
-			if target.kind == capability.UnitNode {
-				result, err = reapNodeUnitTx(ctx, tx, target, actor, now)
-			} else if target.kind == capability.UnitEval {
-				result, err = reapEvalUnitTx(ctx, tx, target, actor, now)
-			} else {
-				result, err = reapOwnerUnitTx(ctx, tx, target, actor, now)
-			}
-			return err
-		})
+		result, err := o.reapUnit(ctx, target)
 		if err != nil {
 			failures = errors.Join(failures, fmt.Errorf("reap %s/%s/%s: %w", target.team, target.ref.RunID, target.ref.NodeID, err))
 			continue
@@ -53,6 +40,25 @@ func (o *Operator) ReapUnits(ctx context.Context, limit int) ([]ReapedUnit, erro
 		failures = errors.Join(failures, err)
 	}
 	return out, failures
+}
+
+func (o *Operator) reapUnit(ctx context.Context, target expiredUnit) (*ReapedUnit, error) {
+	var result *ReapedUnit
+	err := o.s.inBlobTx(ctx, func(tx *storeTx) error {
+		now := tx.now(ctx)
+		actor := runstate.Actor{Kind: runstate.ActorReaper, Owner: runstate.OwnerLeaseRef{Kind: runstate.OwnerController}}
+		var err error
+		switch target.kind {
+		case capability.UnitNode:
+			result, err = reapNodeUnitTx(ctx, tx, target, actor, now)
+		case capability.UnitEval:
+			result, err = reapEvalUnitTx(ctx, tx, target, actor, now)
+		default:
+			result, err = reapOwnerUnitTx(ctx, tx, target, actor, now)
+		}
+		return err
+	})
+	return result, err
 }
 
 // perf: the partial index restricts the parent lookup to live, non-retry children.
