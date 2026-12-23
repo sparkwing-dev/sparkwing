@@ -258,16 +258,15 @@ func TestLocalRunnerLifecycleIsMonotonicAndSubjectScoped(t *testing.T) {
 func TestJoinedLocalRunnerReleasesItsWorkBeforeTheLeaseDeadline(t *testing.T) {
 	s := localRunnerStore(t)
 	operator := s.AsOperator()
-	ctx := t.Context()
 	claim := func(id, run string, number int) (LocalRunnerInstance, UnitClaim) {
 		t.Helper()
 		runner := registerLocalRunner(t, s, id)
-		if err := operator.ActivateLocalRunner(ctx, localRunnerSubject, id); err != nil {
+		if err := operator.ActivateLocalRunner(t.Context(), localRunnerSubject, id); err != nil {
 			t.Fatal(err)
 		}
 		demand := localRunnerTrigger(t, s, run, number)
 		demand.CapabilityPrefix = runner.CapabilityPrefix
-		work, err := operator.ClaimUnit(ctx, demand)
+		work, err := operator.ClaimUnit(t.Context(), demand)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -275,6 +274,7 @@ func TestJoinedLocalRunnerReleasesItsWorkBeforeTheLeaseDeadline(t *testing.T) {
 	}
 	first, old := claim("first", "old", 1)
 	second, current := claim("second", "current", 2)
+	ctx := t.Context()
 	if _, err := operator.RenewUnit(ctx, old.Award.CapabilityPrefix, false); err != nil {
 		t.Fatalf("draining runner lost its claim before joining: %v", err)
 	}
