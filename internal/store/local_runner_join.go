@@ -39,7 +39,7 @@ func (o *Operator) SettleJoinedLocalRunner(ctx context.Context, subject, id stri
 	if err != nil {
 		return err
 	}
-	// Expiry is already durable if the controller exits halfway through ordinary recovery.
+	// safety: Commit the shortened leases before reaping so a restart can finish recovery.
 	var failures error
 	for _, claim := range claims {
 		target := expiredUnit{team: claim.team, kind: claim.Kind, sourceGeneration: claim.SourceGeneration}
@@ -56,8 +56,7 @@ type joinedClaim struct {
 	generation int64
 }
 
-// Start at live claims so retirement costs no scan of a runner's historical awards.
-// A separately registered descendant is a different process and owns its own claims.
+// safety: A separately registered descendant has its own process and can still hold live claims.
 const joinedClaimsSQL = `WITH RECURSIVE live(team,kind,run_id,node_id,source_generation,generation,prefix) AS (
  SELECT team,unit_kind,id,'',0,generation,capability_prefix FROM triggers WHERE team=? AND status='claimed'
  UNION ALL SELECT team,'eval',run_id,source_node_id,source_generation,generation,capability_prefix FROM eval_units WHERE team=? AND status IN ('claimed','running')
