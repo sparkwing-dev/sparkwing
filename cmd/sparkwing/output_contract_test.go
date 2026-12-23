@@ -43,7 +43,8 @@ func outputContractCommand(t *testing.T, arguments ...string) *exec.Cmd {
 	environment := append(os.Environ(), "SPARKWING_OUTPUT_CONTRACT_HELPER=1", "HOME="+home,
 		"XDG_CONFIG_HOME="+filepath.Join(home, "config"), "XDG_CACHE_HOME="+filepath.Join(home, "cache"),
 		"APPDATA="+filepath.Join(home, "config"), "TEST_TELEMETRY_DIR=",
-		"SPARKWING_HOME="+filepath.Join(home, "state"), "SPARKWING_PROFILE=", "SPARKWING_CONTROLLER=", "NO_COLOR=1", "MSYSTEM=MINGW64", "TERM_PROGRAM=mintty", "TERM=xterm-256color")
+		"SPARKWING_HOME="+filepath.Join(home, "state"), "SPARKWING_CONFIG="+filepath.Join(home, "config.yaml"),
+		"SPARKWING_PROFILE=", "SPARKWING_CONTROLLER=", "NO_COLOR=1", "MSYSTEM=MINGW64", "TERM_PROGRAM=mintty", "TERM=xterm-256color")
 	// SAFETY: Go's telemetry sidecar can outlive the CLI and write during temporary-home cleanup.
 	telemetry := exec.CommandContext(commandContext, "go", "telemetry", "off")
 	telemetry.Dir = home
@@ -154,6 +155,7 @@ func TestOutputContractOverridesAndErrors(t *testing.T) {
 }
 
 func TestOutputContractPlainCompletionAndEmptyList(t *testing.T) {
+	writeProfilesFixture(t, "profiles: {operator: {controller: {url: https://example.invalid}}}\n")
 	command := outputContractCommand(t, "completion", "--shell", "bash", "--output", "plain")
 	output, err := command.Output()
 	if err != nil || !strings.Contains(string(output), "complete ") || json.Valid(output) {
