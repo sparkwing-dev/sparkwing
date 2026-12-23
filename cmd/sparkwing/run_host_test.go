@@ -637,10 +637,11 @@ func TestParsedLocalOutputSurvivesIntakeAndReceipt(t *testing.T) {
 }
 
 func TestLocalPreparationRetainsC4PresenceAndMachineDefaults(t *testing.T) {
+	t.Setenv("SPARKWING_LOG_FORMAT", "plain")
 	input := localTestPreparation(t, localTestAward(t))
 	input.machineFile = "/captured/config.yaml"
 	input.machine.Run = &userconfig.RunConfig{CacheFrom: new("ci-cache")}
-	input.settings.Environment = settings.Values{Options: runspec.Options{NoMemo: runspec.Setting[bool]{Optional: runspec.Optional[bool]{Set: true, Value: true}}, Output: runspec.Setting[string]{Optional: runspec.Optional[string]{Set: true, Value: "plain"}}}}
+	input.settings.Environment.Options.NoMemo = runspec.Setting[bool]{Optional: runspec.Optional[bool]{Set: true, Value: true}}
 	flags, args := parseRunFlagsArgs([]string{"--publish", "history", "--start-at", "build/compile", "--stop-at", "test/verify", "--only", "build*", "--no-memo=false", "--workers", "2", "--priority=0", "--pause-before", "build,test", "--pause-on-failure=false", "--", "--password", "private-value"})
 	if flags.parseErr != nil {
 		t.Fatal(flags.parseErr)
