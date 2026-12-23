@@ -153,7 +153,6 @@ func clampStoppedAwardTx(ctx context.Context, tx *storeTx, award billingAward, u
 		return err
 	}
 	expiry := max(now.UnixNano(), latest)
-	tx.noteRunChange(award.team, award.run)
 	if err := shortenUnitLeaseTx(ctx, tx, award.team, unit, award.generation, expiry); err != nil {
 		return err
 	}
@@ -172,6 +171,7 @@ func clampStoppedAwardTx(ctx context.Context, tx *storeTx, award billingAward, u
 }
 
 func shortenUnitLeaseTx(ctx context.Context, tx *storeTx, team Team, unit UnitRef, generation, expiry int64) error {
+	tx.noteRunChange(team, string(unit.RunID))
 	query := `UPDATE triggers SET lease_expires_at=? WHERE team=? AND lease_expires_at>? AND id=? AND generation=?`
 	args := []any{expiry, team, expiry, unit.RunID, generation}
 	switch unit.Kind {

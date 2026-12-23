@@ -64,14 +64,14 @@ const joinedClaimsSQL = `WITH RECURSIVE live(team,kind,run_id,node_id,source_gen
 ), parents(team,kind,run_id,node_id,source_generation,generation,prefix) AS (
  SELECT * FROM live
  UNION ALL SELECT p.team,p.kind,p.run_id,p.node_id,p.source_generation,p.generation,c.parent_id
- FROM parents p JOIN capabilities c ON c.prefix=p.prefix AND c.parent_kind='capability'
+ FROM parents p JOIN capabilities c ON c.team=? AND c.prefix=p.prefix AND c.parent_kind='capability'
  WHERE NOT EXISTS (SELECT 1 FROM local_runner_instances r WHERE r.capability_prefix=p.prefix)
 )
 SELECT team,kind,run_id,node_id,source_generation,generation FROM parents WHERE prefix=?
 ORDER BY CASE kind WHEN 'node' THEN 0 WHEN 'eval' THEN 1 ELSE 2 END,run_id,node_id,source_generation`
 
 func joinedClaimsTx(ctx context.Context, tx *storeTx, prefix string) (_ []joinedClaim, err error) {
-	rows, err := tx.queryContext(ctx, joinedClaimsSQL, DefaultTeam, DefaultTeam, DefaultTeam, prefix)
+	rows, err := tx.queryContext(ctx, joinedClaimsSQL, DefaultTeam, DefaultTeam, DefaultTeam, DefaultTeam, prefix)
 	if err != nil {
 		return nil, err
 	}

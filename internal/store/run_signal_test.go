@@ -44,6 +44,26 @@ func TestRunWatchWakesForAWriteMarkedBeforeTheFirstWatch(t *testing.T) {
 	}
 }
 
+func TestShorteningAUnitLeaseWakesOnlyItsRun(t *testing.T) {
+	s, demand := unitClaimFixture(t)
+	ctx := t.Context()
+	claim, err := s.AsOperator().ClaimUnit(ctx, demand)
+	if err != nil {
+		t.Fatal(err)
+	}
+	watch, other := s.WatchRun(claim.Team, claim.RunID), s.WatchRun(claim.Team, "other")
+	defer watch.Release()
+	defer other.Release()
+	if err := s.inTx(ctx, func(tx *storeTx) error {
+		return shortenUnitLeaseTx(ctx, tx, claim.Team, *demand.Target, int64(claim.Award.Generation), tx.now(ctx).UnixNano())
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !signaled(watch.Run) || signaled(other.Run) {
+		t.Fatal("shortening a unit lease must wake the owning run's readers")
+	}
+}
+
 func TestLogoutWakesHeldReads(t *testing.T) {
 	s, account, _ := sessionRuntimeStore(t)
 	cipher, err := secrets.NewCipher(make([]byte, secrets.KeySize))
