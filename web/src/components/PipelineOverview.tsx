@@ -128,9 +128,10 @@ export default function PipelineOverview({
 }: {
   pivotTabs?: React.ReactNode;
 } = {}) {
-  const [registry, setRegistry] = useState<Record<string, PipelineMeta>>({});
+  const [registry, setRegistry] = useState<Record<string, PipelineMeta> | null>(null);
   const [runs, setRuns] = useState<Run[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [triggerOpen, setTriggerOpen] = useState<string | null>(null);
   const filterState = useUrlFilterState();
   const filterCtx = useFilterCtx(filterState);
@@ -180,13 +181,22 @@ export default function PipelineOverview({
   );
 
   const refresh = useCallback(async () => {
-    const [reg, rs] = await Promise.all([
+    // Either list is worth showing without the other, so one failure keeps the rest.
+    const [reg, rs] = await Promise.allSettled([
       getPipelines(),
       getRuns({ limit: RUNS_WINDOW }),
     ]);
-    setRegistry(reg);
-    setRuns(rs);
-    setLoaded(true);
+    if (reg.status === "fulfilled") setRegistry(reg.value);
+    if (rs.status === "fulfilled") {
+      setRuns(rs.value);
+      setLoaded(true);
+    }
+    const failed = [rs, reg].find((read) => read.status === "rejected");
+    setLoadError(
+      failed
+        ? `${failed.reason instanceof Error ? failed.reason.message : String(failed.reason)} Retrying automatically.`
+        : null,
+    );
   }, []);
 
   useEffect(() => {
@@ -209,7 +219,7 @@ export default function PipelineOverview({
   );
 
   const rows = useMemo(
-    () => buildRows(registry, filteredRuns).sort(sortRows),
+    () => buildRows(registry ?? {}, filteredRuns).sort(sortRows),
     [registry, filteredRuns],
   );
 
@@ -278,7 +288,7 @@ export default function PipelineOverview({
     }
     return {
       pipelines: rows.length,
-      registered: Object.keys(registry).length,
+      registered: registry && Object.keys(registry).length,
       runs: runs.length,
       passed,
       failed,
@@ -312,14 +322,19 @@ export default function PipelineOverview({
           </span>
         </div>
 
-        <SummaryCards totals={totals} />
+        <SummaryCards totals={totals} loaded={loaded} />
 
+        {loadError && (
+          <div role="alert" className="mb-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--warning)]">
+            {loadError}
+          </div>
+        )}
         {!loaded ? (
           <Panel>Loading pipelines...</Panel>
         ) : filtered.length === 0 ? (
           <EmptyPanel
             hasFilter={filterState.filterText.trim().length > 0}
-            hasRegistry={totals.registered > 0}
+            registered={totals.registered}
           />
         ) : (
           <div className="space-y-2">
@@ -361,10 +376,12 @@ export default function PipelineOverview({
 
 function SummaryCards({
   totals,
+  loaded,
 }: {
+  loaded: boolean;
   totals: {
     pipelines: number;
-    registered: number;
+    registered: number | null;
     runs: number;
     passed: number;
     failed: number;
@@ -411,7 +428,7 @@ function SummaryCards({
             <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">
               {c.label}
             </div>
-            <div className="text-lg font-mono mt-0.5">{c.value}</div>
+            <div className="text-lg font-mono mt-0.5">{loaded ? (c.value ?? "-") : "-"}</div>
           </div>
         </Tooltip>
       ))}
@@ -889,18 +906,21 @@ function Panel({ children }: { children: React.ReactNode }) {
 
 function EmptyPanel({
   hasFilter,
-  hasRegistry,
+  registered,
 }: {
   hasFilter: boolean;
-  hasRegistry: boolean;
+  registered: number | null;
 }) {
   if (hasFilter) {
     return <Panel>No pipelines match the current filter.</Panel>;
   }
+  if (registered === null) {
+    return <Panel>No recent runs, and the registered pipelines could not be read.</Panel>;
+  }
   return (
     <div className="bg-[var(--surface)] border border-[var(--border)] rounded-lg p-6 text-xs text-[var(--muted)] space-y-2">
       <p>No pipelines to show yet.</p>
-      {!hasRegistry && (
+      {registered === 0 && (
         <p>
           The pipelines registry is empty. That&apos;s expected for the prod
           dashboard pod, which runs outside a{" "}

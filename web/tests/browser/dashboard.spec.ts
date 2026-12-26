@@ -958,6 +958,73 @@ test("surfaces controller authentication failures", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/login");
 });
 
+test("a refused read shows its failure instead of an empty view", async ({ page }) => {
+  const retried = { ...finishedRun, retry_of: "run-earlier" };
+  await installMockAPI(page, {
+    runs: [retried],
+    details: { [retried.id]: finishedDetail },
+  });
+  const refuse = (path: RegExp) =>
+    page.route(path, (route) => route.fulfill({ status: 503, body: "store down" }));
+  await refuse(/\/api\/v1\/runs\/[^/]+\/attempts/);
+  await refuse(/\/api\/v1\/runs\/[^/]+\/jobs\/[^/]+\/logs(\?|$)/);
+  await refuse(/\/api\/v1\/runs\/[^/]+\/logs\/search/);
+  await refuse(/\/api\/v1\/(pipelines|runners|trends)(\?|$)/);
+
+  await page.goto(`/runs?run=${retried.id}&node=verify`);
+  await expect(page.getByText("attempts unavailable").first()).toBeVisible();
+  await page.getByRole("button", { name: "Logs", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "could not complete this request" })).toBeVisible();
+  await expect(page.getByText("No logs captured for this node.")).toHaveCount(0);
+  await page.getByPlaceholder("find in run").fill("needle");
+  await expect(page.getByText("search failed")).toBeVisible();
+
+  await page.goto("/analytics");
+  await expect(page.getByRole("alert").filter({ hasText: "Retrying automatically." })).toBeVisible();
+  await expect(page.getByText("Not enough data for trends yet.")).toHaveCount(0);
+
+  await page.goto("/cluster");
+  await expect(page.getByRole("alert").filter({ hasText: "Retrying automatically." })).toBeVisible();
+
+  await page.goto("/runs?view=pipelines");
+  await expect(page.getByRole("alert").filter({ hasText: "Retrying automatically." })).toBeVisible();
+  await expect(page.locator("[data-run-id]").or(page.getByText(retried.pipeline)).first()).toBeVisible();
+});
+
+test("a refused detail read names its failure instead of an absence", async ({ page }) => {
+  const gate = { id: "gate", status: "approval_pending", deps: [] };
+  await installMockAPI(page, {
+    runs: [],
+    details: { [finishedRun.id]: finishedDetail, [runningRun.id]: { run: runningRun, nodes: [gate] } },
+  });
+  const refuse = (path: RegExp) =>
+    page.route(path, (route) => route.fulfill({ status: 503, body: "store down" }));
+  await refuse(/\/api\/v1\/(pipelines|capabilities)(\?|$)/);
+  await refuse(/\/api\/v1\/schedules\/[^/]+$/);
+  await refuse(/\/api\/v1\/runs\/[^/]+\/(debug-pauses|approvals\/gate)$/);
+  await refuse(/\/api\/v1\/runs\/[^/]+\/jobs\/[^/]+\/logs\/completeness/);
+
+  await page.goto("/runs?view=pipelines");
+  await expect(page.getByText("the registered pipelines could not be read")).toBeVisible();
+  await expect(page.getByText("The pipelines registry is empty")).toHaveCount(0);
+
+  await page.goto("/crons?schedule=nightly");
+  await expect(page.getByLabel("Schedule detail").getByRole("alert")).toContainText("could not complete this request");
+  await expect(page.getByText("That schedule is not on this host.")).toHaveCount(0);
+
+  await page.goto("/secrets");
+  await expect(page.getByText("The controller did not answer.")).toBeVisible();
+
+  await page.goto(`/runs?run=${finishedRun.id}&node=verify`);
+  await expect(page.getByRole("alert").filter({ hasText: "debug pauses failed: 503" })).toBeVisible();
+  await page.getByRole("button", { name: "Logs", exact: true }).click();
+  await expect(page.locator('[data-log-completeness="unconfirmed"]')).toContainText("could not complete this request");
+
+  await page.goto(`/runs?run=${runningRun.id}`);
+  await expect(page.getByRole("alert").filter({ hasText: "could not complete this request" }).first()).toBeVisible();
+  await expect(page.getByText("Loading approval...")).toHaveCount(0);
+});
+
 test("opens a completed run and renders stored node logs", async ({ page }) => {
   await installMockAPI(page, {
     runs: [finishedRun],

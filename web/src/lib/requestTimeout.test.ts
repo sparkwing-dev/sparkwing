@@ -124,7 +124,7 @@ describe("request deadline", () => {
     await getRuns();
     assert.equal(armed.size, 0, "deadline still armed after a successful read");
     withFetch(t, (async () => new Response("unavailable", { status: 503 })) as typeof globalThis.fetch);
-    await getRuns();
+    await assert.rejects(getRuns());
     assert.equal(armed.size, 0, "deadline still armed after an error status");
     withFetch(t, (async () => {
       throw new TypeError("network down");

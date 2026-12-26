@@ -55,6 +55,7 @@ function CronsRoute() {
   );
   const [detail, setDetail] = useState<CronDetail | null>(null);
   const [detailMissing, setDetailMissing] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [showUndeclared, setShowUndeclared] = useState(false);
   const [busyIDs, setBusyIDs] = useState(new Set<string>());
@@ -68,14 +69,22 @@ function CronsRoute() {
     if (!id) {
       setDetail(null);
       setDetailMissing(false);
+      setDetailError(null);
       return;
     }
-    const next = await getCron(id);
+    let next: CronDetail | null = null;
+    let failure: string | null = null;
+    try {
+      next = await getCron(id);
+    } catch (e) {
+      failure = e instanceof Error ? e.message : String(e);
+    }
     // A slow response for a row the reader has already left behind would
     // otherwise overwrite the pane they are looking at now.
     if (selectedRef.current !== id) return;
     setDetail(next);
-    setDetailMissing(next === null);
+    setDetailMissing(next === null && failure === null);
+    setDetailError(failure);
   }, []);
 
   const refreshing = useRef(false);
@@ -91,7 +100,8 @@ function CronsRoute() {
       for (let i = 0; i < schedules.length; i += 6) {
         const batch = await Promise.all(
           schedules.slice(i, i + 6).map(async (schedule) => {
-            const detail = await getCron(schedule.id);
+            // A failed read leaves this row's history unknown, which the row shows; the list itself stays.
+            const detail = await getCron(schedule.id).catch(() => null);
             return [schedule.id, detail?.fires ?? null] as const;
           }),
         );
@@ -182,12 +192,15 @@ function CronsRoute() {
           <HealthBannerCard overview={overview} />
           {schedules.length === 0 ? (
             <>
-              <EmptyState
-                cloud={overview?.health.timer.detail === "controller loop"}
-              />
+              {overview && (
+                <EmptyState
+                  cloud={overview.health.timer.detail === "controller loop"}
+                />
+              )}
               {selected && (
                 <DetailPane
                   detail={detail}
+                  error={detailError}
                   missing={detailMissing}
                   now={now}
                   onClose={() => select(null)}
@@ -204,6 +217,7 @@ function CronsRoute() {
                     selected ? (
                       <DetailPane
                         detail={detail}
+                        error={detailError}
                         missing={detailMissing}
                         now={now}
                         onClose={() => select(null)}
@@ -219,6 +233,7 @@ function CronsRoute() {
                 {selected && !rows.some((s) => s.id === selected) && (
                   <DetailPane
                     detail={detail}
+                    error={detailError}
                     missing={detailMissing}
                     now={now}
                     onClose={() => select(null)}
@@ -569,11 +584,13 @@ function LockCell({ s }: { s: CronSchedule }) {
 
 function DetailPane({
   detail,
+  error,
   missing,
   now,
   onClose,
 }: {
   detail: CronDetail | null;
+  error: string | null;
   missing: boolean;
   now: number;
   onClose: () => void;
@@ -584,7 +601,9 @@ function DetailPane({
         aria-label="Schedule detail"
         className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 text-sm text-[var(--muted)]"
       >
-        {missing
+        {error ? (
+          <span role="alert" className="text-[var(--warning)]">{error}</span>
+        ) : missing
           ? "That schedule is not on this host."
           : "Loading the schedule."}
       </section>

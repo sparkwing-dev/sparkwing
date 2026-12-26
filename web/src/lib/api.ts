@@ -606,22 +606,25 @@ export async function getRuns(
   if (filter.since) params.set("since", filter.since);
   const url = `${API_URL}/api/v1/runs${params.toString() ? `?${params}` : ""}`;
   const res = await authFetch(url, { cache: "no-store" }, { timeoutMs, deadlineCoversBody: true });
-  if (!res.ok) return [];
+  if (!res.ok) throw await readError(res, "Listing runs");
   const body = await res.json();
   return body.runs || [];
 }
 
-// listRuns sends a query runListQuery built and fails loud, because an empty page read
-// as "no runs" would hide a controller error behind a blank history.
+// readError names a refused read. Readers throw it instead of returning an empty
+// answer, because an empty page read as "no runs" would hide a controller error
+// behind a blank history.
+async function readError(res: Response, action: string): Promise<Error> {
+  if (res.status >= 500) return new Error(serverErrorMessage(res));
+  const detail = await res.text().catch(() => "");
+  return new Error(`${action} failed (${res.status})${detail ? `: ${detail.trim()}` : ""}`);
+}
+
 export async function listRuns(params: URLSearchParams): Promise<Run[]> {
   const res = await authFetch(`${API_URL}/api/v1/runs?${params}`, {
     cache: "no-store",
   }, { deadlineCoversBody: true });
-  if (!res.ok) {
-    if (res.status >= 500) throw new Error(serverErrorMessage(res));
-    const detail = await res.text().catch(() => "");
-    throw new Error(`Listing runs failed (${res.status})${detail ? `: ${detail.trim()}` : ""}`);
-  }
+  if (!res.ok) throw await readError(res, "Listing runs");
   const body = await res.json();
   return body.runs || [];
 }
@@ -635,8 +638,8 @@ export interface RunHistoryEntry {
 }
 
 export async function getRunAttempts(runID: string): Promise<RunHistoryEntry[]> {
-  const res = await listPages(`${API_URL}/api/v1/runs/${pathSegment(runID)}/attempts`, ["runs"], (path) => authFetch(path, { cache: "no-store" })).catch(() => null);
-  if (!res || !res.ok) return [];
+  const res = await listPages(`${API_URL}/api/v1/runs/${pathSegment(runID)}/attempts`, ["runs"], (path) => authFetch(path, { cache: "no-store" }));
+  if (!res.ok) throw await readError(res, "Listing attempts");
   const body = await res.json();
   return body.runs || [];
 }
@@ -659,8 +662,8 @@ export async function getRun(runID: string): Promise<RunDetail | null> {
     authFetch(`${API_URL}/api/v1/runs/${run}`, { cache: "no-store" }),
     listPages(`${API_URL}/api/v1/runs/${run}/steps`, ["steps"], (path) => authFetch(path, { cache: "no-store" })).catch(() => null),
   ]);
-  if (res.status >= 500) throw new Error(serverErrorMessage(res));
-  if (!res.ok) return null;
+  if (res.status === 404) return null;
+  if (!res.ok) throw await readError(res, "Reading the run");
   return runDetailView((await res.json()) as RunDetailWire, await readSteps(stepsRes));
 }
 
@@ -672,7 +675,7 @@ export async function getNodeLogs(
     `${API_URL}/api/v1/runs/${pathSegment(runID)}/jobs/${pathSegment(nodeID)}/logs?format=ndjson`,
     { cache: "no-store", headers: { Accept: "application/x-ndjson" } },
   );
-  if (!res.ok) return "";
+  if (!res.ok) throw await readError(res, "Reading logs");
   return res.text();
 }
 
@@ -683,8 +686,9 @@ export async function getNodeLogCompleteness(
   const res = await authFetch(
     `${API_URL}/api/v1/runs/${pathSegment(runID)}/jobs/${pathSegment(nodeID)}/logs/completeness`,
     { cache: "no-store" },
-  ).catch(() => null);
-  if (!res || !res.ok) return null;
+  );
+  if (res.status === 404) return null;
+  if (!res.ok) throw await readError(res, "Checking log completeness");
   return res.json();
 }
 
@@ -709,8 +713,8 @@ export async function searchRunLogs(
   const res = await authFetch(
     `${API_URL}/api/v1/runs/${pathSegment(runID)}/logs/search?${params}`,
     { cache: "no-store" },
-  ).catch(() => null);
-  if (!res || !res.ok) return { query, results: [], total: 0 };
+  );
+  if (!res.ok) throw await readError(res, "Searching logs");
   return res.json();
 }
 
@@ -893,17 +897,14 @@ export interface Runner {
 }
 
 export async function getRunners(): Promise<Runner[]> {
-  // A timeout reaches the Fleet page, which keeps its last inventory rather than
+  // A failure reaches the Fleet page, which keeps its last inventory rather than
   // showing an empty fleet.
   const res = await listPages(
     `${API_URL}/api/v1/runners`,
     ["runners"],
     (path) => authFetch(path, { cache: "no-store" }, { deadlineCoversBody: true }),
-  ).catch((err) => {
-    if (err instanceof RequestTimeoutError) throw err;
-    return null;
-  });
-  if (!res || !res.ok) return [];
+  );
+  if (!res.ok) throw await readError(res, "Listing runners");
   const data: { runners?: Runner[] } = await res.json();
   return data.runners ?? [];
 }
@@ -952,13 +953,12 @@ export function parseRunArgs(
 let _pipelinesUnavailable = false;
 export async function getPipelines(): Promise<Record<string, PipelineMeta>> {
   if (_pipelinesUnavailable) return {};
-  const res = await listPages(`${API_URL}/api/v1/pipelines`, ["pipelines"], (path) => authFetch(path, { cache: "no-store" })).catch(() => null);
-  if (!res) return {};
+  const res = await listPages(`${API_URL}/api/v1/pipelines`, ["pipelines"], (path) => authFetch(path, { cache: "no-store" }));
   if (res.status === 404) {
     _pipelinesUnavailable = true;
     return {};
   }
-  if (!res.ok) return {};
+  if (!res.ok) throw await readError(res, "Listing pipelines");
   const data = await res.json();
   return pipelinesByName(data.pipelines);
 }
@@ -987,8 +987,8 @@ export async function getTrends(opts?: {
   if (opts?.pipeline) params.set("pipeline", opts.pipeline);
   if (opts?.hours) params.set("hours", String(opts.hours));
   const url = `${API_URL}/api/v1/trends${params.toString() ? `?${params}` : ""}`;
-  const res = await authFetch(url, { cache: "no-store" }).catch(() => null);
-  if (!res || !res.ok) return { points: [] };
+  const res = await authFetch(url, { cache: "no-store" });
+  if (!res.ok) throw await readError(res, "Reading trends");
   return res.json();
 }
 
@@ -1083,12 +1083,12 @@ export interface Approval {
 export async function getApproval(
   runID: string,
   nodeID: string,
-): Promise<Approval | null> {
+): Promise<Approval> {
   const res = await authFetch(
     `${API_URL}/api/v1/runs/${pathSegment(runID)}/approvals/${pathSegment(nodeID)}`,
     { cache: "no-store" },
-  ).catch(() => null);
-  if (!res || !res.ok) return null;
+  );
+  if (!res.ok) throw await readError(res, "Reading the approval");
   return res.json();
 }
 
@@ -1522,8 +1522,9 @@ export async function getCron(id: string): Promise<CronDetail | null> {
   const res = await authFetch(
     `${API_URL}/api/v1/schedules/${encodeURIComponent(id)}`,
     { cache: "no-store" },
-  ).catch(() => null);
-  if (!res || !res.ok) return null;
+  );
+  if (res.status === 404) return null;
+  if (!res.ok) throw await readError(res, "Reading the schedule");
   return res.json();
 }
 

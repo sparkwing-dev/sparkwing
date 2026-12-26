@@ -160,14 +160,12 @@ export async function send(
   return res;
 }
 
+// A controller that predates the route answers 404 and has no teams.
 export async function getCapabilities(): Promise<Capabilities | null> {
-  try {
-    const res = await authFetch("/api/v1/capabilities");
-    if (!res.ok) return null;
-    return (await res.json()) as Capabilities;
-  } catch {
-    return null;
-  }
+  const res = await authFetch("/api/v1/capabilities");
+  if (res.status === 404) return null;
+  if (!res.ok) throw await failure(res, "Reading capabilities");
+  return (await res.json()) as Capabilities;
 }
 
 export type MeResult =

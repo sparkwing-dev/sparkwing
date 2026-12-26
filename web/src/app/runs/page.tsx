@@ -2825,6 +2825,7 @@ function RunDetailPane({
   const [findLogResults, setFindLogResults] = useState<RunLogMatch[]>([]);
   const [findLogTotal, setFindLogTotal] = useState(0);
   const [findLogSearching, setFindLogSearching] = useState(false);
+  const [findLogError, setFindLogError] = useState<string | null>(null);
   useEffect(() => {
     const q = findQuery.trim();
     let cancelled = false;
@@ -2833,6 +2834,7 @@ function RunDetailPane({
         if (cancelled) return;
         setFindLogResults([]);
         setFindLogTotal(0);
+        setFindLogError(null);
         setFindLogSearching(false);
       });
       return () => {
@@ -2843,10 +2845,20 @@ function RunDetailPane({
       if (!cancelled) setFindLogSearching(true);
     });
     const t = setTimeout(async () => {
-      const resp = await searchRunLogs(run.id, q, 500);
+      let found: RunLogMatch[] = [];
+      let total = 0;
+      let failure: string | null = null;
+      try {
+        const resp = await searchRunLogs(run.id, q, 500);
+        found = resp.results || [];
+        total = resp.total || 0;
+      } catch (e) {
+        failure = e instanceof Error ? e.message : String(e);
+      }
       if (cancelled) return;
-      setFindLogResults(resp.results || []);
-      setFindLogTotal(resp.total || 0);
+      setFindLogResults(found);
+      setFindLogTotal(total);
+      setFindLogError(failure);
       setFindLogSearching(false);
     }, 250);
     return () => {
@@ -3364,6 +3376,13 @@ function RunDetailPane({
                             : findStructuredHits.length;
                 const len = isLogs ? findLogResults.length : total;
                 if (isLogs && findLogSearching) return "searching…";
+                if (isLogs && findLogError) {
+                  return (
+                    <span role="alert" title={findLogError} className="text-[var(--warning)]">
+                      search failed
+                    </span>
+                  );
+                }
                 if (len === 0) return "0/0";
                 return `${findCursor + 1}/${total}`;
               })()}
@@ -4463,6 +4482,7 @@ function StoredLogs({
   failedBeforeStart?: boolean;
 }) {
   const [text, setText] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [completeness, setCompleteness] = useState<LogCompleteness | null>(
     null,
   );
@@ -4474,8 +4494,12 @@ function StoredLogs({
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const t = await getNodeLogs(runID, nodeID);
-      if (!cancelled) setText(t);
+      try {
+        const t = await getNodeLogs(runID, nodeID);
+        if (!cancelled) setText(t);
+      } catch (e) {
+        if (!cancelled) setLoadError(e instanceof Error ? e.message : String(e));
+      }
     })();
     return () => {
       cancelled = true;
@@ -4489,7 +4513,11 @@ function StoredLogs({
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const poll = async (attempt: number) => {
-      const c = await getNodeLogCompleteness(runID, nodeID);
+      const c = await getNodeLogCompleteness(runID, nodeID).catch((e): LogCompleteness => ({
+        state: "unconfirmed",
+        lines: 0,
+        message: e instanceof Error ? e.message : String(e),
+      }));
       if (cancelled) return;
       setCompleteness(c);
       if (!completenessSettled(c) && c !== null && attempt < 12) {
@@ -4503,6 +4531,9 @@ function StoredLogs({
     };
   }, [runID, nodeID]);
 
+  if (loadError) {
+    return <div role="alert" className="text-sm text-[var(--warning)]">{loadError}</div>;
+  }
   if (text === null || parsed === null) {
     return <div className="text-sm text-[var(--muted)]">loading...</div>;
   }
