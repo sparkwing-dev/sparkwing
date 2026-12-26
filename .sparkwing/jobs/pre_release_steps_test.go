@@ -127,3 +127,24 @@ func TestEveryScriptAPipelineRunsIsInTheCheckout(t *testing.T) {
 		}
 	}
 }
+
+func TestModuleTidyFailsWhenTidyItselfFails(t *testing.T) {
+	root := gateFixtureRepo(t)
+	if err := checkPreReleaseModuleTidy(newTestContext(t)); err != nil {
+		t.Fatalf("tidy module refused: %v", err)
+	}
+	manifest := filepath.Join(root, ".sparkwing", "go.mod")
+	writeGoFile(t, manifest, "module fixture-pipelines\n\nnot a directive\n")
+	gitAddAll(t, root)
+	if err := checkPreReleaseModuleTidy(newTestContext(t)); err == nil || !strings.Contains(err.Error(), "unknown directive") {
+		t.Fatalf("failed tidy = %v, want its own failure", err)
+	}
+	const untidy = "module fixture-pipelines\n\ngo 1.25\n\nrequire (\n)\n"
+	writeGoFile(t, manifest, untidy)
+	if err := checkPreReleaseModuleTidy(newTestContext(t)); err == nil || !strings.Contains(err.Error(), "untidy") {
+		t.Fatalf("untidy module = %v, want a refusal", err)
+	}
+	if after, err := os.ReadFile(manifest); err != nil || string(after) != untidy {
+		t.Fatalf("the check rewrote go.mod to %q, error %v", after, err)
+	}
+}
