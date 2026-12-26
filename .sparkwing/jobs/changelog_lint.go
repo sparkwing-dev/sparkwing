@@ -63,8 +63,8 @@ func CheckChangelogLint(ctx context.Context, repoRoot string) error {
 const schemaBreakCategory = "unmarked-schema-break"
 
 // LintSchemaBreak checks that a runs-store schema change is described in the
-// changelog section being cut. Open refuses a store recording any other schema
-// version, so every change strands the stores before it and needs a
+// changelog section being cut. A listed older store upgrades in place, one step
+// at a time, and an older binary then refuses it, so every change needs a
 // `(Breaking)` entry naming the schema.
 func LintSchemaBreak(body, version string, prevSchema, curSchema int) []ChangelogIssue {
 	if prevSchema == curSchema {
@@ -99,7 +99,7 @@ func LintSchemaBreak(body, version string, prevSchema, curSchema int) []Changelo
 		Line:     line,
 		Category: schemaBreakCategory,
 		Message: fmt.Sprintf(
-			"runs-store schema changed %d -> %d, so this release refuses every existing store, but [%s] has no `(Breaking)` entry naming the schema; mark the change `(Breaking)`",
+			"runs-store schema changed %d -> %d, so this release upgrades stores in place through the steps in schemaUpgrades and older binaries refuse them afterward, but [%s] has no `(Breaking)` entry naming the schema; mark the change `(Breaking)`",
 			prevSchema, curSchema, label,
 		),
 	}}
@@ -442,8 +442,8 @@ func lintSectionBreakingEntries(s docs.ReleaseSection, migrations fs.FS, require
 			continue
 		}
 		links := migrationLinkRe.FindAllStringSubmatch(e.Body, -1)
-		// safety: no store, binary or pipeline is carried forward until paid launch, so
-		// a non-SDK (Breaking) entry may ship without a guide; a link it carries must resolve.
+		// safety: until paid launch a non-SDK (Breaking) entry may link no guide here; the wire and
+		// schema checks require theirs separately, and any link an entry carries must resolve.
 		if len(links) == 0 && requireSDKGuide && sdkScopeRe.MatchString(scope[1]) {
 			issues = append(issues, ChangelogIssue{
 				Line:     e.TitleLine,

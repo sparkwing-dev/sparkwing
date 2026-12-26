@@ -49,9 +49,9 @@ func runTeamDeleteCommand(ctx context.Context, inv clisurface.Invocation, out io
 		return err
 	}
 	_, err = fmt.Fprintf(out, "Team %s is being deleted (%s). Within a few minutes the controller purges its runs, logs, artifacts, cache, secrets and other operational data.\n"+
-		"Kept: credit and payment records, the operator's audit log and the reserved slug. Copies in backups and old object versions age out on the deployment's schedule, on Sparkwing Cloud about 7 days later.\n"+
+		"Kept: credit and payment records, the operator's audit log and the reserved slug. Copies in backups and old object versions age out on the deployment's schedule. Sparkwing Cloud keeps automated database backups 7 days and encrypted archives longer; see %s.\n"+
 		"See %s, section Deleting a team or account.\n"+
 		"This profile's token is revoked; remove the profile with %s.\n",
-		deletion.Slug, deletion.State, followUpCommand("docs read --topic auth"), followUpCommand("profiles delete --profile %s --keep-token", inv.Value("profile")))
+		deletion.Slug, deletion.State, followUpCommand("docs read --topic account-deletion-retention"), followUpCommand("docs read --topic auth"), followUpCommand("profiles delete --profile %s --keep-token", inv.Value("profile")))
 	return err
 }
