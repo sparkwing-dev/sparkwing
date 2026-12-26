@@ -56,7 +56,7 @@ with it.
 - We normally batch changes for Monday's release from `main`. When people
   are waiting for a change, we can release it any day once checks pass.
 - Before 1.0, breaking changes require a minor release (`v0.Y.0`). The
-  release notes mark each one `(Breaking)` and link to a migration guide.
+  release notes mark each one `(Breaking)` and link its migration guide section, if it has one.
   The release pipeline rejects a patch release (`v0.Y.Z`) that contains a
   `(Breaking)` entry.
 - An SDK pin stays runnable. Each new run resolves the newest permitted engine
@@ -86,7 +86,7 @@ Any of the following on covered surfaces:
 
 ## Removal procedure
 
-Before 1.0, a covered symbol is removed in the minor release that replaces it (see [Release cadence](#release-cadence)). The author SDK takes no removals except under [SDK compatibility](#sdk-compatibility). The removal ships as a `### Removed` (or `### Changed`) CHANGELOG entry carrying a `(Breaking)` marker inside the bold scope, linked to an H2 in `docs/migrations/v<X.Y.Z>.md` with before/after code. Where the removed spelling can still be typed -- a retired CLI flag, a retired config file -- the release that removes it recognizes the old spelling and fails with an error naming the replacement and the migration guide, rather than accepting it with a warning. That recognition is a reading aid, not a deprecation window: the symbol is already gone, and the recognition is itself removable, after which the old spelling reads as unknown.
+Before 1.0, a covered symbol is removed in the minor release that replaces it (see [Release cadence](#release-cadence)). The author SDK takes no removals except under [SDK compatibility](#sdk-compatibility). The removal ships as a `### Removed` (or `### Changed`) CHANGELOG entry carrying a `(Breaking)` marker inside the bold scope, linked to an H2 in `docs/migrations/v<X.Y.Z>.md` with before/after code when the change has a guide section (see [Migration help](#migration-help)). Where the removed spelling can still be typed -- a retired CLI flag, a retired config file -- the release that removes it recognizes the old spelling and fails with an error naming the replacement and the migration guide, rather than accepting it with a warning. That recognition is a reading aid, not a deprecation window: the symbol is already gone, and the recognition is itself removable, after which the old spelling reads as unknown.
 
 ## Pre-1.0 caveat
 
@@ -101,8 +101,8 @@ vulnerabilities privately through the process in [SECURITY.md](./SECURITY.md).
 
 - Every user-visible change requires a unique `docs/changes/<slug>.md` fragment. The CLI and checks collect fragments into `[Unreleased]`.
 - Sections follow [Keep a Changelog](https://keepachangelog.com/): `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Docs`. (`Deprecated` is omitted -- sparkwing is pre-1.0 and follows hard-cut semantics; removals go straight into `Removed` with a `(Breaking)` marker.)
-- Entry format: bold scope prefix, `(Breaking)` inline for breaks, link to migration guide. See [CHANGELOG-STYLE.md](./CHANGELOG-STYLE.md) for the rubric the pre-release manicuring agent applies.
-- Every breaking change in a release gets a corresponding H2 in `docs/migrations/v<X.Y.Z>.md`; releases with no breaking changes have no guide file.
+- Entry format: bold scope prefix, `(Breaking)` inline for breaks, link to the migration guide section where there is one. See [CHANGELOG-STYLE.md](./CHANGELOG-STYLE.md) for the rubric the pre-release manicuring agent applies.
+- Every SDK break, wire-surface cut and store schema baseline bump in a release gets a corresponding H2 in `docs/migrations/v<X.Y.Z>.md`; releases with no breaking changes have no guide file.
 - CI requires a changelog fragment for changes to `pkg/`, `sparkwing/`, or any `cmd/<binary>/*.go`. It also covers chart `values.yaml`, `values.schema.json`, templates, `Chart.yaml`, `Chart.lock`, vendored `.tgz` dependencies, and `internal/runners/k8s/k8s.go`, which owns the Kubernetes runner image-pull defaults. Tests and testdata are exempt. Other internal files, chart documentation, `docs/`, `examples/`, `web/`, `install/`, and `build/` remain exempt from this file-based check. User-visible changes outside these paths still require an entry under the policy above. The gate lives in `bin/check-changelog.sh` and runs as part of `sparkwing run lint`.
 - The chart source/archive check (`go test ./charts -run TestVendoredRunnerBundleMatchesItsSource`) compares runner-bundle values and templates with the vendored archive and checks its filename and lock version against the source version. After a chart change, update the chart version and dependency pin as needed, then run `helm dependency update ./charts/sparkwing-full` and commit the archive and lock together.
 - `pkg/docs/changelog.md` is a byte-identical copy of `CHANGELOG.md`, written by `bin/sync-docs.sh` and checked by `bin/sync-docs.sh --check`. It is committed because `go:embed` reads only the package's own directory, so a fresh clone and the module proxy both need the file present to build. Fragment mirrors live under `pkg/docs/mirror/changes/` and `pkg/docs/mirror/migrations/unreleased/`. Normal authoring adds separate files and keeps the shared aggregates empty.
@@ -117,7 +117,7 @@ Upgrade clients, runners and controllers together when their contracts change.
 Persistent configured data and billing records need their own preservation plan.
 
 The controller's HTTP API has a formal contract at
-[`api/openapi.yaml`](./api/openapi.yaml) (OpenAPI 3.0). Wire-protocol
+[`api/openapi.yaml`](./api/openapi.yaml) (OpenAPI 3.1). Wire-protocol
 changes follow the same semver discipline as Go API changes:
 
 - Renaming a JSON field, removing a field, or changing a field's
@@ -131,9 +131,10 @@ changes follow the same semver discipline as Go API changes:
 
 The OpenAPI spec is the source of truth for what the controller
 serves; if reality and the spec diverge, the spec is wrong (fix
-it). Keeping it in sync is human discipline today -- there is no
-automated drift gate for the HTTP surface yet (the snapshot gate
-below covers the Go surface only).
+it). `bin/check-api-spec.sh` regenerates it from the route policy
+and shared wire types and fails when the committed file differs;
+the `pre-push` and `gate` pipelines run it. The snapshot gate
+below covers the Go surface only.
 
 ### Local admission daemon
 
@@ -183,8 +184,8 @@ change its JSON contract.
 
 When a breaking change ships:
 
-- The CHANGELOG entry includes the scope, a `(Breaking)` marker, the symbol/flag/field being removed or renamed, and a link to the matching section of `docs/migrations/v<X.Y.Z>.md`.
+- The CHANGELOG entry includes the scope, a `(Breaking)` marker, the symbol/flag/field being removed or renamed, and, when it has a guide section, a link to it in `docs/migrations/v<X.Y.Z>.md`.
 - The migration guide carries the longer-form before/after code, multi-step ordering, gotchas, and any sibling-repo impact. Adopters scanning the release page see the short summary; adopters actively migrating click through to the detailed steps.
-- A release containing a breaking change ships `docs/migrations/v<X.Y.Z>.md`, and every `(Breaking)` CHANGELOG entry links to an H2 inside it, so `https://sparkwing.dev/docs/migration-guide/v<X.Y.Z>` resolves for the releases that need it. A release with no breaking changes has no guide file.
+- A release containing a breaking change ships `docs/migrations/v<X.Y.Z>.md`, and every `(Breaking)` CHANGELOG entry for an SDK break or wire-surface cut links to an H2 inside it. A store schema baseline bump also has an H2 there; other breaks may omit one. `https://sparkwing.dev/docs/migration-guide/v<X.Y.Z>` resolves for the releases that need it. A release with no breaking changes has no guide file.
 
 Full format conventions live in [CHANGELOG-STYLE.md](./CHANGELOG-STYLE.md).

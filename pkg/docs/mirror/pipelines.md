@@ -17,7 +17,7 @@ builds use public SDK pins.
 > from the Git Bash terminal it ships -- `sparkwing.Exec` (no-shell,
 > arg-vector form) works without it. The bundled `sparkwing-runner` service
 > installer supports Linux and macOS. On Windows, supervise
-> `sparkwing-runner.exe agent` yourself or use the Linux installer inside WSL
+> `sparkwing-runner.exe start` yourself or use the Linux installer inside WSL
 > when systemd user services are enabled.
 
 TypeScript pipelines use the same `pipeline list`, `pipeline show`,
@@ -93,15 +93,14 @@ pipelines:
     entrypoint: Build
     on:
       push:
-        branches: [main]                 # declarative: records intent, not gated on
-        paths: ["*.go", "go.mod"]        # declarative: records intent, not gated on
+        branches: [main]                 # filters pushes under repository automation
 
   # Run on every pull request (checks out the PR head)
   - name: pr-gate
     entrypoint: PRGate
     on:
       pull_request:
-        branches: [main]                 # declarative: records intent, not gated on
+        branches: [main]                 # filters the PR base under repository automation
 
   # Cron in UTC. `where` is required: `local` fires from a host once
   # armed there; until then invoke it with `sparkwing run nightly`
@@ -114,9 +113,12 @@ pipelines:
           where: local
 ```
 
-`branches` / `paths` / `actions` record intent: the controller does not
-read your `sparkwing.yaml`, so it dispatches the pipelines a team
-subscribed to the repository through the [GitHub App](github-app.md). To require a checked-out branch before any step runs,
+With [repository automation](github-app.md#repository-managed-triggers), the
+controller reads `.sparkwing/sparkwing.yaml` at the default-branch head and
+applies `branches` and `actions`. It skips a pipeline whose `on.push` declares
+`paths`. A pipeline with a [manual subscription](github-app.md#manual-subscriptions)
+uses the subscription's events and filters instead, and its `on:` filters only
+record intent. To require a checked-out branch before any step runs,
 add `guards: {when: [git:branch=main]}` with its literal name. For pull
 requests this compares the head branch, not the base branch. A local run
 compares the branch you have checked out, so a `sparkwing run` from `main`

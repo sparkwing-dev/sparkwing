@@ -90,9 +90,10 @@ The marker sits **inside** the bold scope: `- **sdk (Breaking):**`, not
 written the other way is invisible to every check below -- including the
 one that requires a migration guide to exist.
 
-Until paid launch nothing is carried forward for existing users, so a
-`(Breaking)` entry needs no migration guide. A link it does carry must
-resolve: write that section in `docs/migrations/unreleased/<slug>.md` and link
+An SDK `(Breaking)` entry (scope `sdk` or `typescript`) must link a migration
+guide section, and the release cut requires the same of an entry that declares a
+wire-surface cut. Until paid launch any other `(Breaking)` entry may carry no
+link. Every link an entry carries must resolve: write that section in `docs/migrations/unreleased/<slug>.md` and link
 the entry to its anchor there; the release pipeline rolls the file to
 `vX.Y.Z.md` and repoints the link.
 
@@ -173,14 +174,26 @@ Two layers, with deliberately separate concerns:
 
 ## Runs-store schema changes
 
-The store has one baseline schema, `internal/store/schema_sqlite.sql` and
-`internal/store/schema_postgres.sql`, and no migrations: a build refuses a
-store at any other schema version. Change both files together and bump
-`expectedSchemaVersion` in `internal/store/store.go`, which strands every
-existing store, so the change needs a `(Breaking)` entry naming the
-schema. The release refuses a tag whose baseline SQL differs from the
-previous release's while the version stays the same. Compatibility, and migrations with it, start again at paid
-launch with the baseline as version 1.
+The store has one baseline schema, `internal/store/schema.sql`, translated for
+SQLite and PostgreSQL. When you change it, bump `expectedSchemaVersion` in
+`internal/store/store.go` and add a step to `schemaUpgrades` in
+`internal/store/schema_upgrade.go` from the previous version and its baseline
+digest. A starting controller applies the steps in order, in one transaction,
+after copying a SQLite store to `<store>.schema-<N>-<time>.bak`; PostgreSQL
+stores are not copied. It refuses a store whose version has no step or whose
+recorded digest differs, and leaves it unchanged. An older binary refuses the
+upgraded store, so the change needs a `(Breaking)` entry naming the schema.
+`TestSchemaDocumentationNamesBaseline` also requires the text `schema baseline
+advances to version <N>` in the entry and a migration guide section titled
+`Upgrade the store in place to schema baseline <N>` or `Recreate the store for
+schema baseline <N>`.
+The release refuses a tag whose baseline SQL differs from the previous
+release's while the version stays the same.
+
+Store compatibility guarantees begin at paid launch, when the baseline restarts
+as version 1. Until then the upgrade steps above are the only path between
+schema versions. This is separate from the `v1.0.0` API promise in
+[VERSIONING.md](VERSIONING.md).
 
 ## Pre-release manicuring (what the agent does)
 
@@ -218,7 +231,8 @@ held to it too.
 Fragments use the same entry shape as a released section. A breaking entry
 links to `docs/migrations/_unreleased.md#<anchor>`. The linter resolves anchors
 against the collected migration fragments and the release repoints each link
-to the rolled guide. Until paid launch a breaking entry may carry no link.
+to the rolled guide. Until paid launch a breaking entry may carry no
+link unless it covers the SDK or declares a wire-surface cut.
 
 The release copies each fragment verbatim into the root `CHANGELOG.md`, so
 write every local link as a repository path such as `docs/caching.md`, never

@@ -2,8 +2,9 @@
 
 Pipelines fire from several sources:
 
-1. **GitHub App** -- a GitHub event runs the pipelines a team subscribed
-   to the repository through the [GitHub App](github-app.md).
+1. **GitHub App** -- a GitHub event reaching the [GitHub App](github-app.md)
+   runs the pipelines that repository automation or a team's manual
+   subscriptions select.
 2. **Manual / API invocation** -- `sparkwing run <pipeline>` for local
    execution, `sparkwing pipeline trigger <pipeline> --profile prof` for
    remote dispatch.
@@ -25,7 +26,6 @@ pipelines:
     on:
       push:
         branches: [main]
-        paths: ["*.go", "go.mod"]      # optional path filter
 ```
 
 The trigger keys that go under `on:` -- and their fields -- are listed
@@ -33,12 +33,14 @@ in the generated [config-reference.md](config-reference.md); this page
 covers how each fires.
 
 GitHub events reach the controller through the [GitHub App](github-app.md):
-a team owner connects the App's installation and subscribes each pipeline to
-a repository, choosing its events and branch filters there. The controller
-does not read your `sparkwing.yaml`, so the `branches` / `paths` / `actions`
-filters under `on:` are declarative: they document intent, but the
-controller does not gate on them. The subscription's own `branches` and
-`base_branches` filters are what the controller applies.
+a team owner connects the App's installation, then enables repository
+automation or subscribes each pipeline to a repository. With
+[repository automation](github-app.md#repository-managed-triggers), the
+controller reads `.sparkwing/sparkwing.yaml` at the default-branch head and
+applies the `branches` and `actions` filters under `on:`; it skips a pipeline
+that declares `paths`. A manual subscription takes precedence for its pipeline.
+The controller applies the subscription's own events and its `branches` and
+`base_branches` filters, and the filters under `on:` only document intent.
 
 When the policy concerns the branch Sparkwing checks out, enforce it at
 run start with a pipeline guard. The guard blocks before any step runs:
@@ -49,7 +51,7 @@ pipelines:
     entrypoint: Deploy
     on:
       push:
-        branches: [main] # documents the intended GitHub event
+        branches: [main] # filters pushes under repository automation
     guards:
       when: [git:branch=main]
 ```
@@ -89,18 +91,20 @@ pipelines:
     description: Lint and test every pull request
     on:
       pull_request:
-        branches: [main]               # declarative: PRs targeting main
+        branches: [main]               # PRs targeting main
 ```
 
-A subscription with `pull_request` fires on the `opened`, `synchronize`, and
-`reopened` actions -- the ones that change the diff. A pull request whose
+Repository automation and a subscription with `pull_request` fire on the
+`opened`, `synchronize`, and `reopened` actions by default. A pull request whose
 head repository is not its base repository, or whose head repository was
 deleted, starts nothing: the controller acknowledges it as ignored, because
 a fork's code would run with the team's runner token and secrets in reach. Other actions
-(`labeled`, `closed`, `edited`, ...) start nothing unless the subscription
-selects them, so a gate does not re-run every time someone relabels the PR. A
-configured `actions` field under `on:` records intent and does not change
-what the subscription selects.
+(`labeled`, `closed`, `edited`, ...) start nothing unless selected, so a gate
+does not re-run every time someone relabels the PR. Under repository automation,
+the `actions` field under `on:` selects them, and `closed` and
+`ready_for_review` are the additional actions it accepts; any other value skips
+the pipeline. A manual subscription selects its own actions, and the `actions`
+field does not change them.
 
 The run checks out the **PR head** commit. The pipeline reads the PR
 context from `RunContext.Trigger.PullRequest`:

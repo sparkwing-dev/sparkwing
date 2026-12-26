@@ -24,7 +24,9 @@ are the host's side of the SDK, are not covered, and change with it.
 - We normally batch changes for Monday's release from `main`. When people
   are waiting for a change, we can release it any day once checks pass.
 - Before 1.0, breaking changes require a minor release (`v0.Y.0`). The
-  release notes mark each one `(Breaking)` and link to a migration guide.
+  release notes mark each one `(Breaking)`. SDK breaks, wire-format cuts and
+  store schema changes have a migration guide section; other breaks may have
+  only the release note.
   The release pipeline rejects a patch release (`v0.Y.Z`) that contains a
   `(Breaking)` entry.
 - An SDK pin stays runnable. Each new run resolves the newest permitted engine
@@ -319,8 +321,9 @@ Store incompatibility is an actionable refusal. It never silently opens another
 store.
 Before 1.0, schema changes may require a reset after configured data has been
 preserved. The binary refuses a mismatched store with a
-move-aside remedy for an older local store. Schemas 30 through 36 upgrade in
-place to schema 37. Earlier baselines are refused unchanged. A reset must preserve
+move-aside remedy for an older local store. Stores at schema 30 or later upgrade
+in place to the binary's schema, one version at a time, when their recorded
+baseline digest matches. Earlier versions are refused unchanged. A reset must preserve
 configured data, especially secrets and their keys. Billing records require
 separate review. See
 [Schema compatibility](backup-restore.md#schema-compatibility). Explicit standalone CI mode uses the same controller code in process.

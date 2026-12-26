@@ -495,11 +495,17 @@ Publish the indexed release's product site docs (its `versions.json` entry
 as `latest`, pushed to the site's main) before cutting the next one.
 
 The check fails closed: a site outage, a docs title in any other format, or an
-index whose signature does not verify blocks every cut, and the pipeline has no
-override for it. To recover, restore the site or publish the missing docs, confirm
+index whose signature does not verify blocks every cut, and no flag overrides
+those. To recover, restore the site or publish the missing docs, confirm
 `curl -fsS https://sparkwing.dev/llms.txt | head -n 1` names the release that
 `curl -fsS https://sparkwing.dev/versions.json | jq -r .latest` prints, then
 rerun the cut.
+
+When the site answers and its docs are only behind, `--allow-stale-docs
+cut:documented:published` is an emergency exception for a manual release. Its
+versions must exactly match the release being cut, the version in the `llms.txt`
+title and the signed index's `latest`. Pass `--version` with it; `release-cut`
+refuses the flag without one. A scheduled `weekly-release` refuses the flag.
 
 Manual releases reuse a successful exact-source CI receipt when available. Missing,
 pending, failed or unreadable receipts run the local build, lint and short suite
