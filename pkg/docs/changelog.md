@@ -20,6 +20,56 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.95.0] - 2026-12-26
+
+### Added
+
+- **cli:** `sparkwing queue list -o json` reports `rank` and `rank_yielded`
+  for ranked waiters. These fields show a job's rank within its run and how
+  many times it gave up its place.
+
+
+- **controller:** `GET /api/v1/runs/{run}/local-host/job-durations`
+  A run owner can read recent local timings for jobs in its plan. The
+  controller returns timings only on its private local socket.
+
+### Changed
+
+- **admission:** Jobs waiting within a run now favor longer dependency chains
+  A compile step that unlocks tests can go ahead of independent checks
+  waiting for the same worker, claim or machine capacity. Other runs keep
+  their queue positions. A change in job size can still affect their start
+  times. See [order within a run](docs/admission.md#order-within-a-run).
+  The admission request changed. Once runs finish, restart an older local
+  daemon with `sparkwing daemon restart --force` using the new build.
+
+
+- **admission:** CPU used by other programs is drawn from the reserve before it reduces what is granted
+  Admission used to subtract other programs' CPU in addition to the 20%
+  reserve, so a lightly used machine kept the whole reserve idle beside them
+  and one-core jobs waited on a fraction of a core. Grantable CPU is now the
+  machine less the larger of the reserve and other programs' CPU: a 10-core
+  machine with 0.7 cores of other load grants 8 cores instead of 7.3, and with
+  3 cores of other load it grants 7 instead of 5. Sparkwing work and other
+  programs together can now fill the machine, so other programs have no idle
+  CPU held back for them once they use the reserve. `admission.budget` caps
+  what Sparkwing grants and keeps the rest free while other programs use
+  less than that remainder. Memory is unchanged. See
+  [external load](docs/admission.md#external-load).
+
+
+- **admission:** Local runs use measured job durations to rank waiting jobs
+  A long build can go ahead of a short check at the same depth. Sparkwing
+  averages successful local first attempts without retries across the
+  latest 20 finished executions of the same pipeline in the repository.
+  Jobs with no measurements use the median duration. With no usable history
+  the run keeps ranking by chain length. See
+  [order within a run](docs/admission.md#order-within-a-run).
+
+### Security
+
+- **web + deps:** Update `es-toolkit` to 1.54.0 for [GHSA-mc5p-3gj7-h877](https://github.com/advisories/GHSA-mc5p-3gj7-h877)
+
 ## [v0.94.0] - 2026-12-23
 
 ### Fixed
