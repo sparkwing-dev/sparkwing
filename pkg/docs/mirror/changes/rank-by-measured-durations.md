@@ -12,4 +12,4 @@
   latest 20 finished executions of the same pipeline in the repository.
   Jobs with no measurements use the median duration. With no usable history
   the run keeps ranking by chain length. See
-  [order within a run](../admission.md#order-within-a-run).
+  [order within a run](docs/admission.md#order-within-a-run).
