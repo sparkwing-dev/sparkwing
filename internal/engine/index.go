@@ -190,7 +190,13 @@ func (r *Resolver) localIndex(now time.Time) IndexResult {
 	return result
 }
 
+// safety: the caller holds indexMu, which runner claims wait on, so a stalled origin gives way to cached policy here.
+// The index is a few kilobytes, so ten seconds admits a slow link without holding a claim for long.
+const indexFetchTimeout = 10 * time.Second
+
 func (r *Resolver) fetchIndex(ctx context.Context, now time.Time) (VerifiedIndex, error) {
+	ctx, cancel := context.WithTimeout(ctx, indexFetchTimeout)
+	defer cancel()
 	body, err := r.fetch(ctx, VersionIndexURL, false)
 	if err != nil {
 		return VerifiedIndex{}, err
