@@ -10,6 +10,6 @@
   A compile step that unlocks tests can go ahead of independent checks
   waiting for the same worker, claim or machine capacity. Other runs keep
   their queue positions. A change in job size can still affect their start
-  times. See [order within a run](../admission.md#order-within-a-run).
+  times. See [order within a run](docs/admission.md#order-within-a-run).
   The admission request changed. Once runs finish, restart an older local
   daemon with `sparkwing daemon restart --force` using the new build.
