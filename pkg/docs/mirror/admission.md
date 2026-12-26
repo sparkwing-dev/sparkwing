@@ -71,7 +71,7 @@ admission:
 
 The modes are:
 
-- `classic` keeps strict priority and FIFO ordering. A later waiter starts
+- `classic` uses priority and arrival order between runs. A later waiter starts
   before a blocked head only when doing so cannot delay that head (see
   [Queue order](#queue-order)). It is the default.
 - `off` does not gate CPU or memory. The daemon still owns run lifecycle,
@@ -172,7 +172,8 @@ to four early checks, with only one in preparation at a time.
 
 ## Queue order
 
-In `classic` mode, waiters of equal priority start in job arrival order.
+In `classic` mode, waiters of equal priority take positions in arrival order.
+A run can [reorder its own jobs](#order-within-a-run) within those positions.
 When the first waiter in the selected scheduling order does not fit,
 a later, smaller waiter may start first only if the older one would still fit
 beside it, and beside every job admitted after the older one, as soon as the
@@ -182,6 +183,32 @@ other programs cannot let a stream of small jobs keep a large one waiting.
 A waiter larger than that waits until the queue ahead of it drains; when no
 Sparkwing work holds the machine, the oldest waiter starts even if it asks
 for more than the machine offers.
+
+## Order within a run
+
+When jobs are waiting for a worker, a claim or machine capacity, Sparkwing
+prefers the job that can unblock the longest chain of work. For example,
+if a compile step unlocks tests and those tests unlock packaging, the
+compile step ranks ahead of independent checks already waiting. A job that
+finds a free slot can start immediately. Ranking never interrupts running jobs.
+
+A job's rank counts the longest chain of unfinished jobs that depend on it,
+including the job itself. Ties keep arrival order.
+
+The run owner uses rank when handing out `--workers` slots and claims.
+A waiting job can yield to 64 later arrivals plus the number of jobs ahead
+when it joined. Once a job reaches that limit, the oldest such job goes first.
+
+The machine queue reorders waiting jobs of the same run, owner, priority and
+class when another job joins that group. Other runs keep their positions.
+Their start times can still change if a larger or smaller job moves ahead
+of them. Resource limits and concurrency groups still apply.
+
+A job takes the [age](#workload-classes) of its new position. Overdue jobs
+and jobs that have yielded 64 times keep their positions. A nonblocking
+request never exchanges positions. In `sparkwing queue list -o json`,
+`rank` gives the requested rank and `rank_yielded` counts how many times
+a job gave up its position.
 
 ## Core requests
 

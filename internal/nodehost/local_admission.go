@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
 	"sync/atomic"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
@@ -34,9 +35,50 @@ type LocalAdmission struct {
 	Daemon     Admitter
 	Controller string
 	Queued     func(context.Context, runspec.NodeRef, wingwire.Queued)
+	// Ranks holds each run's job ranks; nil admits every job unranked.
+	Ranks *JobRanks
+}
+
+// JobRanks is the rank of each unfinished job within its run, for the runs one process hosts.
+//
+// safety: the run host and the job host of one process share it, and a job the run host dispatched is admitted by
+// the job host, which never sees the run's graph.
+type JobRanks struct {
+	mu    sync.Mutex
+	byRun map[string]map[string]int64
 }
 
 var errComputeBusy = errors.New("machine compute is busy")
+
+func (a *LocalAdmission) forgetRanks(run string) {
+	if a == nil || a.Ranks == nil {
+		return
+	}
+	a.Ranks.mu.Lock()
+	defer a.Ranks.mu.Unlock()
+	delete(a.Ranks.byRun, run)
+}
+
+func (a *LocalAdmission) rankJobs(run string, ranks map[string]int64) {
+	if a == nil || a.Ranks == nil {
+		return
+	}
+	a.Ranks.mu.Lock()
+	defer a.Ranks.mu.Unlock()
+	if a.Ranks.byRun == nil {
+		a.Ranks.byRun = make(map[string]map[string]int64)
+	}
+	a.Ranks.byRun[run] = ranks
+}
+
+func (a *LocalAdmission) jobRank(ref runspec.NodeRef) int64 {
+	if a.Ranks == nil {
+		return 0
+	}
+	a.Ranks.mu.Lock()
+	defer a.Ranks.mu.Unlock()
+	return a.Ranks.byRun[string(ref.RunID)][string(ref.NodeID)]
+}
 
 func (a *LocalAdmission) node(ctx context.Context, accepted AcceptedRun, row runstate.NodeRow, body func(context.Context) error) error {
 	return a.machine(ctx, accepted, row, runstate.AcquireSlotResponse{}, false, body)
@@ -57,6 +99,7 @@ func (a *LocalAdmission) machine(ctx context.Context, accepted AcceptedRun, row 
 		Priority: options.Priority.Value, Class: options.AdmissionClass.Value, NonBlocking: nonblocking,
 		Resources:     wingwire.HostResources{Cores: row.Execution.Cores},
 		ExpectedP99MS: permit.ExpectedP99MS, SampleCount: permit.SampleCount,
+		Rank: a.jobRank(row.Ref),
 		// safety: job processes descend from this host process, so the daemon counts their CPU as this
 		// lease's load up to its charge; without a pid every job's CPU reads as external load.
 		PID: os.Getpid(),

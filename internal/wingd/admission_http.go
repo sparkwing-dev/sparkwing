@@ -298,6 +298,9 @@ func (d *Daemon) requestAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 		}
 		request := requestFromWireWithMetadata(string(req.RunID), req.OwnerRunID, ledgerCharge, req.Semaphores, req.CostSource, req.Priority, req.Class, req.ExpectedP99MS)
 		request.RunArrival = first
+		if !req.NonBlocking {
+			request.Rank = req.Rank
+		}
 		if first == 0 {
 			request.RunArrival = d.admissionRevision + 1
 		}

@@ -189,6 +189,11 @@ type AdmissionRequest struct {
 	// Class describes latency sensitivity without becoming a strict priority
 	// override. Empty is normal work.
 	Class string `json:"class,omitempty"`
+	// Rank orders the waiting jobs of one run among themselves: a larger
+	// rank takes the earliest queue position that run already holds. It is
+	// the run host's estimate of the work that still depends on the job.
+	// Zero keeps arrival order.
+	Rank int64 `json:"rank,omitempty"`
 }
 
 // Grant admits a request until explicit release, cancellation, eviction, or
@@ -494,6 +499,12 @@ type Waiter struct {
 	Position int    `json:"position"`
 	Priority int    `json:"priority,omitempty"`
 	Class    string `json:"class,omitempty"`
+	// Rank is the waiter's rank among its own run's waiters, as its run
+	// host requested it; zero means the run did not rank it. RankYielded
+	// counts the queue positions it has given to higher-ranked waiters of
+	// its run, which explains a position later than its arrival.
+	Rank        int64  `json:"rank,omitempty"`
+	RankYielded uint64 `json:"rank_yielded,omitempty"`
 	// BackfillCount is how many younger requests have used spare capacity
 	// ahead of this waiter. A positive count reserves its resources against
 	// further backfill until it is admitted.

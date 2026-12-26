@@ -15,6 +15,56 @@ import (
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
+func TestQueueState_RankFromTheRequestOrdersARunsWaiters(t *testing.T) {
+	home := shortHome(t)
+	startDaemon(t, wingd.Config{Home: home, Version: "v1", Sampler: newFakeSampler(1, 64<<30)})
+	mustAcquire(t, ensure(t, home, "v1"), wingwire.AdmissionRequest{RunID: "holder", Resources: wingwire.HostResources{Cores: 1}})
+	queue := func(job string, rank int64) {
+		t.Helper()
+		positions, result := acquireAsync(t, ensure(t, home, "v1"), wingwire.AdmissionRequest{
+			RunID: wingwire.NodeHostParticipant("run", job), Resources: wingwire.HostResources{Cores: 1}, Rank: rank,
+		})
+		waitQueued(t, positions, result)
+	}
+	queue("lint", 2)
+	queue("compile", 9)
+
+	qs, err := client.Query(context.Background(), client.Options{Home: home, Version: "v1"})
+	if err != nil {
+		t.Fatalf("query: %v", err)
+	}
+	if len(qs.Waiters) != 2 || qs.Waiters[0].Rank != 9 || qs.Waiters[1].Rank != 2 || qs.Waiters[1].RankYielded != 1 {
+		t.Fatalf("waiters = %+v, want the rank-9 job first and the rank-2 job behind it with one position given", qs.Waiters)
+	}
+}
+
+func TestQueueStateRefusedProbePreservesRankedWaiters(t *testing.T) {
+	home := shortHome(t)
+	startDaemon(t, wingd.Config{Home: home, Version: "v1", Sampler: newFakeSampler(1, 64<<30)})
+	mustAcquire(t, ensure(t, home, "v1"), wingwire.AdmissionRequest{RunID: "holder", Resources: wingwire.HostResources{Cores: 1}})
+	for _, run := range []string{"first", "second"} {
+		positions, result := acquireAsync(t, ensure(t, home, "v1"), wingwire.AdmissionRequest{
+			RunID: wingwire.NodeHostParticipant(run, "waiting"), Resources: wingwire.HostResources{Cores: 1}, Rank: 1,
+		})
+		waitQueued(t, positions, result)
+	}
+	probe := ensure(t, home, "v1")
+	defer probe.Close()
+	if lease, err := probe.Acquire(t.Context(), wingwire.AdmissionRequest{
+		RunID: wingwire.NodeHostParticipant("first", "probe"), Resources: wingwire.HostResources{Cores: 1}, Rank: 9, NonBlocking: true,
+	}, nil); err == nil {
+		_ = lease.Release()
+		t.Fatal("probe acquired a full machine")
+	}
+	qs, err := client.Query(t.Context(), client.Options{Home: home, Version: "v1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(qs.Waiters) != 2 || qs.Waiters[0].RunID != "first" || qs.Waiters[1].RunID != "second" || qs.Waiters[0].RankYielded != 0 || qs.Waiters[1].RankYielded != 0 {
+		t.Fatalf("refused probe changed the queue: %+v", qs.Waiters)
+	}
+}
+
 func TestQueueState_HostPressureExplainsWait(t *testing.T) {
 	home := shortHome(t)
 	sampler := newFakeSampler(10, 64<<30)

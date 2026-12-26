@@ -141,6 +141,11 @@
           "name": "class",
           "kind": "string",
           "omitempty": true
+        },
+        {
+          "name": "rank",
+          "kind": "int64",
+          "omitempty": true
         }
       ]
     },
@@ -649,6 +654,16 @@
             {
               "name": "class",
               "kind": "string",
+              "omitempty": true
+            },
+            {
+              "name": "rank",
+              "kind": "int64",
+              "omitempty": true
+            },
+            {
+              "name": "rank_yielded",
+              "kind": "uint64",
               "omitempty": true
             },
             {

@@ -81,6 +81,8 @@ type WaiterState struct {
 	Priority        int           `json:"priority,omitempty"`
 	Class           WorkloadClass `json:"class,omitempty"`
 	ExpectedP99MS   int64         `json:"expected_p99_ms,omitempty"`
+	Rank            int64         `json:"rank,omitempty"`
+	RankYielded     uint64        `json:"rank_yielded,omitempty"`
 	MilliCores      int64         `json:"milli_cores"`
 	SoftCores       bool          `json:"soft_cores,omitempty"`
 	StrictCores     bool          `json:"strict_cores,omitempty"`
@@ -176,6 +178,8 @@ func (l *Ledger) Snapshot() Snapshot {
 			Priority:        w.spec.priority,
 			Class:           w.spec.class,
 			ExpectedP99MS:   w.spec.expectedP99MS,
+			Rank:            w.spec.rank,
+			RankYielded:     w.yielded,
 			MilliCores:      w.spec.milliCores,
 			SoftCores:       w.spec.softCores,
 			StrictCores:     w.spec.strictCores,
@@ -427,6 +431,7 @@ func (l *Ledger) restoreWaiter(ws WaiterState) error {
 		arrival:         ws.Arrival,
 		backfillCount:   ws.BackfillCount,
 		backfillDelayMS: ws.BackfillDelayMS,
+		yielded:         ws.RankYielded,
 		spec: spec{
 			id:            ws.RequestID,
 			runArrival:    ws.RunArrival,
@@ -436,6 +441,7 @@ func (l *Ledger) restoreWaiter(ws WaiterState) error {
 			priority:      ws.Priority,
 			class:         normalizeClass(ws.Class),
 			expectedP99MS: max(ws.ExpectedP99MS, 0),
+			rank:          max(ws.Rank, 0),
 			milliCores:    ws.MilliCores,
 			softCores:     ws.SoftCores,
 			strictCores:   ws.StrictCores,

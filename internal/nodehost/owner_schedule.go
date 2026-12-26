@@ -12,6 +12,7 @@ import (
 	"time"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
+	"github.com/sparkwing-dev/sparkwing/internal/critpath"
 	"github.com/sparkwing-dev/sparkwing/internal/lease"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
@@ -72,9 +73,9 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 	limit := spec.Resolved.Settings.Options.Workers.Value
 	// perf: the controller commits each release on its own, so releasing every ready job at once only queues them
 	// there; releases share the run's workers bound, and each still publishes its job for every executor.
-	var slots, releases, claims chan struct{}
+	var slots, releases, claims *critpath.Queue
 	if limit > 0 {
-		slots, releases = make(chan struct{}, limit), make(chan struct{}, limit)
+		slots, releases = critpath.NewQueue(limit), critpath.NewQueue(limit)
 	}
 	// perf: a claim waiting for this machine's admission costs the controller a lease renewal and cancellation reads,
 	// so a run keeps no more of them than the machine can admit at once. Every run keeps its own, so the machine's
@@ -82,11 +83,14 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 	// queues for admission, so a burst run needs no such bound.
 	if spec.Request.Request.Burst == nil {
 		if width := h.executionAdmission.claimWidth(ctx, limit); width > 0 {
-			claims = make(chan struct{}, width)
+			claims = critpath.NewQueue(width)
 		}
 	}
-	execute := func(ctx, slotCtx context.Context, request store.ReconcileRequest, cores float64, leftReady <-chan struct{}) error {
-		return h.execute(ctx, slotCtx, input, accepted, entry, request, localTurn{cores: cores, leftReady: leftReady, wait: holders.wait, slot: &workerSlot{slots: slots}, claim: &workerSlot{slots: claims}})
+	execute := func(ctx, slotCtx context.Context, request store.ReconcileRequest, cores float64, rank int64, leftReady <-chan struct{}) error {
+		return h.execute(ctx, slotCtx, input, accepted, entry, request, localTurn{
+			cores: cores, leftReady: leftReady, wait: holders.wait,
+			slot: &workerSlot{slots: slots, rank: rank}, claim: &workerSlot{slots: claims, rank: rank},
+		})
 	}
 	type jobContexts struct {
 		cancel       context.CancelCauseFunc
@@ -114,6 +118,7 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 		}
 	}
 	debugged := map[string]int64{}
+	defer h.executionAdmission.compute.forgetRanks(input.RunID)
 	project, decide := h.Project, h.Decide
 	if project == nil {
 		project = store.RunSnapshot.Scheduling
@@ -241,6 +246,8 @@ schedule:
 			}
 		}
 		decision := decide(graph)
+		ranks := remainingWork(graph)
+		h.executionAdmission.compute.rankJobs(input.RunID, ranks)
 		if decision.Outcome != "" && len(active) == 0 && len(decision.Nodes) == 0 {
 			return h.finish(ctx, input, decision)
 		}
@@ -275,7 +282,7 @@ schedule:
 				launch(action.NodeID, func(ctx, slotCtx context.Context) error {
 					return h.release(ctx, input, accepted, entry, snapshot.Run, row, action.Kind, holders.wait, &workerSlot{slots: releases}, func(ctx context.Context, request store.ReconcileRequest) error {
 						releasePending.Store(false)
-						return execute(ctx, slotCtx, request, row.Execution.Cores, leftReady)
+						return execute(ctx, slotCtx, request, row.Execution.Cores, ranks[action.NodeID], leftReady)
 					})
 				})
 				continue
@@ -329,7 +336,7 @@ schedule:
 			if row.ReadyAt != nil || row.ClaimedBy != "" {
 				leftReady := awaitLocal(row)
 				launch(string(row.Ref.NodeID), func(ctx, slotCtx context.Context) error {
-					return execute(ctx, slotCtx, store.ReconcileRequest{Ref: row.Ref, Actor: input.Owner, Policy: runstate.SourceNone}, row.Execution.Cores, leftReady)
+					return execute(ctx, slotCtx, store.ReconcileRequest{Ref: row.Ref, Actor: input.Owner, Policy: runstate.SourceNone}, row.Execution.Cores, ranks[string(row.Ref.NodeID)], leftReady)
 				})
 			}
 		}
@@ -570,7 +577,8 @@ type localTurn struct {
 // safety: a --workers slot is held only while its job reconciles or executes, so a job waiting for machine capacity
 // or following another holder never keeps an independent job from starting.
 type workerSlot struct {
-	slots chan struct{}
+	slots *critpath.Queue
+	rank  int64
 	held  bool
 }
 
@@ -578,20 +586,30 @@ func (s *workerSlot) take(ctx context.Context) error {
 	if s == nil || s.slots == nil || s.held {
 		return nil
 	}
-	select {
-	case s.slots <- struct{}{}:
-		s.held = true
-		return nil
-	case <-ctx.Done():
-		return context.Cause(ctx)
+	if err := s.slots.Acquire(ctx, s.rank); err != nil {
+		return err
 	}
+	s.held = true
+	return nil
 }
 
 func (s *workerSlot) give() {
 	if s != nil && s.held {
-		<-s.slots
+		s.slots.Release()
 		s.held = false
 	}
+}
+
+func remainingWork(graph store.ScheduleSnapshot) map[string]int64 {
+	nodes := make([]critpath.Node, 0, len(graph.Nodes))
+	for _, node := range graph.Nodes {
+		if node.Status == string(runstate.StatusDone) {
+			continue
+		}
+		deps := make([]string, 0, len(node.Deps)+len(node.DepsIfPresent))
+		nodes = append(nodes, critpath.Node{ID: node.ID, Deps: append(append(deps, node.Deps...), node.DepsIfPresent...)})
+	}
+	return critpath.Rank(nodes)
 }
 
 func (s *workerSlot) whileFollowing(wait WaitNodeChange) WaitNodeChange {

@@ -219,6 +219,8 @@ func (d *Daemon) buildQueueStateLocked() (wingwire.QueueState, admission.Snapsho
 			Position:        i + 1,
 			Priority:        w.Priority,
 			Class:           string(w.Class),
+			Rank:            w.Rank,
+			RankYielded:     w.RankYielded,
 			BackfillCount:   w.BackfillCount,
 			BackfillDelayMS: w.BackfillDelayMS,
 			Resources: wingwire.HostResources{

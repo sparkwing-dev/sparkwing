@@ -16,7 +16,7 @@ var errNoElectedController = fmt.Errorf("local host requires its elected admissi
 
 // MachineAdmission binds host capacity to the elected local daemon.
 func MachineAdmission(home, version string) *LocalAdmission {
-	return &LocalAdmission{Daemon: machineAdmitter{options: wingdclient.Options{
+	return &LocalAdmission{Ranks: &JobRanks{}, Daemon: machineAdmitter{options: wingdclient.Options{
 		Home: home, Version: version, NoTakeover: true,
 		Spawn: func(string, string) error { return errNoElectedController },
 	}}}

@@ -39,6 +39,8 @@ type AdmissionRequest struct {
 	Priority int
 
 	Class string
+
+	Rank int64
 }
 type BudgetEnforcement struct {
 	Applied bool
@@ -76,7 +78,7 @@ type BudgetState struct {
 
 	Raw string
 }
-const BuildIdentity = "wingwire-v4-durable-http"
+const BuildIdentity = "wingwire-v4-durable-http-rank"
 type Cancel struct {
 	RunID  string
 	Reason string
@@ -408,6 +410,9 @@ type Waiter struct {
 	Position int
 	Priority int
 	Class    string
+
+	Rank        int64
+	RankYielded uint64
 
 	BackfillCount   uint64
 	BackfillDelayMS int64

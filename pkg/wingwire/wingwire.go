@@ -11,7 +11,7 @@ import (
 // BuildIdentity changes whenever same-major wire behavior changes. It lets
 // source and installed builds compiled from the same protocol implementation
 // recognize each other even when their display versions differ.
-const BuildIdentity = "wingwire-v4-durable-http"
+const BuildIdentity = "wingwire-v4-durable-http-rank"
 
 // ProtocolMajor identifies the durable HTTP controller contract.
 const ProtocolMajor = 4

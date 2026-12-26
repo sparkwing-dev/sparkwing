@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/sparkwing-dev/sparkwing/internal/critpath"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
@@ -66,6 +67,7 @@ type spec struct {
 	priority      int
 	class         WorkloadClass
 	expectedP99MS int64
+	rank          int64
 	burstCores    bool
 	milliCores    int64
 	softCores     bool
@@ -122,6 +124,7 @@ type waiter struct {
 	arrival         uint64
 	backfillCount   uint64
 	backfillDelayMS int64
+	yielded         uint64
 	spec            spec
 }
 
@@ -231,14 +234,7 @@ func (l *Ledger) Submit(req Request) (Decision, []Event, error) {
 
 	l.admitSeq++
 	s.admit = l.admitSeq
-	position := l.queuePosition(s)
-	l.arrivalSeq++
-	l.waiters = append(l.waiters, &waiter{arrival: l.arrivalSeq, spec: s})
-	l.sortWaiters()
-	ev := l.newEvent(EventQueued, s.id)
-	ev.Position = position
-	l.mustHoldInvariants()
-	return Decision{Kind: DecisionQueued, Position: position}, []Event{ev}, nil
+	return l.queueRequest(s, false)
 }
 
 func (l *Ledger) submitWithAging(s spec) (Decision, []Event, error) {
@@ -265,20 +261,29 @@ func (l *Ledger) submitWithAging(s spec) (Decision, []Event, error) {
 		return decision, nil, nil
 	}
 
-	position := l.queuePosition(s)
+	return l.queueRequest(s, true)
+}
+
+func (l *Ledger) queueRequest(s spec, promote bool) (Decision, []Event, error) {
 	l.arrivalSeq++
-	l.waiters = append(l.waiters, &waiter{arrival: l.arrivalSeq, spec: s})
+	arrived := &waiter{arrival: l.arrivalSeq, spec: s}
+	reordered := s.rank > 0 && l.rankWaiters(arrived)
+	l.waiters = append(l.waiters, arrived)
 	l.sortWaiters()
 	ev := l.newEvent(EventQueued, s.id)
-	ev.Position = position
-	events := append([]Event{ev}, l.promote()...)
-	if leaseID, granted := l.memberOf[s.id]; granted {
-		le := l.leases[leaseID]
-		l.mustHoldInvariants()
-		return Decision{Kind: DecisionGranted, Lease: Lease{ID: le.id, Token: le.token}}, events, nil
+	ev.Position = l.queuePosition(arrived.spec)
+	events := []Event{ev}
+	// safety: reordering can put a fitting waiter at the head even without a capacity change.
+	if promote || reordered {
+		events = append(events, l.promote()...)
 	}
 	l.mustHoldInvariants()
-	return Decision{Kind: DecisionQueued, Position: position}, events, nil
+	if leaseID, granted := l.memberOf[s.id]; granted {
+		le := l.leases[leaseID]
+		return Decision{Kind: DecisionGranted, Lease: Lease{ID: le.id, Token: le.token}}, events, nil
+	}
+
+	return Decision{Kind: DecisionQueued, Position: ev.Position}, events, nil
 }
 
 func (l *Ledger) terminalClaimDecision(s spec) (Decision, bool) {
@@ -606,6 +611,7 @@ func (l *Ledger) normalize(req Request) (spec, error) {
 		priority:      req.Priority,
 		class:         normalizeClass(req.Class),
 		expectedP99MS: max(req.ExpectedP99MS, 0),
+		rank:          max(req.Rank, 0),
 		burstCores:    req.BurstCores,
 		milliCores:    mc,
 		softCores:     req.SoftCores,
@@ -1185,7 +1191,7 @@ func (l *Ledger) queuePosition(s spec) int {
 	mine := resourceSet(s.fifoResources())
 	n := 0
 	for _, w := range l.waiters {
-		if !l.waiterPrecedesSpec(w, s) {
+		if w.spec.id == s.id {
 			break
 		}
 		if touchesAny(w.spec, mine) {
@@ -1471,6 +1477,44 @@ func (l *Ledger) promote() []Event {
 func (l *Ledger) nextPromotable() int {
 	i, _ := l.scanWaiters(true, spec{})
 	return i
+}
+
+// safety: only exchange positions held by one run at the same priority and class.
+// Each position carries its age. Overdue waiters keep their protected turn.
+func (l *Ledger) rankWaiters(arrived *waiter) bool {
+	s := arrived.spec
+	run := SchedulingRunID(wingwire.HolderRef(s.id))
+	var group []*waiter
+	for _, w := range l.waiters {
+		if w.spec.rank > 0 && w.yielded < critpath.MaxBypass && !l.overdue(w.spec) &&
+			w.spec.priority == s.priority && w.spec.class == s.class && w.spec.ownerID == s.ownerID &&
+			SchedulingRunID(wingwire.HolderRef(w.spec.id)) == run {
+			group = append(group, w)
+		}
+	}
+	if len(group) == 0 {
+		return false
+	}
+	group = append(group, arrived)
+	slices.SortFunc(group, func(a, b *waiter) int { return cmp.Compare(a.spec.admit, b.spec.admit) })
+	type position struct{ admit, arrival uint64 }
+	held := make([]position, len(group))
+	for i, w := range group {
+		held[i] = position{w.spec.admit, w.arrival}
+	}
+	slices.SortStableFunc(group, func(a, b *waiter) int { return cmp.Compare(b.spec.rank, a.spec.rank) })
+	moved := false
+	for i, w := range group {
+		if held[i].admit > w.spec.admit {
+			w.yielded++
+			moved = true
+		}
+		if w.spec.ownerAdmit == w.spec.admit {
+			w.spec.ownerAdmit = held[i].admit
+		}
+		w.spec.admit, w.arrival = held[i].admit, held[i].arrival
+	}
+	return moved
 }
 
 func (l *Ledger) sortWaiters() {

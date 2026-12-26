@@ -25,6 +25,7 @@ type queueMachine struct {
 	held     int
 	queue    []chan struct{}
 	granted  []string
+	ranks    map[string]int64
 }
 
 func (m *queueMachine) QueueState(context.Context) (wingwire.QueueState, error) {
@@ -33,6 +34,10 @@ func (m *queueMachine) QueueState(context.Context) (wingwire.QueueState, error) 
 
 func (m *queueMachine) Acquire(ctx context.Context, request wingwire.AdmissionRequest, queued func(wingwire.Queued)) (Lease, error) {
 	m.mu.Lock()
+	if m.ranks == nil {
+		m.ranks = map[string]int64{}
+	}
+	m.ranks[request.DisplayRunID] = request.Rank
 	if m.held < m.capacity && len(m.queue) == 0 {
 		m.held++
 		m.granted = append(m.granted, request.DisplayRunID)

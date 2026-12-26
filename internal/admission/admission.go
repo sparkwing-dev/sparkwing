@@ -74,6 +74,10 @@ type Request struct {
 	ExpectedP99MS int64
 
 	BurstCores bool
+
+	// Rank orders a run's own waiters: a larger rank takes the earliest queue position the run already holds
+	// among its lower-ranked waiters. Zero leaves arrival order.
+	Rank int64
 }
 
 type LeaseID string

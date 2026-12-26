@@ -8182,6 +8182,10 @@ components:
           type: integer
         priority:
           type: integer
+        rank:
+          type: integer
+        rank_yielded:
+          type: integer
         repo:
           type: string
         resources:
