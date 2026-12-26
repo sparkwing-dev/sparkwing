@@ -26,8 +26,33 @@ func TestFullChartVersion(t *testing.T) {
 	if err := yaml.Unmarshal(data, &chart); err != nil {
 		t.Fatal(err)
 	}
-	if chart.Version != "0.4.3" {
-		t.Fatalf("full chart version = %q, want 0.4.3", chart.Version)
+	if chart.Version != "0.4.4" {
+		t.Fatalf("full chart version = %q, want 0.4.4", chart.Version)
+	}
+}
+
+func TestChartDefaultImagesArePinnedByDigest(t *testing.T) {
+	files, err := filepath.Glob("*/values.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := regexp.MustCompile(`(?m)^\s*image:[ \t]*(\S+)$`)
+	pinned := regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)
+	found := 0
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, ref := range image.FindAllStringSubmatch(string(data), -1) {
+			found++
+			if !pinned.MatchString(ref[1]) {
+				t.Errorf("%s: default image %s is not pinned by digest", file, ref[1])
+			}
+		}
+	}
+	if found == 0 {
+		t.Fatal("no chart names a default image, so this guard checks nothing")
 	}
 }
 
