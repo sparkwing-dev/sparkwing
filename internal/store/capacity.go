@@ -339,13 +339,13 @@ func (t *Tenant) RecentLocalJobDurations(ctx context.Context, runID string) (_ m
 
 // perf: without statistics SQLite may scan a team's runs instead of walking one pipeline in reverse run order.
 func recentLocalRuns(dialect Dialect) string {
-	source := "runs"
+	index := ""
 	if dialect == DialectSQLite {
-		source += " INDEXED BY idx_runs_list_pipeline_number"
+		index = " INDEXED BY idx_runs_list_pipeline_number"
 	}
 	return `
 WITH recent AS (
-  SELECT team,id FROM ` + source + `
+  SELECT team,id FROM runs` + index + `
   WHERE team=? AND pipeline=(SELECT pipeline FROM runs WHERE team=? AND id=?)
     AND repo_key=(SELECT repo_key FROM runs WHERE team=? AND id=?)
     AND id<>? AND finished_at IS NOT NULL AND intake_mode='execute'
