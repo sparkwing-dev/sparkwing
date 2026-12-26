@@ -11,4 +11,4 @@
   CPU held back for them once they use the reserve. `admission.budget` caps
   what Sparkwing grants and keeps the rest free while other programs use
   less than that remainder. Memory is unchanged. See
-  [external load](../admission.md#external-load).
+  [external load](docs/admission.md#external-load).
