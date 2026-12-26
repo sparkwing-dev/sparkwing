@@ -197,7 +197,7 @@ function nativeAssertions(plan: Plan, runID: string): Job<unknown>[] {
 
   checks.push(plan.job("docker-assert", async (ctx) => {
     let output = "";
-    await docker.run(ctx, { image: "alpine:3.21", cmd: ["printf", "typescript-docker-ok"], stdout: (bytes) => { output += Buffer.from(bytes).toString(); } });
+    await docker.run(ctx, { image: "alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab", cmd: ["printf", "typescript-docker-ok"], stdout: (bytes) => { output += Buffer.from(bytes).toString(); } });
     assert.equal(output, "typescript-docker-ok");
   }).skipIf((ctx) => ctx.runner.type === "cloud" || ctx.runner.labels.includes("docker") || ctx.runner.labels.includes("docker=true") ? false : skip(ctx, "runner is neither Cloud nor labeled docker")));
 

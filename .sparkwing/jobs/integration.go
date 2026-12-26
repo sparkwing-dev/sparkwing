@@ -32,6 +32,7 @@ const (
 	itMinioCommit = "07c3a429bfed433e49018cb0f78a52145d4bedeb"
 	itMinioImage  = "sparkwing-integration-minio:" + itMinioCommit
 	itPGName      = "sw-it-pg"
+	itPGImage     = "postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57"
 	itMinioName   = "sw-it-minio"
 	itPGPort      = "5433"
 	itMinioPort   = "9100"
@@ -63,7 +64,7 @@ func startFixtures(ctx context.Context) error {
 	sparkwing.Info(ctx, "starting postgres (%s) on :%s", itPGName, itPGPort)
 	if err := run(ctx, "", "docker", "run", "-d", "--name", itPGName,
 		"-e", "POSTGRES_PASSWORD=postgres", "-e", "POSTGRES_USER=postgres",
-		"-p", itPGPort+":5432", "postgres:17"); err != nil {
+		"-p", itPGPort+":5432", itPGImage); err != nil {
 		return fmt.Errorf("start postgres: %w", err)
 	}
 	sparkwing.Info(ctx, "starting minio (%s) on :%s", itMinioName, itMinioPort)
