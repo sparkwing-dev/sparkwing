@@ -94,9 +94,10 @@ controller uses its persisted local peer identity in its private store.
 `admission.budget` limits the share of this machine that local admission
 grants: a core count (`8`) or a percentage (`50%`), optionally followed by a memory
 limit. By default admission grants
-the whole machine less a 20% reserve and less the CPU and memory other
-programs are using. Adding `ignore-external` stops subtracting other
-programs' load, which suits a machine that runs only Sparkwing work. CPU used
+the whole machine less a 20% reserve, less any CPU other programs use beyond
+that reserve, and less the memory other programs are using. Adding
+`ignore-external` stops subtracting other programs' load, which suits a machine
+that runs only Sparkwing work. CPU used
 by a job's own processes is never external; see [Local admission](admission.md#external-load). The
 daemon reads the budget at start, so restart it after a change.
 

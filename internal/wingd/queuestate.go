@@ -193,7 +193,7 @@ func (d *Daemon) buildQueueStateLocked() (wingwire.QueueState, admission.Snapsho
 	}
 	available := map[string]wingwire.ResourceState{}
 	for _, r := range qs.Resources {
-		if qs.IgnoreExternal {
+		if qs.IgnoreExternal || r.Key == "cores" && !externalLimitsCPU(snap, r.External, r.Reserved) {
 			r.External = 0
 		}
 		available[r.Key] = r
@@ -525,6 +525,9 @@ func (d *Daemon) hostBlockingReasonLocked(c *conn, snap admission.Snapshot) stri
 	if d.cfg.Budget.IgnoreExternal {
 		extCores, extMem = 0, 0
 	}
+	if !externalLimitsCPU(snap, extCores, d.reservedCores) {
+		extCores = 0
+	}
 	avail := map[string]wingwire.ResourceState{
 		"cores":  {Key: "cores", Available: grantCores, External: extCores, ExternalSource: coresExternalSource(d.cpuMeasured, d.externalAttributed)},
 		"memory": {Key: "memory", Available: grantMem, External: extMem, ExternalSource: externalSource(d.memMeasured)},
@@ -598,4 +601,8 @@ func claimKeys(claims []admission.ClaimState) []string {
 		out = append(out, c.Key)
 	}
 	return out
+}
+
+func externalLimitsCPU(snap admission.Snapshot, external, reserved float64) bool {
+	return external > reserved && snap.HeadroomMilliCores < snap.TotalMilliCores
 }

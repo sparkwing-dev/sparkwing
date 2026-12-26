@@ -120,8 +120,41 @@ func TestApplyHeadroom_ExternalCoresAreCoresNotQueuedThreads(t *testing.T) {
 		t.Errorf("cores external = %v, want the measured 2: the run queue held 8 threads, 2 cores were busy",
 			cores.External)
 	}
-	if want := 8 - 0.2*8 - 2.0; math.Abs(cores.Available-want) > coresEpsilon {
-		t.Errorf("cores available = %v, want %v", cores.Available, want)
+	if want := 8 - 2.0; math.Abs(cores.Available-want) > coresEpsilon {
+		t.Errorf("cores available = %v, want %v: the 2 busy cores exceed the 1.6 reserve and replace it", cores.Available, want)
+	}
+}
+
+func TestApplyHeadroom_ExternalCoresWithinTheReserveCostNothing(t *testing.T) {
+	cases := []struct {
+		name string
+		busy float64
+	}{
+		{"idle machine", 0},
+		{"load below the reserve", 0.7},
+		{"load equal to the reserve", 1.6},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newHeadroomDaemon(t, 8, 0.2)
+			d.applyHeadroom(HostStat{
+				TotalCores:       8,
+				TotalMemoryBytes: ledgerMemory,
+				FreeMemoryBytes:  ledgerMemory,
+				LoadAverage:      tc.busy,
+				BusyCores:        tc.busy,
+				LoadMeasured:     true,
+				CPUMeasured:      true,
+				MemoryMeasured:   true,
+			})
+			cores := queueRow(t, queueState(t, d), "cores")
+			if cores.External != tc.busy {
+				t.Errorf("cores external = %v, want the measured %v", cores.External, tc.busy)
+			}
+			if want := 8 - 0.2*8; math.Abs(cores.Available-want) > coresEpsilon {
+				t.Errorf("cores available = %v, want %v: the reserve is the room other programs run in", cores.Available, want)
+			}
+		})
 	}
 }
 
@@ -142,8 +175,8 @@ func TestApplyHeadroom_ExternalCoresStillChargeABusyMachine(t *testing.T) {
 	if cores.External != 7.5 {
 		t.Errorf("cores external = %v, want the measured 7.5", cores.External)
 	}
-	if cores.Available != 0 {
-		t.Errorf("cores available = %v, want 0 on a machine whose cores are consumed", cores.Available)
+	if cores.Available != 0.5 {
+		t.Errorf("cores available = %v, want only the 0.5 other programs leave", cores.Available)
 	}
 }
 

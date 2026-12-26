@@ -225,9 +225,8 @@ type Queued struct {
 	Position    int `json:"position"`
 	QueueLength int `json:"queue_length"`
 	// BlockingReason is a one-line explanation of what the run is waiting
-	// on -- naming needed versus available host capacity and external
-	// load when host pressure is the cause. Empty for a pure admission-order
-	// wait or an older daemon.
+	// on. It names external load when it limits host capacity. Empty for
+	// a pure admission-order wait or an older daemon.
 	BlockingReason string `json:"blocking_reason,omitempty"`
 }
 
@@ -262,9 +261,7 @@ const (
 	ExternalMeasured = "measured"
 	// ExternalUnattributed marks an External figure the host sampler did
 	// read, but which carries some of this daemon's own runs' CPU because
-	// their share could not be measured and separated out. The figure is a
-	// real reading that reads high, so Available reads low by the same
-	// amount. The label is smoothed across readings rather than describing
+	// their share could not be measured and separated out. The label is smoothed across readings rather than describing
 	// the one on screen, so it outlasts the cause that raised it and a
 	// single clean reading does not clear it.
 	// [QueueState.ExternalAttribution] says how often that happens and why.
@@ -288,8 +285,9 @@ type ResourceState struct {
 	Key      string  `json:"key"`
 	Capacity float64 `json:"capacity"`
 	Held     float64 `json:"held"`
-	// Reserved is the margin held back from admission (the headroom
-	// reserve). Zero for semaphore rows.
+	// Reserved is the headroom reserve. By default admission withholds
+	// the larger of it and External for cores, and both for memory. With
+	// ignore-external only the reserve applies. Zero for semaphore rows.
 	Reserved float64 `json:"reserved,omitempty"`
 	// External is the measured load from processes the daemon did not
 	// admit -- other apps, the OS. Zero for semaphore rows. Read it only
@@ -322,7 +320,7 @@ type ResourceState struct {
 // ExternalAttribution says how much of the daemon's own CPU it managed to
 // separate from the rest of the machine's, over the host readings it has taken
 // since starting. CPU it cannot separate out is charged to the machine, which
-// reads as External too high and Available too low.
+// inflates External and can reduce Available.
 //
 // A daemon reports it whether or not anything went wrong, because "every
 // reading attributed" and "a build that does not track this" are different
@@ -509,9 +507,8 @@ type Waiter struct {
 	WaitingOn []string `json:"waiting_on,omitempty"`
 	// BlockingReason is a one-line, human explanation of why this waiter
 	// is not yet admitted, naming what it needs against what is available
-	// and any external load ("needs 5.0 cores; 4.8 available (external
-	// load 3.2)"). Empty when the wait is pure admission-order queueing or
-	// the daemon predates this field.
+	// and external load when it limits host capacity. Empty for a pure
+	// admission-order wait or an older daemon.
 	BlockingReason string `json:"blocking_reason,omitempty"`
 	// WaitingMS is how long the run has been queued, in milliseconds.
 	WaitingMS int64 `json:"waiting_ms,omitempty"`

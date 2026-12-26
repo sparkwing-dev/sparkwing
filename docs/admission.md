@@ -177,8 +177,9 @@ When the first waiter in the selected scheduling order does not fit,
 a later, smaller waiter may start first only if the older one would still fit
 beside it, and beside every job admitted after the older one, as soon as the
 jobs admitted before the older one end. The check uses the CPU and memory the
-machine offers now, after its reserve and external load, so steady load from
-other programs cannot let a stream of small jobs keep a large one waiting.
+machine offers now, after its reserve and [external load](#external-load),
+so steady load from other programs cannot let a stream of small jobs keep a
+large one waiting.
 A waiter larger than that waits until the queue ahead of it drains; when no
 Sparkwing work holds the machine, the oldest waiter starts even if it asks
 for more than the machine offers.
@@ -226,8 +227,16 @@ revision, so promotions saved together can be read in order.
 
 ## External load
 
-Admission subtracts CPU used by other programs from grantable capacity. It
-measures host busy CPU from cumulative kernel counters. Work by programs
+Admission leaves room for other programs in the machine's reserve. CPU used
+by other programs is drawn from the reserve first, and only the part beyond
+it reduces what Sparkwing grants. On a 10-core machine with a 2-core reserve,
+other programs using 0.7 cores leave 8 cores to grant, and other programs
+using 3 cores leave 7. Once other programs use the whole reserve, Sparkwing
+work and other programs together can fill the machine. Admission subtracts
+external memory in addition to the memory reserve. The queue view reports the reserve and the
+whole measured external load side by side.
+
+Admission measures host busy CPU from cumulative kernel counters. Work by programs
 that exit between readings still counts. The daemon also tracks the CPU of
 commands registered to a job, from registration through exit. CPU used
 by a job's own processes is never external: on Linux, Windows and macOS the
