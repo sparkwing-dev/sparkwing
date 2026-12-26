@@ -145,9 +145,6 @@ type resourceSample struct {
 // command finishes.
 type resourceReporter func(resourceSample)
 
-// WithResourceReporter installs fn so that sparkwing.Bash / sparkwing.Exec
-// report each finished command's measured CPU and memory. Pipeline authors
-// do not call it.
 func withResourceReporter(ctx context.Context, fn resourceReporter) context.Context {
 	if fn == nil {
 		return ctx
@@ -161,7 +158,6 @@ func reportResource(ctx context.Context, sample resourceSample) {
 	}
 }
 
-// LoggerFromContext returns the active logger or a no-op if none is set.
 func loggerFromContext(ctx context.Context) Logger {
 	if l, ok := ctx.Value(keyLogger).(Logger); ok {
 		return l
@@ -169,7 +165,6 @@ func loggerFromContext(ctx context.Context) Logger {
 	return nopLogger{}
 }
 
-// NodeFromContext returns the currently-executing node ID, or "" if unset.
 func nodeFromContext(ctx context.Context) string {
 	if id, ok := ctx.Value(keyNode).(string); ok {
 		return id
@@ -177,15 +172,12 @@ func nodeFromContext(ctx context.Context) string {
 	return ""
 }
 
-// WithStep installs the active step ID into ctx so the breadcrumb on
-// records emitted *inside* the step body carries it. A step's own
-// start and end events render at the node level instead, so the
-// breadcrumb does not repeat the step name.
+// safety: the breadcrumb carries this step ID only for records emitted inside the step body; the host emits the
+// step's own start and end events, which render without a breadcrumb, so the step name is not repeated.
 func withStep(ctx context.Context, stepID string) context.Context {
 	return sdkserve.WithHelperStep(context.WithValue(ctx, keyStep, stepID), stepID)
 }
 
-// StepFromContext returns the active step ID, or "" outside a step.
 func stepFromContext(ctx context.Context) string {
 	if s, ok := ctx.Value(keyStep).(string); ok {
 		return s

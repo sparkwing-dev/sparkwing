@@ -11,8 +11,6 @@ var ErrOIDCUnavailable = errors.New("sparkwing: no controller issues OIDC tokens
 
 type oidcTokenSourceKey struct{}
 
-// OIDCTokenSource signs an ID token for the current run with the given
-// audience. The runtime installs one on the node's context.
 type oIDCTokenSource func(ctx context.Context, audience string) (string, error)
 
 // OIDCToken returns an ID token the controller signed for this run, with

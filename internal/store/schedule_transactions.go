@@ -224,7 +224,7 @@ func (t *Tenant) ReplaceAuthorizedLocalSchedules(ctx context.Context, a capabili
 	return t.replaceConsentedSchedules(ctx, &a, nil, root, rows, requests, replace)
 }
 
-// ReplaceGitHubAppSchedules publishes one installation's declarations under its live automation consent.
+// safety: the transaction rechecks the installation's live automation consent before it replaces any schedule.
 func (t *Tenant) replaceGitHubAppSchedules(ctx context.Context, publication GitHubAppPublication, repo string, proposed []CronSchedule, requests []runspec.Request) ([]string, []string, error) {
 	installationID, repositoryID := publication.installationID, publication.repositoryID
 	remote, err := sourceurl.ValidateCloneURL(repo)

@@ -169,7 +169,6 @@ func lookup(name string) (*registration, bool) {
 	return r, true
 }
 
-// Registered returns the names of all registered pipelines, sorted.
 func registered() []string {
 	registryMu.RLock()
 	defer registryMu.RUnlock()

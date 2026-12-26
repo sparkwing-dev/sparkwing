@@ -66,9 +66,6 @@ func (e *VerifyError) Unwrap() error { return e.Err }
 
 type failureCtxKey struct{}
 
-// WithFailure returns a context carrying f, read back by a failure-aware
-// recovery callback. The orchestrator installs
-// it on the context handed to an OnFailure recovery node.
 func withFailure(ctx context.Context, f Failure) context.Context {
 	return context.WithValue(ctx, failureCtxKey{}, f)
 }

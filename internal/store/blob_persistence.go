@@ -422,14 +422,12 @@ func provenanceRefFacts(sealed runspec.SealedRequest) (blob.RefFacts, error) {
 	return facts, nil
 }
 
-// hostRefFacts confines every run on a host that outlives its jobs to that
-// host's own scope, whatever its trust class: earlier jobs on the host may have
-// tampered with what the run archives, so its records never reach fresh pods,
-// Cloud or remote readers of the same writer and ref, and never carry verified
-// or default-branch evidence. It still reads the verified default branch. host
-// is empty on a fresh host or for a high-trust team.
 const hostWriterPrefix = "host-"
 
+// safety: confines every run on a host that outlives its jobs to that host's own scope, whatever its trust class:
+// earlier jobs there may have tampered with what the run archives, so its records never reach fresh pods, Cloud or
+// remote readers of the same writer and ref, nor carry verified or default-branch evidence. It still reads the
+// verified default branch. host is empty on a fresh host or for a high-trust team.
 func hostRefFacts(facts blob.RefFacts, host string) blob.RefFacts {
 	if host == "" {
 		return facts

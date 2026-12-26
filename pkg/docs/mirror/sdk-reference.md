@@ -930,8 +930,7 @@ type RunnerInfo struct {
     Type string
 
     // Labels are the equality strings the runner advertises.
-    // Same shape as runners.yaml's labels: list and runner.LabelAdvertiser
-    // AdvertisedLabels.
+    // Same shape as runners.yaml's labels: list.
     Labels []string
 }
 ```
