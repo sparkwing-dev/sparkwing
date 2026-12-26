@@ -103,6 +103,7 @@ func NewNativeHost(config NativeHostConfig) (*OwnerHost, *ClaimedNodeHost, *Owne
 	owner := OwnerHost{Renew: config.Owner.Renew, Acquire: config.Owner.Acquire, Prepare: config.Owner.Prepare, Project: config.Owner.Project, Decide: config.Owner.Decide, Wait: config.Owner.Wait, Debug: config.Owner.Debug, Local: config.Owner.Local, AdoptClaim: config.Owner.AdoptClaim, Delegator: config.Owner.Delegator, ExpansionActor: config.Owner.ExpansionActor, Expand: config.Owner.Expand}
 	owner.Store, owner.Lease, owner.Source = config.Store, config.Lease, config.Source
 	owner.Computing = processes.Computing
+	owner.JobDurations = config.Owner.JobDurations
 	owner.Snapshots, owner.Masks, owner.Masker = config.Snapshots, config.Masks, config.Masks.masker
 	owner.Executor, owner.Planner = executor, &planner
 	owner.executionAdmission = config.Admission
@@ -141,6 +142,7 @@ func NewNativeHost(config NativeHostConfig) (*OwnerHost, *ClaimedNodeHost, *Owne
 
 // OwnerOperations supplies placement callbacks without shared host state.
 type OwnerOperations struct {
+	JobDurations   func(context.Context, string) (map[string]int64, error)
 	Renew          func(context.Context, runstate.Actor, bool) (runstate.LeaseBeat, error)
 	Acquire        func(context.Context, RunInput) (*source.Entry, error)
 	Prepare        func(context.Context, RunInput, *source.Entry) (OwnerPlanning, error)

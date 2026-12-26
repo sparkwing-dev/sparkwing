@@ -6,9 +6,11 @@ type Node struct {
 	ID string
 	// Deps names the jobs that must finish before this one starts. Finished and unknown jobs are ignored.
 	Deps []string
+	// Cost is the expected duration in a common unit. An unmeasured graph uses unit costs.
+	Cost int64
 }
 
-// Rank counts the longest chain of dependents starting at each job, including the job itself.
+// Rank sums the costs along the longest chain starting at each job, including the job itself.
 func Rank(nodes []Node) map[string]int64 {
 	index := make(map[string]int, len(nodes))
 	for i, node := range nodes {
@@ -43,7 +45,7 @@ func Rank(nodes []Node) map[string]int64 {
 		for _, j := range dependents[i] {
 			downstream = max(downstream, visit(j))
 		}
-		remaining[i], state[i] = 1+downstream, done
+		remaining[i], state[i] = max(1, nodes[i].Cost)+downstream, done
 		return remaining[i]
 	}
 	ranks := make(map[string]int64, len(nodes))

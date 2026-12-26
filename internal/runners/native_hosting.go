@@ -132,6 +132,9 @@ func NativeHosting(cfg NativeHostingConfig) Hosting {
 		services.Close = func() error { return errors.Join(originalClose(), private.Close()) }
 
 		if unit.Unit == capability.UnitTrigger {
+			if cfg.LocalController {
+				services.Config.Owner.JobDurations = private.JobDurations
+			}
 			adopt := services.Config.Owner.AdoptClaim
 			services.Config.Owner.AdoptClaim = func(ctx context.Context, claim runstate.ReconciledNode) error {
 				if err := private.AdoptClaim(ctx, claim); err != nil {

@@ -5531,6 +5531,19 @@ components:
         - job_id
       type: object
       x-sparkwing-go-type: localhostwire.LocalEvaluationRelease
+    internal.localhostwire.LocalJobDurations:
+      additionalProperties: true
+      properties:
+        durations_ms:
+          anyOf:
+            - additionalProperties:
+                type: integer
+              type: object
+            - type: "null"
+      required:
+        - durations_ms
+      type: object
+      x-sparkwing-go-type: localhostwire.LocalJobDurations
     internal.localhostwire.LocalNodeSnapshot:
       additionalProperties: true
       properties:
@@ -15435,6 +15448,41 @@ paths:
             liveness: result
         retry: exact_body
       x-sparkwing-wire: undocumented
+  /api/v1/runs/{run}/local-host/job-durations:
+    get:
+      parameters:
+        - in: path
+          name: run
+          required: true
+          schema:
+            type: string
+      responses:
+        2XX:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/internal.localhostwire.LocalJobDurations'
+          description: Successful response.
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/internal.apierr.Envelope'
+          description: Canonical API failure.
+      summary: Read recent local durations of the run's jobs
+      x-sparkwing-policy:
+        method: GET
+        path: /api/v1/runs/{run}/local-host/job-durations
+        audience: controller
+        owner: run
+        authentication: capability
+        access:
+          - credential: awarded_or_delegated_claim
+            grants:
+              - trigger.host
+            binding: runOfTrigger
+            liveness: sensitive
+        retry: safe
   /api/v1/runs/{run}/local-host/may-start:
     post:
       parameters:

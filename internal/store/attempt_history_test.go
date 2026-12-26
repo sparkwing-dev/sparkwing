@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -95,5 +96,67 @@ func TestRecentLocalAttemptHistoryFiltersTheLatestRuns(t *testing.T) {
 				t.Fatalf("history = %d ms, %d samples, %v; want %d ms and 15 samples", p99, count, err, tc.want)
 			}
 		})
+	}
+}
+
+func TestRecentLocalJobDurationsAveragesEachJobsLocalSuccesses(t *testing.T) {
+	db, err := teststore.Open(t, filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	tenant, err := db.ForTeam(t.Context(), store.DefaultTeam)
+	if err != nil {
+		t.Fatal(err)
+	}
+	teststore.SeedLocalAttemptHistory(t, db, store.DefaultTeam, "pipeline", "job", 4)
+	teststore.SeedLocalAttemptHistory(t, db, store.DefaultTeam, "other", "job", 2)
+	seedInFlightAttemptRuns(t, db, "pipeline")
+	sql := teststore.SQL(t, db)
+	for _, query := range []string{
+		"UPDATE node_attempts SET finished_at=started_at+2000000000 WHERE run_id='history-pipeline-0'",
+		"UPDATE node_attempts SET finished_at=started_at+4000000002 WHERE run_id='history-pipeline-1'",
+		"UPDATE node_attempts SET outcome='failed',finished_at=started_at+900000000000 WHERE run_id='history-pipeline-2'",
+		"UPDATE node_attempts SET executor_location='cloud',finished_at=started_at+900000000000 WHERE run_id='history-pipeline-3'",
+		"UPDATE node_attempts SET finished_at=started_at+900000000000 WHERE run_id LIKE 'history-other-%'",
+		`INSERT INTO nodes(team,run_id,node_id,status,outcome,attempt,started_at,finished_at,spec_json,execution_json)
+SELECT team,run_id,'lint',status,outcome,attempt,started_at,finished_at,spec_json,execution_json FROM nodes WHERE run_id LIKE 'history-pipeline-%'`,
+		`INSERT INTO node_attempts(team,run_id,node_id,attempt,generation,holder,capability_prefix,executor_kind,executor_name,executor_location,started_at,finished_at,outcome)
+SELECT team,run_id,'lint',attempt,generation,holder,capability_prefix,executor_kind,executor_name,executor_location,started_at,started_at+7000000,outcome
+FROM node_attempts WHERE run_id LIKE 'history-pipeline-%'`,
+		"UPDATE nodes SET attempt=2 WHERE node_id='lint' AND run_id='history-pipeline-1'",
+		"UPDATE node_attempts SET finished_at=started_at+900000000000 WHERE node_id='lint' AND run_id='history-pipeline-1'",
+	} {
+		if _, err := sql.ExecContext(t.Context(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if durations, err := tenant.RecentLocalJobDurations(t.Context(), "in-flight-0"); err != nil || len(durations) != 0 {
+		t.Fatalf("history for empty plan = %v, %v", durations, err)
+	}
+	seedJobs := `INSERT INTO nodes(team,run_id,node_id,status,attempt,spec_json,execution_json)
+ SELECT team,'in-flight-0',node_id,'pending',0,spec_json,execution_json FROM nodes WHERE run_id='history-pipeline-0'`
+	if _, err := sql.ExecContext(t.Context(), seedJobs); err != nil {
+		t.Fatal(err)
+	}
+	durations, err := tenant.RecentLocalJobDurations(t.Context(), "in-flight-0")
+	want := map[string]int64{"job": 3001, "lint": 7}
+	if err != nil || !maps.Equal(durations, want) {
+		t.Fatalf("durations = %v, %v; want %v: job is the mean of its two local successes and lint omits its retried run", durations, err, want)
+	}
+	if _, err := sql.ExecContext(t.Context(), "DELETE FROM nodes WHERE run_id='in-flight-0' AND node_id='lint'"); err != nil {
+		t.Fatal(err)
+	}
+	if durations, err := tenant.RecentLocalJobDurations(t.Context(), "in-flight-0"); err != nil || !maps.Equal(durations, map[string]int64{"job": 3001}) {
+		t.Fatalf("history after removing lint = %v, %v", durations, err)
+	}
+	if _, err := sql.ExecContext(t.Context(), "UPDATE runs SET repo_key='elsewhere' WHERE id LIKE 'history-pipeline-%'"); err != nil {
+		t.Fatal(err)
+	}
+	if durations, err := tenant.RecentLocalJobDurations(t.Context(), "in-flight-0"); err != nil || len(durations) != 0 {
+		t.Fatalf("durations from another repository's runs = %v, %v", durations, err)
+	}
+	if durations, err := tenant.RecentLocalJobDurations(t.Context(), "no-such-run"); err != nil || len(durations) != 0 {
+		t.Fatalf("durations for an unknown run = %v, %v", durations, err)
 	}
 }

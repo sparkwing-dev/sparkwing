@@ -48,6 +48,27 @@ func usesLocalAttemptHistory(ctx context.Context, award capability.Capability) b
 		!award.RootMetered && (award.Billing == nil || !award.Billing.Metered)
 }
 
+func (s *Server) localHostJobDurations(w http.ResponseWriter, r *http.Request, a capability.Authorized) error {
+	result := localhostwire.LocalJobDurations{DurationsMS: map[string]int64{}}
+	// safety: only the machine's own controller holds the history of the machine a run's jobs are about to share.
+	if _, local := localhostwire.LocalSocketPeer(r.Context()); local {
+		tenant, err := s.tenantForTeam(r.Context(), store.Team(a.Target.Team))
+		if err != nil {
+			return err
+		}
+		// perf: the run host waits 500 ms for this answer; stopping the read at 200 ms frees the reader before then.
+		ctx, cancel := context.WithTimeout(r.Context(), 200*time.Millisecond)
+		defer cancel()
+		durations, err := tenant.RecentLocalJobDurations(ctx, a.Target.RunID)
+		if err != nil {
+			return engineLookupError(err)
+		}
+		result.DurationsMS = durations
+	}
+	writeJSON(w, http.StatusOK, result)
+	return nil
+}
+
 func (s *Server) localHostRelinquishStart(w http.ResponseWriter, r *http.Request, a capability.Authorized) error {
 	var body localhostwire.LocalCapacityRequest
 	if err := decodeEngineRequest(r, &body); err != nil {

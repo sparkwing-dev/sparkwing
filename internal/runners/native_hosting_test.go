@@ -141,7 +141,7 @@ func TestNativeHostingKeepsAwardTransportAndCapturedInputs(t *testing.T) {
 					t.Fatal(err)
 				}
 				config := NativeHostingConfig{
-					Home: home, Controller: connection, PrepareSource: true,
+					Home: home, Controller: connection, PrepareSource: true, LocalController: local,
 					Source: func(ctx context.Context, got controllerwire.ClaimedUnit, options client.EngineOptions) (source.Options, error) {
 						bearer, err := options.Bearer(ctx)
 						if err != nil || bearer != unit.Capability || options.Launcher || options.HTTP != connection.HTTP || got.RunID != unit.RunID {
@@ -205,8 +205,12 @@ func TestNativeHostingKeepsAwardTransportAndCapturedInputs(t *testing.T) {
 						t.Fatal("host retained mutable requester input")
 					}
 				}
-				if _, _, _, err := nodehost.NewNativeHost(services.Config); err != nil {
+				owner, _, _, err := nodehost.NewNativeHost(services.Config)
+				if err != nil {
 					t.Fatal(err)
+				}
+				if got, want := owner.JobDurations != nil, local && kind == capability.UnitTrigger; got != want {
+					t.Fatalf("job duration lookup enabled = %v, want %v", got, want)
 				}
 			})
 		}

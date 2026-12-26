@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -230,6 +231,54 @@ func TestLocalAttemptHistoryRequiresDirectUnmeteredJobAward(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := usesLocalAttemptHistory(ctx, tc.award); got != tc.want {
 				t.Fatalf("history enabled = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLocalHostJobDurationsAnswersTheRunOwnerOnTheLocalSocket(t *testing.T) {
+	server, host, tenant, owner, ownerBearer := localHostAwardFixture(t)
+	acceptCapacityDocument(t, server, tenant, owner, nodewire.PlanDoc{Jobs: []nodewire.JobSpec{{ID: "build", Steps: []nodewire.StepSpec{{ID: "body"}}}}})
+	run, err := tenant.ReadRun(t.Context(), "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	teststore.SeedLocalAttemptHistory(t, server.store, "a", run.Request.Request.Pipeline, "build", 3)
+	ref := runspec.NodeRef{RunID: "run", NodeID: "build"}
+	actor := engineActor(capability.Authorized{Principal: owner, Binding: owner.Capability.Binding, Target: capability.Target{Team: "a", RunID: "run"}})
+	if _, err := tenant.TransitionNode(t.Context(), store.ReadyNode{Ref: ref, Actor: actor}); err != nil {
+		t.Fatal(err)
+	}
+	job, err := tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: actor, Policy: runstate.SourceNone})
+	if err != nil || job.Kind != runstate.Execute {
+		t.Fatalf("job award = %+v, %v", job, err)
+	}
+	if durations, err := host.JobDurations(t.Context(), "run"); err != nil || len(durations) != 0 {
+		t.Fatalf("durations over HTTP = %v, %v; want none away from the local socket", durations, err)
+	}
+	for _, tc := range []struct {
+		name   string
+		bearer string
+		status int
+		want   map[string]int64
+	}{
+		{"run owner", ownerBearer, http.StatusOK, map[string]int64{"build": 5000}},
+		{"job of the run", string(job.Bearer), http.StatusForbidden, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/runs/run/local-host/job-durations", nil)
+			req = req.WithContext(localhostwire.WithLocalSocketPeer(req.Context(), localhostwire.LocalPeerIdentity{GOOS: "linux", UID: new(uint32(1000))}))
+			req.Header.Set("Authorization", "Bearer "+tc.bearer)
+			w := httptest.NewRecorder()
+			server.Handler().ServeHTTP(w, req)
+			var result localhostwire.LocalJobDurations
+			if w.Code == http.StatusOK {
+				if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if w.Code != tc.status || !maps.Equal(result.DurationsMS, tc.want) {
+				t.Fatalf("HTTP %d with %v (%s), want %d with %v", w.Code, result.DurationsMS, w.Body, tc.status, tc.want)
 			}
 		})
 	}

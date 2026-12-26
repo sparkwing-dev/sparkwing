@@ -187,13 +187,25 @@ for more than the machine offers.
 ## Order within a run
 
 When jobs are waiting for a worker, a claim or machine capacity, Sparkwing
-prefers the job that can unblock the longest chain of work. For example,
-if a compile step unlocks tests and those tests unlock packaging, the
-compile step ranks ahead of independent checks already waiting. A job that
-finds a free slot can start immediately. Ranking never interrupts running jobs.
+prefers the longest remaining path. With equal job durations, a compile
+step that unlocks tests and packaging ranks ahead of independent checks
+already waiting. A job that finds a free slot can start immediately.
+Ranking never interrupts running jobs.
 
-A job's rank counts the longest chain of unfinished jobs that depend on it,
-including the job itself. Ties keep arrival order.
+A job's rank is its expected duration plus the longest total duration of
+any chain of unfinished jobs that depend on it. Ties keep arrival order.
+Among independent jobs this can put a long job ahead of a quick check.
+
+A local run owner asks its controller once for timings of jobs in the plan.
+For each job the controller averages successful first attempts that ran
+locally without a retry. It looks at the 20 most recent finished executions
+of the same pipeline in the same team and repository, by run number.
+A job with no timing uses the median of the measured jobs. That estimate
+stays fixed for the run.
+
+Without measurements, each job counts as one unit, so the longest chain
+by job count wins. Remote owners use this rule too. The local owner waits
+up to 500 ms for history and falls back to counting jobs if the read fails.
 
 The run owner uses rank when handing out `--workers` slots and claims.
 A waiting job can yield to 64 later arrivals plus the number of jobs ahead

@@ -16,6 +16,7 @@ func credentialRouteExpectations() []credentialRouteExpectation {
 		{"POST", "/api/v1/team/github-app/deliveries/{delivery}/process-again", "controller", "team", "capability", []string{"unbound_member_or_local|team.admin|none|credential"}},
 		{"POST", "/api/v1/runs/{run}/local-host/may-start", "controller", "run", "capability", []string{"awarded_or_delegated_claim|node.report|run|sensitive"}},
 		{"POST", "/api/v1/runs/{run}/local-host/release-evaluation", "controller", "run", "capability", []string{"awarded_or_delegated_claim|trigger.host|runOfTrigger|sensitive"}},
+		{"GET", "/api/v1/runs/{run}/local-host/job-durations", "controller", "run", "capability", []string{"awarded_or_delegated_claim|trigger.host|runOfTrigger|sensitive"}},
 		{"POST", "/api/v1/runs/{run}/local-host/relinquish-start", "controller", "run", "capability", []string{"awarded_or_delegated_claim|node.report|run|sensitive"}},
 		{"GET", "/api/v1/runs/{run}/local-host/data-authority", "controller", "run", "capability", []string{"awarded_or_delegated_claim|data.read|runOfTrigger|sensitive", "awarded_or_delegated_claim|data.read|planOwner|sensitive", "awarded_or_delegated_claim|data.read|sourceReport|sensitive"}},
 		{"GET", "/api/v1/runs/{run}/local-host/nodes/{job}/data-authority", "controller", "run", "capability", []string{"awarded_or_delegated_claim|data.read|ownNode|sensitive"}},

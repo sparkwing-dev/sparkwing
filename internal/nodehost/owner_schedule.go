@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -118,6 +119,7 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 		}
 	}
 	debugged := map[string]int64{}
+	durations := h.jobDurations(ctx, input.RunID)
 	defer h.executionAdmission.compute.forgetRanks(input.RunID)
 	project, decide := h.Project, h.Decide
 	if project == nil {
@@ -246,7 +248,7 @@ schedule:
 			}
 		}
 		decision := decide(graph)
-		ranks := remainingWork(graph)
+		ranks := remainingWork(graph, durations)
 		h.executionAdmission.compute.rankJobs(input.RunID, ranks)
 		if decision.Outcome != "" && len(active) == 0 && len(decision.Nodes) == 0 {
 			return h.finish(ctx, input, decision)
@@ -600,14 +602,53 @@ func (s *workerSlot) give() {
 	}
 }
 
-func remainingWork(graph store.ScheduleSnapshot) map[string]int64 {
+type jobDurations struct {
+	measured map[string]int64
+	median   int64
+}
+
+func (h *OwnerHost) jobDurations(ctx context.Context, run string) jobDurations {
+	if h.JobDurations == nil {
+		return jobDurations{}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	durations, err := h.JobDurations(ctx, run)
+	if err != nil {
+		slog.DebugContext(ctx, "ranking ready jobs without measured durations", "run", run, "err", err)
+		return jobDurations{}
+	}
+	return durationWeights(durations)
+}
+
+// safety: a waiter keeps its original rank, so the cost of an unknown job must stay fixed as measured jobs finish.
+func durationWeights(measured map[string]int64) jobDurations {
+	samples := make([]int64, 0, len(measured))
+	for _, ms := range measured {
+		if ms > 0 {
+			samples = append(samples, ms)
+		}
+	}
+	if len(samples) == 0 {
+		return jobDurations{}
+	}
+	slices.Sort(samples)
+	low, high := samples[(len(samples)-1)/2], samples[len(samples)/2]
+	return jobDurations{measured: measured, median: low + (high-low)/2}
+}
+
+func remainingWork(graph store.ScheduleSnapshot, durations jobDurations) map[string]int64 {
 	nodes := make([]critpath.Node, 0, len(graph.Nodes))
 	for _, node := range graph.Nodes {
 		if node.Status == string(runstate.StatusDone) {
 			continue
 		}
 		deps := make([]string, 0, len(node.Deps)+len(node.DepsIfPresent))
-		nodes = append(nodes, critpath.Node{ID: node.ID, Deps: append(append(deps, node.Deps...), node.DepsIfPresent...)})
+		cost := durations.measured[node.ID]
+		if cost <= 0 {
+			cost = durations.median
+		}
+		nodes = append(nodes, critpath.Node{ID: node.ID, Cost: cost, Deps: append(append(deps, node.Deps...), node.DepsIfPresent...)})
 	}
 	return critpath.Rank(nodes)
 }

@@ -123,6 +123,7 @@ func wireOperations() map[string]wireOperation {
 	result["POST /api/v1/runs/{run}/local-host/nodes/{job}/debug-pause"] = operation("Follow a sealed debug boundary under the live owner award", localhostwire.LocalDebugPause{}, localhostwire.LocalDebugPauseState{})
 	result["POST /api/v1/runs/{run}/local-host/may-start"] = operation("Ask to start a job under its current award", localhostwire.LocalCapacityRequest{}, runstate.AcquireSlotResponse{})
 	result["POST /api/v1/runs/{run}/local-host/release-evaluation"] = operation("Release source expansion under plan admission", localhostwire.LocalEvaluationRelease{}, runstate.Applied{})
+	result["GET /api/v1/runs/{run}/local-host/job-durations"] = operation("Read recent local durations of the run's jobs", nil, localhostwire.LocalJobDurations{})
 	result["POST /api/v1/runs/{run}/local-host/relinquish-start"] = operation("Relinquish a provisional burst job award", localhostwire.LocalCapacityRequest{}, nil)
 	reconcile := operation("Reconcile persisted job execution", wire.ReconcileRequest{}, wire.ReconcileResponse{},
 		schema{"in": "header", "name": wire.ReconcileAwardRequestHeader, "schema": schema{"type": "string", "enum": []string{wire.ReconcileFenceFormat}}, "description": "An owner that needs only the job lease fence may request this format. Without a supported format, the controller returns the full claim."})
