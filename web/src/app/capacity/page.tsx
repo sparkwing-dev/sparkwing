@@ -334,7 +334,8 @@ function HostSection({
       </div>
       <p className="mt-2 text-[11px] text-[var(--muted)]">
         Capacity, Held, and Available come from the budgeted ledger. Reserved
-        and External describe the whole machine.
+        and External describe the whole machine. By default, external CPU counts against
+        the reserve first.
       </p>
       {sampleAge > 0 && (
         <div className="mt-2 text-[11px] font-mono text-[var(--muted)]">

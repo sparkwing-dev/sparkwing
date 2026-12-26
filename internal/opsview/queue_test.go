@@ -23,7 +23,7 @@ func TestRenderQueuePretty_ReportsCappedLedgerAvailability(t *testing.T) {
 		t.Fatalf("render pretty: %v", err)
 	}
 	out := buf.String()
-	if !strings.Contains(out, "Capacity, In use, and Available come from the budgeted ledger. Reserved and External describe the whole machine.") {
+	if !strings.Contains(out, "Capacity, In use, and Available come from the budgeted ledger. Reserved and External describe the whole machine. By default, external CPU counts against the reserve first.") {
 		t.Fatalf("missing legend line:\n%s", out)
 	}
 	if !strings.Contains(out, "\nRunning\n") || !strings.Contains(out, "\nQueued\n") {
@@ -343,7 +343,7 @@ func TestRenderQueuePretty_ShowsCapacityChangeAndRunners(t *testing.T) {
 func TestRenderQueuePretty_ExplainsSoftCoreAllowance(t *testing.T) {
 	qs := wingwire.QueueState{
 		Resources: []wingwire.ResourceState{
-			{Key: "cores", Capacity: 10, Held: 12.881},
+			{Key: "cores", Capacity: 10, Held: 12.881, Reserved: 4, External: 5},
 		},
 		Holders: []wingwire.Holder{
 			{RunID: "run-pinned", Resources: wingwire.HostResources{Cores: 9.5}, CostSource: "pin"},
@@ -364,7 +364,7 @@ func TestRenderQueuePretty_ExplainsSoftCoreAllowance(t *testing.T) {
 	if note == "" {
 		t.Fatalf("over-capacity view omits the soft-core allowance:\n%s", out)
 	}
-	for _, want := range []string{"12.88", "10", "capacity less reserved and external", "at most one grant", "run-guessed (measured)"} {
+	for _, want := range []string{"12.88", "10", "below capacity and at or below machine headroom", "at most one grant", "run-guessed (measured)"} {
 		if !strings.Contains(note, want) {
 			t.Fatalf("allowance note omits %q: %s", want, note)
 		}
@@ -413,7 +413,7 @@ func TestRenderQueuePretty_NoSoftCoreNoteForPinnedOvercommit(t *testing.T) {
 func TestRenderQueuePlain_OmitsSoftCoreNote(t *testing.T) {
 	qs := wingwire.QueueState{
 		Resources: []wingwire.ResourceState{
-			{Key: "cores", Capacity: 10, Held: 12.881},
+			{Key: "cores", Capacity: 10, Held: 12.881, Reserved: 4, External: 5},
 		},
 		Holders: []wingwire.Holder{
 			{RunID: "run-guessed", Resources: wingwire.HostResources{Cores: 12.881}, CostSource: "measured"},

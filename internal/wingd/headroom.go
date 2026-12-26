@@ -165,7 +165,8 @@ func (d *Daemon) applyHeadroomSample(stat HostStat, ownedByRoot map[int]float64,
 	if d.cfg.Budget.IgnoreExternal {
 		admitExternalCores, admitExternalMem = 0, 0
 	}
-	targetCores := stat.TotalCores - reservedCores - admitExternalCores
+	withheldCores := math.Max(reservedCores, admitExternalCores)
+	targetCores := stat.TotalCores - withheldCores
 	if targetCores < 0 {
 		targetCores = 0
 	}
@@ -195,9 +196,9 @@ func (d *Daemon) applyHeadroomSample(stat HostStat, ownedByRoot map[int]float64,
 		return
 	}
 	// safety: the decomposition is stored only past the deadband, with the
-	// headroom it produced. The queue view subtracts these from capacity to
-	// show what is available, so a fresher sample stored here would print a
-	// table that does not balance against the headroom admission is on.
+	// headroom it produced. The queue view reports these beside what is
+	// available, so a fresher sample stored here would print a table that
+	// does not balance against the headroom admission is on.
 	d.reservedCores = reservedCores
 	d.externalCores = externalCores
 	d.externalAttributed = d.smoothedUnattributed < unattributedResidual

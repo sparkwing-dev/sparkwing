@@ -68,7 +68,7 @@ func TestQueueStateRefusedProbePreservesRankedWaiters(t *testing.T) {
 func TestQueueState_HostPressureExplainsWait(t *testing.T) {
 	home := shortHome(t)
 	sampler := newFakeSampler(10, 64<<30)
-	sampler.set(wingd.HostStat{TotalCores: 10, TotalMemoryBytes: 64 << 30, FreeMemoryBytes: 64 << 30, LoadAverage: 3.2, BusyCores: 3.2, LoadMeasured: true, CPUMeasured: true, MemoryMeasured: true})
+	sampler.set(wingd.HostStat{TotalCores: 10, TotalMemoryBytes: 64 << 30, FreeMemoryBytes: 64 << 30, LoadAverage: 5.2, BusyCores: 5.2, LoadMeasured: true, CPUMeasured: true, MemoryMeasured: true})
 	startDaemon(t, wingd.Config{Home: home, Version: "v1", Sampler: sampler})
 
 	holderClient := ensure(t, home, "v1")
@@ -489,8 +489,11 @@ func TestQueueState_ResourceRowsReconcile(t *testing.T) {
 			continue
 		}
 		balance := r.Capacity - r.Held - r.Reserved - r.External
+		if r.Key == "cores" {
+			balance = r.Capacity - r.Held - max(r.Reserved, r.External)
+		}
 		if diff := balance - r.Available; diff > 1e-6 || diff < -1e-6 {
-			t.Fatalf("%s row does not reconcile: cap %v - held %v - reserved %v - external %v = %v, available %v",
+			t.Fatalf("%s row does not reconcile: cap %v, held %v, reserved %v, external %v give %v, available %v",
 				r.Key, r.Capacity, r.Held, r.Reserved, r.External, balance, r.Available)
 		}
 	}
@@ -892,4 +895,51 @@ func TestQueueState_IdleDescendantTreeStillStalls(t *testing.T) {
 		}
 		return holders[0], true
 	})
+}
+
+func TestQueueStateOnlyBlamesExternalCPUWhenItLimitsAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		name                     string
+		busy, budget, held, free float64
+		wantExternal             bool
+	}{
+		{"within reserve", 1.5, 0, 5, 3, false},
+		{"at reserve", 2, 0, 5, 3, false},
+		{"budget tighter than headroom", 3, 4, 3, 1, false},
+		{"external load limits headroom", 4, 0, 5, 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := shortHome(t)
+			sampler := newFakeSampler(10, 64<<30)
+			sampler.set(wingd.HostStat{
+				TotalCores: 10, TotalMemoryBytes: 64 << 30, FreeMemoryBytes: 64 << 30,
+				LoadAverage: tc.busy, BusyCores: tc.busy, LoadMeasured: true, CPUMeasured: true, MemoryMeasured: true,
+			})
+			startDaemon(t, wingd.Config{Home: home, Version: "v1", Sampler: sampler, Budget: userconfig.Budget{Cores: tc.budget}})
+			mustAcquire(t, ensure(t, home, "v1"), wingwire.AdmissionRequest{RunID: "holder", Resources: wingwire.HostResources{Cores: tc.held}})
+			positions, result := acquireAsync(t, ensure(t, home, "v1"), wingwire.AdmissionRequest{RunID: "heavy", Resources: wingwire.HostResources{Cores: tc.free + 1}})
+			queued := waitQueued(t, positions, result)
+			qs, err := client.Query(t.Context(), client.Options{Home: home, Version: "v1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(qs.Waiters) != 1 {
+				t.Fatalf("waiters = %+v", qs.Waiters)
+			}
+			for _, reason := range []string{queued.BlockingReason, qs.Waiters[0].BlockingReason} {
+				if !strings.Contains(reason, "available") || strings.Contains(reason, "external load") != tc.wantExternal {
+					t.Errorf("blocking reason = %q, want external load reported = %t", reason, tc.wantExternal)
+				}
+			}
+			var cores wingwire.ResourceState
+			for _, r := range qs.Resources {
+				if r.Key == "cores" {
+					cores = r
+				}
+			}
+			if cores.External != tc.busy || cores.Reserved != 2 || cores.Available != tc.free {
+				t.Fatalf("cores = %+v, want %v external, 2 reserved, %v available", cores, tc.busy, tc.free)
+			}
+		})
+	}
 }

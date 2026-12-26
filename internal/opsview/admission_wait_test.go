@@ -16,11 +16,11 @@ func TestAdmissionWaitLine(t *testing.T) {
 			{Pipeline: "owner", ConnectionOnly: true},
 			{Pipeline: "waiting-parent", AdmissionWaiting: true},
 		},
-		Resources:       []wingwire.ResourceState{{Key: "cores", Capacity: 12, Held: 6.6, Reserved: 1, External: 3.3, ExternalSource: wingwire.ExternalMeasured, Available: 1.1}},
+		Resources:       []wingwire.ResourceState{{Key: "cores", Capacity: 12, Held: 6.6, Reserved: 1, External: 3.3, ExternalSource: wingwire.ExternalMeasured, Available: 2.1}},
 		Waiters:         []wingwire.Waiter{{Position: 1, Resources: wingwire.HostResources{Cores: 8}, CostSource: "pin", WaitingOn: []string{"cores"}}},
 		ExpectedClearMS: &clear,
 	}
-	want := "admission: 2 running (pre-push 5.20 cores, docs-build 1.40 cores), 1 queued; you are next - needs 8 cores (explicit pin), 1.10 free (capacity 12, held 6.60, reserved 1, external 3.30); waiting on cores; expected clear ~1m40s"
+	want := "admission: 2 running (pre-push 5.20 cores, docs-build 1.40 cores), 1 queued; you are next - needs 8 cores (explicit pin), 2.10 free (capacity 12, held 6.60, reserved 1, external 3.30); waiting on cores; expected clear ~1m40s"
 	if got := AdmissionWaitLine(state, state.Waiters[0]); got != want {
 		t.Fatalf("wait line:\n%s\nwant:\n%s", got, want)
 	}
