@@ -137,7 +137,7 @@ type capacityExplainPayload struct {
 func CapacityProfilesHandler(reader ProfileReader) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if reader == nil {
-			writeErr(w, http.StatusNotImplemented, errUnsupportedProfiles)
+			writeJSON(w, http.StatusNotImplemented, map[string]string{"error": unsupportedProfiles})
 			return
 		}
 		rows, err := reader.ListPipelineProfiles(r.Context(), "")
@@ -165,7 +165,7 @@ func CapacityProfilesHandler(reader ProfileReader) http.HandlerFunc {
 func CapacityExplainHandler(reader ProfileReader) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if reader == nil {
-			writeErr(w, http.StatusNotImplemented, errUnsupportedProfiles)
+			writeJSON(w, http.StatusNotImplemented, map[string]string{"error": unsupportedProfiles})
 			return
 		}
 		pipeline := r.URL.Query().Get("pipeline")
@@ -205,8 +205,7 @@ func CapacityExplainHandler(reader ProfileReader) http.HandlerFunc {
 	}
 }
 
-var errUnsupportedProfiles = errors.New(
-	"learned capacity profiles live in the local runs store; this dashboard is not reading one")
+const unsupportedProfiles = "learned capacity profiles live in the local runs store; this dashboard is not reading one"
 
 type profileGroup struct {
 	rollup store.PipelineProfile

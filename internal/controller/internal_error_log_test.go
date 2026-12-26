@@ -26,6 +26,18 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
+func TestFaultAfterTheStatusIsSentReachesTheLog(t *testing.T) {
+	h, logs := auditHarness(t, "/api/v1/runs/{run}/logs", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("=== build ===\n"))
+		apierrhttp.NoteResponseError(w, errors.New("log store unreachable"))
+	})
+	out := httptest.NewRecorder()
+	h.ServeHTTP(out, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/runs/run-1/logs", nil))
+	if out.Code != http.StatusOK || !strings.Contains(logs.String(), "log store unreachable") {
+		t.Fatalf("status %d logged %s, want the cause", out.Code, logs.String())
+	}
+}
+
 func TestRequestCancellationLogLevel(t *testing.T) {
 	for _, writer := range []string{"policy", "legacy"} {
 		for _, method := range []string{http.MethodGet, http.MethodPost} {

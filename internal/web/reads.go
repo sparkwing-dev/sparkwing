@@ -206,7 +206,6 @@ func writeRunReadErr(w http.ResponseWriter, r *http.Request, err error) {
 		apierrhttp.NoteResponseError(w, errors.Join(apierrhttp.ErrStoppedRetryable, err))
 		writeFailure(w, errRunReadStopped)
 	default:
-		apierrhttp.NoteResponseError(w, err)
 		writeErr(w, http.StatusInternalServerError, err)
 	}
 }
@@ -303,7 +302,8 @@ func serveLogs(b backend.Backend, w http.ResponseWriter, r *http.Request, runID,
 		fmt.Fprintf(w, "=== %s (%s) ===\n", n.NodeID, n.Outcome)
 		content, err := b.ReadNodeLog(r.Context(), runID, n.NodeID, backend.ReadOpts{})
 		if err != nil {
-			fmt.Fprintf(w, "(error: %v)\n", err)
+			apierrhttp.NoteResponseError(w, fmt.Errorf("read log of job %s: %w", n.NodeID, err))
+			fmt.Fprintln(w, "(error: this job's log could not be read)")
 			continue
 		}
 		if format == formatRaw {
@@ -812,5 +812,10 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 }
 
 func writeErr(w http.ResponseWriter, status int, err error) {
-	writeJSON(w, status, map[string]string{"error": err.Error()})
+	message := err.Error()
+	if status >= http.StatusInternalServerError {
+		apierrhttp.NoteResponseError(w, err)
+		message = "internal server error"
+	}
+	writeJSON(w, status, map[string]string{"error": message})
 }

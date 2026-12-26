@@ -658,7 +658,7 @@ func withRequestLog(
 			if status == http.StatusNotFound && rec.route == otherLabel {
 				rec.path = sanitizedMissingPath(r.URL.EscapedPath(), masker.Mask)
 			}
-			if status >= http.StatusInternalServerError || status == statusClientClosedRequest {
+			if status >= http.StatusInternalServerError || status == statusClientClosedRequest || rw.partial {
 				cause := rw.cause
 				if cause == nil {
 					cause = errors.New(http.StatusText(status))
@@ -709,6 +709,7 @@ type statusRecorder struct {
 	authRefusal *apierr.Error
 	ctx         context.Context
 	committed   bool
+	partial     bool
 }
 
 func (r *statusRecorder) ResponseError(err error) {
@@ -719,6 +720,8 @@ func (r *statusRecorder) ResponseError(err error) {
 	}
 	if r.cause == nil {
 		r.cause = err
+		// safety: a fault after the status went out leaves a success status, so only this makes it reach the log.
+		r.partial = r.committed
 	}
 }
 
