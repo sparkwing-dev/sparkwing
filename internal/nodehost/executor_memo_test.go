@@ -177,6 +177,34 @@ func TestExecutorMemoSavesExplicitEmptyOutputAndRetention(t *testing.T) {
 	}
 }
 
+func TestExecutorMemoIsNotPublishedByARunThatLeftStepsUnexecuted(t *testing.T) {
+	partial := map[string]func(*runspec.Options){
+		"dry run":  func(o *runspec.Options) { o.DryRun.Value = true },
+		"start at": func(o *runspec.Options) { o.StartAt.Value = "test" },
+		"stop at":  func(o *runspec.Options) { o.StopAt.Value = "build" },
+	}
+	for name, set := range partial {
+		t.Run(name, func(t *testing.T) {
+			host, input, spec, _, _, backend := executorMemoFixture(t, nil)
+			set(&spec.Resolved.Settings.Options)
+			input.Accepted.Spec, _ = json.Marshal(spec)
+			hash, _ := runspec.CanonicalHash("key")
+			published := 0
+			backend.onPut = func(_ context.Context, request blob.PutRequest) (blob.Receipt, error) {
+				published++
+				return blob.Receipt{Identity: request.Identity, Digest: request.Digest}, nil
+			}
+			backend.onCommitRecord = func(_ context.Context, request blob.CommitRecordRequest) (blob.Record, error) {
+				published++
+				return blob.Record{Key: request.Key, Digest: request.Digest, Source: request.Source}, nil
+			}
+			if err := host.saveMemo(t.Context(), input, hash, runstate.NodeResult{Outcome: runstate.NodeSuccess}); err != nil || published != 0 {
+				t.Fatalf("published=%d error=%v", published, err)
+			}
+		})
+	}
+}
+
 func TestExecutorMemoVerifiesManifestAndEveryMember(t *testing.T) {
 	host, input, spec, job, session, backend := executorMemoFixture(t, []byte(`null`))
 	file := []byte("artifact")
