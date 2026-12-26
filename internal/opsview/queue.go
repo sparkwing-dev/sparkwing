@@ -338,7 +338,7 @@ func resourceAvailable(r wingwire.ResourceState) float64 {
 func resourceLegend(qs wingwire.QueueState) string {
 	for _, r := range qs.Resources {
 		if isHostResource(r.Key) {
-			return "Capacity, In use, and Available come from the budgeted ledger. Reserved and External describe the whole machine."
+			return "Capacity, In use, and Available come from the budgeted ledger. Reserved and External describe the whole machine. By default, external CPU counts against the reserve first."
 		}
 	}
 	return ""
@@ -368,7 +368,7 @@ func softCoreAllowanceNote(qs wingwire.QueueState, holders []wingwire.Holder) st
 		return ""
 	}
 	return fmt.Sprintf("soft-core allowance: in use %s is above capacity %s. A run priced from an estimate "+
-		"is admitted only while cores in use sit at or below capacity less reserved and external, "+
+		"is admitted only while cores in use are below capacity and at or below machine headroom, "+
 		"so at most one grant crosses the line; priced from estimates: %s",
 		fmtAmount(over.Key, over.Held), fmtAmount(over.Key, over.Capacity), strings.Join(estimated, ", "))
 }

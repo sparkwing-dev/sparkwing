@@ -52,7 +52,8 @@ export default function HostPressureChart({
           </div>
           <div className="text-[10px] text-[var(--muted)]">
             Held reservations and the admission ceiling come from the budgeted
-            ledger. Host reserve and external pressure describe the whole machine.
+            ledger. Host reserve and external pressure describe the whole machine. By default,
+            external CPU counts against the reserve first.
           </div>
         </div>
         <div className="flex flex-wrap gap-3 text-[10px] text-[var(--muted)]">

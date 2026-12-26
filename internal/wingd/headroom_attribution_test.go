@@ -70,8 +70,8 @@ func TestRefreshHeadroom_ChargesOnlyUnownedCPUAsExternal(t *testing.T) {
 		t.Errorf("external cores = %.2f, want 2.00: 8.5 busy less the 6.5 this daemon's holders ran, crediting only the runs that hold and not every tree the sampler reported",
 			cores.External)
 	}
-	if math.Abs(d.appliedCores-6) > coresEpsilon {
-		t.Errorf("grantable cores = %.2f, want 6.00: 10 total less the 2.0 reserve and 2.0 external", d.appliedCores)
+	if math.Abs(d.appliedCores-8) > coresEpsilon {
+		t.Errorf("grantable cores = %.2f, want 8.00: 10 total less the 2.0 reserve, which the 2.0 external runs in", d.appliedCores)
 	}
 }
 
