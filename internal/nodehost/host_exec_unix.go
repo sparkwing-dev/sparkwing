@@ -99,7 +99,7 @@ func (c *commandSession) failure() error {
 	return errors.Join(c.cleanupErr, c.captureErr)
 }
 
-// perf: one process table read finds live sessions, so thousands of commands cost a kill only where one remains.
+// perf: one shared inspection finds live sessions, so thousands of commands cost a kill only where one remains.
 // safety: a record whose kill fails stays in the ledger for the crash sweep.
 func cleanupCommandSessions(sessions []*commandSession) error {
 	if len(sessions) == 0 {

@@ -37,7 +37,6 @@ func nativeProcessTable(withSessions bool) ([]Info, bool) {
 		return nil, false
 	}
 	processes := make([]Info, 0, len(rows))
-	sessions := make(map[int]int)
 	for _, process := range rows {
 		pid := int(process.Proc.P_pid)
 		if pid <= 0 {
@@ -59,16 +58,9 @@ func nativeProcessTable(withSessions bool) ([]Info, bool) {
 					continue
 				}
 				info.Session, info.Exiting = 0, true
-			} else {
-				sessions[info.Group] = info.Session
 			}
 		}
 		processes = append(processes, info)
-	}
-	for i, process := range processes {
-		if process.Exiting {
-			processes[i].Session = sessions[process.Group]
-		}
 	}
 	return processes, true
 }

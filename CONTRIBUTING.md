@@ -661,21 +661,22 @@ Linux process inspection treats ENOENT and ESRCH as absent processes. Owners:
 
 macOS process inspection keeps a process whose exit has begun, because it still holds its files and
 locks. It also keeps one that ended after the kernel listing, because that process may have forked in
-between. `getsid` refuses to name its session, so a live member of its process group in the same
-listing names it. An exiting process in the session leader's own group belongs to that session, and
-a cleanup waits for it up to its own limit. When the session stays unknown, a cleanup waits at most
-100 ms and then logs a warning.
+between. `getsid` refuses to name its session, so its process group does: the session leader's group
+belongs to that session, and any other group belongs to the session of a live member in the same
+listing or an earlier listing of the same cleanup. A cleanup waits for such a process up to its own
+limit. When the session stays unknown, each check waits at most 100 ms and then logs a warning.
 The `ps` fallback cannot see exiting processes, so the listing goes through
 `unix.SysctlKinfoProcSlice`, which reads again when the process table grew.
-Owners: `internal/procgroup/process_darwin.go` and `settleExits` in
+Owners: `internal/procgroup/process_darwin.go` and `sessionCleanup` in
 `internal/procgroup/group.go`. Guards:
 `TestSessionWaitsForAProcessAlreadyExitingAtTheFirstListing`,
 `TestSessionStaysOccupiedWhenAMemberForksAndExitsDuringAListing`,
 `TestNativeSessionListingKeepsAProcessThatExitedAfterTheSnapshot`,
 `TestKillSessionWaitsLongestForAnExitInTheLeadersGroup`,
-`TestNativeSessionListingTakesAnExitingSessionFromALiveGroupMember`,
+`TestCleanupWaitsForAKilledDescendantInItsOwnGroupUntilItsExitFinishes`,
+`TestSessionListingTakesAnExitingSessionFromALiveGroupMember`,
 `TestCleanupWaitsForUnknownExitsWithinTheLimit`, `TestAStuckExitDoesNotHideALiveSession`,
-`TestUnknownExitWarningNamesEachProcessAndItsGroup` and `TestEmptyKernelListingFallsBack`.
+`TestUnknownExitWarningNamesTheSessionsAndEachProcess` and `TestEmptyKernelListingFallsBack`.
 
 Runner claim dispatch rechecks cancellation after version policy validation.
 Owner: `internal/runners/loop.go`; guard:

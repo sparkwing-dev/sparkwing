@@ -3,6 +3,7 @@
 package procgroup
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -191,7 +192,7 @@ func TestSessionStaysOccupiedWhenAMemberForksAndExitsDuringAListing(t *testing.T
 				_, err = fmt.Fscan(output, &forked, &gone)
 				return snapshot, err
 			}
-			empty, err := descendantsEmpty(session.ID(), true, true)
+			empty, err := descendantsEmpty(&sessionCleanup{ids: []int{session.ID()}}, session.ID(), true, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -205,7 +206,7 @@ func TestSessionStaysOccupiedWhenAMemberForksAndExitsDuringAListing(t *testing.T
 	}
 }
 
-func startExitingDescendant(t *testing.T, script string, released func() bool) (*Group, unix.KinfoProc) {
+func startDescendant(t *testing.T, script string) (*Group, io.Reader, unix.KinfoProc) {
 	t.Helper()
 	leader := exec.CommandContext(t.Context(), "/bin/sh", "-c", script)
 	input, err := leader.StdinPipe()
@@ -232,7 +233,13 @@ func startExitingDescendant(t *testing.T, script string, released func() bool) (
 	if err != nil || len(running) != 1 {
 		t.Fatalf("running descendant = %+v, %v", running, err)
 	}
-	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+	return session, output, running[0]
+}
+
+func startExitingDescendant(t *testing.T, script string, released func() bool) (*Group, unix.KinfoProc) {
+	t.Helper()
+	session, output, descendant := startDescendant(t, script)
+	if err := syscall.Kill(int(descendant.Proc.P_pid), syscall.SIGKILL); err != nil {
 		t.Fatal(err)
 	}
 	// safety: only the descendant holds this pipe, so its end means the exit has begun.
@@ -249,9 +256,9 @@ func startExitingDescendant(t *testing.T, script string, released func() bool) (
 		if err != nil || released() {
 			return listing, err
 		}
-		return append(listing, running...), nil
+		return append(listing, descendant), nil
 	}
-	return session, running[0]
+	return session, descendant
 }
 
 func TestSessionWaitsForAProcessAlreadyExitingAtTheFirstListing(t *testing.T) {
@@ -264,19 +271,18 @@ func TestSessionWaitsForAProcessAlreadyExitingAtTheFirstListing(t *testing.T) {
 		{"in its own group", "set -m; sleep 60 & echo $!", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			const releasedAt = 3
-			reads := 0
-			session, descendant := startExitingDescendant(t, tc.script, func() bool {
-				reads++
-				return reads >= releasedAt
-			})
+			const exitTime = unknownExitLimit / 2
+			var released atomic.Bool
+			session, descendant := startExitingDescendant(t, tc.script, released.Load)
 			if own := int(descendant.Eproc.Pgid) != session.ID(); own != tc.ownGroup {
 				t.Fatalf("descendant in its own group = %t, want %t", own, tc.ownGroup)
 			}
 			synctest.Test(t, func(t *testing.T) {
-				if err := session.waitDescendantsEmpty(t.Context()); err != nil || reads != releasedAt {
-					t.Fatalf("wait ended with %v after %d listings, want success at listing %d, when the exit has finished",
-						err, reads, releasedAt)
+				defer time.AfterFunc(exitTime, func() { released.Store(true) }).Stop()
+				start := time.Now()
+				err := session.waitDescendantsEmpty(t.Context(), &sessionCleanup{ids: []int{session.ID()}})
+				if took := time.Since(start); err != nil || took < exitTime {
+					t.Fatalf("wait ended with %v after %s, want success once the exit finished at %s", err, took, exitTime)
 				}
 			})
 		})
@@ -326,14 +332,85 @@ func TestKillSessionWaitsLongestForAnExitInTheLeadersGroup(t *testing.T) {
 	}
 }
 
-func TestNativeSessionListingTakesAnExitingSessionFromALiveGroupMember(t *testing.T) {
+func TestSessionListingTakesAnExitingSessionFromALiveGroupMember(t *testing.T) {
 	session, descendant := startExitingDescendant(t, "sleep 60 & echo $!; exec >&-; read hold", func() bool { return false })
-	processes, ok := nativeProcessTable(true)
-	if !ok {
-		t.Fatal("kernel snapshot did not decode")
+	processes, err := ListSessions()
+	if err != nil {
+		t.Fatal(err)
 	}
 	i := slices.IndexFunc(processes, func(process Info) bool { return process.PID == int(descendant.Proc.P_pid) })
 	if i == -1 || !processes[i].Exiting || processes[i].Session != session.ID() {
 		t.Fatalf("exiting descendant at %d of %d, want it listed in session %d", i, len(processes), session.ID())
+	}
+}
+
+func TestCleanupWaitsForAKilledDescendantInItsOwnGroupUntilItsExitFinishes(t *testing.T) {
+	const exitTime = 600 * time.Millisecond
+	const grace = 5 * time.Second
+	exited := func(session *Group) SessionIdentity {
+		<-session.LeaderExited()
+		return SessionIdentity{LeaderPID: session.ID(), SessionID: session.ID(), BirthToken: "exited"}
+	}
+	for _, tc := range []struct {
+		name, script string
+		leaderStays  bool
+		cleanup      func(context.Context, *Group) error
+	}{
+		{"KillSession", "set -m; sleep 60 & echo $!", false, func(_ context.Context, session *Group) error {
+			return KillSession(exited(session))
+		}},
+		{"TerminateSession", "set -m; sleep 60 & echo $!", false, func(_ context.Context, session *Group) error {
+			return TerminateSession(exited(session))
+		}},
+		{"Finish", "set -m; sleep 60 & echo $!", false, func(ctx context.Context, session *Group) error {
+			return session.Finish(ctx, grace)
+		}},
+		{"Terminate", "set -m; sleep 60 & echo $!; read hold", true, func(ctx context.Context, session *Group) error {
+			if err := session.Terminate(ctx, grace); errors.Is(err, ErrCleanup) {
+				return err
+			}
+			return nil
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session, output, descendant := startDescendant(t, tc.script)
+			if int(descendant.Eproc.Pgid) == session.ID() {
+				t.Fatal("descendant shares the session leader's group, want its own")
+			}
+			released := make(chan struct{})
+			original := darwinProcessListing
+			t.Cleanup(func() { darwinProcessListing = original })
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				defer time.AfterFunc(exitTime, func() { close(released) }).Stop()
+				darwinProcessListing = func() ([]unix.KinfoProc, error) {
+					listing, err := darwinSessionProcess("kern.proc.pid", session.ID())
+					if err != nil {
+						return nil, err
+					}
+					// safety: a leader that stays ends at the cleanup's signal, and the fake clock moves only
+					// once the cleanup waits after it. Only the descendant still holds the pipe by then, so
+					// the pipe's end means its exit has begun.
+					if tc.leaderStays && session.leaderHasExited() || time.Since(start) > 0 {
+						if _, err := io.Copy(io.Discard, output); err != nil {
+							return nil, err
+						}
+					}
+					select {
+					case <-released:
+						return listing, nil
+					default:
+						return append(listing, descendant), nil
+					}
+				}
+				err := tc.cleanup(t.Context(), session)
+				if took := time.Since(start); took < exitTime || took >= grace {
+					t.Errorf("cleanup ended after %s, want it to end once the exit finished at %s", took, exitTime)
+				}
+				if err != nil {
+					t.Errorf("cleanup = %v, want success", err)
+				}
+			})
+		})
 	}
 }

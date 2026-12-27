@@ -136,9 +136,11 @@ func signalKill(leader int, exited, session bool) error {
 	return sendSignal(leader, exited, syscall.SIGKILL)
 }
 
-func descendantsEmpty(leader int, exited, session bool) (bool, error) {
+func descendantsEmpty(cleanup *sessionCleanup, leader int, exited, session bool) (bool, error) {
 	if session {
-		return sessionDescendantsEmpty(leader)
+		return cleanup.settleExits(func(processes []Info) (bool, error) {
+			return descendantsEmptyInTable(processes, leader, true), nil
+		})
 	}
 	if err := validateAnchor(leader, exited); err != nil {
 		return false, err
@@ -209,12 +211,6 @@ func liveSessionGroups(processes []Info, leader int) map[int]struct{} {
 		}
 	}
 	return groups
-}
-
-func sessionDescendantsEmpty(leader int) (bool, error) {
-	return settleExits([]int{leader}, func(processes []Info) (bool, error) {
-		return descendantsEmptyInTable(processes, leader, true), nil
-	})
 }
 
 func descendantsEmptyInTable(processes []Info, leader int, session bool) bool {
