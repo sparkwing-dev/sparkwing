@@ -39,10 +39,7 @@ func (f *fakeUpgradeResolver) Upgrade(_ context.Context, request engine.UpgradeR
 
 func upgradeFixture(t *testing.T, sdk engineid.SDKKind) string {
 	t.Helper()
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := t.TempDir()
 	dir := filepath.Join(root, ".sparkwing")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)

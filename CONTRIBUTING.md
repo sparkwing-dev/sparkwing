@@ -702,6 +702,13 @@ scrubbing when the behavior under test needs one.
 and `TestCommandsLeaveAnAmbientRepositoryUntouched` proves native and shell
 fixtures leave an ambient repository's config and index untouched.
 
+The sandbox also resolves the symlinks in `TMPDIR`, except on Windows, so
+`t.TempDir` returns the path the OS reports and a fixture needs no
+`filepath.EvalSymlinks` of its own. Cover product behavior on a symlinked path
+with a link the test creates. Guard: `TestFreshSuiteResolvesASymlinkedTempDir`.
+With `GOWORK=off`, root-module tests take the sandbox from the SDK version
+`go.mod` requires.
+
 A focused test session exports its environment once and runs every command with
 `-C` against the worktree:
 

@@ -143,10 +143,7 @@ func checkPublication(t *testing.T, payload []byte, test publicationCase) {
 	if test.versions == "" {
 		test.versions = `[]`
 	}
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := t.TempDir()
 	file := filepath.Join(dir, "typescript-dist", "sdk.tgz")
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		t.Fatal(err)

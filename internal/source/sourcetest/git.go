@@ -96,10 +96,7 @@ func Git(t *testing.T, dir string, args ...string) string {
 // Repository creates a committed pipeline checkout and returns its exact commit.
 func Repository(t *testing.T) (string, string) {
 	t.Helper()
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := t.TempDir()
 	Git(t, dir, "init", "--initial-branch=trunk")
 	Git(t, dir, "config", "user.email", "source@example.test")
 	Git(t, dir, "config", "user.name", "Source Test")

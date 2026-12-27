@@ -322,11 +322,7 @@ func TestHostExecMatchesSDKExecution(t *testing.T) {
 func checkHostExecScenarios(t *testing.T, lang, mode string) {
 	{
 		{
-			// safety: pwd prints the resolved path, and the macOS temp directory is behind a symlink.
-			dir, err := filepath.EvalSymlinks(t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
+			dir := t.TempDir()
 			if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
 				t.Fatal(err)
 			}

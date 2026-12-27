@@ -28,10 +28,7 @@ const receiptLockfile = `{"lockfileVersion":3,"packages":{"":{"dependencies":{"@
 
 func newReceiptFixture(t *testing.T) *receiptFixture {
 	t.Helper()
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := t.TempDir()
 	f := &receiptFixture{t: t, root: root, dir: filepath.Join(root, "repo", "pipeline"), bin: filepath.Join(root, "bin"), npmPackage: filepath.Join(root, "npm"), log: filepath.Join(root, "npm.log")}
 	for _, path := range []string{f.dir, f.bin, filepath.Join(f.npmPackage, "bin"), filepath.Join(root, "home")} {
 		if err := os.MkdirAll(path, 0o700); err != nil {

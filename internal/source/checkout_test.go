@@ -79,10 +79,7 @@ func TestPrepareCheckoutUnresolvedDefaultStaysAbsent(t *testing.T) {
 }
 
 func TestPrepareCheckoutLocalBeforeFirstCommit(t *testing.T) {
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := t.TempDir()
 	sourcetest.Git(t, dir, "init", "--quiet")
 	if err := os.Mkdir(filepath.Join(dir, ".sparkwing"), 0o700); err != nil {
 		t.Fatal(err)

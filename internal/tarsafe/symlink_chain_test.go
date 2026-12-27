@@ -44,10 +44,7 @@ func TestExtractedSymlinksStayInsideTheRootProperty(t *testing.T) {
 	names := []string{"a", "b", "c", "a/x", "b/y"}
 	parts := []string{".", "..", "a", "b", "c", "x", "y", "outside-secret"}
 	for iter := range 3000 {
-		parent, err := filepath.EvalSymlinks(t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
+		parent := t.TempDir()
 		if err := os.WriteFile(filepath.Join(parent, "outside-secret"), []byte("s"), 0o600); err != nil {
 			t.Fatal(err)
 		}

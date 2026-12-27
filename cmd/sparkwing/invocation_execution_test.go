@@ -48,10 +48,7 @@ func TestDiscoveryExecutionUsesPublicInvocation(t *testing.T) {
 }
 
 func TestRepositoryCommandsUseCheckoutAndJSON(t *testing.T) {
-	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	home := t.TempDir()
 	t.Setenv("SPARKWING_HOME", home)
 	t.Setenv("SPARKWING_CONFIG", filepath.Join(home, "config.yaml"))
 	checkout := filepath.Join(home, "repository")

@@ -44,8 +44,9 @@ func markHost() bool {
 }
 
 // enterSandbox points HOME, SPARKWING_HOME and XDG_CONFIG_HOME into a fresh
-// directory, laid out the way a real home is, and returns its root. A helper
-// the suite re-execs inherits the parent's sandbox and must not replace it.
+// directory, laid out the way a real home is, and returns its root. Outside
+// Windows it also resolves the symlinks in TMPDIR. A helper the suite re-execs
+// inherits the parent's sandbox and must not replace it.
 func enterSandbox() string {
 	if reExec {
 		return ""
@@ -70,10 +71,22 @@ func enterSandbox() string {
 		tools["PATH"] = path
 	}
 	delete(goEnv, "GOROOT")
+	temp := os.TempDir()
+	if runtime.GOOS != "windows" {
+		// safety: the product and the OS report resolved paths, and the macOS
+		// temp directory is behind the /var symlink, so a test comparing either
+		// with an unresolved t.TempDir fails.
+		resolved, err := filepath.EvalSymlinks(temp)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "testleak: cannot resolve the temp directory: %v; point TMPDIR at an existing directory\n", err)
+			os.Exit(2) //nolint:forbidigo // every t.TempDir call would fail against the same directory.
+		}
+		temp = resolved
+	}
 	// safety: named rather than created, because a helper started with a
 	// replaced environment cannot tell it is one and never removes what it
 	// made; the code under test creates the directories it writes.
-	root := filepath.Join(os.TempDir(), fmt.Sprintf("sparkwing-test-%d-%x", os.Getpid(), rand.Uint64()))
+	root := filepath.Join(temp, fmt.Sprintf("sparkwing-test-%d-%x", os.Getpid(), rand.Uint64()))
 	home := filepath.Join(root, "home")
 	env := map[string]string{
 		"HOME":            home,
@@ -84,6 +97,8 @@ func enterSandbox() string {
 	}
 	if runtime.GOOS == "windows" {
 		env["USERPROFILE"] = home
+	} else {
+		env["TMPDIR"] = temp
 	}
 	for k, v := range goEnv {
 		if v != "" {
