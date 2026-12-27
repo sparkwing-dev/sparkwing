@@ -483,8 +483,6 @@ func TestManagedControllerDefinitionKeepsPathsWithoutInlineSecrets(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// safety: on macOS the host names the account's home, where an installed definition would outlive the test.
-	host.Home = user
 	for _, goos := range []string{"linux", "darwin"} {
 		t.Run(goos, func(t *testing.T) {
 			host.GOOS = goos
@@ -505,7 +503,7 @@ func TestManagedControllerDefinitionKeepsPathsWithoutInlineSecrets(t *testing.T)
 			if err != nil || len(units) != 1 {
 				t.Fatalf("units: %v, %v", units, err)
 			}
-			if !strings.HasPrefix(units[0].Name, user) {
+			if !strings.HasPrefix(units[0].Name, user+string(filepath.Separator)) {
 				t.Fatalf("service definition written to %s, outside the test home %s", units[0].Name, user)
 			}
 			body, err := os.ReadFile(units[0].Name)

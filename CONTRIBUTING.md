@@ -726,6 +726,11 @@ go -C $W run ./internal/commentcheck -base origin/main .
 - Isolated HOME: tests call `testhome.Set` (`sparkwing/testsupport/testhome`).
   Run any `sparkwing` binary with a private `HOME` and `SPARKWING_HOME`, never
   the real ones.
+- launchd agents: macOS reads login agents from the account's home whatever
+  `HOME` says. `cmd/sparkwing/local_services.go` looks that home up through
+  `serviceAccountHome`, which `runCLITestMain` points at the private `HOME`, so
+  no test installs into the developer's `~/Library/LaunchAgents`. Guard:
+  `TestServiceHostStaysInsideThePrivateTestHome`.
 - `.golangci.yml` owns the depguard dependency rules, checked with the other
   linters against changes since `origin/main`.
 - Comment-tag gate: `internal/commentcheck` allows GoDoc on exported API and
