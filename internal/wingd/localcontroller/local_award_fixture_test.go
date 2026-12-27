@@ -38,6 +38,7 @@ import (
 // host store and native services), so cancellation tests exercise real authorization rather than stubs.
 type localAward struct {
 	binding    Binding
+	controller *localController
 	admitted   store.AdmissionResult
 	private    *client.LocalHostClient
 	state      *nodehost.RemoteHostStore
@@ -64,7 +65,18 @@ func (a *localAward) expireClaim(ctx context.Context, t *testing.T, node string)
 
 func newLocalAward(t *testing.T, plan nodewire.PlanDoc, admission nodehost.Admitter, wrap ...func(http.Handler) http.Handler) *localAward {
 	t.Helper()
-	a := openLocalAward(t, plan, wrap...)
+	return newLocalAwardClaimedBy(t, plan, admission, peerRootClaimant, wrap...)
+}
+
+type localClaimant func(*testing.T, Binding, capability.Principal) string
+
+func peerRootClaimant(_ *testing.T, _ Binding, root capability.Principal) string {
+	return root.Capability.Prefix
+}
+
+func newLocalAwardClaimedBy(t *testing.T, plan nodewire.PlanDoc, admission nodehost.Admitter, claimant localClaimant, wrap ...func(http.Handler) http.Handler) *localAward {
+	t.Helper()
+	a := openLocalAwardClaimedBy(t, plan, claimant, wrap...)
 	b := a.binding
 	var err error
 	a.services, err = nodehost.NewNativeServices(t.Context(), nodehost.WithClient(nodehost.NativeConfig{Home: b.Home, Admission: nodehost.ComposeStartGate(a.state, &nodehost.LocalAdmission{Daemon: admission}, true), Local: func(runstate.NodeRow) bool { return true }, Store: a.state, Parent: a.private, Bindings: a.private, Principal: a.principal, Refresh: a.private.Principal, Renew: b.Store.AsOperator().RenewUnit, Source: source.Options{Engines: pipelineEngine{a.selected}, Base: procenv.Base{Local: true}}}, a.private))
@@ -81,6 +93,11 @@ func newLocalAward(t *testing.T, plan nodewire.PlanDoc, admission nodehost.Admit
 
 // safety: this stops short of the native services, whose process listener keeps a fake clock from advancing.
 func openLocalAward(t *testing.T, plan nodewire.PlanDoc, wrap ...func(http.Handler) http.Handler) *localAward {
+	t.Helper()
+	return openLocalAwardClaimedBy(t, plan, peerRootClaimant, wrap...)
+}
+
+func openLocalAwardClaimedBy(t *testing.T, plan nodewire.PlanDoc, claimedBy localClaimant, wrap ...func(http.Handler) http.Handler) *localAward {
 	t.Helper()
 	ctx := t.Context()
 	t.Setenv("SPARKWING_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
@@ -119,6 +136,7 @@ func openLocalAward(t *testing.T, plan nodewire.PlanDoc, wrap ...func(http.Handl
 	}
 	a.db = db
 	b := a.binding
+	a.controller = c
 	peer, err := b.Store.AsOperator().ReadAuthentication(ctx, capability.CredentialLookup{Class: capability.CredentialPeer, Peer: capability.Subject{Kind: capability.SubjectLocal, ID: claimant.subject}}, capability.RequestEvidence{})
 	if err != nil {
 		t.Fatal(err)
@@ -137,7 +155,7 @@ func openLocalAward(t *testing.T, plan nodewire.PlanDoc, wrap ...func(http.Handl
 		t.Fatal(err)
 	}
 	root := peer.Authorities[0].Principal
-	award, err := b.Store.AsOperator().ClaimUnit(ctx, store.UnitDemand{CapabilityPrefix: root.Capability.Prefix, Target: &store.UnitRef{Kind: capability.UnitTrigger, RunID: runspec.RunID(a.admitted.RunID)}})
+	award, err := b.Store.AsOperator().ClaimUnit(ctx, store.UnitDemand{CapabilityPrefix: claimedBy(t, b, root), Target: &store.UnitRef{Kind: capability.UnitTrigger, RunID: runspec.RunID(a.admitted.RunID)}})
 	if err != nil {
 		t.Fatal(err)
 	}
