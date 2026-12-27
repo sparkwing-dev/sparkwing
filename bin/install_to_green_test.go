@@ -14,6 +14,7 @@ import (
 	"golang.org/x/mod/modfile"
 
 	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/testsupport/gitcontrol"
 
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
@@ -110,7 +111,7 @@ func installerNativePath(t *testing.T, path string) string {
 	}
 	converter, err := exec.LookPath("cygpath")
 	if err != nil {
-		t.Skipf("Windows installer fixture requires cygpath: %v", err)
+		testenv.Unavailable(t, "Windows installer fixture requires cygpath:", err)
 	}
 	out, err := exec.Command(converter, "-w", "--", path).Output()
 	if err != nil {
@@ -132,7 +133,7 @@ func runInstallToGreen(t *testing.T, options installToGreenOptions) installToGre
 	t.Helper()
 	for _, tool := range []string{"openssl", "curl", "git", "go"} {
 		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("%s is not on PATH, so the harness cannot run: %v", tool, err)
+			testenv.Unavailable(t, tool, "is not on PATH, so the harness cannot run:", err)
 		}
 	}
 	root := installToGreenRoot(t)
@@ -360,7 +361,7 @@ func TestInstallToGreenLeavesTheCallersGitBindingAlone(t *testing.T) {
 		t.Skip("slow: 0.3s of real work; the fast class runs under -short")
 	}
 	if _, err := exec.LookPath("git"); err != nil {
-		t.Skipf("git is not on PATH: %v", err)
+		testenv.Unavailable(t, "git is not on PATH:", err)
 	}
 	operatorRepo := operatorRepository(t)
 	commitsBefore := gitCommitCount(t, operatorRepo)
@@ -698,7 +699,7 @@ func TestInstallToGreenTidiesSoACandidateDependencyResolves(t *testing.T) {
 	}
 	goBinary, err := exec.LookPath("go")
 	if err != nil {
-		t.Skipf("go is not on PATH: %v", err)
+		testenv.Unavailable(t, "go is not on PATH:", err)
 	}
 	root := installToGreenRoot(t)
 	rootMod, err := os.ReadFile(filepath.Join(root, "go.mod"))

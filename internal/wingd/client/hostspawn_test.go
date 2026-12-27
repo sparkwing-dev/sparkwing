@@ -20,6 +20,7 @@ import (
 	"golang.org/x/mod/semver"
 
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
@@ -216,7 +217,7 @@ func TestMinHostingRelease_TakesTheHigherOfBothBars(t *testing.T) {
 
 func TestFirstHostingRelease_NamesAHostingCapableRelease(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not available; the release pipeline carries the same check")
+		testenv.Unavailable(t, "git not available; the release pipeline carries the same check")
 	}
 	root := repoRootForTest(t)
 	cmd := testgit.Command("git", "tag", "--list", firstHostingRelease)

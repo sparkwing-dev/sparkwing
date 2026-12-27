@@ -1,19 +1,22 @@
 package cronspec_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
 	// safety: the DST rules this suite pins are the reason it exists, so it must
 	// not skip itself on a host with no zone database.
 	_ "time/tzdata"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func loadZone(t *testing.T, name string) *time.Location {
 	t.Helper()
 	loc, err := time.LoadLocation(name)
 	if err != nil {
-		t.Skipf("zone database unavailable: %v", err)
+		testenv.Unavailable(t, fmt.Sprintf("zone database unavailable: %v", err))
 	}
 	return loc
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 const (
@@ -84,7 +85,7 @@ func PostgresURL(t testing.TB) string {
 		if suiteRunsOnPostgres() {
 			t.Fatalf("%s=postgres requires %s to name a reachable Postgres", dialectEnv, URLEnv)
 		}
-		t.Skipf("%s not set; skipping Postgres test", URLEnv)
+		testenv.NoPostgres(t, URLEnv+" not set; skipping Postgres test")
 	}
 	return dsn
 }

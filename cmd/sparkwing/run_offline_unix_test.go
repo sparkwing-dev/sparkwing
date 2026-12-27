@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/testsupport/gitcontrol"
 
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
@@ -51,14 +52,8 @@ func TestRun_PinnedPipelineRunsWithTheNetworkDenied(t *testing.T) {
 	if testing.Short() {
 		t.Skip("the offline guarantee downloads modules and compiles a pipeline binary; run without -short")
 	}
-	goBin, err := exec.LookPath("go")
-	if err != nil {
-		t.Skip("go toolchain not on PATH")
-	}
-	gitBin, err := exec.LookPath("git")
-	if err != nil {
-		t.Skip("git not on PATH")
-	}
+	goBin := testenv.Tool(t, "go")
+	gitBin := testenv.Tool(t, "git")
 	cli := buildSubmitCLI(t)
 
 	fixtureHome := t.TempDir()

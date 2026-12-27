@@ -5,13 +5,12 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestGitleaksGitHubInstallationTokens(t *testing.T) {
-	binary, err := exec.LookPath("gitleaks")
-	if err != nil {
-		t.Skip("gitleaks is not installed")
-	}
+	binary := testenv.Tool(t, "gitleaks")
 	for _, size := range []int{40, 520, 4096} {
 		token := "ghs_" + strings.Repeat("aB1_-.", (size-4)/6) + strings.Repeat("z", (size-4)%6)
 		if size == 40 {

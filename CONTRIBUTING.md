@@ -21,6 +21,12 @@ SDKs declare and relay only. Policy and security behavior live in the host behin
 | --- | --- | --- |
 | Intake classifies supplied secret arguments, preserves optional omission and validates required inputs against configured and supplied arguments before submission. Defaults are classified when resolved. Invalid intake classifications receive HTTP 400 | `cmd/sparkwing/run_prepare.go`, `trigger_prepare.go`; `internal/runspec/seal.go` | `TestOptionalSecretIntake`, `TestMissingRequiredSecretPreparation`, `TestPrepareTriggerRequestBindsAliasArgumentsAndIntake`, `TestRequiredSecretFromConfiguredArguments` |
 
+### Tests that lack a tool or service
+
+| Rule | Owner | Guard test |
+| --- | --- | --- |
+| `testenv` skips a test for a missing tool, service or Postgres URL, and fails it instead under `SPARKWING_REQUIRE_TOOLS`, or under `SPARKWING_REQUIRE_PG` for Postgres. The Postgres job and the canonical pre-release step set the tools switch | `pkg/testsupport/testenv/testenv.go`: `Tool`, `Unavailable`, `NoPostgres` | `pkg/testsupport/testenv/testenv_test.go`: `TestMissingRequirements`; `.sparkwing/jobs/hosted_ci_test.go`: `TestHostedCIProvesThePostgresSuitesRanAgainstARealDatabase`, `TestCanonicalStepsWithEveryToolRefuseMissingToolSkips` |
+
 ### Branch run limits
 
 | Rule | Owner | Guard test |
@@ -723,6 +729,8 @@ go -C $W run ./internal/commentcheck -base origin/main .
   raw `New`/`NewPostgres` targets still get empty schemas. Fixture packages use
   `storetest.Main` for template teardown and leak checks. Without the first
   variable the suite runs on SQLite.
+- Missing tools: a skipped test still reports a pass; set
+  `SPARKWING_REQUIRE_TOOLS=1` to fail the tests that skip through `testenv`.
 - Isolated HOME: tests call `testhome.Set` (`sparkwing/testsupport/testhome`).
   Run any `sparkwing` binary with a private `HOME` and `SPARKWING_HOME`, never
   the real ones.
