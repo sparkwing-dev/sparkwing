@@ -224,7 +224,11 @@ func TestClaimedNodeHostAcquiresSourceAndJoinsNativeSDK(t *testing.T) {
 
 func hostSourceCheckout(t *testing.T) (string, string) {
 	t.Helper()
-	root := t.TempDir()
+	// safety: source preparation resolves symlinks, and the macOS temp directory is behind one.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, args := range [][]string{
 		{"init", "--quiet"},
 		{"-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--quiet", "--allow-empty", "-m", "source"},
