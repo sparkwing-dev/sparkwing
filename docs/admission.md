@@ -155,7 +155,10 @@ ID, it counts successful attempts and admitted attempts that ended because
 and have a positive duration. Memo hits and other kinds of skips are excluded.
 
 Duration runs from the recorded attempt start to exit and includes in-attempt
-setup. Within this window, the p99 is the longest qualifying attempt rounded up
+setup. An attempt that checked its memo early and then waited for the machine
+starts at its grant, so the wait does not count unless the local controller
+[lost the grant record](local-execution.md).
+Within this window, the p99 is the longest qualifying attempt rounded up
 to a whole millisecond. A long qualifying attempt can keep the job in the normal
 queue until it ages out. Missing history or an unavailable lookup also leaves
 the job in the normal queue.

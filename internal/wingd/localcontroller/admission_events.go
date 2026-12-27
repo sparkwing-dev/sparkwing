@@ -6,14 +6,17 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
-// RecordAdmissionEvent projects this controller's machine decisions into its run stream.
-func (c *localController) RecordAdmissionEvent(ctx context.Context, holder, kind string, data map[string]any) error {
+// RecordAdmissionEvent projects this controller's machine decisions into its run stream and starts a job's attempt
+// no earlier than its grant.
+func (c *localController) RecordAdmissionEvent(ctx context.Context, holder, kind string, at time.Time, data map[string]any) error {
 	ref := wingwire.HolderRef(holder)
 	run := ref.RunID()
 	if run.Remote() {
@@ -50,9 +53,17 @@ func (c *localController) RecordAdmissionEvent(ctx context.Context, holder, kind
 	if err != nil {
 		return err
 	}
+	// safety: a run past its event limits refuses the event, so the attempt start commits before it.
+	var startErr error
+	if event == runstate.EventAdmissionGranted {
+		startErr = c.tenant.StartAttemptAtGrant(ctx, runspec.NodeRef{RunID: runspec.RunID(run), NodeID: runspec.NodeID(node)}, at)
+		if errors.Is(startErr, store.ErrNotFound) {
+			return nil
+		}
+	}
 	err = c.tenant.AppendEvent(ctx, string(run), string(node), event, raw)
 	if errors.Is(err, store.ErrNotFound) {
-		return nil
+		err = nil
 	}
-	return err
+	return errors.Join(startErr, err)
 }
