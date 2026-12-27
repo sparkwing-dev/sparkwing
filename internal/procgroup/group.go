@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os/exec"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -32,6 +33,11 @@ const guardedSessionPollInterval = 10 * time.Millisecond
 
 const guardedSessionMaxPollInterval = 100 * time.Millisecond
 
+// safety: an exit holds its locks almost to its end and slows with resident memory: 0.2 ms near zero, at most 7 ms
+// at 256 MB, 31 ms at 1 GB and 80 ms at 3 GB, so about 4 to 6 GB reaches this limit. A stranger stuck in its exit
+// must not hold a cleanup it does not belong to for longer.
+const unknownExitLimit = 100 * time.Millisecond
+
 const descendantMaxPollInterval = time.Second
 
 const descendantEscalationInterval = 200 * time.Millisecond
@@ -43,6 +49,10 @@ type Info struct {
 	State   string
 
 	Birth string
+
+	// Exiting marks a process that accepts no more signals but still holds files and locks.
+	// Its Session is zero when no live member of its group tells which session it is in.
+	Exiting bool
 }
 
 // Terminated reports whether the kernel has finished executing the process.
@@ -192,11 +202,77 @@ func inspectSession(identity SessionIdentity) (bool, error) {
 	if err := validateSessionIdentity(identity); err != nil {
 		return false, err
 	}
-	processes, err := sessionProcessTable(true)
-	if err != nil {
-		return false, err
+	return settleExits([]int{identity.SessionID}, func(processes []Info) (bool, error) {
+		return inspectSessionTable(processes, identity)
+	})
+}
+
+// LiveSessions reports which sessions hold a process that is live or still exiting. An exiting
+// process is recognized in the leader's own group of each session in ids. In any other group its
+// session can be unknown, and LiveSessions waits up to unknownExitLimit for it to finish.
+func LiveSessions(ids []int) (map[int]bool, error) {
+	live := map[int]bool{}
+	_, err := settleExits(ids, func(processes []Info) (bool, error) {
+		for _, process := range processes {
+			if process.Session != 0 && !process.Terminated() {
+				live[process.Session] = true
+			}
+		}
+		return true, nil
+	})
+	return live, err
+}
+
+var unknownExitLog = func(exiting []Info) {
+	processes := make([]string, len(exiting))
+	for i, process := range exiting {
+		processes[i] = fmt.Sprintf("pid %d group %d", process.PID, process.Group)
 	}
-	return inspectSessionTable(processes, identity)
+	slog.Warn("cleanup stopped waiting for exiting processes of unknown session; they may still hold files or locks",
+		"processes", processes, "waited", unknownExitLimit.String())
+}
+
+// safety: an exiting process of unknown session may still hold this session's files, so
+// empty is believed once those in the first listing are gone. One that appears later
+// belongs to a stranger, because a session with no live member starts no process.
+func settleExits(ids []int, inspect func([]Info) (bool, error)) (bool, error) {
+	deadline := time.Now().Add(unknownExitLimit)
+	var exiting []Info
+	for first := true; ; first = false {
+		processes, err := sessionProcessTable(true)
+		if err != nil {
+			return false, err
+		}
+		for i, process := range processes {
+			// safety: a session leader's PID also numbers its own group, so it names the session
+			// even when every member is exiting, as they are just after a kill.
+			if process.Exiting && process.Session == 0 && slices.Contains(ids, process.Group) {
+				processes[i].Session = process.Group
+			}
+		}
+		if empty, err := inspect(processes); err != nil || !empty {
+			return false, err
+		}
+		unknown := slices.DeleteFunc(processes, func(process Info) bool {
+			return !process.Exiting || process.Session != 0
+		})
+		if !first {
+			unknown = slices.DeleteFunc(unknown, func(process Info) bool {
+				return !slices.ContainsFunc(exiting, func(seen Info) bool {
+					return seen.PID == process.PID && seen.Birth == process.Birth
+				})
+			})
+		}
+		exiting = unknown
+		if len(exiting) == 0 {
+			return true, nil
+		}
+		if !time.Now().Before(deadline) {
+			unknownExitLog(exiting)
+			return true, nil
+		}
+		time.Sleep(guardedSessionPollInterval)
+	}
 }
 
 func validateSessionIdentity(identity SessionIdentity) error {

@@ -106,18 +106,16 @@ func cleanupCommandSessions(sessions []*commandSession) error {
 		return nil
 	}
 	var errs []error
+	var ids []int
 	for _, session := range sessions {
 		errs = append(errs, session.failure())
+		if session.captured {
+			ids = append(ids, session.identity.SessionID)
+		}
 	}
-	processes, err := procgroup.ListSessions()
+	live, err := procgroup.LiveSessions(ids)
 	if err != nil {
 		return errors.Join(append(errs, err)...)
-	}
-	live := map[int]bool{}
-	for _, process := range processes {
-		if !process.Terminated() {
-			live[process.Session] = true
-		}
 	}
 	for _, c := range sessions {
 		if !c.captured && c.captureErr != nil {

@@ -212,11 +212,9 @@ func liveSessionGroups(processes []Info, leader int) map[int]struct{} {
 }
 
 func sessionDescendantsEmpty(leader int) (bool, error) {
-	processes, err := processTable(true)
-	if err != nil {
-		return false, err
-	}
-	return descendantsEmptyInTable(processes, leader, true), nil
+	return settleExits([]int{leader}, func(processes []Info) (bool, error) {
+		return descendantsEmptyInTable(processes, leader, true), nil
+	})
 }
 
 func descendantsEmptyInTable(processes []Info, leader int, session bool) bool {

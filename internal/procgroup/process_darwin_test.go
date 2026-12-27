@@ -4,13 +4,20 @@ package procgroup
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
+	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestNativeProcessTableMatchesTheIdentityLookup(t *testing.T) {
@@ -142,5 +149,145 @@ func TestNativeSessionListingDropsAProcessThatExitedAfterTheSnapshot(t *testing.
 	}
 	if i := slices.IndexFunc(processes, isChild); i != -1 {
 		t.Fatalf("session listing retained a process that exited after the snapshot: %+v", processes[i])
+	}
+}
+
+func startExitingDescendant(t *testing.T, script string, released func() bool) (*Group, unix.KinfoProc) {
+	t.Helper()
+	leader := exec.CommandContext(t.Context(), "/bin/sh", "-c", script)
+	input, err := leader.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := leader.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := StartSession(leader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = input.Close()
+		terminateForTest(session)
+	})
+	var pid int
+	if _, err := fmt.Fscan(output, &pid); err != nil {
+		t.Fatal(err)
+	}
+	listing, err := darwinProcessListing()
+	if err != nil {
+		t.Fatal(err)
+	}
+	running, err := darwinSessionProcess("kern.proc.pid", pid)
+	if err != nil || len(running) != 1 {
+		t.Fatalf("running descendant = %+v, %v", running, err)
+	}
+	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	// safety: only the descendant holds this pipe, so its end means the exit has begun.
+	if _, err := io.Copy(io.Discard, output); err != nil {
+		t.Fatal(err)
+	}
+
+	originalListing, originalProcess := darwinProcessListing, darwinSessionProcess
+	t.Cleanup(func() { darwinProcessListing, darwinSessionProcess = originalListing, originalProcess })
+	darwinProcessListing = func() ([]byte, error) { return listing, nil }
+	// safety: getsid refuses the departed descendant while this row still reads as
+	// running, which is how the kernel shows a process that is releasing its files.
+	darwinSessionProcess = func(name string, args ...int) ([]unix.KinfoProc, error) {
+		if len(args) != 1 || args[0] != pid {
+			return originalProcess(name, args...)
+		}
+		if released() {
+			return nil, nil
+		}
+		return running, nil
+	}
+	return session, running[0]
+}
+
+func TestSessionWaitsForAProcessAlreadyExitingAtTheFirstListing(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		script   string
+		ownGroup bool
+	}{
+		{"in the session leader's group", "sleep 60 & echo $!", false},
+		{"in its own group", "set -m; sleep 60 & echo $!", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const releasedAt = 3
+			reads := 0
+			session, descendant := startExitingDescendant(t, tc.script, func() bool {
+				reads++
+				return reads >= releasedAt
+			})
+			if own := int(descendant.Eproc.Pgid) != session.ID(); own != tc.ownGroup {
+				t.Fatalf("descendant in its own group = %t, want %t", own, tc.ownGroup)
+			}
+			synctest.Test(t, func(t *testing.T) {
+				if err := session.waitDescendantsEmpty(t.Context()); err != nil || reads != releasedAt {
+					t.Fatalf("wait ended with %v after %d listings, want success at listing %d, when the exit has finished",
+						err, reads, releasedAt)
+				}
+			})
+		})
+	}
+}
+
+func TestKillSessionWaitsLongestForAnExitInTheLeadersGroup(t *testing.T) {
+	const never = time.Hour
+	for _, tc := range []struct {
+		name     string
+		script   string
+		exitTime time.Duration
+		minimum  time.Duration
+		maximum  time.Duration
+		err      string
+	}{
+		{
+			"in the session leader's group", "sleep 60 & echo $!", 600 * time.Millisecond,
+			600 * time.Millisecond, 600*time.Millisecond + guardedSessionMaxPollInterval, "",
+		},
+		{
+			"in the session leader's group past the deadline", "sleep 60 & echo $!", never,
+			guardedSessionTerminateTimeout, guardedSessionTerminateTimeout, "remained live after kill",
+		},
+		{
+			"in its own group", "set -m; sleep 60 & echo $!", 600 * time.Millisecond,
+			unknownExitLimit, unknownExitLimit, "",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var released atomic.Bool
+			session, _ := startExitingDescendant(t, tc.script, released.Load)
+			<-session.LeaderExited()
+			identity := SessionIdentity{LeaderPID: session.ID(), SessionID: session.ID(), BirthToken: "exited"}
+			synctest.Test(t, func(t *testing.T) {
+				defer time.AfterFunc(tc.exitTime, func() { released.Store(true) }).Stop()
+				start := time.Now()
+				err := KillSession(identity)
+				if took := time.Since(start); took < tc.minimum || took > tc.maximum {
+					t.Errorf("KillSession took %s, want %s to %s", took, tc.minimum, tc.maximum)
+				}
+				if tc.err == "" && err != nil || tc.err != "" && (err == nil || !strings.Contains(err.Error(), tc.err)) {
+					t.Errorf("KillSession = %v, want error %q", err, tc.err)
+				}
+			})
+		})
+	}
+}
+
+func TestNativeSessionListingTakesAnExitingSessionFromALiveGroupMember(t *testing.T) {
+	session, descendant := startExitingDescendant(t, "sleep 60 & echo $!; exec >&-; read hold", func() bool { return false })
+	processes, ok := nativeProcessTable(true)
+	if !ok {
+		t.Fatal("kernel snapshot did not decode")
+	}
+	i := slices.IndexFunc(processes, func(process Info) bool { return process.PID == int(descendant.Proc.P_pid) })
+	if i == -1 || !processes[i].Exiting || processes[i].Session != session.ID() {
+		t.Fatalf("exiting descendant at %d of %d, want it listed in session %d", i, len(processes), session.ID())
 	}
 }

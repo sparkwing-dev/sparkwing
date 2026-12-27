@@ -659,6 +659,19 @@ Linux process inspection treats ENOENT and ESRCH as absent processes. Owners:
 `internal/wingd/admission_process_liveness_linux.go`. Guards:
 `TestSessionIdentityVanished` and `TestAdmissionProcessRunningVanished`.
 
+macOS process inspection keeps a process whose exit has begun, because it still holds its files and
+locks. `getsid` refuses to name its session, so a live member of its process group in the same
+listing names it. An exiting process in the session leader's own group belongs to that session, and
+a cleanup waits for it up to its own limit. When the session stays unknown, a cleanup waits at most
+100 ms and then logs a warning.
+Owners: `internal/procgroup/process_darwin.go` and `settleExits` in
+`internal/procgroup/group.go`. Guards:
+`TestSessionWaitsForAProcessAlreadyExitingAtTheFirstListing`,
+`TestKillSessionWaitsLongestForAnExitInTheLeadersGroup`,
+`TestNativeSessionListingTakesAnExitingSessionFromALiveGroupMember`,
+`TestCleanupWaitsForUnknownExitsWithinTheLimit`, `TestAStuckExitDoesNotHideALiveSession` and
+`TestUnknownExitWarningNamesEachProcessAndItsGroup`.
+
 Runner claim dispatch rechecks cancellation after version policy validation.
 Owner: `internal/runners/loop.go`; guard:
 `TestLoopDoesNotClaimAfterPolicyCancelsContext`.

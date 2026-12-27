@@ -3,6 +3,7 @@
 package procgroup
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -39,6 +40,7 @@ func nativeProcessTable(withSessions bool) ([]Info, bool) {
 		return nil, false
 	}
 	processes := make([]Info, 0, len(raw)/size)
+	sessions := make(map[int]int)
 	for start := 0; start+size <= len(raw); start += size {
 		// #nosec G103 -- decodes a fixed-size kernel struct from a bounds-checked buffer
 		process := *(*unix.KinfoProc)(unsafe.Pointer(&raw[start]))
@@ -46,20 +48,36 @@ func nativeProcessTable(withSessions bool) ([]Info, bool) {
 		if pid <= 0 {
 			continue
 		}
-		sid := 0
+		info := Info{
+			PID:   pid,
+			Group: int(process.Eproc.Pgid),
+			State: darwinProcessState(process.Proc.P_stat),
+			Birth: darwinBirthToken(process),
+		}
 		if withSessions {
-			sid, err = unix.Getsid(pid)
-			if err == unix.ESRCH {
-				continue
+			info.Session, err = unix.Getsid(pid)
+			if errors.Is(err, unix.ESRCH) {
+				// safety: getsid refuses a process as soon as its exit begins, while the
+				// kernel still holds its files and locks; only a zombie has released them.
+				birth, err := processSessionBirth(pid, true)
+				if errors.Is(err, ErrProcessAbsent) || err == nil && birth != info.Birth {
+					continue
+				}
+				if err != nil {
+					reportNativeFallback(err)
+					return nil, false
+				}
+				info.Session, info.Exiting = 0, true
+			} else {
+				sessions[info.Group] = info.Session
 			}
 		}
-		processes = append(processes, Info{
-			PID:     pid,
-			Group:   int(process.Eproc.Pgid),
-			Session: sid,
-			State:   darwinProcessState(process.Proc.P_stat),
-			Birth:   darwinBirthToken(process),
-		})
+		processes = append(processes, info)
+	}
+	for i, process := range processes {
+		if process.Exiting {
+			processes[i].Session = sessions[process.Group]
+		}
 	}
 	return processes, true
 }
