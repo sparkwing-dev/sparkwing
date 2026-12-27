@@ -61,6 +61,15 @@ func readRequests(t *testing.T, path string) string {
 	return string(raw)
 }
 
+func TestPlanExplainsJobNamesWhoseLogsWouldCollide(t *testing.T) {
+	bin, _ := fakePlanSDK(t, fixtureDescribe, `"ok":true,"result":{"jobs":[{"id":"Build","steps":[{"id":"run"}]},{"id":"build","steps":[{"id":"run"}]}]}}`, fixtureEval)
+	_, err := planOverProtocol(t.Context(), pipelineentry.Binary(bin), t.TempDir(), "demo", []string{"--env", "prod"}, "plan")
+	want := `demo: invalid plan at jobs[1].id: job IDs "Build" and "build" differ only by letter case, so their logs share a directory on a case-insensitive filesystem; rename one`
+	if err == nil || err.Error() != want {
+		t.Fatalf("plan error = %v\nwant %s", err, want)
+	}
+}
+
 func TestPlanRendersThePlanDocument(t *testing.T) {
 	bin, requests := fakePlanSDK(t, fixtureDescribe, fixturePlan, fixtureEval)
 	planned, err := planOverProtocol(context.Background(), pipelineentry.Binary(bin), t.TempDir(), "demo", []string{"--env", "prod", "--fast"}, "plan")

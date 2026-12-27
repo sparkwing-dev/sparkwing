@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/sparkwing-dev/sparkwing/internal/limits"
+	"github.com/sparkwing-dev/sparkwing/internal/nodeproto"
 )
 
 const (
@@ -45,30 +46,16 @@ func LogSubjectPrefix(class string, subject LogSubject) (string, error) {
 		if err := validLogPath(a.NodeID, true); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("%sjobs/%s/a%d-g%d/", run, escapeLogNode(a.NodeID), a.Attempt, a.Generation), nil
+		return fmt.Sprintf("%sjobs/%s/a%d-g%d/", run, nodeproto.LogPathComponent(a.NodeID), a.Attempt, a.Generation), nil
 	}
 	u := subject.Unit
 	if u.Kind == LogEval {
 		if err := validLogPath(u.Source.NodeID, true); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("%sunits/eval/%s/s%d-g%d/", run, escapeLogNode(u.Source.NodeID), u.Source.Generation, u.Generation), nil
+		return fmt.Sprintf("%sunits/eval/%s/s%d-g%d/", run, nodeproto.LogPathComponent(u.Source.NodeID), u.Source.Generation, u.Generation), nil
 	}
 	return fmt.Sprintf("%sunits/%s/g%d/", run, u.Kind, u.Generation), nil
-}
-
-func escapeLogNode(nodeID string) string {
-	var b strings.Builder
-	for i := 0; i < len(nodeID); i++ {
-		c := nodeID[i]
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '.' && i > 0:
-			b.WriteByte(c)
-		default:
-			fmt.Fprintf(&b, "_%02x", c)
-		}
-	}
-	return b.String()
 }
 
 // LogSegmentKey names a positive segment slot within a subject prefix.

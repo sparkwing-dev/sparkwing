@@ -21,6 +21,7 @@ type planValidator struct {
 	capabilities map[planCapability]bool
 	concurrency  map[string]concurrencyDefinition
 	newJobs      []string
+	logDirs      map[string]string
 }
 
 type concurrencyDefinition struct {
@@ -80,6 +81,7 @@ func validatePlan(raw json.RawMessage, context ValidationContext) (nodewire.Plan
 		closures: map[string]string{}, generators: map[string]string{},
 		capabilities: map[planCapability]bool{},
 		concurrency:  map[string]concurrencyDefinition{},
+		logDirs:      map[string]string{},
 	}
 	for _, row := range capabilityTable() {
 		if _, exists := v.capabilities[row.Feature]; exists {
@@ -107,7 +109,7 @@ func validatePlan(raw json.RawMessage, context ValidationContext) (nodewire.Plan
 	}
 	for i, job := range context.ExistingJobs {
 		path := fmt.Sprintf("existing_jobs[%d]", i)
-		if err := v.registerJob(job, path); err != nil {
+		if err := v.registerJob(job, path, true); err != nil {
 			return nodewire.PlanDoc{}, err
 		}
 		if err := v.validateConcurrency(job.Concurrency, path+".concurrency", "job"); err != nil {
@@ -120,7 +122,7 @@ func validatePlan(raw json.RawMessage, context ValidationContext) (nodewire.Plan
 		job.Prefers = NormalizeLabels(job.Prefers)
 	}
 	for i, job := range plan.Jobs {
-		if err := v.registerJob(job, fmt.Sprintf("jobs[%d]", i)); err != nil {
+		if err := v.registerJob(job, fmt.Sprintf("jobs[%d]", i), context.Replay); err != nil {
 			return nodewire.PlanDoc{}, err
 		}
 		v.newJobs = append(v.newJobs, job.ID)
@@ -179,6 +181,24 @@ func (v *planValidator) identifiers(values []string, path string) error {
 	return nil
 }
 
+// safety: ext4, APFS and NTFS refuse an ASCII file name over 255 bytes, so a larger value loses job logs.
+const maxLogPathComponent = 255
+
+// LogPathComponent encodes a job ID as the ASCII directory name that holds the job's stored logs.
+func LogPathComponent(jobID string) string {
+	var b strings.Builder
+	for i := 0; i < len(jobID); i++ {
+		c := jobID[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '.' && i > 0:
+			b.WriteByte(c)
+		default:
+			fmt.Fprintf(&b, "_%02x", c)
+		}
+	}
+	return b.String()
+}
+
 // safety: hosts and stores use job IDs as slash-separated path segments, and
 // every SDK's plan reaches this check, so the rule has one owner.
 func jobIdentifier(id, path string) error {
@@ -195,7 +215,7 @@ func jobIdentifier(id, path string) error {
 	return nil
 }
 
-func (v *planValidator) registerJob(job nodewire.JobSpec, path string) error {
+func (v *planValidator) registerJob(job nodewire.JobSpec, path string, accepted bool) error {
 	if err := v.identifier(job.ID, path+".id"); err != nil {
 		return err
 	}
@@ -205,6 +225,19 @@ func (v *planValidator) registerJob(job nodewire.JobSpec, path string) error {
 	if _, exists := v.jobs[job.ID]; exists {
 		return planInvalid(path+".id", "duplicate job ID")
 	}
+	component := LogPathComponent(job.ID)
+	// safety: fold the encoded name; folding the ID would also refuse "É" beside "é", whose directories differ.
+	logDir := strings.ToLower(component)
+	// safety: a run in progress cannot rename a job it accepted, so refusing that name would only fail the run.
+	if !accepted {
+		if len(component) > maxLogPathComponent {
+			return planInvalid(path+".id", fmt.Sprintf(`job ID %q takes %d bytes as a log directory name, over the limit of %d; shorten it (letters, digits, "-" and "." take 1 byte, every other byte takes 3)`, job.ID, len(component), maxLogPathComponent))
+		}
+		if other, exists := v.logDirs[logDir]; exists {
+			return planInvalid(path+".id", fmt.Sprintf("job IDs %q and %q differ only by letter case, so their logs share a directory on a case-insensitive filesystem; rename one", other, job.ID))
+		}
+	}
+	v.logDirs[logDir] = job.ID
 	v.jobs[job.ID], v.paths[job.ID] = job, path
 	if err := v.registerClosures(job.Closures, path+".closures", job.ID); err != nil {
 		return err

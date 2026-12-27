@@ -3,6 +3,7 @@ package blob
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -16,6 +17,10 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/limits"
+	"github.com/sparkwing-dev/sparkwing/internal/nodeproto"
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
+	"github.com/sparkwing-dev/sparkwing/internal/secrets"
+	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
 func TestFilesystemLogSigningUsesTheLogSlotClock(t *testing.T) {
@@ -43,6 +48,49 @@ func TestFilesystemLogSigningUsesTheLogSlotClock(t *testing.T) {
 	}
 	if _, err := backend.Sign(t.Context(), object); err != nil {
 		t.Fatalf("data transfer used the log clock: %v", err)
+	}
+}
+
+func TestPlanValidationAdmitsOnlyJobIDsTheFilesystemStores(t *testing.T) {
+	now := time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC)
+	backend, err := NewFilesystem(FilesystemOptions{Directory: t.TempDir(), Endpoint: "https://controller.invalid", SigningKey: []byte(strings.Repeat("x", 32)), Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = backend.Close() })
+	for _, tc := range []struct {
+		name, id string
+		fits     bool
+	}{
+		{"at the limit", strings.Repeat("a", 255), true},
+		{"over the limit", strings.Repeat("a", 256), false},
+		{"escaped to the limit", strings.Repeat("_", 85), true},
+		{"over once escaped", strings.Repeat("_", 86), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			attempt := runspec.AttemptIdentity{Team: "acme", RunID: "run-1", NodeID: tc.id, Attempt: 1, Generation: 1}
+			key, err := LogObjectKey(LogSubject{Kind: LogJobAttempt, Team: attempt.Team, RunID: attempt.RunID, Attempt: &attempt}, "r90", 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			signed, _, err := backend.SignLogPut(t.Context(), key, 1, digest("x"), now.Add(time.Minute))
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			backend.ServeHTTP(w, httptest.NewRequest(http.MethodPut, signed, strings.NewReader("x")))
+			if stored := w.Code == http.StatusCreated; stored != tc.fits {
+				t.Errorf("log stored = %v (HTTP %d), want %v", stored, w.Code, tc.fits)
+			}
+			raw, err := json.Marshal(nodewire.PlanDoc{Jobs: []nodewire.JobSpec{{ID: tc.id, Steps: []nodewire.StepSpec{{ID: "run"}}}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = nodeproto.ValidatePlan(raw, nodeproto.ValidationContext{Placement: nodeproto.PlacementLocal, Secrets: secrets.NewMasker()})
+			if admitted := err == nil; admitted != tc.fits {
+				t.Errorf("plan admitted = %v (%v), want %v", admitted, err, tc.fits)
+			}
+		})
 	}
 }
 

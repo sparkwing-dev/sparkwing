@@ -175,7 +175,7 @@ func (h *sdkCode) replaySource(ctx context.Context, session *executorSession, in
 		return nil, err
 	}
 	validation := h.Validation
-	validation.Expansion, validation.SourceJob = true, source.ID
+	validation.Expansion, validation.SourceJob, validation.Replay = true, source.ID, true
 	validation.ExistingConcurrency = input.Accepted.Plan.Concurrency
 	validation.ExistingJobs, err = replayTopology(existing, snapshot, expected)
 	if err != nil {

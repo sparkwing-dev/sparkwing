@@ -7,6 +7,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,7 +34,7 @@ func TestGeneratorReplay(t *testing.T) {
 
 func testGeneratorReplay(t *testing.T, jobBound bool) {
 	t.Helper()
-	modes := []string{"cross_group", "cross_source", "nested", "recovery_ancestry", "duplicate_source", "dropped_peer", "changed_peer", "changed_base", "wrong_group", "unknown_field", "conflicting_source", "conflicting_output", "invalid_output", "undeclared_generator"}
+	modes := []string{"accepted_names", "cross_group", "cross_source", "nested", "recovery_ancestry", "duplicate_source", "dropped_peer", "changed_peer", "changed_base", "wrong_group", "unknown_field", "conflicting_source", "conflicting_output", "invalid_output", "undeclared_generator"}
 	if jobBound {
 		modes = append(modes, "foreign_membership", "missing_member", "membership_other_generation", "membership_other_body", "membership_unsupported")
 	}
@@ -62,6 +63,15 @@ func testGeneratorReplay(t *testing.T, jobBound bool) {
 				sourceJob.Groups = []string{"ancestors"}
 				input.Accepted.Plan.Jobs = []nodewire.JobSpec{{ID: "root", Closures: nodewire.ClosureSpec{Generate: []string{"ancestors"}}, Steps: []nodewire.StepSpec{{ID: "body"}}}}
 			}
+			var generatedNames []nodewire.JobSpec
+			if mode == "accepted_names" {
+				for _, id := range []string{"Build", "BUILD", strings.Repeat("a", 256)} {
+					input.Accepted.Plan.Jobs = append(input.Accepted.Plan.Jobs, nodewire.JobSpec{ID: id, Steps: []nodewire.StepSpec{{ID: "body"}}})
+				}
+				for _, id := range []string{"Shard", "shard", strings.Repeat("b", 256)} {
+					generatedNames = append(generatedNames, nodewire.JobSpec{ID: id, Groups: []string{"peers"}, Steps: []nodewire.StepSpec{{ID: "body"}}})
+				}
+			}
 			planHash, _ := runspec.CanonicalHash(input.Accepted.Plan)
 			input.Accepted.PlanHash = string(planHash)
 			persisted.snapshot.Run.Spec.PlanHash = planHash
@@ -76,6 +86,7 @@ func testGeneratorReplay(t *testing.T, jobBound bool) {
 			if crossSource {
 				accepted.Jobs = accepted.Jobs[:1]
 			}
+			accepted.Jobs = append(accepted.Jobs, generatedNames...)
 			body, _ := json.Marshal(accepted)
 			bodyHash, _ := runspec.CanonicalHash(accepted)
 			persisted.snapshot.Expansions = []runstate.AcceptedExpansionRow{{Source: runspec.NodeRef{RunID: "run", NodeID: "source"}, SourceGeneration: 0, Body: body, BodyHash: string(bodyHash)}}
@@ -83,6 +94,11 @@ func testGeneratorReplay(t *testing.T, jobBound bool) {
 			peerBody, _ := json.Marshal(peer)
 			s := persisted
 			s.nodes = map[string]runstate.NodeRow{"peer": {Ref: runspec.NodeRef{RunID: "run", NodeID: "peer"}, Spec: peerBody, SpecHash: string(peerHash)}}
+			for _, generated := range generatedNames {
+				raw, _ := json.Marshal(generated)
+				hash, _ := runspec.CanonicalHash(generated)
+				s.nodes[generated.ID] = runstate.NodeRow{Ref: runspec.NodeRef{RunID: "run", NodeID: runspec.NodeID(generated.ID)}, Spec: raw, SpecHash: string(hash)}
+			}
 			read := s.readNode
 			s.readNode = func(ctx context.Context, ref runspec.NodeRef) (runstate.NodeRow, error) {
 				if row, ok := s.nodes[string(ref.NodeID)]; ok && row.Ref == ref {
@@ -163,7 +179,7 @@ func testGeneratorReplay(t *testing.T, jobBound bool) {
 						if mode == "unknown_field" {
 							return json.RawMessage(`{"jobs":[{"id":"peer","groups":["peers"],"unknown":true}]}`), nil
 						}
-						jobs = append(jobs, peer)
+						jobs = append(append(jobs, peer), generatedNames...)
 					}
 				case "empty":
 				default:
@@ -218,7 +234,7 @@ func testGeneratorReplay(t *testing.T, jobBound bool) {
 			before, _ := json.Marshal(s.snapshot)
 			err = executor.Execute(t.Context(), input)
 			// safety: a job-bound host's membership covers only its own ancestry, so replaying another source fails closed.
-			ok := mode == "cross_group" || mode == "duplicate_source" || mode == "nested" || crossSource && !jobBound
+			ok := mode == "accepted_names" || mode == "cross_group" || mode == "duplicate_source" || mode == "nested" || crossSource && !jobBound
 			if ok {
 				want := []string{"target", "peers", "empty"}
 				if crossSource {

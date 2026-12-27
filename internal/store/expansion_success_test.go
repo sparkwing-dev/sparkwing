@@ -76,12 +76,14 @@ func TestExpansionEmptySuccessPreservesEmptyGroup(t *testing.T) {
 }
 
 func TestExpansionRefusalRollsBackAllJobsAndBarrier(t *testing.T) {
-	for _, problem := range []string{"duplicate_job", "wrong_group", "missing_jobs", "null_jobs", "secret_identifier", "secret_effective_requires", "secret_effective_prefers"} {
+	for _, problem := range []string{"duplicate_job", "job_name_case", "wrong_group", "missing_jobs", "null_jobs", "secret_identifier", "secret_effective_requires", "secret_effective_prefers"} {
 		t.Run(problem, func(t *testing.T) {
 			tenant, request := successfulExpansionFixture(t)
 			switch problem {
 			case "duplicate_job":
 				request.Body = []byte(`{"jobs":[{"id":"first","steps":[{"id":"step"}],"groups":["group"]},{"id":"job","steps":[{"id":"step"}],"groups":["group"]}]}`)
+			case "job_name_case":
+				request.Body = []byte(`{"jobs":[{"id":"first","steps":[{"id":"step"}],"groups":["group"]},{"id":"Job","steps":[{"id":"step"}],"groups":["group"]}]}`)
 			case "wrong_group":
 				request.Body = []byte(`{"jobs":[{"id":"first","steps":[{"id":"step"}],"groups":["group"]},{"id":"second","steps":[{"id":"step"}],"groups":["foreign"]}]}`)
 			case "missing_jobs":

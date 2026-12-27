@@ -412,6 +412,23 @@ from the accepted expansion", on Sparkwing Cloud and on registered runners,
 including GitHub Actions runners. A local `sparkwing run` is unaffected. v0.85.1
 fixes it; upgrade the controller and the runners.
 
+### Job names
+
+A job's name is a directory in its stored log path, so planning refuses a name
+that a controller could not store on its filesystem:
+
+- The name must fit in 255 bytes. ASCII letters, digits, `-` and `.` count as
+  one byte. Every other byte, including `/`, `_` and a leading `.`, counts as
+  three.
+- Two jobs in one run cannot have names that differ only by the case of ASCII
+  letters, such as `Build` and `build`.
+
+Both rules apply on every controller, whatever storage it uses. A generated job
+is checked when its generator returns, against every job already in the run. That
+refusal fails the run with `plan_invalid` and, like every generator failure,
+withholds the details. A retry of an older run whose generated names break these
+rules is admitted, then refused when the generator returns them.
+
 ## Modifier scope discipline
 
 | Modifier | Layer | Notes |

@@ -45,11 +45,13 @@ func prepareExpansionTx(ctx context.Context, tx *storeTx, team Team, request Exp
 	if request.Registration.Version != 1 {
 		return result, authorityError(apierr.PlanInvalid, "expansion requires an explicit version 1 secret registration")
 	}
+	replay := false
 	priorJobs := map[string]bool{}
 	for _, existing := range snapshot.Expansions {
 		if existing.Source != request.Source {
 			continue
 		}
+		replay = true
 		var plan nodewire.PlanDoc
 		if err := json.Unmarshal(existing.Body, &plan); err != nil {
 			return result, err
@@ -84,7 +86,7 @@ func prepareExpansionTx(ctx context.Context, tx *storeTx, team Team, request Exp
 	if err := decodeScheduleDeclaration(snapshot.Run.Plan, &plan); err != nil {
 		return result, err
 	}
-	validation := nodeproto.ValidationContext{Placement: RequestPlacement(snapshot.Run.Request.Request), Secrets: secrets, Expansion: true, SourceJob: string(request.Source.NodeID), ExistingConcurrency: plan.Concurrency}
+	validation := nodeproto.ValidationContext{Placement: RequestPlacement(snapshot.Run.Request.Request), Secrets: secrets, Expansion: true, SourceJob: string(request.Source.NodeID), ExistingConcurrency: plan.Concurrency, Replay: replay}
 	for _, node := range snapshot.Nodes {
 		if priorJobs[string(node.Ref.NodeID)] {
 			continue

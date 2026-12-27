@@ -21,6 +21,9 @@ type ValidationContext struct {
 	ExistingJobs        []nodewire.JobSpec
 	ExistingConcurrency []nodewire.ConcurrencySpec
 	SourceJob           string
+	// Replay marks a plan restating jobs the run already accepted, whose names are never refused again.
+	// The caller must refuse a plan that differs from the accepted one.
+	Replay bool
 }
 
 // ValidatePlan strictly decodes plans and expansions, rejecting invalid graphs and secret-bearing identifiers.

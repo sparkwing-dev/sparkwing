@@ -153,7 +153,9 @@ func (h *sdkCode) replan(ctx context.Context, session *executorSession, input No
 	if err != nil {
 		return err
 	}
-	plan, err := nodeproto.ValidatePlan(raw, h.Validation)
+	validation := h.Validation
+	validation.Replay = true
+	plan, err := nodeproto.ValidatePlan(raw, validation)
 	if err != nil {
 		return err
 	}

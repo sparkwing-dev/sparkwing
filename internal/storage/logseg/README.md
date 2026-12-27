@@ -80,6 +80,8 @@ backend and real tenant transactions.
 the final manifest and positive indexes for segments. Signing, verification and
 reads use its prefix and filename helpers. The former `logseg` key helpers are
 removed. The store can use this owner without importing `logseg`.
+`nodeproto.LogPathComponent` encodes the job ID in a key, because plan validation
+refuses an ID whose encoded name a filesystem cannot hold.
 
 The dashboard reader uses `Tenant.ReadRunView` to select committed subjects and
 passes the request actor to `CommittedReader`. Both physical backends are selected

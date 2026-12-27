@@ -27,9 +27,32 @@ func fanOutDoc() nodewire.PlanDoc {
 	}}
 }
 
-func evaluateExpansionBytes(t *testing.T, groups map[string]string) (json.RawMessage, *store.ExpansionFailure) {
+func evaluateExpansionBytes(t *testing.T, groups map[string]string, accepted ...string) (json.RawMessage, *store.ExpansionFailure) {
 	t.Helper()
 	input, state, dependencies, process := evaluationFixture(t)
+	state.nodes = map[string]runstate.NodeRow{}
+	for _, id := range accepted {
+		job := nodewire.JobSpec{ID: id, Steps: []nodewire.StepSpec{{ID: "body"}}}
+		raw, err := json.Marshal(job)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state.nodes[id] = runstate.NodeRow{Ref: runspec.NodeRef{RunID: runspec.RunID(input.Accepted.RunID), NodeID: runspec.NodeID(id)}, Spec: raw}
+		input.Accepted.Plan.Jobs = append(input.Accepted.Plan.Jobs, job)
+	}
+	hash, err := runspec.CanonicalHash(input.Accepted.Plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec runspec.Spec
+	if err := json.Unmarshal(input.Accepted.Spec, &spec); err != nil {
+		t.Fatal(err)
+	}
+	spec.PlanHash, input.Accepted.PlanHash = hash, string(hash)
+	if input.Accepted.Spec, err = json.Marshal(spec); err != nil {
+		t.Fatal(err)
+	}
+	state.accepted, process.plan, dependencies.Store = &input.Accepted, input.Accepted.Plan, recordedReplayStore{state}
 
 	dependencies.Validation = nodeproto.ValidationContext{Placement: nodeproto.PlacementLocal, Secrets: noV2Secrets{}}
 	process.answer = func(_ context.Context, request nodewire.Request) (any, error) {
@@ -65,11 +88,44 @@ func TestOwnerExpansionValidatesOriginalBytesBeforeWrites(t *testing.T) {
 		"duplicate": strings.Replace(valid, `"id":"child"`, `"id":"discarded","id":"child"`, 1),
 		"null":      strings.Replace(valid, `"deps":["build"]`, `"deps":["build"],"env":null`, 1),
 		"cycle":     strings.Replace(valid, `["build"]`, `["build","child"]`, 1),
+		"long name": strings.Replace(valid, `"id":"child"`, `"id":"`+strings.Repeat("a", 256)+`"`, 1),
+		"case only": strings.Replace(valid, `"id":"child"`, `"id":"Build"`, 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			body, failure := evaluateExpansionBytes(t, map[string]string{"first": `{"jobs":[` + raw + `]}`})
 			if len(body) != 0 || failure == nil || failure.Code != apierr.PlanInvalid {
 				t.Fatalf("body=%s failure=%+v", body, failure)
+			}
+		})
+	}
+}
+
+func TestOwnerExpansionKeepsAcceptedJobNames(t *testing.T) {
+	long := strings.Repeat("a", 256)
+	for _, tc := range []struct {
+		name     string
+		accepted []string
+		job      string
+		refused  bool
+	}{
+		{"names that differ by case", []string{"Lint", "lint"}, "innocent", false},
+		{"a name over the limit", []string{long}, "innocent", false},
+		{"a new name that collides", []string{"Lint"}, "lint", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body, failure := evaluateExpansionBytes(t, map[string]string{"first": `{"jobs":[{"id":"` + tc.job + `","groups":["first"],"steps":[{"id":"body"}]}]}`}, tc.accepted...)
+			if tc.refused {
+				if len(body) != 0 || failure == nil || failure.Code != apierr.PlanInvalid {
+					t.Fatalf("body=%s failure=%+v, want plan_invalid", body, failure)
+				}
+				return
+			}
+			var plan nodewire.PlanDoc
+			if failure != nil {
+				t.Fatalf("failure=%+v", failure)
+			}
+			if err := json.Unmarshal(body, &plan); err != nil || len(plan.Jobs) != 1 || plan.Jobs[0].ID != tc.job {
+				t.Fatalf("body=%s error=%v", body, err)
 			}
 		})
 	}

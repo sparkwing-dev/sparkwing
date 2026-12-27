@@ -411,6 +411,27 @@ func TestOwnerHostSealsBeforeScheduling(t *testing.T) {
 	}
 }
 
+func TestOwnerHostRefusesNewPlanWithCollidingJobNames(t *testing.T) {
+	f, h, in := newOwnerFixture(t, false)
+	prepare := h.Prepare
+	h.Prepare = func(ctx context.Context, in RunInput, entry *source.Entry) (OwnerPlanning, error) {
+		planning, err := prepare(ctx, in, entry)
+		planning.Plan = func(context.Context) (json.RawMessage, error) {
+			f.record("plan")
+			return json.RawMessage(`{"jobs":[{"id":"Build","steps":[{"id":"body"}]},{"id":"build","steps":[{"id":"body"}]}]}`), nil
+		}
+		return planning, err
+	}
+	_, err := h.Run(t.Context(), in)
+	var failure *apierr.Error
+	if !errors.As(err, &failure) || failure.Code != apierr.PlanInvalid || !strings.Contains(failure.Message, `job IDs "Build" and "build" differ only by letter case`) {
+		t.Fatalf("error=%v, want plan_invalid naming both jobs; trace=%v", err, f.trace)
+	}
+	if !reflect.DeepEqual(f.trace, []string{"renew", "acquire", "prepare", "plan", "finish"}) {
+		t.Fatalf("trace=%v", f.trace)
+	}
+}
+
 func TestOwnerHostResumeDoesNotReplan(t *testing.T) {
 	f, h, in := newOwnerFixture(t, true)
 	h.Prepare = func(context.Context, RunInput, *source.Entry) (OwnerPlanning, error) {

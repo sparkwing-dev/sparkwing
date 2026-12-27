@@ -111,7 +111,7 @@ func preparePlanSealTx(ctx context.Context, tx *storeTx, team Team, request Plan
 	if err != nil {
 		return runspec.Spec{}, nil, err
 	}
-	plan, err := validatePlan(input.Plan, nodeproto.ValidationContext{Placement: RequestPlacement(run.Request.Request), Secrets: secrets})
+	plan, err := validatePlan(input.Plan, nodeproto.ValidationContext{Placement: RequestPlacement(run.Request.Request), Secrets: secrets, Replay: run.Spec != nil})
 	if err != nil {
 		return runspec.Spec{}, nil, err
 	}
