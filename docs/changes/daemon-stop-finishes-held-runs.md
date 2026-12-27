@@ -1,8 +1,8 @@
 ### Fixed
 
-- **cli + runner:** `sparkwing daemon stop` finishes runs that are in progress
-  when a job has yet to start. The stop used to wait forever for such a run,
-  because the stopping controller refused its remaining jobs, and only
+- **controller + runner:** `sparkwing daemon stop` finishes runs that are in
+  progress when a job has yet to start. The stop used to wait forever for such a
+  run, because the stopping controller refused its remaining jobs, and only
   `--force` ended it. The local runner now finishes every job of the runs it
   already holds, then the controller exits. This applies only while the
   controller is stopping: a runner that retires itself, for example because its

@@ -228,8 +228,11 @@ not started. New runs wait for the next controller. If the runner still holds a
 run when the stop wait ends, the command exits nonzero and names the runner. The
 controller exits on its own once the runner does. A held job waiting on a child
 run that no runner has claimed cannot finish, because the child is a new run;
-end that stop with `--force`. Until the controller exits, commands that
-need the controller, `sparkwing runs cancel` included, wait briefly and fail
+end that stop with `--force`. A held run waiting for an approval also keeps the
+stop waiting, because `sparkwing runs approvals approve` needs a running
+controller. So does a held run paused for debugging, because
+`sparkwing debug resume` needs one too. Until the controller exits, commands
+that need the controller, `sparkwing runs cancel` included, wait briefly and fail
 with "the local controller is still stopping". Run `sparkwing daemon stop --force` to abandon held work immediately. The
 command waits for the runner, controller and dashboard to exit, and the
 controller recovers abandoned jobs as it would after a runner crash.
