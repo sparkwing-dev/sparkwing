@@ -429,10 +429,12 @@ func offlineWriteFixture(t *testing.T, gitBin, toolPath, fixtureHome string) (re
 	writeFile(t, filepath.Join(sparkwingDir, "go.mod"), fmt.Sprintf(
 		"module %s\n\ngo 1.26.0\n\nrequire (\n\t%s v0.1.0\n\tgithub.com/sparkwing-dev/sparkwing/sparkwing v0.0.0\n)\n\n"+
 			"replace %s => %s\n\nreplace github.com/sparkwing-dev/sparkwing/sparkwing => %s\n",
-		offlineFixtureModule, offlineSparkModule, offlineSparkModule, sparkDir, sdkFixtureModuleRoot(t)))
+		offlineFixtureModule, offlineSparkModule, offlineSparkModule, sparkDir, sdkFixtureModuleRoot(t),
+	))
 	writeFile(t, filepath.Join(sparkwingDir, "sparkwing.yaml"), fmt.Sprintf(
 		"pipelines:\n  - name: offline\n    entrypoint: offline\n    description: Runs with no network once its modules are on disk\n\n"+
-			"sparks:\n  - name: offline-spark\n    source: %s\n    version: v0.1.0\n", offlineSparkModule))
+			"sparks:\n  - name: offline-spark\n    source: %s\n    version: v0.1.0\n", offlineSparkModule,
+	))
 	writeFile(t, filepath.Join(sparkwingDir, "jobs", "jobs.go"), offlineFixtureJobs)
 	writeFile(t, filepath.Join(sparkwingDir, "main.go"), offlineFixtureMain)
 
