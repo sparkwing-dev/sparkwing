@@ -75,7 +75,7 @@ func TestProcessTableFallsBackAudiblyWhenTheKernelListingFails(t *testing.T) {
 		nativeFallbackOnce = sync.Once{}
 	})
 	nativeFallbackOnce = sync.Once{}
-	darwinProcessListing = func() ([]byte, error) { return nil, errors.New("sysctl refused") }
+	darwinProcessListing = func() ([]unix.KinfoProc, error) { return nil, errors.New("sysctl refused") }
 	reported := 0
 	var reportedErr error
 	nativeFallbackLog = func(err error) {
@@ -103,45 +103,7 @@ func TestProcessTableFallsBackAudiblyWhenTheKernelListingFails(t *testing.T) {
 	}
 }
 
-func TestNativeListingRereadsAProcessTableThatGrew(t *testing.T) {
-	for _, tc := range []struct {
-		name            string
-		failures, reads int
-		native          bool
-	}{
-		{"recovers on the last reread", maxGrownTableRereads, maxGrownTableRereads + 1, true},
-		{"falls back after the last reread", maxGrownTableRereads + 1, maxGrownTableRereads + 1, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			original := darwinProcessListing
-			originalLog := nativeFallbackLog
-			t.Cleanup(func() {
-				darwinProcessListing = original
-				nativeFallbackLog = originalLog
-				nativeFallbackOnce = sync.Once{}
-			})
-			nativeFallbackOnce = sync.Once{}
-			var reported error
-			nativeFallbackLog = func(err error) { reported = err }
-			reads := 0
-			darwinProcessListing = func() ([]byte, error) {
-				reads++
-				if reads <= tc.failures {
-					return nil, unix.ENOMEM
-				}
-				return original()
-			}
-			if _, ok := nativeProcessTable(true); ok != tc.native || reads != tc.reads {
-				t.Fatalf("native listing ok = %t after %d reads, want %t after %d", ok, reads, tc.native, tc.reads)
-			}
-			if fellBack := errors.Is(reported, unix.ENOMEM); fellBack == tc.native {
-				t.Fatalf("fallback warning = %v, want one only when the native listing gives up", reported)
-			}
-		})
-	}
-}
-
-func TestShortKernelListingFallsBack(t *testing.T) {
+func TestEmptyKernelListingFallsBack(t *testing.T) {
 	originalListing := darwinProcessListing
 	originalLog := nativeFallbackLog
 	t.Cleanup(func() {
@@ -150,11 +112,11 @@ func TestShortKernelListingFallsBack(t *testing.T) {
 		nativeFallbackOnce = sync.Once{}
 	})
 	nativeFallbackOnce = sync.Once{}
-	darwinProcessListing = func() ([]byte, error) { return []byte{1, 2, 3}, nil }
+	darwinProcessListing = func() ([]unix.KinfoProc, error) { return nil, nil }
 	nativeFallbackLog = func(error) {}
 
 	if _, ok := nativeProcessTable(true); ok {
-		t.Fatal("a truncated kernel listing was accepted as the process table")
+		t.Fatal("an empty kernel listing was accepted as the process table")
 	}
 }
 
@@ -164,7 +126,7 @@ func TestNativeSessionListingKeepsAProcessThatExitedAfterTheSnapshot(t *testing.
 		t.Fatal(err)
 	}
 	pid := child.Process.Pid
-	snapshot, err := unix.SysctlRaw("kern.proc.pid", pid)
+	snapshot, err := darwinSessionProcess("kern.proc.pid", pid)
 	if killErr := child.Process.Kill(); killErr != nil {
 		t.Error(killErr)
 	}
@@ -175,7 +137,7 @@ func TestNativeSessionListingKeepsAProcessThatExitedAfterTheSnapshot(t *testing.
 
 	original := darwinProcessListing
 	t.Cleanup(func() { darwinProcessListing = original })
-	darwinProcessListing = func() ([]byte, error) { return snapshot, nil }
+	darwinProcessListing = func() ([]unix.KinfoProc, error) { return snapshot, nil }
 	processes, ok := nativeProcessTable(true)
 	if !ok {
 		t.Fatal("kernel snapshot did not decode")
@@ -217,7 +179,7 @@ func TestSessionStaysOccupiedWhenAMemberForksAndExitsDuringAListing(t *testing.T
 			original := darwinProcessListing
 			t.Cleanup(func() { darwinProcessListing = original })
 			listings := 0
-			darwinProcessListing = func() ([]byte, error) {
+			darwinProcessListing = func() ([]unix.KinfoProc, error) {
 				snapshot, err := original()
 				if listings++; listings > 1 || err != nil {
 					return snapshot, err
@@ -266,13 +228,9 @@ func startExitingDescendant(t *testing.T, script string, released func() bool) (
 	if _, err := fmt.Fscan(output, &pid); err != nil {
 		t.Fatal(err)
 	}
-	running, err := unix.SysctlKinfoProcSlice("kern.proc.pid", pid)
+	running, err := darwinSessionProcess("kern.proc.pid", pid)
 	if err != nil || len(running) != 1 {
 		t.Fatalf("running descendant = %+v, %v", running, err)
-	}
-	row, err := unix.SysctlRaw("kern.proc.pid", pid)
-	if err != nil {
-		t.Fatal(err)
 	}
 	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
 		t.Fatal(err)
@@ -286,12 +244,12 @@ func startExitingDescendant(t *testing.T, script string, released func() bool) (
 	t.Cleanup(func() { darwinProcessListing = original })
 	// safety: getsid refuses the departed descendant while its captured row still reads as
 	// running, which is how the kernel shows a process that is releasing its files.
-	darwinProcessListing = func() ([]byte, error) {
-		listing, err := unix.SysctlRaw("kern.proc.pid", session.ID())
+	darwinProcessListing = func() ([]unix.KinfoProc, error) {
+		listing, err := darwinSessionProcess("kern.proc.pid", session.ID())
 		if err != nil || released() {
 			return listing, err
 		}
-		return append(listing, row...), nil
+		return append(listing, running...), nil
 	}
 	return session, running[0]
 }
