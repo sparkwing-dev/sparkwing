@@ -16,6 +16,7 @@ const pushPathsConfig = `pipelines:
 
 func pushTouching(sha string, files ...string) map[string]any {
 	payload := pushPayload(7, 701, "acme/widgets", sha)
+	payload["before"] = headSHA
 	payload["commits"] = []any{map[string]any{"id": sha, "added": []any{}, "removed": []any{}, "modified": files}}
 	return payload
 }
@@ -26,6 +27,9 @@ func TestPushPathsDecideWhichAutomationPushesStartARun(t *testing.T) {
 	f.connect(owner, 501, 7, acmeAdmin)
 	f.app.SetCommit("acme/widgets", "main", headSHA)
 	f.app.SetFile("acme/widgets", headSHA, ".sparkwing/sparkwing.yaml", []byte(pushPathsConfig))
+	if out := automationPreview(t, f, owner); out["status"] != "ready" {
+		t.Fatalf("discovery of a pipeline declaring on.push.paths = %+v, want status ready", out)
+	}
 	enableAutomation(t, f, owner)
 
 	if _, out := f.deliver("push", pushTouching(strings.Repeat("2", 40), "docs/readme.md"), ""); out["status"] != "ignored" {
