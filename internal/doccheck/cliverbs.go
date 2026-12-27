@@ -13,6 +13,7 @@ import (
 )
 
 type cliVerb struct {
+	binary string
 	file   string
 	line   int
 	tokens []string
@@ -78,7 +79,7 @@ func checkCLIVerbs(contentDir string) bool {
 		}
 	}
 
-	fmt.Printf("doccheck/cli-verbs: %d sparkwing invocation(s) in docs -- %d unresolved\n", len(invocations), len(bad))
+	fmt.Printf("doccheck/cli-verbs: %d sparkwing and sparkwing-runner invocation(s) in docs -- %d unresolved\n", len(invocations), len(bad))
 	if len(bad) > 0 {
 		fmt.Printf("\n%d doc invocation(s) outside the CLI grammar:\n", len(bad))
 		for _, b := range bad {
@@ -86,12 +87,16 @@ func checkCLIVerbs(contentDir string) bool {
 		}
 		return false
 	}
-	fmt.Println("\nALL sparkwing INVOCATIONS RESOLVE")
+	fmt.Println("\nALL sparkwing AND sparkwing-runner INVOCATIONS RESOLVE")
 	return true
 }
 
 func judgeInvocation(inv cliVerb, valid, posArgs map[string]bool) string {
 	if publishedMigrationRE.MatchString(filepath.ToSlash(inv.file)) {
+		// hack: a released guide keeps the runner commands of its release, and no rewrite maps them to current ones.
+		if inv.binary == "sparkwing-runner" {
+			return ""
+		}
 		inv.tokens = historicalReadWords(inv.tokens)
 		if inv.args != nil {
 			inv.args = historicalReadWords(inv.args)
@@ -100,14 +105,14 @@ func judgeInvocation(inv cliVerb, valid, posArgs map[string]bool) string {
 	if inv.args != nil || inv.err != nil {
 		err := inv.err
 		if err == nil {
-			_, err = clisurface.Parse("sparkwing", inv.args)
+			_, err = clisurface.Parse(inv.binary, inv.args)
 		}
 		if err != nil {
 			return fmt.Sprintf("%s:%d: `%s` -- %v", inv.file, inv.line, inv.raw, err)
 		}
 		return ""
 	}
-	if unknown := resolvePath(inv.tokens, valid, posArgs); unknown != "" {
+	if unknown := resolvePath(inv.binary, inv.tokens, valid, posArgs); unknown != "" {
 		return fmt.Sprintf("%s:%d: `%s` -- no such command %q", inv.file, inv.line, inv.raw, unknown)
 	}
 	return ""
@@ -192,7 +197,7 @@ func extractInvocations(file, doc string) []cliVerb {
 		}
 		for _, m := range inlineCodeRE.FindAllStringSubmatch(line, -1) {
 			if inv, ok := parseInvocation(file, start+1, m[1]); ok {
-				inv.err = fragmentFlagError(m[1], true)
+				inv.err = fragmentFlagError(inv.binary, m[1], true)
 				out = append(out, inv)
 			}
 		}
@@ -203,13 +208,13 @@ func extractInvocations(file, doc string) []cliVerb {
 // hack: --help skips required-flag checks, so fragments that omit required values still pass.
 // hack: a markdown fragment is copied as written, so a stray positional fails
 // it; a Go source hint sits in prose, where a positional is only noise.
-func fragmentFlagError(command string, positional bool) error {
+func fragmentFlagError(binary, command string, positional bool) error {
 	args, err := shellExampleArgs(command)
 	if err == nil {
 		args = slices.DeleteFunc(args, func(word string) bool {
 			return word == "..." || strings.HasPrefix(word, "[") && strings.HasSuffix(word, "]")
 		})
-		_, err = clisurface.Parse("sparkwing", append([]string{"--help"}, args...))
+		_, err = clisurface.Parse(binary, append([]string{"--help"}, args...))
 	}
 	var usage *clisurface.UsageError
 	if errors.As(err, &usage) && (strings.HasPrefix(usage.Message, "unknown flag ") || strings.HasPrefix(usage.Message, "unknown short flag ") || strings.Contains(usage.Message, " is not accepted") || (positional && strings.HasPrefix(usage.Message, "unexpected positional argument"))) {
@@ -308,7 +313,11 @@ var subcmdTokenRE = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
 func parseInvocation(file string, line int, s string) (cliVerb, bool) {
 	fields := strings.Fields(stripEnvAssignments(s))
-	if len(fields) == 0 || fields[0] != "sparkwing" {
+	if len(fields) == 0 {
+		return cliVerb{}, false
+	}
+	binary := strings.TrimSuffix(fields[0], ".exe")
+	if binary != "sparkwing" && binary != "sparkwing-runner" {
 		return cliVerb{}, false
 	}
 	rest := fields[1:]
@@ -322,8 +331,8 @@ func parseInvocation(file string, line int, s string) (cliVerb, bool) {
 		}
 		tokens = append(tokens, f)
 	}
-	raw := strings.Join(append([]string{"sparkwing"}, tokens...), " ")
-	return cliVerb{file: file, line: line, tokens: tokens, raw: raw}, true
+	raw := strings.Join(append([]string{fields[0]}, tokens...), " ")
+	return cliVerb{binary: binary, file: file, line: line, tokens: tokens, raw: raw}, true
 }
 
 func isShellOperator(tok string) bool {
@@ -334,8 +343,8 @@ func isShellOperator(tok string) bool {
 	return false
 }
 
-func resolvePath(tokens []string, valid, posArgs map[string]bool) string {
-	cur := "sparkwing"
+func resolvePath(binary string, tokens []string, valid, posArgs map[string]bool) string {
+	cur := binary
 	for _, t := range tokens {
 		if !subcmdTokenRE.MatchString(t) {
 			return ""

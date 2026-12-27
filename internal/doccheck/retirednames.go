@@ -72,6 +72,8 @@ var retiredExtraGlobs = []string{
 	"internal/*/*/[A-Z]*.md",
 }
 
+var dashboardSourceRE = regexp.MustCompile(`\.tsx?$`)
+
 var retiredPatterns = func() []*regexp.Regexp {
 	out := make([]*regexp.Regexp, len(retiredNames))
 	for i, r := range retiredNames {
@@ -92,6 +94,16 @@ func retiredNameTargets(repoRoot string) ([]string, error) {
 	// #nosec G703 -- a build-time tool reading paths the operator names
 	err := filepath.Walk(filepath.Join(repoRoot, "docs"), func(path string, info os.FileInfo, err error) error {
 		if err == nil && !info.IsDir() && strings.HasSuffix(path, ".md") && !strings.Contains(path, "/migrations/") {
+			targets = append(targets, path)
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	// #nosec G703 -- a build-time tool reading paths the operator names
+	err = filepath.Walk(filepath.Join(repoRoot, "web", "src"), func(path string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() && dashboardSourceRE.MatchString(path) && !strings.Contains(path, ".test.") {
 			targets = append(targets, path)
 		}
 		return err
