@@ -13,6 +13,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/sparkwing-dev/sparkwing/internal/fssecure"
 )
 
 // DefaultBaseURL is the production host NewWebClient points at. A caller
@@ -386,42 +388,14 @@ func (c *WebClient) writeCache(urlPath string, body []byte, meta cacheMeta) erro
 	if err := os.MkdirAll(filepath.Dir(bodyPath), 0o755); err != nil {
 		return err
 	}
-	if err := writeAtomic(bodyPath, body, 0o644); err != nil {
+	if err := fssecure.ReplaceFile(bodyPath, body, 0o644); err != nil {
 		return err
 	}
 	metaBytes, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
 		return err
 	}
-	return writeAtomic(bodyPath+".meta", metaBytes, 0o644)
-}
-
-func writeAtomic(path string, data []byte, mode os.FileMode) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	cleanupTmp := func() { _ = os.Remove(tmpName) }
-	if _, werr := tmp.Write(data); werr != nil {
-		_ = tmp.Close()
-		cleanupTmp()
-		return werr
-	}
-	if cerr := tmp.Close(); cerr != nil {
-		cleanupTmp()
-		return cerr
-	}
-	if cherr := os.Chmod(tmpName, mode); cherr != nil {
-		cleanupTmp()
-		return cherr
-	}
-	if rerr := os.Rename(tmpName, path); rerr != nil {
-		cleanupTmp()
-		return rerr
-	}
-	return nil
+	return fssecure.ReplaceFile(bodyPath+".meta", metaBytes, 0o644)
 }
 
 // ClearCache removes everything under CacheDir. Refuses to delete

@@ -41,14 +41,14 @@ func (f *fakeOps) Plan(_, pipeline string) (Plan, error) {
 	}
 	return f.planBefore[pipeline], nil
 }
-func (f *fakeOps) Snapshot(string) ([]byte, error) { return []byte("snap"), nil }
-func (f *fakeOps) Restore(string, []byte) error    { f.restored = true; return nil }
-func (f *fakeOps) Bump(string, string) error {
+func (f *fakeOps) Snapshot(string) ([]byte, error)      { return []byte("snap"), nil }
+func (f *fakeOps) Restore(string, []byte, []byte) error { f.restored = true; return nil }
+func (f *fakeOps) Bump(string, string) ([]byte, error) {
 	f.afterBump = true
 	if f.onBump != nil {
 		f.onBump()
 	}
-	return f.bumpErr
+	return []byte("bumped"), f.bumpErr
 }
 func (f *fakeOps) Verify(string) error { return f.verifyErr }
 func (f *fakeOps) Commit(_, msg string) error {
@@ -299,7 +299,7 @@ func TestUpdateFleet_StopsWalkingAfterInterrupt(t *testing.T) {
 
 type restoreFailOps struct{ fakeOps }
 
-func (r *restoreFailOps) Restore(string, []byte) error { return errors.New("disk full") }
+func (r *restoreFailOps) Restore(string, []byte, []byte) error { return errors.New("disk full") }
 
 func TestUpdateRepo_RestoreFailureIsNamed(t *testing.T) {
 	f := &restoreFailOps{fakeOps{

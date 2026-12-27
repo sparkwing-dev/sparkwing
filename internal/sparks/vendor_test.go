@@ -14,6 +14,8 @@ import (
 
 	"golang.org/x/mod/module"
 	modzip "golang.org/x/mod/zip"
+
+	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 )
 
 func TestCopyModuleTree_ExcludesVendorAndCopiesRest(t *testing.T) {
@@ -64,11 +66,7 @@ func TestAddReplaceDirective_PreservesRequires(t *testing.T) {
 	original := "module consumer\n\ngo 1.26.0\n\nrequire example.com/dep v1.2.3\n"
 	writeFile(t, goMod, original)
 
-	raw, err := os.ReadFile(goMod)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := addReplaceDirective(goMod, raw, "example.com/dep", "./sparks/dep"); err != nil {
+	if err := addReplaceDirective(lockProject(t, dir), "example.com/dep", "./sparks/dep"); err != nil {
 		t.Fatalf("addReplaceDirective: %v", err)
 	}
 	got, err := os.ReadFile(goMod)
@@ -206,6 +204,16 @@ func TestConcurrentVendorKeepsEveryReplace(t *testing.T) {
 			t.Errorf("go.mod lacks %q:\n%s", want, goMod)
 		}
 	}
+}
+
+func lockProject(t *testing.T, sparkwingDir string) *userconfig.LockedProject {
+	t.Helper()
+	project, err := userconfig.LockProject(t.Context(), sparkwingDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(project.Unlock)
+	return project
 }
 
 func buildFileProxy(t *testing.T, modPath, version string) string {

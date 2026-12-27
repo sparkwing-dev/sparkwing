@@ -16,6 +16,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
+	"github.com/sparkwing-dev/sparkwing/internal/fssecure"
 	"github.com/sparkwing-dev/sparkwing/internal/pipelineentry"
 	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 
@@ -38,11 +39,30 @@ func runPipelineNew(inv clisurface.Invocation) error {
 	if err != nil {
 		return err
 	}
-	files, err := writePipelineFiles(cwd, template, inv)
+	shape, typescript, err := resolveTemplate(template)
 	if err != nil {
 		return err
 	}
-	if err := finishScaffold(files, name, mode); err != nil {
+	sparkwingDir, found := walkUpForSparkwing(cwd)
+	if !found {
+		sparkwingDir = filepath.Join(cwd, ".sparkwing")
+	}
+	project, err := userconfig.LockProject(context.Background(), sparkwingDir)
+	if err != nil {
+		return err
+	}
+	// safety: the lock is held through dependency resolution, which edits go.mod, go.sum or package-lock.json.
+	defer project.Unlock()
+	var files pipelineFiles
+	if typescript {
+		files, err = scaffoldTypeScriptPipeline(project, found, inv)
+	} else {
+		files, err = scaffoldGoPipeline(project, cwd, found, shape, inv)
+	}
+	if err != nil {
+		return err
+	}
+	if err := finishScaffold(project, files, name, mode); err != nil {
 		return err
 	}
 	if mode == "pretty" && !inv.Has("template") {
@@ -52,37 +72,28 @@ func runPipelineNew(inv clisurface.Invocation) error {
 }
 
 type pipelineFiles struct {
-	sparkwingDir string
 	file         string
 	bootstrapped bool
 	trigger      string
 }
 
-// safety: the project lock covers every read and write here, and none of the slow
-// dependency resolution that follows.
-func writePipelineFiles(cwd, template string, inv clisurface.Invocation) (pipelineFiles, error) {
-	name := inv.Value("pipeline")
-	sparkwingDir, found := walkUpForSparkwing(cwd)
-	if !found {
-		sparkwingDir = filepath.Join(cwd, ".sparkwing")
-	}
-	unlock, err := userconfig.LockProject(context.Background(), filepath.Dir(sparkwingDir))
-	if err != nil {
-		return pipelineFiles{}, err
-	}
-	defer unlock()
+func resolveTemplate(template string) (shape builtinShape, typescript bool, err error) {
 	if template == "typescript" || template == "merge-queue-typescript" {
-		return scaffoldTypeScriptPipeline(sparkwingDir, found, inv)
+		return builtinShape{}, true, nil
 	}
-
 	shape, ok := builtinShapeByName(template)
 	if !ok {
-		return pipelineFiles{}, fmt.Errorf("new: unknown shape %q -- pipeline new takes a shape, one of: %s\n"+
+		return builtinShape{}, false, fmt.Errorf("new: unknown shape %q -- pipeline new takes a shape, one of: %s\n"+
 			"  a worked pipeline to read instead: %s",
 			template, strings.Join(append(builtinShapeNames(), "typescript", "merge-queue-typescript"), ", "), followUpCommand("examples --example %s --body", template))
 	}
+	return shape, false, nil
+}
+
+func scaffoldGoPipeline(project *userconfig.LockedProject, cwd string, found bool, shape builtinShape, inv clisurface.Invocation) (pipelineFiles, error) {
+	name := inv.Value("pipeline")
 	if !found {
-		if err := bootstrapDotSparkwing(cwd, sparkwingDir); err != nil {
+		if err := bootstrapDotSparkwing(project); err != nil {
 			return pipelineFiles{}, err
 		}
 	}
@@ -105,11 +116,11 @@ func writePipelineFiles(cwd, template string, inv clisurface.Invocation) (pipeli
 	if err != nil {
 		return pipelineFiles{}, err
 	}
-	file, err := scaffoldGoFromTemplate(sparkwingDir, name, inv.Bool("hidden"), inv.Value("short"), shape.src, trigger)
+	file, err := scaffoldGoFromTemplate(project, name, inv.Bool("hidden"), inv.Value("short"), shape.src, trigger)
 	if err != nil {
 		return pipelineFiles{}, err
 	}
-	return pipelineFiles{sparkwingDir, file, !found, trigger}, nil
+	return pipelineFiles{file, !found, trigger}, nil
 }
 
 func printExamplesHint() {
@@ -347,9 +358,9 @@ func renderBuiltinTemplate(name, short, tmpl string) string {
 	).Replace(tmpl)
 }
 
-func scaffoldGoFromTemplate(sparkwingDir, name string, hidden bool, short, tmpl, trigger string) (string, error) {
+func scaffoldGoFromTemplate(project *userconfig.LockedProject, name string, hidden bool, short, tmpl, trigger string) (string, error) {
 	struct_ := kebabToPascal(name)
-	file := filepath.Join(sparkwingDir, "jobs", goJobFilename(name))
+	file := filepath.Join(project.Dir(), "jobs", goJobFilename(name))
 	// #nosec G703 -- the pipeline name is validated as kebab-case before scaffolding in the selected project
 	if _, err := os.Stat(file); err == nil {
 		return "", fmt.Errorf("refusing to overwrite %s\n  pick a different --pipeline, or delete the file first if you want to regenerate", file)
@@ -359,15 +370,15 @@ func scaffoldGoFromTemplate(sparkwingDir, name string, hidden bool, short, tmpl,
 	if err := os.WriteFile(file, []byte(body), 0o644); err != nil {
 		return "", err
 	}
-	if err := appendPipelinesYAML(sparkwingDir, name, struct_, hidden, trigger); err != nil {
+	if err := appendPipelinesYAML(project, name, struct_, hidden, trigger); err != nil {
 		// #nosec G703 -- rollback removes the validated pipeline filename this scaffold just wrote
 		return "", errors.Join(err, os.Remove(file))
 	}
 	return file, nil
 }
 
-func finishScaffold(files pipelineFiles, name, mode string) error {
-	sparkwingDir, file, bootstrapped, trigger := files.sparkwingDir, files.file, files.bootstrapped, files.trigger
+func finishScaffold(project *userconfig.LockedProject, files pipelineFiles, name, mode string) error {
+	sparkwingDir, file, bootstrapped, trigger := project.Dir(), files.file, files.bootstrapped, files.trigger
 	typescript, err := pipelineentry.IsTypeScript(sparkwingDir)
 	if err != nil {
 		return err
@@ -376,16 +387,18 @@ func finishScaffold(files pipelineFiles, name, mode string) error {
 	if typescript {
 		ignored = "node_modules/"
 	}
-	if err := ensureGitignoreEntry(sparkwingDir, ignored); err != nil {
+	if err := ensureGitignoreEntry(project, ignored); err != nil {
 		fmt.Fprintf(os.Stderr, "init: note: could not update .sparkwing/.gitignore; add %s to an ignore file: %v\n", ignored, err)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), userconfig.ProjectHoldLimit)
+	defer cancel()
 	tidied := false
 	if typescript {
-		if err := lockTypeScriptSkeleton(context.Background(), sparkwingDir); err != nil {
+		if err := lockTypeScriptSkeleton(ctx, project); err != nil {
 			return err
 		}
 	} else {
-		tidied, err = tidySkeleton(context.Background(), sparkwingDir)
+		tidied, err = tidySkeleton(ctx, project)
 		if err != nil {
 			return err
 		}
@@ -889,8 +902,8 @@ func init() {
 }
 `
 
-func appendPipelinesYAML(sparkwingDir, name, entrypoint string, hidden bool, trigger string) error {
-	path := filepath.Join(sparkwingDir, projectconfig.Filename)
+func appendPipelinesYAML(project *userconfig.LockedProject, name, entrypoint string, hidden bool, trigger string) error {
+	path := filepath.Join(project.Dir(), projectconfig.Filename)
 	existing, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -945,7 +958,7 @@ func appendPipelinesYAML(sparkwingDir, name, entrypoint string, hidden bool, tri
 	if _, err := projectconfig.Parse(b.Bytes()); err != nil {
 		return err
 	}
-	return os.WriteFile(path, b.Bytes(), 0o644)
+	return fssecure.ReplaceContent(path, b.Bytes())
 }
 
 func triggerEvents(trigger string) []string {

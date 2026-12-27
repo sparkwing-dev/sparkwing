@@ -12,6 +12,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/sparkwing-dev/sparkwing/internal/fssecure"
 	"github.com/sparkwing-dev/sparkwing/internal/limits"
 	"github.com/sparkwing-dev/sparkwing/internal/sparks"
 	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
@@ -107,6 +108,7 @@ func LoadSparksManifest(sparkwingDir string) (*sparks.Manifest, error) {
 }
 
 // WriteSparksSection replaces the sparks section, preserving other sections, comments and key order.
+// It takes no lock, so an edit another process makes at the same time can be lost.
 func WriteSparksSection(path string, libs []sparks.Library) error {
 	doc, root, err := loadDocument(path)
 	if err != nil {
@@ -181,5 +183,5 @@ func writeDocument(path string, doc *yaml.Node) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, buf.Bytes(), 0o644)
+	return fssecure.ReplaceContent(path, buf.Bytes())
 }

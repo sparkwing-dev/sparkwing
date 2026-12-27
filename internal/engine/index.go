@@ -19,6 +19,7 @@ import (
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/buildinfo"
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
+	"github.com/sparkwing-dev/sparkwing/internal/fssecure"
 	"github.com/sparkwing-dev/sparkwing/internal/limits"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
@@ -294,31 +295,7 @@ func (r *Resolver) saveIndex(candidate VerifiedIndex) error {
 		return err
 	}
 	name := candidate.index.PublishedAt.UTC().Format("20060102T150405.000000000") + "-" + digest(candidate.signed.Body) + ".json"
-	return atomicWrite(filepath.Join(dir, name), body, 0o600)
-}
-
-func atomicWrite(path string, body []byte, mode os.FileMode) (result error) {
-	file, err := os.CreateTemp(filepath.Dir(path), ".write-")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err := os.Remove(file.Name()); err != nil && !os.IsNotExist(err) && result == nil {
-			result = err
-		}
-	}()
-	if err := file.Chmod(mode); err != nil {
-		closeErr := file.Close()
-		return fmt.Errorf("set staged mode: %w (close: %v)", err, closeErr)
-	}
-	if _, err := file.Write(body); err != nil {
-		closeErr := file.Close()
-		return fmt.Errorf("write staged file: %w (close: %v)", err, closeErr)
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), path)
+	return fssecure.ReplaceFile(filepath.Join(dir, name), body, 0o600)
 }
 
 func indexResult(index VerifiedIndex, err error) IndexResult {

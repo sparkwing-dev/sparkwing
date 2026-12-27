@@ -52,7 +52,14 @@ func Vendor(ctx context.Context, sparkwingDir, modulePath string) (*VendorResult
 	}
 
 	relReplace := "./" + path.Join(vendoredDirName, base)
-	if err := installVendored(ctx, sparkwingDir, modulePath, srcDir, dest, relReplace); err != nil {
+	project, err := userconfig.LockProject(ctx, sparkwingDir)
+	if err != nil {
+		return nil, fmt.Errorf("sparks: %w", err)
+	}
+	// safety: the lock is held through tidy, which loads every vendored tree and refuses a go.mod
+	// that changes while it works, so a concurrent run would fail both.
+	defer project.Unlock()
+	if err := installVendored(ctx, project, modulePath, srcDir, dest, relReplace); err != nil {
 		return nil, err
 	}
 
@@ -67,11 +74,11 @@ func Vendor(ctx context.Context, sparkwingDir, modulePath string) (*VendorResult
 // safety: locked, because a concurrent run rewrites go.mod in place and a half-read file
 // would silently select the latest version.
 func plannedVersion(ctx context.Context, sparkwingDir, modulePath, dest string) (string, error) {
-	unlock, err := userconfig.LockProject(ctx, filepath.Dir(sparkwingDir))
+	project, err := userconfig.LockProject(ctx, sparkwingDir)
 	if err != nil {
 		return "", fmt.Errorf("sparks: %w", err)
 	}
-	defer unlock()
+	defer project.Unlock()
 	goModPath := filepath.Join(sparkwingDir, goModFilename)
 	raw, err := os.ReadFile(goModPath)
 	if err != nil {
@@ -86,14 +93,7 @@ func plannedVersion(ctx context.Context, sparkwingDir, modulePath, dest string) 
 	return "latest", nil
 }
 
-// safety: the lock is held through tidy, which loads every vendored tree and refuses a go.mod
-// that changes while it works, so a concurrent run would fail both.
-func installVendored(ctx context.Context, sparkwingDir, modulePath, srcDir, dest, relReplace string) error {
-	unlock, err := userconfig.LockProject(ctx, filepath.Dir(sparkwingDir))
-	if err != nil {
-		return fmt.Errorf("sparks: %w", err)
-	}
-	defer unlock()
+func installVendored(ctx context.Context, project *userconfig.LockedProject, modulePath, srcDir, dest, relReplace string) error {
 	if err := refuseExisting(dest); err != nil {
 		return err
 	}
@@ -106,15 +106,10 @@ func installVendored(ctx context.Context, sparkwingDir, modulePath, srcDir, dest
 	if err := makeTreeWritable(dest); err != nil {
 		return err
 	}
-	goModPath := filepath.Join(sparkwingDir, goModFilename)
-	raw, err := os.ReadFile(goModPath)
-	if err != nil {
-		return fmt.Errorf("sparks: read %s: %w", goModPath, err)
-	}
-	if err := addReplaceDirective(goModPath, raw, modulePath, relReplace); err != nil {
+	if err := addReplaceDirective(project, modulePath, relReplace); err != nil {
 		return err
 	}
-	return goModTidy(ctx, sparkwingDir)
+	return goModTidy(ctx, project)
 }
 
 func refuseExisting(dest string) error {
@@ -240,28 +235,30 @@ func makeTreeWritable(root string) error {
 	})
 }
 
-func addReplaceDirective(goModPath string, rawGoMod []byte, modulePath, relReplace string) error {
-	f, err := modfile.Parse(goModPath, rawGoMod, nil)
+func addReplaceDirective(project *userconfig.LockedProject, modulePath, relReplace string) error {
+	goModPath := filepath.Join(project.Dir(), goModFilename)
+	err := userconfig.EditUnderFileLock(goModPath, func(raw []byte) ([]byte, error) {
+		f, err := modfile.Parse(goModPath, raw, nil)
+		if err != nil {
+			return nil, err
+		}
+		if err := f.AddReplace(modulePath, "", relReplace, ""); err != nil {
+			return nil, err
+		}
+		f.Cleanup()
+		return f.Format()
+	})
 	if err != nil {
-		return fmt.Errorf("sparks: parse %s: %w", goModPath, err)
-	}
-	if err := f.AddReplace(modulePath, "", relReplace, ""); err != nil {
-		return fmt.Errorf("sparks: add replace for %s: %w", modulePath, err)
-	}
-	f.Cleanup()
-	formatted, err := f.Format()
-	if err != nil {
-		return fmt.Errorf("sparks: format %s: %w", goModPath, err)
-	}
-	if err := userconfig.RewriteUnderFileLock(goModPath, formatted); err != nil {
-		return fmt.Errorf("sparks: write %s: %w", goModPath, err)
+		return fmt.Errorf("sparks: add replace for %s to %s: %w", modulePath, goModPath, err)
 	}
 	return nil
 }
 
-func goModTidy(ctx context.Context, sparkwingDir string) error {
+func goModTidy(ctx context.Context, project *userconfig.LockedProject) error {
+	ctx, cancel := context.WithTimeout(ctx, userconfig.ProjectHoldLimit)
+	defer cancel()
 	cmd := procenv.ControlCommandContext(ctx, os.Environ(), "go", "mod", "tidy")
-	cmd.Dir = sparkwingDir
+	cmd.Dir = project.Dir()
 
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("sparks: go mod tidy: %w: %s", err, string(out))

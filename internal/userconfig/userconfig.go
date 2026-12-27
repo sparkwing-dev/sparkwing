@@ -1,4 +1,5 @@
-// Package userconfig owns the complete machine settings schema and private file edits.
+// Package userconfig owns the complete machine settings schema, private file edits
+// and the lock every edit of a project file takes.
 package userconfig
 
 import (

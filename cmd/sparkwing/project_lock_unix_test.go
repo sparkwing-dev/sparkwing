@@ -5,6 +5,8 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
+	"github.com/sparkwing-dev/sparkwing/pkg/projectconfig"
 )
 
 // safety: a plain flock on the directory stands in for another sparkwing process, so
@@ -143,33 +146,6 @@ func TestPipelineNewEditsTheProjectItLocked(t *testing.T) {
 	}
 }
 
-func TestGitignoreEntryWaitsForAnotherProjectEditor(t *testing.T) {
-	root := t.TempDir()
-	sparkwingDir := filepath.Join(root, ".sparkwing")
-	writeProjectFixture(t, sparkwingDir, map[string]string{".gitignore": ""})
-	release := holdProject(t, root)
-
-	reader, writer, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	original := os.Stderr
-	os.Stderr = writer
-	t.Cleanup(func() { os.Stderr = original })
-	done := make(chan error, 1)
-	go func() {
-		done <- ensureGitignoreEntry(sparkwingDir, "added-entry")
-		_ = writer.Close()
-	}()
-	if lines := bufio.NewScanner(reader); !lines.Scan() {
-		t.Fatalf("edited .gitignore while another command held the project: %v", <-done)
-	}
-	release()
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestPipelineNewWorksWithoutAUsableHome(t *testing.T) {
 	readOnly := func(t *testing.T, path string, mode os.FileMode) string {
 		t.Helper()
@@ -222,6 +198,143 @@ func TestPipelineNewWorksWithoutAUsableHome(t *testing.T) {
 			body, err := os.ReadFile(filepath.Join(sparkwingDir, "sparkwing.yaml"))
 			if err != nil || !strings.Contains(string(body), "name: homeless") {
 				t.Errorf("registry = %q, %v; want the pipeline registered", body, err)
+			}
+		})
+	}
+}
+
+// safety: the fake tool stops inside the call that edits the module files, so the lock is judged while they change.
+func requireProjectHeldDuring(t *testing.T, root, tool, call string, run func() error) {
+	t.Helper()
+	bin, pipes := t.TempDir(), t.TempDir()
+	open := func(name string) *os.File {
+		t.Helper()
+		path := filepath.Join(pipes, name)
+		if err := syscall.Mkfifo(path, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// safety: opening a pipe for both directions does not wait for its other end.
+		pipe, err := os.OpenFile(path, os.O_RDWR, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = pipe.Close() })
+		return pipe
+	}
+	started, resume := open("started"), open("resume")
+	script := "#!/bin/sh\ncase \"$1\" in\n  " + call + ") echo started > '" + started.Name() + "'; read -r _ < '" + resume.Name() + "';;\n  env) exit 1;;\nesac\n"
+	if err := os.WriteFile(filepath.Join(bin, tool), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	done := make(chan error, 1)
+	go func() { done <- run() }()
+	if _, err := bufio.NewReader(started).ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); !errors.Is(err, syscall.EWOULDBLOCK) {
+		t.Errorf("locking the project while %s edits it = %v, want it held", tool, err)
+	}
+	if _, err := resume.WriteString("resume\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPipelineNewHoldsTheProjectWhileItResolvesDependencies(t *testing.T) {
+	cases := []struct{ template, tool, call string }{{"minimal", "go", "mod"}, {"typescript", "npm", "install"}}
+	for _, tc := range cases {
+		t.Run(tc.tool, func(t *testing.T) {
+			root := t.TempDir()
+			requireProjectHeldDuring(t, root, tc.tool, tc.call, func() error {
+				command := exec.CommandContext(t.Context(), os.Args[0], "pipeline", "new", "--pipeline", "resolver", "--template", tc.template, "-o", "plain")
+				command.Dir = root
+				if out, err := command.CombinedOutput(); err != nil {
+					return fmt.Errorf("pipeline new: %w\n%s", err, out)
+				}
+				return nil
+			})
+		})
+	}
+}
+
+func TestReposUpdateHoldsTheProjectWhileItBumps(t *testing.T) {
+	root := t.TempDir()
+	sparkwingDir := filepath.Join(root, ".sparkwing")
+	writeProjectFixture(t, sparkwingDir, goProjectFixture("pipelines: []\n"))
+	requireProjectHeldDuring(t, root, "go", "get", func() error {
+		_, err := execOps{ctx: t.Context()}.Bump(sparkwingDir, "v0.2.0")
+		return err
+	})
+}
+
+func TestProjectEditsReplaceAFileInsteadOfRewritingIt(t *testing.T) {
+	cases := []struct{ name, file, template string }{
+		{"go pipeline registered", projectconfig.Filename, "minimal"},
+		{"typescript pipeline registered", projectconfig.Filename, "typescript"},
+		{"typescript pipeline imported", "index.ts", "typescript"},
+		{"spark declared", projectconfig.Filename, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			sparkwingDir := filepath.Join(root, ".sparkwing")
+			fakeNPM(t, 0)
+			run := func(args ...string) {
+				t.Helper()
+				command := exec.CommandContext(t.Context(), os.Args[0], append(args, "-o", "plain")...)
+				command.Dir = root
+				if out, err := command.CombinedOutput(); err != nil {
+					t.Fatalf("%v: %v\n%s", args, err, out)
+				}
+			}
+			template := tc.template
+			if template == "" {
+				template = "minimal"
+			}
+			run("pipeline", "new", "--pipeline", "first", "--template", template)
+			path, linked := filepath.Join(sparkwingDir, tc.file), filepath.Join(root, "linked-"+tc.file)
+			if err := os.Rename(path, linked); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(linked, path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(linked, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// safety: a reader that opened the file before the edit stands in for one in the middle of reading it.
+			reader, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reader.Close()
+
+			if tc.template == "" {
+				run("pipeline", "sparks", "add", "--source", "example.com/second")
+			} else {
+				run("pipeline", "new", "--pipeline", "second", "--template", tc.template)
+			}
+
+			if body, err := io.ReadAll(reader); err != nil || string(body) != string(before) {
+				t.Errorf("a reader already in %s saw %q, %v; want the file it opened", tc.file, body, err)
+			}
+			if body, err := os.ReadFile(linked); err != nil || !strings.Contains(string(body), "second") {
+				t.Errorf("the edited file = %q, %v; want the new entry behind the link", body, err)
+			}
+			if info, err := os.Stat(linked); err != nil || info.Mode().Perm() != 0o600 {
+				t.Errorf("mode after the edit = %v, %v; want it kept at 0600", info.Mode(), err)
 			}
 		})
 	}

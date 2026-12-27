@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 	"github.com/sparkwing-dev/sparkwing/pkg/projectconfig"
 )
 
@@ -33,6 +34,16 @@ func writeProjectFixture(t *testing.T, sparkwingDir string, files map[string]str
 			t.Fatal(err)
 		}
 	}
+}
+
+func lockProject(t *testing.T, sparkwingDir string) *userconfig.LockedProject {
+	t.Helper()
+	project, err := userconfig.LockProject(t.Context(), sparkwingDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(project.Unlock)
+	return project
 }
 
 func TestConcurrentProjectEditsKeepEveryEntry(t *testing.T) {

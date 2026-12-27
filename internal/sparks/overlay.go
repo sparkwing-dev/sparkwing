@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/sparkwing-dev/sparkwing/internal/fssecure"
 	"github.com/sparkwing-dev/sparkwing/internal/gotoolchain"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
@@ -57,8 +58,13 @@ func writeOverlay(ctx context.Context, sparkwingDir string, resolved map[string]
 		return false, nil
 	}
 
-	// #nosec G703 -- the overlay file inside this repository's own .sparkwing directory
-	if err := os.WriteFile(overlayPath, overlayBytes, 0o644); err != nil {
+	// safety: every run comes through here without the project lock, and the go command of another
+	// run may be reading the overlay, so it is rewritten under the file lock go takes.
+	err = userconfig.EditUnderFileLock(overlayPath, func([]byte) ([]byte, error) { return overlayBytes, nil })
+	if errors.Is(err, os.ErrNotExist) {
+		err = fssecure.ReplaceFile(overlayPath, overlayBytes, 0o644)
+	}
+	if err != nil {
 		return false, fmt.Errorf("sparks: write overlay: %w", err)
 	}
 
@@ -67,10 +73,8 @@ func writeOverlay(ctx context.Context, sparkwingDir string, resolved map[string]
 			return false, err
 		}
 	} else {
-		if _, err := os.Stat(sumPath); errors.Is(err, os.ErrNotExist) {
-			if err := os.WriteFile(sumPath, nil, 0o644); err != nil {
-				return false, fmt.Errorf("sparks: touch sum: %w", err)
-			}
+		if err := touchSum(sumPath); err != nil {
+			return false, err
 		}
 	}
 
@@ -160,10 +164,17 @@ func materializeSum(ctx context.Context, workDir, overlayPath, sumPath string) e
 	// bug: a module set fully satisfied by replace directives downloads nothing
 	// and writes no sum, which would otherwise read as a materialization that
 	// never ran and repeat this download on every resolve.
-	if _, statErr := os.Stat(sumPath); errors.Is(statErr, os.ErrNotExist) {
-		if werr := os.WriteFile(sumPath, nil, 0o644); werr != nil {
-			return fmt.Errorf("sparks: touch sum: %w", werr)
-		}
+	return touchSum(sumPath)
+}
+
+// safety: it opens without truncating, because the go command of another run may have just written the sum.
+func touchSum(sumPath string) error {
+	file, err := os.OpenFile(sumPath, os.O_RDONLY|os.O_CREATE, 0o644)
+	if err != nil {
+		return fmt.Errorf("sparks: touch sum: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("sparks: touch sum: %w", err)
 	}
 	return nil
 }
@@ -205,11 +216,11 @@ func assertGoModUntouched(path string, before []byte) error {
 	return nil
 }
 
-func ensureGitignore(ctx context.Context, sparkwingDir string) error {
+func overlayIgnore(sparkwingDir string) (target string, lines []string) {
 	// safety: an ancestor's .git belongs to someone else, and an anchored pattern
 	// written there would not match this project's files anyway.
-	target := filepath.Join(sparkwingDir, ".gitignore")
-	lines := []string{OverlayModfileName, overlaySumfileName}
+	target = filepath.Join(sparkwingDir, ".gitignore")
+	lines = []string{OverlayModfileName, overlaySumfileName}
 	if projectRoot := filepath.Dir(sparkwingDir); isGitCheckoutRoot(projectRoot) {
 		target = filepath.Join(projectRoot, ".gitignore")
 		if filepath.Base(sparkwingDir) == ".sparkwing" {
@@ -221,17 +232,26 @@ func ensureGitignore(ctx context.Context, sparkwingDir string) error {
 			}
 		}
 	}
+	return target, lines
+}
 
+func ensureGitignore(ctx context.Context, sparkwingDir string) error {
+	target, lines := overlayIgnore(sparkwingDir)
 	// safety: every run comes through here, so one that needs no edit must not wait behind
 	// a command holding the project; the file is read again under the lock before a write.
 	if _, missing, err := missingIgnoreLines(target, lines); err != nil || len(missing) == 0 {
 		return err
 	}
-	unlock, err := userconfig.LockProject(ctx, filepath.Dir(sparkwingDir))
+	project, err := userconfig.LockProject(ctx, sparkwingDir)
 	if err != nil {
 		return fmt.Errorf("sparks: %w", err)
 	}
-	defer unlock()
+	defer project.Unlock()
+	return addOverlayIgnore(project)
+}
+
+func addOverlayIgnore(project *userconfig.LockedProject) error {
+	target, lines := overlayIgnore(project.Dir())
 	existing, missing, err := missingIgnoreLines(target, lines)
 	if err != nil || len(missing) == 0 {
 		return err
@@ -248,7 +268,7 @@ func ensureGitignore(ctx context.Context, sparkwingDir string) error {
 		buf.WriteString(line)
 		buf.WriteByte('\n')
 	}
-	if err := os.WriteFile(target, buf.Bytes(), 0o644); err != nil {
+	if err := fssecure.ReplaceContent(target, buf.Bytes()); err != nil {
 		return fmt.Errorf("sparks: write .gitignore: %w", err)
 	}
 	return nil

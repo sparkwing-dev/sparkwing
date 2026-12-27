@@ -445,11 +445,11 @@ func runSparksAdd(inv clisurface.Invocation) error {
 	if err != nil {
 		return err
 	}
-	unlock, err := userconfig.LockProject(context.Background(), filepath.Dir(sparkwingDir))
+	project, err := userconfig.LockProject(context.Background(), sparkwingDir)
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	defer project.Unlock()
 	m, path, err := loadManifestForWrite(sparkwingDir)
 	if err != nil {
 		return err
@@ -463,7 +463,7 @@ func runSparksAdd(inv clisurface.Invocation) error {
 	m.Libraries = append(m.Libraries, sparks.Library{
 		Name: libName, Source: source, Version: version,
 	})
-	if err := writeSparksYAML(path, m); err != nil {
+	if err := writeSparksYAML(project, m); err != nil {
 		return err
 	}
 	return writeSparkMutation("added", m.Libraries[len(m.Libraries)-1], path, output)
@@ -483,11 +483,11 @@ func runSparksRemove(inv clisurface.Invocation) error {
 	if err != nil {
 		return err
 	}
-	unlock, err := userconfig.LockProject(context.Background(), filepath.Dir(sparkwingDir))
+	project, err := userconfig.LockProject(context.Background(), sparkwingDir)
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	defer project.Unlock()
 	m, path, err := loadManifestForWrite(sparkwingDir)
 	if err != nil {
 		return err
@@ -504,7 +504,7 @@ func runSparksRemove(inv clisurface.Invocation) error {
 	}
 	removed := m.Libraries[idx]
 	m.Libraries = append(m.Libraries[:idx], m.Libraries[idx+1:]...)
-	if err := writeSparksYAML(path, m); err != nil {
+	if err := writeSparksYAML(project, m); err != nil {
 		return err
 	}
 	return writeSparkMutation("removed", removed, path, output)
@@ -614,6 +614,6 @@ func sparksResolveAndWrite(ctx context.Context, sparkwingDir string) (bool, erro
 	return sparks.ResolveAndWrite(ctx, sparkwingDir, m)
 }
 
-func writeSparksYAML(path string, m *sparks.Manifest) error {
-	return projectconfig.WriteSparksSection(path, m.Libraries)
+func writeSparksYAML(project *userconfig.LockedProject, m *sparks.Manifest) error {
+	return projectconfig.WriteSparksSection(filepath.Join(project.Dir(), projectconfig.Filename), m.Libraries)
 }
