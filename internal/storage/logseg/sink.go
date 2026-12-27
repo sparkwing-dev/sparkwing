@@ -37,6 +37,9 @@ type Uploader interface {
 	PutSegment(ctx context.Context, seg Segment, body []byte) error
 	// PutManifest seals the persisted stream; identical replay succeeds and conflicting seals return errSealed.
 	PutManifest(ctx context.Context, m Manifest) error
+	// SealIncomplete seals a stream after PutManifest failed, so readers get [UploadFailureReason] of cause instead
+	// of waiting for the writer's grace to lapse. It keeps recorded segments and never replaces an existing seal.
+	SealIncomplete(ctx context.Context, cause error) error
 }
 
 // errSealed rejects a final payload that conflicts with the persisted stream seal.
@@ -125,6 +128,7 @@ type Sink struct {
 	uploaded          []Segment
 	truncated         bool
 	persistenceFailed bool
+	uploadErr         error
 	dropped           int64
 	closed            bool
 
@@ -273,6 +277,9 @@ func (s *Sink) drain(ctx context.Context) bool {
 		if err != nil {
 			s.opts.Logger.Warn("log segment upload failed; the sink keeps it and tries again",
 				"subject", s.opts.Subject, "segment", seg.N, "err", err)
+			s.mu.Lock()
+			s.uploadErr = err
+			s.mu.Unlock()
 			return false
 		}
 		s.mu.Lock()
@@ -353,6 +360,9 @@ func (s *Sink) Close(ctx context.Context, end End) (Manifest, error) {
 	m := s.manifestLocked(allUploaded, end)
 	s.mu.Unlock()
 	err := s.retry(ctx, func() error { return s.up.PutManifest(ctx, m) })
+	if err != nil {
+		err = errors.Join(err, s.up.SealIncomplete(ctx, err))
+	}
 	name := s.spool.Name()
 	if rerr := os.Remove(name); rerr != nil {
 		s.opts.Logger.Warn("remove log spool", "path", name, "err", rerr)
@@ -380,7 +390,7 @@ func (s *Sink) manifestLocked(allUploaded bool, end End) Manifest {
 	case s.persistenceFailed:
 		m.Status, m.Reason = statusIncomplete, "log persistence failed"
 	case !allUploaded:
-		m.Status, m.Reason = statusIncomplete, reasonUploadFailed
+		m.Status, m.Reason = statusIncomplete, UploadFailureReason(s.uploadErr)
 	case end.IncompleteReason != "":
 		m.Status, m.Reason = statusIncomplete, end.IncompleteReason
 	case s.truncated:

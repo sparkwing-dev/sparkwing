@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"strings"
@@ -71,6 +72,11 @@ func (r *nativeLogRecords) PutSegment(_ context.Context, segment logseg.Segment,
 func (r *nativeLogRecords) PutManifest(_ context.Context, manifest logseg.Manifest) error {
 	r.view.Complete = manifest.Status == logseg.StatusComplete
 	r.view.IncompleteReason = manifest.Reason
+	return nil
+}
+
+func (r *nativeLogRecords) SealIncomplete(_ context.Context, cause error) error {
+	r.view.IncompleteReason = cause.Error()
 	return nil
 }
 
@@ -268,6 +274,8 @@ type stalledLogUploader struct {
 }
 
 func (*stalledLogUploader) PutSegment(context.Context, logseg.Segment, []byte) error { return nil }
+func (*stalledLogUploader) SealIncomplete(ctx context.Context, _ error) error        { return ctx.Err() }
+
 func (u *stalledLogUploader) PutManifest(ctx context.Context, _ logseg.Manifest) error {
 	defer close(u.done)
 	return u.wait(ctx)
@@ -538,6 +546,8 @@ func (*cancelledLogUploader) PutSegment(ctx context.Context, _ logseg.Segment, _
 	return ctx.Err()
 }
 
+func (*cancelledLogUploader) SealIncomplete(ctx context.Context, _ error) error { return ctx.Err() }
+
 func (u *cancelledLogUploader) PutManifest(ctx context.Context, m logseg.Manifest) error {
 	u.manifest = m
 	return ctx.Err()
@@ -668,6 +678,12 @@ func (u *fencedLogUploader) PutSegment(ctx context.Context, segment logseg.Segme
 	return err
 }
 
+func (u *fencedLogUploader) SealIncomplete(ctx context.Context, cause error) error {
+	commit := u.commit
+	commit.Final, commit.IncompleteReason = true, cause.Error()
+	return u.tenant.RecordSegments(ctx, commit)
+}
+
 func (u *fencedLogUploader) PutManifest(ctx context.Context, manifest logseg.Manifest) error {
 	commit := u.commit
 	commit.Final = true
@@ -790,4 +806,44 @@ func retrySealsBeforeFence(t *testing.T, keeper bool) {
 			}
 		}
 	})
+}
+
+type refusingLogUploader struct {
+	manifests int
+	sealed    []error
+}
+
+func (*refusingLogUploader) PutSegment(context.Context, logseg.Segment, []byte) error { return nil }
+
+func (u *refusingLogUploader) PutManifest(context.Context, logseg.Manifest) error {
+	u.manifests++
+	return errLogStorageRefused
+}
+
+func (u *refusingLogUploader) SealIncomplete(_ context.Context, cause error) error {
+	u.sealed = append(u.sealed, cause)
+	return nil
+}
+
+var errLogStorageRefused = errors.New("log storage refused the manifest")
+
+func TestRefusedManifestSealsTheStream(t *testing.T) {
+	for _, output := range []bool{false, true} {
+		t.Run(fmt.Sprintf("output=%v", output), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				up := &refusingLogUploader{}
+				logs := &localLogs{run: "run", masker: secrets.NewMasker(), upload: func(context.Context, capability.Principal, blob.LogSubject) (logseg.Uploader, error) { return up, nil }}
+				logs.bind(capability.Principal{Capability: capability.Capability{Team: "team", Unit: capability.UnitNode, Binding: capability.Binding{RunID: "run", NodeID: "job", Generation: 1}}}, 1)
+				if output {
+					if err := logs.write(t.Context(), "run", "job", nodewire.FrameLog{Message: "output"}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				<-logs.finish(t.Context(), "")
+				if up.manifests == 0 || len(up.sealed) != 1 || !errors.Is(up.sealed[0], errLogStorageRefused) {
+					t.Fatalf("manifests=%d seals=%v, want one seal carrying the refusal", up.manifests, up.sealed)
+				}
+			})
+		})
+	}
 }

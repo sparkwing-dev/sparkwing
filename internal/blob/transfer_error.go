@@ -10,6 +10,25 @@ import (
 	"syscall"
 )
 
+// safety: a storage response can hold a signed URL, so only these fixed reasons reach the uploader's error.
+type uploadRefusal string
+
+const (
+	refusedLongName   uploadRefusal = "the object name is longer than the storage filesystem allows; shorten the job name"
+	refusedOtherBytes uploadRefusal = "a different object already has this name; if two job names differ only by letter case, rename one"
+	refusedWrite      uploadRefusal = "the controller could not write the object; its log names the cause"
+)
+
+func (r uploadRefusal) Error() string { return string(r) }
+
+// UploadRefusal returns the fixed reason a storage server gave for refusing an upload, or "" when err carries none.
+// The rest of err can name hosts and URLs that log readers must not see.
+func UploadRefusal(err error) string {
+	var refusal uploadRefusal
+	errors.As(err, &refusal)
+	return string(refusal)
+}
+
 type transferFailure struct {
 	method, host, class string
 	attempts            int
@@ -20,6 +39,9 @@ type transferFailure struct {
 
 func (e *transferFailure) Error() string {
 	message := fmt.Sprintf("signed blob %s %s: %s (attempts=%d)", e.method, e.host, e.class, e.attempts)
+	if refusal := UploadRefusal(e.cause); refusal != "" {
+		message += ": " + refusal
+	}
 	if e.notRetriedReason != "" {
 		message += "; " + e.notRetriedReason + "; not retried"
 	}

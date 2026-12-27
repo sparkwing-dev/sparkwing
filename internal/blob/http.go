@@ -64,6 +64,12 @@ func (c TransferClient) Transfer(ctx context.Context, transfer SignedTransfer, b
 		if err := errors.Join(readErr, drainErr, body.Close()); err != nil {
 			return nil, err
 		}
+		var envelope struct {
+			Error *apierr.Error `json:"error"`
+		}
+		if json.Unmarshal(payload, &envelope) != nil || envelope.Error == nil {
+			envelope.Error = &apierr.Error{}
+		}
 		switch response.StatusCode {
 		case http.StatusNotFound:
 			return nil, ErrNotFound
@@ -71,11 +77,8 @@ func (c TransferClient) Transfer(ctx context.Context, transfer SignedTransfer, b
 			return nil, ErrPreconditionFailed
 		case http.StatusConflict:
 			failure := &apierr.Error{Code: apierr.Conflict, Message: "signed blob transfer: HTTP 409: object conflict"}
-			var envelope struct {
-				Error *apierr.Error `json:"error"`
-			}
 			// safety: storage responses can contain credentials; retain only this fixed public reason.
-			if json.Unmarshal(payload, &envelope) == nil && envelope.Error != nil && envelope.Error.Code == apierr.Conflict && envelope.Error.Message == "object integrity mismatch" {
+			if envelope.Error.Code == apierr.Conflict && envelope.Error.Message == "object integrity mismatch" {
 				failure.Message = "object integrity mismatch"
 			}
 			return nil, failure
@@ -83,7 +86,14 @@ func (c TransferClient) Transfer(ctx context.Context, transfer SignedTransfer, b
 			if response.StatusCode == http.StatusForbidden && method == http.MethodGet {
 				return nil, errors.New("signed blob transfer: HTTP 403: download links may expire; re-run the command to request a fresh link")
 			}
-			return nil, fmt.Errorf("signed blob transfer: HTTP %d", response.StatusCode)
+			err := fmt.Errorf("signed blob transfer: HTTP %d", response.StatusCode)
+			// safety: storage responses can contain credentials; retain only these fixed public reasons.
+			refusal := uploadRefusal(envelope.Error.Message)
+			switch refusal {
+			case refusedLongName, refusedOtherBytes, refusedWrite:
+				return nil, errors.Join(err, refusal)
+			}
+			return nil, err
 		}
 	}
 	return privateTransferBody{response.Body}, nil

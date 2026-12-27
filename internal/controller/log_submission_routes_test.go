@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -368,5 +370,137 @@ func TestLogSigningNeverReadsTheBucketLifecycle(t *testing.T) {
 	}
 	if reads != 0 {
 		t.Fatalf("log signing read the bucket lifecycle %d times; a backstop rule is checked at startup only", reads)
+	}
+}
+
+type storageFault struct {
+	logseg.Uploader
+	beforeManifest func()
+	loseSealReply  bool
+}
+
+func (u storageFault) PutManifest(ctx context.Context, manifest logseg.Manifest) error {
+	u.beforeManifest()
+	err := u.Uploader.PutManifest(ctx, manifest)
+	if err == nil && u.loseSealReply {
+		return errors.New("connection reset after the seal was recorded")
+	}
+	return err
+}
+
+func TestRefusedLogObjectsSealTheStreamWithTheirCause(t *testing.T) {
+	const (
+		writeRefused = "upload failed: the controller could not write the object; its log names the cause"
+		nameTaken    = "upload failed: a different object already has this name; if two job names differ only by letter case, rename one"
+	)
+	unavailable := func(t *testing.T, directory string, _ blob.LogSubject) {
+		logs := filepath.Join(directory, "logs")
+		if err := os.Rename(logs, logs+".away"); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(logs, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	taken := func(indexes ...int64) func(*testing.T, string, blob.LogSubject) {
+		return func(t *testing.T, directory string, subject blob.LogSubject) {
+			for _, index := range indexes {
+				key, err := blob.LogObjectKey(subject, "r30", index)
+				if err != nil {
+					t.Fatal(err)
+				}
+				path := filepath.Join(directory, filepath.FromSlash(key))
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte("the other job's log"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	for _, test := range []struct {
+		name, reason                  string
+		beforeSegment, beforeManifest func(t *testing.T, directory string, subject blob.LogSubject)
+		manifestStored, loseSealReply bool
+		lines                         []string
+	}{
+		{name: "storage unavailable throughout", beforeSegment: unavailable, reason: writeRefused},
+		{name: "storage fails reads and writes after a segment", beforeManifest: unavailable, reason: writeRefused, lines: []string{"output"}},
+		{name: "another job holds every path", beforeSegment: taken(0, 1), reason: nameTaken},
+		{name: "another job holds only the segment path", beforeSegment: taken(1), reason: nameTaken, manifestStored: true},
+		{name: "another job holds only the manifest path", beforeSegment: taken(0), reason: nameTaken, lines: []string{"output"}},
+		{name: "complete seal recorded but its reply lost", loseSealReply: true, lines: []string{"output"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			e, _, raw := engineClaimHTTPFixture(t, []capability.Grant{capability.NodesClaim})
+			directory := t.TempDir()
+			objects, err := blob.NewFilesystem(blob.FilesystemOptions{Directory: directory, Endpoint: "http://local", SigningKey: bytes.Repeat([]byte{42}, 32), LogNow: e.Store.LogUploadNow})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = objects.Close() })
+			h := e.Server.WithDataObjects(objects).Handler()
+			response := engineClaimHTTP(t, h, raw, "POST", "/api/v1/runners/claim", `{"runner_version":"v1","kinds":["node"]}`, http.StatusOK)
+			var award controllerwire.ClaimResponse
+			if err := json.Unmarshal(response.Body.Bytes(), &award); err != nil || award.Claim == nil {
+				t.Fatalf("claim: %v", err)
+			}
+			claim := award.Claim
+			engineAdmitBearer(t, e.Store, claim.Capability)
+			engineClaimHTTP(t, h, claim.Capability, "POST", "/api/v1/runs/run/jobs/job/transition", `{"to":"running","cause":"start","source_attempt":0}`, http.StatusOK)
+			host, err := client.NewNodeHostClient(client.EngineOptions{URL: "http://local", HTTP: &http.Client{Transport: localHostRoundTripper{h}}, Bearer: func(context.Context) (string, error) { return claim.Capability, nil }}, "run", "job")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = host.Close() })
+			principal, err := host.Principal(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			subject := blob.LogSubject{Kind: blob.LogJobAttempt, Team: "a", RunID: "run", Attempt: &runspec.AttemptIdentity{Team: "a", RunID: "run", NodeID: "job", Attempt: 1, Generation: claim.Binding.Generation}}
+			if test.beforeSegment != nil {
+				test.beforeSegment(t, directory, subject)
+			}
+			uploader, err := host.LogUploader(t.Context(), principal, subject)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sink, err := logseg.NewSink(t.Context(), storageFault{Uploader: uploader, loseSealReply: test.loseSealReply, beforeManifest: func() {
+				if test.beforeManifest != nil {
+					test.beforeManifest(t, directory, subject)
+				}
+			}}, logseg.Options{Subject: subject, Retries: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := sink.Append([]byte("output\n")); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := sink.Close(t.Context(), logseg.End{}); (err == nil) != test.manifestStored {
+				t.Fatalf("close error = %v with manifest stored = %v", err, test.manifestStored)
+			}
+			if logs := filepath.Join(directory, "logs"); test.beforeManifest != nil {
+				if err := errors.Join(os.Remove(logs), os.Rename(logs+".away", logs)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			reader, _ := memberLogSearchReader(t, e.Store, objects)
+			page, err := reader.ReadLogs(t.Context(), "run", controllerwire.LogQuery{Job: "job", NoEvents: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var lines []string
+			for _, record := range page.Records {
+				lines = append(lines, record.Line)
+			}
+			var want []controllerwire.LogIncomplete
+			if test.reason != "" {
+				want = []controllerwire.LogIncomplete{{Subject: subject, Reason: test.reason}}
+			}
+			if !reflect.DeepEqual(page.Incomplete, want) || !slices.Equal(lines, test.lines) {
+				t.Fatalf("incomplete logs = %+v lines = %q\nwant %+v lines = %q", page.Incomplete, lines, want, test.lines)
+			}
+		})
 	}
 }

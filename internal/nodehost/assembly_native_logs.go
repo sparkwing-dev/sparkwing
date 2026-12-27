@@ -199,7 +199,10 @@ func (s *localLogStream) close(ctx context.Context) error {
 		if s.failed {
 			manifest.Status, manifest.Reason = "incomplete", "log persistence failed"
 		}
-		return s.upload.PutManifest(ctx, manifest)
+		if err := s.upload.PutManifest(ctx, manifest); err != nil {
+			return errors.Join(err, s.upload.SealIncomplete(ctx, err))
+		}
+		return nil
 	}
 	manifest, err := s.sink.Close(ctx, logseg.End{})
 	if err == nil && manifest.Status == "incomplete" {
@@ -295,6 +298,14 @@ func (u *logUpload) PutManifest(ctx context.Context, manifest logseg.Manifest) e
 		return err
 	}
 	return up.PutManifest(ctx, manifest)
+}
+
+func (u *logUpload) SealIncomplete(ctx context.Context, cause error) error {
+	up, err := u.uploader(ctx)
+	if err != nil {
+		return err
+	}
+	return up.SealIncomplete(ctx, cause)
 }
 
 func (l *localLogs) open(node string, create bool) (*localLogStream, error) {

@@ -50,7 +50,7 @@ func TestNativeLogCommitRequiresAcknowledgement(t *testing.T) {
 				return engineResponse(200, `{"recorded":false}`), nil
 			})
 			uploader := &nativeLogUploader{transport: transport, subject: subject, pattern: "/api/v1/claims/{claim}", path: "/api/v1/claims/plan"}
-			err := uploader.commit(t.Context(), nil, &blob.LogUploadCheck{Subject: subject}, "")
+			err := uploader.commit(t.Context(), nil, &blob.LogUploadCheck{Subject: subject}, true, "")
 			if !called || (err == nil) != acknowledged {
 				t.Fatalf("commit acknowledgement lost: called=%v error=%v", called, err)
 			}
@@ -100,7 +100,7 @@ func TestNativeLogUploaderUsesCommittedBearerWithoutMetadataReads(t *testing.T) 
 			if err != nil || calls != 0 {
 				t.Fatalf("opening an uploader contacted the controller: calls=%d error=%v", calls, err)
 			}
-			if err := uploader.(*nativeLogUploader).commit(t.Context(), nil, &blob.LogUploadCheck{Subject: subject}, "tail lost"); err != nil || calls != 1 {
+			if err := uploader.(*nativeLogUploader).commit(t.Context(), nil, &blob.LogUploadCheck{Subject: subject}, true, "tail lost"); err != nil || calls != 1 {
 				t.Fatalf("log commit lost its bound bearer: calls=%d error=%v", calls, err)
 			}
 			p.Capability.Digest = sha256.Sum256([]byte("another-award"))
@@ -356,5 +356,49 @@ func TestNativeLogUploaderRecoversLostPutResponseBeforeCommit(t *testing.T) {
 	}
 	if !lost || storage.puts != 1 || storage.refused != 1 || storage.commits != 1 || len(uploader.segments) != 1 {
 		t.Fatalf("lost=%v puts=%d replays=%d commits=%d", lost, storage.puts, storage.refused, storage.commits)
+	}
+}
+
+func TestSealReasonHoldsOnlyFixedText(t *testing.T) {
+	refusal := func(message string) error {
+		t.Helper()
+		transport := testEngine(t, func(*http.Request) (*http.Response, error) {
+			return engineResponse(http.StatusInternalServerError, `{"error":{"code":"internal","message":"`+message+`"}}`), nil
+		}).http.Transport
+		_, err := blob.Upload(t.Context(), blob.TransferClient{Transport: transport}, blob.SignedTransfer{URL: "http://bucket.storage.example/key?signature=private-token", Size: 1}, strings.NewReader("x"), nil)
+		if err == nil {
+			t.Fatal("refused upload succeeded")
+		}
+		return err
+	}
+	const longName = "the object name is longer than the storage filesystem allows; shorten the job name"
+	for _, test := range []struct {
+		name, want string
+		cause      error
+	}{
+		{name: "request error", cause: errors.New(`Post "http://controller.internal:4344/api/v1/claims/plan/log-segments": dial tcp 10.1.2.3:4344: connect: connection refused`), want: "upload failed"},
+		{name: "storage host", cause: refusal("signature=private-token"), want: "upload failed"},
+		{name: "fixed refusal", cause: refusal(longName), want: "upload failed: " + longName},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var got string
+			transport := testEngine(t, func(request *http.Request) (*http.Response, error) {
+				var body struct {
+					Reason string `json:"incomplete_reason"`
+				}
+				if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+					t.Fatal(err)
+				}
+				got = body.Reason
+				return engineResponse(http.StatusOK, `{"recorded":true}`), nil
+			})
+			uploader := &nativeLogUploader{transport: transport, pattern: "/api/v1/claims/{claim}", path: "/api/v1/claims/plan"}
+			if err := uploader.SealIncomplete(t.Context(), test.cause); err != nil {
+				t.Fatal(err)
+			}
+			if got != test.want {
+				t.Fatalf("stored reason = %q, want %q", got, test.want)
+			}
+		})
 	}
 }

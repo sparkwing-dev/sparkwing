@@ -23,7 +23,10 @@ grace constant remains `limits.LogSealGrace`.
 Each segment and the final manifest is signed separately with its
 exact stored size and SHA-256. The final manifest contains the exact committed
 segment list and its tagged identity. The sink can mark a lost tail incomplete
-without changing the job's result. Failed spool writes or closure mark the final manifest
+without changing the job's result. When `PutManifest` fails for any reason, the
+host calls `SealIncomplete`, which commits the final record without a manifest.
+`UploadFailureReason` builds the stored reason for failed segments and manifests
+from fixed text, because every log reader sees it. Failed spool writes or closure mark the final manifest
 incomplete, including when a later write succeeds. The store creates each stream
 in the transaction that starts its attempt or claims its owner unit, or imports its published
 attempt. Hosts open spools without a registration request. Detached uploads commit
