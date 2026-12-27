@@ -42,3 +42,4 @@ updates:
     groups:
       images:
         patterns: ["*"]
+        update-types: [minor, patch]
