@@ -201,7 +201,7 @@ Stop the local controller
 
 Stop the local controller, dashboard and runner after held work drains. A stop that exceeds its wait continues draining in the background.
 
-Stops the local controller, its dashboard and its local runner. The runner stops claiming work first. If it still holds jobs at the end of the stop wait, the command exits nonzero and names the runner. The controller keeps accepting that runner's results and exits on its own once the runner does; `sparkwing daemon status` reports `stopping` until then. With `--force`, abandon held work and wait for the local processes to exit. The next run, schedule or `sparkwing dashboard open` starts the controller, dashboard and a new runner again.
+Stops the local controller, its dashboard and its local runner. The runner first stops claiming new runs, and finishes the runs it already holds, including their jobs that have not started. If it still holds a run at the end of the stop wait, the command exits nonzero and names the runner. The controller exits on its own once the runner does; `sparkwing daemon status` reports `stopping` until then. A held job waiting on a child run that no runner has claimed keeps the runner waiting until `--force`. With `--force`, abandon held work and wait for the local processes to exit. The next run, schedule or `sparkwing dashboard open` starts the controller, dashboard and a new runner again.
 
 ### Flags
 

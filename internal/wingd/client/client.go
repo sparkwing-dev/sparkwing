@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -116,6 +117,9 @@ type Options struct {
 	// RetireRunner makes Stop drain the supervised local runner too; a restart leaves it running.
 	RetireRunner bool
 	ForceRunner  bool
+
+	// Run is the run seeking admission. A stopping controller still admits runs its runner already holds.
+	Run wingwire.RunID
 
 	DialTimeout time.Duration
 
@@ -314,6 +318,10 @@ func (cl *Client) connectPaced(ctx context.Context, dialMax time.Duration) (err 
 		}
 	}()
 	opts := cl.opts
+	probe := controllerPath + "probe"
+	if opts.Run != "" {
+		probe += "?run=" + url.QueryEscape(string(opts.Run))
+	}
 	spawns := 0
 	drainWait := newRetry("wait for draining daemon", 0)
 	dialWait := newRetryCapped("wait for daemon socket", 0, dialMax)
@@ -408,7 +416,7 @@ func (cl *Client) connectPaced(ctx context.Context, dialMax time.Duration) (err 
 		}
 		var ack wingwire.HelloAck
 		pctx, cancel := context.WithTimeout(ctx, connectHandshakeTimeout)
-		herr := cl.apiCall(pctx, http.MethodGet, controllerPath+"probe", nil, &ack)
+		herr := cl.apiCall(pctx, http.MethodGet, probe, nil, &ack)
 		cancel()
 		if herr != nil {
 			if !transientAPIError(herr) {

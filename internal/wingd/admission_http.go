@@ -236,7 +236,12 @@ func (d *Daemon) requestAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 		writeLoginFailure(w, &apierr.Error{Code: apierr.BadRequest, Message: fmt.Sprintf("unknown admission cost source %q", req.CostSource)})
 		return
 	}
-	if d.draining || d.shuttingDown {
+	refused, err := d.drainRefuses(r.Context(), d.draining, req.RunID.RunID())
+	if err != nil {
+		admissionHTTPFailure(w, err)
+		return
+	}
+	if refused || d.shuttingDown {
 		writeLoginFailure(w, &apierr.Error{Code: hosterr.Unavailable, Message: "local controller is draining"})
 		return
 	}

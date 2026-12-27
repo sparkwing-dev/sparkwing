@@ -527,6 +527,9 @@ func TestPrivateIdleRetirementFailureResumesAndResetsClock(t *testing.T) {
 		draining, retiring := d.draining, d.idleRetiring
 		d.idleMu.Unlock()
 		d.mu.Unlock()
+		if name := store.named(); name != "" {
+			t.Fatalf("resumed controller still names runner %q as retiring", name)
+		}
 		if draining || retiring || store.attempts.Load() != 1 {
 			t.Fatalf("failed retirement did not resume: draining=%v retiring=%v attempts=%d", draining, retiring, store.attempts.Load())
 		}

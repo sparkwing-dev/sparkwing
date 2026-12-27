@@ -42,6 +42,12 @@ func (c *localController) StopLocalRunner(ctx context.Context, subject, id strin
 	return localRunnerError(c.operator.StopLocalRunner(ctx, subject, id))
 }
 
+func (c *localController) SetRetiringLocalRunner(id string) { c.operator.SetRetiringLocalRunner(id) }
+
+func (c *localController) RetiringLocalRunnerHoldsRun(ctx context.Context, run string) (bool, error) {
+	return c.operator.RetiringLocalRunnerHoldsRun(ctx, run)
+}
+
 func (c *localController) SettleJoinedLocalRunner(ctx context.Context, subject, id string) error {
 	return localRunnerError(c.operator.SettleJoinedLocalRunner(ctx, subject, id))
 }

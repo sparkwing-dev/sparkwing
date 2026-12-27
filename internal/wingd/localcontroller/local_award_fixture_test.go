@@ -47,6 +47,7 @@ type localAward struct {
 	principal  capability.Principal
 	selected   engine.Resolved
 	executable string
+	plan       []byte
 	db         *sql.DB
 	options    client.EngineOptions
 }
@@ -200,11 +201,11 @@ func openLocalAwardClaimedBy(t *testing.T, plan nodewire.PlanDoc, claimedBy loca
 		t.Fatal(err)
 	}
 	a.selected = engine.Resolved{Identity: engineid.Identity{Version: "v1.2.3", ManifestDigest: "verified", Pin: engineid.Pin{SDK: engineid.GoSDK, Version: "v1.2.3"}}, Executable: a.executable, Target: releaseasset.Target{Binary: releaseasset.Sparkwing, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}}
-	body, err := json.Marshal(plan)
+	a.plan, err = json.Marshal(plan)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = b.Tenant.AcceptPlan(ctx, store.PlanAcceptance{RunID: a.admitted.RunID, Actor: a.actor, Seal: runspec.SealInput{Request: a.admitted.Request, Declarations: declarations, Plan: body, Resolved: runspec.Resolved{Engine: a.selected.Identity, Env: environment, Args: map[string]string{}, SecretArgs: []string{}, Settings: resolved, Guards: runspec.Guards{Passed: true}}}})
+	_, err = b.Tenant.AcceptPlan(ctx, store.PlanAcceptance{RunID: a.admitted.RunID, Actor: a.actor, Seal: runspec.SealInput{Request: a.admitted.Request, Declarations: declarations, Plan: a.plan, Resolved: runspec.Resolved{Engine: a.selected.Identity, Env: environment, Args: map[string]string{}, SecretArgs: []string{}, Settings: resolved, Guards: runspec.Guards{Passed: true}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +219,7 @@ func (a *localAward) run(ctx context.Context, t *testing.T) (nodehost.RunComplet
 		t.Fatal(err)
 	}
 	host.Acquire = func(context.Context, nodehost.RunInput) (*source.Entry, error) {
-		return &source.Entry{Engine: a.selected, Directory: t.TempDir(), Command: []string{a.executable, "-test.run=^TestLocalAwardProcess$", "--", "local-award-process"}}, nil
+		return &source.Entry{Engine: a.selected, Directory: t.TempDir(), Command: []string{a.executable, "-test.run=^TestLocalAwardProcess$", "--", "local-award-process", string(a.plan)}}, nil
 	}
 	requestBody, err := json.Marshal(a.admitted.Request.Request)
 	if err != nil {

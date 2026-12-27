@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"sync"
 	"testing"
@@ -13,8 +14,11 @@ import (
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
+	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/nodehost"
 	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
+	"github.com/sparkwing-dev/sparkwing/internal/runners"
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
@@ -54,17 +58,70 @@ func (a *stoppingAdmission) Acquire(ctx context.Context, request wingwire.Admiss
 	return lease, nil
 }
 
+func activeRunnerClaimant(subject, id string, pid int) localClaimant {
+	return func(t *testing.T, b Binding, root capability.Principal) string {
+		t.Helper()
+		operator := b.Store.AsOperator()
+		issued, err := operator.DelegateCapability(t.Context(), capability.DelegateSpec{Parent: root.Authority, Audience: capability.Controller, Grants: []capability.Grant{capability.NodesClaim, capability.TriggersClaim}, Binding: capability.Binding{Kind: capability.BindingNone}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		birth, err := procgroup.ProcessBirth(pid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := operator.RegisterLocalRunner(t.Context(), subject, store.LocalRunnerInstance{ID: id, CapabilityPrefix: issued.Capability.Prefix, PID: pid, ProcessBirth: birth, Version: "v1.2.3", BuildIdentity: "stop-drain-test"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := operator.ActivateLocalRunner(t.Context(), subject, id); err != nil {
+			t.Fatal(err)
+		}
+		return issued.Capability.Prefix
+	}
+}
+
+type noClaims struct{ t *testing.T }
+
+func (n noClaims) Claim(context.Context, controllerwire.ClaimRequest) (controllerwire.ClaimResponse, error) {
+	n.t.Error("a version-denied runner claimed work")
+	return controllerwire.ClaimResponse{}, nil
+}
+
+func (noClaims) Host(context.Context, controllerwire.ClaimedUnit) error { return nil }
+
+func TestVersionDeniedRunnerStartsNoMoreJobsOfItsHeldRun(t *testing.T) {
+	subject, err := wingd.CurrentLocalSubject()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const runner = "denied-runner"
+	award := openLocalAwardClaimedBy(t, localAwardPlan(), activeRunnerClaimant(subject, runner, os.Getpid()))
+	denied, drained := errors.New("runner version is revoked"), errors.New("drain not requested")
+	loop := &runners.Loop{
+		Config: runners.LoopConfig{Version: "v1.2.3", MaxConcurrent: 1}, Controller: noClaims{t}, Host: noClaims{t},
+		CheckVersion:    func(context.Context, string) error { return denied },
+		OnClaimsStopped: func() { drained = award.controller.DrainLocalRunner(t.Context(), subject, runner) },
+	}
+	if err := loop.Run(t.Context()); !errors.Is(err, denied) || drained != nil {
+		t.Fatalf("version-denied runner: %v, drain: %v", err, drained)
+	}
+	ref := runspec.NodeRef{RunID: runspec.RunID(award.admitted.RunID), NodeID: "first"}
+	next, err := award.binding.Tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: award.actor, Policy: runstate.SourceNone})
+	if err != nil || next.Kind != runstate.Dispatch || next.Claim != nil {
+		t.Fatalf("denied runner's next job = %s, claim %v, %v; want it left for a successor", next.Kind, next.Claim, err)
+	}
+}
+
 func TestDaemonStopEndsWhileARunIsInProgress(t *testing.T) {
 	plan := localAwardPlan()
 	for _, tc := range []struct {
-		name          string
-		jobs          []nodewire.JobSpec
-		stopAtClaim   bool
-		waitingForJob string
+		name        string
+		jobs        []nodewire.JobSpec
+		stopAtClaim bool
 	}{
 		{name: "every job already admitted", jobs: plan.Jobs[:1]},
-		{name: "a claimed job not yet admitted", jobs: plan.Jobs[:1], stopAtClaim: true, waitingForJob: "first"},
-		{name: "a dependent job not yet dispatched", jobs: plan.Jobs, waitingForJob: "second"},
+		{name: "a claimed job not yet admitted", jobs: plan.Jobs[:1], stopAtClaim: true},
+		{name: "a dependent job not yet dispatched", jobs: plan.Jobs},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// safety: stop waits for the runner's process to exit, so the runner needs a process of its own.
@@ -88,24 +145,7 @@ func TestDaemonStopEndsWhileARunIsInProgress(t *testing.T) {
 			}
 			const runner = "stopping-runner"
 			admission := &stoppingAdmission{}
-			award := newLocalAwardClaimedBy(t, nodewire.PlanDoc{Jobs: tc.jobs}, admission, func(t *testing.T, b Binding, root capability.Principal) string {
-				operator := b.Store.AsOperator()
-				issued, err := operator.DelegateCapability(t.Context(), capability.DelegateSpec{Parent: root.Authority, Audience: capability.Controller, Grants: []capability.Grant{capability.NodesClaim, capability.TriggersClaim}, Binding: capability.Binding{Kind: capability.BindingNone}})
-				if err != nil {
-					t.Fatal(err)
-				}
-				birth, err := procgroup.ProcessBirth(process.Process.Pid)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := operator.RegisterLocalRunner(t.Context(), subject, store.LocalRunnerInstance{ID: runner, CapabilityPrefix: issued.Capability.Prefix, PID: process.Process.Pid, ProcessBirth: birth, Version: "v1.2.3", BuildIdentity: "stop-drain-test"}); err != nil {
-					t.Fatal(err)
-				}
-				if err := operator.ActivateLocalRunner(t.Context(), subject, runner); err != nil {
-					t.Fatal(err)
-				}
-				return issued.Capability.Prefix
-			})
+			award := newLocalAwardClaimedBy(t, nodewire.PlanDoc{Jobs: tc.jobs}, admission, activeRunnerClaimant(subject, runner, process.Process.Pid))
 			home := award.binding.Home
 			admission.Admitter = nodehost.MachineAdmission(home, "v1.2.3").Daemon
 			runtime, err := wingd.NewLocalRuntime(wingd.LocalRuntimeConfig{
@@ -183,15 +223,36 @@ func TestDaemonStopEndsWhileARunIsInProgress(t *testing.T) {
 				for _, node := range snapshot.Nodes {
 					t.Logf("job %s: status=%s outcome=%q claimed_by=%q ready=%t", node.Ref.NodeID, node.Status, node.Outcome, node.ClaimedBy, node.ReadyAt != nil)
 				}
-				t.Errorf("daemon stop left the controller stopping for %s: its runner still waits for job %q", stopDrainBound, tc.waitingForJob)
+				t.Errorf("daemon stop left the controller stopping for %s: its runner still holds the run", stopDrainBound)
 			}
 			if err := <-owner; err != nil && controllerExited {
 				t.Error("run owner:", err)
 			}
-			// safety: a stop that outlasts its own wait reports held work and finishes in the background.
-			var held *apierr.Error
-			if err := <-stopped; err != nil && (!errors.As(err, &held) || held.Code != hosterr.Unavailable) {
-				t.Error("daemon stop:", err)
+			if controllerExited {
+				snapshot, err := award.binding.Tenant.ReadSnapshot(t.Context(), award.admitted.RunID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if snapshot.Run.State != runstate.RunSuccess || len(snapshot.Nodes) != len(tc.jobs) {
+					t.Errorf("held run ended %s with %d jobs, want %s with %d", snapshot.Run.State, len(snapshot.Nodes), runstate.RunSuccess, len(tc.jobs))
+				}
+				for _, node := range snapshot.Nodes {
+					if node.Status != runstate.StatusDone || node.Outcome != runstate.NodeSuccess {
+						t.Errorf("job %s ended status=%s outcome=%q, want done and successful", node.Ref.NodeID, node.Status, node.Outcome)
+					}
+				}
+			}
+			returning, giveUp := context.WithTimeout(t.Context(), stopDrainBound)
+			defer giveUp()
+			select {
+			case err := <-stopped:
+				// safety: a stop that outlasts its own wait reports held work and finishes in the background.
+				var held *apierr.Error
+				if err != nil && (!errors.As(err, &held) || held.Code != hosterr.Unavailable) {
+					t.Error("daemon stop:", err)
+				}
+			case <-returning.Done():
+				t.Errorf("daemon stop did not return within %s of the controller's exit", stopDrainBound)
 			}
 		})
 	}
