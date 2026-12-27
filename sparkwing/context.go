@@ -172,8 +172,6 @@ func nodeFromContext(ctx context.Context) string {
 	return ""
 }
 
-// safety: the breadcrumb carries this step ID only for records emitted inside the step body; the host emits the
-// step's own start and end events, which render without a breadcrumb, so the step name is not repeated.
 func withStep(ctx context.Context, stepID string) context.Context {
 	return sdkserve.WithHelperStep(context.WithValue(ctx, keyStep, stepID), stepID)
 }

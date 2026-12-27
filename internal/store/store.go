@@ -273,7 +273,8 @@ func sqliteURI(path string) string {
 // identified by dsn (`postgres://user:pass@host:port/db?sslmode=...`).
 // The first connect to an empty database creates the baseline schema;
 // a transactional advisory lock lets exactly one of several concurrent
-// openers create it. A store at any other schema version is refused.
+// openers create it. A store at a version in schemaUpgrades is upgraded
+// in place; any other version is refused.
 func OpenPostgres(ctx context.Context, dsn string, opts ...Option) (*Store, error) {
 	if dsn == "" {
 		return nil, errors.New("OpenPostgres: dsn is required")
