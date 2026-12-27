@@ -37,6 +37,7 @@ import (
 type ProtocolSessionConfig struct {
 	output          *planningLogs
 	exitedAt        *time.Time
+	metrics         *jobMetrics
 	Masks           *MaskRegistry
 	Command         []string
 	Directory       string
@@ -177,6 +178,7 @@ type protocolSession struct {
 	logCtx                    context.Context
 	executionCtx              context.Context
 	stopLogs                  context.CancelFunc
+	stopMetrics               func()
 	closeOnce                 sync.Once
 	closeErr                  error
 	reapErr                   error
@@ -270,6 +272,9 @@ func startProtocolSession(ctx context.Context, cfg ProtocolSessionConfig) (sessi
 	}()
 	if err := observeAdmissionProcess(ctx, cmd.Process.Pid); err != nil {
 		return s, fmt.Errorf("register admitted job process: %w", err)
+	}
+	if cfg.metrics != nil {
+		s.stopMetrics = cfg.metrics.start(ctx)
 	}
 	if err := context.Cause(ctx); err != nil {
 		return s, err
@@ -635,6 +640,10 @@ func (s *protocolSession) Close() error {
 		var revokeErr error
 		if s.cfg.Revoke != nil {
 			revokeErr = s.cfg.Revoke()
+		}
+		if s.stopMetrics != nil {
+			// safety: the daemon measures only a live process, so the last reading comes before the process ends.
+			s.stopMetrics()
 		}
 		s.failProtocol(errProtocolSessionClosed)
 		_ = s.requests.Close()
