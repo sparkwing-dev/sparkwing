@@ -385,14 +385,13 @@ func TestCanonicalWorkflowPinsEveryExternalAction(t *testing.T) {
 		"golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0",
 		"hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1",
 		"actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2",
-		"azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0",
 	)
 }
 
-// safety: chart tests skip without helm, and a skip passes, so a job that runs
-// them installs the version it names instead of relying on the runner image.
+// safety: most chart tests skip without helm and all of them run whatever version
+// is on PATH, so a job that runs them installs the version it names.
 func TestEveryJobThatRunsChartTestsInstallsAPinnedHelm(t *testing.T) {
-	runsCharts := regexp.MustCompile(`sparkwing" run gate\b|go test\b.*\s\./(\.\.\.|charts)`)
+	runsCharts := regexp.MustCompile(`sparkwing"? run (gate|pre-release)\b|go test\b.*\s\./(\.\.\.|charts|internal/runners/launcher)`)
 	exact := regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
 	found := 0
 	for _, name := range workflowFileNames(t) {
