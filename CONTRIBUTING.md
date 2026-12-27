@@ -87,6 +87,7 @@ Account self-deletion uses live direct sessions, confirms the exact sole-member 
 | Only current deployment launcher authority reports ready, unbound nodes | `internal/runners/launcher/warm_capacity.go`: `reportWarmPools`; `internal/store/warm_capacity.go`: `RecordWarmPoolObservations` | `internal/runners/launcher/warm_capacity_test.go`: `TestWarmCapacityObservationThroughLauncherHTTP`; `internal/store/warm_capacity_test.go`: `TestWarmPoolObservationAuthority` |
 | Console and CLI use the operator route with committed authorization | `internal/controller/warm_capacity.go`; `cmd/sparkwing/warm_capacity.go`; `web/src/components/WarmCapacity.tsx` | `internal/controller/warm_capacity_test.go`: `TestWarmCapacityConsoleCommitsAndRevocation`; `cmd/sparkwing/warm_capacity_test.go`: `TestWarmCapacityCommandsUseControllerTransport`; `web/tests/browser/warm-capacity.spec.ts` |
 | KEDA owns volume-free placeholders and namespaced scaler credentials in the dedicated warm namespace | `charts/sparkwing-full/templates/warm-capacity.yaml` | `charts/warm_capacity_test.go`: `TestWarmCapacityRendersClassNodesAndSQLScaler` |
+| An image that a chart names in its default values carries a digest | `charts/*/values.yaml` | `charts/render_test.go`: `TestChartDefaultImagesArePinnedByDigest` |
 
 ### Run execution
 

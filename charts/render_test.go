@@ -2,6 +2,7 @@ package charts
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -31,12 +32,67 @@ func TestFullChartVersion(t *testing.T) {
 	}
 }
 
+// safety: a value under "image" or "*Image" is a whole reference, or a map that
+// splits it into repository, tag and digest. The charts default the split form
+// to no repository, so a repository there is a default image and needs a digest.
+func chartDefaultImages(value any) []string {
+	var images []string
+	switch value := value.(type) {
+	case []any:
+		for _, item := range value {
+			images = append(images, chartDefaultImages(item)...)
+		}
+	case map[string]any:
+		for key, child := range value {
+			if key == "image" || strings.HasSuffix(key, "Image") {
+				switch child := child.(type) {
+				case string:
+					if child != "" {
+						images = append(images, child)
+					}
+				case map[string]any:
+					if repository, _ := child["repository"].(string); repository != "" {
+						images = append(images, fmt.Sprintf("%s:%v@%v", repository, child["tag"], child["digest"]))
+					}
+				}
+			}
+			images = append(images, chartDefaultImages(child)...)
+		}
+	}
+	return images
+}
+
+func TestChartDefaultImagesReadsEveryForm(t *testing.T) {
+	for name, test := range map[string]struct {
+		values string
+		want   []string
+	}{
+		"trailing comment":     {"image: pause:3.10 # mutable", []string{"pause:3.10"}},
+		"suffixed key":         {"jobImage: alpine:3", []string{"alpine:3"}},
+		"list item":            {"sidecars:\n  - image: busybox:1", []string{"busybox:1"}},
+		"nested map":           {"a: {b: {image: busybox:1}}", []string{"busybox:1"}},
+		"split fields":         {"image: {repository: r/job, tag: 1.2, digest: 'sha256:a'}", []string{"r/job:1.2@sha256:a"}},
+		"split without digest": {"image: {repository: r/job, tag: 1.2}", []string{"r/job:1.2@<nil>"}},
+		"no default":           {"image: {pullPolicy: Always}\njobImage: {}\ndockerImage: ''", nil},
+		"other image keys":     {"imagePullPolicy: Always\nimagePullSecrets: [{name: a}]", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var values any
+			if err := yaml.Unmarshal([]byte(test.values), &values); err != nil {
+				t.Fatal(err)
+			}
+			if got := chartDefaultImages(values); !slices.Equal(got, test.want) {
+				t.Errorf("images = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestChartDefaultImagesArePinnedByDigest(t *testing.T) {
 	files, err := filepath.Glob("*/values.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	image := regexp.MustCompile(`(?m)^\s*image:[ \t]*(\S+)$`)
 	pinned := regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)
 	found := 0
 	for _, file := range files {
@@ -44,10 +100,14 @@ func TestChartDefaultImagesArePinnedByDigest(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, ref := range image.FindAllStringSubmatch(string(data), -1) {
+		var values any
+		if err := yaml.Unmarshal(data, &values); err != nil {
+			t.Fatalf("parse %s: %v", file, err)
+		}
+		for _, image := range chartDefaultImages(values) {
 			found++
-			if !pinned.MatchString(ref[1]) {
-				t.Errorf("%s: default image %s is not pinned by digest", file, ref[1])
+			if !pinned.MatchString(image) {
+				t.Errorf("%s: default image %s is not pinned by digest", file, image)
 			}
 		}
 	}
