@@ -26,15 +26,46 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
-func TestFaultAfterTheStatusIsSentReachesTheLog(t *testing.T) {
-	h, logs := auditHarness(t, "/api/v1/runs/{run}/logs", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("=== build ===\n"))
-		apierrhttp.NoteResponseError(w, errors.New("log store unreachable"))
+func TestFaultBehindASuccessStatusReachesTheLog(t *testing.T) {
+	cause := errors.New("log store unreachable")
+	for name, handler := range map[string]http.HandlerFunc{
+		"noted before the status": func(w http.ResponseWriter, _ *http.Request) {
+			apierrhttp.NoteResponseError(w, cause)
+			w.WriteHeader(http.StatusOK)
+		},
+		"noted after the status": func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			apierrhttp.NoteResponseError(w, cause)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, logs := auditHarness(t, "/api/v1/runs/{run}/logs", handler)
+			out := httptest.NewRecorder()
+			h.ServeHTTP(out, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/runs/run-1/logs", nil))
+			records := auditLines(t, logs, "http request failed")
+			if out.Code != http.StatusOK || len(records) != 1 || records[0]["err"] != cause.Error() || records[0]["status"] != float64(http.StatusOK) {
+				t.Fatalf("status %d logged %s, want one failure with the cause", out.Code, logs.String())
+			}
+		})
+	}
+}
+
+func TestDegradedOperatorHealthLogsTheDatabaseFault(t *testing.T) {
+	e, _ := engineRuntimeStore(t)
+	server := New(e.Store, nil)
+	if err := e.Store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	h, logs := auditHarness(t, "/api/v1/operator/health", func(w http.ResponseWriter, r *http.Request) {
+		if err := server.handleOperatorHealth(w, r, capability.Authorized{}); err != nil {
+			t.Error(err)
+		}
 	})
 	out := httptest.NewRecorder()
-	h.ServeHTTP(out, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/runs/run-1/logs", nil))
-	if out.Code != http.StatusOK || !strings.Contains(logs.String(), "log store unreachable") {
-		t.Fatalf("status %d logged %s, want the cause", out.Code, logs.String())
+	h.ServeHTTP(out, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/operator/health", nil))
+	records := auditLines(t, logs, "http request failed")
+	if out.Code != http.StatusOK || !strings.Contains(out.Body.String(), "db: unavailable") || len(records) != 1 || records[0]["err"] != "controller health database check: sql: database is closed" {
+		t.Fatalf("status %d body %s logged %s, want a degraded answer and one database failure", out.Code, out.Body, logs)
 	}
 }
 
