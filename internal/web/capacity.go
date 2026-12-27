@@ -8,6 +8,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/apierrhttp"
 	"github.com/sparkwing-dev/sparkwing/internal/capacity"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
@@ -142,7 +143,7 @@ func CapacityProfilesHandler(reader ProfileReader) http.HandlerFunc {
 		}
 		rows, err := reader.ListPipelineProfiles(r.Context(), "")
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err)
+			apierrhttp.WriteError(w, http.StatusInternalServerError, err)
 			return
 		}
 		numCPU := runtime.NumCPU()
@@ -170,21 +171,21 @@ func CapacityExplainHandler(reader ProfileReader) http.HandlerFunc {
 		}
 		pipeline := r.URL.Query().Get("pipeline")
 		if pipeline == "" {
-			writeErr(w, http.StatusBadRequest, errors.New("pipeline is required"))
+			apierrhttp.WriteError(w, http.StatusBadRequest, errors.New("pipeline is required"))
 			return
 		}
 		rows, err := reader.ListPipelineProfiles(r.Context(), pipeline)
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err)
+			apierrhttp.WriteError(w, http.StatusInternalServerError, err)
 			return
 		}
 		if len(rows) == 0 {
-			writeErr(w, http.StatusNotFound, errors.New("no measured profile for "+pipeline))
+			apierrhttp.WriteError(w, http.StatusNotFound, errors.New("no measured profile for "+pipeline))
 			return
 		}
 		samples, err := reader.ProfileSamples(r.Context(), pipeline, "")
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err)
+			apierrhttp.WriteError(w, http.StatusInternalServerError, err)
 			return
 		}
 

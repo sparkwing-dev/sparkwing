@@ -310,12 +310,7 @@ func writeError(w http.ResponseWriter, status int, err error) {
 	if errors.Is(err, store.ErrLockHeld) {
 		status = http.StatusConflict
 	}
-	message := err.Error()
-	if status >= http.StatusInternalServerError {
-		apierrhttp.NoteResponseError(w, err)
-		message = "internal server error"
-	}
-	writeJSON(w, status, map[string]string{"error": message})
+	apierrhttp.WriteError(w, status, err)
 }
 
 func (s *Server) writeInternalError(w http.ResponseWriter, r *http.Request, operation string, err error) {

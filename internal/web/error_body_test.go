@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/backend"
@@ -43,8 +42,8 @@ func TestServerErrorsKeepTheirCauseOutOfTheBody(t *testing.T) {
 			request.SetPathValue("node", "build")
 			rec := &causeRecorder{ResponseRecorder: httptest.NewRecorder()}
 			tc.serve(rec, request)
-			if rec.Code != tc.status || strings.Contains(rec.Body.String(), "hunter2") || !strings.Contains(rec.Body.String(), "internal server error") {
-				t.Fatalf("got status %d body %q, want a %d that hides its cause", rec.Code, rec.Body.String(), tc.status)
+			if body := rec.Body.String(); rec.Code != tc.status || body != "{\"error\":\"internal server error\"}\n" {
+				t.Fatalf("got status %d body %q, want a %d that hides its cause", rec.Code, body, tc.status)
 			}
 			if !errors.Is(rec.cause, cause) {
 				t.Fatalf("noted cause = %v, want %v", rec.cause, cause)
@@ -69,7 +68,7 @@ func TestWholeRunLogsMarkAnUnreadableJobWithoutItsCause(t *testing.T) {
 	rec := &causeRecorder{ResponseRecorder: httptest.NewRecorder()}
 	serveLogs(b, rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/?format=raw", nil), "run-1", "")
 	body := rec.Body.String()
-	if rec.Code != http.StatusOK || strings.Contains(body, "hunter2") || !strings.Contains(body, "could not be read") || !strings.Contains(body, "kept line") {
+	if want := "=== build () ===\n(error: this job's log could not be read)\n\n=== test () ===\nkept line\n"; rec.Code != http.StatusOK || body != want {
 		t.Fatalf("got status %d body %q, want a marker for build and the log of test", rec.Code, body)
 	}
 	if !errors.Is(rec.cause, cause) {
