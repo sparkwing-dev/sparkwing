@@ -139,7 +139,7 @@ func TestDaemonStopEndsWhileARunIsInProgress(t *testing.T) {
 			stopped := make(chan error, 1)
 			var stop sync.Once
 			stopController := func(ctx context.Context) error {
-				stop.Do(func() {
+				stop.Do(func() { //nolint:contextcheck // The stop outlives the job whose context this is, so it uses the test's.
 					go func() { stopped <- wingclient.Stop(t.Context(), wingclient.Options{Home: home, RetireRunner: true}) }()
 				})
 				instance, err := watch.Watch(ctx, runner, "active")
