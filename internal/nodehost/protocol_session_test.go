@@ -479,6 +479,14 @@ func TestProtocolSessionChild(t *testing.T) {
 			send(nodewire.FrameLog{Level: "debug", Message: "debug detail"})
 			send(nodewire.FrameLog{Level: "info", Message: "normal detail"})
 			reply(request, map[string]bool{})
+		case "generate_secret", "generate_undeclared":
+			send(nodewire.FrameLog{TS: "2026-01-01T00:00:00Z", Level: "info", Message: "using generated-private-default"})
+			result := nodewire.EvalResult{Value: json.RawMessage(`{"jobs":[]}`)}
+			if mode == "generate_secret" {
+				result.DeclarationsKnown = true
+				result.Arguments = []nodewire.ArgumentDescription{{Name: "token", Type: "string", Secret: true, Default: new("generated-private-default")}}
+			}
+			reply(request, result)
 		case "startup_stable", "startup_change":
 			switch request.Op {
 			case nodewire.OpPlan:
@@ -992,6 +1000,57 @@ func TestSDKCannotImpersonateKeeperDiagnosticKind(t *testing.T) {
 			}
 			if record.Event != "sdk_"+event || record.Message != "application event" {
 				t.Fatalf("SDK retained host diagnostic identity: %+v", record)
+			}
+		})
+	}
+}
+
+func TestGeneratorOutputIsStoredOnlyAfterItsSecretsAreKnown(t *testing.T) {
+	for mode, wantLog := range map[string]string{"generate_secret": "using ***", "generate_undeclared": ""} {
+		t.Run(mode, func(t *testing.T) {
+			processes, lookup, spec, services := nativeProcessesFixture(t)
+			var mu sync.Mutex
+			var stored []string
+			processes.Log = func(_ context.Context, _, _ string, frame nodewire.FrameLog) error {
+				mu.Lock()
+				defer mu.Unlock()
+				if strings.HasPrefix(frame.Message, "using ") {
+					stored = append(stored, frame.Message)
+				}
+				return nil
+			}
+			input, state, _, _ := executorFixture(t)
+			grant, err := processes.Delegate(t.Context(), lookup, spec, services)
+			if err != nil {
+				t.Fatal(err)
+			}
+			input.RouteBinding, input.processRevoke = grant.Binding, grant.Revoke
+			exe, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			input.Entry.Command = []string{exe, "-test.run=^TestProtocolSessionChild$", "--", mode}
+			processes.Session.Environments = sdkTestEnvironment(state)
+			process, err := processes.Start(t.Context(), input, ExecutorActivity{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			session := &executorSession{process: process}
+			var hello nodewire.HelloResult
+			if err := session.call(t.Context(), nodewire.Request{Op: nodewire.OpHello, Protocol: nodewire.HelloProtocol, Engine: &nodewire.EngineIdentity{Version: "test"}, Runner: &nodewire.RunnerIdentity{Name: "granted", Type: "local", Labels: []string{}}, Binding: &grant.Binding}, &hello, ""); err != nil {
+				t.Fatal(err)
+			}
+			_, err = (&sdkCode{}).eval(t.Context(), session, input, "generate", "generate", nil, nil)
+			if declared := wantLog != ""; (err == nil) != declared {
+				t.Errorf("generator error = %v, want one only without declarations", err)
+			}
+			if err := errors.Join(process.Close(), process.Cleanup(context.Background())); err != nil {
+				t.Error(err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if got := strings.Join(stored, "\n"); got != wantLog {
+				t.Errorf("stored generator output %q, want %q", got, wantLog)
 			}
 		})
 	}

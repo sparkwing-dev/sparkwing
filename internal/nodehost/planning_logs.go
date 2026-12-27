@@ -115,6 +115,8 @@ func (l *planningLogs) releaseLocked(ctx context.Context) error {
 		l.err = l.sink(ctx, l.masker.Log(nodewire.FrameLog{Level: "warn", Message: fmt.Sprintf("sparkwing: %d log records dropped before describe completed", l.dropped)}))
 	}
 	l.dropped = 0
+	// safety: gate stopped the timer of any partial line written before it.
+	l.flushWhenIdle(ctx)
 	return l.err
 }
 
@@ -185,14 +187,19 @@ func (l *planningLogs) emit(ctx context.Context, output planningOutput) error {
 			break
 		}
 	}
-	if l.err == nil && !l.closed && l.presenter.Buffered() {
-		if l.timer != nil {
-			l.timer.Stop()
-		}
-		current := l.revision
-		l.timer = time.AfterFunc(25*time.Millisecond, func() { l.idle(ctx, current) })
-	}
+	l.flushWhenIdle(ctx)
 	return l.err
+}
+
+func (l *planningLogs) flushWhenIdle(ctx context.Context) {
+	if l.err != nil || l.closed || l.presenter == nil || !l.presenter.Buffered() {
+		return
+	}
+	if l.timer != nil {
+		l.timer.Stop()
+	}
+	current := l.revision
+	l.timer = time.AfterFunc(25*time.Millisecond, func() { l.idle(ctx, current) })
 }
 
 func (l *planningLogs) idle(ctx context.Context, current uint64) {

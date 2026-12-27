@@ -336,3 +336,25 @@ func TestPlanningUnlistedPipelineSuggestsTheListedName(t *testing.T) {
 		}
 	}
 }
+
+func TestAPromptWrittenBeforeTheGateAppearsAfterRelease(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var output []string
+		logs := &planningLogs{known: true, masker: secrets.NewMasker(), sink: func(_ context.Context, frame nodewire.FrameLog) error {
+			output = append(output, frame.Message)
+			return nil
+		}}
+		if err := logs.text(t.Context(), "info", "Continue? ", false); err != nil {
+			t.Fatal(err)
+		}
+		logs.gate()
+		if err := logs.release(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if got := strings.Join(output, "|"); got != "Continue? " {
+			t.Errorf("output after release = %q, want the prompt", got)
+		}
+	})
+}
