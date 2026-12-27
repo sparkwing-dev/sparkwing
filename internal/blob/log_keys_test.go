@@ -132,7 +132,7 @@ func distinctLogKeys(seen map[string]bool, subject LogSubject, index uint32) boo
 	return true
 }
 
-func TestLogObjectKeysRejectInvalidSlotsAndPaths(t *testing.T) {
+func TestLogObjectKeysRejectInvalidSlotsAndSubjects(t *testing.T) {
 	attempt := runspec.AttemptIdentity{Team: "acme", RunID: "run", NodeID: "build/linux", Attempt: 2, Generation: 7}
 	subject := LogSubject{Kind: LogJobAttempt, Team: attempt.Team, RunID: attempt.RunID, Attempt: &attempt}
 	want := "logs/r30/teams/acme/runs/run/jobs/build_2flinux/a2-g7/seg-000001.ndjson.gz"
@@ -144,12 +144,12 @@ func TestLogObjectKeysRejectInvalidSlotsAndPaths(t *testing.T) {
 			t.Fatalf("accepted slot %d", n)
 		}
 	}
-	for _, path := range []string{"", ".", "..", "../job", "a/../b", "a//b", "a\\b", "a\x00b"} {
-		copy := attempt
-		copy.NodeID = path
-		subject.Attempt = &copy
-		if _, err := LogObjectKey(subject, "r30", 1); err == nil {
-			t.Fatalf("accepted job path %q", path)
+	for name, unnamed := range map[string]LogSubject{
+		"job attempt": {Kind: LogJobAttempt, Team: "acme", RunID: "run", Attempt: &runspec.AttemptIdentity{Team: "acme", RunID: "run", Attempt: 2, Generation: 7}},
+		"eval unit":   {Kind: LogOwnerUnit, Team: "acme", RunID: "run", Unit: &LogUnit{Kind: LogEval, Generation: 1, Source: &LogSource{Generation: 1}}},
+	} {
+		if key, err := LogObjectKey(unnamed, "r30", 1); err == nil {
+			t.Fatalf("%s without a job name got key %q", name, key)
 		}
 	}
 	for _, key := range []string{"seg-000000.ndjson.gz", "seg-0000001.ndjson.gz", fmt.Sprintf("seg-%06d.ndjson.gz", limits.MaxLogSegmentNumber+1)} {

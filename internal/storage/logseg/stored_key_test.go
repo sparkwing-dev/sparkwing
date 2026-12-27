@@ -17,16 +17,19 @@ func TestCommittedReadsOpenLogsStoredUnderTheEscapedJobName(t *testing.T) {
 	eval := ownerSubject(blob.LogEval)
 	eval.Unit.Source.NodeID = "Build/Linux"
 	for name, tc := range map[string]struct {
-		subject blob.LogSubject
-		escaped string
+		subject         blob.LogSubject
+		escaped, hashed string
 	}{
-		"job attempt": {attempt, "logs/r90/teams/acme/runs/run-1/jobs/Build_2fLinux/a2-g7/"},
-		"eval unit":   {eval, "logs/r90/teams/acme/runs/run-1/units/eval/Build_2fLinux/s5-g3/"},
-		"long name":   {keySubject("acme", "run-1", long, 2, 7), "logs/r90/teams/acme/runs/run-1/jobs/" + long + "/a2-g7/"},
+		"job attempt": {attempt, "logs/r90/teams/acme/runs/run-1/jobs/Build_2fLinux/a2-g7/", "logs/r90/teams/acme/runs/run-1/jobs/_h"},
+		"eval unit":   {eval, "logs/r90/teams/acme/runs/run-1/units/eval/Build_2fLinux/s5-g3/", "logs/r90/teams/acme/runs/run-1/units/eval/_h"},
+		"long name":   {keySubject("acme", "run-1", long, 2, 7), "logs/r90/teams/acme/runs/run-1/jobs/" + long + "/a2-g7/", "logs/r90/teams/acme/runs/run-1/jobs/_h"},
 	} {
 		for _, from := range []int{0, 1, 3} {
 			t.Run(name+"/hashed from segment "+string(rune('1'+from)), func(t *testing.T) {
 				r, f, objects, want := committedFixture(t, tc.subject)
+				if key := f.view.Segments[0].ObjectKey; !strings.HasPrefix(key, tc.hashed) {
+					t.Fatalf("new key = %q, want prefix %q", key, tc.hashed)
+				}
 				for i := range f.view.Segments[:from] {
 					moveSegment(t, objects, &f.view.Segments[i], blob.LogSegmentKey(tc.escaped, i+1))
 				}

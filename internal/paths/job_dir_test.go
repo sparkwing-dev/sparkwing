@@ -45,7 +45,7 @@ func TestJobDirNameKeepsEveryStorableEscapedName(t *testing.T) {
 func TestJobDirNameHashesNamesAFilesystemCannotKeepApart(t *testing.T) {
 	for _, jobID := range []string{
 		"Build", "build/Linux", "BUILD", strings.Repeat("a", 256), strings.Repeat("a", 5000), strings.Repeat("_", 86),
-		"v1.", "a..", "con", "prn", "aux", "nul", "com1", "lpt9", "nul.txt", "com1.log.old",
+		"v1.", "a..", "con", "prn", "aux", "nul", "com0", "com1", "lpt9", "nul.txt", "com1.log.old",
 	} {
 		if got, want := JobDirName(jobID), hashedJobDir(jobID); got != want {
 			t.Errorf("JobDirName(%.40q) = %.80q, want %q", jobID, got, want)

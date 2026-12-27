@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"maps"
 	"math/rand"
 	"slices"
 	"testing"
@@ -124,8 +125,8 @@ func TestLogPersistenceCommitsOnlyTheSlotsStoredKey(t *testing.T) {
 	stored := computed + ".stored"
 	rewriteSchemaExec(t, s.db, `UPDATE log_slots SET object_key=? WHERE team='a' AND run_id='run' AND n=1`, stored)
 	class, keys, err := tenant.PrepareLogCommit(t.Context(), commit.Subject, actor, []int64{1, 0})
-	if err != nil || class != "r30" || keys[1] != stored || keys[0] == "" {
-		t.Fatalf("class=%q keys=%v: %v; want slot 1 under %q", class, keys, err, stored)
+	if err != nil || class != "r30" || !maps.Equal(keys, map[int64]string{1: stored}) {
+		t.Fatalf("class=%q keys=%v: %v; want only slot 1, under %q", class, keys, err, stored)
 	}
 	var refusal *apierr.Error
 	if err := tenant.RecordSegments(t.Context(), commit); !errors.As(err, &refusal) || refusal.Code != hosterr.Forbidden {

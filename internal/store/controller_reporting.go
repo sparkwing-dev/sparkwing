@@ -21,7 +21,7 @@ func (t *Tenant) PrepareLogWrite(ctx context.Context, subject blob.LogSubject, a
 }
 
 // PrepareLogCommit checks the writer as PrepareLogWrite does and returns the object key of each requested slot by its
-// index. A slot's key is the one stored when it opened; a slot nobody opened gets the key it would open with.
+// index. A slot nobody opened has no key, so nothing can commit an object to it.
 func (t *Tenant) PrepareLogCommit(ctx context.Context, subject blob.LogSubject, actor runstate.Actor, indexes []int64) (string, map[int64]string, error) {
 	if subject.Team != string(t.team) {
 		return "", nil, authorityError(hosterr.Forbidden, "log belongs to another team")
@@ -37,18 +37,8 @@ func (t *Tenant) PrepareLogCommit(ctx context.Context, subject blob.LogSubject, 
 		if class, err = t.prepareLogWriteTx(ctx, tx, subject, actor); err != nil || len(indexes) == 0 {
 			return err
 		}
-		if keys, err = logSlotKeysTx(ctx, tx, t.team, subject.RunID, identity.id, slices.Min(indexes)); err != nil {
-			return err
-		}
-		for _, index := range indexes {
-			if keys[index] != "" {
-				continue
-			}
-			if keys[index], err = blob.LogObjectKey(subject, class, index); err != nil {
-				return err
-			}
-		}
-		return nil
+		keys, err = logSlotKeysTx(ctx, tx, t.team, subject.RunID, identity.id, slices.Min(indexes))
+		return err
 	})
 	return class, keys, err
 }

@@ -28,7 +28,7 @@ func logRunPrefix(class, team, runID string) (string, error) {
 	if team != "_" && !ValidLogTeam(team) {
 		return "", fmt.Errorf("logseg: team %q is not a team slug", team)
 	}
-	if err := validLogPath(runID, false); err != nil {
+	if err := validLogRunID(runID); err != nil {
 		return "", err
 	}
 	return logClassPrefix(class) + "teams/" + team + "/runs/" + runID + "/", nil
@@ -48,16 +48,10 @@ func logSubjectPrefix(class string, subject LogSubject, jobDir func(jobID string
 		return "", err
 	}
 	if a := subject.Attempt; a != nil {
-		if err := validLogPath(a.NodeID, true); err != nil {
-			return "", err
-		}
 		return fmt.Sprintf("%sjobs/%s/a%d-g%d/", run, jobDir(a.NodeID), a.Attempt, a.Generation), nil
 	}
 	u := subject.Unit
 	if u.Kind == LogEval {
-		if err := validLogPath(u.Source.NodeID, true); err != nil {
-			return "", err
-		}
 		return fmt.Sprintf("%sunits/eval/%s/s%d-g%d/", run, jobDir(u.Source.NodeID), u.Source.Generation, u.Generation), nil
 	}
 	return fmt.Sprintf("%sunits/%s/g%d/", run, u.Kind, u.Generation), nil
@@ -129,8 +123,8 @@ func LogKeyClass(subject LogSubject, index int64, key string) (string, error) {
 	return "", fmt.Errorf("%w: log object key names another slot", ErrIntegrity)
 }
 
-func validLogPath(id string, hierarchical bool) error {
-	if !fs.ValidPath(id) || id == "." || (!hierarchical && strings.ContainsRune(id, '/')) || strings.ContainsRune(id, '\\') || strings.ContainsFunc(id, unicode.IsControl) {
+func validLogRunID(id string) error {
+	if !fs.ValidPath(id) || id == "." || strings.ContainsAny(id, `/\`) || strings.ContainsFunc(id, unicode.IsControl) {
 		return fmt.Errorf("invalid log identifier %q", id)
 	}
 	return nil

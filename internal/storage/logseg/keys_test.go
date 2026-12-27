@@ -41,7 +41,7 @@ func TestJobSubjectPrefixRefusesBadParts(t *testing.T) {
 		"class":   {"90", "acme", "r", "n", 1},
 		"team":    {ClassStandard, "Acme/../x", "r", "n", 1},
 		"run":     {ClassStandard, "acme", "../r", "n", 1},
-		"node":    {ClassStandard, "acme", "r", "a/../b", 1},
+		"node":    {ClassStandard, "acme", "r", "", 1},
 		"attempt": {ClassStandard, "acme", "r", "n", 0},
 	} {
 		if _, err := blob.LogSubjectPrefix(args.class, keySubject(args.team, args.run, args.node, args.attempt, 1)); err == nil {

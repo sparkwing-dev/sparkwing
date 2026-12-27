@@ -113,6 +113,7 @@ func TestEveryJobNameKeepsItsOwnLogs(t *testing.T) {
 		"trailing dot":        {"v1.", "v1"},
 		"ordinary names":      {"build/linux", "build-linux", "build.linux"},
 		"unicode letter case": {"É", "é"},
+		"C1 control":          {"a\u0085b"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			run := startJobLogRun(t, jobs...)

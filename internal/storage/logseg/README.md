@@ -77,8 +77,8 @@ The authenticated signing and commit routes use the configured physical
 backend and real tenant transactions.
 
 `internal/blob` owns physical log keys. `LogObjectKey` reserves index zero for
-the final manifest and positive indexes for segments. The store calls it once,
-when a slot opens, and records the key. Signing, verification and reads take the
+the final manifest and positive indexes for segments. The store calls it once
+for each slot, when it records the slot, and stores the key. Signing, verification and reads take the
 stored key and check it with `LogKeyClass`. The former `logseg` key helpers are
 removed. The store can use this owner without importing `logseg`.
 
