@@ -216,9 +216,7 @@ func TestMinHostingRelease_TakesTheHigherOfBothBars(t *testing.T) {
 }
 
 func TestFirstHostingRelease_NamesAHostingCapableRelease(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		testenv.Unavailable(t, "git not available; the release pipeline carries the same check")
-	}
+	testenv.Tool(t, "git")
 	root := repoRootForTest(t)
 	cmd := testgit.Command("git", "tag", "--list", firstHostingRelease)
 	cmd.Dir = root

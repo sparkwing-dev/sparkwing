@@ -246,7 +246,7 @@ counts, failures, package timings and test timings.
 Repository-scanning source guards carry the existing `//sparkwing:critical`
 tag because their filesystem reads are absent from the import graph. Every Go
 input change, including a test in another committed module, runs the named Git
-fixture, source ownership, ANSI, SQL ownership, configuration-directory,
+fixture, missing-tool skip, source ownership, ANSI, SQL ownership, configuration-directory,
 environment documentation, source-hint, SDK documentation, SDK boundary and SDK sandbox guards
 without `-short`. The guard inventory and its cross-module selection are pinned
 by `TestAffectedTestsAlwaysSelectRepositoryScanningGuards`; an unsafe unrelated
@@ -1866,7 +1866,8 @@ file. Other syntax and workflow checks remain active.
   checks durable state through a backup and restore. Its SQLite
   subtests always run. Its Postgres subtest shells out to `pg_dump` and
   `pg_restore`, taking them from `SPARKWING_PG_BIN` or `PATH` and
-  skipping when neither supplies them. Run it against a server with
+  skipping when neither supplies them. With `SPARKWING_REQUIRE_TOOLS` set, a
+  missing or older client fails the test instead. Run it against a server with
   `SPARKWING_TEST_PG_URL=... SPARKWING_PG_BIN=/usr/lib/postgresql/17/bin
   go test -run TestBackupRestoreDrill -v ./internal/store`. The drill's name
   carries no dialect, so the hosted no-skip step selects it by name:

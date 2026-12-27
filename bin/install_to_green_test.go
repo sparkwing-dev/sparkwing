@@ -109,10 +109,7 @@ func installerNativePath(t *testing.T, path string) string {
 	if runtime.GOOS != "windows" {
 		return path
 	}
-	converter, err := exec.LookPath("cygpath")
-	if err != nil {
-		testenv.Unavailable(t, "Windows installer fixture requires cygpath:", err)
-	}
+	converter := testenv.Tool(t, "cygpath")
 	out, err := exec.Command(converter, "-w", "--", path).Output()
 	if err != nil {
 		t.Fatalf("convert shell path %q: %v", path, err)
@@ -132,9 +129,7 @@ func installToGreenRoot(t *testing.T) string {
 func runInstallToGreen(t *testing.T, options installToGreenOptions) installToGreenResult {
 	t.Helper()
 	for _, tool := range []string{"openssl", "curl", "git", "go"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			testenv.Unavailable(t, tool, "is not on PATH, so the harness cannot run:", err)
-		}
+		testenv.Tool(t, tool)
 	}
 	root := installToGreenRoot(t)
 	fixture := t.TempDir()
@@ -360,9 +355,7 @@ func TestInstallToGreenLeavesTheCallersGitBindingAlone(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: 0.3s of real work; the fast class runs under -short")
 	}
-	if _, err := exec.LookPath("git"); err != nil {
-		testenv.Unavailable(t, "git is not on PATH:", err)
-	}
+	testenv.Tool(t, "git")
 	operatorRepo := operatorRepository(t)
 	commitsBefore := gitCommitCount(t, operatorRepo)
 
@@ -697,10 +690,7 @@ func TestInstallToGreenTidiesSoACandidateDependencyResolves(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: 0.3s of real work; the fast class runs under -short")
 	}
-	goBinary, err := exec.LookPath("go")
-	if err != nil {
-		testenv.Unavailable(t, "go is not on PATH:", err)
-	}
+	goBinary := testenv.Tool(t, "go")
 	root := installToGreenRoot(t)
 	rootMod, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {

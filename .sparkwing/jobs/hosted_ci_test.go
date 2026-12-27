@@ -276,7 +276,7 @@ func TestCanonicalBroadGateOwnsDashboardDependencyInstallation(t *testing.T) {
 	}
 }
 
-func TestCanonicalStepsWithEveryToolRefuseMissingToolSkips(t *testing.T) {
+func TestCanonicalPreReleaseRefusesMissingToolSkips(t *testing.T) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(readHostedCIFile(t, ".github/workflows/canonical-gates.yaml")), &doc); err != nil {
 		t.Fatal(err)
@@ -287,9 +287,8 @@ func TestCanonicalStepsWithEveryToolRefuseMissingToolSkips(t *testing.T) {
 			required = append(required, mappingValue(step, "name").Value)
 		}
 	}
-	want := []string{"Run canonical pre-release"}
-	if !slices.Equal(required, want) {
-		t.Fatalf("steps refusing missing-tool skips = %q, want %q", required, want)
+	if want := "Run canonical pre-release"; !slices.Contains(required, want) {
+		t.Fatalf("steps refusing missing-tool skips = %q; set SPARKWING_REQUIRE_TOOLS on %q", required, want)
 	}
 }
 

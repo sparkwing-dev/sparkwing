@@ -180,15 +180,16 @@ func TestAffectedTestsAlwaysSelectRepositoryScanningGuards(t *testing.T) {
 	}
 	guards := map[string]map[string][]string{
 		".": {
-			"pkg/gitenv/testgit": {"TestRepositoryGitFixturesUseTheScrubbedEnvironment"},
-			"pkg/color":          {"TestNoRawANSIOutsideAllowed"},
-			"internal/source":    {"TestGitAcquisitionHasOneOwner"},
-			"internal/sdkchecks": {"TestPrefersDocumentationStatesEligibility", "TestRequiresDocumentationStatesDispatchBehavior"},
-			"internal/doccheck":  {"TestProductionCommentsUseCurrentConfigFilename", "TestRepositorySourceHintsUseCurrentGrammar"},
-			"cmd/sparkwing":      {"TestDocsNameEveryEnvironmentVariableTheCodeReads"},
-			"pkg/docs":           {"TestDocsNameOnlySymbolsThatExist"},
-			"internal/store":     {"TestLifecycleGuard_StatusLiteralsStayCanonical", "TestConcurrencyGuard_TablesTouchedOnlyByStore", "TestDeclaredRepoGuard_OnlyReviewedFilesReadTheField"},
-			"internal/fssecure":  {"TestConfigDirectoryWritersDoNotMkdirGroupReadable"},
+			"pkg/gitenv/testgit":      {"TestRepositoryGitFixturesUseTheScrubbedEnvironment"},
+			"pkg/testsupport/testenv": {"TestMissingToolSkipsGoThroughTestenv"},
+			"pkg/color":               {"TestNoRawANSIOutsideAllowed"},
+			"internal/source":         {"TestGitAcquisitionHasOneOwner"},
+			"internal/sdkchecks":      {"TestPrefersDocumentationStatesEligibility", "TestRequiresDocumentationStatesDispatchBehavior"},
+			"internal/doccheck":       {"TestProductionCommentsUseCurrentConfigFilename", "TestRepositorySourceHintsUseCurrentGrammar"},
+			"cmd/sparkwing":           {"TestDocsNameEveryEnvironmentVariableTheCodeReads"},
+			"pkg/docs":                {"TestDocsNameOnlySymbolsThatExist"},
+			"internal/store":          {"TestLifecycleGuard_StatusLiteralsStayCanonical", "TestConcurrencyGuard_TablesTouchedOnlyByStore", "TestDeclaredRepoGuard_OnlyReviewedFilesReadTheField"},
+			"internal/fssecure":       {"TestConfigDirectoryWritersDoNotMkdirGroupReadable"},
 		},
 		"sparkwing": {
 			".":                    {"TestSDKHasNoMaskerOrAutomaticRegistration"},

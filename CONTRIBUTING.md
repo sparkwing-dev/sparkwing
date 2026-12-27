@@ -25,7 +25,7 @@ SDKs declare and relay only. Policy and security behavior live in the host behin
 
 | Rule | Owner | Guard test |
 | --- | --- | --- |
-| `testenv` skips a test for a missing tool, service or Postgres URL, and fails it instead under `SPARKWING_REQUIRE_TOOLS`, or under `SPARKWING_REQUIRE_PG` for Postgres. The Postgres job and the canonical pre-release step set the tools switch | `pkg/testsupport/testenv/testenv.go`: `Tool`, `Unavailable`, `NoPostgres` | `pkg/testsupport/testenv/testenv_test.go`: `TestMissingRequirements`; `.sparkwing/jobs/hosted_ci_test.go`: `TestHostedCIProvesThePostgresSuitesRanAgainstARealDatabase`, `TestCanonicalStepsWithEveryToolRefuseMissingToolSkips` |
+| `testenv` skips a test for a missing tool, service or Postgres URL, and fails it instead under `SPARKWING_REQUIRE_TOOLS`, or under `SPARKWING_REQUIRE_PG` for Postgres. A test that skips on an `exec.LookPath` error itself is refused outside three allowed sites. The Postgres job and the canonical pre-release step set the tools switch | `pkg/testsupport/testenv/testenv.go`: `Tool`, `Unavailable`, `NoPostgres` | `pkg/testsupport/testenv/testenv_test.go`: `TestMissingRequirements`; `guard_test.go`: `TestMissingToolSkipsGoThroughTestenv`; `.sparkwing/jobs/hosted_ci_test.go`: `TestHostedCIProvesThePostgresSuitesRanAgainstARealDatabase`, `TestCanonicalPreReleaseRefusesMissingToolSkips` |
 
 ### Branch run limits
 

@@ -16,9 +16,7 @@ import (
 
 func requireDocker(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath("docker"); err != nil {
-		testenv.Unavailable(t, "docker not on PATH; skipping container smoke test")
-	}
+	testenv.Tool(t, "docker")
 	ctx, cancel := context.WithTimeout(helperContext(t), 5*time.Second)
 	defer cancel()
 	if err := exec.CommandContext(ctx, "docker", "version", "--format", "{{.Server.Version}}").Run(); err != nil {

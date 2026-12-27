@@ -442,10 +442,7 @@ func TestJobOutputThroughNativeClientAndCurrentReadSet(t *testing.T) {
 			proveGoDependencyOutput(t, grant.Binding, "dependency-output-fixture", `{"weather":"clear","degrees":72}`)
 		})
 		t.Run("typescript", func(t *testing.T) {
-			node, err := exec.LookPath("node")
-			if err != nil {
-				testenv.Unavailable(t, "TypeScript output proof requires Node.js")
-			}
+			node := testenv.Tool(t, "node")
 			routes, err := json.Marshal(grant.Binding.Routes)
 			if err != nil {
 				t.Fatal(err)
@@ -506,10 +503,7 @@ func TestJobOutputThroughNativeClientAndCurrentReadSet(t *testing.T) {
 					t.Fatal("a missing output returned a value")
 				}
 				proveGoDependencyOutput(t, grant.Binding, "optional-output-fixture", tc.goWant)
-				node, err := exec.LookPath("node")
-				if err != nil {
-					testenv.Unavailable(t, "TypeScript output proof requires Node.js")
-				}
+				node := testenv.Tool(t, "node")
 				routes, err := json.Marshal(grant.Binding.Routes)
 				if err != nil {
 					t.Fatal(err)
