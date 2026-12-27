@@ -49,6 +49,7 @@ var nonPackageReaders = []struct {
 	{"docs/github-actions-runners.md", []string{"internal/controller"}},
 	{"docs/observability.md", []string{"internal/controller"}},
 	{"docs/api-reference.md", []string{"internal/apiref"}},
+	{".tool-versions", []string{".sparkwing/jobs"}},
 	{"api/", []string{"internal/apispec", ".sparkwing/jobs"}},
 	{"pkg/wingwire/", []string{".sparkwing/jobs"}},
 	{"internal/controllerwire/", []string{".sparkwing/jobs"}},

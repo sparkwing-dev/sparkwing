@@ -318,6 +318,7 @@ func TestAffectedTestsRunTheReadersOfFilesOutsideEveryPackage(t *testing.T) {
 	}
 	for file, want := range map[string]string{
 		".github/workflows/canonical-gates.yaml": "sparkwing-pipelines/jobs",
+		".tool-versions":                         "sparkwing-pipelines/jobs",
 		"docs/pipelines.md":                      "github.com/sparkwing-dev/sparkwing/internal/doccheck",
 		"bin/check-changelog.sh":                 "sparkwing-pipelines/jobs",
 	} {
