@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"regexp"
 
 	"github.com/sparkwing-dev/sparkwing/internal/repoautomation"
@@ -39,7 +40,7 @@ func checkYAMLConfigs(contentDir string) bool {
 		}
 		return false
 	}
-	fmt.Println("\nALL sparkwing.yaml DOC EXAMPLES PARSE AND SUIT REPOSITORY AUTOMATION")
+	fmt.Fprintln(os.Stdout, "\nALL sparkwing.yaml DOC EXAMPLES PARSE AND SUIT REPOSITORY AUTOMATION")
 	return true
 }
 

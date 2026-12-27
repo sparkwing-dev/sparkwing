@@ -134,7 +134,7 @@ func checkRetiredNames(repoRoot string) bool {
 				continue
 			}
 			for i, re := range retiredPatterns {
-				if re.MatchString(line) {
+				if strings.Contains(line, retiredNames[i].name) && re.MatchString(line) {
 					hits = append(hits, fmt.Sprintf("%s:%d: %q is retired; use %s", rel, ln+1, retiredNames[i].name, retiredNames[i].use))
 				}
 			}

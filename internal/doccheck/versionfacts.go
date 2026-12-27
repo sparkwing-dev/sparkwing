@@ -62,7 +62,7 @@ func checkVersionFacts(repoRoot string) bool {
 	}
 	fmt.Printf("doccheck/version-facts: %d documented version(s) -- %d problem(s)\n", len(versionFacts), len(problems))
 	for _, p := range problems {
-		fmt.Println("  " + p)
+		fmt.Fprintln(os.Stdout, "  "+p)
 	}
 	return len(problems) == 0
 }

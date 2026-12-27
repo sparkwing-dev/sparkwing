@@ -87,7 +87,7 @@ func checkCLIVerbs(contentDir string) bool {
 		}
 		return false
 	}
-	fmt.Println("\nALL sparkwing AND sparkwing-runner INVOCATIONS RESOLVE")
+	fmt.Fprintln(os.Stdout, "\nALL sparkwing AND sparkwing-runner INVOCATIONS RESOLVE")
 	return true
 }
 
