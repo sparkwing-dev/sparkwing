@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -384,7 +385,55 @@ func TestCanonicalWorkflowPinsEveryExternalAction(t *testing.T) {
 		"golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0",
 		"hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1",
 		"actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2",
+		"azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0",
 	)
+}
+
+// safety: chart tests skip without helm, and a skip passes, so a job that runs
+// them installs the version it names instead of relying on the runner image.
+func TestEveryJobThatRunsChartTestsInstallsAPinnedHelm(t *testing.T) {
+	runsCharts := regexp.MustCompile(`sparkwing" run gate\b|go test\b.*\s\./(\.\.\.|charts)`)
+	exact := regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+	found := 0
+	for _, name := range workflowFileNames(t) {
+		var doc yaml.Node
+		if err := yaml.Unmarshal([]byte(readHostedCIFile(t, ".github/workflows/"+name)), &doc); err != nil {
+			t.Fatalf("parse %s: %v", name, err)
+		}
+		jobs := mappingValue(&doc, "jobs")
+		for i := 0; i+1 < len(jobs.Content); i += 2 {
+			steps := mappingValue(jobs.Content[i+1], "steps")
+			if steps == nil {
+				continue
+			}
+			var helm *yaml.Node
+			for _, step := range steps.Content {
+				if uses := mappingValue(step, "uses"); uses != nil && strings.HasPrefix(uses.Value, "azure/setup-helm@") {
+					helm = step
+				}
+				run := mappingValue(step, "run")
+				if run == nil || !runsCharts.MatchString(run.Value) {
+					continue
+				}
+				found++
+				site := name + "/" + jobs.Content[i].Value
+				if helm == nil {
+					t.Errorf("%s runs chart tests with no earlier azure/setup-helm step; add one", site)
+					break
+				}
+				if version := mappingValue(mappingValue(helm, "with"), "version"); version == nil || !exact.MatchString(version.Value) {
+					t.Errorf("%s must give azure/setup-helm an exact version, as vX.Y.Z", site)
+				}
+				if only := mappingValue(helm, "if"); only != nil && only.Value != "${{ !startsWith(matrix.gate, 'race-store-') }}" {
+					t.Errorf("%s installs helm only if %s; every lane but the store race runs chart tests", site, only.Value)
+				}
+				break
+			}
+		}
+	}
+	if found == 0 {
+		t.Fatal("no workflow step runs chart tests; teach this test how CI runs them")
+	}
 }
 
 func TestCanonicalWorkflowUploadsOnlyFailedBrowserEvidence(t *testing.T) {
