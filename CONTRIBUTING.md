@@ -735,6 +735,8 @@ go -C $W run ./internal/commentcheck -base origin/main .
 - `KUBEBUILDER_ASSETS` points at envtest binaries; without it the API-server
   admission tests skip rather than fail.
 - Check tiers, budgets and what must not be skipped: [DELIVERY.md](DELIVERY.md).
+- Tools and commands for every suite:
+  [Full local test run](DELIVERY.md#full-local-test-run).
 
 ## Known gotchas
 
