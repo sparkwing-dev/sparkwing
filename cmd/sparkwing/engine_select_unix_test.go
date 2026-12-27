@@ -46,7 +46,10 @@ func TestPipelineEngineExecHelper(t *testing.T) {
 }
 
 func TestPipelineEngineReplaysAfterRootFlagsInRealProcess(t *testing.T) {
-	dir := t.TempDir()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	bin := filepath.Join(dir, "engine-fixture")
 	script := "#!/bin/sh\nprintf 'cwd:%s\\n' \"$PWD\"\nprintf 'captured:%s\\n' \"$CAPTURED_VALUE\"\nprintf 'arg:%s\\n' \"$@\"\n"
 	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {

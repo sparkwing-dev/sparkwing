@@ -38,6 +38,11 @@ func buildSubmitCLI(t *testing.T) string {
 			return
 		}
 		submitCLIDir = dir
+		dir, err = filepath.EvalSymlinks(dir)
+		if err != nil {
+			submitCLIErr = err
+			return
+		}
 		bin := filepath.Join(dir, "sparkwing")
 		if runtime.GOOS == "windows" {
 			bin += ".exe"

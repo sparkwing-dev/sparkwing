@@ -25,7 +25,10 @@ func TestEngineNativeNPMW8Components(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Fatalf("native Node.js is not installed: %v", err)
 	}
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("HOME", root)
 	t.Setenv("USERPROFILE", root)
 	t.Setenv("npm_config_cache", filepath.Join(root, "cache"))

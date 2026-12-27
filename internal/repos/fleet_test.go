@@ -121,7 +121,11 @@ func TestDeriveFleet_FoldsRemoteSlugIntoCheckout(t *testing.T) {
 }
 
 func TestDeriveFleetIncludesSDKAndTypeScriptLockedPin(t *testing.T) {
-	goRepo, tsRepo := filepath.Join(t.TempDir(), "go"), filepath.Join(t.TempDir(), "ts")
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	goRepo, tsRepo := filepath.Join(base, "go"), filepath.Join(base, "ts")
 	writeSparkwingPin(t, goRepo, "v0.68.0")
 	dir := filepath.Join(tsRepo, ".sparkwing")
 	if err := os.MkdirAll(dir, 0o755); err != nil {

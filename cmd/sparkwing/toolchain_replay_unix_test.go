@@ -53,7 +53,10 @@ func TestEngineHandoffReplaysRelativeCheckoutAndOpaqueArgs(t *testing.T) {
 		}
 		os.Exit(0)
 	}
-	directory := t.TempDir()
+	directory, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Mkdir(filepath.Join(directory, "checkout"), 0o700); err != nil {
 		t.Fatal(err)
 	}
