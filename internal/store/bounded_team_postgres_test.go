@@ -13,18 +13,23 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
 
-// hack: The released schema has globally unique run IDs. Temporary relations let an
-// isolation test vary the team predicate independently of global uniqueness.
-func scopedReadTestTx(t *testing.T) *storeTx {
+func postgresTestDSN(t *testing.T) string {
 	t.Helper()
 	dsn := os.Getenv("SPARKWING_TEST_PG_URL")
 	if dsn == "" {
 		if os.Getenv("SPARKWING_REQUIRE_PG") != "" {
-			t.Fatal("SPARKWING_TEST_PG_URL required")
+			t.Fatal("SPARKWING_REQUIRE_PG is set, so SPARKWING_TEST_PG_URL must name a reachable Postgres")
 		}
-		t.Skip("requires PostgreSQL")
+		t.Skip("SPARKWING_TEST_PG_URL not set; skipping the Postgres dialect")
 	}
-	db, err := sql.Open("pgx", dsn)
+	return dsn
+}
+
+// hack: The released schema has globally unique run IDs. Temporary relations let an
+// isolation test vary the team predicate independently of global uniqueness.
+func scopedReadTestTx(t *testing.T) *storeTx {
+	t.Helper()
+	db, err := sql.Open("pgx", postgresTestDSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

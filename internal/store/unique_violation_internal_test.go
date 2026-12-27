@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"os"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -70,14 +69,7 @@ CREATE TABLE checked (x TEXT NOT NULL CHECK (x <> 'unique constraint'));`); err 
 }
 
 func TestPostgresUniqueViolationIsReadFromTheDriverError(t *testing.T) {
-	dsn := os.Getenv("SPARKWING_TEST_PG_URL")
-	if dsn == "" {
-		if os.Getenv("SPARKWING_REQUIRE_PG") != "" {
-			t.Fatal("SPARKWING_REQUIRE_PG is set, so SPARKWING_TEST_PG_URL must name a reachable Postgres")
-		}
-		t.Skip("SPARKWING_TEST_PG_URL not set; skipping the Postgres dialect")
-	}
-	db, err := sql.Open("pgx", dsn)
+	db, err := sql.Open("pgx", postgresTestDSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

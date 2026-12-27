@@ -402,6 +402,27 @@ func retryOnBusyWithSleep(fn func() error, sleep func(time.Duration)) error {
 	return err
 }
 
+const (
+	pgUniqueViolation      = "23505"
+	pgSerializationFailure = "40001"
+	pgDeadlockDetected     = "40P01"
+	pgLockNotAvailable     = "55P03"
+)
+
+// IsPostgresRetryable reports whether Postgres refused a statement only because of concurrent transactions, so the
+// same work can succeed in a new one. IsRetryableErr also covers SQLite conflicts and expired deadlines.
+func IsPostgresRetryable(err error) bool {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) {
+		return false
+	}
+	switch pgErr.Code {
+	case pgSerializationFailure, pgDeadlockDetected, pgLockNotAvailable:
+		return true
+	}
+	return false
+}
+
 // IsRetryableErr reports whether a store call failed for want of capacity or time rather than because of what it
 // read or wrote: a lock conflict, a Postgres lock timeout, or an expired deadline. A caller answers it with a
 // retryable unavailable error instead of an internal one.
@@ -421,8 +442,7 @@ func isBusyErr(err error) bool {
 	if err == nil || isRunCancellationNotificationError(err) {
 		return false
 	}
-	var pgErr *pgconn.PgError
-	if isPGConflict(err) || errors.As(err, &pgErr) && pgErr.Code == "55P03" {
+	if IsPostgresRetryable(err) {
 		return true
 	}
 	var sqliteErr *sqlite.Error
@@ -441,23 +461,7 @@ func isPGConflict(err error) bool {
 		return false
 	}
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && (pgErr.Code == "40P01" || pgErr.Code == "40001")
-}
-
-// IsProtocolErr reports whether err is a SQLite "locking protocol" /
-// SQLITE_PROTOCOL condition: the WAL shared-memory lock range is
-// saturated by another live connection. Unlike SQLITE_BUSY it is not
-// resolved by retrying -- it clears only when the conflicting process
-// releases its locks or exits -- so pollers treat it as immediately
-// terminal instead of waiting out a busy budget. Matched on the stable
-// message text.
-func IsProtocolErr(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "locking protocol") ||
-		strings.Contains(msg, "sqlite_protocol")
+	return errors.As(err, &pgErr) && (pgErr.Code == pgDeadlockDetected || pgErr.Code == pgSerializationFailure)
 }
 
 // InvocationSecretArgsKey labels argument classification in the reporting view.
@@ -1304,7 +1308,7 @@ const DefaultLeaseDuration = 3 * time.Minute
 func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
-		return pgErr.Code == "23505"
+		return pgErr.Code == pgUniqueViolation
 	}
 	var sqliteErr *sqlite.Error
 	if !errors.As(err, &sqliteErr) {
