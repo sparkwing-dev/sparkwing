@@ -493,7 +493,7 @@ func TestFinishScaffold_FailsWhenGoModTidyFails(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("not a go.mod\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	err := finishScaffold(lockProject(t, dir), pipelineFiles{file: filepath.Join(dir, "jobs", "sample.go")}, "sample", "pretty")
+	err := finishScaffold(t.Context(), lockProject(t, dir), pipelineFiles{file: filepath.Join(dir, "jobs", "sample.go")}, "sample", "pretty")
 	if err == nil || !strings.Contains(err.Error(), "go mod tidy") {
 		t.Fatalf("finishScaffold = %v, want the go mod tidy failure", err)
 	}

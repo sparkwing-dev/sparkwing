@@ -6,7 +6,6 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -168,29 +167,5 @@ func TestOverlayKeepsChecksumsGoWritesBesideIt(t *testing.T) {
 		if body, err := os.ReadFile(sum); err != nil || string(body) != checksums {
 			t.Fatalf("%s = %q, %v; want the checksums go wrote", overlaySumfileName, body, err)
 		}
-	}
-}
-
-func TestOverlayReplacesGitignoreInsteadOfRewritingIt(t *testing.T) {
-	sparkwingDir := filepath.Join(t.TempDir(), ".sparkwing")
-	ignore := filepath.Join(sparkwingDir, ".gitignore")
-	writeFile(t, filepath.Join(sparkwingDir, "go.mod"), "module consumer.example\n\ngo 1.26.0\n")
-	writeFile(t, ignore, "sparkwing-pipeline\n")
-	// safety: a reader that opened the file before the edit stands in for one in the middle of reading it.
-	reader, err := os.Open(ignore)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reader.Close()
-
-	if _, err := writeOverlay(t.Context(), sparkwingDir, nil); err != nil {
-		t.Fatal(err)
-	}
-
-	if body, err := io.ReadAll(reader); err != nil || string(body) != "sparkwing-pipeline\n" {
-		t.Errorf("a reader already in .gitignore saw %q, %v; want the file it opened", body, err)
-	}
-	if body, err := os.ReadFile(ignore); err != nil || !gitignoreContains(string(body), OverlayModfileName) {
-		t.Errorf(".gitignore = %q, %v; want the overlay ignored", body, err)
 	}
 }

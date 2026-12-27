@@ -16,7 +16,7 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
-	"github.com/sparkwing-dev/sparkwing/internal/fssecure"
+	"github.com/sparkwing-dev/sparkwing/internal/gotoolchain"
 	"github.com/sparkwing-dev/sparkwing/internal/pipelineentry"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
@@ -136,7 +136,8 @@ func scaffoldTypeScriptPipeline(project *userconfig.LockedProject, found bool, i
 		return pipelineFiles{}, err
 	}
 	body = append(body, []byte("\nimport "+strconv.Quote("./"+filepath.ToSlash(relative))+";\n")...)
-	if err := fssecure.ReplaceContent(entry, body); err != nil {
+	// #nosec G703 -- scaffolding updates the main entry declared by the operator-selected local package.json
+	if err := os.WriteFile(entry, body, 0o644); err != nil {
 		return pipelineFiles{}, err
 	}
 	return pipelineFiles{file, !found, trigger}, nil
@@ -173,7 +174,7 @@ func lockTypeScriptSkeleton(ctx context.Context, project *userconfig.LockedProje
 	cmd.Stdout = &captured
 	cmd.Stderr = &captured
 	stop := startSpinner("resolving dependencies (`npm install --package-lock-only`)")
-	err = cmd.Run()
+	err = gotoolchain.RunHoldingProject(ctx, cmd)
 	stop()
 	if err != nil {
 		return fmt.Errorf("pipeline new: the pipeline files are written, but creating package-lock.json failed: %w\n%s\nfix the error, then run:\n  %s", err, strings.TrimSpace(masker.Mask(captured.String())), rerun)

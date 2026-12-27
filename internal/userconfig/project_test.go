@@ -55,3 +55,12 @@ func TestLockProjectLetsTheEditRunWhereItCannotLockAndSaysSoOnce(t *testing.T) {
 		t.Errorf("stderr warned %d times, want once:\n%s", warnings, body)
 	}
 }
+
+func TestAProjectNobodyLockedCannotBeEdited(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("Dir on a LockedProject that LockProject did not make returned, want a panic")
+		}
+	}()
+	_ = new(LockedProject).Dir()
+}

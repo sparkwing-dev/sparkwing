@@ -19,10 +19,8 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
-	"github.com/sparkwing-dev/sparkwing/internal/fssecure"
 	"github.com/sparkwing-dev/sparkwing/internal/ndjson"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
-	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 	"github.com/sparkwing-dev/sparkwing/internal/gotoolchain"
@@ -445,99 +443,47 @@ func (o execOps) Plan(sparkwingDir, pipeline string) (repos.Plan, error) {
 }
 
 func (execOps) Snapshot(sparkwingDir string) ([]byte, error) {
-	snap, err := readModSnapshot(sparkwingDir)
-	if err != nil {
-		return nil, err
+	snap := modSnapshot{}
+	if b, err := os.ReadFile(filepath.Join(sparkwingDir, "go.mod")); err == nil {
+		snap.GoMod = b
+	} else {
+		return nil, fmt.Errorf("read go.mod: %w", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(sparkwingDir, "go.sum")); err == nil {
+		snap.GoSum = b
+		snap.HadSum = true
 	}
 	return json.Marshal(snap)
 }
 
-func readModSnapshot(sparkwingDir string) (modSnapshot, error) {
-	goMod, err := os.ReadFile(filepath.Join(sparkwingDir, "go.mod"))
-	if err != nil {
-		return modSnapshot{}, fmt.Errorf("read go.mod: %w", err)
-	}
-	goSum, err := os.ReadFile(filepath.Join(sparkwingDir, "go.sum"))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return modSnapshot{}, fmt.Errorf("read go.sum: %w", err)
-	}
-	return modSnapshot{GoMod: goMod, GoSum: goSum, HadSum: err == nil}, nil
-}
-
-var errModulesEdited = errors.New("go.mod or go.sum was edited after the bump, so neither was restored; review `git diff` and undo the bump by hand")
-
-func (o execOps) Restore(sparkwingDir string, raw, left []byte) error {
+func (execOps) Restore(sparkwingDir string, raw []byte) error {
 	var snap modSnapshot
 	if err := json.Unmarshal(raw, &snap); err != nil {
 		return err
 	}
-	// safety: an interrupted update restores too, so its ended context must not stop the wait for the lock.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(o.context()), userconfig.ProjectHoldLimit)
-	defer cancel()
-	project, err := userconfig.LockProject(ctx, sparkwingDir)
-	if err != nil {
-		return err
-	}
-	defer project.Unlock()
-	current, err := readModSnapshot(sparkwingDir)
-	if err != nil {
-		return err
-	}
-	if left != nil {
-		var bumped modSnapshot
-		if err := json.Unmarshal(left, &bumped); err != nil {
-			return err
-		}
-		if !current.equal(bumped) {
-			return errModulesEdited
-		}
-	}
-	if err := replaceModuleFile(project, "go.mod", current.GoMod, snap.GoMod); err != nil {
+	if err := os.WriteFile(filepath.Join(sparkwingDir, "go.mod"), snap.GoMod, 0o644); err != nil {
 		return err
 	}
 	sumPath := filepath.Join(sparkwingDir, "go.sum")
-	switch {
-	case snap.HadSum && current.HadSum:
-		return replaceModuleFile(project, "go.sum", current.GoSum, snap.GoSum)
-	case snap.HadSum:
-		return fssecure.ReplaceFile(sumPath, snap.GoSum, 0o644)
-	case current.HadSum:
+	if snap.HadSum {
+		return os.WriteFile(sumPath, snap.GoSum, 0o644)
+	}
+	if _, err := os.Stat(sumPath); err == nil {
 		return os.Remove(sumPath)
 	}
 	return nil
 }
 
-func replaceModuleFile(project *userconfig.LockedProject, name string, from, to []byte) error {
-	// safety: go does not take the project lock, so its edits are caught under the file's own.
-	return userconfig.EditUnderFileLock(filepath.Join(project.Dir(), name), func(found []byte) ([]byte, error) {
-		if !bytes.Equal(found, from) {
-			return nil, errModulesEdited
-		}
-		return to, nil
-	})
-}
-
-func (o execOps) Bump(sparkwingDir, version string) (left []byte, err error) {
+func (o execOps) Bump(sparkwingDir, version string) error {
 	target := engine.GoModule + "@" + version
-	// safety: locked, so no other command's edit is taken for part of the bump and restored away.
-	project, err := userconfig.LockProject(o.context(), sparkwingDir)
-	if err != nil {
-		return nil, err
-	}
-	defer project.Unlock()
-	ctx, cancel := context.WithTimeout(gotoolchain.WithSession(o.context(), nil, nil), userconfig.ProjectHoldLimit)
-	defer cancel()
-	defer func() {
-		after, snapErr := o.Snapshot(sparkwingDir)
-		left, err = after, errors.Join(err, snapErr)
-	}()
+	ctx := gotoolchain.WithSession(o.context(), nil, nil)
 	if out, err := runGoModCmd(ctx, sparkwingDir, "get", target); err != nil {
-		return nil, fmt.Errorf("go get %s: %w: %s", target, err, out)
+		return fmt.Errorf("go get %s: %w: %s", target, err, out)
 	}
 	if out, err := runGoModCmd(ctx, sparkwingDir, "mod", "tidy"); err != nil {
-		return nil, fmt.Errorf("go mod tidy: %w: %s", err, out)
+		return fmt.Errorf("go mod tidy: %w: %s", err, out)
 	}
-	return nil, nil
+	return nil
 }
 
 func (o execOps) Verify(dir string) error {
@@ -577,10 +523,6 @@ type modSnapshot struct {
 	GoMod  []byte `json:"go_mod"`
 	GoSum  []byte `json:"go_sum"`
 	HadSum bool   `json:"had_sum"`
-}
-
-func (s modSnapshot) equal(other modSnapshot) bool {
-	return bytes.Equal(s.GoMod, other.GoMod) && bytes.Equal(s.GoSum, other.GoSum) && s.HadSum == other.HadSum
 }
 
 func runGoModCmd(ctx context.Context, dir string, args ...string) (string, error) {

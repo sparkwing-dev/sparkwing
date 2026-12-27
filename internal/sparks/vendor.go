@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/mod/modfile"
 
+	"github.com/sparkwing-dev/sparkwing/internal/gotoolchain"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 )
@@ -255,13 +256,13 @@ func addReplaceDirective(project *userconfig.LockedProject, modulePath, relRepla
 }
 
 func goModTidy(ctx context.Context, project *userconfig.LockedProject) error {
-	ctx, cancel := context.WithTimeout(ctx, userconfig.ProjectHoldLimit)
-	defer cancel()
 	cmd := procenv.ControlCommandContext(ctx, os.Environ(), "go", "mod", "tidy")
 	cmd.Dir = project.Dir()
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
 
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("sparks: go mod tidy: %w: %s", err, string(out))
+	if err := gotoolchain.RunHoldingProject(ctx, cmd); err != nil {
+		return fmt.Errorf("sparks: go mod tidy: %w: %s", err, out.String())
 	}
 	return nil
 }

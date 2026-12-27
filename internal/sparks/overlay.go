@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/sparkwing-dev/sparkwing/internal/fssecure"
 	"github.com/sparkwing-dev/sparkwing/internal/gotoolchain"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
@@ -59,12 +58,12 @@ func writeOverlay(ctx context.Context, sparkwingDir string, resolved map[string]
 	}
 
 	// safety: every run comes through here without the project lock, and the go command of another
-	// run may be reading the overlay, so it is rewritten under the file lock go takes.
-	err = userconfig.EditUnderFileLock(overlayPath, func([]byte) ([]byte, error) { return overlayBytes, nil })
-	if errors.Is(err, os.ErrNotExist) {
-		err = fssecure.ReplaceFile(overlayPath, overlayBytes, 0o644)
+	// run may be reading the overlay, so it is rewritten under the file lock go takes. No go command
+	// reads the empty file a first run creates, because each run writes the overlay before it starts go.
+	if err := createMissing(overlayPath); err != nil {
+		return false, err
 	}
-	if err != nil {
+	if err := userconfig.EditUnderFileLock(overlayPath, func([]byte) ([]byte, error) { return overlayBytes, nil }); err != nil {
 		return false, fmt.Errorf("sparks: write overlay: %w", err)
 	}
 
@@ -73,7 +72,7 @@ func writeOverlay(ctx context.Context, sparkwingDir string, resolved map[string]
 			return false, err
 		}
 	} else {
-		if err := touchSum(sumPath); err != nil {
+		if err := createMissing(sumPath); err != nil {
 			return false, err
 		}
 	}
@@ -164,17 +163,17 @@ func materializeSum(ctx context.Context, workDir, overlayPath, sumPath string) e
 	// bug: a module set fully satisfied by replace directives downloads nothing
 	// and writes no sum, which would otherwise read as a materialization that
 	// never ran and repeat this download on every resolve.
-	return touchSum(sumPath)
+	return createMissing(sumPath)
 }
 
-// safety: it opens without truncating, because the go command of another run may have just written the sum.
-func touchSum(sumPath string) error {
-	file, err := os.OpenFile(sumPath, os.O_RDONLY|os.O_CREATE, 0o644)
+// safety: it opens without truncating, because another run may have just written the file.
+func createMissing(path string) error {
+	file, err := os.OpenFile(path, os.O_RDONLY|os.O_CREATE, 0o644)
 	if err != nil {
-		return fmt.Errorf("sparks: touch sum: %w", err)
+		return fmt.Errorf("sparks: create %s: %w", path, err)
 	}
 	if err := file.Close(); err != nil {
-		return fmt.Errorf("sparks: touch sum: %w", err)
+		return fmt.Errorf("sparks: create %s: %w", path, err)
 	}
 	return nil
 }
@@ -268,7 +267,7 @@ func addOverlayIgnore(project *userconfig.LockedProject) error {
 		buf.WriteString(line)
 		buf.WriteByte('\n')
 	}
-	if err := fssecure.ReplaceContent(target, buf.Bytes()); err != nil {
+	if err := os.WriteFile(target, buf.Bytes(), 0o644); err != nil {
 		return fmt.Errorf("sparks: write .gitignore: %w", err)
 	}
 	return nil

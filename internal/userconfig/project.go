@@ -14,10 +14,6 @@ import (
 // safety: an edit takes milliseconds, so a wait this long means another command is busy and the user should know.
 const projectLockNotice = time.Second
 
-// ProjectHoldLimit bounds a module command run while the project is locked, so
-// a download that never ends cannot keep every other command waiting.
-const ProjectHoldLimit = 10 * time.Minute // safety: a cold download of the SDK's modules takes a few minutes on a slow link.
-
 var unlockableWarned sync.Map
 
 // safety: a filesystem without flock must not stop an edit, so a lock failure is
@@ -29,15 +25,21 @@ func unlocked(root string, err error) (release func()) {
 	return func() {}
 }
 
-// LockedProject is a project this process may edit. Every function that writes
-// a project file takes one, so it cannot be called without LockProject.
+// LockedProject is a project this process may edit. Functions that edit a
+// project's shared files take one, so a caller has to lock first.
 type LockedProject struct {
 	dir    string
 	unlock func()
 }
 
-// Dir is the locked project's .sparkwing directory.
-func (p *LockedProject) Dir() string { return p.dir }
+// Dir is the locked project's .sparkwing directory. It panics on a value that
+// did not come from LockProject.
+func (p *LockedProject) Dir() string {
+	if p.unlock == nil {
+		panic("userconfig: LockedProject used without LockProject") //nolint:forbidigo // safety: an empty dir would edit the files of the current directory.
+	}
+	return p.dir
+}
 
 // Unlock lets the next caller of LockProject edit the project.
 func (p *LockedProject) Unlock() { p.unlock() }
@@ -110,10 +112,10 @@ func EditUnderFileLock(path string, edit func([]byte) ([]byte, error)) (err erro
 // before any old byte is overwritten; cmd/go's lockedfile.Transform uses this order.
 func overwrite(f *os.File, before, after []byte) error {
 	kept := min(len(before), len(after))
-	if _, err := f.WriteAt(after[kept:], int64(kept)); err != nil {
-		return errors.Join(err, f.Truncate(int64(len(before))))
+	_, err := f.WriteAt(after[kept:], int64(kept))
+	if err == nil {
+		_, err = f.WriteAt(after[:kept], 0)
 	}
-	_, err := f.WriteAt(after[:kept], 0)
 	if err == nil {
 		err = f.Truncate(int64(len(after)))
 	}
@@ -121,10 +123,7 @@ func overwrite(f *os.File, before, after []byte) error {
 		return nil
 	}
 	_, undo := f.WriteAt(before, 0)
-	if undo == nil {
-		undo = f.Truncate(int64(len(before)))
-	}
-	if undo != nil {
+	if undo = errors.Join(undo, f.Truncate(int64(len(before)))); undo != nil {
 		undo = fmt.Errorf("put back the old content of %s, which may now be damaged: %w", f.Name(), undo)
 	}
 	return errors.Join(err, undo)

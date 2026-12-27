@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -18,7 +20,6 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
-	"github.com/sparkwing-dev/sparkwing/pkg/projectconfig"
 )
 
 // safety: a plain flock on the directory stands in for another sparkwing process, so
@@ -265,76 +266,74 @@ func TestPipelineNewHoldsTheProjectWhileItResolvesDependencies(t *testing.T) {
 	}
 }
 
-func TestReposUpdateHoldsTheProjectWhileItBumps(t *testing.T) {
-	root := t.TempDir()
-	sparkwingDir := filepath.Join(root, ".sparkwing")
-	writeProjectFixture(t, sparkwingDir, goProjectFixture("pipelines: []\n"))
-	requireProjectHeldDuring(t, root, "go", "get", func() error {
-		_, err := execOps{ctx: t.Context()}.Bump(sparkwingDir, "v0.2.0")
-		return err
-	})
-}
-
-func TestProjectEditsReplaceAFileInsteadOfRewritingIt(t *testing.T) {
-	cases := []struct{ name, file, template string }{
-		{"go pipeline registered", projectconfig.Filename, "minimal"},
-		{"typescript pipeline registered", projectconfig.Filename, "typescript"},
-		{"typescript pipeline imported", "index.ts", "typescript"},
-		{"spark declared", projectconfig.Filename, ""},
+func TestInterruptedProjectCommandLeavesNoToolEditingTheProject(t *testing.T) {
+	newPipeline := func(template string) []string {
+		return []string{"pipeline", "new", "--pipeline", "stopped", "--template", template, "-o", "plain"}
+	}
+	cases := []struct {
+		name, tool, call string
+		args             []string
+	}{
+		{"pipeline new, go", "go", "mod tidy", newPipeline("minimal")},
+		{"pipeline new, npm", "npm", "install --package-lock-only", newPipeline("typescript")},
+		{"sparks inflate", "go", "mod tidy", []string{"pipeline", "sparks", "inflate", "--library", "example.com/dep", "-o", "plain"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			sparkwingDir := filepath.Join(root, ".sparkwing")
-			fakeNPM(t, 0)
-			run := func(args ...string) {
-				t.Helper()
-				command := exec.CommandContext(t.Context(), os.Args[0], append(args, "-o", "plain")...)
-				command.Dir = root
-				if out, err := command.CombinedOutput(); err != nil {
-					t.Fatalf("%v: %v\n%s", args, err, out)
+			root, bin, module, alive := t.TempDir(), t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "alive")
+			if tc.name == "sparks inflate" {
+				writeProjectFixture(t, filepath.Join(root, ".sparkwing"), goProjectFixture("pipelines: []\n"))
+			}
+			writeProjectFixture(t, module, map[string]string{"go.mod": "module example.com/dep\n"})
+			if err := syscall.Mkfifo(alive, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			reader, err := syscall.Open(alive, syscall.O_RDONLY|syscall.O_NONBLOCK, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = syscall.Close(reader) }()
+			// safety: the tool's child holds the pipe open for as long as it lives, and outlives a kill of the tool alone.
+			script := "#!/bin/sh\ncase \"$1 $2\" in\n  '" + tc.call + "') exec 3>'" + alive + "'; /bin/sleep 60 >/dev/null 2>&1 & echo started >&3; wait;;\n" +
+				"  'mod download') echo '{\"Version\":\"v1.0.0\",\"Dir\":\"" + module + "\"}';;\n  *) exit 1;;\nesac\n"
+			if err := os.WriteFile(filepath.Join(bin, tc.tool), []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			// safety: far longer than one command, so only one that ignores the interrupt reaches it.
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			command := exec.CommandContext(ctx, os.Args[0], tc.args...)
+			command.Dir = root
+			command.Env = append(os.Environ(), "PATH="+bin)
+			var output bytes.Buffer
+			command.Stdout, command.Stderr = &output, &output
+			if err := command.Start(); err != nil {
+				t.Fatal(err)
+			}
+			exited := make(chan error, 1)
+			go func() { exited <- command.Wait() }()
+			message := make([]byte, len("started\n"))
+			for n := 0; n <= 0; {
+				select {
+				case err := <-exited:
+					t.Fatalf("%v finished before it resolved dependencies: %v\n%s", tc.args, err, &output)
+				default:
+					n, _ = syscall.Read(reader, message)
+					runtime.Gosched()
 				}
 			}
-			template := tc.template
-			if template == "" {
-				template = "minimal"
-			}
-			run("pipeline", "new", "--pipeline", "first", "--template", template)
-			path, linked := filepath.Join(sparkwingDir, tc.file), filepath.Join(root, "linked-"+tc.file)
-			if err := os.Rename(path, linked); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(linked, path); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Chmod(linked, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			before, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			// safety: a reader that opened the file before the edit stands in for one in the middle of reading it.
-			reader, err := os.Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer reader.Close()
 
-			if tc.template == "" {
-				run("pipeline", "sparks", "add", "--source", "example.com/second")
-			} else {
-				run("pipeline", "new", "--pipeline", "second", "--template", tc.template)
+			if err := command.Process.Signal(os.Interrupt); err != nil {
+				t.Fatal(err)
 			}
+			err = <-exited
 
-			if body, err := io.ReadAll(reader); err != nil || string(body) != string(before) {
-				t.Errorf("a reader already in %s saw %q, %v; want the file it opened", tc.file, body, err)
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGINT {
+				t.Errorf("%v = %v, want it ended by the interrupt\n%s", tc.args, err, &output)
 			}
-			if body, err := os.ReadFile(linked); err != nil || !strings.Contains(string(body), "second") {
-				t.Errorf("the edited file = %q, %v; want the new entry behind the link", body, err)
-			}
-			if info, err := os.Stat(linked); err != nil || info.Mode().Perm() != 0o600 {
-				t.Errorf("mode after the edit = %v, %v; want it kept at 0600", info.Mode(), err)
+			if n, err := syscall.Read(reader, message); n != 0 || err != nil {
+				t.Errorf("reading the pipe the child of %s holds = %d, %v; want its end, because no child is left", tc.tool, n, err)
 			}
 		})
 	}

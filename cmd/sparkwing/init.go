@@ -262,7 +262,7 @@ func tidySkeleton(ctx context.Context, project *userconfig.LockedProject) (bool,
 	cmd.Stderr = &captured
 
 	stop := startSpinner("resolving dependencies (`go mod tidy`)")
-	err = cmd.Run()
+	err = gotoolchain.RunHoldingProject(ctx, cmd)
 	stop()
 
 	if err != nil {

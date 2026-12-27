@@ -19,7 +19,6 @@ import (
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
-	"github.com/sparkwing-dev/sparkwing/internal/fssecure"
 	"github.com/sparkwing-dev/sparkwing/internal/gotoolchain"
 	"github.com/sparkwing-dev/sparkwing/internal/pipelineentry"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
@@ -535,7 +534,7 @@ func pinChanged(path string) error {
 func writePin(path string, current pinFile, body []byte) error {
 	name := filepath.Base(path)
 	if current.missing || name != "go.mod" && name != "go.sum" {
-		return fssecure.ReplaceFile(path, body, current.mode)
+		return atomicWrite(path, body, current.mode)
 	}
 	// safety: go does not take the project lock, so its edits are caught under the file's own.
 	return userconfig.EditUnderFileLock(path, func(found []byte) ([]byte, error) {

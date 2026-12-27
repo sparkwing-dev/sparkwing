@@ -16,7 +16,6 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
-	"github.com/sparkwing-dev/sparkwing/internal/fssecure"
 	"github.com/sparkwing-dev/sparkwing/internal/pipelineentry"
 	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 
@@ -47,7 +46,11 @@ func runPipelineNew(inv clisurface.Invocation) error {
 	if !found {
 		sparkwingDir = filepath.Join(cwd, ".sparkwing")
 	}
-	project, err := userconfig.LockProject(context.Background(), sparkwingDir)
+	// safety: go and npm run in their own process group, where Ctrl-C reaches them only through ctx.
+	ctx, stop, raise := interruptContext()
+	defer raise()
+	defer stop()
+	project, err := userconfig.LockProject(ctx, sparkwingDir)
 	if err != nil {
 		return err
 	}
@@ -62,7 +65,7 @@ func runPipelineNew(inv clisurface.Invocation) error {
 	if err != nil {
 		return err
 	}
-	if err := finishScaffold(project, files, name, mode); err != nil {
+	if err := finishScaffold(ctx, project, files, name, mode); err != nil {
 		return err
 	}
 	if mode == "pretty" && !inv.Has("template") {
@@ -377,7 +380,7 @@ func scaffoldGoFromTemplate(project *userconfig.LockedProject, name string, hidd
 	return file, nil
 }
 
-func finishScaffold(project *userconfig.LockedProject, files pipelineFiles, name, mode string) error {
+func finishScaffold(ctx context.Context, project *userconfig.LockedProject, files pipelineFiles, name, mode string) error {
 	sparkwingDir, file, bootstrapped, trigger := project.Dir(), files.file, files.bootstrapped, files.trigger
 	typescript, err := pipelineentry.IsTypeScript(sparkwingDir)
 	if err != nil {
@@ -390,8 +393,6 @@ func finishScaffold(project *userconfig.LockedProject, files pipelineFiles, name
 	if err := ensureGitignoreEntry(project, ignored); err != nil {
 		fmt.Fprintf(os.Stderr, "init: note: could not update .sparkwing/.gitignore; add %s to an ignore file: %v\n", ignored, err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), userconfig.ProjectHoldLimit)
-	defer cancel()
 	tidied := false
 	if typescript {
 		if err := lockTypeScriptSkeleton(ctx, project); err != nil {
@@ -958,7 +959,7 @@ func appendPipelinesYAML(project *userconfig.LockedProject, name, entrypoint str
 	if _, err := projectconfig.Parse(b.Bytes()); err != nil {
 		return err
 	}
-	return fssecure.ReplaceContent(path, b.Bytes())
+	return os.WriteFile(path, b.Bytes(), 0o644)
 }
 
 func triggerEvents(trigger string) []string {

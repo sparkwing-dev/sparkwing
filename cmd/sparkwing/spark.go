@@ -540,7 +540,11 @@ func resolveVendorModulePath(module string) string {
 }
 
 func runSparksInflate(inv clisurface.Invocation) error {
-	return runSparksInflateCommand(context.Background(), inv, os.Stdout, defaultSparkwingDir, sparks.Vendor)
+	// safety: go runs in its own process group, where Ctrl-C reaches it only through ctx.
+	ctx, stop, raise := interruptContext()
+	defer raise()
+	defer stop()
+	return runSparksInflateCommand(ctx, inv, os.Stdout, defaultSparkwingDir, sparks.Vendor)
 }
 
 func runSparksInflateCommand(ctx context.Context, inv clisurface.Invocation, out io.Writer,

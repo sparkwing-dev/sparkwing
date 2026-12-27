@@ -12,7 +12,6 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/sparkwing-dev/sparkwing/internal/fssecure"
 	"github.com/sparkwing-dev/sparkwing/internal/limits"
 	"github.com/sparkwing-dev/sparkwing/internal/sparks"
 	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
@@ -183,5 +182,5 @@ func writeDocument(path string, doc *yaml.Node) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return fssecure.ReplaceContent(path, buf.Bytes())
+	return os.WriteFile(path, buf.Bytes(), 0o644)
 }

@@ -26,6 +26,8 @@ func TestEditUnderFileLockWritesTheEditOrKeepsTheOldContent(t *testing.T) {
 		{name: "the edit fails", after: "module m\n", editErr: refused, wantErr: refused, want: old},
 		// safety: a file size limit inside the new tail stands in for a disk that fills during the write.
 		{name: "the disk fills", after: strings.ToUpper(old) + "go 1.26.0\n", fileLimit: uint64(len(old)) + 4, wantErr: syscall.EFBIG, want: old},
+		// safety: a limit inside the old content lets the write replace part of it before it fails.
+		{name: "the write stops partway", after: "MODULE M\n", fileLimit: 4, wantErr: syscall.EFBIG, want: old},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

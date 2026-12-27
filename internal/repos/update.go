@@ -54,11 +54,8 @@ type Ops interface {
 	Pipelines(dir string) ([]string, error)
 	Plan(dir, pipeline string) (Plan, error)
 	Snapshot(dir string) ([]byte, error)
-	// Restore puts snap back. With a non-nil left it refuses when the module
-	// files are no longer as left holds them, so an edit made since is kept.
-	Restore(dir string, snap, left []byte) error
-	// Bump returns the module files as it left them, also when it fails.
-	Bump(dir, version string) (left []byte, err error)
+	Restore(dir string, snap []byte) error
+	Bump(dir, version string) error
 	Verify(dir string) error
 	Commit(dir, message string) error
 }
@@ -137,9 +134,8 @@ func updateRepo(ops Ops, dir, name string, cfg UpdateConfig) Verdict {
 	if err != nil {
 		return broken(v, "snapshot: "+err.Error(), cfg)
 	}
-	var left []byte
 	restore := func() {
-		if rerr := ops.Restore(sparkwingDir, snap, left); rerr != nil {
+		if rerr := ops.Restore(sparkwingDir, snap); rerr != nil {
 			v.Detail = "restore failed, .sparkwing/go.mod may still carry the bump: " + rerr.Error()
 		}
 	}
@@ -181,8 +177,7 @@ func updateRepo(ops Ops, dir, name string, cfg UpdateConfig) Verdict {
 	}
 
 	cfg.progress(name, "bumping %s -> %s and tidying modules", pin, cfg.Target)
-	left, err = ops.Bump(sparkwingDir, cfg.Target)
-	if err != nil {
+	if err := ops.Bump(sparkwingDir, cfg.Target); err != nil {
 		return fail("bump pin: " + err.Error())
 	}
 	cfg.progress(name, "compiling pipelines after bump")
