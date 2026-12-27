@@ -523,6 +523,7 @@ Artifact manifest admission and reads share `internal/blob/manifest.go`: `CheckM
 | OpenAPI | `internal/apispec` writes `api/openapi.yaml`; regenerate with `bin/gen-api-docs.sh` | `bin/check-api-spec.sh`; `internal/apispec/final_contract_test.go` |
 | Release notes collect independent changelog and migration fragments, then consume them at the cut | `pkg/docs/fragments.go`, `.sparkwing/jobs/release_fragments.go` | `TestCollectChangelogGroupsFragments`, `TestReleaseCollectsAndConsumesFragments`, `TestLandMergesIndependentReleaseFragments` |
 | Docs mirror and drift | `docs/` is the source; `bin/sync-docs.sh` copies it to `pkg/docs/mirror/`; `bin/regen-all.sh` reruns every generator | `bin/sync-docs.sh --check`; `internal/doccheck/cliverbs_test.go`, `internal/doccheck/apiroutes_test.go` |
+| A doc comment on an unexported declaration does not open with the declaration's exported spelling, in any file of the tree | `internal/commentcheck/main.go`: `staleNames`, `judge` | `internal/commentcheck/stale_names_test.go`: `TestStaleNamesRejectsACommentThatOutlivedItsExportedSymbol`, `TestJudgeAppliesTheStaleNameRuleOutsideTheDiff` |
 | Selected CLI details use `show`, cache state uses `status`, and retired read spellings fail with replacement hints | `internal/clisurface/registry.go`, `parse.go`: `suggestCommand` | `internal/clisurface/read_verbs_test.go`: `TestReadVerbsHardCut` |
 | SDK upgrade verification discovers the selected engine's pipeline detail verb within four command-index pages and refuses repeated cursors | `cmd/sparkwing/upgrade_verify.go`: `upgradeVerifier.pipelineReadVerb` | `cmd/sparkwing/upgrade_test.go`: `TestUpgradeVerifierUsesStagedCheckoutAndExactEngine`; `upgrade_read_verb_test.go`: `TestUpgradeVerifierRefusesUnusableCommandIndex`, `TestUpgradeVerifierRejectsCyclingCommandIndex`, `TestUpgradeVerifierCapsCommandIndexPages`, `TestUpgradeVerifierStopsCommandIndexAtShow` |
 | Published migration guides keep their retired read verbs while their flags remain checked; current docs accept only current verbs | `internal/doccheck/cliverbs.go`: `judgeInvocation`, `historicalReadWords` | `internal/doccheck/cliverbs_test.go`: `TestReleasedReadVerbExamplesKeepTheirFlagsValidated` |
@@ -731,7 +732,8 @@ go -C $W run ./internal/commentcheck -base origin/main .
 - Comment-tag gate: `internal/commentcheck` allows GoDoc on exported API and
   body comments tagged `hack:`, `safety:`, `bug:` or `perf:` (at most 4 lines
   of 120 characters), and refuses ticket ids in comments. The gate job runs it
-  with `-staged` or `-base`.
+  with `-staged` or `-base`. Either flag also refuses, anywhere in the tree, a
+  doc comment that names an unexported declaration by its exported spelling.
 - `KUBEBUILDER_ASSETS` points at envtest binaries; without it the API-server
   admission tests skip rather than fail.
 - Check tiers, budgets and what must not be skipped: [DELIVERY.md](DELIVERY.md).
