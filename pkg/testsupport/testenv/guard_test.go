@@ -18,8 +18,6 @@ type toolSkip struct {
 	line     int
 }
 
-// missingToolSkips finds each if statement that tests an exec.LookPath error
-// and skips the test in one of its branches.
 func missingToolSkips(source string) ([]toolSkip, error) {
 	positions := token.NewFileSet()
 	file, err := parser.ParseFile(positions, "fixture.go", source, parser.SkipObjectResolution)
@@ -70,8 +68,6 @@ func missingToolSkips(source string) ([]toolSkip, error) {
 	return found, nil
 }
 
-// recordLookup notes whether the last name an assignment sets, where Go code
-// puts the error, came from exec.LookPath.
 func recordLookup(fromLookup, aliases map[string]bool, assignment *ast.AssignStmt) {
 	name, ok := assignment.Lhs[len(assignment.Lhs)-1].(*ast.Ident)
 	if !ok {
