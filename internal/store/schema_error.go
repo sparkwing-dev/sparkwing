@@ -6,8 +6,8 @@ import "fmt"
 func schemaMismatchError(version int, path string) error {
 	if version > expectedSchemaVersion {
 		if path != "" {
-			return fmt.Errorf("sparkwing: upgrade the installed CLI (`sparkwing update`); store schema version %d is newer than this binary (expects %d); backup restore loses newer runs: to restore a backup matching this binary, stop the controller, move %s and any %s-wal and %s-shm files aside, and copy the newest %s.schema-%d-*.bak to %s; runs recorded since that backup are lost",
-				version, expectedSchemaVersion, path, path, path, path, expectedSchemaVersion, path)
+			return fmt.Errorf("sparkwing: upgrade the installed CLI (`sparkwing update`); store schema version %d is newer than this binary (expects %d); backup restore loses newer runs: to restore a backup matching this binary, %s; runs recorded since that backup are lost",
+				version, expectedSchemaVersion, restoreSQLiteBackup(path, fmt.Sprintf("%d-*", expectedSchemaVersion)))
 		}
 		return fmt.Errorf("sparkwing: upgrade the installed CLI (`sparkwing update`); store schema version %d is newer than this binary (expects %d); backup restore loses newer runs: restore a backup matching this binary into a separate database", version, expectedSchemaVersion)
 	}
@@ -27,10 +27,18 @@ func schemaUpgradeDigestError(step schemaUpgrade, recorded, path string) error {
 		step.from, recorded, step.release, step.digest, step.release, schemaRecreateRemedy(path))
 }
 
+func moveSQLiteAside(path string) string {
+	return "move " + path + " and any " + path + "-wal and " + path + "-shm files aside"
+}
+
+func restoreSQLiteBackup(path, schema string) string {
+	return "stop the controller, " + moveSQLiteAside(path) + ", and copy the newest " + path + ".schema-" + schema + ".bak to " + path
+}
+
 func schemaRecreateRemedy(path string) string {
 	remedy := "point the server at an empty database"
 	if path != "" {
-		remedy = "move " + path + " and any " + path + "-wal and " + path + "-shm files aside"
+		remedy = moveSQLiteAside(path)
 	}
 	return fmt.Sprintf("back up the store and use a binary matching it; this build cannot upgrade it; preserve secrets, configured identities and automation before any reset, and review billing records separately; to start fresh, %s and start again", remedy)
 }

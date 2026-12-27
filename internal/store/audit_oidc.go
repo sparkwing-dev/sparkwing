@@ -126,6 +126,9 @@ func (op *Operator) checkOIDCAuditPrivacy(ctx context.Context) error {
 	}
 	var raw bool
 	if err := op.s.queryRow(ctx, `SELECT EXISTS(SELECT 1 FROM audit_events WHERE kind='oidc.minted' AND (`+fields+`))`).Scan(&raw); err != nil {
+		if isCorruptErr(err) {
+			return fmt.Errorf("check OIDC audit privacy: %w", err)
+		}
 		return errors.New("OIDC audit privacy check failed; investigate the retained audit payloads before startup")
 	}
 	if raw {

@@ -167,6 +167,8 @@ func Open(path string, opts ...Option) (*Store, error) {
 		if err := preparePrivateSQLite(path); err != nil {
 			return nil, err
 		}
+	} else if err := refuseEmptiedSQLite(path); err != nil {
+		return nil, err
 	} else if err := tightenExistingSQLite(path); err != nil {
 		return nil, err
 	}
