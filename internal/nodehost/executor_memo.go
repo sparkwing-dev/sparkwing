@@ -199,17 +199,13 @@ func (h *nodeExecutor) saveMemo(ctx context.Context, input NodeInput, hash runsp
 	if hash == "" || result.Outcome != runstate.NodeSuccess {
 		return nil
 	}
-	var spec runspec.Spec
-	if err := json.Unmarshal(input.Accepted.Spec, &spec); err != nil {
-		return err
-	}
-	// safety: a dry run or a step range leaves steps unexecuted, and their success must not stand in for a real pass.
-	if options := spec.Resolved.Settings.Options; options.DryRun.Value || options.StartAt.Value != "" || options.StopAt.Value != "" {
-		return nil
-	}
 	storage := input.Storage
 	if storage.Bytes == nil || storage.Records == nil || !storage.Authority.Attempt.Set {
 		return errors.New("memo publication requires bound attempt storage")
+	}
+	var spec runspec.Spec
+	if err := json.Unmarshal(input.Accepted.Spec, &spec); err != nil {
+		return err
 	}
 	identity := executorMemoIdentity(storage.Authority)
 	request := blob.CommitRecordRequest{Authority: storage.Authority, Source: identity}

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/sparkwingruntime"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
@@ -88,6 +89,12 @@ func StepRangeSkips(steps []nodewire.StepSpec, start, stop string) map[string]st
 		}
 	}
 	return skips
+}
+
+// safety: only a job this accepts may save state under a key other runs read, or a later run trusts work nobody did.
+// A dry run never counts, because a step marked SafeWithoutDryRun can still read the dry-run flag and do less.
+func runsWholeJob(options runspec.Options, job nodewire.JobSpec) bool {
+	return !options.DryRun.Value && len(StepRangeSkips(job.Steps, options.StartAt.Value, options.StopAt.Value)) == 0
 }
 
 func reachable(from string, adj map[string][]string) map[string]bool {

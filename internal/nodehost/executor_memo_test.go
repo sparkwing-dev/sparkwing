@@ -177,29 +177,52 @@ func TestExecutorMemoSavesExplicitEmptyOutputAndRetention(t *testing.T) {
 	}
 }
 
-func TestExecutorMemoIsNotPublishedByARunThatLeftStepsUnexecuted(t *testing.T) {
-	partial := map[string]func(*runspec.Options){
-		"dry run":  func(o *runspec.Options) { o.DryRun.Value = true },
-		"start at": func(o *runspec.Options) { o.StartAt.Value = "test" },
-		"stop at":  func(o *runspec.Options) { o.StopAt.Value = "build" },
-	}
-	for name, set := range partial {
-		t.Run(name, func(t *testing.T) {
-			host, input, spec, _, _, backend := executorMemoFixture(t, nil)
-			set(&spec.Resolved.Settings.Options)
-			input.Accepted.Spec, _ = json.Marshal(spec)
-			hash, _ := runspec.CanonicalHash("key")
-			published := 0
+func TestExecutorMemoIsPublishedOnlyByARunOfTheWholeJob(t *testing.T) {
+	for _, tc := range stepSelections {
+		t.Run(tc.name, func(t *testing.T) {
+			input, state, deps, _ := executorFixture(t)
+			job := &input.Accepted.Plan.Jobs[0]
+			job.Steps = twoStepJob
+			job.Memo = &nodewire.MemoSpec{Input: &nodewire.MemoInput{Kind: "const", Value: "key"}}
+			hash, _ := runspec.CanonicalHash(input.Accepted.Plan)
+			jobHash, _ := runspec.CanonicalHash(*job)
+			input.Accepted.PlanHash, input.SpecHash = string(hash), string(jobHash)
+			state.row.Spec, _ = json.Marshal(*job)
+			state.row.SpecHash = input.SpecHash
+			selectSteps(t, &input, func(spec *runspec.Spec) {
+				spec.PlanHash = hash
+				spec.Request.Request.Team = "team"
+				tc.set(&spec.Resolved.Settings.Options)
+			})
+			state.accepted = &input.Accepted
+			backend := newMemoBackend(blob.MemoHit{}, nil)
 			backend.onPut = func(_ context.Context, request blob.PutRequest) (blob.Receipt, error) {
-				published++
 				return blob.Receipt{Identity: request.Identity, Digest: request.Digest}, nil
 			}
+			memos := 0
 			backend.onCommitRecord = func(_ context.Context, request blob.CommitRecordRequest) (blob.Record, error) {
-				published++
+				if request.Key.Kind == blob.KindMemo {
+					memos++
+				}
 				return blob.Record{Key: request.Key, Digest: request.Digest, Source: request.Source}, nil
 			}
-			if err := host.saveMemo(t.Context(), input, hash, runstate.NodeResult{Outcome: runstate.NodeSuccess}); err != nil || published != 0 {
-				t.Fatalf("published=%d error=%v", published, err)
+			deps.BindStorage = func(_ context.Context, in NodeInput) (StorageBinding, error) {
+				attempt := runspec.AttemptIdentity{Team: "team", RunID: in.Accepted.RunID, NodeID: in.NodeID, Attempt: int64(in.Attempt), Generation: int64(in.Generation)}
+				return StorageBinding{Bytes: backend, Records: backend, Authority: blob.Authority{CapabilityRef: "attempt-storage", Principal: "executor", Attempt: runspec.Optional[runspec.AttemptIdentity]{Set: true, Value: attempt}, Repo: "repo", Ref: blob.RefFacts{Scope: blob.RefScope{Writer: "executor"}}}}, nil
+			}
+			executor, err := NewNodeExecutor(deps)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := executor.Execute(t.Context(), input); err != nil {
+				t.Fatal(err)
+			}
+			final := state.changes[len(state.changes)-1]
+			if final.Extra.Result == nil || final.Extra.Result.Outcome != runstate.NodeSuccess {
+				t.Fatalf("job did not succeed: %+v", final)
+			}
+			if published := memos > 0; published != tc.whole {
+				t.Fatalf("published a memo = %t, want %t", published, tc.whole)
 			}
 		})
 	}
