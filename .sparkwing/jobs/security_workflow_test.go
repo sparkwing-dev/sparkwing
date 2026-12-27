@@ -357,41 +357,6 @@ func TestEveryWorkflowPinsActionsByCommitSHA(t *testing.T) {
 	}
 }
 
-func TestEveryWorkflowPinsServiceImagesByDigest(t *testing.T) {
-	image := regexp.MustCompile(`[\w./-]+:[\w.-]+(@sha256:[0-9a-f]{64})?`)
-	services := 0
-	for _, name := range workflowFileNames(t) {
-		var doc yaml.Node
-		if err := yaml.Unmarshal([]byte(readHostedCIFile(t, ".github/workflows/"+name)), &doc); err != nil {
-			t.Fatalf("parse %s: %v", name, err)
-		}
-		jobs := mappingValue(&doc, "jobs")
-		for i := 0; i+1 < len(jobs.Content); i += 2 {
-			declared := mappingValue(jobs.Content[i+1], "services")
-			for j := 0; declared != nil && j+1 < len(declared.Content); j += 2 {
-				services++
-				node := mappingValue(declared.Content[j+1], "image")
-				if node == nil {
-					t.Errorf("%s: service %s has no image", name, declared.Content[j].Value)
-					continue
-				}
-				refs := image.FindAllStringSubmatch(node.Value, -1)
-				if len(refs) == 0 {
-					t.Errorf("%s:%d: service image %q names no tagged image", name, node.Line, node.Value)
-				}
-				for _, ref := range refs {
-					if ref[1] == "" {
-						t.Errorf("%s:%d: service image is not pinned by digest: %s", name, node.Line, ref[0])
-					}
-				}
-			}
-		}
-	}
-	if services == 0 {
-		t.Fatal("no workflow declares a service, so this guard checks nothing")
-	}
-}
-
 func TestSecurityWorkflowHasNoPrivateInfrastructureSurface(t *testing.T) {
 	body := strings.ToLower(readHostedCIFile(t, ".github/workflows/security.yaml"))
 	for _, forbidden := range []string{

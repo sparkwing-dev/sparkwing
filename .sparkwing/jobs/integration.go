@@ -32,7 +32,6 @@ const (
 	itMinioCommit = "07c3a429bfed433e49018cb0f78a52145d4bedeb"
 	itMinioImage  = "sparkwing-integration-minio:" + itMinioCommit
 	itPGName      = "sw-it-pg"
-	itPGImage     = "postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57"
 	itMinioName   = "sw-it-minio"
 	itPGPort      = "5433"
 	itMinioPort   = "9100"
