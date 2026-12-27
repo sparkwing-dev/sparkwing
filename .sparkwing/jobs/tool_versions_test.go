@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,7 +18,15 @@ type toolPin struct {
 var (
 	postgresImage  = regexp.MustCompile(`postgres:([0-9]+(?:\.[0-9]+)*)`)
 	postgresClient = regexp.MustCompile(`postgresql-client-([0-9]+)`)
+	golangImage    = regexp.MustCompile(`golang:([0-9]+(?:\.[0-9]+)*)`)
+	commandVersion = regexp.MustCompile(`@v?([0-9]+(?:\.[0-9]+)*)\b`)
 )
+
+var toolCommands = map[string]string{
+	"gitleaks":          gitleaksModule,
+	"actionlint":        actionlintCommand,
+	"markdownlint-cli2": markdownlintCommand,
+}
 
 var toolSetupActions = map[string]struct{ tool, input string }{
 	"actions/setup-go":              {"golang", "go-version"},
@@ -36,8 +45,24 @@ func TestToolVersionsMatchCI(t *testing.T) {
 		}
 	}
 
-	_, gitleaks, _ := strings.Cut(gitleaksModule, "@v")
-	pins := append(workflowToolPins(t), toolPin{"security_scan.go", "gitleaks", gitleaks})
+	pins := workflowToolPins(t)
+	for tool, command := range toolCommands {
+		m := commandVersion.FindStringSubmatch(command)
+		if m == nil {
+			t.Errorf("a pipeline job runs %q, which names no version of %s; pin one", command, tool)
+			continue
+		}
+		pins = append(pins, toolPin{"a pipeline job", tool, m[1]})
+	}
+	for _, name := range []string{"build/Dockerfile.binary", "build/Dockerfile.runner"} {
+		images := golangImage.FindAllStringSubmatch(readHostedCIFile(t, name), -1)
+		if len(images) == 0 {
+			t.Errorf("%s names no golang image; teach this test how it installs Go", name)
+		}
+		for _, m := range images {
+			pins = append(pins, toolPin{name, "golang", m[1]})
+		}
+	}
 
 	otherThanTests := map[toolPin]bool{
 		{"release.yaml/dashboard", "nodejs", "20"}: false,
@@ -64,6 +89,14 @@ func TestToolVersionsMatchCI(t *testing.T) {
 		if !seen[tool] {
 			t.Errorf(".tool-versions lists %s and no CI pin was found for it; remove the line or teach this test where CI pins it", tool)
 		}
+	}
+}
+
+func TestReleaseScanUsesTheSecurityScanGovulncheck(t *testing.T) {
+	const script = "bin/check-release-binary-vulnerabilities.sh"
+	want := []string{govulncheckModule}
+	if got := regexp.MustCompile(`golang\.org/x/vuln/cmd/govulncheck@[\w.-]+`).FindAllString(readHostedCIFile(t, script), -1); !slices.Equal(got, want) {
+		t.Errorf("%s runs %q and the security scan runs %q; change one so that they agree", script, got, want)
 	}
 }
 
