@@ -216,14 +216,14 @@ func (a *localAward) run(ctx context.Context, t *testing.T) (nodehost.RunComplet
 	t.Helper()
 	host, _, _, err := nodehost.NewNativeHost(a.services.Config)
 	if err != nil {
-		t.Fatal(err)
+		return nodehost.RunCompletion{}, err
 	}
 	host.Acquire = func(context.Context, nodehost.RunInput) (*source.Entry, error) {
 		return &source.Entry{Engine: a.selected, Directory: t.TempDir(), Command: []string{a.executable, "-test.run=^TestLocalAwardProcess$", "--", "local-award-process", string(a.plan)}}, nil
 	}
 	requestBody, err := json.Marshal(a.admitted.Request.Request)
 	if err != nil {
-		t.Fatal(err)
+		return nodehost.RunCompletion{}, err
 	}
 	return host.Run(ctx, nodehost.RunInput{RunID: a.admitted.RunID, Owner: a.actor, RequestHash: string(a.admitted.Request.Hash), SealedRequest: requestBody, Storage: a.services.Storage, GrantedRunner: nodewire.RunnerIdentity{Name: a.principal.Capability.Subject.ID, Type: "coordinator", Labels: []string{}}})
 }

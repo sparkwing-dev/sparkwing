@@ -5,12 +5,14 @@ import (
 	"errors"
 	"testing"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/settings"
 	"github.com/sparkwing-dev/sparkwing/pkg/match"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 type ownedLocalRun struct {
@@ -52,7 +54,7 @@ func newOwnedLocalRun(t *testing.T) ownedLocalRun {
 		t.Fatal(err)
 	}
 	actor := runstate.Actor{Kind: runstate.ActorRunHost, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: owner.Award.CapabilityPrefix}, CapabilityPrefix: owner.Award.CapabilityPrefix, Owner: owner.Owner}
-	plan := nodewire.PlanDoc{Jobs: []nodewire.JobSpec{{ID: "held", Inline: true, ResultStep: "run", Steps: []nodewire.StepSpec{{ID: "run"}}, Children: []nodewire.ChildPipeline{{Pipeline: "child"}}}, {ID: "fresh", Inline: true, ResultStep: "run", Steps: []nodewire.StepSpec{{ID: "run"}}, Needs: []string{"held"}}}}
+	plan := nodewire.PlanDoc{Jobs: []nodewire.JobSpec{{ID: "held", Inline: true, ResultStep: "run", Steps: []nodewire.StepSpec{{ID: "run"}}, Children: []nodewire.ChildPipeline{{Pipeline: "child"}}}, {ID: "fresh", Inline: true, ResultStep: "run", Steps: []nodewire.StepSpec{{ID: "run"}}, Needs: []string{"held"}}, {ID: "spare", Inline: true, ResultStep: "run", Steps: []nodewire.StepSpec{{ID: "run"}}}}}
 	declarations := runspec.CheckoutDeclarations{Version: runspec.CheckoutDeclarationsVersion}
 	resolved, err := settings.ResolvePlan(settings.PlanInputs{Request: admitted.Request, Declarations: declarations, Plan: plan, Context: settings.Context{Local: true}})
 	if err != nil {
@@ -193,36 +195,53 @@ func TestRetiringLocalRunnerClaimsNoNewRunWithoutASuccessor(t *testing.T) {
 	ctx := t.Context()
 	run := newOwnedLocalRun(t)
 	op := run.store.AsOperator()
+	delegate, err := op.DelegateCapability(ctx, capability.DelegateSpec{
+		Parent: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: run.first.CapabilityPrefix}, Audience: capability.Controller,
+		Grants: []capability.Grant{capability.NodesClaim, capability.TriggersClaim}, Binding: capability.Binding{Kind: capability.BindingNone},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := op.DrainLocalRunner(ctx, localRunnerSubject, run.first.ID); err != nil {
 		t.Fatal(err)
 	}
+	held := runspec.NodeRef{RunID: runspec.RunID(run.admitted.RunID), NodeID: "held"}
+	if ready, err := run.tenant.ReconcileNode(ctx, ReconcileRequest{Ref: held, Actor: run.actor, Policy: runstate.SourceNone}); err != nil || ready.Kind != runstate.Dispatch || ready.Node.ReadyAt == nil {
+		t.Fatalf("held run's job = %+v, %v; want it ready to claim", ready, err)
+	}
 	op.SetRetiringLocalRunner(run.first.ID)
-	fresh := localRunnerTrigger(t, run.store, "fresh-run", 2)
-	queued := UnitDemand{Kinds: []capability.UnitKind{capability.UnitTrigger}}
-	held := UnitDemand{Target: &UnitRef{Kind: capability.UnitNode, RunID: runspec.RunID(run.admitted.RunID), NodeID: "held"}}
+	poll := UnitDemand{Kinds: []capability.UnitKind{capability.UnitTrigger}}
+	heldJob := UnitDemand{Target: &UnitRef{Kind: capability.UnitNode, RunID: held.RunID, NodeID: held.NodeID}}
+	noWork := func(err error) bool { return errors.Is(err, ErrNotFound) }
+	forbidden := func(err error) bool {
+		var refusal *apierr.Error
+		return errors.As(err, &refusal) && refusal.Code == hosterr.Forbidden
+	}
 	for _, tc := range []struct {
 		name, claimant string
 		demand         UnitDemand
+		refused        func(error) bool
 	}{
-		{"runner names a new run", run.first.CapabilityPrefix, fresh},
-		{"runner polls the queue", run.first.CapabilityPrefix, queued},
-		{"runner names a job of its held run", run.first.CapabilityPrefix, held},
-		{"held run's owner names a new run", run.owner, fresh},
-		{"registered runner names a new run", run.second.CapabilityPrefix, fresh},
+		{"runner names a new run", run.first.CapabilityPrefix, localRunnerTrigger(t, run.store, "named", 2), noWork},
+		{"runner polls the queue", run.first.CapabilityPrefix, poll, noWork},
+		{"runner names a job of its held run", run.first.CapabilityPrefix, heldJob, noWork},
+		{"runner's delegate names a new run", delegate.Capability.Prefix, localRunnerTrigger(t, run.store, "delegated", 3), noWork},
+		{"held run's owner names a new run", run.owner, localRunnerTrigger(t, run.store, "owned", 4), forbidden},
+		{"registered runner names a new run", run.second.CapabilityPrefix, localRunnerTrigger(t, run.store, "registered", 5), noWork},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.demand.CapabilityPrefix = tc.claimant
-			if claimed, err := op.ClaimUnit(ctx, tc.demand); err == nil {
-				t.Fatalf("claimed %+v", claimed.Award)
+			if claimed, err := op.ClaimUnit(ctx, tc.demand); !tc.refused(err) {
+				t.Fatalf("claim = %+v, error %v", claimed.Award, err)
 			}
 		})
 	}
 	if err := op.ActivateLocalRunner(ctx, localRunnerSubject, run.second.ID); err != nil {
 		t.Fatal(err)
 	}
-	fresh.CapabilityPrefix = run.second.CapabilityPrefix
-	if _, err := op.ClaimUnit(ctx, fresh); err != nil {
-		t.Fatal("the new run was not waiting for the next active runner:", err)
+	poll.CapabilityPrefix = run.second.CapabilityPrefix
+	if _, err := op.ClaimUnit(ctx, poll); err != nil {
+		t.Fatal("the new runs were not waiting for the next active runner:", err)
 	}
 }
 
@@ -325,4 +344,44 @@ func TestRetiringLocalRunnerFinishesHeldRunsUntilASuccessorActivates(t *testing.
 		t.Fatal(err)
 	}
 	check("stopped", false)
+}
+
+func TestRetiringSuccessorLeavesSelfDrainedRunnersJobsReady(t *testing.T) {
+	ctx := t.Context()
+	run := newOwnedLocalRun(t)
+	op, runID := run.store.AsOperator(), runspec.RunID(run.admitted.RunID)
+	held := runspec.NodeRef{RunID: runID, NodeID: "held"}
+	if err := op.DrainLocalRunner(ctx, localRunnerSubject, run.first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if released, err := run.tenant.ReconcileNode(ctx, ReconcileRequest{Ref: held, Actor: run.actor, Policy: runstate.SourceNone}); err != nil || released.Kind != runstate.Dispatch {
+		t.Fatalf("self-drained runner's job = %+v, %v; want it left ready", released, err)
+	}
+	if err := op.ActivateLocalRunner(ctx, localRunnerSubject, run.second.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := op.ClaimUnit(ctx, UnitDemand{CapabilityPrefix: run.second.CapabilityPrefix, Target: &UnitRef{Kind: capability.UnitNode, RunID: held.RunID, NodeID: held.NodeID}}); err != nil {
+		t.Fatal("successor claim:", err)
+	}
+	op.SetRetiringLocalRunner(run.second.ID)
+	if err := op.DrainLocalRunner(ctx, localRunnerSubject, run.second.ID); err != nil {
+		t.Fatal(err)
+	}
+	if holds, err := op.RetiringLocalRunnerHoldsRun(ctx, run.admitted.RunID); err != nil || !holds {
+		t.Fatalf("retiring successor holds the run = %t, %v; want true", holds, err)
+	}
+	snapshot, err := run.tenant.ReadOwnerSnapshot(ctx, run.actor.Authority, run.admitted.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, node := range snapshot.Nodes {
+		if node.OwnerExecution != nil && node.OwnerExecution.Allowed {
+			t.Errorf("self-drained runner's owner may start %s once its successor retires", node.Ref.NodeID)
+		}
+	}
+	spare := runspec.NodeRef{RunID: runID, NodeID: "spare"}
+	next, err := run.tenant.ReconcileNode(ctx, ReconcileRequest{Ref: spare, Actor: run.actor, Policy: runstate.SourceNone})
+	if err != nil || next.Kind != runstate.Dispatch || next.Claim != nil || next.Node.ReadyAt == nil {
+		t.Errorf("self-drained runner's next job = %s, claim %v, %v; want it left ready", next.Kind, next.Claim, err)
+	}
 }

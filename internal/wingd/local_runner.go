@@ -201,7 +201,6 @@ func (d *Daemon) retireLocalRunner(ctx context.Context) error {
 	}
 	var failure *apierr.Error
 	if err == nil {
-		// safety: naming the runner first lets its owners see the exception as soon as the drain commits.
 		registry.SetRetiringLocalRunner(instance.ID)
 		err = registry.DrainLocalRunner(ctx, subject, instance.ID)
 	}

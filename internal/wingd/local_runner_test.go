@@ -23,6 +23,8 @@ type runnerHTTPFixture struct {
 	instance localhostwire.LocalRunnerInstance
 	holds    func(run string) (bool, error)
 	retiring string
+	// safety: naming must precede the drain, or an owner claiming between them is refused with no successor.
+	namedAtDrain string
 }
 
 func (f *runnerHTTPFixture) SetRetiringLocalRunner(id string) {
@@ -68,6 +70,7 @@ func (f *runnerHTTPFixture) ActivateLocalRunner(context.Context, string, string)
 func (f *runnerHTTPFixture) DrainLocalRunner(context.Context, string, string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.namedAtDrain = f.retiring
 	f.instance.State = "draining"
 	return nil
 }
@@ -213,7 +216,7 @@ func TestControllerDrainRetiresTheRunnerOnlyForStop(t *testing.T) {
 				t.Fatalf("drain: %d %s", w.Code, w.Body.String())
 			}
 			fixture.mu.Lock()
-			state := fixture.instance.State
+			state, named := fixture.instance.State, fixture.namedAtDrain
 			fixture.mu.Unlock()
 			select {
 			case <-woken:
@@ -228,8 +231,8 @@ func TestControllerDrainRetiresTheRunnerOnlyForStop(t *testing.T) {
 			if want := map[bool]string{false: "active", true: "draining"}[retire]; state != want {
 				t.Fatalf("runner state=%s, want %s", state, want)
 			}
-			if want := map[bool]string{false: "", true: "runner"}[retire]; fixture.named() != want {
-				t.Fatalf("controller named %q as the runner it retires, want %q", fixture.named(), want)
+			if want := map[bool]string{false: "", true: "runner"}[retire]; named != want {
+				t.Fatalf("controller named %q as the runner it retires before the drain, want %q", named, want)
 			}
 			// safety: once draining, the supervisor must not find a reason to start a replacement.
 			w = httptest.NewRecorder()
