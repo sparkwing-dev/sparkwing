@@ -18,6 +18,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
 	"github.com/sparkwing-dev/sparkwing/internal/gotoolchain"
 	"github.com/sparkwing-dev/sparkwing/internal/sparks"
+	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 	"github.com/sparkwing-dev/sparkwing/pkg/color"
 	"github.com/sparkwing-dev/sparkwing/pkg/projectconfig"
 )
@@ -444,6 +445,11 @@ func runSparksAdd(inv clisurface.Invocation) error {
 	if err != nil {
 		return err
 	}
+	unlock, err := userconfig.LockProject(context.Background(), filepath.Dir(sparkwingDir))
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	m, path, err := loadManifestForWrite(sparkwingDir)
 	if err != nil {
 		return err
@@ -477,6 +483,11 @@ func runSparksRemove(inv clisurface.Invocation) error {
 	if err != nil {
 		return err
 	}
+	unlock, err := userconfig.LockProject(context.Background(), filepath.Dir(sparkwingDir))
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	m, path, err := loadManifestForWrite(sparkwingDir)
 	if err != nil {
 		return err

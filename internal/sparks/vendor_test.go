@@ -3,9 +3,11 @@ package sparks
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -145,6 +147,67 @@ func TestVendor_EndToEnd(t *testing.T) {
 	}
 }
 
+func TestConcurrentVendorKeepsEveryReplace(t *testing.T) {
+	// safety: each writer is this test binary run again, so only a lock between processes excludes them.
+	if modPath := os.Getenv("SPARKS_TEST_VENDOR"); modPath != "" {
+		if _, err := Vendor(t.Context(), os.Getenv("SPARKS_TEST_VENDOR_DIR"), modPath); err != nil {
+			t.Fatalf("Vendor %s: %v", modPath, err)
+		}
+		return
+	}
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go toolchain not available")
+	}
+	// safety: each writer downloads between reading go.mod and writing it, so a few already overlap.
+	const writers = 6
+	modules := make([]string, writers)
+	proxies := make([]string, writers)
+	for i := range modules {
+		modules[i] = fmt.Sprintf("example.com/lib%d", i)
+		proxy := filepath.ToSlash(buildFileProxy(t, modules[i], "v0.1.0"))
+		proxies[i] = (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(proxy, "/")}).String()
+	}
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOPROXY", strings.Join(proxies, ","))
+	t.Setenv("GOSUMDB", "off")
+	t.Setenv("GOMODCACHE", writableTempDir(t))
+	t.Setenv("GOCACHE", t.TempDir())
+	t.Setenv("GOTOOLCHAIN", "local")
+
+	sparkwingDir := filepath.Join(t.TempDir(), ".sparkwing")
+	writeFile(t, filepath.Join(sparkwingDir, "go.mod"), "module consumer.example\n\ngo 1.26.0\n")
+	writeFile(t, filepath.Join(sparkwingDir, "use.go"), "package consumer\n")
+
+	commands := make([]*exec.Cmd, writers)
+	outputs := make([]bytes.Buffer, writers)
+	for i, modPath := range modules {
+		home := t.TempDir()
+		commands[i] = exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestConcurrentVendorKeepsEveryReplace$")
+		commands[i].Env = append(os.Environ(), "SPARKS_TEST_VENDOR="+modPath, "SPARKS_TEST_VENDOR_DIR="+sparkwingDir,
+			"HOME="+home, "USERPROFILE="+home, "XDG_CONFIG_HOME="+filepath.Join(home, "config"))
+		commands[i].Stdout, commands[i].Stderr = &outputs[i], &outputs[i]
+		if err := commands[i].Start(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, command := range commands {
+		if err := command.Wait(); err != nil {
+			t.Errorf("vendor %s: %v\n%s", modules[i], err, outputs[i].String())
+		}
+	}
+
+	goMod, err := os.ReadFile(filepath.Join(sparkwingDir, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, modPath := range modules {
+		if want := modPath + " => ./sparks/" + path.Base(modPath); !strings.Contains(string(goMod), want) {
+			t.Errorf("go.mod lacks %q:\n%s", want, goMod)
+		}
+	}
+}
+
 func buildFileProxy(t *testing.T, modPath, version string) string {
 	t.Helper()
 	proxyRoot := t.TempDir()
@@ -205,5 +268,21 @@ func writeFile(t *testing.T, path, content string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDownloadModuleReportsWhatGoPrinted(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go toolchain not available")
+	}
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOTOOLCHAIN", "local")
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "go.mod"), "")
+
+	_, _, err := DownloadModule(t.Context(), dir, "example.com/lib", "latest")
+
+	if err == nil || !strings.Contains(err.Error(), "missing module declaration") {
+		t.Errorf("DownloadModule = %v, want go's reason", err)
 	}
 }

@@ -17,6 +17,7 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
 	"github.com/sparkwing-dev/sparkwing/internal/pipelineentry"
+	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 
 	"github.com/sparkwing-dev/sparkwing/pkg/color"
 	"github.com/sparkwing-dev/sparkwing/pkg/projectconfig"
@@ -37,29 +38,59 @@ func runPipelineNew(inv clisurface.Invocation) error {
 	if err != nil {
 		return err
 	}
+	files, err := writePipelineFiles(cwd, template, inv)
+	if err != nil {
+		return err
+	}
+	if err := finishScaffold(files, name, mode); err != nil {
+		return err
+	}
+	if mode == "pretty" && !inv.Has("template") {
+		printExamplesHint()
+	}
+	return nil
+}
+
+type pipelineFiles struct {
+	sparkwingDir string
+	file         string
+	bootstrapped bool
+	trigger      string
+}
+
+// safety: the project lock covers every read and write here, and none of the slow
+// dependency resolution that follows.
+func writePipelineFiles(cwd, template string, inv clisurface.Invocation) (pipelineFiles, error) {
+	name := inv.Value("pipeline")
+	sparkwingDir, found := walkUpForSparkwing(cwd)
+	if !found {
+		sparkwingDir = filepath.Join(cwd, ".sparkwing")
+	}
+	unlock, err := userconfig.LockProject(context.Background(), filepath.Dir(sparkwingDir))
+	if err != nil {
+		return pipelineFiles{}, err
+	}
+	defer unlock()
 	if template == "typescript" || template == "merge-queue-typescript" {
-		return scaffoldTypeScriptPipeline(cwd, inv, mode)
+		return scaffoldTypeScriptPipeline(sparkwingDir, found, inv)
 	}
 
 	shape, ok := builtinShapeByName(template)
 	if !ok {
-		return fmt.Errorf("new: unknown shape %q -- pipeline new takes a shape, one of: %s\n"+
+		return pipelineFiles{}, fmt.Errorf("new: unknown shape %q -- pipeline new takes a shape, one of: %s\n"+
 			"  a worked pipeline to read instead: %s",
 			template, strings.Join(append(builtinShapeNames(), "typescript", "merge-queue-typescript"), ", "), followUpCommand("examples --example %s --body", template))
 	}
-	sparkwingDir, ok := walkUpForSparkwing(cwd)
-	bootstrapped := !ok
-	if !ok {
-		if err := bootstrapDotSparkwing(cwd, filepath.Join(cwd, ".sparkwing")); err != nil {
-			return err
+	if !found {
+		if err := bootstrapDotSparkwing(cwd, sparkwingDir); err != nil {
+			return pipelineFiles{}, err
 		}
-		sparkwingDir = filepath.Join(cwd, ".sparkwing")
 	}
 
 	if _, cfg, derr := projectconfig.Discover(cwd); derr == nil && cfg != nil {
 		for _, p := range cfg.Pipelines {
 			if p.Name == name {
-				return fmt.Errorf("pipeline %q already exists in sparkwing.yaml (entrypoint %q)", name, p.Entrypoint)
+				return pipelineFiles{}, fmt.Errorf("pipeline %q already exists in sparkwing.yaml (entrypoint %q)", name, p.Entrypoint)
 			}
 		}
 	}
@@ -72,15 +103,13 @@ func runPipelineNew(inv clisurface.Invocation) error {
 
 	trigger, err := resolveTrigger(shape, parseOnFlag(inv.Flags["on"]), inv.Has("on"))
 	if err != nil {
-		return err
+		return pipelineFiles{}, err
 	}
-	if err := scaffoldGoFromTemplate(sparkwingDir, name, inv.Bool("hidden"), inv.Value("short"), shape.src, bootstrapped, trigger, mode); err != nil {
-		return err
+	file, err := scaffoldGoFromTemplate(sparkwingDir, name, inv.Bool("hidden"), inv.Value("short"), shape.src, trigger)
+	if err != nil {
+		return pipelineFiles{}, err
 	}
-	if mode == "pretty" && !inv.Has("template") {
-		printExamplesHint()
-	}
-	return nil
+	return pipelineFiles{sparkwingDir, file, !found, trigger}, nil
 }
 
 func printExamplesHint() {
@@ -318,26 +347,27 @@ func renderBuiltinTemplate(name, short, tmpl string) string {
 	).Replace(tmpl)
 }
 
-func scaffoldGoFromTemplate(sparkwingDir, name string, hidden bool, short, tmpl string, bootstrapped bool, trigger, mode string) error {
+func scaffoldGoFromTemplate(sparkwingDir, name string, hidden bool, short, tmpl, trigger string) (string, error) {
 	struct_ := kebabToPascal(name)
 	file := filepath.Join(sparkwingDir, "jobs", goJobFilename(name))
 	// #nosec G703 -- the pipeline name is validated as kebab-case before scaffolding in the selected project
 	if _, err := os.Stat(file); err == nil {
-		return fmt.Errorf("refusing to overwrite %s\n  pick a different --pipeline, or delete the file first if you want to regenerate", file)
+		return "", fmt.Errorf("refusing to overwrite %s\n  pick a different --pipeline, or delete the file first if you want to regenerate", file)
 	}
 	body := renderBuiltinTemplate(name, short, tmpl)
 	// #nosec G703 -- the pipeline name is validated as kebab-case before scaffolding in the selected project
 	if err := os.WriteFile(file, []byte(body), 0o644); err != nil {
-		return err
+		return "", err
 	}
 	if err := appendPipelinesYAML(sparkwingDir, name, struct_, hidden, trigger); err != nil {
 		// #nosec G703 -- rollback removes the validated pipeline filename this scaffold just wrote
-		return errors.Join(err, os.Remove(file))
+		return "", errors.Join(err, os.Remove(file))
 	}
-	return finishScaffold(sparkwingDir, file, name, bootstrapped, trigger, mode)
+	return file, nil
 }
 
-func finishScaffold(sparkwingDir, file, name string, bootstrapped bool, trigger, mode string) error {
+func finishScaffold(files pipelineFiles, name, mode string) error {
+	sparkwingDir, file, bootstrapped, trigger := files.sparkwingDir, files.file, files.bootstrapped, files.trigger
 	typescript, err := pipelineentry.IsTypeScript(sparkwingDir)
 	if err != nil {
 		return err

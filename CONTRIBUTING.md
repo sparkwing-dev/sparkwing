@@ -88,6 +88,13 @@ Account self-deletion uses live direct sessions, confirms the exact sole-member 
 | Console and CLI use the operator route with committed authorization | `internal/controller/warm_capacity.go`; `cmd/sparkwing/warm_capacity.go`; `web/src/components/WarmCapacity.tsx` | `internal/controller/warm_capacity_test.go`: `TestWarmCapacityConsoleCommitsAndRevocation`; `cmd/sparkwing/warm_capacity_test.go`: `TestWarmCapacityCommandsUseControllerTransport`; `web/tests/browser/warm-capacity.spec.ts` |
 | KEDA owns volume-free placeholders and namespaced scaler credentials in the dedicated warm namespace | `charts/sparkwing-full/templates/warm-capacity.yaml` | `charts/warm_capacity_test.go`: `TestWarmCapacityRendersClassNodesAndSQLScaler` |
 
+### Project file edits
+
+| Rule | Owner | Guard test |
+| --- | --- | --- |
+| `pipeline new`, `pipeline sparks add`, `delete` and `inflate`, and a sparks `.gitignore` update that has a line to add hold the project lock across each read and write of a project file. `pipeline upgrade` and `repos update` do not take it. A command that cannot lock warns once per project and edits anyway. Windows locks a per-project file in the user config directory, so it excludes only processes sharing that directory | `internal/userconfig/project.go`: `LockProject`; `project_unix.go`, `project_windows.go` | `cmd/sparkwing/project_edit_concurrency_test.go`: `TestConcurrentProjectEditsKeepEveryEntry`; `project_lock_unix_test.go`: `TestPipelineNewWaitsForAnotherProjectEditor`, `TestGitignoreEntryWaitsForAnotherProjectEditor`, `TestPipelineNewEditsTheProjectItLocked`, `TestPipelineNewWorksWithoutAUsableHome`; `internal/userconfig/project_test.go`: `TestLockProjectLetsTheEditRunWhereItCannotLockAndSaysSoOnce`; `internal/sparks/vendor_test.go`: `TestConcurrentVendorKeepsEveryReplace`; `overlay_lock_unix_test.go`: `TestOverlayKeepsAGitignoreLineAddedByTheHoldingCommand`, `TestOverlayNeedingNoGitignoreEditDoesNotWaitForTheHoldingCommand` |
+| A sparks `replace` line is written into `go.mod` in place under an exclusive lock on the file, which `go` reads under a shared one, so `go` never reads it part written. Readers that skip that lock are not covered | `internal/userconfig/project.go`: `RewriteUnderFileLock` | `internal/sparks/gomod_lock_unix_test.go`: `TestAddReplaceDirectiveNeverShowsGoAHalfWrittenFile` |
+
 ### Run execution
 
 Routine runner updates wait for idle while claims keep awaited children moving;

@@ -19,6 +19,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 	"github.com/sparkwing-dev/sparkwing/internal/gotoolchain"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
+	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 	"github.com/sparkwing-dev/sparkwing/pkg/color"
 	"github.com/sparkwing-dev/sparkwing/pkg/projectconfig"
 	"github.com/sparkwing-dev/sparkwing/pkg/scaffold"
@@ -200,6 +201,11 @@ pipelines: []
 }
 
 func ensureGitignoreEntry(sparkwingDir, entry string) (err error) {
+	unlock, err := userconfig.LockProject(context.Background(), filepath.Dir(sparkwingDir))
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	root, err := os.OpenRoot(sparkwingDir)
 	if err != nil {
 		return err
