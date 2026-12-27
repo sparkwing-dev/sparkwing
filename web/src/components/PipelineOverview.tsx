@@ -12,6 +12,7 @@ import {
 } from "@/lib/api";
 import { hasTimestamp, runElapsedMs, runStartedAt, runTimestamp } from "@/lib/runTime";
 import TriggerForm from "@/components/TriggerForm";
+import ReadAlert from "@/components/ReadAlert";
 import Tooltip from "@/components/Tooltip";
 import {
   type FilterCtx,
@@ -325,9 +326,7 @@ export default function PipelineOverview({
         <SummaryCards totals={totals} loaded={loaded} />
 
         {loadError && (
-          <div role="alert" className="mb-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--warning)]">
-            {loadError}
-          </div>
+          <ReadAlert>{loadError}</ReadAlert>
         )}
         {!loaded ? (
           <Panel>Loading pipelines...</Panel>

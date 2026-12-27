@@ -188,7 +188,7 @@ export default function TriggerForm({
           onChange={(e) => setArgText(e.target.value)}
         />
         {!args.ok && argText.trim() !== "" && (
-          <p className="text-xs text-[var(--warning)]">{args.problem}</p>
+          <p className="text-xs text-yellow-400">{args.problem}</p>
         )}
       </div>
 

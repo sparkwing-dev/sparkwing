@@ -604,29 +604,81 @@ export async function getRuns(
   if (filter.pipeline) params.set("pipeline", filter.pipeline);
   if (filter.status) params.set("status", filter.status);
   if (filter.since) params.set("since", filter.since);
-  const url = `${API_URL}/api/v1/runs${params.toString() ? `?${params}` : ""}`;
-  const res = await authFetch(url, { cache: "no-store" }, { timeoutMs, deadlineCoversBody: true });
-  if (!res.ok) throw await readError(res, "Listing runs");
-  const body = await res.json();
-  return body.runs || [];
-}
-
-// readError names a refused read. Readers throw it instead of returning an empty
-// answer, because an empty page read as "no runs" would hide a controller error
-// behind a blank history.
-async function readError(res: Response, action: string): Promise<Error> {
-  if (res.status >= 500) return new Error(serverErrorMessage(res));
-  const detail = await res.text().catch(() => "");
-  return new Error(`${action} failed (${res.status})${detail ? `: ${detail.trim()}` : ""}`);
+  return readRuns(params, timeoutMs);
 }
 
 export async function listRuns(params: URLSearchParams): Promise<Run[]> {
-  const res = await authFetch(`${API_URL}/api/v1/runs?${params}`, {
-    cache: "no-store",
-  }, { deadlineCoversBody: true });
-  if (!res.ok) throw await readError(res, "Listing runs");
-  const body = await res.json();
+  return readRuns(params);
+}
+
+async function readRuns(params: URLSearchParams, timeoutMs?: number | null): Promise<Run[]> {
+  const body = await readJSON<{ runs?: Run[] }>(`/runs?${params}`, "Listing runs", { timeoutMs, deadlineCoversBody: true });
   return body.runs || [];
+}
+
+interface ReadOptions extends Pick<AuthFetchOptions, "timeoutMs" | "deadlineCoversBody"> {
+  accept?: string;
+  // The list fields of a paged route; naming them follows every page.
+  pages?: string[];
+}
+
+function read(path: string, { accept, pages, ...options }: ReadOptions = {}): Promise<Response> {
+  const send = (url: string) =>
+    authFetch(url, { cache: "no-store", headers: accept ? { Accept: accept } : undefined }, options);
+  const url = `${API_URL}/api/v1${path}`;
+  return pages ? listPages(url, pages, send) : send(url);
+}
+
+async function answer<T>(res: Response, action: string): Promise<T> {
+  if (!res.ok) throw await readError(res, action);
+  return res.json();
+}
+
+// readJSON reads one controller route and throws on every failure, so no view
+// can take a failed read for an empty answer.
+export async function readJSON<T>(path: string, action: string, options?: ReadOptions): Promise<T> {
+  return answer(await read(path, options), action);
+}
+
+// readOptional is readJSON for a route whose 404 says the thing does not exist.
+// Only that 404 reads as null.
+export async function readOptional<T>(path: string, action: string, options?: ReadOptions): Promise<T | null> {
+  const res = await read(path, options);
+  return res.status === 404 ? null : answer(res, action);
+}
+
+export async function readError(res: Response, action: string): Promise<Error> {
+  if (res.status >= 500) return new Error(serverErrorMessage(res));
+  const refusal = await readRefusal(res);
+  const detail = refusalSentence(refusal) || refusal.text;
+  return new Error(`${action} failed (${res.status})${detail ? `: ${detail}` : ""}`);
+}
+
+export interface Refusal {
+  message: string;
+  hint: string;
+  reason: string;
+  // The body as sent when it is not JSON, such as a proxy's plain-text answer.
+  text: string;
+}
+
+// readRefusal reads the controller's error envelope from a refused request.
+export async function readRefusal(res: Response): Promise<Refusal> {
+  let text = "";
+  let error: { message?: unknown; hint?: unknown; details?: { reason?: unknown } } | undefined;
+  try {
+    text = (await res.text()).trim();
+    error = JSON.parse(text)?.error;
+    text = "";
+  } catch {
+    // A proxy may answer in plain text or cut the body short; the caller still has the status to report.
+  }
+  const string = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+  return { message: string(error?.message), hint: string(error?.hint), reason: string(error?.details?.reason), text };
+}
+
+function refusalSentence({ message, hint }: Refusal): string {
+  return [message, hint].filter(Boolean).join(" ");
 }
 
 export interface RunHistoryEntry {
@@ -638,42 +690,30 @@ export interface RunHistoryEntry {
 }
 
 export async function getRunAttempts(runID: string): Promise<RunHistoryEntry[]> {
-  const res = await listPages(`${API_URL}/api/v1/runs/${pathSegment(runID)}/attempts`, ["runs"], (path) => authFetch(path, { cache: "no-store" }));
-  if (!res.ok) throw await readError(res, "Listing attempts");
-  const body = await res.json();
-  return body.runs || [];
-}
-
-async function readSteps(res: Response | null): Promise<StepDetailWire[] | null> {
-  if (!res?.ok) return null;
-  try {
-    const body = (await res.json()) as { steps?: unknown };
-    return Array.isArray(body.steps) ? (body.steps as StepDetailWire[]) : null;
-  } catch {
-    return null;
-  }
+  const body = await readJSON<{ runs: RunHistoryEntry[] }>(`/runs/${pathSegment(runID)}/attempts`, "Listing attempts", { pages: ["runs"] });
+  return body.runs;
 }
 
 // getRun reads the run and its steps together; a run whose steps cannot be read
 // still shows its jobs, marked stepsUnavailable.
 export async function getRun(runID: string): Promise<RunDetail | null> {
-  const run = pathSegment(runID);
-  const [res, stepsRes] = await Promise.all([
-    authFetch(`${API_URL}/api/v1/runs/${run}`, { cache: "no-store" }),
-    listPages(`${API_URL}/api/v1/runs/${run}/steps`, ["steps"], (path) => authFetch(path, { cache: "no-store" })).catch(() => null),
+  const path = `/runs/${pathSegment(runID)}`;
+  const [run, steps] = await Promise.allSettled([
+    readOptional<RunDetailWire>(path, "Reading the run"),
+    readJSON<{ steps: StepDetailWire[] }>(`${path}/steps`, "Reading the run's steps", { pages: ["steps"] }),
   ]);
-  if (res.status === 404) return null;
-  if (!res.ok) throw await readError(res, "Reading the run");
-  return runDetailView((await res.json()) as RunDetailWire, await readSteps(stepsRes));
+  if (run.status === "rejected") throw run.reason;
+  if (run.value === null) return null;
+  return runDetailView(run.value, steps.status === "fulfilled" ? steps.value.steps : null);
 }
 
 export async function getNodeLogs(
   runID: string,
   nodeID: string,
 ): Promise<string> {
-  const res = await authFetch(
-    `${API_URL}/api/v1/runs/${pathSegment(runID)}/jobs/${pathSegment(nodeID)}/logs?format=ndjson`,
-    { cache: "no-store", headers: { Accept: "application/x-ndjson" } },
+  const res = await read(
+    `/runs/${pathSegment(runID)}/jobs/${pathSegment(nodeID)}/logs?format=ndjson`,
+    { accept: "application/x-ndjson" },
   );
   if (!res.ok) throw await readError(res, "Reading logs");
   return res.text();
@@ -683,13 +723,10 @@ export async function getNodeLogCompleteness(
   runID: string,
   nodeID: string,
 ): Promise<LogCompleteness | null> {
-  const res = await authFetch(
-    `${API_URL}/api/v1/runs/${pathSegment(runID)}/jobs/${pathSegment(nodeID)}/logs/completeness`,
-    { cache: "no-store" },
+  return readOptional(
+    `/runs/${pathSegment(runID)}/jobs/${pathSegment(nodeID)}/logs/completeness`,
+    "Checking log completeness",
   );
-  if (res.status === 404) return null;
-  if (!res.ok) throw await readError(res, "Checking log completeness");
-  return res.json();
 }
 
 export interface RunLogMatch {
@@ -710,12 +747,7 @@ export async function searchRunLogs(
   limit = 500,
 ): Promise<RunLogSearchResponse> {
   const params = new URLSearchParams({ q: query, limit: String(limit) });
-  const res = await authFetch(
-    `${API_URL}/api/v1/runs/${pathSegment(runID)}/logs/search?${params}`,
-    { cache: "no-store" },
-  );
-  if (!res.ok) throw await readError(res, "Searching logs");
-  return res.json();
+  return readJSON(`/runs/${pathSegment(runID)}/logs/search?${params}`, "Searching logs");
 }
 
 export function getNodeStreamUrl(runID: string, nodeID: string): string {
@@ -779,11 +811,7 @@ export async function searchRunsGrep(
     params.set("after_id", opts.after.after_id);
     params.set("after_started_at", opts.after.after_started_at);
   }
-  const res = await authFetch(`${API_URL}/api/v1/runs/grep?${params}`, {
-    cache: "no-store",
-  });
-  if (!res.ok) throw new Error(`Search failed (${res.status})`);
-  return res.json();
+  return readJSON(`/runs/grep?${params}`, "Searching runs");
 }
 
 export function getRunEventsStreamUrl(runID: string): string {
@@ -832,21 +860,15 @@ export async function triggerRun(
   }, { timeoutMs: null });
   if (!res.ok) {
     if (res.status >= 500) throw new TriggerRunError(serverErrorMessage(res));
-    const body = await res.json().catch(() => null) as {
-      error?: { message?: unknown; hint?: unknown; details?: { reason?: unknown } };
-    } | null;
-    const error = body?.error;
-    const reason = typeof error?.details?.reason === "string" ? error.details.reason : "";
+    const refusal = await readRefusal(res);
+    const reason = refusal.reason;
     if (reason === "repository_unauthorized") {
       throw new TriggerRunError(
         "Sparkwing does not have access to this repository. Connect or grant the repository under Team > GitHub.",
         reason,
       );
     }
-    const message = [error?.message, error?.hint]
-      .filter((text): text is string => typeof text === "string" && text.trim() !== "")
-      .join(" ");
-    throw new TriggerRunError(message || "Could not start the run. Try again, or use Help if the problem continues.", reason);
+    throw new TriggerRunError(refusalSentence(refusal) || "Could not start the run. Try again, or use Help if the problem continues.", reason);
   }
   return res.json();
 }
@@ -897,16 +919,8 @@ export interface Runner {
 }
 
 export async function getRunners(): Promise<Runner[]> {
-  // A failure reaches the Fleet page, which keeps its last inventory rather than
-  // showing an empty fleet.
-  const res = await listPages(
-    `${API_URL}/api/v1/runners`,
-    ["runners"],
-    (path) => authFetch(path, { cache: "no-store" }, { deadlineCoversBody: true }),
-  );
-  if (!res.ok) throw await readError(res, "Listing runners");
-  const data: { runners?: Runner[] } = await res.json();
-  return data.runners ?? [];
+  const body = await readJSON<{ runners: Runner[] }>("/runners", "Listing runners", { pages: ["runners"], deadlineCoversBody: true });
+  return body.runners;
 }
 
 // PipelineMeta is what GET /api/v1/pipelines says of a pipeline: its latest run.
@@ -953,14 +967,9 @@ export function parseRunArgs(
 let _pipelinesUnavailable = false;
 export async function getPipelines(): Promise<Record<string, PipelineMeta>> {
   if (_pipelinesUnavailable) return {};
-  const res = await listPages(`${API_URL}/api/v1/pipelines`, ["pipelines"], (path) => authFetch(path, { cache: "no-store" }));
-  if (res.status === 404) {
-    _pipelinesUnavailable = true;
-    return {};
-  }
-  if (!res.ok) throw await readError(res, "Listing pipelines");
-  const data = await res.json();
-  return pipelinesByName(data.pipelines);
+  const body = await readOptional<{ pipelines: PipelineSummary[] }>("/pipelines", "Listing pipelines", { pages: ["pipelines"] });
+  _pipelinesUnavailable = body === null;
+  return pipelinesByName(body?.pipelines);
 }
 
 export interface TrendPoint {
@@ -986,10 +995,7 @@ export async function getTrends(opts?: {
   const params = new URLSearchParams();
   if (opts?.pipeline) params.set("pipeline", opts.pipeline);
   if (opts?.hours) params.set("hours", String(opts.hours));
-  const url = `${API_URL}/api/v1/trends${params.toString() ? `?${params}` : ""}`;
-  const res = await authFetch(url, { cache: "no-store" });
-  if (!res.ok) throw await readError(res, "Reading trends");
-  return res.json();
+  return readJSON(`/trends?${params}`, "Reading trends");
 }
 
 export interface MetricPoint {
@@ -1016,12 +1022,10 @@ export async function getNodeMetrics(
   for (;;) {
     const qs = new URLSearchParams({ limit: String(METRIC_PAGE) });
     if (cursor) qs.set("cursor", cursor);
-    const res = await authFetch(
-      `${API_URL}/api/v1/runs/${pathSegment(runID)}/jobs/${pathSegment(nodeID)}/metrics?${qs}`,
-      { cache: "no-store" },
+    const page = await readJSON<NodeMetrics & { next_cursor?: string }>(
+      `/runs/${pathSegment(runID)}/jobs/${pathSegment(nodeID)}/metrics?${qs}`,
+      "Reading metrics",
     );
-    if (!res.ok) throw new Error(`metrics failed: ${res.status}`);
-    const page: NodeMetrics & { next_cursor?: string } = await res.json();
     points.push(...(page.points ?? []));
     if (!page.next_cursor || page.next_cursor === cursor) return { points };
     cursor = page.next_cursor;
@@ -1062,9 +1066,8 @@ export interface PauseState {
 }
 
 export async function getPaused(runID: string): Promise<PauseState[]> {
-  const res = await listPages(`${API_URL}/api/v1/runs/${pathSegment(runID)}/debug-pauses`, ["pauses"], (path) => authFetch(path, { cache: "no-store" }));
-  if (!res.ok) throw new Error(`debug pauses failed: ${res.status}`);
-  return (await res.json()).pauses ?? [];
+  const body = await readJSON<{ pauses: PauseState[] }>(`/runs/${pathSegment(runID)}/debug-pauses`, "Reading debug pauses", { pages: ["pauses"] });
+  return body.pauses;
 }
 
 export interface Approval {
@@ -1084,25 +1087,12 @@ export async function getApproval(
   runID: string,
   nodeID: string,
 ): Promise<Approval> {
-  const res = await authFetch(
-    `${API_URL}/api/v1/runs/${pathSegment(runID)}/approvals/${pathSegment(nodeID)}`,
-    { cache: "no-store" },
-  );
-  if (!res.ok) throw await readError(res, "Reading the approval");
-  return res.json();
+  return readJSON(`/runs/${pathSegment(runID)}/approvals/${pathSegment(nodeID)}`, "Reading the approval");
 }
 
-// getPendingApprovals returns null when the read failed, so callers keep what
-// they last knew instead of reporting that nothing is pending.
-export async function getPendingApprovals(): Promise<Approval[] | null> {
-  const res = await listPages(
-    `${API_URL}/api/v1/approvals`,
-    ["approvals"],
-    (path) => authFetch(path, { cache: "no-store" }, { deadlineCoversBody: true }),
-  ).catch(() => null);
-  if (!res || !res.ok) return null;
-  const body = await res.json();
-  return body.approvals || [];
+export async function getPendingApprovals(): Promise<Approval[]> {
+  const body = await readJSON<{ approvals: Approval[] }>("/approvals", "Reading pending approvals", { pages: ["approvals"], deadlineCoversBody: true });
+  return body.approvals;
 }
 
 export async function resolveApproval(
@@ -1119,11 +1109,7 @@ export async function resolveApproval(
       body: JSON.stringify({ resolution, comment }),
     },
   );
-  if (!res.ok) {
-    if (res.status >= 500) throw new Error(serverErrorMessage(res));
-    const text = await res.text().catch(() => "");
-    throw new Error(text || `resolve failed: ${res.status}`);
-  }
+  if (!res.ok) throw await readError(res, "Resolving the approval");
   const body = await res.json();
   return body.approval;
 }
@@ -1242,19 +1228,13 @@ export interface QueueState {
   daemon_error?: string;
 }
 
-export async function getQueue(): Promise<QueueState | null> {
-  const res = await authFetch(`${API_URL}/api/v1/queue`, {
-    cache: "no-store",
-  }).catch(() => null);
-  if (res?.status === 503) {
-    const body = (await res.json().catch(() => null)) as {
-      error?: { message?: string; hint?: string };
-    } | null;
-    const said = [body?.error?.message, body?.error?.hint].filter(Boolean).join(" ");
+export async function getQueue(): Promise<QueueState> {
+  const res = await read("/queue");
+  if (res.status === 503) {
+    const said = refusalSentence(await readRefusal(res));
     if (said) return { daemon_error: said };
   }
-  if (!res || !res.ok) return null;
-  return res.json();
+  return answer(res, "Reading the admission queue");
 }
 
 export interface CapacityCharge {
@@ -1360,23 +1340,17 @@ export interface CapacityExplain {
   generated_at_ms: number;
 }
 
+// getCapacityProfiles returns null on a 501: a controller that keeps no runs
+// store of its own learns no pricing.
 export async function getCapacityProfiles(): Promise<CapacityProfiles | null> {
-  const res = await authFetch(`${API_URL}/api/v1/sizing`, {
-    cache: "no-store",
-  }).catch(() => null);
-  if (!res || !res.ok) return null;
-  return res.json();
+  const res = await read("/sizing");
+  return res.status === 501 ? null : answer(res, "Reading learned pricing");
 }
 
 export async function getCapacityExplain(
   pipeline: string,
 ): Promise<CapacityExplain | null> {
-  const res = await authFetch(
-    `${API_URL}/api/v1/sizing/explain?pipeline=${encodeURIComponent(pipeline)}`,
-    { cache: "no-store" },
-  ).catch(() => null);
-  if (!res || !res.ok) return null;
-  return res.json();
+  return readOptional(`/sizing/explain?pipeline=${encodeURIComponent(pipeline)}`, "Explaining the price");
 }
 
 export interface CronTimerState {
@@ -1512,20 +1486,12 @@ export interface CronDetail {
   upcoming: string[];
 }
 
-export async function getCrons(): Promise<CronsOverview | null> {
-  const res = await listPages(`${API_URL}/api/v1/schedules`, ["schedules", "upcoming"], (path) => authFetch(path, { cache: "no-store" })).catch(() => null);
-  if (!res || !res.ok) return null;
-  return res.json();
+export async function getCrons(): Promise<CronsOverview> {
+  return readJSON("/schedules", "Listing schedules", { pages: ["schedules", "upcoming"] });
 }
 
 export async function getCron(id: string): Promise<CronDetail | null> {
-  const res = await authFetch(
-    `${API_URL}/api/v1/schedules/${encodeURIComponent(id)}`,
-    { cache: "no-store" },
-  );
-  if (res.status === 404) return null;
-  if (!res.ok) throw await readError(res, "Reading the schedule");
-  return res.json();
+  return readOptional(`/schedules/${encodeURIComponent(id)}`, "Reading the schedule");
 }
 
 async function postCron<T>(id: string, action: string, idempotencyKey?: string): Promise<T> {
@@ -1534,12 +1500,7 @@ async function postCron<T>(id: string, action: string, idempotencyKey?: string):
     { method: "POST", headers: action === "run" ? { "Idempotency-Key": idempotencyKey ?? crypto.randomUUID() } : undefined },
     { timeoutMs: action === "run" ? null : 10_000 },
   );
-  if (!res.ok) {
-    if (res.status >= 500) throw new Error(serverErrorMessage(res));
-    const text = (await res.text().catch(() => "")).trim();
-    throw new Error(text || `${action} failed: ${res.status}`);
-  }
-  return res.json();
+  return answer(res, `Schedule ${action}`);
 }
 
 export async function pauseCron(id: string): Promise<CronSchedule> {

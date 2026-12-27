@@ -958,18 +958,19 @@ test("surfaces controller authentication failures", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/login");
 });
 
+const refuse = (page: Page, path: RegExp) =>
+  page.route(path, (route) => route.fulfill({ status: 503, body: "store down" }));
+
 test("a refused read shows its failure instead of an empty view", async ({ page }) => {
   const retried = { ...finishedRun, retry_of: "run-earlier" };
   await installMockAPI(page, {
     runs: [retried],
     details: { [retried.id]: finishedDetail },
   });
-  const refuse = (path: RegExp) =>
-    page.route(path, (route) => route.fulfill({ status: 503, body: "store down" }));
-  await refuse(/\/api\/v1\/runs\/[^/]+\/attempts/);
-  await refuse(/\/api\/v1\/runs\/[^/]+\/jobs\/[^/]+\/logs(\?|$)/);
-  await refuse(/\/api\/v1\/runs\/[^/]+\/logs\/search/);
-  await refuse(/\/api\/v1\/(pipelines|runners|trends)(\?|$)/);
+  await refuse(page, /\/api\/v1\/runs\/[^/]+\/attempts/);
+  await refuse(page, /\/api\/v1\/runs\/[^/]+\/jobs\/[^/]+\/logs(\?|$)/);
+  await refuse(page, /\/api\/v1\/runs\/[^/]+\/logs\/search/);
+  await refuse(page, /\/api\/v1\/(pipelines|runners|trends)(\?|$)/);
 
   await page.goto(`/runs?run=${retried.id}&node=verify`);
   await expect(page.getByText("attempts unavailable").first()).toBeVisible();
@@ -997,12 +998,10 @@ test("a refused detail read names its failure instead of an absence", async ({ p
     runs: [],
     details: { [finishedRun.id]: finishedDetail, [runningRun.id]: { run: runningRun, nodes: [gate] } },
   });
-  const refuse = (path: RegExp) =>
-    page.route(path, (route) => route.fulfill({ status: 503, body: "store down" }));
-  await refuse(/\/api\/v1\/(pipelines|capabilities)(\?|$)/);
-  await refuse(/\/api\/v1\/schedules\/[^/]+$/);
-  await refuse(/\/api\/v1\/runs\/[^/]+\/(debug-pauses|approvals\/gate)$/);
-  await refuse(/\/api\/v1\/runs\/[^/]+\/jobs\/[^/]+\/logs\/completeness/);
+  await refuse(page, /\/api\/v1\/pipelines(\?|$)/);
+  await refuse(page, /\/api\/v1\/schedules\/[^/]+$/);
+  await refuse(page, /\/api\/v1\/runs\/[^/]+\/(debug-pauses|approvals\/gate)$/);
+  await refuse(page, /\/api\/v1\/runs\/[^/]+\/jobs\/[^/]+\/logs\/completeness/);
 
   await page.goto("/runs?view=pipelines");
   await expect(page.getByText("the registered pipelines could not be read")).toBeVisible();
@@ -1012,18 +1011,122 @@ test("a refused detail read names its failure instead of an absence", async ({ p
   await expect(page.getByLabel("Schedule detail").getByRole("alert")).toContainText("could not complete this request");
   await expect(page.getByText("That schedule is not on this host.")).toHaveCount(0);
 
-  await page.goto("/secrets");
-  await expect(page.getByText("The controller did not answer.")).toBeVisible();
-
   await page.goto(`/runs?run=${finishedRun.id}&node=verify`);
-  await expect(page.getByRole("alert").filter({ hasText: "debug pauses failed: 503" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: /^Sparkwing could not complete this request/ })).toBeVisible();
   await page.getByRole("button", { name: "Logs", exact: true }).click();
-  await expect(page.locator('[data-log-completeness="unconfirmed"]')).toContainText("could not complete this request");
+  await expect(page.getByRole("alert").filter({ hasText: "Whether this log is complete could not be checked." })).toBeVisible();
+  await expect(page.locator("[data-log-completeness]")).toHaveCount(0);
 
   await page.goto(`/runs?run=${runningRun.id}`);
   await expect(page.getByRole("alert").filter({ hasText: "could not complete this request" }).first()).toBeVisible();
   await expect(page.getByText("Loading approval...")).toHaveCount(0);
 });
+
+const learnedPricing = {
+  machine_cores: 8,
+  constants: { min_samples: 3, charge_percentile: 0.95, sustained_percentile: 0.9, warm_start_multiple: 2, cold_start_cores: 2 },
+  profiles: [{
+    pipeline: "build",
+    charge: { cores: 2, memory_bytes: 1024, source: "measured", cores_basis: "sustained" },
+    sample_count: 5, peak_cores: 2, sustained_cores: 2, peak_memory_bytes: 1024,
+    cpu_p50: 1, cpu_p95: 2, memory_p50_bytes: 512, memory_p95_bytes: 1024, cpu_measured: true,
+    p50_duration_ms: 1000, p99_duration_ms: 2000,
+  }],
+  generated_at_ms: 0,
+};
+const failedRead = { hasText: "could not complete this request" };
+
+test("a refused queue or pricing read is not shown as an idle machine", async ({ page }) => {
+  await installMockAPI(page, { queue: wire("queue.json") });
+  await refuse(page, /\/api\/v1\/(queue|sizing)$/);
+
+  await page.goto("/queue");
+  await expect(page.getByRole("alert").filter(failedRead)).toHaveCount(1);
+  await expect(page.getByText("nothing is queued")).toHaveCount(0);
+
+  await page.goto("/capacity");
+  await expect(page.getByRole("alert").filter(failedRead)).toHaveCount(2);
+  await expect(page.getByText("Daemon not running", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("Learned pricing is unavailable here.")).toHaveCount(0);
+});
+
+test("the explain panel says why a price has no explanation", async ({ page }) => {
+  await installMockAPI(page, { queue: wire("queue.json") });
+  await page.route(/\/api\/v1\/sizing$/, (route) => route.fulfill({ json: learnedPricing }));
+  await refuse(page, /\/api\/v1\/sizing\/explain/);
+  await page.goto("/capacity");
+  await page.getByRole("cell", { name: "build" }).first().click();
+  const panel = page.getByRole("heading", { name: "Show the work" }).locator("xpath=ancestor::*[.//*[@role='alert']][1]");
+  await expect(panel.getByRole("alert")).toContainText("could not complete this request");
+
+  await page.route(/\/api\/v1\/sizing\/explain/, (route) => route.fulfill({ status: 404, json: {} }));
+  await page.reload();
+  await page.getByRole("cell", { name: "build" }).first().click();
+  await expect(page.getByText("build has no measured runs left to explain.")).toBeVisible();
+});
+
+test("a controller without learned pricing says so", async ({ page }) => {
+  await installMockAPI(page, { queue: wire("queue.json") });
+  await page.route(/\/api\/v1\/sizing$/, (route) => route.fulfill({ status: 501, json: {} }));
+  await page.goto("/capacity");
+  await expect(page.getByText("Learned pricing is unavailable here.")).toBeVisible();
+  await expect(page.getByRole("alert").filter(failedRead)).toHaveCount(0);
+});
+
+test("a refused schedule list does not claim the timer is missing", async ({ page }) => {
+  await installMockAPI(page, { crons: cronsOverview });
+  await refuse(page, /\/api\/v1\/schedules$/);
+  await page.goto("/crons");
+  await expect(page.getByRole("alert").filter(failedRead)).toBeVisible();
+  await expect(page.getByLabel("Cron health")).toHaveCount(0);
+});
+
+test("a refused approvals read shows in the navigation and on Home", async ({ page }) => {
+  await installMockAPI(page);
+  await refuse(page, /\/api\/v1\/approvals$/);
+  await page.goto("/");
+  await expect(page.getByRole("banner").getByRole("alert")).toHaveText("approvals unavailable");
+  await expect(page.getByRole("main").getByRole("alert").filter(failedRead)).toBeVisible();
+  await expect(page.getByText("Checking for pending approvals…")).toHaveCount(0);
+});
+
+test("a log completeness check that fails is asked again until it answers", async ({ page }) => {
+  await page.clock.install();
+  await installMockAPI(page, { runs: [finishedRun], details: { [finishedRun.id]: finishedDetail } });
+  let checks = 0;
+  await page.route(/\/logs\/completeness$/, (route) =>
+    ++checks === 1
+      ? route.fulfill({ status: 503, body: "store down" })
+      : route.fulfill({ json: { state: "cut_off", lines: 1, message: "logs cut off" } }),
+  );
+  await page.goto(`/runs?run=${finishedRun.id}&node=verify`);
+  await page.getByRole("button", { name: "Logs", exact: true }).click();
+  await expect.poll(() => checks).toBe(1);
+  await expect(page.getByText("could not complete this request")).toBeVisible();
+  await page.clock.runFor(10_000);
+  await expect(page.locator('[data-log-completeness="cut_off"]')).toContainText("logs cut off");
+  await expect(page.getByText("could not complete this request")).toHaveCount(0);
+});
+
+for (const path of [
+  "/queue", "/capacity", "/secrets", "/invitations", "/device",
+  "/account", "/account/sign-ins", "/team", "/team/new",
+]) {
+  test(`${path} says the team lookup failed and recovers when it answers`, async ({ page }) => {
+    await installMockAPI(page);
+    let answering = false;
+    await page.route(/\/api\/v1\/capabilities$/, (route) =>
+      answering
+        ? route.fulfill({ json: { mode: "local" } })
+        : route.fulfill({ status: 503, body: "store down" }),
+    );
+    await page.goto(path);
+    const main = page.getByRole("main");
+    await expect(main).toHaveText(/^Sparkwing could not complete this request\..* Retrying automatically\.$/);
+    answering = true;
+    await expect(main.getByText("could not complete this request")).toHaveCount(0, { timeout: 15_000 });
+  });
+}
 
 test("opens a completed run and renders stored node logs", async ({ page }) => {
   await installMockAPI(page, {
@@ -3218,7 +3321,7 @@ test("a failed search for older runs keeps the matches found and can be retried"
   await expect(page.getByText("needle on the first page")).toBeVisible();
   const older = page.getByRole("button", { name: "Search older runs" });
   await older.click();
-  await expect(page.getByText("error: Search failed (503)")).toBeVisible();
+  await expect(page.getByText(/^error: Sparkwing could not complete this request/)).toBeVisible();
   await expect(page.getByText("needle on the first page")).toBeVisible();
   await older.click();
   await expect(page.getByText("needle on the second page")).toBeVisible();

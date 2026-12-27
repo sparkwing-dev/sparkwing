@@ -12,9 +12,6 @@ export default function LocalSecretsPage() {
   if (state.status === "loading") {
     return <Notice>Loading…</Notice>;
   }
-  if (state.status === "unavailable") {
-    return <Notice>The controller did not answer. Reload to try again.</Notice>;
-  }
   if (state.status !== "single-team") {
     return (
       <Notice>

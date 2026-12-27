@@ -31,6 +31,7 @@ import {
 } from "@/lib/crons";
 import { fmtAgo, fmtDateTime, fmtFullDate, fmtUntil } from "@/lib/timeFormat";
 import { useCurrentTime } from "@/lib/useCurrentTime";
+import ReadAlert from "@/components/ReadAlert";
 import StatusLabel from "@/components/StatusLabel";
 import Tooltip from "@/components/Tooltip";
 import { toast } from "@/components/Toasts";
@@ -56,7 +57,7 @@ function CronsRoute() {
   const [detail, setDetail] = useState<CronDetail | null>(null);
   const [detailMissing, setDetailMissing] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [showUndeclared, setShowUndeclared] = useState(false);
   const [busyIDs, setBusyIDs] = useState(new Set<string>());
   const runRequests = useRef(new Map<string, string>());
@@ -92,11 +93,16 @@ function CronsRoute() {
     if (refreshing.current) return;
     refreshing.current = true;
     try {
-      const next = await getCrons();
-      setOverview(next);
-      setLoaded(true);
+      let schedules: CronSchedule[] = [];
+      try {
+        const next = await getCrons();
+        setOverview(next);
+        setLoadError(null);
+        schedules = next.schedules;
+      } catch (e) {
+        setLoadError(`${e instanceof Error ? e.message : String(e)} Retrying automatically.`);
+      }
       await refreshDetail(selectedRef.current);
-      const schedules = next?.schedules ?? [];
       for (let i = 0; i < schedules.length; i += 6) {
         const batch = await Promise.all(
           schedules.slice(i, i + 6).map(async (schedule) => {
@@ -185,11 +191,12 @@ function CronsRoute() {
   return (
     <div className="flex-1 overflow-y-auto p-6 w-full">
       <Header overview={overview} />
-      {!loaded ? (
+      {loadError && <ReadAlert>{loadError}</ReadAlert>}
+      {!overview && !loadError ? (
         <Skeleton />
       ) : (
         <div className="flex flex-col gap-5">
-          <HealthBannerCard overview={overview} />
+          {overview && <HealthBannerCard overview={overview} />}
           {schedules.length === 0 ? (
             <>
               {overview && (
@@ -276,11 +283,11 @@ function Header({ overview }: { overview: CronsOverview | null }) {
 
 // Relative times here re-render with the page's own clock tick, so this
 // takes no `now` of its own.
-function HealthBannerCard({ overview }: { overview: CronsOverview | null }) {
-  const health = overview?.health;
-  const banner = healthBanner(health, overview?.schedules ?? []);
-  const tick = health?.last_tick;
-  const timer = health?.timer;
+function HealthBannerCard({ overview }: { overview: CronsOverview }) {
+  const { health } = overview;
+  const banner = healthBanner(health, overview.schedules);
+  const tick = health.last_tick;
+  const timer = health.timer;
   const tone =
     banner.tone === "ok"
       ? "border-[var(--border)] bg-[var(--surface)]"

@@ -103,7 +103,7 @@ describe("request deadline", () => {
     const pending = getPendingApprovals();
     await settle();
     t.mock.timers.tick(10_000);
-    assert.equal(await pending, null, "a failed read reports unknown, not none pending");
+    await assert.rejects(pending, (err: Error) => err.name === "RequestTimeoutError");
   });
 
   it("arms the rate-limit backoff from a 429 whose body stalls", async (t) => {
