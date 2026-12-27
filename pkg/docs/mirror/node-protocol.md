@@ -295,7 +295,10 @@ recovery uses a separate disruption allowance.
 | `generate` | PlanDoc object with a required `jobs` array |
 
 Executable-job `skip_if` and `memo_key` closures run on the executing host under
-the actual job award after concurrency and machine admission. The host checks
+the actual job award after concurrency admission. They also follow machine
+admission, except when a local host
+[checks a job early on a full machine](admission.md#early-checks-on-a-full-machine).
+The host checks
 SkipIf first, then memo reuse, before invoking the body. A skip or memo hit settles
 the job and releases its groups. Generator evaluations retain their separate
 expansion authority.

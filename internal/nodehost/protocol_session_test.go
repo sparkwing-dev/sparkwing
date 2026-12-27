@@ -780,7 +780,7 @@ func executorPolicyNativeSkip(t *testing.T, mode string) {
 	}
 	deps.Start = cfg.startNode
 	host, spec, job := executorPolicyHost(t, deps, in)
-	result, err := host.skipIf(t.Context(), in, spec, job)
+	result, err := host.skipIf(t.Context(), in, spec, job, nil)
 	if mode != "continue" {
 		if err == nil || result.Skip || len(result.TimedOut) != 0 || revoked != 1 || cleaned != 1 || strings.Contains(err.Error(), "private") {
 			t.Fatalf("skip = %+v, revocations = %d, cleanups = %d, error = %v", result, revoked, cleaned, err)

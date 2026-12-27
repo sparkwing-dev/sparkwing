@@ -76,9 +76,14 @@ func (h predicateEvaluator) skipIf(ctx context.Context, job nodewire.JobSpec) (s
 	return result, nil
 }
 
-func (h *nodeExecutor) skipIf(ctx context.Context, input NodeInput, spec runspec.Spec, job nodewire.JobSpec) (skipEvaluation, error) {
+func (h *nodeExecutor) skipIf(ctx context.Context, input NodeInput, spec runspec.Spec, job nodewire.JobSpec, prepared func()) (skipEvaluation, error) {
 	evaluator := predicateEvaluator{code: &h.sdkCode, childContext: h.deps.ChildContext, process: func(ctx context.Context, evaluate func(*executorSession, NodeInput) error) error {
-		return h.withProcess(ctx, input, spec, evaluate)
+		return h.withProcess(ctx, input, spec, func(session *executorSession, code NodeInput) error {
+			if prepared != nil {
+				prepared()
+			}
+			return evaluate(session, code)
+		})
 	}}
 	result, err := evaluator.skipIf(ctx, job)
 	return result, maskHostError(err, h.deps.Masker)

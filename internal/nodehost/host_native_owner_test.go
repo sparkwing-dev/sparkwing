@@ -129,7 +129,7 @@ func TestNativeClosureFailures(t *testing.T) {
 				}
 				host := executor.(*nodeExecutor)
 				if jobID == "skip" {
-					decision, err := host.skipIf(ctx, input, spec, job)
+					decision, err := host.skipIf(ctx, input, spec, job, nil)
 					if err == nil || decision.Skip || !strings.Contains(err.Error(), "predicate refused") {
 						t.Fatalf("failed predicate became a decision: %+v error=%v", decision, err)
 					}

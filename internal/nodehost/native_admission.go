@@ -22,12 +22,12 @@ type StartGate struct {
 	Queued           func(context.Context, runspec.NodeRef, runstate.AcquireSlotResponse) error
 }
 
-// safety: four slots let warm lookups overlap while bounding work outside machine admission.
-const earlyMemoLimit = 4
+// safety: four slots let skip predicates and warm memo lookups overlap while bounding work outside machine admission.
+const earlyProbeLimit = 4
 
 var (
-	processMemoSlots     = make(chan struct{}, earlyMemoLimit)
-	processMemoPreparing atomic.Bool
+	processProbeSlots     = make(chan struct{}, earlyProbeLimit)
+	processProbePreparing atomic.Bool
 )
 
 func ComposeStartGate(state CapacityStore, compute *LocalAdmission, required bool) StartGate {
@@ -77,7 +77,7 @@ func (g StartGate) claimPermit(ctx context.Context, input NodeInput, leave func(
 
 func (g StartGate) executeClaim(ctx context.Context, input NodeInput, leave func(), host NodeHost, execute func(context.Context, func(context.Context, NodeInput) error) error) error {
 	var probe func(context.Context, acquireNode, func()) error
-	if native, ok := host.(*nodeExecutor); ok && input.memoBeforeAdmission && g.billing != nil {
+	if native, ok := host.(*nodeExecutor); ok && input.probeBeforeAdmission && g.billing != nil {
 		if billing := g.billing(ctx, input); billing != nil && !billing.Metered {
 			probe = func(ctx context.Context, onMiss acquireNode, prepared func()) error {
 				return execute(ctx, func(ctx context.Context, current NodeInput) error {
@@ -125,12 +125,12 @@ func (g StartGate) admitClaim(ctx context.Context, input NodeInput, leave func()
 			return g.state.RelinquishStart(ctx, binding, executorActor(input))
 		}
 		select {
-		case processMemoSlots <- struct{}{}:
-			releaseSlot := sync.OnceFunc(func() { <-processMemoSlots })
+		case processProbeSlots <- struct{}{}:
+			releaseSlot := sync.OnceFunc(func() { <-processProbeSlots })
 			defer releaseSlot()
-			// safety: a cold award can fetch source or build an SDK before evaluating its key.
-			if processMemoPreparing.CompareAndSwap(false, true) {
-				prepared := sync.OnceFunc(func() { processMemoPreparing.Store(false) })
+			// safety: a cold award can fetch source or build an SDK before evaluating its predicate or key.
+			if processProbePreparing.CompareAndSwap(false, true) {
+				prepared := sync.OnceFunc(func() { processProbePreparing.Store(false) })
 				defer prepared()
 				return probe(ctx, func(ctx context.Context, run func(context.Context) error) error {
 					prepared()

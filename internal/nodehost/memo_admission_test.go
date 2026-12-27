@@ -352,12 +352,9 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 			case err = <-done:
 			case <-queued:
 				sawQueue = true
-				if tc.name == "skip-true" && skipCalls.Load() != 0 {
-					t.Error("skip predicate already ran before machine admission")
-				}
 				row, readErr := f.Tenant.ReadNode(ctx, ref)
 				waitStatus, wantAttempt := runstate.StatusRunning, runspec.AttemptOrdinal(1)
-				if tc.name == "no-memo" || tc.name == "skip-predicate" || tc.name == "skip-true" || tc.name == "concurrent-probe" || tc.name == "metered-runner" {
+				if tc.name == "no-memo" || tc.name == "concurrent-probe" || tc.name == "metered-runner" {
 					waitStatus, wantAttempt = runstate.StatusPending, 0
 				}
 				if readErr != nil || row.Status != waitStatus || row.Attempt != wantAttempt {
@@ -398,17 +395,17 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 
 			want, wantBodies, wantBlocking, wantHolders := runstate.NodeMemoized, int32(0), int32(0), 1
 			wantTries := int32(1)
-			if tc.hosted || tc.name == "no-memo" || tc.name == "skip-predicate" || tc.name == "skip-true" || tc.name == "metered-runner" {
+			if tc.hosted || tc.name == "no-memo" || tc.name == "metered-runner" {
 				wantTries = 0
 			}
 			if tc.record != "hit" {
 				want, wantBodies, wantBlocking, wantHolders = runstate.NodeSuccess, 1, 1, 0
 			}
 			switch tc.name {
-			case "skip-predicate", "concurrent-probe":
+			case "concurrent-probe":
 				wantBlocking, wantHolders = 1, 0
 			case "skip-true":
-				want, wantBodies = runstate.NodeSkipped, 0
+				want, wantBodies, wantBlocking, wantHolders = runstate.NodeSkipped, 0, 0, 1
 			}
 			if tc.record == "late-hit" {
 				want, wantBodies = runstate.NodeMemoized, 0

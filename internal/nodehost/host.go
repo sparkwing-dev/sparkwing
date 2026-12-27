@@ -95,7 +95,7 @@ type NodeInput struct {
 	RouteBinding  nodewire.ProcessBinding
 	Replay        []GeneratorReplay
 
-	memoBeforeAdmission bool
+	probeBeforeAdmission bool
 }
 
 // StorageBinding joins verified bytes and transactional records under one live unit authority.

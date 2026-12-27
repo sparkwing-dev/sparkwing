@@ -169,7 +169,7 @@ func (h *ClaimedNodeHost) sourceSpec(ctx context.Context, input *NodeInput) (sou
 	if constructed.SpecHash != input.SpecHash || !reflect.DeepEqual(constructed.Execution, input.Execution) {
 		return source.Spec{}, store.RunSnapshot{}, executorError(hosterr.SpecDrift, "job award differs from persisted execution settings")
 	}
-	input.memoBeforeAdmission = constructed.memoBeforeAdmission
+	input.probeBeforeAdmission = constructed.probeBeforeAdmission
 	spec, err := source.ForExecution(*snapshot.Run.Spec)
 	return spec, snapshot, err
 }

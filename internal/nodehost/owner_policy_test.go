@@ -130,7 +130,7 @@ func TestExecutorPolicySkipTimeoutContinuesWithJoinedProcess(t *testing.T) {
 			return p, err
 		}
 		host, spec, job := executorPolicyHost(t, deps, in)
-		result, err := host.skipIf(t.Context(), in, spec, job)
+		result, err := host.skipIf(t.Context(), in, spec, job, nil)
 		if err != nil || !result.Skip || !reflect.DeepEqual(result.TimedOut, []int{0}) {
 			t.Fatalf("skip = %+v, error = %v", result, err)
 		}
@@ -181,7 +181,7 @@ func TestExecutorPolicySkipFailuresPreventBody(t *testing.T) {
 				return p, err
 			}
 			host, spec, job := executorPolicyHost(t, deps, in)
-			result, err := host.skipIf(ctx, in, spec, job)
+			result, err := host.skipIf(ctx, in, spec, job, nil)
 			if err == nil || result.Skip || len(result.TimedOut) != 0 || strings.Contains(err.Error(), "private") {
 				t.Fatalf("skip = %+v, error = %v", result, err)
 			}
@@ -220,7 +220,7 @@ func TestExecutorPolicySkipShortCircuitsBeforeBody(t *testing.T) {
 		return p, err
 	}
 	host, spec, job := executorPolicyHost(t, deps, in)
-	result, err := host.skipIf(t.Context(), in, spec, job)
+	result, err := host.skipIf(t.Context(), in, spec, job, nil)
 	if err != nil || !result.Skip || len(result.TimedOut) != 0 {
 		t.Fatalf("skip = %+v, error = %v", result, err)
 	}
@@ -306,7 +306,7 @@ func TestExecutorPolicyProcessesReceiveFreshRouteBindings(t *testing.T) {
 		}}, nil
 	}
 	host, spec, job := executorPolicyHost(t, deps, in)
-	result, err := host.skipIf(t.Context(), in, spec, job)
+	result, err := host.skipIf(t.Context(), in, spec, job, nil)
 	if err != nil || result.Skip || issued != 2 || started != 2 {
 		t.Fatalf("result = %+v, issued = %d, started = %d, error = %v", result, issued, started, err)
 	}
@@ -402,7 +402,7 @@ func TestExecutorPolicyRefusesChangedProcessAuthority(t *testing.T) {
 				}
 			}
 			host, spec, job := executorPolicyHost(t, deps, in)
-			if result, err := host.skipIf(t.Context(), in, spec, job); err == nil || result.Skip || len(*processes) != 0 {
+			if result, err := host.skipIf(t.Context(), in, spec, job, nil); err == nil || result.Skip || len(*processes) != 0 {
 				t.Fatalf("result = %+v, started = %d, error = %v", result, len(*processes), err)
 			}
 		})

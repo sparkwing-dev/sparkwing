@@ -183,6 +183,9 @@ func (h *nodeExecutor) execute(ctx context.Context, input NodeInput, onMiss acqu
 		observe(ctx, timing)
 	}
 	input.Preparation = nil
+	if settled, err := h.settleSkip(ctx, input, spec, job, prepared); settled {
+		return err
+	}
 	body := func(ctx context.Context) error {
 		return h.runAdmitted(ctx, input, spec, row, job)
 	}
@@ -205,6 +208,9 @@ func (h *nodeExecutor) execute(ctx context.Context, input NodeInput, onMiss acqu
 
 // safety: only a key evaluated under the lease may be used to publish a body result.
 func (h *nodeExecutor) probeMemo(ctx context.Context, input NodeInput, spec runspec.Spec, job nodewire.JobSpec, prepared func()) (*runstate.NodeResult, error) {
+	if spec.Resolved.Settings.Options.NoMemo.Value {
+		return nil, nil
+	}
 	_, hit, err := h.lookupMemo(ctx, input, spec, job, prepared)
 	return hit, err
 }
@@ -217,19 +223,23 @@ func (h *nodeExecutor) finishMemo(ctx context.Context, input NodeInput, hit *run
 	return h.report(ctx, input, *hit, nil)
 }
 
-func (h *nodeExecutor) runAdmitted(ctx context.Context, input NodeInput, spec runspec.Spec, row runstate.NodeRow, job nodewire.JobSpec) error {
-	decision, err := h.skipIf(ctx, input, spec, job)
+func (h *nodeExecutor) settleSkip(ctx context.Context, input NodeInput, spec runspec.Spec, job nodewire.JobSpec, prepared func()) (settled bool, err error) {
+	decision, err := h.skipIf(ctx, input, spec, job, prepared)
 	if err != nil {
-		return h.report(ctx, input, h.failure(err), err)
+		return true, h.report(ctx, input, h.failure(err), err)
 	}
 	for _, index := range decision.TimedOut {
 		if err := h.diagnostic(ctx, input, "warn", "skip_if_timeout", "", "SkipIf predicate exceeded its budget; continuing without skipping", map[string]any{"predicate": index}); err != nil {
-			return h.report(ctx, input, h.failure(err), err)
+			return true, h.report(ctx, input, h.failure(err), err)
 		}
 	}
 	if decision.Skip {
-		return h.report(ctx, input, runstate.NodeResult{Outcome: runstate.NodeSkipped, Reason: "skip_if"}, nil)
+		return true, h.report(ctx, input, runstate.NodeResult{Outcome: runstate.NodeSkipped, Reason: "skip_if"}, nil)
 	}
+	return false, nil
+}
+
+func (h *nodeExecutor) runAdmitted(ctx context.Context, input NodeInput, spec runspec.Spec, row runstate.NodeRow, job nodewire.JobSpec) error {
 	memoHash, hit, err := h.lookupMemo(ctx, input, spec, job, nil)
 	if hit != nil || err != nil {
 		return h.finishMemo(ctx, input, hit, err)
