@@ -15,6 +15,11 @@ import (
 // mount; fssecure's tests cover a foreign group.
 func TestReadCredentialsRefusesAnOIDCKeyOthersCanRead(t *testing.T) {
 	dir := credentialsDir(t, map[string]string{credOIDCKey: string(oidcTestKey(t))})
+	// safety: macOS gives a new file its directory's group, which under
+	// /private/tmp is one this process may not belong to.
+	if err := os.Chown(filepath.Join(dir, credOIDCKey), -1, os.Getegid()); err != nil {
+		t.Fatal(err)
+	}
 	for _, mode := range []os.FileMode{0o604, 0o644, 0o660} {
 		if err := os.Chmod(filepath.Join(dir, credOIDCKey), mode); err != nil {
 			t.Fatal(err)
