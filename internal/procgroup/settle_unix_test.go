@@ -115,6 +115,31 @@ func TestCleanupWaitsForUnknownExitsWithinTheLimit(t *testing.T) {
 	}
 }
 
+func TestCleanupListsAgainAfterAFirstListingSlowerThanTheLimit(t *testing.T) {
+	original := sessionProcessTable
+	t.Cleanup(func() { sessionProcessTable = original })
+	synctest.Test(t, func(t *testing.T) {
+		exiting := Info{PID: 90, Group: 90, State: "R", Birth: "birth-90", Exiting: true}
+		forked := Info{PID: 91, Group: 90, Session: 81, State: "S", Birth: "birth-91"}
+		listed := false
+		sessionProcessTable = func(bool) ([]Info, error) {
+			if listed {
+				return []Info{forked}, nil
+			}
+			listed = true
+			time.Sleep(2 * unknownExitLimit)
+			return []Info{exiting}, nil
+		}
+		sessions, err := LiveSessions([]int{81})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := map[int]bool{81: true}; !maps.Equal(sessions, want) {
+			t.Fatalf("live sessions = %v, want %v, found by a second listing", sessions, want)
+		}
+	})
+}
+
 func TestAStuckExitDoesNotHideALiveSession(t *testing.T) {
 	original := sessionProcessTable
 	t.Cleanup(func() { sessionProcessTable = original })

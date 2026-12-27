@@ -664,7 +664,8 @@ locks. It also keeps one that ended after the kernel listing, because that proce
 between. `getsid` refuses to name its session, so its process group does: the session leader's group
 belongs to that session, and any other group belongs to the session of a live member in the same
 listing or an earlier listing of the same cleanup. A cleanup waits for such a process up to its own
-limit. When the session stays unknown, each check waits at most 100 ms and then logs a warning.
+limit. When the session stays unknown, each check waits at most 100 ms after
+its first listing, lists at least once more and then logs a warning.
 The `ps` fallback cannot see exiting processes, so the listing goes through
 `unix.SysctlKinfoProcSlice`, which reads again when the process table grew.
 Owners: `internal/procgroup/process_darwin.go` and `sessionCleanup` in
@@ -675,7 +676,9 @@ Owners: `internal/procgroup/process_darwin.go` and `sessionCleanup` in
 `TestKillSessionWaitsLongestForAnExitInTheLeadersGroup`,
 `TestCleanupWaitsForAKilledDescendantInItsOwnGroupUntilItsExitFinishes`,
 `TestSessionListingTakesAnExitingSessionFromALiveGroupMember`,
-`TestCleanupWaitsForUnknownExitsWithinTheLimit`, `TestAStuckExitDoesNotHideALiveSession`,
+`TestCleanupWaitsForUnknownExitsWithinTheLimit`,
+`TestCleanupListsAgainAfterAFirstListingSlowerThanTheLimit`,
+`TestAStuckExitDoesNotHideALiveSession`,
 `TestUnknownExitWarningNamesTheSessionsAndEachProcess` and `TestEmptyKernelListingFallsBack`.
 
 Runner claim dispatch rechecks cancellation after version policy validation.

@@ -89,7 +89,7 @@ type Group struct {
 	waitErr    error
 	session    bool
 	inspectMu  sync.Mutex
-	inspect    func(int, bool, bool) (bool, error)
+	inspect    func(*sessionCleanup, int, bool, bool) (bool, error)
 }
 
 func Supported() error { return platformSupport() }
@@ -277,7 +277,7 @@ func (c *sessionCleanup) list() ([]Info, error) {
 // stranger's; a child of unknown session forked just before its parent's exit, and itself exiting by
 // the next listing, is missed.
 func (c *sessionCleanup) settleExits(inspect func([]Info) (bool, error)) (bool, error) {
-	deadline := time.Now().Add(unknownExitLimit)
+	var deadline time.Time
 	var exiting []Info
 	for first := true; ; first = false {
 		processes, err := c.list()
@@ -295,7 +295,11 @@ func (c *sessionCleanup) settleExits(inspect func([]Info) (bool, error)) (bool, 
 		if len(exiting) == 0 {
 			return true, nil
 		}
-		if !time.Now().Before(deadline) {
+		if first {
+			// safety: a listing on a busy machine can outlast the limit, and only a second one shows a
+			// child that an exiting process forked during the first, so the limit starts here.
+			deadline = time.Now().Add(unknownExitLimit)
+		} else if !time.Now().Before(deadline) {
 			unknownExitLog(c.ids, exiting)
 			return true, nil
 		}
@@ -380,6 +384,7 @@ func start(cmd *exec.Cmd, session bool) (*Group, error) {
 		leaderDone: make(chan struct{}),
 		cleanup:    make(chan struct{}, 1),
 		session:    session,
+		inspect:    descendantsEmpty,
 	}
 	go func() {
 		err := waitLeaderExit(g.id)
@@ -405,17 +410,19 @@ func (g *Group) Reaped() bool {
 func (g *Group) SetDescendantProbe(probe func(group int, exited, session bool) (bool, error)) {
 	g.inspectMu.Lock()
 	defer g.inspectMu.Unlock()
-	g.inspect = probe
+	if probe == nil {
+		g.inspect = descendantsEmpty
+		return
+	}
+	g.inspect = func(_ *sessionCleanup, group int, exited, session bool) (bool, error) {
+		return probe(group, exited, session)
+	}
 }
 
-func (g *Group) descendantsEmpty(cleanup *sessionCleanup) (bool, error) {
+func (g *Group) descendantProbe() func(*sessionCleanup, int, bool, bool) (bool, error) {
 	g.inspectMu.Lock()
-	probe := g.inspect
-	g.inspectMu.Unlock()
-	if probe != nil {
-		return probe(g.id, true, g.session)
-	}
-	return descendantsEmpty(cleanup, g.id, true, g.session)
+	defer g.inspectMu.Unlock()
+	return g.inspect
 }
 
 func (g *Group) Kill() error {
@@ -602,7 +609,7 @@ func boundedContext(parent context.Context, d time.Duration) (context.Context, c
 }
 
 func (g *Group) emptyDescendants(ctx context.Context, grace time.Duration, cleanup *sessionCleanup) error {
-	empty, err := g.descendantsEmpty(cleanup)
+	empty, err := g.descendantProbe()(cleanup, g.id, true, g.session)
 	if err != nil || empty {
 		return err
 	}
@@ -627,7 +634,7 @@ func (g *Group) waitDescendantsEmpty(ctx context.Context, cleanup *sessionCleanu
 	defer timer.Stop()
 	reported := false
 	for {
-		empty, err := g.descendantsEmpty(cleanup)
+		empty, err := g.descendantProbe()(cleanup, g.id, true, g.session)
 		if err != nil {
 			return err
 		}
