@@ -1,11 +1,13 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/testsupport/testhome"
 )
 
@@ -76,13 +78,8 @@ func TestLocalControllerRefusesToReplaceAnEmptiedStore(t *testing.T) {
 				}
 				return
 			}
-			if err == nil || info.Size() != 0 {
-				t.Fatalf("start = %v and left a %d byte store, want a refusal that leaves the empty file", err, info.Size())
-			}
-			for _, want := range []string{path, "0 bytes", "backup-restore", "aside"} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("refusal %q does not mention %q", err, want)
-				}
+			if !errors.Is(err, store.ErrStoreEmptied) || !strings.Contains(err.Error(), path) || info.Size() != 0 {
+				t.Fatalf("start = %v and left a %d byte store, want ErrStoreEmptied naming %s and the empty file untouched", err, info.Size(), path)
 			}
 		})
 	}

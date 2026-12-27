@@ -31,8 +31,12 @@ func moveSQLiteAside(path string) string {
 	return "move " + path + " and any " + path + "-wal and " + path + "-shm files aside"
 }
 
+func copySQLiteBackup(path, schema string) string {
+	return "copy the newest " + path + ".schema-" + schema + ".bak to " + path
+}
+
 func restoreSQLiteBackup(path, schema string) string {
-	return "stop the controller, " + moveSQLiteAside(path) + ", and copy the newest " + path + ".schema-" + schema + ".bak to " + path
+	return "stop the controller, " + moveSQLiteAside(path) + ", and " + copySQLiteBackup(path, schema)
 }
 
 func schemaRecreateRemedy(path string) string {

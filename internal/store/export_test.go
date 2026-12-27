@@ -1000,3 +1000,8 @@ func RetirementCandidatePlanForTest(t *testing.T, s *Store, team Team, afterFini
 	defer func() { _ = conn.Close() }()
 	return explainLines(t, conn, explain+rewritePh(s.dialect, retentionCandidateSQL), team, afterFinished, afterFinished, afterFinished, afterID, cutoff.UnixNano(), retireMarkPage)
 }
+
+// CheckOIDCAuditPrivacyForTest runs the startup check under a context the test controls.
+func CheckOIDCAuditPrivacyForTest(ctx context.Context, st *Store) error {
+	return st.AsOperator().checkOIDCAuditPrivacy(ctx)
+}
