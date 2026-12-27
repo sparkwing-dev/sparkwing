@@ -7,5 +7,5 @@
   already holds, then the controller exits. This applies only while the
   controller is stopping: a runner that retires itself, for example because its
   version is no longer allowed, still starts no more jobs. New runs still wait
-  for the next controller. A job waiting on a child run that no runner has claimed still
-  needs `--force`.
+  for the next controller. A job waiting on a child run that no runner has
+  claimed still needs `--force`.

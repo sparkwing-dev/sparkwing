@@ -198,7 +198,9 @@ The one exception applies only while the controller is stopping: `daemon stop`
 names the active runner it retires, and with no active successor on that machine
 the owner claims the remaining jobs of the runs that runner holds. A runner that
 drains itself, for a refused version, an old credential or a signal, gets no
-exception and its unstarted jobs wait for a successor. The name lives in
+exception and its unstarted jobs wait for a successor. A runner that the stop
+has already named keeps the exception if its version is refused afterwards, until
+its held runs finish or `daemon stop --force` ends them. The name lives in
 controller memory, so a crash while stopping also leaves those jobs to a
 successor. `Operator.RetiringLocalRunnerHoldsRun` decides this for owner claims,
 for machine admission in a draining controller and for the `probe?run=` answer
