@@ -8,8 +8,6 @@
   job still shows as running with its wait detail while it queues, and its
   elapsed time restarts at the grant. The `job_started` event keeps the
   original time, so events and the API can show different start times for such
-  an attempt. This is best effort: a full event buffer, a controller shutdown
-  or crash, or a database error can lose the grant record. That attempt then
-  keeps the wait. Burst history uses the longest attempt, so one lost record
-  can keep a job out of the burst lane for up to 20 runs. Attempts recorded by
-  earlier versions keep their times until they leave that 20-run history.
+  an attempt. If the controller loses the grant record, that attempt keeps the
+  wait. Attempts recorded by earlier versions keep their times until they leave
+  the 20-run burst history.
