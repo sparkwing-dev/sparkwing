@@ -1,6 +1,7 @@
 package blob
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"strconv"
@@ -8,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/sparkwing-dev/sparkwing/internal/limits"
+	"github.com/sparkwing-dev/sparkwing/internal/paths"
 )
 
 const (
@@ -34,6 +36,10 @@ func logRunPrefix(class, team, runID string) (string, error) {
 
 // LogSubjectPrefix derives a distinct namespace for each tagged subject and fence.
 func LogSubjectPrefix(class string, subject LogSubject) (string, error) {
+	return logSubjectPrefix(class, subject, paths.JobDirName)
+}
+
+func logSubjectPrefix(class string, subject LogSubject, jobDir func(jobID string) string) (string, error) {
 	if err := subject.Validate(); err != nil {
 		return "", err
 	}
@@ -45,30 +51,16 @@ func LogSubjectPrefix(class string, subject LogSubject) (string, error) {
 		if err := validLogPath(a.NodeID, true); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("%sjobs/%s/a%d-g%d/", run, escapeLogNode(a.NodeID), a.Attempt, a.Generation), nil
+		return fmt.Sprintf("%sjobs/%s/a%d-g%d/", run, jobDir(a.NodeID), a.Attempt, a.Generation), nil
 	}
 	u := subject.Unit
 	if u.Kind == LogEval {
 		if err := validLogPath(u.Source.NodeID, true); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("%sunits/eval/%s/s%d-g%d/", run, escapeLogNode(u.Source.NodeID), u.Source.Generation, u.Generation), nil
+		return fmt.Sprintf("%sunits/eval/%s/s%d-g%d/", run, jobDir(u.Source.NodeID), u.Source.Generation, u.Generation), nil
 	}
 	return fmt.Sprintf("%sunits/%s/g%d/", run, u.Kind, u.Generation), nil
-}
-
-func escapeLogNode(nodeID string) string {
-	var b strings.Builder
-	for i := 0; i < len(nodeID); i++ {
-		c := nodeID[i]
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '.' && i > 0:
-			b.WriteByte(c)
-		default:
-			fmt.Fprintf(&b, "_%02x", c)
-		}
-	}
-	return b.String()
 }
 
 // LogSegmentKey names a positive segment slot within a subject prefix.
@@ -102,7 +94,11 @@ func LogSegmentNumber(prefix, key string) (int, bool) {
 
 // LogObjectKey binds zero to the final manifest and positive indexes to immutable segments.
 func LogObjectKey(subject LogSubject, class string, index int64) (string, error) {
-	prefix, err := LogSubjectPrefix(class, subject)
+	return logObjectKey(subject, class, index, paths.JobDirName)
+}
+
+func logObjectKey(subject LogSubject, class string, index int64, jobDir func(jobID string) string) (string, error) {
+	prefix, err := logSubjectPrefix(class, subject, jobDir)
 	if err != nil {
 		return "", err
 	}
@@ -113,6 +109,24 @@ func LogObjectKey(subject LogSubject, class string, index int64) (string, error)
 		return LogManifestKey(prefix), nil
 	}
 	return LogSegmentKey(prefix, int(index)), nil
+}
+
+// LogKeyClass returns the retention class of a stored key, or ErrIntegrity unless the key names the subject's slot at
+// index. The controller chooses the key when it opens a slot; everything later reads the stored one and checks it here.
+func LogKeyClass(subject LogSubject, index int64, key string) (string, error) {
+	class, _, _ := strings.Cut(strings.TrimPrefix(key, "logs/"), "/")
+	// safety: stored keys hold either form of the job's directory; refusing the escaped form loses the stored logs of
+	// every job whose name JobDirName hashes.
+	for _, jobDir := range []func(string) string{paths.JobDirName, paths.EscapeJobID} {
+		want, err := logObjectKey(subject, class, index, jobDir)
+		if err != nil {
+			return "", errors.Join(ErrIntegrity, err)
+		}
+		if key == want {
+			return class, nil
+		}
+	}
+	return "", fmt.Errorf("%w: log object key names another slot", ErrIntegrity)
 }
 
 func validLogPath(id string, hierarchical bool) error {

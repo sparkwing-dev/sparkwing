@@ -35,17 +35,17 @@ result reporting never wait for uploads or closure.
 
 `Signer` signs one segment or manifest URL. Its expiry is the slot's fixed
 upload deadline from first signing, at most `limits.LogUploadURLTTL` (fifteen
-minutes). The controller supplies the run's persisted retention class after
-authorizing its writer. The signer copies the subject and derives the key from
-it. `LogPutSigner` returns URLs and headers for both `blob.Filesystem` and
+minutes). The controller supplies the slot's stored object key after
+authorizing its writer. The signer copies the subject and refuses a key that
+names another slot. `LogPutSigner` returns URLs and headers for both `blob.Filesystem` and
 `blob.S3`, bound to the requested length and digest. The filesystem backend permits only an identical
 retry at an existing key. S3 signs a create-only condition and rejects every
 overwrite. Index zero selects the final manifest. A 412 alone cannot
 establish a matching payload.
 
-The controller must authorize the current writer and resolve the run's persisted
-retention class before calling `UploadVerifier.Verify`. The verifier derives one
-key, reads bounded bytes and requires successful close, exact size and SHA-256.
+The controller must authorize the current writer and read the slot's stored key
+before calling `UploadVerifier.Verify`. The verifier refuses a key that names
+another slot, reads bounded bytes and requires successful close, exact size and SHA-256.
 It returns no bytes or read URL and creates no reference edge. `RecordSegments`
 rechecks the writer before committing that edge. The verifier works with both
 object backends; the controller's final log commit uses it for the manifest.
@@ -77,9 +77,15 @@ The authenticated signing and commit routes use the configured physical
 backend and real tenant transactions.
 
 `internal/blob` owns physical log keys. `LogObjectKey` reserves index zero for
-the final manifest and positive indexes for segments. Signing, verification and
-reads use its prefix and filename helpers. The former `logseg` key helpers are
+the final manifest and positive indexes for segments. The store calls it once,
+when a slot opens, and records the key. Signing, verification and reads take the
+stored key and check it with `LogKeyClass`. The former `logseg` key helpers are
 removed. The store can use this owner without importing `logseg`.
+
+`paths.JobDirName` names the job's directory in a key, so every job ID has a
+directory that Linux, macOS and Windows filesystems store and that no other job
+shares. Keys stored before that rule hold `paths.EscapeJobID` instead, and
+`LogKeyClass` accepts both.
 
 The dashboard reader uses `Tenant.ReadRunView` to select committed subjects and
 passes the request actor to `CommittedReader`. Both physical backends are selected

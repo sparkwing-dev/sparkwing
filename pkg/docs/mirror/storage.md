@@ -167,7 +167,10 @@ bindings remain separate.
 
 Physical log keys have one owner in `internal/blob`. Signed slots use
 `LogObjectKey`: zero names the final manifest and positive indexes name immutable
-segments. The physical uploader-to-store proofs use real tenant segment commits
+segments. A key contains the job's name as one directory. A name that is too
+long for a file name, contains a capital letter, ends in a dot or is a Windows
+device name appears there as `_h` followed by its SHA-256, so every job's logs
+are stored on Linux, macOS and Windows. The physical uploader-to-store proofs use real tenant segment commits
 and reads, reopen SQLite and verify byte offsets with filesystem and S3 backends.
 Authentication and award issuance remain fixtures.
 

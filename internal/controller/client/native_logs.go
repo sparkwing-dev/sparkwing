@@ -138,11 +138,7 @@ func (u *nativeLogUploader) PutSegment(ctx context.Context, segment logseg.Segme
 		}
 		offset += previous.Size
 	}
-	key, err := blob.LogObjectKey(u.subject, slot.RetentionClass, int64(segment.N))
-	if err != nil {
-		return err
-	}
-	row := runstate.Segment{Index: int64(segment.N), Offset: offset, Size: segment.Bytes, StoredBytes: segment.StoredBytes, Digest: segment.SHA256, ObjectKey: key}
+	row := runstate.Segment{Index: int64(segment.N), Offset: offset, Size: segment.Bytes, StoredBytes: segment.StoredBytes, Digest: segment.SHA256}
 	if !slot.Committed {
 		if err := u.commit(ctx, []runstate.Segment{row}, nil, ""); err != nil {
 			return err
