@@ -128,23 +128,43 @@ func TestEveryScriptAPipelineRunsIsInTheCheckout(t *testing.T) {
 	}
 }
 
-func TestModuleTidyFailsWhenTidyItselfFails(t *testing.T) {
+func TestModuleTidyRefusesAnUntidyOrBrokenModule(t *testing.T) {
+	const untidy = "\n\ngo 1.25\n\nrequire (\n)\n"
+	for name, tc := range map[string]struct{ module, body, want string }{
+		"untidy root":      {".", untidy, "tidy/go.mod"},
+		"untidy pipelines": {".sparkwing", untidy, "tidy/go.mod"},
+		"untidy nested":    {"library", untidy, "tidy/go.mod"},
+		"broken":           {"library", "\n\nnot a directive\n", "unknown directive"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := gateFixtureRepo(t)
+			writeGoFile(t, filepath.Join(root, "library", "go.mod"), "module fixture-library\n\ngo 1.25\n")
+			gitAddAll(t, root)
+			if err := checkPreReleaseModuleTidy(newTestContext(t)); err != nil {
+				t.Fatalf("tidy modules refused: %v", err)
+			}
+			manifest := filepath.Join(root, tc.module, "go.mod")
+			body := "module fixture-changed" + tc.body
+			writeGoFile(t, manifest, body)
+			err := checkPreReleaseModuleTidy(newTestContext(t))
+			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "`go -C "+tc.module+" mod tidy`") {
+				t.Fatalf("check = %v, want %q and the module to tidy", err, tc.want)
+			}
+			if after, err := os.ReadFile(manifest); err != nil || string(after) != body {
+				t.Fatalf("the check rewrote go.mod to %q, error %v", after, err)
+			}
+		})
+	}
+}
+
+func TestStaticAnalysisNamesTheRemedyForAnUntidyModule(t *testing.T) {
 	root := gateFixtureRepo(t)
-	if err := checkPreReleaseModuleTidy(newTestContext(t)); err != nil {
+	if err := (&StaticAnalysis{}).tidyDrift(newTestContext(t)); err != nil {
 		t.Fatalf("tidy module refused: %v", err)
 	}
-	manifest := filepath.Join(root, ".sparkwing", "go.mod")
-	writeGoFile(t, manifest, "module fixture-pipelines\n\nnot a directive\n")
-	gitAddAll(t, root)
-	if err := checkPreReleaseModuleTidy(newTestContext(t)); err == nil || !strings.Contains(err.Error(), "unknown directive") {
-		t.Fatalf("failed tidy = %v, want its own failure", err)
-	}
-	const untidy = "module fixture-pipelines\n\ngo 1.25\n\nrequire (\n)\n"
-	writeGoFile(t, manifest, untidy)
-	if err := checkPreReleaseModuleTidy(newTestContext(t)); err == nil || !strings.Contains(err.Error(), "untidy") {
-		t.Fatalf("untidy module = %v, want a refusal", err)
-	}
-	if after, err := os.ReadFile(manifest); err != nil || string(after) != untidy {
-		t.Fatalf("the check rewrote go.mod to %q, error %v", after, err)
+	writeGoFile(t, filepath.Join(root, "go.mod"), "module fixture\n\ngo 1.25\n\nrequire (\n)\n")
+	err := (&StaticAnalysis{}).tidyDrift(newTestContext(t))
+	if err == nil || !strings.Contains(err.Error(), "tidy/go.mod") || !strings.Contains(err.Error(), "run `go -C . mod tidy`") {
+		t.Fatalf("drift = %v, want the diff and its remedy", err)
 	}
 }
