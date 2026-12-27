@@ -97,7 +97,7 @@ func enterSandbox() string {
 	}
 	if runtime.GOOS == "windows" {
 		env["USERPROFILE"] = home
-	} else {
+	} else if temp != os.TempDir() {
 		env["TMPDIR"] = temp
 	}
 	for k, v := range goEnv {
