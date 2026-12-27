@@ -28,8 +28,7 @@ func (ReleaseVerify) Help() string {
 		"a CHANGELOG.md [vX.Y.Z] section with at least one entry (the hosted release publishes that section as the " +
 		"release notes, and falls back to the tag message when it is missing), a changelog account of any runs-store schema change " +
 		"since the previous release tag, one of any wire-format cut, and a rolled migration guide holding every section its " +
-		"(Breaking) entries link. SDK breaks, wire-format cuts and schema baseline bumps need a guide section; other " +
-		"breaks may omit it. It reads files and git, changes nothing, " +
+		"(Breaking) entries link. Wire-format (Breaking) entries must link a guide section. It reads files and git, changes nothing, " +
 		"and never reaches for a branch tip. The local release cut runs these checks before push-tag. " +
 		"This standalone command also inspects an existing tag; the hosted release remains build and publish only."
 }

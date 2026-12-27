@@ -39,8 +39,8 @@ automation or subscribes each pipeline to a repository. With
 controller reads `.sparkwing/sparkwing.yaml` at the default-branch head and
 applies the `branches` and `actions` filters under `on:`; it skips a pipeline
 that declares `paths`. A manual subscription takes precedence for its pipeline.
-The controller applies the subscription's own events and its `branches` and
-`base_branches` filters, and the filters under `on:` only document intent.
+For that pipeline, the controller applies the subscription's events, `branches`
+and `base_branches`, and the `on:` filters only document intent.
 
 When the policy concerns the branch Sparkwing checks out, enforce it at
 run start with a pipeline guard. The guard blocks before any step runs:
@@ -101,10 +101,10 @@ deleted, starts nothing: the controller acknowledges it as ignored, because
 a fork's code would run with the team's runner token and secrets in reach. Other actions
 (`labeled`, `closed`, `edited`, ...) start nothing unless selected, so a gate
 does not re-run every time someone relabels the PR. Under repository automation,
-the `actions` field under `on:` selects them, and `closed` and
-`ready_for_review` are the additional actions it accepts; any other value skips
-the pipeline. A manual subscription selects its own actions, and the `actions`
-field does not change them.
+a pipeline's `actions` field replaces the three defaults. It accepts `opened`,
+`synchronize`, `reopened`, `closed` and `ready_for_review`, and any other value
+skips the pipeline. A manual subscription selects its own actions, and the
+`actions` field does not change them.
 
 The run checks out the **PR head** commit. The pipeline reads the PR
 context from `RunContext.Trigger.PullRequest`:

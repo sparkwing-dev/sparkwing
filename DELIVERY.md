@@ -503,9 +503,10 @@ rerun the cut.
 
 When the site answers and its docs are only behind, `--allow-stale-docs
 cut:documented:published` is an emergency exception for a manual release. Its
-versions must exactly match the release being cut, the version in the `llms.txt`
-title and the signed index's `latest`. Pass `--version` with it; `release-cut`
-refuses the flag without one. A scheduled `weekly-release` refuses the flag.
+three values must equal, in order, the release being cut, the version in the
+`llms.txt` title and the signed index's `latest`. Pass `--version` with it;
+`release-cut` refuses the flag without `--version`. A scheduled `weekly-release`
+refuses the flag.
 
 Manual releases reuse a successful exact-source CI receipt when available. Missing,
 pending, failed or unreadable receipts run the local build, lint and short suite

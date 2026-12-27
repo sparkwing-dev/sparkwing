@@ -63,9 +63,9 @@ func CheckChangelogLint(ctx context.Context, repoRoot string) error {
 const schemaBreakCategory = "unmarked-schema-break"
 
 // LintSchemaBreak checks that a runs-store schema change is described in the
-// changelog section being cut. A listed older store upgrades in place, one step
-// at a time, and an older binary then refuses it, so every change needs a
-// `(Breaking)` entry naming the schema.
+// changelog section being cut. A store at a version in schemaUpgrades upgrades in
+// place one step at a time, and older binaries then refuse the upgraded store,
+// so every schema change needs a `(Breaking)` entry naming the schema.
 func LintSchemaBreak(body, version string, prevSchema, curSchema int) []ChangelogIssue {
 	if prevSchema == curSchema {
 		return nil
@@ -99,7 +99,7 @@ func LintSchemaBreak(body, version string, prevSchema, curSchema int) []Changelo
 		Line:     line,
 		Category: schemaBreakCategory,
 		Message: fmt.Sprintf(
-			"runs-store schema changed %d -> %d, so this release upgrades stores in place through the steps in schemaUpgrades and older binaries refuse them afterward, but [%s] has no `(Breaking)` entry naming the schema; mark the change `(Breaking)`",
+			"runs-store schema changed %d -> %d and older binaries refuse an upgraded store, but [%s] has no `(Breaking)` entry naming the schema; add one",
 			prevSchema, curSchema, label,
 		),
 	}}
@@ -442,8 +442,8 @@ func lintSectionBreakingEntries(s docs.ReleaseSection, migrations fs.FS, require
 			continue
 		}
 		links := migrationLinkRe.FindAllStringSubmatch(e.Body, -1)
-		// safety: until paid launch a non-SDK (Breaking) entry may link no guide here; the wire and
-		// schema checks require theirs separately, and any link an entry carries must resolve.
+		// safety: until paid launch only an SDK (Breaking) entry must link a guide here; the wire check requires its
+		// own links, and every link an entry carries must resolve.
 		if len(links) == 0 && requireSDKGuide && sdkScopeRe.MatchString(scope[1]) {
 			issues = append(issues, ChangelogIssue{
 				Line:     e.TitleLine,

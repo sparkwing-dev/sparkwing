@@ -92,7 +92,7 @@ one that requires a migration guide to exist.
 
 An SDK `(Breaking)` entry (scope `sdk` or `typescript`) must link a migration
 guide section, and the release cut requires the same of an entry that declares a
-wire-surface cut. Until paid launch any other `(Breaking)` entry may carry no
+wire-format cut. Until paid launch any other `(Breaking)` entry may carry no
 link. Every link an entry carries must resolve: write that section in `docs/migrations/unreleased/<slug>.md` and link
 the entry to its anchor there; the release pipeline rolls the file to
 `vX.Y.Z.md` and repoints the link.
@@ -183,8 +183,8 @@ after copying a SQLite store to `<store>.schema-<N>-<time>.bak`; PostgreSQL
 stores are not copied. It refuses a store whose version has no step or whose
 recorded digest differs, and leaves it unchanged. An older binary refuses the
 upgraded store, so the change needs a `(Breaking)` entry naming the schema.
-`TestSchemaDocumentationNamesBaseline` also requires the text `schema baseline
-advances to version <N>` in the entry and a migration guide section titled
+`TestSchemaDocumentationNamesBaseline` also requires the changelog to contain
+`schema baseline advances to version <N>` and a migration guide to contain
 `Upgrade the store in place to schema baseline <N>` or `Recreate the store for
 schema baseline <N>`.
 The release refuses a tag whose baseline SQL differs from the previous
@@ -232,7 +232,7 @@ Fragments use the same entry shape as a released section. A breaking entry
 links to `docs/migrations/_unreleased.md#<anchor>`. The linter resolves anchors
 against the collected migration fragments and the release repoints each link
 to the rolled guide. Until paid launch a breaking entry may carry no
-link unless it covers the SDK or declares a wire-surface cut.
+link unless it covers the SDK or declares a wire-format cut.
 
 The release copies each fragment verbatim into the root `CHANGELOG.md`, so
 write every local link as a repository path such as `docs/caching.md`, never

@@ -116,9 +116,9 @@ pipelines:
 With [repository automation](github-app.md#repository-managed-triggers), the
 controller reads `.sparkwing/sparkwing.yaml` at the default-branch head and
 applies `branches` and `actions`. It skips a pipeline whose `on.push` declares
-`paths`. A pipeline with a [manual subscription](github-app.md#manual-subscriptions)
-uses the subscription's events and filters instead, and its `on:` filters only
-record intent. To require a checked-out branch before any step runs,
+`paths`. For a pipeline with a [manual subscription](github-app.md#manual-subscriptions),
+the controller applies the subscription's events, `branches` and `base_branches`,
+and the `on:` filters only document intent. To require a checked-out branch before any step runs,
 add `guards: {when: [git:branch=main]}` with its literal name. For pull
 requests this compares the head branch, not the base branch. A local run
 compares the branch you have checked out, so a `sparkwing run` from `main`
