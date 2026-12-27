@@ -987,11 +987,12 @@ adds GitHub owners whose repositories the `owned-sdk-main` pipeline updates beyo
 `.tool-versions` and the setup steps in
 `.github/workflows/canonical-gates.yaml` pin the toolchains, and
 `.github/workflows/ci.yaml` pins Postgres. Tests also call tools such as Helm,
-Git, Bash, jq, OpenSSL, Python 3, Docker, shellcheck and gitleaks.
+Git, Bash, jq, OpenSSL, Python 3, Docker, shellcheck, gitleaks and similar.
 
 A test whose tool is missing may skip, and `go test` still reports its package
-as `ok`. A passing run without every tool did not run every test. Add `-v` to
-see each `--- SKIP` line.
+as `ok`. A passing run without every tool did not run every test. Some tests
+also skip until an environment variable names a server or a built binary. Add
+`-v` to see each `--- SKIP` line.
 
 Install the JavaScript dependencies from the repository root:
 
@@ -1000,8 +1001,8 @@ npm ci --ignore-scripts --prefix sdk/typescript
 pnpm install --frozen-lockfile --ignore-scripts --dir web
 ```
 
-On macOS the default `TMPDIR` is a symlink, and tests that compare paths fail
-under it. Export the resolved path first:
+On macOS the default `TMPDIR` lies under `/var`, a symlink, and tests that
+compare paths fail under it. Export the resolved path first:
 
 ```bash
 export TMPDIR="$(cd "$TMPDIR" && pwd -P)"
@@ -1012,24 +1013,27 @@ Run every suite:
 ```bash
 go test -timeout 25m ./...
 GOWORK=off go -C sparkwing test -timeout 25m ./...
-go test -timeout 25m ./.sparkwing/jobs/
+go -C .sparkwing test -timeout 25m ./...
 npm --prefix sdk/typescript run typecheck
 npm --prefix sdk/typescript test
 npm --prefix web test
 npm --prefix web run lint
 npm --prefix web run build
 npm --prefix web run test:browser:gate
+for suite in bin/*-test.sh; do bash "$suite" || echo "FAILED: $suite"; done
 ```
 
-The Go suites do not fit `go test`'s default 10 minute limit, so the commands
-raise it to the 25 minutes the test pipeline uses. `go test ./...` includes the
-chart tests in `charts/`, which need Helm. The last command downloads Chromium
-before it runs the dashboard browser tests.
+Some Go packages run longer than `go test`'s default limit of 10 minutes per
+package, so the commands raise it to the 25 minutes the test pipeline uses.
+`go test ./...` includes the chart tests in `charts/`, which need Helm.
+`test:browser:gate` downloads Chromium and then runs the dashboard browser
+tests. Run it after `npm --prefix web run build`.
 
-Postgres tests skip without a server. The Postgres conformance and Backup and
-restore drill entries under [Check tiers](#check-tiers) start one and name the
-client, and [Test and gate workflow](CONTRIBUTING.md#test-and-gate-workflow)
-runs the store suite against it.
+Postgres tests skip without a server. To start one, follow the Postgres
+conformance entry under [Check tiers](#check-tiers), and see the Backup and
+restore drill entry for the client.
+[Test and gate workflow](CONTRIBUTING.md#test-and-gate-workflow) shows how to
+run the store suite against the server.
 
 ### Check tiers
 
