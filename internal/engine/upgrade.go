@@ -170,13 +170,7 @@ func (r *Resolver) prepareUpgrade(ctx context.Context, request UpgradeRequest, p
 		return "", plan, resolved, err
 	}
 	version = sdk.Version
-	// safety: staging and verification compare paths under the stage with resolved
-	// ones, so a stage reached through a symlink copies itself or fails verification.
-	cache, err := filepath.EvalSymlinks(r.config.CacheDirectory)
-	if err != nil {
-		return "", plan, resolved, fmt.Errorf("resolve engine cache directory: %w", err)
-	}
-	stage, err = os.MkdirTemp(cache, "upgrade-")
+	stage, err = os.MkdirTemp(r.config.CacheDirectory, "upgrade-")
 	if err != nil {
 		return "", plan, resolved, err
 	}

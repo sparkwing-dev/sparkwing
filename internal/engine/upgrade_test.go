@@ -294,7 +294,6 @@ func TestUpgradeStagesUnderTheResolvedCacheDirectory(t *testing.T) {
 			r, transport, key, _, _ := fixtureResolver(t)
 			target := releaseasset.Target{Binary: releaseasset.Sparkwing, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}
 			transport.release(t, "v0.20.0", target, signedBundle(t, key, "v0.20.0", target, fixtureExecutable(t, "v0.20.0", target)))
-			r.command = func(context.Context, string, string, ...string) error { return nil }
 			repo := t.TempDir()
 			createUpgradeRepo(t, repo, engineid.GoSDK)
 			parent := t.TempDir()
@@ -309,7 +308,13 @@ func TestUpgradeStagesUnderTheResolvedCacheDirectory(t *testing.T) {
 			if err := os.Symlink(cache, linked); err != nil {
 				t.Fatal(err)
 			}
-			r.config.CacheDirectory = linked
+			config := r.config
+			config.CacheDirectory = linked
+			r, err := NewResolver(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.command = func(context.Context, string, string, ...string) error { return nil }
 			result, err := r.Upgrade(t.Context(), UpgradeRequest{Checkout: repo, SDK: engineid.GoSDK}, verifyFunc(func(_ context.Context, stage string, _ Resolved) error {
 				installed, err := (SDKInstallRequest{Directory: stage, PipelineDir: ".sparkwing"}).PipelineDirectory()
 				if err != nil {
