@@ -660,7 +660,8 @@ Linux process inspection treats ENOENT and ESRCH as absent processes. Owners:
 `TestSessionIdentityVanished` and `TestAdmissionProcessRunningVanished`.
 
 macOS process inspection keeps a process whose exit has begun, because it still holds its files and
-locks. `getsid` refuses to name its session, so a live member of its process group in the same
+locks. It also keeps one that ended after the kernel listing, because that process may have forked in
+between. `getsid` refuses to name its session, so a live member of its process group in the same
 listing names it. An exiting process in the session leader's own group belongs to that session, and
 a cleanup waits for it up to its own limit. When the session stays unknown, a cleanup waits at most
 100 ms and then logs a warning.
@@ -669,6 +670,8 @@ cannot see exiting processes.
 Owners: `internal/procgroup/process_darwin.go` and `settleExits` in
 `internal/procgroup/group.go`. Guards:
 `TestSessionWaitsForAProcessAlreadyExitingAtTheFirstListing`,
+`TestSessionStaysOccupiedWhenAMemberForksAndExitsDuringAListing`,
+`TestNativeSessionListingKeepsAProcessThatExitedAfterTheSnapshot`,
 `TestKillSessionWaitsLongestForAnExitInTheLeadersGroup`,
 `TestNativeSessionListingTakesAnExitingSessionFromALiveGroupMember`,
 `TestCleanupWaitsForUnknownExitsWithinTheLimit`, `TestAStuckExitDoesNotHideALiveSession`,

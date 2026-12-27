@@ -158,13 +158,13 @@ func TestShortKernelListingFallsBack(t *testing.T) {
 	}
 }
 
-func TestNativeSessionListingDropsAProcessThatExitedAfterTheSnapshot(t *testing.T) {
+func TestNativeSessionListingKeepsAProcessThatExitedAfterTheSnapshot(t *testing.T) {
 	child := exec.CommandContext(t.Context(), "/bin/sleep", "60")
 	if err := child.Start(); err != nil {
 		t.Fatal(err)
 	}
-	listing, err := darwinProcessListing()
 	pid := child.Process.Pid
+	snapshot, err := unix.SysctlRaw("kern.proc.pid", pid)
 	if killErr := child.Process.Kill(); killErr != nil {
 		t.Error(killErr)
 	}
@@ -175,18 +175,71 @@ func TestNativeSessionListingDropsAProcessThatExitedAfterTheSnapshot(t *testing.
 
 	original := darwinProcessListing
 	t.Cleanup(func() { darwinProcessListing = original })
-	darwinProcessListing = func() ([]byte, error) { return listing, nil }
-	isChild := func(process Info) bool { return process.PID == pid }
-	snapshot, ok := nativeProcessTable(false)
-	if !ok || !slices.ContainsFunc(snapshot, isChild) {
-		t.Fatal("captured process table did not contain the child")
-	}
+	darwinProcessListing = func() ([]byte, error) { return snapshot, nil }
 	processes, ok := nativeProcessTable(true)
 	if !ok {
 		t.Fatal("kernel snapshot did not decode")
 	}
-	if i := slices.IndexFunc(processes, isChild); i != -1 {
-		t.Fatalf("session listing retained a process that exited after the snapshot: %+v", processes[i])
+	if len(processes) != 1 || processes[0].PID != pid || !processes[0].Exiting || processes[0].Session != 0 {
+		t.Fatalf("session listing = %+v, want only process %d, exiting in an unknown session", processes, pid)
+	}
+}
+
+func TestSessionStaysOccupiedWhenAMemberForksAndExitsDuringAListing(t *testing.T) {
+	const forkThenExit = `exec 3<&0; (read go <&3; sleep 60 & echo forked) & echo started; wait $!; echo gone; read hold`
+	for _, tc := range []struct{ name, script string }{
+		{"in the session leader's group", forkThenExit},
+		{"in its own group", "set -m; " + forkThenExit},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			leader := exec.CommandContext(t.Context(), "/bin/sh", "-c", tc.script)
+			input, err := leader.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			output, err := leader.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			session, err := StartSession(leader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				_ = input.Close()
+				terminateForTest(session)
+			})
+			var started, forked, gone string
+			if _, err := fmt.Fscan(output, &started); err != nil {
+				t.Fatal(err)
+			}
+
+			original := darwinProcessListing
+			t.Cleanup(func() { darwinProcessListing = original })
+			listings := 0
+			darwinProcessListing = func() ([]byte, error) {
+				snapshot, err := original()
+				if listings++; listings > 1 || err != nil {
+					return snapshot, err
+				}
+				// safety: the leader reaps the member before it reports it gone, so getsid runs after the exit.
+				if _, err := io.WriteString(input, "go\n"); err != nil {
+					return nil, err
+				}
+				_, err = fmt.Fscan(output, &forked, &gone)
+				return snapshot, err
+			}
+			empty, err := descendantsEmpty(session.ID(), true, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if gone != "gone" {
+				t.Fatalf("member reported %q then %q, want it gone during the first listing", forked, gone)
+			}
+			if empty {
+				t.Fatalf("session reported empty after %d listings while a process forked during the first one is alive", listings)
+			}
+		})
 	}
 }
 
@@ -213,13 +266,13 @@ func startExitingDescendant(t *testing.T, script string, released func() bool) (
 	if _, err := fmt.Fscan(output, &pid); err != nil {
 		t.Fatal(err)
 	}
-	listing, err := darwinProcessListing()
-	if err != nil {
-		t.Fatal(err)
-	}
-	running, err := darwinSessionProcess("kern.proc.pid", pid)
+	running, err := unix.SysctlKinfoProcSlice("kern.proc.pid", pid)
 	if err != nil || len(running) != 1 {
 		t.Fatalf("running descendant = %+v, %v", running, err)
+	}
+	row, err := unix.SysctlRaw("kern.proc.pid", pid)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
 		t.Fatal(err)
@@ -229,19 +282,16 @@ func startExitingDescendant(t *testing.T, script string, released func() bool) (
 		t.Fatal(err)
 	}
 
-	originalListing, originalProcess := darwinProcessListing, darwinSessionProcess
-	t.Cleanup(func() { darwinProcessListing, darwinSessionProcess = originalListing, originalProcess })
-	darwinProcessListing = func() ([]byte, error) { return listing, nil }
-	// safety: getsid refuses the departed descendant while this row still reads as
+	original := darwinProcessListing
+	t.Cleanup(func() { darwinProcessListing = original })
+	// safety: getsid refuses the departed descendant while its captured row still reads as
 	// running, which is how the kernel shows a process that is releasing its files.
-	darwinSessionProcess = func(name string, args ...int) ([]unix.KinfoProc, error) {
-		if len(args) != 1 || args[0] != pid {
-			return originalProcess(name, args...)
+	darwinProcessListing = func() ([]byte, error) {
+		listing, err := unix.SysctlRaw("kern.proc.pid", session.ID())
+		if err != nil || released() {
+			return listing, err
 		}
-		if released() {
-			return nil, nil
-		}
-		return running, nil
+		return append(listing, row...), nil
 	}
 	return session, running[0]
 }

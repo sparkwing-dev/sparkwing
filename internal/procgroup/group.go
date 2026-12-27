@@ -233,8 +233,9 @@ var unknownExitLog = func(exiting []Info) {
 }
 
 // safety: an exiting process of unknown session may still hold this session's files, so
-// empty is believed once those in the first listing are gone. One that appears later
-// belongs to a stranger, because a session with no live member starts no process.
+// empty is believed once those in the first listing are gone. One first seen later is taken for a
+// stranger's; a child forked just before its parent's exit, and itself exiting by the next listing,
+// is missed.
 func settleExits(ids []int, inspect func([]Info) (bool, error)) (bool, error) {
 	deadline := time.Now().Add(unknownExitLimit)
 	var exiting []Info

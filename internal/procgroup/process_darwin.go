@@ -66,15 +66,11 @@ func nativeProcessTable(withSessions bool) ([]Info, bool) {
 		if withSessions {
 			info.Session, err = unix.Getsid(pid)
 			if errors.Is(err, unix.ESRCH) {
-				// safety: getsid refuses a process as soon as its exit begins, while the
-				// kernel still holds its files and locks; only a zombie has released them.
-				birth, err := processSessionBirth(pid, true)
-				if errors.Is(err, ErrProcessAbsent) || err == nil && birth != info.Birth {
+				// safety: getsid refuses a process from the start of its exit, while the kernel still holds
+				// its files, and one already gone may have forked after the snapshot. Both count as
+				// exiting until a later listing omits them.
+				if info.Terminated() {
 					continue
-				}
-				if err != nil {
-					reportNativeFallback(err)
-					return nil, false
 				}
 				info.Session, info.Exiting = 0, true
 			} else {
