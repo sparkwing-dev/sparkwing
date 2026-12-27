@@ -103,6 +103,44 @@ func TestProcessTableFallsBackAudiblyWhenTheKernelListingFails(t *testing.T) {
 	}
 }
 
+func TestNativeListingRereadsAProcessTableThatGrew(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		failures, reads int
+		native          bool
+	}{
+		{"recovers on the last reread", maxGrownTableRereads, maxGrownTableRereads + 1, true},
+		{"falls back after the last reread", maxGrownTableRereads + 1, maxGrownTableRereads + 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			original := darwinProcessListing
+			originalLog := nativeFallbackLog
+			t.Cleanup(func() {
+				darwinProcessListing = original
+				nativeFallbackLog = originalLog
+				nativeFallbackOnce = sync.Once{}
+			})
+			nativeFallbackOnce = sync.Once{}
+			var reported error
+			nativeFallbackLog = func(err error) { reported = err }
+			reads := 0
+			darwinProcessListing = func() ([]byte, error) {
+				reads++
+				if reads <= tc.failures {
+					return nil, unix.ENOMEM
+				}
+				return original()
+			}
+			if _, ok := nativeProcessTable(true); ok != tc.native || reads != tc.reads {
+				t.Fatalf("native listing ok = %t after %d reads, want %t after %d", ok, reads, tc.native, tc.reads)
+			}
+			if fellBack := errors.Is(reported, unix.ENOMEM); fellBack == tc.native {
+				t.Fatalf("fallback warning = %v, want one only when the native listing gives up", reported)
+			}
+		})
+	}
+}
+
 func TestShortKernelListingFallsBack(t *testing.T) {
 	originalListing := darwinProcessListing
 	originalLog := nativeFallbackLog

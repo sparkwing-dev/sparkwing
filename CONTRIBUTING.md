@@ -664,13 +664,16 @@ locks. `getsid` refuses to name its session, so a live member of its process gro
 listing names it. An exiting process in the session leader's own group belongs to that session, and
 a cleanup waits for it up to its own limit. When the session stays unknown, a cleanup waits at most
 100 ms and then logs a warning.
+A listing that fails with ENOMEM is read again at most ten times before the `ps` fallback, which
+cannot see exiting processes.
 Owners: `internal/procgroup/process_darwin.go` and `settleExits` in
 `internal/procgroup/group.go`. Guards:
 `TestSessionWaitsForAProcessAlreadyExitingAtTheFirstListing`,
 `TestKillSessionWaitsLongestForAnExitInTheLeadersGroup`,
 `TestNativeSessionListingTakesAnExitingSessionFromALiveGroupMember`,
-`TestCleanupWaitsForUnknownExitsWithinTheLimit`, `TestAStuckExitDoesNotHideALiveSession` and
-`TestUnknownExitWarningNamesEachProcessAndItsGroup`.
+`TestCleanupWaitsForUnknownExitsWithinTheLimit`, `TestAStuckExitDoesNotHideALiveSession`,
+`TestUnknownExitWarningNamesEachProcessAndItsGroup` and
+`TestNativeListingRereadsAProcessTableThatGrew`.
 
 Runner claim dispatch rechecks cancellation after version policy validation.
 Owner: `internal/runners/loop.go`; guard:

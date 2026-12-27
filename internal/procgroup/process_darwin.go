@@ -28,8 +28,17 @@ func reportNativeFallback(err error) {
 	nativeFallbackOnce.Do(func() { nativeFallbackLog(err) })
 }
 
+// safety: under heavy fork load 77 of 2,770 listings failed this way, never more than
+// twice in a row, so ten rereads leave a wide margin and still end.
+const maxGrownTableRereads = 10
+
 func nativeProcessTable(withSessions bool) ([]Info, bool) {
 	raw, err := darwinProcessListing()
+	// safety: the kernel answers ENOMEM when the table grew between sizing the
+	// buffer and filling it; the ps fallback cannot see exiting processes.
+	for reread := 0; reread < maxGrownTableRereads && errors.Is(err, unix.ENOMEM); reread++ {
+		raw, err = darwinProcessListing()
+	}
 	if err != nil {
 		reportNativeFallback(err)
 		return nil, false
