@@ -1,86 +1,29 @@
 package engine
 
 import (
-	"bufio"
 	"context"
-	"io"
-	"net"
 	"net/http"
-	"os"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/sparkwing-dev/sparkwing/internal/releaseasset"
 )
 
-func TestDefaultClientEndsAStalledDownload(t *testing.T) {
-	for name, tc := range map[string]struct {
-		answer string
-		want   time.Duration
-	}{
-		"no headers":   {"", downloadHeaderTimeout},
-		"stalled body": {"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhalf", downloadTimeout},
-	} {
-		t.Run(name, func(t *testing.T) {
-			resolver, err := NewResolver(Config{CacheDirectory: t.TempDir()})
-			if err != nil {
-				t.Fatal(err)
-			}
-			reader, err := newPolicyReader()
-			if err != nil {
-				t.Fatal(err)
-			}
-			for owner, configured := range map[string]*http.Client{"resolver": resolver.config.HTTPClient, "policy reader": reader.config.HTTPClient} {
-				t.Run(owner, func(t *testing.T) {
-					standard, ok := configured.Transport.(*http.Transport)
-					if !ok {
-						t.Fatalf("default transport = %T, want a bounded *http.Transport", configured.Transport)
-					}
-					synctest.Test(t, func(t *testing.T) { requireStallEnds(t, *configured, standard.Clone(), tc.answer, tc.want) })
-				})
-			}
-		})
-	}
-}
-
-func requireStallEnds(t *testing.T, client http.Client, transport *http.Transport, answer string, want time.Duration) {
-	t.Helper()
-	near, far := net.Pipe()
-	defer far.Close()
-	transport.Proxy = nil
-	transport.DialContext = func(context.Context, string, string) (net.Conn, error) { return near, nil }
-	defer transport.CloseIdleConnections()
-	client.Transport = transport
-	go func() {
-		if _, err := http.ReadRequest(bufio.NewReader(far)); err != nil {
-			return
-		}
-		_, _ = io.WriteString(far, answer)
-	}()
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://releases.test/asset", nil)
+func TestDefaultClientBoundsResponseHeaders(t *testing.T) {
+	resolver, err := NewResolver(Config{CacheDirectory: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	started := time.Now()
-	response, err := client.Do(request)
-	if err == nil {
-		_, err = io.ReadAll(response.Body)
-		_ = response.Body.Close()
+	reader, err := newPolicyReader()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if elapsed := time.Since(started); !os.IsTimeout(err) || elapsed != want {
-		t.Fatalf("stalled download ended after %s with %v, want a timeout after %s", elapsed, err, want)
-	}
-}
-
-func TestDefaultClientKeepsTheInstalledTransport(t *testing.T) {
-	standard := http.DefaultTransport
-	t.Cleanup(func() { http.DefaultTransport = standard })
-	http.DefaultTransport = &http.Transport{MaxConnsPerHost: 7}
-	if got, ok := defaultHTTPClient().Transport.(*http.Transport); !ok || got.MaxConnsPerHost != 7 || got.ResponseHeaderTimeout != downloadHeaderTimeout {
-		t.Fatalf("installed *http.Transport became %+v, want it bounded and otherwise unchanged", got)
-	}
-	http.DefaultTransport = installedTransport(func(*http.Request) (*http.Response, error) { return nil, io.EOF })
-	if client := defaultHTTPClient(); client.Transport != nil {
-		t.Fatalf("installed RoundTripper replaced by %T", client.Transport)
+	want := releaseasset.NewClient().Transport.(*http.Transport).ResponseHeaderTimeout
+	for owner, configured := range map[string]*http.Client{"resolver": resolver.config.HTTPClient, "policy reader": reader.config.HTTPClient} {
+		if transport, ok := configured.Transport.(*http.Transport); !ok || want == 0 || transport.ResponseHeaderTimeout != want {
+			t.Errorf("%s transport = %+v, want response headers bounded to %s", owner, configured.Transport, want)
+		}
 	}
 }
 

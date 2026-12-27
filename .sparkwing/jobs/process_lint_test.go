@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,43 @@ import (
 // safety: the fixture imports os/exec under an alias, the case the deleted
 // spawn guard covered, and checks the per-path exclusions keep the rule.
 func TestLintRefusesRawProcessConstructorsOutsideProcenv(t *testing.T) {
+	spawn := "package %s\n\nimport run \"os/exec\"\n\nfunc Spawn() error { return run.Command(\"true\").Run() }\n"
+	report, stderr := lintFixture(t, map[string]string{
+		"lib/lib.go":                  strings.Replace(spawn, "%s", "lib", 1),
+		"cmd/tool/tool.go":            strings.Replace(spawn, "%s", "tool", 1) + "\nfunc Crash() { panic(\"allowed in cmd\") }\n",
+		"internal/procenv/command.go": strings.Replace(spawn, "%s", "procenv", 1),
+	})
+	for _, want := range []string{"lib/lib.go", "cmd/tool/tool.go"} {
+		if !strings.Contains(report, want) || !strings.Contains(report, "raw process constructor") {
+			t.Errorf("lint did not refuse the aliased constructor in %s:\n%s\nstderr:\n%s", want, report, stderr)
+		}
+	}
+	if strings.Contains(report, "internal/procenv/command.go") || strings.Contains(report, "panic(") {
+		t.Errorf("lint refused procenv's own constructor or a panic in cmd:\n%s\nstderr:\n%s", report, stderr)
+	}
+}
+
+func TestLintRefusesHTTPCallsWithoutATimeLimit(t *testing.T) {
+	source := "package %s\n\nimport web \"net/http\"\n\nvar Unlimited = %s\n\nvar Limited = web.Client{Timeout: 1}\n"
+	files := map[string]string{}
+	for name, use := range map[string]string{
+		"client": "web.DefaultClient", "get": "web.Get", "post": "web.Post", "form": "web.PostForm", "head": "web.Head",
+	} {
+		files["cmd/"+name+"/use.go"] = fmt.Sprintf(source, name, use)
+	}
+	report, stderr := lintFixture(t, files)
+	for path := range files {
+		if !strings.Contains(report, path+":5:") {
+			t.Errorf("lint did not refuse %s:\n%s\nstderr:\n%s", path, report, stderr)
+		}
+	}
+	if strings.Contains(report, "use.go:7:") || !strings.Contains(report, "http.DefaultClient has no time limit") {
+		t.Errorf("lint refused a client with a Timeout or gave no remedy:\n%s\nstderr:\n%s", report, stderr)
+	}
+}
+
+func lintFixture(t *testing.T, files map[string]string) (string, string) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("slow: runs golangci-lint; the fast class runs under -short")
 	}
@@ -37,14 +75,9 @@ func TestLintRefusesRawProcessConstructorsOutsideProcenv(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	spawn := "package %s\n\nimport run \"os/exec\"\n\nfunc Spawn() error { return run.Command(\"true\").Run() }\n"
-	for path, src := range map[string]string{
-		"go.mod":                      "module fixture\n\ngo 1.26\n",
-		"lint.yml":                    string(body),
-		"lib/lib.go":                  strings.Replace(spawn, "%s", "lib", 1),
-		"cmd/tool/tool.go":            strings.Replace(spawn, "%s", "tool", 1) + "\nfunc Crash() { panic(\"allowed in cmd\") }\n",
-		"internal/procenv/command.go": strings.Replace(spawn, "%s", "procenv", 1),
-	} {
+	writeGoFile(t, filepath.Join(dir, "go.mod"), "module fixture\n\ngo 1.26\n")
+	writeGoFile(t, filepath.Join(dir, "lint.yml"), string(body))
+	for path, src := range files {
 		writeGoFile(t, filepath.Join(dir, path), src)
 	}
 	cmd := exec.Command(lint, "run", "--config", filepath.Join(dir, "lint.yml"), "--allow-parallel-runners", "./...")
@@ -57,13 +90,5 @@ func TestLintRefusesRawProcessConstructorsOutsideProcenv(t *testing.T) {
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, _ := cmd.Output()
-	report := string(out)
-	for _, want := range []string{"lib/lib.go", "cmd/tool/tool.go"} {
-		if !strings.Contains(report, want) || !strings.Contains(report, "raw process constructor") {
-			t.Errorf("lint did not refuse the aliased constructor in %s:\n%s\nstderr:\n%s", want, report, stderr.String())
-		}
-	}
-	if strings.Contains(report, "internal/procenv/command.go") || strings.Contains(report, "panic(") {
-		t.Errorf("lint refused procenv's own constructor or a panic in cmd:\n%s\nstderr:\n%s", report, stderr.String())
-	}
+	return string(out), stderr.String()
 }

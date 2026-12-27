@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -31,26 +30,6 @@ func defaultCacheDirectory() (string, error) {
 		return "", err
 	}
 	return filepath.Join(p.Root, "engines"), nil
-}
-
-const (
-	// safety: an origin that accepts a connection and never answers fails here; dial and TLS keep net/http's bounds.
-	// Thirty seconds matches net/http's own dial bound, so no stage waits longer than another.
-	downloadHeaderTimeout = 30 * time.Second
-	// safety: a body that stalls after its headers ends here. The largest download is a 70 MB executable, so half an
-	// hour still admits a link of about 40 KB/s.
-	downloadTimeout = 30 * time.Minute
-)
-
-func defaultHTTPClient() *http.Client {
-	client := *http.DefaultClient
-	client.Timeout = downloadTimeout
-	if installed, ok := http.DefaultTransport.(*http.Transport); ok && client.Transport == nil {
-		transport := installed.Clone()
-		transport.ResponseHeaderTimeout = downloadHeaderTimeout
-		client.Transport = transport
-	}
-	return &client
 }
 
 // NewResolver initializes private machine storage and host-owned transport.
@@ -91,7 +70,7 @@ func NewResolver(config Config) (*Resolver, error) {
 		config.LocalBuildDirectory = filepath.Clean(config.LocalBuildDirectory)
 	}
 	if config.HTTPClient == nil {
-		config.HTTPClient = defaultHTTPClient()
+		config.HTTPClient = releaseasset.NewClient()
 	}
 	return &Resolver{config: config, installed: installedExecutable, stamp: defaultStamper}, nil
 }
