@@ -146,7 +146,7 @@ export async function send(
 
 // A controller that predates the route answers 404 and has no teams.
 export async function getCapabilities(): Promise<Capabilities | null> {
-  return readOptional("/capabilities", "Reading capabilities");
+  return readOptional("/api/v1/capabilities", "Reading capabilities");
 }
 
 export type MeResult =

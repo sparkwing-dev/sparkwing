@@ -321,6 +321,7 @@ func TestAffectedTestsRunTheReadersOfFilesOutsideEveryPackage(t *testing.T) {
 		".github/workflows/canonical-gates.yaml": "sparkwing-pipelines/jobs",
 		"docs/pipelines.md":                      "github.com/sparkwing-dev/sparkwing/internal/doccheck",
 		"bin/check-changelog.sh":                 "sparkwing-pipelines/jobs",
+		"web/src/lib/api.ts":                     "github.com/sparkwing-dev/sparkwing/internal/controller",
 	} {
 		var selected []string
 		for _, m := range modules {
