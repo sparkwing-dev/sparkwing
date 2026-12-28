@@ -1468,7 +1468,8 @@ file. Other syntax and workflow checks remain active.
   helper process a test spawns by re-executing the test binary runs without the
   check, so a goroutine such a helper leaves behind fails nothing; the check
   covers the suite, not the children it starts. The same package moves HOME,
-  SPARKWING_HOME and XDG_CONFIG_HOME into a private sandbox. Before it does,
+  SPARKWING_HOME and XDG_CONFIG_HOME into a private sandbox, and outside
+  Windows it resolves the symlinks in TMPDIR. Before it does,
   it puts the suite's own `go env GOROOT`/bin first on PATH and pins asdf and
   mise to the developer's real data dir, config and tool versions
   (`ASDF_DATA_DIR`, `ASDF_<TOOL>_VERSION`, `MISE_DATA_DIR`, `MISE_CONFIG_DIR`),

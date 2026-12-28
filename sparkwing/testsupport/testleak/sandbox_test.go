@@ -11,7 +11,10 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/testsupport/gitcontrol"
 )
 
-const homeProbeEnv = "SPARKWING_TESTLEAK_HOME_PROBE"
+const (
+	homeProbeEnv = "SPARKWING_TESTLEAK_HOME_PROBE"
+	tempProbeEnv = "SPARKWING_TESTLEAK_TEMP_PROBE"
+)
 
 var sandboxedVars = []string{"HOME", "SPARKWING_HOME", "XDG_CONFIG_HOME"}
 
@@ -99,5 +102,43 @@ func TestHelperRejectsAmbientGitBindings(t *testing.T) {
 		if _, set := os.LookupEnv(name); set {
 			t.Errorf("fresh suite inherited %s", name)
 		}
+	}
+}
+
+// TestHelperReportsItsTempDir is the payload the temp directory probe runs.
+func TestHelperReportsItsTempDir(t *testing.T) {
+	if os.Getenv(tempProbeEnv) == "" {
+		t.Skip("runs only in the child process this package spawns")
+	}
+	_, _ = os.Stdout.WriteString("TempDir=" + os.TempDir() + "\nHOME=" + os.Getenv("HOME") + "\n")
+}
+
+func TestFreshSuiteResolvesASymlinkedTempDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows takes the temp directory from TMP, which the sandbox leaves alone")
+	}
+	root := t.TempDir()
+	physical, link := filepath.Join(root, "physical"), filepath.Join(root, "link")
+	if err := os.Mkdir(physical, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(physical, link); err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.EvalSymlinks(physical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command(os.Args[0], "-test.run=^TestHelperReportsItsTempDir$")
+	command.Env = append(os.Environ(), hostEnv+"=", tempProbeEnv+"=1", "TMPDIR="+link)
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("temp directory probe: %v\n%s", err, output)
+	}
+	if !strings.Contains(string(output), "TempDir="+want+"\n") {
+		t.Errorf("a suite started with TMPDIR=%s should report %s:\n%s", link, want, output)
+	}
+	if !strings.Contains(string(output), "HOME="+want+string(filepath.Separator)) {
+		t.Errorf("the sandbox home should be under %s:\n%s", want, output)
 	}
 }
