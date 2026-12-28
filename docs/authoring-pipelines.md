@@ -290,6 +290,12 @@ A skipped job satisfies `Needs`, so dependent jobs can still run. If skipping
 preparation must also skip its dependents, apply the predicate to those jobs
 or to a `JobGroup` containing them.
 
+A job's predicates can run twice: once before the job waits for a full local
+machine, and again before its body runs. Keep them cheap and free of side
+effects. A predicate that exceeds its budget does not skip the job. Do not rely
+on `SkipIf` to protect a deploy from a newer one; check the live version in the
+body, when it makes the change.
+
 An approval's `SkipIf` runs in a separate evaluation job before requesting approval,
 holding no capacity. A true predicate marks the approval skipped and satisfies
 its dependencies. Approvals cannot declare concurrency groups. Put the group on

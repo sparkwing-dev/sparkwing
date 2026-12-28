@@ -172,13 +172,14 @@ request, until a long successful run enters the window.
 When a local job would have to wait for the machine, the host can first evaluate
 its `SkipIf` predicates and then [check its memo](caching.md#what-a-cache-hit-skips).
 A job that skips or reuses a result finishes without a machine lease. Any other
-job then joins the queue, and its predicates do not run again after the grant.
+job then joins the queue. After the grant, the host evaluates `SkipIf` again
+and checks the memo again, and that answer decides whether the body runs. An
+early skip is final, as it is on an idle machine.
 
 An execution process can run up to four early checks for jobs with `SkipIf` and
 four for other memo jobs. Each kind prepares only one at a time, so a slow
 predicate never delays a memo hit. Any other job waits for its lease before
-`SkipIf`.
-Metered and burst jobs always do, as do launcher and bootstrap awards and
+`SkipIf`. Metered and burst jobs always do, as do launcher and bootstrap awards and
 runners using an HTTP controller connection.
 
 Early checks hold no CPU reservation. Each predicate can run for its `SkipIf`

@@ -163,31 +163,36 @@ func newSkipAdmissionFixture(t *testing.T, tc skipAdmissionJob, full bool, eval 
 	return f
 }
 
-func TestSkipIfIsDecidedBeforeWaitingForTheMachine(t *testing.T) {
+func TestSkipIfIsDecidedBeforeAndAfterWaitingForTheMachine(t *testing.T) {
 	const timeout = `warn|skip_if_timeout|SkipIf predicate exceeded its budget; continuing without skipping|{"predicate":0}`
 	success := skipAdmissionRecord{outcome: runstate.NodeSuccess, attempt: 5, bodies: 1}
 	skipped := skipAdmissionRecord{outcome: runstate.NodeSkipped, reason: "skip_if", attempt: 5}
-	timedOut := func(record skipAdmissionRecord) skipAdmissionRecord {
-		record.diagnostics = []string{timeout}
-		return record
+	broken := skipAdmissionRecord{outcome: runstate.NodeFailed, reason: "sdk_error", failure: "predicate broke", attempt: 5}
+	timedOut := func(record skipAdmissionRecord, times int) *skipAdmissionRecord {
+		record.diagnostics = slices.Repeat([]string{timeout}, times)
+		return &record
 	}
 	for _, tc := range []struct {
 		name                string
 		job                 skipAdmissionJob
 		want                skipAdmissionRecord
+		afterWait           *skipAdmissionRecord
 		idle, early, queued []string
 		waits               bool
 	}{
 		{name: "skip", job: skipAdmissionJob{skipIf: []string{"true"}}, want: skipped, idle: []string{"true"}, early: []string{"true"}},
-		{name: "run", job: skipAdmissionJob{skipIf: []string{"false"}}, want: success, idle: []string{"false"}, early: []string{"false"}, waits: true},
-		{name: "timeout", job: skipAdmissionJob{skipIf: []string{"slow"}}, want: timedOut(success), idle: []string{"slow"}, early: []string{"slow"}, waits: true},
-		{name: "timeout then skip", job: skipAdmissionJob{skipIf: []string{"slow", "true"}}, want: timedOut(skipped), idle: []string{"slow", "true"}, early: []string{"slow", "true"}},
-		{name: "error", job: skipAdmissionJob{skipIf: []string{"error"}}, want: skipAdmissionRecord{outcome: runstate.NodeFailed, reason: "sdk_error", failure: "predicate broke", attempt: 5}, idle: []string{"error"}, early: []string{"error"}},
+		{name: "run", job: skipAdmissionJob{skipIf: []string{"false"}}, want: success, idle: []string{"false"}, early: []string{"false"}, queued: []string{"false"}, waits: true},
+		{name: "skip after the wait", job: skipAdmissionJob{skipIf: []string{"then true"}}, want: success, afterWait: &skipped, idle: []string{"then true"}, early: []string{"then true"}, queued: []string{"then true"}, waits: true},
+		{name: "error after the wait", job: skipAdmissionJob{skipIf: []string{"then error"}}, want: success, afterWait: &broken, idle: []string{"then error"}, early: []string{"then error"}, queued: []string{"then error"}, waits: true},
+		{name: "timeout after the wait", job: skipAdmissionJob{skipIf: []string{"then slow"}}, want: success, afterWait: timedOut(success, 1), idle: []string{"then slow"}, early: []string{"then slow"}, queued: []string{"then slow"}, waits: true},
+		{name: "timeout", job: skipAdmissionJob{skipIf: []string{"slow"}}, want: *timedOut(success, 1), afterWait: timedOut(success, 2), idle: []string{"slow"}, early: []string{"slow"}, queued: []string{"slow"}, waits: true},
+		{name: "timeout then skip", job: skipAdmissionJob{skipIf: []string{"slow", "true"}}, want: *timedOut(skipped, 1), idle: []string{"slow", "true"}, early: []string{"slow", "true"}},
+		{name: "error", job: skipAdmissionJob{skipIf: []string{"error"}}, want: broken, idle: []string{"error"}, early: []string{"error"}},
 		{name: "cancel", job: skipAdmissionJob{skipIf: []string{"cancel"}}, want: skipAdmissionRecord{outcome: runstate.NodeCancelled, reason: "cancel_requested", failure: "cancellation requested: run cancelled", attempt: 5}, idle: []string{"cancel"}, early: []string{"cancel"}},
 		{name: "skip hides memo hit", job: skipAdmissionJob{skipIf: []string{"true"}, memo: true, hit: true}, want: skipped, idle: []string{"true"}, early: []string{"true"}},
 		{name: "memo hit after predicate", job: skipAdmissionJob{skipIf: []string{"false"}, memo: true, hit: true}, want: skipAdmissionRecord{outcome: runstate.NodeMemoized, bodySkipped: "memo", attempt: 5}, idle: []string{"false", "memo-key"}, early: []string{"false", "memo-key"}},
-		{name: "memo miss after predicate", job: skipAdmissionJob{skipIf: []string{"false"}, memo: true}, want: success, idle: []string{"false", "memo-key"}, early: []string{"false", "memo-key"}, queued: []string{"memo-key"}, waits: true},
-		{name: "memo disabled", job: skipAdmissionJob{skipIf: []string{"false"}, memo: true, noMemo: true}, want: success, idle: []string{"false", "memo-key"}, early: []string{"false"}, queued: []string{"memo-key"}, waits: true},
+		{name: "memo miss after predicate", job: skipAdmissionJob{skipIf: []string{"false"}, memo: true}, want: success, idle: []string{"false", "memo-key"}, early: []string{"false", "memo-key"}, queued: []string{"false", "memo-key"}, waits: true},
+		{name: "memo disabled", job: skipAdmissionJob{skipIf: []string{"false"}, memo: true, noMemo: true}, want: success, idle: []string{"false", "memo-key"}, early: []string{"false"}, queued: []string{"false", "memo-key"}, waits: true},
 		{name: "metered", job: skipAdmissionJob{skipIf: []string{"true"}, metered: true}, want: skipped, idle: []string{"true"}, queued: []string{"true"}, waits: true},
 	} {
 		for _, full := range []bool{false, true} {
@@ -195,7 +200,14 @@ func TestSkipIfIsDecidedBeforeWaitingForTheMachine(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					ctx, cancel := context.WithCancelCause(t.Context())
 					defer cancel(nil)
-					f := newSkipAdmissionFixture(t, tc.job, full, func(ctx context.Context, closure string) (any, error) {
+					var f *skipAdmissionFixture
+					f = newSkipAdmissionFixture(t, tc.job, full, func(ctx context.Context, closure string) (any, error) {
+						if later, ok := strings.CutPrefix(closure, "then "); ok {
+							closure = "false"
+							if len(f.evaluated()) > 1 {
+								closure = later
+							}
+						}
 						switch closure {
 						case "slow":
 							<-ctx.Done()
@@ -235,11 +247,15 @@ func TestSkipIfIsDecidedBeforeWaitingForTheMachine(t *testing.T) {
 					if calls := f.evaluated(); !slices.Equal(calls, wantCalls) {
 						t.Errorf("evaluated %q, want %q", calls, wantCalls)
 					}
-					if wantErr := tc.want.failure != ""; (err != nil) != wantErr {
+					want := tc.want
+					if full && tc.afterWait != nil {
+						want = *tc.afterWait
+					}
+					if wantErr := want.failure != ""; (err != nil) != wantErr {
 						t.Errorf("execution error = %v, want error %t", err, wantErr)
 					}
-					if got := f.record(t); !reflect.DeepEqual(got, tc.want) {
-						t.Errorf("recorded %+v, want %+v", got, tc.want)
+					if got := f.record(t); !reflect.DeepEqual(got, want) {
+						t.Errorf("recorded %+v, want %+v", got, want)
 					}
 					_, granted, released := f.machine.counts()
 					wantGrants := 1

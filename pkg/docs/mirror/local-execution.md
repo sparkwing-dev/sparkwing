@@ -931,8 +931,8 @@ Otherwise, the local run view shows a running attempt and its admission
 wait detail. Its elapsed time includes that wait. If its host dies and
 the award lapses during this wait, the store counts a
 disruption. An unstarted award lapses without using a disruption.
-After the grant, the host checks the memo again, but not `SkipIf`, and runs
-the body and its cleanup under the lease. Source prepared for the early check is closed outside the lease.
+After the grant, the host evaluates `SkipIf` and checks the memo again, then
+runs the body and its cleanup under the lease. Source prepared for the early check is closed outside the lease.
 Busy local work does not prevent jobs from becoming ready for overflow.
 The store commits plan capacity with permission to release work. Each executing
 host requests its complete job group set under its actual award before compute.

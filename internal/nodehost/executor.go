@@ -183,14 +183,14 @@ func (h *nodeExecutor) execute(ctx context.Context, input NodeInput, onMiss acqu
 		observe(ctx, timing)
 	}
 	input.Preparation = nil
-	if settled, err := h.settleSkip(ctx, input, spec, job, prepared); settled {
-		return err
-	}
 	body := func(ctx context.Context) error {
 		return h.runAdmitted(ctx, input, spec, row, job)
 	}
 	if onMiss == nil {
 		return body(ctx)
+	}
+	if settled, err := h.settleSkip(ctx, input, spec, job, prepared); settled {
+		return err
 	}
 	if hit, err := h.probeMemo(ctx, input, spec, job, prepared); hit != nil || err != nil {
 		return h.finishMemo(ctx, input, hit, err)
@@ -240,6 +240,10 @@ func (h *nodeExecutor) settleSkip(ctx context.Context, input NodeInput, spec run
 }
 
 func (h *nodeExecutor) runAdmitted(ctx context.Context, input NodeInput, spec runspec.Spec, row runstate.NodeRow, job nodewire.JobSpec) error {
+	// safety: an answer from before a machine wait can be stale, so only one given under the lease lets the body run.
+	if settled, err := h.settleSkip(ctx, input, spec, job, nil); settled {
+		return err
+	}
 	memoHash, hit, err := h.lookupMemo(ctx, input, spec, job, nil)
 	if hit != nil || err != nil {
 		return h.finishMemo(ctx, input, hit, err)
