@@ -107,6 +107,7 @@ func LoadSparksManifest(sparkwingDir string) (*sparks.Manifest, error) {
 }
 
 // WriteSparksSection replaces the sparks section, preserving other sections, comments and key order.
+// It takes no lock, so an edit another process makes at the same time can be lost.
 func WriteSparksSection(path string, libs []sparks.Library) error {
 	doc, root, err := loadDocument(path)
 	if err != nil {

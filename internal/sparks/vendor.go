@@ -1,19 +1,23 @@
 package sparks
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
 
 	"golang.org/x/mod/modfile"
 
+	"github.com/sparkwing-dev/sparkwing/internal/gotoolchain"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
+	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 )
 
 const vendoredDirName = "sparks"
@@ -36,23 +40,14 @@ func Vendor(ctx context.Context, sparkwingDir, modulePath string) (*VendorResult
 	if modulePath == "" {
 		return nil, errors.New("sparks: module path must not be empty")
 	}
-	goModPath := filepath.Join(sparkwingDir, goModFilename)
-	rawGoMod, err := os.ReadFile(goModPath)
-	if err != nil {
-		return nil, fmt.Errorf("sparks: read %s: %w", goModPath, err)
-	}
-
 	base := path.Base(modulePath)
 	dest := filepath.Join(sparkwingDir, vendoredDirName, base)
-	if _, err := os.Stat(dest); err == nil {
-		return nil, fmt.Errorf("sparks: %s already exists; refusing to overwrite (delete it first to re-vendor)", dest)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("sparks: stat %s: %w", dest, err)
+	if err := refuseExisting(dest); err != nil {
+		return nil, err
 	}
-
-	version := requiredVersion(rawGoMod, goModPath, modulePath)
-	if version == "" {
-		version = "latest"
+	version, err := requiredVersion(filepath.Join(sparkwingDir, goModFilename), modulePath)
+	if err != nil {
+		return nil, err
 	}
 
 	srcDir, resolvedVer, err := DownloadModule(ctx, sparkwingDir, modulePath, version)
@@ -60,21 +55,15 @@ func Vendor(ctx context.Context, sparkwingDir, modulePath string) (*VendorResult
 		return nil, err
 	}
 
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		return nil, fmt.Errorf("sparks: create %s: %w", filepath.Dir(dest), err)
-	}
-	if err := copyModuleTree(srcDir, dest); err != nil {
-		return nil, err
-	}
-	if err := makeTreeWritable(dest); err != nil {
-		return nil, err
-	}
-
 	relReplace := "./" + path.Join(vendoredDirName, base)
-	if err := addReplaceDirective(goModPath, rawGoMod, modulePath, relReplace); err != nil {
-		return nil, err
+	project, err := userconfig.LockProject(ctx, sparkwingDir)
+	if err != nil {
+		return nil, fmt.Errorf("sparks: %w", err)
 	}
-	if err := goModTidy(ctx, sparkwingDir); err != nil {
+	// safety: the lock is held through tidy, which loads every vendored tree and refuses a go.mod
+	// that changes while it works, so a concurrent run would fail both.
+	defer project.Unlock()
+	if err := installVendored(ctx, project, modulePath, srcDir, dest, relReplace); err != nil {
 		return nil, err
 	}
 
@@ -86,17 +75,49 @@ func Vendor(ctx context.Context, sparkwingDir, modulePath string) (*VendorResult
 	}, nil
 }
 
-func requiredVersion(rawGoMod []byte, goModPath, modulePath string) string {
-	f, err := modfile.Parse(goModPath, rawGoMod, nil)
-	if err != nil {
-		return ""
+func installVendored(ctx context.Context, project *userconfig.LockedProject, modulePath, srcDir, dest, relReplace string) error {
+	if err := refuseExisting(dest); err != nil {
+		return err
 	}
-	for _, req := range f.Require {
-		if req.Mod.Path == modulePath {
-			return req.Mod.Version
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return fmt.Errorf("sparks: create %s: %w", filepath.Dir(dest), err)
+	}
+	if err := copyModuleTree(srcDir, dest); err != nil {
+		return err
+	}
+	if err := makeTreeWritable(dest); err != nil {
+		return err
+	}
+	if err := addReplaceDirective(project, modulePath, relReplace); err != nil {
+		return err
+	}
+	return goModTidy(ctx, project)
+}
+
+func refuseExisting(dest string) error {
+	if _, err := os.Stat(dest); err == nil {
+		return fmt.Errorf("sparks: %s already exists; refusing to overwrite (delete it first to re-vendor)", dest)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("sparks: stat %s: %w", dest, err)
+	}
+	return nil
+}
+
+func requiredVersion(goModPath, modulePath string) (string, error) {
+	raw, err := os.ReadFile(goModPath)
+	if err != nil {
+		return "", fmt.Errorf("sparks: read %s: %w", goModPath, err)
+	}
+	f, err := modfile.Parse(goModPath, raw, nil)
+	if err != nil {
+		return "", fmt.Errorf("sparks: parse %s: %w", goModPath, err)
+	}
+	for _, r := range f.Require {
+		if r.Mod.Path == modulePath {
+			return r.Mod.Version, nil
 		}
 	}
-	return ""
+	return "latest", nil
 }
 
 type modDownloadJSON struct {
@@ -116,6 +137,10 @@ func DownloadModule(ctx context.Context, sparkwingDir, modulePath, version strin
 
 	out, runErr := cmd.Output()
 	if len(out) == 0 && runErr != nil {
+		var exit *exec.ExitError
+		if errors.As(runErr, &exit) {
+			runErr = fmt.Errorf("%w: %s", runErr, bytes.TrimSpace(exit.Stderr))
+		}
 		return "", "", fmt.Errorf("sparks: go mod download %s@%s: %w", modulePath, version, runErr)
 	}
 	var info modDownloadJSON
@@ -196,32 +221,33 @@ func makeTreeWritable(root string) error {
 	})
 }
 
-func addReplaceDirective(goModPath string, rawGoMod []byte, modulePath, relReplace string) error {
-	f, err := modfile.Parse(goModPath, rawGoMod, nil)
+func addReplaceDirective(project *userconfig.LockedProject, modulePath, relReplace string) error {
+	goModPath := filepath.Join(project.Dir(), goModFilename)
+	err := userconfig.EditUnderFileLock(goModPath, func(raw []byte) ([]byte, error) {
+		f, err := modfile.Parse(goModPath, raw, nil)
+		if err != nil {
+			return nil, err
+		}
+		if err := f.AddReplace(modulePath, "", relReplace, ""); err != nil {
+			return nil, err
+		}
+		f.Cleanup()
+		return f.Format()
+	})
 	if err != nil {
-		return fmt.Errorf("sparks: parse %s: %w", goModPath, err)
-	}
-	if err := f.AddReplace(modulePath, "", relReplace, ""); err != nil {
-		return fmt.Errorf("sparks: add replace for %s: %w", modulePath, err)
-	}
-	f.Cleanup()
-	formatted, err := f.Format()
-	if err != nil {
-		return fmt.Errorf("sparks: format %s: %w", goModPath, err)
-	}
-	// #nosec G703 -- the go.mod inside this repository's own .sparkwing directory
-	if err := os.WriteFile(goModPath, formatted, 0o644); err != nil {
-		return fmt.Errorf("sparks: write %s: %w", goModPath, err)
+		return fmt.Errorf("sparks: add replace for %s to %s: %w", modulePath, goModPath, err)
 	}
 	return nil
 }
 
-func goModTidy(ctx context.Context, sparkwingDir string) error {
+func goModTidy(ctx context.Context, project *userconfig.LockedProject) error {
 	cmd := procenv.ControlCommandContext(ctx, os.Environ(), "go", "mod", "tidy")
-	cmd.Dir = sparkwingDir
+	cmd.Dir = project.Dir()
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
 
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("sparks: go mod tidy: %w: %s", err, string(out))
+	if err := gotoolchain.RunHoldingProject(ctx, cmd); err != nil {
+		return fmt.Errorf("sparks: go mod tidy: %w: %s", err, out.String())
 	}
 	return nil
 }

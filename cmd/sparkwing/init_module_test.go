@@ -17,7 +17,7 @@ func TestBootstrapUsesExistingPipelineModule(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(module), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := bootstrapDotSparkwing(root, dir); err != nil {
+	if err := bootstrapDotSparkwing(lockProject(t, dir)); err != nil {
 		t.Fatal(err)
 	}
 	body, err := os.ReadFile(filepath.Join(dir, "main.go"))

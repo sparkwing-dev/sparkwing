@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/gotoolchain"
+	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 )
 
 func TestPipelineModuleCommandsHonorToolchainFloor(t *testing.T) {
@@ -20,7 +21,15 @@ func TestPipelineModuleCommandsHonorToolchainFloor(t *testing.T) {
 		name string
 		run  func(context.Context, string) error
 	}{
-		{"init tidy", func(ctx context.Context, dir string) error { _, err := tidySkeleton(ctx, dir); return err }},
+		{"init tidy", func(ctx context.Context, dir string) error {
+			project, err := userconfig.LockProject(ctx, dir)
+			if err != nil {
+				return err
+			}
+			defer project.Unlock()
+			_, err = tidySkeleton(ctx, project)
+			return err
+		}},
 		{"SDK get", func(ctx context.Context, dir string) error {
 			_, err := runGoModCmd(ctx, dir, "get", sdkModulePath+"@v0.49.0")
 			return err
