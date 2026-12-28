@@ -59,6 +59,7 @@ var nonPackageReaders = []struct {
 	{"DELIVERY.md", []string{".sparkwing/jobs", "internal/doccheck"}},
 	{"README.md", []string{"internal/doccheck"}},
 	{"VERSIONING.md", []string{"internal/doccheck"}},
+	{"web/src/lib/", []string{"internal/controller", "internal/clisurface", "tests/acceptance"}},
 }
 
 func readerPackages(module string, modules []string, file string, byDir map[string]string) []string {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import {
   type Capabilities,
   type Me,
@@ -18,49 +18,64 @@ export type TeamState =
   | { status: "no-team"; me: NoTeamMe; caps: Capabilities | null }
   | { status: "waitlisted"; me: WaitlistedMe }
   | { status: "operator" }
-  | { status: "unavailable" };
+  | { status: "unavailable"; message: string };
 
+const LOADING: TeamState = { status: "loading" };
+
+let current: TeamState = LOADING;
 let loaded: Promise<TeamState> | null = null;
-const listeners = new Set<(s: TeamState) => void>();
+const listeners = new Set<() => void>();
 
 async function readTeamState(): Promise<TeamState> {
-  const caps = await getCapabilities();
-  if (!teamsEnabled(caps)) return { status: "single-team" };
-  const me = await getMe();
-  if (me.kind === "member") return { status: "ready", me: me.me, caps };
-  if (me.kind === "no-team") return { status: "no-team", me: me.me, caps };
-  if (me.kind === "waitlisted") return { status: "waitlisted", me: me.me };
-  return { status: me.kind };
+  try {
+    const caps = await getCapabilities();
+    if (!teamsEnabled(caps)) return { status: "single-team" };
+    const me = await getMe();
+    if (me.kind === "member") return { status: "ready", me: me.me, caps };
+    if (me.kind === "no-team") return { status: "no-team", me: me.me, caps };
+    if (me.kind === "waitlisted") return { status: "waitlisted", me: me.me };
+    return { status: me.kind };
+  } catch (err) {
+    // WaitlistGate shows any failed lookup in place of the page and asks again until one succeeds.
+    return { status: "unavailable", message: err instanceof Error ? err.message : String(err) };
+  }
 }
 
-// One read per page load is shared by the nav and the page beneath it.
+// One read per page load is shared by the nav and the page beneath it. A failed
+// read is not kept, so the next call asks again. A read that a refresh has
+// overtaken is dropped: its answer predates the change the refresh was for.
 export function loadTeamState(): Promise<TeamState> {
-  if (!loaded) loaded = readTeamState();
-  return loaded;
+  if (loaded) return loaded;
+  const read: Promise<TeamState> = readTeamState().then((state) => {
+    if (loaded !== read) return state;
+    if (state.status === "unavailable") loaded = null;
+    current = state;
+    for (const changed of listeners) changed();
+    return state;
+  });
+  loaded = read;
+  return read;
 }
 
 // Re-reads /me after a change the nav shows, such as a rename or an accepted
 // invitation, and hands the result to every mounted reader.
-export async function refreshTeamState(): Promise<TeamState> {
-  loaded = readTeamState();
-  const next = await loaded;
-  for (const fn of listeners) fn(next);
-  return next;
+export function refreshTeamState(): Promise<TeamState> {
+  loaded = null;
+  return loadTeamState();
+}
+
+export function subscribeTeamState(changed: () => void): () => void {
+  listeners.add(changed);
+  void loadTeamState();
+  return () => {
+    listeners.delete(changed);
+  };
+}
+
+export function currentTeamState(): TeamState {
+  return current;
 }
 
 export function useTeamState(): TeamState {
-  const [state, setState] = useState<TeamState>({ status: "loading" });
-  useEffect(() => {
-    let cancelled = false;
-    const listener = (s: TeamState) => {
-      if (!cancelled) setState(s);
-    };
-    listeners.add(listener);
-    loadTeamState().then(listener);
-    return () => {
-      cancelled = true;
-      listeners.delete(listener);
-    };
-  }, []);
-  return state;
+  return useSyncExternalStore(subscribeTeamState, currentTeamState, () => LOADING);
 }

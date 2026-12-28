@@ -177,6 +177,57 @@ func TestExecutorMemoSavesExplicitEmptyOutputAndRetention(t *testing.T) {
 	}
 }
 
+func TestExecutorMemoIsPublishedOnlyByARunOfEveryStep(t *testing.T) {
+	for _, tc := range stepSelections {
+		t.Run(tc.name, func(t *testing.T) {
+			input, state, deps, _ := executorFixture(t)
+			job := &input.Accepted.Plan.Jobs[0]
+			job.Steps = twoStepJob
+			job.Memo = &nodewire.MemoSpec{Input: &nodewire.MemoInput{Kind: "const", Value: "key"}}
+			hash, _ := runspec.CanonicalHash(input.Accepted.Plan)
+			jobHash, _ := runspec.CanonicalHash(*job)
+			input.Accepted.PlanHash, input.SpecHash = string(hash), string(jobHash)
+			state.row.Spec, _ = json.Marshal(*job)
+			state.row.SpecHash = input.SpecHash
+			selectSteps(t, &input, func(spec *runspec.Spec) {
+				spec.PlanHash = hash
+				spec.Request.Request.Team = "team"
+				tc.set(&spec.Resolved.Settings.Options)
+			})
+			state.accepted = &input.Accepted
+			backend := newMemoBackend(blob.MemoHit{}, nil)
+			backend.onPut = func(_ context.Context, request blob.PutRequest) (blob.Receipt, error) {
+				return blob.Receipt{Identity: request.Identity, Digest: request.Digest}, nil
+			}
+			memos := 0
+			backend.onCommitRecord = func(_ context.Context, request blob.CommitRecordRequest) (blob.Record, error) {
+				if request.Key.Kind == blob.KindMemo {
+					memos++
+				}
+				return blob.Record{Key: request.Key, Digest: request.Digest, Source: request.Source}, nil
+			}
+			deps.BindStorage = func(_ context.Context, in NodeInput) (StorageBinding, error) {
+				attempt := runspec.AttemptIdentity{Team: "team", RunID: in.Accepted.RunID, NodeID: in.NodeID, Attempt: int64(in.Attempt), Generation: int64(in.Generation)}
+				return StorageBinding{Bytes: backend, Records: backend, Authority: blob.Authority{CapabilityRef: "attempt-storage", Principal: "executor", Attempt: runspec.Optional[runspec.AttemptIdentity]{Set: true, Value: attempt}, Repo: "repo", Ref: blob.RefFacts{Scope: blob.RefScope{Writer: "executor"}}}}, nil
+			}
+			executor, err := NewNodeExecutor(deps)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := executor.Execute(t.Context(), input); err != nil {
+				t.Fatal(err)
+			}
+			final := state.changes[len(state.changes)-1]
+			if final.Extra.Result == nil || final.Extra.Result.Outcome != runstate.NodeSuccess {
+				t.Fatalf("job did not succeed: %+v", final)
+			}
+			if published := memos > 0; published != tc.saves {
+				t.Fatalf("published a memo = %t, want %t", published, tc.saves)
+			}
+		})
+	}
+}
+
 func TestExecutorMemoVerifiesManifestAndEveryMember(t *testing.T) {
 	host, input, spec, job, session, backend := executorMemoFixture(t, []byte(`null`))
 	file := []byte("artifact")

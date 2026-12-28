@@ -86,6 +86,7 @@ export function ensureLocalSignIn(): Promise<void> | null {
           method: "POST",
           headers: { Authorization: `Bearer ${previous}` },
           signal: AbortSignal.timeout(15_000),
+          // eslint-disable-next-line no-restricted-syntax -- a revocation, not a read: nothing shows its result.
         }).catch(() => undefined);
       }
     })

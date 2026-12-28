@@ -352,6 +352,9 @@ linters:
         - pattern: ^procenv\.HostCommand(Context)?$
           pkg: ^github\.com/sparkwing-dev/sparkwing/internal/procenv$
           msg: "HostCommand hands the child the whole host environment, credentials included; use Command with Build's environment or ControlCommand with an explicit one. A trusted control process that needs the host environment takes a nolint naming why."
+        - pattern: ^http\.(DefaultClient|Get|Post|PostForm|Head)$
+          pkg: ^net/http$
+          msg: "http.DefaultClient has no time limit, so a stalled server blocks its caller forever; build an http.Client with a Timeout, or bound the request's context with context.WithTimeout."
   exclusions:
     paths:
       - web/node_modules/

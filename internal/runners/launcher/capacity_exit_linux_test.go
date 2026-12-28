@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 // The kubelet sends SIGTERM and only reports the Pod gone once its container
@@ -16,7 +18,7 @@ import (
 func TestCapacityCommandExitsPromptlyOnSIGTERM(t *testing.T) {
 	for _, path := range []string{capacityCommand[0], "/usr/bin/sleep"} {
 		if _, err := os.Stat(path); err != nil {
-			t.Skipf("%s is not available: %v", path, err)
+			testenv.Unavailable(t, fmt.Sprintf("%s is not available: %v", path, err))
 		}
 	}
 	cmd := exec.Command(capacityCommand[0], append(capacityCommand[1:], "86400")...) // #nosec G204 -- the launcher's fixed capacity script

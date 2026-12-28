@@ -46,7 +46,7 @@ func openFilesystemData(root, externalURL, address string, logNow func(context.C
 	if err != nil {
 		return nil, err
 	}
-	return blob.NewFilesystem(blob.FilesystemOptions{Directory: filepath.Join(root, "data"), Endpoint: endpoint, SigningKey: key, LogNow: logNow})
+	return blob.NewFilesystem(blob.FilesystemOptions{Directory: filepath.Join(root, store.DataDirName), Endpoint: endpoint, SigningKey: key, LogNow: logNow})
 }
 
 func openS3Data(ctx context.Context, storageURL string) (*blob.S3, error) {

@@ -19,6 +19,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/localsecrets"
 	"github.com/sparkwing-dev/sparkwing/internal/nodehost"
 	"github.com/sparkwing-dev/sparkwing/internal/paths"
+	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 	"github.com/sparkwing-dev/sparkwing/internal/web"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
@@ -168,7 +169,7 @@ func bindLocalController(ctx context.Context, b localcontroller.Binding) (_ loca
 	if err != nil {
 		return localcontroller.Services{}, err
 	}
-	objects, err := blob.NewFilesystem(blob.FilesystemOptions{Directory: filepath.Join(b.Home, "data"), Endpoint: wingdclient.APIBaseURL, SigningKey: key, LogNow: b.Store.LogUploadNow})
+	objects, err := blob.NewFilesystem(blob.FilesystemOptions{Directory: filepath.Join(b.Home, store.DataDirName), Endpoint: wingdclient.APIBaseURL, SigningKey: key, LogNow: b.Store.LogUploadNow})
 	if err != nil {
 		return localcontroller.Services{}, err
 	}
@@ -314,11 +315,17 @@ func localRunnerName() string {
 	return "local"
 }
 
+var serviceAccountHome = currentAccountHome
+
 func nativeServiceHome(goos, callerHome string) (string, error) {
 	if goos != "darwin" {
 		return callerHome, nil
 	}
 	// safety: launchd discovers login agents under the account home, regardless of HOME.
+	return serviceAccountHome()
+}
+
+func currentAccountHome() (string, error) {
 	account, err := user.Current()
 	if err != nil {
 		return "", err

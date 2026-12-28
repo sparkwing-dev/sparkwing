@@ -25,7 +25,8 @@ import (
 var ErrNotElected = errors.New("wingd: another daemon is already elected")
 
 const (
-	defaultSampleInterval = 5 * time.Second
+	// DefaultSampleInterval is how often the daemon refreshes each holder's process usage.
+	DefaultSampleInterval = 5 * time.Second
 
 	defaultHeadroomMaxAge = 30 * time.Second
 
@@ -98,7 +99,7 @@ func (c Config) sampleInterval() time.Duration {
 	if c.SampleInterval > 0 {
 		return c.SampleInterval
 	}
-	return defaultSampleInterval
+	return DefaultSampleInterval
 }
 
 func (c Config) headroomMaxAge() time.Duration {

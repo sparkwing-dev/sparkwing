@@ -14,6 +14,7 @@ import (
 	"testing/synctest"
 
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
@@ -170,7 +171,7 @@ func TestLocalRunnerActiveDiscoveryRequiresVerifiedSocket(t *testing.T) {
 func TestControllerDrainRetiresTheRunnerOnlyForStop(t *testing.T) {
 	exited := exec.Command("true")
 	if err := exited.Run(); err != nil {
-		t.Skip("no exited process to stand in for a runner: ", err)
+		testenv.Unavailable(t, "no exited process to stand in for a runner: ", err)
 	}
 	birth := "exited"
 	for _, retire := range []bool{false, true} {
@@ -316,7 +317,7 @@ func (f *runnerSetFixture) state(id string) string {
 func TestControllerStopRetiresAnActivatingSuccessorAndRefusesLaterOnes(t *testing.T) {
 	exited := exec.Command("true")
 	if err := exited.Run(); err != nil {
-		t.Skip("no exited process to stand in for a runner: ", err)
+		testenv.Unavailable(t, "no exited process to stand in for a runner: ", err)
 	}
 	instance := func(id, state string) localhostwire.LocalRunnerInstance {
 		return localhostwire.LocalRunnerInstance{ID: id, PID: exited.Process.Pid, ProcessBirth: "exited", State: state}

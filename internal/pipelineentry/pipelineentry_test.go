@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func writeFile(t *testing.T, path, body string) {
@@ -106,9 +107,7 @@ func TestInstallHooksGetOnlyTheInstallEnvironment(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the hook writes its environment with env")
 	}
-	if _, err := exec.LookPath("npm"); err != nil {
-		t.Skip("npm is not on PATH")
-	}
+	testenv.Tool(t, "npm")
 	resolved, err := exec.CommandContext(t.Context(), "node", "-p", "process.execPath").Output()
 	// hack: the temporary HOME can prevent version-manager shims from finding the toolchain.
 	if nodeBin := strings.TrimSpace(string(resolved)); err == nil && filepath.IsAbs(nodeBin) {

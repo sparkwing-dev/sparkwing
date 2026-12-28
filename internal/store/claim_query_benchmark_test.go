@@ -18,6 +18,7 @@ import (
 	"modernc.org/sqlite"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func BenchmarkClaimQuery50000(b *testing.B) {
@@ -64,7 +65,7 @@ func benchmarkClaimQuery(b *testing.B, dialect Dialect, scenario string) {
 	} else {
 		dsn := os.Getenv("SPARKWING_TEST_PG_URL")
 		if dsn == "" {
-			b.Skip("PostgreSQL benchmark requires SPARKWING_TEST_PG_URL")
+			testenv.NoPostgres(b, "PostgreSQL benchmark requires SPARKWING_TEST_PG_URL")
 		}
 		base, openErr := sql.Open("pgx", dsn)
 		if openErr != nil {

@@ -18,6 +18,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/internal/storetest"
 
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -229,7 +230,7 @@ func TestPlanAcceptanceStatementsStayFlatAsJobsGrow(t *testing.T) {
 	for _, dialect := range []string{"sqlite", "postgres"} {
 		t.Run(dialect, func(t *testing.T) {
 			if dialect == "postgres" && os.Getenv(storetest.URLEnv) == "" {
-				t.Skip(storetest.URLEnv + " not set")
+				testenv.NoPostgres(t, storetest.URLEnv+" not set")
 			}
 			trace := &store.StatementTrace{}
 			s := tracedPlanStore(t, dialect, trace)
@@ -270,7 +271,7 @@ func BenchmarkAcceptPlan(b *testing.B) {
 		for _, jobs := range []int{150, 812, 5000} {
 			b.Run(fmt.Sprintf("%s/jobs=%d", dialect, jobs), func(b *testing.B) {
 				if dialect == "postgres" && os.Getenv(storetest.URLEnv) == "" {
-					b.Skip(storetest.URLEnv + " not set")
+					testenv.NoPostgres(b, storetest.URLEnv+" not set")
 				}
 				trace := &store.StatementTrace{}
 				s := tracedPlanStore(b, dialect, trace)

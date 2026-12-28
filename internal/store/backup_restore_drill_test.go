@@ -24,6 +24,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/internal/storetest"
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 type installFingerprint struct {
@@ -434,16 +435,16 @@ func drillRequireClientNotOlderThanServer(t *testing.T, baseURL, dump string) {
 	}
 	out, err := exec.Command(dump, "--version").CombinedOutput()
 	if err != nil {
-		t.Skipf("%s --version failed, so the client version is unknown: %v", dump, err)
+		testenv.Unavailable(t, fmt.Sprintf("%s --version failed, so the client version is unknown: %v", dump, err))
 	}
 	client := string(out)
 	sMajor, cMajor := drillMajor(server), drillMajor(client)
 	if sMajor == 0 || cMajor == 0 {
-		t.Skipf("could not read a major version from server %q or client %q", server, strings.TrimSpace(client))
+		testenv.Unavailable(t, fmt.Sprintf("could not read a major version from server %q or client %q", server, strings.TrimSpace(client)))
 	}
 	if cMajor < sMajor {
-		t.Skipf("pg_dump %d is older than server %d, so the dump would be refused. "+
-			"Point SPARKWING_PG_BIN at a client at least as new as the server.", cMajor, sMajor)
+		testenv.Unavailable(t, fmt.Sprintf("pg_dump %d is older than server %d, so the dump would be refused. "+
+			"Point SPARKWING_PG_BIN at a client at least as new as the server.", cMajor, sMajor))
 	}
 }
 
@@ -468,9 +469,9 @@ func drillPGTool(t *testing.T, name string) string {
 	}
 	path, err := exec.LookPath(name)
 	if err != nil {
-		t.Skipf("%s is not on PATH and SPARKWING_PG_BIN is unset, so the Postgres backup drill "+
+		testenv.Unavailable(t, fmt.Sprintf("%s is not on PATH and SPARKWING_PG_BIN is unset, so the Postgres backup drill "+
 			"cannot run. Install a PostgreSQL client at least as new as the server, or point "+
-			"SPARKWING_PG_BIN at its bin directory.", name)
+			"SPARKWING_PG_BIN at its bin directory.", name))
 	}
 	return path
 }

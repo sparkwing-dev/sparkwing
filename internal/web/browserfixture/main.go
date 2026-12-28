@@ -317,7 +317,7 @@ func main() {
 		log.Fatal(err)
 	}
 	origin := "http://" + dashboardListener.Addr().String()
-	objects, err := blob.NewFilesystem(blob.FilesystemOptions{Directory: filepath.Join(home.Root, "data"), Endpoint: origin, SigningKey: randomBytes(32)})
+	objects, err := blob.NewFilesystem(blob.FilesystemOptions{Directory: filepath.Join(home.Root, store.DataDirName), Endpoint: origin, SigningKey: randomBytes(32)})
 	if err != nil {
 		log.Fatal(err)
 	}

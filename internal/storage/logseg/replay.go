@@ -11,22 +11,21 @@ import (
 )
 
 // UploadVerifier checks an immutable object after an uncertain PUT. The controller
-// must authorize the exact writer and resolve its persisted class before calling
+// must authorize the exact writer and read the slot's stored key before calling
 // Verify. It must repeat that authorization in the subsequent record transaction.
 type UploadVerifier struct{ Objects SegmentObjects }
 
-// Verify derives the key from the subject and server-resolved retention class,
-// then consumes and closes the object before confirming its exact size and digest.
+// Verify checks that the slot's stored key belongs to the subject, then consumes
+// and closes the object before confirming its exact size and digest.
 // It neither creates a record nor grants download authority.
-func (v UploadVerifier) Verify(ctx context.Context, check blob.LogUploadCheck, class string) error {
+func (v UploadVerifier) Verify(ctx context.Context, check blob.LogUploadCheck, key string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if v.Objects == nil {
 		return fmt.Errorf("logseg: upload verification requires objects")
 	}
-	key, err := blob.LogObjectKey(check.Subject, class, check.Index)
-	if err != nil {
+	if _, err := blob.LogKeyClass(check.Subject, check.Index, key); err != nil {
 		return err
 	}
 	limit := limits.LogManifestBytes
