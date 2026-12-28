@@ -13,7 +13,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
-// noGeneratorOutput serves fakes that write no logs, so they have nothing to hold.
 type noGeneratorOutput struct{}
 
 func (noGeneratorOutput) gateDeclarations() {}

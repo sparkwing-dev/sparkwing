@@ -385,3 +385,24 @@ func TestGeneratorIsRefusedWhenItsOutputCannotBeHeld(t *testing.T) {
 		t.Errorf("a refused generator still ran %d times", requests)
 	}
 }
+
+func TestAPromptWrittenBeforeTheGateSurvivesAFailedGenerator(t *testing.T) {
+	var output []string
+	logs := &planningLogs{known: true, masker: secrets.NewMasker(), sink: func(_ context.Context, frame nodewire.FrameLog) error {
+		output = append(output, frame.Message)
+		return nil
+	}}
+	if err := logs.text(t.Context(), "info", "Continue? ", false); err != nil {
+		t.Fatal(err)
+	}
+	logs.gate()
+	if err := logs.text(t.Context(), "info", "generated-private-default\n", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := logs.finish(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(output, "|"); !strings.Contains(got, "Continue? ") || !strings.Contains(got, "output withheld") || strings.Contains(got, "generated-private-default") {
+		t.Errorf("output after a failed generator = %q, want the prompt and a withheld notice", got)
+	}
+}

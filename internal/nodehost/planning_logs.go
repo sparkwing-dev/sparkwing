@@ -153,7 +153,8 @@ func (l *planningLogs) finishOutput(ctx context.Context) error {
 		}
 		l.err = l.sink(ctx, l.masker.Log(nodewire.FrameLog{Level: "warn", Message: message}))
 	}
-	if l.known && l.err == nil && l.presenter != nil {
+	// safety: while the gate is closed the presenter holds only text that arrived before it closed.
+	if l.err == nil && l.presenter != nil {
 		for _, frame := range l.presenter.Flush() {
 			if l.err = l.sink(ctx, frame); l.err != nil {
 				break
