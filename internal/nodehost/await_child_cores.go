@@ -37,11 +37,16 @@ func (a *awaitChildCores) check(ctx context.Context, logger *slog.Logger, child 
 		return
 	}
 	var held wingwire.HostResources
+	alone := true
 	for _, holder := range state.Holders {
 		if holder.RunID == a.parentRun && holder.ParticipantID == a.participant {
 			held = holder.Resources
-			break
+		} else if holder.Resources != (wingwire.HostResources{}) {
+			alone = false
 		}
+	}
+	if held == (wingwire.HostResources{}) {
+		return
 	}
 	prefix := string(wingwire.NodeHostParticipant(child, ""))
 	for _, waiter := range state.Waiters {
@@ -63,12 +68,21 @@ func (a *awaitChildCores) check(ctx context.Context, logger *slog.Logger, child 
 				break
 			}
 		}
-		if parentHeld <= 0 || requested <= available || requested > available+parentHeld {
+		if requested <= available {
 			continue
+		}
+		blocker := "Parent " + label + " reservation"
+		if requested > available+parentHeld {
+			// safety: a request the machine cannot offer starts only when nothing else runs, so a parent that is
+			// the last job running holds its child back whatever it reserved.
+			if !alone {
+				continue
+			}
+			blocker = "Parent job"
 		}
 		if a.held(ctx, state.AdmissionRevision) && ctx.Err() == nil {
 			a.warned = true
-			logger.WarnContext(ctx, "Parent "+label+" reservation may be blocking AwaitChild",
+			logger.WarnContext(ctx, blocker+" may be blocking AwaitChild",
 				"parent_run", a.parentRun, "parent_job", a.parentJob, "child_run", child,
 				"parent_held_"+unit, amount(parentHeld), "child_requested_"+unit, amount(requested), "available_"+unit, amount(available),
 				"hint", "Provide more local "+label+" capacity, or let the parent finish after StartChild if it can proceed independently.")

@@ -500,7 +500,8 @@ larger than the machine reserves the whole machine. Hosts without local
 admission, and hosts older than the setting, keep the one-core default. See
 [Local admission](admission.md#core-requests).
 
-`job.MemoryGB(n)` reserves memory, and the job waits until that much is free. There
+`job.MemoryGB(n)` reserves memory. The job waits until that much is free, or until
+no other job is running if the machine cannot free that much. There
 is no default: a job that does not ask reserves none. `JobGroup.MemoryGB` sets every
 member. The TypeScript methods are `cores` and `memoryGB`. See
 [Memory requests](admission.md#memory-requests).

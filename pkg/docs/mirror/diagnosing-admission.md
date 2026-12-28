@@ -55,11 +55,12 @@ the scheme, host and path. Userinfo, query parameters and fragments are omitted.
 ## When AwaitChild is waiting for local cores
 
 The local runner can report `Parent CPU reservation may be blocking AwaitChild`,
-or `Parent memory reservation` when the child waits for memory the parent holds,
-in `<SPARKWING_HOME>/runners/*/runner.log`. The warning identifies the parent
+`Parent memory reservation` when the child waits for memory the parent holds, or
+`Parent job` when the child asks for more than the machine can free while any job
+runs, in `<SPARKWING_HOME>/runners/*/runner.log`. The warning identifies the parent
 job and child run and gives the observed reservation, request and available
 amount. It appears at most once per parent SDK process when the awaited child's
-job is queued for cores. The wait continues.
+job is queued for cores or memory. The wait continues.
 
 Use `sparkwing queue list` to inspect current capacity. If the parent can finish
 independently, call `StartChild` and let the parent finish so its cores become

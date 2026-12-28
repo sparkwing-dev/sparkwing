@@ -344,7 +344,7 @@ func (s finishedJobReconciler) ReconcileNode(ctx context.Context, request store.
 	return s.ownerFixture.ReconcileNode(ctx, request)
 }
 
-func burstRun(t *testing.T, machine *fakeMachine, jobs ...runstate.NodeRow) (*ownerFixture, OwnerHost, RunInput) {
+func burstRun(t *testing.T, machine Admitter, jobs ...runstate.NodeRow) (*ownerFixture, OwnerHost, RunInput) {
 	t.Helper()
 	fixture, host, input := newOwnerFixture(t, true)
 	state := finishedJobReconciler{fixture}
@@ -407,6 +407,38 @@ func TestBurstOwnerRunFinishesWhenAnotherExecutorRanTheJobItWaitedFor(t *testing
 			t.Fatal(err)
 		}
 	})
+}
+
+type fullMemoryMachine struct{ *fakeMachine }
+
+func (m fullMemoryMachine) QueueState(ctx context.Context) (wingwire.QueueState, error) {
+	state, err := m.fakeMachine.QueueState(ctx)
+	state.Resources = append(state.Resources, wingwire.ResourceState{Key: "memory", Capacity: 8 << 30, Held: 8 << 30})
+	return state, err
+}
+
+func TestBurstOwnerLeavesAJobItsFullMemoryCannotFit(t *testing.T) {
+	ready := time.Now()
+	for name, readyAt := range map[string]*time.Time{"already ready": &ready, "made ready by the owner": nil} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				machine := fullMemoryMachine{newFakeMachine(8, 1)}
+				fixture, host, input := burstRun(t, machine, runstate.NodeRow{Ref: runspec.NodeRef{NodeID: "job"}, ReadyAt: readyAt, Execution: runspec.JobExecutionSettings{MemoryBytes: 1 << 30}})
+				host.Executor = ownerNodeFunc(func(context.Context, NodeInput) error {
+					t.Error("the owner executed a job its full memory cannot fit")
+					return nil
+				})
+				done := make(chan error, 1)
+				go func() { _, err := host.Run(t.Context(), input); done <- err }()
+				<-machine.polled
+				synctest.Wait()
+				fixture.finishElsewhere("job")
+				if err := <-done; err != nil {
+					t.Fatal(err)
+				}
+			})
+		})
+	}
 }
 
 func TestBurstOwnerWaitingForCapacityLeavesTheWorkerSlotToAJobThatFits(t *testing.T) {
