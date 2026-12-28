@@ -10,17 +10,17 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func requireDocker(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath("docker"); err != nil {
-		t.Skip("docker not on PATH; skipping container smoke test")
-	}
+	testenv.Tool(t, "docker")
 	ctx, cancel := context.WithTimeout(helperContext(t), 5*time.Second)
 	defer cancel()
 	if err := exec.CommandContext(ctx, "docker", "version", "--format", "{{.Server.Version}}").Run(); err != nil {
-		t.Skip("docker daemon not reachable; skipping container smoke test")
+		testenv.Unavailable(t, "docker daemon not reachable; skipping container smoke test")
 	}
 }
 

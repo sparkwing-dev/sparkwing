@@ -263,6 +263,8 @@ func TestMain(m *testing.M) { os.Exit(testmanager.Run(func() int { return runCLI
 
 func runCLITestMain(m *testing.M) int {
 	sdkFixtureEnvironment = os.Environ()
+	// safety: the account home is the developer's own, so a service definition installed there outlives the test.
+	serviceAccountHome = os.UserHomeDir
 	defer useTestEngine()()
 	if !testmanager.Enabled() {
 		fixtureUseUnmanagedUserManager()

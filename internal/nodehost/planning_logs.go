@@ -36,6 +36,7 @@ type planningLogs struct {
 	bytes, dropped int
 	err            error
 	timer          *time.Timer
+	revision       uint64
 	closed         bool
 	withheld       string
 }
@@ -162,6 +163,7 @@ func (l *planningLogs) finishOutput(ctx context.Context) error {
 }
 
 func (l *planningLogs) emit(ctx context.Context, output planningOutput) error {
+	l.revision++
 	if l.presenter == nil {
 		l.presenter = secrets.NewLogStreams(l.masker)
 	}
@@ -187,12 +189,13 @@ func (l *planningLogs) emit(ctx context.Context, output planningOutput) error {
 		if l.timer != nil {
 			l.timer.Stop()
 		}
-		l.timer = time.AfterFunc(25*time.Millisecond, func() { l.idle(ctx) })
+		current := l.revision
+		l.timer = time.AfterFunc(25*time.Millisecond, func() { l.idle(ctx, current) })
 	}
 	return l.err
 }
 
-func (l *planningLogs) idle(ctx context.Context) {
+func (l *planningLogs) idle(ctx context.Context, current uint64) {
 	l.mu.Lock()
 	defer func() {
 		err, fail := l.err, l.fail
@@ -201,6 +204,10 @@ func (l *planningLogs) idle(ctx context.Context) {
 			fail(err)
 		}
 	}()
+	// safety: Stop cannot recall a timer that fired while a slow emit held mu; flushing then splits a line still arriving.
+	if current != l.revision {
+		return
+	}
 	l.timer = nil
 	if !l.known || l.closed || l.err != nil || l.presenter == nil {
 		return

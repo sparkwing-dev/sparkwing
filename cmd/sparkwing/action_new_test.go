@@ -21,6 +21,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/pipelinelint"
 	"github.com/sparkwing-dev/sparkwing/pkg/pipelines"
 	"github.com/sparkwing-dev/sparkwing/pkg/projectconfig"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 	"github.com/sparkwing-dev/sparkwing/sparkwing"
 )
 
@@ -487,7 +488,7 @@ func TestScaffoldModuleName_IsAValidModulePath(t *testing.T) {
 
 func TestFinishScaffold_FailsWhenGoModTidyFails(t *testing.T) {
 	if !goOnPath() {
-		t.Skip("go is not on PATH")
+		testenv.Unavailable(t, "go is not on PATH; install the Go toolchain")
 	}
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("not a go.mod\n"), 0o644); err != nil {

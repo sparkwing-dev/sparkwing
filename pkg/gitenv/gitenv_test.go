@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestGateIndexVar_KeepsTheNameOtherModulesReadItBy(t *testing.T) {
@@ -58,9 +59,7 @@ func TestUnbind_KeepsIdentityAndConfigSelection(t *testing.T) {
 }
 
 func TestUnbind_LetsGitResolveTheDirectoryItIsPointedAt(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git is not installed")
-	}
+	testenv.Tool(t, "git")
 	gating, elsewhere := initRepo(t), initRepo(t)
 	t.Setenv("GIT_DIR", filepath.Join(gating, ".git"))
 	t.Setenv("GIT_WORK_TREE", gating)

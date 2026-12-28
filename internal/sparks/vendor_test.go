@@ -16,6 +16,7 @@ import (
 	modzip "golang.org/x/mod/zip"
 
 	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestCopyModuleTree_ExcludesVendorAndCopiesRest(t *testing.T) {
@@ -108,9 +109,7 @@ func TestVendorStopsAtAnUnreadableRequirement(t *testing.T) {
 }
 
 func TestVendor_EndToEnd(t *testing.T) {
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("go toolchain not available")
-	}
+	testenv.Tool(t, "go")
 	const modPath = "example.com/fixturemod"
 	const modVer = "v0.1.0"
 
@@ -164,9 +163,7 @@ func TestConcurrentVendorKeepsEveryReplace(t *testing.T) {
 		}
 		return
 	}
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("go toolchain not available")
-	}
+	testenv.Tool(t, "go")
 	// safety: each writer downloads between reading go.mod and writing it, so a few already overlap.
 	const writers = 6
 	modules := make([]string, writers)
@@ -291,9 +288,7 @@ func writeFile(t *testing.T, path, content string) {
 }
 
 func TestDownloadModuleReportsWhatGoPrinted(t *testing.T) {
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("go toolchain not available")
-	}
+	testenv.Tool(t, "go")
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOTOOLCHAIN", "local")
 	dir := t.TempDir()

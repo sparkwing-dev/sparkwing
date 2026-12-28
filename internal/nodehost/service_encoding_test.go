@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 
 	sdkserve "github.com/sparkwing-dev/sparkwing/sparkwing/runtime"
@@ -55,10 +56,7 @@ func TestSDKZeroValueServiceRequestsConformToHostDecoder(t *testing.T) {
 }
 
 func TestTypeScriptZeroValueServiceRequestsConformToHostDecoder(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("TypeScript service conformance requires node")
-	}
+	node := testenv.Tool(t, "node")
 	fixture, err := filepath.Abs("../../sdk/typescript/test/fixtures/service-requests.mjs")
 	if err != nil {
 		t.Fatal(err)

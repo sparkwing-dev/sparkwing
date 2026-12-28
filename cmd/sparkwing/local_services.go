@@ -314,11 +314,17 @@ func localRunnerName() string {
 	return "local"
 }
 
+var serviceAccountHome = currentAccountHome
+
 func nativeServiceHome(goos, callerHome string) (string, error) {
 	if goos != "darwin" {
 		return callerHome, nil
 	}
 	// safety: launchd discovers login agents under the account home, regardless of HOME.
+	return serviceAccountHome()
+}
+
+func currentAccountHome() (string, error) {
 	account, err := user.Current()
 	if err != nil {
 		return "", err

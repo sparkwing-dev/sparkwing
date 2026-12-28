@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/testsupport/gitcontrol"
 
 	"github.com/sparkwing-dev/sparkwing/sparkwing"
@@ -146,9 +147,7 @@ func TestGateKeepsRaceInAnIndependentRequiredJob(t *testing.T) {
 
 func gitInit(t *testing.T, dir string) {
 	t.Helper()
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not available")
-	}
+	testenv.Tool(t, "git")
 	runTestGit(t, dir, "init")
 }
 
@@ -943,9 +942,7 @@ func TestStagedScopeSkipsNodeModules(t *testing.T) {
 
 func requireGolangciLint(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath("golangci-lint"); err != nil {
-		t.Skip("golangci-lint not available")
-	}
+	testenv.Tool(t, "golangci-lint")
 }
 
 func stepWaitsOn(w jobDocument, step, dep string) bool {

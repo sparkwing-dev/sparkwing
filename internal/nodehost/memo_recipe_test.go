@@ -17,6 +17,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 	"github.com/sparkwing-dev/sparkwing/internal/source"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 	"github.com/sparkwing-dev/sparkwing/sparkwing"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/inputs"
 	sdkserve "github.com/sparkwing-dev/sparkwing/sparkwing/runtime"
@@ -27,10 +28,7 @@ import (
 
 func typescriptMemoPlan(t *testing.T, declarations string) nodewire.PlanDoc {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("Node is required for SDK parity")
-	}
+	node := testenv.Tool(t, "node")
 	module, err := filepath.Abs("../../sdk/typescript/src/index.ts")
 	if err != nil {
 		t.Fatal(err)

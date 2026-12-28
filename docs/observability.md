@@ -214,8 +214,11 @@ detached flush, that stream stays visible in run details and maintenance seals i
 incomplete.
 The host emits a `"run logs incomplete"` operator error with the run identity,
 node when known, and
-a masked error. A failed stream is recorded as incomplete. Streams that cannot publish
-their final manifest are sealed incomplete by log maintenance after the writer
+a masked error. A failed stream is recorded as incomplete. When publishing a
+stream's final manifest fails for any reason, the host asks the controller to
+seal the stream incomplete and keep the segments already recorded. The stored
+reason is `upload failed`; the full error stays in the operator log. If that
+seal also fails, log maintenance seals the stream incomplete after the writer
 ends. If the controller cannot be reached, the host reports the loss in its
 operator log and makes a bounded attempt to record the incomplete stream.
 

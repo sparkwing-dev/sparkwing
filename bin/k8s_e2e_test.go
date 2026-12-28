@@ -10,13 +10,13 @@ import (
 	"testing"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestKubernetesE2EChartRender(t *testing.T) {
 	for _, tool := range []string{"bash", "helm", "jq", "openssl", "git"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("%s unavailable: %v", tool, err)
-		}
+		testenv.Tool(t, tool)
 	}
 	cmd := exec.Command("bash", "k8s-e2e-render-test.sh")
 	cmd.Env = append(os.Environ(), "SPARKWING_K8S_E2E_TAG=123")
@@ -101,9 +101,7 @@ func TestKubernetesE2EChartRender(t *testing.T) {
 }
 
 func TestKubernetesE2EFixtureBuildsWithCheckoutSDK(t *testing.T) {
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skipf("Go unavailable: %v", err)
-	}
+	testenv.Tool(t, "go")
 	cmd := exec.Command("go", "test", "-mod=readonly", "./...")
 	cmd.Dir = "../testdata/k8s-e2e/repo/.sparkwing"
 	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-buildvcs=false", "GOPROXY=off", "GOSUMDB=off")

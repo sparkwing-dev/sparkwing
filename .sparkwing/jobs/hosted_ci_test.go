@@ -100,6 +100,7 @@ func TestHostedCIProvesThePostgresSuitesRanAgainstARealDatabase(t *testing.T) {
 	requireWorkflowText(t, job,
 		"image: postgres:17",
 		`SPARKWING_REQUIRE_PG: "1"`,
+		`SPARKWING_REQUIRE_TOOLS: "1"`,
 		"SPARKWING_TEST_PG_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable",
 		`--health-cmd "pg_isready -U postgres"`,
 		"go test -short -timeout 20m -skip 'Postgres|Pg|BackupRestoreDrill' ./internal/store ./internal/backend ./internal/orchestrator",
@@ -272,6 +273,22 @@ func TestCanonicalBroadGateOwnsDashboardDependencyInstallation(t *testing.T) {
 	}
 	if strings.Contains(body, "pnpm --dir web run lint") {
 		t.Fatal("hosted workflow bypasses the canonical frontend-lint step")
+	}
+}
+
+func TestCanonicalPreReleaseRefusesMissingToolSkips(t *testing.T) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(readHostedCIFile(t, ".github/workflows/canonical-gates.yaml")), &doc); err != nil {
+		t.Fatal(err)
+	}
+	var required []string
+	for _, step := range mappingValue(mappingValue(mappingValue(&doc, "jobs"), "gate"), "steps").Content {
+		if value := mappingValue(mappingValue(step, "env"), "SPARKWING_REQUIRE_TOOLS"); value != nil && value.Value == "1" {
+			required = append(required, mappingValue(step, "name").Value)
+		}
+	}
+	if want := "Run canonical pre-release"; !slices.Contains(required, want) {
+		t.Fatalf("steps refusing missing-tool skips = %q; set SPARKWING_REQUIRE_TOOLS on %q", required, want)
 	}
 }
 

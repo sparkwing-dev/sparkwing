@@ -2,6 +2,7 @@ package nodehost
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 
@@ -52,6 +54,11 @@ func (d DepcacheRecords) Prepare(ctx context.Context, input NodeInput, job nodew
 		// written unmasked to the host log.
 		report = func(string, string) {}
 	}
+	var spec runspec.Spec
+	if err := json.Unmarshal(input.Accepted.Spec, &spec); err != nil {
+		return nil, fmt.Errorf("prepare caches: read the accepted run spec: %w", err)
+	}
+	complete := runsEveryStep(spec.Resolved.Settings.Options)
 	workspace := sdkWorkingDirectory(input.Entry)
 	caches := make([]directoryCache, 0, len(job.Caches))
 	var uncached []string
@@ -88,6 +95,9 @@ func (d DepcacheRecords) Prepare(ctx context.Context, input NodeInput, job nodew
 				continue
 			case result.Outcome != runstate.NodeSuccess:
 				report(level, prefix+"; not saved because the job did not succeed")
+				continue
+			case !complete:
+				report(level, prefix+"; not saved because this run was told to skip steps")
 				continue
 			}
 			size, err := d.save(ctx, current, cache)

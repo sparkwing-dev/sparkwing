@@ -144,7 +144,7 @@ func (u *nativeLogUploader) PutSegment(ctx context.Context, segment logseg.Segme
 	}
 	row := runstate.Segment{Index: int64(segment.N), Offset: offset, Size: segment.Bytes, StoredBytes: segment.StoredBytes, Digest: segment.SHA256, ObjectKey: key}
 	if !slot.Committed {
-		if err := u.commit(ctx, []runstate.Segment{row}, nil, ""); err != nil {
+		if err := u.commit(ctx, []runstate.Segment{row}, nil, false, ""); err != nil {
 			return err
 		}
 	}
@@ -173,12 +173,19 @@ func (u *nativeLogUploader) PutManifest(ctx context.Context, manifest logseg.Man
 	}
 	sum := sha256.Sum256(body)
 	check := &blob.LogUploadCheck{Subject: u.subject, Size: int64(len(body)), Digest: blob.Digest(hex.EncodeToString(sum[:]))}
-	return u.commit(ctx, u.segments, check, reason)
+	return u.commit(ctx, u.segments, check, true, reason)
+}
+
+// SealIncomplete commits the final record without a manifest object.
+func (u *nativeLogUploader) SealIncomplete(ctx context.Context, reason string) error {
+	// safety: the controller reads back every segment a commit names, so naming the recorded ones here would fail
+	// the seal whenever storage also fails reads.
+	return u.commit(ctx, nil, nil, true, reason)
 }
 
 // commit records segments, and seals the stream once the controller verifies the stored manifest. It is
 // idempotent, so a retry after a lost acknowledgement replays it.
-func (u *nativeLogUploader) commit(ctx context.Context, segments []runstate.Segment, manifest *blob.LogUploadCheck, reason string) error {
+func (u *nativeLogUploader) commit(ctx context.Context, segments []runstate.Segment, manifest *blob.LogUploadCheck, final bool, reason string) error {
 	var result struct {
 		Recorded bool `json:"recorded"`
 	}
@@ -188,10 +195,10 @@ func (u *nativeLogUploader) commit(ctx context.Context, segments []runstate.Segm
 		Final            bool                 `json:"final"`
 		Manifest         *blob.LogUploadCheck `json:"manifest,omitempty"`
 		IncompleteReason string               `json:"incomplete_reason,omitempty"`
-	}{u.subject, segments, manifest != nil, manifest, reason}
+	}{u.subject, segments, final, manifest, reason}
 	err := u.transport.request(ctx, "POST", u.pattern+"/log-manifest", u.path+"/log-manifest", "", body, &result)
 	if err == nil && !result.Recorded {
-		err = dataProtocolError("log segment commit was not acknowledged: " + strconv.FormatBool(manifest != nil))
+		err = dataProtocolError("log segment commit was not acknowledged: " + strconv.FormatBool(final))
 	}
 	return err
 }
