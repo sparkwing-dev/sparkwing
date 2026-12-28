@@ -91,7 +91,8 @@ func (l *drainingRuntimeListener) Close() error {
 
 func (l *runtimeListener) Accept() (net.Conn, error) { <-l.closed; return nil, net.ErrClosed }
 func (l *runtimeListener) Close() error              { l.once.Do(func() { close(l.closed) }); return nil }
-func (l *runtimeListener) Addr() net.Addr            { return &net.UnixAddr{Name: "runtime-fixture", Net: "unix"} }
+
+func (l *runtimeListener) Addr() net.Addr { return &net.UnixAddr{Name: "runtime-fixture", Net: "unix"} }
 
 func newRuntimeFixture(t *testing.T, controller *runtimeControllerFixture) *localRuntime {
 	t.Helper()

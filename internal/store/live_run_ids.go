@@ -2,10 +2,14 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 )
 
 // LiveRunIDs returns the requested runs that can still admit work for this tenant.
@@ -95,4 +99,31 @@ func (t *Tenant) RunsFinishedBefore(ctx context.Context, ids []string, cutoff ti
 		}
 	}
 	return finished, nil
+}
+
+// LocalCheckoutsInUseSince returns the local checkouts that supply the source of runs still unfinished at since.
+func (t *Tenant) LocalCheckoutsInUseSince(ctx context.Context, since time.Time) (_ []string, err error) {
+	rows, err := t.s.query(ctx, `SELECT id, request_json FROM runs WHERE team=? AND (finished_at IS NULL OR finished_at >= ?)`, t.team, since.UnixNano())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	var checkouts []string
+	for rows.Next() {
+		var id string
+		var body []byte
+		if err := rows.Scan(&id, &body); err != nil {
+			return nil, err
+		}
+		var accepted struct {
+			Request runspec.Request `json:"request"`
+		}
+		if err := json.Unmarshal(body, &accepted); err != nil {
+			return nil, fmt.Errorf("read the request of run %s: %w", id, err)
+		}
+		if checkout := accepted.Request.Source.Location.LocalCheckout; checkout != "" {
+			checkouts = append(checkouts, checkout)
+		}
+	}
+	return checkouts, rows.Err()
 }

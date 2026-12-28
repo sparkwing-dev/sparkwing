@@ -1,6 +1,7 @@
 package source
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -125,45 +126,72 @@ func runCheckoutNames(runs *os.Root, run string) ([]string, error) {
 	return names, nil
 }
 
-// RemoveRunCheckouts deletes a run's checkouts and their remains, and returns the size of the files it deleted.
-func RemoveRunCheckouts(runs *os.Root, run string) (size int64, err error) {
+// RemoveRunCheckouts deletes a run's checkouts and their remains. A cancelled removal leaves only remains.
+func RemoveRunCheckouts(ctx context.Context, runs *os.Root, run string) (err error) {
 	root, err := runs.OpenRoot(run)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
-		return 0, err
+		return err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
 	names, err := runCheckoutNames(runs, run)
 	if err != nil {
-		return 0, err
+		return err
 	}
+	var failure error
 	for _, name := range names {
-		removing := name
 		if !strings.HasPrefix(name, runCheckoutStaging) {
 			// safety: a half-deleted checkout must not keep the name that marks a complete one.
-			removing = runCheckoutStaging + name
-			if err := errors.Join(root.RemoveAll(removing), root.Rename(name, removing)); err != nil {
-				return size, err
+			staged := runCheckoutStaging + name
+			err := removeTree(ctx, root, staged)
+			if err == nil {
+				err = root.Rename(name, staged)
 			}
+			if err != nil {
+				failure = cmp.Or(failure, err)
+				continue
+			}
+			name = staged
 		}
-		bytes, err := treeSize(root, removing)
-		if err := errors.Join(err, root.RemoveAll(removing)); err != nil {
-			return size, err
-		}
-		size += bytes
+		failure = cmp.Or(failure, removeTree(ctx, root, name))
 	}
-	return size, nil
+	return failure
 }
 
-func treeSize(root *os.Root, name string) (size int64, err error) {
-	err = fs.WalkDir(root.FS(), name, func(_ string, entry fs.DirEntry, err error) error {
-		if err != nil || !entry.Type().IsRegular() {
+// safety: unlike os.Root.RemoveAll this stops when ctx ends and removes trees with read-only directories, such as a
+// Go module cache. It goes on past an entry it cannot remove and returns the first error.
+func removeTree(ctx context.Context, parent *os.Root, name string) (err error) {
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
+	removeErr := parent.Remove(name)
+	if removeErr == nil || errors.Is(removeErr, fs.ErrNotExist) {
+		return nil
+	}
+	info, err := parent.Lstat(name)
+	if err != nil || !info.IsDir() {
+		return removeErr
+	}
+	if info.Mode().Perm()&0o700 != 0o700 {
+		if err := parent.Chmod(name, 0o700); err != nil {
 			return err
 		}
-		info, err := entry.Info()
-		if err == nil {
-			size += info.Size()
-		}
+	}
+	dir, err := parent.OpenRoot(name)
+	if err != nil {
 		return err
-	})
-	return size, err
+	}
+	entries, failure := fs.ReadDir(dir.FS(), ".")
+	for _, entry := range entries {
+		failure = cmp.Or(failure, removeTree(ctx, dir, entry.Name()))
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	if failure = cmp.Or(dir.Close(), failure); failure != nil {
+		return failure
+	}
+	return parent.Remove(name)
 }

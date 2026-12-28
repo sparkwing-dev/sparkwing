@@ -3,6 +3,7 @@ package localcontroller
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -16,6 +17,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 )
 
@@ -144,7 +146,7 @@ func TestOneUnreadableRunDoesNotStopCheckoutCleanup(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	removed, failures, _, err := c.removeFinishedCheckouts(t.Context(), func(string) bool { return false })
+	removed, failures, err := c.removeFinishedCheckouts(t.Context(), func(string) bool { return false })
 	if removed != 1 || failures != 1 || !errors.Is(err, fs.ErrPermission) {
 		t.Errorf("removed %d with %d failures and error %v, want one of each and a permission error", removed, failures, err)
 	}
@@ -153,26 +155,92 @@ func TestOneUnreadableRunDoesNotStopCheckoutCleanup(t *testing.T) {
 	}
 }
 
-func TestAnInterruptedCheckoutRemovalLeavesNoUsableCheckout(t *testing.T) {
-	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
-		t.Skip("needs file permissions that bind this user")
-	}
+func TestAReadOnlyCheckoutIsRemovedInOnePass(t *testing.T) {
 	c, b := cleanupController(t)
-	dir := seedCheckoutRun(t, b, "interrupted", 2*time.Hour, "committed-source/locked/a")
-	if err := os.Chmod(filepath.Join(dir, "committed-source", "locked"), 0o500); err != nil {
-		t.Fatal(err)
+	dir := seedCheckoutRun(t, b, "read-only", 2*time.Hour, "committed-source/mod/pkg/a", "pipeline-source/b", "revision-committed-source/c")
+	for _, name := range []string{"committed-source/mod/pkg", "committed-source/mod", "committed-source"} {
+		if err := os.Chmod(filepath.Join(dir, name), 0o500); err != nil {
+			t.Fatal(err)
+		}
 	}
-	none := func(string) bool { return false }
-	c.cleanCheckouts(t.Context(), none)
-	if got := remainingFiles(t, dir); !slices.Equal(got, []string{"revision-committed-source/locked/a"}) {
-		t.Fatalf("run directory holds %q, want only remains under a staging name", got)
+	removed, failures, err := c.removeFinishedCheckouts(t.Context(), func(string) bool { return false })
+	if removed != 1 || failures != 0 || err != nil {
+		t.Errorf("removed %d with %d failures: %v", removed, failures, err)
 	}
-	if err := os.Chmod(filepath.Join(dir, "revision-committed-source", "locked"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	c.cleanCheckouts(t.Context(), none)
 	if got := remainingFiles(t, dir); len(got) != 0 {
-		t.Errorf("the next pass left %q", got)
+		t.Errorf("run directory holds %q", got)
+	}
+}
+
+func TestACheckoutThatSuppliesAnotherRunStays(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		finished time.Duration
+		removed  bool
+	}{{name: "unfinished"}, {name: "just finished", finished: 59 * time.Minute}, {name: "finished", finished: 61 * time.Minute, removed: true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, b := cleanupController(t)
+			outer := seedCheckoutRun(t, b, "outer", 2*time.Hour, "committed-source/checkout/a")
+			seedCheckoutRun(t, b, "inner", tc.finished)
+			request, err := json.Marshal(map[string]any{"version": 1, "request": runspec.Request{Source: runspec.Source{Location: runspec.SourceLocation{LocalCheckout: filepath.Join(outer, "committed-source", "checkout")}}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := stateSQL(t, b).ExecContext(t.Context(), `UPDATE runs SET request_json=? WHERE id='inner'`, request); err != nil {
+				t.Fatal(err)
+			}
+			link := filepath.Join(t.TempDir(), "runs")
+			if err := os.Symlink(c.runsDir, link); err != nil {
+				t.Fatal(err)
+			}
+			c.runsDir = link
+			c.cleanCheckouts(t.Context(), func(run string) bool { return run == "inner" })
+			if removed := len(remainingFiles(t, outer)) == 0; removed != tc.removed {
+				t.Errorf("checkout removed = %t, want %t", removed, tc.removed)
+			}
+		})
+	}
+}
+
+func TestCheckoutCleanupStopsWithTheController(t *testing.T) {
+	c, b := cleanupController(t)
+	seedCheckoutRun(t, b, "a", 2*time.Hour, "committed-source/a")
+	second := seedCheckoutRun(t, b, "b", 2*time.Hour, "committed-source/a")
+	ctx, cancel := context.WithCancel(t.Context())
+	removed, _, _ := c.removeFinishedCheckouts(ctx, func(string) bool { cancel(); return false })
+	if got := remainingFiles(t, second); removed != 0 || !slices.Equal(got, []string{"committed-source/a"}) {
+		t.Errorf("a stopped cleanup removed %d runs and left %q of the next one", removed, got)
+	}
+}
+
+func TestCheckoutCleanupRepeats(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, b := cleanupController(t)
+		dir := seedCheckoutRun(t, b, "repeats", 2*time.Hour)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- c.runCheckoutCleanup(ctx, func(string) bool { return false }) }()
+		synctest.Wait()
+		writeRunFiles(t, b, "repeats", "committed-source/a")
+		time.Sleep(checkoutCleanupInterval)
+		synctest.Wait()
+		if got := remainingFiles(t, dir); len(got) != 0 {
+			t.Errorf("a later pass left %q", got)
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+		if err := c.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func TestCheckoutCleanupAcceptsAHomeWithoutRuns(t *testing.T) {
+	c, _ := cleanupController(t)
+	if removed, failures, err := c.removeFinishedCheckouts(t.Context(), func(string) bool { return false }); removed != 0 || failures != 0 || err != nil {
+		t.Errorf("removed %d with %d failures: %v", removed, failures, err)
 	}
 }
 
@@ -195,7 +263,7 @@ func TestCheckoutCleanupRemovesALimitedNumberOfRunsAndLogsThem(t *testing.T) {
 	for pass, want := range []struct {
 		left int
 		log  string
-	}{{1, "runs=100 bytes=500 failures=0"}, {0, "runs=1 bytes=5 failures=0"}, {0, ""}} {
+	}{{1, "runs=100"}, {0, "runs=1"}, {0, ""}} {
 		logs.Reset()
 		c.cleanCheckouts(t.Context(), func(string) bool { return false })
 		if got := left(); got != want.left {
@@ -238,7 +306,14 @@ VALUES (?,'blocked',1,'pipeline','success',1,?,'request',1,'gh:1','host','execut
 				return false
 			}})
 		}()
-		<-cleaning
+		synctest.Wait()
+		select {
+		case <-cleaning:
+		default:
+			close(release)
+			cancel()
+			t.Fatalf("cleanup removed a checkout without asking for its tickets: %v", <-joined)
+		}
 		time.Sleep(5 * time.Second)
 		synctest.Wait()
 		if n := completions.Load(); n < 5 {
@@ -271,7 +346,7 @@ func TestCheckoutsStayWithoutTheDaemonsAdmissionRecords(t *testing.T) {
 		go func() {
 			joined <- c.Run(ctx, wingd.LocalReports{Activity: func(wingd.LocalActivity) error { return nil }, Runner: func(error) {}})
 		}()
-		time.Sleep(checkoutCleanupInterval + time.Second)
+		time.Sleep(2 * time.Second)
 		synctest.Wait()
 		if got := remainingFiles(t, dir); len(got) != 1 {
 			t.Errorf("run directory holds %q, want its checkout", got)

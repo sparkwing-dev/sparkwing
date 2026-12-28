@@ -3,9 +3,12 @@ package localcontroller
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/source"
@@ -32,49 +35,74 @@ func (c *localController) runCheckoutCleanup(ctx context.Context, holdsRun func(
 }
 
 func (c *localController) cleanCheckouts(ctx context.Context, holdsRun func(string) bool) {
-	removed, failures, size, err := c.removeFinishedCheckouts(ctx, holdsRun)
+	removed, failures, err := c.removeFinishedCheckouts(ctx, holdsRun)
 	switch {
-	case ctx.Err() != nil && removed == 0:
-	case err != nil:
-		slog.WarnContext(ctx, "run checkout cleanup incomplete", "runs", removed, "bytes", size, "failures", failures, "err", err)
+	case err != nil && ctx.Err() == nil:
+		slog.WarnContext(ctx, "run checkout cleanup incomplete", "runs", removed, "failures", failures, "first_error", err)
 	case removed > 0:
-		slog.InfoContext(ctx, "removed checkouts of finished runs", "runs", removed, "bytes", size, "failures", failures)
+		slog.InfoContext(ctx, "removed checkouts of finished runs", "runs", removed)
 	}
 }
 
-func (c *localController) removeFinishedCheckouts(ctx context.Context, holdsRun func(string) bool) (removed, failures int, size int64, err error) {
+func (c *localController) removeFinishedCheckouts(ctx context.Context, holdsRun func(string) bool) (removed, failures int, err error) {
 	runs, err := os.OpenRoot(c.runsDir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return 0, 0, 0, nil
+		return 0, 0, nil
 	}
 	if err != nil {
-		return 0, 0, 0, err
+		return 0, 0, err
 	}
 	defer func() { err = errors.Join(err, runs.Close()) }()
 	ids, err := source.RunsWithCheckouts(runs)
 	if err != nil {
-		return 0, 0, 0, err
+		return 0, 0, err
 	}
+	cutoff := time.Now().Add(-checkoutCleanupAge)
 	// safety: only a run the store records as finished is removed, so a lost database makes no checkout look abandoned.
-	finished, err := c.tenant.RunsFinishedBefore(ctx, ids, time.Now().Add(-checkoutCleanupAge))
-	if err != nil {
-		return 0, 0, 0, err
+	finished, err := c.tenant.RunsFinishedBefore(ctx, ids, cutoff)
+	if err != nil || len(finished) == 0 {
+		return 0, 0, err
 	}
+	sources, err := c.tenant.LocalCheckoutsInUseSince(ctx, cutoff)
+	if err != nil {
+		return 0, 0, err
+	}
+	nested := runsContaining(c.runsDir, sources)
 	for _, id := range finished {
-		if ctx.Err() != nil || removed == checkoutCleanupBatch {
+		if removed == checkoutCleanupBatch {
 			break
 		}
-		if holdsRun(id) {
+		if nested[id] || holdsRun(id) {
 			continue
 		}
-		bytes, removeErr := source.RemoveRunCheckouts(runs, id)
-		size += bytes
-		if removeErr != nil {
+		if removeErr := source.RemoveRunCheckouts(ctx, runs, id); removeErr != nil {
 			failures++
-			err = errors.Join(err, removeErr)
+			if err == nil {
+				err = fmt.Errorf("run %s: %w", id, removeErr)
+			}
 			continue
 		}
 		removed++
 	}
-	return removed, failures, size, err
+	return removed, failures, err
+}
+
+// safety: a job can start another run from inside its own run's checkout, and that run works there in place after the
+// first one finishes.
+func runsContaining(runsDir string, sources []string) map[string]bool {
+	resolve := func(path string) string {
+		if resolved, err := filepath.EvalSymlinks(path); err == nil {
+			return resolved
+		}
+		return path
+	}
+	root := resolve(runsDir)
+	runs := make(map[string]bool)
+	for _, path := range sources {
+		if relative, err := filepath.Rel(root, resolve(path)); err == nil && filepath.IsLocal(relative) {
+			run, _, _ := strings.Cut(filepath.ToSlash(relative), "/")
+			runs[run] = true
+		}
+	}
+	return runs
 }

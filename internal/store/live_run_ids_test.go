@@ -2,8 +2,10 @@ package store_test
 
 import (
 	"maps"
+	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
@@ -57,5 +59,48 @@ func TestAdmissionRunIDsFilterEveryBatchByTenantAndState(t *testing.T) {
 				t.Errorf("terminal runs = %v, %v; want %v", terminal, err, tc.terminal)
 			}
 		})
+	}
+}
+
+func TestCheckoutCleanupQueriesSelectByTenantAndFinishTime(t *testing.T) {
+	ctx := t.Context()
+	st := storetest.Open(t)
+	local, other := tenantFor(t, st, "local-runs"), tenantFor(t, st, "other-runs")
+	cutoff := time.Unix(1_000, 0)
+	seed := func(tenant *store.Tenant, id string, finished any) {
+		t.Helper()
+		status := "success"
+		if finished == nil {
+			status = "running"
+		}
+		if err := tenant.TestOnlySeedRun(ctx, store.Run{RunSummary: runstate.RunSummary{ID: id, Pipeline: "build", Status: status}}); err != nil {
+			t.Fatal(err)
+		}
+		request := []byte(`{"version":1,"request":{"source":{"location":{"local_checkout":"/source/` + id + `"}}}}`)
+		if _, err := st.DB().ExecContext(ctx, storetest.Rebind(st, "UPDATE runs SET finished_at=?,request_json=? WHERE team=? AND id=?"), finished, request, tenant.Team(), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := make([]string, 134)
+	for i := range ids {
+		ids[i] = "run-" + strconv.Itoa(i)
+	}
+	before, after := cutoff.Add(-1).UnixNano(), cutoff.UnixNano()
+	seed(local, ids[0], before)
+	seed(local, ids[1], after)
+	seed(local, ids[2], nil)
+	seed(local, ids[130], before)
+	seed(local, "not-asked", before)
+	seed(other, ids[131], before)
+	seed(other, ids[132], nil)
+
+	finished, err := local.RunsFinishedBefore(ctx, ids, cutoff)
+	if want := []string{ids[0], ids[130]}; err != nil || !slices.Equal(finished, want) {
+		t.Errorf("finished runs = %q, %v; want %q", finished, err, want)
+	}
+	checkouts, err := local.LocalCheckoutsInUseSince(ctx, cutoff)
+	slices.Sort(checkouts)
+	if want := []string{"/source/run-1", "/source/run-2"}; err != nil || !slices.Equal(checkouts, want) {
+		t.Errorf("checkouts in use = %q, %v; want %q", checkouts, err, want)
 	}
 }
