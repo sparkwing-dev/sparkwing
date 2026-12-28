@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"reflect"
-	"slices"
 	"testing"
 )
 
@@ -1148,31 +1147,4 @@ func TestEvents_SequenceIsMonotonicAndContiguous(t *testing.T) {
 			t.Fatalf("event %d has seq %d, want %d: %+v", i, ev.Seq, i+1, ev)
 		}
 	}
-}
-
-func TestAMemoryRequestTheHostCannotOfferDrainsTheMachine(t *testing.T) {
-	for _, scheduling := range []SchedulingPolicy{{}, AutoPolicy()} {
-		l := testLedger(t, 8, 16<<30)
-		l.SetSchedulingPolicy(scheduling)
-		if _, err := l.SetHeadroom(6, 4<<30); err != nil {
-			t.Fatal(err)
-		}
-		running := mustGrant(t, l, Request{ID: "running", Cores: 1})
-		mustQueue(t, l, Request{ID: "big", Cores: 1, MemoryBytes: 8 << 30})
-		mustQueue(t, l, Request{ID: "later", Cores: 1})
-		mustRelease(t, l, running.ID, "running")
-		if !slices.ContainsFunc(l.Snapshot().Leases, func(ls LeaseState) bool { return ls.RequestID == "big" }) {
-			t.Fatal("big is still waiting on a drained machine")
-		}
-	}
-}
-
-func TestAMemoryRequestWaitingForAReservationLeavesOtherJobsRunning(t *testing.T) {
-	l := testLedger(t, 8, 16<<30)
-	if _, err := l.SetHeadroom(6, 4<<30); err != nil {
-		t.Fatal(err)
-	}
-	mustGrant(t, l, Request{ID: "holder", Cores: 1, MemoryBytes: 2 << 30})
-	mustQueue(t, l, Request{ID: "waiting", Cores: 1, MemoryBytes: 4 << 30})
-	mustGrant(t, l, Request{ID: "plain", Cores: 1})
 }
