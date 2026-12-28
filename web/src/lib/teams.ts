@@ -1,5 +1,5 @@
 import { listPages } from "./listPages";
-import { authFetch } from "./api";
+import { authFetch, readError, readOptional, readRefusal } from "./api";
 
 export type Role = "owner" | "editor" | "reader";
 
@@ -115,24 +115,8 @@ export async function failure(
   res: Response,
   action: string,
 ): Promise<TeamApiError> {
-  let detail = "";
-  let reason = "";
-  try {
-    const text = (await res.text()).trim();
-    try {
-      const body = JSON.parse(text) as {
-        error?: { message?: string; details?: { reason?: unknown } };
-      };
-      detail = body.error?.message || text;
-      const given = body.error?.details?.reason;
-      reason = typeof given === "string" ? given : "";
-    } catch {
-      detail = text;
-    }
-  } catch {
-    detail = "";
-  }
-  if (res.status === 403 && !detail) detail = "your role does not allow this";
+  const { message, text, reason } = await readRefusal(res);
+  const detail = message || text || (res.status === 403 ? "your role does not allow this" : "");
   return new TeamApiError(
     res.status,
     detail ? `${action}: ${detail}` : `${action} failed (${res.status})`,
@@ -160,56 +144,46 @@ export async function send(
   return res;
 }
 
+// A controller that predates the route answers 404 and has no teams.
 export async function getCapabilities(): Promise<Capabilities | null> {
-  try {
-    const res = await authFetch("/api/v1/capabilities");
-    if (!res.ok) return null;
-    return (await res.json()) as Capabilities;
-  } catch {
-    return null;
-  }
+  return readOptional("/api/v1/capabilities", "Reading capabilities");
 }
 
 export type MeResult =
   | { kind: "member"; me: Me }
   | { kind: "no-team"; me: NoTeamMe }
   | { kind: "waitlisted"; me: WaitlistedMe }
-  | { kind: "operator" }
-  | { kind: "unavailable" };
+  | { kind: "operator" };
 
 // An operator signed in with a token holds no team identity, and the controller
 // refuses /me for that session; the refusal means "no account", not "signed out".
 export async function getMe(): Promise<MeResult> {
-  try {
-    const res = await authFetch("/api/v1/me", {}, { speaksForSession: false });
-    if ([401, 403, 404].includes(res.status)) return { kind: "operator" };
-    if (!res.ok) return { kind: "unavailable" };
-    const body = (await res.json()) as Partial<Me>;
-    if (!body.user) return { kind: "operator" };
-    if (!body.active_team) {
-      return {
-        kind: body.waitlisted ? "waitlisted" : "no-team",
-        me: {
-          user: body.user,
-          memberships: body.memberships ?? [],
-          invitations: body.invitations ?? [],
-          waitlisted: body.waitlisted ?? false,
-          admission_email: body.admission_email ?? false,
-          operator_console: body.operator_console,
-        },
-      };
-    }
+  const res = await authFetch("/api/v1/me", {}, { speaksForSession: false });
+  if ([401, 403, 404].includes(res.status)) return { kind: "operator" };
+  if (!res.ok) throw await readError(res, "Reading your account");
+  const body = (await res.json()) as Partial<Me>;
+  if (!body.user) return { kind: "operator" };
+  if (!body.active_team) {
     return {
-      kind: "member",
+      kind: body.waitlisted ? "waitlisted" : "no-team",
       me: {
-        ...(body as Me),
+        user: body.user,
         memberships: body.memberships ?? [],
         invitations: body.invitations ?? [],
+        waitlisted: body.waitlisted ?? false,
+        admission_email: body.admission_email ?? false,
+        operator_console: body.operator_console,
       },
     };
-  } catch {
-    return { kind: "unavailable" };
   }
+  return {
+    kind: "member",
+    me: {
+      ...(body as Me),
+      memberships: body.memberships ?? [],
+      invitations: body.invitations ?? [],
+    },
+  };
 }
 
 export async function switchTeam(slug: string): Promise<void> {

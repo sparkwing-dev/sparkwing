@@ -67,10 +67,18 @@ export default function TrendCharts({
   hours?: number;
 }) {
   const [points, setPoints] = useState<TrendPoint[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const resp = await getTrends({ pipeline, hours });
-    setPoints(resp.points || []);
+    try {
+      const resp = await getTrends({ pipeline, hours });
+      setPoints(resp.points || []);
+      setLoadError(null);
+    } catch (e) {
+      // The points on screen may belong to a range the reader has left.
+      setPoints([]);
+      setLoadError(`${e instanceof Error ? e.message : String(e)} Retrying automatically.`);
+    }
   }, [pipeline, hours]);
 
   useEffect(() => {
@@ -84,6 +92,14 @@ export default function TrendCharts({
       clearInterval(i);
     };
   }, [refresh]);
+
+  if (loadError) {
+    return (
+      <div role="alert" className="text-xs text-[var(--warning)] p-4">
+        {loadError}
+      </div>
+    );
+  }
 
   if (points.length < 2) {
     return (

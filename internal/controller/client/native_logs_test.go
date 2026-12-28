@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -149,6 +150,7 @@ type fakeLogStore struct {
 	sealed                 bool
 	losePut, loseCommit    map[string]bool
 	puts, refused, commits int
+	sentKeys               []string
 }
 
 func (f *fakeLogStore) handle(request *http.Request) (*http.Response, error) {
@@ -198,6 +200,7 @@ func (f *fakeLogStore) handle(request *http.Request) (*http.Response, error) {
 		}
 		key := "commit"
 		for _, segment := range body.Segments {
+			f.sentKeys = append(f.sentKeys, segment.ObjectKey)
 			if !verify(segment.Index, segment.StoredBytes, segment.Digest) {
 				return engineResponse(409, `{"code":"integrity_failure","message":"stored segment differs"}`), nil
 			}
@@ -264,6 +267,24 @@ func TestNativeLogUploaderRecoversLostUploadAndCommitResponses(t *testing.T) {
 	}
 	if !bytes.Equal(store.objects["3"], bodies[2]) {
 		t.Fatal("a later segment was blocked behind a recovered one")
+	}
+}
+
+// The controller owns object keys and an earlier controller refuses one that differs from its own, so a runner sends
+// none.
+func TestNativeLogUploaderSendsNoObjectKeys(t *testing.T) {
+	subject := blob.LogSubject{Kind: blob.LogJobAttempt, Team: "team", RunID: "run", Attempt: &runspec.AttemptIdentity{Team: "team", RunID: "run", NodeID: "Deploy", Attempt: 1, Generation: 1}}
+	store := &fakeLogStore{t: t, subject: subject, objects: map[string][]byte{}, committed: map[int64]bool{}}
+	uploader := &nativeLogUploader{transport: testEngine(t, store.handle), subject: subject, pattern: "/api/v1/runs/{run}/jobs/{job}", path: "/api/v1/runs/run/jobs/Deploy"}
+	body := []byte("one")
+	if err := uploader.PutSegment(t.Context(), logSegment(1, body), body); err != nil {
+		t.Fatal(err)
+	}
+	if err := uploader.PutManifest(t.Context(), logseg.Manifest{Subject: &subject, Status: logseg.StatusComplete}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"", ""}; !slices.Equal(store.sentKeys, want) {
+		t.Fatalf("segment and final commits sent object keys %q, want %q", store.sentKeys, want)
 	}
 }
 

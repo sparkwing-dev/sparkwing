@@ -35,7 +35,9 @@ The runs list shows loading rows until its first response arrives, so "No runs
 yet" appears only after the controller answers with no runs. A read that outlives
 its deadline says the controller did not answer and may be busy. Home, Runs and
 Fleet skip a refresh while the previous one is still pending, and Home allows its
-overview read 60 seconds. Fleet keeps its last inventory when a refresh times out.
+overview read 60 seconds. When a refresh fails, Home, Fleet, Queue, Capacity and
+Crons show the error beside the last answer they had. A failed account or team
+lookup shows its error in place of the page and is tried again every 5 seconds.
 
 Run submission refusals show an explanation and remedy. Server errors in run
 lists, details and submission show retry guidance, the support contact and the

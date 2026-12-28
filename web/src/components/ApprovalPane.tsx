@@ -22,8 +22,12 @@ export default function ApprovalPane({ runID, nodeID, onResolved }: Props) {
     setAppr(null);
     setError(null);
     (async () => {
-      const a = await getApproval(runID, nodeID);
-      if (!cancelled) setAppr(a);
+      try {
+        const a = await getApproval(runID, nodeID);
+        if (!cancelled) setAppr(a);
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+      }
     })();
     return () => {
       cancelled = true;
@@ -46,6 +50,9 @@ export default function ApprovalPane({ runID, nodeID, onResolved }: Props) {
   }
 
   if (!appr) {
+    if (error) {
+      return <div role="alert" className="text-sm text-[var(--warning)] p-3">{error}</div>;
+    }
     return (
       <div className="text-sm text-[var(--muted)] p-3">Loading approval...</div>
     );

@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -77,7 +76,7 @@ func NewResolver(config Config) (*Resolver, error) {
 		config.LocalBuildDirectory = filepath.Clean(config.LocalBuildDirectory)
 	}
 	if config.HTTPClient == nil {
-		config.HTTPClient = http.DefaultClient
+		config.HTTPClient = releaseasset.NewClient()
 	}
 	return &Resolver{config: config, installed: installedExecutable, stamp: defaultStamper}, nil
 }

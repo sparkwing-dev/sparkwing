@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"time"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
@@ -15,22 +16,31 @@ import (
 
 // PrepareLogWrite checks the exact current writer and returns the run's sealed retention class.
 func (t *Tenant) PrepareLogWrite(ctx context.Context, subject blob.LogSubject, actor runstate.Actor) (string, error) {
+	class, _, err := t.PrepareLogCommit(ctx, subject, actor, nil)
+	return class, err
+}
+
+// PrepareLogCommit checks the writer as PrepareLogWrite does and returns the object key of every open slot from the
+// lowest requested index up, by index. A slot nobody opened has no key, so the controller can commit nothing to it.
+func (t *Tenant) PrepareLogCommit(ctx context.Context, subject blob.LogSubject, actor runstate.Actor, indexes []int64) (string, map[int64]string, error) {
 	if subject.Team != string(t.team) {
-		return "", authorityError(hosterr.Forbidden, "log belongs to another team")
+		return "", nil, authorityError(hosterr.Forbidden, "log belongs to another team")
 	}
-	if err := subject.Validate(); err != nil {
-		return "", authorityError(apierr.BadRequest, "invalid log subject")
+	identity, err := logIdentity(subject)
+	if err != nil {
+		return "", nil, err
 	}
 	var class string
-	err := t.s.inTx(ctx, func(tx *storeTx) error {
+	var keys map[int64]string
+	err = t.s.inTx(ctx, func(tx *storeTx) error {
 		var err error
-		class, err = t.prepareLogWriteTx(ctx, tx, subject, actor)
+		if class, err = t.prepareLogWriteTx(ctx, tx, subject, actor); err != nil || len(indexes) == 0 {
+			return err
+		}
+		keys, err = logSlotKeysTx(ctx, tx, t.team, subject.RunID, identity.id, slices.Min(indexes))
 		return err
 	})
-	if err != nil {
-		return "", err
-	}
-	return class, nil
+	return class, keys, err
 }
 
 func (t *Tenant) prepareLogWriteTx(ctx context.Context, tx *storeTx, subject blob.LogSubject, actor runstate.Actor) (string, error) {
@@ -57,10 +67,11 @@ func (t *Tenant) prepareLogWriteTx(ctx context.Context, tx *storeTx, subject blo
 	return class, nil
 }
 
-// LogSlot is what a signed log upload may store: its byte size and upload deadline, both fixed when first signed,
-// and whether its object is already committed, in which case the uploader has nothing left to send.
+// LogSlot is what a signed log upload may store: its object key, byte size and upload deadline, all fixed when first
+// signed, and whether its object is already committed, in which case the uploader has nothing left to send.
 type LogSlot struct {
 	RetentionClass string
+	ObjectKey      string
 	Size           int64
 	UploadExpires  time.Time
 	Committed      bool
@@ -96,7 +107,7 @@ func (t *Tenant) OpenLogSlot(ctx context.Context, subject blob.LogSubject, actor
 		}
 		now := tx.now(ctx)
 		if slot.found {
-			out.Size, out.Committed = slot.size, slot.committed
+			out.ObjectKey, out.Size, out.Committed = slot.key, slot.size, slot.committed
 			out.UploadExpires = time.Unix(0, slot.created).Add(limits.LogUploadURLTTL)
 			if !slot.committed && !now.Before(out.UploadExpires) {
 				return authorityError(apierr.Conflict, "log upload slot expired before its object was committed")
@@ -107,7 +118,7 @@ func (t *Tenant) OpenLogSlot(ctx context.Context, subject blob.LogSubject, actor
 		if err != nil {
 			return err
 		}
-		out.Size, out.UploadExpires = size, now.Add(limits.LogUploadURLTTL)
+		out.ObjectKey, out.Size, out.UploadExpires = key, size, now.Add(limits.LogUploadURLTTL)
 		return openLogSlotTx(ctx, tx, t.team, subject.RunID, identity, index, size, key, false)
 	})
 	return out, err

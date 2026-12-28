@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -243,7 +242,8 @@ type httpStatusError struct{ code int }
 func (e httpStatusError) Error() string { return fmt.Sprintf("HTTP %d", e.code) }
 
 func downloadFile(url, dst string, maxBytes int64) error {
-	client := &http.Client{Timeout: 60 * time.Second}
+	client := releaseasset.NewClient()
+	defer client.CloseIdleConnections()
 	body, err := releaseasset.Download(context.Background(), client, url, maxBytes)
 	if err != nil {
 		var status releaseasset.HTTPStatusError
