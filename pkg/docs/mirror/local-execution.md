@@ -927,16 +927,11 @@ the check or its preparation waits for normal admission.
 
 A verified hit finishes without a machine reservation or queue entry.
 On a miss, the local run view shows a running attempt and its admission
-wait detail. If the job's host dies and the award lapses during the wait, the
-store counts a disruption. An unstarted award lapses without using a disruption.
-
-When the machine grants the job, the attempt's start time moves to that grant,
-so its recorded time excludes the wait. The `job_started` event keeps the
-original time. Moving the start is best effort: a full event buffer, a
-controller shutdown or crash, or a database error can lose the grant record,
-and that attempt then keeps the wait. One such attempt can keep the job out of
-the [CPU burst lane](admission.md#cpu-burst-lane) for up to 20 runs.
-
+wait detail. Its elapsed time includes that wait until the attempt ends. The
+host then reports when the machine admitted the job, and the recorded attempt
+starts at that time. The `job_started` event keeps the original time. If its
+host dies and the award lapses during this wait, the store counts a
+disruption. An unstarted award lapses without using a disruption.
 The host checks the memo again and runs the body and its cleanup under
 the lease. Source prepared for the early check is closed outside the lease.
 Busy local work does not prevent jobs from becoming ready for overflow.

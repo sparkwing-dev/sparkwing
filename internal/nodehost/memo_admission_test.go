@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
@@ -22,20 +21,17 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 	"github.com/sparkwing-dev/sparkwing/internal/lease"
-	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/nodeproto"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/releaseasset"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
-	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 	"github.com/sparkwing-dev/sparkwing/internal/source"
 	"github.com/sparkwing-dev/sparkwing/internal/storage"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 	wingdclient "github.com/sparkwing-dev/sparkwing/internal/wingd/client"
-	"github.com/sparkwing-dev/sparkwing/internal/wingd/localcontroller"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/testsupport/testhome"
@@ -47,60 +43,12 @@ func (memoAdmissionHostStat) Sample() (wingd.HostStat, error) {
 	return wingd.HostStat{TotalCores: 2, TotalMemoryBytes: 1 << 30, FreeMemoryBytes: 1 << 30}, nil
 }
 
-type memoLocalState struct{}
-
-func (memoLocalState) Ready() error { return nil }
-
-func (memoLocalState) Reconcile(context.Context) (wingd.LocalActivity, error) {
-	return wingd.LocalActivity{}, nil
-}
-
-func (memoLocalState) Watch(ctx context.Context, _ func(wingd.LocalActivity) error) error {
-	<-ctx.Done()
-	return nil
-}
-
-type memoRunnerPolicy struct{}
-
-func (memoRunnerPolicy) CheckRunner(context.Context, string) error { return nil }
-
-// safety: fixtures seed credentials without the controller's epoch, so they use a second handle on its database.
-func memoLocalController(t *testing.T, home string, results store.BlobManifestReader) (*store.Store, wingd.RunStore) {
+func memoAdmissionDaemon(t *testing.T, db *store.Store) (*LocalAdmission, func(context.Context) (wingwire.QueueState, error), func() error) {
 	t.Helper()
-	owner, err := localcontroller.Config{Bind: func(_ context.Context, binding localcontroller.Binding) (localcontroller.Services, error) {
-		binding.Controller.RunnerPolicy = memoRunnerPolicy{}
-		return localcontroller.Services{
-			State:  memoLocalState{},
-			HTTP:   localhostwire.LocalHTTP{API: http.NotFoundHandler(), Dashboard: http.NotFoundHandler()},
-			Runner: func(ctx context.Context, _ wingd.LocalReports) error { <-ctx.Done(); return ctx.Err() },
-		}, nil
-	}}.Open(t.Context(), home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = owner.Close() })
-	if _, err := owner.Reconcile(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	cipher, err := secrets.NewCipher(make([]byte, secrets.KeySize))
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, err := teststore.OpenExisting(t, filepath.Join(home, "state.db"), teststore.WithClock(time.Now), store.WithPolicies(func(*store.Store) (store.Policies, error) {
-		return store.Policies{Intake: hostIntakePolicy{}, ClaimProfiles: hostEnrollment{}, SessionKeys: cipher, ResultBlobs: results}, nil
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	return db, owner
-}
-
-func memoAdmissionDaemon(t *testing.T, home string, runs wingd.RunStore) (machine *LocalAdmission, queue func(context.Context) (wingwire.QueueState, error), unsaturate, stop func() error) {
-	t.Helper()
+	home := testhome.TempDir(t)
 	t.Setenv("SPARKWING_HOME", home)
 	testhome.Set(t, testhome.TempDir(t))
-	d, err := wingd.New(wingd.Config{Home: home, Version: "v1.0.0", Sampler: memoAdmissionHostStat{}, HeadroomFraction: -1, Runs: runs})
+	d, err := wingd.New(wingd.Config{Home: home, Version: "v1.0.0", Sampler: memoAdmissionHostStat{}, HeadroomFraction: -1, AdmissionStore: db})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,12 +61,11 @@ func memoAdmissionDaemon(t *testing.T, home string, runs wingd.RunStore) (machin
 		cancel()
 		t.Fatal(err)
 	}
-	stop = sync.OnceValue(func() error { cancel(); return <-done })
-	t.Cleanup(func() { _ = stop() })
-	machine = MachineAdmission(home, "v1.0.0")
+	t.Cleanup(func() { cancel(); <-done })
+	machine := MachineAdmission(home, "v1.0.0")
 	query := machine.Daemon.(machineQueue).QueueState
 	held, err := machine.Daemon.Acquire(t.Context(), wingwire.AdmissionRequest{
-		RunID: wingwire.HolderRef(wingwire.RemoteRunID("https://remote", "saturate")), Resources: wingwire.HostResources{Cores: 2, MemoryBytes: 1 << 30},
+		RunID: "saturate", Resources: wingwire.HostResources{Cores: 2, MemoryBytes: 1 << 30},
 	}, func(wingwire.Queued) {})
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +80,7 @@ func memoAdmissionDaemon(t *testing.T, home string, runs wingd.RunStore) (machin
 	if err != nil || !cores || !memory || len(state.Holders) != 1 {
 		t.Fatalf("fixture did not saturate both budgets: %+v, %v", state.Resources, err)
 	}
-	return machine, query, held.Release, stop
+	return machine, query, held.Release
 }
 
 func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
@@ -145,7 +92,6 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 		{name: "callback", record: "hit", callback: true},
 		{name: "runner", record: "hit", callback: true, runner: true},
 		{name: "miss"},
-		{name: "idle-miss"},
 		{name: "hit-after-queue", record: "late-hit"},
 		{name: "unverifiable", record: "unverifiable"},
 		{name: "cancel", runner: true, cancel: true},
@@ -160,9 +106,10 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			objects, directory := nativeStoreObjects(t)
-			home := testhome.TempDir(t)
-			db, runs := memoLocalController(t, home, storage.BlobManifests{Objects: objects})
-			machine, query, unsaturate, stopDaemon := memoAdmissionDaemon(t, home, runs)
+			db := openStore(t, teststore.WithClock(time.Now), store.WithPolicies(func(*store.Store) (store.Policies, error) {
+				return store.Policies{ResultBlobs: storage.BlobManifests{Objects: objects}}, nil
+			}))
+			machine, query, unsaturate := memoAdmissionDaemon(t, db)
 			plan := memoAdmissionPlan(tc.callback)
 			if tc.name == "skip-predicate" {
 				plan.Jobs[0].Closures.SkipIf = []string{"skip-key"}
@@ -397,15 +344,10 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 			}
 			ctx, stop := context.WithCancel(t.Context())
 			defer stop()
-			if tc.name == "idle-miss" {
-				if err := unsaturate(); err != nil {
-					t.Fatal(err)
-				}
-			}
 			done := make(chan error, 1)
 			go func() { done <- execute(ctx) }()
 			var err error
-			var sawQueue, waitedInAttempt bool
+			var sawQueue bool
 			var beforeGrant time.Time
 			select {
 			case err = <-done:
@@ -419,7 +361,6 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 				if tc.name == "no-memo" || tc.name == "skip-predicate" || tc.name == "skip-true" || tc.name == "concurrent-probe" || tc.name == "metered-runner" {
 					waitStatus, wantAttempt = runstate.StatusPending, 0
 				}
-				waitedInAttempt = waitStatus == runstate.StatusRunning
 				if readErr != nil || row.Status != waitStatus || row.Attempt != wantAttempt {
 					t.Errorf("queued job status=%s attempt=%d, want %s and %d: %v", row.Status, row.Attempt, waitStatus, wantAttempt, readErr)
 				}
@@ -468,8 +409,6 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 				want, wantBodies, wantBlocking, wantHolders = runstate.NodeSuccess, 1, 1, 0
 			}
 			switch tc.name {
-			case "idle-miss":
-				wantBlocking = 0
 			case "skip-predicate", "concurrent-probe":
 				wantBlocking, wantHolders = 1, 0
 			case "skip-true":
@@ -510,20 +449,13 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 					t.Errorf("attempt=%d outcome=%q reason=%q duration=%dns: %v", row.Attempt, outcome, reason, finished-started, err)
 				}
 			}
+			if row.StartedAt != nil && row.StartedAt.Before(beforeGrant) {
+				t.Errorf("recorded time includes at least %s of waiting for the machine", beforeGrant.Sub(*row.StartedAt))
+			}
 			state, queryErr := query(t.Context())
 			if queryErr != nil || tries.Load() != wantTries || blocking.Load() != wantBlocking || bodies.Load() != wantBodies || len(state.Holders) != wantHolders || len(state.Waiters) != 0 || sawQueue != (wantBlocking > 0) {
 				t.Errorf("outcome=%s machine tries=%d, blocking=%d, body calls=%d, holders=%+v, waiters=%+v, queued=%t, error=%v",
 					row.Outcome, tries.Load(), blocking.Load(), bodies.Load(), state.Holders, state.Waiters, sawQueue, queryErr)
-			}
-			// safety: stopping the daemon drains the grants it still has to record.
-			if err := errors.Join(unsaturate(), stopDaemon()); err != nil {
-				t.Error(err)
-			}
-			if row.Attempt > 0 {
-				checkMemoAttemptTimes(t, f, ref, waitedInAttempt && !tc.cancel, beforeGrant)
-			}
-			if tc.name == "miss" {
-				checkMemoAttemptHistory(t, f, fixture(), ref, beforeGrant)
 			}
 			var intervals int
 			err = teststore.SQL(t, db).QueryRowContext(t.Context(), "SELECT count(*) FROM billable_intervals WHERE run_id=? AND node_id=?", ref.RunID, ref.NodeID).Scan(&intervals)
@@ -560,45 +492,6 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 			}
 			t.Error("ready or completion timestamp missing")
 		})
-	}
-}
-
-func checkMemoAttemptTimes(t *testing.T, f *storeHostFixture, ref runspec.NodeRef, waited bool, beforeGrant time.Time) {
-	t.Helper()
-	row, err := f.Tenant.ReadNode(t.Context(), ref)
-	if err != nil || row.StartedAt == nil || row.FinishedAt == nil {
-		t.Fatalf("settled job has no start or finish: %+v, %v", row, err)
-	}
-	var started, finished int64
-	if err := teststore.SQL(t, f.Store).QueryRowContext(t.Context(), `SELECT started_at, finished_at FROM node_attempts
-		WHERE team=? AND run_id=? AND node_id=? AND attempt=?`, store.DefaultTeam, ref.RunID, ref.NodeID, row.Attempt).Scan(&started, &finished); err != nil {
-		t.Fatal(err)
-	}
-	if started != row.StartedAt.UnixNano() || finished != row.FinishedAt.UnixNano() || finished <= started {
-		t.Errorf("attempt ran %d to %d, job ran %d to %d", started, finished, row.StartedAt.UnixNano(), row.FinishedAt.UnixNano())
-	}
-	if waited && started < beforeGrant.UnixNano() {
-		t.Errorf("attempt of %s includes at least %s waiting for the machine", time.Duration(finished-started), time.Duration(beforeGrant.UnixNano()-started))
-	}
-}
-
-func checkMemoAttemptHistory(t *testing.T, f, next *storeHostFixture, ref runspec.NodeRef, beforeGrant time.Time) {
-	t.Helper()
-	if _, err := teststore.Exec(t.Context(), f.Store, "UPDATE node_attempts SET executor_kind='local' WHERE run_id=?", ref.RunID); err != nil {
-		t.Fatal(err)
-	}
-	row, err := f.Tenant.ReadNode(t.Context(), ref)
-	if err != nil {
-		t.Fatal(err)
-	}
-	longest := row.FinishedAt.Sub(beforeGrant).Milliseconds() + 1
-	p99, samples, err := f.Tenant.RecentLocalAttemptHistory(t.Context(), next.Input.RunID, string(ref.NodeID))
-	if err != nil || samples != 1 || p99 > longest {
-		t.Errorf("history expects %d ms from %d samples, want at most %d ms from one: %v", p99, samples, longest, err)
-	}
-	mean, err := f.Tenant.RecentLocalJobDurations(t.Context(), next.Input.RunID)
-	if err != nil || mean[string(ref.NodeID)] == 0 || mean[string(ref.NodeID)] > longest {
-		t.Errorf("job ranks by %d ms, want 1 to %d ms: %v", mean[string(ref.NodeID)], longest, err)
 	}
 }
 

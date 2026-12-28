@@ -7,13 +7,12 @@ import (
 )
 
 type admissionEventObserver interface {
-	RecordAdmissionEvent(ctx context.Context, holder, kind string, at time.Time, data map[string]any) error
+	RecordAdmissionEvent(context.Context, string, string, map[string]any) error
 }
 
 type admissionRunEvent struct {
 	holder string
 	kind   string
-	at     time.Time
 	data   map[string]any
 }
 
@@ -36,7 +35,7 @@ func (d *Daemon) startAdmissionProjection(ctx context.Context) func() {
 				d.cfg.logf("run admission events: shutdown deadline dropped %d records", 1+len(events))
 				return
 			}
-			if err := observer.RecordAdmissionEvent(ctx, event.holder, event.kind, event.at, event.data); err != nil {
+			if err := observer.RecordAdmissionEvent(ctx, event.holder, event.kind, event.data); err != nil {
 				d.cfg.logf("run admission event: %v", err)
 			}
 		}
@@ -55,7 +54,7 @@ func (d *Daemon) startAdmissionProjection(ctx context.Context) func() {
 
 func (d *Daemon) stageAdmissionRunEvent(holder, kind string, data map[string]any) {
 	if d.admissionProjection != nil {
-		d.admissionRunEvents = append(d.admissionRunEvents, admissionRunEvent{holder, kind, d.now(), maps.Clone(data)})
+		d.admissionRunEvents = append(d.admissionRunEvents, admissionRunEvent{holder, kind, maps.Clone(data)})
 	}
 }
 

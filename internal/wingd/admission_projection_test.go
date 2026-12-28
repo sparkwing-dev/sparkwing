@@ -23,7 +23,7 @@ type blockedAdmissionProjection struct {
 
 func (*blockedAdmissionProjection) IsRunTerminal(wingwire.RunID) (bool, error) { return false, nil }
 
-func (s *blockedAdmissionProjection) RecordAdmissionEvent(ctx context.Context, _, kind string, _ time.Time, _ map[string]any) error {
+func (s *blockedAdmissionProjection) RecordAdmissionEvent(ctx context.Context, _, kind string, _ map[string]any) error {
 	s.entered <- kind
 	select {
 	case <-s.release:
@@ -122,38 +122,6 @@ func TestAdmissionProjectionShutdownCancelsBlockedObserver(t *testing.T) {
 		}
 		if !strings.Contains(log.String(), "shutdown deadline dropped 1 records") {
 			t.Errorf("missing abandoned event report: %s", log.String())
-		}
-	})
-}
-
-type timedAdmissionProjection struct {
-	RunStore
-	release chan struct{}
-	times   map[string]time.Time
-}
-
-func (s *timedAdmissionProjection) RecordAdmissionEvent(_ context.Context, _, kind string, at time.Time, _ map[string]any) error {
-	<-s.release
-	s.times[kind] = at
-	return nil
-}
-
-func TestDelayedAdmissionProjectionKeepsTheGrantTime(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		recorder := &timedAdmissionProjection{release: make(chan struct{}), times: map[string]time.Time{}}
-		d := &Daemon{cfg: Config{Runs: recorder}}
-		stopProjection := d.startAdmissionProjection(t.Context())
-		d.stageAdmissionRunEvent("holder", "queued", nil)
-		time.Sleep(time.Minute)
-		granted := time.Now()
-		d.stageAdmissionRunEvent("holder", "grant", nil)
-		d.publishAdmissionRunEvents()
-		synctest.Wait()
-		time.Sleep(time.Minute)
-		close(recorder.release)
-		stopProjection()
-		if got := recorder.times["grant"]; !got.Equal(granted) {
-			t.Errorf("grant recorded at %v, want its own time %v", got, granted)
 		}
 	})
 }

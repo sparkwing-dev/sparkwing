@@ -133,9 +133,10 @@ type transitionExtra struct {
 	Attempt     *runstate.NodeAttempt
 	RetryAt     *time.Time
 	ExitedAt    *time.Time `json:"-"`
+	AdmittedAt  *time.Time `json:"-"`
 }
 
-// safety: event time comes from the store clock; ExitedAt only observes execution completion.
+// safety: event time comes from the store clock; ExitedAt and AdmittedAt only bound the time the attempt ran.
 type nodeTransition struct {
 	Ref           runspec.NodeRef
 	To            runstate.NodeState
@@ -789,6 +790,7 @@ func applyNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row *runstate.
 		return nil
 	}
 	finished := nodeFinishedAt(*row, change, now)
+	row.StartedAt = nodeStartedAt(*row, change, finished)
 	if row.Status == runstate.StatusRunning && (change.To != runstate.NodeRunning || change.Cause == runstate.CauseRetry) {
 		outcome, reason := change.To, ""
 		if change.Extra.Result != nil {
@@ -800,7 +802,7 @@ func applyNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row *runstate.
 				outcome, reason = runstate.NodeCancelled, "cancelled"
 			}
 		}
-		result, err := tx.execContext(ctx, `UPDATE node_attempts SET finished_at=?,outcome=?,failure_reason=? WHERE team=? AND run_id=? AND node_id=? AND attempt=? AND generation=? AND finished_at IS NULL`, finished.UnixNano(), outcome, reason, team, row.Ref.RunID, row.Ref.NodeID, row.Attempt, row.Generation)
+		result, err := tx.execContext(ctx, `UPDATE node_attempts SET started_at=?,finished_at=?,outcome=?,failure_reason=? WHERE team=? AND run_id=? AND node_id=? AND attempt=? AND generation=? AND finished_at IS NULL`, timeNS(row.StartedAt), finished.UnixNano(), outcome, reason, team, row.Ref.RunID, row.Ref.NodeID, row.Attempt, row.Generation)
 		if err != nil {
 			return err
 		}
@@ -938,6 +940,15 @@ func nodeFinishedAt(row runstate.NodeRow, change nodeTransition, now time.Time) 
 		finished = now
 	}
 	return finished
+}
+
+// safety: an early check starts the attempt before its machine grant; that wait must not count as time the job ran.
+func nodeStartedAt(row runstate.NodeRow, change nodeTransition, finished time.Time) *time.Time {
+	admitted := change.Extra.AdmittedAt
+	if row.StartedAt == nil || admitted == nil || admitted.Before(*row.StartedAt) || admitted.After(finished) {
+		return row.StartedAt
+	}
+	return admitted
 }
 
 func clearNodeClaim(row *runstate.NodeRow) {

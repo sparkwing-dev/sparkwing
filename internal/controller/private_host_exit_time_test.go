@@ -41,7 +41,7 @@ func TestLocalHostReportsObservedExitToRestartedController(t *testing.T) {
 		t.Fatal(err)
 	}
 	now = now.Add(time.Second)
-	exited := now
+	exited, admitted := now, now.Add(-300*time.Millisecond)
 	now = now.Add(3 * time.Second)
 	restarted := New(server.store, nil)
 	successor, err := client.NewLocalHostClient(client.EngineOptions{URL: "http://local", HTTP: &http.Client{Transport: localHostRoundTripper{restarted.Handler()}}, Bearer: func(context.Context) (string, error) { return raw, nil }}, "run")
@@ -52,7 +52,7 @@ func TestLocalHostReportsObservedExitToRestartedController(t *testing.T) {
 	if err := successor.AdoptClaim(t.Context(), claim); err != nil {
 		t.Fatal(err)
 	}
-	command := store.ReportNode{Ref: ref, Actor: nodeActor, SourceAttempt: new(started.Attempt), Outcome: runstate.NodeSuccess, Result: &runstate.NodeResult{Outcome: runstate.NodeSuccess}, ExitedAt: &exited}
+	command := store.ReportNode{Ref: ref, Actor: nodeActor, SourceAttempt: new(started.Attempt), Outcome: runstate.NodeSuccess, Result: &runstate.NodeResult{Outcome: runstate.NodeSuccess}, ExitedAt: &exited, AdmittedAt: &admitted}
 	if _, err := transitionLocalNode(t.Context(), successor, command); err != nil {
 		t.Fatal(err)
 	}
@@ -64,13 +64,16 @@ func TestLocalHostReportsObservedExitToRestartedController(t *testing.T) {
 	if err != nil || row.FinishedAt == nil || !row.FinishedAt.Equal(exited) {
 		t.Fatalf("job finished = %v, observed %v, received %v: %v", row.FinishedAt, exited, now, err)
 	}
+	if row.StartedAt == nil || !row.StartedAt.Equal(admitted) {
+		t.Fatalf("job started = %v, want its machine admission at %v", row.StartedAt, admitted)
+	}
 	var finished int64
 	if err := teststore.SQL(t, server.store).QueryRowContext(t.Context(), `SELECT finished_at FROM node_attempts WHERE team='a' AND run_id='run' AND node_id='build' AND attempt=1`).Scan(&finished); err != nil || finished != exited.UnixNano() {
 		t.Fatalf("attempt finished = %d, observed %d: %v", finished, exited.UnixNano(), err)
 	}
 }
 
-func TestNodeExitHeaderRejectsInvalidObservations(t *testing.T) {
+func TestNodeTimeHeadersRejectInvalidObservations(t *testing.T) {
 	for _, test := range []struct {
 		name   string
 		cause  runstate.TransitionCause
@@ -82,15 +85,17 @@ func TestNodeExitHeaderRejectsInvalidObservations(t *testing.T) {
 		{"joined", runstate.CauseRetry, []string{"2026-01-01T00:00:00Z, 2026-01-01T00:00:00Z"}},
 		{"start", runstate.CauseStart, []string{"2026-01-01T00:00:00Z"}},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			request := httptest.NewRequest(http.MethodPost, "/", nil)
-			for _, value := range test.values {
-				request.Header.Add(controllerwire.NodeExitedAtHeader, value)
-			}
-			body := runstate.NodeCommandPayload{Cause: test.cause}
-			if err := observeNodeExit(request, &body); err == nil {
-				t.Fatal("invalid observed exit accepted")
-			}
-		})
+		for _, header := range []string{controllerwire.NodeExitedAtHeader, controllerwire.NodeAdmittedAtHeader} {
+			t.Run(test.name+"/"+header, func(t *testing.T) {
+				request := httptest.NewRequest(http.MethodPost, "/", nil)
+				for _, value := range test.values {
+					request.Header.Add(header, value)
+				}
+				body := runstate.NodeCommandPayload{Cause: test.cause}
+				if err := observeNodeTimes(request, &body); err == nil {
+					t.Fatal("invalid observed time accepted")
+				}
+			})
+		}
 	}
 }
