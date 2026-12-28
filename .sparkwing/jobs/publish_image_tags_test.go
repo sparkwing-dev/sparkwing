@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 const publishImageTagsStub = `#!/usr/bin/env bash
@@ -72,9 +74,7 @@ type publishImageTagsCase struct {
 func TestPublishImageTagsGuardsPublishedDigests(t *testing.T) {
 	t.Parallel()
 	for _, tool := range []string{"bash", "jq"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("publish-image-tags needs %s on PATH: %v", tool, err)
-		}
+		testenv.Tool(t, tool)
 	}
 	root, err := repoRoot()
 	if err != nil {

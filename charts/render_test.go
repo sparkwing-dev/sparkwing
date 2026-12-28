@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestFullChartVersion(t *testing.T) {
@@ -55,10 +57,7 @@ func helmArgs(chart, release string, sets []string, extra ...string) []string {
 
 func helmRender(t *testing.T, chart, showOnly, release string, sets ...string) string {
 	t.Helper()
-	helm, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not installed; chart rendering not exercised")
-	}
+	helm := testenv.Tool(t, "helm")
 	args := helmArgs(chart, release, sets, "--show-only", showOnly)
 	out, err := exec.Command(helm, args...).CombinedOutput()
 	if err != nil {
@@ -69,10 +68,7 @@ func helmRender(t *testing.T, chart, showOnly, release string, sets ...string) s
 
 func helmRenderInNamespace(t *testing.T, chart, showOnly, release, namespace string, sets ...string) string {
 	t.Helper()
-	helm, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not installed; chart rendering not exercised")
-	}
+	helm := testenv.Tool(t, "helm")
 	args := helmArgs(chart, release, sets, "--namespace", namespace, "--show-only", showOnly)
 	out, err := exec.Command(helm, args...).CombinedOutput()
 	if err != nil {
@@ -83,10 +79,7 @@ func helmRenderInNamespace(t *testing.T, chart, showOnly, release, namespace str
 
 func helmRenderAll(t *testing.T, chart, release, namespace string, sets ...string) string {
 	t.Helper()
-	helm, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not installed; chart rendering not exercised")
-	}
+	helm := testenv.Tool(t, "helm")
 	args := helmArgs(chart, release, sets, "--namespace", namespace)
 	out, err := exec.Command(helm, args...).CombinedOutput()
 	if err != nil {
@@ -97,10 +90,7 @@ func helmRenderAll(t *testing.T, chart, release, namespace string, sets ...strin
 
 func helmRenderError(t *testing.T, chart, release string, sets ...string) string {
 	t.Helper()
-	helm, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not installed; chart rendering not exercised")
-	}
+	helm := testenv.Tool(t, "helm")
 	args := helmArgs(chart, release, sets)
 	out, err := exec.Command(helm, args...).CombinedOutput()
 	if err == nil {
@@ -111,10 +101,7 @@ func helmRenderError(t *testing.T, chart, release string, sets ...string) string
 
 func helmRenderErrorSetString(t *testing.T, chart, release string, setStrings ...string) string {
 	t.Helper()
-	helm, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not installed; chart rendering not exercised")
-	}
+	helm := testenv.Tool(t, "helm")
 	args := helmArgs(chart, release, nil)
 	for _, s := range setStrings {
 		args = append(args, "--set-string", s)
@@ -926,10 +913,7 @@ func TestControllerSettingsValuesRenderAsFlags(t *testing.T) {
 }
 
 func TestControllerNumbersFromAValuesFileRenderWhole(t *testing.T) {
-	helm, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not installed; chart rendering not exercised")
-	}
+	helm := testenv.Tool(t, "helm")
 	values := filepath.Join(t.TempDir(), "values.yaml")
 	body := "controller:\n  github:\n    appID: 1234567\n  bucketCeiling:\n    maxBytes: 107374182400\n"
 	if err := os.WriteFile(values, []byte(body), 0o600); err != nil {
@@ -976,10 +960,7 @@ func TestControllerRendersValuesFromBeforeTheCredentialsBundle(t *testing.T) {
 
 func renderNotes(t *testing.T, sets ...string) string {
 	t.Helper()
-	helm, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not installed; chart rendering not exercised")
-	}
+	helm := testenv.Tool(t, "helm")
 	chart := filepath.Join(t.TempDir(), "sparkwing-full")
 	if err := os.CopyFS(chart, os.DirFS("sparkwing-full")); err != nil {
 		t.Fatal(err)

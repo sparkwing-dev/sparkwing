@@ -2,12 +2,12 @@ package main
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/testsupport/gitcontrol"
 
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
@@ -67,9 +67,7 @@ func gitIn(t *testing.T, dir string, args ...string) {
 // With --ref the pin comes from the revision that executes, not from the
 // checkout the command was typed in.
 func TestRun_SwRefReadsThePinAtTheExecutedRevision(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not on PATH")
-	}
+	testenv.Tool(t, "git")
 	writeProfilesFixture(t, "profiles:\n  prod: { controller: { url: http://127.0.0.1:1 } }\n")
 	projectAt(t, pinnedProject)
 	root, err := os.Getwd()

@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 	"github.com/sparkwing-dev/sparkwing/sparkwing"
 	nodeproto "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 	"github.com/sparkwing-dev/sparkwing/sparkwingtest"
@@ -47,10 +48,7 @@ func TestLocalPlansSurviveReplayWithDifferentCPUAffinity(t *testing.T) {
 		}
 		return
 	}
-	taskset, err := exec.LookPath("taskset")
-	if err != nil {
-		t.Skip("taskset is required to set startup CPU affinity")
-	}
+	taskset := testenv.Tool(t, "taskset")
 	var mask unix.CPUSet
 	if err := unix.SchedGetaffinity(0, &mask); err != nil {
 		t.Fatal(err)

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestPrivateControllerIdleExitAndNextClient(t *testing.T) {
@@ -552,10 +553,7 @@ func TestPrivateIdleRetirementFailureResumesAndResetsClock(t *testing.T) {
 }
 
 func TestPrivateIdleHeldRunnerFinishesAfterExit(t *testing.T) {
-	cat, err := exec.LookPath("cat")
-	if err != nil {
-		t.Skip("cat unavailable for held-process fixture")
-	}
+	cat := testenv.Tool(t, "cat")
 	cmd := exec.Command(cat)
 	input, err := cmd.StdinPipe()
 	if err != nil {
