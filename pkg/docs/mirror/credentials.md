@@ -1,8 +1,6 @@
 # Credential management
 
-The typed client separates team and deployment credential management. Final
-controller provisioning and native runner configuration remain integration
-requirements.
+The typed client separates team and deployment credential management.
 
 Sign a machine in through the browser, which saves a member token in the
 profile without copying anything out of the browser:
@@ -74,6 +72,7 @@ before stopping its service and revoking the credential. Its enrollment-owned
 credential file must remain owner-only. A principal spelled
 `agent:NAME` does not establish runner kind.
 
-The local runner file and service installer still need their final machine
-schema and native runtime integration. `--reserved-for` needs the team-admin
-provisioning request contract. It fails as `policy_missing` before enrollment.
+`runners add` writes the `runner` section of the
+[machine configuration](machine-config.md). On Linux and macOS it also installs
+the runner service unless `--no-service` or `--launcher` is given. `--reserved-for` names the reserved pools
+the credential holds. It requires `--session-stdin` and team administration.

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 )
@@ -13,22 +12,22 @@ func TestRepositoryDocsMentionNoRetiredNames(t *testing.T) {
 }
 
 func TestRetiredNamesFailOnAPlantedMention(t *testing.T) {
-	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "docs"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	guide, page := filepath.Join("docs", "guide.md"), filepath.Join("web", "src", "app", "cluster", "page.tsx")
 	for _, tc := range []struct {
-		text string
-		ok   bool
+		file, text string
+		ok         bool
 	}{
-		{"set `--free-team-slots` on the controller", false},
-		{"export SPARKWING_LOCAL_ONLY=1", false},
-		{"`--free-team-slots-extra` is a different flag", true},
-		{"SPARKWING_LOCAL_ONLY_X is not the retired variable", true},
+		{guide, "set `--free-team-slots` on the controller", false},
+		{guide, "export SPARKWING_LOCAL_ONLY=1", false},
+		{guide, "`--free-team-slots-extra` is a different flag", true},
+		{guide, "SPARKWING_LOCAL_ONLY_X is not the retired variable", true},
+		{page, "sparkwing-runner agent --config config.yaml", false},
+		{page, "sparkwing-runner start --config config.yaml", true},
 	} {
-		if err := os.WriteFile(filepath.Join(root, "docs", "guide.md"), []byte(tc.text), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		root := t.TempDir()
+		writeRepoFile(t, root, guide, "")
+		writeRepoFile(t, root, page, "")
+		writeRepoFile(t, root, tc.file, tc.text)
 		if got := checkRetiredNames(root); got != tc.ok {
 			t.Errorf("%q: passed=%v, want %v", tc.text, got, tc.ok)
 		}

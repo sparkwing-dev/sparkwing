@@ -6,14 +6,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/crons"
+	"github.com/sparkwing-dev/sparkwing/internal/repoautomation"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/pkg/projectconfig"
@@ -46,27 +45,6 @@ type githubAppAutomationPreview struct {
 type githubAppAutomationSkipped struct {
 	Pipeline string `json:"pipeline"`
 	Error    string `json:"error"`
-}
-
-func validateAutomationPatterns(patterns []string) error {
-	if len(patterns) > 10 {
-		return errors.New("at most 10 branch patterns are supported")
-	}
-	for _, pattern := range patterns {
-		if pattern == "" || len(pattern) > 128 {
-			return errors.New("branch patterns must be 1 to 128 bytes")
-		}
-		if strings.Contains(pattern, "**") {
-			return errors.New("recursive ** branch patterns are unsupported; use explicit branches or a single *")
-		}
-		if strings.HasPrefix(pattern, "!") {
-			return errors.New("negative branch patterns are unsupported; list the branches to include")
-		}
-		if _, err := path.Match(pattern, ""); err != nil {
-			return fmt.Errorf("invalid branch pattern %q: %w", pattern, err)
-		}
-	}
-	return nil
 }
 
 // safety: an unsupported declaration skips and names only its pipeline, so it cannot disable its siblings;
@@ -102,30 +80,19 @@ func automationDeclarations(content []byte) ([]githubAppAutomationPipeline, []gi
 
 func automationDeclaration(name string, on *projectconfig.Events) (githubAppAutomationPipeline, error) {
 	decl := githubAppAutomationPipeline{Pipeline: name, Branches: []string{}, Actions: []string{}, BaseBranches: []string{}}
+	if err := repoautomation.Validate(on); err != nil {
+		return decl, fmt.Errorf("pipeline %s: %w", name, err)
+	}
 	if push := on.Push; push != nil {
-		if len(push.Paths) != 0 {
-			return decl, fmt.Errorf("pipeline %s: on.push.paths is unsupported by repository automation", name)
-		}
-		if err := validateAutomationPatterns(push.Branches); err != nil {
-			return decl, fmt.Errorf("pipeline %s: on.push.branches: %w", name, err)
-		}
 		decl.Push = true
 		decl.Branches = append(decl.Branches, push.Branches...)
 	}
 	if pr := on.PullRequest; pr != nil {
-		if err := validateAutomationPatterns(pr.Branches); err != nil {
-			return decl, fmt.Errorf("pipeline %s: on.pull_request.branches: %w", name, err)
-		}
 		decl.PullRequest = true
 		decl.BaseBranches = append(decl.BaseBranches, pr.Branches...)
 		decl.Actions = append(decl.Actions, pr.Actions...)
 		if len(decl.Actions) == 0 {
 			decl.Actions = []string{"opened", "synchronize", "reopened"}
-		}
-		for _, action := range decl.Actions {
-			if !slices.Contains([]string{"opened", "synchronize", "reopened", "closed", "ready_for_review"}, action) {
-				return decl, fmt.Errorf("pipeline %s: on.pull_request.actions %q is unsupported by repository automation", name, action)
-			}
 		}
 	}
 	return decl, nil

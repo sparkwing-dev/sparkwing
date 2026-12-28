@@ -217,7 +217,7 @@ undo` or `helm rollback` without checking this database boundary.
    ```bash
    set -eu
    test ! -e /srv/sparkwing-recovered
-   cp -a /srv/backups/sparkwing/pre-upgrade/controller /srv/sparkwing-recovered
+   cp -a /srv/backups/sparkwing/pre-upgrade/home /srv/sparkwing-recovered
    sqlite3 /srv/sparkwing-recovered/state.db 'PRAGMA integrity_check;'
    ```
 
@@ -499,9 +499,9 @@ reset remedy below. Stores without a digest are stamped only when every table,
 view and explicit index declared by the baseline exists; missing objects refuse
 startup without changing the store.
 
-Schemas 30 through 36 upgrade in place to schema 37 when their recorded baseline
-digest matches. The open transaction holds PostgreSQL's migration advisory lock,
-so concurrent controllers apply each step once. Schema 30 is the oldest accepted
+Stores from schema 30 up to the binary's schema upgrade in place, one version at
+a time, when their recorded baseline digest matches. The open transaction holds
+PostgreSQL's migration advisory lock, so concurrent controllers apply each step once. Schema 30 is the oldest accepted
 baseline. Earlier versions are refused unchanged.
 
 A database reset must preserve secrets and their encryption keys, teams and

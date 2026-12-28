@@ -61,6 +61,8 @@ var retiredNames = []struct{ name, use string }{
 	{"profiles remove", "sparkwing profiles delete"},
 	{"repos remove", "sparkwing repos delete"},
 	{"runners remove", "sparkwing runners delete"},
+	{"sparkwing-runner agent", "sparkwing-runner start"},
+	{"sparkwing-runner.exe agent", "sparkwing-runner.exe start"},
 }
 
 var retiredExtraGlobs = []string{
@@ -69,6 +71,8 @@ var retiredExtraGlobs = []string{
 	"internal/*/[A-Z]*.md",
 	"internal/*/*/[A-Z]*.md",
 }
+
+var dashboardSourceRE = regexp.MustCompile(`\.tsx?$`)
 
 var retiredPatterns = func() []*regexp.Regexp {
 	out := make([]*regexp.Regexp, len(retiredNames))
@@ -90,6 +94,16 @@ func retiredNameTargets(repoRoot string) ([]string, error) {
 	// #nosec G703 -- a build-time tool reading paths the operator names
 	err := filepath.Walk(filepath.Join(repoRoot, "docs"), func(path string, info os.FileInfo, err error) error {
 		if err == nil && !info.IsDir() && strings.HasSuffix(path, ".md") && !strings.Contains(path, "/migrations/") {
+			targets = append(targets, path)
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	// #nosec G703 -- a build-time tool reading paths the operator names
+	err = filepath.Walk(filepath.Join(repoRoot, "web", "src"), func(path string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() && dashboardSourceRE.MatchString(path) && !strings.Contains(path, ".test.") {
 			targets = append(targets, path)
 		}
 		return err
@@ -120,7 +134,7 @@ func checkRetiredNames(repoRoot string) bool {
 				continue
 			}
 			for i, re := range retiredPatterns {
-				if re.MatchString(line) {
+				if strings.Contains(line, retiredNames[i].name) && re.MatchString(line) {
 					hits = append(hits, fmt.Sprintf("%s:%d: %q is retired; use %s", rel, ln+1, retiredNames[i].name, retiredNames[i].use))
 				}
 			}
