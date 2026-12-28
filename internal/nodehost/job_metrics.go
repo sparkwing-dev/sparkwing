@@ -16,10 +16,13 @@ import (
 // controller that never answers holds the job's completion for two seconds.
 const jobMetricsFinishTimeout = time.Second
 
-// safety: up to this share of readings may be lost before the job's measurement stops counting as complete.
+// safety: a job that loses more than this share of readings is marked incomplete; sparse losses preserve
+// useful capacity measurements without hiding sustained telemetry outages.
 const maxSampleLossPercent = 1
 
 type jobMetrics struct {
+	run, job string
+
 	usage  func(context.Context) (*wingwire.ProcessUsage, error)
 	record func(context.Context, client.JobMetric) error
 
@@ -83,7 +86,7 @@ func (m *jobMetrics) sample(ctx context.Context) {
 	if err != nil {
 		// safety: a sample is advisory, so losing one must not fail the job; the count decides the job's marker.
 		m.lost++
-		slog.DebugContext(ctx, "job resource sample not recorded", "err", err)
+		slog.DebugContext(ctx, "job resource sample not recorded", "run", m.run, "job", m.job, "err", err)
 	}
 }
 
@@ -96,7 +99,7 @@ func (m *jobMetrics) markLoss(ctx context.Context) {
 	// safety: the store refuses two different samples at one timestamp.
 	at := time.Now().Add(time.Nanosecond)
 	if err := m.record(ctx, client.JobMetric{Kind: string(store.MetricPartial), TS: at}); err != nil {
-		slog.DebugContext(ctx, "job resource sample loss not marked", "lost", m.lost, "attempted", m.attempted, "err", err)
+		slog.DebugContext(ctx, "job resource sample loss not marked", "run", m.run, "job", m.job, "lost", m.lost, "attempted", m.attempted, "err", err)
 	}
 }
 
