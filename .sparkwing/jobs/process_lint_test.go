@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	yaml "go.yaml.in/yaml/v3"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 // safety: the fixture imports os/exec under an alias, the case the deleted
@@ -16,10 +18,7 @@ func TestLintRefusesRawProcessConstructorsOutsideProcenv(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: runs golangci-lint; the fast class runs under -short")
 	}
-	lint, err := exec.LookPath("golangci-lint")
-	if err != nil {
-		t.Skip("golangci-lint is not on PATH")
-	}
+	lint := testenv.Tool(t, "golangci-lint")
 	raw, err := os.ReadFile(filepath.Join(sourceTreeRoot(), ".golangci.yml"))
 	if err != nil {
 		t.Fatal(err)

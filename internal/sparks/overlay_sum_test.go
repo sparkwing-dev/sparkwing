@@ -13,6 +13,8 @@ import (
 
 	"golang.org/x/mod/module"
 	modzip "golang.org/x/mod/zip"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 type fixtureModule struct {
@@ -110,9 +112,7 @@ func buildMultiFileProxy(t *testing.T, mods []fixtureModule) string {
 
 func supersedingConsumer(t *testing.T) string {
 	t.Helper()
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("go toolchain not available")
-	}
+	testenv.Tool(t, "go")
 	proxyDir := buildMultiFileProxy(t, supersedingFixture())
 
 	// safety: materializeSum returns early under a workspace, so a test that
@@ -212,10 +212,7 @@ func TestWriteOverlayRepairsSumAfterFailedMaterialization(t *testing.T) {
 
 func countingGoBin(t *testing.T) (bin, counter string) {
 	t.Helper()
-	real, err := exec.LookPath("go")
-	if err != nil {
-		t.Skip("go toolchain not available")
-	}
+	real := testenv.Tool(t, "go")
 	dir := t.TempDir()
 	counter = filepath.Join(dir, "invocations")
 	if native, ok := nativeSparksGo(t, real, counter); ok {
@@ -246,9 +243,7 @@ func countLines(t *testing.T, path string) int {
 // nothing and writes no checksums, and an absent sum would read as a
 // materialization that never ran and repeat on every resolve.
 func TestWriteOverlayDoesNotRedownloadAReplacedModuleSet(t *testing.T) {
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("go toolchain not available")
-	}
+	testenv.Tool(t, "go")
 	bin, counter := countingGoBin(t)
 	t.Setenv("PATH", filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("GOWORK", "off")
@@ -288,9 +283,7 @@ func TestWriteOverlayDoesNotRedownloadAReplacedModuleSet(t *testing.T) {
 // Modules resolve from go.work there rather than from the overlay, so the repair
 // stays out and its skip notice does not repeat on every resolve.
 func TestWriteOverlayLeavesTheSumToTheWorkspace(t *testing.T) {
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("go toolchain not available")
-	}
+	testenv.Tool(t, "go")
 	bin, counter := countingGoBin(t)
 	t.Setenv("PATH", filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("GOWORK", "")

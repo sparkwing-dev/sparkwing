@@ -3,6 +3,7 @@ package localhostwire
 import (
 	"context"
 	"net/http"
+	"time"
 )
 
 // LocalHTTP serves the shared controller handlers inside the elected local runtime.
@@ -54,15 +55,15 @@ func LocalSocketPeer(ctx context.Context) (LocalPeerIdentity, bool) {
 	return peer, socket && ok
 }
 
-// WithLocalBurstHistory enables attempt history on the daemon's private API.
-func WithLocalBurstHistory(ctx context.Context) context.Context {
-	return context.WithValue(ctx, localBurstHistoryKey{}, true)
+// WithLocalBurstHistory lets a start on the daemon's private API spend up to limit reading attempt history.
+func WithLocalBurstHistory(ctx context.Context, limit time.Duration) context.Context {
+	return context.WithValue(ctx, localBurstHistoryKey{}, limit)
 }
 
-// LocalBurstHistory reports whether the daemon has enabled its CPU burst lane.
-func LocalBurstHistory(ctx context.Context) bool {
-	enabled, _ := ctx.Value(localBurstHistoryKey{}).(bool)
-	return enabled
+// LocalBurstHistory returns the limit on reading attempt history, or zero when the daemon has no CPU burst lane.
+func LocalBurstHistory(ctx context.Context) time.Duration {
+	limit, _ := ctx.Value(localBurstHistoryKey{}).(time.Duration)
+	return limit
 }
 
 // Clone keeps a request from mutating another request's verified UID.

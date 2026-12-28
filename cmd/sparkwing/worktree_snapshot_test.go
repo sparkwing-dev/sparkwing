@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/testsupport/gitcontrol"
 
 	"github.com/sparkwing-dev/sparkwing/internal/bincache"
@@ -230,7 +232,7 @@ func TestCaptureWorktreeSnapshotRejectsUnsupportedRepositoryShapesEarly(t *testi
 		}
 		cmd := testgit.Command("git", "-C", repo, "init", "--quiet", "--object-format=sha256")
 		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Skipf("Git does not support SHA-256 repositories: %v: %s", err, out)
+			testenv.Unavailable(t, fmt.Sprintf("Git does not support SHA-256 repositories: %v: %s", err, out))
 		}
 		runSnapshotGit(t, repo, "config", "user.name", "Snapshot Test")
 		runSnapshotGit(t, repo, "config", "user.email", "snapshot@example.test")
