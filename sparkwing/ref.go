@@ -153,10 +153,11 @@ func (r Ref[T]) TryGet(ctx context.Context) (T, bool) {
 // failure, so an unreachable store does not read as a pipeline's first
 // run.
 //
-// A PipelineResolver reading a store of its own wraps it on the absence
-// path, and %.0w keeps the marker out of the message:
+// A Latest function in sparkwingtest.Options that reads its own store
+// wraps ErrRefAbsent when nothing matches, and %.0w keeps the marker
+// out of the message:
 //
-//	run, err := st.GetLatestRun(ctx, pipeline, maxAge)
+//	run, err := st.GetLatestRun(ctx, pipeline)
 //	if errors.Is(err, mystore.ErrNotFound) {
 //	    return nil, fmt.Errorf("no matching run for pipeline %q%.0w", pipeline, sparkwing.ErrRefAbsent)
 //	}
@@ -349,9 +350,8 @@ func jsonResolverFromContext(ctx context.Context) func(context.Context, string) 
 	return f
 }
 
-// PipelineRefs returns the other pipelines' nodes this node's job holds a
-// RefToLastRun field for, in field order. A controller-dispatched node reads
-// only these, so a ref built elsewhere than a job field is refused there.
+// safety: the controller lets a dispatched node read only the refs listed here, so it refuses a ref held outside a
+// job field.
 func (n *JobNode) pipelineRefs() []refTarget {
 	var out []refTarget
 	for _, r := range collectRefs(n.job) {
@@ -395,9 +395,6 @@ func collectRefs(job any) []refTarget {
 	return out
 }
 
-// RefTarget is one (pipeline, node) pair discovered on a job struct
-// via collectRefs. Dashboard / audit code uses it to
-// annotate cross-pipeline dependencies.
 type refTarget struct {
 	Pipeline  string
 	NodeID    string

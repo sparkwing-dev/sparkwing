@@ -160,7 +160,6 @@ func (g *JobGroup) Concurrency(cg *ConcurrencyGroup, cost ...int) *JobGroup {
 	return g
 }
 
-// PlanConcurrency records one whole-run concurrency gate.
 type planConcurrency struct {
 	Group *ConcurrencyGroup
 	Cost  *int

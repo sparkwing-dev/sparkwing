@@ -156,9 +156,6 @@ func WithFreshBranch(branch string) AwaitOption {
 	return func(c *awaitConfig) { c.branch = branch }
 }
 
-// AwaitRequest is the awaiter's input struct. Implementations POST a
-// trigger, poll for terminal state, and fetch the target node's
-// output.
 type awaitRequest struct {
 	Pipeline string
 	NodeID   string
@@ -172,14 +169,10 @@ type awaitRequest struct {
 	Branch string
 }
 
-// PipelineAwaiter is the orchestrator-installed backend for
-// RunAndAwait. Both local mode and cluster-mode pod runners
-// provide an implementation; user code never implements this.
 type pipelineAwaiter interface {
 	await(ctx context.Context, req awaitRequest) (*resolvedPipelineRef, error)
 }
 
-// PipelineAwaiterFunc adapts a plain function to PipelineAwaiter.
 type pipelineAwaiterFunc func(ctx context.Context, req awaitRequest) (*resolvedPipelineRef, error)
 
 func (f pipelineAwaiterFunc) await(ctx context.Context, req awaitRequest) (*resolvedPipelineRef, error) {

@@ -786,9 +786,7 @@ func (c *Config) EntrypointsByName() map[string]string {
 }
 
 // EachPipeline calls fn for every (pipeline name, entrypoint name)
-// pair in file order. Matches the iteration shape sparkwing's
-// BindPipelinesFromYAML expects, avoiding a hard import cycle from
-// pkg/pipelines into sparkwing.
+// pair in file order.
 func (c *Config) EachPipeline(fn func(name, entrypoint string)) {
 	if c == nil {
 		return

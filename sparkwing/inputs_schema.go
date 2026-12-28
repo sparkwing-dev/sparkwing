@@ -68,18 +68,11 @@ type Pipeline[T any] interface {
 // flags.
 type NoInputs struct{}
 
-// InputSchema is the resolved description of a pipeline's Inputs
-// struct: one InputField per declared flag, plus a flag indicating
-// whether a `flag:",extra"` bag field is present.
 type inputSchema struct {
 	Fields []inputField
 	Extra  bool
 }
 
-// InputField is one pipeline-flag description, parsed once at
-// registration time. Drives CLI parsing, --help rendering, schema
-// introspection, shell completion, dashboard run-form, and MCP tool
-// definitions.
 type inputField struct {
 	Name        string // flag name (no `--` prefix)
 	Short       string // optional one-letter alias

@@ -18,26 +18,16 @@ import (
 //	    return &kubectlClient{kubeconfig: kubeconfigPath()}, nil
 //	}
 //	return &apiClient{}, nil
-//
-// The type lives in the SDK (not pkg/runners) so step bodies don't
-// need to import the config-file parser. The field set is a
-// subset of pkg/runners.Runner trimmed to what step bodies care
-// about: identity + capability labels.
 type RunnerInfo struct {
-	// Name is the runner identifier as declared in runners.yaml
-	// (e.g. "local", "cloud-linux", "mac-mini"). Empty when the
-	// active runner hasn't been named -- treat as a synonym for
-	// "the implicit runner of this dispatch venue."
+	// Name is the runner's identifier, such as "local". It is empty
+	// when the runner has no name.
 	Name string
 
-	// Type is the runner kind. Same vocabulary as runners.yaml's
-	// type: field -- "local", "kubernetes", "static". Empty when
-	// the orchestrator couldn't classify the active runner.
+	// Type is the runner kind, such as "local". It is empty when the
+	// host reports none.
 	Type string
 
 	// Labels are the equality strings the runner advertises.
-	// Same shape as runners.yaml's labels: list and runner.LabelAdvertiser
-	// AdvertisedLabels.
 	Labels []string
 }
 

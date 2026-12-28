@@ -33,7 +33,6 @@ type UnitBilling struct {
 	Billing     BillingUnit
 }
 
-// UnitBillingMappings survives here issuance and bootstrap exchange unchanged.
 var unitBillingMappings = []UnitBilling{
 	{UnitTrigger, BillingHost},
 	{UnitNode, BillingJob},

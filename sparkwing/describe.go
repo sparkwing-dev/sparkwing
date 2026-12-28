@@ -53,10 +53,6 @@ type EnvVarDoc struct {
 	Default     string `json:"default,omitempty"`
 }
 
-// DescribeArg is one CLI-visible argument. Name is the user-facing
-// flag (without leading --); GoName is the original Go field name.
-// Type is one of: string, bool, int, int64, float64, duration,
-// []string.
 type describeArg struct {
 	Name     string   `json:"name"`
 	GoName   string   `json:"go_name"`
