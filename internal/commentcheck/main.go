@@ -173,7 +173,7 @@ func staleNames(root string, walk func(string, string, func(string, string)) err
 			for _, doc := range docs {
 				if words := strings.Fields(doc.Text()); !name.IsExported() && exported != name.Name && len(words) > 0 && words[0] == exported {
 					pos := fset.Position(doc.Pos())
-					out = append(out, violation{pos.Filename, pos.Line, fmt.Sprintf("%s (names %s, but the declaration is %s)", firstLine(doc.List[0].Text), exported, name.Name)})
+					out = append(out, violation{pos.Filename, pos.Line, fmt.Sprintf("%s (names %s, but the declaration is %s; correct the name or delete the comment)", firstLine(doc.List[0].Text), exported, name.Name)})
 				}
 			}
 		}
