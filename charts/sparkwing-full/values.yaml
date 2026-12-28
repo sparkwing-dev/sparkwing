@@ -462,7 +462,7 @@ warmCapacity:
   # Cloud job namespace used to scope the shared node pools. Placeholders and
   # KEDA resources run in sparkwing-runner-bundle.launcher.warmNamespace.
   namespace: ""
-  image: registry.k8s.io/pause:3.10
+  image: registry.k8s.io/pause:3.10@sha256:ee6521f290b2168b6e0935a181d4cff9be1ac3f505666ef0e3c98fae8199917a
   # Secret in the warm namespace; its DSN grants SELECT on warm_pool_desired only.
   databaseSecret:
     name: ""
