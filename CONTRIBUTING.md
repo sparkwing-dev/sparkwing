@@ -631,6 +631,7 @@ Artifact manifest admission and reads share `internal/blob/manifest.go`: `CheckM
 | Rule | Owner | Guard test |
 | --- | --- | --- |
 | The standalone Go SDK builds and tests on Go 1.25 without the host module | `sparkwing/go.mod`; `go.work` | `sparkwing/tidy_closure_test.go`: `TestSDKTidyClosureNeedsOnlySmallModules`; SDK floor proof |
+| Every committed Go module is tidy at pre-release. The check fails when tidy finds a difference or cannot run, and writes nothing | `.sparkwing/jobs/pre_release.go`: `checkModuleTidy` | `.sparkwing/jobs/pre_release_steps_test.go`: `TestModuleTidyRefusesAnUntidyOrBrokenModule`, `TestStaticAnalysisNamesTheRemedyForAnUntidyModule` |
 
 OIDC audit identity privacy is owned by `internal/store/audit_oidc.go` and
 `internal/secrets/oidc_audit.go`. `TestOIDCAuditUpgradeScrubsHistoricalRowsAndMatchesCandidates`,
