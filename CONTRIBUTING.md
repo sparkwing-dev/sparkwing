@@ -555,6 +555,7 @@ Artifact manifest admission and reads share `internal/blob/manifest.go`: `CheckM
 | OpenAPI | `internal/apispec` writes `api/openapi.yaml`; regenerate with `bin/gen-api-docs.sh` | `bin/check-api-spec.sh`; `internal/apispec/final_contract_test.go` |
 | Release notes collect independent changelog and migration fragments, then consume them at the cut | `pkg/docs/fragments.go`, `.sparkwing/jobs/release_fragments.go` | `TestCollectChangelogGroupsFragments`, `TestReleaseCollectsAndConsumesFragments`, `TestLandMergesIndependentReleaseFragments` |
 | Docs mirror and drift | `docs/` is the source; `bin/sync-docs.sh` copies it to `pkg/docs/mirror/`; `bin/regen-all.sh` reruns every generator | `bin/sync-docs.sh --check`; `internal/doccheck/cliverbs_test.go`, `internal/doccheck/apiroutes_test.go` |
+| The documented full local test run tests every Go module the gate tests, with the gate's timeout | `DELIVERY.md`: Full local test run; `.sparkwing/jobs/pre_release.go`: `committedModuleDirs` | `.sparkwing/jobs/full_local_run_test.go`: `TestFullLocalRunTestsEveryGateModule` |
 | A doc comment on an unexported declaration does not open with the declaration's exported spelling, in any file of the tree | `internal/commentcheck/main.go`: `staleNames`, `judge` | `internal/commentcheck/stale_names_test.go`: `TestStaleNamesRejectsACommentThatOutlivedItsExportedSymbol`, `TestJudgeAppliesTheStaleNameRuleOutsideTheDiff` |
 | Docs name only `sparkwing` and `sparkwing-runner` commands and flags the registry declares; released migration guides keep the runner commands of their release | `internal/doccheck/cliverbs.go`: `parseInvocation`, `judgeInvocation` | `internal/doccheck/cliverbs_test.go`: `TestRepositoryCLIExamplesUseCurrentGrammar`, `TestCheckCLIVerbsJudgesRunnerInvocations` |
 | Docs, CLI help and dashboard source name no retired surface | `internal/doccheck/retirednames.go`: `retiredNames`, `retiredNameTargets` | `internal/doccheck/retirednames_test.go`: `TestRepositoryDocsMentionNoRetiredNames`, `TestRetiredNamesFailOnAPlantedMention` |
@@ -809,6 +810,8 @@ go -C $W run ./internal/commentcheck -base origin/main .
 - `KUBEBUILDER_ASSETS` points at envtest binaries; without it the API-server
   admission tests skip rather than fail.
 - Check tiers, budgets and what must not be skipped: [DELIVERY.md](DELIVERY.md).
+- Tools and commands for every suite:
+  [Full local test run](DELIVERY.md#full-local-test-run).
 
 ## Known gotchas
 

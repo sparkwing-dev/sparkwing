@@ -989,6 +989,59 @@ The same file's `SPARKWING_PIPELINES_OWNED_SDK_OWNERS`, a comma-separated list,
 adds GitHub owners whose repositories the `owned-sdk-main` pipeline updates beyond
 `sparkwing-dev`.
 
+### Full local test run
+
+`.tool-versions` and the setup steps in
+`.github/workflows/canonical-gates.yaml` pin the toolchains, and
+`.github/workflows/ci.yaml` pins Postgres. Tests also call tools such as Helm,
+Git, Bash, jq, OpenSSL, Python 3, Docker, shellcheck, gitleaks and similar.
+
+A test whose tool is missing may skip, and `go test` still reports its package
+as `ok`. A passing run without every tool did not run every test. Some tests
+also skip until an environment variable names a server or a built binary. Add
+`-v` to see each `--- SKIP` line.
+
+Install the JavaScript dependencies from the repository root:
+
+```bash
+npm ci --ignore-scripts --prefix sdk/typescript
+pnpm install --frozen-lockfile --ignore-scripts --dir web
+```
+
+On macOS the default `TMPDIR` lies under `/var`, a symlink, and tests that
+compare paths fail under it. Export the resolved path first:
+
+```bash
+export TMPDIR="$(cd "$TMPDIR" && pwd -P)"
+```
+
+Run every suite:
+
+```bash
+go test -timeout 25m ./...
+GOWORK=off go -C sparkwing test -timeout 25m ./...
+go -C .sparkwing test -timeout 25m ./...
+npm --prefix sdk/typescript run typecheck
+npm --prefix sdk/typescript test
+npm --prefix web test
+npm --prefix web run lint
+npm --prefix web run build
+npm --prefix web run test:browser:gate
+for suite in bin/*-test.sh; do bash "$suite" || echo "FAILED: $suite"; done
+```
+
+Some Go packages run longer than `go test`'s default limit of 10 minutes per
+package, so the commands raise it to the 25 minutes the test pipeline uses.
+`go test ./...` includes the chart tests in `charts/`, which need Helm.
+`test:browser:gate` downloads Chromium and then runs the dashboard browser
+tests. Run it after `npm --prefix web run build`.
+
+Postgres tests skip without a server. To start one, follow the Postgres
+conformance entry under [Check tiers](#check-tiers), and see the Backup and
+restore drill entry for the client.
+[Test and gate workflow](CONTRIBUTING.md#test-and-gate-workflow) shows how to
+run the store suite against the server.
+
 ### Check tiers
 
 Current SDK verification runs the Go and TypeScript unit suites and the host
