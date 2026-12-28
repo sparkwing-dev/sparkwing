@@ -169,7 +169,8 @@ func (d DepcacheRecords) prepare(ctx context.Context, input NodeInput, declarati
 	if err != nil {
 		return directoryCache{}, err
 	}
-	cache := directoryCache{declaration: declaration, key: blob.DepcacheKey{Repo: input.Storage.Authority.Repo, Ref: input.Storage.Authority.Ref.Scope, Name: declaration.Name, Key: key}}
+	// safety: directories saved without the prefix may come from runs that skipped steps, and a hit is never saved again.
+	cache := directoryCache{declaration: declaration, key: blob.DepcacheKey{Repo: input.Storage.Authority.Repo, Ref: input.Storage.Authority.Ref.Scope, Name: declaration.Name, Key: "v2-" + key}}
 	if declaration.Resolver != "" {
 		if d.Resolve == nil {
 			return directoryCache{}, errors.New("cache directory resolver is unavailable")

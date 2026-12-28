@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"testing"
 
+	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
@@ -163,5 +164,38 @@ func TestCacheReporterUsesTheFinishingAttempt(t *testing.T) {
 	}
 	if len(logged) != 1 || logged[0] != 2 || len(annotated) != 1 || annotated[0] != 2 {
 		t.Fatalf("cache outcome logged by attempts %v and annotated by %v, want attempt 2 once", logged, annotated)
+	}
+}
+
+func TestDepcacheIgnoresDirectoriesSavedBeforePartialRunsWereExcluded(t *testing.T) {
+	input, adapter, backend, job := depcacheFixture(t)
+	seedDepcache(t, input, adapter, backend, job)
+	old, err := directoryCacheKey(t.Context(), input.Entry.Directory, job.Caches[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := blob.Record{Key: backend.commit.Key, Digest: backend.commit.Digest}
+	saved := current
+	saved.Key.Scope.Key = old
+	backend.onLookupDepcache = func(_ context.Context, lookup blob.DepcacheLookup) (blob.DepcacheHit, error) {
+		return blob.DepcacheHit{Found: lookup.Key.Key == saved.Key.Scope.Key, Record: saved}, nil
+	}
+	restored := func() bool {
+		t.Helper()
+		if err := os.RemoveAll(filepath.Join(input.Entry.Directory, "vendor")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := adapter.Prepare(t.Context(), input, job, nil); err != nil {
+			t.Fatal(err)
+		}
+		_, err := os.Stat(filepath.Join(input.Entry.Directory, "vendor/module/file"))
+		return err == nil
+	}
+	if restored() {
+		t.Fatal("restored a directory a partial run may have saved")
+	}
+	saved = current
+	if !restored() {
+		t.Fatal("did not restore a directory saved now")
 	}
 }

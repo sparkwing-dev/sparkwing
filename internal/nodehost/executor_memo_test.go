@@ -228,6 +228,26 @@ func TestExecutorMemoIsPublishedOnlyByARunOfEveryStep(t *testing.T) {
 	}
 }
 
+func TestExecutorMemoIgnoresPassesSavedBeforePartialRunsWereExcluded(t *testing.T) {
+	host, input, spec, job, session, backend := executorMemoFixture(t, []byte(`{"value":3}`))
+	old, err := runspec.CanonicalHash([]any{"memo-v2", "key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := map[runspec.Hash]blob.MemoHit{old: backend.hit}
+	backend.onLookupMemo = func(_ context.Context, lookup blob.MemoLookup) (blob.MemoHit, error) {
+		return saved[lookup.Key.Hash], nil
+	}
+	hash, result, err := host.memo(t.Context(), session, input, job, spec)
+	if err != nil || result != nil {
+		t.Fatalf("a pass a partial run may have saved was reused: result=%+v error=%v", result, err)
+	}
+	saved[hash] = backend.hit
+	if _, result, err = host.memo(t.Context(), session, input, job, spec); err != nil || result == nil {
+		t.Fatalf("a pass saved now was not reused: result=%+v error=%v", result, err)
+	}
+}
+
 func TestExecutorMemoVerifiesManifestAndEveryMember(t *testing.T) {
 	host, input, spec, job, session, backend := executorMemoFixture(t, []byte(`null`))
 	file := []byte("artifact")
