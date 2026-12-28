@@ -192,10 +192,13 @@ func (h *sdkCode) replan(ctx context.Context, session *executorSession, input No
 
 func (h *sdkCode) eval(ctx context.Context, session *executorSession, input NodeInput, closure, kind string, payload json.RawMessage, settled []string) (json.RawMessage, error) {
 	var result nodewire.EvalResult
+	var gate declarationProcess
 	if kind == "generate" {
-		if gate, ok := session.process.(declarationProcess); ok {
-			gate.gateDeclarations()
+		var err error
+		if gate, err = generatorGate(session.process); err != nil {
+			return nil, err
 		}
+		gate.gateDeclarations()
 	}
 	request := nodewire.Request{Op: nodewire.OpEval, Closure: closure, Input: payload}
 	if settled != nil {
@@ -212,7 +215,7 @@ func (h *sdkCode) eval(ctx context.Context, session *executorSession, input Node
 			return nil, executorError(apierr.SDKError, generatorFailureMessage)
 		}
 		session.arguments = append(session.arguments, result.Arguments...)
-		if err := finishGeneratorLogs(ctx, session.process, input.Accepted, result); err != nil {
+		if err := finishGeneratorLogs(gate, input.Accepted, result); err != nil {
 			return nil, err
 		}
 	}

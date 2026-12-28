@@ -12,6 +12,7 @@ import (
 )
 
 type cleanupBudgetProcess struct {
+	noGeneratorOutput
 	ExecutorProcess
 	t        *testing.T
 	attempts int

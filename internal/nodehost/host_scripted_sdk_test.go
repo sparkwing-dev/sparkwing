@@ -13,7 +13,16 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
+type noGeneratorOutput struct{}
+
+func (noGeneratorOutput) gateDeclarations() {}
+
+func (noGeneratorOutput) releaseDeclarations(runspec.Spec, nodewire.EvalResult) error {
+	return nil
+}
+
 type scriptedSDK struct {
+	noGeneratorOutput
 	requestsMu      sync.Mutex
 	plan            nodewire.PlanDoc
 	input           NodeInput
