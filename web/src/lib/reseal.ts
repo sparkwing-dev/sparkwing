@@ -1,4 +1,4 @@
-import { authFetch } from "./api";
+import { authFetch, readRefusal } from "./api";
 
 export const resealCounts = [
   ["secrets", "Secrets"],
@@ -51,16 +51,22 @@ export async function requestReseal(verify: boolean): Promise<ResealCounts> {
   } catch {
     throw new ResealRequestError("The request did not finish. Its outcome is unknown. Run Verify secrets before trying again.", null);
   }
-  const body = await response.json().catch(() => null);
   if (!response.ok) {
-    if (response.status === 401 || body?.error?.details?.reason === "reauth_required") {
+    const { reason } = await readRefusal(response);
+    if (response.status === 401 || reason === "reauth_required") {
       throw new ResealRequestError("Sign in again, then run Verify secrets within 10 minutes.", response.status);
     }
     if (response.status === 403) throw new ResealRequestError("This action requires an operator console session and valid CSRF proof. Sign in again, then run Verify secrets.", response.status);
-    if (body?.error?.details?.reason === "secrets_key_required") {
+    if (reason === "secrets_key_required") {
       throw new ResealRequestError("Secret encryption is unavailable. Check the controller key configuration, then run Verify secrets before retrying.", response.status);
     }
     throw new ResealRequestError(`The controller could not complete the request (HTTP ${response.status}). Run Verify secrets before trying again.`, response.status);
+  }
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    throw new ResealRequestError("Incomplete verification counts. Run Verify secrets again.", response.status);
   }
   return countsFrom(body);
 }
