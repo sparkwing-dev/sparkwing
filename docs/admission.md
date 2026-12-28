@@ -152,7 +152,8 @@ The local controller looks at up to 20 previous finished execution runs of the
 same repository and pipeline in the machine's Sparkwing home. For the same job
 ID, it counts successful attempts and admitted attempts that ended because
 `SkipIf` returned true. Each sample must be the job's only attempt, run locally,
-and have a positive duration. Memo hits and other kinds of skips are excluded.
+and have a positive duration. The duration excludes any wait for the machine.
+Memo hits and other kinds of skips are excluded.
 
 Duration runs from the recorded attempt start to exit and includes in-attempt
 setup. Within this window, the p99 is the longest qualifying attempt rounded up

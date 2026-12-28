@@ -927,8 +927,10 @@ the check or its preparation waits for normal admission.
 
 A verified hit finishes without a machine reservation or queue entry.
 On a miss, the local run view shows a running attempt and its admission
-wait detail. Its elapsed time includes that wait. If its host dies and
-the award lapses during this wait, the store counts a
+wait detail. Its elapsed time includes that wait until the attempt ends. The
+host then reports when the machine admitted the job, and the recorded attempt
+starts at that time. The `job_started` event keeps the original time. If its
+host dies and the award lapses during this wait, the store counts a
 disruption. An unstarted award lapses without using a disruption.
 The host checks the memo again and runs the body and its cleanup under
 the lease. Source prepared for the early check is closed outside the lease.

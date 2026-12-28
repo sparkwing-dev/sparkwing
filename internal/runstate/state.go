@@ -39,6 +39,7 @@ type NodeCommandExtra struct {
 	Approval    *ApprovalResolution       `json:"approval,omitempty"`
 	RetryAt     *time.Time                `json:"retry_at,omitempty"`
 	ExitedAt    *time.Time                `json:"-"`
+	AdmittedAt  *time.Time                `json:"-"`
 	Publication *runspec.PublishedAttempt `json:"publication,omitempty"`
 }
 

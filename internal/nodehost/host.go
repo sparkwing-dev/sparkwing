@@ -80,6 +80,7 @@ type NodeInput struct {
 	Preparation   []source.Timing
 	processRevoke func() error
 	exitedAt      *time.Time
+	admittedAt    *time.Time
 	bodySkipped   string
 	Storage       StorageBinding
 	Engine        engine.Resolved
