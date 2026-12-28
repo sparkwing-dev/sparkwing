@@ -42,6 +42,11 @@ func TestLocalAwardProcess(t *testing.T) {
 	}
 	requests := bufio.NewScanner(os.NewFile(3, "requests"))
 	frames := json.NewEncoder(os.NewFile(4, "frames"))
+	var release string
+	var measured bool
+	if at := slices.IndexFunc(os.Args, func(arg string) bool { return strings.HasPrefix(arg, measuredJobRelease) }); at >= 0 {
+		release, measured = strings.CutPrefix(os.Args[at], measuredJobRelease)
+	}
 	var binding *nodewire.ProcessBinding
 	for requests.Scan() {
 		var request nodewire.Request
@@ -58,11 +63,21 @@ func TestLocalAwardProcess(t *testing.T) {
 			result = nodewire.HelloResult{Protocol: nodewire.Version, SDK: nodewire.SDKIdentity{Language: "go", Version: "v1.2.3"}}
 		case nodewire.OpPlan:
 			result = localAwardPlan()
+			if measured {
+				result = measuredJobPlan()
+			}
 		case nodewire.OpRunStep:
 			if binding == nil || request.Job != binding.JobID {
 				t.Fatal("process executed another job")
 			}
-			if request.Job == "first" {
+			if measured {
+				// safety: the job spends CPU for as long as it waits, so every reading of it is above zero.
+				for {
+					if _, err := os.Stat(release); err == nil {
+						break
+					}
+				}
+			} else if request.Job == "first" {
 				if err := os.WriteFile("result.txt", []byte("artifact from first process\n"), 0o640); err != nil {
 					t.Fatal(err)
 				}

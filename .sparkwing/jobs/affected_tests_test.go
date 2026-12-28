@@ -317,18 +317,28 @@ func TestAffectedTestsRunTheReadersOfFilesOutsideEveryPackage(t *testing.T) {
 			}
 		}
 	}
-	for file, want := range map[string]string{
-		".github/workflows/canonical-gates.yaml": "sparkwing-pipelines/jobs",
-		".tool-versions":                         "sparkwing-pipelines/jobs",
-		"docs/pipelines.md":                      "github.com/sparkwing-dev/sparkwing/internal/doccheck",
-		"bin/check-changelog.sh":                 "sparkwing-pipelines/jobs",
+	for file, wants := range map[string][]string{
+		".github/workflows/canonical-gates.yaml": {"sparkwing-pipelines/jobs"},
+		".tool-versions":                         {"sparkwing-pipelines/jobs"},
+		"docs/pipelines.md":                      {"github.com/sparkwing-dev/sparkwing/internal/doccheck"},
+		"bin/check-changelog.sh":                 {"sparkwing-pipelines/jobs"},
+		"build/Dockerfile.runner":                {"sparkwing-pipelines/jobs"},
+
+		"examples/staging-typescript/.sparkwing/main.ts": {"sparkwing-pipelines/jobs"},
+		"web/src/lib/api.ts": {
+			"github.com/sparkwing-dev/sparkwing/internal/controller",
+			"github.com/sparkwing-dev/sparkwing/internal/clisurface",
+			"github.com/sparkwing-dev/sparkwing/tests/acceptance",
+		},
 	} {
 		var selected []string
 		for _, m := range modules {
 			selected = append(selected, planAffectedTests(m, modules, []string{file}, packages[m], nil).packages...)
 		}
-		if !slices.Contains(selected, want) {
-			t.Errorf("a change to %s selected %v, want %s among them", file, selected, want)
+		for _, want := range wants {
+			if !slices.Contains(selected, want) {
+				t.Errorf("a change to %s selected %v, want %s among them", file, selected, want)
+			}
 		}
 	}
 }

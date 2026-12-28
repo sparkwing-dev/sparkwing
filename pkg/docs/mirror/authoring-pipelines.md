@@ -490,9 +490,12 @@ branch alone does not submit a run or evict one.
 
 ## Declarative trigger filters and run guards
 
-The `branches`, `paths`, and `actions` fields under `on.push` and
-`on.pull_request` record intent. The controller dispatches the pipeline
-named by the webhook URL without reading those fields.
+With [repository automation](github-app.md#repository-managed-triggers), the
+controller applies the `branches` and `actions` fields under `on.push` and
+`on.pull_request` from the default branch's `sparkwing.yaml`, and skips a
+pipeline whose `on.push` declares `paths`. For a pipeline with a
+[manual subscription](github-app.md#manual-subscriptions), the controller
+applies the subscription's filters and those fields only record intent.
 
 Use a pipeline guard when the policy depends on the branch Sparkwing checks
 out. `when: [git:branch=main]` blocks a run from any other checked-out

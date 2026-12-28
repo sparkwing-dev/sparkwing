@@ -15,10 +15,11 @@ Help panel and in limit messages.
 Once a deletion runs, the controller removes the data from the live service
 within a few minutes.
 Credit and payment records and the operator's audit log stay. On Sparkwing
-Cloud, copies in database backups and old object versions remain for about 7
-days, typically gone within 8: S3 rounds each expiry up to the next midnight
-UTC and removes expired versions asynchronously. See
-[backup and restore](backup-restore.md) for the details.
+Cloud, copies can also remain in automated database backups and, for longer, in
+encrypted database archives. See
+[account deletion retention](account-deletion-retention.md) for how long each
+kind of copy is kept, and
+[deleted data in backups](backup-restore.md#deleted-data-in-backups) for the details.
 
 ## What to include
 

@@ -32,3 +32,14 @@ updates:
       dashboard-minor-and-patch:
         patterns: ["*"]
         update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories:
+      - /build
+      - /charts/sparkwing-full
+    schedule:
+      interval: weekly
+    groups:
+      images:
+        patterns: ["*"]
+        update-types: [minor, patch]

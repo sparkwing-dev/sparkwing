@@ -24,6 +24,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/releaseasset"
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
+	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
@@ -133,16 +134,21 @@ func (r *Resolver) Upgrade(ctx context.Context, request UpgradeRequest, verifier
 	result.Plan = plan
 	result.Verified = unverified == nil
 	result.Unverified = unverified
+	project, err := userconfig.LockProject(ctx, filepath.Join(request.Checkout, ".sparkwing"))
+	if err != nil {
+		return result, err
+	}
+	defer project.Unlock()
 	currentInputs, err := readPinInputDigests(pipeline, request.SDK)
 	if err != nil {
 		return result, err
 	}
 	for path, expected := range plan.inputDigests {
 		if currentInputs[path] != expected {
-			return result, &apierr.Error{Code: apierr.Conflict, Message: "Repository pin changed during upgrade verification: " + path, Hint: "Review the concurrent edit, then retry sparkwing pipeline upgrade."}
+			return result, pinChanged(path)
 		}
 	}
-	if err := applyPinEdits(ctx, request.Checkout, plan.Edits); err != nil {
+	if err := applyPinEdits(ctx, project, plan.Edits); err != nil {
 		return result, err
 	}
 	result.Applied = true
@@ -515,13 +521,33 @@ func collectPinEdits(stage string, before, after engineid.Pin, inputs map[string
 	return edits, nil
 }
 
-func applyPinEdits(ctx context.Context, checkout string, edits []PinEdit) error {
-	type original struct {
-		body    []byte
-		mode    os.FileMode
-		missing bool
+type pinFile struct {
+	body    []byte
+	mode    os.FileMode
+	missing bool
+}
+
+func pinChanged(path string) error {
+	return &apierr.Error{Code: apierr.Conflict, Message: "Repository pin changed during upgrade verification: " + path, Hint: "Review the concurrent edit, then retry sparkwing pipeline upgrade."}
+}
+
+func writePin(path string, current pinFile, body []byte) error {
+	name := filepath.Base(path)
+	if current.missing || name != "go.mod" && name != "go.sum" {
+		return atomicWrite(path, body, current.mode)
 	}
-	originals := make([]original, len(edits))
+	// safety: go does not take the project lock, so its edits are caught under the file's own.
+	return userconfig.EditUnderFileLock(path, func(found []byte) ([]byte, error) {
+		if !bytes.Equal(found, current.body) {
+			return nil, pinChanged(path)
+		}
+		return body, nil
+	})
+}
+
+func applyPinEdits(ctx context.Context, project *userconfig.LockedProject, edits []PinEdit) error {
+	checkout := filepath.Dir(project.Dir())
+	originals := make([]pinFile, len(edits))
 	for i, edit := range edits {
 		if !filepath.IsLocal(edit.Path) {
 			return integrity(fmt.Errorf("upgrade edit escapes checkout"))
@@ -546,22 +572,22 @@ func applyPinEdits(ctx context.Context, checkout string, edits []PinEdit) error 
 			mode = info.Mode().Perm()
 		}
 		if hash != edit.BeforeDigest {
-			return &apierr.Error{Code: apierr.Conflict, Message: "Repository pin changed during upgrade verification: " + edit.Path, Hint: "Review the concurrent edit, then retry sparkwing pipeline upgrade."}
+			return pinChanged(edit.Path)
 		}
-		originals[i] = original{body: body, mode: mode, missing: missing}
+		originals[i] = pinFile{body: body, mode: mode, missing: missing}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	for i, edit := range edits {
-		if err := atomicWrite(filepath.Join(checkout, edit.Path), edit.After, originals[i].mode); err != nil {
+		if err := writePin(filepath.Join(checkout, edit.Path), originals[i], edit.After); err != nil {
 			result := err
 			for j := i - 1; j >= 0; j-- {
 				path := filepath.Join(checkout, edits[j].Path)
 				if originals[j].missing {
 					result = errors.Join(result, os.Remove(path))
 				} else {
-					result = errors.Join(result, atomicWrite(path, originals[j].body, originals[j].mode))
+					result = errors.Join(result, writePin(path, pinFile{body: edits[j].After, mode: originals[j].mode}, originals[j].body))
 				}
 			}
 			return result

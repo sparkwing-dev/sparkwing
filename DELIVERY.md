@@ -495,11 +495,18 @@ Publish the indexed release's product site docs (its `versions.json` entry
 as `latest`, pushed to the site's main) before cutting the next one.
 
 The check fails closed: a site outage, a docs title in any other format, or an
-index whose signature does not verify blocks every cut, and the pipeline has no
-override for it. To recover, restore the site or publish the missing docs, confirm
+index whose signature does not verify blocks every cut, and no flag overrides
+those. To recover, restore the site or publish the missing docs, confirm
 `curl -fsS https://sparkwing.dev/llms.txt | head -n 1` names the release that
 `curl -fsS https://sparkwing.dev/versions.json | jq -r .latest` prints, then
 rerun the cut.
+
+When the site answers and its docs are only behind, `--allow-stale-docs
+cut:documented:published` is an emergency exception for a manual release. Its
+three values must equal, in order, the release being cut, the version in the
+`llms.txt` title and the signed index's `latest`. Pass `--version` with it;
+`release-cut` refuses the flag without `--version`. A scheduled `weekly-release`
+refuses the flag.
 
 Manual releases reuse a successful exact-source CI receipt when available. Missing,
 pending, failed or unreadable receipts run the local build, lint and short suite
@@ -1461,7 +1468,8 @@ file. Other syntax and workflow checks remain active.
   helper process a test spawns by re-executing the test binary runs without the
   check, so a goroutine such a helper leaves behind fails nothing; the check
   covers the suite, not the children it starts. The same package moves HOME,
-  SPARKWING_HOME and XDG_CONFIG_HOME into a private sandbox. Before it does,
+  SPARKWING_HOME and XDG_CONFIG_HOME into a private sandbox, and outside
+  Windows it resolves the symlinks in TMPDIR. Before it does,
   it puts the suite's own `go env GOROOT`/bin first on PATH and pins asdf and
   mise to the developer's real data dir, config and tool versions
   (`ASDF_DATA_DIR`, `ASDF_<TOOL>_VERSION`, `MISE_DATA_DIR`, `MISE_CONFIG_DIR`),

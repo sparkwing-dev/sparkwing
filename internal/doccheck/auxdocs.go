@@ -157,7 +157,7 @@ func checkAuxDocs(repoRoot string) bool {
 					continue
 				}
 				verbs++
-				if unknown := resolvePath(inv.tokens, valid, posArgs); unknown != "" {
+				if unknown := resolvePath(inv.binary, inv.tokens, valid, posArgs); unknown != "" {
 					hits = append(hits, fmt.Sprintf("%s:%d: `%s` -- no such command %q", inv.file, inv.line, inv.raw, unknown))
 				}
 			}

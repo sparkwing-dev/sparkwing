@@ -478,11 +478,43 @@ excerpts at all. The node's `error` still carries the excerpt as text.
 
 ## Resource usage metrics
 
-Native Cloud runners do not sample or ship job CPU and memory usage. A completed
-Cloud job with no stored samples returns HTTP 503, code `unavailable`, with
-`metrics unavailable on Cloud runners`. The native runtime has no two-second
-sampling guarantee. A pending or running job can still return an empty page.
-Stored samples remain readable, including samples from earlier runtimes.
+Only jobs run by the local controller on this machine record CPU and memory
+samples. The run's host stores one `interval` sample every five seconds and one
+when the job finishes. Each is the local daemon's latest reading of the job's
+processes, which the daemon also takes every five seconds. A job that ends
+before the daemon has measured it stores no sample, so its page is empty and it
+adds nothing to learned sizing. A learned duration runs from a job's first
+sample to its last, so it can be about five seconds short, and is zero for a job
+with one sample. A `SkipIf` predicate that runs under the job's lease is sampled
+as part of the job.
+
+A sample can undercount CPU, and nothing in it shows when it has:
+
+- Every platform counts only processes alive at a reading, so a short command
+  between two readings is missed.
+- Linux needs the same process in two readings to give it a CPU rate, so a
+  process that lives less than about five seconds can add no CPU.
+- macOS reports each process's CPU as a decaying average, so a new process reads
+  low for its first second or so and a burst fades instead of ending at once.
+- Windows leaves out commands that the host runs for the job.
+- Work in a container that the job starts, such as `docker build`, runs outside
+  the job's processes and is not counted.
+
+A job made of many short processes, such as a compile, can therefore teach a
+profile fewer cores than it used. Pin the cores of such a job instead of relying
+on its learned size.
+
+Sampling never fails a job. A sample that cannot be delivered within five
+seconds is dropped. If more than one in a hundred is lost, the host adds a
+`partial` point when the job finishes. A controller that stops answering can
+delay the end of a job by at most two seconds. If that point is lost as well,
+the stored samples do not show the loss.
+
+Enrolled `sparkwing-runner` machines, Kubernetes runners and Cloud runners do
+not record samples. A completed Cloud job with no stored samples returns HTTP
+503, code `unavailable`, with `metrics unavailable on Cloud runners`. A
+completed job on the other runners returns an empty page, and so can a pending
+or running job. Samples stored by earlier runtimes remain readable.
 
 Billing uses claim duration and class rates rather than resource samples.
 Resource metrics and billing usage are separate records.
@@ -492,6 +524,8 @@ Each stored point has a `kind`:
 - `interval`: a sampled CPU rate and memory reading, including measured zero.
 - `command`: a completed command's lifetime CPU and memory report, including
   commands whose reported CPU time is zero.
+- `partial`: a marker with no reading. More than one sample in a hundred was
+  lost, so this job can raise a learned profile but not lower it.
 - Empty or omitted: unknown measurement kind. These points remain readable,
   but a node's unknown points prevent its observations and the run rollup
   from updating learned profiles.
@@ -511,12 +545,14 @@ must be considered before using learned costs to reduce resource pins.
 {
   "points": [
     { "kind": "interval", "ts": "2026-04-12T10:00:00Z", "cpu_millicores": 450, "memory_bytes": 536870912 },
-    { "kind": "interval", "ts": "2026-04-12T10:00:02Z", "cpu_millicores": 1200, "memory_bytes": 1073741824 }
+    { "kind": "interval", "ts": "2026-04-12T10:00:05Z", "cpu_millicores": 1200, "memory_bytes": 1073741824 }
   ]
 }
 ```
 
 ### Using metrics to right-size containers
+
+Containers record no samples. Use samples from local runs of the same jobs.
 
 1. Run representative workloads, including overlapping work and retries.
 2. Open the run detail in the dashboard and expand **Resources**.
