@@ -1,23 +1,22 @@
 package bincache
 
 import (
-	"os/exec"
+	"fmt"
 	"path/filepath"
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func newGitPipelineDir(t *testing.T) string {
 	t.Helper()
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not on PATH")
-	}
+	testenv.Tool(t, "git")
 	dir := newPipelineDir(t)
 	cmd := testgit.Command("git", "init", "-q")
 	cmd.Dir = dir
 	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Skipf("git init: %v: %s", err, out)
+		testenv.Unavailable(t, fmt.Sprintf("git init: %v: %s", err, out))
 	}
 	return dir
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/store"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 // PostgresT is the part of testing.TB a Postgres schema fixture uses.
@@ -25,10 +26,7 @@ func OpenPostgresSchema(t PostgresT, opts ...store.Option) *store.Store {
 	t.Helper()
 	base := os.Getenv("SPARKWING_TEST_PG_URL")
 	if strings.TrimSpace(base) == "" {
-		if os.Getenv("SPARKWING_REQUIRE_PG") != "" {
-			t.Fatal("SPARKWING_REQUIRE_PG is set, so SPARKWING_TEST_PG_URL must name a reachable Postgres")
-		}
-		t.Skip("SPARKWING_TEST_PG_URL not set; skipping the Postgres dialect")
+		testenv.NoPostgres(t, "SPARKWING_TEST_PG_URL not set; skipping the Postgres dialect")
 	}
 	schema := "cw_" + strings.Map(func(r rune) rune {
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {

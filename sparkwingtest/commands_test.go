@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
 
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 	"github.com/sparkwing-dev/sparkwing/sparkwing"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/docker"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/git"
@@ -57,9 +57,7 @@ func TestFakeHostRunsLibraryCommandsWithoutController(t *testing.T) {
 }
 
 func TestFakeHostRelaysGitAndDockerHelpers(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git unavailable")
-	}
+	testenv.Tool(t, "git")
 	dir := t.TempDir()
 	command := testgit.Command("git", "-C", dir, "init", "--initial-branch=main")
 	if output, err := command.CombinedOutput(); err != nil {

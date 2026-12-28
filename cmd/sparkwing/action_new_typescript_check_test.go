@@ -2,11 +2,11 @@ package main
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestTypeScriptScaffoldChecksNodeImports(t *testing.T) {
@@ -14,9 +14,7 @@ func TestTypeScriptScaffoldChecksNodeImports(t *testing.T) {
 		t.Skip("installs scaffold dependencies and runs the TypeScript compiler")
 	}
 	for _, tool := range []string{"node", "npm"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("requires %s: %v", tool, err)
-		}
+		testenv.Tool(t, tool)
 	}
 	for _, template := range []string{"typescript", "merge-queue-typescript"} {
 		t.Run(template, func(t *testing.T) {

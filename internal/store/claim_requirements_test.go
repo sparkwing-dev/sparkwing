@@ -11,6 +11,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestClaimRequirementsCanonicalSetsAndUnsatisfiableTerms(t *testing.T) {
@@ -202,7 +203,7 @@ func TestClaimPinnedSelectorsPreserveDecodedPrefixes(t *testing.T) {
 			if dialect == DialectPostgres {
 				driver, dsn = "pgx", os.Getenv("SPARKWING_TEST_PG_URL")
 				if dsn == "" {
-					t.Skip("PostgreSQL pin test requires SPARKWING_TEST_PG_URL")
+					testenv.NoPostgres(t, "PostgreSQL pin test requires SPARKWING_TEST_PG_URL")
 				}
 			}
 			db, err := sql.Open(driver, dsn)

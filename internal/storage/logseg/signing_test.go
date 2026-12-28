@@ -31,6 +31,8 @@ func (s *logPutSigner) SignLogPut(_ context.Context, key string, size int64, dig
 
 var signingDigest = blob.Digest(strings.Repeat("ab", 32))
 
+const jobSegmentKey = "logs/r90/teams/acme/runs/run-1/jobs/build_2flinux/a2-g7/seg-000001.ndjson.gz"
+
 func TestLogSigningBindsOneExactObject(t *testing.T) {
 	now := time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC)
 	for _, subject := range []blob.LogSubject{jobSubject(), ownerSubject(blob.LogTrigger), ownerSubject(blob.LogPlan), ownerSubject(blob.LogEval)} {
@@ -40,17 +42,13 @@ func TestLogSigningBindsOneExactObject(t *testing.T) {
 					backend := &logPutSigner{}
 					signer := Signer{Objects: backend, Now: func() time.Time { return now }}
 					req := blob.LogSigningRequest{Subject: subject, Index: index, Size: 42, Digest: signingDigest}
-					slot, err := signer.Sign(t.Context(), req, class)
+					key, err := blob.LogObjectKey(subject, class, index)
 					if err != nil {
 						t.Fatal(err)
 					}
-					prefix, err := blob.LogSubjectPrefix(class, subject)
+					slot, err := signer.Sign(t.Context(), req, key)
 					if err != nil {
 						t.Fatal(err)
-					}
-					key := blob.LogManifestKey(prefix)
-					if index > 0 {
-						key = blob.LogSegmentKey(prefix, int(index))
 					}
 					if !reflect.DeepEqual(slot.Subject, subject) || slot.RetentionClass != class || slot.Index != index || !slot.ExpiresAt.Equal(now.Add(15*time.Minute)) {
 						t.Fatalf("slot = %+v", slot)
@@ -77,14 +75,19 @@ func TestLogSigningRejectsBeforeSigning(t *testing.T) {
 		"negative index":  func(r *blob.LogSigningRequest, _ *string) { r.Index = -1 },
 		"past last":       func(r *blob.LogSigningRequest, _ *string) { r.Index = int64(limits.MaxLogSegmentNumber) + 1 },
 		"invalid subject": func(r *blob.LogSigningRequest, _ *string) { r.Subject.Attempt.Generation = 0 },
-		"invalid class":   func(_ *blob.LogSigningRequest, c *string) { *c = "r030" },
+		"invalid class":   func(_ *blob.LogSigningRequest, key *string) { *key = strings.Replace(*key, "r90", "r030", 1) },
+		"another job": func(_ *blob.LogSigningRequest, key *string) {
+			*key = strings.Replace(*key, "build_2flinux", "deploy", 1)
+		},
+		"another slot": func(r *blob.LogSigningRequest, _ *string) { r.Index = 2 },
+		"no key":       func(_ *blob.LogSigningRequest, key *string) { *key = "" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			backend := &logPutSigner{}
 			signer := Signer{Objects: backend}
-			req, class := blob.LogSigningRequest{Subject: jobSubject(), Index: 1, Size: 1, Digest: signingDigest}, "r90"
-			change(&req, &class)
-			if _, err := signer.Sign(t.Context(), req, class); err == nil || len(backend.keys) != 0 {
+			req, key := blob.LogSigningRequest{Subject: jobSubject(), Index: 1, Size: 1, Digest: signingDigest}, jobSegmentKey
+			change(&req, &key)
+			if _, err := signer.Sign(t.Context(), req, key); err == nil || len(backend.keys) != 0 {
 				t.Fatalf("sign = %v, keys = %v", err, backend.keys)
 			}
 		})
@@ -96,13 +99,13 @@ func TestLogSigningPreservesErrors(t *testing.T) {
 	backend := &logPutSigner{}
 	signer := Signer{Objects: backend}
 	backend.err = errors.New("backend unavailable")
-	if slot, err := signer.Sign(t.Context(), request, "r90"); !errors.Is(err, backend.err) || slot.URL != "" {
+	if slot, err := signer.Sign(t.Context(), request, jobSegmentKey); !errors.Is(err, backend.err) || slot.URL != "" {
 		t.Fatalf("failed slot = %+v, %v", slot, err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	n := len(backend.keys)
-	if _, err := signer.Sign(ctx, request, "r90"); !errors.Is(err, context.Canceled) || len(backend.keys) != n {
+	if _, err := signer.Sign(ctx, request, jobSegmentKey); !errors.Is(err, context.Canceled) || len(backend.keys) != n {
 		t.Fatalf("cancel = %v, keys = %v", err, backend.keys)
 	}
 }

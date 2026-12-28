@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // HTTPStatusError reports a failed release request.
@@ -18,11 +19,35 @@ type HTTPStatusError struct{ Code int }
 
 func (e HTTPStatusError) Error() string { return fmt.Sprintf("HTTP %d", e.Code) }
 
+const (
+	// safety: an origin that accepts a connection and never answers fails here; dial and TLS keep net/http's bounds.
+	// Thirty seconds matches net/http's own dial bound, so no stage waits longer than another.
+	headerTimeout = 30 * time.Second
+	// safety: a body that stalls after its headers ends here. The largest asset is an executable of the order of
+	// 100 MB, so half an hour admits a link of roughly half a megabit a second.
+	requestTimeout = 30 * time.Minute
+)
+
+// NewClient returns a client for Download that keeps the installed default transport and fails a request whose
+// response headers do not arrive.
+func NewClient() *http.Client {
+	client := *http.DefaultClient //nolint:forbidigo // Download limits each request; the copy keeps an installed transport.
+	if installed, ok := http.DefaultTransport.(*http.Transport); ok && client.Transport == nil {
+		transport := installed.Clone()
+		transport.ResponseHeaderTimeout = headerTimeout
+		client.Transport = transport
+	}
+	return &client
+}
+
 // Download fetches release bytes, using GitHub's asset API after a web-route
-// server failure or timeout. Callers must authenticate the returned bytes.
+// server failure or timeout. Each request has its own time limit, inside any
+// deadline ctx carries. Callers must authenticate the returned bytes.
 // A zero maxBytes leaves the body size unrestricted.
 func Download(ctx context.Context, client *http.Client, address string, maxBytes int64) ([]byte, error) {
 	fetch := func(address, accept string, limit int64) ([]byte, error) {
+		ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+		defer cancel()
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 		if err != nil {
 			return nil, err

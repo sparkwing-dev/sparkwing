@@ -155,6 +155,12 @@ test("schedule Run now retries the same key and each pending row stays busy", as
     lock: { ref: "", binary: "", digest: "", state: "follows" },
     override: { fields: [], stale: false, set_at: "" },
   }));
+  const health = {
+    timer: { installed: true, foreign: false, enabled: true, stale: false, path: "", binary: "", detail: "controller loop", activation_unknown: false },
+    last_tick: { at: "", host: "", version: "", error: "" },
+    tick_stale: false, schedules: 2, armed: 2, paused: 0, undeclared: 0, locked: 0,
+    following: 2, ahead: 0, missing_binary: 0, stale_override: 0, detail: "2 schedules armed", remedy: "",
+  };
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (route.request().method() === "POST") {
@@ -165,7 +171,7 @@ test("schedule Run now retries the same key and each pending row stays busy", as
       }
       return route.fulfill({ json: { run_id: path.includes("alpha") ? "alpha-run" : "beta-run" } });
     }
-    return route.fulfill({ json: path === "/api/v1/schedules" ? { schedules } : {} });
+    return route.fulfill({ json: path === "/api/v1/schedules" ? { health, schedules } : {} });
   });
   await page.goto("/crons");
   const alpha = page.locator('[data-schedule-id="alpha"]');

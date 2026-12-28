@@ -282,6 +282,63 @@ func TestUpgradeStagingDoesNotRecursivelyCopyItsOwnCache(t *testing.T) {
 	}
 }
 
+func TestUpgradeStagesUnderTheResolvedCacheDirectory(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		insideCheckout bool
+	}{
+		{"cache outside the checkout", false},
+		{"cache inside the checkout", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, transport, key, _, _ := fixtureResolver(t)
+			target := releaseasset.Target{Binary: releaseasset.Sparkwing, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}
+			transport.release(t, "v0.20.0", target, signedBundle(t, key, "v0.20.0", target, fixtureExecutable(t, "v0.20.0", target)))
+			repo := t.TempDir()
+			createUpgradeRepo(t, repo, engineid.GoSDK)
+			parent := t.TempDir()
+			if tc.insideCheckout {
+				parent = repo
+			}
+			cache := filepath.Join(parent, "cache")
+			if err := os.Mkdir(cache, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			linked := filepath.Join(t.TempDir(), "linked")
+			if err := os.Symlink(cache, linked); err != nil {
+				t.Fatal(err)
+			}
+			config := r.config
+			config.CacheDirectory = linked
+			r, err := NewResolver(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.command = func(context.Context, string, string, ...string) error { return nil }
+			result, err := r.Upgrade(t.Context(), UpgradeRequest{Checkout: repo, SDK: engineid.GoSDK}, verifyFunc(func(_ context.Context, stage string, _ Resolved) error {
+				installed, err := (SDKInstallRequest{Directory: stage, PipelineDir: ".sparkwing"}).PipelineDirectory()
+				if err != nil {
+					return err
+				}
+				if want := filepath.Join(stage, ".sparkwing"); installed != want {
+					t.Errorf("installer pipeline directory = %s, want the staged %s", installed, want)
+				}
+				copied, err := filepath.Glob(filepath.Join(stage, "cache", "upgrade-*"))
+				if err != nil {
+					return err
+				}
+				if len(copied) != 0 {
+					t.Errorf("staging copied itself: %v", copied)
+				}
+				return nil
+			}))
+			if err != nil || !result.Verified || !result.Applied {
+				t.Fatalf("upgrade = %+v, %v", result, err)
+			}
+		})
+	}
+}
+
 func TestUpgradeVerificationRetainsIsolatedGitMetadata(t *testing.T) {
 	for _, linked := range []bool{false, true} {
 		t.Run(fmt.Sprintf("linked=%t", linked), func(t *testing.T) {

@@ -85,7 +85,7 @@ func TestLocalAttemptHistoryAdmitsOnFullMachine(t *testing.T) {
 			handler := controller.New(f.Store, nil).Handler()
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				ctx := localhostwire.WithLocalSocketPeer(r.Context(), localhostwire.LocalPeerIdentity{GOOS: "linux", UID: new(uint32(1000))})
-				handler.ServeHTTP(w, r.WithContext(localhostwire.WithLocalBurstHistory(ctx)))
+				handler.ServeHTTP(w, r.WithContext(localhostwire.WithLocalBurstHistory(ctx, time.Minute)))
 			}))
 			defer server.Close()
 			host, err := client.NewNodeHostClient(client.EngineOptions{
