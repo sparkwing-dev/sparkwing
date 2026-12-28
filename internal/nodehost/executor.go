@@ -256,7 +256,7 @@ func (h *nodeExecutor) lookupMemo(ctx context.Context, input NodeInput, spec run
 
 func (h *nodeExecutor) runBody(ctx context.Context, input NodeInput, spec runspec.Spec, row runstate.NodeRow, job nodewire.JobSpec, memoHash runspec.Hash) error {
 	result, runErr := h.layers(ctx, &input, job, func() (runstate.NodeResult, error) { return h.attempts(ctx, &input, spec, row, job) })
-	if runErr == nil && result.Outcome == runstate.NodeSuccess && runsWholeJob(spec.Resolved.Settings.Options, job) {
+	if runErr == nil && result.Outcome == runstate.NodeSuccess && runsEveryStep(spec.Resolved.Settings.Options) {
 		if err := h.saveMemo(ctx, input, memoHash, result); err != nil {
 			if cause := context.Cause(ctx); cause != nil {
 				runErr, result = errors.Join(cause, err), h.failure(errors.Join(cause, err))

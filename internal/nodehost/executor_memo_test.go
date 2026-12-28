@@ -177,7 +177,7 @@ func TestExecutorMemoSavesExplicitEmptyOutputAndRetention(t *testing.T) {
 	}
 }
 
-func TestExecutorMemoIsPublishedOnlyByARunOfTheWholeJob(t *testing.T) {
+func TestExecutorMemoIsPublishedOnlyByARunOfEveryStep(t *testing.T) {
 	for _, tc := range stepSelections {
 		t.Run(tc.name, func(t *testing.T) {
 			input, state, deps, _ := executorFixture(t)
@@ -221,8 +221,8 @@ func TestExecutorMemoIsPublishedOnlyByARunOfTheWholeJob(t *testing.T) {
 			if final.Extra.Result == nil || final.Extra.Result.Outcome != runstate.NodeSuccess {
 				t.Fatalf("job did not succeed: %+v", final)
 			}
-			if published := memos > 0; published != tc.whole {
-				t.Fatalf("published a memo = %t, want %t", published, tc.whole)
+			if published := memos > 0; published != tc.saves {
+				t.Fatalf("published a memo = %t, want %t", published, tc.saves)
 			}
 		})
 	}

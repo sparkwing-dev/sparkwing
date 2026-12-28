@@ -13,14 +13,13 @@ var twoStepJob = []nodewire.StepSpec{{ID: "install"}, {ID: "verify", Needs: []st
 var stepSelections = []struct {
 	name  string
 	set   func(*runspec.Options)
-	whole bool
+	saves bool
 }{
-	{name: "no selection", set: func(*runspec.Options) {}, whole: true},
+	{name: "no selection", set: func(*runspec.Options) {}, saves: true},
 	{name: "dry run", set: func(o *runspec.Options) { o.DryRun.Value = true }},
 	{name: "start after the first step", set: func(o *runspec.Options) { o.StartAt.Value = "verify" }},
 	{name: "stop before the last step", set: func(o *runspec.Options) { o.StopAt.Value = "install" }},
-	{name: "bounds in another job", set: func(o *runspec.Options) { o.StartAt.Value, o.StopAt.Value = "compile", "package" }, whole: true},
-	{name: "bounds at both ends", set: func(o *runspec.Options) { o.StartAt.Value, o.StopAt.Value = "install", "verify" }, whole: true},
+	{name: "stop inside a job this one needs", set: func(o *runspec.Options) { o.StopAt.Value = "compile" }},
 }
 
 func selectSteps(t *testing.T, input *NodeInput, set func(*runspec.Spec)) {

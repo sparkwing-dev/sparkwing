@@ -91,10 +91,10 @@ func StepRangeSkips(steps []nodewire.StepSpec, start, stop string) map[string]st
 	return skips
 }
 
-// safety: only a job this accepts may save state under a key other runs read, or a later run trusts work nobody did.
-// A dry run never counts, because a step marked SafeWithoutDryRun can still read the dry-run flag and do less.
-func runsWholeJob(options runspec.Options, job nodewire.JobSpec) bool {
-	return !options.DryRun.Value && len(StepRangeSkips(job.Steps, options.StartAt.Value, options.StopAt.Value)) == 0
+// safety: a job may save state that other runs reuse only when this holds, or a later run trusts work nobody did.
+// A job that keeps all its steps is no exception, because a job it needs may have skipped some.
+func runsEveryStep(options runspec.Options) bool {
+	return !options.DryRun.Value && options.StartAt.Value == "" && options.StopAt.Value == ""
 }
 
 func reachable(from string, adj map[string][]string) map[string]bool {

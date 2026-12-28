@@ -71,7 +71,7 @@ func TestDepcacheReportsOneOutcomePerCache(t *testing.T) {
 	}
 }
 
-func TestDepcacheIsSavedOnlyByARunOfTheWholeJob(t *testing.T) {
+func TestDepcacheIsSavedOnlyByARunOfEveryStep(t *testing.T) {
 	for _, tc := range stepSelections {
 		t.Run(tc.name, func(t *testing.T) {
 			full, adapter, backend, job := depcacheFixture(t)
@@ -97,11 +97,11 @@ func TestDepcacheIsSavedOnlyByARunOfTheWholeJob(t *testing.T) {
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				t.Fatal(err)
 			}
-			if restored := err == nil; restored != tc.whole || len(backend.puts) > 0 != tc.whole {
-				t.Errorf("next full run restored the directory = %t after %d uploads, want %t", restored, len(backend.puts), tc.whole)
+			if restored := err == nil; restored != tc.saves || len(backend.puts) > 0 != tc.saves {
+				t.Errorf("next full run restored the directory = %t after %d uploads, want %t", restored, len(backend.puts), tc.saves)
 			}
-			want := `^cache dependencies \(vendor\): miss \(key [0-9a-f]{12}\); not saved because this run did not run the whole job$`
-			if tc.whole {
+			want := `^cache dependencies \(vendor\): miss \(key [0-9a-f]{12}\); not saved because this run was told to skip steps$`
+			if tc.saves {
 				want = `^cache dependencies \(vendor\): miss \(key [0-9a-f]{12}\); saved \d+ B$`
 			}
 			if len(lines) != 1 || lines[0].level != "info" || !regexp.MustCompile(want).MatchString(lines[0].message) {

@@ -58,7 +58,7 @@ func (d DepcacheRecords) Prepare(ctx context.Context, input NodeInput, job nodew
 	if err := json.Unmarshal(input.Accepted.Spec, &spec); err != nil {
 		return nil, fmt.Errorf("prepare caches: read the accepted run spec: %w", err)
 	}
-	wholeJob := runsWholeJob(spec.Resolved.Settings.Options, job)
+	complete := runsEveryStep(spec.Resolved.Settings.Options)
 	workspace := sdkWorkingDirectory(input.Entry)
 	caches := make([]directoryCache, 0, len(job.Caches))
 	var uncached []string
@@ -96,8 +96,8 @@ func (d DepcacheRecords) Prepare(ctx context.Context, input NodeInput, job nodew
 			case result.Outcome != runstate.NodeSuccess:
 				report(level, prefix+"; not saved because the job did not succeed")
 				continue
-			case !wholeJob:
-				report(level, prefix+"; not saved because this run did not run the whole job")
+			case !complete:
+				report(level, prefix+"; not saved because this run was told to skip steps")
 				continue
 			}
 			size, err := d.save(ctx, current, cache)
