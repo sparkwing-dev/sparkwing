@@ -8,7 +8,8 @@
   and `Memo` now check the memo early too. A process runs up to four early
   `SkipIf` checks at a time, apart from the four it already ran for memo jobs,
   and a job that finds no free check evaluates `SkipIf` only after admission.
-  Early predicates run outside the CPU reservation. Metered and burst jobs are unchanged. The
-  attempt of a job that waits has already started, so a host that dies during
-  the wait uses one of the job's disruptions. The job joins the queue after its
-  predicate, so a later job of equal priority can get ahead of it.
+  Early predicates run outside the CPU reservation. Metered and burst jobs are
+  unchanged. The attempt of a job that waits has already started, so a host
+  that dies during the wait uses one of the job's disruptions. The job joins
+  the queue after its predicate, so a later job of equal priority can get
+  ahead of it.

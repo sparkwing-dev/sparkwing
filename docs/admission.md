@@ -169,12 +169,14 @@ request, until a long successful run enters the window.
 
 ## Early checks on a full machine
 
-When a local job would have to wait for the machine, the host can first evaluate
-its `SkipIf` predicates and then [check its memo](caching.md#what-a-cache-hit-skips).
-A job that skips or reuses a result finishes without a machine lease. A job
-whose predicate returns an error fails there. Any other job joins the queue. After the grant, the host evaluates `SkipIf` again
-and checks the memo again, and that answer decides whether the body runs. An
-early skip is final, as it is on an idle machine.
+When a local job would have to wait for the machine, the host can first
+evaluate its `SkipIf` predicates and then [check its
+memo](caching.md#what-a-cache-hit-skips). A job that skips or reuses a result
+finishes without a machine lease. A job whose predicate fails, for example by
+panicking, fails there. Any other job joins the queue. After the grant, the
+host evaluates `SkipIf` again and checks the memo again, and that answer
+decides whether the body runs. An early skip is final, as it is on an idle
+machine.
 
 An execution process can run up to four early checks for jobs with `SkipIf` and
 four for other memo jobs. Each kind prepares only one at a time, so a slow
