@@ -440,6 +440,7 @@ Artifact manifest admission and reads share `internal/blob/manifest.go`: `CheckM
 
 | Rule | Owner | Guard test |
 | --- | --- | --- |
+| Local job hosts store the daemon's per-job CPU and memory reading once per daemon sampling interval and once when the job finishes; losing more than 1% of them marks the job partial, and an undelivered sample never fails the job or holds its completion past two seconds | `internal/nodehost/job_metrics.go`: `jobMetrics` | `internal/wingd/localcontroller/job_metrics_test.go`: `TestLocalJobResourceSamples`; `internal/nodehost/job_metrics_test.go`: `TestJobMetricsRecordDaemonReadings`, `TestJobMetricsAbandonAnUnansweredSample`, `TestJobMetricsBoundTheFinishedJobsWait`, `TestHolderUsageIsTheJobsOwnReading`, `TestOnlyAJobsOwnProcessIsSampled`; `internal/nodehost/protocol_session_test.go`: `TestProtocolSessionCloseTakesTheLastReadingFromTheLiveProcess` |
 | Completed Cloud jobs with no resource samples report metrics unavailable; stored points and exhausted pages stay readable | `internal/controller/metrics.go`: `handleGetJobMetrics` | `TestMetricsHTTPCompletedCloudJobWithoutSamples` |
 
 ### Logs

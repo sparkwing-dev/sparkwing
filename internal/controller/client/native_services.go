@@ -77,6 +77,19 @@ func (c *NativeProcessClient) Summary(ctx context.Context, input nodewire.Summar
 	}{input.Step, input.Markdown}, nil)
 }
 
+// JobMetric is one resource sample of the bound job.
+type JobMetric struct {
+	Kind          string    `json:"kind"`
+	TS            time.Time `json:"ts"`
+	CPUMillicores int64     `json:"cpu_millicores"`
+	MemoryBytes   int64     `json:"memory_bytes"`
+}
+
+// Metric records one resource sample under the live parent award.
+func (c *NativeProcessClient) Metric(ctx context.Context, sample JobMetric) error {
+	return c.transport.request(ctx, "POST", "/api/v1/runs/{run}/jobs/{job}/metrics", "/api/v1/runs/"+url.PathEscape(c.run)+"/jobs/"+url.PathEscape(c.job)+"/metrics", "", sample, nil)
+}
+
 // Secret reads a declared secret under the live parent award.
 func (c *NativeProcessClient) Secret(ctx context.Context, name string) (string, bool, error) {
 	var result controllerwire.SecretValue
