@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { definePipeline, resetPipelines } from "../src/plan.ts";
+import { type Job, type Plan, definePipeline, resetPipelines } from "../src/plan.ts";
 import { noMemo } from "../src/helpers/memo.ts";
 import { SDKError } from "../src/errors.ts";
 import { Host, hello } from "./helpers.ts";
@@ -76,6 +76,37 @@ test("shared nested generation corpus preserves every source group", async () =>
     );
   } finally {
     await host.close();
+  }
+});
+
+test("a plan refuses a number JSON cannot carry instead of dropping the setting", async () => {
+  const settings: Record<string, (plan: Plan, job: Job<unknown>) => unknown> = {
+    cores: (_, job) => job.cores(NaN),
+    timeout_ms: (_, job) => job.timeout(Infinity),
+    backoff_ms: (_, job) => job.retry(1, { backoffMs: -Infinity }),
+    claim_wait_ms: (plan) => plan.claimWait(NaN),
+  };
+  for (const [field, set] of Object.entries(settings)) {
+    for (const generated of [false, true]) {
+      if (generated && field === "claim_wait_ms") continue;
+      resetPipelines();
+      definePipeline({
+        name: "fixture",
+        plan(plan) {
+          const job = plan.job("build", () => null);
+          if (generated) job.generate((child) => void set(child as Plan, child.job("child", () => null) as Job<unknown>));
+          else set(plan as Plan, job as Job<unknown>);
+        },
+      });
+      const host = await setup();
+      try {
+        const planned = await host.send(planRequest);
+        const failed = generated ? (await host.send({ id: "expand", op: "eval", closure: "build/generate/0", input: null })).result.error : planned.error;
+        assert.match(failed?.message ?? "accepted", new RegExp(`${field} must be a finite number`), `${field} generated=${generated}`);
+      } finally {
+        await host.close();
+      }
+    }
   }
 });
 

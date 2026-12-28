@@ -331,7 +331,9 @@ using 3 cores leave 7. Once other programs use the whole reserve, Sparkwing
 work and other programs together can fill the machine. Admission subtracts
 external memory in addition to the memory reserve. A job's own memory stops
 counting as external only up to what the job reserved, so an unused reservation
-stays held and anything past it counts against the machine. The queue view reports the reserve and the
+stays held and anything past it counts against the machine. In a container with a
+cgroup v2 memory limit, file cache the kernel can drop (`inactive_file`) counts as
+free. The queue view reports the reserve and the
 whole measured external load side by side.
 
 Admission measures host busy CPU from cumulative kernel counters. Work by programs
