@@ -54,10 +54,10 @@ func copySQLiteSnapshot(ctx context.Context, path, final string) (err error) {
 	return os.Link(partial, final)
 }
 
-func pruneSQLiteSchemaBackups(path string) error {
+func sqliteSchemaBackups(path string) ([]os.FileInfo, error) {
 	entries, err := os.ReadDir(filepath.Dir(path))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var backups []os.FileInfo
 	for _, entry := range entries {
@@ -66,9 +66,17 @@ func pruneSQLiteSchemaBackups(path string) error {
 		}
 		info, err := entry.Info()
 		if err != nil {
-			return err
+			return nil, err
 		}
 		backups = append(backups, info)
+	}
+	return backups, nil
+}
+
+func pruneSQLiteSchemaBackups(path string) error {
+	backups, err := sqliteSchemaBackups(path)
+	if err != nil {
+		return err
 	}
 	slices.SortFunc(backups, func(a, b os.FileInfo) int {
 		if order := b.ModTime().Compare(a.ModTime()); order != 0 {

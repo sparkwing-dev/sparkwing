@@ -114,6 +114,7 @@ type Store struct {
 	controllerWrites   controllerWriteStamp
 	runSignals         runSignals
 	retirement         retirementRotation
+	beforeOpen         sqliteHomeState
 }
 
 // Dialect reports the SQL dialect this Store was opened against.
@@ -158,6 +159,10 @@ func (s *Store) Dialect() Dialect { return s.dialect }
 // state (leases, runs, cache) is self-healing: a lost lease is reaped, a
 // lost run row reconciled.
 func Open(path string, opts ...Option) (*Store, error) {
+	found, err := inspectSQLiteHome(path)
+	if err != nil {
+		return nil, err
+	}
 	_, statErr := os.Lstat(path)
 	newDatabase := errors.Is(statErr, os.ErrNotExist)
 	if statErr != nil && !newDatabase {
@@ -171,7 +176,8 @@ func Open(path string, opts ...Option) (*Store, error) {
 		return nil, err
 	}
 	ctx := context.Background()
-	st, err := openSQL(ctx, cachedSQLiteDriver, sqliteDSN(path), DialectSQLite, path, opts)
+	evidence := Option{apply: func(s *Store) { s.beforeOpen = found }}
+	st, err := openSQL(ctx, cachedSQLiteDriver, sqliteDSN(path), DialectSQLite, path, append([]Option{evidence}, opts...))
 	if err != nil {
 		return nil, err
 	}
@@ -1510,6 +1516,9 @@ func (s *Store) createBaseline(ctx context.Context, path string) error {
 			return errors.New("sparkwing: this database is not empty and is not a Sparkwing store " +
 				"(it holds tables but no sparkwing_schema_version); point sparkwing at an empty database")
 		}
+		if s.beforeOpen.heldStore && s.beforeOpen.storeFile {
+			return storeEmptiedError(path)
+		}
 	default:
 		if version > expectedSchemaVersion {
 			return schemaMismatchError(version, path)
@@ -1557,7 +1566,14 @@ func (s *Store) createBaseline(ctx context.Context, path string) error {
 	if err := seedSignUpGateTx(ctx, tx); err != nil {
 		return fmt.Errorf("seed sign-up gate: %w", err)
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil { //nolint:contextcheck // Commit uses the context captured by beginTx.
+		return err
+	}
+	if s.beforeOpen.heldStore {
+		slog.Warn("created a new store in a home that has held one", "store", path,
+			"action", "if you did not move the old store aside, stop the controller and follow `sparkwing docs read --topic backup-restore`")
+	}
+	return nil
 }
 
 func recordedSchemaVersion(ctx context.Context, tx *storeTx) (int, error) {
