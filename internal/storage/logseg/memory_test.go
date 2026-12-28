@@ -120,7 +120,7 @@ func (u *memUploader) PutManifest(ctx context.Context, m Manifest) error {
 	return nil
 }
 
-func (u *memUploader) SealIncomplete(_ context.Context, cause error) error {
+func (u *memUploader) SealIncomplete(_ context.Context, reason string) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.dead {
@@ -128,7 +128,7 @@ func (u *memUploader) SealIncomplete(_ context.Context, cause error) error {
 	}
 	u.objs.mu.Lock()
 	defer u.objs.mu.Unlock()
-	u.objs.view.IncompleteReason = cause.Error()
+	u.objs.view.IncompleteReason = reason
 	return nil
 }
 

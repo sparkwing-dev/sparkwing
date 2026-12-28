@@ -217,8 +217,7 @@ node when known, and
 a masked error. A failed stream is recorded as incomplete. When publishing a
 stream's final manifest fails for any reason, the host asks the controller to
 seal the stream incomplete and keep the segments already recorded. The stored
-reason is `upload failed`, followed by the storage refusal when the controller's
-filesystem storage gave one; the full error stays in the operator log. If that
+reason is `upload failed`; the full error stays in the operator log. If that
 seal also fails, log maintenance seals the stream incomplete after the writer
 ends. If the controller cannot be reached, the host reports the loss in its
 operator log and makes a bounded attempt to record the incomplete stream.

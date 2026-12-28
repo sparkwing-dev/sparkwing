@@ -42,7 +42,7 @@ func (f *Filesystem) DeleteLogObject(ctx context.Context, team, run, key string)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	// safety: a refused upload leaves a slot whose name the filesystem cannot hold; failing on it stops every expiry pass.
+	// safety: a slot can record a name the filesystem cannot hold; failing on it would end every maintenance pass early.
 	if err := f.root.Remove(key); err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENAMETOOLONG) {
 		return err
 	}

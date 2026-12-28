@@ -177,10 +177,10 @@ func (u *nativeLogUploader) PutManifest(ctx context.Context, manifest logseg.Man
 }
 
 // SealIncomplete commits the final record without a manifest object.
-func (u *nativeLogUploader) SealIncomplete(ctx context.Context, cause error) error {
+func (u *nativeLogUploader) SealIncomplete(ctx context.Context, reason string) error {
 	// safety: the controller reads back every segment a commit names, so naming the recorded ones here would fail
 	// the seal whenever storage also fails reads.
-	return u.commit(ctx, nil, nil, true, logseg.UploadFailureReason(cause))
+	return u.commit(ctx, nil, nil, true, reason)
 }
 
 // commit records segments, and seals the stream once the controller verifies the stored manifest. It is

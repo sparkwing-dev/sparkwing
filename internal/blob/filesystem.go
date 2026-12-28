@@ -16,7 +16,6 @@ import (
 	"path"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
@@ -147,7 +146,11 @@ func (f *Filesystem) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if object.Method == http.MethodPut {
 		if err := f.put(r, object); err != nil {
 			apierrhttp.NoteResponseError(w, err)
-			if err := apierrhttp.Write(w, uploadFailure(err)); err != nil {
+			code := hosterr.Internal
+			if errors.Is(err, ErrIntegrity) {
+				code = apierr.BadRequest
+			}
+			if err := apierrhttp.Write(w, &apierr.Error{Code: code, Message: "object upload failed"}); err != nil {
 				panic(http.ErrAbortHandler) //nolint:forbidigo // net/http aborts the incomplete response.
 			}
 			return
@@ -156,19 +159,6 @@ func (f *Filesystem) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.get(w, r, object)
-}
-
-func uploadFailure(err error) *apierr.Error {
-	switch {
-	case errors.Is(err, refusedOtherBytes):
-		return &apierr.Error{Code: apierr.BadRequest, Message: refusedOtherBytes.Error()}
-	case errors.Is(err, ErrIntegrity):
-		return &apierr.Error{Code: apierr.BadRequest, Message: "object upload failed"}
-	case errors.Is(err, syscall.ENAMETOOLONG):
-		return &apierr.Error{Code: hosterr.Internal, Message: refusedLongName.Error()}
-	default:
-		return &apierr.Error{Code: hosterr.Internal, Message: refusedWrite.Error()}
-	}
 }
 
 func (f *Filesystem) put(r *http.Request, object capability.ObjectToSign) (err error) {
@@ -197,11 +187,7 @@ func (f *Filesystem) put(r *http.Request, object capability.ObjectToSign) (err e
 		if !errors.Is(err, os.ErrExist) {
 			return err
 		}
-		err := f.verify(r.Context(), object.Key, Blob{Digest: Digest(object.SHA256), Size: object.Size})
-		if errors.Is(err, ErrIntegrity) {
-			return errors.Join(err, refusedOtherBytes)
-		}
-		return err
+		return f.verify(r.Context(), object.Key, Blob{Digest: Digest(object.SHA256), Size: object.Size})
 	}
 	return nil
 }

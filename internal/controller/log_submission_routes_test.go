@@ -388,12 +388,8 @@ func (u storageFault) PutManifest(ctx context.Context, manifest logseg.Manifest)
 	return err
 }
 
-func TestRefusedLogObjectsSealTheStreamWithTheirCause(t *testing.T) {
-	const (
-		writeRefused = "upload failed: the controller could not write the object; its log names the cause"
-		nameTaken    = "upload failed: a different object already has this name; if two job names differ only by letter case, rename one"
-	)
-	unavailable := func(t *testing.T, directory string, _ blob.LogSubject) {
+func TestLogStreamIsSealedWhenStorageRefusesItsManifest(t *testing.T) {
+	unavailable := func(t *testing.T, directory string) {
 		logs := filepath.Join(directory, "logs")
 		if err := os.Rename(logs, logs+".away"); err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
@@ -402,34 +398,14 @@ func TestRefusedLogObjectsSealTheStreamWithTheirCause(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	taken := func(indexes ...int64) func(*testing.T, string, blob.LogSubject) {
-		return func(t *testing.T, directory string, subject blob.LogSubject) {
-			for _, index := range indexes {
-				key, err := blob.LogObjectKey(subject, "r30", index)
-				if err != nil {
-					t.Fatal(err)
-				}
-				path := filepath.Join(directory, filepath.FromSlash(key))
-				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte("the other job's log"), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}
-	}
 	for _, test := range []struct {
 		name, reason                  string
-		beforeSegment, beforeManifest func(t *testing.T, directory string, subject blob.LogSubject)
-		manifestStored, loseSealReply bool
+		beforeSegment, beforeManifest func(t *testing.T, directory string)
+		loseSealReply                 bool
 		lines                         []string
 	}{
-		{name: "storage unavailable throughout", beforeSegment: unavailable, reason: writeRefused},
-		{name: "storage fails reads and writes after a segment", beforeManifest: unavailable, reason: writeRefused, lines: []string{"output"}},
-		{name: "another job holds every path", beforeSegment: taken(0, 1), reason: nameTaken},
-		{name: "another job holds only the segment path", beforeSegment: taken(1), reason: nameTaken, manifestStored: true},
-		{name: "another job holds only the manifest path", beforeSegment: taken(0), reason: nameTaken, lines: []string{"output"}},
+		{name: "storage unavailable throughout", beforeSegment: unavailable, reason: "upload failed"},
+		{name: "storage fails reads and writes after a segment", beforeManifest: unavailable, reason: "upload failed", lines: []string{"output"}},
 		{name: "complete seal recorded but its reply lost", loseSealReply: true, lines: []string{"output"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -460,7 +436,7 @@ func TestRefusedLogObjectsSealTheStreamWithTheirCause(t *testing.T) {
 			}
 			subject := blob.LogSubject{Kind: blob.LogJobAttempt, Team: "a", RunID: "run", Attempt: &runspec.AttemptIdentity{Team: "a", RunID: "run", NodeID: "job", Attempt: 1, Generation: claim.Binding.Generation}}
 			if test.beforeSegment != nil {
-				test.beforeSegment(t, directory, subject)
+				test.beforeSegment(t, directory)
 			}
 			uploader, err := host.LogUploader(t.Context(), principal, subject)
 			if err != nil {
@@ -468,7 +444,7 @@ func TestRefusedLogObjectsSealTheStreamWithTheirCause(t *testing.T) {
 			}
 			sink, err := logseg.NewSink(t.Context(), storageFault{Uploader: uploader, loseSealReply: test.loseSealReply, beforeManifest: func() {
 				if test.beforeManifest != nil {
-					test.beforeManifest(t, directory, subject)
+					test.beforeManifest(t, directory)
 				}
 			}}, logseg.Options{Subject: subject, Retries: 1})
 			if err != nil {
@@ -477,8 +453,8 @@ func TestRefusedLogObjectsSealTheStreamWithTheirCause(t *testing.T) {
 			if err := sink.Append([]byte("output\n")); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := sink.Close(t.Context(), logseg.End{}); (err == nil) != test.manifestStored {
-				t.Fatalf("close error = %v with manifest stored = %v", err, test.manifestStored)
+			if _, err := sink.Close(t.Context(), logseg.End{}); err == nil {
+				t.Fatal("closing the log hid that its manifest was not stored")
 			}
 			if logs := filepath.Join(directory, "logs"); test.beforeManifest != nil {
 				if err := errors.Join(os.Remove(logs), os.Rename(logs+".away", logs)); err != nil {

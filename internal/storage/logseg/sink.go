@@ -37,9 +37,9 @@ type Uploader interface {
 	PutSegment(ctx context.Context, seg Segment, body []byte) error
 	// PutManifest seals the persisted stream; identical replay succeeds and conflicting seals return errSealed.
 	PutManifest(ctx context.Context, m Manifest) error
-	// SealIncomplete seals a stream after PutManifest failed, so readers get [UploadFailureReason] of cause instead
-	// of waiting for the writer's grace to lapse. It keeps recorded segments and never replaces an existing seal.
-	SealIncomplete(ctx context.Context, cause error) error
+	// SealIncomplete seals the stream without a manifest. It keeps recorded segments and never replaces an
+	// existing seal. Every log reader sees reason.
+	SealIncomplete(ctx context.Context, reason string) error
 }
 
 // errSealed rejects a final payload that conflicts with the persisted stream seal.
@@ -128,7 +128,6 @@ type Sink struct {
 	uploaded          []Segment
 	truncated         bool
 	persistenceFailed bool
-	uploadErr         error
 	dropped           int64
 	closed            bool
 
@@ -272,14 +271,11 @@ func (s *Sink) drain(ctx context.Context) bool {
 		s.mu.Unlock()
 		seg, body, err := s.compress(next)
 		if err == nil {
-			err = s.retry(ctx, func() error { return s.up.PutSegment(ctx, seg, body) })
+			err = s.opts.retry(ctx, func() error { return s.up.PutSegment(ctx, seg, body) })
 		}
 		if err != nil {
 			s.opts.Logger.Warn("log segment upload failed; the sink keeps it and tries again",
 				"subject", s.opts.Subject, "segment", seg.N, "err", err)
-			s.mu.Lock()
-			s.uploadErr = err
-			s.mu.Unlock()
 			return false
 		}
 		s.mu.Lock()
@@ -309,23 +305,35 @@ func (s *Sink) compress(c cutSegment) (Segment, []byte, error) {
 	return seg, buf.Bytes(), nil
 }
 
-func (s *Sink) retry(ctx context.Context, put func() error) error {
-	delay := s.opts.RetryBase
+func (o Options) retry(ctx context.Context, put func() error) error {
+	delay := o.RetryBase
 	var err error
-	for try := 0; try < s.opts.Retries; try++ {
+	for try := 0; try < o.Retries; try++ {
 		if try > 0 {
 			select {
 			case <-ctx.Done():
 				return errors.Join(err, ctx.Err())
 			case <-time.After(delay):
 			}
-			delay = min(delay*2, s.opts.RetryMax)
+			delay = min(delay*2, o.RetryMax)
 		}
 		if err = put(); err == nil || errors.Is(err, errSealed) {
 			return err
 		}
 	}
 	return err
+}
+
+// Seal ends a stream with manifest m. When m cannot be stored it seals the
+// stream incomplete instead, so readers do not wait for the writer's grace to
+// lapse, and still returns the error.
+func Seal(ctx context.Context, up Uploader, m Manifest, opts Options) error {
+	opts.defaults()
+	err := opts.retry(ctx, func() error { return up.PutManifest(ctx, m) })
+	if err != nil {
+		return errors.Join(err, up.SealIncomplete(ctx, reasonUploadFailed))
+	}
+	return nil
 }
 
 // Close cuts the last segment, uploads every segment still pending, and
@@ -359,10 +367,7 @@ func (s *Sink) Close(ctx context.Context, end End) (Manifest, error) {
 	}
 	m := s.manifestLocked(allUploaded, end)
 	s.mu.Unlock()
-	err := s.retry(ctx, func() error { return s.up.PutManifest(ctx, m) })
-	if err != nil {
-		err = errors.Join(err, s.up.SealIncomplete(ctx, err))
-	}
+	err := Seal(ctx, s.up, m, s.opts)
 	name := s.spool.Name()
 	if rerr := os.Remove(name); rerr != nil {
 		s.opts.Logger.Warn("remove log spool", "path", name, "err", rerr)
@@ -390,7 +395,7 @@ func (s *Sink) manifestLocked(allUploaded bool, end End) Manifest {
 	case s.persistenceFailed:
 		m.Status, m.Reason = statusIncomplete, "log persistence failed"
 	case !allUploaded:
-		m.Status, m.Reason = statusIncomplete, UploadFailureReason(s.uploadErr)
+		m.Status, m.Reason = statusIncomplete, reasonUploadFailed
 	case end.IncompleteReason != "":
 		m.Status, m.Reason = statusIncomplete, end.IncompleteReason
 	case s.truncated:

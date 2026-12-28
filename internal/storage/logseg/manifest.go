@@ -26,15 +26,6 @@ const (
 	reasonStopped      = "node stopped before its log was finished"
 )
 
-// UploadFailureReason is the incomplete reason stored for a failed upload. Every log reader sees it, so it holds
-// fixed text only; the caller reports cause itself to the operator.
-func UploadFailureReason(cause error) string {
-	if refusal := blob.UploadRefusal(cause); refusal != "" {
-		return reasonUploadFailed + ": " + refusal
-	}
-	return reasonUploadFailed
-}
-
 // sealedByNode identifies the writer of a physical manifest.
 const sealedByNode = "node"
 
