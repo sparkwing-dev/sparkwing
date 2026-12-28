@@ -201,7 +201,8 @@ jobs admitted before the older one end. The check uses the CPU and memory the
 machine offers now, after its reserve and [external load](#external-load),
 so steady load from other programs cannot let a stream of small jobs keep a
 large one waiting.
-A waiter larger than that waits until the queue ahead of it drains; when no
+A waiter larger than that waits until the queue ahead of it drains, and younger
+jobs wait behind it, whether it is short of CPU or memory; when no
 Sparkwing work holds the machine, the oldest waiter starts even if it asks
 for more than the machine offers.
 

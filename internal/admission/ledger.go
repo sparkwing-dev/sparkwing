@@ -954,6 +954,11 @@ func (l *Ledger) reserve(reserved *reservations, w *waiter) {
 		// stream of younger work hold the head out; a head larger than that waits for the idle floor
 		remaining[r] = limits.now - used
 	}
+	// safety: a memory request above what the host offers starts only on an idle machine, so younger work waits
+	// for its cores; work without a memory request would otherwise keep the machine busy forever
+	if w.spec.memory > min(l.totalMemory, l.headroomMemory) {
+		remaining[resourceCores] = 0
+	}
 	keepLeast(reserved.all, remaining)
 	budget := l.scheduling.backfillDelayMS(w.spec.class)
 	if slack := budget - w.backfillDelayMS; budget > 0 && slack > 0 {
