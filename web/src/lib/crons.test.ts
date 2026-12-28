@@ -255,11 +255,6 @@ describe("healthBanner", () => {
     );
     assert.match(banner.headline, /No cron timer is installed/);
   });
-
-  it("treats absent health as a danger", () => {
-    const banner = healthBanner(null);
-    assert.equal(banner.tone, "danger");
-  });
 });
 
 describe("scheduleCounts", () => {

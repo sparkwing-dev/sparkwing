@@ -285,12 +285,12 @@ describe("run admission requests", () => {
 });
 
 describe("reporting reads", () => {
-  async function readErrors(call: () => Promise<unknown>, message: string) {
+  async function readErrors(call: () => Promise<unknown>, action: string) {
     const previousFetch = globalThis.fetch;
     try {
-      for (const status of [404, 503]) {
+      for (const [status, message] of [[404, `${action} failed (404)`], [503, /could not complete this request/]] as const) {
         globalThis.fetch = async () => new Response(null, { status });
-        await assert.rejects(call(), new RegExp(`${message}: ${status}`));
+        await assert.rejects(call(), { message });
       }
       globalThis.fetch = async () => { throw new Error("offline"); };
       await assert.rejects(call(), /offline/);
@@ -300,11 +300,11 @@ describe("reporting reads", () => {
   }
 
   it("propagates missing or unavailable metrics instead of returning no points", async () => {
-    await readErrors(() => getNodeMetrics("run-one", "job"), "metrics failed");
+    await readErrors(() => getNodeMetrics("run-one", "job"), "Reading metrics");
   });
 
   it("propagates missing or unavailable debug pauses instead of returning none", async () => {
-    await readErrors(() => getPaused("run-one"), "debug pauses failed");
+    await readErrors(() => getPaused("run-one"), "Reading debug pauses");
   });
 });
 

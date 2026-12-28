@@ -22,6 +22,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 	"github.com/sparkwing-dev/sparkwing/internal/source"
+	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
@@ -1053,5 +1054,34 @@ func TestGeneratorOutputIsStoredOnlyAfterItsSecretsAreKnown(t *testing.T) {
 				t.Errorf("stored generator output %q, want %q", got, wantLog)
 			}
 		})
+	}
+}
+
+func TestProtocolSessionCloseTakesTheLastReadingFromTheLiveProcess(t *testing.T) {
+	var session *protocolSession
+	reads := 0
+	session = protocolTestSession(t, "log_policy", func(cfg *ProtocolSessionConfig) {
+		cfg.metrics = &jobMetrics{
+			usage: func(context.Context) (*wingwire.ProcessUsage, error) {
+				reads++
+				select {
+				case <-session.process.LeaderExited():
+					t.Error("the last reading came after the process exited")
+				default:
+				}
+				return nil, nil
+			},
+		}
+	})
+	protocolTestHello(t, session)
+	if err := session.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if reads == 0 {
+		t.Fatal("closing the session took no last reading")
+	}
+	last := reads
+	if err := session.Close(); err != nil || reads != last {
+		t.Fatalf("a second close took another reading: %v", err)
 	}
 }

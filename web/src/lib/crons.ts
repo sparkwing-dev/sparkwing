@@ -167,16 +167,9 @@ function staleOverrideNames(rows: CronSchedule[]): string {
  * would send the reader after the wrong thing.
  */
 export function healthBanner(
-  health: CronHealth | null | undefined,
+  health: CronHealth,
   schedules: CronSchedule[] = [],
 ): CronHealthBanner {
-  if (!health) {
-    return {
-      tone: "danger",
-      headline: "Cron health is unavailable.",
-      remedy: "Check that the dashboard can still reach the runs store.",
-    };
-  }
   const timer = health.timer;
   const armed = health.armed ?? 0;
   // The server reports a foreign unit as installed: false, so this has to be

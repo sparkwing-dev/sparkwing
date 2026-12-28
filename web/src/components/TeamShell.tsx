@@ -236,13 +236,8 @@ export default function TeamShell({
       </Notice>
     );
   }
-  if (state.status === "unavailable") {
-    return (
-      <Notice>
-        The controller did not return your account. Reload, or sign in again.
-      </Notice>
-    );
-  }
+  // WaitlistGate shows this state's failure in place of the page.
+  if (state.status === "unavailable") return null;
   const { me, caps } = state;
   return (
     <div className="flex-1 overflow-y-auto p-4 sm:p-6 max-w-4xl mx-auto w-full">

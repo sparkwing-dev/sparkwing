@@ -1,5 +1,5 @@
 import { listPages } from "./listPages";
-import { authFetch } from "./api";
+import { authFetch, readRefusal } from "./api";
 import { failure, send } from "./teams";
 
 export interface LinkedSignIn {
@@ -67,11 +67,7 @@ export async function unlinkSignIn(provider: string): Promise<UnlinkResult> {
     { method: "DELETE" },
   );
   if (res.status === 409 || res.status === 403) {
-    const body = (await res
-      .clone()
-      .json()
-      .catch(() => ({}))) as { error?: { details?: { reason?: string } } };
-    const reason = body.error?.details?.reason;
+    const { reason } = await readRefusal(res.clone());
     if (reason === "last_sign_in_method") return { kind: "last" };
     if (reason === "reauth_required") return { kind: "reauth" };
   }

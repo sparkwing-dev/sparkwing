@@ -128,10 +128,7 @@ func (l *dashboardLogins) socketRoutes(api http.Handler) http.Handler {
 }
 
 func (l *dashboardLogins) mint(peer localhostwire.LocalPeerIdentity, host string) (DashboardLogin, *apierr.Error) {
-	token, err := randomToken()
-	if err != nil {
-		return DashboardLogin{}, &apierr.Error{Code: hosterr.Internal, Message: "dashboard sign-in token: " + err.Error()}
-	}
+	token := randomToken()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.origin == "" {
@@ -367,11 +364,7 @@ func (l *dashboardLogins) login(w http.ResponseWriter, r *http.Request) {
 		writeLoginFailure(w, refused)
 		return
 	}
-	session, err := randomToken()
-	if err != nil {
-		writeLoginFailure(w, &apierr.Error{Code: hosterr.Internal, Message: "dashboard session token: " + err.Error()})
-		return
-	}
+	session := randomToken()
 	expires, ok := l.redeem(tokenDigest(exchange.Code), tokenDigest(session), l.requestOrigin(r))
 	if !ok {
 		writeLoginFailure(w, refused)
@@ -418,10 +411,9 @@ func writeLoginFailure(w http.ResponseWriter, failure *apierr.Error) {
 	}
 }
 
-func randomToken() (string, error) {
+func randomToken() string {
 	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(raw), nil
+	// safety: crypto/rand.Read always fills raw or stops the program, so its error is always nil.
+	_, _ = rand.Read(raw)
+	return base64.RawURLEncoding.EncodeToString(raw)
 }

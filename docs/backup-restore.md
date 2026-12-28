@@ -485,6 +485,14 @@ binary's schema to the store path. Runs recorded after the backup are lost.
 PostgreSQL stores are not copied: take a snapshot before starting a release that
 upgrades one.
 
+The controller refuses a `state.db` that holds no schema when its home has held
+a store. Such a file is empty, has lost its `-wal` file, or was left by a failed
+start after a reset. Stop the controller, and move the store and its `-wal` and
+`-shm` files aside. Then restore a backup, or start again with a fresh store.
+When `state.db` is missing from a home that has held a store, the controller
+creates a fresh store and logs a warning. A PostgreSQL controller creates a
+fresh store in an empty database without a warning.
+
 The recorded baseline digest must also match the binary at the same schema
 version. A differing digest refuses startup with both digests and the backup and
 reset remedy below. Stores without a digest are stamped only when every table,

@@ -255,3 +255,19 @@ func TestFilesystemDeleteLogObjectStaysInItsRun(t *testing.T) {
 		t.Fatalf("object survived its delete: %v", err)
 	}
 }
+
+func TestDeletingALogTheFilesystemCannotNameSucceeds(t *testing.T) {
+	dir := t.TempDir()
+	objects, err := NewFilesystem(FilesystemOptions{Directory: dir, Endpoint: "https://controller.invalid", SigningKey: bytes.Repeat([]byte{7}, 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = objects.Close() })
+	jobs := "logs/r90/teams/acme/runs/run-1/jobs/"
+	if err := os.MkdirAll(filepath.Join(dir, filepath.FromSlash(jobs)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := objects.DeleteLogObject(t.Context(), "acme", "run-1", jobs+strings.Repeat("j", 256)+"/a1-g1/manifest.json"); err != nil {
+		t.Fatalf("an object the filesystem cannot hold blocked log expiry: %v", err)
+	}
+}

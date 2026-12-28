@@ -17,7 +17,7 @@ type LogPutSigner interface {
 }
 
 // Signer assembles one storage URL after controller authorization; the caller
-// supplies the run's persisted retention class. Now defaults to time.Now.
+// supplies the slot's stored object key. Now defaults to time.Now.
 // Expires, when set, is the slot's fixed upload deadline; otherwise the URL
 // lasts limits.LogUploadURLTTL.
 type Signer struct {
@@ -28,28 +28,21 @@ type Signer struct {
 
 // Sign returns one immutable segment or final-manifest slot for the requested
 // bytes. It neither authenticates a writer nor selects retention from current standing.
-func (s Signer) Sign(ctx context.Context, request blob.LogSigningRequest, class string) (blob.LogUploadURL, error) {
+func (s Signer) Sign(ctx context.Context, request blob.LogSigningRequest, key string) (blob.LogUploadURL, error) {
 	if err := ctx.Err(); err != nil {
 		return blob.LogUploadURL{}, err
 	}
 	if s.Objects == nil {
 		return blob.LogUploadURL{}, fmt.Errorf("logseg: signing requires objects")
 	}
-	if request.Index < 0 || request.Index > int64(limits.MaxLogSegmentNumber) {
-		return blob.LogUploadURL{}, fmt.Errorf("logseg: invalid segment index")
-	}
 	subject := cloneSubject(request.Subject)
-	prefix, err := blob.LogSubjectPrefix(class, subject)
+	class, err := blob.LogKeyClass(subject, request.Index, key)
 	if err != nil {
 		return blob.LogUploadURL{}, err
 	}
 	now := time.Now
 	if s.Now != nil {
 		now = s.Now
-	}
-	key := blob.LogManifestKey(prefix)
-	if request.Index > 0 {
-		key = blob.LogSegmentKey(prefix, int(request.Index))
 	}
 	slot := blob.LogUploadURL{Subject: subject, RetentionClass: class, Index: request.Index, ExpiresAt: now().Add(limits.LogUploadURLTTL)}
 	if !s.Expires.IsZero() {
