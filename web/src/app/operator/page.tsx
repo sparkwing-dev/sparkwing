@@ -95,7 +95,7 @@ function OperatorConsole() {
         {operator ? <Link className={tab(secrets)} href="/operator?view=secrets">Re-encrypt secrets</Link> : null}
       </nav>
       {secrets ? (
-        operator ? <ReencryptSecrets /> : <p role="status" className="text-sm text-[var(--muted)]">{state.status === "loading" ? "Checking operator session…" : "This action requires an operator console session."}</p>
+        operator ? <ReencryptSecrets /> : <p role="status" className="text-sm text-[var(--muted)]">{state.status === "loading" ? "Checking operator session…" : state.status === "unavailable" ? state.message : "This action requires an operator console session."}</p>
       ) : warm ? (
         <WarmCapacityView />
       ) : waitlist ? (

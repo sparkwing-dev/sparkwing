@@ -11,6 +11,7 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
+	"github.com/sparkwing-dev/sparkwing/internal/store"
 )
 
 func publishLocalProfile(ctx context.Context, home string, local client.EngineOptions, profile, run string) (resultErr error) {
@@ -20,7 +21,7 @@ func publishLocalProfile(ctx context.Context, home string, local client.EngineOp
 	if err != nil {
 		return err
 	}
-	root, err := os.OpenRoot(filepath.Join(home, "data"))
+	root, err := os.OpenRoot(filepath.Join(home, store.DataDirName))
 	if err != nil {
 		return err
 	}

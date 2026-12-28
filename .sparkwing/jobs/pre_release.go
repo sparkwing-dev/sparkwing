@@ -218,10 +218,21 @@ func preReleaseChecks(part raceStorePart) []preReleaseCheck {
 }
 
 func checkPreReleaseModuleTidy(ctx context.Context) error {
-	if _, err := sparkwing.Bash(ctx,
-		`go -C .sparkwing mod tidy 2>/dev/null || true; git diff --quiet -- .sparkwing/go.mod .sparkwing/go.sum`,
-	).Run(); err != nil {
-		return errors.New("go mod tidy drift: run `go -C .sparkwing mod tidy` and commit the result")
+	modules, err := committedModuleDirs(ctx)
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, module := range modules {
+		failures = append(failures, checkModuleTidy(ctx, module))
+	}
+	return errors.Join(failures...)
+}
+
+func checkModuleTidy(ctx context.Context, module string) error {
+	// safety: a failed command reports its stdout only when its stderr is empty, and tidy prints download notices there.
+	if _, err := sparkwing.Bash(ctx, `go -C "$MODULE" mod tidy -diff 2>&1`).Env("MODULE", module).Run(); err != nil {
+		return fmt.Errorf("check that Go module %s is tidy: if the output is a diff, run `go -C %s mod tidy` and commit the result; otherwise fix the error it names: %w", module, module, err)
 	}
 	return nil
 }

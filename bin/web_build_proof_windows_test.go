@@ -6,13 +6,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestWebBuildProofWindowsPNPMCommand(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node unavailable")
-	}
+	node := testenv.Tool(t, "node")
 	root := filepath.Join(t.TempDir(), "checkout with spaces")
 	stub := filepath.Join(t.TempDir(), "tools with spaces %WINDIR% !literal!")
 	for _, dir := range []string{"bin", "web", "internal/web/next-out", "internal/web/.build-state"} {

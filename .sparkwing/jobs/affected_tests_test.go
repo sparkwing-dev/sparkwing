@@ -180,15 +180,16 @@ func TestAffectedTestsAlwaysSelectRepositoryScanningGuards(t *testing.T) {
 	}
 	guards := map[string]map[string][]string{
 		".": {
-			"pkg/gitenv/testgit": {"TestRepositoryGitFixturesUseTheScrubbedEnvironment"},
-			"pkg/color":          {"TestNoRawANSIOutsideAllowed"},
-			"internal/source":    {"TestGitAcquisitionHasOneOwner"},
-			"internal/sdkchecks": {"TestPrefersDocumentationStatesEligibility", "TestRequiresDocumentationStatesDispatchBehavior"},
-			"internal/doccheck":  {"TestProductionCommentsUseCurrentConfigFilename", "TestRepositorySourceHintsUseCurrentGrammar"},
-			"cmd/sparkwing":      {"TestDocsNameEveryEnvironmentVariableTheCodeReads"},
-			"pkg/docs":           {"TestDocsNameOnlySymbolsThatExist"},
-			"internal/store":     {"TestLifecycleGuard_StatusLiteralsStayCanonical", "TestConcurrencyGuard_TablesTouchedOnlyByStore", "TestDeclaredRepoGuard_OnlyReviewedFilesReadTheField"},
-			"internal/fssecure":  {"TestConfigDirectoryWritersDoNotMkdirGroupReadable"},
+			"pkg/gitenv/testgit":      {"TestRepositoryGitFixturesUseTheScrubbedEnvironment"},
+			"pkg/testsupport/testenv": {"TestMissingToolSkipsGoThroughTestenv"},
+			"pkg/color":               {"TestNoRawANSIOutsideAllowed"},
+			"internal/source":         {"TestGitAcquisitionHasOneOwner"},
+			"internal/sdkchecks":      {"TestPrefersDocumentationStatesEligibility", "TestRequiresDocumentationStatesDispatchBehavior"},
+			"internal/doccheck":       {"TestProductionCommentsUseCurrentConfigFilename", "TestRepositorySourceHintsUseCurrentGrammar"},
+			"cmd/sparkwing":           {"TestDocsNameEveryEnvironmentVariableTheCodeReads"},
+			"pkg/docs":                {"TestDocsNameOnlySymbolsThatExist"},
+			"internal/store":          {"TestLifecycleGuard_StatusLiteralsStayCanonical", "TestConcurrencyGuard_TablesTouchedOnlyByStore", "TestDeclaredRepoGuard_OnlyReviewedFilesReadTheField"},
+			"internal/fssecure":       {"TestConfigDirectoryWritersDoNotMkdirGroupReadable"},
 		},
 		"sparkwing": {
 			".":                    {"TestSDKHasNoMaskerOrAutomaticRegistration"},
@@ -316,17 +317,24 @@ func TestAffectedTestsRunTheReadersOfFilesOutsideEveryPackage(t *testing.T) {
 			}
 		}
 	}
-	for file, want := range map[string]string{
-		".github/workflows/canonical-gates.yaml": "sparkwing-pipelines/jobs",
-		"docs/pipelines.md":                      "github.com/sparkwing-dev/sparkwing/internal/doccheck",
-		"bin/check-changelog.sh":                 "sparkwing-pipelines/jobs",
+	for file, wants := range map[string][]string{
+		".github/workflows/canonical-gates.yaml": {"sparkwing-pipelines/jobs"},
+		"docs/pipelines.md":                      {"github.com/sparkwing-dev/sparkwing/internal/doccheck"},
+		"bin/check-changelog.sh":                 {"sparkwing-pipelines/jobs"},
+		"web/src/lib/api.ts": {
+			"github.com/sparkwing-dev/sparkwing/internal/controller",
+			"github.com/sparkwing-dev/sparkwing/internal/clisurface",
+			"github.com/sparkwing-dev/sparkwing/tests/acceptance",
+		},
 	} {
 		var selected []string
 		for _, m := range modules {
 			selected = append(selected, planAffectedTests(m, modules, []string{file}, packages[m], nil).packages...)
 		}
-		if !slices.Contains(selected, want) {
-			t.Errorf("a change to %s selected %v, want %s among them", file, selected, want)
+		for _, want := range wants {
+			if !slices.Contains(selected, want) {
+				t.Errorf("a change to %s selected %v, want %s among them", file, selected, want)
+			}
 		}
 	}
 }

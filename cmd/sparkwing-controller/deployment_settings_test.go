@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -141,5 +142,30 @@ func TestDeploymentCommitFailurePreservesSettingsAndRecord(t *testing.T) {
 				t.Fatalf("failed startup left a new record: %q, %v", body, err)
 			}
 		})
+	}
+}
+
+func TestControllerRefusesAnEmptiedStoreBesideItsDeploymentRecord(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "state.db")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := configureDeployment(t.Context(), path, deployment.Config{}, "", root, st, capability.PaymentTest); err != nil {
+		t.Fatal(errors.Join(err, st.Close()))
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	st, err = openControllerStore(t.Context(), deployment.Config{}, path)
+	if err == nil {
+		t.Fatal(errors.Join(errors.New("replaced an emptied store"), st.Close()))
+	}
+	if !errors.Is(err, store.ErrStoreEmptied) {
+		t.Fatalf("open = %v, want ErrStoreEmptied", err)
 	}
 }
