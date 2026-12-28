@@ -168,3 +168,26 @@ func TestDarwinMemorySample_QueuesUntilRecovery(t *testing.T) {
 		t.Fatalf("memory recovery did not admit waiter: role=%v", waiter.role)
 	}
 }
+
+func TestDarwinTreeUsageIgnoresOnlyAChildThatExited(t *testing.T) {
+	cpu := map[int]float64{1: 0.5, 2: 0.25}
+	for _, tc := range []struct {
+		name         string
+		tree         []int
+		memory       map[int]uint64
+		wantMemory   uint64
+		wantMeasured bool
+	}{
+		{"every process read", []int{1, 2}, map[int]uint64{1: 10, 2: 20}, 30, true},
+		{"a child exited", []int{1, 2, 3}, map[int]uint64{1: 10, 2: 20}, 30, true},
+		{"a live child's memory was unreadable", []int{1, 2}, map[int]uint64{1: 10}, 10, false},
+		{"the root exited", []int{4, 2}, map[int]uint64{2: 20}, 20, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, memory, _, measured := darwinTreeUsage(tc.tree[0], tc.tree, cpu, tc.memory)
+			if memory != tc.wantMemory || measured != tc.wantMeasured {
+				t.Fatalf("memory = %d, measured %t, want %d, %t", memory, measured, tc.wantMemory, tc.wantMeasured)
+			}
+		})
+	}
+}
