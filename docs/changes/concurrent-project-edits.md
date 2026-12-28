@@ -9,9 +9,12 @@
   different user profiles still do not take turns.
   `pipeline new` and `sparks inflate` hold the lock while `go mod tidy` or `npm install` resolves dependencies. That
   command is stopped after ten minutes, and the error says what to run to finish.
-  These commands now change `go.mod` and `go.sum` under the same file lock the `go` command uses, so neither
-  overwrites the other's edit and `go` no longer reads an empty file. `pipeline upgrade` therefore writes both files in
-  place instead of replacing them, so killing it during the write can leave one part written.
+  These commands now change an existing `go.mod` or `go.sum` under the same file lock the `go` command uses, so they no
+  longer overwrite an edit by `go`, and `go` no longer reads an empty file. `pipeline upgrade` therefore writes both
+  files in place instead of replacing them, so killing it during the write can leave one part written. It refuses with
+  a conflict if `go` edited either file meanwhile.
+  On a filesystem without file locks, these commands warn that they cannot lock the project, and an edit to an existing
+  `go.mod` or `go.sum` fails, as it does for `go` itself.
   A failed module download reports what `go` printed.
   Not covered: `repos update` does not take the lock, and a dry run or failed update still restores `go.mod` and
   `go.sum` over an edit made beside it.

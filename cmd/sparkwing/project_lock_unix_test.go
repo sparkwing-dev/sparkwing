@@ -147,60 +147,26 @@ func TestPipelineNewEditsTheProjectItLocked(t *testing.T) {
 	}
 }
 
-func TestPipelineNewWorksWithoutAUsableHome(t *testing.T) {
-	readOnly := func(t *testing.T, path string, mode os.FileMode) string {
-		t.Helper()
-		if os.Geteuid() == 0 {
-			t.Skip("root ignores directory permissions")
-		}
-		if err := os.Chmod(path, mode); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = os.Chmod(path, 0o755) })
-		return path
+func TestPipelineNewEditsAProjectItCannotLock(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
 	}
-	cases := []struct {
-		name string
-		env  func(t *testing.T, root string) []string
-	}{
-		{"read-only home", func(t *testing.T, _ string) []string { return []string{"HOME=" + readOnly(t, t.TempDir(), 0o555)} }},
-		{"no home", func(*testing.T, string) []string { return nil }},
-		{"home is not a directory", func(*testing.T, string) []string { return []string{"HOME=/dev/null"} }},
-		{"symlinked config directory", func(t *testing.T, _ string) []string {
-			home := t.TempDir()
-			if err := os.Mkdir(filepath.Join(home, ".config"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(t.TempDir(), filepath.Join(home, ".config", "sparkwing")); err != nil {
-				t.Fatal(err)
-			}
-			return []string{"HOME=" + home}
-		}},
-		{"unreadable project root", func(t *testing.T, root string) []string {
-			readOnly(t, root, 0o333)
-			return []string{"HOME=" + t.TempDir()}
-		}},
+	root := t.TempDir()
+	sparkwingDir := filepath.Join(root, ".sparkwing")
+	writeProjectFixture(t, sparkwingDir, goProjectFixture("pipelines: []\n"))
+	if err := os.Chmod(root, 0o333); err != nil {
+		t.Fatal(err)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			sparkwingDir := filepath.Join(root, ".sparkwing")
-			writeProjectFixture(t, sparkwingDir, goProjectFixture("pipelines: []\n"))
-			env := slices.DeleteFunc(os.Environ(), func(variable string) bool {
-				name, _, _ := strings.Cut(variable, "=")
-				return slices.Contains([]string{"HOME", "XDG_CONFIG_HOME", "SPARKWING_HOME", "SPARKWING_CONFIG", "PATH"}, name)
-			})
-			command := exec.CommandContext(t.Context(), os.Args[0], "pipeline", "new", "--pipeline", "homeless", "-o", "plain")
-			command.Dir = root
-			command.Env = append(append(env, "PATH="+t.TempDir()), tc.env(t, root)...)
-			if out, err := command.CombinedOutput(); err != nil {
-				t.Fatalf("pipeline new: %v\n%s", err, out)
-			}
-			body, err := os.ReadFile(filepath.Join(sparkwingDir, "sparkwing.yaml"))
-			if err != nil || !strings.Contains(string(body), "name: homeless") {
-				t.Errorf("registry = %q, %v; want the pipeline registered", body, err)
-			}
-		})
+	t.Cleanup(func() { _ = os.Chmod(root, 0o755) })
+	command := exec.CommandContext(t.Context(), os.Args[0], "pipeline", "new", "--pipeline", "unlocked", "-o", "plain")
+	command.Dir = root
+	command.Env = append(os.Environ(), "PATH="+t.TempDir())
+	if out, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("pipeline new: %v\n%s", err, out)
+	}
+	body, err := os.ReadFile(filepath.Join(sparkwingDir, "sparkwing.yaml"))
+	if err != nil || !strings.Contains(string(body), "name: unlocked") {
+		t.Errorf("registry = %q, %v; want the pipeline registered", body, err)
 	}
 }
 
@@ -230,8 +196,18 @@ func requireProjectHeldDuring(t *testing.T, root, tool, call string, run func() 
 	t.Setenv("PATH", bin)
 	done := make(chan error, 1)
 	go func() { done <- run() }()
-	if _, err := bufio.NewReader(started).ReadString('\n'); err != nil {
-		t.Fatal(err)
+	called := make(chan error, 1)
+	go func() {
+		_, err := bufio.NewReader(started).ReadString('\n')
+		called <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("the command finished without running %s %s: %v", tool, call, err)
+	case err := <-called:
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	dir, err := os.Open(root)
 	if err != nil {

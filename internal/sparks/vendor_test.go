@@ -96,6 +96,17 @@ func TestVendor_RefusesExistingDest(t *testing.T) {
 	}
 }
 
+func TestVendorStopsAtAnUnreadableRequirement(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module consumer.example\nrequire (\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	if _, err := Vendor(t.Context(), dir, "example.com/dep"); err == nil || !strings.Contains(err.Error(), "parse "+filepath.Join(dir, "go.mod")) {
+		t.Errorf("Vendor = %v, want the go.mod parse error rather than a download of the latest version", err)
+	}
+}
+
 func TestVendor_EndToEnd(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go toolchain not available")

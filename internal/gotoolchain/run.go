@@ -30,7 +30,7 @@ func RunHoldingProject(ctx context.Context, cmd *exec.Cmd) error {
 	err := Run(limited, cmd)
 	if err != nil && ctx.Err() == nil && errors.Is(limited.Err(), context.DeadlineExceeded) {
 		return fmt.Errorf("stopped after %s so other sparkwing commands can edit the project; to finish, run `%s` in %s: %w",
-			projectHoldLimit, strings.Join(cmd.Args, " "), cmd.Dir, err)
+			projectHoldLimit, strings.Join(cmd.Args, " "), cmd.Dir, limited.Err())
 	}
 	return err
 }

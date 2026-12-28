@@ -42,7 +42,10 @@ func Vendor(ctx context.Context, sparkwingDir, modulePath string) (*VendorResult
 	}
 	base := path.Base(modulePath)
 	dest := filepath.Join(sparkwingDir, vendoredDirName, base)
-	version, err := plannedVersion(ctx, sparkwingDir, modulePath, dest)
+	if err := refuseExisting(dest); err != nil {
+		return nil, err
+	}
+	version, err := requiredVersion(filepath.Join(sparkwingDir, goModFilename), modulePath)
 	if err != nil {
 		return nil, err
 	}
@@ -70,28 +73,6 @@ func Vendor(ctx context.Context, sparkwingDir, modulePath string) (*VendorResult
 		Dest:       dest,
 		RelReplace: relReplace,
 	}, nil
-}
-
-// safety: locked, because a concurrent run rewrites go.mod in place and a half-read file
-// would silently select the latest version.
-func plannedVersion(ctx context.Context, sparkwingDir, modulePath, dest string) (string, error) {
-	project, err := userconfig.LockProject(ctx, sparkwingDir)
-	if err != nil {
-		return "", fmt.Errorf("sparks: %w", err)
-	}
-	defer project.Unlock()
-	goModPath := filepath.Join(sparkwingDir, goModFilename)
-	raw, err := os.ReadFile(goModPath)
-	if err != nil {
-		return "", fmt.Errorf("sparks: read %s: %w", goModPath, err)
-	}
-	if err := refuseExisting(dest); err != nil {
-		return "", err
-	}
-	if version := requiredVersion(raw, goModPath, modulePath); version != "" {
-		return version, nil
-	}
-	return "latest", nil
 }
 
 func installVendored(ctx context.Context, project *userconfig.LockedProject, modulePath, srcDir, dest, relReplace string) error {
@@ -122,17 +103,21 @@ func refuseExisting(dest string) error {
 	return nil
 }
 
-func requiredVersion(rawGoMod []byte, goModPath, modulePath string) string {
-	f, err := modfile.Parse(goModPath, rawGoMod, nil)
+func requiredVersion(goModPath, modulePath string) (string, error) {
+	raw, err := os.ReadFile(goModPath)
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("sparks: read %s: %w", goModPath, err)
 	}
-	for _, req := range f.Require {
-		if req.Mod.Path == modulePath {
-			return req.Mod.Version
+	f, err := modfile.Parse(goModPath, raw, nil)
+	if err != nil {
+		return "", fmt.Errorf("sparks: parse %s: %w", goModPath, err)
+	}
+	for _, r := range f.Require {
+		if r.Mod.Path == modulePath {
+			return r.Mod.Version, nil
 		}
 	}
-	return ""
+	return "latest", nil
 }
 
 type modDownloadJSON struct {
