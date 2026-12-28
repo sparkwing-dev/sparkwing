@@ -170,6 +170,28 @@ func TestContainerSensor_Apply_ClampsBelowHost(t *testing.T) {
 	}
 }
 
+func TestContainerSensor_Apply_CountsReclaimableFileCacheAsFree(t *testing.T) {
+	const gib = 1 << 30
+	for name, tc := range map[string]struct {
+		stat     string
+		wantFree uint64
+	}{
+		"inactive file cache":    {"anon 1073741824\nfile 3221225472\nactive_file 1073741824\ninactive_file 2147483648\n", 4 * gib},
+		"no statistics":          {"", 2 * gib},
+		"unreadable statistics":  {"inactive_file lots\n", 2 * gib},
+		"cache above the total":  {"inactive_file 8589934592\n", 6 * gib},
+		"only active file cache": {"active_file 1073741824\n", 2 * gib},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := writeCgroupV2(t, map[string]string{"memory.max": "6442450944", "memory.current": "4294967296", "memory.stat": tc.stat})
+			got := newContainerSensor(root).apply(HostStat{TotalCores: 8, TotalMemoryBytes: 24 * gib, FreeMemoryBytes: 20 * gib})
+			if !got.MemoryMeasured || got.FreeMemoryBytes != tc.wantFree {
+				t.Fatalf("free = %d, measured %t, want %d", got.FreeMemoryBytes, got.MemoryMeasured, tc.wantFree)
+			}
+		})
+	}
+}
+
 func TestContainerSensor_Apply_UnlimitedLeavesHost(t *testing.T) {
 	root := writeCgroupV2(t, map[string]string{
 		"cpu.max":    "max 100000",
