@@ -9,4 +9,4 @@
   Kubernetes and Cloud runners still record no samples. A controller that
   stops answering can delay the end of a job by at most two seconds. CPU used by short
   processes can be undercounted; see
-  [resource usage metrics](../observability.md#resource-usage-metrics).
+  [resource usage metrics](docs/observability.md#resource-usage-metrics).
