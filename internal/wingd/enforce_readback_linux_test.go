@@ -46,6 +46,12 @@ func (*activeRunnerFixture) DrainLocalRunner(context.Context, string, string) er
 
 func (*activeRunnerFixture) StopLocalRunner(context.Context, string, string) error { panic("unused") }
 
+func (*activeRunnerFixture) SetRetiringLocalRunner(string) { panic("unused") }
+
+func (*activeRunnerFixture) RetiringLocalRunnerHoldsRun(context.Context, string) (bool, error) {
+	panic("unused")
+}
+
 func TestBudgetEnforcementRereadsTheKernelOnEveryQuery(t *testing.T) {
 	root, write := enforcementFixtureRoot(t)
 	predecessor := liveRunner(t, os.Getpid(), "predecessor", root, write)

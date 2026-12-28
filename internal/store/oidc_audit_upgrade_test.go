@@ -214,6 +214,9 @@ func TestOIDCAuditScrubRollbackRetryAndMalformedHistory(t *testing.T) {
 				_ = opened.Close()
 				t.Fatal("failed scrub published a store")
 			}
+			if mode == "malformed" && !strings.Contains(err.Error(), "refused a malformed historical payload") {
+				t.Fatalf("open = %v, want the malformed payload advice", err)
+			}
 			st = target.Open(t)
 			var unchanged string
 			if err := st.DB().QueryRow(`SELECT attrs FROM audit_events WHERE id='old'`).Scan(&unchanged); err != nil || unchanged != body {

@@ -193,7 +193,31 @@ through cleanup, upload and terminal acknowledgement. New awards from registered
 local runners retain the nearest registered runner credential in their ancestry.
 Fresh queue claims and owner self-claims check that instance under the same
 claim-arbitration lock. A draining owner leaves new dependencies ready for its
-successor while continuing held renewals, reports, logs and child intake.
+active successor while continuing held renewals, reports, logs and child intake.
+
+The one exception applies while a controller retires its runner to exit: on
+`daemon stop`, on standalone shutdown and on a private home's idle exit. An idle
+controller has no unfinished run, so its exit has no job to leave behind. The
+controller names the active runner in memory before draining it. While that
+runner drains and no other runner on the machine is active, owners under it
+claim the remaining jobs of their runs. An owner under any other draining runner
+leaves its jobs for a successor.
+
+A runner that drains itself, for a refused version, an old credential or a
+signal, is not named. A named runner keeps the exception if its version is
+refused later. A controller crash loses the name, and the jobs wait for a
+successor.
+
+`Operator.RetiringLocalRunnerHoldsRun` answers for machine admission and for
+`probe?run=`, which tells an admission client whether to wait. The answer covers
+every participant in a run where the named runner has a claim, including one
+under another runner. A run counts as held until that claim is settled or
+reaped, even after the lease expires. The caller chooses the run ID. It must be a
+verified same-user socket peer, and the answer grants machine capacity only.
+
+The named runner claims nothing itself, so a held job waiting for an unclaimed
+child run waits for `daemon stop --force`.
+
 Placement still follows the peer root; here-award parenting is unchanged.
 
 The socket-only routes are `POST /api/v1/local/runners`,

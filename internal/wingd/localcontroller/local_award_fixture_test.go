@@ -38,6 +38,7 @@ import (
 // host store and native services), so cancellation tests exercise real authorization rather than stubs.
 type localAward struct {
 	binding    Binding
+	controller *localController
 	admitted   store.AdmissionResult
 	private    *client.LocalHostClient
 	state      *nodehost.RemoteHostStore
@@ -46,6 +47,7 @@ type localAward struct {
 	principal  capability.Principal
 	selected   engine.Resolved
 	executable string
+	plan       []byte
 	arguments  []string
 	db         *sql.DB
 	options    client.EngineOptions
@@ -65,7 +67,18 @@ func (a *localAward) expireClaim(ctx context.Context, t *testing.T, node string)
 
 func newLocalAward(t *testing.T, plan nodewire.PlanDoc, admission nodehost.Admitter, wrap ...func(http.Handler) http.Handler) *localAward {
 	t.Helper()
-	a := openLocalAward(t, plan, wrap...)
+	return newLocalAwardClaimedBy(t, plan, admission, peerRootClaimant, wrap...)
+}
+
+type localClaimant func(*testing.T, Binding, capability.Principal) string
+
+func peerRootClaimant(_ *testing.T, _ Binding, root capability.Principal) string {
+	return root.Capability.Prefix
+}
+
+func newLocalAwardClaimedBy(t *testing.T, plan nodewire.PlanDoc, admission nodehost.Admitter, claimant localClaimant, wrap ...func(http.Handler) http.Handler) *localAward {
+	t.Helper()
+	a := openLocalAwardClaimedBy(t, plan, claimant, wrap...)
 	b := a.binding
 	var err error
 	a.services, err = nodehost.NewNativeServices(t.Context(), nodehost.WithClient(nodehost.NativeConfig{Home: b.Home, Admission: nodehost.ComposeStartGate(a.state, &nodehost.LocalAdmission{Daemon: admission}, true), Local: func(runstate.NodeRow) bool { return true }, Store: a.state, Parent: a.private, Bindings: a.private, Principal: a.principal, Refresh: a.private.Principal, Renew: b.Store.AsOperator().RenewUnit, Source: source.Options{Engines: pipelineEngine{a.selected}, Base: procenv.Base{Local: true}}, LocalController: true}, a.private))
@@ -82,6 +95,11 @@ func newLocalAward(t *testing.T, plan nodewire.PlanDoc, admission nodehost.Admit
 
 // safety: this stops short of the native services, whose process listener keeps a fake clock from advancing.
 func openLocalAward(t *testing.T, plan nodewire.PlanDoc, wrap ...func(http.Handler) http.Handler) *localAward {
+	t.Helper()
+	return openLocalAwardClaimedBy(t, plan, peerRootClaimant, wrap...)
+}
+
+func openLocalAwardClaimedBy(t *testing.T, plan nodewire.PlanDoc, claimedBy localClaimant, wrap ...func(http.Handler) http.Handler) *localAward {
 	t.Helper()
 	ctx := t.Context()
 	t.Setenv("SPARKWING_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
@@ -120,6 +138,7 @@ func openLocalAward(t *testing.T, plan nodewire.PlanDoc, wrap ...func(http.Handl
 	}
 	a.db = db
 	b := a.binding
+	a.controller = c
 	peer, err := b.Store.AsOperator().ReadAuthentication(ctx, capability.CredentialLookup{Class: capability.CredentialPeer, Peer: capability.Subject{Kind: capability.SubjectLocal, ID: claimant.subject}}, capability.RequestEvidence{})
 	if err != nil {
 		t.Fatal(err)
@@ -138,7 +157,7 @@ func openLocalAward(t *testing.T, plan nodewire.PlanDoc, wrap ...func(http.Handl
 		t.Fatal(err)
 	}
 	root := peer.Authorities[0].Principal
-	award, err := b.Store.AsOperator().ClaimUnit(ctx, store.UnitDemand{CapabilityPrefix: root.Capability.Prefix, Target: &store.UnitRef{Kind: capability.UnitTrigger, RunID: runspec.RunID(a.admitted.RunID)}})
+	award, err := b.Store.AsOperator().ClaimUnit(ctx, store.UnitDemand{CapabilityPrefix: claimedBy(t, b, root), Target: &store.UnitRef{Kind: capability.UnitTrigger, RunID: runspec.RunID(a.admitted.RunID)}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,11 +202,11 @@ func openLocalAward(t *testing.T, plan nodewire.PlanDoc, wrap ...func(http.Handl
 		t.Fatal(err)
 	}
 	a.selected = engine.Resolved{Identity: engineid.Identity{Version: "v1.2.3", ManifestDigest: "verified", Pin: engineid.Pin{SDK: engineid.GoSDK, Version: "v1.2.3"}}, Executable: a.executable, Target: releaseasset.Target{Binary: releaseasset.Sparkwing, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}}
-	body, err := json.Marshal(plan)
+	a.plan, err = json.Marshal(plan)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = b.Tenant.AcceptPlan(ctx, store.PlanAcceptance{RunID: a.admitted.RunID, Actor: a.actor, Seal: runspec.SealInput{Request: a.admitted.Request, Declarations: declarations, Plan: body, Resolved: runspec.Resolved{Engine: a.selected.Identity, Env: environment, Args: map[string]string{}, SecretArgs: []string{}, Settings: resolved, Guards: runspec.Guards{Passed: true}}}})
+	_, err = b.Tenant.AcceptPlan(ctx, store.PlanAcceptance{RunID: a.admitted.RunID, Actor: a.actor, Seal: runspec.SealInput{Request: a.admitted.Request, Declarations: declarations, Plan: a.plan, Resolved: runspec.Resolved{Engine: a.selected.Identity, Env: environment, Args: map[string]string{}, SecretArgs: []string{}, Settings: resolved, Guards: runspec.Guards{Passed: true}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,14 +217,14 @@ func (a *localAward) run(ctx context.Context, t *testing.T) (nodehost.RunComplet
 	t.Helper()
 	host, _, _, err := nodehost.NewNativeHost(a.services.Config)
 	if err != nil {
-		t.Fatal(err)
+		return nodehost.RunCompletion{}, err
 	}
 	host.Acquire = func(context.Context, nodehost.RunInput) (*source.Entry, error) {
-		return &source.Entry{Engine: a.selected, Directory: t.TempDir(), Command: append([]string{a.executable, "-test.run=^TestLocalAwardProcess$", "--", "local-award-process"}, a.arguments...)}, nil
+		return &source.Entry{Engine: a.selected, Directory: t.TempDir(), Command: append([]string{a.executable, "-test.run=^TestLocalAwardProcess$", "--", "local-award-process", string(a.plan)}, a.arguments...)}, nil
 	}
 	requestBody, err := json.Marshal(a.admitted.Request.Request)
 	if err != nil {
-		t.Fatal(err)
+		return nodehost.RunCompletion{}, err
 	}
 	return host.Run(ctx, nodehost.RunInput{RunID: a.admitted.RunID, Owner: a.actor, RequestHash: string(a.admitted.Request.Hash), SealedRequest: requestBody, Storage: a.services.Storage, GrantedRunner: nodewire.RunnerIdentity{Name: a.principal.Capability.Subject.ID, Type: "coordinator", Labels: []string{}}})
 }

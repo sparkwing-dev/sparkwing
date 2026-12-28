@@ -73,7 +73,8 @@ func (o *Operator) ActivateLocalRunner(ctx context.Context, subject, id string) 
 	return o.changeLocalRunner(ctx, subject, id, "active")
 }
 
-// DrainLocalRunner fences new claims while preserving authority for held work.
+// DrainLocalRunner fences new claims while preserving authority for held work. Jobs of held runs that
+// have not started wait for a successor, except under [Operator.SetRetiringLocalRunner].
 func (o *Operator) DrainLocalRunner(ctx context.Context, subject, id string) error {
 	return o.changeLocalRunner(ctx, subject, id, "draining")
 }
@@ -264,11 +265,66 @@ func activeLocalRunnerTx(ctx context.Context, tx *storeTx, prefix string) error 
 		return err
 	}
 	for _, ancestor := range chain[1:] {
-		if found, err := check(ancestor.principal.Capability.Prefix); found || err != nil {
+		found, err := check(ancestor.principal.Capability.Prefix)
+		// safety: a run's owner may claim only that run's jobs; a claimant bound to no run could start new runs.
+		if errors.Is(err, ErrNotFound) && chain[0].principal.Capability.Binding.RunID != "" {
+			retiring, retiringErr := retiringLocalRunnerTx(ctx, tx, ancestor.principal.Capability.Prefix)
+			if retiring || retiringErr != nil {
+				return retiringErr
+			}
+		}
+		if found || err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// SetRetiringLocalRunner names the runner a stopping controller waits for, or none when id is empty.
+// The name lives in memory: a controller that crashes while stopping leaves that runner's remaining
+// jobs to a successor.
+func (o *Operator) SetRetiringLocalRunner(id string) { o.s.retiringLocalRunner.Store(&id) }
+
+func (s *Store) retiringLocalRunnerID() string {
+	if id := s.retiringLocalRunner.Load(); id != nil {
+		return *id
+	}
+	return ""
+}
+
+// RetiringLocalRunnerHoldsRun reports whether run has an unsettled claim awarded through the draining
+// runner named by [Operator.SetRetiringLocalRunner], with no active runner on its machine. An expired
+// claim counts until it is reaped. The answer covers every participant in the run, including one under
+// another runner, so it may grant machine capacity but never a claim.
+func (o *Operator) RetiringLocalRunnerHoldsRun(ctx context.Context, run string) (_ bool, err error) {
+	retiring := o.s.retiringLocalRunnerID()
+	if retiring == "" {
+		return false, nil
+	}
+	tx, err := o.s.beginSnapshotReadTx(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer rollbackUnlessDone(tx, &err)
+	var held bool
+	err = tx.QueryRowContext(ctx, retiringLocalRunnerHoldsRunSQL, DefaultTeam, DefaultTeam, DefaultTeam, DefaultTeam, run, retiring).Scan(&held)
+	return held, err
+}
+
+const retiringLocalRunnerSQL = `r.id=? AND r.state='draining'
+ AND NOT EXISTS (SELECT 1 FROM local_runner_instances successor WHERE successor.machine=r.machine AND successor.state='active')`
+
+const retiringLocalRunnerHoldsRunSQL = runnerClaimsSQL + `SELECT EXISTS(SELECT 1 FROM parents p JOIN local_runner_instances r ON r.capability_prefix=p.prefix
+ WHERE p.run_id=? AND ` + retiringLocalRunnerSQL + `)`
+
+func retiringLocalRunnerTx(ctx context.Context, tx *storeTx, prefix string) (bool, error) {
+	retiring := tx.store.retiringLocalRunnerID()
+	if retiring == "" {
+		return false, nil
+	}
+	var found bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM local_runner_instances r WHERE r.capability_prefix=? AND `+retiringLocalRunnerSQL+`)`, prefix, retiring).Scan(&found)
+	return found, err
 }
 
 func localRunnerStateTx(ctx context.Context, tx *storeTx, prefix string) (string, error) {

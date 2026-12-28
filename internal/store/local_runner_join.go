@@ -57,7 +57,7 @@ type joinedClaim struct {
 }
 
 // safety: A separately registered descendant has its own process and can still hold live claims.
-const joinedClaimsSQL = `WITH RECURSIVE live(team,kind,run_id,node_id,source_generation,generation,prefix) AS (
+const runnerClaimsSQL = `WITH RECURSIVE live(team,kind,run_id,node_id,source_generation,generation,prefix) AS (
  SELECT team,unit_kind,id,'',0,generation,capability_prefix FROM triggers WHERE team=? AND status='claimed'
  UNION ALL SELECT team,'eval',run_id,source_node_id,source_generation,generation,capability_prefix FROM eval_units WHERE team=? AND status IN ('claimed','running')
  UNION ALL SELECT team,'node',run_id,node_id,0,generation,capability_prefix FROM nodes WHERE team=? AND claimed_by IS NOT NULL AND status<>'done'
@@ -67,7 +67,9 @@ const joinedClaimsSQL = `WITH RECURSIVE live(team,kind,run_id,node_id,source_gen
  FROM parents p JOIN capabilities c ON c.team=? AND c.prefix=p.prefix AND c.parent_kind='capability'
  WHERE NOT EXISTS (SELECT 1 FROM local_runner_instances r WHERE r.capability_prefix=p.prefix)
 )
-SELECT team,kind,run_id,node_id,source_generation,generation FROM parents WHERE prefix=?
+`
+
+const joinedClaimsSQL = runnerClaimsSQL + `SELECT team,kind,run_id,node_id,source_generation,generation FROM parents WHERE prefix=?
 ORDER BY CASE kind WHEN 'node' THEN 0 WHEN 'eval' THEN 1 ELSE 2 END,run_id,node_id,source_generation`
 
 func joinedClaimsTx(ctx context.Context, tx *storeTx, prefix string) (_ []joinedClaim, err error) {

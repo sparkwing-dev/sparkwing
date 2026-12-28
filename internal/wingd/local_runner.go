@@ -15,6 +15,7 @@ import (
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
+	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
@@ -65,6 +66,8 @@ type LocalRunnerStore interface {
 	ActivateLocalRunner(context.Context, string, string) error
 	DrainLocalRunner(context.Context, string, string) error
 	StopLocalRunner(context.Context, string, string) error
+	SetRetiringLocalRunner(string)
+	RetiringLocalRunnerHoldsRun(context.Context, string) (bool, error)
 }
 
 func (d *Daemon) localRunnerHTTP(next http.Handler) http.Handler {
@@ -198,6 +201,7 @@ func (d *Daemon) retireLocalRunner(ctx context.Context) error {
 	}
 	var failure *apierr.Error
 	if err == nil {
+		registry.SetRetiringLocalRunner(instance.ID)
 		err = registry.DrainLocalRunner(ctx, subject, instance.ID)
 	}
 	d.runnerChanges.unlock()
@@ -309,6 +313,16 @@ func (d *Daemon) isDraining() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.draining
+}
+
+// safety: a draining runner exits only after its held runs finish, so refusing their jobs would wedge the stop.
+func (d *Daemon) drainRefuses(ctx context.Context, draining bool, run wingwire.RunID) (bool, error) {
+	registry, ok := d.cfg.Runs.(LocalRunnerStore)
+	if !draining || !ok {
+		return draining, nil
+	}
+	held, err := registry.RetiringLocalRunnerHoldsRun(ctx, string(run))
+	return !held, err
 }
 
 // safety: registration and activation hold runnerChanges through persistence and check draining under it, so a

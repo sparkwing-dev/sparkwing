@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"go/ast"
@@ -8,8 +9,10 @@ import (
 	"go/token"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/sparkwing-dev/sparkwing/internal/gatescope"
@@ -40,6 +43,8 @@ const usageText = `usage: commentcheck [-staged | -base ref] [-allow-no-diff] [-
 takes no list of files. It skips vendor, testdata, node_modules, .git and
 .claude-scratch. -staged and -base limit parsing to changed .go files and
 comment findings to added lines; -base also includes untracked .go files.
+Both flags also search every .go file under <root> for a doc comment that
+names an unexported declaration by its exported spelling.
 Without either flag it parses every .go file under <root>.
 
 Allowed: GoDoc on exported API declarations and fields, body comments tagged
@@ -97,13 +102,10 @@ func main() {
 	if *tracked {
 		walk = gatescope.WalkTracked
 	}
-	violations, unread, err := scanWithWalk(root, added, walk)
+	violations, unread, err := judge(root, added, walk)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "commentcheck:", err)
 		os.Exit(2)
-	}
-	if added != nil {
-		violations = onlyAdded(violations, root, added)
 	}
 
 	if len(violations) > 0 {
@@ -120,6 +122,16 @@ func main() {
 
 func diffFailure(base string, err error) string {
 	return gatescope.DiffFailure("commentcheck", base, err)
+}
+
+func judge(root string, added map[string]map[int]bool, walk func(string, string, func(string, string)) error) ([]violation, []unreadable, error) {
+	violations, unread, err := scanWithWalk(root, added, walk)
+	if err != nil || added == nil {
+		return violations, unread, err
+	}
+	stale, err := staleNames(root, walk)
+	stale = slices.DeleteFunc(stale, func(v violation) bool { return gatescope.Added(added, root, v.file, v.line) })
+	return append(onlyAdded(violations, root, added), stale...), unread, err
 }
 
 func scan(root string, added map[string]map[int]bool) ([]violation, []unreadable, error) {
@@ -141,6 +153,47 @@ func scanWithWalk(root string, added map[string]map[int]bool, walk func(string, 
 		violations = append(violations, v...)
 	})
 	return violations, unread, err
+}
+
+// safety: a rename that unexports a symbol leaves its comment line unchanged, so scoping this rule to added
+// lines would pass the comment that still names the old symbol.
+func staleNames(root string, walk func(string, string, func(string, string)) error) ([]violation, error) {
+	var out []violation
+	var errs []error
+	err := walk(root, ".go", func(path, _ string) {
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, path, nil, parser.ParseComments|parser.SkipObjectResolution)
+		if err != nil {
+			errs = append(errs, err)
+			return
+		}
+		check := func(name *ast.Ident, docs ...*ast.CommentGroup) {
+			first, size := utf8.DecodeRuneInString(name.Name)
+			exported := string(unicode.ToUpper(first)) + name.Name[size:]
+			for _, doc := range docs {
+				if words := strings.Fields(doc.Text()); !name.IsExported() && exported != name.Name && len(words) > 0 && words[0] == exported {
+					pos := fset.Position(doc.Pos())
+					out = append(out, violation{pos.Filename, pos.Line, fmt.Sprintf("%s (names %s, but the declaration is %s; correct the name or delete the comment)", firstLine(doc.List[0].Text), exported, name.Name)})
+				}
+			}
+		}
+		for _, decl := range f.Decls {
+			switch d := decl.(type) {
+			case *ast.FuncDecl:
+				check(d.Name, d.Doc)
+			case *ast.GenDecl:
+				for _, spec := range d.Specs {
+					switch s := spec.(type) {
+					case *ast.TypeSpec:
+						check(s.Name, d.Doc, s.Doc)
+					case *ast.ValueSpec:
+						check(s.Names[0], d.Doc, s.Doc)
+					}
+				}
+			}
+		}
+	})
+	return out, errors.Join(append(errs, err)...)
 }
 
 func checkFile(path string) ([]violation, error) {
@@ -435,7 +488,7 @@ Fix: tag the comment, do not delete it. A body comment must start with one of
 func cleanLine(scoped int) string {
 	switch {
 	case scoped == 0:
-		return "commentcheck: clean, but the diff named no Go file, so this run judged nothing"
+		return "commentcheck: clean, but the diff named no Go file, so this run judged nothing except the names doc comments open with"
 	case scoped > 0:
 		return fmt.Sprintf("commentcheck: clean across %d file(s)", scoped)
 	default:

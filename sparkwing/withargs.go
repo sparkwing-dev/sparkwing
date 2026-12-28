@@ -54,9 +54,6 @@ func (w *WithArgs[T]) Args(ctx context.Context) T {
 	return *bound
 }
 
-// BindFromAny stores resolved args. The framework calls it before the
-// job's steps run; a unit test calls it to set args without a run. A
-// value that is not a T returns an error.
 func (w *WithArgs[T]) bindFromAny(val any) error {
 	v, ok := val.(T)
 	if !ok {
@@ -67,8 +64,6 @@ func (w *WithArgs[T]) bindFromAny(val any) error {
 	return nil
 }
 
-// ArgsType returns the reflect.Type of T, which the framework reads to
-// find the tags of a job that embeds WithArgs.
 func (w *WithArgs[T]) argsType() reflect.Type {
 	var zero T
 	return reflect.TypeOf(zero)

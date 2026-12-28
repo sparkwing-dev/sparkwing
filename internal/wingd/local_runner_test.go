@@ -22,6 +22,29 @@ type runnerHTTPFixture struct {
 	FuncRunStore
 	mu       sync.Mutex
 	instance localhostwire.LocalRunnerInstance
+	holds    func(run string) (bool, error)
+	retiring string
+	// safety: naming must precede the drain, or an owner claiming between them is refused with no successor.
+	namedAtDrain string
+}
+
+func (f *runnerHTTPFixture) SetRetiringLocalRunner(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.retiring = id
+}
+
+func (f *runnerHTTPFixture) named() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.retiring
+}
+
+func (f *runnerHTTPFixture) RetiringLocalRunnerHoldsRun(_ context.Context, run string) (bool, error) {
+	if f.holds == nil || f.named() == "" {
+		return false, nil
+	}
+	return f.holds(run)
 }
 
 func (f *runnerHTTPFixture) RegisterLocalRunner(_ context.Context, _ string, instance localhostwire.LocalRunnerInstance) (localhostwire.LocalRunnerInstance, error) {
@@ -48,6 +71,7 @@ func (f *runnerHTTPFixture) ActivateLocalRunner(context.Context, string, string)
 func (f *runnerHTTPFixture) DrainLocalRunner(context.Context, string, string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.namedAtDrain = f.retiring
 	f.instance.State = "draining"
 	return nil
 }
@@ -147,6 +171,9 @@ func TestLocalRunnerHTTPDrainWakesIndependentWatch(t *testing.T) {
 func (f *runnerHTTPFixture) ActiveLocalRunner(context.Context, string) (localhostwire.LocalRunnerInstance, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.instance.State == "draining" {
+		return localhostwire.LocalRunnerInstance{}, &apierr.Error{Code: apierr.NotFound, Message: "no active runner"}
+	}
 	return f.instance, nil
 }
 
@@ -190,7 +217,7 @@ func TestControllerDrainRetiresTheRunnerOnlyForStop(t *testing.T) {
 				t.Fatalf("drain: %d %s", w.Code, w.Body.String())
 			}
 			fixture.mu.Lock()
-			state := fixture.instance.State
+			state, named := fixture.instance.State, fixture.namedAtDrain
 			fixture.mu.Unlock()
 			select {
 			case <-woken:
@@ -204,6 +231,9 @@ func TestControllerDrainRetiresTheRunnerOnlyForStop(t *testing.T) {
 			}
 			if want := map[bool]string{false: "active", true: "draining"}[retire]; state != want {
 				t.Fatalf("runner state=%s, want %s", state, want)
+			}
+			if want := map[bool]string{false: "", true: "runner"}[retire]; named != want {
+				t.Fatalf("controller named %q as the runner it retires before the drain, want %q", named, want)
 			}
 			// safety: once draining, the supervisor must not find a reason to start a replacement.
 			w = httptest.NewRecorder()
@@ -304,6 +334,12 @@ func (f *runnerSetFixture) DrainLocalRunner(_ context.Context, _, id string) err
 	instance.State = "draining"
 	f.instances[id] = instance
 	return nil
+}
+
+func (*runnerSetFixture) SetRetiringLocalRunner(string) {}
+
+func (*runnerSetFixture) RetiringLocalRunnerHoldsRun(context.Context, string) (bool, error) {
+	return false, nil
 }
 
 func (f *runnerSetFixture) StopLocalRunner(context.Context, string, string) error { return nil }

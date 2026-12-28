@@ -38,10 +38,6 @@ func registerJobArgs(p *Plan, id string, jobValue any) {
 	p.jobArgs = append(p.jobArgs, jobArgsDecl{jobID: id, schema: schema, goType: argsType, holder: holder})
 }
 
-// JobArgs returns the flags that jobs embedding [WithArgs] add to the
-// pipeline, in registration order, each stamped with its owning job id.
-// The describe cache, --help renderer and completion read this so job
-// flags share the envelope of pipeline-level Inputs fields.
 func (p *Plan) declaredArguments() []describeArg {
 	p.mu.Lock()
 	defer p.mu.Unlock()
