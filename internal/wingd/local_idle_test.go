@@ -668,13 +668,13 @@ func TestPrivateAPIBurstHistoryFollowsAdmissionMode(t *testing.T) {
 	for _, tc := range []struct {
 		mode   string
 		config string
-		want   bool
+		want   time.Duration
 	}{
-		{"auto", "mode: auto\n", true},
-		{"custom", "mode: custom\n", true},
-		{"classic", "mode: classic\n", false},
-		{"off", "mode: off\n", false},
-		{"custom disabled", "mode: custom\ncustom:\n  interactive_burst:\n    cores: 0\n", false},
+		{"auto", "mode: auto\n", 10 * time.Millisecond},
+		{"custom", "mode: custom\n", 10 * time.Millisecond},
+		{"classic", "mode: classic\n", 0},
+		{"off", "mode: off\n", 0},
+		{"custom disabled", "mode: custom\ncustom:\n  interactive_burst:\n    cores: 0\n", 0},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			writeAdmissionConfig(t, tc.config)
@@ -698,11 +698,7 @@ func TestPrivateAPIBurstHistoryFollowsAdmissionMode(t *testing.T) {
 			listener.connections <- localHTTPConnection{Conn: server, peer: owner}
 			done := make(chan error, 1)
 			api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if localhostwire.LocalBurstHistory(r.Context()) {
-					w.WriteHeader(http.StatusAccepted)
-				} else {
-					w.WriteHeader(http.StatusNoContent)
-				}
+				w.Header().Set("X-History-Limit", localhostwire.LocalBurstHistory(r.Context()).String())
 			})
 			go func() { done <- d.serveIdleAPI(ctx, listener, localhostwire.LocalHTTP{API: api}) }()
 			defer func() { cancel(); <-done }()
@@ -714,8 +710,8 @@ func TestPrivateAPIBurstHistoryFollowsAdmissionMode(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer response.Body.Close()
-			if got := response.StatusCode == http.StatusAccepted; got != tc.want {
-				t.Fatalf("local history enabled = %v, want %v", got, tc.want)
+			if got := response.Header.Get("X-History-Limit"); got != tc.want.String() {
+				t.Fatalf("local history limit = %v, want %v", got, tc.want)
 			}
 		})
 	}
