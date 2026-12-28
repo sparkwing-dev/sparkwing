@@ -20,8 +20,8 @@ func (t *Tenant) PrepareLogWrite(ctx context.Context, subject blob.LogSubject, a
 	return class, err
 }
 
-// PrepareLogCommit checks the writer as PrepareLogWrite does and returns the object key of each requested slot by its
-// index. A slot nobody opened has no key, so nothing can commit an object to it.
+// PrepareLogCommit checks the writer as PrepareLogWrite does and returns the object key of every open slot from the
+// lowest requested index up, by index. A slot nobody opened has no key, so the controller can commit nothing to it.
 func (t *Tenant) PrepareLogCommit(ctx context.Context, subject blob.LogSubject, actor runstate.Actor, indexes []int64) (string, map[int64]string, error) {
 	if subject.Team != string(t.team) {
 		return "", nil, authorityError(hosterr.Forbidden, "log belongs to another team")

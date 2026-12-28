@@ -21,6 +21,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
+	"github.com/sparkwing-dev/sparkwing/internal/limits"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/storage/logseg"
@@ -288,5 +289,19 @@ func TestLogCommitTakesTheKeyFromTheSlotNotTheRunner(t *testing.T) {
 				t.Errorf("log = %q, want %q", got, "output\n")
 			}
 		})
+	}
+}
+
+func TestLogCommitRefusesASegmentIndexNoSlotCanHave(t *testing.T) {
+	run := startJobLogRun(t, "deploy")
+	for _, index := range []int64{-1, 0, int64(limits.MaxLogSegmentNumber) + 1} {
+		commit, err := json.Marshal(logCommitRequest{Subject: run.subject("deploy"), Segments: []runstate.Segment{{Index: index}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		response := engineClaimHTTP(t, run.handler, run.claims["deploy"].Capability, "POST", "/api/v1/runs/run/jobs/deploy/log-manifest", string(commit), http.StatusBadRequest)
+		if !strings.Contains(response.Body.String(), "invalid segment index") {
+			t.Errorf("commit of segment %d = %s, want an invalid index", index, response.Body)
+		}
 	}
 }

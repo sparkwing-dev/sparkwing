@@ -1,6 +1,7 @@
 package blob
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"strings"
@@ -155,6 +156,15 @@ func TestLogObjectKeysRejectInvalidSlotsAndSubjects(t *testing.T) {
 	for _, key := range []string{"seg-000000.ndjson.gz", "seg-0000001.ndjson.gz", fmt.Sprintf("seg-%06d.ndjson.gz", limits.MaxLogSegmentNumber+1)} {
 		if _, ok := LogSegmentNumber("", key); ok {
 			t.Fatalf("accepted noncanonical key %q", key)
+		}
+	}
+}
+
+func TestAStoredKeyNoSlotCouldHaveIsAnIntegrityError(t *testing.T) {
+	subject := LogSubject{Kind: LogJobAttempt, Team: "acme", RunID: "run", Attempt: &runspec.AttemptIdentity{Team: "acme", RunID: "run", NodeID: "job", Attempt: 1, Generation: 1}}
+	for _, key := range []string{"", "logs/r7x/teams/acme/runs/run/jobs/job/a1-g1/manifest.json"} {
+		if _, err := LogKeyClass(subject, 0, key); !errors.Is(err, ErrIntegrity) {
+			t.Errorf("class of stored key %q = %v, want an integrity error", key, err)
 		}
 	}
 }
