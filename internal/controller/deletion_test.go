@@ -285,6 +285,9 @@ func TestInvitationEmailPastTheAccountCapSaysWhenToRetry(t *testing.T) {
 		if got := invite(fmt.Sprintf("guest-%d@example.com", i)); !got.EmailSent || got.EmailNote != "" {
 			t.Fatalf("invite %d = %+v, want an email and no note", i+1, got)
 		}
+		if i == 0 {
+			f.advance(time.Hour)
+		}
 	}
 	got := invite("one-too-many@example.com")
 	if got.EmailSent || got.AcceptURL == "" {
