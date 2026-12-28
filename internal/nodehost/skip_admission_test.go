@@ -259,7 +259,7 @@ func TestSkipIfIsDecidedBeforeWaitingForTheMachine(t *testing.T) {
 	}
 }
 
-func TestEarlySkipPredicatesShareTheProbeLimit(t *testing.T) {
+func TestEarlySkipPredicatesShareALimitThatLeavesMemoHitsAlone(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
 		ctx, cancel := context.WithCancel(t.Context())
@@ -285,6 +285,19 @@ func TestEarlySkipPredicatesShareTheProbeLimit(t *testing.T) {
 				t.Errorf("job %d: %d early predicates and %d machine waiters, want %d and %d", i, early, queued, wantEarly, wantQueued)
 			}
 		}
+		memo := newSkipAdmissionFixture(t, skipAdmissionJob{memo: true, hit: true}, true, func(context.Context, string) (any, error) {
+			return nodewire.EvalResult{Value: json.RawMessage(`"key"`)}, nil
+		})
+		memoDone := make(chan error, 1)
+		go func() { memoDone <- memo.host.Execute(ctx, memo.input) }()
+		synctest.Wait()
+		if queued := len(memo.machine.queued); queued != 0 {
+			t.Error("slow predicates sent a memo hit to the machine queue")
+			cancel()
+		}
+		if err := <-memoDone; err == nil && memo.record(t).outcome != runstate.NodeMemoized {
+			t.Errorf("memo hit settled as %s", memo.record(t).outcome)
+		}
 		close(release)
 		if t.Failed() {
 			cancel()
@@ -304,6 +317,32 @@ func TestEarlySkipPredicatesShareTheProbeLimit(t *testing.T) {
 		cancel()
 		if err := <-done[4]; !errors.Is(err, context.Canceled) {
 			t.Errorf("queued job ended with %v", err)
+		}
+	})
+}
+
+func TestAJobWaitingForTheMachineGivesItsProbeSlotBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var done []chan error
+		for i := range earlyProbeLimit + 1 {
+			f := newSkipAdmissionFixture(t, skipAdmissionJob{skipIf: []string{"false"}}, true, func(context.Context, string) (any, error) {
+				return nodewire.EvalResult{Value: json.RawMessage("false")}, nil
+			})
+			finished := make(chan error, 1)
+			done = append(done, finished)
+			go func() { finished <- f.host.Execute(ctx, f.input) }()
+			synctest.Wait()
+			if early, queued := len(f.evaluated()), len(f.machine.queued); early != 1 || queued != 1 {
+				t.Errorf("job %d: %d early predicates and %d machine waiters, want 1 and 1", i, early, queued)
+			}
+		}
+		cancel()
+		for i, finished := range done {
+			if err := <-finished; !errors.Is(err, context.Canceled) {
+				t.Errorf("job %d ended with %v", i, err)
+			}
 		}
 	})
 }

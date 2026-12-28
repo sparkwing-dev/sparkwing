@@ -922,7 +922,8 @@ evaluate a job's `SkipIf` and check its memo before reservation only when the
 machine is too full to grant the job immediately. For the built-in runner, this
 unreserved work can include checkout, engine resolution, SDK installation,
 and building the pipeline. Each execution process allows up to four early
-checks, with only one in preparation at a time. A job that cannot enter
+checks for jobs with `SkipIf` and four for other memo jobs, with one of each
+kind in preparation at a time. A job that cannot enter
 the check or its preparation waits for normal admission.
 
 A skip or a verified hit finishes without a machine reservation or queue entry.

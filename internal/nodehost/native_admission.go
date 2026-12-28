@@ -22,12 +22,18 @@ type StartGate struct {
 	Queued           func(context.Context, runspec.NodeRef, runstate.AcquireSlotResponse) error
 }
 
-// safety: four slots let skip predicates and warm memo lookups overlap while bounding work outside machine admission.
+// safety: four slots let early checks overlap while bounding work outside machine admission.
 const earlyProbeLimit = 4
 
+type probePool struct {
+	slots     chan struct{}
+	preparing atomic.Bool
+}
+
+// safety: a predicate can hold its slot for its whole budget, so predicates never take one from a memo hit.
 var (
-	processProbeSlots     = make(chan struct{}, earlyProbeLimit)
-	processProbePreparing atomic.Bool
+	processPredicateProbes = &probePool{slots: make(chan struct{}, earlyProbeLimit)}
+	processMemoProbes      = &probePool{slots: make(chan struct{}, earlyProbeLimit)}
 )
 
 func ComposeStartGate(state CapacityStore, compute *LocalAdmission, required bool) StartGate {
@@ -77,7 +83,7 @@ func (g StartGate) claimPermit(ctx context.Context, input NodeInput, leave func(
 
 func (g StartGate) executeClaim(ctx context.Context, input NodeInput, leave func(), host NodeHost, execute func(context.Context, func(context.Context, NodeInput) error) error) error {
 	var probe func(context.Context, acquireNode, func()) error
-	if native, ok := host.(*nodeExecutor); ok && input.probeBeforeAdmission && g.billing != nil {
+	if native, ok := host.(*nodeExecutor); ok && input.earlyProbes != nil && g.billing != nil {
 		if billing := g.billing(ctx, input); billing != nil && !billing.Metered {
 			probe = func(ctx context.Context, onMiss acquireNode, prepared func()) error {
 				return execute(ctx, func(ctx context.Context, current NodeInput) error {
@@ -125,12 +131,12 @@ func (g StartGate) admitClaim(ctx context.Context, input NodeInput, leave func()
 			return g.state.RelinquishStart(ctx, binding, executorActor(input))
 		}
 		select {
-		case processProbeSlots <- struct{}{}:
-			releaseSlot := sync.OnceFunc(func() { <-processProbeSlots })
+		case input.earlyProbes.slots <- struct{}{}:
+			releaseSlot := sync.OnceFunc(func() { <-input.earlyProbes.slots })
 			defer releaseSlot()
 			// safety: a cold award can fetch source or build an SDK before evaluating its predicate or key.
-			if processProbePreparing.CompareAndSwap(false, true) {
-				prepared := sync.OnceFunc(func() { processProbePreparing.Store(false) })
+			if input.earlyProbes.preparing.CompareAndSwap(false, true) {
+				prepared := sync.OnceFunc(func() { input.earlyProbes.preparing.Store(false) })
 				defer prepared()
 				return probe(ctx, func(ctx context.Context, run func(context.Context) error) error {
 					prepared()

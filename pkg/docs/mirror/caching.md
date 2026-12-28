@@ -102,9 +102,10 @@ job's body and execution hooks, then settles it as memoized and releases its
 job groups. The job still waits for its concurrency slot. On local
 controllers, when machine admission would make a job wait, the CLI host or
 the built-in runner on the private controller socket can check the memo
-first, after any `SkipIf` permits the job. Up to four jobs per process can
-run these early checks. Only one can prepare to check at a time. If either
-limit is busy, the job waits for normal admission. Metered jobs, launcher or
+first, after any `SkipIf` permits the job. Per process, up to four jobs with
+`SkipIf` and four other memo jobs can run these early checks. Each kind
+prepares only one at a time. If either limit is busy, the job waits for normal
+admission. Metered jobs, launcher or
 bootstrap awards, and runners using an HTTP controller connection use normal
 admission. A miss recomputes the key and checks the
 memo again after obtaining the lease.

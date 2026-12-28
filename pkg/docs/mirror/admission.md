@@ -23,8 +23,9 @@ job retains its grant when replayed after that deadline.
 An executable job evaluates `SkipIf` and memo first on its executing host, under
 that permit. The coordinator acquires no job groups for evaluation. A job that
 skips still waits for its slot, then settles skip and releases its groups. On a
-full machine it can skip [without a machine lease](#early-checks-on-a-full-machine). Approvals cannot declare concurrency groups. Acceptance
-refuses them with an error pointing at the job after the approval. An approval's
+full machine it can skip
+[without a machine lease](#early-checks-on-a-full-machine). Approvals cannot
+declare concurrency groups. Acceptance refuses them with an error pointing at the job after the approval. An approval's
 `SkipIf` runs in a separate evaluation job before requesting approval, holding no
 capacity. A true predicate settles as skipped through the same verdict owner.
 The store never runs SDK code.
@@ -173,8 +174,10 @@ its `SkipIf` predicates and then [check its memo](caching.md#what-a-cache-hit-sk
 A job that skips or reuses a result finishes without a machine lease. Any other
 job then joins the queue, and its predicates do not run again after the grant.
 
-An execution process can run up to four early checks, with only one in
-preparation at a time. Any other job waits for its lease before `SkipIf`.
+An execution process can run up to four early checks for jobs with `SkipIf` and
+four for other memo jobs. Each kind prepares only one at a time, so a slow
+predicate never delays a memo hit. Any other job waits for its lease before
+`SkipIf`.
 Metered and burst jobs always do, as do launcher and bootstrap awards and
 runners using an HTTP controller connection.
 

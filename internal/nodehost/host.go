@@ -95,7 +95,8 @@ type NodeInput struct {
 	RouteBinding  nodewire.ProcessBinding
 	Replay        []GeneratorReplay
 
-	probeBeforeAdmission bool
+	// safety: nil sends the job straight to machine admission.
+	earlyProbes *probePool
 }
 
 // StorageBinding joins verified bytes and transactional records under one live unit authority.
