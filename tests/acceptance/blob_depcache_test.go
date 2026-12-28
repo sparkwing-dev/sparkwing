@@ -117,6 +117,7 @@ func checkBlobDepcache(t testing.TB, ctx context.Context, root string, objects b
 	if err != nil {
 		return err
 	}
+	key = "v2-" + key
 	producer := filepath.Join(root, "producer")
 	if err := os.Mkdir(producer, 0o700); err != nil {
 		return err

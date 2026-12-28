@@ -11,8 +11,9 @@ import (
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
+// safety: memo-v2 passes may come from runs that skipped steps, and a record does not say which.
 func memoValueKey(value any) (string, error) {
-	key, err := runspec.CanonicalHash([]any{"memo-v2", value})
+	key, err := runspec.CanonicalHash([]any{"memo-v3", value})
 	return string(key), err
 }
 

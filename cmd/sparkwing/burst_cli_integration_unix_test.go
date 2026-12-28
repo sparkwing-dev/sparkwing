@@ -286,7 +286,7 @@ func burstVerifyDefaultCache(t *testing.T, state *store.Store, repo string) {
 		t.Fatal(err)
 	}
 	ref := blob.RefScope{Ref: branch, Verified: true}
-	namespace, err := blob.RecordNamespace(blob.RecordKey{Team: "default", Kind: blob.KindDepcache, Name: "modules", Scope: blob.Scope{Repo: "git:example.test/acme/burst", Ref: ref, Key: key}})
+	namespace, err := blob.RecordNamespace(blob.RecordKey{Team: "default", Kind: blob.KindDepcache, Name: "modules", Scope: blob.Scope{Repo: "git:example.test/acme/burst", Ref: ref, Key: "v2-" + key}})
 	if err != nil {
 		t.Fatal(err)
 	}
