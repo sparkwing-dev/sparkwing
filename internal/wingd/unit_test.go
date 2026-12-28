@@ -18,7 +18,7 @@ func TestChargedResources(t *testing.T) {
 	}{
 		{"unhinted charges default core", wingwire.HostResources{}, wingwire.HostResources{Cores: admission.DefaultChargeCores}},
 		{"declared cores pass through", wingwire.HostResources{Cores: 2}, wingwire.HostResources{Cores: 2}},
-		{"declared memory alone keeps the default core", wingwire.HostResources{MemoryBytes: 100}, wingwire.HostResources{Cores: admission.DefaultChargeCores, MemoryBytes: 100}},
+		{"declared memory alone passes through", wingwire.HostResources{MemoryBytes: 100}, wingwire.HostResources{MemoryBytes: 100}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -408,8 +408,7 @@ func TestClampHostChargeLocked_CapsMemoryLikeCores(t *testing.T) {
 	}
 
 	got := d.clampHostChargeLocked(
-		wingwire.HostResources{Cores: 20, MemoryBytes: 32 << 30}, wingwire.CostSourceFloor,
-	)
+		wingwire.HostResources{Cores: 20, MemoryBytes: 32 << 30}, wingwire.CostSourceFloor)
 	if got.Cores != 7.2 {
 		t.Errorf("cores = %v, want the grantable 7.2", got.Cores)
 	}
@@ -419,8 +418,7 @@ func TestClampHostChargeLocked_CapsMemoryLikeCores(t *testing.T) {
 	}
 
 	pinned := d.clampHostChargeLocked(
-		wingwire.HostResources{Cores: 20, MemoryBytes: 32 << 30}, wingwire.CostSourcePin,
-	)
+		wingwire.HostResources{Cores: 20, MemoryBytes: 32 << 30}, wingwire.CostSourcePin)
 	if pinned.Cores != 20 || pinned.MemoryBytes != 32<<30 {
 		t.Errorf("pin clamped to %+v, want it left hard", pinned)
 	}
