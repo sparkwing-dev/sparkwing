@@ -304,7 +304,9 @@ it reduces what Sparkwing grants. On a 10-core machine with a 2-core reserve,
 other programs using 0.7 cores leave 8 cores to grant, and other programs
 using 3 cores leave 7. Once other programs use the whole reserve, Sparkwing
 work and other programs together can fill the machine. Admission subtracts
-external memory in addition to the memory reserve. The queue view reports the reserve and the
+external memory in addition to the memory reserve. A job's own memory stops
+counting as external only up to what the job reserved, so an unused reservation
+stays held and anything past it counts against the machine. The queue view reports the reserve and the
 whole measured external load side by side.
 
 Admission measures host busy CPU from cumulative kernel counters. Work by programs

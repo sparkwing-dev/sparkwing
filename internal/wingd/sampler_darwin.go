@@ -75,21 +75,7 @@ func (p *procSampler) sampleMany(pids []int, members map[int][]int) map[int]Proc
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for pid, tree := range trees {
-		usage := ProcUsage{HasDescendant: len(tree) > 1}
-		var sampled bool
-		var memory uint64
-		memoryMeasured := true
-		for _, treePID := range tree {
-			resident, measured := memoryByPID[treePID]
-			memory += resident
-			memoryMeasured = memoryMeasured && measured
-			fraction, ok := cpu[treePID]
-			if !ok {
-				continue
-			}
-			usage.Fraction += fraction
-			sampled = true
-		}
+		usage, memory, sampled, memoryMeasured := darwinTreeUsage(pid, tree, cpu, memoryByPID)
 		birth := byPID[pid].Proc.P_starttime
 		p.recordMetricsLocked(pid, uint64(birth.Sec)*1_000_000+uint64(birth.Usec), usage.Fraction, sampled, memory, memoryMeasured, now)
 		if sampled {
@@ -164,6 +150,24 @@ func darwinProcesses() ([]unix.KinfoProc, bool) {
 		procs = append(procs, *(*unix.KinfoProc)(unsafe.Pointer(&raw[start])))
 	}
 	return procs, true
+}
+
+func darwinTreeUsage(root int, tree []int, cpu map[int]float64, memoryByPID map[int]uint64) (usage ProcUsage, memory uint64, sampled, memoryMeasured bool) {
+	usage.HasDescendant, memoryMeasured = len(tree) > 1, true
+	for _, pid := range tree {
+		fraction, listed := cpu[pid]
+		if !listed && pid != root {
+			// safety: a child that exits between the two listings holds no memory; counting it as unread would
+			// leave the whole job unmeasured whenever it runs short commands.
+			continue
+		}
+		resident, measured := memoryByPID[pid]
+		memory += resident
+		memoryMeasured = memoryMeasured && measured
+		usage.Fraction += fraction
+		sampled = sampled || listed
+	}
+	return usage, memory, sampled, memoryMeasured
 }
 
 func darwinProcessCPUFractions(pids []int) (map[int]float64, bool) {

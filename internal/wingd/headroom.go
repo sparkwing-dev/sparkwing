@@ -155,11 +155,11 @@ func (d *Daemon) applyHeadroomSample(stat HostStat, ownedByRoot map[int]float64,
 	}
 	load, externalCores := d.smoothedLoad, d.smoothedExternal
 
-	usedCores, usedMem := d.usedLocked()
+	usedCores, _ := d.usedLocked()
 	frac := d.cfg.headroomFraction()
 
 	reservedCores := frac * stat.TotalCores
-	reservedMem, externalMem := memReserveAndExternal(stat, usedMem, frac)
+	reservedMem, externalMem := memReserveAndExternal(stat, d.usedReservedMemoryLocked(), frac)
 
 	admitExternalCores, admitExternalMem := externalCores, externalMem
 	if d.cfg.Budget.IgnoreExternal {
@@ -240,6 +240,18 @@ func headroomFromReserveExternal(total, reserved, external uint64) uint64 {
 		return 0
 	}
 	return uint64(avail)
+}
+
+// safety: only memory a job already uses inside its reservation leaves the host's reading. Taking off the whole
+// reservation would hide other programs' memory and give the unused part away again.
+func (d *Daemon) usedReservedMemoryLocked() (used uint64) {
+	usages := d.holderProcessUsagesLocked()
+	for _, lease := range d.ledger.Snapshot().Leases {
+		if usage := usages[d.byRun[lease.RequestID]]; usage != nil && usage.MemoryMeasured {
+			used += min(lease.MemoryBytes, usage.CurrentMemoryBytes)
+		}
+	}
+	return used
 }
 
 func memReserveAndExternal(stat HostStat, usedMem uint64, frac float64) (reserved, external uint64) {
