@@ -3,7 +3,6 @@ package nodehost
 import (
 	"context"
 	"log/slog"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -53,10 +52,12 @@ func (a *awaitChildCores) check(ctx context.Context, logger *slog.Logger, child 
 			continue
 		}
 		label, unit, parentHeld, allHeld, requested := "CPU", "cores", held.Cores, running.Cores, waiter.Resources.Cores
+		amount := func(v float64) any { return v }
 		switch waiter.WaitingOn[0] {
 		case "cores":
 		case "memory":
 			label, unit, parentHeld, allHeld, requested = "memory", "memory_bytes", float64(held.MemoryBytes), float64(running.MemoryBytes), float64(waiter.Resources.MemoryBytes)
+			amount = func(v float64) any { return int64(v) }
 		default:
 			continue
 		}
@@ -89,5 +90,3 @@ func (a *awaitChildCores) check(ctx context.Context, logger *slog.Logger, child 
 		return
 	}
 }
-
-func amount(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }

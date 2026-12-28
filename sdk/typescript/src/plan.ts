@@ -392,7 +392,11 @@ export class Job<T = unknown> extends Declaration implements API.Job<T> {
   }
   memoryGB(gb: number): this {
     this.assertMutable();
-    this.spec.memory_bytes = Math.round(gb * 2 ** 30);
+    const bytes = Math.round(gb * 2 ** 30);
+    if (!Number.isFinite(bytes) || bytes < 1) {
+      throw new Error(`job ${this.id} memory request ${gb} must be a positive, finite number of gigabytes`);
+    }
+    this.spec.memory_bytes = bytes;
     return this;
   }
   beforeRun(fn: API.Hook): this {

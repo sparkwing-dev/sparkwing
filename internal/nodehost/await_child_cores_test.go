@@ -37,7 +37,7 @@ func TestAwaitChildCoreWarningUsesTheWaitingChildAndLiveParentLease(t *testing.T
 				}},
 			}
 			var logs bytes.Buffer
-			logger := slog.New(slog.NewTextHandler(&logs, nil))
+			logger := slog.New(slog.NewJSONHandler(&logs, nil))
 			probes := 0
 			observe := awaitChildCores{
 				parentRun: "parent", parentJob: "await", participant: parent,
@@ -65,7 +65,7 @@ func TestAwaitChildCoreWarningUsesTheWaitingChildAndLiveParentLease(t *testing.T
 			if strings.Count(got, "may be blocking") != 1 {
 				t.Fatalf("wanted one warning across four polls, got %q", got)
 			}
-			for _, field := range []string{"parent_run=parent", "parent_job=await", "child_run=child", "parent_held_cores=1", "child_requested_cores=1", "available_cores=0", "StartChild"} {
+			for _, field := range []string{`"parent_run":"parent"`, `"parent_job":"await"`, `"child_run":"child"`, `"parent_held_cores":1,`, `"child_requested_cores":1,`, `"available_cores":0,`, "StartChild"} {
 				if !strings.Contains(got, field) {
 					t.Errorf("warning missing %q: %s", field, got)
 				}
@@ -106,12 +106,12 @@ func TestAwaitChildWarnsWhenAChildCannotGetItsMemory(t *testing.T) {
 				},
 				held: func(context.Context, uint64) bool { return true },
 			}
-			observe.check(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)), "child")
+			observe.check(t.Context(), slog.New(slog.NewJSONHandler(&logs, nil)), "child")
 			got := logs.String()
 			if tc.want == "" && got != "" || !strings.Contains(got, tc.want) {
 				t.Fatalf("warning = %q, want %q", got, tc.want)
 			}
-			if tc.want != "" && !strings.Contains(got, "available_memory_bytes=2147483648") {
+			if tc.want != "" && !strings.Contains(got, `"available_memory_bytes":2147483648,`) {
 				t.Errorf("warning %q lacks the free memory", got)
 			}
 		})

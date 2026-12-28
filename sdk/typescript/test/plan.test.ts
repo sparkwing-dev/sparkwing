@@ -474,3 +474,12 @@ test("trusted latest reference is declared and exclusive", () => {
   const conflicting=refToLastRun<number>("gate","record-tree",{fromAnyRun:true,fromProvenRunAtCommit:true});
   assert.equal(conflicting.fromAnyRun,true);assert.equal(conflicting.fromProvenRunAtCommit,true);
 });
+
+test("memoryGB refuses a value that is not a positive, finite number", () => {
+  for (const gb of [NaN, Infinity, -Infinity, 0, -1, 2 ** -40]) {
+    const plan = new Plan();
+    const job = plan.job("build", () => 1);
+    assert.throws(() => job.memoryGB(gb), /job build memory request .* must be a positive, finite number of gigabytes/, String(gb));
+    assert.equal(plan.toDoc().jobs[0]?.memory_bytes, undefined);
+  }
+});
