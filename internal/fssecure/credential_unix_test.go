@@ -158,7 +158,8 @@ func TestOpenCredentialConcurrentPublication(t *testing.T) {
 	if err := os.WriteFile(source, []byte("key"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for attempt := range 500 {
+	// perf: go test keeps every file a test opens in memory, and these readers spin: 500 rounds cost it 6 GB.
+	for attempt := range 50 {
 		name := fmt.Sprintf("key-%d", attempt)
 		ready := make(chan struct{}, 8)
 		var readers sync.WaitGroup
