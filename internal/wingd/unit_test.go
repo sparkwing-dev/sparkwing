@@ -18,7 +18,7 @@ func TestChargedResources(t *testing.T) {
 	}{
 		{"unhinted charges default core", wingwire.HostResources{}, wingwire.HostResources{Cores: admission.DefaultChargeCores}},
 		{"declared cores pass through", wingwire.HostResources{Cores: 2}, wingwire.HostResources{Cores: 2}},
-		{"declared memory alone passes through", wingwire.HostResources{MemoryBytes: 100}, wingwire.HostResources{MemoryBytes: 100}},
+		{"declared memory alone keeps the default core", wingwire.HostResources{MemoryBytes: 100}, wingwire.HostResources{Cores: admission.DefaultChargeCores, MemoryBytes: 100}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
