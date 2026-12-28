@@ -13,6 +13,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/credentials"
 	"github.com/sparkwing-dev/sparkwing/internal/fssecure"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
+	"github.com/sparkwing-dev/sparkwing/internal/paths"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 )
@@ -112,7 +113,7 @@ func (cfg Config) Open(ctx context.Context, home string) (_ wingd.LocalControlle
 	if services.State == nil || services.HTTP.API == nil || services.HTTP.Dashboard == nil || services.Runner == nil || binding.Controller.RunnerPolicy == nil || binding.Controller.ResolveTenant == nil {
 		return nil, errors.New("wingd: local services require state, runner, signed policy and shared HTTP handlers")
 	}
-	return &localController{State: services.State, services: services, store: s, operator: s.AsOperator(), tenant: binding.Tenant}, nil
+	return &localController{State: services.State, services: services, store: s, operator: s.AsOperator(), tenant: binding.Tenant, runsDir: paths.PathsAt(home).RunsDir()}, nil
 }
 
 type localController struct {
@@ -121,6 +122,7 @@ type localController struct {
 	store    *store.Store
 	operator *store.Operator
 	tenant   *store.Tenant
+	runsDir  string
 	mu       sync.Mutex
 	// reconciled is set once startup recovery has run; workers and admission cancellation need it.
 	reconciled      bool
@@ -204,6 +206,9 @@ func (c *localController) Run(ctx context.Context, reports wingd.LocalReports) e
 	if c.services.Deliver != nil {
 		workers++
 	}
+	if reports.HoldsRun != nil {
+		workers++
+	}
 	results := make(chan error, workers)
 	start := func(name string, run func(context.Context) error) {
 		go func() {
@@ -222,6 +227,9 @@ func (c *localController) Run(ctx context.Context, reports wingd.LocalReports) e
 	start("maintenance", func(ctx context.Context) error { return c.maintain(ctx) })
 	if c.services.Deliver != nil {
 		start("run event delivery", c.services.Deliver)
+	}
+	if reports.HoldsRun != nil {
+		start("checkout cleanup", func(ctx context.Context) error { return c.runCheckoutCleanup(ctx, reports.HoldsRun) })
 	}
 	var result error
 	for range workers {

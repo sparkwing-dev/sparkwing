@@ -601,6 +601,29 @@ func TestLocalRuntimeKeepsAPIUntilWorkersJoin(t *testing.T) {
 	}
 }
 
+func TestLocalRuntimeTellsItsControllerWhichRunsHoldTheMachine(t *testing.T) {
+	f := &runtimeControllerFixture{}
+	reported := make(chan LocalReports, 1)
+	f.background = func(ctx context.Context, reports LocalReports) error {
+		reported <- reports
+		<-ctx.Done()
+		return nil
+	}
+	r := newRuntimeFixture(t, f)
+	lifecycle := NewLocalLifecycle(r, nil)
+	if _, err := lifecycle.EnsureStarted(t.Context(), LocalStartOptions{Home: f.home, Version: "v1"}); err != nil {
+		t.Fatal(err)
+	}
+	if reports := <-reported; reports.HoldsRun == nil {
+		t.Error("the controller cannot see admission tickets, so it never removes checkouts")
+	} else if reports.HoldsRun("run-without-a-ticket") {
+		t.Error("a run without a ticket holds the machine")
+	}
+	if err := lifecycle.Stop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLocalRuntimeStatusReportsLocalRunner(t *testing.T) {
 	f := &runtimeControllerFixture{}
 	reported := make(chan LocalReports, 1)

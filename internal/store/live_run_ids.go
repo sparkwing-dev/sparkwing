@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 )
 
 // LiveRunIDs returns the requested runs that can still admit work for this tenant.
@@ -67,4 +68,31 @@ func (t *Tenant) TerminalRunIDs(ctx context.Context, ids []string) (map[string]b
 		}
 	}
 	return terminal, nil
+}
+
+// RunsFinishedBefore returns the requested runs that finished before cutoff.
+func (t *Tenant) RunsFinishedBefore(ctx context.Context, ids []string, cutoff time.Time) ([]string, error) {
+	var finished []string
+	for batch := range slices.Chunk(ids, 128) {
+		args := make([]any, 2, len(batch)+2)
+		args[0], args[1] = t.team, cutoff.UnixNano()
+		for _, id := range batch {
+			args = append(args, id)
+		}
+		rows, err := t.s.query(ctx, `SELECT id FROM runs WHERE team=? AND finished_at < ? AND id IN (`+strings.Repeat("?,", len(batch)-1)+`?)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return nil, errors.Join(err, rows.Close())
+			}
+			finished = append(finished, id)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return nil, err
+		}
+	}
+	return finished, nil
 }
