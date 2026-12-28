@@ -48,7 +48,7 @@ func TestPinnedImageShape(t *testing.T) {
 }
 
 // safety: an expression yields the last operand of one of its || branches, so
-// each of those must be a quoted image, or ” for a job that starts none.
+// each of those must be a quoted image, or an empty string for a job that starts none.
 func workflowImages(value string) []string {
 	expression, ok := strings.CutPrefix(value, "${{")
 	if !ok {
