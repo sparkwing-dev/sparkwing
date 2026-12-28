@@ -288,9 +288,9 @@ plan.job("e2e", async (ctx) => { await ctx.exec(["npm", "run", "e2e"]).run(); })
 
 The job waits until that much memory is free after other programs, the machine
 reserve and other reservations. If other programs leave too little, it starts once
-no other job is running, and [younger jobs wait behind it](#queue-order). The
-request is not a limit, so the job may use more. Hosts without local admission
-ignore the request.
+no other job is running. Later jobs that do not ask for memory can start before
+it, so it may wait long on a busy machine. The request is not a limit, so the job
+may use more. Hosts without local admission ignore the request.
 
 A job without a request does not wait for memory, however full it is. A runner you
 enroll with local admission is the exception: it claims no jobs while no memory is
