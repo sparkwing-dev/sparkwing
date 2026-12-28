@@ -128,7 +128,7 @@ func TestExecutorPolicyRevokesBindingOnRejectedStartup(t *testing.T) {
 				return p, err
 			}
 			host, spec, job := executorPolicyHost(t, deps, input)
-			_, err := host.skipIf(t.Context(), input, spec, job)
+			_, err := host.skipIf(t.Context(), input, spec, job, nil)
 			if !revoked || (err == nil) != (mode == "success") {
 				t.Fatalf("revoked=%v error=%v", revoked, err)
 			}

@@ -22,9 +22,10 @@ job retains its grant when replayed after that deadline.
 
 An executable job evaluates `SkipIf` and memo first on its executing host, under
 that permit. The coordinator acquires no job groups for evaluation. A job that
-skips still waits for its slot and briefly occupies a machine, then settles skip
-and releases its groups. Approvals cannot declare concurrency groups. Acceptance
-refuses them with an error pointing at the job after the approval. An approval's
+skips still waits for its slot, then settles skip and releases its groups. On a
+full machine it can skip
+[without a machine lease](#early-checks-on-a-full-machine). Approvals cannot
+declare concurrency groups. Acceptance refuses them with an error pointing at the job after the approval. An approval's
 `SkipIf` runs in a separate evaluation job before requesting approval, holding no
 capacity. A true predicate settles as skipped through the same verdict owner.
 The store never runs SDK code.
@@ -150,7 +151,7 @@ semaphore limits still apply.
 
 The local controller looks at up to 20 previous finished execution runs of the
 same repository and pipeline in the machine's Sparkwing home. For the same job
-ID, it counts successful attempts and admitted attempts that ended because
+ID, it counts successful attempts and attempts that ended because
 `SkipIf` returned true. Each sample must be the job's only attempt, run locally,
 and have a positive duration. The duration excludes any wait for the machine.
 Memo hits and other kinds of skips are excluded.
@@ -167,9 +168,27 @@ most one extra core. The same short history can let such a job pass a
 blocked queue head within that head's delay budget, whatever its core
 request, until a long successful run enters the window.
 
-On a full machine, eligible jobs can also [check a memo before acquiring a
-lease](caching.md#what-a-cache-hit-skips). An execution process can run up
-to four early checks, with only one in preparation at a time.
+## Early checks on a full machine
+
+When a local job would have to wait for the machine, the host can first
+evaluate its `SkipIf` predicates and then [check its
+memo](caching.md#what-a-cache-hit-skips). A job that skips or reuses a result
+finishes without a machine lease. A job whose predicate fails, for example by
+panicking, fails there. Any other job joins the queue. After the grant, the
+host evaluates `SkipIf` again and checks the memo again, and that answer
+decides whether the body runs. An early skip is final, as it is on an idle
+machine.
+
+An execution process can run up to four early checks for jobs with `SkipIf` and
+four for other memo jobs. Each kind prepares only one at a time, so a slow
+predicate never delays the memo hit of a job without `SkipIf`. A job that finds
+no free check waits for its lease before `SkipIf`. Metered and burst jobs get no
+early check, nor do launcher and bootstrap awards or runners using an HTTP
+controller connection.
+
+Early checks hold no CPU reservation. Each predicate can run for its `SkipIf`
+budget, 30 seconds by default. The check slots do not limit the CPU a
+predicate uses, so keep predicates cheap.
 
 ## Queue order
 

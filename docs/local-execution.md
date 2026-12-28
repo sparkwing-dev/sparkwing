@@ -924,22 +924,23 @@ admission decides.
 
 Machine leases normally cover job execution and cleanup. On a local
 controller, the CLI host or built-in runner on the private socket can
-check an eligible memo job before reservation only when the machine is too
-full to grant the job immediately. For the built-in runner, this
+evaluate a job's `SkipIf` and check its memo before reservation only when the
+machine is too full to grant the job immediately. For the built-in runner, this
 unreserved work can include checkout, engine resolution, SDK installation,
 and building the pipeline. Each execution process allows up to four early
-checks, with only one in preparation at a time. A job that cannot enter
+checks for jobs with `SkipIf` and four for other memo jobs, with one of each
+kind in preparation at a time. A job that cannot enter
 the check or its preparation waits for normal admission.
 
-A verified hit finishes without a machine reservation or queue entry.
-On a miss, the local run view shows a running attempt and its admission
+A skip or a verified hit finishes without a machine reservation or queue entry.
+Otherwise, the local run view shows a running attempt and its admission
 wait detail. Its elapsed time includes that wait until the attempt ends. The
 host then reports when the machine admitted the job, and the recorded attempt
 starts at that time. The `job_started` event keeps the original time. If its
 host dies and the award lapses during this wait, the store counts a
 disruption. An unstarted award lapses without using a disruption.
-The host checks the memo again and runs the body and its cleanup under
-the lease. Source prepared for the early check is closed outside the lease.
+After the grant, the host evaluates `SkipIf` and checks the memo again, then
+runs the body and its cleanup under the lease. Source prepared for the early check is closed outside the lease.
 Busy local work does not prevent jobs from becoming ready for overflow.
 The store commits plan capacity with permission to release work. Each executing
 host requests its complete job group set under its actual award before compute.
