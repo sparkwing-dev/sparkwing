@@ -673,8 +673,8 @@ export async function readRefusal(res: Response): Promise<Refusal> {
   } catch {
     // A proxy may answer in plain text or cut the body short; the caller still has the status to report.
   }
-  const string = (value: unknown) => (typeof value === "string" ? value.trim() : "");
-  return { message: string(error?.message), hint: string(error?.hint), reason: string(error?.details?.reason), text };
+  const trimmedText = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+  return { message: trimmedText(error?.message), hint: trimmedText(error?.hint), reason: trimmedText(error?.details?.reason), text };
 }
 
 function refusalSentence({ message, hint }: Refusal): string {
