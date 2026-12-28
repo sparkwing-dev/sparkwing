@@ -1050,7 +1050,7 @@ func checkWireBreak(ctx context.Context, repoDir, version string) error {
 			b.WriteString(i.Format())
 			b.WriteByte('\n')
 		}
-		return fmt.Errorf("release: undeclared wire-surface cut blocks %s:\n%s", version, b.String())
+		return fmt.Errorf("release: undeclared wire-format cut blocks %s:\n%s", version, b.String())
 	}
 	sparkwing.Info(ctx, "wire surface cuts %s since %s and the changelog declares it; gate passes",
 		strings.Join(describeCuts(cuts), ", "), prevTag)

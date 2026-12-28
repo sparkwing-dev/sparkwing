@@ -65,7 +65,9 @@ repository and host scope. Remote-cache and publication profiles cannot read
 these records. `--no-memo` executes the job body instead of reusing a memo.
 
 `MemoTTL` accepts at most 30 days. Missing or corrupt cached bytes produce a miss.
-Lookup refusals fail the job. Publication requires committed success.
+Lookup refusals fail the job. Publication requires committed success. A
+`--dry-run`, `--start-at` or `--stop-at` run publishes no memo, because a job
+that keeps all its steps can still depend on one that skipped some.
 
 ## Building keys
 
@@ -124,7 +126,8 @@ Dependency directory caches remain a separate declaration.
 ## Dependency caches
 
 `Cache` declares directories restored before a job attempt. A successful attempt
-can save their contents. Missing caches and failed transfers allow cold execution.
+can save their contents. A `--dry-run`, `--start-at` or `--stop-at` run
+saves none, because the directory may be incomplete. Missing caches and failed transfers allow cold execution.
 
 ```go
 sparkwing.Job(plan, "test", func(ctx context.Context) error {
@@ -165,6 +168,7 @@ never shows a resolved host directory or a path outside the checkout.
 | `miss (key K); saved N` | Nothing was saved for this lockfile yet; the successful job saved it. |
 | `miss (key K); nothing to save, ...` | The directory was still empty after the job, so there is nothing for the next run. Check the path. |
 | `miss (key K); not saved because the job did not succeed` | Only successful attempts save. |
+| `miss (key K); not saved because this run was told to skip steps` | The run used `--dry-run`, `--start-at` or `--stop-at`. The next full run saves. |
 | `present on this host (key K); not restored or saved` | The directory already had content, so the host neither restored nor saved it. `Npm()` and `GoModules()` usually report this on a developer machine, whose `~/.npm` and `GOMODCACHE` persist between runs. |
 | `no key file (F) in the checkout; running uncached` | None of the files the cache keys on exists, so the job ran without the cache. |
 | `restore failed (key K); ran cold; ...` | A warning: the saved archive could not be restored, so the job ran cold. The rest of the line says whether it saved. |

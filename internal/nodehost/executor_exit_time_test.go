@@ -2,6 +2,7 @@ package nodehost
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -52,5 +53,43 @@ func TestNodeExecutorReportsExitBeforePublication(t *testing.T) {
 	report := st.changes[len(st.changes)-1]
 	if report.Cause != runstate.CauseReport || report.Extra.ExitedAt == nil || report.Extra.ExitedAt.Before(before) || report.Extra.ExitedAt.After(publicationAt) || report.Extra.ExitedAt.After(cleanupAt) {
 		t.Fatalf("reported exit = %v, want between %v and publication %v", report.Extra.ExitedAt, before, publicationAt)
+	}
+}
+
+func TestEveryAttemptReportsTheMachineAdmissionItWaitedFor(t *testing.T) {
+	input, state, deps, processes := executorFixture(t)
+	executorRetryBudget(t, &input, state, 1)
+	start := deps.Start
+	deps.Start = func(ctx context.Context, in NodeInput, activity ExecutorActivity) (ExecutorProcess, error) {
+		process, err := start(ctx, in, activity)
+		if len(*processes) == 1 {
+			process.(*executorProcess).result.Outcome = "failed"
+		}
+		return process, err
+	}
+	host, err := NewNodeExecutor(deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var admitted time.Time
+	wait := func(ctx context.Context, run func(context.Context) error) error {
+		admitted = time.Now()
+		return run(ctx)
+	}
+	if err := host.(*nodeExecutor).execute(t.Context(), input, wait, nil); err != nil {
+		t.Fatal(err)
+	}
+	var ended []runstate.TransitionCause
+	for _, change := range state.changes {
+		if change.Cause != runstate.CauseRetry && change.Cause != runstate.CauseReport {
+			continue
+		}
+		ended = append(ended, change.Cause)
+		if at := change.Extra.AdmittedAt; at == nil || at.Before(admitted) || at.After(*change.Extra.ExitedAt) {
+			t.Errorf("%s reported machine admission %v, want one from %v on", change.Cause, at, admitted)
+		}
+	}
+	if want := []runstate.TransitionCause{runstate.CauseRetry, runstate.CauseReport}; !slices.Equal(ended, want) {
+		t.Errorf("attempts ended by %v, want %v", ended, want)
 	}
 }

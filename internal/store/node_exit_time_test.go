@@ -144,3 +144,54 @@ func TestAbsentExitTimeReplaysLegacyTransitionDigest(t *testing.T) {
 		})
 	}
 }
+
+func TestAttemptTimeExcludesItsReportedMachineWait(t *testing.T) {
+	for _, retry := range []bool{false, true} {
+		for name, tc := range map[string]struct {
+			admitted, want time.Duration
+			absent         bool
+		}{
+			"admitted during the attempt":   {admitted: 5 * time.Second, want: 5 * time.Second},
+			"admitted before the attempt":   {admitted: -time.Second},
+			"admitted after the exit":       {admitted: 7 * time.Second},
+			"runner reported no admission":  {absent: true},
+			"admitted as the process ended": {admitted: 6 * time.Second, want: 6 * time.Second},
+		} {
+			t.Run(map[bool]string{false: "report/", true: "retry/"}[retry]+name, func(t *testing.T) {
+				s, tenant, actor, attempt := resultFixture(t)
+				started := s.now()
+				for _, table := range []string{"nodes", "node_attempts"} {
+					rewriteSchemaExec(t, s.db, `UPDATE `+table+` SET started_at=? WHERE team='a' AND run_id='run' AND node_id='job'`, started.UnixNano())
+				}
+				exited, received := started.Add(6*time.Second), started.Add(8*time.Second)
+				s.clock = func() time.Time { return received }
+				admitted := new(started.Add(tc.admitted))
+				if tc.absent {
+					admitted = nil
+				}
+				ref := runspec.NodeRef{RunID: "run", NodeID: "job"}
+				var command NodeCommand = ReportNode{Ref: ref, Actor: actor, SourceAttempt: sourceAttempt(attempt.Attempt), Outcome: runstate.NodeSuccess, Result: &runstate.NodeResult{Outcome: runstate.NodeSuccess}, ExitedAt: &exited, AdmittedAt: admitted}
+				wantJob := started.Add(tc.want)
+				if retry {
+					rewriteSchemaExec(t, s.db, `UPDATE nodes SET execution_json=? WHERE team='a' AND run_id='run' AND node_id='job'`, []byte(`{"retry":{"set":true,"value":1}}`))
+					command = RetryNode{Ref: ref, Actor: actor, SourceAttempt: sourceAttempt(attempt.Attempt), Result: &runstate.NodeResult{Outcome: runstate.NodeFailed}, ExitedAt: &exited, AdmittedAt: admitted}
+					wantJob = received
+				}
+				if _, err := tenant.TransitionNode(t.Context(), command); err != nil {
+					t.Fatal(err)
+				}
+				row, err := tenant.ReadNode(t.Context(), ref)
+				if err != nil || row.StartedAt == nil || !row.StartedAt.Equal(wantJob) {
+					t.Errorf("job started at %v, want %v: %v", row.StartedAt, wantJob, err)
+				}
+				var ran int64
+				if err := s.db.QueryRowContext(t.Context(), `SELECT finished_at-started_at FROM node_attempts WHERE team='a' AND run_id='run' AND node_id='job' AND attempt=?`, attempt.Attempt).Scan(&ran); err != nil {
+					t.Fatal(err)
+				}
+				if want := 6*time.Second - tc.want; time.Duration(ran) != want {
+					t.Errorf("attempt ran %s, want %s", time.Duration(ran), want)
+				}
+			})
+		}
+	}
+}

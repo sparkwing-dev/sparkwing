@@ -197,19 +197,27 @@ func (s *Server) localHostRunEdge(w http.ResponseWriter, r *http.Request, a capa
 	return nil
 }
 
-func observeNodeExit(r *http.Request, body *runstate.NodeCommandPayload) error {
-	values := r.Header.Values(controllerwire.NodeExitedAtHeader)
-	if len(values) == 0 {
-		return nil
+func observeNodeTimes(r *http.Request, body *runstate.NodeCommandPayload) error {
+	for _, observed := range []struct {
+		header, name string
+		at           **time.Time
+	}{
+		{controllerwire.NodeExitedAtHeader, "exit", &body.Extra.ExitedAt},
+		{controllerwire.NodeAdmittedAtHeader, "machine admission", &body.Extra.AdmittedAt},
+	} {
+		values := r.Header.Values(observed.header)
+		if len(values) == 0 {
+			continue
+		}
+		if len(values) != 1 || body.Cause != runstate.CauseReport && body.Cause != runstate.CauseRetry {
+			return invalidEngineBody("observed " + observed.name + " requires one timestamp on a report or retry")
+		}
+		at, err := time.Parse(time.RFC3339Nano, values[0])
+		if err != nil {
+			return invalidEngineBody("observed " + observed.name + " must be an RFC3339Nano timestamp")
+		}
+		*observed.at = &at
 	}
-	if len(values) != 1 || body.Cause != runstate.CauseReport && body.Cause != runstate.CauseRetry {
-		return invalidEngineBody("observed exit requires one timestamp on a report or retry")
-	}
-	exited, err := time.Parse(time.RFC3339Nano, values[0])
-	if err != nil {
-		return invalidEngineBody("observed exit must be an RFC3339Nano timestamp")
-	}
-	body.Extra.ExitedAt = &exited
 	return nil
 }
 
@@ -231,7 +239,7 @@ func (s *Server) localHostNodeTransition(w http.ResponseWriter, r *http.Request,
 	if err := observeNodeBodySkip(r, &body); err != nil {
 		return err
 	}
-	if err := observeNodeExit(r, &body); err != nil {
+	if err := observeNodeTimes(r, &body); err != nil {
 		return err
 	}
 	tenant, err := s.tenantForTeam(r.Context(), store.Team(a.Target.Team))

@@ -13,12 +13,15 @@ export default function DebugPausePanel({
   const [pauses, setPauses] = useState<PauseState[]>([]);
   const [busy, setBusy] = useState<string>("");
   const [err, setErr] = useState<string>("");
+  const [readFailure, setReadFailure] = useState<string>("");
 
   const refresh = useCallback(async () => {
     try {
       const ps = await getPaused(runID);
       setPauses(ps.filter((p) => !p.released_at));
-    } catch {
+      setReadFailure("");
+    } catch (e) {
+      setReadFailure(e instanceof Error ? e.message : String(e));
     }
   }, [runID]);
 
@@ -29,7 +32,10 @@ export default function DebugPausePanel({
     return () => clearInterval(id);
   }, [refresh, runStatus]);
 
-  if (pauses.length === 0) return null;
+  const readAlert = readFailure && (
+    <div role="alert" className="text-xs text-[var(--warning)] py-1">{readFailure}</div>
+  );
+  if (pauses.length === 0) return readAlert || null;
 
   return (
     <div className="border border-yellow-500/40 bg-yellow-500/5 rounded-md px-3 py-2 text-xs">
@@ -39,6 +45,7 @@ export default function DebugPausePanel({
           Paused ({pauses.length})
         </span>
       </div>
+      {readAlert}
       {err && <div className="text-red-400 mb-1">{err}</div>}
       <div className="flex flex-col gap-2">
         {pauses.map((p) => {

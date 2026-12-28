@@ -87,7 +87,7 @@ func checkSourceHints(repoRoot string) bool {
 		if hint.err != nil {
 			bad = append(bad, fmt.Sprintf("%s:%d: `%s` -- %v", hint.file, hint.line, hint.raw, hint.err))
 		} else if hint.checkPath {
-			if unknown := resolvePath(hint.tokens, valid, posArgs); unknown != "" {
+			if unknown := resolvePath(hint.binary, hint.tokens, valid, posArgs); unknown != "" {
 				bad = append(bad, fmt.Sprintf("%s:%d: `%s` -- no such command %q", hint.file, hint.line, hint.raw, unknown))
 			}
 		}
@@ -149,7 +149,7 @@ func sourceHintsIn(repoRoot string, fset *token.FileSet, file *ast.File, info *t
 			if len(verb.tokens) == 0 {
 				continue
 			}
-			verb.err = fragmentFlagError(command, false)
+			verb.err = fragmentFlagError(verb.binary, command, false)
 			standalone := !sourceHintDataLiteral(parent, expression) && slices.ContainsFunc(strings.Split(text, "\n"), func(line string) bool {
 				line = strings.TrimSpace(line)
 				line = strings.TrimPrefix(line, "$ ")

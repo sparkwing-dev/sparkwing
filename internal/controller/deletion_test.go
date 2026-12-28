@@ -277,7 +277,7 @@ func TestInvitationEmailPastTheAccountCapSaysWhenToRetry(t *testing.T) {
 		}
 		return got
 	}
-	start := time.Now().UTC()
+	first := time.Unix(0, f.clock.Load()).UTC()
 	for i := range store.MaxInvitationEmailsPerAccountPerDay {
 		if i == 34 || i == 67 {
 			f.createTeam(&owner, fmt.Sprintf("team-%d", i))
@@ -285,19 +285,22 @@ func TestInvitationEmailPastTheAccountCapSaysWhenToRetry(t *testing.T) {
 		if got := invite(fmt.Sprintf("guest-%d@example.com", i)); !got.EmailSent || got.EmailNote != "" {
 			t.Fatalf("invite %d = %+v, want an email and no note", i+1, got)
 		}
+		if i == 0 {
+			f.advance(time.Hour)
+		}
 	}
 	got := invite("one-too-many@example.com")
 	if got.EmailSent || got.AcceptURL == "" {
 		t.Fatalf("invite past the account cap = %+v, want no email and an accept_url", got)
 	}
-	retry := start.Add(24 * time.Hour).Truncate(time.Minute).Add(time.Minute)
+	retry := first.Add(24*time.Hour + time.Minute - time.Nanosecond).Truncate(time.Minute).Format("15:04 UTC on Jan 2, 2006")
 	for _, want := range []string{"reached its limit of 100 invitation emails in 24 hours", "again after"} {
 		if !strings.Contains(got.EmailNote, want) {
 			t.Fatalf("email note %q lacks %q", got.EmailNote, want)
 		}
 	}
-	if !strings.Contains(got.EmailNote, retry.Format("15:04 UTC on Jan 2, 2006")) && !strings.Contains(got.EmailNote, retry.Add(time.Minute).Format("15:04 UTC on Jan 2, 2006")) {
-		t.Fatalf("email note %q does not name the minute 24 hours after the first email (%s)", got.EmailNote, start)
+	if !strings.Contains(got.EmailNote, retry) {
+		t.Fatalf("email note %q does not name %s, 24 hours after the first email (%s)", got.EmailNote, retry, first)
 	}
 	for _, private := range []string{"team-34", "team-67", "guest-", owner.id} {
 		if strings.Contains(got.EmailNote, private) {

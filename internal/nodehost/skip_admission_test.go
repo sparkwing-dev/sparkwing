@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
@@ -230,12 +231,17 @@ func TestSkipIfIsDecidedBeforeAndAfterWaitingForTheMachine(t *testing.T) {
 					go func() { done <- f.host.Execute(ctx, f.input) }()
 					var err error
 					waited := false
+					var admitted *time.Time
 					select {
 					case err = <-done:
 					case <-f.machine.queued:
 						waited = true
 						if early := f.evaluated(); !slices.Equal(early, tc.early) {
 							t.Errorf("evaluated %q before queueing for the machine, want %q", early, tc.early)
+						}
+						time.Sleep(time.Second)
+						if !tc.job.metered {
+							admitted = new(time.Now().UTC())
 						}
 						close(f.machine.hostGate)
 						err = <-done
@@ -256,6 +262,9 @@ func TestSkipIfIsDecidedBeforeAndAfterWaitingForTheMachine(t *testing.T) {
 					}
 					if got := f.record(t); !reflect.DeepEqual(got, want) {
 						t.Errorf("recorded %+v, want %+v", got, want)
+					}
+					if at := f.store.changes[1].Extra.AdmittedAt; !reflect.DeepEqual(at, admitted) {
+						t.Errorf("reported machine admission %v, want %v", at, admitted)
 					}
 					_, granted, released := f.machine.counts()
 					wantGrants := 1

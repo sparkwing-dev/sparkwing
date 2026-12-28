@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
@@ -263,7 +264,7 @@ func windowsGitBash(t *testing.T) string {
 			}
 		}
 	}
-	t.Skip("Git Bash is unavailable in standard installation paths")
+	testenv.Unavailable(t, "Git Bash is unavailable in standard installation paths; install Git for Windows")
 	return ""
 }
 

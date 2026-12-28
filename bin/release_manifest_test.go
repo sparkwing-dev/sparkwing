@@ -11,15 +11,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestReleaseManifestCanBePublishedByDigestWithoutATag(t *testing.T) {
-	docker, err := exec.LookPath("docker")
-	if err != nil {
-		t.Skip("Docker CLI is not installed")
-	}
+	docker := testenv.Tool(t, "docker")
 	if err := exec.Command(docker, "buildx", "version").Run(); err != nil {
-		t.Skip("Buildx is not installed")
+		testenv.Unavailable(t, "Docker Buildx is not installed; install the buildx plugin")
 	}
 	const media = "application/vnd.oci.image.index.v1+json"
 	manifest := []byte(`{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a","size":2},"layers":[]}`)

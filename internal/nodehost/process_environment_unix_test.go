@@ -90,11 +90,11 @@ func TestNativeSDKStartsUseEnvironmentPolicyAndRevokeFailures(t *testing.T) {
 					t.Fatal(err)
 				}
 				var reported, actual []string
-				// safety: the fixture binary's testleak initializer adds its marker and sandbox home after exec.
+				// safety: the fixture's testleak initializer adds its marker, sandbox home and resolved TMPDIR after exec.
 				err = json.Unmarshal(reply.Result, &reported)
 				for _, entry := range reported {
 					name, _, _ := strings.Cut(entry, "=")
-					if !slices.Contains([]string{"SPARKWING_TESTLEAK_HOST", "HOME", "SPARKWING_HOME", "XDG_CONFIG_HOME", "TEST_TELEMETRY_DIR"}, name) {
+					if !slices.Contains([]string{"SPARKWING_TESTLEAK_HOST", "HOME", "SPARKWING_HOME", "XDG_CONFIG_HOME", "TMPDIR", "TEST_TELEMETRY_DIR"}, name) {
 						actual = append(actual, entry)
 					}
 				}

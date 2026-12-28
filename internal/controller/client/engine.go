@@ -129,6 +129,9 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 	if command, ok := input.(runstate.NodeCommandPayload); ok && command.Extra.ExitedAt != nil {
 		req.Header.Set(controllerwire.NodeExitedAtHeader, command.Extra.ExitedAt.UTC().Format(time.RFC3339Nano))
 	}
+	if command, ok := input.(runstate.NodeCommandPayload); ok && command.Extra.AdmittedAt != nil {
+		req.Header.Set(controllerwire.NodeAdmittedAtHeader, command.Extra.AdmittedAt.UTC().Format(time.RFC3339Nano))
+	}
 	if command, ok := input.(runstate.NodeCommandPayload); ok && command.Extra.BodySkipped != "" {
 		req.Header.Set(controllerwire.NodeBodySkippedHeader, command.Extra.BodySkipped)
 	}

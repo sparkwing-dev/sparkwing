@@ -10,6 +10,7 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/gotoolchain"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
+	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 
 	"golang.org/x/mod/modfile"
 )
@@ -47,7 +48,7 @@ func writeOverlay(ctx context.Context, sparkwingDir string, resolved map[string]
 				return false, err
 			}
 		}
-		if err := ensureGitignore(sparkwingDir); err != nil {
+		if err := ensureGitignore(ctx, sparkwingDir); err != nil {
 			return false, err
 		}
 		if err := assertGoModUntouched(goModPath, beforeGoMod); err != nil {
@@ -56,8 +57,13 @@ func writeOverlay(ctx context.Context, sparkwingDir string, resolved map[string]
 		return false, nil
 	}
 
-	// #nosec G703 -- the overlay file inside this repository's own .sparkwing directory
-	if err := os.WriteFile(overlayPath, overlayBytes, 0o644); err != nil {
+	// safety: every run comes through here without the project lock, and the go command of another
+	// run may be reading the overlay, so it is rewritten under the file lock go takes. No go command
+	// reads the empty file a first run creates, because each run writes the overlay before it starts go.
+	if err := createMissing(overlayPath); err != nil {
+		return false, err
+	}
+	if err := userconfig.EditUnderFileLock(overlayPath, func([]byte) ([]byte, error) { return overlayBytes, nil }); err != nil {
 		return false, fmt.Errorf("sparks: write overlay: %w", err)
 	}
 
@@ -66,14 +72,12 @@ func writeOverlay(ctx context.Context, sparkwingDir string, resolved map[string]
 			return false, err
 		}
 	} else {
-		if _, err := os.Stat(sumPath); errors.Is(err, os.ErrNotExist) {
-			if err := os.WriteFile(sumPath, nil, 0o644); err != nil {
-				return false, fmt.Errorf("sparks: touch sum: %w", err)
-			}
+		if err := createMissing(sumPath); err != nil {
+			return false, err
 		}
 	}
 
-	if err := ensureGitignore(sparkwingDir); err != nil {
+	if err := ensureGitignore(ctx, sparkwingDir); err != nil {
 		return false, err
 	}
 	if err := assertGoModUntouched(goModPath, beforeGoMod); err != nil {
@@ -159,10 +163,17 @@ func materializeSum(ctx context.Context, workDir, overlayPath, sumPath string) e
 	// bug: a module set fully satisfied by replace directives downloads nothing
 	// and writes no sum, which would otherwise read as a materialization that
 	// never ran and repeat this download on every resolve.
-	if _, statErr := os.Stat(sumPath); errors.Is(statErr, os.ErrNotExist) {
-		if werr := os.WriteFile(sumPath, nil, 0o644); werr != nil {
-			return fmt.Errorf("sparks: touch sum: %w", werr)
-		}
+	return createMissing(sumPath)
+}
+
+// safety: it opens without truncating, because another run may have just written the file.
+func createMissing(path string) error {
+	file, err := os.OpenFile(path, os.O_RDONLY|os.O_CREATE, 0o644)
+	if err != nil {
+		return fmt.Errorf("sparks: create %s: %w", path, err)
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("sparks: create %s: %w", path, err)
 	}
 	return nil
 }
@@ -204,11 +215,11 @@ func assertGoModUntouched(path string, before []byte) error {
 	return nil
 }
 
-func ensureGitignore(sparkwingDir string) error {
+func overlayIgnore(sparkwingDir string) (target string, lines []string) {
 	// safety: an ancestor's .git belongs to someone else, and an anchored pattern
 	// written there would not match this project's files anyway.
-	target := filepath.Join(sparkwingDir, ".gitignore")
-	lines := []string{OverlayModfileName, overlaySumfileName}
+	target = filepath.Join(sparkwingDir, ".gitignore")
+	lines = []string{OverlayModfileName, overlaySumfileName}
 	if projectRoot := filepath.Dir(sparkwingDir); isGitCheckoutRoot(projectRoot) {
 		target = filepath.Join(projectRoot, ".gitignore")
 		if filepath.Base(sparkwingDir) == ".sparkwing" {
@@ -220,20 +231,29 @@ func ensureGitignore(sparkwingDir string) error {
 			}
 		}
 	}
+	return target, lines
+}
 
-	existing, err := os.ReadFile(target)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("sparks: read .gitignore: %w", err)
+func ensureGitignore(ctx context.Context, sparkwingDir string) error {
+	target, lines := overlayIgnore(sparkwingDir)
+	// safety: every run comes through here, so one that needs no edit must not wait behind
+	// a command holding the project; the file is read again under the lock before a write.
+	if _, missing, err := missingIgnoreLines(target, lines); err != nil || len(missing) == 0 {
+		return err
 	}
-	current := string(existing)
-	var missing []string
-	for _, line := range lines {
-		if !gitignoreContains(current, line) {
-			missing = append(missing, line)
-		}
+	project, err := userconfig.LockProject(ctx, sparkwingDir)
+	if err != nil {
+		return fmt.Errorf("sparks: %w", err)
 	}
-	if len(missing) == 0 {
-		return nil
+	defer project.Unlock()
+	return addOverlayIgnore(project)
+}
+
+func addOverlayIgnore(project *userconfig.LockedProject) error {
+	target, lines := overlayIgnore(project.Dir())
+	existing, missing, err := missingIgnoreLines(target, lines)
+	if err != nil || len(missing) == 0 {
+		return err
 	}
 	var buf bytes.Buffer
 	if len(existing) > 0 {
@@ -251,6 +271,20 @@ func ensureGitignore(sparkwingDir string) error {
 		return fmt.Errorf("sparks: write .gitignore: %w", err)
 	}
 	return nil
+}
+
+func missingIgnoreLines(target string, lines []string) (existing []byte, missing []string, err error) {
+	existing, err = os.ReadFile(target)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, nil, fmt.Errorf("sparks: read .gitignore: %w", err)
+	}
+	current := string(existing)
+	for _, line := range lines {
+		if !gitignoreContains(current, line) {
+			missing = append(missing, line)
+		}
+	}
+	return existing, missing, nil
 }
 
 func isGitCheckoutRoot(dir string) bool {

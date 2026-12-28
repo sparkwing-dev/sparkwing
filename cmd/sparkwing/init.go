@@ -19,13 +19,15 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 	"github.com/sparkwing-dev/sparkwing/internal/gotoolchain"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
+	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 	"github.com/sparkwing-dev/sparkwing/pkg/color"
 	"github.com/sparkwing-dev/sparkwing/pkg/projectconfig"
 	"github.com/sparkwing-dev/sparkwing/pkg/scaffold"
 )
 
-func bootstrapDotSparkwing(cwd, sparkwingDir string) error {
-	moduleName := scaffoldModuleName(filepath.Base(cwd))
+func bootstrapDotSparkwing(project *userconfig.LockedProject) error {
+	sparkwingDir := project.Dir()
+	moduleName := scaffoldModuleName(filepath.Base(filepath.Dir(sparkwingDir)))
 	if body, err := os.ReadFile(filepath.Join(sparkwingDir, "go.mod")); err == nil {
 		moduleName = modfile.ModulePath(body)
 		if moduleName == "" {
@@ -34,7 +36,7 @@ func bootstrapDotSparkwing(cwd, sparkwingDir string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	_, err := writeSkeleton(sparkwingDir, moduleName, false)
+	_, err := writeSkeleton(project, moduleName, false)
 	if err != nil {
 		return err
 	}
@@ -65,7 +67,8 @@ type initFileReport struct {
 	Skipped []string
 }
 
-func writeSkeleton(sparkwingDir, moduleName string, force bool) (initFileReport, error) {
+func writeSkeleton(project *userconfig.LockedProject, moduleName string, force bool) (initFileReport, error) {
+	sparkwingDir := project.Dir()
 	rep := initFileReport{}
 
 	if err := os.MkdirAll(sparkwingDir, 0o755); err != nil {
@@ -199,8 +202,8 @@ pipelines: []
 `
 }
 
-func ensureGitignoreEntry(sparkwingDir, entry string) (err error) {
-	root, err := os.OpenRoot(sparkwingDir)
+func ensureGitignoreEntry(project *userconfig.LockedProject, entry string) (err error) {
+	root, err := os.OpenRoot(project.Dir())
 	if err != nil {
 		return err
 	}
@@ -231,7 +234,8 @@ func ensureGitignoreEntry(sparkwingDir, entry string) (err error) {
 	return err
 }
 
-func tidySkeleton(ctx context.Context, sparkwingDir string) (bool, error) {
+func tidySkeleton(ctx context.Context, project *userconfig.LockedProject) (bool, error) {
+	sparkwingDir := project.Dir()
 	if !goOnPath() {
 		return false, nil
 	}
@@ -258,7 +262,7 @@ func tidySkeleton(ctx context.Context, sparkwingDir string) (bool, error) {
 	cmd.Stderr = &captured
 
 	stop := startSpinner("resolving dependencies (`go mod tidy`)")
-	err = cmd.Run()
+	err = gotoolchain.RunHoldingProject(ctx, cmd)
 	stop()
 
 	if err != nil {

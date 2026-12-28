@@ -146,7 +146,7 @@ func TestResolvePath(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := resolvePath(c.tokens, valid, posArgs); got != c.wantBad {
+			if got := resolvePath("sparkwing", c.tokens, valid, posArgs); got != c.wantBad {
 				t.Errorf("resolvePath(%v) = %q, want %q", c.tokens, got, c.wantBad)
 			}
 		})
@@ -188,6 +188,26 @@ func TestCheckCLIVerbs_FailsOnRenamedVerb(t *testing.T) {
 	writeDoc(t, content, "bad.md", "```bash\nsparkwing pipeline frobnicate\n```\n")
 	if checkCLIVerbs(content) {
 		t.Fatal("expected failure on nonexistent verb `pipeline frobnicate`")
+	}
+}
+
+func TestCheckCLIVerbsJudgesRunnerInvocations(t *testing.T) {
+	for _, tc := range []struct {
+		file, body string
+		ok         bool
+	}{
+		{"guide.md", "> `sparkwing-runner.exe agent` yourself\n", false},
+		{"guide.md", "`sparkwing-runner start --no-such-flag`\n", false},
+		{"guide.md", "```bash\nsparkwing-runner agent --config config.yaml\n```\n", false},
+		{"guide.md", "`sparkwing-runner.exe start --config <config-path>` yourself\n", true},
+		{"migrations/unreleased/example.md", "`sparkwing-runner agent`\n", false},
+		{"migrations/v0.74.0.md", "`sparkwing-runner agent`\n", true},
+	} {
+		content := t.TempDir()
+		writeRepoFile(t, content, tc.file, tc.body)
+		if got := checkCLIVerbs(content); got != tc.ok {
+			t.Errorf("%q: passed=%v, want %v", tc.body, got, tc.ok)
+		}
 	}
 }
 

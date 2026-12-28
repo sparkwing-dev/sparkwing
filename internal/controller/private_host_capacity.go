@@ -31,7 +31,7 @@ func (s *Server) localHostCapacity(w http.ResponseWriter, r *http.Request, a cap
 	if usesLocalAttemptHistory(r.Context(), a.Principal.Capability) &&
 		(result.Kind == runstate.AcquireGranted || result.Kind == runstate.AcquireCancellingOthers) {
 		// safety: a busy history reader must leave the committed permit usable.
-		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Millisecond)
+		ctx, cancel := context.WithTimeout(r.Context(), localhostwire.LocalBurstHistory(r.Context()))
 		defer cancel()
 		p99, count, err := tenant.RecentLocalAttemptHistory(ctx, body.Binding.RunID, body.Binding.NodeID)
 		if err == nil && ctx.Err() == nil && count >= 3 && p99 > 0 {
@@ -44,7 +44,7 @@ func (s *Server) localHostCapacity(w http.ResponseWriter, r *http.Request, a cap
 
 func usesLocalAttemptHistory(ctx context.Context, award capability.Capability) bool {
 	_, local := localhostwire.LocalSocketPeer(ctx)
-	return local && localhostwire.LocalBurstHistory(ctx) && award.Unit == capability.UnitNode && award.Delivery == capability.DeliveryDirect &&
+	return local && localhostwire.LocalBurstHistory(ctx) > 0 && award.Unit == capability.UnitNode && award.Delivery == capability.DeliveryDirect &&
 		!award.RootMetered && (award.Billing == nil || !award.Billing.Metered)
 }
 

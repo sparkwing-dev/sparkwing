@@ -67,6 +67,7 @@ func (p *NativeProcesses) startEvaluation(ctx context.Context, input EvaluationI
 	if err != nil {
 		return nil, err
 	}
+	config.metrics = nil
 	return p.compute.start(input.Accepted.RunID, func() (ExecutorProcess, error) { return config.StartEvaluation(ctx, input) })
 }
 
@@ -103,6 +104,7 @@ func (p *NativeProcesses) configuration(ctx context.Context, binding nodewire.Pr
 	}}
 	config.Log = logs.write
 	config.output, config.Masks = logs, service.Masks
+	config.metrics = service.metrics
 	service.HelperStream = logs.stream
 	config.Environments.Masks = service.Masks
 	config.Environments.Base.Masker = service.Masks.masker

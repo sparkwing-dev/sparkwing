@@ -19,6 +19,7 @@ export default function Nav() {
   const router = useRouter();
   const prefetchHome = () => router.prefetch("/");
   const [pending, setPending] = useState<Approval[]>([]);
+  const [approvalsError, setApprovalsError] = useState("");
   const [open, setOpen] = useState(false);
   const team = useTeamState();
   const visibleTabs = navTabs(team.status);
@@ -27,8 +28,14 @@ export default function Nav() {
     if (!["ready", "single-team", "operator"].includes(team.status)) return;
     let cancelled = false;
     async function tick() {
-      const rows = await getPendingApprovals();
-      if (!cancelled && rows) setPending(rows);
+      try {
+        const rows = await getPendingApprovals();
+        if (cancelled) return;
+        setPending(rows);
+        setApprovalsError("");
+      } catch (err) {
+        if (!cancelled) setApprovalsError(err instanceof Error ? err.message : String(err));
+      }
     }
     tick();
     const t = setInterval(tick, APPROVALS_POLL_MS);
@@ -107,6 +114,11 @@ export default function Nav() {
           );
         })}
       </nav>
+      {approvalsError && (
+        <span role="alert" title={approvalsError} className="shrink-0 px-2 py-1 text-xs text-[var(--warning)]">
+          approvals unavailable
+        </span>
+      )}
       <ApprovalsBadge
         pending={pending}
         open={open}

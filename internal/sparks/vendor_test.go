@@ -3,15 +3,20 @@ package sparks
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"golang.org/x/mod/module"
 	modzip "golang.org/x/mod/zip"
+
+	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestCopyModuleTree_ExcludesVendorAndCopiesRest(t *testing.T) {
@@ -62,11 +67,7 @@ func TestAddReplaceDirective_PreservesRequires(t *testing.T) {
 	original := "module consumer\n\ngo 1.26.0\n\nrequire example.com/dep v1.2.3\n"
 	writeFile(t, goMod, original)
 
-	raw, err := os.ReadFile(goMod)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := addReplaceDirective(goMod, raw, "example.com/dep", "./sparks/dep"); err != nil {
+	if err := addReplaceDirective(lockProject(t, dir), "example.com/dep", "./sparks/dep"); err != nil {
 		t.Fatalf("addReplaceDirective: %v", err)
 	}
 	got, err := os.ReadFile(goMod)
@@ -96,10 +97,19 @@ func TestVendor_RefusesExistingDest(t *testing.T) {
 	}
 }
 
-func TestVendor_EndToEnd(t *testing.T) {
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("go toolchain not available")
+func TestVendorStopsAtAnUnreadableRequirement(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module consumer.example\nrequire (\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
+	t.Setenv("PATH", t.TempDir())
+	if _, err := Vendor(t.Context(), dir, "example.com/dep"); err == nil || !strings.Contains(err.Error(), "parse "+filepath.Join(dir, "go.mod")) {
+		t.Errorf("Vendor = %v, want the go.mod parse error rather than a download of the latest version", err)
+	}
+}
+
+func TestVendor_EndToEnd(t *testing.T) {
+	testenv.Tool(t, "go")
 	const modPath = "example.com/fixturemod"
 	const modVer = "v0.1.0"
 
@@ -143,6 +153,75 @@ func TestVendor_EndToEnd(t *testing.T) {
 	if !strings.Contains(string(goMod), "replace "+modPath+" => ./sparks/fixturemod") {
 		t.Errorf("replace directive missing from go.mod:\n%s", goMod)
 	}
+}
+
+func TestConcurrentVendorKeepsEveryReplace(t *testing.T) {
+	// safety: each writer is this test binary run again, so only a lock between processes excludes them.
+	if modPath := os.Getenv("SPARKS_TEST_VENDOR"); modPath != "" {
+		if _, err := Vendor(t.Context(), os.Getenv("SPARKS_TEST_VENDOR_DIR"), modPath); err != nil {
+			t.Fatalf("Vendor %s: %v", modPath, err)
+		}
+		return
+	}
+	testenv.Tool(t, "go")
+	// safety: each writer downloads between reading go.mod and writing it, so a few already overlap.
+	const writers = 6
+	modules := make([]string, writers)
+	proxies := make([]string, writers)
+	for i := range modules {
+		modules[i] = fmt.Sprintf("example.com/lib%d", i)
+		proxy := filepath.ToSlash(buildFileProxy(t, modules[i], "v0.1.0"))
+		proxies[i] = (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(proxy, "/")}).String()
+	}
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOPROXY", strings.Join(proxies, ","))
+	t.Setenv("GOSUMDB", "off")
+	t.Setenv("GOMODCACHE", writableTempDir(t))
+	t.Setenv("GOCACHE", t.TempDir())
+	t.Setenv("GOTOOLCHAIN", "local")
+
+	sparkwingDir := filepath.Join(t.TempDir(), ".sparkwing")
+	writeFile(t, filepath.Join(sparkwingDir, "go.mod"), "module consumer.example\n\ngo 1.26.0\n")
+	writeFile(t, filepath.Join(sparkwingDir, "use.go"), "package consumer\n")
+
+	commands := make([]*exec.Cmd, writers)
+	outputs := make([]bytes.Buffer, writers)
+	for i, modPath := range modules {
+		home := t.TempDir()
+		commands[i] = exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestConcurrentVendorKeepsEveryReplace$")
+		commands[i].Env = append(os.Environ(), "SPARKS_TEST_VENDOR="+modPath, "SPARKS_TEST_VENDOR_DIR="+sparkwingDir,
+			"HOME="+home, "USERPROFILE="+home, "XDG_CONFIG_HOME="+filepath.Join(home, "config"))
+		commands[i].Stdout, commands[i].Stderr = &outputs[i], &outputs[i]
+		if err := commands[i].Start(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, command := range commands {
+		if err := command.Wait(); err != nil {
+			t.Errorf("vendor %s: %v\n%s", modules[i], err, outputs[i].String())
+		}
+	}
+
+	goMod, err := os.ReadFile(filepath.Join(sparkwingDir, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, modPath := range modules {
+		if want := modPath + " => ./sparks/" + path.Base(modPath); !strings.Contains(string(goMod), want) {
+			t.Errorf("go.mod lacks %q:\n%s", want, goMod)
+		}
+	}
+}
+
+func lockProject(t *testing.T, sparkwingDir string) *userconfig.LockedProject {
+	t.Helper()
+	project, err := userconfig.LockProject(t.Context(), sparkwingDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(project.Unlock)
+	return project
 }
 
 func buildFileProxy(t *testing.T, modPath, version string) string {
@@ -205,5 +284,19 @@ func writeFile(t *testing.T, path, content string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDownloadModuleReportsWhatGoPrinted(t *testing.T) {
+	testenv.Tool(t, "go")
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOTOOLCHAIN", "local")
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "go.mod"), "")
+
+	_, _, err := DownloadModule(t.Context(), dir, "example.com/lib", "latest")
+
+	if err == nil || !strings.Contains(err.Error(), "missing module declaration") {
+		t.Errorf("DownloadModule = %v, want go's reason", err)
 	}
 }

@@ -348,6 +348,7 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 			go func() { done <- execute(ctx) }()
 			var err error
 			var sawQueue bool
+			var beforeGrant time.Time
 			select {
 			case err = <-done:
 			case <-queued:
@@ -386,9 +387,12 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 						t.Error(cancelErr)
 					}
 					stop()
-				} else if releaseErr := unsaturate(); releaseErr != nil {
-					t.Error(releaseErr)
-					stop()
+				} else {
+					beforeGrant = time.Now()
+					if releaseErr := unsaturate(); releaseErr != nil {
+						t.Error(releaseErr)
+						stop()
+					}
 				}
 				err = <-done
 			}
@@ -441,6 +445,9 @@ func TestMemoAdmissionOnSaturatedMachine(t *testing.T) {
 				if err != nil || row.Attempt != 1 || outcome != string(want) || reason != row.FailureReason || finished <= started {
 					t.Errorf("attempt=%d outcome=%q reason=%q duration=%dns: %v", row.Attempt, outcome, reason, finished-started, err)
 				}
+			}
+			if row.StartedAt != nil && row.StartedAt.Before(beforeGrant) {
+				t.Errorf("recorded time includes at least %s of waiting for the machine", beforeGrant.Sub(*row.StartedAt))
 			}
 			state, queryErr := query(t.Context())
 			if queryErr != nil || tries.Load() != wantTries || blocking.Load() != wantBlocking || bodies.Load() != wantBodies || len(state.Holders) != wantHolders || len(state.Waiters) != 0 || sawQueue != (wantBlocking > 0) {

@@ -39,7 +39,7 @@ func TestWaitDescendantsEmptyBacksOffWhileTheTreeRefusesToDie(t *testing.T) {
 
 		ctx, cancel := context.WithTimeout(context.Background(), window)
 		defer cancel()
-		if err := g.waitDescendantsEmpty(ctx); err == nil {
+		if err := g.waitDescendantsEmpty(ctx, nil); err == nil {
 			t.Fatal("wait returned success while descendants remained")
 		}
 
@@ -62,7 +62,7 @@ func TestWaitDescendantsEmptyStillAnswersQuickly(t *testing.T) {
 		})
 
 		start := time.Now()
-		if err := g.waitDescendantsEmpty(context.Background()); err != nil {
+		if err := g.waitDescendantsEmpty(context.Background(), nil); err != nil {
 			t.Fatalf("wait for an emptied group: %v", err)
 		}
 		if elapsed := time.Since(start); elapsed != guardedSessionPollInterval {

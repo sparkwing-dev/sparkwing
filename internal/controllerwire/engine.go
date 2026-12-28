@@ -81,6 +81,9 @@ const RunnerMaxConcurrentHeader = "X-Sparkwing-Max-Concurrent"
 // NodeExitedAtHeader carries the observed process exit without changing the node command body.
 const NodeExitedAtHeader = "X-Sparkwing-Exited-At"
 
+// NodeAdmittedAtHeader carries the time a started attempt stopped waiting for its machine.
+const NodeAdmittedAtHeader = "X-Sparkwing-Admitted-At"
+
 // NodeBodySkippedHeader carries executor evidence through the private host transport.
 const NodeBodySkippedHeader = "X-Sparkwing-Body-Skipped"
 

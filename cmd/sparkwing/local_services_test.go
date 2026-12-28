@@ -503,6 +503,9 @@ func TestManagedControllerDefinitionKeepsPathsWithoutInlineSecrets(t *testing.T)
 			if err != nil || len(units) != 1 {
 				t.Fatalf("units: %v, %v", units, err)
 			}
+			if !strings.HasPrefix(units[0].Name, user+string(filepath.Separator)) {
+				t.Fatalf("service definition written to %s, outside the test home %s", units[0].Name, user)
+			}
 			body, err := os.ReadFile(units[0].Name)
 			if err != nil {
 				t.Fatal(err)

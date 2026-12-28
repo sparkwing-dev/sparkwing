@@ -167,8 +167,10 @@ no limit is new.
 
 - `r<days>` is the run's persisted retention class. Every subject requires an
   explicit team and run. A job attempt and an owner unit have separate prefixes.
-- `blob.LogSubjectPrefix` owns key derivation and escapes job/source IDs without
-  collisions. Trigger and plan units each carry their own generation. Eval
+- `blob.LogSubjectPrefix` owns key derivation. `paths.JobDirName` turns a job or
+  source ID into `<job>` or `<source>`: the escaped ID, or `_h` and the ID's
+  SHA-256 where some supported filesystem could not store the escaped ID or tell
+  it from another. Trigger and plan units each carry their own generation. Eval
   additionally carries its immutable source generation.
 - Attempt ordinal and claim generation keep retries in distinct streams.
   Segment numbers are zero-padded to at least six digits, dense from one.

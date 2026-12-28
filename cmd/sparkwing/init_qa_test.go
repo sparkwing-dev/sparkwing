@@ -44,7 +44,7 @@ esac
 	t.Setenv("PATH", dir)
 	t.Setenv("GOPROXY", "https://proxy.golang.org,direct")
 	t.Setenv("GONOSUMDB", "")
-	if ran, err := tidySkeleton(t.Context(), dir); !ran || err != nil {
+	if ran, err := tidySkeleton(t.Context(), lockProject(t, dir)); !ran || err != nil {
 		t.Fatalf("tidy = %v, %v", ran, err)
 	}
 	seen, err := os.ReadFile(filepath.Join(dir, "seen"))

@@ -198,6 +198,7 @@ func (h *nodeExecutor) execute(ctx context.Context, input NodeInput, onMiss acqu
 	admitted := false
 	err = onMiss(ctx, func(ctx context.Context) error {
 		admitted = true
+		input.admittedAt = new(time.Now().UTC())
 		return body(ctx)
 	})
 	if err != nil && !admitted {
@@ -270,7 +271,7 @@ func (h *nodeExecutor) lookupMemo(ctx context.Context, input NodeInput, spec run
 
 func (h *nodeExecutor) runBody(ctx context.Context, input NodeInput, spec runspec.Spec, row runstate.NodeRow, job nodewire.JobSpec, memoHash runspec.Hash) error {
 	result, runErr := h.layers(ctx, &input, job, func() (runstate.NodeResult, error) { return h.attempts(ctx, &input, spec, row, job) })
-	if runErr == nil && result.Outcome == runstate.NodeSuccess {
+	if runErr == nil && result.Outcome == runstate.NodeSuccess && runsEveryStep(spec.Resolved.Settings.Options) {
 		if err := h.saveMemo(ctx, input, memoHash, result); err != nil {
 			if cause := context.Cause(ctx); cause != nil {
 				runErr, result = errors.Join(cause, err), h.failure(errors.Join(cause, err))
@@ -437,7 +438,7 @@ func (h *nodeExecutor) attempts(ctx context.Context, input *NodeInput, spec runs
 		retryAt := time.Now().Add(wait)
 		result = recordNodeFailure(input.NodeID, result, h.deps.Masker.Mask)
 		sourceAttempt := input.Attempt
-		applied, err := h.transition(ctx, *input, store.RetryNode{SourceAttempt: &sourceAttempt, Result: &result, RetryAt: &retryAt, ExitedAt: input.exitedAt})
+		applied, err := h.transition(ctx, *input, store.RetryNode{SourceAttempt: &sourceAttempt, Result: &result, RetryAt: &retryAt, ExitedAt: input.exitedAt, AdmittedAt: input.admittedAt})
 		if err != nil {
 			return result, err
 		}
@@ -515,7 +516,7 @@ func (h *nodeExecutor) report(ctx context.Context, input NodeInput, result runst
 	if result.Outcome != runstate.NodeMemoized && result.Outcome != runstate.NodeSkipped {
 		input.bodySkipped = ""
 	}
-	_, err := h.transition(reportCtx, input, store.ReportNode{BodySkipped: input.bodySkipped, SourceAttempt: &input.Attempt, Outcome: result.Outcome, Result: &result, ExitedAt: input.exitedAt})
+	_, err := h.transition(reportCtx, input, store.ReportNode{BodySkipped: input.bodySkipped, SourceAttempt: &input.Attempt, Outcome: result.Outcome, Result: &result, ExitedAt: input.exitedAt, AdmittedAt: input.admittedAt})
 	if err == nil {
 		OutcomeNotify(ctx)(WorkOutcome{RunID: input.Accepted.RunID, JobID: input.NodeID, State: string(result.Outcome)})
 	}
