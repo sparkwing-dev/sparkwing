@@ -3,10 +3,11 @@ package testgit
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestCommandsLeaveAnAmbientRepositoryUntouched(t *testing.T) {
@@ -26,9 +27,7 @@ func checkAmbientRepository(t *testing.T, shell bool) {
 		t.Fatal(err)
 	}
 	if shell {
-		if _, err := exec.LookPath("bash"); err != nil {
-			t.Skip("bash is not installed")
-		}
+		testenv.Tool(t, "bash")
 	}
 	sentinel, fixture := t.TempDir(), t.TempDir()
 	run := func(dir string, args ...string) {

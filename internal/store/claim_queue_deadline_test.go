@@ -10,13 +10,14 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/internal/storetest"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestCloudQueueDeadlineUsesOneStatementAndIndexedCandidates(t *testing.T) {
 	for _, dialect := range []string{"sqlite", "postgres"} {
 		t.Run(dialect, func(t *testing.T) {
 			if dialect == "postgres" && os.Getenv(storetest.URLEnv) == "" {
-				t.Skip(storetest.URLEnv + " not set")
+				testenv.NoPostgres(t, storetest.URLEnv+" not set")
 			}
 			trace := &store.StatementTrace{}
 			s := tracedPlanStore(t, dialect, trace)

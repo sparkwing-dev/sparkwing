@@ -1,11 +1,14 @@
 package configguard
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 const auditEnabled = "SPARKWING_LIVE_CONFIG_AUDIT"
@@ -63,7 +66,7 @@ func runSuite(t *testing.T, root, sandbox string) ([]byte, error) {
 	t.Helper()
 	goBin := filepath.Join(goEnv(t, root, "GOROOT"), "bin", "go")
 	if _, err := os.Stat(goBin); err != nil {
-		t.Skipf("no go binary at %s: %v", goBin, err)
+		testenv.Unavailable(t, fmt.Sprintf("no go binary at %s: %v", goBin, err))
 	}
 
 	cmd := exec.Command(goBin, "test", "-count=1", "./...")

@@ -7,13 +7,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestHostedTimingExportPreservesOutcomesWithoutPrivateFields(t *testing.T) {
 	for _, tool := range []string{"bash", "jq"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("hosted timing export requires %s: %v", tool, err)
-		}
+		testenv.Tool(t, tool)
 	}
 	for _, outcome := range []string{"success", "failed", "cancelled", "running"} {
 		t.Run(outcome, func(t *testing.T) {
@@ -73,9 +73,7 @@ func TestHostedTimingExportPreservesOutcomesWithoutPrivateFields(t *testing.T) {
 
 func TestHostedTimingExportReportsMissingRun(t *testing.T) {
 	for _, tool := range []string{"bash", "jq"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("hosted timing export requires %s: %v", tool, err)
-		}
+		testenv.Tool(t, tool)
 	}
 	dir := t.TempDir()
 	output := filepath.Join(dir, "timings.json")
@@ -101,9 +99,7 @@ func TestHostedTimingExportReportsMissingRun(t *testing.T) {
 
 func TestHostedTimingExportRejectsWrongRun(t *testing.T) {
 	for _, tool := range []string{"bash", "jq"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("hosted timing export requires %s: %v", tool, err)
-		}
+		testenv.Tool(t, tool)
 	}
 	dir := t.TempDir()
 	handle := filepath.Join(dir, "handle.json")
@@ -138,9 +134,7 @@ func TestCanonicalWorkflowRetainsTimingForEveryOutcome(t *testing.T) {
 
 func TestHostedTimingExportNamesAStoppedController(t *testing.T) {
 	for _, tool := range []string{"bash", "jq"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("hosted timing export requires %s: %v", tool, err)
-		}
+		testenv.Tool(t, tool)
 	}
 	dir := t.TempDir()
 	handle := filepath.Join(dir, "handle.json")

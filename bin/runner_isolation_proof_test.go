@@ -16,6 +16,8 @@ import (
 	"testing"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 // The proof creates OS users and system services, so it must refuse every
@@ -29,9 +31,7 @@ func TestRunnerIsolationProofRefusesOutsideDisposableRunner(t *testing.T) {
 
 func testProofRefusesOutsideDisposableRunner(t *testing.T, script string) {
 	t.Helper()
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skipf("bash unavailable: %v", err)
-	}
+	testenv.Tool(t, "bash")
 	hosted := []string{"GITHUB_ACTIONS=true", "RUNNER_ENVIRONMENT=github-hosted"}
 	ownedRecord := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(ownedRecord, "imagegeneration"), 0o755); err != nil {
@@ -224,9 +224,7 @@ func TestRunnerIsolationProofControllerLifecycle(t *testing.T) {
 		t.Skip("the controller lifecycle reads /proc and ss")
 	}
 	for _, tool := range []string{"bash", "curl", "ss", "sed"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("%s unavailable: %v", tool, err)
-		}
+		testenv.Tool(t, tool)
 	}
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "bin")

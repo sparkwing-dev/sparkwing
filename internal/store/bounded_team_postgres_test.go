@@ -11,16 +11,14 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func postgresTestDSN(t *testing.T) string {
 	t.Helper()
 	dsn := os.Getenv("SPARKWING_TEST_PG_URL")
 	if dsn == "" {
-		if os.Getenv("SPARKWING_REQUIRE_PG") != "" {
-			t.Fatal("SPARKWING_REQUIRE_PG is set, so SPARKWING_TEST_PG_URL must name a reachable Postgres")
-		}
-		t.Skip("SPARKWING_TEST_PG_URL not set; skipping the Postgres dialect")
+		testenv.NoPostgres(t, "SPARKWING_TEST_PG_URL not set; this test requires PostgreSQL")
 	}
 	return dsn
 }

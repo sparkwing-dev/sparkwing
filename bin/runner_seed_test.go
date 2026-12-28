@@ -6,12 +6,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestRunnerSeedUsesTheSourceSDKPinAndEngineCacheKey(t *testing.T) {
-	if _, err := exec.LookPath("jq"); err != nil {
-		t.Skip("jq is unavailable")
-	}
+	testenv.Tool(t, "jq")
 	data, err := os.ReadFile("../build/Dockerfile.runner")
 	if err != nil {
 		t.Fatal(err)
