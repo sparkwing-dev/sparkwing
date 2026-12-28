@@ -1,4 +1,4 @@
-### Fixed
+### Security
 
 - **web:** Dashboard server errors no longer repeat the underlying cause
   A 5xx answer from a dashboard read carried the internal error text, which could
