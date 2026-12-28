@@ -50,7 +50,7 @@ func TestNativeLogCommitRequiresAcknowledgement(t *testing.T) {
 				return engineResponse(200, `{"recorded":false}`), nil
 			})
 			uploader := &nativeLogUploader{transport: transport, subject: subject, pattern: "/api/v1/claims/{claim}", path: "/api/v1/claims/plan"}
-			err := uploader.commit(t.Context(), nil, &blob.LogUploadCheck{Subject: subject}, "")
+			err := uploader.commit(t.Context(), nil, &blob.LogUploadCheck{Subject: subject}, true, "")
 			if !called || (err == nil) != acknowledged {
 				t.Fatalf("commit acknowledgement lost: called=%v error=%v", called, err)
 			}
@@ -100,7 +100,7 @@ func TestNativeLogUploaderUsesCommittedBearerWithoutMetadataReads(t *testing.T) 
 			if err != nil || calls != 0 {
 				t.Fatalf("opening an uploader contacted the controller: calls=%d error=%v", calls, err)
 			}
-			if err := uploader.(*nativeLogUploader).commit(t.Context(), nil, &blob.LogUploadCheck{Subject: subject}, "tail lost"); err != nil || calls != 1 {
+			if err := uploader.(*nativeLogUploader).commit(t.Context(), nil, &blob.LogUploadCheck{Subject: subject}, true, "tail lost"); err != nil || calls != 1 {
 				t.Fatalf("log commit lost its bound bearer: calls=%d error=%v", calls, err)
 			}
 			p.Capability.Digest = sha256.Sum256([]byte("another-award"))
