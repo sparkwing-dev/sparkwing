@@ -203,6 +203,7 @@ type JobNode struct {
 	timeout           time.Duration
 	noProgressTimeout time.Duration
 	cores             float64
+	memoryBytes       int64
 
 	onFailure *JobNode
 
@@ -365,6 +366,23 @@ func (n *JobNode) Cores(cores float64) *JobNode {
 		panic(fmt.Sprintf("sparkwing: job %q core request %v must be a finite number of at least %g", n.id, cores, nodeproto.MinJobCores))
 	}
 	n.cores = cores
+	return n
+}
+
+// MemoryGB sets the memory this job asks local admission to reserve while it
+// runs, in units of 1024^3 bytes. The job waits until that much is free. The
+// default reserves none. The request is not a limit: the job may use more. A
+// request larger than the machine reserves all the memory admission can grant.
+// Hosts without local admission ignore it, and hosts older than the setting
+// refuse the plan.
+//
+//	sw.Job(plan, "e2e", &E2E{}).Cores(4).MemoryGB(8)
+func (n *JobNode) MemoryGB(gb float64) *JobNode {
+	bytes := math.Round(gb * (1 << 30))
+	if !(bytes >= 1 && bytes < math.MaxInt64) {
+		panic(fmt.Sprintf("sparkwing: job %q memory request %v must be a positive, finite number of gigabytes", n.id, gb))
+	}
+	n.memoryBytes = int64(bytes)
 	return n
 }
 

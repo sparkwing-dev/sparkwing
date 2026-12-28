@@ -8532,6 +8532,10 @@ components:
           anyOf:
             - $ref: '#/components/schemas/sparkwing.protocol.MemoSpec'
             - type: "null"
+        memory_bytes:
+          anyOf:
+            - type: integer
+            - type: "null"
         needs_generated:
           anyOf:
             - items:

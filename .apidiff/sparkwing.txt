@@ -188,6 +188,7 @@ func (g *JobGroup) Env(key, value string, opts ...EnvOption) *JobGroup
 func (g *JobGroup) Inline() *JobGroup
 func (g *JobGroup) Members() []*JobNode
 func (g *JobGroup) Memo(key any, opts ...MemoOption) *JobGroup
+func (g *JobGroup) MemoryGB(gb float64) *JobGroup
 func (g *JobGroup) Name() string
 func (g *JobGroup) Needs(deps ...Dep) *JobGroup
 func (g *JobGroup) NeedsGenerated(generators ...*Generator) *JobGroup
@@ -216,6 +217,7 @@ func (n *JobNode) Generate(fn GenerateFn) *Generator
 func (n *JobNode) ID() string
 func (n *JobNode) Inline() *JobNode
 func (n *JobNode) Memo(key any, opts ...MemoOption) *JobNode
+func (n *JobNode) MemoryGB(gb float64) *JobNode
 func (n *JobNode) Needs(deps ...Dep) *JobNode
 func (n *JobNode) NeedsGenerated(generators ...*Generator) *JobNode
 func (n *JobNode) NeedsIfPresent(deps ...Dep) *JobNode

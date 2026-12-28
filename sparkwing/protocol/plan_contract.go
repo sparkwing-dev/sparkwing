@@ -34,7 +34,9 @@ type JobSpec struct {
 	TimeoutMS           *int64          `json:"timeout_ms,omitempty"`
 	NoProgressTimeoutMS *int64          `json:"no_progress_timeout_ms,omitempty"`
 	// Cores is the CPU the job asks local admission to reserve; absent means one core.
-	Cores           *float64          `json:"cores,omitempty"`
+	Cores *float64 `json:"cores,omitempty"`
+	// MemoryBytes is the memory the job asks local admission to reserve; absent means none.
+	MemoryBytes     *int64            `json:"memory_bytes,omitempty"`
 	Requires        []string          `json:"requires,omitempty"`
 	Prefers         []string          `json:"prefers,omitempty"`
 	Inline          bool              `json:"inline,omitempty"`

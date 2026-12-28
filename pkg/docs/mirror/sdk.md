@@ -630,8 +630,9 @@ sizes, including when the label appears in a comma-separated alternative.
 The `sparkwing-` prefix belongs to Cloud. Requiring a Cloud size label selects
 a fresh, isolated Cloud pod. Self-hosted, personal and pool runners advertise
 their own sizes with other labels. Each selector term must match;
-comma-separated alternatives within a term are ORed. CPU and memory resource
-declarations are removed. `plan.Priority(value)` sets admission priority.
+comma-separated alternatives within a term are ORed. A label chooses the machine;
+`job.Cores` reserves part of a shared one. See
+[Labels and reservations](admission.md#labels-and-reservations). `plan.Priority(value)` sets admission priority.
 `plan.ClaimWait(duration)` declares a positive maximum wait for a runner claim.
 `plan.Checkout(sw.Checkout{...})` declares source options with pointer fields for
 `Depth`, `FullHistory`, `Tags`, `Submodules` and `LFS`. Explicit values remain
