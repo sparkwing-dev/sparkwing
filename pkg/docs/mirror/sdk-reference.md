@@ -525,6 +525,7 @@ type JobGroup struct {
 - `func (g *JobGroup) Inline() *JobGroup` -- Inline places every member on the dispatcher's host.
 - `func (g *JobGroup) Members() []*JobNode` -- Members returns the group's jobs in declaration order.
 - `func (g *JobGroup) Memo(key any, opts ...MemoOption) *JobGroup` -- Memo applies one reuse policy to each static or generated group member.
+- `func (g *JobGroup) MemoryGB(gb float64) *JobGroup` -- MemoryGB sets the memory request on every member.
 - `func (g *JobGroup) Name() string` -- Name returns the group's declared name, or "" for an unnamed (structural-only) group.
 - `func (g *JobGroup) Needs(deps ...Dep) *JobGroup` -- Needs declares an upstream dependency on every member of the group.
 - `func (g *JobGroup) NeedsGenerated(generators ...*Generator) *JobGroup` -- NeedsGenerated carries the same expansion barrier to every group member.
@@ -563,6 +564,7 @@ type JobNode struct {
 - `func (n *JobNode) ID() string`
 - `func (n *JobNode) Inline() *JobNode` -- Inline places the node on the dispatcher's host.
 - `func (n *JobNode) Memo(key any, opts ...MemoOption) *JobNode` -- Memo declares result reuse from a MemoInput recipe or a MemoKeyFn callback.
+- `func (n *JobNode) MemoryGB(gb float64) *JobNode` -- MemoryGB sets the memory this job asks local admission to reserve while it runs, in units of 1024^3 bytes.
 - `func (n *JobNode) Needs(deps ...Dep) *JobNode` -- Needs declares hard upstream dependencies.
 - `func (n *JobNode) NeedsGenerated(generators ...*Generator) *JobNode` -- NeedsGenerated waits for expansion settlement and all generated prerequisites.
 - `func (n *JobNode) NeedsIfPresent(deps ...Dep) *JobNode` -- NeedsIfPresent ignores absent dependencies but preserves failure ordering for present jobs.

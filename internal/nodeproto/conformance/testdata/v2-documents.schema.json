@@ -339,6 +339,9 @@
         "memo": {
           "$ref": "#/$defs/MemoSpec"
         },
+        "memory_bytes": {
+          "type": "integer"
+        },
         "needs_generated": {
           "items": {
             "type": "string"

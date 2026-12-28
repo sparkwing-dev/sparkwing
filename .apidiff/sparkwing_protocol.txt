@@ -181,7 +181,9 @@ type JobSpec struct {
 	TimeoutMS           *int64
 	NoProgressTimeoutMS *int64
 
-	Cores           *float64
+	Cores *float64
+
+	MemoryBytes     *int64
 	Requires        []string
 	Prefers         []string
 	Inline          bool

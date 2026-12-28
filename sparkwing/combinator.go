@@ -97,6 +97,14 @@ func (g *JobGroup) Cores(cores float64) *JobGroup {
 	return g
 }
 
+// MemoryGB sets the memory request on every member. See [JobNode.MemoryGB].
+func (g *JobGroup) MemoryGB(gb float64) *JobGroup {
+	for _, m := range g.Members() {
+		m.MemoryGB(gb)
+	}
+	return g
+}
+
 // Verify registers a postcondition check on every member. See [JobNode.Verify].
 func (g *JobGroup) Verify(fn VerifyFn) *JobGroup {
 	for _, m := range g.Members() {

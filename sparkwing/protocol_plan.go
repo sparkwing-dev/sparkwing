@@ -105,6 +105,10 @@ func jobDocument(p *Plan, n *JobNode) nodeproto.JobSpec {
 		cores := n.cores
 		s.Cores = &cores
 	}
+	if n.memoryBytes != 0 {
+		memory := n.memoryBytes
+		s.MemoryBytes = &memory
+	}
 	if n.memoKey != nil || n.memoInput != nil {
 		s.Memo = &nodeproto.MemoSpec{Input: n.memoInput}
 		if n.memoOptions.ttl != nil {
