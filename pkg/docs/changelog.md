@@ -20,6 +20,289 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.96.0] - 2026-12-28
+
+### Added
+
+- **pipelines:** A job can reserve memory with Go `MemoryGB(n)` or TypeScript `memoryGB(n)`
+  Local admission starts the job when that much memory is free, or once no other
+  job is running if the machine cannot free that much. Jobs that do not ask
+  reserve none, as before. The request is not a limit. See
+  [Memory requests](docs/admission.md#memory-requests).
+
+
+- **tests:** `SPARKWING_REQUIRE_TOOLS=1` fails tests that skip for a missing tool
+  It covers a repository test that reports a missing tool or service through
+  `pkg/testsupport/testenv`. Some tests still skip on their own, and tests that already
+  fail without a tool still do.
+- **tests:** `SPARKWING_REQUIRE_PG=1` now covers every Postgres test
+  It used to cover only the schema fixtures. It now fails any test that skips for
+  an unset or blank `SPARKWING_TEST_PG_URL`.
+
+
+- **sdk:** The Go SDK can declare the memory a job reserves with `JobNode.MemoryGB` and `JobGroup.MemoryGB`
+  The request is sent as `memory_bytes`. A host that does not support it refuses
+  the plan and names the field.
+
+### Changed
+
+- **Local runs:** The local controller deletes the source checkouts of a run
+  once the run has been finished for an hour, whether it passed or failed. Until now they
+  stayed until the run's history was deleted, which by default was never, and
+  could fill the disk. Checkouts left by earlier versions are deleted too.
+  Logs, artifacts and history stay. Files a job left in its checkout are
+  deleted with it, so copy anything you need from a failed run within the hour.
+
+
+- **charts:** Pin the warm-capacity placeholder image by digest
+  `warmCapacity.image` in `sparkwing-full` 0.4.4 names the multi-architecture
+  digest of `registry.k8s.io/pause:3.10`, so every node pulls the same image.
+
+
+- **scaffold:** Projects made by a source-built CLI now pin Go SDK v0.5.0
+
+
+- **cli:** `sparkwing update` gives a release download 30 minutes instead of 60 seconds
+  A link too slow to fetch the executable within a minute could not update. Each
+  request now has the limits engine downloads use: 30 seconds for response
+  headers, which was 60, and 30 minutes in total. A download that stalls part way
+  through therefore takes up to 30 minutes to fail.
+
+### Fixed
+
+- **pipelines:** An approval whose skip predicate quotes a database lock error now fails
+  When a `SkipIf` predicate on an approval failed with a message containing
+  `locking protocol` or `SQLITE_PROTOCOL`, the run host took it for a fault in its
+  own store and ended the evaluation without recording a result. The approval now
+  fails with that message, as it does for any other predicate failure.
+
+
+- **admission:** Exclude the machine wait from a job attempt's recorded time
+  On a full local machine, a job that checked its memo early and missed
+  recorded its wait for CPU or memory as run time. One such run could cost a
+  short job its place in the CPU burst lane and raise its rank within a run.
+  The host now reports when the machine admitted the job, and the recorded
+  attempt starts at that time. While the attempt runs, its elapsed time still
+  includes the wait. The `job_started` event keeps the original time, so events
+  and the API can show different start times for such an attempt. Attempts
+  recorded by earlier versions keep their times until they leave the 20-run
+  burst history.
+
+
+- **cli:** Commands that edit a project's files at the same time keep every edit
+  Concurrent `pipeline new` and `pipeline sparks add`, `delete` and `inflate` commands could all report success while
+  `.sparkwing/sparkwing.yaml`, the TypeScript entry file, `.gitignore` or `.sparkwing/go.mod` kept only some of their
+  entries. `pipeline upgrade` could overwrite an edit made beside it. These commands now take turns per project and
+  print a line when they wait for each other. On Linux and macOS the lock is on the project directory and adds no
+  file. On Windows it is a small file per project path in the sparkwing user config directory, so processes with
+  different user profiles still do not take turns.
+  `pipeline new` and `sparks inflate` hold the lock while `go mod tidy` or `npm install` resolves dependencies. That
+  command is stopped after ten minutes, and the error says what to run to finish.
+  These commands now change an existing `go.mod` or `go.sum` under the same file lock the `go` command uses, so they no
+  longer overwrite an edit by `go`, and `go` no longer reads an empty file. `pipeline upgrade` therefore writes both
+  files in place instead of replacing them, so killing it during the write can leave one part written. It refuses with
+  a conflict if `go` edited either file meanwhile.
+  On a filesystem without file locks, these commands warn that they cannot lock the project, and an edit to an existing
+  `go.mod` or `go.sum` fails, as it does for `go` itself.
+  A failed module download reports what `go` printed.
+  Not covered: `repos update` does not take the lock, and a dry run or failed update still restores `go.mod` and
+  `go.sum` over an edit made beside it.
+
+
+- **admission:** Cached files no longer count as used memory in a container with a memory limit
+  A build that read many files filled the page cache, and the admission daemon
+  took it for memory in use. An enrolled runner could stop claiming jobs. Cache
+  the kernel can drop now counts as free, as it does outside a container. This
+  applies to cgroup v2.
+
+
+- **controller + runner:** `sparkwing daemon stop` finishes runs that are in
+  progress when a job has yet to start. The stop used to wait forever for such
+  a run, because the stopping controller refused its remaining jobs, and only
+  `--force` ended it. The local runner now finishes every job of the runs it
+  already holds, then the controller exits. This applies only while the
+  controller is stopping: a runner that retires itself, for example because
+  its version is no longer allowed, still starts no more jobs. New runs still
+  wait for the next controller. A job waiting on a child run that no runner
+  has claimed still needs `--force`. A run waiting for an approval, or paused
+  for debugging, keeps the stop waiting.
+
+
+- **orchestrator:** On macOS, job cleanup waits for killed descendants to release their files
+  This applies when a job is cancelled or finishes. Cleanup reported a descendant as gone when its exit began, so later work could still
+  find its locks held. If a descendant has not finished exiting when cleanup reaches its time limit,
+  cleanup reports it. If Sparkwing cannot tell which session an exiting process belongs to, it waits
+  100 ms, logs a warning and continues.
+
+
+- **web:** The dashboard shows a failed read instead of an empty view
+  Runs, run logs, log search, retry attempts, approvals, debug pauses,
+  pipelines, schedules, trends, Queue, Capacity and Fleet reported a controller
+  error as no data, as a wrong reason or as still loading. Each now shows the
+  error. When the account or team lookup fails, the page says so and tries again
+  until the controller answers. A log completeness check that fails is tried
+  again, and a refused request shows the controller's message instead of its JSON.
+
+
+- **cli:** An interrupted command no longer sometimes exits 1
+  After Ctrl-C during a pipeline compile, `pipeline new` or a sparks command, the
+  CLI could exit 1 before its own interrupt signal took effect, so a calling
+  script or supervisor saw a failure instead of an interrupt.
+
+
+- **runner:** Local runs record job CPU and memory samples again
+  The run page's Resources view and `sparkwing runs stats --sizing` had no
+  data because no runner reported samples. Jobs run by the local controller
+  now store one sample every five seconds and one when they finish. A job
+  that ends before the daemon measures it stores none. Each sample writes one
+  controller audit line, as each claim heartbeat already does. Enrolled,
+  Kubernetes and Cloud runners still record no samples. A controller that
+  stops answering can delay the end of a job by at most two seconds. CPU used by short
+  processes can be undercounted; see
+  [resource usage metrics](docs/observability.md#resource-usage-metrics).
+
+
+- **admission:** A memory reservation stays held until its job uses the memory
+  The admission daemon took the whole reservation off the memory other programs
+  use, which offered the unused part to the next job. It now takes off only what
+  the job has used. On macOS, a job that runs many short commands no longer reads
+  as unmeasured.
+
+
+- **controller:** A failed OIDC audit privacy check reports its cause
+  Database corruption, lock timeouts, disk errors and lost connections used to
+  tell the operator to investigate audit payloads. That advice now
+  appears only for an audit payload that the database cannot parse, and for other
+  errors that SQLite reports under the same generic code, such as a missing table.
+  The database's own error stays hidden there because it can quote a payload.
+
+
+- **cache:** Partial runs no longer save memoized passes or dependency caches
+  This covers every job in a `--dry-run`, `--start-at` or `--stop-at` run. A
+  later full run could reuse such a pass without running the job, or restore an
+  incomplete directory. This release ignores every memoized pass and dependency
+  cache saved by earlier versions, because they do not record whether the run was
+  partial. Each job runs once and each dependency cache fills once after the
+  upgrade. Earlier versions keep using their own entries, so upgrade every
+  runner.
+
+
+- **logs:** A run no longer waits a minute when storage refuses a job's log
+
+  When the controller could not store a job's final log record, `sparkwing run` waited about 60 seconds and then reported `logs incomplete: writer_lost`. The runner now marks the log incomplete as soon as the final upload fails, with the reason `upload failed`. The operator log has the full error. The refused output is not stored, and the command exits 3.
+
+
+- **admission:** Skip local jobs on a full machine without waiting for CPU
+  On a full machine, the host now evaluates `SkipIf` before the job queues for
+  its machine reservation, so a job that skips finishes without one. A job
+  that does not skip then queues as before and evaluates `SkipIf` again when
+  it gets the machine, so a predicate can run twice. Jobs with both `SkipIf`
+  and `Memo` now check the memo early too. A process runs up to four early
+  `SkipIf` checks at a time, apart from the four it already ran for memo jobs,
+  and a job that finds no free check evaluates `SkipIf` only after admission.
+  Early predicates run outside the CPU reservation. Metered and burst jobs are
+  unchanged. The attempt of a job that waits has already started, so a host
+  that dies during the wait uses one of the job's disruptions. The job joins
+  the queue after its predicate, so a later job of equal priority can get
+  ahead of it.
+
+
+- **cli:** Engine and version policy downloads end when the connection stalls
+  `sparkwing pipeline upgrade` could wait forever on an origin that accepted the
+  connection and never answered. Each request now fails after 30 seconds without
+  response headers, or 30 minutes in total. A timed-out GitHub release download
+  then tries GitHub's API, whose requests have the same limits. The signed
+  version policy gets 10 seconds, then the cached policy is used.
+
+
+- **controller:** A `state.db` that lost its schema is refused instead of silently replaced
+  Startup used to create a new store over an empty `state.db`, or over one whose
+  `state.db-wal` file was lost before SQLite's first checkpoint. Earlier runs and
+  secrets disappeared without a warning. In a home that has held a store, startup
+  now refuses that file and gives the steps to restore a backup or start fresh.
+  `sparkwing doctor` still advises starting the controller in that home, and the
+  start then prints the refusal. After a reset, a start that fails before it
+  creates the store can leave a file that the next start refuses; move it aside
+  again. A PostgreSQL controller still creates a new store in an emptied database
+  without a warning.
+- **controller:** Startup warns when it creates a store in a home that has held one
+  Moving `state.db` aside still starts a fresh store. The warning tells an
+  operator who did not move the file how to restore a backup.
+
+
+- **controller + runner:** Jobs keep their logs whatever their names are
+  A controller that stores logs on a filesystem lost a job's output when the
+  job's escaped name was longer than 255 bytes. On macOS and Windows it also
+  lost output when two jobs in one run had names that differed only by letter
+  case, such as `Build` and `build`. A job whose name contained a control
+  character from U+0080 to U+009F lost its output on any storage. The run waited
+  about a minute and reported the log as `writer_lost`. These jobs now keep their
+  logs, and crash cleanup finds the processes of jobs with long names.
+  Existing logs stay readable. Upgrade every controller that shares a database
+  together. An older controller can neither read nor finish a log that a newer
+  one started, for any job whose name gets a new directory.
+
+
+- **cli:** `sparkwing team delete` no longer says every backup copy is gone in about 7 days
+  Sparkwing Cloud keeps automated database backups for 7 days and encrypted
+  archives for longer. The message points to `docs/account-deletion-retention.md`.
+- **web:** The empty Cluster page names a runner command that exists
+  The command is `sparkwing-runner start --config config.yaml`.
+
+
+- **tests:** The shared test sandbox resolves the symlinks in `TMPDIR` on macOS and Linux
+  Tests that compare paths no longer fail under the default macOS temp directory.
+
+
+- **tests:** The `cmd/sparkwing` tests stay out of the real `LaunchAgents` directory
+  On macOS they installed controller definitions into the developer's
+  `~/Library/LaunchAgents`. Delete the `dev.sparkwing.controller.*.plist` files
+  there whose program is a deleted test binary.
+
+
+- **typescript:** A plan setting of `NaN` or `Infinity` fails the plan instead of being dropped
+  JSON turned such a number into `null`, so a job with `cores(NaN)` or
+  `timeout(Infinity)` ran as if the setting were absent. The error names the
+  setting.
+
+
+- **logs:** A log whose name the filesystem cannot hold no longer stops log expiry
+
+  Expiry failed on every maintenance pass for a log recorded under a job name longer than the filesystem allows. Its bytes stayed counted against storage, and the pass stopped before its remaining work.
+
+
+- **cli:** `sparkwing pipeline upgrade` works when the Sparkwing home is reached through a symlink
+  The upgrade refused the staged SDK install as an invalid SDK command. With the home inside the
+  checkout, staging copied itself until the file name was too long. Paths to cached engines under
+  such a home are now shown with the symlink resolved.
+
+
+- **logs:** A burst of output that is slow to store no longer has lines cut into two records
+  A 25 ms idle flush left over from an earlier chunk could run while output was still arriving and cut a line in half, so `runs grep` could not match it. A line can still appear in parts if the host receives no more of it within 25 ms of storing the last chunk, which can happen when the process pauses mid-line or on a heavily loaded machine.
+
+### Security
+
+- **web:** Dashboard server errors no longer repeat the underlying cause
+  A 5xx answer from a dashboard read carried the internal error text, which could
+  quote stored values. The cause now goes only to the controller log, with secrets
+  masked. A whole-run log read marks a job whose log could not be read, and the
+  controller logs why. The controller also logs a fault behind a successful answer,
+  such as a database failure in a degraded operator health report. A dashboard read
+  that the client cancels is now recorded as 499 at info level, not as a 500 error.
+
+
+- **runner:** Generator output waits for the generator's secret declarations
+  A generator's log lines were written before the host knew which of its
+  arguments were secret, so a generated secret default could be stored in the
+  log unmasked. The host now holds that output until the generator returns its
+  declarations and masks it with them. Output from a generator that fails is
+  withheld. The host holds up to 8 MiB for each process, drops anything past
+  that, and logs how many records it dropped.
+
+### Docs
+
+- **sdk:** Remove references to missing symbols from the `RunnerInfo` and `ErrRefAbsent` docs
+
 ## [v0.95.0] - 2026-12-26
 
 ### Added
