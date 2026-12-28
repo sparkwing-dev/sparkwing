@@ -101,7 +101,7 @@ deleted, starts nothing: the controller acknowledges it as ignored, because
 a fork's code would run with the team's runner token and secrets in reach. Other actions
 (`labeled`, `closed`, `edited`, ...) start nothing unless selected, so a gate
 does not re-run every time someone relabels the PR. Under repository automation,
-a pipeline's `actions` field replaces the three defaults. It accepts `opened`,
+a pipeline's `actions` field replaces the defaults. It accepts `opened`,
 `synchronize`, `reopened`, `closed` and `ready_for_review`, and any other value
 skips the pipeline. A manual subscription selects its own actions, and the
 `actions` field does not change them.
