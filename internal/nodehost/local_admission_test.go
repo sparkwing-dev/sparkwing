@@ -85,8 +85,8 @@ func TestAdmissionReservesTheJobsDeclaredMemory(t *testing.T) {
 	if err := admission.node(localAdmissionContext(t), localAdmissionSeal(t, localAdmissionOptions()), row, func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if reqs := d.requests(); len(reqs) != 1 || reqs[0].Resources != (wingwire.HostResources{MemoryBytes: 8 << 30}) {
-		t.Fatalf("requests = %+v, want the declared 8 GiB", reqs)
+	if reqs := d.requests(); len(reqs) != 1 || reqs[0].Resources != (wingwire.HostResources{Cores: 1, MemoryBytes: 8 << 30}) {
+		t.Fatalf("requests = %+v, want the declared 8 GiB and the default core", reqs)
 	}
 }
 

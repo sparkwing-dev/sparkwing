@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/sparkwing-dev/sparkwing/internal/admission"
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/lease"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
@@ -108,7 +109,12 @@ func (a *LocalAdmission) machine(ctx context.Context, accepted AcceptedRun, row 
 }
 
 func jobResources(execution runspec.JobExecutionSettings) wingwire.HostResources {
-	return wingwire.HostResources{Cores: execution.Cores, MemoryBytes: execution.MemoryBytes}
+	resources := wingwire.HostResources{Cores: execution.Cores, MemoryBytes: execution.MemoryBytes}
+	// safety: the daemon applies its default core only to a request that names nothing.
+	if resources.Cores == 0 && resources.MemoryBytes > 0 {
+		resources.Cores = admission.DefaultChargeCores
+	}
+	return resources
 }
 
 func admissionSpec(accepted AcceptedRun) (runspec.Spec, error) {
