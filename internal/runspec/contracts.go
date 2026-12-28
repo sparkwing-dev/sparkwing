@@ -271,6 +271,8 @@ type JobExecutionSettings struct {
 	Prefers           Setting[[]string]      `json:"prefers"`
 	// Cores is the job's declared core request; zero leaves local admission's default.
 	Cores float64 `json:"cores,omitempty"`
+	// MemoryBytes is the job's declared memory request; zero reserves none.
+	MemoryBytes int64 `json:"memory_bytes,omitempty"`
 }
 
 // GuardDeclarations contains author predicates before evaluation adds a verdict.

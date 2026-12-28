@@ -140,6 +140,22 @@ func TestValidatePlanValuesAndCapabilities(t *testing.T) {
 	checkPlan(t, `{"jobs":[]}`, context, apierr.PlanInvalid)
 }
 
+func TestValidatePlanJobMemory(t *testing.T) {
+	plan := checkPlan(t, `{"jobs":[{"id":"a","memory_bytes":1,"steps":[{"id":"s"}]},{"id":"b","steps":[{"id":"s"}]}]}`, planContext(), "")
+	if *plan.Jobs[0].MemoryBytes != 1 || plan.Jobs[1].MemoryBytes != nil {
+		t.Fatalf("memory = %v, %v, want 1 and none", *plan.Jobs[0].MemoryBytes, plan.Jobs[1].MemoryBytes)
+	}
+	for name, raw := range map[string]string{
+		"zero":           `{"jobs":[{"id":"a","memory_bytes":0,"steps":[{"id":"s"}]}]}`,
+		"negative":       `{"jobs":[{"id":"a","memory_bytes":-1,"steps":[{"id":"s"}]}]}`,
+		"null":           `{"jobs":[{"id":"a","memory_bytes":null,"steps":[{"id":"s"}]}]}`,
+		"a fraction":     `{"jobs":[{"id":"a","memory_bytes":1.5,"steps":[{"id":"s"}]}]}`,
+		"on an approval": `{"jobs":[{"id":"a","memory_bytes":1,"approval":{}}]}`,
+	} {
+		t.Run(name, func(t *testing.T) { checkPlan(t, raw, planContext(), apierr.PlanInvalid) })
+	}
+}
+
 func TestValidatePlanJobCores(t *testing.T) {
 	plan := checkPlan(t, `{"jobs":[{"id":"a","cores":0.25,"steps":[{"id":"s"}]},{"id":"b","cores":6,"steps":[{"id":"s"}]}]}`, planContext(), "")
 	if *plan.Jobs[0].Cores != 0.25 || *plan.Jobs[1].Cores != 6 {
@@ -177,8 +193,8 @@ func TestApprovalConcurrencyRefusedAtAcceptance(t *testing.T) {
 
 func TestPlanCapabilityLaunchParity(t *testing.T) {
 	rows := capabilityTable()
-	if len(rows) != 36 {
-		t.Fatalf("capability rows = %d, want 36", len(rows))
+	if len(rows) != 37 {
+		t.Fatalf("capability rows = %d, want 37", len(rows))
 	}
 	seen := map[planCapability]bool{}
 	for _, row := range rows {

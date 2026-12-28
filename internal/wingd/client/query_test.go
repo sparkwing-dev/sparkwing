@@ -38,8 +38,44 @@ func TestJobFitsWaitsOnlyWhenTheChargeCannotFit(t *testing.T) {
 		{"with no cores held the clamped charge cannot be bounded, so the job may fit", wingwire.QueueState{Resources: append(twoCores(0, 0.5), wingwire.ResourceState{Key: "db", Capacity: 1, Held: 1})}, 1, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := JobFits(tc.state, tc.cores); got != tc.want {
+			if got := JobFits(tc.state, wingwire.HostResources{Cores: tc.cores}); got != tc.want {
 				t.Fatalf("JobFits(%+v, %v) = %t, want %t", tc.state, tc.cores, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestJobFitsWaitsForDeclaredMemory(t *testing.T) {
+	const gib = 1 << 30
+	host := func(heldCores, heldMemory, available float64) []wingwire.ResourceState {
+		return []wingwire.ResourceState{
+			{Key: "cores", Capacity: 8, Held: heldCores, Available: 8 - heldCores},
+			{Key: "memory", Capacity: 16 * gib, Held: heldMemory, Reserved: 4 * gib, Available: available},
+		}
+	}
+	budget := &wingwire.BudgetState{MemoryBytes: 6 * gib, MachineMemoryBytes: 16 * gib}
+	budgeted := []wingwire.ResourceState{{Key: "cores", Capacity: 8, Held: 1, Available: 7}, {Key: "memory", Capacity: 6 * gib, Reserved: 4 * gib, Available: 6 * gib}}
+	for _, tc := range []struct {
+		name   string
+		state  wingwire.QueueState
+		memory int64
+		want   bool
+	}{
+		{"exactly the memory left fits", wingwire.QueueState{Resources: host(1, 8*gib, 4*gib)}, 4 * gib, true},
+		{"one byte more waits", wingwire.QueueState{Resources: host(1, 8*gib, 4*gib)}, 4*gib + 1, false},
+		{"memory used by other programs is not free", wingwire.QueueState{Resources: host(1, 0, 2*gib)}, 4 * gib, false},
+		{"a job that asks for none ignores full memory", wingwire.QueueState{Resources: host(1, 12*gib, 0)}, 0, true},
+		{"an oversized job needs all the grantable memory", wingwire.QueueState{Resources: host(1, 0, 12*gib)}, 64 * gib, true},
+		{"an oversized job waits for a reservation", wingwire.QueueState{Resources: host(1, 1*gib, 11*gib)}, 64 * gib, false},
+		{"an oversized job is judged at the budget", wingwire.QueueState{Budget: budget, Resources: budgeted}, 64 * gib, true},
+		{"an oversized job under a budget waits for a reservation", wingwire.QueueState{Budget: budget, Resources: []wingwire.ResourceState{{Key: "cores", Capacity: 8, Held: 1, Available: 7}, {Key: "memory", Capacity: 6 * gib, Held: 1 * gib, Reserved: 4 * gib, Available: 5 * gib}}}, 64 * gib, false},
+		{"room above the grantable memory leaves the clamp unknown", wingwire.QueueState{Resources: host(1, 2*gib, 11*gib)}, 64 * gib, true},
+		{"an idle machine fits any job", wingwire.QueueState{Resources: host(0, 0, 1*gib)}, 64 * gib, true},
+		{"admission off charges nothing", wingwire.QueueState{AdmissionMode: "off", Resources: host(1, 12*gib, 0)}, 4 * gib, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := JobFits(tc.state, wingwire.HostResources{MemoryBytes: tc.memory}); got != tc.want {
+				t.Fatalf("JobFits(%+v, %d) = %t, want %t", tc.state, tc.memory, got, tc.want)
 			}
 		})
 	}

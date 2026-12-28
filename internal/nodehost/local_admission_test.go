@@ -77,6 +77,19 @@ func TestAdmissionLeasesHostAroundEachNode(t *testing.T) {
 	}
 }
 
+func TestAdmissionReservesTheJobsDeclaredMemory(t *testing.T) {
+	d := newFakeDaemon()
+	admission := LocalAdmission{Daemon: d}
+	row := localAdmissionRow("heavy")
+	row.Execution.MemoryBytes = 8 << 30
+	if err := admission.node(localAdmissionContext(t), localAdmissionSeal(t, localAdmissionOptions()), row, func(context.Context) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if reqs := d.requests(); len(reqs) != 1 || reqs[0].Resources != (wingwire.HostResources{MemoryBytes: 8 << 30}) {
+		t.Fatalf("requests = %+v, want the declared 8 GiB", reqs)
+	}
+}
+
 func TestAdmissionChargesTheJobsDeclaredCores(t *testing.T) {
 	d := newFakeDaemon()
 	admission := LocalAdmission{Daemon: d}

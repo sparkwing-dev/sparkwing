@@ -76,16 +76,17 @@ func HasJobCapacity(state wingwire.QueueState) bool {
 }
 
 // JobFits is an advisory estimate of whether the ledger could grant a native job
-// charging cores right now, judged from the daemon's queue state. It reports
+// charging resources right now, judged from the daemon's queue state. It reports
 // false only when the charge certainly cannot fit, and true whenever it cannot
 // tell, because admission stays authoritative and a wrong "fits" costs one
 // refused claim while a wrong "full" would hold the job back. Zero cores is
-// charged the daemon's default, and an idle machine always fits, as in the
+// charged the daemon's default, zero memory is charged nothing, and an idle machine always fits, as in the
 // ledger.
-func JobFits(state wingwire.QueueState, cores float64) bool {
+func JobFits(state wingwire.QueueState, resources wingwire.HostResources) bool {
 	if state.AdmissionMode == string(admission.ModeOff) {
 		return true
 	}
+	cores := resources.Cores
 	if cores <= 0 {
 		cores = admission.DefaultChargeCores
 	}
@@ -96,7 +97,10 @@ func JobFits(state wingwire.QueueState, cores float64) bool {
 	if idle {
 		return true
 	}
-	host, ok := hostCores(state)
+	if !memoryFits(state, float64(resources.MemoryBytes)) {
+		return false
+	}
+	host, ok := hostRow(state, "cores")
 	if !ok || host.Capacity <= 0 {
 		return true
 	}
@@ -113,13 +117,28 @@ func JobFits(state wingwire.QueueState, cores float64) bool {
 	return available >= min(milli(cores), room)
 }
 
+func memoryFits(state wingwire.QueueState, bytes float64) bool {
+	host, ok := hostRow(state, "memory")
+	if bytes <= 0 || !ok || host.Capacity <= 0 {
+		return true
+	}
+	grantable := host.Capacity - host.Reserved
+	if state.Budget != nil && state.Budget.MachineMemoryBytes > 0 {
+		grantable = min(float64(state.Budget.MachineMemoryBytes)-host.Reserved, float64(state.Budget.MemoryBytes))
+	}
+	if host.Available+host.Held > grantable {
+		grantable = host.Available
+	}
+	return host.Available >= min(bytes, grantable)
+}
+
 // GrantableCores reports the most cores the ledger admits at once: the host's capacity less its headroom reserve,
 // capped by any machine budget. It reports false when admission is off or the state names no host cores.
 func GrantableCores(state wingwire.QueueState) (float64, bool) {
 	if state.AdmissionMode == string(admission.ModeOff) {
 		return 0, false
 	}
-	host, ok := hostCores(state)
+	host, ok := hostRow(state, "cores")
 	if !ok || host.Capacity <= 0 {
 		return 0, false
 	}
@@ -135,11 +154,11 @@ func grantableMillicores(state wingwire.QueueState, host wingwire.ResourceState)
 
 func milli(v float64) int64 { return int64(math.Round(v * 1000)) }
 
-// safety: the first "cores" row is the host CPU row, because the daemon lists host rows before semaphore rows and a
+// safety: the first row with a host key is the host's, because the daemon lists host rows before semaphore rows and a
 // semaphore may share the name.
-func hostCores(state wingwire.QueueState) (wingwire.ResourceState, bool) {
+func hostRow(state wingwire.QueueState, key string) (wingwire.ResourceState, bool) {
 	for _, resource := range state.Resources {
-		if resource.Key == "cores" {
+		if resource.Key == key {
 			return resource, true
 		}
 	}

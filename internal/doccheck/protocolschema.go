@@ -167,6 +167,7 @@ func constrainProtocolSchema(name string, def protocolSchema) {
 			minimum(f, 0)
 		}
 		props["cores"].(protocolSchema)["minimum"] = nodewire.MinJobCores
+		minimum("memory_bytes", 1)
 	case "step":
 		nonempty("id")
 	case "concurrency":

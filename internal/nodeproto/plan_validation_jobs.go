@@ -78,6 +78,14 @@ func (v *planValidator) validateJob(job nodewire.JobSpec, path string) error {
 			return planInvalid(path+".cores", fmt.Sprintf("core request must be a finite number of at least %g", nodewire.MinJobCores))
 		}
 	}
+	if job.MemoryBytes != nil {
+		if err := v.feature(capabilityMemory, path+".memory_bytes"); err != nil {
+			return err
+		}
+		if *job.MemoryBytes < 1 {
+			return planInvalid(path+".memory_bytes", "memory request must be at least one byte")
+		}
+	}
 	if job.Memo != nil {
 		if err := v.feature(capabilityMemo, path+".memo"); err != nil {
 			return err
@@ -193,7 +201,7 @@ func (v *planValidator) validateJob(job nodewire.JobSpec, path string) error {
 		if err := v.feature(capabilityApproval, path+".approval"); err != nil {
 			return err
 		}
-		if len(job.Steps) != 0 || job.ResultStep != "" || job.OnFailureOf != "" || job.Retry != nil || job.Memo != nil || len(job.Caches)+len(job.Artifacts)+len(job.Consumes) > 0 || job.TimeoutMS != nil || job.NoProgressTimeoutMS != nil || job.Cores != nil || job.Inline || job.FailurePolicy != "" || len(job.Closures.Generate) > 0 || len(job.Closures.BeforeRun)+len(job.Closures.AfterRun) > 0 || job.Closures.Verify != "" || job.Closures.MemoKey != "" {
+		if len(job.Steps) != 0 || job.ResultStep != "" || job.OnFailureOf != "" || job.Retry != nil || job.Memo != nil || len(job.Caches)+len(job.Artifacts)+len(job.Consumes) > 0 || job.TimeoutMS != nil || job.NoProgressTimeoutMS != nil || job.Cores != nil || job.MemoryBytes != nil || job.Inline || job.FailurePolicy != "" || len(job.Closures.Generate) > 0 || len(job.Closures.BeforeRun)+len(job.Closures.AfterRun) > 0 || job.Closures.Verify != "" || job.Closures.MemoKey != "" {
 			return planInvalid(path+".approval", "approval conflicts with executable or recovery declarations")
 		}
 		if len(job.Closures.SkipIf) > 0 {

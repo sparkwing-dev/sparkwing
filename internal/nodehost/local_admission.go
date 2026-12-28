@@ -97,7 +97,7 @@ func (a *LocalAdmission) machine(ctx context.Context, accepted AcceptedRun, row 
 		RunID:        wingwire.NodeHostParticipant(a.holderRunID(accepted.RunID), string(row.Ref.NodeID)),
 		DisplayRunID: accepted.RunID + "/" + string(row.Ref.NodeID), Pipeline: spec.Request.Request.Pipeline,
 		Priority: options.Priority.Value, Class: options.AdmissionClass.Value, NonBlocking: nonblocking,
-		Resources:     wingwire.HostResources{Cores: row.Execution.Cores},
+		Resources:     jobResources(row.Execution),
 		ExpectedP99MS: permit.ExpectedP99MS, SampleCount: permit.SampleCount,
 		Rank: a.jobRank(row.Ref),
 		// safety: job processes descend from this host process, so the daemon counts their CPU as this
@@ -105,6 +105,10 @@ func (a *LocalAdmission) machine(ctx context.Context, accepted AcceptedRun, row 
 		PID: os.Getpid(),
 	}
 	return a.hold(ctx, row.Ref, request, func(ctx context.Context, _ Lease) error { return body(ctx) })
+}
+
+func jobResources(execution runspec.JobExecutionSettings) wingwire.HostResources {
+	return wingwire.HostResources{Cores: execution.Cores, MemoryBytes: execution.MemoryBytes}
 }
 
 func admissionSpec(accepted AcceptedRun) (runspec.Spec, error) {

@@ -500,6 +500,11 @@ larger than the machine reserves the whole machine. Hosts without local
 admission, and hosts older than the setting, keep the one-core default. See
 [Local admission](admission.md#core-requests).
 
+`job.MemoryGB(n)` reserves memory, and the job waits until that much is free. There
+is no default: a job that does not ask reserves none. `JobGroup.MemoryGB` sets every
+member. The TypeScript methods are `cores` and `memoryGB`. See
+[Memory requests](admission.md#memory-requests).
+
 ## Approvals
 
 Use `plan.Approval(id, sw.ApprovalConfig{...})` for a manual decision.
@@ -631,7 +636,7 @@ The `sparkwing-` prefix belongs to Cloud. Requiring a Cloud size label selects
 a fresh, isolated Cloud pod. Self-hosted, personal and pool runners advertise
 their own sizes with other labels. Each selector term must match;
 comma-separated alternatives within a term are ORed. A label chooses the machine;
-`job.Cores` reserves part of a shared one. See
+`job.Cores` and `job.MemoryGB` reserve part of a shared one. See
 [Labels and reservations](admission.md#labels-and-reservations). `plan.Priority(value)` sets admission priority.
 `plan.ClaimWait(duration)` declares a positive maximum wait for a runner claim.
 `plan.Checkout(sw.Checkout{...})` declares source options with pointer fields for

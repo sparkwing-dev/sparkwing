@@ -273,17 +273,37 @@ is charged the whole machine. Hosts without local admission ignore the request.
 A host older than this setting does not name it in its handshake, so the SDK
 leaves it out of the plan and the job keeps the one-core charge there.
 
+## Memory requests
+
+A job reserves no memory unless it asks. `MemoryGB` declares how much it needs,
+in units of 1024^3 bytes:
+
+```go
+sparkwing.Job(plan, "e2e", &E2E{}).Cores(4).MemoryGB(8)
+```
+
+```ts
+plan.job("e2e", async (ctx) => { await ctx.exec(["npm", "run", "e2e"]).run(); }).cores(4).memoryGB(8);
+```
+
+The job waits until that much memory is free after other programs, the machine
+reserve and other reservations. A job without a request does not wait for memory,
+however full it is. The request is not a limit, so the job may use more. A request
+larger than the machine reserves all the memory admission can grant. Hosts without
+local admission ignore the request. A host older than this setting refuses the
+plan and names `memory_bytes`.
+
 ## Labels and reservations
 
-A job may use both `Requires` and `Cores`. A label chooses which machine runs the
-job. `Cores` chooses how much of that machine to reserve, so it matters only where
-jobs share one.
+A job may use `Requires` with `Cores` and `MemoryGB`. A label chooses which machine
+runs the job. `Cores` and `MemoryGB` choose how much of that machine to reserve, so
+they matter only where jobs share one.
 
 - **Sparkwing Cloud:** the size label sets the machine, its memory and the price.
-  The machine runs one job, so `Cores` has no effect.
+  The machine runs one job, so reservations have no effect.
 - **Your own machine:** a job that requires only a Cloud size label never runs
   here. With an alternative, such as `sparkwing-8cpu,gpu`, a runner labeled `gpu`
-  may take it, and `Cores` applies if that runner uses local admission.
+  may take it, and reservations apply if that runner uses local admission.
 
 ## Reported capacity
 

@@ -73,3 +73,29 @@ func TestAwaitChildCoreWarningUsesTheWaitingChildAndLiveParentLease(t *testing.T
 		})
 	}
 }
+
+func TestAwaitChildWarningNamesReservedMemory(t *testing.T) {
+	const gib = 1 << 30
+	parent := string(wingwire.NodeHostParticipant("parent", "await"))
+	var logs bytes.Buffer
+	observe := awaitChildCores{
+		parentRun: "parent", parentJob: "await", participant: parent,
+		queue: func(context.Context) (wingwire.QueueState, error) {
+			return wingwire.QueueState{
+				Resources: []wingwire.ResourceState{{Key: "cores", Available: 4}, {Key: "memory", Held: 6 * gib, Available: 2 * gib}},
+				Holders:   []wingwire.Holder{{RunID: "parent", ParticipantID: parent, Resources: wingwire.HostResources{Cores: 1, MemoryBytes: 6 * gib}}},
+				Waiters: []wingwire.Waiter{{
+					RunID: "child", ParticipantID: string(wingwire.NodeHostParticipant("child", "body")),
+					Resources: wingwire.HostResources{Cores: 1, MemoryBytes: 4 * gib}, WaitingOn: []string{"memory"},
+				}},
+			}, nil
+		},
+		held: func(context.Context, uint64) bool { return true },
+	}
+	observe.check(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)), "child")
+	for _, want := range []string{"Parent memory reservation may be blocking AwaitChild", "parent_held_memory_bytes=6442450944", "child_requested_memory_bytes=4294967296", "available_memory_bytes=2147483648"} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("warning %q lacks %q", logs.String(), want)
+		}
+	}
+}

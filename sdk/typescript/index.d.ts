@@ -124,6 +124,8 @@ export interface JobGroup {
   timeout(ms: number): this;
   noProgressTimeout(ms: number): this;
   cores(n: number): this;
+  /** Reserves memory for local admission, in units of 1024^3 bytes. It is not a limit. */
+  memoryGB(gb: number): this;
   skipIf(predicate: Predicate, options?: SkipOptions): this;
   beforeRun(hook: Hook): this;
   verify(hook: Hook): this;
@@ -244,6 +246,8 @@ export declare class Job<T = unknown> {
   timeout(ms: number): this;
   noProgressTimeout(ms: number): this;
   cores(n: number): this;
+  /** Reserves memory for local admission, in units of 1024^3 bytes. It is not a limit. */
+  memoryGB(gb: number): this;
   skipIf(predicate: Predicate, options?: SkipOptions): this;
   beforeRun(hook: Hook): this;
   verify(hook: Hook): this;

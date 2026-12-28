@@ -172,6 +172,9 @@ func resolveJob(base Inputs, job nodewire.JobSpec, run runspec.Options) (runspec
 	if job.Cores != nil {
 		result.Cores = *job.Cores
 	}
+	if job.MemoryBytes != nil {
+		result.MemoryBytes = *job.MemoryBytes
+	}
 	result.Concurrency, err = resolveConcurrency(job.Concurrency)
 	return result, err
 }

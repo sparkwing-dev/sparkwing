@@ -390,6 +390,11 @@ export class Job<T = unknown> extends Declaration implements API.Job<T> {
     this.spec.cores = n;
     return this;
   }
+  memoryGB(gb: number): this {
+    this.assertMutable();
+    this.spec.memory_bytes = Math.round(gb * 2 ** 30);
+    return this;
+  }
   beforeRun(fn: API.Hook): this {
     this.assertMutable();
     this.callbacks.push({ id: this.closureID("before_run"), kind: "before_run", fn, job: this });
@@ -533,6 +538,9 @@ class JobGroup implements API.JobGroup {
   }
   cores(n: number): this {
     return this.apply((job) => job.cores(n));
+  }
+  memoryGB(gb: number): this {
+    return this.apply((job) => job.memoryGB(gb));
   }
   skipIf(fn: API.Predicate, options?: API.SkipOptions): this {
     return this.apply((job) => job.skipIf(fn, options));

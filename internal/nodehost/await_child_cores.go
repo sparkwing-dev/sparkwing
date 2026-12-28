@@ -3,6 +3,7 @@ package nodehost
 import (
 	"context"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -35,39 +36,45 @@ func (a *awaitChildCores) check(ctx context.Context, logger *slog.Logger, child 
 	if err != nil {
 		return
 	}
-	var held, available float64
+	var held wingwire.HostResources
 	for _, holder := range state.Holders {
 		if holder.RunID == a.parentRun && holder.ParticipantID == a.participant {
-			held = holder.Resources.Cores
-			break
-		}
-	}
-	if held <= 0 {
-		return
-	}
-	for _, resource := range state.Resources {
-		if resource.Key == "cores" {
-			available = resource.Available
+			held = holder.Resources
 			break
 		}
 	}
 	prefix := string(wingwire.NodeHostParticipant(child, ""))
 	for _, waiter := range state.Waiters {
-		if waiter.RunID != child || !strings.HasPrefix(waiter.ParticipantID, prefix) ||
-			len(waiter.WaitingOn) != 1 || waiter.WaitingOn[0] != "cores" {
+		if waiter.RunID != child || !strings.HasPrefix(waiter.ParticipantID, prefix) || len(waiter.WaitingOn) != 1 {
 			continue
 		}
-		requested := waiter.Resources.Cores
-		if requested <= available || requested > available+held {
+		label, unit, parentHeld, requested := "CPU", "cores", held.Cores, waiter.Resources.Cores
+		switch waiter.WaitingOn[0] {
+		case "cores":
+		case "memory":
+			label, unit, parentHeld, requested = "memory", "memory_bytes", float64(held.MemoryBytes), float64(waiter.Resources.MemoryBytes)
+		default:
+			continue
+		}
+		available := 0.0
+		for _, resource := range state.Resources {
+			if resource.Key == waiter.WaitingOn[0] {
+				available = resource.Available
+				break
+			}
+		}
+		if parentHeld <= 0 || requested <= available || requested > available+parentHeld {
 			continue
 		}
 		if a.held(ctx, state.AdmissionRevision) && ctx.Err() == nil {
 			a.warned = true
-			logger.WarnContext(ctx, "Parent CPU reservation may be blocking AwaitChild",
+			logger.WarnContext(ctx, "Parent "+label+" reservation may be blocking AwaitChild",
 				"parent_run", a.parentRun, "parent_job", a.parentJob, "child_run", child,
-				"parent_held_cores", held, "child_requested_cores", requested, "available_cores", available,
-				"hint", "Provide more local CPU capacity, or let the parent finish after StartChild if it can proceed independently.")
+				"parent_held_"+unit, amount(parentHeld), "child_requested_"+unit, amount(requested), "available_"+unit, amount(available),
+				"hint", "Provide more local "+label+" capacity, or let the parent finish after StartChild if it can proceed independently.")
 		}
 		return
 	}
 }
+
+func amount(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }

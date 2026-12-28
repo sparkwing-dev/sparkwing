@@ -7,6 +7,7 @@ import (
 	"testing/synctest"
 
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
+	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
 func TestARunHoldsNoRunSlotWhileItsOnlyJobWaitsForTheMachine(t *testing.T) {
@@ -83,7 +84,7 @@ func TestBurstOwnerGivesUpSlotWhileProbingForCores(t *testing.T) {
 		}))
 		leftReady := make(chan struct{})
 		done := make(chan error, 1)
-		go func() { done <- admission.awaitJobFits(ctx, 1, leftReady) }()
+		go func() { done <- admission.awaitJobFits(ctx, wingwire.HostResources{Cores: 1}, leftReady) }()
 		<-machine.polled
 		synctest.Wait()
 		if !suspended.Load() {
