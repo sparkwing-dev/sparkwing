@@ -125,7 +125,7 @@ func TestGeneratedDeclarationsRegisterRawDefaultsAndListItemsBeforeRelease(t *te
 	masker := secrets.NewMasker()
 	var output strings.Builder
 	logs := planningLogs{known: true, masker: masker, sink: func(_ context.Context, frame nodewire.FrameLog) error { output.WriteString(frame.Message); return nil }}
-	session := protocolSession{cfg: ProtocolSessionConfig{output: &logs, Masks: NewMaskRegistry(masker)}}
+	session := protocolSession{logCtx: t.Context(), cfg: ProtocolSessionConfig{output: &logs, Masks: NewMaskRegistry(masker)}}
 	raw := " first-private , second-private "
 	spec := runspec.Spec{Request: runspec.SealedRequest{Request: runspec.Request{RequestedArgs: map[string]string{"later": raw}}}, Resolved: runspec.Resolved{Args: map[string]string{"later": "first-private,second-private"}}}
 	def := "abc, default-first, default-second"
@@ -137,7 +137,7 @@ func TestGeneratedDeclarationsRegisterRawDefaultsAndListItemsBeforeRelease(t *te
 	if output.Len() != 0 {
 		t.Fatal("generator output escaped the gate")
 	}
-	if err := session.releaseDeclarations(t.Context(), spec, result); err != nil {
+	if err := session.releaseDeclarations(spec, result); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(output.String(), "private") || strings.Contains(output.String(), "default") {
@@ -165,12 +165,12 @@ func TestFailedGeneratorWithholdsUnclassifiedOutputAndError(t *testing.T) {
 	var output strings.Builder
 	masker := secrets.NewMasker()
 	logs := planningLogs{known: true, masker: masker, sink: func(_ context.Context, frame nodewire.FrameLog) error { output.WriteString(frame.Message); return nil }}
-	session := protocolSession{cfg: ProtocolSessionConfig{output: &logs, Masks: NewMaskRegistry(masker)}}
+	session := protocolSession{logCtx: t.Context(), cfg: ProtocolSessionConfig{output: &logs, Masks: NewMaskRegistry(masker)}}
 	session.gateDeclarations()
 	if err := logs.text(t.Context(), "info", "unknown-private-value\n", false); err != nil {
 		t.Fatal(err)
 	}
-	err := session.releaseDeclarations(t.Context(), runspec.Spec{}, nodewire.EvalResult{})
+	err := session.releaseDeclarations(runspec.Spec{}, nodewire.EvalResult{})
 	if err == nil || !strings.Contains(err.Error(), "withheld") {
 		t.Fatal("failed generator did not withhold error details")
 	}
@@ -405,4 +405,42 @@ func TestAPromptWrittenBeforeTheGateSurvivesAFailedGenerator(t *testing.T) {
 	if got := strings.Join(output, "|"); !strings.Contains(got, "Continue? ") || !strings.Contains(got, "output withheld") || strings.Contains(got, "generated-private-default") {
 		t.Errorf("output after a failed generator = %q, want the prompt and a withheld notice", got)
 	}
+}
+
+func TestAReleasedPartialLineOutlivesItsEvaluation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var output []string
+		masker := secrets.NewMasker()
+		logs := &planningLogs{known: true, masker: masker, sink: func(ctx context.Context, frame nodewire.FrameLog) error {
+			if err := context.Cause(ctx); err != nil {
+				return err
+			}
+			output = append(output, frame.Message)
+			return nil
+		}}
+		evaluation, cancel := context.WithCancel(t.Context())
+		process := &gatedOutputSDK{
+			protocolSession: &protocolSession{logCtx: t.Context(), cfg: ProtocolSessionConfig{output: logs, Masks: NewMaskRegistry(masker)}},
+			write:           func() error { return logs.text(t.Context(), "info", "Continue? ", false) },
+		}
+		input := NodeInput{Accepted: AcceptedRun{Spec: []byte(`{}`)}}
+		if _, err := (&sdkCode{}).eval(evaluation, &executorSession{process: process}, input, "generate", "generate", nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if got := strings.Join(output, "|"); got != "Continue? " || logs.err != nil {
+			t.Errorf("output after the evaluation ended = %q, %v, want the partial line", got, logs.err)
+		}
+	})
+}
+
+type gatedOutputSDK struct {
+	*protocolSession
+	write func() error
+}
+
+func (p *gatedOutputSDK) Request(_ context.Context, request nodewire.Request) (nodewire.Reply, error) {
+	return nodewire.Reply{ID: request.ID, OK: true, Result: []byte(`{"value":{"jobs":[]},"declarations_known":true}`)}, p.write()
 }

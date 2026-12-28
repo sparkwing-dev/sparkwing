@@ -17,7 +17,7 @@ type noGeneratorOutput struct{}
 
 func (noGeneratorOutput) gateDeclarations() {}
 
-func (noGeneratorOutput) releaseDeclarations(context.Context, runspec.Spec, nodewire.EvalResult) error {
+func (noGeneratorOutput) releaseDeclarations(runspec.Spec, nodewire.EvalResult) error {
 	return nil
 }
 

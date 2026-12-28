@@ -215,7 +215,7 @@ func (h *sdkCode) eval(ctx context.Context, session *executorSession, input Node
 			return nil, executorError(apierr.SDKError, generatorFailureMessage)
 		}
 		session.arguments = append(session.arguments, result.Arguments...)
-		if err := finishGeneratorLogs(ctx, gate, input.Accepted, result); err != nil {
+		if err := finishGeneratorLogs(gate, input.Accepted, result); err != nil {
 			return nil, err
 		}
 	}

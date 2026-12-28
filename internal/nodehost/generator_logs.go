@@ -1,7 +1,6 @@
 package nodehost
 
 import (
-	"context"
 	"encoding/json"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
@@ -15,7 +14,7 @@ const generatorFailureMessage = "generator failed (details withheld: secret decl
 
 type declarationProcess interface {
 	gateDeclarations()
-	releaseDeclarations(context.Context, runspec.Spec, nodewire.EvalResult) error
+	releaseDeclarations(runspec.Spec, nodewire.EvalResult) error
 }
 
 func (s *protocolSession) gateDeclarations() {
@@ -24,7 +23,7 @@ func (s *protocolSession) gateDeclarations() {
 	}
 }
 
-func (s *protocolSession) releaseDeclarations(ctx context.Context, spec runspec.Spec, result nodewire.EvalResult) error {
+func (s *protocolSession) releaseDeclarations(spec runspec.Spec, result nodewire.EvalResult) error {
 	if s.cfg.output == nil || s.cfg.Masks == nil {
 		return executorError(hosterr.Internal, "generator output requires host masking")
 	}
@@ -40,7 +39,8 @@ func (s *protocolSession) releaseDeclarations(ctx context.Context, spec runspec.
 			return err
 		}
 	}
-	return s.cfg.output.release(ctx)
+	// safety: the evaluation's context can end before the last partial line is stored.
+	return s.cfg.output.release(s.logCtx)
 }
 
 // safety: a process that cannot hold its output would store generated secrets before they are masked.
@@ -55,12 +55,12 @@ func generatorGate(process ExecutorProcess) (declarationProcess, error) {
 	return gate, nil
 }
 
-func finishGeneratorLogs(ctx context.Context, gate declarationProcess, accepted AcceptedRun, result nodewire.EvalResult) error {
+func finishGeneratorLogs(gate declarationProcess, accepted AcceptedRun, result nodewire.EvalResult) error {
 	var spec runspec.Spec
 	if json.Unmarshal(accepted.Spec, &spec) != nil {
 		return executorError(hosterr.SpecDrift, "generator masking requires accepted inputs")
 	}
-	return gate.releaseDeclarations(ctx, spec, result)
+	return gate.releaseDeclarations(spec, result)
 }
 
 func generatorRegistration(spec runspec.Spec, arguments []nodewire.ArgumentDescription) (runspec.SecretRegistration, error) {
