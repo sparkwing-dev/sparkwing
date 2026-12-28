@@ -31,6 +31,7 @@ import {
 } from "@/lib/crons";
 import { fmtAgo, fmtDateTime, fmtFullDate, fmtUntil } from "@/lib/timeFormat";
 import { useCurrentTime } from "@/lib/useCurrentTime";
+import ReadAlert from "@/components/ReadAlert";
 import StatusLabel from "@/components/StatusLabel";
 import Tooltip from "@/components/Tooltip";
 import { toast } from "@/components/Toasts";
@@ -55,7 +56,8 @@ function CronsRoute() {
   );
   const [detail, setDetail] = useState<CronDetail | null>(null);
   const [detailMissing, setDetailMissing] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [showUndeclared, setShowUndeclared] = useState(false);
   const [busyIDs, setBusyIDs] = useState(new Set<string>());
   const runRequests = useRef(new Map<string, string>());
@@ -68,14 +70,22 @@ function CronsRoute() {
     if (!id) {
       setDetail(null);
       setDetailMissing(false);
+      setDetailError(null);
       return;
     }
-    const next = await getCron(id);
+    let next: CronDetail | null = null;
+    let failure: string | null = null;
+    try {
+      next = await getCron(id);
+    } catch (e) {
+      failure = e instanceof Error ? e.message : String(e);
+    }
     // A slow response for a row the reader has already left behind would
     // otherwise overwrite the pane they are looking at now.
     if (selectedRef.current !== id) return;
     setDetail(next);
-    setDetailMissing(next === null);
+    setDetailMissing(next === null && failure === null);
+    setDetailError(failure);
   }, []);
 
   const refreshing = useRef(false);
@@ -83,15 +93,21 @@ function CronsRoute() {
     if (refreshing.current) return;
     refreshing.current = true;
     try {
-      const next = await getCrons();
-      setOverview(next);
-      setLoaded(true);
+      let schedules: CronSchedule[] = [];
+      try {
+        const next = await getCrons();
+        setOverview(next);
+        setLoadError(null);
+        schedules = next.schedules;
+      } catch (e) {
+        setLoadError(`${e instanceof Error ? e.message : String(e)} Retrying automatically.`);
+      }
       await refreshDetail(selectedRef.current);
-      const schedules = next?.schedules ?? [];
       for (let i = 0; i < schedules.length; i += 6) {
         const batch = await Promise.all(
           schedules.slice(i, i + 6).map(async (schedule) => {
-            const detail = await getCron(schedule.id);
+            // A failed read leaves this row's history unknown, which the row shows; the list itself stays.
+            const detail = await getCron(schedule.id).catch(() => null);
             return [schedule.id, detail?.fires ?? null] as const;
           }),
         );
@@ -175,19 +191,23 @@ function CronsRoute() {
   return (
     <div className="flex-1 overflow-y-auto p-6 w-full">
       <Header overview={overview} />
-      {!loaded ? (
+      {loadError && <ReadAlert>{loadError}</ReadAlert>}
+      {!overview && !loadError ? (
         <Skeleton />
       ) : (
         <div className="flex flex-col gap-5">
-          <HealthBannerCard overview={overview} />
+          {overview && <HealthBannerCard overview={overview} />}
           {schedules.length === 0 ? (
             <>
-              <EmptyState
-                cloud={overview?.health.timer.detail === "controller loop"}
-              />
+              {overview && (
+                <EmptyState
+                  cloud={overview.health.timer.detail === "controller loop"}
+                />
+              )}
               {selected && (
                 <DetailPane
                   detail={detail}
+                  error={detailError}
                   missing={detailMissing}
                   now={now}
                   onClose={() => select(null)}
@@ -204,6 +224,7 @@ function CronsRoute() {
                     selected ? (
                       <DetailPane
                         detail={detail}
+                        error={detailError}
                         missing={detailMissing}
                         now={now}
                         onClose={() => select(null)}
@@ -219,6 +240,7 @@ function CronsRoute() {
                 {selected && !rows.some((s) => s.id === selected) && (
                   <DetailPane
                     detail={detail}
+                    error={detailError}
                     missing={detailMissing}
                     now={now}
                     onClose={() => select(null)}
@@ -261,11 +283,11 @@ function Header({ overview }: { overview: CronsOverview | null }) {
 
 // Relative times here re-render with the page's own clock tick, so this
 // takes no `now` of its own.
-function HealthBannerCard({ overview }: { overview: CronsOverview | null }) {
-  const health = overview?.health;
-  const banner = healthBanner(health, overview?.schedules ?? []);
-  const tick = health?.last_tick;
-  const timer = health?.timer;
+function HealthBannerCard({ overview }: { overview: CronsOverview }) {
+  const { health } = overview;
+  const banner = healthBanner(health, overview.schedules);
+  const tick = health.last_tick;
+  const timer = health.timer;
   const tone =
     banner.tone === "ok"
       ? "border-[var(--border)] bg-[var(--surface)]"
@@ -569,11 +591,13 @@ function LockCell({ s }: { s: CronSchedule }) {
 
 function DetailPane({
   detail,
+  error,
   missing,
   now,
   onClose,
 }: {
   detail: CronDetail | null;
+  error: string | null;
   missing: boolean;
   now: number;
   onClose: () => void;
@@ -584,7 +608,9 @@ function DetailPane({
         aria-label="Schedule detail"
         className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 text-sm text-[var(--muted)]"
       >
-        {missing
+        {error ? (
+          <span role="alert" className="text-[var(--warning)]">{error}</span>
+        ) : missing
           ? "That schedule is not on this host."
           : "Loading the schedule."}
       </section>

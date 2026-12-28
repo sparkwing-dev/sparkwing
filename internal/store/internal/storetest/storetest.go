@@ -17,6 +17,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 const (
@@ -68,15 +69,17 @@ func OpenSQLite(t *testing.T, opts ...store.Option) *store.Store {
 	return NewSQLite(t).Open(t, opts...)
 }
 
-// NewPostgres reserves a Postgres schema whatever the suite's dialect is,
-// skipping the test when no server is configured and RequireEnv is unset.
+// NewPostgres reserves a Postgres schema whatever the suite's dialect is.
+// Without a configured server the test skips, or fails when
+// SPARKWING_REQUIRE_PG is set.
 func NewPostgres(t *testing.T) *Target {
 	t.Helper()
 	return &Target{t: t, dialect: store.DialectPostgres, dsn: newSchema(t, PostgresURL(t))}
 }
 
-// PostgresURL returns the configured server URL. A suite that selected
-// the Postgres dialect fails without one; any other suite skips.
+// PostgresURL returns the configured server URL. Without one, a suite that
+// selected the Postgres dialect fails, and any other suite skips unless
+// SPARKWING_REQUIRE_PG is set.
 func PostgresURL(t testing.TB) string {
 	t.Helper()
 	dsn := os.Getenv(URLEnv)
@@ -84,7 +87,7 @@ func PostgresURL(t testing.TB) string {
 		if suiteRunsOnPostgres() {
 			t.Fatalf("%s=postgres requires %s to name a reachable Postgres", dialectEnv, URLEnv)
 		}
-		t.Skipf("%s not set; skipping Postgres test", URLEnv)
+		testenv.NoPostgres(t, URLEnv+" not set; skipping Postgres test")
 	}
 	return dsn
 }

@@ -2,6 +2,8 @@ package nodehost
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -64,6 +66,46 @@ func TestDepcacheReportsOneOutcomePerCache(t *testing.T) {
 			}
 			if len(lines) != 1 || lines[0].level != tc.level || !regexp.MustCompile(tc.want).MatchString(lines[0].message) {
 				t.Fatalf("cache lines = %+v, want one %s line matching %s", lines, tc.level, tc.want)
+			}
+		})
+	}
+}
+
+func TestDepcacheIsSavedOnlyByARunOfEveryStep(t *testing.T) {
+	for _, tc := range stepSelections {
+		t.Run(tc.name, func(t *testing.T) {
+			full, adapter, backend, job := depcacheFixture(t)
+			job.Steps = twoStepJob
+			selected := full
+			selectSteps(t, &selected, func(spec *runspec.Spec) { tc.set(&spec.Resolved.Settings.Options) })
+			var lines []cacheLine
+			finish, err := adapter.Prepare(t.Context(), selected, job, recordCacheLines(&lines))
+			if err != nil || finish == nil {
+				t.Fatalf("prepare=%v", err)
+			}
+			writeVendor(t, full.Entry.Directory)
+			if err := finish(t.Context(), selected, &runstate.NodeResult{Outcome: runstate.NodeSuccess}); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.RemoveAll(filepath.Join(full.Entry.Directory, "vendor")); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := adapter.Prepare(t.Context(), full, job, nil); err != nil {
+				t.Fatal(err)
+			}
+			_, err = os.Stat(filepath.Join(full.Entry.Directory, "vendor/module/file"))
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				t.Fatal(err)
+			}
+			if restored := err == nil; restored != tc.saves || len(backend.puts) > 0 != tc.saves {
+				t.Errorf("next full run restored the directory = %t after %d uploads, want %t", restored, len(backend.puts), tc.saves)
+			}
+			want := `^cache dependencies \(vendor\): miss \(key [0-9a-f]{12}\); not saved because this run was told to skip steps$`
+			if tc.saves {
+				want = `^cache dependencies \(vendor\): miss \(key [0-9a-f]{12}\); saved \d+ B$`
+			}
+			if len(lines) != 1 || lines[0].level != "info" || !regexp.MustCompile(want).MatchString(lines[0].message) {
+				t.Errorf("cache lines = %+v, want one info line matching %s", lines, want)
 			}
 		})
 	}

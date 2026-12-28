@@ -3,6 +3,7 @@ package apierrhttp
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 var ErrStoppedRetryable = errors.New("the request context ended before the answer; the client should retry")
 
 // Write writes the envelope and derives status from Code, including retry_after_ms as Retry-After.
+// It sends the message unchanged at every status, so a 5xx failure must carry fixed text; WriteError hides an error's own.
 // Encode failures are returned to the caller for logging; this writer never emits plain text.
 func Write(w http.ResponseWriter, failure *apierr.Error) error {
 	var encoded bytes.Buffer
@@ -37,6 +39,22 @@ func Write(w http.ResponseWriter, failure *apierr.Error) error {
 		return io.ErrShortWrite
 	}
 	return err
+}
+
+// WriteError answers {"error": message} at status. A 5xx body says only "internal server error", and err goes to
+// NoteResponseError for the log.
+func WriteError(w http.ResponseWriter, status int, err error) {
+	message := err.Error()
+	if status >= http.StatusInternalServerError {
+		NoteResponseError(w, err)
+		message = "internal server error"
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	// safety: the status is already sent, so a client that went away mid-body is the only failure left to see.
+	if err := json.NewEncoder(w).Encode(map[string]string{"error": message}); err != nil {
+		return
+	}
 }
 
 // NoteResponseError passes a private cause to the request's masked diagnostic recorder.

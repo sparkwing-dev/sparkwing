@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 const releaseDockerFixture = `#!/usr/bin/env python3
@@ -54,9 +56,7 @@ else: sys.exit('unexpected docker invocation')
 func releaseFixture(t *testing.T) (string, string) {
 	t.Helper()
 	for _, tool := range []string{"bash", "jq", "python3"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("release image fixture requires %s: %v", tool, err)
-		}
+		testenv.Tool(t, tool)
 	}
 	dir := t.TempDir()
 	root, err := filepath.Abs(".")

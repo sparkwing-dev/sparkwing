@@ -125,7 +125,7 @@ func (r *Resolver) fetchRelease(ctx context.Context, version string, target rele
 		}
 	}
 	// perf: the installed CLI is usually the pinned release itself, and its bytes pass the same signature
-	// checks, so a first run skips downloading the same 70 MB executable again.
+	// checks, so a first run skips downloading the same executable again.
 	if bundle.Asset = r.installedAsset(version, target); bundle.Asset != nil {
 		if verified, err := VerifyRelease(version, target, bundle, r.config.TrustedKeys); err == nil {
 			return verified, nil

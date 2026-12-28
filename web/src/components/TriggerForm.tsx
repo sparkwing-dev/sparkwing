@@ -17,6 +17,7 @@ export default function TriggerForm({
   onClose,
 }: TriggerFormProps) {
   const [pipelines, setPipelines] = useState<Record<string, PipelineMeta>>({});
+  const [pipelinesFailed, setPipelinesFailed] = useState(false);
   const [selectedPipeline, setSelectedPipeline] = useState(pipeline || "");
   const [argText, setArgText] = useState("");
   const [triggering, setTriggering] = useState(false);
@@ -29,7 +30,7 @@ export default function TriggerForm({
   const namesSource = useTeamState().status === "ready";
 
   useEffect(() => {
-    getPipelines().then(setPipelines);
+    getPipelines().then(setPipelines, () => setPipelinesFailed(true));
   }, []);
 
   const args = parseRunArgs(argText);
@@ -115,6 +116,11 @@ export default function TriggerForm({
               <option key={name} value={name} />
             ))}
           </datalist>
+          {pipelinesFailed && (
+            <p className="text-xs text-[var(--warning)]">
+              Pipeline suggestions could not be loaded. Type the name.
+            </p>
+          )}
         </div>
       )}
 

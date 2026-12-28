@@ -2,18 +2,21 @@ package store
 
 import (
 	"errors"
+	"maps"
 	"math/rand"
 	"slices"
 	"testing"
 	"testing/quick"
 	"time"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/limits"
 	"github.com/sparkwing-dev/sparkwing/internal/quicktest"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 func TestLogPersistenceCannotCreateStream(t *testing.T) {
@@ -110,6 +113,31 @@ func TestLogPersistenceRetainedBytesCountSegmentsOnce(t *testing.T) {
 	if size, err := tenant.StorageRetainedBytes(t.Context()); err != nil || size != 0 {
 		t.Fatalf("deleted run retained log bytes=%d: %v", size, err)
 	}
+}
+
+func TestLogPersistenceCommitsOnlyTheSlotsStoredKey(t *testing.T) {
+	s, tenant, actor, attempt := resultFixture(t)
+	commit := logCommit(actor, attempt)
+	computed := commit.Segments[0].ObjectKey
+	if _, err := tenant.OpenLogSlot(t.Context(), commit.Subject, actor, 1, commit.Segments[0].StoredBytes); err != nil {
+		t.Fatal(err)
+	}
+	stored := computed + ".stored"
+	rewriteSchemaExec(t, s.db, `UPDATE log_slots SET object_key=? WHERE team='a' AND run_id='run' AND n=1`, stored)
+	class, keys, err := tenant.PrepareLogCommit(t.Context(), commit.Subject, actor, []int64{1, 0})
+	if err != nil || class != "r30" || !maps.Equal(keys, map[int64]string{1: stored}) {
+		t.Fatalf("class=%q keys=%v: %v; want only slot 1, under %q", class, keys, err, stored)
+	}
+	var refusal *apierr.Error
+	if err := tenant.RecordSegments(t.Context(), commit); !errors.As(err, &refusal) || refusal.Code != hosterr.Forbidden {
+		t.Fatalf("commit under a key the slot does not store = %v, want forbidden", err)
+	}
+	rewriteSchemaCount(t, s.db, "log_segments", 0)
+	commit.Segments[0].ObjectKey = stored
+	if err := tenant.RecordSegments(t.Context(), commit); err != nil {
+		t.Fatal(err)
+	}
+	rewriteSchemaCount(t, s.db, "log_segments", 1)
 }
 
 func TestLogPersistenceAttemptAuthorityDoesNotTransfer(t *testing.T) {

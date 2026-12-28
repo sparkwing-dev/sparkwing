@@ -17,6 +17,7 @@ export default function AttemptsDropdown({
   refreshKey?: number;
 }) {
   const [attempts, setAttempts] = useState<RunHistoryEntry[]>([]);
+  const [failure, setFailure] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLSpanElement | null>(null);
 
@@ -29,10 +30,18 @@ export default function AttemptsDropdown({
 
   useEffect(() => {
     let cancelled = false;
-    getRunAttempts(currentRunID).then((rows) => {
-      if (cancelled) return;
-      setAttempts(rows);
-    });
+    getRunAttempts(currentRunID).then(
+      (rows) => {
+        if (cancelled) return;
+        setAttempts(rows);
+        setFailure(null);
+      },
+      (e) => {
+        if (cancelled) return;
+        setAttempts([]);
+        setFailure(e instanceof Error ? e.message : String(e));
+      },
+    );
     return () => {
       cancelled = true;
     };
@@ -55,6 +64,13 @@ export default function AttemptsDropdown({
     };
   }, [open]);
 
+  if (failure) {
+    return (
+      <span className="text-[10px] text-[var(--warning)]" title={failure}>
+        attempts unavailable
+      </span>
+    );
+  }
   if (attempts.length <= 1) return null;
 
   const currentIdx = attempts.findIndex((a) => a.id === currentRunID);

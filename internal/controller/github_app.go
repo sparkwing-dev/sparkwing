@@ -92,7 +92,7 @@ func (s *Server) githubAppUnavailable() error {
 
 func (s *Server) writeGitHubAppUnavailable(w http.ResponseWriter) error {
 	apierrhttp.NoteResponseError(w, s.githubAppUnavailable())
-	return apierrhttp.Write(w, &apierr.Error{Code: hosterr.Unavailable, Message: errGitHubAppUnavailable.Error()})
+	return apierrhttp.Write(w, errGitHubAppUnavailable)
 }
 
 // #nosec G101 -- This is operator-facing warning text, not a webhook secret.

@@ -17,13 +17,12 @@ import (
 	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
 
 	"github.com/sparkwing-dev/sparkwing/internal/testshell"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func requireDocker(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath("docker"); err != nil {
-		t.Skip("docker binary not on PATH")
-	}
+	testenv.Tool(t, "docker")
 }
 
 func dockerDaemonUp(t *testing.T) bool {
@@ -450,7 +449,7 @@ func TestBuildRejectsMissingTags(t *testing.T) {
 func TestBuildDefaults(t *testing.T) {
 	requireDocker(t)
 	if !dockerDaemonUp(t) {
-		t.Skip("docker daemon not reachable")
+		testenv.Unavailable(t, "docker daemon not reachable; start Docker")
 	}
 
 	dir := t.TempDir()
@@ -479,7 +478,7 @@ func TestBuildDefaults(t *testing.T) {
 func TestBuildAndPushLocalRegistry(t *testing.T) {
 	requireDocker(t)
 	if !dockerDaemonUp(t) {
-		t.Skip("docker daemon not reachable")
+		testenv.Unavailable(t, "docker daemon not reachable; start Docker")
 	}
 	reg := os.Getenv("SPARKWING_TEST_REGISTRY")
 	if reg == "" {
