@@ -99,7 +99,7 @@ func TestHostedCIProvesThePostgresSuitesRanAgainstARealDatabase(t *testing.T) {
 	body := readHostedCIFile(t, ".github/workflows/ci.yaml")
 	job := workflowJob(t, body, "postgres")
 	requireWorkflowText(t, job,
-		"image: postgres:17",
+		"image: "+itPGImage,
 		`SPARKWING_REQUIRE_PG: "1"`,
 		`SPARKWING_REQUIRE_TOOLS: "1"`,
 		"SPARKWING_TEST_PG_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable",
@@ -301,7 +301,7 @@ func TestCanonicalPreReleaseUsesItsPostgresService(t *testing.T) {
 	}
 	job := mappingValue(mappingValue(&doc, "jobs"), "gate")
 	image := mappingValue(mappingValue(mappingValue(job, "services"), "postgres"), "image")
-	if image == nil || image.Value != "${{ matrix.gate == 'pre-release' && 'postgres:17' || '' }}" {
+	if image == nil || image.Value != "${{ matrix.gate == 'pre-release' && '"+itPGImage+"' || '' }}" {
 		t.Fatal("PostgreSQL service must start only for pre-release")
 	}
 	if mappingValue(mappingValue(job, "env"), "SPARKWING_TEST_PG_URL") != nil {

@@ -885,7 +885,7 @@ func startEphemeralPostgres(ctx context.Context) (string, func(), error) {
 	if _, err := sparkwing.Exec(ctx, "docker", "run", "-d", "--name", name,
 		"-e", "POSTGRES_PASSWORD=postgres",
 		"-p", fmt.Sprintf("127.0.0.1:%d:5432", port),
-		"postgres:16-alpine").Capture(); err != nil {
+		templatePostgresImage).Capture(); err != nil {
 		return "", nil, fmt.Errorf("start postgres: %w", err)
 	}
 	// safety: cleanup must outlive a cancelled run, and WithoutCancel keeps the
@@ -943,7 +943,7 @@ func templateSecretsEnv(stateHome, home string) map[string]string {
 
 func seedDocker(root string) error {
 	files := map[string]string{
-		"Dockerfile":    "FROM alpine:3.20\nCMD [\"true\"]\n",
+		"Dockerfile":    "FROM " + templateDockerBase + "\nCMD [\"true\"]\n",
 		".dockerignore": ".sparkwing\ndist\n",
 	}
 	return writeFixtureFiles(root, files)
