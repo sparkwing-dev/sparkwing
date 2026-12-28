@@ -612,7 +612,7 @@ export async function listRuns(params: URLSearchParams): Promise<Run[]> {
 }
 
 async function readRuns(params: URLSearchParams, timeoutMs?: number | null): Promise<Run[]> {
-  const body = await readJSON<{ runs?: Run[] }>(`/runs?${params}`, "Listing runs", { timeoutMs, deadlineCoversBody: true });
+  const body = await readJSON<{ runs?: Run[] }>(`/api/v1/runs?${params}`, "Listing runs", { timeoutMs, deadlineCoversBody: true });
   return body.runs || [];
 }
 
@@ -625,7 +625,7 @@ interface ReadOptions extends Pick<AuthFetchOptions, "timeoutMs" | "deadlineCove
 function read(path: string, { accept, pages, ...options }: ReadOptions = {}): Promise<Response> {
   const send = (url: string) =>
     authFetch(url, { cache: "no-store", headers: accept ? { Accept: accept } : undefined }, options);
-  const url = `${API_URL}/api/v1${path}`;
+  const url = `${API_URL}${path}`;
   return pages ? listPages(url, pages, send) : send(url);
 }
 
@@ -690,14 +690,14 @@ export interface RunHistoryEntry {
 }
 
 export async function getRunAttempts(runID: string): Promise<RunHistoryEntry[]> {
-  const body = await readJSON<{ runs: RunHistoryEntry[] }>(`/runs/${pathSegment(runID)}/attempts`, "Listing attempts", { pages: ["runs"] });
+  const body = await readJSON<{ runs: RunHistoryEntry[] }>(`/api/v1/runs/${pathSegment(runID)}/attempts`, "Listing attempts", { pages: ["runs"] });
   return body.runs;
 }
 
 // getRun reads the run and its steps together; a run whose steps cannot be read
 // still shows its jobs, marked stepsUnavailable.
 export async function getRun(runID: string): Promise<RunDetail | null> {
-  const path = `/runs/${pathSegment(runID)}`;
+  const path = `/api/v1/runs/${pathSegment(runID)}`;
   const [run, steps] = await Promise.allSettled([
     readOptional<RunDetailWire>(path, "Reading the run"),
     readJSON<{ steps: StepDetailWire[] }>(`${path}/steps`, "Reading the run's steps", { pages: ["steps"] }),
@@ -712,7 +712,7 @@ export async function getNodeLogs(
   nodeID: string,
 ): Promise<string> {
   const res = await read(
-    `/runs/${pathSegment(runID)}/jobs/${pathSegment(nodeID)}/logs?format=ndjson`,
+    `/api/v1/runs/${pathSegment(runID)}/jobs/${pathSegment(nodeID)}/logs?format=ndjson`,
     { accept: "application/x-ndjson" },
   );
   if (!res.ok) throw await readError(res, "Reading logs");
@@ -724,7 +724,7 @@ export async function getNodeLogCompleteness(
   nodeID: string,
 ): Promise<LogCompleteness | null> {
   return readOptional(
-    `/runs/${pathSegment(runID)}/jobs/${pathSegment(nodeID)}/logs/completeness`,
+    `/api/v1/runs/${pathSegment(runID)}/jobs/${pathSegment(nodeID)}/logs/completeness`,
     "Checking log completeness",
   );
 }
@@ -747,7 +747,7 @@ export async function searchRunLogs(
   limit = 500,
 ): Promise<RunLogSearchResponse> {
   const params = new URLSearchParams({ q: query, limit: String(limit) });
-  return readJSON(`/runs/${pathSegment(runID)}/logs/search?${params}`, "Searching logs");
+  return readJSON(`/api/v1/runs/${pathSegment(runID)}/logs/search?${params}`, "Searching logs");
 }
 
 export function getNodeStreamUrl(runID: string, nodeID: string): string {
@@ -811,7 +811,7 @@ export async function searchRunsGrep(
     params.set("after_id", opts.after.after_id);
     params.set("after_started_at", opts.after.after_started_at);
   }
-  return readJSON(`/runs/grep?${params}`, "Searching runs");
+  return readJSON(`/api/v1/runs/grep?${params}`, "Searching runs");
 }
 
 export function getRunEventsStreamUrl(runID: string): string {
@@ -919,7 +919,7 @@ export interface Runner {
 }
 
 export async function getRunners(): Promise<Runner[]> {
-  const body = await readJSON<{ runners: Runner[] }>("/runners", "Listing runners", { pages: ["runners"], deadlineCoversBody: true });
+  const body = await readJSON<{ runners: Runner[] }>("/api/v1/runners", "Listing runners", { pages: ["runners"], deadlineCoversBody: true });
   return body.runners;
 }
 
@@ -967,7 +967,7 @@ export function parseRunArgs(
 let _pipelinesUnavailable = false;
 export async function getPipelines(): Promise<Record<string, PipelineMeta>> {
   if (_pipelinesUnavailable) return {};
-  const body = await readOptional<{ pipelines: PipelineSummary[] }>("/pipelines", "Listing pipelines", { pages: ["pipelines"] });
+  const body = await readOptional<{ pipelines: PipelineSummary[] }>("/api/v1/pipelines", "Listing pipelines", { pages: ["pipelines"] });
   _pipelinesUnavailable = body === null;
   return pipelinesByName(body?.pipelines);
 }
@@ -995,7 +995,7 @@ export async function getTrends(opts?: {
   const params = new URLSearchParams();
   if (opts?.pipeline) params.set("pipeline", opts.pipeline);
   if (opts?.hours) params.set("hours", String(opts.hours));
-  return readJSON(`/trends?${params}`, "Reading trends");
+  return readJSON(`/api/v1/trends?${params}`, "Reading trends");
 }
 
 export interface MetricPoint {
@@ -1023,7 +1023,7 @@ export async function getNodeMetrics(
     const qs = new URLSearchParams({ limit: String(METRIC_PAGE) });
     if (cursor) qs.set("cursor", cursor);
     const page = await readJSON<NodeMetrics & { next_cursor?: string }>(
-      `/runs/${pathSegment(runID)}/jobs/${pathSegment(nodeID)}/metrics?${qs}`,
+      `/api/v1/runs/${pathSegment(runID)}/jobs/${pathSegment(nodeID)}/metrics?${qs}`,
       "Reading metrics",
     );
     points.push(...(page.points ?? []));
@@ -1066,7 +1066,7 @@ export interface PauseState {
 }
 
 export async function getPaused(runID: string): Promise<PauseState[]> {
-  const body = await readJSON<{ pauses: PauseState[] }>(`/runs/${pathSegment(runID)}/debug-pauses`, "Reading debug pauses", { pages: ["pauses"] });
+  const body = await readJSON<{ pauses: PauseState[] }>(`/api/v1/runs/${pathSegment(runID)}/debug-pauses`, "Reading debug pauses", { pages: ["pauses"] });
   return body.pauses;
 }
 
@@ -1087,11 +1087,11 @@ export async function getApproval(
   runID: string,
   nodeID: string,
 ): Promise<Approval> {
-  return readJSON(`/runs/${pathSegment(runID)}/approvals/${pathSegment(nodeID)}`, "Reading the approval");
+  return readJSON(`/api/v1/runs/${pathSegment(runID)}/approvals/${pathSegment(nodeID)}`, "Reading the approval");
 }
 
 export async function getPendingApprovals(): Promise<Approval[]> {
-  const body = await readJSON<{ approvals: Approval[] }>("/approvals", "Reading pending approvals", { pages: ["approvals"], deadlineCoversBody: true });
+  const body = await readJSON<{ approvals: Approval[] }>("/api/v1/approvals", "Reading pending approvals", { pages: ["approvals"], deadlineCoversBody: true });
   return body.approvals;
 }
 
@@ -1229,7 +1229,7 @@ export interface QueueState {
 }
 
 export async function getQueue(): Promise<QueueState> {
-  const res = await read("/queue");
+  const res = await read("/api/v1/queue");
   if (res.status === 503) {
     const said = refusalSentence(await readRefusal(res));
     if (said) return { daemon_error: said };
@@ -1343,14 +1343,14 @@ export interface CapacityExplain {
 // getCapacityProfiles returns null on a 501: a controller that keeps no runs
 // store of its own learns no pricing.
 export async function getCapacityProfiles(): Promise<CapacityProfiles | null> {
-  const res = await read("/sizing");
+  const res = await read("/api/v1/sizing");
   return res.status === 501 ? null : answer(res, "Reading learned pricing");
 }
 
 export async function getCapacityExplain(
   pipeline: string,
 ): Promise<CapacityExplain | null> {
-  return readOptional(`/sizing/explain?pipeline=${encodeURIComponent(pipeline)}`, "Explaining the price");
+  return readOptional(`/api/v1/sizing/explain?pipeline=${encodeURIComponent(pipeline)}`, "Explaining the price");
 }
 
 export interface CronTimerState {
@@ -1487,11 +1487,11 @@ export interface CronDetail {
 }
 
 export async function getCrons(): Promise<CronsOverview> {
-  return readJSON("/schedules", "Listing schedules", { pages: ["schedules", "upcoming"] });
+  return readJSON("/api/v1/schedules", "Listing schedules", { pages: ["schedules", "upcoming"] });
 }
 
 export async function getCron(id: string): Promise<CronDetail | null> {
-  return readOptional(`/schedules/${encodeURIComponent(id)}`, "Reading the schedule");
+  return readOptional(`/api/v1/schedules/${encodeURIComponent(id)}`, "Reading the schedule");
 }
 
 async function postCron<T>(id: string, action: string, idempotencyKey?: string): Promise<T> {
