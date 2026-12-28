@@ -51,7 +51,9 @@ type machineAdmitter struct {
 }
 
 func (a machineAdmitter) Acquire(ctx context.Context, request wingwire.AdmissionRequest, queued func(wingwire.Queued)) (Lease, error) {
-	client, err := wingdclient.EnsureDaemon(ctx, a.options)
+	options := a.options
+	options.Run = request.RunID.RunID()
+	client, err := wingdclient.EnsureDaemon(ctx, options)
 	if err != nil {
 		if explained := RunnerAdmissionUnavailable(a.options.Version, err); a.runner && explained != nil {
 			return nil, explained

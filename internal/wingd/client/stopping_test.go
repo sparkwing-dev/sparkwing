@@ -55,6 +55,40 @@ func TestEnsureDaemonNamesAControllerStillStopping(t *testing.T) {
 	}
 }
 
+func TestEnsureDaemonAdmitsOnlyTheRunAStoppingControllerStillHolds(t *testing.T) {
+	const held = "remote/a.b&c"
+	for _, tc := range []struct {
+		run  wingwire.RunID
+		wait bool
+	}{{held, false}, {"new", true}} {
+		t.Run(string(tc.run), func(t *testing.T) {
+			home := shortHome(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var probes atomic.Int32
+			serveHTTPFixture(t, home, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if probes.Add(1) == 3 {
+					cancel()
+				}
+				writeHTTPFixture(w, wingwire.HelloAck{ProtocolMajor: wingd.ProtocolMajor, NativeProtocolMajor: wingd.ProtocolMajor, BinaryVersion: "test", BuildIdentity: wingwire.BuildIdentity, Draining: r.URL.Query().Get("run") != held})
+			}))
+			cl, err := EnsureDaemon(ctx, Options{Home: home, Version: "test", Run: tc.run, Spawn: func(string, string) error { t.Error("spawned over a stopping controller"); return nil }})
+			if tc.wait {
+				if !errors.Is(err, errControllerStillStopping) {
+					t.Fatalf("connect for a run the controller does not hold = %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal("connect for a held run:", err)
+			}
+			if err := cl.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
 func TestEnsureDaemonDropsStoppingOnceTheControllerIsGone(t *testing.T) {
 	home := shortHome(t)
 	ctx, cancel := context.WithCancel(t.Context())

@@ -196,6 +196,9 @@ func (d *Daemon) resumePrivateIdle() bool {
 	}
 	// safety: resumed service may replace the runner before the next retirement attempt.
 	d.retiringRunner = nil
+	if registry, ok := d.cfg.Runs.(LocalRunnerStore); ok {
+		registry.SetRetiringLocalRunner("")
+	}
 	d.draining = false
 	d.publishControlLocked()
 	d.idleRetiring = false

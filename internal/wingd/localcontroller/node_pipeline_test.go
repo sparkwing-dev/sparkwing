@@ -37,7 +37,8 @@ func localAwardPlan() nodewire.PlanDoc {
 }
 
 func TestLocalAwardProcess(t *testing.T) {
-	if !slices.Contains(os.Args, "local-award-process") {
+	marker := slices.Index(os.Args, "local-award-process")
+	if marker < 0 {
 		return
 	}
 	requests := bufio.NewScanner(os.NewFile(3, "requests"))
@@ -62,10 +63,7 @@ func TestLocalAwardProcess(t *testing.T) {
 			}
 			result = nodewire.HelloResult{Protocol: nodewire.Version, SDK: nodewire.SDKIdentity{Language: "go", Version: "v1.2.3"}}
 		case nodewire.OpPlan:
-			result = localAwardPlan()
-			if measured {
-				result = measuredJobPlan()
-			}
+			result = json.RawMessage(os.Args[marker+1])
 		case nodewire.OpRunStep:
 			if binding == nil || request.Job != binding.JobID {
 				t.Fatal("process executed another job")

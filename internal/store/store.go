@@ -77,13 +77,14 @@ type Store struct {
 	compactExchange    bool
 	metricCap          metricCapAllowance
 
-	runCancellations   atomic.Pointer[runCancellationObserver]
-	creditMeteringOff  atomic.Bool
-	cloudStorage       atomic.Bool
-	controllerEpoch    int64
-	ownerSnapshotEpoch string
-	credentialEpoch    string
-	controllerFailStop func(error)
+	runCancellations    atomic.Pointer[runCancellationObserver]
+	creditMeteringOff   atomic.Bool
+	retiringLocalRunner atomic.Pointer[string]
+	cloudStorage        atomic.Bool
+	controllerEpoch     int64
+	ownerSnapshotEpoch  string
+	credentialEpoch     string
+	controllerFailStop  func(error)
 
 	runEnvCipher       SessionKeyCipher
 	localSecrets       sync.Map
