@@ -370,9 +370,9 @@ func (n *JobNode) Cores(cores float64) *JobNode {
 }
 
 // MemoryGB sets the memory this job asks local admission to reserve while it
-// runs, in units of 1024^3 bytes. The job waits until that much is free. The
-// default reserves none. The request is not a limit: the job may use more. A
-// request larger than the machine reserves all the memory admission can grant.
+// runs, in units of 1024^3 bytes. The job waits until that much is free. If the
+// machine cannot free that much, the job starts once no other job is running.
+// The default reserves none. The request is not a limit: the job may use more.
 // Hosts without local admission ignore it, and hosts older than the setting
 // refuse the plan.
 //
