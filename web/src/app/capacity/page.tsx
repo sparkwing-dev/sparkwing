@@ -1,10 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   type CapacityChargeStep,
-  type CapacityExplain,
   type CapacityProfile,
   type CapacityProfiles,
   type CapacityRankSelection,
@@ -40,99 +39,57 @@ import {
   rankLabel,
   sortProfiles,
 } from "@/lib/capacity";
+import ReadAlert from "@/components/ReadAlert";
 import Tooltip from "@/components/Tooltip";
 import { showsLocalAdmission } from "@/lib/navTabs";
+import { startSerialPolling } from "@/lib/resourceObservability";
 import { useTeamState } from "@/lib/useTeam";
 
 const HOST_POLL_MS = 2000;
 const PRICING_POLL_MS = 10000;
 
+interface Polled<T> {
+  // undefined until the first answer.
+  value: T | undefined;
+  // Why the latest read failed; value then holds the last answer, if any.
+  error: string | null;
+  // How many answers have arrived.
+  answers: number;
+}
+
+// usePolled reads load now and every intervalMS while the tab is visible. The
+// caller keeps load's identity stable; a new one starts a new poll.
+function usePolled<T>(load: () => Promise<T>, intervalMS: number, enabled = true): Polled<T> {
+  const [polled, setPolled] = useState<Polled<T>>({ value: undefined, error: null, answers: 0 });
+  useEffect(() => {
+    if (!enabled) return;
+    return startSerialPolling({
+      load,
+      publish: (value) =>
+        setPolled((last) => ({ value, error: null, answers: last.answers + 1 })),
+      fail: (e) =>
+        setPolled((last) => ({
+          ...last,
+          error: `${e instanceof Error ? e.message : String(e)} Retrying automatically.`,
+        })),
+      intervalMS,
+      active: () => !document.hidden,
+    });
+  }, [load, intervalMS, enabled]);
+  return polled;
+}
+
 export default function CapacityPage() {
   const team = useTeamState();
   const localAdmission = showsLocalAdmission(team.status);
-  const [qs, setQs] = useState<QueueState | null>(null);
-  const [hostLoaded, setHostLoaded] = useState(false);
-  const [pricing, setPricing] = useState<CapacityProfiles | null>(null);
-  const [pricingLoaded, setPricingLoaded] = useState(false);
+  const host = usePolled(getQueue, HOST_POLL_MS, localAdmission);
+  const pricing = usePolled(getCapacityProfiles, PRICING_POLL_MS, localAdmission);
   const [selected, setSelected] = useState<string>("");
-  const [explain, setExplain] = useState<CapacityExplain | null>(null);
   const [sortKey, setSortKey] = useState<CapacitySortKey>("charge");
   const [ascending, setAscending] = useState(false);
-  const [pulse, setPulse] = useState(false);
-  const pulseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const refreshHost = useCallback(async () => {
-    setQs(await getQueue());
-    setHostLoaded(true);
-    setPulse(true);
-    if (pulseTimer.current) clearTimeout(pulseTimer.current);
-    pulseTimer.current = setTimeout(() => setPulse(false), 600);
-  }, []);
-
-  const refreshPricing = useCallback(async () => {
-    setPricing(await getCapacityProfiles());
-    setPricingLoaded(true);
-  }, []);
-
-  useEffect(() => {
-    if (!localAdmission) return;
-    let cancelled = false;
-    queueMicrotask(() => {
-      if (!cancelled) void refreshHost();
-    });
-    const i = window.setInterval(() => {
-      if (!document.hidden) refreshHost();
-    }, HOST_POLL_MS);
-    return () => {
-      cancelled = true;
-      window.clearInterval(i);
-      if (pulseTimer.current) clearTimeout(pulseTimer.current);
-    };
-  }, [refreshHost, localAdmission]);
-
-  useEffect(() => {
-    if (!localAdmission) return;
-    let cancelled = false;
-    queueMicrotask(() => {
-      if (!cancelled) void refreshPricing();
-    });
-    const i = window.setInterval(() => {
-      if (!document.hidden) refreshPricing();
-    }, PRICING_POLL_MS);
-    return () => {
-      cancelled = true;
-      window.clearInterval(i);
-    };
-  }, [refreshPricing, localAdmission]);
-
-  useEffect(() => {
-    if (!localAdmission) return;
-    if (!selected) {
-      let cancelled = false;
-      queueMicrotask(() => {
-        if (!cancelled) setExplain(null);
-      });
-      return () => {
-        cancelled = true;
-      };
-    }
-    let cancelled = false;
-    async function load() {
-      const next = await getCapacityExplain(selected);
-      if (!cancelled) setExplain(next);
-    }
-    load();
-    const i = window.setInterval(() => {
-      if (!document.hidden) load();
-    }, PRICING_POLL_MS);
-    return () => {
-      cancelled = true;
-      window.clearInterval(i);
-    };
-  }, [selected, localAdmission]);
 
   const rows = useMemo(
-    () => sortProfiles(pricing?.profiles ?? [], sortKey, ascending),
+    () => sortProfiles(pricing.value?.profiles ?? [], sortKey, ascending),
     [pricing, sortKey, ascending],
   );
 
@@ -162,12 +119,11 @@ export default function CapacityPage() {
 
   return (
     <div className="flex-1 overflow-y-auto p-6 max-w-6xl mx-auto w-full">
-      <Header qs={qs} pulse={pulse} />
+      <Header host={host} />
       <div className="flex flex-col gap-8">
-        <HostSection qs={qs} loaded={hostLoaded} />
+        <HostSection host={host} />
         <PricingSection
           pricing={pricing}
-          loaded={pricingLoaded}
           rows={rows}
           sortKey={sortKey}
           ascending={ascending}
@@ -179,16 +135,17 @@ export default function CapacityPage() {
         />
         <ExplainSection
           selected={selected}
-          explain={explain}
-          hasPricing={(pricing?.profiles.length ?? 0) > 0}
+          hasPricing={(pricing.value?.profiles.length ?? 0) > 0}
         />
       </div>
     </div>
   );
 }
 
-function Header({ qs, pulse }: { qs: QueueState | null; pulse: boolean }) {
-  const running = qs != null && hasDaemon(qs);
+function Header({ host }: { host: Polled<QueueState> }) {
+  const qs = host.value;
+  const failed = host.error !== null;
+  const running = !failed && qs !== undefined && hasDaemon(qs);
   const uptime = qs ? daemonUptimeLabel(qs) : "";
   return (
     <div className="mb-5">
@@ -199,13 +156,16 @@ function Header({ qs, pulse }: { qs: QueueState | null; pulse: boolean }) {
             content={
               running
                 ? "Live from the local admission daemon"
-                : "No admission daemon running"
+                : failed
+                  ? "The admission queue could not be read"
+                  : "No admission daemon running"
             }
           >
             <span
+              key={host.answers}
               className={`inline-block w-2 h-2 rounded-full cursor-default ${
                 running
-                  ? `bg-[var(--success)] ${pulse ? "animate-ping-once" : ""}`
+                  ? "bg-[var(--success)] animate-ping-once"
                   : "bg-[var(--muted)]"
               }`}
             />
@@ -230,23 +190,26 @@ function Header({ qs, pulse }: { qs: QueueState | null; pulse: boolean }) {
   );
 }
 
-function HostSection({
-  qs,
-  loaded,
-}: {
-  qs: QueueState | null;
-  loaded: boolean;
-}) {
-  if (!loaded) return <Skeleton title="Host, live" />;
-  if (!qs || !hasDaemon(qs)) {
+const HOST_HINT = "The ledger admission grants against, as the daemon sees it.";
+
+function HostSection({ host: { value: qs, error } }: { host: Polled<QueueState> }) {
+  if (error && (!qs || !hasDaemon(qs))) {
+    return (
+      <Section title="Host, live" hint={HOST_HINT}>
+        <ReadAlert>{error}</ReadAlert>
+      </Section>
+    );
+  }
+  if (!qs) return <Skeleton title="Host, live" />;
+  if (!hasDaemon(qs)) {
     return (
       <Section
         title="Host, live"
-        hint="The ledger admission grants against, as the daemon sees it."
+        hint={HOST_HINT}
       >
         <Empty>
           <div className="text-sm text-[var(--foreground)]">
-            {qs?.daemon_error ??
+            {qs.daemon_error ??
               "Daemon not running; nothing is being admitted or charged."}
           </div>
           <div className="text-xs text-[var(--muted)] mt-1">
@@ -265,8 +228,9 @@ function HostSection({
   return (
     <Section
       title="Host, live"
-      hint="The ledger admission grants against, as the daemon sees it."
+      hint={HOST_HINT}
     >
+      {error && <ReadAlert>{error}</ReadAlert>}
       <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
         <table className="w-full text-sm">
           <thead>
@@ -546,8 +510,7 @@ function Rationale({
 }
 
 function PricingSection({
-  pricing,
-  loaded,
+  pricing: { value: pricing, error },
   rows,
   sortKey,
   ascending,
@@ -555,8 +518,7 @@ function PricingSection({
   selected,
   onSelect,
 }: {
-  pricing: CapacityProfiles | null;
-  loaded: boolean;
+  pricing: Polled<CapacityProfiles | null>;
   rows: CapacityProfile[];
   sortKey: CapacitySortKey;
   ascending: boolean;
@@ -564,8 +526,15 @@ function PricingSection({
   selected: string;
   onSelect: (pipeline: string) => void;
 }) {
-  if (!loaded) return <Skeleton title="Pipelines, priced" />;
-  if (!pricing) {
+  if (error && rows.length === 0) {
+    return (
+      <Section title="Pipelines, priced">
+        <ReadAlert>{error}</ReadAlert>
+      </Section>
+    );
+  }
+  if (pricing === undefined) return <Skeleton title="Pipelines, priced" />;
+  if (pricing === null) {
     return (
       <Section title="Pipelines, priced">
         <Empty>
@@ -601,6 +570,7 @@ function PricingSection({
       title="Pipelines, priced"
       hint={`What ${rows.length} measured pipeline${rows.length === 1 ? "" : "s"} would be charged on this ${pricing.machine_cores}-core machine. Click a row for its derivation.`}
     >
+      {error && <ReadAlert>{error}</ReadAlert>}
       <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
         <table className="w-full text-sm">
           <thead>
@@ -703,11 +673,9 @@ function PricingSection({
 
 function ExplainSection({
   selected,
-  explain,
   hasPricing,
 }: {
   selected: string;
-  explain: CapacityExplain | null;
   hasPricing: boolean;
 }) {
   if (!selected) {
@@ -726,7 +694,31 @@ function ExplainSection({
       </Section>
     );
   }
-  if (!explain) return <Skeleton title="Show the work" />;
+  return <Explanation key={selected} pipeline={selected} />;
+}
+
+function Explanation({ pipeline }: { pipeline: string }) {
+  const load = useCallback(() => getCapacityExplain(pipeline), [pipeline]);
+  const { value: explain, error } = usePolled(load, PRICING_POLL_MS);
+  if (error && !explain) {
+    return (
+      <Section title="Show the work">
+        <ReadAlert>{error}</ReadAlert>
+      </Section>
+    );
+  }
+  if (explain === undefined) return <Skeleton title="Show the work" />;
+  if (explain === null) {
+    return (
+      <Section title="Show the work">
+        <Empty>
+          <div className="text-sm text-[var(--foreground)]">
+            {pipeline} has no measured runs left to explain.
+          </div>
+        </Empty>
+      </Section>
+    );
+  }
 
   const sel = explain.selections;
   const notes = [
@@ -739,6 +731,7 @@ function ExplainSection({
       title="Show the work"
       hint={`How ${explain.profile.display || explain.profile.pipeline} is priced, from the ${explain.samples.length} runs still in its window.`}
     >
+      {error && <ReadAlert>{error}</ReadAlert>}
       <ChainList chain={explain.chain} />
       <div className="mt-2 text-[11px] text-[var(--muted)]">
         {explain.ceiling_note}

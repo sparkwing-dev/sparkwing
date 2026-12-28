@@ -2,6 +2,7 @@ package charts
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -13,6 +14,8 @@ import (
 	"testing"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestFullChartVersion(t *testing.T) {
@@ -26,8 +29,92 @@ func TestFullChartVersion(t *testing.T) {
 	if err := yaml.Unmarshal(data, &chart); err != nil {
 		t.Fatal(err)
 	}
-	if chart.Version != "0.4.3" {
-		t.Fatalf("full chart version = %q, want 0.4.3", chart.Version)
+	if chart.Version != "0.4.4" {
+		t.Fatalf("full chart version = %q, want 0.4.4", chart.Version)
+	}
+}
+
+// safety: a value under "image" or "*Image" is a whole reference, or a map that
+// splits it into repository, tag and digest. The charts default the split form
+// to no repository, so a repository there is a default image and needs a digest.
+func chartDefaultImages(value any) []string {
+	var images []string
+	switch value := value.(type) {
+	case []any:
+		for _, item := range value {
+			images = append(images, chartDefaultImages(item)...)
+		}
+	case map[string]any:
+		for key, child := range value {
+			if key == "image" || strings.HasSuffix(key, "Image") {
+				switch child := child.(type) {
+				case string:
+					if child != "" {
+						images = append(images, child)
+					}
+				case map[string]any:
+					if repository, _ := child["repository"].(string); repository != "" {
+						images = append(images, fmt.Sprintf("%s:%v@%v", repository, child["tag"], child["digest"]))
+					}
+				}
+			}
+			images = append(images, chartDefaultImages(child)...)
+		}
+	}
+	return images
+}
+
+func TestChartDefaultImagesReadsEveryForm(t *testing.T) {
+	for name, test := range map[string]struct {
+		values string
+		want   []string
+	}{
+		"trailing comment":     {"image: pause:3.10 # mutable", []string{"pause:3.10"}},
+		"suffixed key":         {"jobImage: alpine:3", []string{"alpine:3"}},
+		"list item":            {"sidecars:\n  - image: busybox:1", []string{"busybox:1"}},
+		"nested map":           {"a: {b: {image: busybox:1}}", []string{"busybox:1"}},
+		"split fields":         {"image: {repository: r/job, tag: 1.2, digest: 'sha256:a'}", []string{"r/job:1.2@sha256:a"}},
+		"split without digest": {"image: {repository: r/job, tag: 1.2}", []string{"r/job:1.2@<nil>"}},
+		"no default":           {"image: {pullPolicy: Always}\njobImage: {}\ndockerImage: ''", nil},
+		"other image keys":     {"imagePullPolicy: Always\nimagePullSecrets: [{name: a}]", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var values any
+			if err := yaml.Unmarshal([]byte(test.values), &values); err != nil {
+				t.Fatal(err)
+			}
+			if got := chartDefaultImages(values); !slices.Equal(got, test.want) {
+				t.Errorf("images = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestChartDefaultImagesArePinnedByDigest(t *testing.T) {
+	files, err := filepath.Glob("*/values.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned := regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)
+	found := 0
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var values any
+		if err := yaml.Unmarshal(data, &values); err != nil {
+			t.Fatalf("parse %s: %v", file, err)
+		}
+		for _, image := range chartDefaultImages(values) {
+			found++
+			if !pinned.MatchString(image) {
+				t.Errorf("%s: default image %s is not pinned by digest", file, image)
+			}
+		}
+	}
+	if found == 0 {
+		t.Fatal("no chart names a default image, so this guard checks nothing")
 	}
 }
 
@@ -55,10 +142,7 @@ func helmArgs(chart, release string, sets []string, extra ...string) []string {
 
 func helmRender(t *testing.T, chart, showOnly, release string, sets ...string) string {
 	t.Helper()
-	helm, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not installed; chart rendering not exercised")
-	}
+	helm := testenv.Tool(t, "helm")
 	args := helmArgs(chart, release, sets, "--show-only", showOnly)
 	out, err := exec.Command(helm, args...).CombinedOutput()
 	if err != nil {
@@ -69,10 +153,7 @@ func helmRender(t *testing.T, chart, showOnly, release string, sets ...string) s
 
 func helmRenderInNamespace(t *testing.T, chart, showOnly, release, namespace string, sets ...string) string {
 	t.Helper()
-	helm, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not installed; chart rendering not exercised")
-	}
+	helm := testenv.Tool(t, "helm")
 	args := helmArgs(chart, release, sets, "--namespace", namespace, "--show-only", showOnly)
 	out, err := exec.Command(helm, args...).CombinedOutput()
 	if err != nil {
@@ -83,10 +164,7 @@ func helmRenderInNamespace(t *testing.T, chart, showOnly, release, namespace str
 
 func helmRenderAll(t *testing.T, chart, release, namespace string, sets ...string) string {
 	t.Helper()
-	helm, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not installed; chart rendering not exercised")
-	}
+	helm := testenv.Tool(t, "helm")
 	args := helmArgs(chart, release, sets, "--namespace", namespace)
 	out, err := exec.Command(helm, args...).CombinedOutput()
 	if err != nil {
@@ -97,10 +175,7 @@ func helmRenderAll(t *testing.T, chart, release, namespace string, sets ...strin
 
 func helmRenderError(t *testing.T, chart, release string, sets ...string) string {
 	t.Helper()
-	helm, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not installed; chart rendering not exercised")
-	}
+	helm := testenv.Tool(t, "helm")
 	args := helmArgs(chart, release, sets)
 	out, err := exec.Command(helm, args...).CombinedOutput()
 	if err == nil {
@@ -111,10 +186,7 @@ func helmRenderError(t *testing.T, chart, release string, sets ...string) string
 
 func helmRenderErrorSetString(t *testing.T, chart, release string, setStrings ...string) string {
 	t.Helper()
-	helm, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not installed; chart rendering not exercised")
-	}
+	helm := testenv.Tool(t, "helm")
 	args := helmArgs(chart, release, nil)
 	for _, s := range setStrings {
 		args = append(args, "--set-string", s)
@@ -926,10 +998,7 @@ func TestControllerSettingsValuesRenderAsFlags(t *testing.T) {
 }
 
 func TestControllerNumbersFromAValuesFileRenderWhole(t *testing.T) {
-	helm, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not installed; chart rendering not exercised")
-	}
+	helm := testenv.Tool(t, "helm")
 	values := filepath.Join(t.TempDir(), "values.yaml")
 	body := "controller:\n  github:\n    appID: 1234567\n  bucketCeiling:\n    maxBytes: 107374182400\n"
 	if err := os.WriteFile(values, []byte(body), 0o600); err != nil {
@@ -976,10 +1045,7 @@ func TestControllerRendersValuesFromBeforeTheCredentialsBundle(t *testing.T) {
 
 func renderNotes(t *testing.T, sets ...string) string {
 	t.Helper()
-	helm, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not installed; chart rendering not exercised")
-	}
+	helm := testenv.Tool(t, "helm")
 	chart := filepath.Join(t.TempDir(), "sparkwing-full")
 	if err := os.CopyFS(chart, os.DirFS("sparkwing-full")); err != nil {
 		t.Fatal(err)

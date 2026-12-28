@@ -112,7 +112,7 @@ See [how runners advertise labels](scheduling.md#how-runners-advertise-labels).
 
 ### Cloud runners ship only Go and Node
 
-Cloud runners have Go 1.26, Node 22, Docker, Git, make, jq and curl, with no version choice and no other languages.
+Cloud runners have Go 1.27, Node 22, Docker, Git, make, jq and curl, with no version choice and no other languages.
 Your own machines and runners use whatever they have installed, and there is no `setup-*` step. Fetch the version you
 need into a cached directory, as in
 [setup and toolchains](migrate-from-github-actions.md#checkout-setup-and-toolchains), or run it with `docker run`.
@@ -181,5 +181,6 @@ of your unpaid teams or delete or leave one until you own fewer than three unpai
 
 ### The API is pre-1.0
 
-A minor release can change the SDK, CLI or configuration. Each breaking change ships with a migration guide. See
+A minor release can change the SDK, CLI or configuration. SDK breaks, wire-format cuts and store schema
+changes ship with a migration guide section; other breaks may have only a release note. See
 [versioning](versioning.md). **By design until 1.0.**

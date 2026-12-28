@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { type Runner, getRunners } from "@/lib/api";
 import { HeartbeatLabel } from "@/components/HeartbeatDot";
+import ReadAlert from "@/components/ReadAlert";
 import {
   fleetHeadroomState,
   fleetLocation,
@@ -95,9 +96,7 @@ export default function ClusterPage() {
       <FleetCards totals={loaded ? fleetTotals : null} />
       <div className="space-y-2 mb-6">
         {loadError && (
-          <div role="alert" className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--warning)]">
-            {loadError}
-          </div>
+          <ReadAlert>{loadError}</ReadAlert>
         )}
         {!loaded ? (
           <div className="bg-[var(--surface)] border border-[var(--border)] rounded-lg p-4 text-xs text-[var(--muted)]">
@@ -182,7 +181,7 @@ function FleetEmpty() {
       <p>
         Start a laptop agent:{" "}
         <code className="bg-[var(--background)] px-1 py-0.5 rounded font-mono">
-          sparkwing-runner agent --config config.yaml
+          sparkwing-runner start --config config.yaml
         </code>
         , or confirm the cluster pool is running:{" "}
         <code className="bg-[var(--background)] px-1 py-0.5 rounded font-mono">

@@ -11,11 +11,10 @@ export function startPoll(
   const run = () => {
     if (stopped || inFlight) return;
     inFlight = true;
-    task()
-      .catch(() => {})
-      .finally(() => {
-        inFlight = false;
-      });
+    const settled = () => {
+      inFlight = false;
+    };
+    task().then(settled, settled);
   };
   queueMicrotask(run);
   const interval = setInterval(() => {

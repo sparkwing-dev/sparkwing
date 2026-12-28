@@ -13,6 +13,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	templates "github.com/sparkwing-dev/sparks-core/templates"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 	sparkwing "github.com/sparkwing-dev/sparkwing/sparkwing"
 	"github.com/sparkwing-dev/sparkwing/sparkwingtest"
 )
@@ -170,9 +171,7 @@ func TestGoModuleFixture_HasCoverableStatements(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: 0.2s of real work; the fast class runs under -short")
 	}
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("go not installed")
-	}
+	testenv.Tool(t, "go")
 	dir := t.TempDir()
 	if err := seedGoModule(dir); err != nil {
 		t.Fatal(err)
@@ -228,9 +227,7 @@ func TestNodeFixture_PassesNpm(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: 0.5s of real work; the fast class runs under -short")
 	}
-	if _, err := exec.LookPath("npm"); err != nil {
-		t.Skip("npm not installed")
-	}
+	testenv.Tool(t, "npm")
 	dir := t.TempDir()
 	if err := seedNodeModule(dir); err != nil {
 		t.Fatal(err)
@@ -244,9 +241,7 @@ func TestNodeFixture_PassesNpm(t *testing.T) {
 }
 
 func TestPythonFixture_PassesUnittest(t *testing.T) {
-	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("python3 not installed")
-	}
+	testenv.Tool(t, "python3")
 	dir := t.TempDir()
 	if err := seedPythonModule(dir); err != nil {
 		t.Fatal(err)

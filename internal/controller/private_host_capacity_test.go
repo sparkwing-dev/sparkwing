@@ -174,14 +174,15 @@ func TestPrivateStartReturnsLocalAttemptHistory(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		local   bool
-		history bool
+		history time.Duration
 		thin    bool
 		want    int64
 	}{
-		{"auto private socket", true, true, false, 5000},
-		{"classic private socket", true, false, false, 0},
-		{"HTTP runner", false, false, false, 0},
-		{"under-sampled private socket", true, true, true, 0},
+		{"auto private socket", true, time.Minute, false, 5000},
+		{"history read out of time", true, time.Nanosecond, false, 0},
+		{"classic private socket", true, 0, false, 0},
+		{"HTTP runner", false, time.Minute, false, 0},
+		{"under-sampled private socket", true, time.Minute, true, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.thin {
@@ -191,8 +192,8 @@ func TestPrivateStartReturnsLocalAttemptHistory(t *testing.T) {
 			if tc.local {
 				req = req.WithContext(localhostwire.WithLocalSocketPeer(req.Context(), localhostwire.LocalPeerIdentity{GOOS: "linux", UID: new(uint32(1000))}))
 			}
-			if tc.history {
-				req = req.WithContext(localhostwire.WithLocalBurstHistory(req.Context()))
+			if tc.history > 0 {
+				req = req.WithContext(localhostwire.WithLocalBurstHistory(req.Context(), tc.history))
 			}
 			req.Header.Set("Authorization", "Bearer "+string(award.Bearer))
 			req.Header.Set("Content-Type", "application/json")
@@ -215,8 +216,11 @@ func TestPrivateStartReturnsLocalAttemptHistory(t *testing.T) {
 
 func TestLocalAttemptHistoryRequiresDirectUnmeteredJobAward(t *testing.T) {
 	ctx := localhostwire.WithLocalSocketPeer(t.Context(), localhostwire.LocalPeerIdentity{GOOS: "linux", UID: new(uint32(1000))})
-	ctx = localhostwire.WithLocalBurstHistory(ctx)
 	direct := capability.Capability{Unit: capability.UnitNode, Delivery: capability.DeliveryDirect}
+	if usesLocalAttemptHistory(ctx, direct) {
+		t.Error("history enabled without a burst lane")
+	}
+	ctx = localhostwire.WithLocalBurstHistory(ctx, time.Minute)
 	for _, tc := range []struct {
 		name  string
 		award capability.Capability

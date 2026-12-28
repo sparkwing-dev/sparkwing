@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 type webBuildFixture struct {
@@ -21,9 +23,7 @@ type webBuildFixture struct {
 func newWebBuildFixture(t *testing.T) webBuildFixture {
 	t.Helper()
 	for _, tool := range []string{"node", "flock", "bash"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skip(tool + " unavailable")
-		}
+		testenv.Tool(t, tool)
 	}
 	root := filepath.Join(t.TempDir(), "checkout with spaces")
 	stub := t.TempDir()

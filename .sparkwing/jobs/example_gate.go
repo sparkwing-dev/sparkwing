@@ -260,7 +260,7 @@ func exampleIntegration(plan *sparkwing.Plan, in ExampleInputs, rc sparkwing.Run
 	all = append(all, exampleProbe(plan, "logs-history", in, rc, cli, exampleLogsHistory).SkipIf(exampleNeedsCLI(in, rc)))
 	all = append(all, exampleJob(plan, in, "docker-assert", func(ctx context.Context) error {
 		var out bytes.Buffer
-		if err := docker.Run(ctx, docker.RunOptions{Image: "alpine:3.22", Cmd: []string{"printf", "example-docker-ok"}, Stdout: &out}); err != nil {
+		if err := docker.Run(ctx, docker.RunOptions{Image: exampleDockerImage, Cmd: []string{"printf", "example-docker-ok"}, Stdout: &out}); err != nil {
 			return err
 		}
 		if out.String() != "example-docker-ok" {

@@ -14,6 +14,7 @@ import (
 	"golang.org/x/mod/modfile"
 
 	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/testsupport/gitcontrol"
 
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
@@ -108,10 +109,7 @@ func installerNativePath(t *testing.T, path string) string {
 	if runtime.GOOS != "windows" {
 		return path
 	}
-	converter, err := exec.LookPath("cygpath")
-	if err != nil {
-		t.Skipf("Windows installer fixture requires cygpath: %v", err)
-	}
+	converter := testenv.Tool(t, "cygpath")
 	out, err := exec.Command(converter, "-w", "--", path).Output()
 	if err != nil {
 		t.Fatalf("convert shell path %q: %v", path, err)
@@ -131,9 +129,7 @@ func installToGreenRoot(t *testing.T) string {
 func runInstallToGreen(t *testing.T, options installToGreenOptions) installToGreenResult {
 	t.Helper()
 	for _, tool := range []string{"openssl", "curl", "git", "go"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("%s is not on PATH, so the harness cannot run: %v", tool, err)
-		}
+		testenv.Tool(t, tool)
 	}
 	root := installToGreenRoot(t)
 	fixture := t.TempDir()
@@ -359,9 +355,7 @@ func TestInstallToGreenLeavesTheCallersGitBindingAlone(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: 0.3s of real work; the fast class runs under -short")
 	}
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skipf("git is not on PATH: %v", err)
-	}
+	testenv.Tool(t, "git")
 	operatorRepo := operatorRepository(t)
 	commitsBefore := gitCommitCount(t, operatorRepo)
 
@@ -696,10 +690,7 @@ func TestInstallToGreenTidiesSoACandidateDependencyResolves(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: 0.3s of real work; the fast class runs under -short")
 	}
-	goBinary, err := exec.LookPath("go")
-	if err != nil {
-		t.Skipf("go is not on PATH: %v", err)
-	}
+	goBinary := testenv.Tool(t, "go")
 	root := installToGreenRoot(t)
 	rootMod, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {

@@ -119,7 +119,7 @@ func (s *Server) handleLogSigning(w http.ResponseWriter, r *http.Request, a capa
 	// safety: the URL carries the slot's first admitted size and upload deadline, so signing again can never store
 	// more or upload later.
 	body.Size = opened.Size
-	slot, err := (logseg.Signer{Objects: objects, Expires: opened.UploadExpires}).Sign(r.Context(), body, opened.RetentionClass)
+	slot, err := (logseg.Signer{Objects: objects, Expires: opened.UploadExpires}).Sign(r.Context(), body, opened.ObjectKey)
 	if err != nil {
 		return err
 	}
@@ -151,22 +151,25 @@ func (s *Server) handleLogCommit(w http.ResponseWriter, r *http.Request, a capab
 		return engineLookupError(err)
 	}
 	actor := logActor(a, subject)
-	class, err := tenant.PrepareLogWrite(r.Context(), subject, actor)
+	if body.Manifest != nil && (!body.Final || body.Manifest.Index != 0) {
+		return invalidEngineBody("invalid manifest check")
+	}
+	indexes := make([]int64, 0, len(body.Segments)+1)
+	for _, segment := range body.Segments {
+		if segment.Index < 1 || segment.Index > int64(limits.MaxLogSegmentNumber) {
+			return invalidEngineBody("invalid segment index")
+		}
+		indexes = append(indexes, segment.Index)
+	}
+	if body.Manifest != nil {
+		indexes = append(indexes, 0)
+	}
+	class, keys, err := tenant.PrepareLogCommit(r.Context(), subject, actor, indexes)
 	if err != nil {
 		return engineLookupError(err)
 	}
 	for i := range body.Segments {
-		key, err := blob.LogObjectKey(subject, class, body.Segments[i].Index)
-		if err != nil {
-			return invalidEngineBody("invalid segment index")
-		}
-		if body.Segments[i].ObjectKey != "" && body.Segments[i].ObjectKey != key {
-			return invalidEngineBody("invalid segment object")
-		}
-		body.Segments[i].ObjectKey = key
-	}
-	if body.Manifest != nil && (!body.Final || body.Manifest.Index != 0) {
-		return invalidEngineBody("invalid manifest check")
+		body.Segments[i].ObjectKey = keys[body.Segments[i].Index]
 	}
 	// safety: a create-only PUT refused with 412 proves only that the key exists, so every commit verifies the
 	// stored bytes it records before the store accepts them.
@@ -185,7 +188,7 @@ func (s *Server) handleLogCommit(w http.ResponseWriter, r *http.Request, a capab
 		if body.Manifest != nil {
 			check := *body.Manifest
 			check.Subject = subject
-			if err := (logseg.UploadVerifier{Objects: objects}).Verify(r.Context(), check, class); err != nil {
+			if err := (logseg.UploadVerifier{Objects: objects}).Verify(r.Context(), check, keys[0]); err != nil {
 				return dataRouteError(err)
 			}
 		}

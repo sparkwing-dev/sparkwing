@@ -5,13 +5,12 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestBashCompletionWithoutMapfile(t *testing.T) {
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		t.Skip("bash unavailable")
-	}
+	bash := testenv.Tool(t, "bash")
 	for _, tc := range []struct{ name, words, index, want string }{
 		{"flag", "sparkwing --p", "1", "--profile"},
 		{"verb", "sparkwing r", "1", "run"},
@@ -52,10 +51,7 @@ func TestPipelineCompletionCarriesNameAndDescription(t *testing.T) {
 }
 
 func TestZshPipelineCompletionUsesCurrentRows(t *testing.T) {
-	zsh, err := exec.LookPath("zsh")
-	if err != nil {
-		t.Skip("zsh unavailable")
-	}
+	zsh := testenv.Tool(t, "zsh")
 	script := "compdef() { :; }\n" + renderZsh() + `
 sparkwing() { printf 'demo\tmanual\nlong-pipeline-name\tbuild checks\n'; }
 compadd() { printf '%s\n' "${names[@]}" "${displays[@]}"; }

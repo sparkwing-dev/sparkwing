@@ -70,6 +70,8 @@ func main() {
 	fmt.Println()
 	ok = checkServicePorts(contentDir, repoRoot) && ok
 	fmt.Println()
+	ok = checkVersionFacts(repoRoot) && ok
+	fmt.Println()
 	ok = checkAuxDocs(repoRoot) && ok
 	fmt.Println()
 	ok = checkSidebar(contentDir) && ok

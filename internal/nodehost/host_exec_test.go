@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 	sdkserve "github.com/sparkwing-dev/sparkwing/sparkwing/runtime"
 
 	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
@@ -194,10 +195,7 @@ type hostExecHarness struct {
 func hostExecCommand(t testing.TB, lang string) []string {
 	t.Helper()
 	if lang == "typescript" {
-		node, err := exec.LookPath("node")
-		if err != nil {
-			t.Skip("node is not installed")
-		}
+		node := testenv.Tool(t, "node")
 		// hack: a version manager's shim needs HOME, which the session's cleared environment drops,
 		// so the session runs the executable the shim resolves to under this test's environment.
 		resolved, err := exec.Command(node, "-p", "process.execPath").Output()

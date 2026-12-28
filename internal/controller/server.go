@@ -658,7 +658,8 @@ func withRequestLog(
 			if status == http.StatusNotFound && rec.route == otherLabel {
 				rec.path = sanitizedMissingPath(r.URL.EscapedPath(), masker.Mask)
 			}
-			if status >= http.StatusInternalServerError || status == statusClientClosedRequest {
+			if status >= http.StatusInternalServerError || status == statusClientClosedRequest ||
+				status < http.StatusBadRequest && rw.cause != nil {
 				cause := rw.cause
 				if cause == nil {
 					cause = errors.New(http.StatusText(status))

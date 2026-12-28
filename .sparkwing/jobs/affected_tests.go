@@ -50,15 +50,21 @@ var nonPackageReaders = []struct {
 	{"docs/observability.md", []string{"internal/controller"}},
 	{"docs/api-reference.md", []string{"internal/apiref"}},
 	{"api/", []string{"internal/apispec", ".sparkwing/jobs"}},
+	{"api/openapi.yaml", []string{"internal/doccheck"}},
+	{"build/Dockerfile.runner", []string{"internal/doccheck"}},
+	{"web/src/", []string{"internal/doccheck"}},
 	{"pkg/wingwire/", []string{".sparkwing/jobs"}},
 	{"internal/controllerwire/", []string{".sparkwing/jobs"}},
 	{"internal/apispec/", []string{".sparkwing/jobs"}},
 	{"install/", []string{"cmd/sparkwing", "internal/releaseauth"}},
+	{"build/", []string{".sparkwing/jobs", "cmd/sparkwing"}},
 	{"examples/", []string{"internal/doccheck"}},
+	{"examples/staging-typescript/", []string{".sparkwing/jobs"}},
 	{"AGENTS.md", []string{"cmd/sparkwing"}},
 	{"DELIVERY.md", []string{".sparkwing/jobs", "internal/doccheck"}},
 	{"README.md", []string{"internal/doccheck"}},
 	{"VERSIONING.md", []string{"internal/doccheck"}},
+	{"web/src/lib/", []string{"internal/controller", "internal/clisurface", "tests/acceptance"}},
 }
 
 func readerPackages(module string, modules []string, file string, byDir map[string]string) []string {

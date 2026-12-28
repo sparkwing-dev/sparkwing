@@ -11,20 +11,23 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
+
+func postgresTestDSN(t *testing.T) string {
+	t.Helper()
+	dsn := os.Getenv("SPARKWING_TEST_PG_URL")
+	if dsn == "" {
+		testenv.NoPostgres(t, "SPARKWING_TEST_PG_URL not set; this test requires PostgreSQL")
+	}
+	return dsn
+}
 
 // hack: The released schema has globally unique run IDs. Temporary relations let an
 // isolation test vary the team predicate independently of global uniqueness.
 func scopedReadTestTx(t *testing.T) *storeTx {
 	t.Helper()
-	dsn := os.Getenv("SPARKWING_TEST_PG_URL")
-	if dsn == "" {
-		if os.Getenv("SPARKWING_REQUIRE_PG") != "" {
-			t.Fatal("SPARKWING_TEST_PG_URL required")
-		}
-		t.Skip("requires PostgreSQL")
-	}
-	db, err := sql.Open("pgx", dsn)
+	db, err := sql.Open("pgx", postgresTestDSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

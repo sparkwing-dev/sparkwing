@@ -8,7 +8,6 @@ import (
 	"io"
 	"math"
 	"slices"
-	"strings"
 
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/limits"
@@ -116,15 +115,11 @@ func validateRanges(request blob.LogReadRequest, view runstate.LogSegments) erro
 		return blob.ErrIntegrity
 	}
 	var end, index int64
-	var prefix string
+	var class string
 	for i, seg := range view.Segments {
-		parts := strings.SplitN(seg.ObjectKey, "/", 3)
-		if len(parts) != 3 || parts[0] != "logs" {
-			return blob.ErrIntegrity
-		}
-		expected, err := blob.LogSubjectPrefix(parts[1], request.Subject)
+		segmentClass, err := blob.LogKeyClass(request.Subject, seg.Index, seg.ObjectKey)
 		if err != nil || seg.Index < 1 || seg.Index > int64(limits.MaxLogSegmentNumber) || seg.Offset < 0 || seg.Size <= 0 || seg.Size > math.MaxInt64-seg.Offset || seg.StoredBytes <= 0 || seg.StoredBytes > limits.LogSegmentUploadBytes ||
-			seg.ObjectKey != blob.LogSegmentKey(expected, int(seg.Index)) || (i > 0 && (seg.Offset != end || seg.Index != index+1 || prefix != expected)) ||
+			(i > 0 && (seg.Offset != end || seg.Index != index+1 || segmentClass != class)) ||
 			(i == 0 && seg.Offset > request.Offset) {
 			return blob.ErrIntegrity
 		}
@@ -132,7 +127,7 @@ func validateRanges(request blob.LogReadRequest, view runstate.LogSegments) erro
 		if err != nil || len(digest) != 32 || hex.EncodeToString(digest) != seg.Digest {
 			return blob.ErrIntegrity
 		}
-		end, index, prefix = seg.Offset+seg.Size, seg.Index, expected
+		end, index, class = seg.Offset+seg.Size, seg.Index, segmentClass
 	}
 	return nil
 }

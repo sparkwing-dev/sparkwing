@@ -139,7 +139,7 @@ func TestUpdateRefreshFillsThePolicyCacheLocalRunsRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if local.config.CacheDirectory != filepath.Join(home, "engines") {
+	if want, err := filepath.EvalSymlinks(filepath.Join(home, "engines")); err != nil || local.config.CacheDirectory != want {
 		t.Fatalf("local runs read %s, not the Sparkwing home", local.config.CacheDirectory)
 	}
 	empty, err := local.Index(t.Context(), now)
