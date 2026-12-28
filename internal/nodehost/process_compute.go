@@ -3,9 +3,6 @@ package nodehost
 import (
 	"context"
 	"sync"
-
-	"github.com/sparkwing-dev/sparkwing/internal/runspec"
-	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
 type processCompute struct {
@@ -50,20 +47,4 @@ type computingProcess struct {
 func (p *computingProcess) Cleanup(ctx context.Context) error {
 	defer p.stop()
 	return p.ExecutorProcess.Cleanup(ctx)
-}
-
-var _ declarationProcess = (*computingProcess)(nil)
-
-// safety: embedding the interface hides the session's generator gate, and callers skip a process without one.
-func (p *computingProcess) gateDeclarations() {
-	if gate, ok := p.ExecutorProcess.(declarationProcess); ok {
-		gate.gateDeclarations()
-	}
-}
-
-func (p *computingProcess) releaseDeclarations(ctx context.Context, spec runspec.Spec, result nodewire.EvalResult) error {
-	if gate, ok := p.ExecutorProcess.(declarationProcess); ok {
-		return gate.releaseDeclarations(ctx, spec, result)
-	}
-	return nil
 }

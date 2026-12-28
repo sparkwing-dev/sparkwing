@@ -1,4 +1,4 @@
-### Fixed
+### Security
 
 - **runner:** Generator output waits for the generator's secret declarations
   A generator's log lines were written before the host knew which of its

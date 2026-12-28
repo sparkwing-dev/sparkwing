@@ -112,7 +112,7 @@ func (l *planningLogs) releaseLocked(ctx context.Context) error {
 	}
 	l.buffer, l.bytes = nil, 0
 	if l.err == nil && l.dropped > 0 {
-		l.err = l.sink(ctx, l.masker.Log(nodewire.FrameLog{Level: "warn", Message: fmt.Sprintf("sparkwing: %d log records dropped before describe completed", l.dropped)}))
+		l.err = l.sink(ctx, l.masker.Log(nodewire.FrameLog{Level: "warn", Message: fmt.Sprintf("sparkwing: %d log records dropped before secret declarations were known", l.dropped)}))
 	}
 	l.dropped = 0
 	// safety: gate stopped the timer of any partial line written before it.

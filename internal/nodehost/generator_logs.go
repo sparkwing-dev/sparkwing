@@ -43,11 +43,19 @@ func (s *protocolSession) releaseDeclarations(ctx context.Context, spec runspec.
 	return s.cfg.output.release(ctx)
 }
 
-func finishGeneratorLogs(ctx context.Context, process ExecutorProcess, accepted AcceptedRun, result nodewire.EvalResult) error {
+// safety: a process that cannot hold its output would store generated secrets before they are masked.
+func generatorGate(process ExecutorProcess) (declarationProcess, error) {
+	if tracked, ok := process.(*computingProcess); ok {
+		process = tracked.ExecutorProcess
+	}
 	gate, ok := process.(declarationProcess)
 	if !ok {
-		return nil
+		return nil, executorError(hosterr.Internal, "this process cannot hold generator output for masking")
 	}
+	return gate, nil
+}
+
+func finishGeneratorLogs(ctx context.Context, gate declarationProcess, accepted AcceptedRun, result nodewire.EvalResult) error {
 	var spec runspec.Spec
 	if json.Unmarshal(accepted.Spec, &spec) != nil {
 		return executorError(hosterr.SpecDrift, "generator masking requires accepted inputs")

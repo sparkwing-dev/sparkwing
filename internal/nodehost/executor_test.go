@@ -89,6 +89,7 @@ func (s *executorStore) TransitionNode(_ context.Context, command store.NodeComm
 }
 
 type executorProcess struct {
+	noGeneratorOutput
 	mu                   sync.Mutex
 	plan                 nodewire.PlanDoc
 	result               nodewire.RunResult

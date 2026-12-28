@@ -358,3 +358,30 @@ func TestAPromptWrittenBeforeTheGateAppearsAfterRelease(t *testing.T) {
 		}
 	})
 }
+
+func TestReleasingAGateNothingWasWrittenBehindStoresNothing(t *testing.T) {
+	logs := &planningLogs{known: true, masker: secrets.NewMasker(), sink: func(_ context.Context, frame nodewire.FrameLog) error {
+		t.Errorf("stored %q", frame.Message)
+		return nil
+	}}
+	logs.gate()
+	if err := logs.release(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGeneratorIsRefusedWhenItsOutputCannotBeHeld(t *testing.T) {
+	requests := 0
+	hidden := struct{ ExecutorProcess }{&scriptedSDK{request: func(context.Context, nodewire.Request) (nodewire.Reply, error) {
+		requests++
+		return nodewire.Reply{}, nil
+	}}}
+	for name, process := range map[string]ExecutorProcess{"process": hidden, "tracked process": &computingProcess{ExecutorProcess: hidden}} {
+		if _, err := (&sdkCode{}).eval(t.Context(), &executorSession{process: process}, NodeInput{}, "generate", "generate", nil, nil); err == nil || !strings.Contains(err.Error(), "cannot hold generator output") {
+			t.Errorf("%s: generator error = %v, want a refusal", name, err)
+		}
+	}
+	if requests != 0 {
+		t.Errorf("a refused generator still ran %d times", requests)
+	}
+}
