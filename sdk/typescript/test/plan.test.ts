@@ -19,6 +19,7 @@ test("flat declarations keep zero and false settings and leave authority to the 
     .timeout(0)
     .noProgressTimeout(0)
     .cores(0.25)
+    .memoryGB(1.5)
     .memo(() => "key", { ttlMs: 0 })
     .env("CI", "1")
     .env("NODE_OPTIONS", "--stack-trace-limit=50", startup());
@@ -41,6 +42,7 @@ test("flat declarations keep zero and false settings and leave authority to the 
   assert.equal(job.timeout_ms, 0);
   assert.equal(job.no_progress_timeout_ms, 0);
   assert.equal(job.cores, 0.25);
+  assert.equal(job.memory_bytes, 1610612736);
   plan.job("tiny",()=>1).cores(0.1);
   assert.equal(plan.toDoc().jobs.find(job=>job.id==="tiny")?.cores,0.1);
   assert.deepEqual(job.memo, { ttl_ms: 0 });
@@ -338,6 +340,7 @@ test("group execution policy reaches every member without losing tool selectors"
     .timeout(0)
     .noProgressTimeout(0)
     .cores(2)
+    .memoryGB(2)
     .skipIf(predicate, { budgetMs: 0 })
     .beforeRun(before)
     .verify(verify)
@@ -361,6 +364,7 @@ test("group execution policy reaches every member without losing tool selectors"
   assert.equal(first.timeout_ms, 0);
   assert.equal(first.skip_if_budget_ms, 0);
   assert.equal(first.cores, 2);
+  assert.equal(first.memory_bytes, 2147483648);
   for (const member of [a, b]) {
     const spec = member.toSpec();
     assert.deepEqual(spec.deps, ["upstream", "source"]);
@@ -469,4 +473,13 @@ test("trusted latest reference is declared and exclusive", () => {
   assert.deepEqual(plan.toDoc().jobs[0]?.pipeline_refs, [{ pipeline: "gate", job: "record-tree", from_proven_run: true }]);
   const conflicting=refToLastRun<number>("gate","record-tree",{fromAnyRun:true,fromProvenRunAtCommit:true});
   assert.equal(conflicting.fromAnyRun,true);assert.equal(conflicting.fromProvenRunAtCommit,true);
+});
+
+test("memoryGB refuses a value that is not a positive, finite number", () => {
+  for (const gb of [NaN, Infinity, -Infinity, 0, -1, 2 ** -40]) {
+    const plan = new Plan();
+    const job = plan.job("build", () => 1);
+    assert.throws(() => job.memoryGB(gb), /job build memory request .* must be a positive, finite number of gigabytes/, String(gb));
+    assert.equal(plan.toDoc().jobs[0]?.memory_bytes, undefined);
+  }
 });

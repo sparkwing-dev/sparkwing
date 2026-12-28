@@ -52,6 +52,7 @@ job
   .timeout(0)
   .noProgressTimeout(0)
   .cores(0.5)
+  .memoryGB(1)
   .concurrency(group)
   .requires("os=linux")
   .prefers("fast")

@@ -37,7 +37,7 @@ func TestAwaitChildCoreWarningUsesTheWaitingChildAndLiveParentLease(t *testing.T
 				}},
 			}
 			var logs bytes.Buffer
-			logger := slog.New(slog.NewTextHandler(&logs, nil))
+			logger := slog.New(slog.NewJSONHandler(&logs, nil))
 			probes := 0
 			observe := awaitChildCores{
 				parentRun: "parent", parentJob: "await", participant: parent,
@@ -65,10 +65,54 @@ func TestAwaitChildCoreWarningUsesTheWaitingChildAndLiveParentLease(t *testing.T
 			if strings.Count(got, "may be blocking") != 1 {
 				t.Fatalf("wanted one warning across four polls, got %q", got)
 			}
-			for _, field := range []string{"parent_run=parent", "parent_job=await", "child_run=child", "parent_held_cores=1", "child_requested_cores=1", "available_cores=0", "StartChild"} {
+			for _, field := range []string{`"parent_run":"parent"`, `"parent_job":"await"`, `"child_run":"child"`, `"parent_held_cores":1,`, `"child_requested_cores":1,`, `"available_cores":0,`, "StartChild"} {
 				if !strings.Contains(got, field) {
 					t.Errorf("warning missing %q: %s", field, got)
 				}
+			}
+		})
+	}
+}
+
+func TestAwaitChildWarnsWhenAChildCannotGetItsMemory(t *testing.T) {
+	const gib = 1 << 30
+	parent := string(wingwire.NodeHostParticipant("parent", "await"))
+	other := wingwire.Holder{RunID: "other", ParticipantID: "other", Resources: wingwire.HostResources{Cores: 1}}
+	for _, tc := range []struct {
+		name       string
+		parentHeld int64
+		requested  int64
+		others     []wingwire.Holder
+		want       string
+	}{
+		{"the parent reserved the memory", 6 * gib, 4 * gib, []wingwire.Holder{other}, "Parent memory reservation may be blocking AwaitChild"},
+		{"the parent is all that keeps the machine busy", 0, 8 * gib, nil, "Parent job may be blocking AwaitChild"},
+		{"the machine cannot free it while others run too", 0, 8 * gib, []wingwire.Holder{other}, "Parent job may be blocking AwaitChild"},
+		{"another job reserved the memory", 0, 8 * gib, []wingwire.Holder{{RunID: "other", ParticipantID: "other", Resources: wingwire.HostResources{Cores: 1, MemoryBytes: 6 * gib}}}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			observe := awaitChildCores{
+				parentRun: "parent", parentJob: "await", participant: parent,
+				queue: func(context.Context) (wingwire.QueueState, error) {
+					return wingwire.QueueState{
+						Resources: []wingwire.ResourceState{{Key: "cores", Available: 4}, {Key: "memory", Available: 2 * gib}},
+						Holders:   append([]wingwire.Holder{{RunID: "parent", ParticipantID: parent, Resources: wingwire.HostResources{Cores: 1, MemoryBytes: tc.parentHeld}}}, tc.others...),
+						Waiters: []wingwire.Waiter{{
+							RunID: "child", ParticipantID: string(wingwire.NodeHostParticipant("child", "body")),
+							Resources: wingwire.HostResources{Cores: 1, MemoryBytes: tc.requested}, WaitingOn: []string{"memory"},
+						}},
+					}, nil
+				},
+				held: func(context.Context, uint64) bool { return true },
+			}
+			observe.check(t.Context(), slog.New(slog.NewJSONHandler(&logs, nil)), "child")
+			got := logs.String()
+			if tc.want == "" && got != "" || !strings.Contains(got, tc.want) {
+				t.Fatalf("warning = %q, want %q", got, tc.want)
+			}
+			if tc.want != "" && !strings.Contains(got, `"available_memory_bytes":2147483648,`) {
+				t.Errorf("warning %q lacks the free memory", got)
 			}
 		})
 	}

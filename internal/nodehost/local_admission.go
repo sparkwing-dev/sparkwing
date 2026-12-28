@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/sparkwing-dev/sparkwing/internal/admission"
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/lease"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
@@ -97,7 +98,7 @@ func (a *LocalAdmission) machine(ctx context.Context, accepted AcceptedRun, row 
 		RunID:        wingwire.NodeHostParticipant(a.holderRunID(accepted.RunID), string(row.Ref.NodeID)),
 		DisplayRunID: accepted.RunID + "/" + string(row.Ref.NodeID), Pipeline: spec.Request.Request.Pipeline,
 		Priority: options.Priority.Value, Class: options.AdmissionClass.Value, NonBlocking: nonblocking,
-		Resources:     wingwire.HostResources{Cores: row.Execution.Cores},
+		Resources:     jobResources(row.Execution),
 		ExpectedP99MS: permit.ExpectedP99MS, SampleCount: permit.SampleCount,
 		Rank: a.jobRank(row.Ref),
 		// safety: job processes descend from this host process, so the daemon counts their CPU as this
@@ -105,6 +106,15 @@ func (a *LocalAdmission) machine(ctx context.Context, accepted AcceptedRun, row 
 		PID: os.Getpid(),
 	}
 	return a.hold(ctx, row.Ref, request, func(ctx context.Context, _ Lease) error { return body(ctx) })
+}
+
+func jobResources(execution runspec.JobExecutionSettings) wingwire.HostResources {
+	resources := wingwire.HostResources{Cores: execution.Cores, MemoryBytes: execution.MemoryBytes}
+	// safety: the daemon applies its default core only to a request that names nothing.
+	if resources.Cores == 0 && resources.MemoryBytes > 0 {
+		resources.Cores = admission.DefaultChargeCores
+	}
+	return resources
 }
 
 func admissionSpec(accepted AcceptedRun) (runspec.Spec, error) {

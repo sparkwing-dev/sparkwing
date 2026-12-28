@@ -6002,6 +6002,8 @@ components:
           type: number
         memo_ttl:
           $ref: '#/components/schemas/internal.runspec.Setting.time.Duration.'
+        memory_bytes:
+          type: integer
         no_progress_timeout:
           $ref: '#/components/schemas/internal.runspec.Setting.time.Duration.'
         prefers:

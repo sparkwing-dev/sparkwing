@@ -26,6 +26,7 @@ export interface JobSpec {
   timeout_ms?: number;
   no_progress_timeout_ms?: number;
   cores?: number;
+  memory_bytes?: number;
   requires?: string[];
   prefers?: string[];
   inline?: boolean;

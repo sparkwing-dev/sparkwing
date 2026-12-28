@@ -363,6 +363,7 @@
           "$ref": "#/$defs/memo"
         },
         "memory_bytes": {
+          "minimum": 1,
           "type": "integer"
         },
         "needs_generated": {

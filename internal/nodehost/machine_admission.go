@@ -95,7 +95,7 @@ func (a machineAdmitter) QueueState(ctx context.Context) (wingwire.QueueState, e
 	return wingdclient.Query(ctx, a.options)
 }
 
-func (a *LocalAdmission) machineFitsJob(ctx context.Context, cores float64) bool {
+func (a *LocalAdmission) machineFitsJob(ctx context.Context, resources wingwire.HostResources) bool {
 	if a == nil {
 		return true
 	}
@@ -105,7 +105,7 @@ func (a *LocalAdmission) machineFitsJob(ctx context.Context, cores float64) bool
 	}
 	state, err := machine.QueueState(ctx)
 	// safety: admission remains authoritative when the ledger cannot be observed.
-	return err != nil || wingdclient.JobFits(state, cores)
+	return err != nil || wingdclient.JobFits(state, resources)
 }
 
 func (a *LocalAdmission) grantableCores(ctx context.Context) (float64, bool) {
@@ -127,7 +127,7 @@ func (a *LocalAdmission) grantableCores(ctx context.Context) (float64, bool) {
 
 // perf: waiting here on the local daemon, rather than returning to the scheduler, keeps a job the machine
 // cannot fit from reading the controller's snapshot every poll.
-func (a *LocalAdmission) awaitJobFits(ctx context.Context, cores float64, leftReady <-chan struct{}) error {
+func (a *LocalAdmission) awaitJobFits(ctx context.Context, resources wingwire.HostResources, leftReady <-chan struct{}) error {
 	var waiting *runSlotHolders
 	for {
 		probe, cancel := context.WithTimeout(ctx, machineProbeTimeout)
@@ -138,7 +138,7 @@ func (a *LocalAdmission) awaitJobFits(ctx context.Context, cores float64, leftRe
 			case <-probe.Done():
 			}
 		}()
-		fits := a.machineFitsJob(probe, cores)
+		fits := a.machineFitsJob(probe, resources)
 		cancel()
 		if err := context.Cause(ctx); err != nil {
 			return err

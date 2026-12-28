@@ -30,6 +30,7 @@ const (
 	capabilityTimeout               planCapability = "timeout"
 	capabilityNoProgressTimeout     planCapability = "no_progress_timeout"
 	capabilityCores                 planCapability = "cores"
+	capabilityMemory                planCapability = "memory_bytes"
 	capabilityMemo                  planCapability = "memo"
 	capabilityCaches                planCapability = "caches"
 	capabilityArtifacts             planCapability = "artifacts"
@@ -82,6 +83,7 @@ func capabilityTable() []placementCapability {
 		{capabilityTimeout, true, true, true, true, true, true},
 		{capabilityNoProgressTimeout, true, true, true, true, true, true},
 		{capabilityCores, true, true, true, true, true, true},
+		{capabilityMemory, true, true, true, true, true, true},
 		{capabilityMemo, true, true, true, true, true, true},
 		{capabilityCaches, true, true, true, true, true, true},
 		{capabilityArtifacts, true, true, true, true, true, true},

@@ -107,6 +107,7 @@ Jobs declare execution policy; hosts own placement, validation and persistence.
 - `timeout(ms: number): this`
 - `noProgressTimeout(ms: number): this`
 - `cores(n: number): this`
+- `memoryGB(gb: number): this` -- Reserves memory for local admission, in units of 1024^3 bytes. It is not a limit.
 - `skipIf(predicate: Predicate, options?: SkipOptions): this`
 - `beforeRun(hook: Hook): this`
 - `verify(hook: Hook): this`
@@ -454,6 +455,7 @@ Display grouping can also name a set of job dependencies.
 - `timeout(ms: number): this`
 - `noProgressTimeout(ms: number): this`
 - `cores(n: number): this`
+- `memoryGB(gb: number): this` -- Reserves memory for local admission, in units of 1024^3 bytes. It is not a limit.
 - `skipIf(predicate: Predicate, options?: SkipOptions): this`
 - `beforeRun(hook: Hook): this`
 - `verify(hook: Hook): this`

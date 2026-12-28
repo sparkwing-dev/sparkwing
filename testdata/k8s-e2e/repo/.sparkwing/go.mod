@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/sparkwing-dev/sparkwing v0.72.0
-	github.com/sparkwing-dev/sparkwing/sparkwing v0.4.0
+	github.com/sparkwing-dev/sparkwing/sparkwing v0.5.0
 )
 
 require (

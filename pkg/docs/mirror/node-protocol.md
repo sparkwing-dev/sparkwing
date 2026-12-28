@@ -181,6 +181,7 @@ Each job is flat:
 | `steps`, `result_step`, `failure_policy` | Step graph, selected typed result and failure handling |
 | `retry`, `timeout_ms`, `no_progress_timeout_ms` | Application retry and execution deadlines |
 | `cores` | CPU the job asks local admission to reserve, at least 0.25; absent means one core |
+| `memory_bytes` | Memory the job asks local admission to reserve, at least 1; absent means none |
 | `optional`, `continue_on_error`, `on_failure_of` | Failure propagation and recovery |
 | `closures`, `skip_if_budget_ms` | Opaque callback IDs and condition budget |
 | `approval` | Manual decision with message, timeout and timeout policy |

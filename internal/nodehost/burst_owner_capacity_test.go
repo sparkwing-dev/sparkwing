@@ -189,7 +189,7 @@ func (b *burstOwner) ref(node string) runspec.NodeRef {
 
 func (b *burstOwner) execute(ctx context.Context, node string, leftReady <-chan struct{}) error {
 	follower := stateFollower{Store: b.f.State, Subscribe: b.f.State.subscribe}
-	return b.f.Host.execute(ctx, ctx, b.f.Input, b.f.Accepted, b.entry, store.ReconcileRequest{Ref: b.ref(node), Actor: b.f.Actor, Policy: runstate.SourceNone}, localTurn{cores: 1, leftReady: leftReady, wait: follower.waitNode})
+	return b.f.Host.execute(ctx, ctx, b.f.Input, b.f.Accepted, b.entry, store.ReconcileRequest{Ref: b.ref(node), Actor: b.f.Actor, Policy: runstate.SourceNone}, localTurn{resources: wingwire.HostResources{Cores: 1}, leftReady: leftReady, wait: follower.waitNode})
 }
 
 func (b *burstOwner) awards(t *testing.T, node string) int {
@@ -344,7 +344,7 @@ func (s finishedJobReconciler) ReconcileNode(ctx context.Context, request store.
 	return s.ownerFixture.ReconcileNode(ctx, request)
 }
 
-func burstRun(t *testing.T, machine *fakeMachine, jobs ...runstate.NodeRow) (*ownerFixture, OwnerHost, RunInput) {
+func burstRun(t *testing.T, machine Admitter, jobs ...runstate.NodeRow) (*ownerFixture, OwnerHost, RunInput) {
 	t.Helper()
 	fixture, host, input := newOwnerFixture(t, true)
 	state := finishedJobReconciler{fixture}
@@ -401,6 +401,41 @@ func TestBurstOwnerRunFinishesWhenAnotherExecutorRanTheJobItWaitedFor(t *testing
 		fixture.mu.Unlock()
 		if claimed {
 			t.Fatal("the owner claimed a job its full machine cannot fit")
+		}
+		fixture.finishElsewhere("job")
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+type fullMemoryMachine struct{ *fakeMachine }
+
+func (m fullMemoryMachine) QueueState(ctx context.Context) (wingwire.QueueState, error) {
+	state, err := m.fakeMachine.QueueState(ctx)
+	state.Resources = append(state.Resources, wingwire.ResourceState{Key: "memory", Capacity: 8 << 30, Held: 8 << 30})
+	return state, err
+}
+
+func TestBurstOwnerLeavesAJobItsFullMemoryCannotFit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		machine := fullMemoryMachine{newFakeMachine(8, 1)}
+		ready := time.Now()
+		fixture, host, input := burstRun(t, machine, runstate.NodeRow{Ref: runspec.NodeRef{NodeID: "job"}, ReadyAt: &ready, Execution: runspec.JobExecutionSettings{MemoryBytes: 1 << 30}})
+		host.Executor = ownerNodeFunc(func(context.Context, NodeInput) error {
+			t.Error("the owner executed a job its full memory cannot fit")
+			fixture.finishElsewhere("job")
+			return nil
+		})
+		done := make(chan error, 1)
+		go func() { _, err := host.Run(t.Context(), input); done <- err }()
+		<-machine.polled
+		synctest.Wait()
+		fixture.mu.Lock()
+		claimed := slices.Contains(fixture.trace, "claim")
+		fixture.mu.Unlock()
+		if claimed {
+			t.Error("the owner claimed a job its full memory cannot fit")
 		}
 		fixture.finishElsewhere("job")
 		if err := <-done; err != nil {

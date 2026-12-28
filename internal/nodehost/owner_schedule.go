@@ -19,6 +19,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/source"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
+	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
@@ -87,9 +88,9 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 			claims = critpath.NewQueue(width)
 		}
 	}
-	execute := func(ctx, slotCtx context.Context, request store.ReconcileRequest, cores float64, rank int64, leftReady <-chan struct{}) error {
+	execute := func(ctx, slotCtx context.Context, request store.ReconcileRequest, execution runspec.JobExecutionSettings, rank int64, leftReady <-chan struct{}) error {
 		return h.execute(ctx, slotCtx, input, accepted, entry, request, localTurn{
-			cores: cores, leftReady: leftReady, wait: holders.wait,
+			resources: jobResources(execution), leftReady: leftReady, wait: holders.wait,
 			slot: &workerSlot{slots: slots, rank: rank}, claim: &workerSlot{slots: claims, rank: rank},
 		})
 	}
@@ -284,7 +285,7 @@ schedule:
 				launch(action.NodeID, func(ctx, slotCtx context.Context) error {
 					return h.release(ctx, input, accepted, entry, snapshot.Run, row, action.Kind, holders.wait, &workerSlot{slots: releases}, func(ctx context.Context, request store.ReconcileRequest) error {
 						releasePending.Store(false)
-						return execute(ctx, slotCtx, request, row.Execution.Cores, ranks[action.NodeID], leftReady)
+						return execute(ctx, slotCtx, request, row.Execution, ranks[action.NodeID], leftReady)
 					})
 				})
 				continue
@@ -338,7 +339,7 @@ schedule:
 			if row.ReadyAt != nil || row.ClaimedBy != "" {
 				leftReady := awaitLocal(row)
 				launch(string(row.Ref.NodeID), func(ctx, slotCtx context.Context) error {
-					return execute(ctx, slotCtx, store.ReconcileRequest{Ref: row.Ref, Actor: input.Owner, Policy: runstate.SourceNone}, row.Execution.Cores, ranks[string(row.Ref.NodeID)], leftReady)
+					return execute(ctx, slotCtx, store.ReconcileRequest{Ref: row.Ref, Actor: input.Owner, Policy: runstate.SourceNone}, row.Execution, ranks[string(row.Ref.NodeID)], leftReady)
 				})
 			}
 		}
@@ -569,7 +570,7 @@ func (h *OwnerHost) release(ctx context.Context, input RunInput, accepted Accept
 
 type localTurn struct {
 	wait      WaitNodeChange
-	cores     float64
+	resources wingwire.HostResources
 	leftReady <-chan struct{}
 	slot      *workerSlot
 	// safety: claim is held from reconciliation until this machine admits the job or the store queues it for capacity.
@@ -700,7 +701,7 @@ func (h *OwnerHost) reconcileLocal(ctx context.Context, request store.ReconcileR
 	wait := turn.claim.whileFollowing(turn.slot.whileFollowing(turn.wait))
 	for {
 		if burst {
-			if err := h.executionAdmission.compute.awaitJobFits(ctx, turn.cores, turn.leftReady); err != nil {
+			if err := h.executionAdmission.compute.awaitJobFits(ctx, turn.resources, turn.leftReady); err != nil {
 				return runstate.ReconciledNode{}, err
 			}
 		}
