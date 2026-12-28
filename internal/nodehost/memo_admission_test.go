@@ -567,7 +567,7 @@ func meteredMemoRunner(t *testing.T, f *storeHostFixture) string {
 func TestMemoAdmissionRunsIdleCallbackSessionsConcurrently(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
-		sessions := make(chan struct{}, 3)
+		var sessions atomic.Int32
 		machine := newFakeDaemon()
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -579,7 +579,7 @@ func TestMemoAdmissionRunsIdleCallbackSessionsConcurrently(t *testing.T) {
 				job.Closures.MemoKey = "memo-key"
 				executorChangeJob(t, input, deps.Store.(*executorStore), job)
 				deps.Start = func(context.Context, NodeInput, ExecutorActivity) (ExecutorProcess, error) {
-					sessions <- struct{}{}
+					sessions.Add(1)
 					<-release
 					return &executorProcess{plan: input.Accepted.Plan, answer: func(_ context.Context, req nodewire.Request) (any, error) {
 						if req.Op == nodewire.OpEval {
@@ -600,8 +600,8 @@ func TestMemoAdmissionRunsIdleCallbackSessionsConcurrently(t *testing.T) {
 			go func() { finished <- host.Execute(ctx, input) }()
 		}
 		synctest.Wait()
-		if live, _, _ := machine.counts(); len(sessions) != 3 || live != 3 {
-			t.Errorf("idle callbacks started %d SDK sessions under %d machine leases, want 3 under 3", len(sessions), live)
+		if live, _, _ := machine.counts(); sessions.Load() != 3 || live != 3 {
+			t.Errorf("idle callbacks started %d SDK sessions under %d machine leases, want 3 under 3", sessions.Load(), live)
 		}
 		close(release)
 		cancel()
