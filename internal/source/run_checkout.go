@@ -1,9 +1,11 @@
 package source
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +14,12 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 )
 
-const runCheckoutCommitFile = "accepted-commit"
+const (
+	runCheckoutCommitFile = "accepted-commit"
+	runJobCheckout        = "committed-source"
+	runPipelineCheckout   = "pipeline-source"
+	runCheckoutStaging    = "revision-"
+)
 
 func readRunCheckoutCommit(root string) (string, error) {
 	data, err := os.ReadFile(filepath.Join(root, runCheckoutCommitFile))
@@ -34,9 +41,9 @@ func runCheckoutPath(runs, run string, pipeline bool) (string, error) {
 	if !filepath.IsAbs(runs) {
 		return "", errors.New("run root must be absolute")
 	}
-	name := "committed-source"
+	name := runJobCheckout
 	if pipeline {
-		name = "pipeline-source"
+		name = runPipelineCheckout
 	}
 	return filepath.Join(runs, run, name), nil
 }
@@ -66,7 +73,7 @@ func acquireRunCheckout(ctx context.Context, root string, materialize func(strin
 	if err := fssecure.EnsureDir(runDir); err != nil {
 		return "", err
 	}
-	staging, err := fssecure.MkdirPrivateTemp(runDir, "revision-")
+	staging, err := fssecure.MkdirPrivateTemp(runDir, runCheckoutStaging)
 	if err != nil {
 		return "", err
 	}
@@ -83,4 +90,114 @@ func acquireRunCheckout(ctx context.Context, root string, materialize func(strin
 		}
 	}
 	return root, nil
+}
+
+// RunsWithCheckouts lists the runs whose directory holds a checkout or the remains of one.
+func RunsWithCheckouts(runs *os.Root) ([]string, error) {
+	entries, err := fs.ReadDir(runs.FS(), ".")
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		names, err := runCheckoutNames(runs, entry.Name())
+		// safety: an unreadable directory is listed too, so its removal fails on its own and stops no other run's.
+		if len(names) > 0 || err != nil && !errors.Is(err, fs.ErrNotExist) {
+			ids = append(ids, entry.Name())
+		}
+	}
+	return ids, nil
+}
+
+func runCheckoutNames(runs *os.Root, run string) ([]string, error) {
+	entries, err := fs.ReadDir(runs.FS(), run)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, entry := range entries {
+		if name := entry.Name(); name == runJobCheckout || name == runPipelineCheckout || strings.HasPrefix(name, runCheckoutStaging) {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
+// RemoveRunCheckouts deletes a run's checkouts and their remains. A cancelled removal leaves only remains.
+func RemoveRunCheckouts(ctx context.Context, runs *os.Root, run string) (err error) {
+	root, err := runs.OpenRoot(run)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	names, err := runCheckoutNames(runs, run)
+	if err != nil {
+		return err
+	}
+	var failure error
+	for _, name := range names {
+		if !strings.HasPrefix(name, runCheckoutStaging) {
+			// safety: a half-deleted checkout must not keep the name that marks a complete one.
+			staged := runCheckoutStaging + name
+			err := removeTree(ctx, root, staged)
+			if err == nil {
+				err = root.Rename(name, staged)
+			}
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				failure = cmp.Or(failure, err)
+				continue
+			}
+			name = staged
+		}
+		failure = cmp.Or(failure, removeTree(ctx, root, name))
+	}
+	return failure
+}
+
+// safety: unlike os.Root.RemoveAll this stops when ctx ends and removes trees with read-only directories, such as a
+// Go module cache. It goes on past an entry it cannot remove and returns the first error. An entry that another
+// removal takes first counts as removed.
+func removeTree(ctx context.Context, parent *os.Root, name string) (err error) {
+	defer func() {
+		if errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
+	}()
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
+	removeErr := parent.Remove(name)
+	if removeErr == nil {
+		return nil
+	}
+	info, err := parent.Lstat(name)
+	if err != nil || !info.IsDir() {
+		return removeErr
+	}
+	if info.Mode().Perm()&0o700 != 0o700 {
+		if err := parent.Chmod(name, 0o700); err != nil {
+			return err
+		}
+	}
+	dir, err := parent.OpenRoot(name)
+	if err != nil {
+		return err
+	}
+	entries, failure := fs.ReadDir(dir.FS(), ".")
+	for _, entry := range entries {
+		failure = cmp.Or(failure, removeTree(ctx, dir, entry.Name()))
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	if failure = cmp.Or(dir.Close(), failure); failure != nil {
+		return failure
+	}
+	return parent.Remove(name)
 }

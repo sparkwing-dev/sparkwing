@@ -41,6 +41,18 @@ func (d *Daemon) activeAdmissionRunIDsLocked() []string {
 	return ids
 }
 
+func (d *Daemon) holdsRun(run string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, ticket := range d.admissionTickets {
+		request := ticket.Input.Request
+		if (ticket.Active || ticket.MeasurementPID != 0) && (string(request.RunID.RunID()) == run || request.OwnerRunID == run) {
+			return true
+		}
+	}
+	return false
+}
+
 func (d *Daemon) reconcileTerminalAdmission(ctx context.Context, runs terminalAdmissionStore, ids []string) error {
 	if len(ids) == 0 {
 		return nil

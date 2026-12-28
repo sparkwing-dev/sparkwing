@@ -93,6 +93,8 @@ type LocalReports struct {
 	// Runner records each local runner check: nil while a runner can take jobs, otherwise why none can.
 	Runner  func(error)
 	Journal func(string, map[string]any)
+	// HoldsRun reports whether a job of the run is admitted, waiting or still has a live process.
+	HoldsRun func(string) bool
 	// LaunchRunner serializes process startup with forced shutdown.
 	LaunchRunner func(func(func(localhostwire.LocalRunnerInstance)) error) error
 }
