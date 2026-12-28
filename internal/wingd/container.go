@@ -174,7 +174,7 @@ func (s *containerSensor) cpuUsageCores() (float64, bool) {
 	if !ok {
 		return 0, false
 	}
-	usage, ok := parseUsageUsec(s.readWhole(filepath.Join(dir, "cpu.stat")))
+	usage, ok := parseStat(s.readWhole(filepath.Join(dir, "cpu.stat")), "usage_usec")
 	if !ok {
 		return 0, false
 	}
@@ -198,7 +198,11 @@ func (s *containerSensor) usedMemory() (uint64, bool) {
 	if !ok {
 		return 0, false
 	}
-	return parseUint(s.readTrim(filepath.Join(dir, "memory.current")))
+	used, ok := parseUint(s.readTrim(filepath.Join(dir, "memory.current")))
+	// safety: the kernel drops inactive file cache before it runs out of memory, so counting it as used would
+	// hold jobs back after a build that only read many files.
+	reclaimable, _ := parseStat(s.readWhole(filepath.Join(dir, "memory.stat")), "inactive_file")
+	return used - min(used, reclaimable), ok
 }
 
 func (s *containerSensor) clock() time.Time {
@@ -328,10 +332,10 @@ func parseCpuset(content string) (int, bool) {
 	return total, true
 }
 
-func parseUsageUsec(content string) (uint64, bool) {
+func parseStat(content, key string) (uint64, bool) {
 	for _, line := range strings.Split(content, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) == 2 && fields[0] == "usage_usec" {
+		if len(fields) == 2 && fields[0] == key {
 			return parseUint(fields[1])
 		}
 	}
