@@ -99,25 +99,23 @@ func (c *commandSession) failure() error {
 	return errors.Join(c.cleanupErr, c.captureErr)
 }
 
-// perf: one process table read finds live sessions, so thousands of commands cost a kill only where one remains.
+// perf: one shared inspection finds live sessions, so thousands of commands cost a kill only where one remains.
 // safety: a record whose kill fails stays in the ledger for the crash sweep.
 func cleanupCommandSessions(sessions []*commandSession) error {
 	if len(sessions) == 0 {
 		return nil
 	}
 	var errs []error
+	var ids []int
 	for _, session := range sessions {
 		errs = append(errs, session.failure())
+		if session.captured {
+			ids = append(ids, session.identity.SessionID)
+		}
 	}
-	processes, err := procgroup.ListSessions()
+	live, err := procgroup.LiveSessions(ids)
 	if err != nil {
 		return errors.Join(append(errs, err)...)
-	}
-	live := map[int]bool{}
-	for _, process := range processes {
-		if !process.Terminated() {
-			live[process.Session] = true
-		}
 	}
 	for _, c := range sessions {
 		if !c.captured && c.captureErr != nil {
