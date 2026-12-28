@@ -87,15 +87,6 @@ func (t *Tenant) RecordSegments(ctx context.Context, commit SegmentCommit) error
 	if (!commit.Final && commit.IncompleteReason != "") || !utf8.ValidString(commit.IncompleteReason) {
 		return authorityError(apierr.BadRequest, "incomplete reason requires a final log commit")
 	}
-	for _, segment := range commit.Segments {
-		key, err := blob.LogObjectKey(commit.Subject, commit.RetentionClass, segment.Index)
-		if err != nil {
-			return err
-		}
-		if segment.ObjectKey != key {
-			return authorityError(hosterr.Forbidden, "log segment object belongs to another signing slot")
-		}
-	}
 	body, err := json.Marshal(commit)
 	if err != nil {
 		return err
@@ -137,7 +128,7 @@ func (t *Tenant) RecordSegments(ctx context.Context, commit SegmentCommit) error
 	if !exists {
 		return authorityError(apierr.Conflict, "log stream was not registered with its attempt or unit")
 	}
-	if err := appendSegmentsTx(ctx, tx, t.team, commit.Subject.RunID, identity, commit.Segments); err != nil {
+	if err := appendSegmentsTx(ctx, tx, t.team, identity, commit); err != nil {
 		return err
 	}
 	completeness := "open"
@@ -168,16 +159,34 @@ func (t *Tenant) RecordSegments(ctx context.Context, commit SegmentCommit) error
 type logSlot struct {
 	found, committed bool
 	size, created    int64
+	key              string
 }
 
 func logSlotTx(ctx context.Context, tx *storeTx, team Team, run, stream string, index int64) (logSlot, error) {
 	var slot logSlot
-	err := tx.QueryRowContext(ctx, `SELECT size,committed=1,created_at FROM log_slots WHERE team=? AND run_id=? AND stream_id=? AND n=?`+tx.forUpdate(), team, run, stream, index).Scan(&slot.size, &slot.committed, &slot.created)
+	err := tx.QueryRowContext(ctx, `SELECT size,committed=1,created_at,object_key FROM log_slots WHERE team=? AND run_id=? AND stream_id=? AND n=?`+tx.forUpdate(), team, run, stream, index).Scan(&slot.size, &slot.committed, &slot.created, &slot.key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return logSlot{}, nil
 	}
 	slot.found = err == nil
 	return slot, err
+}
+
+func logSlotKeysTx(ctx context.Context, tx *storeTx, team Team, run, stream string, first int64) (map[int64]string, error) {
+	rows, err := tx.queryContext(ctx, `SELECT n,object_key FROM log_slots WHERE team=? AND run_id=? AND stream_id=? AND n>=?`, team, run, stream, first)
+	if err != nil {
+		return nil, err
+	}
+	keys := map[int64]string{}
+	for rows.Next() {
+		var index int64
+		var key string
+		if err := rows.Scan(&index, &key); err != nil {
+			return nil, errors.Join(err, rows.Close())
+		}
+		keys[index] = key
+	}
+	return keys, errors.Join(rows.Err(), rows.Close())
 }
 
 // openLogSlotTx admits a new slot as one object of its run and its bytes through the storage rule, and counts them
@@ -192,12 +201,21 @@ func openLogSlotTx(ctx context.Context, tx *storeTx, team Team, run string, iden
 }
 
 // commitLogSlotTx marks a segment's slot committed. Its signed size stays counted until Sparkwing deletes the object;
-// an object larger than its slot is refused, and a slot nobody signed is admitted now at the verified size.
-func commitLogSlotTx(ctx context.Context, tx *storeTx, team Team, run string, identity logStreamIdentity, segment runstate.Segment) error {
-	index, verified := segment.Index, segment.StoredBytes
+// an object larger than its slot or under another key is refused, and a slot nobody signed is admitted now at the
+// verified size.
+func commitLogSlotTx(ctx context.Context, tx *storeTx, team Team, identity logStreamIdentity, commit SegmentCommit, segment runstate.Segment) error {
+	run, index, verified := commit.Subject.RunID, segment.Index, segment.StoredBytes
 	slot, err := logSlotTx(ctx, tx, team, run, identity.id, index)
 	if err != nil {
 		return err
+	}
+	if !slot.found {
+		if slot.key, err = blob.LogObjectKey(commit.Subject, commit.RetentionClass, index); err != nil {
+			return err
+		}
+	}
+	if segment.ObjectKey != slot.key {
+		return authorityError(hosterr.Forbidden, "log segment object belongs to another signing slot")
 	}
 	if !slot.found {
 		return openLogSlotTx(ctx, tx, team, run, identity, index, verified, segment.ObjectKey, true)
@@ -213,12 +231,13 @@ func markLogSlotCommittedTx(ctx context.Context, tx *storeTx, team Team, run, st
 	return err
 }
 
-func appendSegmentsTx(ctx context.Context, tx *storeTx, team Team, run string, identity logStreamIdentity, segments []runstate.Segment) error {
+func appendSegmentsTx(ctx context.Context, tx *storeTx, team Team, identity logStreamIdentity, commit SegmentCommit) error {
+	run := commit.Subject.RunID
 	var next, offset int64
 	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(n)+1,1),COALESCE(MAX(end_offset),0) FROM log_segments WHERE team = ? AND run_id = ? AND stream_id = ?", team, run, identity.id).Scan(&next, &offset); err != nil {
 		return err
 	}
-	for _, segment := range segments {
+	for _, segment := range commit.Segments {
 		hash, err := hex.DecodeString(segment.Digest)
 		if err != nil || len(hash) != sha256.Size || hex.EncodeToString(hash) != segment.Digest || segment.ObjectKey == "" || segment.Index < 1 || segment.Index > int64(limits.MaxLogSegmentNumber) || segment.Offset < 0 || segment.Size <= 0 || segment.StoredBytes <= 0 {
 			return authorityError(apierr.BadRequest, "invalid immutable log segment")
@@ -247,7 +266,7 @@ func appendSegmentsTx(ctx context.Context, tx *storeTx, team Team, run string, i
 		tx.noteLogChange(team, run)
 		next++
 		offset += segment.Size
-		if err := commitLogSlotTx(ctx, tx, team, run, identity, segment); err != nil {
+		if err := commitLogSlotTx(ctx, tx, team, identity, commit, segment); err != nil {
 			return err
 		}
 	}

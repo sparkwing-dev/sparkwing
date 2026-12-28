@@ -36,16 +36,12 @@ func TestLogUploadReplayVerifiesExactObject(t *testing.T) {
 			check := blob.LogUploadCheck{Subject: subject, Index: index, Size: int64(len(raw)), Digest: blob.Digest(hex.EncodeToString(sum[:]))}
 			objects := &replayObject{body: &observedLogBody{Reader: bytes.NewReader(raw)}}
 			verifier := UploadVerifier{Objects: objects}
-			if err := verifier.Verify(t.Context(), check, "r90"); err != nil {
-				t.Fatal(err)
-			}
-			prefix, err := blob.LogSubjectPrefix("r90", subject)
+			want, err := blob.LogObjectKey(subject, "r90", index)
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := blob.LogManifestKey(prefix)
-			if index > 0 {
-				want = blob.LogSegmentKey(prefix, int(index))
+			if err := verifier.Verify(t.Context(), check, want); err != nil {
+				t.Fatal(err)
 			}
 			if objects.key != want || !objects.body.closed {
 				t.Fatalf("verification key = %q, want %q, closed = %v", objects.key, want, objects.body.closed)
@@ -61,14 +57,14 @@ func TestLogUploadReplayRefusals(t *testing.T) {
 			sum := sha256.Sum256(raw)
 			check := blob.LogUploadCheck{Subject: jobSubject(), Index: 1, Size: int64(len(raw)), Digest: blob.Digest(hex.EncodeToString(sum[:]))}
 			objects := &replayObject{body: &observedLogBody{Reader: bytes.NewReader(raw)}}
-			class := "r90"
+			key := jobSegmentKey
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			switch fault {
 			case "subject":
 				check.Subject.RunID = "other"
 			case "class":
-				class = "r090"
+				key = strings.Replace(key, "r90", "r090", 1)
 			case "index":
 				check.Index = int64(limits.MaxLogSegmentNumber) + 1
 			case "digest":
@@ -83,6 +79,7 @@ func TestLogUploadReplayRefusals(t *testing.T) {
 				check.Size = limits.LogSegmentUploadBytes + 1
 			case "manifest_limit":
 				check.Index, check.Size = 0, limits.LogManifestBytes+1
+				key = strings.Replace(key, "seg-000001.ndjson.gz", "manifest.json", 1)
 			case "missing":
 				objects.err = blob.ErrNotFound
 				objects.body = nil
@@ -101,7 +98,7 @@ func TestLogUploadReplayRefusals(t *testing.T) {
 			case "cancelled":
 				cancel()
 			}
-			err := (UploadVerifier{Objects: objects}).Verify(ctx, check, class)
+			err := (UploadVerifier{Objects: objects}).Verify(ctx, check, key)
 			if err == nil {
 				t.Fatal("invalid replay succeeded")
 			}
