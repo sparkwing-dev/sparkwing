@@ -524,6 +524,16 @@ Local preparation selects Go or TypeScript from the selected checkout's pipeline
 directory before intake. A malformed manifest fails preparation. Accepted runs
 retain the SDK identity in their sealed engine.
 
+Jobs of a run of a commit share checkouts under `runs/RUN_ID` in the Sparkwing
+home. The local controller deletes them once the run has been finished for an
+hour and none of its jobs still holds or waits for the machine. It checks every
+ten minutes while it runs and deletes the checkouts of at most 100 runs each
+time. A checkout that another run was started from stays until that run has
+been finished for an hour too. Retrying that other run later fails, because its
+source is gone. Files that jobs left in a checkout go with it. Logs, artifacts
+and history stay. Copy anything you need from a failed run's checkout within
+the hour.
+
 SDK describe, plan, eval and attempt processes run from the acquired checkout
 root. If describe fails before secret declarations are known, the diagnostic
 names the error code and withholds the details because they may contain secrets.
