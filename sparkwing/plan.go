@@ -415,9 +415,10 @@ func SkipBudget(d time.Duration) SkipOption {
 //	    })
 //
 // Multiple SkipIf calls accumulate with OR semantics: any true result
-// skips the node. A node that skips still waits for its concurrency slot
-// and briefly occupies a machine. Predicates have a default 30s budget;
-// pass SkipBudget(d) to override:
+// skips the node. A node that skips still waits for its concurrency slot.
+// When a local machine is full, a predicate can run twice, before and
+// after the wait for the machine, so keep it free of side effects.
+// Predicates have a default 30s budget; pass SkipBudget(d) to override:
 //
 //	deploy.SkipIf(pred, sparkwing.SkipBudget(2*time.Minute))
 func (n *JobNode) SkipIf(fn SkipPredicate, opts ...SkipOption) *JobNode {
