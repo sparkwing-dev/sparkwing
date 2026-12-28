@@ -7,10 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-
-	"github.com/jackc/pgx/v5/pgconn"
-	"modernc.org/sqlite"
-	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // OIDCAuditDigester computes keyed audience and subject digests using external
@@ -130,26 +126,12 @@ func (op *Operator) checkOIDCAuditPrivacy(ctx context.Context) error {
 	}
 	var raw bool
 	if err := op.s.queryRow(ctx, `SELECT EXISTS(SELECT 1 FROM audit_events WHERE kind='oidc.minted' AND (`+fields+`))`).Scan(&raw); err != nil {
-		if isPayloadErr(err) {
-			return errors.New("OIDC audit privacy check failed; investigate the retained audit payloads before startup")
-		}
-		return fmt.Errorf("check OIDC audit privacy: %w", err)
+		return errors.New("OIDC audit privacy check failed; investigate the retained audit payloads before startup")
 	}
 	if raw {
 		return errors.New("raw OIDC audit identity exists after privacy reconciliation; stop older controllers and investigate before startup")
 	}
 	return nil
-}
-
-// safety: a driver can quote the audit payload it failed to parse, so that error must not reach the operator.
-// SQLite reports malformed JSON as its generic SQLITE_ERROR, and PostgreSQL as a class 22 data exception.
-func isPayloadErr(err error) bool {
-	var sqliteErr *sqlite.Error
-	if errors.As(err, &sqliteErr) {
-		return sqliteErr.Code() == sqlite3.SQLITE_ERROR
-	}
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && strings.HasPrefix(pgErr.Code, "22")
 }
 
 func (op *Operator) prepareOIDCScrub(ctx context.Context, tx *storeTx, keyID string) (int64, error) {
@@ -173,9 +155,6 @@ func (op *Operator) prepareOIDCScrub(ctx context.Context, tx *storeTx, keyID str
 				return 0, errors.Join(err, rows.Close())
 			}
 			row.updated, err = s.scrubOIDCAttrs(keyID, row.old)
-			if err != nil && !errors.Is(err, ErrInvalidInput) {
-				return 0, errors.Join(fmt.Errorf("scrub OIDC audit payload: %w", err), rows.Close())
-			}
 			if err != nil {
 				return 0, errors.Join(errors.New("OIDC audit privacy migration refused a malformed historical payload"), rows.Close())
 			}
