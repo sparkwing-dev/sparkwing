@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 )
 
 // LiveRunIDs returns the requested runs that can still admit work for this tenant.
@@ -116,7 +114,13 @@ func (t *Tenant) LocalCheckoutsInUseSince(ctx context.Context, since time.Time) 
 			return nil, err
 		}
 		var accepted struct {
-			Request runspec.Request `json:"request"`
+			Request struct {
+				Source struct {
+					Location struct {
+						LocalCheckout string `json:"local_checkout"`
+					} `json:"location"`
+				} `json:"source"`
+			} `json:"request"`
 		}
 		if err := json.Unmarshal(body, &accepted); err != nil {
 			return nil, fmt.Errorf("read the request of run %s: %w", id, err)

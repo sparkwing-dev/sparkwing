@@ -149,7 +149,7 @@ func RemoveRunCheckouts(ctx context.Context, runs *os.Root, run string) (err err
 			if err == nil {
 				err = root.Rename(name, staged)
 			}
-			if err != nil {
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				failure = cmp.Or(failure, err)
 				continue
 			}
@@ -161,13 +161,19 @@ func RemoveRunCheckouts(ctx context.Context, runs *os.Root, run string) (err err
 }
 
 // safety: unlike os.Root.RemoveAll this stops when ctx ends and removes trees with read-only directories, such as a
-// Go module cache. It goes on past an entry it cannot remove and returns the first error.
+// Go module cache. It goes on past an entry it cannot remove and returns the first error. An entry that another
+// removal takes first counts as removed.
 func removeTree(ctx context.Context, parent *os.Root, name string) (err error) {
+	defer func() {
+		if errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
+	}()
 	if err := context.Cause(ctx); err != nil {
 		return err
 	}
 	removeErr := parent.Remove(name)
-	if removeErr == nil || errors.Is(removeErr, fs.ErrNotExist) {
+	if removeErr == nil {
 		return nil
 	}
 	info, err := parent.Lstat(name)

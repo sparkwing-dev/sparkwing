@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/source"
@@ -60,22 +59,24 @@ func (c *localController) removeFinishedCheckouts(ctx context.Context, holdsRun 
 	cutoff := time.Now().Add(-checkoutCleanupAge)
 	// safety: only a run the store records as finished is removed, so a lost database makes no checkout look abandoned.
 	finished, err := c.tenant.RunsFinishedBefore(ctx, ids, cutoff)
-	if err != nil || len(finished) == 0 {
-		return 0, 0, err
-	}
-	sources, err := c.tenant.LocalCheckoutsInUseSince(ctx, cutoff)
 	if err != nil {
 		return 0, 0, err
 	}
-	nested := runsContaining(c.runsDir, sources)
 	for _, id := range finished {
 		if removed == checkoutCleanupBatch {
 			break
 		}
-		if nested[id] || holdsRun(id) {
+		if holdsRun(id) {
 			continue
 		}
-		if removeErr := source.RemoveRunCheckouts(ctx, runs, id); removeErr != nil {
+		needed, removeErr := c.suppliesAnotherRun(ctx, id, cutoff)
+		if needed {
+			continue
+		}
+		if removeErr == nil {
+			removeErr = source.RemoveRunCheckouts(ctx, runs, id)
+		}
+		if removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
 			failures++
 			if err == nil {
 				err = fmt.Errorf("run %s: %w", id, removeErr)
@@ -88,21 +89,26 @@ func (c *localController) removeFinishedCheckouts(ctx context.Context, holdsRun 
 }
 
 // safety: a job can start another run from inside its own run's checkout, and that run works there in place after the
-// first one finishes.
-func runsContaining(runsDir string, sources []string) map[string]bool {
-	resolve := func(path string) string {
-		if resolved, err := filepath.EvalSymlinks(path); err == nil {
-			return resolved
-		}
-		return path
+// first one finishes. File identity decides, because a recorded path can differ in case or go through a link.
+func (c *localController) suppliesAnotherRun(ctx context.Context, id string, cutoff time.Time) (bool, error) {
+	run, err := os.Stat(filepath.Join(c.runsDir, id))
+	if err != nil {
+		return false, err
 	}
-	root := resolve(runsDir)
-	runs := make(map[string]bool)
+	// safety: a run whose request cannot be read may work in any checkout, so none is removed until it can be.
+	sources, err := c.tenant.LocalCheckoutsInUseSince(ctx, cutoff)
+	if err != nil {
+		return false, fmt.Errorf("keep every checkout, since the sources in use are unknown: %w", err)
+	}
 	for _, path := range sources {
-		if relative, err := filepath.Rel(root, resolve(path)); err == nil && filepath.IsLocal(relative) {
-			run, _, _ := strings.Cut(filepath.ToSlash(relative), "/")
-			runs[run] = true
+		if resolved, err := filepath.EvalSymlinks(path); err == nil {
+			path = resolved
+		}
+		for ; path != filepath.Dir(path); path = filepath.Dir(path) {
+			if info, err := os.Stat(path); err == nil && os.SameFile(info, run) {
+				return true, nil
+			}
 		}
 	}
-	return runs
+	return false, nil
 }

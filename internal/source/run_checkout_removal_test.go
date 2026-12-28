@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/source"
@@ -41,6 +42,45 @@ func TestACancelledCheckoutRemovalLeavesOnlyRemains(t *testing.T) {
 	if left, err := os.ReadDir(filepath.Join(dir, "run-a")); err != nil || len(left) != 0 {
 		t.Errorf("the next removal left %v, %v", left, err)
 	}
+}
+
+func TestCheckoutRemovalGoesOnPastAFailure(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"committed-source/a", "committed-source/b", "pipeline-source/c"} {
+		if err := os.MkdirAll(filepath.Join(dir, "run-a", name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runs, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := runs.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := source.RemoveRunCheckouts(&failOnce{Context: t.Context(), at: 3}, runs, "run-a"); !errors.Is(err, errRemoval) {
+		t.Errorf("removal returned %v, want its first failure", err)
+	}
+	left, err := filepath.Glob(filepath.Join(dir, "run-a", "*", "*"))
+	if want := []string{filepath.Join(dir, "run-a", "revision-committed-source", "a")}; err != nil || !slices.Equal(left, want) {
+		t.Errorf("removal left %q, %v; want %q", left, err, want)
+	}
+}
+
+var errRemoval = errors.New("removal failed")
+
+type failOnce struct {
+	context.Context
+	at int
+}
+
+func (c *failOnce) Err() error {
+	if c.at--; c.at == 0 {
+		return errRemoval
+	}
+	return nil
 }
 
 type cancelAfter struct {

@@ -172,6 +172,74 @@ func TestAReadOnlyCheckoutIsRemovedInOnePass(t *testing.T) {
 	}
 }
 
+func recordSource(t *testing.T, b Binding, id, checkout string) {
+	t.Helper()
+	request, err := json.Marshal(map[string]any{"version": 1, "request": runspec.Request{Source: runspec.Source{Location: runspec.SourceLocation{LocalCheckout: checkout}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stateSQL(t, b).ExecContext(t.Context(), `UPDATE runs SET request_json=? WHERE id=?`, request, id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestACheckoutStaysHoweverItsPathWasRecorded(t *testing.T) {
+	c, b := cleanupController(t)
+	outer := seedCheckoutRun(t, b, "outer", 2*time.Hour, "committed-source/checkout/nested/a")
+	seedCheckoutRun(t, b, "inner", 0)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(filepath.Join(outer, "committed-source", "checkout"), link); err != nil {
+		t.Fatal(err)
+	}
+	for name, path := range map[string]string{
+		"link":         filepath.Join(link, "nested"),
+		"another case": filepath.Join(b.Home, "RUNS", "outer", "committed-source", "checkout"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := os.Stat(path); err != nil {
+				t.Skipf("this filesystem distinguishes case: %v", err)
+			}
+			recordSource(t, b, "inner", path)
+			c.cleanCheckouts(t.Context(), func(string) bool { return false })
+			if got := remainingFiles(t, outer); len(got) != 1 {
+				t.Errorf("run directory holds %q, want its checkout", got)
+			}
+		})
+	}
+}
+
+func TestAnUnreadableRequestKeepsEveryCheckoutAndIsNamed(t *testing.T) {
+	c, b := cleanupController(t)
+	dir := seedCheckoutRun(t, b, "outer", 2*time.Hour, "committed-source/a")
+	seedCheckoutRun(t, b, "damaged", 0)
+	if _, err := stateSQL(t, b).ExecContext(t.Context(), `UPDATE runs SET request_json=? WHERE id='damaged'`, []byte("{")); err != nil {
+		t.Fatal(err)
+	}
+	removed, _, err := c.removeFinishedCheckouts(t.Context(), func(string) bool { return false })
+	if got := remainingFiles(t, dir); removed != 0 || len(got) != 1 {
+		t.Errorf("removed %d runs and left %q", removed, got)
+	}
+	if err == nil || !strings.Contains(err.Error(), "keep every checkout") || !strings.Contains(err.Error(), "run damaged") {
+		t.Errorf("error %v does not say that run damaged stops cleanup", err)
+	}
+}
+
+func TestARunStartedDuringCleanupKeepsItsSource(t *testing.T) {
+	c, b := cleanupController(t)
+	seedCheckoutRun(t, b, "a", 2*time.Hour, "committed-source/a")
+	second := seedCheckoutRun(t, b, "b", 2*time.Hour, "committed-source/a")
+	removed, failures, err := c.removeFinishedCheckouts(t.Context(), func(run string) bool {
+		if run == "b" {
+			seedCheckoutRun(t, b, "inner", 0)
+			recordSource(t, b, "inner", filepath.Join(second, "committed-source"))
+		}
+		return false
+	})
+	if got := remainingFiles(t, second); removed != 1 || failures != 0 || err != nil || len(got) != 1 {
+		t.Errorf("removed %d with %d failures (%v) and left %q of the run in use", removed, failures, err, got)
+	}
+}
+
 func TestACheckoutThatSuppliesAnotherRunStays(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -182,13 +250,7 @@ func TestACheckoutThatSuppliesAnotherRunStays(t *testing.T) {
 			c, b := cleanupController(t)
 			outer := seedCheckoutRun(t, b, "outer", 2*time.Hour, "committed-source/checkout/a")
 			seedCheckoutRun(t, b, "inner", tc.finished)
-			request, err := json.Marshal(map[string]any{"version": 1, "request": runspec.Request{Source: runspec.Source{Location: runspec.SourceLocation{LocalCheckout: filepath.Join(outer, "committed-source", "checkout")}}}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := stateSQL(t, b).ExecContext(t.Context(), `UPDATE runs SET request_json=? WHERE id='inner'`, request); err != nil {
-				t.Fatal(err)
-			}
+			recordSource(t, b, "inner", filepath.Join(outer, "committed-source", "checkout"))
 			link := filepath.Join(t.TempDir(), "runs")
 			if err := os.Symlink(c.runsDir, link); err != nil {
 				t.Fatal(err)
