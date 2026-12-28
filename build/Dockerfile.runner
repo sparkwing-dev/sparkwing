@@ -42,7 +42,7 @@ RUN set -eu; \
     install -m 0755 /tmp/docker-buildx /tmp/docker-compose /usr/local/lib/docker/cli-plugins/; \
     rm /tmp/docker.tgz /tmp/docker-buildx /tmp/docker-compose
 
-FROM debian:bookworm-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251 AS runtime
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS runtime
 # perf: pinned tool layers survive the per-attempt Debian package refresh.
 COPY --from=tools /usr/local/go /usr/local/go
 COPY --from=tools /usr/local/bin/docker /usr/local/bin/docker
