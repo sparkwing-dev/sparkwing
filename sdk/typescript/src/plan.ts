@@ -719,6 +719,15 @@ export class Generated extends Plan implements API.Generated {
   }
 }
 
+// safety: JSON writes a number that is not finite as null, which the host reads as a setting nobody made.
+export function requireFiniteNumbers(doc: PlanDoc): PlanDoc {
+  JSON.stringify(doc, (key, value: unknown) => {
+    if (typeof value === "number" && !Number.isFinite(value)) throw new Error(`${key} must be a finite number, not ${value}`);
+    return value;
+  });
+  return doc;
+}
+
 export function refTo<T>(job: API.Job<T>): API.Ref<T> {
   return {
     jobId: job.id,

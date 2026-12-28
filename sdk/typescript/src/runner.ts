@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import type { Readable } from "node:stream";
 import type { Args, Context, Failure, JobResult, PipelineDef, RunContext, RunnerInfo, Trigger } from "../index.d.ts";
 import { argument, describe, type DescribeArg } from "./describe.ts";
-import { Generated, lookupPipeline, Plan, type Closure } from "./plan.ts";
+import { Generated, lookupPipeline, Plan, type Closure, requireFiniteNumbers } from "./plan.ts";
 import type { JobSpec } from "./plan-wire.ts";
 import { Git } from "./helpers/git.ts";
 import { noMemo } from "./helpers/memo.ts";
@@ -261,7 +261,7 @@ class Session {
     const run = this.#run(object(req.run, "run"), args);
     if (this.#binding && run.id !== this.#binding.run) throw failure("bad_request", "plan run does not match hello binding");
     await runScope({ phase: "plan", root: this.#root() }, () => definition.plan(plan, run));
-    const doc = plan.toDoc();
+    const doc = requireFiniteNumbers(plan.toDoc());
     plan.seal();
     this.#planned = { plan, run, definition };
     return doc;
@@ -387,7 +387,7 @@ class Session {
       const generated = new Generated(closure.generator.source, closure.id, plan);
       await closure.fn(generated, req.input ?? null, ctx);
       ctx.signal.throwIfAborted();
-      const document = generated.toDoc();
+      const document = requireFiniteNumbers(generated.toDoc());
       plan.insert(generated);
       this.#generatedArguments.set(closure.id, generated.jobs().flatMap((job) => job.argSpecs().map((spec) => argument(spec, job.id))));
       this.#generated.set(closure.id, document);
