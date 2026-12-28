@@ -216,8 +216,11 @@ func TestPrivateStartReturnsLocalAttemptHistory(t *testing.T) {
 
 func TestLocalAttemptHistoryRequiresDirectUnmeteredJobAward(t *testing.T) {
 	ctx := localhostwire.WithLocalSocketPeer(t.Context(), localhostwire.LocalPeerIdentity{GOOS: "linux", UID: new(uint32(1000))})
-	ctx = localhostwire.WithLocalBurstHistory(ctx, time.Minute)
 	direct := capability.Capability{Unit: capability.UnitNode, Delivery: capability.DeliveryDirect}
+	if usesLocalAttemptHistory(ctx, direct) {
+		t.Error("history enabled without a burst lane")
+	}
+	ctx = localhostwire.WithLocalBurstHistory(ctx, time.Minute)
 	for _, tc := range []struct {
 		name  string
 		award capability.Capability
