@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestReportHostedRunFailureAllowsAMissingHandle(t *testing.T) {
@@ -20,9 +22,7 @@ func TestReportHostedRunFailureAllowsAMissingHandle(t *testing.T) {
 }
 
 func TestReportHostedRunFailureRetainsFullLogs(t *testing.T) {
-	if _, err := exec.LookPath("jq"); err != nil {
-		t.Skip("jq not available")
-	}
+	testenv.Tool(t, "jq")
 	for _, tc := range []struct {
 		name                string
 		statusExit, logExit int
@@ -85,9 +85,7 @@ exit %d
 }
 
 func TestReportHostedRunFailureNamesAStoppedController(t *testing.T) {
-	if _, err := exec.LookPath("jq"); err != nil {
-		t.Skip("jq not available")
-	}
+	testenv.Tool(t, "jq")
 	dir := t.TempDir()
 	handle := filepath.Join(dir, "handle.json")
 	if err := os.WriteFile(handle, []byte(`{"run_id":"run-fixture"}`), 0o600); err != nil {

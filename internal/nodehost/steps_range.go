@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/sparkwingruntime"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
@@ -88,6 +89,12 @@ func StepRangeSkips(steps []nodewire.StepSpec, start, stop string) map[string]st
 		}
 	}
 	return skips
+}
+
+// safety: a job may save state that other runs reuse only when this holds, or a later run trusts work nobody did.
+// A job that keeps all its steps is no exception, because a job it needs may have skipped some.
+func runsEveryStep(options runspec.Options) bool {
+	return !options.DryRun.Value && options.StartAt.Value == "" && options.StopAt.Value == ""
 }
 
 func reachable(from string, adj map[string][]string) map[string]bool {

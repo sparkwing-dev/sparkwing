@@ -46,6 +46,7 @@ type localAward struct {
 	principal  capability.Principal
 	selected   engine.Resolved
 	executable string
+	arguments  []string
 	db         *sql.DB
 	options    client.EngineOptions
 }
@@ -67,7 +68,7 @@ func newLocalAward(t *testing.T, plan nodewire.PlanDoc, admission nodehost.Admit
 	a := openLocalAward(t, plan, wrap...)
 	b := a.binding
 	var err error
-	a.services, err = nodehost.NewNativeServices(t.Context(), nodehost.WithClient(nodehost.NativeConfig{Home: b.Home, Admission: nodehost.ComposeStartGate(a.state, &nodehost.LocalAdmission{Daemon: admission}, true), Local: func(runstate.NodeRow) bool { return true }, Store: a.state, Parent: a.private, Bindings: a.private, Principal: a.principal, Refresh: a.private.Principal, Renew: b.Store.AsOperator().RenewUnit, Source: source.Options{Engines: pipelineEngine{a.selected}, Base: procenv.Base{Local: true}}}, a.private))
+	a.services, err = nodehost.NewNativeServices(t.Context(), nodehost.WithClient(nodehost.NativeConfig{Home: b.Home, Admission: nodehost.ComposeStartGate(a.state, &nodehost.LocalAdmission{Daemon: admission}, true), Local: func(runstate.NodeRow) bool { return true }, Store: a.state, Parent: a.private, Bindings: a.private, Principal: a.principal, Refresh: a.private.Principal, Renew: b.Store.AsOperator().RenewUnit, Source: source.Options{Engines: pipelineEngine{a.selected}, Base: procenv.Base{Local: true}}, LocalController: true}, a.private))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +201,7 @@ func (a *localAward) run(ctx context.Context, t *testing.T) (nodehost.RunComplet
 		t.Fatal(err)
 	}
 	host.Acquire = func(context.Context, nodehost.RunInput) (*source.Entry, error) {
-		return &source.Entry{Engine: a.selected, Directory: t.TempDir(), Command: []string{a.executable, "-test.run=^TestLocalAwardProcess$", "--", "local-award-process"}}, nil
+		return &source.Entry{Engine: a.selected, Directory: t.TempDir(), Command: append([]string{a.executable, "-test.run=^TestLocalAwardProcess$", "--", "local-award-process"}, a.arguments...)}, nil
 	}
 	requestBody, err := json.Marshal(a.admitted.Request.Request)
 	if err != nil {

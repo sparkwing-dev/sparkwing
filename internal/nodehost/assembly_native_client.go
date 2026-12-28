@@ -84,6 +84,14 @@ func WithClient(cfg NativeConfig, c *client.LocalHostClient) NativeConfig {
 				queue: held.lease.QueueState, held: held.lease.HeldAt,
 			}
 			observe = func(ctx context.Context, child string) { diagnostic.check(ctx, slog.Default(), child) }
+			service.metrics = &jobMetrics{
+				run: service.RunID, job: job.ID,
+				usage: func(ctx context.Context) (*wingwire.ProcessUsage, error) {
+					state, err := held.lease.QueueState(ctx)
+					return holderUsage(state, held.lease.RunID), err
+				},
+				record: remote.Metric,
+			}
 		}
 		service.AwaitChild = func(ctx context.Context, _ capability.Authorized, run, job string, wait time.Duration) (ProcessChildResult, error) {
 			child, err := remote.Child(ctx, run, wait, observe)

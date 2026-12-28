@@ -2825,6 +2825,7 @@ function RunDetailPane({
   const [findLogResults, setFindLogResults] = useState<RunLogMatch[]>([]);
   const [findLogTotal, setFindLogTotal] = useState(0);
   const [findLogSearching, setFindLogSearching] = useState(false);
+  const [findLogError, setFindLogError] = useState<string | null>(null);
   useEffect(() => {
     const q = findQuery.trim();
     let cancelled = false;
@@ -2833,6 +2834,7 @@ function RunDetailPane({
         if (cancelled) return;
         setFindLogResults([]);
         setFindLogTotal(0);
+        setFindLogError(null);
         setFindLogSearching(false);
       });
       return () => {
@@ -2843,10 +2845,20 @@ function RunDetailPane({
       if (!cancelled) setFindLogSearching(true);
     });
     const t = setTimeout(async () => {
-      const resp = await searchRunLogs(run.id, q, 500);
+      let found: RunLogMatch[] = [];
+      let total = 0;
+      let failure: string | null = null;
+      try {
+        const resp = await searchRunLogs(run.id, q, 500);
+        found = resp.results || [];
+        total = resp.total || 0;
+      } catch (e) {
+        failure = e instanceof Error ? e.message : String(e);
+      }
       if (cancelled) return;
-      setFindLogResults(resp.results || []);
-      setFindLogTotal(resp.total || 0);
+      setFindLogResults(found);
+      setFindLogTotal(total);
+      setFindLogError(failure);
       setFindLogSearching(false);
     }, 250);
     return () => {
@@ -3364,6 +3376,13 @@ function RunDetailPane({
                             : findStructuredHits.length;
                 const len = isLogs ? findLogResults.length : total;
                 if (isLogs && findLogSearching) return "searching…";
+                if (isLogs && findLogError) {
+                  return (
+                    <span role="alert" title={findLogError} className="text-[var(--warning)]">
+                      search failed
+                    </span>
+                  );
+                }
                 if (len === 0) return "0/0";
                 return `${findCursor + 1}/${total}`;
               })()}
@@ -4463,9 +4482,11 @@ function StoredLogs({
   failedBeforeStart?: boolean;
 }) {
   const [text, setText] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [completeness, setCompleteness] = useState<LogCompleteness | null>(
     null,
   );
+  const [completenessError, setCompletenessError] = useState<string | null>(null);
   const parsed = useMemo(
     () => (text === null ? null : parseLogLines(text.split("\n"))),
     [text],
@@ -4474,8 +4495,12 @@ function StoredLogs({
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const t = await getNodeLogs(runID, nodeID);
-      if (!cancelled) setText(t);
+      try {
+        const t = await getNodeLogs(runID, nodeID);
+        if (!cancelled) setText(t);
+      } catch (e) {
+        if (!cancelled) setLoadError(e instanceof Error ? e.message : String(e));
+      }
     })();
     return () => {
       cancelled = true;
@@ -4484,15 +4509,24 @@ function StoredLogs({
 
   // A node that just finished reads "streaming" until the runner's seal
   // lands or its grace runs out, so the verdict is asked for again until
-  // it settles.
+  // it settles. A failed read is no verdict, so it is asked for again too.
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const poll = async (attempt: number) => {
-      const c = await getNodeLogCompleteness(runID, nodeID);
-      if (cancelled) return;
-      setCompleteness(c);
-      if (!completenessSettled(c) && c !== null && attempt < 12) {
+      let settled = false;
+      let failure: string | null = null;
+      try {
+        const c = await getNodeLogCompleteness(runID, nodeID);
+        if (cancelled) return;
+        setCompleteness(c);
+        settled = c === null || completenessSettled(c);
+      } catch (e) {
+        if (cancelled) return;
+        failure = e instanceof Error ? e.message : String(e);
+      }
+      setCompletenessError(failure);
+      if (!settled && attempt < 12) {
         timer = setTimeout(() => void poll(attempt + 1), 10_000);
       }
     };
@@ -4503,9 +4537,19 @@ function StoredLogs({
     };
   }, [runID, nodeID]);
 
+  if (loadError) {
+    return <div role="alert" className="text-sm text-[var(--warning)]">{loadError}</div>;
+  }
   if (text === null || parsed === null) {
     return <div className="text-sm text-[var(--muted)]">loading...</div>;
   }
+  const completenessNote = completenessError ? (
+    <div role="alert" className="mt-2 text-xs text-[var(--warning)]">
+      Whether this log is complete could not be checked. {completenessError}
+    </div>
+  ) : (
+    <LogCompletenessLine completeness={completeness} />
+  );
   if (text.trim() === "") {
     return (
       <>
@@ -4514,7 +4558,7 @@ function StoredLogs({
             ? "This job failed before it started, so it has no logs; its error is shown above."
             : "No logs captured for this node."}
         </div>
-        <LogCompletenessLine completeness={completeness} />
+        {completenessNote}
       </>
     );
   }
@@ -4529,7 +4573,7 @@ function StoredLogs({
         findLineSet={findLineSet}
         findCurrentLine={findCurrentLine}
       />
-      <LogCompletenessLine completeness={completeness} />
+      {completenessNote}
     </>
   );
 }
@@ -6487,7 +6531,7 @@ function RunNotices({
           role="status"
           className="rounded border border-slate-500/40 bg-slate-500/10 px-2 py-1 text-xs text-slate-300"
         >
-          Steps unavailable: the controller did not answer for this run&apos;s steps, so jobs show without them.
+          Steps unavailable: this run&apos;s steps could not be read, so jobs show without them.
         </div>
       ) : null}
     </div>

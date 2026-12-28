@@ -10,15 +10,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestWebBuildLockRuntimeAndInheritance(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	for _, tool := range []string{"bash", "flock"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skip(tool + " unavailable")
-		}
+		testenv.Tool(t, tool)
 	}
 	root := filepath.Join(t.TempDir(), "checkout with spaces %WINDIR% 'quote")
 	if err := os.MkdirAll(root, 0o755); err != nil {
@@ -77,7 +77,7 @@ echo inherited-lock-ok
 	if runtime.GOOS == "windows" {
 		bash = filepath.Join(os.Getenv("ProgramFiles"), "Git", "bin", "bash.exe")
 		if _, err := os.Stat(bash); err != nil {
-			t.Skip("Git Bash unavailable")
+			testenv.Unavailable(t, "Git Bash is unavailable; install Git for Windows")
 		}
 	}
 	cmd := exec.CommandContext(ctx, bash, filepath.ToSlash(entry), filepath.ToSlash(helper), filepath.ToSlash(root), "argument with spaces")

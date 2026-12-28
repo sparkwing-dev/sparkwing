@@ -34,6 +34,7 @@ import {
   startSerialPolling,
   type HostPressureSample,
 } from "@/lib/resourceObservability";
+import ReadAlert from "@/components/ReadAlert";
 import HostPressureChart from "@/components/HostPressureChart";
 import Tooltip from "@/components/Tooltip";
 import { showsLocalAdmission } from "@/lib/navTabs";
@@ -45,7 +46,7 @@ export default function QueuePage() {
   const team = useTeamState();
   const localAdmission = showsLocalAdmission(team.status);
   const [qs, setQs] = useState<QueueState | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [pulse, setPulse] = useState(false);
   const [pressureHistory, setPressureHistory] = useState<
     HostPressureSample[]
@@ -59,13 +60,11 @@ export default function QueuePage() {
       load: getQueue,
       publish: (next) => {
         setQs(next);
-        if (next) {
-          setPressureHistory((current) =>
-            appendHostPressureSample(current, next, Date.now()),
-          );
-        }
-        setLoaded(true);
-        const running = next != null && hasDaemon(next);
+        setLoadError(null);
+        setPressureHistory((current) =>
+          appendHostPressureSample(current, next, Date.now()),
+        );
+        const running = hasDaemon(next);
         if (previousRunning.current !== null && previousRunning.current !== running) {
           setPulse(true);
           if (pulseTimer.current) clearTimeout(pulseTimer.current);
@@ -73,6 +72,8 @@ export default function QueuePage() {
         }
         previousRunning.current = running;
       },
+      fail: (e) =>
+        setLoadError(`${e instanceof Error ? e.message : String(e)} Retrying automatically.`),
       intervalMS: POLL_MS,
       active: () => !document.hidden,
     });
@@ -96,11 +97,12 @@ export default function QueuePage() {
 
   return (
     <div className="flex-1 overflow-y-auto p-6 max-w-5xl mx-auto w-full">
-      <Header qs={qs} pulse={pulse} />
-      {!loaded ? (
-        <Skeleton />
-      ) : !qs || !hasDaemon(qs) ? (
-        <EmptyState error={qs?.daemon_error} />
+      <Header qs={qs} failed={loadError !== null} pulse={pulse} />
+      {loadError && <ReadAlert>{loadError}</ReadAlert>}
+      {!qs ? (
+        !loadError && <Skeleton />
+      ) : !hasDaemon(qs) ? (
+        !loadError && <EmptyState error={qs.daemon_error} />
       ) : (
         <QueueBody qs={qs} pressureHistory={pressureHistory} />
       )}
@@ -108,12 +110,12 @@ export default function QueuePage() {
   );
 }
 
-function Header({ qs, pulse }: { qs: QueueState | null; pulse: boolean }) {
+function Header({ qs, failed, pulse }: { qs: QueueState | null; failed: boolean; pulse: boolean }) {
   const waiterRows = qs?.waiters ?? [];
   const holders = queueLifecycleHolders(qs?.holders ?? [], waiterRows).length;
   const connections = queueLifecycleConnections(qs?.holders ?? []).length;
   const waiters = waiterRows.length;
-  const running = qs != null && hasDaemon(qs);
+  const running = !failed && qs != null && hasDaemon(qs);
   const version = qs?.daemon_version || "";
   const uptime = qs ? daemonUptimeLabel(qs) : "";
   const events = eventsLine(qs?.events);
@@ -127,7 +129,9 @@ function Header({ qs, pulse }: { qs: QueueState | null; pulse: boolean }) {
             content={
               running
                 ? "Live from the local admission daemon"
-                : "No admission daemon running"
+                : failed
+                  ? "The admission queue could not be read"
+                  : "No admission daemon running"
             }
           >
             <span

@@ -5,13 +5,14 @@ import (
 	"context"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"golang.org/x/mod/module"
 	modzip "golang.org/x/mod/zip"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestCopyModuleTree_ExcludesVendorAndCopiesRest(t *testing.T) {
@@ -97,9 +98,7 @@ func TestVendor_RefusesExistingDest(t *testing.T) {
 }
 
 func TestVendor_EndToEnd(t *testing.T) {
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("go toolchain not available")
-	}
+	testenv.Tool(t, "go")
 	const modPath = "example.com/fixturemod"
 	const modVer = "v0.1.0"
 

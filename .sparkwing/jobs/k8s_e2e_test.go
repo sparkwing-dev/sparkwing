@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/testsupport/gitcontrol"
 )
 
@@ -750,7 +752,7 @@ func linkTool(t *testing.T, dir, name string) {
 		}
 	}
 	if err != nil {
-		t.Skipf("Kubernetes script fixture requires %s: %v", name, err)
+		testenv.Unavailable(t, fmt.Sprintf("Kubernetes script fixture requires %s: %v", name, err))
 	}
 	if err := os.Symlink(source, filepath.Join(dir, name)); err != nil {
 		t.Fatal(err)

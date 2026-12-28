@@ -2,10 +2,10 @@ package engine
 
 import (
 	"context"
-	"net/http"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
+	"github.com/sparkwing-dev/sparkwing/internal/releaseasset"
 	"github.com/sparkwing-dev/sparkwing/internal/releaseauth"
 )
 
@@ -19,7 +19,7 @@ func newPolicyReader() (*Resolver, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Resolver{config: Config{CacheDirectory: dir, HTTPClient: http.DefaultClient, TrustedKeys: keys}}, nil
+	return &Resolver{config: Config{CacheDirectory: dir, HTTPClient: releaseasset.NewClient(), TrustedKeys: keys}}, nil
 }
 
 // ReadIndex verifies policy with cached fallback and rollback protection without writing state.

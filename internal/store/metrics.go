@@ -13,7 +13,7 @@ import (
 )
 
 // MaxNodeMetricSamples bounds one node's stored resource samples: at the
-// sampler's two-second tick, about five and a half hours of a node. Overlapping
+// local host's five-second tick, nearly fourteen hours of a node. Overlapping
 // Store instances may each admit up to 63 additional samples from cached headroom.
 const MaxNodeMetricSamples = limits.MaxMetricSamples
 

@@ -46,8 +46,7 @@ func (p *StaticAnalysis) pipelineLint(ctx context.Context) error {
 }
 
 func (p *StaticAnalysis) tidyDrift(ctx context.Context) error {
-	if err := sparkwing.Bash(ctx, "go mod tidy -diff").
-		MustBeEmpty("go.mod / go.sum drift detected; run `go mod tidy`"); err != nil {
+	if err := checkModuleTidy(ctx, "."); err != nil {
 		return err
 	}
 	sparkwing.Info(ctx, "go mod tidy: no drift")

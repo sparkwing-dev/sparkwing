@@ -3,8 +3,11 @@
 package wingd
 
 import (
+	"fmt"
 	"os/exec"
 	"testing"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestBackgroundProcessRenicesLinuxHolder(t *testing.T) {
@@ -14,7 +17,7 @@ func TestBackgroundProcessRenicesLinuxHolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := child.Start(); err != nil {
-		t.Skipf("cat is unavailable: %v", err)
+		testenv.Unavailable(t, fmt.Sprintf("cat is unavailable: %v", err))
 	}
 	t.Cleanup(func() {
 		_ = stdin.Close()
