@@ -424,6 +424,7 @@ func TestBurstOwnerLeavesAJobItsFullMemoryCannotFit(t *testing.T) {
 		fixture, host, input := burstRun(t, machine, runstate.NodeRow{Ref: runspec.NodeRef{NodeID: "job"}, ReadyAt: &ready, Execution: runspec.JobExecutionSettings{MemoryBytes: 1 << 30}})
 		host.Executor = ownerNodeFunc(func(context.Context, NodeInput) error {
 			t.Error("the owner executed a job its full memory cannot fit")
+			fixture.finishElsewhere("job")
 			return nil
 		})
 		done := make(chan error, 1)

@@ -87,7 +87,8 @@ func TestAwaitChildWarnsWhenAChildCannotGetItsMemory(t *testing.T) {
 	}{
 		{"the parent reserved the memory", 6 * gib, 4 * gib, []wingwire.Holder{other}, "Parent memory reservation may be blocking AwaitChild"},
 		{"the parent is all that keeps the machine busy", 0, 8 * gib, nil, "Parent job may be blocking AwaitChild"},
-		{"another job is running too", 0, 8 * gib, []wingwire.Holder{other}, ""},
+		{"the machine cannot free it while others run too", 0, 8 * gib, []wingwire.Holder{other}, "Parent job may be blocking AwaitChild"},
+		{"another job reserved the memory", 0, 8 * gib, []wingwire.Holder{{RunID: "other", ParticipantID: "other", Resources: wingwire.HostResources{Cores: 1, MemoryBytes: 6 * gib}}}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var logs bytes.Buffer

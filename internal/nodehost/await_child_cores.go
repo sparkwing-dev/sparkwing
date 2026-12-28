@@ -36,14 +36,13 @@ func (a *awaitChildCores) check(ctx context.Context, logger *slog.Logger, child 
 	if err != nil {
 		return
 	}
-	var held wingwire.HostResources
-	alone := true
+	var held, running wingwire.HostResources
 	for _, holder := range state.Holders {
 		if holder.RunID == a.parentRun && holder.ParticipantID == a.participant {
 			held = holder.Resources
-		} else if holder.Resources != (wingwire.HostResources{}) {
-			alone = false
 		}
+		running.Cores += holder.Resources.Cores
+		running.MemoryBytes += holder.Resources.MemoryBytes
 	}
 	if held == (wingwire.HostResources{}) {
 		return
@@ -53,11 +52,11 @@ func (a *awaitChildCores) check(ctx context.Context, logger *slog.Logger, child 
 		if waiter.RunID != child || !strings.HasPrefix(waiter.ParticipantID, prefix) || len(waiter.WaitingOn) != 1 {
 			continue
 		}
-		label, unit, parentHeld, requested := "CPU", "cores", held.Cores, waiter.Resources.Cores
+		label, unit, parentHeld, allHeld, requested := "CPU", "cores", held.Cores, running.Cores, waiter.Resources.Cores
 		switch waiter.WaitingOn[0] {
 		case "cores":
 		case "memory":
-			label, unit, parentHeld, requested = "memory", "memory_bytes", float64(held.MemoryBytes), float64(waiter.Resources.MemoryBytes)
+			label, unit, parentHeld, allHeld, requested = "memory", "memory_bytes", float64(held.MemoryBytes), float64(running.MemoryBytes), float64(waiter.Resources.MemoryBytes)
 		default:
 			continue
 		}
@@ -73,9 +72,9 @@ func (a *awaitChildCores) check(ctx context.Context, logger *slog.Logger, child 
 		}
 		blocker := "Parent " + label + " reservation"
 		if requested > available+parentHeld {
-			// safety: a request the machine cannot offer starts only when nothing else runs, so a parent that is
-			// the last job running holds its child back whatever it reserved.
-			if !alone {
+			// safety: a request above everything free or reserved starts only when nothing else runs, so any running
+			// parent holds its child back whatever it reserved. A smaller one may only be waiting for another job.
+			if requested <= available+allHeld {
 				continue
 			}
 			blocker = "Parent job"
