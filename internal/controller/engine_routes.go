@@ -388,12 +388,8 @@ func engineLookupError(err error) error {
 	if errors.As(err, &unpriced) {
 		return &apierr.Error{Code: apierr.Conflict, Message: unpriced.Error(), Details: map[string]any{"reason": unpricedCPUClassCode}}
 	}
-	var sqlErr interface{ SQLState() string }
-	if errors.As(err, &sqlErr) {
-		switch sqlErr.SQLState() {
-		case "40001", "40P01", "55P03":
-			return errors.Join(&apierr.Error{Code: hosterr.Unavailable, Message: "transaction is temporarily unavailable", Details: map[string]any{"retry_after_ms": 1000}}, err)
-		}
+	if store.IsPostgresRetryable(err) {
+		return errors.Join(&apierr.Error{Code: hosterr.Unavailable, Message: "transaction is temporarily unavailable", Details: map[string]any{"retry_after_ms": 1000}}, err)
 	}
 	var transition *store.ErrIllegalTransition
 	if errors.As(err, &transition) {

@@ -4,16 +4,15 @@ package repos
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func typeScriptRepo(t *testing.T, pipeline string) string {
 	t.Helper()
-	if _, err := exec.LookPath("node"); err != nil {
-		t.Skip("node is not on PATH")
-	}
+	testenv.Tool(t, "node")
 	sdk, err := filepath.Abs(filepath.Join("..", "..", "sdk", "typescript"))
 	if err != nil {
 		t.Fatal(err)

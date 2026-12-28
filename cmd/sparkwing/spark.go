@@ -18,6 +18,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
 	"github.com/sparkwing-dev/sparkwing/internal/gotoolchain"
 	"github.com/sparkwing-dev/sparkwing/internal/sparks"
+	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 	"github.com/sparkwing-dev/sparkwing/pkg/color"
 	"github.com/sparkwing-dev/sparkwing/pkg/projectconfig"
 )
@@ -444,6 +445,11 @@ func runSparksAdd(inv clisurface.Invocation) error {
 	if err != nil {
 		return err
 	}
+	project, err := userconfig.LockProject(context.Background(), sparkwingDir)
+	if err != nil {
+		return err
+	}
+	defer project.Unlock()
 	m, path, err := loadManifestForWrite(sparkwingDir)
 	if err != nil {
 		return err
@@ -457,7 +463,7 @@ func runSparksAdd(inv clisurface.Invocation) error {
 	m.Libraries = append(m.Libraries, sparks.Library{
 		Name: libName, Source: source, Version: version,
 	})
-	if err := writeSparksYAML(path, m); err != nil {
+	if err := writeSparksYAML(project, m); err != nil {
 		return err
 	}
 	return writeSparkMutation("added", m.Libraries[len(m.Libraries)-1], path, output)
@@ -477,6 +483,11 @@ func runSparksRemove(inv clisurface.Invocation) error {
 	if err != nil {
 		return err
 	}
+	project, err := userconfig.LockProject(context.Background(), sparkwingDir)
+	if err != nil {
+		return err
+	}
+	defer project.Unlock()
 	m, path, err := loadManifestForWrite(sparkwingDir)
 	if err != nil {
 		return err
@@ -493,7 +504,7 @@ func runSparksRemove(inv clisurface.Invocation) error {
 	}
 	removed := m.Libraries[idx]
 	m.Libraries = append(m.Libraries[:idx], m.Libraries[idx+1:]...)
-	if err := writeSparksYAML(path, m); err != nil {
+	if err := writeSparksYAML(project, m); err != nil {
 		return err
 	}
 	return writeSparkMutation("removed", removed, path, output)
@@ -529,7 +540,11 @@ func resolveVendorModulePath(module string) string {
 }
 
 func runSparksInflate(inv clisurface.Invocation) error {
-	return runSparksInflateCommand(context.Background(), inv, os.Stdout, defaultSparkwingDir, sparks.Vendor)
+	// safety: go runs in its own process group, where Ctrl-C reaches it only through ctx.
+	ctx, stop, raise := interruptContext()
+	defer raise()
+	defer stop()
+	return runSparksInflateCommand(ctx, inv, os.Stdout, defaultSparkwingDir, sparks.Vendor)
 }
 
 func runSparksInflateCommand(ctx context.Context, inv clisurface.Invocation, out io.Writer,
@@ -603,6 +618,6 @@ func sparksResolveAndWrite(ctx context.Context, sparkwingDir string) (bool, erro
 	return sparks.ResolveAndWrite(ctx, sparkwingDir, m)
 }
 
-func writeSparksYAML(path string, m *sparks.Manifest) error {
-	return projectconfig.WriteSparksSection(path, m.Libraries)
+func writeSparksYAML(project *userconfig.LockedProject, m *sparks.Manifest) error {
+	return projectconfig.WriteSparksSection(filepath.Join(project.Dir(), projectconfig.Filename), m.Libraries)
 }

@@ -5,19 +5,18 @@ package jobs
 import (
 	"bufio"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestReleaseLintWaitsForAnotherTree(t *testing.T) {
-	if _, err := exec.LookPath("flock"); err != nil {
-		t.Skip("flock is unavailable")
-	}
+	testenv.Tool(t, "flock")
 	repo := t.TempDir()
 	t.Chdir(repo)
 	lock, err := os.Create(filepath.Join(repo, "lint.lock"))

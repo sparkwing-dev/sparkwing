@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/sourceurl"
@@ -1107,17 +1109,12 @@ func TestTeamScheduleIDKeepsTheOperatorsIDsAndSeparatesTeams(t *testing.T) {
 	}
 }
 
-type transactionFailure string
-
-func (e transactionFailure) Error() string    { return string(e) }
-func (e transactionFailure) SQLState() string { return string(e) }
-
 func TestTickRetriesAbortedIntakeWithoutConsumingTheDueInstant(t *testing.T) {
-	for _, code := range []transactionFailure{"40P01", "40001", "55P03"} {
-		t.Run(string(code), func(t *testing.T) {
+	for _, code := range []string{"40P01", "40001", "55P03"} {
+		t.Run(code, func(t *testing.T) {
 			h := newHarness(t, at(t, "2026-01-01T00:00:30Z"))
 			row := armOne(t, h, writeRepo(t, "retry", everyMinute))
-			h.launcher.launchErr = code
+			h.launcher.launchErr = fmt.Errorf("launch: %w", &pgconn.PgError{Code: code})
 			h.clock.set(at(t, "2026-01-01T00:01:05Z"))
 			report, err := h.svc.Tick(t.Context(), false)
 			if err != nil {

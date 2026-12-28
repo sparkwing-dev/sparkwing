@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 // The helper runs the real startup and fail-stop path in a separate process.
@@ -29,7 +31,7 @@ func TestControllerPostgresFailStopAndStandby(t *testing.T) {
 	}
 	dsn := os.Getenv("SPARKWING_TEST_PG_URL")
 	if dsn == "" {
-		t.Skip("SPARKWING_TEST_PG_URL not set")
+		testenv.NoPostgres(t, "SPARKWING_TEST_PG_URL not set")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()

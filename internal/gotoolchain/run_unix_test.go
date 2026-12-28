@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
 )
@@ -140,5 +141,40 @@ func TestCancelledProbeStopsItsChildren(t *testing.T) {
 		if process.PID == child && !process.Terminated() {
 			t.Fatalf("the probe's child %d survived cancellation in state %q", child, process.State)
 		}
+	}
+}
+
+func TestRunHoldingProjectStopsTheCommandAndItsChildrenAtTheLimit(t *testing.T) {
+	original := projectHoldLimit
+	t.Cleanup(func() { projectHoldLimit = original })
+	projectHoldLimit = time.Second
+	alive, held, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer alive.Close()
+	// safety: far past the limit, so a command that outlives the limit ends here with another error.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-c", "sleep 60 & wait")
+	cmd.Dir = t.TempDir()
+	// safety: the child holds the pipe open for as long as it lives, and outlives a kill of the shell alone.
+	cmd.ExtraFiles = []*os.File{held}
+
+	err = RunHoldingProject(ctx, cmd)
+
+	want := "stopped after 1s so other sparkwing commands can edit the project; to finish, run `sh -c sleep 60 & wait` in " + cmd.Dir
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), want) {
+		t.Errorf("RunHoldingProject = %v, want an error with %q", err, want)
+	}
+	if err := held.Close(); err != nil {
+		t.Fatal(err)
+	}
+	pipe := int(alive.Fd())
+	if err := syscall.SetNonblock(pipe, true); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := syscall.Read(pipe, make([]byte, 1)); n != 0 || err != nil {
+		t.Errorf("reading the pipe the child holds = %d, %v; want its end, because no child is left", n, err)
 	}
 }

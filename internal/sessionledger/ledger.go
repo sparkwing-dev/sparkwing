@@ -16,6 +16,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/sparkwing-dev/sparkwing/internal/paths"
 )
 
 // Handle names what the sweep must kill to end the session.
@@ -128,7 +130,7 @@ func (l *Ledger) Record(rec Record) (func(), error) {
 	if rec.StartedAt.IsZero() {
 		rec.StartedAt = time.Now()
 	}
-	dir := filepath.Join(l.dir, sanitize(rec.Run), sanitize(rec.Node))
+	dir := filepath.Join(l.dir, sanitize(rec.Run), paths.JobDirName(rec.Node))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}

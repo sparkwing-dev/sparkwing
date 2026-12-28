@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestSDKInstallerNeverAnswers(t *testing.T) {
@@ -48,10 +49,7 @@ func TestSDKInstallerNeverAnswers(t *testing.T) {
 }
 
 func TestSDKInstallerKillsNestedProcessGroups(t *testing.T) {
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		t.Skip("bash unavailable")
-	}
+	bash := testenv.Tool(t, "bash")
 	input, hold, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)

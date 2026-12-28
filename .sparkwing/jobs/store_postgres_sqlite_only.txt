@@ -250,7 +250,6 @@ plan_validation_runtime_test.go
 policy_construction_test.go
 pool_launcher_test.go
 profile_scope_property_test.go
-protocol_err_test.go
 proven_repository_claim_test.go
 proven_repository_host_test.go
 provision_origins_test.go

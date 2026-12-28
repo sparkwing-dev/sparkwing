@@ -80,7 +80,7 @@ type deploymentRecord struct {
 }
 
 func deploymentRecordPath(stateDB string) string {
-	return filepath.Join(filepath.Dir(stateDB), "deployment.json")
+	return filepath.Join(filepath.Dir(stateDB), store.DeploymentRecordName)
 }
 
 func deploymentRecordBytes(ctx context.Context, cfg deployment.Config, credentialsDir, epochDir string, st *store.Store) ([]byte, error) {

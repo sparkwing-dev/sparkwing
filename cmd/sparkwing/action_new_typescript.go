@@ -16,9 +16,11 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
+	"github.com/sparkwing-dev/sparkwing/internal/gotoolchain"
 	"github.com/sparkwing-dev/sparkwing/internal/pipelineentry"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
+	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 	"github.com/sparkwing-dev/sparkwing/pkg/projectconfig"
 )
 
@@ -52,33 +54,30 @@ const typeScriptConfig = `{
 const typeScriptDocsPointer = "// TypeScript API: `sparkwing docs read --topic sdk` pairs each Go example with its\n" +
 	"// TypeScript form, and `sparkwing docs read --topic sdk-typescript-reference` lists every export.\n"
 
-func scaffoldTypeScriptPipeline(cwd string, inv clisurface.Invocation, mode string) error {
+func scaffoldTypeScriptPipeline(project *userconfig.LockedProject, found bool, inv clisurface.Invocation) (pipelineFiles, error) {
+	dir := project.Dir()
 	name := inv.Value("pipeline")
 	trigger, err := resolveTrigger(builtinShape{}, parseOnFlag(inv.Flags["on"]), inv.Has("on"))
 	if err != nil {
-		return err
-	}
-	dir, found := walkUpForSparkwing(cwd)
-	if !found {
-		dir = filepath.Join(cwd, ".sparkwing")
+		return pipelineFiles{}, err
 	}
 	if cfg, err := projectconfig.Load(filepath.Join(dir, projectconfig.Filename)); err == nil && cfg != nil {
 		for _, pipeline := range cfg.Pipelines {
 			if pipeline.Name == name {
-				return fmt.Errorf("pipeline %q already exists in sparkwing.yaml", name)
+				return pipelineFiles{}, fmt.Errorf("pipeline %q already exists in sparkwing.yaml", name)
 			}
 		}
 	}
 	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-		return errors.New("pipeline new: this project uses the Go SDK; select a Go template or create the TypeScript pipeline in another checkout")
+		return pipelineFiles{}, errors.New("pipeline new: this project uses the Go SDK; select a Go template or create the TypeScript pipeline in another checkout")
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "jobs"), 0o755); err != nil {
-		return err
+		return pipelineFiles{}, err
 	}
 	configPath := filepath.Join(dir, projectconfig.Filename)
 	if _, err := os.Stat(configPath); errors.Is(err, os.ErrNotExist) {
 		if err := os.WriteFile(configPath, []byte("pipelines: []\n"), 0o644); err != nil {
-			return err
+			return pipelineFiles{}, err
 		}
 	}
 	manifestPath := filepath.Join(dir, "package.json")
@@ -86,34 +85,34 @@ func scaffoldTypeScriptPipeline(cwd string, inv clisurface.Invocation, mode stri
 	if errors.Is(err, os.ErrNotExist) {
 		manifest = []byte(fmt.Sprintf("{\n  \"private\": true,\n  \"type\": \"module\",\n  \"main\": \"index.ts\",\n  \"dependencies\": {\"@sparkwing/sdk\": %s},\n  \"devDependencies\": {\"@types/node\": %s, \"typescript\": %s}\n}\n", strconv.Quote(typeScriptSDKVersion), strconv.Quote(typeScriptNodeTypesVersion), strconv.Quote(typeScriptCompilerVersion)))
 		if err := os.WriteFile(manifestPath, manifest, 0o644); err != nil {
-			return err
+			return pipelineFiles{}, err
 		}
 		if err := writeTypeScriptConfig(dir); err != nil {
-			return err
+			return pipelineFiles{}, err
 		}
 	} else if err != nil {
-		return err
+		return pipelineFiles{}, err
 	}
 	var pkg struct {
 		Main string `json:"main"`
 	}
 	if err := json.Unmarshal(manifest, &pkg); err != nil {
-		return err
+		return pipelineFiles{}, err
 	}
 	if pkg.Main == "" {
-		return errors.New("pipeline new: package.json needs a main TypeScript entry, such as index.ts")
+		return pipelineFiles{}, errors.New("pipeline new: package.json needs a main TypeScript entry, such as index.ts")
 	}
 	entry := filepath.Join(dir, filepath.FromSlash(pkg.Main))
 	body, err := os.ReadFile(entry)
 	if errors.Is(err, os.ErrNotExist) {
 		body = []byte("import { main } from \"@sparkwing/sdk\";\n\nawait main();\n")
 	} else if err != nil {
-		return err
+		return pipelineFiles{}, err
 	}
 	file := filepath.Join(dir, "jobs", name+".ts")
 	// #nosec G703 -- the pipeline name is validated as kebab-case before scaffolding in the selected project
 	if _, err := os.Stat(file); err == nil {
-		return fmt.Errorf("refusing to overwrite %s; pick a different --pipeline", file)
+		return pipelineFiles{}, fmt.Errorf("refusing to overwrite %s; pick a different --pipeline", file)
 	}
 	short := inv.Value("short")
 	if short == "" {
@@ -126,22 +125,22 @@ func scaffoldTypeScriptPipeline(cwd string, inv clisurface.Invocation, mode stri
 	source = typeScriptDocsPointer + source
 	// #nosec G703 -- the pipeline name is validated as kebab-case before scaffolding in the selected project
 	if err := os.WriteFile(file, []byte(source), 0o644); err != nil {
-		return err
+		return pipelineFiles{}, err
 	}
-	if err := appendPipelinesYAML(dir, name, kebabToPascal(name), inv.Bool("hidden"), trigger); err != nil {
+	if err := appendPipelinesYAML(project, name, kebabToPascal(name), inv.Bool("hidden"), trigger); err != nil {
 		// #nosec G703 -- rollback removes the validated pipeline filename this scaffold just wrote
-		return errors.Join(err, os.Remove(file))
+		return pipelineFiles{}, errors.Join(err, os.Remove(file))
 	}
 	relative, err := filepath.Rel(filepath.Dir(entry), file)
 	if err != nil {
-		return err
+		return pipelineFiles{}, err
 	}
 	body = append(body, []byte("\nimport "+strconv.Quote("./"+filepath.ToSlash(relative))+";\n")...)
 	// #nosec G703 -- scaffolding updates the main entry declared by the operator-selected local package.json
 	if err := os.WriteFile(entry, body, 0o644); err != nil {
-		return err
+		return pipelineFiles{}, err
 	}
-	return finishScaffold(dir, file, name, !found, trigger, mode)
+	return pipelineFiles{file, !found, trigger}, nil
 }
 
 func writeTypeScriptConfig(dir string) error {
@@ -157,7 +156,8 @@ func writeTypeScriptConfig(dir string) error {
 }
 
 // safety: the run installs the SDK with npm ci, which refuses a project without package-lock.json.
-func lockTypeScriptSkeleton(ctx context.Context, sparkwingDir string) error {
+func lockTypeScriptSkeleton(ctx context.Context, project *userconfig.LockedProject) error {
+	sparkwingDir := project.Dir()
 	args := engine.TypeScriptLockfileArgs()
 	rerun := "npm --prefix " + shellSingleQuote(sparkwingDir) + " " + strings.Join(args, " ")
 	masker := secrets.NewMasker()
@@ -174,7 +174,7 @@ func lockTypeScriptSkeleton(ctx context.Context, sparkwingDir string) error {
 	cmd.Stdout = &captured
 	cmd.Stderr = &captured
 	stop := startSpinner("resolving dependencies (`npm install --package-lock-only`)")
-	err = cmd.Run()
+	err = gotoolchain.RunHoldingProject(ctx, cmd)
 	stop()
 	if err != nil {
 		return fmt.Errorf("pipeline new: the pipeline files are written, but creating package-lock.json failed: %w\n%s\nfix the error, then run:\n  %s", err, strings.TrimSpace(masker.Mask(captured.String())), rerun)

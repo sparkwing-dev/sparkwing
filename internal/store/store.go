@@ -114,6 +114,7 @@ type Store struct {
 	controllerWrites   controllerWriteStamp
 	runSignals         runSignals
 	retirement         retirementRotation
+	beforeOpen         sqliteHomeState
 }
 
 // Dialect reports the SQL dialect this Store was opened against.
@@ -158,6 +159,10 @@ func (s *Store) Dialect() Dialect { return s.dialect }
 // state (leases, runs, cache) is self-healing: a lost lease is reaped, a
 // lost run row reconciled.
 func Open(path string, opts ...Option) (*Store, error) {
+	found, err := inspectSQLiteHome(path)
+	if err != nil {
+		return nil, err
+	}
 	_, statErr := os.Lstat(path)
 	newDatabase := errors.Is(statErr, os.ErrNotExist)
 	if statErr != nil && !newDatabase {
@@ -171,7 +176,8 @@ func Open(path string, opts ...Option) (*Store, error) {
 		return nil, err
 	}
 	ctx := context.Background()
-	st, err := openSQL(ctx, cachedSQLiteDriver, sqliteDSN(path), DialectSQLite, path, opts)
+	evidence := Option{apply: func(s *Store) { s.beforeOpen = found }}
+	st, err := openSQL(ctx, cachedSQLiteDriver, sqliteDSN(path), DialectSQLite, path, append([]Option{evidence}, opts...))
 	if err != nil {
 		return nil, err
 	}
@@ -402,6 +408,27 @@ func retryOnBusyWithSleep(fn func() error, sleep func(time.Duration)) error {
 	return err
 }
 
+const (
+	pgUniqueViolation      = "23505"
+	pgSerializationFailure = "40001"
+	pgDeadlockDetected     = "40P01"
+	pgLockNotAvailable     = "55P03"
+)
+
+// IsPostgresRetryable reports whether Postgres refused a statement only because of concurrent transactions, so the
+// same work can succeed in a new one. IsRetryableErr also covers SQLite conflicts and expired deadlines.
+func IsPostgresRetryable(err error) bool {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) {
+		return false
+	}
+	switch pgErr.Code {
+	case pgSerializationFailure, pgDeadlockDetected, pgLockNotAvailable:
+		return true
+	}
+	return false
+}
+
 // IsRetryableErr reports whether a store call failed for want of capacity or time rather than because of what it
 // read or wrote: a lock conflict, a Postgres lock timeout, or an expired deadline. A caller answers it with a
 // retryable unavailable error instead of an internal one.
@@ -421,8 +448,7 @@ func isBusyErr(err error) bool {
 	if err == nil || isRunCancellationNotificationError(err) {
 		return false
 	}
-	var pgErr *pgconn.PgError
-	if isPGConflict(err) || errors.As(err, &pgErr) && pgErr.Code == "55P03" {
+	if IsPostgresRetryable(err) {
 		return true
 	}
 	var sqliteErr *sqlite.Error
@@ -441,23 +467,7 @@ func isPGConflict(err error) bool {
 		return false
 	}
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && (pgErr.Code == "40P01" || pgErr.Code == "40001")
-}
-
-// IsProtocolErr reports whether err is a SQLite "locking protocol" /
-// SQLITE_PROTOCOL condition: the WAL shared-memory lock range is
-// saturated by another live connection. Unlike SQLITE_BUSY it is not
-// resolved by retrying -- it clears only when the conflicting process
-// releases its locks or exits -- so pollers treat it as immediately
-// terminal instead of waiting out a busy budget. Matched on the stable
-// message text.
-func IsProtocolErr(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "locking protocol") ||
-		strings.Contains(msg, "sqlite_protocol")
+	return errors.As(err, &pgErr) && (pgErr.Code == pgDeadlockDetected || pgErr.Code == pgSerializationFailure)
 }
 
 // InvocationSecretArgsKey labels argument classification in the reporting view.
@@ -1302,12 +1312,19 @@ type Trigger struct {
 const DefaultLeaseDuration = 3 * time.Minute
 
 func isUniqueViolation(err error) bool {
-	if err == nil {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code == pgUniqueViolation
+	}
+	var sqliteErr *sqlite.Error
+	if !errors.As(err, &sqliteErr) {
 		return false
 	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "unique constraint") ||
-		strings.Contains(msg, "duplicate key value")
+	switch sqliteErr.Code() {
+	case sqlite3.SQLITE_CONSTRAINT_UNIQUE, sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY, sqlite3.SQLITE_CONSTRAINT_ROWID:
+		return true
+	}
+	return false
 }
 
 // GetTrigger returns one tenant trigger's sealed display and queue state.
@@ -1499,6 +1516,9 @@ func (s *Store) createBaseline(ctx context.Context, path string) error {
 			return errors.New("sparkwing: this database is not empty and is not a Sparkwing store " +
 				"(it holds tables but no sparkwing_schema_version); point sparkwing at an empty database")
 		}
+		if s.beforeOpen.heldStore && s.beforeOpen.storeFile {
+			return storeEmptiedError(path)
+		}
 	default:
 		if version > expectedSchemaVersion {
 			return schemaMismatchError(version, path)
@@ -1546,7 +1566,14 @@ func (s *Store) createBaseline(ctx context.Context, path string) error {
 	if err := seedSignUpGateTx(ctx, tx); err != nil {
 		return fmt.Errorf("seed sign-up gate: %w", err)
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil { //nolint:contextcheck // Commit uses the context captured by beginTx.
+		return err
+	}
+	if s.beforeOpen.heldStore {
+		slog.Warn("created a new store in a home that has held one", "store", path,
+			"action", "if you did not move the old store aside, stop the controller and follow `sparkwing docs read --topic backup-restore`")
+	}
+	return nil
 }
 
 func recordedSchemaVersion(ctx context.Context, tx *storeTx) (int, error) {

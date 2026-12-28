@@ -12,6 +12,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/internal/storetest"
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 type deliveryFixture struct {
@@ -81,7 +82,7 @@ func assertIdlePollOpensNoWriteTransaction(t *testing.T, poll func(*testing.T, *
 				s = store.OpenTracedSQLiteForTest(t, filepath.Join(t.TempDir(), "state.db"), trace)
 			case "postgres":
 				if os.Getenv(storetest.URLEnv) == "" {
-					t.Skip(storetest.URLEnv + " not set")
+					testenv.NoPostgres(t, storetest.URLEnv+" not set")
 				}
 				s = store.OpenTracedPostgresForTest(t, freshPostgresDatabase(t), trace)
 			}

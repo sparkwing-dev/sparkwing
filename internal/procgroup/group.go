@@ -1,11 +1,14 @@
 package procgroup
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os/exec"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -32,6 +35,11 @@ const guardedSessionPollInterval = 10 * time.Millisecond
 
 const guardedSessionMaxPollInterval = 100 * time.Millisecond
 
+// safety: an exit holds its locks almost to its end and slows with resident memory: 0.2 ms near zero, at most 7 ms
+// at 256 MB, 31 ms at 1 GB and 80 ms at 3 GB, so about 4 to 6 GB reaches this limit. A stranger stuck in its exit
+// must not hold a cleanup it does not belong to for longer.
+const unknownExitLimit = 100 * time.Millisecond
+
 const descendantMaxPollInterval = time.Second
 
 const descendantEscalationInterval = 200 * time.Millisecond
@@ -43,6 +51,10 @@ type Info struct {
 	State   string
 
 	Birth string
+
+	// Exiting marks a process that accepts no more signals but still holds files and locks.
+	// Its Session is zero when no live member of its group tells which session it is in.
+	Exiting bool
 }
 
 // Terminated reports whether the kernel has finished executing the process.
@@ -77,7 +89,7 @@ type Group struct {
 	waitErr    error
 	session    bool
 	inspectMu  sync.Mutex
-	inspect    func(int, bool, bool) (bool, error)
+	inspect    func(*sessionCleanup, int, bool, bool) (bool, error)
 }
 
 func Supported() error { return platformSupport() }
@@ -97,24 +109,25 @@ func CaptureSession(pid int) (SessionIdentity, error) {
 }
 
 func SessionEmpty(identity SessionIdentity) (bool, error) {
-	return inspectSession(identity)
+	return (&sessionCleanup{ids: []int{identity.SessionID}}).inspectSession(identity)
 }
 
 func TerminateSession(identity SessionIdentity) error {
-	empty, err := inspectSession(identity)
+	cleanup := &sessionCleanup{ids: []int{identity.SessionID}}
+	empty, err := cleanup.inspectSession(identity)
 	if err != nil || empty {
 		return err
 	}
 	if err := signalGuardSession(identity.SessionID, false); err != nil {
 		return err
 	}
-	if empty, err := waitSessionEmpty(identity, guardedSessionTerminateGrace); err != nil || empty {
+	if empty, err := cleanup.waitSessionEmpty(identity, guardedSessionTerminateGrace); err != nil || empty {
 		return err
 	}
 	if err := signalGuardSession(identity.SessionID, true); err != nil {
 		return err
 	}
-	empty, err = waitSessionEmpty(identity, guardedSessionTerminateTimeout)
+	empty, err = cleanup.waitSessionEmpty(identity, guardedSessionTerminateTimeout)
 	if err != nil {
 		return err
 	}
@@ -125,14 +138,15 @@ func TerminateSession(identity SessionIdentity) error {
 }
 
 func KillSession(identity SessionIdentity) error {
-	empty, err := inspectSession(identity)
+	cleanup := &sessionCleanup{ids: []int{identity.SessionID}}
+	empty, err := cleanup.inspectSession(identity)
 	if err != nil || empty {
 		return err
 	}
 	if err := signalGuardSession(identity.SessionID, true); err != nil {
 		return err
 	}
-	empty, err = waitSessionEmpty(identity, guardedSessionTerminateTimeout)
+	empty, err = cleanup.waitSessionEmpty(identity, guardedSessionTerminateTimeout)
 	if err != nil {
 		return err
 	}
@@ -168,14 +182,14 @@ func (p *backoffPoll) next() time.Duration {
 	return current
 }
 
-func waitSessionEmpty(identity SessionIdentity, timeout time.Duration) (bool, error) {
+func (c *sessionCleanup) waitSessionEmpty(identity SessionIdentity, timeout time.Duration) (bool, error) {
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
 	poll := newBackoffPoll(guardedSessionPollInterval, guardedSessionMaxPollInterval)
 	timer := time.NewTimer(poll.next())
 	defer timer.Stop()
 	for {
-		empty, err := inspectSession(identity)
+		empty, err := c.inspectSession(identity)
 		if err != nil || empty {
 			return empty, err
 		}
@@ -188,15 +202,109 @@ func waitSessionEmpty(identity SessionIdentity, timeout time.Duration) (bool, er
 	}
 }
 
-func inspectSession(identity SessionIdentity) (bool, error) {
+func (c *sessionCleanup) inspectSession(identity SessionIdentity) (bool, error) {
 	if err := validateSessionIdentity(identity); err != nil {
 		return false, err
 	}
+	return c.settleExits(func(processes []Info) (bool, error) {
+		return inspectSessionTable(processes, identity)
+	})
+}
+
+// LiveSessions reports which sessions hold a process that is live or still exiting. An exiting
+// process is recognized in the leader's own group of each session in ids, and in a group with a live
+// member. In any other group its session is unknown, and LiveSessions waits up to unknownExitLimit for
+// it to finish.
+func LiveSessions(ids []int) (map[int]bool, error) {
+	live := map[int]bool{}
+	_, err := (&sessionCleanup{ids: ids}).settleExits(func(processes []Info) (bool, error) {
+		for _, process := range processes {
+			if process.Session != 0 && !process.Terminated() {
+				live[process.Session] = true
+			}
+		}
+		return true, nil
+	})
+	return live, err
+}
+
+var unknownExitLog = func(sessions []int, exiting []Info) {
+	processes := make([]string, len(exiting))
+	for i, process := range exiting {
+		processes[i] = fmt.Sprintf("pid %d group %d", process.PID, process.Group)
+	}
+	slog.Warn("session cleanup stopped waiting for exiting processes whose session is unknown; "+
+		"if a later job finds a file locked, check these processes",
+		"sessions", sessions, "processes", strings.Join(processes, ", "), "waited", unknownExitLimit.String())
+}
+
+// safety: groups holds the session of each process group in the latest listing, so an exiting process
+// is recognized after its group's last live member is gone. It serves one cleanup, because a later
+// one can meet a reused group number.
+type sessionCleanup struct {
+	ids    []int
+	groups map[int]int
+}
+
+func (c *sessionCleanup) list() ([]Info, error) {
 	processes, err := sessionProcessTable(true)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	return inspectSessionTable(processes, identity)
+	groups := make(map[int]int)
+	for _, id := range c.ids {
+		// safety: a session leader's PID also numbers its own group, so it names the session
+		// even when every member is already exiting at the first listing.
+		groups[id] = id
+	}
+	for _, process := range processes {
+		if !process.Exiting && process.Session != 0 {
+			groups[process.Group] = process.Session
+		}
+	}
+	for i, process := range processes {
+		if process.Exiting {
+			processes[i].Session = cmp.Or(groups[process.Group], c.groups[process.Group])
+			groups[process.Group] = processes[i].Session
+		}
+	}
+	c.groups = groups
+	return processes, nil
+}
+
+// safety: an exiting process of unknown session may still hold this session's files, so
+// empty is believed once those in the first listing are gone. One first seen later is taken for a
+// stranger's; a child of unknown session forked just before its parent's exit, and itself exiting by
+// the next listing, is missed.
+func (c *sessionCleanup) settleExits(inspect func([]Info) (bool, error)) (bool, error) {
+	var deadline time.Time
+	var exiting []Info
+	for first := true; ; first = false {
+		processes, err := c.list()
+		if err != nil {
+			return false, err
+		}
+		if empty, err := inspect(processes); err != nil || !empty {
+			return false, err
+		}
+		exiting = slices.DeleteFunc(processes, func(process Info) bool {
+			return !process.Exiting || process.Session != 0 || !first && !slices.ContainsFunc(exiting, func(seen Info) bool {
+				return seen.PID == process.PID && seen.Birth == process.Birth
+			})
+		})
+		if len(exiting) == 0 {
+			return true, nil
+		}
+		if first {
+			// safety: a listing on a busy machine can outlast the limit, and only a second one shows a
+			// child that an exiting process forked during the first, so the limit starts here.
+			deadline = time.Now().Add(unknownExitLimit)
+		} else if !time.Now().Before(deadline) {
+			unknownExitLog(c.ids, exiting)
+			return true, nil
+		}
+		time.Sleep(guardedSessionPollInterval)
+	}
 }
 
 func validateSessionIdentity(identity SessionIdentity) error {
@@ -306,10 +414,12 @@ func (g *Group) SetDescendantProbe(probe func(group int, exited, session bool) (
 		g.inspect = descendantsEmpty
 		return
 	}
-	g.inspect = probe
+	g.inspect = func(_ *sessionCleanup, group int, exited, session bool) (bool, error) {
+		return probe(group, exited, session)
+	}
 }
 
-func (g *Group) descendantProbe() func(int, bool, bool) (bool, error) {
+func (g *Group) descendantProbe() func(*sessionCleanup, int, bool, bool) (bool, error) {
 	g.inspectMu.Lock()
 	defer g.inspectMu.Unlock()
 	return g.inspect
@@ -340,7 +450,7 @@ func (g *Group) Finish(ctx context.Context, grace time.Duration) error {
 	if err := g.awaitLeader(ctx); err != nil {
 		return fmt.Errorf("%w: wait for group %d leader: %w", ErrCleanup, g.id, err)
 	}
-	return g.finish(ctx, grace)
+	return g.finish(ctx, grace, &sessionCleanup{ids: []int{g.id}})
 }
 
 func (g *Group) Terminate(ctx context.Context, grace time.Duration) error {
@@ -367,6 +477,14 @@ func (g *Group) terminate(ctx context.Context, grace time.Duration, record bool)
 		err := g.waitErr
 		g.finishMu.Unlock()
 		return attribution, err
+	}
+	cleanup := &sessionCleanup{ids: []int{g.id}}
+	if g.session {
+		// safety: a descendant can begin its exit at the signal below, so its group is learned first.
+		if _, err := cleanup.list(); err != nil {
+			g.finishMu.Unlock()
+			return attribution, fmt.Errorf("%w: list session %d before terminating it: %w", ErrCleanup, g.id, err)
+		}
 	}
 	var err error
 	if record {
@@ -404,10 +522,10 @@ func (g *Group) terminate(ctx context.Context, grace time.Duration, record bool)
 	if err := g.awaitLeader(ctx); err != nil {
 		return attribution, fmt.Errorf("%w: wait for killed group %d leader: %w", ErrCleanup, g.id, err)
 	}
-	return attribution, g.finish(ctx, grace)
+	return attribution, g.finish(ctx, grace, cleanup)
 }
 
-func (g *Group) finish(ctx context.Context, grace time.Duration) error {
+func (g *Group) finish(ctx context.Context, grace time.Duration, cleanup *sessionCleanup) error {
 	// safety: the cleanup slot serialises cleanups so only one reaps, while
 	// finishMu stays free during the descendant wait, which has no bound. Kill
 	// signals without either, and Terminate leaves on its own deadline rather
@@ -425,7 +543,7 @@ func (g *Group) finish(ctx context.Context, grace time.Duration) error {
 	if err := g.leaderExitError(); err != nil {
 		return fmt.Errorf("%w: observe group %d leader: %w", ErrCleanup, g.id, err)
 	}
-	if err := g.emptyDescendants(ctx, grace); err != nil {
+	if err := g.emptyDescendants(ctx, grace, cleanup); err != nil {
 		return fmt.Errorf("%w: %w", ErrCleanup, err)
 	}
 	g.finishMu.Lock()
@@ -490,8 +608,8 @@ func boundedContext(parent context.Context, d time.Duration) (context.Context, c
 	return context.WithTimeout(parent, d)
 }
 
-func (g *Group) emptyDescendants(ctx context.Context, grace time.Duration) error {
-	empty, err := g.descendantProbe()(g.id, true, g.session)
+func (g *Group) emptyDescendants(ctx context.Context, grace time.Duration, cleanup *sessionCleanup) error {
+	empty, err := g.descendantProbe()(cleanup, g.id, true, g.session)
 	if err != nil || empty {
 		return err
 	}
@@ -499,7 +617,7 @@ func (g *Group) emptyDescendants(ctx context.Context, grace time.Duration) error
 		return err
 	}
 	graceCtx, cancel := boundedContext(ctx, grace)
-	err = g.waitDescendantsEmpty(graceCtx)
+	err = g.waitDescendantsEmpty(graceCtx, cleanup)
 	cancel()
 	if err == nil {
 		return nil
@@ -507,16 +625,16 @@ func (g *Group) emptyDescendants(ctx context.Context, grace time.Duration) error
 	if err := signalKill(g.id, true, g.session); err != nil {
 		return err
 	}
-	return g.waitDescendantsEmpty(ctx)
+	return g.waitDescendantsEmpty(ctx, cleanup)
 }
 
-func (g *Group) waitDescendantsEmpty(ctx context.Context) error {
+func (g *Group) waitDescendantsEmpty(ctx context.Context, cleanup *sessionCleanup) error {
 	poll := newBackoffPoll(guardedSessionPollInterval, descendantMaxPollInterval)
 	timer := time.NewTimer(poll.next())
 	defer timer.Stop()
 	reported := false
 	for {
-		empty, err := g.descendantProbe()(g.id, true, g.session)
+		empty, err := g.descendantProbe()(cleanup, g.id, true, g.session)
 		if err != nil {
 			return err
 		}
@@ -540,6 +658,6 @@ func (g *Group) waitDescendantsEmpty(ctx context.Context) error {
 
 func List() ([]Info, error) { return processTable(false) }
 
-func ListSessions() ([]Info, error) { return processTable(true) }
+func ListSessions() ([]Info, error) { return (&sessionCleanup{}).list() }
 
 func IgnoreTermination() { ignoreTermination() }

@@ -3,17 +3,16 @@
 package procgroup
 
 import (
-	"fmt"
+	"errors"
 	"log/slog"
 	"strconv"
 	"sync"
-	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
 
-var darwinProcessListing = func() ([]byte, error) {
-	return unix.SysctlRaw("kern.proc.all")
+var darwinProcessListing = func() ([]unix.KinfoProc, error) {
+	return unix.SysctlKinfoProcSlice("kern.proc.all")
 }
 
 var (
@@ -28,38 +27,40 @@ func reportNativeFallback(err error) {
 }
 
 func nativeProcessTable(withSessions bool) ([]Info, bool) {
-	raw, err := darwinProcessListing()
+	rows, err := darwinProcessListing()
 	if err != nil {
 		reportNativeFallback(err)
 		return nil, false
 	}
-	size := int(unsafe.Sizeof(unix.KinfoProc{}))
-	if len(raw) < size {
-		reportNativeFallback(fmt.Errorf("kernel process listing returned %d bytes, short of one %d-byte record", len(raw), size))
+	if len(rows) == 0 {
+		reportNativeFallback(errors.New("kernel process listing returned no processes"))
 		return nil, false
 	}
-	processes := make([]Info, 0, len(raw)/size)
-	for start := 0; start+size <= len(raw); start += size {
-		// #nosec G103 -- decodes a fixed-size kernel struct from a bounds-checked buffer
-		process := *(*unix.KinfoProc)(unsafe.Pointer(&raw[start]))
+	processes := make([]Info, 0, len(rows))
+	for _, process := range rows {
 		pid := int(process.Proc.P_pid)
 		if pid <= 0 {
 			continue
 		}
-		sid := 0
+		info := Info{
+			PID:   pid,
+			Group: int(process.Eproc.Pgid),
+			State: darwinProcessState(process.Proc.P_stat),
+			Birth: darwinBirthToken(process),
+		}
 		if withSessions {
-			sid, err = unix.Getsid(pid)
-			if err == unix.ESRCH {
-				continue
+			info.Session, err = unix.Getsid(pid)
+			if errors.Is(err, unix.ESRCH) {
+				// safety: getsid refuses a process from the start of its exit, while the kernel still holds
+				// its files, and one already gone may have forked after the snapshot. Both count as
+				// exiting until a later listing omits them.
+				if info.Terminated() {
+					continue
+				}
+				info.Session, info.Exiting = 0, true
 			}
 		}
-		processes = append(processes, Info{
-			PID:     pid,
-			Group:   int(process.Eproc.Pgid),
-			Session: sid,
-			State:   darwinProcessState(process.Proc.P_stat),
-			Birth:   darwinBirthToken(process),
-		})
+		processes = append(processes, info)
 	}
 	return processes, true
 }

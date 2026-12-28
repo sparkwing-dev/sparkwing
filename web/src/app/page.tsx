@@ -24,6 +24,7 @@ import {
   fmtFullDate,
   fmtMsCompact,
 } from "@/lib/timeFormat";
+import ReadAlert from "@/components/ReadAlert";
 import Tooltip from "@/components/Tooltip";
 import { Sparkline } from "@/components/PipelineOverview";
 import { hasTimestamp, runTimestamp } from "@/lib/runTime";
@@ -40,6 +41,7 @@ export default function Home() {
   const [runs, setRuns] = useState<Run[]>([]);
   // null until the first successful read: unknown, not "none pending".
   const [approvals, setApprovals] = useState<Approval[] | null>(null);
+  const [approvalsError, setApprovalsError] = useState<string | null>(null);
   const [anchorMs, setAnchorMs] = useState(DEFAULT_ANCHOR_MS);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -54,9 +56,18 @@ export default function Home() {
     const isLatest = () => request === latestRefresh.current;
     const sinceHrs = Math.ceil((anchorMs + WEEK_MS) / (60 * 60 * 1000)) + 24;
     // Approvals only fill Needs Attention, so the overview does not wait on them.
-    const approvalsRead = getPendingApprovals().then((ap) => {
-      if (ap && isLatest()) setApprovals(ap);
-    });
+    const approvalsRead = getPendingApprovals().then(
+      (ap) => {
+        if (!isLatest()) return;
+        setApprovals(ap);
+        setApprovalsError(null);
+      },
+      (e) => {
+        if (isLatest()) {
+          setApprovalsError(`${e instanceof Error ? e.message : String(e)} Retrying automatically.`);
+        }
+      },
+    );
     try {
       const rs = await getRuns(
         { since: `${sinceHrs}h`, limit: OVERVIEW_RUN_LIMIT },
@@ -116,9 +127,7 @@ export default function Home() {
       </div>
 
       {loadError && (
-        <div role="alert" className="mb-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--warning)]">
-          {loadError}
-        </div>
+        <ReadAlert>{loadError}</ReadAlert>
       )}
       {!loaded ? (
         <div role="status" aria-label="Loading overview" className="animate-pulse motion-reduce:animate-none">
@@ -151,6 +160,7 @@ export default function Home() {
 
           <NeedsAttention
             approvals={approvals}
+            error={approvalsError}
             running={running.length}
           />
 
@@ -416,9 +426,11 @@ function GettingStarted() {
 
 function NeedsAttention({
   approvals,
+  error,
   running,
 }: {
   approvals: Approval[] | null;
+  error: string | null;
   running: number;
 }) {
   const nothing = approvals !== null && approvals.length === 0;
@@ -437,7 +449,8 @@ function NeedsAttention({
           </Link>
         )}
       </div>
-      {approvals === null ? (
+      {error && <ReadAlert>{error}</ReadAlert>}
+      {error && !approvals?.length ? null : approvals === null ? (
         <Panel>
           <span className="text-sm text-[var(--muted)]">Checking for pending approvals…</span>
         </Panel>

@@ -19,13 +19,12 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestLocalDoctorRecordsOnlyTheLocalTenant(t *testing.T) {
 	for _, tool := range []string{"true", "false"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("local session fixture requires %s: %v", tool, err)
-		}
+		testenv.Tool(t, tool)
 	}
 	for _, scope := range []string{"pruned", "local", "foreign"} {
 		for _, command := range []string{"true", "false"} {

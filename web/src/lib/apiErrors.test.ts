@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { before, describe, it } from "node:test";
 
 let api!: typeof import("./api");
-before(async () => { api = await import("./api"); });
+let teams!: typeof import("./teams");
+let useTeam!: typeof import("./useTeam");
+before(async () => {
+  api = await import("./api");
+  teams = await import("./teams");
+  useTeam = await import("./useTeam");
+});
 
 describe("console server failures", () => {
   it("hides raw bodies in list, approval and schedule errors", async () => {
@@ -14,7 +20,27 @@ describe("console server failures", () => {
         });
         for (const call of [
           () => api.listRuns(new URLSearchParams()),
+          () => api.getRuns(),
+          () => api.getRunAttempts("run"),
+          () => api.getNodeLogs("run", "job"),
+          () => api.searchRunLogs("run", "needle"),
+          () => api.getRunners(),
+          () => api.getPipelines(),
+          () => api.getTrends(),
           () => api.getRun("run"),
+          () => api.getNodeLogCompleteness("run", "job"),
+          () => api.getApproval("run", "job"),
+          () => api.getCron("schedule"),
+          () => api.getCrons(),
+          () => api.getPaused("run"),
+          () => api.getNodeMetrics("run", "job"),
+          () => api.searchRunsGrep("needle"),
+          () => api.getPendingApprovals(),
+          () => api.getQueue(),
+          () => api.getCapacityProfiles(),
+          () => api.getCapacityExplain("build"),
+          () => teams.getCapabilities(),
+          () => teams.getMe(),
           () => api.resolveApproval("run", "job", "approved", ""),
           () => api.pauseCron("schedule"),
         ]) {
@@ -28,6 +54,149 @@ describe("console server failures", () => {
         }
       }
     } finally {
+      globalThis.fetch = previousFetch;
+    }
+  });
+
+  it("reports a refused or unreachable read instead of an empty answer", async () => {
+    const previousFetch = globalThis.fetch;
+    const reads = {
+      "Listing runs": () => api.getRuns(),
+      "Listing attempts": () => api.getRunAttempts("run"),
+      "Reading logs": () => api.getNodeLogs("run", "job"),
+      "Searching logs": () => api.searchRunLogs("run", "needle"),
+      "Listing runners": () => api.getRunners(),
+      "Listing pipelines": () => api.getPipelines(),
+      "Reading trends": () => api.getTrends(),
+      "Reading the run": () => api.getRun("run"),
+      "Checking log completeness": () => api.getNodeLogCompleteness("run", "job"),
+      "Reading the approval": () => api.getApproval("run", "job"),
+      "Reading the schedule": () => api.getCron("schedule"),
+      "Listing schedules": () => api.getCrons(),
+      "Reading debug pauses": () => api.getPaused("run"),
+      "Reading metrics": () => api.getNodeMetrics("run", "job"),
+      "Searching runs": () => api.searchRunsGrep("needle"),
+      "Reading pending approvals": () => api.getPendingApprovals(),
+      "Reading the admission queue": () => api.getQueue(),
+      "Reading learned pricing": () => api.getCapacityProfiles(),
+      "Explaining the price": () => api.getCapacityExplain("build"),
+      "Reading capabilities": () => teams.getCapabilities(),
+    };
+    const refusals: [BodyInit, string][] = [
+      ["no access", "no access"],
+      [
+        JSON.stringify({ error: { code: "FORBIDDEN", message: "this credential cannot read runs", hint: "Sign in again." } }),
+        "this credential cannot read runs Sign in again.",
+      ],
+    ];
+    try {
+      for (const [action, read] of Object.entries(reads)) {
+        for (const [body, said] of refusals) {
+          globalThis.fetch = async () => new Response(body, { status: 403 });
+          await assert.rejects(read(), { message: `${action} failed (403): ${said}` });
+        }
+        globalThis.fetch = async () => { throw new TypeError("network down"); };
+        await assert.rejects(read(), /network down/);
+      }
+    } finally {
+      globalThis.fetch = previousFetch;
+    }
+  });
+
+  it("shows a refused action's message without its envelope", async () => {
+    const previousFetch = globalThis.fetch;
+    const body = JSON.stringify({ error: { code: "conflict", message: "already decided" } });
+    try {
+      globalThis.fetch = async () => new Response(body, { status: 409 });
+      await assert.rejects(api.resolveApproval("run", "job", "approved", ""), { message: "Resolving the approval failed (409): already decided" });
+      await assert.rejects(api.pauseCron("schedule"), { message: "Schedule pause failed (409): already decided" });
+      await assert.rejects(teams.listMembers(), { message: "List members: already decided" });
+    } finally {
+      globalThis.fetch = previousFetch;
+    }
+  });
+
+  it("says what the admission daemon's own 503 says, and fails on any other", async () => {
+    const previousFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = async () =>
+        Response.json({ error: { message: "The local admission daemon did not answer.", hint: "Restart it." } }, { status: 503 });
+      assert.deepEqual(await api.getQueue(), { daemon_error: "The local admission daemon did not answer. Restart it." });
+    } finally {
+      globalThis.fetch = previousFetch;
+    }
+  });
+
+  it("reads a 501 as no pricing here, and no other failure", async () => {
+    const previousFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = async () => new Response(null, { status: 501 });
+      assert.equal(await api.getCapacityProfiles(), null);
+      await assert.rejects(api.getTrends(), /could not complete this request/);
+      globalThis.fetch = async () => new Response(null, { status: 404 });
+      await assert.rejects(api.getCapacityProfiles(), { message: "Reading learned pricing failed (404)" });
+    } finally {
+      globalThis.fetch = previousFetch;
+    }
+  });
+
+  it("treats only a 404 as a missing run, schedule, verdict, explanation or capability set", async () => {
+    const previousFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = async () => new Response("not found", { status: 404 });
+      for (const read of [
+        () => api.getRun("run"),
+        () => api.getCron("schedule"),
+        () => api.getNodeLogCompleteness("run", "job"),
+        () => api.getCapacityExplain("build"),
+        () => teams.getCapabilities(),
+      ]) {
+        assert.equal(await read(), null);
+      }
+    } finally {
+      globalThis.fetch = previousFetch;
+    }
+  });
+
+  it("reads team state again after a failed capabilities read", async () => {
+    const previousFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = async () => new Response("not yet", { status: 403 });
+      assert.deepEqual(await useTeam.loadTeamState(), {
+        status: "unavailable",
+        message: "Reading capabilities failed (403): not yet",
+      });
+      let reads = 0;
+      globalThis.fetch = async () => {
+        reads++;
+        return Response.json({ mode: "local" });
+      };
+      assert.deepEqual(await useTeam.loadTeamState(), { status: "single-team" });
+      assert.deepEqual(await useTeam.loadTeamState(), { status: "single-team" });
+      assert.equal(reads, 1, "a successful read is shared");
+    } finally {
+      globalThis.fetch = previousFetch;
+    }
+  });
+
+  it("keeps the newer team state when an overtaken read answers last", async () => {
+    const previousFetch = globalThis.fetch;
+    const answers: ((res: Response) => void)[] = [];
+    globalThis.fetch = () => new Promise<Response>((resolve) => answers.push(resolve));
+    const seen: string[] = [];
+    let unsubscribe = () => {};
+    try {
+      const overtaken = useTeam.refreshTeamState();
+      unsubscribe = useTeam.subscribeTeamState(() => seen.push(useTeam.currentTeamState().status));
+      const latest = useTeam.refreshTeamState();
+      answers[1](Response.json({ mode: "local" }));
+      await latest;
+      answers[0](new Response("late", { status: 403 }));
+      await overtaken;
+      assert.deepEqual(seen, ["single-team"]);
+      assert.deepEqual(useTeam.currentTeamState(), { status: "single-team" });
+    } finally {
+      unsubscribe();
       globalThis.fetch = previousFetch;
     }
   });

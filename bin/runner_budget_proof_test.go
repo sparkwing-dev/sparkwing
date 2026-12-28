@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func TestRunnerBudgetProofRefusesOutsideDisposableRunner(t *testing.T) {
@@ -17,9 +19,7 @@ func TestRunnerBudgetProofWorkflowIsManualReadOnlyAndSecretFree(t *testing.T) {
 }
 
 func TestRunnerBudgetProbe(t *testing.T) {
-	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("python3 unavailable")
-	}
+	testenv.Tool(t, "python3")
 	output, err := exec.Command("python3", "-I", "runner_budget_probe_test.py", "-v").CombinedOutput()
 	if err != nil {
 		t.Fatalf("probe tests: %v\n%s", err, output)
@@ -28,9 +28,7 @@ func TestRunnerBudgetProbe(t *testing.T) {
 }
 
 func TestRunnerBudgetProofVerdict(t *testing.T) {
-	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("python3 unavailable")
-	}
+	testenv.Tool(t, "python3")
 	for _, tc := range []struct {
 		name              string
 		enforced, control float64

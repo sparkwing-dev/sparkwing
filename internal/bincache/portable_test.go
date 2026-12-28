@@ -6,12 +6,12 @@ import (
 	"encoding/hex"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/testshell"
+	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
 
 func newCheckout(t *testing.T, root string) (pipelineDir string) {
@@ -144,9 +144,7 @@ func TestCompilePipeline_IdenticalBinariesAcrossCheckoutPaths(t *testing.T) {
 	if testing.Short() {
 		t.Skip("compiles with the real toolchain")
 	}
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("go not on PATH")
-	}
+	testenv.Tool(t, "go")
 
 	sum := func(pipelineDir string) string {
 		t.Helper()
