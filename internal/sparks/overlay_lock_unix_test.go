@@ -96,8 +96,8 @@ func overlayWhileHeld(t *testing.T, sparkwingDir string) (finished bool, done <-
 func TestOverlayRewriteNeverShowsGoAHalfWrittenModfile(t *testing.T) {
 	sparkwingDir := filepath.Join(t.TempDir(), ".sparkwing")
 	overlay := filepath.Join(sparkwingDir, OverlayModfileName)
-	// safety: two bodies, because an overlay that already matches go.mod is not rewritten.
-	bodies := []string{"module consumer.example\n\ngo 1.26.0\n", "module consumer.example\n\ngo 1.27.0\n"}
+	// safety: an overlay that already matches go.mod is not rewritten, and only a change of length shows a torn write.
+	bodies := []string{"module consumer.example\n\ngo 1.26.0\n", "module consumer.example\n\ngo 1.27.0\n\nrequire example.com/longer v1.0.0\n"}
 	rewrite := func(i int) error {
 		if err := os.WriteFile(filepath.Join(sparkwingDir, "go.mod"), []byte(bodies[i%len(bodies)]), 0o644); err != nil {
 			return err

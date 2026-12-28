@@ -1,15 +1,17 @@
 package userconfig
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
-func TestLockProjectStopsWaitingWhenTheContextEnds(t *testing.T) {
+func TestLockProjectWaitsForTheHolderUntilTheContextEnds(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	dir := filepath.Join(t.TempDir(), ".sparkwing")
 	project, err := LockProject(context.Background(), dir)
@@ -18,9 +20,26 @@ func TestLockProjectStopsWaitingWhenTheContextEnds(t *testing.T) {
 	}
 	defer project.Unlock()
 	ended, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	waited := make(chan error, 1)
+	go func() {
+		second, err := LockProject(ended, dir)
+		if err == nil {
+			second.Unlock()
+		}
+		waited <- err
+	}()
+	stacks := make([]byte, 1<<20)
+	for !bytes.Contains(stacks[:runtime.Stack(stacks, true)], []byte("userconfig.flockWait(")) {
+		select {
+		case err := <-waited:
+			t.Fatalf("LockProject on a held project returned %v without waiting", err)
+		default:
+			runtime.Gosched()
+		}
+	}
 	cancel()
-
-	if _, err := LockProject(ended, dir); !errors.Is(err, context.Canceled) {
+	if err := <-waited; !errors.Is(err, context.Canceled) {
 		t.Errorf("LockProject on a held project = %v, want the context's error", err)
 	}
 }
