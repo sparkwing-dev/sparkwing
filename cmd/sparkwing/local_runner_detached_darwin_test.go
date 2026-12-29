@@ -30,7 +30,7 @@ func TestLocalRunnerOutlivesAControllerThatLaunchdStops(t *testing.T) {
 		return string(output), err
 	}
 	if _, err := launchctl(t.Context(), "print", domain); err != nil {
-		t.Skipf("no GUI launchd domain: %v", err)
+		t.Fatalf("this test needs a desktop login session: %v", err)
 	}
 	cli := filepath.Join(t.TempDir(), "sparkwing")
 	if output, err := exec.CommandContext(t.Context(), "go", "build", "-o", cli, ".").CombinedOutput(); err != nil {

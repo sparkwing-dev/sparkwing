@@ -268,8 +268,8 @@ a second stops observation, including when the first arrived during intake.
 Standalone runs and foreground publication keep their CLI host. Standalone owns
 its in-process controller; publication keeps its existing cleanup ordering,
 warning and deadline before return. Remote here execution also remains in the
-CLI. Windows still shares the controller queue lifetime. Native launchd and
-Windows service survival remain unverified.
+CLI. Windows still shares the controller queue lifetime. Windows service
+survival remains unverified.
 
 The existing process-tree sampler supplies current, peak and average CPU and
 memory usage through the controller API for the dashboard. Its attribution and

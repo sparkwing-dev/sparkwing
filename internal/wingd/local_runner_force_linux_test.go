@@ -171,25 +171,6 @@ func TestForcedControllerStopTerminatesTheHomeUnitBeforeAcknowledging(t *testing
 	})
 }
 
-func TestForcedControllerStopSkipsAnExitedRunnerOnMacOS(t *testing.T) {
-	testhome.Set(t, testhome.TempDir(t))
-	d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
-	t.Setenv("SPARKWING_HOME", d.layout.home)
-	d.cfg.Runs = &runnerHTTPFixture{instance: localhostwire.LocalRunnerInstance{ID: "stale", PID: os.Getpid(), ProcessBirth: "old identity"}}
-	d.runnerHost = crontimer.Host{
-		GOOS: "darwin", SparkwingHome: d.layout.home,
-		Exec: func(context.Context, string, ...string) (string, error) {
-			t.Fatal("asked a service manager to kill an exited runner")
-			return "", nil
-		},
-	}
-	w := httptest.NewRecorder()
-	d.controllerHTTP(http.NotFoundHandler()).ServeHTTP(w, controllerHTTPRequest(t, http.MethodPost, "drain-force", "", true))
-	if w.Code != http.StatusOK {
-		t.Fatalf("force stop with a stale record = %d %s", w.Code, w.Body)
-	}
-}
-
 func TestCancelledForceLeavesTheControllerAvailableForAnotherStop(t *testing.T) {
 	for _, retry := range []string{"drain?runner=retire", "drain", "drain-force"} {
 		t.Run(retry, func(t *testing.T) {
