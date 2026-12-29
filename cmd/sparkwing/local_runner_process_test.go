@@ -96,6 +96,25 @@ func TestLocalRunnerSupervisorDoesNotRetireOldRunnerOnFailedStartup(t *testing.T
 	}
 }
 
+func TestLocalRunnerSupervisorRemovesOnlyACrashedRunnersService(t *testing.T) {
+	for _, alive := range []bool{false, true} {
+		var removed []string
+		stop := errors.New("stop before launch")
+		supervisor := localRunnerProcessSupervisor{
+			registry: runnerDiscoveryFixture{active: localhostwire.LocalRunnerInstance{ID: "old", BuildIdentity: "old-build"}},
+			version:  "v1", build: "build", alive: func(localhostwire.LocalRunnerInstance) (bool, error) { return alive, nil },
+			start:  func(context.Context, string) error { return stop },
+			remove: func(_ context.Context, id string) error { removed = append(removed, id); return errors.New("refused") },
+		}
+		if _, err := supervisor.ensure(t.Context()); !errors.Is(err, stop) {
+			t.Fatalf("alive=%t: a failed removal kept the replacement from starting: %v", alive, err)
+		}
+		if want := map[bool]int{false: 1, true: 0}[alive]; len(removed) != want {
+			t.Fatalf("alive=%t: removed %q; want %d", alive, removed, want)
+		}
+	}
+}
+
 func TestLocalRunnerSupervisorRejectsChangedReadyIdentity(t *testing.T) {
 	supervisor := localRunnerProcessSupervisor{
 		registry: runnerDiscoveryFixture{read: func(id string) (localhostwire.LocalRunnerInstance, error) {

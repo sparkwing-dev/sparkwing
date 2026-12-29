@@ -350,6 +350,25 @@ func startLocalRunnerDarwin(ctx context.Context, host crontimer.Host, id string)
 	return nil
 }
 
+// RemoveLocalRunnerService drops the launchd entry of a runner that exited without removing it, such as
+// one that crashed. systemd collects a runner's unit itself.
+func RemoveLocalRunnerService(ctx context.Context, host crontimer.Host, id string) error {
+	if host.GOOS != "darwin" {
+		return nil
+	}
+	var result error
+	for _, domain := range []string{"gui", "user"} {
+		err := runnerManagerCommand(ctx, host, "launchctl", "bootout", fmt.Sprintf("%s/%d/%s", domain, host.UID, LocalRunnerServiceName(host.SparkwingHome, id)))
+		if err == nil {
+			return nil
+		}
+		if !runnerManagerMissing(err) {
+			result = errors.Join(result, err)
+		}
+	}
+	return result
+}
+
 func localRunnerAgent(host crontimer.Host, id, log string) (string, error) {
 	environment, err := localRunnerEnvironment(host)
 	if err != nil {

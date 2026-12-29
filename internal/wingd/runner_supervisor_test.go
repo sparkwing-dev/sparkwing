@@ -277,3 +277,43 @@ func TestLocalRunnerAgentRaisesItsFileDescriptorLimit(t *testing.T) {
 		t.Fatalf("missing runner file descriptor limit:\n%s", body)
 	}
 }
+
+func TestRemoveLocalRunnerServiceFindsTheEntryInEitherDomain(t *testing.T) {
+	host := runnerSupervisorHost(t)
+	name := LocalRunnerServiceName(host.SparkwingHome, "instance")
+	missing := errors.New("exit status 3")
+	for _, test := range []struct {
+		name, goos string
+		replies    map[string]string
+		want       []string
+		fails      bool
+	}{
+		{name: "gui", goos: "darwin", want: []string{"gui"}},
+		{name: "user", goos: "darwin", replies: map[string]string{"gui": "Boot-out failed: 3: No such process"}, want: []string{"gui", "user"}},
+		{name: "already gone", goos: "darwin", replies: map[string]string{"gui": "Boot-out failed: 3: No such process", "user": "Boot-out failed: 3: No such process"}, want: []string{"gui", "user"}},
+		{name: "refused", goos: "darwin", replies: map[string]string{"gui": "Boot-out failed: 1: Operation not permitted", "user": "Boot-out failed: 3: No such process"}, want: []string{"gui", "user"}, fails: true},
+		{name: "systemd collects its own", goos: "linux"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			host.GOOS = test.goos
+			var domains []string
+			host.Exec = func(_ context.Context, command string, args ...string) (string, error) {
+				domain, rest, _ := strings.Cut(args[1], "/")
+				if command != "launchctl" || args[0] != "bootout" || rest != "501/"+name {
+					t.Fatalf("command = %s %q", command, args)
+				}
+				domains = append(domains, domain)
+				if reply := test.replies[domain]; reply != "" {
+					return reply, missing
+				}
+				return "", nil
+			}
+			if err := RemoveLocalRunnerService(t.Context(), host, "instance"); (err != nil) != test.fails {
+				t.Fatalf("remove = %v; want failure %v", err, test.fails)
+			}
+			if !slices.Equal(domains, test.want) {
+				t.Fatalf("domains = %q; want %q", domains, test.want)
+			}
+		})
+	}
+}
