@@ -337,6 +337,9 @@ cgroup v2 memory limit, file cache the kernel can drop (`inactive_file`) counts 
 free. The queue view reports the reserve and the
 whole measured external load side by side.
 
+To keep some cores on offer however busy other programs are, set a
+[minimum CPU share](machine-config.md#minimum-cpu-share).
+
 Admission measures host busy CPU from cumulative kernel counters. Work by programs
 that exit between readings still counts. The daemon also tracks the CPU of
 commands registered to a job, from registration through exit. CPU used

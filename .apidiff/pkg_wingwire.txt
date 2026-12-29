@@ -332,6 +332,8 @@ type ResourceState struct {
 
 	ExternalSource string
 
+	MinShare float64
+
 	Available float64
 }
 type RunID string

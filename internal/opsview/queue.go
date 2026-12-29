@@ -82,6 +82,9 @@ func renderQueuePlain(w io.Writer, qs wingwire.QueueState, now time.Time) error 
 		fmt.Fprintf(w, "external\tignored\t%s\n", orDash(budgetOrigin(qs.Budget)))
 	}
 	for _, r := range qs.Resources {
+		if r.MinShare > 0 {
+			fmt.Fprintf(w, "min-cpu-share\t%s\n", fmtAmount(r.Key, r.MinShare))
+		}
 		if isHostResource(r.Key) && r.ExternalSource == wingwire.ExternalUnmeasured {
 			fmt.Fprintf(w, "external\tunmeasured\t%s\n", r.Key)
 		}
@@ -184,6 +187,11 @@ func renderQueuePrettyAt(out io.Writer, qs wingwire.QueueState, now time.Time) e
 	}
 	if line := externalIgnoredNote(qs); line != "" {
 		fmt.Fprintln(out, DisplayText(line))
+	}
+	for _, r := range qs.Resources {
+		if r.MinShare > 0 {
+			fmt.Fprintf(out, "minimum CPU share: external load leaves at least %s cores on offer, counting cores in use (admission.min_cpu_share)\n", fmtAmount(r.Key, r.MinShare))
+		}
 	}
 	if note := externalUnmeasuredNote(qs); note != "" {
 		fmt.Fprintln(out, DisplayText(note))

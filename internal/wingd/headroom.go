@@ -165,11 +165,8 @@ func (d *Daemon) applyHeadroomSample(stat HostStat, ownedByRoot map[int]float64,
 	if d.cfg.Budget.IgnoreExternal {
 		admitExternalCores, admitExternalMem = 0, 0
 	}
-	withheldCores := math.Max(reservedCores, admitExternalCores)
-	targetCores := stat.TotalCores - withheldCores
-	if targetCores < 0 {
-		targetCores = 0
-	}
+	minShareCores := math.Min(d.cfg.admissionPolicy().MinCPUShare*stat.TotalCores, stat.TotalCores-reservedCores)
+	targetCores := math.Max(minShareCores, stat.TotalCores-math.Max(reservedCores, admitExternalCores))
 	targetMem := headroomFromReserveExternal(stat.TotalMemoryBytes, reservedMem, admitExternalMem)
 
 	grantable := stat.TotalCores - reservedCores
@@ -185,7 +182,7 @@ func (d *Daemon) applyHeadroomSample(stat HostStat, ownedByRoot map[int]float64,
 		d.cpuMeasured != stat.CPUMeasured ||
 		d.memMeasured != stat.MemoryMeasured ||
 		now.Sub(d.headroomAt) >= d.cfg.headroomMaxAge()
-	data := map[string]any{"total_cores": stat.TotalCores, "total_memory": stat.TotalMemoryBytes, "reserved_cores": reservedCores, "reserved_memory": reservedMem, "external_cores": externalCores, "external_memory": externalMem, "budget": journalBudget(d.cfg.Budget), "target_cores": targetCores, "target_memory": targetMem, "changed": changed}
+	data := map[string]any{"total_cores": stat.TotalCores, "total_memory": stat.TotalMemoryBytes, "reserved_cores": reservedCores, "reserved_memory": reservedMem, "external_cores": externalCores, "external_memory": externalMem, "min_share_cores": minShareCores, "budget": journalBudget(d.cfg.Budget), "target_cores": targetCores, "target_memory": targetMem, "changed": changed}
 	if stat.CPUMeasured && !stat.CPUWindowStart.IsZero() {
 		data["sample_start"], data["sample_end"] = stat.CPUWindowStart, stat.CPUWindowEnd
 		data["host_busy_cores"], data["owned_cores"] = stat.BusyCores, ownedBusy
@@ -201,6 +198,8 @@ func (d *Daemon) applyHeadroomSample(stat HostStat, ownedByRoot map[int]float64,
 	// does not balance against the headroom admission is on.
 	d.reservedCores = reservedCores
 	d.externalCores = externalCores
+	d.minShareCores = minShareCores
+	d.externalLimitsCPU = targetCores < stat.TotalCores-reservedCores
 	d.externalAttributed = d.smoothedUnattributed < unattributedResidual
 	d.reservedMem = reservedMem
 	d.externalMem = externalMem

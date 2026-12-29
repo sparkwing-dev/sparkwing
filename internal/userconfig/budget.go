@@ -135,6 +135,16 @@ func parsePercent(tok string) (float64, error) {
 	return n / 100, nil
 }
 
+// ParseCPUShare parses a share of the machine's cores. Unlike a budget percentage it admits 0%, which is off.
+func ParseCPUShare(s string) (float64, error) {
+	number, percent := strings.CutSuffix(strings.TrimSpace(s), "%")
+	n, err := strconv.ParseFloat(number, 64)
+	if !percent || err != nil || !inRange(n, 0, 100) {
+		return 0, Invalid("admission.min_cpu_share", "must be a percentage from 0% to 100%, such as 25%")
+	}
+	return n / 100, nil
+}
+
 func parseCoreCount(tok string) (float64, error) {
 	t := strings.ToLower(tok)
 	for _, suf := range []string{"cores", "core", "c"} {

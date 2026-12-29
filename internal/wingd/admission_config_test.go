@@ -134,3 +134,13 @@ func TestBurstEligibilityRejectsClampedCoresAndDurationOverflow(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveAdmissionPolicyMinCPUShare(t *testing.T) {
+	for body, want := range map[string]float64{"mode: auto\n": 0, "min_cpu_share: 0%\n": 0, "min_cpu_share: 25%\n": 0.25, "mode: auto\nmin_cpu_share: 100%\n": 1} {
+		writeAdmissionConfig(t, body)
+		policy, _, err := ResolveAdmissionPolicy()
+		if err != nil || policy.MinCPUShare != want {
+			t.Errorf("%q: share = %v, err = %v, want %v", body, policy.MinCPUShare, err, want)
+		}
+	}
+}

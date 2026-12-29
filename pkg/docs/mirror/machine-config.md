@@ -101,6 +101,36 @@ that runs only Sparkwing work. CPU used
 by a job's own processes is never external; see [Local admission](admission.md#external-load). The
 daemon reads the budget at start, so restart it after a change.
 
+## Minimum CPU share
+
+`admission.min_cpu_share` is the share of this machine's cores that other
+programs' CPU use cannot take off the queue's offer. It is a percentage from
+`0%` to `100%`. The default, `0%`, turns it off.
+
+```yaml
+admission:
+  min_cpu_share: 25%
+```
+
+On a 10-core machine, other programs using 9.5 cores normally leave half a core
+to grant. With `min_cpu_share: 25%` admission still offers 2.5 cores, counting
+cores its running jobs already hold.
+
+- It sets what admission offers, not what the operating system delivers. Jobs
+  and other programs still compete for the same physical cores, so jobs can run
+  slower and other programs can slow down.
+- The 20% reserve still applies, so a value above `80%` acts as `80%`.
+- `admission.budget` still caps the grant. The share is of the whole machine, or
+  of the container's CPU limit, not of the budget.
+- With `ignore-external`, other programs' CPU use is never subtracted, so the
+  share changes nothing.
+- It never affects memory. A job is still charged the cores it declares, and
+  waits when they do not fit in the offer.
+
+`sparkwing queue list` shows the cores the share keeps on offer, and a job's wait
+reason names the share when it decides the offer. The daemon reads the setting at
+start, so restart it after a change.
+
 ## Dashboard
 
 Before editing `config.yaml`, follow [Permissions](#permissions-and-writes) to create the

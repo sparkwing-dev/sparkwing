@@ -27,6 +27,13 @@ func ResolveAdmissionPolicy() (AdmissionPolicy, string, error) {
 func admissionPolicyFrom(raw userconfig.AdmissionConfig) (AdmissionPolicy, error) {
 	policy := defaultAdmissionPolicy()
 	policy.Mode = admission.Mode(configured(raw.Mode, string(policy.Mode)))
+	if raw.MinCPUShare != nil {
+		share, err := userconfig.ParseCPUShare(*raw.MinCPUShare)
+		if err != nil {
+			return AdmissionPolicy{}, err
+		}
+		policy.MinCPUShare = share
+	}
 	type durationSetting struct {
 		value  *string
 		target *time.Duration

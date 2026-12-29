@@ -247,7 +247,8 @@ type ResourceState struct {
 	Held     float64 `json:"held"`
 	// Reserved is the headroom reserve. By default admission withholds
 	// the larger of it and External for cores, and both for memory. With
-	// ignore-external only the reserve applies. Zero for semaphore rows.
+	// ignore-external only the reserve applies. MinShare can lower what
+	// External withholds. Zero for semaphore rows.
 	Reserved float64 `json:"reserved,omitempty"`
 	// External is the measured load from processes the daemon did not
 	// admit -- other apps, the OS. Zero for semaphore rows. Read it only
@@ -271,6 +272,10 @@ type ResourceState struct {
 	// measured is unknown and treating it as measured renders a zero the
 	// daemon never stood behind.
 	ExternalSource string `json:"external_source,omitempty"`
+	// MinShare is how many cores External cannot take off the offer, held
+	// cores included, under admission.min_cpu_share. The reserve and budget
+	// still cap it. Zero when the setting is off and for every other row.
+	MinShare float64 `json:"min_share,omitempty"`
 	// Available is ordinary grantable room from the ledger. Host admission caps
 	// machine headroom at the configured budget before subtracting held charges.
 	// Semaphore rows use Capacity and Held.
