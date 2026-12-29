@@ -233,10 +233,11 @@ credential. Ordinary ended-credential retention removes its instance record.
 On Linux, systemd-booted machines require a working user manager. Each instance
 runs in a separate `systemd-run --user` service with `KillMode=mixed` and
 `TimeoutStopSec=infinity`; controller service shutdown cannot reach its cgroup.
-A confirmed no-systemd host uses a separate session, separate stdio and no
-parent-death signal. macOS uses a separate per-instance launchd agent with no
-forced drain timeout, bootstrapped into `gui/<uid>` or, when that domain is
-absent on a headless account, `user/<uid>`. Supervisor failures are logged and
+macOS and a confirmed no-systemd host use a separate session, separate stdio and
+no parent-death signal. launchd ends a job by killing its process group, which a
+separate session is not in, so a runner outlives an installed controller. The
+runner sets its own open file limit, because launchd starts the controller with
+256. Supervisor failures are logged and
 retried with backoff capped at a minute; they never stop the controller, because
 CLI-hosted runs need no runner. Captured environment overrides the manager environment,
 and each instance has its own log under `<home>/runners`. Services do not

@@ -84,7 +84,7 @@ and [CLI update reference](cli-update.md) for flags.
 
 Generated runner, local-controller and schedule services use the selected
 Sparkwing state home as their working directory. The same applies to local
-runner instances and launchd agents. Updating an existing managed definition
+runner instances. Updating an existing managed definition
 adds or replaces that setting while preserving captured environment, config
 arguments and timer cadence. The working directory is created before the unit
 is started or its definition is refreshed.

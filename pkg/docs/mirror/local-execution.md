@@ -353,10 +353,10 @@ owners read every 2 s. An owner whose team is over its request budget waits as
 the controller advises and keeps following.
 
 A systemd-booted Linux host requires a working user manager. Each runner has its
-own systemd user service and cgroup, separate from the controller. A Linux host
-without systemd uses a separate process session and stdio. macOS uses a separate
-launchd agent for each instance, in the login session's GUI domain or, on an
-SSH-only account with no GUI login, the user domain. Windows uses an embedded
+own systemd user service and cgroup, separate from the controller. macOS and a
+Linux host without systemd use a separate process session and stdio, so the
+runner has the same login session and keychain access as the controller that
+started it. Windows uses an embedded
 runner loop and does not have this process separation.
 
 A runner that cannot start does not stop the controller. Runs the CLI hosts,

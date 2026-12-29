@@ -37,6 +37,7 @@ func startUnmanagedLocalRunner(ctx context.Context, host crontimer.Host, id stri
 	}
 	args := localRunnerArguments(host, id)
 	command := procenv.ControlCommand(environment, args[0], args[1:]...)
+	command.Dir = host.SparkwingHome
 	command.Stdin, command.Stdout, command.Stderr = stdin, log, log
 	if err := configureDetachedLocalRunner(command); err != nil {
 		return err

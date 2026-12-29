@@ -20,7 +20,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/fssecure"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
-	"github.com/sparkwing-dev/sparkwing/internal/runners/service/unitfile"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
@@ -38,13 +37,10 @@ func RemoveLocalRunnerStartupEnvironment(home, id string) error {
 }
 
 func removeLocalRunnerStartupFiles(dir string) error {
-	var result error
-	for _, name := range []string{"runner.env", "runner.plist"} {
-		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			result = errors.Join(result, err)
-		}
+	if err := os.Remove(filepath.Join(dir, "runner.env")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
-	return result
+	return nil
 }
 
 // StartLocalRunnerProcess starts an independently supervised runner. Cancellation
@@ -72,13 +68,7 @@ func StartLocalRunnerProcess(ctx context.Context, host crontimer.Host, id string
 	switch host.GOOS {
 	case "linux":
 		return startLocalRunnerLinux(ctx, host, id, "/run/systemd/system", limits, record)
-	case "darwin":
-		err := startLocalRunnerDarwin(ctx, host, id)
-		if err == nil && record != nil {
-			record(localhostwire.LocalRunnerInstance{ID: id})
-		}
-		return err
-	case "windows":
+	case "darwin", "windows":
 		return startUnmanagedLocalRunner(ctx, host, id, record)
 	default:
 		return fmt.Errorf("wingd: local runner supervision is unavailable on %q", host.GOOS)
@@ -324,71 +314,4 @@ func startLocalRunnerLinux(ctx context.Context, host crontimer.Host, id, bootPat
 	// queue status reads the runner's limits back and reports the budget as not enforced.
 	slog.Warn("local runner started without the budget's OS limits", "err", err)
 	return runnerManagerCommand(ctx, host, "systemd-run", slices.Concat(args, command)...)
-}
-
-func startLocalRunnerDarwin(ctx context.Context, host crontimer.Host, id string) error {
-	dir, err := localRunnerDirectory(host, id)
-	if err != nil {
-		return err
-	}
-	path := filepath.Join(dir, "runner.plist")
-	body, err := localRunnerAgent(host, id, filepath.Join(dir, "runner.log"))
-	if err != nil {
-		return err
-	}
-	if err := fssecure.WriteFile(path, []byte(body)); err != nil {
-		return err
-	}
-	gui := runnerManagerCommand(ctx, host, "launchctl", "bootstrap", fmt.Sprintf("gui/%d", host.UID), path)
-	if gui == nil {
-		return nil
-	}
-	// safety: an account without a GUI login, such as an SSH-only Mac, has no gui domain but always has its user domain.
-	if err := runnerManagerCommand(ctx, host, "launchctl", "bootstrap", fmt.Sprintf("user/%d", host.UID), path); err != nil {
-		return errors.Join(gui, err)
-	}
-	return nil
-}
-
-// RemoveLocalRunnerService drops the launchd entry of a runner that exited without removing it, such as
-// one that crashed. systemd collects a runner's unit itself.
-func RemoveLocalRunnerService(ctx context.Context, host crontimer.Host, id string) error {
-	if host.GOOS != "darwin" {
-		return nil
-	}
-	var result error
-	for _, domain := range []string{"gui", "user"} {
-		err := runnerManagerCommand(ctx, host, "launchctl", "bootout", fmt.Sprintf("%s/%d/%s", domain, host.UID, LocalRunnerServiceName(host.SparkwingHome, id)))
-		if err == nil {
-			return nil
-		}
-		if !runnerManagerMissing(err) {
-			result = errors.Join(result, err)
-		}
-	}
-	return result
-}
-
-func localRunnerAgent(host crontimer.Host, id, log string) (string, error) {
-	environment, err := localRunnerEnvironment(host)
-	if err != nil {
-		return "", err
-	}
-	body := []byte("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\n")
-	body = fmt.Appendf(body, "<key>Label</key><string>%s</string>\n<key>ProgramArguments</key><array>\n", LocalRunnerServiceName(host.SparkwingHome, id))
-	for _, arg := range localRunnerArguments(host, id) {
-		body = fmt.Appendf(body, "<string>%s</string>\n", unitfile.XMLText(arg))
-	}
-	body = append(body, "</array>\n<key>EnvironmentVariables</key><dict>\n"...)
-	for _, assignment := range environment {
-		key, value, _ := strings.Cut(assignment, "=")
-		body = fmt.Appendf(body, "<key>%s</key><string>%s</string>\n", unitfile.XMLText(key), unitfile.XMLText(value))
-	}
-	body = append(body, "</dict>\n<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><false/>\n"...)
-	body = append(body, "<key>SoftResourceLimits</key><dict><key>NumberOfFiles</key><integer>4096</integer></dict>\n"...)
-	body = fmt.Appendf(body, "<key>WorkingDirectory</key><string>%s</string>\n", unitfile.XMLText(host.SparkwingHome))
-	// safety: launchd's default exit timeout would kill work while the runner drains.
-	body = append(body, "<key>ExitTimeOut</key><integer>0</integer>\n"...)
-	body = fmt.Appendf(body, "<key>StandardOutPath</key><string>%s</string>\n<key>StandardErrorPath</key><string>%s</string>\n</dict></plist>\n", unitfile.XMLText(log), unitfile.XMLText(log))
-	return string(body), nil
 }
