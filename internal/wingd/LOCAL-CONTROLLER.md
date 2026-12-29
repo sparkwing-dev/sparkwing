@@ -239,7 +239,7 @@ separate session is not in, so a runner outlives an installed controller. The
 runner sets its own open file limit, because launchd starts the controller with
 256. Supervisor failures are logged and
 retried with backoff capped at a minute; they never stop the controller, because
-CLI-hosted runs need no runner. Captured environment overrides the manager environment,
+CLI-hosted runs need no runner. Captured environment overrides the systemd manager environment,
 and each instance has its own log under `<home>/runners`. Services do not
 restart a retired instance after a crash; the controller starts a new identity.
 Accepted Go replacement identities retain their exact executable in

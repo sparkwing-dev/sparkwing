@@ -116,7 +116,7 @@ func (d *Daemon) killLocalRunner(ctx context.Context, instance localhostwire.Loc
 		return err
 	}
 	defer func() { result = errors.Join(result, process.Release()) }()
-	// safety: launchd started the runners of earlier macOS versions in its own session, so the session kill misses them.
+	// safety: older Sparkwing versions on macOS ran it in launchd's session, which the session kill misses.
 	alive, err := LocalRunnerProcessAlive(instance)
 	if err != nil || !alive {
 		return err

@@ -2,6 +2,7 @@ package wingd
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -49,8 +50,24 @@ func TestLocalRunnerStartsDetachedInItsHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := strings.Join(append([]string{home, host.Env["CAPTURED"]}, localRunnerArguments(host, "instance")[1:]...), "\n") + "\n"
-	if got, err := os.ReadFile(started); err != nil || string(got) != want {
-		t.Fatalf("runner started with %q, %v; want %q", got, err, want)
+	report := make(chan string, 1)
+	go func() {
+		// safety: opening the pipe blocks until the runner opens it, so a runner that never does must not hang the test.
+		got, err := os.ReadFile(started)
+		if err != nil {
+			t.Error(err)
+		}
+		report <- string(got)
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	select {
+	case got := <-report:
+		if got != want {
+			t.Fatalf("runner started with %q; want %q", got, want)
+		}
+	case <-ctx.Done():
+		t.Fatal("the runner did not start")
 	}
 }
 
@@ -88,11 +105,15 @@ func TestLocalRunnerJobsInheritItsOpenFileLimit(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	low := syscall.Rlimit{Cur: 256, Max: before.Max}
+	if err := syscall.Setrlimit(syscall.RLIMIT_NOFILE, &low); err != nil {
+		t.Fatal(err)
+	}
 	if err := SetLocalRunnerOpenFiles(); err != nil {
 		t.Fatal(err)
 	}
 	output, err := exec.CommandContext(t.Context(), "/bin/sh", "-c", "ulimit -n").Output()
-	if err != nil || strings.TrimSpace(string(output)) != "4096" {
-		t.Fatalf("a job's open file limit = %q, %v", output, err)
+	if want := fmt.Sprint(min(4096, before.Max)); err != nil || strings.TrimSpace(string(output)) != want {
+		t.Fatalf("a job's open file limit = %q, %v; want %s", output, err, want)
 	}
 }

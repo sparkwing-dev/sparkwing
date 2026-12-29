@@ -79,7 +79,7 @@ func TestLocalRunnerOutlivesAControllerThatLaunchdStops(t *testing.T) {
 			t.Fatalf("%s: %v", what, err)
 		}
 	}
-	controllerPID := func(ctx context.Context) int {
+	loadedPID := func(ctx context.Context) int {
 		output, err := launchctl(ctx, "print", domain+"/"+label)
 		if err != nil {
 			return 0
@@ -91,6 +91,16 @@ func TestLocalRunnerOutlivesAControllerThatLaunchdStops(t *testing.T) {
 			}
 		}
 		return 0
+	}
+
+	controllerPID := func() int {
+		t.Helper()
+		pid := loadedPID(t.Context())
+		// safety: signaling pid 0 would kill this test's own process group.
+		if pid <= 0 {
+			t.Fatal("launchd reports no running controller")
+		}
+		return pid
 	}
 
 	bootstrap()
@@ -141,17 +151,17 @@ func TestLocalRunnerOutlivesAControllerThatLaunchdStops(t *testing.T) {
 		})
 	}
 
-	crashed := controllerPID(t.Context())
+	crashed := controllerPID()
 	if err := syscall.Kill(crashed, syscall.SIGKILL); err != nil {
 		t.Fatal(err)
 	}
 	await("launchd did not restart the controller", func(ctx context.Context) bool {
-		pid := controllerPID(ctx)
+		pid := loadedPID(ctx)
 		return pid != 0 && pid != crashed
 	})
 	kept("a controller crash")
 
-	stopped := controllerPID(t.Context())
+	stopped := controllerPID()
 	if output, err := launchctl(t.Context(), "bootout", domain+"/"+label); err != nil {
 		t.Fatalf("bootout: %v %s", err, output)
 	}

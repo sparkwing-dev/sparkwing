@@ -355,8 +355,10 @@ the controller advises and keeps following.
 A systemd-booted Linux host requires a working user manager. Each runner has its
 own systemd user service and cgroup, separate from the controller. macOS and a
 Linux host without systemd use a separate process session and stdio, so the
-runner has the same login session and keychain access as the controller that
-started it. Windows uses an embedded
+runner has the login session, keychain access and privacy permissions of whatever
+started the controller. If macOS jobs need the desktop session, for example to
+sign code, install the controller with `sparkwing daemon install` or start it
+from the desktop rather than over SSH. Windows uses an embedded
 runner loop and does not have this process separation.
 
 A runner that cannot start does not stop the controller. Runs the CLI hosts,
