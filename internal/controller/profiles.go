@@ -78,7 +78,7 @@ func runProfileObservations(ctx context.Context, t *store.Tenant, run *store.Run
 		measured++
 		observations[n.NodeID] = store.ProfileObservation{
 			Partial:         partial,
-			Duration:        nodeMetricSpan(readings(samples)),
+			Duration:        elapsed(n.StartedAt, n.FinishedAt),
 			PeakCores:       peakCores,
 			PeakMemoryBytes: peakMem,
 			CPUMeasured:     true,
@@ -94,7 +94,7 @@ func runProfileObservations(ctx context.Context, t *store.Tenant, run *store.Run
 	}
 	observations[""] = store.ProfileObservation{
 		Partial:         runPartial,
-		Duration:        runDuration(run),
+		Duration:        elapsed(&run.StartedAt, run.FinishedAt),
 		PeakCores:       runPeakCores,
 		PeakMemoryBytes: runPeakMem,
 		CPUMeasured:     true,
@@ -119,32 +119,11 @@ func samplePeaks(samples []store.MetricSample) (float64, int64, bool) {
 	return cores, mem, hasCPU && !unknown
 }
 
-func readings(samples []store.MetricSample) []store.MetricSample {
-	out := make([]store.MetricSample, 0, len(samples))
-	for _, sample := range samples {
-		if !sample.Marker() {
-			out = append(out, sample)
-		}
-	}
-	return out
-}
-
-func nodeMetricSpan(samples []store.MetricSample) (d time.Duration) {
-	if len(samples) < 2 {
+func elapsed(start, finish *time.Time) time.Duration {
+	if start == nil || finish == nil {
 		return 0
 	}
-	return samples[len(samples)-1].TS.Sub(samples[0].TS)
-}
-
-func runDuration(run *store.Run) time.Duration {
-	if run.FinishedAt == nil {
-		return 0
-	}
-	d := run.FinishedAt.Sub(run.StartedAt)
-	if d < 0 {
-		return 0
-	}
-	return d
+	return max(0, finish.Sub(*start))
 }
 
 // safety: a wire caller cannot post a negative or an implausible usage figure.
