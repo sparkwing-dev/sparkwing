@@ -233,12 +233,13 @@ credential. Ordinary ended-credential retention removes its instance record.
 On Linux, systemd-booted machines require a working user manager. Each instance
 runs in a separate `systemd-run --user` service with `KillMode=mixed` and
 `TimeoutStopSec=infinity`; controller service shutdown cannot reach its cgroup.
-A confirmed no-systemd host uses a separate session, separate stdio and no
-parent-death signal. macOS uses a separate per-instance launchd agent with no
-forced drain timeout, bootstrapped into `gui/<uid>` or, when that domain is
-absent on a headless account, `user/<uid>`. Supervisor failures are logged and
+macOS and a confirmed no-systemd host use a separate session, separate stdio and
+no parent-death signal. launchd ends a job by killing its process group, which a
+separate session is not in, so a runner outlives an installed controller. The
+runner sets its own open file limit, because launchd starts the controller with
+256. Supervisor failures are logged and
 retried with backoff capped at a minute; they never stop the controller, because
-CLI-hosted runs need no runner. Captured environment overrides the manager environment,
+CLI-hosted runs need no runner. Captured environment overrides the systemd manager environment,
 and each instance has its own log under `<home>/runners`. Services do not
 restart a retired instance after a crash; the controller starts a new identity.
 Accepted Go replacement identities retain their exact executable in
@@ -267,8 +268,8 @@ a second stops observation, including when the first arrived during intake.
 Standalone runs and foreground publication keep their CLI host. Standalone owns
 its in-process controller; publication keeps its existing cleanup ordering,
 warning and deadline before return. Remote here execution also remains in the
-CLI. Windows still shares the controller queue lifetime. Native launchd and
-Windows service survival remain unverified.
+CLI. Windows still shares the controller queue lifetime. Windows service
+survival remains unverified.
 
 The existing process-tree sampler supplies current, peak and average CPU and
 memory usage through the controller API for the dashboard. Its attribution and

@@ -3,10 +3,8 @@ package wingd
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
@@ -98,53 +96,33 @@ func (d *Daemon) forceLocalRunnerShutdown(ctx context.Context, subject string) (
 }
 
 func (d *Daemon) killLocalRunner(ctx context.Context, instance localhostwire.LocalRunnerInstance) (result error) {
-	host := d.runnerHost
-	if instance.PID != 0 && host.GOOS != "windows" {
-		alive, err := LocalRunnerProcessAlive(instance)
-		if err != nil || !alive {
-			return err
-		}
-	}
-	switch host.GOOS {
-	case "darwin":
-		name := LocalRunnerServiceName(host.SparkwingHome, instance.ID)
-		for _, domain := range []string{"gui", "user"} {
-			target := fmt.Sprintf("%s/%d/%s", domain, host.UID, name)
-			if err := runnerManagerCommand(ctx, host, "launchctl", "kill", "SIGKILL", target); err != nil && !strings.Contains(runnerManagerMessage(err), "no such process") {
-				if runnerManagerMissing(err) {
-					continue
-				}
-				return err
-			}
-			if err := runnerManagerCommand(ctx, host, "launchctl", "bootout", target); err != nil && !runnerManagerMissing(err) {
-				return err
-			}
-			break
-		}
-	case "windows":
-		process, err := os.FindProcess(instance.PID)
-		if err != nil {
-			if errors.Is(admissionProcessRunning(instance.PID), procgroup.ErrProcessAbsent) {
-				return nil
-			}
-			return err
-		}
-		defer func() { result = errors.Join(result, process.Release()) }()
-		alive, err := LocalRunnerProcessAlive(instance)
-		if err != nil || !alive {
-			return err
-		}
-		if err := process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-			return err
-		}
-	default:
-		if instance.PID == 0 {
-			return nil
-		}
-		return killAdmissionExecution(instance.PID, instance.ProcessBirth)
-	}
 	if instance.PID == 0 {
 		return nil
+	}
+	if d.runnerHost.GOOS != "windows" {
+		alive, err := LocalRunnerProcessAlive(instance)
+		if err != nil || !alive {
+			return err
+		}
+		if err := killAdmissionExecution(instance.PID, instance.ProcessBirth); err != nil {
+			return err
+		}
+	}
+	process, err := os.FindProcess(instance.PID)
+	if err != nil {
+		if errors.Is(admissionProcessRunning(instance.PID), procgroup.ErrProcessAbsent) {
+			return nil
+		}
+		return err
+	}
+	defer func() { result = errors.Join(result, process.Release()) }()
+	// safety: older Sparkwing versions on macOS ran it in launchd's session, which the session kill misses.
+	alive, err := LocalRunnerProcessAlive(instance)
+	if err != nil || !alive {
+		return err
+	}
+	if err := process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		return err
 	}
 	for {
 		alive, err := LocalRunnerProcessAlive(instance)

@@ -24,17 +24,6 @@ import (
 
 func runLocalRunnerCommand(inv clisurface.Invocation) error {
 	home, id := inv.Value("home"), inv.Value("instance")
-	err := serveLocalRunner(home, id)
-	if !wingd.LocalRunnerOwnedByLaunchd(home, id) {
-		return err
-	}
-	if err != nil {
-		writeFailure(os.Stderr, err)
-	}
-	return wingd.LeaveLaunchd(home, id)
-}
-
-func serveLocalRunner(home, id string) error {
 	if !filepath.IsAbs(home) || strings.TrimSpace(id) == "" {
 		return errors.New("local runner requires an absolute home and instance identity")
 	}
@@ -43,6 +32,9 @@ func serveLocalRunner(home, id string) error {
 		return err
 	}
 	if err := wingd.RemoveLocalRunnerStartupEnvironment(home, id); err != nil {
+		return err
+	}
+	if err := wingd.SetLocalRunnerOpenFiles(); err != nil {
 		return err
 	}
 	socket, err := wingd.APISocketPath(home)

@@ -39,7 +39,6 @@ type localRunnerProcessSupervisor struct {
 	version      string
 	build        string
 	start        func(context.Context, string) error
-	remove       func(context.Context, string) error
 	alive        func(localhostwire.LocalRunnerInstance) (bool, error)
 	report       func(error)
 	observations chan string
@@ -93,7 +92,6 @@ func superviseLocalRunnerProcess(ctx context.Context, host crontimer.Host, repor
 				return startLocalRunnerProcess(ctx, host, id, limits, record)
 			})
 		},
-		remove: func(ctx context.Context, id string) error { return wingd.RemoveLocalRunnerService(ctx, host, id) },
 		limits: limits, started: make(map[string]bool),
 		applied: func(instance localhostwire.LocalRunnerInstance) (wingd.RunnerLimits, bool) {
 			return wingd.LocalRunnerAppliedLimits(instance.PID)
@@ -156,10 +154,6 @@ func (s *localRunnerProcessSupervisor) ensure(ctx context.Context) (serving bool
 		}
 		if alive {
 			s.liveID = instance.ID
-		} else if s.remove != nil {
-			if err := s.remove(ctx, instance.ID); err != nil {
-				slog.Warn("a crashed local runner's service entry remains", "runner", instance.ID, "err", err)
-			}
 		}
 		if alive && instance.Version == s.version && instance.BuildIdentity == s.build && s.limitsCurrent(instance) {
 			return true, nil
