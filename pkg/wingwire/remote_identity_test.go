@@ -14,7 +14,7 @@ func FuzzRemoteAdmissionIdentitySeparatesControllers(f *testing.F) {
 		}
 		one, two := RemoteRunID(first, run), RemoteRunID(second, otherRun)
 		equal := strings.TrimRight(first, "/") == strings.TrimRight(second, "/") && run == otherRun
-		if (one == two) != equal || !one.Remote() || !two.Remote() || !NodeHostParticipant(string(one), job).RunID().Remote() || NodeSemaphoreParticipant(string(one), job).RunID() != one {
+		if (one == two) != equal || !one.Remote() || !two.Remote() || NodeHostParticipant(string(one), job).RunID() != one {
 			t.Fatalf("remote admission lost its controller identity: %q %q", one, two)
 		}
 	})

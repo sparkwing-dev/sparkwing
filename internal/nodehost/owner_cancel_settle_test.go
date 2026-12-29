@@ -57,7 +57,7 @@ func (l *cancellingLease) Release() error {
 	return nil
 }
 
-func (l *cancellingLease) Watch(_ func(wingwire.Evicted), stopped func(wingwire.Cancel)) error {
+func (l *cancellingLease) Watch(stopped func(wingwire.Cancel)) error {
 	select {
 	case <-l.machine.stop:
 		stopped(wingwire.Cancel{Reason: "run cancellation committed"})

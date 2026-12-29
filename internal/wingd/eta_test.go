@@ -29,22 +29,19 @@ func TestETAOverflowIsUnknown(t *testing.T) {
 		Leases:             []admission.LeaseState{{ID: "lease", RequestID: "holder", MilliCores: 1000}},
 		Waiters:            []admission.WaiterState{{RequestID: "waiter", MilliCores: 1000}},
 	}
-	annotateSemaphoreETA(&qs, snap)
-	assertETA(t, "ExpectedStartMS", qs.Waiters[0].ExpectedStartMS, semaNone)
-	assertETA(t, "ExpectedClearMS", qs.ExpectedClearMS, semaNone)
+	annotateQueueETA(&qs, snap)
+	assertETA(t, "ExpectedStartMS", qs.Waiters[0].ExpectedStartMS, noETA)
+	assertETA(t, "ExpectedClearMS", qs.ExpectedClearMS, noETA)
 }
 
 func TestQueueBlockingReason_FillsArrivalOrderWait(t *testing.T) {
-	if got := queueBlockingReason("", nil, 2); got != "waiting behind earlier queued work" {
+	if got := queueBlockingReason("", 2); got != "waiting behind earlier queued work" {
 		t.Fatalf("queueBlockingReason = %q, want arrival-order reason", got)
 	}
-	if got := queueBlockingReason("needs 4.0 cores; 1.0 available", nil, 2); got != "needs 4.0 cores; 1.0 available" {
+	if got := queueBlockingReason("needs 4.0 cores; 1.0 available", 2); got != "needs 4.0 cores; 1.0 available" {
 		t.Fatalf("queueBlockingReason replaced host reason with %q", got)
 	}
-	if got := queueBlockingReason("", []string{"deploy"}, 2); got != `waiting for semaphore "deploy"` {
-		t.Fatalf("queueBlockingReason = %q, want named semaphore cause", got)
-	}
-	if got := queueBlockingReason("", nil, 1); got != "" {
+	if got := queueBlockingReason("", 1); got != "" {
 		t.Fatalf("queueBlockingReason = %q, want first waiter to remain unexplained by arrival order", got)
 	}
 }
@@ -60,7 +57,7 @@ func TestSimulateAdmissionETA_AgreesWithTheLedgerUnderAHeadroomSqueeze(t *testin
 	if _, err := ledger.SetHeadroom(0, 4<<30); err != nil {
 		t.Fatalf("squeeze headroom: %v", err)
 	}
-	if _, err := ledger.Release(holder, "holder"); err != nil {
+	if _, err := ledger.Release(holder); err != nil {
 		t.Fatalf("release holder: %v", err)
 	}
 

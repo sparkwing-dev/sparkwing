@@ -180,10 +180,8 @@ type Client struct {
 }
 
 type AdmissionError struct {
-	Policy       wingwire.Policy
-	Key          string
-	SupersededBy string
-
+	Policy wingwire.Policy
+	Key    string
 	Reason string
 }
 
@@ -191,14 +189,11 @@ func (e *AdmissionError) Error() string {
 	if e.Reason != "" {
 		return "wingd: " + e.Reason
 	}
-	if e.SupersededBy != "" {
-		return fmt.Sprintf("wingd: %s on %q, superseded by %s", e.Policy, e.Key, e.SupersededBy)
-	}
 	return fmt.Sprintf("wingd: %s on %q", e.Policy, e.Key)
 }
 
 func (cl *Client) admissionError(m *wingwire.Evicted) *AdmissionError {
-	e := &AdmissionError{Policy: m.Policy, Key: m.Key, SupersededBy: m.SupersededBy, Reason: m.Reason}
+	e := &AdmissionError{Policy: m.Policy, Key: m.Key, Reason: m.Reason}
 	if e.Reason == "" && m.Key == "invalid" {
 		if hint := cl.versionSkewHint(); hint != "" {
 			e.Reason = hint

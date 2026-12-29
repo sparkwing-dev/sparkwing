@@ -16,17 +16,15 @@ func TestQueueReasonUsesAdmissionCorePolicy(t *testing.T) {
 		memory    uint64
 		wantCores bool
 	}{
-		{"soft estimate waits for semaphore", true, 0, false},
 		{"hard request waits for cores", false, 0, true},
 		{"soft estimate waits for memory", true, 16 << 30, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newHeadroomDaemon(t, 10, 0)
-			claims := []admission.SemaphoreClaim{{Key: "exclusive", Capacity: 1, Cost: 1}}
-			if _, _, err := d.ledger.Submit(admission.Request{ID: "holder", Cores: 6, MemoryBytes: tc.memory, Semaphores: claims}); err != nil {
+			if _, _, err := d.ledger.Submit(admission.Request{ID: "holder", Cores: 6, MemoryBytes: tc.memory}); err != nil {
 				t.Fatal(err)
 			}
-			if _, _, err := d.ledger.Submit(admission.Request{ID: "waiter", Cores: 6, SoftCores: tc.soft, MemoryBytes: 1 << 30, Semaphores: claims}); err != nil {
+			if _, _, err := d.ledger.Submit(admission.Request{ID: "waiter", Cores: 6, SoftCores: tc.soft, MemoryBytes: 1 << 30}); err != nil {
 				t.Fatal(err)
 			}
 			source := wingwire.CostSourcePin
@@ -50,9 +48,6 @@ func TestQueueReasonUsesAdmissionCorePolicy(t *testing.T) {
 				if tc.memory > 0 && !strings.Contains(reason, "GiB") {
 					t.Errorf("memory blocker missing: %q", reason)
 				}
-			}
-			if !strings.Contains(waiter.BlockingReason, "exclusive") {
-				t.Errorf("semaphore blocker missing: %q", waiter.BlockingReason)
 			}
 			if waiter.Resources.Cores != 6 {
 				t.Errorf("displayed demand = %v, want 6", waiter.Resources.Cores)

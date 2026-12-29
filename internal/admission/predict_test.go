@@ -32,7 +32,7 @@ func TestPredictionUsesBackfillPolicyAndLeavesSnapshotUntouched(t *testing.T) {
 			if !reflect.DeepEqual(snap, l.Snapshot()) {
 				t.Fatal("prediction mutated its source")
 			}
-			events := mustRelease(t, l, older.ID, "older")
+			events := mustRelease(t, l, older.ID)
 			promoted := false
 			for _, event := range events {
 				if event.Kind == EventPromoted && event.RequestID == "light" {
@@ -46,17 +46,17 @@ func TestPredictionUsesBackfillPolicyAndLeavesSnapshotUntouched(t *testing.T) {
 	}
 }
 
-func TestPredictionUsesSoftCPUAndSemaphoreCapacity(t *testing.T) {
+func TestPredictionUsesSoftCPUAndMemoryCapacity(t *testing.T) {
 	for _, soft := range []bool{false, true} {
-		l := testLedger(t, 10, 0)
+		l := testLedger(t, 10, 1)
 		mustGrant(t, l, Request{ID: "cpu", Cores: 6})
-		semHolder := mustGrant(t, l, Request{ID: "sem", Semaphores: []SemaphoreClaim{sem("k", 1, 1, PolicyQueue)}})
-		mustQueue(t, l, Request{ID: "waiter", Cores: 6, SoftCores: soft, Semaphores: []SemaphoreClaim{sem("k", 2, 1, PolicyQueue)}})
-		starts, _, err := Predict(l.Snapshot(), map[string]float64{"cpu": 10000, "sem": 1000, "waiter": 1000})
+		memoryHolder := mustGrant(t, l, Request{ID: "memory", MemoryBytes: 1})
+		mustQueue(t, l, Request{ID: "waiter", Cores: 6, SoftCores: soft, MemoryBytes: 1})
+		starts, _, err := Predict(l.Snapshot(), map[string]float64{"cpu": 10000, "memory": 1000, "waiter": 1000})
 		if err != nil {
 			t.Fatal(err)
 		}
-		events := mustRelease(t, l, semHolder.ID, "sem")
+		events := mustRelease(t, l, memoryHolder.ID)
 		promoted := false
 		for _, event := range events {
 			if event.Kind == EventPromoted {

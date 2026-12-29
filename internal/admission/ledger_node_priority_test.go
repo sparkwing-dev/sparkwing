@@ -20,7 +20,7 @@ func TestNodeParticipantPrioritySurvivesOtherParticipantRelease(t *testing.T) {
 	if p := l.EffectivePriority(string(wingwire.NodeHostParticipant("second-run", "later")), "", 0); p != 5 {
 		t.Fatalf("later participant priority = %d, want 5", p)
 	}
-	mustRelease(t, l, hog.ID, "hog")
+	mustRelease(t, l, hog.ID)
 	snap := l.Snapshot()
 	if len(snap.Leases) != 1 || snap.Leases[0].RequestID != second {
 		t.Fatalf("promoted leases: %+v", snap.Leases)
@@ -28,7 +28,7 @@ func TestNodeParticipantPrioritySurvivesOtherParticipantRelease(t *testing.T) {
 	if p := snap.PriorityOverrides["second-run"]; p != 5 {
 		t.Fatalf("override after unrelated release = %d, want 5", p)
 	}
-	mustRelease(t, l, snap.Leases[0].ID, second)
+	mustRelease(t, l, snap.Leases[0].ID)
 	if _, ok := l.Snapshot().PriorityOverrides["second-run"]; ok {
 		t.Fatal("priority override outlived its run")
 	}

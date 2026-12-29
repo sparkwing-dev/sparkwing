@@ -9,7 +9,7 @@ import (
 
 func simulateAdmissionETA(qs *wingwire.QueueState, snap admission.Snapshot) ([]float64, float64) {
 	durations := make(map[string]float64, len(snap.Leases)+len(snap.Waiters))
-	rows := semaphoreETAHolderRows(qs, snap)
+	rows := etaHolderRows(qs, snap)
 	for _, lease := range snap.Leases {
 		row := rows[lease.ID]
 		durations[lease.RequestID] = remainingMS(row.ExpectedDurationMS, row.ElapsedMS)

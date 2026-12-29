@@ -129,9 +129,6 @@ func TestQueueState_PositiveGrantRestoresExternalPressureAccounting(t *testing.T
 	blocker := ensure(t, home, "v1")
 	mustAcquire(t, blocker, wingwire.AdmissionRequest{RunID: "resource-holder", Resources: wingwire.HostResources{Cores: 0.1}})
 
-	registration := ensure(t, home, "v1")
-	mustAcquire(t, registration, wingwire.AdmissionRequest{RunID: "pipeline", SemaphoresOnly: true})
-
 	participant := ensure(t, home, "v1")
 	positions, result := acquireAsync(t, participant, wingwire.AdmissionRequest{
 		RunID:        "pipeline/node-host/cHJlLXB1c2g",
@@ -225,31 +222,25 @@ func TestQueueState_BlockingReasonExplainsChargeSource(t *testing.T) {
 
 func TestQueueState_ReportsBackfillProtection(t *testing.T) {
 	home := shortHome(t)
-	startDaemon(t, wingd.Config{Home: home, Version: "v1"})
+	startDaemon(t, wingd.Config{Home: home, Version: "v1", Sampler: newFakeSampler(4, 8<<30), HeadroomFraction: -1})
 
 	holderClient := ensure(t, home, "v1")
 	mustAcquire(t, holderClient, wingwire.AdmissionRequest{
-		RunID: "older-holder",
-		Semaphores: []wingwire.SemaphoreClaim{
-			{Name: "weighted", Capacity: 8, Cost: 6, Policy: wingwire.PolicyQueue},
-		},
+		RunID:     "older-holder",
+		Resources: wingwire.HostResources{MemoryBytes: 6 << 30},
 	})
 
 	heavyClient := ensure(t, home, "v1")
 	positions, _ := acquireAsync(t, heavyClient, wingwire.AdmissionRequest{
-		RunID: "heavy",
-		Semaphores: []wingwire.SemaphoreClaim{
-			{Name: "weighted", Capacity: 8, Cost: 6, Policy: wingwire.PolicyQueue},
-		},
+		RunID:     "heavy",
+		Resources: wingwire.HostResources{MemoryBytes: 6 << 30},
 	})
 	waitForQueue(t, positions)
 
 	lightClient := ensure(t, home, "v1")
 	mustAcquire(t, lightClient, wingwire.AdmissionRequest{
-		RunID: "light",
-		Semaphores: []wingwire.SemaphoreClaim{
-			{Name: "weighted", Capacity: 8, Cost: 2, Policy: wingwire.PolicyQueue},
-		},
+		RunID:     "light",
+		Resources: wingwire.HostResources{MemoryBytes: 2 << 30},
 	})
 
 	qs, err := client.Query(context.Background(), client.Options{Home: home, Version: "v1"})
@@ -275,8 +266,8 @@ func TestQueueState_CarriesOwnerAndParticipantIdentity(t *testing.T) {
 	home := shortHome(t)
 	startDaemon(t, wingd.Config{Home: home, Version: "v1"})
 
-	owner1 := mustAcquire(t, ensure(t, home, "v1"), wingwire.AdmissionRequest{RunID: "run-1", SemaphoresOnly: true})
-	owner2 := mustAcquire(t, ensure(t, home, "v1"), wingwire.AdmissionRequest{RunID: "run-2", SemaphoresOnly: true})
+	owner1 := mustAcquire(t, ensure(t, home, "v1"), wingwire.AdmissionRequest{RunID: "run-1", Resources: wingwire.HostResources{MemoryBytes: 1}})
+	owner2 := mustAcquire(t, ensure(t, home, "v1"), wingwire.AdmissionRequest{RunID: "run-2", Resources: wingwire.HostResources{MemoryBytes: 1}})
 	holderClient := ensure(t, home, "v1")
 	mustAcquire(t, holderClient, wingwire.AdmissionRequest{
 		RunID:           "internal-holder",
@@ -387,7 +378,7 @@ func TestQueueState_RecoveryCommandUsesOwnerRunID(t *testing.T) {
 		StallWindow:      20 * time.Millisecond,
 	})
 
-	owner := mustAcquire(t, ensure(t, home, "v1"), wingwire.AdmissionRequest{RunID: "run-1", SemaphoresOnly: true})
+	owner := mustAcquire(t, ensure(t, home, "v1"), wingwire.AdmissionRequest{RunID: "run-1", Resources: wingwire.HostResources{MemoryBytes: 1}})
 	holderClient := ensure(t, home, "v1")
 	mustAcquire(t, holderClient, wingwire.AdmissionRequest{
 		RunID:           "internal-holder",
@@ -395,19 +386,13 @@ func TestQueueState_RecoveryCommandUsesOwnerRunID(t *testing.T) {
 		OwnerLeaseToken: owner.Token,
 		DisplayRunID:    "run-1/build",
 		PID:             os.Getpid(),
-		Resources:       wingwire.HostResources{Cores: 1},
-		Semaphores: []wingwire.SemaphoreClaim{
-			{Name: "deploy", Capacity: 1, Cost: 1, Policy: wingwire.PolicyQueue},
-		},
+		Resources:       wingwire.HostResources{Cores: 1, MemoryBytes: 5 << 30},
 	})
 
 	waiterClient := ensure(t, home, "v1")
 	positions, _ := acquireAsync(t, waiterClient, wingwire.AdmissionRequest{
 		RunID:     "waiter",
-		Resources: wingwire.HostResources{Cores: 1},
-		Semaphores: []wingwire.SemaphoreClaim{
-			{Name: "deploy", Capacity: 1, Cost: 1, Policy: wingwire.PolicyQueue},
-		},
+		Resources: wingwire.HostResources{Cores: 1, MemoryBytes: 5 << 30},
 	})
 	waitForQueue(t, positions)
 
@@ -437,7 +422,7 @@ func TestQueueState_DecodesNodeParticipantIdentity(t *testing.T) {
 
 	waiterClient := ensure(t, home, "v1")
 	positions, _ := acquireAsync(t, waiterClient, wingwire.AdmissionRequest{
-		RunID:     "run-2/node-semaphore/dGVzdC9zaGFyZC0y",
+		RunID:     "run-2/node-host/dGVzdC9zaGFyZC0y",
 		Resources: wingwire.HostResources{MemoryBytes: 8 << 30},
 	})
 	waitForQueue(t, positions)
@@ -463,7 +448,7 @@ func TestQueueState_DecodesNodeParticipantIdentity(t *testing.T) {
 	if w.RunID != "run-2" || w.DisplayRunID != "run-2/test/shard-2" {
 		t.Fatalf("waiter identity = %+v, want decoded owner and node label", w)
 	}
-	if w.ParticipantID != "run-2/node-semaphore/dGVzdC9zaGFyZC0y" {
+	if w.ParticipantID != "run-2/node-host/dGVzdC9zaGFyZC0y" {
 		t.Fatalf("waiter participant = %q, want encoded daemon key", w.ParticipantID)
 	}
 }
@@ -535,16 +520,10 @@ func (f *fakeProcSampler) now() time.Time {
 	return now
 }
 
-func semHostReq(runID, pipeline string, pid int, key string) wingwire.AdmissionRequest {
-	return wingwire.AdmissionRequest{
-		RunID:     wingwire.HolderRef(runID),
-		Pipeline:  pipeline,
-		PID:       pid,
-		Resources: wingwire.HostResources{Cores: 1},
-		Semaphores: []wingwire.SemaphoreClaim{
-			{Name: key, Capacity: 1, Cost: 1, Policy: wingwire.PolicyQueue},
-		},
-	}
+func exclusiveHostReq(runID, pipeline string, pid int) wingwire.AdmissionRequest {
+	req := exclusiveReq(runID)
+	req.Pipeline, req.PID, req.Resources.Cores = pipeline, pid, 1
+	return req
 }
 
 func waiterByRun(qs wingwire.QueueState, runID string) (wingwire.Waiter, bool) {
@@ -682,10 +661,10 @@ func TestQueueState_ReportsHoldersWaitersPositionsAndPipelines(t *testing.T) {
 	})
 
 	holder := ensure(t, home, "")
-	mustAcquire(t, holder, semHostReq("holder", "deployer", os.Getpid(), "deploy"))
+	mustAcquire(t, holder, exclusiveHostReq("holder", "deployer", os.Getpid()))
 
 	waiter := ensure(t, home, "")
-	positions, _ := acquireAsync(t, waiter, semHostReq("waiter", "builder", os.Getppid(), "deploy"))
+	positions, _ := acquireAsync(t, waiter, exclusiveHostReq("waiter", "builder", os.Getppid()))
 	waitForQueue(t, positions)
 
 	q := ensure(t, home, "")
@@ -694,22 +673,19 @@ func TestQueueState_ReportsHoldersWaitersPositionsAndPipelines(t *testing.T) {
 		t.Fatalf("queue state: %v", err)
 	}
 
-	if got := resourceHeld(qs, "deploy"); got != 1 {
-		t.Fatalf("deploy held %v, want 1 (matches the one holder)", got)
+	if got := resourceHeld(qs, "memory"); got != 5<<30 {
+		t.Fatalf("memory held %v, want 5 GiB (matches the one holder)", got)
 	}
 	if got := resourceHeld(qs, "cores"); got != 1 {
 		t.Fatalf("cores held %v, want 1", got)
 	}
 
 	if len(qs.Holders) != 1 {
-		t.Fatalf("holders = %+v, want exactly the deploy holder", qs.Holders)
+		t.Fatalf("holders = %+v, want exactly the one holder", qs.Holders)
 	}
 	h := qs.Holders[0]
 	if h.RunID != "holder" || h.Pipeline != "deployer" {
 		t.Fatalf("holder identity = %q/%q, want holder/deployer", h.RunID, h.Pipeline)
-	}
-	if len(h.Semaphores) != 1 || h.Semaphores[0] != "deploy" {
-		t.Fatalf("holder semaphores = %v, want [deploy]", h.Semaphores)
 	}
 	if h.Stalled {
 		t.Fatalf("a fresh holder must not be flagged stalled")
@@ -725,8 +701,8 @@ func TestQueueState_ReportsHoldersWaitersPositionsAndPipelines(t *testing.T) {
 	if w.Pipeline != "builder" {
 		t.Fatalf("waiter pipeline = %q, want builder", w.Pipeline)
 	}
-	if len(w.WaitingOn) == 0 || w.WaitingOn[0] != "deploy" {
-		t.Fatalf("waiter waiting_on = %v, want [deploy] (the full semaphore)", w.WaitingOn)
+	if len(w.WaitingOn) == 0 || w.WaitingOn[0] != "memory" {
+		t.Fatalf("waiter waiting_on = %v, want [memory] (the full resource)", w.WaitingOn)
 	}
 }
 
@@ -744,10 +720,10 @@ func TestQueueState_FlagsStalledHolderWithRecoveryCommand(t *testing.T) {
 	})
 
 	holder := ensure(t, home, "")
-	mustAcquire(t, holder, semHostReq("wedged", "stuck", os.Getpid(), "deploy"))
+	mustAcquire(t, holder, exclusiveHostReq("wedged", "stuck", os.Getpid()))
 
 	waiter := ensure(t, home, "")
-	positions, _ := acquireAsync(t, waiter, semHostReq("waiting", "builder", os.Getppid(), "deploy"))
+	positions, _ := acquireAsync(t, waiter, exclusiveHostReq("waiting", "builder", os.Getppid()))
 	waitForQueue(t, positions)
 
 	q := ensure(t, home, "")
@@ -760,81 +736,6 @@ func TestQueueState_FlagsStalledHolderWithRecoveryCommand(t *testing.T) {
 	if target.Recovery != "sparkwing runs cancel --run wedged" {
 		t.Fatalf("recovery command = %q, want the non-destructive cancel", target.Recovery)
 	}
-}
-
-func TestQueueState_AdmissionWaitingParentIsNotStalled(t *testing.T) {
-	home := shortHome(t)
-	proc := &fakeProcSampler{usage: map[int]wingd.ProcUsage{
-		os.Getpid():  {Fraction: 0.9},
-		os.Getppid(): {},
-	}}
-	startDaemon(t, wingd.Config{
-		Home:             home,
-		Sampler:          newFakeSampler(1, 8<<30),
-		HeadroomFraction: -1,
-		ProcSampler:      proc,
-		Now:              proc.now,
-		StallInterval:    5 * time.Millisecond,
-		StallWindow:      20 * time.Millisecond,
-	})
-
-	hostClient := ensure(t, home, "")
-	mustAcquire(t, hostClient, wingwire.AdmissionRequest{
-		RunID:     "host-holder",
-		PID:       os.Getpid(),
-		Resources: wingwire.HostResources{Cores: 1},
-	})
-
-	parentClient := ensure(t, home, "")
-	mustAcquire(t, parentClient, wingwire.AdmissionRequest{
-		RunID:          "pipeline-run",
-		PID:            os.Getppid(),
-		SemaphoresOnly: true,
-		Semaphores: []wingwire.SemaphoreClaim{
-			{Name: "gate", Capacity: 1, Cost: 1, Policy: wingwire.PolicyQueue},
-		},
-	})
-
-	nodeClient := ensure(t, home, "")
-	positions, _ := acquireAsync(t, nodeClient, wingwire.AdmissionRequest{
-		RunID:        "pipeline-run/node-host/YnVpbGQ",
-		OwnerRunID:   "pipeline-run",
-		DisplayRunID: "pipeline-run/build",
-		PID:          os.Getppid(),
-		Resources:    wingwire.HostResources{Cores: 1},
-		SubLease:     true,
-	})
-	waitForQueue(t, positions)
-
-	q := ensure(t, home, "")
-	observeQueueStateFor(t, q, proc, 150*time.Millisecond, func(qs wingwire.QueueState) {
-		if len(qs.Holders) != 2 || len(qs.Waiters) != 1 {
-			t.Fatalf("queue rows = %d holders, %d waiters; want 2 and 1: %+v", len(qs.Holders), len(qs.Waiters), qs)
-		}
-		var parent *wingwire.Holder
-		for i := range qs.Holders {
-			if qs.Holders[i].RunID == "pipeline-run" {
-				parent = &qs.Holders[i]
-			}
-		}
-		if parent == nil {
-			t.Fatal("orchestration parent missing")
-		}
-		if parent.Stalled || parent.Recovery != "" {
-			t.Fatalf("admission-waiting parent has stalled recovery: %+v", parent)
-		}
-		if !parent.AdmissionWaiting {
-			t.Fatalf("parent does not expose admission wait: %+v", parent)
-		}
-		wantParticipant := "pipeline-run/node-host/YnVpbGQ"
-		if len(parent.ActiveWaiterParticipantIDs) != 1 || parent.ActiveWaiterParticipantIDs[0] != wantParticipant {
-			t.Fatalf("active waiter participants = %v, want [%s]", parent.ActiveWaiterParticipantIDs, wantParticipant)
-		}
-		w := qs.Waiters[0]
-		if w.RunID != "pipeline-run" || w.ParticipantID != wantParticipant || w.DisplayRunID != "pipeline-run/build" {
-			t.Fatalf("waiter hierarchy = %+v", w)
-		}
-	})
 }
 
 func TestQueueState_BusyHolderIsNotStalled(t *testing.T) {
@@ -851,10 +752,10 @@ func TestQueueState_BusyHolderIsNotStalled(t *testing.T) {
 	})
 
 	holder := ensure(t, home, "")
-	mustAcquire(t, holder, semHostReq("busy", "worker", os.Getpid(), "deploy"))
+	mustAcquire(t, holder, exclusiveHostReq("busy", "worker", os.Getpid()))
 
 	waiter := ensure(t, home, "")
-	positions, _ := acquireAsync(t, waiter, semHostReq("waiting", "builder", os.Getppid(), "deploy"))
+	positions, _ := acquireAsync(t, waiter, exclusiveHostReq("waiting", "builder", os.Getppid()))
 	waitForQueue(t, positions)
 
 	q := ensure(t, home, "")
@@ -882,10 +783,10 @@ func TestQueueState_IdleDescendantTreeStillStalls(t *testing.T) {
 	})
 
 	holder := ensure(t, home, "")
-	mustAcquire(t, holder, semHostReq("idle-tree", "worker", os.Getpid(), "deploy"))
+	mustAcquire(t, holder, exclusiveHostReq("idle-tree", "worker", os.Getpid()))
 
 	waiter := ensure(t, home, "")
-	positions, _ := acquireAsync(t, waiter, semHostReq("waiting", "builder", os.Getppid(), "deploy"))
+	positions, _ := acquireAsync(t, waiter, exclusiveHostReq("waiting", "builder", os.Getppid()))
 	waitForQueue(t, positions)
 
 	q := ensure(t, home, "")

@@ -30,7 +30,7 @@ count is printed on stderr. Records are ordered
 by timestamp, incarnation, then sequence.
 
 `--explain` renders a run's admission timeline in sentences, including descendant
-job slot requests and attached children owned by that run. Its JSON output
+job slot requests. Its JSON output
 preserves all structured records without page metadata. It requires `--run` and
 cannot be combined with list filters, or limits.
 
@@ -40,13 +40,12 @@ snake_case `data` fields. Admission records carry the holder root PID, run ID
 and pipeline where known.
 
 `start`, `ready`, `drain_begin`, `drain_end` and `shutdown` describe lifecycle.
-`request`, `queued`, `grant`, `denied`, `rejected`, `eviction`, `superseded`,
-`backfill`, `reprioritize`, `contended`, `queue_timeout` and `cancellation`
-describe admission decisions. `release` records capacity returning to the queue.
+`request`, `queued`, `grant`, `denied`, `rejected`, `backfill`, `reprioritize`,
+`contended` and `cancellation` describe admission decisions. `release` records capacity returning to the queue.
 `headroom_sample` records capacity inputs. `dropped` counts records lost when
 the bounded writer buffer filled.
 
-Ticket state in `state.db` records committed cancellation and eviction. HTTP
+Ticket state in `state.db` records committed cancellations and refusals. HTTP
 connections and dropped polls hold no admission authority.
 
 Journal writes do not hold admission. Policy endpoint URLs in records keep only

@@ -53,10 +53,10 @@ func TestQueueState_ActiveChildProcessPreventsStalledHolder(t *testing.T) {
 	}
 
 	holder := ensure(t, home, "")
-	mustAcquire(t, holder, semHostReq("active-child", "worker", holderProcess.Process.Pid, "deploy"))
+	mustAcquire(t, holder, exclusiveHostReq("active-child", "worker", holderProcess.Process.Pid))
 
 	waiter := ensure(t, home, "")
-	positions, _ := acquireAsync(t, waiter, semHostReq("waiting", "builder", os.Getpid(), "deploy"))
+	positions, _ := acquireAsync(t, waiter, exclusiveHostReq("waiting", "builder", os.Getpid()))
 	waitForQueue(t, positions)
 
 	const bursts = 4

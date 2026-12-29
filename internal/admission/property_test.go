@@ -74,12 +74,6 @@ func runRandomSequenceWithPolicy(t *testing.T, seed int64, policy SchedulingPoli
 		t.Fatalf("New: %v", err)
 	}
 
-	semKeys := []string{"alpha", "beta", "gamma"}
-	semCaps := map[string]int{}
-	for _, key := range semKeys {
-		semCaps[key] = 1 + rng.Intn(4)
-	}
-
 	var all []Event
 	var lastSeq uint64
 	record := func(events []Event) {
@@ -98,15 +92,12 @@ func runRandomSequenceWithPolicy(t *testing.T, seed int64, policy SchedulingPoli
 		switch p := rng.Intn(100); {
 		case p < 45:
 			nextID++
-			record(randomSubmit(t, l, rng, nextID, totalCores, totalMemory, semKeys, semCaps))
+			record(randomSubmit(t, l, rng, nextID, totalCores, totalMemory))
 		case p < 72:
 			record(randomRelease(t, l, rng))
 		case p < 82:
-			nextID++
-			randomAttach(t, l, rng, nextID)
-		case p < 86:
 			record(randomSetPriority(t, l, rng))
-		case p < 92:
+		case p < 90:
 			events, err := l.SetHeadroom(float64(rng.Intn(int(totalCores*2)+1))*0.5, uint64(rng.Intn(int(totalMemory)+1)))
 			if err != nil {
 				t.Fatalf("SetHeadroom: %v", err)
@@ -131,14 +122,12 @@ func runRandomSequenceWithPolicy(t *testing.T, seed int64, policy SchedulingPoli
 			}
 			break
 		}
-		for _, m := range snap.Leases[0].Members {
-			record(mustRelease(t, l, snap.Leases[0].ID, m))
-		}
+		record(mustRelease(t, l, snap.Leases[0].ID))
 	}
 	return ledgerTrace{Events: all, Final: l.Snapshot()}
 }
 
-func randomSubmit(t *testing.T, l *Ledger, rng *rand.Rand, n int, totalCores float64, totalMemory uint64, semKeys []string, semCaps map[string]int) []Event {
+func randomSubmit(t *testing.T, l *Ledger, rng *rand.Rand, n int, totalCores float64, totalMemory uint64) []Event {
 	t.Helper()
 	req := Request{
 		ID:            fmt.Sprintf("req-%d", n),
@@ -147,17 +136,6 @@ func randomSubmit(t *testing.T, l *Ledger, rng *rand.Rand, n int, totalCores flo
 		Class:         []WorkloadClass{ClassCritical, ClassInteractive, classNormal, classBatch}[rng.Intn(4)],
 		ExpectedP99MS: int64(rng.Intn(5001)),
 		BurstCores:    rng.Intn(5) == 0,
-	}
-	policies := []Policy{PolicyQueue, PolicyQueue, policyFail, policySkip, PolicyCancelOthers}
-	for _, i := range rng.Perm(len(semKeys))[:rng.Intn(len(semKeys)+1)] {
-		key := semKeys[i]
-		capacity := semCaps[key] + rng.Intn(2)
-		req.Semaphores = append(req.Semaphores, SemaphoreClaim{
-			Key:      key,
-			Capacity: capacity,
-			Cost:     rng.Intn(capacity + 2),
-			Policy:   policies[rng.Intn(len(policies))],
-		})
 	}
 	d, events, err := l.Submit(req)
 	if err != nil {
@@ -175,10 +153,6 @@ func randomSubmit(t *testing.T, l *Ledger, rng *rand.Rand, n int, totalCores flo
 		if d.Position < 0 {
 			t.Fatalf("queued at negative position: %+v", d)
 		}
-	case DecisionFailed, DecisionSkipped:
-		if d.Key == "" {
-			t.Fatalf("%s without a key: %+v", d.Kind, d)
-		}
 	default:
 		t.Fatalf("unknown decision kind %q", d.Kind)
 	}
@@ -192,7 +166,7 @@ func randomRelease(t *testing.T, l *Ledger, rng *rand.Rand) []Event {
 		return nil
 	}
 	ls := snap.Leases[rng.Intn(len(snap.Leases))]
-	return mustRelease(t, l, ls.ID, ls.Members[rng.Intn(len(ls.Members))])
+	return mustRelease(t, l, ls.ID)
 }
 
 func randomSetPriority(t *testing.T, l *Ledger, rng *rand.Rand) []Event {
@@ -211,18 +185,6 @@ func randomSetPriority(t *testing.T, l *Ledger, rng *rand.Rand) []Event {
 		t.Fatalf("SetPriority(%q) changed %d of %d waiters", runID, changed, len(snap.Waiters))
 	}
 	return events
-}
-
-func randomAttach(t *testing.T, l *Ledger, rng *rand.Rand, n int) {
-	t.Helper()
-	snap := l.Snapshot()
-	if len(snap.Leases) == 0 {
-		return
-	}
-	ls := snap.Leases[rng.Intn(len(snap.Leases))]
-	if err := l.Attach(ls.ID, fmt.Sprintf("att-%d", n), ls.Members[0]); err != nil {
-		t.Fatalf("Attach: %v", err)
-	}
 }
 
 func restoredCopy(t *testing.T, l *Ledger, tokens func() string, policy SchedulingPolicy) *Ledger {

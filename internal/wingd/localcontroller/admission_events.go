@@ -41,7 +41,7 @@ func (c *localController) RecordAdmissionEvent(ctx context.Context, holder, kind
 	}
 	// safety: journal fields include other runs and process identities; only this job's wait facts are public.
 	payload := map[string]any{}
-	for _, key := range []string{"position", "key", "resource", "blocking_reason", "wait_ms"} {
+	for _, key := range []string{"position", "resource", "blocking_reason", "wait_ms"} {
 		if value, ok := data[key]; ok {
 			payload[key] = value
 		}

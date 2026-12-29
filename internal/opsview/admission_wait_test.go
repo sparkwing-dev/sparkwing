@@ -13,8 +13,6 @@ func TestAdmissionWaitLine(t *testing.T) {
 		Holders: []wingwire.Holder{
 			{Pipeline: "pre-push", Resources: wingwire.HostResources{Cores: 5.2}},
 			{Pipeline: "docs-build", Resources: wingwire.HostResources{Cores: 1.4}},
-			{Pipeline: "owner", ConnectionOnly: true},
-			{Pipeline: "waiting-parent", AdmissionWaiting: true},
 		},
 		Resources:       []wingwire.ResourceState{{Key: "cores", Capacity: 12, Held: 6.6, Reserved: 1, External: 3.3, ExternalSource: wingwire.ExternalMeasured, Available: 2.1}},
 		Waiters:         []wingwire.Waiter{{Position: 1, Resources: wingwire.HostResources{Cores: 8}, CostSource: "pin", WaitingOn: []string{"cores"}}},

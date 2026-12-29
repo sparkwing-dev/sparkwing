@@ -29,7 +29,6 @@ type Lease struct {
 	RunID            string
 	Token            string
 	Resources        wingwire.HostResources
-	Semaphores       []string
 	SoleRunUnderLoad bool
 	ExternalCores    float64
 	id               string
@@ -107,7 +106,7 @@ func (cl *Client) newLease(ctx context.Context, state wingd.AdmissionHTTPState) 
 	ctx, cancel := context.WithCancel(cl.clientContext(ctx))
 	return &Lease{
 		cl: cl, id: state.ID, revision: state.Revision, ctx: ctx, cancel: cancel, RunID: grant.RunID, Token: grant.LeaseToken,
-		Resources: grant.Resources, Semaphores: grant.Semaphores, SoleRunUnderLoad: grant.SoleRunUnderLoad, ExternalCores: grant.ExternalCores,
+		Resources: grant.Resources, SoleRunUnderLoad: grant.SoleRunUnderLoad, ExternalCores: grant.ExternalCores,
 		releaseTimeout: leaseReleaseTimeout,
 	}
 }
@@ -166,15 +165,8 @@ func (l *Lease) HeldAt(ctx context.Context, revision uint64) bool {
 	return err == nil && state.State == "granted" && state.Grant != nil && state.Grant.LeaseToken == l.Token && l.ctx.Err() == nil
 }
 
-// Watch observes durable lease cancellation until Release.
-func (l *Lease) Watch(onEvicted func(wingwire.Evicted)) {
-	if err := l.WatchControl(onEvicted, nil); err != nil {
-		l.cl.opts.logf("lease %s: watch ended: %v", l.RunID, err)
-	}
-}
-
 // WatchControl joins request-based lease watching and reports lost authority.
-func (l *Lease) WatchControl(onEvicted func(wingwire.Evicted), onCancel func(wingwire.Cancel)) error {
+func (l *Lease) WatchControl(onCancel func(wingwire.Cancel)) error {
 	revision := l.revision
 	for l.ctx.Err() == nil {
 		var state wingd.AdmissionHTTPState
@@ -189,19 +181,13 @@ func (l *Lease) WatchControl(onEvicted func(wingwire.Evicted), onCancel func(win
 			return err
 		}
 		revision = state.Revision
-		if state.Evicted != nil {
-			if onEvicted != nil {
-				onEvicted(*state.Evicted)
-			}
-			return nil
-		}
 		if state.Cancel != nil {
 			if onCancel != nil {
 				onCancel(*state.Cancel)
 			}
 			return nil
 		}
-		if state.State == "released" {
+		if state.Grant == nil {
 			return ErrReattachRejected
 		}
 	}

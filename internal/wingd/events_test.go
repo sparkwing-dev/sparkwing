@@ -12,10 +12,6 @@ func TestEventWindow_SummaryFoldsOutcomes(t *testing.T) {
 	w.record(now, admissionEvent{Kind: eventGrant, WaitMS: 1000})
 	w.record(now, admissionEvent{Kind: eventGrant, WaitMS: 4000})
 	w.record(now, admissionEvent{Kind: eventGrant, WaitMS: 9000})
-	w.record(now, admissionEvent{Kind: eventEviction, Key: "land"})
-	w.record(now, admissionEvent{Kind: eventEviction, Key: "land"})
-	w.record(now, admissionEvent{Kind: eventEviction, Key: "deploy"})
-	w.record(now, admissionEvent{Kind: eventQueueTimeout})
 	w.record(now, admissionEvent{Kind: eventCancellation})
 	w.record(now, admissionEvent{Kind: eventBackfill, BackfillCount: 1})
 	w.record(now, admissionEvent{Kind: eventBackfill, BackfillCount: 2})
@@ -30,12 +26,8 @@ func TestEventWindow_SummaryFoldsOutcomes(t *testing.T) {
 	if s.MedianWaitMS != 4000 {
 		t.Errorf("MedianWaitMS = %d, want 4000", s.MedianWaitMS)
 	}
-	if len(s.Evictions) != 2 || s.Evictions[0].Key != "deploy" || s.Evictions[0].Count != 1 ||
-		s.Evictions[1].Key != "land" || s.Evictions[1].Count != 2 {
-		t.Errorf("Evictions = %+v, want deploy:1, land:2 sorted by key", s.Evictions)
-	}
-	if s.QueueTimeouts != 1 || s.Cancellations != 1 {
-		t.Errorf("timeouts/cancellations = %d/%d, want 1/1", s.QueueTimeouts, s.Cancellations)
+	if s.Cancellations != 1 {
+		t.Errorf("cancellations = %d, want 1", s.Cancellations)
 	}
 	if s.Backfills != 2 || s.BackfillProtections != 1 {
 		t.Errorf("backfills/protections = %d/%d, want 2/1", s.Backfills, s.BackfillProtections)

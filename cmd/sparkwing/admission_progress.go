@@ -121,9 +121,7 @@ func (p *admissionProgress) write(ctx context.Context, out io.Writer, format str
 func admissionMaterialState(state wingwire.QueueState, waiter wingwire.Waiter) string {
 	var holders []string
 	for _, holder := range state.Holders {
-		if !holder.ConnectionOnly && !holder.AdmissionWaiting {
-			holders = append(holders, fmt.Sprintf("%s/%s:%v", holder.RunID, holder.ParticipantID, holder.Resources))
-		}
+		holders = append(holders, fmt.Sprintf("%s/%s:%v", holder.RunID, holder.ParticipantID, holder.Resources))
 	}
 	slices.Sort(holders)
 	waitingOn := slices.Sorted(slices.Values(waiter.WaitingOn))

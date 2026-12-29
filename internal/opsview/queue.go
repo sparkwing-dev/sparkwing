@@ -111,16 +111,12 @@ func renderQueuePlain(w io.Writer, qs wingwire.QueueState, now time.Time) error 
 		fmt.Fprintf(w, "unmeasured-waiters\t%d\n", n)
 	}
 	for _, h := range qs.Holders {
-		kind := "holder"
-		if h.ConnectionOnly {
-			kind = "connected"
-		}
 		remaining, word := holderSchedule(h)
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", kind,
+		fmt.Fprintf(w, "holder\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 			h.RunID, orDash(h.ParticipantID), queueDisplayRunID(h.RunID, h.DisplayRunID),
 			orDash(h.Pipeline), orDash(h.Repo), orDash(OriginWord(h.Origin)),
-			fmtElapsed(h.ElapsedMS), fmtHolderCost(h),
-			orDash(h.CostSource), joinKeys(h.Semaphores), stalledWord(h), orDash(queueParentID(h)),
+			fmtElapsed(h.ElapsedMS), fmtCost(h.Resources),
+			orDash(h.CostSource), joinKeys(h.Semaphores), stalledWord(h),
 			fmtEstimate(remaining, word), fmtFinishStamp(now, remaining, word))
 	}
 	for _, wt := range qs.Waiters {
@@ -140,8 +136,6 @@ func renderQueuePlain(w io.Writer, qs wingwire.QueueState, now time.Time) error 
 }
 
 func renderQueuePrettyAt(out io.Writer, qs wingwire.QueueState, now time.Time) error {
-	holders := runningHolders(qs)
-	connections := queueLifecycleConnections(qs)
 	clear := ""
 	if qs.ExpectedClearMS != nil && *qs.ExpectedClearMS > 0 {
 		clear = fmt.Sprintf("; clears in ~%s", fmtElapsed(*qs.ExpectedClearMS))
@@ -156,8 +150,8 @@ func renderQueuePrettyAt(out io.Writer, qs wingwire.QueueState, now time.Time) e
 	if n := unmeasuredWaiters(qs); n > 0 {
 		unmeasured = fmt.Sprintf(" (%d unmeasured)", n)
 	}
-	fmt.Fprintf(out, "local admission: %d holding, %d connected, %d queued%s%s\n",
-		len(holders), len(connections), len(qs.Waiters), unmeasured, clear)
+	fmt.Fprintf(out, "local admission: %d holding, %d queued%s%s\n",
+		len(qs.Holders), len(qs.Waiters), unmeasured, clear)
 	if line := FmtEventsLine(qs.Events); line != "" {
 		fmt.Fprintln(out, DisplayText(line))
 	}
@@ -178,7 +172,7 @@ func renderQueuePrettyAt(out io.Writer, qs wingwire.QueueState, now time.Time) e
 	if line := resourceLegend(qs); line != "" {
 		fmt.Fprintln(out, DisplayText(line))
 	}
-	if line := softCoreAllowanceNote(qs, holders); line != "" {
+	if line := softCoreAllowanceNote(qs); line != "" {
 		fmt.Fprintln(out, DisplayText(line))
 	}
 
@@ -205,14 +199,11 @@ func renderQueuePrettyAt(out io.Writer, qs wingwire.QueueState, now time.Time) e
 	fmt.Fprintln(out, "Running")
 	tw = tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "RUN\tPIPELINE\tREPO\tORIGIN\tELAPSED\tREMAINING\tFINISH\tCOST\tSOURCE\tSEMAPHORES")
-	if len(holders) == 0 {
+	if len(qs.Holders) == 0 {
 		fmt.Fprintln(tw, "(none holding)\t\t\t\t\t\t\t\t\t")
 	}
-	for _, h := range holders {
+	for _, h := range qs.Holders {
 		run := queueDisplayRunID(h.RunID, h.DisplayRunID)
-		if h.Parent != "" {
-			run = "  " + run + " (attached)"
-		}
 		if h.Stalled {
 			run += " (stalled)"
 		}
@@ -222,28 +213,10 @@ func renderQueuePrettyAt(out io.Writer, qs wingwire.QueueState, now time.Time) e
 		remaining, word := holderSchedule(h)
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", DisplayText(run), DisplayText(orDash(h.Pipeline)), DisplayText(orDash(h.Repo)),
 			DisplayText(orDash(OriginWord(h.Origin))), fmtElapsed(h.ElapsedMS),
-			fmtEstimate(remaining, word), fmtFinishClock(now, remaining, word), fmtHolderCost(h),
+			fmtEstimate(remaining, word), fmtFinishClock(now, remaining, word), fmtCost(h.Resources),
 			DisplayText(orDash(h.CostSource)), DisplayText(orDash(joinKeys(h.Semaphores))))
 	}
 	_ = tw.Flush()
-	if len(connections) > 0 {
-		fmt.Fprintln(out)
-		fmt.Fprintln(out, "Connected (no resources held)")
-		tw = tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(tw, "RUN\tPIPELINE\tREPO\tORIGIN\tELAPSED\tREMAINING\tFINISH")
-		for _, h := range connections {
-			run := queueDisplayRunID(h.RunID, h.DisplayRunID)
-			if h.Parent != "" {
-				run = "  " + run + " (attached)"
-			}
-			remaining, word := holderSchedule(h)
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", DisplayText(run), DisplayText(orDash(h.Pipeline)), DisplayText(orDash(h.Repo)),
-				DisplayText(orDash(OriginWord(h.Origin))), fmtElapsed(h.ElapsedMS),
-				fmtEstimate(remaining, word), fmtFinishClock(now, remaining, word))
-		}
-		_ = tw.Flush()
-	}
-
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, "Queued")
 	tw = tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
@@ -267,12 +240,12 @@ func renderQueuePrettyAt(out io.Writer, qs wingwire.QueueState, now time.Time) e
 			fmt.Fprintf(out, "\n%s waiting: %s\n", DisplayText(queueDisplayRunID(wt.RunID, wt.DisplayRunID)), DisplayText(wt.BlockingReason))
 		}
 	}
-	for _, h := range holders {
+	for _, h := range qs.Holders {
 		if h.Stalled && h.Recovery != "" {
 			fmt.Fprintf(out, "\n%s is stalled (idle while runs wait). Recover with:\n  %s\n", DisplayText(h.RunID), DisplayText(h.Recovery))
 		}
 	}
-	for _, h := range holders {
+	for _, h := range qs.Holders {
 		if h.Contended && h.ContentionReason != "" {
 			fmt.Fprintf(out, "\n%s is contended (%s).\n", DisplayText(h.RunID), DisplayText(h.ContentionReason))
 		}
@@ -296,34 +269,6 @@ func renderQueuePrettyAt(out io.Writer, qs wingwire.QueueState, now time.Time) e
 	return nil
 }
 
-// runningHolders returns the resource-holding rows the machine view presents as
-// active work. Connected orchestration leases and parents waiting on child
-// admission remain visible through their own queue lifecycle.
-func runningHolders(qs wingwire.QueueState) []wingwire.Holder {
-	return queueLifecycleRows(qs, false)
-}
-
-func queueLifecycleConnections(qs wingwire.QueueState) []wingwire.Holder {
-	return queueLifecycleRows(qs, true)
-}
-
-func queueLifecycleRows(qs wingwire.QueueState, connectionOnly bool) []wingwire.Holder {
-	holders := make([]wingwire.Holder, 0, len(qs.Holders))
-	for _, h := range qs.Holders {
-		if h.ConnectionOnly != connectionOnly {
-			continue
-		}
-		if connectionOnly {
-			holders = append(holders, h)
-			continue
-		}
-		if !h.AdmissionWaiting {
-			holders = append(holders, h)
-		}
-	}
-	return holders
-}
-
 func resourceAvailable(r wingwire.ResourceState) float64 {
 	if isHostResource(r.Key) {
 		return r.Available
@@ -344,7 +289,7 @@ func resourceLegend(qs wingwire.QueueState) string {
 	return ""
 }
 
-func softCoreAllowanceNote(qs wingwire.QueueState, holders []wingwire.Holder) string {
+func softCoreAllowanceNote(qs wingwire.QueueState) string {
 	var over wingwire.ResourceState
 	for _, r := range qs.Resources {
 		if r.Key == "cores" && r.Held > r.Capacity {
@@ -356,7 +301,7 @@ func softCoreAllowanceNote(qs wingwire.QueueState, holders []wingwire.Holder) st
 		return ""
 	}
 	var estimated []string
-	for _, h := range holders {
+	for _, h := range qs.Holders {
 		if h.Resources.Cores > 0 && softCoreSource(h.CostSource) {
 			estimated = append(estimated,
 				fmt.Sprintf("%s (%s)", queueDisplayRunID(h.RunID, h.DisplayRunID), h.CostSource))
@@ -620,8 +565,7 @@ func fmtCapacityChange(cc *wingwire.CapacityChange) string {
 }
 
 func FmtEventsLine(ev *wingwire.EventsWindow) string {
-	if ev == nil || (ev.Runs == 0 && len(ev.Evictions) == 0 && ev.QueueTimeouts == 0 &&
-		ev.Cancellations == 0 && ev.Contended == 0 && ev.Backfills == 0 && ev.BackfillProtections == 0 &&
+	if ev == nil || (ev.Runs == 0 && ev.Cancellations == 0 && ev.Contended == 0 && ev.Backfills == 0 && ev.BackfillProtections == 0 &&
 		ev.Reprioritized == 0) {
 		return ""
 	}
@@ -634,14 +578,6 @@ func FmtEventsLine(ev *wingwire.EventsWindow) string {
 	if ev.Runs > 0 {
 		parts = append(parts, fmt.Sprintf("median wait %s",
 			(time.Duration(ev.MedianWaitMS)*time.Millisecond).Round(time.Second)))
-	}
-	if n := totalEvictions(ev.Evictions); n > 0 {
-		parts = append(parts, fmt.Sprintf("%d %s (%s)", n, pluralWord(n, "eviction", "evictions"),
-			evictionKeys(ev.Evictions)))
-	}
-	if ev.QueueTimeouts > 0 {
-		parts = append(parts, fmt.Sprintf("%d %s", ev.QueueTimeouts,
-			pluralWord(ev.QueueTimeouts, "queue-timeout", "queue-timeouts")))
 	}
 	if ev.Cancellations > 0 {
 		parts = append(parts, fmt.Sprintf("%d %s", ev.Cancellations,
@@ -671,40 +607,11 @@ func FmtEventsLine(ev *wingwire.EventsWindow) string {
 	return out
 }
 
-func totalEvictions(counts []wingwire.EvictionCount) int {
-	n := 0
-	for _, c := range counts {
-		n += c.Count
-	}
-	return n
-}
-
-func evictionKeys(counts []wingwire.EvictionCount) string {
-	if len(counts) == 1 {
-		return "key: " + counts[0].Key
-	}
-	out := "keys: "
-	for i, c := range counts {
-		if i > 0 {
-			out += ", "
-		}
-		out += c.Key
-	}
-	return out
-}
-
 func pluralWord(n int, one, many string) string {
 	if n == 1 {
 		return one
 	}
 	return many
-}
-
-func fmtHolderCost(h wingwire.Holder) string {
-	if h.Parent != "" {
-		return "-"
-	}
-	return fmtCost(h.Resources)
 }
 
 // The three reasons a cell carries no estimate. estimateUnmeasured means the
@@ -969,11 +876,4 @@ func queueDisplayRunID(runID, displayRunID string) string {
 		return displayRunID
 	}
 	return runID
-}
-
-func queueParentID(h wingwire.Holder) string {
-	if h.ParentParticipantID != "" {
-		return h.ParentParticipantID
-	}
-	return h.Parent
 }

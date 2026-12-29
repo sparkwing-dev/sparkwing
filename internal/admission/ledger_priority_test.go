@@ -173,7 +173,7 @@ func TestSetPriority_OverrideDroppedWhenTheRunIsGone(t *testing.T) {
 		t.Fatal("override not recorded")
 	}
 
-	mustRelease(t, l, lease.ID, "run")
+	mustRelease(t, l, lease.ID)
 	if got := l.Snapshot().PriorityOverrides; len(got) != 0 {
 		t.Fatalf("overrides = %+v, want empty once the run holds and waits for nothing", got)
 	}
@@ -263,7 +263,7 @@ func TestRetainedRunPriorityOutranksValidatedOwnerAfterGap(t *testing.T) {
 	l.SetPriority("parent", 5)
 	l.RetainRunPriority("child", 10)
 	first := mustGrant(t, l, Request{ID: string(wingwire.NodeHostParticipant("child", "first")), MemoryBytes: 1 << 30})
-	if _, err := l.Release(first.ID, string(wingwire.NodeHostParticipant("child", "first"))); err != nil {
+	if _, err := l.Release(first.ID); err != nil {
 		t.Fatal(err)
 	}
 	l.SetPriority("parent", 5)

@@ -22,13 +22,7 @@ func Predict(snap Snapshot, durations map[string]float64) (map[string]float64, f
 		return math.Inf(1)
 	}
 	for _, le := range l.leases {
-		holding := le.milliCores > 0 || le.memory > 0
-		for _, c := range le.claims {
-			for _, h := range l.sems[c.key].holds {
-				holding = holding || h.lease == le.id && !h.superseded && h.cost > 0
-			}
-		}
-		if holding {
+		if le.milliCores > 0 || le.memory > 0 {
 			finish[le.id] = duration(le.requestID)
 		}
 	}

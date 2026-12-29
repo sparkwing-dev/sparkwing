@@ -277,31 +277,6 @@ func TestEnforcement_WithoutEnforceNeverTouchesAProcess(t *testing.T) {
 	}
 }
 
-func TestEnforcement_OnlyTheSupersedingWaiterOfAnExclusiveSemaphoreIsLimited(t *testing.T) {
-	exclusive := func(name string, policy wingwire.Policy) AdmissionHTTPRequest {
-		input := admissionTestInput(t, name, 1)
-		input.Request.Semaphores = []wingwire.SemaphoreClaim{{Name: "exclusive", Capacity: 1, Cost: 1, Policy: policy}}
-		return input
-	}
-	store := openAdmissionStateDB(t)
-	f := startEnforcingDaemon(t, Config{Sampler: idleHostSampler(8), AdmissionStore: store, Budget: enforcingBudget(2)}, newSimulatedProcesses(t))
-	f.d.refreshHostSample(false)
-	holder, queued := f.queueBehindHolder(exclusive("first", wingwire.PolicyQueue), exclusive("superseder", wingwire.PolicyCancelOthers))
-
-	f.release(holder.ID)
-	first, superseder := f.state(queued[0].ID), f.state(queued[1].ID)
-	if first.State != "evicted" || superseder.Grant == nil {
-		t.Fatalf("after release first %q and superseder %q, want evicted and granted", first.State, superseder.State)
-	}
-	f.d.mu.Lock()
-	_, retained := f.d.ledger.LeaseByID(f.d.admissionTickets[queued[0].ID].LeaseID)
-	f.d.mu.Unlock()
-	if !retained {
-		t.Fatal("the superseded lease was not retained, so this does not exercise a superseded holder")
-	}
-	f.requireEnforced("superseder")
-}
-
 func TestEnforcement_DelayedWorkerActsOnlyOnAStillGrantedLiveRoot(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

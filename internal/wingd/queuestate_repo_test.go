@@ -35,8 +35,8 @@ func TestQueueState_RepoAndEventsWindow(t *testing.T) {
 	if parentRow == nil {
 		t.Fatalf("holders missing parent: %+v", qs.Holders)
 	}
-	if parentRow.Repo != "webapp" || parentRow.Parent != "" {
-		t.Errorf("parent row = repo %q parent %q, want webapp and no parent", parentRow.Repo, parentRow.Parent)
+	if parentRow.Repo != "webapp" {
+		t.Errorf("parent row repo = %q, want webapp", parentRow.Repo)
 	}
 
 	if qs.Events == nil {

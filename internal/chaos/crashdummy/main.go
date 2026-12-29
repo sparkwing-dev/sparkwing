@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -129,7 +128,6 @@ type holdFlags struct {
 	version     string
 	cores       float64
 	memMB       int
-	sems        []string
 	runMS       int
 	burn        bool
 	dirty       bool
@@ -146,7 +144,6 @@ func runHold(args []string) {
 	fs.StringVar(&hf.version, "version", "v1.0.0", "")
 	fs.Float64Var(&hf.cores, "cores", 0.1, "")
 	fs.IntVar(&hf.memMB, "mem-mb", 0, "")
-	fs.StringArrayVar(&hf.sems, "sem", nil, "name:capacity:cost:policy")
 	fs.IntVar(&hf.runMS, "run-ms", 0, "0 means run until killed")
 	fs.BoolVar(&hf.burn, "burn", false, "")
 	fs.BoolVar(&hf.dirty, "dirty", false, "")
@@ -189,9 +186,6 @@ func (h *holder) run() {
 		if asAdmission(err, &ae) {
 			fmt.Printf("REJECT %s %s\n", ae.Policy, ae.Key)
 			_ = os.Stdout.Sync()
-			if ae.Policy == wingwire.PolicySkip {
-				os.Exit(0)
-			}
 			os.Exit(2)
 		}
 		fail("acquire: %v", err)
@@ -217,21 +211,15 @@ func (h *holder) run() {
 }
 
 func (h *holder) request() wingwire.AdmissionRequest {
-	req := wingwire.AdmissionRequest{
+	return wingwire.AdmissionRequest{
 		RunID:     wingwire.HolderRef(h.hf.run),
 		Resources: wingwire.HostResources{Cores: h.hf.cores, MemoryBytes: int64(h.hf.memMB) << 20},
 	}
-	for _, s := range h.hf.sems {
-		if c, ok := parseSem(s); ok {
-			req.Semaphores = append(req.Semaphores, c)
-		}
-	}
-	return req
 }
 
 func (h *holder) holdLoop() {
 	cancelled := false
-	err := h.current().WatchControl(func(wingwire.Evicted) { cancelled = true }, func(wingwire.Cancel) { cancelled = true })
+	err := h.current().WatchControl(func(wingwire.Cancel) { cancelled = true })
 	select {
 	case <-h.done:
 		return
@@ -340,24 +328,6 @@ func holdMemory(mb int) [][]byte {
 		out = append(out, b)
 	}
 	return out
-}
-
-func parseSem(s string) (wingwire.SemaphoreClaim, bool) {
-	parts := strings.Split(s, ":")
-	if len(parts) != 4 {
-		return wingwire.SemaphoreClaim{}, false
-	}
-	capacity, err1 := strconv.Atoi(parts[1])
-	cost, err2 := strconv.Atoi(parts[2])
-	if err1 != nil || err2 != nil {
-		return wingwire.SemaphoreClaim{}, false
-	}
-	return wingwire.SemaphoreClaim{
-		Name:     parts[0],
-		Capacity: capacity,
-		Cost:     cost,
-		Policy:   wingwire.Policy(parts[3]),
-	}, true
 }
 
 func asAdmission(err error, target **client.AdmissionError) bool {

@@ -16,38 +16,12 @@ var (
 
 	errUnknownLease = errors.New("admission: unknown lease")
 
-	errUnknownMember = errors.New("admission: unknown lease member")
-
-	errUnknownToken = errors.New("admission: unknown re-attach token")
-
 	errInvalidHeadroom = errors.New("admission: invalid headroom")
 
 	errInvalidResize = errors.New("admission: invalid resize")
 
 	errInvalidSnapshot = errors.New("admission: invalid snapshot")
 )
-
-type Policy string
-
-const (
-	PolicyQueue Policy = "queue"
-
-	policyFail Policy = "fail"
-
-	policySkip Policy = "skip"
-
-	PolicyCancelOthers Policy = "cancel_others"
-)
-
-type SemaphoreClaim struct {
-	Key string
-
-	Capacity int
-
-	Cost int
-
-	Policy Policy
-}
 
 type Request struct {
 	ID string
@@ -64,8 +38,6 @@ type Request struct {
 	StrictCores bool
 
 	MemoryBytes uint64
-
-	Semaphores []SemaphoreClaim
 
 	Priority int
 
@@ -93,10 +65,6 @@ const (
 	DecisionGranted DecisionKind = "granted"
 
 	DecisionQueued DecisionKind = "queued"
-
-	DecisionFailed DecisionKind = "failed"
-
-	DecisionSkipped DecisionKind = "skipped"
 )
 
 type Decision struct {
@@ -105,10 +73,6 @@ type Decision struct {
 	Lease Lease
 
 	Position int
-
-	Key string
-
-	Evicted []LeaseID
 }
 
 type EventKind string
@@ -122,15 +86,9 @@ const (
 
 	EventBackfilled EventKind = "backfilled"
 
-	EventEvicted EventKind = "evicted"
-
 	EventReleased EventKind = "released"
 
 	EventReprioritized EventKind = "reprioritized"
-
-	// EventOrphaned names, as RequestID, an attached run whose ancestor Lease
-	// was released or evicted.
-	EventOrphaned EventKind = "orphaned"
 )
 
 type grantRoom struct {
@@ -156,10 +114,6 @@ type Event struct {
 	Lease LeaseID `json:"lease,omitempty"`
 
 	Position int `json:"position,omitempty"`
-
-	Key string `json:"key,omitempty"`
-
-	SupersededBy LeaseID `json:"superseded_by,omitempty"`
 
 	BypassedBy string `json:"bypassed_by,omitempty"`
 

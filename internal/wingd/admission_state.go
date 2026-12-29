@@ -94,12 +94,15 @@ func (d *Daemon) restoreAdmissionPayloadLocked(data []byte) error {
 	d.byRun = map[string]*conn{}
 	d.leaseRun = map[admission.LeaseID]string{}
 	d.leaseCharge = map[admission.LeaseID]wingwire.HostResources{}
-	d.leaseMembers = map[admission.LeaseID][]string{}
 	d.events.restore(d.now(), state.Events)
 	d.cancelledRuns = map[string]struct{}{}
 	d.cancelledRunOrder = nil
 	for _, id := range state.CancelledRuns {
 		d.recordCancelledRunLocked(id)
+	}
+	retired := map[string]bool{}
+	for _, waiter := range state.Snapshot.Waiters {
+		retired[waiter.RequestID] = len(waiter.RetiredClaims) > 0
 	}
 	for _, ticket := range state.Tickets {
 		if ticket.Result.ID == "" || ticket.Input.RequestKey == "" {
@@ -110,6 +113,16 @@ func (d *Daemon) restoreAdmissionPayloadLocked(data []byte) error {
 		if !ticket.Active {
 			continue
 		}
+		if runID := string(ticket.Input.Request.RunID); retired[runID] {
+			ticket.Active = false
+			ticket.Result.State = "evicted"
+			ticket.Result.Queued = nil
+			ticket.Result.Evicted = &wingwire.Evicted{
+				RunID: runID, Key: "invalid", Policy: wingwire.PolicyFail,
+				Reason: `queued by an earlier release with "semaphores", which machine admission no longer arbitrates; run it again with this release`,
+			}
+			continue
+		}
 		c := d.ticketParticipant(ticket)
 		ticket.participant = c
 		d.byRun[c.runID] = c
@@ -117,10 +130,8 @@ func (d *Daemon) restoreAdmissionPayloadLocked(data []byte) error {
 		if ticket.LeaseID != "" {
 			c.role = roleHolder
 			c.leaseID = ticket.LeaseID
-			c.members = []string{c.runID}
 			d.leaseRun[c.leaseID] = c.runID
 			d.leaseCharge[c.leaseID] = c.resources
-			d.leaseMembers[c.leaseID] = c.members
 		} else {
 			c.role = roleWaiter
 		}
@@ -133,7 +144,7 @@ func (d *Daemon) ticketParticipant(ticket *admissionTicket) *conn {
 	return &conn{
 		measurementPID: ticket.MeasurementPID, measurementBirth: ticket.MeasurementBirth, ticketID: ticket.Result.ID, runID: string(req.RunID), journalRunID: string(req.RunID), ownerRunID: req.OwnerRunID,
 		displayRunID: req.DisplayRunID, pipeline: req.Pipeline, priority: req.Priority, class: string(admission.NormalizeWorkloadClass(admission.WorkloadClass(req.Class))),
-		pid: ticket.Input.RootPID, resources: ticket.Charge, sems: semNames(req.Semaphores), startAt: ticket.Started,
+		pid: ticket.Input.RootPID, resources: ticket.Charge, startAt: ticket.Started,
 		costSource: string(req.CostSource), repo: req.Repo, expectedDurationMS: req.ExpectedDurationMS, expectedP99MS: req.ExpectedP99MS,
 		sampleCount: req.SampleCount, driftWarning: req.DriftWarning, origin: req.Origin,
 		finalizable: !req.SubLease,
@@ -182,22 +193,12 @@ func (d *Daemon) captureAdmissionDeliveriesLocked(deliveries []delivery) {
 				ticket.lastQueueEventAt = now
 				ticket.lastQueueEvent = *msg
 			} else if ticket.lastQueueEventAt.IsZero() || (*msg != ticket.lastQueueEvent && now.Sub(ticket.lastQueueEventAt) >= queueEventRefreshInterval) {
-				d.recordJournal("queued", dl.c, map[string]any{"position": msg.Position, "key": msg.Key, "blocking_reason": msg.BlockingReason})
+				d.recordJournal("queued", dl.c, map[string]any{"position": msg.Position, "blocking_reason": msg.BlockingReason})
 				ticket.lastQueueEventAt = now
 				ticket.lastQueueEvent = *msg
 			}
 			ticket.Result.State = "queued"
 			ticket.Result.Queued = msg
-		case *wingwire.Evicted:
-			ticket.Result.State = "evicted"
-			ticket.Result.Evicted = msg
-			ticket.Result.Grant = nil
-			ticket.Result.Queued = nil
-		case *wingwire.Cancel:
-			ticket.Result.State = "cancelled"
-			ticket.Result.Cancel = msg
-			ticket.Result.Grant = nil
-			ticket.Result.Queued = nil
 		}
 	}
 	snap := d.ledger.Snapshot()

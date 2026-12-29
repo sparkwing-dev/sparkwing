@@ -10,7 +10,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd/client"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd/journal"
-	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
 func TestJournalRecordsQueueBlockerAndGrant(t *testing.T) {
@@ -20,19 +19,19 @@ func TestJournalRecordsQueueBlockerAndGrant(t *testing.T) {
 	defer holderClient.Close()
 	queuedClient := ensure(t, home, "")
 	defer queuedClient.Close()
-	holder := mustAcquire(t, holderClient, semReq("holder", "pool", 1, 1, wingwire.PolicyQueue))
+	holder := mustAcquire(t, holderClient, coreReq("holder", 5))
 	deniedClient := ensure(t, home, "")
-	deniedReq := semReq("nonblocking", "pool", 1, 1, wingwire.PolicyQueue)
+	deniedReq := coreReq("nonblocking", 5)
 	deniedReq.NonBlocking = true
 	if lease, err := deniedClient.Acquire(context.Background(), deniedReq, nil); err == nil {
 		_ = lease.Release()
-		t.Fatal("nonblocking request acquired a held semaphore")
+		t.Fatal("nonblocking request acquired cores another run holds")
 	}
 	state, err := client.Query(t.Context(), client.Options{Home: home})
 	if err != nil || len(state.Waiters) != 0 {
 		t.Fatalf("nonblocking refusal left a waiter: %+v, %v", state.Waiters, err)
 	}
-	positions, result := acquireAsync(t, queuedClient, semReq("waiting", "pool", 1, 1, wingwire.PolicyQueue))
+	positions, result := acquireAsync(t, queuedClient, coreReq("waiting", 5))
 	waitForQueue(t, positions)
 	if err := holder.Release(); err != nil {
 		t.Fatal(err)
@@ -66,9 +65,9 @@ func TestJournalRecordsQueueBlockerAndGrant(t *testing.T) {
 		}
 		switch record.Kind {
 		case "request":
-			requested = record.Data["semaphores"] != nil
+			requested = record.Data["resources"] != nil
 		case "queued":
-			queued = record.Data["key"] == "pool" && record.Data["blocker"] == "holder"
+			queued = record.Data["resource"] == "cores" && record.Data["blocker"] == "holder"
 		case "grant":
 			_, grantedRecord = record.Data["wait_ms"]
 		}

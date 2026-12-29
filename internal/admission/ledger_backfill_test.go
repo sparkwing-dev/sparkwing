@@ -7,14 +7,14 @@ import (
 )
 
 func TestWeighted_PromotionBackfillsPastNonFittingHeavyHead(t *testing.T) {
-	l := testLedger(t, 0, 0)
-	heavyHolder := mustGrant(t, l, Request{ID: "holder-heavy", Semaphores: []SemaphoreClaim{sem("k", 8, 6, PolicyQueue)}})
-	lightHolder := mustGrant(t, l, Request{ID: "holder-light", Semaphores: []SemaphoreClaim{sem("k", 8, 2, PolicyQueue)}})
-	mustQueue(t, l, Request{ID: "heavy", Semaphores: []SemaphoreClaim{sem("k", 8, 6, PolicyQueue)}})
-	mustQueue(t, l, Request{ID: "light", Semaphores: []SemaphoreClaim{sem("k", 8, 2, PolicyQueue)}})
+	l := testLedger(t, 0, 8)
+	heavyHolder := mustGrant(t, l, Request{ID: "holder-heavy", MemoryBytes: 6})
+	lightHolder := mustGrant(t, l, Request{ID: "holder-light", MemoryBytes: 2})
+	mustQueue(t, l, Request{ID: "heavy", MemoryBytes: 6})
+	mustQueue(t, l, Request{ID: "light", MemoryBytes: 2})
 	_ = heavyHolder
 
-	events := mustRelease(t, l, lightHolder.ID, "holder-light")
+	events := mustRelease(t, l, lightHolder.ID)
 	wantKinds(t, events, EventReleased, EventBackfilled, EventPromoted)
 	if events[1].RequestID != "heavy" || events[1].BypassedBy != "light" || events[1].BackfillCount != 1 {
 		t.Fatalf("backfill event = %+v, want heavy bypassed once by light", events[1])
@@ -28,15 +28,15 @@ func TestWeighted_PromotionBackfillsPastNonFittingHeavyHead(t *testing.T) {
 }
 
 func TestWeighted_BackfillThatWouldDelayTheHeadQueues(t *testing.T) {
-	l := testLedger(t, 0, 0)
-	older := mustGrant(t, l, Request{ID: "older", Semaphores: []SemaphoreClaim{sem("k", 10, 5, PolicyQueue)}})
-	mustQueue(t, l, Request{ID: "heavy", Semaphores: []SemaphoreClaim{sem("k", 10, 8, PolicyQueue)}})
+	l := testLedger(t, 0, 10)
+	older := mustGrant(t, l, Request{ID: "older", MemoryBytes: 5})
+	mustQueue(t, l, Request{ID: "heavy", MemoryBytes: 8})
 
-	if pos := mustQueue(t, l, Request{ID: "light", Semaphores: []SemaphoreClaim{sem("k", 10, 5, PolicyQueue)}}); pos != 1 {
+	if pos := mustQueue(t, l, Request{ID: "light", MemoryBytes: 5}); pos != 1 {
 		t.Fatalf("light position = %d, want behind heavy: running it would hold heavy out once the older holder ends", pos)
 	}
 
-	events := mustRelease(t, l, older.ID, "older")
+	events := mustRelease(t, l, older.ID)
 	wantKinds(t, events, EventReleased, EventPromoted)
 	if events[1].RequestID != "heavy" {
 		t.Fatalf("promoted %q, want heavy the moment the older holder ends", events[1].RequestID)
@@ -59,7 +59,7 @@ func TestWeighted_HostMemoryBackfillPastHeavyHead(t *testing.T) {
 		t.Fatalf("waiters = %+v, want only heavy queued", snap.Waiters)
 	}
 
-	events := mustRelease(t, l, holder.ID, "holder")
+	events := mustRelease(t, l, holder.ID)
 	wantKinds(t, events, EventReleased, EventPromoted)
 	if events[1].RequestID != "heavy" {
 		t.Fatalf("promoted %q, want heavy once the older holder frees its memory", events[1].RequestID)
@@ -109,7 +109,7 @@ func TestAutoBackfillAdmitsMeasuredShortWorkWithinDelayBudget(t *testing.T) {
 
 	for _, id := range []string{"one-second-1", "one-second-2"} {
 		lease := mustGrant(t, l, Request{ID: id, MemoryBytes: 4 << 30, ExpectedP99MS: 1000})
-		mustRelease(t, l, lease.ID, id)
+		mustRelease(t, l, lease.ID)
 	}
 	if got := l.Snapshot().Waiters[0].BackfillDelayMS; got != 2000 {
 		t.Fatalf("backfill delay = %dms, want 2000ms", got)
@@ -130,7 +130,7 @@ func TestAutoBackfillUnknownDurationCannotSpendProtectedDelayBudget(t *testing.T
 	}
 	mustQueue(t, l, Request{ID: "older", MemoryBytes: 6 << 30})
 	first := mustGrant(t, l, Request{ID: "first", MemoryBytes: 4 << 30, ExpectedP99MS: 500})
-	mustRelease(t, l, first.ID, "first")
+	mustRelease(t, l, first.ID)
 	if pos := mustQueue(t, l, Request{ID: "unknown", MemoryBytes: 4 << 30}); pos != 1 {
 		t.Fatalf("unknown-duration request position = %d, want it behind the protected waiter", pos)
 	}
@@ -154,7 +154,7 @@ func TestInteractiveBurstAllowsOneBoundedCPUOvercommit(t *testing.T) {
 	withoutBurst := AutoPolicy()
 	withoutBurst.Burst = BurstPolicy{}
 	restored.SetSchedulingPolicy(withoutBurst)
-	mustRelease(t, restored, burst.ID, "interactive")
+	mustRelease(t, restored, burst.ID)
 	if got := restored.Snapshot().Waiters; len(got) != 1 || got[0].RequestID != "second-burst" {
 		t.Fatalf("waiters after disabling burst = %+v", got)
 	}
@@ -176,10 +176,10 @@ func TestWeighted_ProtectedWaiterAllowsBackfillInsideReservedCapacity(t *testing
 	older := mustGrant(t, l, Request{ID: "older", Cores: 7})
 	mustQueue(t, l, Request{ID: "protected", Cores: 7})
 	first := mustGrant(t, l, Request{ID: "light-1", Cores: 2})
-	mustRelease(t, l, first.ID, "light-1")
+	mustRelease(t, l, first.ID)
 
 	second := mustGrant(t, l, Request{ID: "light-2", Cores: 2})
-	events := mustRelease(t, l, older.ID, "older")
+	events := mustRelease(t, l, older.ID)
 	wantKinds(t, events, EventReleased, EventPromoted)
 	if events[1].RequestID != "protected" {
 		t.Fatalf("promoted %q, want protected while light-2 still holds reserved spare capacity", events[1].RequestID)
@@ -212,7 +212,7 @@ func TestWeighted_QueuedBackfillPromotesOnlyWithinTheHeadsReservation(t *testing
 		t.Fatalf("waiters = %v, want late held: it would overrun heavy's reservation", got)
 	}
 
-	events = mustRelease(t, l, guard.ID, "guard")
+	events = mustRelease(t, l, guard.ID)
 	wantKinds(t, events, EventReleased, EventPromoted)
 	if events[1].RequestID != "heavy" {
 		t.Fatalf("promoted %q, want heavy once the guard ends", events[1].RequestID)
@@ -229,7 +229,7 @@ func TestPriority_PromotesHighPriorityWaiterBeforeLowerPriorityQueue(t *testing.
 		t.Fatalf("land position = %d, want 0 ahead despite lower-priority waiters", landPos)
 	}
 
-	events := mustRelease(t, l, holder.ID, "holder")
+	events := mustRelease(t, l, holder.ID)
 	wantKinds(t, events, EventReleased, EventPromoted, EventPromoted, EventPromoted)
 	if events[1].RequestID != "land" {
 		t.Fatalf("first promoted %q, want high-priority land", events[1].RequestID)
@@ -265,7 +265,7 @@ func TestServiceOrderKeepsEqualPriorityDescendantsBehindEarlierWaiters(t *testin
 	if err != nil {
 		t.Fatalf("restore: %v", err)
 	}
-	events := mustRelease(t, restored, holder.ID, "holder")
+	events := mustRelease(t, restored, holder.ID)
 	wantKinds(t, events, EventReleased, EventPromoted)
 	if events[1].RequestID != "newer-child" {
 		t.Fatalf("first promoted after restore = %q, want newer-child", events[1].RequestID)
@@ -298,7 +298,7 @@ func TestServiceOrderSurvivesSustainedArrivalsFromAnOlderOwner(t *testing.T) {
 		}
 	}
 
-	events := mustRelease(t, l, holder.ID, "holder")
+	events := mustRelease(t, l, holder.ID)
 	wantKinds(t, events, EventReleased, EventPromoted)
 	if events[1].RequestID != "waiting-first" {
 		t.Fatalf("first service = %q, want waiting-first", events[1].RequestID)
@@ -315,7 +315,7 @@ func TestServiceOrderRespectsPriorityAndOwnerlessFIFO(t *testing.T) {
 	mustQueue(t, l, Request{ID: "older-low", OwnerID: "owner-older", Cores: 1})
 	mustQueue(t, l, Request{ID: "ownerless-second", Cores: 1})
 
-	events := mustRelease(t, l, holder.ID, "holder")
+	events := mustRelease(t, l, holder.ID)
 	wantKinds(t, events, EventReleased, EventPromoted)
 	if events[1].RequestID != "newer-high" {
 		t.Fatalf("first promoted = %q, want higher-priority newer-high", events[1].RequestID)
@@ -335,7 +335,7 @@ func TestOwnerAdmissionRankSurvivesOwnerReleaseAndRestore(t *testing.T) {
 	owner := mustGrant(t, l, Request{ID: "owner"})
 	holder := mustGrant(t, l, Request{ID: "holder", Cores: 1})
 	mustQueue(t, l, Request{ID: "owned-child", OwnerID: "owner", Cores: 1})
-	if events := mustRelease(t, l, owner.ID, "owner"); len(events) != 1 || events[0].Kind != EventReleased {
+	if events := mustRelease(t, l, owner.ID); len(events) != 1 || events[0].Kind != EventReleased {
 		t.Fatalf("owner release events = %+v", events)
 	}
 
@@ -347,7 +347,7 @@ func TestOwnerAdmissionRankSurvivesOwnerReleaseAndRestore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("restore released owner descendant: %v", err)
 	}
-	events := mustRelease(t, restored, holder.ID, "holder")
+	events := mustRelease(t, restored, holder.ID)
 	wantKinds(t, events, EventReleased, EventPromoted)
 	if events[1].RequestID != "owned-child" {
 		t.Fatalf("promoted %q, want owned-child", events[1].RequestID)
@@ -355,18 +355,18 @@ func TestOwnerAdmissionRankSurvivesOwnerReleaseAndRestore(t *testing.T) {
 }
 
 func TestCancelWaiterPreservesProtectedHeadAdmission(t *testing.T) {
-	l := testLedger(t, 0, 0)
-	older := mustGrant(t, l, Request{ID: "older", Semaphores: []SemaphoreClaim{sem("k", 10, 5, PolicyQueue)}})
-	mustGrant(t, l, Request{ID: "other-holder", Semaphores: []SemaphoreClaim{sem("j", 1, 1, PolicyQueue)}})
-	mustQueue(t, l, Request{ID: "heavy", Semaphores: []SemaphoreClaim{sem("k", 10, 8, PolicyQueue)}})
-	mustQueue(t, l, Request{ID: "cancel-me", Semaphores: []SemaphoreClaim{sem("j", 1, 1, PolicyQueue)}})
-	mustQueue(t, l, Request{ID: "light", Semaphores: []SemaphoreClaim{sem("k", 10, 5, PolicyQueue)}})
+	l := testLedger(t, 1, 10)
+	older := mustGrant(t, l, Request{ID: "older", MemoryBytes: 5})
+	mustGrant(t, l, Request{ID: "other-holder", Cores: 1})
+	mustQueue(t, l, Request{ID: "heavy", MemoryBytes: 8})
+	mustQueue(t, l, Request{ID: "cancel-me", Cores: 1})
+	mustQueue(t, l, Request{ID: "light", MemoryBytes: 5})
 
 	events := l.CancelWaiter("cancel-me")
 	if len(events) != 0 {
 		t.Fatalf("cancel-me events = %+v, want no promotion", events)
 	}
-	events = mustRelease(t, l, older.ID, "older")
+	events = mustRelease(t, l, older.ID)
 	wantKinds(t, events, EventReleased, EventPromoted)
 	if events[1].RequestID != "heavy" {
 		t.Fatalf("promoted %q, want protected heavy head", events[1].RequestID)
@@ -393,7 +393,7 @@ func TestWeighted_HeadroomSqueezeJudgesReservationAtCurrentCapacity(t *testing.T
 	if _, err := l.SetHeadroom(0, 4<<30); err != nil {
 		t.Fatalf("squeeze headroom: %v", err)
 	}
-	mustRelease(t, l, holder.ID, "holder")
+	mustRelease(t, l, holder.ID)
 
 	if snap := l.Snapshot(); len(snap.Leases) != 1 {
 		t.Fatalf("leases = %+v, want the backfill still held so the host is not idle", snap.Leases)
@@ -435,7 +435,7 @@ func TestQueuedInteractiveJobWinsAfterNormalBurst(t *testing.T) {
 	burst := mustGrant(t, ledger, Request{ID: "normal-burst", Cores: 1, Class: classNormal, BurstCores: true})
 	mustQueue(t, ledger, Request{ID: "next-normal", Cores: 1, Class: classNormal, BurstCores: true})
 	mustQueue(t, ledger, Request{ID: "next-interactive", Cores: 1, Class: ClassInteractive, BurstCores: true})
-	events := mustRelease(t, ledger, burst.ID, "normal-burst")
+	events := mustRelease(t, ledger, burst.ID)
 	wantKinds(t, events, EventReleased, EventPromoted)
 	if events[1].RequestID != "next-interactive" {
 		t.Fatalf("promoted %q, want next-interactive", events[1].RequestID)

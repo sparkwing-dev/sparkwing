@@ -258,39 +258,30 @@ func (d *Daemon) requestAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 	id := rand.Text()
 	ticket := &admissionTicket{Subject: subject, Input: input, Result: AdmissionHTTPState{ID: id}, Fingerprint: string(fingerprint), Started: d.now()}
 	identity := &conn{runID: string(req.RunID), displayRunID: req.DisplayRunID, pipeline: req.Pipeline, repo: req.Repo, pid: req.PID}
-	requestData := map[string]any{"resources": req.Resources, "class": req.Class, "priority": req.Priority}
-	if len(req.Semaphores) > 0 {
-		requestData["semaphores"] = req.Semaphores
-	}
-	d.recordJournal("request", identity, requestData)
+	d.recordJournal("request", identity, map[string]any{"resources": req.Resources, "class": req.Class, "priority": req.Priority})
 	d.admissionTickets[id] = ticket
 	d.admissionKeys[key] = id
-	deny := func(key, reason string, policy wingwire.Policy) {
-		d.recordJournal("denied", identity, map[string]any{"reason": key, "decision": policy, "nonblocking": req.NonBlocking})
+	deny := func(key, reason string) {
+		d.recordJournal("denied", identity, map[string]any{"reason": key, "decision": wingwire.PolicyFail, "nonblocking": req.NonBlocking})
 		if key == "invalid" {
 			d.recordWindow(d.now(), admissionEvent{Kind: eventRejection, Key: "request"}, identity, map[string]any{"reason": reason})
 		}
 		ticket.Result.State = "evicted"
-		ticket.Result.Evicted = &wingwire.Evicted{RunID: string(req.RunID), Key: key, Reason: reason, Policy: policy}
+		ticket.Result.Evicted = &wingwire.Evicted{RunID: string(req.RunID), Key: key, Reason: reason, Policy: wingwire.PolicyFail}
 	}
 	if !cancelled && terminalErr != nil {
-		deny("terminal-check", fmt.Sprintf("controller %s could not read the runs store: %v", d.cfg.Version, terminalErr), wingwire.PolicyFail)
+		deny("terminal-check", fmt.Sprintf("controller %s could not read the runs store: %v", d.cfg.Version, terminalErr))
 	} else if cancelled {
-		deny("cancelled", "run is terminal or cancelled", wingwire.PolicyFail)
+		deny("cancelled", "run is terminal or cancelled")
 	} else if d.byRun[string(req.RunID)] != nil {
-		deny("duplicate", "another request already holds this admission identity", wingwire.PolicyFail)
+		deny("duplicate", "another request already holds this admission identity")
 	} else {
 		req.OwnerRunID = d.validatedOwnerRunIDLocked(req.OwnerRunID, req.OwnerLeaseToken)
 		req.Priority = d.ledger.EffectivePriority(string(req.RunID), req.OwnerRunID, req.Priority)
 		policy := d.cfg.admissionPolicy()
 		req.ExpectedP99MS = policy.measuredP99(&req)
 		ticket.Input.Request = req
-		charge := chargedResources(req.Resources)
-		if req.SemaphoresOnly {
-			charge = wingwire.HostResources{}
-		} else {
-			charge = d.clampHostChargeLocked(charge, req.CostSource)
-		}
+		charge := d.clampHostChargeLocked(chargedResources(req.Resources), req.CostSource)
 		ticket.Charge = charge
 		participant := d.ticketParticipant(ticket)
 		ticket.participant = participant
@@ -301,7 +292,7 @@ func (d *Daemon) requestAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 		if policy.Mode == admission.ModeOff {
 			ledgerCharge = wingwire.HostResources{}
 		}
-		request := requestFromWireWithMetadata(string(req.RunID), req.OwnerRunID, ledgerCharge, req.Semaphores, req.CostSource, req.Priority, req.Class, req.ExpectedP99MS)
+		request := requestFromWireWithMetadata(string(req.RunID), req.OwnerRunID, ledgerCharge, req.CostSource, req.Priority, req.Class, req.ExpectedP99MS)
 		request.RunArrival = first
 		if !req.NonBlocking {
 			request.Rank = req.Rank
@@ -313,7 +304,7 @@ func (d *Daemon) requestAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 		decision, events, err := d.ledger.Submit(request)
 		if err != nil {
 			d.removeAdmissionParticipantLocked(ticket)
-			deny(submitErrorKey(err), refusalReason(err), wingwire.PolicyFail)
+			deny(submitErrorKey(err), refusalReason(err))
 		} else {
 			if first == 0 && runID != "" {
 				if d.newRunArrivals == nil {
@@ -321,21 +312,13 @@ func (d *Daemon) requestAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 				}
 				d.newRunArrivals[runID] = request.RunArrival
 			}
-			switch decision.Kind {
-			case admission.DecisionQueued:
+			if decision.Kind == admission.DecisionQueued {
 				participant.role = roleWaiter
 				if req.NonBlocking {
 					events = append(events, d.ledger.CancelWaiter(string(req.RunID))...)
 					d.removeAdmissionParticipantLocked(ticket)
-					deny("capacity", "capacity is not immediately available", wingwire.PolicyFail)
+					deny("capacity", "capacity is not immediately available")
 				}
-			case admission.DecisionFailed, admission.DecisionSkipped:
-				d.removeAdmissionParticipantLocked(ticket)
-				policy := wingwire.PolicyFail
-				if decision.Kind == admission.DecisionSkipped {
-					policy = wingwire.PolicySkip
-				}
-				deny(decision.Key, "", policy)
 			}
 			d.routeLocked(events)
 		}
@@ -464,7 +447,7 @@ func (d *Daemon) releaseAdmissionTicketLocked(ticket *admissionTicket) ([]admiss
 			events = d.ledger.CancelWaiter(c.runID)
 		case roleHolder:
 			var err error
-			events, err = d.ledger.Release(c.leaseID, c.runID)
+			events, err = d.ledger.Release(c.leaseID)
 			if err != nil {
 				return nil, err
 			}
