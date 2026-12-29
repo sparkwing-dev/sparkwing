@@ -32,8 +32,13 @@ type shownJob struct {
 
 func newWaitFixture(t *testing.T, workers int, jobs ...nodewire.JobSpec) waitFixture {
 	t.Helper()
+	return newWaitFixtureOn(t, openStore, workers, jobs...)
+}
+
+func newWaitFixtureOn(t *testing.T, open func(*testing.T, ...store.Option) *store.Store, workers int, jobs ...nodewire.JobSpec) waitFixture {
+	t.Helper()
 	clock := new(time.Now().UTC())
-	database := openStore(t, teststore.WithClock(func() time.Time { return *clock }))
+	database := open(t, teststore.WithClock(func() time.Time { return *clock }))
 	f := waitFixture{newWaitRun(t, database, workers, jobs...), clock}
 	f.sql(t, `UPDATE triggers SET lease_expires_at=?`, clock.Add(time.Hour).UnixNano())
 	return f
@@ -111,6 +116,16 @@ func waitJob(id string, needs ...string) nodewire.JobSpec {
 }
 
 func TestEveryUnstartedJobShowsOneReasonAndItsWholeWait(t *testing.T) {
+	t.Run("sqlite", func(t *testing.T) { checkEveryUnstartedJob(t, openStore) })
+	t.Run("postgres", func(t *testing.T) {
+		checkEveryUnstartedJob(t, func(t *testing.T, opts ...store.Option) *store.Store {
+			return teststore.OpenPostgresSchema(t, append([]store.Option{withHostPolicies()}, opts...)...)
+		})
+	})
+}
+
+func checkEveryUnstartedJob(t *testing.T, open func(*testing.T, ...store.Option) *store.Store) {
+	t.Helper()
 	const waited = 7 * time.Minute
 	grouped := func(id string) nodewire.JobSpec { return capacityPlan("queue", 0, id).Jobs[0] }
 	for _, test := range []struct {
@@ -248,7 +263,7 @@ func TestEveryUnstartedJobShowsOneReasonAndItsWholeWait(t *testing.T) {
 		}, started: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			f := newWaitFixture(t, test.workers, test.jobs...)
+			f := newWaitFixtureOn(t, open, test.workers, test.jobs...)
 			ready := *f.clock
 			test.arrange(t, f)
 			arranged := *f.clock
