@@ -83,6 +83,58 @@ func TestFoldRunProfilesPartialSamplesRaiseOnly(t *testing.T) {
 	}
 }
 
+func TestJobDurationRunsFromStartToFinish(t *testing.T) {
+	st, err := teststore.Open(t, filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	ctx := t.Context()
+	start := time.Now().Add(-time.Minute)
+	if err := teststore.SeedRun(st, ctx, store.DefaultTeam, store.Run{RunSummary: runstate.RunSummary{ID: "timed", Pipeline: "demo", Status: "running", StartedAt: start}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := teststore.SeedNode(st, ctx, store.Node{RunID: "timed", NodeID: "build", Status: "running", StartedAt: &start}); err != nil {
+		t.Fatal(err)
+	}
+	for _, after := range []time.Duration{5 * time.Second, 6 * time.Second} {
+		if err := teststore.SeedMetric(teststore.SQL(t, st), ctx, "timed", "build", store.MetricSample{Kind: store.MetricInterval, TS: start.Add(after), CPUMillicores: 1000, MemoryBytes: 1000}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := teststore.SeedNodeFinish(st, ctx, store.DefaultTeam, runspec.NodeRef{RunID: "timed", NodeID: "build"}, runstate.NodeResult{Outcome: runstate.NodeState("success")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := teststore.SeedRunFinish(st, ctx, store.DefaultTeam, "timed", "success", ""); err != nil {
+		t.Fatal(err)
+	}
+	tenant := teststore.ForTeam(t, st, store.DefaultTeam)
+	run, err := tenant.GetRun(ctx, "timed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes, err := tenant.ListNodes(ctx, "timed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(nodes) != 1 || nodes[0].StartedAt == nil || nodes[0].FinishedAt == nil {
+		t.Fatalf("the job has no recorded start and finish: %+v", nodes)
+	}
+	foldProfilesForTest(t, tenant, run)
+	profile, err := tenant.GetPipelineProfile(ctx, "demo", "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := nodes[0].FinishedAt.Sub(*nodes[0].StartedAt).Truncate(time.Millisecond)
+	if profile == nil || profile.P50Duration != want {
+		t.Fatalf("profile = %+v, want a job duration of %s", profile, want)
+	}
+}
+
 func foldProfilesForTest(t *testing.T, tenant *store.Tenant, run *store.Run) {
 	t.Helper()
 	observations, err := runProfileObservations(t.Context(), tenant, run)
