@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
@@ -58,7 +59,8 @@ func controllerSchedulingTx(ctx context.Context, tx *storeTx, team Team, runID s
 
 // ReconcileControllerRuns resumes settlement of controller-owned runs and renews their capacity.
 // Pages use the last returned RunID as after; an empty page ends the sweep.
-// Each visited run commits separately, so an error returns the committed prefix.
+// Each visited run commits separately. A run that fails stays in the page and its
+// failure joins the returned error, so one bad run never hides the runs after it.
 // The next sweep starts with an empty cursor to revisit runs still awaiting work.
 func (o *Operator) ReconcileControllerRuns(ctx context.Context, after string, limit int) ([]ControllerRun, error) {
 	if limit <= 0 {
@@ -85,7 +87,11 @@ func (o *Operator) ReconcileControllerRuns(ctx context.Context, after string, li
 		return nil, err
 	}
 	var visited []ControllerRun
+	var failures error
 	for _, ref := range targets {
+		if err := ctx.Err(); err != nil {
+			return visited, errors.Join(failures, err)
+		}
 		err := o.s.inBlobTx(ctx, func(tx *storeTx) error {
 			if err := lockStateRunTx(ctx, tx, ref.Team, ref.RunID); err != nil {
 				return err
@@ -113,9 +119,9 @@ func (o *Operator) ReconcileControllerRuns(ctx context.Context, after string, li
 			return renewCapacityTx(ctx, tx, ref.Team, ref.RunID, "", tx.now(ctx).Add(controllerOwnedHorizon))
 		})
 		if err != nil {
-			return visited, err
+			failures = errors.Join(failures, fmt.Errorf("reconcile run %s/%s: %w", ref.Team, ref.RunID, err))
 		}
 		visited = append(visited, ref)
 	}
-	return visited, nil
+	return visited, failures
 }

@@ -140,12 +140,31 @@ func TestControllerReconcileRejectsInvalidLimitWithoutRuns(t *testing.T) {
 	}
 }
 
+func TestControllerReconcileContinuesPastAFailedRun(t *testing.T) {
+	s, tenant, _ := maintenanceStore(t)
+	for i, id := range []string{"a", "b"} {
+		maintenanceRun(t, s, id, i+1, runstate.RunRunning)
+	}
+	rewriteSchemaExec(t, s.db, `UPDATE runs SET dispatch='controller',sealed_at=1,spec_json=?,spec_hash='spec',plan_json=?,plan_hash='plan',plan_accepted_generation=1`, []byte(`{}`), []byte(`{"jobs":[]}`))
+	rewriteSchemaExec(t, s.db, `CREATE TRIGGER refuse_completion BEFORE INSERT ON run_effects WHEN NEW.run_id='a' BEGIN SELECT RAISE(ABORT,'completion unavailable'); END`)
+	// safety: the failed run stays in the page, so a caller's cursor and full-page check still reach the runs after it.
+	visited, err := s.AsOperator().ReconcileControllerRuns(t.Context(), "", 2)
+	if err == nil || !strings.Contains(err.Error(), "a/a: ") || len(visited) != 2 || visited[1].RunID != "b" {
+		t.Fatalf("visited %+v with error %v, want both runs and the failure of a", visited, err)
+	}
+	for id, want := range map[string]runstate.RunState{"a": runstate.RunRunning, "b": runstate.RunSuccess} {
+		if run, err := tenant.ReadRun(t.Context(), id); err != nil || run.State != want {
+			t.Errorf("run %s: %+v, %v; want %s", id, run, err, want)
+		}
+	}
+}
+
 func TestControllerReconcileRollsBackFailedCompletion(t *testing.T) {
 	s, tenant, _ := maintenanceStore(t)
 	maintenanceRun(t, s, "run", 1, runstate.RunRunning)
 	rewriteSchemaExec(t, s.db, `UPDATE runs SET dispatch='controller',sealed_at=1,spec_json=?,spec_hash='spec',plan_json=?,plan_hash='plan',plan_accepted_generation=1`, []byte(`{}`), []byte(`{"jobs":[]}`))
 	rewriteSchemaExec(t, s.db, `CREATE TRIGGER refuse_completion BEFORE INSERT ON run_effects BEGIN SELECT RAISE(ABORT,'completion unavailable'); END`)
-	if visited, err := s.AsOperator().ReconcileControllerRuns(t.Context(), "", 10); err == nil || len(visited) != 0 {
+	if visited, err := s.AsOperator().ReconcileControllerRuns(t.Context(), "", 10); err == nil || len(visited) != 1 {
 		t.Fatalf("failed completion: %+v, %v", visited, err)
 	}
 	run, err := tenant.ReadRun(t.Context(), "run")
