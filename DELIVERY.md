@@ -1871,7 +1871,9 @@ file. Other syntax and workflow checks remain active.
 
   The provided-binary local-controller feature scenarios also need this gate;
   follow `tests/acceptance/LOCAL_FEATURES.md`. On macOS, use the same gate for
-  native launchd coverage in the platform qualification window. List user units
+  native launchd coverage in the platform qualification window, including
+  `go test -count=1 -p 1 ./cmd/sparkwing -run '^TestLocalRunnerLeavesNoLaunchdEntry$'`
+  after a change to local runner startup or exit. List user units
   before and after each case and verify every test-owned unit is gone. The
   package-level guard remains enabled for all ordinary runs, even if a test
   handles and ignores the manager's error.

@@ -92,7 +92,7 @@ var approvedExternalBoundaries = []externalBoundary{
 		marker:   "// sleepcheck:external-boundary external runner status needs a paced HTTP poll",
 	},
 	{
-		file: "cmd/sparkwing/local_runner_restart_linux_test.go", function: "pollLocalRunner",
+		file: "cmd/sparkwing/local_runner_poll_unix_test.go", function: "pollLocalRunner",
 		duration: "20 * time.Millisecond",
 		marker:   "// sleepcheck:external-boundary real runner processes, services and socket state need a paced poll",
 	},

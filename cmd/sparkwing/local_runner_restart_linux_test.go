@@ -430,18 +430,6 @@ func awaitLocalRunnerCondition(t *testing.T, ctx context.Context, condition func
 	}
 }
 
-func pollLocalRunner(ctx context.Context, condition func() bool) error {
-	for !condition() {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		// sleepcheck:external-boundary real runner processes, services and socket state need a paced poll
-		case <-time.After(20 * time.Millisecond):
-		}
-	}
-	return nil
-}
-
 func awaitLocalRunnerClaimDrain(ctx context.Context, home string, instance localhostwire.LocalRunnerInstance) error {
 	socket, err := wingd.APISocketPath(home)
 	if err != nil {
