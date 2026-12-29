@@ -15,6 +15,11 @@ change as follows:
 - A controller that keeps no sizing answers 422 `capability_unsupported` instead
   of 501.
 
-The declared fields `repo`, `source`, `memo_excluded` and `cpu_measured` are gone
-from the contract. No controller ever served them. `charge.source` carries the
-source.
+The published contract also drops fields that `GET /api/v1/sizing` never served
+under these types:
+
+- `components.schemas.internal.controllerwire.SizingDetail` loses `repo`,
+  `source` and `memo_excluded`. Read the source from `charge.source`.
+- `components.schemas.internal.controllerwire.SizingMeasurements` and
+  `components.schemas.internal.controllerwire.JobSizing` lose `cpu_measured`. A
+  `null` rollup or a missing job means unmeasured.

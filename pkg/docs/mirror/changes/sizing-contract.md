@@ -3,8 +3,7 @@
 - **api (Breaking):** `GET /api/v1/sizing` serves the paged `sizing` list its contract declares
   The route answered with a separate `profiles` document that only the dashboard
   read. The CLI and the dashboard now share one type, and `/api/v1/sizing/explain`
-  and `/api/v1/pipelines/{name}/sizing` are documented. See
-  the
+  and `/api/v1/pipelines/{name}/sizing` are documented. See the
   [migration guide](docs/migrations/_unreleased.md#read-sizing-instead-of-profiles-from-get-apiv1sizing).
 
 ### Fixed
