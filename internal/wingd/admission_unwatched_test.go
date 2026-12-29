@@ -81,3 +81,42 @@ func TestStalledControllerKeepsWatchedAdmission(t *testing.T) {
 		}
 	})
 }
+
+func TestRestartGivesEveryAdmissionAFreshGrace(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &admissionMemoryStore{}
+		d := newHTTPAdmissionTest(t, store)
+		lost := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "lost", 2)))
+		next := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "next", 2)))
+		pass := func(elapsed time.Duration) {
+			t.Helper()
+			time.Sleep(elapsed)
+			admissionHTTPCall(t, d, http.MethodGet, "/requests/"+next.ID, nil)
+			if err := d.reapAdmission(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		pass(0)
+		pass(admissionWatchGrace - time.Second)
+
+		d = newHTTPAdmissionTest(t, store)
+		pass(0)
+		pass(admissionWatchGrace - time.Second)
+		if !d.admissionTickets[lost.ID].Active {
+			t.Fatal("time from before the restart counted against a host that had no controller to ask")
+		}
+		pass(2 * time.Second)
+		if d.admissionTickets[lost.ID].Active {
+			t.Fatal("the restarted controller never took back an unwatched admission")
+		}
+
+		late := admissionResponse(t, admissionHTTPCall(t, d, http.MethodGet, "/requests/"+lost.ID, nil))
+		if late.Cancel == nil || late.Grant != nil {
+			t.Fatalf("a host that asks again after its capacity moved on got %+v, want a cancellation", late)
+		}
+		admissionHTTPCall(t, d, http.MethodDelete, "/requests/"+lost.ID, nil)
+		if got := admissionResponse(t, admissionHTTPCall(t, d, http.MethodGet, "/requests/"+next.ID, nil)); got.Grant == nil {
+			t.Fatalf("the late host's release took the next job's capacity: %+v", got)
+		}
+	})
+}
