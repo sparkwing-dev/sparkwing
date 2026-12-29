@@ -32,7 +32,7 @@ import (
 )
 
 func TestLocalServicesRejectInvalidAdmissionBeforeConstruction(t *testing.T) {
-	for _, body := range []string{"admission:\n  mode: broken\n", "admission:\n  budget: broken\n"} {
+	for _, body := range []string{"admission:\n  mode: broken\n", "admission:\n  mode: classic\n", "admission:\n  budget: broken\n"} {
 		t.Run(body, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.yaml")
 			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
@@ -48,7 +48,7 @@ func TestLocalServicesRejectInvalidAdmissionBeforeConstruction(t *testing.T) {
 }
 
 func TestLocalRuntimeConstructionRetainsAdmissionPolicyAndBudget(t *testing.T) {
-	for _, mode := range []string{"off", "auto", "custom", "classic"} {
+	for _, mode := range []string{"off", "auto", "custom"} {
 		t.Run(mode, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.yaml")
 			body := "admission:\n  budget: 50%,ignore-external\n  mode: " + mode + "\n"

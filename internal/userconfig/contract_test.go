@@ -232,6 +232,19 @@ func TestProfileAdminTokenStaysPrivateAndPaired(t *testing.T) {
 	}
 }
 
+func TestClassicAdmissionModeNamesItsReplacement(t *testing.T) {
+	_, err := Decode("config.yaml", []byte("admission:\n  budget: 50%\n  mode: classic\n"))
+	var field *FieldError
+	if !errors.As(err, &field) || field.File != "config.yaml" || field.Key != "admission.mode" || field.Line != 3 {
+		t.Fatalf("classic mode diagnostic = %v", err)
+	}
+	for _, want := range []string{"classic was removed", "auto", "sparkwing docs migrations"} {
+		if !strings.Contains(field.Problem, want) {
+			t.Fatalf("classic mode diagnostic %q does not say %q", field.Problem, want)
+		}
+	}
+}
+
 func TestRemovedKeysNameTheirReplacement(t *testing.T) {
 	for _, tc := range []struct{ raw, key, want string }{
 		{"profiles:\n  far:\n    controller: {url: https://ci.example.com}\n    default: true\n", "profiles.far.default", "pass --profile NAME on each command"},

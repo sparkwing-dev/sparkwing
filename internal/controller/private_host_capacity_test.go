@@ -180,7 +180,7 @@ func TestPrivateStartReturnsLocalAttemptHistory(t *testing.T) {
 	}{
 		{"auto private socket", true, time.Minute, false, 5000},
 		{"history read out of time", true, time.Nanosecond, false, 0},
-		{"classic private socket", true, 0, false, 0},
+		{"private socket without a burst lane", true, 0, false, 0},
 		{"HTTP runner", false, time.Minute, false, 0},
 		{"under-sampled private socket", true, time.Minute, true, 0},
 	} {

@@ -58,8 +58,7 @@ step, before releasing their leases, so capacity freed by one ended run never
 goes to another. Periodic cleanup follows the same order for runs it
 identifies as finished or cancelled.
 
-The default `classic` mode preserves Sparkwing's admission behavior from before
-selectable modes. To change the machine-wide
+The default mode is `auto`. To change the machine-wide
 policy, set it in the `admission` section of `~/.config/sparkwing/config.yaml`
 (see [Permissions and writes](machine-config.md#permissions-and-writes)
 for creating an owner-only file and preserving existing settings) and restart the daemon.
@@ -67,20 +66,20 @@ for creating an owner-only file and preserving existing settings) and restart th
 
 ```yaml
 admission:
-  mode: classic # classic, off, auto, or custom
+  mode: auto # off, auto, or custom
 ```
 
 The modes are:
 
-- `classic` uses priority and arrival order between runs. A later waiter starts
-  before a blocked head only when doing so cannot delay that head (see
-  [Queue order](#queue-order)). It is the default.
 - `off` does not gate CPU or memory. The daemon still owns run lifecycle,
   measurement and machine queue visibility. Store-owned concurrency groups still apply.
 - `auto` uses measured duration and resource profiles, weighted workload
-  classes, bounded short-job backfill, and aging.
+  classes, bounded short-job backfill, and aging. It is the default.
 - `custom` runs the deterministic scheduler with operator-selected weights,
   aging, and backfill-delay budgets.
+
+Earlier releases had a `classic` mode. The controller and the CLI refuse a
+`config.yaml` that still names it. Set `mode: auto` or delete the line.
 
 ## One home per machine
 
@@ -192,7 +191,9 @@ predicate uses, so keep predicates cheap.
 
 ## Queue order
 
-In `classic` mode, waiters of equal priority take positions in arrival order.
+Higher priority goes first. Waiters of equal priority follow
+[class score and run order](#workload-classes). In `custom` mode with
+`aging_every: 0`, they take positions in arrival order instead.
 A run can [reorder its own jobs](#order-within-a-run) within those positions.
 When the first waiter in the selected scheduling order does not fit,
 a later, smaller waiter may start first only if the older one would still fit
@@ -377,7 +378,7 @@ admission:
 When the file already has an `admission` section, put `mode: custom` and the
 `custom` block inside that section. A second `admission` key makes the file
 invalid. The scheduler reads `custom` values only when `mode` is `custom`.
-The `classic`, `off` and `auto` modes ignore them.
+The `off` and `auto` modes ignore them.
 
 `aging_every` is the number of newer admissions that add one point to an older
 waiter's class score. Zero disables class-weighted ordering.
