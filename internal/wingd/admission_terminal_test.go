@@ -64,13 +64,18 @@ func TestAdmissionReclaimsTerminalRunWithLiveRunner(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		go d.admissionLivenessLoop(ctx)
-		time.Sleep(61 * time.Second)
-		synctest.Wait()
-
 		get := func(id string) AdmissionHTTPState {
 			t.Helper()
 			return admissionResponse(t, admissionHTTPCall(t, d, http.MethodGet, "/requests/"+id, nil))
 		}
+		for range 3 {
+			time.Sleep(admissionPollDuration)
+			get(live.ID)
+			get(unknown.ID)
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+
 		if got := get(stale.ID); got.Cancel == nil {
 			t.Errorf("terminal run still owns an admission ticket: %+v", got)
 		}

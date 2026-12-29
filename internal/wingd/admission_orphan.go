@@ -29,9 +29,9 @@ func (d *Daemon) cleanupAdmissionProcesses(ctx context.Context) error {
 			continue
 		}
 		holderAlive := err == nil && birth == root.Input.ProcessBirth
-		// safety: a cancelled job's capacity returns once its session is empty,
+		// safety: a cancelled or unwatched job's capacity returns once its session is empty,
 		// so a lost host release cannot hold it for the runner's lifetime.
-		if root.Active && holderAlive && root.Result.Cancel == nil {
+		if root.Active && holderAlive && root.Result.Cancel == nil && !root.unwatched(d.now()) {
 			continue
 		}
 		empty, err := admissionExecutionEmpty(root.MeasurementPID, root.MeasurementBirth)

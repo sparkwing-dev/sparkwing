@@ -179,4 +179,10 @@ queue order and leases.
 The host registers each job's process tree for measurement. Jobs sharing a runner
 process remain unmeasured until their individual processes are registered. A
 missing or reused job PID also remains unmeasured. Ending the job process does
-not end admission until the host releases its lease or its holder process exits.
+not end admission until the host releases its lease, its holder process exits or
+the host stops watching the lease.
+
+A host watches each queued request and lease with an open controller request. If
+none has been open for 60 seconds, the controller cancels the ticket with the
+reason `its host stopped watching it` and returns the capacity. A job whose
+registered processes are still running keeps its capacity until they exit.
