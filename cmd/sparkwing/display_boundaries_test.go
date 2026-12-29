@@ -166,7 +166,7 @@ func TestHumanOutputPlainMetadata(t *testing.T) {
 				return err
 			}
 			manager := &sizingManager{list: func(controllerwire.SizingQuery) (controllerwire.SizingPage, error) {
-				return controllerwire.SizingPage{Sizing: []controllerwire.SizingDetail{{Repo: "acme/repo", Pipeline: bad, Source: "measured"}}}, nil
+				return controllerwire.SizingPage{Sizing: []controllerwire.SizingDetail{{Pipeline: bad, Charge: controllerwire.SizingCharge{Source: "measured"}}}}, nil
 			}}
 			return observeSizing(t.Context(), inv, manager, out)
 		},

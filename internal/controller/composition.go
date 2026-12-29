@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"log/slog"
+	"runtime"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
@@ -35,6 +36,7 @@ func NewDeployment(st *store.Store, cfg deployment.Config, logger *slog.Logger) 
 		sessionMaxLifetime: defaultSessionMaxLifetime,
 		liveLogs:           newLiveLogs(),
 		cronHolder:         defaultCronHolder(),
+		machineCores:       runtime.NumCPU(),
 		requestBudget:      newPrincipalBudget(RequestBudget{}),
 		idleClaimPoll:      DefaultMaxIdleClaimPoll,
 		downloadFree:       DefaultTeamDailyDownloadFreeBytes,

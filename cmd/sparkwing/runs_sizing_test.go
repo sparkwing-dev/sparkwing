@@ -30,8 +30,8 @@ func (s *sizingManager) ResetSizing(_ context.Context, input controllerwire.Sizi
 }
 
 func TestSizingPreservesControllerMeasurementsAcrossPages(t *testing.T) {
-	measurements := controllerwire.SizingMeasurements{CPUP50: 0.5, CPUP95: 1.25, PeakCores: 2, SustainedCores: 1.5, MemoryP50Bytes: 128 << 20, MemoryP95Bytes: 256 << 20, PeakMemoryBytes: 1 << 30, SampleCount: 10, CPUMeasured: true, PrevPeakCores: 7}
-	row := controllerwire.SizingDetail{Repo: "acme/api", Pipeline: "check", Source: "measured", MemoExcluded: 5, Rollup: measurements, Jobs: []controllerwire.JobSizing{{JobID: "compile", SizingMeasurements: measurements}}}
+	measurements := controllerwire.SizingMeasurements{CPUP50: 0.5, CPUP95: 1.25, PeakCores: 2, SustainedCores: 1.5, MemoryP50Bytes: 128 << 20, MemoryP95Bytes: 256 << 20, PeakMemoryBytes: 1 << 30, SampleCount: 10, PrevPeakCores: 7}
+	row := controllerwire.SizingDetail{Pipeline: "check", Charge: controllerwire.SizingCharge{Cores: 1.5, Source: "measured"}, Rollup: &measurements, Jobs: []controllerwire.JobSizing{{JobID: "compile", SizingMeasurements: measurements}}}
 	s := &sizingManager{list: func(q controllerwire.SizingQuery) (controllerwire.SizingPage, error) {
 		if q.Pipeline != "check" {
 			t.Fatalf("filter lost: %+v", q)
@@ -40,7 +40,7 @@ func TestSizingPreservesControllerMeasurementsAcrossPages(t *testing.T) {
 			return controllerwire.SizingPage{Sizing: []controllerwire.SizingDetail{row}, Truncated: true, NextCursor: "next"}, nil
 		}
 		other := row
-		other.Repo = "acme/web"
+		other.Pipeline = "check-2"
 		return controllerwire.SizingPage{Sizing: []controllerwire.SizingDetail{other}}, nil
 	}}
 	for _, format := range []string{"json", "plain", "pretty"} {
@@ -57,7 +57,7 @@ func TestSizingPreservesControllerMeasurementsAcrossPages(t *testing.T) {
 			if err := json.NewDecoder(&out).Decode(&got); err != nil || !reflect.DeepEqual(got, row) {
 				t.Fatalf("measurements lost: %+v %v", got, err)
 			}
-		} else if format == "plain" && out.String() != "acme/api/check\nacme/web/check\n" {
+		} else if format == "plain" && out.String() != "check\ncheck-2\n" {
 			t.Fatalf("plain: %q", out.String())
 		} else if format == "pretty" {
 			for _, want := range []string{"0.5/1.2/2.0", "128.0 MiB/256.0 MiB/1.0 GiB", "compile", "measured"} {
@@ -102,7 +102,7 @@ func TestSizingResetRetainsSummaryAndRefusals(t *testing.T) {
 func TestSizingIncompletePageEmitsNothing(t *testing.T) {
 	inv, _ := clisurface.Parse("sparkwing", []string{"runs", "stats", "--sizing", "-o", "json"})
 	s := &sizingManager{list: func(q controllerwire.SizingQuery) (controllerwire.SizingPage, error) {
-		return controllerwire.SizingPage{Sizing: []controllerwire.SizingDetail{{Pipeline: "check", Source: "measured"}}, Truncated: true, NextCursor: "repeat"}, nil
+		return controllerwire.SizingPage{Sizing: []controllerwire.SizingDetail{{Pipeline: "check", Charge: controllerwire.SizingCharge{Source: "measured"}}}, Truncated: true, NextCursor: "repeat"}, nil
 	}}
 	var out bytes.Buffer
 	if err := observeSizing(t.Context(), inv, s, &out); err == nil || out.Len() != 0 {

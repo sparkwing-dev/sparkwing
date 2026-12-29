@@ -1022,18 +1022,6 @@ test("a refused detail read names its failure instead of an absence", async ({ p
   await expect(page.getByText("Loading approval...")).toHaveCount(0);
 });
 
-const learnedPricing = {
-  machine_cores: 8,
-  constants: { min_samples: 3, charge_percentile: 0.95, sustained_percentile: 0.9, warm_start_multiple: 2, cold_start_cores: 2 },
-  profiles: [{
-    pipeline: "build",
-    charge: { cores: 2, memory_bytes: 1024, source: "measured", cores_basis: "sustained" },
-    sample_count: 5, peak_cores: 2, sustained_cores: 2, peak_memory_bytes: 1024,
-    cpu_p50: 1, cpu_p95: 2, memory_p50_bytes: 512, memory_p95_bytes: 1024, cpu_measured: true,
-    p50_duration_ms: 1000, p99_duration_ms: 2000,
-  }],
-  generated_at_ms: 0,
-};
 const failedRead = { hasText: "could not complete this request" };
 
 test("a refused queue or pricing read is not shown as an idle machine", async ({ page }) => {
@@ -1052,22 +1040,34 @@ test("a refused queue or pricing read is not shown as an idle machine", async ({
 
 test("the explain panel says why a price has no explanation", async ({ page }) => {
   await installMockAPI(page, { queue: wire("queue.json") });
-  await page.route(/\/api\/v1\/sizing$/, (route) => route.fulfill({ json: learnedPricing }));
+  await page.route(/\/api\/v1\/sizing$/, (route) => route.fulfill({ json: wire("sizing.json") }));
   await refuse(page, /\/api\/v1\/sizing\/explain/);
   await page.goto("/capacity");
-  await page.getByRole("cell", { name: "build" }).first().click();
+  await page.getByRole("row", { name: /^hello 1\.50/ }).click();
   const panel = page.getByRole("heading", { name: "Show the work" }).locator("xpath=ancestor::*[.//*[@role='alert']][1]");
   await expect(panel.getByRole("alert")).toContainText("could not complete this request");
 
   await page.route(/\/api\/v1\/sizing\/explain/, (route) => route.fulfill({ status: 404, json: {} }));
   await page.reload();
-  await page.getByRole("cell", { name: "build" }).first().click();
-  await expect(page.getByText("build has no measured runs left to explain.")).toBeVisible();
+  await page.getByRole("row", { name: /^hello 1\.50/ }).click();
+  await expect(page.getByText("hello has no measured runs left to explain.")).toBeVisible();
+});
+
+test("the pricing table and its explanation show what the controller measured", async ({ page }) => {
+  await installMockAPI(page, { queue: wire("queue.json") });
+  await page.route(/\/api\/v1\/sizing$/, (route) => route.fulfill({ json: wire("sizing.json") }));
+  await page.route(/\/api\/v1\/sizing\/explain/, (route) => route.fulfill({ json: wire("sizing-explain.json") }));
+  await page.goto("/capacity");
+  await expect(page.getByRole("row", { name: /^hello 1\.50 sustained p95 512\.0 MiB 2\.50 \/ 1\.50 3 1m 30s \/ 1m 30s$/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /^fanout 4 cold-start default - - - -$/ })).toBeVisible();
+  await page.getByRole("row", { name: /^hello 1\.50/ }).click();
+  await expect(page.getByText("from the 3 runs still in its window", { exact: false })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "test", exact: true })).toBeVisible();
 });
 
 test("a controller without learned pricing says so", async ({ page }) => {
   await installMockAPI(page, { queue: wire("queue.json") });
-  await page.route(/\/api\/v1\/sizing$/, (route) => route.fulfill({ status: 501, json: {} }));
+  await page.route(/\/api\/v1\/sizing$/, (route) => route.fulfill({ status: 422, json: {} }));
   await page.goto("/capacity");
   await expect(page.getByText("Learned pricing is unavailable here.")).toBeVisible();
   await expect(page.getByRole("alert").filter(failedRead)).toHaveCount(0);

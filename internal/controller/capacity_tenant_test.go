@@ -16,7 +16,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/routepolicy"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
-	"github.com/sparkwing-dev/sparkwing/internal/web"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
@@ -39,16 +38,17 @@ func TestCapacityReadUsesRequestTenantProperty(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	handler := server.capacityRead(web.CapacityProfilesHandler)
+	handler := server.handleListSizing
 	for i := range 96 {
 		team := []store.Team{"alpha", "beta"}[random.IntN(2)]
-		query := fmt.Sprintf("/api/v1/sizing?team=%s&pipeline=%s", []string{"default", "alpha", "beta", "_%", "' OR 1=1 --"}[random.IntN(5)], []string{"default-only", "alpha-only", "beta-only"}[random.IntN(3)])
+		pipeline := []string{"", "default-only", "alpha-only", "beta-only"}[random.IntN(4)]
+		query := fmt.Sprintf("/api/v1/sizing?team=%s&pipeline=%s", []string{"default", "alpha", "beta", "_%", "' OR 1=1 --"}[random.IntN(5)], pipeline)
 		req := httptest.NewRequest(http.MethodGet, strings.ReplaceAll(query, " ", "%20"), nil)
 		rec := httptest.NewRecorder()
 		if err := handler(rec, req, capability.Authorized{Target: capability.Target{Team: string(team)}}); err != nil {
 			routepolicy.WritePolicyError(rec, err)
 		}
-		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), string(team)+"-only") {
+		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), string(team)+"-only") != (pipeline == "" || pipeline == string(team)+"-only") {
 			t.Fatalf("request %d read wrong team: %d %s", i, rec.Code, rec.Body)
 		}
 		for _, foreign := range []store.Team{store.DefaultTeam, "alpha", "beta"} {

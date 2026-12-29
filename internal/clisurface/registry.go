@@ -693,7 +693,7 @@ func Registry() []Command {
 		}},
 		{Path: "sparkwing runs stats", Rules: []string{
 			"Read every matching root-run page through the selected controller. --since accepts days and weeks. JSON emits pipeline counts, success percentage, mean duration and nearest-rank P50 and P95. Plain emits pipeline names.",
-			"--sizing reads controller measurements, job rows, source, drift, memo exclusions and demand floors. --reset selects one --pipeline or --all-pipelines --yes and preserves resource pins. --since applies to run statistics only.",
+			"--sizing reads the resolved CPU and memory charge, its source and the measurements behind it, for each pipeline and job, from a machine's local controller. JSON emits one record per pipeline with a null rollup, and text prints -, where nothing was measured; a zero is a measured zero. Plain emits pipeline names. --reset selects one --pipeline or --all-pipelines --yes and preserves resource pins. --since applies to run statistics only.",
 			"Sizing reset requires an authorized controller route. Until that contract exists the adapter returns policy_missing without changing state.",
 		}, Flags: []Flag{
 			{Name: "pipeline", Argument: "NAME"},

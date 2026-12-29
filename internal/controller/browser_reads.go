@@ -11,7 +11,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/storage"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
-	"github.com/sparkwing-dev/sparkwing/internal/web"
 )
 
 func (s *Server) dashboardRead(read func(backend.Backend) http.HandlerFunc, class egress.Class, slot egress.Slot) func(http.ResponseWriter, *http.Request, capability.Authorized) error {
@@ -35,21 +34,6 @@ func (s *Server) dashboardRead(read func(backend.Backend) http.HandlerFunc, clas
 		} else {
 			s.meterResponse(w, r, class, slot, handler, egress.TeamPrincipal(a.Target.Team, a.Principal.Capability.Subject.ID), tenant.Team())
 		}
-		return nil
-	}
-}
-
-func (s *Server) capacityRead(read func(web.ProfileReader) http.HandlerFunc) func(http.ResponseWriter, *http.Request, capability.Authorized) error {
-	return func(w http.ResponseWriter, r *http.Request, a capability.Authorized) error {
-		var reader web.ProfileReader
-		if s.dashboard != nil && s.dashboard.Local {
-			tenant, err := s.reportingTenant(r, a)
-			if err != nil {
-				return engineLookupError(err)
-			}
-			reader = tenant
-		}
-		read(reader).ServeHTTP(w, r)
 		return nil
 	}
 }

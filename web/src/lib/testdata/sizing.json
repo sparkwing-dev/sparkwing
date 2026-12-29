@@ -1,0 +1,94 @@
+{
+  "machine_cores": 8,
+  "constants": {
+    "min_samples": 3,
+    "charge_percentile": 0.95,
+    "sustained_percentile": 0.8,
+    "warm_start_multiple": 1,
+    "cold_start_cores": 4
+  },
+  "sizing": [
+    {
+      "pipeline": "fanout",
+      "charge": {
+        "cores": 4,
+        "memory_bytes": 0,
+        "source": "default",
+        "rationale": "conservative default until there are enough measurements",
+        "cores_basis": "cold_start"
+      },
+      "rollup": null,
+      "jobs": [
+        {
+          "job_id": "idle",
+          "p50_duration_ns": 30000000000,
+          "p99_duration_ns": 30000000000,
+          "peak_cores": 0,
+          "peak_memory_bytes": 8388608,
+          "sustained_cores": 0,
+          "sample_count": 1,
+          "cpu_p50": 0,
+          "cpu_p95": 0,
+          "memory_p50_bytes": 8388608,
+          "memory_p95_bytes": 8388608,
+          "updated_at": "2026-10-28T05:01:19Z"
+        },
+        {
+          "job_id": "work",
+          "p50_duration_ns": 90000000000,
+          "p99_duration_ns": 90000000000,
+          "peak_cores": 2.5,
+          "peak_memory_bytes": 536870912,
+          "sustained_cores": 1.5,
+          "sample_count": 1,
+          "cpu_p50": 2.5,
+          "cpu_p95": 2.5,
+          "memory_p50_bytes": 536870912,
+          "memory_p95_bytes": 536870912,
+          "updated_at": "2026-10-28T05:01:19Z"
+        }
+      ]
+    },
+    {
+      "pipeline": "hello",
+      "charge": {
+        "cores": 1.5,
+        "memory_bytes": 536870912,
+        "source": "measured",
+        "rationale": "measured sustained p95 over 3 runs",
+        "cores_basis": "sustained_p95"
+      },
+      "rollup": {
+        "p50_duration_ns": 90000000000,
+        "p99_duration_ns": 90000000000,
+        "peak_cores": 2.5,
+        "peak_memory_bytes": 536870912,
+        "sustained_cores": 1.5,
+        "sample_count": 3,
+        "cpu_p50": 2.5,
+        "cpu_p95": 2.5,
+        "memory_p50_bytes": 536870912,
+        "memory_p95_bytes": 536870912,
+        "updated_at": "2026-10-28T05:01:19Z"
+      },
+      "jobs": [
+        {
+          "job_id": "test",
+          "p50_duration_ns": 90000000000,
+          "p99_duration_ns": 90000000000,
+          "peak_cores": 2.5,
+          "peak_memory_bytes": 536870912,
+          "sustained_cores": 1.5,
+          "sample_count": 3,
+          "cpu_p50": 2.5,
+          "cpu_p95": 2.5,
+          "memory_p50_bytes": 536870912,
+          "memory_p95_bytes": 536870912,
+          "updated_at": "2026-10-28T05:01:19Z"
+        }
+      ]
+    }
+  ],
+  "next_cursor": "",
+  "truncated": false
+}

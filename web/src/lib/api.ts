@@ -1237,7 +1237,9 @@ export async function getQueue(): Promise<QueueState> {
   return answer(res, "Reading the admission queue");
 }
 
-export interface CapacityCharge {
+// SizingCharge, SizingDetail and SizingPage are the controllerwire types of
+// GET /api/v1/sizing, which `sparkwing runs stats --sizing` reads too.
+export interface SizingCharge {
   cores: number;
   memory_bytes: number;
   source: string;
@@ -1246,29 +1248,25 @@ export interface CapacityCharge {
   floor_applied?: boolean;
 }
 
-export interface CapacityProfile {
-  pipeline: string;
-  // Decoded repo/pipeline form of the stored key; absent from older
-  // backends, so renderers fall back to the raw pipeline key.
-  display?: string;
-  charge: CapacityCharge;
-  sample_count: number;
+// A zero here is a measured zero; what was never measured is null or absent.
+export interface SizingMeasurements {
+  p50_duration_ns: number;
+  p99_duration_ns: number;
   peak_cores: number;
   sustained_cores: number;
   peak_memory_bytes: number;
-  cpu_p50: number;
-  cpu_p95: number;
-  memory_p50_bytes: number;
-  memory_p95_bytes: number;
-  cpu_measured: boolean;
-  p50_duration_ms: number;
-  p99_duration_ms: number;
-  plan_hash?: string;
-  updated_at_ms?: number;
-  node_count?: number;
+  sample_count: number;
 }
 
-export interface CapacityConstants {
+export interface SizingDetail {
+  pipeline: string;
+  charge: SizingCharge;
+  // null until a run yields a pipeline-level measurement.
+  rollup: SizingMeasurements | null;
+  jobs: (SizingMeasurements & { job_id: string })[];
+}
+
+export interface SizingConstants {
   min_samples: number;
   charge_percentile: number;
   sustained_percentile: number;
@@ -1276,17 +1274,17 @@ export interface CapacityConstants {
   cold_start_cores: number;
 }
 
-export interface CapacityChargeStep {
+export interface SizingStep {
   step: string;
   label: string;
-  cores?: number;
-  memory_bytes?: number;
+  cores: number;
+  memory_bytes: number;
   eligible: boolean;
   applied: boolean;
   detail?: string;
 }
 
-export interface CapacityRankSelection {
+export interface SizingSelection {
   field: string;
   percentile: number;
   rank: number;
@@ -1298,58 +1296,45 @@ export interface CapacityRankSelection {
   unmeasured?: boolean;
 }
 
-export interface CapacitySample {
+export interface SizingSample {
   index: number;
-  duration_ms: number;
+  duration_ns: number;
   peak_cores: number;
   sustained_cores: number;
   peak_memory_bytes: number;
 }
 
-export interface CapacityNode {
-  node_id: string;
-  sample_count: number;
-  peak_cores: number;
-  sustained_cores: number;
-  peak_memory_bytes: number;
-  p50_duration_ms: number;
-  p99_duration_ms: number;
+export interface SizingPage {
+  machine_cores: number;
+  constants: SizingConstants;
+  sizing: SizingDetail[];
 }
 
-export interface CapacityProfiles {
+// SizingExplanation is GET /api/v1/sizing/explain (controllerwire.SizingExplanation).
+export interface SizingExplanation {
   machine_cores: number;
-  constants: CapacityConstants;
-  profiles: CapacityProfile[];
-  generated_at_ms: number;
-}
-
-export interface CapacityExplain {
-  machine_cores: number;
-  constants: CapacityConstants;
-  profile: CapacityProfile;
-  chain: CapacityChargeStep[];
-  samples: CapacitySample[];
+  constants: SizingConstants;
+  sizing: SizingDetail;
+  chain: SizingStep[];
+  samples: SizingSample[];
   selections: {
-    cores: CapacityRankSelection;
-    memory: CapacityRankSelection;
-    duration_p50: CapacityRankSelection;
-    duration_p99: CapacityRankSelection;
+    cores: SizingSelection;
+    memory: SizingSelection;
+    duration_p50: SizingSelection;
+    duration_p99: SizingSelection;
   };
-  nodes: CapacityNode[];
   ceiling_note: string;
-  generated_at_ms: number;
 }
 
-// getCapacityProfiles returns null on a 501: a controller that keeps no runs
-// store of its own learns no pricing.
-export async function getCapacityProfiles(): Promise<CapacityProfiles | null> {
-  const res = await read("/api/v1/sizing");
-  return res.status === 501 ? null : answer(res, "Reading learned pricing");
+// getSizing returns null on a 422: only a machine's own controller learns sizing.
+export async function getSizing(): Promise<SizingPage | null> {
+  const res = await read("/api/v1/sizing", { pages: ["sizing"] });
+  return res.status === 422 ? null : answer(res, "Reading learned pricing");
 }
 
-export async function getCapacityExplain(
+export async function getSizingExplanation(
   pipeline: string,
-): Promise<CapacityExplain | null> {
+): Promise<SizingExplanation | null> {
   return readOptional(`/api/v1/sizing/explain?pipeline=${encodeURIComponent(pipeline)}`, "Explaining the price");
 }
 

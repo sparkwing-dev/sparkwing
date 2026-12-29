@@ -28,8 +28,6 @@ func (s *Server) reportingEndpoints() []controllerwire.Endpoint {
 		{Method: "GET", Pattern: "/api/v1/approvals", Decode: authorityTarget, Handle: s.handleListPendingApprovals},
 		{Method: "GET", Pattern: "/api/v1/pipelines", Decode: authorityTarget, Handle: s.handleListPipelines},
 		{Method: "GET", Pattern: "/api/v1/pipelines/{name}/latest", Decode: reportingPipelineTarget, Handle: s.handlePipelineLatest},
-		{Method: "GET", Pattern: "/api/v1/sizing", Decode: authorityTarget, Handle: s.capacityRead(web.CapacityProfilesHandler)},
-		{Method: "GET", Pattern: "/api/v1/sizing/explain", Decode: authorityTarget, Handle: s.capacityRead(web.CapacityExplainHandler)},
 		{Method: "GET", Pattern: "/api/v1/trends", Decode: authorityTarget, Handle: s.handleTrends},
 		{Method: "GET", Pattern: "/api/v1/runners", Decode: authorityTarget, Handle: s.handleAgents},
 		{Method: "GET", Pattern: "/api/v1/runs/{run}/logs", Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.dashboardRead(web.RunLogsHandler, egress.ClassLog, egress.SlotDownload)},
