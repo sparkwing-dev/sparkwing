@@ -541,7 +541,8 @@ func (h *harness) hammerCLI() {
 	verbs := [][]string{{"daemon", "events", "--limit", "5"}, {"info"}}
 	verb := verbs[h.rng.Intn(len(verbs))]
 	cmd := procenv.ControlCommand(
-		append(os.Environ(), "SPARKWING_HOME="+h.home), h.sparkBin, verb...)
+		append(os.Environ(), "SPARKWING_HOME="+h.home), h.sparkBin, verb...,
+	)
 
 	event := event{Kind: "cli", Detail: strings.Join(verb, " ")}
 	if err := cmd.Run(); err != nil {

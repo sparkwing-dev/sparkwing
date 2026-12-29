@@ -28,15 +28,27 @@ controller's groups already cover jobs across machines.
 `PolicyQueue`, `PolicySkip`, `PolicyCancelOthers`, `NodeSemaphoreParticipant`,
 `PlanSemaphoresParticipant`, and these fields:
 
-| Type | Fields |
+| Type | JSON fields |
 | --- | --- |
-| `AdmissionRequest` | `Semaphores`, `SemaphoresOnly` |
-| `Grant` | `Semaphores` |
-| `Queued` | `Key` |
-| `Evicted` | `SupersededBy` |
-| `Holder` | `Parent`, `ParentParticipantID`, `ConnectionOnly`, `AdmissionWaiting`, `ActiveWaiterParticipantIDs` |
-| `Waiter` | `Semaphores` |
-| `EventsWindow` | `Evictions`, `QueueTimeouts` |
+| `AdmissionRequest` | `semaphores`, `semaphores_only` |
+| `Grant` | `semaphores` |
+| `Queued` | `key` |
+| `Evicted` | `superseded_by` |
+| `Holder` | `parent`, `parent_participant_id`, `connection_only`, `admission_waiting`, `active_waiter_participant_ids` |
+| `Waiter` | `semaphores` |
+| `EventsWindow` | `evictions`, `queue_timeouts` |
+
+In queue output and the API, these paths are gone:
+
+- `QueueState.holders.parent`, `QueueState.holders.parent_participant_id`,
+  `QueueState.holders.connection_only`, `QueueState.holders.admission_waiting`
+  and `QueueState.holders.active_waiter_participant_ids`, from
+  `components.schemas.pkg.wingwire.Holder`
+- `QueueState.waiters.semaphores`, from
+  `components.schemas.pkg.wingwire.Waiter`
+- `QueueState.events.evictions` and `QueueState.events.queue_timeouts`, from
+  `components.schemas.pkg.wingwire.EventsWindow`
+- the schema `components.schemas.pkg.wingwire.EvictionCount`
 
 `Holder.Semaphores`, `Waiter.WaitingOn` and semaphore rows in `resources`
 remain. The controller fills them from its concurrency groups.

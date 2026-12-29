@@ -1,6 +1,6 @@
 ### Removed
 
-- **admission (Breaking):** Remove semaphores and shared leases from machine admission
+- **wingwire (Breaking):** `AdmissionRequest` drops `semaphores` and `semaphores_only`, and machine admission no longer shares leases
   The local daemon now arbitrates only host cores and memory. No Sparkwing
   command, runner or SDK requested a semaphore from it: concurrency groups
   belong to the controller, and `.Concurrency(group)`, its capacity and its
