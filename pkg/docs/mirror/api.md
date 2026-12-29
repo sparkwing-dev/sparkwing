@@ -70,8 +70,8 @@ nonempty `next_cursor` back as `cursor`, preserving the other filters, until
 `truncated` is false. Raw array responses now use a named collection envelope:
 `members`, `invitations`, `deliveries`, `pauses`, `deletions` or `jobs`, as
 appropriate. The CLI and dashboard follow these cursors to display complete
-inventories. Existing run, log, metric, sizing and other bounded-query
-pagination retain their own limits.
+inventories. Existing run, log, metric and other bounded-query pagination retain
+their own limits.
 
 `GET /api/v1/runs/{run}/jobs/{job}/artifacts` lists committed files under
 current membership and `runs.read`. Listings use `limit` (default 50, maximum

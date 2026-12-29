@@ -1,14 +1,16 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import type { CapacityProfile, CapacityRankSelection } from "./api";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { SizingDetail, SizingExplanation, SizingPage, SizingSelection } from "./api";
 import {
   chargeBasisLabel,
   mismatchNote,
   rankLabel,
-  sortProfiles,
+  sortSizing,
 } from "./capacity";
 
-function profile(over: Partial<CapacityProfile>): CapacityProfile {
+function profile(over: Partial<SizingDetail>): SizingDetail {
   return {
     pipeline: "demo",
     charge: {
@@ -17,24 +19,15 @@ function profile(over: Partial<CapacityProfile>): CapacityProfile {
       source: "measured",
       cores_basis: "sustained_p95",
     },
-    sample_count: 0,
-    peak_cores: 0,
-    sustained_cores: 0,
-    peak_memory_bytes: 0,
-    cpu_p50: 0,
-    cpu_p95: 0,
-    memory_p50_bytes: 0,
-    memory_p95_bytes: 0,
-    cpu_measured: true,
-    p50_duration_ms: 0,
-    p99_duration_ms: 0,
+    rollup: null,
+    jobs: [],
     ...over,
   };
 }
 
 function selection(
-  over: Partial<CapacityRankSelection>,
-): CapacityRankSelection {
+  over: Partial<SizingSelection>,
+): SizingSelection {
   return {
     field: "sustained_cores",
     percentile: 0.95,
@@ -48,7 +41,7 @@ function selection(
   };
 }
 
-describe("sortProfiles", () => {
+describe("sortSizing", () => {
   const rows = [
     profile({
       pipeline: "b",
@@ -81,28 +74,48 @@ describe("sortProfiles", () => {
 
   it("orders by charge, heaviest first", () => {
     assert.deepEqual(
-      sortProfiles(rows, "charge", false).map((p) => p.pipeline),
+      sortSizing(rows, "charge", false).map((p) => p.pipeline),
       ["a", "b", "c"],
     );
   });
 
   it("breaks ties by name so equal rows hold still", () => {
     assert.deepEqual(
-      sortProfiles(rows, "charge", true).map((p) => p.pipeline),
+      sortSizing(rows, "charge", true).map((p) => p.pipeline),
       ["b", "c", "a"],
     );
   });
 
   it("sorts by name without consulting the numbers", () => {
     assert.deepEqual(
-      sortProfiles(rows, "pipeline", true).map((p) => p.pipeline),
+      sortSizing(rows, "pipeline", true).map((p) => p.pipeline),
       ["a", "b", "c"],
     );
   });
 
   it("leaves the input array untouched", () => {
-    sortProfiles(rows, "charge", false);
+    sortSizing(rows, "charge", false);
     assert.equal(rows[0].pipeline, "b");
+  });
+});
+
+describe("sizing the controller serves", () => {
+  const fixture = <T,>(name: string): T =>
+    JSON.parse(readFileSync(join(__dirname, "testdata", name), "utf8"));
+
+  it("keeps an unmeasured pipeline apart from one measured at zero", () => {
+    const { sizing } = fixture<SizingPage>("sizing.json");
+    assert.deepEqual(sortSizing(sizing, "samples", false).map((p) => p.pipeline), ["hello", "fanout"]);
+    const fanout = sizing.find((p) => p.pipeline === "fanout");
+    assert.equal(fanout?.rollup, null);
+    assert.equal(fanout?.jobs.find((job) => job.job_id === "idle")?.peak_cores, 0);
+  });
+
+  it("explains the charge from the samples it was ranked out of", () => {
+    const explain = fixture<SizingExplanation>("sizing-explain.json");
+    assert.equal(explain.sizing.pipeline, "hello");
+    const picked = explain.samples[explain.selections.cores.index];
+    assert.equal(picked.sustained_cores, explain.sizing.charge.cores);
   });
 });
 

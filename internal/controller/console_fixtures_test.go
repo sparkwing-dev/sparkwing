@@ -79,9 +79,11 @@ func consoleRunFixture(t *testing.T) *consoleRun {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.handler = e.Server.WithEngineController(e.EngineController).WithLocalAdmission(func(context.Context) (wingwire.QueueState, error) {
+	e.Server.machineCores = 8
+	c.handler = e.Server.WithEngineController(e.EngineController).WithDashboard(Dashboard{Local: true}).WithLocalAdmission(func(context.Context) (wingwire.QueueState, error) {
 		return consoleDaemonState(), nil
 	}).Handler()
+	c.seedSizing(t)
 	c.seedRun(t, "run-plan", 14, "")
 	c.seedRun(t, "run-jobs", 15, "run-earlier")
 
@@ -99,6 +101,23 @@ func consoleRunFixture(t *testing.T) *consoleRun {
 	// hack: only retry intake writes a retry selection, and it needs a whole source run to read from.
 	engineSQL(t, e.Store, `UPDATE runs SET lineage_json=? WHERE team='acme' AND id='run-jobs'`, []byte(`{"retry_of":"run-earlier","retry":{"mode":"failed","results":{"lint":{"Ref":{"run_id":"run-earlier","node_id":"lint"},"StateSeq":3}}},"admission_key":"capability:fixture","admission_subject":{"kind":"account","id":"account"}}`))
 	return c
+}
+
+func (c *consoleRun) seedSizing(t *testing.T) {
+	t.Helper()
+	busy := store.ProfileObservation{Duration: 90 * time.Second, PeakCores: 2.5, SustainedCores: 1.5, PeakMemoryBytes: 512 << 20, CPUMeasured: true}
+	idle := store.ProfileObservation{Duration: 30 * time.Second, PeakMemoryBytes: 8 << 20, CPUMeasured: true}
+	for _, seen := range []struct {
+		pipeline, job string
+		observation   store.ProfileObservation
+		runs          int
+	}{{"hello", "", busy, 3}, {"hello", "test", busy, 3}, {"fanout", "idle", idle, 1}, {"fanout", "work", busy, 1}} {
+		for range seen.runs {
+			if err := c.tenant.RecordProfileObservation(t.Context(), seen.pipeline, seen.job, seen.observation); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 }
 
 func (c *consoleRun) seedRun(t *testing.T, id string, number int64, retryOf string) {
@@ -352,8 +371,8 @@ func handBuiltConsoleFixtures() map[string]any {
 }
 
 // TestConsoleFixturesMatchTheWireTypes keeps web/src/lib/testdata in step with the controller. The run
-// detail and step fixtures are the controller's own responses to a reader for runs persisted through the
-// store's write paths; the rest are marshaled controllerwire values. The console's unit tests run its
+// detail, step and sizing fixtures are the controller's own responses to a reader for state persisted through
+// the store's write paths; the rest are marshaled controllerwire values. The console's unit tests run its
 // adapters over those files and its browser mocks serve them, so a changed response fails here until the
 // fixtures are regenerated with -update-console-fixtures and the console follows.
 func TestConsoleFixturesMatchTheWireTypes(t *testing.T) {
@@ -364,6 +383,8 @@ func TestConsoleFixturesMatchTheWireTypes(t *testing.T) {
 		"run-detail-jobs.json":         "/api/v1/runs/run-jobs",
 		"run-steps.json":               "/api/v1/runs/run-jobs/steps",
 		"queue.json":                   "/api/v1/queue",
+		"sizing.json":                  "/api/v1/sizing",
+		"sizing-explain.json":          "/api/v1/sizing/explain?pipeline=hello",
 	} {
 		var body bytes.Buffer
 		if err := json.Indent(&body, run.get(t, path), "", "  "); err != nil {

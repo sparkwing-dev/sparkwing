@@ -142,6 +142,7 @@ type Server struct {
 	consoleWrites         consoleWriteTransactions
 
 	dashboard                    *Dashboard
+	machineCores                 int
 	localHTTPOnce                sync.Once
 	localHTTP                    localhostwire.LocalHTTP
 	localSessionMu               sync.Mutex

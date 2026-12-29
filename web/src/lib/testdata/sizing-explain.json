@@ -1,0 +1,144 @@
+{
+  "machine_cores": 8,
+  "constants": {
+    "min_samples": 3,
+    "charge_percentile": 0.95,
+    "sustained_percentile": 0.8,
+    "warm_start_multiple": 1,
+    "cold_start_cores": 4
+  },
+  "sizing": {
+    "pipeline": "hello",
+    "charge": {
+      "cores": 1.5,
+      "memory_bytes": 536870912,
+      "source": "measured",
+      "rationale": "measured sustained p95 over 3 runs",
+      "cores_basis": "sustained_p95"
+    },
+    "rollup": {
+      "p50_duration_ns": 90000000000,
+      "p99_duration_ns": 90000000000,
+      "peak_cores": 2.5,
+      "peak_memory_bytes": 536870912,
+      "sustained_cores": 1.5,
+      "sample_count": 3,
+      "cpu_p50": 2.5,
+      "cpu_p95": 2.5,
+      "memory_p50_bytes": 536870912,
+      "memory_p95_bytes": 536870912,
+      "updated_at": "2026-10-28T05:01:19Z"
+    },
+    "jobs": [
+      {
+        "job_id": "test",
+        "p50_duration_ns": 90000000000,
+        "p99_duration_ns": 90000000000,
+        "peak_cores": 2.5,
+        "peak_memory_bytes": 536870912,
+        "sustained_cores": 1.5,
+        "sample_count": 3,
+        "cpu_p50": 2.5,
+        "cpu_p95": 2.5,
+        "memory_p50_bytes": 536870912,
+        "memory_p95_bytes": 536870912,
+        "updated_at": "2026-10-28T05:01:19Z"
+      }
+    ]
+  },
+  "chain": [
+    {
+      "step": "measured",
+      "label": "Measured profile",
+      "cores": 1.5,
+      "memory_bytes": 536870912,
+      "eligible": true,
+      "applied": true,
+      "detail": "sustained p95 across the window; memory charges the p95 of the per-run peaks."
+    },
+    {
+      "step": "prev_charge",
+      "label": "Warm start from the previous version",
+      "cores": 0,
+      "memory_bytes": 0,
+      "eligible": false,
+      "applied": false,
+      "detail": "Charged while a structurally changed version re-measures its own samples."
+    },
+    {
+      "step": "cold_start",
+      "label": "Cold-start default",
+      "cores": 4,
+      "memory_bytes": 0,
+      "eligible": true,
+      "applied": false,
+      "detail": "Half the machine, so two unknown pipelines cannot hold capacity at once."
+    }
+  ],
+  "samples": [
+    {
+      "index": 0,
+      "duration_ns": 90000000000,
+      "peak_cores": 2.5,
+      "sustained_cores": 1.5,
+      "peak_memory_bytes": 536870912
+    },
+    {
+      "index": 1,
+      "duration_ns": 90000000000,
+      "peak_cores": 2.5,
+      "sustained_cores": 1.5,
+      "peak_memory_bytes": 536870912
+    },
+    {
+      "index": 2,
+      "duration_ns": 90000000000,
+      "peak_cores": 2.5,
+      "sustained_cores": 1.5,
+      "peak_memory_bytes": 536870912
+    }
+  ],
+  "selections": {
+    "cores": {
+      "field": "sustained_cores",
+      "percentile": 0.95,
+      "rank": 3,
+      "count": 3,
+      "index": 2,
+      "value": 1.5,
+      "stored": 1.5,
+      "matches": true
+    },
+    "memory": {
+      "field": "peak_memory_bytes",
+      "percentile": 0.95,
+      "rank": 3,
+      "count": 3,
+      "index": 2,
+      "value": 536870912,
+      "stored": 536870912,
+      "matches": true
+    },
+    "duration_p50": {
+      "field": "duration",
+      "percentile": 0.5,
+      "rank": 2,
+      "count": 3,
+      "index": 1,
+      "value": 90000000000,
+      "stored": 90000000000,
+      "matches": true
+    },
+    "duration_p99": {
+      "field": "duration",
+      "percentile": 0.99,
+      "rank": 3,
+      "count": 3,
+      "index": 2,
+      "value": 90000000000,
+      "stored": 90000000000,
+      "matches": true
+    }
+  },
+  "ceiling_note": "The daemon caps a measured or measuring charge at the machine's grantable headroom when it admits a run, so a run on a busy host can hold less than the charge above."
+}

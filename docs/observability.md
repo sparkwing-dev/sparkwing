@@ -176,10 +176,26 @@ Success percentage counts terminal runs, including cancellations. Mean duration
 and nearest-rank P50 and P95 use runs with both timestamps. Plain output emits
 pipeline names. A failed page read produces no partial totals.
 
-`sparkwing runs stats --sizing` reads the controller's resource measurements,
-including job rows, CPU and memory distributions and memo exclusions. Add
-`--profile NAME` to select a controller. JSON preserves the measurements and controller-selected source.
-Plain output emits repository/pipeline names.
+`sparkwing runs stats --sizing` reads `GET /api/v1/sizing`, the same answer the
+dashboard's Capacity page draws. Each pipeline carries:
+
+- `charge`: the CPU and memory estimate the controller resolves, with its
+  `source`. `measured` needs three runs; `default` is half the machine's cores.
+- `rollup`: duration, CPU and memory distributions of whole runs. It is `null`
+  until a run whose only job, not counting memoized ones, succeeds on its first
+  attempt with samples. The samples of several jobs do not show what they used at
+  the same moment.
+- `jobs`: the same distributions for each measured job.
+
+A zero is a measured zero. A pipeline or job without measurements has a `null`
+rollup or no row, and the table prints `-`. A memoized job did no work, so it adds
+no measurement and does not lower a learned size; it is not counted. Sizing keys on
+the pipeline name, so pipelines that share a name in different repositories share
+one record.
+
+JSON emits one record per pipeline and plain output emits pipeline names. Only a
+machine's local controller learns sizing; any other refuses with
+`capability_unsupported`.
 
 Sizing reset selects `--reset --pipeline NAME` or
 `--reset --all-pipelines --yes`.

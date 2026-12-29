@@ -3,17 +3,17 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
-  type CapacityChargeStep,
-  type CapacityProfile,
-  type CapacityProfiles,
-  type CapacityRankSelection,
   type QueueHolder,
   type QueueResource,
   type QueueState,
   type QueueWaiter,
-  getCapacityExplain,
-  getCapacityProfiles,
+  type SizingDetail,
+  type SizingPage,
+  type SizingSelection,
+  type SizingStep,
   getQueue,
+  getSizing,
+  getSizingExplanation,
 } from "@/lib/api";
 import {
   daemonUptimeLabel,
@@ -37,7 +37,7 @@ import {
   chargeBasisLabel,
   mismatchNote,
   rankLabel,
-  sortProfiles,
+  sortSizing,
 } from "@/lib/capacity";
 import ReadAlert from "@/components/ReadAlert";
 import Tooltip from "@/components/Tooltip";
@@ -83,13 +83,13 @@ export default function CapacityPage() {
   const team = useTeamState();
   const localAdmission = showsLocalAdmission(team.status);
   const host = usePolled(getQueue, HOST_POLL_MS, localAdmission);
-  const pricing = usePolled(getCapacityProfiles, PRICING_POLL_MS, localAdmission);
+  const pricing = usePolled(getSizing, PRICING_POLL_MS, localAdmission);
   const [selected, setSelected] = useState<string>("");
   const [sortKey, setSortKey] = useState<CapacitySortKey>("charge");
   const [ascending, setAscending] = useState(false);
 
   const rows = useMemo(
-    () => sortProfiles(pricing.value?.profiles ?? [], sortKey, ascending),
+    () => sortSizing(pricing.value?.sizing ?? [], sortKey, ascending),
     [pricing, sortKey, ascending],
   );
 
@@ -135,7 +135,7 @@ export default function CapacityPage() {
         />
         <ExplainSection
           selected={selected}
-          hasPricing={(pricing.value?.profiles.length ?? 0) > 0}
+          hasPricing={(pricing.value?.sizing.length ?? 0) > 0}
         />
       </div>
     </div>
@@ -518,8 +518,8 @@ function PricingSection({
   selected,
   onSelect,
 }: {
-  pricing: Polled<CapacityProfiles | null>;
-  rows: CapacityProfile[];
+  pricing: Polled<SizingPage | null>;
+  rows: SizingDetail[];
   sortKey: CapacitySortKey;
   ascending: boolean;
   onSort: (key: CapacitySortKey) => void;
@@ -633,7 +633,7 @@ function PricingSection({
               >
                 <Td>
                   <span className="font-mono text-xs">
-                    {p.display || p.pipeline}
+                    {p.pipeline}
                   </span>
                 </Td>
                 <Td right mono>
@@ -653,14 +653,17 @@ function PricingSection({
                     : "-"}
                 </Td>
                 <Td right mono muted hideSm>
-                  {trimFloat(p.peak_cores)} / {trimFloat(p.sustained_cores)}
+                  {p.rollup
+                    ? `${trimFloat(p.rollup.peak_cores)} / ${trimFloat(p.rollup.sustained_cores)}`
+                    : "-"}
                 </Td>
                 <Td right mono muted>
-                  {p.sample_count}
+                  {p.rollup?.sample_count ?? "-"}
                 </Td>
                 <Td right mono muted>
-                  {fmtDuration(p.p50_duration_ms)} /{" "}
-                  {fmtDuration(p.p99_duration_ms)}
+                  {p.rollup
+                    ? `${fmtDuration(p.rollup.p50_duration_ns / 1e6)} / ${fmtDuration(p.rollup.p99_duration_ns / 1e6)}`
+                    : "-"}
                 </Td>
               </tr>
             ))}
@@ -698,7 +701,7 @@ function ExplainSection({
 }
 
 function Explanation({ pipeline }: { pipeline: string }) {
-  const load = useCallback(() => getCapacityExplain(pipeline), [pipeline]);
+  const load = useCallback(() => getSizingExplanation(pipeline), [pipeline]);
   const { value: explain, error } = usePolled(load, PRICING_POLL_MS);
   if (error && !explain) {
     return (
@@ -729,7 +732,7 @@ function Explanation({ pipeline }: { pipeline: string }) {
   return (
     <Section
       title="Show the work"
-      hint={`How ${explain.profile.display || explain.profile.pipeline} is priced, from the ${explain.samples.length} runs still in its window.`}
+      hint={`How ${explain.sizing.pipeline} is priced, from the ${explain.samples.length} runs still in its window.`}
     >
       {error && <ReadAlert>{error}</ReadAlert>}
       <ChainList chain={explain.chain} />
@@ -791,7 +794,7 @@ function Explanation({ pipeline }: { pipeline: string }) {
                       {s.index + 1}
                     </Td>
                     <Td right mono muted>
-                      {fmtDuration(s.duration_ms)}
+                      {fmtDuration(s.duration_ns / 1e6)}
                     </Td>
                     <Td right mono muted>
                       {trimFloat(s.peak_cores)}
@@ -851,7 +854,7 @@ function Explanation({ pipeline }: { pipeline: string }) {
         </div>
       ))}
 
-      {explain.nodes.length > 0 && (
+      {explain.sizing.jobs.length > 0 && (
         <>
           <SubTitle>Nodes measured under this pipeline</SubTitle>
           <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
@@ -867,12 +870,12 @@ function Explanation({ pipeline }: { pipeline: string }) {
                 </tr>
               </thead>
               <tbody>
-                {explain.nodes.map((n) => (
+                {explain.sizing.jobs.map((n) => (
                   <tr
-                    key={n.node_id}
+                    key={n.job_id}
                     className="border-t border-[var(--border)] bg-[var(--surface)]"
                   >
-                    <Td mono>{n.node_id}</Td>
+                    <Td mono>{n.job_id}</Td>
                     <Td right mono muted>
                       {n.sample_count}
                     </Td>
@@ -886,8 +889,8 @@ function Explanation({ pipeline }: { pipeline: string }) {
                       {humanBytes(n.peak_memory_bytes)}
                     </Td>
                     <Td right mono muted>
-                      {fmtDuration(n.p50_duration_ms)} /{" "}
-                      {fmtDuration(n.p99_duration_ms)}
+                      {fmtDuration(n.p50_duration_ns / 1e6)} /{" "}
+                      {fmtDuration(n.p99_duration_ns / 1e6)}
                     </Td>
                   </tr>
                 ))}
@@ -906,7 +909,7 @@ function SelectionLine({
   unit,
 }: {
   label: string;
-  sel: CapacityRankSelection;
+  sel: SizingSelection;
   unit: string;
 }) {
   if (sel.unmeasured || sel.count === 0) {
@@ -921,7 +924,7 @@ function SelectionLine({
   );
 }
 
-function ChainList({ chain }: { chain: CapacityChargeStep[] }) {
+function ChainList({ chain }: { chain: SizingStep[] }) {
   return (
     <ol className="flex flex-col gap-1.5">
       {chain.map((step) => (
@@ -945,11 +948,11 @@ function ChainList({ chain }: { chain: CapacityChargeStep[] }) {
               )}
             </span>
             <span className="font-mono text-xs whitespace-nowrap">
-              {(step.cores ?? 0) > 0
-                ? `${trimFloat(step.cores ?? 0)} cores`
+              {step.cores > 0 || step.eligible
+                ? `${trimFloat(step.cores)} cores`
                 : "-"}
-              {(step.memory_bytes ?? 0) > 0
-                ? `, ${humanBytes(step.memory_bytes ?? 0)}`
+              {step.memory_bytes > 0
+                ? `, ${humanBytes(step.memory_bytes)}`
                 : ""}
             </span>
           </div>

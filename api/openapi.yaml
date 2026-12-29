@@ -2359,8 +2359,6 @@ components:
     internal.controllerwire.JobSizing:
       additionalProperties: true
       properties:
-        cpu_measured:
-          type: boolean
         cpu_p50:
           type: number
         cpu_p95:
@@ -2402,7 +2400,10 @@ components:
         - peak_memory_bytes
         - sustained_cores
         - sample_count
-        - cpu_measured
+        - cpu_p50
+        - cpu_p95
+        - memory_p50_bytes
+        - memory_p95_bytes
         - updated_at
       type: object
       x-sparkwing-go-type: controllerwire.JobSizing
@@ -3261,6 +3262,59 @@ components:
         - args
       type: object
       x-sparkwing-go-type: controllerwire.OverrideView
+    internal.controllerwire.PipelineProfile:
+      additionalProperties: true
+      properties:
+        cpu_measured:
+          type: boolean
+        cpu_p50:
+          type: number
+        cpu_p95:
+          type: number
+        memory_p50_bytes:
+          type: integer
+        memory_p95_bytes:
+          type: integer
+        node_id:
+          type: string
+        p50_duration_ns:
+          type: integer
+        p99_duration_ns:
+          type: integer
+        peak_cores:
+          type: number
+        peak_memory_bytes:
+          type: integer
+        pipeline:
+          type: string
+        plan_hash:
+          type: string
+        prev_peak_cores:
+          type: number
+        prev_peak_memory_bytes:
+          type: integer
+        prev_sustained_cores:
+          type: number
+        sample_count:
+          type: integer
+        sustained_cores:
+          type: number
+        updated_at:
+          format: date-time
+          type: string
+      required:
+        - pipeline
+        - node_id
+        - p50_duration_ns
+        - p99_duration_ns
+        - peak_cores
+        - peak_memory_bytes
+        - sustained_cores
+        - sample_count
+        - cpu_measured
+        - updated_at
+      type: object
+      x-sparkwing-go-type: controllerwire.PipelineProfile
     internal.controllerwire.PlanAccepted:
       additionalProperties: true
       properties:
@@ -4680,39 +4734,111 @@ components:
         - secrets
       type: object
       x-sparkwing-go-type: controllerwire.Secrets
+    internal.controllerwire.SizingCharge:
+      additionalProperties: true
+      properties:
+        cores:
+          type: number
+        cores_basis:
+          type: string
+        floor_applied:
+          type: boolean
+        memory_bytes:
+          type: integer
+        rationale:
+          type: string
+        source:
+          type: string
+      required:
+        - cores
+        - memory_bytes
+        - source
+        - cores_basis
+      type: object
+      x-sparkwing-go-type: controllerwire.SizingCharge
+    internal.controllerwire.SizingConstants:
+      additionalProperties: true
+      properties:
+        charge_percentile:
+          type: number
+        cold_start_cores:
+          type: number
+        min_samples:
+          type: integer
+        sustained_percentile:
+          type: number
+        warm_start_multiple:
+          type: number
+      required:
+        - min_samples
+        - charge_percentile
+        - sustained_percentile
+        - warm_start_multiple
+        - cold_start_cores
+      type: object
+      x-sparkwing-go-type: controllerwire.SizingConstants
     internal.controllerwire.SizingDetail:
       additionalProperties: true
       properties:
+        charge:
+          $ref: '#/components/schemas/internal.controllerwire.SizingCharge'
         jobs:
           anyOf:
             - items:
                 $ref: '#/components/schemas/internal.controllerwire.JobSizing'
               type: array
             - type: "null"
-        memo_excluded:
-          type: integer
         pipeline:
           type: string
-        repo:
-          type: string
         rollup:
-          $ref: '#/components/schemas/internal.controllerwire.SizingMeasurements'
-        source:
-          type: string
+          anyOf:
+            - $ref: '#/components/schemas/internal.controllerwire.SizingMeasurements'
+            - type: "null"
       required:
         - pipeline
-        - repo
-        - source
-        - memo_excluded
+        - charge
         - rollup
         - jobs
       type: object
       x-sparkwing-go-type: controllerwire.SizingDetail
+    internal.controllerwire.SizingExplanation:
+      additionalProperties: true
+      properties:
+        ceiling_note:
+          type: string
+        chain:
+          anyOf:
+            - items:
+                $ref: '#/components/schemas/internal.controllerwire.SizingStep'
+              type: array
+            - type: "null"
+        constants:
+          $ref: '#/components/schemas/internal.controllerwire.SizingConstants'
+        machine_cores:
+          type: integer
+        samples:
+          anyOf:
+            - items:
+                $ref: '#/components/schemas/internal.controllerwire.SizingSample'
+              type: array
+            - type: "null"
+        selections:
+          $ref: '#/components/schemas/internal.controllerwire.SizingSelections'
+        sizing:
+          $ref: '#/components/schemas/internal.controllerwire.SizingDetail'
+      required:
+        - machine_cores
+        - constants
+        - sizing
+        - chain
+        - samples
+        - selections
+        - ceiling_note
+      type: object
+      x-sparkwing-go-type: controllerwire.SizingExplanation
     internal.controllerwire.SizingMeasurements:
       additionalProperties: true
       properties:
-        cpu_measured:
-          type: boolean
         cpu_p50:
           type: number
         cpu_p95:
@@ -4751,13 +4877,20 @@ components:
         - peak_memory_bytes
         - sustained_cores
         - sample_count
-        - cpu_measured
+        - cpu_p50
+        - cpu_p95
+        - memory_p50_bytes
+        - memory_p95_bytes
         - updated_at
       type: object
       x-sparkwing-go-type: controllerwire.SizingMeasurements
     internal.controllerwire.SizingPage:
       additionalProperties: true
       properties:
+        constants:
+          $ref: '#/components/schemas/internal.controllerwire.SizingConstants'
+        machine_cores:
+          type: integer
         next_cursor:
           type: string
         sizing:
@@ -4769,11 +4902,110 @@ components:
         truncated:
           type: boolean
       required:
+        - machine_cores
+        - constants
         - sizing
         - next_cursor
         - truncated
       type: object
       x-sparkwing-go-type: controllerwire.SizingPage
+    internal.controllerwire.SizingSample:
+      additionalProperties: true
+      properties:
+        duration_ns:
+          type: integer
+        index:
+          type: integer
+        peak_cores:
+          type: number
+        peak_memory_bytes:
+          type: integer
+        sustained_cores:
+          type: number
+      required:
+        - index
+        - duration_ns
+        - peak_cores
+        - sustained_cores
+        - peak_memory_bytes
+      type: object
+      x-sparkwing-go-type: controllerwire.SizingSample
+    internal.controllerwire.SizingSelection:
+      additionalProperties: true
+      properties:
+        count:
+          type: integer
+        field:
+          type: string
+        index:
+          type: integer
+        matches:
+          type: boolean
+        percentile:
+          type: number
+        rank:
+          type: integer
+        stored:
+          type: number
+        unmeasured:
+          type: boolean
+        value:
+          type: number
+      required:
+        - field
+        - percentile
+        - rank
+        - count
+        - index
+        - value
+        - stored
+        - matches
+      type: object
+      x-sparkwing-go-type: controllerwire.SizingSelection
+    internal.controllerwire.SizingSelections:
+      additionalProperties: true
+      properties:
+        cores:
+          $ref: '#/components/schemas/internal.controllerwire.SizingSelection'
+        duration_p50:
+          $ref: '#/components/schemas/internal.controllerwire.SizingSelection'
+        duration_p99:
+          $ref: '#/components/schemas/internal.controllerwire.SizingSelection'
+        memory:
+          $ref: '#/components/schemas/internal.controllerwire.SizingSelection'
+      required:
+        - cores
+        - memory
+        - duration_p50
+        - duration_p99
+      type: object
+      x-sparkwing-go-type: controllerwire.SizingSelections
+    internal.controllerwire.SizingStep:
+      additionalProperties: true
+      properties:
+        applied:
+          type: boolean
+        cores:
+          type: number
+        detail:
+          type: string
+        eligible:
+          type: boolean
+        label:
+          type: string
+        memory_bytes:
+          type: integer
+        step:
+          type: string
+      required:
+        - step
+        - label
+        - cores
+        - memory_bytes
+        - eligible
+        - applied
+      type: object
+      x-sparkwing-go-type: controllerwire.SizingStep
     internal.controllerwire.SourceUploadRequest:
       additionalProperties: true
       properties:
@@ -12091,21 +12323,30 @@ paths:
         retry: safe
   /api/v1/pipelines/{name}/sizing:
     get:
-      description: Authorization is declared by the shared policy. A shared success-body contract is not documented for this operation.
       parameters:
         - in: path
           name: name
           required: true
           schema:
             type: string
+        - in: query
+          name: job
+          schema:
+            type: string
       responses:
+        2XX:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/internal.controllerwire.PipelineProfile'
+          description: Successful response.
         default:
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/internal.apierr.Envelope'
           description: Canonical API failure.
-      summary: GET /api/v1/pipelines/{name}/sizing
+      summary: Read one pipeline or job sizing record
       x-sparkwing-policy:
         method: GET
         path: /api/v1/pipelines/{name}/sizing
@@ -12124,7 +12365,6 @@ paths:
             binding: pipelineOfBoundRun
             liveness: sensitive
         retry: safe
-      x-sparkwing-wire: undocumented
   /api/v1/pools:
     get:
       parameters:
@@ -17556,8 +17796,12 @@ paths:
         - in: query
           name: limit
           schema:
+            default: 50
+            maximum: 200
+            minimum: 1
             type: integer
-        - in: query
+        - description: Use next_cursor from the previous page with the same team and filters.
+          in: query
           name: cursor
           schema:
             type: string
@@ -17566,8 +17810,32 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/internal.controllerwire.SizingPage'
-          description: Successful response.
+                additionalProperties: true
+                properties:
+                  constants:
+                    $ref: '#/components/schemas/internal.controllerwire.SizingConstants'
+                  machine_cores:
+                    type: integer
+                  next_cursor:
+                    description: Opaque continuation; empty on the last page.
+                    type: string
+                  sizing:
+                    anyOf:
+                      - items:
+                          $ref: '#/components/schemas/internal.controllerwire.SizingDetail'
+                        type: array
+                      - type: "null"
+                  truncated:
+                    type: boolean
+                required:
+                  - machine_cores
+                  - constants
+                  - sizing
+                  - next_cursor
+                  - truncated
+                type: object
+                x-sparkwing-go-type: controllerwire.SizingPage
+          description: A page of results in stable identity order.
         default:
           content:
             application/json:
@@ -17590,15 +17858,25 @@ paths:
         retry: safe
   /api/v1/sizing/explain:
     get:
-      description: Authorization is declared by the shared policy. A shared success-body contract is not documented for this operation.
+      parameters:
+        - in: query
+          name: pipeline
+          schema:
+            type: string
       responses:
+        2XX:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/internal.controllerwire.SizingExplanation'
+          description: Successful response.
         default:
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/internal.apierr.Envelope'
           description: Canonical API failure.
-      summary: GET /api/v1/sizing/explain
+      summary: Explain how a pipeline's sizing was resolved
       x-sparkwing-policy:
         method: GET
         path: /api/v1/sizing/explain
@@ -17612,7 +17890,6 @@ paths:
             binding: none
             liveness: credential
         retry: safe
-      x-sparkwing-wire: undocumented
   /api/v1/storage:
     get:
       description: Authorization is declared by the shared policy. A shared success-body contract is not documented for this operation.
@@ -17640,13 +17917,44 @@ paths:
       x-sparkwing-wire: undocumented
   /api/v1/subscriptions:
     get:
+      parameters:
+        - in: query
+          name: limit
+          schema:
+            default: 50
+            maximum: 200
+            minimum: 1
+            type: integer
+        - description: Use next_cursor from the previous page with the same team and filters.
+          in: query
+          name: cursor
+          schema:
+            type: string
       responses:
         2XX:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/internal.controllerwire.Subscriptions'
-          description: Successful response.
+                additionalProperties: true
+                properties:
+                  next_cursor:
+                    description: Opaque continuation; empty on the last page.
+                    type: string
+                  subscriptions:
+                    anyOf:
+                      - items:
+                          $ref: '#/components/schemas/internal.controllerwire.Subscription'
+                        type: array
+                      - type: "null"
+                  truncated:
+                    type: boolean
+                required:
+                  - subscriptions
+                  - next_cursor
+                  - truncated
+                type: object
+                x-sparkwing-go-type: controllerwire.Subscriptions
+          description: A page of results in stable identity order.
         default:
           content:
             application/json:

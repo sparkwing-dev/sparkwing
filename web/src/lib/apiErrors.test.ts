@@ -37,8 +37,8 @@ describe("console server failures", () => {
           () => api.searchRunsGrep("needle"),
           () => api.getPendingApprovals(),
           () => api.getQueue(),
-          () => api.getCapacityProfiles(),
-          () => api.getCapacityExplain("build"),
+          () => api.getSizing(),
+          () => api.getSizingExplanation("build"),
           () => teams.getCapabilities(),
           () => teams.getMe(),
           () => api.resolveApproval("run", "job", "approved", ""),
@@ -78,8 +78,8 @@ describe("console server failures", () => {
       "Searching runs": () => api.searchRunsGrep("needle"),
       "Reading pending approvals": () => api.getPendingApprovals(),
       "Reading the admission queue": () => api.getQueue(),
-      "Reading learned pricing": () => api.getCapacityProfiles(),
-      "Explaining the price": () => api.getCapacityExplain("build"),
+      "Reading learned pricing": () => api.getSizing(),
+      "Explaining the price": () => api.getSizingExplanation("build"),
       "Reading capabilities": () => teams.getCapabilities(),
     };
     const refusals: [BodyInit, string][] = [
@@ -127,14 +127,14 @@ describe("console server failures", () => {
     }
   });
 
-  it("reads a 501 as no pricing here, and no other failure", async () => {
+  it("reads a 422 as no pricing here, and no other failure", async () => {
     const previousFetch = globalThis.fetch;
     try {
-      globalThis.fetch = async () => new Response(null, { status: 501 });
-      assert.equal(await api.getCapacityProfiles(), null);
-      await assert.rejects(api.getTrends(), /could not complete this request/);
+      globalThis.fetch = async () => new Response(null, { status: 422 });
+      assert.equal(await api.getSizing(), null);
+      await assert.rejects(api.getTrends(), { message: "Reading trends failed (422)" });
       globalThis.fetch = async () => new Response(null, { status: 404 });
-      await assert.rejects(api.getCapacityProfiles(), { message: "Reading learned pricing failed (404)" });
+      await assert.rejects(api.getSizing(), { message: "Reading learned pricing failed (404)" });
     } finally {
       globalThis.fetch = previousFetch;
     }
@@ -148,7 +148,7 @@ describe("console server failures", () => {
         () => api.getRun("run"),
         () => api.getCron("schedule"),
         () => api.getNodeLogCompleteness("run", "job"),
-        () => api.getCapacityExplain("build"),
+        () => api.getSizingExplanation("build"),
         () => teams.getCapabilities(),
       ]) {
         assert.equal(await read(), null);

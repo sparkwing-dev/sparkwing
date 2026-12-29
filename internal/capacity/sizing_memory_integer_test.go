@@ -1,4 +1,4 @@
-package web
+package capacity
 
 import (
 	"math"

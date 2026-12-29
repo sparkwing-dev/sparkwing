@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"sort"
+	"slices"
+	"strconv"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -40,18 +42,18 @@ func observeSizing(ctx context.Context, inv clisurface.Invocation, manager contr
 	}
 	if o.format == "plain" {
 		for _, row := range rows {
-			if _, err := fmt.Fprintln(out, opsview.DisplayText(sizingName(row))); err != nil {
+			if _, err := fmt.Fprintln(out, opsview.DisplayText(row.Pipeline)); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "PIPELINE/JOB\tSOURCE\tP50/P99\tCPU P50/P95/PEAK\tCPU CHARGE\tMEM P50/P95/PEAK\tSAMPLES\tMEMO EXCLUDED")
+	fmt.Fprintln(tw, "PIPELINE/JOB\tSOURCE\tP50/P99\tCPU P50/P95/PEAK\tCPU CHARGE\tMEM P50/P95/PEAK\tSAMPLES")
 	for _, row := range rows {
-		writeSizingRow(tw, sizingName(row), row.Source, row.Rollup, row.MemoExcluded)
+		writeSizingRow(tw, row.Pipeline, row.Charge.Source, fmt.Sprintf("%.1f", row.Charge.Cores), row.Rollup)
 		for _, job := range row.Jobs {
-			writeSizingRow(tw, "  "+job.JobID, "", job.SizingMeasurements, 0)
+			writeSizingRow(tw, "  "+job.JobID, "-", "-", &job.SizingMeasurements)
 		}
 	}
 	if err := tw.Flush(); err != nil {
@@ -63,7 +65,7 @@ func observeSizing(ctx context.Context, inv clisurface.Invocation, manager contr
 func readSizing(ctx context.Context, manager controllerwire.SizingManager, q controllerwire.SizingQuery) ([]controllerwire.SizingDetail, error) {
 	var rows []controllerwire.SizingDetail
 	cursors := map[string]bool{q.Cursor: true}
-	seen := map[string]map[string]bool{}
+	seen := map[string]bool{}
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -76,13 +78,10 @@ func readSizing(ctx context.Context, manager controllerwire.SizingManager, q con
 			return nil, invalidObservation("sizing pagination is inconsistent")
 		}
 		for _, row := range page.Sizing {
-			if seen[row.Repo] == nil {
-				seen[row.Repo] = map[string]bool{}
-			}
-			if row.Pipeline == "" || row.Source == "" || seen[row.Repo][row.Pipeline] {
+			if row.Pipeline == "" || row.Charge.Source == "" || seen[row.Pipeline] {
 				return nil, invalidObservation("sizing has missing or repeated identities")
 			}
-			seen[row.Repo][row.Pipeline] = true
+			seen[row.Pipeline] = true
 			jobs := map[string]bool{}
 			for _, job := range row.Jobs {
 				if job.JobID == "" || jobs[job.JobID] {
@@ -98,28 +97,19 @@ func readSizing(ctx context.Context, manager controllerwire.SizingManager, q con
 		cursors[page.NextCursor] = true
 		q.Cursor = page.NextCursor
 	}
-	sort.Slice(rows, func(i, j int) bool {
-		if rows[i].Repo == rows[j].Repo {
-			return rows[i].Pipeline < rows[j].Pipeline
-		}
-		return rows[i].Repo < rows[j].Repo
-	})
+	slices.SortFunc(rows, func(a, b controllerwire.SizingDetail) int { return strings.Compare(a.Pipeline, b.Pipeline) })
 	return rows, nil
 }
 
-func sizingName(row controllerwire.SizingDetail) string {
-	if row.Repo == "" {
-		return row.Pipeline
+func writeSizingRow(out io.Writer, name, source, charge string, p *controllerwire.SizingMeasurements) {
+	duration, cpu, memory, samples := "-", "-", "-", "-"
+	if p != nil {
+		duration = fmtDur(p.P50Duration) + "/" + fmtDur(p.P99Duration)
+		cpu = fmt.Sprintf("%.1f/%.1f/%.1f", p.CPUP50, p.CPUP95, p.PeakCores)
+		memory = opsview.HumanBytes(p.MemoryP50Bytes) + "/" + opsview.HumanBytes(p.MemoryP95Bytes) + "/" + opsview.HumanBytes(p.PeakMemoryBytes)
+		samples = strconv.Itoa(p.SampleCount)
 	}
-	return row.Repo + "/" + row.Pipeline
-}
-
-func writeSizingRow(out io.Writer, name, source string, p controllerwire.SizingMeasurements, memo int) {
-	charge := p.SustainedCores
-	if charge == 0 {
-		charge = p.PeakCores
-	}
-	fmt.Fprintf(out, "%s\t%s\t%s/%s\t%.1f/%.1f/%.1f\t%.1f\t%s/%s/%s\t%d\t%d\n", opsview.DisplayText(name), opsview.DisplayText(source), fmtDur(p.P50Duration), fmtDur(p.P99Duration), p.CPUP50, p.CPUP95, p.PeakCores, charge, opsview.HumanBytes(p.MemoryP50Bytes), opsview.HumanBytes(p.MemoryP95Bytes), opsview.HumanBytes(p.PeakMemoryBytes), p.SampleCount, memo)
+	fmt.Fprintf(out, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", opsview.DisplayText(name), opsview.DisplayText(source), duration, cpu, charge, memory, samples)
 }
 
 func writeSizingReset(out io.Writer, s controllerwire.SizingResetSummary, format string) error {
