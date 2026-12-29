@@ -229,6 +229,9 @@ func (c *engineClient) Retry(ctx context.Context, run string, input controllerwi
 }
 
 func (c *engineClient) CreateRun(ctx context.Context, input controllerwire.CreateRunRequest) (controllerwire.CreateRunResponse, error) {
+	// safety: an earlier controller refuses a body field it does not know, and most local runs have uncommitted changes.
+	source := &input.Request.Source
+	input.UncommittedChanges, source.UncommittedChanges = source.UncommittedChanges, false
 	var result controllerwire.CreateRunResponse
 	err := c.request(ctx, "POST", "/api/v1/runs", "/api/v1/runs", input.IdempotencyKey, input, &result)
 	return result, err

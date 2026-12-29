@@ -138,6 +138,9 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 	if create, ok := input.(controllerwire.CreateRunRequest); ok && create.Hook != "" {
 		req.Header.Set(controllerwire.HookHeader, string(create.Hook))
 	}
+	if create, ok := input.(controllerwire.CreateRunRequest); ok && create.UncommittedChanges {
+		req.Header.Set(controllerwire.UncommittedChangesHeader, "true")
+	}
 	if plan, ok := input.(controllerwire.PlanSubmission); ok && plan.Hook != "" {
 		req.Header.Set(controllerwire.HookHeader, string(plan.Hook))
 	}

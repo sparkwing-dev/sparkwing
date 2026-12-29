@@ -1050,7 +1050,11 @@ export async function retryRun(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   }, { timeoutMs: null });
-  if (!res.ok) throw new Error(`retry failed: ${res.status}`);
+  if (!res.ok) {
+    const refused = res.status < 500 ? refusalSentence(await readRefusal(res)) : "";
+    if (refused) throw new TriggerRunError(refused);
+    throw new Error(`retry failed: ${res.status}`);
+  }
   return res.json();
 }
 

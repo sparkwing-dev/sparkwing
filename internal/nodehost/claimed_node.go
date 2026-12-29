@@ -77,7 +77,7 @@ func (h *ClaimedNodeHost) Execute(parent context.Context, input NodeInput) (err 
 	entered := false
 	err = h.Admission.executeClaim(ctx, input, nil, h.Executor, func(ctx context.Context, execute func(context.Context, NodeInput) error) error {
 		entered = true
-		return h.execute(ctx, input, spec, execute)
+		return h.execute(ctx, input, spec, snapshot.Run.Lineage, execute)
 	})
 	if err != nil && !entered {
 		return h.setupFailure(ctx, input, err)
@@ -85,7 +85,7 @@ func (h *ClaimedNodeHost) Execute(parent context.Context, input NodeInput) (err 
 	return err
 }
 
-func (h *ClaimedNodeHost) execute(ctx context.Context, input NodeInput, spec source.Spec, execute func(context.Context, NodeInput) error) (err error) {
+func (h *ClaimedNodeHost) execute(ctx context.Context, input NodeInput, spec source.Spec, lineage runspec.Lineage, execute func(context.Context, NodeInput) error) (err error) {
 	acquire := h.Acquire
 	if acquire == nil {
 		acquire = source.Acquire
@@ -95,7 +95,7 @@ func (h *ClaimedNodeHost) execute(ctx context.Context, input NodeInput, spec sou
 		return h.setupFailure(ctx, input, err)
 	}
 	options := h.Source
-	options.Run = input.Accepted.RunID
+	options.Run, options.Lineage = input.Accepted.RunID, lineage
 	observe := options.Timing
 	options.Timing = func(ctx context.Context, timing source.Timing) {
 		if observe != nil {

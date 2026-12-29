@@ -117,6 +117,12 @@ func selectLocalRunSource(ctx context.Context, home, directory, pipeline string,
 	if revision == "" {
 		revision = execution.SHA
 	}
+	if working {
+		selected.UncommittedChanges, err = source.UncommittedChanges(ctx, reader.environment, reader.directory)
+		if err != nil {
+			return localSourceSelection{}, err
+		}
+	}
 	git.SHA = execution.SHA
 	selected.Ref, selected.WorkingTree, selected.CommittedCheckout = revision, working, flags.ref != ""
 	return localSourceSelection{checkoutReader: reader, identity: identity, project: cfg, execution: execution, git: git, source: selected}, nil

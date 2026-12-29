@@ -51,6 +51,8 @@ func main(){sw.Register("ci",func() sw.Pipeline[sw.NoInputs]{return pipeline{}})
 	writeSnapshotFile(t, repo, ".sparkwing/payload", "build-policy-first", 0o600)
 	writeSnapshotFile(t, repo, ".gitignore", ".sparkwing/payload\n", 0o600)
 	writeSnapshotFile(t, repo, ".sparkwing/sparkwing.yaml", "pipelines:\n  - name: ci\n    entrypoint: ci\n", 0o600)
+	runSnapshotGit(t, repo, "add", ".")
+	runSnapshotGit(t, repo, "commit", "-qm", "pipeline")
 	t.Chdir(repo)
 	runtime, err := resolveLocalRunRuntime(t.Context(), localRunOptions{})
 	if err != nil {

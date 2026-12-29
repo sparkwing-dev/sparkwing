@@ -91,11 +91,43 @@ func TestCreateRunResendsTheHookHeaderOnRecovery(t *testing.T) {
 	})
 }
 
+func TestCreateRunSendsUncommittedChangesOnlyAsAHeader(t *testing.T) {
+	response, err := json.Marshal(controllerwire.CreateRunResponse{RunID: "run"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bodies [][]byte
+	for _, uncommitted := range []bool{false, true} {
+		var headers []string
+		c := testEngine(t, func(r *http.Request) (*http.Response, error) {
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			headers, bodies = r.Header.Values(controllerwire.UncommittedChangesHeader), append(bodies, body)
+			return engineResponse(http.StatusCreated, string(response)), nil
+		})
+		request := controllerwire.CreateRunRequest{IdempotencyKey: "key"}
+		request.Request.Pipeline, request.Request.Source.WorkingTree, request.Request.Source.UncommittedChanges = "ci", true, uncommitted
+		if _, err := c.CreateRun(t.Context(), request); err != nil {
+			t.Fatal(err)
+		}
+		if sent := slices.Equal(headers, []string{"true"}); sent != uncommitted || !sent && headers != nil {
+			t.Fatalf("header = %q for uncommitted=%t", headers, uncommitted)
+		}
+	}
+	// safety: a controller refuses body fields it does not know, so an earlier one must see an ordinary body.
+	if !bytes.Equal(bodies[0], bodies[1]) || bytes.Contains(bodies[1], []byte("uncommitted_changes")) {
+		t.Fatalf("intake body changed with the checkout: %q", bodies)
+	}
+}
+
 func TestPublishLocalRunSendsNoHook(t *testing.T) {
 	finished := time.Now()
 	var local runstate.LocalPublication
 	local.Run.ID, local.Run.Spec, local.Run.FinishedAt = "local-run", &runspec.Spec{}, &finished
 	local.Run.Request.Request = runspec.Request{Version: 1, Pipeline: "gate", Mode: runspec.IntakeExecute, Origin: runspec.OriginLocal, Dispatch: runspec.DispatchHost, Hook: runspec.HookPreCommit}
+	local.Run.Request.Request.Source.UncommittedChanges = true
 	var headers [][]string
 	var bodies [][]byte
 	options := EngineOptions{URL: "http://controller", HTTP: &http.Client{Transport: engineTransport(func(r *http.Request) (*http.Response, error) {
@@ -110,7 +142,7 @@ func TestPublishLocalRunSendsNoHook(t *testing.T) {
 		t.Fatal("publication continued past a refused intake")
 	}
 	// safety: the profile controller may be older than the local one, so a published run names no hook anywhere.
-	if len(bodies) != 1 || headers[0] != nil || bytes.Contains(bodies[0], []byte(`"hook"`)) {
-		t.Fatalf("publication intake carried the hook: headers=%q bodies=%q", headers, bodies)
+	if len(bodies) != 1 || headers[0] != nil || bytes.Contains(bodies[0], []byte(`"hook"`)) || bytes.Contains(bodies[0], []byte("uncommitted_changes")) {
+		t.Fatalf("publication intake carried a field an earlier controller refuses: headers=%q bodies=%q", headers, bodies)
 	}
 }

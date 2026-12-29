@@ -246,6 +246,17 @@ describe("run admission requests", () => {
     });
   }
 
+  it("reports why the controller refused a retry", async () => {
+    const previousFetch = globalThis.fetch;
+    const message = "run run-one started from a checkout with uncommitted changes";
+    globalThis.fetch = async () => new Response(JSON.stringify({ error: { code: "bad_request", message } }), { status: 400 });
+    try {
+      await assert.rejects(retryRun("run-one"), { message });
+    } finally {
+      globalThis.fetch = previousFetch;
+    }
+  });
+
   it("sends a retry reason only when one is given", async () => {
     const previousFetch = globalThis.fetch;
     const bodies: Record<string, string>[] = [];

@@ -51,6 +51,7 @@ import {
   listRuns,
   planFailureHint,
   retryRun,
+  TriggerRunError,
   searchRunLogs,
   searchRunsGrep,
 } from "@/lib/api";
@@ -6711,7 +6712,11 @@ function RetryButton({ runId, onDone, runNow = false, disabled = false }: {
     setLoading(true);
     const input = JSON.stringify([runId, full, withReason]);
     if (submission.current?.input !== input) submission.current = { input, key: crypto.randomUUID() };
-    const fresh = await retryRun(runId, { full, idempotencyKey: submission.current.key, reason: withReason }).catch(() => null);
+    let refused = "";
+    const fresh = await retryRun(runId, { full, idempotencyKey: submission.current.key, reason: withReason }).catch((error: unknown) => {
+      if (error instanceof TriggerRunError) refused = error.message;
+      return null;
+    });
     if (fresh?.run_id) {
       submission.current = null;
       setAskingReason(false);
@@ -6724,7 +6729,7 @@ function RetryButton({ runId, onDone, runNow = false, disabled = false }: {
       );
       window.dispatchEvent(new CustomEvent("sparkwing:runs-changed"));
     } else {
-      toast(`Could not confirm the rerun for ${runId}. Retry the same action to check the same request safely.`, "error");
+      toast(refused || `Could not confirm the rerun for ${runId}. Retry the same action to check the same request safely.`, "error");
     }
     onDone();
     setLoading(false);

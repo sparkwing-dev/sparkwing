@@ -180,6 +180,10 @@ type Source struct {
 	CommittedCheckout bool             `json:"committed_checkout,omitempty"`
 	NoBincache        bool             `json:"no_bincache,omitempty"`
 	HashAllFiles      bool             `json:"hash_all_files,omitempty"`
+
+	// UncommittedChanges records that a WorkingTree checkout held staged, unstaged or untracked
+	// changes, ignored files aside, when the run was submitted. Runs recorded without it leave it false.
+	UncommittedChanges bool `json:"uncommitted_changes,omitempty"`
 }
 
 // FetchedFromRemote reports code the host fetches from Location.RemoteURL,
@@ -577,4 +581,7 @@ type Display struct {
 	Lineage       Lineage               `json:"lineage"`
 	EnvNames      []string              `json:"env_names"`
 	Reproducer    []string              `json:"reproducer"`
+
+	// UncommittedChanges mirrors Source.UncommittedChanges; such a run cannot be retried.
+	UncommittedChanges bool `json:"uncommitted_changes,omitempty"`
 }

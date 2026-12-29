@@ -200,7 +200,7 @@ func (h *OwnerHost) Run(parent context.Context, input RunInput) (completion RunC
 		slog.InfoContext(ctx, "run plan sealed", "run_id", input.RunID)
 	}
 	unaccepted.Store(false)
-	if h.Acquire == nil && snapshot.Run.Spec == nil && snapshot.Run.Request.Request.Source.CommittedCheckout {
+	if h.Acquire == nil && snapshot.Run.Spec == nil && (snapshot.Run.Request.Request.Source.CommittedCheckout || entry.DecidedForRetry()) {
 		var sealed runspec.Spec
 		if err := json.Unmarshal(accepted.Spec, &sealed); err != nil {
 			return completion, err
@@ -244,6 +244,7 @@ func (h *OwnerHost) acquire(ctx context.Context, input RunInput, row store.RunRo
 		return nil, err
 	}
 	options := h.Source
+	options.Lineage = row.Lineage
 	if row.Spec != nil {
 		options.Run = input.RunID
 	}

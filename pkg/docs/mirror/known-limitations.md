@@ -36,6 +36,14 @@ declared `Consumes`. Write each job's outputs under its own directory, such as `
 `Artifacts` glob does not pick up another's files. Declare `Consumes` anyway: on Cloud and shared runners each job has
 its own workspace and receives only what it consumes. **By design for local runs.**
 
+### A retry cannot repeat uncommitted changes
+
+Sparkwing does not save uncommitted changes, so it refuses to retry a run that started with them. A run recorded by an
+earlier version does not say whether it did: its retry runs the recorded commit without the changes. A run also reads
+your checkout while it works, so edits made before it finishes can reach its later jobs. Use
+`sparkwing run <pipeline> --ref HEAD` for a run that never reads your edits. See
+[making a retry safe](local-execution.md#making-a-retry-safe).
+
 ### Services and containers need Docker
 
 Service containers and Docker helpers need a Docker daemon on the machine that runs the job. Sparkwing Cloud
