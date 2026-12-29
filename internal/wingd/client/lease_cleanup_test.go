@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -98,6 +99,7 @@ func TestAdmissionCleanupGivesUpWhenControllerCannotAnswer(t *testing.T) {
 				home := shortHome(t)
 				rescue := make(chan struct{})
 				committed := make(chan struct{})
+				acknowledged := make(chan struct{})
 				serveHTTPFixture(t, home, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.Method == http.MethodPost {
 						var request wingd.AdmissionHTTPRequest
@@ -127,6 +129,11 @@ func TestAdmissionCleanupGivesUpWhenControllerCannotAnswer(t *testing.T) {
 					}
 				}))
 				cl := fixtureClient(t, home)
+				cl.opts.Logf = func(format string, _ ...any) {
+					if strings.Contains(format, "acknowledged after retrying") {
+						close(acknowledged)
+					}
+				}
 				done := make(chan error, 1)
 				if operation == "release" {
 					held := cl.newLease(t.Context(), wingd.AdmissionHTTPState{ID: "ticket", Grant: &wingwire.Grant{RunID: "job", LeaseToken: "token"}})
@@ -147,6 +154,7 @@ func TestAdmissionCleanupGivesUpWhenControllerCannotAnswer(t *testing.T) {
 				if operation != "release" && !errors.Is(err, context.Canceled) {
 					t.Fatalf("cleanup lost acquisition cancellation: %v", err)
 				}
+				<-acknowledged
 			})
 		}
 	}

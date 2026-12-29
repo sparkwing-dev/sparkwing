@@ -25,7 +25,8 @@ Machine admission uses `/api/v1/local/admission` on `api.sock`. A client request
 key creates one durable ticket or grant. Ticket GET and lease-watch requests
 can wait about 20 seconds and wake after the relevant state commits. Dropped
 polls retry the same ticket without losing its arrival. DELETE releases or
-cancels idempotently. Queue, priority and live process metrics use the same
+cancels idempotently, and the client repeats it until the controller answers or
+the client process exits. Queue, priority and live process metrics use the same
 verified-peer HTTP transport.
 
 The ticket binds the holder root PID and process start time to the verified

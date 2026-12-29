@@ -180,3 +180,6 @@ The host registers each job's process tree for measurement. Jobs sharing a runne
 process remain unmeasured until their individual processes are registered. A
 missing or reused job PID also remains unmeasured. Ending the job process does
 not end admission until the host releases its lease or its holder process exits.
+If the controller does not answer a release, the host finishes the job, logs a
+warning and retries in the background, so the capacity returns soon after the
+controller answers again.

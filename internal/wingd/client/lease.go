@@ -20,8 +20,8 @@ import (
 
 const admissionCleanupTimeout = time.Second
 
-// safety: a long-lived runner can hold leases, so holder liveness does not recover
-// a release lost to a brief controller stall.
+// safety: this bounds how long an unanswering controller delays a finished job;
+// finishCleanup keeps retrying the release after it.
 const leaseReleaseTimeout = 5 * time.Second
 
 type Lease struct {
@@ -132,8 +132,32 @@ func (cl *Client) cleanupAdmission(ctx context.Context, path string) error {
 }
 
 func (cl *Client) cleanupAdmissionWithin(ctx context.Context, path string, timeout time.Duration) error {
-	// safety: PID liveness recovers capacity if shutdown prevents an explicit release.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	ctx = context.WithoutCancel(ctx)
+	err := cl.deleteAdmission(ctx, path, timeout)
+	if errors.Is(err, context.DeadlineExceeded) {
+		cl.opts.logf("machine admission release was not acknowledged within %s; retrying until the controller answers", timeout)
+		go cl.finishCleanup(ctx, path)
+	}
+	return err
+}
+
+// safety: a runner outlives its jobs, so holder liveness cannot return this capacity while the runner lives.
+// The path names one ticket or request key, never a participant, so a late retry cannot free a newer lease.
+// Nothing joins this goroutine: once the process exits, holder liveness returns the capacity instead.
+func (cl *Client) finishCleanup(ctx context.Context, path string) {
+	err := context.DeadlineExceeded
+	for errors.Is(err, context.DeadlineExceeded) {
+		err = cl.deleteAdmission(ctx, path, leaseReleaseTimeout)
+	}
+	if err != nil {
+		cl.opts.logf("machine admission release was refused; its capacity stays held until this process exits: %v", err)
+		return
+	}
+	cl.opts.logf("machine admission release was acknowledged after retrying")
+}
+
+func (cl *Client) deleteAdmission(ctx context.Context, path string, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	err := cl.admissionCall(ctx, http.MethodDelete, path, nil, nil, 0)
 	if admissionNotFound(err) {
@@ -142,6 +166,8 @@ func (cl *Client) cleanupAdmissionWithin(ctx context.Context, path string, timeo
 	return err
 }
 
+// Release returns the lease's capacity. When the controller does not answer in time it returns
+// context.DeadlineExceeded and keeps retrying until the controller answers or the process exits.
 func (l *Lease) Release() error {
 	l.once.Do(func() {
 		l.cancel()

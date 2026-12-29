@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	wingdclient "github.com/sparkwing-dev/sparkwing/internal/wingd/client"
@@ -19,6 +20,7 @@ func MachineAdmission(home, version string) *LocalAdmission {
 	return &LocalAdmission{Ranks: &JobRanks{}, Daemon: machineAdmitter{options: wingdclient.Options{
 		Home: home, Version: version, NoTakeover: true,
 		Spawn: func(string, string) error { return errNoElectedController },
+		Logf:  func(format string, args ...any) { slog.Warn(fmt.Sprintf(format, args...)) },
 	}}}
 }
 
