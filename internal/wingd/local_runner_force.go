@@ -101,11 +101,8 @@ func (d *Daemon) killLocalRunner(ctx context.Context, instance localhostwire.Loc
 	host := d.runnerHost
 	if instance.PID != 0 && host.GOOS != "windows" {
 		alive, err := LocalRunnerProcessAlive(instance)
-		if err != nil {
+		if err != nil || !alive {
 			return err
-		}
-		if !alive {
-			return RemoveLocalRunnerService(ctx, host, instance.ID)
 		}
 	}
 	switch host.GOOS {
