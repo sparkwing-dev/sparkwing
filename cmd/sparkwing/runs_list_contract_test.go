@@ -98,7 +98,7 @@ func TestRunListingKeepsExecutionDetailOutOfList(t *testing.T) {
 	run.Inputs.Args = map[string]string{"argument": "large-value"}
 	run.Jobs = []controllerwire.JobDetail{{ID: "job-detail"}}
 	var out bytes.Buffer
-	if err := writeListedRun(&out, run, "json", false); err != nil {
+	if err := writeListedRun(&out, run, "json", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(out.String(), "large-value") || strings.Contains(out.String(), "job-detail") || strings.Contains(out.String(), "inputs") {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 )
 
@@ -79,7 +80,10 @@ func runSelectionMatches(view store.RunView, q controllerwire.RunQuery) bool {
 		failures = append(failures, failure.Error)
 	}
 	for _, node := range view.Snapshot.Nodes {
-		failures = append(failures, node.StatusDetail)
+		// safety: a waiting job's detail says what holds it, which is not a failure.
+		if node.Status == runstate.StatusDone || node.Status == runstate.StatusRunning && node.WaitingSince == nil {
+			failures = append(failures, node.StatusDetail)
+		}
 	}
 	for _, attempt := range view.Attempts {
 		failures = append(failures, attempt.FailureReason)

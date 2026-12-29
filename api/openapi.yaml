@@ -2033,6 +2033,15 @@ components:
           type: string
         summary:
           type: string
+        waited_ms:
+          anyOf:
+            - type: integer
+            - type: "null"
+        waiting_since:
+          anyOf:
+            - format: date-time
+              type: string
+            - type: "null"
       required:
         - id
         - status
@@ -2310,6 +2319,15 @@ components:
           type: string
         summary:
           type: string
+        waited_ms:
+          anyOf:
+            - type: integer
+            - type: "null"
+        waiting_since:
+          anyOf:
+            - format: date-time
+              type: string
+            - type: "null"
       required:
         - id
         - status
@@ -4305,6 +4323,15 @@ components:
           type: string
         summary:
           type: string
+        waited_ms:
+          anyOf:
+            - type: integer
+            - type: "null"
+        waiting_since:
+          anyOf:
+            - format: date-time
+              type: string
+            - type: "null"
       required:
         - id
         - status

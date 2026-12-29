@@ -57,7 +57,7 @@ the scheme, host and path. Userinfo, query parameters and fragments are omitted.
 The local runner can report `Parent CPU reservation may be blocking AwaitChild`,
 `Parent memory reservation` when the child waits for memory the parent holds, or
 `Parent job` when the child asks for more than the machine can free while any job
-runs, in `<SPARKWING_HOME>/runners/*/runner.log`. The warning identifies the parent
+runs, in the parent job's log and `<SPARKWING_HOME>/runners/*/runner.log`. The warning identifies the parent
 job and child run and gives the observed reservation, request and available
 amount. It appears at most once per parent SDK process when the awaited child's
 job is queued for cores or memory. The wait continues.
@@ -112,15 +112,44 @@ concurrency group, including its effective capacity, used cost, separate run
 and job IDs, holder leases, supersession and waiter positions. JSON returns one
 snapshot. Plain output uses tab-separated records.
 
-`sparkwing runs status --run RUN_ID` can report `waiting for concurrency group
-capacity` for a ready job before a runner claims it. The job's `status_detail`
-includes the group scope. The controller checks live usage, the job's cost and
-whether an earlier runnable waiter has priority. A box-scoped wait requires a
-known execution host. This reason can appear before the group queue has a
-waiter record for the job, so use the group view for recorded queue positions.
-When the run's execution deadline expires, the group wait detail clears even
-if the job still appears pending. Local CPU admission has its own status detail
-and machine queue.
+`sparkwing runs status --run RUN_ID` gives every job that has not started one
+reason in `status_detail`, from what holds it now:
+
+| `status_detail` | What holds the job |
+|---|---|
+| `waiting for jobs it needs: ...` | Unfinished dependencies |
+| `waiting for the run to release it` | Its dependencies finished and the run has not made it ready |
+| `waiting for approval` | An approval |
+| `waiting for a runner to pick up this run` | No runner owns the run |
+| `waiting: requires runner labels ...` and other placement refusals | No eligible runner |
+| `waiting for concurrency group capacity (... scope)` | A full concurrency group, before or after a runner claims the job |
+| `waiting behind other jobs of this run, ...` | The run starts only as many jobs at once as its machine and `--workers` allow |
+| `waiting for local CPU admission: ...` | The machine queue, with the blocking resource |
+| `waiting for its scheduled start at ...` | A ready time in the future |
+| `cancellation requested, waiting to be cancelled` | A cancellation that has not settled |
+| `admitted by its machine, waiting to start` | The machine granted capacity and the job is starting |
+| `unknown: ...` | A runner holds the job and nothing recorded says why it has not started, or its declaration could not be read |
+| `ready, waiting to be claimed` | No other cause is recorded |
+
+A started job that is not executing shows `waiting to retry at ...`, `waiting
+for child run ...` or `waiting for local CPU admission: ...`. A child started
+with `StartChild` shows no wait, because the controller does not record when
+the parent begins to await it.
+
+`waiting_since` is when the job became ready, or when a started job paused.
+The wait counts from there across claims, not from the machine queue. After a
+job starts, `waited_ms` is its whole time from ready to start. The `wait_ms` on
+`job_admission_granted` covers only the machine queue.
+
+When no job of a running run is executing, `runs status` and `runs list` say so
+and name the job that has waited longest. The run's status stays `running`.
+
+The group reason uses the check that claim selection uses: live usage, the
+job's cost and whether an earlier runnable waiter has priority. A box-scoped
+wait requires a known execution host. This reason can appear before the group
+queue has a waiter record for the job, so use the group view for recorded queue
+positions. When the run's execution deadline expires, the group reason clears
+even if the job still appears pending.
 
 `queue priority` changes local machine admission priority. It accepts an
 integer, including zero, or `front`/`back`, resolved against the other runs in

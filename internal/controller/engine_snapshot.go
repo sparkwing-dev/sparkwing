@@ -127,7 +127,12 @@ func snapshotJob(node runstate.NodeRow) controllerwire.JobDetail {
 			detail = node.FailureReason
 		}
 	}
+	var waited *int64
+	if node.Waited != nil {
+		waited = new(node.Waited.Milliseconds())
+	}
 	return controllerwire.JobDetail{
+		WaitingSince: node.WaitingSince, WaitedMS: waited,
 		Reason: node.FailureReason, ID: string(node.Ref.NodeID), Status: string(node.Status), Outcome: string(node.Outcome), StatusDetail: detail,
 		Generation: int64(node.Generation), Attempt: int64(node.Attempt), StateSeq: node.StateSeq, Expansion: string(node.Expansion),
 		StartedAt: node.StartedAt, FinishedAt: node.FinishedAt, CancelRequestedAt: node.CancelRequestedAt,

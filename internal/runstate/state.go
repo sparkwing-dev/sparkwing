@@ -154,6 +154,12 @@ type NodeRow struct {
 	OutputRecord          *blob.RecordKey
 	ManifestRecord        *blob.RecordKey
 	OwnerExecution        *OwnerExecution `json:",omitempty"`
+
+	// WaitCause, WaitingSince and Waited are derived by run views: what holds the job, since when, and how long it took
+	// to start once ready.
+	WaitCause    WaitCause      `json:"-"`
+	WaitingSince *time.Time     `json:"-"`
+	Waited       *time.Duration `json:"-"`
 }
 
 // AwardedAttempt is the ordinal an execution award binds. A requeued node keeps

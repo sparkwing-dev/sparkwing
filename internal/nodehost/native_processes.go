@@ -106,6 +106,9 @@ func (p *NativeProcesses) configuration(ctx context.Context, binding nodewire.Pr
 	config.output, config.Masks = logs, service.Masks
 	config.metrics = service.metrics
 	service.HelperStream = logs.stream
+	if service.childCores != nil {
+		service.childCores.log = logs.write
+	}
 	config.Environments.Masks = service.Masks
 	config.Environments.Base.Masker = service.Masks.masker
 	config.RunCleanups = func(ctx context.Context, scope CleanupScope) error {

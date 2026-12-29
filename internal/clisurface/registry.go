@@ -609,6 +609,7 @@ func Registry() []Command {
 		{Path: "sparkwing runs list", Rules: []string{
 			"Read runs through the selected controller. Filters apply before pagination. Runs are ordered by descending team number. --since accepts days and weeks, such as 7d or 2w.",
 			"JSON emits compact run records and a page record with next_cursor and truncated. Quiet JSON emits id records and sends continuation metadata to stderr. Plain emits run IDs.",
+			"A running run in which no job is executing names the job that has waited longest, its reason and its wait. JSON carries the same text in waiting. Listing a running run costs one more read of the running runs' details.",
 			"--by-pipeline totals every matching page and retains the newest --sparkline statuses. --group-by run|job|step requires --status failed and groups the selected page.",
 			"--wait blocks until a matching run appears. --follow reads every newer matching run between polls. Grouped follow output describes each new batch. Interrupted or timed-out waits exit 3. A refused read (not found, unauthenticated or forbidden) exits 4, which retrying cannot change.",
 		}, Flags: []Flag{
@@ -719,6 +720,7 @@ func Registry() []Command {
 		}},
 		{Path: "sparkwing runs status", Rules: []string{
 			"Show when the run was created and, for an unclaimed local run with a saturated runner, the runner slots in use.",
+			"DETAIL gives each job that has not started, or that paused after starting, the one reason it waits, and counts the wait from when the job became ready. A started job shows its whole time from ready to start. JSON carries status_detail, waiting_since and waited_ms. When no job of a running run is executing, the status line says so and names the job that has waited longest.",
 			"Read the same public run detail through a controller profile or the local controller. Numeric run selectors are per-team numbers.",
 			"Views: summary, timeline, receipt, errors, tree. Summary includes recorded failing steps and errors for failed jobs. Pretty summary and timeline list the attempts of each job that ran more than once or changed state after its only attempt, with each attempt's recorded outcome and reason. A later attempt on the same claim is an application retry under the job's retry policy. Run status does not record why a job was claimed again or why no further attempt ran. Incomplete or inconsistent attempt records are listed without explaining transitions. --steps includes all recorded steps. Receipts retain the controller's hashes and settled cost.",
 			"--follow streams observations until the run ends. Exit 0 means success or a completed dry run, 1 means a failed or cancelled run, 2 means invalid usage, 3 means the observation is incomplete and may be retried, and 4 means the run does not exist or the credential cannot read it, so polling again will not help. --exit-zero suppresses terminal failure only.",

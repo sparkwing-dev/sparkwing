@@ -34,6 +34,7 @@ type logStream struct {
 	detail *controllerwire.RunDetail
 	// safety: a grant shows only after a printed wait, so that wait line gets its answer.
 	admitted []string
+	ready    map[string]*readyWait
 	// safety: a finished read hides queue waits, whose grants it cannot pair with them.
 	historical bool
 }
@@ -53,6 +54,7 @@ func (s *logStream) write(out io.Writer, record controllerwire.LogRecord) error 
 }
 
 func (s *logStream) render(record controllerwire.LogRecord) (subject, text string, ok bool) {
+	total := s.waitToGrant(record)
 	if record.Event == runstate.EventAdmissionGranted {
 		index := slices.Index(s.admitted, record.JobID)
 		if index < 0 {
@@ -62,8 +64,19 @@ func (s *logStream) render(record controllerwire.LogRecord) (subject, text strin
 		var grant struct {
 			WaitMS int64 `json:"wait_ms"`
 		}
-		if json.Unmarshal([]byte(record.Line), &grant) == nil && grant.WaitMS > 0 {
-			return record.JobID, "admission granted after " + shortDuration(time.Duration(grant.WaitMS)*time.Millisecond), true
+		var queued time.Duration
+		if json.Unmarshal([]byte(record.Line), &grant) == nil {
+			queued = time.Duration(grant.WaitMS) * time.Millisecond
+		}
+		if total > queued {
+			text = "admission granted " + shortDuration(total) + " after the job was ready"
+			if queued > 0 {
+				text += " (" + shortDuration(queued) + " in the machine queue)"
+			}
+			return record.JobID, text, true
+		}
+		if queued > 0 {
+			return record.JobID, "admission granted after " + shortDuration(queued) + " in the machine queue", true
 		}
 		return record.JobID, "admission granted", true
 	}
@@ -112,6 +125,32 @@ func (s *logStream) render(record controllerwire.LogRecord) (subject, text strin
 		}
 	}
 	return subject, frameLine(frame), true
+}
+
+type readyWait struct {
+	since         time.Time
+	started, done bool
+}
+
+// safety: a grant's own wait_ms begins at the machine's queue, so the whole wait is dated from readiness. A later
+// grant only resumes a started job and has no wait to start.
+func (s *logStream) waitToGrant(record controllerwire.LogRecord) time.Duration {
+	wait := s.ready[record.JobID]
+	switch {
+	case record.Time == nil:
+	case record.Event == "job_ready" && (wait == nil || wait.started || wait.done):
+		if s.ready == nil {
+			s.ready = map[string]*readyWait{}
+		}
+		s.ready[record.JobID] = &readyWait{since: *record.Time}
+	case wait == nil:
+	case record.Event == "job_started":
+		wait.started = true
+	case record.Event == runstate.EventAdmissionGranted && !wait.done:
+		wait.done = true
+		return record.Time.Sub(wait.since)
+	}
+	return 0
 }
 
 func stepEndText(step string, attrs map[string]json.RawMessage) string {

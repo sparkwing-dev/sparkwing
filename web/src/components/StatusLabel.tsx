@@ -5,6 +5,11 @@ export default function StatusLabel({ status }: { status: string }) {
       text: "text-yellow-400",
       label: "pending",
     },
+    waiting: {
+      bg: "bg-yellow-500/15",
+      text: "text-yellow-400",
+      label: "waiting",
+    },
     claimed: { bg: "bg-blue-500/15", text: "text-blue-400", label: "claimed" },
     running: {
       bg: "bg-indigo-500/15",

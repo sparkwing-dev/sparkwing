@@ -306,6 +306,8 @@ Read runs through the selected controller. Filters apply before pagination. Runs
 
 JSON emits compact run records and a page record with next_cursor and truncated. Quiet JSON emits id records and sends continuation metadata to stderr. Plain emits run IDs.
 
+A running run in which no job is executing names the job that has waited longest, its reason and its wait. JSON carries the same text in waiting. Listing a running run costs one more read of the running runs' details.
+
 --by-pipeline totals every matching page and retains the newest --sparkline statuses. --group-by run|job|step requires --status failed and groups the selected page.
 
 --wait blocks until a matching run appears. --follow reads every newer matching run between polls. Grouped follow output describes each new batch. Interrupted or timed-out waits exit 3. A refused read (not found, unauthenticated or forbidden) exits 4, which retrying cannot change.
@@ -520,6 +522,8 @@ Read one run's status, attempts, notices and selected view
 Show a run's outcome and jobs. Follow it to wait for a final result.
 
 Show when the run was created and, for an unclaimed local run with a saturated runner, the runner slots in use.
+
+DETAIL gives each job that has not started, or that paused after starting, the one reason it waits, and counts the wait from when the job became ready. A started job shows its whole time from ready to start. JSON carries status_detail, waiting_since and waited_ms. When no job of a running run is executing, the status line says so and names the job that has waited longest.
 
 Read the same public run detail through a controller profile or the local controller. Numeric run selectors are per-team numbers.
 

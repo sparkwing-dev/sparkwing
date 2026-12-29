@@ -16,17 +16,20 @@ import (
 
 func TestRunViewExplainsLocalJobItsHostCannotExecute(t *testing.T) {
 	view := localHostWaitView(t, []string{"host=laptop"})
-	reason := view.HostIneligible["elsewhere"]
-	if _, explained := view.HostIneligible["here"]; explained || !strings.Contains(reason, "requires runner labels host=mybox") || !strings.Contains(reason, "host=laptop") || !strings.Contains(reason, "runner.labels") {
-		t.Fatalf("host ineligibility = %+v", view.HostIneligible)
+	details := jobDetails(view)
+	reason := details["elsewhere"]
+	if details["here"] != waitingToBeClaimed || !strings.Contains(reason, "requires runner labels host=mybox") || !strings.Contains(reason, "host=laptop") || !strings.Contains(reason, "runner.labels") {
+		t.Fatalf("job details = %+v", details)
 	}
 }
 
 // A local machine whose configuration lists a job's custom label executes that job itself.
 func TestLocalOwnerExecutesJobWithConfiguredMachineLabel(t *testing.T) {
 	view := localHostWaitView(t, []string{"host=laptop", "host=mybox"})
-	if len(view.HostIneligible) != 0 {
-		t.Fatalf("configured label left jobs waiting: %+v", view.HostIneligible)
+	for id, detail := range jobDetails(view) {
+		if detail != waitingToBeClaimed {
+			t.Fatalf("configured label left %s unclaimable: %q", id, detail)
+		}
 	}
 }
 
@@ -103,4 +106,14 @@ func localHostWaitView(t *testing.T, labels []string) RunView {
 		t.Fatal(err)
 	}
 	return view
+}
+
+const waitingToBeClaimed = "ready, waiting to be claimed"
+
+func jobDetails(view RunView) map[string]string {
+	details := map[string]string{}
+	for _, node := range view.Snapshot.Nodes {
+		details[string(node.Ref.NodeID)] = node.StatusDetail
+	}
+	return details
 }

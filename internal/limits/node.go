@@ -38,3 +38,15 @@ const (
 	// CleanupTimeout bounds cleanup execution budget.
 	CleanupTimeout time.Duration = 2 * time.Minute
 )
+
+// RetryWait is how long a claim waits before its ordinal-th retry: the initial backoff doubled each time, up to RetryBackoff.
+func RetryWait(initial time.Duration, ordinal int) time.Duration {
+	wait := min(initial, RetryBackoff)
+	for i := 1; i < ordinal && wait > 0; i++ {
+		if wait > RetryBackoff/2 {
+			return RetryBackoff
+		}
+		wait *= 2
+	}
+	return max(0, wait)
+}

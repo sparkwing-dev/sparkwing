@@ -32,8 +32,6 @@ type RunView struct {
 	// PlacementWaits retains dispatch history after a job stops waiting for its tiers.
 	PlacementWaits     []PlacementWait
 	CloudCapacitySince *time.Time
-	// HostIneligible maps each ready job the hosting machine of a local run cannot execute to why it waits.
-	HostIneligible map[string]string
 }
 
 // RunLogView holds only the run completion and ordered log subjects a log page needs.
@@ -156,15 +154,7 @@ func readRunViewTx(ctx context.Context, tx *storeTx, team Team, runID string) (R
 	if view.CloudCapacitySince, err = readCloudCapacityWaitTx(ctx, tx, team, view.Snapshot.Run); err != nil {
 		return RunView{}, err
 	}
-	placement, err := readRunHostPlacementTx(ctx, tx, team, view.Snapshot)
-	if err != nil {
-		return RunView{}, err
-	}
-	view.HostIneligible = placement.ineligible
-	if err := fillGroupWaitsTx(ctx, tx, team, &view.Snapshot, placement); err != nil {
-		return RunView{}, err
-	}
-	if err := fillAdmissionWaitsTx(ctx, tx, team, &view.Snapshot); err != nil {
+	if err := fillJobWaitsTx(ctx, tx, team, &view); err != nil {
 		return RunView{}, err
 	}
 	if view.OwnerClaims, err = readOwnerClaimTimesTx(ctx, tx, team, runID); err != nil {

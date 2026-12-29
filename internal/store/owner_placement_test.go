@@ -426,8 +426,8 @@ func TestOwnerSelfExecutionRefusesRemovedAllowedLabels(t *testing.T) {
 				t.Fatalf("owner visibility or placement after label removal: %+v %v", current, err)
 			}
 			view, err := tenant.ReadRunView(t.Context(), "run")
-			if err != nil || !strings.Contains(view.HostIneligible["job"], "gpu") {
-				t.Fatalf("placement refusal missing from run: %+v %v", view.HostIneligible, err)
+			if err != nil || !strings.Contains(jobDetails(view)["job"], "gpu") {
+				t.Fatalf("placement refusal missing from run: %+v %v", jobDetails(view), err)
 			}
 			result, err := tenant.ReconcileNode(t.Context(), ReconcileRequest{Ref: snapshot.Nodes[0].Ref, Actor: actor, Policy: runstate.SourceNone})
 			if !errors.As(err, &denied) || denied.Code != hosterr.Forbidden || result.Kind == runstate.Execute {

@@ -3,6 +3,7 @@
 package localcontroller
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
@@ -63,9 +64,6 @@ func TestLocalRunViewExplainsBoxGroupWaitUntilRelease(t *testing.T) {
 		if len(view.Snapshot.Nodes) != 3 {
 			t.Fatalf("status returned %d jobs, want 3", len(view.Snapshot.Nodes))
 		}
-		if view.HostIneligible["waiting"] != "" || view.HostIneligible["ineligible"] == "" {
-			t.Fatalf("host eligibility = %v", view.HostIneligible)
-		}
 		for _, node := range view.Snapshot.Nodes {
 			switch node.Ref.NodeID {
 			case "waiting":
@@ -73,8 +71,8 @@ func TestLocalRunViewExplainsBoxGroupWaitUntilRelease(t *testing.T) {
 					t.Errorf("waiting job detail = %q at generation %d, attempt %d, want %q at generation and attempt 0", node.StatusDetail, node.Generation, node.Attempt, wantDetail)
 				}
 			case "ineligible":
-				if node.StatusDetail != "" {
-					t.Errorf("ineligible job has group wait %q", node.StatusDetail)
+				if !strings.HasPrefix(node.StatusDetail, "waiting: requires runner labels") {
+					t.Errorf("ineligible job detail = %q", node.StatusDetail)
 				}
 			}
 		}
@@ -83,5 +81,5 @@ func TestLocalRunViewExplainsBoxGroupWaitUntilRelease(t *testing.T) {
 	if err := award.private.RelinquishStart(ctx, binding, actor); err != nil {
 		t.Fatal(err)
 	}
-	check("", 0)
+	check("ready, waiting to be claimed", 0)
 }

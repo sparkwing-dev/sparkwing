@@ -79,10 +79,11 @@ func WithClient(cfg NativeConfig, c *client.LocalHostClient) NativeConfig {
 		var observe func(context.Context, string)
 		held, ok := ctx.Value(admissionProcessObserverKey{}).(machineLease)
 		if cfg.LocalController && ok && held.lease.RunID == string(wingwire.NodeHostParticipant(service.RunID, job.ID)) {
-			diagnostic := awaitChildCores{
+			diagnostic := &awaitChildCores{
 				parentRun: service.RunID, parentJob: job.ID, participant: held.lease.RunID,
 				queue: held.lease.QueueState, held: held.lease.HeldAt,
 			}
+			service.childCores = diagnostic
 			observe = func(ctx context.Context, child string) { diagnostic.check(ctx, slog.Default(), child) }
 			service.metrics = &jobMetrics{
 				run: service.RunID, job: job.ID,

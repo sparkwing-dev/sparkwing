@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
+	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
 func TestAwaitChildCoreWarningUsesTheWaitingChildAndLiveParentLease(t *testing.T) {
@@ -39,7 +40,12 @@ func TestAwaitChildCoreWarningUsesTheWaitingChildAndLiveParentLease(t *testing.T
 			var logs bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&logs, nil))
 			probes := 0
+			var runLog []nodewire.FrameLog
 			observe := awaitChildCores{
+				log: func(_ context.Context, frame nodewire.FrameLog) error {
+					runLog = append(runLog, frame)
+					return nil
+				},
 				parentRun: "parent", parentJob: "await", participant: parent,
 				queue: func(context.Context) (wingwire.QueueState, error) {
 					probes++
@@ -56,10 +62,13 @@ func TestAwaitChildCoreWarningUsesTheWaitingChildAndLiveParentLease(t *testing.T
 				t.Fatalf("successive polls made %d queue reads", probes)
 			}
 			if !tc.wantWarn {
-				if logs.Len() != 0 {
-					t.Fatalf("unexpected warning: %s", &logs)
+				if logs.Len() != 0 || len(runLog) != 0 {
+					t.Fatalf("unexpected warning: %s, run log %+v", &logs, runLog)
 				}
 				return
+			}
+			if len(runLog) != 1 || runLog[0].Level != "warn" || !strings.Contains(runLog[0].Message, "Parent CPU reservation may be blocking AwaitChild on run child") {
+				t.Fatalf("run log = %+v, want one warning", runLog)
 			}
 			got := logs.String()
 			if strings.Count(got, "may be blocking") != 1 {
