@@ -62,6 +62,7 @@ const (
 	// #nosec G101 -- This is a public error reason code, not a secret.
 	ReasonSecretsKeyRequired apierr.Reason = "secrets_key_required"
 	ReasonExchangeUsed       apierr.Reason = "exchange_used"
+	ReasonDaemonSilent       apierr.Reason = "admission_daemon_silent"
 )
 
 // Definition drives error reference documentation and HTTP status selection.

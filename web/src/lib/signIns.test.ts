@@ -144,6 +144,6 @@ describe("unlinkSignIn", () => {
 
   it("throws any other failure", async () => {
     respond = () => json(500, { error: "internal server error" });
-    await assert.rejects(lib.unlinkSignIn("google"), /Unlink Google/);
+    await assert.rejects(lib.unlinkSignIn("google"), /could not complete this request/);
   });
 });

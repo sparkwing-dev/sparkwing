@@ -1088,11 +1088,7 @@ function Pipelines({ pivotTabs }: { pivotTabs: React.ReactNode }) {
                       );
                       const failed = rejected.length;
                       const ok = results.length - failed;
-                      const firstReason = rejected[0]?.reason;
-                      const reason =
-                        firstReason instanceof Error
-                          ? `: ${firstReason.message}`
-                          : "";
+                      const reason = String(rejected[0]?.reason?.message ?? "");
                       if (failed === 0) {
                         toast(
                           ok === 1 ? "Run deleted" : `${ok} runs deleted`,
@@ -1101,13 +1097,13 @@ function Pipelines({ pivotTabs }: { pivotTabs: React.ReactNode }) {
                       } else if (ok === 0) {
                         toast(
                           failed === 1
-                            ? `Delete failed${reason}`
-                            : `Delete failed for ${failed} runs${reason}`,
+                            ? reason
+                            : `Delete failed for ${failed} runs: ${reason}`,
                           "error",
                         );
                       } else {
                         toast(
-                          `Deleted ${ok}, ${failed} failed${reason}`,
+                          `Deleted ${ok}, ${failed} failed: ${reason}`,
                           "error",
                         );
                       }
@@ -6676,8 +6672,8 @@ function CancelButton({
           try {
             await cancelRun(runId);
             toast(`Cancel requested for ${runId}`, "info");
-          } catch {
-            toast(`Cancel failed for ${runId}`, "error");
+          } catch (e) {
+            toast(e instanceof Error ? e.message : `Cancel failed for ${runId}`, "error");
           }
           onDone();
           setLoading(false);
