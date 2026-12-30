@@ -78,9 +78,9 @@ controller:
 
   # Pending-trigger depth of one team past which that team's new GitHub App
   # deliveries and API submissions are shed with 503 and a Retry-After rather
-  # than queued. 0 never sheds.
-  shedQueueDepth: 0
-
+  # than queued. 0 never sheds, even under a limitsProfile. Empty takes the
+  # limitsProfile's depth, or never sheds without one.
+  shedQueueDepth: ""
 
   # Per-runner request budgets on the claim and heartbeat routes, per rolling
   # minute, keyed on the caller's team, or on the credential when it has no
@@ -123,9 +123,10 @@ controller:
 
   # Named set of abuse guards the controller runs with: "cloud" for a paid
   # hosted controller, "cloud-free" for a free-tier one. A profile supplies the
-  # per-runner request budgets, the request rate alarm, the
-  # egress stream and download caps, and idle-poll enforcement, and it fills a
-  # guard only where nothing above named one, so an explicit value always wins.
+  # shed queue depth, the per-runner request budgets, the request rate alarm,
+  # the egress stream and download caps, and idle-poll enforcement, and it fills
+  # a guard only where the value above is empty, so an explicit value, 0
+  # included, always wins.
   # Empty, the default, supplies none and leaves a self-hosted controller
   # exactly as it was. The cloud profiles need deployment=cloud. See
   # docs/security.md.
