@@ -2901,7 +2901,7 @@ test("warns when the cron tick has gone stale", async ({ page }) => {
 
   const banner = page.getByRole("region", { name: "Cron health" });
   await expect(banner.getByText(/Cron ticks have stopped/)).toBeVisible();
-  await expect(banner.getByText(/sparkwing crons install/)).toBeVisible();
+  await expect(banner.getByText(/sparkwing schedules install/)).toBeVisible();
 });
 
 test("names what a locked schedule runs and warns when the checkout has moved past it", async ({
@@ -2919,7 +2919,7 @@ test("names what a locked schedule runs and warns when the checkout has moved pa
         following: 0,
         ahead: 1,
         remedy:
-          "1 schedule(s) are pinned behind the checkout; re-run `sparkwing crons install` to pin the checkout as it stands",
+          "1 schedule(s) are pinned behind the checkout; re-run `sparkwing schedules install` to pin the checkout as it stands",
       },
       schedules: [aheadCron],
     },
@@ -3054,7 +3054,7 @@ test("explains how to declare a schedule when the host has none", async ({
   ).toBeVisible();
   await expect(page.getByText("on: schedule:", { exact: true })).toBeVisible();
   await expect(
-    page.getByText("sparkwing crons install", { exact: true }),
+    page.getByText("sparkwing schedules install", { exact: true }),
   ).toBeVisible();
   await expect(page.locator("[data-schedule-id]")).toHaveCount(0);
 });

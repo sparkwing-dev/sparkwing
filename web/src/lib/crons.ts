@@ -9,7 +9,7 @@ export interface CronHealthBanner {
 }
 
 const INSTALL_REMEDY =
-  "Run `sparkwing crons install` in the repo that declares the schedule.";
+  "Run `sparkwing schedules install` in the repo that declares the schedule.";
 
 // Seven characters is what git itself abbreviates to, so a ref reads the same
 // here as in `git log --oneline`.
@@ -59,7 +59,7 @@ export function lockBadge(lock: CronLock | null | undefined): CronLockBadge {
 /** lockNote is the sentence a reader needs about the lock, and what to run when it wants attention. */
 export function lockNote(lock: CronLock | null | undefined): string {
   const pinRemedy =
-    "Re-run `sparkwing crons install` in the repo to pin the checkout as it stands.";
+    "Re-run `sparkwing schedules install` in the repo to pin the checkout as it stands.";
   switch (lock?.state) {
     case "pinned":
       return "Every fire runs the pinned binary; the checkout is on that commit and clean.";
@@ -178,7 +178,7 @@ export function healthBanner(
     return {
       tone: "warning",
       headline: "A cron timer is installed here, but sparkwing did not write it.",
-      remedy: `Move or remove ${timer.path || "the unit"}, then re-run \`sparkwing crons install\`.`,
+      remedy: `Move or remove ${timer.path || "the unit"}, then re-run \`sparkwing schedules install\`.`,
     };
   }
   if (!timer || !timer.installed) {
@@ -195,7 +195,7 @@ export function healthBanner(
     return {
       tone: "warning",
       headline: "The cron timer points at a stale sparkwing binary.",
-      remedy: `Re-run \`sparkwing crons install\` to repoint it at ${timer.binary || "the current binary"}.`,
+      remedy: `Re-run \`sparkwing schedules install\` to repoint it at ${timer.binary || "the current binary"}.`,
     };
   }
   if (!timer.enabled) {
@@ -210,21 +210,21 @@ export function healthBanner(
     return {
       tone: "danger",
       headline: `The last cron tick failed: ${tick.error}`,
-      remedy: "Run `sparkwing crons tick` to reproduce it in the foreground.",
+      remedy: "Run `sparkwing schedules list --timer` to check the timer and its last tick.",
     };
   }
   if (!tick?.at) {
     return {
       tone: "warning",
       headline: "The cron timer has never ticked on this host.",
-      remedy: "Wait a minute, or run `sparkwing crons tick` to check it by hand.",
+      remedy: "Wait a minute, then run `sparkwing schedules list --timer` to check for a tick.",
     };
   }
   if (health.tick_stale) {
     return {
       tone: "warning",
       headline: "Cron ticks have stopped; schedules will not fire until they resume.",
-      remedy: "Check the timer's log, then re-run `sparkwing crons install`.",
+      remedy: "Check the timer's log, then re-run `sparkwing schedules install`.",
     };
   }
   // The pin faults come after the timer ones for the same reason: a host that
