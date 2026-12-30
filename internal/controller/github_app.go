@@ -81,10 +81,7 @@ func (s *Server) InstallationTokenByIDs(ctx context.Context, installation int64,
 	return s.githubApp.client.InstallationTokenByIDs(ctx, installation, ids, permissions)
 }
 
-var errGitHubAppUnavailable = &apierr.Error{
-	Code: hosterr.Unavailable, Message: "GitHub App unavailable",
-	Details: map[string]any{"reason": hosterr.ReasonGitHubAppUnavailable},
-}
+var errGitHubAppUnavailable = &apierr.Error{Code: hosterr.Unavailable, Message: "GitHub App unavailable"}
 
 func (s *Server) githubAppUnavailable() error {
 	if s.githubAppProblem != nil {

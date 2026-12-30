@@ -665,6 +665,7 @@ export async function readError(res: Response, action: string): Promise<Error> {
 }
 
 export interface Refusal {
+  code: string;
   message: string;
   hint: string;
   reason: string;
@@ -675,7 +676,7 @@ export interface Refusal {
 // readRefusal reads the controller's error envelope from a refused request.
 export async function readRefusal(res: Response): Promise<Refusal> {
   let text = "";
-  let error: { message?: unknown; hint?: unknown; details?: { reason?: unknown } } | undefined;
+  let error: { code?: unknown; message?: unknown; hint?: unknown; details?: { reason?: unknown } } | undefined;
   try {
     text = (await res.text()).trim();
     error = JSON.parse(text)?.error;
@@ -684,7 +685,7 @@ export async function readRefusal(res: Response): Promise<Refusal> {
     // A proxy may answer in plain text or cut the body short; the caller still has the status to report.
   }
   const trimmedText = (value: unknown) => (typeof value === "string" ? value.trim() : "");
-  return { message: trimmedText(error?.message), hint: trimmedText(error?.hint), reason: trimmedText(error?.details?.reason), text };
+  return { code: trimmedText(error?.code), message: trimmedText(error?.message), hint: trimmedText(error?.hint), reason: trimmedText(error?.details?.reason), text };
 }
 
 function refusalSentence({ message, hint }: Refusal): string {

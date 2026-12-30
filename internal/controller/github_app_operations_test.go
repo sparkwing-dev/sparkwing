@@ -20,8 +20,8 @@ func TestGitHubAppUnavailablePublicResponsesHideConfiguration(t *testing.T) {
 	s := New(newStoreForAuth(t), nil).WithGitHubAppUnavailable(errors.New("read /private/credentials/app-4242: permission denied"))
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/webhooks/github-app", nil))
-	if body := w.Body.String(); !strings.Contains(body, "GitHub App unavailable") || !strings.Contains(body, `"reason":"github_app_unavailable"`) || strings.Contains(body, "private") || strings.Contains(body, "4242") {
-		t.Errorf("webhook answer = %s, want the public message and reason without configuration", body)
+	if body := w.Body.String(); !strings.Contains(body, "GitHub App unavailable") || strings.Contains(body, "private") || strings.Contains(body, "4242") {
+		t.Errorf("webhook exposes configuration: %s", body)
 	}
 	w = httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/health", nil))

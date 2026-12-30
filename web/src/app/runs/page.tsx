@@ -1088,7 +1088,7 @@ function Pipelines({ pivotTabs }: { pivotTabs: React.ReactNode }) {
                       );
                       const failed = rejected.length;
                       const ok = results.length - failed;
-                      const reason = String(rejected[0]?.reason?.message ?? "");
+                      const reason = rejected[0]?.reason instanceof Error ? rejected[0].reason.message : "";
                       if (failed === 0) {
                         toast(
                           ok === 1 ? "Run deleted" : `${ok} runs deleted`,
