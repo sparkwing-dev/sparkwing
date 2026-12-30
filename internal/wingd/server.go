@@ -285,7 +285,7 @@ func (d *Daemon) runElected(ctx context.Context) error {
 				d.cfg.logf("accept: %v", err)
 				d.recordJournal("shutdown", nil, map[string]any{"reason": "accept failed", "error": err.Error()})
 				d.finalShutdown()
-				return nil
+				return fmt.Errorf("wingd: accept on %s: %w", d.layout.sock, err)
 			}
 		}
 		if perr := checkPeerCredentials(nc); perr != nil {

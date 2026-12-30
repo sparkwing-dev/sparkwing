@@ -3,14 +3,19 @@ package client
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/apierrhttp"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 func blockSocket(t *testing.T, home string) {
@@ -134,5 +139,31 @@ func TestDaemonUnreachable_DoesNotClaimAnUnobservedExit(t *testing.T) {
 	}
 	if !errors.Is(err, errDaemonUnreachable) {
 		t.Errorf("a daemon that never served did not wrap errDaemonUnreachable: %v", err)
+	}
+}
+
+func TestEnsureDaemonNamesTheProbeFailureItWaitedOn(t *testing.T) {
+	home := shortHome(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var probes atomic.Int32
+	serveHTTPFixture(t, home, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if probes.Add(1) == 4 {
+			cancel()
+			return
+		}
+		_ = apierrhttp.Write(w, &apierr.Error{Code: "unavailable", Message: "store is locked"})
+	}))
+	var logged []string
+	_, err := EnsureDaemon(ctx, Options{
+		Home: home, Version: "test", Backoff: time.Millisecond,
+		Spawn: func(string, string) error { t.Error("spawned over a controller that answers"); return nil },
+		Logf:  func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) },
+	})
+	if !errors.Is(err, errDaemonUnreachable) || !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "store is locked") {
+		t.Fatalf("wait on a failing probe = %v, want the context error and the controller's answer", err)
+	}
+	if len(logged) != 1 || !strings.Contains(logged[0], "store is locked") {
+		t.Fatalf("logged %q, want the probe failure once", logged)
 	}
 }
