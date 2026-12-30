@@ -733,7 +733,7 @@ func TestUpdateSaysWhenThePublishedCommitCannotBeLookedUp(t *testing.T) {
 	updateLookupRelease = func(context.Context, string) error { return nil }
 	updateReadInstalled = func() updateIdentity {
 		return updateIdentity{
-			Version: "v0.0.0-20260916172407-926a5e82d62d", Revision: strings.Repeat("b", 40), Dirty: &clean,
+			Version: "v0.53.0-0.20260916172407-926a5e82d62d", Revision: strings.Repeat("b", 40), Dirty: &clean,
 			Path: filepath.Join(os.Getenv("HOME"), "installed"),
 		}
 	}
@@ -746,8 +746,10 @@ func TestUpdateSaysWhenThePublishedCommitCannotBeLookedUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "could not check whether the installed build is v0.52.8: tag lookup refused"
-	if strings.Count(diagnostics, "tag lookup refused") != 1 || !strings.Contains(diagnostics, "update: "+want+"\n") {
-		t.Errorf("update diagnostics = %q, want %q once", diagnostics, want)
+	wantDiagnostics := "update: " + want + "; replacement will use verified release assets\n" +
+		"updating sparkwing: " + updateIdentityLabel(updateReadInstalled()) + " -> v0.52.8\n"
+	if diagnostics != wantDiagnostics {
+		t.Errorf("update diagnostics = %q, want %q", diagnostics, wantDiagnostics)
 	}
 	if report := gatherUpdateCheck("cli", "v0.52.8", false, false); report.Reason != want {
 		t.Errorf("update check reason = %q, want %q", report.Reason, want)
