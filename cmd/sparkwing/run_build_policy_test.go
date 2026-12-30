@@ -54,6 +54,10 @@ func main(){sw.Register("ci",func() sw.Pipeline[sw.NoInputs]{return pipeline{}})
 	runSnapshotGit(t, repo, "add", ".")
 	runSnapshotGit(t, repo, "commit", "-qm", "pipeline")
 	t.Chdir(repo)
+	// safety: the first engine build sets a variable, which a runtime resolved earlier would not have captured.
+	if _, err := testEngine(); err != nil {
+		t.Fatal(err)
+	}
 	runtime, err := resolveLocalRunRuntime(t.Context(), localRunOptions{})
 	if err != nil {
 		t.Fatal(err)
