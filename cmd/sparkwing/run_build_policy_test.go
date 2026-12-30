@@ -63,6 +63,17 @@ func main(){sw.Register("ci",func() sw.Pipeline[sw.NoInputs]{return pipeline{}})
 			t.Error(err)
 		}
 	})
+	initial, err := runtime.prepare(t.Context(), "ci", runFlags{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := bincache.PipelineCacheKey(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := storeDescribe(dir, key, presentationFixture(initial.declarations.Declarations().Pipelines...)); err != nil {
+		t.Fatal(err)
+	}
 	for _, test := range []struct{ flag, want string }{
 		{"", "build-policy-first"}, {"--hash-all-files", "build-policy-second"}, {"--no-bincache", "build-policy-third"},
 	} {
@@ -89,19 +100,9 @@ func main(){sw.Register("ci",func() sw.Pipeline[sw.NoInputs]{return pipeline{}})
 			if got := prepared.declarations.Declarations().Pipelines[0].Help; got != test.want {
 				t.Fatalf("compiled description=%q, want %q", got, test.want)
 			}
-			if test.flag == "" {
-				key, err := bincache.PipelineCacheKey(dir)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := storeDescribe(dir, key, presentationFixture(prepared.declarations.Declarations().Pipelines...)); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				cached, err := readDescribeCache(t.Context(), dir)
-				if err != nil || len(cached) != 1 || cached[0].Help != "build-policy-first" {
-					t.Fatalf("selected build policy replaced the default description: %+v: %v", cached, err)
-				}
+			cached, err := readDescribeCache(t.Context(), dir)
+			if err != nil || len(cached) != 1 || cached[0].Help != "build-policy-first" {
+				t.Fatalf("selected build policy replaced the default description: %+v: %v", cached, err)
 			}
 			request, err := prepareLocalRunRequest(t.Context(), prepared, flags, pass)
 			if err != nil {

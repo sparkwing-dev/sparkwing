@@ -5,6 +5,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
@@ -24,31 +25,33 @@ func waitingDetail(id string) controllerwire.RunDetail {
 }
 
 func TestRunStatusShowsWholeWaitsAndARunThatOnlyWaits(t *testing.T) {
-	var out bytes.Buffer
-	run := waitingDetail("run")
-	if err := writeRunDetail(&out, run, runStatusOptions{format: "pretty"}); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{
-		"running, no job executing: job ready, waiting to be claimed (waited 1h0m0s so far)\n",
-		"\twaited 3m0s to start\t", "\twaiting for jobs it needs: job\t", "\tready, waiting to be claimed (waited 1h0m0s so far)\t",
-	} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("status misses %q:\n%s", want, &out)
-		}
-	}
-	busy, finished := run, run
-	busy.Jobs = append(busy.Jobs, controllerwire.JobDetail{ID: "busy", Status: "running", Attempt: 1})
-	finished.FinishedAt = new(time.Now())
-	for name, run := range map[string]controllerwire.RunDetail{"a run with an executing job": busy, "a finished run": finished} {
-		out.Reset()
+	synctest.Test(t, func(t *testing.T) {
+		var out bytes.Buffer
+		run := waitingDetail("run")
 		if err := writeRunDetail(&out, run, runStatusOptions{format: "pretty"}); err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(out.String(), "no job executing") {
-			t.Errorf("%s looks idle:\n%s", name, &out)
+		for _, want := range []string{
+			"running, no job executing: job ready, waiting to be claimed (waited 1h0m0s so far)\n",
+			"\twaited 3m0s to start\t", "\twaiting for jobs it needs: job\t", "\tready, waiting to be claimed (waited 1h0m0s so far)\t",
+		} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("status misses %q:\n%s", want, &out)
+			}
 		}
-	}
+		busy, finished := run, run
+		busy.Jobs = append(busy.Jobs, controllerwire.JobDetail{ID: "busy", Status: "running", Attempt: 1})
+		finished.FinishedAt = new(time.Now())
+		for name, run := range map[string]controllerwire.RunDetail{"a run with an executing job": busy, "a finished run": finished} {
+			out.Reset()
+			if err := writeRunDetail(&out, run, runStatusOptions{format: "pretty"}); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(out.String(), "no job executing") {
+				t.Errorf("%s looks idle:\n%s", name, &out)
+			}
+		}
+	})
 }
 
 func TestRunListShowsWhyARunningRunOnlyWaits(t *testing.T) {

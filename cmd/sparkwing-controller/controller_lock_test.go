@@ -103,6 +103,9 @@ func TestControllerPostgresFailStopAndStandby(t *testing.T) {
 				t.Fatal(ctx.Err())
 			default:
 			}
+			if _, err := db.ExecContext(ctx, `SELECT pg_sleep(0.02)`); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	firstName, secondName := schema+"_active", schema+"_standby"
