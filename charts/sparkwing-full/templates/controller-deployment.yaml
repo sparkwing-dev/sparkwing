@@ -94,7 +94,6 @@ spec:
             {{- with .Values.controller.maxRunsPerPrincipalHour }}
             - {{ printf "--max-runs-per-principal-hour=%d" (int .) | quote }}
             {{- end }}
-            {{- /* An explicit 0 must reach the controller, or the limits profile supplies its own value. */}}
             {{- range $guard := list
                   (dict "flag" "--shed-queue-depth" "value" .Values.controller.shedQueueDepth)
                   (dict "flag" "--claims-per-runner-minute" "value" .Values.controller.claimsPerRunnerMinute)
