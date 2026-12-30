@@ -1498,10 +1498,10 @@ file. Other syntax and workflow checks remain active.
   reds a package no other check points at.
 - **Goroutine leaks:** every package with tests carries a `leak_test.go` whose
   `TestMain` hands the suite to `sparkwing/testsupport/testleak`, so a package
-  fails when a
-  goroutine outlives its tests. A new test package needs that file too; copy an
-  existing one. A package that must tolerate a goroutine passes its own
-  `goleak` option from its `TestMain` and says why in a `safety:` comment. A
+  fails when a goroutine outlives its tests. A new test package needs that file
+  too; copy an existing one. A package that must tolerate a goroutine passes
+  its own `goleak` option from its `TestMain` and says why in a `safety:`
+  comment. A
   helper process a test spawns by re-executing the test binary runs without the
   check, so a goroutine such a helper leaves behind fails nothing; the check
   covers the suite, not the children it starts. The same package moves HOME,
@@ -1525,9 +1525,8 @@ file. Other syntax and workflow checks remain active.
   caller's temporary-directory settings so Go can reuse passing results.
   Test fixtures own cleanup through `t.TempDir`, `t.Cleanup`, or deferred
   removal. Forced race and Postgres runs retain their per-run scratch roots.
-- **SDK test fixtures:** SDK fixtures share a package-owned source snapshot and
-binary cache because
-  installer re-execs otherwise enter fresh test homes. Source changes,
+- **SDK test fixtures** share a package-owned source snapshot and binary cache
+  because installer re-execs otherwise enter fresh test homes. Source changes,
   ignored embedded inputs, uncached debug builds, and offline compilation
   retain real compiler coverage. Independent subprocess tests run in parallel.
 
@@ -1870,20 +1869,20 @@ binary cache because
   repository-proven work. The run prints PASS or FAIL per check and uploads
   `runner-isolation-evidence-<run>-<attempt>`.
 
-- **Postgres conformance:** the store and backend Postgres
+- **Postgres conformance:** the store, backend, and orchestrator Postgres
   suites skip when `SPARKWING_TEST_PG_URL` is unset, and fail when it is
   set to a database they cannot reach. Start one with `docker run --rm -d
   --name sw-pg -e POSTGRES_PASSWORD=postgres -p 5433:5432 postgres:17`,
   then run `SPARKWING_REQUIRE_PG=1
   SPARKWING_TEST_PG_URL=postgres://postgres:postgres@localhost:5433/postgres?sslmode=disable
-  go test -v -run 'Postgres|Pg' ./internal/store ./internal/backend`.
-  `SPARKWING_REQUIRE_PG` turns an unset URL and
+  go test -v -run 'Postgres|Pg' ./internal/store ./internal/backend
+  ./internal/orchestrator`. `SPARKWING_REQUIRE_PG` turns an unset URL and
   `SPARKWING_INTEGRATION_DISABLE=1` into failures. That is not proof on
-  its own, so both lanes that promise Postgres coverage run Postgres suites
+  its own, so both lanes that promise Postgres coverage run those suites
   verbosely and fail on any `--- SKIP` line: the hosted `Postgres
   conformance` job in `.github/workflows/ci.yaml` on its nightly and manual
-  dispatch tier, and `sparkwing run integration`, for the store alone, against its
-  Dockerized Postgres and MinIO. The hosted job runs both packages
+  dispatch tier, and `sparkwing run integration` against its
+  Dockerized Postgres and MinIO. The hosted job runs the three packages
   under `-short`, leaving the names its no-skip step selects to that step, because the canonical gate already runs them in full on
   SQLite and the full store suite overran Go's ten-minute package limit on
   a hosted runner; the tests that switch to the service database stay in
