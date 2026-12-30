@@ -83,7 +83,7 @@ function CronsRoute() {
     // A slow response for a row the reader has already left behind would
     // otherwise overwrite the pane they are looking at now.
     if (selectedRef.current !== id) return;
-    setDetail(next);
+    setDetail((shown) => (failure !== null && shown?.schedule.id === id ? shown : next));
     setDetailMissing(next === null && failure === null);
     setDetailError(failure);
   }, []);
@@ -635,6 +635,8 @@ function DetailPane({
           ✕
         </button>
       </div>
+
+      {error && <ReadAlert>{error}</ReadAlert>}
 
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
         <Field label="id" value={s.id} />

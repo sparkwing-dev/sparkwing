@@ -3174,6 +3174,35 @@ test("cron history distinguishes empty and unavailable history", async ({ page }
 });
 
 
+test("cron detail stays on screen when a refresh fails and drops for another schedule", async ({ page }) => {
+  let failing = false;
+  await installMockAPI(page, { crons: cronsOverview, cronDetail });
+  await page.route("**/api/v1/schedules/*", (route) =>
+    failing ? route.fulfill({ status: 503, body: "unavailable" }) : route.fallback());
+  await page.clock.install();
+  await page.goto(`/crons?schedule=${armedCron.id}`);
+  const pane = page.getByRole("region", { name: "Schedule detail" });
+  const name = pane.getByRole("heading", { name: armedCron.name, exact: true });
+  await expect(name).toBeVisible();
+  await expect(pane.getByRole("alert")).toHaveCount(0);
+
+  failing = true;
+  await page.clock.runFor(5_000);
+  await expect(pane.getByRole("alert")).toContainText("could not complete this request");
+  await expect(name).toBeVisible();
+  await expect(pane.getByText("previous run still holding admission")).toBeVisible();
+
+  failing = false;
+  await page.clock.runFor(5_000);
+  await expect(pane.getByRole("alert")).toHaveCount(0);
+  await expect(name).toBeVisible();
+
+  failing = true;
+  await page.locator(`[data-schedule-id="${pausedCron.id}"]`).getByText(pausedCron.name).click();
+  await expect(pane.getByRole("alert")).toBeVisible();
+  await expect(name).toHaveCount(0);
+});
+
 test("cron detail deep links survive hidden and missing schedules", async ({ page }) => {
   await installMockAPI(page, { crons: cronsOverview, cronDetail: { ...cronDetail, schedule: undeclaredCron } });
   await page.goto(`/crons?schedule=${undeclaredCron.id}`);
