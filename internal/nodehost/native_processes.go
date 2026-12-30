@@ -106,8 +106,10 @@ func (p *NativeProcesses) configuration(ctx context.Context, binding nodewire.Pr
 	config.output, config.Masks = logs, service.Masks
 	config.metrics = service.metrics
 	service.HelperStream = logs.stream
-	if service.childCores != nil {
-		service.childCores.log = logs.write
+	if cores := service.childCores; cores != nil {
+		cores.mu.Lock()
+		cores.log = logs.write
+		cores.mu.Unlock()
 	}
 	config.Environments.Masks = service.Masks
 	config.Environments.Base.Masker = service.Masks.masker

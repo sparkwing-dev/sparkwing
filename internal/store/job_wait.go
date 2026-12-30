@@ -23,19 +23,22 @@ const (
 	eventJobClaimed      = "job_claimed"
 	eventJobRequeued     = "job_requeued"
 	eventJobRevoked      = "job_revoked"
+	eventRunRequeued     = "run_requeued"
 )
 
 type jobTimeline struct {
 	attempts []runstate.NodeAttempt
+	pending  bool
 	ready    time.Time
 	// safety: a resumed job queues and is granted again, so only the claim's first grant ends its wait to start.
 	admitted, granted, queued time.Time
 	queuePayload              []byte
 }
 
+// safety: every attempt of a pending job has ended, so what it executed is not part of its wait.
 func (t jobTimeline) lastClaim() (ended time.Time, first *runstate.NodeAttempt, attempts int) {
 	for i, attempt := range t.attempts {
-		if attempt.Identity.Generation == t.attempts[len(t.attempts)-1].Identity.Generation {
+		if !t.pending && attempt.Identity.Generation == t.attempts[len(t.attempts)-1].Identity.Generation {
 			return ended, &t.attempts[i], len(t.attempts) - i
 		}
 		if attempt.FinishedAt != nil {
@@ -67,23 +70,20 @@ type runJobWaits struct {
 	timelines    map[runspec.NodeID]*jobTimeline
 	attention    map[runspec.NodeID]string
 	groupKeys    map[runspec.NodeID][]string
-	children     map[runspec.NodeID]childWait
+	children     map[runspec.NodeID]jobWait
 	dependencies map[string][]string
-	unfinished   map[string]bool
+	finished     map[string]*time.Time
 	unowned      bool
-	behind       bool
 	groupsOpen   bool
+	// safety: when the wait of the whole run began, which no job row dates; zero when no start is stored.
+	runSince               time.Time
+	fullWorkers, unstarted int
 }
 
 type jobWait struct {
 	cause  runstate.WaitCause
 	detail string
 	since  time.Time
-}
-
-type childWait struct {
-	run   string
-	since time.Time
 }
 
 // safety: this is the only writer of a run view's wait reasons, so each waiting job shows exactly one. It persists
@@ -134,11 +134,10 @@ func (w *runJobWaits) reason(ctx context.Context, tx *storeTx, team Team, node r
 	if node.Status == runstate.StatusRunning {
 		return w.pause(node, timeline), nil
 	}
-	var since time.Time
-	for _, ready := range []*time.Time{node.QueueStartedAt, node.ReadyAt, &timeline.ready} {
-		if ready != nil && !ready.IsZero() {
+	since := timeline.ready
+	for _, ready := range []*time.Time{node.ReadyAt, node.QueueStartedAt} {
+		if ready != nil {
 			since = *ready
-			break
 		}
 	}
 	run, now := w.view.Snapshot.Run, w.view.Snapshot.StoreNow
@@ -152,8 +151,7 @@ func (w *runJobWaits) reason(ctx context.Context, tx *storeTx, team Team, node r
 	case node.ClaimedBy != "":
 		return w.claimedReason(ctx, tx, team, node, timeline, since)
 	case node.ReadyAt == nil:
-		cause, detail := w.unreadyReason(node)
-		return jobWait{cause, detail, since}, nil
+		return w.unreadyReason(node, timeline, since), nil
 	case w.placement.ineligible[string(id)] != "":
 		return jobWait{runstate.WaitPlacement, w.placement.ineligible[string(id)], since}, nil
 	case w.attention[id] != "":
@@ -169,18 +167,22 @@ func (w *runJobWaits) reason(ctx context.Context, tx *storeTx, team Team, node r
 			return jobWait{runstate.WaitConcurrencyGroup, groupReason(scope), since}, err
 		}
 	}
-	if w.behind {
-		return jobWait{runstate.WaitRunLimit, "waiting behind other jobs of this run, which starts only as many jobs at once as its machine and --workers allow", since}, nil
+	if w.fullWorkers > 0 {
+		return jobWait{runstate.WaitRunLimit, fmt.Sprintf("waiting behind other jobs of this run, which fill its --workers limit of %d", w.fullWorkers), since}, nil
 	}
-	return jobWait{runstate.WaitClaim, "ready, waiting to be claimed", since}, nil
+	detail := "ready, waiting to be claimed"
+	if w.unstarted > 0 {
+		detail += fmt.Sprintf(" (jobs of this run already claimed and not started: %d)", w.unstarted)
+	}
+	return jobWait{runstate.WaitClaim, detail, since}, nil
 }
 
 func (w *runJobWaits) claimedReason(ctx context.Context, tx *storeTx, team Team, node runstate.NodeRow, timeline *jobTimeline, since time.Time) (jobWait, error) {
 	if keys := w.groupKeys[node.Ref.NodeID]; len(keys) > 0 {
-		_, scope, _, _, _ := runspec.ParseConcurrencyKey(keys[0])
-		var host string
+		var scope, host string
 		for _, key := range keys {
-			if _, keyScope, identity, _, ok := runspec.ParseConcurrencyKey(key); ok && keyScope == "box" {
+			_, keyScope, identity, _, _ := runspec.ParseConcurrencyKey(key)
+			if scope = keyScope; scope == "box" {
 				host = identity
 			}
 		}
@@ -193,38 +195,47 @@ func (w *runJobWaits) claimedReason(ctx context.Context, tx *storeTx, team Team,
 	}
 	switch {
 	case timeline.queued.After(timeline.granted):
-		reason, err := timeline.machineReason()
-		return jobWait{runstate.WaitMachineCapacity, reason, since}, err
+		return timeline.machineWait(since), nil
 	case !timeline.granted.IsZero():
 		return jobWait{runstate.WaitStart, "admitted by its machine, waiting to start", since}, nil
 	}
 	return jobWait{runstate.WaitUnknown, "unknown: a runner claimed this job, and nothing recorded says what holds it", since}, nil
 }
 
-func (w *runJobWaits) unreadyReason(node runstate.NodeRow) (runstate.WaitCause, string) {
+func (w *runJobWaits) unreadyReason(node runstate.NodeRow, timeline *jobTimeline, since time.Time) jobWait {
 	var needs []string
+	free, _, _ := timeline.lastClaim()
 	dependencies, readable := w.dependencies[string(node.Ref.NodeID)]
 	for _, id := range dependencies {
-		if w.unfinished[id] {
+		if finished, known := w.finished[id]; known && finished == nil {
 			needs = append(needs, id)
+		} else if known && finished.After(free) {
+			free = *finished
 		}
+	}
+	// safety: the run's wait holds this job only once its needs, if readable, finished and its last attempt ended.
+	runSince := w.runSince
+	if !since.IsZero() || !readable {
+		runSince = since
+	} else if !runSince.IsZero() && runSince.Before(free) {
+		runSince = free
 	}
 	const shown = 3
 	switch {
 	case len(needs) > shown:
-		return runstate.WaitDependencies, fmt.Sprintf("waiting for jobs it needs: %s and %d more", strings.Join(needs[:shown], ", "), len(needs)-shown)
+		return jobWait{runstate.WaitDependencies, fmt.Sprintf("waiting for jobs it needs: %s and %d more", strings.Join(needs[:shown], ", "), len(needs)-shown), since}
 	case len(needs) > 0:
-		return runstate.WaitDependencies, "waiting for jobs it needs: " + strings.Join(needs, ", ")
+		return jobWait{runstate.WaitDependencies, "waiting for jobs it needs: " + strings.Join(needs, ", "), since}
 	case w.unowned:
-		return runstate.WaitRunOwner, "waiting for a runner to pick up this run"
+		return jobWait{runstate.WaitRunOwner, "waiting for a runner to pick up this run", runSince}
 	case len(w.groupKeys[""]) > 0:
 		_, scope, _, _, _ := runspec.ParseConcurrencyKey(w.groupKeys[""][0])
-		return runstate.WaitConcurrencyGroup, "this run is " + groupReason(scope)
+		return jobWait{runstate.WaitConcurrencyGroup, "this run is " + groupReason(scope), runSince}
 	}
 	if !readable {
-		return runstate.WaitUnknown, "unknown: the jobs this job needs could not be read"
+		return jobWait{runstate.WaitUnknown, "unknown: the jobs this job needs could not be read", since}
 	}
-	return runstate.WaitRelease, "waiting for the run to release it"
+	return jobWait{runstate.WaitRelease, "waiting for the run to release it", since}
 }
 
 func (w *runJobWaits) pause(node runstate.NodeRow, timeline *jobTimeline) jobWait {
@@ -239,7 +250,7 @@ func (w *runJobWaits) pause(node runstate.NodeRow, timeline *jobTimeline) jobWai
 		}
 	}
 	if child, waiting := w.children[node.Ref.NodeID]; waiting {
-		return jobWait{runstate.WaitChildRun, "waiting for child run " + child.run, child.since}
+		return child
 	}
 	if !timeline.queued.After(timeline.granted) || timeline.queued.Before(*node.StartedAt) {
 		return jobWait{}
@@ -248,30 +259,26 @@ func (w *runJobWaits) pause(node runstate.NodeRow, timeline *jobTimeline) jobWai
 	if timeline.admitted.IsZero() && !timeline.ready.IsZero() {
 		since = timeline.ready
 	}
-	reason, err := timeline.machineReason()
-	if err != nil {
-		return jobWait{}
-	}
-	return jobWait{runstate.WaitMachineCapacity, reason, since}
+	return timeline.machineWait(since)
 }
 
 func groupReason(scope string) string {
 	return "waiting for concurrency group capacity (" + scope + " scope)"
 }
 
-func (t jobTimeline) machineReason() (string, error) {
+func (t jobTimeline) machineWait(since time.Time) jobWait {
 	var payload struct {
 		Reason   string `json:"blocking_reason"`
 		Key      string `json:"key"`
 		Position int    `json:"position"`
 	}
 	if err := json.Unmarshal(t.queuePayload, &payload); err != nil {
-		return "", err
+		return jobWait{runstate.WaitUnknown, "unknown: this job's machine queue record could not be read", since}
 	}
 	if payload.Reason == "" {
 		payload.Reason = fmt.Sprintf("queue position %d, waiting on %s", payload.Position, payload.Key)
 	}
-	return "waiting for local CPU admission: " + payload.Reason, nil
+	return jobWait{runstate.WaitMachineCapacity, "waiting for local CPU admission: " + payload.Reason, since}
 }
 
 func fullGroupTx(ctx context.Context, tx *storeTx, team Team, node runstate.NodeRow, host string) (string, error) {
@@ -293,7 +300,7 @@ func fullGroupTx(ctx context.Context, tx *storeTx, team Team, node runstate.Node
 func (w *runJobWaits) readTimelines(ctx context.Context, tx *storeTx, team Team) error {
 	w.timelines = make(map[runspec.NodeID]*jobTimeline, len(w.view.Snapshot.Nodes))
 	for _, node := range w.view.Snapshot.Nodes {
-		w.timelines[node.Ref.NodeID] = &jobTimeline{}
+		w.timelines[node.Ref.NodeID] = &jobTimeline{pending: node.Status == runstate.StatusPending}
 	}
 	for _, attempt := range w.view.Attempts {
 		if timeline := w.timelines[runspec.NodeID(attempt.Identity.NodeID)]; timeline != nil {
@@ -309,6 +316,9 @@ func (w *runJobWaits) readTimelines(ctx context.Context, tx *storeTx, team Team)
 			return err
 		}
 		timeline, at := w.timelines[id], time.Unix(0, timestamp).UTC()
+		if kind == eventRunRequeued {
+			w.runSince = at
+		}
 		if timeline == nil {
 			return nil
 		}
@@ -333,8 +343,8 @@ func (w *runJobWaits) readTimelines(ctx context.Context, tx *storeTx, team Team)
 			}
 		}
 		return nil
-	}, `SELECT node_id,kind,ts,CASE WHEN kind=? THEN payload END FROM events WHERE team=? AND run_id=? AND kind IN (?,?,?,?,?,?,?) ORDER BY seq`,
-		runstate.EventAdmissionQueued, team, w.view.Snapshot.Run.ID, eventJobReady, eventApprovalPending, eventJobClaimed, eventJobRequeued, eventJobRevoked, runstate.EventAdmissionQueued, runstate.EventAdmissionGranted)
+	}, `SELECT node_id,kind,ts,CASE WHEN kind=? THEN payload END FROM events WHERE team=? AND run_id=? AND kind IN (?,?,?,?,?,?,?,?) ORDER BY seq`,
+		runstate.EventAdmissionQueued, team, w.view.Snapshot.Run.ID, eventJobReady, eventApprovalPending, eventJobClaimed, eventJobRequeued, eventJobRevoked, eventRunRequeued, runstate.EventAdmissionQueued, runstate.EventAdmissionGranted)
 }
 
 func (w *runJobWaits) readCauses(ctx context.Context, tx *storeTx, team Team) error {
@@ -345,10 +355,20 @@ func (w *runJobWaits) readCauses(ctx context.Context, tx *storeTx, team Team) er
 		return err
 	}
 	w.unowned = run.Owner != nil && run.Owner.Kind == runstate.OwnerTrigger && run.Owner.Holder == ""
-	w.unfinished = map[string]bool{}
+	if w.unowned && run.Owner.Generation == 0 {
+		w.runSince = run.CreatedAt
+	}
+	w.finished = map[string]*time.Time{}
+	held := 0
 	var ready, grouped, unready, claimed, running bool
 	for _, node := range w.view.Snapshot.Nodes {
-		w.unfinished[string(node.Ref.NodeID)] = node.Status != runstate.StatusDone
+		w.finished[string(node.Ref.NodeID)] = node.FinishedAt
+		if node.ClaimedBy != "" && w.timelines[node.Ref.NodeID].started().IsZero() {
+			w.unstarted++
+		}
+		if node.OwnerCapabilityPrefix != "" && run.Owner != nil && node.ClaimedBy == run.Owner.Holder {
+			held++
+		}
 		switch {
 		case node.Status == runstate.StatusRunning:
 			running = true
@@ -373,10 +393,14 @@ func (w *runJobWaits) readCauses(ctx context.Context, tx *storeTx, team Team) er
 		if err := scanRowsTx(ctx, tx, func(scan func(...any) error) error {
 			var id runspec.NodeID
 			var key string
-			err := scan(&id, &key)
+			var arrived int64
+			err := scan(&id, &key, &arrived)
 			w.groupKeys[id] = append(w.groupKeys[id], key)
+			if id == "" && !w.unowned {
+				w.runSince = time.Unix(0, arrived).UTC()
+			}
 			return err
-		}, `SELECT node_id,key FROM concurrency_waiters WHERE team=? AND run_id=? ORDER BY key`, team, run.ID); err != nil {
+		}, `SELECT node_id,key,arrived_at FROM concurrency_waiters WHERE team=? AND run_id=? ORDER BY key`, team, run.ID); err != nil {
 			return err
 		}
 	}
@@ -391,58 +415,36 @@ func (w *runJobWaits) readCauses(ctx context.Context, tx *storeTx, team Team) er
 		}, `SELECT node_id,attention_reason FROM nodes WHERE team=? AND run_id=? AND ready_at IS NOT NULL AND claimed_by IS NULL AND `+nodeNotDone+` AND attention_reason!=''`, team, run.ID); err != nil {
 			return err
 		}
-		if unit := w.view.Waiting; unit != nil && unit.Kind == capability.UnitNode && now.Sub(unit.Since) >= ClaimAttentionGrace && w.attention[runspec.NodeID(unit.NodeID)] == "" {
-			if held := unit.CreditHold + unit.NoEligible; held != "" {
-				w.attention[runspec.NodeID(unit.NodeID)] = "waiting: " + held
-			}
+		if unit := w.view.Waiting; unit != nil && unit.Kind == capability.UnitNode && now.Sub(unit.Since) >= ClaimAttentionGrace && w.attention[runspec.NodeID(unit.NodeID)] == "" && unit.CreditHold+unit.NoEligible != "" {
+			w.attention[runspec.NodeID(unit.NodeID)] = "waiting: " + unit.CreditHold + unit.NoEligible
 		}
 	}
 	// safety: with no live owner placement, a host run's box is unknown and nothing can claim its jobs.
-	if grouped && (!hostOnly || w.placement.ineligible != nil) {
-		w.groupsOpen = true
-		// safety: host eligibility already applies the execution deadline.
-		if !hostOnly {
-			if err := tx.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT 1 FROM triggers WHERE team=? AND id=? AND expires_at<=?)`, team, run.ID, now.UnixNano()).Scan(&w.groupsOpen); err != nil {
-				return err
-			}
+	w.groupsOpen = grouped && (!hostOnly || w.placement.ineligible != nil)
+	// safety: host eligibility already applies the execution deadline.
+	if grouped && !hostOnly {
+		if err := tx.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT 1 FROM triggers WHERE team=? AND id=? AND expires_at<=?)`, team, run.ID, now.UnixNano()).Scan(&w.groupsOpen); err != nil {
+			return err
 		}
 	}
 	if running {
-		w.children = map[runspec.NodeID]childWait{}
+		w.children = map[runspec.NodeID]jobWait{}
 		if err := scanRowsTx(ctx, tx, func(scan func(...any) error) error {
 			var id runspec.NodeID
-			var child childWait
+			var child string
 			var created int64
-			err := scan(&id, &child.run, &created)
-			child.since = time.Unix(0, created).UTC()
-			if _, found := w.children[id]; !found {
-				w.children[id] = child
-			}
+			err := scan(&id, &child, &created)
+			w.children[id] = jobWait{runstate.WaitChildRun, "waiting for child run " + child, time.Unix(0, created).UTC()}
 			return err
-		}, `SELECT COALESCE(parent_node_id,''),id,created_at FROM runs c WHERE team=? AND parent_run_id=? AND status IN ('pending','running') AND retry_of='' AND `+attachedChildSQL(tx.dialect)+` ORDER BY number`, team, run.ID); err != nil {
+		}, `SELECT COALESCE(parent_node_id,''),id,created_at FROM runs c WHERE team=? AND parent_run_id=? AND status IN ('pending','running') AND retry_of='' AND `+attachedChildSQL(tx.dialect)+` ORDER BY number DESC`, team, run.ID); err != nil {
 			return err
 		}
 	}
-	w.behind = ready && hostOnly && w.runAtItsLimit()
+	// safety: a job its run's owner claimed holds a --workers slot until it ends; one a runner claimed directly does not.
+	if spec := run.Spec; hostOnly && spec != nil && held >= spec.Resolved.Settings.Options.Workers.Value && spec.Resolved.Settings.Options.Workers.Origin.Layer != runspec.LayerDefault {
+		w.fullWorkers = spec.Resolved.Settings.Options.Workers.Value
+	}
 	return nil
-}
-
-// safety: the owner stores no record of its limits, so this infers them from what holds them: a claim the machine has
-// not admitted holds a claim slot, and each claimed job holds a --workers slot.
-func (w *runJobWaits) runAtItsLimit() bool {
-	held := 0
-	for _, node := range w.view.Snapshot.Nodes {
-		if node.ClaimedBy == "" || node.Status == runstate.StatusDone {
-			continue
-		}
-		held++
-		timeline := w.timelines[node.Ref.NodeID]
-		if len(w.groupKeys[node.Ref.NodeID]) == 0 && (node.Status == runstate.StatusPending || timeline.started().IsZero()) {
-			return true
-		}
-	}
-	spec := w.view.Snapshot.Run.Spec
-	return spec != nil && spec.Resolved.Settings.Options.Workers.Value > 0 && held >= spec.Resolved.Settings.Options.Workers.Value
 }
 
 func scanRowsTx(ctx context.Context, tx *storeTx, visit func(func(...any) error) error, query string, args ...any) (err error) {

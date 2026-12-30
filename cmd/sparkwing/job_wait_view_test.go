@@ -16,7 +16,9 @@ func waitingDetail(id string) controllerwire.RunDetail {
 	run.Jobs = []controllerwire.JobDetail{
 		{ID: "done", Status: "done", Outcome: "success", Attempt: 1, WaitedMS: new((3 * time.Minute).Milliseconds())},
 		{ID: "needs", Status: "pending", StatusDetail: "waiting for jobs it needs: job"},
+		{ID: "newer", Status: "pending", StatusDetail: "waiting for approval", WaitingSince: new(time.Now().Add(-time.Minute))},
 		{ID: "job", Status: "pending", StatusDetail: "ready, waiting to be claimed", WaitingSince: new(time.Now().Add(-time.Hour))},
+		{ID: "newest", Status: "pending", StatusDetail: "waiting for approval", WaitingSince: new(time.Now().Add(-time.Second))},
 	}
 	return run
 }
@@ -35,13 +37,17 @@ func TestRunStatusShowsWholeWaitsAndARunThatOnlyWaits(t *testing.T) {
 			t.Errorf("status misses %q:\n%s", want, &out)
 		}
 	}
-	run.Jobs = append(run.Jobs, controllerwire.JobDetail{ID: "busy", Status: "running", Attempt: 1})
-	out.Reset()
-	if err := writeRunDetail(&out, run, runStatusOptions{format: "pretty"}); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out.String(), "no job executing") {
-		t.Errorf("a run with an executing job looks idle:\n%s", &out)
+	busy, finished := run, run
+	busy.Jobs = append(busy.Jobs, controllerwire.JobDetail{ID: "busy", Status: "running", Attempt: 1})
+	finished.FinishedAt = new(time.Now())
+	for name, run := range map[string]controllerwire.RunDetail{"a run with an executing job": busy, "a finished run": finished} {
+		out.Reset()
+		if err := writeRunDetail(&out, run, runStatusOptions{format: "pretty"}); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out.String(), "no job executing") {
+			t.Errorf("%s looks idle:\n%s", name, &out)
+		}
 	}
 }
 

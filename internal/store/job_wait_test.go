@@ -106,15 +106,13 @@ func TestRunViewExplainsUnclaimedGroupWait(t *testing.T) {
 				t.Fatal("missing job")
 				return ""
 			}
-			const behind = "waiting behind other jobs of this run, which starts only as many jobs at once as its machine and --workers allow"
-			want := waitingToBeClaimed
+			const afterHolder = waitingToBeClaimed + " (jobs of this run already claimed and not started: 1)"
+			want := afterHolder
 			switch {
 			case tt.blocked:
 				want = "waiting for concurrency group capacity (" + tt.scope + " scope)"
 			case tt.want != "":
 				want = tt.want
-			case tt.hostOnly:
-				want = behind
 			}
 			if detail := read(); detail != want && (tt.want == "" || !strings.HasPrefix(detail, tt.want)) {
 				t.Fatalf("status detail = %q, want %q", detail, want)
@@ -129,12 +127,8 @@ func TestRunViewExplainsUnclaimedGroupWait(t *testing.T) {
 			}
 			rewriteSchemaExec(t, s.db, `DELETE FROM concurrency_holders WHERE team='a' AND key=?`, key)
 			rewriteSchemaExec(t, s.db, `DELETE FROM concurrency_waiters WHERE team='a' AND key=?`, key)
-			want = waitingToBeClaimed
-			if tt.hostOnly {
-				want = behind
-			}
-			if detail := read(); detail != want {
-				t.Fatalf("status detail after release = %q, want %q", detail, want)
+			if detail := read(); detail != afterHolder {
+				t.Fatalf("status detail after release = %q, want %q", detail, afterHolder)
 			}
 		})
 	}

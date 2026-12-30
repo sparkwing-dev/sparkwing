@@ -31,7 +31,7 @@ func (a *awaitChildCores) check(ctx context.Context, logger *slog.Logger, child 
 		return
 	}
 	a.nextProbe = now.Add(5 * time.Second)
-	logCtx := context.WithoutCancel(ctx)
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
 	defer cancel()
 	state, err := a.queue(ctx)
@@ -92,6 +92,8 @@ func (a *awaitChildCores) check(ctx context.Context, logger *slog.Logger, child 
 				"parent_held_"+unit, amount(parentHeld), "child_requested_"+unit, amount(requested), "available_"+unit, amount(available),
 				"hint", hint)
 			if a.log != nil {
+				logCtx, cancel := context.WithTimeout(context.WithoutCancel(parent), 250*time.Millisecond)
+				defer cancel()
 				if err := a.log(logCtx, nodewire.FrameLog{TS: now.UTC().Format(time.RFC3339Nano), Level: "warn", Event: "await_child_blocked", Message: message + " on run " + child + ". " + hint}); err != nil {
 					logger.WarnContext(ctx, "AwaitChild warning did not reach the run log", "err", err)
 				}

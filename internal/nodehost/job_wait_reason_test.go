@@ -44,11 +44,15 @@ func newWaitFixtureOn(t *testing.T, open func(*testing.T, ...store.Option) *stor
 	return f
 }
 
+// safety: negative workers stand for a default the user did not set.
 func newWaitRun(t *testing.T, database *store.Store, workers int, jobs ...nodewire.JobSpec) *storeHostFixture {
 	t.Helper()
 	request := runspec.Request{Version: 1, Team: string(store.DefaultTeam), Pipeline: "p", Mode: runspec.IntakeExecute, Origin: runspec.OriginTrigger, Dispatch: runspec.DispatchHost, Git: runspec.Git{Repository: runspec.Repository{Key: "gh:1"}}}
-	if workers > 0 {
-		request.Options.Workers = runspec.Setting[int]{Optional: runspec.Optional[int]{Set: true, Value: workers}}
+	if workers != 0 {
+		request.Options.Workers = runspec.Setting[int]{Optional: runspec.Optional[int]{Set: true, Value: max(workers, -workers)}, Origin: runspec.SettingOrigin{Layer: runspec.LayerFlag, Key: "workers"}}
+	}
+	if workers < 0 {
+		request.Options.Workers.Origin.Layer = runspec.LayerDefault
 	}
 	return newStoreHostFixtureForEngine(t, database, nodewire.PlanDoc{Jobs: jobs}, request, engineid.Identity{Version: "v1.0.0", ManifestDigest: "manifest", Pin: engineid.Pin{SDK: engineid.GoSDK, Version: "v1.0.0", Replacement: "/engine"}})
 }
@@ -107,6 +111,35 @@ func (f waitFixture) begin(t *testing.T, input *NodeInput) runstate.Actor {
 	return actor
 }
 
+func (f waitFixture) lapse(t *testing.T) {
+	t.Helper()
+	f.sql(t, `UPDATE nodes SET lease_expires_at=? WHERE claimed_by IS NOT NULL`, f.clock.UnixNano())
+	if _, err := f.Store.AsOperator().ReapUnits(t.Context(), 10); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f waitFixture) childOfRunning(t *testing.T, change string, value any) {
+	t.Helper()
+	releaseRemote(t, f.storeHostFixture, "job")
+	*f.clock = f.clock.Add(time.Minute)
+	f.start(t, "job")
+	child := newWaitRun(t, f.Store, 0, waitJob("child"))
+	f.sql(t, `UPDATE runs SET parent_run_id=?,parent_node_id='job',`+change+` WHERE id=?`, f.Input.RunID, value, child.Input.RunID)
+}
+
+func (f waitFixture) queueBehind(t *testing.T, holder string) {
+	t.Helper()
+	releaseRemote(t, f.storeHostFixture, holder)
+	releaseRemote(t, f.storeHostFixture, "job")
+	_, first := claimRemote(t, f.storeHostFixture, holder)
+	_, job := claimRemote(t, f.storeHostFixture, "job")
+	f.begin(t, &first)
+	if permit, err := f.Tenant.MayStart(t.Context(), waitBinding(job), executorActor(job)); err != nil || permit.Kind != runstate.AcquireQueued {
+		t.Fatalf("permit = %+v, %v", permit, err)
+	}
+}
+
 func waitBinding(input NodeInput) runstate.CapacityBinding {
 	return runstate.CapacityBinding{RunID: input.Accepted.RunID, NodeID: input.NodeID, Generation: int64(input.Generation)}
 }
@@ -128,6 +161,11 @@ func checkEveryUnstartedJob(t *testing.T, open func(*testing.T, ...store.Option)
 	t.Helper()
 	const waited = 7 * time.Minute
 	grouped := func(id string) nodewire.JobSpec { return capacityPlan("queue", 0, id).Jobs[0] }
+	group := func(scope string) nodewire.ConcurrencySpec {
+		return nodewire.ConcurrencySpec{Group: scope, Scope: new(scope), Capacity: new(1), Cost: new(1), OnLimit: new("queue"), QueueTimeoutMS: new(int64(0))}
+	}
+	steps := []nodewire.StepSpec{{ID: "body"}}
+	twoGroups := []nodewire.JobSpec{{ID: "global", Steps: steps, Concurrency: []nodewire.ConcurrencySpec{group("global")}}, {ID: "run", Steps: steps, Concurrency: []nodewire.ConcurrencySpec{group("run")}}, {ID: "job", Steps: steps, Concurrency: []nodewire.ConcurrencySpec{group("global"), group("run")}}}
 	for _, test := range []struct {
 		name                       string
 		jobs                       []nodewire.JobSpec
@@ -136,6 +174,7 @@ func checkEveryUnstartedJob(t *testing.T, open func(*testing.T, ...store.Option)
 		want                       string
 		cause                      runstate.WaitCause
 		notReady, resumed, started bool
+		since, until, waited       time.Duration
 	}{
 		{name: "unfinished dependency", jobs: []nodewire.JobSpec{waitJob("build"), waitJob("job", "build")}, arrange: func(t *testing.T, f waitFixture) {
 			releaseRemote(t, f.storeHostFixture, "build")
@@ -153,6 +192,92 @@ func checkEveryUnstartedJob(t *testing.T, open func(*testing.T, ...store.Option)
 			releaseRemote(t, f.storeHostFixture, "job")
 			f.sql(t, `UPDATE nodes SET ready_at=?`, f.clock.Add(time.Hour).UnixNano())
 		}, want: "waiting for its scheduled start at ", cause: runstate.WaitScheduledStart},
+		{name: "ready beside a direct claim, --workers 1", workers: 1, jobs: []nodewire.JobSpec{waitJob("other"), waitJob("job")}, arrange: func(t *testing.T, f waitFixture) {
+			releaseRemote(t, f.storeHostFixture, "other")
+			releaseRemote(t, f.storeHostFixture, "job")
+			claimRemote(t, f.storeHostFixture, "other")
+			f.sql(t, `UPDATE nodes SET claimed_by=(SELECT claimed_by FROM triggers) WHERE node_id='other'`)
+		}, want: "ready, waiting to be claimed (jobs of this run already claimed and not started: 1)", cause: runstate.WaitClaim},
+		{name: "ready behind claimed jobs, no --workers", jobs: []nodewire.JobSpec{waitJob("other"), waitJob("job")}, arrange: func(t *testing.T, f waitFixture) {
+			releaseRemote(t, f.storeHostFixture, "other")
+			releaseRemote(t, f.storeHostFixture, "job")
+			claimRemote(t, f.storeHostFixture, "other")
+		}, want: "ready, waiting to be claimed (jobs of this run already claimed and not started: 1)", cause: runstate.WaitClaim},
+		{name: "run no runner has picked up", jobs: []nodewire.JobSpec{waitJob("job")}, arrange: func(t *testing.T, f waitFixture) {
+			f.sql(t, `UPDATE triggers SET status='pending',generation=0,claimed_by=NULL,capability_prefix='',claimed_at=NULL,lease_expires_at=NULL`)
+		}, want: "waiting for a runner to pick up this run", cause: runstate.WaitRunOwner},
+		{name: "run that lost its runner and its job's runner", jobs: []nodewire.JobSpec{waitJob("job")}, arrange: func(t *testing.T, f waitFixture) {
+			releaseRemote(t, f.storeHostFixture, "job")
+			f.start(t, "job")
+			*f.clock = f.clock.Add(10 * time.Minute)
+			f.sql(t, `UPDATE triggers SET lease_expires_at=?`, f.clock.UnixNano())
+			f.lapse(t)
+		}, want: "waiting for a runner to pick up this run", cause: runstate.WaitRunOwner, since: 10 * time.Minute},
+		{name: "whole run in a full group", jobs: []nodewire.JobSpec{waitJob("job")}, arrange: func(t *testing.T, f waitFixture) {
+			key := runspec.ConcurrencyKey("plan", "global", "", "shared")
+			f.sql(t, `INSERT INTO concurrency_entries(team,key,capacity,updated_at) VALUES(?,?,1,1)`, store.DefaultTeam, key)
+			f.sql(t, `INSERT INTO concurrency_waiters(team,key,holder_id,run_id,node_id,arrived_at,lease_expires_at,cost,declared_capacity,generation,policy) VALUES(?,?,'run/-',?,'',?,?,1,1,1,'queue')`, store.DefaultTeam, key, f.Input.RunID, f.clock.Add(30*time.Second).UnixNano(), f.clock.Add(time.Hour).UnixNano())
+		}, want: "this run is waiting for concurrency group capacity (global scope)", cause: runstate.WaitConcurrencyGroup, since: 30 * time.Second},
+		{name: "whole run in a full group, needs finished later", jobs: []nodewire.JobSpec{waitJob("build"), waitJob("job", "build")}, arrange: func(t *testing.T, f waitFixture) {
+			releaseRemote(t, f.storeHostFixture, "build")
+			_, input := claimRemote(t, f.storeHostFixture, "build")
+			*f.clock = f.clock.Add(time.Minute)
+			if err := f.report(t.Context(), input, runstate.NodeSuccess); err != nil {
+				t.Fatal(err)
+			}
+			key := runspec.ConcurrencyKey("plan", "global", "", "shared")
+			f.sql(t, `INSERT INTO concurrency_entries(team,key,capacity,updated_at) VALUES(?,?,1,1)`, store.DefaultTeam, key)
+			f.sql(t, `INSERT INTO concurrency_waiters(team,key,holder_id,run_id,node_id,arrived_at,lease_expires_at,cost,declared_capacity,generation,policy) VALUES(?,?,'run/-',?,'',?,?,1,1,1,'queue')`, store.DefaultTeam, key, f.Input.RunID, f.clock.Add(-30*time.Second).UnixNano(), f.clock.Add(time.Hour).UnixNano())
+		}, want: "this run is waiting for concurrency group capacity (global scope)", cause: runstate.WaitConcurrencyGroup, since: time.Minute},
+		{name: "unreadable dependencies", jobs: []nodewire.JobSpec{waitJob("job")}, arrange: func(t *testing.T, f waitFixture) {
+			f.sql(t, `UPDATE nodes SET spec_json=?`, []byte(`{"id":"job","deps":5}`))
+		}, want: "unknown: the jobs this job needs could not be read", cause: runstate.WaitUnknown, notReady: true},
+		{name: "run without an owner, unreadable dependencies", jobs: []nodewire.JobSpec{waitJob("job")}, arrange: func(t *testing.T, f waitFixture) {
+			f.sql(t, `UPDATE nodes SET spec_json=?`, []byte(`{"id":"job","deps":5}`))
+			f.sql(t, `UPDATE triggers SET status='pending',generation=0,claimed_by=NULL,capability_prefix='',claimed_at=NULL,lease_expires_at=NULL`)
+		}, want: "waiting for a runner to pick up this run", cause: runstate.WaitRunOwner, notReady: true},
+		{name: "lost its runner after executing", jobs: []nodewire.JobSpec{waitJob("job")}, arrange: func(t *testing.T, f waitFixture) {
+			releaseRemote(t, f.storeHostFixture, "job")
+			f.start(t, "job")
+			*f.clock = f.clock.Add(10 * time.Minute)
+			f.lapse(t)
+		}, want: "waiting for the run to release it", cause: runstate.WaitRelease, notReady: true},
+		{name: "started again after losing its runner", jobs: []nodewire.JobSpec{waitJob("job")}, arrange: func(t *testing.T, f waitFixture) {
+			releaseRemote(t, f.storeHostFixture, "job")
+			f.start(t, "job")
+			*f.clock = f.clock.Add(10 * time.Minute)
+			f.lapse(t)
+			*f.clock = f.clock.Add(time.Second)
+			releaseRemote(t, f.storeHostFixture, "job")
+			*f.clock = f.clock.Add(time.Minute)
+			f.start(t, "job")
+		}, started: true, waited: time.Minute},
+		{name: "started after its first claim lapsed unstarted", jobs: []nodewire.JobSpec{waitJob("job")}, arrange: func(t *testing.T, f waitFixture) {
+			releaseRemote(t, f.storeHostFixture, "job")
+			claimRemote(t, f.storeHostFixture, "job")
+			*f.clock = f.clock.Add(30 * time.Second)
+			f.lapse(t)
+			releaseRemote(t, f.storeHostFixture, "job")
+			*f.clock = f.clock.Add(30 * time.Second)
+			f.start(t, "job")
+		}, started: true, waited: time.Minute},
+		{name: "start recorded before ready", jobs: []nodewire.JobSpec{waitJob("job")}, arrange: func(t *testing.T, f waitFixture) {
+			releaseRemote(t, f.storeHostFixture, "job")
+			f.start(t, "job")
+			f.sql(t, `UPDATE node_attempts SET started_at=?`, f.clock.Add(-time.Second).UnixNano())
+		}, started: true},
+		{name: "running with a detached child", jobs: []nodewire.JobSpec{waitJob("job")}, arrange: func(t *testing.T, f waitFixture) {
+			f.childOfRunning(t, `lineage_json=?`, []byte(`{"detached":true}`))
+		}, started: true, waited: time.Minute},
+		{name: "running with a retried child", jobs: []nodewire.JobSpec{waitJob("job")}, arrange: func(t *testing.T, f waitFixture) {
+			f.childOfRunning(t, `retry_of=?`, f.Input.RunID)
+		}, started: true, waited: time.Minute},
+		{name: "finished run", jobs: []nodewire.JobSpec{waitJob("job")}, arrange: func(t *testing.T, f waitFixture) {
+			releaseRemote(t, f.storeHostFixture, "job")
+			f.sql(t, `UPDATE runs SET status='failed',finished_at=?`, f.clock.UnixNano())
+		}, notReady: true},
+		{name: "full first group of two", jobs: twoGroups, arrange: func(t *testing.T, f waitFixture) { f.queueBehind(t, "global") }, want: "waiting for concurrency group capacity (global scope)", cause: runstate.WaitConcurrencyGroup},
+		{name: "full second group of two", jobs: twoGroups, arrange: func(t *testing.T, f waitFixture) { f.queueBehind(t, "run") }, want: "waiting for concurrency group capacity (run scope)", cause: runstate.WaitConcurrencyGroup},
 		{name: "run without an owner", jobs: []nodewire.JobSpec{waitJob("job")}, arrange: func(t *testing.T, f waitFixture) {
 			releaseRemote(t, f.storeHostFixture, "job")
 			f.sql(t, `UPDATE triggers SET status='pending',claimed_by=NULL,capability_prefix='',claimed_at=NULL,lease_expires_at=NULL`)
@@ -225,15 +350,19 @@ func checkEveryUnstartedJob(t *testing.T, open func(*testing.T, ...store.Option)
 			releaseRemote(t, f.storeHostFixture, "job")
 			f.sql(t, `UPDATE nodes SET status_detail='paused'`)
 		}, want: "paused", cause: runstate.WaitPaused},
-		{name: "retry backoff", jobs: []nodewire.JobSpec{{ID: "job", Steps: []nodewire.StepSpec{{ID: "body"}}, Retry: &nodewire.RetrySpec{Attempts: 1, BackoffMS: new((5 * time.Minute).Milliseconds())}}}, arrange: func(t *testing.T, f waitFixture) {
+		{name: "second retry backoff", jobs: []nodewire.JobSpec{{ID: "job", Steps: []nodewire.StepSpec{{ID: "body"}}, Retry: &nodewire.RetrySpec{Attempts: 2, BackoffMS: new((2 * time.Minute).Milliseconds())}}}, arrange: func(t *testing.T, f waitFixture) {
 			releaseRemote(t, f.storeHostFixture, "job")
 			input, actor := f.start(t, "job")
-			*f.clock = f.clock.Add(time.Second)
-			if _, err := f.Tenant.TransitionNode(t.Context(), store.RetryNode{Ref: f.ref("job"), Actor: actor, SourceAttempt: &input.Attempt, RetryAt: new(f.clock.Add(5 * time.Minute)), Result: &runstate.NodeResult{Outcome: runstate.NodeFailed}}); err != nil {
-				t.Fatal(err)
+			for range 2 {
+				*f.clock = f.clock.Add(time.Second)
+				applied, err := f.Tenant.TransitionNode(t.Context(), store.RetryNode{Ref: f.ref("job"), Actor: actor, SourceAttempt: &input.Attempt, RetryAt: new(f.clock.Add(time.Minute)), Result: &runstate.NodeResult{Outcome: runstate.NodeFailed}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				input.Attempt = applied.Attempt
 			}
 			*f.clock = f.clock.Add(-waited)
-		}, want: "waiting to retry at ", cause: runstate.WaitRetryBackoff, resumed: true},
+		}, want: "waiting to retry at ", until: 2*time.Second + 4*time.Minute, cause: runstate.WaitRetryBackoff, resumed: true},
 		{name: "awaited child", jobs: []nodewire.JobSpec{waitJob("job")}, arrange: func(t *testing.T, f waitFixture) {
 			releaseRemote(t, f.storeHostFixture, "job")
 			f.start(t, "job")
@@ -245,14 +374,14 @@ func checkEveryUnstartedJob(t *testing.T, open func(*testing.T, ...store.Option)
 			releaseRemote(t, f.storeHostFixture, "job")
 			*f.clock = f.clock.Add(time.Minute)
 			f.start(t, "job")
-		}, started: true},
+		}, started: true, waited: time.Minute},
 		{name: "running after its early check was admitted", jobs: []nodewire.JobSpec{waitJob("job")}, arrange: func(t *testing.T, f waitFixture) {
 			releaseRemote(t, f.storeHostFixture, "job")
 			f.start(t, "job")
 			f.event(t, runstate.EventAdmissionQueued)
 			*f.clock = f.clock.Add(time.Minute)
 			f.event(t, runstate.EventAdmissionGranted)
-		}, started: true},
+		}, started: true, waited: time.Minute},
 		{name: "done", jobs: []nodewire.JobSpec{waitJob("job")}, arrange: func(t *testing.T, f waitFixture) {
 			releaseRemote(t, f.storeHostFixture, "job")
 			*f.clock = f.clock.Add(time.Minute)
@@ -260,7 +389,7 @@ func checkEveryUnstartedJob(t *testing.T, open func(*testing.T, ...store.Option)
 			if err := f.report(t.Context(), input, runstate.NodeSuccess); err != nil {
 				t.Fatal(err)
 			}
-		}, started: true},
+		}, started: true, waited: time.Minute},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := newWaitFixtureOn(t, open, test.workers, test.jobs...)
@@ -279,13 +408,16 @@ func checkEveryUnstartedJob(t *testing.T, open func(*testing.T, ...store.Option)
 				}
 			}
 			job := f.shown(t)["job"]
+			if test.until > 0 {
+				test.want += ready.Add(test.until).Format(time.RFC3339)
+			}
 			if test.want == "" && job.StatusDetail != "" || !strings.Contains(job.StatusDetail, test.want) || strings.Contains(job.StatusDetail, "\n") {
 				t.Errorf("status=%s status_detail=%q, want %q", job.Status, job.StatusDetail, test.want)
 			}
 			switch {
 			case test.started:
-				if job.WaitingSince != nil || job.WaitedMS == nil || *job.WaitedMS != time.Minute.Milliseconds() {
-					t.Errorf("started job: waiting_since=%v waited_ms=%s, want 1m0s from ready to start", job.WaitingSince, shownWait(job))
+				if job.WaitingSince != nil || job.WaitedMS == nil || *job.WaitedMS != test.waited.Milliseconds() {
+					t.Errorf("started job: waiting_since=%v waited_ms=%s, want %v from ready to start", job.WaitingSince, shownWait(job), test.waited)
 				}
 			case test.notReady:
 				if job.WaitingSince != nil || job.WaitedMS != nil {
@@ -296,8 +428,8 @@ func checkEveryUnstartedJob(t *testing.T, open func(*testing.T, ...store.Option)
 					t.Errorf("paused job: waiting_since=%v waited_ms=%s", job.WaitingSince, shownWait(job))
 				}
 			default:
-				if job.WaitingSince == nil || !job.WaitingSince.Equal(ready) || job.WaitedMS != nil {
-					t.Errorf("waiting_since=%v waited_ms=%s, want its ready time %v (arranged at %v)", job.WaitingSince, shownWait(job), ready, arranged)
+				if job.WaitingSince == nil || !job.WaitingSince.Equal(ready.Add(test.since)) || job.WaitedMS != nil {
+					t.Errorf("waiting_since=%v waited_ms=%s, want %v after %v (arranged at %v)", job.WaitingSince, shownWait(job), test.since, ready, arranged)
 				}
 			}
 		})
@@ -323,9 +455,11 @@ func TestJobsBehindTheirRunsClaimCapSayWhatTheyWaitBehind(t *testing.T) {
 		name             string
 		workers, claimed int
 		machine          bool
+		want             string
 	}{
-		{name: "machine width", workers: 16, claimed: 4, machine: true},
-		{name: "--workers", workers: 2, claimed: 2},
+		{name: "machine width", workers: 16, claimed: 4, machine: true, want: "ready, waiting to be claimed (jobs of this run already claimed and not started: 4)"},
+		{name: "--workers", workers: 2, claimed: 2, want: "waiting behind other jobs of this run, which fill its --workers limit of 2"},
+		{name: "default workers", workers: -2, claimed: 2, want: "ready, waiting to be claimed (jobs of this run already claimed and not started: 2)"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var jobs []nodewire.JobSpec
@@ -353,7 +487,7 @@ func TestJobsBehindTheirRunsClaimCapSayWhatTheyWaitBehind(t *testing.T) {
 						continue
 					}
 					behind++
-					if !strings.Contains(job.StatusDetail, "waiting behind other jobs of this run") || job.WaitingSince == nil {
+					if !strings.Contains(job.StatusDetail, test.want) || job.WaitingSince == nil {
 						t.Errorf("unclaimed %s: status=%s status_detail=%q waiting_since=%v", id, job.Status, job.StatusDetail, job.WaitingSince)
 					}
 				}

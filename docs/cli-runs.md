@@ -523,7 +523,7 @@ Show a run's outcome and jobs. Follow it to wait for a final result.
 
 Show when the run was created and, for an unclaimed local run with a saturated runner, the runner slots in use.
 
-DETAIL gives each job that has not started, or that paused after starting, the one reason it waits, and counts the wait from when the job became ready. A started job shows its whole time from ready to start. JSON carries status_detail, waiting_since and waited_ms. When no job of a running run is executing, the status line says so and names the job that has waited longest.
+DETAIL gives each job that has not started, or that paused after starting, the one reason it waits, and counts the wait from when the job became ready, or from when its whole run began to wait. A started job shows its whole time from ready to start. JSON carries status_detail, waiting_since and waited_ms. When no job of a running run is executing, the status line says so and names the job that has waited longest.
 
 Read the same public run detail through a controller profile or the local controller. Numeric run selectors are per-team numbers.
 

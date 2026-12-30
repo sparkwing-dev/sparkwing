@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
@@ -27,58 +29,66 @@ func TestAwaitChildCoreWarningUsesTheWaitingChildAndLiveParentLease(t *testing.T
 		{name: "released parent lease", waitRun: "child", waiting: []string{"cores"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			parent := string(wingwire.NodeHostParticipant("parent", "await"))
-			snapshot := wingwire.QueueState{
-				AdmissionRevision: 7,
-				Resources:         []wingwire.ResourceState{{Key: "cores", Capacity: 1 + tc.free, Held: 1, Available: tc.free}},
-				Holders:           []wingwire.Holder{{RunID: "parent", ParticipantID: parent, Resources: wingwire.HostResources{Cores: 1}}},
-				Waiters: []wingwire.Waiter{{
-					RunID: tc.waitRun, ParticipantID: string(wingwire.NodeHostParticipant(tc.waitRun, "body")),
-					Resources: wingwire.HostResources{Cores: 1}, WaitingOn: tc.waiting,
-				}},
-			}
-			var logs bytes.Buffer
-			logger := slog.New(slog.NewJSONHandler(&logs, nil))
-			probes := 0
-			var runLog []nodewire.FrameLog
-			observe := awaitChildCores{
-				log: func(_ context.Context, frame nodewire.FrameLog) error {
-					runLog = append(runLog, frame)
-					return nil
-				},
-				parentRun: "parent", parentJob: "await", participant: parent,
-				queue: func(context.Context) (wingwire.QueueState, error) {
-					probes++
-					return snapshot, nil
-				},
-				held: func(_ context.Context, revision uint64) bool {
-					return tc.active && revision == 7
-				},
-			}
-			for range 4 {
-				observe.check(t.Context(), logger, "child")
-			}
-			if probes > 1 {
-				t.Fatalf("successive polls made %d queue reads", probes)
-			}
-			if !tc.wantWarn {
-				if logs.Len() != 0 || len(runLog) != 0 {
-					t.Fatalf("unexpected warning: %s, run log %+v", &logs, runLog)
+			synctest.Test(t, func(t *testing.T) {
+				parent := string(wingwire.NodeHostParticipant("parent", "await"))
+				snapshot := wingwire.QueueState{
+					AdmissionRevision: 7,
+					Resources:         []wingwire.ResourceState{{Key: "cores", Capacity: 1 + tc.free, Held: 1, Available: tc.free}},
+					Holders:           []wingwire.Holder{{RunID: "parent", ParticipantID: parent, Resources: wingwire.HostResources{Cores: 1}}},
+					Waiters: []wingwire.Waiter{{
+						RunID: tc.waitRun, ParticipantID: string(wingwire.NodeHostParticipant(tc.waitRun, "body")),
+						Resources: wingwire.HostResources{Cores: 1}, WaitingOn: tc.waiting,
+					}},
 				}
-				return
-			}
-			if len(runLog) != 1 || runLog[0].Level != "warn" || !strings.Contains(runLog[0].Message, "Parent CPU reservation may be blocking AwaitChild on run child") {
-				t.Fatalf("run log = %+v, want one warning", runLog)
-			}
-			got := logs.String()
-			if strings.Count(got, "may be blocking") != 1 {
-				t.Fatalf("wanted one warning across four polls, got %q", got)
-			}
-			for _, field := range []string{`"parent_run":"parent"`, `"parent_job":"await"`, `"child_run":"child"`, `"parent_held_cores":1,`, `"child_requested_cores":1,`, `"available_cores":0,`, "StartChild"} {
-				if !strings.Contains(got, field) {
-					t.Errorf("warning missing %q: %s", field, got)
+				var logs bytes.Buffer
+				logger := slog.New(slog.NewJSONHandler(&logs, nil))
+				probes := 0
+				var runLog []nodewire.FrameLog
+				observe := awaitChildCores{
+					log: func(ctx context.Context, frame nodewire.FrameLog) error {
+						// safety: a write that never returns must still end; the bubble's clock advances only when it blocks.
+						began := time.Now()
+						<-ctx.Done()
+						if took := time.Since(began); took != 250*time.Millisecond {
+							t.Errorf("a stuck run log write held the parent for %v, want 250ms", took)
+						}
+						runLog = append(runLog, frame)
+						return nil
+					},
+					parentRun: "parent", parentJob: "await", participant: parent,
+					queue: func(context.Context) (wingwire.QueueState, error) {
+						probes++
+						return snapshot, nil
+					},
+					held: func(_ context.Context, revision uint64) bool {
+						return tc.active && revision == 7
+					},
 				}
-			}
+				for range 4 {
+					observe.check(t.Context(), logger, "child")
+				}
+				if probes > 1 {
+					t.Fatalf("successive polls made %d queue reads", probes)
+				}
+				if !tc.wantWarn {
+					if logs.Len() != 0 || len(runLog) != 0 {
+						t.Fatalf("unexpected warning: %s, run log %+v", &logs, runLog)
+					}
+					return
+				}
+				if len(runLog) != 1 || runLog[0].Level != "warn" || !strings.Contains(runLog[0].Message, "Parent CPU reservation may be blocking AwaitChild on run child") {
+					t.Fatalf("run log = %+v, want one warning", runLog)
+				}
+				got := logs.String()
+				if strings.Count(got, "may be blocking") != 1 {
+					t.Fatalf("wanted one warning across four polls, got %q", got)
+				}
+				for _, field := range []string{`"parent_run":"parent"`, `"parent_job":"await"`, `"child_run":"child"`, `"parent_held_cores":1,`, `"child_requested_cores":1,`, `"available_cores":0,`, "StartChild"} {
+					if !strings.Contains(got, field) {
+						t.Errorf("warning missing %q: %s", field, got)
+					}
+				}
+			})
 		})
 	}
 }

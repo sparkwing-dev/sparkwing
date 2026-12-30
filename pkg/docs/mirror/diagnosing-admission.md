@@ -123,23 +123,35 @@ reason in `status_detail`, from what holds it now:
 | `waiting for a runner to pick up this run` | No runner owns the run |
 | `waiting: requires runner labels ...` and other placement refusals | No eligible runner |
 | `waiting for concurrency group capacity (... scope)` | A full concurrency group, before or after a runner claims the job |
-| `waiting behind other jobs of this run, ...` | The run starts only as many jobs at once as its machine and `--workers` allow |
+| `waiting behind other jobs of this run, ...` | The run set `--workers`, and its owner has claimed that many jobs |
 | `waiting for local CPU admission: ...` | The machine queue, with the blocking resource |
 | `waiting for its scheduled start at ...` | A ready time in the future |
 | `cancellation requested, waiting to be cancelled` | A cancellation that has not settled |
 | `admitted by its machine, waiting to start` | The machine granted capacity and the job is starting |
-| `unknown: ...` | A runner holds the job and nothing recorded says why it has not started, or its declaration could not be read |
-| `ready, waiting to be claimed` | No other cause is recorded |
+| `unknown: ...` | A runner holds the job and nothing recorded says why it has not started, or a stored record could not be read |
+| `ready, waiting to be claimed` | No other cause is recorded. It counts the run's jobs that are claimed and not started, which can hold it back |
 
 A started job that is not executing shows `waiting to retry at ...`, `waiting
 for child run ...` or `waiting for local CPU admission: ...`. A child started
 with `StartChild` shows no wait, because the controller does not record when
 the parent begins to await it.
 
+A claimed job shows `unknown` until its machine queue or start is recorded, and a
+run on a remote controller records no machine queue, so there it is common.
+
 `waiting_since` is when the job became ready, or when a started job paused.
 The wait counts from there across claims, not from the machine queue. After a
 job starts, `waited_ms` is its whole time from ready to start. The `wait_ms` on
-`job_admission_granted` covers only the machine queue.
+`job_admission_granted` covers only the machine queue. After a lost runner, the
+wait starts again and leaves out the time the job executed.
+
+A job that is not ready has a `waiting_since` only when its whole run waits: from
+the run's creation or the loss of its runner, or from when it joined a full
+concurrency group. That time is not in `waited_ms`. The start of `waiting for the
+run to release it` is not recorded, so it shows no length.
+
+The CLI and dashboard subtract `waiting_since` from their own clock, so a clock
+that differs from the controller's shifts the wait they show.
 
 When no job of a running run is executing, `runs status` and `runs list` say so
 and name the job that has waited longest. The run's status stays `running`.
