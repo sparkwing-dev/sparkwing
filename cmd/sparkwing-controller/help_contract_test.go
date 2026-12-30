@@ -33,7 +33,7 @@ func TestControllerDescribesEveryRegisteredFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, line := range regexp.MustCompile(`(?m)^ +(?:-[a-zA-Z], )?--([a-z][a-z0-9-]*)(?:\[=[^\]]*\])?(?: (string|int|duration))?(?: +(.*))?$`).FindAllStringSubmatch(string(raw), -1) {
+	for _, line := range regexp.MustCompile(`(?m)^ +(?:-\S, )?--([^\s\[]+)(?: ([^\s\[]+))?(?:\[=[^\]]*\])?(?: {2,}(.*))?$`).FindAllStringSubmatch(string(raw), -1) {
 		name, help := line[1], strings.TrimSpace(line[3])
 		if help == "" || strings.HasPrefix(help, "(default ") || strings.EqualFold(strings.TrimSuffix(help, "."), strings.ReplaceAll(name, "-", " ")) {
 			t.Errorf("--%s has no help text of its own (%q)", name, line[0])
