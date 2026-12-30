@@ -1,5 +1,4 @@
 ### Fixed
 
-- **dashboard:** The attach command shown for a paused job works
-  It named the job with `--node`, which `sparkwing debug attach` refuses. It
-  uses `--job`.
+- **dashboard:** The attach command shown for a paused job uses `--job`
+  It used `--node`, which `sparkwing debug attach` refuses.
