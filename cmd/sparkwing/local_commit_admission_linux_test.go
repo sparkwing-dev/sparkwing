@@ -25,18 +25,14 @@ import (
 // through an installed pre-commit hook while a normal and a batch run hold the
 // whole CPU budget, and holds the check on a FIFO so the commit cannot outrun it.
 func TestManagedPreCommitGatesTheCommitWhileBackgroundHoldsTheCPUBudget(t *testing.T) {
-	for _, mode := range []string{"classic", "auto"} {
-		t.Run(mode, func(t *testing.T) {
-			f := newCommitScenario(t, mode)
-			passed := f.startCommitWhileBudgetIsHeld(1, true).finish()
-			if passed.exit != 0 || !passed.committed || !bytes.Contains(passed.output, []byte("check-passed")) {
-				t.Fatalf("passing check under a held budget: exit=%d committed=%t\n%s", passed.exit, passed.committed, passed.output)
-			}
-			failed := f.startCommitWhileBudgetIsHeld(2, false).finish()
-			if failed.exit == 0 || failed.committed || !bytes.Contains(failed.output, []byte("check-failed")) {
-				t.Fatalf("failing check did not block the commit: exit=%d committed=%t\n%s", failed.exit, failed.committed, failed.output)
-			}
-		})
+	f := newCommitScenario(t)
+	passed := f.startCommitWhileBudgetIsHeld(1, true).finish()
+	if passed.exit != 0 || !passed.committed || !bytes.Contains(passed.output, []byte("check-passed")) {
+		t.Fatalf("passing check under a held budget: exit=%d committed=%t\n%s", passed.exit, passed.committed, passed.output)
+	}
+	failed := f.startCommitWhileBudgetIsHeld(2, false).finish()
+	if failed.exit == 0 || failed.committed || !bytes.Contains(failed.output, []byte("check-failed")) {
+		t.Fatalf("failing check did not block the commit: exit=%d committed=%t\n%s", failed.exit, failed.committed, failed.output)
 	}
 }
 
@@ -83,13 +79,13 @@ func main(){for _,name:=range []string{"precommit","background","nightly"}{sw.Re
 
 type commitScenario struct{ *localScenario }
 
-func newCommitScenario(t *testing.T, mode string) commitScenario {
+func newCommitScenario(t *testing.T) commitScenario {
 	t.Helper()
 	if runtime.NumCPU() < 3 {
 		t.Skipf("the local runner here has slots for %d of the 3 runs the scenario holds at once: both background runs and the hook", runtime.NumCPU())
 	}
 	f := commitScenario{startLocalScenario(t, localScenarioSpec{
-		config:    fmt.Sprintf("admission:\n  mode: %s\n  budget: %g,ignore-external\n", mode, commitScenarioBudget),
+		config:    fmt.Sprintf("admission:\n  mode: auto\n  budget: %g,ignore-external\n", commitScenarioBudget),
 		pipelines: []string{"precommit", "background", "nightly"},
 		preCommit: "precommit",
 		source:    commitScenarioPipeline,

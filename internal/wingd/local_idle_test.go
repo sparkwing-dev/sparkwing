@@ -675,7 +675,6 @@ func TestPrivateAPIBurstHistoryFollowsAdmissionMode(t *testing.T) {
 	}{
 		{"auto", "mode: auto\n", 10 * time.Millisecond},
 		{"custom", "mode: custom\n", 10 * time.Millisecond},
-		{"classic", "mode: classic\n", 0},
 		{"off", "mode: off\n", 0},
 		{"custom disabled", "mode: custom\ncustom:\n  interactive_burst:\n    cores: 0\n", 0},
 	} {

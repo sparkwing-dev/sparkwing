@@ -25,6 +25,8 @@ import (
 const (
 	admissionHTTPPath     = "/api/v1/local/admission"
 	admissionPollDuration = 20 * time.Second
+	// safety: a host re-asks at every poll, so three missed polls mean it stopped wanting the capacity.
+	admissionWatchGrace = 3 * admissionPollDuration
 )
 
 func (d *Daemon) admissionHTTP(next http.Handler) http.Handler {
@@ -361,6 +363,7 @@ func (d *Daemon) getAdmissionHTTP(w http.ResponseWriter, r *http.Request, subjec
 			return
 		}
 	}
+	defer d.watchAdmission(subject, id)()
 	var previous []byte
 	var previousSequence uint64
 	for {
@@ -407,6 +410,27 @@ func (d *Daemon) getAdmissionHTTP(w http.ResponseWriter, r *http.Request, subjec
 		case <-timer.C:
 			wait = false
 		case <-changed:
+		}
+	}
+}
+
+// safety: an open request counts as watching for as long as it lasts, so a controller that stalls past
+// the grace does not mistake its own silence for the host's.
+func (d *Daemon) watchAdmission(subject, id string) (stop func()) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	ticket := d.admissionTickets[id]
+	if ticket == nil || ticket.Subject != subject {
+		return func() {}
+	}
+	ticket.watchers++
+	return func() {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		ticket.watchers--
+		// safety: a failed commit rebuilds every ticket, so the grace restarts on the one now stored.
+		if current := d.admissionTickets[id]; current != nil {
+			current.watchedAt = d.now()
 		}
 	}
 }
@@ -606,10 +630,15 @@ func (d *Daemon) reapAdmissionTicketsLocked() (bool, error) {
 		err   error
 	}
 	observed := map[int]birthResult{}
+	now := d.now()
 	var events []admission.Event
 	for _, ticket := range d.admissionTickets {
 		if !ticket.Active {
 			continue
+		}
+		// safety: a suspended host cannot ask but still wants its place, so its grace starts when it resumes.
+		if ticket.watchedAt.IsZero() || ticket.watchers == 0 && procgroup.ProcessStopped(ticket.Input.RootPID) {
+			ticket.watchedAt = now
 		}
 		observation, ok := observed[ticket.Input.RootPID]
 		if !ok {
@@ -620,14 +649,20 @@ func (d *Daemon) reapAdmissionTicketsLocked() (bool, error) {
 		if err != nil && !errors.Is(err, procgroup.ErrProcessAbsent) {
 			continue
 		}
+		reason := "holder process exited or PID was reused"
 		if err == nil && actual == ticket.Input.ProcessBirth {
-			continue
+			// safety: a live host whose release was lost never asks again. A job that still has processes
+			// keeps its capacity until cleanupAdmissionProcesses finds its session empty.
+			if !ticket.unwatched(now) || ticket.MeasurementPID != 0 {
+				continue
+			}
+			reason = "its host stopped watching it"
 		}
 		if ticket.Result.Cancel == nil {
 			changed = true
 		}
 		ticket.Result.State = "cancelled"
-		ticket.Result.Cancel = &wingwire.Cancel{RunID: string(ticket.Input.Request.RunID), Reason: "holder process exited or PID was reused"}
+		ticket.Result.Cancel = &wingwire.Cancel{RunID: string(ticket.Input.Request.RunID), Reason: reason}
 		ticket.Result.Grant = nil
 		ticket.Result.Queued = nil
 		// safety: an orphaned job keeps its capacity until its recorded execution session is empty.

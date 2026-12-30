@@ -159,18 +159,18 @@ func New(cfg Config) (*Ledger, error) {
 		memberOf:           map[string]LeaseID{},
 		priorityOverrides:  map[string]int{},
 		tokenGen:           gen,
-		scheduling:         cfg.Scheduling,
+		scheduling:         cfg.Scheduling.orAuto(),
 	}, nil
 }
 
-// SetSchedulingPolicy changes future backfill decisions without disturbing
-// leases, queue order, or already-spent delay budgets.
+// SetSchedulingPolicy reorders the queue under policy without disturbing leases
+// or already-spent delay budgets. It grants nothing, so a waiter the new order
+// lets in starts at the caller's next [Ledger.CancelWaiter] or [Ledger.ResizeTotals].
 func (l *Ledger) SetSchedulingPolicy(policy SchedulingPolicy) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.scheduling = policy
+	l.scheduling = policy.orAuto()
 	l.sortWaiters()
-	l.mustHoldInvariants()
 }
 
 func randomToken() string {
@@ -212,32 +212,6 @@ func (l *Ledger) Submit(req Request) (Decision, []Event, error) {
 		s.runArrival = s.ownerAdmit
 	}
 	s.admit = l.admitSeq + 1
-	if l.agingEnabled() || l.scheduling.PriorityAgingAfter != 0 {
-		return l.submitWithAging(s)
-	}
-
-	if !l.fifoBlocked(s) && l.fits(s) {
-		l.admitSeq++
-		s.admit = l.admitSeq
-		backfillEvents := l.recordFreshBackfill(s)
-		grantedLease, evicted, events := l.grant(s, EventGranted)
-		events = append(backfillEvents, events...)
-		events = append(events, l.promote()...)
-		l.mustHoldInvariants()
-		return Decision{Kind: DecisionGranted, Lease: grantedLease, Evicted: evicted}, events, nil
-	}
-
-	if decision, rejected := l.terminalClaimDecision(s); rejected {
-		l.mustHoldInvariants()
-		return decision, nil, nil
-	}
-
-	l.admitSeq++
-	s.admit = l.admitSeq
-	return l.queueRequest(s, false)
-}
-
-func (l *Ledger) submitWithAging(s spec) (Decision, []Event, error) {
 	if l.fifoBlocked(s) || !l.fits(s) {
 		if decision, rejected := l.terminalClaimDecision(s); rejected {
 			l.mustHoldInvariants()
@@ -261,22 +235,21 @@ func (l *Ledger) submitWithAging(s spec) (Decision, []Event, error) {
 		return decision, nil, nil
 	}
 
-	return l.queueRequest(s, true)
+	return l.queueRequest(s)
 }
 
-func (l *Ledger) queueRequest(s spec, promote bool) (Decision, []Event, error) {
+func (l *Ledger) queueRequest(s spec) (Decision, []Event, error) {
 	l.arrivalSeq++
 	arrived := &waiter{arrival: l.arrivalSeq, spec: s}
-	reordered := s.rank > 0 && l.rankWaiters(arrived)
+	if s.rank > 0 {
+		l.rankWaiters(arrived)
+	}
 	l.waiters = append(l.waiters, arrived)
 	l.sortWaiters()
 	ev := l.newEvent(EventQueued, s.id)
 	ev.Position = l.queuePosition(arrived.spec)
-	events := []Event{ev}
-	// safety: reordering can put a fitting waiter at the head even without a capacity change.
-	if promote || reordered {
-		events = append(events, l.promote()...)
-	}
+	// safety: aging or reordering can put a fitting waiter at the head even without a capacity change.
+	events := append([]Event{ev}, l.promote()...)
 	l.mustHoldInvariants()
 	if leaseID, granted := l.memberOf[s.id]; granted {
 		le := l.leases[leaseID]
@@ -302,7 +275,7 @@ func (l *Ledger) terminalClaimDecision(s spec) (Decision, bool) {
 	return Decision{}, false
 }
 
-// CancelWaiter removes the named waiters and then promotes whatever now fits,
+// CancelWaiter removes any named waiters and then promotes whatever now fits,
 // so cancelling several at once never grants one of them on capacity another
 // frees.
 func (l *Ledger) CancelWaiter(ids ...string) []Event {
@@ -311,9 +284,8 @@ func (l *Ledger) CancelWaiter(ids ...string) []Event {
 
 	queued := len(l.waiters)
 	l.waiters = slices.DeleteFunc(l.waiters, func(w *waiter) bool { return slices.Contains(ids, w.spec.id) })
-	var events []Event
+	events := l.promote()
 	if len(l.waiters) < queued {
-		events = l.promote()
 		l.pruneOverrides()
 	}
 	l.mustHoldInvariants()
@@ -956,7 +928,7 @@ func (l *Ledger) reserve(reserved *reservations, w *waiter) {
 	}
 	keepLeast(reserved.all, remaining)
 	budget := l.scheduling.backfillDelayMS(w.spec.class)
-	if slack := budget - w.backfillDelayMS; budget > 0 && slack > 0 {
+	if slack := budget - w.backfillDelayMS; slack > 0 {
 		reserved.flexible = append(reserved.flexible, flexibleReservation{slackMS: slack, remaining: remaining})
 		return
 	}
@@ -1481,7 +1453,7 @@ func (l *Ledger) nextPromotable() int {
 
 // safety: only exchange positions held by one run at the same priority and class.
 // Each position carries its age. Overdue waiters keep their protected turn.
-func (l *Ledger) rankWaiters(arrived *waiter) bool {
+func (l *Ledger) rankWaiters(arrived *waiter) {
 	s := arrived.spec
 	run := SchedulingRunID(wingwire.HolderRef(s.id))
 	var group []*waiter
@@ -1493,7 +1465,7 @@ func (l *Ledger) rankWaiters(arrived *waiter) bool {
 		}
 	}
 	if len(group) == 0 {
-		return false
+		return
 	}
 	group = append(group, arrived)
 	slices.SortFunc(group, func(a, b *waiter) int { return cmp.Compare(a.spec.admit, b.spec.admit) })
@@ -1503,18 +1475,15 @@ func (l *Ledger) rankWaiters(arrived *waiter) bool {
 		held[i] = position{w.spec.admit, w.arrival}
 	}
 	slices.SortStableFunc(group, func(a, b *waiter) int { return cmp.Compare(b.spec.rank, a.spec.rank) })
-	moved := false
 	for i, w := range group {
 		if held[i].admit > w.spec.admit {
 			w.yielded++
-			moved = true
 		}
 		if w.spec.ownerAdmit == w.spec.admit {
 			w.spec.ownerAdmit = held[i].admit
 		}
 		w.spec.admit, w.arrival = held[i].admit, held[i].arrival
 	}
-	return moved
 }
 
 func (l *Ledger) sortWaiters() {
@@ -1546,7 +1515,7 @@ func (l *Ledger) compareOrder(a, b spec) int {
 	if order := cmp.Compare(b.priority, a.priority); order != 0 {
 		return order
 	}
-	if l.agingEnabled() {
+	if l.scheduling.AgingEvery != 0 {
 		if order := cmp.Compare(l.classScore(b), l.classScore(a)); order != 0 {
 			return order
 		}
@@ -1562,14 +1531,7 @@ func (l *Ledger) overdue(s spec) bool {
 	return after != 0 && l.admitSeq >= s.admit && l.admitSeq-s.admit >= after
 }
 
-func (l *Ledger) agingEnabled() bool {
-	return l.scheduling.AgingEvery != 0 && l.scheduling.ClassWeight != nil
-}
-
 func (l *Ledger) classScore(s spec) int {
-	if !l.agingEnabled() {
-		return 0
-	}
 	age := uint64(0)
 	if l.admitSeq > s.admit {
 		age = l.admitSeq - s.admit

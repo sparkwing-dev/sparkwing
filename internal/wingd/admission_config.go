@@ -27,9 +27,6 @@ func ResolveAdmissionPolicy() (AdmissionPolicy, string, error) {
 func admissionPolicyFrom(raw userconfig.AdmissionConfig) (AdmissionPolicy, error) {
 	policy := defaultAdmissionPolicy()
 	policy.Mode = admission.Mode(configured(raw.Mode, string(policy.Mode)))
-	if policy.Mode == admission.ModeAuto || policy.Mode == admission.ModeCustom {
-		policy.Scheduling = admission.AutoPolicy()
-	}
 	type durationSetting struct {
 		value  *string
 		target *time.Duration

@@ -664,8 +664,13 @@ func TestMachineAdmissionBoundsTerminalReceiptsAcrossRestarts(t *testing.T) {
 	if replay.ID != refused.ID || replay.Evicted == nil {
 		t.Fatalf("restart lost recent retry receipt: %+v", replay)
 	}
-	now = now.Add(2 * time.Minute)
 	restarted.cfg.Now = func() time.Time { return now }
+	for range 4 {
+		now = now.Add(30 * time.Second)
+		for _, id := range []string{held.ID, queued.ID} {
+			admissionResponse(t, admissionHTTPCall(t, restarted, http.MethodGet, "/requests/"+id, nil))
+		}
+	}
 	admissionResponse(t, admissionHTTPCall(t, restarted, http.MethodDelete, "/requests/by-key/cancelled-before-post", nil))
 	if len(restarted.admissionTickets) != 3 || len(restarted.admissionKeys) != 3 {
 		t.Fatalf("expired receipts retained: tickets=%d keys=%d", len(restarted.admissionTickets), len(restarted.admissionKeys))

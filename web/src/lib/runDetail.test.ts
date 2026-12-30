@@ -56,6 +56,12 @@ describe("runDetailView", () => {
     const plain = api.runDetailView(fixture("run-detail-plan-failure.json")).run;
     assert.equal("agent" in plain, false);
   });
+  it("marks a run that started with uncommitted changes, which the controller refuses to retry", () => {
+    const wire = fixture("run-detail-jobs.json");
+    assert.equal("uncommitted_changes" in api.runDetailView(wire).run, false);
+    wire.inputs.uncommitted_changes = true;
+    assert.equal(api.runDetailView(wire).run.uncommitted_changes, true);
+  });
   it("shows a retry's recorded reason and none on a run without one", () => {
     const wire = fixture("run-detail-jobs.json");
     wire.inputs.lineage.retry_of = "run-source";

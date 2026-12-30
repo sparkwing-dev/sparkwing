@@ -60,7 +60,7 @@ func TestLedger_AdaptivePoliciesPreserveInvariantsAcrossRandomSequences(t *testi
 }
 
 func runRandomSequence(t *testing.T, seed int64) ledgerTrace {
-	return runRandomSequenceWithPolicy(t, seed, SchedulingPolicy{})
+	return runRandomSequenceWithPolicy(t, seed, arrivalOrderPolicy())
 }
 
 func runRandomSequenceWithPolicy(t *testing.T, seed int64, policy SchedulingPolicy) ledgerTrace {
