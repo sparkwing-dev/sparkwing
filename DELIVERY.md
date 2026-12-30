@@ -457,8 +457,9 @@ A release is a tag push. The `release` pipeline resolves the version, renames
 the collected `## [Unreleased]` section to the version, stages the release notes,
 checks the section covers any schema or wire change since the previous tag,
 aligns scaffold and pipeline SDK pins to the chosen version with local replacements,
-then commits and atomically pushes that commit to `main` with an annotated
-`vX.Y.Z` tag. Run it from the sparkwing checkout under a temporary home,
+then commits, adds an annotated `vX.Y.Z` tag to that commit and pushes the tag
+with a merge of the commit into `main`. Run it from the sparkwing checkout under
+a temporary home,
 which the pipeline requires so a
 newer embedded schema cannot migrate the operational runs store. The release
 factory validates the home before intake opens the store, including for a dry
