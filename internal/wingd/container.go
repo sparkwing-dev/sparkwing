@@ -14,8 +14,7 @@ type containerSensor struct {
 	now  func() time.Time
 
 	mu        sync.Mutex
-	haveUsage bool
-	lastUsage uint64
+	lastUsage map[string]uint64
 	lastAt    time.Time
 }
 
@@ -100,8 +99,8 @@ func (s *containerSensor) apply(stat HostStat) HostStat {
 		stat.TotalMemoryBytes = memBytes
 	}
 	if coresClamped {
-		if load, ok := s.cpuUsageCores(); ok {
-			stat.LoadAverage = load
+		if free, ok := s.freeCores(); ok {
+			stat.LoadAverage = stat.TotalCores - min(stat.TotalCores, free)
 			stat.LoadMeasured = true
 		}
 	}
@@ -156,36 +155,31 @@ func (s *containerSensor) capacityV1() (cores float64, memBytes uint64) {
 	return cores, memBytes
 }
 
-func (s *containerSensor) cpuUsageCores() (float64, bool) {
-	// safety: a cap counts everything under its directory, so the rate comes from the outermost directory with the
-	// tightest one; the service's own directory misses what its siblings use.
-	var dir string
-	var tightest float64
-	for _, d := range s.v2Ancestry("self") {
-		if c := s.v2Cores(d); c > 0 && (tightest == 0 || c <= tightest) {
-			dir, tightest = d, c
+func (s *containerSensor) freeCores() (free float64, ok bool) {
+	// safety: a cap counts everything under its directory, siblings included, so the least any cap leaves is free.
+	caps, usage := map[string]float64{}, map[string]uint64{}
+	for _, dir := range s.v2Ancestry("self") {
+		used, measured := parseStat(s.readWhole(filepath.Join(dir, "cpu.stat")), "usage_usec")
+		if c := s.v2Cores(dir); c > 0 && measured {
+			caps[dir], usage[dir] = c, used
 		}
-	}
-	if dir == "" {
-		return 0, false
-	}
-	usage, ok := parseStat(s.readWhole(filepath.Join(dir, "cpu.stat")), "usage_usec")
-	if !ok {
-		return 0, false
 	}
 	now := s.clock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	prev, prevAt, had := s.lastUsage, s.lastAt, s.haveUsage
-	s.lastUsage, s.lastAt, s.haveUsage = usage, now, true
-	if !had {
-		return 0, false
+	last, dt := s.lastUsage, now.Sub(s.lastAt).Seconds()
+	s.lastUsage, s.lastAt = usage, now
+	for dir, c := range caps {
+		before, had := last[dir]
+		if !had || dt <= 0 || usage[dir] < before {
+			continue
+		}
+		left := max(0, c-float64(usage[dir]-before)/1e6/dt)
+		if !ok || left < free {
+			free, ok = left, true
+		}
 	}
-	dt := now.Sub(prevAt).Seconds()
-	if dt <= 0 || usage < prev {
-		return 0, false
-	}
-	return float64(usage-prev) / 1e6 / dt, true
+	return free, ok
 }
 
 func (s *containerSensor) freeMemory() (free uint64, ok bool) {

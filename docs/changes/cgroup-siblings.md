@@ -1,6 +1,6 @@
 ### Fixed
 
-- **admission:** Usage is read where the container or slice limit is set
-  With a limit on a parent cgroup, free memory and CPU load counted only the
-  service's own use and missed its siblings. Free memory is now the least that
-  any enclosing limit leaves.
+- **admission:** A limit on a parent cgroup counts what its other services use
+  With a limit on a parent cgroup, such as a systemd slice, free memory and CPU
+  load counted only the service's own use. Both are now the least that any
+  enclosing limit leaves.

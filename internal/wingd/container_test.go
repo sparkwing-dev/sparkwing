@@ -302,7 +302,6 @@ func TestContainerSensor_CapacityLimits_ReadsTheCgroupAncestry(t *testing.T) {
 	}
 }
 
-// A limit on a slice binds every unit under it, so a sibling's use counts against it.
 func TestContainerSensor_Apply_CountsSiblingsUnderAnAncestorLimit(t *testing.T) {
 	const gib = 1 << 30
 	root := writeCgroupV2(t, map[string]string{
@@ -343,5 +342,42 @@ func TestContainerSensor_Apply_FreeMemoryIsTheTightestLimits(t *testing.T) {
 	got := newContainerSensor(root).apply(HostStat{TotalCores: 24, TotalMemoryBytes: 64 * gib, FreeMemoryBytes: 60 * gib})
 	if got.TotalMemoryBytes != 4*gib || got.FreeMemoryBytes != gib {
 		t.Fatalf("free = %d of %d, want 1 GiB of 4 GiB: the slice has 1 GiB left even though the service has 3", got.FreeMemoryBytes, got.TotalMemoryBytes)
+	}
+}
+
+func TestContainerSensor_Apply_LoadCountsTheTightestCap(t *testing.T) {
+	for name, tc := range map[string]struct {
+		files map[string]string
+		total float64
+		load  float64
+	}{
+		"pinned slice": {map[string]string{
+			"cpuset.cpus.effective":                            "0-23",
+			"ci.slice/cpuset.cpus.effective":                   "0-3",
+			"ci.slice/sparkwing.service/cpuset.cpus.effective": "0-3",
+		}, 4, 3},
+		"service capped inside a busy slice": {map[string]string{
+			"ci.slice/cpu.max":                   "400000 100000",
+			"ci.slice/sparkwing.service/cpu.max": "200000 100000",
+		}, 2, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.files["cpu.stat"] = "usage_usec 0\n"
+			tc.files["ci.slice/cpu.stat"] = "usage_usec 0\n"
+			tc.files["ci.slice/sparkwing.service/cpu.stat"] = "usage_usec 0\n"
+			root := writeCgroupV2(t, tc.files)
+			mustWrite(t, filepath.Join(root, "proc", "self", "cgroup"), "0::/ci.slice/sparkwing.service\n")
+			s := newContainerSensor(root)
+			base := time.Unix(0, 0)
+			s.now = func() time.Time { return base }
+			s.apply(HostStat{TotalCores: 24})
+			for _, dir := range []string{"", "ci.slice"} {
+				mustWrite(t, filepath.Join(root, "sys", "fs", "cgroup", dir, "cpu.stat"), "usage_usec 6000000\n")
+			}
+			s.now = func() time.Time { return base.Add(2 * time.Second) }
+			if got := s.apply(HostStat{TotalCores: 24}); !got.LoadMeasured || got.TotalCores != tc.total || got.LoadAverage != tc.load {
+				t.Fatalf("load = %v of %v, measured %t, want %v of %v", got.LoadAverage, got.TotalCores, got.LoadMeasured, tc.load, tc.total)
+			}
+		})
 	}
 }
