@@ -815,9 +815,7 @@ func (h *OwnerHost) finish(ctx context.Context, input RunInput, decision store.S
 	if err := context.Cause(ctx); err != nil {
 		return RunCompletion{}, err
 	}
-	switch runstate.RunState(decision.Outcome) {
-	case runstate.RunSuccess, runstate.RunDryRun, runstate.RunFailed, runstate.RunCancelled:
-	default:
+	if !runstate.RunState(decision.Outcome).Terminal() {
 		return RunCompletion{}, errors.New("schedule returned an invalid run verdict")
 	}
 	applied, err := h.Store.FinishRunAndUnit(ctx, runstate.FinishRunRequest{Unit: input.Owner.Owner, Transition: runstate.RunCompletion{RunID: runspec.RunID(input.RunID), Actor: input.Owner, Cause: runstate.RunFinish, Reason: decision.Reason}})

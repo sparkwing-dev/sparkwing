@@ -318,6 +318,16 @@ func RunStates() []RunState {
 	return []RunState{RunPending, RunRunning, RunSuccess, RunDryRun, RunFailed, RunCancelled}
 }
 
+// Terminal reports whether a run in this state has finished.
+func (s RunState) Terminal() bool {
+	switch s {
+	case RunSuccess, RunDryRun, RunFailed, RunCancelled:
+		return true
+	default:
+		return false
+	}
+}
+
 // RunCause distinguishes replay-safe lifecycle writes from trigger recovery that keeps the same run alive.
 type RunCause string
 

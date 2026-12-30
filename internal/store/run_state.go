@@ -435,12 +435,10 @@ func runVerdictTx(ctx context.Context, tx *storeTx, team Team, row RunRow) (runs
 		return "", err
 	}
 	decision := Decide(graph)
-	switch runstate.RunState(decision.Outcome) {
-	case runstate.RunSuccess, runstate.RunDryRun, runstate.RunFailed, runstate.RunCancelled:
-		return runstate.RunState(decision.Outcome), nil
-	default:
-		return "", errors.New("run has no terminal verdict")
+	if outcome := runstate.RunState(decision.Outcome); outcome.Terminal() {
+		return outcome, nil
 	}
+	return "", errors.New("run has no terminal verdict")
 }
 
 func writeOwnerRecoveryTx(ctx context.Context, tx *storeTx, target expiredUnit, owner ownerRecovery, status string, actor runstate.Actor, now time.Time) error {

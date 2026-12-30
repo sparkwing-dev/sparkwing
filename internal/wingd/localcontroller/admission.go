@@ -34,7 +34,7 @@ func (c *localController) IsRunTerminal(runID wingwire.RunID) (bool, error) {
 		return false, nil
 	}
 	row, err := c.tenant.ReadRun(context.Background(), string(runID))
-	return terminal(row.State) || row.CancelRequestedAt != nil, err
+	return row.State.Terminal() || row.CancelRequestedAt != nil, err
 }
 
 func (c *localController) FinalizeCancelledRuns(runIDs []string, reason string) error {
@@ -60,7 +60,7 @@ func (c *localController) FinalizeCancelledRuns(runIDs []string, reason string) 
 func (c *localController) cancelRun(runID, reason string, actor runstate.Actor) error {
 	ctx := context.Background()
 	row, err := c.tenant.ReadRun(ctx, runID)
-	if err != nil || terminal(row.State) || row.CancelRequestedAt != nil {
+	if err != nil || row.State.Terminal() || row.CancelRequestedAt != nil {
 		return err
 	}
 	_, err = c.tenant.TransitionRun(ctx, runstate.RunTransition{
@@ -73,10 +73,6 @@ func (c *localController) cancelRun(runID, reason string, actor runstate.Actor) 
 		}
 	}
 	return err
-}
-
-func terminal(state runstate.RunState) bool {
-	return state == runstate.RunSuccess || state == runstate.RunDryRun || state == runstate.RunFailed || state == runstate.RunCancelled
 }
 
 func (c *localController) LoadMachineAdmission(ctx context.Context) ([]byte, error) {

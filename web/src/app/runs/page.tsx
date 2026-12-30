@@ -4434,6 +4434,7 @@ function StreamingLogs({
   findCurrentLine?: number | null;
 }) {
   const [lines, setLines] = useState<string[]>([]);
+  const [interrupted, setInterrupted] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const parsed = useMemo(() => parseLogLines(lines), [lines]);
 
@@ -4444,9 +4445,10 @@ function StreamingLogs({
       const incoming = (e.data as string).split("\n").filter((s) => s !== "");
       setLines((prev) => [...prev, ...incoming]);
     };
-    es.onerror = () => {
-      es.close();
-    };
+    es.addEventListener("stream_end", () => es.close());
+    // The stream reconnects by itself unless the controller refuses it.
+    es.onopen = () => setInterrupted(false);
+    es.onerror = () => setInterrupted(true);
     return () => es.close();
   }, [runID, nodeID]);
 
@@ -4454,11 +4456,17 @@ function StreamingLogs({
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [lines.length]);
 
+  const notice = interrupted && (
+    <div role="status" className="text-sm text-[var(--warning)] p-4">
+      Live log interrupted. Newer lines may be missing. Reload the page if it does not resume.
+    </div>
+  );
   if (lines.length === 0) {
-    return <div className="text-sm text-[var(--muted)] p-4">streaming...</div>;
+    return notice || <div className="text-sm text-[var(--muted)] p-4">streaming...</div>;
   }
   return (
     <>
+      {notice}
       <LogBucketView
         parsed={parsed}
         jobId={`${runID}-${nodeID}`}
