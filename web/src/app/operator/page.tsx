@@ -346,7 +346,7 @@ function WaitlistView({ onTotal }: { onTotal: (n: number) => void }) {
         <div className="px-4 py-3 flex items-center gap-3 border-t border-[var(--border)] text-sm">
           <button
             className={quietButtonClass}
-            disabled={turning || offset === 0}
+            disabled={busy || turning || offset === 0}
             onClick={() => turnTo(Math.max(offset - waitlistPageSize, 0))}
           >
             Newer
@@ -356,7 +356,7 @@ function WaitlistView({ onTotal }: { onTotal: (n: number) => void }) {
           </span>
           <button
             className={quietButtonClass}
-            disabled={turning || offset + rows.length >= page.total}
+            disabled={busy || turning || offset + rows.length >= page.total}
             onClick={() => turnTo(offset + waitlistPageSize)}
           >
             Older
