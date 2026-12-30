@@ -42,6 +42,11 @@ runs execute in-process through the native owner, as a Cloud plan pod does.
 bound of the same size, because their hosting waits for jobs to finish. Claims
 offer only kinds with available capacity. A full job pool leaves trigger claims
 eligible whenever an owner slot is available.
+On the private local runner a run owner holds its slot only until its plan is
+accepted. It never takes one again, so neither its group waits nor its child
+awaits depend on a slot. The rest of this section describes the other owners
+and directly claimed jobs.
+
 A job waiting for a group releases its runner slot. A directly claimed job uses
 a work slot. A job hosted by a trigger shares the run's owner slot. On a group
 grant the runner tries to reacquire its slot immediately. If another award holds
@@ -51,12 +56,8 @@ its slot until inventory becomes available, cancellation is recorded for the
 job or run, or the store records a terminal outcome for the job. A sibling can
 suspend while the owner waits to reacquire inventory.
 
-Child awaits also release their slot. An already-started owner in the private
-local runner can resume a child wait when its slot is busy. Its job can then
-finish and release permits another owner needs. Other hosts reacquire their slot
-before the SDK continues. A resumed local owner counts against new owner claims
-and the runner's reported slot usage until it suspends again or exits. The
-waiting job retains its concurrency-group permits and machine admission lease.
+Child awaits also release their slot. The host reacquires it before the SDK
+continues. The waiting job retains its concurrency-group permits and machine admission lease.
 Claim selection leaves jobs unclaimed while their queue-policy groups have no
 capacity. It reuses admission's scoped keys, weighted budgets and FIFO checks;
 selection reserves no group and retries against current state on every poll.

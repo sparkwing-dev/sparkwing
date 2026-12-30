@@ -44,6 +44,7 @@ func TestAnEnrolledRunnerKeepsItsConfiguredRunLimit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		units, _ := holdRunnerUnits(t, capability.UnitTrigger, 2, false)
 		first := <-units
+		nodehost.Prepared(first.ctx)
 		synctest.Wait()
 		select {
 		case <-units:

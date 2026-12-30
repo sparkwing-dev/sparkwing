@@ -43,8 +43,8 @@ type LoopConfig struct {
 	PollInterval  time.Duration
 	IdleExit      time.Duration
 	ClaimUntil    time.Time
-	// LocalController lets an already-started run owner resume a child wait
-	// without blocking on owner inventory in the private local runner.
+	// LocalController marks the private local runner, where a run owner holds
+	// its slot only until its plan is accepted.
 	LocalController bool
 	// VersionPinned stops self-update toward a newer release: a GitHub Actions
 	// job gets its version from .sparkwing/go.mod, and a restarted process
@@ -428,8 +428,8 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 				}
 			}
 			if localOwner {
-				// safety: only preparing a run is work the machine queue cannot see. A prepared run's jobs queue
-				// there, so it gives the slot up for good and never waits for it again.
+				// safety: the slot bounds source fetches, compiles and planning, which the machine queue cannot see.
+				// A prepared run's jobs queue there, so it gives the slot up for good and never waits for it again.
 				hostCtx = nodehost.WithPrepared(hostCtx, suspendSlot)
 			} else {
 				hostCtx = nodehost.WithAwaitSlot(hostCtx, func() func(context.Context) {

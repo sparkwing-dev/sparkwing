@@ -73,6 +73,7 @@ The modes are:
 
 - `off` does not gate CPU or memory. The daemon still owns run lifecycle,
   measurement and machine queue visibility. Store-owned concurrency groups still apply.
+  Every local run executes as soon as it is prepared, however many there are.
 - `auto` uses measured duration and resource profiles, weighted workload
   classes, bounded short-job backfill, and aging. It is the default.
 - `custom` runs the deterministic scheduler with operator-selected weights,
