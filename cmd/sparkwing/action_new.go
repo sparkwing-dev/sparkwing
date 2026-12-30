@@ -253,10 +253,9 @@ var triggerBlocks = map[string]string{
       # to this repository; see ` + "`sparkwing docs read --topic github-app`" + `.
       pull_request: {}
 `,
-	"push": `      # Fires on any branch. Add ` + "`branches: [main]`" + ` or
-      # ` + "`paths: [\"**/*.go\"]`" + ` to narrow it. Events arrive
-      # once the Sparkwing GitHub App is connected to this repository; see
-      # ` + "`sparkwing docs read --topic github-app`" + `.
+	"push": `      # Fires on any branch. Add ` + "`branches: [main]`" + ` to narrow it.
+      # Events arrive once the Sparkwing GitHub App is connected to this
+      # repository; see ` + "`sparkwing docs read --topic github-app`" + `.
       push: {}
 `,
 	"schedule": `      # Cron cadence, read in UTC. 09:00 daily. ` + "`where`" + ` is required
