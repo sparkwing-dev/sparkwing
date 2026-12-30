@@ -459,13 +459,12 @@ checks the section covers any schema or wire change since the previous tag,
 aligns scaffold and pipeline SDK pins to the chosen version with local replacements,
 then commits, adds an annotated `vX.Y.Z` tag to that commit and pushes the tag
 with a merge of the commit into `main`. Run it from the sparkwing checkout under
-a temporary home,
-which the pipeline requires so a
-newer embedded schema cannot migrate the operational runs store. The release
-factory validates the home before intake opens the store, including for a dry
-run. An unset `SPARKWING_HOME` or `$HOME/.sparkwing` is refused with
-`isolated_home_required` and a temporary-home remedy. The host supplies that
-fixed guidance even before secret discovery completes:
+a temporary home, which the pipeline requires so a newer embedded schema cannot
+migrate the operational runs store. The release factory validates the home
+before intake opens the store, including for a dry run. An unset
+`SPARKWING_HOME` or `$HOME/.sparkwing` is refused with `isolated_home_required`
+and a temporary-home remedy. The host supplies that fixed guidance even before
+secret discovery completes:
 
 ```bash
 SPARKWING_HOME="$(mktemp -d)" sparkwing run release --dry-run

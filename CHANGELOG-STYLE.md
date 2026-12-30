@@ -206,8 +206,8 @@ Before cutting `vX.Y.Z`, the agent applies this rubric to the fragments in
    `(Breaking)` marker inline after the scope.
 3. **Check the migration guide.** Each link a breaking entry carries
    needs its H2 in a `docs/migrations/unreleased/` fragment. The release
-   pipeline rolls the guide and the index; it refuses to tag when a link names no
-   section, because the prose is yours to write.
+   pipeline rolls the guide and the index; it refuses to tag when a link
+   names no section, because the prose is yours to write.
 4. **Optional polish.** Tighten prose; merge near-duplicate entries
    (e.g., two `### Added` fragments for related work); pull pure
    internal-cleanup entries that don't belong (those are dev-facing,
@@ -222,8 +222,8 @@ with the tag, and GH Actions extracts the section as the GitHub Release body.
 `--dry-run` prints what it would rename, repoint and index without writing
 anything.
 
-The hosted workflow does not run the release checks. Before pushing a tag by hand, run
-`sparkwing run release-verify -- --version vX.Y.Z` on its source.
+The hosted workflow does not run the release checks. Before pushing a tag by
+hand, run `sparkwing run release-verify -- --version vX.Y.Z` on its source.
 
 ## Unreleased links
 
