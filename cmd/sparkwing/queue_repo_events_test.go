@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,16 +46,29 @@ func TestRenderQueue_PrettyRendersRepolessRowsAsDash(t *testing.T) {
 	if err := renderQueue(&buf, sampleQueueState(), "pretty"); err != nil {
 		t.Fatalf("render: %v", err)
 	}
-	out := buf.String()
-	holderLine := ""
+	if got, want := queueColumn(t, buf.String(), "REPO"), []string{"-", "-"}; !slices.Equal(got, want) {
+		t.Fatalf("REPO cells = %q, want %q:\n%s", got, want, &buf)
+	}
+}
+
+func queueColumn(t *testing.T, out, column string) []string {
+	t.Helper()
+	gap := regexp.MustCompile(` {2,}`)
+	var cells []string
+	index := -1
 	for _, line := range strings.Split(out, "\n") {
-		if strings.Contains(line, "run-holder") {
-			holderLine = line
+		row := gap.Split(strings.TrimSpace(line), -1)
+		if i := slices.Index(row, column); i >= 0 {
+			index = i
+			continue
 		}
+		if index < 0 || index >= len(row) {
+			index = -1
+			continue
+		}
+		cells = append(cells, row[index])
 	}
-	if holderLine == "" || !strings.Contains(holderLine, "-") {
-		t.Fatalf("repo-less holder row should carry a dash:\n%s", out)
-	}
+	return cells
 }
 
 func TestRenderQueue_PrettyEventsLineOmitsZeroCategories(t *testing.T) {

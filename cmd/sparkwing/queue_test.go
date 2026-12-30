@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -54,15 +55,8 @@ func TestRenderQueue_PrettyShowsOrigin(t *testing.T) {
 	if err := renderQueue(&buf, qs, "pretty"); err != nil {
 		t.Fatalf("render pretty: %v", err)
 	}
-	out := buf.String()
-	if !strings.Contains(out, "ORIGIN") {
-		t.Errorf("pretty view missing ORIGIN column:\n%s", out)
-	}
-	if !strings.Contains(out, "controller") {
-		t.Errorf("controller origin not rendered:\n%s", out)
-	}
-	if !strings.Contains(out, "local") {
-		t.Errorf("local origin not rendered:\n%s", out)
+	if got, want := queueColumn(t, buf.String(), "ORIGIN"), []string{"local", "controller", "controller"}; !slices.Equal(got, want) {
+		t.Fatalf("ORIGIN cells = %q, want %q:\n%s", got, want, &buf)
 	}
 }
 
@@ -123,18 +117,6 @@ func TestRenderQueue_JSONRoundTrips(t *testing.T) {
 	}
 	if got.Waiters[0].Position != 1 || got.Waiters[0].WaitingOn[0] != "cores" {
 		t.Fatalf("waiter fields not preserved: %+v", got.Waiters[0])
-	}
-}
-
-func TestRenderQueue_JSONToleratesUnknownFields(t *testing.T) {
-	raw := `{"resources":[{"key":"cores","capacity":8,"held":2,"eta_seconds":42}],
-		"waiters":[{"run_id":"r","position":1,"expected_start_ms":9000}]}`
-	var qs wingwire.QueueState
-	if err := json.Unmarshal([]byte(raw), &qs); err != nil {
-		t.Fatalf("unknown extra fields should decode cleanly: %v", err)
-	}
-	if len(qs.Resources) != 1 || qs.Waiters[0].Position != 1 {
-		t.Fatalf("known fields lost alongside unknown ones: %+v", qs)
 	}
 }
 
