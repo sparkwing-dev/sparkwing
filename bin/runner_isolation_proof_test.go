@@ -37,7 +37,7 @@ func testProofRefusesOutsideDisposableRunner(t *testing.T, script string) {
 	if err := os.MkdirAll(filepath.Join(ownedRecord, "imagegeneration"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(ownedRecord, "imagegeneration", "imagedata.json"), []byte("{}"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(ownedRecord, "imagegeneration", "imagedata.json"), []byte("{}"), 0o444); err != nil {
 		t.Fatal(err)
 	}
 	type refusal struct {
