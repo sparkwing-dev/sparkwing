@@ -1166,3 +1166,38 @@ func TestTickStoresALookupFailureWithoutTheResolverAddress(t *testing.T) {
 		t.Fatalf("fires: %+v, err=%v", fires, err)
 	}
 }
+
+func TestTickDoesNotLaunchBesideARunItCannotLookUp(t *testing.T) {
+	h := newHarness(t, at(t, "2026-01-01T00:00:30Z"))
+	row := armOne(t, h, writeRepo(t, "lookup", everyMinute))
+	tick := func(now string) TickReport {
+		t.Helper()
+		h.clock.set(at(t, now))
+		report, err := h.svc.Tick(t.Context(), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return report
+	}
+	if report := tick("2026-01-01T00:01:05Z"); report.Fired != 1 {
+		t.Fatalf("first fire: %+v", report)
+	}
+	h.launcher.activeErr = errors.New("run lookup unavailable")
+	for _, now := range []string{"2026-01-01T00:02:05Z", "2026-01-01T00:02:35Z", "2026-01-01T00:03:05Z"} {
+		report := tick(now)
+		if report.Fired != 0 || report.Failed != 1 || !strings.Contains(strings.Join(report.Errors, "\n"), "run lookup unavailable") {
+			t.Fatalf("tick at %s with an unanswered run lookup = %+v; want a reported failure and no launch", now, report)
+		}
+	}
+	if launches := h.launcher.launches(); len(launches) != 1 {
+		t.Fatalf("launched beside a run it could not look up: %v", launches)
+	}
+	h.launcher.activeErr = nil
+	if report := tick("2026-01-01T00:03:35Z"); report.Fired != 1 {
+		t.Fatalf("the due instant did not survive the failed lookups: %+v", report)
+	}
+	stored, err := teststore.ForTeam(t, h.store, store.DefaultTeam).GetCronSchedule(t.Context(), row.ID)
+	if err != nil || !stored.CursorAt.Equal(at(t, "2026-01-01T00:03:00Z")) {
+		t.Fatalf("cursor after recovery = %+v, %v", stored, err)
+	}
+}

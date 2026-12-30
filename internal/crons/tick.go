@@ -54,7 +54,8 @@ type Decision struct {
 // previous run is still active and its policy is skip, or a miss when the
 // instant fell outside the catch-up window. A persisted outcome moves the
 // cursor; one that fails to persist leaves the instant due for a later tick,
-// which may launch it again. Paused and undeclared rows fire
+// which may launch it again. A failed lookup of the previous run also leaves
+// the instant due, without launching. Paused and undeclared rows fire
 // nothing; their cursor and next due instant still move, so neither is
 // replayed when the schedule comes back.
 //
@@ -291,8 +292,11 @@ func (s *Service) resolveDue(ctx context.Context, sched store.CronSchedule, eval
 		active, err := s.Launcher.Active(ctx, sched, sched.LastRunID, eval.catchUp)
 		switch {
 		case err != nil:
+			// safety: the previous run may still be going, so the instant stays due and every tick reports the failure.
+			report.Failed++
 			report.Errors = append(report.Errors,
 				fmt.Sprintf("%s: check run %s: %v", DisplayName(sched), sched.LastRunID, err))
+			return
 		case active:
 			outcome = store.CronOutcomeSkippedOverlap
 			detail = fmt.Sprintf("run %s is still going and overlap is %q", sched.LastRunID, store.CronOverlapSkip)
