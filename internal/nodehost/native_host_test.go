@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
@@ -113,7 +114,7 @@ func TestNativeHostDefaultExpansionUsesSharedEvaluator(t *testing.T) {
 		t.Fatal(err)
 	}
 	body, _, failure, err := owner.Expand(t.Context(), input, state.row, StorageBinding{})
-	if !bound || err != nil || len(body) != 0 || failure == nil || failure.MaskedError != "generator failed (details withheld: secret declarations unavailable)" {
+	if !bound || err == nil || !strings.Contains(err.Error(), refused.Error()) || len(body) != 0 || failure != nil {
 		t.Fatalf("body=%s failure=%+v error=%v", body, failure, err)
 	}
 }
@@ -211,7 +212,7 @@ func TestNativeHostSkipPolicyUsesSharedEvaluator(t *testing.T) {
 	}
 	run := RunInput{GrantedRunner: input.GrantedRunner}
 	request, err := releasedRequest(owner, t.Context(), run, input.Accepted, input.Entry, state.row, store.DecisionReady)
-	if err != nil || request != nil || len(layers) != 0 || len(state.changes) != 1 || state.changes[0].To != runstate.NodeFailed || state.changes[0].Extra.Result.MaskedError != refused.Error() {
+	if err == nil || !strings.Contains(err.Error(), refused.Error()) || request != nil || len(layers) != 0 || len(state.changes) != 0 {
 		t.Fatalf("request=%+v layers=%v changes=%+v error=%v", request, layers, state.changes, err)
 	}
 }

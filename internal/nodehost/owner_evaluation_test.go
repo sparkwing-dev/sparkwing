@@ -18,10 +18,23 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/nodeproto"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
+	"github.com/sparkwing-dev/sparkwing/internal/store"
 
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
+
+type unreadableSnapshotStore struct {
+	*executorStore
+	err error
+}
+
+func (s *unreadableSnapshotStore) ReadSnapshot(ctx context.Context, runID string) (store.RunSnapshot, error) {
+	if s.err != nil {
+		return store.RunSnapshot{}, s.err
+	}
+	return s.executorStore.ReadSnapshot(ctx, runID)
+}
 
 func evaluationFixture(t *testing.T) (EvaluationInput, *executorStore, evaluationDependencies, *executorProcess) {
 	t.Helper()
@@ -170,6 +183,39 @@ func TestOwnerEvaluationRefusesFreshIdentifierAfterIssuance(t *testing.T) {
 	body, _, failure, err = host.evaluateExpansion(t.Context(), in)
 	if err != nil || failure != nil || len(body) == 0 {
 		t.Fatalf("issued credential invalidated accepted topology: body=%s failure=%+v error=%v", body, failure, err)
+	}
+}
+
+func TestOwnerEvaluationReturnsOutagesInsteadOfAGeneratorFailure(t *testing.T) {
+	outage := errors.New("connection refused")
+	for name, setup := range map[string]func(*evaluationDependencies, *executorStore){
+		"result storage": func(d *evaluationDependencies, _ *executorStore) {
+			d.ReadOutput = func(context.Context, runspec.NodeRef, int64) (json.RawMessage, error) { return nil, outage }
+		},
+		"process start": func(d *evaluationDependencies, _ *executorStore) {
+			d.Start = func(context.Context, EvaluationInput) (ExecutorProcess, error) { return nil, outage }
+		},
+		"run snapshot after the process started": func(d *evaluationDependencies, st *executorStore) {
+			broken := &unreadableSnapshotStore{executorStore: st}
+			start := d.Start
+			d.Store, d.Start = broken, func(ctx context.Context, input EvaluationInput) (ExecutorProcess, error) {
+				broken.err = outage
+				return start(ctx, input)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			in, st, deps, _ := evaluationFixture(t)
+			setup(&deps, st)
+			h, err := newOwnerEvaluator(deps)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _, failure, err := h.evaluateExpansion(t.Context(), in)
+			if err == nil || !strings.Contains(err.Error(), outage.Error()) || failure != nil || len(body) != 0 {
+				t.Fatalf("outage = body %s, failure %+v, error %v; want the error and no generator failure", body, failure, err)
+			}
+		})
 	}
 }
 
