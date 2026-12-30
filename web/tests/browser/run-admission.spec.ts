@@ -121,14 +121,17 @@ test("a rerun held back by the rate limit says it was not sent", async ({ page }
     sent++;
     await route.fulfill({ status: 429, json: { error: { code: "rate_limited", message: "too many requests" } } });
   }, true);
+  await page.clock.install();
   await page.goto("/runs");
   const runNow = page.locator('[data-run-id="unfunded"]').getByRole("button", { name: "Run now", exact: true });
   const toasts = page.getByRole("button", { name: "dismiss" }).locator("xpath=preceding-sibling::span");
+  await expect(runNow).toBeVisible();
+  await page.clock.pauseAt(Date.now() + 1_000);
   await runNow.click();
   await expect(toasts).toHaveText(["too many requests"]);
   await page.getByRole("button", { name: "dismiss" }).click();
   await runNow.click();
-  await expect(toasts).toHaveText(["The rerun for unfunded was not sent: rate-limited -- wait a few seconds, then try again."]);
+  await expect(toasts).toHaveText(["The rerun for unfunded was not sent: rate-limited -- backing off."]);
   expect(sent).toBe(1);
 });
 
@@ -142,16 +145,20 @@ test("an unconfirmed rerun stays unconfirmed when its retry is not sent", async 
   }, true);
   await page.route("**/api/v1/runs?*", (route) =>
     limited ? route.fulfill({ status: 429, json: { error: { code: "rate_limited", message: "too many requests" } } }) : route.fallback());
+  await page.clock.install();
   await page.goto("/runs");
   const runNow = page.locator('[data-run-id="unfunded"]').getByRole("button", { name: "Run now", exact: true });
   const toasts = page.getByRole("button", { name: "dismiss" }).locator("xpath=preceding-sibling::span");
   const unconfirmed = "Could not confirm the rerun for unfunded. Retry the same action to check the same request safely.";
-  const refused = page.waitForResponse((response) => response.status() === 429);
+  await expect(runNow).toBeVisible();
+  await page.clock.pauseAt(Date.now() + 1_000);
   await runNow.click();
   await expect(toasts).toHaveText([unconfirmed]);
-  await refused;
   await page.getByRole("button", { name: "dismiss" }).click();
   await expect(toasts).toHaveCount(0);
+  const refused = page.waitForResponse((response) => response.status() === 429);
+  await page.clock.runFor(10_000);
+  await refused;
   await runNow.click();
   await expect(toasts).toHaveText([unconfirmed]);
   expect(sent).toBe(1);

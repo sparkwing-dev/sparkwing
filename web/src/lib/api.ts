@@ -118,7 +118,7 @@ export function authFetch(
     return Promise.reject(new RequestNotSentError("session ended -- sign in again"));
   }
   if (Date.now() < _backoffUntil) {
-    return Promise.reject(new RequestNotSentError("rate-limited -- wait a few seconds, then try again"));
+    return Promise.reject(new RequestNotSentError("rate-limited -- backing off"));
   }
   const controller = new AbortController();
   const timeout = timeoutMs === null ? undefined : setTimeout(() => controller.abort(new RequestTimeoutError(timeoutMs)), timeoutMs);

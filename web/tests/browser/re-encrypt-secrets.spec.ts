@@ -172,6 +172,7 @@ test("a re-encryption held back by the rate limit says it did not start", async 
   await page.goto("/operator?view=secrets");
   await page.getByRole("button", { name: "Verify secrets", exact: true }).click();
   await page.getByRole("textbox", { name: "Type RE-ENCRYPT to confirm" }).fill("RE-ENCRYPT");
+  await page.clock.pauseAt(Date.now() + 1_000);
   await page.route("**/api/v1/approvals*", (route) => route.fulfill({ status: 429, json: {} }));
   const limited = page.waitForResponse((response) => response.status() === 429);
   await page.clock.runFor(10_000);

@@ -83,7 +83,7 @@ describe("operator reseal API", () => {
     t.mock.timers.enable({ apis: ["Date"] });
     response = () => Response.json({ error: { message: "slow down" } }, { status: 429 });
     await assert.rejects(lib.requestReseal(true));
-    await assert.rejects(lib.requestReseal(false), { message: "The request was not sent: rate-limited -- wait a few seconds, then try again." });
+    await assert.rejects(lib.requestReseal(false), { message: "The request was not sent: rate-limited -- backing off." });
     assert.equal(calls.length, 1);
   });
 
