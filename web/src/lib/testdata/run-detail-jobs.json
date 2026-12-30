@@ -160,10 +160,12 @@
     {
       "id": "deploy",
       "status": "pending",
+      "status_detail": "waiting for a runner to pick up this run",
       "generation": 0,
       "attempt": 0,
       "state_seq": 0,
       "expansion": "",
+      "waiting_since": "2026-10-28T05:02:07Z",
       "needs": [
         "test"
       ],

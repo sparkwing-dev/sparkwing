@@ -13,7 +13,7 @@ import (
 
 const (
 	// safety: unclaimed work is judged only after it has waited this long.
-	claimAttentionGrace = 30 * time.Second
+	claimAttentionGrace = store.ClaimAttentionGrace
 	agentOnlineWithin   = 2 * time.Minute
 )
 

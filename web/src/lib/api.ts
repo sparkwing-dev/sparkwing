@@ -262,6 +262,8 @@ export interface Node {
   duration_ms: number;
   execution_attempts?: ExecutionAttempt[];
   status_detail?: string;
+  waiting_since?: string;
+  waited_ms?: number;
   // failure_reason is the latest attempt's failure reason.
   failure_reason?: string;
   annotations?: string[];
@@ -392,6 +394,8 @@ export interface JobDetailWire {
   status: string;
   outcome?: string;
   status_detail?: string;
+  waiting_since?: string;
+  waited_ms?: number;
   error?: string;
   generation: number;
   attempt: number;
@@ -571,6 +575,8 @@ export function runDetailView(
       approval: job.approval,
       error: job.error || undefined,
       status_detail: job.status_detail || undefined,
+      waiting_since: job.waiting_since,
+      waited_ms: job.waited_ms,
       started_at: job.started_at,
       finished_at: job.finished_at,
       duration_ms: durationMs(job.started_at, job.finished_at),

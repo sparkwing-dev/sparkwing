@@ -36,6 +36,7 @@ type ProcessServices struct {
 	activity       *nativeProcessActivity
 	observeTiming  func(otelutil.OperationTiming)
 	metrics        *jobMetrics
+	childCores     *awaitChildCores
 	SourceBindings capability.BindingChecker
 	RunID          string
 	Job            nodewire.JobSpec

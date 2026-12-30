@@ -8,12 +8,14 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
+	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
 type awaitChildCores struct {
 	parentRun, parentJob, participant string
 	queue                             func(context.Context) (wingwire.QueueState, error)
 	held                              func(context.Context, uint64) bool
+	log                               func(context.Context, nodewire.FrameLog) error
 	mu                                sync.Mutex
 	nextProbe                         time.Time
 	warned                            bool
@@ -29,6 +31,7 @@ func (a *awaitChildCores) check(ctx context.Context, logger *slog.Logger, child 
 		return
 	}
 	a.nextProbe = now.Add(5 * time.Second)
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
 	defer cancel()
 	state, err := a.queue(ctx)
@@ -82,10 +85,19 @@ func (a *awaitChildCores) check(ctx context.Context, logger *slog.Logger, child 
 		}
 		if a.held(ctx, state.AdmissionRevision) && ctx.Err() == nil {
 			a.warned = true
-			logger.WarnContext(ctx, blocker+" may be blocking AwaitChild",
+			message := blocker + " may be blocking AwaitChild"
+			hint := "Provide more local " + label + " capacity, or let the parent finish after StartChild if it can proceed independently."
+			logger.WarnContext(ctx, message,
 				"parent_run", a.parentRun, "parent_job", a.parentJob, "child_run", child,
 				"parent_held_"+unit, amount(parentHeld), "child_requested_"+unit, amount(requested), "available_"+unit, amount(available),
-				"hint", "Provide more local "+label+" capacity, or let the parent finish after StartChild if it can proceed independently.")
+				"hint", hint)
+			if a.log != nil {
+				logCtx, cancel := context.WithTimeout(context.WithoutCancel(parent), 250*time.Millisecond)
+				defer cancel()
+				if err := a.log(logCtx, nodewire.FrameLog{TS: now.UTC().Format(time.RFC3339Nano), Level: "warn", Event: "await_child_blocked", Message: message + " on run " + child + ". " + hint}); err != nil {
+					logger.WarnContext(ctx, "AwaitChild warning did not reach the run log", "err", err)
+				}
+			}
 		}
 		return
 	}

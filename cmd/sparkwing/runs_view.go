@@ -207,7 +207,11 @@ func writeRunDetail(out io.Writer, detail controllerwire.RunDetail, opts runStat
 	if opts.format == "plain" {
 		fmt.Fprintln(&text, opsview.DisplayText(detail.Status))
 	} else {
-		fmt.Fprintf(&text, "%s\t%s\t%s\n", opsview.DisplayText(detail.ID), opsview.DisplayText(detail.Inputs.Pipeline), opsview.DisplayText(detail.Status))
+		status := detail.Status
+		if waiting := runWaitText(detail); waiting != "" {
+			status += ", " + waiting
+		}
+		fmt.Fprintf(&text, "%s\t%s\t%s\n", opsview.DisplayText(detail.ID), opsview.DisplayText(detail.Inputs.Pipeline), opsview.DisplayText(status))
 	}
 	if wait := detail.RunnerSlotWait; wait != nil {
 		fmt.Fprintf(&text, "waiting for a runner slot (%d/%d in use)\n", wait.Used, wait.Capacity)
@@ -291,9 +295,30 @@ func jobDetailText(detail controllerwire.RunDetail, job controllerwire.JobDetail
 		}
 	}
 	if job.StatusDetail == "" {
-		return opsview.DisplayText(reason, failureLineBytes)
+		reason = opsview.DisplayText(reason, failureLineBytes)
 	}
-	return reason
+	wait := ""
+	if job.WaitingSince != nil {
+		wait = "waited " + waitedSince(*job.WaitingSince) + " so far"
+	} else if job.WaitedMS != nil && *job.WaitedMS >= time.Second.Milliseconds() {
+		wait = "waited " + shortDuration(time.Duration(*job.WaitedMS)*time.Millisecond) + " to start"
+	}
+	if reason != "" && wait != "" {
+		return reason + " (" + wait + ")"
+	}
+	return reason + wait
+}
+
+func waitedSince(since time.Time) string {
+	return shortDuration(max(0, time.Since(since)))
+}
+
+func runWaitText(detail controllerwire.RunDetail) string {
+	job := detail.WaitingJob()
+	if job == nil {
+		return ""
+	}
+	return fmt.Sprintf("no job executing: %s %s (waited %s so far)", job.ID, job.StatusDetail, waitedSince(*job.WaitingSince))
 }
 
 // jobFailureText prefers the job's recorded error, the only account of a failure reported before any attempt started.

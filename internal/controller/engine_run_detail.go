@@ -39,8 +39,6 @@ type RunStatusFacts struct {
 	Failures               []store.RunFailure
 	JobResults             []store.JobResult
 	Notices                []engineid.Notice
-	// HostIneligible explains ready jobs a local run's hosting machine cannot execute.
-	HostIneligible map[string]string
 }
 
 func (s *EngineController) handleRunDetail(w http.ResponseWriter, r *http.Request, a capability.Authorized) error {
@@ -147,9 +145,6 @@ func runDetailResponse(target capability.Target, facts RunStatusFacts) (controll
 			job.Reason, job.StatusDetail = store.FailureExpansionFailed, "expansion_failed: the generated jobs were not added"
 		}
 		job.Summary, job.Annotations = results[job.ID].Summary, results[job.ID].Annotations
-		if reason := facts.HostIneligible[job.ID]; reason != "" && job.StatusDetail == "" {
-			job.StatusDetail = reason
-		}
 		detail.Jobs = append(detail.Jobs, job)
 	}
 	if err := fillJobDeclarations(detail.Jobs, nodes, facts.Snapshot); err != nil {
@@ -327,7 +322,7 @@ func (s *EngineController) readStoredRunStatus(ctx context.Context, team store.T
 }
 
 func (s *EngineController) runViewStatus(ctx context.Context, view store.RunView) (RunStatusFacts, error) {
-	facts := RunStatusFacts{Reason: view.Reason, SecretPreflightRefusal: view.SecretPreflightRefusal, Snapshot: view.Snapshot, Attempts: view.Attempts, Logs: view.Logs, OwnerClaims: view.OwnerClaims, Failures: view.Failures, JobResults: view.JobResults, HostIneligible: view.HostIneligible}
+	facts := RunStatusFacts{Reason: view.Reason, SecretPreflightRefusal: view.SecretPreflightRefusal, Snapshot: view.Snapshot, Attempts: view.Attempts, Logs: view.Logs, OwnerClaims: view.OwnerClaims, Failures: view.Failures, JobResults: view.JobResults}
 	if spec := view.Snapshot.Run.Spec; spec != nil && spec.Resolved.Engine.Pin.SDK == engineid.GoSDK && spec.Resolved.Engine.Pin.Replacement != "" {
 		// bug: a replacement runs the installed engine, which Resolve never holds to release policy, and a main
 		// build's engine version is a pseudo-version that Evaluate refuses as an invalid release.

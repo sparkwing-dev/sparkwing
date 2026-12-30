@@ -70,11 +70,14 @@ const unawaitedChildrenQuery = `SELECT c.team,c.id,c.parent_run_id,c.parent_node
 	 ORDER BY c.team,c.id LIMIT ?`
 
 func (o *Operator) unawaitedChildrenQuery() string {
-	detached := `COALESCE(json_extract(c.lineage_json, '$.detached'),0)=0`
-	if o.s.dialect == DialectPostgres {
-		detached = `COALESCE((convert_from(c.lineage_json,'UTF8')::jsonb->>'detached')::boolean,false)=false`
+	return fmt.Sprintf(unawaitedChildrenQuery, attachedChildSQL(o.s.dialect))
+}
+
+func attachedChildSQL(dialect Dialect) string {
+	if dialect == DialectPostgres {
+		return `COALESCE((convert_from(c.lineage_json,'UTF8')::jsonb->>'detached')::boolean,false)=false`
 	}
-	return fmt.Sprintf(unawaitedChildrenQuery, detached)
+	return `COALESCE(json_extract(c.lineage_json, '$.detached'),0)=0`
 }
 
 // safety: only the creating job attempt can await a child (fresh invocation key per attempt), so an ended job or

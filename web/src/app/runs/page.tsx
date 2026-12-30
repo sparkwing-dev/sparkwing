@@ -65,6 +65,7 @@ import {
   runListQuery,
 } from "@/lib/runsPaging";
 import { useCurrentTime } from "@/lib/useCurrentTime";
+import { jobWaitText, waitingNode } from "@/lib/jobWait";
 import { hasTimestamp, runElapsedMs, runStartedAt, runTimestamp } from "@/lib/runTime";
 import {
   fmtAgo,
@@ -3202,6 +3203,7 @@ function RunDetailPane({
     findQuery.trim() ? findCounts : null,
   );
 
+  const waiting = waitingNode(run, nodes);
   const selectedId = selected?.id ?? null;
   const tabContentRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -3223,7 +3225,12 @@ function RunDetailPane({
       <div className="border-b border-[var(--border)] shrink-0">
         <div data-testid="run-header" className="flex flex-wrap items-center gap-2 px-4 py-2 text-xs min-w-0">
           <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full break-words [overflow-wrap:anywhere]">
-            <StatusLabel status={run.status} />
+            <StatusLabel status={waiting ? "waiting" : run.status} />
+            {waiting && (
+              <span className="text-yellow-400">
+                No job executing: {waiting.id} {jobWaitText(waiting)}
+              </span>
+            )}
             <span className="text-cyan-400">{repoLabel(run)}</span>
             <span className="text-[var(--muted)]">/</span>
             <span className="font-bold text-sm text-violet-300">
@@ -3616,7 +3623,7 @@ function SingleNodeLogs({
   if (node.status === "pending") {
     return (
       <div className="text-sm text-[var(--muted)]">
-        Node is pending -- waiting for dependencies.
+        {jobWaitText(node) || "This job has not started."}
       </div>
     );
   }
@@ -3660,12 +3667,13 @@ function NodeLogSummary({ node }: { node: RunNode }) {
     outcome === "failed" || node.status === "failed" || !!node.error;
   const isRunning = !node.finished_at && node.status !== "pending";
   const annotations = collectNodeAnnotations(node);
+  const wait = jobWaitText(node);
   if (
     !isFailed &&
     !isRunning &&
     !node.failure_reason &&
     !node.error &&
-    !node.status_detail &&
+    !wait &&
     annotations.length === 0
   ) {
     return null;
@@ -3705,9 +3713,9 @@ function NodeLogSummary({ node }: { node: RunNode }) {
           dangerouslySetInnerHTML={{ __html: ansiToHtml(node.error) }}
         />
       )}
-      {!node.error && node.status_detail && (
+      {!node.error && wait && (
         <div className="mt-1 font-mono text-[11px] text-[var(--muted)] whitespace-pre-wrap break-words">
-          {node.status_detail}
+          {wait}
         </div>
       )}
       {annotations.length > 0 && (

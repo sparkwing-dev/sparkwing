@@ -24,8 +24,12 @@ func renderRunList(ctx context.Context, reader controllerwire.RunReader, out, di
 			return err
 		}
 	} else {
+		waits, err := runListWaits(ctx, reader, page, o)
+		if err != nil {
+			return err
+		}
 		for _, run := range page.Runs {
-			if err := writeListedRun(out, run, o.format, o.quiet); err != nil {
+			if err := writeListedRun(out, run, o.format, o.quiet, waits[run.ID]); err != nil {
 				return err
 			}
 		}
@@ -33,7 +37,37 @@ func renderRunList(ctx context.Context, reader controllerwire.RunReader, out, di
 	return writePageInfo(out, diagnostics, page.NextCursor, page.Truncated, o.format, o.quiet)
 }
 
-func writeListedRun(out io.Writer, run controllerwire.RunDetail, format string, quiet bool) error {
+// perf: a summary page carries no jobs, so one more read, made only when the page shows a running run, says which wait.
+func runListWaits(ctx context.Context, reader controllerwire.RunReader, page controllerwire.RunPage, o runListOptions) (map[string]string, error) {
+	running := 0
+	for _, run := range page.Runs {
+		if run.Status == "running" {
+			running++
+		}
+	}
+	if running == 0 || o.quiet || o.format == "plain" {
+		return nil, nil
+	}
+	if page.View == controllerwire.RunViewSummary {
+		query := o.query
+		query.View = ""
+		// safety: a cursor is bound to its selection, so a later page is read again as it was selected.
+		if query.Cursor == "" {
+			query.Status, query.Limit = "running", running
+		}
+		var err error
+		if page, err = reader.ListRuns(ctx, query); err != nil {
+			return nil, err
+		}
+	}
+	waits := map[string]string{}
+	for _, run := range page.Runs {
+		waits[run.ID] = runWaitText(run)
+	}
+	return waits, nil
+}
+
+func writeListedRun(out io.Writer, run controllerwire.RunDetail, format string, quiet bool, waiting string) error {
 	if quiet || format == "plain" {
 		if format == "json" {
 			return json.NewEncoder(out).Encode(struct {
@@ -56,7 +90,8 @@ func writeListedRun(out io.Writer, run controllerwire.RunDetail, format string, 
 			RetryReason string     `json:"retry_reason,omitempty"`
 			StartedAt   *time.Time `json:"started_at,omitempty"`
 			FinishedAt  *time.Time `json:"finished_at,omitempty"`
-		}{run.ID, run.Number, run.Inputs.Pipeline, run.Status, run.Inputs.Git.Ref, run.Inputs.Git.SHA, run.Inputs.Agent, run.Inputs.Lineage.RetryOf, run.Inputs.Lineage.RetryReason, run.StartedAt, run.FinishedAt})
+			Waiting     string     `json:"waiting,omitempty"`
+		}{run.ID, run.Number, run.Inputs.Pipeline, run.Status, run.Inputs.Git.Ref, run.Inputs.Git.SHA, run.Inputs.Agent, run.Inputs.Lineage.RetryOf, run.Inputs.Lineage.RetryReason, run.StartedAt, run.FinishedAt, waiting})
 	}
 	agent := ""
 	if run.Inputs.Agent != "" {
@@ -64,6 +99,9 @@ func writeListedRun(out io.Writer, run controllerwire.RunDetail, format string, 
 	}
 	if reason := run.Inputs.Lineage.RetryReason; reason != "" {
 		agent += fmt.Sprintf("  retry of %s: %s", run.Inputs.Lineage.RetryOf, reason)
+	}
+	if waiting != "" {
+		agent += "  " + waiting
 	}
 	_, err := fmt.Fprintf(out, "%s (#%d)  %s  %s  %s  %s%s\n", opsview.DisplayText(run.ID), run.Number, opsview.DisplayText(run.Inputs.Pipeline), opsview.DisplayText(run.Status), opsview.DisplayText(run.Inputs.Git.Ref), opsview.DisplayText(shortSHAOrDash(run.Inputs.Git.SHA)), opsview.DisplayText(agent))
 	return err
@@ -134,7 +172,7 @@ func renderRunFailures(ctx context.Context, reader controllerwire.RunReader, out
 				if o.format == "json" && !o.quiet {
 					err = json.NewEncoder(out).Encode(row)
 				} else if o.format == "plain" || o.quiet {
-					err = writeListedRun(out, run, o.format, true)
+					err = writeListedRun(out, run, o.format, true, "")
 				} else {
 					_, err = fmt.Fprintf(out, "%s  %s  %s  %s\n", opsview.DisplayText(row.RunID), opsview.DisplayText(row.Pipeline), opsview.DisplayText(row.JobID), opsview.DisplayText(row.Message, 160))
 				}

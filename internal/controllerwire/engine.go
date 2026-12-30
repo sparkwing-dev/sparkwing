@@ -462,6 +462,10 @@ type JobDetail struct {
 	StartedAt         *time.Time            `json:"started_at,omitempty"`
 	FinishedAt        *time.Time            `json:"finished_at,omitempty"`
 	CancelRequestedAt *time.Time            `json:"cancel_requested_at,omitempty"`
+	// WaitingSince is set while StatusDetail says what the job waits for: since it became ready, or since it paused
+	// when it had already started, or since the wait of its whole run began. WaitedMS is the whole time from ready to start of a job that started.
+	WaitingSince *time.Time `json:"waiting_since,omitempty"`
+	WaitedMS     *int64     `json:"waited_ms,omitempty"`
 	// Needs, Groups, OnFailureOf and Approval come from the job's declaration; only run detail fills them.
 	Needs       []string `json:"needs,omitempty"`
 	Groups      []string `json:"groups,omitempty"`
@@ -469,6 +473,24 @@ type JobDetail struct {
 	Approval    bool     `json:"approval,omitempty"`
 	// Summary is the masked markdown the job's current attempt wrote outside any step; only run detail fills it.
 	Summary string `json:"summary,omitempty"`
+}
+
+// WaitingJob returns the longest-waiting job of an unfinished run in which no job is executing, or nil. Such a run
+// is running only in name; the run state machine has no waiting state.
+func (d RunDetail) WaitingJob() *JobDetail {
+	if d.FinishedAt != nil {
+		return nil
+	}
+	var longest *JobDetail
+	for i, job := range d.Jobs {
+		switch {
+		case job.WaitingSince == nil && job.Status == "running":
+			return nil
+		case job.WaitingSince != nil && (longest == nil || job.WaitingSince.Before(*longest.WaitingSince)):
+			longest = &d.Jobs[i]
+		}
+	}
+	return longest
 }
 
 type AttemptDetail struct {

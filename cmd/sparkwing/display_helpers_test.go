@@ -91,7 +91,7 @@ func TestPrettyStoredTextRenderers(t *testing.T) {
 		{JobID: input, Attempt: 2, Generation: 1, Outcome: input, Reason: input, StartedAt: &finished, FinishedAt: &finished},
 	}
 	for name, render := range map[string]func(*strings.Builder) error{
-		"run list": func(out *strings.Builder) error { return writeListedRun(out, detail, "pretty", false) },
+		"run list": func(out *strings.Builder) error { return writeListedRun(out, detail, "pretty", false, "") },
 		"run detail": func(out *strings.Builder) error {
 			return writeRunDetail(out, detail, runStatusOptions{format: "pretty"})
 		},

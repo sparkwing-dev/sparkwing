@@ -72,7 +72,7 @@ func TestRunsStatusAndListShowRetryReason(t *testing.T) {
 	}
 	for _, format := range []string{"pretty", "json"} {
 		var list bytes.Buffer
-		if err := writeListedRun(&list, detail, format, false); err != nil {
+		if err := writeListedRun(&list, detail, format, false, ""); err != nil {
 			t.Fatal(err)
 		}
 		if !strings.Contains(list.String(), "flake: DNS timeout in TestX") || !strings.Contains(list.String(), "run-a") {

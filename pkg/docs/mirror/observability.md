@@ -117,6 +117,10 @@ The rewrite's CLI adapters are implemented against the shared controller
 contract. Final server read adapters, annotation policy and persisted log
 completion remain integration requirements.
 
+A job that has not started shows what it waits for in `status_detail`. See
+[queue views](diagnosing-admission.md#queue-views) for each reason and how the wait
+is counted.
+
 Jobs that never started still show their terminal explanation in `status_detail`.
 An upstream failure names the dependency that blocked the job. A queue deadline
 shows `queue_timeout: timed out waiting to start` even when no execution attempt

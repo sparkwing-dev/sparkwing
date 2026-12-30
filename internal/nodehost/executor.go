@@ -434,7 +434,7 @@ func (h *nodeExecutor) attempts(ctx context.Context, input *NodeInput, spec runs
 		if input.Attempt == math.MaxInt64 {
 			return h.failure(errors.New("attempt ordinal exhausted")), errors.New("attempt ordinal exhausted")
 		}
-		wait := executorBackoff(input.Execution.RetryBackoff.Value, retry+1)
+		wait := limits.RetryWait(input.Execution.RetryBackoff.Value, retry+1)
 		retryAt := time.Now().Add(wait)
 		result = recordNodeFailure(input.NodeID, result, h.deps.Masker.Mask)
 		sourceAttempt := input.Attempt
@@ -557,17 +557,6 @@ func executorLostAuthority(ctx context.Context) error {
 
 func executorError(code apierr.Code, message string) error {
 	return &apierr.Error{Code: code, Message: message}
-}
-
-func executorBackoff(initial time.Duration, ordinal int) time.Duration {
-	wait := min(initial, limits.RetryBackoff)
-	for i := 1; i < ordinal && wait > 0; i++ {
-		if wait > limits.RetryBackoff/2 {
-			return limits.RetryBackoff
-		}
-		wait *= 2
-	}
-	return max(0, wait)
 }
 
 func executorWait(ctx context.Context, wait time.Duration) error {

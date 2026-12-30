@@ -13,9 +13,9 @@ import (
 
 func TestRunViewExplainsUnclaimedGroupWait(t *testing.T) {
 	tests := []struct {
-		name, scope, identity, policy, jobChange string
-		hostOnly, missingLabel, fifo, blocked    bool
-		triggerDeadline                          string
+		name, scope, identity, policy, jobChange, want string
+		hostOnly, missingLabel, fifo, blocked          bool
+		triggerDeadline                                string
 	}{
 		{name: "global", scope: "global", blocked: true},
 		{name: "no execution deadline", scope: "global", triggerDeadline: "none", blocked: true},
@@ -24,16 +24,16 @@ func TestRunViewExplainsUnclaimedGroupWait(t *testing.T) {
 		{name: "run", scope: "run", identity: "run", blocked: true},
 		{name: "different run", scope: "run", identity: "other"},
 		{name: "box", scope: "box", identity: "runner", hostOnly: true, blocked: true},
-		{name: "expired host execution deadline", scope: "box", identity: "runner", hostOnly: true, triggerDeadline: "expired"},
+		{name: "expired host execution deadline", scope: "box", identity: "runner", hostOnly: true, triggerDeadline: "expired", want: "waiting: the machine hosting this run cannot execute this job"},
 		{name: "different box", scope: "box", identity: "other", hostOnly: true},
 		{name: "unknown box", scope: "box", identity: "runner"},
-		{name: "ineligible host", scope: "global", hostOnly: true, missingLabel: true},
-		{name: "unmet dependency", scope: "global", jobChange: "ready_at=NULL"},
-		{name: "future readiness", scope: "global", jobChange: "ready_at=9223372036854775807"},
-		{name: "cancelled", scope: "global", jobChange: "cancel_requested_at=1"},
+		{name: "ineligible host", scope: "global", hostOnly: true, missingLabel: true, want: "waiting: requires runner labels gpu"},
+		{name: "unmet dependency", scope: "global", jobChange: "ready_at=NULL", want: "waiting for a runner to pick up this run"},
+		{name: "future readiness", scope: "global", jobChange: "ready_at=9223372036854775807", want: "waiting for its scheduled start at 2262-04-11T23:47:16Z"},
+		{name: "cancelled", scope: "global", jobChange: "cancel_requested_at=1", want: "cancellation requested, waiting to be cancelled"},
 		{name: "already expired", scope: "global", jobChange: "group_wait_started_at=1"},
-		{name: "existing reason", scope: "global", jobChange: "status_detail='paused'"},
-		{name: "claimed", scope: "global", jobChange: "claimed_by='runner',capability_prefix='claimed',generation=1,lease_expires_at=9223372036854775807"},
+		{name: "existing reason", scope: "global", jobChange: "status_detail='paused'", want: "paused"},
+		{name: "claimed", scope: "global", jobChange: "claimed_by='runner',capability_prefix='claimed',generation=1,lease_expires_at=9223372036854775807", want: "unknown: a runner claimed this job, and nothing recorded says what holds it"},
 		{name: "skip policy", scope: "global", policy: onLimitSkip},
 		{name: "fail policy", scope: "global", policy: onLimitFail},
 		{name: "cancel others policy", scope: "global", policy: onLimitCancelOthers},
@@ -98,9 +98,6 @@ func TestRunViewExplainsUnclaimedGroupWait(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if tt.missingLabel && view.HostIneligible["waiting"] == "" {
-					t.Fatal("fixture did not establish a placement refusal")
-				}
 				for _, row := range view.Snapshot.Nodes {
 					if row.Ref.NodeID == "waiting" {
 						return row.StatusDetail
@@ -109,14 +106,15 @@ func TestRunViewExplainsUnclaimedGroupWait(t *testing.T) {
 				t.Fatal("missing job")
 				return ""
 			}
-			want := ""
+			const afterHolder = waitingToBeClaimed + " (jobs of this run already claimed and not started: 1)"
+			want := afterHolder
 			switch {
 			case tt.blocked:
 				want = "waiting for concurrency group capacity (" + tt.scope + " scope)"
-			case tt.name == "existing reason":
-				want = "paused"
+			case tt.want != "":
+				want = tt.want
 			}
-			if detail := read(); detail != want {
+			if detail := read(); detail != want && (tt.want == "" || !strings.HasPrefix(detail, tt.want)) {
 				t.Fatalf("status detail = %q, want %q", detail, want)
 			}
 			if !tt.blocked {
@@ -129,8 +127,8 @@ func TestRunViewExplainsUnclaimedGroupWait(t *testing.T) {
 			}
 			rewriteSchemaExec(t, s.db, `DELETE FROM concurrency_holders WHERE team='a' AND key=?`, key)
 			rewriteSchemaExec(t, s.db, `DELETE FROM concurrency_waiters WHERE team='a' AND key=?`, key)
-			if detail := read(); detail != "" {
-				t.Fatalf("status detail after release = %q", detail)
+			if detail := read(); detail != afterHolder {
+				t.Fatalf("status detail after release = %q, want %q", detail, afterHolder)
 			}
 		})
 	}
@@ -179,7 +177,7 @@ func TestRunPageSharesGroupReadsAcrossJobsAndRuns(t *testing.T) {
 			}
 		}
 	}
-	for table, want := range map[string]int{"concurrency_entries": 1, "concurrency_holders": 1, "concurrency_waiters": 2} {
+	for table, want := range map[string]int{"concurrency_entries": 1, "concurrency_holders": 1, "concurrency_waiters": 3} {
 		var reads int
 		for _, statement := range trace.statements {
 			if strings.Contains(statement.query, "FROM "+table) {
@@ -193,7 +191,31 @@ func TestRunPageSharesGroupReadsAcrossJobsAndRuns(t *testing.T) {
 	trace.enabled = false
 	rewriteSchemaExec(t, s.db, `DELETE FROM concurrency_waiters WHERE team='a' AND key=?`, key)
 	view, err := tenant.ReadRunView(t.Context(), "second")
-	if err != nil || len(view.Snapshot.Nodes) != 1 || view.Snapshot.Nodes[0].StatusDetail != "" {
+	if err != nil || len(view.Snapshot.Nodes) != 1 || view.Snapshot.Nodes[0].StatusDetail != waitingToBeClaimed {
 		t.Fatalf("later snapshot kept the released wait: %+v, %v", view.Snapshot.Nodes, err)
+	}
+}
+
+func TestJobWaitReadsStayFlatAsJobsGrow(t *testing.T) {
+	statements := func(jobs int) int {
+		s, demand := unitClaimFixture(t)
+		if _, err := s.AsOperator().ClaimUnit(t.Context(), demand); err != nil {
+			t.Fatal(err)
+		}
+		for i, columns := range []string{`'pending',1,NULL,'',0,NULL,NULL,0`, `'pending',NULL,NULL,'',0,NULL,NULL,0`, `'pending',NULL,'runner','claim',1,9223372036854775807,NULL,0`, `'running',NULL,'runner','claim',1,9223372036854775807,1,1`} {
+			rewriteSchemaExec(t, s.db, `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<?)
+				INSERT INTO nodes(team,run_id,node_id,status,ready_at,claimed_by,capability_prefix,generation,lease_expires_at,started_at,attempt,spec_json,execution_json)
+				SELECT 'a','run','job-'||?||'-'||n,`+columns+`,?,? FROM seq`, jobs, i, []byte(`{}`), []byte(`{}`))
+		}
+		trace := countClaimVisits(t, s, func(string) {}, nil)
+		trace.allStatements, trace.enabled = true, true
+		if _, err := (&Tenant{s: s, team: "a"}).ReadRunView(t.Context(), "run"); err != nil {
+			t.Fatal(err)
+		}
+		return len(trace.statements)
+	}
+	few, many := statements(1), statements(100)
+	if few != many {
+		t.Fatalf("a run view made %d statements for 1 job of each kind and %d for 100", few, many)
 	}
 }
