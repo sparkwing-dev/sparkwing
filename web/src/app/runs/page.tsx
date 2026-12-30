@@ -2460,7 +2460,6 @@ const FullRunRow = memo(function FullRunRow({
             </span>
           </FilterableValue>
         )}
-        {/* Narrow rows give their width to repo, pipeline and branch; the run header and Setup tab still show these. */}
         <span className="hidden lg:contents">
           {sha7 && (
             <FilterableValue

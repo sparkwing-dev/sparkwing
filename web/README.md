@@ -1,4 +1,6 @@
-The sparkwing serve: a [Next.js](https://nextjs.org) SPA that the Go
+# Sparkwing dashboard
+
+The Sparkwing dashboard is a [Next.js](https://nextjs.org) app that the Go
 binaries embed and serve.
 
 ## Getting started
@@ -12,8 +14,8 @@ without rebuilding the Go binary.
 Open <http://localhost:3100>. Stop both halves with `bash bin/dev-stop.sh`;
 after a Go change, `bash bin/install.sh && bash bin/dev-restart.sh`.
 
-Pages live under `src/app/` -- the dashboard home is `src/app/page.tsx`,
-with sibling routes for runs, queue, cluster, analytics and the docs guide.
+Pages live under `src/app/`, one directory per route. The dashboard home is
+`src/app/page.tsx`.
 Shared UI is in `src/components/`. Edits hot-reload.
 Home shows a short setup guide while fewer than five runs are in its overview
 window. Its empty attention state links to Runs.
@@ -90,8 +92,9 @@ iterating on Go code only.
 
 When the controller requires sign-in, browser requests stay same-origin and
 authenticate with the session cookie, and the shared navigation shows `Log out`
-at its right edge. `sparkwing dashboard` dashboards sign in with the serve token
-instead. Login, bootstrap, and logout forms require a same-origin CSRF token.
+at its right edge. The local dashboard signs in with the one-time link that
+`sparkwing dashboard open` prints and sends its session token as a bearer header.
+Login, bootstrap, and logout forms require a same-origin CSRF token.
 Unsafe `/api/v1/*` requests also send the session CSRF token in
 `X-CSRF-Token`, which the controller checks against the cookie and the live
 session. Page and API requests revalidate the session, so logout or
