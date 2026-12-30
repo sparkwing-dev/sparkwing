@@ -2068,7 +2068,7 @@ test("renders live structured node logs", async ({ page }) => {
         body: body
           .split("\n")
           .map((line) => `data: ${line}\n\n`)
-          .join(""),
+          .join("") + "event: stream_end\ndata: {}\n\n",
       });
     },
   });
@@ -2092,6 +2092,52 @@ test("renders live structured node logs", async ({ page }) => {
   ).toBeVisible();
   await expect(page.getByText(/ANSI PREAMBLE/)).toHaveCount(0);
   await expect(page.getByText(/\"event\":\"step_start\"/)).toHaveCount(0);
+});
+
+test("a dropped live log says so, resumes where it stopped and ends once", async ({ page }) => {
+  const asked: (string | string[] | null)[] = [];
+  const finish = deferred();
+  const line = (id: string, msg: string) =>
+    `id: ${id}\ndata: ${JSON.stringify({ ts: "2026-08-27T18:05:00Z", level: "info", node: "verify", event: "exec_line", msg })}\n\n`;
+  // A real server, because a mocked route does not see the Last-Event-ID a browser sends.
+  const dashboard = await startStaticDashboard(async (request, response) => {
+    if (!request.url?.includes("/logs/stream")) return false;
+    asked.push(request.headers["last-event-id"] ?? null);
+    if (asked.length > 1) await finish.promise;
+    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    response.end(asked.length === 1
+      ? `retry: 50\n\n${line("one", "before the drop")}`
+      : `${line("two", "after the drop")}event: stream_end\ndata: {}\n\n`);
+    return true;
+  });
+  try {
+    await installMockAPI(page, {
+      runs: [runningRun],
+      details: { [runningRun.id]: {
+        ...finishedDetail,
+        run: runningRun,
+        nodes: finishedDetail.nodes.map((node) => ({ ...node, status: "running", outcome: "", finished_at: undefined })),
+      } },
+      onLogStream: (route) => route.continue(),
+    });
+    await page.goto(`${dashboard.origin}/runs?run=${runningRun.id}`);
+    await page.locator('[data-node-id="verify"]').first().click();
+    await page.getByRole("button", { name: "Logs", exact: true }).click();
+    await page.getByRole("button", { name: "inline", exact: true }).click();
+
+    await expect(page.getByText("before the drop", { exact: true })).toBeVisible();
+    const notice = page.getByText(/Live log interrupted/);
+    await expect(notice).toBeVisible();
+    finish.resolve();
+    await expect(page.getByText("after the drop", { exact: true })).toBeVisible();
+    await expect(notice).toHaveCount(0);
+    await expect(page.getByText("before the drop", { exact: true })).toHaveCount(1);
+    // Ten retry delays: long enough for a stream left open to ask again.
+    await page.waitForTimeout(500);
+    expect(asked).toEqual([null, "one"]);
+  } finally {
+    await dashboard.close();
+  }
 });
 
 test("resumes the run event stream after a disconnect", async ({ page }) => {

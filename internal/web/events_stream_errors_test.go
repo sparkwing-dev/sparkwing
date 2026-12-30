@@ -7,7 +7,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 )
@@ -41,6 +44,29 @@ func TestEventsStreamAnswersRetryableUnavailableWhenStoreIsBusy(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			requireRetryableUnavailable(t, serveEventsStreamWithRunErr(t, t.Context(), runErr))
+		})
+	}
+}
+
+func TestEventsStreamEndsForEveryFinishedRun(t *testing.T) {
+	for _, state := range runstate.RunStates() {
+		t.Run(string(state), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+				defer cancel()
+				b := &fakeBackend{
+					getRun: func(string) (*store.Run, error) {
+						return &store.Run{RunSummary: runstate.RunSummary{ID: "run-1", Status: string(state)}}, nil
+					},
+					listEvents: func(string, int64, int) ([]store.Event, error) { return nil, nil },
+				}
+				rec := httptest.NewRecorder()
+				serveEventsStream(b, rec, httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx), "run-1")
+				active := state == runstate.RunPending || state == runstate.RunRunning
+				if ended := strings.Contains(rec.Body.String(), "event: stream_end"); ended == active {
+					t.Errorf("a %s run's stream ended: %v, want %v", state, ended, !active)
+				}
+			})
 		})
 	}
 }

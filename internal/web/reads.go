@@ -20,6 +20,7 @@ import (
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/apierrhttp"
 	"github.com/sparkwing-dev/sparkwing/internal/backend"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/storage"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/streamhttp"
@@ -130,7 +131,7 @@ func serveEventsStream(b backend.Backend, w http.ResponseWriter, r *http.Request
 
 	tick := 0
 	lastHB := time.Now()
-	terminal := isRunTerminal(run.Status)
+	terminal := runstate.RunState(run.Status).Terminal()
 
 	for {
 		events, err := b.ListEventsAfter(ctx, runID, afterSeq, pageSize)
@@ -180,7 +181,7 @@ func serveEventsStream(b backend.Backend, w http.ResponseWriter, r *http.Request
 		tick++
 		if tick%runStatusEveryN == 0 && !terminal {
 			if fresh, rerr := b.GetRun(ctx, runID); rerr == nil && fresh != nil {
-				terminal = isRunTerminal(fresh.Status)
+				terminal = runstate.RunState(fresh.Status).Terminal()
 			}
 		}
 	}
@@ -226,14 +227,6 @@ func parseLastEventID(h string) int64 {
 		return 0
 	}
 	return n
-}
-
-func isRunTerminal(status string) bool {
-	switch status {
-	case "success", "failed", "cancelled":
-		return true
-	}
-	return false
 }
 
 func writeEventSSE(w io.Writer, ev store.Event) bool {
