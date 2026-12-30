@@ -36,4 +36,12 @@ admission:
     interactive_burst: {cores: 0}
 ```
 
+**Downgrading:** let queued work finish before you go back to an earlier
+release. Queued jobs are now stored in `auto` order. An earlier release that
+runs `classic`, which was its default, can stop at startup when it finds such a
+queue, with an error that a waiter "fits free capacity but is still queued".
+
+A file that names `classic` also stops local runs, triggers and managed git
+hooks, because they read the same file. The error names the file and line.
+
 See [Local admission policy](../admission.md) for what each setting does.
