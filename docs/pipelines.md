@@ -68,6 +68,11 @@ hard parse error):
 - **requires** - runner-label requirements inherited by every job
 - **prefers** - soft runner-label preferences
 - **source** - the revision supplying pipeline code
+- **source_files** - untracked files to add when a run uploads its checkout to Cloud; the machine config must also approve them (see [burst and overflow](local-execution.md#burst-and-overflow))
+- **run** - burst limits: `route: local` forbids Cloud, and `local_secrets` names secrets to resolve on the submitting machine
+- **cancellation** - how many runs of the pipeline may be active per ref; see [active run limits](authoring-pipelines.md#limit-active-runs-per-pipeline-and-ref)
+- **placement** - where runs with verified repository provenance place their jobs, read only from the default branch; see [repository placement](scheduling.md#repository-placement)
+- **jobs** - per-job `placement` overrides, keyed by job ID
 - **hidden** - omit from `pipeline list` (still invocable by exact name)
 
 For the complete schema -- every top-level key, pipeline field, and
@@ -429,7 +434,7 @@ fixes it; upgrade the controller and the runners.
 | grouping | Plan only | free function `sw.GroupJobs(plan, "name", nodes...)`; a named cluster in the DAG view and a `Needs` target -- there is no `.Group()` modifier |
 | `Needs` | both | ordering inside its layer |
 | `SkipIf` | both | skip predicate |
-| parallel failures | Work only | `w.ParallelFailures(sw.FailFast)` or `sw.CollectAll` |
+| parallel failures | Work only | `w.FailurePolicy(sw.FailFast)` or `w.FailurePolicy(sw.CollectAll)` |
 | `Finally()` | Work only | cleanup after declared dependencies terminate, including failed or cancelled ones |
 | typed output | both | `Ref[T]` (Job) / `*WorkStep` returned from `Work` (Work) |
 

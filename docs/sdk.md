@@ -453,7 +453,10 @@ closed.
 
 `OnFailure(id, body)` declares a separate recovery
 job and returns that job, so chained modifiers configure the recovery.
-Recovery callbacks can accept `sw.Failure` to inspect `Stage` and `Err`.
+Recovery callbacks can accept `sw.Failure` to inspect `Stage` and `Err`. `Err` is
+an `*apierr.Error` with a code and a masked message, not the error value the
+source job returned, so `errors.Is` and `errors.As` do not match that job's own
+error types.
 Local and runner hosts load this failure from the persisted source job.
 Calling `OnFailure` on the returned job declares the next recovery in the chain.
 

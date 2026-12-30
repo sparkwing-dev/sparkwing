@@ -34,15 +34,14 @@ func (s FailureStage) String() string {
 // left state half-applied -- converging forward (re-running the action)
 // is usually safer than blindly rolling back. A verify failure means the
 // action ran to completion, so the prior artifact is a clean rollback
-// target. Whether a verify failure is a definitive "unhealthy" or merely
-// "could not check" is deliberately not modeled here; that distinction
-// lives in the check's error value (for example a probe library's
-// Indeterminate helper), which [Failure.Err] carries.
+// target. A check that can end "could not check" as well as "unhealthy" must
+// say so in its message, because [Failure.Err] does not carry its error type.
 type Failure struct {
 	// Stage is the lifecycle stage that produced the failure.
 	Stage FailureStage
-	// Err is the underlying error: the action error for StageAction, or
-	// the verification error for StageVerify.
+	// Err is an *apierr.Error with the failure's code and secret-masked message.
+	// The source job ran in another process, so errors.Is and errors.As never
+	// match the error value or type its action or check returned.
 	Err error
 }
 
@@ -56,9 +55,8 @@ type VerifyFn func(ctx context.Context) error
 // branch on f.Stage and inspect f.Err.
 type FailureRecoveryFn func(ctx context.Context, f Failure) error
 
-// VerifyError wraps the error returned by a node's Verify check. The
-// orchestrator uses it to attribute the failure to [StageVerify]; it
-// unwraps to the check's original error.
+// VerifyError wraps an error with a "verify: " prefix and unwraps to it. The
+// engine never returns one: a recovery reads the stage from [Failure.Stage].
 type VerifyError struct{ Err error }
 
 func (e *VerifyError) Error() string { return "verify: " + e.Err.Error() }
