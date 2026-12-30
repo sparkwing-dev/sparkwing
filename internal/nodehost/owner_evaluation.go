@@ -115,20 +115,19 @@ func (h *OwnerEvaluator) evaluateExpansion(ctx context.Context, input Evaluation
 	if err == nil && !json.Valid(output) {
 		err = executorError(apierr.ProtocolError, "generator source output is missing or invalid JSON")
 	}
-	generated := false
+	generatorStarted := false
 	if err == nil {
-		body, registration, generated, err = h.expand(bounded, input, spec, job, output)
+		body, registration, generatorStarted, err = h.expand(bounded, input, spec, job, output)
 	}
 	if cause := context.Cause(ctx); cause != nil {
 		return nil, runspec.SecretRegistration{}, nil, errors.Join(cause, err)
 	}
 	if cause := context.Cause(bounded); cause != nil {
-		generated = true
 		err = errors.Join(executorError(hosterr.DeadlineExceeded, "generator evaluation exceeded its job timeout"), cause, err)
 	}
 	if err != nil {
-		code := evaluationCode(err, generated)
-		if !generated && evaluationUndecided(code) {
+		code := evaluationCode(err, generatorStarted)
+		if !generatorStarted && evaluationUndecided(code) {
 			return nil, runspec.SecretRegistration{}, nil, err
 		}
 		return nil, runspec.SecretRegistration{}, &store.ExpansionFailure{Code: code, MaskedError: generatorFailureMessage}, nil

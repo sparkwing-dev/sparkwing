@@ -122,7 +122,7 @@ func TestNativeHostDefaultExpansionUsesSharedEvaluator(t *testing.T) {
 	if !bound || err == nil || !strings.Contains(err.Error(), refused.Error()) || len(body) != 0 || failure != nil {
 		t.Fatalf("body=%s failure=%+v error=%v", body, failure, err)
 	}
-	if want := input.NodeID + " warn: the generator could not run (internal)"; !slices.Equal(warnings, []string{want}) {
+	if want := input.NodeID + " warn: the generator of " + input.NodeID + " did not start and will be tried again: internal"; !slices.Equal(warnings, []string{want}) {
 		t.Fatalf("job log = %q, want %q", warnings, want)
 	}
 }

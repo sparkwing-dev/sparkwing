@@ -25,25 +25,25 @@ func (h *OwnerEvaluator) approvalSkipIf(ctx context.Context, input EvaluationInp
 	if err != nil {
 		return skipEvaluation{}, h.policyError(ctx, err, false)
 	}
-	predicateRan := false
+	predicateStarted := false
 	evaluator := predicateEvaluator{code: &h.sdkCode, childContext: h.deps.ChildContext, process: func(ctx context.Context, evaluate func(*executorSession, NodeInput) error) error {
-		predicateRan = false
+		predicateStarted = false
 		return h.evaluateProcess(ctx, input, spec, func(session *executorSession, code NodeInput) error {
-			predicateRan = true
+			predicateStarted = true
 			return evaluate(session, code)
 		})
 	}}
 	result, err := evaluator.skipIf(ctx, job)
-	return result, h.policyError(ctx, err, predicateRan)
+	return result, h.policyError(ctx, err, predicateStarted)
 }
 
-func (h *OwnerEvaluator) policyError(ctx context.Context, err error, predicateRan bool) error {
+func (h *OwnerEvaluator) policyError(ctx context.Context, err error, predicateStarted bool) error {
 	cause := context.Cause(ctx)
 	if err == nil {
 		return maskHostError(cause, h.deps.Masker)
 	}
-	code := evaluationCode(err, predicateRan)
-	if predicateRan && !authorityLost(code) {
+	code := evaluationCode(err, predicateStarted)
+	if predicateStarted && !authorityLost(code) {
 		code = apierr.SDKError
 	}
 	return maskHostError(errors.Join(cause, &apierr.Error{Code: code, Message: boundedNodeErrText(h.deps.Masker.Mask(err.Error()))}), h.deps.Masker)
@@ -89,7 +89,7 @@ func (h *OwnerEvaluator) skipLayer(ctx context.Context, input EvaluationInput, r
 		}
 		if errors.As(err, &refusal) && evaluationUndecided(refusal.Code) {
 			return ownerLayerResult{}, errors.Join(err, log(ctx, input.Accepted.RunID, input.NodeID, nodewire.FrameLog{
-				Level: "warn", Message: "the SkipIf check could not run: " + refusal.Message,
+				Level: "warn", Message: fmt.Sprintf("the SkipIf check of %s did not start and will be tried again: %s", input.NodeID, refusal.Message),
 			}))
 		}
 		return ownerLayerResult{Transition: store.OwnerPolicyNode{Outcome: runstate.NodeFailed, OwnerPolicy: &runstate.OwnerPolicyResult{Kind: runstate.PolicyApprovalFail, Generation: row.Generation}, Result: &runstate.NodeResult{Outcome: runstate.NodeFailed, Reason: string(apierr.SDKError), MaskedError: boundedNodeErrText(h.deps.Masker.Mask(err.Error()))}}}, nil
