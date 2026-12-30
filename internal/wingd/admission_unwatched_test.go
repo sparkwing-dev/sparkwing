@@ -120,3 +120,59 @@ func TestRestartGivesEveryAdmissionAFreshGrace(t *testing.T) {
 		}
 	})
 }
+
+func TestAdmissionIsTakenBackAfterItsHostStopsWatching(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
+		held := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "held", 2)))
+		stopWatching := d.watchAdmission(d.admissionTickets[held.ID].Subject, held.ID)
+		pass := func(elapsed time.Duration) bool {
+			t.Helper()
+			time.Sleep(elapsed)
+			if err := d.reapAdmission(); err != nil {
+				t.Fatal(err)
+			}
+			return d.admissionTickets[held.ID].Active
+		}
+		if !pass(time.Hour) {
+			t.Fatal("a watched job lost its capacity")
+		}
+		d.watchAdmission("another host", held.ID)()
+		stopWatching()
+		if !pass(50 * time.Second) {
+			t.Fatal("two missed polls cost a host its capacity")
+		}
+		d.watchAdmission("another host", held.ID)()
+		if pass(11 * time.Second) {
+			t.Fatal("the capacity of a finished job whose release was lost never came back")
+		}
+	})
+}
+
+func TestAdmissionGraceSurvivesARollback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &admissionMemoryStore{}
+		d := newHTTPAdmissionTest(t, store)
+		held := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "held", 1)))
+		stopWatching := d.watchAdmission(d.admissionTickets[held.ID].Subject, held.ID)
+		before := d.admissionTickets[held.ID]
+		store.fail = true
+		admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "refused", 1))
+		store.fail = false
+		if d.admissionTickets[held.ID] == before {
+			t.Fatal("the failed commit did not rebuild the tickets")
+		}
+		if err := d.reapAdmission(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(admissionPollDuration)
+		stopWatching()
+		time.Sleep(admissionWatchGrace - time.Second)
+		if err := d.reapAdmission(); err != nil {
+			t.Fatal(err)
+		}
+		if !d.admissionTickets[held.ID].Active {
+			t.Fatal("a rollback during a request cost its host part of the grace")
+		}
+	})
+}

@@ -428,7 +428,10 @@ func (d *Daemon) watchAdmission(subject, id string) (stop func()) {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		ticket.watchers--
-		ticket.watchedAt = d.now()
+		// safety: a failed commit rebuilds every ticket, so the grace restarts on the one now stored.
+		if current := d.admissionTickets[id]; current != nil {
+			current.watchedAt = d.now()
+		}
 	}
 }
 
@@ -633,7 +636,8 @@ func (d *Daemon) reapAdmissionTicketsLocked() (bool, error) {
 		if !ticket.Active {
 			continue
 		}
-		if ticket.watchedAt.IsZero() {
+		// safety: a suspended host cannot ask but still wants its place, so its grace starts when it resumes.
+		if ticket.watchedAt.IsZero() || ticket.watchers == 0 && procgroup.ProcessStopped(ticket.Input.RootPID) {
 			ticket.watchedAt = now
 		}
 		observation, ok := observed[ticket.Input.RootPID]

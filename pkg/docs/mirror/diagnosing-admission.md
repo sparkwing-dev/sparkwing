@@ -185,4 +185,6 @@ the host stops watching the lease.
 A host watches each queued request and lease with an open controller request. If
 none has been open for 60 seconds, the controller cancels the ticket with the
 reason `its host stopped watching it` and returns the capacity. A job whose
-registered processes are still running keeps its capacity until they exit.
+registered processes are still running keeps its capacity until they exit. A host
+suspended with Ctrl-Z or `kill -STOP` keeps its place, and the 60 seconds start
+when it resumes.
