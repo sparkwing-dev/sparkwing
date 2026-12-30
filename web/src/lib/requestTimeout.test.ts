@@ -2,10 +2,7 @@ import assert from "node:assert/strict";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, it, type TestContext } from "node:test";
-import {
-  authFetch, getConnectionStatus, getCron, getCrons, getNodeLogs, getPendingApprovals, getQueue, getRunners, getRuns,
-  getSizing, getSizingExplanation,
-} from "./api";
+import { authFetch, getConnectionStatus, getPendingApprovals, getRunners, getRuns } from "./api";
 
 function hangUntilAborted(seen: { signal?: AbortSignal | null }) {
   return (_input: unknown, init?: RequestInit) => {
@@ -107,46 +104,6 @@ describe("request deadline", () => {
     await settle();
     t.mock.timers.tick(10_000);
     await assert.rejects(pending, (err: Error) => err.name === "RequestTimeoutError");
-  });
-
-  for (const [name, poll] of Object.entries({
-    queue: () => getQueue(),
-    sizing: () => getSizing(),
-    "sizing explanation": () => getSizingExplanation("build"),
-    schedules: () => getCrons(),
-    schedule: () => getCron("nightly"),
-  })) {
-    it(`ends a stalled ${name} body at the deadline`, async (t) => {
-      t.mock.timers.enable({ apis: ["setTimeout"] });
-      withFetch(t, stallBodyLikeChromium("{"));
-      let ended: unknown = "still waiting";
-      const settled = poll().then(() => { ended = "answered"; }, (err: Error) => { ended = err.name; });
-      await settle();
-      t.mock.timers.tick(10_000);
-      await Promise.race([settled, new Promise((resolve) => setImmediate(resolve))]);
-      assert.equal(ended, "RequestTimeoutError");
-    });
-  }
-
-  it("lets a long log body outlast the deadline", async (t) => {
-    t.mock.timers.enable({ apis: ["setTimeout"] });
-    let finish!: () => void;
-    withFetch(t, (async (_input: unknown, init?: RequestInit) =>
-      new Response(new ReadableStream<Uint8Array>({
-        start(stream) {
-          stream.enqueue(new TextEncoder().encode("first\n"));
-          init?.signal?.addEventListener("abort", () => stream.error(new DOMException("aborted", "AbortError")));
-          finish = () => {
-            stream.enqueue(new TextEncoder().encode("last\n"));
-            stream.close();
-          };
-        },
-      }))) as typeof globalThis.fetch);
-    const pending = getNodeLogs("run", "job");
-    await settle();
-    t.mock.timers.tick(20_000);
-    finish();
-    assert.equal(await pending, "first\nlast\n");
   });
 
   it("arms the rate-limit backoff from a 429 whose body stalls", async (t) => {

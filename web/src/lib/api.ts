@@ -92,9 +92,9 @@ function endSession() {
 export interface AuthFetchOptions {
   speaksForSession?: boolean;
   timeoutMs?: number | null;
-  // Reads the whole body within the deadline; a body that stalls after its
-  // headers would otherwise hold a poll forever. The body is buffered, so this
-  // suits JSON reads, not log text.
+  // A polled read sets this so authFetch reads the whole body within the
+  // deadline; a body that stalls after its headers would otherwise hold the
+  // poll forever. The body is buffered, so this suits short JSON reads only.
   deadlineCoversBody?: boolean;
 }
 
@@ -622,7 +622,7 @@ export async function listRuns(params: URLSearchParams): Promise<Run[]> {
 }
 
 async function readRuns(params: URLSearchParams, timeoutMs?: number | null): Promise<Run[]> {
-  const body = await readJSON<{ runs?: Run[] }>(`/api/v1/runs?${params}`, "Listing runs", { timeoutMs });
+  const body = await readJSON<{ runs?: Run[] }>(`/api/v1/runs?${params}`, "Listing runs", { timeoutMs, deadlineCoversBody: true });
   return body.runs || [];
 }
 
@@ -632,9 +632,9 @@ interface ReadOptions extends Pick<AuthFetchOptions, "timeoutMs" | "deadlineCove
   pages?: string[];
 }
 
-function read(path: string, { accept, pages, timeoutMs, deadlineCoversBody = true }: ReadOptions = {}): Promise<Response> {
+function read(path: string, { accept, pages, ...options }: ReadOptions = {}): Promise<Response> {
   const send = (url: string) =>
-    authFetch(url, { cache: "no-store", headers: accept ? { Accept: accept } : undefined }, { timeoutMs, deadlineCoversBody });
+    authFetch(url, { cache: "no-store", headers: accept ? { Accept: accept } : undefined }, options);
   const url = `${API_URL}${path}`;
   return pages ? listPages(url, pages, send) : send(url);
 }
@@ -723,7 +723,7 @@ export async function getNodeLogs(
 ): Promise<string> {
   const res = await read(
     `/api/v1/runs/${pathSegment(runID)}/jobs/${pathSegment(nodeID)}/logs?format=ndjson`,
-    { accept: "application/x-ndjson", deadlineCoversBody: false },
+    { accept: "application/x-ndjson" },
   );
   if (!res.ok) throw await readError(res, "Reading logs");
   return res.text();
@@ -929,7 +929,7 @@ export interface Runner {
 }
 
 export async function getRunners(): Promise<Runner[]> {
-  const body = await readJSON<{ runners: Runner[] }>("/api/v1/runners", "Listing runners", { pages: ["runners"] });
+  const body = await readJSON<{ runners: Runner[] }>("/api/v1/runners", "Listing runners", { pages: ["runners"], deadlineCoversBody: true });
   return body.runners;
 }
 
@@ -974,9 +974,12 @@ export function parseRunArgs(
   return { ok: true, values: Object.fromEntries(values) };
 }
 
+let _pipelinesUnavailable = false;
 export async function getPipelines(): Promise<Record<string, PipelineMeta>> {
-  const body = await readJSON<{ pipelines: PipelineSummary[] }>("/api/v1/pipelines", "Listing pipelines", { pages: ["pipelines"] });
-  return pipelinesByName(body.pipelines);
+  if (_pipelinesUnavailable) return {};
+  const body = await readOptional<{ pipelines: PipelineSummary[] }>("/api/v1/pipelines", "Listing pipelines", { pages: ["pipelines"] });
+  _pipelinesUnavailable = body === null;
+  return pipelinesByName(body?.pipelines);
 }
 
 export interface TrendPoint {
@@ -1102,7 +1105,7 @@ export async function getApproval(
 }
 
 export async function getPendingApprovals(): Promise<Approval[]> {
-  const body = await readJSON<{ approvals: Approval[] }>("/api/v1/approvals", "Reading pending approvals", { pages: ["approvals"] });
+  const body = await readJSON<{ approvals: Approval[] }>("/api/v1/approvals", "Reading pending approvals", { pages: ["approvals"], deadlineCoversBody: true });
   return body.approvals;
 }
 

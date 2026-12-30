@@ -1,7 +1,5 @@
 ### Fixed
 
-- **dashboard:** Old or partial answers are no longer shown as current
-  Analytics drops a slow answer for a range you left. Home keeps the old
-  comparison and its label until the history for the new one arrives. Queue,
-  Capacity and Schedules recover when an answer stalls partway. A pipeline list
-  that failed once with a 404 is read again.
+- **dashboard:** Changing a range or comparison no longer shows the old numbers under the new label
+  Analytics clears the chart until the new range arrives. Home changes the label
+  and the numbers together.

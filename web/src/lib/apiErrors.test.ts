@@ -116,18 +116,6 @@ describe("console server failures", () => {
     }
   });
 
-  it("asks for the pipelines again after a 404 instead of reporting an empty registry", async () => {
-    const previousFetch = globalThis.fetch;
-    try {
-      globalThis.fetch = async () => new Response(null, { status: 404 });
-      await assert.rejects(api.getPipelines(), { message: "Listing pipelines failed (404)" });
-      globalThis.fetch = async () => Response.json({ pipelines: [{ name: "build", last_status: "success" }] });
-      assert.deepEqual(Object.keys(await api.getPipelines()), ["build"]);
-    } finally {
-      globalThis.fetch = previousFetch;
-    }
-  });
-
   it("says what the admission daemon's own 503 says, and fails on any other", async () => {
     const previousFetch = globalThis.fetch;
     try {

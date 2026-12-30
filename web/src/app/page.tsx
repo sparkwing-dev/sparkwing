@@ -38,8 +38,6 @@ const OVERVIEW_RUN_LIMIT = 1000;
 const OVERVIEW_TIMEOUT_MS = 60_000;
 
 export default function Home() {
-  // The runs and the comparison they were read for: a longer comparison needs
-  // older runs, so the metrics keep the old one until its read lands.
   const [{ runs, comparedMs }, setHistory] = useState<{ runs: Run[]; comparedMs: number }>({
     runs: [],
     comparedMs: DEFAULT_ANCHOR_MS,

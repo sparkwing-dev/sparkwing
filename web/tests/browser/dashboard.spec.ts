@@ -1562,7 +1562,7 @@ test("Analytics keeps its trend range in the URL", async ({ page }) => {
   await expect.poll(() => requested.at(-1)).toBe("24");
 });
 
-test("Analytics drops a slow answer for a range the reader left", async ({ page }) => {
+test("Analytics never shows an answer for a range the reader left", async ({ page }) => {
   await installMockAPI(page);
   const olderStarted = deferred();
   const olderRelease = deferred();
@@ -1571,7 +1571,9 @@ test("Analytics drops a slow answer for a range the reader left", async ({ page 
     total: 1, passed: 1, failed: 0, cached: 0, avg_dur_ms: 1000, p95_dur_ms: 1000, avg_wait_ms: 0,
   }));
   await page.route(/\/api\/v1\/trends/, async (route) => {
-    const older = new URL(route.request().url()).searchParams.get("hours") === "72";
+    const hours = new URL(route.request().url()).searchParams.get("hours");
+    if (hours === "24") return;
+    const older = hours === "72";
     if (older) {
       olderStarted.resolve();
       await olderRelease.promise;
@@ -1589,6 +1591,10 @@ test("Analytics drops a slow answer for a range the reader left", async ({ page 
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
   await expect(page.getByText(/^Mar 2/)).toHaveCount(0);
   await expect(page.getByText(/^Apr 2/).first()).toBeVisible();
+
+  await page.getByLabel("Range").selectOption("24h");
+  await expect(page.getByText("Loading trends…")).toBeVisible();
+  await expect(page.getByText(/^Apr 2/)).toHaveCount(0);
 });
 
 test("Home compares with the old period until the longer history arrives", async ({ page }) => {
