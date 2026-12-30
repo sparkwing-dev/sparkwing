@@ -1,145 +1,158 @@
-// configref generates docs/config-reference.md from the Go structs
-// that define the .sparkwing/sparkwing.yaml schema (pkg/pipelines and
-// pkg/projectconfig). The field set, yaml keys, types, and per-field
-// godoc are read straight from source, so the config reference is
-// derived from the same structs the strict parser enforces and cannot
-// claim a field that doesn't exist.
-//
-// Usage: go run . <repo-root>   (writes markdown to stdout)
+// configref writes docs/config-reference.md to stdout from projectconfig.Config, the type the
+// sparkwing.yaml parser decodes into, so the page lists exactly the keys the parser accepts.
 package main
 
 import (
-	"bytes"
 	"fmt"
 	"go/ast"
 	"go/parser"
-	"go/printer"
 	"go/token"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/projectconfig"
 )
 
-var fset = token.NewFileSet()
+var titles = map[string]string{
+	"Config": "Top level", "Defaults": "`defaults`", "Pipeline": "Pipeline entry (a `pipelines:` list item)",
+	"Cancellation": "`cancellation`", "RunRestrictions": "`run`", "Guards": "`guards`",
+	"Placement": "`placement`", "PlacementTier": "`placement.prefer` list item", "JobOverride": "`jobs.<job-id>`",
+	"Events": "Triggers (`on:`)", "PushEvent": "`on.push`", "PullRequestEvent": "`on.pull_request`",
+	"Schedule": "`on.schedule` list item", "Spark": "`sparks` list item",
+}
+
+var notes = map[string]string{
+	"Placement": "See [repository placement](scheduling.md#repository-placement) for targets, holds, default-branch policy and per-job replacement rules.",
+}
 
 func main() {
 	if len(os.Args) != 2 {
 		fmt.Fprintln(os.Stderr, "usage: configref <repo-root>")
 		os.Exit(2)
 	}
-	root := os.Args[1]
-	pf := mustParse(filepath.Join(root, "pkg", "pipelines", "pipelines.go"))
-	cf := mustParse(filepath.Join(root, "pkg", "projectconfig", "contract.go"))
-
-	var b strings.Builder
-	b.WriteString("<!-- GENERATED from the sparkwing.yaml schema structs (pkg/pipelines, pkg/projectconfig) by internal/configref. Do not edit by hand; regenerate with `bash bin/gen-config-docs.sh`. -->\n")
-	b.WriteString("<!-- markdownlint-disable MD004 MD007 MD030 MD032 -->\n")
-	b.WriteString("# Config reference\n\n")
-	b.WriteString("Reference tables for selected `.sparkwing/sparkwing.yaml` structs, generated from " +
-		"the Go structs the config parser enforces. `Required` reflects whether the field may be omitted. " +
-		"A `sparkwing.yaml` larger than 1 MiB is refused before it is parsed. " +
-		"See [storage backends](backends.md) for profiles and [spark libraries](sparks.md) for library configuration.\n\n")
-
-	section(&b, "Top level", structFields(cf, "Config"))
-	section(&b, "`defaults`", structFields(cf, "Defaults"))
-	section(&b, "Pipeline entry (a `pipelines:` list item)", structFields(pf, "Pipeline"))
-	section(&b, "`cancellation`", structFields(mustParse(filepath.Join(root, "pkg", "pipelines", "cancellation.go")), "Cancellation"))
-	var placementFields []fieldDoc
-	for _, field := range structFields(cf, "Pipeline") {
-		if field.yaml == "placement" || field.yaml == "jobs" {
-			placementFields = append(placementFields, field)
-		}
-	}
-	section(&b, "Repository placement on a pipeline entry", placementFields)
-	b.WriteString("See [repository placement](scheduling.md#repository-placement) for targets, holds, default-branch policy and per-job replacement rules.\n\n")
-	section(&b, "`placement`", structFields(cf, "Placement"))
-	section(&b, "`placement.prefer` list item", structFields(cf, "PlacementTier"))
-	section(&b, "`jobs.<job-id>`", structFields(cf, "JobOverride"))
-	section(&b, "`guards`", structFields(pf, "Guards"))
-	section(&b, "Triggers (`on:`)", structFields(pf, "Triggers"))
-	section(&b, "`on.push`", structFields(pf, "PushTrigger"))
-	section(&b, "`on.pull_request`", structFields(pf, "PullRequestTrigger"))
-	section(&b, "`on.schedule`", structFields(pf, "ScheduleTrigger"))
-	section(&b, "`on.webhook`", structFields(pf, "WebhookTrigger"))
-
-	fmt.Print(b.String())
-}
-
-func mustParse(path string) *ast.File {
-	f, err := parser.ParseFile(fset, path, nil, parser.ParseComments)
+	page, err := render(os.Args[1])
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "configref parse:", err)
+		fmt.Fprintln(os.Stderr, "configref:", err)
 		os.Exit(2)
 	}
-	return f
+	fmt.Print(page)
 }
 
-type fieldDoc struct {
-	yaml     string
-	typ      string
-	doc      string
-	required bool
+func render(root string) (string, error) {
+	docs := map[string]string{}
+	for _, dir := range []string{"projectconfig", "pipelines"} {
+		if err := fieldDocs(filepath.Join(root, "pkg", dir), docs); err != nil {
+			return "", err
+		}
+	}
+	var b strings.Builder
+	b.WriteString("<!-- GENERATED from the sparkwing.yaml schema structs (pkg/projectconfig) by internal/configref. Do not edit by hand; regenerate with `bash bin/gen-config-docs.sh`. -->\n")
+	b.WriteString("<!-- markdownlint-disable MD004 MD007 MD030 MD032 -->\n")
+	b.WriteString("# Config reference\n\n")
+	b.WriteString("Every key in `.sparkwing/sparkwing.yaml`, generated from the Go structs the config parser decodes. " +
+		"Any other key is refused. `Required` reflects whether the field may be omitted. " +
+		"A `sparkwing.yaml` larger than 1 MiB is refused before it is parsed. " +
+		"See [machine config](machine-config.md) for controller profiles and [spark libraries](sparks.md) for library configuration.\n\n")
+	for _, t := range schemaTypes() {
+		if err := section(&b, t, docs); err != nil {
+			return "", err
+		}
+	}
+	return b.String(), nil
 }
 
-func structFields(f *ast.File, name string) []fieldDoc {
-	var out []fieldDoc
-	ast.Inspect(f, func(n ast.Node) bool {
-		ts, ok := n.(*ast.TypeSpec)
-		if !ok || ts.Name.Name != name {
-			return true
+func schemaTypes() []reflect.Type {
+	var out []reflect.Type
+	var visit func(reflect.Type)
+	visit = func(t reflect.Type) {
+		for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Map {
+			t = t.Elem()
 		}
-		st, ok := ts.Type.(*ast.StructType)
-		if !ok {
-			return true
+		if t.Kind() != reflect.Struct || t.NumField() == 0 || slices.Contains(out, t) {
+			return
 		}
-		for _, fld := range st.Fields.List {
-			if fld.Tag == nil || len(fld.Names) == 0 {
-				continue
-			}
-			tag := reflect.StructTag(strings.Trim(fld.Tag.Value, "`"))
-			yt := tag.Get("yaml")
-			if yt == "" || yt == "-" {
-				continue
-			}
-			parts := strings.Split(yt, ",")
-			doc := fld.Doc.Text()
-			if doc == "" && fld.Comment != nil {
-				doc = fld.Comment.Text()
-			}
-			out = append(out, fieldDoc{
-				yaml:     parts[0],
-				typ:      typeString(fld.Type),
-				doc:      doc,
-				required: !slices.Contains(parts[1:], "omitempty"),
-			})
+		out = append(out, t)
+		for i := range t.NumField() {
+			visit(t.Field(i).Type)
 		}
-		return false
-	})
+	}
+	visit(reflect.TypeFor[projectconfig.Config]())
 	return out
 }
 
-func typeString(e ast.Expr) string {
-	var b bytes.Buffer
-	_ = printer.Fprint(&b, fset, e)
-	return strings.TrimPrefix(b.String(), "*")
+func fieldDocs(dir string, docs map[string]string) error {
+	paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil {
+		return err
+	}
+	for _, path := range paths {
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ParseComments)
+		if err != nil {
+			return err
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			spec, ok := n.(*ast.TypeSpec)
+			if !ok {
+				return true
+			}
+			body, ok := spec.Type.(*ast.StructType)
+			if !ok {
+				return true
+			}
+			for _, field := range body.Fields.List {
+				for _, name := range field.Names {
+					docs[filepath.Base(dir)+"."+spec.Name.Name+"."+name.Name] = field.Doc.Text()
+				}
+			}
+			return false
+		})
+	}
+	return nil
 }
 
-func section(b *strings.Builder, title string, fields []fieldDoc) {
-	if len(fields) == 0 {
-		return
+func section(b *strings.Builder, t reflect.Type, docs map[string]string) error {
+	title := titles[t.Name()]
+	if title == "" {
+		return fmt.Errorf("config type %s has no section title; add one to titles in internal/configref", t)
 	}
 	b.WriteString("## " + title + "\n\n")
 	b.WriteString("| Field | Type | Required | Description |\n|---|---|---|---|\n")
-	for _, f := range fields {
-		req := "no"
-		if f.required {
-			req = "**yes**"
+	for i := range t.NumField() {
+		field := t.Field(i)
+		key, options, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+		if key == "-" {
+			continue
 		}
-		b.WriteString("| `" + f.yaml + "` | `" + f.typ + "` | " + req + " | " + cell(f.doc) + " |\n")
+		doc := docs[t.String()+"."+field.Name]
+		if key == "" || doc == "" {
+			return fmt.Errorf("config field %s.%s has no yaml key or no doc comment; add the missing one", t, field.Name)
+		}
+		required := "**yes**"
+		if strings.Contains(options, "omitempty") {
+			required = "no"
+		}
+		b.WriteString("| `" + key + "` | `" + typeName(field.Type) + "` | " + required + " | " + cell(doc) + " |\n")
 	}
 	b.WriteString("\n")
+	if note := notes[t.Name()]; note != "" {
+		b.WriteString(note + "\n\n")
+	}
+	return nil
+}
+
+func typeName(t reflect.Type) string {
+	switch t.Kind() {
+	case reflect.Pointer:
+		return typeName(t.Elem())
+	case reflect.Slice:
+		return "[]" + typeName(t.Elem())
+	case reflect.Map:
+		return "map[" + typeName(t.Key()) + "]" + typeName(t.Elem())
+	}
+	return t.Name()
 }
 
 func cell(s string) string {

@@ -2,9 +2,12 @@
 
 type Config struct {
 	AllowSecretFiles []string
-	Defaults         *Defaults
-	Pipelines        []Pipeline
-	Sparks           []Spark
+
+	Defaults *Defaults
+
+	Pipelines []Pipeline
+
+	Sparks []Spark
 }
 func (c *Config) CancellationFor(name string) *pipelines.Cancellation
 func (c *Config) Registry() *pipelines.Config
@@ -12,25 +15,35 @@ func (c *Config) RepositoryPlacement(pipeline, revision string) (*runspec.Reposi
 type Defaults struct {
 	Cancellation *pipelines.Cancellation
 
-	Run      *RunRestrictions
-	Args     map[string]string
-	Guards   *Guards
+	Run *RunRestrictions
+
+	Args map[string]string
+
+	Guards *Guards
+
 	Requires []string
-	Prefers  []string
+
+	Prefers []string
 }
 func Discover(startDir string) (string, *Config, error)
 var ErrTooLarge = fmt.Errorf("%s is larger than the %d MiB limit", Filename, limits.ProjectConfigBytes>>20)
 type Events struct {
-	Push        *PushEvent
+	Push *PushEvent
+
 	PullRequest *PullRequestEvent
-	Schedule    []Schedule
-	PreCommit   *Hook
-	PrePush     *Hook
-	PostCommit  *Hook
+
+	Schedule []Schedule
+
+	PreCommit *Hook
+
+	PrePush *Hook
+
+	PostCommit *Hook
 }
 const Filename = "sparkwing.yaml"
 type Guards struct {
-	When   []string
+	When []string
+
 	Unless []string
 }
 type Hook struct{}
@@ -43,19 +56,31 @@ func Parse(raw []byte) (*Config, error)
 type Pipeline struct {
 	Cancellation *pipelines.Cancellation
 
-	Run         *RunRestrictions
-	Name        string
-	Entrypoint  string
+	Run *RunRestrictions
+
+	Name string
+
+	Entrypoint string
+
 	Description *string
-	Hidden      *bool
-	Source      *string
-	Profile     *string
-	Args        map[string]string
-	Guards      *Guards
-	Requires    []string
-	Prefers     []string
+
+	Hidden *bool
+
+	Source *string
+
+	Profile *string
+
+	Args map[string]string
+
+	Guards *Guards
+
+	Requires []string
+
+	Prefers []string
+
 	SourceFiles []string
-	On          *Events
+
+	On *Events
 
 	Placement *Placement
 
@@ -66,36 +91,51 @@ type Placement struct {
 	Prefer []PlacementTier
 }
 type PlacementTier struct {
-	Target   string
-	Labels   []string
-	Hold     *string
+	Target string
+
+	Labels []string
+
+	Hold *string
+
 	Workflow *string
-	Runner   *string
+
+	Runner *string
 }
 type PullRequestEvent struct {
-	Actions  []string
+	Actions []string
+
 	Branches []string
 }
 type PushEvent struct {
 	Branches []string
-	Paths    []string
+
+	Paths []string
 }
 type RunRestrictions struct {
-	Route        *string
+	Route *string
+
 	LocalSecrets []string
 }
 type Schedule struct {
-	Name    *string
-	Cron    string
-	Where   string
-	TZ      *string
+	Name *string
+
+	Cron string
+
+	Where string
+
+	TZ *string
+
 	Overlap *string
+
 	CatchUp *string
-	Args    map[string]string
+
+	Args map[string]string
 }
 type Spark struct {
-	Name    string
-	Source  string
+	Name string
+
+	Source string
+
 	Version string
 }
 func Validate(cfg Config) error
