@@ -49,6 +49,14 @@ type admissionTicket struct {
 	participant      *conn
 	lastQueueEvent   wingwire.Queued
 	lastQueueEventAt time.Time
+	// safety: watchers is the host's open requests and watchedAt is when the last one ended. Neither is
+	// stored, so a restarted controller gives every host a fresh grace.
+	watchers  int
+	watchedAt time.Time
+}
+
+func (t *admissionTicket) unwatched(now time.Time) bool {
+	return t.watchers == 0 && !t.watchedAt.IsZero() && now.Sub(t.watchedAt) > admissionWatchGrace
 }
 
 type durableAdmission struct {
