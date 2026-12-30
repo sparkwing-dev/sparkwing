@@ -1,16 +1,19 @@
 package admission
 
-import "time"
+import (
+	"maps"
+	"reflect"
+	"time"
+)
 
 // Mode selects how host-capacity admission decisions are made. Semaphore
 // claims remain deterministic in every mode.
 type Mode string
 
 const (
-	ModeClassic Mode = "classic"
-	ModeOff     Mode = "off"
-	ModeAuto    Mode = "auto"
-	ModeCustom  Mode = "custom"
+	ModeOff    Mode = "off"
+	ModeAuto   Mode = "auto"
+	ModeCustom Mode = "custom"
 )
 
 // WorkloadClass describes how quickly a waiting request should regain its
@@ -25,8 +28,8 @@ const (
 	classBatch       WorkloadClass = "batch"
 )
 
-// Policy controls duration-aware backfill. A zero-value policy preserves the
-// original single-backfill behavior.
+// SchedulingPolicy controls queue order, duration-aware backfill and the burst
+// lane. A ledger given the zero value schedules with [AutoPolicy].
 type SchedulingPolicy struct {
 	BackfillDelay map[WorkloadClass]time.Duration
 	ClassWeight   map[WorkloadClass]int
@@ -81,30 +84,19 @@ func NormalizeWorkloadClass(class WorkloadClass) WorkloadClass {
 }
 
 func (p SchedulingPolicy) backfillDelayMS(class WorkloadClass) int64 {
-	if p.BackfillDelay == nil {
-		return 0
-	}
-	d := p.BackfillDelay[normalizeClass(class)]
-	if d <= 0 {
-		return 0
-	}
-	return d.Milliseconds()
+	return p.BackfillDelay[normalizeClass(class)].Milliseconds()
 }
 
 func cloneSchedulingPolicy(p SchedulingPolicy) SchedulingPolicy {
 	clone := p
-	clone.BackfillDelay = cloneMap(p.BackfillDelay)
-	clone.ClassWeight = cloneMap(p.ClassWeight)
+	clone.BackfillDelay = maps.Clone(p.BackfillDelay)
+	clone.ClassWeight = maps.Clone(p.ClassWeight)
 	return clone
 }
 
-func cloneMap[K comparable, V any](src map[K]V) map[K]V {
-	if src == nil {
-		return nil
+func (p SchedulingPolicy) orAuto() SchedulingPolicy {
+	if reflect.ValueOf(p).IsZero() {
+		return AutoPolicy()
 	}
-	dst := make(map[K]V, len(src))
-	for key, value := range src {
-		dst[key] = value
-	}
-	return dst
+	return p
 }

@@ -2,6 +2,7 @@ package wingd
 
 import (
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -23,14 +24,22 @@ func writeAdmissionConfig(t *testing.T, body string) string {
 	return path
 }
 
-func TestResolveAdmissionPolicyDefaultsToClassic(t *testing.T) {
+func TestResolveAdmissionPolicyDefaultsToAuto(t *testing.T) {
+	want := AdmissionPolicy{Mode: admission.ModeAuto, Scheduling: admission.AutoPolicy()}
 	t.Setenv("SPARKWING_CONFIG", filepath.Join(t.TempDir(), "missing.yaml"))
 	policy, source, err := ResolveAdmissionPolicy()
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || source != "default" || !reflect.DeepEqual(policy, want) {
+		t.Fatalf("no config file: policy/source = %+v %q, %v", policy, source, err)
 	}
-	if policy.Mode != admission.ModeClassic || source != "default" || policy.Scheduling.AgingEvery != 0 || policy.Scheduling.Burst.MaxCores != 0 || policy.Scheduling.BackfillDelay != nil {
-		t.Fatalf("policy/source = %+v %q", policy, source)
+	path := writeAdmissionConfig(t, "budget: 50%\n")
+	policy, source, err = ResolveAdmissionPolicy()
+	if err != nil || source != path || !reflect.DeepEqual(policy, want) {
+		t.Fatalf("admission section without a mode: policy/source = %+v %q, %v", policy, source, err)
+	}
+	for _, unset := range []*AdmissionPolicy{nil, {}} {
+		if got := (Config{AdmissionPolicy: unset}).admissionPolicy(); !reflect.DeepEqual(got, want) {
+			t.Fatalf("daemon policy for %+v = %+v, want auto", unset, got)
+		}
 	}
 }
 
@@ -120,7 +129,7 @@ func TestBurstEligibilityRejectsClampedCoresAndDurationOverflow(t *testing.T) {
 		t.Fatal("an overflowing duration became eligible")
 	}
 	request.ExpectedP99MS = 30000
-	for _, mode := range []admission.Mode{admission.ModeClassic, admission.ModeOff, ""} {
+	for _, mode := range []admission.Mode{admission.ModeOff, ""} {
 		policy.Mode = mode
 		if policy.burstEligible(&request, oneCore) {
 			t.Fatalf("mode %q enabled burst", mode)

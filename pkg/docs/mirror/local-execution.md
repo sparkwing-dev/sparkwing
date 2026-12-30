@@ -1127,3 +1127,9 @@ In normal operation, a maintenance-loop stall of about 30 seconds can use up
 the remaining time on an ungrouped one-minute lease. Before hourly storage
 maintenance, the controller renews reservations to give that pass about a
 minute. Job leases, funding, and cancellation can change the time available.
+
+A run that cannot be reconciled, or a store error during maintenance, does not
+stop the controller or its startup. The controller continues with the other
+work, retries on the next tick and logs the failure in `wingd/d.log` at most
+once a minute for each maintenance step. The controller still stops, or refuses
+to start, when it cannot read which work is active.

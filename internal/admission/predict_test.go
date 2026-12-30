@@ -9,9 +9,9 @@ import (
 func TestPredictionUsesBackfillPolicyAndLeavesSnapshotUntouched(t *testing.T) {
 	for _, flexible := range []bool{false, true} {
 		t.Run(map[bool]string{false: "strict", true: "flexible"}[flexible], func(t *testing.T) {
-			cfg := Config{TotalMemoryBytes: 8 << 30}
-			if flexible {
-				cfg.Scheduling = AutoPolicy()
+			cfg := Config{TotalMemoryBytes: 8 << 30, Scheduling: AutoPolicy()}
+			if !flexible {
+				cfg.Scheduling.BackfillDelay = nil
 			}
 			l, err := New(cfg)
 			if err != nil {
