@@ -108,7 +108,7 @@ func runSparksList(inv clisurface.Invocation) error {
 		var failures []error
 		for _, e := range entries {
 			if e.Error != "" {
-				failures = append(failures, errors.New(e.Error))
+				failures = append(failures, fmt.Errorf("%s (%s): %s", e.Name, e.Source, e.Error))
 				continue
 			}
 			ver := e.Resolved

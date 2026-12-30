@@ -603,7 +603,8 @@ own `go.mod`. `spark lint` checks that each entry has a `source` and a
 `version`; nothing else reads the list. `sparkwing pipeline sparks list`
 renders the consumer's `sparks:` block, not library manifests. Pretty output
 shows a bounded, escaped resolver-error summary without splitting UTF-8 runes.
-JSON retains the complete original resolver error.
+JSON retains the complete original resolver error. Plain output lists only the
+libraries that resolved, names the others on stderr and exits non-zero.
 
 ## Non-goals
 

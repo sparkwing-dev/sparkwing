@@ -300,7 +300,7 @@ func TestSparksListPlainReportsAFailedResolution(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := captureStdout(t, func() { err = runSparksList(inv) })
-	if err == nil || !strings.Contains(err.Error(), "example.com/down") {
+	if err == nil || !strings.HasPrefix(err.Error(), "down (example.com/down): ") {
 		t.Fatalf("plain list error = %v, want the library that did not resolve", err)
 	}
 	if out != "ok\texample.com/ok\tv1.2.3\n" {
