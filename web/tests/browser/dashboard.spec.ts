@@ -2802,7 +2802,7 @@ test("nothing entered for one run acts on the next run selected", async ({ page 
   await expect(page.getByRole("button", { name: "Confirm cancel" })).toBeVisible();
 
   await page.locator(`[data-run-id="${other.id}"]`).click();
-  await expect(page.getByTitle(other.id).first()).toBeVisible();
+  await expect(page.getByTestId("run-header")).toContainText(other.pipeline);
   // An armed cancel disarms by itself after four seconds, so look before it can.
   expect.soft(await page.getByRole("button", { name: "Confirm cancel" }).count()).toBe(0);
   await expect.soft(comment).toHaveValue("");
