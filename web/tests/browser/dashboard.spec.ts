@@ -3239,6 +3239,30 @@ test("Search finds an older run through server-side filters", async ({ page }) =
   await expect(page.getByRole("button", { name: /^TAG/ })).toHaveCount(0);
 });
 
+test("both log searches say what they left out", async ({ page }) => {
+  await installMockAPI(page, { runs: [finishedRun], details: { [finishedRun.id]: finishedDetail } });
+  const match = (line: number) => ({ run_id: "run-a", pipeline: "build", node_id: "build", line, content: `needle ${line}` });
+  const older = { after_id: "run-a", after_started_at: "1791478850123456789" };
+  await page.route("**/api/v1/runs/grep?**", (route) => route.fulfill({ json: route.request().url().includes("after_id")
+    ? { query: "needle", matches: [], runs: {}, total: 0, runs_scanned: 1, runs_matching: 1, skipped_logs: 1 }
+    : { query: "needle", matches: [match(1), match(2)], runs: { "run-a": { ...finishedRun, id: "run-a" } }, total: 12, runs_scanned: 1, runs_matching: 2, skipped_logs: 1, next_cursor: older } }));
+  await page.goto("/runs?view=search&gq=needle&gsince=all");
+  await expect(page.getByText("2 matches across 1 run, the first 10 in each job of 12 in all")).toBeVisible();
+  await expect(page.getByText("1 job log could not be searched in full, so matches may be missing.")).toBeVisible();
+  await page.getByRole("button", { name: "Search older runs" }).click();
+  await expect(page.getByText("2 job logs could not be searched in full, so matches may be missing.")).toBeVisible();
+
+  let skipped = 1;
+  await page.route("**/logs/search?**", (route) => route.fulfill({ json: { query: "needle", results: [], total: 0, skipped_logs: skipped } }));
+  await page.goto(`/runs?run=${finishedRun.id}`);
+  await page.getByRole("button", { name: "Logs", exact: true }).click();
+  await page.getByPlaceholder("find in run").fill("needle");
+  await expect(page.getByTitle("1 job log could not be searched in full, so matches may be missing.")).toHaveText("partial");
+  skipped = 0;
+  await page.getByPlaceholder("find in run").fill("needles");
+  await expect(page.getByText("partial", { exact: true })).toHaveCount(0);
+});
+
 test("a failed search for older runs keeps the matches found and can be retried", async ({ page }) => {
   await installMockAPI(page);
   const searched: URL[] = [];

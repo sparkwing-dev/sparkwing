@@ -749,6 +749,8 @@ export interface RunLogSearchResponse {
   query: string;
   results: RunLogMatch[];
   total: number;
+  // Job logs the search could not read whole; an older controller leaves it out.
+  skipped_logs?: number;
 }
 
 export async function searchRunLogs(
@@ -780,6 +782,8 @@ export interface RunsGrepResponse {
   total: number;
   runs_scanned: number;
   runs_matching: number;
+  // Job logs of the searched runs that could not be read whole, which no later page revisits.
+  skipped_logs?: number;
   next_cursor?: { after_id: string; after_started_at: string };
 }
 
@@ -797,6 +801,11 @@ export interface RunsGrepOpts {
   limit?: number;
   maxMatches?: number;
   after?: { after_id: string; after_started_at: string };
+}
+
+// skippedLogsNote says that a search has gaps, or "" when it read everything it searched.
+export function skippedLogsNote(skipped: number): string {
+  return skipped > 0 ? `${skipped} job log${skipped === 1 ? "" : "s"} could not be searched in full` : "";
 }
 
 export async function searchRunsGrep(
