@@ -283,9 +283,11 @@ shows it too.
 |---|---|---|
 | `sdk_error` | The job's own code failed: its action or `Verify` returned an error, or a command it ran failed. Status text shows this as `failed` or `step NAME failed`. | Read the error and the logs. |
 | `deadline_exceeded` | An attempt passed its `Timeout` or its `NoProgressTimeout`. The error names which: `its execution deadline` or `its no-progress deadline`. | Check where the job stopped. Raise the limit if the work is healthy, or stream command output so a long step reports progress. |
+| `timeout` | A run was still going at its overall deadline, or a run started with `--runner here` never came back. The error is `owner execution deadline exceeded` or `here runner did not return`. | Check whether the machine running it stopped or slept, then run it again. |
+| `upstream_failed` | A job this one needs did not succeed, so this one was cancelled before it started. | Fix the job that failed, then re-run. |
 | `sdk_exited` | The pipeline process ended before it replied, for example because it crashed or the kernel killed it for memory. | Read the end of the logs, then check the runner's memory limit against the job's use. |
-| `agent_lost` | The runner holding the job's claim stopped renewing it. This reason is on the attempt, not the job. Started work requeues in the same run until three disruptions have occurred. | Check the runner and `job_requeued` events. Pretty `runs status` lists each attempt's recorded reason and whether the next attempt ran on the same claim or a new one. Recovery preserves the application retry budget. |
-| `queue_timeout` | Either a job waited past its concurrency group's `OnLimit: Queue` timeout without getting a slot, or no runner claimed it within its claim wait (default 24h). Status shows `queue_timeout: timed out waiting to start` even if the job never started. | For a concurrency wait, raise the group's capacity or its queue timeout. For an unclaimed job, ensure runners are up and their advertised `--label` set satisfies the pipeline's `requires:` / job `.Requires()`. |
+| `agent_lost` | The runner holding the job's claim stopped renewing it. For a job, this reason is on the attempt. On a run, it means the process running the run stopped answering, with `owner execution lost`. Started work requeues in the same run until three disruptions have occurred. | Check the runner and `job_requeued` events. Pretty `runs status` lists each attempt's recorded reason and whether the next attempt ran on the same claim or a new one. Recovery preserves the application retry budget. |
+| `queue_timeout` | Either a job waited past its concurrency group's `OnLimit: Queue` timeout without getting a slot, or no runner claimed it within its claim wait (default 24h). A run gets this reason when nothing starts to run it in time. Status shows `queue_timeout: timed out waiting to start` even if the job never started. | For a concurrency wait, raise the group's capacity or its queue timeout. For an unclaimed job, ensure runners are up and their advertised `--label` set satisfies the pipeline's `requires:` / job `.Requires()`. |
 | `approval_timeout` | Nobody decided an approval before its timeout, and its timeout policy is not to approve. | Run it again and decide in time, or raise the approval timeout. |
 | `credits_exhausted` | A run started by a GitHub webhook was refused because the team's balance or a funding hold could not pay for it. No job started, and the error says the run did not start. | Add credits or resolve the funding hold, then start the run again. A job stopped after it started is cancelled instead; see [lifecycle events](#lifecycle-events). |
 | `unpriced_cpu_class` | The node asks for more cpu than the largest class the credit rate table prices, so no claim can be billed. | A Sparkwing Cloud operator can add the class to the credit rate table. Otherwise lower the node's cpu request, then re-run. The terminal job event records the `unpriced_cpu_class` reason. |
@@ -294,7 +296,7 @@ shows it too.
 | `pod_rejected` | A launcher's pod did not match the job it was awarded, so the launcher deleted it. The error is `Cloud Pod failed verification`. | Check the launcher's log and any cluster admission webhook that edits pods. |
 | `expansion_failed` | A generator job finished but its generated jobs were never added, for example because evaluation could not fetch the source. The generator keeps its `success` outcome; status shows this reason on it and its error as `expansion failed: <masked error>`, and jobs waiting on the generated group name it as `(expansion failed)`. | Read the error in `sparkwing runs status --run <id>`, fix its cause, then re-run. |
 
-Any other reason is an error code from the engine or from the job's own code,
+Most other reasons are error codes from the engine or from the job's own code,
 such as `plan_drift` or `protocol_error`. The error text says what failed.
 
 A log write the controller rejects, or a log store that stays unreachable,
@@ -408,7 +410,7 @@ separate status read already sees success.
 
 When a job fails because a command failed, its `error` names the command and its
 exit code, followed by the command's stderr, or its stdout when stderr is empty.
-The error is a masked excerpt of at most 8 KiB that keeps the start and end. Read
+The error is a masked excerpt of at most 8 KiB: its first line, its end, and how much was left out. Read
 the full output with `sparkwing runs logs --run <id>`.
 
 A job that fails before it starts -- a pipeline that does not compile, or
