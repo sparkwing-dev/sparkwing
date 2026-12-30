@@ -113,11 +113,12 @@ func (cfg Config) Open(ctx context.Context, home string) (_ wingd.LocalControlle
 	if services.State == nil || services.HTTP.API == nil || services.HTTP.Dashboard == nil || services.Runner == nil || binding.Controller.RunnerPolicy == nil || binding.Controller.ResolveTenant == nil {
 		return nil, errors.New("wingd: local services require state, runner, signed policy and shared HTTP handlers")
 	}
-	return &localController{State: services.State, services: services, store: s, operator: s.AsOperator(), tenant: binding.Tenant, runsDir: paths.PathsAt(home).RunsDir(), failureLogged: map[string]time.Time{}}, nil
+	return &localController{State: services.State, services: services, store: s, operator: s.AsOperator(), tenant: binding.Tenant, runsDir: paths.PathsAt(home).RunsDir(), failureLog: failureLog{}}, nil
 }
 
 type localController struct {
 	State
+	failureLog
 	services Services
 	store    *store.Store
 	operator *store.Operator
@@ -128,7 +129,6 @@ type localController struct {
 	reconciled      bool
 	quiescence      store.ControllerQuiescence
 	storageInterval time.Duration
-	failureLogged   map[string]time.Time
 	running         bool
 	closed          bool
 	closeErr        error
@@ -153,7 +153,7 @@ func (c *localController) Reconcile(ctx context.Context) (wingd.LocalActivity, e
 		slog.Warn("repaired queue depth counts", "delta", delta)
 	}
 	// safety: each item commits or rolls back on its own and maintenance retries it, so a failed one never blocks
-	// startup. The activity read stays fatal, because idle exit must not act on unknown work.
+	// startup. Only here is a failed activity read fatal: there are no earlier counts to stand in for it.
 	c.logFailure(ctx, "work recovery sweep", c.sweep(ctx))
 	activity, err := c.State.Reconcile(ctx)
 	if err != nil {
@@ -167,12 +167,15 @@ func (c *localController) Reconcile(ctx context.Context) (wingd.LocalActivity, e
 	return activity, nil
 }
 
+// safety: one goroutine owns each log. The map holds when each step last logged.
+type failureLog map[string]time.Time
+
 // safety: a persistent failure repeats on every tick, so each step logs at most once a minute.
-func (c *localController) logFailure(ctx context.Context, step string, err error) {
-	if err == nil || ctx.Err() != nil || time.Since(c.failureLogged[step]) < time.Minute {
+func (l failureLog) logFailure(ctx context.Context, step string, err error) {
+	if err == nil || ctx.Err() != nil || time.Since(l[step]) < time.Minute {
 		return
 	}
-	c.failureLogged[step] = time.Now()
+	l[step] = time.Now()
 	slog.ErrorContext(ctx, "local maintenance failed; retrying on the next tick", "step", step, "err", err)
 }
 

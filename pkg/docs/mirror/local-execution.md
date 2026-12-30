@@ -277,6 +277,10 @@ controller for another home exits after 20 minutes with no active runs, queued
 work, connected clients or runner-held work, and retires its supervised runner.
 Runner control polling and socket liveness probes do not count as client activity. The controller log
 records the home and idle duration. The next CLI call starts a fresh controller.
+A controller that cannot read which work is active keeps running and never
+counts as idle. It logs the failure at most once a minute and retries every
+second. Until a read succeeds, `sparkwing dashboard status` shows the last
+known counts.
 A `.sparkwing` directory under an overridden `HOME` counts as a private home.
 Symlink aliases of the account default remain persistent. Account-home lookup
 uses the OS account record. On pure-Go builds, LDAP/NSS accounts absent from the

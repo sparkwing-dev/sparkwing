@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -307,23 +306,6 @@ func TestOwnerTreatsAClaimTheReaperSettledFirstAsSettled(t *testing.T) {
 		t.Fatal("the reaper never settled the claim before the owner's cancel")
 	}
 	award.requireCancelled(t, err, completion.Outcome)
-}
-
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
 }
 
 func TestCancelledJobAdmissionReleaseFailureReachesTheHostResultWhenItsReportSucceeds(t *testing.T) {
