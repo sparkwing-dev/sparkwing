@@ -3,7 +3,6 @@ package source
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -86,10 +85,20 @@ func (g *gitClient) output(ctx context.Context, directory, remote, input string,
 		for len(args) > 2 && args[0] == "-c" {
 			args = args[2:]
 		}
-		return out, fmt.Errorf("source git %s failed: %w", args[0], err)
+		return out, &GitError{command: args[0], err: err}
 	}
 	return out, nil
 }
+
+// GitError reports a failed source git command. Git's own output is withheld because it can hold credentials.
+type GitError struct {
+	command string
+	err     error
+}
+
+func (e *GitError) Error() string { return "source git " + e.command + " failed: " + e.err.Error() }
+
+func (e *GitError) Unwrap() error { return e.err }
 
 func tenantRemote(remote string, options Options) (string, error) {
 	if remote == "" || options.ownerGit() {
