@@ -1,51 +1,43 @@
 package main
 
 import (
-	"os"
-	"regexp"
+	"io"
+	"strings"
 	"testing"
+
+	flag "github.com/spf13/pflag"
 
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
 )
 
-func TestControllerHelpDescribesEveryRegisteredFlag(t *testing.T) {
-	output, err := os.CreateTemp(t.TempDir(), "help")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer output.Close()
-	stderr := os.Stderr
-	os.Stderr = output
-	defer func() { os.Stderr = stderr }()
-	if err := run([]string{"--help"}); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(output.Name())
-	if err != nil {
-		t.Fatal(err)
-	}
-	parsed := map[string]bool{}
-	for _, match := range regexp.MustCompile(`(?m)^\s+--([a-z][a-z0-9-]*)(?: (string|int|duration))? +[^\s(]`).FindAllStringSubmatch(string(raw), -1) {
-		parsed[match[1]] = match[2] != ""
-	}
-	if len(parsed) == 0 {
-		t.Fatalf("no controller flags in help: %s", raw)
-	}
+func TestControllerDescribesEveryRegisteredFlag(t *testing.T) {
+	registry := map[string]clisurface.Flag{}
 	for _, command := range clisurface.Registry() {
-		if command.Path != "sparkwing-controller" {
-			continue
-		}
-		for _, flag := range command.Flags {
-			takesArgument, exists := parsed[flag.Name]
-			if !exists {
-				t.Errorf("--%s has no help line in the controller", flag.Name)
-			} else if takesArgument != (flag.Argument != "") {
-				t.Errorf("--%s argument differs between registry and parser", flag.Name)
+		if command.Path == "sparkwing-controller" {
+			for _, listed := range command.Flags {
+				registry[listed.Name] = listed
 			}
-			delete(parsed, flag.Name)
 		}
 	}
-	for name := range parsed {
-		t.Errorf("parsed --%s is missing from registry", name)
+	fs := flag.NewFlagSet("sparkwing-controller", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	if err := runWithFlagSet(fs, []string{"--help"}); err != nil {
+		t.Fatal(err)
+	}
+	fs.VisitAll(func(registered *flag.Flag) {
+		name, help := registered.Name, strings.TrimSpace(registered.Usage)
+		if help == "" || strings.EqualFold(strings.TrimSuffix(help, "."), strings.ReplaceAll(name, "-", " ")) {
+			t.Errorf("--%s has no help text of its own (%q)", name, registered.Usage)
+		}
+		listed, ok := registry[name]
+		if !ok {
+			t.Errorf("--%s is missing from the registry", name)
+		} else if (registered.Value.Type() != "bool") != (listed.Argument != "") {
+			t.Errorf("--%s argument differs between registry and parser", name)
+		}
+		delete(registry, name)
+	})
+	for name := range registry {
+		t.Errorf("registry advertises unparsed --%s", name)
 	}
 }
