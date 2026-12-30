@@ -21,7 +21,7 @@ func TestBurstRequestsLogicalPermitBeforeNonblockingCompute(t *testing.T) {
 	spec.Request.Request.Burst = &runspec.BurstPlacement{Preferences: []runspec.PlacementStep{{Target: "here"}, {Target: "cloud"}}}
 	accepted.Spec, _ = json.Marshal(spec)
 	gate.compute = &LocalAdmission{Daemon: admissionAcquireFunc(func(_ context.Context, request wingwire.AdmissionRequest, _ func(wingwire.Queued)) (Lease, error) {
-		if len(probe.bindings) != 1 || !request.NonBlocking || len(request.Semaphores) != 0 {
+		if len(probe.bindings) != 1 || !request.NonBlocking {
 			t.Fatalf("request=%+v logical requests=%d", request, len(probe.bindings))
 		}
 		return nil, &wingdclient.AdmissionError{Policy: wingwire.PolicyFail, Key: "capacity"}

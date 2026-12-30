@@ -23,8 +23,6 @@ type admissionEvent struct {
 
 const (
 	eventGrant        = "grant"
-	eventEviction     = "eviction"
-	eventQueueTimeout = "queue_timeout"
 	eventCancellation = "cancellation"
 	eventContended    = "contended"
 	eventRejection    = "rejection"
@@ -88,17 +86,12 @@ func (w *eventWindow) summary(now time.Time) *wingwire.EventsWindow {
 	}
 	out := &wingwire.EventsWindow{WindowMS: eventWindowSpan.Milliseconds()}
 	var waits []int64
-	evictions := map[string]int{}
 	rejections := map[string]int{}
 	for _, e := range w.entries {
 		switch e.Kind {
 		case eventGrant:
 			out.Runs++
 			waits = append(waits, e.WaitMS)
-		case eventEviction:
-			evictions[e.Key]++
-		case eventQueueTimeout:
-			out.QueueTimeouts++
 		case eventCancellation:
 			out.Cancellations++
 		case eventContended:
@@ -117,14 +110,6 @@ func (w *eventWindow) summary(now time.Time) *wingwire.EventsWindow {
 	if len(waits) > 0 {
 		sort.Slice(waits, func(i, j int) bool { return waits[i] < waits[j] })
 		out.MedianWaitMS = waits[(len(waits)-1)/2]
-	}
-	keys := make([]string, 0, len(evictions))
-	for k := range evictions {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		out.Evictions = append(out.Evictions, wingwire.EvictionCount{Key: k, Count: evictions[k]})
 	}
 	causes := make([]string, 0, len(rejections))
 	for k := range rejections {

@@ -11,7 +11,7 @@ import (
 // AdmissionWaitLine explains machine accounting and the waiter's place in its queue.
 func AdmissionWaitLine(state wingwire.QueueState, waiter wingwire.Waiter) string {
 	var holders []string
-	for _, holder := range queueLifecycleRows(state, false) {
+	for _, holder := range state.Holders {
 		name := holder.Pipeline
 		if name == "" {
 			name = queueDisplayRunID(holder.RunID, holder.DisplayRunID)

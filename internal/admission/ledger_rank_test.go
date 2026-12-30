@@ -15,13 +15,13 @@ func nodeOf(run, node string) string { return string(wingwire.NodeHostParticipan
 func grantOrder(t *testing.T, l *Ledger, hog Lease, hogID string) []string {
 	t.Helper()
 	var order []string
-	events := mustRelease(t, l, hog.ID, hogID)
+	events := mustRelease(t, l, hog.ID)
 	for len(events) != 0 {
 		var next []Event
 		for _, event := range events {
 			if event.Kind == EventPromoted {
 				order = append(order, event.RequestID)
-				next = append(next, mustRelease(t, l, event.Lease, event.RequestID)...)
+				next = append(next, mustRelease(t, l, event.Lease)...)
 			}
 		}
 		events = next

@@ -68,11 +68,11 @@ func TestCompareShapesSeparatesBreaksFromGrowth(t *testing.T) {
 		"evicted.run_id": "string",
 	}
 	cur := map[string]string{
-		"grant":            "message",
-		"grant.run_id":     "string",
-		"grant.cores":      "string",
-		"grant.lease":      "string",
-		"grant.semaphores": "[]string,omitempty",
+		"grant":          "message",
+		"grant.run_id":   "string",
+		"grant.cores":    "string",
+		"grant.lease":    "string",
+		"grant.warnings": "[]string,omitempty",
 	}
 	removed, retyped, added := compareShapes(old, cur)
 	if want := []string{"evicted", "evicted.run_id"}; !reflect.DeepEqual(removed, want) {
@@ -81,7 +81,7 @@ func TestCompareShapesSeparatesBreaksFromGrowth(t *testing.T) {
 	if want := []string{"grant.cores (float64 -> string)", "grant.lease (string,omitempty -> string)"}; !reflect.DeepEqual(retyped, want) {
 		t.Errorf("retyped = %v, want %v", retyped, want)
 	}
-	if want := []string{"grant.semaphores"}; !reflect.DeepEqual(added, want) {
+	if want := []string{"grant.warnings"}; !reflect.DeepEqual(added, want) {
 		t.Errorf("added = %v, want %v", added, want)
 	}
 }
@@ -95,8 +95,8 @@ func TestRenderKindNamesTheKindNotTheGoType(t *testing.T) {
 	if got := kinds["origin"]; got != "string" {
 		t.Errorf("origin kind = %q, want string: a named string type renames without moving the wire", got)
 	}
-	if got := kinds["semaphores"]; got != "[]struct" {
-		t.Errorf("semaphores kind = %q, want []struct", got)
+	if got := kinds["resources"]; got != "struct" {
+		t.Errorf("resources kind = %q, want struct", got)
 	}
 }
 

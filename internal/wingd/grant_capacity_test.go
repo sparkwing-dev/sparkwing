@@ -126,7 +126,6 @@ func TestGrantJournalReportsExceptionalCharges(t *testing.T) {
 		prior, requested, before, after, charge float64
 	}{
 		{name: "burst", mode: admission.ModeAuto, prior: 1.75, requested: .5, before: .25, charge: .5},
-		{name: "semaphore only", requested: 1, before: 2, after: 2},
 		{name: "mode off", mode: admission.ModeOff, requested: 1, before: 2, after: 2},
 		{name: "clamped", requested: 4, before: 2, charge: 2},
 	} {
@@ -149,9 +148,6 @@ func TestGrantJournalReportsExceptionalCharges(t *testing.T) {
 			switch tc.name {
 			case "burst":
 				input.Request.ExpectedP99MS, input.Request.SampleCount = 100, 3
-			case "semaphore only":
-				input.Request.SemaphoresOnly = true
-				input.Request.Semaphores = []wingwire.SemaphoreClaim{{Name: "deploy", Capacity: 1, Cost: 1}}
 			case "clamped":
 				input.Request.CostSource = wingwire.CostSourceDefault
 			}

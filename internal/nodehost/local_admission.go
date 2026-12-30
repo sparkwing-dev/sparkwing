@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -28,7 +27,7 @@ type Admitter interface {
 type Lease interface {
 	Token() string
 	Release() error
-	Watch(func(wingwire.Evicted), func(wingwire.Cancel)) error
+	Watch(func(wingwire.Cancel)) error
 }
 
 // LocalAdmission holds machine capacity under sealed settings.
@@ -169,9 +168,7 @@ func (a *LocalAdmission) hold(parent context.Context, ref runspec.NodeRef, reque
 	defer holders.jobReleased(ctx)
 	joined := make(chan error, 1)
 	go func() {
-		err := held.Watch(func(evicted wingwire.Evicted) {
-			cancel(&admissionFailure{Outcome: runstate.NodeSuperseded, Err: &lease.CancelError{Reason: fmt.Sprintf("admission on %q superseded by %s", evicted.Key, evicted.SupersededBy)}})
-		}, func(stopped wingwire.Cancel) {
+		err := held.Watch(func(stopped wingwire.Cancel) {
 			cancel(&lease.CancelError{Reason: stopped.Reason})
 		})
 		if err != nil {
@@ -228,13 +225,8 @@ func localAdmissionFailure(err error) error {
 		return &admissionFailure{Outcome: runstate.NodeCancelled, Reason: string(hosterr.ReasonCancelled), Err: err}
 	}
 	var refused *wingdclient.AdmissionError
-	if errors.As(err, &refused) {
-		switch refused.Policy {
-		case wingwire.PolicySkip:
-			return errors.Join(&admissionFailure{Outcome: runstate.NodeSkipped, Err: err}, waitFailure(err, refused))
-		case wingwire.PolicyFail:
-			return errors.Join(&admissionFailure{Outcome: runstate.NodeFailed, Err: err}, waitFailure(err, refused))
-		}
+	if errors.As(err, &refused) && refused.Policy == wingwire.PolicyFail {
+		return errors.Join(&admissionFailure{Outcome: runstate.NodeFailed, Err: err}, waitFailure(err, refused))
 	}
 	return err
 }

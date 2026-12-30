@@ -21,9 +21,6 @@ func etaBenchQueue(waiters int) (wingwire.QueueState, admission.Snapshot) {
 			cores = 5
 		}
 		request := admission.Request{ID: id, Cores: cores, MemoryBytes: uint64(1+i%3) << 30}
-		if i%4 == 0 {
-			request.Semaphores = []admission.SemaphoreClaim{{Key: "heavy", Capacity: 3, Cost: 1}}
-		}
 		if _, _, err := ledger.Submit(request); err != nil {
 			panic(err)
 		}
@@ -36,14 +33,14 @@ func etaBenchQueue(waiters int) (wingwire.QueueState, admission.Snapshot) {
 	return qs, ledger.Snapshot()
 }
 
-func BenchmarkSemaphoreETA(b *testing.B) {
+func BenchmarkQueueETA(b *testing.B) {
 	for _, n := range []int{25, 50, 100, 205, 400} {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
 			qs, snap := etaBenchQueue(n)
 			for i := 0; i < b.N; i++ {
 				q := qs
 				q.Waiters = append([]wingwire.Waiter(nil), qs.Waiters...)
-				annotateSemaphoreETA(&q, snap)
+				annotateQueueETA(&q, snap)
 			}
 		})
 	}

@@ -195,13 +195,7 @@ func TestNativeRunnerSchedulesWithConcurrencyAndOptionalCompute(t *testing.T) {
 			if live, granted, released := daemon.counts(); live != 0 || granted != released || (granted > 0) != compute {
 				t.Fatalf("machine admission live/granted/released=%d/%d/%d", live, granted, released)
 			}
-			computeRequests := 0
-			for _, request := range daemon.requests() {
-				computeRequests++
-				if len(request.Semaphores) != 0 {
-					t.Errorf("machine admission received controller concurrency: %+v", request)
-				}
-			}
+			computeRequests := len(daemon.requests())
 			if compute && computeRequests != 2 {
 				t.Fatalf("compute requests=%d, want one per job", computeRequests)
 			}
@@ -222,7 +216,7 @@ func TestNativeClaimedAdmissionAcquiresConcurrencyOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	requests := daemon.requests()
-	if len(requests) != 1 || len(requests[0].Semaphores) != 0 || len(probe.bindings) != 1 {
+	if len(requests) != 1 || len(probe.bindings) != 1 {
 		t.Fatalf("claimed compute reacquired concurrency: machine=%+v store=%+v", requests, probe.bindings)
 	}
 }
@@ -334,11 +328,6 @@ func TestNativeClaimedJobsContendWithOptionalCompute(t *testing.T) {
 			}
 			if live != 0 || granted != want || released != want {
 				t.Fatalf("compute=%d/%d/%d", live, granted, released)
-			}
-			for _, request := range daemon.requests() {
-				if len(request.Semaphores) != 0 {
-					t.Fatalf("duplicate concurrency: %+v", request)
-				}
 			}
 		})
 	}

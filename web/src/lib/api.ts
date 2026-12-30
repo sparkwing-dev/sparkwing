@@ -1172,19 +1172,14 @@ export interface QueueHolder {
   display_run_id?: string;
   pipeline?: string;
   repo?: string;
-  parent?: string;
-  parent_participant_id?: string;
   elapsed_ms: number;
   resources: HostResources;
   semaphores?: string[];
-  connection_only?: boolean;
   cost_source?: string;
   cost_rationale?: string;
   expected_duration_ms?: number;
   drift_warning?: string;
   stalled?: boolean;
-  admission_waiting?: boolean;
-  active_waiter_participant_ids?: string[];
   contended?: boolean;
   contention_reason?: string;
   recovery?: string;
@@ -1198,7 +1193,6 @@ export interface QueueWaiter {
   repo?: string;
   position: number;
   resources: HostResources;
-  semaphores?: string[];
   waiting_on?: string[];
   blocking_reason?: string;
   waiting_ms?: number;
@@ -1213,8 +1207,6 @@ export interface QueueEvents {
   window_ms: number;
   runs: number;
   median_wait_ms: number;
-  evictions?: { key: string; count: number }[];
-  queue_timeouts?: number;
   cancellations?: number;
   contended?: number;
 }

@@ -328,31 +328,6 @@ func TestMachineAdmissionRejectsBrowserPeerAndWrongProcessBirth(t *testing.T) {
 	}
 }
 
-func TestMachineAdmissionPolicyEvictionWakesLeaseWatch(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
-		input := admissionTestInput(t, "old", 0)
-		input.Request.SemaphoresOnly = true
-		input.Request.Semaphores = []wingwire.SemaphoreClaim{{Name: "exclusive", Capacity: 1, Cost: 1, Policy: wingwire.PolicyQueue}}
-		held := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", input))
-		evicted := make(chan AdmissionHTTPState, 1)
-		go func() {
-			evicted <- admissionResponse(t, admissionHTTPCall(t, d, http.MethodGet, "/requests/"+held.ID+"/watch?wait=true", nil))
-		}()
-		synctest.Wait()
-		next := input
-		next.RequestKey = "new"
-		next.Request.RunID = "new"
-		next.Request.Semaphores[0].Policy = wingwire.PolicyCancelOthers
-		if got := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", next)); got.Grant == nil {
-			t.Fatalf("superseder: %+v", got)
-		}
-		if got := <-evicted; got.Evicted == nil || got.Evicted.SupersededBy != "new" {
-			t.Fatalf("eviction watch: %+v", got)
-		}
-	})
-}
-
 func TestMachineAdmissionCancellationByKeySurvivesRestart(t *testing.T) {
 	persistence := &admissionMemoryStore{}
 	d := newHTTPAdmissionTest(t, persistence)
@@ -365,41 +340,21 @@ func TestMachineAdmissionCancellationByKeySurvivesRestart(t *testing.T) {
 	}
 }
 
-func TestMachineAdmissionOrphanWatchAndTerminalReplay(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		persistence := &admissionMemoryStore{}
-		d := newHTTPAdmissionTest(t, persistence)
-		parentInput := admissionTestInput(t, "ancestor", 0)
-		parentInput.Request.SemaphoresOnly = true
-		childInput := admissionTestInput(t, "dependent", 0)
-		childInput.Request.SemaphoresOnly = true
-		parent := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", parentInput))
-		child := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", childInput))
-		d.mu.Lock()
-		err := d.ledger.Depend("dependent", []admission.LeaseID{d.admissionTickets[parent.ID].LeaseID})
-		if err == nil {
-			err = d.commitAdmissionLocked()
-		}
-		d.mu.Unlock()
-		if err != nil {
-			t.Fatal(err)
-		}
-		observed := make(chan AdmissionHTTPState, 1)
-		go func() {
-			observed <- admissionResponse(t, admissionHTTPCall(t, d, http.MethodGet, "/requests/"+child.ID+"/watch?wait=true", nil))
-		}()
-		synctest.Wait()
-		admissionResponse(t, admissionHTTPCall(t, d, http.MethodDelete, "/requests/"+parent.ID, nil))
-		got := <-observed
-		if got.Cancel == nil || got.Grant != nil {
-			t.Fatalf("orphan retained authority: %+v", got)
-		}
-		restarted := newHTTPAdmissionTest(t, persistence)
-		replay := admissionResponse(t, admissionHTTPCall(t, restarted, http.MethodPost, "/requests", childInput))
-		if replay.Grant != nil || replay.Cancel == nil {
-			t.Fatalf("orphan replay granted authority: %+v", replay)
-		}
-	})
+func TestMachineAdmissionCancelledLeaseReplaysWithoutAuthority(t *testing.T) {
+	persistence := &admissionMemoryStore{}
+	d := newHTTPAdmissionTest(t, persistence)
+	input := admissionTestInput(t, "held", 1)
+	if held := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", input)); held.Grant == nil {
+		t.Fatalf("admission: %+v", held)
+	}
+	if err := d.cancelCommittedRunAdmission(t.Context(), "held"); err != nil {
+		t.Fatal(err)
+	}
+	restarted := newHTTPAdmissionTest(t, persistence)
+	replay := admissionResponse(t, admissionHTTPCall(t, restarted, http.MethodPost, "/requests", input))
+	if replay.Grant != nil || replay.Cancel == nil {
+		t.Fatalf("cancelled replay granted authority: %+v", replay)
+	}
 }
 
 func TestMachineAdmissionPollReturnsPositionChangeAndIgnoresEmptyHint(t *testing.T) {

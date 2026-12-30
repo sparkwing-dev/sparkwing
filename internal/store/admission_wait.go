@@ -41,7 +41,6 @@ func fillAdmissionWaitsTx(ctx context.Context, tx *storeTx, team Team, snapshot 
 		}
 		var payload struct {
 			Reason   string `json:"blocking_reason"`
-			Key      string `json:"key"`
 			Position int    `json:"position"`
 		}
 		if err := json.Unmarshal(raw, &payload); err != nil {
@@ -49,7 +48,7 @@ func fillAdmissionWaitsTx(ctx context.Context, tx *storeTx, team Team, snapshot 
 		}
 		reason := payload.Reason
 		if reason == "" {
-			reason = fmt.Sprintf("queue position %d, waiting on %s", payload.Position, payload.Key)
+			reason = fmt.Sprintf("queue position %d", payload.Position)
 		}
 		snapshot.Nodes[i].StatusDetail = "waiting for local CPU admission: " + reason
 	}

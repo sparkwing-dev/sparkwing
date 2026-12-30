@@ -10,7 +10,6 @@ import {
   getQueue,
 } from "@/lib/api";
 import {
-  type HolderGroup,
   daemonUptimeLabel,
   driftNotes,
   eventsLine,
@@ -20,12 +19,8 @@ import {
   fmtCost,
   fmtDuration,
   fmtETA,
-  fmtHolderCost,
   fmtLiveUsage,
-  groupHolders,
   hasDaemon,
-  queueLifecycleConnections,
-  queueLifecycleHolders,
   queueRowID,
   resourceAvailable,
 } from "@/lib/queue";
@@ -111,10 +106,8 @@ export default function QueuePage() {
 }
 
 function Header({ qs, failed, pulse }: { qs: QueueState | null; failed: boolean; pulse: boolean }) {
-  const waiterRows = qs?.waiters ?? [];
-  const holders = queueLifecycleHolders(qs?.holders ?? [], waiterRows).length;
-  const connections = queueLifecycleConnections(qs?.holders ?? []).length;
-  const waiters = waiterRows.length;
+  const holders = qs?.holders?.length ?? 0;
+  const waiters = qs?.waiters?.length ?? 0;
   const running = !failed && qs != null && hasDaemon(qs);
   const version = qs?.daemon_version || "";
   const uptime = qs ? daemonUptimeLabel(qs) : "";
@@ -150,7 +143,7 @@ function Header({ qs, failed, pulse }: { qs: QueueState | null; failed: boolean;
       {running ? (
         <>
           <div className="text-sm text-[var(--muted)]">
-            {holders} holding, {connections} connected, {waiters} queued
+            {holders} holding, {waiters} queued
             {clear != null && clear > 0 ? (
               <> · clears in ~{fmtDuration(clear)}</>
             ) : null}
@@ -180,8 +173,6 @@ function QueueBody({
   pressureHistory: HostPressureSample[];
 }) {
   const waiters = qs.waiters ?? [];
-  const groups = groupHolders(queueLifecycleHolders(qs.holders ?? [], waiters));
-  const connections = queueLifecycleConnections(qs.holders ?? []);
   const drifts = driftNotes(qs);
   return (
     <div className="flex flex-col gap-6">
@@ -190,10 +181,7 @@ function QueueBody({
         ignoreExternal={qs.ignore_external}
       />
       <ResourcesSection qs={qs} />
-      <HoldersSection groups={groups} />
-      {connections.length > 0 && (
-        <ConnectionsSection connections={connections} />
-      )}
+      <HoldersSection holders={qs.holders ?? []} />
       <WaitersSection waiters={waiters} />
       {drifts.length > 0 && (
         <div className="flex flex-col gap-2">
@@ -314,7 +302,7 @@ function ResourcesSection({ qs }: { qs: QueueState }) {
   );
 }
 
-function HoldersSection({ groups }: { groups: HolderGroup[] }) {
+function HoldersSection({ holders }: { holders: QueueHolder[] }) {
   return (
     <Section title="Holders">
       <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
@@ -332,7 +320,7 @@ function HoldersSection({ groups }: { groups: HolderGroup[] }) {
             </tr>
           </thead>
           <tbody>
-            {groups.length === 0 ? (
+            {holders.length === 0 ? (
               <tr>
                 <td
                   colSpan={8}
@@ -342,60 +330,12 @@ function HoldersSection({ groups }: { groups: HolderGroup[] }) {
                 </td>
               </tr>
             ) : (
-              groups.flatMap((g) => [
-                <HolderRow key={queueRowID(g.holder)} h={g.holder} />,
-                ...g.children.map((c) => (
-                  <HolderRow key={queueRowID(c)} h={c} attached />
-                )),
-              ])
+              holders.map((h) => <HolderRow key={queueRowID(h)} h={h} />)
             )}
           </tbody>
         </table>
       </div>
-      <StalledRecovery
-        rows={groups.flatMap((g) => [g.holder, ...g.children])}
-      />
-    </Section>
-  );
-}
-
-function ConnectionsSection({ connections }: { connections: QueueHolder[] }) {
-  return (
-    <Section title="Connected (no resources held)">
-      <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-[10px] uppercase tracking-wider text-[var(--muted)] bg-[var(--surface)]">
-              <Th>Run</Th>
-              <Th hideSm>Pipeline</Th>
-              <Th hideSm>Repo</Th>
-              <Th right>Elapsed</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {connections.map((h) => (
-              <tr
-                key={queueRowID(h)}
-                className="border-t border-[var(--border)] bg-[var(--surface)]"
-              >
-                <Td>
-                  <RunCell h={h} />
-                </Td>
-                <Td hideSm mono muted>
-                  {h.pipeline || "-"}
-                </Td>
-                <Td hideSm mono muted>
-                  {h.repo || "-"}
-                </Td>
-                <Td right mono>
-                  {fmtDuration(h.elapsed_ms)}
-                </Td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <StalledRecovery rows={connections} />
+      <StalledRecovery rows={holders} />
     </Section>
   );
 }
@@ -420,24 +360,10 @@ function StalledRecovery({ rows }: { rows: QueueHolder[] }) {
   );
 }
 
-function RunCell({ h, attached }: { h: QueueHolder; attached?: boolean }) {
-  // A lease whose parent sits in the other table still rides that lease.
-  const rides = attached || !!h.parent;
+function RunCell({ h }: { h: QueueHolder }) {
   return (
-    <div className={rides ? "pl-4 flex items-center gap-1.5" : ""}>
-      {rides && (
-        <span className="text-[var(--muted)] text-xs" aria-hidden="true">
-          ↳
-        </span>
-      )}
+    <div>
       <RunLink id={h.run_id} label={queueRunLabel(h)} />
-      {rides && (
-        <Tooltip content="Rides its parent's lease; draws no budget of its own">
-          <span className="text-[10px] font-mono text-[var(--muted)] cursor-default">
-            attached
-          </span>
-        </Tooltip>
-      )}
       {h.stalled && (
         <Tooltip content="Alive but near-zero CPU while runs wait behind it -- a likely wedge">
           <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-red-500/15 text-red-400 cursor-default">
@@ -456,11 +382,11 @@ function RunCell({ h, attached }: { h: QueueHolder; attached?: boolean }) {
   );
 }
 
-function HolderRow({ h, attached }: { h: QueueHolder; attached?: boolean }) {
+function HolderRow({ h }: { h: QueueHolder }) {
   return (
     <tr className="border-t border-[var(--border)] bg-[var(--surface)]">
       <Td>
-        <RunCell h={h} attached={attached} />
+        <RunCell h={h} />
       </Td>
       <Td hideSm mono muted>
         {h.pipeline || "-"}
@@ -472,10 +398,7 @@ function HolderRow({ h, attached }: { h: QueueHolder; attached?: boolean }) {
         {fmtDuration(h.elapsed_ms)}
       </Td>
       <Td mono>
-        <CostCell
-          cost={fmtHolderCost(h)}
-          source={h.parent ? "" : h.cost_source}
-        />
+        <CostCell cost={fmtCost(h.resources)} source={h.cost_source} />
       </Td>
       <Td mono muted>{fmtLiveUsage(h, "cores")}</Td>
       <Td mono muted>{fmtLiveUsage(h, "memory")}</Td>

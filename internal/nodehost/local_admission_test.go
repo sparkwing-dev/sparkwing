@@ -71,7 +71,7 @@ func TestAdmissionLeasesHostAroundEachNode(t *testing.T) {
 		t.Fatalf("leases=%d/%d/%d", live, granted, released)
 	}
 	for _, req := range d.requests() {
-		if !strings.HasPrefix(string(req.RunID), testRunID+"/node-host/") || req.OwnerRunID != "" || req.OwnerLeaseToken != "" || req.SubLease || req.SemaphoresOnly || len(req.Semaphores) != 0 || req.Priority != 5 || req.Class != "batch" || req.Pipeline != "p" || req.Resources != (wingwire.HostResources{}) || req.PID != os.Getpid() {
+		if !strings.HasPrefix(string(req.RunID), testRunID+"/node-host/") || req.OwnerRunID != "" || req.OwnerLeaseToken != "" || req.SubLease || req.Priority != 5 || req.Class != "batch" || req.Pipeline != "p" || req.Resources != (wingwire.HostResources{}) || req.PID != os.Getpid() {
 			t.Fatalf("request=%+v", req)
 		}
 	}
@@ -135,7 +135,7 @@ func TestComputeAdmissionDoesNotReadConcurrency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reqs := d.requests(); len(reqs) != 1 || len(reqs[0].Semaphores) != 0 {
+	if reqs := d.requests(); len(reqs) != 1 {
 		t.Fatalf("requests=%+v", reqs)
 	}
 }
@@ -209,22 +209,11 @@ func TestAdmissionHostLeaseIsWatchedWhileTheNodeRuns(t *testing.T) {
 }
 
 func TestAdmissionLeaseEndings(t *testing.T) {
-	for _, mode := range []string{"evicted", "daemon cancel", "rejected after restart"} {
+	for _, mode := range []string{"daemon cancel", "rejected after restart"} {
 		t.Run(mode, func(t *testing.T) {
 			d := newFakeDaemon()
 			admission := LocalAdmission{Daemon: d}
 			input, state, deps, processes := executorFixture(t)
-			if mode == "evicted" {
-				input.Execution.Concurrency = []runspec.Concurrency{{Group: "db", Scope: "box", Capacity: 1, Cost: 1, OnLimit: "cancel_others"}}
-				state.row.Execution = input.Execution
-				var spec runspec.Spec
-				if err := json.Unmarshal(input.Accepted.Spec, &spec); err != nil {
-					t.Fatal(err)
-				}
-				spec.Resolved.Settings.Jobs[input.NodeID] = input.Execution
-				input.Accepted.Spec, _ = json.Marshal(spec)
-				state.accepted = &input.Accepted
-			}
 			start := deps.Start
 			deps.Start = func(ctx context.Context, in NodeInput, activity ExecutorActivity) (ExecutorProcess, error) {
 				process, err := start(ctx, in, activity)
@@ -236,8 +225,6 @@ func TestAdmissionLeaseEndings(t *testing.T) {
 					held := d.leases[string(wingwire.NodeHostParticipant(in.Accepted.RunID, in.NodeID))]
 					d.mu.Unlock()
 					switch mode {
-					case "evicted":
-						held.evict <- wingwire.Evicted{Key: "db", SupersededBy: "newer"}
 					case "daemon cancel":
 						held.cancel <- wingwire.Cancel{Reason: "operator said stop"}
 					default:
@@ -254,7 +241,7 @@ func TestAdmissionLeaseEndings(t *testing.T) {
 			err = admission.node(localAdmissionContext(t), input.Accepted, state.row, func(ctx context.Context) error {
 				return executor.Execute(ctx, input)
 			})
-			if err == nil || mode == "evicted" && !strings.Contains(err.Error(), "newer") || mode == "daemon cancel" && !strings.Contains(err.Error(), "operator said stop") || mode == "rejected after restart" && !strings.Contains(err.Error(), "lease lost") {
+			if err == nil || mode == "daemon cancel" && !strings.Contains(err.Error(), "operator said stop") || mode == "rejected after restart" && !strings.Contains(err.Error(), "lease lost") {
 				t.Fatalf("ending=%s error=%v", mode, err)
 			}
 			want := runstate.NodeSuperseded

@@ -238,7 +238,7 @@ func (l releaseFailingLease) Release() error {
 	return errors.New("machine admission release failed" + l.detail)
 }
 
-func (l releaseFailingLease) Watch(_ func(wingwire.Evicted), stopped func(wingwire.Cancel)) error {
+func (l releaseFailingLease) Watch(stopped func(wingwire.Cancel)) error {
 	<-l.cancelled
 	stopped(wingwire.Cancel{Reason: "run cancellation committed"})
 	return nil

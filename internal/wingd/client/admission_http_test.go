@@ -139,7 +139,7 @@ func TestLeaseWatchResumesAfterControllerRestartAndObservesCommittedCancel(t *te
 	held := fixtureClient(t, home).newLease(t.Context(), wingd.AdmissionHTTPState{ID: "ticket", Revision: 10, Grant: &wingwire.Grant{RunID: "job", LeaseToken: "token"}})
 	done := make(chan error, 1)
 	cancelled := make(chan wingwire.Cancel, 1)
-	go func() { done <- held.WatchControl(nil, func(value wingwire.Cancel) { cancelled <- value }) }()
+	go func() { done <- held.WatchControl(func(value wingwire.Cancel) { cancelled <- value }) }()
 	<-watching
 	start := time.Now()
 	close(committed)
@@ -176,7 +176,7 @@ func TestReleaseInterruptsAWaitingLeaseWatch(t *testing.T) {
 	}))
 	held := fixtureClient(t, home).newLease(t.Context(), wingd.AdmissionHTTPState{ID: "ticket", Grant: &wingwire.Grant{RunID: "job", LeaseToken: "token"}})
 	done := make(chan error, 1)
-	go func() { done <- held.WatchControl(nil, nil) }()
+	go func() { done <- held.WatchControl(nil) }()
 	<-watching
 	if err := held.Release(); err != nil {
 		t.Fatal(err)
@@ -287,7 +287,7 @@ func TestLeaseWatchReportsLostAuthorityWhenTheTicketIsGone(t *testing.T) {
 	cl := fixtureClient(t, home)
 	held := cl.newLease(t.Context(), wingd.AdmissionHTTPState{ID: "gone", Grant: &wingwire.Grant{RunID: "job", LeaseToken: "token"}})
 	defer cl.Close()
-	if err := held.WatchControl(nil, nil); !errors.Is(err, ErrReattachRejected) {
+	if err := held.WatchControl(nil); !errors.Is(err, ErrReattachRejected) {
 		t.Fatalf("lost ticket: %v", err)
 	}
 	if _, err := cl.Reattach(t.Context(), "token", "job"); !errors.Is(err, ErrReattachRejected) {

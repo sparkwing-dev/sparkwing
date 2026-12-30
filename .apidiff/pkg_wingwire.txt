@@ -15,10 +15,7 @@ type AdmissionRequest struct {
 
 	PID int
 
-	Resources  HostResources
-	Semaphores []SemaphoreClaim
-
-	SemaphoresOnly bool
+	Resources HostResources
 
 	SubLease bool
 
@@ -78,7 +75,7 @@ type BudgetState struct {
 
 	Raw string
 }
-const BuildIdentity = "wingwire-v4-durable-http-rank"
+const BuildIdentity = "wingwire-v4-durable-http-host-only"
 type Cancel struct {
 	RunID  string
 	Reason string
@@ -121,10 +118,6 @@ type EventsWindow struct {
 
 	MedianWaitMS int64
 
-	Evictions []EvictionCount
-
-	QueueTimeouts int
-
 	Cancellations int
 
 	Contended int
@@ -138,17 +131,11 @@ type EventsWindow struct {
 	Rejections []RejectionCount
 }
 type Evicted struct {
-	RunID string
-	Key   string
-
-	SupersededBy string
-	Policy       Policy
+	RunID  string
+	Key    string
+	Policy Policy
 
 	Reason string
-}
-type EvictionCount struct {
-	Key   string
-	Count int
 }
 type ExternalAttribution struct {
 	Samples int64
@@ -171,8 +158,6 @@ type Grant struct {
 	LeaseToken string
 
 	Resources HostResources
-
-	Semaphores []string
 
 	SoleRunUnderLoad bool
 
@@ -208,10 +193,6 @@ type Holder struct {
 
 	Repo string
 
-	Parent string
-
-	ParentParticipantID string
-
 	ElapsedMS int64
 
 	Resources HostResources
@@ -219,8 +200,6 @@ type Holder struct {
 	Burst bool
 
 	Semaphores []string
-
-	ConnectionOnly bool
 
 	CostSource string
 
@@ -233,9 +212,6 @@ type Holder struct {
 	Stalled bool
 
 	Recovery string
-
-	AdmissionWaiting           bool
-	ActiveWaiterParticipantIDs []string
 
 	Contended bool
 
@@ -266,16 +242,11 @@ type LocalControlStatus struct {
 }
 const MinProtocolMajor = 4
 func NodeHostParticipant(runID, nodeID string) HolderRef
-func NodeSemaphoreParticipant(runID, nodeID string) HolderRef
 type Origin string
 const OriginController Origin = "controller"
 const OriginLocal Origin = "local"
-func PlanSemaphoresParticipant(runID string) HolderRef
 type Policy string
-const PolicyCancelOthers Policy = "cancel_others"
 const PolicyFail Policy = "fail"
-const PolicyQueue Policy = "queue"
-const PolicySkip Policy = "skip"
 const PriorityBack = "back"
 const PriorityFront = "front"
 type ProcessUsage struct {
@@ -332,7 +303,6 @@ type QueueState struct {
 }
 type Queued struct {
 	RunID string
-	Key   string
 
 	Position    int
 	QueueLength int
@@ -372,14 +342,6 @@ type RunnerHeadroom struct {
 	MemoryBytes int64
 	QueueDepth  int
 }
-type SemaphoreClaim struct {
-	Name     string
-	Cost     int
-	Capacity int
-	Policy   Policy
-
-	QueueTimeoutMS int64
-}
 type SetPriority struct {
 	RunID    string
 	Priority int
@@ -418,7 +380,6 @@ type Waiter struct {
 	BackfillDelayMS int64
 	Resources       HostResources
 	Burst           bool
-	Semaphores      []string
 
 	WaitingOn []string
 

@@ -163,9 +163,9 @@ func (pipelineAdmission) Acquire(context.Context, wingwire.AdmissionRequest, fun
 
 func (pipelineAdmission) Resources() wingwire.HostResources { return wingwire.HostResources{} }
 
-func (pipelineAdmission) Token() string                                             { return "pipeline-test" }
-func (pipelineAdmission) Release() error                                            { return nil }
-func (pipelineAdmission) Watch(func(wingwire.Evicted), func(wingwire.Cancel)) error { return nil }
+func (pipelineAdmission) Token() string                     { return "pipeline-test" }
+func (pipelineAdmission) Release() error                    { return nil }
+func (pipelineAdmission) Watch(func(wingwire.Cancel)) error { return nil }
 
 func TestLocalControllerTwoJobProcessesUseIndependentAwards(t *testing.T) {
 	ctx := t.Context()

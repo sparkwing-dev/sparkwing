@@ -145,8 +145,8 @@ pass a head that way.
 In auto mode, one local job at a time can start when CPU reservations are
 full. The job must request at most one core before any machine-size clamp and
 have at least three qualifying attempts with a p99 of at most 30 seconds. Any
-workload class can qualify. Custom mode can set its own thresholds. Memory and
-semaphore limits still apply.
+workload class can qualify. Custom mode can set its own thresholds. Memory
+limits still apply.
 
 The local controller looks at up to 20 previous finished execution runs of the
 same repository and pipeline in the machine's Sparkwing home. For the same job
@@ -387,7 +387,7 @@ enters the overdue queue. Zero keeps priority strict. Omitted values keep
 the `auto` defaults. The `interactive_burst` settings apply across workload
 classes. Eligible work must have at least `min_samples` and fit within both
 `cores` and `max_p99`. One job at a time may exceed CPU reservations by at most
-`cores`, and memory and semaphore limits still apply.
+`cores`, and memory limits still apply.
 
 ## Stress-testing admission
 
