@@ -116,7 +116,6 @@ export async function failure(
   action: string,
 ): Promise<TeamApiError> {
   const { message, text, reason } = await readRefusal(res);
-  // A failure the controller gave a reason for, such as a missing secrets key, says what to fix.
   if (res.status >= 500 && !reason) return new TeamApiError(res.status, serverErrorMessage(res));
   const detail = message || text || (res.status === 403 ? "your role does not allow this" : "");
   return new TeamApiError(

@@ -1097,13 +1097,13 @@ function Pipelines({ pivotTabs }: { pivotTabs: React.ReactNode }) {
                       } else if (ok === 0) {
                         toast(
                           failed === 1
-                            ? reason
-                            : `Delete failed for ${failed} runs: ${reason}`,
+                            ? `Could not delete the run. ${reason}`
+                            : `Could not delete ${failed} runs. ${reason}`,
                           "error",
                         );
                       } else {
                         toast(
-                          `Deleted ${ok}, ${failed} failed: ${reason}`,
+                          `Deleted ${ok}, ${failed} failed. ${reason}`,
                           "error",
                         );
                       }
@@ -6673,7 +6673,7 @@ function CancelButton({
             await cancelRun(runId);
             toast(`Cancel requested for ${runId}`, "info");
           } catch (e) {
-            toast(e instanceof Error ? e.message : `Cancel failed for ${runId}`, "error");
+            toast(`Could not cancel ${runId}. ${e instanceof Error ? e.message : ""}`, "error");
           }
           onDone();
           setLoading(false);

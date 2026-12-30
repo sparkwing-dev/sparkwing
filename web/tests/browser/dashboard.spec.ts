@@ -2938,7 +2938,7 @@ test("says why the controller refused a cancel", async ({ page }) => {
   await page.goto(`/runs?run=${runningRun.id}`);
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.getByRole("button", { name: "Confirm cancel" }).click();
-  await expect(page.getByText("Cancelling the run failed (409): the run already finished Reload the page.")).toBeVisible();
+  await expect(page.getByText(`Could not cancel ${runningRun.id}. Cancelling the run failed (409): the run already finished Reload the page.`)).toBeVisible();
 });
 
 for (const status of ["pending", "queued"]) {
