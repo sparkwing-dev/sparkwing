@@ -131,6 +131,10 @@ cores its running jobs already hold.
 reason names the share when it decides the offer. The daemon reads the setting at
 start, so restart it after a change.
 
+A Sparkwing version older than this setting refuses a `config.yaml` that contains
+it, and names the key. Upgrade every Sparkwing binary that reads the file first,
+and remove the key before you downgrade.
+
 ## Dashboard
 
 Before editing `config.yaml`, follow [Permissions](#permissions-and-writes) to create the

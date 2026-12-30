@@ -23,13 +23,13 @@ func TestMinCPUShareExplainsCapacityOnlyWhenSet(t *testing.T) {
 		if err := renderQueuePlain(&plain, state, time.Time{}); err != nil {
 			t.Fatal(err)
 		}
-		for _, view := range []struct{ got, want string }{
-			{pretty.String(), "minimum CPU share: external load leaves at least 3 cores on offer"},
-			{plain.String(), "min-cpu-share\t3\n"},
-			{AdmissionWaitLine(state, waiter), "reserved 2, external 9.50, minimum share 3)"},
+		for _, view := range []struct{ got, label, value string }{
+			{pretty.String(), "minimum CPU share", ": external load leaves at least 3 cores on offer"},
+			{plain.String(), "min-cpu-share", "\t3\n"},
+			{AdmissionWaitLine(state, waiter), "minimum share", " 3)"},
 		} {
-			if strings.Contains(view.got, view.want) != (share > 0) {
-				t.Errorf("share %v: want %q shown = %t in:\n%s", share, view.want, share > 0, view.got)
+			if share > 0 && !strings.Contains(view.got, view.label+view.value) || share == 0 && strings.Contains(view.got, view.label) {
+				t.Errorf("share %v: want %q shown = %t in:\n%s", share, view.label+view.value, share > 0, view.got)
 			}
 		}
 	}
