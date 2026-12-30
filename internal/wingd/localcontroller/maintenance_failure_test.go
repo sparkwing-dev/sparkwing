@@ -1,7 +1,6 @@
 package localcontroller
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -17,13 +16,13 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 )
 
-func captureLogs(t *testing.T) *bytes.Buffer {
+func captureLogs(t *testing.T) *lockedBuffer {
 	t.Helper()
-	var logs bytes.Buffer
+	logs := &lockedBuffer{}
 	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(previous) })
-	return &logs
+	return logs
 }
 
 func seedLapsedOwnerAndFinishableRun(t *testing.T, b Binding, suffix string) {
