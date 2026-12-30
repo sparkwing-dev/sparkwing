@@ -185,7 +185,7 @@ func TestAffectedTestsAlwaysSelectRepositoryScanningGuards(t *testing.T) {
 			"pkg/color":               {"TestNoRawANSIOutsideAllowed"},
 			"internal/source":         {"TestGitAcquisitionHasOneOwner"},
 			"internal/sdkchecks":      {"TestPrefersDocumentationStatesEligibility", "TestRequiresDocumentationStatesDispatchBehavior"},
-			"internal/doccheck":       {"TestProductionCommentsUseCurrentConfigFilename", "TestRepositorySourceHintsUseCurrentGrammar"},
+			"internal/doccheck":       {"TestProductionCommentsUseCurrentConfigFilename", "TestRepositoryRulesNameCodeThatExists", "TestRepositorySourceHintsUseCurrentGrammar"},
 			"cmd/sparkwing":           {"TestDocsNameEveryEnvironmentVariableTheCodeReads"},
 			"pkg/docs":                {"TestDocsNameOnlySymbolsThatExist"},
 			"internal/store":          {"TestLifecycleGuard_StatusLiteralsStayCanonical", "TestConcurrencyGuard_TablesTouchedOnlyByStore", "TestDeclaredRepoGuard_OnlyReviewedFilesReadTheField"},

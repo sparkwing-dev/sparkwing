@@ -247,7 +247,7 @@ Repository-scanning source guards carry the existing `//sparkwing:critical`
 tag because their filesystem reads are absent from the import graph. Every Go
 input change, including a test in another committed module, runs the named Git
 fixture, missing-tool skip, source ownership, ANSI, SQL ownership, configuration-directory,
-environment documentation, source-hint, SDK documentation, SDK boundary and SDK sandbox guards
+environment documentation, rule-name, source-hint, SDK documentation, SDK boundary and SDK sandbox guards
 without `-short`. The guard inventory and its cross-module selection are pinned
 by `TestAffectedTestsAlwaysSelectRepositoryScanningGuards`; an unsafe unrelated
 Git fixture is exercised by
