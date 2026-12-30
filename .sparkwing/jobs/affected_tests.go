@@ -62,6 +62,7 @@ var nonPackageReaders = []struct {
 	{"examples/", []string{"internal/doccheck"}},
 	{"examples/staging-typescript/", []string{".sparkwing/jobs"}},
 	{"AGENTS.md", []string{"cmd/sparkwing"}},
+	{"CONTRIBUTING.md", []string{"internal/doccheck"}},
 	{"DELIVERY.md", []string{".sparkwing/jobs", "internal/doccheck"}},
 	{"README.md", []string{"internal/doccheck"}},
 	{"VERSIONING.md", []string{"internal/doccheck"}},
