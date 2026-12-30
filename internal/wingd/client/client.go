@@ -307,7 +307,11 @@ func (cl *Client) connect(ctx context.Context) error {
 
 func (cl *Client) connectPaced(ctx context.Context, dialMax time.Duration) (err error) {
 	stopping := false
+	var probeErr error
 	defer func() {
+		if err != nil && probeErr != nil && ctx.Err() != nil {
+			err = fmt.Errorf("%w; the controller's last probe answer: %w", err, probeErr)
+		}
 		if err != nil && stopping && ctx.Err() != nil {
 			err = fmt.Errorf("%w: %w", errControllerStillStopping, err)
 		}
@@ -332,7 +336,7 @@ func (cl *Client) connectPaced(ctx context.Context, dialMax time.Duration) (err 
 		}
 		nc, derr := dial(ctx, wingd.APISocketBeside(cl.sock), opts.dialTimeout())
 		if derr != nil {
-			stopping = false
+			stopping, probeErr = false, nil
 			if opts.observeDialFailure != nil {
 				opts.observeDialFailure()
 			}
@@ -417,11 +421,19 @@ func (cl *Client) connectPaced(ctx context.Context, dialMax time.Duration) (err 
 			if !transientAPIError(herr) {
 				return fmt.Errorf("%w: this sparkwing is %s; the controller does not serve the HTTP admission contract. Run `sparkwing daemon restart --force` with this build when no runs are active: %w", errDaemonTooOld, opts.Version, herr)
 			}
+			if probeErr == nil {
+				opts.logf("local controller probe failed, retrying: %v", herr)
+			}
+			// safety: a probe the caller's own context cut short must not replace the controller's last answer.
+			if probeErr == nil || ctx.Err() == nil {
+				probeErr = herr
+			}
 			if err := sleep(ctx, opts.backoff()); err != nil {
 				return daemonUnreachable(opts.Home, cl.sock, spawns, err, lastDial)
 			}
 			continue
 		}
+		probeErr = nil
 
 		if ack.ProtocolMajor != wingd.ProtocolMajor {
 			if wingd.ProtocolMajor > ack.ProtocolMajor {

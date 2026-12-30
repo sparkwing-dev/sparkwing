@@ -257,7 +257,7 @@ func TestLocalRuntimeReadinessWaitsForReconciliation(t *testing.T) {
 }
 
 func TestLocalRuntimeStartupFailuresReleaseOwnership(t *testing.T) {
-	for _, stage := range []string{"reconcile", "api_bind", "api_serve", "consumer"} {
+	for _, stage := range []string{"reconcile", "api_bind", "api_serve", "admission_accept", "consumer"} {
 		t.Run(stage, func(t *testing.T) {
 			failure := errors.New(stage + " failed")
 			f := &runtimeControllerFixture{}
@@ -276,6 +276,14 @@ func TestLocalRuntimeStartupFailuresReleaseOwnership(t *testing.T) {
 				r.listen = func(network, address string) (net.Listener, error) {
 					listener := &runtimeListener{closed: make(chan struct{})}
 					if network == "unix" && address == r.layout.apiSock {
+						return &failedRuntimeListener{Listener: listener, failure: failure}, nil
+					}
+					return listener, nil
+				}
+			case "admission_accept":
+				r.listen = func(network, address string) (net.Listener, error) {
+					listener := &runtimeListener{closed: make(chan struct{})}
+					if network == "unix" && address == r.layout.sock {
 						return &failedRuntimeListener{Listener: listener, failure: failure}, nil
 					}
 					return listener, nil
