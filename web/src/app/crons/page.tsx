@@ -755,7 +755,7 @@ function CadenceTable({ s }: { s: CronSchedule }) {
       {s.override?.stale && (
         <div className="text-[11px] text-amber-400 mt-1">
           The repo has changed the declaration this override was set against; it
-          still applies. Re-run <code>sparkwing crons install</code> to re-base
+          still applies. Re-run <code>sparkwing schedules install</code> to re-base
           it.
         </div>
       )}
@@ -983,7 +983,7 @@ function EmptyState({ cloud }: { cloud: boolean }) {
               Declare <code className="font-mono">on: schedule:</code> in a
               repo&apos;s <code className="font-mono">sparkwing.yaml</code>,
               then run{" "}
-              <code className="font-mono">sparkwing crons install</code> in that
+              <code className="font-mono">sparkwing schedules install</code> in that
               repo to arm it here.
             </>
           )}

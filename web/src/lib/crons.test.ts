@@ -91,7 +91,7 @@ function health(over: Partial<CronHealth> = {}): CronHealth {
 }
 
 const PIN_REMEDY =
-  "re-run `sparkwing crons install` to pin the checkout as it stands";
+  "re-run `sparkwing schedules install` to pin the checkout as it stands";
 
 describe("sortSchedules", () => {
   it("orders armed schedules by the next due instant", () => {
@@ -193,7 +193,7 @@ describe("healthBanner", () => {
     );
     assert.equal(banner.tone, "danger");
     assert.match(banner.headline, /No cron timer is installed/);
-    assert.match(banner.remedy, /sparkwing crons install/);
+    assert.match(banner.remedy, /sparkwing schedules install/);
   });
 
   it("softens a missing timer when nothing is armed", () => {
@@ -371,10 +371,10 @@ describe("lockNote", () => {
     assert.match(lockNote({ ref: "", binary: "", digest: "", state: "follows" }), /compiles the checkout/);
     const pinned = { ref: "abc1234", binary: "/p", digest: "d", state: "pinned" as const };
     assert.match(lockNote(pinned), /runs the pinned binary/);
-    assert.doesNotMatch(lockNote(pinned), /crons install/);
-    assert.match(lockNote({ ...pinned, state: "ahead" }), /newer commits[\s\S]*crons install/);
-    assert.match(lockNote({ ...pinned, state: "dirty" }), /uncommitted edits[\s\S]*crons install/);
-    assert.match(lockNote({ ...pinned, state: "missing" }), /fires nothing[\s\S]*crons install/);
+    assert.doesNotMatch(lockNote(pinned), /schedules install/);
+    assert.match(lockNote({ ...pinned, state: "ahead" }), /newer commits[\s\S]*schedules install/);
+    assert.match(lockNote({ ...pinned, state: "dirty" }), /uncommitted edits[\s\S]*schedules install/);
+    assert.match(lockNote({ ...pinned, state: "missing" }), /fires nothing[\s\S]*schedules install/);
   });
 });
 
@@ -472,7 +472,7 @@ describe("healthBanner drift", () => {
     );
     assert.equal(banner.tone, "warning");
     assert.match(banner.headline, /pinned pipeline binary is gone/);
-    assert.match(banner.remedy, /crons install/);
+    assert.match(banner.remedy, /schedules install/);
   });
 
   it("warns when the checkout has moved past a pin", () => {

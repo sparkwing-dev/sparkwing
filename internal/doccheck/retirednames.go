@@ -60,6 +60,7 @@ var retiredNames = []struct{ name, use string }{
 	{"sparks remove", "sparkwing pipeline sparks delete"},
 	{"profiles remove", "sparkwing profiles delete"},
 	{"repos remove", "sparkwing repos delete"},
+	{"sparkwing crons", "sparkwing schedules"},
 	{"runners remove", "sparkwing runners delete"},
 	{"sparkwing-runner agent", "sparkwing-runner start"},
 	{"sparkwing-runner.exe agent", "sparkwing-runner.exe start"},
