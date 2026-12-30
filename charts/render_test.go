@@ -2277,3 +2277,23 @@ func TestControllerPodLeavesVolumeOwnershipAloneOnRemount(t *testing.T) {
 		t.Fatal("controller pod lost the init chown that sets the volume root's ownership")
 	}
 }
+
+func TestControllerExplicitZeroOverridesTheLimitsProfile(t *testing.T) {
+	guards := map[string]string{
+		"controller.shedQueueDepth":            "--shed-queue-depth=",
+		"controller.claimsPerRunnerMinute":     "--claims-per-runner-minute=",
+		"controller.heartbeatsPerRunnerMinute": "--heartbeats-per-runner-minute=",
+		"controller.requestsPerMinuteAlarm":    "--requests-per-minute-alarm=",
+	}
+	defaults := renderController(t, "controller.limitsProfile=cloud").Args
+	for value, flag := range guards {
+		if got, ok := hasFlag(defaults, flag); ok {
+			t.Errorf("unset %s rendered %q, which would override the profile", value, got)
+		}
+		for _, set := range []string{"0", "2000000"} {
+			if args := renderController(t, "controller.limitsProfile=cloud", value+"="+set).Args; !containsArg(args, flag+set) {
+				t.Errorf("%s=%s args = %v, want %q", value, set, args, flag+set)
+			}
+		}
+	}
+}

@@ -94,20 +94,19 @@ spec:
             {{- with .Values.controller.maxRunsPerPrincipalHour }}
             - {{ printf "--max-runs-per-principal-hour=%d" (int .) | quote }}
             {{- end }}
-            {{- with .Values.controller.shedQueueDepth }}
-            - {{ printf "--shed-queue-depth=%d" (int .) | quote }}
+            {{- range $guard := list
+                  (dict "flag" "--shed-queue-depth" "value" .Values.controller.shedQueueDepth)
+                  (dict "flag" "--claims-per-runner-minute" "value" .Values.controller.claimsPerRunnerMinute)
+                  (dict "flag" "--heartbeats-per-runner-minute" "value" .Values.controller.heartbeatsPerRunnerMinute)
+                  (dict "flag" "--requests-per-minute-alarm" "value" .Values.controller.requestsPerMinuteAlarm) }}
+            {{- if not (kindIs "invalid" $guard.value) }}
+            {{- if ne (toString $guard.value) "" }}
+            - {{ printf "%s=%d" $guard.flag (int $guard.value) | quote }}
             {{- end }}
-            {{- with .Values.controller.claimsPerRunnerMinute }}
-            - {{ printf "--claims-per-runner-minute=%d" (int .) | quote }}
             {{- end }}
-            {{- with .Values.controller.heartbeatsPerRunnerMinute }}
-            - {{ printf "--heartbeats-per-runner-minute=%d" (int .) | quote }}
             {{- end }}
             {{- with .Values.controller.requestsPerTokenMinute }}
             - {{ printf "--requests-per-token-minute=%d" (int .) | quote }}
-            {{- end }}
-            {{- with .Values.controller.requestsPerMinuteAlarm }}
-            - {{ printf "--requests-per-minute-alarm=%d" (int .) | quote }}
             {{- end }}
             {{- with .Values.controller.idleClaimPoll }}
             - {{ printf "--idle-claim-poll=%s" . | quote }}
