@@ -17,6 +17,26 @@ func TestRepositoryCLIExamplesUseCurrentGrammar(t *testing.T) {
 	}
 }
 
+func TestCommandGroupTableNamesOnlyRegisteredCommands(t *testing.T) {
+	for _, tc := range []struct {
+		name, row string
+		want      bool
+	}{
+		{"registered verbs", "| `secrets` | Set and read: set / show, plus `list` |", true},
+		{"unknown group", "| `upgrade` | Upgrade the SDK |", false},
+		{"unknown verb in a list", "| `cache` | The cache: info / prune |", false},
+		{"unknown verb in code", "| `version` | Versions; `upgrade` changes the SDK |", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			content := t.TempDir()
+			writeDoc(t, content, "cli.md", "| Group | For |\n|---|---|\n"+tc.row+"\n")
+			if got := checkCLIVerbs(content); got != tc.want {
+				t.Fatalf("table accepted = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestReleasedReadVerbExamplesKeepTheirFlagsValidated(t *testing.T) {
 	for _, command := range []string{
 		"sparkwing pipeline describe --pipeline build",

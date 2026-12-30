@@ -163,26 +163,25 @@ indexed in [cli-reference.md](cli-reference.md):
 | Group | For |
 |---|---|
 | `info` | Agent entrypoint card: what sparkwing is, what's in this repo, what to run next |
-| `pipeline` | This repo's pipelines: list / describe / new / lint / plan / trigger / hooks / sparks |
+| `pipeline` | This repo's pipelines: list / show / new / lint / plan / trigger / upgrade / hooks / sparks |
 | `run` | Run a pipeline locally: `sparkwing run <pipeline>` |
 | `schedules` | Arm and manage local or controller schedules |
 | `runs` | Inspect and manage runs: list / status / logs / stats / retry / cancel / prune, plus `approvals` and `annotations` |
-| `repos` | The machine's fleet of sparkwing repos and their SDK pins: list / info / update / add / delete / prune |
+| `repos` | The machine's fleet of sparkwing repos and their SDK pins: list / show / update / add / delete / prune |
 | `queue` | `list` reads admission or a selected concurrency group. `priority` changes a queued run's rank. See [Queue views](diagnosing-admission.md#queue-views). |
-| `cache` | The compiled pipeline binary cache and the docs cache: info / prune / explain / warm |
-| `daemon` | The local controller: status / events / restart / stop |
-| `version` | Composite CLI + SDK + sparks version card; `upgrade` changes the pinned SDK |
+| `cache` | The compiled pipeline binary cache and the docs cache: status / prune / explain / warm |
+| `daemon` | The local controller: status / events / start / restart / stop / install / uninstall |
+| `version` | Composite CLI + SDK + sparks version card |
 | `update` | Self-update the machine CLI and refresh managed units |
-| `upgrade` | Upgrade and verify a repository's pinned SDK with its matching engine |
-| `dashboard` | Local controller lifecycle and UI: start / stop / status / logs / install / uninstall |
+| `dashboard` | The local dashboard: open / status / logs |
 | `doctor` | Sweep stray local step sessions and inspect controller findings, project toolchains and hooks |
 | `profiles` | Private machine controller connections and credential files |
 | `operator` | Deployment operational limits, object storage and service credentials |
 | `tokens` | Team credential metadata, issuance, rotation and revocation |
 | `runners` | Runner observations, enrollment and removal |
 | `pools` | Team-admin reserved-pool access rules |
-| `secrets` | Secrets in the local store, or controller-stored with `--profile`: set / get / list / delete / rotate |
-| `debug` | Job inspection and debugging: resume / attach / env |
+| `secrets` | Secrets in the local store, or controller-stored with `--profile`: set / show / list / delete / rotate |
+| `debug` | Job inspection and debugging: show / resume / attach |
 | `docs` | The embedded copy of this doc tree: list / read / search / migrations |
 | `examples` | The worked-pipeline registry; `--example <example> --body` prints the source |
 | `commands` | The full CLI surface as JSON (agent self-discovery) |

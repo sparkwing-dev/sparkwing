@@ -65,6 +65,7 @@ func checkCLIVerbs(contentDir string) bool {
 			}
 		}
 		invocations = append(invocations, examples...)
+		invocations = append(invocations, groupTableCommands(rel, doc)...)
 		return nil
 	})
 	if err != nil {
@@ -89,6 +90,46 @@ func checkCLIVerbs(contentDir string) bool {
 	}
 	fmt.Fprintln(os.Stdout, "\nALL sparkwing AND sparkwing-runner INVOCATIONS RESOLVE")
 	return true
+}
+
+var (
+	groupNameRE = regexp.MustCompile("^`([a-z][a-z0-9-]*)`$")
+	slashListRE = regexp.MustCompile(`[a-z][a-z0-9-]*(?: / [a-z][a-z0-9-]*)+`)
+	codeWordRE  = regexp.MustCompile("`([a-z][a-z0-9-]*)`")
+)
+
+func groupTableCommands(file, doc string) []cliVerb {
+	var out []cliVerb
+	inTable := false
+	for i, line := range strings.Split(doc, "\n") {
+		cells := strings.Split(strings.ReplaceAll(strings.TrimSpace(line), `\|`, " "), "|")
+		if len(cells) < 4 {
+			inTable = false
+			continue
+		}
+		name := strings.TrimSpace(cells[1])
+		if name == "Group" {
+			inTable = true
+			continue
+		}
+		group := groupNameRE.FindStringSubmatch(name)
+		if !inTable || group == nil {
+			continue
+		}
+		commands := [][]string{{group[1]}}
+		for _, list := range slashListRE.FindAllString(cells[2], -1) {
+			for _, verb := range strings.Split(list, " / ") {
+				commands = append(commands, []string{group[1], verb})
+			}
+		}
+		for _, word := range codeWordRE.FindAllStringSubmatch(cells[2], -1) {
+			commands = append(commands, []string{group[1], word[1]})
+		}
+		for _, tokens := range commands {
+			out = append(out, cliVerb{binary: "sparkwing", file: file, line: i + 1, tokens: tokens, raw: "sparkwing " + strings.Join(tokens, " ")})
+		}
+	}
+	return out
 }
 
 func judgeInvocation(inv cliVerb, valid, posArgs map[string]bool) string {
