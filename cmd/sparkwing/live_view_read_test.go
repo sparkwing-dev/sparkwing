@@ -128,8 +128,9 @@ func TestFailureBlockSaysWhenStepsCannotBeRead(t *testing.T) {
 			if want := "warning: could not read the run's steps: steps read refused; the failure names the job only\n"; diagnostics.String() != want {
 				t.Errorf("diagnostics = %q, want %q", &diagnostics, want)
 			}
-			if err := tc.show(io.Discard, failingLocalWriter{}); err == nil || !strings.Contains(err.Error(), "closed output") {
-				t.Errorf("unwritable diagnostics = %v, want the write error", err)
+			out.Reset()
+			if err := tc.show(&out, failingLocalWriter{}); exitCodeFor(err) != tc.code || !strings.HasPrefix(out.String(), "\ntest failed:\n") {
+				t.Errorf("unwritable diagnostics = %v with output %q, want the failed job and exit %d", err, &out, tc.code)
 			}
 		})
 	}

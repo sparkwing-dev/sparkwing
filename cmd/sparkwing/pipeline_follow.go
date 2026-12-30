@@ -54,11 +54,7 @@ func foregroundRunCompletion(ctx context.Context, reader interface {
 	if refusal := configurationRefusal(detail); refusal != nil {
 		return exitError(1, refusal)
 	}
-	detail, err = withSteps(ctx, reader, detail, diagnostics)
-	if err == nil {
-		err = writeFailureBlock(out, detail, "", "")
-	}
-	if err != nil {
+	if err := writeFailureBlock(out, withSteps(ctx, reader, detail, diagnostics), "", ""); err != nil {
 		return errors.Join(failure, err)
 	}
 	return &cliError{code: 1, err: failure, reported: true}

@@ -245,11 +245,7 @@ func writeUnloggedFailures(ctx context.Context, inv clisurface.Invocation, runs 
 		return err
 	}
 	if runLogOutput(inv) == "pretty" {
-		detail, err := withSteps(ctx, runs, detail, diagnostics)
-		if err != nil {
-			return err
-		}
-		return writeFailureBlock(out, detail, job, inv.Value("profile"))
+		return writeFailureBlock(out, withSteps(ctx, runs, detail, diagnostics), job, inv.Value("profile"))
 	}
 	if detail.Failure != "" && job == "" {
 		if runLogOutput(inv) == "json" {
