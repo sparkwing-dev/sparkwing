@@ -283,3 +283,38 @@ func TestRenderQueuePlain_OmitsSoftCoreNote(t *testing.T) {
 		t.Fatalf("machine output gained the allowance note:\n%s", buf.String())
 	}
 }
+
+func TestRenderQueuePlainKeepsHostileTextInItsCell(t *testing.T) {
+	const hostile = "a\tb\nholder\x1b[2J"
+	qs := wingwire.QueueState{
+		Resources: []wingwire.ResourceState{{Key: hostile}},
+		Budget:    &wingwire.BudgetState{Source: hostile, Origin: hostile},
+		Holders: []wingwire.Holder{{
+			RunID: hostile, ParticipantID: hostile, DisplayRunID: hostile, Pipeline: hostile, Repo: hostile,
+			CostSource: hostile, Semaphores: []string{hostile},
+		}},
+		Waiters: []wingwire.Waiter{{
+			RunID: hostile, ParticipantID: hostile, DisplayRunID: hostile, Pipeline: hostile, Repo: hostile,
+			CostSource: hostile, WaitingOn: []string{hostile}, BlockingReason: hostile,
+		}},
+		Runners: []wingwire.RunnerHeadroom{{Name: hostile}},
+	}
+	var out bytes.Buffer
+	if err := RenderQueue(&out, qs, "plain"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "\x1b") {
+		t.Error("a terminal escape reached the output")
+	}
+	cells := map[string]int{"resource": 7, "budget": 8, "unmeasured-waiters": 2, "holder": 14, "waiter": 16, "runner": 5}
+	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	if len(lines) != len(cells) {
+		t.Errorf("plain queue has %d lines, want %d:\n%q", len(lines), len(cells), lines)
+	}
+	for _, line := range lines {
+		row := strings.Split(line, "\t")
+		if len(row) != cells[row[0]] {
+			t.Errorf("row %q has %d cells, want %d", line, len(row), cells[row[0]])
+		}
+	}
+}

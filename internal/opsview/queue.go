@@ -60,10 +60,10 @@ func renderQueueAt(w io.Writer, qs wingwire.QueueState, format string, now time.
 
 func renderQueuePlain(w io.Writer, qs wingwire.QueueState, now time.Time) error {
 	if qs.AdmissionMode != "" {
-		fmt.Fprintf(w, "admission\t%s\n", qs.AdmissionMode)
+		fmt.Fprintf(w, "admission\t%s\n", DisplayText(qs.AdmissionMode))
 	}
 	for _, r := range qs.Resources {
-		fmt.Fprintf(w, "resource\t%s\t%s\t%s\t%s\t%s\t%s\n", r.Key,
+		fmt.Fprintf(w, "resource\t%s\t%s\t%s\t%s\t%s\t%s\n", DisplayText(r.Key),
 			fmtAmount(r.Key, r.Capacity), fmtAmount(r.Key, r.Held),
 			fmtHeadroomCell(r.Key, r.Reserved), externalAmount(r),
 			fmtAmount(r.Key, resourceAvailable(r)))
@@ -76,17 +76,17 @@ func renderQueuePlain(w io.Writer, qs wingwire.QueueState, now time.Time) error 
 		fmt.Fprintf(w, "budget\t%.3f\t%.3f\t%d\t%d\t%s\t%s\t%s\n",
 			qs.Budget.Cores, qs.Budget.MachineCores,
 			qs.Budget.MemoryBytes, qs.Budget.MachineMemoryBytes, enforcementState(qs.Budget.Enforcement),
-			orDash(qs.Budget.Source), orDash(qs.Budget.Origin))
+			DisplayText(orDash(qs.Budget.Source)), DisplayText(orDash(qs.Budget.Origin)))
 	}
 	if qs.IgnoreExternal {
-		fmt.Fprintf(w, "external\tignored\t%s\n", orDash(budgetOrigin(qs.Budget)))
+		fmt.Fprintf(w, "external\tignored\t%s\n", DisplayText(orDash(budgetOrigin(qs.Budget))))
 	}
 	for _, r := range qs.Resources {
 		if r.MinShare > 0 {
 			fmt.Fprintf(w, "min-cpu-share\t%s\n", fmtAmount(r.Key, r.MinShare))
 		}
 		if isHostResource(r.Key) && r.ExternalSource == wingwire.ExternalUnmeasured {
-			fmt.Fprintf(w, "external\tunmeasured\t%s\n", r.Key)
+			fmt.Fprintf(w, "external\tunmeasured\t%s\n", DisplayText(r.Key))
 		}
 	}
 	if qs.ExternalSampleAgeMS > 0 {
@@ -116,24 +116,24 @@ func renderQueuePlain(w io.Writer, qs wingwire.QueueState, now time.Time) error 
 	for _, h := range qs.Holders {
 		remaining, word := holderSchedule(h)
 		fmt.Fprintf(w, "holder\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-			h.RunID, orDash(h.ParticipantID), queueDisplayRunID(h.RunID, h.DisplayRunID),
-			orDash(h.Pipeline), orDash(h.Repo), orDash(OriginWord(h.Origin)),
+			DisplayText(h.RunID), DisplayText(orDash(h.ParticipantID)), DisplayText(queueDisplayRunID(h.RunID, h.DisplayRunID)),
+			DisplayText(orDash(h.Pipeline)), DisplayText(orDash(h.Repo)), DisplayText(orDash(OriginWord(h.Origin))),
 			fmtElapsed(h.ElapsedMS), fmtCost(h.Resources),
-			orDash(h.CostSource), joinKeys(h.Semaphores), stalledWord(h),
+			DisplayText(orDash(h.CostSource)), DisplayText(joinKeys(h.Semaphores)), stalledWord(h),
 			fmtEstimate(remaining, word), fmtFinishStamp(now, remaining, word))
 	}
 	for _, wt := range qs.Waiters {
 		finish, word := waiterSchedule(wt)
 		fmt.Fprintf(w, "waiter\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\n",
-			wt.Position, wt.RunID, orDash(wt.ParticipantID),
-			queueDisplayRunID(wt.RunID, wt.DisplayRunID),
-			orDash(wt.Pipeline), orDash(wt.Repo), orDash(OriginWord(wt.Origin)),
-			fmtCost(wt.Resources), orDash(wt.CostSource), fmtETA(wt.ExpectedStartMS),
-			joinKeys(wt.WaitingOn), fmtElapsed(wt.WaitingMS), orDash(wt.BlockingReason), wt.Priority,
+			wt.Position, DisplayText(wt.RunID), DisplayText(orDash(wt.ParticipantID)),
+			DisplayText(queueDisplayRunID(wt.RunID, wt.DisplayRunID)),
+			DisplayText(orDash(wt.Pipeline)), DisplayText(orDash(wt.Repo)), DisplayText(orDash(OriginWord(wt.Origin))),
+			fmtCost(wt.Resources), DisplayText(orDash(wt.CostSource)), fmtETA(wt.ExpectedStartMS),
+			DisplayText(joinKeys(wt.WaitingOn)), fmtElapsed(wt.WaitingMS), DisplayText(orDash(wt.BlockingReason)), wt.Priority,
 			fmtFinishStamp(now, finish, word))
 	}
 	for _, r := range qs.Runners {
-		fmt.Fprintf(w, "runner\t%s\t%.3f\t%d\t%d\n", r.Name, r.Cores, r.MemoryBytes, r.QueueDepth)
+		fmt.Fprintf(w, "runner\t%s\t%.3f\t%d\t%d\n", DisplayText(r.Name), r.Cores, r.MemoryBytes, r.QueueDepth)
 	}
 	return nil
 }
