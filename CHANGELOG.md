@@ -20,6 +20,127 @@ unlock.
 
 ## [Unreleased]
 
+## [v0.99.0] - 2026-12-30
+
+### Added
+
+- **admission:** `admission.min_cpu_share` keeps a share of the machine's CPU on offer while other programs are busy
+  Set a percentage such as `25%` so queued jobs keep starting when other
+  programs use most of the CPU. It is off by default, never affects memory and
+  does not guarantee physical CPU. The 20% reserve and `admission.budget` still
+  cap what admission offers. `sparkwing queue list` and wait reasons show when
+  the share applies. Restart the daemon after a change. See
+  [Minimum CPU share](docs/machine-config.md#minimum-cpu-share).
+
+
+- **runs:** Run events say why a job lost its runner and when it was last heard
+  `job_requeued` had an empty payload. It now names its `cause`: `lease_lapse`
+  when the runner stopped renewing, or `release` when the runner handed the job
+  back. When a lease lapses, that event or the job's final one also carries
+  `last_heard_at`. A runner that died after a minute no longer looks like hours
+  of work.
+
+### Changed
+
+- **admission:** Jobs waiting for this machine no longer slow the controller down
+  Every change to the queue used to answer every waiting job and recheck every
+  job's process for each of them. With 512 waiting jobs one change took about
+  730 ms of CPU; it now takes about 6 ms.
+
+
+- **runs:** Every waiting job says what holds it and how long it has waited
+  A job that has not started now always shows one reason in `status_detail`:
+  unfinished dependencies, an approval, a full concurrency group, other jobs of
+  its run, the machine queue or no eligible runner. When nothing recorded shows the
+  cause, it says `unknown`. `sparkwing runs status` and the
+  dashboard count the wait from when the job became ready, and keep the total after
+  it starts. A running run in which no job is executing now says so in `runs
+  status`, `runs list` and the dashboard's run page. The `admission granted` log line
+  reports the whole wait as well as the time in the machine queue. The warning that
+  a parent job may be blocking its child now appears in the parent job's log.
+
+
+- **runner:** A busy run no longer keeps other local runs from starting
+  The local runner owned at most one active run per CPU, so another run could
+  wait outside the machine queue while cores were free. That limit now covers
+  only fetching source, compiling the pipeline and planning. Enrolled runners
+  still limit active runs to `max_concurrent`. With `admission.mode: off`
+  nothing limits how many local runs execute at once. In every mode, the
+  processes that evaluate generators and approval skip predicates have no limit
+  across runs.
+
+
+- **admission (Breaking):** Machines without an `admission.mode` setting now run `auto`
+  They ran `classic`. Workload class, waiting time and run order now decide
+  between jobs of equal priority, short measured jobs can use capacity a blocked
+  job has reserved, and one short job at a time can start beyond the CPU budget.
+  Set `mode: custom` to turn any of these off. See the
+  [migration guide](docs/migrations/v0.99.0.md#replace-the-classic-admission-mode).
+
+### Fixed
+
+- **controller:** A failed read of active work no longer stops the local controller
+  One failed read ended a running controller. It now logs the failure at most
+  once a minute and retries every second. It never exits as idle while active
+  work is unknown. Startup still fails if this read fails.
+
+
+- **controller:** One run that cannot be recovered no longer stops the local controller
+  A failed recovery step stopped the controller every time it ran, including at
+  startup, so the controller could not start again. It now logs the failure at
+  most once a minute, recovers the other runs and retries every second. On both
+  local and hosted controllers, a run that fails to reconcile no longer holds
+  back the runs after it.
+
+
+- **admission:** Changing the admission mode no longer crashes the controller at startup when queued work fits under the new order
+  The controller restored the queue, found a waiter it now owed a grant, and
+  stopped. It now grants that waiter during startup.
+
+
+- **cli + controller:** Retrying a local run that started with uncommitted changes is refused instead of silently running different code.
+  Sparkwing does not save the changes, so the retry ran whatever the checkout held at that moment or, after a new commit, the original commit without them.
+  A run now records whether its checkout had staged, unstaged or untracked changes, including in submodules, when it was submitted, as `uncommitted_changes`.
+  `runs retry` and the retry API refuse such a run and say to start a new one. The failure summary and the dashboard's run page no longer offer a retry for it.
+  Retrying a run that started clean now always runs its commit. If the checkout has changed since, the retry and its same-revision child runs use a separate checkout of that commit, without ignored files such as `node_modules`; an unchanged checkout is still read in place.
+  Automatic attempts within a run are unaffected.
+  Runs from an earlier version, from a controller of an earlier release, or from a pipeline pinned to an earlier engine do not carry the fact. Their retries are still accepted, and run the recorded commit without any uncommitted changes the run had.
+  If you downgrade the controller, it can still show runs that carry the fact, but refuses to plan or retry them with `sealed run inputs differ`; start a new run instead. See [making a retry safe](docs/local-execution.md#making-a-retry-safe).
+
+
+- **controller:** `daemon status` no longer shows old activity counts as current
+  When the controller could not read its active work, status went on showing the
+  last counts. It now leaves `activity` out of JSON and prints
+  `activity: unknown`. The desktop updater already refuses to restart a
+  controller whose counts are missing.
+
+
+- **controller:** Cores held for a finished job come back when its release is lost
+  If the local controller was down when a job finished, a runner that kept
+  running held the job's cores and memory until it exited. The controller now
+  takes them back about a minute after the runner stops watching the job. A job
+  that still has processes running keeps its capacity until they exit.
+
+### Removed
+
+- **admission (Breaking):** Remove the `classic` admission mode
+  A `config.yaml` that still names it is refused with the file, the line and the
+  fix. Use `auto`, or delete the line. Queues stored by a controller that ran
+  `classic` are kept. See the
+  [migration guide](docs/migrations/v0.99.0.md#replace-the-classic-admission-mode).
+
+
+- **wingwire (Breaking):** `AdmissionRequest` drops `semaphores` and `semaphores_only`, and machine admission no longer shares leases
+  The local daemon now arbitrates only host cores and memory. No Sparkwing
+  command, runner or SDK requested a semaphore from it: concurrency groups
+  belong to the controller, and `.Concurrency(group)`, its capacity and its
+  `OnLimit` policies are unchanged. A request that names `semaphores` or
+  `semaphores_only` is refused with the field name. `pkg/wingwire` drops the
+  matching types and fields, and `sparkwing queue list` drops its Connected
+  section, eviction counts and the plain `connected` record and parent column.
+  Restart an older local daemon after upgrading. See the
+  [migration guide](docs/migrations/v0.99.0.md#request-only-host-capacity-from-machine-admission).
+
 ## [v0.98.0] - 2026-12-29
 
 ### Changed
