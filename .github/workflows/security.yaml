@@ -14,6 +14,10 @@ on:
   schedule:
     - cron: "17 6 * * 1"
 
+concurrency:
+  group: security-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
