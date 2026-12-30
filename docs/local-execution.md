@@ -72,7 +72,7 @@ sparkwing pipeline trigger build-deploy --profile prod
 ```
 
 Engine flags precede `--`. Pipeline and job arguments follow it. Local `run`
-uses this machine's controller unless Cloud routing is configured. On `run`, `--profile NAME` requires `--route cloud` or `--route burst`. A profile
+uses this machine's controller unless you pass `--route cloud` or `--route burst`. On `run`, `--profile NAME` requires one of those routes. A profile
 selects the controller for `pipeline trigger`, run observations and management.
 
 | Invocation | Execution and records |

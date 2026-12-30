@@ -78,10 +78,11 @@ Cloud Jobs, here-hosted runs and the requester's own personal machines accept ev
 network base names cannot be submitted at all.
 
 Connections come only from this machine file. A project can name a profile but
-cannot define one. Without a flag that names a profile, a command uses the local
-controller. `sparkwing run` can also use the profile named by `run.cache_from`,
-or by `run.routing.profile` when you pass `--route cloud` or `--route burst`.
-See [Controller connections](backends.md).
+cannot define one. Without a flag that names a profile or a controller, a
+command uses the local controller. `sparkwing run` can also read the cache of the
+profile in `run.cache_from`. With `--route cloud` or `--route burst` it uses the
+profile in `run.routing.profile`. An enrolled runner connects to
+`runner.controller`. See [Controller connections](backends.md).
 
 Enrollment saves the machine's display name in `runner.holder_prefix`.
 `sparkwing-runner start --config PATH` accepts this saved metadata. The Cloud

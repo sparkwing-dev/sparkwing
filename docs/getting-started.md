@@ -549,8 +549,7 @@ An existing profile is replaced only with `--force`. Removing a profile with
 supply connection profiles or credentials.
 
 Pass `--profile NAME` on each command that should reach a controller. A command
-without it, or with `--profile=`, uses the local controller; no saved setting
-or environment variable selects a connection.
+without it, or with `--profile=`, uses the local controller.
 
 `sparkwing run` stays on this machine unless the invocation passes `--route`.
 Use `--route cloud --profile NAME` to send one run directly to Cloud, or
