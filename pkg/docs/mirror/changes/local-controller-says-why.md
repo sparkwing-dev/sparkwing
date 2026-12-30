@@ -1,7 +1,7 @@
 ### Fixed
 
 - **controller:** The local controller exits with an error when its socket fails
-  It stopped with status 0, so systemd and launchd did not restart it. An
-  intended stop still exits 0.
-- **cli:** Waiting for a local controller that answers with errors says why
-  The probe failure is logged once and included in the final error.
+  It exited with status 0, so systemd and launchd did not restart it.
+- **cli:** A command waiting on a local controller that answers with errors says what it answered
+  The command logs the controller's answer once and includes the last one in its
+  final error.

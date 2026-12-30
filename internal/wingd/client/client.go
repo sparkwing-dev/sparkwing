@@ -424,7 +424,6 @@ func (cl *Client) connectPaced(ctx context.Context, dialMax time.Duration) (err 
 			if probeErr == nil {
 				opts.logf("local controller probe failed, retrying: %v", herr)
 			}
-			// safety: a probe the caller's own context cut short must not replace the controller's last answer.
 			if probeErr == nil || ctx.Err() == nil {
 				probeErr = herr
 			}
