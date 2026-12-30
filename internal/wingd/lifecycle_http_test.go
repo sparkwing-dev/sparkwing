@@ -50,7 +50,7 @@ func TestControllerHTTPReportsOwnerState(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.localControl = func() LocalStatus {
-		return LocalStatus{Running: true, PID: 123, Version: "test", Activity: LocalActivity{Runs: 2}}
+		return LocalStatus{Running: true, PID: 123, Version: "test", Activity: LocalActivity{Runs: 2, Unknown: true}}
 	}
 	recorder := httptest.NewRecorder()
 	d.controllerHTTP(http.NotFoundHandler()).ServeHTTP(recorder, controllerHTTPRequest(t, http.MethodGet, "status", "", true))
@@ -58,7 +58,7 @@ func TestControllerHTTPReportsOwnerState(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &status); err != nil {
 		t.Fatal(err)
 	}
-	if recorder.Code != http.StatusOK || !status.Running || status.Activity.Runs != 2 {
+	if recorder.Code != http.StatusOK || !status.Running || status.Activity.Runs != 2 || !status.Activity.Unknown {
 		t.Fatalf("owner state: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 }
