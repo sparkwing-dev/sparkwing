@@ -48,3 +48,27 @@ func TestFlagHelpNamesOnlyFlagsItsCommandAccepts(t *testing.T) {
 		}
 	}
 }
+
+func TestSharedFlagNamesDescribeWhatTheirCommandDoes(t *testing.T) {
+	want := map[string]string{
+		"sparkwing daemon restart --force": "already runs this CLI's version",
+		"sparkwing update --force":         "older than the installed",
+		"sparkwing runners add --force":    "runner section",
+		"sparkwing profiles add --force":   "saved profile",
+		"sparkwing runs grep --limit":      "runs searched per page, 50 by default",
+		"sparkwing runs grep --grep":       "Required",
+		"sparkwing runs logs --run":        "Required",
+	}
+	for _, surface := range clisurface.Registry() {
+		for _, flag := range surfaceHelp(surface).Flags {
+			key := surface.Path + " --" + flag.Name
+			if text, ok := want[key]; ok && !strings.Contains(flag.Desc, text) {
+				t.Errorf("%s help is %q, want it to say %q", key, flag.Desc, text)
+			}
+			delete(want, key)
+		}
+	}
+	if len(want) != 0 {
+		t.Errorf("no such flags: %v", want)
+	}
+}

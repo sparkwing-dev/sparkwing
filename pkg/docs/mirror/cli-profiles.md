@@ -51,7 +51,7 @@ Save a controller connection and credential as a named profile.
 | `--controller URL` | Controller URL for this connection profile. (required) |
 | `--profile NAME` | Name for this saved connection; defaults to the controller host. |
 | `--token-stdin` | Read the controller credential from standard input. |
-| `--force` | Replace an existing object. |
+| `--force` | Replace a saved profile with the same name. |
 | `--no-probe` | Skip checking the controller connection. |
 
 ### Examples

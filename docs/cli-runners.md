@@ -59,7 +59,7 @@ Without --session-stdin a personal runner can be approved in the browser: the co
 | `--label LABEL` | Configure and authorize this label at enrollment. Claims cannot add labels. A team administrator can revoke and re-enroll the runner to change the allowed set. Self-hosted operators can also use sparkwing-controller admin runner-labels. Repeatable; comma-separated values are accepted. |
 | `--max-concurrent N` | Most jobs this runner works on at once, written to its config. A job waiting in `RunAndAwait` does not count until its child finishes, so a one-slot runner can run the child. Must be at least 1. |
 | `--config PATH` | Machine config file to write the runner section into, the standard Sparkwing config file by default. |
-| `--force` | Replace an existing object. |
+| `--force` | Replace the runner section already in the config file. The old token stays live until you revoke it. |
 | `--no-service` | Write the runner config and credential without installing or starting the runner service. |
 | `--profile NAME` | Controller connection profile from your config. Without it, or with --profile=, the command uses the local controller. |
 | `--reserved-for POOL` | Reserved pools this shared runner holds, which lets a --launcher runner take work and secrets restricted to those pools; a persistent runner holding a pool that a reserved secret names takes no work, and it requires team administration. Repeatable; comma-separated values are accepted. |
