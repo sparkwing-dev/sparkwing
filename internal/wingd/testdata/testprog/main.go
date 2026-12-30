@@ -22,7 +22,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fail("usage: testprog <daemon|hold|reattach> [flags]")
+		fail("usage: testprog <daemon|hold|reattach|controller|runner> [flags]")
 	}
 	switch os.Args[1] {
 	case "daemon":
@@ -34,7 +34,9 @@ func main() {
 	case "reattach":
 		runReattach(os.Args[2:])
 	default:
-		fail("unknown mode %q", os.Args[1])
+		if !runKillMode(os.Args[1], os.Args[2:]) {
+			fail("unknown mode %q", os.Args[1])
+		}
 	}
 }
 
