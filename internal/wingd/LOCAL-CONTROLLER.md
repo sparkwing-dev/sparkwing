@@ -75,6 +75,8 @@ The CLI factory now binds `NewState`, the shared `Server.HTTP()` handlers,
 signed engine and runner policies, and the native service constructor.
 `NewState` reads activity in one tenant-scoped snapshot and reports changed
 counts. Published history and terminal nodes do not contribute to activity.
+After startup a failed read is logged and retried a second later, and the last
+counts stand until a read succeeds.
 The production factory test reconciles a fresh home, checks
 both HTTP handlers and verifies closure without a socket.
 
@@ -347,7 +349,8 @@ exit after 20 minutes without work, admission participants or client connections
 Runner claim, lifecycle and probe traffic does not extend that interval. Raw
 socket liveness probes do not reset idle time, including probes from another
 controller's stale-socket cleanup. The
-runtime checks fresh store activity before retirement. Account-home lookup errors
+runtime checks fresh store activity before retirement, and a failed check keeps
+the controller running for another idle interval. Account-home lookup errors
 keep the controller running. The next client starts a new controller through the
 same election path. Explicit stop, context cancellation and runtime failure also
 stop the controller.

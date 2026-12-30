@@ -1,10 +1,14 @@
 package localcontroller
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
+	"math"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -15,6 +19,23 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 )
+
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
 
 func captureLogs(t *testing.T) *lockedBuffer {
 	t.Helper()
@@ -156,6 +177,83 @@ func TestMaintenanceContinuesPastFailuresAndLogsThemOnceAMinute(t *testing.T) {
 		synctest.Wait()
 		wantRunState(t, b, "owner-a-stuck", runstate.RunFailed)
 		wantRunState(t, b, "controller-a-stuck", runstate.RunSuccess)
+		cancel()
+		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled controller returned %v", err)
+		}
+	})
+}
+
+func TestFailedActivityReadKeepsTheLastCountsAndRecovers(t *testing.T) {
+	logs := captureLogs(t)
+	synctest.Test(t, func(t *testing.T) {
+		var b Binding
+		c := openFixture(t, func(_ context.Context, binding Binding) (Services, error) {
+			b = binding
+			services := serviceFixture(b)
+			var err error
+			services.State, err = NewState(b)
+			return services, err
+		})
+		db := stateSQL(t, b)
+		exec := func(query string, args ...any) {
+			t.Helper()
+			if _, err := db.ExecContext(t.Context(), query, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		seedOwner(t, b, "live", true)
+		exec(`UPDATE triggers SET lease_expires_at=? WHERE id='live'`, int64(math.MaxInt64))
+		if _, err := c.Reconcile(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var reported []wingd.LocalActivity
+		done := make(chan error, 1)
+		go func() {
+			done <- c.Run(ctx, wingd.LocalReports{Activity: func(a wingd.LocalActivity) error { reported = append(reported, a); return nil }, Runner: func(error) {}})
+		}()
+		wantReports := func(want ...wingd.LocalActivity) {
+			t.Helper()
+			synctest.Wait()
+			select {
+			case err := <-done:
+				t.Fatalf("a failed activity read stopped the controller: %v", err)
+			default:
+			}
+			if !slices.Equal(reported, want) {
+				t.Fatalf("reported %+v, want %+v", reported, want)
+			}
+		}
+		busy := wingd.LocalActivity{Runs: 1, HeldLeases: 1}
+		time.Sleep(500 * time.Millisecond)
+		wantReports(busy)
+
+		// safety: the activity query names this index, so every read fails while it is gone.
+		var restore string
+		if err := db.QueryRowContext(t.Context(), `SELECT sql FROM sqlite_master WHERE name='idx_runs_live'`).Scan(&restore); err != nil {
+			t.Fatal(err)
+		}
+		exec(`DROP INDEX idx_runs_live`)
+		logged := func(want int) {
+			t.Helper()
+			if got := strings.Count(logs.String(), `step="activity read"`); got != want {
+				t.Fatalf("logged the failed activity read %d times, want %d:\n%s", got, want, logs)
+			}
+		}
+		time.Sleep(3 * time.Second)
+		wantReports(busy)
+		logged(1)
+		time.Sleep(time.Minute)
+		wantReports(busy)
+		logged(2)
+
+		exec(restore)
+		seedOwner(t, b, "second", true)
+		exec(`UPDATE triggers SET lease_expires_at=? WHERE id='second'`, int64(math.MaxInt64))
+		time.Sleep(time.Second)
+		wantReports(busy, wingd.LocalActivity{Runs: 2, HeldLeases: 2})
 		cancel()
 		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
 			t.Fatalf("cancelled controller returned %v", err)
