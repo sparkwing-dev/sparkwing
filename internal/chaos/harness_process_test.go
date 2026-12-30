@@ -268,6 +268,39 @@ func TestReadStateCancelsAStalledQueueExchange(t *testing.T) {
 	})
 }
 
+type recordingTB struct {
+	testing.TB
+	failures []string
+}
+
+func (r *recordingTB) Errorf(format string, args ...any) {
+	r.failures = append(r.failures, fmt.Sprintf(format, args...))
+}
+
+func TestConvergeFailsWhenTheStateIsNeverReadable(t *testing.T) {
+	jr, err := newJournal(filepath.Join(t.TempDir(), "journal"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = jr.Close() })
+	unreadable := errors.New("queue state refused")
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{{"never readable", unreadable, unreadable.Error()}, {"readable and empty", nil, ""}} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := &recordingTB{TB: t}
+			h := &harness{t: recorder, jr: jr, timeSource: clocktest.NewFakeClock(time.Unix(1_700_000_000, 0))}
+			h.stateReader = func(context.Context) (wingwire.QueueState, error) { return wingwire.QueueState{}, tc.err }
+			h.converge()
+			if got := strings.Join(recorder.failures, "\n"); (got != "") != (tc.want != "") || !strings.Contains(got, tc.want) {
+				t.Errorf("convergence failures = %q, want one naming %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestProcessGuardRunsWhileQueueStateIsStalled(t *testing.T) {
 	requireProcessGroups(t)
 	fired := make(chan struct{})

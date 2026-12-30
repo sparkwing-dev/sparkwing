@@ -23,7 +23,7 @@ func TestReleaseWorkflowPublishesImmutableSignedUpdaterAssets(t *testing.T) {
 		"sparkwing-*.sig",
 		"SPARKWING_RELEASE_SIGNING_KEY",
 		"verify-release",
-		"--draft",
+		"gh release create \"$tag\" \\\n            --draft \\\n",
 		"--verify-tag",
 		"--latest=false",
 		"gh release edit \"$tag\" --draft=false",

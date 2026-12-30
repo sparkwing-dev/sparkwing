@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -293,29 +294,57 @@ exit 0
 	}
 }
 
-func TestPushComputesCorrectArgs(t *testing.T) {
-	spyDir := t.TempDir()
-	logFile := filepath.Join(spyDir, "calls")
-
+func recordDockerCalls(t *testing.T) func() []string {
+	t.Helper()
+	logFile := filepath.Join(t.TempDir(), "calls")
 	binDir := t.TempDir()
-	script := fmt.Sprintf(`#!/bin/sh
+	testshell.Install(t, filepath.Join(binDir, "docker"), fmt.Sprintf(`#!/bin/sh
 printf '%%s\n' "$*" >> %q
 exit 0
-`, filepath.ToSlash(logFile))
-	fakeDocker := filepath.Join(binDir, "docker")
-	testshell.Install(t, fakeDocker, script)
+`, filepath.ToSlash(logFile)))
 	t.Setenv("PATH", binDir)
+	return func() []string {
+		t.Helper()
+		body, err := os.ReadFile(logFile)
+		if err != nil {
+			t.Fatalf("read log: %v", err)
+		}
+		return strings.Split(strings.TrimSpace(string(body)), "\n")
+	}
+}
+
+func TestBuildAndPushTagsAndPushesEveryRegistryWithoutPlatforms(t *testing.T) {
+	recorded := recordDockerCalls(t)
+	res, err := BuildAndPush(t.Context(), BuildConfig{
+		Image:      "myapp",
+		Context:    "src",
+		Tags:       []string{"v1", "v2"},
+		Registries: []string{"reg1.example.com", "reg2.example.com"},
+	})
+	if err != nil {
+		t.Fatalf("BuildAndPush: %v", err)
+	}
+	want := []string{"build -f Dockerfile -t myapp:v1 -t myapp:v2 src"}
+	for _, ref := range []string{"reg1.example.com/myapp:v1", "reg1.example.com/myapp:v2", "reg2.example.com/myapp:v1", "reg2.example.com/myapp:v2"} {
+		want = append(want, "tag myapp:v1 "+ref, "push "+ref)
+	}
+	if calls := recorded(); !slices.Equal(calls, want) {
+		t.Errorf("docker calls:\n%s\nwant:\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
+	}
+	if res.Image != "reg1.example.com/myapp:v1" || !slices.Equal(res.Registries, []string{"reg1.example.com", "reg2.example.com"}) {
+		t.Errorf("result = %+v", res)
+	}
+}
+
+func TestPushComputesCorrectArgs(t *testing.T) {
+	recorded := recordDockerCalls(t)
 
 	err := Push(context.Background(), "myapp:latest", []string{"v1", "v2"}, []string{"reg1.example.com", "reg2.example.com"})
 	if err != nil {
 		t.Fatalf("Push: %v", err)
 	}
 
-	body, err := os.ReadFile(logFile)
-	if err != nil {
-		t.Fatalf("read log: %v", err)
-	}
-	calls := strings.Split(strings.TrimSpace(string(body)), "\n")
+	calls := recorded()
 	if len(calls) != 8 {
 		t.Fatalf("expected 8 docker calls, got %d:\n%s", len(calls), strings.Join(calls, "\n"))
 	}

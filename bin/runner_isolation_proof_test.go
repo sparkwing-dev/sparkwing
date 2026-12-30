@@ -37,7 +37,7 @@ func testProofRefusesOutsideDisposableRunner(t *testing.T, script string) {
 	if err := os.MkdirAll(filepath.Join(ownedRecord, "imagegeneration"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(ownedRecord, "imagegeneration", "imagedata.json"), []byte("{}"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(ownedRecord, "imagegeneration", "imagedata.json"), []byte("{}"), 0o444); err != nil {
 		t.Fatal(err)
 	}
 	type refusal struct {
@@ -79,7 +79,9 @@ func testProofRefusesOutsideDisposableRunner(t *testing.T, script string) {
 				t.Fatalf("refusal not reported:\n%s", output)
 			}
 			for _, reason := range tc.refuses {
-				if !strings.Contains(string(output), "refused: ") || !strings.Contains(string(output), reason) {
+				if !slices.ContainsFunc(strings.Split(string(output), "\n"), func(line string) bool {
+					return strings.HasPrefix(line, "refused: ") && strings.Contains(line, reason)
+				}) {
 					t.Fatalf("refusal does not name %s:\n%s", reason, output)
 				}
 			}
