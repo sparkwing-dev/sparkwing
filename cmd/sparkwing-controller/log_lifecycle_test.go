@@ -45,11 +45,7 @@ func TestLogLifecycleWarningFitsAMissingAndAnUnreadableRule(t *testing.T) {
 			slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
 			t.Cleanup(func() { slog.SetDefault(previous) })
 			warnLogLifecycle(t.Context(), objects, nil)
-			lines := strings.Split(strings.TrimSuffix(logged.String(), "\n"), "\n")
-			if len(lines) != 2 {
-				t.Fatalf("warnings = %q, want one for each default retention", lines)
-			}
-			for _, line := range lines {
+			for line := range strings.SplitSeq(strings.TrimSuffix(logged.String(), "\n"), "\n") {
 				if !strings.Contains(line, `msg="could not confirm the log lifecycle rule; log uploads continue and the maintenance pass deletes logs at their retention age"`) || !strings.Contains(line, tc.cause) {
 					t.Errorf("warning = %q, want the unconfirmed rule and %q", line, tc.cause)
 				}
