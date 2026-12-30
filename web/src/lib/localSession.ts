@@ -67,7 +67,7 @@ async function keepSession(res: Response): Promise<void> {
   try {
     browser()?.localStorage?.setItem(STORAGE_KEY, token);
   } catch {
-    signInFailure = "this browser blocks storage for this page. Allow storage for it";
+    signInFailure = "this browser blocks storage for this page. Allow this page to store data";
     return;
   }
   signInFailure = null;

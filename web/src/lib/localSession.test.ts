@@ -113,10 +113,10 @@ describe("local sign-in", () => {
       return new Response(null, { status: 204 });
     };
     await cancelRun("run-one");
+    await cancelRun("run-two");
     assert.deepEqual(replaced, ["/runs?x=1"]);
     assert.equal(w.location.hash, "");
-    assert.equal(urls.length, 1);
-    assert.notEqual(urls[0], "/login");
+    assert.deepEqual(urls, ["/api/v1/runs/run-one/cancel", "/api/v1/runs/run-two/cancel"]);
     assert.equal(localSignInFailure(), "the sign-in link is damaged");
   });
 
@@ -134,7 +134,7 @@ describe("local sign-in", () => {
     };
     runtime.fetch = async () => Response.json({ token: "session-new" });
     await (ensureLocalSignIn() ?? Promise.resolve());
-    assert.equal(localSignInFailure(), "this browser blocks storage for this page. Allow storage for it");
+    assert.equal(localSignInFailure(), "this browser blocks storage for this page. Allow this page to store data");
     assert.equal(localSession(), null);
   });
 
