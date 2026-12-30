@@ -17,6 +17,7 @@ Format conventions live in `CHANGELOG-STYLE.md` at the repository root.
 
 | Version | Date | Summary |
 |---|---|---|
+| [v0.99.0](v0.99.0.md) | 2026-12-30 | Machines without an `admission.mode` setting now run `auto` They ran `classic`; Remove the `classic` admission mode A `config.yaml` that still names it is refused with the file, the line and the fix; `AdmissionRequest` drops `semaphores` and `semaphores_only`, and machine admission no longer shares leases The local daemon now arbitrates only host cores and memory. |
 | [v0.97.0](v0.97.0.md) | 2026-12-29 | `GET /api/v1/sizing` serves the paged `sizing` list its contract declares The route answered with a separate `profiles` document that only the dashboard read. |
 | [v0.93.0](v0.93.0.md) | 2026-12-22 | The schema baseline advances to version 59. |
 | [v0.92.0](v0.92.0.md) | 2026-12-15 | Record the first machine capacity request for each run The schema baseline advances to version 58. |
