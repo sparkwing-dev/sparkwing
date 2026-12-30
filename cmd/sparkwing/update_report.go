@@ -237,33 +237,38 @@ func installedReleaseProvenance(ctx context.Context, identity updateIdentity) (v
 	return true, false, ""
 }
 
-func reconcilePublishedVersion(ctx context.Context, identity updateIdentity, releaseVersion string) (updateIdentity, bool) {
+var errNotPseudoVersion = errors.New("artifact is not a clean Go pseudo-version")
+
+func reconcilePublishedVersion(ctx context.Context, identity updateIdentity, releaseVersion string) (updateIdentity, bool, error) {
 	revision, err := publishedVersionRevision(ctx, identity, releaseVersion)
-	if err != nil {
-		return identity, false
+	if errors.Is(err, errNotPseudoVersion) {
+		return identity, false, nil
 	}
-	return reconcilePublishedVersionAtRevision(identity, releaseVersion, revision)
+	if err != nil {
+		return identity, false, err
+	}
+	reconciled, ok := reconcilePublishedVersionAtRevision(identity, releaseVersion, revision)
+	return reconciled, ok, nil
 }
 
 func publishedVersionRevision(ctx context.Context, identity updateIdentity, releaseVersion string) (string, error) {
-	if identity.Version == "" || !pseudoVersionRE.MatchString(identity.Version) ||
-		!validUpdateVersion(releaseVersion) ||
-		!runspec.IsCommitID(identity.Revision) ||
-		identity.Dirty == nil || *identity.Dirty {
-		return "", errors.New("artifact is not a clean Go pseudo-version")
+	if !isCleanPseudoVersion(identity) || !validUpdateVersion(releaseVersion) {
+		return "", errNotPseudoVersion
 	}
 	revision, err := updateLookupRevision(ctx, releaseVersion)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("could not check whether the installed build is %s: %w", releaseVersion, err)
 	}
 	return revision, nil
 }
 
+func isCleanPseudoVersion(identity updateIdentity) bool {
+	return pseudoVersionRE.MatchString(identity.Version) && runspec.IsCommitID(identity.Revision) &&
+		identity.Dirty != nil && !*identity.Dirty
+}
+
 func reconcilePublishedVersionAtRevision(identity updateIdentity, releaseVersion, revision string) (updateIdentity, bool) {
-	if identity.Version == "" || !pseudoVersionRE.MatchString(identity.Version) ||
-		!validUpdateVersion(releaseVersion) ||
-		!runspec.IsCommitID(identity.Revision) ||
-		identity.Dirty == nil || *identity.Dirty || identity.Revision != revision {
+	if !isCleanPseudoVersion(identity) || !validUpdateVersion(releaseVersion) || identity.Revision != revision {
 		return identity, false
 	}
 	identity.Version = releaseVersion
@@ -449,7 +454,8 @@ func gatherUpdateCheckForIdentity(target, requested string, force, overrideHold 
 	}
 	reconciled := false
 	if target == "cli" {
-		if identity, ok := reconcilePublishedVersion(ctx, report.Installed, version); ok {
+		identity, ok, lookupErr := reconcilePublishedVersion(ctx, report.Installed, version)
+		if ok {
 			report.Installed = identity
 			reconciled = true
 		}
@@ -457,6 +463,9 @@ func gatherUpdateCheckForIdentity(target, requested string, force, overrideHold 
 		verified, local, reason := true, false, ""
 		if !reconciled {
 			verified, local, reason = installedReleaseProvenance(ctx, report.Installed)
+		}
+		if lookupErr != nil {
+			reason = lookupErr.Error()
 		}
 		report.localBuild = local
 		if !local && report.BlockedReason == "" && classifyDowngrade(current, version) == downgradeNeedsForce && !force {

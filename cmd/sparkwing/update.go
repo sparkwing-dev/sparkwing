@@ -82,8 +82,11 @@ func updateBinary(version string, force, overrideHold bool) (updateReceipt, erro
 		return result, errors.New("update: installed destination could not be established")
 	}
 	currentFile, err := os.Lstat(currentBin)
-	if err != nil || !currentFile.Mode().IsRegular() {
-		return result, errors.New("update: installed destination must be an existing regular file")
+	if err != nil {
+		return result, fmt.Errorf("update: inspect installed destination: %w", err)
+	}
+	if !currentFile.Mode().IsRegular() {
+		return result, fmt.Errorf("update: installed destination %s is not a regular file; install sparkwing as a regular file there", currentBin)
 	}
 	result.Before = identity
 	hold := resolveVersionHold()
@@ -98,6 +101,8 @@ func updateBinary(version string, force, overrideHold bool) (updateReceipt, erro
 			current = identity.Version
 			verified, local, provenanceReason = true, false, ""
 		}
+	} else if !errors.Is(revisionErr, errNotPseudoVersion) {
+		fmt.Fprintf(os.Stderr, "update: %s\n", opsview.DisplayText(revisionErr.Error()))
 	}
 	if resolved == current && verified {
 		result.Status = "current"
