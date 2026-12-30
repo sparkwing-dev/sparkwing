@@ -212,7 +212,7 @@ func ensureGitignoreEntry(project *userconfig.LockedProject, entry string) (err 
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, f.Close()) }()
+	defer f.Close()
 	body, err := io.ReadAll(f)
 	if err != nil {
 		return err

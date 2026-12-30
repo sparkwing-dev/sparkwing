@@ -90,7 +90,7 @@ func olderDashboardWarning(home string) string {
 		return ""
 	}
 	if err != nil {
-		return fmt.Sprintf("could not check for a dashboard from Sparkwing v0.67 or earlier: %v", err)
+		return fmt.Sprintf("could not check for a dashboard from Sparkwing v0.67 or earlier: %v; make the file readable, or delete it if no such dashboard runs", err)
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(string(body)))
 	if err != nil || pid <= 0 || !processRunning(pid) {
