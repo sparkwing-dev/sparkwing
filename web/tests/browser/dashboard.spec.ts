@@ -1562,6 +1562,78 @@ test("Analytics keeps its trend range in the URL", async ({ page }) => {
   await expect.poll(() => requested.at(-1)).toBe("24");
 });
 
+test("Analytics never shows an answer for a range the reader left", async ({ page }) => {
+  await installMockAPI(page);
+  const olderStarted = deferred();
+  const olderRelease = deferred();
+  const points = (month: string) => [1, 2, 3].map((day) => ({
+    bucket: `2026-${month}-0${day}T12:00:00Z`,
+    total: 1, passed: 1, failed: 0, cached: 0, avg_dur_ms: 1000, p95_dur_ms: 1000, avg_wait_ms: 0,
+  }));
+  await page.route(/\/api\/v1\/trends/, async (route) => {
+    const hours = new URL(route.request().url()).searchParams.get("hours");
+    if (hours === "24") return;
+    const older = hours === "72";
+    if (older) {
+      olderStarted.resolve();
+      await olderRelease.promise;
+    }
+    await route.fulfill({ json: { points: points(older ? "03" : "04") } });
+  });
+  await page.goto("/analytics");
+  await olderStarted.promise;
+  await page.getByLabel("Range").selectOption("7d");
+  await expect(page.getByText(/^Apr 2/).first()).toBeVisible();
+
+  const delivered = page.waitForResponse((response) => response.url().includes("hours=72"));
+  olderRelease.resolve();
+  await (await delivered).finished();
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  await expect(page.getByText(/^Mar 2/)).toHaveCount(0);
+  await expect(page.getByText(/^Apr 2/).first()).toBeVisible();
+
+  await page.getByLabel("Range").selectOption("24h");
+  await expect(page.getByText("Loading trends…")).toBeVisible();
+  await expect(page.getByText(/^Apr 2/)).toHaveCount(0);
+});
+
+test("Home compares with the old period until the longer history arrives", async ({ page }) => {
+  await installMockAPI(page);
+  const longerStarted = deferred();
+  const longerRelease = deferred();
+  const finishedAgo = (id: string, days: number) => ({
+    ...finishedRun, id, started_at: isoFromNow(-days * 86_400_000 - 60_000), finished_at: isoFromNow(-days * 86_400_000),
+  });
+  const recent = [finishedAgo("recent", 2), finishedAgo("week-old", 9)];
+  let fail = false;
+  await page.route(/\/api\/v1\/runs\?/, async (route) => {
+    const hours = parseInt(new URL(route.request().url()).searchParams.get("since") ?? "0", 10);
+    if (hours <= 24 * 30) return route.fulfill({ json: { runs: recent } });
+    longerStarted.resolve();
+    await longerRelease.promise;
+    if (fail) return route.fulfill({ status: 500, json: {} });
+    return route.fulfill({ json: { runs: [...recent, finishedAgo("month-old", 32), finishedAgo("month-older", 33)] } });
+  });
+  await page.goto("/");
+  const deploys = page.getByText("Deploys (7d)", { exact: true }).locator("..");
+  await expect(deploys).toContainText("1w ago");
+  const compared = await deploys.innerText();
+
+  fail = true;
+  await page.getByRole("button", { name: "30d ago" }).click();
+  await longerStarted.promise;
+  expect(await deploys.innerText()).toBe(compared);
+  longerRelease.resolve();
+  await expect(page.getByRole("alert").filter({ hasText: "Retrying automatically." })).toBeVisible();
+  expect(await deploys.innerText()).toBe(compared);
+
+  fail = false;
+  await page.getByRole("button", { name: "1w ago" }).click();
+  await page.getByRole("button", { name: "30d ago" }).click();
+  await expect(deploys).toContainText("30d ago");
+  await expect(deploys).toContainText("50%");
+});
+
 test("run cards expose names, status, selection and keyboard activation", async ({
   page,
 }) => {
