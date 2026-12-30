@@ -29,7 +29,7 @@ func warnLogLifecycle(ctx context.Context, objects *blob.S3, overrides map[store
 	for _, d := range slices.Compact(days) {
 		class := fmt.Sprintf("r%d", d)
 		if err := objects.LogClassReady(ctx, class); err != nil {
-			slog.Warn("log lifecycle backstop rule missing; log uploads continue and the maintenance pass still deletes them at their retention age", "class", class, "err", err)
+			slog.Warn("could not confirm the log lifecycle rule; log uploads continue and the maintenance pass deletes logs at their retention age", "class", class, "err", err)
 		}
 	}
 }
