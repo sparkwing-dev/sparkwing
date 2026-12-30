@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"strconv"
 	"strings"
 	"testing"
@@ -81,7 +82,7 @@ func TestAdmissionProgressMaterialChangesAndIntervals(t *testing.T) {
 	} {
 		step.change()
 		p.observe(record)
-		if err := p.write(t.Context(), &out, "plain", start.Add(time.Duration(step.seconds)*time.Second)); err != nil {
+		if err := p.write(t.Context(), &out, io.Discard, "plain", start.Add(time.Duration(step.seconds)*time.Second)); err != nil {
 			t.Fatal(err)
 		}
 		if reader.reads != step.reads || strings.Count(out.String(), "\n") != step.lines {
@@ -90,12 +91,12 @@ func TestAdmissionProgressMaterialChangesAndIntervals(t *testing.T) {
 	}
 	record.Event = runstate.EventAdmissionGranted
 	p.observe(record)
-	if err := p.write(t.Context(), &out, "plain", start.Add(time.Hour)); err != nil || reader.reads != 7 {
+	if err := p.write(t.Context(), &out, io.Discard, "plain", start.Add(time.Hour)); err != nil || reader.reads != 7 {
 		t.Fatalf("granted waiter kept reading progress: reads=%d err=%v", reader.reads, err)
 	}
 	record.Event = runstate.EventAdmissionQueued
 	p.observe(record)
-	if err := p.write(t.Context(), &out, "plain", start.Add(time.Hour)); err != nil || reader.reads != 8 || strings.Count(out.String(), "\n") != 6 {
+	if err := p.write(t.Context(), &out, io.Discard, "plain", start.Add(time.Hour)); err != nil || reader.reads != 8 || strings.Count(out.String(), "\n") != 6 {
 		t.Fatalf("new admission wait did not report entry: reads=%d output=%s err=%v", reader.reads, &out, err)
 	}
 }
@@ -167,7 +168,7 @@ func TestAdmissionProgressQueueUnavailableKeepsWaitReason(t *testing.T) {
 	var out bytes.Buffer
 	now := time.Unix(1000, 0)
 	for _, elapsed := range []time.Duration{0, 30 * time.Second} {
-		if err := p.write(t.Context(), &out, "plain", now.Add(elapsed)); err != nil {
+		if err := p.write(t.Context(), &out, io.Discard, "plain", now.Add(elapsed)); err != nil {
 			t.Fatal(err)
 		}
 	}

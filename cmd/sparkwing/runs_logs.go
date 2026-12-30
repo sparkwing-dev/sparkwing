@@ -198,13 +198,13 @@ func observeRunLogs(ctx context.Context, inv clisurface.Invocation, reader contr
 			}
 		}
 		if !page.Truncated && !page.Complete {
-			if err := progress.write(ctx, out, runLogOutput(inv), time.Now()); err != nil {
+			if err := progress.write(ctx, out, diagnostics, runLogOutput(inv), time.Now()); err != nil {
 				return err
 			}
 		}
 		if !page.Truncated && (!inv.Bool("follow") || page.Complete) {
 			if inv.Command.Path != "sparkwing runs grep" {
-				if err := writeUnloggedFailures(ctx, inv, runs, query.Job, out); err != nil {
+				if err := writeUnloggedFailures(ctx, inv, runs, query.Job, out, diagnostics); err != nil {
 					return err
 				}
 			}
@@ -236,7 +236,7 @@ func observeRunLogs(ctx context.Context, inv clisurface.Invocation, reader contr
 	}
 }
 
-func writeUnloggedFailures(ctx context.Context, inv clisurface.Invocation, runs controllerwire.RunReader, job string, out io.Writer) error {
+func writeUnloggedFailures(ctx context.Context, inv clisurface.Invocation, runs controllerwire.RunReader, job string, out, diagnostics io.Writer) error {
 	if runs == nil {
 		return nil
 	}
@@ -245,7 +245,7 @@ func writeUnloggedFailures(ctx context.Context, inv clisurface.Invocation, runs 
 		return err
 	}
 	if runLogOutput(inv) == "pretty" {
-		return writeFailureBlock(out, withSteps(ctx, runs, detail), job, inv.Value("profile"))
+		return writeFailureBlock(out, withSteps(ctx, runs, detail, diagnostics), job, inv.Value("profile"))
 	}
 	if detail.Failure != "" && job == "" {
 		if runLogOutput(inv) == "json" {

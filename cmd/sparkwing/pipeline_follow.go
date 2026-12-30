@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/sparkwing-dev/sparkwing/internal/opsview"
 
@@ -54,7 +55,7 @@ func foregroundRunCompletion(ctx context.Context, reader interface {
 	if refusal := configurationRefusal(detail); refusal != nil {
 		return exitError(1, refusal)
 	}
-	if err := writeFailureBlock(out, withSteps(ctx, reader, detail), "", ""); err != nil {
+	if err := writeFailureBlock(out, withSteps(ctx, reader, detail, os.Stderr), "", ""); err != nil {
 		return errors.Join(failure, err)
 	}
 	return &cliError{code: 1, err: failure, reported: true}
