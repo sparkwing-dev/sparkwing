@@ -1,11 +1,16 @@
 package main
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
 )
 
 func writeSparkFixture(t *testing.T, files map[string]string) string {
@@ -271,5 +276,34 @@ func TestDiscoveryStopsAtAnUnreadableNestedProject(t *testing.T) {
 	}
 	if body, _ := os.ReadFile(filepath.Join(root, ".sparkwing", "sparkwing.yaml")); string(body) != "sparks: []\n" {
 		t.Fatalf("the ancestor project's sparkwing.yaml was rewritten: %q", body)
+	}
+}
+
+func TestSparksListPlainReportsAFailedResolution(t *testing.T) {
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/example.com/ok/") {
+			_, _ = io.WriteString(w, "v1.2.3\n")
+			return
+		}
+		http.Error(w, "proxy down", http.StatusBadGateway)
+	}))
+	defer proxy.Close()
+	t.Setenv("GOPROXY", proxy.URL)
+	t.Setenv("GOPRIVATE", "none.invalid")
+	t.Chdir(writeSparkFixture(t, map[string]string{
+		".sparkwing/go.mod": "module example.com/fixture\n",
+		".sparkwing/sparkwing.yaml": "sparks:\n  - name: down\n    source: example.com/down\n    version: ^v1.0.0\n" +
+			"  - name: ok\n    source: example.com/ok\n    version: ^v1.0.0\n",
+	}))
+	inv, err := clisurface.Parse("sparkwing", []string{"pipeline", "sparks", "list", "-o", "plain"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := captureStdout(t, func() { err = runSparksList(inv) })
+	if err == nil || !strings.Contains(err.Error(), "example.com/down") {
+		t.Fatalf("plain list error = %v, want the library that did not resolve", err)
+	}
+	if out != "ok\texample.com/ok\tv1.2.3\n" {
+		t.Fatalf("plain list = %q, want only the resolved library", out)
 	}
 }
