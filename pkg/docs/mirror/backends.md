@@ -39,11 +39,9 @@ connection. Runner credentials cannot be revoked by profile removal.
 
 Select a connection with `--profile NAME` on each controller command, such as
 `sparkwing runs list --profile prod`. A command without `--profile`, or with
-`--profile=`, uses the local controller. No saved setting or environment
-variable selects a connection, so a script or shell history shows where every
-command went. Commands that require a profile still require the flag.
-`sparkwing run` and local helpers keep their local routing. Local schedule
-operations with `--all-repos` also stay local.
+`--profile=`, uses the local controller. Commands that require a profile still
+require the flag. `sparkwing run` and local helpers keep their local routing.
+Local schedule operations with `--all-repos` also stay local.
 
 ## Pinning a pipeline to a profile
 

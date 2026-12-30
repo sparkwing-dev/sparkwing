@@ -12,7 +12,7 @@ See [Config reference](config-reference.md).
 
 | Section | Holds |
 | --- | --- |
-| `profiles` | Named controller connections containing `controller.url`, an optional `controller.token`, and the one-hour `controller.admin_token` and `controller.admin_expires_at` that `sparkwing login --admin` saves together. A command uses one only when `--profile` names it. |
+| `profiles` | Named controller connections containing `controller.url`, an optional `controller.token`, and the one-hour `controller.admin_token` and `controller.admin_expires_at` that `sparkwing login --admin` saves together. |
 | `repos` | Registered checkout paths, `fallback_paths`, `auto_register` and `include_worktrees`. |
 | `admission` | Machine admission `mode`, `budget` and `custom` policy. |
 | `dashboard` | The local dashboard's loopback `address` and `read_only` switch. |
@@ -20,7 +20,7 @@ See [Config reference](config-reference.md).
 | `cache` | Local binary-cache `max_bytes` and `max_entries`. Explicit zero disables a bound. |
 | `machine` | An optional `box_id` for standalone machine admission. |
 | `debug` | `pause_timeout`. |
-| `run` | `submit_env_allow` and the opt-in `cache_from` controller profile. |
+| `run` | `submit_env_allow`, the opt-in `cache_from` controller profile, and `routing` for [burst and overflow](local-execution.md#burst-and-overflow). |
 
 The shared decoder validates the complete file before a section is used.
 Unknown keys, duplicate keys, explicit null and additional YAML documents fail
@@ -78,9 +78,10 @@ Cloud Jobs, here-hosted runs and the requester's own personal machines accept ev
 network base names cannot be submitted at all.
 
 Connections come only from this machine file. A project can name a profile but
-cannot define one. A command reaches a controller only when `--profile` names it on that
-invocation; otherwise, and with `--profile=`, it uses the local controller. See
-[Controller connections](backends.md).
+cannot define one. Without a flag that names a profile, a command uses the local
+controller. `sparkwing run` can also use the profile named by `run.cache_from`,
+or by `run.routing.profile` when you pass `--route cloud` or `--route burst`.
+See [Controller connections](backends.md).
 
 Enrollment saves the machine's display name in `runner.holder_prefix`.
 `sparkwing-runner start --config PATH` accepts this saved metadata. The Cloud
