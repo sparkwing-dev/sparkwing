@@ -726,7 +726,7 @@ func RunsGrepHandler(b backend.Backend, bounds SearchBounds) http.HandlerFunc {
 				break
 			}
 			found, count, unread, err := searchRun(run)
-			// safety: the first run of a page is kept even when cut short; ending the page before it would return the same cursor again.
+			// safety: a page's first run is kept even when cut short; dropping it would return the same cursor again.
 			if last != nil && (err != nil || stopped()) {
 				more = true
 				break
