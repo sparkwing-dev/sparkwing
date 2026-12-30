@@ -75,8 +75,9 @@ The CLI factory now binds `NewState`, the shared `Server.HTTP()` handlers,
 signed engine and runner policies, and the native service constructor.
 `NewState` reads activity in one tenant-scoped snapshot and reports changed
 counts. Published history and terminal nodes do not contribute to activity.
-After startup a failed read is logged and retried a second later, and the last
-counts stand until a read succeeds.
+After startup a failed read is logged and retried a second later. Until a read
+succeeds, activity is unknown: status shows no counts and the controller never
+exits as idle.
 The production factory test reconciles a fresh home, checks
 both HTTP handlers and verifies closure without a socket.
 
