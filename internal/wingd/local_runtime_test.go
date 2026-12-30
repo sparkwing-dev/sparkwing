@@ -615,11 +615,21 @@ func TestLocalRuntimeTellsItsControllerWhichRunsHoldTheMachine(t *testing.T) {
 	if _, err := lifecycle.EnsureStarted(t.Context(), LocalStartOptions{Home: f.home, Version: "v1"}); err != nil {
 		t.Fatal(err)
 	}
-	if reports := <-reported; reports.HoldsRun == nil {
-		t.Error("the controller cannot see admission tickets, so it never removes checkouts")
-	} else if reports.HoldsRun("run-without-a-ticket") {
+	reports := <-reported
+	if reports.HoldsRun == nil {
+		t.Fatal("the controller cannot see admission tickets, so it never removes checkouts")
+	}
+	r.mu.Lock()
+	d := r.run.daemon
+	r.mu.Unlock()
+	held := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "run-with-a-ticket", 1)))
+	if !reports.HoldsRun("run-with-a-ticket") {
+		t.Error("a run with a ticket does not hold the machine, so its checkout can be deleted")
+	}
+	if reports.HoldsRun("run-without-a-ticket") {
 		t.Error("a run without a ticket holds the machine")
 	}
+	admissionResponse(t, admissionHTTPCall(t, d, http.MethodDelete, "/requests/"+held.ID, nil))
 	if err := lifecycle.Stop(t.Context()); err != nil {
 		t.Fatal(err)
 	}
