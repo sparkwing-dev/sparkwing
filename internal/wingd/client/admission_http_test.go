@@ -81,8 +81,8 @@ func TestAdmissionRetriesTheSameRequestAndTicketAfterDroppedResponses(t *testing
 			}
 			writeHTTPFixture(w, wingd.AdmissionHTTPState{ID: "ticket", State: "queued", Arrival: 7, Revision: 7, Queued: &wingwire.Queued{RunID: "job"}})
 		case "GET " + admissionPath + "/requests/ticket":
-			if r.URL.Query().Get("wait") != "true" || r.URL.Query().Get("after") != "7" {
-				t.Error("queue poll lost its durable response revision")
+			if r.URL.Query().Get("wait") != "true" {
+				t.Error("queue poll did not wait for a decision")
 			}
 			if polls.Add(1) == 1 {
 				http.Error(w, "restart", http.StatusServiceUnavailable)
@@ -117,8 +117,8 @@ func TestLeaseWatchResumesAfterControllerRestartAndObservesCommittedCancel(t *te
 	serveHTTPFixture(t, home, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
-			if r.URL.Query().Get("after") != "10" {
-				t.Errorf("lease watch lost grant revision: %s", r.URL.RawQuery)
+			if r.URL.Query().Get("wait") != "true" {
+				t.Errorf("lease watch did not wait for a decision: %s", r.URL.RawQuery)
 			}
 			if polls.Add(1) == 1 {
 				http.Error(w, "restart", http.StatusServiceUnavailable)

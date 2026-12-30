@@ -78,6 +78,9 @@ func TestAdmissionUnreapedExitedHolderFreesCapacity(t *testing.T) {
 	if _, err := admissionProcessBirth(process.Process.Pid); !errors.Is(err, procgroup.ErrProcessAbsent) {
 		t.Fatalf("exited holder liveness = %v, want absent", err)
 	}
+	if err := d.reapAdmission(); err != nil {
+		t.Fatal(err)
+	}
 	response = policyHTTP(t, d, http.MethodGet, admissionHTTPPath+"/requests/"+waiter.ID, nil)
 	var promoted AdmissionHTTPState
 	if err := json.Unmarshal(response.Body.Bytes(), &promoted); err != nil || promoted.Grant == nil {

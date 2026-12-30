@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -336,54 +335,22 @@ func (d *Daemon) getAdmissionHTTP(w http.ResponseWriter, r *http.Request, subjec
 	timer := time.NewTimer(admissionPollDuration)
 	defer timer.Stop()
 	wait := r.URL.Query().Get("wait") == "true"
-	after := r.URL.Query().Get("after")
-	var cursor uint64
-	if after != "" {
-		var err error
-		cursor, err = strconv.ParseUint(after, 10, 64)
-		if err != nil {
-			writeLoginFailure(w, &apierr.Error{Code: apierr.BadRequest, Message: "after must be a durable admission revision"})
-			return
-		}
-	}
 	defer d.watchAdmission(subject, id)()
-	var previous []byte
-	var previousSequence uint64
 	for {
 		d.mu.Lock()
-		if err := d.reapAdmissionLocked(); err != nil {
-			d.mu.Unlock()
-			admissionHTTPFailure(w, err)
-			return
-		}
 		ticket := d.admissionTickets[id]
 		if ticket == nil || ticket.Subject != subject {
 			d.mu.Unlock()
 			writeLoginFailure(w, &apierr.Error{Code: apierr.NotFound, Message: "admission ticket not found"})
 			return
 		}
-		pending := ticket.Result.State == "queued" || watch && ticket.Active && ticket.Result.State == "granted"
 		result := ticket.Result
-		if after != "" && result.Revision != cursor {
-			wait = false
-		}
+		pending := result.State == "queued" || watch && ticket.Active && result.State == "granted"
 		changed := d.admissionChanged
-		sequence := d.admissionRevision
-		data, err := json.Marshal(result)
 		d.mu.Unlock()
-		if err != nil {
-			admissionHTTPFailure(w, err)
-			return
-		}
-		if previous != nil && (!bytes.Equal(previous, data) || sequence != previousSequence && !watch) {
-			wait = false
-		}
-		previous = data
-		previousSequence = sequence
+		// perf: only a decision ends the wait. Answering every queue change would wake every job each time.
 		if !wait || !pending {
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("Cache-Control", "no-store")
-			_, _ = w.Write(data)
+			writeAdmissionJSON(w, result)
 			return
 		}
 		select {

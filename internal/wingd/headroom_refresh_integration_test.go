@@ -1,7 +1,6 @@
 package wingd_test
 
 import (
-	"context"
 	"strings"
 	"testing"
 	"time"
@@ -60,7 +59,7 @@ func TestHeadroomSamplerLoopAdmitsAfterExternalCPUDrops(t *testing.T) {
 	}
 }
 
-func TestHeadroomRefreshPushesUpdatedReasonToQueuedRun(t *testing.T) {
+func TestHeadroomRefreshUpdatesTheReasonInTheQueueView(t *testing.T) {
 	home := shortHome(t)
 	sampler := newFakeSampler(8, 16<<30)
 	sampler.set(liveCPUStat(4.2))
@@ -91,30 +90,15 @@ func TestHeadroomRefreshPushesUpdatedReasonToQueuedRun(t *testing.T) {
 	}
 
 	sampler.set(liveCPUStat(3.8))
-	refresh, stop := context.WithTimeout(t.Context(), 2*time.Second)
-	defer stop()
-	for {
-		select {
-		case q := <-positions:
-			if q.BlockingReason == initial.BlockingReason {
-				continue
-			}
-			if q.Position != initial.Position || q.QueueLength != initial.QueueLength {
-				t.Fatalf("headroom-only update changed queue position: before=%+v after=%+v", initial, q)
-			}
-			if !strings.Contains(q.BlockingReason, "available") || !strings.Contains(q.BlockingReason, "external load") {
-				t.Fatalf("refreshed blocking reason = %q", q.BlockingReason)
-			}
-			select {
-			case r := <-result:
-				t.Fatalf("run resolved despite needing 5 cores: lease=%v err=%v", r.lease, r.err)
-			default:
-			}
-			return
-		case r := <-result:
-			t.Fatalf("run resolved despite needing 5 cores: lease=%v err=%v", r.lease, r.err)
-		case <-refresh.Done():
-			t.Fatalf("blocking reason stayed frozen at %q", initial.BlockingReason)
-		}
+	refreshed := waitQueueView(t, home, "reason-refresh", func(w wingwire.Waiter) bool {
+		return w.BlockingReason != "" && !strings.Contains(w.BlockingReason, "external load 4.2")
+	})
+	if refreshed.Position != initial.Position || !strings.Contains(refreshed.BlockingReason, "available") || !strings.Contains(refreshed.BlockingReason, "external load") {
+		t.Fatalf("refreshed waiter = %+v, was %+v", refreshed, initial)
+	}
+	select {
+	case r := <-result:
+		t.Fatalf("run resolved despite needing 5 cores: lease=%v err=%v", r.lease, r.err)
+	default:
 	}
 }

@@ -178,7 +178,7 @@ func TestElection_ExactlyOneWinner(t *testing.T) {
 	}
 }
 
-func TestPromotionRebroadcastsRemainingWaiterPosition(t *testing.T) {
+func TestPromotionUpdatesTheRemainingWaiterPosition(t *testing.T) {
 	home := shortHome(t)
 	startDaemon(t, wingd.Config{Home: home, Sampler: newFakeSampler(8, 8<<30)})
 
@@ -205,12 +205,10 @@ func TestPromotionRebroadcastsRemainingWaiterPosition(t *testing.T) {
 		t.Fatalf("b should have promoted, got %v", r.err)
 	}
 
-	if q := waitQueued(t, positionsC, resultC); q.Position != 1 {
-		t.Fatalf("c refreshed position = %d, want 1", q.Position)
-	}
+	waitQueueView(t, home, "c", func(w wingwire.Waiter) bool { return w.Position == 1 })
 }
 
-func TestPositionRebroadcastKeepsIndependentQueuesSeparate(t *testing.T) {
+func TestWaiterPositionsKeepIndependentQueuesSeparate(t *testing.T) {
 	home := shortHome(t)
 	startDaemon(t, wingd.Config{Home: home, Sampler: newFakeSampler(4, 8<<30), HeadroomFraction: -1})
 	memReq := func(runID string) wingwire.AdmissionRequest {
@@ -232,9 +230,7 @@ func TestPositionRebroadcastKeepsIndependentQueuesSeparate(t *testing.T) {
 	if r := waitResult(t, coresResult, 2*time.Second); r.err != nil {
 		t.Fatalf("wait-cores should have promoted, got %v", r.err)
 	}
-	if q := waitQueued(t, memoryPositions, memoryResult); q.Position != 1 {
-		t.Fatalf("wait-memory refreshed position = %d, want 1", q.Position)
-	}
+	waitQueueView(t, home, "wait-memory", func(w wingwire.Waiter) bool { return w.Position == 1 })
 }
 
 func TestMeasuredRequestAboveIdleGrantableCapacityIsAdmitted(t *testing.T) {
@@ -654,6 +650,28 @@ func TestExplicitRelease_Promotes(t *testing.T) {
 func waitForQueue(t *testing.T, positions <-chan wingwire.Queued) {
 	t.Helper()
 	waitQueued(t, positions, nil)
+}
+
+func waitQueueView(t *testing.T, home, runID string, want func(wingwire.Waiter) bool) wingwire.Waiter {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	cl := ensure(t, home, "")
+	var last wingwire.QueueState
+	for {
+		state, err := cl.QueueState(ctx)
+		if err == nil {
+			last = state
+			for _, w := range state.Waiters {
+				if w.RunID == runID && want(w) {
+					return w
+				}
+			}
+		}
+		if ctx.Err() != nil {
+			t.Fatalf("the queue view never showed the expected state of %s: %+v", runID, last.Waiters)
+		}
+	}
 }
 
 func waitQueued(t *testing.T, positions <-chan wingwire.Queued, result <-chan acquireResult) wingwire.Queued {

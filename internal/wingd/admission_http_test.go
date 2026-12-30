@@ -481,27 +481,20 @@ func TestMachineAdmissionRejectsEmptyCancellationKey(t *testing.T) {
 	}
 }
 
-func TestMachineAdmissionQueuedCancellationAdvancesDurableRevision(t *testing.T) {
+func TestMachineAdmissionReconnectNeverMissesACommittedDecision(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		persistence := &admissionMemoryStore{}
 		d := newHTTPAdmissionTest(t, persistence)
-		admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "holder", 2)))
-		first := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "first", 2)))
-		second := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "second", 2)))
-		path := "/requests/" + second.ID + "?wait=true&after=" + strconv.FormatUint(second.Revision, 10)
-		observed := make(chan AdmissionHTTPState, 1)
-		go func() { observed <- admissionResponse(t, admissionHTTPCall(t, d, http.MethodGet, path, nil)) }()
-		synctest.Wait()
-		admissionResponse(t, admissionHTTPCall(t, d, http.MethodDelete, "/requests/"+first.ID, nil))
-		got := <-observed
-		if got.Queued == nil || got.Queued.Position != 1 || got.Revision <= second.Revision {
-			t.Fatalf("queued cancel did not advance position/revision: %+v", got)
-		}
-		restarted := newHTTPAdmissionTest(t, persistence)
+		holder := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "holder", 2)))
+		waiting := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "waiting", 2)))
+		path := "/requests/" + waiting.ID + "?wait=true"
+		admissionResponse(t, admissionHTTPCall(t, d, http.MethodDelete, "/requests/"+holder.ID, nil))
 		start := time.Now()
-		replay := admissionResponse(t, admissionHTTPCall(t, restarted, http.MethodGet, path, nil))
-		if replay.Queued == nil || replay.Queued.Position != 1 || time.Since(start) != 0 {
-			t.Fatalf("reconnect lost committed queue change: %+v", replay)
+		for name, controller := range map[string]*Daemon{"same": d, "restarted": newHTTPAdmissionTest(t, persistence)} {
+			got := admissionResponse(t, admissionHTTPCall(t, controller, http.MethodGet, path, nil))
+			if got.Grant == nil || got.Revision <= waiting.Revision || time.Since(start) != 0 {
+				t.Errorf("%s controller answered %+v after %v, want the grant at once", name, got, time.Since(start))
+			}
 		}
 	})
 }
@@ -540,7 +533,7 @@ func TestMachineAdmissionLeaseWatchCancellationWakesAtCommit(t *testing.T) {
 		held := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "watched", 2)))
 		observed := make(chan AdmissionHTTPState, 1)
 		go func() {
-			observed <- admissionResponse(t, admissionHTTPCall(t, d, http.MethodGet, "/requests/"+held.ID+"/watch?wait=true&after="+strconv.FormatUint(held.Revision, 10), nil))
+			observed <- admissionResponse(t, admissionHTTPCall(t, d, http.MethodGet, "/requests/"+held.ID+"/watch?wait=true", nil))
 		}()
 		synctest.Wait()
 		start := time.Now()
