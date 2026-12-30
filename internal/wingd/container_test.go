@@ -390,18 +390,20 @@ func TestContainerSensor_Apply_LoadIsMeasuredAgainstTheCapWithLeastLeft(t *testi
 
 func TestContainerSensor_Apply_ANewCapIsMeasuredFromItsFirstSample(t *testing.T) {
 	root := writeCgroupV2(t, map[string]string{
-		"cpuset.cpus.effective": "0-23",
-		"cpu.stat":              "usage_usec 0\n",
-		"ci.slice/cpu.stat":     "usage_usec 0\n",
+		"ci.slice/cpu.max":                    "800000 100000",
+		"ci.slice/cpu.stat":                   "usage_usec 0\n",
+		"ci.slice/sparkwing.service/cpu.stat": "usage_usec 0\n",
 	})
-	mustWrite(t, filepath.Join(root, "proc", "self", "cgroup"), "0::/ci.slice\n")
+	mustWrite(t, filepath.Join(root, "proc", "self", "cgroup"), "0::/ci.slice/sparkwing.service\n")
 	s := newContainerSensor(root)
 	base := time.Unix(0, 0)
 	s.now = func() time.Time { return base }
-	s.freeCores()
+	s.apply(HostStat{TotalCores: 24})
 	slice := filepath.Join(root, "sys", "fs", "cgroup", "ci.slice")
-	mustWrite(t, filepath.Join(slice, "cpu.max"), "400000 100000\n")
-	mustWrite(t, filepath.Join(slice, "cpu.stat"), "usage_usec 6000000\n")
+	mustWrite(t, filepath.Join(slice, "sparkwing.service", "cpu.max"), "400000 100000\n")
+	for _, dir := range []string{"", "sparkwing.service"} {
+		mustWrite(t, filepath.Join(slice, dir, "cpu.stat"), "usage_usec 6000000\n")
+	}
 	s.now = func() time.Time { return base.Add(2 * time.Second) }
 	if got := s.apply(HostStat{TotalCores: 24}); got.TotalCores != 4 || got.LoadAverage != 3 {
 		t.Fatalf("load = %v of %v, want 3 of the new cap's 4", got.LoadAverage, got.TotalCores)
