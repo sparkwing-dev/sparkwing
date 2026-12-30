@@ -71,6 +71,7 @@ describe("linkNotice", () => {
 
   it("never confirms an unknown provider", () => {
     assert.equal(lib.linkNotice("?linked=%3Cb%3Eevil%3C%2Fb%3E"), null);
+    assert.equal(lib.linkNotice("?linked=constructor"), null);
   });
 
   it("says what a refused link means and what to do", () => {

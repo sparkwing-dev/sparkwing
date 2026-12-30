@@ -120,10 +120,10 @@ export function linkNotice(search: string): LinkNotice | null {
         : linkRefusalText.failed,
     };
   }
-  const linked = providerLabels[query.get("linked") ?? ""];
-  if (!linked) return null;
+  const linked = query.get("linked") ?? "";
+  if (!Object.hasOwn(providerLabels, linked)) return null;
   return {
     tone: "success",
-    message: `${linked} is now a way to sign in to this account.`,
+    message: `${providerLabels[linked]} is now a way to sign in to this account.`,
   };
 }
