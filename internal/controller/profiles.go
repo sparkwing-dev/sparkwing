@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
+	"github.com/sparkwing-dev/sparkwing/internal/capacity"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
@@ -38,11 +39,8 @@ func runProfileObservations(ctx context.Context, t *store.Tenant, run *store.Run
 	if err != nil {
 		return nil, err
 	}
-	var runPeakCores float64
-	var runPeakMem int64
-	measured := 0
+	var measuredJobs []store.ProfileObservation
 	runValid := true
-	runPartial := false
 	for _, n := range nodes {
 		if n.Outcome == "memoized" {
 			continue
@@ -74,31 +72,24 @@ func runProfileObservations(ctx context.Context, t *store.Tenant, run *store.Run
 		for _, sample := range samples {
 			partial = partial || sample.Kind == store.MetricPartial
 		}
-		runPartial = runPartial || partial
-		measured++
-		observations[n.NodeID] = store.ProfileObservation{
+		job := store.ProfileObservation{
 			Partial:         partial,
 			Duration:        elapsed(n.StartedAt, n.FinishedAt),
 			PeakCores:       peakCores,
+			SustainedCores:  sustainedCores(samples),
 			PeakMemoryBytes: peakMem,
 			CPUMeasured:     true,
 		}
-		runPeakCores = max(runPeakCores, peakCores)
-		if peakMem > runPeakMem {
-			runPeakMem = peakMem
-		}
+		observations[n.NodeID] = job
+		measuredJobs = append(measuredJobs, job)
 	}
 	// safety: worker timestamps do not establish simultaneous resource usage.
-	if measured != 1 || !runValid {
+	if len(measuredJobs) != 1 || !runValid {
 		return observations, nil
 	}
-	observations[""] = store.ProfileObservation{
-		Partial:         runPartial,
-		Duration:        elapsed(&run.StartedAt, run.FinishedAt),
-		PeakCores:       runPeakCores,
-		PeakMemoryBytes: runPeakMem,
-		CPUMeasured:     true,
-	}
+	rollup := measuredJobs[0]
+	rollup.Duration = elapsed(&run.StartedAt, run.FinishedAt)
+	observations[""] = rollup
 	return observations, nil
 }
 
@@ -117,6 +108,21 @@ func samplePeaks(samples []store.MetricSample) (float64, int64, bool) {
 		}
 	}
 	return cores, mem, hasCPU && !unknown
+}
+
+// safety: a mostly idle job's percentile is zero, which the store would replace with the peak, so the mean is the
+// floor. The caller has checked that samples hold an interval.
+func sustainedCores(samples []store.MetricSample) float64 {
+	var millicores []float64
+	var total float64
+	for _, s := range samples {
+		if s.Kind == store.MetricInterval {
+			millicores = append(millicores, float64(s.CPUMillicores))
+			total += float64(s.CPUMillicores)
+		}
+	}
+	mean := total / float64(len(millicores))
+	return max(store.NearestRankPercentile(millicores, capacity.SustainedPercentile), mean) / 1000
 }
 
 func elapsed(start, finish *time.Time) time.Duration {

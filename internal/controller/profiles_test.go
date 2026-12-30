@@ -135,6 +135,65 @@ func TestJobDurationRunsFromStartToFinish(t *testing.T) {
 	}
 }
 
+func TestFoldRunProfilesSeparateSustainedCoresFromThePeak(t *testing.T) {
+	cases := []struct {
+		name            string
+		millicores      []int64
+		peak, sustained float64
+	}{
+		{"a burst above steady work", []int64{0, 0, 0, 0, 2000, 2000, 2000, 2000, 2000, 3000}, 3, 2},
+		{"a burst in an idle job keeps its mean", []int64{0, 0, 0, 0, 0, 0, 0, 0, 0, 4000}, 4, 0.4},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st, err := teststore.Open(t, filepath.Join(t.TempDir(), "state.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := st.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			ctx := t.Context()
+			start := time.Now().Add(-time.Minute)
+			if err := teststore.SeedRun(st, ctx, store.DefaultTeam, store.Run{RunSummary: runstate.RunSummary{ID: "burst", Pipeline: "demo", Status: "running", StartedAt: start}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := teststore.SeedNode(st, ctx, store.Node{RunID: "burst", NodeID: "build", Status: "running", StartedAt: &start}); err != nil {
+				t.Fatal(err)
+			}
+			for i, cores := range tc.millicores {
+				sample := store.MetricSample{Kind: store.MetricInterval, TS: start.Add(time.Duration(i) * time.Second), CPUMillicores: cores, MemoryBytes: 1000}
+				if err := teststore.SeedMetric(teststore.SQL(t, st), ctx, "burst", "build", sample); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := teststore.SeedNodeFinish(st, ctx, store.DefaultTeam, runspec.NodeRef{RunID: "burst", NodeID: "build"}, runstate.NodeResult{Outcome: runstate.NodeState("success")}); err != nil {
+				t.Fatal(err)
+			}
+			if err := teststore.SeedRunFinish(st, ctx, store.DefaultTeam, "burst", "success", ""); err != nil {
+				t.Fatal(err)
+			}
+			tenant := teststore.ForTeam(t, st, store.DefaultTeam)
+			run, err := tenant.GetRun(ctx, "burst")
+			if err != nil {
+				t.Fatal(err)
+			}
+			foldProfilesForTest(t, tenant, run)
+			for _, id := range []string{"build", ""} {
+				p, err := tenant.GetPipelineProfile(ctx, "demo", id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if p == nil || p.PeakCores != tc.peak || p.SustainedCores != tc.sustained {
+					t.Errorf("profile %q = %+v, want peak %v and sustained %v", id, p, tc.peak, tc.sustained)
+				}
+			}
+		})
+	}
+}
+
 func foldProfilesForTest(t *testing.T, tenant *store.Tenant, run *store.Run) {
 	t.Helper()
 	observations, err := runProfileObservations(t.Context(), tenant, run)

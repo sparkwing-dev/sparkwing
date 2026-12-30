@@ -9,8 +9,8 @@ import (
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
-const ceilingNote = "The daemon caps a measured or measuring charge at the machine's grantable " +
-	"headroom when it admits a run, so a run on a busy host can hold less than the charge above."
+const ceilingNote = "This is an estimate from past runs. The local controller does not use it to admit jobs " +
+	"or to reserve capacity."
 
 // Sizing reports every pipeline in rows, ordered by name.
 func Sizing(rows []store.PipelineProfile, numCPU int) []controllerwire.SizingDetail {
@@ -182,7 +182,7 @@ func chargeChain(rollup store.PipelineProfile, numCPU int) []controllerwire.Sizi
 			Cores:    coldStartCores(numCPU),
 			Eligible: true,
 			Applied:  source == store.CostSourceDefault,
-			Detail:   "Half the machine, so two unknown pipelines cannot hold capacity at once.",
+			Detail:   "Half the machine's cores, shown until enough runs of the pipeline have been measured.",
 		},
 	}
 	if basis, raw := coresBasis(source, rollup); source != store.CostSourceDefault && res.Cores > raw {

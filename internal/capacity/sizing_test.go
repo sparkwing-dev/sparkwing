@@ -2,6 +2,7 @@ package capacity
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -162,8 +163,11 @@ func TestExplainChainMarksExactlyOneResolvedStep(t *testing.T) {
 	if !steps["cold_start"].Eligible || steps["cold_start"].Cores != body.Constants.ColdStartCores {
 		t.Errorf("cold start rung = %+v, want the machine's cold-start charge", steps["cold_start"])
 	}
-	if body.CeilingNote == "" {
-		t.Error("the charge is shown without the admission-time ceiling caveat")
+	if !strings.Contains(body.CeilingNote, "does not use it to admit jobs") {
+		t.Errorf("note = %q, want it to say admission does not read the estimate", body.CeilingNote)
+	}
+	if detail := steps["cold_start"].Detail; strings.Contains(detail, "hold capacity") {
+		t.Errorf("cold start detail = %q, but an estimate holds no capacity", detail)
 	}
 }
 
