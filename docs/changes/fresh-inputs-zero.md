@@ -1,5 +1,5 @@
 ### Docs
 
-- **sdk:** `WithFreshInputs` documents that zero values are not sent
-  The child applies the field's default. Pass an explicit `false`, `0` or `""`
-  with `WithFreshArgs`.
+- **sdk:** The docs say that `WithFreshInputs` sends no zero value
+  The child applies the field's default. To send an explicit `false`, `0` or
+  `""`, pass it with `WithFreshArgs` before `WithFreshInputs`.
