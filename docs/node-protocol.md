@@ -354,10 +354,10 @@ uses `.com;.exe;.bat;.cmd`. Empty Windows `PATH` entries are skipped. Explicit
 paths bypass `PATH`. All commands, including registered cleanups, resolve to an
 absolute program path before argv construction and validation; `argv[0]` is that
 resolved path. Windows batch targets (`.cmd` and `.bat`, case-insensitive)
-refuse arguments containing `&`, `|`, `<`, `>`, `^`, `%`, `"`, `!`, `(`, `)` or
-CR/LF because cmd.exe interprets them as syntax or environment expansion.
-The error names the `argv` position without repeating the value. Use a non-batch
-executable, such as `node.exe` with a package manager's JavaScript entrypoint.
+run through `cmd.exe` with arguments escaped, so shell characters arrive
+literally. Arguments containing CR, LF or NUL are refused. The error names the
+`argv` position without repeating the value. See
+[command arguments](sdk.md#exec-and-bash-step-commands) for the full rules.
 Windows commands start
 suspended in their own kill-on-close Job Objects before any tool code runs.
 Children a command leaves in the background survive its exit, and the host kills

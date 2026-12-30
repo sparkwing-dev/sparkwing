@@ -362,20 +362,18 @@ claims retain the original values.
 
 ## Login and request budgets
 
-Capability verification uses indexed SHA-256 lookup. Authentication-cache reuse
-requires current ancestry and membership generations and the shared five-second
-TTL. A cached allow is invalid after the relevant revocation or membership
-change. Browser sessions and CSRF checks retain their separate persistence and
+Capability verification uses an indexed SHA-256 lookup. No credential facts are
+cached: every request reads current ancestry, membership and expiry in one store
+snapshot, so a revocation or membership change applies to the next request.
+Browser sessions and CSRF checks keep their separate persistence and
 verification rules.
 
-## Login budgets
+### Login budgets
 
-The sign-in routes (`POST /login` and the Google and GitHub flows) carry their
-own budgets. One client gets 30 attempts a minute. The listener's existing
-budget is 600 per configured hashing slot. Both answer `429` with
-`Retry-After` once drained. The account access token posted to `/login` uses
-SHA-256 capability lookup and fresh ancestry checks. It does not use the
-legacy token table, argon2 verifier or principal cache.
+The sign-in routes (`POST /login`, the Google and GitHub flows and device login)
+share one budget of 30 attempts a minute per client. An IPv6 client is its /64
+network. A signed-in account may enter 10 device codes a minute. Both answer
+`429` with `Retry-After` once drained.
 
 Request limits protect a controller process. Persistent usage counters and
 quotas aggregate in the store. The supported deployment has one controller

@@ -245,19 +245,6 @@ operator log and makes a bounded attempt to record the incomplete stream.
 Secret masking and required output verification still govern execution. A log
 outage does not relax either check.
 
-## Observational state-write failures
-
-The node log emits a `state_write_failed` warning when a step lifecycle,
-annotation, or summary cannot be written to the state backend. The record names
-the node and, for step-scoped records, the step, with `run_id`, `operation`, and
-a bounded, secret-masked `error` in its attributes. Inspect these warnings when
-stored state disagrees with the execution log.
-
-The original event and work outcome remain unchanged because these records
-observe execution rather than govern it. The warning does not repair the
-missing state. It uses the underlying log path, so loss of that log path can
-also prevent delivery of this diagnostic.
-
 ## Lifecycle events
 
 The store writes job lifecycle events in the transaction that changes the job.
@@ -288,29 +275,27 @@ re-running the cancelled work.
 
 ## Failure reasons
 
-A failed node carries a `failure_reason` when the controller could
-classify the failure. The classification is automatic, so the common
-infrastructure failures are named rather than left for you to find in
-the logs.
+A failed job or run carries a `reason` code in
+`sparkwing runs status --run <id> -o json`, beside its masked error. The dashboard
+shows it too.
 
 | Reason | What happened | What to do |
 |---|---|---|
-| `oom_killed` | Container exceeded its memory limit and was killed by the kernel (exit 137). | Raise the runner memory limit or reduce the pipeline's memory use; check the resource chart. |
-| `timeout` | Node exceeded its configured execution timeout. | Raise the timeout or optimize the pipeline. |
-| `no_progress_timeout` | Node emitted no observable progress for its configured inactivity window. | Check where the node stopped, stream command output or report progress when work is healthy, and raise the inactivity window if the expected quiet period is longer. |
-| `agent_lost` | The runner holding the job's claim stopped renewing it. Started work requeues in the same run until three disruptions have occurred. | Check the runner and `job_requeued` events. Pretty `runs status` lists each attempt's recorded reason and whether the next attempt ran on the same claim or a new one. Recovery preserves the application retry budget. |
-| `queue_timeout` | Either a node waited past its concurrency group's `OnLimit: Queue` timeout without getting a slot, or no agent claimed the node within its claim wait (default 24h; the error starts `unclaimable:` and names why). Status preserves `queue_timeout` and an explanation even if the job never started. | For a concurrency wait, raise the group's capacity or its queue timeout. For an unclaimed node, ensure runners are up and their advertised `--label` set satisfies the pipeline's `requires:` / node `.Requires()`. |
-| `credits_exhausted` | The team's prepaid balance or a funding hold refused the next execution slice, and the job stopped within its drain deadline. | Add credits or resolve the funding hold, then start the run again. |
+| `sdk_error` | The job's own code failed: its action or `Verify` returned an error, or a command it ran failed. Status text shows this as `failed` or `step NAME failed`. | Read the error and the logs. |
+| `deadline_exceeded` | An attempt passed its `Timeout` or its `NoProgressTimeout`. The error names which: `its execution deadline` or `its no-progress deadline`. | Check where the job stopped. Raise the limit if the work is healthy, or stream command output so a long step reports progress. |
+| `sdk_exited` | The pipeline process ended before it replied, for example because it crashed or the kernel killed it for memory. | Read the end of the logs, then check the runner's memory limit against the job's use. |
+| `agent_lost` | The runner holding the job's claim stopped renewing it. This reason is on the attempt, not the job. Started work requeues in the same run until three disruptions have occurred. | Check the runner and `job_requeued` events. Pretty `runs status` lists each attempt's recorded reason and whether the next attempt ran on the same claim or a new one. Recovery preserves the application retry budget. |
+| `queue_timeout` | Either a job waited past its concurrency group's `OnLimit: Queue` timeout without getting a slot, or no runner claimed it within its claim wait (default 24h). Status shows `queue_timeout: timed out waiting to start` even if the job never started. | For a concurrency wait, raise the group's capacity or its queue timeout. For an unclaimed job, ensure runners are up and their advertised `--label` set satisfies the pipeline's `requires:` / job `.Requires()`. |
+| `approval_timeout` | Nobody decided an approval before its timeout, and its timeout policy is not to approve. | Run it again and decide in time, or raise the approval timeout. |
+| `credits_exhausted` | A run started by a GitHub webhook was refused because the team's balance or a funding hold could not pay for it. No job started, and the error says the run did not start. | Add credits or resolve the funding hold, then start the run again. A job stopped after it started is cancelled instead; see [lifecycle events](#lifecycle-events). |
 | `unpriced_cpu_class` | The node asks for more cpu than the largest class the credit rate table prices, so no claim can be billed. | A Sparkwing Cloud operator can add the class to the credit rate table. Otherwise lower the node's cpu request, then re-run. The terminal job event records the `unpriced_cpu_class` reason. |
 | `job_duration_limit` | A Sparkwing Cloud job reached its team's standing maximum job duration, counted from its first Cloud award, before an award could start it; the error starts `job never started` and names the limit. | Run it again. If Cloud jobs keep waiting for capacity, contact support@sparkwing.dev with the run ID. |
-| `runner_lease_expired` | The worker that claimed this run's *trigger* stopped renewing its lease. The controller returns the trigger to the pending queue and cascade-fails every node the run had not finished. | Check the worker that claimed the trigger. The trigger is re-claimable; this run is terminal. |
-| `verify` | The node's action completed, but its `Verify` postcondition returned an error -- the failure is at the verify stage, not the action. | Inspect the `Verify` assertion and the action's actual output. |
-| `source_unavailable` | A launcher Job's init container was refused the run's source credential. The refusal answers the same on every attempt, so the node is not retried. | Check the source credential the controller holds for the repository, then re-run. |
-| `source_fetch` | A launcher Job's init container could not check out the run's source for a reason a later attempt may not meet. The node is retried within its budget, a planning node included. | If every attempt fails, check that the repository and commit are reachable from the cluster. |
+| `cloud_capacity_unconfigured`, `cloud_capacity_unavailable` | Sparkwing Cloud has no pool for the requested hardware class, or has stopped new capacity for now. | Follow the error: request a smaller class if it names a ceiling, or contact support@sparkwing.dev with its support reference. |
+| `pod_rejected` | A launcher's pod did not match the job it was awarded, so the launcher deleted it. The error is `Cloud Pod failed verification`. | Check the launcher's log and any cluster admission webhook that edits pods. |
 | `expansion_failed` | A generator job finished but its generated jobs were never added, for example because evaluation could not fetch the source. The generator keeps its `success` outcome; status shows this reason on it and its error as `expansion failed: <masked error>`, and jobs waiting on the generated group name it as `(expansion failed)`. | Read the error in `sparkwing runs status --run <id>`, fix its cause, then re-run. |
 
-A plain pipeline-level failure (a failed test or command) carries no
-structured `failure_reason` -- read the logs.
+Any other reason is an error code from the engine or from the job's own code,
+such as `plan_drift` or `protocol_error`. The error text says what failed.
 
 A log write the controller rejects, or a log store that stays unreachable,
 never fails the run or changes a job's result. The job keeps its real
@@ -320,21 +305,13 @@ gap: the log ends with `[logs incomplete: <reason>]`, a live stream ends with a
 `log_incomplete` event, and a log the runner never sealed reads as incomplete
 a minute after its attempt finished.
 
-### How detection works
+### How a lost runner is detected
 
-The Kubernetes runner polls its Job while the node runs, surfacing the
-pod phase (including `ImagePullBackOff` and friends) as a status detail.
-When the Job reaches a terminal condition and the pod did not write its
-own terminal node row, the runner inspects the pod's terminated
-containers: an `OOMKilled` container records `oom_killed` with the
-container's exit code (137 when the API reports none), and any other
-non-zero exit records the exit code with no structured reason. Either
-way the node fails as soon as the Job terminates rather than waiting for
-the heartbeat sweep.
-
-For nodes where the pod disappears entirely (node failure, eviction),
-the controller's heartbeat sweep catches the missed lease and marks the
-node `agent_lost`.
+When a runner or its pod dies, its claim lease lapses. The controller closes the
+attempt as `agent_lost` and requeues the job until its third disruption. The
+Kubernetes launcher does not record why a container stopped, so a pod killed for
+memory also shows as `agent_lost`. Check the pod's status in the cluster for
+`OOMKilled`.
 
 A runner records `execution_attempts` on the node, and so does the
 local orchestrator for a node it runs itself: those entries carry executor kind
@@ -429,33 +406,10 @@ separate status read already sees success.
 
 ## Failure excerpts
 
-A node that fails while running a command records a bounded excerpt of
-that command's output -- the last 20 lines, at most 4 KiB, with resolved
-secret values redacted. The node's `error` carries it as text, led by
-the failure headline and, when output was dropped, a marker naming the
-`sparkwing runs logs` command that prints the whole thing.
-
-`sparkwing runs status --view errors -o json` and `sparkwing runs status -o json` also
-carry the excerpt as structured fields, so a consumer does not have to
-parse the error string:
-
-```json
-{
-  "node": "build",
-  "outcome": "failed",
-  "error": "build: command failed (exit 2): go build ./...\n… earlier output omitted (see: sparkwing runs logs --run run-... --job build)\npkg/thing/file_300.go:12: undefined: Helper\nFAIL",
-  "log_excerpt": "pkg/thing/file_300.go:12: undefined: Helper\nFAIL",
-  "log_excerpt_truncated": true
-}
-```
-
-`log_excerpt` is the raw excerpt without the headline or marker;
-`log_excerpt_truncated` reports whether output was dropped. Both fields
-are **absent together** when there is nothing to excerpt -- a node that
-failed with a plain error rather than a command, and any node that did
-not fail on its own (a cancelled or upstream-failed node never gets an
-excerpt, and nothing reads its logs to invent one). The failure itself
-is always reported; only the excerpt can be missing.
+When a job fails because a command failed, its `error` names the command and its
+exit code, followed by the command's stderr, or its stdout when stderr is empty.
+The error is a masked excerpt of at most 8 KiB that keeps the start and end. Read
+the full output with `sparkwing runs logs --run <id>`.
 
 A job that fails before it starts -- a pipeline that does not compile, or
 source that cannot be fetched -- has no attempt and so no logs. Its masked
@@ -477,28 +431,6 @@ failure that depends on the host, such as one behind a build tag, may not
 reproduce there. With `-o json` the hint is the `hint` field beside the
 failure: on the run detail, the `--view errors` run row and the `run_error`
 record.
-
-Excerpts travel as a `node_failure_excerpt` run event, so they read back
-identically from a local run store and from a controller.
-
-### When an excerpt cannot be read
-
-Absence normally means "this node published no excerpt". Where that
-cannot be established, the failed node carries
-`"log_excerpt_unavailable": true` instead, and never a fabricated
-excerpt. Two cases produce it:
-
-- **A run with more than ~50,000 events.** The lookup scans the run's
-  event stream and stops after 50 pages of 1,000. It also stops as soon
-  as every failed node has its excerpt, so only a run that is both
-  enormous and failing late is affected.
-- **An event stream that cannot be read** -- a controller that is down
-  or rejects the request.
-
-One case reports plain absence even though an excerpt might have
-existed: a run **mirrored to S3-backed state** (`DumpRunState`) carries
-its runs and nodes but no events, so a mirrored run reads back with no
-excerpts at all. The node's `error` still carries the excerpt as text.
 
 ## Resource usage metrics
 
