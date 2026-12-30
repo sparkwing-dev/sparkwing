@@ -1186,11 +1186,10 @@ test("keeps run panes the same size while switching selected runs", async ({ pag
   await page.goto("/runs");
   await page.locator(`[data-run-id="${finishedRun.id}"]`).click();
   await expect(page.getByText("Nodes (1)", { exact: true })).toBeVisible();
-  await page.evaluate(() => new Promise<void>((resolve) => {
-    let frames = 20;
-    const tick = () => --frames ? requestAnimationFrame(tick) : resolve();
-    requestAnimationFrame(tick);
-  }));
+  // The runs column slides to its open width, and a frame count is no measure of when that ends.
+  await page.locator("#runs-column").evaluate((column) =>
+    Promise.all(column.getAnimations().map((slide) => slide.finished)),
+  );
 
   await page.evaluate((firstRunID) => {
     const row = document.querySelector(`[data-run-id="${firstRunID}"]`);
