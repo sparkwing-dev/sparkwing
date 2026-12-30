@@ -61,7 +61,7 @@ type ownerLayerResult struct {
 // Source supplies the shared acquisition path. Acquire may replace it with a
 // trusted adapter that uses RunInput's sealed request and persisted acceptance.
 type OwnerHost struct {
-	JobDurations       func(context.Context, string) (map[string]int64, error)
+	JobHistory         func(context.Context, string) (map[string]runstate.JobHistory, error)
 	executionAdmission StartGate
 	Snapshots          CapturedEnvironmentLoader
 	Store              OwnerStore

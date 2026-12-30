@@ -3,16 +3,11 @@ package nodehost
 import (
 	"context"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/admission"
-	"github.com/sparkwing-dev/sparkwing/internal/controller"
-	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
-	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
@@ -77,25 +72,10 @@ func TestLocalAttemptHistoryAdmitsOnFullMachine(t *testing.T) {
 			if err != nil || award.Kind != runstate.Execute {
 				t.Fatalf("award = %+v, %v", award, err)
 			}
-			if tc.name == "lookup error" {
-				if _, _, err := f.Tenant.RecentLocalAttemptHistory(t.Context(), f.Accepted.RunID, string(ref.NodeID)); err == nil {
-					t.Fatal("fixture did not break the history lookup")
-				}
+			history, err := f.Tenant.RecentLocalJobHistory(t.Context(), f.Accepted.RunID)
+			if (err != nil) != (tc.name == "lookup error") {
+				t.Fatalf("history = %v, %v", history, err)
 			}
-			handler := controller.New(f.Store, nil).Handler()
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				ctx := localhostwire.WithLocalSocketPeer(r.Context(), localhostwire.LocalPeerIdentity{GOOS: "linux", UID: new(uint32(1000))})
-				handler.ServeHTTP(w, r.WithContext(localhostwire.WithLocalBurstHistory(ctx, time.Minute)))
-			}))
-			defer server.Close()
-			host, err := client.NewNodeHostClient(client.EngineOptions{
-				URL:    server.URL,
-				Bearer: func(context.Context) (string, error) { return string(award.Bearer), nil },
-			}, f.Accepted.RunID, string(ref.NodeID))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer host.Close()
 			input := NodeInput{
 				Accepted:   f.Accepted,
 				NodeID:     string(ref.NodeID),
@@ -110,9 +90,10 @@ func TestLocalAttemptHistoryAdmitsOnFullMachine(t *testing.T) {
 			defer queued(nil)
 			errQueued := errors.New("job queued on the full machine")
 			machine := MachineAdmission(home, "v1.0.0")
+			machine.hintJobs(f.Accepted.RunID, runHints{history: history})
 			machine.Queued = func(context.Context, runspec.NodeRef, wingwire.Queued) { queued(errQueued) }
 			executed := false
-			err = ComposeStartGate(host, machine, true).admitClaim(ctx, input, nil, func(context.Context) error {
+			err = ComposeStartGate(f.Tenant, machine, true).admitClaim(ctx, input, nil, func(context.Context) error {
 				executed = true
 				return nil
 			}, nil)

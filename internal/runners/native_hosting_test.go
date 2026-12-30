@@ -209,7 +209,7 @@ func TestNativeHostingKeepsAwardTransportAndCapturedInputs(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got, want := owner.JobDurations != nil, local && kind == capability.UnitTrigger; got != want {
+				if got, want := owner.JobHistory != nil, local && kind == capability.UnitTrigger; got != want {
 					t.Fatalf("job duration lookup enabled = %v, want %v", got, want)
 				}
 			})

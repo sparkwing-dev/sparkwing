@@ -133,7 +133,7 @@ func NativeHosting(cfg NativeHostingConfig) Hosting {
 
 		if unit.Unit == capability.UnitTrigger {
 			if cfg.LocalController {
-				services.Config.Owner.JobDurations = private.JobDurations
+				services.Config.Owner.JobHistory = private.JobHistory
 			}
 			adopt := services.Config.Owner.AdoptClaim
 			services.Config.Owner.AdoptClaim = func(ctx context.Context, claim runstate.ReconciledNode) error {

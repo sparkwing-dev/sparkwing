@@ -5790,19 +5790,19 @@ components:
         - job_id
       type: object
       x-sparkwing-go-type: localhostwire.LocalEvaluationRelease
-    internal.localhostwire.LocalJobDurations:
+    internal.localhostwire.LocalJobHistory:
       additionalProperties: true
       properties:
-        durations_ms:
+        jobs:
           anyOf:
             - additionalProperties:
-                type: integer
+                $ref: '#/components/schemas/internal.runstate.JobHistory'
               type: object
             - type: "null"
       required:
-        - durations_ms
+        - jobs
       type: object
-      x-sparkwing-go-type: localhostwire.LocalJobDurations
+      x-sparkwing-go-type: localhostwire.LocalJobHistory
     internal.localhostwire.LocalNodeSnapshot:
       additionalProperties: true
       properties:
@@ -7394,10 +7394,6 @@ components:
                 type: string
               type: array
             - type: "null"
-        expected_p99_ms:
-          type: integer
-        sample_count:
-          type: integer
       required:
         - FailureReason
         - Kind
@@ -7535,6 +7531,20 @@ components:
         - DeclaredCapacity
       type: object
       x-sparkwing-go-type: runstate.ConcurrencyHolder
+    internal.runstate.JobHistory:
+      additionalProperties: true
+      properties:
+        mean_ms:
+          type: integer
+        p99_ms:
+          type: integer
+        samples:
+          type: integer
+      required:
+        - p99_ms
+        - samples
+      type: object
+      x-sparkwing-go-type: runstate.JobHistory
     internal.runstate.LocalPublication:
       additionalProperties: true
       properties:
@@ -15700,7 +15710,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/internal.localhostwire.LocalJobDurations'
+                $ref: '#/components/schemas/internal.localhostwire.LocalJobHistory'
           description: Successful response.
         default:
           content:

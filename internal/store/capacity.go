@@ -9,6 +9,8 @@ import (
 	"slices"
 	"sort"
 	"time"
+
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
 
 // CostSource names the basis of a pipeline's resource estimate in the
@@ -286,55 +288,39 @@ func loadProfileMutState(ctx context.Context, tx *storeTx, team Team, pipeline, 
 
 const profileColumns = `p50_duration_ms, p99_duration_ms, peak_cores, peak_memory_bytes, sample_count, cpu_measured, updated_at, samples_json, plan_hash, prev_peak_cores, prev_peak_memory_bytes, sustained_cores, prev_sustained_cores`
 
-// RecentLocalAttemptHistory measures completed jobs for local burst admission.
-func (t *Tenant) RecentLocalAttemptHistory(ctx context.Context, runID, nodeID string) (int64, int, error) {
-	// safety: with at most 20 observations, the nearest-rank p99 is the maximum.
-	var p99Nanos int64
-	var samples int
-	err := t.s.queryCommittedRow(ctx, recentLocalRuns(t.s.dialect)+`
-SELECT COALESCE(MAX(a.finished_at-a.started_at),0), COUNT(*)
-FROM recent r
-JOIN nodes n ON n.team=r.team AND n.run_id=r.id AND n.node_id=?
-JOIN node_attempts a ON a.team=n.team AND a.run_id=n.run_id AND a.node_id=n.node_id AND a.attempt=1
-WHERE n.team=?
-  AND n.attempt=1 AND n.outcome=a.outcome
-  AND (a.outcome='success' OR (a.outcome='skipped' AND a.failure_reason='skip_if'))
-  AND a.executor_kind='local' AND a.executor_location='local'
-  AND a.finished_at>a.started_at`, t.team, t.team, runID, t.team, runID, runID, nodeID, t.team).Scan(&p99Nanos, &samples)
-	if err != nil {
-		return 0, 0, err
-	}
-	if p99Nanos == 0 {
-		return 0, 0, nil
-	}
-	return (p99Nanos-1)/int64(time.Millisecond) + 1, samples, nil
-}
-
-// RecentLocalJobDurations returns the mean duration in milliseconds of each current job's successful first local
-// attempt over the 20 latest finished runs of the run's pipeline and repository, the run itself excluded. Jobs
-// with no such attempt are absent.
-func (t *Tenant) RecentLocalJobDurations(ctx context.Context, runID string) (_ map[string]int64, err error) {
+// RecentLocalJobHistory measures the first local attempts of each job over the 20 latest finished runs of the run's
+// pipeline and repository, the run itself excluded. Jobs with no such attempt are absent.
+func (t *Tenant) RecentLocalJobHistory(ctx context.Context, runID string) (_ map[string]runstate.JobHistory, err error) {
 	tx, err := t.s.beginCommittedReadTx(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer rollbackUnlessDone(tx, &err)
-	rows, err := tx.queryContext(ctx, recentLocalRuns(tx.dialect)+localJobDurations,
-		t.team, t.team, runID, t.team, runID, runID, t.team, t.team, runID)
+	rows, err := tx.queryContext(ctx, recentLocalRuns(tx.dialect)+localJobHistory, t.team, t.team, runID, t.team, runID, runID, t.team)
 	if err != nil {
 		return nil, err
 	}
 	defer closeRowsInto(rows, &err)
-	durations := map[string]int64{}
+	history := map[string]runstate.JobHistory{}
 	for rows.Next() {
 		var node string
-		var nanos int64
-		if err := rows.Scan(&node, &nanos); err != nil {
+		var mean, longest int64
+		var job runstate.JobHistory
+		if err := rows.Scan(&node, &mean, &longest, &job.Samples); err != nil {
 			return nil, err
 		}
-		durations[node] = (nanos-1)/int64(time.Millisecond) + 1
+		// safety: with at most 20 observations, the nearest-rank p99 is the maximum.
+		job.MeanMS, job.P99MS = ceilMilliseconds(mean), ceilMilliseconds(longest)
+		history[node] = job
 	}
-	return durations, rows.Err()
+	return history, rows.Err()
+}
+
+func ceilMilliseconds(nanos int64) int64 {
+	if nanos <= 0 {
+		return 0
+	}
+	return (nanos-1)/int64(time.Millisecond) + 1
 }
 
 // perf: without statistics SQLite may scan a team's runs instead of walking one pipeline in reverse run order.
@@ -354,14 +340,15 @@ WITH recent AS (
 `
 }
 
-const localJobDurations = `
-SELECT n.node_id, CAST(AVG(a.finished_at-a.started_at) AS BIGINT)
+const localJobHistory = `
+SELECT n.node_id, CAST(COALESCE(AVG(CASE WHEN a.outcome='success' THEN a.finished_at-a.started_at END),0) AS BIGINT),
+  MAX(a.finished_at-a.started_at), COUNT(*)
 FROM recent r
 JOIN nodes n ON n.team=r.team AND n.run_id=r.id
 JOIN node_attempts a ON a.team=n.team AND a.run_id=n.run_id AND a.node_id=n.node_id AND a.attempt=1
 WHERE n.team=?
-  AND n.node_id IN (SELECT node_id FROM nodes WHERE team=? AND run_id=?)
-  AND n.attempt=1 AND n.outcome=a.outcome AND a.outcome='success'
+  AND n.attempt=1 AND n.outcome=a.outcome
+  AND (a.outcome='success' OR (a.outcome='skipped' AND a.failure_reason='skip_if'))
   AND a.executor_kind='local' AND a.executor_location='local'
   AND a.finished_at>a.started_at
 GROUP BY n.node_id`

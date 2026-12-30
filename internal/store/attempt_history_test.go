@@ -22,7 +22,7 @@ func seedInFlightAttemptRuns(t teststore.T, db *store.Store, pipeline string) {
 	}
 }
 
-func BenchmarkRecentLocalAttemptHistory(b *testing.B) {
+func BenchmarkRecentLocalJobHistory(b *testing.B) {
 	db, err := teststore.Open(b, filepath.Join(b.TempDir(), "state.db"))
 	if err != nil {
 		b.Fatal(err)
@@ -35,14 +35,14 @@ func BenchmarkRecentLocalAttemptHistory(b *testing.B) {
 	teststore.SeedLocalAttemptHistory(b, db, store.DefaultTeam, "pipeline", "job", 4000)
 	seedInFlightAttemptRuns(b, db, "pipeline")
 	for b.Loop() {
-		p99, count, err := tenant.RecentLocalAttemptHistory(b.Context(), "in-flight-0", "job")
-		if err != nil || p99 != 5000 || count != 20 {
-			b.Fatalf("history = %d ms, %d samples, %v", p99, count, err)
+		history, err := tenant.RecentLocalJobHistory(b.Context(), "in-flight-0")
+		if want := (runstate.JobHistory{MeanMS: 5000, P99MS: 5000, Samples: 20}); err != nil || history["job"] != want {
+			b.Fatalf("history = %+v, %v; want %+v", history, err, want)
 		}
 	}
 }
 
-func TestRecentLocalAttemptHistoryFiltersTheLatestRuns(t *testing.T) {
+func TestRecentLocalJobHistoryFiltersTheLatestRuns(t *testing.T) {
 	db, err := teststore.Open(t, filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -91,15 +91,15 @@ func TestRecentLocalAttemptHistoryFiltersTheLatestRuns(t *testing.T) {
 			if _, err := sql.ExecContext(t.Context(), query, tc.nanos); err != nil {
 				t.Fatal(err)
 			}
-			p99, count, err := tenant.RecentLocalAttemptHistory(t.Context(), "in-flight-0", "job")
-			if err != nil || p99 != tc.want || count != 15 {
-				t.Fatalf("history = %d ms, %d samples, %v; want %d ms and 15 samples", p99, count, err, tc.want)
+			history, err := tenant.RecentLocalJobHistory(t.Context(), "in-flight-0")
+			if job := history["job"]; err != nil || job.P99MS != tc.want || job.Samples != 15 {
+				t.Fatalf("history = %+v, %v; want a p99 of %d ms from 15 samples", history, err, tc.want)
 			}
 		})
 	}
 }
 
-func TestRecentLocalJobDurationsAveragesEachJobsLocalSuccesses(t *testing.T) {
+func TestRecentLocalJobHistoryMeasuresEachJobsLocalAttempts(t *testing.T) {
 	db, err := teststore.Open(t, filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +116,8 @@ func TestRecentLocalJobDurationsAveragesEachJobsLocalSuccesses(t *testing.T) {
 	for _, query := range []string{
 		"UPDATE node_attempts SET finished_at=started_at+2000000000 WHERE run_id='history-pipeline-0'",
 		"UPDATE node_attempts SET finished_at=started_at+4000000002 WHERE run_id='history-pipeline-1'",
-		"UPDATE node_attempts SET outcome='failed',finished_at=started_at+900000000000 WHERE run_id='history-pipeline-2'",
+		"UPDATE node_attempts SET outcome='skipped',failure_reason='skip_if',finished_at=started_at+1000000 WHERE run_id='history-pipeline-2'",
+		"UPDATE nodes SET outcome='skipped' WHERE run_id='history-pipeline-2'",
 		"UPDATE node_attempts SET executor_location='cloud',finished_at=started_at+900000000000 WHERE run_id='history-pipeline-3'",
 		"UPDATE node_attempts SET finished_at=started_at+900000000000 WHERE run_id LIKE 'history-other-%'",
 		`INSERT INTO nodes(team,run_id,node_id,status,outcome,attempt,started_at,finished_at,spec_json,execution_json)
@@ -131,32 +132,18 @@ FROM node_attempts WHERE run_id LIKE 'history-pipeline-%'`,
 			t.Fatal(err)
 		}
 	}
-	if durations, err := tenant.RecentLocalJobDurations(t.Context(), "in-flight-0"); err != nil || len(durations) != 0 {
-		t.Fatalf("history for empty plan = %v, %v", durations, err)
-	}
-	seedJobs := `INSERT INTO nodes(team,run_id,node_id,status,attempt,spec_json,execution_json)
- SELECT team,'in-flight-0',node_id,'pending',0,spec_json,execution_json FROM nodes WHERE run_id='history-pipeline-0'`
-	if _, err := sql.ExecContext(t.Context(), seedJobs); err != nil {
-		t.Fatal(err)
-	}
-	durations, err := tenant.RecentLocalJobDurations(t.Context(), "in-flight-0")
-	want := map[string]int64{"job": 3001, "lint": 7}
-	if err != nil || !maps.Equal(durations, want) {
-		t.Fatalf("durations = %v, %v; want %v: job is the mean of its two local successes and lint omits its retried run", durations, err, want)
-	}
-	if _, err := sql.ExecContext(t.Context(), "DELETE FROM nodes WHERE run_id='in-flight-0' AND node_id='lint'"); err != nil {
-		t.Fatal(err)
-	}
-	if durations, err := tenant.RecentLocalJobDurations(t.Context(), "in-flight-0"); err != nil || !maps.Equal(durations, map[string]int64{"job": 3001}) {
-		t.Fatalf("history after removing lint = %v, %v", durations, err)
+	history, err := tenant.RecentLocalJobHistory(t.Context(), "in-flight-0")
+	want := map[string]runstate.JobHistory{"job": {MeanMS: 3001, P99MS: 4001, Samples: 3}, "lint": {MeanMS: 7, P99MS: 7, Samples: 1}}
+	if err != nil || !maps.Equal(history, want) {
+		t.Fatalf("history = %+v, %v; want %+v: job's mean leaves out its skip, and lint leaves out its retried run", history, err, want)
 	}
 	if _, err := sql.ExecContext(t.Context(), "UPDATE runs SET repo_key='elsewhere' WHERE id LIKE 'history-pipeline-%'"); err != nil {
 		t.Fatal(err)
 	}
-	if durations, err := tenant.RecentLocalJobDurations(t.Context(), "in-flight-0"); err != nil || len(durations) != 0 {
-		t.Fatalf("durations from another repository's runs = %v, %v", durations, err)
+	if history, err := tenant.RecentLocalJobHistory(t.Context(), "in-flight-0"); err != nil || len(history) != 0 {
+		t.Fatalf("history from another repository's runs = %v, %v", history, err)
 	}
-	if durations, err := tenant.RecentLocalJobDurations(t.Context(), "no-such-run"); err != nil || len(durations) != 0 {
-		t.Fatalf("durations for an unknown run = %v, %v", durations, err)
+	if history, err := tenant.RecentLocalJobHistory(t.Context(), "no-such-run"); err != nil || len(history) != 0 {
+		t.Fatalf("history for an unknown run = %v, %v", history, err)
 	}
 }

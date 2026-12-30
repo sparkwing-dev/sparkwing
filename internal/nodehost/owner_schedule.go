@@ -119,8 +119,9 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 		}
 	}
 	debugged := map[string]int64{}
-	durations := h.jobDurations(ctx, input.RunID)
-	defer h.executionAdmission.compute.forgetRanks(input.RunID)
+	history := h.jobHistory(ctx, input.RunID)
+	durations := durationWeights(history)
+	defer h.executionAdmission.compute.forgetHints(input.RunID)
 	project, decide := h.Project, h.Decide
 	if project == nil {
 		project = store.RunSnapshot.Scheduling
@@ -249,7 +250,7 @@ schedule:
 		}
 		decision := decide(graph)
 		ranks := remainingWork(graph, durations)
-		h.executionAdmission.compute.rankJobs(input.RunID, ranks)
+		h.executionAdmission.compute.hintJobs(input.RunID, runHints{ranks, history})
 		if decision.Outcome != "" && len(active) == 0 && len(decision.Nodes) == 0 {
 			return h.finish(ctx, input, decision)
 		}
@@ -603,30 +604,30 @@ func (s *workerSlot) give() {
 }
 
 type jobDurations struct {
-	measured map[string]int64
+	measured map[string]runstate.JobHistory
 	median   int64
 }
 
-func (h *OwnerHost) jobDurations(ctx context.Context, run string) jobDurations {
-	if h.JobDurations == nil {
-		return jobDurations{}
+func (h *OwnerHost) jobHistory(ctx context.Context, run string) map[string]runstate.JobHistory {
+	if h.JobHistory == nil {
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 	defer cancel()
-	durations, err := h.JobDurations(ctx, run)
+	history, err := h.JobHistory(ctx, run)
 	if err != nil {
-		slog.DebugContext(ctx, "ranking ready jobs without measured durations", "run", run, "err", err)
-		return jobDurations{}
+		slog.DebugContext(ctx, "admitting jobs without their history", "run", run, "err", err)
+		return nil
 	}
-	return durationWeights(durations)
+	return history
 }
 
 // safety: a waiter keeps its original rank, so the cost of an unknown job must stay fixed as measured jobs finish.
-func durationWeights(measured map[string]int64) jobDurations {
+func durationWeights(measured map[string]runstate.JobHistory) jobDurations {
 	samples := make([]int64, 0, len(measured))
-	for _, ms := range measured {
-		if ms > 0 {
-			samples = append(samples, ms)
+	for _, job := range measured {
+		if job.MeanMS > 0 {
+			samples = append(samples, job.MeanMS)
 		}
 	}
 	if len(samples) == 0 {
@@ -644,7 +645,7 @@ func remainingWork(graph store.ScheduleSnapshot, durations jobDurations) map[str
 			continue
 		}
 		deps := make([]string, 0, len(node.Deps)+len(node.DepsIfPresent))
-		cost := durations.measured[node.ID]
+		cost := durations.measured[node.ID].MeanMS
 		if cost <= 0 {
 			cost = durations.median
 		}

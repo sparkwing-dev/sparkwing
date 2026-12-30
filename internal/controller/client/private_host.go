@@ -932,14 +932,14 @@ func (c *LocalHostClient) ReleaseEvaluation(ctx context.Context, ref runspec.Nod
 	return result, err
 }
 
-// JobDurations reads how long the run's jobs took in recent local runs of its pipeline, in milliseconds.
-func (c *LocalHostClient) JobDurations(ctx context.Context, run string) (map[string]int64, error) {
+// JobHistory reads how long each job took in recent local runs of the run's pipeline.
+func (c *LocalHostClient) JobHistory(ctx context.Context, run string) (map[string]runstate.JobHistory, error) {
 	if run != c.run || c.node != "" {
 		return nil, localHostClientRefusal()
 	}
-	var result localhostwire.LocalJobDurations
+	var result localhostwire.LocalJobHistory
 	err := c.request(ctx, "GET", "/job-durations", "", nil, &result)
-	return result.DurationsMS, err
+	return result.Jobs, err
 }
 
 // OwnerDebugPause follows a selected pause using the server-derived owner authority.

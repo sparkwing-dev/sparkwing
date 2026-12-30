@@ -63,6 +63,13 @@ type NodeCommandPayload struct {
 	Extra         NodeCommandExtra        `json:"extra"`
 }
 
+// JobHistory measures one job's recent local attempts. MeanMS is zero until one succeeds.
+type JobHistory struct {
+	MeanMS  int64 `json:"mean_ms,omitempty"`
+	P99MS   int64 `json:"p99_ms"`
+	Samples int   `json:"samples"`
+}
+
 // AcquireSlotResponse carries the admission result and queue observations.
 type AcquireSlotResponse struct {
 	FailureReason    string
@@ -72,9 +79,6 @@ type AcquireSlotResponse struct {
 	SupersededIDs    []string
 	PreviousCapacity int
 	DriftNote        string
-
-	ExpectedP99MS int64 `json:"expected_p99_ms,omitempty"`
-	SampleCount   int   `json:"sample_count,omitempty"`
 
 	// Observability for a queued arrival (Kind == AcquireQueued):
 	// Position is the number of queue-policy waiters that arrived earlier,

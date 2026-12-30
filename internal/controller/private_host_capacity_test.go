@@ -150,99 +150,7 @@ func TestPrivateStartRequiresAwardAndUsesAcceptedGroupSet(t *testing.T) {
 	}
 }
 
-func TestPrivateStartReturnsLocalAttemptHistory(t *testing.T) {
-	server, _, tenant, owner, _ := localHostAwardFixture(t)
-	acceptCapacityDocument(t, server, tenant, owner, nodewire.PlanDoc{Jobs: []nodewire.JobSpec{{ID: "build", Steps: []nodewire.StepSpec{{ID: "body"}}}}})
-	run, err := tenant.ReadRun(t.Context(), "run")
-	if err != nil {
-		t.Fatal(err)
-	}
-	teststore.SeedLocalAttemptHistory(t, server.store, "a", run.Request.Request.Pipeline, "build", 3)
-	ref := runspec.NodeRef{RunID: "run", NodeID: "build"}
-	actor := engineActor(capability.Authorized{Principal: owner, Binding: owner.Capability.Binding, Target: capability.Target{Team: "a", RunID: "run"}})
-	if _, err := tenant.TransitionNode(t.Context(), store.ReadyNode{Ref: ref, Actor: actor}); err != nil {
-		t.Fatal(err)
-	}
-	award, err := tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: actor, Policy: runstate.SourceNone})
-	if err != nil || award.Kind != runstate.Execute {
-		t.Fatalf("award = %+v, %v", award, err)
-	}
-	body, err := json.Marshal(localhostwire.LocalCapacityRequest{Binding: runstate.CapacityBinding{RunID: "run", NodeID: "build", Generation: int64(award.Node.Generation)}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		name    string
-		local   bool
-		history time.Duration
-		failed  string
-		want    int64
-		samples int
-	}{
-		{"auto private socket", true, time.Minute, "", 5000, 3},
-		{"history read out of time", true, time.Nanosecond, "", 0, 0},
-		{"private socket without a burst lane", true, 0, "", 0, 0},
-		{"HTTP runner", false, time.Minute, "", 0, 0},
-		{"fewer samples than the default minimum", true, time.Minute, "history-%-0", 5000, 2},
-		{"no successful samples", true, time.Minute, "history-%", 0, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if tc.failed != "" {
-				engineSQL(t, server.store, "UPDATE node_attempts SET outcome='failed' WHERE run_id LIKE ?", tc.failed)
-			}
-			req := httptest.NewRequest(http.MethodPost, "/api/v1/runs/run/local-host/may-start", bytes.NewReader(body))
-			if tc.local {
-				req = req.WithContext(localhostwire.WithLocalSocketPeer(req.Context(), localhostwire.LocalPeerIdentity{GOOS: "linux", UID: new(uint32(1000))}))
-			}
-			if tc.history > 0 {
-				req = req.WithContext(localhostwire.WithLocalBurstHistory(req.Context(), tc.history))
-			}
-			req.Header.Set("Authorization", "Bearer "+string(award.Bearer))
-			req.Header.Set("Content-Type", "application/json")
-			w := httptest.NewRecorder()
-			server.Handler().ServeHTTP(w, req)
-			var result struct {
-				Kind          runstate.AcquireKind
-				ExpectedP99MS int64 `json:"expected_p99_ms"`
-				SampleCount   int   `json:"sample_count"`
-			}
-			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != http.StatusOK || result.Kind != runstate.AcquireGranted {
-				t.Fatalf("permit HTTP %d = %s, %v", w.Code, w.Body, err)
-			}
-			if result.ExpectedP99MS != tc.want || result.SampleCount != tc.samples {
-				t.Fatalf("permit history = %d ms, %d samples; want %d ms, %d samples", result.ExpectedP99MS, result.SampleCount, tc.want, tc.samples)
-			}
-		})
-	}
-}
-
-func TestLocalAttemptHistoryRequiresDirectUnmeteredJobAward(t *testing.T) {
-	ctx := localhostwire.WithLocalSocketPeer(t.Context(), localhostwire.LocalPeerIdentity{GOOS: "linux", UID: new(uint32(1000))})
-	direct := capability.Capability{Unit: capability.UnitNode, Delivery: capability.DeliveryDirect}
-	if usesLocalAttemptHistory(ctx, direct) {
-		t.Error("history enabled without a burst lane")
-	}
-	ctx = localhostwire.WithLocalBurstHistory(ctx, time.Minute)
-	for _, tc := range []struct {
-		name  string
-		award capability.Capability
-		want  bool
-	}{
-		{"direct job", direct, true},
-		{"metered root", capability.Capability{Unit: capability.UnitNode, Delivery: capability.DeliveryDirect, RootMetered: true}, false},
-		{"metered award", capability.Capability{Unit: capability.UnitNode, Delivery: capability.DeliveryDirect, Billing: &capability.BillingProvenance{Metered: true}}, false},
-		{"bootstrap", capability.Capability{Unit: capability.UnitNode, Delivery: capability.DeliveryBootstrap}, false},
-		{"evaluation", capability.Capability{Unit: capability.UnitEval, Delivery: capability.DeliveryDirect}, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := usesLocalAttemptHistory(ctx, tc.award); got != tc.want {
-				t.Fatalf("history enabled = %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestLocalHostJobDurationsAnswersTheRunOwnerOnTheLocalSocket(t *testing.T) {
+func TestLocalHostJobHistoryAnswersTheRunOwnerOnTheLocalSocket(t *testing.T) {
 	server, host, tenant, owner, ownerBearer := localHostAwardFixture(t)
 	acceptCapacityDocument(t, server, tenant, owner, nodewire.PlanDoc{Jobs: []nodewire.JobSpec{{ID: "build", Steps: []nodewire.StepSpec{{ID: "body"}}}}})
 	run, err := tenant.ReadRun(t.Context(), "run")
@@ -259,16 +167,16 @@ func TestLocalHostJobDurationsAnswersTheRunOwnerOnTheLocalSocket(t *testing.T) {
 	if err != nil || job.Kind != runstate.Execute {
 		t.Fatalf("job award = %+v, %v", job, err)
 	}
-	if durations, err := host.JobDurations(t.Context(), "run"); err != nil || len(durations) != 0 {
-		t.Fatalf("durations over HTTP = %v, %v; want none away from the local socket", durations, err)
+	if history, err := host.JobHistory(t.Context(), "run"); err != nil || len(history) != 0 {
+		t.Fatalf("history over HTTP = %v, %v; want none away from the local socket", history, err)
 	}
 	for _, tc := range []struct {
 		name   string
 		bearer string
 		status int
-		want   map[string]int64
+		want   map[string]runstate.JobHistory
 	}{
-		{"run owner", ownerBearer, http.StatusOK, map[string]int64{"build": 5000}},
+		{"run owner", ownerBearer, http.StatusOK, map[string]runstate.JobHistory{"build": {MeanMS: 5000, P99MS: 5000, Samples: 3}}},
 		{"job of the run", string(job.Bearer), http.StatusForbidden, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -277,14 +185,14 @@ func TestLocalHostJobDurationsAnswersTheRunOwnerOnTheLocalSocket(t *testing.T) {
 			req.Header.Set("Authorization", "Bearer "+tc.bearer)
 			w := httptest.NewRecorder()
 			server.Handler().ServeHTTP(w, req)
-			var result localhostwire.LocalJobDurations
+			var result localhostwire.LocalJobHistory
 			if w.Code == http.StatusOK {
 				if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if w.Code != tc.status || !maps.Equal(result.DurationsMS, tc.want) {
-				t.Fatalf("HTTP %d with %v (%s), want %d with %v", w.Code, result.DurationsMS, w.Body, tc.status, tc.want)
+			if w.Code != tc.status || !maps.Equal(result.Jobs, tc.want) {
+				t.Fatalf("HTTP %d with %v (%s), want %d with %v", w.Code, result.Jobs, w.Body, tc.status, tc.want)
 			}
 		})
 	}

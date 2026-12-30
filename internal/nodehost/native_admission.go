@@ -118,11 +118,11 @@ func (g StartGate) admitClaim(ctx context.Context, input NodeInput, leave func()
 		return err
 	}
 	blocking := func(ctx context.Context, run func(context.Context) error) error {
-		return g.compute.machine(ctx, input.Accepted, row, permit, false, func(ctx context.Context) error { return admitted(ctx, run) })
+		return g.compute.machine(ctx, input.Accepted, row, false, func(ctx context.Context) error { return admitted(ctx, run) })
 	}
 	burst := spec.Request.Request.Burst != nil
 	if burst || probe != nil {
-		err := g.compute.machine(ctx, input.Accepted, row, permit, true, func(ctx context.Context) error { return admitted(ctx, body) })
+		err := g.compute.machine(ctx, input.Accepted, row, true, func(ctx context.Context) error { return admitted(ctx, body) })
 		if !errors.Is(err, errComputeBusy) {
 			return err
 		}

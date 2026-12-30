@@ -14,11 +14,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/paths"
 )
 
-const (
-	privateControllerIdle = 20 * time.Minute
-	// perf: a job start waits for this read.
-	burstHistoryLimit = 10 * time.Millisecond
-)
+const privateControllerIdle = 20 * time.Minute
 
 type idleClient struct {
 	background bool
@@ -120,7 +116,6 @@ func idleRunnerRequest(path string) bool {
 }
 
 func (d *Daemon) serveIdleAPI(ctx context.Context, listener net.Listener, local localhostwire.LocalHTTP) error {
-	history := d.cfg.admissionPolicy().burstEnabled()
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		connection, _ := r.Context().Value(idleConnectionKey{}).(net.Conn)
 		background := idleRunnerRequest(r.URL.Path)
@@ -141,9 +136,6 @@ func (d *Daemon) serveIdleAPI(ctx context.Context, listener net.Listener, local 
 	})
 	return serveLocalHTTP(ctx, localAPIListener{listener}, handler, func(ctx context.Context, connection net.Conn) context.Context {
 		ctx = localhostwire.WithLocalSocketPeer(ctx, connection.(authenticatedAPIConn).PeerIdentity())
-		if history {
-			ctx = localhostwire.WithLocalBurstHistory(ctx, burstHistoryLimit)
-		}
 		return context.WithValue(context.WithValue(ctx, socketPeerContextKey{}, true), idleConnectionKey{}, connection)
 	}, nil, 0, func(connection net.Conn, state http.ConnState) {
 		d.idleMu.Lock()

@@ -62,10 +62,10 @@ type LocalCapacityRequest struct {
 	Binding runstate.CapacityBinding `json:"binding"`
 }
 
-// LocalJobDurations reports how long the run's jobs took in recent runs of its pipeline on this machine.
+// LocalJobHistory reports how long each job took in recent runs of the run's pipeline on this machine.
 // A job with no completed local attempt is absent.
-type LocalJobDurations struct {
-	DurationsMS map[string]int64 `json:"durations_ms"`
+type LocalJobHistory struct {
+	Jobs map[string]runstate.JobHistory `json:"jobs"`
 }
 
 // LocalEvaluationRelease proposes expansion work under the current run owner.

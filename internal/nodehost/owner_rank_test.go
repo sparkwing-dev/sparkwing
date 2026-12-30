@@ -30,7 +30,7 @@ func TestRemainingWorkRanksUnfinishedJobsByDownstreamChain(t *testing.T) {
 	if got := remainingWork(graph, jobDurations{}); !maps.Equal(got, want) {
 		t.Fatalf("ranks by depth = %v, want %v", got, want)
 	}
-	measured := remainingWork(graph, durationWeights(map[string]int64{"check": 100, "test": 300, "report": 5, "soak": 9000}))
+	measured := remainingWork(graph, durationWeights(means(map[string]int64{"check": 100, "test": 300, "report": 5, "soak": 9000})))
 	want = map[string]int64{"check": 100, "compile": 505, "test": 305, "report": 5, "soak": 9000}
 	if !maps.Equal(measured, want) {
 		t.Fatalf("ranks by measured duration = %v, want %v", measured, want)
@@ -38,7 +38,7 @@ func TestRemainingWorkRanksUnfinishedJobsByDownstreamChain(t *testing.T) {
 }
 
 func TestUnknownCostsStayComparableAfterMeasuredJobsFinish(t *testing.T) {
-	durations := durationWeights(map[string]int64{"fetch": 1000})
+	durations := durationWeights(means(map[string]int64{"fetch": 1000}))
 	graph := store.ScheduleSnapshot{Nodes: []store.ScheduleNode{
 		{ID: "fetch"}, {ID: "lint"}, {ID: "build", Deps: []string{"fetch"}}, {ID: "test", Deps: []string{"build"}},
 	}}
@@ -72,7 +72,7 @@ func rankedOwner(t *testing.T) (*ownerFixture, *queueMachine, OwnerHost, RunInpu
 	}
 	machine := &queueMachine{capacity: 1}
 	host.Local = func(row runstate.NodeRow) bool { return row.Ref.NodeID != "fetch" }
-	host.executionAdmission = ComposeStartGate(state, &LocalAdmission{Ranks: &JobRanks{}, Daemon: machine}, true)
+	host.executionAdmission = ComposeStartGate(state, &LocalAdmission{Hints: &JobHints{}, Daemon: machine}, true)
 	return state, machine, host, input, checks
 }
 
@@ -121,7 +121,7 @@ func TestOwnerRanksWithMeasuredDurations(t *testing.T) {
 				durations[check] = 500
 			}
 		}
-		host.JobDurations = func(context.Context, string) (map[string]int64, error) { return durations, nil }
+		host.JobHistory = func(context.Context, string) (map[string]runstate.JobHistory, error) { return means(durations), nil }
 		finish := make(chan struct{})
 		host.Executor = blockingExecutor(state, finish, func(string) {})
 		done := make(chan error, 1)
@@ -148,41 +148,60 @@ func TestOwnerRanksWithMeasuredDurations(t *testing.T) {
 func TestOwnerFallsBackToDepthWhenHistoryIsUnavailable(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		read func(context.Context, string) (map[string]int64, error)
+		read func(context.Context, string) (map[string]runstate.JobHistory, error)
 	}{
 		{"remote", nil},
-		{"failed", func(context.Context, string) (map[string]int64, error) {
-			return map[string]int64{"compile": 7}, errors.New("unavailable")
+		{"failed", func(context.Context, string) (map[string]runstate.JobHistory, error) {
+			return means(map[string]int64{"compile": 7}), errors.New("unavailable")
 		}},
-		{"slow", func(ctx context.Context, _ string) (map[string]int64, error) { <-ctx.Done(); return nil, ctx.Err() }},
+		{"slow", func(ctx context.Context, _ string) (map[string]runstate.JobHistory, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				host := OwnerHost{JobDurations: tc.read}
+				host := OwnerHost{JobHistory: tc.read}
 				start := time.Now()
-				got := host.jobDurations(t.Context(), "run")
-				if got.measured != nil || got.median != 0 || time.Since(start) > 500*time.Millisecond {
-					t.Fatalf("durations = %+v after %v", got, time.Since(start))
+				got := host.jobHistory(t.Context(), "run")
+				if got != nil || time.Since(start) > 500*time.Millisecond {
+					t.Fatalf("history = %+v after %v", got, time.Since(start))
 				}
 			})
 		})
 	}
 }
 
-func TestJobHostAdmitsWithTheRankItsRunHostRecorded(t *testing.T) {
-	var got []int64
-	admission := &LocalAdmission{Ranks: &JobRanks{}, Daemon: admissionAcquireFunc(func(_ context.Context, request wingwire.AdmissionRequest, _ func(wingwire.Queued)) (Lease, error) {
-		got = append(got, request.Rank)
+func TestJobHostAdmitsWithTheHintsItsRunHostRecorded(t *testing.T) {
+	var got []wingwire.AdmissionRequest
+	admission := &LocalAdmission{Hints: &JobHints{}, Daemon: admissionAcquireFunc(func(_ context.Context, request wingwire.AdmissionRequest, _ func(wingwire.Queued)) (Lease, error) {
+		got = append(got, request)
 		return nil, errors.New("stop after the request")
 	})}
 	accepted, row := localAdmissionSeal(t, localAdmissionOptions()), localAdmissionRow("job")
 	admit := func() { _ = admission.node(t.Context(), accepted, row, func(context.Context) error { return nil }) }
 	admit()
-	admission.rankJobs(accepted.RunID, map[string]int64{"job": 42, "other": 7})
+	admission.hintJobs(accepted.RunID, runHints{
+		ranks:   map[string]int64{"job": 42, "other": 7},
+		history: map[string]runstate.JobHistory{"job": {MeanMS: 5, P99MS: 9, Samples: 3}, "other": {P99MS: 1, Samples: 1}},
+	})
 	admit()
-	admission.forgetRanks(accepted.RunID)
+	admission.forgetHints(accepted.RunID)
 	admit()
-	if len(got) != 3 || got[0] != 0 || got[1] != 42 || got[2] != 0 {
-		t.Fatalf("ranks sent = %v, want [0 42 0]", got)
+	if len(got) != 3 {
+		t.Fatalf("%d requests, want 3", len(got))
 	}
+	for i, want := range [][3]int64{{}, {42, 9, 3}, {}} {
+		if sent := [3]int64{got[i].Rank, got[i].ExpectedP99MS, int64(got[i].SampleCount)}; sent != want {
+			t.Errorf("request %d sent rank, p99 and samples %v, want %v", i, sent, want)
+		}
+	}
+}
+
+func means(durations map[string]int64) map[string]runstate.JobHistory {
+	history := map[string]runstate.JobHistory{}
+	for job, ms := range durations {
+		history[job] = runstate.JobHistory{MeanMS: ms, P99MS: ms, Samples: 1}
+	}
+	return history
 }

@@ -34,56 +34,62 @@ type LocalAdmission struct {
 	Daemon     Admitter
 	Controller string
 	Queued     func(context.Context, runspec.NodeRef, wingwire.Queued)
-	// Ranks holds each run's job ranks; nil admits every job unranked.
-	Ranks *JobRanks
+	// Hints holds what each run's host knows about its jobs; nil admits every job without any.
+	Hints *JobHints
 }
 
-// JobRanks is the rank of each unfinished job within its run, for the runs one process hosts.
+// JobHints is each job's rank within its run and its recent history, for the runs one process hosts.
 //
 // safety: the run host and the job host of one process share it, and a job the run host dispatched is admitted by
 // the job host, which never sees the run's graph.
-type JobRanks struct {
+type JobHints struct {
 	mu    sync.Mutex
-	byRun map[string]map[string]int64
+	byRun map[string]runHints
+}
+
+type runHints struct {
+	ranks   map[string]int64
+	history map[string]runstate.JobHistory
 }
 
 var errComputeBusy = errors.New("machine compute is busy")
 
-func (a *LocalAdmission) forgetRanks(run string) {
-	if a == nil || a.Ranks == nil {
+func (a *LocalAdmission) forgetHints(run string) {
+	if a == nil || a.Hints == nil {
 		return
 	}
-	a.Ranks.mu.Lock()
-	defer a.Ranks.mu.Unlock()
-	delete(a.Ranks.byRun, run)
+	a.Hints.mu.Lock()
+	defer a.Hints.mu.Unlock()
+	delete(a.Hints.byRun, run)
 }
 
-func (a *LocalAdmission) rankJobs(run string, ranks map[string]int64) {
-	if a == nil || a.Ranks == nil {
+func (a *LocalAdmission) hintJobs(run string, hints runHints) {
+	if a == nil || a.Hints == nil {
 		return
 	}
-	a.Ranks.mu.Lock()
-	defer a.Ranks.mu.Unlock()
-	if a.Ranks.byRun == nil {
-		a.Ranks.byRun = make(map[string]map[string]int64)
+	a.Hints.mu.Lock()
+	defer a.Hints.mu.Unlock()
+	if a.Hints.byRun == nil {
+		a.Hints.byRun = make(map[string]runHints)
 	}
-	a.Ranks.byRun[run] = ranks
+	a.Hints.byRun[run] = hints
 }
 
-func (a *LocalAdmission) jobRank(ref runspec.NodeRef) int64 {
-	if a.Ranks == nil {
-		return 0
+func (a *LocalAdmission) jobHints(ref runspec.NodeRef) (rank int64, history runstate.JobHistory) {
+	if a.Hints == nil {
+		return 0, runstate.JobHistory{}
 	}
-	a.Ranks.mu.Lock()
-	defer a.Ranks.mu.Unlock()
-	return a.Ranks.byRun[string(ref.RunID)][string(ref.NodeID)]
+	a.Hints.mu.Lock()
+	defer a.Hints.mu.Unlock()
+	run := a.Hints.byRun[string(ref.RunID)]
+	return run.ranks[string(ref.NodeID)], run.history[string(ref.NodeID)]
 }
 
 func (a *LocalAdmission) node(ctx context.Context, accepted AcceptedRun, row runstate.NodeRow, body func(context.Context) error) error {
-	return a.machine(ctx, accepted, row, runstate.AcquireSlotResponse{}, false, body)
+	return a.machine(ctx, accepted, row, false, body)
 }
 
-func (a *LocalAdmission) machine(ctx context.Context, accepted AcceptedRun, row runstate.NodeRow, permit runstate.AcquireSlotResponse, nonblocking bool, body func(context.Context) error) error {
+func (a *LocalAdmission) machine(ctx context.Context, accepted AcceptedRun, row runstate.NodeRow, nonblocking bool, body func(context.Context) error) error {
 	spec, err := admissionSpec(accepted)
 	if err != nil {
 		return err
@@ -92,13 +98,14 @@ func (a *LocalAdmission) machine(ctx context.Context, accepted AcceptedRun, row 
 		return errors.New("claimed job admission requires its accepted run and job")
 	}
 	options := spec.Resolved.Settings.Options
+	rank, history := a.jobHints(row.Ref)
 	request := wingwire.AdmissionRequest{
 		RunID:        wingwire.NodeHostParticipant(a.holderRunID(accepted.RunID), string(row.Ref.NodeID)),
 		DisplayRunID: accepted.RunID + "/" + string(row.Ref.NodeID), Pipeline: spec.Request.Request.Pipeline,
 		Priority: options.Priority.Value, Class: options.AdmissionClass.Value, NonBlocking: nonblocking,
 		Resources:     jobResources(row.Execution),
-		ExpectedP99MS: permit.ExpectedP99MS, SampleCount: permit.SampleCount,
-		Rank: a.jobRank(row.Ref),
+		ExpectedP99MS: history.P99MS, SampleCount: history.Samples,
+		Rank: rank,
 		// safety: job processes descend from this host process, so the daemon counts their CPU as this
 		// lease's load up to its charge; without a pid every job's CPU reads as external load.
 		PID: os.Getpid(),
