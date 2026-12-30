@@ -2,6 +2,7 @@ package nodehost
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -64,23 +65,24 @@ func TestApprovalPredicateOutcomeSeparatesOutagesFromVerdicts(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		setup func(*evaluationDependencies, *executorStore)
+		cause string
 		want  string
 	}{
-		{"store read", func(d *evaluationDependencies, st *executorStore) { d.Store = unreadableNodeStore{st, outage} }, ""},
-		{"controller unavailable", func(d *evaluationDependencies, st *executorStore) { d.Store = unreadableNodeStore{st, unavailable} }, ""},
+		{"store read", func(d *evaluationDependencies, st *executorStore) { d.Store = unreadableNodeStore{st, outage} }, outage.Error(), ""},
+		{"controller unavailable", func(d *evaluationDependencies, st *executorStore) { d.Store = unreadableNodeStore{st, unavailable} }, unavailable.Message, ""},
 		{"engine download", func(d *evaluationDependencies, _ *executorStore) {
 			d.EnsureEngine = func(context.Context, engineid.Identity, releaseasset.Target) (engine.Resolved, error) {
 				return engine.Resolved{}, outage
 			}
-		}, ""},
+		}, outage.Error(), ""},
 		{"process start", func(d *evaluationDependencies, _ *executorStore) {
 			d.Start = func(context.Context, EvaluationInput) (ExecutorProcess, error) { return nil, outage }
-		}, ""},
+		}, outage.Error(), ""},
 		{"engine drift", func(d *evaluationDependencies, _ *executorStore) {
 			d.EnsureEngine = func(context.Context, engineid.Identity, releaseasset.Target) (engine.Resolved, error) {
 				return engine.Resolved{}, nil
 			}
-		}, "engine resolution changed the sealed release"},
+		}, "", "engine resolution changed the sealed release"},
 		{"predicate process exits", func(d *evaluationDependencies, _ *executorStore) {
 			start := d.Start
 			d.Start = func(ctx context.Context, input EvaluationInput) (ExecutorProcess, error) {
@@ -93,7 +95,21 @@ func TestApprovalPredicateOutcomeSeparatesOutagesFromVerdicts(t *testing.T) {
 				}
 				return process, err
 			}
-		}, "predicate called os.Exit"},
+		}, "", "predicate called os.Exit"},
+		{"process closes badly after the verdict", func(d *evaluationDependencies, _ *executorStore) {
+			start := d.Start
+			d.Start = func(ctx context.Context, input EvaluationInput) (ExecutorProcess, error) {
+				process, err := start(ctx, input)
+				process.(*executorProcess).answer = func(_ context.Context, request nodewire.Request) (any, error) {
+					if request.Op != nodewire.OpEval {
+						return nil, nil
+					}
+					return nodewire.EvalResult{Value: json.RawMessage(`false`)}, nil
+				}
+				process.(*executorProcess).closeErr = errors.New("exit status 1")
+				return process, err
+			}
+		}, "", "exit status 1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in, st, deps, _ := policyFixture(t, func(job *nodewire.JobSpec) {
@@ -106,11 +122,18 @@ func TestApprovalPredicateOutcomeSeparatesOutagesFromVerdicts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := evaluator.skipLayer(t.Context(), in, st.row, func(context.Context, string, string, nodewire.FrameLog) error { return nil })
+			var warnings []string
+			result, err := evaluator.skipLayer(t.Context(), in, st.row, func(_ context.Context, _, _ string, frame nodewire.FrameLog) error {
+				warnings = append(warnings, frame.Level+": "+frame.Message)
+				return nil
+			})
 			policy, failed := result.Transition.(store.OwnerPolicyNode)
 			if tc.want == "" {
-				if err == nil || result.Transition != nil {
-					t.Fatalf("outage = %+v, %v; want the error and no approval verdict", result.Transition, err)
+				if err == nil || !strings.Contains(err.Error(), tc.cause) || result.Transition != nil {
+					t.Fatalf("outage = %+v, %v; want %q and no approval verdict", result.Transition, err, tc.cause)
+				}
+				if len(warnings) != 1 || !strings.Contains(warnings[0], tc.cause) {
+					t.Fatalf("job log = %q, want one warning naming %q", warnings, tc.cause)
 				}
 				return
 			}

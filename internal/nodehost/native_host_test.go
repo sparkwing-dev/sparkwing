@@ -109,6 +109,11 @@ func TestNativeHostDefaultExpansionUsesSharedEvaluator(t *testing.T) {
 		bound = true
 		return ProcessGrant{}, refused
 	}
+	var warnings []string
+	config.Processes.Log = func(_ context.Context, _, job string, frame nodewire.FrameLog) error {
+		warnings = append(warnings, job+" "+frame.Level+": "+frame.Message)
+		return nil
+	}
 	owner, _, _, err := NewNativeHost(config)
 	if err != nil {
 		t.Fatal(err)
@@ -116,6 +121,9 @@ func TestNativeHostDefaultExpansionUsesSharedEvaluator(t *testing.T) {
 	body, _, failure, err := owner.Expand(t.Context(), input, state.row, StorageBinding{})
 	if !bound || err == nil || !strings.Contains(err.Error(), refused.Error()) || len(body) != 0 || failure != nil {
 		t.Fatalf("body=%s failure=%+v error=%v", body, failure, err)
+	}
+	if want := input.NodeID + " warn: the generator could not run (internal)"; !slices.Equal(warnings, []string{want}) {
+		t.Fatalf("job log = %q, want %q", warnings, want)
 	}
 }
 

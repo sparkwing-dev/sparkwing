@@ -25,25 +25,25 @@ func (h *OwnerEvaluator) approvalSkipIf(ctx context.Context, input EvaluationInp
 	if err != nil {
 		return skipEvaluation{}, h.policyError(ctx, err, false)
 	}
-	predicateFailed := false
+	predicateRan := false
 	evaluator := predicateEvaluator{code: &h.sdkCode, childContext: h.deps.ChildContext, process: func(ctx context.Context, evaluate func(*executorSession, NodeInput) error) error {
+		predicateRan = false
 		return h.evaluateProcess(ctx, input, spec, func(session *executorSession, code NodeInput) error {
-			err := evaluate(session, code)
-			predicateFailed = err != nil
-			return err
+			predicateRan = true
+			return evaluate(session, code)
 		})
 	}}
 	result, err := evaluator.skipIf(ctx, job)
-	return result, h.policyError(ctx, err, predicateFailed)
+	return result, h.policyError(ctx, err, predicateRan)
 }
 
-func (h *OwnerEvaluator) policyError(ctx context.Context, err error, predicateFailed bool) error {
+func (h *OwnerEvaluator) policyError(ctx context.Context, err error, predicateRan bool) error {
 	cause := context.Cause(ctx)
 	if err == nil {
 		return maskHostError(cause, h.deps.Masker)
 	}
-	code := evaluationCode(err, predicateFailed)
-	if predicateFailed && !authorityLost(code) {
+	code := evaluationCode(err, predicateRan)
+	if predicateRan && !authorityLost(code) {
 		code = apierr.SDKError
 	}
 	return maskHostError(errors.Join(cause, &apierr.Error{Code: code, Message: boundedNodeErrText(h.deps.Masker.Mask(err.Error()))}), h.deps.Masker)
@@ -69,8 +69,6 @@ func authorityLost(code apierr.Code) bool {
 	return code == hosterr.Forbidden || code == hosterr.Unauthenticated || code == hosterr.LockHeld
 }
 
-// safety: an outage says nothing about a guard or generator, so the owner's or evaluation unit's capped recovery
-// handles it. Any other refusal, such as a plan that no longer matches its seal, would only repeat.
 func evaluationUndecided(code apierr.Code) bool {
 	return authorityLost(code) || code == hosterr.RateLimited || code == hosterr.DeadlineExceeded || hosterr.Status(code) >= http.StatusInternalServerError
 }
@@ -86,8 +84,13 @@ func (h *OwnerEvaluator) skipLayer(ctx context.Context, input EvaluationInput, r
 	result, err := h.approvalSkipIf(ctx, input)
 	if err != nil {
 		var refusal *apierr.Error
-		if context.Cause(ctx) != nil || errors.As(err, &refusal) && evaluationUndecided(refusal.Code) {
+		if context.Cause(ctx) != nil {
 			return ownerLayerResult{}, err
+		}
+		if errors.As(err, &refusal) && evaluationUndecided(refusal.Code) {
+			return ownerLayerResult{}, errors.Join(err, log(ctx, input.Accepted.RunID, input.NodeID, nodewire.FrameLog{
+				Level: "warn", Message: "the SkipIf check could not run: " + refusal.Message,
+			}))
 		}
 		return ownerLayerResult{Transition: store.OwnerPolicyNode{Outcome: runstate.NodeFailed, OwnerPolicy: &runstate.OwnerPolicyResult{Kind: runstate.PolicyApprovalFail, Generation: row.Generation}, Result: &runstate.NodeResult{Outcome: runstate.NodeFailed, Reason: string(apierr.SDKError), MaskedError: boundedNodeErrText(h.deps.Masker.Mask(err.Error()))}}}, nil
 	}

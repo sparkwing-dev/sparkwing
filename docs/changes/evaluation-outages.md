@@ -1,7 +1,6 @@
 ### Fixed
 
 - **runner:** An outage no longer counts as a failed `SkipIf` check or generator
-  An unreachable controller, a failed engine download or a process that did not
-  start failed the approval or the generator as if its code had. The work is now
-  recovered like any other lost work, up to the disruption cap. Code that fails
-  or exits still fails.
+  When Sparkwing cannot start the check or generator, for example because the
+  controller is unreachable, it now tries again up to the usual limit for lost
+  work. The job's log says why. Code that ran and failed still fails at once.
