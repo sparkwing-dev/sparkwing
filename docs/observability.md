@@ -275,7 +275,7 @@ terminal event after reporting a result.
 
 When a lease lapses, `job_requeued` or the terminal event also carries
 `last_heard_at`, the last time the runner claimed the job or renewed its lease.
-What the runner did between then and the event is not known.
+The runner may have done more after that, such as start the job.
 
 Exact replay creates no second event. Native host and controller integration
 must preserve these store decisions.

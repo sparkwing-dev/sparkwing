@@ -52,15 +52,19 @@ func TestALapsedClaimRecordsWhenItsRunnerWasLastHeard(t *testing.T) {
 			}
 
 			releaseRemote(t, f.storeHostFixture, "job")
-			reclaimed := f.advance(time.Minute)
+			f.advance(time.Minute)
 			_, input = claimRemote(t, f.storeHostFixture, "job")
 			if started {
 				f.begin(t, &input)
 			}
+			renewed := f.advance(time.Minute)
+			if _, err := f.Tenant.RenewNodeClaim(t.Context(), f.ref("job"), executorActor(input)); err != nil {
+				t.Fatal(err)
+			}
 			f.advance(10 * time.Minute)
 			f.lapse(t)
-			if got := f.lastHeard(t); !got.Equal(reclaimed) {
-				t.Fatalf("started=%t: second claim last heard at %v, want %v", started, got, reclaimed)
+			if got := f.lastHeard(t); !got.Equal(renewed) {
+				t.Fatalf("started=%t: renewed claim last heard at %v, want %v", started, got, renewed)
 			}
 			if !started {
 				continue
@@ -78,9 +82,27 @@ func TestALapsedClaimRecordsWhenItsRunnerWasLastHeard(t *testing.T) {
 	})
 }
 
+func TestACancelledJobRecordsWhenItsLostRunnerWasLastHeard(t *testing.T) {
+	onEachStore(t, func(t *testing.T, open func(*testing.T, ...store.Option) *store.Store) {
+		f := newWaitFixtureOn(t, open, 0, waitJob("job"))
+		releaseRemote(t, f.storeHostFixture, "job")
+		claimed := f.advance(time.Second)
+		_, input := claimRemote(t, f.storeHostFixture, "job")
+		f.begin(t, &input)
+		if _, err := f.Tenant.TransitionNode(t.Context(), store.CancelNode{Ref: f.ref("job"), Actor: f.Input.Owner}); err != nil {
+			t.Fatal(err)
+		}
+		f.advance(10 * time.Minute)
+		f.lapse(t)
+		if got := f.recorded(t, "job", "job_cancelled"); len(got) != 1 || !f.lastHeard(t).Equal(claimed) {
+			t.Fatalf("the lapse that cancelled the job recorded %+v, want last heard at %v", got, claimed)
+		}
+	})
+}
+
 func (f waitFixture) lastHeard(t *testing.T) time.Time {
 	t.Helper()
-	events := f.recorded(t, "job", "job_requeued", "job_failed")
+	events := f.recorded(t, "job", "job_requeued", "job_failed", "job_cancelled")
 	if len(events) == 0 {
 		t.Fatal("the lapse left no event")
 	}
