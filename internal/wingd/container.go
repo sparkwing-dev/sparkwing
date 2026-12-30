@@ -156,12 +156,15 @@ func (s *containerSensor) capacityV1() (cores float64, memBytes uint64) {
 }
 
 func (s *containerSensor) freeCores() (free float64, ok bool) {
-	// safety: a cap counts everything under its directory, siblings included, so the least any cap leaves is free.
 	caps, usage := map[string]float64{}, map[string]uint64{}
 	for _, dir := range s.v2Ancestry("self") {
 		used, measured := parseStat(s.readWhole(filepath.Join(dir, "cpu.stat")), "usage_usec")
-		if c := s.v2Cores(dir); c > 0 && measured {
-			caps[dir], usage[dir] = c, used
+		if !measured {
+			continue
+		}
+		usage[dir] = used
+		if c := s.v2Cores(dir); c > 0 {
+			caps[dir] = c
 		}
 	}
 	now := s.clock()
@@ -183,7 +186,6 @@ func (s *containerSensor) freeCores() (free float64, ok bool) {
 }
 
 func (s *containerSensor) freeMemory() (free uint64, ok bool) {
-	// safety: an ancestor's limit also counts what its other children use, so the least any limit leaves is free.
 	for _, dir := range s.v2Ancestry("self") {
 		limit, limited := parseMemMax(s.readTrim(filepath.Join(dir, "memory.max")))
 		used, measured := parseUint(s.readTrim(filepath.Join(dir, "memory.current")))

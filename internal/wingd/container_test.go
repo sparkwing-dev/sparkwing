@@ -1,6 +1,7 @@
 package wingd
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -345,9 +346,10 @@ func TestContainerSensor_Apply_FreeMemoryIsTheTightestLimits(t *testing.T) {
 	}
 }
 
-func TestContainerSensor_Apply_LoadCountsTheTightestCap(t *testing.T) {
+func TestContainerSensor_Apply_LoadIsMeasuredAgainstTheCapWithLeastLeft(t *testing.T) {
 	for name, tc := range map[string]struct {
 		files map[string]string
+		busy  map[string]int
 		total float64
 		load  float64
 	}{
@@ -355,11 +357,15 @@ func TestContainerSensor_Apply_LoadCountsTheTightestCap(t *testing.T) {
 			"cpuset.cpus.effective":                            "0-23",
 			"ci.slice/cpuset.cpus.effective":                   "0-3",
 			"ci.slice/sparkwing.service/cpuset.cpus.effective": "0-3",
-		}, 4, 3},
+		}, map[string]int{"": 3, "ci.slice": 3}, 4, 3},
+		"idle slice on a busy host": {map[string]string{
+			"cpuset.cpus.effective":          "0-23",
+			"ci.slice/cpuset.cpus.effective": "0-3",
+		}, map[string]int{"": 23}, 4, 3},
 		"service capped inside a busy slice": {map[string]string{
 			"ci.slice/cpu.max":                   "400000 100000",
 			"ci.slice/sparkwing.service/cpu.max": "200000 100000",
-		}, 2, 1},
+		}, map[string]int{"": 3, "ci.slice": 3}, 2, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tc.files["cpu.stat"] = "usage_usec 0\n"
@@ -371,13 +377,33 @@ func TestContainerSensor_Apply_LoadCountsTheTightestCap(t *testing.T) {
 			base := time.Unix(0, 0)
 			s.now = func() time.Time { return base }
 			s.apply(HostStat{TotalCores: 24})
-			for _, dir := range []string{"", "ci.slice"} {
-				mustWrite(t, filepath.Join(root, "sys", "fs", "cgroup", dir, "cpu.stat"), "usage_usec 6000000\n")
+			for dir, cores := range tc.busy {
+				mustWrite(t, filepath.Join(root, "sys", "fs", "cgroup", dir, "cpu.stat"), fmt.Sprintf("usage_usec %d\n", cores*2_000_000))
 			}
 			s.now = func() time.Time { return base.Add(2 * time.Second) }
 			if got := s.apply(HostStat{TotalCores: 24}); !got.LoadMeasured || got.TotalCores != tc.total || got.LoadAverage != tc.load {
 				t.Fatalf("load = %v of %v, measured %t, want %v of %v", got.LoadAverage, got.TotalCores, got.LoadMeasured, tc.load, tc.total)
 			}
 		})
+	}
+}
+
+func TestContainerSensor_Apply_ANewCapIsMeasuredFromItsFirstSample(t *testing.T) {
+	root := writeCgroupV2(t, map[string]string{
+		"cpuset.cpus.effective": "0-23",
+		"cpu.stat":              "usage_usec 0\n",
+		"ci.slice/cpu.stat":     "usage_usec 0\n",
+	})
+	mustWrite(t, filepath.Join(root, "proc", "self", "cgroup"), "0::/ci.slice\n")
+	s := newContainerSensor(root)
+	base := time.Unix(0, 0)
+	s.now = func() time.Time { return base }
+	s.freeCores()
+	slice := filepath.Join(root, "sys", "fs", "cgroup", "ci.slice")
+	mustWrite(t, filepath.Join(slice, "cpu.max"), "400000 100000\n")
+	mustWrite(t, filepath.Join(slice, "cpu.stat"), "usage_usec 6000000\n")
+	s.now = func() time.Time { return base.Add(2 * time.Second) }
+	if got := s.apply(HostStat{TotalCores: 24}); got.TotalCores != 4 || got.LoadAverage != 3 {
+		t.Fatalf("load = %v of %v, want 3 of the new cap's 4", got.LoadAverage, got.TotalCores)
 	}
 }
