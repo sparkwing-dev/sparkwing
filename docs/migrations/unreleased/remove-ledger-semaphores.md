@@ -63,5 +63,10 @@ own program queued a request with a semaphore, that request is refused with a
 reason that names `semaphores`; send it again without the field. A request that
 held a semaphore keeps its cores and memory.
 
+Also upgrade any enrolled `sparkwing-runner` on the same machine that sets
+`runner.local_admission: true`. The new daemon refuses an older one until then.
+
 **Downgrading:** the previous release cannot read a lease saved by this one and
-does not start. Let running work finish before you downgrade.
+does not start. Let running work finish before you downgrade. If you already
+downgraded and the daemon does not start, install this release again, let the
+work finish, then downgrade.
