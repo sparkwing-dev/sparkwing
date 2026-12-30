@@ -721,6 +721,7 @@ func RunsGrepHandler(b backend.Backend, bounds SearchBounds) http.HandlerFunc {
 		}
 		var last *store.Run
 		for _, run := range runs {
+			// perf: max_matches caps each job, and a page that already holds that many matches starts no further run.
 			if stopped() || (maxMatches > 0 && len(matches) >= maxMatches) {
 				more = true
 				break

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, it, type TestContext } from "node:test";
-import { authFetch, getConnectionStatus, getPendingApprovals, getRunners, getRuns } from "./api";
+import { authFetch, getConnectionStatus, getPendingApprovals, getRunners, getRuns, searchRunLogs, searchRunsGrep } from "./api";
 
 function hangUntilAborted(seen: { signal?: AbortSignal | null }) {
   return (_input: unknown, init?: RequestInit) => {
@@ -105,6 +105,23 @@ describe("request deadline", () => {
     t.mock.timers.tick(10_000);
     await assert.rejects(pending, (err: Error) => err.name === "RequestTimeoutError");
   });
+
+  for (const [name, search] of Object.entries({
+    "one run": () => searchRunLogs("run", "text"),
+    "all runs": () => searchRunsGrep("text"),
+  })) {
+    it(`waits for the partial answer the controller gives a slow search of ${name} after 10 seconds`, async (t) => {
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      withFetch(t, ((_input: unknown, init?: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+          setTimeout(() => resolve(Response.json({ matches: [], skipped_logs: 3 })), 10_500);
+        })) as typeof globalThis.fetch);
+      const pending = search();
+      t.mock.timers.tick(10_500);
+      assert.equal((await pending).skipped_logs, 3);
+    });
+  }
 
   it("arms the rate-limit backoff from a 429 whose body stalls", async (t) => {
     // Date is mocked too, so the backoff this arms is already past once the test ends.

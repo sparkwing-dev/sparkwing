@@ -753,13 +753,17 @@ export interface RunLogSearchResponse {
   skipped_logs?: number;
 }
 
+// The controller answers a slow search with a partial result after 10 seconds, so
+// the browser must wait longer than that to receive it.
+const SEARCH_TIMEOUT_MS = 20_000;
+
 export async function searchRunLogs(
   runID: string,
   query: string,
   limit = 500,
 ): Promise<RunLogSearchResponse> {
   const params = new URLSearchParams({ q: query, limit: String(limit) });
-  return readJSON(`/api/v1/runs/${pathSegment(runID)}/logs/search?${params}`, "Searching logs");
+  return readJSON(`/api/v1/runs/${pathSegment(runID)}/logs/search?${params}`, "Searching logs", { timeoutMs: SEARCH_TIMEOUT_MS });
 }
 
 export function getNodeStreamUrl(runID: string, nodeID: string): string {
@@ -830,7 +834,7 @@ export async function searchRunsGrep(
     params.set("after_id", opts.after.after_id);
     params.set("after_started_at", opts.after.after_started_at);
   }
-  return readJSON(`/api/v1/runs/grep?${params}`, "Searching runs");
+  return readJSON(`/api/v1/runs/grep?${params}`, "Searching runs", { timeoutMs: SEARCH_TIMEOUT_MS });
 }
 
 export function getRunEventsStreamUrl(runID: string): string {
