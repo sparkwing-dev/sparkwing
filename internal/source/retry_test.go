@@ -77,6 +77,9 @@ func TestRetryReadsTheCheckoutInPlaceOnlyWhileItHoldsTheRecordedCommit(t *testin
 			f.edit(t)
 			sourcetest.Git(t, f.repo, "commit", "-qam", "edited")
 		}, code: "committed"},
+		{name: "retry, unreadable status", lineage: retry, change: func(t *testing.T, f retryFixture) {
+			sourcetest.Write(t, filepath.Join(f.repo, ".git", "index"), "damaged")
+		}, code: "committed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRetryFixture(t)
@@ -116,6 +119,16 @@ func TestEveryJobOfARetryReadsOneSource(t *testing.T) {
 			t.Errorf("the next job moved from %s to %s", first, next)
 		}
 	})
+	t.Run("recorded commit after it is checked out again and edited", func(t *testing.T) {
+		f := newRetryFixture(t)
+		sourcetest.Git(t, f.repo, "commit", "-q", "--allow-empty", "-m", "next")
+		_, first, _ := f.read(t, "run-a", retry)
+		sourcetest.Git(t, f.repo, "reset", "-q", "--hard", f.sha)
+		f.edit(t)
+		if code, next, _ := f.read(t, "run-a", retry); code != "committed" || next != first {
+			t.Errorf("the next job read %q and moved from %s to %s", code, first, next)
+		}
+	})
 	t.Run("child of a first run", func(t *testing.T) {
 		f := newRetryFixture(t)
 		f.edit(t)
@@ -126,4 +139,22 @@ func TestEveryJobOfARetryReadsOneSource(t *testing.T) {
 			t.Errorf("a first run stored a choice of source: %v", err)
 		}
 	})
+}
+
+func TestUncommittedChangesSeesASubmoduleThatGitIsToldToIgnore(t *testing.T) {
+	module, _ := sourcetest.Repository(t)
+	repo, _ := sourcetest.Repository(t)
+	sourcetest.Git(t, repo, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", module, "module")
+	sourcetest.Git(t, repo, "config", "-f", ".gitmodules", "submodule.module.ignore", "all")
+	sourcetest.Git(t, repo, "add", ".")
+	sourcetest.Git(t, repo, "commit", "-qm", "module")
+	sourcetest.Git(t, repo, "config", "diff.ignoreSubmodules", "all")
+	for _, edited := range []bool{false, true} {
+		if edited {
+			sourcetest.Write(t, filepath.Join(repo, "module", ".sparkwing", "pipeline.go"), "package edited\n")
+		}
+		if changed, err := source.UncommittedChanges(t.Context(), sourcetest.Environment(t), repo); err != nil || changed != edited {
+			t.Errorf("submodule edited=%t: changed=%t, %v", edited, changed, err)
+		}
+	}
 }

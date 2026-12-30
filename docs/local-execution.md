@@ -463,12 +463,21 @@ A run started from a checkout with uncommitted changes cannot be retried, with
 `--failed` or `--all-jobs`, from the CLI, the API or the dashboard. Such a run
 reads the checkout in place and Sparkwing does not save the changes, so a retry
 would run whatever the checkout holds now or, after a new commit, the original
-commit without the changes. Start a new run with `sparkwing run` instead. Staged,
-unstaged and untracked files count as uncommitted; files Git ignores do not. The
-check happens once, when the run is submitted. A child run at its parent's
+commit without the changes. Start a new run with `sparkwing run` and the same
+arguments instead. To get a run you can retry, commit first, or run a commit with
+`--ref HEAD`. The check happens once, when the run is submitted. A child run at its parent's
 revision inherits the answer. Automatic attempts within a run are unaffected, and
 so are runs of `--ref` commits and uploaded `--working-tree` snapshots, which
 Sparkwing can replay exactly.
+
+Staged, unstaged and untracked files count as uncommitted, and so do changes
+inside a submodule, even one that Git is configured to ignore. Sparkwing does not
+see files that Git ignores, whether through `.gitignore`, `.git/info/exclude` or
+your global excludes file, or edits to tracked files hidden with
+`git update-index --skip-worktree` or `--assume-unchanged`. Sparse checkouts set
+skip-worktree themselves, so it does not mean a file was edited. A run with only
+such edits can be retried, and the retry may read them as they are now or not at
+all.
 
 A run started from a clean checkout can be retried, and the retry runs the commit
 the run started from. While that commit is checked out with no uncommitted
@@ -480,9 +489,10 @@ does not ignore. The choice is made once: every job of the retry, and every chil
 run at its revision, reads the same source. When a retry reads the checkout in
 place, do not edit it until the retry finishes.
 
-A run recorded by an earlier version, or by a pipeline pinned to an earlier
-engine, does not say whether its checkout had uncommitted changes. Its retry is
-accepted and also runs the recorded commit, without any changes the run had.
+A run does not say whether its checkout had uncommitted changes if it was
+recorded by an earlier version, by a controller from an earlier release, or by a
+pipeline pinned to an earlier engine. Its retry is accepted and also runs the
+recorded commit, without any changes the run had.
 
 A retry keeps the original request, source, captured environment and accepted
 plan. It records the retrier separately. `--failed` reuses authorized successful

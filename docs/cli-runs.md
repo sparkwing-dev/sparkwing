@@ -455,7 +455,7 @@ Start a new run using a previous run's inputs. Select failed jobs to avoid repea
 
 Select --failed to reuse successful jobs or --all-jobs to execute the sealed plan again. Retry preserves the source request, plan, source trust and actor. The controller records the retrier separately.
 
-A run started from a checkout with uncommitted changes cannot be retried, because Sparkwing does not save the changes. Staged, unstaged and untracked files count; files Git ignores do not. Start a new run instead. A run started from a clean checkout is retried at the same commit, even if you have edited the checkout since. A run recorded by an earlier version does not say whether it had changes, so its retry runs the recorded commit without them.
+A run started from a checkout with uncommitted changes cannot be retried, because Sparkwing does not save the changes. Staged, unstaged and untracked files count; files Git ignores and edits hidden with skip-worktree or assume-unchanged do not. Start a new run with the same arguments instead. A run started from a clean checkout is retried at the same commit, even if you have edited the checkout since. A run recorded by an earlier version, an earlier controller or a pipeline pinned to an earlier engine does not say whether it had changes, so its retry runs the recorded commit without them.
 
 Reuse requires readable source results in the retry's data scope. Missing, expired or host-confined results can make a successful job run again. Run status lists a job in `retry.reused` only after its source result has been materialized without an execution attempt.
 

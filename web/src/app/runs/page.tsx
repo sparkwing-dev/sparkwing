@@ -3256,7 +3256,7 @@ function RunDetailPane({
           <span className="ml-auto flex flex-wrap justify-end items-center gap-2 max-w-full">
             <AttemptsDropdown currentRunID={run.id} />
             {runIsActive && <CancelButton runId={run.id} onDone={onRefresh} />}
-            <RetryButton runId={run.id} onDone={onRefresh} runNow={run.error?.startsWith("run did not start: out of credits:")} />
+            {!run.uncommitted_changes && <RetryButton runId={run.id} onDone={onRefresh} runNow={run.error?.startsWith("run did not start: out of credits:")} />}
             <button
               onClick={() => setShowTrigger(!showTrigger)}
               className="bg-green-500/20 text-green-400 border border-green-500/30 px-2 py-1 rounded text-xs font-medium hover:bg-green-500/30 transition-colors"

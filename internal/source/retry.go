@@ -16,10 +16,11 @@ const runInPlaceSource = "in-place-source"
 
 // UncommittedChanges reports whether a checkout holds staged, unstaged or untracked changes, ignored files aside.
 // It is the one definition for both the fact a run records and the source a retry reads. The environment must select
-// the user's own Git configuration: a file ignored only there is not a change.
+// the user's own Git configuration: a file ignored only there is not a change. Edits hidden with skip-worktree, which
+// sparse checkouts set, or assume-unchanged are not seen.
 func UncommittedChanges(ctx context.Context, environment []string, checkout string) (bool, error) {
 	// safety: without optional locks, reading status cannot block a git command running in the same checkout.
-	cmd := procenv.ControlCommandContext(ctx, append([]string{}, environment...), "git", "-c", "core.longpaths=true", "--no-optional-locks", "-C", checkout, "status", "--porcelain", "--untracked-files=normal")
+	cmd := procenv.ControlCommandContext(ctx, append([]string{}, environment...), "git", "-c", "core.longpaths=true", "--no-optional-locks", "-C", checkout, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")
 	out, err := cmd.Output()
 	if gitExit(err, 128) {
 		// safety: an unreadable checkout counts as changed; source acquisition reports a missing repository.

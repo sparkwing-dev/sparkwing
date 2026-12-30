@@ -39,7 +39,9 @@ its own workspace and receives only what it consumes. **By design for local runs
 ### A retry cannot repeat uncommitted changes
 
 Sparkwing does not save uncommitted changes, so it refuses to retry a run that started with them. A run recorded by an
-earlier version does not say whether it did: its retry runs the recorded commit without the changes. A run also reads
+earlier version, by a controller from an earlier release or by a pipeline pinned to an earlier engine does not say
+whether it did: its retry runs the recorded commit without the changes. Files Git ignores and edits hidden with
+skip-worktree or assume-unchanged are not seen as changes. A run also reads
 your checkout while it works, so edits made before it finishes can reach its later jobs. Use
 `sparkwing run <pipeline> --ref HEAD` for a run that never reads your edits. See
 [making a retry safe](local-execution.md#making-a-retry-safe).

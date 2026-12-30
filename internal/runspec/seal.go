@@ -215,7 +215,7 @@ func CarryRetry(input RetryInput) (RetrySnapshot, error) {
 	}
 	// safety: the changes were never stored, so a retry would run the checkout as it is now or the bare commit.
 	if input.Request.Request.Source.UncommittedChanges {
-		return RetrySnapshot{}, &apierr.Error{Code: apierr.BadRequest, Message: fmt.Sprintf("run %s started from a checkout with uncommitted changes that were not saved, so a retry could run different code; start a new run with `sparkwing run %s` instead", input.SourceRunID, input.Request.Request.Pipeline)}
+		return RetrySnapshot{}, &apierr.Error{Code: apierr.BadRequest, Message: fmt.Sprintf("run %s started from a checkout with uncommitted changes that were not saved, so a retry could run different code; start a new run with `sparkwing run %s` and the same arguments; a run of committed code can be retried", input.SourceRunID, input.Request.Request.Pipeline)}
 	}
 	if input.Spec.Set {
 		if err := verifySpec(input.Spec.Value); err != nil {

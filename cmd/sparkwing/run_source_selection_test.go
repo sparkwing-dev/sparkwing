@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
+	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
+	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/nodehost"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
@@ -372,6 +374,10 @@ func TestRetryRefusesARunStartedWithUncommittedChanges(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), ".gitconfig"), []byte("[core]\n\texcludesFile = "+filepath.ToSlash(excludes)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	controller, err := client.NewEngineClient(productionLocalPolicyClient(t))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name   string
 		edit   func(t *testing.T, repo string)
@@ -414,11 +420,16 @@ func TestRetryRefusesARunStartedWithUncommittedChanges(t *testing.T) {
 			}
 			sha := strings.TrimSpace(runSnapshotGit(t, repo, "rev-parse", "HEAD"))
 			selected.git.SHA, selected.source.Ref = sha, sha
-			sealed, err := runspec.SealRequest(runspec.Request{Version: 1, Team: "default", Pipeline: "ci", Mode: runspec.IntakeExecute, Dispatch: runspec.DispatchHost, Origin: runspec.OriginLocal, Git: selected.git, Source: selected.source}, runspec.IntakeFacts{RunID: "run-1"})
+			run, err := controller.CreateRun(t.Context(), controllerwire.CreateRunRequest{IdempotencyKey: tc.name, Request: runspec.Request{
+				Version: 1, Team: "default", Pipeline: "ci", Mode: runspec.IntakeExecute, Dispatch: runspec.DispatchHost, Origin: runspec.OriginLocal, Git: selected.git, Source: selected.source,
+			}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = runspec.CarryRetry(runspec.RetryInput{Request: sealed, SourceRunID: "run-1"})
+			if _, err := controller.Cancel(t.Context(), run.RunID, controllerwire.CancelRequest{}); err != nil {
+				t.Fatal(err)
+			}
+			_, err = controller.Retry(t.Context(), run.RunID, controllerwire.RetryRequest{Mode: "all", IdempotencyKey: tc.name + " retry"})
 			if !tc.refuse {
 				if err != nil {
 					t.Fatalf("retry refused: %v", err)
@@ -426,7 +437,7 @@ func TestRetryRefusesARunStartedWithUncommittedChanges(t *testing.T) {
 				return
 			}
 			var refused *apierr.Error
-			if !errors.As(err, &refused) || refused.Code != apierr.BadRequest || !strings.Contains(refused.Message, "run-1 started from a checkout with uncommitted changes") || !strings.Contains(refused.Message, "start a new run with `sparkwing run ci`") {
+			if !errors.As(err, &refused) || refused.Code != apierr.BadRequest || !strings.Contains(refused.Message, run.RunID+" started from a checkout with uncommitted changes") || !strings.Contains(refused.Message, "start a new run with `sparkwing run ci` and the same arguments") {
 				t.Fatalf("retry of a run with uncommitted changes = %v; want a refusal naming the changes and a new run", err)
 			}
 		})

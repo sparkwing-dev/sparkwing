@@ -185,6 +185,13 @@ has already landed, so the hook runs its pipelines, tolerates failures,
 and always exits zero. Keep post-commit pipelines fast or detach their
 slow work; the hook runs in the commit's foreground.
 
+A pre-commit hook run cannot be retried with `sparkwing runs retry`: it starts
+while the changes you are committing are still uncommitted, and
+[Sparkwing does not save them](local-execution.md#making-a-retry-safe). Run
+`git commit` again, or run the pipeline yourself with `sparkwing run <pipeline>`.
+Pre-push and post-commit runs can be retried when the checkout had no other
+uncommitted changes.
+
 Managed hooks use plain output by default. Runs stream their output and print
 start and finish records with the run ID and status. The hook sets
 `SPARKWING_LOG_FORMAT=plain`. Export `pretty` or `json` before the Git command
