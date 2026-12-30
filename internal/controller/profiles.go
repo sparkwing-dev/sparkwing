@@ -110,8 +110,6 @@ func samplePeaks(samples []store.MetricSample) (float64, int64, bool) {
 	return cores, mem, hasCPU && !unknown
 }
 
-// safety: a mostly idle job's percentile is zero, which the store would replace with the peak, so the mean is the
-// floor. The caller has checked that samples hold an interval.
 func sustainedCores(samples []store.MetricSample) float64 {
 	var millicores []float64
 	var total float64
@@ -120,6 +118,9 @@ func sustainedCores(samples []store.MetricSample) float64 {
 			millicores = append(millicores, float64(s.CPUMillicores))
 			total += float64(s.CPUMillicores)
 		}
+	}
+	if len(millicores) == 0 {
+		return 0
 	}
 	mean := total / float64(len(millicores))
 	return max(store.NearestRankPercentile(millicores, capacity.SustainedPercentile), mean) / 1000
