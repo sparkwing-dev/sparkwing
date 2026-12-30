@@ -43,8 +43,8 @@ type LoopConfig struct {
 	PollInterval  time.Duration
 	IdleExit      time.Duration
 	ClaimUntil    time.Time
-	// LocalController lets an already-started run owner resume a child wait
-	// without blocking on owner inventory in the private local runner.
+	// LocalController marks the private local runner, where a run owner holds
+	// its slot only until its plan is accepted.
 	LocalController bool
 	// VersionPinned stops self-update toward a newer release: a GitHub Actions
 	// job gets its version from .sparkwing/go.mod, and a restarted process
@@ -211,8 +211,6 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 	workSlots := make(chan struct{}, l.Config.MaxConcurrent)
 	admissionWaiters := make(chan struct{}, l.Config.MaxConcurrent)
 	ownerSlots := make(chan struct{}, l.Config.MaxConcurrent)
-	var ownerMu sync.Mutex
-	var resumedWithoutSlot int
 	var owned atomic.Int64
 	if l.ObserveOwnerSlots != nil {
 		observeCtx, stop := context.WithCancel(ctx)
@@ -339,37 +337,27 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 			unlockSlot := func() { <-slotGuard }
 			var slotMu sync.Mutex
 			finished := make(chan struct{})
-			overflow := false
 			changed := func() {
 				select {
 				case awaitChanged <- struct{}{}:
 				default:
 				}
 			}
-			clearOverflow := func() {
-				if overflow {
-					ownerMu.Lock()
-					resumedWithoutSlot--
-					ownerMu.Unlock()
-					overflow = false
-				}
-			}
 			releaseSlot := func() {
-				if isOwner && (release != nil || overflow) {
+				if release == nil {
+					return
+				}
+				if isOwner {
 					owned.Add(-1)
 				}
-				if release != nil {
-					release()
-					release = nil
-				}
-				clearOverflow()
+				release()
+				release = nil
 			}
 			attachSlot := func() {
-				if isOwner && !overflow {
+				if isOwner {
 					owned.Add(1)
 				}
 				release = func() { <-slots }
-				clearOverflow()
 			}
 			canResume := func(ctx context.Context) bool {
 				select {
@@ -439,36 +427,15 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 				case <-finished:
 				}
 			}
-			resumeLocalChild := func(ctx context.Context) {
-				if tryResume(ctx) {
-					return
-				}
-				slotMu.Lock()
-				defer slotMu.Unlock()
-				if release != nil || overflow || !canResume(ctx) {
-					return
-				}
-				// safety: another owner can need this child to release its permits. Count
-				// the resumed owner for new claims even if the physical slot is busy.
-				ownerMu.Lock()
-				overflow = true
-				resumedWithoutSlot++
-				owned.Add(1)
-				ownerMu.Unlock()
-				changed()
-			}
-			awaitSlot := func() func(context.Context) {
-				suspendSlot()
-				if localOwner {
-					return resumeLocalChild
-				}
-				return resumeSlot
-			}
-			hostCtx = nodehost.WithAwaitSlot(hostCtx, awaitSlot)
 			if localOwner {
-				// safety: a job waiting for cores can hold a concurrency permit that the run taking
-				// this slot needs, so only an owner that resumes without the slot gives it up.
-				hostCtx = nodehost.WithMachineWaitSlot(hostCtx, awaitSlot)
+				// safety: the slot bounds source fetches, compiles and planning, which the machine queue cannot see.
+				// A prepared run's jobs queue there, so it gives the slot up for good and never waits for it again.
+				hostCtx = nodehost.WithPrepared(hostCtx, suspendSlot)
+			} else {
+				hostCtx = nodehost.WithAwaitSlot(hostCtx, func() func(context.Context) {
+					suspendSlot()
+					return resumeSlot
+				})
 			}
 			hostCtx = nodehost.WithAdmissionWait(hostCtx, func() (nodehost.ResumeAdmission, func()) {
 				select {
@@ -485,7 +452,7 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 					if ctx.Err() != nil {
 						return false, nil
 					}
-					if tryResume(ctx) {
+					if localOwner || tryResume(ctx) {
 						return true, nil
 					}
 					if isOwner {
@@ -606,9 +573,7 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 			nextClaim = backoffUntil
 		}
 		request := l.request()
-		ownerMu.Lock()
-		owners := len(ownerSlots) + resumedWithoutSlot
-		ownerMu.Unlock()
+		owners := len(ownerSlots)
 		working := len(workSlots)
 		freeSlots := l.Config.MaxConcurrent
 		// safety: Owners and awaiting jobs wait for jobs, so sharing their claim slots would deadlock.
@@ -643,11 +608,7 @@ func (l *Loop) run(ctx context.Context) (policyErr, runErr error) {
 				workSlot = reserve(workSlots)
 			}
 			if slices.Contains(request.Kinds, capability.UnitTrigger) {
-				ownerMu.Lock()
-				if len(ownerSlots)+resumedWithoutSlot < cap(ownerSlots) {
-					ownerSlot = reserve(ownerSlots)
-				}
-				ownerMu.Unlock()
+				ownerSlot = reserve(ownerSlots)
 			}
 			request.Kinds = slices.DeleteFunc(request.Kinds, func(kind capability.UnitKind) bool {
 				if kind == capability.UnitTrigger {

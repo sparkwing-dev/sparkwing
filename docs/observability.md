@@ -1192,8 +1192,9 @@ Missing records therefore do not prove that a request was fast.
 Run `sparkwing runs status --run <id>` to see when the controller created the
 run. If the local runner's owner slots are full, status and `sparkwing queue
 list` show how many slots are in use and which sampled runs are still waiting
-for a claim. These slots count runs the local runner owns. A run can still
-occupy a slot while its jobs wait for machine cores.
+for a claim. On the local runner a run holds a slot only while it fetches
+source, compiles its pipeline and plans. After that its jobs wait in the
+machine queue.
 
 Run `sparkwing runs timing --pipeline <name>` after runs finish. The creation
 through plan acceptance interval includes waiting for a claim, preparation,

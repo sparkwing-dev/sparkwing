@@ -67,7 +67,6 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 		return RunCompletion{}, err
 	}
 	ctx, cancel := context.WithCancelCause(parent)
-	ctx = withRunSlotHolders(ctx)
 	var workers sync.WaitGroup
 	defer func() { cancel(context.Canceled); workers.Wait() }()
 	holders := ownerJobChanges{changed: make(chan struct{})}
