@@ -163,7 +163,10 @@ by run ID. Remote run IDs include their controller. Local run retirement removes
 the corresponding row. The machine retains one indexed row per remote run because
 it does not observe every remote completion. Historical rows stay out of the
 snapshot rewritten for each admission.
-In-memory wake channels only prompt pollers to reread their durable tickets.
+In-memory wake channels only prompt pollers to reread their durable tickets. A
+waiting poll is answered when its own ticket is decided or its poll ends, not when
+another ticket moves the queue, so a change costs the same however many jobs wait.
+`GET /queue` always shows current positions and reasons.
 
 Tickets and leases bind the holder root PID to its `procgroup.ProcessBirth`
 start identity. The controller verifies its OS account against the socket peer.

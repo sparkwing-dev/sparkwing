@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strconv"
 	"sync"
 	"time"
 
@@ -93,9 +92,8 @@ func (cl *Client) Acquire(ctx context.Context, req wingwire.AdmissionRequest, on
 		if state.Queued != nil && onQueued != nil {
 			onQueued(*state.Queued)
 		}
-		revision := state.Revision
 		state = wingd.AdmissionHTTPState{}
-		if err := cl.admissionCall(ctx, http.MethodGet, "/requests/"+url.PathEscape(id)+"?wait=true&after="+strconv.FormatUint(revision, 10), nil, &state, 0); err != nil {
+		if err := cl.admissionCall(ctx, http.MethodGet, "/requests/"+url.PathEscape(id)+"?wait=true", nil, &state, 0); err != nil {
 			return nil, err
 		}
 	}
@@ -167,10 +165,9 @@ func (l *Lease) HeldAt(ctx context.Context, revision uint64) bool {
 
 // WatchControl joins request-based lease watching and reports lost authority.
 func (l *Lease) WatchControl(onCancel func(wingwire.Cancel)) error {
-	revision := l.revision
 	for l.ctx.Err() == nil {
 		var state wingd.AdmissionHTTPState
-		err := l.cl.admissionCall(l.ctx, http.MethodGet, "/requests/"+url.PathEscape(l.id)+"/watch?wait=true&after="+strconv.FormatUint(revision, 10), nil, &state, 0)
+		err := l.cl.admissionCall(l.ctx, http.MethodGet, "/requests/"+url.PathEscape(l.id)+"/watch?wait=true", nil, &state, 0)
 		if l.ctx.Err() != nil {
 			break
 		}
@@ -180,7 +177,6 @@ func (l *Lease) WatchControl(onCancel func(wingwire.Cancel)) error {
 			}
 			return err
 		}
-		revision = state.Revision
 		if state.Cancel != nil {
 			if onCancel != nil {
 				onCancel(*state.Cancel)
