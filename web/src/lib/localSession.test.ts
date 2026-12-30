@@ -105,6 +105,39 @@ describe("local sign-in", () => {
     assert.equal(localSignInFailure(), "the controller did not answer");
   });
 
+  it("clears a damaged link once and still sends the request", async () => {
+    const { w, replaced } = page("#code=%E0");
+    const urls: string[] = [];
+    runtime.fetch = async (input) => {
+      urls.push(String(input));
+      return new Response(null, { status: 204 });
+    };
+    await cancelRun("run-one");
+    assert.deepEqual(replaced, ["/runs?x=1"]);
+    assert.equal(w.location.hash, "");
+    assert.equal(urls.length, 1);
+    assert.notEqual(urls[0], "/login");
+    assert.equal(localSignInFailure(), "the sign-in link is damaged");
+  });
+
+  it("says when the controller's answer could not be read", async () => {
+    page("#code=garbled");
+    runtime.fetch = async () => new Response("<html>proxy</html>", { status: 200 });
+    await (ensureLocalSignIn() ?? Promise.resolve());
+    assert.equal(localSignInFailure(), "the controller's answer could not be read");
+  });
+
+  it("says when the browser refuses to store the session", async () => {
+    const { w } = page("#code=blocked");
+    w.localStorage.setItem = () => {
+      throw new DOMException("blocked", "SecurityError");
+    };
+    runtime.fetch = async () => Response.json({ token: "session-new" });
+    await (ensureLocalSignIn() ?? Promise.resolve());
+    assert.equal(localSignInFailure(), "this browser blocks storage for this page. Allow storage for it");
+    assert.equal(localSession(), null);
+  });
+
   it("revokes the session a new sign-in replaces", async () => {
     const { w } = page("#code=fresh");
     w.localStorage.setItem("sparkwing.localSession", "session-old");
