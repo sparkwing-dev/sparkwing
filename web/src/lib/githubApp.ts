@@ -1,3 +1,4 @@
+import { pathSegment } from "./api";
 import { listPages } from "./listPages";
 import { type Capabilities, asList, send } from "./teams";
 
@@ -149,8 +150,6 @@ export function githubAppEnabled(caps: Capabilities | null): boolean {
   return Boolean(caps?.github_app?.slug);
 }
 
-const seg = encodeURIComponent;
-
 export async function getGitHubApp(): Promise<GitHubApp> {
   const res = await listPages("/api/v1/team/github-app", ["installations"], (path) => send("GET", path, "Load GitHub"));
   const body = (await res.json()) as Partial<GitHubApp>;
@@ -163,7 +162,7 @@ export async function getGitHubApp(): Promise<GitHubApp> {
 export async function disconnectInstallation(id: number): Promise<void> {
   await send(
     "DELETE",
-    `/api/v1/team/github-app/installations/${seg(String(id))}`,
+    `/api/v1/team/github-app/installations/${id}`,
     "Disconnect",
   );
 }
@@ -171,7 +170,7 @@ export async function disconnectInstallation(id: number): Promise<void> {
 export async function listInstallationRepositories(
   id: number,
 ): Promise<GitHubAppRepository[]> {
-  const res = await listPages(`/api/v1/team/github-app/installations/${seg(String(id))}/repositories`, ["repositories"], (path) => send("GET", path, "List repositories"));
+  const res = await listPages(`/api/v1/team/github-app/installations/${id}/repositories`, ["repositories"], (path) => send("GET", path, "List repositories"));
   return asList<GitHubAppRepository>(await res.json(), "repositories");
 }
 
@@ -360,7 +359,7 @@ export async function listFailedGitHubDeliveries(): Promise<FailedGitHubDelivery
 export async function processGitHubDeliveryAgain(id: string): Promise<void> {
   await send(
     "POST",
-    `/api/v1/team/github-app/deliveries/${encodeURIComponent(id)}/process-again`,
+    `/api/v1/team/github-app/deliveries/${pathSegment(id)}/process-again`,
     "Process push again",
   );
 }
