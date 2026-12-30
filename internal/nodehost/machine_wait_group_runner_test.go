@@ -21,7 +21,7 @@ func TestRunnerFinishesBothRunsWhenAJobWaitsForCoresHoldingTheirGroupPermit(t *t
 				}
 				return loop.Run(ctx)
 			})
-			// safety: only a local owner resumes past an occupied slot, so only it lends the slot during the wait.
+			// safety: only a local owner gives its slot up once its run is prepared.
 			if hosted != localController {
 				t.Errorf("second run hosted while the first waited for cores: %t, want %t", hosted, localController)
 			}

@@ -38,6 +38,20 @@ func AwaitSlot(ctx context.Context) func() func(context.Context) {
 	return func() func(context.Context) { return func(context.Context) {} }
 }
 
+type preparedKey struct{}
+
+// WithPrepared installs a hook called once a run's plan is accepted and its jobs can queue.
+func WithPrepared(ctx context.Context, prepared func()) context.Context {
+	return context.WithValue(ctx, preparedKey{}, prepared)
+}
+
+// Prepared calls the hook WithPrepared installed, if any.
+func Prepared(ctx context.Context) {
+	if prepared, ok := ctx.Value(preparedKey{}).(func()); ok {
+		prepared()
+	}
+}
+
 type outcomeNotifyKey struct{}
 
 // WorkOutcome is the terminal state a host recorded for a run, or for one of its jobs when JobID is set.

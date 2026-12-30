@@ -25,8 +25,9 @@ func CheckAwaitingGroupHolder(t *testing.T, host func(context.Context, func(cont
 	releaseRemote(t, second, "job")
 	_, parent := claimRemote(t, first, "job")
 	gate := ComposeStartGate(first.Tenant, nil, false)
-	secondOwns := make(chan struct{})
+	var secondOwns chan struct{}
 	awaitChild := func(ctx context.Context) error {
+		Prepared(ctx)
 		return gate.claimedNode(ctx, parent, nil, func(ctx context.Context) error {
 			ctx, activity, stop := executorProgressContext(ctx, 0)
 			defer stop()
@@ -76,6 +77,8 @@ func CheckAwaitingGroupHolder(t *testing.T, host func(context.Context, func(cont
 		return second.report(ctx, next, runstate.NodeSuccess)
 	}
 	synctest.Test(t, func(t *testing.T) {
+		// safety: a channel made outside the bubble would stop fake time, and the timeout below with it.
+		secondOwns = make(chan struct{})
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 		defer cancel()
 		if err := host(ctx, awaitChild, waitForGroup); err != nil {

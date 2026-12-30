@@ -222,6 +222,7 @@ func (h *OwnerHost) Run(parent context.Context, input RunInput) (completion RunC
 		}
 	}
 	preparing.Store(false)
+	Prepared(ctx)
 	schedule := func(ctx context.Context) (RunCompletion, error) {
 		return h.schedule(ctx, input, accepted, entry, snapshot)
 	}
