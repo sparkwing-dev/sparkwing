@@ -175,18 +175,20 @@ func TestPrivateStartReturnsLocalAttemptHistory(t *testing.T) {
 		name    string
 		local   bool
 		history time.Duration
-		thin    bool
+		failed  string
 		want    int64
+		samples int
 	}{
-		{"auto private socket", true, time.Minute, false, 5000},
-		{"history read out of time", true, time.Nanosecond, false, 0},
-		{"private socket without a burst lane", true, 0, false, 0},
-		{"HTTP runner", false, time.Minute, false, 0},
-		{"under-sampled private socket", true, time.Minute, true, 0},
+		{"auto private socket", true, time.Minute, "", 5000, 3},
+		{"history read out of time", true, time.Nanosecond, "", 0, 0},
+		{"private socket without a burst lane", true, 0, "", 0, 0},
+		{"HTTP runner", false, time.Minute, "", 0, 0},
+		{"fewer samples than the default minimum", true, time.Minute, "history-%-0", 5000, 2},
+		{"no successful samples", true, time.Minute, "history-%", 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.thin {
-				engineSQL(t, server.store, "UPDATE node_attempts SET outcome='failed' WHERE run_id LIKE 'history-%-0'")
+			if tc.failed != "" {
+				engineSQL(t, server.store, "UPDATE node_attempts SET outcome='failed' WHERE run_id LIKE ?", tc.failed)
 			}
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/runs/run/local-host/may-start", bytes.NewReader(body))
 			if tc.local {
@@ -207,8 +209,8 @@ func TestPrivateStartReturnsLocalAttemptHistory(t *testing.T) {
 			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != http.StatusOK || result.Kind != runstate.AcquireGranted {
 				t.Fatalf("permit HTTP %d = %s, %v", w.Code, w.Body, err)
 			}
-			if result.ExpectedP99MS != tc.want || (result.SampleCount == 3) != (tc.want != 0) {
-				t.Fatalf("permit history = %d ms, %d samples; want %d ms", result.ExpectedP99MS, result.SampleCount, tc.want)
+			if result.ExpectedP99MS != tc.want || result.SampleCount != tc.samples {
+				t.Fatalf("permit history = %d ms, %d samples; want %d ms, %d samples", result.ExpectedP99MS, result.SampleCount, tc.want, tc.samples)
 			}
 		})
 	}
