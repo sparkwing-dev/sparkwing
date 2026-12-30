@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net/http"
 	"slices"
 	"strings"
 
@@ -31,12 +30,6 @@ func PublishLocalRun(ctx context.Context, options EngineOptions, input Publicati
 	local := input.State.Run
 	if local.Spec == nil || local.FinishedAt == nil || local.Request.Request.Origin != runspec.OriginLocal || local.Request.Request.Mode != runspec.IntakeExecute {
 		return "", dataProtocolError("publication requires completed local execution")
-	}
-	if options.Calls == nil {
-		options.Calls, options.CallBound = &http.Client{}, limits.DefaultLease
-		if options.HTTP != nil {
-			options.Calls.Transport = options.HTTP.Transport
-		}
 	}
 	controller, err := NewEngineClient(options)
 	if err != nil {
@@ -82,7 +75,10 @@ func PublishLocalRun(ctx context.Context, options EngineOptions, input Publicati
 			return response.RunID, err
 		}
 	}
-	_, err = controller.Finish(ctx, response.RunID, controllerwire.FinishRequest{})
+	// safety: Finish retries for as long as the controller is away, and a publication holds no lease that would end it.
+	finishCtx, cancel := context.WithTimeout(ctx, limits.DefaultLease)
+	defer cancel()
+	_, err = controller.Finish(finishCtx, response.RunID, controllerwire.FinishRequest{})
 	return response.RunID, err
 }
 
