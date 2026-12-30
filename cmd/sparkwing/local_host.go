@@ -41,8 +41,8 @@ func localRunnerHosting(home string, options client.EngineOptions) runners.Hosti
 	return hosting
 }
 
-// safety: nobody can interrupt a background publication, and it holds its runner until it ends.
-const backgroundPublicationLimit = 15 * time.Minute
+// safety: nobody can interrupt a background publication and it holds its runner; one stalled upload may use the whole limit.
+const backgroundPublicationLimit = limits.DataUploadURLTTL
 
 func bindLocalProfiles(ctx context.Context, home string, options client.EngineOptions, unit controllerwire.ClaimedUnit, services *nodehost.NativeServices) error {
 	request := unit.Request.Request

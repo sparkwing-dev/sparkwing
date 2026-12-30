@@ -80,7 +80,7 @@ func TestPublicationStopsWhenTheControllerNeverAcceptsTheFinish(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 24*time.Hour)
 		defer cancel()
 		_, err := PublishLocalRun(ctx, options, PublicationInput{State: local})
-		if took := time.Since(finished); !errors.Is(err, context.DeadlineExceeded) || took != limits.DefaultLease || finishes < 2 {
+		if took := time.Since(finished); !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "finish the published run: the controller did not accept it within 3m0s") || took != limits.DefaultLease || finishes < 2 {
 			t.Fatalf("publication ended after %v and %d finish attempts: %v; want a retried finish to end after %v", took, finishes, err, limits.DefaultLease)
 		}
 	})

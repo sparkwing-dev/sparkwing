@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -75,8 +76,7 @@ func PublishLocalRun(ctx context.Context, options EngineOptions, input Publicati
 			return response.RunID, err
 		}
 	}
-	// safety: Finish retries for as long as the controller is away, and a publication holds no lease that would end it.
-	finishCtx, cancel := context.WithTimeout(ctx, limits.DefaultLease)
+	finishCtx, cancel := context.WithTimeoutCause(ctx, limits.DefaultLease, fmt.Errorf("finish the published run: the controller did not accept it within %v: %w", limits.DefaultLease, context.DeadlineExceeded))
 	defer cancel()
 	_, err = controller.Finish(finishCtx, response.RunID, controllerwire.FinishRequest{})
 	return response.RunID, err
@@ -178,7 +178,6 @@ func publishLocalRecord(ctx context.Context, bytes blob.Store, records blob.Reco
 		if err != nil {
 			return key, err
 		}
-		// safety: storage transfers carry no client timeout, so a stalled one ends when its upload URL would expire.
 		putCtx, cancel := context.WithTimeout(ctx, limits.DataUploadURLTTL)
 		_, putErr := bytes.Put(putCtx, blob.PutRequest{Identity: authority.Upload.Value, Authority: authority, Digest: digest, Size: size, Body: body})
 		cancel()
