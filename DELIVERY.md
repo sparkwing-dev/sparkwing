@@ -1430,10 +1430,11 @@ file. Other syntax and workflow checks remain active.
   red would cost more than the wait.
 - **What a test step inherits:** every step that starts a product suite
   (`test`, `race-touched`, `store-postgres`, and the release contract
-  preflight) clears the bindings a node injects into its
-  child and pins `SPARKWING_HOME` to an empty directory of its own, which
-  holds no `dev.env` for a CLI verb to find a dashboard through. The gate's
-  `test` step, the short suite and the `test` pipeline key that directory by
+  preflight) clears the run bindings a node injects into its child and the
+  service addresses and tokens an operator's shell may hold, and pins
+  `SPARKWING_HOME` to an empty directory of its own, which holds no `dev.env`
+  for a CLI verb to find a dashboard through. The gate's `test` step, the short
+  suite and the `test` pipeline key that directory by
   checkout and step under `$TMPDIR` and empty it before and after each run, so
   `go test` can replay a passing package that reads the home; a fresh path per
   run defeated its cache. Every product test step also pins
@@ -1445,20 +1446,19 @@ file. Other syntax and workflow checks remain active.
   product test step also pins `GIT_CONFIG_GLOBAL=/dev/null` and
   `GIT_CONFIG_NOSYSTEM=1`, so suites read no global or system git config, as
   on a hosted runner: a fixture that commits without its own identity fails
-  locally the way it fails in hosted CI. A gate runs inside a
-  sparkwing node, so a suite that read an inherited binding could reach a live
-  service and fail only under the gate. The node consumes its WorkStep window
-  before the body
-  starts, so a nested Sparkwing command selects its own steps. A variable that
-  injector gains and the scrub does not handle fails a contract test in the
-  pipeline module.
+  locally the way it fails in hosted CI. A gate runs inside a sparkwing node,
+  so a suite that read an injected binding could fail only under the gate. One
+  that read an inherited address or token could reach a live service. The node
+  consumes its WorkStep window before the body starts, so a nested Sparkwing
+  command selects its own steps. A variable a node starts to inject that the
+  scrub does not handle fails a contract test in the pipeline module.
 - **Why the whole-tree vet, test and lint are in neither hook:** the house
   standard puts them in the pre-commit chain, and this repo runs them in `gate`
   on purpose: the broad tier takes many minutes. A hook that
   long is a hook everyone passes `--no-verify`, and it loses the fast-forward
-  race whenever a co-maintainer lands first. Hosted CI runs `gate`
-  on every pull request and push to main, so a landing pays for it there. What
-  the push tier keeps of the four is the packages the change
+  race whenever a co-maintainer lands first. Hosted CI runs `gate` on every
+  pull request and push to main, so a landing pays for it there. What the push
+  tier keeps of the four is the packages the change
   touches: `go build`, `go vet`,
   and the fast linter subset, the whole-tree linters minus the type-and-SSA
   family, which costs minutes. Every touched package is checked even on a
