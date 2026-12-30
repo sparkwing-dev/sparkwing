@@ -481,7 +481,7 @@ type Run struct {
 	team         Team
 	PlanSnapshot []byte `json:"-"`
 	// JobsDone and JobsTotal count the jobs of a running run. Only ListRuns sets them.
-	JobsDone, JobsTotal int
+	JobsDone, JobsTotal int `json:"-"`
 }
 
 // errIDOwnedByAnotherTeam reports a write whose key already names a row of
