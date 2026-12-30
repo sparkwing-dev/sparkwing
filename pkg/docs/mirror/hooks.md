@@ -197,8 +197,8 @@ Each managed hook names itself to the `sparkwing run` it starts through
 Sparkwing uses it only to choose the run's
 [admission class](admission.md#workload-classes) when nothing else sets one.
 Pre-commit and pre-push runs default to interactive. Post-commit runs default
-to batch. In auto mode, the scheduler considers interactive work more often
-than background work. Classic mode keeps its usual queue order.
+to batch. In `auto`, the default admission mode, the scheduler considers
+interactive work more often than background work.
 
 A pipeline's `plan.AdmissionClass` still wins, and the operator's allowed
 classes still apply. The same pipeline run by hand or on a schedule keeps its

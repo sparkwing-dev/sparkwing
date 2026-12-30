@@ -5,19 +5,19 @@ import (
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
-// AdmissionPolicy is the daemon's local host-contention policy. A nil policy
-// uses Classic; callers normally obtain one from ResolveAdmissionPolicy.
+// AdmissionPolicy is the daemon's local host-contention policy. A nil policy or
+// one without a mode is auto; callers normally obtain one from ResolveAdmissionPolicy.
 type AdmissionPolicy struct {
 	Mode       admission.Mode
 	Scheduling admission.SchedulingPolicy
 }
 
 func defaultAdmissionPolicy() AdmissionPolicy {
-	return AdmissionPolicy{Mode: admission.ModeClassic}
+	return AdmissionPolicy{Mode: admission.ModeAuto, Scheduling: admission.AutoPolicy()}
 }
 
 func (c Config) admissionPolicy() AdmissionPolicy {
-	if c.AdmissionPolicy == nil {
+	if c.AdmissionPolicy == nil || c.AdmissionPolicy.Mode == "" {
 		return defaultAdmissionPolicy()
 	}
 	return *c.AdmissionPolicy

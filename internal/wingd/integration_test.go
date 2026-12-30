@@ -78,15 +78,15 @@ func TestRunningDaemonRotatesGrowingLog(t *testing.T) {
 	}
 }
 
-func TestAdmissionDefaultsToClassic(t *testing.T) {
+func TestAdmissionDefaultsToAuto(t *testing.T) {
 	home := shortHome(t)
 	startDaemon(t, wingd.Config{Home: home})
 	state, err := client.Query(context.Background(), client.Options{Home: home})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.AdmissionMode != "classic" {
-		t.Fatalf("admission mode = %q, want classic", state.AdmissionMode)
+	if state.AdmissionMode != "auto" {
+		t.Fatalf("admission mode = %q, want auto", state.AdmissionMode)
 	}
 }
 

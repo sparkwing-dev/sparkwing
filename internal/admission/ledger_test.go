@@ -17,6 +17,36 @@ func testLedger(t *testing.T, cores float64, memory uint64) *Ledger {
 	return l
 }
 
+func TestAnUnsetSchedulingPolicyIsAuto(t *testing.T) {
+	l, err := New(Config{TotalCores: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := l.Snapshot().Scheduling; !reflect.DeepEqual(got, AutoPolicy()) {
+		t.Fatalf("unset policy schedules as %+v, want auto", got)
+	}
+	l.SetSchedulingPolicy(SchedulingPolicy{})
+	if got := l.Snapshot().Scheduling; !reflect.DeepEqual(got, AutoPolicy()) {
+		t.Fatalf("policy changed to unset schedules as %+v, want auto", got)
+	}
+}
+
+// safety: custom mode with aging_every and priority_aging_after at zero, so equal priorities keep arrival order.
+func arrivalOrderPolicy() SchedulingPolicy {
+	policy := AutoPolicy()
+	policy.AgingEvery, policy.PriorityAgingAfter = 0, 0
+	return policy
+}
+
+func arrivalOrderLedger(t *testing.T, cores float64) *Ledger {
+	t.Helper()
+	l, err := New(Config{TotalCores: cores, TokenGen: sequentialTokens(), Scheduling: arrivalOrderPolicy()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
 func sequentialTokens() func() string {
 	n := 0
 	return func() string {

@@ -185,10 +185,7 @@ func TestPriorityAgingWorksWithoutClassAging(t *testing.T) {
 }
 
 func TestRestoreAcceptsPreviousAutoQueueOrder(t *testing.T) {
-	l, err := New(Config{TotalCores: 1, TokenGen: sequentialTokens()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	l := arrivalOrderLedger(t, 1)
 	mustGrant(t, l, Request{ID: "earlier-run"})
 	mustGrant(t, l, Request{ID: "later-run"})
 	mustGrant(t, l, Request{ID: "holder", Cores: 1})
