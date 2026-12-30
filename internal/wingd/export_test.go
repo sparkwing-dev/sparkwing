@@ -19,6 +19,9 @@ func NewUnconnectedRuntime(home string, open func(context.Context, string) (Loca
 	return runtime, nil
 }
 
+// AdmissionWatchGrace lets process tests move a controller's clock past the grace.
+const AdmissionWatchGrace = admissionWatchGrace
+
 // FuncRunStore supplies scripted run state to admission tests.
 type FuncRunStore struct {
 	IsTerminal        func(runID string) (bool, error)

@@ -13,3 +13,5 @@ func daemonDetachSysProcAttr() *syscall.SysProcAttr {
 		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS,
 	}
 }
+
+func runKillMode(string, []string) bool { return false }
