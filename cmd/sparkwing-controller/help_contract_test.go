@@ -8,7 +8,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
 )
 
-func TestControllerHelpFlagsMatchRegistry(t *testing.T) {
+func TestControllerHelpDescribesEveryRegisteredFlag(t *testing.T) {
 	output, err := os.CreateTemp(t.TempDir(), "help")
 	if err != nil {
 		t.Fatal(err)
@@ -25,7 +25,7 @@ func TestControllerHelpFlagsMatchRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	parsed := map[string]bool{}
-	for _, match := range regexp.MustCompile(`(?m)^\s+--([a-z][a-z0-9-]*)(?: (string|int|duration))?\s+`).FindAllStringSubmatch(string(raw), -1) {
+	for _, match := range regexp.MustCompile(`(?m)^\s+--([a-z][a-z0-9-]*)(?: (string|int|duration))? +[^\s(]`).FindAllStringSubmatch(string(raw), -1) {
 		parsed[match[1]] = match[2] != ""
 	}
 	if len(parsed) == 0 {
@@ -38,7 +38,7 @@ func TestControllerHelpFlagsMatchRegistry(t *testing.T) {
 		for _, flag := range command.Flags {
 			takesArgument, exists := parsed[flag.Name]
 			if !exists {
-				t.Errorf("registry advertises unparsed --%s", flag.Name)
+				t.Errorf("--%s has no help line in the controller", flag.Name)
 			} else if takesArgument != (flag.Argument != "") {
 				t.Errorf("--%s argument differs between registry and parser", flag.Name)
 			}

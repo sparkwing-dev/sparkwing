@@ -10,6 +10,9 @@ import (
 
 func TestEveryFlagHasAuthoredHelp(t *testing.T) {
 	for _, surface := range clisurface.Registry() {
+		if surface.Path == "sparkwing-controller" {
+			continue
+		}
 		for _, flag := range surfaceHelp(surface).Flags {
 			meaning := flag.Desc
 			for _, suffix := range []string{" Values: ", " Must be at least ", " Repeatable; comma-separated values are accepted."} {
