@@ -2500,10 +2500,6 @@ components:
             - additionalProperties: {}
               type: object
             - type: "null"
-        jobs_done:
-          type: integer
-        jobs_total:
-          type: integer
         needs_attention:
           type: string
         number:

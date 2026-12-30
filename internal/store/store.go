@@ -480,6 +480,8 @@ type Run struct {
 	runstate.RunSummary
 	team         Team
 	PlanSnapshot []byte `json:"-"`
+	// JobsDone and JobsTotal count the jobs of a running run. Only ListRuns sets them.
+	JobsDone, JobsTotal int
 }
 
 // errIDOwnedByAnotherTeam reports a write whose key already names a row of
@@ -508,15 +510,14 @@ const runSummaryColumns = `runs.team,runs.id,runs.number,runs.pipeline,runs.stat
  runs.parent_run_id,runs.repo_display,runs.retry_of,
  COALESCE((SELECT retry.id FROM runs retry WHERE retry.team=runs.team AND retry.retry_of=runs.id
  AND NOT EXISTS (SELECT 1 FROM run_retirements m WHERE m.team=retry.team AND m.run_id=retry.id) ORDER BY +retry.created_at DESC,retry.id DESC LIMIT 1),''),
- runs.replay_of_run_id,runs.replay_of_node_id,runs.annotation_count,runs.top_annotation,runs.annotations_json,runs.admission,` + runAttentionColumn + `,` + runProgressColumns
+ runs.replay_of_run_id,runs.replay_of_node_id,runs.annotation_count,runs.top_annotation,runs.annotations_json,runs.admission,` + runAttentionColumn
 
-// perf: only a running run shows progress. The first count uses idx_nodes_run_unfinished and skips finished jobs.
 const runProgressColumns = `CASE WHEN runs.status = 'running' THEN (SELECT COUNT(*) FROM nodes n WHERE n.team = runs.team AND n.run_id = runs.id AND n.status <> 'done') ELSE 0 END,
  CASE WHEN runs.status = 'running' THEN (SELECT COUNT(*) FROM nodes n WHERE n.team = runs.team AND n.run_id = runs.id) ELSE 0 END`
 
 const (
 	runColumns     = runSummaryColumns + `,runs.plan_json`
-	runListColumns = runSummaryColumns + `,runs.spec_json`
+	runListColumns = runSummaryColumns + `,runs.spec_json,` + runProgressColumns
 )
 
 // RunFilter narrows ListRuns results; zero value matches everything.
@@ -611,9 +612,11 @@ func (s *Store) listRuns(ctx context.Context, query string, args []any, f RunFil
 	for rows.Next() {
 		run := new(Run)
 		var request, spec []byte
-		if err := scanRunSummary(rows, run, &request, &spec); err != nil {
+		var unfinished int
+		if err := scanRunSummary(rows, run, &request, &spec, &unfinished, &run.JobsTotal); err != nil {
 			return nil, err
 		}
+		run.JobsDone = run.JobsTotal - unfinished
 		row, err := s.decodeListedRun(run, request, spec)
 		if err != nil {
 			return nil, err
@@ -758,14 +761,13 @@ func scanRun(rs rowScanner, tail ...any) (*Run, error) {
 
 func scanRunSummary(rs rowScanner, r *Run, request *[]byte, tail ...any) error {
 	var annotations []byte
-	var unfinished int
 	var created int64
 	var started, finished sql.NullInt64
 	var parent sql.NullString
 	destinations := []any{
 		&r.team, &r.ID, &r.Number, &r.Pipeline, &r.Status, &r.TriggerSource, &r.GitBranch, &r.GitSHA,
 		request, &r.Error, &created, &started, &finished, &parent, &r.DeclaredRepo, &r.RetryOf, &r.RetriedAs,
-		&r.ReplayOfRunID, &r.ReplayOfNodeID, &r.AnnotationCount, &r.TopAnnotation, &annotations, &r.Admission, &r.NeedsAttention, &unfinished, &r.JobsTotal,
+		&r.ReplayOfRunID, &r.ReplayOfNodeID, &r.AnnotationCount, &r.TopAnnotation, &annotations, &r.Admission, &r.NeedsAttention,
 	}
 	if err := rs.Scan(append(destinations, tail...)...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -785,7 +787,6 @@ func scanRunSummary(rs rowScanner, r *Run, request *[]byte, tail ...any) error {
 			return fmt.Errorf("decode run annotations: %w", err)
 		}
 	}
-	r.JobsDone = r.JobsTotal - unfinished
 	r.CreatedAt, r.FinishedAt, r.ParentRunID = time.Unix(0, created).UTC(), stateTime(finished), parent.String
 	if started.Valid {
 		r.StartedAt = time.Unix(0, started.Int64).UTC()
