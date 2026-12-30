@@ -110,6 +110,20 @@ Retry the failed jobs:      sparkwing runs retry --failed --run 2
 	}
 }
 
+func TestFailureBlockOmitsARetryTheControllerWouldRefuse(t *testing.T) {
+	detail := failedShipDetail()
+	detail.Inputs.UncommittedChanges = true
+	for job, last := range map[string]string{"": "sparkwing runs logs --run 2 --job test\n", "test": "  FAIL: TestWidget expected 3 got 4\n"} {
+		var out bytes.Buffer
+		if err := writeFailureBlock(&out, detail, job, ""); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out.String(), "runs retry") || !strings.HasSuffix(out.String(), last) {
+			t.Fatalf("failure block for job %q:\n%s", job, &out)
+		}
+	}
+}
+
 func TestPrettyStreamKeepsMultiLineTextOnLabelledLinesAndQuotesControls(t *testing.T) {
 	var out bytes.Buffer
 	record := attemptRecord("build", 1, `{"ts":"2026-11-14T06:34:36Z","level":"warn","step":"compile","event":"note","msg":"two\nlines \u001b[2J"}`)

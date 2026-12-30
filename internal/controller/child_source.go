@@ -49,6 +49,7 @@ func (s *Server) resolveChildRevisions(ctx context.Context, engine *EngineContro
 		if !sameRepository || request.Git.SHA != from.Git.SHA || request.Git.Ref != from.Git.Ref || request.Source.Ref != from.Source.Ref {
 			return hosterr.Authorization(hosterr.ReasonBinding, "a child runs its parent's revision or a branch the controller resolves")
 		}
+		request.Source.UncommittedChanges = from.Source.UncommittedChanges
 		return nil
 	}
 	if request.Git.Ref == "" {

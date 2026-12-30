@@ -29,7 +29,14 @@ type CreateRunRequest struct {
 	OriginMachine string `json:"origin_machine,omitempty"`
 	// Hook is the managed Git hook that started a local run; it travels as [HookHeader].
 	Hook runspec.Hook `json:"-"`
+	// UncommittedChanges is Request.Source.UncommittedChanges in transit; it travels as [UncommittedChangesHeader].
+	UncommittedChanges bool `json:"-"`
 }
+
+// UncommittedChangesHeader is "true" on the intake of a run whose checkout has
+// uncommitted changes. It leaves the body as it was, so a controller that does
+// not know the fact admits the run without it.
+const UncommittedChangesHeader = "X-Sparkwing-Uncommitted-Changes"
 
 // HookHeader carries the managed hook on intake and the sealed hook on plan
 // submission without changing either body, so a controller or runner that does

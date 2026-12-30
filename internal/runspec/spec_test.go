@@ -397,3 +397,27 @@ func TestOriginHeadFillsOnlyMissingDefaultBranch(t *testing.T) {
 		t.Fatal("second seal rewrote intake")
 	}
 }
+
+func TestRetryKeepsWorkingTreeRunsRecordedWithoutTheUncommittedFact(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	request := Request{Version: 1, Team: "default", Pipeline: "ci", Mode: IntakeExecute, Dispatch: DispatchHost, Origin: OriginLocal, Git: Git{Repository: Repository{Key: "gh:1"}, SHA: sha}, Source: Source{Ref: sha, WorkingTree: true, Location: SourceLocation{LocalCheckout: "/repo", PipelineDir: ".sparkwing"}}}
+	sealed, err := SealRequest(request, IntakeFacts{RunID: "older"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(sealed)
+	if err != nil || strings.Contains(string(raw), "uncommitted") {
+		t.Fatalf("a request without the fact changed shape: %s: %v", raw, err)
+	}
+	var stored SealedRequest
+	if err := json.Unmarshal(raw, &stored); err != nil {
+		t.Fatal(err)
+	}
+	retry, err := CarryRetry(RetryInput{Request: stored, SourceRunID: "older"})
+	if err != nil || retry.Request.Hash != sealed.Hash {
+		t.Fatalf("retry of a run recorded without the fact = %+v, %v", retry.Request, err)
+	}
+	if DisplayRequest(stored).UncommittedChanges {
+		t.Fatal("an unrecorded fact was displayed as known")
+	}
+}

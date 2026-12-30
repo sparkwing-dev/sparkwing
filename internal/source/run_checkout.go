@@ -119,7 +119,7 @@ func runCheckoutNames(runs *os.Root, run string) ([]string, error) {
 	}
 	var names []string
 	for _, entry := range entries {
-		if name := entry.Name(); name == runJobCheckout || name == runPipelineCheckout || strings.HasPrefix(name, runCheckoutStaging) {
+		if name := entry.Name(); name == runJobCheckout || name == runPipelineCheckout || name == runInPlaceSource || strings.HasPrefix(name, runCheckoutStaging) {
 			names = append(names, name)
 		}
 	}

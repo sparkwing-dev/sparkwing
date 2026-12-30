@@ -177,7 +177,10 @@ The wire types live in `internal/controllerwire`. Intake seals requested inputs
 once. Acceptance seals checkout declarations, resolved settings and the validated
 plan together. Retry retains the original request, source authority, SHA and
 accepted seals, with the retrier recorded separately. It never rewrites the
-original seal's identity to match the new run ID.
+original seal's identity to match the new run ID. Retrying a run whose
+`inputs.uncommitted_changes` is true returns 400 `bad_request`, because the
+changes were never stored. The field is omitted for other runs, including runs
+recorded before it existed.
 
 An owner that only needs the job lease can send
 `X-Sparkwing-Reconcile-Award-Format: fence-v1` on a job reconcile request.
@@ -194,6 +197,11 @@ A run that a managed Git hook starts sends `X-Sparkwing-Gate-Hook` with
 one known value as the request's `hook`, which sets the admission class default
 and is part of the idempotency identity. It ignores an unknown or repeated value
 and any `hook` in the body, so the intake body stays what a manual run sends.
+
+A run whose checkout has uncommitted changes sends
+`X-Sparkwing-Uncommitted-Changes: true` on intake, and the controller seals it as
+`source.uncommitted_changes`. The CLI sends the header rather than the body field,
+because a controller from an earlier release refuses a body field it does not know.
 
 The runner that plans a hook run returns the sealed hook in the same header on
 `POST /api/v1/runs/{run}/plan`, and the controller resolves the plan's settings

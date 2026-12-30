@@ -51,6 +51,7 @@ import {
   listRuns,
   planFailureHint,
   retryRun,
+  TriggerRunError,
   searchRunLogs,
   searchRunsGrep,
 } from "@/lib/api";
@@ -3255,7 +3256,7 @@ function RunDetailPane({
           <span className="ml-auto flex flex-wrap justify-end items-center gap-2 max-w-full">
             <AttemptsDropdown currentRunID={run.id} />
             {runIsActive && <CancelButton runId={run.id} onDone={onRefresh} />}
-            <RetryButton runId={run.id} onDone={onRefresh} runNow={run.error?.startsWith("run did not start: out of credits:")} />
+            {!run.uncommitted_changes && <RetryButton runId={run.id} onDone={onRefresh} runNow={run.error?.startsWith("run did not start: out of credits:")} />}
             <button
               onClick={() => setShowTrigger(!showTrigger)}
               className="bg-green-500/20 text-green-400 border border-green-500/30 px-2 py-1 rounded text-xs font-medium hover:bg-green-500/30 transition-colors"
@@ -6711,7 +6712,11 @@ function RetryButton({ runId, onDone, runNow = false, disabled = false }: {
     setLoading(true);
     const input = JSON.stringify([runId, full, withReason]);
     if (submission.current?.input !== input) submission.current = { input, key: crypto.randomUUID() };
-    const fresh = await retryRun(runId, { full, idempotencyKey: submission.current.key, reason: withReason }).catch(() => null);
+    let refused = "";
+    const fresh = await retryRun(runId, { full, idempotencyKey: submission.current.key, reason: withReason }).catch((error: unknown) => {
+      if (error instanceof TriggerRunError) refused = error.message;
+      return null;
+    });
     if (fresh?.run_id) {
       submission.current = null;
       setAskingReason(false);
@@ -6724,7 +6729,7 @@ function RetryButton({ runId, onDone, runNow = false, disabled = false }: {
       );
       window.dispatchEvent(new CustomEvent("sparkwing:runs-changed"));
     } else {
-      toast(`Could not confirm the rerun for ${runId}. Retry the same action to check the same request safely.`, "error");
+      toast(refused || `Could not confirm the rerun for ${runId}. Retry the same action to check the same request safely.`, "error");
     }
     onDone();
     setLoading(false);
