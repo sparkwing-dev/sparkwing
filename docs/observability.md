@@ -269,9 +269,13 @@ terminal event after reporting a result.
 | --- | --- |
 | `job_started` | The awarded job began an execution attempt. |
 | `job_retrying` | An application failure started the next attempt under the same claim. Its `attempt` names that next execution ordinal. |
-| `job_requeued` | Lease recovery released the job for another scheduling pass. |
+| `job_requeued` | A claim ended before the job did. `cause` is `lease_lapse` when the runner stopped renewing it, or `release` when the runner handed it back. |
 | `job_succeeded`, `job_failed`, `job_cancelled` | A terminal execution result committed. |
 | `job_skipped`, `job_superseded`, `job_memoized` | A scheduling or reuse decision committed. |
+
+When a lease lapses, `job_requeued` or the terminal event also carries
+`last_heard_at`, the last time the runner claimed the job or renewed its lease.
+The runner may have done more after that, such as start the job.
 
 Exact replay creates no second event. Native host and controller integration
 must preserve these store decisions.

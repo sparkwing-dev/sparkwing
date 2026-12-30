@@ -389,6 +389,12 @@ func transitionNodeStateWithRowTx(ctx context.Context, tx *storeTx, team Team, c
 			*runstate.NodeResult
 		}{row.Attempt, change.Extra.Result}
 	}
+	if change.Cause == runstate.CauseLeaseLapse || change.Cause == runstate.CauseRelease && change.To == nodePending {
+		payload, err = claimEndTx(ctx, tx, team, change)
+		if err != nil {
+			return runstate.Applied{}, err
+		}
+	}
 	if err := appendStateEventTx(ctx, tx, team, change.Ref, kind, row.StateSeq, payload, now); err != nil {
 		return runstate.Applied{}, err
 	}
@@ -845,7 +851,7 @@ func applyNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row *runstate.
 		if err != nil {
 			return err
 		}
-		if _, err := tx.execContext(ctx, `UPDATE nodes SET trusted_host=? WHERE team=? AND run_id=? AND node_id=?`, boolInt(trusted), team, row.Ref.RunID, row.Ref.NodeID); err != nil {
+		if _, err := tx.execContext(ctx, `UPDATE nodes SET trusted_host=?,last_heartbeat=? WHERE team=? AND run_id=? AND node_id=?`, boolInt(trusted), now.UnixNano(), team, row.Ref.RunID, row.Ref.NodeID); err != nil {
 			return err
 		}
 		award := change.Extra.Claim
@@ -925,6 +931,25 @@ func applyNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row *runstate.
 		}
 	}
 	return nil
+}
+
+type claimEnd struct {
+	Cause       runstate.TransitionCause `json:"cause"`
+	LastHeardAt *time.Time               `json:"last_heard_at,omitempty"`
+}
+
+// safety: a lapse is noticed long after its runner went quiet, so the record says when it was last heard.
+func claimEndTx(ctx context.Context, tx *storeTx, team Team, change nodeTransition) (claimEnd, error) {
+	end := claimEnd{Cause: change.Cause}
+	if change.Cause != runstate.CauseLeaseLapse {
+		return end, nil
+	}
+	var heard sql.NullInt64
+	err := tx.QueryRowContext(ctx, `SELECT last_heartbeat FROM nodes WHERE team=? AND run_id=? AND node_id=?`, team, change.Ref.RunID, change.Ref.NodeID).Scan(&heard)
+	if heard.Valid {
+		end.LastHeardAt = new(time.Unix(0, heard.Int64).UTC())
+	}
+	return end, err
 }
 
 func nodeFinishedAt(row runstate.NodeRow, change nodeTransition, now time.Time) time.Time {
