@@ -1,5 +1,5 @@
 import { listPages } from "./listPages";
-import { authFetch, readRefusal } from "./api";
+import { authFetch, pathSegment, readRefusal } from "./api";
 import { failure, send } from "./teams";
 
 export interface LinkedSignIn {
@@ -63,7 +63,7 @@ export type UnlinkResult =
 // A 409 and a 403 are answers the page explains in place, not failures.
 export async function unlinkSignIn(provider: string): Promise<UnlinkResult> {
   const res = await authFetch(
-    `/api/v1/me/identities/${encodeURIComponent(provider)}`,
+    `/api/v1/me/identities/${pathSegment(provider)}`,
     { method: "DELETE" },
   );
   if (res.status === 409 || res.status === 403) {

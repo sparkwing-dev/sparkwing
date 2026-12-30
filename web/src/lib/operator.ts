@@ -1,5 +1,5 @@
 import { listPages } from "./listPages";
-import { authFetch } from "./api";
+import { authFetch, pathSegment } from "./api";
 import {
   type StandingHistory,
   type StandingRequest,
@@ -197,7 +197,7 @@ export function actionRequest(
   key: string,
   extra: ActionExtra = {},
 ): { path: string; body: Record<string, unknown> } {
-  const base = `/api/v1/operator/teams/${encodeURIComponent(team)}`;
+  const base = `/api/v1/operator/teams/${pathSegment(team)}`;
   const cents = parseDollars(amount) ?? 0;
   reason = reason.trim();
   switch (kind) {
@@ -241,7 +241,7 @@ export async function searchTeams(q: string): Promise<TeamMatch[]> {
 export async function getOperatorTeam(team: string, cursor?: string): Promise<OperatorTeam> {
   const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
   const res = await authFetch(
-    `/api/v1/operator/teams/${encodeURIComponent(team)}${query}`,
+    `/api/v1/operator/teams/${pathSegment(team)}${query}`,
     {},
     quiet,
   );
@@ -334,7 +334,7 @@ export async function approveStandingRequest(team: string, request: string, reas
 
 export async function declineStandingRequest(team: string, request: string, reason: string): Promise<void> {
   const res = await authFetch(
-    `/api/v1/operator/teams/${encodeURIComponent(team)}/standing-request/decline`,
+    `/api/v1/operator/teams/${pathSegment(team)}/standing-request/decline`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },

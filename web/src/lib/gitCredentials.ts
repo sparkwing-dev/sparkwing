@@ -1,3 +1,4 @@
+import { pathSegment } from "./api";
 import { listPages } from "./listPages";
 import { asList, send } from "./teams";
 
@@ -178,8 +179,6 @@ export function existingCredential(
   return rows.find((r) => r.host === h && r.repository === repository.trim());
 }
 
-const seg = encodeURIComponent;
-
 export async function listGitCredentials(): Promise<GitCredential[]> {
   const res = await listPages("/api/v1/team/git-credentials", ["credentials"], (path) => send("GET", path, "List git credentials"));
   return asList<GitCredential>(await res.json(), "credentials");
@@ -204,7 +203,7 @@ export async function confirmGitCredential(
 ): Promise<GitCredential> {
   const res = await send(
     "POST",
-    `/api/v1/team/git-credentials/${seg(host)}/confirm?repository=${seg(repository)}`,
+    `/api/v1/team/git-credentials/${pathSegment(host)}/confirm?repository=${encodeURIComponent(repository)}`,
     `Confirm the host key of ${host}`,
     { fingerprint },
   );
@@ -214,7 +213,7 @@ export async function confirmGitCredential(
 export async function deleteGitCredential(host: string, repository: string): Promise<void> {
   await send(
     "DELETE",
-    `/api/v1/team/git-credentials/${seg(host)}?repository=${seg(repository)}`,
+    `/api/v1/team/git-credentials/${pathSegment(host)}?repository=${encodeURIComponent(repository)}`,
     `Delete the credential for ${host}`,
   );
 }

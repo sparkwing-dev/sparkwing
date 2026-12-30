@@ -1,3 +1,4 @@
+import { pathSegment } from "./api";
 import { listPages } from "./listPages";
 import { asList, send } from "./teams";
 
@@ -180,7 +181,7 @@ export async function deleteSecret(
     : "";
   await send(
     "DELETE",
-    `/api/v1/secrets/${encodeURIComponent(row.name)}${query}`,
+    `/api/v1/secrets/${pathSegment(row.name)}${query}`,
     `Delete ${row.name}`,
   );
 }

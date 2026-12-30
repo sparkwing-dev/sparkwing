@@ -15,7 +15,7 @@ const API_URL = getApiUrl();
 
 // A browser resolves "." and ".." segments before sending, even encoded, so an
 // id taken from the URL could otherwise retarget a request to another route.
-function pathSegment(id: string): string {
+export function pathSegment(id: string): string {
   if (id === "" || id === "." || id === "..") {
     throw new Error(`invalid path segment ${JSON.stringify(id)}`);
   }
@@ -1483,12 +1483,12 @@ export async function getCrons(): Promise<CronsOverview> {
 }
 
 export async function getCron(id: string): Promise<CronDetail | null> {
-  return readOptional(`/api/v1/schedules/${encodeURIComponent(id)}`, "Reading the schedule");
+  return readOptional(`/api/v1/schedules/${pathSegment(id)}`, "Reading the schedule");
 }
 
 async function postCron<T>(id: string, action: string, idempotencyKey?: string): Promise<T> {
   const res = await authFetch(
-    `${API_URL}/api/v1/schedules/${encodeURIComponent(id)}/${action}`,
+    `${API_URL}/api/v1/schedules/${pathSegment(id)}/${action}`,
     { method: "POST", headers: action === "run" ? { "Idempotency-Key": idempotencyKey ?? crypto.randomUUID() } : undefined },
     { timeoutMs: action === "run" ? null : 10_000 },
   );

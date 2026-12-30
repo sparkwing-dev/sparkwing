@@ -1,5 +1,5 @@
 import { listPages } from "./listPages";
-import { authFetch, readError, readOptional, readRefusal } from "./api";
+import { authFetch, pathSegment, readError, readOptional, readRefusal } from "./api";
 
 export type Role = "owner" | "editor" | "reader";
 
@@ -266,8 +266,6 @@ export function asList<T>(body: unknown, key: string): T[] {
   return [];
 }
 
-const seg = encodeURIComponent;
-
 export async function createTeam(
   slug: string,
   displayName: string,
@@ -306,13 +304,13 @@ export async function changeMemberRole(
   userID: string,
   role: Role,
 ): Promise<void> {
-  await send("PATCH", `/api/v1/team/members/${seg(userID)}`, "Change role", {
+  await send("PATCH", `/api/v1/team/members/${pathSegment(userID)}`, "Change role", {
     role,
   });
 }
 
 export async function removeMember(userID: string): Promise<void> {
-  await send("DELETE", `/api/v1/team/members/${seg(userID)}`, "Remove member");
+  await send("DELETE", `/api/v1/team/members/${pathSegment(userID)}`, "Remove member");
 }
 
 export async function listInvitations(): Promise<TeamInvitation[]> {
@@ -334,7 +332,7 @@ export async function inviteMember(
 export async function revokeInvitation(id: string): Promise<void> {
   await send(
     "DELETE",
-    `/api/v1/team/invitations/${seg(id)}`,
+    `/api/v1/team/invitations/${pathSegment(id)}`,
     "Revoke invitation",
   );
 }
@@ -350,7 +348,7 @@ export async function acceptInvitation(id: string): Promise<void> {
   try {
     await send(
       "POST",
-      `/api/v1/invitations/${seg(id)}/accept`,
+      `/api/v1/invitations/${pathSegment(id)}/accept`,
       "Accept invitation",
     );
   } catch (err) {
@@ -412,7 +410,7 @@ export async function mintMemberToken(
 }
 
 export async function revokeTeamToken(prefix: string): Promise<void> {
-  await send("DELETE", `/api/v1/tokens/${seg(prefix)}`, "Revoke token");
+  await send("DELETE", `/api/v1/tokens/${pathSegment(prefix)}`, "Revoke token");
 }
 
 // The page collects one free-form field; the controller validates each pattern.
