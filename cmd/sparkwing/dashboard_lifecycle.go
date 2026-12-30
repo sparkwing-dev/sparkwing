@@ -27,22 +27,22 @@ type dashboardActivity struct {
 }
 
 type dashboardResult struct {
-	Kind           string            `json:"kind"`
-	Tool           string            `json:"tool"`
-	Service        string            `json:"service"`
-	Action         string            `json:"action"`
-	State          string            `json:"state"`
-	PID            int               `json:"pid,omitempty"`
-	Version        string            `json:"version,omitempty"`
-	Installed      bool              `json:"installed"`
-	Dashboard      string            `json:"dashboard"`
-	URL            string            `json:"url,omitempty"`
-	DashboardError string            `json:"dashboard_error,omitempty"`
-	Runner         string            `json:"runner,omitempty"`
-	RunnerError    string            `json:"runner_error,omitempty"`
-	RunnerHint     string            `json:"runner_hint,omitempty"`
-	Activity       dashboardActivity `json:"activity"`
-	Warning        string            `json:"warning,omitempty"`
+	Kind           string             `json:"kind"`
+	Tool           string             `json:"tool"`
+	Service        string             `json:"service"`
+	Action         string             `json:"action"`
+	State          string             `json:"state"`
+	PID            int                `json:"pid,omitempty"`
+	Version        string             `json:"version,omitempty"`
+	Installed      bool               `json:"installed"`
+	Dashboard      string             `json:"dashboard"`
+	URL            string             `json:"url,omitempty"`
+	DashboardError string             `json:"dashboard_error,omitempty"`
+	Runner         string             `json:"runner,omitempty"`
+	RunnerError    string             `json:"runner_error,omitempty"`
+	RunnerHint     string             `json:"runner_hint,omitempty"`
+	Activity       *dashboardActivity `json:"activity,omitempty"`
+	Warning        string             `json:"warning,omitempty"`
 }
 
 func localStatusResult(service, action string, status wingd.LocalStatus) dashboardResult {
@@ -59,7 +59,10 @@ func localStatusResult(service, action string, status wingd.LocalStatus) dashboa
 	result := dashboardResult{
 		Kind: "service", Tool: "sparkwing", Service: service, Action: action, State: state, Dashboard: dashboard,
 		PID: status.PID, Version: status.Version, Installed: status.Installed, URL: status.DashboardURL, DashboardError: status.DashboardError,
-		Activity: dashboardActivity{Runs: status.Activity.Runs, QueuedTriggers: status.Activity.QueuedTriggers, HeldLeases: status.Activity.HeldLeases, DashboardConnections: status.Activity.DashboardConnections},
+	}
+	// safety: a reader takes zero counts for idle, so counts the controller could not read are left out.
+	if !status.Activity.Unknown {
+		result.Activity = &dashboardActivity{Runs: status.Activity.Runs, QueuedTriggers: status.Activity.QueuedTriggers, HeldLeases: status.Activity.HeldLeases, DashboardConnections: status.Activity.DashboardConnections}
 	}
 	if status.Running {
 		result.Runner = status.Runner
@@ -147,7 +150,9 @@ func renderDashboard(out io.Writer, result dashboardResult, mode string) error {
 				_, err = fmt.Fprintf(out, "  hint: %s\n", opsview.DisplayText(result.RunnerHint))
 			}
 		}
-		if err == nil {
+		if err == nil && result.Activity == nil {
+			_, err = fmt.Fprintln(out, "activity: unknown; the controller cannot read it and its log says why")
+		} else if err == nil {
 			_, err = fmt.Fprintf(out, "activity: %d runs, %d queued triggers, %d held leases, %d dashboard connections\n", result.Activity.Runs, result.Activity.QueuedTriggers, result.Activity.HeldLeases, result.Activity.DashboardConnections)
 		}
 		if err == nil && result.Warning != "" {

@@ -125,7 +125,15 @@ func TestDaemonStatusShowsStoppingControllerAndRunner(t *testing.T) {
 	if running.State != "running" || running.Runner != wingd.LocalRunnerUnavailable || running.RunnerError != unreachableManager.Message || running.RunnerHint != unreachableManager.Hint {
 		t.Fatalf("runner failure = %+v", running)
 	}
+	unknown := localStatusResult("controller", "status", wingd.LocalStatus{Running: true, PID: 42, Version: "v1", Activity: wingd.LocalActivity{Unknown: true}})
 	var out bytes.Buffer
+	if err := errors.Join(renderDashboard(&out, unknown, "json"), renderDashboard(&out, unknown, "pretty")); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), `"activity"`) || strings.Contains(out.String(), " runs") || !strings.Contains(out.String(), "activity: unknown") {
+		t.Fatalf("status shows counts the controller could not read:\n%s", &out)
+	}
+	out.Reset()
 	if err := renderDashboard(&out, running, "pretty"); err != nil {
 		t.Fatal(err)
 	}

@@ -89,7 +89,7 @@ func TestDashboardUsesLocalControllerLifecycle(t *testing.T) {
 			if err := json.Unmarshal(output.Bytes(), &got); err != nil {
 				t.Fatal(err)
 			}
-			if got.State != "running" || got.Version != "v1.2.3" || got.PID != 123 || !got.Installed || got.Activity != (dashboardActivity{Runs: 2, QueuedTriggers: 3, HeldLeases: 4, DashboardConnections: 5}) {
+			if got.State != "running" || got.Version != "v1.2.3" || got.PID != 123 || !got.Installed || got.Activity == nil || *got.Activity != (dashboardActivity{Runs: 2, QueuedTriggers: 3, HeldLeases: 4, DashboardConnections: 5}) {
 				t.Fatalf("lost controller status: %+v", got)
 			}
 		})

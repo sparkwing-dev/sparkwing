@@ -71,7 +71,7 @@ func TestControllerWithUnreadableActivityNeverIdleExitsAndStillStops(t *testing.
 					t.Fatalf("the controller exited while its activity was unknown: %v", err)
 				default:
 				}
-				if status, err := runtime.Status(t.Context()); err != nil || !status.Running {
+				if status, err := runtime.Status(t.Context()); err != nil || !status.Running || !status.Activity.Unknown {
 					t.Fatalf("status while activity is unknown: %+v: %v", status, err)
 				}
 				if recovers {

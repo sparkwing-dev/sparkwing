@@ -22,7 +22,7 @@ func TestDesktopUpdateWaitsForWorkAndRefusesUnverifiedIdle(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux systemd updater")
 	}
-	for _, mode := range []string{"idle", "drain", "run", "trigger", "lease", "land", "opaque-land", "status-error", "malformed", "missing-count", "missing-pid", "environment-error", "units-error", "malformed-units", "show-error", "red", "build-error", "rename-error", "rollback-error", "restart-error", "stopped"} {
+	for _, mode := range []string{"idle", "drain", "run", "trigger", "lease", "land", "opaque-land", "status-error", "malformed", "missing-count", "unknown-activity", "missing-pid", "environment-error", "units-error", "malformed-units", "show-error", "red", "build-error", "rename-error", "rollback-error", "restart-error", "stopped"} {
 		t.Run(mode, func(t *testing.T) { testDesktopUpdater(t, mode, "") })
 	}
 }
@@ -123,6 +123,7 @@ case "$MODE" in
 status-error) exit 1 ;;
 malformed) echo invalid; exit ;;
 missing-count) echo '{"kind":"service","tool":"sparkwing","service":"controller","state":"running","activity":{}}'; exit ;;
+unknown-activity) echo "{\"kind\":\"service\",\"tool\":\"sparkwing\",\"service\":\"controller\",\"state\":\"running\",\"pid\":$FIXTURE_CONTROLLER_PID}"; exit ;;
 missing-pid) FIXTURE_CONTROLLER_PID=0 ;;
 environment-error) FIXTURE_CONTROLLER_PID=2147483647 ;;
 esac
