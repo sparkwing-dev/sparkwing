@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/sparkwing-dev/sparkwing/internal/opsview"
 
@@ -42,7 +41,7 @@ func runCompletionError(ctx context.Context, reader interface {
 // safety: the failure block states the outcome, so no diagnostic repeats it.
 func foregroundRunCompletion(ctx context.Context, reader interface {
 	ReadRun(context.Context, string) (controllerwire.RunDetail, error)
-}, run, status, format string, out io.Writer,
+}, run, status, format string, out, diagnostics io.Writer,
 ) error {
 	failure := statusExitCode(status)
 	if failure == nil || format == "json" {
@@ -55,7 +54,11 @@ func foregroundRunCompletion(ctx context.Context, reader interface {
 	if refusal := configurationRefusal(detail); refusal != nil {
 		return exitError(1, refusal)
 	}
-	if err := writeFailureBlock(out, withSteps(ctx, reader, detail, os.Stderr), "", ""); err != nil {
+	detail, err = withSteps(ctx, reader, detail, diagnostics)
+	if err == nil {
+		err = writeFailureBlock(out, detail, "", "")
+	}
+	if err != nil {
 		return errors.Join(failure, err)
 	}
 	return &cliError{code: 1, err: failure, reported: true}

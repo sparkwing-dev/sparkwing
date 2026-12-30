@@ -3,12 +3,17 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
@@ -54,6 +59,39 @@ func TestFollowedLogsReportEachQueueOutageOnce(t *testing.T) {
 	})
 }
 
+func TestFollowedForegroundRunReportsAQueueOutage(t *testing.T) {
+	_, record := admissionLogFixture()
+	pages := []controllerwire.LogPage{
+		{Records: []controllerwire.LogRecord{record}, NextCursor: "1"},
+		{NextCursor: "2", Complete: true},
+	}
+	options := client.EngineOptions{URL: "https://controller.example", HTTP: &http.Client{Transport: logRoundTrip(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/api/v1/queue" {
+			return nil, errors.New("queue read refused")
+		}
+		body, err := json.Marshal(pages[0])
+		pages = pages[1:]
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body)), Header: make(http.Header)}, err
+	})}}
+	var out, diagnostics bytes.Buffer
+	if err := followControllerRunLogs(t.Context(), options, record.RunID, "plain", &out, &diagnostics, func(context.Context, time.Duration) error { return nil }, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := diagnostics.String(); strings.Count(got, "\n") != 1 || !strings.HasPrefix(got, "warning: could not read the queue: ") || !strings.Contains(got, "queue read refused") {
+		t.Errorf("diagnostics = %q, want one queue warning with the cause", got)
+	}
+}
+
+func TestInterruptedFailureBlockDoesNotReportTheStepsRead(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	reader := failedStepsReader{streamTestReader{detail: failedShipDetail()}}
+	var out, diagnostics bytes.Buffer
+	if err := foregroundRunCompletion(ctx, reader, "run-1", "failed", "pretty", &out, &diagnostics); exitCodeFor(err) != 1 || diagnostics.Len() != 0 {
+		t.Fatalf("completion = %v, diagnostics = %q, want exit 1 and no warning", err, &diagnostics)
+	}
+}
+
 type failedStepsReader struct {
 	streamTestReader
 }
@@ -69,31 +107,29 @@ func TestFailureBlockSaysWhenStepsCannotBeRead(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name string
-		show func(t *testing.T, out *bytes.Buffer) string
+		show func(out, diagnostics io.Writer) error
+		code int
 	}{
-		{"runs logs", func(t *testing.T, out *bytes.Buffer) string {
-			var diagnostics bytes.Buffer
-			if err := observeRunLogs(t.Context(), logInvocation(t, "logs", "--run", "2", "-o", "pretty"), reader, reader, out, &diagnostics, nil); err != nil {
-				t.Fatal(err)
-			}
-			return diagnostics.String()
-		}},
-		{"foreground run", func(t *testing.T, out *bytes.Buffer) string {
-			return captureStderr(t, func() {
-				if err := foregroundRunCompletion(t.Context(), reader, "run-1", "failed", "pretty", out); exitCodeFor(err) != 1 {
-					t.Errorf("completion = %v, want exit 1", err)
-				}
-			})
-		}},
+		{"runs logs", func(out, diagnostics io.Writer) error {
+			return observeRunLogs(t.Context(), logInvocation(t, "logs", "--run", "2", "-o", "pretty"), reader, reader, out, diagnostics, nil)
+		}, 0},
+		{"foreground run", func(out, diagnostics io.Writer) error {
+			return foregroundRunCompletion(t.Context(), reader, "run-1", "failed", "pretty", out, diagnostics)
+		}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var out bytes.Buffer
-			diagnostics := tc.show(t, &out)
+			var out, diagnostics bytes.Buffer
+			if err := tc.show(&out, &diagnostics); exitCodeFor(err) != tc.code {
+				t.Errorf("exit = %d, want %d: %v", exitCodeFor(err), tc.code, err)
+			}
 			if !strings.HasPrefix(out.String(), "\ntest failed:\n") {
 				t.Errorf("failure block = %q, want the failed job", &out)
 			}
-			if want := "warning: could not read the run's steps: steps read refused; the failure names the job only\n"; diagnostics != want {
-				t.Errorf("diagnostics = %q, want %q", diagnostics, want)
+			if want := "warning: could not read the run's steps: steps read refused; the failure names the job only\n"; diagnostics.String() != want {
+				t.Errorf("diagnostics = %q, want %q", &diagnostics, want)
+			}
+			if err := tc.show(io.Discard, failingLocalWriter{}); err == nil || !strings.Contains(err.Error(), "closed output") {
+				t.Errorf("unwritable diagnostics = %v, want the write error", err)
 			}
 		})
 	}

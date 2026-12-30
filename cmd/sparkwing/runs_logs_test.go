@@ -245,7 +245,7 @@ func TestRunLogsTriggerFollowPreservesTransportAndBearer(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"records":[],"next_cursor":"","truncated":false,"complete":true}`)), Header: make(http.Header)}, nil
 	})}}
-	if err := followControllerRunLogs(t.Context(), options, "r1", "plain", &out, waitStatusPoll, false, false); err != nil || out.Len() != 0 {
+	if err := followControllerRunLogs(t.Context(), options, "r1", "plain", &out, io.Discard, waitStatusPoll, false, false); err != nil || out.Len() != 0 {
 		t.Fatalf("follow=%q err=%v", out.String(), err)
 	}
 }
@@ -616,7 +616,7 @@ func TestRunFollowDiagnosticsRequireVerboseOrSearch(t *testing.T) {
 		options := client.EngineOptions{URL: "https://controller.example", HTTP: &http.Client{Transport: logRoundTrip(func(*http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body)), Header: make(http.Header)}, nil
 		})}}
-		if err := followControllerRunLogs(t.Context(), options, "r1", "json", &out, waitStatusPoll, verbose, false); err != nil {
+		if err := followControllerRunLogs(t.Context(), options, "r1", "json", &out, io.Discard, waitStatusPoll, verbose, false); err != nil {
 			t.Fatal(err)
 		}
 		if strings.Contains(out.String(), "lease_keeper") != verbose || !strings.Contains(out.String(), "hello user") || !strings.Contains(out.String(), "job_succeeded") {
@@ -650,7 +650,7 @@ func TestLocalRunVerboseReachesLogWriter(t *testing.T) {
 			deps.resolve = func(ctx context.Context, options localRunOptions) (localRunRuntime, error) {
 				runtime, err := resolve(ctx, options)
 				runtime.follow = func(ctx context.Context, run, format string, out io.Writer, _ <-chan struct{}) error {
-					return followControllerRunLogs(ctx, transport, run, format, out, nil, options.verbose, false)
+					return followControllerRunLogs(ctx, transport, run, format, out, io.Discard, nil, options.verbose, false)
 				}
 				return runtime, err
 			}
@@ -804,7 +804,7 @@ func TestAttachedLogFollowPollsNormallyWhenControllerAtHoldLimit(t *testing.T) {
 		followCtx, cancelFollow := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancelFollow()
 		var out bytes.Buffer
-		err = followControllerRunLogs(followCtx, options, "run-limit", "plain", &out, localFollowWait(nil), false, true)
+		err = followControllerRunLogs(followCtx, options, "run-limit", "plain", &out, io.Discard, localFollowWait(nil), false, true)
 		if err != nil {
 			t.Fatalf("followControllerRunLogs: %v", err)
 		}

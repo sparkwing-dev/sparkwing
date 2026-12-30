@@ -316,20 +316,23 @@ func writeFailureBlock(out io.Writer, detail controllerwire.RunDetail, job, prof
 }
 
 // safety: run detail leaves steps to a separate read; without them the block names only the job.
-func withSteps(ctx context.Context, reader any, detail controllerwire.RunDetail, diagnostics io.Writer) controllerwire.RunDetail {
+func withSteps(ctx context.Context, reader any, detail controllerwire.RunDetail, diagnostics io.Writer) (controllerwire.RunDetail, error) {
 	steps, ok := reader.(interface {
 		ReadSteps(context.Context, string) (controllerwire.RunSteps, error)
 	})
 	if !ok || len(detail.Steps) > 0 {
-		return detail
+		return detail, nil
 	}
 	read, err := steps.ReadSteps(ctx, detail.ID)
 	if err != nil {
-		fmt.Fprintf(diagnostics, "warning: could not read the run's steps: %s; the failure names the job only\n", opsview.DisplayText(err.Error()))
-		return detail
+		if ctx.Err() != nil {
+			return detail, nil
+		}
+		_, err = fmt.Fprintf(diagnostics, "warning: could not read the run's steps: %s; the failure names the job only\n", opsview.DisplayText(err.Error()))
+		return detail, err
 	}
 	detail.Steps = read.Steps
-	return detail
+	return detail, nil
 }
 
 func failedStep(detail controllerwire.RunDetail, job controllerwire.JobDetail) string {

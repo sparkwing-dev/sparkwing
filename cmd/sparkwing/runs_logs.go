@@ -52,7 +52,7 @@ func runRunsLogs(ctx context.Context, inv clisurface.Invocation) error {
 	return observeRunLogs(ctx, inv, reader, runs, os.Stdout, os.Stderr, waitStatusPoll)
 }
 
-func followControllerRunLogs(ctx context.Context, options client.EngineOptions, run, format string, out io.Writer, wait func(context.Context, time.Duration) error, verbose, local bool) error {
+func followControllerRunLogs(ctx context.Context, options client.EngineOptions, run, format string, out, diagnostics io.Writer, wait func(context.Context, time.Duration) error, verbose, local bool) error {
 	inv := clisurface.Invocation{Command: clisurface.Command{Path: "sparkwing runs logs"}, Flags: map[string][]string{"run": {run}, "follow": {"true"}, "output": {format}, "verbose": {strconv.FormatBool(verbose)}}}
 	newReader := client.NewLogReader
 	if local {
@@ -62,7 +62,7 @@ func followControllerRunLogs(ctx context.Context, options client.EngineOptions, 
 	if err != nil {
 		return err
 	}
-	return observeRunLogs(ctx, inv, reader, nil, out, io.Discard, wait)
+	return observeRunLogs(ctx, inv, reader, nil, out, diagnostics, wait)
 }
 
 func retryableRunRead(err error) bool {
@@ -245,7 +245,11 @@ func writeUnloggedFailures(ctx context.Context, inv clisurface.Invocation, runs 
 		return err
 	}
 	if runLogOutput(inv) == "pretty" {
-		return writeFailureBlock(out, withSteps(ctx, runs, detail, diagnostics), job, inv.Value("profile"))
+		detail, err := withSteps(ctx, runs, detail, diagnostics)
+		if err != nil {
+			return err
+		}
+		return writeFailureBlock(out, detail, job, inv.Value("profile"))
 	}
 	if detail.Failure != "" && job == "" {
 		if runLogOutput(inv) == "json" {
