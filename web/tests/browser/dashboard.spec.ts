@@ -2253,56 +2253,13 @@ test("resumes the run event stream after a disconnect", async ({ page }) => {
   }
 });
 
-test("lists a connection-only lease apart from the holders", async ({
-  page,
-}) => {
-  await installMockAPI(page, {
-    queue: {
-      daemon_version: "v0.50.1",
-      resources: [{ key: "cores", capacity: 16, held: 4 }],
-      holders: [
-        {
-          run_id: "run-active",
-          pipeline: "pre-push",
-          elapsed_ms: 12_000,
-          resources: {},
-          connection_only: true,
-        },
-        {
-          run_id: "run-active",
-          participant_id: "run-active/node-host/dGVzdA",
-          display_run_id: "run-active/pre-push",
-          pipeline: "pre-push",
-          elapsed_ms: 12_000,
-          resources: { cores: 4 },
-        },
-      ],
-      waiters: [],
-    },
-  });
-  await page.goto("/queue");
-
-  await expect(
-    page.getByText("1 holding, 1 connected, 0 queued"),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "Connected (no resources held)" }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: "run-active/pre-push" }),
-  ).toHaveCount(1);
-  await expect(
-    page.getByRole("link", { name: "run-active", exact: true }),
-  ).toHaveCount(1);
-});
-
 test("the local Queue and Capacity panels show the machine's admission daemon", async ({
   page,
 }) => {
   await installMockAPI(page, { queue: wire("queue.json") });
   await page.goto("/queue");
   await expect(page.getByText("daemon v1.2.3, up 1h")).toBeVisible();
-  await expect(page.getByText("1 holding, 0 connected, 1 queued")).toBeVisible();
+  await expect(page.getByText("1 holding, 1 queued")).toBeVisible();
   await expect(page.getByRole("row", { name: "cores 8 4 1 1.50 1.50" })).toBeVisible();
   await expect(page.getByText(/Capacity, In use, and Available come from the budgeted ledger/)).toBeVisible();
   await expect(

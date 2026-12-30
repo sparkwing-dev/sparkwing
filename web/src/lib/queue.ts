@@ -5,7 +5,6 @@ import type {
   QueueHolder,
   QueueResource,
   QueueState,
-  QueueWaiter,
 } from "./api";
 
 export function isHostResource(key: string): boolean {
@@ -39,11 +38,6 @@ export function fmtCost(r: HostResources | undefined): string {
     out += `, ${humanBytes(r.memory_bytes)}`;
   }
   return out;
-}
-
-export function fmtHolderCost(h: QueueHolder): string {
-  if (h.parent) return "-";
-  return fmtCost(h.resources);
 }
 
 export function fmtLiveUsage(h: QueueHolder, resource: "cores" | "memory"): string {
@@ -120,67 +114,6 @@ export function externalUnmeasuredNote(qs: QueueState): string {
   return `External load is unmeasured on ${keys.join(", ")} (host sensor unavailable); none was subtracted from available.`;
 }
 
-export interface HolderGroup {
-  holder: QueueHolder;
-  children: QueueHolder[];
-}
-
-export function groupHolders(holders: QueueHolder[]): HolderGroup[] {
-  const byRun = new Map<string, QueueHolder>();
-  for (const h of holders) byRun.set(queueRowID(h), h);
-  const childrenOf = new Map<string, QueueHolder[]>();
-  const roots: QueueHolder[] = [];
-  for (const h of holders) {
-    const parent = h.parent_participant_id || h.parent;
-    if (parent && byRun.has(parent)) {
-      const list = childrenOf.get(parent) ?? [];
-      list.push(h);
-      childrenOf.set(parent, list);
-    } else {
-      roots.push(h);
-    }
-  }
-  return roots.map((holder) => ({
-    holder,
-    children: childrenOf.get(queueRowID(holder)) ?? [],
-  }));
-}
-
-export function queueLifecycleRows(
-  holders: QueueHolder[],
-  waiters: QueueWaiter[],
-): QueueHolder[] {
-  const waitingOwners = new Set(
-    waiters.filter((w) => !!w.participant_id).map((w) => w.run_id),
-  );
-  return holders.filter((h) => {
-    const orchestrationWait =
-      h.admission_waiting ||
-      (!h.participant_id &&
-        !h.parent &&
-        (h.resources?.cores ?? 0) <= 0 &&
-        (h.resources?.memory_bytes ?? 0) <= 0 &&
-        waitingOwners.has(h.run_id));
-    return !orchestrationWait;
-  });
-}
-
-// Occupancy is a capacity figure, so a connection-only lease is not a holder.
-export function queueLifecycleHolders(
-  holders: QueueHolder[],
-  waiters: QueueWaiter[],
-): QueueHolder[] {
-  return queueLifecycleRows(holders, waiters).filter((h) => !h.connection_only);
-}
-
-// A connected lease stays listed while its own run waits for admission, which
-// is how the CLI groups it.
-export function queueLifecycleConnections(
-  holders: QueueHolder[],
-): QueueHolder[] {
-  return holders.filter((h) => !!h.connection_only);
-}
-
 export function daemonUptimeLabel(qs: QueueState): string {
   const up = qs.daemon_uptime_ms ?? 0;
   if (up <= 0) return "";
@@ -194,23 +127,14 @@ export function hasDaemon(qs: QueueState): boolean {
   return !!qs.daemon_version || (qs.daemon_uptime_ms ?? 0) > 0;
 }
 
-function totalEvictions(events: QueueEvents): number {
-  let n = 0;
-  for (const e of events.evictions ?? []) n += e.count;
-  return n;
-}
-
 function plural(n: number, one: string, many: string): string {
   return n === 1 ? one : many;
 }
 
 export function eventsLine(events: QueueEvents | null | undefined): string {
   if (!events) return "";
-  const evictions = totalEvictions(events);
   if (
     events.runs === 0 &&
-    evictions === 0 &&
-    (events.queue_timeouts ?? 0) === 0 &&
     (events.cancellations ?? 0) === 0 &&
     (events.contended ?? 0) === 0
   ) {
@@ -224,18 +148,6 @@ export function eventsLine(events: QueueEvents | null | undefined): string {
     const median =
       events.median_wait_ms > 0 ? fmtDuration(events.median_wait_ms) : "0s";
     parts.push(`median wait ${median}`);
-  }
-  if (evictions > 0) {
-    const keys = (events.evictions ?? []).map((e) => e.key);
-    const label =
-      keys.length === 1 ? `key: ${keys[0]}` : `keys: ${keys.join(", ")}`;
-    parts.push(
-      `${evictions} ${plural(evictions, "eviction", "evictions")} (${label})`,
-    );
-  }
-  if ((events.queue_timeouts ?? 0) > 0) {
-    const n = events.queue_timeouts as number;
-    parts.push(`${n} ${plural(n, "queue-timeout", "queue-timeouts")}`);
   }
   if ((events.cancellations ?? 0) > 0) {
     const n = events.cancellations as number;

@@ -101,7 +101,7 @@ func (l *queueMachineLease) Release() error {
 	return nil
 }
 
-func (l *queueMachineLease) Watch(func(wingwire.Evicted), func(wingwire.Cancel)) error {
+func (l *queueMachineLease) Watch(func(wingwire.Cancel)) error {
 	<-l.done
 	return nil
 }

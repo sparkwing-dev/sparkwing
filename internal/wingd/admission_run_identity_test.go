@@ -36,7 +36,7 @@ VALUES ('default','real-run',1,'example','running',?,'request',1,'gh:1','host','
 		row, err := tenant.ReadRun(context.Background(), id)
 		return row.State == runstate.RunSuccess || row.State == runstate.RunFailed || row.State == runstate.RunCancelled, err
 	}}}, 4)
-	parent := policyRequest(t, d, wingwire.AdmissionRequest{RunID: "real-run", SemaphoresOnly: true})
+	parent := policyRequest(t, d, wingwire.AdmissionRequest{RunID: "real-run", Resources: wingwire.HostResources{Cores: 0.1}})
 	if parent.Grant == nil {
 		t.Fatalf("parent = %+v", parent)
 	}

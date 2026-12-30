@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"strings"
-	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/admission"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
@@ -18,7 +17,7 @@ func stallRecoveryCommand(runID string) string {
 // perf: ETA simulation can outlast a health probe on a deep queue. Only the snapshot
 // holds d.mu. Concurrent readers share the returned slices; callers must leave them unchanged.
 func (d *Daemon) readQueueState() wingwire.QueueState {
-	return d.readQueueStateWithEstimator(annotateSemaphoreETA)
+	return d.readQueueStateWithEstimator(annotateQueueETA)
 }
 
 func (d *Daemon) readQueueStateWithEstimator(estimate func(*wingwire.QueueState, admission.Snapshot)) wingwire.QueueState {
@@ -47,21 +46,10 @@ func (d *Daemon) buildQueueStateLocked() (wingwire.QueueState, admission.Snapsho
 
 	var usedMilli int64
 	var usedMem uint64
-	semHeld := map[string]int{}
 	for _, ls := range snap.Leases {
 		usedMilli += ls.MilliCores
 		usedMem += ls.MemoryBytes
 	}
-	for _, ss := range snap.Semaphores {
-		held := 0
-		for _, h := range ss.Holds {
-			if !h.Superseded {
-				held += h.Cost
-			}
-		}
-		semHeld[ss.Key] = held
-	}
-
 	grantCores := float64(min64(snap.TotalMilliCores, snap.HeadroomMilliCores)-usedMilli) / 1000.0
 	if grantCores < 0 {
 		grantCores = 0
@@ -108,13 +96,6 @@ func (d *Daemon) buildQueueStateLocked() (wingwire.QueueState, admission.Snapsho
 		RunsProcessGone:     d.attribution.runsProcessGone,
 		Attributed:          d.attribution.attributed,
 	}
-	for _, ss := range snap.Semaphores {
-		qs.Resources = append(qs.Resources, wingwire.ResourceState{
-			Key:      ss.Key,
-			Capacity: float64(effectiveCapacity(ss)),
-			Held:     float64(semHeld[ss.Key]),
-		})
-	}
 
 	now := d.now()
 	usages := d.holderProcessUsagesLocked()
@@ -125,13 +106,11 @@ func (d *Daemon) buildQueueStateLocked() (wingwire.QueueState, admission.Snapsho
 			charge = wingwire.HostResources{Cores: float64(ls.MilliCores) / 1000.0, MemoryBytes: int64(ls.MemoryBytes)}
 		}
 		h := wingwire.Holder{
-			RunID:          rowID.runID,
-			ParticipantID:  rowID.participantID,
-			DisplayRunID:   rowID.displayRunID,
-			Resources:      charge,
-			Burst:          ls.BurstCores,
-			Semaphores:     claimKeys(ls.Claims),
-			ConnectionOnly: !leaseHoldsResources(snap, ls) && charge.Cores == 0 && charge.MemoryBytes == 0,
+			RunID:         rowID.runID,
+			ParticipantID: rowID.participantID,
+			DisplayRunID:  rowID.displayRunID,
+			Resources:     charge,
+			Burst:         ls.BurstCores,
 		}
 		if c := d.byRun[ls.RequestID]; c != nil {
 			h.Usage = usages[c]
@@ -158,7 +137,6 @@ func (d *Daemon) buildQueueStateLocked() (wingwire.QueueState, admission.Snapsho
 			}
 		}
 		qs.Holders = append(qs.Holders, h)
-		qs.Holders = append(qs.Holders, d.attachedChildHoldersLocked(ls, now)...)
 	}
 	qs.Events = d.events.summary(now)
 	if d.containerCores > 0 || d.containerMemory > 0 {
@@ -185,11 +163,7 @@ func (d *Daemon) buildQueueStateLocked() (wingwire.QueueState, admission.Snapsho
 
 	remaining := map[string]float64{}
 	for _, r := range qs.Resources {
-		if r.Key == "cores" || r.Key == "memory" {
-			remaining[r.Key] = r.Available
-		} else {
-			remaining[r.Key] = r.Capacity - r.Held
-		}
+		remaining[r.Key] = r.Available
 	}
 	available := map[string]wingwire.ResourceState{}
 	for _, r := range qs.Resources {
@@ -228,12 +202,11 @@ func (d *Daemon) buildQueueStateLocked() (wingwire.QueueState, admission.Snapsho
 				MemoryBytes: int64(w.MemoryBytes),
 			},
 			Burst:          w.BurstCores,
-			Semaphores:     claimKeys(w.Claims),
 			WaitingOn:      waitingOn(blocking, remaining),
 			BlockingReason: hostBlockingReason(float64(blocking.MilliCores)/1000.0, float64(w.MemoryBytes), available, rationale),
 			CostRationale:  rationale,
 		}
-		waiter.BlockingReason = queueBlockingReason(waiter.BlockingReason, waiter.WaitingOn, i+1)
+		waiter.BlockingReason = queueBlockingReason(waiter.BlockingReason, i+1)
 		if w.BackfillCount > 0 {
 			protection := fmt.Sprintf("protected from further backfill after %d younger grant(s); measured delay spent %dms", w.BackfillCount, w.BackfillDelayMS)
 			if waiter.BlockingReason == "" {
@@ -256,93 +229,14 @@ func (d *Daemon) buildQueueStateLocked() (wingwire.QueueState, admission.Snapsho
 		qs.Waiters = append(qs.Waiters, waiter)
 	}
 
-	annotateAdmissionWaiting(&qs)
 	return qs, snap
 }
 
-func leaseHoldsResources(snap admission.Snapshot, ls admission.LeaseState) bool {
-	if ls.MilliCores > 0 || ls.MemoryBytes > 0 {
-		return true
-	}
-	for _, sem := range snap.Semaphores {
-		for _, hold := range sem.Holds {
-			if hold.Lease == ls.ID && !hold.Superseded && hold.Cost > 0 {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func annotateAdmissionWaiting(qs *wingwire.QueueState) {
-	byOwner := make(map[string][]string)
-	for _, w := range qs.Waiters {
-		if w.ParticipantID != "" {
-			byOwner[w.RunID] = append(byOwner[w.RunID], w.ParticipantID)
-		}
-	}
-	for i := range qs.Holders {
-		h := &qs.Holders[i]
-		if h.ParticipantID != "" || h.Parent != "" || h.Resources.Cores > 0 || h.Resources.MemoryBytes > 0 {
-			continue
-		}
-		active := byOwner[h.RunID]
-		if len(active) == 0 {
-			continue
-		}
-		h.AdmissionWaiting = true
-		h.ActiveWaiterParticipantIDs = append([]string(nil), active...)
-		h.Stalled = false
-		h.Recovery = ""
-	}
-}
-
-func queueBlockingReason(hostReason string, waitingOn []string, position int) string {
-	reason := hostReason
-	for _, resource := range waitingOn {
-		if resource == "cores" || resource == "memory" {
-			continue
-		}
-		semaphoreReason := fmt.Sprintf("waiting for semaphore %q", resource)
-		if reason == "" {
-			reason = semaphoreReason
-		} else {
-			reason += "; " + semaphoreReason
-		}
-	}
+func queueBlockingReason(reason string, position int) string {
 	if reason != "" || position <= 1 {
 		return reason
 	}
 	return "waiting behind earlier queued work"
-}
-
-func (d *Daemon) attachedChildHoldersLocked(ls admission.LeaseState, now time.Time) []wingwire.Holder {
-	var out []wingwire.Holder
-	for _, member := range ls.Members {
-		if member == ls.RequestID {
-			continue
-		}
-		c := d.byRun[member]
-		childID := queueRowIdentity(member, c)
-		parentID := queueRowIdentity(ls.RequestID, d.byRun[ls.RequestID])
-		child := wingwire.Holder{
-			RunID:               childID.runID,
-			ParticipantID:       childID.participantID,
-			DisplayRunID:        childID.displayRunID,
-			Parent:              parentID.runID,
-			ParentParticipantID: parentID.participantID,
-		}
-		if c != nil {
-			child.Pipeline = c.pipeline
-			child.Repo = c.repo
-			child.Origin = c.origin
-			if !c.startAt.IsZero() {
-				child.ElapsedMS = now.Sub(c.startAt).Milliseconds()
-			}
-		}
-		out = append(out, child)
-	}
-	return out
 }
 
 type queueIdentity struct {
@@ -376,21 +270,18 @@ func queueRowIdentity(participantID string, c *conn) queueIdentity {
 }
 
 func decodeNodeParticipantID(participantID string) (ownerRunID, displayRunID string, ok bool) {
-	for _, marker := range []string{"/node-host/", "/node-semaphore/"} {
-		owner, encoded, found := strings.Cut(participantID, marker)
-		if !found || owner == "" || encoded == "" {
-			continue
-		}
-		node, err := base64.RawURLEncoding.DecodeString(encoded)
-		if err != nil {
-			return "", "", false
-		}
-		return owner, owner + "/" + string(node), true
+	owner, encoded, found := strings.Cut(participantID, "/node-host/")
+	if !found || owner == "" || encoded == "" {
+		return "", "", false
 	}
-	return "", "", false
+	node, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil {
+		return "", "", false
+	}
+	return owner, owner + "/" + string(node), true
 }
 
-func annotateSemaphoreETA(qs *wingwire.QueueState, snap admission.Snapshot) {
+func annotateQueueETA(qs *wingwire.QueueState, snap admission.Snapshot) {
 	starts, clear := simulateAdmissionETA(qs, snap)
 	for i := range qs.Waiters {
 		qs.Waiters[i].ExpectedStartMS = nil
@@ -405,7 +296,7 @@ func annotateSemaphoreETA(qs *wingwire.QueueState, snap admission.Snapshot) {
 	}
 }
 
-func semaphoreETAHolderRows(qs *wingwire.QueueState, snap admission.Snapshot) map[admission.LeaseID]wingwire.Holder {
+func etaHolderRows(qs *wingwire.QueueState, snap admission.Snapshot) map[admission.LeaseID]wingwire.Holder {
 	byParticipant := make(map[string]wingwire.Holder, len(qs.Holders))
 	for _, h := range qs.Holders {
 		id := h.ParticipantID
@@ -477,28 +368,7 @@ func waitingOn(w admission.WaiterState, remaining map[string]float64) []string {
 	if mem := float64(w.MemoryBytes); mem > 0 && remaining["memory"] < mem {
 		keys = append(keys, "memory")
 	}
-	for _, c := range w.Claims {
-		if room, ok := remaining[c.Key]; ok && room < float64(c.Cost) {
-			keys = append(keys, c.Key)
-		}
-	}
 	return keys
-}
-
-func effectiveCapacity(ss admission.SemaphoreState) int {
-	eff := 0
-	for _, h := range ss.Holds {
-		if h.Superseded {
-			continue
-		}
-		if eff == 0 || h.Capacity < eff {
-			eff = h.Capacity
-		}
-	}
-	if eff == 0 {
-		return ss.LastCapacity
-	}
-	return eff
 }
 
 func (d *Daemon) hostBlockingReasonLocked(c *conn, snap admission.Snapshot) string {
@@ -592,17 +462,6 @@ func humanBytesShort(v float64) string {
 		i++
 	}
 	return fmt.Sprintf("%.1f%s", n, units[i])
-}
-
-func claimKeys(claims []admission.ClaimState) []string {
-	if len(claims) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(claims))
-	for _, c := range claims {
-		out = append(out, c.Key)
-	}
-	return out
 }
 
 func externalLimitsCPU(snap admission.Snapshot, external, reserved float64) bool {

@@ -13,18 +13,14 @@ func roundTripMessages() []any {
 		&AdmissionRequest{
 			RunID:     "deploy-20260710-120000",
 			Resources: HostResources{Cores: 2.5, MemoryBytes: 4 << 30},
-			Semaphores: []SemaphoreClaim{
-				{Name: "deploy-lock", Cost: 1, Capacity: 1, Policy: PolicyQueue, QueueTimeoutMS: 60_000},
-				{Name: "db", Cost: 4, Capacity: 8, Policy: PolicyCancelOthers},
-			},
 		},
 		&Grant{
 			RunID:      "deploy-20260710-120000",
 			LeaseToken: "lease-def456",
 			Resources:  HostResources{Cores: 2.5, MemoryBytes: 4 << 30},
 		},
-		&Queued{RunID: "r1", Key: "cores", Position: 2, QueueLength: 3},
-		&Evicted{RunID: "r1", Key: "deploy-lock", SupersededBy: "r2", Policy: PolicyCancelOthers},
+		&Queued{RunID: "r1", Position: 2, QueueLength: 3},
+		&Evicted{RunID: "r1", Key: "capacity", Policy: PolicyFail},
 		&DrainAck{HoldersRemaining: 3},
 		&CancelLease{RunID: "deploy-20260710-120000"},
 		&CancelLeaseAck{Found: true},
@@ -49,7 +45,7 @@ func roundTripMessages() []any {
 			},
 			Waiters: []Waiter{
 				{RunID: "r3", Resources: HostResources{Cores: 1}},
-				{RunID: "r4", Resources: HostResources{Cores: 8, MemoryBytes: 16 << 30}, Semaphores: []string{"db"}, BlockingReason: "needs 8.0 cores; 0.5 available (external load 1.5)"},
+				{RunID: "r4", Resources: HostResources{Cores: 8, MemoryBytes: 16 << 30}, BlockingReason: "needs 8.0 cores; 0.5 available (external load 1.5)"},
 			},
 		},
 	}

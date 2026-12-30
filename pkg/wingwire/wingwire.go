@@ -11,7 +11,7 @@ import (
 // BuildIdentity changes whenever same-major wire behavior changes. It lets
 // source and installed builds compiled from the same protocol implementation
 // recognize each other even when their display versions differ.
-const BuildIdentity = "wingwire-v4-durable-http-rank"
+const BuildIdentity = "wingwire-v4-durable-http-host-only"
 
 // ProtocolMajor identifies the durable HTTP controller contract.
 const ProtocolMajor = 4
@@ -87,18 +87,7 @@ func (f ProtocolFloors) Newest() (floor ProtocolFloor, ok bool) {
 }
 
 // NodeHostParticipant is the [AdmissionRequest].RunID of the lease a node of
-// runID takes for its own host capacity, with any concurrency group it joins.
+// runID takes for its own host capacity.
 func NodeHostParticipant(runID, nodeID string) HolderRef {
 	return HolderRef(runID + "/node-host/" + base64.RawURLEncoding.EncodeToString([]byte(nodeID)))
 }
-
-// NodeSemaphoreParticipant is the [AdmissionRequest].RunID of the lease a
-// node takes for its concurrency group alone, when its run's lease already
-// holds the host.
-func NodeSemaphoreParticipant(runID, nodeID string) HolderRef {
-	return HolderRef(runID + "/node-semaphore/" + base64.RawURLEncoding.EncodeToString([]byte(nodeID)))
-}
-
-// PlanSemaphoresParticipant is the [AdmissionRequest].RunID of the lease an
-// attached run takes for the plan concurrency groups its parent does not hold.
-func PlanSemaphoresParticipant(runID string) HolderRef { return HolderRef(runID + "/plan") }

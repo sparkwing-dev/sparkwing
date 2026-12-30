@@ -99,89 +99,6 @@ func TestRenderQueuePretty_UsesDisplayRunID(t *testing.T) {
 	}
 }
 
-func TestRenderQueuePretty_ShowsAdmissionWaitingRunOnce(t *testing.T) {
-	qs := wingwire.QueueState{
-		Holders: []wingwire.Holder{
-			{
-				RunID:                      "run-1",
-				ElapsedMS:                  90_000,
-				Semaphores:                 []string{"gate"},
-				Stalled:                    true,
-				Recovery:                   "sparkwing runs cancel --run run-1",
-				AdmissionWaiting:           true,
-				ActiveWaiterParticipantIDs: []string{"run-1/node-host/YnVpbGQ"},
-			},
-		},
-		Waiters: []wingwire.Waiter{
-			{
-				RunID:          "run-1",
-				ParticipantID:  "run-1/node-host/YnVpbGQ",
-				DisplayRunID:   "run-1/build",
-				Position:       1,
-				WaitingMS:      30_000,
-				Resources:      wingwire.HostResources{Cores: 6},
-				WaitingOn:      []string{"cores"},
-				BlockingReason: "needs 6.0 cores; 1.3 available",
-			},
-		},
-	}
-	var buf bytes.Buffer
-	if err := RenderQueue(&buf, qs, "pretty"); err != nil {
-		t.Fatalf("render pretty: %v", err)
-	}
-	out := buf.String()
-	for _, want := range []string{"0 holding, 0 connected, 1 queued", "run-1/build", "cores", "30s", "needs 6.0 cores; 1.3 available"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("admission wait omitted %q:\n%s", want, out)
-		}
-	}
-	for _, absent := range []string{"(stalled)", "sparkwing runs cancel --run run-1"} {
-		if strings.Contains(out, absent) {
-			t.Fatalf("admission wait rendered contradictory %q:\n%s", absent, out)
-		}
-	}
-}
-
-func TestRenderQueuePretty_ShowsConnectedRunWhileItsNodeWaits(t *testing.T) {
-	qs := wingwire.QueueState{
-		Holders: []wingwire.Holder{
-			{
-				RunID:                      "run-connected",
-				Pipeline:                   "pre-push",
-				ConnectionOnly:             true,
-				AdmissionWaiting:           true,
-				ActiveWaiterParticipantIDs: []string{"run-connected/node-host/dGVzdA"},
-			},
-		},
-		Waiters: []wingwire.Waiter{
-			{
-				RunID:         "run-connected",
-				ParticipantID: "run-connected/node-host/dGVzdA",
-				DisplayRunID:  "run-connected/test",
-				Position:      1,
-				Resources:     wingwire.HostResources{Cores: 2},
-				WaitingOn:     []string{"cores"},
-			},
-		},
-	}
-
-	var buf bytes.Buffer
-	if err := RenderQueue(&buf, qs, "pretty"); err != nil {
-		t.Fatalf("render pretty: %v", err)
-	}
-	out := buf.String()
-	for _, want := range []string{
-		"0 holding, 1 connected, 1 queued",
-		"Connected (no resources held)",
-		"run-connected",
-		"run-connected/test",
-	} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("connected admission wait omitted %q:\n%s", want, out)
-		}
-	}
-}
-
 func TestRenderQueuePlain_IncludesParticipantAndDisplayIdentity(t *testing.T) {
 	qs := wingwire.QueueState{
 		Holders: []wingwire.Holder{
@@ -242,12 +159,8 @@ func TestRenderQueue_JSONRoundTrips(t *testing.T) {
 	want := wingwire.QueueState{
 		DaemonVersion: "v9.9.9",
 		Resources:     []wingwire.ResourceState{{Key: "cores", Capacity: 8, Held: 2, Available: 6}},
-		Holders: []wingwire.Holder{{
-			RunID: "run-a", ElapsedMS: 1000, AdmissionWaiting: true,
-			ConnectionOnly:             true,
-			ActiveWaiterParticipantIDs: []string{"run-a/node-host/dGVzdA"},
-		}},
-		Waiters: []wingwire.Waiter{{RunID: "run-b", Position: 1, Priority: 25}},
+		Holders:       []wingwire.Holder{{RunID: "run-a", ElapsedMS: 1000}},
+		Waiters:       []wingwire.Waiter{{RunID: "run-b", Position: 1, Priority: 25}},
 	}
 	var buf bytes.Buffer
 	if err := RenderQueue(&buf, want, "json"); err != nil {
@@ -262,63 +175,6 @@ func TestRenderQueue_JSONRoundTrips(t *testing.T) {
 	}
 	if len(got.Waiters) != 1 || got.Waiters[0].Priority != 25 {
 		t.Fatalf("round-trip lost waiter priority: %+v", got.Waiters)
-	}
-	if !got.Holders[0].AdmissionWaiting || len(got.Holders[0].ActiveWaiterParticipantIDs) != 1 {
-		t.Fatalf("round-trip lost admission-wait hierarchy: %+v", got.Holders[0])
-	}
-	if !got.Holders[0].ConnectionOnly {
-		t.Fatalf("round-trip lost connection-only distinction: %+v", got.Holders[0])
-	}
-}
-
-func TestRenderQueue_SeparatesConnectionsFromResourceHolders(t *testing.T) {
-	qs := wingwire.QueueState{Holders: []wingwire.Holder{
-		{RunID: "connected-run", Pipeline: "pre-commit", ConnectionOnly: true},
-		{RunID: "holding-run", Pipeline: "checks", Resources: wingwire.HostResources{Cores: 1}},
-	}}
-
-	var pretty bytes.Buffer
-	if err := RenderQueue(&pretty, qs, "pretty"); err != nil {
-		t.Fatalf("render pretty: %v", err)
-	}
-	out := pretty.String()
-	for _, want := range []string{"1 holding, 1 connected, 0 queued", "Connected (no resources held)", "connected-run", "holding-run"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("pretty queue omitted %q:\n%s", want, out)
-		}
-	}
-
-	var plain bytes.Buffer
-	if err := RenderQueue(&plain, qs, "plain"); err != nil {
-		t.Fatalf("render plain: %v", err)
-	}
-	if !strings.Contains(plain.String(), "connected\tconnected-run") || !strings.Contains(plain.String(), "holder\tholding-run") {
-		t.Fatalf("plain queue did not distinguish connection from holder:\n%s", plain.String())
-	}
-}
-
-func TestRenderQueuePretty_CountsARunningPipelineOnce(t *testing.T) {
-	qs := wingwire.QueueState{Holders: []wingwire.Holder{
-		{RunID: "run-active", Pipeline: "pre-push", ConnectionOnly: true},
-		{
-			RunID:         "run-active",
-			ParticipantID: "run-active/node-host/dGVzdA",
-			DisplayRunID:  "run-active/pre-push",
-			Pipeline:      "pre-push",
-			Resources:     wingwire.HostResources{Cores: 4},
-		},
-	}}
-
-	var buf bytes.Buffer
-	if err := RenderQueue(&buf, qs, "pretty"); err != nil {
-		t.Fatalf("render pretty: %v", err)
-	}
-	out := buf.String()
-	if !strings.Contains(out, "1 holding, 1 connected, 0 queued") {
-		t.Fatalf("one running pipeline was not counted once:\n%s", out)
-	}
-	if strings.Count(out, "run-active") != 2 {
-		t.Fatalf("the pipeline was not rendered once as a holder and once as a connection:\n%s", out)
 	}
 }
 

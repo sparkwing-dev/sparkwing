@@ -78,40 +78,15 @@ const (
 	CostSourceFloor     CostSource = "floor"
 )
 
-// Policy is what a run does when a resource or semaphore it needs is
-// at capacity. The values mirror the SDK's OnLimit set.
+// Policy is the outcome a refusal asks of its run.
 type Policy string
 
-const (
-	// PolicyQueue waits in FIFO order for room.
-	PolicyQueue Policy = "queue"
-	// PolicyFail errors the run immediately.
-	PolicyFail Policy = "fail"
-	// PolicySkip resolves the run as a no-op without running it.
-	PolicySkip Policy = "skip"
-	// PolicyCancelOthers evicts running holders oldest-first until the
-	// requester fits, then admits it.
-	PolicyCancelOthers Policy = "cancel_others"
-)
+// PolicyFail errors the run immediately.
+const PolicyFail Policy = "fail"
 
-// SemaphoreClaim is one named logical semaphore a run needs, with the
-// cost it draws, the capacity it declares, and its at-limit policy.
-// Capacity travels with the claim because semaphores are declared by
-// pipelines, not configured on the daemon; when live claimants declare
-// different capacities for the same name the daemon takes the minimum.
-type SemaphoreClaim struct {
-	Name     string `json:"name"`
-	Cost     int    `json:"cost"`
-	Capacity int    `json:"capacity"`
-	Policy   Policy `json:"policy"`
-	// QueueTimeoutMS bounds a PolicyQueue wait in milliseconds; zero
-	// waits indefinitely.
-	QueueTimeoutMS int64 `json:"queue_timeout_ms,omitempty"`
-}
-
-// AdmissionRequest asks the daemon for one admission lease. A request
-// may combine host resources and logical semaphores, draw only host
-// resources for a node, or draw only semaphores for a run-level claim.
+// AdmissionRequest asks the daemon for one admission lease on host resources.
+// Concurrency groups belong to the controller's store, so a request that names
+// a semaphore is refused.
 // The HTTP response grants a lease or returns a durable queue ticket.
 // Repeated polls observe that ticket without changing its arrival order.
 type AdmissionRequest struct {
@@ -127,8 +102,7 @@ type AdmissionRequest struct {
 	// Empty means display the owner run.
 	DisplayRunID string `json:"display_run_id,omitempty"`
 	// Pipeline is the pipeline name behind the run, carried purely for
-	// display in the queue view. Empty for requests that have no
-	// pipeline (a semaphores-only node acquisition inherits the run's).
+	// display in the queue view. Empty for requests that have no pipeline.
 	Pipeline string `json:"pipeline,omitempty"`
 	// Repo is the short name of the repository the run was launched
 	// from (its canonical identity when it names a remote, else the git
@@ -141,14 +115,8 @@ type AdmissionRequest struct {
 	PID int `json:"pid,omitempty"`
 	// Resources is the host capacity the lease is expected to occupy. A
 	// zero value means the request declared no hints and the daemon
-	// charges its conservative default unless SemaphoresOnly is set.
-	Resources  HostResources    `json:"resources"`
-	Semaphores []SemaphoreClaim `json:"semaphores,omitempty"`
-	// SemaphoresOnly marks a request that draws no host budget even when
-	// Resources is zero: the daemon must not substitute its conservative
-	// default charge. Used for run-level semaphore claims and short-lived
-	// semaphore acquisitions made from inside an already-admitted run.
-	SemaphoresOnly bool `json:"semaphores_only,omitempty"`
+	// charges its conservative default.
+	Resources HostResources `json:"resources"`
 	// SubLease marks an internal lease whose parent run owns finalization.
 	// The controller never finalizes a run row for this participant.
 	SubLease bool `json:"sub_lease,omitempty"`
@@ -196,8 +164,8 @@ type AdmissionRequest struct {
 	Rank int64 `json:"rank,omitempty"`
 }
 
-// Grant admits a request until explicit release, cancellation, eviction, or
-// observed holder-process exit. LeaseToken proves parent admission for child claims.
+// Grant admits a request until explicit release, cancellation or observed
+// holder-process exit. LeaseToken proves parent admission for child claims.
 type Grant struct {
 	RunID      string `json:"run_id"`
 	LeaseToken string `json:"lease_token"`
@@ -205,11 +173,6 @@ type Grant struct {
 	// declared resources, a capped measured charge, or the daemon's
 	// default where the request declared none.
 	Resources HostResources `json:"resources"`
-	// Semaphores names the semaphores the granted lease holds. On a
-	// child attach this is the parent lease's full set, so the child
-	// knows which of its own claims are already covered by the lease and
-	// which it must acquire separately.
-	Semaphores []string `json:"semaphores,omitempty"`
 	// SoleRunUnderLoad is set when the liveness floor is what admitted this
 	// run: the box was otherwise idle of sparkwing work but under enough
 	// external load or reserve that only a sole run could fit. The client
@@ -220,12 +183,9 @@ type Grant struct {
 	ExternalCores float64 `json:"external_cores,omitempty"`
 }
 
-// Queued reports a waiting run's position whenever it changes. Key names
-// the semaphore whose live capacity blocks the run. Host pressure is
-// reported through BlockingReason.
+// Queued reports a waiting run's position whenever it changes.
 type Queued struct {
 	RunID string `json:"run_id"`
-	Key   string `json:"key"`
 	// Position is 1-based; 1 is next to be admitted.
 	Position    int `json:"position"`
 	QueueLength int `json:"queue_length"`
@@ -235,20 +195,15 @@ type Queued struct {
 	BlockingReason string `json:"blocking_reason,omitempty"`
 }
 
-// Evicted reports that a holder lost its lease to a
-// [PolicyCancelOthers] requester. Terminal for the holder's admission:
-// the run winds down cooperatively and must re-request if it wants to
-// run again.
+// Evicted reports that the daemon refused a request. Key names the cause, such
+// as "capacity" or "cancelled".
 type Evicted struct {
-	RunID string `json:"run_id"`
-	Key   string `json:"key"`
-	// SupersededBy is the run whose admission evicted this holder.
-	SupersededBy string `json:"superseded_by"`
-	Policy       Policy `json:"policy"`
+	RunID  string `json:"run_id"`
+	Key    string `json:"key"`
+	Policy Policy `json:"policy"`
 	// Reason is a one-line human explanation naming the offending input
 	// and its value when the daemon rejects a request as malformed, so the
-	// client surfaces a cause rather than a bare policy key. Empty for
-	// ordinary cancel_others evictions and older daemons.
+	// client surfaces a cause rather than a bare policy key.
 	Reason string `json:"reason,omitempty"`
 }
 
@@ -393,8 +348,7 @@ type ProcessUsage struct {
 	AverageMemoryBytes uint64  `json:"average_memory_bytes"`
 }
 
-// Holder is one run holding admission, including a run carrying
-// a zero-cost orchestration lease, as reported in a [QueueState].
+// Holder is one run holding admission, as reported in a [QueueState].
 type Holder struct {
 	// Usage is live process-tree measurement, separate from reserved capacity.
 	Usage *ProcessUsage `json:"usage,omitempty"`
@@ -411,12 +365,6 @@ type Holder struct {
 	// display. Empty when the run did not report one (a non-git launch
 	// directory, or a lease that survived a daemon restart).
 	Repo string `json:"repo,omitempty"`
-	// Parent, when non-empty, names the holder this run is attached to:
-	// the run rides its parent's lease and draws no budget of its own.
-	Parent string `json:"parent,omitempty"`
-	// ParentParticipantID is the daemon lease key for Parent when that
-	// key differs from Parent.
-	ParentParticipantID string `json:"parent_participant_id,omitempty"`
 	// ElapsedMS is how long the run has held its lease, in
 	// milliseconds.
 	ElapsedMS int64 `json:"elapsed_ms"`
@@ -426,9 +374,6 @@ type Holder struct {
 	Burst bool `json:"burst,omitempty"`
 	// Semaphores names the semaphores the holder occupies.
 	Semaphores []string `json:"semaphores,omitempty"`
-	// ConnectionOnly marks a zero-cost orchestration lease used for lifecycle
-	// and finalization. It holds no host or semaphore resource.
-	ConnectionOnly bool `json:"connection_only,omitempty"`
 	// CostSource names how Resources was resolved ("pin", "measured",
 	// "default"). Empty for leases whose source did not survive a daemon
 	// restart.
@@ -451,12 +396,6 @@ type Holder struct {
 	// holder. Set only when Stalled is true; it never names a
 	// destructive host verb.
 	Recovery string `json:"recovery,omitempty"`
-	// AdmissionWaiting marks an orchestration lease whose active work is
-	// queued in a child admission request. ActiveWaiterParticipantIDs names
-	// those child requests so clients can present one run lifecycle while
-	// retaining the lease and queue hierarchy.
-	AdmissionWaiting           bool     `json:"admission_waiting,omitempty"`
-	ActiveWaiterParticipantIDs []string `json:"active_waiter_participant_ids,omitempty"`
 	// Contended marks a holder that is measurably slower than its profile
 	// while the host is saturated -- throttled by contention rather than
 	// wedged (which is Stalled) or legitimately long. It is a flag only;
@@ -510,7 +449,6 @@ type Waiter struct {
 	BackfillDelayMS int64         `json:"backfill_delay_ms,omitempty"`
 	Resources       HostResources `json:"resources"`
 	Burst           bool          `json:"burst,omitempty"`
-	Semaphores      []string      `json:"semaphores,omitempty"`
 	// WaitingOn names the resources the waiter lacks room for right now
 	// -- host dimensions ("cores", "memory") and full semaphore keys.
 	// Empty means the waiter is held only by admission order behind a
@@ -752,12 +690,6 @@ type EventsWindow struct {
 	// MedianWaitMS is the median submit-to-grant wait across those
 	// grants, in milliseconds.
 	MedianWaitMS int64 `json:"median_wait_ms"`
-	// Evictions counts holders superseded under cancel_others, per
-	// contested key.
-	Evictions []EvictionCount `json:"evictions,omitempty"`
-	// QueueTimeouts is how many waiters abandoned the queue when a
-	// bounded OnLimit:Queue wait elapsed.
-	QueueTimeouts int `json:"queue_timeouts,omitempty"`
 	// Cancellations is how many queued or running admissions were
 	// cancelled (operator cancel, interrupt, or a waiter's process
 	// going away).
@@ -780,13 +712,6 @@ type EventsWindow struct {
 	// view and doctor. Empty when no request was rejected and for older
 	// daemons.
 	Rejections []RejectionCount `json:"rejections,omitempty"`
-}
-
-// EvictionCount is one contested key's eviction tally in an
-// [EventsWindow].
-type EvictionCount struct {
-	Key   string `json:"key"`
-	Count int    `json:"count"`
 }
 
 // RejectionCount is one malformed-request cause's tally in an

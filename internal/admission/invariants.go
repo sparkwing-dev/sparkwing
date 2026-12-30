@@ -1,29 +1,28 @@
 package admission
 
 import (
+	"cmp"
 	"fmt"
 	"sort"
 )
 
 func (l *Ledger) mustHoldInvariants() {
-	if err := l.invariantViolation(); err != nil {
+	if err := cmp.Or(l.stateViolation(), l.strandedWaiter()); err != nil {
 		panic(fmt.Sprintf("admission: ledger invariant violated: %v", err))
 	}
 }
 
-func (l *Ledger) invariantViolation() error {
+func (l *Ledger) stateViolation() error {
 	if err := l.hostInvariant(); err != nil {
 		return err
 	}
 	if err := l.leaseInvariants(); err != nil {
 		return err
 	}
-	if err := l.semaphoreInvariants(); err != nil {
-		return err
-	}
-	if err := l.waiterInvariants(); err != nil {
-		return err
-	}
+	return l.waiterInvariants()
+}
+
+func (l *Ledger) strandedWaiter() error {
 	if i := l.nextPromotable(); i >= 0 {
 		return fmt.Errorf("waiter %q fits free capacity but is still queued", l.waiters[i].spec.id)
 	}
@@ -90,25 +89,11 @@ func (l *Ledger) burstCoreOvercommitAt(total int64) bool {
 }
 
 func (l *Ledger) leaseInvariants() error {
-	members := 0
 	seenSeq := make(map[uint64]bool, len(l.leases))
 	for _, id := range l.sortedLeaseIDs() {
 		le := l.leases[id]
 		if le.id != id {
 			return fmt.Errorf("lease %s indexed under %s", le.id, id)
-		}
-		if len(le.members) == 0 {
-			return fmt.Errorf("lease %s is alive with no members", id)
-		}
-		for m := range le.orphaned {
-			if _, member := le.members[m]; !member {
-				return fmt.Errorf("lease %s marks %q orphaned, which is not its member", id, m)
-			}
-		}
-		for m := range le.dependents {
-			if _, live := l.memberOf[m]; !live {
-				return fmt.Errorf("lease %s has dependent %q, which holds no lease", id, m)
-			}
 		}
 		if le.seq == 0 || le.seq > l.leaseSeq {
 			return fmt.Errorf("lease %s seq %d outside counter %d", id, le.seq, l.leaseSeq)
@@ -123,96 +108,17 @@ func (l *Ledger) leaseInvariants() error {
 		if l.tokens[le.token] != id {
 			return fmt.Errorf("lease %s token not indexed", id)
 		}
-		for m := range le.members {
-			if l.memberOf[m] != id {
-				return fmt.Errorf("member %q of lease %s not indexed", m, id)
-			}
-		}
-		members += len(le.members)
-		for _, c := range le.claims {
-			if err := l.holdMatchesClaim(id, c); err != nil {
-				return err
-			}
+		if l.leaseOf[le.requestID] != id {
+			return fmt.Errorf("holder %q of lease %s not indexed", le.requestID, id)
 		}
 	}
-	if members != len(l.memberOf) {
-		return fmt.Errorf("member index has %d entries, leases have %d members", len(l.memberOf), members)
+	if len(l.leaseOf) != len(l.leases) {
+		return fmt.Errorf("holder index has %d entries for %d leases", len(l.leaseOf), len(l.leases))
 	}
 	if len(l.tokens) != len(l.leases) {
 		return fmt.Errorf("token index has %d entries for %d leases", len(l.tokens), len(l.leases))
 	}
 	return nil
-}
-
-func (l *Ledger) holdMatchesClaim(id LeaseID, c claim) error {
-	sem := l.sems[c.key]
-	if sem == nil {
-		return fmt.Errorf("lease %s claims semaphore %q which has no state", id, c.key)
-	}
-	matches := 0
-	for _, h := range sem.holds {
-		if h.lease != id {
-			continue
-		}
-		matches++
-		if h.cost != c.cost || h.capacity != c.capacity {
-			return fmt.Errorf("lease %s hold on %q (%d/%d) disagrees with its claim (%d/%d)",
-				id, c.key, h.cost, h.capacity, c.cost, c.capacity)
-		}
-	}
-	if matches != 1 {
-		return fmt.Errorf("lease %s has %d holds on semaphore %q, want 1", id, matches, c.key)
-	}
-	return nil
-}
-
-func (l *Ledger) semaphoreInvariants() error {
-	keys := make([]string, 0, len(l.sems))
-	for key := range l.sems {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		sem := l.sems[key]
-		if len(sem.holds) == 0 {
-			return fmt.Errorf("semaphore %q tracked with no holds", key)
-		}
-		if sem.lastCapacity < 1 {
-			return fmt.Errorf("semaphore %q last capacity %d", key, sem.lastCapacity)
-		}
-		for _, h := range sem.holds {
-			le, ok := l.leases[h.lease]
-			if !ok {
-				return fmt.Errorf("semaphore %q hold references dead lease %s", key, h.lease)
-			}
-			if !leaseClaims(le, key) {
-				return fmt.Errorf("semaphore %q hold by lease %s has no matching claim", key, h.lease)
-			}
-			if h.cost < 0 || h.capacity < 1 || h.cost > h.capacity {
-				return fmt.Errorf("semaphore %q hold by lease %s has cost %d capacity %d", key, h.lease, h.cost, h.capacity)
-			}
-			if h.superseded && h.supersededBy == "" {
-				return fmt.Errorf("semaphore %q superseded hold by lease %s names no superseder", key, h.lease)
-			}
-			if !h.superseded && h.supersededBy != "" {
-				return fmt.Errorf("semaphore %q live hold by lease %s names superseder %s", key, h.lease, h.supersededBy)
-			}
-		}
-		used := l.semUsed(key)
-		if eff := l.semEffectiveCapacity(key, 0); used > eff {
-			return fmt.Errorf("semaphore %q live cost %d exceeds effective capacity %d", key, used, eff)
-		}
-	}
-	return nil
-}
-
-func leaseClaims(le *lease, key string) bool {
-	for _, c := range le.claims {
-		if c.key == key {
-			return true
-		}
-	}
-	return false
 }
 
 func (l *Ledger) waiterInvariants() error {
@@ -234,7 +140,7 @@ func (l *Ledger) waiterInvariants() error {
 			return fmt.Errorf("participant %q waits twice", w.spec.id)
 		}
 		seen[w.spec.id] = true
-		if _, holds := l.memberOf[w.spec.id]; holds {
+		if _, holds := l.leaseOf[w.spec.id]; holds {
 			return fmt.Errorf("participant %q both holds and waits", w.spec.id)
 		}
 	}
@@ -252,7 +158,7 @@ func (l *Ledger) ownerRankInvariant(ownerID string, ownerAdmit, admit uint64, su
 		}
 		return nil
 	}
-	if ownerLeaseID, ok := l.memberOf[ownerID]; ok && l.leases[ownerLeaseID].admit != ownerAdmit {
+	if ownerLeaseID, ok := l.leaseOf[ownerID]; ok && l.leases[ownerLeaseID].admit != ownerAdmit {
 		return fmt.Errorf("%s owner admission %d differs from live owner %q admission %d",
 			subject, ownerAdmit, ownerID, l.leases[ownerLeaseID].admit)
 	}

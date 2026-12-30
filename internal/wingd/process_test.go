@@ -204,8 +204,7 @@ func TestProcess_ElectionRaceSingleDaemon(t *testing.T) {
 		holders[i] = startProc(t, "hold",
 			"--home", home,
 			"--run", "r"+strconv.Itoa(i),
-			"--sem", "election-"+strconv.Itoa(i),
-			"--semaphores-only",
+			"--cores", "0.1",
 		)
 	}
 	for i, h := range holders {
@@ -226,34 +225,14 @@ func TestProcess_ClientKillReleasesAndPromotes(t *testing.T) {
 	}
 	home := shortHome(t)
 	stopProcessDaemonOnCleanup(t, home)
-	a := startProc(t, "hold", "--home", home, "--run", "a", "--sem", "lock")
+	a := startProc(t, "hold", "--home", home, "--run", "a", "--cores", "1000")
 	a.waitOK(10 * time.Second)
 
-	b := startProc(t, "hold", "--home", home, "--run", "b", "--sem", "lock")
+	b := startProc(t, "hold", "--home", home, "--run", "b", "--cores", "1000")
 	b.waitQueued(5 * time.Second)
 
 	a.kill()
 	b.waitOK(5 * time.Second)
-}
-
-func TestProcess_CancelOthersEvictsHolderAcrossProcesses(t *testing.T) {
-	if testing.Short() {
-		t.Skip("process test skipped in -short")
-	}
-	home := shortHome(t)
-	stopProcessDaemonOnCleanup(t, home)
-	victim := startProc(t, "hold", "--home", home, "--run", "victim",
-		"--sem", "lock", "--sem-policy", "cancel_others", "--semaphores-only")
-	victim.waitOK(10 * time.Second)
-
-	aggressor := startProc(t, "hold", "--home", home, "--run", "aggressor",
-		"--sem", "lock", "--sem-policy", "cancel_others", "--semaphores-only")
-	aggressor.waitOK(10 * time.Second)
-
-	got := victim.waitLine("EVICTED ", 10*time.Second)
-	if !strings.Contains(got, "lock") || !strings.Contains(got, "aggressor") {
-		t.Fatalf("victim eviction = %q, want the contested key and superseding run named", got)
-	}
 }
 
 func TestProcess_SelfSpawnedDaemonWritesLogFile(t *testing.T) {

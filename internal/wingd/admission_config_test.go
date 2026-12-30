@@ -78,34 +78,32 @@ func TestResolveAdmissionPolicyCustomBounds(t *testing.T) {
 func TestAutoBurstAdmissionByHistory(t *testing.T) {
 	policy := AdmissionPolicy{Mode: admission.ModeAuto, Scheduling: admission.AutoPolicy()}
 	for _, tc := range []struct {
-		name       string
-		cores      float64
-		p99        int64
-		samples    int
-		memory     uint64
-		semaphores []admission.SemaphoreClaim
-		want       admission.DecisionKind
+		name    string
+		cores   float64
+		p99     int64
+		samples int
+		memory  uint64
+		want    admission.DecisionKind
 	}{
-		{"normal short job", 1, 5000, 3, 0, nil, admission.DecisionGranted},
-		{"too few samples", 1, 1000, 2, 0, nil, admission.DecisionQueued},
-		{"too many cores", 2, 1000, 3, 0, nil, admission.DecisionQueued},
-		{"too long", 1, 30001, 3, 0, nil, admission.DecisionQueued},
-		{"memory full", 1, 1000, 3, 1, nil, admission.DecisionQueued},
-		{"semaphore full", 1, 1000, 3, 0, []admission.SemaphoreClaim{{Key: "shared", Capacity: 1, Cost: 1, Policy: admission.PolicyQueue}}, admission.DecisionQueued},
+		{"normal short job", 1, 5000, 3, 0, admission.DecisionGranted},
+		{"too few samples", 1, 1000, 2, 0, admission.DecisionQueued},
+		{"too many cores", 2, 1000, 3, 0, admission.DecisionQueued},
+		{"too long", 1, 30001, 3, 0, admission.DecisionQueued},
+		{"memory full", 1, 1000, 3, 1, admission.DecisionQueued},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ledger, err := admission.New(admission.Config{TotalCores: 4, TotalMemoryBytes: 1024, Scheduling: policy.Scheduling})
 			if err != nil {
 				t.Fatal(err)
 			}
-			holder, _, err := ledger.Submit(admission.Request{ID: "holder", Cores: 4, MemoryBytes: 1024, Semaphores: tc.semaphores})
+			holder, _, err := ledger.Submit(admission.Request{ID: "holder", Cores: 4, MemoryBytes: 1024})
 			if err != nil || holder.Kind != admission.DecisionGranted {
 				t.Fatalf("fill ledger: %v, %v", holder.Kind, err)
 			}
 			history := &wingwire.AdmissionRequest{Class: "normal", ExpectedP99MS: tc.p99, SampleCount: tc.samples}
 			request := admission.Request{
 				ID: "job", Class: "normal", Cores: tc.cores,
-				MemoryBytes: tc.memory, Semaphores: tc.semaphores, ExpectedP99MS: tc.p99,
+				MemoryBytes: tc.memory, ExpectedP99MS: tc.p99,
 				BurstCores: policy.burstEligible(history, wingwire.HostResources{Cores: tc.cores}),
 			}
 			got, _, err := ledger.Submit(request)

@@ -6,8 +6,7 @@ import (
 	"time"
 )
 
-// Mode selects how host-capacity admission decisions are made. Semaphore
-// claims remain deterministic in every mode.
+// Mode selects how host-capacity admission decisions are made.
 type Mode string
 
 const (
@@ -46,7 +45,7 @@ type SchedulingPolicy struct {
 }
 
 // BurstPolicy bounds the single CPU-only lane for well-profiled
-// work. Memory and semaphores never burst.
+// work. Memory never bursts.
 type BurstPolicy struct {
 	MaxCores   float64
 	MaxP99     time.Duration

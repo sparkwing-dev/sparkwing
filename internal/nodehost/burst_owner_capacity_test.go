@@ -82,7 +82,7 @@ func (l *fakeMachineLease) Release() error {
 	return nil
 }
 
-func (l *fakeMachineLease) Watch(func(wingwire.Evicted), func(wingwire.Cancel)) error {
+func (l *fakeMachineLease) Watch(func(wingwire.Cancel)) error {
 	<-l.done
 	return nil
 }

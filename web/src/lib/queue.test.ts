@@ -11,14 +11,9 @@ import {
   fmtCost,
   fmtDuration,
   fmtETA,
-  fmtHolderCost,
   fmtLiveUsage,
-  groupHolders,
   hasDaemon,
   humanBytes,
-  queueLifecycleConnections,
-  queueLifecycleHolders,
-  queueLifecycleRows,
   queueRowID,
   resourceAvailable,
   trimFloat,
@@ -49,26 +44,6 @@ describe("fmtCost", () => {
   });
   it("treats a missing charge as zero cores", () => {
     assert.equal(fmtCost(undefined), "0 cores");
-  });
-});
-
-describe("fmtHolderCost", () => {
-  it("dashes an attached child that rides its parent lease", () => {
-    const child: QueueHolder = {
-      run_id: "c",
-      parent: "p",
-      elapsed_ms: 0,
-      resources: { cores: 2 },
-    };
-    assert.equal(fmtHolderCost(child), "-");
-  });
-  it("charges a top-level holder its own cost", () => {
-    const h: QueueHolder = {
-      run_id: "p",
-      elapsed_ms: 0,
-      resources: { cores: 2 },
-    };
-    assert.equal(fmtHolderCost(h), "2 cores");
   });
 });
 
@@ -174,210 +149,13 @@ describe("externalUnmeasuredNote", () => {
   });
 });
 
-describe("groupHolders", () => {
-  it("nests attached children under their parent", () => {
-    const holders: QueueHolder[] = [
-      { run_id: "p", elapsed_ms: 0, resources: { cores: 2 } },
-      { run_id: "c1", parent: "p", elapsed_ms: 0, resources: {} },
-      { run_id: "c2", parent: "p", elapsed_ms: 0, resources: {} },
-      { run_id: "q", elapsed_ms: 0, resources: { cores: 1 } },
-    ];
-    const groups = groupHolders(holders);
-    assert.equal(groups.length, 2);
-    assert.equal(groups[0].holder.run_id, "p");
-    assert.deepEqual(
-      groups[0].children.map((c) => c.run_id),
-      ["c1", "c2"],
-    );
-    assert.equal(groups[1].holder.run_id, "q");
-  });
-  it("promotes an orphaned child whose parent is absent", () => {
-    const holders: QueueHolder[] = [
-      { run_id: "c", parent: "gone", elapsed_ms: 0, resources: { cores: 1 } },
-    ];
-    const groups = groupHolders(holders);
-    assert.equal(groups.length, 1);
-    assert.equal(groups[0].holder.run_id, "c");
-    assert.equal(groups[0].children.length, 0);
-  });
+describe("queueRowID", () => {
   it("keeps participant rows distinct when they share an owner run", () => {
-    const holders: QueueHolder[] = [
-      {
-        run_id: "run-1",
-        participant_id: "run-1/node-host/YnVpbGQ",
-        elapsed_ms: 0,
-        resources: { cores: 1 },
-      },
-      {
-        run_id: "run-1",
-        participant_id: "run-1/node-semaphore/YnVpbGQ",
-        elapsed_ms: 0,
-        resources: {},
-      },
-      {
-        run_id: "run-1",
-        participant_id: "child-key",
-        parent: "run-1",
-        parent_participant_id: "run-1/node-host/YnVpbGQ",
-        elapsed_ms: 0,
-        resources: {},
-      },
-    ];
-    const groups = groupHolders(holders);
-    assert.equal(groups.length, 2);
-    assert.deepEqual(
-      groups.map((g) => queueRowID(g.holder)),
-      ["run-1/node-host/YnVpbGQ", "run-1/node-semaphore/YnVpbGQ"],
+    assert.equal(
+      queueRowID({ run_id: "run-1", participant_id: "run-1/node-host/YnVpbGQ" }),
+      "run-1/node-host/YnVpbGQ",
     );
-    assert.deepEqual(groups[0].children.map(queueRowID), ["child-key"]);
-    assert.deepEqual(groups[1].children.map(queueRowID), []);
-  });
-});
-
-describe("queueLifecycleRows", () => {
-  it("hides an orchestration lease while its active node waits", () => {
-    const holders: QueueHolder[] = [
-      {
-        run_id: "run-1",
-        elapsed_ms: 90_000,
-        resources: {},
-        semaphores: ["gate"],
-        stalled: true,
-        admission_waiting: true,
-        active_waiter_participant_ids: ["run-1/node-host/YnVpbGQ"],
-      },
-      {
-        run_id: "other",
-        elapsed_ms: 30_000,
-        resources: { cores: 1 },
-      },
-    ];
-    const visible = queueLifecycleRows(holders, [
-      {
-        run_id: "run-1",
-        participant_id: "run-1/node-host/YnVpbGQ",
-        display_run_id: "run-1/build",
-        position: 1,
-        resources: { cores: 6 },
-        waiting_ms: 30_000,
-      },
-    ]);
-    assert.deepEqual(
-      visible.map((h) => h.run_id),
-      ["other"],
-    );
-  });
-
-  it("keeps a genuinely idle holder visible", () => {
-    const holder: QueueHolder = {
-      run_id: "wedged",
-      elapsed_ms: 90_000,
-      resources: {},
-      stalled: true,
-      connection_only: true,
-    };
-    assert.deepEqual(queueLifecycleRows([holder], []), [holder]);
-  });
-});
-
-describe("queueLifecycleHolders", () => {
-  it("counts a running pipeline once", () => {
-    const holders: QueueHolder[] = [
-      {
-        run_id: "run-active",
-        pipeline: "pre-push",
-        elapsed_ms: 12_000,
-        resources: {},
-        connection_only: true,
-      },
-      {
-        run_id: "run-active",
-        participant_id: "run-active/node-host/dGVzdA",
-        display_run_id: "run-active/pre-push",
-        pipeline: "pre-push",
-        elapsed_ms: 12_000,
-        resources: { cores: 4 },
-      },
-    ];
-    assert.deepEqual(queueLifecycleHolders(holders, []).map(queueRowID), [
-      "run-active/node-host/dGVzdA",
-    ]);
-  });
-
-  it("counts a lease the daemon left unmarked", () => {
-    const holders: QueueHolder[] = [
-      {
-        run_id: "run-gate",
-        elapsed_ms: 5_000,
-        resources: {},
-        semaphores: ["deploy"],
-      },
-    ];
-    assert.deepEqual(queueLifecycleHolders(holders, []).map(queueRowID), [
-      "run-gate",
-    ]);
-  });
-
-  it("leaves an idle connection-only lease out of the count", () => {
-    const holder: QueueHolder = {
-      run_id: "wedged",
-      elapsed_ms: 90_000,
-      resources: {},
-      stalled: true,
-      connection_only: true,
-    };
-    assert.deepEqual(queueLifecycleHolders([holder], []), []);
-  });
-});
-
-describe("queueLifecycleConnections", () => {
-  it("takes the lease the holder table leaves out", () => {
-    const holders: QueueHolder[] = [
-      {
-        run_id: "run-active",
-        pipeline: "pre-push",
-        elapsed_ms: 12_000,
-        resources: {},
-        connection_only: true,
-      },
-      {
-        run_id: "run-active",
-        participant_id: "run-active/node-host/dGVzdA",
-        display_run_id: "run-active/pre-push",
-        pipeline: "pre-push",
-        elapsed_ms: 12_000,
-        resources: { cores: 4 },
-      },
-    ];
-    assert.deepEqual(queueLifecycleConnections(holders).map(queueRowID), [
-      "run-active",
-    ]);
-  });
-
-  it("lists an orchestration lease whose node is queued", () => {
-    const holders: QueueHolder[] = [
-      {
-        run_id: "run-1",
-        elapsed_ms: 90_000,
-        resources: {},
-        connection_only: true,
-        admission_waiting: true,
-        active_waiter_participant_ids: ["run-1/node-host/YnVpbGQ"],
-      },
-    ];
-    const waiters = [
-      {
-        run_id: "run-1",
-        participant_id: "run-1/node-host/YnVpbGQ",
-        position: 1,
-        resources: { cores: 6 },
-        waiting_ms: 30_000,
-      },
-    ];
-    assert.deepEqual(queueLifecycleHolders(holders, waiters), []);
-    assert.deepEqual(queueLifecycleConnections(holders).map(queueRowID), [
-      "run-1",
-    ]);
+    assert.equal(queueRowID({ run_id: "run-1" }), "run-1");
   });
 });
 
@@ -387,12 +165,11 @@ describe("eventsLine", () => {
       window_ms: 24 * 3_600_000,
       runs: 12,
       median_wait_ms: 3000,
-      evictions: [{ key: "deploy", count: 2 }],
       cancellations: 1,
     });
     assert.equal(
       line,
-      "last 24h: 12 runs, median wait 3s, 2 evictions (key: deploy), 1 cancellation",
+      "last 24h: 12 runs, median wait 3s, 1 cancellation",
     );
   });
   it("shows a zero median as 0s, not a dash, when runs occurred", () => {

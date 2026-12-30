@@ -121,7 +121,6 @@ type actor struct {
 	runID    string
 	cmd      *exec.Cmd
 	cores    float64
-	sems     []string
 	wedged   bool
 	granted  bool
 	rejected bool
@@ -302,14 +301,6 @@ func (h *harness) spawn(wedged bool) {
 		args = append(args, "--cores", "0.2", "--ignore-term")
 		a.wedged = true
 		a.cores = 0.2
-	} else if h.rng.Intn(2) == 0 {
-		key := []string{"lockA", "lockB", "deploy"}[h.rng.Intn(3)]
-		capv := 1 + h.rng.Intn(3)
-		pol := weightedPolicy(h.rng)
-		sem := fmt.Sprintf("%s:%d:1:%s", key, capv, pol)
-		args = append(args, "--cores", "0.1", "--sem", sem)
-		a.cores = 0.1
-		a.sems = []string{key}
 	} else {
 		cores := []float64{0.1, 0.25, 0.5, 1, 2}[h.rng.Intn(5)]
 		args = append(args, "--cores", strconv.FormatFloat(cores, 'f', -1, 64))
@@ -550,7 +541,8 @@ func (h *harness) hammerCLI() {
 	verbs := [][]string{{"daemon", "events", "--limit", "5"}, {"info"}}
 	verb := verbs[h.rng.Intn(len(verbs))]
 	cmd := procenv.ControlCommand(
-		append(os.Environ(), "SPARKWING_HOME="+h.home), h.sparkBin, verb...)
+		append(os.Environ(), "SPARKWING_HOME="+h.home), h.sparkBin, verb...,
+	)
 
 	event := event{Kind: "cli", Detail: strings.Join(verb, " ")}
 	if err := cmd.Run(); err != nil {
@@ -1154,17 +1146,4 @@ func (h *harness) fail(oracle string, violations []string, qs wingwire.QueueStat
 func dialUnix(sock string, timeout time.Duration) (net.Conn, error) {
 	d := net.Dialer{Timeout: timeout}
 	return d.Dial("unix", sock)
-}
-
-func weightedPolicy(rng *rand.Rand) wingwire.Policy {
-	switch r := rng.Float64(); {
-	case r < 0.6:
-		return wingwire.PolicyQueue
-	case r < 0.75:
-		return wingwire.PolicyFail
-	case r < 0.85:
-		return wingwire.PolicySkip
-	default:
-		return wingwire.PolicyCancelOthers
-	}
 }

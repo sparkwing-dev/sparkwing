@@ -75,7 +75,6 @@ type Daemon struct {
 	byRun              map[string]*conn
 	leaseRun           map[admission.LeaseID]string
 	leaseCharge        map[admission.LeaseID]wingwire.HostResources
-	leaseMembers       map[admission.LeaseID][]string
 	cancelledRuns      map[string]struct{}
 	cancelledRunOrder  []string
 	draining           bool
@@ -193,7 +192,6 @@ func New(cfg Config) (*Daemon, error) {
 		measuredPIDs:     map[int]struct{}{},
 		leaseRun:         map[admission.LeaseID]string{},
 		leaseCharge:      map[admission.LeaseID]wingwire.HostResources{},
-		leaseMembers:     map[admission.LeaseID][]string{},
 		cancelledRuns:    map[string]struct{}{},
 	}, nil
 }
@@ -519,7 +517,7 @@ func softCoreCostSource(costSource wingwire.CostSource) bool {
 	}
 }
 
-func requestFromWireWithMetadata(runID, ownerRunID string, res wingwire.HostResources, sems []wingwire.SemaphoreClaim, costSource wingwire.CostSource, priority int, class string, expectedP99MS int64) admission.Request {
+func requestFromWireWithMetadata(runID, ownerRunID string, res wingwire.HostResources, costSource wingwire.CostSource, priority int, class string, expectedP99MS int64) admission.Request {
 	req := admission.Request{
 		ID:            runID,
 		OwnerID:       ownerRunID,
@@ -533,26 +531,7 @@ func requestFromWireWithMetadata(runID, ownerRunID string, res wingwire.HostReso
 	if res.MemoryBytes > 0 {
 		req.MemoryBytes = uint64(res.MemoryBytes)
 	}
-	for _, s := range sems {
-		req.Semaphores = append(req.Semaphores, admission.SemaphoreClaim{
-			Key:      s.Name,
-			Capacity: s.Capacity,
-			Cost:     s.Cost,
-			Policy:   admission.Policy(s.Policy),
-		})
-	}
 	return req
-}
-
-func semNames(sems []wingwire.SemaphoreClaim) []string {
-	if len(sems) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(sems))
-	for _, s := range sems {
-		out = append(out, s.Name)
-	}
-	return out
 }
 
 func (d *Daemon) idleGrantableCoresLocked() float64 {
@@ -616,20 +595,8 @@ func (d *Daemon) runCancelledLocked(runID string) bool {
 	if _, cancelled := d.cancelledRuns[runID]; cancelled {
 		return true
 	}
-	if _, cancelled := d.cancelledRuns[string(wingwire.HolderRef(runID).RunID())]; cancelled {
-		return true
-	}
-	return d.ledger.Orphaned(runID)
-}
-
-func leaseSemaphores(snap admission.Snapshot, id admission.LeaseID) []string {
-	for _, ls := range snap.Leases {
-		if ls.ID != id {
-			continue
-		}
-		return claimKeys(ls.Claims)
-	}
-	return nil
+	_, cancelled := d.cancelledRuns[string(wingwire.HolderRef(runID).RunID())]
+	return cancelled
 }
 
 func (d *Daemon) beginDrain() (int, error) {

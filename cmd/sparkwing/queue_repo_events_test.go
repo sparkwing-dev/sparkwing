@@ -14,15 +14,14 @@ func repoQueueState() wingwire.QueueState {
 	qs.Holders[0].Repo = "webapp"
 	qs.Holders = append(qs.Holders, wingwire.Holder{
 		RunID: "run-child", Pipeline: "deploy-child", Repo: "webapp",
-		Parent: "run-holder", ElapsedMS: 30000,
+		ElapsedMS: 30000,
 	})
 	qs.Waiters[0].Repo = "api-server"
 	qs.Events = &wingwire.EventsWindow{
-		WindowMS:      24 * 60 * 60 * 1000,
-		Runs:          142,
-		MedianWaitMS:  4000,
-		Evictions:     []wingwire.EvictionCount{{Key: "land", Count: 3}},
-		QueueTimeouts: 1,
+		WindowMS:     24 * 60 * 60 * 1000,
+		Runs:         142,
+		MedianWaitMS: 4000,
+		Contended:    3,
 	}
 	return qs
 }
@@ -57,40 +56,13 @@ func TestRenderQueue_PrettyRendersRepolessRowsAsDash(t *testing.T) {
 	}
 }
 
-func TestRenderQueue_PrettyIndentsAttachedChildUnderParent(t *testing.T) {
-	var buf bytes.Buffer
-	if err := renderQueue(&buf, repoQueueState(), "pretty"); err != nil {
-		t.Fatalf("render: %v", err)
-	}
-	out := buf.String()
-	lines := strings.Split(out, "\n")
-	parentIdx, childIdx := -1, -1
-	for i, line := range lines {
-		if strings.HasPrefix(line, "run-holder") {
-			parentIdx = i
-		}
-		if strings.Contains(line, "run-child (attached)") {
-			childIdx = i
-			if !strings.HasPrefix(line, "  ") {
-				t.Errorf("attached child row not indented: %q", line)
-			}
-		}
-	}
-	if parentIdx == -1 || childIdx == -1 {
-		t.Fatalf("parent or child row missing:\n%s", out)
-	}
-	if childIdx != parentIdx+1 {
-		t.Errorf("child row not directly under parent (parent line %d, child line %d):\n%s", parentIdx, childIdx, out)
-	}
-}
-
 func TestRenderQueue_PrettyEventsLineOmitsZeroCategories(t *testing.T) {
 	var buf bytes.Buffer
 	if err := renderQueue(&buf, repoQueueState(), "pretty"); err != nil {
 		t.Fatalf("render: %v", err)
 	}
 	out := buf.String()
-	if !strings.Contains(out, "last 24h: 142 runs, median wait 4s, 3 evictions (key: land), 1 queue-timeout") {
+	if !strings.Contains(out, "last 24h: 142 runs, median wait 4s, 3 contended") {
 		t.Fatalf("events line missing or wrong:\n%s", out)
 	}
 	if strings.Contains(out, "cancellation") {
@@ -108,13 +80,12 @@ func TestRenderQueue_PrettyOmitsEventsLineWithoutWindow(t *testing.T) {
 	}
 }
 
-func TestFmtEventsLine_SingularAndMultiKeyForms(t *testing.T) {
+func TestFmtEventsLine_SingularAndPluralForms(t *testing.T) {
 	line := fmtEventsLine(&wingwire.EventsWindow{
 		WindowMS: 24 * 60 * 60 * 1000, Runs: 1, MedianWaitMS: 500,
-		Evictions:     []wingwire.EvictionCount{{Key: "deploy", Count: 1}, {Key: "land", Count: 2}},
-		Cancellations: 2,
+		Cancellations: 2, Contended: 3,
 	})
-	want := "last 24h: 1 run, median wait 1s, 3 evictions (keys: deploy, land), 2 cancellations"
+	want := "last 24h: 1 run, median wait 1s, 2 cancellations, 3 contended"
 	if line != want {
 		t.Errorf("fmtEventsLine = %q, want %q", line, want)
 	}
@@ -123,7 +94,7 @@ func TestFmtEventsLine_SingularAndMultiKeyForms(t *testing.T) {
 	}
 }
 
-func TestRenderQueue_JSONCarriesRepoParentAndEvents(t *testing.T) {
+func TestRenderQueue_JSONCarriesRepoAndEvents(t *testing.T) {
 	var buf bytes.Buffer
 	if err := renderQueue(&buf, repoQueueState(), "json"); err != nil {
 		t.Fatalf("render json: %v", err)
@@ -135,36 +106,28 @@ func TestRenderQueue_JSONCarriesRepoParentAndEvents(t *testing.T) {
 	if got.Holders[0].Repo != "webapp" || got.Waiters[0].Repo != "api-server" {
 		t.Errorf("repo fields lost: %+v", got)
 	}
-	if got.Holders[1].Parent != "run-holder" {
-		t.Errorf("child parent field lost: %+v", got.Holders[1])
-	}
-	if got.Events == nil || got.Events.Runs != 142 || got.Events.Evictions[0].Key != "land" {
+	if got.Events == nil || got.Events.Runs != 142 || got.Events.Contended != 3 {
 		t.Errorf("events window lost: %+v", got.Events)
 	}
 }
 
-func TestRenderQueue_PlainCarriesRepoAndParent(t *testing.T) {
+func TestRenderQueue_PlainCarriesRepo(t *testing.T) {
 	var buf bytes.Buffer
 	if err := renderQueue(&buf, repoQueueState(), "plain"); err != nil {
 		t.Fatalf("render plain: %v", err)
 	}
 	out := buf.String()
-	var parentRec, childRec, waiterRec string
+	var holderRec, waiterRec string
 	for _, line := range strings.Split(out, "\n") {
 		switch {
 		case strings.HasPrefix(line, "holder\trun-holder"):
-			parentRec = line
-		case strings.HasPrefix(line, "holder\trun-child"):
-			childRec = line
+			holderRec = line
 		case strings.HasPrefix(line, "waiter\t"):
 			waiterRec = line
 		}
 	}
-	if !strings.Contains(parentRec, "\twebapp\t") {
-		t.Errorf("holder record missing repo: %q", parentRec)
-	}
-	if !strings.Contains(childRec, "\trun-holder\t") {
-		t.Errorf("child record missing parent: %q", childRec)
+	if !strings.Contains(holderRec, "\twebapp\t") {
+		t.Errorf("holder record missing repo: %q", holderRec)
 	}
 	if !strings.Contains(waiterRec, "\tapi-server\t") {
 		t.Errorf("waiter record missing repo: %q", waiterRec)

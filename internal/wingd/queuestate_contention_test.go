@@ -21,9 +21,6 @@ func TestDeepQueueEstimateLeavesDaemonLockAvailable(t *testing.T) {
 			cores = 5
 		}
 		request := admission.Request{ID: id, Cores: cores, MemoryBytes: uint64(1+i%3) << 30}
-		if i%4 == 0 {
-			request.Semaphores = []admission.SemaphoreClaim{{Key: "heavy", Capacity: 3, Cost: 1}}
-		}
 		if _, _, err := d.ledger.Submit(request); err != nil {
 			t.Fatal(err)
 		}
@@ -39,7 +36,7 @@ func TestDeepQueueEstimateLeavesDaemonLockAvailable(t *testing.T) {
 		qs := d.readQueueStateWithEstimator(func(qs *wingwire.QueueState, snap admission.Snapshot) {
 			close(entered)
 			<-release
-			annotateSemaphoreETA(qs, snap)
+			annotateQueueETA(qs, snap)
 		})
 		finished <- len(qs.Waiters)
 	}()

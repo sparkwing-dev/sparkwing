@@ -71,7 +71,7 @@ func (d *Daemon) startCommittedEnforcementLocked() {
 	}
 }
 
-// safety: an evicted, cancelled or released ticket can keep its lease and connection, so only the ticket's granted
+// safety: a cancelled or released ticket can keep its lease and connection, so only the ticket's granted
 // state on the same lease and root, held by the run's current participant, makes a holder enforceable.
 func (d *Daemon) holderStillGrantedLocked(e holderEnforcement) bool {
 	ticket := d.admissionTickets[e.ticketID]

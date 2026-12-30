@@ -269,14 +269,13 @@ func groupReason(scope string) string {
 func (t jobTimeline) machineWait(since time.Time) jobWait {
 	var payload struct {
 		Reason   string `json:"blocking_reason"`
-		Key      string `json:"key"`
 		Position int    `json:"position"`
 	}
 	if err := json.Unmarshal(t.queuePayload, &payload); err != nil {
 		return jobWait{runstate.WaitUnknown, "unknown: this job's machine queue record could not be read", since}
 	}
 	if payload.Reason == "" {
-		payload.Reason = fmt.Sprintf("queue position %d, waiting on %s", payload.Position, payload.Key)
+		payload.Reason = fmt.Sprintf("queue position %d", payload.Position)
 	}
 	return jobWait{runstate.WaitMachineCapacity, "waiting for local CPU admission: " + payload.Reason, since}
 }

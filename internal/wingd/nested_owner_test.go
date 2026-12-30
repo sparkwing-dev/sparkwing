@@ -107,11 +107,11 @@ func TestSubLeaseFromAnUnrelatedRunKeepsNoOwner(t *testing.T) {
 	if other.Grant == nil {
 		t.Fatalf("other = %+v", other)
 	}
-	sub := policyRequest(t, d, wingwire.AdmissionRequest{RunID: "other-run/plan-sems", OwnerRunID: "other-run", OwnerLeaseToken: holder.Grant.LeaseToken, SemaphoresOnly: true, SubLease: true, Semaphores: []wingwire.SemaphoreClaim{{Name: "grp", Capacity: 1, Cost: 1, Policy: wingwire.PolicyQueue}}})
+	sub := policyRequest(t, d, wingwire.AdmissionRequest{RunID: "other-run/sub", OwnerRunID: "other-run", OwnerLeaseToken: holder.Grant.LeaseToken, SubLease: true, Resources: wingwire.HostResources{Cores: 0.1}})
 	if sub.Grant == nil {
 		t.Fatalf("sub = %+v", sub)
 	}
-	if got := leaseStateFor(t, d, "other-run/plan-sems").OwnerID; got != "" {
+	if got := leaseStateFor(t, d, "other-run/sub").OwnerID; got != "" {
 		t.Fatalf("sub-lease owner = %q, want none", got)
 	}
 }

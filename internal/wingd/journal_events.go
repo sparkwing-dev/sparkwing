@@ -31,7 +31,7 @@ func (d *Daemon) recordJournal(kind string, c *conn, data map[string]any) {
 		}
 	}
 	switch kind {
-	case "grant", "queued", "release", "eviction", "superseded", "backfill", "orphaned", eventCancellation:
+	case "grant", "queued", "release", "backfill", eventCancellation:
 		d.admissionJournal = append(d.admissionJournal, r)
 		return
 	}

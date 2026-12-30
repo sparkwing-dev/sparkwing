@@ -112,9 +112,8 @@ func TestMachineAdmissionRestartPreservesQueueOrderAndGrants(t *testing.T) {
 	if got := ledger.Snapshot(); !reflect.DeepEqual(got, snapshot) {
 		t.Fatalf("restored state differs:\ngot %+v\nwant %+v", got, snapshot)
 	}
-	member := "holder"
 	for i, id := range []string{"first", "second"} {
-		events, err := ledger.Release(holder.ID, member)
+		events, err := ledger.Release(holder.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -122,7 +121,6 @@ func TestMachineAdmissionRestartPreservesQueueOrderAndGrants(t *testing.T) {
 			t.Fatalf("release %d events = %+v; want %s promoted", i, events, id)
 		}
 		holder.ID = events[1].Lease
-		member = id
 	}
 }
 

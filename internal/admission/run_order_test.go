@@ -40,7 +40,7 @@ func burstFinishOrder(t *testing.T, runs, chain int) (finished, served []string)
 		}
 		lease := running[id]
 		delete(running, id)
-		events := mustRelease(t, l, lease, id)
+		events := mustRelease(t, l, lease)
 		run := owners[id]
 		if next[run] == chain {
 			finished = append(finished, fmt.Sprintf("run-%d", run))
@@ -78,18 +78,18 @@ func grantsBeforeNewerRunServed(t *testing.T, arrivals int) int {
 	mustGrant(t, l, Request{ID: "owner-older"})
 	mustGrant(t, l, Request{ID: "owner-newer"})
 	holder := mustGrant(t, l, Request{ID: "holder", Cores: 1})
-	running, member := holder.ID, "holder"
+	running := holder.ID
 	mustQueue(t, l, Request{ID: "newer-node", OwnerID: "owner-newer", Cores: 1})
 	for i := range arrivals {
 		mustQueue(t, l, Request{ID: fmt.Sprintf("older-%02d", i), OwnerID: "owner-older", Cores: 1})
-		for _, event := range mustRelease(t, l, running, member) {
+		for _, event := range mustRelease(t, l, running) {
 			if event.Kind != EventPromoted {
 				continue
 			}
 			if event.RequestID == "newer-node" {
 				return i
 			}
-			running, member = event.Lease, event.RequestID
+			running = event.Lease
 		}
 	}
 	t.Fatalf("newer-node waited through %d older arrivals", arrivals)
@@ -110,18 +110,18 @@ func grantsBeforeLowerPriorityServed(t *testing.T, arrivals int) int {
 		t.Fatalf("New: %v", err)
 	}
 	holder := mustGrant(t, l, Request{ID: "holder", Cores: 1})
-	running, member := holder.ID, "holder"
+	running := holder.ID
 	mustQueue(t, l, Request{ID: "low", Cores: 1, Priority: 9})
 	for i := range arrivals {
 		mustQueue(t, l, Request{ID: fmt.Sprintf("high-%03d", i), Cores: 1, Priority: 10})
-		for _, event := range mustRelease(t, l, running, member) {
+		for _, event := range mustRelease(t, l, running) {
 			if event.Kind != EventPromoted {
 				continue
 			}
 			if event.RequestID == "low" {
 				return i
 			}
-			running, member = event.Lease, event.RequestID
+			running = event.Lease
 		}
 	}
 	t.Fatalf("the priority-9 job waited through %d priority-10 arrivals", arrivals)
@@ -148,7 +148,7 @@ func TestOverdueFittingWaitersRetainArrivalOrderAcrossClasses(t *testing.T) {
 	for i := range 5 {
 		mustQueue(t, l, Request{ID: fmt.Sprintf("later-%d", i), Class: ClassCritical, Priority: 10, Cores: 1})
 	}
-	mustRelease(t, l, holder.ID, "holder")
+	mustRelease(t, l, holder.ID)
 	if got := l.Snapshot().Leases[0].RequestID; got != "first" {
 		t.Fatalf("first fitting overdue waiter lost its turn to %q", got)
 	}
@@ -173,7 +173,7 @@ func TestPriorityAgingWorksWithoutClassAging(t *testing.T) {
 			mustQueue(t, l, Request{ID: "low", Priority: -1, Cores: 1})
 			mustQueue(t, l, Request{ID: "high", Priority: 1, Cores: 1})
 			mustGrant(t, l, Request{ID: "unrelated"})
-			mustRelease(t, l, holder.ID, "holder")
+			mustRelease(t, l, holder.ID)
 			for _, lease := range l.Snapshot().Leases {
 				if lease.MilliCores > 0 && lease.RequestID == tc.first {
 					return
@@ -228,7 +228,7 @@ func TestRelativePriorityRespectsOverdueWaiters(t *testing.T) {
 				if changed, _ := l.SetPriority(tc.target, priority); changed != 1 {
 					t.Fatalf("changed %d priorities, want 1", changed)
 				}
-				mustRelease(t, l, holder.ID, "holder")
+				mustRelease(t, l, holder.ID)
 				want := "later"
 				if after == 1 {
 					want = "first"

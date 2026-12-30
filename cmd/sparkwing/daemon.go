@@ -103,9 +103,6 @@ func explainEvent(r journal.Record) string {
 		if memory > 0 {
 			parts = append(parts, opsview.HumanBytes(int64(memory)))
 		}
-		if r.Data["semaphores"] != nil {
-			parts = append(parts, "semaphore slots")
-		}
 		if len(parts) == 0 {
 			return "Requested admission (" + class + ", priority " + field("priority") + ")"
 		}
@@ -155,18 +152,12 @@ func explainEvent(r journal.Record) string {
 		return "Cancelled by " + requester
 	case "release":
 		return "Released " + field("lease_id")
-	case "superseded":
-		return "Superseded by run " + field("by_run") + ": " + field("reason")
 	case "denied":
 		return "Admission denied: " + field("reason")
 	case "rejected":
 		return "Request rejected: " + field("reason")
 	case "rejection":
 		return "Invalid request rejected: " + field("reason")
-	case "eviction":
-		return "Evicted: " + field("reason")
-	case "queue_timeout":
-		return "Queue wait expired: " + field("reason")
 	case "cancellation":
 		return "Admission cancelled: " + field("reason")
 	case "backfill":

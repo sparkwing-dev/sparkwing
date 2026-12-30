@@ -163,13 +163,11 @@ func ensure(t *testing.T, home, version string) *client.Client {
 	return cl
 }
 
-func semReq(runID, key string, capacity, cost int, policy wingwire.Policy) wingwire.AdmissionRequest {
+// safety: asks for more than half of an 8 GiB machine's memory, so only one such request runs at a time.
+func exclusiveReq(runID string) wingwire.AdmissionRequest {
 	return wingwire.AdmissionRequest{
 		RunID:     wingwire.HolderRef(runID),
-		Resources: wingwire.HostResources{Cores: 0.1},
-		Semaphores: []wingwire.SemaphoreClaim{
-			{Name: key, Capacity: capacity, Cost: cost, Policy: policy},
-		},
+		Resources: wingwire.HostResources{Cores: 0.1, MemoryBytes: 5 << 30},
 	}
 }
 

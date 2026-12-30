@@ -180,19 +180,19 @@ func TestElection_ExactlyOneWinner(t *testing.T) {
 
 func TestPromotionRebroadcastsRemainingWaiterPosition(t *testing.T) {
 	home := shortHome(t)
-	startDaemon(t, wingd.Config{Home: home})
+	startDaemon(t, wingd.Config{Home: home, Sampler: newFakeSampler(8, 8<<30)})
 
 	a := ensure(t, home, "")
-	holder := mustAcquire(t, a, semReq("a", "deploy", 1, 1, wingwire.PolicyQueue))
+	holder := mustAcquire(t, a, exclusiveReq("a"))
 
 	b := ensure(t, home, "")
-	positionsB, resultB := acquireAsync(t, b, semReq("b", "deploy", 1, 1, wingwire.PolicyQueue))
+	positionsB, resultB := acquireAsync(t, b, exclusiveReq("b"))
 	if q := waitQueued(t, positionsB, resultB); q.Position != 1 {
 		t.Fatalf("b initial position = %d, want 1", q.Position)
 	}
 
 	c := ensure(t, home, "")
-	positionsC, resultC := acquireAsync(t, c, semReq("c", "deploy", 1, 1, wingwire.PolicyQueue))
+	positionsC, resultC := acquireAsync(t, c, exclusiveReq("c"))
 	if q := waitQueued(t, positionsC, resultC); q.Position != 2 {
 		t.Fatalf("c initial position = %d, want 2", q.Position)
 	}
@@ -212,74 +212,28 @@ func TestPromotionRebroadcastsRemainingWaiterPosition(t *testing.T) {
 
 func TestPositionRebroadcastKeepsIndependentQueuesSeparate(t *testing.T) {
 	home := shortHome(t)
-	startDaemon(t, wingd.Config{Home: home})
-	semOnly := func(runID, key string) wingwire.AdmissionRequest {
-		return wingwire.AdmissionRequest{
-			RunID:          wingwire.HolderRef(runID),
-			SemaphoresOnly: true,
-			Semaphores: []wingwire.SemaphoreClaim{
-				{Name: key, Capacity: 1, Cost: 1, Policy: wingwire.PolicyQueue},
-			},
-		}
+	startDaemon(t, wingd.Config{Home: home, Sampler: newFakeSampler(4, 8<<30), HeadroomFraction: -1})
+	memReq := func(runID string) wingwire.AdmissionRequest {
+		return wingwire.AdmissionRequest{RunID: wingwire.HolderRef(runID), Resources: wingwire.HostResources{MemoryBytes: 8 << 30}}
 	}
 
-	a := ensure(t, home, "")
-	holderA := mustAcquire(t, a, semOnly("a", "deploy-a"))
-	b := ensure(t, home, "")
-	mustAcquire(t, b, semOnly("b", "deploy-b"))
-	c := ensure(t, home, "")
-	mustAcquire(t, c, semOnly("c", "deploy-c"))
+	coresHolder := mustAcquire(t, ensure(t, home, ""), coreReq("cores-holder", 4))
+	mustAcquire(t, ensure(t, home, ""), memReq("memory-holder"))
 
-	waitA := ensure(t, home, "")
-	_, resultWaitA := acquireAsync(t, waitA, semOnly("wait-a", "deploy-a"))
-	waitB := ensure(t, home, "")
-	waitBPositions, waitBResult := acquireAsync(t, waitB, semOnly("wait-b", "deploy-b"))
-	waitC := ensure(t, home, "")
-	waitCPositions, waitCResult := acquireAsync(t, waitC, semOnly("wait-c", "deploy-c"))
-
-	if q := waitQueued(t, waitBPositions, waitBResult); q.Position != 1 {
-		t.Fatalf("wait-b initial position = %d, want 1", q.Position)
-	}
-	if q := waitQueued(t, waitCPositions, waitCResult); q.Position != 1 {
-		t.Fatalf("wait-c initial position = %d, want 1", q.Position)
+	_, coresResult := acquireAsync(t, ensure(t, home, ""), coreReq("wait-cores", 4))
+	memoryPositions, memoryResult := acquireAsync(t, ensure(t, home, ""), memReq("wait-memory"))
+	if q := waitQueued(t, memoryPositions, memoryResult); q.Position != 1 {
+		t.Fatalf("wait-memory initial position = %d, want 1", q.Position)
 	}
 
-	if err := holderA.Release(); err != nil {
+	if err := coresHolder.Release(); err != nil {
 		t.Fatalf("release: %v", err)
 	}
-	r := waitResult(t, resultWaitA, 2*time.Second)
-	if r.err != nil {
-		t.Fatalf("wait-a should have promoted, got %v", r.err)
+	if r := waitResult(t, coresResult, 2*time.Second); r.err != nil {
+		t.Fatalf("wait-cores should have promoted, got %v", r.err)
 	}
-
-	if q := waitQueued(t, waitBPositions, waitBResult); q.Position != 1 {
-		t.Fatalf("wait-b refreshed position = %d, want 1", q.Position)
-	}
-	if q := waitQueued(t, waitCPositions, waitCResult); q.Position != 1 {
-		t.Fatalf("wait-c refreshed position = %d, want 1", q.Position)
-	}
-}
-
-func TestQueuedHostPressureDoesNotReportColdSemaphoreKey(t *testing.T) {
-	home := shortHome(t)
-	startDaemon(t, wingd.Config{
-		Home:             home,
-		Sampler:          newFakeSampler(1, 8<<30),
-		HeadroomFraction: -1,
-	})
-
-	holderClient := ensure(t, home, "")
-	holder := mustAcquire(t, holderClient, coreReq("host-holder", 1))
-	defer func() { _ = holder.Release() }()
-
-	waiterReq := semReq("host-waiter", "cold-lock", 1, 1, wingwire.PolicyQueue)
-	waiterReq.Resources = wingwire.HostResources{Cores: 1}
-	waiter := ensure(t, home, "")
-	positions, _ := acquireAsync(t, waiter, waiterReq)
-	q := <-positions
-
-	if q.Key != "" {
-		t.Fatalf("queued key = %q, want empty while only host capacity blocks", q.Key)
+	if q := waitQueued(t, memoryPositions, memoryResult); q.Position != 1 {
+		t.Fatalf("wait-memory refreshed position = %d, want 1", q.Position)
 	}
 }
 
@@ -349,7 +303,7 @@ func TestLivenessFloor_AdmitsSoleRunUnderExternalLoad(t *testing.T) {
 	waitQueued(t, positions, result)
 }
 
-func TestLivenessFloor_ZeroCostConnectionsDoNotSuppressFIFOHead(t *testing.T) {
+func TestLivenessFloor_AdmitsOnlyTheFIFOHead(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: 0.2s of real work; the fast class runs under -short")
 	}
@@ -364,14 +318,6 @@ func TestLivenessFloor_ZeroCostConnectionsDoNotSuppressFIFOHead(t *testing.T) {
 		MemoryMeasured:   true,
 	})
 	startDaemon(t, wingd.Config{Home: home, Sampler: sampler})
-
-	for i := 1; i <= 3; i++ {
-		registration := ensure(t, home, "")
-		mustAcquire(t, registration, wingwire.AdmissionRequest{
-			RunID:          wingwire.HolderRef(fmt.Sprintf("run-%d", i)),
-			SemaphoresOnly: true,
-		})
-	}
 
 	blockerClient := ensure(t, home, "")
 	blocker := mustAcquire(t, blockerClient, wingwire.AdmissionRequest{
@@ -416,16 +362,8 @@ func TestLivenessFloor_ZeroCostConnectionsDoNotSuppressFIFOHead(t *testing.T) {
 	if err != nil {
 		t.Fatalf("query: %v", err)
 	}
-	connected, holding := 0, 0
-	for _, h := range qs.Holders {
-		if h.ConnectionOnly {
-			connected++
-		} else {
-			holding++
-		}
-	}
-	if connected != 3 || holding != 1 || len(qs.Waiters) != 2 {
-		t.Fatalf("queue after bootstrap = %d connected, %d holding, %d waiting; want 3, 1, 2", connected, holding, len(qs.Waiters))
+	if len(qs.Holders) != 1 || len(qs.Waiters) != 2 {
+		t.Fatalf("queue after bootstrap = %d holding, %d waiting; want 1, 2", len(qs.Holders), len(qs.Waiters))
 	}
 }
 
@@ -435,11 +373,11 @@ func TestServiceOrderPromotesEarlierParticipantAcrossOwners(t *testing.T) {
 
 	olderOwnerClient := ensure(t, home, "")
 	olderOwner := mustAcquire(t, olderOwnerClient, wingwire.AdmissionRequest{
-		RunID: "owner-older", SemaphoresOnly: true,
+		RunID: "owner-older", Resources: wingwire.HostResources{MemoryBytes: 1},
 	})
 	newerOwnerClient := ensure(t, home, "")
 	newerOwner := mustAcquire(t, newerOwnerClient, wingwire.AdmissionRequest{
-		RunID: "owner-newer", SemaphoresOnly: true,
+		RunID: "owner-newer", Resources: wingwire.HostResources{MemoryBytes: 1},
 	})
 	blockerClient := ensure(t, home, "")
 	blocker := mustAcquire(t, blockerClient, wingwire.AdmissionRequest{
@@ -493,10 +431,10 @@ func TestOwnerRunAdmissionAuthorityRejectsRankTheft(t *testing.T) {
 			name: "wrong top-level owner",
 			ownerSetup: func(t *testing.T, home string) (string, string) {
 				claimed := mustAcquire(t, ensure(t, home, ""), wingwire.AdmissionRequest{
-					RunID: "claimed-owner", SemaphoresOnly: true,
+					RunID: "claimed-owner", Resources: wingwire.HostResources{MemoryBytes: 1},
 				})
 				actual := mustAcquire(t, ensure(t, home, ""), wingwire.AdmissionRequest{
-					RunID: "actual-owner", SemaphoresOnly: true,
+					RunID: "actual-owner", Resources: wingwire.HostResources{MemoryBytes: 1},
 				})
 				t.Cleanup(func() { _ = claimed.Release(); _ = actual.Release() })
 				return "claimed-owner", actual.Token
@@ -506,11 +444,11 @@ func TestOwnerRunAdmissionAuthorityRejectsRankTheft(t *testing.T) {
 			name: "non-top-level participant",
 			ownerSetup: func(t *testing.T, home string) (string, string) {
 				owner := mustAcquire(t, ensure(t, home, ""), wingwire.AdmissionRequest{
-					RunID: "top-owner", SemaphoresOnly: true,
+					RunID: "top-owner", Resources: wingwire.HostResources{MemoryBytes: 1},
 				})
 				participant := mustAcquire(t, ensure(t, home, ""), wingwire.AdmissionRequest{
 					RunID: "internal-participant", OwnerRunID: "top-owner", OwnerLeaseToken: owner.Token,
-					SemaphoresOnly: true, SubLease: true,
+					Resources: wingwire.HostResources{MemoryBytes: 1}, SubLease: true,
 				})
 				t.Cleanup(func() { _ = participant.Release(); _ = owner.Release() })
 				return "internal-participant", participant.Token
@@ -520,7 +458,7 @@ func TestOwnerRunAdmissionAuthorityRejectsRankTheft(t *testing.T) {
 			name: "non-live owner",
 			ownerSetup: func(t *testing.T, home string) (string, string) {
 				owner := mustAcquire(t, ensure(t, home, ""), wingwire.AdmissionRequest{
-					RunID: "released-owner", SemaphoresOnly: true,
+					RunID: "released-owner", Resources: wingwire.HostResources{MemoryBytes: 1},
 				})
 				token := owner.Token
 				if err := owner.Release(); err != nil {
@@ -691,13 +629,13 @@ func TestRepeatedInvalidRequestsSurfaceInQueueStateWindow(t *testing.T) {
 
 func TestExplicitRelease_Promotes(t *testing.T) {
 	home := shortHome(t)
-	startDaemon(t, wingd.Config{Home: home, SampleInterval: time.Hour, CapacityInterval: time.Hour, StallInterval: time.Hour})
+	startDaemon(t, wingd.Config{Home: home, Sampler: newFakeSampler(8, 8<<30), SampleInterval: time.Hour, CapacityInterval: time.Hour, StallInterval: time.Hour})
 
 	a := ensure(t, home, "")
-	holder := mustAcquire(t, a, semReq("a", "lock", 1, 1, wingwire.PolicyQueue))
+	holder := mustAcquire(t, a, exclusiveReq("a"))
 
 	b := ensure(t, home, "")
-	positions, resultB := acquireAsync(t, b, semReq("b", "lock", 1, 1, wingwire.PolicyQueue))
+	positions, resultB := acquireAsync(t, b, exclusiveReq("b"))
 	waitForQueue(t, positions)
 
 	if err := holder.Release(); err != nil {

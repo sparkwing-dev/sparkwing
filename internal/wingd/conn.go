@@ -46,9 +46,7 @@ type conn struct {
 	pid          int
 	role         connRole
 	leaseID      admission.LeaseID
-	members      []string
 	resources    wingwire.HostResources
-	sems         []string
 	startAt      time.Time
 
 	costSource         string

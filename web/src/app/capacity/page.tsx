@@ -22,12 +22,9 @@ import {
   fmtAmount,
   fmtCost,
   fmtDuration,
-  fmtHolderCost,
-  groupHolders,
   hasDaemon,
   humanBytes,
   isHostResource,
-  queueLifecycleRows,
   queueRowID,
   resourceAvailable,
   trimFloat,
@@ -222,7 +219,7 @@ function HostSection({ host: { value: qs, error } }: { host: Polled<QueueState> 
     );
   }
   const waiters = qs.waiters ?? [];
-  const holders = groupHolders(queueLifecycleRows(qs.holders ?? [], waiters));
+  const holders = qs.holders ?? [];
   const unmeasured = externalUnmeasuredNote(qs);
   const sampleAge = qs.external_sample_age_ms ?? 0;
   return (
@@ -340,12 +337,7 @@ function HostSection({ host: { value: qs, error } }: { host: Polled<QueueState> 
                 </td>
               </tr>
             ) : (
-              holders.flatMap((g) => [
-                <HolderRow key={queueRowID(g.holder)} h={g.holder} />,
-                ...g.children.map((c) => (
-                  <HolderRow key={queueRowID(c)} h={c} attached />
-                )),
-              ])
+              holders.map((h) => <HolderRow key={queueRowID(h)} h={h} />)
             )}
           </tbody>
         </table>
@@ -411,24 +403,12 @@ function externalSourceTooltip(source: string): string {
   }
 }
 
-function HolderRow({ h, attached }: { h: QueueHolder; attached?: boolean }) {
+function HolderRow({ h }: { h: QueueHolder }) {
   return (
     <tr className="border-t border-[var(--border)] bg-[var(--surface)] align-top">
       <Td>
-        <div className={attached ? "pl-4 flex items-center gap-1.5" : ""}>
-          {attached && (
-            <span className="text-[var(--muted)] text-xs" aria-hidden="true">
-              ↳
-            </span>
-          )}
+        <div>
           <RunLink id={h.run_id} label={h.display_run_id || h.run_id} />
-          {h.connection_only && (
-            <Tooltip content="Keeps the run connected for lifecycle and finalization; holds no host resource">
-              <span>
-                <Chip tone="neutral">lifecycle</Chip>
-              </span>
-            </Tooltip>
-          )}
           {h.stalled && <Chip tone="danger">stalled</Chip>}
           {!h.stalled && h.contended && <Chip tone="warning">contended</Chip>}
         </div>
@@ -439,15 +419,9 @@ function HolderRow({ h, attached }: { h: QueueHolder; attached?: boolean }) {
       <Td right mono>
         {fmtDuration(h.elapsed_ms)}
       </Td>
-      <Td mono>{h.connection_only ? "-" : fmtHolderCost(h)}</Td>
+      <Td mono>{fmtCost(h.resources)}</Td>
       <Td>
-        {h.connection_only ? (
-          <span className="text-xs text-[var(--muted)]">
-            charged nothing; draws no budget
-          </span>
-        ) : (
-          <Rationale source={h.cost_source} rationale={h.cost_rationale} />
-        )}
+        <Rationale source={h.cost_source} rationale={h.cost_rationale} />
       </Td>
     </tr>
   );

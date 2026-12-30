@@ -8112,15 +8112,7 @@ components:
           type: integer
         contended:
           type: integer
-        evictions:
-          anyOf:
-            - items:
-                $ref: '#/components/schemas/pkg.wingwire.EvictionCount'
-              type: array
-            - type: "null"
         median_wait_ms:
-          type: integer
-        queue_timeouts:
           type: integer
         rejections:
           anyOf:
@@ -8140,18 +8132,6 @@ components:
         - median_wait_ms
       type: object
       x-sparkwing-go-type: wingwire.EventsWindow
-    pkg.wingwire.EvictionCount:
-      additionalProperties: true
-      properties:
-        count:
-          type: integer
-        key:
-          type: string
-      required:
-        - key
-        - count
-      type: object
-      x-sparkwing-go-type: wingwire.EvictionCount
     pkg.wingwire.ExternalAttribution:
       additionalProperties: true
       properties:
@@ -8179,17 +8159,7 @@ components:
     pkg.wingwire.Holder:
       additionalProperties: true
       properties:
-        active_waiter_participant_ids:
-          anyOf:
-            - items:
-                type: string
-              type: array
-            - type: "null"
-        admission_waiting:
-          type: boolean
         burst:
-          type: boolean
-        connection_only:
           type: boolean
         contended:
           type: boolean
@@ -8208,10 +8178,6 @@ components:
         expected_duration_ms:
           type: integer
         origin:
-          type: string
-        parent:
-          type: string
-        parent_participant_id:
           type: string
         participant_id:
           type: string
@@ -8470,12 +8436,6 @@ components:
           $ref: '#/components/schemas/pkg.wingwire.HostResources'
         run_id:
           type: string
-        semaphores:
-          anyOf:
-            - items:
-                type: string
-              type: array
-            - type: "null"
         waiting_ms:
           type: integer
         waiting_on:

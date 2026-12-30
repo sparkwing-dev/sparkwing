@@ -228,7 +228,7 @@ func TestDispatchLeavesConcurrencyToRemoteExecution(t *testing.T) {
 						t.Fatalf("remote concurrency leaked: %+v, %v", state, err)
 					}
 					for _, req := range d.requests() {
-						if len(req.Semaphores) != 0 || req.Resources != (wingwire.HostResources{}) {
+						if req.Resources != (wingwire.HostResources{}) {
 							t.Fatalf("remote work reserved machine resources: %+v", req)
 						}
 					}

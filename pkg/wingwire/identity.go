@@ -8,7 +8,7 @@ import (
 // RunID identifies a local or remote run independently of its admission holders.
 type RunID string
 
-// HolderRef identifies a run, node-host or semaphore admission participant.
+// HolderRef identifies a run or node-host admission participant.
 type HolderRef string
 
 // RemoteRunID identifies machine admission owned by another controller.
@@ -34,13 +34,11 @@ func (run RunID) Remote() bool {
 
 // RunID resolves a holder reference to its run owner identity.
 func (ref HolderRef) RunID() RunID {
-	for _, marker := range []string{"/node-host/", "/node-semaphore/"} {
-		owner, encoded, found := strings.Cut(string(ref), marker)
-		if found && owner != "" {
-			if _, err := base64.RawURLEncoding.DecodeString(encoded); err == nil {
-				return RunID(owner)
-			}
+	owner, encoded, found := strings.Cut(string(ref), "/node-host/")
+	if found && owner != "" {
+		if _, err := base64.RawURLEncoding.DecodeString(encoded); err == nil {
+			return RunID(owner)
 		}
 	}
-	return RunID(strings.TrimSuffix(string(ref), "/plan"))
+	return RunID(ref)
 }

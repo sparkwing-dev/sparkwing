@@ -14,6 +14,7 @@ import (
 	flag "github.com/spf13/pflag"
 
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
+	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd/client"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
@@ -74,6 +75,7 @@ func runDaemon(args []string) {
 	d, err := wingd.New(wingd.Config{
 		Home:    *home,
 		Version: *version,
+		Budget:  userconfig.Budget{IgnoreExternal: true},
 	})
 	if err != nil {
 		fail("new daemon: %v", err)
@@ -108,10 +110,7 @@ func runHold(args []string) {
 	fs := flag.NewFlagSet("hold", flag.ExitOnError)
 	home := fs.String("home", "", "")
 	run := fs.String("run", "run", "")
-	sem := fs.String("sem", "", "")
-	policy := fs.String("sem-policy", "queue", "")
 	cores := fs.Float64("cores", 0, "")
-	semaphoresOnly := fs.Bool("semaphores-only", false, "")
 	realSpawn := fs.Bool("real-spawn", false, "")
 
 	externalHost := fs.Bool("external-host", false, "")
@@ -151,20 +150,7 @@ func runHold(args []string) {
 	fmt.Printf("DAEMON %s\n", cl.DaemonVersion())
 	_ = os.Stdout.Sync()
 
-	req := wingwire.AdmissionRequest{RunID: wingwire.HolderRef(*run)}
-	if *sem != "" {
-		req.Semaphores = []wingwire.SemaphoreClaim{{
-			Name: *sem, Capacity: 1, Cost: 1,
-			Policy: wingwire.Policy(*policy),
-		}}
-		if *semaphoresOnly {
-			req.SemaphoresOnly = true
-		} else {
-			req.Resources = wingwire.HostResources{Cores: 0.1}
-		}
-	} else {
-		req.Resources = wingwire.HostResources{Cores: *cores}
-	}
+	req := wingwire.AdmissionRequest{RunID: wingwire.HolderRef(*run), Resources: wingwire.HostResources{Cores: *cores}}
 	lease, err := cl.Acquire(context.Background(), req, func(q wingwire.Queued) {
 		fmt.Printf("QUEUED %d\n", q.Position)
 	})
@@ -172,17 +158,7 @@ func runHold(args []string) {
 		fail("acquire: %v", err)
 	}
 	announce(lease.Token)
-
-	evicted := make(chan wingwire.Evicted, 1)
-	go lease.Watch(func(ev wingwire.Evicted) { evicted <- ev })
-	ch := make(chan os.Signal, 1)
-	signal.Notify(ch, os.Interrupt, syscall.SIGTERM)
-	select {
-	case ev := <-evicted:
-		fmt.Printf("EVICTED %s %s\n", ev.Key, ev.SupersededBy)
-		_ = os.Stdout.Sync()
-	case <-ch:
-	}
+	block()
 }
 
 func runReattach(args []string) {

@@ -79,8 +79,8 @@ func (l machineLease) TrackCommand(ctx context.Context, pid int, birth string, f
 	return l.lease.TrackCommand(ctx, pid, birth, finished)
 }
 
-func (l machineLease) Watch(evicted func(wingwire.Evicted), stopped func(wingwire.Cancel)) error {
-	return l.lease.WatchControl(evicted, stopped)
+func (l machineLease) Watch(stopped func(wingwire.Cancel)) error {
+	return l.lease.WatchControl(stopped)
 }
 
 // safety: one capacity probe is bounded because the daemon client retries a draining or unanswering daemon until its

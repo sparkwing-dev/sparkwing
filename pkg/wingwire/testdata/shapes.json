@@ -56,43 +56,6 @@
           ]
         },
         {
-          "name": "semaphores",
-          "kind": "[]struct",
-          "omitempty": true,
-          "fields": [
-            {
-              "name": "name",
-              "kind": "string",
-              "omitempty": false
-            },
-            {
-              "name": "cost",
-              "kind": "int",
-              "omitempty": false
-            },
-            {
-              "name": "capacity",
-              "kind": "int",
-              "omitempty": false
-            },
-            {
-              "name": "policy",
-              "kind": "string",
-              "omitempty": false
-            },
-            {
-              "name": "queue_timeout_ms",
-              "kind": "int64",
-              "omitempty": true
-            }
-          ]
-        },
-        {
-          "name": "semaphores_only",
-          "kind": "bool",
-          "omitempty": true
-        },
-        {
           "name": "sub_lease",
           "kind": "bool",
           "omitempty": true
@@ -208,11 +171,6 @@
           "omitempty": false
         },
         {
-          "name": "superseded_by",
-          "kind": "string",
-          "omitempty": false
-        },
-        {
           "name": "policy",
           "kind": "string",
           "omitempty": false
@@ -253,11 +211,6 @@
               "omitempty": true
             }
           ]
-        },
-        {
-          "name": "semaphores",
-          "kind": "[]string",
-          "omitempty": true
         },
         {
           "name": "sole_run_under_load",
@@ -503,16 +456,6 @@
               "omitempty": true
             },
             {
-              "name": "parent",
-              "kind": "string",
-              "omitempty": true
-            },
-            {
-              "name": "parent_participant_id",
-              "kind": "string",
-              "omitempty": true
-            },
-            {
               "name": "elapsed_ms",
               "kind": "int64",
               "omitempty": false
@@ -545,11 +488,6 @@
               "omitempty": true
             },
             {
-              "name": "connection_only",
-              "kind": "bool",
-              "omitempty": true
-            },
-            {
               "name": "cost_source",
               "kind": "string",
               "omitempty": true
@@ -577,16 +515,6 @@
             {
               "name": "recovery",
               "kind": "string",
-              "omitempty": true
-            },
-            {
-              "name": "admission_waiting",
-              "kind": "bool",
-              "omitempty": true
-            },
-            {
-              "name": "active_waiter_participant_ids",
-              "kind": "[]string",
               "omitempty": true
             },
             {
@@ -699,11 +627,6 @@
               "omitempty": true
             },
             {
-              "name": "semaphores",
-              "kind": "[]string",
-              "omitempty": true
-            },
-            {
               "name": "waiting_on",
               "kind": "[]string",
               "omitempty": true
@@ -789,28 +712,6 @@
               "name": "median_wait_ms",
               "kind": "int64",
               "omitempty": false
-            },
-            {
-              "name": "evictions",
-              "kind": "[]struct",
-              "omitempty": true,
-              "fields": [
-                {
-                  "name": "key",
-                  "kind": "string",
-                  "omitempty": false
-                },
-                {
-                  "name": "count",
-                  "kind": "int",
-                  "omitempty": false
-                }
-              ]
-            },
-            {
-              "name": "queue_timeouts",
-              "kind": "int",
-              "omitempty": true
             },
             {
               "name": "cancellations",
@@ -1092,11 +993,6 @@
       "fields": [
         {
           "name": "run_id",
-          "kind": "string",
-          "omitempty": false
-        },
-        {
-          "name": "key",
           "kind": "string",
           "omitempty": false
         },
