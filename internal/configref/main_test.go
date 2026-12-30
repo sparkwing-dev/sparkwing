@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,24 +15,21 @@ import (
 
 var sectionPaths = map[string]string{
 	"Top level": "", "`defaults`": "defaults", "Pipeline entry (a `pipelines:` list item)": "pipelines.[]",
-	"Repository placement on a pipeline entry": "pipelines.[]",
 	"`cancellation`": "pipelines.[].cancellation", "`run`": "pipelines.[].run", "`guards`": "pipelines.[].guards",
 	"`placement`": "pipelines.[].placement", "`placement.prefer` list item": "pipelines.[].placement.prefer.[]",
 	"`jobs.<job-id>`": "pipelines.[].jobs.*", "Triggers (`on:`)": "pipelines.[].on", "`on.push`": "pipelines.[].on.push",
-	"`on.pull_request`": "pipelines.[].on.pull_request", "`on.webhook`": "pipelines.[].on.webhook",
-	"`on.schedule`": "pipelines.[].on.schedule.[]", "`on.schedule` list item": "pipelines.[].on.schedule.[]",
+	"`on.pull_request`": "pipelines.[].on.pull_request", "`on.schedule` list item": "pipelines.[].on.schedule.[]",
 	"`sparks` list item": "sparks.[]",
 }
 
-var keyRow = regexp.MustCompile("^\\| `([a-z_]+)` \\|")
+var keyRow = regexp.MustCompile("^\\| `([^`]+)` \\| `[^`]+` \\| (no|\\*\\*yes\\*\\*) \\|")
 
-func documentedKeys(t *testing.T) []string {
+func documentedKeys(t *testing.T) (keys, required []string) {
 	t.Helper()
 	page, err := os.ReadFile(filepath.Join("..", "..", "docs", "config-reference.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var keys []string
 	path := ""
 	for line := range strings.Lines(string(page)) {
 		if heading, ok := strings.CutPrefix(strings.TrimSpace(line), "## "); ok {
@@ -40,14 +38,18 @@ func documentedKeys(t *testing.T) []string {
 			}
 		}
 		if row := keyRow.FindStringSubmatch(line); row != nil {
-			keys = append(keys, strings.TrimPrefix(path+"."+row[1], "."))
+			key := strings.TrimPrefix(path+"."+row[1], ".")
+			keys = append(keys, key)
+			if row[2] != "no" {
+				required = append(required, key)
+			}
 		}
 	}
-	return keys
+	return keys, required
 }
 
 func TestEveryDocumentedKeyIsAcceptedByTheParser(t *testing.T) {
-	keys := documentedKeys(t)
+	keys, _ := documentedKeys(t)
 	if len(keys) == 0 {
 		t.Fatal("the page documents no keys")
 	}
@@ -74,7 +76,7 @@ func TestEveryDocumentedKeyIsAcceptedByTheParser(t *testing.T) {
 }
 
 func TestEveryAcceptedKeyIsDocumented(t *testing.T) {
-	documented := documentedKeys(t)
+	documented, _ := documentedKeys(t)
 	seen := map[reflect.Type]bool{}
 	var walk func(reflect.Type, string)
 	walk = func(typ reflect.Type, path string) {
@@ -102,4 +104,39 @@ func TestEveryAcceptedKeyIsDocumented(t *testing.T) {
 	}
 	walk(reflect.TypeFor[[]projectconfig.Pipeline](), "pipelines")
 	walk(reflect.TypeFor[projectconfig.Config](), "")
+}
+
+func TestRequiredKeysAreTheOnesTheParserDemands(t *testing.T) {
+	const complete = `{pipelines: [{name: demo, entrypoint: Demo, on: {schedule: [{cron: "0 * * * *", where: local}]}, ` +
+		`placement: {prefer: [{target: team}]}}], sparks: [{source: example.com/spark, version: v1.0.0}]}`
+	for name, config := range map[string]string{
+		"only required keys": complete,
+		"empty placement":    strings.Replace(complete, "prefer: [{target: team}]", "", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := projectconfig.Parse([]byte(config)); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	entries := map[string]string{
+		"pipelines.[].name": "name: demo, ", "pipelines.[].entrypoint": "entrypoint: Demo, ",
+		"pipelines.[].on.schedule.[].cron": `cron: "0 * * * *", `, "pipelines.[].on.schedule.[].where": ", where: local",
+		"pipelines.[].placement.prefer.[].target": "target: team",
+		"sparks.[].source":                        "source: example.com/spark, ", "sparks.[].version": ", version: v1.0.0",
+	}
+	for key, entry := range entries {
+		t.Run("without "+key, func(t *testing.T) {
+			field := key[strings.LastIndex(key, ".")+1:]
+			_, err := projectconfig.Parse([]byte(strings.Replace(complete, entry, "", 1)))
+			if err == nil || !strings.Contains(err.Error(), field) {
+				t.Errorf("parser says %v", err)
+			}
+		})
+	}
+	_, documented := documentedKeys(t)
+	slices.Sort(documented)
+	if want := slices.Sorted(maps.Keys(entries)); !slices.Equal(documented, want) {
+		t.Errorf("the page marks %v as required, the parser demands %v", documented, want)
+	}
 }

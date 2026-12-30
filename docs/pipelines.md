@@ -69,7 +69,7 @@ hard parse error):
 - **prefers** - soft runner-label preferences
 - **source** - the revision supplying pipeline code
 - **source_files** - untracked files to add when a run uploads its checkout to Cloud; the machine config must also approve them (see [burst and overflow](local-execution.md#burst-and-overflow))
-- **run** - burst limits: `route: local` forbids Cloud, and `local_secrets` names secrets to resolve on the submitting machine
+- **run** - burst limits: `route: local` forbids Cloud; `local_secrets` has no effect
 - **cancellation** - how many runs of the pipeline may be active per ref; see [active run limits](authoring-pipelines.md#limit-active-runs-per-pipeline-and-ref)
 - **placement** - where runs with verified repository provenance place their jobs, read only from the default branch; see [repository placement](scheduling.md#repository-placement)
 - **jobs** - per-job `placement` overrides, keyed by job ID

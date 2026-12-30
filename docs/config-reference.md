@@ -42,7 +42,7 @@ Every key in `.sparkwing/sparkwing.yaml`, generated from the Go structs the conf
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `when` | `[]string` | no | When refuses the run unless every token matches. Tokens are `where:local`, `where:controller`, `arg:<flag>=<value>`, `git:branch=<name>` and `git:branch=default`. |
+| `when` | `[]string` | no | When refuses the run unless every token matches. Tokens are `where:local`, `where:controller`, `arg:<flag>=<value>`, `git:branch=<name>` and `git:branch=default`. An `arg:` token reads the arguments the run executes with, defaults included. |
 | `unless` | `[]string` | no | Unless refuses the run when any token matches. It takes the same tokens as when. |
 
 ## Pipeline entry (a `pipelines:` list item)
@@ -60,7 +60,7 @@ Every key in `.sparkwing/sparkwing.yaml`, generated from the Go structs the conf
 | `args` | `map[string]string` | no | Args supplies argument defaults keyed by CLI flag name. They rank above a field's `default` tag and below a flag on the command line. |
 | `guards` | `Guards` | no | Guards refuses a run before any step starts, depending on where it was dispatched, its arguments and its git branch. It replaces the whole default block, even when empty. |
 | `requires` | `[]string` | no | Requires lists runner labels every job in the pipeline needs, added to the job's own. |
-| `prefers` | `[]string` | no | Prefers lists runner labels that rank eligible runners for jobs that declare no preference. |
+| `prefers` | `[]string` | no | Prefers lists runner labels that rank eligible runners for every job in the pipeline. It replaces a job's own preference. |
 | `source_files` | `[]string` | no | SourceFiles names untracked files to add when a run uploads this checkout to Cloud. The machine's run.routing.source_files must also approve each one. |
 | `on` | `Events` | no | On declares the triggers that start this pipeline. Without it, the pipeline runs only by name. |
 | `placement` | `Placement` | no | Placement orders where repository-proven runs of this pipeline place their jobs. Only the verified default-branch copy takes effect. |

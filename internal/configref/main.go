@@ -24,6 +24,8 @@ var titles = map[string]string{
 	"Schedule": "`on.schedule` list item", "Spark": "`sparks` list item",
 }
 
+var optionalWithoutOmitempty = map[string]bool{"Placement.prefer": true, "Spark.name": true}
+
 var notes = map[string]string{
 	"Placement": "See [repository placement](scheduling.md#repository-placement) for targets, holds, default-branch policy and per-job replacement rules.",
 }
@@ -127,11 +129,14 @@ func section(b *strings.Builder, t reflect.Type, docs map[string]string) error {
 			continue
 		}
 		doc := docs[t.String()+"."+field.Name]
-		if key == "" || doc == "" {
-			return fmt.Errorf("config field %s.%s has no yaml key or no doc comment; add the missing one", t, field.Name)
+		if key == "" {
+			return fmt.Errorf("config field %s.%s has no yaml key; add one to its yaml tag", t, field.Name)
+		}
+		if doc == "" {
+			return fmt.Errorf("config field %s.%s has no doc comment; add one", t, field.Name)
 		}
 		required := "**yes**"
-		if strings.Contains(options, "omitempty") {
+		if strings.Contains(options, "omitempty") || optionalWithoutOmitempty[t.Name()+"."+key] {
 			required = "no"
 		}
 		b.WriteString("| `" + key + "` | `" + typeName(field.Type) + "` | " + required + " | " + cell(doc) + " |\n")

@@ -62,7 +62,8 @@ type Pipeline struct {
 	Guards *Guards `yaml:"guards,omitempty" json:"guards,omitempty"`
 	// Requires lists runner labels every job in the pipeline needs, added to the job's own.
 	Requires []string `yaml:"requires,omitempty" json:"requires,omitempty"`
-	// Prefers lists runner labels that rank eligible runners for jobs that declare no preference.
+	// Prefers lists runner labels that rank eligible runners for every job in the pipeline. It
+	// replaces a job's own preference.
 	Prefers []string `yaml:"prefers,omitempty" json:"prefers,omitempty"`
 	// SourceFiles names untracked files to add when a run uploads this checkout to Cloud. The machine's
 	// run.routing.source_files must also approve each one.
@@ -81,7 +82,7 @@ type Pipeline struct {
 type Placement struct {
 	// Prefer lists the tiers in order. A target that is not listed never runs the job, and an empty list
 	// keeps the routing the job has without placement.
-	Prefer []PlacementTier `yaml:"prefer,omitempty" json:"prefer"`
+	Prefer []PlacementTier `yaml:"prefer" json:"prefer"`
 }
 
 // PlacementTier is one tier of a placement list.
@@ -118,7 +119,8 @@ type RunRestrictions struct {
 // Guards replaces the complete lower-priority block, including when empty.
 type Guards struct {
 	// When refuses the run unless every token matches. Tokens are `where:local`, `where:controller`,
-	// `arg:<flag>=<value>`, `git:branch=<name>` and `git:branch=default`.
+	// `arg:<flag>=<value>`, `git:branch=<name>` and `git:branch=default`. An `arg:` token reads
+	// the arguments the run executes with, defaults included.
 	When []string `yaml:"when,omitempty" json:"when,omitempty"`
 	// Unless refuses the run when any token matches. It takes the same tokens as when.
 	Unless []string `yaml:"unless,omitempty" json:"unless,omitempty"`
@@ -194,7 +196,7 @@ type Hook struct{}
 // Spark pins a library independently of the controller connection.
 type Spark struct {
 	// Name is an advisory display label.
-	Name string `yaml:"name,omitempty" json:"name"`
+	Name string `yaml:"name" json:"name"`
 	// Source is the library's Go module path.
 	Source string `yaml:"source" json:"source"`
 	// Version is an exact tag, a semver range or latest.
