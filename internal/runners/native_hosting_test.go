@@ -205,12 +205,11 @@ func TestNativeHostingKeepsAwardTransportAndCapturedInputs(t *testing.T) {
 						t.Fatal("host retained mutable requester input")
 					}
 				}
-				owner, _, _, err := nodehost.NewNativeHost(services.Config)
-				if err != nil {
+				if _, _, _, err := nodehost.NewNativeHost(services.Config); err != nil {
 					t.Fatal(err)
 				}
-				if got, want := owner.JobHistory != nil, local && kind == capability.UnitTrigger; got != want {
-					t.Fatalf("job duration lookup enabled = %v, want %v", got, want)
+				if got := services.Config.Admission.JobHistory != nil; got != local {
+					t.Fatalf("job history lookup enabled = %v, want %v", got, local)
 				}
 			})
 		}

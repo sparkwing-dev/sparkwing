@@ -119,7 +119,7 @@ func (h *OwnerHost) schedule(parent context.Context, input RunInput, accepted Ac
 		}
 	}
 	debugged := map[string]int64{}
-	history := h.jobHistory(ctx, input.RunID)
+	history := h.executionAdmission.jobHistory(ctx, input.RunID)
 	durations := durationWeights(history)
 	defer h.executionAdmission.compute.forgetHints(input.RunID)
 	project, decide := h.Project, h.Decide
@@ -606,20 +606,6 @@ func (s *workerSlot) give() {
 type jobDurations struct {
 	measured map[string]runstate.JobHistory
 	median   int64
-}
-
-func (h *OwnerHost) jobHistory(ctx context.Context, run string) map[string]runstate.JobHistory {
-	if h.JobHistory == nil {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
-	defer cancel()
-	history, err := h.JobHistory(ctx, run)
-	if err != nil {
-		slog.DebugContext(ctx, "admitting jobs without their history", "run", run, "err", err)
-		return nil
-	}
-	return history
 }
 
 // safety: a waiter keeps its original rank, so the cost of an unknown job must stay fixed as measured jobs finish.

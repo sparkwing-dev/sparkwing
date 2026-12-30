@@ -15697,7 +15697,7 @@ paths:
             liveness: result
         retry: exact_body
       x-sparkwing-wire: undocumented
-  /api/v1/runs/{run}/local-host/job-durations:
+  /api/v1/runs/{run}/local-host/job-history:
     get:
       parameters:
         - in: path
@@ -15718,10 +15718,10 @@ paths:
               schema:
                 $ref: '#/components/schemas/internal.apierr.Envelope'
           description: Canonical API failure.
-      summary: Read recent local durations of the run's jobs
+      summary: Read how long each job took in recent local runs
       x-sparkwing-policy:
         method: GET
-        path: /api/v1/runs/{run}/local-host/job-durations
+        path: /api/v1/runs/{run}/local-host/job-history
         audience: controller
         owner: run
         authentication: capability
@@ -15730,6 +15730,11 @@ paths:
             grants:
               - trigger.host
             binding: runOfTrigger
+            liveness: sensitive
+          - credential: awarded_or_delegated_claim
+            grants:
+              - node.report
+            binding: run
             liveness: sensitive
         retry: safe
   /api/v1/runs/{run}/local-host/may-start:

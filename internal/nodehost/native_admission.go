@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
@@ -20,6 +22,8 @@ type StartGate struct {
 	required         bool
 	billing          func(context.Context, NodeInput) *capability.BillingProvenance
 	Queued           func(context.Context, runspec.NodeRef, runstate.AcquireSlotResponse) error
+	// JobHistory reads how long each job of a run took in recent runs. Nil admits every job without its history.
+	JobHistory func(ctx context.Context, run string) (map[string]runstate.JobHistory, error)
 }
 
 // safety: four slots let early checks overlap while bounding work outside machine admission.
@@ -95,6 +99,20 @@ func (g StartGate) executeClaim(ctx context.Context, input NodeInput, leave func
 	return g.admitClaim(ctx, input, leave, func(ctx context.Context) error { return execute(ctx, host.Execute) }, probe)
 }
 
+func (g StartGate) jobHistory(ctx context.Context, run string) map[string]runstate.JobHistory {
+	if g.JobHistory == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	history, err := g.JobHistory(ctx, run)
+	if err != nil {
+		slog.DebugContext(ctx, "admitting jobs without their history", "run", run, "err", err)
+		return nil
+	}
+	return history
+}
+
 type acquireNode func(context.Context, func(context.Context) error) error
 
 // safety: leave releases claim inventory when the job waits for a concurrency group or reaches machine capacity.
@@ -117,12 +135,16 @@ func (g StartGate) admitClaim(ctx context.Context, input NodeInput, leave func()
 	if err := json.Unmarshal(input.Accepted.Spec, &spec); err != nil {
 		return err
 	}
+	hint, hosted := g.compute.jobHint(row.Ref)
+	if !hosted {
+		hint.history = g.jobHistory(ctx, input.Accepted.RunID)[input.NodeID]
+	}
 	blocking := func(ctx context.Context, run func(context.Context) error) error {
-		return g.compute.machine(ctx, input.Accepted, row, false, func(ctx context.Context) error { return admitted(ctx, run) })
+		return g.compute.machine(ctx, input.Accepted, row, hint, false, func(ctx context.Context) error { return admitted(ctx, run) })
 	}
 	burst := spec.Request.Request.Burst != nil
 	if burst || probe != nil {
-		err := g.compute.machine(ctx, input.Accepted, row, true, func(ctx context.Context) error { return admitted(ctx, body) })
+		err := g.compute.machine(ctx, input.Accepted, row, hint, true, func(ctx context.Context) error { return admitted(ctx, body) })
 		if !errors.Is(err, errComputeBusy) {
 			return err
 		}

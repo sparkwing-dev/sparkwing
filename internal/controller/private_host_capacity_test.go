@@ -150,7 +150,7 @@ func TestPrivateStartRequiresAwardAndUsesAcceptedGroupSet(t *testing.T) {
 	}
 }
 
-func TestLocalHostJobHistoryAnswersTheRunOwnerOnTheLocalSocket(t *testing.T) {
+func TestLocalHostJobHistoryAnswersOnlyTheLocalSocket(t *testing.T) {
 	server, host, tenant, owner, ownerBearer := localHostAwardFixture(t)
 	acceptCapacityDocument(t, server, tenant, owner, nodewire.PlanDoc{Jobs: []nodewire.JobSpec{{ID: "build", Steps: []nodewire.StepSpec{{ID: "body"}}}}})
 	run, err := tenant.ReadRun(t.Context(), "run")
@@ -177,10 +177,10 @@ func TestLocalHostJobHistoryAnswersTheRunOwnerOnTheLocalSocket(t *testing.T) {
 		want   map[string]runstate.JobHistory
 	}{
 		{"run owner", ownerBearer, http.StatusOK, map[string]runstate.JobHistory{"build": {MeanMS: 5000, P99MS: 5000, Samples: 3}}},
-		{"job of the run", string(job.Bearer), http.StatusForbidden, nil},
+		{"job of the run", string(job.Bearer), http.StatusOK, map[string]runstate.JobHistory{"build": {MeanMS: 5000, P99MS: 5000, Samples: 3}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, "/api/v1/runs/run/local-host/job-durations", nil)
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/runs/run/local-host/job-history", nil)
 			req = req.WithContext(localhostwire.WithLocalSocketPeer(req.Context(), localhostwire.LocalPeerIdentity{GOOS: "linux", UID: new(uint32(1000))}))
 			req.Header.Set("Authorization", "Bearer "+tc.bearer)
 			w := httptest.NewRecorder()

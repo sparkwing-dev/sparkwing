@@ -133,6 +133,10 @@ func TestBurstEligibilityRejectsClampedCoresAndDurationOverflow(t *testing.T) {
 			t.Fatalf("mode %q enabled burst", mode)
 		}
 	}
+	policy.Mode, policy.Scheduling.Burst.MaxCores = admission.ModeCustom, 0
+	if policy.burstEligible(&request, oneCore) || policy.measuredP99(&request) != 30000 {
+		t.Fatalf("with the lane off: burst = %t, p99 = %d; want no burst and the p99 that backfill needs", policy.burstEligible(&request, oneCore), policy.measuredP99(&request))
+	}
 }
 
 func TestResolveAdmissionPolicyMinCPUShare(t *testing.T) {

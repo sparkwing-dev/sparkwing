@@ -63,7 +63,8 @@ type NodeCommandPayload struct {
 	Extra         NodeCommandExtra        `json:"extra"`
 }
 
-// JobHistory measures one job's recent local attempts. MeanMS is zero until one succeeds.
+// JobHistory measures one job's counted local attempts in recent runs. MeanMS averages the successes and is zero
+// without any; P99MS and Samples also count SkipIf skips.
 type JobHistory struct {
 	MeanMS  int64 `json:"mean_ms,omitempty"`
 	P99MS   int64 `json:"p99_ms"`

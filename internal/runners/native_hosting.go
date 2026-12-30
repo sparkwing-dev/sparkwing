@@ -100,8 +100,12 @@ func NativeHosting(cfg NativeHostingConfig) Hosting {
 		if unit.OwnerMachine {
 			submitted = procenv.SubmitAcceptAll()
 		}
+		gate := nodehost.ComposeStartGate(state, cfg.Admission, cfg.Admission != nil)
+		if cfg.LocalController {
+			gate.JobHistory = private.JobHistory
+		}
 		services, err = nodehost.NewNativeServices(ctx, nodehost.WithClient(nodehost.NativeConfig{
-			Admission:    nodehost.ComposeStartGate(state, cfg.Admission, cfg.Admission != nil),
+			Admission:    gate,
 			SubmittedEnv: unit.SubmittedEnv, SubmitAccept: submitted,
 			Home: cfg.Home, Store: state, Parent: private, Bindings: private, Principal: principal, Refresh: refresh, Local: store.OwnerCanExecute(principal),
 			Source: sourceOptions,
@@ -132,9 +136,6 @@ func NativeHosting(cfg NativeHostingConfig) Hosting {
 		services.Close = func() error { return errors.Join(originalClose(), private.Close()) }
 
 		if unit.Unit == capability.UnitTrigger {
-			if cfg.LocalController {
-				services.Config.Owner.JobHistory = private.JobHistory
-			}
 			adopt := services.Config.Owner.AdoptClaim
 			services.Config.Owner.AdoptClaim = func(ctx context.Context, claim runstate.ReconciledNode) error {
 				if err := private.AdoptClaim(ctx, claim); err != nil {

@@ -938,7 +938,7 @@ func (c *LocalHostClient) JobHistory(ctx context.Context, run string) (map[strin
 		return nil, localHostClientRefusal()
 	}
 	var result localhostwire.LocalJobHistory
-	err := c.request(ctx, "GET", "/job-durations", "", nil, &result)
+	err := c.request(ctx, "GET", "/job-history", "", nil, &result)
 	return result.Jobs, err
 }
 

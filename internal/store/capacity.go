@@ -288,8 +288,8 @@ func loadProfileMutState(ctx context.Context, tx *storeTx, team Team, pipeline, 
 
 const profileColumns = `p50_duration_ms, p99_duration_ms, peak_cores, peak_memory_bytes, sample_count, cpu_measured, updated_at, samples_json, plan_hash, prev_peak_cores, prev_peak_memory_bytes, sustained_cores, prev_sustained_cores`
 
-// RecentLocalJobHistory measures the first local attempts of each job over the 20 latest finished runs of the run's
-// pipeline and repository, the run itself excluded. Jobs with no such attempt are absent.
+// RecentLocalJobHistory measures each job's successes and SkipIf skips that ran locally without a retry, over the 20
+// latest finished runs of the run's pipeline and repository, the run itself excluded. A job with none is absent.
 func (t *Tenant) RecentLocalJobHistory(ctx context.Context, runID string) (_ map[string]runstate.JobHistory, err error) {
 	tx, err := t.s.beginCommittedReadTx(ctx)
 	if err != nil {

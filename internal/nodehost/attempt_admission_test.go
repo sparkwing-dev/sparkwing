@@ -72,10 +72,6 @@ func TestLocalAttemptHistoryAdmitsOnFullMachine(t *testing.T) {
 			if err != nil || award.Kind != runstate.Execute {
 				t.Fatalf("award = %+v, %v", award, err)
 			}
-			history, err := f.Tenant.RecentLocalJobHistory(t.Context(), f.Accepted.RunID)
-			if (err != nil) != (tc.name == "lookup error") {
-				t.Fatalf("history = %v, %v", history, err)
-			}
 			input := NodeInput{
 				Accepted:   f.Accepted,
 				NodeID:     string(ref.NodeID),
@@ -90,10 +86,17 @@ func TestLocalAttemptHistoryAdmitsOnFullMachine(t *testing.T) {
 			defer queued(nil)
 			errQueued := errors.New("job queued on the full machine")
 			machine := MachineAdmission(home, "v1.0.0")
-			machine.hintJobs(f.Accepted.RunID, runHints{history: history})
 			machine.Queued = func(context.Context, runspec.NodeRef, wingwire.Queued) { queued(errQueued) }
 			executed := false
-			err = ComposeStartGate(f.Tenant, machine, true).admitClaim(ctx, input, nil, func(context.Context) error {
+			gate := ComposeStartGate(f.Tenant, machine, true)
+			gate.JobHistory = func(ctx context.Context, run string) (map[string]runstate.JobHistory, error) {
+				history, err := f.Tenant.RecentLocalJobHistory(ctx, run)
+				if (err != nil) != (tc.name == "lookup error") {
+					t.Errorf("history = %v, %v", history, err)
+				}
+				return history, err
+			}
+			err = gate.admitClaim(ctx, input, nil, func(context.Context) error {
 				executed = true
 				return nil
 			}, nil)

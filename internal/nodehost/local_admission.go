@@ -75,21 +75,27 @@ func (a *LocalAdmission) hintJobs(run string, hints runHints) {
 	a.Hints.byRun[run] = hints
 }
 
-func (a *LocalAdmission) jobHints(ref runspec.NodeRef) (rank int64, history runstate.JobHistory) {
+type jobHint struct {
+	rank    int64
+	history runstate.JobHistory
+}
+
+func (a *LocalAdmission) jobHint(ref runspec.NodeRef) (hint jobHint, hosted bool) {
 	if a.Hints == nil {
-		return 0, runstate.JobHistory{}
+		return jobHint{}, false
 	}
 	a.Hints.mu.Lock()
 	defer a.Hints.mu.Unlock()
-	run := a.Hints.byRun[string(ref.RunID)]
-	return run.ranks[string(ref.NodeID)], run.history[string(ref.NodeID)]
+	run, hosted := a.Hints.byRun[string(ref.RunID)]
+	return jobHint{run.ranks[string(ref.NodeID)], run.history[string(ref.NodeID)]}, hosted
 }
 
 func (a *LocalAdmission) node(ctx context.Context, accepted AcceptedRun, row runstate.NodeRow, body func(context.Context) error) error {
-	return a.machine(ctx, accepted, row, false, body)
+	hint, _ := a.jobHint(row.Ref)
+	return a.machine(ctx, accepted, row, jobHint{rank: hint.rank}, false, body)
 }
 
-func (a *LocalAdmission) machine(ctx context.Context, accepted AcceptedRun, row runstate.NodeRow, nonblocking bool, body func(context.Context) error) error {
+func (a *LocalAdmission) machine(ctx context.Context, accepted AcceptedRun, row runstate.NodeRow, hint jobHint, nonblocking bool, body func(context.Context) error) error {
 	spec, err := admissionSpec(accepted)
 	if err != nil {
 		return err
@@ -98,14 +104,13 @@ func (a *LocalAdmission) machine(ctx context.Context, accepted AcceptedRun, row 
 		return errors.New("claimed job admission requires its accepted run and job")
 	}
 	options := spec.Resolved.Settings.Options
-	rank, history := a.jobHints(row.Ref)
 	request := wingwire.AdmissionRequest{
 		RunID:        wingwire.NodeHostParticipant(a.holderRunID(accepted.RunID), string(row.Ref.NodeID)),
 		DisplayRunID: accepted.RunID + "/" + string(row.Ref.NodeID), Pipeline: spec.Request.Request.Pipeline,
 		Priority: options.Priority.Value, Class: options.AdmissionClass.Value, NonBlocking: nonblocking,
 		Resources:     jobResources(row.Execution),
-		ExpectedP99MS: history.P99MS, SampleCount: history.Samples,
-		Rank: rank,
+		ExpectedP99MS: hint.history.P99MS, SampleCount: hint.history.Samples,
+		Rank: hint.rank,
 		// safety: job processes descend from this host process, so the daemon counts their CPU as this
 		// lease's load up to its charge; without a pid every job's CPU reads as external load.
 		PID: os.Getpid(),

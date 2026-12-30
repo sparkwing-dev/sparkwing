@@ -159,8 +159,9 @@ Memo hits and other kinds of skips are excluded.
 Duration runs from the recorded attempt start to exit and includes in-attempt
 setup. Within this window, the p99 is the longest qualifying attempt rounded up
 to a whole millisecond. A long qualifying attempt can keep the job in the normal
-queue until it ages out. The history is read once, when the run starts. Missing
-history or an unavailable lookup also leaves the job in the normal queue.
+queue until it ages out. A run that one host schedules reads the history once,
+when it starts. In other runs each job reads it as it starts. Missing history or
+an unavailable lookup also leaves the job in the normal queue.
 
 A job that usually skips can enter the burst lane on short history and then
 do long work. The lane is limited to one job at a time and defaults to at
@@ -223,7 +224,8 @@ A local run owner asks its controller once for the timings of recent jobs.
 For each job the controller averages successful first attempts that ran
 locally without a retry. It looks at the 20 most recent finished executions
 of the same pipeline in the same team and repository, by run number.
-A job with no timing uses the median of the measured jobs. That estimate
+A job with no timing uses the median of every job measured in those runs,
+including jobs this run does not have. That estimate
 stays fixed for the run.
 
 Without measurements, each job counts as one unit, so the longest chain

@@ -97,7 +97,7 @@ func TestOwnerClaimsALateCriticalJobAheadOfWaitingIndependentJobs(t *testing.T) 
 		if len(grants) != 3 || grants[2] != "run/compile" {
 			t.Fatalf("machine admitted %v, want compile third: behind only the check running and the check already waiting for the machine", grants)
 		}
-		if compile, check := machine.ranks["run/compile"], machine.ranks[grants[0]]; compile != 2 || check != 1 {
+		if compile, check := machine.requests["run/compile"].Rank, machine.requests[grants[0]].Rank; compile != 2 || check != 1 {
 			t.Fatalf("machine admission was asked with rank %d for compile and %d for a check, want 2 and 1", compile, check)
 		}
 		close(finish)
@@ -121,7 +121,7 @@ func TestOwnerRanksWithMeasuredDurations(t *testing.T) {
 				durations[check] = 500
 			}
 		}
-		host.JobHistory = func(context.Context, string) (map[string]runstate.JobHistory, error) { return means(durations), nil }
+		host.executionAdmission.JobHistory = func(context.Context, string) (map[string]runstate.JobHistory, error) { return means(durations), nil }
 		finish := make(chan struct{})
 		host.Executor = blockingExecutor(state, finish, func(string) {})
 		done := make(chan error, 1)
@@ -135,8 +135,11 @@ func TestOwnerRanksWithMeasuredDurations(t *testing.T) {
 		}
 		grants := machine.grants()
 		long, compile := slices.Index(grants, "run/"+checks[7]), slices.Index(grants, "run/compile")
-		if long < 0 || long > 2 || compile < 0 || compile > 3 || machine.ranks["run/"+checks[7]] != 60_000 || machine.ranks["run/compile"] != 2000 {
-			t.Fatalf("machine admitted %v with ranks %v, want the long check and compile behind at most the two checks that reached the machine before them", grants, machine.ranks)
+		if long < 0 || long > 2 || compile < 0 || compile > 3 || machine.requests["run/"+checks[7]].Rank != 60_000 || machine.requests["run/compile"].Rank != 2000 {
+			t.Fatalf("machine admitted %v from requests %+v, want the long check and compile behind at most the two checks that reached the machine before them", grants, machine.requests)
+		}
+		if sent := machine.requests["run/compile"]; sent.ExpectedP99MS != 1000 || sent.SampleCount != 1 {
+			t.Fatalf("compile sent p99 %d over %d samples, want its measured 1000 over 1", sent.ExpectedP99MS, sent.SampleCount)
 		}
 		close(finish)
 		if err := <-done; err != nil {
@@ -161,9 +164,9 @@ func TestOwnerFallsBackToDepthWhenHistoryIsUnavailable(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				host := OwnerHost{JobHistory: tc.read}
+				gate := StartGate{JobHistory: tc.read}
 				start := time.Now()
-				got := host.jobHistory(t.Context(), "run")
+				got := gate.jobHistory(t.Context(), "run")
 				if got != nil || time.Since(start) > 500*time.Millisecond {
 					t.Fatalf("history = %+v after %v", got, time.Since(start))
 				}
@@ -179,7 +182,10 @@ func TestJobHostAdmitsWithTheHintsItsRunHostRecorded(t *testing.T) {
 		return nil, errors.New("stop after the request")
 	})}
 	accepted, row := localAdmissionSeal(t, localAdmissionOptions()), localAdmissionRow("job")
-	admit := func() { _ = admission.node(t.Context(), accepted, row, func(context.Context) error { return nil }) }
+	admit := func() {
+		hint, _ := admission.jobHint(row.Ref)
+		_ = admission.machine(t.Context(), accepted, row, hint, false, func(context.Context) error { return nil })
+	}
 	admit()
 	admission.hintJobs(accepted.RunID, runHints{
 		ranks:   map[string]int64{"job": 42, "other": 7},
