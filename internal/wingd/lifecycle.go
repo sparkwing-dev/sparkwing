@@ -11,6 +11,8 @@ import (
 // LocalActivity counts live state, not historical runs or configured schedules.
 type LocalActivity struct {
 	Runs, QueuedTriggers, HeldLeases, DashboardConnections int
+	// Unknown means the latest read failed, so the counts are from an earlier one.
+	Unknown bool
 }
 
 // CurrentLocalSubject identifies the controller process from its OS account.

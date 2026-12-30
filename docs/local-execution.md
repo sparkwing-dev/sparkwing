@@ -208,7 +208,9 @@ limit of 10 MiB. Inherited descriptors continue writing to the active file. A wr
 between the copy and truncation can be lost.
 
 Daemon status, stop and restart use the shared local lifecycle. JSON reports
-`state`, `version`, `pid`, `installed` and the four activity counts. `state` is
+`state`, `version`, `pid`, `installed` and the four activity counts. While the controller
+cannot read its active work, JSON leaves out `activity` and pretty output says
+`activity: unknown`, so old counts never pass for current ones. `state` is
 `running`, `stopping` while a stop waits for its runner, or `stopped`. A running
 controller also reports `runner`: `starting` until its first runner check, then
 `running` or `unavailable`. An unavailable runner adds `runner_error` and

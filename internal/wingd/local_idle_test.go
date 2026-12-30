@@ -310,7 +310,12 @@ func TestPrivateIdleFreshActivityRefusesErrorsAndWork(t *testing.T) {
 					t.Fatal("stale idle report retired controller")
 				}
 				busy.Store(false)
-				time.Sleep(20 * time.Minute)
+				time.Sleep(10 * time.Minute)
+				synctest.Wait()
+				if status, _ := r.Status(t.Context()); !status.Running {
+					t.Fatal("the refused exit did not wait another idle interval")
+				}
+				time.Sleep(10 * time.Minute)
 				synctest.Wait()
 				if status, _ := r.Status(t.Context()); status.Running {
 					t.Fatal("fresh idle snapshot did not permit retirement")

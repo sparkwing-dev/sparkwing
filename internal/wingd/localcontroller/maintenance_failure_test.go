@@ -242,18 +242,22 @@ func TestFailedActivityReadKeepsTheLastCountsAndRecovers(t *testing.T) {
 				t.Fatalf("logged the failed activity read %d times, want %d:\n%s", got, want, logs)
 			}
 		}
+		unknown := busy
+		unknown.Unknown = true
 		time.Sleep(3 * time.Second)
-		wantReports(busy)
+		wantReports(busy, unknown)
 		logged(1)
 		time.Sleep(time.Minute)
-		wantReports(busy)
+		wantReports(busy, unknown)
 		logged(2)
 
 		exec(restore)
+		time.Sleep(time.Second)
+		wantReports(busy, unknown, busy)
 		seedOwner(t, b, "second", true)
 		exec(`UPDATE triggers SET lease_expires_at=? WHERE id='second'`, int64(math.MaxInt64))
 		time.Sleep(time.Second)
-		wantReports(busy, wingd.LocalActivity{Runs: 2, HeldLeases: 2})
+		wantReports(busy, unknown, busy, wingd.LocalActivity{Runs: 2, HeldLeases: 2})
 		cancel()
 		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
 			t.Fatalf("cancelled controller returned %v", err)

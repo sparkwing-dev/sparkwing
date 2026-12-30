@@ -59,9 +59,12 @@ func (s *localState) Watch(ctx context.Context, report func(wingd.LocalActivity)
 	for {
 		activity, err := s.snapshot(ctx)
 		if err != nil {
-			// safety: unknown work is never reported as none. The last counts stand, and idle exit reads its own.
+			// safety: unknown work is never reported as none.
 			failures.logFailure(ctx, "activity read", err)
-		} else if first || activity != previous {
+			activity = previous
+			activity.Unknown = true
+		}
+		if first || activity != previous {
 			if err := report(activity); err != nil {
 				return err
 			}
