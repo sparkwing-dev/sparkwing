@@ -292,7 +292,6 @@ func (s *Service) resolveDue(ctx context.Context, sched store.CronSchedule, eval
 		active, err := s.Launcher.Active(ctx, sched, sched.LastRunID, eval.catchUp)
 		switch {
 		case err != nil:
-			// safety: the previous run may still be going, so the instant stays due and every tick reports the failure.
 			report.Failed++
 			report.Errors = append(report.Errors,
 				fmt.Sprintf("%s: check run %s: %v", DisplayName(sched), sched.LastRunID, err))
