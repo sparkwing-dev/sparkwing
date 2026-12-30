@@ -1050,6 +1050,7 @@ function Pipelines({ pivotTabs }: { pivotTabs: React.ReactNode }) {
                 </label>
               )}
               <RetryButton
+                key={[...checkedRuns][0] ?? ""}
                 runId={[...checkedRuns][0] ?? ""}
                 disabled={checkedRuns.size !== 1}
                 onDone={refresh}
@@ -1400,6 +1401,7 @@ function Pipelines({ pivotTabs }: { pivotTabs: React.ReactNode }) {
         {run && (
           <div className="flex-1 flex flex-col overflow-hidden">
             <RunDetailPane
+              key={run.id}
               run={run}
               nodes={nodes}
               node={node}
