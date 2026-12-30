@@ -363,13 +363,15 @@ func checkEveryUnstartedJob(t *testing.T, open func(*testing.T, ...store.Option)
 			}
 			*f.clock = f.clock.Add(-waited)
 		}, want: "waiting to retry at ", until: 2*time.Second + 4*time.Minute, cause: runstate.WaitRetryBackoff, resumed: true},
-		{name: "awaited child", jobs: []nodewire.JobSpec{waitJob("job")}, arrange: func(t *testing.T, f waitFixture) {
+		{name: "oldest of two awaited children", jobs: []nodewire.JobSpec{waitJob("job")}, arrange: func(t *testing.T, f waitFixture) {
 			releaseRemote(t, f.storeHostFixture, "job")
 			f.start(t, "job")
-			*f.clock = f.clock.Add(time.Second)
-			child := newWaitRun(t, f.Store, 0, waitJob("child"))
-			f.sql(t, `UPDATE runs SET parent_run_id=?,parent_node_id='job' WHERE id=?`, f.Input.RunID, child.Input.RunID)
-		}, want: "waiting for child run ", cause: runstate.WaitChildRun, resumed: true},
+			for range 2 {
+				*f.clock = f.clock.Add(time.Second)
+				child := newWaitRun(t, f.Store, 0, waitJob("child"))
+				f.sql(t, `UPDATE runs SET parent_run_id=?,parent_node_id='job' WHERE id=?`, f.Input.RunID, child.Input.RunID)
+			}
+		}, want: "waiting for child run ", cause: runstate.WaitChildRun, resumed: true, since: time.Second},
 		{name: "running", jobs: []nodewire.JobSpec{waitJob("job")}, arrange: func(t *testing.T, f waitFixture) {
 			releaseRemote(t, f.storeHostFixture, "job")
 			*f.clock = f.clock.Add(time.Minute)
@@ -424,7 +426,7 @@ func checkEveryUnstartedJob(t *testing.T, open func(*testing.T, ...store.Option)
 					t.Errorf("unready job reports a wait: waiting_since=%v waited_ms=%s", job.WaitingSince, shownWait(job))
 				}
 			case test.resumed:
-				if job.WaitingSince == nil || !job.WaitingSince.After(ready) || job.WaitedMS == nil {
+				if job.WaitingSince == nil || !job.WaitingSince.After(ready) || test.since > 0 && !job.WaitingSince.Equal(ready.Add(test.since)) || job.WaitedMS == nil {
 					t.Errorf("paused job: waiting_since=%v waited_ms=%s", job.WaitingSince, shownWait(job))
 				}
 			default:
