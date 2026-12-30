@@ -32,9 +32,9 @@ func grantOrder(t *testing.T, l *Ledger, hog Lease, hogID string) []string {
 func TestRankOrdersARunsOwnWaiters(t *testing.T) {
 	l := testLedger(t, 1, 0)
 	hog := mustGrant(t, l, Request{ID: "hog", Cores: 1})
-	mustQueue(t, l, Request{ID: nodeOf("run", "lint"), Cores: 1, Rank: 2})
-	mustQueue(t, l, Request{ID: nodeOf("run", "vet"), Cores: 1, Rank: 2})
-	if position := mustQueue(t, l, Request{ID: nodeOf("run", "compile"), Cores: 1, Rank: 9}); position != 0 {
+	mustQueue(t, l, Request{ID: nodeOf("run", "lint"), RunArrival: 1, Cores: 1, Rank: 2})
+	mustQueue(t, l, Request{ID: nodeOf("run", "vet"), RunArrival: 1, Cores: 1, Rank: 2})
+	if position := mustQueue(t, l, Request{ID: nodeOf("run", "compile"), RunArrival: 1, Cores: 1, Rank: 9}); position != 0 {
 		t.Fatalf("highest-ranked waiter queued at position %d, want the head", position)
 	}
 	want := []string{nodeOf("run", "compile"), nodeOf("run", "lint"), nodeOf("run", "vet")}
@@ -44,7 +44,7 @@ func TestRankOrdersARunsOwnWaiters(t *testing.T) {
 }
 
 func TestRankNeverMovesAWaiterPastAnotherRun(t *testing.T) {
-	l := testLedger(t, 1, 0)
+	l := arrivalOrderLedger(t, 1)
 	hog := mustGrant(t, l, Request{ID: "hog", Cores: 1})
 	mustQueue(t, l, Request{ID: nodeOf("first", "a"), Cores: 1, Rank: 1})
 	mustQueue(t, l, Request{ID: nodeOf("second", "x"), Cores: 1, Rank: 1})
@@ -65,14 +65,14 @@ func TestRankDoesNotCrossPriorityOrClass(t *testing.T) {
 	}{
 		{
 			name:   "priority",
-			first:  Request{ID: nodeOf("run", "low"), Cores: 1, Rank: 1},
-			second: Request{ID: nodeOf("run", "high"), Cores: 1, Rank: 9, Priority: 5},
+			first:  Request{ID: nodeOf("run", "low"), RunArrival: 1, Cores: 1, Rank: 1},
+			second: Request{ID: nodeOf("run", "high"), RunArrival: 1, Cores: 1, Rank: 9, Priority: 5},
 			want:   []string{nodeOf("run", "high"), nodeOf("run", "low"), nodeOf("other", "x")},
 		},
 		{
 			name:   "class",
-			first:  Request{ID: nodeOf("run", "normal"), Cores: 1, Rank: 1, Class: classNormal},
-			second: Request{ID: nodeOf("run", "batch"), Cores: 1, Rank: 9, Class: classBatch},
+			first:  Request{ID: nodeOf("run", "normal"), RunArrival: 1, Cores: 1, Rank: 1, Class: classNormal},
+			second: Request{ID: nodeOf("run", "batch"), RunArrival: 1, Cores: 1, Rank: 9, Class: classBatch},
 			want:   []string{nodeOf("run", "normal"), nodeOf("other", "x"), nodeOf("run", "batch")},
 		},
 	}
@@ -81,7 +81,7 @@ func TestRankDoesNotCrossPriorityOrClass(t *testing.T) {
 			l := testLedger(t, 1, 0)
 			hog := mustGrant(t, l, Request{ID: "hog", Cores: 1})
 			mustQueue(t, l, tc.first)
-			mustQueue(t, l, Request{ID: nodeOf("other", "x"), Cores: 1})
+			mustQueue(t, l, Request{ID: nodeOf("other", "x"), RunArrival: 2, Cores: 1})
 			mustQueue(t, l, tc.second)
 			if got := grantOrder(t, l, hog, "hog"); !slices.Equal(got, tc.want) {
 				t.Fatalf("grant order = %v, want %v: the first waiter must keep its position ahead of the other run", got, tc.want)
@@ -93,15 +93,15 @@ func TestRankDoesNotCrossPriorityOrClass(t *testing.T) {
 func TestRankedWaiterThatReachesTheHeadAndFitsStarts(t *testing.T) {
 	l := testLedger(t, 4, 0)
 	mustGrant(t, l, Request{ID: "hog", Cores: 3})
-	mustQueue(t, l, Request{ID: nodeOf("run", "wide"), Cores: 4, Rank: 1})
-	decision, events := submit(t, l, Request{ID: nodeOf("run", "narrow"), Cores: 1, Rank: 5})
+	mustQueue(t, l, Request{ID: nodeOf("run", "wide"), RunArrival: 1, Cores: 4, Rank: 1})
+	decision, events := submit(t, l, Request{ID: nodeOf("run", "narrow"), RunArrival: 1, Cores: 1, Rank: 5})
 	if decision.Kind != DecisionGranted {
 		t.Fatalf("Submit = %s with events %v, want the one-core job granted: it took the head position and fits", decision.Kind, events)
 	}
 }
 
 func TestRankKeepsOtherRunsPositionsWhenSizesDiffer(t *testing.T) {
-	l := testLedger(t, 2, 0)
+	l := arrivalOrderLedger(t, 2)
 	mustGrant(t, l, Request{ID: "hog", Cores: 2})
 	mustQueue(t, l, Request{ID: nodeOf("run", "small"), Cores: 1, Rank: 1})
 	if position := mustQueue(t, l, Request{ID: nodeOf("other", "x"), Cores: 1}); position != 1 {
@@ -121,9 +121,9 @@ func TestRankKeepsOtherRunsPositionsWhenSizesDiffer(t *testing.T) {
 func TestRankedWaiterStopsYielding(t *testing.T) {
 	l := testLedger(t, 1, 0)
 	hog := mustGrant(t, l, Request{ID: "hog", Cores: 1})
-	mustQueue(t, l, Request{ID: nodeOf("run", "leaf"), Cores: 1, Rank: 1})
+	mustQueue(t, l, Request{ID: nodeOf("run", "leaf"), RunArrival: 1, Cores: 1, Rank: 1})
 	for i := range critpath.MaxBypass + 5 {
-		mustQueue(t, l, Request{ID: nodeOf("run", fmt.Sprintf("step-%03d", i)), Cores: 1, Rank: 100})
+		mustQueue(t, l, Request{ID: nodeOf("run", fmt.Sprintf("step-%03d", i)), RunArrival: 1, Cores: 1, Rank: 100})
 	}
 	order := grantOrder(t, l, hog, "hog")
 	if position := slices.Index(order, nodeOf("run", "leaf")); position != critpath.MaxBypass {
@@ -134,8 +134,8 @@ func TestRankedWaiterStopsYielding(t *testing.T) {
 func TestRankSurvivesSnapshotRestore(t *testing.T) {
 	l := testLedger(t, 1, 0)
 	mustGrant(t, l, Request{ID: "hog", Cores: 1})
-	mustQueue(t, l, Request{ID: nodeOf("run", "lint"), Cores: 1, Rank: 2})
-	mustQueue(t, l, Request{ID: nodeOf("run", "compile"), Cores: 1, Rank: 9})
+	mustQueue(t, l, Request{ID: nodeOf("run", "lint"), RunArrival: 1, Cores: 1, Rank: 2})
+	mustQueue(t, l, Request{ID: nodeOf("run", "compile"), RunArrival: 1, Cores: 1, Rank: 9})
 	restored, err := Restore(l.Snapshot(), sequentialTokens())
 	if err != nil {
 		t.Fatal(err)
@@ -144,14 +144,14 @@ func TestRankSurvivesSnapshotRestore(t *testing.T) {
 	if len(waiters) != 2 || waiters[0].RequestID != nodeOf("run", "compile") || waiters[0].Rank != 9 || waiters[1].RankYielded != 1 {
 		t.Fatalf("restored waiters = %+v", waiters)
 	}
-	mustQueue(t, restored, Request{ID: nodeOf("run", "link"), Cores: 1, Rank: 5})
+	mustQueue(t, restored, Request{ID: nodeOf("run", "link"), RunArrival: 1, Cores: 1, Rank: 5})
 	if got := restored.Snapshot().Waiters[1].RequestID; got != nodeOf("run", "link") {
 		t.Fatalf("second waiter after restore = %s", got)
 	}
 }
 
 func TestRankPreservesEveryOtherRunsTurn(t *testing.T) {
-	policies := map[string]SchedulingPolicy{"classic": {}, "auto": AutoPolicy()}
+	policies := map[string]SchedulingPolicy{"arrival order": arrivalOrderPolicy(), "auto": AutoPolicy()}
 	for name, policy := range policies {
 		for seed := range uint64(50) {
 			var sequences [2][]string
@@ -184,10 +184,10 @@ func TestRankPreservesEveryOtherRunsTurn(t *testing.T) {
 func TestRankedArrivalPromotesAnOlderWaiterItBroughtToTheHead(t *testing.T) {
 	l := testLedger(t, 4, 0)
 	mustGrant(t, l, Request{ID: "hog", Cores: 2})
-	mustQueue(t, l, Request{ID: nodeOf("run", "wide"), Cores: 4, Rank: 1})
-	mustQueue(t, l, Request{ID: nodeOf("run", "chain"), Cores: 2, Rank: 9, Priority: -1})
+	mustQueue(t, l, Request{ID: nodeOf("run", "wide"), RunArrival: 1, Cores: 4, Rank: 1})
+	mustQueue(t, l, Request{ID: nodeOf("run", "chain"), RunArrival: 1, Cores: 2, Rank: 9, Priority: -1})
 	l.SetPriority(nodeOf("run", "chain"), 0)
-	_, events := submit(t, l, Request{ID: nodeOf("run", "late"), Cores: 1, Rank: 1})
+	_, events := submit(t, l, Request{ID: nodeOf("run", "late"), RunArrival: 1, Cores: 1, Rank: 1})
 	promoted := false
 	for _, event := range events {
 		promoted = promoted || event.Kind == EventPromoted && event.RequestID == nodeOf("run", "chain")

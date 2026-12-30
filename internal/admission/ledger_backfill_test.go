@@ -151,7 +151,9 @@ func TestInteractiveBurstAllowsOneBoundedCPUOvercommit(t *testing.T) {
 	if got := restored.Snapshot().Leases; len(got) != 3 || !got[2].BurstCores {
 		t.Fatalf("restored leases = %+v", got)
 	}
-	restored.SetSchedulingPolicy(SchedulingPolicy{})
+	withoutBurst := AutoPolicy()
+	withoutBurst.Burst = BurstPolicy{}
+	restored.SetSchedulingPolicy(withoutBurst)
 	mustRelease(t, restored, burst.ID, "interactive")
 	if got := restored.Snapshot().Waiters; len(got) != 1 || got[0].RequestID != "second-burst" {
 		t.Fatalf("waiters after disabling burst = %+v", got)
@@ -235,7 +237,7 @@ func TestPriority_PromotesHighPriorityWaiterBeforeLowerPriorityQueue(t *testing.
 }
 
 func TestServiceOrderKeepsEqualPriorityDescendantsBehindEarlierWaiters(t *testing.T) {
-	l := testLedger(t, 1, 0)
+	l := arrivalOrderLedger(t, 1)
 	older := mustGrant(t, l, Request{ID: "owner-older"})
 	newer := mustGrant(t, l, Request{ID: "owner-newer"})
 	holder := mustGrant(t, l, Request{ID: "holder", Cores: 1})
@@ -283,7 +285,7 @@ func TestServiceOrderKeepsEqualPriorityDescendantsBehindEarlierWaiters(t *testin
 }
 
 func TestServiceOrderSurvivesSustainedArrivalsFromAnOlderOwner(t *testing.T) {
-	l := testLedger(t, 1, 0)
+	l := arrivalOrderLedger(t, 1)
 	mustGrant(t, l, Request{ID: "owner-older"})
 	mustGrant(t, l, Request{ID: "owner-newer"})
 	holder := mustGrant(t, l, Request{ID: "holder", Cores: 1})
@@ -304,7 +306,7 @@ func TestServiceOrderSurvivesSustainedArrivalsFromAnOlderOwner(t *testing.T) {
 }
 
 func TestServiceOrderRespectsPriorityAndOwnerlessFIFO(t *testing.T) {
-	l := testLedger(t, 1, 0)
+	l := arrivalOrderLedger(t, 1)
 	mustGrant(t, l, Request{ID: "owner-older"})
 	mustGrant(t, l, Request{ID: "owner-newer"})
 	holder := mustGrant(t, l, Request{ID: "holder", Cores: 1})

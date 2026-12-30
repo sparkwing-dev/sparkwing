@@ -170,11 +170,7 @@ func TestStorageMaintenanceStartsWithFreshControllerReservation(t *testing.T) {
 	if remaining := left(ctx); remaining != 31*time.Second {
 		t.Fatalf("quiet tick left %v, want 31 seconds", remaining)
 	}
-	done, err := c.startStorageMaintenance(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	<-done
+	<-c.startStorageMaintenance(ctx)
 	if !called {
 		t.Fatal("storage maintenance did not run")
 	}
@@ -236,10 +232,10 @@ func TestCompositionUsesOneStoreAndRecoversBeforeReadiness(t *testing.T) {
 	}
 }
 
-func TestCompositionCompletesRunsAfterReadinessAndJoinsOnFailure(t *testing.T) {
+func TestCompositionCompletesRunsOnlyAfterReadiness(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		failure := errors.New("completion unavailable")
 		var ready atomic.Bool
+		completed := make(chan struct{}, 1)
 		c := openFixture(t, func(_ context.Context, b Binding) (Services, error) {
 			services := serviceFixture(b)
 			services.Complete = func(ctx context.Context) error {
@@ -249,7 +245,8 @@ func TestCompositionCompletesRunsAfterReadinessAndJoinsOnFailure(t *testing.T) {
 				if err := b.Store.AsOperator().Ping(ctx); err != nil {
 					t.Error(err)
 				}
-				return failure
+				completed <- struct{}{}
+				return nil
 			}
 			return services, nil
 		})
@@ -260,10 +257,14 @@ func TestCompositionCompletesRunsAfterReadinessAndJoinsOnFailure(t *testing.T) {
 			t.Fatal(err)
 		}
 		ready.Store(true)
-		if err := c.Run(t.Context(), wingd.LocalReports{Activity: func(wingd.LocalActivity) error { return nil }, Runner: func(error) {}}); !errors.Is(err, failure) {
-			t.Fatalf("completion failure=%v", err)
-		}
-		if err := c.Close(); err != nil {
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() {
+			done <- c.Run(ctx, wingd.LocalReports{Activity: func(wingd.LocalActivity) error { return nil }, Runner: func(error) {}})
+		}()
+		<-completed
+		cancel()
+		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
 			t.Fatal(err)
 		}
 	})
@@ -593,13 +594,10 @@ func TestBlockedStorageMaintenanceKeepsReapingAndJoins(t *testing.T) {
 	})
 }
 
-func TestRunEffectDeadlineDuringStorageMaintenance(t *testing.T) {
+func TestRunEffectFailureKeepsMaintenanceRunning(t *testing.T) {
 	for _, active := range []bool{false, true} {
-		t.Run(fmt.Sprintf("active=%t", active), func(t *testing.T) {
-			var logs bytes.Buffer
-			previous := slog.Default()
-			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-			t.Cleanup(func() { slog.SetDefault(previous) })
+		t.Run(fmt.Sprintf("storage_active=%t", active), func(t *testing.T) {
+			logs := captureLogs(t)
 			synctest.Test(t, func(t *testing.T) {
 				var attempts atomic.Int32
 				c := openFixture(t, func(_ context.Context, b Binding) (Services, error) {
@@ -621,25 +619,14 @@ func TestRunEffectDeadlineDuringStorageMaintenance(t *testing.T) {
 				go func() { done <- c.maintain(ctx) }()
 				<-time.After(4 * time.Second)
 				synctest.Wait()
-				if !active {
-					select {
-					case err := <-done:
-						if !errors.Is(err, context.DeadlineExceeded) {
-							t.Errorf("maintenance returned %v, want deadline error", err)
-						}
-					default:
-						t.Error("maintenance kept running without a storage pass")
-					}
-					return
-				}
 				if got := attempts.Load(); got < 3 {
 					t.Errorf("effect reconciliation stopped after %d attempts", got)
 				}
-				if got := strings.Count(logs.String(), "run effect reconciliation timed out during local storage maintenance"); got != 1 {
-					t.Errorf("logged %d timeout warnings, want 1", got)
+				if got := strings.Count(logs.String(), "reconcile effects: context deadline exceeded"); got != 1 {
+					t.Errorf("logged the failure %d times, want 1", got)
 				}
 				cancel()
-				if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+				if err := <-done; err != nil {
 					t.Error(err)
 				}
 			})

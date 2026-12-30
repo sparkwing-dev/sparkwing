@@ -113,7 +113,7 @@ func (cfg Config) Open(ctx context.Context, home string) (_ wingd.LocalControlle
 	if services.State == nil || services.HTTP.API == nil || services.HTTP.Dashboard == nil || services.Runner == nil || binding.Controller.RunnerPolicy == nil || binding.Controller.ResolveTenant == nil {
 		return nil, errors.New("wingd: local services require state, runner, signed policy and shared HTTP handlers")
 	}
-	return &localController{State: services.State, services: services, store: s, operator: s.AsOperator(), tenant: binding.Tenant, runsDir: paths.PathsAt(home).RunsDir()}, nil
+	return &localController{State: services.State, services: services, store: s, operator: s.AsOperator(), tenant: binding.Tenant, runsDir: paths.PathsAt(home).RunsDir(), failureLogged: map[string]time.Time{}}, nil
 }
 
 type localController struct {
@@ -128,6 +128,7 @@ type localController struct {
 	reconciled      bool
 	quiescence      store.ControllerQuiescence
 	storageInterval time.Duration
+	failureLogged   map[string]time.Time
 	running         bool
 	closed          bool
 	closeErr        error
@@ -151,17 +152,28 @@ func (c *localController) Reconcile(ctx context.Context) (wingd.LocalActivity, e
 	} else if len(delta) != 0 {
 		slog.Warn("repaired queue depth counts", "delta", delta)
 	}
-	if err := c.sweep(ctx); err != nil {
-		return wingd.LocalActivity{}, err
-	}
+	// safety: each item commits or rolls back on its own and maintenance retries it, so a failed one never blocks
+	// startup. The activity read stays fatal, because idle exit must not act on unknown work.
+	c.logFailure(ctx, "work recovery sweep", c.sweep(ctx))
 	activity, err := c.State.Reconcile(ctx)
-	if err == nil {
-		err = c.ownRuns(ctx)
+	if err != nil {
+		return activity, err
 	}
-	if err == nil {
-		c.reconciled = true
+	c.logFailure(ctx, "controller run recovery", c.ownRuns(ctx))
+	if err := ctx.Err(); err != nil {
+		return activity, err
 	}
-	return activity, err
+	c.reconciled = true
+	return activity, nil
+}
+
+// safety: a persistent failure repeats on every tick, so each step logs at most once a minute.
+func (c *localController) logFailure(ctx context.Context, step string, err error) {
+	if err == nil || ctx.Err() != nil || time.Since(c.failureLogged[step]) < time.Minute {
+		return
+	}
+	c.failureLogged[step] = time.Now()
+	slog.ErrorContext(ctx, "local maintenance failed; retrying on the next tick", "step", step, "err", err)
 }
 
 // ownRuns schedules and recovers controller-dispatched runs; the SQLite store has only this process as its controller.
@@ -170,10 +182,12 @@ func (c *localController) ownRuns(ctx context.Context) error {
 }
 
 func (c *localController) reconcileOwnedRuns(ctx context.Context) error {
+	var failures error
 	for after := ""; ; {
 		page, err := c.operator.ReconcileControllerRuns(ctx, after, 500)
-		if err != nil || len(page) < 500 {
-			return err
+		failures = errors.Join(failures, err)
+		if len(page) < 500 {
+			return failures
 		}
 		after = page[len(page)-1].RunID
 	}
@@ -268,27 +282,13 @@ func (c *localController) maintain(ctx context.Context) error {
 			if ctx.Err() != nil {
 				return nil
 			}
-			if err := c.ownRuns(ctx); err != nil {
-				return err
-			}
-			if err := c.sweep(ctx); err != nil {
-				return err
-			}
+			c.logFailure(ctx, "controller run recovery", c.ownRuns(ctx))
+			c.logFailure(ctx, "work recovery sweep", c.sweep(ctx))
 			if c.services.Complete != nil {
-				if err := c.services.Complete(ctx); err != nil {
-					if storageDone == nil || ctx.Err() != nil || !errors.Is(err, context.DeadlineExceeded) {
-						return err
-					}
-					slog.WarnContext(ctx, "run effect reconciliation timed out during local storage maintenance", "err", err)
-					continue
-				}
+				c.logFailure(ctx, "run completion", c.services.Complete(ctx))
 			}
 			if c.services.Maintain != nil && storageDone == nil && !time.Now().Before(nextMaintenance) {
-				done, err := c.startStorageMaintenance(ctx)
-				if err != nil {
-					return err
-				}
-				storageDone = done
+				storageDone = c.startStorageMaintenance(ctx)
 			}
 			if c.services.Retire != nil && !time.Now().Before(nextRetirement) && !c.services.Retire(ctx) {
 				nextRetirement = time.Now().Add(controller.RunRetirementInterval)
@@ -297,34 +297,32 @@ func (c *localController) maintain(ctx context.Context) error {
 	}
 }
 
-func (c *localController) startStorageMaintenance(ctx context.Context) (<-chan time.Time, error) {
+func (c *localController) startStorageMaintenance(ctx context.Context) <-chan time.Time {
 	// safety: storage and reaping share the SQLite writer. Renew reservations
-	// before starting a pass that can hold the writer across renewal ticks.
+	// before starting a pass that can hold the writer across renewal ticks. A failed
+	// renewal does not cancel the pass, or one bad run would stop storage maintenance.
 	c.quiescence = store.ControllerQuiescence{}
-	if err := c.ownRuns(ctx); err != nil {
-		return nil, err
-	}
+	c.logFailure(ctx, "controller run recovery", c.ownRuns(ctx))
 	done := make(chan time.Time, 1)
 	go func() {
 		defer func() { done <- time.Now() }()
 		c.services.Maintain(ctx)
 	}()
-	return done, nil
+	return done
 }
 
 func (c *localController) sweep(ctx context.Context) error {
 	const batch = 100
+	var failures error
 	for {
 		units, err := c.operator.ReapUnits(ctx, batch)
-		if err != nil {
-			return err
-		}
+		failures = errors.Join(failures, err)
 		if len(units) < batch {
 			break
 		}
 	}
 	_, err := c.operator.MaintainConcurrency(ctx)
-	return err
+	return errors.Join(failures, err)
 }
 
 func (c *localController) Close() error {

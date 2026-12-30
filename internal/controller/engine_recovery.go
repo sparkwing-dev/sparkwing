@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 )
@@ -16,14 +17,16 @@ func (s *Server) reconcileOwnedRuns(ctx context.Context) {
 
 func reconcileControllerRuns(ctx context.Context, operator store.OperatorStore) (int, error) {
 	count, after := 0, ""
+	var failures error
 	for {
 		if err := ctx.Err(); err != nil {
-			return count, err
+			return count, errors.Join(failures, err)
 		}
 		page, err := operator.ReconcileControllerRuns(ctx, after, controllerRecoveryBatch)
 		count += len(page)
-		if err != nil || len(page) < controllerRecoveryBatch {
-			return count, err
+		failures = errors.Join(failures, err)
+		if len(page) < controllerRecoveryBatch {
+			return count, failures
 		}
 		after = page[len(page)-1].RunID
 	}

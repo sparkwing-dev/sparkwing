@@ -607,3 +607,58 @@ func TestFirstUpgradeWithdrawsRetiredRunsAndKeepsLiveOrder(t *testing.T) {
 		ranks = stored
 	}
 }
+
+// A controller that ran the removed classic mode stored its queue in arrival order under an empty scheduling policy.
+// Auto ranks that queue differently and can owe a waiter an immediate grant, so the first start must reorder and
+// promote rather than refuse the stored state.
+func TestQueueStoredByClassicModeRestoresUnderAuto(t *testing.T) {
+	persistence := &admissionMemoryStore{}
+	start := func(policy AdmissionPolicy) *Daemon {
+		t.Helper()
+		d, err := New(Config{Home: t.TempDir(), Sampler: idleHostSampler(8), AdmissionStore: persistence, AdmissionPolicy: &policy, HeadroomFraction: -1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.initLedger(); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	arrivalOrder := admission.SchedulingPolicy{ClassWeight: map[admission.WorkloadClass]int{}}
+	d := start(AdmissionPolicy{Mode: admission.ModeCustom, Scheduling: arrivalOrder})
+	d.refreshHostSample(false)
+	job := func(run, class string, cores float64) AdmissionHTTPState {
+		input := admissionTestInput(t, string(wingwire.NodeHostParticipant(run, "build")), cores)
+		input.Request.Class = class
+		return admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", input))
+	}
+	holder, batch := job("holder", "normal", 6), job("batch", "batch", 8)
+	wide, hook := job("wide", "normal", 8), job("hook", "interactive", 2)
+	if holder.Grant == nil || batch.Queued == nil || wide.Queued == nil || hook.Queued == nil {
+		t.Fatal("expected one holder and three queued jobs")
+	}
+	var stored durableAdmission
+	if err := json.Unmarshal(persistence.data, &stored); err != nil {
+		t.Fatal(err)
+	}
+	stored.Snapshot.Scheduling = admission.SchedulingPolicy{}
+	var err error
+	if persistence.data, err = json.Marshal(stored); err != nil {
+		t.Fatal(err)
+	}
+	for restart := range 2 {
+		d = start(AdmissionPolicy{Mode: admission.ModeAuto, Scheduling: admission.AutoPolicy()})
+		for _, granted := range []AdmissionHTTPState{holder, hook} {
+			if ticket := d.admissionTickets[granted.ID]; ticket == nil || ticket.Result.Grant == nil {
+				t.Fatalf("restart %d: ticket %s = %+v, want a grant", restart, granted.ID, ticket)
+			}
+		}
+		var queued []string
+		for _, w := range d.ledger.Snapshot().Waiters {
+			queued = append(queued, string(wingwire.HolderRef(w.RequestID).RunID()))
+		}
+		if want := []string{"wide", "batch"}; !slices.Equal(queued, want) {
+			t.Fatalf("restart %d: queue = %v, want %v in class order", restart, queued, want)
+		}
+	}
+}

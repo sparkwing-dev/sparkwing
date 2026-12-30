@@ -42,6 +42,15 @@ func TestEngineRecoveryPagesThroughControllerRuns(t *testing.T) {
 	}
 }
 
+func TestEngineRecoveryPagesPastAFailedRun(t *testing.T) {
+	failure := errors.New("one run failed")
+	fake := &engineRecoveryOperator{pages: [][]store.ControllerRun{make([]store.ControllerRun, controllerRecoveryBatch), {{Team: "b", RunID: "tail"}}}, pageErr: failure}
+	count, err := reconcileControllerRuns(t.Context(), fake)
+	if !errors.Is(err, failure) || count != controllerRecoveryBatch+1 {
+		t.Fatalf("count=%d err=%v, want every page and the failure", count, err)
+	}
+}
+
 func TestEngineRecoveryStopsAfterPageFailures(t *testing.T) {
 	failure := errors.New("store unavailable")
 	for _, problem := range []string{"page", "cancelled"} {
