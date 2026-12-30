@@ -131,7 +131,7 @@ func NewNativeHost(config NativeHostConfig) (*OwnerHost, *ClaimedNodeHost, *Owne
 			body, registration, failure, err := evaluator.evaluateExpansion(ctx, input)
 			if code := evaluationCode(err, false); err != nil && context.Cause(ctx) == nil && evaluationUndecided(code) {
 				err = errors.Join(err, processes.Log(ctx, input.Accepted.RunID, input.NodeID, nodewire.FrameLog{
-					Level: "warn", Message: fmt.Sprintf("the generator of %s did not start and will be tried again: %s", input.NodeID, code),
+					Level: "warn", Message: fmt.Sprintf("the generator of %s did not start: %s", input.NodeID, code),
 				}))
 			}
 			return body, registration, failure, err

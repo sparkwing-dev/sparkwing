@@ -89,7 +89,7 @@ func (h *OwnerEvaluator) skipLayer(ctx context.Context, input EvaluationInput, r
 		}
 		if errors.As(err, &refusal) && evaluationUndecided(refusal.Code) {
 			return ownerLayerResult{}, errors.Join(err, log(ctx, input.Accepted.RunID, input.NodeID, nodewire.FrameLog{
-				Level: "warn", Message: fmt.Sprintf("the SkipIf check of %s did not start and will be tried again: %s", input.NodeID, refusal.Message),
+				Level: "warn", Message: fmt.Sprintf("the SkipIf check of %s gave no answer: %s", input.NodeID, refusal.Message),
 			}))
 		}
 		return ownerLayerResult{Transition: store.OwnerPolicyNode{Outcome: runstate.NodeFailed, OwnerPolicy: &runstate.OwnerPolicyResult{Kind: runstate.PolicyApprovalFail, Generation: row.Generation}, Result: &runstate.NodeResult{Outcome: runstate.NodeFailed, Reason: string(apierr.SDKError), MaskedError: boundedNodeErrText(h.deps.Masker.Mask(err.Error()))}}}, nil

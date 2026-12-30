@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -132,8 +133,12 @@ func TestApprovalPredicateOutcomeSeparatesOutagesFromVerdicts(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), tc.cause) || result.Transition != nil {
 					t.Fatalf("outage = %+v, %v; want %q and no approval verdict", result.Transition, err, tc.cause)
 				}
-				if len(warnings) != 1 || !strings.Contains(warnings[0], tc.cause) {
-					t.Fatalf("job log = %q, want one warning naming %q", warnings, tc.cause)
+				var refusal *apierr.Error
+				if !errors.As(err, &refusal) || !strings.Contains(refusal.Message, tc.cause) {
+					t.Fatalf("refusal = %+v, want the cause %q", refusal, tc.cause)
+				}
+				if want := "warn: the SkipIf check of " + in.NodeID + " gave no answer: " + refusal.Message; !slices.Equal(warnings, []string{want}) {
+					t.Fatalf("job log = %q, want %q", warnings, want)
 				}
 				return
 			}

@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
@@ -214,6 +216,45 @@ func TestOwnerEvaluationReturnsOutagesInsteadOfAGeneratorFailure(t *testing.T) {
 			body, _, failure, err := h.evaluateExpansion(t.Context(), in)
 			if err == nil || !strings.Contains(err.Error(), outage.Error()) || failure != nil || len(body) != 0 {
 				t.Fatalf("outage = body %s, failure %+v, error %v; want the error and no generator failure", body, failure, err)
+			}
+		})
+	}
+}
+
+func TestOwnerEvaluationTimeoutBlamesTheGeneratorOnlyOnceItStarted(t *testing.T) {
+	for _, started := range []bool{false, true} {
+		t.Run(fmt.Sprintf("started=%t", started), func(t *testing.T) {
+			in, _, deps, p := evaluationFixture(t)
+			var expire context.CancelCauseFunc
+			deps.ChildContext = func(ctx context.Context, _, _ time.Duration) (context.Context, context.CancelFunc, error) {
+				bounded, cancel := context.WithCancelCause(ctx)
+				expire = cancel
+				return bounded, func() { cancel(nil) }, nil
+			}
+			if started {
+				p.answer = func(ctx context.Context, r nodewire.Request) (any, error) {
+					if r.Op == nodewire.OpEval {
+						expire(context.DeadlineExceeded)
+						return nil, context.Cause(ctx)
+					}
+					return nil, nil
+				}
+			} else {
+				deps.ReadOutput = func(ctx context.Context, _ runspec.NodeRef, _ int64) (json.RawMessage, error) {
+					expire(context.DeadlineExceeded)
+					return nil, context.Cause(ctx)
+				}
+			}
+			h, err := newOwnerEvaluator(deps)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _, failure, err := h.evaluateExpansion(t.Context(), in)
+			if started && (err != nil || failure == nil || failure.Code != hosterr.DeadlineExceeded) {
+				t.Errorf("timed out generator = %+v, %v, want a deadline failure", failure, err)
+			}
+			if !started && (!errors.Is(err, context.DeadlineExceeded) || failure != nil) {
+				t.Errorf("timeout before the generator = %+v, %v, want the error and no failure", failure, err)
 			}
 		})
 	}

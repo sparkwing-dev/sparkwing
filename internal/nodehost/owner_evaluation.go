@@ -123,7 +123,7 @@ func (h *OwnerEvaluator) evaluateExpansion(ctx context.Context, input Evaluation
 		return nil, runspec.SecretRegistration{}, nil, errors.Join(cause, err)
 	}
 	if cause := context.Cause(bounded); cause != nil {
-		err = errors.Join(executorError(hosterr.DeadlineExceeded, "generator evaluation exceeded its job timeout"), cause, err)
+		err = errors.Join(executorError(hosterr.DeadlineExceeded, "generator evaluation did not finish within its job timeout"), cause, err)
 	}
 	if err != nil {
 		code := evaluationCode(err, generatorStarted)
