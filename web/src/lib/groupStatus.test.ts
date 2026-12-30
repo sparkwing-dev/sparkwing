@@ -20,6 +20,7 @@ describe("groupStatus", () => {
     [["cancelled", "running"], "running"],
     [["running", "failed", "approval_pending"], "failed"],
     [["success", "a_state_added_later"], "a_state_added_later"],
+    [["failed", "a_state_added_later"], "failed"],
   ] as const) {
     it(`shows ${want} for ${states.join(", ")}`, () => assert.equal(group(...states), want));
   }
