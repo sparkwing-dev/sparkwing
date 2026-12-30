@@ -1806,12 +1806,13 @@ file. Other syntax and workflow checks remain active.
   Postgres conformance job verifies the backup drill with a matching client
   and rejects skipped tests. Its service shares `/var/run/postgresql` with the
   runner so the Unix socket identity test exercises a real socket connection.
-  Its no-skip selection also includes
-  `TestCLITokenMintUsesCommittedMembershipAuthority` in `internal/controller`,
-  retaining the PostgreSQL bearer-token regression for demotion and removal.
-  It also retains both SQL literal regressions, which verify that run filters
+  Its no-skip selection also includes both SQL literal regressions in
+  `internal/controller`, which verify that run filters
   and secret mutations treat SQL metacharacters as data and preserve team
-  isolation. `sparkwing run integration` runs them through its full `./...`
+  isolation. `./cmd/sparkwing-controller` is in the selection so that
+  `TestControllerPostgresFailStopAndStandby` checks that a controller exits when
+  it loses its Postgres lock and that a standby changes nothing before it holds
+  it. `sparkwing run integration` runs them through its full `./...`
   suite against the local PostgreSQL fixture.
 
 - **Native Windows CLI smoke:** `TestWindowsLocalRunStartsControllerAndFinishes`
