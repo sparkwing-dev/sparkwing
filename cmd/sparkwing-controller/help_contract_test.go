@@ -1,11 +1,10 @@
 package main
 
 import (
-	"io"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
-
-	flag "github.com/spf13/pflag"
 
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
 )
@@ -19,24 +18,34 @@ func TestControllerDescribesEveryRegisteredFlag(t *testing.T) {
 			}
 		}
 	}
-	fs := flag.NewFlagSet("sparkwing-controller", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	if err := runWithFlagSet(fs, []string{"--help"}); err != nil {
+	output, err := os.CreateTemp(t.TempDir(), "help")
+	if err != nil {
 		t.Fatal(err)
 	}
-	fs.VisitAll(func(registered *flag.Flag) {
-		name, help := registered.Name, strings.TrimSpace(registered.Usage)
-		if help == "" || strings.EqualFold(strings.TrimSuffix(help, "."), strings.ReplaceAll(name, "-", " ")) {
-			t.Errorf("--%s has no help text of its own (%q)", name, registered.Usage)
+	defer output.Close()
+	stderr := os.Stderr
+	os.Stderr = output
+	defer func() { os.Stderr = stderr }()
+	if err := run([]string{"--help"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(output.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range regexp.MustCompile(`(?m)^ +(?:-[a-zA-Z], )?--([a-z][a-z0-9-]*)(?:\[=[^\]]*\])?(?: (string|int|duration))?(?: +(.*))?$`).FindAllStringSubmatch(string(raw), -1) {
+		name, help := line[1], strings.TrimSpace(line[3])
+		if help == "" || strings.HasPrefix(help, "(default ") || strings.EqualFold(strings.TrimSuffix(help, "."), strings.ReplaceAll(name, "-", " ")) {
+			t.Errorf("--%s has no help text of its own (%q)", name, line[0])
 		}
 		listed, ok := registry[name]
 		if !ok {
 			t.Errorf("--%s is missing from the registry", name)
-		} else if (registered.Value.Type() != "bool") != (listed.Argument != "") {
+		} else if (line[2] != "") != (listed.Argument != "") {
 			t.Errorf("--%s argument differs between registry and parser", name)
 		}
 		delete(registry, name)
-	})
+	}
 	for name := range registry {
 		t.Errorf("registry advertises unparsed --%s", name)
 	}

@@ -65,10 +65,7 @@ func main() {
 }
 
 func run(args []string) error {
-	return runWithFlagSet(flag.NewFlagSet("sparkwing-controller", flag.ContinueOnError), args)
-}
-
-func runWithFlagSet(fs *flag.FlagSet, args []string) error {
+	fs := flag.NewFlagSet("sparkwing-controller", flag.ContinueOnError)
 	if len(args) == 1 && args[0] == "help" {
 		args = []string{"--help"}
 	}
