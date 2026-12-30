@@ -298,6 +298,9 @@ Show the failed job's log:  sparkwing runs logs --run 2 --job test
 Retry the failed jobs:      sparkwing runs retry --failed --run 2
 ```
 
+The retry line is left out when the run started from a checkout with uncommitted
+changes, because [such a run cannot be retried](local-execution.md#making-a-retry-safe).
+
 List runs and read one's jobs with:
 
 ```bash

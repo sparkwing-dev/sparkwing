@@ -42,6 +42,8 @@ func (pipeline) Plan(_ context.Context, p *sw.Plan, _ sw.NoInputs, _ sw.RunConte
 func main() { sw.Register("check", func() sw.Pipeline[sw.NoInputs] { return pipeline{} }); sw.Main() }
 `)
 	writeSnapshotFile(t, repo, ".sparkwing/sparkwing.yaml", "pipelines:\n  - name: check\n    entrypoint: check\n", 0o600)
+	runSnapshotGit(t, repo, "add", ".")
+	runSnapshotGit(t, repo, "commit", "-qm", "pipeline")
 	snapshots, err := nodehost.NewFileEnvironmentSnapshots(filepath.Join(home, "environments"))
 	if err != nil {
 		t.Fatal(err)

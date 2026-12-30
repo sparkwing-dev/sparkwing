@@ -6094,6 +6094,8 @@ components:
             - type: "null"
         trust_class:
           type: string
+        uncommitted_changes:
+          type: boolean
       required:
         - proof_eligible
         - pipeline
@@ -7261,6 +7263,8 @@ components:
           type: string
         requested_ref:
           type: string
+        uncommitted_changes:
+          type: boolean
         working_tree:
           type: boolean
       required:

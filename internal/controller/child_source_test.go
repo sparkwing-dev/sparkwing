@@ -17,6 +17,7 @@ import (
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
+	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
@@ -93,6 +94,41 @@ func TestCrossRepositoryChildRefusesAnExplicitCommit(t *testing.T) {
 	var refusal *apierr.Error
 	if err := e.Server.resolveChildRevisions(t.Context(), e.EngineController, a, &request); !errors.As(err, &refusal) || refusal.Code != hosterr.Forbidden {
 		t.Fatalf("cross-repository child at a chosen commit = %v, want a refusal", err)
+	}
+}
+
+func TestSameRevisionChildInheritsItsParentsUncommittedChanges(t *testing.T) {
+	e, h, claim := childIntakeFixtureWith(t, func(e *engineFixture) {
+		tenant, err := e.Store.ForTeam(t.Context(), "a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		parent, err := tenant.ReadRun(t.Context(), "run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		parent.Request.Request.Source.UncommittedChanges = true
+		body, err := json.Marshal(parent.Request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		engineSQL(t, e.Store, `UPDATE runs SET request_json=? WHERE team='a' AND id='run'`, body)
+	})
+	response := engineClaimHTTP(t, h, claim, "POST", "/api/v1/runs/run/children", childIntakeBody(t, "deploy", runspec.Git{Repository: runspec.Repository{Key: "gh:1"}}), http.StatusCreated)
+	var created controllerwire.CreateRunResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	tenant, err := e.Store.ForTeam(t.Context(), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := tenant.ReadRun(t.Context(), created.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !child.Request.Request.Source.UncommittedChanges {
+		t.Fatalf("child of a run with uncommitted changes lost the fact: %+v", child.Request.Request.Source)
 	}
 }
 

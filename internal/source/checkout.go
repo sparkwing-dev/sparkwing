@@ -46,6 +46,12 @@ func PrepareCheckout(ctx context.Context, spec Spec, options Options) (entry *En
 	}()
 	checkout := spec.LocalCheckout
 	client := gitClient{owner: options.ownerGit(), env: gitEnvironment(environment), bundleTransport: options.BundleTransport, masker: options.Base.Masker, lookup: options.LookupHost}
+	if spec.LocalCheckout != "" && spec.SHA != "" && !spec.CommittedCheckout && options.LocalBundle == "" {
+		entry.retry, spec.CommittedCheckout, err = options.retrySource(ctx, &client, environment, spec)
+		if err != nil {
+			return entry, err
+		}
+	}
 	var runRoot string
 	var published bool
 	if options.Run != "" && spec.LocalCheckout != "" && spec.CommittedCheckout {

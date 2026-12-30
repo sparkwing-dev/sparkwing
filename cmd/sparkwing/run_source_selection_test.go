@@ -10,12 +10,15 @@ import (
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
+	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
+	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/nodehost"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 	"github.com/sparkwing-dev/sparkwing/internal/source"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 func TestLocalRunSelectionsReachPreparationSealingAndReplan(t *testing.T) {
@@ -356,6 +359,86 @@ func TestLocalRunCommitDoesNotResolveAnObjectOtherThanTheNamedCommit(t *testing.
 				runFlags{ref: "release", commit: test.id}, os.Environ(), secrets.NewMasker())
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("commit selection = %v, want %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestRetryRefusesARunStartedWithUncommittedChanges(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	excludes := filepath.Join(t.TempDir(), "excludes")
+	if err := os.WriteFile(excludes, []byte("editor.swp\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), ".gitconfig"), []byte("[core]\n\texcludesFile = "+filepath.ToSlash(excludes)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	controller, err := client.NewEngineClient(productionLocalPolicyClient(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		edit   func(t *testing.T, repo string)
+		flags  runFlags
+		refuse bool
+	}{
+		{name: "clean", edit: func(*testing.T, string) {}},
+		{name: "ignored file", edit: func(t *testing.T, repo string) { writeSnapshotFile(t, repo, "build.log", "x", 0o600) }},
+		{name: "globally ignored file", edit: func(t *testing.T, repo string) { writeSnapshotFile(t, repo, "editor.swp", "x", 0o600) }},
+		{name: "committed --ref", flags: runFlags{ref: "HEAD"}, edit: func(t *testing.T, repo string) { writeSnapshotFile(t, repo, "code.txt", "edited", 0o600) }},
+		{name: "unstaged", refuse: true, edit: func(t *testing.T, repo string) { writeSnapshotFile(t, repo, "code.txt", "edited", 0o600) }},
+		{name: "staged", refuse: true, edit: func(t *testing.T, repo string) {
+			writeSnapshotFile(t, repo, "code.txt", "edited", 0o600)
+			runSnapshotGit(t, repo, "add", "code.txt")
+		}},
+		{name: "deleted", refuse: true, edit: func(t *testing.T, repo string) {
+			if err := os.Remove(filepath.Join(repo, "code.txt")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "untracked", refuse: true, edit: func(t *testing.T, repo string) {
+			runSnapshotGit(t, repo, "config", "status.showUntrackedFiles", "no")
+			writeSnapshotFile(t, repo, "new/extra.txt", "x", 0o600)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := initSnapshotRepo(t)
+			writeSnapshotFile(t, repo, ".sparkwing/sparkwing.yaml", "pipelines:\n  - name: ci\n    entrypoint: CI\n", 0o600)
+			writeSnapshotFile(t, repo, ".gitignore", "*.log\n", 0o600)
+			writeSnapshotFile(t, repo, "code.txt", "committed", 0o600)
+			runSnapshotGit(t, repo, "add", ".")
+			runSnapshotGit(t, repo, "commit", "-qm", "pipeline")
+			tc.edit(t, repo)
+			selected, err := selectLocalRunSource(t.Context(), t.TempDir(), filepath.Join(repo, ".sparkwing"), "ci", tc.flags, os.Environ(), secrets.NewMasker())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := selected.execution.Close(); err != nil {
+				t.Fatal(err)
+			}
+			sha := strings.TrimSpace(runSnapshotGit(t, repo, "rev-parse", "HEAD"))
+			selected.git.SHA, selected.source.Ref = sha, sha
+			run, err := controller.CreateRun(t.Context(), controllerwire.CreateRunRequest{IdempotencyKey: tc.name, Request: runspec.Request{
+				Version: 1, Team: "default", Pipeline: "ci", Mode: runspec.IntakeExecute, Dispatch: runspec.DispatchHost, Origin: runspec.OriginLocal, Git: selected.git, Source: selected.source,
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := controller.Cancel(t.Context(), run.RunID, controllerwire.CancelRequest{}); err != nil {
+				t.Fatal(err)
+			}
+			_, err = controller.Retry(t.Context(), run.RunID, controllerwire.RetryRequest{Mode: "all", IdempotencyKey: tc.name + " retry"})
+			if !tc.refuse {
+				if err != nil {
+					t.Fatalf("retry refused: %v", err)
+				}
+				return
+			}
+			var refused *apierr.Error
+			if !errors.As(err, &refused) || refused.Code != apierr.BadRequest || !strings.Contains(refused.Message, run.RunID+" started from a checkout with uncommitted changes") || !strings.Contains(refused.Message, "start a new run with `sparkwing run ci` and the same arguments") {
+				t.Fatalf("retry of a run with uncommitted changes = %v; want a refusal naming the changes and a new run", err)
 			}
 		})
 	}

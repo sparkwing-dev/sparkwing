@@ -261,11 +261,16 @@ func writeFailureBlock(out io.Writer, detail controllerwire.RunDetail, job, prof
 		if profile != "" {
 			suffix = " --profile " + shellWord(profile)
 		}
-		text.WriteString("\n")
+		next := ""
 		if job == "" {
-			fmt.Fprintf(&text, "Show the failed job's log:  %s\n", followUpCommand("runs logs --run %s --job %s%s", opsview.DisplayText(run), shellWord(failed[0]), suffix))
+			next += fmt.Sprintf("Show the failed job's log:  %s\n", followUpCommand("runs logs --run %s --job %s%s", opsview.DisplayText(run), shellWord(failed[0]), suffix))
 		}
-		fmt.Fprintf(&text, "Retry the failed jobs:      %s\n", followUpCommand("runs retry --failed --run %s%s", opsview.DisplayText(run), suffix))
+		if !detail.Inputs.UncommittedChanges {
+			next += fmt.Sprintf("Retry the failed jobs:      %s\n", followUpCommand("runs retry --failed --run %s%s", opsview.DisplayText(run), suffix))
+		}
+		if next != "" {
+			text.WriteString("\n" + next)
+		}
 	}
 	_, err := io.WriteString(out, "\n"+text.String())
 	return err

@@ -63,8 +63,11 @@ type Options struct {
 	LocalBundle string
 	Workspace   string
 	RunRoot     string
-	// Run is the accepted run that owns a local committed checkout.
-	Run              string
+	// Run is the accepted run that owns a local committed checkout or a retry's stored choice of source.
+	Run string
+	// Lineage names the run that a retry repeats or that started a child. A retry reads the local checkout in place
+	// only while it holds exactly the recorded commit, and a child follows a retried parent.
+	Lineage          runspec.Lineage
 	pipelineCheckout bool
 	Access           Access
 	Engines          EngineResolver
@@ -127,7 +130,12 @@ type Entry struct {
 	checkoutDirectory string
 	releaseSDK        func() error
 	cacheBytesFetched int64
+	retry             bool
 }
+
+// DecidedForRetry reports that a retry, or its child, chose between its checkout and the recorded commit. The accepted
+// run must prepare its source again so that every job follows one stored choice.
+func (e *Entry) DecidedForRetry() bool { return e.retry }
 
 // CheckoutDirectory returns the acquired root that bounds checkout-derived file reads.
 func (e *Entry) CheckoutDirectory() string { return e.checkoutDirectory }

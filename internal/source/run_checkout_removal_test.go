@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/source"
 )
 
@@ -93,4 +94,27 @@ func (c *cancelAfter) Err() error {
 		return context.Canceled
 	}
 	return nil
+}
+
+func TestRemovalTakesARetrysStoredChoiceOfSource(t *testing.T) {
+	f := newRetryFixture(t)
+	f.read(t, "run-a", runspec.Lineage{RetryOf: "original"})
+	runs, err := os.OpenRoot(f.options.RunRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := runs.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if ids, err := source.RunsWithCheckouts(runs); err != nil || !slices.Equal(ids, []string{"run-a"}) {
+		t.Fatalf("runs to clean = %v, %v; want the retry that read its checkout in place", ids, err)
+	}
+	if err := source.RemoveRunCheckouts(t.Context(), runs, "run-a"); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := os.ReadDir(filepath.Join(f.options.RunRoot, "run-a")); err != nil || len(left) != 0 {
+		t.Errorf("removal left %v, %v", left, err)
+	}
 }

@@ -187,6 +187,9 @@ func (s *Server) handleIntake(engine *EngineController) func(http.ResponseWriter
 			return err
 		}
 		observeIntakeHook(r, &body)
+		if r.Header.Get(controllerwire.UncommittedChangesHeader) == "true" {
+			body.Request.Source.UncommittedChanges = true
+		}
 		if err := validateGitSHA(body.Request.Git.SHA); err != nil {
 			return invalidEngineBody(err.Error())
 		}
