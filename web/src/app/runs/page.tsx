@@ -551,38 +551,6 @@ function Pipelines({ pivotTabs }: { pivotTabs: React.ReactNode }) {
     return startPoll(refresh, POLL_MS);
   }, [refresh, viewKey, pollsForNewRuns]);
 
-  const [runProgress, setRunProgress] = useState<
-    Record<string, { done: number; total: number }>
-  >({});
-  useEffect(() => {
-    let cancelled = false;
-    const running = runs.filter((r) => r.status === "running");
-    if (running.length === 0) return;
-    const fetchAll = async () => {
-      const updates = await Promise.all(
-        running.map(async (r) => {
-          const d = await getRun(r.id).catch(() => null);
-          if (!d) return null;
-          const total = d.nodes.length;
-          const done = d.nodes.filter((n) =>
-            ["success", "memoized", "failed", "cancelled", "skipped", "superseded"].includes(n.status),
-          ).length;
-          return [r.id, { done, total }] as const;
-        }),
-      );
-      if (cancelled) return;
-      setRunProgress((prev) => {
-        const next = { ...prev };
-        for (const u of updates) if (u) next[u[0]] = u[1];
-        return next;
-      });
-    };
-    fetchAll();
-    return () => {
-      cancelled = true;
-    };
-  }, [runs]);
-
   useEffect(() => {
     detailSelectionRef.current = { runID: selectedRun };
     setDetailError(null);
@@ -1262,7 +1230,6 @@ function Pipelines({ pivotTabs }: { pivotTabs: React.ReactNode }) {
                       r={r}
                       ctx={filterCtx}
                       compact={paneOpen || paneExpanding}
-                      progress={runProgress[r.id]}
                     />
                   </div>
                 </div>
@@ -2391,16 +2358,14 @@ const FullRunRow = memo(function FullRunRow({
   r,
   ctx,
   compact = false,
-  progress,
 }: {
   r: Run;
   ctx: FilterCtx;
   compact?: boolean;
-  progress?: { done: number; total: number };
 }) {
   const now = useCurrentTime(!r.finished_at);
   if (compact) {
-    return <CompactFullRunRow r={r} ctx={ctx} progress={progress} now={now} />;
+    return <CompactFullRunRow r={r} ctx={ctx} now={now} />;
   }
   const started = runStartedAt(r);
   const timestamp = runTimestamp(r) ?? "";
@@ -2606,12 +2571,10 @@ const FullRunRow = memo(function FullRunRow({
 const CompactFullRunRow = memo(function CompactFullRunRow({
   r,
   ctx,
-  progress,
   now,
 }: {
   r: Run;
   ctx: FilterCtx;
-  progress?: { done: number; total: number };
   now: number;
 }) {
   const started = runStartedAt(r);
@@ -2700,9 +2663,9 @@ const CompactFullRunRow = memo(function CompactFullRunRow({
           {elapsedMs > 0 && (
             <span className="shrink-0">({fmtMsCompact(elapsedMs)})</span>
           )}
-          {progress && r.status === "running" && (
+          {r.status === "running" && !!r.jobs_total && (
             <span className="shrink-0 text-indigo-300">
-              {progress.done}/{progress.total}
+              {r.jobs_done ?? 0}/{r.jobs_total}
             </span>
           )}
           <span className="shrink-0">{fmtAgoShort(sinceTs)}</span>

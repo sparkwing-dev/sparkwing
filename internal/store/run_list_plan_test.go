@@ -46,6 +46,9 @@ func TestRunListUsesPageAndSparseJobIndexes(t *testing.T) {
 				t.Errorf("%s page does not seek %s:\n%s", order, seek, plan)
 			}
 		}
+		if strings.Contains(plan, "SCAN n") {
+			t.Errorf("%s page counts jobs by scanning them:\n%s", order, plan)
+		}
 		assertRunListAvoidsSort(t, conn, query, "default", 20)
 	}
 	plan := explainLines(t, conn, "EXPLAIN QUERY PLAN "+acceptedExpansionsSQL, "default", "run")
