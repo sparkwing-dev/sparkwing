@@ -56,6 +56,7 @@ import {
   searchRunsGrep,
 } from "@/lib/api";
 import { useRunEvents } from "@/lib/useRunEvents";
+import { groupStatus } from "@/lib/groupStatus";
 import { startPoll } from "@/lib/poll";
 import {
   type RunsPageRef,
@@ -153,7 +154,11 @@ function statusDot(status: string): string {
     case "claimed":
       return "bg-indigo-400 animate-pulse";
     case "pending":
+    case "ready":
+    case "approval_pending":
       return "bg-yellow-400 animate-pulse";
+    case "memoized":
+      return "bg-teal-300";
     case "paused":
       return "bg-yellow-400 animate-pulse ring-2 ring-yellow-400/60";
     case "cancelled":
@@ -1018,6 +1023,7 @@ function Pipelines({ pivotTabs }: { pivotTabs: React.ReactNode }) {
                 </label>
               )}
               <RetryButton
+                key={[...checkedRuns][0] ?? ""}
                 runId={[...checkedRuns][0] ?? ""}
                 disabled={checkedRuns.size !== 1}
                 onDone={refresh}
@@ -1367,6 +1373,7 @@ function Pipelines({ pivotTabs }: { pivotTabs: React.ReactNode }) {
         {run && (
           <div className="flex-1 flex flex-col overflow-hidden">
             <RunDetailPane
+              key={run.id}
               run={run}
               nodes={nodes}
               node={node}
@@ -1567,22 +1574,6 @@ function partitionByGroup(
     sections[idx].nodes.push(n);
   }
   return sections;
-}
-
-type GroupAgg = "failed" | "running" | "pending" | "success";
-
-function aggregateGroupStatus(nodes: RunNode[]): GroupAgg {
-  let hasRunning = false;
-  let hasPending = false;
-  for (const n of nodes) {
-    const k = n.outcome || n.status;
-    if (k === "failed") return "failed";
-    if (k === "running" || k === "claimed") hasRunning = true;
-    else if (k === "pending") hasPending = true;
-  }
-  if (hasRunning) return "running";
-  if (hasPending) return "pending";
-  return "success";
 }
 
 function searchFilterValues(raw: string): string[] {
@@ -2061,7 +2052,7 @@ function NodesList({
             />
           ));
         }
-        const agg = aggregateGroupStatus(children);
+        const agg = groupStatus(children);
         const collapsed = collapsedGroups.has(group);
         const accent = groupAccentClass(group);
         return (
@@ -2126,7 +2117,7 @@ function GroupHeader({
   accentClass,
 }: {
   name: string;
-  agg: GroupAgg;
+  agg: string;
   count: number;
   collapsed: boolean;
   onToggle: () => void;
@@ -2145,7 +2136,7 @@ function GroupHeader({
       <span className="w-3 text-center text-[var(--muted)] text-[10px]">
         {collapsed ? "▸" : "▾"}
       </span>
-      <Tooltip content={`${agg} (${count} node${count === 1 ? "" : "s"})`}>
+      <Tooltip content={`${agg.replaceAll("_", " ")} (${count} node${count === 1 ? "" : "s"})`}>
         <span className={`w-2 h-2 rounded-full shrink-0 ${statusDot(agg)}`} />
       </Tooltip>
       <span className="text-xs text-[var(--foreground)] truncate font-semibold">
@@ -4395,6 +4386,7 @@ function StreamingLogs({
   findCurrentLine?: number | null;
 }) {
   const [lines, setLines] = useState<string[]>([]);
+  const [interrupted, setInterrupted] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const parsed = useMemo(() => parseLogLines(lines), [lines]);
 
@@ -4405,9 +4397,10 @@ function StreamingLogs({
       const incoming = (e.data as string).split("\n").filter((s) => s !== "");
       setLines((prev) => [...prev, ...incoming]);
     };
-    es.onerror = () => {
-      es.close();
-    };
+    es.addEventListener("stream_end", () => es.close());
+    // The stream reconnects by itself unless the controller refuses it.
+    es.onopen = () => setInterrupted(false);
+    es.onerror = () => setInterrupted(true);
     return () => es.close();
   }, [runID, nodeID]);
 
@@ -4415,11 +4408,17 @@ function StreamingLogs({
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [lines.length]);
 
+  const notice = interrupted && (
+    <div role="status" className="text-sm text-[var(--warning)] p-4">
+      Live log interrupted. Newer lines may be missing. Reload the page if it does not resume.
+    </div>
+  );
   if (lines.length === 0) {
-    return <div className="text-sm text-[var(--muted)] p-4">streaming...</div>;
+    return notice || <div className="text-sm text-[var(--muted)] p-4">streaming...</div>;
   }
   return (
     <>
+      {notice}
       <LogBucketView
         parsed={parsed}
         jobId={`${runID}-${nodeID}`}

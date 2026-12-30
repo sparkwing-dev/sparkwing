@@ -1,6 +1,8 @@
 package store_test
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,6 +39,9 @@ func TestRunListCountsTheJobsOfRunningRunsOnly(t *testing.T) {
 			done, total := 0, 0
 			if run.ID == "active" {
 				done, total = 2, 3
+			}
+			if raw, err := json.Marshal(run); err != nil || strings.Contains(string(raw), "JobsDone") {
+				t.Errorf("run %s encodes as %s, %v; only the list route sends the counts", run.ID, raw, err)
 			}
 			if run.JobsDone != done || run.JobsTotal != total {
 				t.Errorf("run %s counts %d of %d jobs done, want %d of %d", run.ID, run.JobsDone, run.JobsTotal, done, total)

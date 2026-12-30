@@ -245,7 +245,7 @@ type ConcurrencyLimit struct {
     // value is [Queue].
     OnLimit OnLimit
     // QueueTimeout bounds how long a [Queue] member waits for room
-    // before failing with failure_reason "queue_timeout". Zero waits
+    // before failing with reason "queue_timeout". Zero waits
     // indefinitely. Only meaningful with OnLimit [Queue].
     QueueTimeout time.Duration
 }
@@ -392,8 +392,9 @@ Failure describes why a node terminated unsuccessfully.
 type Failure struct {
     // Stage is the lifecycle stage that produced the failure.
     Stage FailureStage
-    // Err is the underlying error: the action error for StageAction, or
-    // the verification error for StageVerify.
+    // Err is an *apierr.Error with the failure's code and secret-masked message.
+    // The source job ran in another process, so errors.Is and errors.As never
+    // match the error value or type its action or check returned.
     Err error
 }
 ```
@@ -1055,7 +1056,7 @@ type TriggerInfo struct {
 
 ### type VerifyError
 
-VerifyError wraps the error returned by a node's Verify check.
+VerifyError wraps an error with a "verify: " prefix and unwraps to it.
 
 ```
 type VerifyError struct{ Err error }

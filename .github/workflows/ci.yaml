@@ -96,7 +96,7 @@ jobs:
       - name: Prove the Postgres-gated tests did not skip
         run: |
           set -euo pipefail
-          go test -v -count=1 -run 'Postgres|Pg|BackupRestoreDrill|^TestCLITokenMintUsesCommittedMembershipAuthority$|^TestRunFiltersTreatSQLMetacharactersAsLiteral$|^TestSecretMutationsTreatSQLMetacharactersAsLiteral$' ./internal/store ./internal/backend ./internal/orchestrator ./internal/controller \
+          go test -v -count=1 -run 'Postgres|Pg|BackupRestoreDrill|^TestRunFiltersTreatSQLMetacharactersAsLiteral$|^TestSecretMutationsTreatSQLMetacharactersAsLiteral$' ./internal/store ./internal/backend ./internal/orchestrator ./internal/controller ./cmd/sparkwing-controller \
             | tee "$RUNNER_TEMP/postgres-gated.log"
           if grep -q -- '--- SKIP' "$RUNNER_TEMP/postgres-gated.log"; then
             echo 'a Postgres-gated test skipped on the lane that promises Postgres coverage:' >&2

@@ -1578,6 +1578,78 @@ test("the run list shows progress without reading each running run", async ({ pa
   expect(details.filter((path) => path.endsWith(active.id))).toEqual([]);
 });
 
+test("Analytics never shows an answer for a range the reader left", async ({ page }) => {
+  await installMockAPI(page);
+  const olderStarted = deferred();
+  const olderRelease = deferred();
+  const points = (month: string) => [1, 2, 3].map((day) => ({
+    bucket: `2026-${month}-0${day}T12:00:00Z`,
+    total: 1, passed: 1, failed: 0, cached: 0, avg_dur_ms: 1000, p95_dur_ms: 1000, avg_wait_ms: 0,
+  }));
+  await page.route(/\/api\/v1\/trends/, async (route) => {
+    const hours = new URL(route.request().url()).searchParams.get("hours");
+    if (hours === "24") return;
+    const older = hours === "72";
+    if (older) {
+      olderStarted.resolve();
+      await olderRelease.promise;
+    }
+    await route.fulfill({ json: { points: points(older ? "03" : "04") } });
+  });
+  await page.goto("/analytics");
+  await olderStarted.promise;
+  await page.getByLabel("Range").selectOption("7d");
+  await expect(page.getByText(/^Apr 2/).first()).toBeVisible();
+
+  const delivered = page.waitForResponse((response) => response.url().includes("hours=72"));
+  olderRelease.resolve();
+  await (await delivered).finished();
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  await expect(page.getByText(/^Mar 2/)).toHaveCount(0);
+  await expect(page.getByText(/^Apr 2/).first()).toBeVisible();
+
+  await page.getByLabel("Range").selectOption("24h");
+  await expect(page.getByText("Loading trends…")).toBeVisible();
+  await expect(page.getByText(/^Apr 2/)).toHaveCount(0);
+});
+
+test("Home compares with the old period until the longer history arrives", async ({ page }) => {
+  await installMockAPI(page);
+  const longerStarted = deferred();
+  const longerRelease = deferred();
+  const finishedAgo = (id: string, days: number) => ({
+    ...finishedRun, id, started_at: isoFromNow(-days * 86_400_000 - 60_000), finished_at: isoFromNow(-days * 86_400_000),
+  });
+  const recent = [finishedAgo("recent", 2), finishedAgo("week-old", 9)];
+  let fail = false;
+  await page.route(/\/api\/v1\/runs\?/, async (route) => {
+    const hours = parseInt(new URL(route.request().url()).searchParams.get("since") ?? "0", 10);
+    if (hours <= 24 * 30) return route.fulfill({ json: { runs: recent } });
+    longerStarted.resolve();
+    await longerRelease.promise;
+    if (fail) return route.fulfill({ status: 500, json: {} });
+    return route.fulfill({ json: { runs: [...recent, finishedAgo("month-old", 32), finishedAgo("month-older", 33)] } });
+  });
+  await page.goto("/");
+  const deploys = page.getByText("Deploys (7d)", { exact: true }).locator("..");
+  await expect(deploys).toContainText("1w ago");
+  const compared = await deploys.innerText();
+
+  fail = true;
+  await page.getByRole("button", { name: "30d ago" }).click();
+  await longerStarted.promise;
+  expect(await deploys.innerText()).toBe(compared);
+  longerRelease.resolve();
+  await expect(page.getByRole("alert").filter({ hasText: "Retrying automatically." })).toBeVisible();
+  expect(await deploys.innerText()).toBe(compared);
+
+  fail = false;
+  await page.getByRole("button", { name: "1w ago" }).click();
+  await page.getByRole("button", { name: "30d ago" }).click();
+  await expect(deploys).toContainText("30d ago");
+  await expect(deploys).toContainText("50%");
+});
+
 test("run cards expose names, status, selection and keyboard activation", async ({
   page,
 }) => {
@@ -2083,7 +2155,7 @@ test("renders live structured node logs", async ({ page }) => {
         body: body
           .split("\n")
           .map((line) => `data: ${line}\n\n`)
-          .join(""),
+          .join("") + "event: stream_end\ndata: {}\n\n",
       });
     },
   });
@@ -2107,6 +2179,52 @@ test("renders live structured node logs", async ({ page }) => {
   ).toBeVisible();
   await expect(page.getByText(/ANSI PREAMBLE/)).toHaveCount(0);
   await expect(page.getByText(/\"event\":\"step_start\"/)).toHaveCount(0);
+});
+
+test("a dropped live log says so, resumes where it stopped and ends once", async ({ page }) => {
+  const asked: (string | string[] | null)[] = [];
+  const finish = deferred();
+  const line = (id: string, msg: string) =>
+    `id: ${id}\ndata: ${JSON.stringify({ ts: "2026-08-27T18:05:00Z", level: "info", node: "verify", event: "exec_line", msg })}\n\n`;
+  // A real server, because a mocked route does not see the Last-Event-ID a browser sends.
+  const dashboard = await startStaticDashboard(async (request, response) => {
+    if (!request.url?.includes("/logs/stream")) return false;
+    asked.push(request.headers["last-event-id"] ?? null);
+    if (asked.length > 1) await finish.promise;
+    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    response.end(asked.length === 1
+      ? `retry: 50\n\n${line("one", "before the drop")}`
+      : `${line("two", "after the drop")}event: stream_end\ndata: {}\n\n`);
+    return true;
+  });
+  try {
+    await installMockAPI(page, {
+      runs: [runningRun],
+      details: { [runningRun.id]: {
+        ...finishedDetail,
+        run: runningRun,
+        nodes: finishedDetail.nodes.map((node) => ({ ...node, status: "running", outcome: "", finished_at: undefined })),
+      } },
+      onLogStream: (route) => route.continue(),
+    });
+    await page.goto(`${dashboard.origin}/runs?run=${runningRun.id}`);
+    await page.locator('[data-node-id="verify"]').first().click();
+    await page.getByRole("button", { name: "Logs", exact: true }).click();
+    await page.getByRole("button", { name: "inline", exact: true }).click();
+
+    await expect(page.getByText("before the drop", { exact: true })).toBeVisible();
+    const notice = page.getByText(/Live log interrupted/);
+    await expect(notice).toBeVisible();
+    finish.resolve();
+    await expect(page.getByText("after the drop", { exact: true })).toBeVisible();
+    await expect(notice).toHaveCount(0);
+    await expect(page.getByText("before the drop", { exact: true })).toHaveCount(1);
+    // Ten retry delays: long enough for a stream left open to ask again.
+    await page.waitForTimeout(500);
+    expect(asked).toEqual([null, "one"]);
+  } finally {
+    await dashboard.close();
+  }
 });
 
 test("resumes the run event stream after a disconnect", async ({ page }) => {
@@ -2792,6 +2910,39 @@ test("sends cancel and retry actions for an active run", async ({ page }) => {
     .toBe(true);
 });
 
+test("nothing entered for one run acts on the next run selected", async ({ page }) => {
+  const other = { ...runningRun, id: "run-20260827-other", pipeline: "other-pipeline" };
+  const gate = { ...finishedDetail.nodes[0], id: "gate", status: "approval_pending", outcome: "", finished_at: undefined };
+  const started: string[] = [];
+  await installMockAPI(page, {
+    runs: [runningRun, other],
+    details: Object.fromEntries([runningRun, other].map((run) => [run.id, { ...finishedDetail, run, nodes: [gate] }])),
+    onRequest: (route) => {
+      const request = route.request();
+      const pipeline = request.method() === "POST" && /"pipeline":"([^"]*)"/.exec(request.postData() ?? "")?.[1];
+      if (pipeline) started.push(pipeline);
+    },
+  });
+  await page.route("**/approvals/gate", (route) =>
+    route.fulfill({ json: { run_id: runningRun.id, node_id: "gate", requested_at: "2026-08-27T12:00:00Z" } }),
+  );
+  await page.goto(`/runs?run=${runningRun.id}`);
+  const comment = page.getByPlaceholder("Optional comment").first();
+  await comment.fill("ship the first run");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.getByText("Run Pipeline", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).first().click();
+  await expect(page.getByRole("button", { name: "Confirm cancel" })).toBeVisible();
+
+  await page.locator(`[data-run-id="${other.id}"]`).click();
+  await expect(page.getByTestId("run-header")).toContainText(other.pipeline);
+  // An armed cancel disarms by itself after four seconds, so look before it can.
+  expect.soft(await page.getByRole("button", { name: "Confirm cancel" }).count()).toBe(0);
+  await expect.soft(comment).toHaveValue("");
+  await page.getByRole("button", { name: "Run", exact: true }).last().click();
+  await expect.poll(() => started).toEqual([other.pipeline]);
+});
+
 for (const status of ["pending", "queued"]) {
   test(`cancels a ${status} run before it starts`, async ({ page }) => {
     const run = {
@@ -2917,7 +3068,7 @@ test("warns when the cron tick has gone stale", async ({ page }) => {
 
   const banner = page.getByRole("region", { name: "Cron health" });
   await expect(banner.getByText(/Cron ticks have stopped/)).toBeVisible();
-  await expect(banner.getByText(/sparkwing crons install/)).toBeVisible();
+  await expect(banner.getByText(/sparkwing schedules install/)).toBeVisible();
 });
 
 test("names what a locked schedule runs and warns when the checkout has moved past it", async ({
@@ -2935,7 +3086,7 @@ test("names what a locked schedule runs and warns when the checkout has moved pa
         following: 0,
         ahead: 1,
         remedy:
-          "1 schedule(s) are pinned behind the checkout; re-run `sparkwing crons install` to pin the checkout as it stands",
+          "1 schedule(s) are pinned behind the checkout; re-run `sparkwing schedules install` to pin the checkout as it stands",
       },
       schedules: [aheadCron],
     },
@@ -3070,7 +3221,7 @@ test("explains how to declare a schedule when the host has none", async ({
   ).toBeVisible();
   await expect(page.getByText("on: schedule:", { exact: true })).toBeVisible();
   await expect(
-    page.getByText("sparkwing crons install", { exact: true }),
+    page.getByText("sparkwing schedules install", { exact: true }),
   ).toBeVisible();
   await expect(page.locator("[data-schedule-id]")).toHaveCount(0);
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState } from "react";
 import { type TrendPoint, getTrends } from "@/lib/api";
 import {
   ResponsiveContainer,
@@ -66,38 +66,46 @@ export default function TrendCharts({
   pipeline?: string;
   hours?: number;
 }) {
-  const [points, setPoints] = useState<TrendPoint[]>([]);
+  const [points, setPoints] = useState<TrendPoint[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-
-  const refresh = useCallback(async () => {
-    try {
-      const resp = await getTrends({ pipeline, hours });
-      setPoints(resp.points || []);
-      setLoadError(null);
-    } catch (e) {
-      // The points on screen may belong to a range the reader has left.
-      setPoints([]);
-      setLoadError(`${e instanceof Error ? e.message : String(e)} Retrying automatically.`);
-    }
-  }, [pipeline, hours]);
 
   useEffect(() => {
     let cancelled = false;
+    const refresh = async () => {
+      try {
+        const resp = await getTrends({ pipeline, hours });
+        if (cancelled) return;
+        setPoints(resp.points || []);
+        setLoadError(null);
+      } catch (e) {
+        if (cancelled) return;
+        setLoadError(`${e instanceof Error ? e.message : String(e)} Retrying automatically.`);
+      }
+    };
     queueMicrotask(() => {
-      if (!cancelled) void refresh();
+      if (cancelled) return;
+      setPoints(null);
+      setLoadError(null);
+      void refresh();
     });
     const i = setInterval(refresh, 30_000);
     return () => {
       cancelled = true;
       clearInterval(i);
     };
-  }, [refresh]);
+  }, [pipeline, hours]);
 
   if (loadError) {
     return (
       <div role="alert" className="text-xs text-[var(--warning)] p-4">
         {loadError}
       </div>
+    );
+  }
+
+  if (points === null) {
+    return (
+      <div className="text-xs text-[var(--muted)] p-4">Loading trends…</div>
     );
   }
 

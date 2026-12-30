@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -124,11 +125,6 @@ func TestRestore_RejectsCorruptSnapshots(t *testing.T) {
 		{"waiter duplicating a holder", func(s *Snapshot) { s.Waiters[0].RequestID = "parent" }},
 		{"waiter above total cores", func(s *Snapshot) { s.Waiters[0].MilliCores = s.TotalMilliCores + 1 }},
 		{"waiter above total memory", func(s *Snapshot) { s.Waiters[1].MemoryBytes = s.TotalMemoryBytes + 1 }},
-		{"waiter arrivals out of order", func(s *Snapshot) {
-			s.Waiters[1].OwnerID = s.Waiters[0].OwnerID
-			s.Waiters[1].OwnerAdmit = s.Waiters[0].OwnerAdmit
-			s.Waiters[0].Arrival, s.Waiters[1].Arrival = s.Waiters[1].Arrival, s.Waiters[0].Arrival
-		}},
 		{"waiter arrival above counter", func(s *Snapshot) { s.Waiters[1].Arrival = s.ArrivalSeq + 1 }},
 		{"owned waiter with zero owner rank", func(s *Snapshot) {
 			s.Waiters[0].OwnerID = "parent"
@@ -161,5 +157,14 @@ func TestRestore_RejectsCorruptSnapshots(t *testing.T) {
 				t.Fatalf("Restore error = %v, want %v", err, errInvalidSnapshot)
 			}
 		})
+	}
+}
+
+func TestRestore_RejectsWaitersOutOfPriorityOrder(t *testing.T) {
+	l, _, _ := busyLedger(t)
+	snap := l.Snapshot()
+	snap.Waiters[0], snap.Waiters[1] = snap.Waiters[1], snap.Waiters[0]
+	if _, err := Restore(snap, nil); !errors.Is(err, errInvalidSnapshot) || !strings.Contains(err.Error(), "out of priority order") {
+		t.Fatalf("Restore error = %v, want %v naming the waiter order", err, errInvalidSnapshot)
 	}
 }

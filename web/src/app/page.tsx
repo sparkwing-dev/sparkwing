@@ -38,7 +38,10 @@ const OVERVIEW_RUN_LIMIT = 1000;
 const OVERVIEW_TIMEOUT_MS = 60_000;
 
 export default function Home() {
-  const [runs, setRuns] = useState<Run[]>([]);
+  const [{ runs, comparedMs }, setHistory] = useState<{ runs: Run[]; comparedMs: number }>({
+    runs: [],
+    comparedMs: DEFAULT_ANCHOR_MS,
+  });
   // null until the first successful read: unknown, not "none pending".
   const [approvals, setApprovals] = useState<Approval[] | null>(null);
   const [approvalsError, setApprovalsError] = useState<string | null>(null);
@@ -74,7 +77,7 @@ export default function Home() {
         { timeoutMs: OVERVIEW_TIMEOUT_MS },
       );
       if (isLatest()) {
-        setRuns(rs);
+        setHistory({ runs: rs, comparedMs: anchorMs });
         setNow(Date.now());
         setLoaded(true);
         setLoadError(null);
@@ -90,8 +93,8 @@ export default function Home() {
   useEffect(() => startPoll(refresh, POLL_MS), [refresh]);
 
   const overview = useMemo(
-    () => summarize(runs, now, anchorMs),
-    [runs, now, anchorMs],
+    () => summarize(runs, now, comparedMs),
+    [runs, now, comparedMs],
   );
 
   const running = useMemo(
@@ -105,7 +108,7 @@ export default function Home() {
   );
 
   const anchorLabel =
-    ANCHOR_OPTIONS.find((o) => o.ms === anchorMs)?.label ?? "anchor";
+    ANCHOR_OPTIONS.find((o) => o.ms === comparedMs)?.label ?? "anchor";
 
   return (
     <div className="flex-1 overflow-y-auto p-6 max-w-5xl mx-auto w-full">

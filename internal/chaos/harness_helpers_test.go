@@ -954,6 +954,7 @@ func (h *harness) converge() {
 	for h.clock().Now().Before(deadline) {
 		qs, err := h.readState()
 		if err != nil {
+			last = []string{fmt.Sprintf("did not converge: queue state is unreadable: %v", err)}
 			h.clock().Sleep(100 * time.Millisecond)
 			continue
 		}

@@ -71,7 +71,7 @@ type ConcurrencyLimit struct {
 	// value is [Queue].
 	OnLimit OnLimit
 	// QueueTimeout bounds how long a [Queue] member waits for room
-	// before failing with failure_reason "queue_timeout". Zero waits
+	// before failing with reason "queue_timeout". Zero waits
 	// indefinitely. Only meaningful with OnLimit [Queue].
 	QueueTimeout time.Duration
 }
