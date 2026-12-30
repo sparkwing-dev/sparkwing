@@ -499,8 +499,6 @@ Read every matching root-run page through the selected controller. --since accep
 
 --sizing reads the resolved CPU and memory charge, its source and the measurements behind it, for each pipeline and job, from a machine's local controller. JSON emits one record per pipeline with a null rollup, and text prints -, where nothing was measured; a zero is a measured zero. Plain emits pipeline names. --reset selects one --pipeline or --all-pipelines --yes and preserves resource pins. --since applies to run statistics only.
 
-Sizing reset requires an authorized controller route. Until that contract exists the adapter returns policy_missing without changing state.
-
 ### Flags
 
 | Flag | Description |
