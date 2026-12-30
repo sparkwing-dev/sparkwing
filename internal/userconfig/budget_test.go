@@ -1,6 +1,10 @@
 package userconfig
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
 
 func TestParseBudget_Forms(t *testing.T) {
 	tests := []struct {
@@ -82,5 +86,20 @@ func TestBudget_CapMemory(t *testing.T) {
 	}
 	if got := (Budget{MemoryFraction: 0.5}).CapMemory(machine); got != machine/2 {
 		t.Errorf("CapMemory fraction = %d, want %d", got, machine/2)
+	}
+}
+
+func TestMinCPUShareRefusesAnythingButAPercentage(t *testing.T) {
+	for _, value := range []string{"", "25", "0.25", "-1%", "101%", "NaN%", "Inf%", "%", "2c"} {
+		_, err := Decode("machine.yaml", []byte(fmt.Sprintf("admission: {min_cpu_share: %q}", value)))
+		if err == nil {
+			t.Errorf("accepted %q", value)
+			continue
+		}
+		for _, part := range []string{"machine.yaml", "line 1", "admission.min_cpu_share", "from 0% to 100%"} {
+			if !strings.Contains(err.Error(), part) {
+				t.Errorf("%q: error %q lacks %q", value, err, part)
+			}
+		}
 	}
 }

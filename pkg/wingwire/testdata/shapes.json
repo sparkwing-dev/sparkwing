@@ -372,6 +372,11 @@
               "omitempty": true
             },
             {
+              "name": "min_share",
+              "kind": "float64",
+              "omitempty": true
+            },
+            {
               "name": "available",
               "kind": "float64",
               "omitempty": true

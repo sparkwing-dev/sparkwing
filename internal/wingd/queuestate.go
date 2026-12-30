@@ -70,6 +70,7 @@ func (d *Daemon) buildQueueStateLocked() (wingwire.QueueState, admission.Snapsho
 			Reserved:       d.reservedCores,
 			External:       d.externalCores,
 			ExternalSource: coresExternalSource(d.cpuMeasured, d.externalAttributed),
+			MinShare:       math.Min(d.minShareCores, capCores),
 			Available:      grantCores,
 		},
 		wingwire.ResourceState{
@@ -167,7 +168,9 @@ func (d *Daemon) buildQueueStateLocked() (wingwire.QueueState, admission.Snapsho
 	}
 	available := map[string]wingwire.ResourceState{}
 	for _, r := range qs.Resources {
-		if qs.IgnoreExternal || r.Key == "cores" && !externalLimitsCPU(snap, r.External, r.Reserved) {
+		if r.Key == "cores" {
+			r.External, r.MinShare = d.cpuPressureLocked(snap)
+		} else if qs.IgnoreExternal {
 			r.External = 0
 		}
 		available[r.Key] = r
@@ -393,15 +396,13 @@ func (d *Daemon) hostBlockingReasonLocked(c *conn, snap admission.Snapshot) stri
 	if grantMem < 0 {
 		grantMem = 0
 	}
-	extCores, extMem := d.externalCores, float64(d.externalMem)
+	extCores, minShare := d.cpuPressureLocked(snap)
+	extMem := float64(d.externalMem)
 	if d.cfg.Budget.IgnoreExternal {
-		extCores, extMem = 0, 0
-	}
-	if !externalLimitsCPU(snap, extCores, d.reservedCores) {
-		extCores = 0
+		extMem = 0
 	}
 	avail := map[string]wingwire.ResourceState{
-		"cores":  {Key: "cores", Available: grantCores, External: extCores, ExternalSource: coresExternalSource(d.cpuMeasured, d.externalAttributed)},
+		"cores":  {Key: "cores", Available: grantCores, External: extCores, MinShare: minShare, ExternalSource: coresExternalSource(d.cpuMeasured, d.externalAttributed)},
 		"memory": {Key: "memory", Available: grantMem, External: extMem, ExternalSource: externalSource(d.memMeasured)},
 	}
 	if softCoreCostSource(wingwire.CostSource(c.costSource)) &&
@@ -417,6 +418,9 @@ func hostBlockingReason(needCores, needMem float64, available map[string]wingwir
 			ext := ""
 			if r.External > 0 && r.ExternalSource != wingwire.ExternalUnmeasured {
 				ext = fmt.Sprintf(" (external load %s)", trimCores(r.External))
+				if r.MinShare > 0 {
+					ext = fmt.Sprintf(" (external load %s, minimum CPU share %s)", trimCores(r.External), trimCores(r.MinShare))
+				}
 			}
 			return fmt.Sprintf("needs %s cores%s; %s available%s", trimCores(needCores), costParen(rationale), trimCores(r.Available), ext)
 		}
@@ -464,6 +468,14 @@ func humanBytesShort(v float64) string {
 	return fmt.Sprintf("%.1f%s", n, units[i])
 }
 
-func externalLimitsCPU(snap admission.Snapshot, external, reserved float64) bool {
-	return external > reserved && snap.HeadroomMilliCores < snap.TotalMilliCores
+// safety: a wait reason blames external CPU only when it lowers the offer below what the reserve and budget allow,
+// and names the minimum share only when the share decided the offer.
+func (d *Daemon) cpuPressureLocked(snap admission.Snapshot) (external, minShare float64) {
+	if !d.externalLimitsCPU || snap.HeadroomMilliCores >= snap.TotalMilliCores {
+		return 0, 0
+	}
+	if d.appliedCores == d.minShareCores {
+		minShare = d.minShareCores
+	}
+	return d.externalCores, minShare
 }

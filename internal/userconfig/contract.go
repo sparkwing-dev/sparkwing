@@ -47,9 +47,10 @@ type RepoPath struct {
 
 // AdmissionConfig preserves machine admission independently of placement.
 type AdmissionConfig struct {
-	Budget *string          `yaml:"budget,omitempty" json:"budget,omitempty"`
-	Mode   *string          `yaml:"mode,omitempty" json:"mode,omitempty"`
-	Custom *AdmissionCustom `yaml:"custom,omitempty" json:"custom,omitempty"`
+	Budget      *string          `yaml:"budget,omitempty" json:"budget,omitempty"`
+	MinCPUShare *string          `yaml:"min_cpu_share,omitempty" json:"min_cpu_share,omitempty"`
+	Mode        *string          `yaml:"mode,omitempty" json:"mode,omitempty"`
+	Custom      *AdmissionCustom `yaml:"custom,omitempty" json:"custom,omitempty"`
 }
 
 // AdmissionCustom records explicit zero separately from the policy defaults.

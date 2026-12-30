@@ -10,6 +10,9 @@ import (
 type AdmissionPolicy struct {
 	Mode       admission.Mode
 	Scheduling admission.SchedulingPolicy
+
+	// MinCPUShare is the fraction of the machine's cores that external load cannot take off the queue's offer.
+	MinCPUShare float64
 }
 
 func defaultAdmissionPolicy() AdmissionPolicy {

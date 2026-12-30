@@ -8365,6 +8365,8 @@ components:
           type: number
         key:
           type: string
+        min_share:
+          type: number
         reserved:
           type: number
       required:

@@ -216,6 +216,11 @@ func validateAdmission(a AdmissionConfig) error {
 			return Invalid("admission.budget", "invalid resource budget")
 		}
 	}
+	if a.MinCPUShare != nil {
+		if _, err := ParseCPUShare(*a.MinCPUShare); err != nil {
+			return err
+		}
+	}
 	if a.Custom != nil {
 		c := a.Custom
 		for class, d := range c.BackfillDelay {

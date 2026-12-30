@@ -113,6 +113,8 @@ type Daemon struct {
 
 	reservedCores      float64
 	externalCores      float64
+	minShareCores      float64
+	externalLimitsCPU  bool
 	externalAttributed bool
 	reservedMem        uint64
 	externalMem        uint64

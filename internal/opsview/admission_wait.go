@@ -47,9 +47,13 @@ func AdmissionWaitLine(state wingwire.QueueState, waiter wingwire.Waiter) string
 		if rationale != "" {
 			line += " (" + rationale + ")"
 		}
+		external := externalAmount(resource)
+		if resource.MinShare > 0 {
+			external += ", minimum share " + fmtAmount(resource.Key, resource.MinShare)
+		}
 		line += fmt.Sprintf(", %s free (capacity %s, held %s, reserved %s, external %s)",
 			fmtAmount(resource.Key, resource.Available), fmtAmount(resource.Key, resource.Capacity),
-			fmtAmount(resource.Key, resource.Held), fmtAmount(resource.Key, resource.Reserved), externalAmount(resource))
+			fmtAmount(resource.Key, resource.Held), fmtAmount(resource.Key, resource.Reserved), external)
 	}
 	if state.IgnoreExternal {
 		line += "; external ignored"
