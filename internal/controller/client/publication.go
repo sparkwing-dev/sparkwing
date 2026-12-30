@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -30,6 +31,12 @@ func PublishLocalRun(ctx context.Context, options EngineOptions, input Publicati
 	local := input.State.Run
 	if local.Spec == nil || local.FinishedAt == nil || local.Request.Request.Origin != runspec.OriginLocal || local.Request.Request.Mode != runspec.IntakeExecute {
 		return "", dataProtocolError("publication requires completed local execution")
+	}
+	if options.Calls == nil {
+		options.Calls, options.CallBound = &http.Client{}, limits.DefaultLease
+		if options.HTTP != nil {
+			options.Calls.Transport = options.HTTP.Transport
+		}
 	}
 	controller, err := NewEngineClient(options)
 	if err != nil {

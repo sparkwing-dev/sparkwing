@@ -265,7 +265,7 @@ func runLocalCommand(ctx context.Context, pipeline string, flags runFlags, args 
 		if runtime.publish == nil {
 			_, _ = fmt.Fprintln(os.Stderr, "warning: local run completed but publication is unavailable")
 		} else if err := publishLocalCompletion(ctx, deps.interrupts, runtime.publish, profile, response.RunID); err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			if errors.Is(err, context.Canceled) {
 				_, _ = fmt.Fprintln(os.Stderr, "warning: publication abandoned; run stayed local-only")
 			} else {
 				_, _ = fmt.Fprintln(os.Stderr, "warning: local run completed but publication failed:", opsview.DisplayText(masker.Mask(err.Error())))
@@ -325,6 +325,7 @@ func publishLocalCompletion(parent context.Context, interrupts <-chan os.Signal,
 		defer signal.Stop(signals)
 		interrupts = signals
 	}
+	_, _ = fmt.Fprintf(os.Stderr, "publishing %s to %s; press Ctrl-C twice to stop\n", opsview.DisplayText(run), opsview.DisplayText(profile))
 	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
 	done := make(chan struct{})
 	go func() {

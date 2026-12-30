@@ -48,8 +48,8 @@ func TestLocalRunnerPublishesAfterHostCleanup(t *testing.T) {
 				if err := r.Context().Err(); err != nil {
 					return nil, err
 				}
-				if _, ok := r.Context().Deadline(); !ok {
-					t.Fatal("publication request has no deadline")
+				if deadline, ok := r.Context().Deadline(); !ok || time.Until(deadline) > backgroundPublicationLimit {
+					t.Fatalf("publication request deadline = %v, %t, want one within %v", deadline, ok, backgroundPublicationLimit)
 				}
 				calls = append(calls, r.Method+" "+r.URL.Path)
 				w := httptest.NewRecorder()
@@ -116,7 +116,7 @@ func TestLocalRunnerPublishesAfterHostCleanup(t *testing.T) {
 			t.Cleanup(func() { slog.SetDefault(logger) })
 			failure := errors.New("host cleanup failed")
 			services := nodehost.NativeServices{Close: func() error { calls = append(calls, "host-close"); return failure }}
-			options := client.EngineOptions{URL: "http://sparkwing-api", HTTP: &http.Client{Transport: transport, Timeout: time.Minute}, Bearer: func(context.Context) (string, error) { return "claimant", nil }}
+			options := client.EngineOptions{URL: "http://sparkwing-api", HTTP: &http.Client{Transport: transport}, Bearer: func(context.Context) (string, error) { return "claimant", nil }}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			if err := bindLocalProfiles(ctx, home, options, unit, &services); err != nil {

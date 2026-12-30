@@ -1034,7 +1034,7 @@ func TestLocalPublicationFailurePreservesExecutionVerdict(t *testing.T) {
 						t.Fatal("publication has a whole-run deadline or lost its profile or local run")
 					}
 					if fail {
-						return errors.New("profile unavailable")
+						return fmt.Errorf("upload the outputs: %w", context.DeadlineExceeded)
 					}
 					return nil
 				}
@@ -1072,6 +1072,10 @@ func TestSecondInterruptAbandonsLocalPublication(t *testing.T) {
 	deps.resolve = func(ctx context.Context, opts localRunOptions) (localRunRuntime, error) {
 		runtime, err := resolve(ctx, opts)
 		runtime.publish = func(ctx context.Context, _, _ string) error {
+			notice, err := os.ReadFile(stderr.Name())
+			if err != nil || !strings.Contains(string(notice), "publishing local-run to history; press Ctrl-C twice to stop") {
+				t.Errorf("notice before publishing = %q, %v", notice, err)
+			}
 			signals <- os.Interrupt
 			signals <- os.Interrupt
 			<-ctx.Done()
