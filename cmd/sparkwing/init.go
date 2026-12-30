@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/module"
+	"golang.org/x/term"
 
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
@@ -276,7 +277,7 @@ func tidySkeleton(ctx context.Context, project *userconfig.LockedProject) (bool,
 }
 
 func startSpinner(label string) func() {
-	if !color.IsInteractiveStdout() {
+	if !term.IsTerminal(int(os.Stderr.Fd())) {
 		fmt.Fprintln(os.Stderr, color.Dim("==> "+label+" ..."))
 		return func() {}
 	}
