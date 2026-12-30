@@ -166,7 +166,8 @@ it does not observe every remote completion. Historical rows stay out of the
 snapshot rewritten for each admission.
 In-memory wake channels only prompt pollers to reread their durable tickets. A
 waiting poll is answered when its own ticket is decided or its poll ends, not when
-another ticket moves the queue, so a change costs the same however many jobs wait.
+another ticket moves the queue, so a change no longer makes every waiting job ask
+again.
 `GET /queue` always shows current positions and reasons.
 
 Tickets and leases bind the holder root PID to its `procgroup.ProcessBirth`

@@ -357,12 +357,13 @@ func TestMachineAdmissionCancelledLeaseReplaysWithoutAuthority(t *testing.T) {
 	}
 }
 
-func TestMachineAdmissionPollReturnsPositionChangeAndIgnoresEmptyHint(t *testing.T) {
+func TestMachineAdmissionPollIgnoresAnEmptyHintAndReportsThePositionAtItsEnd(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
 		holder := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "holder", 2)))
 		admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "first", 2)))
 		queued := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "second", 2)))
+		start := time.Now()
 		observed := make(chan AdmissionHTTPState, 1)
 		go func() {
 			observed <- admissionResponse(t, admissionHTTPCall(t, d, http.MethodGet, "/requests/"+queued.ID+"?wait=true", nil))
@@ -380,8 +381,8 @@ func TestMachineAdmissionPollReturnsPositionChangeAndIgnoresEmptyHint(t *testing
 		}
 		admissionResponse(t, admissionHTTPCall(t, d, http.MethodDelete, "/requests/"+holder.ID, nil))
 		got := <-observed
-		if got.Queued == nil || got.Queued.Position != 1 || got.Arrival != queued.Arrival {
-			t.Fatalf("position wake: %+v", got)
+		if got.Queued == nil || got.Queued.Position != 1 || got.Arrival != queued.Arrival || time.Since(start) != 20*time.Second {
+			t.Fatalf("poll ended after %v with %+v", time.Since(start), got)
 		}
 	})
 }

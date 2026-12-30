@@ -1,10 +1,16 @@
 package wingd
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"os"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
+
+	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
 )
 
 func TestAQueueChangeAnswersOnlyTheJobsItDecides(t *testing.T) {
@@ -59,6 +65,72 @@ func TestAQueueChangeAnswersOnlyTheJobsItDecides(t *testing.T) {
 		}
 		if late.State != "queued" {
 			t.Errorf("late job is %q", late.State)
+		}
+	})
+}
+
+func TestAWaitingJobIsAnsweredAtOnceAfterAFailedWrite(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		persistence := &admissionMemoryStore{}
+		d := newHTTPAdmissionTest(t, persistence)
+		holder := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "holder", 2)))
+		waiter := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "waiter", 2)))
+		answered := make(chan AdmissionHTTPState, 1)
+		go func() {
+			answered <- admissionResponse(t, admissionHTTPCall(t, d, http.MethodGet, "/requests/"+waiter.ID+"?wait=true", nil))
+		}()
+		synctest.Wait()
+
+		persistence.fail = true
+		if got := admissionHTTPCall(t, d, http.MethodDelete, "/requests/"+holder.ID, nil); got.Code == http.StatusOK {
+			t.Fatal("a release that was not saved answered 200")
+		}
+		persistence.fail = false
+		synctest.Wait()
+		if len(answered) != 0 {
+			t.Fatal("a release that was rolled back answered the waiting job")
+		}
+
+		start := time.Now()
+		admissionResponse(t, admissionHTTPCall(t, d, http.MethodDelete, "/requests/"+holder.ID, nil))
+		if got := <-answered; got.State != "granted" || time.Since(start) != 0 {
+			t.Fatalf("the waiting job got %q after %v, want granted at once", got.State, time.Since(start))
+		}
+	})
+}
+
+func TestADeadHolderIsNoticedWithinASecondOnAnIdleQueue(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
+		holder := admissionTestInput(t, "holder", 2)
+		holder.RootPID, holder.Request.PID = os.Getppid(), os.Getppid()
+		var err error
+		if holder.ProcessBirth, err = procgroup.ProcessBirth(holder.RootPID); err != nil {
+			t.Fatal(err)
+		}
+		admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", holder))
+		var dead atomic.Bool
+		birth := d.birthReader()
+		d.processBirth = func(pid int) (string, error) {
+			if dead.Load() && pid == holder.RootPID {
+				return "", procgroup.ErrProcessAbsent
+			}
+			return birth(pid)
+		}
+		waiter := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "waiter", 2)))
+		answered := make(chan AdmissionHTTPState, 1)
+		go func() {
+			answered <- admissionResponse(t, admissionHTTPCall(t, d, http.MethodGet, "/requests/"+waiter.ID+"?wait=true", nil))
+		}()
+		ctx, stop := context.WithCancel(t.Context())
+		defer stop()
+		go d.admissionLivenessLoop(ctx)
+		synctest.Wait()
+
+		dead.Store(true)
+		start := time.Now()
+		if got := <-answered; got.State != "granted" || time.Since(start) > time.Second {
+			t.Fatalf("the waiting job got %q after %v, want granted within a second", got.State, time.Since(start))
 		}
 	})
 }
