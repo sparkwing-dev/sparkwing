@@ -2777,6 +2777,39 @@ test("sends cancel and retry actions for an active run", async ({ page }) => {
     .toBe(true);
 });
 
+test("nothing entered for one run acts on the next run selected", async ({ page }) => {
+  const other = { ...runningRun, id: "run-20260827-other", pipeline: "other-pipeline" };
+  const gate = { ...finishedDetail.nodes[0], id: "gate", status: "approval_pending", outcome: "", finished_at: undefined };
+  const started: string[] = [];
+  await installMockAPI(page, {
+    runs: [runningRun, other],
+    details: Object.fromEntries([runningRun, other].map((run) => [run.id, { ...finishedDetail, run, nodes: [gate] }])),
+    onRequest: (route) => {
+      const request = route.request();
+      const pipeline = request.method() === "POST" && /"pipeline":"([^"]*)"/.exec(request.postData() ?? "")?.[1];
+      if (pipeline) started.push(pipeline);
+    },
+  });
+  await page.route("**/approvals/gate", (route) =>
+    route.fulfill({ json: { run_id: runningRun.id, node_id: "gate", requested_at: "2026-08-27T12:00:00Z" } }),
+  );
+  await page.goto(`/runs?run=${runningRun.id}`);
+  const comment = page.getByPlaceholder("Optional comment").first();
+  await comment.fill("ship the first run");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.getByText("Run Pipeline", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).first().click();
+  await expect(page.getByRole("button", { name: "Confirm cancel" })).toBeVisible();
+
+  await page.locator(`[data-run-id="${other.id}"]`).click();
+  await expect(page.getByTitle(other.id).first()).toBeVisible();
+  // An armed cancel disarms by itself after four seconds, so look before it can.
+  expect.soft(await page.getByRole("button", { name: "Confirm cancel" }).count()).toBe(0);
+  await expect.soft(comment).toHaveValue("");
+  await page.getByRole("button", { name: "Run", exact: true }).last().click();
+  await expect.poll(() => started).toEqual([other.pipeline]);
+});
+
 for (const status of ["pending", "queued"]) {
   test(`cancels a ${status} run before it starts`, async ({ page }) => {
     const run = {
