@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Panel, buttonClass, errorText, inputClass } from "./TeamShell";
+import { RequestNotSentError } from "@/lib/api";
 import { requestReseal, ResealRequestError, resealCounts, resealVerified, type ResealCounts } from "@/lib/reseal";
 
 export function ReencryptSecrets() {
@@ -86,6 +87,7 @@ export function ReencryptSecrets() {
       const refused = err instanceof ResealRequestError && (err.status === 401 || err.status === 403);
       const uncertain = err instanceof ResealRequestError && (err.status === null || err.status >= 500);
       const outcome = resealed ? "Re-encryption returned, but final verification failed."
+        : err instanceof RequestNotSentError ? "Re-encryption did not start."
         : refused ? "Re-encryption was refused. Nothing was changed."
           : uncertain ? "Re-encryption was not confirmed. Some rows may have changed."
             : "Re-encryption was not confirmed.";
