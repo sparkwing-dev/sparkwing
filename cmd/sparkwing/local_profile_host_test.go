@@ -116,7 +116,7 @@ func TestLocalRunnerPublishesAfterHostCleanup(t *testing.T) {
 			t.Cleanup(func() { slog.SetDefault(logger) })
 			failure := errors.New("host cleanup failed")
 			services := nodehost.NativeServices{Close: func() error { calls = append(calls, "host-close"); return failure }}
-			options := client.EngineOptions{URL: "http://sparkwing-api", HTTP: &http.Client{Transport: transport}, Bearer: func(context.Context) (string, error) { return "claimant", nil }}
+			options := client.EngineOptions{URL: "http://sparkwing-api", HTTP: &http.Client{Transport: transport, Timeout: time.Minute}, Bearer: func(context.Context) (string, error) { return "claimant", nil }}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			if err := bindLocalProfiles(ctx, home, options, unit, &services); err != nil {

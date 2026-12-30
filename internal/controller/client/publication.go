@@ -11,6 +11,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
+	"github.com/sparkwing-dev/sparkwing/internal/limits"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/storage/logseg"
@@ -174,7 +175,10 @@ func publishLocalRecord(ctx context.Context, bytes blob.Store, records blob.Reco
 		if err != nil {
 			return key, err
 		}
-		_, putErr := bytes.Put(ctx, blob.PutRequest{Identity: authority.Upload.Value, Authority: authority, Digest: digest, Size: size, Body: body})
+		// safety: storage transfers carry no client timeout, so a stalled one ends when its upload URL would expire.
+		putCtx, cancel := context.WithTimeout(ctx, limits.DataUploadURLTTL)
+		_, putErr := bytes.Put(putCtx, blob.PutRequest{Identity: authority.Upload.Value, Authority: authority, Digest: digest, Size: size, Body: body})
+		cancel()
 		if err := errors.Join(putErr, body.Close()); err != nil {
 			return key, err
 		}

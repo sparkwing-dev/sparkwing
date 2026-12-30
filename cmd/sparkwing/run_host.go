@@ -27,7 +27,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 
-	wingdclient "github.com/sparkwing-dev/sparkwing/internal/wingd/client"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
@@ -326,7 +325,7 @@ func publishLocalCompletion(parent context.Context, interrupts <-chan os.Signal,
 		defer signal.Stop(signals)
 		interrupts = signals
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), wingdclient.RequestTimeout)
+	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
