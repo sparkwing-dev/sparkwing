@@ -248,14 +248,16 @@ var builtinShapes = []builtinShape{
 
 var triggerBlocks = map[string]string{
 	"pull_request": `      # Fires on opened / synchronize / reopened. Add
-      # ` + "`branches: [main]`" + ` to record which base branches this is
-      # meant for. Events arrive once the Sparkwing GitHub App is connected
-      # to this repository; see ` + "`sparkwing docs read --topic github-app`" + `.
+      # ` + "`branches: [main]`" + ` to run only for pull requests into main.
+      # Events arrive once the Sparkwing GitHub App is connected to this
+      # repository and runs are enabled; see
+      # ` + "`sparkwing docs read --topic github-app`" + `.
       pull_request: {}
 `,
 	"push": `      # Fires on any branch. Add ` + "`branches: [main]`" + ` to narrow it.
       # Events arrive once the Sparkwing GitHub App is connected to this
-      # repository; see ` + "`sparkwing docs read --topic github-app`" + `.
+      # repository and runs are enabled; see
+      # ` + "`sparkwing docs read --topic github-app`" + `.
       push: {}
 `,
 	"schedule": `      # Cron cadence, read in UTC. 09:00 daily. ` + "`where`" + ` is required
@@ -476,7 +478,7 @@ func githubTriggerHint(events []string) (string, bool) {
 	if !slices.Contains(events, "push") && !slices.Contains(events, "pull_request") {
 		return "", false
 	}
-	return "not yet live: connect the Sparkwing GitHub App to this repository and enable its runs; see `" + followUpCommand("docs read --topic github-app") + "`", true
+	return "not yet live: connect the Sparkwing GitHub App to this repository, then enable runs for it under Team → GitHub; see `" + followUpCommand("docs read --topic github-app") + "`", true
 }
 
 // gateArmingHint reports what a scaffolded git-hook trigger still needs. The

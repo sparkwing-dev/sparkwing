@@ -788,6 +788,9 @@ func TestGitHubTriggersPointAtTheGitHubApp(t *testing.T) {
 			if !strings.Contains(text, "GitHub App") || strings.Contains(text, "webhook") {
 				t.Errorf("%s %s = %q, want the GitHub App, the only delivery path", event, name, text)
 			}
+			if !strings.Contains(text, "enable runs") && !strings.Contains(text, "runs are enabled") {
+				t.Errorf("%s %s = %q, want it to say that runs must be enabled too", event, name, text)
+			}
 			if strings.Contains(text, "paths:") {
 				t.Errorf("%s %s suggests a path filter, which makes the GitHub App skip the pipeline", event, name)
 			}
