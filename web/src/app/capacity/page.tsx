@@ -532,7 +532,7 @@ function PricingSection({
           </div>
           <div className="text-xs text-[var(--muted)] mt-1">
             A pipeline is priced after {pricing.constants.min_samples} clean
-            runs; until then it is shown at the cold-start default of{" "}
+            runs; until then it is charged the cold-start default of{" "}
             {trimFloat(pricing.constants.cold_start_cores)} cores.
           </div>
         </Empty>
@@ -542,7 +542,7 @@ function PricingSection({
   return (
     <Section
       title="Pipelines, priced"
-      hint={`What ${rows.length} measured pipeline${rows.length === 1 ? " is" : "s are"} estimated to need on this ${pricing.machine_cores}-core machine. Click a row for its derivation.`}
+      hint={`What ${rows.length} measured pipeline${rows.length === 1 ? "" : "s"} would be charged on this ${pricing.machine_cores}-core machine. Click a row for its derivation.`}
     >
       {error && <ReadAlert>{error}</ReadAlert>}
       <div className="overflow-x-auto rounded-lg border border-[var(--border)]">

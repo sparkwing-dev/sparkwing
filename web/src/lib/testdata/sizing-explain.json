@@ -72,7 +72,7 @@
       "memory_bytes": 0,
       "eligible": true,
       "applied": false,
-      "detail": "Half the machine's cores, shown until enough runs of the pipeline have been measured."
+      "detail": "Half the machine, so two unknown pipelines cannot hold capacity at once."
     }
   ],
   "samples": [
@@ -140,5 +140,5 @@
       "matches": true
     }
   },
-  "ceiling_note": "This is an estimate from past runs. The local controller does not use it to admit jobs or to reserve capacity."
+  "ceiling_note": "The daemon caps a measured or measuring charge at the machine's grantable headroom when it admits a run, so a run on a busy host can hold less than the charge above."
 }
