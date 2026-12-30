@@ -749,12 +749,11 @@ export interface RunLogSearchResponse {
   query: string;
   results: RunLogMatch[];
   total: number;
-  // Job logs the search could not read whole; an older controller leaves it out.
+  // An older controller omits it.
   skipped_logs?: number;
 }
 
-// The controller answers a slow search with a partial result after 10 seconds, so
-// the browser must wait longer than that to receive it.
+// Longer than the controller's own search limit, so its partial answer arrives before the browser gives up.
 const SEARCH_TIMEOUT_MS = 20_000;
 
 export async function searchRunLogs(
@@ -786,7 +785,6 @@ export interface RunsGrepResponse {
   total: number;
   runs_scanned: number;
   runs_matching: number;
-  // Job logs of the searched runs that could not be read whole, which no later page revisits.
   skipped_logs?: number;
   next_cursor?: { after_id: string; after_started_at: string };
 }
@@ -807,7 +805,6 @@ export interface RunsGrepOpts {
   after?: { after_id: string; after_started_at: string };
 }
 
-// skippedLogsNote says that a search has gaps, or "" when it read everything it searched.
 export function skippedLogsNote(skipped: number): string {
   return skipped > 0 ? `${skipped} job log${skipped === 1 ? "" : "s"} could not be searched in full` : "";
 }

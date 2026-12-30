@@ -3247,7 +3247,7 @@ test("both log searches say what they left out", async ({ page }) => {
     ? { query: "needle", matches: [], runs: {}, total: 0, runs_scanned: 1, runs_matching: 1, skipped_logs: 1 }
     : { query: "needle", matches: [match(1), match(2)], runs: { "run-a": { ...finishedRun, id: "run-a" } }, total: 12, runs_scanned: 1, runs_matching: 2, skipped_logs: 1, next_cursor: older } }));
   await page.goto("/runs?view=search&gq=needle&gsince=all");
-  await expect(page.getByText("2 matches across 1 run, the first 10 in each job of 12 in all")).toBeVisible();
+  await expect(page.getByText("2 matches across 1 run (the first 10 of each job; 12 in all)")).toBeVisible();
   await expect(page.getByText("1 job log could not be searched in full, so matches may be missing.")).toBeVisible();
   await page.getByRole("button", { name: "Search older runs" }).click();
   await expect(page.getByText("2 job logs could not be searched in full, so matches may be missing.")).toBeVisible();

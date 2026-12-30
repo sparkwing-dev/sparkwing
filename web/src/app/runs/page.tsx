@@ -1945,7 +1945,7 @@ function RunsSearchView({ pivotTabs }: { pivotTabs: React.ReactNode }) {
             <div className="text-[10px] text-[var(--muted)] font-mono mb-2">
               {visibleResults.length} match{visibleResults.length === 1 ? "" : "es"} across{" "}
               {byRun.size} run{byRun.size === 1 ? "" : "s"}
-              {matchTotal > visibleResults.length && `, the first ${SEARCH_MATCHES_PER_JOB} in each job of ${matchTotal} in all`}; {scannedNote}
+              {matchTotal > visibleResults.length && ` (the first ${SEARCH_MATCHES_PER_JOB} of each job; ${matchTotal} in all)`}; {scannedNote}
               {skippedNote}
             </div>
             <div className="flex flex-col gap-3">

@@ -721,14 +721,12 @@ func RunsGrepHandler(b backend.Backend, bounds SearchBounds) http.HandlerFunc {
 		}
 		var last *store.Run
 		for _, run := range runs {
-			// perf: max_matches caps each job, and a page that already holds that many matches starts no further run.
 			if stopped() || (maxMatches > 0 && len(matches) >= maxMatches) {
 				more = true
 				break
 			}
 			found, count, unread, err := searchRun(run)
-			// safety: a run cut short is searched again on the next page. The first run has no earlier page to end, so
-			// the search passes it and counts what it left out, or it would never move on.
+			// safety: the first run of a page is kept even when cut short; ending the page before it would return the same cursor again.
 			if last != nil && (err != nil || stopped()) {
 				more = true
 				break
