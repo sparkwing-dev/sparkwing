@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -351,6 +353,39 @@ func TestLocalRunnerSupervisorReportsRecoveryAndServingPredecessor(t *testing.T)
 			t.Fatalf("outdated live runner: serving=%t err=%v", serving, err)
 		}
 	})
+}
+
+func TestLocalRunnerFailedReplacementLogSaysWhichRunnerServes(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		active     localhostwire.LocalRunnerInstance
+	}{
+		{"no runner", "local runner unavailable; queued jobs wait until it starts", localhostwire.LocalRunnerInstance{}},
+		{"older runner", "could not replace the local runner; the previous runner keeps running jobs", localhostwire.LocalRunnerInstance{ID: "old", Version: "v0", BuildIdentity: "old-build"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logged bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+			t.Cleanup(func() { slog.SetDefault(previous) })
+			synctest.Test(t, func(t *testing.T) {
+				supervisor := localRunnerProcessSupervisor{
+					registry: runnerDiscoveryFixture{active: tc.active}, version: "v1", build: "build",
+					alive:  func(localhostwire.LocalRunnerInstance) (bool, error) { return true, nil },
+					start:  func(context.Context, string) error { return errors.New("manager unavailable") },
+					report: func(error) {},
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+				if err := supervisor.run(ctx); !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatal(err)
+				}
+			})
+			if want := fmt.Sprintf("msg=%q", tc.want); strings.Count(logged.String(), "msg=") != 1 || !strings.Contains(logged.String(), want) {
+				t.Fatalf("log = %q, want only %s", &logged, want)
+			}
+		})
+	}
 }
 
 func TestLocalRunnerSupervisorRollsRunnerStartedUnderAnotherBudget(t *testing.T) {
