@@ -49,7 +49,7 @@ export default function DebugPausePanel({
       {err && <div className="text-red-400 mb-1">{err}</div>}
       <div className="flex flex-col gap-2">
         {pauses.map((p) => {
-          const snippet = `sparkwing debug attach --run ${runID} --node ${p.node_id}`;
+          const snippet = `sparkwing debug attach --run ${runID} --job ${p.node_id}`;
           return (
             <div
               key={p.node_id + p.reason}
