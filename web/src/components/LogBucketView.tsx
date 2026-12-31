@@ -83,7 +83,7 @@ function tsStamp(m: RegExpMatchArray, showDate: boolean): string {
 
 function LogLines({
   lines,
-  startLine,
+  lineNumbers,
   showTimestamps = true,
   showDate = false,
   matchLineSet,
@@ -93,7 +93,7 @@ function LogLines({
   findCurrentLine,
 }: {
   lines: string[];
-  startLine: number;
+  lineNumbers: number[];
   showTimestamps?: boolean;
   showDate?: boolean;
   matchLineSet?: Set<number>;
@@ -105,7 +105,7 @@ function LogLines({
   let lastVisibleIdx = -2;
   const rendered: React.ReactElement[] = [];
   lines.forEach((line, j) => {
-    const absLine = startLine + j;
+    const absLine = lineNumbers[j];
     if (visibleLineSet && !visibleLineSet.has(absLine)) return;
     if (visibleLineSet && lastVisibleIdx >= 0 && j !== lastVisibleIdx + 1) {
       rendered.push(
@@ -213,7 +213,6 @@ function fmtOffset(ms: number): string {
 
 function StepBucket({
   section,
-  lineOffset,
   maxDurationMs,
   waterfallStartMs,
   waterfallTotalMs,
@@ -228,7 +227,6 @@ function StepBucket({
   findCurrentLine,
 }: {
   section: StepSection;
-  lineOffset: number;
   maxDurationMs: number;
   waterfallStartMs?: number | null;
   waterfallTotalMs?: number | null;
@@ -386,7 +384,7 @@ function StepBucket({
             <div className="pl-8">
               <LogLines
                 lines={section.lines}
-                startLine={lineOffset}
+                lineNumbers={section.lineNumbers}
                 showTimestamps={showTimestamps}
                 showDate={showDate}
                 matchLineSet={matchLineSet}
@@ -407,7 +405,6 @@ function StepBucket({
 
 function BetweenSection({
   section,
-  lineOffset,
   showTimestamps,
   showDate,
   matchLineSet,
@@ -417,7 +414,6 @@ function BetweenSection({
   findCurrentLine,
 }: {
   section: LogSection;
-  lineOffset: number;
   showTimestamps?: boolean;
   showDate?: boolean;
   matchLineSet?: Set<number>;
@@ -447,7 +443,7 @@ function BetweenSection({
         <div className="px-3 pb-2 pl-8">
           <LogLines
             lines={section.lines}
-            startLine={lineOffset}
+            lineNumbers={section.lineNumbers}
             showTimestamps={showTimestamps}
             showDate={showDate}
             matchLineSet={matchLineSet}
@@ -464,7 +460,6 @@ function BetweenSection({
 
 function SummarySection({
   section,
-  lineOffset,
   showTimestamps,
   showDate,
   matchLineSet,
@@ -474,7 +469,6 @@ function SummarySection({
   findCurrentLine,
 }: {
   section: LogSection;
-  lineOffset: number;
   showTimestamps?: boolean;
   showDate?: boolean;
   matchLineSet?: Set<number>;
@@ -500,7 +494,7 @@ function SummarySection({
         <div className="px-3 pb-2 pl-8">
           <LogLines
             lines={section.lines}
-            startLine={lineOffset}
+            lineNumbers={section.lineNumbers}
             showTimestamps={showTimestamps}
             showDate={showDate}
             matchLineSet={matchLineSet}
@@ -586,18 +580,9 @@ function InlineLogView({
     );
   };
 
-  const lineOffsets = sections.map(
-    (_, sectionIndex) =>
-      1 +
-      sections
-        .slice(0, sectionIndex)
-        .reduce((lineCount, section) => lineCount + section.lines.length, 0),
-  );
   return (
     <pre className="text-xs font-mono leading-5 whitespace-pre-wrap text-[#c9d1d9]">
       {sections.map((section, i) => {
-        const startLine = lineOffsets[i];
-
         if (section.type === "step") {
           const step = section as StepSection;
           const stepLabel = stepNameFromSection(step);
@@ -608,7 +593,7 @@ function InlineLogView({
                   line.includes("FAIL") || line.includes("ERROR")
                     ? "text-red-400"
                     : "";
-                return renderLine(line, startLine + j, fallback, stepLabel);
+                return renderLine(line, step.lineNumbers[j], fallback, stepLabel);
               })}
             </div>
           );
@@ -623,7 +608,7 @@ function InlineLogView({
                   : line.startsWith("✗")
                     ? "text-red-400"
                     : "";
-                return renderLine(line, startLine + j, fallback);
+                return renderLine(line, section.lineNumbers[j], fallback);
               })}
             </div>
           );
@@ -632,7 +617,7 @@ function InlineLogView({
         return (
           <div key={i}>
             {section.lines.map((line, j) =>
-              renderLine(line, startLine + j, ""),
+              renderLine(line, section.lineNumbers[j], ""),
             )}
           </div>
         );
@@ -694,17 +679,13 @@ export default function LogBucketView({
   const findHitSections = useMemo(() => {
     if (!findLineSet || findLineSet.size === 0) return null;
     const out = new Set<number>();
-    let lineCursor = 1;
     parsed.sections.forEach((section, idx) => {
-      if (section.type === "step") {
-        for (let j = 0; j < section.lines.length; j++) {
-          if (findLineSet.has(lineCursor + j)) {
-            out.add(idx);
-            break;
-          }
-        }
+      if (
+        section.type === "step" &&
+        section.lineNumbers.some((n) => findLineSet.has(n))
+      ) {
+        out.add(idx);
       }
-      lineCursor += section.lines.length;
     });
     return out;
   }, [parsed, findLineSet]);
@@ -726,17 +707,15 @@ export default function LogBucketView({
   const errorBlocks = useMemo(() => {
     const out: { sectionIdx: number; line: number }[] = [];
     const reError = /\berror\b|\bfail\b|\bpanic\b/i;
-    let lineCursor = 1;
     parsed.sections.forEach((section, idx) => {
       let inBlock = false;
       for (let j = 0; j < section.lines.length; j++) {
         const isErr = reError.test(section.lines[j]);
         if (isErr && !inBlock) {
-          out.push({ sectionIdx: idx, line: lineCursor + j });
+          out.push({ sectionIdx: idx, line: section.lineNumbers[j] });
         }
         inBlock = isErr;
       }
-      lineCursor += section.lines.length;
     });
     return out;
   }, [parsed]);
@@ -762,14 +741,12 @@ export default function LogBucketView({
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [] as { sectionIdx: number; line: number }[];
     const out: { sectionIdx: number; line: number }[] = [];
-    let lineCursor = 1;
     parsed.sections.forEach((section, idx) => {
       for (let j = 0; j < section.lines.length; j++) {
         if (section.lines[j].toLowerCase().includes(q)) {
-          out.push({ sectionIdx: idx, line: lineCursor + j });
+          out.push({ sectionIdx: idx, line: section.lineNumbers[j] });
         }
       }
-      lineCursor += section.lines.length;
     });
     return out;
   }, [parsed, searchQuery]);
@@ -857,16 +834,9 @@ export default function LogBucketView({
       lastFocusedLine.current = null;
       return;
     }
-    let lineCursor = 1;
-    let sectionIdx = -1;
-    for (let i = 0; i < parsed.sections.length; i++) {
-      const sec = parsed.sections[i];
-      if (incoming >= lineCursor && incoming < lineCursor + sec.lines.length) {
-        sectionIdx = i;
-        break;
-      }
-      lineCursor += sec.lines.length;
-    }
+    const sectionIdx = parsed.sections.findIndex((s) =>
+      s.lineNumbers.includes(incoming),
+    );
     if (sectionIdx < 0) return;
     if (lastFocusedLine.current === incoming) return;
     return scheduleMicrotask(() => {
@@ -929,8 +899,6 @@ export default function LogBucketView({
     }
     return { waterfallStartMs: start, waterfallTotalMs: end - start };
   }, [parsed]);
-
-  let lineOffset = 1;
 
   return (
     <div
@@ -1125,16 +1093,12 @@ export default function LogBucketView({
         </div>
       ) : (
         parsed.sections.map((section, i) => {
-          const offset = lineOffset;
-          lineOffset += section.lines.length;
-
           if (section.type === "step") {
             const override = stepOverrides[i];
             return (
               <StepBucket
                 key={i}
                 section={section as StepSection}
-                lineOffset={offset}
                 maxDurationMs={maxDurationMs}
                 waterfallStartMs={waterfallStartMs}
                 waterfallTotalMs={waterfallTotalMs}
@@ -1163,7 +1127,6 @@ export default function LogBucketView({
               <SummarySection
                 key={i}
                 section={section}
-                lineOffset={offset}
                 showTimestamps={showTimestamps}
                 showDate={showDate}
                 matchLineSet={matchLineSet}
@@ -1179,7 +1142,6 @@ export default function LogBucketView({
               <BetweenSection
                 key={i}
                 section={section}
-                lineOffset={offset}
                 showTimestamps={showTimestamps}
                 showDate={showDate}
                 matchLineSet={matchLineSet}

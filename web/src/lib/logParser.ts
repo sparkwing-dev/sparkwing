@@ -4,6 +4,7 @@ export type SectionType = "preamble" | "step" | "between" | "summary";
 export interface LogSection {
   type: SectionType;
   lines: string[];
+  lineNumbers: number[];
 }
 
 export interface StepSection extends LogSection {
@@ -58,7 +59,8 @@ function looksLikeJSONL(lines: string[]): boolean {
 
 function parseJSONLLogs(lines: string[]): ParsedLog {
   const sections: (LogSection | StepSection)[] = [];
-  let preamble: LogSection = { type: "preamble", lines: [] };
+  let preamble: LogSection = { type: "preamble", lines: [], lineNumbers: [] };
+  let lineCount = 0;
 
   let nodeScope: StepSection | null = null;
   let nodeScopeStartedAt: number | null = null;
@@ -70,11 +72,18 @@ function parseJSONLLogs(lines: string[]): ParsedLog {
     { section: StepSection; startedAtMs: number | null }
   >();
 
-  const pushPreamble = () => {
-    if (preamble.lines.length > 0 && !isBlankSection(preamble.lines)) {
-      sections.push(preamble);
-    }
-    preamble = { type: "preamble", lines: [] };
+  const addLine = (section: LogSection, line: string) => {
+    section.lines.push(line);
+    section.lineNumbers.push(++lineCount);
+  };
+
+  const addPreamble = (line: string) => {
+    if (preamble.lines.length === 0) sections.push(preamble);
+    addLine(preamble, line);
+  };
+
+  const endPreamble = () => {
+    preamble = { type: "preamble", lines: [], lineNumbers: [] };
   };
 
   const parseTS = (ts: string | undefined): number | null => {
@@ -152,17 +161,17 @@ function parseJSONLLogs(lines: string[]): ParsedLog {
       rec = JSON.parse(t);
     } catch {
       if (nodeScope) {
-        nodeScope.lines.push(raw);
+        addLine(nodeScope, raw);
         nodeScopeHasContent = true;
       } else {
-        preamble.lines.push(raw);
+        addPreamble(raw);
       }
       continue;
     }
     const recTS = parseTS(rec.ts);
     switch (rec.event) {
       case "node_start": {
-        pushPreamble();
+        endPreamble();
         closeAllOpenSteps(recTS, false, true);
         closeNodeScope(recTS, true);
         lastPhaseIdx = -1;
@@ -175,12 +184,14 @@ function parseJSONLLogs(lines: string[]): ParsedLog {
           durationMs: null,
           startedAtMs: recTS,
           lines: [],
+          lineNumbers: [],
         };
         nodeScopeStartedAt = recTS;
         nodeScopeHasContent = false;
         break;
       }
       case "step_start": {
+        endPreamble();
         closeNodeScope(recTS, false);
         const stepID = rec.msg || "step";
         const sec: StepSection = {
@@ -191,6 +202,7 @@ function parseJSONLLogs(lines: string[]): ParsedLog {
           durationMs: null,
           startedAtMs: recTS,
           lines: [],
+          lineNumbers: [],
         };
         sections.push(sec);
         lastPhaseIdx = sections.length - 1;
@@ -205,17 +217,21 @@ function parseJSONLLogs(lines: string[]): ParsedLog {
         break;
       }
       case "step_skipped": {
+        endPreamble();
         const stepID = rec.msg || "step";
         const reason = (rec.attrs?.reason as string) || "";
-        sections.push({
+        const sec: StepSection = {
           type: "step",
           name: `${currentNode} · ${stepID}`,
           status: "passed",
           duration: null,
           durationMs: null,
           startedAtMs: recTS,
-          lines: reason ? [`[skipped: ${reason}]`] : ["[skipped]"],
-        });
+          lines: [],
+          lineNumbers: [],
+        };
+        addLine(sec, reason ? `[skipped: ${reason}]` : "[skipped]");
+        sections.push(sec);
         lastPhaseIdx = sections.length - 1;
         break;
       }
@@ -242,23 +258,24 @@ function parseJSONLLogs(lines: string[]): ParsedLog {
         break;
       }
       case "run_summary": {
-        pushPreamble();
+        endPreamble();
         closeAllOpenSteps(recTS, false, true);
         closeNodeScope(recTS, true);
-        const sumLines = summaryLines(rec);
-        sections.push({ type: "summary", lines: sumLines });
+        const summary: LogSection = { type: "summary", lines: [], lineNumbers: [] };
+        for (const line of summaryLines(rec)) addLine(summary, line);
+        sections.push(summary);
         break;
       }
       default: {
         const stepID = rec.step || "";
         const entry = stepID ? openSteps.get(stepID) : null;
         if (entry) {
-          entry.section.lines.push(recordToLine(rec));
+          addLine(entry.section, recordToLine(rec));
         } else if (nodeScope) {
-          nodeScope.lines.push(recordToLine(rec));
+          addLine(nodeScope, recordToLine(rec));
           nodeScopeHasContent = true;
         } else {
-          preamble.lines.push(recordToLine(rec));
+          addPreamble(recordToLine(rec));
         }
         break;
       }
@@ -266,7 +283,6 @@ function parseJSONLLogs(lines: string[]): ParsedLog {
   }
   closeAllOpenSteps(null, false, false);
   closeNodeScope(null, false);
-  pushPreamble();
   return { sections };
 }
 
@@ -346,7 +362,7 @@ export function parseLogLines(lines: string[]): ParsedLog {
     return parseJSONLLogs(lines);
   }
   const sections: (LogSection | StepSection)[] = [];
-  let current: LogSection | StepSection = { type: "preamble", lines: [] };
+  let current: LogSection | StepSection = { type: "preamble", lines: [], lineNumbers: [] };
 
   function pushCurrent() {
     if (current.type === "between" && isBlankSection(current.lines)) return;
@@ -360,7 +376,7 @@ export function parseLogLines(lines: string[]): ParsedLog {
     }
   }
 
-  for (const raw of lines) {
+  for (const [i, raw] of lines.entries()) {
     const stripped = stripAnsi(raw);
 
     const stepMatch = STEP_START_RE.exec(stripped);
@@ -374,13 +390,14 @@ export function parseLogLines(lines: string[]): ParsedLog {
         durationMs: null,
         startedAtMs: null,
         lines: [],
+        lineNumbers: [],
       } as StepSection;
       continue;
     }
 
     if (SUMMARY_RE.test(stripped) && stripped.includes("─")) {
       pushCurrent();
-      current = { type: "summary", lines: [] };
+      current = { type: "summary", lines: [], lineNumbers: [] };
       continue;
     }
 
@@ -389,7 +406,7 @@ export function parseLogLines(lines: string[]): ParsedLog {
       (current as StepSection).status = "passed";
       (current as StepSection).duration = passMatch[2] ?? "0s";
       pushCurrent();
-      current = { type: "between", lines: [] };
+      current = { type: "between", lines: [], lineNumbers: [] };
       continue;
     }
 
@@ -398,11 +415,12 @@ export function parseLogLines(lines: string[]): ParsedLog {
       (current as StepSection).status = "failed";
       (current as StepSection).duration = failMatch[2] ?? "0s";
       pushCurrent();
-      current = { type: "between", lines: [] };
+      current = { type: "between", lines: [], lineNumbers: [] };
       continue;
     }
 
     current.lines.push(raw);
+    current.lineNumbers.push(i + 1);
   }
 
   pushCurrent();
