@@ -2,6 +2,7 @@ package controller_test
 
 import (
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -149,6 +150,44 @@ func TestGitHubAppAutomationFailsClosedAndRemovalRevokesConsent(t *testing.T) {
 	if len(f.triggers(olga.team)) != 0 {
 		t.Fatal("invalid configuration or identity dispatched work")
 	}
+}
+
+func TestUnreadableGitHubConfigurationIsAnOutageWithALoggedCause(t *testing.T) {
+	f := newAppFixture(t)
+	olga := f.ghUser(501, "olga")
+	f.connect(olga, 501, 7, acmeAdmin)
+	f.app.SetCommit("acme/widgets", "main", headSHA)
+	f.app.SetFile("acme/widgets", headSHA, ".sparkwing/sparkwing.yaml", []byte(automationConfig))
+	const cause = "read repository configuration from GitHub: "
+	loggedOnce := func(step string, before int) {
+		t.Helper()
+		if got := strings.Count(f.logs.String(), cause) - before; got != 1 {
+			t.Errorf("%s logged the GitHub failure %d times, want once", step, got)
+		}
+	}
+	const refusal = "GitHub could not read the repository configuration; retry discovery"
+	before := strings.Count(f.logs.String(), cause)
+	f.app.FailContents(1)
+	if out := automationPreview(t, f, olga); out["status"] != "unavailable" || out["error"] != refusal {
+		t.Errorf("preview during a GitHub outage = %+v", out)
+	}
+	loggedOnce("preview", before)
+	before = strings.Count(f.logs.String(), cause)
+	f.app.FailContents(1)
+	var answer map[string]any
+	code := f.call("PUT", "/api/v1/team/github-app/automation", olga.auth, map[string]string{"repository": "acme/widgets"}, &answer)
+	want := map[string]any{"error": map[string]any{"code": "unavailable", "message": refusal}}
+	if code != http.StatusServiceUnavailable || !reflect.DeepEqual(answer, want) {
+		t.Errorf("PUT during a GitHub outage = %d %+v, want 503 %+v", code, answer, want)
+	}
+	loggedOnce("PUT", before)
+	enableAutomation(t, f, olga)
+	before = strings.Count(f.logs.String(), cause)
+	f.app.FailContents(1)
+	if code, out := f.deliver("push", pushPayload(7, 701, "acme/widgets", strings.Repeat("6", 40)), ""); code != http.StatusBadGateway || out["error"] != refusal {
+		t.Errorf("push during a GitHub outage = %d %+v", code, out)
+	}
+	loggedOnce("webhook", before)
 }
 
 func enableAutomation(t *testing.T, f *appFixture, who signedIn) {

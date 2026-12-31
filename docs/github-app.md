@@ -134,6 +134,8 @@ and revokes it with `DELETE /api/v1/team/github-app/automation?repository_id=<id
 `runner` selects who owns the repository's automatic runs and its App-armed
 schedules; see [run owner](#run-owner).
 GET without a repository lists enabled repositories. Discovery is read-only.
+PUT answers 422 when the repository has no usable declaration. It answers 503 when
+GitHub cannot be read; send the request again.
 
 Supported declarations are `on.push.branches` and
 `on.pull_request.actions`/`branches` (the PR base branch). Empty branch filters
