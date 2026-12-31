@@ -155,14 +155,15 @@ func listedPipelines(project *projectconfig.Config) []string {
 // whether the project sits outside any git repository comes from a separate
 // local read of its directory.
 func explainOutsideGit(ctx context.Context, root string, err error) error {
-	if err == nil || ctx.Err() != nil || !strings.Contains(err.Error(), "source git ") {
+	var failed *source.GitError
+	if ctx.Err() != nil || !errors.As(err, &failed) {
 		return err
 	}
 	environment, envErr := procenv.Build(procenv.Git, procenv.Base{Local: true}, procenv.Runtime{})
 	if envErr != nil {
 		return err
 	}
-	reader := triggerCheckout{directory: root, environment: slices.Collect(environment.Values())}
+	reader := triggerCheckout{directory: root, environment: append(slices.Collect(environment.Values()), "LC_ALL=C")}
 	if _, readErr := reader.read(ctx, "rev-parse", "--git-dir"); readErr != nil && strings.Contains(readErr.Error(), "not a git repository") {
 		return &apierr.Error{Code: apierr.InvalidArgs, Message: fmt.Sprintf("%s is not a git repository; run `git init`, commit the project, then retry this run", root)}
 	}

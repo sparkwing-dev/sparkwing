@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -253,17 +254,51 @@ func codeRevisionForTest(sha, head string) string {
 func TestLocalRunOutsideGitSaysToInitializeTheRepository(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(root))
-	failure := errors.New("source git rev-parse failed: exit status 128")
-	if want := root + " is not a git repository; run `git init`, commit the project, then retry this run"; explainOutsideGit(t.Context(), root, failure).Error() != want {
-		t.Fatalf("outside git: %v, want %q", explainOutsideGit(t.Context(), root, failure), want)
+	acquire := func() error {
+		t.Helper()
+		_, err := source.PrepareCheckout(t.Context(), source.Spec{RepoKey: "local:project", LocalCheckout: root, PipelineDir: ".sparkwing"},
+			source.Options{Workspace: t.TempDir(), GitAccess: source.GitAccessOwner, Base: procenv.Base{Local: true, Masker: secrets.NewMasker()}})
+		if err == nil {
+			t.Fatal("source acquisition outside git succeeded")
+		}
+		return err
 	}
-	repo := initSnapshotRepo(t)
-	if err := explainOutsideGit(t.Context(), repo, failure); !errors.Is(err, failure) {
-		t.Fatalf("inside git: %v, want the original failure", err)
-	}
+	refusal := root + " is not a git repository; run `git init`, commit the project, then retry this run"
+	outside := acquire()
 	other := errors.New("pipeline release is pinned")
-	if err := explainOutsideGit(t.Context(), root, other); !errors.Is(err, other) {
-		t.Fatalf("unrelated failure rewritten: %v", err)
+	for _, tc := range []struct {
+		name, directory string
+		failure         error
+		want            string
+	}{
+		{"outside git", root, outside, refusal},
+		{"inside git", initSnapshotRepo(t), outside, outside.Error()},
+		{"unrelated failure", root, other, other.Error()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := explainOutsideGit(t.Context(), tc.directory, tc.failure); got.Error() != tc.want {
+				t.Fatalf("explained failure = %v, want %q", got, tc.want)
+			}
+		})
+	}
+	for _, tc := range []struct{ name, stub, want string }{
+		{"translated git", `if [ "$LC_ALL" = C ]; then echo "fatal: not a git repository" >&2; else echo "fatal: kein Git-Repository" >&2; fi`, refusal},
+		{"repository of another user", `echo "fatal: detected dubious ownership in repository" >&2`, outside.Error()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if runtime.GOOS == "windows" {
+				t.Skip("the stub git is a shell script")
+			}
+			bin := t.TempDir()
+			if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\n"+tc.stub+"\nexit 128\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin)
+			t.Setenv("LC_ALL", "de_DE.UTF-8")
+			if got := explainOutsideGit(t.Context(), root, acquire()); got.Error() != tc.want {
+				t.Fatalf("explained failure = %v, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
