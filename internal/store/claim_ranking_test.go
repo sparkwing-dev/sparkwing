@@ -10,6 +10,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/internal/storetest"
+	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
@@ -396,8 +397,8 @@ func TestRankingNoEligibleRunnerNamesTheCause(t *testing.T) {
 func TestCreditNoticeCountsAnActionsRunner(t *testing.T) {
 	f := rankingFixture(t, false)
 	f.Request(t, func(r *runspec.Request) { r.Origin = runspec.OriginApp })
-	if _, err := f.Store.DB().ExecContext(t.Context(), `UPDATE capabilities SET revoked_at=1 WHERE subject_kind='machine' AND bind_kind='none'`); err != nil {
-		t.Fatal(err)
+	for _, prefix := range []string{f.Self, f.Personal, f.Tablet, f.Second} {
+		teststore.RevokeCredential(t, t.Context(), f.Store, prefix)
 	}
 	livePolls(t, f, f.Actions)
 	tenant, err := f.Store.ForTeam(t.Context(), "a")

@@ -11,7 +11,7 @@ import (
 
 func meteredRunnerOnly(t *testing.T, s *Store) {
 	t.Helper()
-	rewriteSchemaExec(t, s.db, `UPDATE capabilities SET revoked_at=1 WHERE prefix='runner'`)
+	revokeCredential(t, s, "runner")
 	paid := authorityRoot("paid-runner", "a")
 	paid.RootMetered, paid.Grants = true, []capability.Grant{capability.NodesClaim, capability.TriggersClaim}
 	authorityPersist(t, s, paid)
@@ -93,7 +93,7 @@ func unmeteredRunnerCase(t *testing.T, kind capability.UnitKind, runner string) 
 			t.Fatal(err)
 		}
 	case "revoked":
-		rewriteSchemaExec(t, s.db, `UPDATE capabilities SET revoked_at=1 WHERE prefix='runner'`)
+		revokeCredential(t, s, "runner")
 	}
 	view, err := (&Tenant{s: s, team: "a"}).ReadRunView(t.Context(), "run")
 	if err != nil || view.Waiting == nil || view.Waiting.Kind != kind {

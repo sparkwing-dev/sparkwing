@@ -374,9 +374,9 @@ func TestLogPersistenceSealedReplayStillChecksAncestry(t *testing.T) {
 	if err := tenant.RecordSegments(t.Context(), commit); err != nil {
 		t.Fatal(err)
 	}
-	rewriteSchemaExec(t, s.db, "UPDATE capabilities SET revoked_at=? WHERE prefix='machine'", time.Unix(999, 0).UnixNano())
-	if err := tenant.RecordSegments(t.Context(), commit); err == nil {
-		t.Fatal("revoked writer replayed")
+	revokeCredential(t, s, "machine")
+	if err := tenant.RecordSegments(t.Context(), commit); !authorityEnded(err) {
+		t.Fatalf("revoked writer's replay was refused as: %v", err)
 	}
 }
 

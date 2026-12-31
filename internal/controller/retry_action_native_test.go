@@ -259,7 +259,7 @@ func FuzzRetryActionCannotCrossAuthorityOrChangeSource(f *testing.F) {
 		engineSQL(t, s.store, `INSERT INTO runs(team,id,number,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,dispatch,intake_mode,created_principal,created_at,log_retention_class,log_retention_days,finished_at) SELECT 'b','foreign',2,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,dispatch,intake_mode,created_principal,created_at,log_retention_class,log_retention_days,finished_at FROM runs WHERE team='a' AND id='run'`)
 		switch state % 3 {
 		case 1:
-			engineSQL(t, s.store, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, prefix)
+			teststore.RevokeCredential(t, t.Context(), s.store, prefix)
 		case 2:
 			engineSQL(t, s.store, `DELETE FROM memberships WHERE team='a' AND account_id='member'`)
 		}
@@ -269,7 +269,7 @@ func FuzzRetryActionCannotCrossAuthorityOrChangeSource(f *testing.F) {
 		}
 		result, err := control.Retry(t.Context(), selector, controllerwire.RetryRequest{Mode: controllerwire.RetryFailed, IdempotencyKey: "retry"})
 		want := state%3 == 0 && (selector == "run" || selector == "1")
-		if (err == nil) != want {
+		if (err == nil) != want || state%3 == 1 && !credentialRefused(err) {
 			t.Fatalf("selector %q state %d: %+v %v", selector, state%3, result, err)
 		}
 		if want {
@@ -319,12 +319,14 @@ func TestRetryActionRechecksAuthorityBeforeReplay(t *testing.T) {
 				t.Fatal(err)
 			}
 			if revoke {
-				engineSQL(t, s.store, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, prefix)
+				teststore.RevokeCredential(t, t.Context(), s.store, prefix)
 			} else {
 				engineSQL(t, s.store, `DELETE FROM memberships WHERE team='a' AND account_id='member'`)
 			}
 			if _, err := control.Retry(t.Context(), "1", input); err == nil {
 				t.Fatal("retry replay survived removal of its current authority")
+			} else if revoke && !credentialRefused(err) {
+				t.Fatalf("revoked retry replay was refused as: %v", err)
 			}
 			var count int
 			if err := teststore.SQL(t, s.store).QueryRow(`SELECT COUNT(*) FROM runs WHERE team='a'`).Scan(&count); err != nil || count != 2 {

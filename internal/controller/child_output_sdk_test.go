@@ -212,10 +212,13 @@ func TestRunAndAwaitChildOutputThroughLocalController(t *testing.T) {
 				childOutputSQL(t, e.Store, `UPDATE runs SET cancel_requested_at=1 WHERE team='a' AND id='run'`)
 				defer childOutputSQL(t, e.Store, `UPDATE runs SET cancel_requested_at=NULL WHERE team='a' AND id='run'`)
 			case 7:
-				childOutputSQL(t, e.Store, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, principal.Capability.Prefix)
-				defer childOutputSQL(t, e.Store, `UPDATE capabilities SET revoked_at=NULL WHERE prefix=?`, principal.Capability.Prefix)
+				defer revokeUntilReturn(t, ctx, e.Store, principal.Capability.Prefix)()
 			}
 			object, err := tenant.ReadChildOutput(ctx, changed)
+			if dimension%8 == 7 && !authorityEnded(err) {
+				t.Logf("revoked reader was refused as: %v", err)
+				return false
+			}
 			return err != nil && object == (blob.Blob{})
 		}
 		if err := quick.Check(property, quicktest.Config(&quick.Config{MaxCount: 64})); err != nil {
@@ -238,6 +241,25 @@ func TestRunAndAwaitChildOutputThroughLocalController(t *testing.T) {
 		t.Fatal(err)
 	}
 	controller.EngineClaimHTTP(t, handler, award.Claim.Capability, "GET", path, "", 404)
+}
+
+func authorityEnded(err error) bool {
+	var refusal *apierr.Error
+	return errors.As(err, &refusal) && refusal.Code == hosterr.Unauthenticated && refusal.Message == "authority has ended"
+}
+
+func revokeUntilReturn(t *testing.T, ctx context.Context, st *store.Store, prefix string) func() {
+	t.Helper()
+	var issued []byte
+	if err := teststore.SQL(t, st).QueryRowContext(ctx, `SELECT authority_json FROM capabilities WHERE prefix=?`, prefix).Scan(&issued); err != nil {
+		t.Fatal(err)
+	}
+	teststore.RevokeCredential(t, ctx, st, prefix)
+	return func() {
+		if _, err := teststore.SQL(t, st).ExecContext(context.WithoutCancel(ctx), `UPDATE capabilities SET revoked_at=NULL,authority_json=? WHERE prefix=?`, issued, prefix); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func childOutputSQL(t *testing.T, st *store.Store, query string, args ...any) {
@@ -542,8 +564,7 @@ func TestJobOutputThroughNativeClientAndCurrentReadSet(t *testing.T) {
 			childOutputSQL(t, e.Store, `UPDATE nodes SET spec_json=? WHERE team='a' AND run_id='run' AND node_id='job'`, []byte(`{"id":"job"}`))
 			defer childOutputSQL(t, e.Store, `UPDATE nodes SET spec_json=? WHERE team='a' AND run_id='run' AND node_id='job'`, []byte(`{"id":"job","deps":["stamp"]}`))
 		case 4:
-			childOutputSQL(t, e.Store, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, principal.Capability.Prefix)
-			defer childOutputSQL(t, e.Store, `UPDATE capabilities SET revoked_at=NULL WHERE prefix=?`, principal.Capability.Prefix)
+			defer revokeUntilReturn(t, t.Context(), e.Store, principal.Capability.Prefix)()
 		case 5:
 			childOutputSQL(t, e.Store, `UPDATE runs SET cancel_requested_at=1 WHERE team='a' AND id='run'`)
 			defer childOutputSQL(t, e.Store, `UPDATE runs SET cancel_requested_at=NULL WHERE team='a' AND id='run'`)
@@ -552,6 +573,10 @@ func TestJobOutputThroughNativeClientAndCurrentReadSet(t *testing.T) {
 			defer childOutputSQL(t, e.Store, `UPDATE nodes SET generation=generation-1 WHERE team='a' AND run_id='run' AND node_id='job'`)
 		}
 		got, err := tenant.ReadJobOutput(t.Context(), changed)
+		if dimension%7 == 4 && !authorityEnded(err) {
+			t.Logf("revoked reader was refused as: %v", err)
+			return false
+		}
 		return err != nil && got == (blob.Blob{})
 	}
 	if err := quick.Check(property, quicktest.Config(&quick.Config{MaxCount: 64})); err != nil {

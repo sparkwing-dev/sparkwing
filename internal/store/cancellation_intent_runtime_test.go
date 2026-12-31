@@ -33,7 +33,7 @@ func TestOwnerCancellationProofKeepsIssuerAttemptAndFenceProperty(t *testing.T) 
 			case 5:
 				rewriteSchemaExec(t, tenant.s.db, `UPDATE triggers SET lease_expires_at=?`, now.UnixNano())
 			case 6:
-				rewriteSchemaExec(t, tenant.s.db, `UPDATE capabilities SET revoked_at=1 WHERE prefix='owner'`)
+				revokeCredential(t, tenant.s, "owner")
 			case 7:
 				owner.Result.Actor.ID += fmt.Sprint(random.Uint64())
 			}
@@ -52,6 +52,8 @@ func TestOwnerCancellationProofKeepsIssuerAttemptAndFenceProperty(t *testing.T) 
 				}
 			} else if err == nil {
 				t.Fatal("mismatched cancellation authority was accepted")
+			} else if mutation == 6 && !authorityEnded(err) {
+				t.Fatalf("revoked owner was refused as: %v", err)
 			}
 			after, err := tenant.ReadNode(t.Context(), change.Ref)
 			if err != nil || after.Status != before.Status || after.Attempt != before.Attempt || after.Generation != before.Generation || after.ClaimedBy != before.ClaimedBy || mutation != 0 && after.StateSeq != before.StateSeq {

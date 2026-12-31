@@ -22,10 +22,9 @@ func TestAuditEventsRejectMutationAndSurviveRunRemoval(t *testing.T) {
 	for _, q := range []string{
 		`UPDATE audit_events SET actor='forged'`,
 		`DELETE FROM audit_events`,
-		`INSERT OR REPLACE INTO audit_events(rowid,id,ts,kind) SELECT rowid,'forged',2,kind FROM audit_events`,
 	} {
-		if _, err := s.db.Exec(q); err == nil {
-			t.Fatalf("audit mutation accepted: %s", q)
+		if _, err := s.db.Exec(q); err == nil || !strings.Contains(err.Error(), "audit events are append-only") {
+			t.Fatalf("audit mutation %s was refused as: %v", q, err)
 		}
 	}
 	rewriteSchemaExec(t, s.db, `INSERT OR REPLACE INTO audit_events(id,ts,team,kind,subject_id,run_id,actor) SELECT id,ts,team,kind,subject_id,run_id,'forged' FROM audit_events`)

@@ -235,10 +235,10 @@ func FuzzRunPageCursorNeverGrantsAuthorityOrDisclosesPrivateInputs(f *testing.F)
 		}
 		query.Cursor = base64.RawURLEncoding.EncodeToString(body)
 		if revoke {
-			engineSQL(t, server.Store, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, prefix)
+			teststore.RevokeCredential(t, t.Context(), server.Store, prefix)
 		}
 		page, err = reader.ListRuns(t.Context(), query)
-		if revoke && (err == nil || len(page.Runs) != 0) {
+		if revoke && (!credentialRefused(err) || len(page.Runs) != 0) {
 			t.Fatalf("revoked cursor read: %+v %v", page, err)
 		}
 		for _, run := range page.Runs {

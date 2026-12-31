@@ -97,7 +97,7 @@ func TestLogPersistencePublishedAttemptsRecheckAuthority(t *testing.T) {
 			case "open_attempt":
 				rewriteSchemaExec(t, s.db, "UPDATE node_attempts SET finished_at=NULL,outcome='' WHERE team='a' AND run_id='run'")
 			case "revoked_parent":
-				rewriteSchemaExec(t, s.db, "UPDATE capabilities SET revoked_at=1 WHERE prefix='publisher-root'")
+				revokeCredential(t, s, "publisher-root")
 			case "owner_subject":
 				commit.Subject.Kind, commit.Subject.Attempt = blob.LogOwnerUnit, nil
 				commit.Subject.Unit = &blob.LogUnit{Kind: blob.LogPlan, Generation: 7}
@@ -137,6 +137,8 @@ func TestLogPersistencePublishedAttemptsRecheckAuthority(t *testing.T) {
 			commit.Segments[0].ObjectKey = key
 			if err := tenant.RecordSegments(t.Context(), commit); err == nil {
 				t.Fatal("unauthorized publication committed logs")
+			} else if changed == "revoked_parent" && !authorityEnded(err) {
+				t.Fatalf("publication under a revoked parent was refused as: %v", err)
 			}
 			rewriteSchemaCount(t, s.db, "log_streams", 1)
 			rewriteSchemaCount(t, s.db, "log_segments", 0)

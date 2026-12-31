@@ -11,6 +11,7 @@ import (
 	"testing/quick"
 	"time"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/githubapp"
 	"github.com/sparkwing-dev/sparkwing/internal/quicktest"
@@ -113,7 +114,7 @@ func TestGitHubSourceReleaseCannotEscapeClaimOrConsentProperty(t *testing.T) {
 		case 2:
 			auth.Target.RunID = "foreign"
 		case 3:
-			rewriteSchemaExec(t, s.db, `UPDATE capabilities SET revoked_at=1 WHERE prefix='runner'`)
+			revokeCredential(t, s, "runner")
 		case 4:
 			rewriteSchemaExec(t, s.db, `UPDATE github_app_installations SET suspended=1`)
 		case 5:
@@ -135,7 +136,7 @@ func TestGitHubSourceReleaseCannotEscapeClaimOrConsentProperty(t *testing.T) {
 		case 11:
 			provider.err = errors.New("provider refused")
 		case 12:
-			rewriteSchemaExec(t, s.db, `UPDATE capabilities SET grants=? WHERE prefix=?`, []byte(`[]`), auth.Principal.Capability.Prefix)
+			rewriteSchemaExec(t, s.db, `UPDATE capabilities SET grants=?,authority_json=CAST(json_set(CAST(authority_json AS TEXT),'$.value.grants',json('[]')) AS BLOB) WHERE prefix=?`, []byte(`[]`), auth.Principal.Capability.Prefix)
 		case 13:
 			rewriteSchemaExec(t, s.db, `UPDATE capabilities SET expires_at=1 WHERE prefix='runner'`)
 		case 14:
@@ -149,6 +150,18 @@ func TestGitHubSourceReleaseCannotEscapeClaimOrConsentProperty(t *testing.T) {
 		var count int
 		if err := s.db.QueryRow(`SELECT COUNT(*) FROM audit_events WHERE kind='git_credential.released'`).Scan(&count); err != nil {
 			t.Fatal(err)
+		}
+		switch mode {
+		case 3:
+			if !authorityEnded(err) {
+				t.Logf("mode=%d revoked authority was refused as: %v", mode, err)
+				return false
+			}
+		case 12:
+			if !refusalIs(err, hosterr.Forbidden, "resource is outside the authorized binding") {
+				t.Logf("mode=%d grantless award was refused as: %v", mode, err)
+				return false
+			}
 		}
 		if mode != 0 {
 			return err != nil && token.Secret == "" && len(token.ExtraRepositories) == 0 && count == 0
@@ -304,7 +317,7 @@ func TestGitHubSourceReleaseMintsOutsideTransactionsAndRechecksProperty(t *testi
 				case 3:
 					rewriteSchemaExec(t, tenant.s.db, `DELETE FROM github_app_extra_repos`)
 				case 4:
-					rewriteSchemaExec(t, tenant.s.db, `UPDATE capabilities SET revoked_at=1 WHERE prefix='runner'`)
+					revokeCredential(t, tenant.s, "runner")
 				case 5:
 					rewriteSchemaExec(t, tenant.s.db, `DELETE FROM github_app_triggers`)
 				}
@@ -322,7 +335,7 @@ func TestGitHubSourceReleaseMintsOutsideTransactionsAndRechecksProperty(t *testi
 				}
 				rewriteSchemaCount(t, tenant.s.db, "audit_events WHERE kind='git_credential.released'", 1)
 			} else {
-				if err == nil || token.Secret != "" {
+				if err == nil || token.Secret != "" || mode == 4 && !authorityEnded(err) {
 					t.Logf("mode=%d token=%+v err=%v", mode, token, err)
 					return false
 				}
@@ -418,11 +431,11 @@ func TestFetchOnlyChildSourceReleaseKeepsOtherAuthorityClosed(t *testing.T) {
 			case "cancelled":
 				rewriteSchemaExec(t, tenant.s.db, `UPDATE runs SET cancel_requested_at=1`)
 			case "revoked":
-				rewriteSchemaExec(t, tenant.s.db, `UPDATE capabilities SET revoked_at=1 WHERE prefix='runner'`)
+				revokeCredential(t, tenant.s, "runner")
 			}
 			credential, err := releaseGitHubSourceForTest(t.Context(), tenant, auth, provider)
 			if problem != "" {
-				if err == nil || credential.Secret != "" || provider.calls != 0 {
+				if err == nil || credential.Secret != "" || provider.calls != 0 || problem == "revoked" && !authorityEnded(err) {
 					t.Fatalf("%s released credential: %v calls=%d", problem, err, provider.calls)
 				}
 				return

@@ -137,14 +137,15 @@ func TestCommittedDashboardLogsNeverEmitForForeignOrRevokedActors(t *testing.T) 
 				return false
 			}
 		}
-		engineSQL(t, st, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, logs.actor.CapabilityPrefix)
+		teststore.RevokeCredential(t, t.Context(), st, logs.actor.CapabilityPrefix)
 		var out bytes.Buffer
 		result, err := logs.read(t.Context(), subject, 0, &out)
-		if err == nil || out.Len() != 0 || result.Bytes != 0 {
+		if !authorityEnded(err) || out.Len() != 0 || result.Bytes != 0 {
+			t.Logf("revoked read = %+v, %v", result, err)
 			return false
 		}
 		body, err := logs.Read(t.Context(), "run", "job", storage.ReadOpts{})
-		return err != nil && len(body) == 0
+		return authorityEnded(err) && len(body) == 0
 	}
 	if err := quick.Check(property, quicktest.Config(&quick.Config{MaxCount: 12, Rand: rand.New(rand.NewSource(72))})); err != nil {
 		t.Fatal(err)
@@ -195,10 +196,10 @@ func TestCommittedDashboardLogsRecheckAuthorityBetweenSegments(t *testing.T) {
 		logs.objs = objects
 		var out revokeLogWriter
 		out.afterWrite = func() {
-			engineSQL(t, st, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, logs.actor.CapabilityPrefix)
+			teststore.RevokeCredential(t, t.Context(), st, logs.actor.CapabilityPrefix)
 		}
 		result, err := logs.read(t.Context(), subject, 0, &out)
-		if err == nil || result.Complete || objects.opens != 1 || result.Bytes != int64(len(first)) || !bytes.Equal(out.Bytes(), first) {
+		if !authorityEnded(err) || result.Complete || objects.opens != 1 || result.Bytes != int64(len(first)) || !bytes.Equal(out.Bytes(), first) {
 			t.Logf("revoked read = %+v, %v, %q", result, err, out.Bytes())
 			return false
 		}

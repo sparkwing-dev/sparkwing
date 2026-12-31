@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
@@ -70,19 +71,20 @@ func TestJobArtifactsPublishesListsAndDownloadsUnderCurrentMembership(t *testing
 		t.Fatal(err)
 	}
 	cacheCapability := cachePrincipal.Capability
+	cacheCapability.Grants = []capability.Grant{capability.DataRead}
 	cacheCapability.Data = &capability.DataScope{Use: capability.DataRemoteCache, RepositoryKey: "gh:1", ReadRefs: []string{"main"}, VerifiedDefaultOnly: true}
 	cacheEnvelope, err := json.Marshal(store.CapabilityRecord{Version: 1, Value: cacheCapability})
 	if err != nil {
 		t.Fatal(err)
 	}
-	engineSQL(t, e.Store, `UPDATE capabilities SET authority_json=? WHERE prefix='member'`, cacheEnvelope)
+	engineSQL(t, e.Store, `UPDATE capabilities SET authority_json=?,repo_key='gh:1' WHERE prefix='member'`, cacheEnvelope)
 	cacheOptions := options
 	cacheOptions.Bearer = func(context.Context) (string, error) { return cacheRaw, nil }
 	cacheReader, err := client.NewArtifactReader(cacheOptions)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if entries, err := cacheReader.ReadArtifacts(t.Context(), "run", "job", 50, ""); err == nil || len(entries.Artifacts) != 0 {
+	if entries, err := cacheReader.ReadArtifacts(t.Context(), "run", "job", 50, ""); !refusalIs(err, hosterr.Forbidden, "operation requires runs.read") || len(entries.Artifacts) != 0 {
 		t.Fatalf("cache credential read artifacts = %+v, %v", entries, err)
 	}
 

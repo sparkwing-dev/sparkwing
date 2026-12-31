@@ -130,7 +130,8 @@ func TestSecretReadAuthorityAndSelectionProperty(t *testing.T) {
 		t.Run(fmt.Sprint(i), func(t *testing.T) {
 			tenant, a := secretReadStoreFixture(t)
 			s := tenant.s
-			switch random.IntN(13) {
+			mutation := random.IntN(13)
+			switch mutation {
 			case 0:
 				a.Target.Team = "b"
 			case 1:
@@ -147,7 +148,7 @@ func TestSecretReadAuthorityAndSelectionProperty(t *testing.T) {
 			case 4:
 				a.Access.Grants = []capability.Grant{capability.SecretsRead}
 			case 5:
-				rewriteSchemaExec(t, s.db, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, a.Principal.Authority.ID)
+				revokeCredential(t, s, a.Principal.Authority.ID)
 			case 6:
 				rewriteSchemaExec(t, s.db, `UPDATE triggers SET lease_expires_at=?`, s.now().UnixNano())
 			case 7:
@@ -164,7 +165,7 @@ func TestSecretReadAuthorityAndSelectionProperty(t *testing.T) {
 				// Another repository's pipeline of the same name owns the only row.
 				rewriteSchemaExec(t, s.db, `UPDATE secrets SET repo='gh:2'`)
 			}
-			if row, err := tenant.ReadSecret(t.Context(), a); err == nil || row != nil {
+			if row, err := tenant.ReadSecret(t.Context(), a); err == nil || row != nil || mutation == 5 && !authorityEnded(err) {
 				t.Fatalf("invalid read %d: %+v %v", i, row, err)
 			}
 			var count int

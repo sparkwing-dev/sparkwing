@@ -21,7 +21,7 @@ func TestRenewUnitCannotMutateAStaleJobProperty(t *testing.T) {
 			case 0:
 				prefix = demand.CapabilityPrefix
 			case 1:
-				rewriteSchemaExec(t, s.db, `UPDATE capabilities SET revoked_at=? WHERE prefix=?`, now.Add(-time.Duration(1+random.IntN(1000000))).UnixNano(), demand.CapabilityPrefix)
+				revokeCredential(t, s, demand.CapabilityPrefix)
 			case 2:
 				*now = claim.Award.LeaseExpiresAt.Add(time.Duration(random.IntN(2)))
 			case 3:
@@ -40,6 +40,8 @@ func TestRenewUnitCannotMutateAStaleJobProperty(t *testing.T) {
 			for _, executing := range []bool{false, true} {
 				if _, err := s.AsOperator().RenewUnit(t.Context(), prefix, executing); err == nil {
 					t.Fatal("stale authority renewed a job")
+				} else if trial%6 == 1 && !authorityEnded(err) {
+					t.Fatalf("revoked root's award was refused as: %v", err)
 				}
 				after, err := tenant.ReadNode(t.Context(), ref)
 				if err != nil {

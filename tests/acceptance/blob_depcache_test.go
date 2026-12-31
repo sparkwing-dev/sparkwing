@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/artifacts"
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
@@ -24,6 +25,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/depcachekey"
 )
 
@@ -216,14 +218,13 @@ func checkBlobDepcache(t testing.TB, ctx context.Context, root string, objects b
 	if restored, warned, err := restoreDepcache(ctx, cache, input, job, destination); err != nil || restored || !warned {
 		return fmt.Errorf("corrupt archive: restored=%t warned=%t: %w", restored, warned, err)
 	}
-	if _, err := teststore.SQL(t, s).ExecContext(ctx, "UPDATE capabilities SET revoked_at=? WHERE prefix=?", teststore.Now(s).UnixNano(), identity.CapabilityRef); err != nil {
-		return err
+	teststore.RevokeCredential(t, ctx, s, identity.CapabilityRef)
+	var refusal *apierr.Error
+	if _, err := binding.Signer.Commit(ctx, settlement); !errors.As(err, &refusal) || refusal.Code != hosterr.Unauthenticated || refusal.Message != "authority has ended" {
+		return fmt.Errorf("revoked writer's settled upload replay was refused as: %w", err)
 	}
-	if _, err := binding.Signer.Commit(ctx, settlement); err == nil {
-		return errors.New("revoked writer replayed settled upload")
-	}
-	if _, err := binding.Records.LookupRecord(ctx, blob.RecordLookup{Authority: authority, Key: result.Key}); err == nil {
-		return errors.New("revoked writer read output record")
+	if _, err := binding.Records.LookupRecord(ctx, blob.RecordLookup{Authority: authority, Key: result.Key}); !errors.As(err, &refusal) || refusal.Code != hosterr.Unauthenticated || refusal.Message != "authority has ended" {
+		return fmt.Errorf("revoked writer's output record read was refused as: %w", err)
 	}
 	return nil
 }

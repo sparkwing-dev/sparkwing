@@ -118,6 +118,9 @@ func TestBlobDataAccessTransactionAuthorityProperty(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer rollbackOrLog(tx)
+		if err := tx.operator.lockAuthorityTx(t.Context(), tx, []capability.AuthorityRef{authority.Principal.Authority}, actor.CapabilityPrefix, "machine"); err != nil {
+			t.Fatal(err)
+		}
 		checker := dataAccessChecker(t, tx)
 		input := authority
 		input.Principal.Capability.Grants = []capability.Grant{capability.DataRead, capability.DataWrite}
@@ -134,7 +137,7 @@ func TestBlobDataAccessTransactionAuthorityProperty(t *testing.T) {
 		}
 		switch seed % 5 {
 		case 0:
-			rewriteSchemaExec(t, tx, "UPDATE capabilities SET revoked_at=? WHERE prefix=?", s.now().UnixNano(), actor.CapabilityPrefix)
+			revokeCredentialTx(t, tx, actor.CapabilityPrefix)
 		case 1:
 			rewriteSchemaExec(t, tx, "UPDATE nodes SET generation=generation+1 WHERE team='a' AND run_id='run' AND node_id='job'")
 		case 2:
@@ -142,12 +145,17 @@ func TestBlobDataAccessTransactionAuthorityProperty(t *testing.T) {
 		case 3:
 			input.Principal.Capability.Team = "b"
 		case 4:
-			rewriteSchemaExec(t, tx, "UPDATE capabilities SET revoked_at=? WHERE prefix='machine'", s.now().UnixNano())
+			revokeCredentialTx(t, tx, "machine")
 		}
 		for _, operation := range operations {
 			target.Operation = operation
-			if err := checker.CheckDataAccess(t.Context(), input, target); err == nil {
+			err := checker.CheckDataAccess(t.Context(), input, target)
+			if err == nil {
 				t.Logf("forged principal bypassed persisted %s fence, seed=%d", operation, seed)
+				return false
+			}
+			if (seed%5 == 0 || seed%5 == 4) && !authorityEnded(err) {
+				t.Logf("revoked authority was refused %s as: %v, seed=%d", operation, err, seed)
 				return false
 			}
 		}

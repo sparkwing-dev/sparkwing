@@ -99,7 +99,7 @@ func TestRecoveryFailureReadRechecksSourceAndReader(t *testing.T) {
 			case "owner":
 				owner.Owner.Generation++
 			case "revoked":
-				rewriteSchemaExec(t, tenant.s.db, `UPDATE capabilities SET revoked_at=1 WHERE prefix='owner'`)
+				revokeCredential(t, tenant.s, "owner")
 			case "grant":
 				root := authorityRoot("reader", "a")
 				root.Binding = capability.Binding{Kind: capability.BindingNone}
@@ -112,6 +112,8 @@ func TestRecoveryFailureReadRechecksSourceAndReader(t *testing.T) {
 			}
 			if _, err := tenant.ReadFailure(t.Context(), runspec.NodeRef{RunID: "run", NodeID: "job"}, generation, owner); err == nil {
 				t.Fatal("invalid recovery read succeeded")
+			} else if problem == "revoked" && !authorityEnded(err) {
+				t.Fatalf("revoked reader was refused as: %v", err)
 			}
 		})
 	}

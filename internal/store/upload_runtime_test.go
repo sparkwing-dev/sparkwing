@@ -10,10 +10,12 @@ import (
 	"testing"
 	"time"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/limits"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
 
 func uploadFixture(t *testing.T) (*Store, *Tenant, UploadReservationRequest) {
@@ -112,6 +114,7 @@ func TestBlobUploadCommitRechecksTicketAndAuthority(t *testing.T) {
 				t.Fatal(err)
 			}
 			commit := verifiedUpload(ticket, request.Intent.Authority)
+			var used, stored int64
 			switch problem {
 			case "digest":
 				commit.Verified.Digest = blob.Digest(strings.Repeat("c", 64))
@@ -122,11 +125,20 @@ func TestBlobUploadCommitRechecksTicketAndAuthority(t *testing.T) {
 			case "ticket":
 				commit.TicketID = "absent"
 			case "revoked":
-				rewriteSchemaExec(t, s.db, "UPDATE capabilities SET revoked_at=1 WHERE prefix='machine'")
+				revokeCredential(t, s, "machine")
 			case "generation":
 				rewriteSchemaExec(t, s.db, "UPDATE nodes SET generation=generation+1 WHERE team='a'")
 			case "attempt":
-				rewriteSchemaExec(t, s.db, "UPDATE nodes SET attempt=attempt+1 WHERE team='a'")
+				rewriteSchemaExec(t, s.db, `UPDATE nodes SET execution_json=? WHERE team='a'`, []byte(`{"retry":{"set":true,"value":1}}`))
+				prefix := request.Intent.Authority.CapabilityRef
+				holder := runstate.Actor{Kind: runstate.ActorHolder, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: prefix}, CapabilityPrefix: prefix, NodeFence: runspec.NodeFence{RunID: "run", NodeID: "job", Holder: "machine", Generation: 7}}
+				retried, err := tenant.TransitionNode(t.Context(), nodeTransition{Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}, To: runstate.NodeRunning, Actor: holder, Cause: runstate.CauseRetry, SourceAttempt: sourceAttempt(2), Extra: transitionExtra{Result: &runstate.NodeResult{Outcome: runstate.NodeFailed, Reason: "verify"}}})
+				if err != nil || retried.Attempt != 3 {
+					t.Fatalf("retry = %+v, %v", retried, err)
+				}
+				if err := s.db.QueryRow("SELECT used,(SELECT COALESCE(SUM(bytes),0) FROM storage_month_usage WHERE team='a') FROM quota_admission WHERE team='a' AND quota='storage'").Scan(&used, &stored); err != nil {
+					t.Fatal(err)
+				}
 			case "holder":
 				rewriteSchemaExec(t, s.db, "UPDATE nodes SET claimed_by='other' WHERE team='a'")
 			case "foreign_uploader":
@@ -136,10 +148,14 @@ func TestBlobUploadCommitRechecksTicketAndAuthority(t *testing.T) {
 			}
 			if _, err := tenant.CommitBlobUpload(t.Context(), commit); err == nil {
 				t.Fatal("invalid commit accepted")
+			} else if problem == "revoked" && !authorityEnded(err) {
+				t.Fatalf("revoked uploader was refused as: %v", err)
+			} else if problem == "attempt" && !refusalIs(err, hosterr.Forbidden, "blob authority differs from persisted scope") {
+				t.Fatalf("commit from a retried attempt was refused as: %v", err)
 			}
 			rewriteSchemaCount(t, s.db, "blobs", 0)
 			rewriteSchemaCount(t, s.db, "blob_receipts", 0)
-			assertBlobUsage(t, s, 0, 3, 0, 0)
+			assertBlobUsage(t, s, used, 3, stored, 0)
 		})
 	}
 }

@@ -47,10 +47,14 @@ func TestBindingUsesPersistedAuthorityAndTenantRelations(t *testing.T) {
 				rule = capability.BindClaimSelection
 				selected = capability.Target{ClaimKinds: []capability.UnitKind{capability.UnitPlan}}
 			case "revoked":
-				rewriteSchemaExec(t, s.db, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, principal.Authority.ID)
+				revokeCredential(t, s, principal.Authority.ID)
 			}
-			if err := s.AsOperator().CheckBinding(t.Context(), p, rule, selected); err == nil {
+			err := s.AsOperator().CheckBinding(t.Context(), p, rule, selected)
+			if err == nil {
 				t.Fatal("uncommitted authority widened a binding")
+			}
+			if problem == "revoked" && !authorityEnded(err) {
+				t.Fatalf("revoked authority was refused as: %v", err)
 			}
 		})
 	}

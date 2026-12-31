@@ -266,10 +266,10 @@ func FuzzLogSearchCursorNeverGrantsAuthority(f *testing.F) {
 		}
 		query.Runs.Cursor = base64.RawURLEncoding.EncodeToString(body)
 		if revoked {
-			engineSQL(t, st, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, prefix)
+			teststore.RevokeCredential(t, t.Context(), st, prefix)
 		}
 		page, err = reader.SearchLogs(t.Context(), query)
-		if revoked && (err == nil || len(page.Matches) != 0) || !revoked && err != nil {
+		if revoked && (!credentialRefused(err) || len(page.Matches) != 0) || !revoked && err != nil {
 			t.Fatalf("revoked=%v: %+v %v", revoked, page, err)
 		}
 		for _, match := range page.Matches {

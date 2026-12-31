@@ -150,11 +150,10 @@ func TestRunPageSeesOnlyTheCallersTeam(t *testing.T) {
 					t.Errorf("%+v: %v more=%v %v", tc.q, ids, more, err)
 				}
 			}
-			if _, err := teststore.Exec(t.Context(), st, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, a.Principal.Authority.ID); err != nil {
-				t.Fatal(err)
-			}
+			teststore.RevokeCredential(t, t.Context(), st, a.Principal.Authority.ID)
 			ids, more, err := read(t, tenant, a, store.RunPageQuery{Through: math.MaxInt64, Limit: 5}, match)
-			if err == nil || len(ids) != 0 || more {
+			var refusal *apierr.Error
+			if !errors.As(err, &refusal) || refusal.Code != hosterr.Unauthenticated || refusal.Message != "authority has ended" || len(ids) != 0 || more {
 				t.Fatalf("revoked authority read %v more=%v %v", ids, more, err)
 			}
 		})
@@ -296,14 +295,13 @@ func TestRunPageStopsAtTheFirstBatchAfterARevocation(t *testing.T) {
 			var seen []string
 			ids, _, err := read(t, tenant, a, store.RunPageQuery{Through: math.MaxInt64, Limit: 1}, func(id string) bool {
 				if len(seen) == 0 {
-					if _, err := teststore.Exec(t.Context(), st, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, a.Principal.Authority.ID); err != nil {
-						t.Fatal(err)
-					}
+					teststore.RevokeCredential(t, t.Context(), st, a.Principal.Authority.ID)
 				}
 				seen = append(seen, id)
 				return false
 			})
-			if err == nil || len(ids) != 0 || !reflect.DeepEqual(seen, []string{"run-10", "run-09"}) {
+			var refusal *apierr.Error
+			if !errors.As(err, &refusal) || refusal.Code != hosterr.Unauthenticated || refusal.Message != "authority has ended" || len(ids) != 0 || !reflect.DeepEqual(seen, []string{"run-10", "run-09"}) {
 				t.Fatalf("revoked walk read %v and returned %v: %v", seen, ids, err)
 			}
 		})

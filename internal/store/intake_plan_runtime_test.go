@@ -377,12 +377,14 @@ func TestPlanSealRefusalRollsBackBothSealAndJobs(t *testing.T) {
 			case "expired":
 				*now = now.Add(time.Hour)
 			case "revoked_parent":
-				rewriteSchemaExec(t, tenant.s.db, `UPDATE capabilities SET revoked_at=1 WHERE prefix='member'`)
+				revokeCredential(t, tenant.s, "member")
 			case "cancelled":
 				rewriteSchemaExec(t, tenant.s.db, `UPDATE runs SET cancel_requested_at=1 WHERE id=?`, request.RunID)
 			}
 			if _, err := tenant.AcceptPlan(t.Context(), request); err == nil {
 				t.Fatal("invalid plan succeeded")
+			} else if problem == "revoked_parent" && !authorityEnded(err) {
+				t.Fatalf("plan under a revoked parent was refused as: %v", err)
 			}
 			run, err := tenant.ReadRun(t.Context(), request.RunID)
 			if err != nil || run.Spec != nil {
@@ -662,7 +664,7 @@ func TestPlanPublishRequiresRunBoundPublisher(t *testing.T) {
 			}
 			authorityPersist(t, tenant.s, c)
 			if mode == "revoked" {
-				rewriteSchemaExec(t, tenant.s.db, `UPDATE capabilities SET revoked_at=1 WHERE prefix='publisher'`)
+				revokeCredential(t, tenant.s, "publisher")
 			}
 			jobs := []nodewire.JobSpec{{ID: "imported"}}
 			plan := nodewire.PlanDoc{Jobs: jobs}
@@ -675,6 +677,9 @@ func TestPlanPublishRequiresRunBoundPublisher(t *testing.T) {
 			if mode != "valid" {
 				if err == nil {
 					t.Fatal("unbound publisher accepted")
+				}
+				if mode == "revoked" && !authorityEnded(err) {
+					t.Fatalf("revoked publisher was refused as: %v", err)
 				}
 				rewriteSchemaCount(t, tenant.s.db, "nodes", 0)
 				return

@@ -2,6 +2,7 @@ package teststore
 
 import (
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -16,7 +17,12 @@ import (
 // storage, targeting team, for the store's authorized operator writes.
 func OperatorAuthorized(t T, st *store.Store, team store.Team) capability.Authorized {
 	t.Helper()
-	_, root, err := ProvisionCredential(t.Context(), st, capability.ProvisionSpec{Kind: capability.ProvisionBootstrap})
+	return operatorAuthorized(t, t.Context(), st, team)
+}
+
+func operatorAuthorized(t T, ctx context.Context, st *store.Store, team store.Team) capability.Authorized {
+	t.Helper()
+	_, root, err := ProvisionCredential(ctx, st, capability.ProvisionSpec{Kind: capability.ProvisionBootstrap})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +36,12 @@ func OperatorAuthorized(t T, st *store.Store, team store.Team) capability.Author
 // direct session in team, for the store's console writes.
 func Console(t T, st *store.Store, team store.Team, account string) (*store.Console, capability.Authorized) {
 	t.Helper()
-	if err := seedCredentialMember(t.Context(), st, string(team), account, Now(st)); err != nil {
+	return consoleSession(t, t.Context(), st, team, account)
+}
+
+func consoleSession(t T, ctx context.Context, st *store.Store, team store.Team, account string) (*store.Console, capability.Authorized) {
+	t.Helper()
+	if err := seedCredentialMember(ctx, st, string(team), account, Now(st)); err != nil {
 		t.Fatal(err)
 	}
 	digest := sha256.Sum256([]byte("fixture-session:" + string(team) + ":" + account))

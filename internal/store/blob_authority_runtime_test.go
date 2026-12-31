@@ -53,8 +53,8 @@ func TestBlobAuthorityRejectsForgedProjectionProperty(t *testing.T) {
 	if got, err := tenant.ResolveBlobAuthority(t.Context(), selector, capability.LogTail); err == nil || got != (blob.Authority{}) {
 		t.Fatalf("non-data grant: %+v: %v", got, err)
 	}
-	rewriteSchemaExec(t, s.db, "UPDATE capabilities SET revoked_at=? WHERE prefix=?", s.now().UnixNano(), selector.CapabilityRef)
-	if got, err := tenant.ResolveBlobAuthority(t.Context(), actual, capability.DataRead); err == nil || got != (blob.Authority{}) {
+	revokeCredential(t, s, selector.CapabilityRef)
+	if got, err := tenant.ResolveBlobAuthority(t.Context(), actual, capability.DataRead); !authorityEnded(err) || got != (blob.Authority{}) {
 		t.Fatalf("revoked authority: %+v: %v", got, err)
 	}
 }

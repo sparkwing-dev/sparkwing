@@ -81,9 +81,8 @@ func TestSQLiteNodeRequestReadsWhileWriterHoldsConnection(t *testing.T) {
 		if after := decode(read()); after.StateSeq != before.StateSeq+1 {
 			t.Fatalf("node after commit has sequence %d, want %d", after.StateSeq, before.StateSeq+1)
 		}
-		engineSQL(t, server.store, `UPDATE capabilities SET revoked_at=?, authority_json=CAST(json_set(authority_json, '$.value.revoked_at', ?) AS BLOB) WHERE prefix=?`,
-			now.UnixNano(), now.UTC().Format(time.RFC3339Nano), owner.Authority.ID)
-		if resp := read(); resp.Code != http.StatusUnauthorized && resp.Code != http.StatusForbidden {
+		teststore.RevokeCredential(t, t.Context(), server.store, owner.Authority.ID)
+		if resp := read(); !credentialRefusedResponse(resp) {
 			t.Fatalf("node request after committed revocation returned %d: %s", resp.Code, resp.Body)
 		}
 	})

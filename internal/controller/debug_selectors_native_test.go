@@ -122,7 +122,7 @@ func FuzzDebugSelectorsStayWithinAuthenticatedTeam(f *testing.F) {
 		}
 		switch state % 4 {
 		case 1:
-			engineSQL(t, s.store, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, prefix)
+			teststore.RevokeCredential(t, t.Context(), s.store, prefix)
 		case 2:
 			engineSQL(t, s.store, `DELETE FROM memberships WHERE team='a' AND account_id='member'`)
 		}
@@ -132,15 +132,18 @@ func FuzzDebugSelectorsStayWithinAuthenticatedTeam(f *testing.F) {
 		if (jobErr == nil) != wantRead || (pauseErr == nil) != wantRead {
 			t.Fatalf("selector %q state %d: job=%+v %v pause=%+v %v", selector, state%4, job, jobErr, pause, pauseErr)
 		}
+		if state%4 == 1 && !(credentialRefused(jobErr) && credentialRefused(pauseErr)) {
+			t.Fatalf("revoked selector %q read was refused as: job=%v pause=%v", selector, jobErr, pauseErr)
+		}
 		if wantRead && (job.RunID != "run" || pause.RunID != "run" || job.Number != 1 || pause.Number != 1) {
 			t.Fatalf("selector escaped authenticated team: %+v %+v", job, pause)
 		}
-		if _, err := reader.ReadSteps(t.Context(), selector); (err == nil) != wantRead {
+		if _, err := reader.ReadSteps(t.Context(), selector); (err == nil) != wantRead || state%4 == 1 && !credentialRefused(err) {
 			t.Fatalf("steps %q state %d: %v", selector, state%4, err)
 		}
 		err = c.ResumeDebugPause(t.Context(), selector, "job")
 		wantWrite := (state%4 == 0 || state%4 == 3) && (selector == "run" || selector == "1")
-		if (err == nil) != wantWrite {
+		if (err == nil) != wantWrite || state%4 == 1 && !credentialRefused(err) {
 			t.Fatalf("release %q state %d: %v", selector, state%4, err)
 		}
 		wantReleased := 0
@@ -151,7 +154,7 @@ func FuzzDebugSelectorsStayWithinAuthenticatedTeam(f *testing.F) {
 		if err := teststore.SQL(t, s.store).QueryRow(`SELECT COUNT(*) FROM debug_pauses WHERE released_at IS NOT NULL`).Scan(&released); err != nil || released != wantReleased {
 			t.Fatalf("release committed after invalid selection: %d %v", released, err)
 		}
-		if _, err := control.Cancel(t.Context(), selector, controllerwire.CancelRequest{Reason: "user_cancelled"}); (err == nil) != wantWrite {
+		if _, err := control.Cancel(t.Context(), selector, controllerwire.CancelRequest{Reason: "user_cancelled"}); (err == nil) != wantWrite || state%4 == 1 && !credentialRefused(err) {
 			t.Fatalf("cancel %q state %d: %v", selector, state%4, err)
 		}
 		var cancelled int
