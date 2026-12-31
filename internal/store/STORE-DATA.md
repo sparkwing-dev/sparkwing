@@ -938,16 +938,21 @@ polls cannot hold placement for a preferred runner.
 
 ## SQLite connections
 
-A file-backed WAL store uses one operational connection and one read-only
-connection. Team and run routing lookups, bearer and session authentication and
+A file-backed WAL store uses one writer and two read-only connections.
+One reader serves requests. Team and run routing lookups, bearer and session authentication and
 binding checks, and run, owner, and node startup snapshots can read the last committed
 state while a write is in flight. A snapshot that begins after a commit sees
 that commit. Mutations check authority and fences in their write transaction.
 Peer authentication can issue a credential, so it stays on the operational
 connection. In-memory and rollback-journal SQLite use one connection.
 
-The store opens the reader after schema setup. Each snapshot releases its
-transaction before returning, and a held owner request waits between snapshots.
+A claim search uses the second reader, which opens on first use. This leaves
+the request reader and the writer available for lease renewals and machine
+admission. A claim releases its snapshot before the writer rechecks the
+candidate.
+
+Each snapshot releases its transaction before returning, and a held owner
+request waits between snapshots.
 SQLite still checkpoints automatically. A long read can delay WAL reuse, so
 the WAL can grow until that read ends.
 

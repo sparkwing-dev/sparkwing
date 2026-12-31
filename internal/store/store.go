@@ -372,8 +372,8 @@ func openSQL(ctx context.Context, driver, dsn string, dialect Dialect, path stri
 func (s *Store) Close() error {
 	s.localSecrets.Clear()
 	var dbErr error
-	if s.sqliteReader != nil {
-		dbErr = s.sqliteReader.pool.Close()
+	if r := s.sqliteReader; r != nil {
+		dbErr = errors.Join(r.pool.Close(), r.claims.Close())
 	}
 	if s.conn != nil {
 		dbErr = errors.Join(dbErr, s.conn.Close())

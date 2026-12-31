@@ -8,7 +8,10 @@ import (
 	"strings"
 )
 
-type sqliteReader struct{ pool *sql.DB }
+type sqliteReader struct {
+	pool   *sql.DB
+	claims *sql.DB
+}
 
 func sqliteReaderDSN(path string) string {
 	return sqliteBusyDSN(path) + "&mode=ro&_pragma=query_only(on)"
@@ -22,17 +25,35 @@ func (s *Store) openSQLiteReader(ctx context.Context, path string) error {
 	if !strings.EqualFold(mode, "wal") {
 		return nil
 	}
+	pool, err := openSQLiteReadPool(path)
+	if err != nil {
+		return err
+	}
+	if err := pool.PingContext(ctx); err != nil {
+		return errors.Join(fmt.Errorf("open SQLite reader: %w", err), pool.Close())
+	}
+	claims, err := openSQLiteReadPool(path)
+	if err != nil {
+		return errors.Join(err, pool.Close())
+	}
+	s.sqliteReader = &sqliteReader{pool: pool, claims: claims}
+	return nil
+}
+
+func openSQLiteReadPool(path string) (*sql.DB, error) {
 	db, err := sql.Open(cachedSQLiteDriver, sqliteReaderDSN(path))
 	if err != nil {
-		return fmt.Errorf("open SQLite reader: %w", err)
+		return nil, fmt.Errorf("open SQLite reader: %w", err)
 	}
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
-	if err := db.PingContext(ctx); err != nil {
-		return errors.Join(fmt.Errorf("open SQLite reader: %w", err), db.Close())
+	configurePool(db, DialectSQLite)
+	return db, nil
+}
+
+func (s *Store) beginClaimSearchTx(ctx context.Context) (*storeTx, error) {
+	if s.sqliteReader == nil {
+		return s.beginSnapshotReadTx(ctx)
 	}
-	s.sqliteReader = &sqliteReader{pool: db}
-	return nil
+	return s.beginSQLiteReadTx(ctx, s.sqliteReader.claims)
 }
 
 // safety: callers must accept the last commit while a write is in flight. Fences and
@@ -41,7 +62,11 @@ func (s *Store) beginCommittedReadTx(ctx context.Context) (*storeTx, error) {
 	if s.sqliteReader == nil {
 		return s.beginSnapshotReadTx(ctx)
 	}
-	tx, err := s.sqliteReader.pool.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	return s.beginSQLiteReadTx(ctx, s.sqliteReader.pool)
+}
+
+func (s *Store) beginSQLiteReadTx(ctx context.Context, pool *sql.DB) (*storeTx, error) {
+	tx, err := pool.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}

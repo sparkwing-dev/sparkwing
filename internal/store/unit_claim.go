@@ -75,7 +75,7 @@ func (o *Operator) claimUnit(ctx context.Context, demand UnitDemand) (UnitClaim,
 
 // safety: close the search snapshot before rechecking timed waits under writer fences.
 func (o *Operator) searchClaimUnit(ctx context.Context, demand UnitDemand) (claimHead, error) {
-	tx, err := o.s.beginSnapshotReadTx(ctx)
+	tx, err := o.s.beginClaimSearchTx(ctx)
 	if err != nil {
 		return claimHead{}, err
 	}
