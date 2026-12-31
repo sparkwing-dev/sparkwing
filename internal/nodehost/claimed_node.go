@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"sync"
@@ -48,7 +49,8 @@ func (h *ClaimedNodeHost) Execute(parent context.Context, input NodeInput) (err 
 	}
 	defer func() { err = maskHostError(err, h.Masker) }()
 	if input.Entry != nil || input.Accepted.RunID == "" || input.NodeID == "" || input.Authority.CapabilityPrefix == "" || input.Authority.Holder == "" || input.Generation < 1 || input.Attempt < 0 {
-		return errors.New("claimed node host requires an unacquired, accepted award")
+		return fmt.Errorf("claimed node host requires an unacquired, accepted award: run %q, job %q, holder %q, generation %d, attempt %d, credential %t, source acquired %t",
+			input.Accepted.RunID, input.NodeID, input.Authority.Holder, input.Generation, input.Attempt, input.Authority.CapabilityPrefix != "", input.Entry != nil)
 	}
 	if h.Lease.Interval <= 0 || h.Lease.Lease <= h.Lease.Interval {
 		return errors.New("claimed node host requires a positive renewal interval below its lease")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
@@ -137,7 +138,7 @@ func (h *OwnerHost) unitReady(input RunInput) error {
 
 func (h *OwnerHost) commitExpansion(ctx context.Context, row runstate.NodeRow, actor runstate.Actor, body json.RawMessage, registration runspec.SecretRegistration, failure *store.ExpansionFailure) error {
 	if (len(body) == 0) == (failure == nil) {
-		return errors.New("generator must return declarations or a structured failure")
+		return fmt.Errorf("generator in run %s job %s must return either declarations or a structured failure", row.Ref.RunID, row.Ref.NodeID)
 	}
 	commit := func() error {
 		_, err := h.Store.AcceptExpansion(ctx, store.ExpansionSubmission{Source: row.Ref, SourceGeneration: row.Generation, Actor: actor, Body: body, Registration: registration, Failure: failure})

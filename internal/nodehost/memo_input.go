@@ -2,7 +2,7 @@ package nodehost
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -63,7 +63,7 @@ func memoInputValue(ctx context.Context, input nodewire.MemoInput, workspace str
 		}
 	case "tree":
 		if !filepath.IsLocal(input.Root) {
-			return nil, errors.New("memo tree root must be checkout-relative")
+			return nil, fmt.Errorf("memo tree root %q must be checkout-relative", input.Root)
 		}
 		var base string
 		base, err = memoCheckoutRoot(ctx, workspace, environment)
@@ -71,7 +71,7 @@ func memoInputValue(ctx context.Context, input nodewire.MemoInput, workspace str
 			value, err = hashTree(ctx, base, input.Root)
 		}
 	default:
-		return nil, errors.New("unknown memo input kind")
+		return nil, fmt.Errorf("unknown memo input kind %q", input.Kind)
 	}
 	if err != nil {
 		return nil, err

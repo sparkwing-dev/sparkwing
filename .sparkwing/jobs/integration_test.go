@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -59,5 +60,22 @@ func TestEnvironment(t *testing.T) {
 	out, err := goTest(context.Background(), root, env, []string{"-run", "^TestEnvironment$", "-count=1", "./..."})
 	if err != nil {
 		t.Fatalf("integration test child inherited its parent: %v\n%s", err, out)
+	}
+}
+
+func TestIntegrationCommandFailureCarriesItsOutput(t *testing.T) {
+	err := run(t.Context(), "", "go", "no-such-subcommand")
+	if err == nil || !strings.Contains(err.Error(), "go: exit status 2: go no-such-subcommand: unknown command") {
+		t.Fatalf("failed command = %v, want its name and output", err)
+	}
+}
+
+func TestIntegrationCommandFailureKeepsOnlyTheLastLines(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("output fixture uses a POSIX shell")
+	}
+	err := run(t.Context(), "", "sh", "-c", "seq 1 500; exit 3")
+	if err == nil || strings.Count(err.Error(), "\n") != 19 || !strings.HasSuffix(err.Error(), "\n500") {
+		t.Fatalf("failed command = %v, want the last 20 lines of its output", err)
 	}
 }

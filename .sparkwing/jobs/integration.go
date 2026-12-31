@@ -208,7 +208,10 @@ func run(ctx context.Context, dir, name string, args ...string) error {
 	if dir != "" {
 		cmd.Dir = dir
 	}
-	return cmd.Run()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%s: %w: %s", name, err, lastLines(strings.TrimSpace(string(out)), 20))
+	}
+	return nil
 }
 
 func mainModuleRoot() (string, error) {

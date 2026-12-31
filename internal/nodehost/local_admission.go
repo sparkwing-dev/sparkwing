@@ -2,8 +2,8 @@ package nodehost
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"sync"
 
@@ -84,9 +84,9 @@ func (a *LocalAdmission) node(ctx context.Context, accepted AcceptedRun, row run
 }
 
 func (a *LocalAdmission) machine(ctx context.Context, accepted AcceptedRun, row runstate.NodeRow, permit runstate.AcquireSlotResponse, nonblocking bool, body func(context.Context) error) error {
-	spec, err := admissionSpec(accepted)
+	spec, err := accepted.sealedSpec()
 	if err != nil {
-		return err
+		return fmt.Errorf("local admission: %w", err)
 	}
 	if row.Ref.RunID != runspec.RunID(accepted.RunID) || row.Ref.NodeID == "" {
 		return errors.New("claimed job admission requires its accepted run and job")
@@ -113,14 +113,6 @@ func jobResources(execution runspec.JobExecutionSettings) wingwire.HostResources
 		resources.Cores = admission.DefaultChargeCores
 	}
 	return resources
-}
-
-func admissionSpec(accepted AcceptedRun) (runspec.Spec, error) {
-	var spec runspec.Spec
-	if accepted.RunID == "" || accepted.SpecHash == "" || accepted.PlanHash == "" || json.Unmarshal(accepted.Spec, &spec) != nil || string(spec.Hash) != accepted.SpecHash || string(spec.PlanHash) != accepted.PlanHash {
-		return spec, errors.New("local admission requires the accepted run seal")
-	}
-	return spec, nil
 }
 
 func (a *LocalAdmission) holderRunID(run string) string {

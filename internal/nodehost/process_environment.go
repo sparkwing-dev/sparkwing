@@ -50,9 +50,9 @@ func (e SDKEnvironment) jobEnvironments(ctx context.Context, kind procenv.Kind, 
 	if e.Store == nil || accepted.RunID == "" || nodeID == "" || generation < 0 || specHash == "" {
 		return procenv.Env{}, procenv.Env{}, errors.New("SDK job environment requires persisted job identity")
 	}
-	var spec runspec.Spec
-	if err := json.Unmarshal(accepted.Spec, &spec); err != nil || accepted.SpecHash == "" || accepted.PlanHash == "" || string(spec.Hash) != accepted.SpecHash || string(spec.PlanHash) != accepted.PlanHash {
-		return procenv.Env{}, procenv.Env{}, executorError(hosterr.SpecDrift, "SDK environment differs from the accepted run")
+	spec, err := accepted.sealedSpec()
+	if err != nil {
+		return procenv.Env{}, procenv.Env{}, executorError(hosterr.SpecDrift, "SDK environment: "+err.Error())
 	}
 	ref := runspec.NodeRef{RunID: runspec.RunID(accepted.RunID), NodeID: runspec.NodeID(nodeID)}
 	row, err := e.Store.ReadNode(ctx, ref)

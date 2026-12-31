@@ -2,14 +2,17 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"go/ast"
 	"go/format"
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -605,6 +608,32 @@ func TestPipelineNewTypeScriptUpdatesDeclaredEntry(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "tsconfig.json")); !os.IsNotExist(err) {
 		t.Fatalf("scaffold added a tsconfig.json to an existing package: %v", err)
+	}
+}
+
+func TestPipelineNewTypeScriptNamesTheManifestItCannotUse(t *testing.T) {
+	repo := t.TempDir()
+	t.Chdir(repo)
+	manifest := filepath.Join(repo, ".sparkwing", "package.json")
+	if err := os.MkdirAll(filepath.Dir(manifest), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifest, []byte(`{"main":7,"dependencies":{"@sparkwing/sdk":"0.67.0"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := runSparkwing([]string{"pipeline", "new", "--pipeline", "hello", "--template", "typescript", "-o", "json"})
+	if err == nil || !strings.Contains(err.Error(), filepath.Join(".sparkwing", "package.json")) || !strings.Contains(err.Error(), "main") {
+		t.Fatalf("pipeline new = %v, want the file and field to fix", err)
+	}
+}
+
+func TestPipelineNewTypeScriptSaysWhyNPMDidNotStart(t *testing.T) {
+	bin, _ := installFakeNPM(t, runtime.GOOS, 0)
+	t.Chdir(bin)
+	t.Setenv("PATH", ".")
+	err := runSparkwing([]string{"pipeline", "new", "--pipeline", "hello", "--template", "typescript", "-o", "json"})
+	if !errors.Is(err, exec.ErrDot) || !strings.Contains(err.Error(), "then run:\n  npm --prefix ") {
+		t.Fatalf("pipeline new with npm refused by the PATH rules = %v, want that reason and the rerun command", err)
 	}
 }
 

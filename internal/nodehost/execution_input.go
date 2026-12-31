@@ -15,9 +15,9 @@ import (
 
 // NewNodeInput constructs execution from an authenticated row, selected engine and granted runner.
 func NewNodeInput(accepted AcceptedRun, row runstate.NodeRow, selected engine.Resolved, granted nodewire.RunnerIdentity) (NodeInput, error) {
-	var spec runspec.Spec
-	if accepted.RunID == "" || accepted.SpecHash == "" || accepted.PlanHash == "" || json.Unmarshal(accepted.Spec, &spec) != nil || string(spec.Hash) != accepted.SpecHash || string(spec.PlanHash) != accepted.PlanHash {
-		return NodeInput{}, executorError(hosterr.SpecDrift, "execution requires the accepted run seal")
+	spec, err := accepted.sealedSpec()
+	if err != nil {
+		return NodeInput{}, executorError(hosterr.SpecDrift, "execution input: "+err.Error())
 	}
 	if selected.Identity.Version == "" || selected.Identity.ManifestDigest == "" || selected.Identity.Pin.SDK == "" || selected.Identity.Pin.Version == "" || selected.Identity != spec.Resolved.Engine {
 		return NodeInput{}, executorError(hosterr.SpecDrift, "execution engine differs from the accepted release")

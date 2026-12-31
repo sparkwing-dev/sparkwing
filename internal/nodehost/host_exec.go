@@ -120,7 +120,7 @@ func (s *protocolSession) writeHostLine(value any) error {
 		if s.protocolFailure() != nil {
 			return nil
 		}
-		return protocolSessionError(apierr.ProtocolError, "write SDK command result failed")
+		return protocolSessionError(apierr.ProtocolError, "write SDK command result: "+err.Error())
 	}
 	return nil
 }

@@ -119,6 +119,18 @@ func TestValidatePlanGraph(t *testing.T) {
 	checkPlan(t, `{"jobs":[{"id":"a","deps_if_present":["absent"],"steps":[{"id":"s"}]},{"id":"gate","approval":{"timeout_ms":0,"on_timeout":"approve"}}]}`, planContext(), "")
 }
 
+func TestValidatePlanNamesTheCycle(t *testing.T) {
+	for raw, want := range map[string]string{
+		`{"jobs":[{"id":"free","deps":["b"],"steps":[{"id":"s"}]},{"id":"c","deps":["b"],"steps":[{"id":"s"}]},{"id":"b","deps":["d"],"steps":[{"id":"s"}]},{"id":"d","deps":["c"],"steps":[{"id":"s"}]}]}`: "plan.jobs: dependency cycle: b -> d -> c -> b",
+		`{"jobs":[{"id":"a","steps":[{"id":"s","needs":["t"]},{"id":"t","needs":["s"]}]}]}`:                                                                                                                 "dependency cycle: s -> t -> s",
+	} {
+		_, err := ValidatePlan(json.RawMessage(raw), planContext())
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %v, want %q", err, want)
+		}
+	}
+}
+
 func TestValidatePlanValuesAndCapabilities(t *testing.T) {
 	for name, raw := range map[string]string{
 		"failure policy":        `{"jobs":[{"id":"a","failure_policy":"collect-all","steps":[{"id":"s"}]}]}`,
