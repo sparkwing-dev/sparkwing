@@ -28,9 +28,11 @@ export function readSupportContact(): SupportContact | null {
   );
 }
 
+export function contactName(contact: SupportContact | null): string {
+  return contact ? contact.label : "your Sparkwing administrator";
+}
+
 // limitHelp is the sentence the console appends where a limit refused work.
 export function limitHelp(contact: SupportContact | null): string {
-  return contact
-    ? `Contact ${contact.label} to raise this limit.`
-    : "Contact your Sparkwing administrator to raise this limit.";
+  return `Contact ${contactName(contact)} to raise this limit.`;
 }

@@ -49,12 +49,8 @@ describe("console server failures", () => {
           () => api.resolveApproval("run", "job", "approved", ""),
           () => api.pauseCron("schedule"),
         ]) {
-          await assert.rejects(call(), (error: Error) => {
-            assert.match(error.message, /Try again/);
-            assert.match(error.message, /support@sparkwing.dev/);
-            assert.match(error.message, /Request ID: req-console-500/);
-            assert.doesNotMatch(error.message, /private|database|html|\{|\}/);
-            return true;
+          await assert.rejects(call(), {
+            message: "Sparkwing could not complete this request. Try again. If the problem continues, contact your Sparkwing administrator. Request ID: req-console-500.",
           });
         }
       }
@@ -232,12 +228,10 @@ describe("console server failures", () => {
     try {
       runtime.window = { __SPARKWING_SUPPORT_CONTACT__: "help@example.com" };
       globalThis.fetch = async () => new Response("unavailable", { status: 502 });
-      await assert.rejects(api.listRuns(new URLSearchParams()), (error: Error) => {
-        assert.match(error.message, /contact help@example.com/);
-        assert.doesNotMatch(error.message, /Request ID|support@sparkwing.dev|unavailable/);
-        assert.equal(api.getConnectionStatus(), "ok");
-        return true;
+      await assert.rejects(api.listRuns(new URLSearchParams()), {
+        message: "Sparkwing could not complete this request. Try again. If the problem continues, contact help@example.com.",
       });
+      assert.equal(api.getConnectionStatus(), "ok");
     } finally {
       globalThis.fetch = previousFetch;
       if (previousWindow === undefined) delete runtime.window;
