@@ -103,7 +103,6 @@ type ObjectStoreCeiling struct {
 // ObjectStoreBreaker reports the controller's request and bucket budgets.
 type ObjectStoreBreaker struct {
 	Enabled bool                    `json:"enabled"`
-	Reset   string                  `json:"reset"`
 	Tripped bool                    `json:"tripped"`
 	Classes []ObjectStoreClassState `json:"classes"`
 	Ceiling ObjectStoreCeiling      `json:"ceiling"`

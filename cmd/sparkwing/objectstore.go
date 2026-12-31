@@ -59,7 +59,7 @@ func runOperatorObjectStoreCommand(ctx context.Context, inv clisurface.Invocatio
 
 func renderObjectStoreBreaker(out io.Writer, state controllerwire.ObjectStoreBreaker, format string) error {
 	var buffer bytes.Buffer
-	fmt.Fprintf(&buffer, "breaker: enabled=%t tripped=%t reset=%s\n", state.Enabled, state.Tripped, state.Reset)
+	fmt.Fprintf(&buffer, "breaker: enabled=%t tripped=%t\n", state.Enabled, state.Tripped)
 	if len(state.Cleared) > 0 {
 		fmt.Fprintf(&buffer, "cleared: %v\n", state.Cleared)
 	}

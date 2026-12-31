@@ -16,9 +16,6 @@ type ObjectStoreBreakerResponse struct {
 	// Enabled is false when the process runs with the breaker switched
 	// off, in which case requests are counted but never refused.
 	Enabled bool `json:"enabled"`
-	// Reset says what clears a tripped class without an operator:
-	// "day" when the day window rolls, "manual" never.
-	Reset string `json:"reset"`
 	// Tripped is true while any class refuses requests.
 	Tripped bool `json:"tripped"`
 	// Classes carries the per-class counters and trip state.
@@ -34,7 +31,6 @@ func objectStoreBreakerState(l *objectguard.Limiter) ObjectStoreBreakerResponse 
 	state := l.State()
 	return ObjectStoreBreakerResponse{
 		Enabled: state.Enabled,
-		Reset:   string(state.Reset),
 		Tripped: state.Tripped,
 		Classes: state.Classes,
 		Ceiling: state.Ceiling,
@@ -73,7 +69,8 @@ func objectStoreHealth() (map[string]any, []string) {
 		tripped = append(tripped, string(c.Class))
 		problems = append(problems, fmt.Sprintf(
 			"object-store %s budget: the per-%s limit is spent and requests of this class are refused",
-			c.Class, c.TrippedWindow))
+			c.Class, c.TrippedWindow,
+		))
 	}
 	if len(tripped) > 0 {
 		summary["tripped_classes"] = tripped
@@ -93,7 +90,8 @@ func objectStoreHealth() (map[string]any, []string) {
 		switch {
 		case ceiling.Frozen:
 			problems = append(problems, fmt.Sprintf(
-				"object-store bucket ceiling: the bucket is over its %s ceiling and object writes are frozen", ceiling.FrozenReason))
+				"object-store bucket ceiling: the bucket is over its %s ceiling and object writes are frozen", ceiling.FrozenReason,
+			))
 		case ceiling.Warning:
 			problems = append(problems, "object-store bucket ceiling: the bucket is past its warning mark")
 		}

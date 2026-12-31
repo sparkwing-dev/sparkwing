@@ -22,9 +22,8 @@ func TestObjectStoreBreaker_RouteReportsEveryClass(t *testing.T) {
 		t.Fatalf("breaker status=%d want 200", resp.StatusCode)
 	}
 	var body struct {
-		Enabled bool   `json:"enabled"`
-		Reset   string `json:"reset"`
-		Tripped bool   `json:"tripped"`
+		Enabled bool `json:"enabled"`
+		Tripped bool `json:"tripped"`
 		Classes []struct {
 			Class     string `json:"class"`
 			PerMinute int    `json:"per_minute"`

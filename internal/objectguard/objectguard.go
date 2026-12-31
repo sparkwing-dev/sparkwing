@@ -88,16 +88,6 @@ type Limit struct {
 	PerDay    int
 }
 
-// TripReset says what clears a tripped class without an operator.
-type TripReset string
-
-const (
-	// tripResetDay clears a tripped class when its day window rolls.
-	tripResetDay TripReset = "day"
-	// tripResetManual keeps a class tripped until an explicit reset.
-	tripResetManual TripReset = "manual"
-)
-
 // Config is a Limiter's whole configuration.
 type Config struct {
 	// Enabled false lets every request through and still counts it,
@@ -105,7 +95,6 @@ type Config struct {
 	// process to finish past a tripped budget.
 	Enabled bool
 	Limits  map[Class]Limit
-	Reset   TripReset
 	// Ceiling bounds the whole bucket rather than the request rate.
 	// Its zero value leaves the bucket unlimited.
 	Ceiling CeilingConfig
@@ -116,7 +105,6 @@ type Config struct {
 func defaultConfig() Config {
 	return Config{
 		Enabled: true,
-		Reset:   tripResetDay,
 		Limits:  map[Class]Limit{classPut: {}, classGet: {}, ClassList: {}, classDelete: {}},
 	}
 }
@@ -140,7 +128,6 @@ type ClassState struct {
 // and the metrics collector report it.
 type State struct {
 	Enabled bool         `json:"enabled"`
-	Reset   TripReset    `json:"reset"`
 	Tripped bool         `json:"tripped"`
 	Classes []ClassState `json:"classes"`
 	// Ceiling is the bucket-size freeze, which refuses object writes
@@ -170,7 +157,6 @@ type classCounters struct {
 type Limiter struct {
 	mu       sync.Mutex
 	enabled  bool
-	reset    TripReset
 	counters map[Class]*classCounters
 	ceiling  *Ceiling
 	now      func() time.Time
@@ -181,13 +167,9 @@ type Limiter struct {
 func New(cfg Config) *Limiter {
 	l := &Limiter{
 		enabled:  cfg.Enabled,
-		reset:    cfg.Reset,
 		counters: make(map[Class]*classCounters, len(classes())),
 		ceiling:  NewCeiling(cfg.Ceiling),
 		now:      time.Now,
-	}
-	if l.reset == "" {
-		l.reset = tripResetDay
 	}
 	for _, c := range classes() {
 		l.counters[c] = &classCounters{limit: cfg.Limits[c]}
@@ -268,7 +250,7 @@ func (l *Limiter) limitFor(st *classCounters, w Window) int {
 }
 
 // A minute trip clears on the minute roll so one burst cannot stop writes until
-// midnight. An optional day trip clears on the day roll only when configured to.
+// midnight. A day trip clears on the day roll.
 func (l *Limiter) rollWindows(st *classCounters, now time.Time) {
 	if st.minuteStart.IsZero() || now.Sub(st.minuteStart) >= time.Minute {
 		st.minuteStart = now.Truncate(time.Minute)
@@ -285,9 +267,7 @@ func (l *Limiter) rollWindows(st *classCounters, now time.Time) {
 	if day.After(st.dayStart) {
 		st.dayStart = day
 		st.dayUsed = 0
-		if l.reset == tripResetDay {
-			st.clearTrip()
-		}
+		st.clearTrip()
 	}
 }
 
@@ -350,7 +330,7 @@ func (l *Limiter) State() State {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now().UTC()
-	out := State{Enabled: l.enabled, Reset: l.reset, Ceiling: l.ceiling.State()}
+	out := State{Enabled: l.enabled, Ceiling: l.ceiling.State()}
 	for _, c := range classes() {
 		st := l.counters[c]
 		if st == nil {
