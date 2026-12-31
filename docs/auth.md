@@ -115,8 +115,8 @@ credentials early. Thirty seconds leaves room for corrections while keeping
 the window small. For comparison, [Auth0's Java MVC library](https://github.com/auth0/auth0-java-mvc-common/blob/master/EXAMPLES.md#allow-a-clock-skew-for-token-validation)
 allows 60 seconds of JWT clock skew by default.
 
-Embedded controllers supply `WithMetricWriter` for job metric and usage writes,
-and `WithOperatorSettingsWriter` for deployment setting changes. Each writer
+Embedded controllers supply `WithOperatorSettingsWriter` for deployment setting
+changes. Job metric and usage writes use the request's tenant handle. Each writer
 receives the verified authority and resource target and rechecks them in its
 committing transaction. Signup mode and limit changes commit together. Missing
 writers return `policy_missing`.
@@ -158,11 +158,11 @@ values. Run execution owners retain their run-bound snapshot access.
 Schedule, invitation, billing and storage reads use member
 capability policy. The same holds for GitHub App installation, repository,
 trigger and extra-repository reads. Schedule and review mutations pass the verified
-`Authorized` value to tenant transactions through `WithScheduleWriter` and
-`WithRunControlWriter`. Each committing transaction rechecks ancestry,
-membership and the selected route alternative. Team administration, run deletion and GitHub App configuration writes use the same boundary. Embedded controllers supply `WithTeamWriter`, `WithGitHubAppWriter` and `WithBillingWriter` for committing transactions. The token-table verifier, its caches and its route fences are removed. Missing adapters fail
-with `policy_missing`. Metrics on the API listener uses deployment or console
-policy.
+`Authorized` value to tenant transactions. Each committing transaction rechecks
+ancestry, membership and the selected route alternative. Team administration, run
+deletion and GitHub App configuration writes use the same boundary. The
+token-table verifier, its caches and its route fences are removed. Metrics
+on the API listener uses deployment or console policy.
 
 Embedded store users authenticate through capability snapshots and use the
 tenant or operator capability inventory and mutation methods. The unused
@@ -173,12 +173,10 @@ GitHub App connection pages verify their signed browser flow through the shared
 policy router. Connecting, listing administered installations, selecting and
 completing a connection require a live account session with `team.admin` in its
 active team. Form posts require the session's CSRF token. Provider returns
-verify signed state and the browser verifier. Embedded controllers supply
-`WithGitHubConnectWriter` for the linked-identity read, single-use state
-consumption and installation binding. Each write rechecks the session and
+verify signed state and the browser verifier. Each write rechecks the session and
 current team ownership. The final bind also rechecks the linked GitHub identity.
 
-Console mutations pass their verified authority to `WithConsoleWriter`.
+Console mutations pass their verified authority to one transaction.
 The transaction derives the audit actor and rechecks the direct operator session.
 This covers credit grants, billing trust, standing-request declines, holds,
 account/team deletion, waitlist approval, credit settings and installation
@@ -504,8 +502,7 @@ parent. A predecessor can be rotated once. Failed rotation leaves the
 credential unchanged.
 
 All inventory and rotation responses use `Cache-Control: no-store` and the
-common error envelope. The controller uses its store manager by default. Embedded
-controllers can supply `WithCapabilityManager` for their own persistence.
+common error envelope.
 
 ## Browser session lifecycle
 
@@ -614,7 +611,8 @@ The shared credential contract defines these recognized grant names:
 | `operator.metrics` |
 <!-- credential-grants:end -->
 
-A runner enrollment requests `nodes.claim`, `triggers.claim` and `runs.state`.
+A runner enrollment requests `nodes.claim` and `triggers.claim` unless it names
+its grants. [Team tokens](#team-tokens) lists the grants a machine root accepts.
 The issuer validates provisioning authority. Granted repository access, reserved
 pools and metering are server facts. A runner's free labels and a proposed
 repository name grant no authority. `triggers.claim` remains a permission name.
@@ -1042,8 +1040,10 @@ Account credentials carrying a data scope cannot sign in because browser
 sessions cannot preserve that scope.
 
 Machine roots require a direct account sign-in session or deployment authority.
-Their grants are limited to `nodes.claim` and `triggers.claim`. The store checks
-these rules in the transaction that issues the root.
+Their grants are limited to `nodes.claim`, `triggers.claim` and `claims.launch`.
+`claims.launch` must be the only grant and needs a shared, unmetered runner with
+reserved pools. The store checks these rules in the transaction that issues the
+root.
 
 ### Deleting a team or account
 

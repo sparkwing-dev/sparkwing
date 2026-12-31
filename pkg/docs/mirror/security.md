@@ -729,20 +729,20 @@ commit those runs already covered on `main`.
   documentation and fixture values with their paths. `.gitleaksignore` names
   historical fixture, generated-bundle and QA cache-identifier false positives
   by exact fingerprint. No path is excluded.
-- **`npm audit`** over the dashboard's production dependencies at the
+- **`pnpm audit`** over the dashboard's production dependencies at the
   `high` threshold. A registry that times out or answers 5xx is retried, and
   fails as its own error rather than as an advisory. A pass is recorded against
-  a digest of `web/package-lock.json` and `web/package.json` and reused for at
+  a digest of `web/pnpm-lock.yaml` and `web/package.json` and reused for at
   most a day, so an unchanged dependency set is still re-asked daily and an
   advisory is never replayed from the record.
 
 The hosted workflow also runs CodeQL for Go and TypeScript with the
 `security-extended` query suite. CodeQL alerts remain report-only. The workflow
 pins external actions to commit SHAs, and the three Go-based local scanners use
-pinned module versions. The installed npm version and advisory database supply
-`npm audit`; CodeQL has no local pipeline step. A pull request or a push to
+pinned module versions. The installed pnpm version and advisory database supply
+`pnpm audit`; CodeQL has no local pipeline step. A pull request or a push to
 `main` stops when a scanner cannot complete or when gosec, govulncheck,
-gitleaks, or `npm audit` finds a failure. A tag stops for neither, so a
+gitleaks, or `pnpm audit` finds a failure. A tag stops for neither, so a
 scanner failure on `main` is what holds a release back, before the tag exists.
 
 ## Operator checklist
