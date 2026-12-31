@@ -3,7 +3,6 @@ package client
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"testing"
 	"time"
@@ -14,58 +13,12 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
-func TestLauncherSyncCompactHeaderAndUnchangedRequestBody(t *testing.T) {
-	fence := capability.LeaseRef{Kind: capability.UnitNode, ID: "unit-1", Holder: "launcher", Generation: 2}
-	for _, compact := range []bool{false, true} {
-		name := "legacy"
-		if compact {
-			name = "compact"
-		}
-		t.Run(name, func(t *testing.T) {
-			var gotHeaders []string
-			var rawBody []byte
-			c := testEngine(t, func(req *http.Request) (*http.Response, error) {
-				gotHeaders = append([]string(nil), req.Header.Values(controllerwire.LauncherSyncResponseFormatHeader)...)
-				var err error
-				rawBody, err = io.ReadAll(req.Body)
-				if err != nil {
-					t.Fatal(err)
-				}
-				return engineResponse(200, `{"awards":[],"retired":[]}`), nil
-			})
-			_, err := c.SyncLauncher(t.Context(), controllerwire.LauncherSyncRequest{
-				Observed:           []capability.LauncherObservation{{Award: fence}},
-				Activations:        []capability.LauncherActivation{{Award: fence, NodeUID: "node-1", ReservationID: "res-1"}},
-				CompactActivations: compact,
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if compact {
-				if len(gotHeaders) != 1 || gotHeaders[0] != controllerwire.LauncherSyncActivationCompactV1 {
-					t.Fatalf("compact header=%v want [%q]", gotHeaders, controllerwire.LauncherSyncActivationCompactV1)
-				}
-			} else if len(gotHeaders) != 0 {
-				t.Fatalf("legacy request sent format header=%v", gotHeaders)
-			}
-			var keys map[string]json.RawMessage
-			if err := json.Unmarshal(rawBody, &keys); err != nil {
-				t.Fatal(err)
-			}
-			if _, ok := keys["compact_activations"]; ok {
-				t.Fatalf("request JSON unexpectedly included compact_activations: %s", string(rawBody))
-			}
-		})
-	}
-}
-
 func TestLauncherSyncCompactClosedRecordAndProtocolErrors(t *testing.T) {
 	fence := capability.LeaseRef{Kind: capability.UnitNode, ID: "unit-1", Holder: "launcher", Generation: 2}
 	otherFence := capability.LeaseRef{Kind: capability.UnitNode, ID: "unit-2", Holder: "launcher", Generation: 3}
 	validReq := controllerwire.LauncherSyncRequest{
-		Observed:           []capability.LauncherObservation{{Award: fence}},
-		Activations:        []capability.LauncherActivation{{Award: fence, NodeUID: "node-1", ReservationID: "res-1"}},
-		CompactActivations: true,
+		Observed:    []capability.LauncherObservation{{Award: fence}},
+		Activations: []capability.LauncherActivation{{Award: fence, NodeUID: "node-1", ReservationID: "res-1"}},
 	}
 
 	validItem := func() map[string]any {
@@ -295,32 +248,10 @@ func TestLauncherSyncCompactClosedRecordAndProtocolErrors(t *testing.T) {
 			},
 		},
 		{
-			name: "unsolicited_compact_item",
-			req: controllerwire.LauncherSyncRequest{
-				Observed:           []capability.LauncherObservation{{Award: fence}},
-				Activations:        []capability.LauncherActivation{{Award: fence, NodeUID: "node-1", ReservationID: "res-1"}},
-				CompactActivations: false,
-			},
-			body: func(t *testing.T) string {
-				return marshalResp(t, map[string]any{"awards": []any{}, "retired": []any{}, "activated_v1": []any{validItem()}})
-			},
-		},
-		{
-			name: "unsolicited_empty_activated_v1",
-			req: controllerwire.LauncherSyncRequest{
-				Observed:           []capability.LauncherObservation{{Award: fence}},
-				CompactActivations: false,
-			},
-			body: func(*testing.T) string {
-				return `{"awards":[],"retired":[],"activated_v1":[]}`
-			},
-		},
-		{
 			name: "compact_item_on_unactivated_observation",
 			req: controllerwire.LauncherSyncRequest{
-				Observed:           []capability.LauncherObservation{{Award: fence}, {Award: otherFence}},
-				Activations:        []capability.LauncherActivation{{Award: otherFence, NodeUID: "node-2", ReservationID: "res-2"}},
-				CompactActivations: true,
+				Observed:    []capability.LauncherObservation{{Award: fence}, {Award: otherFence}},
+				Activations: []capability.LauncherActivation{{Award: otherFence, NodeUID: "node-2", ReservationID: "res-2"}},
 			},
 			body: func(t *testing.T) string {
 				return marshalResp(t, map[string]any{"awards": []any{}, "retired": []any{}, "activated_v1": []any{validItem()}})
@@ -394,9 +325,8 @@ func TestLauncherSyncCompactClosedRecordAndProtocolErrors(t *testing.T) {
 func TestLauncherSyncActivationSuppressesGenericRetryWhileNonActivationRetries(t *testing.T) {
 	fence := capability.LeaseRef{Kind: capability.UnitNode, ID: "unit-1", Holder: "launcher", Generation: 2}
 	activationReq := controllerwire.LauncherSyncRequest{
-		Observed:           []capability.LauncherObservation{{Award: fence}},
-		Activations:        []capability.LauncherActivation{{Award: fence, NodeUID: "node-1", ReservationID: "res-1"}},
-		CompactActivations: true,
+		Observed:    []capability.LauncherObservation{{Award: fence}},
+		Activations: []capability.LauncherActivation{{Award: fence, NodeUID: "node-1", ReservationID: "res-1"}},
 	}
 
 	noRetryCases := []struct {

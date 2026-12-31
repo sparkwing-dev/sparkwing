@@ -114,17 +114,11 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 	if claim, ok := input.(controllerwire.ClaimRequest); ok && claim.MaxConcurrent > 0 {
 		req.Header.Set(controllerwire.RunnerMaxConcurrentHeader, strconv.Itoa(claim.MaxConcurrent))
 	}
-	if claim, ok := input.(controllerwire.ClaimRequest); ok && claim.CompactSource {
-		req.Header.Set(controllerwire.ClaimSourceFormatHeader, controllerwire.ClaimSourceFormatV1)
-	}
 	if claim, ok := input.(controllerwire.ClaimRequest); ok && claim.Wait > 0 {
 		req.Header.Set(controllerwire.ClaimWaitHeader, strconv.FormatInt(claim.Wait.Milliseconds(), 10))
 	}
 	if reconcile, ok := input.(controllerwire.ReconcileRequest); ok && reconcile.FenceOnly {
 		req.Header.Set(controllerwire.ReconcileAwardRequestHeader, controllerwire.ReconcileFenceFormat)
-	}
-	if syncReq, ok := input.(controllerwire.LauncherSyncRequest); ok && syncReq.CompactActivations {
-		req.Header.Set(controllerwire.LauncherSyncResponseFormatHeader, controllerwire.LauncherSyncActivationCompactV1)
 	}
 	if command, ok := input.(runstate.NodeCommandPayload); ok && command.Extra.ExitedAt != nil {
 		req.Header.Set(controllerwire.NodeExitedAtHeader, command.Extra.ExitedAt.UTC().Format(time.RFC3339Nano))
@@ -322,12 +316,6 @@ func (c *engineClient) readResponse(resp *http.Response, output any) (bool, erro
 		return false, nil
 	}
 	success := resp.StatusCode >= 200 && resp.StatusCode < 300
-	if page, ok := output.(*negotiatedRunPage); ok && success {
-		output, err = page.destination(data)
-		if err != nil {
-			return false, fmt.Errorf("decode run page view: %w", err)
-		}
-	}
 	var resultType reflect.Type
 	if output != nil {
 		resultType = reflect.TypeOf(output).Elem()

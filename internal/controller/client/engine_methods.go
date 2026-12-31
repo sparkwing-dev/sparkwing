@@ -152,9 +152,6 @@ func (c *engineClient) SyncLauncher(ctx context.Context, input controllerwire.La
 	if err != nil {
 		return controllerwire.LauncherSyncResponse{}, err
 	}
-	if !input.CompactActivations && result.ActivatedV1 != nil {
-		return controllerwire.LauncherSyncResponse{}, &apierr.Error{Code: apierr.ProtocolError, Message: "launcher sync returned unsolicited compact activations"}
-	}
 	requestedActivations := make(map[capability.LeaseRef]bool, len(input.Activations))
 	for _, activation := range input.Activations {
 		requestedActivations[activation.Award] = true

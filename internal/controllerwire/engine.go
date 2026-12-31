@@ -94,14 +94,8 @@ const NodeAdmittedAtHeader = "X-Sparkwing-Admitted-At"
 // NodeBodySkippedHeader carries executor evidence through the private host transport.
 const NodeBodySkippedHeader = "X-Sparkwing-Body-Skipped"
 
-// ClaimSourceFormatHeader lets a launcher opt in to the compact source award.
-const ClaimSourceFormatHeader = "X-Sparkwing-Claim-Source-Format"
-
-const ClaimSourceFormatV1 = "v1"
-
 // ClaimRequest proposes selectors, labels and free capacity for a server-authorized award.
 type ClaimRequest struct {
-	CompactSource bool `json:"-"`
 	// MaxConcurrent reports configured capacity for inventory; it grants no slots.
 	MaxConcurrent      int                   `json:"-"`
 	FreeSlots          *int                  `json:"free_slots,omitempty"`
@@ -182,24 +176,13 @@ type LauncherCapacityObservation struct {
 	Ceiling *match.Resources `json:"ceiling,omitempty"`
 }
 
-// LauncherSyncResponseFormatHeader requests a versioned compact representation
-// for matched Cloud work-node activations in LauncherSyncResponse without
-// changing LauncherSyncRequest JSON.
-const LauncherSyncResponseFormatHeader = "X-Sparkwing-Launcher-Sync-Format"
-
-// LauncherSyncActivationCompactV1 selects the compact activated_v1 decision
-// representation for matched Cloud work-node activations.
-const LauncherSyncActivationCompactV1 = "activation-v1"
-
 // LauncherSyncRequest reconciles Jobs and node reservations against the launcher's awards.
 type LauncherSyncRequest struct {
-	// CompactActivations opts into LauncherSyncActivationCompactV1 via LauncherSyncResponseFormatHeader.
-	CompactActivations bool                             `json:"-"`
-	WarmPools          map[string]int64                 `json:"warm_pools,omitempty"`
-	Observed           []capability.LauncherObservation `json:"observed"`
-	Capacity           []LauncherCapacityObservation    `json:"capacity,omitempty"`
-	Activations        []capability.LauncherActivation  `json:"activations,omitempty"`
-	Preparing          []capability.LeaseRef            `json:"preparing,omitempty"`
+	WarmPools   map[string]int64                 `json:"warm_pools,omitempty"`
+	Observed    []capability.LauncherObservation `json:"observed"`
+	Capacity    []LauncherCapacityObservation    `json:"capacity,omitempty"`
+	Activations []capability.LauncherActivation  `json:"activations,omitempty"`
+	Preparing   []capability.LeaseRef            `json:"preparing,omitempty"`
 }
 
 // LauncherPreparation carries a bootstrap fence and its committed lease deadline.

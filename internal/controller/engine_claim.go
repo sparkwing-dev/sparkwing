@@ -174,7 +174,7 @@ func (s *EngineController) claim(ctx context.Context, authorized capability.Auth
 	if err != nil {
 		return controllerwire.ClaimResponse{}, err
 	}
-	unit, err := s.claimedUnitProjected(ctx, claim, body.CompactSource && capability.CloudLauncher(c), false)
+	unit, err := s.claimedUnitProjected(ctx, claim, capability.CloudLauncher(c), false)
 	if err != nil {
 		return controllerwire.ClaimResponse{}, err
 	}

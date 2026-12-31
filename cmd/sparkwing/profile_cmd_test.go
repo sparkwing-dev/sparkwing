@@ -111,7 +111,7 @@ func TestOnlyAnExplicitProfileReachesASavedController(t *testing.T) {
 	calls := 0
 	far := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
-		json.NewEncoder(w).Encode(controllerwire.RunPage{Runs: []controllerwire.RunDetail{}})
+		json.NewEncoder(w).Encode(controllerwire.RunSummaryPage{View: controllerwire.RunViewSummary, Runs: []controllerwire.RunSummary{}})
 	}))
 	defer far.Close()
 	t.Setenv("SPARKWING_HOME", t.TempDir())
