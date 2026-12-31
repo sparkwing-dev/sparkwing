@@ -271,9 +271,7 @@ Each installation makes one helper attempt with a ten-minute deadline. Failure
 stops the install, reports the cause, and kills and reaps its helper process tree.
 Verification then compiles Go packages, type-checks TypeScript with `tsc --noEmit`
 when `.sparkwing/tsconfig.json` exists, and runs list, pipeline detail and plan
-commands through that engine, including hidden pipelines. Its command index
-selects `pipeline show`, or the older detail verb on published engines that
-predate it. The TypeScript scaffold writes a
+commands through that engine, including hidden pipelines. The TypeScript scaffold writes a
 `tsconfig.json` and locks `typescript` as a development dependency, so `tsc` runs from
 the project's own install. A project without `tsconfig.json` skips the type check; Node
 strips its types, so pipeline details and plans are its check. Verification never runs
