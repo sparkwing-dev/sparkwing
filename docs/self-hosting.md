@@ -135,9 +135,9 @@ machine config.
 ### Console help contact
 
 `--support-contact` names an email address or an http(s) URL. The dashboard's
-Help button, at the top right of every page, and its limit messages show it.
-Without it they tell people to contact their Sparkwing administrator. Startup
-refuses any other value.
+Help button, at the top right of every page, its limit messages and its
+server-error messages show it. Without it they tell people to contact their
+Sparkwing administrator. Startup refuses any other value.
 
 ### Node log retention
 

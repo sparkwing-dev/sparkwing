@@ -10,7 +10,7 @@
 | To report a suspected vulnerability | Follow the [security policy](https://github.com/sparkwing-dev/sparkwing/blob/main/SECURITY.md). Do not open a public issue. |
 
 A self-hosted controller names its own operator's contact in the dashboard's
-Help panel and in limit messages.
+Help panel, limit messages and server-error messages.
 
 Once a deletion runs, the controller removes the data from the live service
 within a few minutes.

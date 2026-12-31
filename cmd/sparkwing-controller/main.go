@@ -84,7 +84,7 @@ func run(args []string) error {
 		"externally-reachable URL of the dashboard that watches this controller. "+
 			"Announced via GET /api/v1/services. Empty disables the announcement.")
 	supportContact := fs.String("support-contact", "",
-		"email address or https URL the dashboard's Help panel and limit messages name. "+
+		"email address or https URL the dashboard's Help panel, limit messages and server-error messages name. "+
 			"Empty tells people to contact their Sparkwing administrator.")
 	billingURL := fs.String("billing-url", "",
 		"base URL of the hosted checkout service that opens a Stripe Checkout Session "+

@@ -47,8 +47,8 @@ type Dashboard struct {
 	// /api/v1/capabilities reports beside the controller's identity fields.
 	Capabilities backend.Capabilities
 
-	// SupportContact is the email address or URL the console's Help panel and
-	// limit messages name. Empty sends people to their Sparkwing administrator.
+	// SupportContact is the email address or URL the dashboard's Help panel,
+	// limit messages and server-error messages name. Empty sends people to their Sparkwing administrator.
 	SupportContact string
 }
 

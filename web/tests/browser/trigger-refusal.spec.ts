@@ -51,7 +51,7 @@ test("server errors give a friendly remedy, support contact and request id", asy
     }
   });
   await page.goto("/runs");
-  await expect(page.getByText(/Try again.*support@sparkwing.dev/)).toBeVisible();
+  await expect(page.getByText(/Try again.*contact your Sparkwing administrator\./)).toBeVisible();
   await expect(page.getByText(/Request ID: req-console-500/)).toBeVisible();
   await expect(page.locator("body")).not.toContainText("private database failure");
   await expect(page.locator("body")).not.toContainText('"error"');
@@ -99,7 +99,7 @@ test("a run detail server failure shows support and its request id", async ({ pa
   await page.goto("/runs?run=detail-error");
   const alert = page.getByRole("alert").filter({ hasText: "req-detail-500" });
   await expect(alert).toContainText("Try again");
-  await expect(alert).toContainText("support@sparkwing.dev");
+  await expect(alert).toContainText("contact your Sparkwing administrator.");
   await expect(alert).toContainText("Request ID: req-detail-500");
   await expect(page.locator("body")).not.toContainText("private database failure");
   await expect(page.locator("body")).not.toContainText('"error"');

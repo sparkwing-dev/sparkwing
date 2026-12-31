@@ -1,4 +1,4 @@
-import { readSupportContact } from "./support";
+import { contactName, readSupportContact } from "./support";
 import { ensureLocalSignIn, localAuthHeaders } from "./localSession";
 import { inconsistentPages, listPages } from "./listPages";
 import { readCSRFCookie } from "./csrfCookie";
@@ -177,7 +177,7 @@ async function readWithinDeadline(res: Response): Promise<Response> {
 }
 
 export function serverErrorMessage(res: Response): string {
-  const contact = readSupportContact()?.label || "support@sparkwing.dev";
+  const contact = contactName(readSupportContact());
   const requestId = res.headers.get("X-Request-Id");
   return `Sparkwing could not complete this request. Try again. If the problem continues, contact ${contact}.${requestId ? ` Request ID: ${requestId}.` : ""}`;
 }

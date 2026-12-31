@@ -53,7 +53,7 @@ describe("run submission refusals", () => {
       message: "database connection secret", hint: "internal-only hint",
     } }), 500);
     assert.match(error.message, /try again/i);
-    assert.match(error.message, /support@sparkwing.dev/);
+    assert.match(error.message, /contact your Sparkwing administrator\./);
     assert.match(error.message, /req-console-500/);
     assert.doesNotMatch(error.message, /database|secret|internal-only|\{/);
   });
