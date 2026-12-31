@@ -115,20 +115,20 @@ func (h *OwnerEvaluator) evaluateExpansion(ctx context.Context, input Evaluation
 	if err == nil && !json.Valid(output) {
 		err = executorError(apierr.ProtocolError, "generator source output is missing or invalid JSON")
 	}
+	generatorStarted := false
 	if err == nil {
-		body, registration, err = h.expand(bounded, input, spec, job, output)
+		body, registration, generatorStarted, err = h.expand(bounded, input, spec, job, output)
 	}
 	if cause := context.Cause(ctx); cause != nil {
 		return nil, runspec.SecretRegistration{}, nil, errors.Join(cause, err)
 	}
 	if cause := context.Cause(bounded); cause != nil {
-		err = errors.Join(executorError(hosterr.DeadlineExceeded, "generator evaluation exceeded its job timeout"), cause, err)
+		err = errors.Join(executorError(hosterr.DeadlineExceeded, "generator evaluation did not finish within its job timeout"), cause, err)
 	}
 	if err != nil {
-		code := apierr.SDKError
-		var structured *apierr.Error
-		if errors.As(err, &structured) {
-			code = structured.Code
+		code := evaluationCode(err, generatorStarted)
+		if !generatorStarted && evaluationUndecided(code) {
+			return nil, runspec.SecretRegistration{}, nil, err
 		}
 		return nil, runspec.SecretRegistration{}, &store.ExpansionFailure{Code: code, MaskedError: generatorFailureMessage}, nil
 	}
@@ -181,22 +181,23 @@ func (h *OwnerEvaluator) accepted(ctx context.Context, input EvaluationInput) (r
 	return spec, row, job, nil
 }
 
-func (h *OwnerEvaluator) expand(ctx context.Context, input EvaluationInput, spec runspec.Spec, job nodewire.JobSpec, output json.RawMessage) (body json.RawMessage, registration runspec.SecretRegistration, err error) {
+func (h *OwnerEvaluator) expand(ctx context.Context, input EvaluationInput, spec runspec.Spec, job nodewire.JobSpec, output json.RawMessage) (body json.RawMessage, registration runspec.SecretRegistration, generated bool, err error) {
 	err = h.evaluateProcess(ctx, input, spec, func(session *executorSession, code NodeInput) error {
-		body, registration, err = h.expansionBody(ctx, session, code, spec, job, output)
+		snapshot, err := h.Store.ReadSnapshot(ctx, code.Accepted.RunID)
+		if err != nil {
+			return err
+		}
+		generated = true
+		body, registration, err = h.expansionBody(ctx, session, code, snapshot, spec, job, output)
 		return err
 	})
 	if err != nil {
-		return nil, runspec.SecretRegistration{}, err
+		return nil, runspec.SecretRegistration{}, generated, err
 	}
-	return body, registration, nil
+	return body, registration, generated, nil
 }
 
-func (h *OwnerEvaluator) expansionBody(ctx context.Context, session *executorSession, code NodeInput, spec runspec.Spec, job nodewire.JobSpec, output json.RawMessage) (json.RawMessage, runspec.SecretRegistration, error) {
-	snapshot, err := h.Store.ReadSnapshot(ctx, code.Accepted.RunID)
-	if err != nil {
-		return nil, runspec.SecretRegistration{}, err
-	}
+func (h *OwnerEvaluator) expansionBody(ctx context.Context, session *executorSession, code NodeInput, snapshot store.RunSnapshot, spec runspec.Spec, job nodewire.JobSpec, output json.RawMessage) (json.RawMessage, runspec.SecretRegistration, error) {
 	if snapshot.Run.ID != code.Accepted.RunID {
 		return nil, runspec.SecretRegistration{}, executorError(hosterr.SpecDrift, "expansion snapshot belongs to another run")
 	}

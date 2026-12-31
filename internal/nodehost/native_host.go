@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"time"
@@ -127,7 +128,13 @@ func NewNativeHost(config NativeHostConfig) (*OwnerHost, *ClaimedNodeHost, *Owne
 	}
 	if owner.Expand == nil {
 		owner.Expand = func(ctx context.Context, input EvaluationInput, _ runstate.NodeRow, _ StorageBinding) (json.RawMessage, runspec.SecretRegistration, *store.ExpansionFailure, error) {
-			return evaluator.evaluateExpansion(ctx, input)
+			body, registration, failure, err := evaluator.evaluateExpansion(ctx, input)
+			if code := evaluationCode(err, false); err != nil && context.Cause(ctx) == nil && evaluationUndecided(code) {
+				err = errors.Join(err, processes.Log(ctx, input.Accepted.RunID, input.NodeID, nodewire.FrameLog{
+					Level: "warn", Message: fmt.Sprintf("the generator of %s did not start: %s", input.NodeID, code),
+				}))
+			}
+			return body, registration, failure, err
 		}
 	}
 	claimed := &ClaimedNodeHost{

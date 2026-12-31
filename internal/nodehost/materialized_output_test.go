@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
@@ -66,7 +67,7 @@ func TestOwnerEvaluationStorageReadsMaterializedSelector(t *testing.T) {
 				t.Fatal(err)
 			}
 			body, _, failure, err := host.evaluateExpansion(t.Context(), input)
-			if err != nil || (failure != nil) != missing || !missing && (records.reads != 1 || string(body) != `{"jobs":[]}`) || missing && records.reads != 0 {
+			if err != nil || (failure != nil) != missing || !missing && (records.reads != 1 || string(body) != `{"jobs":[]}`) || missing && (records.reads != 0 || failure.Code != hosterr.BlobMissing) {
 				t.Fatalf("body=%s failure=%+v reads=%d: %v", body, failure, records.reads, err)
 			}
 		})
