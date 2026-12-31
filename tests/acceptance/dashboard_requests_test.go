@@ -24,7 +24,7 @@ func TestDashboardRequestsReachControllerHandlers(t *testing.T) {
  const requests = [];
  globalThis.fetch = async (url, init = {}) => {
    requests.push({url, method: init.method || "GET", headers: Object.fromEntries(new Headers(init.headers)), body: init.body || ""});
-   return new Response(JSON.stringify({run_id: "accepted", points: []}), {status: 200});
+   return new Response(JSON.stringify({run_id: "accepted", points: [], pauses: []}), {status: 200});
  };
  const api = await import("./src/lib/api.ts");
  await api.triggerRun("ci", {message: "hello"}, {repo_url: "https://git.example/acme/app", branch: "main", repo: "app"});

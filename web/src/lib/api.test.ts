@@ -316,6 +316,22 @@ describe("reporting reads", () => {
     await readErrors(() => getNodeMetrics("run-one", "job"), "Reading metrics");
   });
 
+  it("refuses metrics whose cursor repeats instead of showing part of them", async () => {
+    const previousFetch = globalThis.fetch;
+    const point = { ts: "2026-10-31T10:00:00Z", cpu_millicores: 1, memory_bytes: 1 };
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls++;
+      return Response.json({ points: [point], next_cursor: "loop" });
+    };
+    try {
+      await assert.rejects(getNodeMetrics("run-one", "job"), /inconsistent collection pagination/);
+      assert.equal(calls, 2);
+    } finally {
+      globalThis.fetch = previousFetch;
+    }
+  });
+
   it("propagates missing or unavailable debug pauses instead of returning none", async () => {
     await readErrors(() => getPaused("run-one"), "Reading debug pauses");
   });

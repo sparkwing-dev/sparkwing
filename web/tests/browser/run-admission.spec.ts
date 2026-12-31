@@ -220,7 +220,7 @@ test("schedule Run now retries the same key and each pending row stays busy", as
       }
       return route.fulfill({ json: { run_id: path.includes("alpha") ? "alpha-run" : "beta-run" } });
     }
-    return route.fulfill({ json: path === "/api/v1/schedules" ? { health, schedules } : {} });
+    return route.fulfill({ json: path === "/api/v1/schedules" ? { health, schedules, upcoming: [] } : {} });
   });
   await page.goto("/crons");
   const alpha = page.locator('[data-schedule-id="alpha"]');

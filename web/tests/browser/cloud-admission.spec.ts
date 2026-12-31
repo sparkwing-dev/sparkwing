@@ -20,6 +20,10 @@ async function mockCloud(page: Page, unsupported: string[]) {
       await route.fulfill({ json: { approvals: [] } });
       return;
     }
+    if (path === "/api/v1/runners") {
+      await route.fulfill({ json: { runners: [] } });
+      return;
+    }
     if (path === "/api/v1/queue" || path.startsWith("/api/v1/sizing")) {
       unsupported.push(path);
       await route.fulfill({ status: path === "/api/v1/queue" ? 404 : 422, json: {} });

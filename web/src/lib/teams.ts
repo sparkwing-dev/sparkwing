@@ -1,4 +1,4 @@
-import { listPages } from "./listPages";
+import { listPages, missingList } from "./listPages";
 import { authFetch, pathSegment, readError, readOptional, readRefusal, serverErrorMessage } from "./api";
 
 export type Role = "owner" | "editor" | "reader";
@@ -271,8 +271,9 @@ export function asList<T>(body: unknown, key: string): T[] {
   if (body && typeof body === "object") {
     const inner = (body as Record<string, unknown>)[key];
     if (Array.isArray(inner)) return inner as T[];
+    if (inner === null) return [];
   }
-  return [];
+  throw missingList(key);
 }
 
 export async function createTeam(

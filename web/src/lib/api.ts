@@ -1,6 +1,6 @@
 import { readSupportContact } from "./support";
 import { ensureLocalSignIn, localAuthHeaders } from "./localSession";
-import { listPages } from "./listPages";
+import { inconsistentPages, listPages } from "./listPages";
 import { readCSRFCookie } from "./csrfCookie";
 import type { LogCompleteness } from "./logCompleteness";
 import type { TriggerGit } from "./triggerSource";
@@ -1022,6 +1022,7 @@ export async function getNodeMetrics(
   nodeID: string,
 ): Promise<NodeMetrics> {
   const points: MetricPoint[] = [];
+  const seen = new Set<string>();
   let cursor = "";
   for (;;) {
     const qs = new URLSearchParams({ limit: String(METRIC_PAGE) });
@@ -1031,8 +1032,10 @@ export async function getNodeMetrics(
       "Reading metrics",
     );
     points.push(...(page.points ?? []));
-    if (!page.next_cursor || page.next_cursor === cursor) return { points };
+    if (!page.next_cursor) return { points };
+    if (seen.has(page.next_cursor)) throw inconsistentPages();
     cursor = page.next_cursor;
+    seen.add(cursor);
   }
 }
 

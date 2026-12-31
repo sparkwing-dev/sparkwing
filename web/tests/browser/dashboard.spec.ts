@@ -675,7 +675,7 @@ async function installMockAPI(page: Page, options: MockAPIOptions = {}) {
       (typeof options.crons === "function" ? options.crons() : options.crons) ??
       noCronsOverview;
     if (request.method() === "GET" && path === "/api/v1/schedules") {
-      await route.fulfill({ json: readCrons() });
+      await route.fulfill({ json: Object.assign({ upcoming: [] }, readCrons()) });
       return;
     }
     const cronActionMatch = path.match(
