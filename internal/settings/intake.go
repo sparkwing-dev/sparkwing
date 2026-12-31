@@ -20,7 +20,7 @@ func resolveSetting[T any](in Inputs, resolver func(Inputs) (T, Origin, error), 
 }
 
 // ResolveIntake resolves captured request preferences against trusted controller inputs.
-func ResolveIntake(options runspec.Options, operator OperatorInputs, ctx Context) (runspec.Options, error) {
+func ResolveIntake(options runspec.Options, ceilings runspec.Ceilings, ctx Context) (runspec.Options, error) {
 	for _, origin := range intakeOrigins(&options) {
 		switch origin.Layer {
 		case "", runspec.LayerFlag, runspec.LayerEnv, runspec.LayerSealed, runspec.LayerMachine, runspec.LayerDefault:
@@ -28,7 +28,7 @@ func ResolveIntake(options runspec.Options, operator OperatorInputs, ctx Context
 			return runspec.Options{}, invalid(origin.Key, Origin{Source: sourceRun, Key: origin.Key}, "request setting has an invalid intake origin")
 		}
 	}
-	return ResolveRequest(Inputs{Sealed: Values{Options: options}, Operator: operator, Context: ctx})
+	return ResolveRequest(Inputs{Sealed: Values{Options: options}, ceilings: ceilings, Context: ctx})
 }
 
 // InheritedOptions captures a parent's winners as child intake inputs. Their
@@ -58,7 +58,7 @@ func ResolveRequest(in Inputs) (runspec.Options, error) {
 	in.Pipeline = Values{}
 	in.Defaults = Values{}
 	in.Code = Values{}
-	flags, sealed, machine := in.Flags.Options, in.Sealed.Options, in.Machine.Options
+	flags, sealed := in.Flags.Options, in.Sealed.Options
 	out := runspec.Options{}
 	var err error
 	if err = resolveSetting(in, runnerSelection, &out.Runner); err != nil {
@@ -109,11 +109,6 @@ func ResolveRequest(in Inputs) (runspec.Options, error) {
 	}
 	if err = resolveSetting(in, submitEnvAllow, &out.SubmitEnvAllow); err != nil {
 		return runspec.Options{}, err
-	}
-	if flags.RepoLocation.Set || sealed.RepoLocation.Set || machine.RepoLocation.Set || in.Context.ParentCheckout != "" || len(in.Context.RegisteredCheckouts) > 0 || len(in.Context.FallbackPaths) > 0 {
-		if err = resolveSetting(in, repoLocation, &out.RepoLocation); err != nil {
-			return runspec.Options{}, err
-		}
 	}
 	if flags.Priority.Set || sealed.Priority.Set {
 		if err = resolveSetting(in, priority, &out.Priority); err != nil {

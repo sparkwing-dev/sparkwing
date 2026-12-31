@@ -68,11 +68,10 @@ func originFor(v Values, source Source, key string) Origin {
 }
 
 func sources(in Inputs, key string) []Source {
-	rule := ruleFor(key)
-	if !in.Context.Submitter && rule.Phase != startup {
+	if !in.Context.Submitter {
 		return []Source{sourceRun}
 	}
-	return rule.Sources
+	return ruleFor(key).Sources
 }
 
 func pick[T any](in Inputs, key string, field func(Values) *T, fallback T) (T, Origin, error) {
@@ -86,7 +85,7 @@ func pick[T any](in Inputs, key string, field func(Values) *T, fallback T) (T, O
 			return *value, originFor(v, source, key), nil
 		}
 	}
-	if !in.Context.Submitter && ruleFor(key).Phase != startup {
+	if !in.Context.Submitter {
 		var zero T
 		return zero, Origin{Source: sourceRun, Key: key}, invalid(key, Origin{Source: sourceRun, Key: key}, "sealed setting is absent")
 	}
@@ -108,10 +107,6 @@ func mergeArgs(in Inputs) (map[string]string, Origin, error) {
 	found := false
 	for i := len(order) - 1; i >= 0; i-- {
 		source := order[i]
-		if source == Flag {
-			maps.Copy(out, in.Context.ScheduleArgs)
-			maps.Copy(out, in.Context.ScheduleHostArgs)
-		}
 		v := sourceValues(in, source)
 		if v.Args != nil {
 			maps.Copy(out, v.Args)

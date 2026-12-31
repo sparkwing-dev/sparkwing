@@ -77,34 +77,6 @@ func settingSeals() error {
 	return nil
 }
 
-func independentRunBounds() error {
-	for _, hours := range []int{3, 6, 12} {
-		in := settings.Inputs{Context: settings.Context{Submitter: true}, Operator: settings.OperatorInputs{Flags: settings.OperatorValues{OwnerExecution: boundaryPointer(time.Duration(hours) * time.Hour)}}}
-		owner, _, err := settings.OwnerExecution(in)
-		if err != nil || owner != time.Duration(hours)*time.Hour {
-			return errors.New("operator owner deadline was clamped or ignored")
-		}
-		queue, _, err := settings.ClaimWait(in)
-		if err != nil || queue != 24*time.Hour {
-			return errors.New("queue limit coupled to owner timeout")
-		}
-		in.Code.JobDefaults.Timeout = boundarySetting(owner + time.Second)
-		if _, _, err := settings.JobTimeout(in); err == nil {
-			return errors.New("excess author timeout accepted")
-		}
-		in.Context.Local = true
-		owner, _, err = settings.OwnerExecution(in)
-		if err != nil || owner != 0 {
-			return errors.New("local owner acquired execution deadline")
-		}
-		wait, _, err := settings.ApprovalWait(in)
-		if err != nil || wait != 0 {
-			return errors.New("default approval wait is no longer indefinite")
-		}
-	}
-	return nil
-}
-
 func authorBounds() error {
 	in := settings.Inputs{Context: settings.Context{Submitter: true}, Code: settings.Values{Options: runspec.Options{JobDefaults: runspec.JobExecutionSettings{Retry: boundarySetting(10), MemoTTL: boundarySetting(30 * 24 * time.Hour)}}}}
 	if value, _, err := settings.Retry(in); err != nil || value != 10 {

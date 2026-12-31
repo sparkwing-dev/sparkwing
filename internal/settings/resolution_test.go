@@ -40,7 +40,7 @@ func TestAdmissionClassInferenceAtPlanSeal(t *testing.T) {
 			if tc.request != nil {
 				opts.AdmissionClass = runspec.Setting[string]{Optional: runspec.Optional[string]{Set: true, Value: *tc.request}, Origin: runspec.SettingOrigin{Layer: runspec.LayerSealed, Key: "admission_class"}}
 			}
-			request, err := runspec.SealRequest(runspec.Request{Version: 1, Team: "team", Pipeline: "build", Mode: runspec.IntakeExecute, Dispatch: runspec.DispatchHost, Origin: tc.origin, Options: opts, Git: runspec.Git{Repository: runspec.Repository{Key: "gh:42"}, SHA: "0123456789abcdef0123456789abcdef01234567"}, Source: runspec.Source{Ref: "0123456789abcdef0123456789abcdef01234567"}}, runspec.IntakeFacts{RunID: "run", Ceilings: runspec.Ceilings{AllowedAdmissionClasses: runspec.Setting[[]string]{Optional: runspec.Optional[[]string]{Set: true, Value: []string{tc.want}}, Origin: runspec.SettingOrigin{Layer: runspec.LayerFlag, Key: "operator.allowed_admission_classes"}}}})
+			request, err := runspec.SealRequest(runspec.Request{Version: 1, Team: "team", Pipeline: "build", Mode: runspec.IntakeExecute, Dispatch: runspec.DispatchHost, Origin: tc.origin, Options: opts, Git: runspec.Git{Repository: runspec.Repository{Key: "gh:42"}, SHA: "0123456789abcdef0123456789abcdef01234567"}, Source: runspec.Source{Ref: "0123456789abcdef0123456789abcdef01234567"}}, runspec.IntakeFacts{RunID: "run"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -68,29 +68,22 @@ func TestManagedHookRunsResolveTheirAdmissionClassAtPlanSeal(t *testing.T) {
 		hook    runspec.Hook
 		code    *string
 		request *string
-		allowed []string
 		want    string
 		layer   runspec.Layer
 	}{
-		{"pre-commit", runspec.HookPreCommit, nil, nil, nil, "interactive", runspec.LayerDefault},
-		{"pre-push", runspec.HookPrePush, nil, nil, nil, "interactive", runspec.LayerDefault},
-		{"post-commit", runspec.HookPostCommit, nil, nil, nil, "batch", runspec.LayerDefault},
-		{"manual", "", nil, nil, nil, "normal", runspec.LayerDefault},
-		{"pipeline code", runspec.HookPreCommit, ptr("batch"), nil, nil, "batch", runspec.LayerCode},
-		{"request", runspec.HookPostCommit, ptr("normal"), ptr("critical"), nil, "critical", runspec.LayerSealed},
-		{"operator excludes the hook class", runspec.HookPreCommit, nil, nil, []string{"normal", "batch"}, "normal", runspec.LayerDefault},
-		{"operator allows the hook class", runspec.HookPrePush, nil, nil, []string{"interactive"}, "interactive", runspec.LayerDefault},
+		{"pre-commit", runspec.HookPreCommit, nil, nil, "interactive", runspec.LayerDefault},
+		{"pre-push", runspec.HookPrePush, nil, nil, "interactive", runspec.LayerDefault},
+		{"post-commit", runspec.HookPostCommit, nil, nil, "batch", runspec.LayerDefault},
+		{"manual", "", nil, nil, "normal", runspec.LayerDefault},
+		{"pipeline code", runspec.HookPreCommit, ptr("batch"), nil, "batch", runspec.LayerCode},
+		{"request", runspec.HookPostCommit, ptr("normal"), ptr("critical"), "critical", runspec.LayerSealed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			opts := options
 			if tc.request != nil {
 				opts.AdmissionClass = runspec.Setting[string]{Optional: runspec.Optional[string]{Set: true, Value: *tc.request}, Origin: runspec.SettingOrigin{Layer: runspec.LayerSealed, Key: "admission_class"}}
 			}
-			var ceilings runspec.Ceilings
-			if tc.allowed != nil {
-				ceilings.AllowedAdmissionClasses = runspec.Setting[[]string]{Optional: runspec.Optional[[]string]{Set: true, Value: tc.allowed}, Origin: runspec.SettingOrigin{Layer: runspec.LayerFlag, Key: "operator.allowed_admission_classes"}}
-			}
-			request, err := runspec.SealRequest(runspec.Request{Version: 1, Team: "team", Pipeline: "gate", Mode: runspec.IntakeExecute, Dispatch: runspec.DispatchHost, Origin: runspec.OriginLocal, Hook: tc.hook, Options: opts, Git: runspec.Git{Repository: runspec.Repository{Key: "gh:42"}, SHA: "0123456789abcdef0123456789abcdef01234567"}, Source: runspec.Source{Ref: "0123456789abcdef0123456789abcdef01234567"}}, runspec.IntakeFacts{RunID: "run", Ceilings: ceilings})
+			request, err := runspec.SealRequest(runspec.Request{Version: 1, Team: "team", Pipeline: "gate", Mode: runspec.IntakeExecute, Dispatch: runspec.DispatchHost, Origin: runspec.OriginLocal, Hook: tc.hook, Options: opts, Git: runspec.Git{Repository: runspec.Repository{Key: "gh:42"}, SHA: "0123456789abcdef0123456789abcdef01234567"}, Source: runspec.Source{Ref: "0123456789abcdef0123456789abcdef01234567"}}, runspec.IntakeFacts{RunID: "run"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -215,8 +208,8 @@ func TestSealedHostIgnoresAmbientPreferences(t *testing.T) {
 	}
 }
 
-func TestAcceptedSettingsIgnoreOperatorAndLocalHost(t *testing.T) {
-	in := Inputs{Context: Context{Local: true}, Sealed: Values{Options: runspec.Options{OwnerExecutionTimeout: present(12 * time.Hour), Priority: present(9), ClaimWait: present(2 * time.Hour), AdmissionClass: present("batch"), Checkout: sourceSetting(nodewire.SourceSpec{FullHistory: ptr(false), Depth: ptr(1), Tags: ptr(false), Submodules: ptr(false), LFS: ptr(false)}, Origin{}), JobDefaults: runspec.JobExecutionSettings{Timeout: present(8 * time.Hour)}}}, Operator: OperatorInputs{Flags: OperatorValues{OwnerExecution: ptr(time.Hour), MaxPriority: ptr(1), MaxClaimWait: ptr(time.Minute), MaxCores: ptr(1.0), AllowedAdmissionClasses: []string{}, AllowedSources: []nodewire.SourceSpec{}}}}
+func TestAcceptedSettingsIgnoreLocalHost(t *testing.T) {
+	in := Inputs{Context: Context{Local: true}, Sealed: Values{Options: runspec.Options{OwnerExecutionTimeout: present(12 * time.Hour), Priority: present(9), ClaimWait: present(2 * time.Hour), AdmissionClass: present("batch"), Checkout: sourceSetting(nodewire.SourceSpec{FullHistory: ptr(false), Depth: ptr(1), Tags: ptr(false), Submodules: ptr(false), LFS: ptr(false)}, Origin{}), JobDefaults: runspec.JobExecutionSettings{Timeout: present(8 * time.Hour)}}}}
 	if v, _, err := OwnerExecution(in); err != nil || v != 12*time.Hour {
 		t.Fatalf("owner %v: %v", v, err)
 	}
@@ -250,24 +243,13 @@ func TestIntakePreservesExplicitRequestSettings(t *testing.T) {
 
 func TestCeilingsRefuseWithoutClamping(t *testing.T) {
 	for _, local := range []bool{false, true} {
-		in := Inputs{Context: Context{Submitter: true, Local: local}, Code: Values{Options: runspec.Options{JobDefaults: runspec.JobExecutionSettings{Retry: present(11), MemoTTL: present(31 * 24 * time.Hour)}}}, Operator: OperatorInputs{Flags: OperatorValues{MaxCores: ptr(1.25)}}}
+		in := Inputs{Context: Context{Submitter: true, Local: local}, Code: Values{Options: runspec.Options{JobDefaults: runspec.JobExecutionSettings{Retry: present(11), MemoTTL: present(31 * 24 * time.Hour)}}}}
 		if _, _, err := Retry(in); err == nil {
 			t.Fatal("excess retry accepted")
 		}
 		if _, _, err := MemoTTL(in); err == nil {
 			t.Fatal("excess memo TTL accepted")
 		}
-	}
-}
-
-func TestOperatorZeroWinsAndOriginsSurvive(t *testing.T) {
-	in := OperatorInputs{Flags: OperatorValues{MaxRunsPerPrincipalHour: ptr(0)}, Team: OperatorValues{MaxRunsPerPrincipalHour: ptr(4)}}
-	v, err := ControllerCeilings(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if v.MaxRunsPerPrincipalHour == nil || *v.MaxRunsPerPrincipalHour != 0 || v.Origins["operator.max_runs_per_principal_hour"].Source != Flag {
-		t.Fatalf("operator: %+v", v)
 	}
 }
 
@@ -291,7 +273,7 @@ func TestCheckoutDeclarationsRejectForgedAuthority(t *testing.T) {
 }
 
 func TestIndependentDeadlineSettings(t *testing.T) {
-	in := Inputs{Context: Context{Submitter: true}, Operator: OperatorInputs{Flags: OperatorValues{OwnerExecution: ptr(12 * time.Hour)}}}
+	in := Inputs{Context: Context{Submitter: true}, ceilings: Ceilings(present(12 * time.Hour))}
 	if v, _, err := OwnerExecution(in); err != nil || v != 12*time.Hour {
 		t.Fatalf("owner %v: %v", v, err)
 	}

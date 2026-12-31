@@ -29,7 +29,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/paths"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	runnerservice "github.com/sparkwing-dev/sparkwing/internal/runners/service"
-	"github.com/sparkwing-dev/sparkwing/internal/settings"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 	"github.com/sparkwing-dev/sparkwing/pkg/color"
@@ -481,8 +480,7 @@ func requireRunnerToken(ctx context.Context, manager controllerwire.TokenManager
 }
 
 func validateRunnerEnrollment(cfg userconfig.RunnerConfig) error {
-	_, _, err := settings.RunnerPreferences(settings.Inputs{Flags: settings.Values{RunnerPreferences: &cfg}})
-	return err
+	return userconfig.ValidateConfig(userconfig.Config{Runner: &cfg})
 }
 
 func agentConfigPath(override string) (string, error) {
