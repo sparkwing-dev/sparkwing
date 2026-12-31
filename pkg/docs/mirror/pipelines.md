@@ -534,9 +534,9 @@ sources, and artifact packaging; gate external side effects with
 A Go pipeline declares its secrets with a `Secrets()` struct, each field
 required unless its `sw` tag ends in `,optional`, and a TypeScript pipeline
 lists them in `definePipeline({ secrets: [...] })` (see
-[Declaring secrets](sdk.md#declaring-secrets)). The declaration is checked
-before the first node runs, so a run never fails halfway through a deploy
-for a secret it could have named at the start.
+[Declaring secrets](secrets.md#declaring-and-reading-a-secret)). The
+declaration is checked before the first node runs, so a run never fails halfway
+through a deploy for a secret it could have named at the start.
 
 - **On a controller,** the run's plan is refused when a required secret is
   neither set for the run's repository and pipeline (read only by runs
