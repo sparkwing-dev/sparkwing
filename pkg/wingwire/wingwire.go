@@ -49,10 +49,11 @@ var releasedProtocolFloors = ProtocolFloors{
 	{Major: 1, MinVersion: "v0.0.0"},
 	{Major: 2, MinVersion: "v0.22.0"},
 	{Major: 3, MinVersion: "v0.24.0"},
+	{Major: 4, MinVersion: "v0.70.0"},
 }
 
 // ReleasedProtocolFloors returns the release-to-major table this build
-// shipped with. An unreleased major has no release floor yet.
+// shipped with. It has a row for every major up to [ProtocolMajor].
 func ReleasedProtocolFloors() ProtocolFloors {
 	return slices.Clone(releasedProtocolFloors)
 }
