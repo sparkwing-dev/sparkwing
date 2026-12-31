@@ -1,13 +1,13 @@
 package web
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"net/http"
 	"slices"
 	"strconv"
@@ -349,6 +349,16 @@ type numberedLogLine struct {
 	Line   string `json:"line"`
 }
 
+func logLines(content []byte) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for line := range bytes.Lines(content) {
+			if !yield(string(bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r")))) {
+				return
+			}
+		}
+	}
+}
+
 func serveNumberedGrep(b backend.Backend, w http.ResponseWriter, r *http.Request, runID, nodeID, pattern string, maxMatches int) {
 	content, err := b.ReadNodeLog(r.Context(), runID, nodeID, backend.ReadOpts{})
 	if err != nil {
@@ -357,14 +367,13 @@ func serveNumberedGrep(b backend.Backend, w http.ResponseWriter, r *http.Request
 	}
 	w.Header().Set("Content-Type", mediaTypeNDJSON+"; charset=utf-8")
 	enc := json.NewEncoder(w)
-	sc := bufio.NewScanner(bytes.NewReader(content))
-	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	found := 0
-	for lineNo := 1; sc.Scan(); lineNo++ {
-		if !strings.Contains(sc.Text(), pattern) {
+	found, lineNo := 0, 0
+	for line := range logLines(content) {
+		lineNo++
+		if !strings.Contains(line, pattern) {
 			continue
 		}
-		if enc.Encode(numberedLogLine{LineNo: lineNo, Line: sc.Text()}) != nil {
+		if enc.Encode(numberedLogLine{LineNo: lineNo, Line: line}) != nil {
 			return
 		}
 		if found++; maxMatches > 0 && found >= maxMatches {
@@ -527,12 +536,9 @@ func RunLogsSearchHandler(b backend.Backend, bounds SearchBounds) http.HandlerFu
 				if err != nil || !budget.spend(len(content)) {
 					return
 				}
-				sc := bufio.NewScanner(bytes.NewReader(content))
-				sc.Buffer(make([]byte, 1<<16), 1<<20)
 				displayLine := 0
 				var local nodeResult
-				for sc.Scan() {
-					raw := sc.Text()
+				for raw := range logLines(content) {
 					body, ok := displayBodyForLogLine(raw)
 					if !ok {
 						continue
@@ -550,7 +556,6 @@ func RunLogsSearchHandler(b backend.Backend, bounds SearchBounds) http.HandlerFu
 						})
 					}
 				}
-				local.skipped = sc.Err() != nil
 				results[i] = local
 			}(ctx, i, n.NodeID)
 		}
@@ -696,11 +701,9 @@ func RunsGrepHandler(b backend.Backend, bounds SearchBounds) http.HandlerFunc {
 					unread++
 					continue
 				}
-				sc := bufio.NewScanner(bytes.NewReader(content))
-				sc.Buffer(make([]byte, 1<<16), 1<<20)
 				displayLine, inJob := 0, 0
-				for sc.Scan() {
-					d := parseDisplayLine(sc.Text())
+				for line := range logLines(content) {
+					d := parseDisplayLine(line)
 					if !d.show {
 						continue
 					}
@@ -714,9 +717,6 @@ func RunsGrepHandler(b backend.Backend, bounds SearchBounds) http.HandlerFunc {
 					}
 				}
 				count += inJob
-				if sc.Err() != nil {
-					unread++
-				}
 			}
 			return found, count, unread, nil
 		}

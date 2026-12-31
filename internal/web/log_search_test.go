@@ -15,11 +15,15 @@ import (
 
 type searchReply struct {
 	Matches []struct {
-		RunID  string `json:"run_id"`
-		NodeID string `json:"node_id"`
+		RunID   string `json:"run_id"`
+		NodeID  string `json:"node_id"`
+		Line    int    `json:"line"`
+		Content string `json:"content"`
 	} `json:"matches"`
 	Results []struct {
-		NodeID string `json:"node_id"`
+		NodeID  string `json:"node_id"`
+		Line    int    `json:"line"`
+		Content string `json:"content"`
 	} `json:"results"`
 	Total       int               `json:"total"`
 	SkippedLogs int               `json:"skipped_logs"`
@@ -122,5 +126,38 @@ func TestRunsGrepFailsWhenItCannotListARunsJobs(t *testing.T) {
 	RunsGrepHandler(b, SearchBounds{})(rec, httptest.NewRequest(http.MethodGet, "/search?q=needle", nil))
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("search = %d %s, want a failure that can be retried from the same place", rec.Code, rec.Body)
+	}
+}
+
+func TestLogSearchesReadLinesOfAnyLength(t *testing.T) {
+	long := strings.Repeat("x", 5<<20) + "needle"
+	b := searchFixture(map[string]string{"run/first": long + "\nneedle last\r\n", "run/last": ""}, "run")
+	across := search(t, RunsGrepHandler(b, SearchBounds{}), "")
+	if len(across.Matches) != 2 || across.SkippedLogs != 0 || across.Truncated {
+		t.Errorf("search across runs = %d matches, %d skipped, want 2 and 0", len(across.Matches), across.SkippedLogs)
+	} else if first, last := across.Matches[0], across.Matches[1]; first.Line != 1 || first.Content != long || last.Line != 2 || last.Content != "needle last" {
+		t.Errorf("search across runs found lines %d and %d (%q), want the long line and the one after it", first.Line, last.Line, last.Content)
+	}
+	within := search(t, RunLogsSearchHandler(b, SearchBounds{}), "")
+	if len(within.Results) != 2 || within.SkippedLogs != 0 || within.Truncated {
+		t.Errorf("search within a run = %d matches, %d skipped, want 2 and 0", len(within.Results), within.SkippedLogs)
+	} else if first, last := within.Results[0], within.Results[1]; first.Line != 1 || first.Content != long || last.Line != 2 || last.Content != "needle last" {
+		t.Errorf("search within a run found lines %d and %d (%q), want the long line and the one after it", first.Line, last.Line, last.Content)
+	}
+	rec := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/?grep=needle&line_numbers=1", nil)
+	r.SetPathValue("id", "run")
+	r.SetPathValue("node", "first")
+	NodeLogsHandler(b)(rec, r)
+	var got []numberedLogLine
+	for dec := json.NewDecoder(rec.Body); dec.More(); {
+		var line numberedLogLine
+		if err := dec.Decode(&line); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, line)
+	}
+	if len(got) != 2 || got[0] != (numberedLogLine{LineNo: 1, Line: long}) || got[1] != (numberedLogLine{LineNo: 2, Line: "needle last"}) {
+		t.Errorf("numbered grep found %d lines, want the long line and the one after it", len(got))
 	}
 }
