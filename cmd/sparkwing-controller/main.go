@@ -189,12 +189,10 @@ func run(args []string) error {
 			"sized for. Zero raises no alarm.")
 	limitsProfile := fs.String("limits-profile", "",
 		fmt.Sprintf("named set of abuse guards this controller runs with: %s. A profile "+
-			"supplies the per-runner request budgets, the request rate "+
-			"alarm, the egress alarm, stream and download caps, and idle-poll enforcement, "+
-			"and it fills a guard only where the command line and the environment "+
-			"named none, so an explicit setting always wins, zero included. Empty, "+
-			"the default, supplies none and leaves a self-hosted controller exactly "+
-			"as it was.",
+			"supplies the shed queue depth, the per-runner request budgets, the request rate "+
+			"alarm, the egress alarm, stream and download caps, and idle-poll enforcement. "+
+			"A flag you pass overrides the profile's value for that guard, zero included. "+
+			"Empty supplies none.",
 			strings.Join(controller.LimitsProfileNames(), ", ")))
 	idleClaimPoll := fs.Duration("idle-claim-poll", controller.DefaultMaxIdleClaimPoll,
 		"widest poll interval this controller suggests to a claim loop while the "+
