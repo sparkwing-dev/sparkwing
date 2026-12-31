@@ -325,6 +325,7 @@ func TestAffectedTestsRunTheReadersOfFilesOutsideEveryPackage(t *testing.T) {
 		"build/Dockerfile.runner":                {"sparkwing-pipelines/jobs"},
 
 		"examples/staging-typescript/.sparkwing/main.ts": {"sparkwing-pipelines/jobs"},
+		"web/src/app/cluster/page.tsx":                   {"github.com/sparkwing-dev/sparkwing/charts"},
 		"web/src/lib/api.ts": {
 			"github.com/sparkwing-dev/sparkwing/internal/controller",
 			"github.com/sparkwing-dev/sparkwing/internal/clisurface",

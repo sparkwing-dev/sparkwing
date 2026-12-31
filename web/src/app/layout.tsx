@@ -18,7 +18,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Sparkwing",
-  description: "CI/CD pipelines in Go",
+  description: "CI/CD pipelines in Go or TypeScript",
 };
 
 export default function RootLayout({

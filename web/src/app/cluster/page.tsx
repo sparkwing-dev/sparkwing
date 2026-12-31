@@ -176,7 +176,7 @@ function FleetEmpty() {
   return (
     <div className="bg-[var(--surface)] border border-[var(--border)] rounded-lg p-6 text-xs text-[var(--muted)] space-y-2">
       <p>
-        No runners have claimed a node in the last hour.
+        No runner is enrolled or holds work.
       </p>
       <p>
         Start a laptop agent:{" "}
@@ -185,7 +185,7 @@ function FleetEmpty() {
         </code>
         , or confirm the cluster pool is running:{" "}
         <code className="bg-[var(--background)] px-1 py-0.5 rounded font-mono">
-          kubectl -n sparkwing get deploy sparkwing-warm-runner
+          {"kubectl get deploy --all-namespaces -l 'app in (sparkwing-runner,sparkwing-launcher)'"}
         </code>
         .
       </p>
