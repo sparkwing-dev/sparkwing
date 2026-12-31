@@ -9,7 +9,7 @@ import (
 
 func roundTripMessages() []any {
 	return []any{
-		&HelloAck{ProtocolMajor: ProtocolMajor, BinaryVersion: "v0.16.0", Draining: true},
+		&HelloAck{BinaryVersion: "v0.16.0", Draining: true},
 		&AdmissionRequest{
 			RunID:     "deploy-20260710-120000",
 			Resources: HostResources{Cores: 2.5, MemoryBytes: 4 << 30},

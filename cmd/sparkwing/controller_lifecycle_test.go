@@ -41,7 +41,7 @@ func TestLocalControllerOptionsReusesElectedOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeTransport()
-	socket, err := wingd.APISocketPath(home)
+	socket, err := wingd.SocketPath(home)
 	if err != nil {
 		t.Fatal(err)
 	}

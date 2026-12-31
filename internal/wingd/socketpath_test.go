@@ -28,7 +28,7 @@ func deepHome(t *testing.T) string {
 func TestSocketPath_StaysShortForDeepHome(t *testing.T) {
 	home := deepHome(t)
 
-	underHome := filepath.Join(home, "wingd", "d.sock")
+	underHome := filepath.Join(home, "wingd", "api.sock")
 	if len(underHome) < maxSunPath() {
 		t.Fatalf("test home not deep enough: under-home socket is %d bytes, need >= %d", len(underHome), maxSunPath())
 	}

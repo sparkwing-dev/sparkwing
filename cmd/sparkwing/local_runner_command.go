@@ -37,7 +37,7 @@ func runLocalRunnerCommand(inv clisurface.Invocation) error {
 	if err := wingd.SetLocalRunnerOpenFiles(); err != nil {
 		return err
 	}
-	socket, err := wingd.APISocketPath(home)
+	socket, err := wingd.SocketPath(home)
 	if err != nil {
 		return err
 	}

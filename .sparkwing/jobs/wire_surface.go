@@ -3,7 +3,6 @@ package jobs
 import (
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,7 +13,6 @@ import (
 const (
 	wireShapesSourcePath = "pkg/wingwire/testdata/shapes.json"
 	apiSpecSourcePath    = "api/openapi.yaml"
-	wingwireSourcePath   = "pkg/wingwire/wingwire.go"
 )
 
 type wireShapes struct {
@@ -322,53 +320,6 @@ func stripSpecHeader(spec string) string {
 	return strings.Join(lines[i:], "\n")
 }
 
-var (
-	protocolMajorRe    = regexp.MustCompile(`(?m)^const\s+ProtocolMajor\s*=\s*(\d+)\b`)
-	minProtocolMajorRe = regexp.MustCompile(`(?m)^const\s+MinProtocolMajor\s*=\s*(\d+)\b`)
-)
-
-type protocolMajors struct {
-	Newest int
-	Floor  int
-}
-
-func parseProtocolMajors(goSource string) (protocolMajors, error) {
-	newest, err := parseNamedInt(protocolMajorRe, goSource, "ProtocolMajor")
-	if err != nil {
-		return protocolMajors{}, err
-	}
-	floor, err := parseNamedInt(minProtocolMajorRe, goSource, "MinProtocolMajor")
-	if err != nil {
-		return protocolMajors{}, err
-	}
-	return protocolMajors{Newest: newest, Floor: floor}, nil
-}
-
-func parseNamedInt(re *regexp.Regexp, goSource, name string) (int, error) {
-	m := re.FindStringSubmatch(goSource)
-	if m == nil {
-		return 0, fmt.Errorf("no `const %s = N` in %s", name, wingwireSourcePath)
-	}
-	n, err := strconv.Atoi(m[1])
-	if err != nil {
-		return 0, fmt.Errorf("parse %s %q: %w", name, m[1], err)
-	}
-	return n, nil
-}
-
-// safety: raising the floor drops every pin below it onto the standalone path,
-// which is a cut whatever the message set does; a raised ProtocolMajor on its
-// own only opens a new generation and is growth.
-func protocolFloorCuts(prev, cur protocolMajors) []wireCut {
-	if cur.Floor <= prev.Floor {
-		return nil
-	}
-	return []wireCut{{
-		Identifier: "protocol floor",
-		Detail:     fmt.Sprintf("raised %d -> %d (newest major %d)", prev.Floor, cur.Floor, cur.Newest),
-	}}
-}
-
 type wireSurface struct {
 	path string
 	diff func(prev, cur string) ([]wireCut, error)
@@ -384,7 +335,6 @@ type wireSurfaceState struct {
 var wireSurfaces = []wireSurface{
 	{path: wireShapesSourcePath, diff: wireShapeCuts},
 	{path: apiSpecSourcePath, diff: apiSurfaceCuts},
-	{path: wingwireSourcePath, diff: protocolSourceCuts},
 }
 
 // safety: a tag cut before a surface existed has nothing to diff, so its
@@ -402,16 +352,4 @@ func wireCuts(states []wireSurfaceState) ([]wireCut, error) {
 		cuts = append(cuts, found...)
 	}
 	return cuts, nil
-}
-
-func protocolSourceCuts(prevSrc, curSrc string) ([]wireCut, error) {
-	prev, err := parseProtocolMajors(prevSrc)
-	if err != nil {
-		return nil, fmt.Errorf("previous %s: %w", wingwireSourcePath, err)
-	}
-	cur, err := parseProtocolMajors(curSrc)
-	if err != nil {
-		return nil, fmt.Errorf("current %s: %w", wingwireSourcePath, err)
-	}
-	return protocolFloorCuts(prev, cur), nil
 }

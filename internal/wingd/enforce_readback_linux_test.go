@@ -23,8 +23,6 @@ func (*activeRunnerFixture) IsRunTerminal(wingwire.RunID) (bool, error) { return
 
 func (*activeRunnerFixture) FinalizeCancelledRuns([]string, string) error { return nil }
 
-func (*activeRunnerFixture) Ready() error { return nil }
-
 func (f *activeRunnerFixture) ActiveLocalRunner(context.Context, string) (localhostwire.LocalRunnerInstance, error) {
 	f.lookups++
 	return f.instance, nil

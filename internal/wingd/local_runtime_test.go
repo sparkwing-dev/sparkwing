@@ -27,6 +27,8 @@ type runtimeControllerFixture struct {
 	closeErr   error
 }
 
+func (*runtimeControllerFixture) Ready() error { return nil }
+
 func (f *runtimeControllerFixture) Reconcile(ctx context.Context) (LocalActivity, error) {
 	if f.reconcile != nil {
 		return f.reconcile(ctx)
@@ -266,7 +268,7 @@ func TestLocalRuntimeStartupFailuresReleaseOwnership(t *testing.T) {
 				f.reconcile = func(context.Context) (LocalActivity, error) { return LocalActivity{}, failure }
 			case "api_bind":
 				r.listen = func(network, address string) (net.Listener, error) {
-					if network == "unix" && address == r.layout.apiSock {
+					if network == "unix" && address == r.layout.sock {
 						return nil, failure
 					}
 					return &runtimeListener{closed: make(chan struct{})}, nil
@@ -274,7 +276,7 @@ func TestLocalRuntimeStartupFailuresReleaseOwnership(t *testing.T) {
 			case "api_serve":
 				r.listen = func(network, address string) (net.Listener, error) {
 					listener := &runtimeListener{closed: make(chan struct{})}
-					if network == "unix" && address == r.layout.apiSock {
+					if network == "unix" && address == r.layout.sock {
 						return &failedRuntimeListener{Listener: listener, failure: failure}, nil
 					}
 					return listener, nil
@@ -361,7 +363,7 @@ func TestLocalRuntimeJoinsAPIAndPreservesShutdownFailure(t *testing.T) {
 		var apiListener *drainingRuntimeListener
 		r.listen = func(network, address string) (net.Listener, error) {
 			listener := &runtimeListener{closed: make(chan struct{})}
-			if network == "unix" && address == r.layout.apiSock {
+			if network == "unix" && address == r.layout.sock {
 				apiListener = &drainingRuntimeListener{Listener: listener, stopping: apiStopping, release: release, failure: failure}
 				return apiListener, nil
 			}
@@ -563,7 +565,7 @@ func TestLocalRuntimeKeepsAPIUntilWorkersJoin(t *testing.T) {
 			return nil
 		}
 		transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", r.layout.apiSock)
+			return (&net.Dialer{}).DialContext(ctx, "unix", r.layout.sock)
 		}}
 		defer transport.CloseIdleConnections()
 		client := &http.Client{Transport: transport, Timeout: time.Second}
@@ -597,7 +599,7 @@ func TestLocalRuntimeKeepsAPIUntilWorkersJoin(t *testing.T) {
 	if held, err := LockHeld(f.home); err != nil || held {
 		t.Errorf("shutdown retained election ownership: held=%t err=%v", held, err)
 	}
-	if _, err := os.Stat(r.layout.apiSock); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(r.layout.sock); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("API socket remains: %v", err)
 	}
 }

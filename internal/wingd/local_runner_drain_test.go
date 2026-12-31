@@ -33,6 +33,23 @@ func probeDraining(t *testing.T, d *Daemon, query string) bool {
 	return ack.Draining
 }
 
+// A v0.99.0 process refuses any other number, so an upgrade in place would fail halfway.
+func TestProbeAnswersTheProtocolV099ClientsRequire(t *testing.T) {
+	d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
+	w := httptest.NewRecorder()
+	d.controllerHTTP(http.NotFoundHandler()).ServeHTTP(w, controllerHTTPRequest(t, http.MethodGet, "probe", "", true))
+	var ack struct {
+		ProtocolMajor int    `json:"protocol_major"`
+		BuildIdentity string `json:"build_identity"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &ack); err != nil {
+		t.Fatal(err)
+	}
+	if ack.ProtocolMajor != 4 || ack.BuildIdentity != "wingwire-v4-durable-http-host-only" {
+		t.Fatalf("probe = %+v; a v0.99.0 client refuses this controller", ack)
+	}
+}
+
 func TestDrainingControllerRefusesNewRuns(t *testing.T) {
 	d := drainingRunnerDaemon(t, &runnerHTTPFixture{})
 	for _, run := range []string{"new", string(wingwire.NodeHostParticipant("new", "job")), string(wingwire.RemoteRunID("https://controller", "new"))} {

@@ -137,12 +137,6 @@ func explainEvent(r journal.Record) string {
 		return "Daemon finished draining"
 	case "headroom_sample":
 		return "Available capacity sampled: " + field("target_cores") + " cores"
-	case "handshake_refused":
-		reason := field("reason")
-		if reason == "" {
-			reason = "unsupported message " + field("message_type")
-		}
-		return "Connection handshake refused: " + reason
 	case "dropped":
 		return "Journal dropped " + field("count") + " records"
 	default:

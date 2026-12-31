@@ -52,7 +52,7 @@ func TestManagedUnitsInstallRefreshAndRemove(t *testing.T) {
 				t.Fatalf("installed units = %+v, %v", units, err)
 			}
 			for _, unit := range units {
-				if unit.Home != host.SparkwingHome || unit.Executable != host.Binary || unit.Version != host.Version || !validUnitArguments(unit) {
+				if unit.Home != host.SparkwingHome || unit.Executable != host.Binary || unit.Version != host.Version {
 					t.Fatalf("installed unit = %+v", unit)
 				}
 				body, err := os.ReadFile(unit.Name)

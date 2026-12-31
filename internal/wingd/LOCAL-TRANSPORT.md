@@ -1,25 +1,21 @@
 # Local controller transport
 
 `DialSocket` and `ListenSocket` own the local transport for the controller API,
-including machine admission. `SocketPath` and `APISocketPath` select stable home-bound endpoint
-keys. Each key carries a random id recorded in the home's `wingd/socket-id`, so
-another account cannot predict and pre-create it. Unix uses those keys as socket
-paths and, on bind, removes this account's socket directories that hold only
+including machine admission. `SocketPath` selects a stable home-bound endpoint
+key. The key carries a random id recorded in the home's `wingd/socket-id`, so
+another account cannot predict and pre-create it. Unix uses the key as the socket
+path and, on bind, removes this account's socket directories that hold only
 dead sockets. Windows hashes the normalized key into a local named-pipe name. Environment variables and request fields cannot
 select a peer identity.
 
-`wingd/client.NewAPIClient` carries HTTP to `APISocketPath` through `DialSocket`
+`wingd/client.NewAPIClient` carries HTTP to `SocketPath` through `DialSocket`
 on every platform. `APIBaseURL` supplies the HTTP request origin. The transport
 ignores request network addresses, consults no proxy and follows no redirects.
 It preserves response statuses and bodies and performs no application retries.
 Callers supply it as `EngineOptions.HTTP` and `APIBaseURL` as `EngineOptions.URL`;
 the shared clients' route policy owns any retry. Close idle connections when finished.
 
-`wingd/client.Probe` supplies daemon readiness, draining and API diagnostics.
-Admission clients retain the controller version for diagnostics. Incompatible
-clients receive an error naming their version, the controller version and
-`sparkwing pipeline upgrade`. The admission frame protocol has no compatibility
-relay.
+Admission clients retain the controller version for diagnostics.
 
 Machine admission uses `/api/v1/local/admission` on `api.sock`. A client request
 key creates one durable ticket or grant. Ticket GET and lease-watch requests

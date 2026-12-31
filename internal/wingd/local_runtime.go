@@ -20,6 +20,7 @@ import (
 // LocalController supplies the owned store, workers and authorized HTTP handlers to the local process.
 type LocalController interface {
 	RunStore
+	Ready() error
 	Reconcile(context.Context) (LocalActivity, error)
 	Run(context.Context, LocalReports) error
 	HTTP() localhostwire.LocalHTTP

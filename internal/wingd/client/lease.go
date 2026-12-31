@@ -77,7 +77,7 @@ func (cl *Client) Acquire(ctx context.Context, req wingwire.AdmissionRequest, on
 			return cl.newLease(ctx, state), nil
 		}
 		if state.Evicted != nil {
-			return nil, cl.admissionError(state.Evicted)
+			return nil, &AdmissionError{Policy: state.Evicted.Policy, Key: state.Evicted.Key, Reason: state.Evicted.Reason}
 		}
 		if state.Cancel != nil {
 			return nil, &cancelledError{Reason: state.Cancel.Reason}

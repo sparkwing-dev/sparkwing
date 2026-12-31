@@ -39,20 +39,3 @@ func TestTerminalCheckEvictionCarriesTheStoreFailureVerbatim(t *testing.T) {
 		t.Fatalf("eviction reason = %q, want the daemon version named", admErr.Reason)
 	}
 }
-
-func TestProbeAdvertisesTheDaemonStoreSchema(t *testing.T) {
-	home := shortHome(t)
-	startDaemon(t, wingd.Config{Home: home, StoreSchemaVersion: 17})
-
-	sock, err := wingd.EnsureSocketPath(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	info, err := client.Probe(context.Background(), sock)
-	if err != nil {
-		t.Fatalf("probe: %v", err)
-	}
-	if info.StoreSchemaVersion != 17 {
-		t.Fatalf("probed store schema = %d, want 17", info.StoreSchemaVersion)
-	}
-}

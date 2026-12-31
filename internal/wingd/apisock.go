@@ -31,25 +31,20 @@ func (d *Daemon) startAPI(ctx context.Context) error {
 			}
 		}
 	}
-	ln, err := d.bind(d.layout.apiSock)
+	ln, err := d.bindListener()
 	if err != nil {
-		d.mu.Lock()
-		d.apiErr = err.Error()
-		d.publishControlLocked()
-		d.mu.Unlock()
 		return err
 	}
 	done := make(chan struct{})
 	d.mu.Lock()
 	d.apiLn = ln
 	d.apiDone = done
-	d.publishControlLocked()
 	d.mu.Unlock()
 	go func() {
 		defer close(done)
 		d.cfg.ServeAPI(ctx, apiListener{Listener: ln, d: d})
 	}()
-	d.cfg.logf("serving the controller API on %s", d.layout.apiSock)
+	d.cfg.logf("serving the controller API on %s", d.layout.sock)
 	return nil
 }
 
@@ -57,7 +52,6 @@ func (d *Daemon) closeAPIListener() {
 	d.mu.Lock()
 	ln := d.apiLn
 	d.apiLn = nil
-	d.publishControlLocked()
 	d.mu.Unlock()
 	if ln != nil {
 		_ = ln.Close()
@@ -65,7 +59,7 @@ func (d *Daemon) closeAPIListener() {
 }
 
 func (d *Daemon) removeSockets() {
-	for _, path := range []string{d.layout.sock, d.layout.apiSock, filepath.Dir(d.layout.sock)} {
+	for _, path := range []string{d.layout.sock, filepath.Dir(d.layout.sock)} {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			d.cfg.logf("remove socket path %s: %v", path, err)
 		}

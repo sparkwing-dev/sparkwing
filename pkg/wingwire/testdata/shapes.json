@@ -233,11 +233,6 @@
           "omitempty": false
         },
         {
-          "name": "native_protocol_major",
-          "kind": "int",
-          "omitempty": true
-        },
-        {
           "name": "binary_version",
           "kind": "string",
           "omitempty": false
@@ -250,31 +245,6 @@
         {
           "name": "draining",
           "kind": "bool",
-          "omitempty": true
-        },
-        {
-          "name": "store_schema_version",
-          "kind": "int",
-          "omitempty": true
-        },
-        {
-          "name": "store_ready",
-          "kind": "*bool",
-          "omitempty": true
-        },
-        {
-          "name": "store_error",
-          "kind": "string",
-          "omitempty": true
-        },
-        {
-          "name": "api_ready",
-          "kind": "*bool",
-          "omitempty": true
-        },
-        {
-          "name": "api_error",
-          "kind": "string",
           "omitempty": true
         }
       ]

@@ -52,7 +52,7 @@ func TestWindowsSocketHomeAliasesReachTheSameElectedListener(t *testing.T) {
 				connection, err := listener.Accept()
 				if err == nil {
 					defer connection.Close()
-					err = checkPeerCredentials(connection)
+					_, err = acceptedPeerIdentity(connection)
 				}
 				accepted <- err
 			}()

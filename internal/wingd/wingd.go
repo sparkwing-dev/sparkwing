@@ -86,12 +86,6 @@ type Config struct {
 	// ServeAPI serves the elected controller over connections with verified UID or SID identity.
 	ServeAPI func(ctx context.Context, ln net.Listener)
 
-	// StoreSchemaVersion is the runs-store schema version this daemon's
-	// binary understands. It is advertised in the handshake so a newer
-	// client refuses before admission instead of discovering the skew as an
-	// opaque terminal-check failure.
-	StoreSchemaVersion int
-
 	Logf func(format string, args ...any)
 }
 
@@ -164,13 +158,12 @@ func (c Config) logf(format string, args ...any) {
 }
 
 type layout struct {
-	home    string
-	dir     string
-	lock    string
-	start   string
-	sock    string
-	apiSock string
-	log     string
+	home  string
+	dir   string
+	lock  string
+	start string
+	sock  string
+	log   string
 }
 
 func resolveLayout(home string) (layout, error) { return layoutFor(home, false) }
@@ -197,13 +190,12 @@ func layoutFor(home string, create bool) (layout, error) {
 		return layout{}, err
 	}
 	return layout{
-		home:    home,
-		dir:     dir,
-		lock:    filepath.Join(dir, "d.lock"),
-		start:   filepath.Join(dir, "d.start.lock"),
-		sock:    sock,
-		apiSock: APISocketBeside(sock),
-		log:     filepath.Join(dir, "d.log"),
+		home:  home,
+		dir:   dir,
+		lock:  filepath.Join(dir, "d.lock"),
+		start: filepath.Join(dir, "d.start.lock"),
+		sock:  sock,
+		log:   filepath.Join(dir, "d.log"),
 	}, nil
 }
 
@@ -221,7 +213,7 @@ func socketPathForHome(dir, home string, create bool) (string, error) {
 	}
 	token, err := readSocketToken(filepath.Join(dir, socketTokenFile))
 	if errors.Is(err, fs.ErrNotExist) && !create {
-		return filepath.Join(dir, unboundSocketDir, "d.sock"), nil
+		return filepath.Join(dir, unboundSocketDir, "api.sock"), nil
 	}
 	if errors.Is(err, fs.ErrNotExist) {
 		token, err = recordSocketToken(dir)
@@ -235,7 +227,7 @@ func socketPathForHome(dir, home string, create bool) (string, error) {
 func socketPathIn(base, home, token string) string {
 	sum := sha256.Sum256([]byte(home))
 	hash := hex.EncodeToString(sum[:])[:12]
-	return filepath.Join(base, socketDirPrefix()+hash+"-"+token, "d.sock")
+	return filepath.Join(base, socketDirPrefix()+hash+"-"+token, "api.sock")
 }
 
 var errUnsafeSocketDir = fmt.Errorf("unsafe socket directory: %w", fs.ErrPermission)
@@ -381,7 +373,7 @@ func ValidateSocketPath(sock string) error {
 	return nil
 }
 
-// EnsureSocketPath reports the admission socket for home, recording the
+// EnsureSocketPath reports the controller API socket for home, recording the
 // home's socket id first when no daemon has bound one.
 func EnsureSocketPath(home string) (string, error) {
 	l, err := daemonLayout(home)
@@ -391,35 +383,16 @@ func EnsureSocketPath(home string) (string, error) {
 	return l.sock, nil
 }
 
+// SocketPath reports where the daemon for home serves the controller HTTP API.
+//
+// safety: the socket is hashed into a short shared base because a
+// home-relative path overruns the OS sun_path limit.
 func SocketPath(home string) (string, error) {
 	l, err := resolveLayout(home)
 	if err != nil {
 		return "", err
 	}
 	return l.sock, nil
-}
-
-// APISocketBeside reports the controller API socket that belongs to the
-// admission socket at sock. A caller that already holds a daemon connection
-// derives the path from the socket it reached rather than recomputing the
-// home hash.
-//
-// safety: the admission socket is hashed into a short shared base because a
-// home-relative path overruns the OS sun_path limit, and the API socket has
-// to obey the same limit and the same directory privacy checks.
-func APISocketBeside(sock string) string {
-	return filepath.Join(filepath.Dir(sock), "api.sock")
-}
-
-// APISocketPath reports where the daemon for home serves the controller HTTP
-// API. It sits beside the admission socket, in the directory the daemon owns
-// and whose privacy every caller checks with ValidateSocketDir.
-func APISocketPath(home string) (string, error) {
-	l, err := resolveLayout(home)
-	if err != nil {
-		return "", err
-	}
-	return l.apiSock, nil
 }
 
 // HomeDir reports the daemon home that a caller's home argument resolves to,
@@ -447,5 +420,3 @@ func LogPath(home string) (string, error) {
 	}
 	return l.log, nil
 }
-
-const ProtocolMajor = wingwire.ProtocolMajor

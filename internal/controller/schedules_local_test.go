@@ -328,7 +328,7 @@ func checkLocalControllerScheduledIntake(t *testing.T, native bool) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		socket := wingd.APISocketBeside(sock)
+		socket := sock
 		t.Cleanup(func() {
 			if err := os.RemoveAll(filepath.Dir(socket)); err != nil {
 				t.Error(err)

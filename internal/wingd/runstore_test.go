@@ -2,7 +2,6 @@ package wingd_test
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -57,51 +56,5 @@ func TestSlowRunStoreDoesNotBlockOtherConnections(t *testing.T) {
 	}
 	if err := result.lease.Release(); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestProbeReportsTheDaemonStoreIsReady(t *testing.T) {
-	home := shortHome(t)
-	startDaemon(t, wingd.Config{Home: home, Runs: &wingd.FuncRunStore{}})
-
-	sock, err := wingd.EnsureSocketPath(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	info, err := client.Probe(context.Background(), sock)
-	if err != nil {
-		t.Fatalf("probe: %v", err)
-	}
-	if info.StoreReady == nil {
-		t.Fatal("a daemon holding a store omitted its readiness")
-	}
-	if !*info.StoreReady || info.StoreError != "" {
-		t.Fatalf("store readiness = (%v, %q), want ready", *info.StoreReady, info.StoreError)
-	}
-}
-
-func TestProbeReportsWhyTheStoreIsUnusable(t *testing.T) {
-	home := shortHome(t)
-	startDaemon(t, wingd.Config{
-		Home: home,
-		Runs: &wingd.FuncRunStore{NotReady: errors.New("database is at schema version 26; this binary expects 17")},
-	})
-
-	sock, err := wingd.EnsureSocketPath(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	info, err := client.Probe(context.Background(), sock)
-	if err != nil {
-		t.Fatalf("probe: %v", err)
-	}
-	if info.StoreReady == nil {
-		t.Fatal("a daemon with an unusable store omitted its readiness instead of answering false")
-	}
-	if *info.StoreReady {
-		t.Fatal("an unusable store reported ready")
-	}
-	if info.StoreError != "database is at schema version 26; this binary expects 17" {
-		t.Fatalf("store error = %q, want the store failure verbatim", info.StoreError)
 	}
 }

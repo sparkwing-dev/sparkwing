@@ -15,12 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
-
-	"golang.org/x/mod/semver"
-
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
-	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
@@ -162,97 +157,6 @@ func oneShotDaemon(t *testing.T, home string, ack wingwire.HelloAck) <-chan stri
 		http.NotFound(w, r)
 	}))
 	return requests
-}
-
-func TestEnsureDaemon_NoTakeoverDaemonProtocolTooOldFails(t *testing.T) {
-	home := shortHome(t)
-	oneShotDaemon(t, home, wingwire.HelloAck{
-		ProtocolMajor:       wingd.ProtocolMajor - 1,
-		NativeProtocolMajor: wingd.ProtocolMajor - 1,
-		BinaryVersion:       "v0.9.0",
-	})
-
-	spawned := make(chan struct{}, 1)
-	_, err := EnsureDaemon(context.Background(), Options{
-		Home:        home,
-		Version:     "v2.0.0",
-		Spawn:       func(string, string) error { spawned <- struct{}{}; return nil },
-		NoTakeover:  true,
-		DialTimeout: 200 * time.Millisecond,
-	})
-	if !errors.Is(err, errDaemonTooOld) {
-		t.Fatalf("error %v does not match errDaemonTooOld", err)
-	}
-	msg := err.Error()
-	for _, want := range []string{"v0.9.0", "v2.0.0", "Install sparkwing v0.70.0 or newer", "daemon restart"} {
-		if !strings.Contains(msg, want) {
-			t.Errorf("message %q omits %q", msg, want)
-		}
-	}
-
-	if strings.Contains(msg, "SPARKWING_HOME") {
-		t.Errorf("message %q suggests an escape that does not escape anything", msg)
-	}
-	select {
-	case <-spawned:
-		t.Fatal("a no-takeover client spawned a successor for a too-old daemon")
-	default:
-	}
-}
-
-func TestMinHostingRelease_TakesTheHigherOfBothBars(t *testing.T) {
-	got := minHostingRelease()
-	if semver.Compare(got, firstHostingRelease) < 0 {
-		t.Errorf("minHostingRelease() = %s, below the first hosting-capable release %s", got, firstHostingRelease)
-	}
-	if floor, ok := wingwire.ReleasedProtocolFloors().MinVersionSpeaking(wingd.ProtocolMajor); ok {
-		if semver.Compare(got, floor) < 0 {
-			t.Errorf("minHostingRelease() = %s, below the protocol floor %s for major %d", got, floor, wingd.ProtocolMajor)
-		}
-	}
-	if !semver.IsValid(firstHostingRelease) {
-		t.Errorf("firstHostingRelease %q is not a valid semver; the advice would name a version that does not exist", firstHostingRelease)
-	}
-}
-
-func TestFirstHostingRelease_NamesAHostingCapableRelease(t *testing.T) {
-	testenv.Tool(t, "git")
-	root := repoRootForTest(t)
-	cmd := testgit.Command("git", "tag", "--list", firstHostingRelease)
-	cmd.Dir = root
-	out, err := cmd.Output()
-	if err != nil {
-		t.Skipf("git tag --list: %v (not a checkout with tags; the release pipeline carries the same check)", err)
-	}
-	if strings.TrimSpace(string(out)) == "" {
-		t.Skipf("this checkout has no %s tag, so the release it names cannot be read", firstHostingRelease)
-	}
-	const marker = "internal/wingd/supervise/supervise.go"
-	probe := testgit.Command("git", "cat-file", "-e", firstHostingRelease+":"+marker)
-	probe.Dir = root
-	if err := probe.Run(); err != nil {
-		t.Fatalf("firstHostingRelease names %s, a released tag that does not contain %s -- that build cannot host a "+
-			"daemon, so every error message naming it as the minimum sends operators to a release that will not help. "+
-			"Point the constant at the release that actually ships daemon hosting.", firstHostingRelease, marker)
-	}
-}
-
-func repoRootForTest(t *testing.T) string {
-	t.Helper()
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Skipf("getwd: %v", err)
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Skip("no module root above the test directory")
-		}
-		dir = parent
-	}
 }
 
 func TestEnsureDaemon_NoTakeoverNeverSelfExecs(t *testing.T) {

@@ -14,8 +14,6 @@ type controlState struct {
 	dashboardConns         int
 	runnerState            string
 	runnerErr              *apierr.Error
-	apiServing             bool
-	apiErr                 string
 }
 
 func (d *Daemon) publishControlLocked() {
@@ -23,7 +21,6 @@ func (d *Daemon) publishControlLocked() {
 		draining: d.draining, shuttingDown: d.shuttingDown,
 		activity: d.localActivity, dashboardConns: d.dashboardConns,
 		runnerState: d.runnerState, runnerErr: d.runnerErr,
-		apiServing: d.apiLn != nil, apiErr: d.apiErr,
 	})
 }
 
@@ -32,17 +29,6 @@ func (d *Daemon) controlState() controlState {
 		return *state
 	}
 	return controlState{}
-}
-
-func (d *Daemon) apiState() (bool, string) {
-	state := d.controlState()
-	if state.apiServing {
-		return true, ""
-	}
-	if state.apiErr != "" {
-		return false, state.apiErr
-	}
-	return false, "the daemon is draining, so it no longer serves the controller API"
 }
 
 func (d *Daemon) localStatus(session *localRuntimeSession) LocalStatus {

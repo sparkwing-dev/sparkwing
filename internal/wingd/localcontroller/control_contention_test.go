@@ -113,7 +113,7 @@ func startContendedController(t *testing.T) *contendedController {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.api = controllerclient.EngineOptions{URL: wingclient.APIBaseURL, HTTP: wingclient.NewAPIClient(wingd.APISocketBeside(sock))}
+	c.api = controllerclient.EngineOptions{URL: wingclient.APIBaseURL, HTTP: wingclient.NewAPIClient(sock)}
 
 	c.admission.armed.Store(true)
 	go func() {
@@ -160,12 +160,12 @@ func (c *contendedController) queryAsSecondRun(t *testing.T) {
 	if !status.Running {
 		t.Fatalf("status = %+v, want a running controller", status)
 	}
-	sock, err := wingd.SocketPath(c.home)
+	client, err := wingclient.EnsureDaemon(t.Context(), wingclient.Options{Home: c.home, NoTakeover: true})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("daemon probe = %v; want a live daemon", err)
 	}
-	if info, err := wingclient.Probe(t.Context(), sock); err != nil || info.Draining {
-		t.Fatalf("daemon probe = %+v, %v; want a live daemon", info, err)
+	if err := client.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 

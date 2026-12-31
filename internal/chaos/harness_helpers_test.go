@@ -1094,7 +1094,7 @@ func (h *harness) finishDaemon(process *daemonProcess, force bool) error {
 func (h *harness) sockPath() string {
 	sock, err := wingd.SocketPath(h.home)
 	if err != nil {
-		return filepath.Join(h.home, "wingd", "d.sock")
+		return filepath.Join(h.home, "wingd", "api.sock")
 	}
 	return sock
 }

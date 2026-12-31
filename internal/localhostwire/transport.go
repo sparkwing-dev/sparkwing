@@ -21,7 +21,7 @@ type LocalPeerIdentity struct {
 	SID  string
 }
 
-// LocalDoctorFinding makes incompatible stores, version skew and removed unit verbs actionable.
+// LocalDoctorFinding makes incompatible stores and version skew actionable.
 type LocalDoctorFinding struct {
 	Code, Unit, Message, Hint string
 }

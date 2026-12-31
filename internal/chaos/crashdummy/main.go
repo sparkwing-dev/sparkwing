@@ -91,7 +91,6 @@ func runDaemon(args []string) {
 type finalizeStore func(string)
 
 func (finalizeStore) IsRunTerminal(wingwire.RunID) (bool, error) { return false, nil }
-func (finalizeStore) Ready() error                               { return nil }
 func (f finalizeStore) FinalizeRun(runID string)                 { f(runID) }
 func (f finalizeStore) FinalizeCancelledRuns(runIDs []string, _ string) error {
 	for _, runID := range runIDs {

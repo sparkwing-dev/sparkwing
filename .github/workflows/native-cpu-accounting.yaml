@@ -46,7 +46,7 @@ jobs:
       - name: Verify detached macOS runners
         if: runner.os == 'macOS'
         run: >-
-          go test -count=1 -run '^(TestLocalRunnerStartsDetachedInItsHome|TestForceKillsARunnerOutsideItsOwnSession|TestLocalRunnerJobsInheritItsOpenFileLimit|TestLocalRunnerCommandRaisesItsJobsOpenFileLimit)$'
+          go test -count=1 -run '^(TestLocalRunnerStartsDetachedInItsHome|TestLocalRunnerJobsInheritItsOpenFileLimit|TestLocalRunnerCommandRaisesItsJobsOpenFileLimit)$'
           ./internal/wingd ./cmd/sparkwing
       - name: Verify a runner outlives a controller that launchd stops
         if: runner.os == 'macOS'

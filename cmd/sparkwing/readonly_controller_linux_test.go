@@ -61,7 +61,7 @@ func TestReadOnlyCommandsLeaveAnEmptyHomeWithoutAController(t *testing.T) {
 	if status, err := wingdclient.QueryLocalController(t.Context(), home); !errors.Is(err, wingdclient.ErrNoDaemon) {
 		t.Fatalf("a read-only command started a controller: %+v, %v", status, err)
 	}
-	socket, err := wingd.APISocketPath(home)
+	socket, err := wingd.SocketPath(home)
 	if err != nil {
 		t.Fatal(err)
 	}

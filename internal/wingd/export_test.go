@@ -27,7 +27,6 @@ type FuncRunStore struct {
 	IsTerminal        func(runID string) (bool, error)
 	Finalize          func(runID string)
 	FinalizeCancelled func(runIDs []string, reason string) error
-	NotReady          error
 }
 
 func (f *FuncRunStore) IsRunTerminal(runID wingwire.RunID) (bool, error) {
@@ -55,11 +54,4 @@ func (f *FuncRunStore) FinalizeCancelledRuns(runIDs []string, reason string) err
 		f.FinalizeRun(runID)
 	}
 	return nil
-}
-
-func (f *FuncRunStore) Ready() error {
-	if f == nil {
-		return nil
-	}
-	return f.NotReady
 }

@@ -6,13 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -23,7 +21,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
-	"github.com/sparkwing-dev/sparkwing/internal/wingd/journal"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
@@ -372,60 +369,6 @@ func TestMachineAdmissionCancelByKeyBeforeRequest(t *testing.T) {
 	got := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", input))
 	if got.State != "released" || len(d.ledger.Snapshot().Leases) != 0 {
 		t.Fatalf("late POST escaped cancellation: %+v", got)
-	}
-}
-
-func TestMachineAdmissionOldPinNamesBothVersionsAndUpgrade(t *testing.T) {
-	for _, operation := range []string{"admission_request", "queue_state", "set_priority", "cancel_lease", "drain_request"} {
-		t.Run(operation, func(t *testing.T) {
-			d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
-			d.cfg.Version = "v0.70.0"
-			d.journal = journal.NewWriter(d.layout.dir, 1, nil)
-			server, client := net.Pipe()
-			done := make(chan struct{})
-			go func() { defer close(done); d.refuseLegacyAdmission(server) }()
-			defer client.Close()
-			encoder, decoder := json.NewEncoder(client), json.NewDecoder(client)
-			if err := encoder.Encode(map[string]any{"type": "hello", "payload": map[string]any{"protocol_major": 3, "binary_version": "v0.69.1"}}); err != nil {
-				t.Fatal(err)
-			}
-			var ack map[string]any
-			if err := decoder.Decode(&ack); err != nil {
-				t.Fatal(err)
-			}
-			if err := encoder.Encode(map[string]any{"type": operation, "payload": map[string]any{"run_id": "old-pin"}}); err != nil {
-				t.Fatal(err)
-			}
-			var refusal struct {
-				Type    string `json:"type"`
-				Payload struct {
-					Reason string `json:"type"`
-				} `json:"payload"`
-			}
-			if err := decoder.Decode(&refusal); err != nil {
-				t.Fatal(err)
-			}
-			if refusal.Type != "unsupported" {
-				t.Fatalf("legacy operation returned %q", refusal.Type)
-			}
-			for _, want := range []string{"v0.69.1", "v0.70.0", "sparkwing pipeline upgrade", "sparkwing-runner", "runner.local_admission: false"} {
-				if !strings.Contains(refusal.Payload.Reason, want) {
-					t.Fatalf("refusal missing %q: %s", want, refusal.Payload.Reason)
-				}
-			}
-			<-done
-			d.journal.Close()
-			records, _, err := journal.ReadWithStats(d.layout.dir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(records) != 1 || records[0].Kind != "handshake_refused" || records[0].Data["peer_version"] != "v0.69.1" {
-				t.Fatalf("refusal left no journal record for daemon events: %+v", records)
-			}
-			if len(d.ledger.Snapshot().Leases) != 0 {
-				t.Fatal("legacy peer acquired authority")
-			}
-		})
 	}
 }
 

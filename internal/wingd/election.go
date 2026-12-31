@@ -230,7 +230,7 @@ func (d *Daemon) bindListener() (net.Listener, error) {
 			return nil, errors.Join(err, rerr)
 		}
 		d.cfg.logf("socket directory %s is unsafe; moving to %s", filepath.Dir(d.layout.sock), filepath.Dir(moved.sock))
-		d.layout.sock, d.layout.apiSock = moved.sock, moved.apiSock
+		d.layout.sock = moved.sock
 	}
 }
 

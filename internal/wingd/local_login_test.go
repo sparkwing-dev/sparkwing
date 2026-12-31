@@ -184,7 +184,7 @@ func TestLocalDashboardSignsInOnceThroughSocketMintedLink(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	socketPath, err := APISocketPath(f.home)
+	socketPath, err := SocketPath(f.home)
 	if err != nil {
 		t.Fatal(err)
 	}

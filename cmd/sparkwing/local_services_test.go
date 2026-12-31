@@ -422,7 +422,7 @@ func TestProductionLocalQueueRefusesASilentDaemonPromptly(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		listener, err := net.Listen("unix", wingd.APISocketBeside(sock))
+		listener, err := net.Listen("unix", sock)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -430,7 +430,7 @@ func TestProductionLocalQueueRefusesASilentDaemonPromptly(t *testing.T) {
 		answered := make(chan struct{}, 1)
 		server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if silence == "after probe" && r.URL.Path == "/api/v1/local/controller/probe" {
-				if err := json.NewEncoder(w).Encode(wingwire.HelloAck{ProtocolMajor: wingd.ProtocolMajor, BinaryVersion: installedVersion(), BuildIdentity: wingwire.BuildIdentity}); err != nil {
+				if err := json.NewEncoder(w).Encode(wingwire.HelloAck{BinaryVersion: installedVersion(), BuildIdentity: wingwire.BuildIdentity}); err != nil {
 					t.Error(err)
 				}
 				return

@@ -431,7 +431,7 @@ func awaitLocalRunnerCondition(t *testing.T, ctx context.Context, condition func
 }
 
 func awaitLocalRunnerClaimDrain(ctx context.Context, home string, instance localhostwire.LocalRunnerInstance) error {
-	socket, err := wingd.APISocketPath(home)
+	socket, err := wingd.SocketPath(home)
 	if err != nil {
 		return err
 	}
@@ -568,7 +568,7 @@ func main(){sw.Register("CI",func()sw.Pipeline[sw.NoInputs]{return pipeline{}});
 	runSnapshotGit(t, repo, "add", ".")
 	runSnapshotGit(t, repo, "commit", "-qm", "held schedule")
 	runSnapshotGit(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
-	socket, err := wingd.APISocketPath(home)
+	socket, err := wingd.SocketPath(home)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -662,7 +662,7 @@ func main(){sw.Register("CI",func()sw.Pipeline[sw.NoInputs]{return parent{}});sw
 	if err := json.Unmarshal(output, &receipt); err != nil || receipt.RunID == "" {
 		t.Fatalf("awaiting owner receipt: %s %v", output, err)
 	}
-	socket, err := wingd.APISocketPath(home)
+	socket, err := wingd.SocketPath(home)
 	if err != nil {
 		t.Fatal(err)
 	}

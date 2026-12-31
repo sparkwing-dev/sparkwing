@@ -257,7 +257,7 @@ func burstLocalDiagnostics(t *testing.T, home, handleFile string) {
 	defer cancel()
 	var handle orchestrator.RunHandle
 	if body, err := os.ReadFile(handleFile); err == nil && json.Unmarshal(body, &handle) == nil && handle.RunID != "" {
-		socket, err := wingd.APISocketPath(home)
+		socket, err := wingd.SocketPath(home)
 		if err == nil {
 			transport := wingdclient.NewAPIClient(socket)
 			defer transport.CloseIdleConnections()

@@ -26,7 +26,7 @@ func serveHTTPFixture(t *testing.T, home string, handler http.Handler) {
 	if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	listener, err := wingd.ListenSocket(wingd.APISocketBeside(sock))
+	listener, err := wingd.ListenSocket(sock)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,15 +269,6 @@ func TestCancelledAdmissionCancelsACommittedRequestWhoseResponseWasLost(t *testi
 	}
 	if path := <-cancelled; path != admissionPath+"/requests/by-key/"+key {
 		t.Fatalf("cancelled path %q omitted committed request key %q", path, key)
-	}
-}
-
-func TestEnsureDaemonRefusesAControllerWithoutHTTPAdmission(t *testing.T) {
-	home := shortHome(t)
-	serveHTTPFixture(t, home, http.NotFoundHandler())
-	_, err := EnsureDaemon(t.Context(), Options{Home: home, Version: "test", Spawn: func(string, string) error { t.Error("spawned over an incompatible owner"); return nil }})
-	if !errors.Is(err, errDaemonTooOld) {
-		t.Fatalf("unsupported HTTP controller: %v", err)
 	}
 }
 

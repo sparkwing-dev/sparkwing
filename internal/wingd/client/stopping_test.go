@@ -46,7 +46,7 @@ func TestEnsureDaemonNamesAControllerStillStopping(t *testing.T) {
 		if probes.Add(1) == 3 {
 			cancel()
 		}
-		writeHTTPFixture(w, wingwire.HelloAck{ProtocolMajor: wingd.ProtocolMajor, NativeProtocolMajor: wingd.ProtocolMajor, BinaryVersion: "test", BuildIdentity: wingwire.BuildIdentity, Draining: true})
+		writeHTTPFixture(w, wingwire.HelloAck{BinaryVersion: "test", BuildIdentity: wingwire.BuildIdentity, Draining: true})
 	}))
 	_, err := EnsureDaemon(ctx, Options{Home: home, Version: "test", Spawn: func(string, string) error { t.Error("spawned over a stopping controller"); return nil }})
 	var failure *apierr.Error
@@ -70,7 +70,7 @@ func TestEnsureDaemonAdmitsOnlyTheRunAStoppingControllerStillHolds(t *testing.T)
 				if probes.Add(1) == 3 {
 					cancel()
 				}
-				writeHTTPFixture(w, wingwire.HelloAck{ProtocolMajor: wingd.ProtocolMajor, NativeProtocolMajor: wingd.ProtocolMajor, BinaryVersion: "test", BuildIdentity: wingwire.BuildIdentity, Draining: r.URL.Query().Get("run") != held})
+				writeHTTPFixture(w, wingwire.HelloAck{BinaryVersion: "test", BuildIdentity: wingwire.BuildIdentity, Draining: r.URL.Query().Get("run") != held})
 			}))
 			cl, err := EnsureDaemon(ctx, Options{Home: home, Version: "test", Run: tc.run, Spawn: func(string, string) error { t.Error("spawned over a stopping controller"); return nil }})
 			if tc.wait {
@@ -100,13 +100,13 @@ func TestEnsureDaemonDropsStoppingOnceTheControllerIsGone(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	listener, err := wingd.ListenSocket(wingd.APISocketBeside(sock))
+	listener, err := wingd.ListenSocket(sock)
 	if err != nil {
 		t.Fatal(err)
 	}
 	server := &http.Server{}
 	server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeHTTPFixture(w, wingwire.HelloAck{ProtocolMajor: wingd.ProtocolMajor, NativeProtocolMajor: wingd.ProtocolMajor, BinaryVersion: "test", BuildIdentity: wingwire.BuildIdentity, Draining: true})
+		writeHTTPFixture(w, wingwire.HelloAck{BinaryVersion: "test", BuildIdentity: wingwire.BuildIdentity, Draining: true})
 		// safety: the controller exits right after answering, as a finished stop does.
 		go func() { _ = server.Close() }()
 	})
@@ -117,29 +117,5 @@ func TestEnsureDaemonDropsStoppingOnceTheControllerIsGone(t *testing.T) {
 	var failure *apierr.Error
 	if err == nil || errors.As(err, &failure) && failure.Message == errControllerStillStopping.Message {
 		t.Fatalf("connect after the controller exited = %v", err)
-	}
-}
-
-func TestForcedStopRefusesAnOlderControllerWithoutDraining(t *testing.T) {
-	home := shortHome(t)
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("SPARKWING_HOME", home)
-	requested := make(chan string, 4)
-	serveHTTPFixture(t, home, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requested <- r.URL.RequestURI()
-		http.NotFound(w, r)
-	}))
-	err := Stop(t.Context(), Options{Home: home, ForceRunner: true})
-	var failure *apierr.Error
-	if !errors.As(err, &failure) || !strings.Contains(failure.Message, "predates daemon stop --force") || !strings.Contains(failure.Hint, "daemon restart --force") {
-		t.Fatalf("forced stop against an old controller = %v", err)
-	}
-	if path := <-requested; path != controllerPath+"drain-force" {
-		t.Fatalf("force sent %q to an older controller", path)
-	}
-	select {
-	case path := <-requested:
-		t.Fatalf("force retried against the older controller at %q", path)
-	default:
 	}
 }

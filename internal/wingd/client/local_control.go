@@ -71,7 +71,7 @@ func QueryLocalController(ctx context.Context, home string) (wingd.LocalStatus, 
 		if dialMeansAbsent(err) {
 			return status, ErrNoDaemon
 		}
-		return status, probeFault(sock, "local controller", true, err)
+		return status, probeFault(sock, err)
 	}
 	if status.PID <= 0 || status.Version == "" || status.Activity.Runs < 0 || status.Activity.QueuedTriggers < 0 || status.Activity.HeldLeases < 0 || status.Activity.DashboardConnections < 0 {
 		return wingd.LocalStatus{}, errors.New("wingd/client: invalid local controller status")

@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 
-	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
@@ -67,7 +66,7 @@ func (cl *Client) apiCall(ctx context.Context, method, path string, input, outpu
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-Sparkwing-Version", cl.opts.Version)
-	data, err := apiExchange(NewAPIClient(wingd.APISocketBeside(cl.sock)), request, maxAPIResponseBytes)
+	data, err := apiExchange(NewAPIClient(cl.sock), request, maxAPIResponseBytes)
 	if err != nil {
 		return err
 	}

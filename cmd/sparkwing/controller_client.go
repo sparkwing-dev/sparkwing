@@ -361,7 +361,7 @@ func localControllerOptions(ctx context.Context, home string, query func(context
 		return client.EngineOptions{}, nil, &apierr.Error{Code: hosterr.Unavailable, Message: "local controller has not established API readiness"}
 	}
 	admission, err := wingd.EnsureSocketPath(home)
-	socket := wingd.APISocketBeside(admission)
+	socket := admission
 	if err != nil {
 		return client.EngineOptions{}, nil, err
 	}

@@ -16,7 +16,7 @@ import (
 
 // MintDashboardLogin asks the running controller over api.sock for a one-time dashboard sign-in link.
 func MintDashboardLogin(ctx context.Context, home, host string) (wingd.DashboardLogin, error) {
-	socket, err := wingd.APISocketPath(home)
+	socket, err := wingd.SocketPath(home)
 	if err != nil {
 		return wingd.DashboardLogin{}, err
 	}

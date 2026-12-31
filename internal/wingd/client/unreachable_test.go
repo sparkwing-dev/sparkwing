@@ -85,33 +85,6 @@ func TestQuery_AbsentSocketStaysNoDaemon(t *testing.T) {
 	}
 }
 
-func TestProbe_TellsAnUnreachableSocketFromAnAbsentOne(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root reaches a socket whatever its directory mode")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	absent := shortHome(t)
-	absentSock, err := wingd.EnsureSocketPath(absent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Probe(ctx, absentSock); !errors.Is(err, ErrNoDaemon) {
-		t.Errorf("probe of an unserved socket: got %v, want ErrNoDaemon", err)
-	}
-
-	blocked := shortHome(t)
-	blockSocket(t, blocked)
-	blockedSock, err := wingd.EnsureSocketPath(blocked)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Probe(ctx, blockedSock); !errors.Is(err, errDaemonUnreachable) {
-		t.Errorf("probe of a blocked socket: got %v, want errDaemonUnreachable", err)
-	}
-}
-
 func TestDaemonUnreachable_DoesNotClaimAnUnobservedExit(t *testing.T) {
 	home := shortHome(t)
 	logPath, err := wingd.LogPath(home)

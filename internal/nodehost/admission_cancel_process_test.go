@@ -45,7 +45,7 @@ func cancelMachineLease(ctx context.Context, home, runID string) (bool, error) {
 		return false, err
 	}
 	request.Header.Set("Content-Type", "application/json")
-	client := wingdclient.NewAPIClient(wingd.APISocketBeside(socket))
+	client := wingdclient.NewAPIClient(socket)
 	defer client.CloseIdleConnections()
 	response, err := client.Do(request)
 	if err != nil {

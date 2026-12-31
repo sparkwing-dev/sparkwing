@@ -5,17 +5,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
 func TestMatchingProtocolRejectsAnUnorderedCrossBuildHandshake(t *testing.T) {
-	ack := wingwire.HelloAck{ProtocolMajor: wingd.ProtocolMajor, NativeProtocolMajor: wingd.ProtocolMajor, BinaryVersion: "v1.0.0"}
+	ack := wingwire.HelloAck{BinaryVersion: "v1.0.0"}
 	err := buildMismatch("(devel)", ack)
 	if !errors.Is(err, errBuildMismatch) {
 		t.Fatalf("buildMismatch error = %v, want errBuildMismatch", err)
 	}
-	for _, want := range []string{"(devel)", "v1.0.0", "same protocol major"} {
+	for _, want := range []string{"(devel)", "v1.0.0"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("build mismatch error %q omits %q", err, want)
 		}
@@ -23,7 +22,7 @@ func TestMatchingProtocolRejectsAnUnorderedCrossBuildHandshake(t *testing.T) {
 }
 
 func TestMatchingProtocolAcceptsTheExactSameBuild(t *testing.T) {
-	ack := wingwire.HelloAck{ProtocolMajor: wingd.ProtocolMajor, BinaryVersion: "v1.0.0", BuildIdentity: wingwire.BuildIdentity}
+	ack := wingwire.HelloAck{BinaryVersion: "v1.0.0", BuildIdentity: wingwire.BuildIdentity}
 	if err := buildMismatch("v1.0.0", ack); err != nil {
 		t.Fatalf("exact build rejected: %v", err)
 	}
@@ -33,7 +32,6 @@ func TestMatchingProtocolRejectsOldOrMissingNonBlockingBuildIdentityAtSameDispla
 	for _, buildIdentity := range []string{"wingwire-v1-liveness", ""} {
 		t.Run(buildIdentity, func(t *testing.T) {
 			ack := wingwire.HelloAck{
-				ProtocolMajor: wingd.ProtocolMajor,
 				BinaryVersion: "v1.0.0",
 				BuildIdentity: buildIdentity,
 			}
@@ -46,32 +44,10 @@ func TestMatchingProtocolRejectsOldOrMissingNonBlockingBuildIdentityAtSameDispla
 
 func TestMatchingProtocolAcceptsDifferentDisplayVersionsWithSameBuildIdentity(t *testing.T) {
 	ack := wingwire.HelloAck{
-		ProtocolMajor: wingd.ProtocolMajor,
 		BinaryVersion: "v0.31.0-dev+e91a2fe1",
 		BuildIdentity: wingwire.BuildIdentity,
 	}
 	if err := buildMismatch("(devel)", ack); err != nil {
 		t.Fatalf("same protocol build identity rejected: %v", err)
-	}
-}
-
-func TestProtocolTooOldNamesBothMajorsAndNoPinTarget(t *testing.T) {
-	ack := wingwire.HelloAck{
-		ProtocolMajor:       wingd.ProtocolMajor + 1,
-		NativeProtocolMajor: wingd.ProtocolMajor + 1,
-		BinaryVersion:       "v0.22.0-dev+b9ade496",
-	}
-	err := protocolTooOld("", ack)
-	if !errors.Is(err, errProtocolTooOld) {
-		t.Fatalf("error %v does not match the sentinel", err)
-	}
-	msg := err.Error()
-	for _, want := range []string{"v0.22.0-dev+b9ade496", "protocol"} {
-		if !strings.Contains(msg, want) {
-			t.Errorf("message %q omits %q", msg, want)
-		}
-	}
-	if strings.Contains(msg, "v0.22.0-dev+b9ade496 or newer") {
-		t.Errorf("message %q pins to an unusable dev stamp", msg)
 	}
 }

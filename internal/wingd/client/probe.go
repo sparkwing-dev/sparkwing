@@ -4,90 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"time"
-
-	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
 const probeTimeout = time.Second
 
-type DaemonInfo struct {
-	Socket string
-
-	ProtocolMajor int
-
-	BinaryVersion string
-
-	// StoreSchemaVersion is the runs-store schema the daemon's binary
-	// understands, or 0 from a daemon that predates the field.
-	StoreSchemaVersion int
-
-	// StoreReady reports whether the daemon holds an open handle on the
-	// runs store file that is there now. Nil from a daemon that predates
-	// the field, where StoreError is empty too.
-	StoreReady *bool
-
-	// StoreError is why the daemon's own store handle is unusable, empty
-	// when it is usable and from a daemon that predates the field.
-	StoreError string
-
-	// APIReady reports whether the daemon serves the controller HTTP API on
-	// its api.sock. Nil from a daemon that predates the field.
-	APIReady *bool
-
-	// APIError is why that socket is unbound, empty when it is bound and
-	// from a daemon that predates the field.
-	APIError string
-
-	Draining bool
-}
-
-// probeDeadline bounds one probe exchange. A probe holds no lease and has no
-// reconnect path, so it reads under its own ceiling as well as the caller's,
-// whichever falls first. It reports whether its own ceiling is the binding
-// one, which is what separates a daemon that answers nothing from a caller
-// who ran out of budget.
-func probeDeadline(ctx context.Context) (deadline time.Time, ownCeiling bool) {
-	own := time.Now().Add(probeTimeout)
-	if callers, ok := ctx.Deadline(); ok && callers.Before(own) {
-		return callers, false
-	}
-	return own, true
-}
-
 // probeFault names a daemon that took the connection and then said nothing.
 // A read timeout on its own reads like a flaky link, which sends an operator
 // after the wrong fault: the socket is held and the process behind it has to
-// be stopped before anything can serve this home again. The claim is made
-// only against the probe's own ceiling, because a caller who allowed less
-// than that has learned nothing about the daemon.
-func probeFault(sock, verb string, ownCeiling bool, err error) error {
-	if ownCeiling && (errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, context.DeadlineExceeded)) {
+// be stopped before anything can serve this home again.
+func probeFault(sock string, err error) error {
+	if errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
 		return fmt.Errorf("%w at %s: %w", errDaemonWedged, sock, err)
 	}
-	return fmt.Errorf("wingd/client: %s %s: %w", verb, sock, err)
-}
-
-func Probe(ctx context.Context, sock string) (DaemonInfo, error) {
-	deadline, ownCeiling := probeDeadline(ctx)
-	ctx, cancel := context.WithDeadline(ctx, deadline)
-	defer cancel()
-	cl := &Client{sock: sock}
-	var ack wingwire.HelloAck
-	if err := cl.apiCall(ctx, http.MethodGet, controllerPath+"probe", nil, &ack); err != nil {
-		if dialMeansAbsent(err) {
-			return DaemonInfo{}, ErrNoDaemon
-		}
-		if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
-			return DaemonInfo{}, unreachable(sock, err)
-		}
-		return DaemonInfo{}, probeFault(sock, "probe", ownCeiling, err)
-	}
-	return DaemonInfo{
-		Socket: sock, ProtocolMajor: ack.ProtocolMajor, BinaryVersion: ack.BinaryVersion,
-		StoreSchemaVersion: ack.StoreSchemaVersion, StoreReady: ack.StoreReady, StoreError: ack.StoreError,
-		APIReady: ack.APIReady, APIError: ack.APIError, Draining: ack.Draining,
-	}, nil
+	return fmt.Errorf("wingd/client: local controller %s: %w", sock, err)
 }

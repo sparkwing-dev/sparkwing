@@ -83,7 +83,7 @@ func TestWindowsLocalTransportCarriesClientSID(t *testing.T) {
 func TestWindowsLocalTransportListenerOwnership(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	path := filepath.Join(t.TempDir(), "d.sock")
+	path := filepath.Join(t.TempDir(), "api.sock")
 	listener, err := bindSocket(path)
 	if err != nil {
 		t.Fatal(err)
@@ -183,7 +183,7 @@ func TestWindowsListenerCloseCancelsPendingAuthentication(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := make(chan error, 1)
-	go func() { result <- checkPeerCredentials(connection) }()
+	go func() { _, err := acceptedPeerIdentity(connection); result <- err }()
 	if err := listener.Close(); err != nil {
 		t.Fatal(err)
 	}
