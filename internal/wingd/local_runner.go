@@ -77,15 +77,9 @@ func (d *Daemon) localRunnerHTTP(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		peer, verified := localhostwire.LocalPeer(r.Context())
-		owner, err := controllerPeerIdentity()
-		if !verifiedSocketPeer(r.Context()) || !verified || err != nil {
-			writeLoginFailure(w, &apierr.Error{Code: hosterr.Unauthenticated, Message: "runner lifecycle requires a verified local socket peer"})
-			return
-		}
-		subject, err := LocalSubject(peer, owner)
-		if err != nil {
-			writeLoginFailure(w, &apierr.Error{Code: hosterr.Forbidden, Message: err.Error()})
+		peer, subject, refusal := socketPeerSubject(r.Context(), "runner lifecycle", controllerPeerIdentity)
+		if refusal != nil {
+			writeLoginFailure(w, refusal)
 			return
 		}
 		registry, ok := d.cfg.Runs.(LocalRunnerStore)
@@ -140,6 +134,7 @@ func (d *Daemon) localRunnerHTTP(next http.Handler) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		var err error
 		switch parts[1] {
 		case "activate":
 			release, ok := d.admitRunnerChange()

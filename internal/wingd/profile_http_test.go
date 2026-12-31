@@ -57,7 +57,7 @@ func TestDaemonProfileServesOnlyTheControllerAccount(t *testing.T) {
 		other := *owner.UID + 1
 		foreign.UID = &other
 	}
-	if got := profileRequest(t, t.Context(), "type=heap", true, foreign); got.Code != http.StatusUnauthorized || bytes.HasPrefix(got.Body.Bytes(), gzipMagic) {
+	if got := profileRequest(t, t.Context(), "type=heap", true, foreign); got.Code != http.StatusForbidden || bytes.HasPrefix(got.Body.Bytes(), gzipMagic) {
 		t.Fatalf("foreign account: HTTP %d", got.Code)
 	}
 	if got := profileRequest(t, t.Context(), "type=heap", false, owner); got.Code != http.StatusUnauthorized || bytes.HasPrefix(got.Body.Bytes(), gzipMagic) {
