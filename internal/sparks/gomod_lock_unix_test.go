@@ -31,7 +31,7 @@ func TestAddReplaceDirectiveNeverShowsGoAHalfWrittenFile(t *testing.T) {
 				return
 			default:
 			}
-			if err := addReplaceDirective(project, "example.com/dep", "./sparks/dep"); err != nil {
+			if err := addReplaceDirective(t.Context(), project, "example.com/dep", "./sparks/dep"); err != nil {
 				done <- err
 				return
 			}

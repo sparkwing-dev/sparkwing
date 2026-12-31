@@ -4,6 +4,7 @@ package userconfig
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -135,7 +136,7 @@ func update(path, section, what string, out, value any, change func(found bool) 
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	unlock, err := lock(path)
+	unlock, err := waitToEdit(context.Background(), path, func() (func(), error) { return lock(path) })
 	if err != nil {
 		return err
 	}
@@ -517,7 +518,7 @@ func lock(path string) (func(), error) {
 		}
 		return release(f), nil
 	}
-	return nil, fmt.Errorf("%s kept changing", lockPath)
+	return nil, fmt.Errorf("could not lock settings: another program keeps replacing %s; run this again when it has finished", lockPath)
 }
 
 func release(f *os.File) func() {

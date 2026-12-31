@@ -531,13 +531,13 @@ func pinChanged(path string) error {
 	return &apierr.Error{Code: apierr.Conflict, Message: "Repository pin changed during upgrade verification: " + path, Hint: "Review the concurrent edit, then retry sparkwing pipeline upgrade."}
 }
 
-func writePin(path string, current pinFile, body []byte) error {
+func writePin(ctx context.Context, path string, current pinFile, body []byte) error {
 	name := filepath.Base(path)
 	if current.missing || name != "go.mod" && name != "go.sum" {
 		return atomicWrite(path, body, current.mode)
 	}
 	// safety: go does not take the project lock, so its edits are caught under the file's own.
-	return userconfig.EditUnderFileLock(path, func(found []byte) ([]byte, error) {
+	return userconfig.EditUnderFileLock(ctx, path, func(found []byte) ([]byte, error) {
 		if !bytes.Equal(found, current.body) {
 			return nil, pinChanged(path)
 		}
@@ -580,14 +580,14 @@ func applyPinEdits(ctx context.Context, project *userconfig.LockedProject, edits
 		return err
 	}
 	for i, edit := range edits {
-		if err := writePin(filepath.Join(checkout, edit.Path), originals[i], edit.After); err != nil {
+		if err := writePin(ctx, filepath.Join(checkout, edit.Path), originals[i], edit.After); err != nil {
 			result := err
 			for j := i - 1; j >= 0; j-- {
 				path := filepath.Join(checkout, edits[j].Path)
 				if originals[j].missing {
 					result = errors.Join(result, os.Remove(path))
 				} else {
-					result = errors.Join(result, writePin(path, pinFile{body: edits[j].After, mode: originals[j].mode}, originals[j].body))
+					result = errors.Join(result, writePin(context.WithoutCancel(ctx), path, pinFile{body: edits[j].After, mode: originals[j].mode}, originals[j].body))
 				}
 			}
 			return result

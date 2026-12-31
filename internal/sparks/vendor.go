@@ -90,7 +90,7 @@ func installVendored(ctx context.Context, project *userconfig.LockedProject, mod
 	if err := makeTreeWritable(dest); err != nil {
 		return fmt.Errorf("sparks: make %s writable: %w", dest, err)
 	}
-	if err := addReplaceDirective(project, modulePath, relReplace); err != nil {
+	if err := addReplaceDirective(ctx, project, modulePath, relReplace); err != nil {
 		return err
 	}
 	return goModTidy(ctx, project)
@@ -224,9 +224,9 @@ func makeTreeWritable(root string) error {
 	})
 }
 
-func addReplaceDirective(project *userconfig.LockedProject, modulePath, relReplace string) error {
+func addReplaceDirective(ctx context.Context, project *userconfig.LockedProject, modulePath, relReplace string) error {
 	goModPath := filepath.Join(project.Dir(), goModFilename)
-	err := userconfig.EditUnderFileLock(goModPath, func(raw []byte) ([]byte, error) {
+	err := userconfig.EditUnderFileLock(ctx, goModPath, func(raw []byte) ([]byte, error) {
 		f, err := modfile.Parse(goModPath, raw, nil)
 		if err != nil {
 			return nil, err

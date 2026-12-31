@@ -66,7 +66,7 @@ func writeOverlay(ctx context.Context, sparkwingDir string, resolved map[string]
 	if err := createMissing(overlayPath); err != nil {
 		return false, err
 	}
-	if err := userconfig.EditUnderFileLock(overlayPath, func([]byte) ([]byte, error) { return overlayBytes, nil }); err != nil {
+	if err := userconfig.EditUnderFileLock(ctx, overlayPath, func([]byte) ([]byte, error) { return overlayBytes, nil }); err != nil {
 		return false, fmt.Errorf("sparks: write overlay: %w", err)
 	}
 

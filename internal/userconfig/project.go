@@ -12,7 +12,7 @@ import (
 )
 
 // safety: an edit takes milliseconds, so a wait this long means another command is busy and the user should know.
-const projectLockNotice = time.Second
+const lockNotice = time.Second
 
 var unlockableWarned sync.Map
 
@@ -51,32 +51,40 @@ func (p *LockedProject) Unlock() { p.unlock() }
 // warns on stderr and returns anyway. The only error is ctx ending first.
 func LockProject(ctx context.Context, dir string) (*LockedProject, error) {
 	root := filepath.Dir(dir)
+	unlock, err := waitToEdit(ctx, root, func() (func(), error) { return acquireProject(root) })
+	if err != nil {
+		if errors.Is(err, ctx.Err()) {
+			return nil, err
+		}
+		unlock = unlocked(root, err)
+	}
+	return &LockedProject{dir, unlock}, nil
+}
+
+func waitToEdit(ctx context.Context, name string, acquire func() (func(), error)) (func(), error) {
 	type result struct {
 		unlock func()
 		err    error
 	}
 	acquired := make(chan result, 1)
 	go func() {
-		unlock, err := acquireProject(root)
+		unlock, err := acquire()
 		acquired <- result{unlock, err}
 	}()
-	notice := time.After(projectLockNotice)
+	notice := time.After(lockNotice)
 	for {
 		select {
 		case got := <-acquired:
-			if err := got.err; err != nil {
-				return &LockedProject{dir, unlocked(root, err)}, nil
-			}
-			return &LockedProject{dir, got.unlock}, nil
+			return got.unlock, got.err
 		case <-notice:
-			fmt.Fprintf(os.Stderr, "sparkwing: waiting for another sparkwing command to finish editing %s; press Ctrl-C to stop waiting\n", root)
+			fmt.Fprintf(os.Stderr, "sparkwing: waiting for another command to finish editing %s; press Ctrl-C to stop waiting\n", name)
 		case <-ctx.Done():
 			go func() {
 				if got := <-acquired; got.err == nil {
 					got.unlock()
 				}
 			}()
-			return nil, fmt.Errorf("wait to edit %s: %w", root, ctx.Err())
+			return nil, fmt.Errorf("wait to edit %s: %w", name, ctx.Err())
 		}
 	}
 }
@@ -86,17 +94,27 @@ func LockProject(ctx context.Context, dir string) (*LockedProject, error) {
 // write. The go command guards go.mod and go.sum the same way, so neither loses
 // the other's edit or reads half of it. The file is overwritten in place because
 // that lock belongs to the file, not to its name. An error from edit or from a
-// write leaves the old content; a process killed during the write can still
-// leave the file torn.
-func EditUnderFileLock(path string, edit func([]byte) ([]byte, error)) (err error) {
+// write, or ctx ending before the lock is free, leaves the old content; a process
+// killed during the write can still leave the file torn.
+func EditUnderFileLock(ctx context.Context, path string, edit func([]byte) ([]byte, error)) (err error) {
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		return err
 	}
-	if err := flockWait(f); err != nil {
-		return errors.Join(fmt.Errorf("lock %s: %w", path, err), f.Close())
+	var closeErr error
+	unlock, err := waitToEdit(ctx, path, func() (func(), error) {
+		if err := flockWait(f); err != nil {
+			return nil, errors.Join(fmt.Errorf("lock %s: %w", path, err), f.Close())
+		}
+		return func() { closeErr = errors.Join(flockUnlock(f), f.Close()) }, nil
+	})
+	if err != nil {
+		return err
 	}
-	defer func() { err = errors.Join(err, flockUnlock(f), f.Close()) }()
+	defer func() {
+		unlock()
+		err = errors.Join(err, closeErr)
+	}()
 	before, err := io.ReadAll(f)
 	if err != nil {
 		return err
