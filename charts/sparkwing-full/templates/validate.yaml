@@ -57,6 +57,9 @@
 {{- if and (eq $c.deployment "cloud") (ne $c.store "postgres") -}}
 {{- fail "sparkwing-full: controller.deployment=cloud needs controller.store=postgres" -}}
 {{- end -}}
+{{- if and (not $c.externalURL) (empty $c.extraArgs) (or (eq $c.deployment "cloud") (not $c.dataStore.s3URL)) -}}
+{{- fail "sparkwing-full: controller.externalURL is empty. The controller reads it as --external-url and refuses to start without it when controller.dataStore.s3URL is empty or controller.deployment=cloud. Set it to the address runners use to reach the controller: an https URL, or an http URL of a Kubernetes Service (*.svc or *.svc.cluster.local)" -}}
+{{- end -}}
 {{- if not (kindIs "invalid" (index .Values.ingress "allowInsecure")) -}}
 {{- fail "sparkwing-full: ingress.allowInsecure was removed. Delete it from your values and configure ingress.tls for TLS on the ingress (for example, cert-manager with Let's Encrypt), or disable ingress and use kubectl port-forward" -}}
 {{- end -}}

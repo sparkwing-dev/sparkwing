@@ -429,10 +429,11 @@ must also set `controller.dataStore.s3URL`; the chart refuses an ephemeral
 values and command arguments. Initialize and verify the PostgreSQL data before
 starting the controller against it.
 
-Filesystem node outputs use signed URLs on the controller. Behind a proxy, set
-the controller's `--external-url` to the address runners can reach. Without that
-setting, the URLs use the controller's listener address. Uploads and downloads
-use the signed URL's authority and carry no runner token.
+Filesystem node outputs use signed URLs on the controller. Set
+`controller.externalURL`, which the chart passes as `--external-url`, to the
+address runners use to reach the controller. The chart refuses to render without
+an external URL when the controller keeps its data on the filesystem. Uploads
+and downloads use the signed URL's authority and carry no runner token.
 
 Working-tree source bundles use the source-bundle authority and upload contract.
 Native intake and bundle ownership remain integration requirements. The bundle

@@ -255,7 +255,9 @@ controller:
 
   # Base URL the controller answers on from outside the cluster
   # (--external-url), such as https://sparkwing.example.com. Sign-in
-  # callbacks and links the controller hands out start here.
+  # callbacks and links the controller hands out start here. Required when
+  # dataStore.s3URL is empty, because runners transfer data and logs through
+  # this URL, and when deployment=cloud.
   externalURL: ""
 
   # Proxy networks allowed to supply X-Forwarded-For for logs and per-IP limits.
