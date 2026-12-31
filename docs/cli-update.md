@@ -21,7 +21,7 @@ Update installed machine software using verified release assets. Re-render manag
 | `-h, --help` | Show command help without executing. |
 | `--help-all` | Include uncommon flags in command help. |
 | `--dry-run` | Show what would change without changing anything. |
-| `--force` | Replace an existing object. |
+| `--force` | Install a version older than the installed CLI. |
 | `--override-hold` | Allow the update to go past the operator's version hold. |
 | `--version TAG` | CLI release tag to install instead of the latest release. |
 

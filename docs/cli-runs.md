@@ -272,7 +272,7 @@ JSON emits matching records and a page record with next_cursor and truncated. Qu
 | `--help-all` | Include uncommon flags in command help. |
 | `--run RUN_ID` | Run ID or per-team run number. |
 | `--job JOB` | Job within the selected run. |
-| `--grep PATTERN` | Show only log lines matching this text. |
+| `--grep PATTERN` | Show only log lines matching this text. Required. |
 | `--since DURATION` | Search only runs that started within this lookback, such as 24h, 7d or 2w; 0 sets no bound, and the later of --since and --started-after wins. With --run, search only lines within it. |
 | `--profile NAME` | Controller connection profile from your config. Without it, or with --profile=, the command uses the local controller. |
 | `--pipeline NAME` | Pipeline name. |
@@ -281,7 +281,7 @@ JSON emits matching records and a page record with next_cursor and truncated. Qu
 | `--sha PREFIX` | Search only runs whose commit SHA starts with this prefix, ignoring case; prefix with ! to exclude. |
 | `--started-after DATE` | Search only runs that started at or after this time: today, yesterday, a lookback such as 7d, YYYY-MM-DD, YYYY-MM-DD HH:MM:SS or RFC 3339, in local time. |
 | `--started-before DATE` | Search only runs that started at or before this time, in the same formats as --started-after. |
-| `--limit N` | Maximum number of records to print, at least one. Continue with --cursor when more exist. |
+| `--limit N` | Maximum number of runs searched per page, 50 by default and at least one. Continue with --cursor when more exist. |
 | `--max-matches N` | Most matching lines returned from each job or owner log, 5 by default; zero removes the cap. |
 | `-q, --quiet` | Print each matching run ID once instead of the matching lines. |
 | `--cursor CURSOR` | Continue from next_cursor using the same filters. |
@@ -375,7 +375,7 @@ JSON emits tagged log records. Plain emits log lines. Pretty starts each line wi
 | `-C, --checkout PATH` | Resolve the project from this local checkout path. |
 | `-h, --help` | Show command help without executing. |
 | `--help-all` | Include uncommon flags in command help. |
-| `--run RUN_ID` | Run ID or per-team run number. |
+| `--run RUN_ID` | Run ID or per-team run number. Required. |
 | `--job JOB` | Job within the selected run. |
 | `--tail N` | Print only the last N lines of each job or owner log; by default every line is printed. |
 | `--head N` | Print only the first N lines of each job or owner log; cannot be combined with --tail. |

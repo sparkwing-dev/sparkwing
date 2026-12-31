@@ -140,7 +140,7 @@ The local runner and the jobs it holds keep running through the restart; the rep
 | `-C, --checkout PATH` | Resolve the project from this local checkout path. |
 | `-h, --help` | Show command help without executing. |
 | `--help-all` | Include uncommon flags in command help. |
-| `--force` | Replace an existing object. |
+| `--force` | Restart the installed controller even when it already runs this CLI's version. |
 
 ### Examples
 
