@@ -230,7 +230,6 @@ const (
 	LayerDefault         Layer = "default"
 	LayerOperatorTeam    Layer = "operator.team"
 	LayerOperatorGlobal  Layer = "operator.global"
-	LayerOperatorProfile Layer = "operator.profile"
 )
 
 // safety: SettingOrigin allows C4 errors to name source, file, key and line.

@@ -11,7 +11,6 @@ import (
 // Source preserves the origin needed to explain a refusal without leaking values.
 type Source string
 
-// Sources are ordered by precedence.
 const (
 	Flag            Source = "flag"
 	Env             Source = "env"
@@ -21,6 +20,7 @@ const (
 	code            Source = "code"
 	machine         Source = "machine"
 	Default         Source = "default"
+	teamDB          Source = "operator.team"
 	GlobalDB        Source = "operator.global"
 )
 
@@ -101,10 +101,11 @@ type ExpansionInputs struct {
 	Context Context
 }
 
-// originLayers is the complete C4-to-C1 mapping; operator sources remain distinguishable.
+// safety: every layer the store or a client stamps on a sealed setting needs an entry,
+// or plan resolution refuses the run.
 var originLayers = map[Source]runspec.Layer{
 	Flag: runspec.LayerFlag, Env: runspec.LayerEnv, sourceRun: runspec.LayerSealed,
 	projectPipeline: runspec.LayerProjectPipeline, projectDefaults: runspec.LayerProjectDefaults,
 	code: runspec.LayerCode, machine: runspec.LayerMachine, Default: runspec.LayerDefault,
-	GlobalDB: runspec.LayerOperatorGlobal,
+	teamDB: runspec.LayerOperatorTeam, GlobalDB: runspec.LayerOperatorGlobal,
 }

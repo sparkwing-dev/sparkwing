@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"reflect"
 	"testing"
 	"time"
@@ -86,13 +87,18 @@ func planFixtureWithInput(t *testing.T, dispatch runspec.Dispatch, change func(*
 	if err != nil {
 		t.Fatal(err)
 	}
+	return tenant, planAcceptanceFor(t, tenant, admitted, in.Authority, *now), now
+}
+
+func planAcceptanceFor(t *testing.T, tenant *Tenant, admitted AdmissionResult, parent capability.AuthorityRef, now time.Time) PlanAcceptance {
+	t.Helper()
 	owner := authorityRoot("planner", "a")
-	owner.Parent = &in.Authority
+	owner.Parent = &parent
 	owner.Issuance = capability.Award
 	owner.Grants = []capability.Grant{capability.NodeResult}
 	owner.Unit = capability.UnitTrigger
 	owner.Binding = capability.Binding{Kind: capability.BindingTrigger, RunID: admitted.RunID, Holder: "host", Generation: 1}
-	if dispatch == runspec.DispatchController {
+	if admitted.Request.Request.Dispatch == runspec.DispatchController {
 		owner.Unit = capability.UnitPlan
 		owner.Binding.Kind = capability.BindingRun
 	}
@@ -107,8 +113,7 @@ func planFixtureWithInput(t *testing.T, dispatch runspec.Dispatch, change func(*
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := PlanAcceptance{RunID: admitted.RunID, Actor: runstate.Actor{Kind: runstate.ActorRunHost, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: "planner"}, CapabilityPrefix: "planner", Owner: runstate.OwnerLeaseRef{Kind: runstate.OwnerTrigger, EvalFence: runspec.EvalFence{RunID: runspec.RunID(admitted.RunID), Holder: "host", Generation: 1}}}, Seal: runspec.SealInput{Declarations: runspec.CheckoutDeclarations{Version: 1}, Request: admitted.Request, Plan: raw, Resolved: runspec.Resolved{Args: map[string]string{"message": "hello"}, SecretArgs: []string{}, Settings: resolved, Guards: runspec.Guards{Passed: true}}}}
-	return tenant, request, now
+	return PlanAcceptance{RunID: admitted.RunID, Actor: runstate.Actor{Kind: runstate.ActorRunHost, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: "planner"}, CapabilityPrefix: "planner", Owner: runstate.OwnerLeaseRef{Kind: runstate.OwnerTrigger, EvalFence: runspec.EvalFence{RunID: runspec.RunID(admitted.RunID), Holder: "host", Generation: 1}}}, Seal: runspec.SealInput{Declarations: runspec.CheckoutDeclarations{Version: 1}, Request: admitted.Request, Plan: raw, Resolved: runspec.Resolved{Args: maps.Clone(admitted.Request.Request.RequestedArgs), SecretArgs: []string{}, Settings: resolved, Guards: runspec.Guards{Passed: true}}}}
 }
 
 func TestAdmissionAllocatesSealsAndIdempotencyAtomically(t *testing.T) {
@@ -789,6 +794,40 @@ func TestAdmissionRouteNarrowsSealedRequirements(t *testing.T) {
 	}
 	if !reflect.DeepEqual(request.Request.Options.Requires.Value, []string{"linux"}) {
 		t.Fatal("intake mutated caller options")
+	}
+}
+
+func TestAppRunPlacedByItsTeamGetsItsPlanAccepted(t *testing.T) {
+	for name, place := range map[string]string{
+		"pool rule":     `INSERT INTO pool_access_rules(team,id,pool,repo_key,route,created_by,created_at) VALUES ('a','route','prod','gh:701','true','owner',1)`,
+		"runner choice": `UPDATE github_app_automation SET runner='pool=prod'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, tenant, request := appAdmissionFixture(t, true, "signed")
+			defer s.Close()
+			rewriteSchemaExec(t, s.db, place)
+			admitted, err := tenant.AdmitGitHubAppRun(t.Context(), request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := admitted.Request.Request.Options.Requires; !reflect.DeepEqual(got.Value, []string{"pool=prod"}) || got.Origin.Layer != runspec.LayerOperatorTeam {
+				t.Fatalf("sealed requirements=%+v", got)
+			}
+			member := authorityRoot("member", "a")
+			member.Grants = []capability.Grant{capability.RunsWrite, capability.RunsControl}
+			authorityPersist(t, s, member)
+			parent := capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: "member"}
+			plan := planAcceptanceFor(t, tenant, admitted, parent, s.now())
+			plan.Seal.Resolved.DefaultBranch = runspec.Optional[string]{Set: true, Value: "main"}
+			plan.Seal.Resolved.DefaultBranchSource = runspec.DefaultBranchApp
+			accepted, err := tenant.AcceptPlan(t.Context(), plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := accepted.Spec.Resolved.Settings.Jobs["job"].Requires.Value; !reflect.DeepEqual(got, []string{"pool=prod"}) {
+				t.Fatalf("planned job requires %v", got)
+			}
+		})
 	}
 }
 

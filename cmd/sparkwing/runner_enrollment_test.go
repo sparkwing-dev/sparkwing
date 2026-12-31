@@ -388,7 +388,7 @@ func TestRunnerEnrollmentRejectsBadRepoPattern(t *testing.T) {
 
 func TestRunnerEnrollmentRejectsCloudLabels(t *testing.T) {
 	err := validateRunnerEnrollment(userconfig.RunnerConfig{Labels: []string{"sparkwing-16cpu"}})
-	if err == nil || !strings.Contains(err.Error(), "belong to Sparkwing Cloud") {
+	if err == nil || !strings.HasPrefix(err.Error(), "runner.labels") || !strings.Contains(err.Error(), "belong to Sparkwing Cloud") {
 		t.Fatalf("Cloud label enrollment: %v", err)
 	}
 }

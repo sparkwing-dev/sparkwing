@@ -1,6 +1,5 @@
 package settings
 
-// table defines the sources and resolution phase for settings owned here.
 func table() []rule {
 	return []rule{
 		{Key: "profile", Sources: []Source{Flag, sourceRun, projectPipeline, Default}},
