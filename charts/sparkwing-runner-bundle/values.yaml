@@ -5,13 +5,6 @@
 # default. In addition to controller.url, explicitly set repository and
 # tag for every enabled image to a mutually compatible build or mirror
 # until a corrected release is published.
-#
-# Sections, in roughly the order operators care about:
-#   1. controller.*          -- where to claim work from
-#   2. runner.*              -- the work-claiming pool
-#   4. serviceAccount.*      -- shared SA for runner pods
-#   5. secrets.*             -- references to pre-created Secrets
-#   6. image / imagePullSecrets -- shared image policy
 
 # -----------------------------------------------------------------------
 # 1. Controller (the orchestrator this runner pool claims work from).
