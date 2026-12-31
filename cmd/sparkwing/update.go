@@ -82,8 +82,11 @@ func updateBinary(version string, force, overrideHold bool) (updateReceipt, erro
 		return result, errors.New("update: installed destination could not be established")
 	}
 	currentFile, err := os.Lstat(currentBin)
-	if err != nil || !currentFile.Mode().IsRegular() {
-		return result, errors.New("update: installed destination must be an existing regular file")
+	if err != nil {
+		return result, fmt.Errorf("update: inspect installed destination: %w", err)
+	}
+	if !currentFile.Mode().IsRegular() {
+		return result, fmt.Errorf("update: installed destination %s is not a regular file; install sparkwing as a regular file there", currentBin)
 	}
 	result.Before = identity
 	hold := resolveVersionHold()
@@ -91,6 +94,7 @@ func updateBinary(version string, force, overrideHold bool) (updateReceipt, erro
 		return result, fmt.Errorf("update refused: %s", hold.Error)
 	}
 	targetRevision, revisionErr := publishedVersionRevision(ctx, identity, resolved)
+	lookupFailed := revisionErr != nil && !errors.Is(revisionErr, errNotPseudoVersion)
 	verified, local, provenanceReason := installedReleaseProvenance(ctx, identity)
 	if revisionErr == nil {
 		if reconciled, ok := reconcilePublishedVersionAtRevision(identity, resolved, targetRevision); ok {
@@ -98,6 +102,9 @@ func updateBinary(version string, force, overrideHold bool) (updateReceipt, erro
 			current = identity.Version
 			verified, local, provenanceReason = true, false, ""
 		}
+	}
+	if lookupFailed {
+		provenanceReason = opsview.DisplayText(revisionErr.Error())
 	}
 	if resolved == current && verified {
 		result.Status = "current"
@@ -123,7 +130,9 @@ func updateBinary(version string, force, overrideHold bool) (updateReceipt, erro
 			return result, fmt.Errorf("update: %s is older than the installed %s; re-run with --force to downgrade", resolved, current)
 		}
 	case downgradeRebaseline:
-		fmt.Fprintf(os.Stderr, "update: installed %s is an unpublished build; re-baselining to the published %s\n", current, resolved)
+		if !lookupFailed {
+			fmt.Fprintf(os.Stderr, "update: installed %s is an unpublished build; re-baselining to the published %s\n", current, resolved)
+		}
 	}
 	fmt.Fprintf(os.Stderr, "updating sparkwing: %s -> %s\n", updateIdentityLabel(identity), resolved)
 	installed, err := updateDownloadInstall(resolved, currentBin)

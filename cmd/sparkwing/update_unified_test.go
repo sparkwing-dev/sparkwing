@@ -725,3 +725,51 @@ func TestVersionReportKeepsSDKLatestSeparateFromEngineLatest(t *testing.T) {
 		t.Fatalf("engine release contaminated SDK comparison: %+v", report.Project)
 	}
 }
+
+func TestUpdateSaysWhenThePublishedCommitCannotBeLookedUp(t *testing.T) {
+	isolateUpdateTests(t)
+	clean := false
+	updateLookupRevision = func(context.Context, string) (string, error) { return "", errors.New("tag lookup refused") }
+	updateLookupRelease = func(context.Context, string) error { return nil }
+	updateReadInstalled = func() updateIdentity {
+		return updateIdentity{
+			Version: "v0.53.0-0.20260916172407-926a5e82d62d", Revision: strings.Repeat("b", 40), Dirty: &clean,
+			Path: filepath.Join(os.Getenv("HOME"), "installed"),
+		}
+	}
+	updateDownloadInstall = func(version, path string) (installedRelease, error) {
+		return installedRelease{path: path, version: version, digest: strings.Repeat("a", 64)}, nil
+	}
+	var err error
+	diagnostics := captureStderr(t, func() { _, err = updateBinary("v0.52.8", false, false) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "could not check whether the installed build is v0.52.8: tag lookup refused"
+	wantDiagnostics := "update: " + want + "; replacement will use verified release assets\n" +
+		"updating sparkwing: " + updateIdentityLabel(updateReadInstalled()) + " -> v0.52.8\n"
+	if diagnostics != wantDiagnostics {
+		t.Errorf("update diagnostics = %q, want %q", diagnostics, wantDiagnostics)
+	}
+	if report := gatherUpdateCheck("cli", "v0.52.8", false, false); report.Reason != want {
+		t.Errorf("update check reason = %q, want %q", report.Reason, want)
+	}
+}
+
+func TestUpdateRefusalNamesTheInstalledDestination(t *testing.T) {
+	isolateUpdateTests(t)
+	directory := t.TempDir()
+	missing := filepath.Join(directory, "missing")
+	_, missingErr := os.Lstat(missing)
+	for _, tc := range []struct{ name, path, want string }{
+		{"missing file", missing, "update: inspect installed destination: " + missingErr.Error()},
+		{"directory", directory, "update: installed destination " + directory + " is not a regular file; install sparkwing as a regular file there"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			updateReadInstalled = func() updateIdentity { return updateIdentity{Version: "v0.49.0", Path: tc.path} }
+			if _, err := updateBinary("v0.49.0", false, false); err == nil || err.Error() != tc.want {
+				t.Fatalf("update = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
