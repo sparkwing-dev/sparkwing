@@ -94,7 +94,7 @@ func (c *StatementCounter) begin(read bool) {
 }
 
 // TestOnlyCountStatements counts later statements on the SQLite store's
-// operational connection and its WAL reader when present.
+// operational connection and its WAL readers when present.
 func (s *Store) TestOnlyCountStatements(t *testing.T) *StatementCounter {
 	t.Helper()
 	if s.dialect != DialectSQLite {
@@ -118,7 +118,8 @@ func (s *Store) TestOnlyCountStatements(t *testing.T) *StatementCounter {
 	writer, reader := s.db, s.sqliteReader
 	s.db = counted(sqliteDSN(path))
 	if reader != nil {
-		s.sqliteReader = &sqliteReader{pool: counted(sqliteReaderDSN(path))}
+		dsn := sqliteReaderDSN(path)
+		s.sqliteReader = &sqliteReader{pool: counted(dsn), claims: counted(dsn)}
 	}
 	t.Cleanup(func() { s.db, s.sqliteReader = writer, reader })
 	return counter

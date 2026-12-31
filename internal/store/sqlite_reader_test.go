@@ -12,8 +12,88 @@ import (
 
 	sqlite3 "modernc.org/sqlite/lib"
 
+	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
+
+func pauseFirstStoreClock(s *Store) (<-chan struct{}, func()) {
+	entered, resume := make(chan struct{}), make(chan struct{})
+	var paused atomic.Bool
+	s.pinnedClock = func() time.Time {
+		now := s.clock()
+		if paused.CompareAndSwap(false, true) {
+			close(entered)
+			<-resume
+		}
+		return now
+	}
+	return entered, sync.OnceFunc(func() { close(resume) })
+}
+
+func TestSQLiteClaimSearchAllowsAdmissionAndRenewal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		s := newTestStore(t)
+		rewriteSchemaExec(t, s.db, "INSERT INTO teams(name,created_at,updated_at) VALUES ('a',1,1)")
+		_, named := unitClaimFixtureStore(t, s)
+		fundUnitClaim(t, s)
+		now := s.clock()
+		s.clock = func() time.Time { return now }
+		queued := named
+		queued.Target = nil
+		queued.Kinds = []capability.UnitKind{capability.UnitNode}
+
+		entered, unblock := pauseFirstStoreClock(s)
+		defer unblock()
+		search := make(chan error, 1)
+		go func() {
+			_, err := s.AsOperator().ClaimUnit(ctx, queued)
+			search <- err
+		}()
+		<-entered
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			if _, err := s.ForTeam(ctx, "a"); err != nil {
+				t.Error(err)
+				return
+			}
+			if err := s.SaveMachineAdmissionWithArrivals(ctx, []byte("{}"), map[string]uint64{"run": 7}); err != nil {
+				t.Error(err)
+				return
+			}
+			if first, err := s.MachineRunArrival(ctx, "run"); err != nil || first != 7 {
+				t.Errorf("arrival during search = %d, %v", first, err)
+			}
+			claim, err := s.AsOperator().ClaimUnit(ctx, named)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			now = now.Add(time.Second)
+			beat, err := s.AsOperator().RenewUnit(ctx, claim.Award.CapabilityPrefix, false)
+			if err != nil || !beat.ExpiresAt.After(claim.Award.LeaseExpiresAt) {
+				t.Errorf("renewal during search = %v, %v", beat, err)
+			}
+			var heartbeat, expiry int64
+			err = s.db.QueryRowContext(ctx, `SELECT last_heartbeat,lease_expires_at FROM nodes
+WHERE team='a' AND run_id='run' AND node_id='job'`).Scan(&heartbeat, &expiry)
+			if err != nil || heartbeat != now.UnixNano() || expiry != beat.ExpiresAt.UnixNano() {
+				t.Errorf("stored renewal = %d, %d, %v", heartbeat, expiry, err)
+			}
+		}()
+		synctest.Wait()
+		select {
+		case <-done:
+		default:
+			t.Fatal("claim search blocked a request lookup, admission or renewal")
+		}
+		unblock()
+		if err := <-search; !errors.Is(err, ErrNotFound) {
+			t.Errorf("queued claim after named award = %v, want no eligible work", err)
+		}
+	})
+}
 
 func TestSQLiteSnapshotReadsLastCommitDuringWrite(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -98,17 +178,9 @@ func TestSQLiteReaderQueuesAndCancellationReleasesIt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		entered, release := make(chan struct{}), make(chan struct{})
-		unblock := sync.OnceFunc(func() { close(release) })
+		s.clock = func() time.Time { return time.Unix(1_800_000_000, 0) }
+		entered, unblock := pauseFirstStoreClock(s)
 		defer unblock()
-		var enteredFirst atomic.Bool
-		s.pinnedClock = func() time.Time {
-			if enteredFirst.CompareAndSwap(false, true) {
-				close(entered)
-				<-release
-			}
-			return time.Now()
-		}
 		readCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		first := make(chan error, 1)
