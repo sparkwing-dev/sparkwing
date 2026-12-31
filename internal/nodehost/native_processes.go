@@ -26,9 +26,15 @@ type NativeProcesses struct {
 
 // Delegate creates fresh service authority and cleanup registrations for one SDK process.
 func (p *NativeProcesses) Delegate(ctx context.Context, parent capability.CredentialLookup, spec capability.DelegateSpec, services ProcessServices) (ProcessGrant, error) {
+	if p.Authorities == nil {
+		return ProcessGrant{}, errors.New("native delegation requires process authorities")
+	}
+	if p.Masks == nil || p.Masks.masker == nil {
+		return ProcessGrant{}, errors.New("native delegation requires a mask registry")
+	}
 	target, err := url.Parse(p.URL)
-	if p.Authorities == nil || p.Masks == nil || p.Masks.masker == nil || err != nil || target.Host == "" || target.User != nil || (target.Scheme != "http" && target.Scheme != "https") {
-		return ProcessGrant{}, errors.New("native delegation requires authority, masks and a service URL")
+	if err != nil || target.Host == "" || target.User != nil || (target.Scheme != "http" && target.Scheme != "https") {
+		return ProcessGrant{}, errors.New("native delegation requires an http or https service URL with a host and no credentials")
 	}
 	services.Masks, services.Cleanups = p.Masks.job(services.RunID, services.Job.ID), &ProcessCleanups{}
 	services.activity = &nativeProcessActivity{}

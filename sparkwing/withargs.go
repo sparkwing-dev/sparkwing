@@ -58,7 +58,7 @@ func (w *WithArgs[T]) bindFromAny(val any) error {
 	v, ok := val.(T)
 	if !ok {
 		var zero T
-		return fmt.Errorf("sparkwing.WithArgs[%T].BindFromAny: type mismatch (got %T)", zero, val)
+		return fmt.Errorf("sparkwing.WithArgs[%T]: type mismatch (got %T)", zero, val)
 	}
 	w.bound.Store(&v)
 	return nil

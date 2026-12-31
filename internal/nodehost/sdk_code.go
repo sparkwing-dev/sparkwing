@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,7 +30,7 @@ func (h *sdkCode) readResult(ctx context.Context, row runstate.NodeRow, storage 
 	if storage.Bytes != nil || storage.Records != nil {
 		var job nodewire.JobSpec
 		if err := json.Unmarshal(row.Spec, &job); err != nil {
-			return nil, executorError(hosterr.PlanDrift, "generator source declaration is invalid")
+			return nil, executorError(hosterr.PlanDrift, "generator source declaration is invalid: "+err.Error())
 		}
 		if job.ResultStep == "" && row.OutputRecord == nil {
 			return json.RawMessage("null"), nil
@@ -105,13 +106,13 @@ func (s *executorSession) call(ctx context.Context, request nodewire.Request, re
 	}
 	if err = reply.Decode(result); err != nil {
 		if errors.Is(err, nodewire.ErrMalformed) {
-			return executorError(apierr.ProtocolError, "SDK reply has an invalid result")
+			return executorError(apierr.ProtocolError, fmt.Sprintf("SDK reply to %s has an invalid result: %v", request.Op, err))
 		}
 		return err
 	}
 	if request.Op == nodewire.OpEval {
 		if err := nodeproto.ValidateEvalValue(*result.(*nodewire.EvalResult), kind); err != nil {
-			return executorError(apierr.ProtocolError, "SDK closure returned an invalid value")
+			return executorError(apierr.ProtocolError, "SDK closure returned an invalid value: "+err.Error())
 		}
 	}
 	return nil

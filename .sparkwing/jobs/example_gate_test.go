@@ -89,12 +89,27 @@ func TestExampleOIDCClaimsBindAudienceRunPipelineAndTime(t *testing.T) {
 	if err := exampleVerifyClaims(token, "run", "example"); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct{ token, run, pipeline string }{
-		{token, "another-run", "example"}, {token, "run", "another-pipeline"}, {"not-a-token", "run", "example"},
+	for _, tc := range []struct{ token, run, pipeline, want string }{
+		{token, "another-run", "example", "Run:run "}, {token, "run", "another-pipeline", "Pipeline:example "}, {"not-a-token", "run", "example", "not a JWT"},
 	} {
-		if err := exampleVerifyClaims(tc.token, tc.run, tc.pipeline); err == nil {
-			t.Errorf("accepted mismatched claims: %+v", tc)
+		if err := exampleVerifyClaims(tc.token, tc.run, tc.pipeline); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("claims checked against run %s, pipeline %s: %v, want an error with %q", tc.run, tc.pipeline, err, tc.want)
 		}
+	}
+}
+
+func TestExampleLongProbeThatEndedStopsTheWait(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("status fixture uses a POSIX executable")
+	}
+	cli := filepath.Join(t.TempDir(), "status")
+	if err := os.WriteFile(cli, []byte("#!/bin/sh\nprintf '%s\\n' '{\"id\":\"probe\",\"status\":\"failed\"}'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(newTestHost(t, sparkwingtest.Options{}).Context(t.Context()), 5*time.Second)
+	defer cancel()
+	if err := exampleAwaitLong(ctx, ExampleInputs{CLI: cli}, "probe"); err == nil || !strings.Contains(err.Error(), "probe ended as failed") {
+		t.Fatalf("a probe that failed before its long job started: %v", err)
 	}
 }
 

@@ -93,6 +93,8 @@ func fakeSDK() {
 			ok(req.ID, map[string]any{"jobs": []any{node}})
 		case req.Job == "garbage":
 			_, _ = frames.WriteString("not a frame\n")
+		case req.Job == "oversize":
+			_, _ = frames.WriteString(strings.Repeat("x", nodewire.MaxLineBytes+1))
 		case req.Job == "unknown-reply":
 			ok("999", map[string]any{"outcome": "success"})
 		case req.Job == "close-frames":
@@ -374,6 +376,7 @@ func TestSessionEndsWithHostCode(t *testing.T) {
 	}{
 		{"exit", hosterr.SDKExited, "exited"},
 		{"garbage", apierr.ProtocolError, "invalid SDK frame"},
+		{"oversize", apierr.ProtocolError, "SDK frame exceeds the limit of 17825792 bytes"},
 		{"unknown-reply", apierr.ProtocolError, "unsolicited reply"},
 		{"close-frames", hosterr.FramesClosed, "frame pipe"},
 	} {

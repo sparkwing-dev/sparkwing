@@ -81,7 +81,7 @@ func scaffoldTypeScriptPipeline(project *userconfig.LockedProject, found bool, t
 		Main string `json:"main"`
 	}
 	if err := json.Unmarshal(manifest, &pkg); err != nil {
-		return pipelineFiles{}, err
+		return pipelineFiles{}, fmt.Errorf("pipeline new: %s: %w", manifestPath, err)
 	}
 	if pkg.Main == "" {
 		return pipelineFiles{}, errors.New("pipeline new: package.json needs a main TypeScript entry, such as index.ts")
@@ -160,7 +160,7 @@ func lockTypeScriptSkeleton(ctx context.Context, project *userconfig.LockedProje
 	}
 	cmd, err := pipelineentry.NPMCommand(ctx, environment, runtime.GOOS, exec.LookPath, args...)
 	if err != nil {
-		return fmt.Errorf("pipeline new: the pipeline files are written, but npm is not on PATH to create package-lock.json; install Node.js 22.18 or later with npm, then run:\n  %s", rerun)
+		return fmt.Errorf("pipeline new: the pipeline files are written, but npm could not be started to create package-lock.json: %w; install Node.js 22.18 or later with npm, then run:\n  %s", err, rerun)
 	}
 	cmd.Dir = sparkwingDir
 	var captured bytes.Buffer

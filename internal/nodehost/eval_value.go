@@ -16,7 +16,7 @@ func evalValue(result nodewire.EvalResult, kind string) (json.RawMessage, error)
 		return nil, executorError(apierr.ProtocolError, "SDK closure returned invalid JSON")
 	}
 	if err := nodeproto.ValidateEvalValue(result, kind); err != nil {
-		return nil, executorError(apierr.ProtocolError, "SDK closure returned an invalid value")
+		return nil, executorError(apierr.ProtocolError, "SDK closure returned an invalid value: "+err.Error())
 	}
 	return result.Value, nil
 }

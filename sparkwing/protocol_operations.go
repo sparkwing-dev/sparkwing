@@ -113,7 +113,7 @@ func (sdkOperations) Plan(ctx context.Context, name string, args map[string]stri
 	}()
 	reg, ok := lookup(name)
 	if !ok {
-		return nil, nodeproto.PlanDoc{}, sdkError(apierr.UnknownPipeline, "pipeline is not registered")
+		return nil, nodeproto.PlanDoc{}, sdkError(apierr.UnknownPipeline, "pipeline is not registered: "+name)
 	}
 	rc := RunContext{RunID: run.RunID, Pipeline: run.Pipeline, StartedAt: run.StartedAt, NoMemo: run.NoMemo, DryRun: run.DryRun, StartAt: run.StartAt, StopAt: run.StopAt}
 	if run.Git != nil {
@@ -153,14 +153,14 @@ func (sdkOperations) RunStep(ctx context.Context, built any, req nodeproto.Reque
 	}
 	n := planJob(p, req.Job)
 	if n == nil {
-		return result, sdkError(apierr.UnknownJob, "job is not declared")
+		return result, sdkError(apierr.UnknownJob, "job is not declared: "+req.Job)
 	}
 	if n.work == nil {
-		return result, sdkError(apierr.UnknownStep, "job has no executable steps")
+		return result, sdkError(apierr.UnknownStep, "job has no executable steps: "+req.Job)
 	}
 	step := n.work.byID[req.Step]
 	if step == nil {
-		return result, sdkError(apierr.UnknownStep, "step is not declared")
+		return result, sdkError(apierr.UnknownStep, fmt.Sprintf("step is not declared: %s in job %s", req.Step, req.Job))
 	}
 	if err := n.work.beginStep(req.Attempt, step, req.Settled); err != nil {
 		return result, err
@@ -480,7 +480,7 @@ func (sdkOperations) Prepare(built any, request nodeproto.Request) error {
 	}
 	n := planJob(p, request.Job)
 	if n == nil {
-		return sdkError(apierr.UnknownJob, "job is not declared")
+		return sdkError(apierr.UnknownJob, "job is not declared: "+request.Job)
 	}
 	for key, value := range n.declaredEnv {
 		if !value.Startup {

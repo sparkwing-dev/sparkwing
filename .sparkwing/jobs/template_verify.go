@@ -167,14 +167,14 @@ func (j *buildVerifyCLIJob) run(ctx context.Context) (verifyEnv, error) {
 	}
 	stateHome := filepath.Join(dir, "state")
 	if err := os.MkdirAll(stateHome, 0o700); err != nil {
-		return verifyEnv{}, err
+		return verifyEnv{}, fmt.Errorf("template-verify: create state home: %w", err)
 	}
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
-		return verifyEnv{}, err
+		return verifyEnv{}, fmt.Errorf("template-verify: generate secrets key: %w", err)
 	}
 	if err := os.WriteFile(filepath.Join(stateHome, "secrets.key"), key, 0o600); err != nil {
-		return verifyEnv{}, err
+		return verifyEnv{}, fmt.Errorf("template-verify: write secrets key: %w", err)
 	}
 	return verifyEnv{
 		CLI:        bin,
@@ -509,7 +509,7 @@ func classifyTemplateDryRun(runID, raw string) (templateOutcome, error) {
 		return out, err
 	}
 	if runID == "" || detail.ID != runID || detail.Status != "dry_run" {
-		return out, errors.New("missing completed dry-run job or step evidence")
+		return out, fmt.Errorf("run %q has no completed dry run: status reports run %q as %q", runID, detail.ID, detail.Status)
 	}
 	rows := append([]result{}, detail.Steps...)
 	for _, job := range detail.Jobs {

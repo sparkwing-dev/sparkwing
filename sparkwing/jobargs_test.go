@@ -195,8 +195,8 @@ func TestWithArgs_BindFromAny(t *testing.T) {
 	if got := j.Args(context.Background()).Webhook; got != "https://hook" {
 		t.Errorf("Webhook = %q", got)
 	}
-	if err := j.bindFromAny("wrong"); err == nil || !strings.Contains(err.Error(), "type mismatch") {
-		t.Errorf("BindFromAny(wrong type) = %v, want a type mismatch", err)
+	if err := j.bindFromAny("wrong"); err == nil || !strings.Contains(err.Error(), "jobargsArgs2]: type mismatch (got string)") {
+		t.Errorf("binding the wrong type = %v, want the types and no method the author never calls", err)
 	}
 }
 

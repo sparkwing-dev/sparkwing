@@ -2,7 +2,11 @@ package sparkwing
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
+
+	nodeproto "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
 func TestJobConcurrencyReachesPlanDocument(t *testing.T) {
@@ -33,5 +37,32 @@ func TestGoConcurrencyKeepsOptionalPoliciesUnset(t *testing.T) {
 	spec := planDocument(plan).Jobs[0].Concurrency[0]
 	if spec.Scope != nil || spec.OnLimit != nil || spec.Cost != nil || spec.Capacity == nil || *spec.Capacity != 2 {
 		t.Fatalf("Go declaration presence: %+v", spec)
+	}
+}
+
+func TestConcurrencyCostRefusalNamesTheGroupAndItsCapacity(t *testing.T) {
+	defer func() {
+		text := fmt.Sprint(recover())
+		for _, want := range []string{"cost 9", `node "build"`, `group "db"`, "capacity (8;"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("panic %q does not name %q", text, want)
+			}
+		}
+	}()
+	group := NewConcurrencyGroup("db", ConcurrencyLimit{Capacity: 8})
+	Job(NewPlan(), "build", func(context.Context) error { return nil }).Concurrency(group, 9)
+}
+
+func TestUnknownNamesAreReportedBack(t *testing.T) {
+	_, _, planErr := sdkOperations{}.Plan(t.Context(), "no-such-pipeline", nil, nodeproto.RunContext{})
+	plan := NewPlan()
+	Job(plan, "build", func(context.Context) error { return nil })
+	_, jobErr := sdkOperations{}.RunStep(t.Context(), plan, nodeproto.Request{Job: "no-such-job"})
+	_, stepErr := sdkOperations{}.RunStep(t.Context(), plan, nodeproto.Request{Job: "build", Step: "no-such-step"})
+	prepareErr := sdkOperations{}.Prepare(plan, nodeproto.Request{Job: "no-such-job"})
+	for want, err := range map[string]error{"no-such-pipeline": planErr, "declared: no-such-job": jobErr, "no-such-step in job build": stepErr, "no-such-job": prepareErr} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %v, want it to name %q", err, want)
+		}
 	}
 }

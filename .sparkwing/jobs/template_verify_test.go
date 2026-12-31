@@ -326,6 +326,13 @@ func TestTemplateDryRunMissingEvidenceFails(t *testing.T) {
 	}
 }
 
+func TestTemplateDryRunFailureNamesTheRunAndItsStatus(t *testing.T) {
+	_, err := classifyTemplateDryRun("verify-1", `{"id":"verify-1","status":"running","jobs":[{}],"steps":[{}]}`)
+	if err == nil || !strings.Contains(err.Error(), "verify-1") || !strings.Contains(err.Error(), "running") {
+		t.Fatalf("an unfinished dry run = %v, want its run and status", err)
+	}
+}
+
 func TestTemplateVerifierRendersLocalTextAndVerificationManifest(t *testing.T) {
 	root, err := filepath.Abs("../..")
 	if err != nil {

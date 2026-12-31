@@ -348,8 +348,11 @@ func decodeService(request *http.Request, target any) error {
 		bound = 4 << 10
 	}
 	raw, err := io.ReadAll(io.LimitReader(request.Body, bound+1))
-	if err != nil || int64(len(raw)) > bound {
-		return executorError(apierr.BadRequest, "cannot decode service request")
+	if err != nil {
+		return executorError(apierr.BadRequest, "cannot read service request: "+err.Error())
+	}
+	if int64(len(raw)) > bound {
+		return executorError(apierr.BadRequest, fmt.Sprintf("service request exceeds its limit of %d bytes", bound))
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	token, err := decoder.Token()
@@ -360,21 +363,20 @@ func decodeService(request *http.Request, target any) error {
 	for decoder.More() {
 		key, err := decoder.Token()
 		if err != nil {
-			return executorError(apierr.BadRequest, "invalid service request")
+			return executorError(apierr.BadRequest, "invalid service request: "+err.Error())
 		}
 		name, ok := key.(string)
 		if !ok || seen[name] {
-			return executorError(apierr.BadRequest, "duplicate service request field")
+			return executorError(apierr.BadRequest, fmt.Sprintf("duplicate service request field %q", name))
 		}
 		seen[name] = true
 		var value json.RawMessage
 		if err := decoder.Decode(&value); err != nil {
-			return executorError(apierr.BadRequest, "invalid service request")
+			return executorError(apierr.BadRequest, fmt.Sprintf("invalid service request field %q: %v", name, err))
 		}
 		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-			return executorError(apierr.BadRequest, "service request fields cannot be null")
+			return executorError(apierr.BadRequest, fmt.Sprintf("service request field %q cannot be null", name))
 		}
-
 	}
 	required := []string{}
 	switch target.(type) {
@@ -387,11 +389,11 @@ func decodeService(request *http.Request, target any) error {
 	}
 	for _, key := range required {
 		if !seen[key] {
-			return executorError(apierr.BadRequest, "service request is missing a required field")
+			return executorError(apierr.BadRequest, fmt.Sprintf("service request is missing field %q", key))
 		}
 	}
 	if _, err := decoder.Token(); err != nil {
-		return executorError(apierr.BadRequest, "invalid service request")
+		return executorError(apierr.BadRequest, "invalid service request: "+err.Error())
 	}
 	var trailing any
 	if decoder.Decode(&trailing) != io.EOF {
@@ -400,7 +402,7 @@ func decodeService(request *http.Request, target any) error {
 	decoder = json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
-		return executorError(apierr.BadRequest, "invalid service request fields")
+		return executorError(apierr.BadRequest, "invalid service request: "+err.Error())
 	}
 	return nil
 }

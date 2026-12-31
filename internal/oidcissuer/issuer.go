@@ -423,7 +423,7 @@ func parsePrivateKey(data []byte) (*rsa.PrivateKey, error) {
 		return nil, fmt.Errorf("PEM block %q is not a private key", block.Type)
 	}
 	if err != nil {
-		return nil, errors.New("the private key does not parse")
+		return nil, fmt.Errorf("the private key does not parse: %w", err)
 	}
 	rk, ok := key.(*rsa.PrivateKey)
 	if !ok {
@@ -449,7 +449,7 @@ func parsePublicKey(data []byte) (*rsa.PublicKey, error) {
 	case "PUBLIC KEY":
 		key, err := x509.ParsePKIXPublicKey(block.Bytes)
 		if err != nil {
-			return nil, errors.New("the public key does not parse")
+			return nil, fmt.Errorf("the public key does not parse: %w", err)
 		}
 		rk, ok := key.(*rsa.PublicKey)
 		if !ok {
@@ -459,7 +459,7 @@ func parsePublicKey(data []byte) (*rsa.PublicKey, error) {
 	case "RSA PUBLIC KEY":
 		rk, err := x509.ParsePKCS1PublicKey(block.Bytes)
 		if err != nil {
-			return nil, errors.New("the public key does not parse")
+			return nil, fmt.Errorf("the public key does not parse: %w", err)
 		}
 		return rk, nil
 	}

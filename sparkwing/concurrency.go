@@ -211,7 +211,8 @@ func concurrencyCost(g *ConcurrencyGroup, subject string, cost ...int) *int {
 		c = cost[0]
 	}
 	if c <= 0 || (g.limit.Capacity > 0 && c > g.limit.Capacity) {
-		panic(fmt.Sprintf("sparkwing: invalid concurrency cost for %s", subject))
+		panic(fmt.Sprintf("sparkwing: invalid concurrency cost %d for %s in group %q: the cost must be at least 1 and at most the group's capacity (%d; 0 means it sets none)",
+			c, subject, g.name, g.limit.Capacity))
 	}
 	if len(cost) == 0 {
 		return nil

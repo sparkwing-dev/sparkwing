@@ -164,6 +164,20 @@ func TestNewRefusesWeakOrForeignKeysAndLifetimes(t *testing.T) {
 	}
 }
 
+func TestKeyRefusalsSayWhyTheKeyDoesNotParse(t *testing.T) {
+	good := rsaPEM(t, 2048, true)
+	for _, kind := range []string{"PRIVATE KEY", "RSA PRIVATE KEY", "PUBLIC KEY", "RSA PUBLIC KEY"} {
+		damaged := pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: []byte("truncated")})
+		active, previous := damaged, []byte(nil)
+		if strings.Contains(kind, "PUBLIC") {
+			active, previous = good, damaged
+		}
+		if _, err := New("https://api.sparkwing.dev", active, previous, 0); err == nil || !strings.Contains(err.Error(), "does not parse: ") {
+			t.Errorf("%s: %v, want the parser's reason", kind, err)
+		}
+	}
+}
+
 // The previous key is published from its public PEM and never signs, a
 // previous key equal to the active one publishes once, and private key
 // material there is refused: the file need not be private, so it must not

@@ -25,8 +25,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/source"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
-
-	protolimits "github.com/sparkwing-dev/sparkwing/sparkwing/protocol/limits"
 )
 
 // ProtocolSessionConfig launches a protocol-v2 process. Native Start methods
@@ -400,11 +398,11 @@ func (s *protocolSession) writeProtocolRequest(request nodewire.Request) error {
 	if err != nil {
 		return err
 	}
-	if int64(len(data)+1) > protolimits.NodeOutputBytes+protolimits.ProtocolEnvelopeBytes {
-		return protocolSessionError(apierr.ProtocolError, "SDK request exceeds protocol frame limit")
+	if len(data)+1 > nodewire.MaxLineBytes {
+		return protocolSessionError(apierr.ProtocolError, fmt.Sprintf("SDK request of %d bytes exceeds the frame limit of %d", len(data)+1, nodewire.MaxLineBytes))
 	}
 	if _, err = s.requests.Write(append(data, '\n')); err != nil {
-		return protocolSessionError(apierr.ProtocolError, "write SDK request failed")
+		return protocolSessionError(apierr.ProtocolError, "write SDK request: "+err.Error())
 	}
 	return nil
 }
@@ -479,8 +477,11 @@ func (s *protocolSession) readProtocolFrames(file *os.File) {
 			return
 		}
 	}
-	if scanner.Err() != nil && !errors.Is(scanner.Err(), os.ErrClosed) {
-		s.failProtocol(protocolSessionError(apierr.ProtocolError, "read SDK frames failed"))
+	switch err := scanner.Err(); {
+	case errors.Is(err, bufio.ErrTooLong):
+		s.failProtocol(protocolSessionError(apierr.ProtocolError, fmt.Sprintf("SDK frame exceeds the limit of %d bytes", nodewire.MaxLineBytes)))
+	case err != nil && !errors.Is(err, os.ErrClosed):
+		s.failProtocol(protocolSessionError(apierr.ProtocolError, "read SDK frames: "+err.Error()))
 	}
 }
 
@@ -498,7 +499,7 @@ func (s *protocolSession) deliverProtocolReply(reply nodewire.Reply) error {
 	if call.request.Op == nodewire.OpHello && reply.OK {
 		var hello nodewire.HelloResult
 		if err := json.Unmarshal(reply.Result, &hello); err != nil {
-			return protocolSessionError(apierr.ProtocolError, "SDK hello result is invalid")
+			return protocolSessionError(apierr.ProtocolError, "SDK hello result is invalid: "+err.Error())
 		}
 		if hello.Protocol != nodewire.Version {
 			return protocolSessionError(apierr.ProtocolMismatch, "SDK protocol differs from the engine; rebuild .sparkwing")
@@ -533,7 +534,7 @@ func (s *protocolSession) attributeProtocolLog(log nodewire.FrameLog) nodewire.F
 
 func protocolScanner(file *os.File) *bufio.Scanner {
 	scanner := bufio.NewScanner(file)
-	scanner.Buffer(make([]byte, 64<<10), int(protolimits.NodeOutputBytes+protolimits.ProtocolEnvelopeBytes))
+	scanner.Buffer(make([]byte, 64<<10), nodewire.MaxLineBytes)
 	return scanner
 }
 
@@ -554,7 +555,7 @@ func (s *protocolSession) readProtocolText(file *os.File, level string) {
 		}
 		if err != nil {
 			if err != io.EOF && !errors.Is(err, os.ErrClosed) {
-				s.failProtocol(protocolSessionError(apierr.ProtocolError, "read SDK text stream failed"))
+				s.failProtocol(protocolSessionError(apierr.ProtocolError, "read SDK text stream: "+err.Error()))
 				return
 			}
 			break

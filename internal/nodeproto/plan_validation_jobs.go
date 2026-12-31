@@ -2,6 +2,7 @@ package nodeproto
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"path/filepath"
 	"slices"
@@ -295,24 +296,27 @@ func (v *planValidator) validateSteps(job nodewire.JobSpec, path string) error {
 
 func detectCycle[T any](vertices map[string]T, edges func(string) []string, path string) error {
 	state := map[string]uint8{}
+	var trail []string
 	var visit func(string) error
 	visit = func(id string) error {
 		if state[id] == 1 {
-			return planInvalid(path, "dependency cycle")
+			return planInvalid(path, "dependency cycle: "+strings.Join(append(trail[slices.Index(trail, id):], id), " -> "))
 		}
 		if state[id] == 2 {
 			return nil
 		}
 		state[id] = 1
+		trail = append(trail, id)
 		for _, next := range edges(id) {
 			if err := visit(next); err != nil {
 				return err
 			}
 		}
+		trail = trail[:len(trail)-1]
 		state[id] = 2
 		return nil
 	}
-	for id := range vertices {
+	for _, id := range slices.Sorted(maps.Keys(vertices)) {
 		if err := visit(id); err != nil {
 			return err
 		}

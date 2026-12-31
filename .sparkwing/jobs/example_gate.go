@@ -359,7 +359,7 @@ func exampleVerifyClaims(token, run, pipeline string) error {
 		return fmt.Errorf("OIDC claims: %w", err)
 	}
 	if claims.Audience != "sparkwing-example-gate" || claims.Run != run || claims.Pipeline != pipeline || claims.Issuer == "" || claims.Subject == "" || claims.Expiry <= time.Now().Unix() || claims.Issued > time.Now().Unix() || claims.Expiry <= claims.Issued {
-		return fmt.Errorf("OIDC claims do not match this run, audience or validity window")
+		return fmt.Errorf("OIDC claims do not match run %s, pipeline %s, the audience or the validity window: %+v", run, pipeline, claims)
 	}
 	return nil
 }
@@ -560,35 +560,44 @@ func exampleRetryCheck(in ExampleInputs, rc sparkwing.RunContext) func(context.C
 	}
 }
 
+func exampleAwaitLong(ctx context.Context, in ExampleInputs, id string) error {
+	for {
+		detail, err := exampleStatus(ctx, in, id, false)
+		if err != nil {
+			return err
+		}
+		if detail.Status == "success" || detail.Status == "failed" || detail.Status == "cancelled" {
+			return fmt.Errorf("run %s ended as %s before its long job was cancelled", id, detail.Status)
+		}
+		running := false
+		for _, job := range detail.Jobs {
+			if job.ID == "long" && job.Status == "running" {
+				running = true
+			}
+		}
+		if running {
+			logs, err := exampleObservation(ctx, in, []string{"runs", "logs", "--run", id, "--profile=" + in.APIProfile, "-o", "json"})
+			if err != nil {
+				return err
+			}
+			if strings.Contains(logs, "example-probe-long-running") {
+				return nil
+			}
+		}
+		if err := nap(ctx, 100); err != nil {
+			return fmt.Errorf("long job never started: %w", err)
+		}
+	}
+}
+
 func exampleCancelCheck(in ExampleInputs, rc sparkwing.RunContext) func(context.Context) error {
 	return func(ctx context.Context) error {
 		run, err := exampleStart(ctx, in, rc.RunID+"-cancel", "--long")
 		if err != nil {
 			return err
 		}
-		for {
-			detail, err := exampleStatus(ctx, in, run.id, false)
-			if err != nil {
-				return err
-			}
-			running := false
-			for _, job := range detail.Jobs {
-				if job.ID == "long" && job.Status == "running" {
-					running = true
-				}
-			}
-			if running {
-				logs, err := exampleObservation(ctx, in, []string{"runs", "logs", "--run", run.id, "--profile=" + in.APIProfile, "-o", "json"})
-				if err != nil {
-					return err
-				}
-				if strings.Contains(logs, "example-probe-long-running") {
-					break
-				}
-			}
-			if err := nap(ctx, 100); err != nil {
-				return fmt.Errorf("long job never started: %w", err)
-			}
+		if err := exampleAwaitLong(ctx, in, run.id); err != nil {
+			return err
 		}
 		if _, err := exampleCLI(ctx, in, "runs", "cancel", "--run", run.id, "--profile="+in.APIProfile); err != nil {
 			return err

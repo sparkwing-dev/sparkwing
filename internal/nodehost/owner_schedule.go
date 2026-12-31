@@ -668,7 +668,7 @@ func (s *workerSlot) whileFollowing(wait WaitNodeChange) WaitNodeChange {
 
 func (h *OwnerHost) execute(ctx, slotCtx context.Context, run RunInput, accepted AcceptedRun, entry *source.Entry, request store.ReconcileRequest, turn localTurn) error {
 	if h.Executor == nil || entry == nil {
-		return errors.New("self execution requires a node host and acquired entry")
+		return fmt.Errorf("self execution of run %s requires a node host and acquired source: host %t, source %t", accepted.RunID, h.Executor != nil, entry != nil)
 	}
 
 	var spec runspec.Spec
@@ -745,7 +745,7 @@ func (h *OwnerHost) executeAward(ctx, slotCtx context.Context, run RunInput, acc
 		return err
 	}
 	if len(result.Bearer) != 0 && h.AdoptClaim == nil {
-		return errors.New("self execution requires private award adoption")
+		return fmt.Errorf("self execution of run %s job %s requires private award adoption", accepted.RunID, input.NodeID)
 	}
 	if h.AdoptClaim != nil {
 		if err := h.AdoptClaim(ctx, result); err != nil {
@@ -795,14 +795,11 @@ func ownerEvaluation(input RunInput, accepted AcceptedRun, entry *source.Entry, 
 
 func (h *OwnerHost) expand(ctx context.Context, input RunInput, accepted AcceptedRun, entry *source.Entry, row runstate.NodeRow) error {
 	if h.Expand == nil {
-		return errors.New("run host requires a generator evaluator")
+		return fmt.Errorf("run host requires a generator evaluator for run %s job %s", accepted.RunID, row.Ref.NodeID)
 	}
 	body, registration, failure, err := h.Expand(ctx, ownerEvaluation(input, accepted, entry, row), row, input.Storage)
 	if err != nil {
 		return err
-	}
-	if (len(body) == 0) == (failure == nil) {
-		return errors.New("generator must return declarations or a structured failure")
 	}
 	actor, err := h.expansionActor(ctx, input, row)
 	if err != nil {
@@ -816,7 +813,7 @@ func (h *OwnerHost) finish(ctx context.Context, input RunInput, decision store.S
 		return RunCompletion{}, err
 	}
 	if !runstate.RunState(decision.Outcome).Terminal() {
-		return RunCompletion{}, errors.New("schedule returned an invalid run verdict")
+		return RunCompletion{}, fmt.Errorf("schedule ended run %s with %q, which is not a final state", input.RunID, decision.Outcome)
 	}
 	applied, err := h.Store.FinishRunAndUnit(ctx, runstate.FinishRunRequest{Unit: input.Owner.Owner, Transition: runstate.RunCompletion{RunID: runspec.RunID(input.RunID), Actor: input.Owner, Cause: runstate.RunFinish, Reason: decision.Reason}})
 	if err != nil {

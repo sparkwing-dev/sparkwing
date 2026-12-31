@@ -3,6 +3,7 @@ package nodehost
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
@@ -24,6 +25,23 @@ type AcceptedRun struct {
 	SpecHash string
 	Plan     nodewire.PlanDoc
 	PlanHash string
+}
+
+func (a AcceptedRun) sealedSpec() (runspec.Spec, error) {
+	var spec runspec.Spec
+	if a.RunID == "" || a.SpecHash == "" || a.PlanHash == "" {
+		return spec, fmt.Errorf("the accepted run is incomplete: run %q, spec hash %q, plan hash %q", a.RunID, a.SpecHash, a.PlanHash)
+	}
+	if err := json.Unmarshal(a.Spec, &spec); err != nil {
+		return spec, fmt.Errorf("decode the accepted spec of run %s: %w", a.RunID, err)
+	}
+	if string(spec.Hash) != a.SpecHash {
+		return spec, fmt.Errorf("the accepted spec of run %s has hash %q, want %q", a.RunID, spec.Hash, a.SpecHash)
+	}
+	if string(spec.PlanHash) != a.PlanHash {
+		return spec, fmt.Errorf("the accepted spec of run %s names plan hash %q, want %q", a.RunID, spec.PlanHash, a.PlanHash)
+	}
+	return spec, nil
 }
 
 // RunInput binds intake's sealed request to the current owner authority.
