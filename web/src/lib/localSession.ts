@@ -46,6 +46,46 @@ async function refusal(res: Response): Promise<string> {
   return `the controller refused it (HTTP ${res.status})`;
 }
 
+async function keepSession(res: Response): Promise<void> {
+  if (!res.ok) {
+    signInFailure = await refusal(res);
+    return;
+  }
+  let grant: unknown;
+  try {
+    grant = await res.json();
+  } catch {
+    signInFailure = "the controller's answer could not be read";
+    return;
+  }
+  const token = grant !== null && typeof grant === "object" && "token" in grant ? grant.token : "";
+  if (typeof token !== "string" || token === "") {
+    signInFailure = "the controller returned no session";
+    return;
+  }
+  const previous = localSession();
+  try {
+    browser()?.localStorage?.setItem(STORAGE_KEY, token);
+  } catch {
+    signInFailure = "this browser blocks storage for this page. Allow this page to store data";
+    return;
+  }
+  signInFailure = null;
+  // A replaced session is revoked best-effort; it would otherwise stay valid until it expires.
+  if (previous && previous !== token) {
+    void fetch(LOCAL_LOGOUT_PATH, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${previous}` },
+      signal: AbortSignal.timeout(15_000),
+      // eslint-disable-next-line no-restricted-syntax -- a revocation, not a read: nothing shows its result.
+    }).catch(() => undefined);
+  }
+}
+
+function clearFragment(w: BrowserWindow): void {
+  w.history?.replaceState?.(null, "", `${w.location?.pathname ?? "/"}${w.location?.search ?? ""}`);
+}
+
 // The sign-in code arrives in the fragment, which the browser never sends to a
 // server. It leaves history before the exchange, so neither a reload nor the
 // back button can present it again. It returns null when nothing is pending,
@@ -54,43 +94,23 @@ export function ensureLocalSignIn(): Promise<void> | null {
   const w = browser();
   if (!w || !localDashboard()) return null;
   if (exchange) return exchange;
-  const code = codeFromFragment(w.location?.hash);
+  let code: string | null;
+  try {
+    code = codeFromFragment(w.location?.hash);
+  } catch {
+    signInFailure = "the sign-in link is damaged";
+    clearFragment(w);
+    return null;
+  }
   if (!code) return null;
-  w.history?.replaceState?.(
-    null,
-    "",
-    `${w.location?.pathname ?? "/"}${w.location?.search ?? ""}`,
-  );
+  clearFragment(w);
   exchange = fetch(LOCAL_LOGIN_PATH, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ code }),
     signal: AbortSignal.timeout(15_000),
   })
-    .then(async (res) => {
-      if (!res.ok) {
-        signInFailure = await refusal(res);
-        return;
-      }
-      const grant = (await res.json()) as { token?: unknown };
-      if (typeof grant.token !== "string" || grant.token === "") {
-        signInFailure = "the controller returned no session";
-        return;
-      }
-      const previous = localSession();
-      w.localStorage?.setItem(STORAGE_KEY, grant.token);
-      signInFailure = null;
-      // A replaced session is revoked best-effort; it would otherwise stay valid until it expires.
-      if (previous && previous !== grant.token) {
-        void fetch(LOCAL_LOGOUT_PATH, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${previous}` },
-          signal: AbortSignal.timeout(15_000),
-          // eslint-disable-next-line no-restricted-syntax -- a revocation, not a read: nothing shows its result.
-        }).catch(() => undefined);
-      }
-    })
-    .catch(() => {
+    .then(keepSession, () => {
       signInFailure = "the controller did not answer";
     })
     .finally(() => {
