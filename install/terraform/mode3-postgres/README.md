@@ -110,10 +110,10 @@ and `skip_final_snapshot = true`, apply, then `terraform destroy`.
 
 ## Verification
 
-### Offline plan gate (no AWS account)
+### Offline plan check (no AWS account)
 
-`bin/check-terraform.sh` runs in the pre-push gate and is runnable by
-hand from the repo root:
+The `pre-release` pipeline runs `bin/check-terraform.sh`. Run it by hand
+from the repository root:
 
 ```sh
 bash bin/check-terraform.sh
@@ -154,7 +154,7 @@ with no AWS account or API call:
 - The generated connection string requires TLS (`sslmode=require`).
 
 A regression that keeps the resource count but flips one of these (widens
-the ingress, exposes the database, drops encryption) fails the gate.
+the ingress, exposes the database, drops encryption) fails the check.
 
 ### Live apply/destroy smoke test
 
