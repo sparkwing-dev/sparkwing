@@ -395,7 +395,7 @@ func engineLookupError(err error) error {
 	if errors.As(err, &unpriced) {
 		return &apierr.Error{Code: apierr.Conflict, Message: unpriced.Error(), Details: map[string]any{"reason": unpricedCPUClassCode}}
 	}
-	if store.IsPostgresRetryable(err) {
+	if store.IsPostgresRetryable(err) || store.IsDiskFull(err) {
 		return errors.Join(&apierr.Error{Code: hosterr.Unavailable, Message: "transaction is temporarily unavailable", Details: map[string]any{"retry_after_ms": 1000}}, err)
 	}
 	var transition *store.ErrIllegalTransition

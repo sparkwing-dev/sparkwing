@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
@@ -13,13 +15,16 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
+	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
+	"github.com/sparkwing-dev/sparkwing/internal/routepolicy"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
-func TestOwnerSnapshotRecoversFromDiskFull(t *testing.T) {
+func sqliteFullError(t *testing.T) error {
+	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "owner.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +45,28 @@ func TestOwnerSnapshotRecoversFromDiskFull(t *testing.T) {
 	if !errors.As(full, &sqliteErr) || sqliteErr.Code() != sqlite3.SQLITE_FULL {
 		t.Fatalf("expected SQLite full error, got %v", full)
 	}
+	return full
+}
 
+func TestEveryLocalHostRouteAnswersDiskFullAsRetryable(t *testing.T) {
+	full := sqliteFullError(t)
+	f, _, tenant, _, _ := localHostAwardFixture(t)
+	f.WithEngineController(&EngineController{ResolveTenant: selectorTenant(tenant.Team(), full)})
+	principal := capability.Principal{Capability: capability.Capability{Team: string(tenant.Team()), Unit: capability.UnitNode}}
+	for _, endpoint := range f.localHostEndpoints() {
+		_, resolved := endpoint.ResolveTarget(t.Context(), principal, capability.Target{RunID: "run", NodeID: "job"})
+		for phase, err := range map[string]error{"target lookup": resolved, "store call": engineLookupError(fmt.Errorf("apply: %w", full))} {
+			response := httptest.NewRecorder()
+			routepolicy.WritePolicyError(response, err)
+			if response.Code != http.StatusServiceUnavailable || response.Header().Get("Retry-After") == "" {
+				t.Errorf("%s %s %s answered a full disk with %d, Retry-After %q", endpoint.Method, endpoint.Pattern, phase, response.Code, response.Header().Get("Retry-After"))
+			}
+		}
+	}
+}
+
+func TestOwnerSnapshotRecoversFromDiskFull(t *testing.T) {
+	full := sqliteFullError(t)
 	for _, condition := range []string{"recovers", "owner_expires", "caller_cancels"} {
 		t.Run(condition, func(t *testing.T) {
 			f, _, tenant, _, bearer := localHostAwardFixture(t)

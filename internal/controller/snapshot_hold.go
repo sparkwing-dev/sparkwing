@@ -157,7 +157,7 @@ func (s *Server) ownerSnapshot(w http.ResponseWriter, r *http.Request, a capabil
 		}
 		if err != nil {
 			watch.Release()
-			return ownerSnapshotStorageError(a.Principal, engineLookupError(err))
+			return engineLookupError(err)
 		}
 		snapshot := result.Snapshot
 		execution := snapshot.ExecutionSnapshot()

@@ -33,7 +33,7 @@ func (s *Server) localHostEndpoints() []controllerwire.Endpoint {
 		{Method: "GET", Pattern: "/api/v1/runs/{run}/local-host/nodes/{job}/replay-membership", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.localNodeReplayMembership},
 		{Method: "POST", Pattern: "/api/v1/runs/{run}/local-host/nodes/{job}/authentication", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.localHostAuthentication},
 		{Method: "POST", Pattern: "/api/v1/runs/{run}/local-host/nodes/{job}/binding", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.localHostBinding},
-		{Method: "GET", Pattern: "/api/v1/runs/{run}/local-host/snapshot", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: s.resolveLocalHostSnapshot, Handle: s.localHostSnapshot},
+		{Method: "GET", Pattern: "/api/v1/runs/{run}/local-host/snapshot", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.localHostSnapshot},
 		{Method: "GET", Pattern: "/api/v1/runs/{run}/local-host/nodes/{job}", Authentication: capability.AuthCapability, Decode: runSelectorTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.localHostNode},
 		{Method: "POST", Pattern: "/api/v1/runs/{run}/local-host/transition", Authentication: capability.AuthCapability, Decode: engine.runResultTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.localHostRunTransition},
 		{Method: "POST", Pattern: "/api/v1/runs/{run}/local-host/finish", Authentication: capability.AuthCapability, Decode: engine.runResultTarget, ResolveTarget: engine.resolveRunSelector, Handle: s.localHostFinish},
@@ -102,22 +102,10 @@ func (s *Server) localNodeReplayMembership(w http.ResponseWriter, r *http.Reques
 	return nil
 }
 
-func (s *Server) resolveLocalHostSnapshot(ctx context.Context, principal capability.Principal, target capability.Target) (capability.Target, error) {
-	resolved, err := s.engineController.resolveRunSelector(ctx, principal, target)
-	return resolved, ownerSnapshotStorageError(principal, err)
-}
-
-func ownerSnapshotStorageError(principal capability.Principal, err error) error {
-	if principal.Capability.Unit == capability.UnitTrigger && store.IsDiskFull(err) {
-		return errors.Join(&apierr.Error{Code: hosterr.Unavailable, Message: "owner snapshot storage is temporarily unavailable"}, err)
-	}
-	return err
-}
-
 func (s *Server) localHostSnapshot(w http.ResponseWriter, r *http.Request, a capability.Authorized) error {
 	tenant, err := s.tenantForTeam(r.Context(), store.Team(a.Target.Team))
 	if err != nil {
-		return ownerSnapshotStorageError(a.Principal, err)
+		return err
 	}
 	if a.Access.Credential != capability.CredentialLocalPeer {
 		return s.ownerSnapshot(w, r, a, tenant)
