@@ -888,3 +888,12 @@ func TestVersionFreshnessEnumeratesTrackedModules(t *testing.T) {
 		t.Fatalf("tracked scratch module omitted: %v %v", files, err)
 	}
 }
+
+func TestCheckAgainstLatestRefusesAMajorAboveTheCap(t *testing.T) {
+	for _, module := range []string{"github.com/sparkwing-dev/sparkwing", sdkModulePath} {
+		want := module + " is pinned at v1.2.0, and only v0 releases are allowed; pin a v0 release"
+		if got := checkAgainstLatest(t.Context(), retractedReleases{}, module, "v1.2.0", ""); got != want {
+			t.Errorf("message = %q, want %q", got, want)
+		}
+	}
+}

@@ -1,5 +1,5 @@
-// Package scaffold exposes constants shared between the `sparkwing init`
-// scaffolder and the tooling that keeps the scaffold honest.
+// Package scaffold exposes constants shared between the
+// `sparkwing pipeline new` scaffolder and the tooling that checks the scaffold.
 package scaffold
 
 // FallbackSDKVersion is the published Go SDK release pinned by new pipelines.

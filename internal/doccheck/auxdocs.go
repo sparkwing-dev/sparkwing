@@ -146,6 +146,9 @@ func checkAuxDocs(repoRoot string) bool {
 			for _, m := range inlineCodeRE.FindAllStringSubmatch(line, -1) {
 				candidates = append(candidates, m[1])
 			}
+			for _, m := range goRunCmdRE.FindAllStringSubmatch(line, -1) {
+				candidates = append(candidates, m[1])
+			}
 			if strings.HasSuffix(path, ".yaml") {
 				if m := yamlRunCmdRE.FindStringSubmatch(line); m != nil {
 					candidates = append(candidates, m[1])
@@ -159,6 +162,8 @@ func checkAuxDocs(repoRoot string) bool {
 				verbs++
 				if unknown := resolvePath(inv.binary, inv.tokens, valid, posArgs); unknown != "" {
 					hits = append(hits, fmt.Sprintf("%s:%d: `%s` -- no such command %q", inv.file, inv.line, inv.raw, unknown))
+				} else if err := fragmentFlagError(inv.binary, c, false); err != nil {
+					hits = append(hits, fmt.Sprintf("%s:%d: `%s` -- %v", inv.file, inv.line, inv.raw, err))
 				}
 			}
 		}
@@ -179,6 +184,8 @@ func checkAuxDocs(repoRoot string) bool {
 
 var (
 	quotedCmdRE = regexp.MustCompile(`"(sparkwing [^"]*)"`)
+
+	goRunCmdRE = regexp.MustCompile("go run \\./cmd/(sparkwing(?:-runner)? [^\"`]*)")
 
 	yamlRunCmdRE = regexp.MustCompile(`run:\s*(sparkwing\s.*)$`)
 )
