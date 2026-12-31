@@ -55,6 +55,14 @@ func Download(ctx context.Context, client *http.Client, address string, maxBytes
 		req.Header.Set("Accept", accept)
 		resp, err := client.Do(req)
 		if err != nil {
+			var failed *url.Error
+			if errors.As(err, &failed) {
+				if u, parseErr := url.Parse(failed.URL); parseErr == nil {
+					// safety: a release host redirects to signed asset URLs, and this error reaches terminals and logs.
+					u.RawQuery = ""
+					failed.URL = u.Redacted()
+				}
+			}
 			return nil, err
 		}
 		defer resp.Body.Close()

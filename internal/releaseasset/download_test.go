@@ -2,6 +2,7 @@ package releaseasset
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -101,6 +102,31 @@ func TestDownloadReleaseAPIFallback(t *testing.T) {
 			}
 			if apiCalls.Load() != int32(expected) {
 				t.Fatalf("API requests=%d, want %d", apiCalls.Load(), expected)
+			}
+		})
+	}
+}
+
+func TestDownloadErrorsHideTheQueryAndPasswordOfARedirect(t *testing.T) {
+	const signed = "https://bot:hunter2@mirror.example.test/asset?signature=private"
+	refuse := func(*http.Request, []*http.Request) error { return errors.New("refused") }
+	for name, check := range map[string]func(*http.Request, []*http.Request) error{"refused": refuse, "followed": nil} {
+		t.Run(name, func(t *testing.T) {
+			client := &http.Client{CheckRedirect: check, Transport: downloadTransport(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Host == "mirror.example.test" {
+					return nil, os.ErrDeadlineExceeded
+				}
+				return &http.Response{StatusCode: http.StatusFound, Request: r, Body: http.NoBody, Header: http.Header{"Location": {signed}}}, nil
+			})}
+			_, err := Download(t.Context(), client, "https://custom.invalid/asset", 0)
+			if err == nil || !strings.Contains(err.Error(), "mirror.example.test/asset") {
+				t.Fatalf("download = %v, want the redirect target named", err)
+			}
+			if strings.Contains(err.Error(), "private") || strings.Contains(err.Error(), "hunter2") {
+				t.Errorf("download error shows a credential: %v", err)
+			}
+			if check == nil && !os.IsTimeout(err) {
+				t.Errorf("download error %v is no longer a timeout", err)
 			}
 		})
 	}
