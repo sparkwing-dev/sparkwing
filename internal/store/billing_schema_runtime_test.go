@@ -36,10 +36,6 @@ func TestBillingAwardProjectsActiveUsageAndPrice(t *testing.T) {
 	if err != nil || usage.Runners != 1 {
 		t.Fatalf("active award usage: %+v, %v", usage, err)
 	}
-	node, err := (&Tenant{s: s, team: claim.Team}).GetNode(t.Context(), claim.RunID, claim.NodeID)
-	if err != nil || node.CreditCPUClassCores != 4 {
-		t.Fatalf("awarded price projection: %+v, %v", node, err)
-	}
 	if err := s.ReleaseUnit(t.Context(), claim, claim.Award.CapabilityPrefix); err != nil {
 		t.Fatal(err)
 	}

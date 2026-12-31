@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"math"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -85,8 +84,8 @@ func TestRewriteCompletionOldAcknowledgmentLeavesTerminalDue(t *testing.T) {
 	}
 }
 
-func TestRewriteUsageAndQuotaSettlement(t *testing.T) {
-	s, tenant, now := maintenanceStore(t)
+func TestRewriteUsage(t *testing.T) {
+	s, tenant, _ := maintenanceStore(t)
 	ctx := context.Background()
 	for range 2 {
 		for _, counter := range []string{"egress_bytes", "download_bytes", "storage_bytes", "storage_objects", "runs"} {
@@ -98,91 +97,6 @@ func TestRewriteUsageAndQuotaSettlement(t *testing.T) {
 	var total int64
 	if err := s.db.QueryRow("SELECT sum(bytes) FROM egress_usage WHERE team = 'a'").Scan(&total); err != nil || total != 14 {
 		t.Fatalf("usage = %d: %v", total, err)
-	}
-	rewriteSchemaExec(t, s.db, "INSERT INTO settings(key,value) VALUES ('operator.download_daily_max_bytes',?)", []byte(`100`))
-	rewriteSchemaExec(t, s.db, "INSERT INTO quota_admission(team,quota,period,used,updated_at) VALUES ('a','download',?,90,1)", now.UTC().Format("2006-01-02"))
-	reservation, err := tenant.ReserveQuota(ctx, "download", 8)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tenant.ReserveQuota(ctx, "download", 8); !errors.Is(err, ErrStorageQuota) {
-		t.Fatalf("second reservation: %v", err)
-	}
-	if err := (&Tenant{s: s, team: "b"}).SettleQuota(ctx, reservation.ID, 0); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("foreign settlement: %v", err)
-	}
-	if err := tenant.SettleQuota(ctx, reservation.ID, 0); err != nil {
-		t.Fatal(err)
-	}
-	if err := tenant.SettleQuota(ctx, reservation.ID, 0); err != nil {
-		t.Fatal(err)
-	}
-	reservation, err = tenant.ReserveQuota(ctx, "download", 8)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := tenant.SettleQuota(ctx, reservation.ID, 6); err != nil {
-		t.Fatal(err)
-	}
-	if err := tenant.SettleQuota(ctx, reservation.ID, 6); err != nil {
-		t.Fatal(err)
-	}
-	if err := tenant.SettleQuota(ctx, reservation.ID, 7); err == nil {
-		t.Fatal("conflicting settlement succeeded")
-	}
-	if err := s.db.QueryRow("SELECT used + reserved FROM quota_admission WHERE team = 'a'").Scan(&total); err != nil || total != 96 {
-		t.Fatalf("aggregate = %d: %v", total, err)
-	}
-	if _, err := tenant.ReserveQuota(ctx, "logs", 1000); err == nil {
-		t.Fatal("unknown quota accepted")
-	}
-}
-
-func TestRewriteStoresRaceQuota(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "replicas.db")
-	stores := make([]*Store, 2)
-	now := time.Unix(1_800_000_000, 0)
-	for i := range stores {
-		db, err := sql.Open("sqlite", sqliteDSN(path))
-		if err != nil {
-			t.Fatal(err)
-		}
-		db.SetMaxOpenConns(1)
-		t.Cleanup(func() {
-			if err := db.Close(); err != nil {
-				t.Error(err)
-			}
-		})
-		stores[i] = &Store{db: db, clock: func() time.Time { return now }}
-	}
-	schema, err := translateSchema(schemaNeutral, DialectSQLite)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rewriteSchemaExec(t, stores[0].db, schema)
-	rewriteSchemaExec(t, stores[0].db, `INSERT INTO teams(name,created_at,updated_at) VALUES ('a',1,1)`)
-	rewriteSchemaExec(t, stores[0].db, `INSERT INTO settings(key,value) VALUES ('operator.download_daily_max_bytes',?)`, []byte(`100`))
-	rewriteSchemaExec(t, stores[0].db, `INSERT INTO quota_admission(team,quota,period,used,updated_at) VALUES ('a','download',?,90,1)`, now.UTC().Format("2006-01-02"))
-	start := make(chan struct{})
-	results := make(chan error, 2)
-	for _, s := range stores {
-		go func() {
-			<-start
-			_, err := (&Tenant{s: s, team: "a"}).ReserveQuota(context.Background(), "download", 8)
-			results <- err
-		}()
-	}
-	close(start)
-	successes := 0
-	for range stores {
-		if err := <-results; err == nil {
-			successes++
-		} else if !errors.Is(err, ErrLockHeld) && !errors.Is(err, ErrStorageQuota) {
-			t.Fatal(err)
-		}
-	}
-	if successes != 1 {
-		t.Fatalf("%d winners", successes)
 	}
 }
 

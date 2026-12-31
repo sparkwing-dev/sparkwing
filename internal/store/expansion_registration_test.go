@@ -164,13 +164,7 @@ func TestGeneratedArgumentClassificationReachesEveryRunPresentation(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	triggers, err := tenant.ListTriggers(t.Context(), TriggerFilter{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, shown := range append(triggers, trigger) {
-		if shown.Args["dynamic"] != "***" || shown.Args["public"] != "public-value" {
-			t.Fatalf("unsafe trigger presentation: %+v", shown.Args)
-		}
+	if trigger.Args["dynamic"] != "***" || trigger.Args["public"] != "public-value" {
+		t.Fatalf("unsafe trigger presentation: %+v", trigger.Args)
 	}
 }

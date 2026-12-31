@@ -51,20 +51,17 @@ type BillingProvenance struct {
 }
 
 type billingRule struct {
-	Unit                      BillingUnit
-	MinimumSeconds            int64
-	PerSecond                 bool
-	ExcludeCustomerRunnerWait bool
-	CacheHitFree              bool
+	Unit           BillingUnit
+	MinimumSeconds int64
 }
 
 // safety: plan and eval compute bill per second apart from the host minimum, and a minimum is charged only after
 // billable compute starts, so an unstarted award refunds in full.
 var billingRules = []billingRule{
-	{BillingPlan, 0, true, true, true},
-	{BillingEval, 0, true, true, false},
-	{BillingJob, int64(limits.WorkBillingMinimum / time.Second), true, true, false},
-	{BillingHost, int64(limits.HostBillingMinimum / time.Second), true, true, false},
+	{BillingPlan, 0},
+	{BillingEval, 0},
+	{BillingJob, int64(limits.WorkBillingMinimum / time.Second)},
+	{BillingHost, int64(limits.HostBillingMinimum / time.Second)},
 }
 
 // BillableInterval records actual compute under one award, excluding customer-owned runner waits.

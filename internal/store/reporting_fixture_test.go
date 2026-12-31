@@ -60,9 +60,6 @@ ON CONFLICT(id) DO NOTHING`, t.team, r.ID, r.Pipeline, r.Status, body, inputs, "
 
 // TestOnlySeedTrigger inserts an owner row for reporting and maintenance fixtures.
 func (t *Tenant) TestOnlySeedTrigger(ctx context.Context, v Trigger) error {
-	if v.Repo == "" {
-		v.Repo = v.TriggerEnv["GITHUB_REPOSITORY"]
-	}
 	status := v.Status
 	if status == "" {
 		status = "pending"

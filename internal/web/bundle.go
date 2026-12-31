@@ -17,15 +17,6 @@ func VerifyBundleEmbedded() error {
 	return nil
 }
 
-// verifyBundle reports whether bundleFS carries a dashboard to serve. The
-// bundle is rooted at its index.html, the way BundleFS returns it.
-func verifyBundle(bundleFS fs.FS) error {
-	if _, err := fs.Stat(bundleFS, "index.html"); err != nil {
-		return fmt.Errorf("dashboard bundle carries no index.html: %w", err)
-	}
-	return nil
-}
-
 func bundleMissingReason(bundle fs.FS) string {
 	if _, err := fs.Stat(bundle, "next-out/index.html"); err != nil {
 		return "dashboard bundle not built in this checkout; run: bash bin/build-web.sh"

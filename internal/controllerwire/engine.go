@@ -589,7 +589,6 @@ type Controller interface {
 	AcceptExpansion(context.Context, string, string, ExpansionSubmission) (ExpansionAccepted, error)
 	Finish(context.Context, string, FinishRequest) (Applied, error)
 	Cancel(context.Context, string, CancelRequest) (Applied, error)
-	CancelJob(context.Context, string, string, CancelRequest) (Applied, error)
 	ReadFailure(context.Context, string, string, int64) (*nodewire.JobFailure, error)
 	Retry(context.Context, string, RetryRequest) (CreateRunResponse, error)
 }

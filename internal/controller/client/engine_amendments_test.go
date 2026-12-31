@@ -114,9 +114,6 @@ func TestEngineClientRecoveryAndLauncherMethods(t *testing.T) {
 		{"failure", "GET", "/api/v1/runs/r1/jobs/source%2Fbuild/failure?generation=3", failure, func(c controllerwire.Controller) (any, error) {
 			return c.ReadFailure(t.Context(), "r1", "source/build", 3)
 		}},
-		{"cancel-job", "POST", "/api/v1/runs/r1/jobs/source%2Fbuild/cancel", controllerwire.Applied{CancelRequested: true, Attempt: 4, Generation: 3}, func(c controllerwire.Controller) (any, error) {
-			return c.CancelJob(t.Context(), "r1", "source/build", controllerwire.CancelRequest{Reason: "owner cancelled"})
-		}},
 		{"launcher-sync", "POST", "/api/v1/launcher/sync", controllerwire.LauncherSyncResponse{Awards: []controllerwire.ClaimedUnit{}, Retired: []capability.LeaseRef{{Kind: capability.UnitNode, ID: "unit", Holder: "launcher", Generation: 1}}}, func(c controllerwire.Controller) (any, error) {
 			return c.SyncLauncher(t.Context(), controllerwire.LauncherSyncRequest{Observed: []capability.LauncherObservation{{Award: capability.LeaseRef{Kind: capability.UnitNode, ID: "unit-1", Holder: "launcher", Generation: 3}}}})
 		}},
@@ -253,9 +250,6 @@ func TestEngineClientRecoveryRejectsInvalidSelectorsAndInnerFailure(t *testing.T
 	}
 	if _, err := c.ReadFailure(t.Context(), ".", "j1", 1); err == nil {
 		t.Fatal("invalid run accepted")
-	}
-	if _, err := c.CancelJob(t.Context(), "r1", "..", controllerwire.CancelRequest{}); err == nil {
-		t.Fatal("invalid job accepted")
 	}
 	c = testEngine(t, func(*http.Request) (*http.Response, error) {
 		return engineResponse(200, `{"job":"j1","stage":"body","error":{"code":"failed","message":"safe","details":{"field":1,"field":2}}}`), nil

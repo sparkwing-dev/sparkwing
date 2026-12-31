@@ -257,10 +257,9 @@ deletes the team's objects before its rows in the same way.
 Download accounting uses `Tenant.ChargeDownload`. The raw Store method is
 removed. The request accepts the existing cap policy, with no team or caller
 clock. The tenant owns the team and the store owns time.
-The shared download quota row serializes admission with reservations. Admission
-and the day's usage report commit together. Unexpired holds consume capacity.
-Expired holds release before charging. Midnight resets admission but retains
-the earlier day's report. The download that crosses a cap finishes, and bytes
+The shared download quota row serializes admission. Admission and the day's
+usage report commit together. Midnight resets admission but retains the earlier
+day's report. The download that crosses a cap finishes, and bytes
 already delivered can still be recorded. A zero-byte check records no bytes.
 Overflow and write failures roll the entire charge back.
 

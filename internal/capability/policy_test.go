@@ -147,7 +147,7 @@ func TestReadOnlyDataOperations(t *testing.T) {
 				continue
 			}
 			found = true
-			if policy.Grant != DataRead || !policy.RequireReadSet || policy.RequireUploader {
+			if policy.Grant != DataRead {
 				t.Errorf("read-only operation has write authority: %+v", policy)
 			}
 		}

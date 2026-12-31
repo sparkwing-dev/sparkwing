@@ -60,8 +60,6 @@ func concurrencyError(err error) error {
 	switch {
 	case errors.Is(err, store.ErrLockHeld):
 		return &apierr.Error{Code: hosterr.LockHeld, Message: "concurrency holder changed"}
-	case errors.Is(err, store.ErrConcurrencySuperseded):
-		return &apierr.Error{Code: apierr.Conflict, Message: "concurrency work superseded", Details: map[string]any{"reason": "concurrency_superseded"}}
 	default:
 		return engineLookupError(err)
 	}

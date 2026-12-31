@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"fmt"
-	"time"
 )
 
 // ReapedUnit reports recovery in the same run; application retry budgets are never consumed by a lapse.
@@ -48,14 +47,6 @@ type UsageDelta struct {
 	Period  string
 	Counter string
 	Amount  int64
-}
-
-// QuotaReservation is backed by the shared team/quota row, so concurrent requests cannot spend the same capacity.
-type QuotaReservation struct {
-	ID        string
-	Quota     string
-	Amount    int64
-	ExpiresAt time.Time
 }
 
 // AddUsage records egress_bytes, download_bytes, storage_bytes, storage_objects or runs.
