@@ -270,5 +270,5 @@ saved as supplied. Enrollment and removal validate the complete machine file.
 Removal reads `agent-token` as an owner-only regular file and checks its
 controller and runner selectors before stopping the service or revoking authority.
 
-See [the migration guide](migrations/_unreleased.md#machine-connection-profiles)
+See [the migration guide](migrations/v0.68.0.md#machine-connection-profiles)
 for controller-profile changes.

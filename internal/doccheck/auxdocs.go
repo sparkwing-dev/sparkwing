@@ -96,7 +96,7 @@ func checkAuxDocs(repoRoot string) bool {
 				}
 			}
 			for _, lm := range mdLinkRE.FindAllStringSubmatch(line, -1) {
-				target := lm[1]
+				target := lm[2]
 				if strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") ||
 					strings.HasPrefix(target, "mailto:") || strings.HasPrefix(target, "#") {
 					continue
@@ -114,6 +114,8 @@ func checkAuxDocs(repoRoot string) bool {
 				}
 			}
 		}
+
+		hits = append(hits, deadAnchors(rel, filepath.Dir(path), doc)...)
 
 		for _, inv := range extractInvocations(rel, normalizeUnprefixedInvocations(doc)) {
 			verbs++

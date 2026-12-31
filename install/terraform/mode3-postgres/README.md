@@ -98,9 +98,9 @@ the chart values that point the controller at that Secret. Laptops and CI
 reach the controller over HTTP with `sparkwing pipeline trigger <pipeline>
 --profile NAME` and never hold the DSN.
 
-The first controller to start migrates the schema; staggered upgrades are
-covered under
-[schema versioning](../../../docs/deployment-modes.md#schema-versioning).
+The first controller to start migrates the schema. Stop every controller
+sharing the database before an upgrade; see
+[upgrade order and rollback](../../../docs/backup-restore.md#upgrade-order-and-rollback).
 
 ## Teardown
 

@@ -274,7 +274,7 @@ Each metered award snapshots its payer, rate, executor and start facts. Job
 compute and host coordination have separate sixty-second minima. Plan and eval
 units bill per second without those minima. Storage charges add no compute
 seconds. Reports read persisted awards and billing checkpoints without advancing
-them. See [billing](auth.md).
+them. See [billing](billing.md#metering).
 
 Run-rate and usage quotas use store-wide counters. Request-rate, ring, stream
 and download overload guards are per replica. Their scope must remain visible

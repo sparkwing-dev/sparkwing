@@ -333,7 +333,7 @@ A zero-row receipt omits `digest_key_id` because no digest key was needed.
 After completion, every configured startup refuses any OIDC audit row with a
 top-level raw `audience` or `subject` key. This detects older writers that kept
 running after the upgrade. Stop older controllers before upgrading.
-See the [migration guide](migrations/_unreleased.md#upgrade-the-store-in-place-to-schema-baseline-40).
+See the [migration guide](migrations/v0.76.0.md#upgrade-the-store-in-place-to-schema-baseline-40).
 
 Logical database rows lose raw identity text. Old backups, SQLite pre-upgrade
 copies, SQLite free pages, WAL, PostgreSQL dead tuples, snapshots and replicas can still contain it

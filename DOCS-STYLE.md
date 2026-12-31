@@ -68,6 +68,9 @@ CLI help registry, and is the durable guard:
 - frozen counts over open sets;
 - sidebar completeness (`docs/_sidebar.json` and the docs tree agree in
   both directions, so a new page can't be published unreachable);
+- anchors: a relative `.md#anchor` link in `docs/` or an aux doc names a
+  heading of its target. Release fragments are skipped, because their anchors
+  name sections that exist only once the release collects them;
 - aux docs: the root-level markdown (README, DELIVERY, VERSIONING,
   CHANGELOG-STYLE, ...) and the charts/install/web READMEs get the drift
   subset
