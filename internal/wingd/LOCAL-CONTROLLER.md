@@ -283,17 +283,14 @@ memory usage through the controller API for the dashboard. Its attribution and
 the ledger's guarded backfill retain their existing scheduling rules.
 
 The local schedule factory constructs the same home-bound lifecycle and native
-timer operations without opening the store. Registration, pinning and ticks
-remain unbound because the current controller contracts have no local-checkout
-registration with a captured environment, pin operation or tick operation.
+timer operations without opening the store.
 The CLI factory tests verify home preservation and native timer cancellation.
 `localcontroller.NewScheduleService` constructs the store-backed cron service
 inside the elected owner. It uses the owned default-team tenant, captures the
 OS account and hostname, and binds the tick lock and pin directory to that home.
 Its launcher must implement the shared `crons.Launcher` contract. The factory
 adds no intake path. SQLite tests cover registration, pin/unpin, tick history and
-pin deletion through this service with a fake prover and launcher. The HTTP
-operations and captured-environment association above still need contracts.
+pin deletion through this service with a fake prover and launcher.
 
 Before readiness, this composition acquires the store's `controller.reaper`
 lease, runs unit recovery and concurrency maintenance, then asks the state
@@ -432,8 +429,8 @@ verify that an attempt-zero award survives the transition to its current attempt
 The delegation test uses the shared `NativeProcesses` and `ProcessAuthorities`.
 These tests do not establish persisted peer authentication, remote native state,
 owner policy composition, byte/record bindings or native process execution.
-The local CLI host and schedule operation transport still require those shared
-contracts. The store also needs a typed incompatible-store error.
+The local CLI host still requires those shared contracts. The store also needs a
+typed incompatible-store error.
 
 `client.QueryLocalController` discovers the owner through the authenticated
 controller API socket. It reports readiness, PID, version and the four
