@@ -115,7 +115,7 @@ func parseInputsSchema(t reflect.Type) (inputSchema, error) {
 		return inputSchema{}, fmt.Errorf("Inputs type must be a struct, got %s", t.Kind())
 	}
 	var schema inputSchema
-	seenName := map[string]string{}
+	seenName := map[string]int{}
 	if err := walkInputFields(t, nil, &schema, seenName, 0); err != nil {
 		return schema, err
 	}
@@ -126,7 +126,7 @@ func walkInputFields(
 	t reflect.Type,
 	parentIndex []int,
 	schema *inputSchema,
-	seenName map[string]string,
+	seenName map[string]int,
 	depth int,
 ) error {
 	if depth > maxEmbedDepth {
@@ -186,10 +186,10 @@ func walkInputFields(
 		if field.Name == "" {
 			return fmt.Errorf("field %s: flag:\"\" must be either a name or \",extra\"", f.Name)
 		}
-		if _, dup := seenName[field.Name]; dup && depth > 0 {
+		prev, dup := seenName[field.Name]
+		if dup && depth > 0 {
 			continue
 		}
-		seenName[field.Name] = f.Name
 
 		field.Description = f.Tag.Get("desc")
 		field.Default = f.Tag.Get("default")
@@ -222,6 +222,11 @@ func walkInputFields(
 			return fmt.Errorf("field %s: unsupported type %s (supported: string, bool, int, int64, float64, time.Duration, []string)", f.Name, f.Type)
 		}
 
+		if dup && len(schema.Fields[prev].fieldIndex) > 1 {
+			schema.Fields[prev] = field
+			continue
+		}
+		seenName[field.Name] = len(schema.Fields)
 		schema.Fields = append(schema.Fields, field)
 	}
 	return nil
