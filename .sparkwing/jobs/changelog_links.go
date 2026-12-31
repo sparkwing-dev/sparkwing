@@ -1,7 +1,6 @@
 package jobs
 
 import (
-	"bufio"
 	"fmt"
 	"io/fs"
 	"path"
@@ -18,7 +17,7 @@ const deadDocLinkCategory = "dead-docs-link"
 // target always starts at docs/.
 var docLinkRe = regexp.MustCompile(`\]\((docs/[^)\s]+)\)`)
 
-var headingRe = regexp.MustCompile(`^#{1,6}\s+(.+)$`)
+var headingRe = regexp.MustCompile(`^(#{1,6})\s+(.+)$`)
 
 // LintChangelogDocLinks reports every repository-relative documentation link in
 // the changelog whose file is gone or whose anchor matches no heading in it.
@@ -29,10 +28,10 @@ func LintChangelogDocLinks(body string, repo fs.FS) []ChangelogIssue {
 	headings := map[string][]string{}
 	missing := map[string]bool{}
 
-	scanner := bufio.NewScanner(strings.NewReader(body))
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for line := 1; scanner.Scan(); line++ {
-		for _, m := range docLinkRe.FindAllStringSubmatch(scanner.Text(), -1) {
+	line := 0
+	for text := range strings.Lines(body) {
+		line++
+		for _, m := range docLinkRe.FindAllStringSubmatch(text, -1) {
 			path, anchor, _ := strings.Cut(m[1], "#")
 			if strings.HasPrefix(path, "docs/migrations/") {
 				continue

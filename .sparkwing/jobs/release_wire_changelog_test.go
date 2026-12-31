@@ -541,3 +541,31 @@ func TestAPISurfaceCuts_ComponentParameterRenamesAreCuts(t *testing.T) {
 		t.Errorf("covering = %v, want the component name to declare it", cuts[0].covering())
 	}
 }
+
+func TestLintWireBreak_TheLinkedSectionMayStartAtAnyHeadingLevel(t *testing.T) {
+	guide := fstest.MapFS{"_unreleased.md": {Data: []byte("# Unreleased\n\n## Wire\n\nIntro.\n\n### Dropped fields\n\n" +
+		"```bash\n# before\ngrant.lease_token\n```\n\n#### Detail\n\nstats_reset\n\n### Kept\n\nprotocol floor\n")}}
+	body := "## [Unreleased]\n\n### Removed\n\n" +
+		"- **wingd (Breaking):** Two fields go. See [migration](docs/migrations/_unreleased.md#dropped-fields).\n"
+	inside := []wireCut{statsResetCut, {Surface: "wingwire", Identifier: "grant.lease_token", Detail: "removed"}}
+	if issues := LintChangelog(body, guide); len(issues) != 0 {
+		t.Fatalf("the commit check refused the link: %v", formatAllIssues(issues))
+	}
+	if issues := LintWireBreak(body, "v0.41.0", inside, guide); len(issues) != 0 {
+		t.Fatalf("the release check refused a link the commit check takes: %v", formatAllIssues(issues))
+	}
+	outside := append(inside, wireCut{Identifier: "protocol floor", Detail: "raised 1 -> 2 (newest major 3)"})
+	issues := LintWireBreak(body, "v0.41.0", outside, guide)
+	if len(issues) != 1 || issues[0].Category != wireCoverageCategory {
+		t.Fatalf("issues = %v, want the cut named only in the next section reported", formatAllIssues(issues))
+	}
+}
+
+func TestLintChangelogOffersNoCommentInACodeBlockAsAnAnchor(t *testing.T) {
+	guide := fstest.MapFS{"_unreleased.md": {Data: []byte("## Move\n\n```bash\n# before\nold\n```\n")}}
+	body := "## [Unreleased]\n### Changed\n\n- **cli (Breaking):** It moves. See [migration](docs/migrations/_unreleased.md#before).\n"
+	issues := LintChangelog(body, guide)
+	if len(issues) != 1 || issues[0].Category != "missing-migration-anchor" || !strings.HasSuffix(issues[0].Message, "available headings: #move") {
+		t.Fatalf("issues = %v, want the anchor refused and only #move offered", formatAllIssues(issues))
+	}
+}
