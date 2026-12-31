@@ -101,3 +101,43 @@ func TestTickFiresALocalZoneScheduleThatMeetsTheMinInterval(t *testing.T) {
 		t.Fatalf("fired, failed, errors = %d, %d, %v; want one fire", report.Fired, report.Failed, report.Errors)
 	}
 }
+
+func TestTickDoesNotLaunchWhileTheMinIntervalCannotBeRead(t *testing.T) {
+	h := newHarness(t, at(t, "2026-01-01T00:00:30Z"))
+	h.svc.Side = store.CronWhereController
+	if _, _, err := h.svc.Schedules.ArmCronSchedule(t.Context(), store.CronSchedule{
+		ID: "crn_sweep", RepoPath: pushedRepoURL, Pipeline: "sweep", Name: "default",
+		Cron: "0 * * * *", TZ: "UTC", Overlap: store.CronOverlapQueue, CatchUp: time.Hour,
+		Where: store.CronWhereController, GitBranch: "main",
+		GitHubInstallationID: 7, GitHubRepositoryID: 701,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.clock.set(at(t, "2026-01-01T01:00:30Z"))
+	armed, err := h.svc.Schedules.GetCronSchedule(t.Context(), "crn_sweep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rename := func(from, to string) {
+		t.Helper()
+		if _, err := teststore.SQL(t, h.store).ExecContext(t.Context(), "ALTER TABLE "+from+" RENAME TO "+to); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	rename("settings", "settings_away")
+	var report TickReport
+	h.svc.tickOne(t.Context(), armed, h.svc.now(), false, &report)
+	rename("settings_away", "settings")
+	if report.Fired != 0 || report.Failed != 1 || len(report.Errors) != 1 {
+		t.Fatalf("tick with an unreadable minimum interval = %+v; want one reported failure and no launch", report)
+	}
+	if got := h.launcher.launches(); len(got) != 0 {
+		t.Fatalf("launched %v without reading the minimum interval", got)
+	}
+
+	recovered, err := h.svc.Tick(t.Context(), false)
+	if err != nil || recovered.Fired != 1 {
+		t.Fatalf("the due instant did not survive the failed read: %+v, %v", recovered, err)
+	}
+}

@@ -54,10 +54,10 @@ type Decision struct {
 // previous run is still active and its policy is skip, or a miss when the
 // instant fell outside the catch-up window. A persisted outcome moves the
 // cursor; one that fails to persist leaves the instant due for a later tick,
-// which may launch it again. A failed lookup of the previous run also leaves
-// the instant due, without launching. Paused and undeclared rows fire
-// nothing; their cursor and next due instant still move, so neither is
-// replayed when the schedule comes back.
+// which may launch it again. A failed lookup of the previous run, or a failed
+// read of the operator's minimum cron interval, also leaves the instant due, without
+// launching. Paused and undeclared rows fire nothing; their cursor and next due
+// instant still move, so neither is replayed when the schedule comes back.
 //
 // One schedule's failure is recorded against that schedule and never aborts
 // the tick. dryRun evaluates and reports without launching anything or writing
@@ -149,9 +149,12 @@ func (s *Service) tickOne(ctx context.Context, sched store.CronSchedule, now tim
 	// cadence is measured again here rather than trusted from arming time.
 	refusal, readErr := s.minIntervalRefusal(ctx, sched)
 	if readErr != nil {
+		report.Failed++
 		report.Errors = append(report.Errors,
-			fmt.Sprintf("%s: reading the cadence guard: %v", DisplayName(sched), readErr))
-	} else if refusal != nil {
+			fmt.Sprintf("%s: reading the minimum cron interval: %v", DisplayName(sched), readErr))
+		return
+	}
+	if refusal != nil {
 		s.recordUnevaluable(ctx, sched, now, dryRun, report, refusal)
 		return
 	}
