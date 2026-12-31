@@ -4,6 +4,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import type { Node as RunNode, Run } from "@/lib/api";
+import { copyText } from "./copyText";
 import { fmtDateTime, fmtFullDate } from "@/lib/timeFormat";
 import { hasTimestamp, runElapsedMs, runStartedAt, runTimestamp } from "@/lib/runTime";
 import { ansiToHtml } from "@/lib/ansi";
@@ -70,8 +71,8 @@ function CopyButton({ value }: { value: string }) {
   return (
     <button
       type="button"
-      onClick={() => {
-        void navigator.clipboard.writeText(value);
+      onClick={async () => {
+        if (!(await copyText(value))) return;
         setCopied(true);
         setTimeout(() => setCopied(false), 1500);
       }}

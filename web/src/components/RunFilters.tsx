@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { Run } from "@/lib/api";
+import { copyText } from "./copyText";
 import Tooltip from "@/components/Tooltip";
 
 
@@ -1377,7 +1378,7 @@ export function FilterableValue({
             <button
               onClick={(e) => {
                 e.stopPropagation();
-                navigator.clipboard.writeText(value);
+                void copyText(value);
                 setOpen(false);
               }}
               className="px-2 py-0.5 rounded text-left text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--foreground)] border-t border-[var(--border)] mt-0.5 pt-1"

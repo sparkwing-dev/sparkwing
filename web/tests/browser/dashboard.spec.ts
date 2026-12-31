@@ -269,6 +269,72 @@ test("Setup opens another run by its exact id", async ({ page }) => {
   await expect.poll(() => new URL(page.url()).searchParams.get("run")).toBe(odd);
 });
 
+const copyDetail = {
+  ...finishedDetail,
+  nodes: finishedDetail.nodes.map((node) => ({ ...node, summary: "## Deployed to staging" })),
+};
+const pausedJob = { run_id: finishedRun.id, node_id: "verify", reason: "requested", paused_at: finishedRun.started_at, expires_at: finishedRun.finished_at };
+
+const copyControls: { name: string; query?: string; press: (page: Page) => Promise<void> }[] = [
+  { name: "the run id in the header", press: (page) => page.getByTitle("copy run id").first().click() },
+  {
+    name: "the run id in Setup",
+    press: async (page) => {
+      await page.getByRole("button", { name: "Setup", exact: true }).click();
+      await page.getByTitle("copy run id").last().click();
+    },
+  },
+  { name: "a job summary", press: (page) => page.getByTitle("copy markdown source").first().click() },
+  {
+    name: "a job's logs",
+    query: `?run=${finishedRun.id}&node=verify`,
+    press: async (page) => {
+      await page.getByRole("button", { name: "Logs", exact: true }).click();
+      await page.getByTitle("Copy all logs").click();
+    },
+  },
+  { name: "the attach command", press: (page) => page.getByTitle("copy attach command").click() },
+  {
+    name: "a tip",
+    press: (page) => page.getByText("Tips", { exact: true }).locator("..").getByRole("button", { name: "copy", exact: true }).first().click(),
+  },
+  {
+    name: "a filter value",
+    query: "",
+    press: async (page) => {
+      await page.locator(`[data-run-id="${finishedRun.id}"]`).locator("span.cursor-pointer").filter({ hasText: finishedRun.pipeline }).click();
+      await page.getByRole("button", { name: "⧉ copy" }).click();
+    },
+  },
+  {
+    name: "a run's start time",
+    query: "",
+    press: async (page) => {
+      await page.locator(`[data-run-id="${finishedRun.id}"]`).getByText("→", { exact: true }).locator("xpath=preceding-sibling::span[1]").click();
+      await page.getByRole("button", { name: "⧉ copy" }).click();
+    },
+  },
+];
+
+for (const { name, query = `?run=${finishedRun.id}`, press } of copyControls) {
+  test(`a blocked copy of ${name} says so`, async ({ page }) => {
+    await page.addInitScript(() => {
+      navigator.clipboard.writeText = () => Promise.reject(new DOMException("denied", "NotAllowedError"));
+    });
+    await installMockAPI(page, { runs: [finishedRun], details: { [finishedRun.id]: copyDetail } });
+    await page.route("**/debug-pauses", (route) => route.fulfill({ json: { pauses: [pausedJob] } }));
+    await page.clock.install();
+    await page.goto(`/runs${query}`);
+    await expect(page.locator(`[data-run-id="${finishedRun.id}"]`).first()).toBeVisible();
+    await page.clock.pauseAt(Date.now() + 1_000);
+    await press(page);
+    await expect(page.getByRole("button", { name: "dismiss" }).locator("xpath=preceding-sibling::span")).toHaveText([
+      "Copy failed: the browser refused clipboard access. Select the text and copy it yourself.",
+    ]);
+    await expect(page.getByRole("button", { name: "copied", exact: true })).toHaveCount(0);
+  });
+}
+
 test("says when a run's steps could not be read", async ({ page }) => {
   await installMockAPI(page, {
     runs: [finishedRun],
