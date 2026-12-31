@@ -162,44 +162,27 @@ func readNpmPin(dir string) (engineid.Pin, error) {
 			Link                                            bool   `json:"link"`
 			Dependencies, DevDependencies, PeerDependencies map[string]string
 		} `json:"packages"`
-		Dependencies map[string]struct {
-			Version  string `json:"version"`
-			Resolved string `json:"resolved"`
-		} `json:"dependencies"`
 	}
 	if err := decodeUniqueJSON(lockBody, &lock); err != nil {
 		return engineid.Pin{}, err
 	}
-	if lock.LockfileVersion < 1 || lock.LockfileVersion > 3 {
+	if lock.LockfileVersion < 2 || lock.LockfileVersion > 3 {
 		return engineid.Pin{}, fmt.Errorf("unsupported npm lockfile version")
 	}
-	if lock.LockfileVersion == 1 {
-		pin.Version = lock.Dependencies[typeScriptPackage].Version
-	} else {
-		pin.Version = lock.Packages["node_modules/"+typeScriptPackage].Version
-		root := lock.Packages[""]
-		rootBody, err := json.Marshal(root)
-		if err != nil {
-			return engineid.Pin{}, err
-		}
-		rootSpec, err := sdkRequirement(rootBody)
-		if err != nil || rootSpec != spec {
-			return engineid.Pin{}, fmt.Errorf("package manifest and npm lockfile disagree")
-		}
-		if legacy := lock.Dependencies[typeScriptPackage].Version; localNpmPath(spec) == "" && legacy != "" && legacy != pin.Version {
-			return engineid.Pin{}, fmt.Errorf("conflicting SDK lockfile resolutions")
-		}
+	pin.Version = lock.Packages["node_modules/"+typeScriptPackage].Version
+	rootBody, err := json.Marshal(lock.Packages[""])
+	if err != nil {
+		return engineid.Pin{}, err
+	}
+	rootSpec, err := sdkRequirement(rootBody)
+	if err != nil || rootSpec != spec {
+		return engineid.Pin{}, fmt.Errorf("package manifest and npm lockfile disagree")
 	}
 	if source := localNpmPath(spec); source != "" {
 		pin.Replacement = source
 		entry := lock.Packages["node_modules/"+typeScriptPackage]
 		resolved := entry.Resolved
-		if lock.LockfileVersion == 1 {
-			resolved = lock.Dependencies[typeScriptPackage].Resolved
-			if resolved == "" {
-				resolved = pin.Version
-			}
-		} else if entry.Link {
+		if entry.Link {
 			pin.Version = lock.Packages[entry.Resolved].Version
 		}
 		if localNpmPath(resolved) == "" && !entry.Link {
@@ -209,20 +192,13 @@ func readNpmPin(dir string) (engineid.Pin, error) {
 		if localNpmFile(dir, resolved) != localNpmFile(dir, source) {
 			return engineid.Pin{}, fmt.Errorf("local SDK lockfile resolves a different source")
 		}
-		if legacy := lock.Dependencies[typeScriptPackage].Resolved; legacy != "" && localNpmFile(dir, strings.TrimPrefix(legacy, "file:")) != localNpmFile(dir, source) {
-			return engineid.Pin{}, fmt.Errorf("conflicting local SDK lockfile sources")
-		}
 		version, _, err := localNpmPackage(dir, source)
 		if err != nil {
 			return engineid.Pin{}, err
 		}
-		if lock.LockfileVersion != 1 && pin.Version != version {
+		if pin.Version != version {
 			return engineid.Pin{}, fmt.Errorf("local SDK package version differs from its lockfile")
 		}
-		if legacy := lock.Dependencies[typeScriptPackage].Version; legacy != "" && legacy != version && localNpmFile(dir, localNpmPath(legacy)) != localNpmFile(dir, source) {
-			return engineid.Pin{}, fmt.Errorf("conflicting local SDK lockfile resolutions")
-		}
-		pin.Version = version
 	} else if !npmSatisfies(spec, pin.Version) {
 		return engineid.Pin{}, fmt.Errorf("SDK lockfile resolution does not satisfy its manifest requirement")
 	}

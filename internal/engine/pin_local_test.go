@@ -8,13 +8,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 )
 
 func TestReadTypeScriptLocalPin(t *testing.T) {
-	for _, lockVersion := range []int{1, 2, 3} {
+	for _, lockVersion := range []int{2, 3} {
 		for _, spec := range []string{"file:sdk.tgz", "./sdk.tgz", "sdk.tgz", "file:sdk"} {
 			t.Run(fmt.Sprintf("v%d/%s", lockVersion, spec), func(t *testing.T) {
 				dir := t.TempDir()
@@ -63,7 +64,7 @@ func TestReadTypeScriptLocalPin(t *testing.T) {
 					t.Fatalf("changed package was not bound to pin: %v", err)
 				}
 				localSDK(t, dir, "0.68.0-qa.17")
-				if _, err := ReadPin(dir, engineid.TypeScriptSDK); lockVersion != 1 && err == nil {
+				if _, err := ReadPin(dir, engineid.TypeScriptSDK); err == nil {
 					t.Fatal("source/lock version mismatch accepted")
 				}
 			})
@@ -109,24 +110,30 @@ func writeJSONFixture(t *testing.T, dir, name string, value any) {
 }
 
 func TestReadTypeScriptLocalPinRejectsConflictingSources(t *testing.T) {
-	for _, tc := range []struct{ source, legacySource, legacyVersion string }{
-		{"file:other.tgz", "", "0.68.0"},
-		{"file:sdk.tgz", "file:other.tgz", "0.68.0"},
-		{"file:sdk.tgz", "file:sdk.tgz", "0.69.0"},
-		{"https://example.com/sdk.tgz", "", "0.68.0"},
+	for _, tc := range []struct{ source string }{
+		{"file:other.tgz"},
+		{"https://example.com/sdk.tgz"},
 	} {
-		t.Run(tc.source+"/"+tc.legacySource+"/"+tc.legacyVersion, func(t *testing.T) {
+		t.Run(tc.source, func(t *testing.T) {
 			dir := t.TempDir()
 			localSDK(t, dir, "0.68.0")
 			writeFixture(t, dir, "package.json", []byte(`{"dependencies":{"@sparkwing/sdk":"file:sdk.tgz"}}`))
 			writeJSONFixture(t, dir, "package-lock.json", map[string]any{
 				"lockfileVersion": 2,
 				"packages":        map[string]any{"": map[string]any{"dependencies": map[string]string{typeScriptPackage: "file:sdk.tgz"}}, "node_modules/" + typeScriptPackage: map[string]string{"version": "0.68.0", "resolved": tc.source}},
-				"dependencies":    map[string]any{typeScriptPackage: map[string]string{"version": tc.legacyVersion, "resolved": tc.legacySource}},
 			})
 			if _, err := ReadPin(dir, engineid.TypeScriptSDK); err == nil {
 				t.Fatal("conflicting local source accepted")
 			}
 		})
+	}
+}
+
+func TestReadTypeScriptPinRefusesNpmLockfileVersion1(t *testing.T) {
+	dir := t.TempDir()
+	writeFixture(t, dir, "package.json", []byte(`{"dependencies":{"@sparkwing/sdk":"0.20.0"}}`))
+	writeFixture(t, dir, "package-lock.json", []byte(`{"lockfileVersion":1,"dependencies":{"@sparkwing/sdk":{"version":"0.20.0"}}}`))
+	if pin, err := ReadPin(dir, engineid.TypeScriptSDK); err == nil || !strings.Contains(err.Error(), "unsupported npm lockfile version") {
+		t.Fatalf("ReadPin = %+v, %v, want the lockfile version refused", pin, err)
 	}
 }
