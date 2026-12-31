@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/mod/module"
 
+	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 	"github.com/sparkwing-dev/sparkwing/internal/pipelineentry"
@@ -70,7 +71,7 @@ func TestShapesDeclareTheTriggerOfTheirEvent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := appendPipelinesYAML(lockProject(t, dir), "sample", "Sample", false, trigger); err != nil {
+			if err := addPipeline(dir, "sample", false, trigger); err != nil {
 				t.Fatal(err)
 			}
 			cfg, err := projectconfig.Load(path)
@@ -134,7 +135,7 @@ func TestEveryTriggerBlockParses(t *testing.T) {
 			if body != "" {
 				body = "    on:\n" + body
 			}
-			if err := appendPipelinesYAML(lockProject(t, dir), "sample", "Sample", false, body); err != nil {
+			if err := addPipeline(dir, "sample", false, body); err != nil {
 				t.Fatal(err)
 			}
 			cfg, err := projectconfig.Load(path)
@@ -322,7 +323,7 @@ func TestMultiTriggerYAMLParses(t *testing.T) {
 	if err := os.WriteFile(path, []byte("pipelines: []\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := appendPipelinesYAML(lockProject(t, dir), "sample", "Sample", false, block); err != nil {
+	if err := addPipeline(dir, "sample", false, block); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := projectconfig.Load(path)
@@ -347,7 +348,7 @@ func TestAppendPipelinesYAML_PreservesOtherSections(t *testing.T) {
 			if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if err := appendPipelinesYAML(lockProject(t, dir), "sample", "Sample", true, "    on:\n      pre_commit: {}\n"); err != nil {
+			if err := addPipeline(dir, "sample", true, "    on:\n      pre_commit: {}\n"); err != nil {
 				t.Fatal(err)
 			}
 			cfg, err := projectconfig.Load(path)
@@ -387,7 +388,7 @@ func TestOnDeclaresTheGitHooksBootstrapCanArm(t *testing.T) {
 			if err != nil {
 				t.Fatalf("--on %s: %v", tc.event, err)
 			}
-			if err := appendPipelinesYAML(lockProject(t, dir), "gate", "Gate", false, trigger); err != nil {
+			if err := addPipeline(dir, "gate", false, trigger); err != nil {
 				t.Fatal(err)
 			}
 			declared, err := declaredHooks(dir)
@@ -437,14 +438,17 @@ func TestGateArmingHint_QuietWhenNoGitHookIsDeclared(t *testing.T) {
 
 func TestScaffoldRollsBackJobWhenConfigCannotBeUpdated(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "jobs"), 0o755); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"jobs", projectconfig.Filename} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
-	_, err := scaffoldGoFromTemplate(lockProject(t, dir), "sample", false, "", minimalTemplate, "")
+	file := filepath.Join(dir, "jobs", "sample.go")
+	err := scaffoldGoFromTemplate(lockProject(t, dir), file, "sample", "", minimalTemplate, nil)
 	if err == nil {
-		t.Fatal("missing config returned success")
+		t.Fatal("a config that cannot be written returned success")
 	}
-	if _, statErr := os.Stat(filepath.Join(dir, "jobs", "sample.go")); !os.IsNotExist(statErr) {
+	if _, statErr := os.Stat(file); !os.IsNotExist(statErr) {
 		t.Fatalf("orphan job remains: %v", statErr)
 	}
 }
@@ -483,6 +487,44 @@ func TestFinishScaffold_FailsWhenGoModTidyFails(t *testing.T) {
 	}
 }
 
+func TestScaffoldGoPipelineStartsAMissingConfig(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "jobs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	inv := clisurface.Invocation{Flags: map[string][]string{"pipeline": {"demo"}}}
+	if _, err := scaffoldGoPipeline(lockProject(t, dir), true, builtinShape{src: minimalTemplate}, "", inv); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(filepath.Join(dir, projectconfig.Filename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := projectconfig.Parse(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Pipelines) != 1 || cfg.Pipelines[0].Name != "demo" {
+		t.Fatalf("pipelines = %+v, want demo", cfg.Pipelines)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "jobs", "demo.go")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func addPipeline(dir, name string, hidden bool, trigger string) error {
+	path := filepath.Join(dir, projectconfig.Filename)
+	existing, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	body, err := appendPipelineYAML(existing, name, hidden, trigger)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, body, 0o644)
+}
+
 func TestAppendPipelinesRefusesProjectConnections(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, projectconfig.Filename)
@@ -490,7 +532,7 @@ func TestAppendPipelinesRefusesProjectConnections(t *testing.T) {
 	if err := os.WriteFile(path, body, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := appendPipelinesYAML(lockProject(t, dir), "build", "Build", false, ""); err == nil {
+	if err := addPipeline(dir, "build", false, ""); err == nil {
 		t.Fatal("project connections accepted")
 	}
 	got, err := os.ReadFile(path)
@@ -782,4 +824,68 @@ func TestGitHubTriggersPointAtTheGitHubApp(t *testing.T) {
 	if hint, ok := githubTriggerHint([]string{"schedule"}); ok {
 		t.Errorf("a schedule trigger printed %q", hint)
 	}
+}
+
+func TestRefusedPipelineNewLeavesTheProjectUntouched(t *testing.T) {
+	config := projectconfig.Filename
+	for _, test := range []struct {
+		name, template, on, want string
+		files                    map[string]string
+	}{
+		{"bad trigger in a new Go project", "minimal", "pushh", "unknown trigger", nil},
+		{"invalid config, Go", "minimal", "push", "invalid YAML", map[string]string{config: "pipelines: {bad\n"}},
+		{"invalid config, TypeScript", "typescript", "push", "invalid YAML", map[string]string{config: "pipelines: {bad\n"}},
+		{"empty config, Go", "minimal", "push", "not a mapping", map[string]string{config: ""}},
+		{"empty config, TypeScript", "typescript", "push", "not a mapping", map[string]string{config: ""}},
+		{"existing job file, Go", "minimal", "push", "refusing to overwrite", map[string]string{"jobs/demo.go": "package jobs\n"}},
+		{"existing job file, TypeScript", "typescript", "push", "refusing to overwrite", map[string]string{"jobs/demo.ts": "export {};\n"}},
+		{"invalid package.json, Go", "minimal", "push", "package.json: invalid", map[string]string{"package.json": "{]"}},
+		{"invalid package.json, TypeScript", "typescript", "push", "package.json: invalid", map[string]string{"package.json": "{]"}},
+		{"package.json without the SDK", "typescript", "push", "does not depend on @sparkwing/sdk", map[string]string{"package.json": `{"main": "index.ts"}`}},
+		{"package.json without main", "typescript", "push", "needs a main TypeScript entry", map[string]string{"package.json": `{"dependencies": {"@sparkwing/sdk": "1"}}`}},
+		{"unreadable main entry", "typescript", "push", "src: ", map[string]string{"package.json": `{"main": "src", "dependencies": {"@sparkwing/sdk": "1"}}`, "src/a.ts": ""}},
+		{"main entry in a missing folder", "typescript", "push", "src is missing", map[string]string{"package.json": `{"main": "src/index.ts", "dependencies": {"@sparkwing/sdk": "1"}}`}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			repo := t.TempDir()
+			t.Chdir(repo)
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("SPARKWING_HOME", t.TempDir())
+			for name, body := range test.files {
+				path := filepath.Join(".sparkwing", filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := projectTree(t, repo)
+			err := runSparkwing([]string{"pipeline", "new", "--pipeline", "demo", "--template", test.template, "--on", test.on, "-o", "json"})
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Errorf("pipeline new = %v, want %q", err, test.want)
+			}
+			if after := projectTree(t, repo); !reflect.DeepEqual(after, before) {
+				t.Errorf("refused command left %q, want %q", after, before)
+			}
+		})
+	}
+}
+
+func projectTree(t *testing.T, root string) map[string]string {
+	t.Helper()
+	tree := map[string]string{}
+	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			tree[path] = "directory"
+			return err
+		}
+		body, err := os.ReadFile(path)
+		tree[path] = "file: " + string(body)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tree
 }
