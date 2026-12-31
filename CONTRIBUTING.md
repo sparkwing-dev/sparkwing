@@ -786,7 +786,7 @@ A focused test session exports its environment once and runs every command with
 `-C` against the worktree:
 
 ```bash
-export GOWORK=off GOFLAGS=-buildvcs=false
+export GOWORK=auto GOFLAGS=-buildvcs=false
 W=/absolute/path/to/sparkwing
 go -C $W build ./... && go -C $W vet ./...
 go -C $W test -count=1 ./internal/store/ -run 'TestRefill'
@@ -831,8 +831,6 @@ go -C $W run ./internal/commentcheck -base origin/main .
 - zsh: quote every glob meant for the tool. `grep --include=*.go` fails with
   "no matches found" before grep runs; write `--include='*.go'` or
   `rg -g '*.go'`. In `rg`, `-h` is `--help`; use `--no-filename`.
-- `GOWORK=off` travels with every `go` command in a worktree; `go -C` alone
-  still reads the parent checkout's `go.work`.
 - A private `HOME` hides version-manager installs such as asdf, so `go`, `helm`
   and `node` shims fail ("unknown command: helm. Perhaps you have to
   reshim?"). Export the manager's data directory (for asdf, `ASDF_DATA_DIR`

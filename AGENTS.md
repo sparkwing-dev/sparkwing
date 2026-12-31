@@ -16,10 +16,8 @@ Sparkwing is standalone. Do not assume any other local service or machine-specif
   worktree's workspace for source builds (`GOWORK=auto` from the worktree).
   Root `go test ./...` skips the nested SDK module, so run
   `GOWORK=off go -C <worktree>/sparkwing test ./...` separately. Workspace-off
-  host builds resolve the published SDK requirement. Before the first nested
-  SDK tag is published, use a scratch modfile with a local SDK replacement for
-  that check. Keep the root manifest free of replacements so versioned
-  `go install` works.
+  host builds resolve the published SDK requirement. Keep the root manifest
+  free of replacements so versioned `go install` works.
 - Lint the way the gate does: `GOWORK=auto golangci-lint run --allow-serial-runners ./...` from each committed module, with `GOLANGCI_LINT_CACHE` pointing inside the worktree. `.golangci.yml` judges only code new since `origin/main`, so a checkout that cannot resolve that ref reports the whole tree. A run that exits 4 saying "Timeout exceeded" stopped at `run.timeout` with packages unjudged: raise the budget and run again rather than fixing what printed.
 - For release notes, add a unique `docs/changes/<slug>.md` fragment and any breaking guide in `docs/migrations/unreleased/<slug>.md`; read `CHANGELOG-STYLE.md` for the formats. Run `bash bin/sync-docs.sh` and commit the matching fragment mirrors.
 - Update source documentation and its drift check when behavior changes.

@@ -32,7 +32,7 @@ docs/
   cli-reference.md       command-group index; cli-<group>.md pages hold every flag and argument
   config-reference.md    every YAML config field
   sdk-reference.md       the sparkwing package; sdk-<name>.md per subpackage
-  api-reference.md       controller + logs HTTP routes
+  api-reference.md       controller HTTP routes
 ```
 
 ## CLI surface

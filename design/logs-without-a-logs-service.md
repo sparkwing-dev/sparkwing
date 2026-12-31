@@ -1,7 +1,7 @@
 # Logs without a logs service
 
-Status: proposal. This page is a design for contributors; no released
-command behaves this way yet.
+Status: design record for contributors. Sparkwing has removed the logs service;
+"today" on this page means the system before that removal.
 
 Sparkwing deletes `sparkwing-logs`. A node keeps its own log on local disk
 and uploads it to object storage in numbered segments while it runs. A

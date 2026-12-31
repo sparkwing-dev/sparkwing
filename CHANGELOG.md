@@ -5,8 +5,9 @@ Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic
 Versioning](https://semver.org/spec/v2.0.0.html). The release pipeline refuses to ship a
 new version without a matching entry below.
 
-Entries name the affected surface. A `(Breaking)` marker links to the release's
-migration guide. See [Changelog style](CHANGELOG-STYLE.md) for authoring rules.
+Entries name the affected surface. A `(Breaking)` entry links to its section of
+the release's migration guide where it has one. See [Changelog
+style](CHANGELOG-STYLE.md) for authoring rules.
 
 ## Pre-1.0 caveat
 
