@@ -66,10 +66,9 @@ uses `Cache-Control: no-store`. Query parameters and caller headers cannot
 select another team. Stored secrets are omitted, including when no decryption
 key is configured. Machine roots, claims and bootstraps cannot read this list.
 
-Session writes require CSRF proof. Embedded controllers supply
-`WithCredentialWriter` with tenant transactions that recheck authority before
-commit. Missing adapters return `policy_missing`. Mutation responses omit stored
-credentials and use `Cache-Control: no-store`.
+Session writes require CSRF proof. Their transactions recheck authority before
+commit. Mutation responses omit stored credentials and use
+`Cache-Control: no-store`.
 
 A credential is one of these kinds:
 
@@ -163,6 +162,3 @@ while any secret is skipped.
 the latest 200 releases for the authenticated team. Each row carries `host`,
 `repository`, `run_id`, `job_id`, `generation`, `runner`, `capability_prefix`
 and `released_at` in Unix seconds. Both routes return no-store.
-
-Embedded controllers supply `WithCredentialRotator` and `WithSourceAuditReader`
-with the declared tenant interfaces. An absent adapter returns `policy_missing`.

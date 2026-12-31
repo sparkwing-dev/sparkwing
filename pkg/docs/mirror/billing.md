@@ -132,7 +132,7 @@ cannot take back more than that grant, and cannot reverse paid credits.
 Replace each credential, and revoke the old value, before announcing live
 payments:
 
-- CLI profile tokens, including user tokens (`swu_`).
+- CLI profile tokens.
 - Controller, operator and API tokens, and the bootstrap admin token.
 - The checkout bearer: the controller's `billing-token` credential and the
   service's `BILLING_CHECKOUT_TOKEN`, rotated together.
@@ -150,7 +150,7 @@ job may run. Payment history alone caps its automatic refills; see
 
 | Policy | Concurrent Cloud vCPU | Maximum duration per job | History requirement | Prepaid balance backing this standing |
 | --- | ---: | --- | --- | ---: |
-| New | 8 | 4 hours | Saved card, no payment yet | $5 |
+| New | 8 | 4 hours | None | $0 |
 | Established | 32 | 4 hours | First payment | $20 |
 | Trusted | 128 | 6 hours | At least $50 paid and 30 clean days | $100 |
 | High | 512 | 6 hours | At least $500 paid and 30 clean days, or operator grant of standing. More capacity is available by request. | None; prepaid funds never back High |
