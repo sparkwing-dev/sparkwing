@@ -27,8 +27,6 @@ import (
 const (
 	updateRepo             = "sparkwing-dev/sparkwing"
 	defaultUpdateAssetBase = "https://github.com/" + updateRepo + "/releases/download"
-	maxAssetBytes          = 512 << 20
-	maxMetadataBytes       = 1 << 20
 )
 
 var (
@@ -193,19 +191,19 @@ func fetchVerifiedReleaseTarget(version string, target releaseasset.Target) (ver
 	defer func() { _ = os.RemoveAll(tmpDir) }()
 
 	binPath := filepath.Join(tmpDir, asset)
-	if err := downloadFile(base+"/"+asset, binPath, maxAssetBytes); err != nil {
+	if err := downloadFile(base+"/"+asset, binPath, releaseasset.MaxExecutableBytes); err != nil {
 		return verifiedReleaseAsset{}, fmt.Errorf("download %s: %w", asset, err)
 	}
 	assetSigPath := binPath + ".sig"
-	if err := downloadFile(base+"/"+asset+".sig", assetSigPath, maxMetadataBytes); err != nil {
+	if err := downloadFile(base+"/"+asset+".sig", assetSigPath, releaseasset.MaxMetadataBytes); err != nil {
 		return verifiedReleaseAsset{}, fmt.Errorf("download %s.sig: %w", asset, err)
 	}
 	sumsPath := filepath.Join(tmpDir, "SHA256SUMS")
-	if err := downloadFile(base+"/SHA256SUMS", sumsPath, maxMetadataBytes); err != nil {
+	if err := downloadFile(base+"/SHA256SUMS", sumsPath, releaseasset.MaxMetadataBytes); err != nil {
 		return verifiedReleaseAsset{}, fmt.Errorf("download SHA256SUMS: %w", err)
 	}
 	sumsSigPath := sumsPath + ".sig"
-	if err := downloadFile(base+"/SHA256SUMS.sig", sumsSigPath, maxMetadataBytes); err != nil {
+	if err := downloadFile(base+"/SHA256SUMS.sig", sumsSigPath, releaseasset.MaxMetadataBytes); err != nil {
 		return verifiedReleaseAsset{}, fmt.Errorf("download SHA256SUMS.sig: %w", err)
 	}
 	assetBody, err := os.ReadFile(binPath)

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"io"
 	"os"
+
+	"github.com/sparkwing-dev/sparkwing/internal/releaseasset"
 )
 
 var (
@@ -20,7 +22,7 @@ func readUpdateModule(path string) ([]byte, error) {
 	if !before.Mode().IsRegular() {
 		return nil, errUpdateModuleType
 	}
-	if before.Size() > maxMetadataBytes {
+	if before.Size() > releaseasset.MaxMetadataBytes {
 		return nil, errUpdateModuleSize
 	}
 	file, err := openUpdateInput(path)
@@ -35,11 +37,11 @@ func readUpdateModule(path string) ([]byte, error) {
 	if !opened.Mode().IsRegular() || !os.SameFile(before, opened) {
 		return nil, errUpdateModuleChanged
 	}
-	data, err := io.ReadAll(io.LimitReader(file, maxMetadataBytes+1))
+	data, err := io.ReadAll(io.LimitReader(file, releaseasset.MaxMetadataBytes+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > maxMetadataBytes {
+	if len(data) > releaseasset.MaxMetadataBytes {
 		return nil, errUpdateModuleSize
 	}
 	return data, nil

@@ -19,6 +19,13 @@ type HTTPStatusError struct{ Code int }
 
 func (e HTTPStatusError) Error() string { return fmt.Sprintf("HTTP %d", e.Code) }
 
+// Size limits for Download. An executable is of the order of 100 MB; a signature, checksum list or version index is
+// tens of kilobytes.
+const (
+	MaxExecutableBytes = 512 << 20
+	MaxMetadataBytes   = 1 << 20
+)
+
 const (
 	// safety: an origin that accepts a connection and never answers fails here; dial and TLS keep net/http's bounds.
 	// Thirty seconds matches net/http's own dial bound, so no stage waits longer than another.
@@ -43,7 +50,7 @@ func NewClient() *http.Client {
 // Download fetches release bytes, using GitHub's asset API after a web-route
 // server failure or timeout. Each request has its own time limit, inside any
 // deadline ctx carries. Callers must authenticate the returned bytes.
-// A zero maxBytes leaves the body size unrestricted.
+// A body longer than maxBytes is refused.
 func Download(ctx context.Context, client *http.Client, address string, maxBytes int64) ([]byte, error) {
 	fetch := func(address, accept string, limit int64) ([]byte, error) {
 		ctx, cancel := context.WithTimeout(ctx, requestTimeout)
@@ -69,12 +76,8 @@ func Download(ctx context.Context, client *http.Client, address string, maxBytes
 		if resp.StatusCode != http.StatusOK {
 			return nil, HTTPStatusError{Code: resp.StatusCode}
 		}
-		var reader io.Reader = resp.Body
-		if limit > 0 {
-			reader = io.LimitReader(reader, limit+1)
-		}
-		body, err := io.ReadAll(reader)
-		if err == nil && limit > 0 && int64(len(body)) > limit {
+		body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+		if err == nil && int64(len(body)) > limit {
 			err = fmt.Errorf("download exceeds %d-byte limit", limit)
 		}
 		return body, err

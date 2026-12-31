@@ -20,6 +20,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/buildinfo"
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 	"github.com/sparkwing-dev/sparkwing/internal/limits"
+	"github.com/sparkwing-dev/sparkwing/internal/releaseasset"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
@@ -198,11 +199,11 @@ const indexFetchTimeout = 10 * time.Second
 func (r *Resolver) fetchIndex(ctx context.Context, now time.Time) (VerifiedIndex, error) {
 	ctx, cancel := context.WithTimeout(ctx, indexFetchTimeout)
 	defer cancel()
-	body, err := r.fetch(ctx, VersionIndexURL, false)
+	body, err := r.fetch(ctx, VersionIndexURL, false, releaseasset.MaxMetadataBytes)
 	if err != nil {
 		return VerifiedIndex{}, err
 	}
-	signature, err := r.fetch(ctx, VersionIndexSignatureURL, false)
+	signature, err := r.fetch(ctx, VersionIndexSignatureURL, false, releaseasset.MaxMetadataBytes)
 	if err != nil {
 		return VerifiedIndex{}, err
 	}

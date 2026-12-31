@@ -43,7 +43,7 @@ func TestDownloadEndsAStalledTransfer(t *testing.T) {
 					_, _ = io.WriteString(far, tc.answer)
 				}()
 				started := time.Now()
-				_, err := Download(t.Context(), &client, "http://releases.test/asset", 0)
+				_, err := Download(t.Context(), &client, "http://releases.test/asset", MaxMetadataBytes)
 				if elapsed := time.Since(started); !os.IsTimeout(err) || elapsed != tc.want {
 					t.Fatalf("stalled download ended after %s with %v, want a timeout after %s", elapsed, err, tc.want)
 				}
