@@ -7,6 +7,8 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -320,7 +322,7 @@ func (l *dashboardLogins) gate(next, shell http.Handler) http.Handler {
 			if current, ok := l.lookup(r, digest); ok {
 				defer release()
 				if unsafeDashboardMethod(r.Method) && !l.sameDashboardOrigin(r) {
-					http.Error(w, "forbidden: a dashboard write must come from the dashboard's own origin", http.StatusForbidden)
+					writeLoginFailure(w, &apierr.Error{Code: hosterr.Forbidden, Message: "a dashboard write must come from the dashboard's own origin"})
 					return
 				}
 				l.serveSession(w, r, next, current, ended)
@@ -355,7 +357,7 @@ func (l *dashboardLogins) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !l.sameDashboardOrigin(r) {
-		http.Error(w, "forbidden: exchange a sign-in code from the dashboard's own origin", http.StatusForbidden)
+		writeLoginFailure(w, &apierr.Error{Code: hosterr.Forbidden, Message: "exchange a sign-in code from the dashboard's own origin"})
 		return
 	}
 	var exchange dashboardExchange
@@ -384,11 +386,15 @@ func (l *dashboardLogins) logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !l.sameDashboardOrigin(r) {
-		http.Error(w, "forbidden: sign out from the dashboard's own origin", http.StatusForbidden)
+		writeLoginFailure(w, &apierr.Error{Code: hosterr.Forbidden, Message: "sign out from the dashboard's own origin"})
 		return
 	}
 	if _, err := io.Copy(io.Discard, http.MaxBytesReader(w, r.Body, 4096)); err != nil {
-		http.Error(w, "invalid sign-out body", http.StatusBadRequest)
+		message := "read sign-out body: " + err.Error()
+		if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
+			message = fmt.Sprintf("the sign-out body exceeds %d bytes; sign out with an empty body", tooLarge.Limit)
+		}
+		writeLoginFailure(w, &apierr.Error{Code: apierr.BadRequest, Message: message})
 		return
 	}
 	token, ok := sessionToken(r)
