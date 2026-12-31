@@ -79,3 +79,11 @@ func TestIntegrationCommandFailureKeepsOnlyTheLastLines(t *testing.T) {
 		t.Fatalf("failed command = %v, want the last 20 lines of its output", err)
 	}
 }
+
+func TestTeardownFixturesReportsAFailedRemoval(t *testing.T) {
+	ctx := newTestContext(t)
+	fakeCommand(t, "docker", "exit 1\n")
+	if err := teardownFixtures(ctx); err == nil || !strings.Contains(err.Error(), itPGName) {
+		t.Fatalf("teardown error = %v, want one naming the container left behind", err)
+	}
+}

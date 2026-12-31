@@ -516,3 +516,30 @@ func TestTypeScriptSDKSuiteNarrowsToDocsSnippetsForADocsOnlyChange(t *testing.T)
 		}
 	}
 }
+
+func TestCriticalTestsRefusesATrackedFileItCannotRead(t *testing.T) {
+	root := gateFixtureRepo(t)
+	file := filepath.Join(root, "internal", "guard_test.go")
+	writeGoFile(t, file, "package internal\n")
+	gitCommitAll(t, root, "base")
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := criticalTests(newTestContext(t)); err != nil {
+		t.Fatalf("a tracked test file deleted from the working tree: %v", err)
+	}
+	if err := os.Mkdir(file, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := criticalTests(newTestContext(t)); err == nil || !strings.Contains(err.Error(), "internal/guard_test.go") {
+		t.Fatalf("error = %v, want one naming the unreadable test file", err)
+	}
+	dir := filepath.Dir(file)
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "")
+	if _, err := criticalTests(newTestContext(t)); err != nil {
+		t.Fatalf("a tracked test directory replaced by a file: %v", err)
+	}
+}

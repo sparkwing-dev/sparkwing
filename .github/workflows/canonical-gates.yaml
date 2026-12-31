@@ -177,6 +177,9 @@ jobs:
           fi
           zero=0000000000000000000000000000000000000000
           if [ -z "$base" ] || [ "$base" = "$zero" ] || ! git cat-file -e "$base^{commit}"; then
+            if [ "$GITHUB_EVENT_NAME" = push ]; then
+              echo "::warning::The commit before this push (${base:-none}) is not available, so this run judges only the push's last commit. Run the CI workflow by hand on this branch for the full checks."
+            fi
             base="$(git rev-parse "$target_sha^")"
           fi
           git reset --soft "$base"

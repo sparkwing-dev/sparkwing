@@ -58,7 +58,7 @@ func TestSuiteLeavesTheLiveConfigAlone(t *testing.T) {
 			strings.Join(changed, "\n  "))
 	}
 	if runErr != nil {
-		t.Logf("inner suite failed (%v); the assertions above still hold:\n%s", runErr, tail(string(out)))
+		t.Errorf("the inner suite failed (%v), so this audit does not cover the tests that did not run:\n%s", runErr, tail(string(out)))
 	}
 }
 

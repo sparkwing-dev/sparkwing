@@ -341,11 +341,11 @@ linters:
       analyze-types: true
       forbid:
         - pattern: ^panic$
-          msg: "panic() in library code is a hard crash; return an error and let the caller decide. Allowed in cmd/**/main.go and _test.go (see exclusions)."
+          msg: "panic() in library code is a hard crash; return an error and let the caller decide."
         - pattern: ^os\.Exit$
-          msg: "os.Exit short-circuits deferred cleanup; return an error from main or use orchestrator-managed shutdown. Allowed in cmd/**/main.go (see exclusions)."
+          msg: "os.Exit short-circuits deferred cleanup; return an error from main or use orchestrator-managed shutdown."
         - pattern: ^fmt\.Println$
-          msg: "fmt.Println bypasses the structured logger; use sparkwing.Info/Error or slog directly. Allowed in cmd/**/main.go and _test.go (see exclusions)."
+          msg: "fmt.Println bypasses the structured logger; use sparkwing.Info/Error or slog directly."
         - pattern: ^exec\.Command(Context)?$
           pkg: ^os/exec$
           msg: "a raw process constructor bypasses the environment policy; use internal/procenv: Command with Build's environment for repository-controlled children, ControlCommand with an explicit environment for trusted host tooling."

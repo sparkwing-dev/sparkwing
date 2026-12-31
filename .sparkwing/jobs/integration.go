@@ -50,7 +50,11 @@ func (Integration) Plan(_ context.Context, plan *sparkwing.Plan, _ sparkwing.NoI
 	sparkwing.Job(plan, "test", runIntegrationSuite).
 		Needs(fixtures).
 		Timeout(60 * time.Minute).
-		AfterRun(func(ctx context.Context, _ error) { _ = teardownFixtures(ctx) })
+		AfterRun(func(ctx context.Context, _ error) {
+			if err := teardownFixtures(ctx); err != nil {
+				sparkwing.Warn(ctx, "%v", err)
+			}
+		})
 
 	return nil
 }
@@ -199,7 +203,10 @@ func skippedTests(out string) []string {
 
 func teardownFixtures(ctx context.Context) error {
 	sparkwing.Info(ctx, "tearing down fixtures")
-	_ = run(ctx, "", "docker", "rm", "-f", itPGName, itMinioName)
+	if err := run(ctx, "", "docker", "rm", "-f", itPGName, itMinioName); err != nil {
+		return fmt.Errorf("remove containers %s and %s, which hold ports %s and %s: %w",
+			itPGName, itMinioName, itPGPort, itMinioPort, err)
+	}
 	return nil
 }
 

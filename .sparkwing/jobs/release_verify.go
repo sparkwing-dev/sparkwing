@@ -109,8 +109,8 @@ func checkMigrationGuide(ctx context.Context, repoDir, version string) error {
 		return fmt.Errorf("release-verify: %s/%s has no row for %s, so an adopter walking the guides in order skips it; add the row",
 			migrationsDirRel, migrationIndexName, version)
 	}
-	sparkwing.Info(ctx, "%d (Breaking) entries in [%s] link a section of %s/%s.md, and the index carries its row",
-		len(breaking), version, migrationsDirRel, version)
+	sparkwing.Info(ctx, "every migration link in [%s] names a section of %s/%s.md, and the index carries its row",
+		version, migrationsDirRel, version)
 	return nil
 }
 

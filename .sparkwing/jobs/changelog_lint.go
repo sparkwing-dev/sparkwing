@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"iter"
@@ -432,9 +433,17 @@ func resolveMigrationLink(s docs.ReleaseSection, e docs.ReleaseEntry, urlTail st
 		return refuse("version-mismatch", "(Breaking) entry in [%s] links to docs/migrations/%s but should link to docs/migrations/%s", s.Version, path, want)
 	}
 	content, err := readMigrationContent(migrations, path)
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
 		return refuse("missing-migration-file",
 			"(Breaking) entry links to docs/migrations/%s but the file does not exist (create it with the sections the entry references)", path)
+	}
+	if err != nil {
+		source := ""
+		if path == unreleasedGuideName {
+			source = " (assembled from docs/migrations/unreleased/*.md)"
+		}
+		return refuse("invalid-migration-guide",
+			"(Breaking) entry links to docs/migrations/%s%s, which is not a valid guide: %v", path, source, err)
 	}
 	available := func() string { return formatAnchorList(markdownHeadings(string(content))) }
 	if anchor == "" {

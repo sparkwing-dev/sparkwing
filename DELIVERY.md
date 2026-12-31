@@ -1653,9 +1653,10 @@ file. Other syntax and workflow checks remain active.
   job renders template text and verification manifests through the discovered
   local sparks-core templates module (SPARKWING_SPARKS_CORE_DIR, go.work, or a
   sibling checkout), or the pipeline module's published templates pin when no
-  checkout is found. Its annotation names the selected source. The selected
-  registry generates the verification jobs, so local additions and removals need
-  no pipeline module replacement.
+  checkout is found. A SPARKWING_SPARKS_CORE_DIR that is not a directory, or a
+  checkout with no sparks-core module, fails the job. Its annotation names the
+  selected source. The selected registry generates the verification jobs, so
+  local additions and removals need no pipeline module replacement.
   A local
   run reuses a recorded proof for any template whose proof inputs are
   byte-identical to a previous pass. The digest covers, in one hash per

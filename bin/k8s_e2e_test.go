@@ -107,7 +107,7 @@ func TestKubernetesE2EFixtureBuildsWithCheckoutSDK(t *testing.T) {
 	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-buildvcs=false", "GOPROXY=off", "GOSUMDB=off")
 	output, err := cmd.CombinedOutput()
 	if bytes.Contains(output, []byte("module lookup disabled by GOPROXY=off")) {
-		t.Skipf("fixture dependencies are not cached: %s", output)
+		testenv.Unavailable(t, "fixture dependencies are not cached; run `GOWORK=off go mod download` in testdata/k8s-e2e/repo/.sparkwing: "+string(output))
 	}
 	if err != nil {
 		t.Fatalf("checkout Kubernetes fixture: %v\n%s", err, output)

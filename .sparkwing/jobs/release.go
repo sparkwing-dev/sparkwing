@@ -739,7 +739,7 @@ func validateReleaseVersion(v string) error {
 	}
 	if !isReleaseTagShape(v) {
 		return fmt.Errorf("release: version %q is not a vMAJOR.MINOR.PATCH release tag "+
-			"(an optional -prerelease suffix is allowed; leading zeros and +build metadata are not)", v)
+			"(leading zeros and +build metadata are not allowed)", v)
 	}
 	if semver.Prerelease(v) != "" {
 		return fmt.Errorf("release: version %q is a pre-release; the pipeline only cuts stable tags", v)
@@ -980,7 +980,11 @@ func checkSchemaBreak(ctx context.Context, repoDir, version string) error {
 			}
 			curSQL[path] = string(cur)
 			// safety: a file the tag lacks reads as changed, which fails loudly rather than passing a schema nobody compared.
-			if prev, err := runGitIn(ctx, repoDir, "show", prevTag+":"+path); err == nil {
+			prev, present, err := fileAtTag(ctx, repoDir, prevTag, path)
+			if err != nil {
+				return fmt.Errorf("release: read %s at %s: %w", path, prevTag, err)
+			}
+			if present {
 				prevSQL[path] = prev
 			}
 		}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net"
 	"os"
@@ -149,7 +150,14 @@ func (j *buildVerifyCLIJob) run(ctx context.Context) (verifyEnv, error) {
 	if _, err := sparkwing.Exec(ctx, "go", "build", "-o", bin, "./cmd/sparkwing").Dir(root).Run(); err != nil {
 		return verifyEnv{}, fmt.Errorf("template-verify: build CLI: %w", err)
 	}
-	core := discoverSparksCore(root)
+	goEnv, err := readGoEnv(ctx)
+	if err != nil {
+		return verifyEnv{}, fmt.Errorf("template-verify: %w", err)
+	}
+	core, err := discoverSparksCore(root)
+	if err != nil {
+		return verifyEnv{}, fmt.Errorf("template-verify: %w", err)
+	}
 	rendered, source, err := renderVerifyTemplates(ctx, root, dir, core)
 	if err != nil {
 		return verifyEnv{}, fmt.Errorf("template-verify: render templates: %w", err)
@@ -182,7 +190,7 @@ func (j *buildVerifyCLIJob) run(ctx context.Context) (verifyEnv, error) {
 		Root:       root,
 		StateHome:  stateHome,
 		SparksCore: core,
-		GoEnv:      readGoEnv(ctx),
+		GoEnv:      goEnv,
 		Proof:      proof,
 	}, nil
 }
@@ -286,11 +294,11 @@ func requireTemplateVerifyDisk(free uint64) error {
 	return nil
 }
 
-func readGoEnv(ctx context.Context) map[string]string {
+func readGoEnv(ctx context.Context) (map[string]string, error) {
 	keys := []string{"GOCACHE", "GOMODCACHE", "GOPATH"}
 	res, err := sparkwing.Exec(ctx, "go", append([]string{"env"}, keys...)...).Capture()
 	if err != nil {
-		return map[string]string{}
+		return nil, fmt.Errorf("read the Go cache locations: %w", err)
 	}
 	lines := strings.Split(strings.TrimSpace(res.Stdout), "\n")
 	out := map[string]string{}
@@ -301,7 +309,7 @@ func readGoEnv(ctx context.Context) map[string]string {
 			}
 		}
 	}
-	return out
+	return out, nil
 }
 
 type templateVerifyGate struct {
@@ -641,14 +649,14 @@ func pinLocalSparksCore(ctx context.Context, dotSparkwing string, core map[strin
 
 var goModModuleRe = regexp.MustCompile(`(?m)^module[\t ]+(\S+)`)
 
-func discoverSparksCore(repoRoot string) map[string]string {
-	root := sparksCoreRoot(repoRoot)
-	if root == "" {
-		return nil
+func discoverSparksCore(repoRoot string) (map[string]string, error) {
+	root, err := sparksCoreRoot(repoRoot)
+	if err != nil || root == "" {
+		return nil, err
 	}
 	entries, err := os.ReadDir(root)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("list the sparks-core checkout: %w", err)
 	}
 	out := map[string]string{}
 	for _, e := range entries {
@@ -657,8 +665,11 @@ func discoverSparksCore(repoRoot string) map[string]string {
 		}
 		dir := filepath.Join(root, e.Name())
 		raw, err := os.ReadFile(filepath.Join(dir, "go.mod"))
-		if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
 			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read a sparks-core module: %w", err)
 		}
 		match := goModModuleRe.FindSubmatch(raw)
 		if match == nil {
@@ -670,25 +681,27 @@ func discoverSparksCore(repoRoot string) map[string]string {
 		}
 	}
 	if len(out) == 0 {
-		return nil
+		return nil, fmt.Errorf("the sparks-core checkout %s holds no module under github.com/sparkwing-dev/sparks-core/; "+
+			"point SPARKWING_SPARKS_CORE_DIR at a full checkout or move that directory aside", root)
 	}
-	return out
+	return out, nil
 }
 
-func sparksCoreRoot(repoRoot string) string {
+func sparksCoreRoot(repoRoot string) (string, error) {
 	if env := strings.TrimSpace(os.Getenv("SPARKWING_SPARKS_CORE_DIR")); env != "" {
-		if isDir(env) {
-			return env
+		if !isDir(env) {
+			return "", fmt.Errorf("SPARKWING_SPARKS_CORE_DIR=%q is not a directory", env)
 		}
+		return env, nil
 	}
 	if r := sparksCoreRootFromGoWork(repoRoot); r != "" {
-		return r
+		return r, nil
 	}
 	sibling := filepath.Join(filepath.Dir(repoRoot), "sparks-core")
 	if isDir(filepath.Join(sibling, "templates")) {
-		return sibling
+		return sibling, nil
 	}
-	return ""
+	return "", nil
 }
 
 func sparksCoreRootFromGoWork(repoRoot string) string {
