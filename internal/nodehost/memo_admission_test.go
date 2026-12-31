@@ -52,7 +52,8 @@ func memoAdmissionDaemon(t *testing.T, db *store.Store) (*LocalAdmission, func(c
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(t.Context())
+	// safety: the test context ends before cleanups run; releasing a lease to a stopped daemon waits out its retries.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	done := make(chan error, 1)
 	go func() { done <- d.Run(ctx) }()
 	select {
