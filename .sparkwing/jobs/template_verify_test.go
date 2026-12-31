@@ -54,7 +54,11 @@ func TestTemplateVerifierCompilesAndPlansFreshTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for key, value := range readGoEnv(ctx) {
+	goEnv, err := readGoEnv(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range goEnv {
 		t.Setenv(key, value)
 	}
 	t.Setenv("HOME", t.TempDir())
@@ -376,7 +380,11 @@ func TestTemplateVerifierRendersLocalTextAndVerificationManifest(t *testing.T) {
 	}
 	ctx := newTestHost(t, sparkwingtest.Options{}).Context(t.Context())
 	t.Setenv("SPARKWING_SPARKS_CORE_DIR", filepath.Dir(local))
-	registry, source, err := renderVerifyTemplates(ctx, root, t.TempDir(), discoverSparksCore(root))
+	core, err := discoverSparksCore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, source, err := renderVerifyTemplates(ctx, root, t.TempDir(), core)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,7 +398,69 @@ func TestTemplateVerifierRendersLocalTextAndVerificationManifest(t *testing.T) {
 	if err := os.WriteFile(bodyPath, []byte("{{ broken local template"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := renderVerifyTemplates(ctx, root, t.TempDir(), discoverSparksCore(root)); err == nil {
+	if _, _, err := renderVerifyTemplates(ctx, root, t.TempDir(), core); err == nil {
 		t.Fatal("invalid local template fell back to the published template")
 	}
+}
+
+func TestDiscoverSparksCoreRefusesACheckoutItCannotUse(t *testing.T) {
+	const module = "module github.com/sparkwing-dev/sparks-core/templates\n"
+	for name, tc := range map[string]struct {
+		seed func(t *testing.T, dir string)
+		want string
+	}{
+		"not a directory": {
+			seed: func(t *testing.T, dir string) { writeFile(t, dir, "") },
+			want: "SPARKWING_SPARKS_CORE_DIR",
+		},
+		"unreadable module file": {
+			seed: func(t *testing.T, dir string) {
+				if err := os.MkdirAll(filepath.Join(dir, "templates", "go.mod"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: "go.mod",
+		},
+		"no sparks-core module": {
+			seed: func(t *testing.T, dir string) {
+				if err := os.MkdirAll(filepath.Join(dir, "docs"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: "holds no module under",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			parent := t.TempDir()
+			sibling := filepath.Join(parent, "sparks-core", "templates")
+			if err := os.MkdirAll(sibling, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(sibling, "go.mod"), module)
+			dir := filepath.Join(parent, "named")
+			tc.seed(t, dir)
+			t.Setenv("SPARKWING_SPARKS_CORE_DIR", dir)
+			core, err := discoverSparksCore(filepath.Join(parent, "sparkwing"))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("modules = %v, error = %v; want an error naming %q", core, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestReadGoEnvReportsAFailedGoCommand(t *testing.T) {
+	ctx := newTestContext(t)
+	fakeCommand(t, "go", "echo 'toolchain is broken' >&2\nexit 1\n")
+	if env, err := readGoEnv(ctx); err == nil || !strings.Contains(err.Error(), "toolchain is broken") {
+		t.Fatalf("env = %v, error = %v; want the go command's own error", env, err)
+	}
+}
+
+func fakeCommand(t *testing.T, name, script string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }

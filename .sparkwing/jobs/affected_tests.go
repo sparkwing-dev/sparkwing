@@ -3,7 +3,9 @@ package jobs
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/sparkwing"
@@ -633,8 +636,11 @@ func criticalTests(ctx context.Context) (map[string]map[string][]string, error) 
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(regexCheckRoot(), f))
-		if err != nil {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read tracked test file %s: %w", f, err)
 		}
 		tests, misplaced := scanCriticalTests(string(data))
 		for _, line := range misplaced {

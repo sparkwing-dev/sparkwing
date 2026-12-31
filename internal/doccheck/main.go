@@ -39,7 +39,7 @@ func main() {
 		return
 	}
 	if len(os.Args) != 3 {
-		fmt.Fprintln(os.Stderr, "usage: doccheck <docs-content-dir> <repo-root> | doccheck --sidebar <docs-content-dir>")
+		fmt.Fprintln(os.Stderr, "usage: doccheck <docs-content-dir> <repo-root> | doccheck --sidebar <docs-content-dir> | doccheck --write-protocol-schemas <docs-content-dir>")
 		os.Exit(2)
 	}
 	contentDir, repoRoot := os.Args[1], os.Args[2]
@@ -119,7 +119,7 @@ func checkGoBlocks(contentDir, repoRoot string) bool {
 			fmt.Fprintln(os.Stderr, "write:", err)
 			os.Exit(2)
 		}
-		cmd := procenv.ControlCommand(append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod"), "go", "build", "-buildvcs=false", "-o", os.DevNull, "./b"+fmt.Sprintf("%03d", i))
+		cmd := procenv.ControlCommand(append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod"), "go", "build", "-buildvcs=false", "./b"+fmt.Sprintf("%03d", i))
 		cmd.Dir = tmp
 
 		out, berr := cmd.CombinedOutput()
@@ -239,7 +239,7 @@ func hasTopDecl(lines []string) bool {
 }
 
 func harness(b block) string {
-	const preamble = `package main
+	const preamble = `package docexample
 
 import (
 	"context"
@@ -279,11 +279,12 @@ func writeModule(tmp, repoRoot string) error {
 	if err := os.WriteFile(filepath.Join(tmp, "root.go"), []byte(root), 0o644); err != nil {
 		return err
 	}
-	cmd := procenv.ControlCommand(append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod"), "go", "mod", "tidy")
-	cmd.Dir = tmp
-
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("go mod tidy: %v\n%s", err, out)
+	for _, args := range [][]string{{"mod", "tidy"}, {"build", "-buildvcs=false", "."}} {
+		cmd := procenv.ControlCommand(append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod"), "go", args...)
+		cmd.Dir = tmp
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("go %s: %w\n%s", strings.Join(args, " "), err, out)
+		}
 	}
 	return nil
 }

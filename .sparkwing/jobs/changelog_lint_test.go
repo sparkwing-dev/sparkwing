@@ -382,3 +382,31 @@ func TestRepositoryChangelogLintsClean(t *testing.T) {
 		t.Fatalf("the gate, lint and release cut all refuse this changelog:\n%v", err)
 	}
 }
+
+func TestMigrationLinksReportAMalformedFragment(t *testing.T) {
+	body := `## [Unreleased]
+
+### Changed
+
+- **wire (Breaking):** Drop stats_reset.
+  See [migration guide](docs/migrations/_unreleased.md#foo).
+`
+	guide := fstest.MapFS{
+		"_unreleased.md":    {Data: []byte("# Next\n")},
+		"unreleased/foo.md": {Data: []byte("## Foo\n\nOne.\n")},
+		"unreleased/dup.md": {Data: []byte("## Foo\n\nTwo.\n")},
+	}
+	for name, issues := range map[string][]ChangelogIssue{
+		"changelog": LintChangelog(body, guide),
+		"wire":      LintWireBreak(body, "v0.41.0", []wireCut{statsResetCut}, guide),
+	} {
+		t.Run(name, func(t *testing.T) {
+			text := strings.Join(formatAllIssues(issues), "\n")
+			for _, want := range []string{"invalid-migration-guide", "docs/migrations/unreleased/*.md", "duplicate migration heading"} {
+				if !strings.Contains(text, want) {
+					t.Errorf("lint = %s; want it to contain %q", text, want)
+				}
+			}
+		})
+	}
+}

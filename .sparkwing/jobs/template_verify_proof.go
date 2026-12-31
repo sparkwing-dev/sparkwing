@@ -67,7 +67,11 @@ func resolveProofEnv(ctx context.Context, root string, core map[string]string, e
 	if err != nil {
 		return proofEnv{Reason: fmt.Sprintf("cannot digest the sparkwing checkout: %v", err)}
 	}
-	coreTree, err := checkoutDigest(ctx, sparksCoreRoot(root))
+	coreRoot, err := sparksCoreRoot(root)
+	if err != nil {
+		return proofEnv{Reason: err.Error()}
+	}
+	coreTree, err := checkoutDigest(ctx, coreRoot)
 	if err != nil {
 		return proofEnv{Reason: fmt.Sprintf("cannot digest the sparks-core checkout: %v", err)}
 	}

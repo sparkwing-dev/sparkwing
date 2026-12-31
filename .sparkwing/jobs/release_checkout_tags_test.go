@@ -80,3 +80,17 @@ func releaseTagOrigin(t *testing.T) string {
 	commit()
 	return repo
 }
+
+func TestSchemaGateReportsAnUnreadableTaggedFile(t *testing.T) {
+	origin := releaseTagOrigin(t)
+	repo := filepath.Join(t.TempDir(), "checkout")
+	gitRun(t, origin, "clone", "--no-hardlinks", origin, repo)
+	blob := strings.TrimSpace(gitRun(t, repo, "rev-parse", "refs/tags/v0.1.0:"+storeSchemaSQLPaths[0]))
+	if err := os.Remove(filepath.Join(repo, ".git", "objects", blob[:2], blob[2:])); err != nil {
+		t.Fatal(err)
+	}
+	err := checkSchemaBreak(newTestContext(t), repo, "v0.2.0")
+	if err == nil || !strings.Contains(err.Error(), "read "+storeSchemaSQLPaths[0]+" at v0.1.0") {
+		t.Fatalf("schema gate error = %v, want the failed read of the tagged file", err)
+	}
+}

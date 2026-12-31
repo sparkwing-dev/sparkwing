@@ -42,7 +42,8 @@ const usageText = `usage: commentcheck [-staged | -base ref] [-allow-no-diff] [-
 <root> is one directory to walk, normally the repository root; commentcheck
 takes no list of files. It skips vendor, testdata, node_modules, .git and
 .claude-scratch. -staged and -base limit parsing to changed .go files and
-comment findings to added lines; -base also includes untracked .go files.
+comment findings to added lines; -base also includes untracked .go files
+unless -tracked is set.
 Both flags also search every .go file under <root> for a doc comment that
 names an unexported declaration by its exported spelling.
 Without either flag it parses every .go file under <root>.

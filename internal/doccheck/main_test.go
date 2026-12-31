@@ -52,3 +52,48 @@ func TestGoBlocksReportRemovedSDKSymbols(t *testing.T) {
 		t.Fatal("removed SDK symbol passed the documentation compiler")
 	}
 }
+
+func TestWriteModuleRefusesAnSDKThatDoesNotCompile(t *testing.T) {
+	repo := t.TempDir()
+	if err := os.Mkdir(filepath.Join(repo, "sparkwing"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"go.mod": "module github.com/sparkwing-dev/sparkwing/sparkwing\n\ngo 1.25.0\n",
+		"sdk.go": "package sparkwing\n\nvar broken int = \"text\"\n",
+	} {
+		if err := os.WriteFile(filepath.Join(repo, "sparkwing", name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writeModule(t.TempDir(), repo); err == nil || !strings.Contains(err.Error(), "sdk.go") {
+		t.Fatalf("error = %v, want the SDK's compile error", err)
+	}
+}
+
+func TestGoBlocksCountACorrectExampleAsClean(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := t.TempDir()
+	if err := os.WriteFile(filepath.Join(content, "guide.md"), []byte("```go\nvar _ sw.Plan\n```\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := os.Create(filepath.Join(t.TempDir(), "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	stdout := os.Stdout
+	t.Cleanup(func() { os.Stdout = stdout })
+	os.Stdout = out
+	ok := checkGoBlocks(content, root)
+	report, err := os.ReadFile(out.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok || !strings.Contains(string(report), "1 SDK-clean, 0 partial") {
+		t.Fatalf("report = %s, want one clean block", report)
+	}
+}

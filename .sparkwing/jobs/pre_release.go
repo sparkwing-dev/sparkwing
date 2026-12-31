@@ -122,13 +122,12 @@ func (PreRelease) Help() string {
 	return "Run lint, race tests, Postgres tests, admission fault tests, vulnerability scans, " +
 		"dependency checks, public interface checks, Terraform checks, and workflow checks. " +
 		"Committed Go modules must use released dependencies; the pipeline module may replace " +
-		"the Sparkwing module with its parent checkout. Keep Go workspace files untracked. " +
+		"the Sparkwing module with its parent checkout. Only the root go.work may be committed. " +
 		"Published modules and generated init or template modules must use a minor-only or zero-patch Go floor. " +
 		"On an attached branch, the gate updates a stale Sparkwing dependency pin, regenerates interface " +
 		"snapshots, and commits those changes before the push. On a detached checkout, it leaves the pin " +
 		"artifacts unchanged and reports stale versions. Run this release-boundary tier explicitly with " +
-		"`sparkwing run pre-release`. Hosted CI runs it on every pull request and push to main, and nothing fires " +
-		"it from a git hook. The broad " +
+		"`sparkwing run pre-release`; nothing fires it from a git hook. The broad " +
 		"per-landing check is `gate`, and the source-policy check a commit passes is `pre-commit`."
 }
 

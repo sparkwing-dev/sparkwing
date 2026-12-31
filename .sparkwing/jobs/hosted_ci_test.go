@@ -686,3 +686,49 @@ func TestHostedControllersUsePrivateHeadlessKeys(t *testing.T) {
 		})
 	}
 }
+
+func TestCanonicalWorkflowSaysWhenAPushIsJudgedByItsLastCommitOnly(t *testing.T) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(readHostedCIFile(t, ".github/workflows/canonical-gates.yaml")), &doc); err != nil {
+		t.Fatal(err)
+	}
+	var script string
+	for _, step := range mappingValue(mappingValue(mappingValue(&doc, "jobs"), "gate"), "steps").Content {
+		if name := mappingValue(step, "name"); name != nil && name.Value == "Stage the event change" {
+			script = mappingValue(step, "run").Value
+		}
+	}
+	const missing = "0123456789abcdef0123456789abcdef01234567"
+	for name, tc := range map[string]struct {
+		event, before string
+		warn          bool
+	}{
+		"rewritten branch": {event: "push", before: missing, warn: true},
+		"new branch":       {event: "push", before: strings.Repeat("0", 40), warn: true},
+		"ordinary push":    {event: "push"},
+		"nightly":          {event: "schedule", before: ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := t.TempDir()
+			gitInit(t, repo)
+			for _, message := range []string{"one", "two", "three"} {
+				writeFile(t, filepath.Join(repo, "file"), message)
+				gitCommitAll(t, repo, message)
+			}
+			before := tc.before
+			if name == "ordinary push" {
+				before = strings.TrimSpace(gitRun(t, repo, "rev-parse", "HEAD~2"))
+			}
+			cmd := testgit.Command("bash", "-c", script)
+			cmd.Dir = repo
+			cmd.Env = append(cmd.Env, "GITHUB_EVENT_NAME="+tc.event, "PUSH_BEFORE_SHA="+before, "PR_BASE_SHA=")
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("stage step: %v\n%s", err, out)
+			}
+			if got := strings.Contains(string(out), "::warning::"); got != tc.warn {
+				t.Fatalf("warned = %v, want %v:\n%s", got, tc.warn, out)
+			}
+		})
+	}
+}
