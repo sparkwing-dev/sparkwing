@@ -243,6 +243,32 @@ test("a paused job shows the command that attaches to it", async ({ page }) => {
   await expect(page.getByTitle("copy attach command")).toHaveText(`$ sparkwing debug attach --run ${finishedRun.id} --job verify`);
 });
 
+test("the pipelines view opens for a run id that holds a quote", async ({ page }) => {
+  await installMockAPI(page, { runs: [finishedRun] });
+  await page.goto(`/runs?view=pipelines&run=${encodeURIComponent('odd"]id')}`);
+  await expect(page.getByText(finishedRun.pipeline).first()).toBeVisible();
+});
+
+test("a run opens at a job whose id holds a quote", async ({ page }) => {
+  const odd = 'odd"]id';
+  const detail = { ...finishedDetail, nodes: finishedDetail.nodes.map((node) => ({ ...node, id: odd })) };
+  await installMockAPI(page, { runs: [finishedRun], details: { [finishedRun.id]: detail } });
+  await page.goto(`/runs?run=${finishedRun.id}&node=${encodeURIComponent(odd)}`);
+  await page.getByRole("button", { name: /DAG/ }).click();
+  await expect(page.locator("svg text", { hasText: odd })).toBeVisible();
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+});
+
+test("Setup opens another run by its exact id", async ({ page }) => {
+  const odd = 'odd"]&id';
+  const run = { ...finishedRun, retry_of: odd };
+  await installMockAPI(page, { runs: [run], details: { [run.id]: { ...finishedDetail, run } } });
+  await page.goto(`/runs?run=${run.id}`);
+  await page.getByRole("button", { name: "Setup", exact: true }).click();
+  await page.getByRole("button", { name: `#${odd}`, exact: true }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("run")).toBe(odd);
+});
+
 test("says when a run's steps could not be read", async ({ page }) => {
   await installMockAPI(page, {
     runs: [finishedRun],

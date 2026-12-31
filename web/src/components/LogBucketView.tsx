@@ -8,6 +8,7 @@ import {
   hasStepBanners,
   stepNameFromSection,
 } from "@/lib/logParser";
+import { findByData } from "@/lib/findByData";
 import { ansiToHtml, stripAnsi } from "@/lib/ansi";
 import {
   deferOnce,
@@ -858,9 +859,7 @@ export default function LogBucketView({
       incoming,
       scheduleAnimationFrame,
       () => {
-        const el = containerRef.current?.querySelector(
-          `[data-step-id="${incoming}"]`,
-        ) as HTMLElement | null;
+        const el = findByData(containerRef.current, "step-id", incoming);
         if (!el) return false;
         setStepOverrides(next);
         el.scrollIntoView({ block: "start", behavior: "smooth" });
