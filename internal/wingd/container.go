@@ -14,8 +14,7 @@ type containerSensor struct {
 	now  func() time.Time
 
 	mu        sync.Mutex
-	haveUsage bool
-	lastUsage uint64
+	lastUsage map[string]uint64
 	lastAt    time.Time
 }
 
@@ -56,17 +55,22 @@ func (s *containerSensor) v2Limits(process string) (cores float64, memBytes uint
 	// safety: a limit on any ancestor binds this process, so a systemd slice
 	// that caps the service's parent is read as well as the leaf.
 	for _, dir := range s.v2Ancestry(process) {
-		if c, ok := parseCPUMax(s.readTrim(filepath.Join(dir, "cpu.max"))); ok && (cores == 0 || c < cores) {
+		if c := s.v2Cores(dir); c > 0 && (cores == 0 || c < cores) {
 			cores = c
-		}
-		if n, ok := parseCpuset(s.readTrim(filepath.Join(dir, "cpuset.cpus.effective"))); ok && (cores == 0 || float64(n) < cores) {
-			cores = float64(n)
 		}
 		if m, ok := parseMemMax(s.readTrim(filepath.Join(dir, "memory.max"))); ok && (memBytes == 0 || m < memBytes) {
 			memBytes = m
 		}
 	}
 	return cores, memBytes
+}
+
+func (s *containerSensor) v2Cores(dir string) float64 {
+	cores, _ := parseCPUMax(s.readTrim(filepath.Join(dir, "cpu.max")))
+	if n, ok := parseCpuset(s.readTrim(filepath.Join(dir, "cpuset.cpus.effective"))); ok && (cores == 0 || float64(n) < cores) {
+		cores = float64(n)
+	}
+	return cores
 }
 
 func (s *containerSensor) arbitratedCores(hostCores float64) float64 {
@@ -95,17 +99,13 @@ func (s *containerSensor) apply(stat HostStat) HostStat {
 		stat.TotalMemoryBytes = memBytes
 	}
 	if coresClamped {
-		if load, ok := s.cpuUsageCores(); ok {
-			stat.LoadAverage = load
+		if free, ok := s.freeCores(); ok {
+			stat.LoadAverage = stat.TotalCores - min(stat.TotalCores, free)
 			stat.LoadMeasured = true
 		}
 	}
 	if memClamped {
-		if used, ok := s.usedMemory(); ok {
-			free := uint64(0)
-			if memBytes > used {
-				free = memBytes - used
-			}
+		if free, ok := s.freeMemory(); ok {
 			stat.FreeMemoryBytes = free
 			stat.MemoryMeasured = true
 		}
@@ -114,20 +114,6 @@ func (s *containerSensor) apply(stat HostStat) HostStat {
 		stat.FreeMemoryBytes = stat.TotalMemoryBytes
 	}
 	return stat
-}
-
-func (s *containerSensor) v2Dir() (string, bool) {
-	rel, ok := cgroupV2Path(s.readFile(filepath.Join("proc", "self", "cgroup")))
-	if !ok {
-		return "", false
-	}
-	base := filepath.Join(s.root, "sys", "fs", "cgroup")
-	for _, dir := range []string{filepath.Join(base, rel), base} {
-		if s.hasFile(filepath.Join(dir, "cpu.max")) || s.hasFile(filepath.Join(dir, "memory.max")) {
-			return dir, true
-		}
-	}
-	return "", false
 }
 
 func (s *containerSensor) v2Ancestry(process string) []string {
@@ -169,40 +155,52 @@ func (s *containerSensor) capacityV1() (cores float64, memBytes uint64) {
 	return cores, memBytes
 }
 
-func (s *containerSensor) cpuUsageCores() (float64, bool) {
-	dir, ok := s.v2Dir()
-	if !ok {
-		return 0, false
-	}
-	usage, ok := parseStat(s.readWhole(filepath.Join(dir, "cpu.stat")), "usage_usec")
-	if !ok {
-		return 0, false
+func (s *containerSensor) freeCores() (free float64, ok bool) {
+	caps, usage := map[string]float64{}, map[string]uint64{}
+	for _, dir := range s.v2Ancestry("self") {
+		used, measured := parseStat(s.readWhole(filepath.Join(dir, "cpu.stat")), "usage_usec")
+		if !measured {
+			continue
+		}
+		usage[dir] = used
+		if c := s.v2Cores(dir); c > 0 {
+			caps[dir] = c
+		}
 	}
 	now := s.clock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	prev, prevAt, had := s.lastUsage, s.lastAt, s.haveUsage
-	s.lastUsage, s.lastAt, s.haveUsage = usage, now, true
-	if !had {
-		return 0, false
+	last, dt := s.lastUsage, now.Sub(s.lastAt).Seconds()
+	s.lastUsage, s.lastAt = usage, now
+	for dir, c := range caps {
+		before, had := last[dir]
+		if !had || dt <= 0 || usage[dir] < before {
+			continue
+		}
+		left := max(0, c-float64(usage[dir]-before)/1e6/dt)
+		if !ok || left < free {
+			free, ok = left, true
+		}
 	}
-	dt := now.Sub(prevAt).Seconds()
-	if dt <= 0 || usage < prev {
-		return 0, false
-	}
-	return float64(usage-prev) / 1e6 / dt, true
+	return free, ok
 }
 
-func (s *containerSensor) usedMemory() (uint64, bool) {
-	dir, ok := s.v2Dir()
-	if !ok {
-		return 0, false
+func (s *containerSensor) freeMemory() (free uint64, ok bool) {
+	for _, dir := range s.v2Ancestry("self") {
+		limit, limited := parseMemMax(s.readTrim(filepath.Join(dir, "memory.max")))
+		used, measured := parseUint(s.readTrim(filepath.Join(dir, "memory.current")))
+		if !limited || !measured {
+			continue
+		}
+		// safety: the kernel drops inactive file cache before it runs out of memory, so counting it as used would
+		// hold jobs back after a build that only read many files.
+		reclaimable, _ := parseStat(s.readWhole(filepath.Join(dir, "memory.stat")), "inactive_file")
+		used -= min(used, reclaimable)
+		if left := limit - min(limit, used); !ok || left < free {
+			free, ok = left, true
+		}
 	}
-	used, ok := parseUint(s.readTrim(filepath.Join(dir, "memory.current")))
-	// safety: the kernel drops inactive file cache before it runs out of memory, so counting it as used would
-	// hold jobs back after a build that only read many files.
-	reclaimable, _ := parseStat(s.readWhole(filepath.Join(dir, "memory.stat")), "inactive_file")
-	return used - min(used, reclaimable), ok
+	return free, ok
 }
 
 func (s *containerSensor) clock() time.Time {
@@ -234,11 +232,6 @@ func (s *containerSensor) readTrim(path string) string {
 		return ""
 	}
 	return strings.TrimSpace(string(data))
-}
-
-func (s *containerSensor) hasFile(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
 }
 
 func cgroupV2Path(content string) (string, bool) {
