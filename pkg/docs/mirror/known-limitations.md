@@ -174,8 +174,8 @@ example there.
 
 ### No artifact list in the dashboard
 
-List and download artifacts with `sparkwing runs artifacts`. Artifacts are kept for 30 days, with no per-artifact
-retention.
+List and download artifacts with `sparkwing runs artifacts`. Artifacts are kept until their run is deleted; there is no
+per-artifact retention setting. [Run retention](self-hosting.md#bound-storage-growth) sets when a run is deleted.
 
 ## Teams
 

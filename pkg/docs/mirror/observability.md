@@ -595,11 +595,10 @@ the stored attempt and matching claim have no usable executor identity.
 ## Data retention
 
 Leased maintenance removes eligible finished runs and metrics under separate
-retention policies. A self-hosted run window defaults to disabled. Each pipeline's
-newest successful run and output remain pinned, while log classes expire
-independently. Explicit pruning uses `sparkwing runs prune`. See
-[tenant limits](limits.md#what-prunes-automatically) for policy and native
-integration boundaries.
+retention policies. Each pipeline's newest successful run and output remain
+pinned, while log classes expire independently. Explicit pruning uses
+`sparkwing runs prune`. See [tenant limits](limits.md#what-prunes-automatically)
+for the default windows and native integration boundaries.
 
 ## Service logs
 
