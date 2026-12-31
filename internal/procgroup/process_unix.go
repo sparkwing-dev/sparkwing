@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os/exec"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -49,22 +48,29 @@ func psProcessTable(withSessions bool) ([]Info, error) {
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 	processes := make([]Info, 0, len(lines))
 	for _, line := range lines {
-		fields := strings.Fields(line)
-		if len(fields) < 3 {
+		var info Info
+		if _, err := fmt.Sscan(line, &info.PID, &info.Group, &info.State); err != nil {
+			return nil, fmt.Errorf("process table line %q: %w", line, err)
+		}
+		if withSessions && !info.readSession() {
 			continue
 		}
-		pid, pidErr := strconv.Atoi(fields[0])
-		pgid, pgidErr := strconv.Atoi(fields[1])
-		if pidErr != nil || pgidErr != nil {
-			continue
-		}
-		sid := 0
-		if withSessions {
-			sid, _ = unix.Getsid(pid)
-		}
-		processes = append(processes, Info{PID: pid, Group: pgid, Session: sid, State: fields[2]})
+		processes = append(processes, info)
 	}
 	return processes, nil
+}
+
+func (p *Info) readSession() (running bool) {
+	session, err := unix.Getsid(p.PID)
+	if !errors.Is(err, unix.ESRCH) {
+		p.Session = session
+		return true
+	}
+	// safety: getsid refuses a process from the start of its exit, while the kernel still holds
+	// its files, and one already gone may have forked after the snapshot. Both count as
+	// exiting until a later listing omits them.
+	p.Session, p.Exiting = 0, true
+	return !p.Terminated()
 }
 
 func validateAnchor(leader int, exited bool) error {
