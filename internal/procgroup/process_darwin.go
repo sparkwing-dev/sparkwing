@@ -48,17 +48,8 @@ func nativeProcessTable(withSessions bool) ([]Info, bool) {
 			State: darwinProcessState(process.Proc.P_stat),
 			Birth: darwinBirthToken(process),
 		}
-		if withSessions {
-			info.Session, err = unix.Getsid(pid)
-			if errors.Is(err, unix.ESRCH) {
-				// safety: getsid refuses a process from the start of its exit, while the kernel still holds
-				// its files, and one already gone may have forked after the snapshot. Both count as
-				// exiting until a later listing omits them.
-				if info.Terminated() {
-					continue
-				}
-				info.Session, info.Exiting = 0, true
-			}
+		if withSessions && !info.readSession() {
+			continue
 		}
 		processes = append(processes, info)
 	}
