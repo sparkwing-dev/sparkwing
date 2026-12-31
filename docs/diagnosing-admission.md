@@ -110,7 +110,8 @@ The admission snapshot retains capacity, holders, run participants, ordered
 waiters, pressure measurements and runner headroom. `--group` reads one
 concurrency group, including its effective capacity, used cost, separate run
 and job IDs, holder leases, supersession and waiter positions. JSON returns one
-snapshot. Plain output uses tab-separated records.
+snapshot. Plain output uses tab-separated records. A value that holds a control
+or text-direction character is printed as a Go double-quoted string.
 
 `sparkwing runs status --run RUN_ID` gives every job that has not started one
 reason in `status_detail`, from what holds it now:
