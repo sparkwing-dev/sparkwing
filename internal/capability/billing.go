@@ -90,7 +90,7 @@ func SettleBilling(provenance BillingProvenance, intervals []BillableInterval) (
 	result := BillingSettlement{ReservationID: provenance.ReservationID}
 	if provenance.PayerTeam == "" || provenance.ReservationID == "" || provenance.ExecutorClass == "" ||
 		(provenance.Start != BillingAtAward && provenance.Start != BillingAtStart) {
-		return result, fmt.Errorf("incomplete billing provenance")
+		return result, fmt.Errorf("reservation %q: incomplete billing provenance", provenance.ReservationID)
 	}
 	var rule *billingRule
 	for i := range billingRules {
@@ -100,22 +100,32 @@ func SettleBilling(provenance BillingProvenance, intervals []BillableInterval) (
 		}
 	}
 	if rule == nil {
-		return result, fmt.Errorf("unknown billing unit")
+		return result, fmt.Errorf("reservation %q: unknown billing unit %q", provenance.ReservationID, provenance.Unit)
 	}
 	ordered := slices.Clone(intervals)
 	slices.SortFunc(ordered, func(a, b BillableInterval) int { return a.Start.Compare(b.Start) })
 	var total time.Duration
 	var previous time.Time
 	for _, interval := range ordered {
-		if interval.CapabilityPrefix == "" || interval.Unit != provenance.Unit || interval.Start.IsZero() || interval.End.IsZero() || interval.End.Before(interval.Start) {
-			return result, fmt.Errorf("invalid billing interval")
+		refuse := func(problem string) (BillingSettlement, error) {
+			return result, fmt.Errorf("reservation %q: billing interval from %s to %s %s", provenance.ReservationID,
+				interval.Start.Format(time.RFC3339Nano), interval.End.Format(time.RFC3339Nano), problem)
+		}
+		if interval.CapabilityPrefix == "" {
+			return refuse("names no capability")
+		}
+		if interval.Unit != provenance.Unit {
+			return refuse(fmt.Sprintf("has unit %q, want %q", interval.Unit, provenance.Unit))
+		}
+		if interval.Start.IsZero() || interval.End.IsZero() || interval.End.Before(interval.Start) {
+			return refuse("lacks a start or end, or ends before it starts")
 		}
 		if interval.Start.Before(previous) {
-			return result, fmt.Errorf("overlapping billing intervals")
+			return refuse("overlaps the interval before it")
 		}
 		elapsed := interval.End.Sub(interval.Start)
 		if !interval.Start.Add(elapsed).Equal(interval.End) || elapsed > time.Duration(math.MaxInt64)-total {
-			return result, fmt.Errorf("billing interval overflow")
+			return refuse("is too long to add up")
 		}
 		total += elapsed
 		previous = interval.End

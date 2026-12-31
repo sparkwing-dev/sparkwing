@@ -38,9 +38,9 @@ func validatePatterns(patterns []string) error {
 	if len(patterns) > 10 {
 		return errors.New("at most 10 branch patterns are supported")
 	}
-	for _, pattern := range patterns {
+	for i, pattern := range patterns {
 		if pattern == "" || len(pattern) > 128 {
-			return errors.New("branch patterns must be 1 to 128 bytes")
+			return fmt.Errorf("branch pattern %d is %d bytes; branch patterns must be 1 to 128 bytes", i+1, len(pattern))
 		}
 		if strings.Contains(pattern, "**") {
 			return errors.New("recursive ** branch patterns are unsupported; use explicit branches or a single *")

@@ -223,7 +223,7 @@ func checkPolicyAdvance(previous, next VerifiedIndex) error {
 	}
 	for _, record := range previous.index.Versions {
 		if current, ok := records[record.Version]; !ok || !reflect.DeepEqual(current, record) {
-			return fmt.Errorf("version index changed or removed a retained release record")
+			return fmt.Errorf("version index changed or removed the retained release record for %s", record.Version)
 		}
 	}
 	for _, old := range previous.index.SDKs {
@@ -232,12 +232,12 @@ func checkPolicyAdvance(previous, next VerifiedIndex) error {
 			if old.Language == current.Language && old.Version == current.Version {
 				found = true
 				if old.Protocol != current.Protocol || old.SourceDigest != current.SourceDigest {
-					return fmt.Errorf("version index changed a retained SDK entry")
+					return fmt.Errorf("version index changed the retained SDK entry for %s %s", old.Language, old.Version)
 				}
 			}
 		}
 		if !found {
-			return fmt.Errorf("version index removed a retained SDK entry")
+			return fmt.Errorf("version index removed the retained SDK entry for %s %s", old.Language, old.Version)
 		}
 	}
 	return nil

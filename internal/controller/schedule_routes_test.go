@@ -357,6 +357,7 @@ func TestScheduleRegistrationRefusalsExplainCorrectedInput(t *testing.T) {
 	}{
 		{"cron", `"schedules":[{"pipeline":"nightly","cron":"not-a-cron"}]`, []string{"cron", "0 * * * *", "hourly"}},
 		{"branch", `"branch":"has a space"`, []string{"branch", "space", "main", "feature/build"}},
+		{"declared twice", `"branch":"main","schedules":[{"pipeline":"nightly","cron":"0 3 * * *"},{"pipeline":"nightly","cron":"0 4 * * *"}]`, []string{"nightly", "default", "twice", "its own name"}},
 		{"sha", `"sha":"nope"`, []string{"SHA", "40", "64", "0123456789abcdef0123456789abcdef01234567"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

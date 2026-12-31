@@ -3,10 +3,13 @@ package store
 import (
 	"encoding/json"
 	"reflect"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
+	"github.com/sparkwing-dev/sparkwing/internal/limits"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
@@ -26,6 +29,37 @@ func recoveryFailureFixture(t *testing.T) (*Tenant, runstate.Actor, runstate.Act
 	rewriteSchemaExec(t, tenant.s.db, `INSERT INTO nodes(team,run_id,node_id,status,spec_json,spec_hash,execution_json) VALUES ('a','run','recover','pending',?,'recovery',?)`, []byte(`{"id":"recover","on_failure_of":"job"}`), []byte(`{}`))
 	failure := &nodewire.JobFailure{Job: "job", Stage: "run", Error: &apierr.Error{Code: apierr.SDKError, Message: "masked failure", Details: map[string]any{"exit_code": float64(2)}}}
 	return tenant, owner, holder, failure
+}
+
+func TestOversizedJobErrorNamesTheJobSizeAndLimit(t *testing.T) {
+	tenant, _, holder, failure := recoveryFailureFixture(t)
+	size := int(limits.ErrorBytes) + 1
+	failure.Error.Message = strings.Repeat("x", size)
+	for name, result := range map[string]runstate.NodeResult{
+		"structured": {Outcome: runstate.NodeFailed, MaskedError: "short", Failure: failure},
+		"text":       {Outcome: runstate.NodeFailed, MaskedError: strings.Repeat("x", size)},
+	} {
+		_, err := tenant.TransitionNode(t.Context(), nodeTransition{Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}, Actor: holder, To: runstate.NodeFailed, Cause: runstate.CauseReport, SourceAttempt: sourceAttempt(3), Extra: transitionExtra{Result: &result}})
+		if err == nil {
+			t.Fatalf("%s: oversized error accepted", name)
+		}
+		for _, want := range []string{`"job"`, strconv.Itoa(size), strconv.FormatInt(limits.ErrorBytes, 10)} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: refusal %q lacks %s", name, err, want)
+			}
+		}
+	}
+}
+
+func TestRefusedTransitionReadsAsASentence(t *testing.T) {
+	for want, err := range map[string]error{
+		"illegal transition: holder rights":                          holderRefusal(),
+		"illegal transition pending -> done by holder: illegal edge": &ErrIllegalTransition{From: "pending", To: "done", Actor: runstate.ActorHolder, Reason: ReasonIllegalEdge},
+	} {
+		if err.Error() != want {
+			t.Errorf("refusal = %q, want %q", err, want)
+		}
+	}
 }
 
 func TestRecoveryReadsExactRecordedFailure(t *testing.T) {

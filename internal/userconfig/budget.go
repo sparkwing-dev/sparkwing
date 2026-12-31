@@ -110,7 +110,7 @@ func ParseBudget(s string) (Budget, error) {
 			return Budget{}, err
 		}
 		if coresSet {
-			return Budget{}, fmt.Errorf("budget %q: cores set twice; give at most one cores term", s)
+			return Budget{}, fmt.Errorf("%q sets cores twice; give at most one cores term", s)
 		}
 		b.Cores = cores
 		coresSet = true
@@ -127,10 +127,10 @@ func positiveFinite(n float64) bool {
 func parsePercent(tok string) (float64, error) {
 	n, err := strconv.ParseFloat(strings.TrimSuffix(tok, "%"), 64)
 	if err != nil {
-		return 0, fmt.Errorf("budget: %q is not a percentage", tok)
+		return 0, fmt.Errorf("%q is not a percentage", tok)
 	}
 	if !positiveFinite(n) || n > 100 {
-		return 0, fmt.Errorf("budget: percentage %q out of range; want (0, 100]", tok)
+		return 0, fmt.Errorf("percentage %q out of range; want (0, 100]", tok)
 	}
 	return n / 100, nil
 }
@@ -155,10 +155,10 @@ func parseCoreCount(tok string) (float64, error) {
 	}
 	n, err := strconv.ParseFloat(strings.TrimSpace(t), 64)
 	if err != nil {
-		return 0, fmt.Errorf("budget: %q is not a core count, percentage, or memory size", tok)
+		return 0, fmt.Errorf("%q is not a core count, percentage, or memory size", tok)
 	}
 	if !positiveFinite(n) {
-		return 0, fmt.Errorf("budget: cores %q must be positive", tok)
+		return 0, fmt.Errorf("cores %q must be positive", tok)
 	}
 	return n, nil
 }
@@ -190,13 +190,13 @@ func parseByteSize(tok string) (bytes uint64, ok bool, err error) {
 		num := strings.TrimSpace(strings.TrimSuffix(t, u.suf))
 		n, perr := strconv.ParseFloat(num, 64)
 		if perr != nil {
-			return 0, false, fmt.Errorf("budget: %q is not a memory size", tok)
+			return 0, false, fmt.Errorf("%q is not a memory size", tok)
 		}
 		// safety: an admitted size must convert to a positive int64, and the conversion
 		// of one the target cannot hold is the architecture's choice, not Go's.
 		size := n * u.scale
 		if !positiveFinite(size) || size >= math.MaxInt64 || uint64(size) == 0 {
-			return 0, false, fmt.Errorf("budget: memory %q must be positive and hold in a byte count", tok)
+			return 0, false, fmt.Errorf("memory %q must be positive and hold in a byte count", tok)
 		}
 		return uint64(size), true, nil
 	}

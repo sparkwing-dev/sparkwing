@@ -84,8 +84,11 @@ func (t *Tenant) RecordSegments(ctx context.Context, commit SegmentCommit) error
 	if err != nil {
 		return err
 	}
-	if (!commit.Final && commit.IncompleteReason != "") || !utf8.ValidString(commit.IncompleteReason) {
+	if !commit.Final && commit.IncompleteReason != "" {
 		return authorityError(apierr.BadRequest, "incomplete reason requires a final log commit")
+	}
+	if !utf8.ValidString(commit.IncompleteReason) {
+		return authorityError(apierr.BadRequest, "incomplete reason must be valid UTF-8")
 	}
 	body, err := json.Marshal(commit)
 	if err != nil {

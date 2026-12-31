@@ -3,14 +3,17 @@ package web
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/backend"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 type searchReply struct {
@@ -159,5 +162,38 @@ func TestLogSearchesReadLinesOfAnyLength(t *testing.T) {
 	}
 	if len(got) != 2 || got[0] != (numberedLogLine{LineNo: 1, Line: long}) || got[1] != (numberedLogLine{LineNo: 2, Line: "needle last"}) {
 		t.Errorf("numbered grep found %d lines, want the long line and the one after it", len(got))
+	}
+}
+
+func TestLogSearchRefusesQueryValuesItCannotRead(t *testing.T) {
+	b := searchFixture(map[string]string{"run/first": needleLine, "run/last": needleLine}, "run")
+	refused := map[string]http.HandlerFunc{
+		"since=7d":           RunsGrepHandler(b, SearchBounds{}),
+		"since=-1h":          RunsGrepHandler(b, SearchBounds{}),
+		"limit=ten":          RunsGrepHandler(b, SearchBounds{}),
+		"max_matches=many":   RunsGrepHandler(b, SearchBounds{}),
+		"max_matches=-1":     RunsGrepHandler(b, SearchBounds{}),
+		"limit=0":            RunLogsSearchHandler(b, SearchBounds{}),
+		"limit=five hundred": RunLogsSearchHandler(b, SearchBounds{}),
+	}
+	for query, handler := range refused {
+		name, value, _ := strings.Cut(query, "=")
+		r := httptest.NewRequest(http.MethodGet, "/search?q=needle&"+strings.ReplaceAll(query, " ", "+"), nil)
+		r.SetPathValue("id", "run")
+		rec := httptest.NewRecorder()
+		handler(rec, r)
+		var failure hosterr.Envelope
+		if err := json.Unmarshal(rec.Body.Bytes(), &failure); err != nil || failure.Error == nil {
+			t.Errorf("search with %s = %d %s, want the error envelope: %v", query, rec.Code, rec.Body, err)
+			continue
+		}
+		if want := fmt.Sprintf("invalid %s: %q; use ", name, value); rec.Code != http.StatusBadRequest || failure.Error.Code != apierr.BadRequest || !strings.HasPrefix(failure.Error.Message, want) {
+			t.Errorf("search with %s = %d %s, want 400 bad_request starting %q", query, rec.Code, rec.Body, want)
+		}
+	}
+	for _, query := range []string{"since=0s", "since=24h", "limit=1000000", "max_matches=0"} {
+		if page := search(t, RunsGrepHandler(b, SearchBounds{}), query); len(page.Matches) == 0 {
+			t.Errorf("search with %s found nothing", query)
+		}
 	}
 }

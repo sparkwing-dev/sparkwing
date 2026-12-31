@@ -168,11 +168,8 @@ func (s *Server) handlePipelineLatest(w http.ResponseWriter, r *http.Request, au
 	var maxAge time.Duration
 	if v := q.Get("max_age"); v != "" {
 		d, err := time.ParseDuration(v)
-		if err != nil {
-			return invalidEngineBody("invalid max_age")
-		}
-		if d < 0 {
-			return invalidEngineBody("max_age must be >= 0")
+		if err != nil || d < 0 {
+			return invalidEngineBody(fmt.Sprintf("invalid max_age %q; use a nonnegative duration such as 24h", v))
 		}
 		maxAge = d
 	}
@@ -359,7 +356,7 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request, author
 	if v := r.URL.Query().Get("after"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil {
-			return invalidEngineBody("invalid after")
+			return invalidEngineBody(fmt.Sprintf("invalid after %q; use an event sequence number", v))
 		}
 		afterSeq = n
 	}
@@ -367,7 +364,7 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request, author
 	if v := r.URL.Query().Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n <= 0 {
-			return invalidEngineBody("invalid limit")
+			return invalidEngineBody(fmt.Sprintf("invalid limit %q; use a whole number of at least 1", v))
 		}
 		limit = min(n, store.MaxRunListLimit)
 	}

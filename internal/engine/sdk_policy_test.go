@@ -119,21 +119,24 @@ func TestSDKPolicyAdvanceRetainsSignedMapping(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mutate := range []func(*VersionIndex){
-		func(p *VersionIndex) { p.SDKs = p.SDKs[1:] },
-		func(p *VersionIndex) { p.SDKs[0].Protocol++ },
-		func(p *VersionIndex) { p.SDKs[0].SourceDigest = strings.Repeat("d", 64) },
-		func(p *VersionIndex) { p.Versions[0].AcceptedSDKProtocols = []int{3} },
+	for _, tc := range []struct {
+		mutate func(*VersionIndex)
+		want   string
+	}{
+		{func(p *VersionIndex) { p.SDKs = p.SDKs[1:] }, "go v0.10.2"},
+		{func(p *VersionIndex) { p.SDKs[0].Protocol++ }, "go v0.10.2"},
+		{func(p *VersionIndex) { p.SDKs[0].SourceDigest = strings.Repeat("d", 64) }, "go v0.10.2"},
+		{func(p *VersionIndex) { p.Versions[0].AcceptedSDKProtocols = []int{3} }, "v0.10.2"},
 	} {
 		nextPolicy := previous.Policy()
 		nextPolicy.PublishedAt = nextPolicy.PublishedAt.Add(time.Second)
-		mutate(&nextPolicy)
+		tc.mutate(&nextPolicy)
 		next, err := VerifyIndex(signPolicy(t, key, nextPolicy), now, signingKeys(key))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := checkPolicyAdvance(previous, next); err == nil {
-			t.Fatal("changed retained SDK mapping accepted")
+		if err := checkPolicyAdvance(previous, next); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("changed retained record = %v, want %s named", err, tc.want)
 		}
 	}
 	nextPolicy := previous.Policy()

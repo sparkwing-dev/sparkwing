@@ -1678,3 +1678,29 @@ func TestLoopObservesOwnedSlotsWithoutCountingClaimReservations(t *testing.T) {
 		<-done
 	})
 }
+
+func TestLoopNamesTheSettingItRefuses(t *testing.T) {
+	for _, tc := range []struct {
+		change func(*LoopConfig)
+		want   string
+	}{
+		{func(c *LoopConfig) { c.Version = "" }, "runner requires its release version"},
+		{func(c *LoopConfig) { c.MaxConcurrent = 0 }, "runner concurrency 0 must be at least 1"},
+		{func(c *LoopConfig) { c.MaxClaims = -2 }, "runner claim count -2 must not be negative"},
+		{func(c *LoopConfig) { c.IdleExit = -time.Second }, "runner idle exit -1s must not be negative"},
+		{func(c *LoopConfig) { c.PollInterval = -time.Minute }, "runner poll interval -1m0s must not be negative"},
+	} {
+		loop := &Loop{
+			Config: LoopConfig{Version: "v1.2.3", MaxConcurrent: 1},
+			Controller: claimFunc(func(context.Context, controllerwire.ClaimRequest) (controllerwire.ClaimResponse, error) {
+				return controllerwire.ClaimResponse{}, errors.New("claimed")
+			}),
+			Host:         hostFunc(func(context.Context, controllerwire.ClaimedUnit) error { return nil }),
+			CheckVersion: func(context.Context, string) error { return nil },
+		}
+		tc.change(&loop.Config)
+		if err := loop.Run(t.Context()); err == nil || err.Error() != tc.want {
+			t.Errorf("run = %v, want %q", err, tc.want)
+		}
+	}
+}

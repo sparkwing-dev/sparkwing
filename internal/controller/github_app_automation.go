@@ -207,7 +207,7 @@ func (s *Server) handleGitHubAppAutomation(w http.ResponseWriter, r *http.Reques
 			Runner     string `json:"runner"`
 		}
 		if err := decodeEngineRequest(r, &req); err != nil {
-			return githubAppRequestError(http.StatusBadRequest, err)
+			return err
 		}
 		if runner, err = store.ParseGitHubAppRunner(req.Runner); err != nil {
 			return githubAppRequestError(http.StatusBadRequest, err)

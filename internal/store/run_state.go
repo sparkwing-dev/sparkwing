@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"time"
@@ -145,7 +146,7 @@ func applyRunTransitionTx(ctx context.Context, tx *storeTx, team Team, change ru
 				return runstate.Applied{}, err
 			}
 			if int64(len(change.MaskedError)) > limits.ErrorBytes {
-				return runstate.Applied{}, errors.New("run error exceeds limit")
+				return runstate.Applied{}, fmt.Errorf("run %q error is %d bytes; the limit is %d", row.ID, len(change.MaskedError), limits.ErrorBytes)
 			}
 			change.Reason = string(apierr.PlanFailed)
 			if change.MaskedError == "" {

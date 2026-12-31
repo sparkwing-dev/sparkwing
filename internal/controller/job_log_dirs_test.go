@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -292,6 +293,30 @@ func TestLogCommitTakesTheKeyFromTheSlotNotTheRunner(t *testing.T) {
 	}
 }
 
+func TestLogSigningRefusalNamesTheFieldAtFault(t *testing.T) {
+	run := startJobLogRun(t, "deploy")
+	valid := blob.Digest(strings.Repeat("a", 64))
+	for _, tc := range []struct {
+		request blob.LogSigningRequest
+		want    string
+	}{
+		{blob.LogSigningRequest{Index: -1, Size: 1, Digest: valid}, "index -1"},
+		{blob.LogSigningRequest{Index: 1, Size: limits.LogSegmentUploadBytes + 1, Digest: valid}, fmt.Sprint(limits.LogSegmentUploadBytes)},
+		{blob.LogSigningRequest{Index: 0, Size: limits.LogManifestBytes + 1, Digest: valid}, fmt.Sprint(limits.LogManifestBytes)},
+		{blob.LogSigningRequest{Index: 1, Size: 1, Digest: "short"}, `invalid digest \"short\"`},
+	} {
+		tc.request.Subject = run.subject("deploy")
+		body, err := json.Marshal(tc.request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response := engineClaimHTTP(t, run.handler, run.claims["deploy"].Capability, "POST", "/api/v1/runs/run/jobs/deploy/log-segments", string(body), http.StatusBadRequest)
+		if !strings.Contains(response.Body.String(), tc.want) {
+			t.Errorf("signing refusal %s does not name %q", response.Body, tc.want)
+		}
+	}
+}
+
 func TestLogCommitRefusesASegmentIndexNoSlotCanHave(t *testing.T) {
 	run := startJobLogRun(t, "deploy")
 	for _, index := range []int64{-1, 0, int64(limits.MaxLogSegmentNumber) + 1} {
@@ -300,7 +325,7 @@ func TestLogCommitRefusesASegmentIndexNoSlotCanHave(t *testing.T) {
 			t.Fatal(err)
 		}
 		response := engineClaimHTTP(t, run.handler, run.claims["deploy"].Capability, "POST", "/api/v1/runs/run/jobs/deploy/log-manifest", string(commit), http.StatusBadRequest)
-		if !strings.Contains(response.Body.String(), "invalid segment index") {
+		if !strings.Contains(response.Body.String(), fmt.Sprintf("invalid segment index %d", index)) {
 			t.Errorf("commit of segment %d = %s, want an invalid index", index, response.Body)
 		}
 	}

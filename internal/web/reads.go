@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -475,6 +476,18 @@ func (s *searchBudget) reason(ctx context.Context, timeout time.Duration) string
 	return ""
 }
 
+func searchCount(r *http.Request, name string, fallback, least int) (int, error) {
+	raw := r.URL.Query().Get(name)
+	if raw == "" {
+		return fallback, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < least {
+		return 0, fmt.Errorf("invalid %s: %q; use a whole number of at least %d", name, raw, least)
+	}
+	return n, nil
+}
+
 // RunLogsSearchHandler searches the run named by {id} for the q query
 // value, within bounds.
 func RunLogsSearchHandler(b backend.Backend, bounds SearchBounds) http.HandlerFunc {
@@ -490,15 +503,12 @@ func RunLogsSearchHandler(b backend.Backend, bounds SearchBounds) http.HandlerFu
 			writeFailure(w, &apierr.Error{Code: apierr.BadRequest, Message: "q is required"})
 			return
 		}
-		limit := 500
-		if v := r.URL.Query().Get("limit"); v != "" {
-			if n, err := strconv.Atoi(v); err == nil && n > 0 {
-				limit = n
-			}
+		limit, err := searchCount(r, "limit", 500, 1)
+		if err != nil {
+			writeFailure(w, &apierr.Error{Code: apierr.BadRequest, Message: err.Error()})
+			return
 		}
-		if limit > 5000 {
-			limit = 5000
-		}
+		limit = min(limit, 5000)
 		needle := strings.ToLower(q)
 		nodes, err := b.ListNodes(r.Context(), runID)
 		if err != nil {
@@ -606,21 +616,13 @@ func RunsGrepHandler(b backend.Backend, bounds SearchBounds) http.HandlerFunc {
 			return
 		}
 		needle := strings.ToLower(q)
-		runLimit := 50
-		if v := r.URL.Query().Get("limit"); v != "" {
-			if n, err := strconv.Atoi(v); err == nil && n > 0 {
-				runLimit = n
-			}
+		runLimit, limitErr := searchCount(r, "limit", 50, 1)
+		maxMatches, matchesErr := searchCount(r, "max_matches", 5, 0)
+		if err := cmp.Or(limitErr, matchesErr); err != nil {
+			writeFailure(w, &apierr.Error{Code: apierr.BadRequest, Message: err.Error()})
+			return
 		}
-		if runLimit > 1000 {
-			runLimit = 1000
-		}
-		maxMatches := 5
-		if v := r.URL.Query().Get("max_matches"); v != "" {
-			if n, err := strconv.Atoi(v); err == nil && n >= 0 {
-				maxMatches = n
-			}
-		}
+		runLimit = min(runLimit, 1000)
 		shaPrefixes := r.URL.Query()["sha"]
 		for _, prefix := range append(slices.Clone(shaPrefixes), r.URL.Query()["nsha"]...) {
 			prefix = strings.TrimSpace(prefix)
@@ -644,7 +646,12 @@ func RunsGrepHandler(b backend.Backend, bounds SearchBounds) http.HandlerFunc {
 			Limit: runLimit + 1,
 		}
 		if sinceStr := r.URL.Query().Get("since"); sinceStr != "" {
-			if d, err := time.ParseDuration(sinceStr); err == nil && d > 0 {
+			d, err := time.ParseDuration(sinceStr)
+			if err != nil || d < 0 {
+				writeFailure(w, &apierr.Error{Code: apierr.BadRequest, Message: fmt.Sprintf("invalid since: %q; use a duration such as 24h", sinceStr)})
+				return
+			}
+			if d > 0 {
 				filter.Since = time.Now().Add(-d)
 			}
 		}

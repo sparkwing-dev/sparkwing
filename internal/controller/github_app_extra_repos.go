@@ -52,7 +52,7 @@ func (s *Server) handlePutGitHubAppExtraRepos(w http.ResponseWriter, r *http.Req
 	}
 	var req githubAppExtraReposJSON
 	if err := decodeEngineRequest(r, &req); err != nil {
-		return githubAppRequestError(http.StatusBadRequest, err)
+		return err
 	}
 	repo, ok := store.ParseGitHubRepo(req.Repository)
 	if !ok {

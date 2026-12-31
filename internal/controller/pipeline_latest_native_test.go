@@ -60,3 +60,24 @@ func TestOwnerEvaluationLatestUsesDeclaredReferenceBeforeWorkAward(t *testing.T)
 	engineClaimHTTP(t, server.Handler(), raw, "GET", "/api/v1/pipelines/producer/latest", "", 404)
 	engineClaimHTTP(t, server.Handler(), raw, "GET", "/api/v1/pipelines/undeclared/latest", "", 403)
 }
+
+func TestEventAndLatestQueryRefusalsNameTheValue(t *testing.T) {
+	engine, _ := engineRuntimeStore(t)
+	raw := nativeClaimPresentation(t, engine, engineRuntimeClaim(t, engine, capability.UnitTrigger))
+	engineSQL(t, engine.Store, `INSERT INTO nodes(team,run_id,node_id,status,spec_json,execution_json) VALUES ('a','run','job','pending',?,?)`, []byte(`{"id":"job","pipeline_refs":[{"pipeline":"producer","job":"output","from_any_run":true}]}`), []byte(`{}`))
+	server := New(engine.Store, nil)
+	for query, wants := range map[string][]string{"after=x9": {"after", "x9"}, "limit=0": {"limit", `\"0\"`}} {
+		response := engineClaimHTTP(t, server.Handler(), raw, "GET", "/api/v1/runs/run/events?"+query, "", 400)
+		for _, want := range wants {
+			if !strings.Contains(response.Body.String(), want) {
+				t.Errorf("%s refusal = %s, want %s", query, response.Body, want)
+			}
+		}
+	}
+	for _, age := range []string{"7d", "-1h"} {
+		response := engineClaimHTTP(t, server.Handler(), raw, "GET", "/api/v1/pipelines/producer/latest?max_age="+age, "", 400)
+		if body := response.Body.String(); !strings.Contains(body, age) || !strings.Contains(body, "24h") {
+			t.Errorf("max_age=%s refusal = %s, want the value and an example", age, body)
+		}
+	}
+}

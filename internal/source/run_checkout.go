@@ -22,13 +22,14 @@ const (
 )
 
 func readRunCheckoutCommit(root string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(root, runCheckoutCommitFile))
+	path := filepath.Join(root, runCheckoutCommitFile)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", fmt.Errorf("read run checkout commit: %w", err)
 	}
 	commit := string(data)
 	if !runspec.IsCommitID(commit) {
-		return "", errors.New("invalid run checkout commit")
+		return "", fmt.Errorf("%s does not hold a commit ID", path)
 	}
 	return commit, nil
 }

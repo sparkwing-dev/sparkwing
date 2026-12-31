@@ -57,7 +57,7 @@ func (sample MetricSample) Marker() bool {
 // and command CPU time in an interval.
 func (sample MetricSample) ValidateResourceValues() error {
 	if sample.Kind != MetricUnknown && sample.Kind != MetricInterval && sample.Kind != MetricCommand && sample.Kind != MetricPartial {
-		return errors.New("invalid node metric kind")
+		return fmt.Errorf("invalid node metric kind %q; use %s, %s, %s or leave it empty", sample.Kind, MetricInterval, MetricCommand, MetricPartial)
 	}
 	if sample.Kind == MetricInterval && sample.CPUTime != 0 {
 		return errors.New("interval metrics cannot contain command CPU time")

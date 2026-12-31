@@ -790,3 +790,16 @@ func TestScheduleTeamCapExemptsOnlyPersistedLocalAuthority(t *testing.T) {
 		})
 	}
 }
+
+func TestAmbiguousScheduleSelectorIsRepeatedBack(t *testing.T) {
+	tenant, a, body, _ := consentedScheduleFixture(t)
+	for _, repo := range []string{"repo", "other"} {
+		body.RepoURL = "https://gitlab.com/acme/" + repo + ".git"
+		if _, _, err := tenant.ReplaceAuthorizedSchedules(t.Context(), a, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := tenant.PauseAuthorizedSchedule(t.Context(), a, "nightly", true); err == nil || !strings.Contains(err.Error(), `"nightly" matches 2 schedules; use one schedule's ID`) {
+		t.Fatalf("ambiguous selector = %v, want the selector, the count and the remedy", err)
+	}
+}

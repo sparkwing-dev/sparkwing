@@ -212,7 +212,7 @@ func PrepareCheckout(ctx context.Context, spec Spec, options Options) (entry *En
 					return err
 				}
 				if !strings.EqualFold(actual, revision) {
-					return errors.New("source checkout HEAD differs from the selected commit")
+					return fmt.Errorf("source checkout HEAD %s differs from the selected commit %s", actual, revision)
 				}
 				return os.WriteFile(filepath.Join(root, runCheckoutCommitFile), []byte(actual), 0o600)
 			}
@@ -250,7 +250,7 @@ func PrepareCheckout(ctx context.Context, spec Spec, options Options) (entry *En
 		}
 	}
 	if spec.SHA != "" && !strings.EqualFold(actual, spec.SHA) {
-		return entry, errors.New("source checkout commit differs from the sealed commit")
+		return entry, fmt.Errorf("source checkout commit %s differs from the sealed commit %s", actual, spec.SHA)
 	}
 	entry.SHA = actual
 	checkout, err = filepath.EvalSymlinks(checkout)

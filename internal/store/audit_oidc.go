@@ -177,7 +177,7 @@ func (op *Operator) prepareOIDCScrub(ctx context.Context, tx *storeTx, keyID str
 				return 0, errors.Join(fmt.Errorf("scrub OIDC audit payload: %w", err), rows.Close())
 			}
 			if err != nil {
-				return 0, errors.Join(errors.New("OIDC audit privacy migration refused a malformed historical payload"), rows.Close())
+				return 0, errors.Join(fmt.Errorf("OIDC audit privacy migration refused a malformed historical payload in audit event %q; repair or restore that audit_events row before startup", row.id), rows.Close())
 			}
 			page = append(page, row)
 		}

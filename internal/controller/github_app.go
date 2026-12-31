@@ -696,9 +696,9 @@ func (s *Server) handlePutGitHubAppTrigger(w http.ResponseWriter, r *http.Reques
 	}
 	var req githubAppTriggerReq
 	if err := decodeEngineRequest(r, &req); err != nil {
-		return githubAppRequestError(http.StatusBadRequest, err)
+		return err
 	}
-	pipeline, slug, err := validGitHubSubscription(req.Pipeline, req.Repository)
+	pipeline, repo, err := validGitHubSubscription(req.Pipeline, req.Repository)
 	if err != nil {
 		return githubAppRequestError(http.StatusBadRequest, err)
 	}
@@ -716,13 +716,12 @@ func (s *Server) handlePutGitHubAppTrigger(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		return githubAppRequestError(http.StatusBadRequest, err)
 	}
-	repo, _ := store.ParseGitHubRepo(slug)
 	inst, found, err := s.teamInstallationFor(r.Context(), t, repo)
 	if err != nil {
 		return githubAppRequestError(http.StatusBadGateway, fmt.Errorf("GitHub installation lookup: %w", err))
 	}
 	if !found {
-		return githubAppRequestError(http.StatusNotFound, errors.New("no installation this team holds covers "+slug))
+		return githubAppRequestError(http.StatusNotFound, errors.New("no installation this team holds covers "+repo.Slug()))
 	}
 	repos, err := s.githubApp.client.InstallationRepositories(r.Context(), inst.InstallationID)
 	if err != nil {
@@ -730,12 +729,12 @@ func (s *Server) handlePutGitHubAppTrigger(w http.ResponseWriter, r *http.Reques
 	}
 	var match *githubapp.Repository
 	for i := range repos {
-		if strings.EqualFold(repos[i].FullName, slug) {
+		if strings.EqualFold(repos[i].FullName, repo.Slug()) {
 			match = &repos[i]
 		}
 	}
 	if match == nil {
-		return githubAppRequestError(http.StatusNotFound, errors.New("no installation this team holds covers "+slug))
+		return githubAppRequestError(http.StatusNotFound, errors.New("no installation this team holds covers "+repo.Slug()))
 	}
 	writer, err := s.githubAppWriter(r, a)
 	if err != nil {
@@ -867,41 +866,17 @@ func (a *githubAppState) forgetCovering() {
 	a.mu.Unlock()
 }
 
-func validGitHubSubscription(pipeline, repo string) (string, string, error) {
+func validGitHubSubscription(pipeline, repository string) (string, store.GitHubRepo, error) {
 	pipeline = strings.TrimSpace(pipeline)
 	if pipeline == "" {
-		return "", "", errors.New("pipeline is required")
+		return "", store.GitHubRepo{}, errors.New("pipeline is required")
 	}
 	if pipeline != url.PathEscape(pipeline) {
-		return "", "", fmt.Errorf("pipeline %q is not a single URL path segment", pipeline)
+		return "", store.GitHubRepo{}, fmt.Errorf("pipeline %q is not a single URL path segment", pipeline)
 	}
-	slug, ok := normalizeGitHubRepo(strings.TrimSpace(repo))
+	repo, ok := store.ParseGitHubRepo(repository)
 	if !ok {
-		return "", "", fmt.Errorf("repo %q is not an ascii owner/name slug", repo)
+		return "", store.GitHubRepo{}, fmt.Errorf("repo %q is not an ascii owner/name slug", repository)
 	}
-	return pipeline, slug, nil
-}
-
-func normalizeGitHubRepo(slug string) (string, bool) {
-	owner, name, ok := strings.Cut(slug, "/")
-	if !ok || !asciiSlugPart(owner) || !asciiSlugPart(name) {
-		return "", false
-	}
-	return strings.ToLower(slug), true
-}
-
-func asciiSlugPart(part string) bool {
-	if part == "" || len(part) > 100 {
-		return false
-	}
-	for i := range len(part) {
-		c := part[i]
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
-		case c == '-', c == '_', c == '.':
-		default:
-			return false
-		}
-	}
-	return true
+	return pipeline, repo, nil
 }

@@ -179,7 +179,7 @@ func TestCommittedRunKeepsSeparatePipelineRevision(t *testing.T) {
 }
 
 func TestRunCheckoutRejectsTagObjectAsSealedCommit(t *testing.T) {
-	repo, _ := sourcetest.Repository(t)
+	repo, sha := sourcetest.Repository(t)
 	sourcetest.Git(t, repo, "tag", "-am", "annotated", "fixture-tag")
 	tag := sourcetest.Git(t, repo, "rev-parse", "fixture-tag^{tag}")
 	workspace := t.TempDir()
@@ -194,7 +194,47 @@ func TestRunCheckoutRejectsTagObjectAsSealedCommit(t *testing.T) {
 		_ = entry.Close()
 		t.Fatal("run checkout accepted an annotated tag object as a sealed commit")
 	}
+	if want := "HEAD " + sha + " differs from the selected commit " + tag; !strings.Contains(err.Error(), want) {
+		t.Fatalf("refusal = %v, want %q", err, want)
+	}
 	if _, err := os.Stat(filepath.Join(runs, "run-a", "committed-source")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("invalid checkout was published: %v", err)
+	}
+}
+
+func TestDamagedRunCheckoutRefusalSaysWhatWasFound(t *testing.T) {
+	repo, sha := sourcetest.Repository(t)
+	workspace := t.TempDir()
+	runs := filepath.Join(workspace, "runs")
+	prepare := func() (*source.Entry, error) {
+		return source.PrepareCheckout(t.Context(), source.Spec{
+			RepoKey: "local:fixture", LocalCheckout: repo, SHA: sha, CommittedCheckout: true,
+		}, source.Options{
+			Workspace: workspace, Run: "run-a", RunRoot: runs,
+			Base: procenv.Base{Local: true, Captured: sourcetest.Environment(t)}, BuildEnvironment: sourcetest.BuildEnvironment,
+		})
+	}
+	entry, err := prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := entry.Close(); err != nil {
+		t.Fatal(err)
+	}
+	accepted := filepath.Join(runs, "run-a", "committed-source", "accepted-commit")
+	other := strings.Repeat("a", 40)
+	for held, wants := range map[string][]string{"half a com": {accepted}, other: {other, sha}} {
+		if err := os.WriteFile(accepted, []byte(held), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := prepare()
+		if err == nil {
+			t.Fatalf("checkout recording %q was accepted", held)
+		}
+		for _, want := range wants {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("refusal %q lacks %s", err, want)
+			}
+		}
 	}
 }
