@@ -14,11 +14,11 @@ import (
 
 func TestLocalProcessRefusesIncompatibleDaemonWithoutStartingExecutable(t *testing.T) {
 	home := shortHome(t)
-	oneShotDaemon(t, home, wingwire.HelloAck{ProtocolMajor: wingd.ProtocolMajor - 1, BinaryVersion: "v0.67.0"})
+	oneShotDaemon(t, home, wingwire.HelloAck{BinaryVersion: "v0.67.0"})
 	_, err := ensureLocalProcess(t.Context(), wingd.LocalStartOptions{
 		Home: home, Version: "v0.68.3", Executable: filepath.Join(home, "missing-sparkwing"),
 	})
-	if !errors.Is(err, errDaemonTooOld) {
+	if !errors.Is(err, errBuildMismatch) {
 		t.Fatalf("incompatible daemon was not refused: %v", err)
 	}
 }
@@ -140,7 +140,7 @@ func TestLocalProcessLifecycleKeepsStandaloneInProcess(t *testing.T) {
 }
 
 func TestLocalProcessLifecycleRefusesUnknownOwnerAndFailedStartup(t *testing.T) {
-	for _, failure := range []error{errDaemonUnreachable, errDaemonWedged, errDaemonTooOld, errors.New("controller operation unavailable"), context.Canceled} {
+	for _, failure := range []error{errDaemonUnreachable, errDaemonWedged, errBuildMismatch, errors.New("controller operation unavailable"), context.Canceled} {
 		t.Run(failure.Error(), func(t *testing.T) {
 			local := &localRuntimeFixture{}
 			owner := &lifecycleOwner{err: failure}

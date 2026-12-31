@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
@@ -264,23 +263,6 @@ func (l *localLifecycle) Doctor(ctx context.Context, version string) ([]localhos
 		if unit.Version != version {
 			findings = append(findings, localhostwire.LocalDoctorFinding{Code: "unit_version_skew", Unit: unit.Name, Message: fmt.Sprintf("managed unit version %q differs from CLI %q", unit.Version, version), Hint: "Run sparkwing update to refresh managed units."})
 		}
-		if !validUnitArguments(unit) {
-			findings = append(findings, localhostwire.LocalDoctorFinding{Code: "removed_unit_verb", Unit: unit.Name, Message: fmt.Sprintf("managed unit has unsupported arguments %q", unit.Arguments), Hint: "Reinstall this unit with sparkwing daemon install or sparkwing schedules install."})
-		}
 	}
 	return findings, nil
-}
-
-func validUnitArguments(unit ManagedUnit) bool {
-	if !filepath.IsAbs(unit.Home) {
-		return false
-	}
-	switch unit.Kind {
-	case ManagedController:
-		return slices.Equal(unit.Arguments, []string{"wingd", "run", "--home", unit.Home})
-	case ManagedSchedule:
-		return slices.Equal(unit.Arguments, []string{"__tick", "--home", unit.Home})
-	default:
-		return false
-	}
 }

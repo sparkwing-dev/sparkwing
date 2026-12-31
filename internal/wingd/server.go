@@ -38,18 +38,15 @@ type Daemon struct {
 	ownedSampler      OwnedCPUSampler
 
 	lockFile *processLock
-	ln       net.Listener
 	listen   func(string) (net.Listener, error)
 
 	apiLn      net.Listener
 	apiDone    chan struct{}
-	apiErr     string
 	managedAPI bool
 
 	ready       chan struct{}
 	quit        chan struct{}
 	shutdownOne sync.Once
-	connections sync.WaitGroup
 
 	events  eventWindow
 	journal *journal.Writer
@@ -247,12 +244,6 @@ func (d *Daemon) runElected(ctx context.Context) error {
 	d.recordJournal("start", nil, map[string]any{"version": d.cfg.Version, "build_identity": wingwire.BuildIdentity, "restored_leases": len(startSnapshot.Leases), "restored_waiters": len(startSnapshot.Waiters), "budget": journalBudget(d.cfg.Budget), "policy": journalPolicy(d.cfg.admissionPolicy())})
 	d.refreshHeadroom()
 
-	ln, err := d.bindListener()
-	if err != nil {
-		d.recordJournal("shutdown", nil, map[string]any{"reason": "listener bind failed", "error": err.Error()})
-		return err
-	}
-	d.ln = ln
 	if err := d.startAPI(ctx); err != nil {
 		d.shutdownWithReason("API bind failed")
 		d.finalShutdown()
@@ -275,38 +266,9 @@ func (d *Daemon) runElected(ctx context.Context) error {
 		<-diagnosticsDone
 	}()
 
-	for {
-		nc, err := ln.Accept()
-		if err != nil {
-			select {
-			case <-d.quit:
-				d.finalShutdown()
-				return nil
-			default:
-				d.cfg.logf("accept: %v", err)
-				d.recordJournal("shutdown", nil, map[string]any{"reason": "accept failed", "error": err.Error()})
-				d.finalShutdown()
-				return fmt.Errorf("wingd: accept on %s: %w", d.layout.sock, err)
-			}
-		}
-		if perr := checkPeerCredentials(nc); perr != nil {
-			d.cfg.logf("%v", perr)
-			_ = nc.Close()
-			continue
-		}
-		d.connections.Add(1)
-		go func() {
-			defer d.connections.Done()
-			stop := context.AfterFunc(ctx, func() {
-				if err := nc.Close(); err != nil {
-					d.cfg.logf("close legacy peer: %v", err)
-				}
-			})
-			defer stop()
-			d.refuseLegacyAdmission(nc)
-		}()
-
-	}
+	<-d.quit
+	d.finalShutdown()
+	return nil
 }
 
 func (d *Daemon) watchContext(ctx context.Context) {
@@ -328,9 +290,6 @@ func (d *Daemon) shutdownWithReason(reason string) {
 		if !d.managedAPI {
 			d.closeAPIListener()
 		}
-		if d.ln != nil {
-			_ = d.ln.Close()
-		}
 	})
 }
 
@@ -341,7 +300,6 @@ func (d *Daemon) finalShutdown() {
 	if draining {
 		d.recordJournal("drain_end", nil, nil)
 	}
-	d.connections.Wait()
 	if err := d.persistState(); err != nil {
 		d.cfg.logf("final persist: %v", err)
 	}

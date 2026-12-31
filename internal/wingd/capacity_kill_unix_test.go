@@ -459,7 +459,7 @@ func (w *killWorld) clock(step time.Duration) {
 // taken for their silence.
 func (w *killWorld) touch(runners ...*killRunner) {
 	w.t.Helper()
-	sock, err := wingd.APISocketPath(w.home)
+	sock, err := wingd.SocketPath(w.home)
 	if err != nil {
 		w.t.Fatal(err)
 	}

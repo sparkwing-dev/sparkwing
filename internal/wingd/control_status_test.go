@@ -56,9 +56,6 @@ func TestControllerStatusFollowsEveryStateChange(t *testing.T) {
 			t.Fatalf("%s: probe draining=%v shutting down=%v, locked %v %v", step, draining, shuttingDown, lockedDraining, lockedShutdown)
 		}
 	}
-	if ready, message := d.apiState(); !ready {
-		t.Fatalf("API not reported ready after start: %s", message)
-	}
 	check("started", func(s LocalStatus) bool { return s.Running && s.Runner == LocalRunnerStarting })
 
 	if err := d.setLocalActivity(LocalActivity{Runs: 2, QueuedTriggers: 1, HeldLeases: 3}); err != nil {
@@ -94,9 +91,6 @@ func TestControllerStatusFollowsEveryStateChange(t *testing.T) {
 	d.shutdownWithReason("test")
 	check("shutting down", func(s LocalStatus) bool { return !s.Running && s.Stopping })
 	<-session.done
-	if ready, _ := d.apiState(); ready {
-		t.Fatal("API still reported ready after the controller stopped")
-	}
 }
 
 func TestControllerStatusReadsAWholeSnapshotDuringConcurrentChanges(t *testing.T) {

@@ -10,7 +10,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
@@ -73,7 +72,7 @@ func failingDaemon(t *testing.T, home string) *atomic.Int64 {
 	serveHTTPFixture(t, home, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		accepted.Add(1)
 		if r.URL.Path == controllerPath+"probe" {
-			writeHTTPFixture(w, wingwire.HelloAck{ProtocolMajor: wingd.ProtocolMajor, NativeProtocolMajor: wingd.ProtocolMajor, BinaryVersion: "v9.9.9", BuildIdentity: wingwire.BuildIdentity})
+			writeHTTPFixture(w, wingwire.HelloAck{BinaryVersion: "v9.9.9", BuildIdentity: wingwire.BuildIdentity})
 			return
 		}
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)

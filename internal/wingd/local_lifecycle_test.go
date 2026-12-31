@@ -158,14 +158,13 @@ func (lifecycleUnits) UninstallController(context.Context) error                
 func (lifecycleUnits) Refresh(context.Context, LocalStartOptions) error           { return nil }
 func (u lifecycleUnits) Inspect(context.Context) ([]ManagedUnit, error)           { return u.units, nil }
 
-func TestLocalDoctorReportsVersionAndRemovedUnitVerbs(t *testing.T) {
+func TestLocalDoctorReportsVersionSkew(t *testing.T) {
 	runtime := newLifecycleRuntime()
 	runtime.status = LocalStatus{Running: true, Version: "v1"}
 	units := lifecycleUnits{[]ManagedUnit{
-		{Kind: ManagedController, Name: "dashboard", Version: "v1", Arguments: []string{"serve", "start"}},
-		{Kind: ManagedSchedule, Name: "timer", Version: "v2", Home: t.TempDir()},
+		{Kind: ManagedController, Name: "dashboard", Version: "v1"},
+		{Kind: ManagedSchedule, Name: "timer", Version: "v2"},
 	}}
-	units.units[1].Arguments = []string{"__tick", "--home", units.units[1].Home}
 	lifecycle := NewLocalLifecycle(runtime, units)
 	findings, err := lifecycle.Doctor(context.Background(), "v2")
 	if err != nil {
@@ -178,7 +177,7 @@ func TestLocalDoctorReportsVersionAndRemovedUnitVerbs(t *testing.T) {
 			t.Fatal("finding has no repair command")
 		}
 	}
-	if !slices.Equal(codes, []string{"version_skew", "unit_version_skew", "removed_unit_verb"}) {
+	if !slices.Equal(codes, []string{"version_skew", "unit_version_skew"}) {
 		t.Fatalf("findings: %+v", findings)
 	}
 }

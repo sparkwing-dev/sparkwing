@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -101,7 +102,7 @@ func startAPIDaemon(t *testing.T, cfg Config) (*Daemon, *apiRecorder, <-chan err
 	return d, rec, errc
 }
 
-func TestAPISocketSitsBesideAdmissionAtMode0600(t *testing.T) {
+func TestAPISocketIsNamedAPISockAtMode0600(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	d, rec, _ := startAPIDaemon(t, Config{})
@@ -110,9 +111,9 @@ func TestAPISocketSitsBesideAdmissionAtMode0600(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("the daemon never handed the API listener over")
 	}
-	sock := d.layout.apiSock
-	if dir := d.layout.sock; sock != dir[:strings.LastIndex(dir, "/")]+"/api.sock" {
-		t.Fatalf("api socket %s does not sit beside %s", sock, dir)
+	sock := d.layout.sock
+	if name := filepath.Base(sock); name != "api.sock" {
+		t.Fatalf("the socket is named %s; v0.99.0 processes dial api.sock", name)
 	}
 	info, err := os.Lstat(sock)
 	if err != nil {
@@ -162,7 +163,7 @@ func TestAPISocketRefusesAPeerFromAnotherAccount(t *testing.T) {
 		t.Fatal("the daemon never handed the API listener over")
 	}
 
-	nc, err := net.Dial("unix", d.layout.apiSock)
+	nc, err := net.Dial("unix", d.layout.sock)
 	if err != nil {
 		t.Fatalf("dial api socket: %v", err)
 	}

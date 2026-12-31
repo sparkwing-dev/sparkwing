@@ -81,7 +81,7 @@ func TestJournalRecordsQueueBlockerAndGrant(t *testing.T) {
 func TestHealthProbeProducesNoConnectionJournalRecords(t *testing.T) {
 	home := shortHome(t)
 	td := startDaemon(t, wingd.Config{Home: home, Sampler: newFakeSampler(8, 16<<30)})
-	if err := probeHome(context.Background(), home); err != nil {
+	if err := ensure(t, home, "").Close(); err != nil {
 		t.Fatal(err)
 	}
 	socket, err := wingd.EnsureSocketPath(home)

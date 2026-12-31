@@ -109,7 +109,7 @@ const (
 	ManagedSchedule   ManagedUnitKind = "schedule"
 )
 
-// ManagedUnit records rendered argv for doctor to detect removed verbs as well as stale versions.
+// ManagedUnit describes one installed service unit.
 type ManagedUnit struct {
 	Kind       ManagedUnitKind
 	Name       string

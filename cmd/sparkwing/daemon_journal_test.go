@@ -199,8 +199,6 @@ var daemonRecords = []struct {
 	{"contended", "contended", nil, "Ran under contention"},
 	{"release", "release", map[string]any{"lease_id": "lease-1"}, "Released lease-1"},
 	{"headroom sample", "headroom_sample", map[string]any{"target_cores": 2}, "Available capacity sampled: 2 cores"},
-	{"handshake refused", "handshake_refused", map[string]any{"peer_version": "v0.60.0", "reason": "upgrade the pipeline pin"}, "Connection handshake refused: upgrade the pipeline pin"},
-	{"handshake refused by v0.69", "handshake_refused", map[string]any{"message_type": "bad", "health_probe": false}, "Connection handshake refused: unsupported message bad"},
 	{"dropped", "dropped", map[string]any{"count": 4}, "Journal dropped 4 records"},
 }
 

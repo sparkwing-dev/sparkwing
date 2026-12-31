@@ -165,21 +165,9 @@ type Grant struct {
 }
 type HelloAck struct {
 	ProtocolMajor int
-
-	NativeProtocolMajor int
-	BinaryVersion       string
-	BuildIdentity       string
-	Draining            bool
-
-	StoreSchemaVersion int
-
-	StoreReady *bool
-
-	StoreError string
-
-	APIReady *bool
-
-	APIError string
+	BinaryVersion string
+	BuildIdentity string
+	Draining      bool
 }
 type Holder struct {
 	Usage *ProcessUsage
@@ -241,7 +229,6 @@ type LocalControlStatus struct {
 
 	DashboardURL string
 }
-const MinProtocolMajor = 4
 func NodeHostParticipant(runID, nodeID string) HolderRef
 type Origin string
 const OriginController Origin = "controller"
@@ -260,14 +247,6 @@ type ProcessUsage struct {
 	PeakMemoryBytes    uint64
 	AverageMemoryBytes uint64
 }
-type ProtocolFloor struct {
-	Major      int
-	MinVersion string
-}
-type ProtocolFloors []ProtocolFloor
-func (f ProtocolFloors) MinVersionSpeaking(major int) (version string, ok bool)
-func (f ProtocolFloors) Newest() (floor ProtocolFloor, ok bool)
-const ProtocolMajor = 4
 type QueueState struct {
 	AdmissionRevision uint64
 	Resources         []ResourceState
@@ -319,7 +298,6 @@ type RejectionCount struct {
 	Cause string
 	Count int
 }
-func ReleasedProtocolFloors() ProtocolFloors
 func RemoteRunID(controller, run string) RunID
 func ResolveRelativePriority(waiters []Waiter, mode string) int
 type ResourceState struct {

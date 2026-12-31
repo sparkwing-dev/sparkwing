@@ -317,8 +317,8 @@ claims retain renewal and drain paths.
 ## The daemon's wire surface
 
 The local controller owns one store, admission, queue and dashboard. Its HTTP API
-socket uses the same messages and route policy as a remote controller. The
-admission socket remains a separate protocol. Required types validate at the transport boundary.
+socket uses the same messages and route policy as a remote controller.
+Required types validate at the transport boundary.
 
 Store incompatibility is an actionable refusal. It never silently opens another
 store.

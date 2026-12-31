@@ -20,7 +20,7 @@ func TestBindingRemovesThisUsersStaleSocketDirs(t *testing.T) {
 		return dir
 	}
 	stale := mkdir(socketDirPrefix() + "aaaaaaaaaaaa-0123456789abcdef")
-	ln, err := net.Listen("unix", filepath.Join(stale, "d.sock"))
+	ln, err := net.Listen("unix", filepath.Join(stale, "api.sock"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func TestBindingRemovesThisUsersStaleSocketDirs(t *testing.T) {
 	_ = ln.Close()
 	legacy := mkdir(socketDirPrefix() + "bbbbbbbbbbbb")
 	live := mkdir(socketDirPrefix() + "cccccccccccc-0123456789abcdef")
-	alive, err := net.Listen("unix", filepath.Join(live, "d.sock"))
+	alive, err := net.Listen("unix", filepath.Join(live, "api.sock"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestBindingRemovesThisUsersStaleSocketDirs(t *testing.T) {
 	other := mkdir("sparkwing-0-eeeeeeeeeeee")
 	fresh := mkdir(socketDirPrefix() + "999999999999-0123456789abcdef")
 	target := mkdir("symlink-target")
-	dead, err := net.Listen("unix", filepath.Join(target, "d.sock"))
+	dead, err := net.Listen("unix", filepath.Join(target, "api.sock"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestBindingRemovesThisUsersStaleSocketDirs(t *testing.T) {
 		}
 	}
 
-	current := filepath.Join(base, socketDirPrefix()+"ffffffffffff-0123456789abcdef", "d.sock")
+	current := filepath.Join(base, socketDirPrefix()+"ffffffffffff-0123456789abcdef", "api.sock")
 	listener, err := bindSocket(current)
 	if err != nil {
 		t.Fatal(err)

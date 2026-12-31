@@ -109,6 +109,7 @@ func (d *Daemon) killLocalRunner(ctx context.Context, instance localhostwire.Loc
 		if err := killAdmissionExecution(instance.PID, instance.ProcessBirth); err != nil {
 			return err
 		}
+		return awaitLocalRunnerExit(ctx, instance)
 	}
 	process, err := os.FindProcess(instance.PID)
 	if err != nil {
@@ -118,7 +119,6 @@ func (d *Daemon) killLocalRunner(ctx context.Context, instance localhostwire.Loc
 		return err
 	}
 	defer func() { result = errors.Join(result, process.Release()) }()
-	// safety: older Sparkwing versions on macOS ran it in launchd's session, which the session kill misses.
 	alive, err := LocalRunnerProcessAlive(instance)
 	if err != nil || !alive {
 		return err
@@ -126,6 +126,10 @@ func (d *Daemon) killLocalRunner(ctx context.Context, instance localhostwire.Loc
 	if err := process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		return err
 	}
+	return awaitLocalRunnerExit(ctx, instance)
+}
+
+func awaitLocalRunnerExit(ctx context.Context, instance localhostwire.LocalRunnerInstance) error {
 	for {
 		alive, err := LocalRunnerProcessAlive(instance)
 		if err != nil || !alive {

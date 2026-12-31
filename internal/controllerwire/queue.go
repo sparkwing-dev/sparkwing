@@ -77,7 +77,6 @@ type QueuePriorityResult struct {
 }
 
 // QueueManager uses the same authenticated routes locally and remotely.
-// Machine admission changes keep the unchanged d.sock SetPriority operation.
 type QueueManager interface {
 	ReadQueue(context.Context) (wingwire.QueueState, error)
 	ReadQueueGroup(context.Context, string) (QueueGroup, error)

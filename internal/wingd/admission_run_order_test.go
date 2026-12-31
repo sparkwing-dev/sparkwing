@@ -190,8 +190,6 @@ func (r tenantAdmissionRuns) IsRunTerminal(id wingwire.RunID) (bool, error) {
 
 func (tenantAdmissionRuns) FinalizeCancelledRuns([]string, string) error { return nil }
 
-func (tenantAdmissionRuns) Ready() error { return nil }
-
 func queuedRunRestart(t *testing.T) (st *store.Store, waiting, held AdmissionHTTPState, restart func() (*Daemon, error)) {
 	t.Helper()
 	st, err := teststore.Open(t, filepath.Join(t.TempDir(), "state.db"))

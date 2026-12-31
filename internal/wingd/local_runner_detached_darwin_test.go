@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sparkwing-dev/sparkwing/internal/crontimer"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 )
 
@@ -68,30 +67,6 @@ func TestLocalRunnerStartsDetachedInItsHome(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("the runner did not start")
-	}
-}
-
-func TestForceKillsARunnerOutsideItsOwnSession(t *testing.T) {
-	command := exec.CommandContext(t.Context(), "/bin/sleep", "60")
-	if err := command.Start(); err != nil {
-		t.Fatal(err)
-	}
-	exited := make(chan error, 1)
-	go func() { exited <- command.Wait() }()
-	birth, err := admissionProcessBirth(command.Process.Pid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	d := &Daemon{runnerHost: crontimer.Host{GOOS: "darwin"}}
-	if err := d.killLocalRunner(ctx, localhostwire.LocalRunnerInstance{ID: "older", PID: command.Process.Pid, ProcessBirth: birth}); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-exited:
-	case <-ctx.Done():
-		t.Fatal("force stop left the runner alive")
 	}
 }
 

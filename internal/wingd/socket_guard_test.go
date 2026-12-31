@@ -129,7 +129,7 @@ func TestSocketDirFault_RejectsAnotherUsersDirectory(t *testing.T) {
 }
 
 func TestValidateSocketDir_AllowsAnAbsentDirectory(t *testing.T) {
-	sock := filepath.Join(shortSocketBase(t), "absent", "d.sock")
+	sock := filepath.Join(shortSocketBase(t), "absent", "api.sock")
 	if err := ValidateSocketDir(sock); err != nil {
 		t.Fatalf("ValidateSocketDir on an unused path = %v, want nil", err)
 	}

@@ -17,43 +17,15 @@ const (
 	OriginController Origin = "controller"
 )
 
-// HelloAck reports the controller version, contract, and readiness over HTTP.
+// HelloAck reports the controller build over HTTP.
 // Draining means existing leases remain readable while new work waits for the successor.
 type HelloAck struct {
-	// ProtocolMajor is the controller's admission contract version.
-	ProtocolMajor int `json:"protocol_major"`
-	// NativeProtocolMajor also identifies the serving controller's contract.
-	NativeProtocolMajor int    `json:"native_protocol_major,omitempty"`
-	BinaryVersion       string `json:"binary_version"`
-	BuildIdentity       string `json:"build_identity,omitempty"`
-	Draining            bool   `json:"draining,omitempty"`
-	// StoreSchemaVersion is the runs-store schema version the daemon binary
-	// understands. A client whose own schema is newer assumes the daemon
-	// cannot read the store they share. Zero from daemons that predate the
-	// field, where the skew stays undetectable until the daemon reads the
-	// store.
-	StoreSchemaVersion int `json:"store_schema_version,omitempty"`
-	// StoreReady reports whether the daemon holds an open handle on the runs
-	// store file that is there now. False when the store is missing, skewed,
-	// corrupt, or replaced since the open. Nil from daemons that predate the
-	// field, where readiness is only discoverable by admitting a run, so a
-	// daemon that answers false is distinguishable from one that cannot
-	// answer at all.
-	StoreReady *bool `json:"store_ready,omitempty"`
-	// StoreError is why the daemon's store handle is unusable, empty when
-	// StoreReady is true and from daemons that predate the field.
-	StoreError string `json:"store_error,omitempty"`
-	// APIReady reports whether the daemon serves the controller HTTP API on
-	// its api.sock. False while the socket is unbound or a takeover has
-	// closed it. Nil from daemons that predate the field and from a daemon
-	// built without an API server, which is how a client tells "not serving"
-	// from "cannot say".
-	APIReady *bool `json:"api_ready,omitempty"`
-	// APIError is why the API socket is unbound, empty when APIReady is true
-	// and from daemons that predate the field. A daemon whose API socket
-	// will not bind keeps arbitrating admission, so this is the only place
-	// the reason surfaces.
-	APIError string `json:"api_error,omitempty"`
+	// safety: v0.99.0 clients refuse a controller that does not answer 4 here, including the
+	// `sparkwing update` that installs this build.
+	ProtocolMajor int    `json:"protocol_major"`
+	BinaryVersion string `json:"binary_version"`
+	BuildIdentity string `json:"build_identity,omitempty"`
+	Draining      bool   `json:"draining,omitempty"`
 }
 
 // HostResources is an amount of machine capacity: CPU cores and

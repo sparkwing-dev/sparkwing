@@ -89,7 +89,7 @@ func main(){sw.Register("CI",func()sw.Pipeline[sw.NoInputs]{return pipeline{}});
 		t.Fatal(err)
 	}
 	state := <-opened
-	socket, err := wingd.APISocketPath(home)
+	socket, err := wingd.SocketPath(home)
 	if err != nil {
 		t.Fatal(err)
 	}

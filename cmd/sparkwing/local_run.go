@@ -52,7 +52,7 @@ func resolveLocalRunRuntime(ctx context.Context, options localRunOptions) (local
 	}
 	captured := os.Environ()
 	admission, err := wingd.EnsureSocketPath(home)
-	socket := wingd.APISocketBeside(admission)
+	socket := admission
 	if err != nil {
 		return localRunRuntime{}, err
 	}

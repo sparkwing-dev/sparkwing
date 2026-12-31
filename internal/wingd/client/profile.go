@@ -39,7 +39,7 @@ func ProfileLocalController(ctx context.Context, home, kind string, seconds int)
 	if err != nil {
 		return nil, err
 	}
-	data, err := apiExchange(newAPIClient(wingd.APISocketBeside(sock), profileDeadline(seconds)), request, maxProfileBytes)
+	data, err := apiExchange(newAPIClient(sock, profileDeadline(seconds)), request, maxProfileBytes)
 	if dialMeansAbsent(err) {
 		return nil, ErrNoDaemon
 	}

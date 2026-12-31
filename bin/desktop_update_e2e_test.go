@@ -166,7 +166,7 @@ func main(){sw.Register[struct{}]("Land",func()sw.Pipeline[struct{}]{return &Lan
 			var listener net.Listener
 			intake := make(chan struct{}, 1)
 			if !rollback {
-				socket, err := wingd.APISocketPath(state)
+				socket, err := wingd.SocketPath(state)
 				if err != nil {
 					t.Fatal(err)
 				}

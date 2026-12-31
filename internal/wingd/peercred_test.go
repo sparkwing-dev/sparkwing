@@ -19,7 +19,7 @@ import (
 )
 
 func TestPeerUID_ReadsTheConnectingUser(t *testing.T) {
-	sock := filepath.Join(shortSocketBase(t), "d.sock")
+	sock := filepath.Join(shortSocketBase(t), "api.sock")
 	ln := listenAt(t, sock)
 
 	client, err := net.Dial("unix", sock)
@@ -49,12 +49,9 @@ func TestPeerUID_ReadsTheConnectingUser(t *testing.T) {
 			t.Fatalf("socket peer PID = %d, want %d (error %v)", peer.PID, os.Getpid(), err)
 		}
 	}
-	if err := checkPeerCredentials(server); err != nil {
-		t.Fatalf("checkPeerCredentials refused this user's own connection: %v", err)
-	}
 }
 
-func TestCheckPeerCredentials_UsesTheUIDThePlatformReports(t *testing.T) {
+func TestAcceptedPeerIdentity_UsesTheUIDThePlatformReports(t *testing.T) {
 	self := os.Getuid()
 	cases := []struct {
 		name    string
@@ -74,15 +71,15 @@ func TestCheckPeerCredentials_UsesTheUIDThePlatformReports(t *testing.T) {
 			readPeerUID = func(net.Conn) (int, bool, error) { return tc.uid, tc.known, tc.err }
 			defer func() { readPeerUID = restore }()
 
-			err := checkPeerCredentials(nil)
+			_, err := acceptedPeerIdentity(nil)
 			if tc.wantErr == "" {
 				if err != nil {
-					t.Fatalf("checkPeerCredentials = %v, want nil", err)
+					t.Fatalf("acceptedPeerIdentity = %v, want nil", err)
 				}
 				return
 			}
 			if err == nil {
-				t.Fatal("checkPeerCredentials admitted a connection it should refuse")
+				t.Fatal("acceptedPeerIdentity admitted a connection it should refuse")
 			}
 			if !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("error %q does not report %q", err, tc.wantErr)
@@ -97,34 +94,31 @@ func TestDaemon_AcceptLoopClosesAForeignConnection(t *testing.T) {
 	readPeerUID = func(net.Conn) (int, bool, error) { return foreign, true, nil }
 	defer func() { readPeerUID = restore }()
 
-	refused := make(chan struct{}, 2)
-	served := startLoggingDaemon(t, func(format string, args ...any) {
+	refused := make(chan struct{})
+	sock := startLoggingDaemon(t, func(format string, args ...any) {
 		if strings.Contains(fmt.Sprintf(format, args...), fmt.Sprintf("refused a connection from uid %d", foreign)) {
-			refused <- struct{}{}
+			close(refused)
 		}
 	})
-	for name, sock := range map[string]string{"API socket": served.apiSock, "legacy socket": served.sock} {
-		t.Run(name, func(t *testing.T) {
-			c, err := net.Dial("unix", sock)
-			if err != nil {
-				t.Fatalf("dial daemon: %v", err)
-			}
-			defer func() { _ = c.Close() }()
-			_, _ = c.Write([]byte("GET /api/v1/local/controller/probe HTTP/1.1\r\nHost: local\r\n\r\n"))
-			_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
-			buf := make([]byte, 1)
-			if n, rerr := c.Read(buf); n > 0 || rerr == nil {
-				t.Fatalf("daemon answered a connection reported as uid %d (read %d bytes, err %v)", foreign, n, rerr)
-			}
 
-			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-			defer cancel()
-			select {
-			case <-refused:
-			case <-ctx.Done():
-				t.Fatal("daemon did not record the refusal")
-			}
-		})
+	c, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatalf("dial daemon: %v", err)
+	}
+	defer func() { _ = c.Close() }()
+	_, _ = c.Write([]byte("GET /api/v1/local/controller/probe HTTP/1.1\r\nHost: local\r\n\r\n"))
+	_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	buf := make([]byte, 1)
+	if n, rerr := c.Read(buf); n > 0 || rerr == nil {
+		t.Fatalf("daemon answered a connection reported as uid %d (read %d bytes, err %v)", foreign, n, rerr)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	select {
+	case <-refused:
+	case <-ctx.Done():
+		t.Fatal("daemon did not record the refusal")
 	}
 }
 
@@ -160,7 +154,7 @@ func TestDaemon_DropsAForeignUser(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		fmt.Fprintf(&logs, format+"\n", args...)
-	}).apiSock
+	})
 
 	// safety: loosen the file modes so only the credential check can refuse the
 	// helper, not the directory or socket permissions.
@@ -187,7 +181,7 @@ func TestDaemon_DropsAForeignUser(t *testing.T) {
 	}
 }
 
-func startLoggingDaemon(t *testing.T, logf func(format string, args ...any)) layout {
+func startLoggingDaemon(t *testing.T, logf func(format string, args ...any)) string {
 	t.Helper()
 	d, err := New(Config{Home: t.TempDir(), Version: "v1.0.0", Logf: logf})
 	if err != nil {
@@ -217,5 +211,5 @@ func startLoggingDaemon(t *testing.T, logf func(format string, args ...any)) lay
 			t.Error("daemon did not stop after cancel")
 		}
 	})
-	return d.layout
+	return d.layout.sock
 }

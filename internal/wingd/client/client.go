@@ -11,50 +11,17 @@ import (
 	"sync/atomic"
 	"time"
 
-	"golang.org/x/mod/semver"
-
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
-var errProtocolTooOld = errors.New("wingd/client: daemon no longer serves this client's protocol")
-
-func protocolTooOld(selfVersion string, ack wingwire.HelloAck) error {
-	self := selfVersion
-	if self == "" {
-		self = "(unknown)"
-	}
-	daemon := ack.BinaryVersion
-	if daemon == "" {
-		daemon = "(unknown)"
-	}
-	raiseTo, known := wingwire.ReleasedProtocolFloors().MinVersionSpeaking(ack.ProtocolMajor)
-	if !known {
-		if v := ack.BinaryVersion; semver.IsValid(v) && semver.Prerelease(v) == "" {
-			raiseTo = v
-		}
-	}
-	pinAdvice := fmt.Sprintf("Raise this repo's .sparkwing/go.mod pin to %s or newer", raiseTo)
-	if raiseTo == "" {
-		pinAdvice = fmt.Sprintf("Raise this repo's .sparkwing/go.mod pin to a release speaking protocol %d", ack.ProtocolMajor)
-	}
-	return fmt.Errorf(
-		"%w: daemon speaks protocol %d (sparkwing %s), this pipeline binary speaks protocol %d (sparkwing %s). "+
-			"%s and re-run; run `sparkwing pipeline upgrade` to update this pipeline pin. "+
-			"Setting SPARKWING_HOME to keep the old pin starts a second controller that does not share CPU admission with this one",
-		errProtocolTooOld, ack.ProtocolMajor, daemon, wingd.ProtocolMajor, self, pinAdvice,
-	)
-}
-
-var errDaemonTooOld = errors.New("wingd/client: daemon protocol is older than this client")
-
 var errBuildMismatch = errors.New("wingd/client: daemon build differs from this client")
 
-// IncompatibleDaemon reports a running daemon whose protocol or build this client cannot use.
+// IncompatibleDaemon reports a running daemon whose build this client cannot use.
 func IncompatibleDaemon(err error) bool {
-	return errors.Is(err, errDaemonTooOld) || errors.Is(err, errProtocolTooOld) || errors.Is(err, errBuildMismatch)
+	return errors.Is(err, errBuildMismatch)
 }
 
 func buildMismatch(selfVersion string, ack wingwire.HelloAck) error {
@@ -70,37 +37,8 @@ func buildMismatch(selfVersion string, ack wingwire.HelloAck) error {
 	if daemon == "" {
 		daemon = "(unknown)"
 	}
-	return fmt.Errorf("%w: this build is %s and the daemon is %s; the same protocol major does not prove same-build compatibility. When no runs are active, run `sparkwing daemon restart --force` with this build",
+	return fmt.Errorf("%w: this build is %s and the daemon is %s. When no runs are active, run `sparkwing daemon restart --force` with this build",
 		errBuildMismatch, self, daemon)
-}
-
-const firstHostingRelease = "v0.27.0"
-
-func minHostingRelease() string {
-	floor, known := wingwire.ReleasedProtocolFloors().MinVersionSpeaking(wingd.ProtocolMajor)
-	if !known {
-		return firstHostingRelease
-	}
-	if semver.Compare(floor, firstHostingRelease) > 0 {
-		return floor
-	}
-	return firstHostingRelease
-}
-
-func daemonTooOld(selfVersion string, ack wingwire.HelloAck) error {
-	self := selfVersion
-	if self == "" {
-		self = "(unknown)"
-	}
-	daemon := ack.BinaryVersion
-	if daemon == "" {
-		daemon = "(unknown)"
-	}
-	return fmt.Errorf(
-		"%w: daemon speaks protocol %d (sparkwing %s), this pipeline binary speaks protocol %d (sparkwing %s). "+
-			"Install sparkwing %s or newer on this host with `sparkwing update`, then run `sparkwing daemon restart --force` when no runs are active",
-		errDaemonTooOld, ack.ProtocolMajor, daemon, wingd.ProtocolMajor, self, minHostingRelease(),
-	)
 }
 
 var ErrReattachRejected = errors.New("wingd/client: re-attach rejected; lease is gone")
@@ -190,24 +128,6 @@ func (e *AdmissionError) Error() string {
 		return "wingd: " + e.Reason
 	}
 	return fmt.Sprintf("wingd: %s on %q", e.Policy, e.Key)
-}
-
-func (cl *Client) admissionError(m *wingwire.Evicted) *AdmissionError {
-	e := &AdmissionError{Policy: m.Policy, Key: m.Key, Reason: m.Reason}
-	if e.Reason == "" && m.Key == "invalid" {
-		if hint := cl.versionSkewHint(); hint != "" {
-			e.Reason = hint
-		}
-	}
-	return e
-}
-
-func (cl *Client) versionSkewHint() string {
-	self, daemon := cl.opts.Version, cl.ack.BinaryVersion
-	if self == "" || daemon == "" || self == daemon {
-		return ""
-	}
-	return fmt.Sprintf("admission request rejected as invalid by daemon %s while this sparkwing is %s; a version skew can leave a running daemon unable to admit a newer client. When no runs are active, run `sparkwing daemon restart --force` with this sparkwing", daemon, self)
 }
 
 type cancelledError struct {
@@ -329,7 +249,7 @@ func (cl *Client) connectPaced(ctx context.Context, dialMax time.Duration) (err 
 		if err := ctx.Err(); err != nil {
 			return daemonUnreachable(opts.Home, cl.sock, spawns, err, lastDial)
 		}
-		nc, derr := dial(ctx, wingd.APISocketBeside(cl.sock), opts.dialTimeout())
+		nc, derr := dial(ctx, cl.sock, opts.dialTimeout())
 		if derr != nil {
 			stopping, probeErr = false, nil
 			if opts.observeDialFailure != nil {
@@ -405,7 +325,7 @@ func (cl *Client) connectPaced(ctx context.Context, dialMax time.Duration) (err 
 		cancel()
 		if herr != nil {
 			if !transientAPIError(herr) {
-				return fmt.Errorf("%w: this sparkwing is %s; the controller does not serve the HTTP admission contract. Run `sparkwing daemon restart --force` with this build when no runs are active: %w", errDaemonTooOld, opts.Version, herr)
+				return herr
 			}
 			if probeErr == nil {
 				opts.logf("local controller probe failed, retrying: %v", herr)
@@ -420,12 +340,6 @@ func (cl *Client) connectPaced(ctx context.Context, dialMax time.Duration) (err 
 		}
 		probeErr = nil
 
-		if ack.ProtocolMajor != wingd.ProtocolMajor {
-			if wingd.ProtocolMajor > ack.ProtocolMajor {
-				return errors.Join(daemonTooOld(opts.Version, ack), cl.Close())
-			}
-			return errors.Join(protocolTooOld(opts.Version, ack), cl.Close())
-		}
 		if err := buildMismatch(opts.Version, ack); err != nil {
 			return err
 		}

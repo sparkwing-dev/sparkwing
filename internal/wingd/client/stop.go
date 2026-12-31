@@ -35,9 +35,6 @@ func Stop(ctx context.Context, opts Options) error {
 		if dialMeansAbsent(err) {
 			return ErrNoDaemon
 		}
-		if opts.ForceRunner && admissionNotFound(err) {
-			return &apierr.Error{Code: hosterr.Unavailable, Message: "the running local controller predates daemon stop --force", Hint: "Use sparkwing daemon stop to drain held work, or sparkwing daemon restart --force to load the installed controller and then retry."}
-		}
 		var failure *apierr.Error
 		if errors.As(err, &failure) && failure.Code == hosterr.Unavailable {
 			return failure

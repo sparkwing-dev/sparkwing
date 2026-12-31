@@ -44,18 +44,7 @@ func (d *Daemon) controllerHTTP(next http.Handler) http.Handler {
 				admissionHTTPFailure(w, err)
 				return
 			}
-			ack := wingwire.HelloAck{ProtocolMajor: ProtocolMajor, NativeProtocolMajor: ProtocolMajor, BinaryVersion: d.cfg.Version, BuildIdentity: wingwire.BuildIdentity, Draining: draining, StoreSchemaVersion: d.cfg.StoreSchemaVersion}
-			ready, message := d.apiState()
-			ack.APIReady, ack.APIError = &ready, message
-			if d.cfg.Runs != nil {
-				err := d.cfg.Runs.Ready()
-				ready := err == nil
-				ack.StoreReady = &ready
-				if err != nil {
-					ack.StoreError = err.Error()
-				}
-			}
-			writeControllerHTTP(w, ack)
+			writeControllerHTTP(w, wingwire.HelloAck{ProtocolMajor: 4, BinaryVersion: d.cfg.Version, BuildIdentity: wingwire.BuildIdentity, Draining: draining})
 		case "profile":
 			serveProfile(w, r)
 		case "status":
@@ -64,13 +53,6 @@ func (d *Daemon) controllerHTTP(next http.Handler) http.Handler {
 				return
 			}
 			writeControllerHTTP(w, d.localControl())
-		case "dashboard":
-			// safety: a pre-step-5 CLI posts here to start the dashboard; name the cut instead of a bare 404.
-			writeLoginFailure(w, &apierr.Error{
-				Code:    hosterr.UnsupportedRoute,
-				Message: "this local controller removed POST /api/v1/local/controller/dashboard; it serves the dashboard whenever it runs",
-				Hint:    "run sparkwing dashboard open from a current CLI: sparkwing update for the installed one, sparkwing pipeline upgrade for a repository pin",
-			})
 		case "drain", "drain-force":
 			d.recordJournal("drain_begin", nil, nil)
 			force := path == "drain-force"

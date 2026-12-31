@@ -256,7 +256,7 @@ func sweepDoctorSessions(ctx context.Context, services dashboardServices, dryRun
 	if !status.Running {
 		return []localhostwire.LocalDoctorFinding{{Code: "local_controller_stopped", Message: "no local controller is running for " + describeLocalHome(services.options.Home) + ", so session checks were skipped", Hint: startLocalControllerHint() + ", then run doctor again"}}, nil
 	}
-	socket, err := wingd.APISocketPath(services.options.Home)
+	socket, err := wingd.SocketPath(services.options.Home)
 	if err != nil {
 		return nil, err
 	}

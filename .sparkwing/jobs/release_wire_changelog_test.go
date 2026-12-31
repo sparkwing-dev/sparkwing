@@ -200,43 +200,9 @@ func TestAPISurfaceCuts_ASpecWithoutPathsFailsTheGate(t *testing.T) {
 	}
 }
 
-func TestProtocolFloorCuts_OnlyARaisedFloorCuts(t *testing.T) {
-	cases := []struct {
-		name     string
-		prev     protocolMajors
-		cur      protocolMajors
-		wantCuts int
-	}{
-		{name: "unchanged", prev: protocolMajors{Newest: 3, Floor: 1}, cur: protocolMajors{Newest: 3, Floor: 1}},
-		{name: "new generation", prev: protocolMajors{Newest: 3, Floor: 1}, cur: protocolMajors{Newest: 4, Floor: 1}},
-		{name: "raised floor", prev: protocolMajors{Newest: 3, Floor: 1}, cur: protocolMajors{Newest: 4, Floor: 2}, wantCuts: 1},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := protocolFloorCuts(tc.prev, tc.cur); len(got) != tc.wantCuts {
-				t.Errorf("protocolFloorCuts = %v, want %d cut(s)", got, tc.wantCuts)
-			}
-		})
-	}
-}
-
-func TestParseProtocolMajors(t *testing.T) {
-	src := "package wingwire\n\nconst ProtocolMajor = 3\n\nconst MinProtocolMajor = 1\n"
-	got, err := parseProtocolMajors(src)
-	if err != nil {
-		t.Fatalf("parseProtocolMajors: %v", err)
-	}
-	if want := (protocolMajors{Newest: 3, Floor: 1}); got != want {
-		t.Errorf("majors = %+v, want %+v", got, want)
-	}
-	if _, err := parseProtocolMajors("package wingwire\n"); err == nil {
-		t.Error("a source without the constants should fail the gate, not read as zero")
-	}
-}
-
 var wireMigrations = fstest.MapFS{
 	"_unreleased.md": {Data: []byte("# Unreleased\n\n## The wire drops stats_reset\n\nThe daemon no longer serves stats_reset.\n" +
-		"grant.lease_token is gone with it, and the protocol floor rises.\n\n## Something else\n\nUnrelated.\n")},
+		"grant.lease_token is gone with it.\n\n## Something else\n\nUnrelated.\n")},
 	"v0.41.0.md": {Data: []byte("# v0.41.0\n\n## The wire drops stats_reset\n\nstats_reset and POST /api/v1/runs are gone.\n")},
 }
 
@@ -260,12 +226,11 @@ func TestLintWireBreak_DeclaredCutPasses(t *testing.T) {
 
 func TestLintWireBreak_MigrationSectionMayCarryTheIdentifiers(t *testing.T) {
 	body := "## [Unreleased]\n\n### Removed\n\n" +
-		"- **wingd (Breaking):** The daemon cuts a message and raises its floor. " +
+		"- **wingd (Breaking):** The daemon cuts a message and a field. " +
 		"See [migration](docs/migrations/_unreleased.md#the-wire-drops-stats_reset).\n"
 	cuts := []wireCut{
 		statsResetCut,
 		{Surface: "wingwire", Identifier: "grant.lease_token", Detail: "removed"},
-		{Identifier: "protocol floor", Detail: "raised 1 -> 2 (newest major 3)"},
 	}
 	if issues := LintWireBreak(body, "v0.41.0", cuts, wireMigrations); len(issues) != 0 {
 		t.Fatalf("cuts named in the linked migration section should pass, got %v", formatAllIssues(issues))
@@ -304,7 +269,6 @@ func TestLintWireBreak_AnUnrelatedBreakingEntryDoesNotCoverACut(t *testing.T) {
 	cuts := []wireCut{
 		{Surface: "wingwire", Identifier: "grant.lease_token", Detail: "removed"},
 		{Surface: "api", Identifier: "DELETE /api/v1/runs/{id}", Detail: "removed"},
-		{Identifier: "protocol floor", Detail: "raised 1 -> 2 (newest major 3)"},
 	}
 	issues := LintWireBreak(body, "v0.41.0", cuts, wireMigrations)
 	if len(issues) != 1 || issues[0].Category != wireCoverageCategory {
@@ -361,12 +325,6 @@ func TestLintWireBreak_CutLinkingAnAbsentSectionFails(t *testing.T) {
 func TestWireCuts_SkipsASurfaceThePreviousTagLacks(t *testing.T) {
 	states := []wireSurfaceState{
 		{surface: wireSurfaces[0]},
-		{
-			surface: wireSurfaces[2],
-			present: true,
-			prev:    "const ProtocolMajor = 3\nconst MinProtocolMajor = 1\n",
-			cur:     "const ProtocolMajor = 3\nconst MinProtocolMajor = 1\n",
-		},
 	}
 	cuts, err := wireCuts(states)
 	if err != nil {
@@ -377,22 +335,16 @@ func TestWireCuts_SkipsASurfaceThePreviousTagLacks(t *testing.T) {
 	}
 }
 
-func TestWireCuts_ReportsEverySurfaceItCanDiff(t *testing.T) {
+func TestWireCuts_ReportsTheSurfaceItCanDiff(t *testing.T) {
 	states := []wireSurfaceState{
 		{surface: wireSurfaces[0], present: true, prev: shapesBefore, cur: `{"types":[{"type":"grant","fields":[]}]}`},
-		{
-			surface: wireSurfaces[2],
-			present: true,
-			prev:    "const ProtocolMajor = 3\nconst MinProtocolMajor = 1\n",
-			cur:     "const ProtocolMajor = 4\nconst MinProtocolMajor = 2\n",
-		},
 	}
 	cuts, err := wireCuts(states)
 	if err != nil {
 		t.Fatalf("wireCuts: %v", err)
 	}
 	joined := strings.Join(describeCuts(cuts), "\n")
-	for _, want := range []string{"wingwire grant.run_id removed", "wingwire stats_reset removed", "protocol floor raised 1 -> 2"} {
+	for _, want := range []string{"wingwire grant.run_id removed", "wingwire stats_reset removed"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("cuts %v omit %q", describeCuts(cuts), want)
 		}
