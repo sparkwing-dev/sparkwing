@@ -23,12 +23,11 @@ type pipelineLintArgs struct {
 	output   string
 	pipeline string
 	dir      string
-	all      bool
 	rules    bool
 }
 
 func pipelineLintOptions(inv clisurface.Invocation) pipelineLintArgs {
-	return pipelineLintArgs{output: inv.Output(color.IsInteractiveStdout()), pipeline: inv.Value("pipeline"), dir: inv.Value("dir"), all: !inv.Has("pipeline"), rules: inv.Bool("rules")}
+	return pipelineLintArgs{output: inv.Output(color.IsInteractiveStdout()), pipeline: inv.Value("pipeline"), dir: inv.Value("dir"), rules: inv.Bool("rules")}
 }
 
 func runPipelineLint(inv clisurface.Invocation) error {

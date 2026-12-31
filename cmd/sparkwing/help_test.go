@@ -8,34 +8,11 @@ import (
 	"testing"
 )
 
-func TestPrintHelpHidesHiddenFlag(t *testing.T) {
-	cmd := Command{
-		Path:     "sparkwing test",
-		Synopsis: "test",
-		Flags: []FlagSpec{
-			{Name: "visible", Type: FlagString, Argument: "X", Desc: "shown"},
-			{Name: "ghost", Type: FlagBool, Desc: "hidden", Hidden: true},
-		},
-	}
-	var buf bytes.Buffer
-	PrintHelp(cmd, &buf)
-	out := buf.String()
-	if !strings.Contains(out, "--visible") {
-		t.Errorf("expected --visible in help; got:\n%s", out)
-	}
-	if strings.Contains(out, "--ghost") {
-		t.Errorf("did not expect --ghost in help; got:\n%s", out)
-	}
-}
-
 func TestRequiredProfileFlagsDoNotAdvertiseDefault(t *testing.T) {
 	for _, command := range allCommands {
 		for _, spec := range command.Flags {
 			if spec.Name != "profile" || !spec.Required {
 				continue
-			}
-			if spec.Default != "" {
-				t.Errorf("%s requires --profile but declares default %q", command.Path, spec.Default)
 			}
 			if strings.Contains(strings.ToLower(spec.Desc), "default") {
 				t.Errorf("%s requires --profile but describes it as %q", command.Path, spec.Desc)

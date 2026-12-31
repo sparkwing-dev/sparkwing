@@ -31,26 +31,10 @@ func isPlaceholderUpdateKey(key ed25519.PublicKey) bool {
 }
 
 type verifiedReleaseAsset struct {
-	name   string
 	bytes  []byte
 	digest string
-
-	manifest    []byte
-	manifestSig []byte
-}
-
-func verifyReleaseAsset(publicKey ed25519.PublicKey, manifest, manifestSig []byte, assetName string, asset, assetSig []byte) (verifiedReleaseAsset, error) {
-	target, err := releaseasset.ParseName(assetName)
-	if err != nil {
-		return verifiedReleaseAsset{}, err
-	}
-	verified, err := releaseasset.Verify([]ed25519.PublicKey{publicKey}, manifest, manifestSig, target, asset, assetSig)
-	return fromSharedVerified(verified), err
 }
 
 func fromSharedVerified(asset releaseasset.Verified) verifiedReleaseAsset {
-	return verifiedReleaseAsset{
-		name: asset.Name(), bytes: asset.Bytes(), digest: asset.Digest(),
-		manifest: asset.Manifest(), manifestSig: asset.ManifestSignature(),
-	}
+	return verifiedReleaseAsset{bytes: asset.Bytes(), digest: asset.Digest()}
 }

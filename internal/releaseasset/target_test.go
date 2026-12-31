@@ -22,22 +22,6 @@ func TestNamesContainEveryOfficialRunnerPlatform(t *testing.T) {
 	}
 }
 
-func TestParseNameRoundTripsTheClosedAssetSet(t *testing.T) {
-	for _, name := range Names() {
-		target, err := ParseName(name)
-		if err != nil {
-			t.Fatalf("ParseName(%q): %v", name, err)
-		}
-		got, err := target.Name()
-		if err != nil || got != name {
-			t.Fatalf("Target.Name() = %q, %v; want %q", got, err, name)
-		}
-	}
-	if _, err := ParseName("sparkwing-runner-linux-amd64.sig"); err == nil {
-		t.Error("ParseName accepted a signature sidecar as an executable")
-	}
-}
-
 func TestTargetNameRejectsNonReleaseCombinations(t *testing.T) {
 	for _, target := range []Target{
 		{Binary: "sparkwing-fake", GOOS: "linux", GOARCH: "amd64"},

@@ -243,10 +243,6 @@ func goJobFilename(name string) string {
 type builtinShape struct {
 	Name string
 
-	Nodes int
-
-	Structure string
-
 	DefaultOn string
 	src       string
 }
@@ -261,12 +257,12 @@ func builtinShapeByName(name string) (builtinShape, bool) {
 }
 
 var builtinShapes = []builtinShape{
-	{"minimal", 1, "stubbed Run -- the smallest thing that runs", "", minimalTemplate},
-	{"build-test-deploy", 3, "in a line", "", buildTestDeployTemplate},
-	{"ci-pr-check", 3, "lint and test in parallel, converging on a gate", "pull_request", ciPRCheckTemplate},
-	{"release", 3, "version bump, changelog, publish", "", releaseTemplate},
-	{"scheduled-report", 5, "one collector fanning out to gatherers", "schedule", scheduledReportTemplate},
-	{"merge-queue", 1, "serial merge, checks and unchanged-HEAD push", "", mergeQueueTemplate},
+	{"minimal", "", minimalTemplate},
+	{"build-test-deploy", "", buildTestDeployTemplate},
+	{"ci-pr-check", "pull_request", ciPRCheckTemplate},
+	{"release", "", releaseTemplate},
+	{"scheduled-report", "schedule", scheduledReportTemplate},
+	{"merge-queue", "", mergeQueueTemplate},
 }
 
 var triggerBlocks = map[string]string{

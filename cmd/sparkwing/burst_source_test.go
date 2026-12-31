@@ -18,7 +18,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 	"github.com/sparkwing-dev/sparkwing/internal/source"
-	"github.com/sparkwing-dev/sparkwing/pkg/projectconfig"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
@@ -26,13 +25,11 @@ func TestBurstSourceBundleTrackedEditsAndDeclaredFiles(t *testing.T) {
 	repo := initSnapshotRepo(t)
 	writeSnapshotFile(t, repo, "tracked.txt", "base\n", 0o644)
 	writeSnapshotFile(t, repo, "removed.txt", "remove me\n", 0o644)
-	writeSnapshotFile(t, repo, "secret.conf", "old private bytes\n", 0o600)
 	writeSnapshotFile(t, repo, ".gitignore", "ignored.txt\n", 0o644)
 	writeSnapshotFile(t, repo, ".gitattributes", "untracked.txt filter=unavailable\n", 0o644)
 	runSnapshotGit(t, repo, "add", ".")
 	runSnapshotGit(t, repo, "commit", "-m", "base")
 	writeSnapshotFile(t, repo, "tracked.txt", "working\r\n", 0o644)
-	writeSnapshotFile(t, repo, "secret.conf", "private local value\n", 0o600)
 	writeSnapshotFile(t, repo, "declared.txt", "declared\n", 0o644)
 	writeSnapshotFile(t, repo, "ignored.txt", "explicit ignored input\n", 0o644)
 	writeSnapshotFile(t, repo, "untracked.txt", "exclude me\n", 0o644)
@@ -43,7 +40,7 @@ func TestBurstSourceBundleTrackedEditsAndDeclaredFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := runSnapshotGit(t, repo, "status", "--porcelain")
-	snapshot, err := captureBurstSnapshot(t.Context(), os.Environ(), repo, []string{"declared.txt", "ignored.txt", "secret.conf"}, []string{"secret.conf"})
+	snapshot, err := captureSnapshot(t.Context(), os.Environ(), repo, defaultWorktreeSnapshotLimits, nil, &burstSourceSelection{include: []string{"declared.txt", "ignored.txt"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +54,7 @@ func TestBurstSourceBundleTrackedEditsAndDeclaredFiles(t *testing.T) {
 	assertSnapshotFile(t, checkout, "declared.txt", "declared\n")
 	assertSnapshotFile(t, checkout, "ignored.txt", "explicit ignored input\n")
 	assertSnapshotFile(t, checkout, "staged.txt", "staged\n")
-	for _, name := range []string{"secret.conf", "removed.txt", "untracked.txt", ".env"} {
+	for _, name := range []string{"removed.txt", "untracked.txt", ".env"} {
 		if _, err := os.Lstat(filepath.Join(checkout, name)); !os.IsNotExist(err) {
 			t.Fatalf("excluded path %q survived: %v", name, err)
 		}
@@ -65,7 +62,7 @@ func TestBurstSourceBundleTrackedEditsAndDeclaredFiles(t *testing.T) {
 	if after := runSnapshotGit(t, repo, "status", "--porcelain"); after != before {
 		t.Fatalf("source index or working tree changed: %q -> %q", before, after)
 	}
-	for _, content := range []string{"old private bytes\n", "private local value\n", "exclude me\n"} {
+	for _, content := range []string{"exclude me\n"} {
 		sha := strings.TrimSpace(runSnapshotGitInput(t, repo, content, "hash-object", "--stdin"))
 		if snapshotObjectExists(t, checkout, sha) {
 			t.Fatal("excluded content entered the bundle object database")
@@ -118,7 +115,7 @@ func TestBurstBundleRemotePoliciesRequireLiveCredentialAuthority(t *testing.T) {
 	writeSnapshotFile(t, repo, "public.txt", "public\n", 0o644)
 	runSnapshotGit(t, repo, "add", ".")
 	runSnapshotGit(t, repo, "commit", "-m", "base")
-	snapshot, err := captureBurstSnapshot(t.Context(), os.Environ(), repo, nil, nil)
+	snapshot, err := captureSnapshot(t.Context(), os.Environ(), repo, defaultWorktreeSnapshotLimits, nil, &burstSourceSelection{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,44 +172,6 @@ func snapshotObjectExists(t *testing.T, checkout, sha string) bool {
 	return cmd.Run() == nil
 }
 
-func FuzzBurstBundleSecretExclusion(f *testing.F) {
-	f.Add("secret", "nested/credentials.conf")
-	f.Add("private\x00bytes", "literal[1].txt")
-	f.Fuzz(func(t *testing.T, value, name string) {
-		if len(value) > 1024 || len(name) > 100 || projectconfig.ValidateSourceFiles([]string{name}) != nil || strings.ContainsAny(name, "\r\n") {
-			t.Skip()
-		}
-		name = "private/" + name
-		repo := initSnapshotRepo(t)
-		writeSnapshotFile(t, repo, "public.txt", "public\n", 0o644)
-		if name == "public.txt" {
-			t.Skip()
-		}
-		writeSnapshotFile(t, repo, name, value, 0o600)
-		runSnapshotGit(t, repo, "add", ".")
-		runSnapshotGit(t, repo, "commit", "-m", "base")
-		snapshot, err := captureBurstSnapshot(t.Context(), os.Environ(), repo, []string{name}, []string{name})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := snapshot.close(); err != nil {
-				t.Error(err)
-			}
-		})
-		checkout := importSnapshotBundle(t, snapshot)
-		if _, err := os.Lstat(filepath.Join(checkout, name)); !os.IsNotExist(err) {
-			t.Fatalf("secret path survived: %v", err)
-		}
-		if value != "public\n" {
-			sha := strings.TrimSpace(runSnapshotGitInput(t, repo, value, "hash-object", "--stdin"))
-			if snapshotObjectExists(t, checkout, sha) {
-				t.Fatal("secret bytes entered bundle")
-			}
-		}
-	})
-}
-
 func FuzzBurstSnapshotRejectsSecretValues(f *testing.F) {
 	f.Add("opaque-private-value", uint8(0))
 	f.Add("quotes\"and spaces/private", uint8(1))
@@ -233,7 +192,7 @@ func FuzzBurstSnapshotRejectsSecretValues(f *testing.F) {
 		runSnapshotGit(t, repo, "add", ".")
 		runSnapshotGit(t, repo, "commit", "-m", "base")
 		writeSnapshotFile(t, repo, "ordinary.dat", payload+"changed", 0o644)
-		snapshot, err := captureBurstSnapshot(t.Context(), os.Environ(), repo, nil, nil)
+		snapshot, err := captureSnapshot(t.Context(), os.Environ(), repo, defaultWorktreeSnapshotLimits, nil, &burstSourceSelection{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -257,7 +216,7 @@ func TestBurstSnapshotSecretScanRejectsSecretNamesAndAllowsAbsentValues(t *testi
 	writeSnapshotFile(t, repo, "private-token-in-filename.txt", "public", 0o644)
 	runSnapshotGit(t, repo, "add", ".")
 	runSnapshotGit(t, repo, "commit", "-m", "base")
-	snapshot, err := captureBurstSnapshot(t.Context(), os.Environ(), repo, nil, nil)
+	snapshot, err := captureSnapshot(t.Context(), os.Environ(), repo, defaultWorktreeSnapshotLimits, nil, &burstSourceSelection{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +278,7 @@ func TestBurstSnapshotPreservesOriginalBranchFacts(t *testing.T) {
 	sha := strings.TrimSpace(runSnapshotGit(t, repo, "rev-parse", "HEAD"))
 	runSnapshotGit(t, repo, "update-ref", "refs/remotes/origin/main", sha)
 	runSnapshotGit(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-	snapshot, err := captureBurstSnapshot(t.Context(), os.Environ(), repo, nil, nil)
+	snapshot, err := captureSnapshot(t.Context(), os.Environ(), repo, defaultWorktreeSnapshotLimits, nil, &burstSourceSelection{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +318,7 @@ func TestBurstSourceRejectsUndeclaredPathsAndMissingDeclarations(t *testing.T) {
 	runSnapshotGit(t, repo, "add", ".")
 	runSnapshotGit(t, repo, "commit", "-m", "base")
 	for _, name := range []string{"../outside", "/etc/passwd", ".git/config", "nested/.git/config", ":(glob)*", "missing.txt"} {
-		if snapshot, err := captureBurstSnapshot(t.Context(), os.Environ(), repo, []string{name}, nil); err == nil {
+		if snapshot, err := captureSnapshot(t.Context(), os.Environ(), repo, defaultWorktreeSnapshotLimits, nil, &burstSourceSelection{include: []string{name}}); err == nil {
 			if snapshot != nil {
 				if err := snapshot.close(); err != nil {
 					t.Error(err)

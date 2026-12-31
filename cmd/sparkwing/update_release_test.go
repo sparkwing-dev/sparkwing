@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"testing"
+
+	"github.com/sparkwing-dev/sparkwing/internal/releaseasset"
 )
 
 func TestVerifyReleaseAssetRequiresManifestAndAssetSignatures(t *testing.T) {
@@ -16,6 +18,7 @@ func TestVerifyReleaseAssetRequiresManifestAndAssetSignatures(t *testing.T) {
 	}
 	privateKey := ed25519.NewKeyFromSeed(seed)
 	publicKey := privateKey.Public().(ed25519.PublicKey)
+	target := releaseasset.Target{Binary: releaseasset.Sparkwing, GOOS: "darwin", GOARCH: "arm64"}
 	assetName := "sparkwing-darwin-arm64"
 	asset := []byte("signed release asset")
 	digest := sha256.Sum256(asset)
@@ -38,9 +41,9 @@ func TestVerifyReleaseAssetRequiresManifestAndAssetSignatures(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := verifyReleaseAsset(publicKey, manifest, test.manifestSig, assetName, asset, test.assetSig)
+			_, err := releaseasset.Verify([]ed25519.PublicKey{publicKey}, manifest, test.manifestSig, target, asset, test.assetSig)
 			if (err != nil) != test.wantErr {
-				t.Fatalf("verifyReleaseAsset() error = %v, wantErr %v", err, test.wantErr)
+				t.Fatalf("releaseasset.Verify() error = %v, wantErr %v", err, test.wantErr)
 			}
 		})
 	}
@@ -52,6 +55,7 @@ func TestVerifyReleaseAssetRejectsAmbiguousOrMismatchedManifest(t *testing.T) {
 	seed := make([]byte, ed25519.SeedSize)
 	privateKey := ed25519.NewKeyFromSeed(seed)
 	publicKey := privateKey.Public().(ed25519.PublicKey)
+	target := releaseasset.Target{Binary: releaseasset.Sparkwing, GOOS: "linux", GOARCH: "amd64"}
 	assetName := "sparkwing-linux-amd64"
 	asset := []byte("asset")
 	digest := sha256.Sum256(asset)
@@ -70,8 +74,8 @@ func TestVerifyReleaseAssetRejectsAmbiguousOrMismatchedManifest(t *testing.T) {
 			t.Parallel()
 			manifestSig := ed25519.Sign(privateKey, test.manifest)
 			assetSig := ed25519.Sign(privateKey, asset)
-			if _, err := verifyReleaseAsset(publicKey, test.manifest, manifestSig, assetName, asset, assetSig); err == nil {
-				t.Fatal("verifyReleaseAsset() succeeded")
+			if _, err := releaseasset.Verify([]ed25519.PublicKey{publicKey}, test.manifest, manifestSig, target, asset, assetSig); err == nil {
+				t.Fatal("releaseasset.Verify() succeeded")
 			}
 		})
 	}

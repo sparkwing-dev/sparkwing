@@ -116,14 +116,6 @@ func refreshDescribe(ctx context.Context, sparkwingDir string, entry pipelineent
 	return doc.Presentation().Pipelines, nil
 }
 
-func writeDescribeCache(ctx context.Context, sparkwingDir, key string, entry pipelineentry.Command) error {
-	doc, err := describeEntry(ctx, sparkwingDir, entry)
-	if err != nil {
-		return err
-	}
-	return storeDescribe(sparkwingDir, key, doc.Presentation())
-}
-
 func storeDescribe(sparkwingDir, key string, doc runspec.DescribePresentation) error {
 	raw, err := json.Marshal(doc)
 	if err != nil {

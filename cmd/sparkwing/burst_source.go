@@ -17,7 +17,6 @@ import (
 
 type burstSourceSelection struct {
 	include []string
-	exclude []string
 }
 
 func burstSourceSnapshot(ctx context.Context, env []string, root string, declared, approved, allowedSecretFiles []string) (*worktreeSnapshot, error) {
@@ -43,10 +42,6 @@ func burstSourceSnapshot(ctx context.Context, env []string, root string, declare
 	return captureSnapshot(ctx, env, root, defaultWorktreeSnapshotLimits, allowedSecretFiles, &burstSourceSelection{include: include})
 }
 
-func captureBurstSnapshot(ctx context.Context, env []string, start string, includedUntracked, excludedSecretFiles []string) (*worktreeSnapshot, error) {
-	return captureSnapshot(ctx, env, start, defaultWorktreeSnapshotLimits, nil, &burstSourceSelection{include: includedUntracked, exclude: excludedSecretFiles})
-}
-
 func checkoutDefaultBranch(ctx context.Context, env []string, root string, masker *secrets.Masker) (string, error) {
 	if !filepath.IsAbs(root) {
 		return "", errors.New("default branch lookup requires an absolute checkout")
@@ -64,26 +59,16 @@ func checkoutDefaultBranch(ctx context.Context, env []string, root string, maske
 }
 
 func (s burstSourceSelection) paths(ctx context.Context, env []string, repoRoot string) (string, error) {
-	for _, names := range [][]string{s.include, s.exclude} {
-		if err := projectconfig.ValidateSourceFiles(names); err != nil {
-			return "", err
-		}
+	if err := projectconfig.ValidateSourceFiles(s.include); err != nil {
+		return "", err
 	}
 	tracked, err := gitOutput(ctx, repoRoot, env, "ls-files", "--cached", "-z")
 	if err != nil {
 		return "", fmt.Errorf("list tracked burst source: %w", snapshotGitError(err))
 	}
-	excluded := func(name string) bool {
-		for _, secret := range s.exclude {
-			if name == secret || strings.HasPrefix(name, secret+"/") {
-				return true
-			}
-		}
-		return false
-	}
 	files := map[string]bool{}
 	for _, name := range strings.Split(tracked, "\x00") {
-		if name == "" || excluded(name) {
+		if name == "" {
 			continue
 		}
 		if _, err := os.Lstat(filepath.Join(repoRoot, name)); errors.Is(err, os.ErrNotExist) {
@@ -94,9 +79,6 @@ func (s burstSourceSelection) paths(ctx context.Context, env []string, repoRoot 
 		files[name] = true
 	}
 	for _, name := range s.include {
-		if excluded(name) {
-			continue
-		}
 		info, err := os.Lstat(filepath.Join(repoRoot, name))
 		if err != nil {
 			return "", fmt.Errorf("inspect declared burst source: %w", pathlessError(err))

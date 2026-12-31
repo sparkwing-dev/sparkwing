@@ -159,7 +159,7 @@ func main() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writeDescribeCache(t.Context(), dir, key, pipelineentry.Binary(binary)); err != nil {
+	if _, err := refreshDescribe(t.Context(), dir, pipelineentry.Binary(binary), key); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := gatherPipelinesCatalog(false)

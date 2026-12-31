@@ -151,7 +151,7 @@ const testInstallVersion = "v9.9.9"
 func testVerifiedAsset(t *testing.T) verifiedReleaseAsset {
 	body := releaseFixtureForPlatform(t, testInstallVersion)
 	digest := sha256.Sum256(body)
-	return verifiedReleaseAsset{name: "sparkwing-test", bytes: body, digest: hex.EncodeToString(digest[:])}
+	return verifiedReleaseAsset{bytes: body, digest: hex.EncodeToString(digest[:])}
 }
 
 func TestInstallVerifiedAssetPreservesExistingPermissions(t *testing.T) {

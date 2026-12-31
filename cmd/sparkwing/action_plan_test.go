@@ -514,3 +514,8 @@ func TestPlanRejectsSecretCheckoutLabels(t *testing.T) {
 		}
 	}
 }
+
+func isInvalidArgs(err error) bool {
+	var perr *apierr.Error
+	return errors.As(err, &perr) && perr.Code == apierr.InvalidArgs
+}

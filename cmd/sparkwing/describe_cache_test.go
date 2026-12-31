@@ -158,7 +158,7 @@ func TestIncompleteDiscoveryCacheWithholdsUnknownNamesAndRoutingHints(t *testing
 	sparkwingDir := filepath.Join(t.TempDir(), ".sparkwing")
 	fixture, counter := filepath.Join(t.TempDir(), "pipeline"), filepath.Join(t.TempDir(), "starts")
 	protocolFixture(t, fixture, counter, `[{"name":"unknown-private-name","short":"unknown-private-short","args":[{"name":"unknown-private-arg","short":"unknown-private-alias","type":"string","required":false,"job_id":"unknown-private-job"}]},{"name":"broken","args":[],"error":{"code":"plan_failed","message":"unknown-private-error"}}]`)
-	if err := writeDescribeCache(t.Context(), sparkwingDir, "incomplete", pipelineentry.Binary(fixture)); err != nil {
+	if _, err := refreshDescribe(t.Context(), sparkwingDir, pipelineentry.Binary(fixture), "incomplete"); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{describeCachePath("incomplete"), byRepoDescribePath(sparkwingDir)} {
