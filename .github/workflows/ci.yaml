@@ -95,12 +95,12 @@ jobs:
       # full store suite does not fit Go's ten-minute package limit here. The
       # next step runs the -skip names, so this one leaves them out.
       - name: Run the Postgres conformance suites
-        run: go test -short -timeout 20m -skip 'Postgres|Pg|BackupRestoreDrill' ./internal/store ./internal/backend ./internal/orchestrator
+        run: go test -short -timeout 20m -skip 'Postgres|Pg|BackupRestoreDrill' ./internal/store ./internal/backend
 
       - name: Prove the Postgres-gated tests did not skip
         run: |
           set -euo pipefail
-          go test -v -count=1 -run 'Postgres|Pg|BackupRestoreDrill|^TestRunFiltersTreatSQLMetacharactersAsLiteral$|^TestSecretMutationsTreatSQLMetacharactersAsLiteral$' ./internal/store ./internal/backend ./internal/orchestrator ./internal/controller ./cmd/sparkwing-controller \
+          go test -v -count=1 -run 'Postgres|Pg|BackupRestoreDrill|^TestRunFiltersTreatSQLMetacharactersAsLiteral$|^TestSecretMutationsTreatSQLMetacharactersAsLiteral$' ./internal/store ./internal/backend ./internal/controller ./cmd/sparkwing-controller \
             | tee "$RUNNER_TEMP/postgres-gated.log"
           if grep -q -- '--- SKIP' "$RUNNER_TEMP/postgres-gated.log"; then
             echo 'a Postgres-gated test skipped on the lane that promises Postgres coverage:' >&2

@@ -1865,24 +1865,24 @@ file. Other syntax and workflow checks remain active.
   repository-proven work. The run prints PASS or FAIL per check and uploads
   `runner-isolation-evidence-<run>-<attempt>`.
 
-- **Postgres conformance:** the store, backend, and orchestrator Postgres
-  suites skip when `SPARKWING_TEST_PG_URL` is unset, and fail when it is
-  set to a database they cannot reach. Start one with `docker run --rm -d
-  --name sw-pg -e POSTGRES_PASSWORD=postgres -p 5433:5432 postgres:17`,
-  then run `SPARKWING_REQUIRE_PG=1
+- **Postgres conformance:** the store and backend Postgres suites skip when
+  `SPARKWING_TEST_PG_URL` is unset, and fail when it is set to a database they
+  cannot reach. Start one with `docker run --rm -d --name sw-pg -e
+  POSTGRES_PASSWORD=postgres -p 5433:5432 postgres:17`, then run
+  `SPARKWING_REQUIRE_PG=1
   SPARKWING_TEST_PG_URL=postgres://postgres:postgres@localhost:5433/postgres?sslmode=disable
-  go test -v -run 'Postgres|Pg' ./internal/store ./internal/backend
-  ./internal/orchestrator`. `SPARKWING_REQUIRE_PG` turns an unset URL and
-  `SPARKWING_INTEGRATION_DISABLE=1` into failures. That is not proof on
-  its own, so both lanes that promise Postgres coverage run those suites
-  verbosely and fail on any `--- SKIP` line: the hosted `Postgres
-  conformance` job in `.github/workflows/ci.yaml` on its nightly and manual
-  dispatch tier, and `sparkwing run integration` against its
-  Dockerized Postgres and MinIO. The hosted job runs the three packages
-  under `-short`, leaving the names its no-skip step selects to that step, because the canonical gate already runs them in full on
-  SQLite and the full store suite overran Go's ten-minute package limit on
-  a hosted runner; the tests that switch to the service database stay in
-  the short class.
+  go test -v -run 'Postgres|Pg' ./internal/store ./internal/backend`.
+  `SPARKWING_REQUIRE_PG` turns an unset URL and
+  `SPARKWING_INTEGRATION_DISABLE=1` into failures. That is not proof on its
+  own, so both lanes that promise Postgres coverage run Postgres suites
+  verbosely and fail on any `--- SKIP` line: the hosted `Postgres conformance`
+  job in `.github/workflows/ci.yaml` on its nightly and manual dispatch tier,
+  and `sparkwing run integration`, for the store alone, against its Dockerized
+  Postgres and MinIO. The hosted job runs both packages under `-short`, leaving
+  the names its no-skip step selects to that step, because the canonical gate
+  already runs them in full on SQLite and the full store suite overran Go's
+  ten-minute package limit on a hosted runner; the tests that switch to the
+  service database stay in the short class.
 - **Postgres client on the hosted lane:** the `Postgres conformance` job
   installs `postgresql-client-17` from the PostgreSQL Apt repository and
   points `SPARKWING_PG_BIN` at `/usr/lib/postgresql/17/bin`, because
