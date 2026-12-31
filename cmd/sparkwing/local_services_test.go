@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -406,67 +407,79 @@ func TestProductionLocalQueueReportsTheMachineAdmissionDaemon(t *testing.T) {
 
 // safety: incomplete HTTP responses must return before the browser's ten-second abort.
 func TestProductionLocalQueueRefusesASilentDaemonPromptly(t *testing.T) {
+	// perf: every read waits out the production bound, so the reads share one wait.
+	var reads []func() error
 	for _, silence := range []string{"before headers", "after headers", "after probe"} {
-		t.Run(silence, func(t *testing.T) {
-			home := t.TempDir()
-			queue, err := client.NewQueueManager(productionLocalPolicyClientAt(t, home))
-			if err != nil {
-				t.Fatal(err)
-			}
-			sock, err := wingd.EnsureSocketPath(home)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			listener, err := net.Listen("unix", wingd.APISocketBeside(sock))
-			if err != nil {
-				t.Fatal(err)
-			}
-			release := make(chan struct{})
-			answered := make(chan struct{}, 1)
-			server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if silence == "after probe" && r.URL.Path == "/api/v1/local/controller/probe" {
-					if err := json.NewEncoder(w).Encode(wingwire.HelloAck{ProtocolMajor: wingd.ProtocolMajor, BinaryVersion: installedVersion(), BuildIdentity: wingwire.BuildIdentity}); err != nil {
-						t.Error(err)
-					}
-					return
-				}
-				if silence == "after headers" {
-					w.Header().Set("Content-Length", "2")
-					w.WriteHeader(http.StatusOK)
-					w.(http.Flusher).Flush()
-				}
-				select {
-				case answered <- struct{}{}:
-				default:
-				}
-				<-release
-			})}
-			done := make(chan error, 1)
-			go func() { done <- server.Serve(listener) }()
-			t.Cleanup(func() {
-				_ = server.Close()
-				close(release)
-				if err := <-done; !errors.Is(err, http.ErrServerClosed) {
+		home := t.TempDir()
+		queue, err := client.NewQueueManager(productionLocalPolicyClientAt(t, home))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sock, err := wingd.EnsureSocketPath(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		listener, err := net.Listen("unix", wingd.APISocketBeside(sock))
+		if err != nil {
+			t.Fatal(err)
+		}
+		release := make(chan struct{})
+		answered := make(chan struct{}, 1)
+		server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if silence == "after probe" && r.URL.Path == "/api/v1/local/controller/probe" {
+				if err := json.NewEncoder(w).Encode(wingwire.HelloAck{ProtocolMajor: wingd.ProtocolMajor, BinaryVersion: installedVersion(), BuildIdentity: wingwire.BuildIdentity}); err != nil {
 					t.Error(err)
 				}
-			})
+				return
+			}
+			if silence == "after headers" {
+				w.Header().Set("Content-Length", "2")
+				w.WriteHeader(http.StatusOK)
+				w.(http.Flusher).Flush()
+			}
+			select {
+			case answered <- struct{}{}:
+			default:
+			}
+			<-release
+		})}
+		done := make(chan error, 1)
+		go func() { done <- server.Serve(listener) }()
+		t.Cleanup(func() {
+			_ = server.Close()
+			close(release)
+			if err := <-done; !errors.Is(err, http.ErrServerClosed) {
+				t.Error(err)
+			}
+		})
 
+		reads = append(reads, func() error {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			_, err = queue.ReadQueue(ctx)
+			_, err := queue.ReadQueue(ctx)
 			var failure *apierr.Error
 			if !errors.As(err, &failure) || failure.Code != hosterr.Unavailable || !strings.Contains(failure.Message, "did not answer") {
-				t.Fatalf("queue with a silent daemon = %v, want the public unavailable refusal", err)
+				return errors.Join(fmt.Errorf("daemon silent %s: want the public unavailable refusal", silence), err)
 			}
 			select {
 			case <-answered:
+				return nil
 			default:
-				t.Fatal("the controller never received an HTTP request")
+				return fmt.Errorf("daemon silent %s: it never received an HTTP request", silence)
 			}
 		})
+	}
+	refusals := make(chan error, len(reads))
+	for _, read := range reads {
+		go func() { refusals <- read() }()
+	}
+	for range reads {
+		if err := <-refusals; err != nil {
+			t.Error(err)
+		}
 	}
 }
 
