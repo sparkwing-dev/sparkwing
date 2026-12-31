@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
@@ -21,13 +22,13 @@ type LocalRunnerInstance struct {
 	ProcessBirth     string
 	Version          string
 	BuildIdentity    string
-	State            string
+	State            runstate.LocalRunnerState
 }
 
 // RegisterLocalRunner persists a verified local claimant without admitting claims.
 // Repeating the same identity returns its current state.
 func (o *Operator) RegisterLocalRunner(ctx context.Context, subject string, input LocalRunnerInstance) (LocalRunnerInstance, error) {
-	if input.ID == "" || strings.TrimSpace(input.ID) != input.ID || input.PID <= 0 || strings.TrimSpace(input.ProcessBirth) == "" || strings.TrimSpace(input.Version) == "" || strings.TrimSpace(input.BuildIdentity) == "" || input.State != "" && input.State != "registered" {
+	if input.ID == "" || strings.TrimSpace(input.ID) != input.ID || input.PID <= 0 || strings.TrimSpace(input.ProcessBirth) == "" || strings.TrimSpace(input.Version) == "" || strings.TrimSpace(input.BuildIdentity) == "" || input.State != "" && input.State != runstate.LocalRunnerRegistered {
 		return LocalRunnerInstance{}, authorityError(apierr.BadRequest, "local runner requires an instance ID, process identity, version and build identity")
 	}
 	return inTxResult(ctx, o.s, func(tx *storeTx) (LocalRunnerInstance, error) {
@@ -61,7 +62,7 @@ func (o *Operator) RegisterLocalRunner(ctx context.Context, subject string, inpu
 		if !errors.Is(err, sql.ErrNoRows) {
 			return LocalRunnerInstance{}, err
 		}
-		input.Machine, input.State = machine, "registered"
+		input.Machine, input.State = machine, runstate.LocalRunnerRegistered
 		_, err = tx.execContext(ctx, `INSERT INTO local_runner_instances(id,capability_prefix,machine,pid,process_birth,version,build_identity,state) VALUES (?,?,?,?,?,?,?,?)`, input.ID, input.CapabilityPrefix, input.Machine, input.PID, input.ProcessBirth, input.Version, input.BuildIdentity, input.State)
 		return input, err
 	})
@@ -70,32 +71,32 @@ func (o *Operator) RegisterLocalRunner(ctx context.Context, subject string, inpu
 // ActivateLocalRunner atomically drains the machine's prior active instance and admits this one.
 // A drained or stopped instance cannot be activated again.
 func (o *Operator) ActivateLocalRunner(ctx context.Context, subject, id string) error {
-	return o.changeLocalRunner(ctx, subject, id, "active")
+	return o.changeLocalRunner(ctx, subject, id, runstate.LocalRunnerActive)
 }
 
 // DrainLocalRunner fences new claims while preserving authority for held work. Jobs of held runs that
 // have not started wait for a successor, except under [Operator.SetRetiringLocalRunner].
 func (o *Operator) DrainLocalRunner(ctx context.Context, subject, id string) error {
-	return o.changeLocalRunner(ctx, subject, id, "draining")
+	return o.changeLocalRunner(ctx, subject, id, runstate.LocalRunnerDraining)
 }
 
 // StopLocalRunner records that the process has joined. The caller owns joining it first.
 func (o *Operator) StopLocalRunner(ctx context.Context, subject, id string) error {
-	return o.changeLocalRunner(ctx, subject, id, "stopped")
+	return o.changeLocalRunner(ctx, subject, id, runstate.LocalRunnerStopped)
 }
 
-func (o *Operator) changeLocalRunner(ctx context.Context, subject, id, state string) error {
+func (o *Operator) changeLocalRunner(ctx context.Context, subject, id string, state runstate.LocalRunnerState) error {
 	return o.s.inTx(ctx, func(tx *storeTx) error {
 		return changeLocalRunnerTx(ctx, tx, subject, id, state)
 	})
 }
 
-func changeLocalRunnerTx(ctx context.Context, tx *storeTx, subject, id, state string) error {
+func changeLocalRunnerTx(ctx context.Context, tx *storeTx, subject, id string, state runstate.LocalRunnerState) error {
 	if err := lockClaimQueueTx(ctx, tx); err != nil {
 		return err
 	}
 	instance, err := authorizedLocalRunnerTx(ctx, tx, subject, id)
-	if state == "stopped" && unavailableRunner(err) {
+	if state == runstate.LocalRunnerStopped && unavailableRunner(err) {
 		result, updateErr := tx.execContext(ctx, `UPDATE local_runner_instances SET state='stopped'
 				WHERE id=? AND machine IN (`+subjectRootCapabilitiesSQL+`)`, id, DefaultTeam, capability.SubjectLocal, subject)
 		if updateErr != nil {
@@ -108,11 +109,11 @@ func changeLocalRunnerTx(ctx context.Context, tx *storeTx, subject, id, state st
 	if err != nil {
 		return err
 	}
-	if instance.State == state || state == "draining" && instance.State == "stopped" {
+	if instance.State == state || state == runstate.LocalRunnerDraining && instance.State == runstate.LocalRunnerStopped {
 		return nil
 	}
-	if state == "active" {
-		if instance.State != "registered" {
+	if state == runstate.LocalRunnerActive {
+		if instance.State != runstate.LocalRunnerRegistered {
 			return authorityError(apierr.Conflict, "a drained or stopped local runner cannot activate")
 		}
 		if _, err := tx.execContext(ctx, `UPDATE local_runner_instances SET state='draining' WHERE machine=? AND state='active'`, instance.Machine); err != nil {
@@ -251,7 +252,7 @@ func activeLocalRunnerTx(ctx context.Context, tx *storeTx, prefix string) error 
 		if err != nil {
 			return false, err
 		}
-		if state != "active" {
+		if state != runstate.LocalRunnerActive {
 			return true, notFound("eligible work", "")
 		}
 		return true, nil
@@ -327,8 +328,8 @@ func retiringLocalRunnerTx(ctx context.Context, tx *storeTx, prefix string) (boo
 	return found, err
 }
 
-func localRunnerStateTx(ctx context.Context, tx *storeTx, prefix string) (string, error) {
-	var state string
+func localRunnerStateTx(ctx context.Context, tx *storeTx, prefix string) (runstate.LocalRunnerState, error) {
+	var state runstate.LocalRunnerState
 	err := tx.QueryRowContext(ctx, `SELECT state FROM local_runner_instances WHERE capability_prefix=?`, prefix).Scan(&state)
 	return state, err
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
 	"github.com/sparkwing-dev/sparkwing/internal/runners"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
 
 // safety: retain owner stop causes so cleanup can distinguish unrelated failures.
@@ -18,7 +19,7 @@ type localRunnerLifecycle interface {
 	Register(context.Context, localhostwire.LocalRunnerInstance) (localhostwire.LocalRunnerInstance, error)
 	Activate(context.Context, string) error
 	Drain(context.Context, string) error
-	Watch(context.Context, string, string) (localhostwire.LocalRunnerInstance, error)
+	Watch(context.Context, string, runstate.LocalRunnerState) (localhostwire.LocalRunnerInstance, error)
 	Stop(context.Context, string) error
 }
 
@@ -48,7 +49,7 @@ func localRunnerInstance(id, prefix, version string) (localhostwire.LocalRunnerI
 
 func watchLocalRunner(ctx context.Context, lifecycle localRunnerLifecycle, id string, loop *runners.Loop) error {
 	for {
-		instance, err := lifecycle.Watch(ctx, id, "active")
+		instance, err := lifecycle.Watch(ctx, id, runstate.LocalRunnerActive)
 		if err != nil {
 			loop.Drain()
 			return err
@@ -56,7 +57,7 @@ func watchLocalRunner(ctx context.Context, lifecycle localRunnerLifecycle, id st
 		if ctx.Err() != nil {
 			return context.Cause(ctx)
 		}
-		if instance.State != "active" {
+		if instance.State != runstate.LocalRunnerActive {
 			loop.Drain()
 			return nil
 		}

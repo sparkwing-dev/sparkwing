@@ -14,6 +14,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/crontimer"
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 	wingdclient "github.com/sparkwing-dev/sparkwing/internal/wingd/client"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
@@ -190,10 +191,10 @@ func (s *localRunnerProcessSupervisor) ensure(ctx context.Context) (serving bool
 			if err != nil {
 				return serving, err
 			}
-			if !alive || instance.State == "stopped" || instance.State == "draining" {
+			if !alive || instance.State == runstate.LocalRunnerStopped || instance.State == runstate.LocalRunnerDraining {
 				return serving, errors.New("local runner stopped before activation")
 			}
-			if instance.State == "active" {
+			if instance.State == runstate.LocalRunnerActive {
 				s.liveID = instance.ID
 				return true, nil
 			}

@@ -15,6 +15,7 @@ import (
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
@@ -87,7 +88,7 @@ func (d *Daemon) localRunnerHTTP(next http.Handler) http.Handler {
 			writeLoginFailure(w, &apierr.Error{Code: hosterr.Unavailable, Message: "local runner persistence is unavailable"})
 			return
 		}
-		if r.URL.Path == localRunnerPath && r.Method == http.MethodGet && r.URL.Query().Get("state") == "active" {
+		if r.URL.Path == localRunnerPath && r.Method == http.MethodGet && r.URL.Query().Get("state") == string(runstate.LocalRunnerActive) {
 			// safety: a stopping controller must not hand its supervisor a reason to start a runner it then abandons.
 			if d.isDraining() {
 				writeLocalRunnerFailure(w, errControllerStopping)
@@ -122,7 +123,7 @@ func (d *Daemon) localRunnerHTTP(next http.Handler) http.Handler {
 		}
 		parts := strings.Split(strings.TrimPrefix(r.URL.Path, localRunnerPath+"/"), "/")
 		if len(parts) == 1 && validLocalRunnerID(parts[0]) && r.Method == http.MethodGet {
-			instance, err := watchLocalRunnerHTTP(r.Context(), registry, subject, parts[0], r.URL.Query().Get("wait_state"), subscribe)
+			instance, err := watchLocalRunnerHTTP(r.Context(), registry, subject, parts[0], runstate.LocalRunnerState(r.URL.Query().Get("wait_state")), subscribe)
 			if err != nil {
 				writeLocalRunnerFailure(w, err)
 				return
@@ -370,8 +371,8 @@ func registerLocalRunnerHTTP(w http.ResponseWriter, r *http.Request, registry Lo
 	return registry.RegisterLocalRunner(r.Context(), subject, instance)
 }
 
-func watchLocalRunnerHTTP(ctx context.Context, registry LocalRunnerStore, subject, id, previous string, subscribe func() <-chan struct{}) (localhostwire.LocalRunnerInstance, error) {
-	if previous != "" && previous != "registered" && previous != "active" && previous != "draining" && previous != "stopped" {
+func watchLocalRunnerHTTP(ctx context.Context, registry LocalRunnerStore, subject, id string, previous runstate.LocalRunnerState, subscribe func() <-chan struct{}) (localhostwire.LocalRunnerInstance, error) {
+	if previous != "" && !previous.Known() {
 		return localhostwire.LocalRunnerInstance{}, &apierr.Error{Code: apierr.BadRequest, Message: "unknown runner lifecycle state"}
 	}
 	timer := time.NewTimer(admissionPollDuration)

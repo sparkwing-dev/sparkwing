@@ -14,6 +14,7 @@ import (
 	"testing/synctest"
 
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
@@ -229,7 +230,7 @@ func TestControllerDrainRetiresTheRunnerOnlyForStop(t *testing.T) {
 					t.Fatal("a stop drained the runner without waking its watch")
 				}
 			}
-			if want := map[bool]string{false: "active", true: "draining"}[retire]; state != want {
+			if want := map[bool]runstate.LocalRunnerState{false: "active", true: "draining"}[retire]; state != want {
 				t.Fatalf("runner state=%s, want %s", state, want)
 			}
 			if want := map[bool]string{false: "", true: "runner"}[retire]; named != want {
@@ -344,7 +345,7 @@ func (*runnerSetFixture) RetiringLocalRunnerHoldsRun(context.Context, string) (b
 
 func (f *runnerSetFixture) StopLocalRunner(context.Context, string, string) error { return nil }
 
-func (f *runnerSetFixture) state(id string) string {
+func (f *runnerSetFixture) state(id string) runstate.LocalRunnerState {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.instances[id].State
@@ -355,7 +356,7 @@ func TestControllerStopRetiresAnActivatingSuccessorAndRefusesLaterOnes(t *testin
 	if err := exited.Run(); err != nil {
 		testenv.Unavailable(t, "no exited process to stand in for a runner: ", err)
 	}
-	instance := func(id, state string) localhostwire.LocalRunnerInstance {
+	instance := func(id string, state runstate.LocalRunnerState) localhostwire.LocalRunnerInstance {
 		return localhostwire.LocalRunnerInstance{ID: id, PID: exited.Process.Pid, ProcessBirth: "exited", State: state}
 	}
 	synctest.Test(t, func(t *testing.T) {

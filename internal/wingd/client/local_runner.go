@@ -6,6 +6,7 @@ import (
 	"net/url"
 
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
@@ -51,11 +52,11 @@ func (c *LocalRunnerClient) Read(ctx context.Context, id string) (localhostwire.
 }
 
 // Watch waits for a lifecycle change and reconnects through transport outages without replaying claims.
-func (c *LocalRunnerClient) Watch(ctx context.Context, id, state string) (localhostwire.LocalRunnerInstance, error) {
+func (c *LocalRunnerClient) Watch(ctx context.Context, id string, state runstate.LocalRunnerState) (localhostwire.LocalRunnerInstance, error) {
 	wait := newRetry("watch local runner lifecycle", 0)
 	for {
 		var result localhostwire.LocalRunnerInstance
-		err := c.client.apiCall(ctx, http.MethodGet, localRunnerPath+"/"+url.PathEscape(id)+"?wait_state="+url.QueryEscape(state), nil, &result)
+		err := c.client.apiCall(ctx, http.MethodGet, localRunnerPath+"/"+url.PathEscape(id)+"?wait_state="+url.QueryEscape(string(state)), nil, &result)
 		if err == nil {
 			return result, validateLocalRunnerInstance(result, id)
 		}
@@ -70,8 +71,7 @@ func (c *LocalRunnerClient) Watch(ctx context.Context, id, state string) (localh
 }
 
 func validateLocalRunnerInstance(instance localhostwire.LocalRunnerInstance, id string) error {
-	state := instance.State
-	if instance.ID != id || instance.CapabilityPrefix == "" || instance.PID <= 0 || instance.ProcessBirth == "" || instance.Version == "" || instance.BuildIdentity == "" || instance.Machine == "" || state != "registered" && state != "active" && state != "draining" && state != "stopped" {
+	if instance.ID != id || instance.CapabilityPrefix == "" || instance.PID <= 0 || instance.ProcessBirth == "" || instance.Version == "" || instance.BuildIdentity == "" || instance.Machine == "" || !instance.State.Known() {
 		return &apierr.Error{Code: apierr.ProtocolError, Message: "controller returned an incomplete local runner instance"}
 	}
 	return nil
@@ -104,10 +104,10 @@ func (c *LocalRunnerClient) Stop(ctx context.Context, id string) error {
 // Active discovers the persisted current instance without claiming that its process is alive.
 func (c *LocalRunnerClient) Active(ctx context.Context) (localhostwire.LocalRunnerInstance, error) {
 	var result localhostwire.LocalRunnerInstance
-	err := c.client.apiCall(ctx, http.MethodGet, localRunnerPath+"?state=active", nil, &result)
+	err := c.client.apiCall(ctx, http.MethodGet, localRunnerPath+"?state="+string(runstate.LocalRunnerActive), nil, &result)
 	if err == nil {
 		err = validateLocalRunnerInstance(result, result.ID)
-		if err == nil && (result.ID == "" || result.State != "active") {
+		if err == nil && (result.ID == "" || result.State != runstate.LocalRunnerActive) {
 			err = &apierr.Error{Code: apierr.ProtocolError, Message: "controller returned an inactive local runner"}
 		}
 	}

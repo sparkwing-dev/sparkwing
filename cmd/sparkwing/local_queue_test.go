@@ -18,6 +18,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/runners"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
@@ -90,7 +91,7 @@ func (f *queueLifecycleFixture) Activate(context.Context, string) error {
 	return nil
 }
 
-func (f *queueLifecycleFixture) Watch(ctx context.Context, _, _ string) (localhostwire.LocalRunnerInstance, error) {
+func (f *queueLifecycleFixture) Watch(ctx context.Context, _ string, _ runstate.LocalRunnerState) (localhostwire.LocalRunnerInstance, error) {
 	if f.watch != nil {
 		return f.watch(ctx)
 	}
