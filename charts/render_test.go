@@ -123,7 +123,7 @@ func tokenSecretDefaults(chart string) []string {
 	var controller []string
 	if strings.Contains(chart, "sparkwing-full") {
 		prefix = "sparkwing-runner-bundle."
-		controller = []string{"controller.image.repository=registry.example/controller", "controller.image.tag=test"}
+		controller = []string{"controller.image.repository=registry.example/controller", "controller.image.tag=test", "controller.externalURL=https://sparkwing.example.com"}
 	}
 	return append(controller,
 		prefix+"controller.tokenSecret.name=sparkwing-token",
@@ -956,7 +956,7 @@ func TestControllerLimitsProfileAndRequestBudgetsReachTheArgs(t *testing.T) {
 }
 
 func TestControllerSettingsValuesRenderAsFlags(t *testing.T) {
-	args := renderController(t).Args
+	args := renderController(t, "controller.externalURL=", "controller.dataStore.s3URL=s3://bucket/controller").Args
 	for _, flag := range []string{"--external-url=", "--github-app-id=", "--google-client-id=", "--cloudfront-domain="} {
 		if arg, ok := hasFlag(args, flag); ok {
 			t.Errorf("default controller passes %s", arg)
@@ -2275,6 +2275,40 @@ func TestControllerPodLeavesVolumeOwnershipAloneOnRemount(t *testing.T) {
 	}
 	if !strings.Contains(out, "/bin/chown") {
 		t.Fatal("controller pod lost the init chown that sets the volume root's ownership")
+	}
+}
+
+func TestControllerRenderRefusesAMissingExternalURL(t *testing.T) {
+	const refusal = "sparkwing-full: controller.externalURL is empty. The controller reads it as --external-url " +
+		"and refuses to start without it when controller.dataStore.s3URL is empty or controller.deployment=cloud. " +
+		"Set it to the address runners use to reach the controller: an https URL, or an http URL of a " +
+		"Kubernetes Service (*.svc or *.svc.cluster.local)"
+	helm := testenv.Tool(t, "helm")
+	noURL := "controller.externalURL="
+	bucket := "controller.dataStore.s3URL=s3://bucket/controller"
+	cloud := []string{"controller.deployment=cloud", "controller.store=postgres", "controller.databaseSecret.name=sparkwing-db"}
+	for _, test := range []struct {
+		name    string
+		sets    []string
+		refused bool
+	}{
+		{"filesystem data", []string{noURL}, true},
+		{"null value", []string{"controller.externalURL=null"}, true},
+		{"cloud with an object store", append([]string{noURL, bucket}, cloud...), true},
+		{"value set", nil, false},
+		{"cloud with the value set", append([]string{bucket}, cloud...), false},
+		{"object store", []string{noURL, bucket}, false},
+		{"filesystem data with extraArgs", []string{noURL, "controller.extraArgs={--external-url=https://sparkwing.example.com}"}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			out, err := exec.Command(helm, helmArgs("./sparkwing-full", "sparkwing", test.sets)...).CombinedOutput()
+			switch {
+			case test.refused && (err == nil || !strings.Contains(string(out), refusal)):
+				t.Fatalf("render error = %v, want %q\n%s", err, refusal, out)
+			case !test.refused && err != nil:
+				t.Fatalf("render: %v\n%s", err, out)
+			}
+		})
 	}
 }
 
