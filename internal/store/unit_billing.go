@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
@@ -452,14 +453,19 @@ func transitionNodeBillingTx(ctx context.Context, tx *storeTx, team Team, row ru
 	return nil
 }
 
+const unstartedBillingSQL = `SELECT reservation_id FROM billing_awards a WHERE team=? AND run_id=? AND metered=1 AND settled_at IS NULL AND NOT EXISTS (SELECT 1 FROM billable_intervals i WHERE i.team=a.team AND i.reservation_id=a.reservation_id)`
+
+const unstartedNodeBillingSQL = unstartedBillingSQL + ` AND node_id=? AND unit_kind=?`
+
 func endUnstartedBillingTx(ctx context.Context, tx *storeTx, team Team, run string, node *string) error {
-	query := `SELECT reservation_id FROM billing_awards a WHERE team=? AND run_id=? AND metered=1 AND settled_at IS NULL AND NOT EXISTS (SELECT 1 FROM billable_intervals i WHERE i.team=a.team AND i.reservation_id=a.reservation_id)`
+	query := unstartedBillingSQL
 	args := []any{team, run}
 	if node != nil {
-		query += ` AND node_id=? AND unit_kind=?`
+		query = unstartedNodeBillingSQL
 		args = append(args, *node, capability.UnitNode)
 	}
-	rows, err := tx.queryContext(ctx, query+` ORDER BY reservation_id`, args...)
+	// perf: ORDER BY here makes SQLite read every award of the team in primary-key order; the rows are sorted below.
+	rows, err := tx.queryContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}
@@ -467,6 +473,7 @@ func endUnstartedBillingTx(ctx context.Context, tx *storeTx, team Team, run stri
 	if err != nil {
 		return err
 	}
+	slices.Sort(unstarted)
 	for _, reservation := range unstarted {
 		if _, err := accountBillingAwardTx(ctx, tx, team, reservation, tx.now(ctx), true); err != nil {
 			return err
