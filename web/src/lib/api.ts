@@ -228,19 +228,8 @@ export interface Run {
 }
 
 export interface RunInvocation {
-  run_id?: string;
-  pipeline?: string;
-  binary_source?: string;
-  cwd?: string;
-  log_path?: string;
-  args?: Record<string, string>;
-  flags?: Record<string, unknown>;
-  inputs_hash?: string;
-  plan_hash?: string;
   reproducer?: string;
   trigger_env_keys?: string[];
-  hints?: Record<string, string>;
-  secret_args?: string[];
 }
 
 export function runDurationMs(run: Run): number {
@@ -295,20 +284,10 @@ export interface ExecutionAttempt {
 
 export interface NodeWork {
   steps?: NodeWorkStep[];
-  result_step?: string;
-  step_groups?: NodeStepGroup[];
-}
-
-export interface NodeStepGroup {
-  name?: string;
-  members: string[];
 }
 
 export interface NodeWorkStep {
   id: string;
-  needs?: string[];
-  is_result?: boolean;
-  has_skip_if?: boolean;
   status?: "running" | "passed" | "failed" | "cancelled" | "skipped";
   started_at?: string;
   finished_at?: string;

@@ -2964,17 +2964,8 @@ function RunDetailPane({
     if (has(run.git_sha)) push("commit");
     if (has(run.git_branch)) push("branch");
     const inv = run.invocation ?? {};
-    if (has(inv.binary_source)) push("binary");
-    if (has(inv.cwd)) push("cwd");
-    if (has(inv.log_path)) push("log_path");
     if (has(inv.reproducer)) push("reproducer");
-    if (has(inv.inputs_hash)) push("inputs-hash");
-    if (has(inv.plan_hash)) push("plan-hash");
-    const flags = inv.flags ?? {};
-    for (const [k, v] of Object.entries(flags)) {
-      if (has(k) || has(String(v))) push(`flag-${k}`);
-    }
-    const args = inv.args ?? run.args ?? {};
+    const args = run.args ?? {};
     for (const [k, v] of Object.entries(args)) {
       if (has(k) || has(String(v))) push(`arg-${k}`);
     }
@@ -3590,7 +3581,6 @@ function SingleNodeLogs({
       </div>
     );
   }
-  const steps = node.work?.steps;
   const body =
     node.status === "approval_pending" || !node.finished_at ? (
       <StreamingLogs
@@ -3599,7 +3589,6 @@ function SingleNodeLogs({
         nodeID={node.id}
         focusStep={focusStep}
         focusLine={focusLine}
-        steps={steps}
         findLineSet={findLineSet}
         findCurrentLine={findCurrentLine}
       />
@@ -3610,7 +3599,6 @@ function SingleNodeLogs({
         nodeID={node.id}
         focusStep={focusStep}
         focusLine={focusLine}
-        steps={steps}
         findLineSet={findLineSet}
         findCurrentLine={findCurrentLine}
         failedBeforeStart={!!node.error && !node.execution_attempts?.length}
@@ -4376,7 +4364,6 @@ function StreamingLogs({
   nodeID,
   focusStep,
   focusLine,
-  steps,
   findLineSet,
   findCurrentLine,
 }: {
@@ -4384,7 +4371,6 @@ function StreamingLogs({
   nodeID: string;
   focusStep?: string | null;
   focusLine?: number | null;
-  steps?: NodeWorkStep[];
   findLineSet?: Set<number>;
   findCurrentLine?: number | null;
 }) {
@@ -4427,7 +4413,6 @@ function StreamingLogs({
         jobId={`${runID}-${nodeID}`}
         focusStep={focusStep}
         focusLine={focusLine}
-        nodeSteps={steps}
         findLineSet={findLineSet}
         findCurrentLine={findCurrentLine}
       />
@@ -4441,7 +4426,6 @@ function StoredLogs({
   nodeID,
   focusStep,
   focusLine,
-  steps,
   findLineSet,
   findCurrentLine,
   failedBeforeStart,
@@ -4450,7 +4434,6 @@ function StoredLogs({
   nodeID: string;
   focusStep?: string | null;
   focusLine?: number | null;
-  steps?: NodeWorkStep[];
   findLineSet?: Set<number>;
   findCurrentLine?: number | null;
   failedBeforeStart?: boolean;
@@ -4543,7 +4526,6 @@ function StoredLogs({
         jobId={`${runID}-${nodeID}`}
         focusStep={focusStep}
         focusLine={focusLine}
-        nodeSteps={steps}
         findLineSet={findLineSet}
         findCurrentLine={findCurrentLine}
       />
@@ -5341,7 +5323,6 @@ function DAG({
           node={stackedStepNode}
           nodeW={nodeW}
           nodeH={nodeH}
-          colGap={colGap}
           rowGap={rowGap}
           padX={padX}
           padY={padY}
@@ -5352,21 +5333,6 @@ function DAG({
       )}
     </div>
   );
-}
-
-function stepColorFor(id: string): { fill: string; stroke: string } {
-  const palette = [
-    { fill: "rgba(56,189,248,0.18)", stroke: "rgba(56,189,248,0.9)" },
-    { fill: "rgba(167,139,250,0.18)", stroke: "rgba(167,139,250,0.9)" },
-    { fill: "rgba(244,114,182,0.18)", stroke: "rgba(244,114,182,0.9)" },
-    { fill: "rgba(34,197,94,0.18)", stroke: "rgba(34,197,94,0.9)" },
-    { fill: "rgba(251,191,36,0.18)", stroke: "rgba(251,191,36,0.9)" },
-    { fill: "rgba(96,165,250,0.18)", stroke: "rgba(96,165,250,0.9)" },
-    { fill: "rgba(248,113,113,0.18)", stroke: "rgba(248,113,113,0.9)" },
-  ];
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
-  return palette[Math.abs(h) % palette.length];
 }
 
 function stepStatusColors(
@@ -5404,7 +5370,6 @@ function StepDag({
   node,
   nodeW,
   nodeH,
-  colGap,
   rowGap,
   padX,
   padY,
@@ -5416,7 +5381,6 @@ function StepDag({
   node: RunNode;
   nodeW: number;
   nodeH: number;
-  colGap: number;
   rowGap: number;
   padX: number;
   padY: number;
@@ -5458,178 +5422,8 @@ function StepDag({
   };
   useEffect(() => () => cancelStepHover(), []);
   const steps = node.work?.steps ?? [];
-  const byId = new Map(steps.map((s) => [s.id, s]));
-  const level = new Map<string, number>();
-  const resolve = (id: string): number => {
-    const cached = level.get(id);
-    if (cached !== undefined) return cached;
-    const s = byId.get(id);
-    if (!s || !s.needs || s.needs.length === 0) {
-      level.set(id, 0);
-      return 0;
-    }
-    level.set(id, 0);
-    let l = 0;
-    for (const d of s.needs) if (byId.has(d)) l = Math.max(l, resolve(d) + 1);
-    level.set(id, l);
-    return l;
-  };
-  for (const s of steps) resolve(s.id);
-  const stepGroupOf = new Map<string, string>();
-  const stepGroups = node.work?.step_groups ?? [];
-  for (const g of stepGroups) {
-    if (!g.name) continue;
-    for (const m of g.members) {
-      if (!stepGroupOf.has(m)) stepGroupOf.set(m, g.name);
-    }
-  }
-  const cols: NodeWorkStep[][] = [];
-  for (const s of steps) {
-    const l = level.get(s.id) ?? 0;
-    if (!cols[l]) cols[l] = [];
-    cols[l].push(s);
-  }
-  const stepOrder = new Map(steps.map((s, i) => [s.id, i]));
-  const stepClusterKey = (s: NodeWorkStep): string =>
-    stepGroupOf.get(s.id) || `:${s.id}`;
-  for (const col of cols) {
-    if (!col) continue;
-    const anchor = new Map<string, number>();
-    for (const s of col) {
-      const k = stepClusterKey(s);
-      const idx = stepOrder.get(s.id) ?? 0;
-      const cur = anchor.get(k);
-      if (cur === undefined || idx < cur) anchor.set(k, idx);
-    }
-    col.sort((a, b) => {
-      const ka = stepClusterKey(a);
-      const kb = stepClusterKey(b);
-      if (ka !== kb) {
-        return (anchor.get(ka) ?? 0) - (anchor.get(kb) ?? 0);
-      }
-      return (stepOrder.get(a.id) ?? 0) - (stepOrder.get(b.id) ?? 0);
-    });
-  }
-  const groupFramePad = 8;
-  const groupLabelOffset = 14;
-  const pos = new Map<string, { x: number; y: number }>();
-  const colMaxY: number[] = [];
-  cols.forEach((col, ci) => {
-    if (!col) return;
-    let y = padY;
-    let prevGroup: string | null = null;
-    col.forEach((s, idx) => {
-      const g = stepGroupOf.get(s.id) || "";
-      if (idx > 0 && g !== prevGroup) {
-        if (prevGroup) y += groupFramePad;
-        if (g) y += groupFramePad + groupLabelOffset;
-      }
-      pos.set(s.id, {
-        x: padX + ci * (nodeW + colGap),
-        y,
-      });
-      y += nodeH + rowGap;
-      prevGroup = g;
-    });
-    colMaxY[ci] = y;
-  });
-  const width =
-    padX * 2 +
-    Math.max(1, cols.length) * nodeW +
-    Math.max(0, cols.length - 1) * colGap;
-  const height = padY + Math.max(padY, ...colMaxY);
-
-  const stepGroupFrames: {
-    name: string;
-    accent: string;
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-  }[] = [];
-  for (const g of stepGroups) {
-    if (!g.name || g.members.length === 0) continue;
-    let minX = Infinity,
-      minY = Infinity,
-      maxX = -Infinity,
-      maxY = -Infinity;
-    for (const m of g.members) {
-      const p = pos.get(m);
-      if (!p) continue;
-      if (p.x < minX) minX = p.x;
-      if (p.y < minY) minY = p.y;
-      if (p.x + nodeW > maxX) maxX = p.x + nodeW;
-      if (p.y + nodeH > maxY) maxY = p.y + nodeH;
-    }
-    if (!isFinite(minX)) continue;
-    stepGroupFrames.push({
-      name: g.name,
-      accent: stepColorFor(g.name).stroke,
-      x: minX - groupFramePad,
-      y: minY - groupFramePad - groupLabelOffset,
-      w: maxX - minX + groupFramePad * 2,
-      h: maxY - minY + groupFramePad * 2 + groupLabelOffset,
-    });
-  }
-  const stepGroupFrameByName = new Map(stepGroupFrames.map((f) => [f.name, f]));
-  type StepEdge =
-    | { kind: "step"; src: string; dst: string }
-    | { kind: "to-group"; src: string; groupName: string }
-    | { kind: "from-group"; groupName: string; dst: string };
-  const rawStepEdges: { src: string; dst: string }[] = [];
-  for (const s of steps) {
-    for (const d of s.needs ?? []) {
-      if (byId.has(d)) rawStepEdges.push({ src: d, dst: s.id });
-    }
-  }
-  const pass1Step: StepEdge[] = [];
-  const toGroupStepBuckets = new Map<string, string[]>();
-  for (const e of rawStepEdges) {
-    const g = stepGroupOf.get(e.dst);
-    const srcGroup = stepGroupOf.get(e.src);
-    if (!g || srcGroup === g) {
-      pass1Step.push({ kind: "step", src: e.src, dst: e.dst });
-      continue;
-    }
-    const key = `${e.src}::${g}`;
-    const arr = toGroupStepBuckets.get(key) ?? [];
-    arr.push(e.dst);
-    toGroupStepBuckets.set(key, arr);
-  }
-  for (const [key, dsts] of toGroupStepBuckets) {
-    const [src, group] = key.split("::");
-    if (dsts.length === 1) {
-      pass1Step.push({ kind: "step", src, dst: dsts[0] });
-    } else {
-      pass1Step.push({ kind: "to-group", src, groupName: group });
-    }
-  }
-  const stepEdges: StepEdge[] = [];
-  const fromGroupStepBuckets = new Map<string, string[]>();
-  for (const e of pass1Step) {
-    if (e.kind !== "step") {
-      stepEdges.push(e);
-      continue;
-    }
-    const sg = stepGroupOf.get(e.src);
-    const dg = stepGroupOf.get(e.dst);
-    if (!sg || sg === dg) {
-      stepEdges.push(e);
-      continue;
-    }
-    const key = `${sg}::${e.dst}`;
-    const arr = fromGroupStepBuckets.get(key) ?? [];
-    arr.push(e.src);
-    fromGroupStepBuckets.set(key, arr);
-  }
-  for (const [key, srcs] of fromGroupStepBuckets) {
-    const [group, dst] = key.split("::");
-    if (srcs.length === 1) {
-      stepEdges.push({ kind: "step", src: srcs[0], dst });
-    } else {
-      stepEdges.push({ kind: "from-group", groupName: group, dst });
-    }
-  }
+  const width = padX * 2 + nodeW;
+  const height = padY * 2 + steps.length * (nodeH + rowGap);
 
   return (
     <div
@@ -5702,81 +5496,7 @@ function StepDag({
           height={height}
           style={{ minWidth: width, display: "block" }}
         >
-          {stepGroupFrames.map((g) => (
-            <g key={`stepgroup-${g.name}`}>
-              <rect
-                x={g.x}
-                y={g.y}
-                width={g.w}
-                height={g.h}
-                rx={8}
-                ry={8}
-                fill="rgba(56,189,248,0.05)"
-                stroke={g.accent}
-                strokeWidth={1.25}
-                strokeDasharray="5 3"
-              />
-              <text
-                x={g.x + 10}
-                y={g.y + 12}
-                fill="rgba(165,243,252,0.95)"
-                fontSize={11}
-                fontWeight="bold"
-                fontFamily="ui-monospace, monospace"
-              >
-                {g.name}
-              </text>
-            </g>
-          ))}
-          {stepEdges.map((e, i) => {
-            let x1: number, y1: number, x2: number, y2: number;
-            let touched = false;
-            const stepInGroup = (g: string): boolean =>
-              !!selectedStep && stepGroupOf.get(selectedStep) === g;
-            if (e.kind === "to-group") {
-              const a = pos.get(e.src);
-              const frame = stepGroupFrameByName.get(e.groupName);
-              if (!a || !frame) return null;
-              x1 = a.x + nodeW;
-              y1 = a.y + nodeH / 2;
-              x2 = frame.x;
-              y2 = frame.y + frame.h / 2;
-              touched = e.src === selectedStep || stepInGroup(e.groupName);
-            } else if (e.kind === "from-group") {
-              const frame = stepGroupFrameByName.get(e.groupName);
-              const b = pos.get(e.dst);
-              if (!frame || !b) return null;
-              x1 = frame.x + frame.w;
-              y1 = frame.y + frame.h / 2;
-              x2 = b.x;
-              y2 = b.y + nodeH / 2;
-              touched = e.dst === selectedStep || stepInGroup(e.groupName);
-            } else {
-              const a = pos.get(e.src);
-              const b = pos.get(e.dst);
-              if (!a || !b) return null;
-              x1 = a.x + nodeW;
-              y1 = a.y + nodeH / 2;
-              x2 = b.x;
-              y2 = b.y + nodeH / 2;
-              touched = e.src === selectedStep || e.dst === selectedStep;
-            }
-            const dx = Math.max(16, Math.abs(x2 - x1) / 2);
-            return (
-              <path
-                key={i}
-                d={`M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`}
-                fill="none"
-                stroke={
-                  touched ? "rgba(251,191,36,0.95)" : "rgba(148,163,184,0.55)"
-                }
-                strokeWidth={touched ? 2.25 : 1.25}
-              />
-            );
-          })}
-          {steps.map((s) => {
-            const p = pos.get(s.id);
-            if (!p) return null;
+          {steps.map((s, i) => {
             const status = s.status;
             const { fill, border } = stepStatusColors(status);
             const isSel = selectedStep === s.id;
@@ -5796,7 +5516,7 @@ function StepDag({
               <g
                 key={s.id}
                 data-step-id={s.id}
-                transform={`translate(${p.x}, ${p.y})`}
+                transform={`translate(${padX}, ${padY + i * (nodeH + rowGap)})`}
                 onClick={() => onSelectStep?.(isSel ? null : s.id)}
                 onMouseEnter={(e) => scheduleStepHover(s, e.clientX, e.clientY)}
                 onMouseMove={(e) =>
@@ -5869,37 +5589,6 @@ function StepDag({
                     </text>
                   );
                 })()}
-                {(() => {
-                  const badges: {
-                    label: string;
-                    fill: string;
-                  }[] = [];
-                  if (s.is_result)
-                    badges.push({
-                      label: "★ result",
-                      fill: "rgba(74,222,128,0.95)",
-                    });
-                  if (s.has_skip_if)
-                    badges.push({
-                      label: "skipIf",
-                      fill: "rgba(251,191,36,0.95)",
-                    });
-                  let rightEdge = nodeW - 6;
-                  return badges.map((b, bi) => {
-                    const w = 10 + b.label.length * 6;
-                    rightEdge -= w + (bi > 0 ? 4 : 0);
-                    return (
-                      <NodeBadge
-                        key={b.label}
-                        x={rightEdge}
-                        y={-7}
-                        width={w}
-                        label={b.label}
-                        fill={b.fill}
-                      />
-                    );
-                  });
-                })()}
                 {(s.annotations?.length ?? 0) > 0 &&
                   (() => {
                     const count = s.annotations!.length;
@@ -5963,11 +5652,6 @@ function StepTooltip({
     zIndex: 100,
     pointerEvents: "none",
   };
-  const badges: { label: string; cls: string }[] = [];
-  if (step.is_result)
-    badges.push({ label: "result", cls: "bg-green-500/20 text-green-300" });
-  if (step.has_skip_if)
-    badges.push({ label: "skipIf", cls: "bg-amber-500/20 text-amber-300" });
   return (
     <div style={style}>
       <div className="bg-[#1e293b] border border-[var(--border)] rounded-lg px-3 py-2 text-xs shadow-xl min-w-[220px] max-w-sm">
@@ -5984,12 +5668,6 @@ function StepTooltip({
               <span className="font-mono">{fmtMs(dur)}</span>
             </>
           )}
-          {step.needs && step.needs.length > 0 && (
-            <>
-              <span className="text-[var(--muted)]">Needs:</span>
-              <span className="font-mono">{step.needs.join(", ")}</span>
-            </>
-          )}
           {(step.annotations?.length ?? 0) > 0 && (
             <>
               <span className="text-[var(--muted)]">Annotations:</span>
@@ -5999,18 +5677,6 @@ function StepTooltip({
             </>
           )}
         </div>
-        {badges.length > 0 && (
-          <div className="flex flex-wrap gap-1 mt-2">
-            {badges.map((b) => (
-              <span
-                key={b.label}
-                className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${b.cls}`}
-              >
-                {b.label}
-              </span>
-            ))}
-          </div>
-        )}
       </div>
     </div>
   );
