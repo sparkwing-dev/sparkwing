@@ -54,6 +54,7 @@ var nonPackageReaders = []struct {
 	{"api/openapi.yaml", []string{"internal/doccheck"}},
 	{"build/Dockerfile.runner", []string{"internal/doccheck"}},
 	{"web/src/", []string{"internal/doccheck"}},
+	{"web/src/app/cluster/", []string{"charts"}},
 	{"pkg/wingwire/", []string{".sparkwing/jobs"}},
 	{"internal/controllerwire/", []string{".sparkwing/jobs"}},
 	{"internal/apispec/", []string{".sparkwing/jobs"}},

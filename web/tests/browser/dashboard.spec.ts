@@ -2887,6 +2887,16 @@ test("Overview and Fleet do not request or show service probes", async ({ page }
   expect(probeRequests).toEqual([]);
 });
 
+test("an empty Fleet page says what the runner list holds and how to find the cluster pool", async ({ page }) => {
+  await installMockAPI(page);
+  await page.goto("/cluster");
+  await expect(page.getByText("No runner is enrolled or holds work.", { exact: true })).toBeVisible();
+  await expect(page.getByText(
+    "kubectl get deploy --all-namespaces -l 'app in (sparkwing-runner,sparkwing-launcher)'", { exact: true },
+  )).toBeVisible();
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", "CI/CD pipelines in Go or TypeScript");
+});
+
 test("navigation waits for a chosen tab before fetching other routes", async ({ page }) => {
   await installMockAPI(page);
   const targets = ["/queue", "/crons", "/capacity", "/cluster", "/analytics"];
