@@ -83,32 +83,16 @@ if os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
 ## 3. Use remote triggers for iteration
 
 `sparkwing pipeline trigger build-deploy --profile prod` runs the pipeline
-in-cluster against your current commit and follows it to a terminal
-state, streaming the run's node logs through the controller. It sends the commit
-SHA to the controller and eagerly refreshes the cache so the runner sees
-your just-pushed commit without the cache having to fetch it mid-clone --
-no waiting on a CI queue between edits.
+in-cluster against your current commit and follows it to a terminal state,
+streaming the run's node logs through the controller. Push the commit first:
+the CLI sends its SHA to the controller, and the runner fetches that commit from
+your Git host. To run uncommitted changes, pass `--working-tree`, which uploads
+a snapshot of the checkout.
 
 A git-push-driven webhook is the audited production path, but for
 "change a log line and re-run" the direct trigger is the faster gear.
 
-## 4. Register your repo with the cache on startup
-
-If you delete the cache PVC (or stand up a new cluster), repos have to
-be re-registered before the runner can clone them. The failure mode is
-cryptic:
-
-```
-fatal: repository '.../<repo>/' not found
-```
-
-Register up-front - script it as part of your cluster bootstrap:
-
-```bash
-POST /git/register?name=<repo>&repo=<ssh-url>
-```
-
-## 5. Let sparkwing resolve spark libraries automatically
+## 4. Let sparkwing resolve spark libraries automatically
 
 Spark libraries are resolved at build time from the `sparks:` block in
 `.sparkwing/sparkwing.yaml` - you do not need to bump `go.mod` across
@@ -128,7 +112,7 @@ so a new release triggers a recompile only once - then it is cached.
 
 To force an immediate update: `sparkwing pipeline sparks update`.
 
-## 6. Keep your Dockerfile's external dependencies cached
+## 5. Keep your Dockerfile's external dependencies cached
 
 Per-build `apk add`, `curl kubectl`, `npm install` without cache mounts
 blow a few seconds every build. Either:
@@ -137,7 +121,7 @@ blow a few seconds every build. Either:
 - mount the tool cache (`/var/cache/apk`, `~/.npm`, `~/.m2`)
 - bake them into the base image
 
-## 7. Consolidate redundant image tags
+## 6. Consolidate redundant image tags
 
 Every extra `docker push` is a separate manifest API call (~200ms apiece
 on a warm remote registry, ~1-2s apiece on cold local registries). If
@@ -149,7 +133,7 @@ deploy tag, drop the ones nothing consumes. The ones that matter:
 
 Anything else is likely debugging residue.
 
-## 8. Match your local cluster to production
+## 7. Match your local cluster to production
 
 When your local and prod clusters have different deployment layouts (one
 has the app, the other does not), iteration in local mode fails on
