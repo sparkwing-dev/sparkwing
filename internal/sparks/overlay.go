@@ -5,8 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 
 	"github.com/sparkwing-dev/sparkwing/internal/gotoolchain"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
@@ -103,11 +106,11 @@ func buildOverlay(rawGoMod []byte, goModPath string, resolved map[string]string)
 			}
 		}
 	}
-	for mod, ver := range resolved {
+	for _, mod := range slices.Sorted(maps.Keys(resolved)) {
 		if seen[mod] {
 			continue
 		}
-		if err := f.AddRequire(mod, ver); err != nil {
+		if err := f.AddRequire(mod, resolved[mod]); err != nil {
 			return nil, fmt.Errorf("sparks: AddRequire %s: %w", mod, err)
 		}
 	}
@@ -226,8 +229,8 @@ func overlayIgnore(sparkwingDir string) (target string, lines []string) {
 			lines = []string{".sparkwing/.resolved.*"}
 		} else {
 			lines = []string{
-				filepath.Join(filepath.Base(sparkwingDir), OverlayModfileName),
-				filepath.Join(filepath.Base(sparkwingDir), overlaySumfileName),
+				path.Join(filepath.Base(sparkwingDir), OverlayModfileName),
+				path.Join(filepath.Base(sparkwingDir), overlaySumfileName),
 			}
 		}
 	}
