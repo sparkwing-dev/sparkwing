@@ -12,16 +12,16 @@ port-forward or SSH tunnel. See
 ## Run Targets
 
 `sparkwing run` executes locally; `sparkwing pipeline trigger` dispatches
-to a cluster via a profile's controller:
+through a profile's controller:
 
 | Source | Target | Command |
 |--------|--------|---------|
 | Local code | Local machine | `sparkwing run build` |
 | Local working tree at a git ref | Local machine | `sparkwing run build --ref main` |
-| Committed ref at origin | Any cluster | `sparkwing pipeline trigger build --profile dev` |
+| Committed ref at origin | The profile's controller | `sparkwing pipeline trigger build --profile dev` |
 | Dirty working tree | Remote runner | `sparkwing pipeline trigger build --profile dev --working-tree` |
 
-The `--profile` flag resolves a **profile** - a named cluster endpoint.
+The `--profile` flag resolves a **profile**: a named controller connection.
 GitHub repository identity is resolved by the selected controller through the
 team's GitHub App installation or configured source credentials. An App-covered
 private repository needs no local GitHub token for identity lookup, including
@@ -184,10 +184,11 @@ the registries available.
 
 ## Profiles
 
-Profiles map cluster names to controller URLs. Stored in the `profiles`
-section of `~/.config/sparkwing/config.yaml`. Before creating the file by hand,
-follow [Permissions and writes](machine-config.md#permissions-and-writes) to
-set mode `0600` and preserve existing settings:
+A profile names a controller URL and its token. Profiles are stored in the
+`profiles` section of `~/.config/sparkwing/config.yaml`. Before creating the file
+by hand, follow [Permissions and
+writes](machine-config.md#permissions-and-writes) to set mode `0600` and preserve
+existing settings:
 
 ```yaml
 profiles:

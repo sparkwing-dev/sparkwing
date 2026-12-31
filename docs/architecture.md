@@ -22,9 +22,10 @@ The host library is shared code. Local, triggered-local, runner, here, Actions
 and launcher placements use the same run and job lifecycle.
 
 The controller owns state, admission, the queue and the dashboard. A local
-controller owns one home and one state store. Local runs stay hosted in the CLI.
-Standalone CI uses the same runtime in process. A remote controller owns team
-history and authorizes claims and data access.
+controller owns one home and one state store. The local runner hosts a local run;
+[Execution commands](local-execution.md#execution-commands) lists the invocations
+the CLI hosts instead. Standalone CI uses the same runtime in process. A remote
+controller owns team history and authorizes claims and data access.
 
 A runner claims trigger and job units through one queue. A launcher turns
 awarded plan, eval and work units into Kubernetes Jobs. The store owns lifecycle

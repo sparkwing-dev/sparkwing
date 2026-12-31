@@ -14,8 +14,8 @@ sparkwing dashboard open
 ```
 
 The local controller starts on demand and owns its home and state store. The
-CLI hosts the run. Profiles select controller connections. Publication and
-remote-cache reads are separate opt-ins. See [Local execution](local-execution.md)
+local runner hosts the run. Profiles select controller connections. Publication
+and remote-cache reads are separate opt-ins. See [Local execution](local-execution.md)
 for the execution and lifecycle integration boundaries.
 
 ## Cloud controller and dashboard
