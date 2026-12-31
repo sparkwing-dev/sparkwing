@@ -35,7 +35,7 @@ func TestManagedUnitsInstallRefreshAndRemove(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := manager.Refresh(t.Context(), host.Binary, "v1.2.3"); err != nil || len(calls) != 0 {
+			if err := manager.Refresh(t.Context(), LocalStartOptions{Executable: host.Binary, Version: "v1.2.3"}); err != nil || len(calls) != 0 {
 				t.Fatalf("refresh installed missing units: %v %v", err, calls)
 			}
 			if _, err := crontimer.Install(t.Context(), host); err != nil {
@@ -99,7 +99,7 @@ func TestManagedUnitsInstallRefreshAndRemove(t *testing.T) {
 			}
 			calls = nil
 			next := filepath.Join(root, "next bin", "sparkwing")
-			if err := manager.Refresh(t.Context(), next, "v1.2.4"); err != nil {
+			if err := manager.Refresh(t.Context(), LocalStartOptions{Executable: next, Version: "v1.2.4"}); err != nil {
 				t.Fatal(err)
 			}
 			units, err = manager.Inspect(t.Context())
@@ -177,10 +177,10 @@ func TestManagedControllerRefreshRetriesFailedBootstrap(t *testing.T) {
 		t.Fatal(err)
 	}
 	fail = true
-	if err := manager.Refresh(t.Context(), executable, "v1.2.4"); !errors.Is(err, want) || registered {
+	if err := manager.Refresh(t.Context(), LocalStartOptions{Executable: executable, Version: "v1.2.4"}); !errors.Is(err, want) || registered {
 		t.Fatalf("failed reload = %v, registered=%v", err, registered)
 	}
-	if err := manager.Refresh(t.Context(), executable, "v1.2.4"); err != nil || !registered {
+	if err := manager.Refresh(t.Context(), LocalStartOptions{Executable: executable, Version: "v1.2.4"}); err != nil || !registered {
 		t.Fatalf("retry left the controller stopped: %v, registered=%v", err, registered)
 	}
 }
@@ -203,7 +203,7 @@ func TestManagedUnitsRefuseWindowsAndOtherHomes(t *testing.T) {
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
-			if err := manager.Refresh(ctx, filepath.Join(root, "sparkwing"), "v1"); !errors.Is(err, context.Canceled) {
+			if err := manager.Refresh(ctx, LocalStartOptions{Executable: filepath.Join(root, "sparkwing"), Version: "v1"}); !errors.Is(err, context.Canceled) {
 				t.Fatalf("cancelled refresh = %v", err)
 			}
 			if goos == "windows" {

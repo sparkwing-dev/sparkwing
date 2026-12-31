@@ -83,7 +83,7 @@ func (f scheduleUnitsFixture) Inspect(context.Context) ([]wingd.ManagedUnit, err
 	return f.units, f.err
 }
 
-func (f scheduleUnitsFixture) Refresh(context.Context, string, string) error {
+func (f scheduleUnitsFixture) Refresh(context.Context, wingd.LocalStartOptions) error {
 	*f.calls = append(*f.calls, "refresh")
 	return nil
 }

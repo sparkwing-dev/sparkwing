@@ -75,7 +75,7 @@ func (c updateCommand) run(ctx context.Context, inv clisurface.Invocation) error
 	if err := validateManagedUpdate(result); err != nil {
 		return err
 	}
-	if err := units.Refresh(ctx, result.After.Path, result.After.Version); err != nil {
+	if err := units.Refresh(ctx, wingd.LocalStartOptions{Executable: result.After.Path, Version: result.After.Version}); err != nil {
 		return fmt.Errorf("CLI %s is installed at %s, but managed-unit refresh failed: %w; run %s, then %s to retry", result.After.Version, result.After.Path, err, followUpCommand("doctor"), followUpCommand("update --version %s", result.After.Version))
 	}
 	result.ManagedUnits = "refreshed"

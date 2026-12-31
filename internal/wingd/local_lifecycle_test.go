@@ -155,7 +155,7 @@ type lifecycleUnits struct{ units []ManagedUnit }
 
 func (lifecycleUnits) InstallController(context.Context, LocalStartOptions) error { return nil }
 func (lifecycleUnits) UninstallController(context.Context) error                  { return nil }
-func (lifecycleUnits) Refresh(context.Context, string, string) error              { return nil }
+func (lifecycleUnits) Refresh(context.Context, LocalStartOptions) error           { return nil }
 func (u lifecycleUnits) Inspect(context.Context) ([]ManagedUnit, error)           { return u.units, nil }
 
 func TestLocalDoctorReportsVersionAndRemovedUnitVerbs(t *testing.T) {

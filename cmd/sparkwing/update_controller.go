@@ -13,8 +13,8 @@ type updateLocalUnits struct {
 	services dashboardServices
 }
 
-func (u updateLocalUnits) Refresh(ctx context.Context, executable, version string) error {
-	if err := u.ManagedUnitManager.Refresh(ctx, executable, version); err != nil {
+func (u updateLocalUnits) Refresh(ctx context.Context, opts wingd.LocalStartOptions) error {
+	if err := u.ManagedUnitManager.Refresh(ctx, opts); err != nil {
 		return err
 	}
 	installed, err := u.ManagedUnitManager.ControllerInstalled(ctx)
@@ -22,10 +22,10 @@ func (u updateLocalUnits) Refresh(ctx context.Context, executable, version strin
 		return err
 	}
 	status, err := u.services.lifecycle.Status(ctx)
-	if err != nil || !status.Running || status.Version == version {
+	if err != nil || !status.Running || status.Version == opts.Version {
 		return err
 	}
-	u.services.options.Executable, u.services.options.Version = executable, version
+	u.services.options.Executable, u.services.options.Version = opts.Executable, opts.Version
 	return runDaemonLifecycleCommand(ctx, clisurface.Invocation{Command: clisurface.Command{Path: "sparkwing daemon restart"}}, io.Discard,
 		func(context.Context) (dashboardServices, error) { return u.services, nil })
 }

@@ -153,14 +153,14 @@ func (m *nativeUnits) Inspect(ctx context.Context) ([]ManagedUnit, error) {
 	return m.inspect(ctx)
 }
 
-func (m *nativeUnits) validate(ctx context.Context, executable, version string) error {
+func (m *nativeUnits) validate(ctx context.Context, opts LocalStartOptions) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if m.host.GOOS == "windows" {
 		return errors.New("wingd: Windows starts the controller on demand and supports daemon schedules; native service installation is unavailable")
 	}
-	if !filepath.IsAbs(executable) || strings.ContainsAny(executable, "\r\n\x00") || version == "" || strings.ContainsAny(version, "\r\n<>\x00") {
+	if !filepath.IsAbs(opts.Executable) || strings.ContainsAny(opts.Executable, "\r\n\x00") || opts.Version == "" || strings.ContainsAny(opts.Version, "\r\n<>\x00") {
 		return errors.New("wingd: an absolute executable and a one-line release version are required")
 	}
 	if m.host.Exec == nil {
@@ -174,7 +174,7 @@ func (m *nativeUnits) InstallController(ctx context.Context, opts LocalStartOpti
 		return err
 	}
 	defer func() { <-m.gate }()
-	if err := m.validate(ctx, opts.Executable, opts.Version); err != nil {
+	if err := m.validate(ctx, opts); err != nil {
 		return err
 	}
 	if !filepath.IsAbs(opts.Home) || filepath.Clean(opts.Home) != m.host.SparkwingHome || opts.Standalone {
@@ -210,7 +210,7 @@ func (m *nativeUnits) InstallController(ctx context.Context, opts LocalStartOpti
 	return m.reloadAgent(ctx, loaded)
 }
 
-func (m *nativeUnits) Refresh(ctx context.Context, executable, version string) error {
+func (m *nativeUnits) Refresh(ctx context.Context, opts LocalStartOptions) error {
 	if err := m.lock(ctx); err != nil {
 		return err
 	}
@@ -218,7 +218,7 @@ func (m *nativeUnits) Refresh(ctx context.Context, executable, version string) e
 	if m.host.GOOS == "windows" {
 		return nil
 	}
-	if err := m.validate(ctx, executable, version); err != nil {
+	if err := m.validate(ctx, opts); err != nil {
 		return err
 	}
 	units, err := m.inspect(ctx)
@@ -235,9 +235,9 @@ func (m *nativeUnits) Refresh(ctx context.Context, executable, version string) e
 		return err
 	}
 	loaded := false
-	controllerExecutable := executable
+	controllerExecutable := opts.Executable
 	if exists {
-		controllerExecutable, err = PrepareControllerExecutable(m.host.SparkwingHome, executable)
+		controllerExecutable, err = PrepareControllerExecutable(m.host.SparkwingHome, opts.Executable)
 		if err != nil {
 			return err
 		}
@@ -247,14 +247,14 @@ func (m *nativeUnits) Refresh(ctx context.Context, executable, version string) e
 		}
 	}
 	host := m.host
-	host.Binary, host.Version = executable, version
+	host.Binary, host.Version = opts.Executable, opts.Version
 	if _, err := crontimer.Refresh(ctx, host); err != nil {
 		return err
 	}
 	if !exists {
 		return nil
 	}
-	body, err = unitfile.RewriteCommand(m.host.GOOS, body, append([]string{controllerExecutable}, unit.Arguments...), version)
+	body, err = unitfile.RewriteCommand(m.host.GOOS, body, append([]string{controllerExecutable}, unit.Arguments...), opts.Version)
 	if err == nil {
 		body, err = unitfile.RewriteWorkingDirectory(m.host.GOOS, body, m.host.SparkwingHome)
 	}

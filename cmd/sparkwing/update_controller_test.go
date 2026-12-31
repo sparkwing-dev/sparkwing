@@ -14,11 +14,11 @@ type updateControllerUnits struct {
 	wingd.ManagedUnitManager
 	installed bool
 	err       error
-	refreshed []string
+	refreshed wingd.LocalStartOptions
 }
 
-func (u *updateControllerUnits) Refresh(_ context.Context, executable, version string) error {
-	u.refreshed = []string{executable, version}
+func (u *updateControllerUnits) Refresh(_ context.Context, opts wingd.LocalStartOptions) error {
+	u.refreshed = opts
 	return u.err
 }
 
@@ -35,15 +35,15 @@ func TestUpdateRefreshesRunningPrivateController(t *testing.T) {
 		lifecycle: lifecycle, options: wingd.LocalStartOptions{Home: home, Executable: filepath.Join(home, "old-sparkwing"), Version: "v1.2.2"},
 		retireRunner: func(context.Context, bool) error { t.Fatal("update retired held runner jobs"); return nil },
 	}}
-	if err := manager.Refresh(t.Context(), executable, "v1.2.3"); err != nil {
+	if err := manager.Refresh(t.Context(), wingd.LocalStartOptions{Executable: executable, Version: "v1.2.3"}); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(lifecycle.calls, []string{"status", "status", "stop", "status", "start"}) || lifecycle.status.Version != "v1.2.3" {
 		t.Fatalf("old controller still serves work: status=%+v calls=%v", lifecycle.status, lifecycle.calls)
 	}
 	want := wingd.LocalStartOptions{Home: home, Executable: executable, Version: "v1.2.3"}
-	if lifecycle.options != want || !reflect.DeepEqual(units.refreshed, []string{executable, "v1.2.3"}) {
-		t.Fatalf("replacement options=%+v refresh=%v", lifecycle.options, units.refreshed)
+	if lifecycle.options != want || units.refreshed != (wingd.LocalStartOptions{Executable: executable, Version: "v1.2.3"}) {
+		t.Fatalf("replacement options=%+v refresh=%+v", lifecycle.options, units.refreshed)
 	}
 }
 
@@ -62,7 +62,7 @@ func TestUpdatePreservesManagedStoppedAndCurrentControllers(t *testing.T) {
 			units := &updateControllerUnits{installed: test.installed}
 			lifecycle := &daemonLifecycleFake{status: wingd.LocalStatus{Running: test.running, PID: 42, Version: test.version}}
 			manager := updateLocalUnits{ManagedUnitManager: units, services: dashboardServices{lifecycle: lifecycle}}
-			if err := manager.Refresh(t.Context(), filepath.Join(t.TempDir(), "sparkwing"), "v1.2.3"); err != nil {
+			if err := manager.Refresh(t.Context(), wingd.LocalStartOptions{Executable: filepath.Join(t.TempDir(), "sparkwing"), Version: "v1.2.3"}); err != nil {
 				t.Fatal(err)
 			}
 			if !reflect.DeepEqual(lifecycle.calls, test.calls) {
@@ -82,7 +82,7 @@ func TestUpdatePropagatesControllerRefreshFailures(t *testing.T) {
 				units.err = failure
 			}
 			manager := updateLocalUnits{ManagedUnitManager: units, services: dashboardServices{lifecycle: lifecycle, options: wingd.LocalStartOptions{Home: t.TempDir()}}}
-			if err := manager.Refresh(t.Context(), filepath.Join(t.TempDir(), "sparkwing"), "v1.2.3"); !errors.Is(err, failure) {
+			if err := manager.Refresh(t.Context(), wingd.LocalStartOptions{Executable: filepath.Join(t.TempDir(), "sparkwing"), Version: "v1.2.3"}); !errors.Is(err, failure) {
 				t.Fatalf("refresh error=%v want=%v", err, failure)
 			}
 			if stage == "units" && len(lifecycle.calls) != 0 {

@@ -227,7 +227,7 @@ func TestManagedRefreshKeepsControllerOnRetainedExecutable(t *testing.T) {
 	if err := manager.InstallController(t.Context(), LocalStartOptions{Home: home, Executable: retained, Version: host.Version}); err != nil {
 		t.Fatal(err)
 	}
-	if err := manager.Refresh(t.Context(), executable, host.Version); err != nil {
+	if err := manager.Refresh(t.Context(), LocalStartOptions{Executable: executable, Version: host.Version}); err != nil {
 		t.Fatal(err)
 	}
 	units, err := manager.Inspect(t.Context())
