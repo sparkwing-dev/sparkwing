@@ -505,6 +505,7 @@ func TestTypeScriptSDKSuiteNarrowsToDocsSnippetsForADocsOnlyChange(t *testing.T)
 	}{
 		{files: []string{"docs/sdk.md", "sdk/typescript/src/plan.ts"}, want: typeScriptSuiteFull},
 		{files: []string{"docs/sdk.md"}, goWhy: "internal/x.go changed", want: typeScriptSuiteFull},
+		{files: []string{"examples/staging-typescript/.sparkwing/main.ts"}, want: typeScriptSuiteFull},
 		{files: []string{"README.md", "docs/sdk.md"}, want: typeScriptSuiteDocs},
 		{files: []string{"pkg/docs/mirror/sdk.md", "docs/_sidebar.json", "web/src/app.ts"}, want: typeScriptSuiteNone},
 		{files: nil, want: typeScriptSuiteNone},

@@ -69,7 +69,7 @@ test("generated-job replay reconstructs its child start and checks the child out
     const source = jobs.find((job) => job.id === "dynamic-discover");
     const replay = await host.send({ id: "generate", op: "eval", closure: source.closures.generate[0], input: { cities: ["Boise", "Portland"] } });
     assert.equal(replay.ok, true, JSON.stringify(replay));
-    assert.deepEqual(replay.result.value.map((job) => job.id), ["dynamic-boise", "dynamic-portland"]);
+    assert.deepEqual(replay.result.value.jobs.map((job) => job.id), ["dynamic-boise", "dynamic-portland"]);
     await step(host, "dynamic-boise");
     assert.equal(child, "Boise");
   } finally { await host.close(); }
