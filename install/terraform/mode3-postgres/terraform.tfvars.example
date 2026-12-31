@@ -4,8 +4,8 @@ name       = "sparkwing"
 vpc_id     = "vpc-0abc123def456"
 subnet_ids = ["subnet-0aaa11122233", "subnet-0bbb44455566"]
 
-# Who may reach the database. Point at your runner hosts.
-allowed_security_group_ids = ["sg-0runner1112223"]
+# Who may reach the database. Point at your controller hosts.
+allowed_security_group_ids = ["sg-0controller111"]
 # allowed_cidr_blocks      = ["10.0.0.0/16"]
 
 # Default is a single RDS instance, cheapest at idle:

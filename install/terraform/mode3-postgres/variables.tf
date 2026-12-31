@@ -20,7 +20,7 @@ variable "engine" {
 }
 
 variable "vpc_id" {
-  description = "VPC the database is placed in. The runners that connect must be able to reach this VPC."
+  description = "VPC the database is placed in. The controller hosts that connect must be able to reach this VPC."
   type        = string
 }
 
@@ -39,7 +39,7 @@ variable "subnet_ids" {
 }
 
 variable "allowed_security_group_ids" {
-  description = "Security groups allowed to reach the database on the PostgreSQL port. Set these to the runner hosts' security groups."
+  description = "Security groups allowed to reach the database on the PostgreSQL port. Set these to the controller hosts' security groups."
   type        = list(string)
   default     = []
 }
@@ -51,7 +51,7 @@ variable "allowed_cidr_blocks" {
 
   validation {
     condition     = alltrue([for cidr in var.allowed_cidr_blocks : trimspace(cidr) != "0.0.0.0/0"])
-    error_message = "allowed_cidr_blocks must not contain 0.0.0.0/0. Scope ingress to the runners' networks, or use allowed_security_group_ids."
+    error_message = "allowed_cidr_blocks must not contain 0.0.0.0/0. Scope ingress to the controller hosts' networks, or use allowed_security_group_ids."
   }
 
   validation {
@@ -59,12 +59,12 @@ variable "allowed_cidr_blocks" {
       for cidr in var.allowed_cidr_blocks :
       try(cidrnetmask(trimspace(cidr)) != "" && tonumber(split("/", trimspace(cidr))[1]) >= 8, false)
     ])
-    error_message = "allowed_cidr_blocks must list IPv4 CIDRs no wider than /8, so a set of blocks cannot cover the internet the way 0.0.0.0/1 and 128.0.0.0/1 do. Scope ingress to the runners' networks, or use allowed_security_group_ids."
+    error_message = "allowed_cidr_blocks must list IPv4 CIDRs no wider than /8, so a set of blocks cannot cover the internet the way 0.0.0.0/1 and 128.0.0.0/1 do. Scope ingress to the controller hosts' networks, or use allowed_security_group_ids."
   }
 }
 
 variable "database_name" {
-  description = "Name of the initial database the runner connects to."
+  description = "Name of the initial database the controller connects to."
   type        = string
   default     = "sparkwing"
 }

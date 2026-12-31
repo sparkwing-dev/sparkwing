@@ -136,7 +136,7 @@ resource "aws_rds_cluster_instance" "this" {
 
 resource "aws_secretsmanager_secret" "dsn" {
   name        = "${var.name}/postgres-dsn"
-  description = "PostgreSQL connection string for sparkwing Mode 3 (SPARKWING_PG_URL)."
+  description = "PostgreSQL connection string for the sparkwing controller's pg-url credential."
   tags        = var.tags
 }
 
