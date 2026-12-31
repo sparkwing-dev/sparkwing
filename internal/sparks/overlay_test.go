@@ -3,8 +3,10 @@ package sparks
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -255,5 +257,39 @@ func TestGitignoreStaysInsideTheProjectWhenAnAncestorHoldsAGitDir(t *testing.T) 
 func TestWriteOverlayRejectsEmptyDir(t *testing.T) {
 	if _, err := writeOverlay(context.Background(), "", nil); err == nil {
 		t.Fatal("expected error for empty dir")
+	}
+}
+
+func TestOverlayListsMissingRequirementsInOneOrder(t *testing.T) {
+	resolved := map[string]string{}
+	var want []string
+	for i := range 20 {
+		name := fmt.Sprintf("example.com/lib%02d", i)
+		resolved[name] = "v0.1.0"
+		want = append(want, name)
+	}
+	overlay, err := buildOverlay([]byte("module example.com/consumer\n\ngo 1.25\n"), "go.mod", resolved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, field := range strings.Fields(string(overlay)) {
+		if strings.HasPrefix(field, "example.com/") && field != "example.com/consumer" {
+			got = append(got, field)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("requirements = %v, want %v on every run", got, want)
+	}
+}
+
+func TestGitignoreNamesTheOverlayWithForwardSlashes(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, lines := overlayIgnore(filepath.Join(root, "pipelines"))
+	if want := []string{"pipelines/" + OverlayModfileName, "pipelines/" + overlaySumfileName}; !slices.Equal(lines, want) {
+		t.Fatalf("ignore lines = %q, want %q", lines, want)
 	}
 }
