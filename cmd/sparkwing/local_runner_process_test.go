@@ -64,7 +64,7 @@ func TestLocalRunnerSupervisorReusesOnlyMatchingLiveBuild(t *testing.T) {
 				fixture.active.ID = ""
 			}
 			var started string
-			supervisor.start = func(_ context.Context, id string) error { started = id; return nil }
+			supervisor.start = func(_ context.Context, id string, _ wingd.RunnerLimits) error { started = id; return nil }
 			fixture.read = func(id string) (localhostwire.LocalRunnerInstance, error) {
 				if id != started || id == old.ID {
 					t.Fatalf("startup read changed instance: %s", id)
@@ -91,7 +91,7 @@ func TestLocalRunnerSupervisorDoesNotRetireOldRunnerOnFailedStartup(t *testing.T
 	supervisor := localRunnerProcessSupervisor{
 		registry: runnerDiscoveryFixture{active: localhostwire.LocalRunnerInstance{ID: "old", BuildIdentity: "old-build"}},
 		version:  "v1", build: "build", alive: func(localhostwire.LocalRunnerInstance) (bool, error) { return true, nil },
-		start: func(context.Context, string) error { return failure },
+		start: func(context.Context, string, wingd.RunnerLimits) error { return failure },
 	}
 	if serving, err := supervisor.ensure(t.Context()); !errors.Is(err, failure) || !serving {
 		t.Fatalf("startup failure: serving=%t err=%v", serving, err)
@@ -104,7 +104,7 @@ func TestLocalRunnerSupervisorRejectsChangedReadyIdentity(t *testing.T) {
 			return localhostwire.LocalRunnerInstance{ID: id, Version: "v1", BuildIdentity: "other", State: "active"}, nil
 		}},
 		version: "v1", build: "build", alive: func(localhostwire.LocalRunnerInstance) (bool, error) { return true, nil },
-		start: func(context.Context, string) error { return nil },
+		start: func(context.Context, string, wingd.RunnerLimits) error { return nil },
 	}
 	if _, err := supervisor.ensure(t.Context()); err == nil {
 		t.Fatal("accepted a different executable")
@@ -263,7 +263,7 @@ func TestLocalRunnerSupervisorBoundsActivationWithoutKillingProcess(t *testing.T
 				return localhostwire.LocalRunnerInstance{}, &apierr.Error{Code: apierr.NotFound}
 			}},
 			version: "v1", build: "build", alive: func(localhostwire.LocalRunnerInstance) (bool, error) { return true, nil },
-			start: func(context.Context, string) error { started++; return nil },
+			start: func(context.Context, string, wingd.RunnerLimits) error { started++; return nil },
 		}
 		start := time.Now()
 		if _, err := supervisor.ensure(t.Context()); !errors.Is(err, context.DeadlineExceeded) || started != 1 || time.Since(start) != 45*time.Second {
@@ -280,7 +280,7 @@ func TestLocalRunnerSupervisorBacksOffFailedStartupWithoutStoppingController(t *
 		supervisor := localRunnerProcessSupervisor{
 			registry: runnerDiscoveryFixture{}, version: "v1", build: "build",
 			alive:  func(localhostwire.LocalRunnerInstance) (bool, error) { return true, nil },
-			start:  func(context.Context, string) error { starts++; return failure },
+			start:  func(context.Context, string, wingd.RunnerLimits) error { starts++; return failure },
 			report: func(err error) { reports = append(reports, err) },
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
@@ -316,7 +316,7 @@ func TestLocalRunnerSupervisorReportsRecoveryAndServingPredecessor(t *testing.T)
 		supervisor := localRunnerProcessSupervisor{
 			version: "v1", build: "build",
 			alive: func(localhostwire.LocalRunnerInstance) (bool, error) { return true, nil },
-			start: func(context.Context, string) error {
+			start: func(context.Context, string, wingd.RunnerLimits) error {
 				mu.Lock()
 				defer mu.Unlock()
 				if fails {
@@ -372,7 +372,7 @@ func TestLocalRunnerFailedReplacementLogSaysWhichRunnerServes(t *testing.T) {
 				supervisor := localRunnerProcessSupervisor{
 					registry: runnerDiscoveryFixture{active: tc.active}, version: "v1", build: "build",
 					alive:  func(localhostwire.LocalRunnerInstance) (bool, error) { return true, nil },
-					start:  func(context.Context, string) error { return errors.New("manager unavailable") },
+					start:  func(context.Context, string, wingd.RunnerLimits) error { return errors.New("manager unavailable") },
 					report: func(error) {},
 				}
 				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
@@ -407,7 +407,7 @@ func TestLocalRunnerSupervisorRollsRunnerStartedUnderAnotherBudget(t *testing.T)
 			old := localhostwire.LocalRunnerInstance{ID: "old", PID: 41, State: "active", Version: "v1", BuildIdentity: "build"}
 			var started string
 			supervisor := localRunnerProcessSupervisor{
-				version: "v1", build: "build", limits: want, started: map[string]bool{},
+				version: "v1", build: "build", limits: func(context.Context) (wingd.RunnerLimits, error) { return want, nil }, started: map[string]bool{},
 				alive: func(localhostwire.LocalRunnerInstance) (bool, error) { return true, nil },
 				applied: func(instance localhostwire.LocalRunnerInstance) (wingd.RunnerLimits, bool) {
 					if instance.PID != 41 {
@@ -415,7 +415,7 @@ func TestLocalRunnerSupervisorRollsRunnerStartedUnderAnotherBudget(t *testing.T)
 					}
 					return tc.applied, tc.readable
 				},
-				start: func(_ context.Context, id string) error { started = id; return nil },
+				start: func(_ context.Context, id string, _ wingd.RunnerLimits) error { started = id; return nil },
 			}
 			if tc.ours {
 				supervisor.started[old.ID] = true
@@ -451,7 +451,7 @@ func TestLocalRunnerSupervisorPublishesAbsenceBeforeRestart(t *testing.T) {
 	supervisor := localRunnerProcessSupervisor{
 		observations: observations,
 		registry:     runnerDiscoveryFixture{},
-		start: func(context.Context, string) error {
+		start: func(context.Context, string, wingd.RunnerLimits) error {
 			select {
 			case id := <-observations:
 				if id != "" {
@@ -465,5 +465,45 @@ func TestLocalRunnerSupervisorPublishesAbsenceBeforeRestart(t *testing.T) {
 	}
 	if serving, err := supervisor.ensure(t.Context()); serving || !errors.Is(err, restart) {
 		t.Fatalf("serving=%t, err=%v", serving, err)
+	}
+}
+
+func TestLocalRunnerDoesNotStartWithoutTheLimitsItCannotRead(t *testing.T) {
+	config := filepath.Join(t.TempDir(), "config.yaml")
+	t.Setenv("SPARKWING_CONFIG", config)
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(config, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("admission:\n  budget: unreadable\n")
+	limits := localRunnerLimits()
+	for name, active := range map[string]localhostwire.LocalRunnerInstance{
+		"no runner":   {},
+		"live runner": {ID: "old", Version: "v1", BuildIdentity: "build"},
+	} {
+		supervisor := localRunnerProcessSupervisor{
+			registry: runnerDiscoveryFixture{active: active}, version: "v1", build: "build", limits: limits,
+			alive:   func(localhostwire.LocalRunnerInstance) (bool, error) { return true, nil },
+			applied: func(localhostwire.LocalRunnerInstance) (wingd.RunnerLimits, bool) { return wingd.RunnerLimits{}, true },
+			start: func(context.Context, string, wingd.RunnerLimits) error {
+				t.Errorf("%s: a runner started without its limits", name)
+				return errors.New("started")
+			},
+		}
+		serving, err := supervisor.ensure(t.Context())
+		if serving != (active.ID != "") || err == nil || !strings.Contains(err.Error(), "admission.budget") {
+			t.Errorf("%s: serving=%t err=%v, want the unreadable budget as the cause", name, serving, err)
+		}
+	}
+	write("admission:\n  budget: 0.5,enforce\n")
+	first, err := limits(t.Context())
+	if err != nil || first.CPUCores != 0.5 {
+		t.Fatalf("limits after the budget is repaired = %+v, %v", first, err)
+	}
+	write("admission:\n  budget: 0.25,enforce\n")
+	if again, err := limits(t.Context()); err != nil || again != first {
+		t.Fatalf("limits changed to %+v, %v before the controller restarted", again, err)
 	}
 }

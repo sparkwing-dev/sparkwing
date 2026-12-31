@@ -1,6 +1,7 @@
 package wingd
 
 import (
+	"context"
 	"runtime"
 	"time"
 
@@ -278,7 +279,7 @@ func (d *Daemon) sampleNativeInterval(p *platformSampler, cores float64, collect
 }
 
 func (d *Daemon) sampleCPUInterval(p *platformSampler, cores float64, collect func() (processCensus, bool), hostCPU func(*cpuTracker, float64) (float64, bool)) (HostStat, map[int]float64, bool, error) {
-	stat, err := sampleHost()
+	stat, err := sampleHost(context.Background())
 	if err != nil {
 		return stat, nil, false, err
 	}

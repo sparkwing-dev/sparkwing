@@ -31,7 +31,11 @@ func (d *Daemon) budgetEnforcement(machineCores float64, machineMemory uint64) *
 	if sensor == nil {
 		sensor = newContainerSensor(d.cfg.ContainerRoot)
 	}
-	cores, memory := sensor.processLimits(runner.PID)
+	cores, memory, err := sensor.processLimits(runner.PID)
+	if err != nil {
+		d.cfg.logf("read the local runner's limits: %v", err)
+		return &wingwire.BudgetEnforcement{Reason: "the local runner's cgroup limits could not be read"}
+	}
 	nice, _ := processNice(sensor.root, runner.PID)
 	return runnerEnforcement(d.cfg.Budget, machineCores, machineMemory, cores, memory, nice)
 }

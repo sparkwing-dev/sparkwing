@@ -101,8 +101,8 @@ func TestContainerSensor_CapacityLimits_V2(t *testing.T) {
 		"cpu.max":    "600000 100000",
 		"memory.max": "6442450944",
 	})
-	cores, mem := newContainerSensor(root).capacityLimits()
-	if cores != 6 || mem != 6<<30 {
+	cores, mem, err := newContainerSensor(root).capacityLimits()
+	if err != nil || cores != 6 || mem != 6<<30 {
 		t.Fatalf("capacityLimits = %v,%d want 6,%d", cores, mem, uint64(6)<<30)
 	}
 }
@@ -112,15 +112,15 @@ func TestContainerSensor_CapacityLimits_Unlimited(t *testing.T) {
 		"cpu.max":    "max 100000",
 		"memory.max": "max",
 	})
-	cores, mem := newContainerSensor(root).capacityLimits()
-	if cores != 0 || mem != 0 {
+	cores, mem, err := newContainerSensor(root).capacityLimits()
+	if err != nil || cores != 0 || mem != 0 {
 		t.Fatalf("capacityLimits = %v,%d want 0,0 (unlimited)", cores, mem)
 	}
 }
 
 func TestContainerSensor_CapacityLimits_NoCgroup(t *testing.T) {
-	cores, mem := newContainerSensor(t.TempDir()).capacityLimits()
-	if cores != 0 || mem != 0 {
+	cores, mem, err := newContainerSensor(t.TempDir()).capacityLimits()
+	if err != nil || cores != 0 || mem != 0 {
 		t.Fatalf("capacityLimits = %v,%d want 0,0 (absent)", cores, mem)
 	}
 }
@@ -131,8 +131,8 @@ func TestContainerSensor_CapacityLimits_NestedPath(t *testing.T) {
 	dir := filepath.Join(root, "sys", "fs", "cgroup", "system.slice", "run.scope")
 	mustWrite(t, filepath.Join(dir, "cpu.max"), "400000 100000")
 	mustWrite(t, filepath.Join(dir, "memory.max"), "max")
-	cores, mem := newContainerSensor(root).capacityLimits()
-	if cores != 4 || mem != 0 {
+	cores, mem, err := newContainerSensor(root).capacityLimits()
+	if err != nil || cores != 4 || mem != 0 {
 		t.Fatalf("capacityLimits = %v,%d want 4,0", cores, mem)
 	}
 }
@@ -146,8 +146,8 @@ func TestContainerSensor_CapacityLimits_V1Fallback(t *testing.T) {
 	cpuDir := filepath.Join(root, "sys", "fs", "cgroup", "cpu,cpuacct", "docker", "abc")
 	mustWrite(t, filepath.Join(cpuDir, "cpu.cfs_quota_us"), "300000")
 	mustWrite(t, filepath.Join(cpuDir, "cpu.cfs_period_us"), "100000")
-	cores, mem := newContainerSensor(root).capacityLimits()
-	if cores != 3 || mem != 3<<30 {
+	cores, mem, err := newContainerSensor(root).capacityLimits()
+	if err != nil || cores != 3 || mem != 3<<30 {
 		t.Fatalf("v1 capacityLimits = %v,%d want 3,%d", cores, mem, uint64(3)<<30)
 	}
 }
@@ -159,7 +159,7 @@ func TestContainerSensor_Apply_ClampsBelowHost(t *testing.T) {
 		"memory.current": "2147483648",
 	})
 	host := HostStat{TotalCores: 24, TotalMemoryBytes: 24 << 30, LoadAverage: 3, FreeMemoryBytes: 20 << 30}
-	got := newContainerSensor(root).apply(host)
+	got := applyLimits(t, newContainerSensor(root), host)
 	if got.TotalCores != 6 {
 		t.Errorf("TotalCores = %v want 6", got.TotalCores)
 	}
@@ -185,7 +185,7 @@ func TestContainerSensor_Apply_CountsReclaimableFileCacheAsFree(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := writeCgroupV2(t, map[string]string{"memory.max": "6442450944", "memory.current": "4294967296", "memory.stat": tc.stat})
-			got := newContainerSensor(root).apply(HostStat{TotalCores: 8, TotalMemoryBytes: 24 * gib, FreeMemoryBytes: 20 * gib})
+			got := applyLimits(t, newContainerSensor(root), HostStat{TotalCores: 8, TotalMemoryBytes: 24 * gib, FreeMemoryBytes: 20 * gib})
 			if !got.MemoryMeasured || got.FreeMemoryBytes != tc.wantFree {
 				t.Fatalf("free = %d, measured %t, want %d", got.FreeMemoryBytes, got.MemoryMeasured, tc.wantFree)
 			}
@@ -199,7 +199,7 @@ func TestContainerSensor_Apply_UnlimitedLeavesHost(t *testing.T) {
 		"memory.max": "max",
 	})
 	host := HostStat{TotalCores: 8, TotalMemoryBytes: 8 << 30, LoadAverage: 2, FreeMemoryBytes: 5 << 30}
-	got := newContainerSensor(root).apply(host)
+	got := applyLimits(t, newContainerSensor(root), host)
 	if got != host {
 		t.Fatalf("apply with unlimited cgroup = %+v want %+v (unchanged)", got, host)
 	}
@@ -211,7 +211,7 @@ func TestContainerSensor_Apply_LargerLimitLeavesHost(t *testing.T) {
 		"memory.max": "34359738368",
 	})
 	host := HostStat{TotalCores: 8, TotalMemoryBytes: 8 << 30, LoadAverage: 1, FreeMemoryBytes: 6 << 30}
-	got := newContainerSensor(root).apply(host)
+	got := applyLimits(t, newContainerSensor(root), host)
 	if got != host {
 		t.Fatalf("apply with over-host cgroup = %+v want %+v (unchanged)", got, host)
 	}
@@ -227,13 +227,13 @@ func TestContainerSensor_Apply_CPUUsageRate(t *testing.T) {
 	base := time.Unix(0, 0)
 	s.now = func() time.Time { return base }
 	host := HostStat{TotalCores: 24, TotalMemoryBytes: 24 << 30, LoadAverage: 20}
-	first := s.apply(host)
+	first := applyLimits(t, s, host)
 	if first.LoadAverage != 20 {
 		t.Fatalf("first apply LoadAverage = %v want host 20 (no baseline)", first.LoadAverage)
 	}
 	mustWrite(t, filepath.Join(root, "sys", "fs", "cgroup", "cpu.stat"), "usage_usec 5000000\n")
 	s.now = func() time.Time { return base.Add(2 * time.Second) }
-	second := s.apply(host)
+	second := applyLimits(t, s, host)
 	if second.LoadAverage != 2 {
 		t.Fatalf("second apply LoadAverage = %v want 2 cores (4s cpu over 2s wall)", second.LoadAverage)
 	}
@@ -242,10 +242,10 @@ func TestContainerSensor_Apply_CPUUsageRate(t *testing.T) {
 func TestContainerSensor_Nil(t *testing.T) {
 	var s *containerSensor
 	host := HostStat{TotalCores: 8, TotalMemoryBytes: 8 << 30}
-	if got := s.apply(host); got != host {
+	if got := applyLimits(t, s, host); got != host {
 		t.Errorf("nil sensor apply = %+v want %+v", got, host)
 	}
-	if cores, mem := s.capacityLimits(); cores != 0 || mem != 0 {
+	if cores, mem, err := s.capacityLimits(); err != nil || cores != 0 || mem != 0 {
 		t.Errorf("nil sensor capacityLimits = %v,%d want 0,0", cores, mem)
 	}
 }
@@ -260,6 +260,15 @@ func TestContainerSensorFor_Gate(t *testing.T) {
 	if s := containerSensorFor(Config{Sampler: fakeHostSampler{}, ContainerRoot: t.TempDir()}); s == nil {
 		t.Error("explicit ContainerRoot should enable detection")
 	}
+}
+
+func applyLimits(t *testing.T, s *containerSensor, stat HostStat) HostStat {
+	t.Helper()
+	got, err := s.apply(stat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
 }
 
 type fakeHostSampler struct{}
@@ -297,8 +306,8 @@ func TestContainerSensor_CapacityLimits_ReadsTheCgroupAncestry(t *testing.T) {
 		"sparkwing.slice/agent.service/cgroup.threads": "1",
 	})
 	mustWrite(t, filepath.Join(root, "proc", "self", "cgroup"), "0::/sparkwing.slice/agent.service\n")
-	cores, mem := newContainerSensor(root).capacityLimits()
-	if cores != 2 || mem != 1<<30 {
+	cores, mem, err := newContainerSensor(root).capacityLimits()
+	if err != nil || cores != 2 || mem != 1<<30 {
 		t.Fatalf("capacityLimits = %v,%d want the slice's 2,%d", cores, mem, uint64(1)<<30)
 	}
 }
@@ -321,12 +330,12 @@ func TestContainerSensor_Apply_CountsSiblingsUnderAnAncestorLimit(t *testing.T) 
 	base := time.Unix(0, 0)
 	s.now = func() time.Time { return base }
 	host := HostStat{TotalCores: 24, TotalMemoryBytes: 64 * gib, FreeMemoryBytes: 60 * gib}
-	if got := s.apply(host); got.TotalMemoryBytes != 8*gib || got.FreeMemoryBytes != 2*gib {
+	if got := applyLimits(t, s, host); got.TotalMemoryBytes != 8*gib || got.FreeMemoryBytes != 2*gib {
 		t.Fatalf("free = %d of %d, want 2 GiB: the slice uses 6 GiB of its 8 GiB beyond reclaimable cache", got.FreeMemoryBytes, got.TotalMemoryBytes)
 	}
 	mustWrite(t, filepath.Join(root, "sys", "fs", "cgroup", "ci.slice", "cpu.stat"), "usage_usec 7000000\n")
 	s.now = func() time.Time { return base.Add(2 * time.Second) }
-	if got := s.apply(host); !got.LoadMeasured || got.LoadAverage != 3 {
+	if got := applyLimits(t, s, host); !got.LoadMeasured || got.LoadAverage != 3 {
 		t.Fatalf("load = %v, measured %t, want the slice's 3 cores", got.LoadAverage, got.LoadMeasured)
 	}
 }
@@ -340,7 +349,7 @@ func TestContainerSensor_Apply_FreeMemoryIsTheTightestLimits(t *testing.T) {
 		"ci.slice/sparkwing.service/memory.current": "1073741824",
 	})
 	mustWrite(t, filepath.Join(root, "proc", "self", "cgroup"), "0::/ci.slice/sparkwing.service\n")
-	got := newContainerSensor(root).apply(HostStat{TotalCores: 24, TotalMemoryBytes: 64 * gib, FreeMemoryBytes: 60 * gib})
+	got := applyLimits(t, newContainerSensor(root), HostStat{TotalCores: 24, TotalMemoryBytes: 64 * gib, FreeMemoryBytes: 60 * gib})
 	if got.TotalMemoryBytes != 4*gib || got.FreeMemoryBytes != gib {
 		t.Fatalf("free = %d of %d, want 1 GiB of 4 GiB: the slice has 1 GiB left even though the service has 3", got.FreeMemoryBytes, got.TotalMemoryBytes)
 	}
@@ -376,12 +385,12 @@ func TestContainerSensor_Apply_LoadIsMeasuredAgainstTheCapWithLeastLeft(t *testi
 			s := newContainerSensor(root)
 			base := time.Unix(0, 0)
 			s.now = func() time.Time { return base }
-			s.apply(HostStat{TotalCores: 24})
+			applyLimits(t, s, HostStat{TotalCores: 24})
 			for dir, cores := range tc.busy {
 				mustWrite(t, filepath.Join(root, "sys", "fs", "cgroup", dir, "cpu.stat"), fmt.Sprintf("usage_usec %d\n", cores*2_000_000))
 			}
 			s.now = func() time.Time { return base.Add(2 * time.Second) }
-			if got := s.apply(HostStat{TotalCores: 24}); !got.LoadMeasured || got.TotalCores != tc.total || got.LoadAverage != tc.load {
+			if got := applyLimits(t, s, HostStat{TotalCores: 24}); !got.LoadMeasured || got.TotalCores != tc.total || got.LoadAverage != tc.load {
 				t.Fatalf("load = %v of %v, measured %t, want %v of %v", got.LoadAverage, got.TotalCores, got.LoadMeasured, tc.load, tc.total)
 			}
 		})
@@ -398,14 +407,14 @@ func TestContainerSensor_Apply_ANewCapIsMeasuredFromItsFirstSample(t *testing.T)
 	s := newContainerSensor(root)
 	base := time.Unix(0, 0)
 	s.now = func() time.Time { return base }
-	s.apply(HostStat{TotalCores: 24})
+	applyLimits(t, s, HostStat{TotalCores: 24})
 	slice := filepath.Join(root, "sys", "fs", "cgroup", "ci.slice")
 	mustWrite(t, filepath.Join(slice, "sparkwing.service", "cpu.max"), "400000 100000\n")
 	for _, dir := range []string{"", "sparkwing.service"} {
 		mustWrite(t, filepath.Join(slice, dir, "cpu.stat"), "usage_usec 6000000\n")
 	}
 	s.now = func() time.Time { return base.Add(2 * time.Second) }
-	if got := s.apply(HostStat{TotalCores: 24}); got.TotalCores != 4 || got.LoadAverage != 3 {
+	if got := applyLimits(t, s, HostStat{TotalCores: 24}); got.TotalCores != 4 || got.LoadAverage != 3 {
 		t.Fatalf("load = %v of %v, want 3 of the new cap's 4", got.LoadAverage, got.TotalCores)
 	}
 }

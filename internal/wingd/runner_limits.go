@@ -1,9 +1,9 @@
 package wingd
 
 import (
+	"context"
 	"fmt"
 	"math"
-	"path/filepath"
 	"runtime"
 	"strconv"
 
@@ -20,21 +20,23 @@ type RunnerLimits struct {
 
 // LocalRunnerLimits derives runner limits from a machine budget that asks for
 // enforcement, against the same capacity admission measures.
-func LocalRunnerLimits(budget userconfig.Budget) (RunnerLimits, error) {
+func LocalRunnerLimits(ctx context.Context, budget userconfig.Budget) (RunnerLimits, error) {
 	if !budget.Enforcing() {
 		return RunnerLimits{}, nil
 	}
-	stat, err := sampleHost()
+	stat, err := sampleHost(ctx)
 	if err != nil {
 		return RunnerLimits{}, fmt.Errorf("wingd: measure machine for runner limits: %w", err)
 	}
-	if cores, memory := newContainerSensor("/").capacityLimits(); cores > 0 || memory > 0 {
-		if cores > 0 && cores < stat.TotalCores {
-			stat.TotalCores = cores
-		}
-		if memory > 0 && memory < stat.TotalMemoryBytes {
-			stat.TotalMemoryBytes = memory
-		}
+	cores, memory, err := newContainerSensor("/").capacityLimits()
+	if err != nil {
+		return RunnerLimits{}, fmt.Errorf("wingd: measure machine for runner limits: %w", err)
+	}
+	if cores > 0 && cores < stat.TotalCores {
+		stat.TotalCores = cores
+	}
+	if memory > 0 && memory < stat.TotalMemoryBytes {
+		stat.TotalMemoryBytes = memory
 	}
 	limits := RunnerLimits{Nice: backgroundNice}
 	if budget.Cores > 0 || budget.CoresFraction > 0 {
@@ -72,17 +74,21 @@ func LocalRunnerAppliedLimits(pid int) (RunnerLimits, bool) {
 	if runtime.GOOS != "linux" || pid <= 0 {
 		return RunnerLimits{}, false
 	}
-	sensor := newContainerSensor("/")
-	dirs := sensor.v2Ancestry(strconv.Itoa(pid))
+	dirs, err := newContainerSensor("/").v2Ancestry(strconv.Itoa(pid))
 	nice, ok := processNice("/", pid)
-	if len(dirs) == 0 || !ok {
+	if err != nil || len(dirs) == 0 || !ok {
+		return RunnerLimits{}, false
+	}
+	quota, quotaErr := readCgroup(dirs[0], "cpu.max")
+	ceiling, ceilingErr := readCgroup(dirs[0], "memory.max")
+	if quotaErr != nil || ceilingErr != nil {
 		return RunnerLimits{}, false
 	}
 	limits := RunnerLimits{Nice: nice}
-	if cores, ok := parseCPUMax(sensor.readTrim(filepath.Join(dirs[0], "cpu.max"))); ok {
+	if cores, ok := parseCPUMax(quota); ok {
 		limits.CPUCores = cores
 	}
-	if memory, ok := parseMemMax(sensor.readTrim(filepath.Join(dirs[0], "memory.max"))); ok {
+	if memory, ok := parseMemMax(ceiling); ok {
 		limits.MemoryBytes = memory
 	}
 	return limits, true

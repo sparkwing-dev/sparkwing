@@ -28,6 +28,7 @@ const maxCancelledRunTombstones = 4096
 type Daemon struct {
 	commandExits      []commandCPUReading
 	sampleMu          sync.Mutex
+	limitsUnread      bool
 	admissionRevision uint64
 	newRunArrivals    map[string]uint64
 	cfg               Config
@@ -368,7 +369,10 @@ func (d *Daemon) initLedger() error {
 	if serr != nil {
 		d.cfg.logf("initial host sample: %v", serr)
 	}
-	cap := d.deriveCapacity(stat)
+	cap, err := d.deriveCapacity(stat)
+	if err != nil {
+		return fmt.Errorf("wingd: size admission: %w", err)
+	}
 	d.hostCores, d.hostMemory = cap.hostCores, cap.hostMemory
 	d.machineCores, d.machineMemory = cap.machineCores, cap.machineMemory
 	d.containerCores, d.containerMemory = cap.containerCores, cap.containerMemory

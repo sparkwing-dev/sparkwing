@@ -3,11 +3,12 @@
 package wingd
 
 import (
+	"context"
 	"errors"
 	"runtime"
 )
 
-func sampleHost() (HostStat, error) {
+func sampleHost(context.Context) (HostStat, error) {
 	return HostStat{TotalCores: float64(runtime.NumCPU())}, nil
 }
 

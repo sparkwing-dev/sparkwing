@@ -315,6 +315,11 @@ ledger. The ledger caps applied host headroom at the configured budget, then
 subtracts held reservations and floors the result at zero. External pressure
 is a host observation shown alongside the ledger values.
 
+Inside a container, capacity is the container's CPU and memory limit when that is
+smaller than the machine. The daemon does not start when a limit file exists but
+cannot be read, and its error names the file. When a limit becomes unreadable
+later, the daemon keeps its last capacity and measurements until it can read it.
+
 Each committed grant or promotion records its own before and after availability
 in the daemon journal. Grant records include the ledger sequence and admission
 revision, so promotions saved together can be read in order.

@@ -1,6 +1,7 @@
 package wingd
 
 import (
+	"context"
 	"sync"
 	"time"
 )
@@ -46,7 +47,7 @@ type platformSampler struct {
 }
 
 func (p *platformSampler) Sample() (HostStat, error) {
-	stat, err := sampleHost()
+	stat, err := sampleHost(context.Background())
 	if err != nil {
 		return stat, err
 	}

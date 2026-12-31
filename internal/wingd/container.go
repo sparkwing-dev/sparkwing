@@ -1,6 +1,9 @@
 package wingd
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -36,41 +39,61 @@ func containerSensorFor(cfg Config) *containerSensor {
 	}
 }
 
-func (s *containerSensor) capacityLimits() (cores float64, memBytes uint64) {
+func (s *containerSensor) capacityLimits() (cores float64, memBytes uint64, err error) {
 	if s == nil {
-		return 0, 0
+		return 0, 0, nil
 	}
-	cores, memBytes = s.v2Limits("self")
-	if cores == 0 && memBytes == 0 {
-		cores, memBytes = s.capacityV1()
+	cores, memBytes, err = s.v2Limits("self")
+	if err == nil && cores == 0 && memBytes == 0 {
+		return s.capacityV1()
 	}
-	return cores, memBytes
+	return cores, memBytes, err
 }
 
-func (s *containerSensor) processLimits(pid int) (cores float64, memBytes uint64) {
+func (s *containerSensor) processLimits(pid int) (cores float64, memBytes uint64, err error) {
 	return s.v2Limits(strconv.Itoa(pid))
 }
 
-func (s *containerSensor) v2Limits(process string) (cores float64, memBytes uint64) {
+func (s *containerSensor) v2Limits(process string) (cores float64, memBytes uint64, err error) {
+	dirs, err := s.v2Ancestry(process)
+	if err != nil {
+		return 0, 0, err
+	}
 	// safety: a limit on any ancestor binds this process, so a systemd slice
 	// that caps the service's parent is read as well as the leaf.
-	for _, dir := range s.v2Ancestry(process) {
-		if c := s.v2Cores(dir); c > 0 && (cores == 0 || c < cores) {
+	for _, dir := range dirs {
+		c, err := v2Cores(dir)
+		if err != nil {
+			return 0, 0, err
+		}
+		if c > 0 && (cores == 0 || c < cores) {
 			cores = c
 		}
-		if m, ok := parseMemMax(s.readTrim(filepath.Join(dir, "memory.max"))); ok && (memBytes == 0 || m < memBytes) {
+		memory, err := readCgroup(dir, "memory.max")
+		if err != nil {
+			return 0, 0, err
+		}
+		if m, ok := parseMemMax(memory); ok && (memBytes == 0 || m < memBytes) {
 			memBytes = m
 		}
 	}
-	return cores, memBytes
+	return cores, memBytes, nil
 }
 
-func (s *containerSensor) v2Cores(dir string) float64 {
-	cores, _ := parseCPUMax(s.readTrim(filepath.Join(dir, "cpu.max")))
-	if n, ok := parseCpuset(s.readTrim(filepath.Join(dir, "cpuset.cpus.effective"))); ok && (cores == 0 || float64(n) < cores) {
+func v2Cores(dir string) (float64, error) {
+	quota, err := readCgroup(dir, "cpu.max")
+	if err != nil {
+		return 0, err
+	}
+	cpuset, err := readCgroup(dir, "cpuset.cpus.effective")
+	if err != nil {
+		return 0, err
+	}
+	cores, _ := parseCPUMax(quota)
+	if n, ok := parseCpuset(cpuset); ok && (cores == 0 || float64(n) < cores) {
 		cores = float64(n)
 	}
-	return cores
+	return cores, nil
 }
 
 func (s *containerSensor) arbitratedCores(hostCores float64) float64 {
@@ -79,17 +102,20 @@ func (s *containerSensor) arbitratedCores(hostCores float64) float64 {
 	if s == nil {
 		return hostCores
 	}
-	if cores, _ := s.capacityLimits(); cores > 0 && cores < hostCores {
+	if cores, _, err := s.capacityLimits(); err == nil && cores > 0 && cores < hostCores {
 		return cores
 	}
 	return hostCores
 }
 
-func (s *containerSensor) apply(stat HostStat) HostStat {
+func (s *containerSensor) apply(stat HostStat) (HostStat, error) {
 	if s == nil {
-		return stat
+		return stat, nil
 	}
-	cores, memBytes := s.capacityLimits()
+	cores, memBytes, err := s.capacityLimits()
+	if err != nil {
+		return HostStat{}, err
+	}
 	coresClamped := cores > 0 && cores < stat.TotalCores
 	memClamped := memBytes > 0 && memBytes < stat.TotalMemoryBytes
 	if coresClamped {
@@ -113,13 +139,17 @@ func (s *containerSensor) apply(stat HostStat) HostStat {
 	if stat.FreeMemoryBytes > stat.TotalMemoryBytes {
 		stat.FreeMemoryBytes = stat.TotalMemoryBytes
 	}
-	return stat
+	return stat, nil
 }
 
-func (s *containerSensor) v2Ancestry(process string) []string {
-	rel, ok := cgroupV2Path(s.readFile(filepath.Join("proc", process, "cgroup")))
+func (s *containerSensor) v2Ancestry(process string) ([]string, error) {
+	content, err := readCgroup(s.root, "proc", process, "cgroup")
+	if err != nil {
+		return nil, err
+	}
+	rel, ok := cgroupV2Path(content)
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	base := filepath.Join(s.root, "sys", "fs", "cgroup")
 	var dirs []string
@@ -129,17 +159,28 @@ func (s *containerSensor) v2Ancestry(process string) []string {
 			break
 		}
 	}
-	return dirs
+	return dirs, nil
 }
 
-func (s *containerSensor) capacityV1() (cores float64, memBytes uint64) {
-	content := s.readFile(filepath.Join("proc", "self", "cgroup"))
+func (s *containerSensor) capacityV1() (cores float64, memBytes uint64, err error) {
+	content, err := readCgroup(s.root, "proc", "self", "cgroup")
+	if err != nil {
+		return 0, 0, err
+	}
 	base := filepath.Join(s.root, "sys", "fs", "cgroup")
 	if p, ok := cgroupV1Path(content, "cpu"); ok {
 		for _, ctl := range []string{"cpu", "cpu,cpuacct"} {
 			dir := filepath.Join(base, ctl, p)
-			quota, qok := parseInt(s.readTrim(filepath.Join(dir, "cpu.cfs_quota_us")))
-			period, pok := parseInt(s.readTrim(filepath.Join(dir, "cpu.cfs_period_us")))
+			rawQuota, err := readCgroup(dir, "cpu.cfs_quota_us")
+			if err != nil {
+				return 0, 0, err
+			}
+			rawPeriod, err := readCgroup(dir, "cpu.cfs_period_us")
+			if err != nil {
+				return 0, 0, err
+			}
+			quota, qok := parseInt(rawQuota)
+			period, pok := parseInt(rawPeriod)
 			if qok && pok && quota > 0 && period > 0 {
 				cores = float64(quota) / float64(period)
 				break
@@ -147,23 +188,30 @@ func (s *containerSensor) capacityV1() (cores float64, memBytes uint64) {
 		}
 	}
 	if p, ok := cgroupV1Path(content, "memory"); ok {
-		dir := filepath.Join(base, "memory", p)
-		if m, ok := parseMemMax(s.readTrim(filepath.Join(dir, "memory.limit_in_bytes"))); ok {
+		limit, err := readCgroup(base, "memory", p, "memory.limit_in_bytes")
+		if err != nil {
+			return 0, 0, err
+		}
+		if m, ok := parseMemMax(limit); ok {
 			memBytes = m
 		}
 	}
-	return cores, memBytes
+	return cores, memBytes, nil
 }
 
 func (s *containerSensor) freeCores() (free float64, ok bool) {
 	caps, usage := map[string]float64{}, map[string]uint64{}
-	for _, dir := range s.v2Ancestry("self") {
-		used, measured := parseStat(s.readWhole(filepath.Join(dir, "cpu.stat")), "usage_usec")
+	dirs, err := s.v2Ancestry("self")
+	if err != nil {
+		return 0, false
+	}
+	for _, dir := range dirs {
+		used, measured := parseStat(readWholeFile(filepath.Join(dir, "cpu.stat")), "usage_usec")
 		if !measured {
 			continue
 		}
 		usage[dir] = used
-		if c := s.v2Cores(dir); c > 0 {
+		if c, err := v2Cores(dir); err == nil && c > 0 {
 			caps[dir] = c
 		}
 	}
@@ -186,15 +234,19 @@ func (s *containerSensor) freeCores() (free float64, ok bool) {
 }
 
 func (s *containerSensor) freeMemory() (free uint64, ok bool) {
-	for _, dir := range s.v2Ancestry("self") {
-		limit, limited := parseMemMax(s.readTrim(filepath.Join(dir, "memory.max")))
-		used, measured := parseUint(s.readTrim(filepath.Join(dir, "memory.current")))
+	dirs, err := s.v2Ancestry("self")
+	if err != nil {
+		return 0, false
+	}
+	for _, dir := range dirs {
+		limit, limited := parseMemMax(readWholeFile(filepath.Join(dir, "memory.max")))
+		used, measured := parseUint(readWholeFile(filepath.Join(dir, "memory.current")))
 		if !limited || !measured {
 			continue
 		}
 		// safety: the kernel drops inactive file cache before it runs out of memory, so counting it as used would
 		// hold jobs back after a build that only read many files.
-		reclaimable, _ := parseStat(s.readWhole(filepath.Join(dir, "memory.stat")), "inactive_file")
+		reclaimable, _ := parseStat(readWholeFile(filepath.Join(dir, "memory.stat")), "inactive_file")
 		used -= min(used, reclaimable)
 		if left := limit - min(limit, used); !ok || left < free {
 			free, ok = left, true
@@ -210,12 +262,12 @@ func (s *containerSensor) clock() time.Time {
 	return time.Now()
 }
 
-func (s *containerSensor) readFile(rel string) string {
-	return readWholeFile(filepath.Join(s.root, rel))
-}
-
-func (s *containerSensor) readWhole(path string) string {
-	return readWholeFile(path)
+func readCgroup(path ...string) (string, error) {
+	data, err := os.ReadFile(filepath.Join(path...))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("read container limit: %w", err)
+	}
+	return string(data), nil
 }
 
 func readWholeFile(path string) string {
@@ -224,14 +276,6 @@ func readWholeFile(path string) string {
 		return ""
 	}
 	return string(data)
-}
-
-func (s *containerSensor) readTrim(path string) string {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(data))
 }
 
 func cgroupV2Path(content string) (string, bool) {
