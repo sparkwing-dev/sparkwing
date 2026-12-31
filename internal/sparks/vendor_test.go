@@ -68,7 +68,7 @@ func TestAddReplaceDirective_PreservesRequires(t *testing.T) {
 	original := "module consumer\n\ngo 1.26.0\n\nrequire example.com/dep v1.2.3\n"
 	writeFile(t, goMod, original)
 
-	if err := addReplaceDirective(lockProject(t, dir), "example.com/dep", "./sparks/dep"); err != nil {
+	if err := addReplaceDirective(t.Context(), lockProject(t, dir), "example.com/dep", "./sparks/dep"); err != nil {
 		t.Fatalf("addReplaceDirective: %v", err)
 	}
 	got, err := os.ReadFile(goMod)

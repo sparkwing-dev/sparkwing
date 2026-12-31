@@ -3,6 +3,7 @@
 package userconfig
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/signal"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func TestEditUnderFileLockWritesTheEditOrKeepsTheOldContent(t *testing.T) {
@@ -31,7 +33,7 @@ func TestEditUnderFileLockWritesTheEditOrKeepsTheOldContent(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			err := EditUnderFileLock(path, func(before []byte) ([]byte, error) {
+			err := EditUnderFileLock(t.Context(), path, func(before []byte) ([]byte, error) {
 				if string(before) != old {
 					t.Errorf("edit received %q, want %q", before, old)
 				}
@@ -99,4 +101,33 @@ func withFileSizeLimit(t *testing.T, limit uint64, write func() error) error {
 		t.Fatal(restoreErr)
 	}
 	return err
+}
+
+func TestEditUnderFileLockStopsWaitingWhenItsContextEnds(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "go.mod")
+	if err := os.WriteFile(path, []byte("module m\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	holder, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Close()
+	if err := flockWait(holder); err != nil {
+		t.Fatal(err)
+	}
+	giveUp := time.AfterFunc(10*time.Second, func() { _ = holder.Close() })
+	defer giveUp.Stop()
+	ctx, cancel := context.WithCancel(t.Context())
+	edited := make(chan error, 1)
+	go func() {
+		edited <- EditUnderFileLock(ctx, path, func([]byte) ([]byte, error) { return []byte("module changed\n"), nil })
+	}()
+	cancel()
+	if err := <-edited; !errors.Is(err, context.Canceled) {
+		t.Errorf("EditUnderFileLock = %v, want the context's error", err)
+	}
+	if body, err := os.ReadFile(path); err != nil || string(body) != "module m\n" {
+		t.Errorf("content = %q, %v; want it unchanged", body, err)
+	}
 }

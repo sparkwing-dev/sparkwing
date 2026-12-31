@@ -75,7 +75,7 @@ func TestPipelineNewWaitsForAnotherProjectEditor(t *testing.T) {
 	lines := bufio.NewScanner(stderr)
 	waited := false
 	for !waited && lines.Scan() {
-		waited = strings.Contains(lines.Text(), "waiting for another sparkwing command")
+		waited = strings.Contains(lines.Text(), "waiting for another command to finish editing")
 	}
 	if !waited {
 		t.Fatalf("pipeline new did not wait for the editor holding the project: %v", command.Wait())
@@ -123,7 +123,7 @@ func TestPipelineNewEditsTheProjectItLocked(t *testing.T) {
 	lines := bufio.NewScanner(stderr)
 	waited := false
 	for !waited && lines.Scan() {
-		waited = strings.Contains(lines.Text(), "waiting for another sparkwing command")
+		waited = strings.Contains(lines.Text(), "waiting for another command to finish editing")
 	}
 	if !waited {
 		t.Fatalf("pipeline new did not wait for the editor holding the project: %v", command.Wait())
