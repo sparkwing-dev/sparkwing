@@ -40,7 +40,7 @@ snake_case `data` fields. Admission records carry the holder root PID, run ID
 and pipeline where known.
 
 `start`, `ready`, `drain_begin`, `drain_end` and `shutdown` describe lifecycle.
-`request`, `queued`, `grant`, `denied`, `rejected`, `backfill`, `reprioritize`,
+`request`, `queued`, `grant`, `denied`, `rejection`, `backfill`, `reprioritize`,
 `contended` and `cancellation` describe admission decisions. `release` records capacity returning to the queue.
 `headroom_sample` records capacity inputs. `dropped` counts records lost when
 the bounded writer buffer filled.
