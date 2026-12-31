@@ -524,9 +524,8 @@ Release lint prints that it is waiting for the box-wide golangci-lint lock,
 then uses `--allow-serial-runners` to wait and lint in sequence. The release
 job allows one hour for serial preparation and checks. Its lint deadline and
 budget warning remain 40 minutes: the ten-minute check allowance plus 30 minutes
-for contention. The tier measures combined wall time, including waiting. A serial
-cut took 38m31s before the missing SDK suite was prepared; that suite took another
-102s in focused verification. Other lint callers keep their five-minute deadline.
+for contention. The tier measures combined wall time, including waiting. Other
+lint callers keep their five-minute deadline.
 
 golangci-lint keeps one cache per worktree under that worktree's git
 directory (`<git-dir>/sparkwing-cache/golangci-lint`), outside the tree the
@@ -1046,8 +1045,8 @@ run the store suite against the server.
 
 Current SDK verification runs the Go and TypeScript unit suites and the host
 execution scenarios in `TestHostExecMatchesSDKExecution`. Helpers run through the
-bound host service routes. Historical SDK acquisition and compatibility matrices
-are removed. Old SDK pins require an upgrade to the current contract.
+bound host service routes. An old SDK pin requires an upgrade to the current
+contract.
 
 Canonical hosted jobs retain a `canonical-timings` JSON artifact for 30 days
 on success and failure. It contains run and step timestamps, outcomes, available
@@ -1136,13 +1135,6 @@ file. Other syntax and workflow checks remain active.
   so no native service-qualification window is needed. Its fixture selects a
   private key file and a live controller clock for the real CLI’s signed origin
   proof. Other CLI integration cases retain their existing tags.
-  On a shared Linux host its repaired test body took 37.05 seconds, including
-  SDK fixture preparation and actual CLI/runner subprocess execution. This is
-  an observed full-test cost, not a new deadline or an end-to-end gate budget.
-  On a shared Linux host, these cases took 4.81 seconds of an 11.56-second
-  cluster suite; a warm-cache command took 15.02 seconds wall time. Cold
-  compilation of the baseline cluster suite took 202.90 seconds including
-  10.34 seconds of test execution. These are observations, not new budgets.
   The full acceptance suite includes `TestFeatureE2E`, which exercises placement
   deadlines, failed-only retries with outputs and artifacts, and child-run
   cancellation against isolated local controller processes. Run just these with
@@ -1391,10 +1383,7 @@ file. Other syntax and workflow checks remain active.
   too. At four CPUs a shared broad Go step gets one worker and a dedicated
   step gets two. Race commands on either four-core host can overlap two
   packages and keep `GOMAXPROCS=1`.
-  That publication path
-  stops at the parent runner rather than
-  entering node processes, so nested Sparkwing commands choose their own
-  output. `sparkwing runs stats
+  `sparkwing runs stats
   --pipeline pre-commit --since 7d` reports what a class has cost over the
   week, and `sparkwing runs status --run <id> --view timeline --steps` breaks one run into
   its steps; the runs store is shared across repositories, so filter the runs
@@ -1469,7 +1458,7 @@ file. Other syntax and workflow checks remain active.
   ten-second tier: several hundred `internal/store` tests each spend tens of
   milliseconds in fixture setup.
 - **Cheap:** format touched Go files and run the affected package tests, for
-  example `go test ./internal/orchestrator -run RunAndAwait`. The `lint`,
+  example `go test ./internal/orchestrator -run RunHandle`. The `lint`,
   `test`, and `build` pipelines are focused checks when their whole boundary is
   relevant; invoke one with `sparkwing run <name>`.
 - **Experimental semantic lint:** `sparkwing run jev-lint` compares changed
@@ -1503,17 +1492,12 @@ file. Other syntax and workflow checks remain active.
   ./bin`, about ten seconds. Go tests there pin what the scripts do, including
   the exact argv `bin/install.sh` builds with, so a change to a shell script
   reds a package no other check points at.
-- **Orchestrator iteration:** `GOWORK=off go test -short
-  -timeout=5m ./internal/orchestrator` keeps the inexpensive `RunLocal` and
-  daemon coverage. It skips the process-per-node binary fixtures, scaffolded
-  headless module, and tests that exercise sustained contention or real
-  timeout windows. Run without `-short` when changing those boundaries. The
-  normal `test` and `gate` pipelines retain those tests.
 - **Goroutine leaks:** every package with tests carries a `leak_test.go` whose
-  `TestMain` hands the suite to `internal/testleak`, so a package fails when a
-  goroutine outlives its tests. A new test package needs that file too; copy an
-  existing one. A package that must tolerate a goroutine passes its own
-  `goleak` option from its `TestMain` and says why in a `safety:` comment. A
+  `TestMain` hands the suite to `sparkwing/testsupport/testleak`, so a package
+  fails when a goroutine outlives its tests. A new test package needs that file
+  too; copy an existing one. A package that must tolerate a goroutine passes
+  its own `goleak` option from its `TestMain` and says why in a `safety:`
+  comment. A
   helper process a test spawns by re-executing the test binary runs without the
   check, so a goroutine such a helper leaves behind fails nothing; the check
   covers the suite, not the children it starts. The same package moves HOME,
@@ -1537,21 +1521,10 @@ file. Other syntax and workflow checks remain active.
   caller's temporary-directory settings so Go can reuse passing results.
   Test fixtures own cleanup through `t.TempDir`, `t.Cleanup`, or deferred
   removal. Forced race and Postgres runs retain their per-run scratch roots.
-- **Heavy packages:** run these by name rather than reaching for `./...`, and
-  give the command a timeout the package actually fits in:
-
-  | Package | Suggested `-timeout` |
-  | --- | --- |
-  | `./cmd/sparkwing` | 10m |
-  | `./internal/orchestrator` | 10m |
-  | `./internal/cluster` | 2m |
-
-  SDK fixtures share a package-owned source snapshot and binary cache because
-  installer re-execs otherwise enter fresh test homes. Source changes,
+- **SDK test fixtures** share a package-owned source snapshot and binary cache
+  because installer re-execs otherwise enter fresh test homes. Source changes,
   ignored embedded inputs, uncached debug builds, and offline compilation
   retain real compiler coverage. Independent subprocess tests run in parallel.
-  Contention can still extend these samples; the suggested timeouts leave
-  room above the measurements.
 
 - **Normal broad check:** `sparkwing run gate` covers every committed Go
   module, the dashboard TypeScript unit, full ESLint, production build,
