@@ -61,7 +61,7 @@ hard parse error):
 - **name** - the invoked pipeline name (`sparkwing run build-deploy`), matching `^[A-Za-z0-9][A-Za-z0-9._-]*$`
 - **entrypoint** - the SDK registration implementing it (required). Register the implementation under this name; several pipeline names may share one entrypoint.
 - **description** - one-line summary surfaced by `sparkwing pipeline list`
-- **on** - declarative trigger block: `push` (branches/paths), `pull_request` (actions/branches), `schedule` (one entry, or a list of them, each with `name`, `cron`, a required `where`, `tz`, `overlap`, `catch_up`, `args`), `pre_commit`, `pre_push`, `post_commit`. Absent means "manual only" (a command).
+- **on** - declarative trigger block: `push` (branches/paths), `pull_request` (actions/branches), `schedule` (a list of entries, each with `name`, `cron`, a required `where`, `tz`, `overlap`, `catch_up`, `args`), `pre_commit`, `pre_push`, `post_commit`. Absent means "manual only" (a command).
 - **guards** - gate dispatch on placement, args and git branch (`when` / `unless` token lists). Generated pipeline configuration uses these same keys.
 - **args** - per-arg default values, keyed by CLI flag name
 - **profile** - the named controller connection in the machine config. A pinned pipeline runs through `pipeline trigger --profile`.
@@ -69,7 +69,7 @@ hard parse error):
 - **prefers** - soft runner-label preferences
 - **source** - the revision supplying pipeline code
 - **source_files** - untracked files to add when a run uploads its checkout to Cloud; the machine config must also approve them (see [burst and overflow](local-execution.md#burst-and-overflow))
-- **run** - burst limits: `route: local` forbids Cloud, and `local_secrets` names secrets to resolve on the submitting machine
+- **run** - burst limits: `route: local` forbids Cloud; `local_secrets` has no effect
 - **cancellation** - how many runs of the pipeline may be active per ref; see [active run limits](authoring-pipelines.md#limit-active-runs-per-pipeline-and-ref)
 - **placement** - where runs with verified repository provenance place their jobs, read only from the default branch; see [repository placement](scheduling.md#repository-placement)
 - **jobs** - per-job `placement` overrides, keyed by job ID
