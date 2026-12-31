@@ -30,7 +30,7 @@ func TestChargedResources(t *testing.T) {
 }
 
 func TestRequestFromWire(t *testing.T) {
-	req := requestFromWire("r1", "owner", wingwire.HostResources{Cores: 1.5, MemoryBytes: 2048}, "", 7)
+	req := requestFromWire(wingwire.AdmissionRequest{RunID: "r1", OwnerRunID: "owner", Priority: 7}, wingwire.HostResources{Cores: 1.5, MemoryBytes: 2048})
 	if req.ID != "r1" || req.Cores != 1.5 || req.MemoryBytes != 2048 {
 		t.Fatalf("host fields wrong: %+v", req)
 	}
@@ -54,7 +54,7 @@ func TestRequestFromWire_ProfiledCoresAreSoft(t *testing.T) {
 		wingwire.CostSourceMeasuring, wingwire.CostSourceFloor,
 	}
 	for _, source := range autoMeasured {
-		req := requestFromWire("r1", "", wingwire.HostResources{Cores: 1.5}, source, 0)
+		req := requestFromWire(wingwire.AdmissionRequest{RunID: "r1", CostSource: source}, wingwire.HostResources{Cores: 1.5})
 		if !req.SoftCores {
 			t.Fatalf("%s core request should use CPU as backpressure", source)
 		}
@@ -62,7 +62,7 @@ func TestRequestFromWire_ProfiledCoresAreSoft(t *testing.T) {
 			t.Fatalf("%s core request should not be a strict pin", source)
 		}
 	}
-	req := requestFromWire("r1", "", wingwire.HostResources{Cores: 1.5}, wingwire.CostSourcePin, 0)
+	req := requestFromWire(wingwire.AdmissionRequest{RunID: "r1", CostSource: wingwire.CostSourcePin}, wingwire.HostResources{Cores: 1.5})
 	if req.SoftCores || !req.StrictCores {
 		t.Fatalf("pinned core request = soft %v strict %v, want hard strict", req.SoftCores, req.StrictCores)
 	}
@@ -420,10 +420,6 @@ func TestClampHostChargeLocked_CapsMemoryLikeCores(t *testing.T) {
 
 func (d *Daemon) applyHeadroom(stat HostStat) {
 	d.applyHeadroomSample(stat, nil, true)
-}
-
-func requestFromWire(runID, ownerRunID string, res wingwire.HostResources, costSource wingwire.CostSource, priority int) admission.Request {
-	return requestFromWireWithMetadata(runID, ownerRunID, res, costSource, priority, "", 0)
 }
 
 func LockPath(home string) (string, error) {

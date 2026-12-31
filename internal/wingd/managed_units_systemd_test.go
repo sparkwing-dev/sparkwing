@@ -69,7 +69,7 @@ func TestManagedUnitsPrivateConfigWithSystemd(t *testing.T) {
 		if err := manager.InstallController(t.Context(), LocalStartOptions{Home: host.SparkwingHome, Executable: host.Binary, Version: host.Version}); err != nil {
 			t.Fatal(err)
 		}
-		if err := manager.Refresh(t.Context(), host.Binary, host.Version); err != nil {
+		if err := manager.Refresh(t.Context(), LocalStartOptions{Executable: host.Binary, Version: host.Version}); err != nil {
 			t.Fatal(err)
 		}
 	}

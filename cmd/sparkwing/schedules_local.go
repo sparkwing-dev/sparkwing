@@ -141,7 +141,7 @@ func prepareScheduleTimer(ctx context.Context, services localScheduleServices, g
 			return nil, false, scheduleUnavailable("native schedule timer activation")
 		}
 		return func(ctx context.Context) error {
-			if err := services.units.Refresh(ctx, services.options.Executable, services.options.Version); err != nil {
+			if err := services.units.Refresh(ctx, services.options); err != nil {
 				return err
 			}
 			return services.activateTimer(ctx)

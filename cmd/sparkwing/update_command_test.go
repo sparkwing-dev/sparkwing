@@ -23,8 +23,8 @@ type updateUnitsFixture struct {
 	err   error
 }
 
-func (f updateUnitsFixture) Refresh(_ context.Context, executable, version string) error {
-	*f.calls = append(*f.calls, "refresh "+executable+" "+version)
+func (f updateUnitsFixture) Refresh(_ context.Context, opts wingd.LocalStartOptions) error {
+	*f.calls = append(*f.calls, "refresh "+opts.Executable+" "+opts.Version)
 	return f.err
 }
 

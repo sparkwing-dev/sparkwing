@@ -124,7 +124,8 @@ type ManagedUnitManager interface {
 	ControllerInstalled(context.Context) (bool, error)
 	InstallController(context.Context, LocalStartOptions) error
 	UninstallController(context.Context) error
-	Refresh(context.Context, string, string) error
+	// Refresh points installed units at the Executable and Version of the options. The manager's own home selects the units.
+	Refresh(context.Context, LocalStartOptions) error
 	Inspect(context.Context) ([]ManagedUnit, error)
 }
 

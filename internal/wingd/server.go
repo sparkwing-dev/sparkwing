@@ -519,19 +519,19 @@ func softCoreCostSource(costSource wingwire.CostSource) bool {
 	}
 }
 
-func requestFromWireWithMetadata(runID, ownerRunID string, res wingwire.HostResources, costSource wingwire.CostSource, priority int, class string, expectedP99MS int64) admission.Request {
+func requestFromWire(request wingwire.AdmissionRequest, charge wingwire.HostResources) admission.Request {
 	req := admission.Request{
-		ID:            runID,
-		OwnerID:       ownerRunID,
-		Priority:      priority,
-		Class:         admission.WorkloadClass(class),
-		ExpectedP99MS: expectedP99MS,
-		Cores:         res.Cores,
-		SoftCores:     softCoreCostSource(costSource),
-		StrictCores:   strictCoreCostSource(costSource),
+		ID:            string(request.RunID),
+		OwnerID:       request.OwnerRunID,
+		Priority:      request.Priority,
+		Class:         admission.WorkloadClass(request.Class),
+		ExpectedP99MS: request.ExpectedP99MS,
+		Cores:         charge.Cores,
+		SoftCores:     softCoreCostSource(request.CostSource),
+		StrictCores:   strictCoreCostSource(request.CostSource),
 	}
-	if res.MemoryBytes > 0 {
-		req.MemoryBytes = uint64(res.MemoryBytes)
+	if charge.MemoryBytes > 0 {
+		req.MemoryBytes = uint64(charge.MemoryBytes)
 	}
 	return req
 }

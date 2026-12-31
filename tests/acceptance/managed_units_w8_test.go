@@ -37,7 +37,7 @@ func TestManagedUnitsW8Components(t *testing.T) {
 			if err := manager.InstallController(t.Context(), wingd.LocalStartOptions{Home: host.SparkwingHome, Executable: host.Binary, Version: host.Version}); err != nil {
 				t.Fatal(err)
 			}
-			if err := manager.Refresh(t.Context(), host.Binary, "v1.2.4"); err != nil {
+			if err := manager.Refresh(t.Context(), wingd.LocalStartOptions{Executable: host.Binary, Version: "v1.2.4"}); err != nil {
 				t.Fatal(err)
 			}
 			units, err := manager.Inspect(t.Context())

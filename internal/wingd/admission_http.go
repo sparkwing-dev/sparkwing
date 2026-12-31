@@ -287,7 +287,7 @@ func (d *Daemon) requestAdmissionHTTP(w http.ResponseWriter, r *http.Request, su
 		if policy.Mode == admission.ModeOff {
 			ledgerCharge = wingwire.HostResources{}
 		}
-		request := requestFromWireWithMetadata(string(req.RunID), req.OwnerRunID, ledgerCharge, req.CostSource, req.Priority, req.Class, req.ExpectedP99MS)
+		request := requestFromWire(req, ledgerCharge)
 		request.RunArrival = first
 		if !req.NonBlocking {
 			request.Rank = req.Rank
