@@ -16,10 +16,11 @@ port-forward or SSH tunnel. See
 
 ## Local
 
-`sparkwing run` starts the local controller on demand and hosts the run in the
-CLI process. The controller owns SQLite, logs, secrets and local object storage
-under `~/.sparkwing/`. Its private socket checks the connecting OS user. Local
-mode needs no account, profile or network listener.
+`sparkwing run` starts the local controller on demand, and the local runner hosts
+the run; [Execution commands](local-execution.md#execution-commands) lists the
+invocations the CLI hosts instead. The controller owns SQLite, logs, secrets and
+local object storage under `~/.sparkwing/`. Its private socket checks the
+connecting OS user. Local mode needs no account or profile.
 
 ```bash
 sparkwing run build

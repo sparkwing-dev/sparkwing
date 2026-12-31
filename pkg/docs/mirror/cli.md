@@ -290,8 +290,10 @@ SDK programs speak node protocol v2 to a host. They do not run or inspect a
 pipeline independently. The host resolves the pinned SDK's verified engine before
 installation and planning. A matching node protocol is part of that engine.
 
-The local controller owns daemon lifecycle, state, queue and admission. A
-foreground CLI hosts its run. The controller owns detached consumption.
+The local controller owns daemon lifecycle, state, queue and admission. The local
+runner hosts a local run; [Execution
+commands](local-execution.md#execution-commands) lists the invocations the CLI
+hosts instead.
 Standalone CI runs the same controller runtime in process with its own home.
 An unavailable shared controller does not authorize a second writer to its home.
 

@@ -308,12 +308,13 @@ rather than treating every `409` as cancellation or lease loss.
 
 ## Direct runs and triggers
 
-`sparkwing run` hosts its run in the CLI. Runner-hosted runs have a run-host
-owner. Launcher placement has a controller owner and separate plan/eval/work
-executors. On Sparkwing Cloud, intake selects launcher placement for every
-executable run that names no runner, label, `here` or routed pool; any of those
-selects a runner-hosted or here owner. The local controller keeps the
-submitted dispatch. Owners decide graph readiness. Executors only execute their awards.
+The local runner hosts a local run; [Execution
+commands](local-execution.md#execution-commands) lists the invocations the CLI
+hosts instead. Runner-hosted runs have a run-host owner. Launcher placement has a
+controller owner and separate plan/eval/work executors. On Sparkwing Cloud,
+intake selects launcher placement for every executable run that names no runner,
+label, `here` or routed pool; any of those selects a runner-hosted or here owner.
+The local controller keeps the submitted dispatch. Owners decide graph readiness. Executors only execute their awards.
 Inline work stays with its run host. Other ready work is self-claimed or awarded
 to a matching runner or launcher.
 

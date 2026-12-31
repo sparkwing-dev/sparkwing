@@ -364,8 +364,8 @@ Linux host without systemd use a separate process session and stdio, so the
 runner has the login session, keychain access and privacy permissions of whatever
 started the controller. If macOS jobs need the desktop session, for example to
 sign code, install the controller with `sparkwing daemon install` or start it
-from the desktop rather than over SSH. Windows uses an embedded
-runner loop and does not have this process separation.
+from the desktop rather than over SSH. On Windows the controller starts the
+runner as a separate background process.
 
 A runner that cannot start does not stop the controller. Runs the CLI hosts,
 including `--allow-unadmitted`, keep working. The controller retries with

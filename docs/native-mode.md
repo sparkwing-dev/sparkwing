@@ -28,8 +28,10 @@ absent. Its project toolchain and hook survey checks still run. An incomplete in
 ## Controller lifecycle contract
 
 The local controller owns the state store, admission, queue and dashboard in one
-home. Local pipeline execution stays in the CLI process. Standalone CI uses the
-same runtime in process and must not open a home already owned by a controller.
+home. The local runner hosts a local run; [Execution
+commands](local-execution.md#execution-commands) lists the invocations the CLI
+hosts instead. Standalone CI uses the same runtime in process and must not open a
+home already owned by a controller.
 
 The OS account's default controller and installed login services remain running
 while idle. Private on-demand homes retire after 20 minutes without work or

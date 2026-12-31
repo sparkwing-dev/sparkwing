@@ -501,15 +501,13 @@ checkout's uncommitted changes with `--working-tree`):
 ```bash
 sparkwing run build                                    # run locally with local code
 sparkwing run build --ref main                      # build the main ref locally
-sparkwing pipeline trigger build --profile dev         # run on the "dev" cluster
+sparkwing pipeline trigger build --profile dev         # run on the "dev" controller
 sparkwing pipeline trigger build --profile dev --working-tree  # uncommitted changes on "dev"
-sparkwing pipeline trigger build --profile prod        # run on the "prod" cluster
+sparkwing pipeline trigger build --profile prod        # run on the "prod" controller
 ```
 
-Cluster names are profiles. `sparkwing profiles add` writes one; see
-[Sparkwing Cloud](#sparkwing-cloud). Sparkwing itself
-does not run in-cluster locally - clusters named by `--profile` are
-user-managed deploy targets, not local sparkwing deployments.
+A profile selects a controller connection. `sparkwing profiles add` writes one;
+see [Sparkwing Cloud](#sparkwing-cloud).
 
 ## Sparkwing Cloud
 
