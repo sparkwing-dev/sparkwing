@@ -61,7 +61,7 @@ type Command struct {
 var helpFlag = FlagSpec{
 	Name:  "help",
 	Short: "h",
-	Desc:  "Show help for this command (including hidden flags) and exit",
+	Desc:  "Show help for this command and exit",
 	Hot:   true,
 }
 

@@ -74,6 +74,9 @@ func TestCaptureWorktreeSnapshotPreservesExactWorkingTreeWithoutMutatingReposito
 			t.Fatalf("snapshot workspace mode = %v", info.Mode().Perm())
 		}
 	}
+	if snapshot.SHA == strings.TrimSpace(headBefore) {
+		t.Fatal("the snapshot is HEAD, without the working tree changes")
+	}
 	if got := runSnapshotGit(t, repo, "rev-parse", "HEAD"); got != headBefore {
 		t.Fatalf("HEAD changed: got %q want %q", got, headBefore)
 	}
