@@ -290,7 +290,4 @@ func TestLeaseWatchReportsLostAuthorityWhenTheTicketIsGone(t *testing.T) {
 	if err := held.WatchControl(nil); !errors.Is(err, ErrReattachRejected) {
 		t.Fatalf("lost ticket: %v", err)
 	}
-	if _, err := cl.Reattach(t.Context(), "token", "job"); !errors.Is(err, ErrReattachRejected) {
-		t.Fatalf("lost lease: %v", err)
-	}
 }

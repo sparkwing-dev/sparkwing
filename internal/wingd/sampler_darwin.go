@@ -170,11 +170,6 @@ func darwinTreeUsage(root int, tree []int, cpu map[int]float64, memoryByPID map[
 	return usage, memory, sampled, memoryMeasured
 }
 
-func darwinProcessCPUFractions(pids []int) (map[int]float64, bool) {
-	cpu, _, ok := darwinProcessResources(pids)
-	return cpu, ok
-}
-
 func darwinProcessResources(pids []int) (map[int]float64, map[int]uint64, bool) {
 	if len(pids) == 0 {
 		return nil, nil, false
