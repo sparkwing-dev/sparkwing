@@ -9,6 +9,7 @@ import {
   stepNameFromSection,
 } from "@/lib/logParser";
 import { findByData } from "@/lib/findByData";
+import { copyText } from "./copyText";
 import { ansiToHtml, stripAnsi } from "@/lib/ansi";
 import {
   deferOnce,
@@ -48,8 +49,8 @@ function DownloadButton({
 
 function CopyButton({ text, label }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
-  const handleCopy = useCallback(() => {
-    navigator.clipboard.writeText(text);
+  const handleCopy = useCallback(async () => {
+    if (!(await copyText(text))) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   }, [text]);

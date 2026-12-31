@@ -18,6 +18,18 @@ async function accessible(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 }
 
+test("a blocked copy of the team slug says so", async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new DOMException("denied", "NotAllowedError"));
+  });
+  await onboardingFixture(page);
+  await page.goto("/team/github");
+  await page.getByRole("button", { name: "Copy Team slug", exact: true }).click();
+  await expect(page.getByRole("button", { name: "dismiss" }).locator("xpath=preceding-sibling::span")).toHaveText([
+    "Copy failed: the browser refused clipboard access. Select the text and copy it yourself.",
+  ]);
+});
+
 for (const width of [1440, 390]) {
   test(`owner enables Actions with one explicit action and confirms an existing workflow at ${width}px`, async ({ page, context }) => {
     await page.setViewportSize({ width, height: 900 });

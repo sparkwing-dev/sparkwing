@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getPaused, releaseNode, type PauseState } from "@/lib/api";
+import { copyText } from "./copyText";
 
 export default function DebugPausePanel({
   runID,
@@ -79,7 +80,7 @@ export default function DebugPausePanel({
               </div>
               <div
                 className="font-mono text-[10px] text-[var(--muted)] cursor-pointer truncate"
-                onClick={() => navigator.clipboard.writeText(snippet)}
+                onClick={() => copyText(snippet)}
                 title="copy attach command"
               >
                 $ {snippet}

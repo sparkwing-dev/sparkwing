@@ -3,6 +3,7 @@
 
 import { openEventStream } from "@/lib/eventStream";
 import { findByData } from "@/lib/findByData";
+import { copyText } from "@/components/copyText";
 import {
   Suspense,
   memo,
@@ -1526,7 +1527,7 @@ function FilterableTimestamp({
           <button
             onClick={(e) => {
               e.stopPropagation();
-              navigator.clipboard.writeText(iso);
+              void copyText(iso);
               setOpen(false);
             }}
             className="px-2 py-0.5 rounded text-left text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--foreground)] border-t border-[var(--border)] mt-0.5 pt-1"
@@ -3188,7 +3189,7 @@ function RunDetailPane({
           </div>
           <span
             className="font-mono text-[var(--muted)] cursor-pointer hover:text-[var(--foreground)] min-w-0 max-w-full break-all"
-            onClick={() => navigator.clipboard.writeText(run.id)}
+            onClick={() => copyText(run.id)}
             title="copy run id"
           >
             #{run.id}
@@ -3799,12 +3800,10 @@ function SummaryCard({
   onToggle: () => void;
 }) {
   const [copied, setCopied] = useState(false);
-  const copy = () => {
-    if (typeof navigator === "undefined" || !navigator.clipboard) return;
-    navigator.clipboard.writeText(md).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1200);
-    });
+  const copy = async () => {
+    if (!(await copyText(md))) return;
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1200);
   };
   return (
     <div className="relative group">

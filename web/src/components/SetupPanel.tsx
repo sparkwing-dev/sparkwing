@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import type { Run } from "@/lib/api";
+import { copyText } from "./copyText";
 import { hasTimestamp, runElapsedMs, runStartedAt, runTimestamp } from "@/lib/runTime";
 import { fmtDateTime, fmtFullDate } from "@/lib/timeFormat";
 
@@ -17,8 +18,8 @@ function fmtMs(ms: number): string {
 
 function CopyButton({ value, label }: { value: string; label?: string }) {
   const [copied, setCopied] = useState(false);
-  const onClick = () => {
-    void navigator.clipboard.writeText(value);
+  const onClick = async () => {
+    if (!(await copyText(value))) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
@@ -154,7 +155,7 @@ export default function SetupPanel({
           >
             <span
               className="cursor-pointer hover:text-cyan-300"
-              onClick={() => navigator.clipboard.writeText(run.id)}
+              onClick={() => copyText(run.id)}
               title="copy run id"
             >
               {run.id}
