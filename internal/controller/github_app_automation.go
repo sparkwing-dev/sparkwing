@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
+	"github.com/sparkwing-dev/sparkwing/internal/apierrhttp"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/crons"
@@ -16,6 +18,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/pkg/projectconfig"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 type githubAppAutomationPipeline struct {
@@ -40,6 +43,8 @@ type githubAppAutomationPreview struct {
 	Error          string                        `json:"error,omitempty"`
 	Pipelines      []githubAppAutomationPipeline `json:"pipelines"`
 	Skipped        []githubAppAutomationSkipped  `json:"skipped"`
+
+	unavailable error
 }
 
 type githubAppAutomationSkipped struct {
@@ -107,7 +112,7 @@ func (s *Server) githubAppAutomationPreview(ctx context.Context, tenant *store.T
 	}
 	snapshot, err := s.githubApp.client.FileAtDefaultHead(ctx, in.InstallationID, repo.ID, repo.Owner, repo.Name, ".sparkwing/"+projectconfig.Filename)
 	if err != nil {
-		out.Status = "unavailable"
+		out.Status, out.unavailable = "unavailable", fmt.Errorf("read repository configuration from GitHub: %w", err)
 		out.Error = "GitHub could not read the repository configuration; retry discovery"
 		return out, nil //nolint:nilerr // Discovery failure is a valid preview status, not a failed preview request.
 	}
@@ -239,6 +244,12 @@ func (s *Server) handleGitHubAppAutomation(w http.ResponseWriter, r *http.Reques
 	out, err := s.githubAppAutomationPreview(r.Context(), tenant, in, repo)
 	if err != nil {
 		return engineLookupError(err)
+	}
+	if out.unavailable != nil {
+		apierrhttp.NoteResponseError(w, out.unavailable)
+		if r.Method == http.MethodPut {
+			return apierrhttp.Write(w, &apierr.Error{Code: hosterr.Unavailable, Message: out.Error})
+		}
 	}
 	if r.Method == http.MethodPut {
 		if out.Status != "ready" {

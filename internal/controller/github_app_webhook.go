@@ -665,7 +665,7 @@ func (s *Server) handleGitHubAppRunEvent(w http.ResponseWriter, r *http.Request,
 				} else {
 					apierrhttp.NoteResponseError(w, errors.New(preview.Error))
 				}
-				s.logger.Warn("github app repository automation unavailable", "team", string(in.Team), "repo", repo.Slug(), "status", preview.Status, "error", preview.Error, "err", err)
+				s.logger.Warn("github app repository automation unavailable", "team", string(in.Team), "repo", repo.Slug(), "status", preview.Status, "error", preview.Error, "err", errors.Join(err, preview.unavailable))
 				if len(planned) == 0 {
 					if err != nil {
 						s.writeInternalError(w, r, "discover repository automation", err)
