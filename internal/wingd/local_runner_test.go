@@ -8,12 +8,15 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 
+	"github.com/sparkwing-dev/sparkwing/internal/crontimer"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
+	"github.com/sparkwing-dev/sparkwing/internal/paths"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
@@ -461,4 +464,44 @@ func (f *runnerHTTPFixture) LocalRunnerProcesses(context.Context, string) ([]loc
 		return nil, nil
 	}
 	return []localhostwire.LocalRunnerInstance{f.instance}, nil
+}
+
+func TestForcedStopKeepsTheRunnersWorkWhileASessionRecordCannotBeRead(t *testing.T) {
+	d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
+	t.Cleanup(func() { d.shutdownWithReason("fixture cleanup") })
+	d.runnerHost = crontimer.Host{GOOS: "darwin", SparkwingHome: d.layout.home}
+	runner := &runnerHTTPFixture{instance: localhostwire.LocalRunnerInstance{ID: "runner", State: "active"}}
+	d.cfg.Runs = runner
+	damaged := filepath.Join(paths.PathsAt(d.layout.home).SessionLedgerDir(), "run", "job", "4242-4343.json")
+	if err := os.MkdirAll(filepath.Dir(damaged), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(damaged, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stop := func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		d.controllerHTTP(http.NotFoundHandler()).ServeHTTP(w, controllerHTTPRequest(t, http.MethodPost, "drain-force", "", true))
+		return w
+	}
+
+	if w := stop(); w.Code == http.StatusOK || !strings.Contains(w.Body.String(), damaged) {
+		t.Errorf("forced stop = %d %s, want a failure that names %s", w.Code, w.Body, damaged)
+	} else {
+		for _, want := range []string{"the runners are ended but their work is still held", "repair that path, or clean up what it tracks and delete it; to finish, retry sparkwing daemon stop --force"} {
+			if !strings.Contains(w.Body.String(), want) {
+				t.Errorf("forced stop said %s, want %q", w.Body, want)
+			}
+		}
+	}
+	if runner.instance.State != "active" {
+		t.Errorf("runner = %s, want its work kept while its session may still run", runner.instance.State)
+	}
+
+	if err := os.Remove(damaged); err != nil {
+		t.Fatal(err)
+	}
+	if w := stop(); w.Code != http.StatusOK || runner.instance.State != "stopped" {
+		t.Errorf("forced stop after the repair = %d %s, runner %s", w.Code, w.Body, runner.instance.State)
+	}
 }

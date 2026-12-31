@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/paths"
+	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
 )
 
 // Handle names what the sweep must kill to end the session.
@@ -161,16 +162,26 @@ func (l *Ledger) Record(rec Record) (func(), error) {
 	return func() { _ = os.Remove(final) }, nil
 }
 
-// List reads every record. A file that is not a record is skipped, never
-// fatal, so one bad write cannot hide the rest.
+var errUnusableHandle = errors.New("the record names no session this system can end")
+
+func unusableRecord(err error) error {
+	return fmt.Errorf("could not use a session record: %w; repair that path, or clean up what it tracks and delete it", err)
+}
+
+// List reads every record. One that cannot be read or decoded, or that names no
+// run, is reported in the error beside the records that could be used.
 func (l *Ledger) List() ([]Record, error) {
 	var out []Record
-	err := filepath.WalkDir(l.dir, func(path string, d fs.DirEntry, err error) error {
+	var unread []error
+	report := func(err error) {
+		if !errors.Is(err, fs.ErrNotExist) {
+			unread = append(unread, unusableRecord(err))
+		}
+	}
+	walkErr := filepath.WalkDir(l.dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil
-			}
-			return err
+			report(err)
+			return nil
 		}
 		if d.IsDir() || !strings.HasSuffix(d.Name(), ".json") {
 			return nil
@@ -178,21 +189,24 @@ func (l *Ledger) List() ([]Record, error) {
 		// #nosec G122 -- The process-cleanup ledger lives in the local operator's private state directory.
 		data, err := os.ReadFile(path)
 		if err != nil {
+			report(err)
 			return nil
 		}
 		var rec Record
-		if json.Unmarshal(data, &rec) != nil || rec.Run == "" {
+		if err := json.Unmarshal(data, &rec); err != nil {
+			report(fmt.Errorf("decode %s: %w", path, err))
+			return nil
+		}
+		if rec.Run == "" {
+			report(fmt.Errorf("%s names no run", path))
 			return nil
 		}
 		rec.path = path
 		out = append(out, rec)
 		return nil
 	})
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
 	sort.Slice(out, func(i, j int) bool { return out[i].path < out[j].path })
-	return out, nil
+	return out, errors.Join(append(unread, walkErr)...)
 }
 
 // Verdict is what the sweep decided for one record.
@@ -231,12 +245,10 @@ type SweepOptions struct {
 }
 
 // Sweep ends every session whose owner is gone and removes its record.
-// Records whose owner still runs are left alone.
+// Records whose owner still runs are left alone. An error can come with the
+// outcomes of the records that were read.
 func (l *Ledger) Sweep(ctx context.Context, opts SweepOptions) ([]Outcome, error) {
-	records, err := l.List()
-	if err != nil {
-		return nil, err
-	}
+	records, listErr := l.List()
 	var out []Outcome
 	for _, rec := range records {
 		if opts.Run != "" && rec.Run != opts.Run {
@@ -246,7 +258,7 @@ func (l *Ledger) Sweep(ctx context.Context, opts SweepOptions) ([]Outcome, error
 			continue
 		}
 		if err := ctx.Err(); err != nil {
-			return out, err
+			return out, errors.Join(listErr, err)
 		}
 		o := Outcome{
 			Run: rec.Run, Node: rec.Node, OwnerPID: rec.OwnerPID,
@@ -273,13 +285,18 @@ func (l *Ledger) Sweep(ctx context.Context, opts SweepOptions) ([]Outcome, error
 			if o.Err != nil {
 				o.Verdict = verdictFailed
 			}
+			if errors.Is(o.Err, procgroup.ErrInvalidSessionIdentity) || errors.Is(o.Err, errUnusableHandle) {
+				o.Err = unusableRecord(fmt.Errorf("%s: %w", rec.path, o.Err))
+			}
 			// A library cleanup is attempted once in doctor's environment.
 			// Keep failed process handles because core owns their termination.
 			if o.Err == nil || rec.Handle.Kind == "command" {
-				_ = os.Remove(rec.path)
+				if err := os.Remove(rec.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					o.Err = errors.Join(o.Err, fmt.Errorf("could not remove the session record, so the next cleanup handles it again until you delete it: %w", err))
+				}
 			}
 		}
 		out = append(out, o)
 	}
-	return out, nil
+	return out, listErr
 }

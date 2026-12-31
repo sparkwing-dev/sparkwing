@@ -21,6 +21,9 @@ var ErrProcessAbsent = errors.New("process is absent")
 // ErrSessionLeaderReused reports live members under a different leader incarnation.
 var ErrSessionLeaderReused = errors.New("live members after leader identity reuse")
 
+// ErrInvalidSessionIdentity reports an identity that names no session.
+var ErrInvalidSessionIdentity = errors.New("invalid guarded session identity")
+
 var sessionProcessTable = processTable
 
 var sessionIdentityLookup = sessionIdentity
@@ -309,7 +312,11 @@ func (c *sessionCleanup) settleExits(inspect func([]Info) (bool, error)) (bool, 
 
 func validateSessionIdentity(identity SessionIdentity) error {
 	if identity.LeaderPID <= 1 || identity.SessionID != identity.LeaderPID || identity.BirthToken == "" {
-		return fmt.Errorf("invalid guarded session identity")
+		token := "a birth token"
+		if identity.BirthToken == "" {
+			token = "no birth token"
+		}
+		return fmt.Errorf("%w: leader pid %d, session id %d, %s", ErrInvalidSessionIdentity, identity.LeaderPID, identity.SessionID, token)
 	}
 	return nil
 }

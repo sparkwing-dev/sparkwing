@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -586,4 +587,16 @@ func terminateForTest(g *Group) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	_ = g.Terminate(ctx, 20*time.Millisecond)
+}
+
+func TestAnUnusableSessionIdentityIsRefusedWithWhatItHolds(t *testing.T) {
+	for want, identity := range map[string]SessionIdentity{
+		"leader pid 4242, session id 4243, a birth token":  {LeaderPID: 4242, SessionID: 4243, BirthToken: "private"},
+		"leader pid 4242, session id 4242, no birth token": {LeaderPID: 4242, SessionID: 4242},
+	} {
+		err := validateSessionIdentity(identity)
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "private") {
+			t.Errorf("refusal = %v, want %q", err, want)
+		}
+	}
 }
