@@ -71,7 +71,7 @@ type analysis struct {
 	file     string
 	typeName string
 	imports  map[string]string
-	builders map[string]string
+	builders map[string]bool
 	helpers  map[string]helperFunc
 	visited  map[string]bool
 	depth    int
@@ -136,10 +136,8 @@ func (a *analysis) followSamePackageCall(call *ast.CallExpr) {
 	a.findings = append(a.findings, sub.findings...)
 }
 
-// collectBuilders records which SDK constructor each local variable holds, so
-// a chain split across statements is checked like a single expression.
 func (a *analysis) collectBuilders(body *ast.BlockStmt) {
-	a.builders = map[string]string{}
+	a.builders = map[string]bool{}
 	ast.Inspect(body, func(n ast.Node) bool {
 		as, ok := n.(*ast.AssignStmt)
 		if !ok || len(as.Lhs) != 1 || len(as.Rhs) != 1 {
@@ -153,12 +151,12 @@ func (a *analysis) collectBuilders(body *ast.BlockStmt) {
 		if root == nil || !a.isJobConstructor(root) {
 			return true
 		}
-		a.builders[id.Name] = selectorOf(root.Fun).Sel.Name
+		a.builders[id.Name] = true
 		return true
 	})
 }
 
-var sdkIOFuncs = map[string]struct{}{"Bash": {}, "Exec": {}, "Shell": {}}
+var sdkIOFuncs = map[string]struct{}{"Bash": {}, "Exec": {}}
 
 var osIOFuncs = map[string]struct{}{
 	"ReadFile": {}, "WriteFile": {}, "Open": {}, "OpenFile": {}, "Create": {},
@@ -215,14 +213,13 @@ func (a *analysis) checkRuntimeBranch(call *ast.CallExpr) {
 	if sel == nil {
 		return
 	}
-	if sel.Sel.Name == "IsLocal" {
-		a.add(rulePlanRuntimeBranch, call.Pos(),
-			"Plan() must be deterministic: IsLocal() branches the DAG on where it runs. Use a job-level SkipIf / Requires or a pipeline guard instead.")
-		return
-	}
 	pkg, ok := sel.X.(*ast.Ident)
 	if !ok {
 		return
+	}
+	if isSDKPath(a.imports[pkg.Name]) && sel.Sel.Name == "Runner" {
+		a.add(rulePlanRuntimeBranch, call.Pos(),
+			"Plan() must be deterministic: "+pkg.Name+".Runner() returns the runner that builds the DAG, which differs between processes. Use a job-level SkipIf / Requires or a pipeline guard instead.")
 	}
 	if a.imports[pkg.Name] == "os" && (sel.Sel.Name == "Getenv" || sel.Sel.Name == "LookupEnv") {
 		a.add(rulePlanRuntimeBranch, call.Pos(),
@@ -265,30 +262,17 @@ func (a *analysis) checkExprStmt(es *ast.ExprStmt) {
 
 func (a *analysis) checkChain(expr ast.Expr) {
 	root, base, methods := a.unwindChain(expr)
-	constructor := ""
-	switch {
-	case root != nil && a.isJobConstructor(root):
-		constructor = selectorOf(root.Fun).Sel.Name
-	case base != nil:
-		constructor = a.builders[base.Name]
-	}
-	if constructor == "" {
-		return
-	}
-	if constructor == "JobFanOutDynamic" {
-		a.checkDynamicGroup(methods)
+	constructed := root != nil && a.isJobConstructor(root)
+	if !constructed && (base == nil || !a.builders[base.Name]) {
 		return
 	}
 	inline := false
-	var labelCalls, placementCalls []*ast.CallExpr
+	var labelCalls []*ast.CallExpr
 	for _, m := range methods {
 		switch methodName(m) {
 		case "Inline":
 			inline = true
 		case "Requires", "Prefers":
-			labelCalls = append(labelCalls, m)
-			placementCalls = append(placementCalls, m)
-		case "WhenRunner":
 			labelCalls = append(labelCalls, m)
 		}
 	}
@@ -302,49 +286,9 @@ func (a *analysis) checkChain(expr ast.Expr) {
 			}
 		}
 	}
-	if inline && len(placementCalls) > 0 {
-		a.add(ruleRunnerLabel, placementCalls[0].Pos(),
-			"job is Inline() (in-process) yet declares "+methodName(placementCalls[0])+"; a runner label can never be honored on an inline job.")
-	}
-	a.checkGroupCache(constructor, methods)
-}
-
-// groupReaders are the JobGroup methods that read the group rather than
-// configure its members, so they mean the same thing on a dynamic group.
-var groupReaders = map[string]struct{}{
-	"Name": {}, "Members": {}, "Dynamic": {}, "Ready": {}, "Err": {},
-}
-
-func (a *analysis) checkDynamicGroup(methods []*ast.CallExpr) {
-	for _, m := range methods {
-		name := methodName(m)
-		if _, read := groupReaders[name]; read || name == "" {
-			continue
-		}
-		msg := name + "() on a JobFanOutDynamic group is dropped: every JobGroup setter applies to the " +
-			"members present when it is called, and a dynamic group has none until its source completes. " +
-			"Configure the generated jobs from the value the fan-out callback returns."
-		if name == "Requires" || name == "Prefers" || name == "WhenRunner" {
-			msg += " That Workable can declare its own labels through the " + name + "Provider interface."
-		}
-		a.add(ruleDynamicGroupInert, m.Pos(), msg)
-	}
-}
-
-func (a *analysis) checkGroupCache(constructor string, methods []*ast.CallExpr) {
-	switch constructor {
-	case "JobFanOut", "GroupJobs":
-	default:
-		return
-	}
-	for _, m := range methods {
-		if methodName(m) != "Memoize" {
-			continue
-		}
-		a.add(ruleGroupCacheShared, m.Pos(),
-			"Memoize() here applies one key to every member of "+constructor+
-				", so the members share a cache entry and replay each other's results; "+
-				"key them individually by ranging over the group's Members().")
+	if inline && len(labelCalls) > 0 {
+		a.add(ruleRunnerLabel, labelCalls[0].Pos(),
+			"job is Inline() (in-process) yet declares "+methodName(labelCalls[0])+"; a runner label can never be honored on an inline job.")
 	}
 }
 
@@ -358,7 +302,7 @@ func (a *analysis) isJobConstructor(call *ast.CallExpr) bool {
 		return false
 	}
 	switch sel.Sel.Name {
-	case "Job", "JobFanOut", "JobFanOutDynamic", "JobApproval", "GroupJobs":
+	case "Job", "JobFanOut", "GroupJobs":
 		return true
 	}
 	return false

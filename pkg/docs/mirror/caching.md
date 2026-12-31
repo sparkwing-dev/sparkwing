@@ -94,8 +94,8 @@ plan
 A TypeScript output read needs a declared edge, so the deploy job also names
 `build` in `.needs`.
 
-Choose stable key parts that distinguish different work. Each member of a group
-needs its own key when its inputs differ.
+Choose stable key parts that distinguish different work. Each job's memo is its
+own; see [Memo keys](authoring-pipelines.md#memo-keys).
 
 ## What a cache hit skips
 

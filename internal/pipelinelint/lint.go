@@ -12,8 +12,6 @@ const (
 	ruleRunnerLabel       = "runner-label"
 	ruleUnusedRef         = "unused-ref"
 	ruleGuardMisuse       = "guard-misuse"
-	ruleGroupCacheShared  = "group-cache-shared"
-	ruleDynamicGroupInert = "dynamic-group-inert"
 )
 
 type Finding struct {
@@ -40,13 +38,13 @@ func Rules() []RuleDoc {
 		},
 		{
 			Name:    rulePlanRuntimeBranch,
-			Forbids: "branching on the runtime environment (os.Getenv, runtime.GOOS/GOARCH, IsLocal) in the Plan() body",
+			Forbids: "branching on the runtime environment (os.Getenv, runtime.GOOS/GOARCH, sparkwing.Runner) in the Plan() body",
 			Why:     "Plan() must be deterministic so explain and dispatch agree on the shape. A Plan that branches on the host environment renders a different DAG depending on where it runs. Express the condition as a job-level SkipIf / Requires or a pipeline guard instead.",
 		},
 		{
 			Name:    ruleRunnerLabel,
-			Forbids: "blank runner labels on Requires/Prefers/WhenRunner, and Inline jobs that also declare Requires/Prefers",
-			Why:     "A label the author wrote reads as a constraint either way, and neither shape is one: an empty string is dropped when labels are normalized, so the term vanishes, and a whitespace label survives and matches no runner, so the term can never be satisfied. An Inline job runs in-process, where Requires and Prefers select nothing; declaring both signals confused placement intent. WhenRunner is honored on an inline job, matched against the inline runner, so it is not flagged there.",
+			Forbids: "blank runner labels on Requires/Prefers, and Inline jobs that also declare Requires/Prefers",
+			Why:     "A label the author wrote reads as a constraint either way, and neither shape is one: an empty string is dropped when labels are normalized, so the term vanishes, and a whitespace label survives and matches no runner, so the term can never be satisfied. An Inline job runs in-process, where Requires and Prefers select nothing; declaring both signals confused placement intent.",
 		},
 		{
 			Name:    ruleUnusedRef,
@@ -54,19 +52,9 @@ func Rules() []RuleDoc {
 			Why:     "A Ref is the typed handle a downstream job reads an upstream's output through. Creating one and throwing it away is dead code: either wire it into a job (as a field or closure capture) or drop the producing edge.",
 		},
 		{
-			Name:    ruleGroupCacheShared,
-			Forbids: "Memoize() applied to a fan-out or grouped set of jobs",
-			Why:     "A group's Memoize applies one key function to every member, so the members share a single cache entry and replay each other's results -- a matrix over Go 1.23 and 1.24 would store one pass and reuse it for both, which looks like a fast green build and is not a build at all. Key each member instead: range over JobGroup.Members() and call Memoize on the *JobNode.",
-		},
-		{
-			Name:    ruleDynamicGroupInert,
-			Forbids: "JobGroup setters applied to a JobFanOutDynamic result",
-			Why:     "A dynamic group has no members until its source job completes, and every JobGroup setter -- Memoize, Requires, Retry, Needs, Env, and the rest -- applies to the members present when it is called. On a dynamic group that is none of them, so the call compiles, reads as configuration, and changes nothing. Configure the generated jobs from the value the fan-out callback returns; Requires, Prefers, and WhenRunner have provider interfaces a Workable can implement.",
-		},
-		{
 			Name:    ruleGuardMisuse,
-			Forbids: "pipeline guards that can never be satisfied together",
-			Why:     "A token in both require and reject, require listing both where:local and where:controller, or a duplicate token, all describe a pipeline that can never dispatch. Guards are validated for syntax at load; this catches unsatisfiable combinations.",
+			Forbids: "pipeline guards that can never be satisfied together, and duplicate guard tokens",
+			Why:     "A token in both when and unless, or a when listing both where:local and where:controller, describes a pipeline that can never dispatch. A duplicate token is redundant. Guards are validated for syntax at load; this catches unsatisfiable combinations.",
 		},
 	}
 }
@@ -106,8 +94,8 @@ func guardFindings(p *pipelines.Pipeline) []Finding {
 	require := p.Guards.Require
 	reject := p.Guards.Reject
 
-	out = append(out, dupGuardFindings(p.Name, "require", require)...)
-	out = append(out, dupGuardFindings(p.Name, "reject", reject)...)
+	out = append(out, dupGuardFindings(p.Name, "when", require)...)
+	out = append(out, dupGuardFindings(p.Name, "unless", reject)...)
 
 	rejectSet := map[string]struct{}{}
 	for _, t := range reject {
@@ -120,12 +108,12 @@ func guardFindings(p *pipelines.Pipeline) []Finding {
 				continue
 			}
 			seenContradiction[t] = struct{}{}
-			add("guard " + quote(t) + " is in both require and reject; the pipeline can never dispatch")
+			add("guard " + quote(t) + " is in both when and unless; the pipeline can never dispatch")
 		}
 	}
 
 	if containsToken(require, "where:local") && containsToken(require, "where:controller") {
-		add("require lists both where:local and where:controller, which are mutually exclusive; the pipeline can never dispatch")
+		add("when lists both where:local and where:controller, which are mutually exclusive; the pipeline can never dispatch")
 	}
 	return out
 }

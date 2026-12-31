@@ -3,6 +3,7 @@ package pipelinelint
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -105,22 +106,45 @@ func TestPlanIO_AllowsIOInsideJobAndSkipIfClosures(t *testing.T) {
 	}
 }
 
-func TestPlanRuntimeBranch_FlagsEnvAndRuntimeAndIsLocal(t *testing.T) {
-	src := fixtureHeader + `func (p *P) Plan(_ context.Context, plan *sparkwing.Plan, _ sparkwing.NoInputs, rc sparkwing.RunContext) error {
-	if os.Getenv("ENV") == "prod" {
-		sparkwing.Job(plan, "a", nil)
-	}
-	if runtime.GOOS == "linux" {
-		sparkwing.Job(plan, "b", nil)
-	}
-	if rc.IsLocal() {
-		sparkwing.Job(plan, "c", nil)
+func TestPlanRuntimeBranch(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		condition string
+		want      []string
+	}{
+		{"environment variable", `os.Getenv("ENV") == "prod"`, []string{rulePlanRuntimeBranch}},
+		{"operating system", `runtime.GOOS == "linux"`, []string{rulePlanRuntimeBranch}},
+		{"granted runner", `sparkwing.Runner(ctx).HasLabel("local")`, []string{rulePlanRuntimeBranch}},
+		{"path check", `filepath.IsLocal("build/out")`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := `package jobs
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+
+	"github.com/sparkwing-dev/sparkwing/sparkwing"
+)
+
+type P struct{ sparkwing.Base }
+
+func (p *P) Plan(ctx context.Context, plan *sparkwing.Plan, _ sparkwing.NoInputs, _ sparkwing.RunContext) error {
+	if ` + tc.condition + ` {
+		sparkwing.Job(plan, "a", func(context.Context) error { return nil })
 	}
 	return nil
 }`
-	findings := lintSource(t, src)
-	if got := countRule(findings, rulePlanRuntimeBranch); got != 3 {
-		t.Fatalf("plan-runtime-branch findings = %d, want 3: %+v", got, findings)
+			var got []string
+			for _, f := range lintSource(t, src) {
+				got = append(got, f.Rule)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("rules = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -217,41 +241,43 @@ func TestAnalyzeSource_TagsFindingWithReceiverType(t *testing.T) {
 	}
 }
 
-func TestGuardMisuse_RequireAndRejectSameToken(t *testing.T) {
-	cfg := &pipelines.Config{Pipelines: []pipelines.Pipeline{{
-		Name:       "deploy",
-		Entrypoint: "Deploy",
-		Guards: pipelines.Guards{
-			Require: []string{"where:controller"},
-			Reject:  []string{"where:controller"},
+func TestGuardMisuse(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		guards string
+		want   string
+	}{
+		{
+			"token in both lists",
+			"{when: ['where:controller'], unless: ['where:controller']}",
+			`guard "where:controller" is in both when and unless; the pipeline can never dispatch`,
 		},
-	}}}
-	findings := analyzeGuards(cfg)
-	if got := countRule(findings, ruleGuardMisuse); got != 1 {
-		t.Fatalf("guard-misuse findings = %d, want 1: %+v", got, findings)
-	}
-}
-
-func TestGuardMisuse_LocalAndControllerBothRequired(t *testing.T) {
-	cfg, err := projectconfig.Parse([]byte("pipelines: [{name: deploy, entrypoint: Deploy, guards: {when: [where:local, where:controller]}}]"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	findings := analyzeGuards(cfg.Registry())
-	if got := countRule(findings, ruleGuardMisuse); got != 1 {
-		t.Fatalf("guard-misuse findings = %d, want 1: %+v", got, findings)
-	}
-}
-
-func TestGuardMisuse_DuplicateToken(t *testing.T) {
-	cfg := &pipelines.Config{Pipelines: []pipelines.Pipeline{{
-		Name:       "deploy",
-		Entrypoint: "Deploy",
-		Guards:     pipelines.Guards{Require: []string{"git:branch=main", "git:branch=main"}},
-	}}}
-	findings := analyzeGuards(cfg)
-	if got := countRule(findings, ruleGuardMisuse); got != 1 {
-		t.Fatalf("guard-misuse findings = %d, want 1: %+v", got, findings)
+		{
+			"both locations",
+			"{when: ['where:local', 'where:controller']}",
+			"when lists both where:local and where:controller, which are mutually exclusive; the pipeline can never dispatch",
+		},
+		{
+			"duplicate in when",
+			"{when: ['git:branch=main', 'git:branch=main']}",
+			`duplicate guard "git:branch=main" in when`,
+		},
+		{
+			"duplicate in unless",
+			"{unless: ['git:branch=main', 'git:branch=main']}",
+			`duplicate guard "git:branch=main" in unless`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := projectconfig.Parse([]byte("pipelines: [{name: deploy, entrypoint: Deploy, guards: " + tc.guards + "}]"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []Finding{{Rule: ruleGuardMisuse, Pipeline: "deploy", Message: tc.want}}
+			if got := analyzeGuards(cfg.Registry()); !slices.Equal(got, want) {
+				t.Fatalf("findings = %+v, want %+v", got, want)
+			}
+		})
 	}
 }
 
@@ -270,7 +296,6 @@ func TestRules_EveryRuleIsDocumented(t *testing.T) {
 	want := map[string]bool{
 		rulePlanIO: false, rulePlanRuntimeBranch: false, ruleRunnerLabel: false,
 		ruleUnusedRef: false, ruleGuardMisuse: false,
-		ruleGroupCacheShared: false, ruleDynamicGroupInert: false,
 	}
 	for _, d := range Rules() {
 		if _, ok := want[d.Name]; !ok {
@@ -310,128 +335,6 @@ func TestAnalyze_SortsFindingsByLocation(t *testing.T) {
 	}
 }
 
-func TestGroupCacheShared(t *testing.T) {
-	const src = `package jobs
-
-import (
-	"context"
-
-	sw "github.com/sparkwing-dev/sparkwing/sparkwing"
-)
-
-type P struct{ sw.Base }
-
-func (P) Plan(ctx context.Context, plan *sw.Plan, _ sw.NoInputs, run sw.RunContext) error {
-	sw.JobFanOut(plan, "matrix", []string{"1.23", "1.24"}, func(v string) (string, any) {
-		return v, nil
-	}).Memoize(func(ctx context.Context) (sw.CacheKey, error) { return sw.Key("tests"), nil })
-	return nil
-}
-`
-	findings := lintSource(t, src)
-	var got int
-	for _, f := range findings {
-		if f.Rule == ruleGroupCacheShared {
-			got++
-			if !strings.Contains(f.Message, "Members()") {
-				t.Errorf("finding does not name the way out: %q", f.Message)
-			}
-		}
-	}
-	if got != 1 {
-		t.Fatalf("got %d %s findings, want 1: %+v", got, ruleGroupCacheShared, findings)
-	}
-}
-
-func TestSingleJobCacheIsClean(t *testing.T) {
-	const src = `package jobs
-
-import (
-	"context"
-
-	sw "github.com/sparkwing-dev/sparkwing/sparkwing"
-)
-
-type P struct{ sw.Base }
-
-func (P) Plan(ctx context.Context, plan *sw.Plan, _ sw.NoInputs, run sw.RunContext) error {
-	sw.Job(plan, "test", &T{}).Memoize(func(ctx context.Context) (sw.CacheKey, error) { return sw.Key("tests"), nil })
-	return nil
-}
-
-type T struct{ sw.Base }
-`
-	for _, f := range lintSource(t, src) {
-		if f.Rule == ruleGroupCacheShared {
-			t.Errorf("flagged a single-job Cache: %+v", f)
-		}
-	}
-}
-
-func TestDynamicGroupInert_FlagsEverySetter(t *testing.T) {
-	const src = `package jobs
-
-import (
-	"context"
-
-	sw "github.com/sparkwing-dev/sparkwing/sparkwing"
-)
-
-type P struct{ sw.Base }
-
-func (P) Plan(ctx context.Context, plan *sw.Plan, _ sw.NoInputs, run sw.RunContext) error {
-	shards := sw.Job(plan, "discover", &T{})
-	sw.JobFanOutDynamic(plan, "matrix", shards, func(v string) (string, any) {
-		return v, nil
-	}).Memoize(func(ctx context.Context) (sw.CacheKey, error) { return sw.Key("tests"), nil }).Requires("gpu")
-	return nil
-}
-
-type T struct{ sw.Base }
-`
-	findings := lintSource(t, src)
-	if got := countRule(findings, ruleDynamicGroupInert); got != 2 {
-		t.Fatalf("got %d %s findings, want 2: %+v", got, ruleDynamicGroupInert, findings)
-	}
-	if got := countRule(findings, ruleGroupCacheShared); got != 0 {
-		t.Fatalf("a dynamic group has no members to share a cache entry; got %d %s findings", got, ruleGroupCacheShared)
-	}
-	for _, f := range findings {
-		if f.Rule == ruleDynamicGroupInert && strings.Contains(f.Message, "Requires") &&
-			!strings.Contains(f.Message, "RequiresProvider") {
-			t.Errorf("the label finding does not name the way out: %q", f.Message)
-		}
-	}
-}
-
-func TestDynamicGroupInert_ReadersAreClean(t *testing.T) {
-	const src = `package jobs
-
-import (
-	"context"
-
-	sw "github.com/sparkwing-dev/sparkwing/sparkwing"
-)
-
-type P struct{ sw.Base }
-
-func (P) Plan(ctx context.Context, plan *sw.Plan, _ sw.NoInputs, run sw.RunContext) error {
-	shards := sw.Job(plan, "discover", &T{})
-	matrix := sw.JobFanOutDynamic(plan, "matrix", shards, func(v string) (string, any) {
-		return v, nil
-	})
-	sw.Job(plan, "collect", &T{}).Needs(matrix)
-	_ = matrix.Members()
-	return nil
-}
-
-type T struct{ sw.Base }
-`
-	if got := countRule(lintSource(t, src), ruleDynamicGroupInert); got != 0 {
-		t.Fatalf("reading a dynamic group is not configuring it; got %d findings", got)
-	}
-}
-
 func TestChainSplitAcrossStatementsIsChecked(t *testing.T) {
 	const src = `package jobs
 
@@ -444,49 +347,14 @@ import (
 type P struct{ sw.Base }
 
 func (P) Plan(ctx context.Context, plan *sw.Plan, _ sw.NoInputs, run sw.RunContext) error {
-	matrix := sw.JobFanOut(plan, "matrix", []string{"1.23", "1.24"}, func(v string) (string, any) {
-		return v, nil
-	})
-	matrix.Memoize(func(ctx context.Context) (sw.CacheKey, error) { return sw.Key("tests"), nil })
-
-	shards := sw.Job(plan, "discover", &T{})
-	dyn := sw.JobFanOutDynamic(plan, "dyn", shards, func(v string) (string, any) {
-		return v, nil
-	})
-	dyn.Retry(3)
+	build := sw.Job(plan, "build", func(context.Context) error { return nil })
+	build.Requires("")
 	return nil
 }
-
-type T struct{ sw.Base }
 `
 	findings := lintSource(t, src)
-	if got := countRule(findings, ruleGroupCacheShared); got != 1 {
-		t.Fatalf("got %d %s findings for a group memoized on the next line, want 1: %+v", got, ruleGroupCacheShared, findings)
-	}
-	if got := countRule(findings, ruleDynamicGroupInert); got != 1 {
-		t.Fatalf("got %d %s findings for a dynamic group configured on the next line, want 1: %+v", got, ruleDynamicGroupInert, findings)
-	}
-}
-
-func TestRunnerLabel_FlagsBlankWhenRunnerLabel(t *testing.T) {
-	src := fixtureHeader + `func (p *P) Plan(_ context.Context, plan *sparkwing.Plan, _ sparkwing.NoInputs, _ sparkwing.RunContext) error {
-	sparkwing.Job(plan, "a", nil).WhenRunner("")
-	return nil
-}`
-	findings := lintSource(t, src)
 	if got := countRule(findings, ruleRunnerLabel); got != 1 {
-		t.Fatalf("runner-label findings = %d, want 1: %+v", got, findings)
-	}
-}
-
-func TestRunnerLabel_InlineWithWhenRunnerIsClean(t *testing.T) {
-	src := fixtureHeader + `func (p *P) Plan(_ context.Context, plan *sparkwing.Plan, _ sparkwing.NoInputs, _ sparkwing.RunContext) error {
-	sparkwing.Job(plan, "a", nil).Inline().WhenRunner("local")
-	return nil
-}`
-	findings := lintSource(t, src)
-	if got := countRule(findings, ruleRunnerLabel); got != 0 {
-		t.Fatalf("WhenRunner is matched against the inline runner; got %d findings: %+v", got, findings)
+		t.Fatalf("got %d %s findings for a job labeled on the next line, want 1: %+v", got, ruleRunnerLabel, findings)
 	}
 }
 
@@ -513,7 +381,8 @@ func TestPlanIO_FollowingAPlanIntoASamePackageHelper(t *testing.T) {
 		{
 			name: "a helper called twice is reported once, where it is written",
 			files: map[string]string{"pipeline.go": plan(
-				"\tif err := describe(ctx); err != nil {\n\t\treturn err\n\t}\n\treturn describe(ctx)\n") +
+				"\tif err := describe(ctx); err != nil {\n\t\treturn err\n\t}\n\treturn describe(ctx)\n",
+			) +
 				"\nfunc describe(ctx context.Context) error {\n" + io + "}\n"},
 			want: 1, at: "pipeline.go",
 		},

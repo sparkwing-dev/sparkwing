@@ -187,7 +187,7 @@ func (j *ExampleBuild) Work(w *sparkwing.Work) (*sparkwing.WorkStep, error) {
 
 A `Plan` body that shells out, touches the filesystem, or makes an HTTP
 call runs that I/O every time the plan is read. The SDK's side-effect
-helpers refuse outright: `sparkwing.Bash` / `Exec` / `Shell` and
+helpers refuse outright: `sparkwing.Bash` / `Exec` and
 anything in `sparkwing/docker`, `sparkwing/git`, or `sparkwing/services`
 panic through the runtime plan-guard, naming the call. Plain `os`,
 `os/exec`, and `net/http` calls have no such guard -- they run silently
@@ -258,8 +258,8 @@ shell-injection risk; `Exec`, or `Bash` with `.Env()`, avoids it.
 
 `Plan` renders the same DAG wherever it runs, so plan inspection and dispatch
 agree on the shape. Reading `os.Getenv`, switching on `runtime.GOOS`, or
-calling `IsLocal()` in the body branches the structure on the host that
-happens to read it. Express the condition where it belongs: a job-level
+calling `sparkwing.Runner(ctx)` in the body branches the structure on the host
+that happens to read it. Express the condition where it belongs: a job-level
 `SkipIf`, evaluated on the executing host, or a pipeline guard that gates the whole
 run.
 
@@ -359,47 +359,11 @@ out := sparkwing.RefTo[BuildOut](build)
 sparkwing.Job(plan, "deploy", &Deploy{Build: out}).Needs(build)
 ```
 
-## Shared cache across a group (`group-cache-shared`)
+## Memo keys
 
-`JobGroup.Memo` applies one key function to every member. A constant
-key makes every member share one result. Give members doing different
-work distinct keys.
-
-Don't cache the group:
-
-```go
-sparkwing.JobFanOut(plan, "matrix", goVersions, func(v string) (string, any) {
-    return v, &Test{GoVersion: v}
-}).Memo(func(ctx context.Context) (sparkwing.MemoValue, error) {
-    return sparkwing.MemoKey("tests"), nil // one key for every Go version
-})
-```
-
-Do key each member:
-
-```go
-matrix := sparkwing.JobFanOut(plan, "matrix", goVersions, func(v string) (string, any) {
-    return v, &Test{GoVersion: v}
-})
-for _, member := range matrix.Members() {
-    version := member.ID()
-    member.Memo(func(ctx context.Context) (sparkwing.MemoValue, error) {
-        return sparkwing.MemoKey("tests", version), nil
-    })
-}
-```
-
-```ts
-const matrix = plan.jobFanOut("matrix", ["22", "24"], (version) => [
-  `test-node${version}`,
-  async (ctx) => {
-    await ctx.bash('npx -y "node@$NODE_VERSION" --test').env("NODE_VERSION", version).run();
-  },
-]);
-for (const member of matrix.members) {
-  member.memo(() => memoKey("tests", member.id));
-}
-```
+Each job's memo is its own, so group members do not share a result. A
+member's key must cover that member's own inputs, or a later run can reuse a
+result from different inputs.
 
 A key callback returns `(MemoValue, error)`. Return errors when inputs
 cannot be read; return `sparkwing.NoMemo, nil` to bypass memoization.
@@ -680,9 +644,9 @@ source receives no `runner-label` lint findings.
 
 ### Memoization, caches and generated jobs
 
-`.memo(...)` declares a host-evaluated result key. Give jobs doing different
-work distinct keys, including each matrix member's identity. Return `noMemo`
-to bypass reuse. Key callbacks can reject when inputs cannot be read.
+`.memo(...)` declares a host-evaluated result key. Each job's memo is its own;
+see [Memo keys](#memo-keys). Return `noMemo` to bypass reuse. Key callbacks can
+reject when inputs cannot be read.
 `.cache(...)` restores dependency directories before the body runs. Memoized
 results and dependency caches serve different purposes.
 
