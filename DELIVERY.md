@@ -1119,6 +1119,7 @@ file. Other syntax and workflow checks remain active.
   main runs `gate` and `race-touched` over the change since the push's previous
   commit (or the pull request base), and the full suite, `pre-release`, the
   store race lanes and Postgres conformance run nightly and on dispatch.
+  A new push to a pull request cancels the checks of the commit it replaced.
   Native runner composition tests in
   `internal/cluster/production_runtime_integration_test.go` are ordinary tests,
   without the `rewrite_integration` build tag. Affected tests cover them when

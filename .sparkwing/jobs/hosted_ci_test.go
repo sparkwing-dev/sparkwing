@@ -393,6 +393,27 @@ func TestCanonicalWorkflowRetainsFailureLog(t *testing.T) {
 	t.Fatal("canonical workflow discards its failed run log")
 }
 
+func TestANewPushReplacesThePullRequestsOlderChecks(t *testing.T) {
+	for _, name := range []string{"ci", "security", "native-cpu-accounting"} {
+		var workflow struct {
+			On          map[string]yaml.Node `yaml:"on"`
+			Concurrency struct {
+				Group  string `yaml:"group"`
+				Cancel bool   `yaml:"cancel-in-progress"`
+			} `yaml:"concurrency"`
+		}
+		if err := yaml.Unmarshal([]byte(readHostedCIFile(t, ".github/workflows/"+name+".yaml")), &workflow); err != nil {
+			t.Fatalf("parse %s: %v", name, err)
+		}
+		if _, ok := workflow.On["pull_request"]; !ok {
+			t.Errorf("%s no longer checks pull requests", name)
+		}
+		if group, ok := strings.CutSuffix(workflow.Concurrency.Group, "-${{ github.event.pull_request.number || github.run_id }}"); !ok || group == "" || !workflow.Concurrency.Cancel {
+			t.Errorf("%s concurrency = %+v, want one cancelling group for each pull request, and one of its own for any other run", name, workflow.Concurrency)
+		}
+	}
+}
+
 func TestCanonicalWorkflowPinsEveryExternalAction(t *testing.T) {
 	body := readHostedCIFile(t, ".github/workflows/canonical-gates.yaml")
 	requireWorkflowText(t, body,
