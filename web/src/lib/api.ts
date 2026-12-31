@@ -92,9 +92,6 @@ function endSession() {
 export interface AuthFetchOptions {
   speaksForSession?: boolean;
   timeoutMs?: number | null;
-  // A polled read sets this so authFetch reads the whole body within the
-  // deadline; a body that stalls after its headers would otherwise hold the
-  // poll forever. The body is buffered, so this suits short JSON reads only.
   deadlineCoversBody?: boolean;
 }
 
@@ -102,7 +99,7 @@ export interface AuthFetchOptions {
 // so callers see a sentence instead of the browser's "signal is aborted without reason".
 export class RequestTimeoutError extends Error {
   constructor(timeoutMs: number) {
-    super(`The Sparkwing controller did not answer within ${Math.round(timeoutMs / 1000)} seconds. It may be busy.`);
+    super(`The Sparkwing controller did not finish answering within ${Math.round(timeoutMs / 1000)} seconds. The controller or the connection may be slow.`);
     this.name = "RequestTimeoutError";
   }
 }
@@ -626,9 +623,12 @@ export async function listRuns(params: URLSearchParams): Promise<Run[]> {
 }
 
 async function readRuns(params: URLSearchParams, timeoutMs?: number | null): Promise<Run[]> {
-  const body = await readJSON<{ runs?: Run[] }>(`/api/v1/runs?${params}`, "Listing runs", { timeoutMs, deadlineCoversBody: true });
+  const body = await readJSON<{ runs?: Run[] }>(`/api/v1/runs?${params}`, "Listing runs", { timeoutMs });
   return body.runs || [];
 }
+
+// The controller gives up writing an answer after the same time.
+const LARGE_READ_TIMEOUT_MS = 30_000;
 
 interface ReadOptions extends Pick<AuthFetchOptions, "timeoutMs" | "deadlineCoversBody"> {
   accept?: string;
@@ -636,9 +636,9 @@ interface ReadOptions extends Pick<AuthFetchOptions, "timeoutMs" | "deadlineCove
   pages?: string[];
 }
 
-function read(path: string, { accept, pages, ...options }: ReadOptions = {}): Promise<Response> {
+function read(path: string, { accept, pages, timeoutMs, deadlineCoversBody = true }: ReadOptions = {}): Promise<Response> {
   const send = (url: string) =>
-    authFetch(url, { cache: "no-store", headers: accept ? { Accept: accept } : undefined }, options);
+    authFetch(url, { cache: "no-store", headers: accept ? { Accept: accept } : undefined }, { timeoutMs, deadlineCoversBody });
   const url = `${API_URL}${path}`;
   return pages ? listPages(url, pages, send) : send(url);
 }
@@ -714,8 +714,8 @@ export async function getRunAttempts(runID: string): Promise<RunHistoryEntry[]> 
 export async function getRun(runID: string): Promise<RunDetail | null> {
   const path = `/api/v1/runs/${pathSegment(runID)}`;
   const [run, steps] = await Promise.allSettled([
-    readOptional<RunDetailWire>(path, "Reading the run"),
-    readJSON<{ steps: StepDetailWire[] }>(`${path}/steps`, "Reading the run's steps", { pages: ["steps"] }),
+    readOptional<RunDetailWire>(path, "Reading the run", { timeoutMs: LARGE_READ_TIMEOUT_MS }),
+    readJSON<{ steps: StepDetailWire[] }>(`${path}/steps`, "Reading the run's steps", { pages: ["steps"], timeoutMs: LARGE_READ_TIMEOUT_MS }),
   ]);
   if (run.status === "rejected") throw run.reason;
   if (run.value === null) return null;
@@ -728,7 +728,7 @@ export async function getNodeLogs(
 ): Promise<string> {
   const res = await read(
     `/api/v1/runs/${pathSegment(runID)}/jobs/${pathSegment(nodeID)}/logs?format=ndjson`,
-    { accept: "application/x-ndjson" },
+    { accept: "application/x-ndjson", deadlineCoversBody: false },
   );
   if (!res.ok) throw await readError(res, "Reading logs");
   return res.text();
@@ -937,7 +937,7 @@ export interface Runner {
 }
 
 export async function getRunners(): Promise<Runner[]> {
-  const body = await readJSON<{ runners: Runner[] }>("/api/v1/runners", "Listing runners", { pages: ["runners"], deadlineCoversBody: true });
+  const body = await readJSON<{ runners: Runner[] }>("/api/v1/runners", "Listing runners", { pages: ["runners"] });
   return body.runners;
 }
 
@@ -1110,7 +1110,7 @@ export async function getApproval(
 }
 
 export async function getPendingApprovals(): Promise<Approval[]> {
-  const body = await readJSON<{ approvals: Approval[] }>("/api/v1/approvals", "Reading pending approvals", { pages: ["approvals"], deadlineCoversBody: true });
+  const body = await readJSON<{ approvals: Approval[] }>("/api/v1/approvals", "Reading pending approvals", { pages: ["approvals"] });
   return body.approvals;
 }
 
