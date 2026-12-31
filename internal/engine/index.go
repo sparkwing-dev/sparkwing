@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"time"
 
 	"golang.org/x/mod/module"
@@ -245,15 +246,21 @@ func checkPolicyAdvance(previous, next VerifiedIndex) error {
 }
 
 func (r *Resolver) loadIndex(now time.Time) (VerifiedIndex, error) {
+	latest, _, err := r.loadSnapshots(now)
+	return latest, err
+}
+
+func (r *Resolver) loadSnapshots(now time.Time) (VerifiedIndex, []string, error) {
 	dir := filepath.Join(r.config.CacheDirectory, "policy")
 	entries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
-		return VerifiedIndex{}, nil
+		return VerifiedIndex{}, nil, nil
 	}
 	if err != nil {
-		return VerifiedIndex{}, err
+		return VerifiedIndex{}, nil, err
 	}
 	var latest VerifiedIndex
+	var names []string
 	for _, entry := range entries {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
 			continue
@@ -263,7 +270,7 @@ func (r *Resolver) loadIndex(now time.Time) (VerifiedIndex, error) {
 			continue
 		}
 		if err != nil {
-			return VerifiedIndex{}, err
+			return VerifiedIndex{}, nil, err
 		}
 		var signed SignedIndex
 		if err := json.Unmarshal(body, &signed); err != nil {
@@ -277,11 +284,12 @@ func (r *Resolver) loadIndex(now time.Time) (VerifiedIndex, error) {
 			continue
 		}
 		if err := checkPolicyAdvance(latest, candidate); err != nil {
-			return VerifiedIndex{}, integrity(err)
+			return VerifiedIndex{}, nil, integrity(err)
 		}
 		latest = candidate
+		names = append(names, entry.Name())
 	}
-	return latest, nil
+	return latest, names, nil
 }
 
 func (r *Resolver) saveIndex(candidate VerifiedIndex) error {
@@ -290,7 +298,7 @@ func (r *Resolver) saveIndex(candidate VerifiedIndex) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	previous, err := r.loadIndex(candidate.verifiedAt)
+	previous, names, err := r.loadSnapshots(candidate.verifiedAt)
 	if err != nil {
 		return err
 	}
@@ -302,7 +310,18 @@ func (r *Resolver) saveIndex(candidate VerifiedIndex) error {
 		return err
 	}
 	name := candidate.index.PublishedAt.UTC().Format("20060102T150405.000000000") + "-" + digest(candidate.signed.Body) + ".json"
-	return atomicWrite(filepath.Join(dir, name), body, 0o600)
+	if err := atomicWrite(filepath.Join(dir, name), body, 0o600); err != nil {
+		return err
+	}
+	// safety: the snapshot before this one stays, so a process that listed the directory before this write still finds
+	// a policy. Only snapshots this resolver verified go, because a build trusting other keys may share the cache.
+	names = slices.DeleteFunc(names, func(old string) bool { return old == name })
+	for _, old := range names[:max(0, len(names)-1)] {
+		if err := os.Remove(filepath.Join(dir, old)); err != nil && !os.IsNotExist(err) {
+			slog.Warn("cannot remove an old version policy snapshot", "err", err)
+		}
+	}
+	return nil
 }
 
 func atomicWrite(path string, body []byte, mode os.FileMode) (result error) {
