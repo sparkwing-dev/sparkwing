@@ -115,7 +115,11 @@ func (s localRunnerProcessSupervisor) run(ctx context.Context) error {
 		}
 		s.observeRunner(s.liveID)
 		if err != nil && ctx.Err() == nil {
-			slog.Error("local runner unavailable; queued jobs wait until it starts", "err", err, "retry_in", delay)
+			message := "local runner unavailable; queued jobs wait until it starts"
+			if serving {
+				message = "could not replace the local runner; the previous runner keeps running jobs"
+			}
+			slog.Error(message, "err", err, "retry_in", delay)
 			delay = min(2*delay, localRunnerMaxRetry)
 		} else {
 			delay = localRunnerCheckInterval
