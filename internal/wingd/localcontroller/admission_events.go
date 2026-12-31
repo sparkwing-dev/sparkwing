@@ -2,10 +2,8 @@ package localcontroller
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"strings"
 
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
@@ -14,20 +12,8 @@ import (
 
 // RecordAdmissionEvent projects this controller's machine decisions into its run stream.
 func (c *localController) RecordAdmissionEvent(ctx context.Context, holder, kind string, data map[string]any) error {
-	ref := wingwire.HolderRef(holder)
-	run := ref.RunID()
-	if run.Remote() {
-		return nil
-	}
-	encoded, ok := strings.CutPrefix(holder, string(run)+"/node-host/")
-	if !ok {
-		return nil
-	}
-	node, err := base64.RawURLEncoding.DecodeString(encoded)
-	if err != nil {
-		return err
-	}
-	if len(node) == 0 {
+	run, node, ok := wingwire.HolderRef(holder).NodeHostParts()
+	if !ok || node == "" || run.Remote() {
 		return nil
 	}
 	event := ""
@@ -50,7 +36,7 @@ func (c *localController) RecordAdmissionEvent(ctx context.Context, holder, kind
 	if err != nil {
 		return err
 	}
-	err = c.tenant.AppendEvent(ctx, string(run), string(node), event, raw)
+	err = c.tenant.AppendEvent(ctx, string(run), node, event, raw)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil
 	}

@@ -34,11 +34,21 @@ func (run RunID) Remote() bool {
 
 // RunID resolves a holder reference to its run owner identity.
 func (ref HolderRef) RunID() RunID {
-	owner, encoded, found := strings.Cut(string(ref), "/node-host/")
-	if found && owner != "" {
-		if _, err := base64.RawURLEncoding.DecodeString(encoded); err == nil {
-			return RunID(owner)
-		}
+	if run, _, ok := ref.NodeHostParts(); ok {
+		return run
 	}
 	return RunID(ref)
+}
+
+// NodeHostParts returns the run and node that [NodeHostParticipant] encoded. ok is false for any other reference.
+func (ref HolderRef) NodeHostParts() (run RunID, nodeID string, ok bool) {
+	owner, encoded, found := strings.Cut(string(ref), "/node-host/")
+	if !found || owner == "" {
+		return "", "", false
+	}
+	node, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil {
+		return "", "", false
+	}
+	return RunID(owner), string(node), true
 }

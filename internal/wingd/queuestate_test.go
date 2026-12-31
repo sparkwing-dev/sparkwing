@@ -453,6 +453,22 @@ func TestQueueState_DecodesNodeParticipantIdentity(t *testing.T) {
 	}
 }
 
+func TestQueueState_NamesTheRunOfAnEmptyNode(t *testing.T) {
+	home := shortHome(t)
+	startDaemon(t, wingd.Config{Home: home, Version: "v1"})
+	mustAcquire(t, ensure(t, home, "v1"), wingwire.AdmissionRequest{
+		RunID:     wingwire.NodeHostParticipant("run-1", ""),
+		Resources: wingwire.HostResources{MemoryBytes: 1 << 30},
+	})
+	qs, err := client.Query(t.Context(), client.Options{Home: home, Version: "v1"})
+	if err != nil {
+		t.Fatalf("query: %v", err)
+	}
+	if len(qs.Holders) != 1 || qs.Holders[0].RunID != "run-1" || qs.Holders[0].DisplayRunID != "" {
+		t.Fatalf("holders = %+v, want one owned by run-1 with no other label", qs.Holders)
+	}
+}
+
 func TestQueueState_ResourceRowsReconcile(t *testing.T) {
 	home := shortHome(t)
 	sampler := newFakeSampler(10, 64<<30)
