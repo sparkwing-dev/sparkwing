@@ -857,13 +857,10 @@ func skipUnlessGoTouched(step string) sparkwing.SkipPredicate {
 	}
 }
 
-// perf: the TypeScript SDK suite judges sdk/typescript, the Go protocol it
-// conforms to and the TypeScript blocks in docs/, so a change touching none of
-// them leaves it to hosted CI.
 func skipTypeScriptSDKUnlessTouched(ctx context.Context) bool {
 	suite, why := typeScriptSuite(ctx)
 	if suite == typeScriptSuiteNone {
-		sparkwing.Info(ctx, "sdk-typescript: skipping, because the change touches no TypeScript SDK, Go source or docs page; hosted CI verifies main")
+		sparkwing.Info(ctx, "sdk-typescript: skipping, because the change touches no TypeScript SDK or example, Go source or docs page; hosted CI verifies main")
 		return true
 	}
 	sparkwing.Info(ctx, "sdk-typescript: running, because %s", why)
@@ -893,7 +890,7 @@ func typeScriptSuite(ctx context.Context) (string, string) {
 // checks, so a broken example cannot land unseen while docs edits stay cheap.
 func typeScriptSuiteFor(files []string, goWhy string) (string, string) {
 	for _, f := range files {
-		if strings.HasPrefix(f, "sdk/typescript/") {
+		if strings.HasPrefix(f, "sdk/typescript/") || strings.HasPrefix(f, "examples/staging-typescript/") {
 			return typeScriptSuiteFull, f + " changed"
 		}
 	}

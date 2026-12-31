@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { createPublicKey, verify } from "node:crypto";
 import type { JsonWebKey } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
-  definePipeline, dir, docker, ExecError, main, parts, path, SDKError,
+  definePipeline, dir, docker, ExecError, main, parts, SDKError, workDir,
 } from "../../../sdk/typescript/src/index.ts";
 import type { CleanupRegistration, Context, Job, Plan } from "../../../sdk/typescript/index.d.ts";
 
@@ -169,14 +170,14 @@ function nativeAssertions(plan: Plan, runID: string): Job<unknown>[] {
   }));
 
   const cache = dir(cacheDirectory, ".sparkwing/package.json");
-  const reset = plan.job("dependency-cache-reset", () => rm(path(cacheDirectory), { recursive: true, force: true }));
+  const reset = plan.job("dependency-cache-reset", () => rm(join(workDir(), cacheDirectory), { recursive: true, force: true }));
   const seed = plan.job("dependency-cache-seed", async (ctx) => {
-    await mkdir(path(cacheDirectory), { recursive: true });
-    await writeFile(path(cacheDirectory, "value"), ctx.run.id);
+    await mkdir(join(workDir(), cacheDirectory), { recursive: true });
+    await writeFile(join(workDir(), cacheDirectory, "value"), ctx.run.id);
   }).needs(reset).cache(cache);
-  const clear = plan.job("dependency-cache-clear", () => rm(path(cacheDirectory), { recursive: true, force: true })).needs(seed);
+  const clear = plan.job("dependency-cache-clear", () => rm(join(workDir(), cacheDirectory), { recursive: true, force: true })).needs(seed);
   checks.push(plan.job("dependency-cache-assert", async (ctx) => {
-    assert.equal(await readFile(path(cacheDirectory, "value"), "utf8"), ctx.run.id);
+    assert.equal(await readFile(join(workDir(), cacheDirectory, "value"), "utf8"), ctx.run.id);
   }).needs(clear).cache(cache));
 
   checks.push(plan.job("native-memo-reuse-assert", async (ctx) => {
@@ -188,11 +189,11 @@ function nativeAssertions(plan: Plan, runID: string): Job<unknown>[] {
   }).startsChildren("memo-probe").timeout(90_000));
 
   const artifacts = plan.job("artifacts-produce", async (ctx) => {
-    await mkdir(path(".sparkwing/cache"), { recursive: true });
-    await writeFile(path(artifactFile), ctx.run.id);
+    await mkdir(join(workDir(), ".sparkwing/cache"), { recursive: true });
+    await writeFile(join(workDir(), artifactFile), ctx.run.id);
   }).artifacts(artifactFile);
   checks.push(plan.job("artifacts-assert", async (ctx) => {
-    assert.equal(await readFile(path(".sparkwing/cache/example-ts-consumed", artifactFile), "utf8"), ctx.run.id);
+    assert.equal(await readFile(join(workDir(), ".sparkwing/cache/example-ts-consumed", artifactFile), "utf8"), ctx.run.id);
   }).consumes(artifacts, { into: ".sparkwing/cache/example-ts-consumed" }));
 
   checks.push(plan.job("docker-assert", async (ctx) => {
