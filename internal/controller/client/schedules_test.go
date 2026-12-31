@@ -2,6 +2,7 @@ package client
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"reflect"
@@ -14,6 +15,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/cronspec"
 
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 func scheduleTestRow() controllerwire.ScheduleView {
@@ -132,8 +134,8 @@ func TestScheduleRepositoryManagement(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(string(data), `"sha":"original-sha"`) || !strings.Contains(string(data), `"follow":false`) || !strings.Contains(string(data), `"catch_up":"0s"`) {
-				t.Fatalf("source or zero lost: %s", data)
+			if !strings.Contains(string(data), `"sha":"original-sha"`) || !strings.Contains(string(data), `"follow":false`) || !strings.Contains(string(data), `"catch_up":"2m"`) {
+				t.Fatalf("source or catch-up lost: %s", data)
 			}
 			return scheduleTestResponse(t, controllerwire.ScheduleRepoWritten{Schedules: []controllerwire.ScheduleView{row}, Withdrawn: []string{"check/old"}}), nil
 		case 2:
@@ -145,13 +147,44 @@ func TestScheduleRepositoryManagement(t *testing.T) {
 		t.Fatal("extra request")
 		return nil, io.EOF
 	})
-	got, err := c.WriteSchedules(t.Context(), controllerwire.ScheduleRepoRequest{Mode: controllerwire.ScheduleReplace, RepoURL: row.RepoPath, Branch: "main", SHA: "original-sha", Schedules: []runspec.ScheduleDeclaration{{Pipeline: "check", Cron: "0 3 * * *", CatchUp: "0s"}}})
+	got, err := c.WriteSchedules(t.Context(), controllerwire.ScheduleRepoRequest{Mode: controllerwire.ScheduleReplace, RepoURL: row.RepoPath, Branch: "main", SHA: "original-sha", Schedules: []runspec.ScheduleDeclaration{{Pipeline: "check", Cron: "0 3 * * *", CatchUp: "2m"}}})
 	if err != nil || len(got.Schedules) != 1 || !reflect.DeepEqual(got.Withdrawn, []string{"check/old"}) {
 		t.Fatalf("replace: %+v %v", got, err)
 	}
 	removed, err := c.DeleteSchedulesForRepo(t.Context(), row.RepoPath)
 	if err != nil || removed.Removed != 1 || calls != 2 {
 		t.Fatalf("withdraw: %+v %v", removed, err)
+	}
+}
+
+func TestScheduleRepositoryChecksDeclaredCatchUp(t *testing.T) {
+	for _, tc := range []struct {
+		catchUp, want string
+	}{
+		{"", ""},
+		{"24h", ""},
+		{"0s", `catch-up must be a duration between 2m and 24h, got "0s"`},
+		{"1m", `catch-up must be a duration between 2m and 24h, got "1m"`},
+		{"25h", `catch-up must be a duration between 2m and 24h, got "25h"`},
+	} {
+		t.Run("catch_up="+tc.catchUp, func(t *testing.T) {
+			sent := 0
+			c := testEngine(t, func(*http.Request) (*http.Response, error) {
+				sent++
+				return scheduleTestResponse(t, controllerwire.ScheduleRepoWritten{Schedules: []controllerwire.ScheduleView{}, Withdrawn: []string{}}), nil
+			})
+			_, err := c.WriteSchedules(t.Context(), controllerwire.ScheduleRepoRequest{Mode: controllerwire.ScheduleReplace, RepoURL: scheduleTestRow().RepoPath, Schedules: []runspec.ScheduleDeclaration{{Pipeline: "check", Cron: "0 3 * * *", CatchUp: tc.catchUp}}})
+			if tc.want == "" {
+				if err != nil || sent != 1 {
+					t.Fatalf("declaration refused: %v, requests sent %d", err, sent)
+				}
+				return
+			}
+			var refused *apierr.Error
+			if !errors.As(err, &refused) || refused.Message != tc.want || sent != 0 {
+				t.Fatalf("error = %v, requests sent %d; want %q and none sent", err, sent, tc.want)
+			}
+		})
 	}
 }
 

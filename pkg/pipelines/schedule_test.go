@@ -188,7 +188,11 @@ func TestScheduleTriggers_ValidationErrors(t *testing.T) {
 		},
 		{
 			"catch_up under the floor", "      schedule:\n        cron: \"0 3 * * *\"\n        where: local\n        catch_up: 30s",
-			[]string{"on.schedule.catch_up"},
+			[]string{"on.schedule.catch_up", "between 2m and 24h", `"30s"`},
+		},
+		{
+			"catch_up over the ceiling", "      schedule:\n        cron: \"0 3 * * *\"\n        where: local\n        catch_up: 25h",
+			[]string{"on.schedule.catch_up", "between 2m and 24h", `"25h"`},
 		},
 		{
 			"bad name charset", "      schedule:\n        name: Nightly_Run\n        cron: \"0 3 * * *\"\n        where: local",

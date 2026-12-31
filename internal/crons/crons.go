@@ -13,6 +13,7 @@
 package crons
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -28,6 +29,7 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/cronspec"
 	"github.com/sparkwing-dev/sparkwing/internal/crontimer"
+	"github.com/sparkwing-dev/sparkwing/internal/limits"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/sourceurl"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
@@ -361,11 +363,12 @@ type Row struct {
 	StateDetail string `json:"state_detail,omitempty"`
 	Lock        Lock   `json:"lock"`
 	// Effective is the cadence this row actually runs: the declaration with
-	// the host's override laid over it, and its catch-up window lowered to
-	// [cronspec.MaxCatchUp] when it asks for more.
+	// the host's override laid over it, and its catch-up window raised to
+	// [limits.ScheduleCatchUpMin] or lowered to [limits.ScheduleCatchUpMax]
+	// when outside them. A zero window means catch-up is off.
 	Effective store.CronDeclaration `json:"effective"`
-	// CatchUpClamped reports that Effective.CatchUp is the ceiling rather
-	// than the window the declaration or the override asked for.
+	// CatchUpClamped reports that Effective.CatchUp is the floor or the
+	// ceiling rather than the window the declaration or the override asked for.
 	CatchUpClamped bool `json:"catch_up_clamped,omitempty"`
 	// OverrideFields names the declared fields this host has overridden.
 	OverrideFields []string `json:"override_fields,omitempty"`
@@ -474,15 +477,11 @@ func lockDetail(l Lock) string {
 	return ""
 }
 
-// safety: rebuilt so the zone, overlap and catch-up defaults resolve through
+// safety: rebuilt so the zone and overlap defaults resolve through
 // the config validator's own code, and from the effective cadence so a host's
 // override is what gets read.
 func trigger(s store.CronSchedule) *pipelines.ScheduleTrigger {
 	eff := s.Effective()
-	catchUp := eff.CatchUp
-	if catchUp <= 0 {
-		catchUp = pipelines.DefaultScheduleCatchUp
-	}
 	where := eff.Where
 	if where == "" {
 		where = pipelines.ScheduleWhereLocal
@@ -493,16 +492,16 @@ func trigger(s store.CronSchedule) *pipelines.ScheduleTrigger {
 		Where:   where,
 		TZ:      eff.TZ,
 		Overlap: eff.Overlap,
-		CatchUp: catchUp.String(),
 		Args:    eff.Args,
 	}
 }
 
 type evaluable struct {
-	schedule *cronspec.Schedule
-	loc      *time.Location
-	catchUp  time.Duration
-	args     map[string]string
+	schedule   *cronspec.Schedule
+	loc        *time.Location
+	catchUp    time.Duration
+	staleAfter time.Duration
+	args       map[string]string
 }
 
 func prepare(s store.CronSchedule) (evaluable, error) {
@@ -520,22 +519,19 @@ func prepare(s store.CronSchedule) (evaluable, error) {
 	if err != nil {
 		return evaluable{}, err
 	}
-	catchUp, err := t.CatchUpDuration()
-	if err != nil {
-		return evaluable{}, err
-	}
-	return evaluable{schedule: parsed, loc: loc, catchUp: clampCatchUp(catchUp), args: t.Args}, nil
+	catchUp := clampCatchUp(s.Effective().CatchUp)
+	// safety: a zero window takes the default here, because zero would launch
+	// over a run still waiting for a runner.
+	staleAfter := cmp.Or(catchUp, pipelines.DefaultScheduleCatchUp)
+	return evaluable{schedule: parsed, loc: loc, catchUp: catchUp, staleAfter: staleAfter, args: t.Args}, nil
 }
 
-// clampCatchUp lowers a declared catch-up window to [cronspec.MaxCatchUp]. Both
-// the miss decision and the overlap check read the window this returns, so a
-// schedule can never declare a window long enough to hold a run that nothing
-// will claim active for ever.
+// safety: a row stored by an earlier release can hold a window outside the bounds; writes refuse one.
 func clampCatchUp(d time.Duration) time.Duration {
-	if d > cronspec.MaxCatchUp {
-		return cronspec.MaxCatchUp
+	if d == 0 {
+		return 0
 	}
-	return d
+	return min(max(d, limits.ScheduleCatchUpMin), limits.ScheduleCatchUpMax)
 }
 
 func (e evaluable) nextAfter(at time.Time) *time.Time {
@@ -683,7 +679,8 @@ func (s *Service) Resolve(ctx context.Context, name string) (store.CronSchedule,
 			trimmed, errAmbiguousName, strings.Join(names, ", "))
 	}
 	return store.CronSchedule{}, fmt.Errorf(
-		"crons: no schedule named %q is armed here; `sparkwing schedules list` names them: %w", trimmed, store.ErrNotFound)
+		"crons: no schedule named %q is armed here; `sparkwing schedules list` names them: %w", trimmed, store.ErrNotFound,
+	)
 }
 
 // safety: the order matches the CLI's own flags, so a reader sees the fields
@@ -736,7 +733,8 @@ func (s *Service) pinnedBinaryReady(sched store.CronSchedule) error {
 	if _, err := os.Stat(sched.LockedBinary); err != nil {
 		return fmt.Errorf(
 			"the pinned pipeline binary at %s is gone; re-run `sparkwing schedules install` to pin the checkout again, "+
-				"or `sparkwing schedules set --schedule %s --unpin` to follow it", sched.LockedBinary, DisplayName(sched))
+				"or `sparkwing schedules set --schedule %s --unpin` to follow it", sched.LockedBinary, DisplayName(sched),
+		)
 	}
 	return nil
 }

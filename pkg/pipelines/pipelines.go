@@ -388,9 +388,8 @@ type ScheduleTrigger struct {
 	// running: "skip" (default) records the fire as skipped, "queue" launches it anyway and lets admission order it.
 	Overlap string `yaml:"overlap,omitempty"`
 	// CatchUp is how long after its due minute a fire may still happen when the host was asleep or the
-	// timer was late, as a Go duration such as 1h or 30m. Default 1h; values under 2m are rejected, and a
-	// value over 24h is lowered to 24h when the schedule is evaluated. A due minute older than the window
-	// is recorded as missed.
+	// timer was late, as a Go duration from 2m to 24h. Default 1h. The parser refuses a value outside that
+	// range. A due minute older than the window is recorded as missed.
 	CatchUp string `yaml:"catch_up,omitempty"`
 	// Args supplies argument values for this cadence's runs, keyed by CLI flag name exactly like
 	// `args:` on the pipeline. They sit above pipeline.args and below a host's own override for the
@@ -543,16 +542,13 @@ func (s *ScheduleTrigger) OverlapPolicy() string {
 	return s.Overlap
 }
 
-// CatchUpDuration returns the declared catch-up window, or the default when unset.
+// CatchUpDuration returns the declared catch-up window, or the default when unset. It refuses a window
+// outside the range the catch_up field allows.
 func (s *ScheduleTrigger) CatchUpDuration() (time.Duration, error) {
 	if s.CatchUp == "" {
 		return DefaultScheduleCatchUp, nil
 	}
-	d, err := time.ParseDuration(s.CatchUp)
-	if err != nil {
-		return 0, fmt.Errorf("invalid duration %q", s.CatchUp)
-	}
-	return d, nil
+	return cronspec.ParseCatchUp(s.CatchUp)
 }
 
 // Validate reports any problem in the declared cadences, naming the pipeline and the entry at
@@ -618,13 +614,8 @@ func (s *ScheduleTrigger) Validate(pipeline string) error {
 		return fmt.Errorf("%s: on.schedule.overlap: must be %q or %q, got %q",
 			label, ScheduleOverlapSkip, ScheduleOverlapQueue, s.Overlap)
 	}
-	catchUp, err := s.CatchUpDuration()
-	if err != nil {
+	if _, err := s.CatchUpDuration(); err != nil {
 		return fmt.Errorf("%s: on.schedule.catch_up: %w", label, err)
-	}
-	if catchUp < cronspec.MinCatchUp {
-		return fmt.Errorf("%s: on.schedule.catch_up: must be at least %s, got %s",
-			label, cronspec.MinCatchUp, catchUp)
 	}
 	for _, key := range slices.Sorted(maps.Keys(s.Args)) {
 		if !argFlagNamePattern.MatchString(key) {

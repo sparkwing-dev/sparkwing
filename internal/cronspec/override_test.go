@@ -47,3 +47,30 @@ func TestOverrideTimeZoneErrorNamesTheValue(t *testing.T) {
 		t.Fatalf("error = %v, want %q", err, want)
 	}
 }
+
+func TestOverrideCatchUpBounds(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		catchUp string
+		want    string
+	}{
+		{"0s", ""},
+		{"2m", ""},
+		{"24h", ""},
+		{"-1s", `catch-up must be a duration between 2m and 24h, got "-1s"; use 0s to turn catch-up off`},
+		{"1s", `catch-up must be a duration between 2m and 24h, got "1s"; use 0s to turn catch-up off`},
+		{"1m59s", `catch-up must be a duration between 2m and 24h, got "1m59s"; use 0s to turn catch-up off`},
+		{"24h1s", `catch-up must be a duration between 2m and 24h, got "24h1s"; use 0s to turn catch-up off`},
+		{"soon", `catch-up must be a duration between 2m and 24h, got "soon"; use 0s to turn catch-up off`},
+	} {
+		t.Run(tc.catchUp, func(t *testing.T) {
+			got := ""
+			if err := (cronspec.Override{CatchUp: &tc.catchUp}).Validate(); err != nil {
+				got = err.Error()
+			}
+			if got != tc.want {
+				t.Fatalf("error = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

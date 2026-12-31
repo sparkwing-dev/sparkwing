@@ -324,7 +324,7 @@ var commandFlagDescriptions = map[string]string{
 	"sparkwing schedules list --next":                          "List the next N fire times across all schedules instead of the schedule table.",
 	"sparkwing schedules list --timer":                         "Report the health of the schedule timer instead of listing schedules, exiting with failure when it is unhealthy.",
 	"sparkwing schedules set --arg":                            "Replace the schedule's pipeline arguments with these KEY=VALUE pairs; a single empty value replaces them with none.",
-	"sparkwing schedules set --catch-up":                       "Override how long after its due time a late fire may still run.",
+	"sparkwing schedules set --catch-up":                       "Override how long after its due time a late fire may still run, from 2m to 24h; 0s turns catch-up off.",
 	"sparkwing schedules set --cron":                           "Override the schedule's cron expression.",
 	"sparkwing schedules set --overlap":                        "Override what happens when a fire comes due while the previous scheduled run is still running.",
 	"sparkwing schedules set --pin":                            "Pin a local schedule to a freshly compiled binary of its checkout, so later checkout changes do not affect its runs; must be used alone.",

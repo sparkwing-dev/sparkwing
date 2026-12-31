@@ -72,7 +72,9 @@ Overrides preserve field presence. An omitted field leaves the repository's
 value in control. `--tz=` selects the default zone explicitly, `--catch-up 0s`
 keeps zero, and `--arg key=` keeps an empty argument value. An argument value
 may contain `=`. Duplicate argument names fail. Arguments replace the declared
-argument map. `--arg=` alone replaces it with an empty map. `--reset` drops the override. Pin, unpin and reset each require
+argument map. `--arg=` alone replaces it with an empty map. `--catch-up` takes
+`0s` or a duration from 2m to 24h. `0s` turns catch-up off: a fire more
+than two minutes late is recorded as missed. `--reset` drops the override. Pin, unpin and reset each require
 a separate invocation from cadence edits.
 
 The CLI and controller embed the IANA time zone database. Named zones such as
@@ -119,9 +121,8 @@ pipelines:
           args: {region: us-east}
 ```
 
-`where` selects `local` or `controller`. Catch-up values pass the shared
-settings and ceiling checks. Values above a ceiling fail with both values
-named. They are never silently lowered.
+`where` selects `local` or `controller`. `catch_up` takes a duration from 2m to
+24h. Installation refuses a value outside that range.
 
 Installing without `--schedule` reconciles the repository's complete declaration
 set and withdraws entries removed from the project file. Installing with

@@ -37,8 +37,8 @@ func (input Override) Validate() error {
 	}
 	if input.CatchUp != nil {
 		d, err := time.ParseDuration(*input.CatchUp)
-		if err != nil || d < 0 {
-			return errors.New("catch-up must be a nonnegative duration")
+		if err != nil || d != 0 && !catchUpInBounds(d) {
+			return fmt.Errorf("catch-up %w; use 0s to turn catch-up off", catchUpError(*input.CatchUp))
 		}
 	}
 	if input.Args != nil {

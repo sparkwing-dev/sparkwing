@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/cronspec"
-	"github.com/sparkwing-dev/sparkwing/internal/limits"
 	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 )
 
@@ -174,9 +173,8 @@ func validateSchedules(key string, entries []Schedule) error {
 			return userconfig.Invalid(base+".overlap", "must be skip or queue")
 		}
 		if s.CatchUp != nil {
-			d, err := time.ParseDuration(*s.CatchUp)
-			if err != nil || d < limits.ScheduleCatchUpMin || d > limits.ScheduleCatchUpMax {
-				return userconfig.Invalid(base+".catch_up", "must be between 2m and 24h")
+			if _, err := cronspec.ParseCatchUp(*s.CatchUp); err != nil {
+				return userconfig.Invalid(base+".catch_up", err.Error())
 			}
 		}
 		for arg := range s.Args {
