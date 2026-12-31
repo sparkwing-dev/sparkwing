@@ -745,12 +745,11 @@ func TestListShowsTheCatchUpWindowTheTickUses(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		stored, want time.Duration
-		clamped      bool
 	}{
-		{"zero", 0, 0, false},
-		{"under the floor", time.Minute, 2 * time.Minute, true},
-		{"within the bounds", 15 * time.Minute, 15 * time.Minute, false},
-		{"over the ceiling", 48 * time.Hour, 24 * time.Hour, true},
+		{"zero", 0, 0},
+		{"under the floor", time.Minute, 2 * time.Minute},
+		{"within the bounds", 15 * time.Minute, 15 * time.Minute},
+		{"over the ceiling", 48 * time.Hour, 24 * time.Hour},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, at(t, "2026-01-01T00:00:30Z"))
@@ -762,8 +761,8 @@ func TestListShowsTheCatchUpWindowTheTickUses(t *testing.T) {
 			if err != nil || len(rows) != 1 {
 				t.Fatalf("List = %+v, %v", rows, err)
 			}
-			if got := rows[0]; got.Effective.CatchUp != tc.want || got.CatchUpClamped != tc.clamped {
-				t.Fatalf("effective window = %v, clamped %v; want %v, clamped %v", got.Effective.CatchUp, got.CatchUpClamped, tc.want, tc.clamped)
+			if got := rows[0].Effective.CatchUp; got != tc.want {
+				t.Fatalf("effective window = %v, want %v", got, tc.want)
 			}
 		})
 	}

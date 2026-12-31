@@ -330,17 +330,7 @@ type MaterializedResultSource struct {
 	StateSeq int64  `json:"state_seq"`
 }
 
-// ReconcileAwardRequestHeader asks for a lease fence in place of a full execution award.
-const ReconcileAwardRequestHeader = "X-Sparkwing-Reconcile-Award-Format"
-
-// ReconcileAwardResponseHeader reports the format the controller sent.
-const ReconcileAwardResponseHeader = "X-Sparkwing-Reconcile-Award"
-
-// ReconcileFenceFormat identifies the fence-only reconcile award.
-const ReconcileFenceFormat = "fence-v1"
-
 type ReconcileRequest struct {
-	FenceOnly       bool         `json:"-"`
 	Policy          string       `json:"policy"`
 	Source          *ReuseSource `json:"source,omitempty"`
 	MaterializeOnly bool         `json:"materialize_only,omitempty"`
@@ -349,7 +339,6 @@ type ReconcileRequest struct {
 type ReconcileResponse struct {
 	Kind   string          `json:"kind"`
 	Job    ExecutionJob    `json:"job"`
-	Claim  *ClaimedUnit    `json:"claim,omitempty"`
 	Fence  *ReconcileFence `json:"fence,omitempty"`
 	Source *ReuseSource    `json:"source,omitempty"`
 }

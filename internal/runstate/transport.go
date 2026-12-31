@@ -63,27 +63,15 @@ type NodeCommandPayload struct {
 	Extra         NodeCommandExtra        `json:"extra"`
 }
 
-// AcquireSlotResponse carries the admission result and queue observations.
+// AcquireSlotResponse carries the admission result.
 type AcquireSlotResponse struct {
-	FailureReason    string
-	Kind             AcquireKind
-	HolderID         string
-	LeaseExpiresAt   time.Time
-	SupersededIDs    []string
-	PreviousCapacity int
-	DriftNote        string
+	FailureReason  string
+	Kind           AcquireKind
+	HolderID       string
+	LeaseExpiresAt time.Time
 
 	ExpectedP99MS int64 `json:"expected_p99_ms,omitempty"`
 	SampleCount   int   `json:"sample_count,omitempty"`
-
-	// Observability for a queued arrival (Kind == AcquireQueued):
-	// Position is the number of queue-policy waiters that arrived earlier,
-	// QueueLength is the total queued for the key, and Holders are the slots
-	// currently held. Weighted admission may backfill a later waiter that fits
-	// while an earlier waiter stays queued. Zero/empty for other kinds.
-	Position    int
-	QueueLength int
-	Holders     []ConcurrencyHolder
 }
 
 // ConcurrencyHolder reports a capacity holder without persistence metadata.

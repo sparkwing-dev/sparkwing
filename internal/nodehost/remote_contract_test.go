@@ -55,7 +55,7 @@ func TestRemoteReconciliationRetainsPrivateAwardAndExecutionState(t *testing.T) 
 	job := executionWireFixture()
 	f := &ownerOperationWire{reconcile: controllerwire.ReconcileResponse{
 		Kind: string(runstate.Execute), Job: job,
-		Claim: &controllerwire.ClaimedUnit{
+		Fence: &controllerwire.ReconcileFence{
 			Unit: capability.UnitNode, RunID: "run", JobID: "job", Capability: "private-award", LeaseExpiresAt: *job.LeaseExpiresAt,
 			Binding: capability.Binding{Kind: capability.BindingNode, RunID: "run", NodeID: "job", Holder: "holder", Generation: 4},
 		},
@@ -76,8 +76,8 @@ func TestRemoteReconciliationRetainsPrivateAwardAndExecutionState(t *testing.T) 
 	for _, mutation := range []string{"missing bearer", "wrong generation", "wrong ordinal", "wrong job", "wrong lease", "probe awards"} {
 		t.Run(mutation, func(t *testing.T) {
 			changed := originalResponse
-			claim := *changed.Claim
-			changed.Claim = &claim
+			claim := *changed.Fence
+			changed.Fence = &claim
 			probe := request
 			switch mutation {
 			case "missing bearer":
@@ -104,11 +104,11 @@ func TestRemoteReconciliationRetainsPrivateAwardAndExecutionState(t *testing.T) 
 func TestRemoteReconciliationAcceptsReawardAfterLapsedAttempt(t *testing.T) {
 	job := executionWireFixture()
 	job.Attempt, job.StartedAt = 1, nil
-	claim := controllerwire.ClaimedUnit{
+	claim := controllerwire.ReconcileFence{
 		Unit: capability.UnitNode, RunID: "run", JobID: "job", Capability: "private-award", LeaseExpiresAt: *job.LeaseExpiresAt,
 		Binding: capability.Binding{Kind: capability.BindingNode, RunID: "run", NodeID: "job", Holder: "holder", Generation: 4},
 	}
-	f := &ownerOperationWire{reconcile: controllerwire.ReconcileResponse{Kind: string(runstate.Execute), Job: job, Claim: &claim}}
+	f := &ownerOperationWire{reconcile: controllerwire.ReconcileResponse{Kind: string(runstate.Execute), Job: job, Fence: &claim}}
 	request := store.ReconcileRequest{Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}, Policy: runstate.SourceNone}
 	got, err := (&RemoteOwnerStore{Controller: f}).ReconcileNode(t.Context(), request)
 	if err != nil {
@@ -119,7 +119,7 @@ func TestRemoteReconciliationAcceptsReawardAfterLapsedAttempt(t *testing.T) {
 	}
 	named := claim
 	named.Binding.Attempt = 1
-	f.reconcile.Claim = &named
+	f.reconcile.Fence = &named
 	if _, err := (&RemoteOwnerStore{Controller: f}).ReconcileNode(t.Context(), request); err == nil {
 		t.Fatal("unstarted award named the lapsed attempt")
 	}
@@ -131,7 +131,7 @@ func FuzzRemoteReconciliationKeepsOwnerAndNodeAwardsSeparate(f *testing.F) {
 	f.Fuzz(func(t *testing.T, owner, node, holder string) {
 		job := executionWireFixture()
 		job.OwnerCapabilityPrefix, job.CapabilityPrefix, job.ClaimedBy = "owner:"+owner, "node:"+node, "holder:"+holder
-		response := controllerwire.ReconcileResponse{Kind: string(runstate.Execute), Job: job, Claim: &controllerwire.ClaimedUnit{
+		response := controllerwire.ReconcileResponse{Kind: string(runstate.Execute), Job: job, Fence: &controllerwire.ReconcileFence{
 			Unit: capability.UnitNode, RunID: "run", JobID: "job", Capability: "private-award", LeaseExpiresAt: *job.LeaseExpiresAt,
 			Binding: capability.Binding{Kind: capability.BindingNode, RunID: "run", NodeID: "job", Holder: job.ClaimedBy, Generation: job.Generation},
 		}}
@@ -266,12 +266,11 @@ func FuzzRemoteReconciliationPreservesTerminalResult(f *testing.F) {
 
 func TestRemoteReconciliationAcceptsOneFenceForExecution(t *testing.T) {
 	for _, test := range []struct {
-		name                string
-		duplicate, dispatch bool
-		wantError           string
+		name      string
+		dispatch  bool
+		wantError string
 	}{
 		{name: "fence alone"},
-		{name: "fence plus claim", duplicate: true, wantError: "reconciliation returned two execution awards"},
 		{name: "fence on dispatch", dispatch: true, wantError: "nonexecuting reconciliation returned an award"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -281,12 +280,6 @@ func TestRemoteReconciliationAcceptsOneFenceForExecution(t *testing.T) {
 				Binding: capability.Binding{Kind: capability.BindingNode, RunID: "run", NodeID: "job", Holder: job.ClaimedBy, Generation: job.Generation},
 			}
 			wire := &ownerOperationWire{reconcile: controllerwire.ReconcileResponse{Kind: string(runstate.Execute), Job: job, Fence: fence}}
-			if test.duplicate {
-				wire.reconcile.Claim = &controllerwire.ClaimedUnit{
-					Unit: fence.Unit, RunID: fence.RunID, JobID: fence.JobID, Binding: fence.Binding,
-					Capability: "private-claim", LeaseExpiresAt: fence.LeaseExpiresAt,
-				}
-			}
 			if test.dispatch {
 				wire.reconcile.Kind = string(runstate.Dispatch)
 				wire.reconcile.Job.ClaimedBy = ""
@@ -302,7 +295,7 @@ func TestRemoteReconciliationAcceptsOneFenceForExecution(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || got.Kind != runstate.Execute || !reconciledClaimMatches(got) || string(got.Bearer) != fence.Capability || !wire.request.FenceOnly {
+			if err != nil || got.Kind != runstate.Execute || !reconciledClaimMatches(got) || string(got.Bearer) != fence.Capability {
 				t.Fatalf("valid fence was not adopted: %v", err)
 			}
 		})

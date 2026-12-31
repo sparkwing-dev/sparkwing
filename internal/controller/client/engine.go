@@ -117,8 +117,9 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 	if claim, ok := input.(controllerwire.ClaimRequest); ok && claim.Wait > 0 {
 		req.Header.Set(controllerwire.ClaimWaitHeader, strconv.FormatInt(claim.Wait.Milliseconds(), 10))
 	}
-	if reconcile, ok := input.(controllerwire.ReconcileRequest); ok && reconcile.FenceOnly {
-		req.Header.Set(controllerwire.ReconcileAwardRequestHeader, controllerwire.ReconcileFenceFormat)
+	if _, ok := input.(controllerwire.ReconcileRequest); ok {
+		// safety: without this header a v0.99.0 controller answers with a full claim, which this client cannot read.
+		req.Header.Set("X-Sparkwing-Reconcile-Award-Format", "fence-v1")
 	}
 	if command, ok := input.(runstate.NodeCommandPayload); ok && command.Extra.ExitedAt != nil {
 		req.Header.Set(controllerwire.NodeExitedAtHeader, command.Extra.ExitedAt.UTC().Format(time.RFC3339Nano))
@@ -238,11 +239,6 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 				}
 			}
 			retry, err := c.readResponse(resp, output)
-			if request, ok := input.(controllerwire.ReconcileRequest); ok && err == nil {
-				if response, ok := output.(*controllerwire.ReconcileResponse); ok {
-					err = reconcileAwardFormat(request, response)
-				}
-			}
 			timing.Phase("http.response_body_complete")
 			// safety: the node host retries a rate-limited node transition within its lease, so retrying here too
 			// would let one request outlive that bound.
@@ -271,13 +267,6 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 		}
 		req = next
 	}
-}
-
-func reconcileAwardFormat(request controllerwire.ReconcileRequest, response *controllerwire.ReconcileResponse) error {
-	if response.Fence != nil && (!request.FenceOnly || response.Claim != nil || response.Kind != string(runstate.Execute)) {
-		return &apierr.Error{Code: apierr.ProtocolError, Message: "controller returned an inconsistent reconcile award format"}
-	}
-	return nil
 }
 
 // RequestError is a controller reply that failed one request. Its text names

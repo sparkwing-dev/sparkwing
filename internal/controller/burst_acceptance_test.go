@@ -221,10 +221,18 @@ func burstAcceptanceExecution(t *testing.T, localIneligible bool, placement stri
 		request := controllerwire.ReconcileRequest{Policy: "none"}
 
 		result, err := owner.ReconcileJob(t.Context(), created.RunID, "job", request)
-		if err != nil || result.Claim == nil || result.Claim.Runner.Name != claimed.Claim.Runner.Name {
+		if err != nil || result.Fence == nil || result.Fence.Binding.Holder == "" || result.Fence.Binding.Holder != claimed.Claim.Binding.Holder {
 			t.Fatalf("local owner did not execute before overflow: %+v %v", result, err)
 		}
-		awarded.Claim = result.Claim
+		fence := result.Fence
+		principal, err := s.store.AsOperator().LookupCapability(t.Context(), sha256.Sum256([]byte(fence.Capability)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		awarded.Claim = &controllerwire.ClaimedUnit{Runner: claimed.Claim.Runner, Unit: fence.Unit, UnitID: principal.Capability.UnitID, RunID: fence.RunID, JobID: fence.JobID, Binding: fence.Binding, Capability: fence.Capability, LeaseExpiresAt: fence.LeaseExpiresAt}
+		if proof != nil {
+			awarded.Claim.Engine = &proof.Engine
+		}
 	} else {
 		now = now.Add(2 * time.Second)
 		if result, err := cloud.Claim(t.Context(), poll); err != nil || result.Claim != nil {

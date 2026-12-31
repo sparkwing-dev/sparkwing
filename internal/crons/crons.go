@@ -367,9 +367,6 @@ type Row struct {
 	// [limits.ScheduleCatchUpMin] or lowered to [limits.ScheduleCatchUpMax]
 	// when outside them. A zero window means catch-up is off.
 	Effective store.CronDeclaration `json:"effective"`
-	// CatchUpClamped reports that Effective.CatchUp is the floor or the
-	// ceiling rather than the window the declaration or the override asked for.
-	CatchUpClamped bool `json:"catch_up_clamped,omitempty"`
 	// OverrideFields names the declared fields this host has overridden.
 	OverrideFields []string `json:"override_fields,omitempty"`
 	// OverrideStale reports an override whose declaration has moved under
@@ -385,8 +382,7 @@ func newRow(ctx context.Context, s store.CronSchedule, ck checkouts) Row {
 	}
 	lock := lockOf(ctx, s, ck)
 	eff := s.Effective()
-	declared := eff.CatchUp
-	eff.CatchUp = clampCatchUp(declared)
+	eff.CatchUp = clampCatchUp(eff.CatchUp)
 	return Row{
 		CronSchedule:   s,
 		Display:        DisplayName(s),
@@ -395,7 +391,6 @@ func newRow(ctx context.Context, s store.CronSchedule, ck checkouts) Row {
 		StateDetail:    stateDetail(s, lock),
 		Lock:           lock,
 		Effective:      eff,
-		CatchUpClamped: eff.CatchUp != declared,
 		OverrideFields: overrideFields(s),
 		OverrideStale:  overrideStale(s),
 		Location:       loc,

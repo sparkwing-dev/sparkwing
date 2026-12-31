@@ -235,9 +235,8 @@ type MaterializedResultSource struct {
 
 // ApprovalResolution records the resolver and policy result in the same transaction as the node edge.
 type ApprovalResolution struct {
-	ApprovalID string
-	Decision   string
-	Comment    string
+	Decision string
+	Comment  string
 }
 
 // ClaimAward identifies an award already derived by the store; callers cannot choose its team or grants.

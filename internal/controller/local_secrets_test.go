@@ -145,18 +145,15 @@ func requesterLocalSecretRelease(t *testing.T, value string) {
 		t.Fatal("secret release may be cached")
 	}
 	reconciled, err := owner.ReconcileJob(t.Context(), created.RunID, "job", controllerwire.ReconcileRequest{Policy: "none"})
-	if err != nil || reconciled.Claim == nil {
+	if err != nil || reconciled.Fence == nil {
 		t.Fatalf("claiming node: %#v %v", reconciled, err)
 	}
-	if string(reconciled.Claim.SubmittedEnv["BUILD_REGION"]) != submittedValue {
-		t.Fatal("node award lost submitted environment")
-	}
-	nodeReply := sourceUploadHTTP(h, reconciled.Claim.Capability, "GET", path, "")
+	nodeReply := sourceUploadHTTP(h, reconciled.Fence.Capability, "GET", path, "")
 	var nodeSecret controllerwire.SecretValue
 	if nodeReply.Code != http.StatusOK || json.Unmarshal(nodeReply.Body.Bytes(), &nodeSecret) != nil || nodeSecret.Value != value || !nodeSecret.Masked {
 		t.Fatalf("node release HTTP %d %s", nodeReply.Code, nodeReply.Body)
 	}
-	options.Bearer = func(context.Context) (string, error) { return reconciled.Claim.Capability, nil }
+	options.Bearer = func(context.Context) (string, error) { return reconciled.Fence.Capability, nil }
 	private, err := client.NewNodeHostClient(options, created.RunID, "job")
 	if err != nil {
 		t.Fatal(err)
@@ -222,7 +219,7 @@ func requesterLocalSecretRelease(t *testing.T, value string) {
 	if err != nil || string(retained["BUILD_REGION"]) != submittedValue {
 		t.Fatal("submitted environment did not survive another controller process", err)
 	}
-	lost := sourceUploadHTTP(otherServer.Handler(), reconciled.Claim.Capability, "GET", "/api/v1/secrets/TOKEN?run="+created.RunID, "")
+	lost := sourceUploadHTTP(otherServer.Handler(), reconciled.Fence.Capability, "GET", "/api/v1/secrets/TOKEN?run="+created.RunID, "")
 	if lost.Code != http.StatusServiceUnavailable || value != "" && strings.Contains(lost.Body.String(), value) {
 		t.Fatalf("another process restored or exposed requester values: HTTP %d", lost.Code)
 	}
@@ -231,7 +228,7 @@ func requesterLocalSecretRelease(t *testing.T, value string) {
 		t.Fatal(err)
 	}
 	heartbeat := "/api/v1/claims/" + award.UnitID + "/heartbeat"
-	rejected := sourceUploadHTTP(otherServer.Handler(), reconciled.Claim.Capability, "POST", "/api/v1/claims/"+reconciled.Claim.UnitID+"/heartbeat", string(resupply))
+	rejected := sourceUploadHTTP(otherServer.Handler(), reconciled.Fence.Capability, "POST", "/api/v1/claims/"+principal.Capability.UnitID+"/heartbeat", string(resupply))
 	if rejected.Code == http.StatusOK {
 		t.Fatal("worker replaced requester secrets")
 	}
@@ -239,7 +236,7 @@ func requesterLocalSecretRelease(t *testing.T, value string) {
 	if renewed.Code != http.StatusOK {
 		t.Fatalf("here resupply after controller restart: HTTP %d %s", renewed.Code, renewed.Body)
 	}
-	restored := sourceUploadHTTP(otherServer.Handler(), reconciled.Claim.Capability, "GET", path, "")
+	restored := sourceUploadHTTP(otherServer.Handler(), reconciled.Fence.Capability, "GET", path, "")
 	var restoredValue controllerwire.SecretValue
 	if restored.Code != http.StatusOK || json.Unmarshal(restored.Body.Bytes(), &restoredValue) != nil || restoredValue.Value != value {
 		t.Fatalf("resumed burst lost requester secret: HTTP %d", restored.Code)
@@ -254,7 +251,7 @@ func requesterLocalSecretRelease(t *testing.T, value string) {
 			t.Fatal("here renewal replaced sealed requester inputs")
 		}
 	}
-	if live := sourceUploadHTTP(h, reconciled.Claim.Capability, "GET", "/api/v1/secrets/TOKEN?run="+created.RunID, ""); live.Code != http.StatusOK {
+	if live := sourceUploadHTTP(h, reconciled.Fence.Capability, "GET", "/api/v1/secrets/TOKEN?run="+created.RunID, ""); live.Code != http.StatusOK {
 		t.Fatalf("another process changed the original process's secret delivery: HTTP %d", live.Code)
 	}
 	for _, name := range []string{"TOKEN?run=foreign", "UNDECLARED?run=" + created.RunID} {
