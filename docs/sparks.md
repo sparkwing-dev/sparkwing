@@ -409,14 +409,11 @@ and the overlay. What each subcommand does:
 - **lint** -- validate a library's `spark.json` (schema, required fields,
   entry-path existence, and the `module` a `modules[]` entry declares
   against that directory's `go.mod`).
-- **resolve** -- resolve versions per the `sparks:` block and materialize the
-  overlay modfile at `.sparkwing/.resolved.mod` + `.resolved.sum`. Idempotent,
-  cheap when nothing has drifted, and never touches git-tracked `go.mod`.
-- **update** -- re-resolve one or all libraries against the module proxy and
+- **update** -- re-resolve every declared library against the module proxy and
   re-materialize the overlay modfile (`.resolved.mod` / `.resolved.sum`).
   For a range or `latest` constraint this picks up any newer tag; for an
   exact pin it is a no-op. Does not edit the `sparks:` block.
-- **add** / **remove** -- add or remove a library entry in the `sparks:` block.
+- **add** / **delete** -- add or remove a library entry in the `sparks:` block.
   Select its name with `--spark NAME`. JSON receipts contain the action, spark,
   source, version and project-file path. Plain output contains the spark name.
 - **inflate** -- copy a spark library's source into your repo so you can own
@@ -433,16 +430,14 @@ executing the pipeline. It filters the install environment and masks stdout,
 stderr and preparation errors, including proxy usernames and passwords. A failed
 install or diagnostic write produces an error without a success receipt.
 
-Go preparation requires the shared compiler's explicit environment and diagnostic
-bindings. This build reports `unavailable` for Go warming until that binding is
-present. It does not invoke the legacy compiler, whose environment and output
-bypass those bindings.
+For a Go project it compiles the pipeline binary, runs nothing, and reports the
+binary's path.
 
 Pass `--clear-cache` to prune the local binary cache first. Entries held by a
 running process remain protected. JSON returns one `cache_warm` receipt with
-`language`, `status`, `path`, an optional Go `key` and the confirmed `cleared`
-prune result. Plain prints the prepared path. Build and install progress goes
-to stderr. A preparation failure emits no success receipt.
+`language`, `status`, `path` and the confirmed `cleared` prune result. Plain
+prints the prepared path. Build and install progress goes to stderr. A
+preparation failure emits no success receipt.
 
 ```sh
 sparkwing cache warm --checkout /path/to/repo -o json

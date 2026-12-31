@@ -495,7 +495,7 @@ exposes a collapsible **Work** section showing its inner steps.
 
 ## Cache
 
-`.Memo(key, TTL(...))` turns a Job into a content-addressed cache
+`.Memo(key, MemoTTL(...))` turns a Job into a content-addressed cache
 entry. The orchestrator computes the key after upstream deps complete,
 looks it up across runs, and short-circuits the job on a hit, replaying
 the cached output without running. Misses execute normally and record

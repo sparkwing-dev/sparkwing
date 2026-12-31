@@ -26,7 +26,7 @@ failure). They do not panic.
 
 Each block is its own Go module; `spark.json` at the repo root is the full
 list, and `sparkwing pipeline sparks catalog` prints it from the version you
-resolve (`-o plain` emits the names `sparks inflate --module` takes):
+resolve (`-o plain` emits the names `sparks inflate --library` takes):
 
 | Package | Purpose |
 |---------|---------|

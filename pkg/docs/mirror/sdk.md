@@ -848,9 +848,11 @@ terminators are `run`, `capture`, `string`, `lines`, `json` and `mustBeEmpty`.
 A failing command rejects with `ExecError`.
 Handle returned errors to fail the step. `ExecError` carries exit status and
 captured output. Its message repeats at most 512 bytes of the command and counts
-the rest; the `Command` field keeps it whole. When a context deadline kills a command, `Terminated` is
-`"timeout"` and the error names the deadline. `errors.Is(err, context.DeadlineExceeded)`
-recognizes the cause. Increase the context timeout or make the command faster.
+the rest; the `Command` field keeps it whole. In Go, when a context deadline
+kills a command, `Terminated` is `"timeout"`, the error names the deadline and
+`errors.Is(err, context.DeadlineExceeded)` recognizes the cause. TypeScript's
+`terminated` is `"cancellation"` or `"signal"`. Increase the context timeout or
+make the command faster.
 `WorkDir()` returns the repository working directory.
 It reads the process working directory. In author tests, use `t.Chdir(root)`
 to select a fixture repository. Go restores the directory after the test.
@@ -985,8 +987,7 @@ The final `reference-pipeline` job submits `reference` from the supplied
 smoke repository checkout through `pipeline trigger`, waits for the separate
 run and requires successful `hello` and `docker-test` jobs. Set
 `--smoke-pipeline` if that repository uses another pipeline name. It skips when
-`--smoke-profile` is absent. Cross-repository child runs are refused, so this
-job uses an independent trigger rather than `RunAndAwait`.
+`--smoke-profile` is absent.
 
 A TypeScript twin lives in `examples/staging-typescript` as a separate project
 because SDK selection applies to the whole pipeline directory. Test its native
@@ -997,12 +998,8 @@ npm --prefix examples/staging-typescript/.sparkwing test
 ```
 
 These checks cover output replay, skip reasons, OIDC signatures, stale artifacts
-and memo reuse assertions with controlled host services. Running the twin
-through the candidate CLI is blocked: its local-file SDK dependency resolves
-the development version `0.0.0`, which requires a verified `v0.0.0` engine. The
-Go local replacement path can use the candidate CLI, while TypeScript has no
-corresponding path. The twin's README names the stamped SDK and matching engine
-prerequisites. The Go example remains the executable candidate staging gate.
+and memo reuse assertions with controlled host services. Test the twin through
+these contract tests; the Go example is the executable candidate staging gate.
 
 ## Detached child runs
 
