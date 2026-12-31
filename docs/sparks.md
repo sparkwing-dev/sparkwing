@@ -480,6 +480,8 @@ What it does:
 2. Copies the module source (everything except a top-level `vendor/`) into
    `.sparkwing/sparks/<name>/` and makes the copied tree writable -- module
    cache files are read-only, so this step is what makes the code editable.
+   `<name>` is the last element of the module path, with the major version if
+   there is one: `github.com/example/lib/v2` lands in `sparks/lib-v2/`.
 3. Adds a `replace <module> => ./sparks/<name>` directive to
    `.sparkwing/go.mod` and runs `go mod tidy`.
 

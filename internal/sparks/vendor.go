@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/module"
 
 	"github.com/sparkwing-dev/sparkwing/internal/gotoolchain"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
@@ -40,7 +41,8 @@ func Vendor(ctx context.Context, sparkwingDir, modulePath string) (*VendorResult
 	if modulePath == "" {
 		return nil, errors.New("sparks: module path must not be empty")
 	}
-	base := path.Base(modulePath)
+	prefix, major, _ := module.SplitPathVersion(modulePath)
+	base := path.Base(prefix) + strings.ReplaceAll(major, "/", "-")
 	dest := filepath.Join(sparkwingDir, vendoredDirName, base)
 	if err := refuseExisting(dest); err != nil {
 		return nil, err
