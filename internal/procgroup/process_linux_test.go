@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 )
@@ -104,9 +103,9 @@ func TestNativeProcessTableSkipsWhatIsNotALiveProcess(t *testing.T) {
 	t.Cleanup(func() { procRoot = original })
 	procRoot = root
 
-	processes, ok := nativeProcessTable(true)
-	if !ok {
-		t.Fatal("the /proc listing refused a readable root")
+	processes, err := processTable(true)
+	if err != nil {
+		t.Fatal(err)
 	}
 	want := []Info{
 		{PID: 11, Group: 11, Session: 9, State: "R", Birth: "100"},
@@ -122,10 +121,20 @@ func TestNativeProcessTableSkipsWhatIsNotALiveProcess(t *testing.T) {
 	}
 }
 
+func TestProcessTableRefusesAnUnreadableProcRoot(t *testing.T) {
+	original := procRoot
+	t.Cleanup(func() { procRoot = original })
+	procRoot = filepath.Join(t.TempDir(), "absent")
+
+	if processes, err := processTable(true); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("listed %+v, %v; want the read error", processes, err)
+	}
+}
+
 func TestNativeProcessTableMatchesTheIdentityLookup(t *testing.T) {
-	processes, ok := nativeProcessTable(true)
-	if !ok {
-		t.Skip("/proc listing unavailable")
+	processes, err := processTable(true)
+	if err != nil {
+		t.Fatal(err)
 	}
 	self := os.Getpid()
 	var mine Info
@@ -150,42 +159,5 @@ func TestNativeProcessTableMatchesTheIdentityLookup(t *testing.T) {
 	}
 	if mine.Session != sid {
 		t.Fatalf("session from the listing = %d, from the lookup = %d", mine.Session, sid)
-	}
-}
-
-func TestProcessTableFallsBackAudiblyWhenProcIsUnreadable(t *testing.T) {
-	originalRoot := procRoot
-	originalLog := nativeFallbackLog
-	t.Cleanup(func() {
-		procRoot = originalRoot
-		nativeFallbackLog = originalLog
-		nativeFallbackOnce = sync.Once{}
-	})
-	nativeFallbackOnce = sync.Once{}
-	procRoot = filepath.Join(t.TempDir(), "absent")
-	reported := 0
-	var reportedErr error
-	nativeFallbackLog = func(err error) {
-		reported++
-		reportedErr = err
-	}
-
-	for i := range 3 {
-		processes, err := processTable(true)
-		if err != nil {
-			t.Fatalf("listing %d fell back but failed: %v", i, err)
-		}
-		if len(processes) == 0 {
-			t.Fatalf("listing %d returned no processes; the ps fallback did not answer", i)
-		}
-		if processes[0].Birth != "" {
-			t.Fatal("the ps fallback carried a birth token it cannot know")
-		}
-	}
-	if reported != 1 {
-		t.Fatalf("fallback reported %d times, want exactly one warning per process", reported)
-	}
-	if reportedErr == nil || !errors.Is(reportedErr, os.ErrNotExist) {
-		t.Fatalf("fallback warning carried %v, want the unreadable root", reportedErr)
 	}
 }

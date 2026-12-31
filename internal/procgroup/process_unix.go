@@ -3,21 +3,12 @@
 package procgroup
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os/exec"
 	"os/signal"
-	"strings"
 	"syscall"
-	"time"
-
-	"golang.org/x/sys/unix"
-
-	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 )
-
-const processTableTimeout = 2 * time.Second
 
 func platformSupport() error { return nil }
 
@@ -27,51 +18,6 @@ func configure(cmd *exec.Cmd, session bool) error {
 }
 
 func ignoreTermination() { signal.Ignore(syscall.SIGTERM) }
-
-func processTable(withSessions bool) ([]Info, error) {
-	if processes, ok := nativeProcessTable(withSessions); ok {
-		return processes, nil
-	}
-	return psProcessTable(withSessions)
-}
-
-func psProcessTable(withSessions bool) ([]Info, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), processTableTimeout)
-	defer cancel()
-	out, err := procenv.HostCommandContext(ctx, "ps", "-axo", "pid=,pgid=,stat=").Output()
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, fmt.Errorf("process table listing did not finish within %s: %w", processTableTimeout, ctx.Err())
-		}
-		return nil, err
-	}
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	processes := make([]Info, 0, len(lines))
-	for _, line := range lines {
-		var info Info
-		if _, err := fmt.Sscan(line, &info.PID, &info.Group, &info.State); err != nil {
-			return nil, fmt.Errorf("process table line %q: %w", line, err)
-		}
-		if withSessions && !info.readSession() {
-			continue
-		}
-		processes = append(processes, info)
-	}
-	return processes, nil
-}
-
-func (p *Info) readSession() (running bool) {
-	session, err := unix.Getsid(p.PID)
-	if !errors.Is(err, unix.ESRCH) {
-		p.Session = session
-		return true
-	}
-	// safety: getsid refuses a process from the start of its exit, while the kernel still holds
-	// its files, and one already gone may have forked after the snapshot. Both count as
-	// exiting until a later listing omits them.
-	p.Session, p.Exiting = 0, true
-	return !p.Terminated()
-}
 
 func validateAnchor(leader int, exited bool) error {
 	if leader <= 1 || leader == syscall.Getpgrp() {

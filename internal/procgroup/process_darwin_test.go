@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -22,9 +21,9 @@ import (
 )
 
 func TestNativeProcessTableMatchesTheIdentityLookup(t *testing.T) {
-	processes, ok := nativeProcessTable(true)
-	if !ok {
-		t.Skip("kernel process listing unavailable")
+	processes, err := processTable(true)
+	if err != nil {
+		t.Fatal(err)
 	}
 	self := os.Getpid()
 	var mine Info
@@ -67,56 +66,16 @@ func TestNativeProcessTableReportsTerminatedChildren(t *testing.T) {
 	}
 }
 
-func TestProcessTableFallsBackAudiblyWhenTheKernelListingFails(t *testing.T) {
-	originalListing := darwinProcessListing
-	originalLog := nativeFallbackLog
-	t.Cleanup(func() {
-		darwinProcessListing = originalListing
-		nativeFallbackLog = originalLog
-		nativeFallbackOnce = sync.Once{}
-	})
-	nativeFallbackOnce = sync.Once{}
-	darwinProcessListing = func() ([]unix.KinfoProc, error) { return nil, errors.New("sysctl refused") }
-	reported := 0
-	var reportedErr error
-	nativeFallbackLog = func(err error) {
-		reported++
-		reportedErr = err
+func TestProcessTableRefusesAnUnusableKernelListing(t *testing.T) {
+	original := darwinProcessListing
+	t.Cleanup(func() { darwinProcessListing = original })
+	refused := errors.New("sysctl refused")
+	darwinProcessListing = func() ([]unix.KinfoProc, error) { return nil, refused }
+	if _, err := processTable(true); !errors.Is(err, refused) {
+		t.Fatalf("failed kernel listing = %v, want %v", err, refused)
 	}
-
-	for i := 0; i < 3; i++ {
-		processes, err := processTable(true)
-		if err != nil {
-			t.Fatalf("listing %d fell back but failed: %v", i, err)
-		}
-		if len(processes) == 0 {
-			t.Fatalf("listing %d returned no processes; the ps fallback did not answer", i)
-		}
-		if processes[0].Birth != "" {
-			t.Fatal("the ps fallback carried a birth token it cannot know")
-		}
-	}
-	if reported != 1 {
-		t.Fatalf("fallback reported %d times, want exactly one warning per process", reported)
-	}
-	if reportedErr == nil || !strings.Contains(reportedErr.Error(), "sysctl refused") {
-		t.Fatalf("fallback warning carried %v, want the kernel failure", reportedErr)
-	}
-}
-
-func TestEmptyKernelListingFallsBack(t *testing.T) {
-	originalListing := darwinProcessListing
-	originalLog := nativeFallbackLog
-	t.Cleanup(func() {
-		darwinProcessListing = originalListing
-		nativeFallbackLog = originalLog
-		nativeFallbackOnce = sync.Once{}
-	})
-	nativeFallbackOnce = sync.Once{}
 	darwinProcessListing = func() ([]unix.KinfoProc, error) { return nil, nil }
-	nativeFallbackLog = func(error) {}
-
-	if _, ok := nativeProcessTable(true); ok {
+	if _, err := processTable(true); err == nil {
 		t.Fatal("an empty kernel listing was accepted as the process table")
 	}
 }
@@ -139,9 +98,9 @@ func TestNativeSessionListingKeepsAProcessThatExitedAfterTheSnapshot(t *testing.
 	original := darwinProcessListing
 	t.Cleanup(func() { darwinProcessListing = original })
 	darwinProcessListing = func() ([]unix.KinfoProc, error) { return snapshot, nil }
-	processes, ok := nativeProcessTable(true)
-	if !ok {
-		t.Fatal("kernel snapshot did not decode")
+	processes, err := processTable(true)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if len(processes) != 1 || processes[0].PID != pid || !processes[0].Exiting || processes[0].Session != 0 {
 		t.Fatalf("session listing = %+v, want only process %d, exiting in an unknown session", processes, pid)

@@ -4,12 +4,10 @@ package procgroup
 
 import (
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 )
 
 var procRoot = "/proc"
@@ -25,22 +23,10 @@ const (
 	procStatMinFields = procStatStart + 1
 )
 
-var (
-	nativeFallbackOnce sync.Once
-	nativeFallbackLog  = func(err error) {
-		slog.Warn("/proc process listing unavailable; falling back to a ps fork per listing", "err", err)
-	}
-)
-
-func reportNativeFallback(err error) {
-	nativeFallbackOnce.Do(func() { nativeFallbackLog(err) })
-}
-
-func nativeProcessTable(withSessions bool) ([]Info, bool) {
+func processTable(withSessions bool) ([]Info, error) {
 	entries, err := os.ReadDir(procRoot)
 	if err != nil {
-		reportNativeFallback(err)
-		return nil, false
+		return nil, err
 	}
 	processes := make([]Info, 0, len(entries))
 	for _, entry := range entries {
@@ -59,7 +45,7 @@ func nativeProcessTable(withSessions bool) ([]Info, bool) {
 		}
 		processes = append(processes, process)
 	}
-	return processes, true
+	return processes, nil
 }
 
 // hack: the command field is parenthesised and may itself hold spaces and

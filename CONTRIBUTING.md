@@ -723,10 +723,8 @@ listing or an earlier listing of the same cleanup. A cleanup waits for such a pr
 limit. When the session stays unknown, each check waits at most 100 ms after
 its first listing, lists at least once more and then logs a warning.
 `ps` leaves out most exiting processes, so the listing goes through
-`unix.SysctlKinfoProcSlice`, which reads again when the process table grew. The
-`ps` fallback marks a process it lists as exiting by the same `getsid` rule.
-Owners: `internal/procgroup/process_darwin.go`, `Info.readSession` in
-`internal/procgroup/process_unix.go` and `sessionCleanup` in
+`unix.SysctlKinfoProcSlice`, which reads again when the process table grew.
+Owners: `internal/procgroup/process_darwin.go` and `sessionCleanup` in
 `internal/procgroup/group.go`. Guards:
 `TestSessionWaitsForAProcessAlreadyExitingAtTheFirstListing`,
 `TestSessionStaysOccupiedWhenAMemberForksAndExitsDuringAListing`,
@@ -737,8 +735,8 @@ Owners: `internal/procgroup/process_darwin.go`, `Info.readSession` in
 `TestCleanupWaitsForUnknownExitsWithinTheLimit`,
 `TestCleanupListsAgainAfterAFirstListingSlowerThanTheLimit`,
 `TestAStuckExitDoesNotHideALiveSession`,
-`TestPSListingMarksAProcessWhoseSessionIsGoneAsExiting`,
-`TestUnknownExitWarningNamesTheSessionsAndEachProcess` and `TestEmptyKernelListingFallsBack`.
+`TestUnknownExitWarningNamesTheSessionsAndEachProcess` and
+`TestProcessTableRefusesAnUnusableKernelListing`.
 
 Runner claim dispatch rechecks cancellation after version policy validation.
 Owner: `internal/runners/loop.go`; guard:
