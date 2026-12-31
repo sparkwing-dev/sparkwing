@@ -62,7 +62,7 @@ func claimLauncherUnitForTest(t *testing.T, e *engineFixture, launcherPrefix str
 	return claim, fence
 }
 
-func postLauncherSyncWithHeaders(t *testing.T, h http.Handler, raw string, body controllerwire.LauncherSyncRequest, formatHeaders []string, wantStatus int) *httptest.ResponseRecorder {
+func postLauncherSync(t *testing.T, h http.Handler, raw string, body controllerwire.LauncherSyncRequest, wantStatus int) *httptest.ResponseRecorder {
 	t.Helper()
 	payload, err := json.Marshal(body)
 	if err != nil {
@@ -71,9 +71,6 @@ func postLauncherSyncWithHeaders(t *testing.T, h http.Handler, raw string, body 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/launcher/sync", bytes.NewReader(payload))
 	req.Header.Set("Authorization", "Bearer "+raw)
 	req.Header.Set("Content-Type", "application/json")
-	for _, value := range formatHeaders {
-		req.Header.Add(controllerwire.LauncherSyncResponseFormatHeader, value)
-	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	if w.Code != wantStatus {
@@ -82,7 +79,7 @@ func postLauncherSyncWithHeaders(t *testing.T, h http.Handler, raw string, body 
 	return w
 }
 
-func TestEngineLauncherSyncCompactHeaderNegotiation(t *testing.T) {
+func TestEngineLauncherSyncReturnsCompactActivation(t *testing.T) {
 	e, _ := engineRuntimeStore(t)
 	seedLauncherWorkRun(t, e, "job")
 	raw := engineHTTPRoot(t, e, "", "launcher", []capability.Grant{capability.ClaimsLaunch})
@@ -113,68 +110,42 @@ func TestEngineLauncherSyncCompactHeaderNegotiation(t *testing.T) {
 		}
 	}
 
-	cases := []struct {
-		name    string
-		headers []string
-		compact bool
-	}{
-		{name: "single_compact_v1", headers: []string{controllerwire.LauncherSyncActivationCompactV1}, compact: true},
-		{name: "absent", headers: nil, compact: false},
-		{name: "unknown", headers: []string{"activation-v2"}, compact: false},
-		{name: "repeated", headers: []string{controllerwire.LauncherSyncActivationCompactV1, controllerwire.LauncherSyncActivationCompactV1}, compact: false},
-		{name: "ambiguous", headers: []string{controllerwire.LauncherSyncActivationCompactV1, "other"}, compact: false},
-		{name: "comma_joined", headers: []string{controllerwire.LauncherSyncActivationCompactV1 + ", " + controllerwire.LauncherSyncActivationCompactV1}, compact: false},
+	w := postLauncherSync(t, h, raw, reqBody, http.StatusOK)
+	rawBody := w.Body.String()
+	if len(claim.Bearer) > 0 && strings.Contains(rawBody, string(claim.Bearer)) {
+		t.Fatalf("response leaked bearer: %s", rawBody)
 	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			w := postLauncherSyncWithHeaders(t, h, raw, reqBody, tc.headers, http.StatusOK)
-			rawBody := w.Body.String()
-			if len(claim.Bearer) > 0 && strings.Contains(rawBody, string(claim.Bearer)) {
-				t.Fatalf("response leaked bearer: %s", rawBody)
-			}
-			var decoded controllerwire.LauncherSyncResponse
-			if err := json.Unmarshal(w.Body.Bytes(), &decoded); err != nil {
-				t.Fatal(err)
-			}
-			var rawFields map[string]json.RawMessage
-			if err := json.Unmarshal(w.Body.Bytes(), &rawFields); err != nil {
-				t.Fatal(err)
-			}
-			if _, ok := rawFields["awards"]; !ok {
-				t.Fatalf("missing required awards array: %s", rawBody)
-			}
-			if _, ok := rawFields["retired"]; !ok {
-				t.Fatalf("missing required retired array: %s", rawBody)
-			}
-			if tc.compact {
-				if len(decoded.ActivatedV1) != 1 || len(decoded.Awards) != 0 || len(decoded.Retired) != 0 {
-					t.Fatalf("compact response=%+v raw=%s", decoded, rawBody)
-				}
-				if string(rawFields["awards"]) != "[]" || string(rawFields["retired"]) != "[]" {
-					t.Fatalf("empty awards/retired shapes changed: %s", rawBody)
-				}
-				item := decoded.ActivatedV1[0]
-				if item.Award != fence || item.Team != "a" || item.RunID != "run" || item.JobID != "job" || item.Attempt != 0 || item.LeaseExpiresAt.IsZero() || !controllerwire.ValidCompactResources(item.CloudResources) {
-					t.Fatalf("unexpected compact item: %+v", item)
-				}
-				if !strings.Contains(rawBody, `"attempt":0`) {
-					t.Fatalf("compact response omitted explicit attempt zero: %s", rawBody)
-				}
-				for _, disallowed := range []string{`"capability"`, `"engine"`, `"source"`, `"plan"`, `"spec"`, `"accepted"`, `"cloud_upsize_enabled"`} {
-					if strings.Contains(rawBody, disallowed) {
-						t.Fatalf("compact response contained disallowed field %s: %s", disallowed, rawBody)
-					}
-				}
-			} else {
-				if _, hasCompact := rawFields["activated_v1"]; hasCompact {
-					t.Fatalf("legacy response unexpectedly included activated_v1: %s", rawBody)
-				}
-				if len(decoded.ActivatedV1) != 0 || len(decoded.Awards) != 1 || len(decoded.Retired) != 0 {
-					t.Fatalf("legacy response=%+v raw=%s", decoded, rawBody)
-				}
-			}
-		})
+	var decoded controllerwire.LauncherSyncResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	var rawFields map[string]json.RawMessage
+	if err := json.Unmarshal(w.Body.Bytes(), &rawFields); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := rawFields["awards"]; !ok {
+		t.Fatalf("missing required awards array: %s", rawBody)
+	}
+	if _, ok := rawFields["retired"]; !ok {
+		t.Fatalf("missing required retired array: %s", rawBody)
+	}
+	if len(decoded.ActivatedV1) != 1 || len(decoded.Awards) != 0 || len(decoded.Retired) != 0 {
+		t.Fatalf("compact response=%+v raw=%s", decoded, rawBody)
+	}
+	if string(rawFields["awards"]) != "[]" || string(rawFields["retired"]) != "[]" {
+		t.Fatalf("empty awards/retired shapes changed: %s", rawBody)
+	}
+	item := decoded.ActivatedV1[0]
+	if item.Award != fence || item.Team != "a" || item.RunID != "run" || item.JobID != "job" || item.Attempt != 0 || item.LeaseExpiresAt.IsZero() || !controllerwire.ValidCompactResources(item.CloudResources) {
+		t.Fatalf("unexpected compact item: %+v", item)
+	}
+	if !strings.Contains(rawBody, `"attempt":0`) {
+		t.Fatalf("compact response omitted explicit attempt zero: %s", rawBody)
+	}
+	for _, disallowed := range []string{`"capability"`, `"engine"`, `"source"`, `"plan"`, `"spec"`, `"accepted"`, `"cloud_upsize_enabled"`} {
+		if strings.Contains(rawBody, disallowed) {
+			t.Fatalf("compact response contained disallowed field %s: %s", disallowed, rawBody)
+		}
 	}
 }
 
@@ -222,7 +193,7 @@ func TestEngineLauncherSyncCompactMixedBatchAndEligibility(t *testing.T) {
 		Preparing: []capability.LeaseRef{activeFence, siblingFence},
 	}
 
-	w := postLauncherSyncWithHeaders(t, h, raw, req, []string{controllerwire.LauncherSyncActivationCompactV1}, http.StatusOK)
+	w := postLauncherSync(t, h, raw, req, http.StatusOK)
 	var resp controllerwire.LauncherSyncResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
@@ -344,9 +315,8 @@ func TestStoreLauncherSyncCompactEligibilityGuards(t *testing.T) {
 			tc.mutate(&award)
 			reader := storeLauncherSync{store: launcherAwardSnapshot{award}}
 			resp, err := reader.ReadLauncherSync(t.Context(), capability.AuthorityRef{}, controllerwire.LauncherSyncRequest{
-				Observed:           []capability.LauncherObservation{{Award: fence}},
-				Activations:        []capability.LauncherActivation{activation},
-				CompactActivations: true,
+				Observed:    []capability.LauncherObservation{{Award: fence}},
+				Activations: []capability.LauncherActivation{activation},
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -394,16 +364,16 @@ func TestEngineLauncherSyncCompactReplicaHandoffAndExchange(t *testing.T) {
 		Generation: claimResp.Claim.Binding.Generation,
 	}
 
-	prepW := postLauncherSyncWithHeaders(t, h1, raw, controllerwire.LauncherSyncRequest{
+	prepW := postLauncherSync(t, h1, raw, controllerwire.LauncherSyncRequest{
 		Observed:  []capability.LauncherObservation{{Award: fence, Reservation: true}},
 		Preparing: []capability.LeaseRef{fence},
-	}, nil, http.StatusOK)
+	}, http.StatusOK)
 	var prepResp controllerwire.LauncherSyncResponse
 	if err := json.Unmarshal(prepW.Body.Bytes(), &prepResp); err != nil || len(prepResp.Prepared) != 1 || len(prepResp.Awards) != 1 {
 		t.Fatalf("replica 1 preparation sync: %s %v", prepW.Body.String(), err)
 	}
 
-	actW := postLauncherSyncWithHeaders(t, h2, raw, controllerwire.LauncherSyncRequest{
+	actW := postLauncherSync(t, h2, raw, controllerwire.LauncherSyncRequest{
 		Observed: []capability.LauncherObservation{{Award: fence}},
 		Activations: []capability.LauncherActivation{{
 			Award:         fence,
@@ -411,7 +381,7 @@ func TestEngineLauncherSyncCompactReplicaHandoffAndExchange(t *testing.T) {
 			ReservationID: "replica-res",
 			Capacity:      &capability.CloudCapacityGrant{RequestedClass: "sparkwing-2cpu", GrantedClass: "sparkwing-2cpu"},
 		}},
-	}, []string{controllerwire.LauncherSyncActivationCompactV1}, http.StatusOK)
+	}, http.StatusOK)
 	var actResp controllerwire.LauncherSyncResponse
 	if err := json.Unmarshal(actW.Body.Bytes(), &actResp); err != nil || len(actResp.ActivatedV1) != 1 || len(actResp.Awards) != 0 {
 		t.Fatalf("replica 2 compact activation sync: %s %v", actW.Body.String(), err)
@@ -433,10 +403,10 @@ func TestEngineLauncherSyncCompactCapacityExhaustedAndRejectedRetire(t *testing.
 	_, capFence := claimLauncherUnitForTest(t, e, "launcher", store.UnitRef{Kind: capability.UnitNode, RunID: "run", NodeID: "job-unconfigured"})
 	h := New(e.Store, slog.New(slog.NewTextHandler(io.Discard, nil))).WithEngineController(e.EngineController).Handler()
 
-	w := postLauncherSyncWithHeaders(t, h, raw, controllerwire.LauncherSyncRequest{
+	w := postLauncherSync(t, h, raw, controllerwire.LauncherSyncRequest{
 		Observed: []capability.LauncherObservation{{Award: rejectedFence, Rejected: true}},
 		Capacity: []controllerwire.LauncherCapacityObservation{{Award: capFence, Unconfigured: true}},
-	}, []string{controllerwire.LauncherSyncActivationCompactV1}, http.StatusOK)
+	}, http.StatusOK)
 	var resp controllerwire.LauncherSyncResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)

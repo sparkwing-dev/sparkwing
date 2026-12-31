@@ -22,35 +22,11 @@ func TestRunQueryFiltersReachController(t *testing.T) {
 		if !reflect.DeepEqual(q["branch"], []string{"main", "!release"}) || !reflect.DeepEqual(q["repo"], []string{"acme/api", "acme/web"}) {
 			t.Errorf("lost repeated filters: %v", q)
 		}
-		return engineResponse(200, `{"runs":[],"next_cursor":"","truncated":false}`), nil
+		return engineResponse(200, `{"runs":[],"next_cursor":"","truncated":false,"view":"summary"}`), nil
 	})
 	_, err := c.ListRuns(t.Context(), controllerwire.RunQuery{Limit: 20, Pipeline: "build", Status: "!success", SHA: "abc123", Error: "permission denied", Search: "deploy -test", View: controllerwire.RunViewSummary, RootOnly: true, AfterNumber: 42, Branches: []string{"main", "!release"}, Repos: []string{"acme/api", "acme/web"}, StartedAfter: now, StartedBefore: now, FinishedAfter: now, FinishedBefore: now})
 	if err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestRunPageValidatesTheReturnedView(t *testing.T) {
-	for _, tc := range []struct {
-		name, fields string
-		valid        bool
-	}{
-		{"previous controller", "", true},
-		{"summary", `,"view":"summary"`, true},
-		{"unknown", `,"view":"other"`, false},
-		{"duplicate", `,"view":"summary","view":"summary"`, false},
-		{"noncanonical", `,"View":"summary"`, false},
-		{"null", `,"view":null`, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			c := testEngine(t, func(*http.Request) (*http.Response, error) {
-				return engineResponse(200, `{"runs":[],"next_cursor":"","truncated":false`+tc.fields+`}`), nil
-			})
-			_, err := c.ListRuns(t.Context(), controllerwire.RunQuery{Limit: 1, View: controllerwire.RunViewSummary})
-			if (err == nil) != tc.valid {
-				t.Fatalf("valid %v, error %v", tc.valid, err)
-			}
-		})
 	}
 }
 

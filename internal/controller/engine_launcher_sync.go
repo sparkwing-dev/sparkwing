@@ -100,10 +100,8 @@ func (s storeLauncherSync) ReadLauncherSync(ctx context.Context, ref capability.
 		current[award.Fence] = award
 	}
 	activations := make(map[capability.LeaseRef]capability.LauncherActivation, len(body.Activations))
-	if body.CompactActivations {
-		for _, activation := range body.Activations {
-			activations[activation.Award] = activation
-		}
+	for _, activation := range body.Activations {
+		activations[activation.Award] = activation
 	}
 	response := controllerwire.LauncherSyncResponse{Awards: []controllerwire.ClaimedUnit{}, Retired: []capability.LeaseRef{}}
 	for _, preparation := range prepared {

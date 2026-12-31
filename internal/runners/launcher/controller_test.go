@@ -99,7 +99,6 @@ func TestControllerClaimPreservesAwardWithoutRetry(t *testing.T) {
 			demand := controllerwire.ClaimRequest{RunnerVersion: "v1.2.3", Kinds: []capability.UnitKind{kind}, Labels: []string{"os=linux"}}
 			want := demand
 			want.JobNamespace = "cloud"
-			want.CompactSource = kind == capability.UnitNode
 			calls := 0
 			control, err := NewControllerControl(launcherWireFake{claim: func(ctx context.Context, got controllerwire.ClaimRequest) (controllerwire.ClaimResponse, error) {
 				calls++
@@ -537,20 +536,17 @@ func FuzzControllerSyncRetainsObservedAwardFence(f *testing.F) {
 	})
 }
 
-func TestControllerClaimCompactSourceMatchesLegacy(t *testing.T) {
-	legacy := wireAward(capability.UnitNode)
-	want, err := cloudSource(legacy)
+func TestControllerClaimCompactSourceMatchesFullPlan(t *testing.T) {
+	full := wireAward(capability.UnitNode)
+	want, err := cloudSource(full)
 	if err != nil {
 		t.Fatal(err)
 	}
 	projected := controllerwire.BootstrapSource(want)
-	compact := legacy
+	compact := full
 	compact.BootstrapSource, compact.Accepted = &projected, nil
-	for _, unit := range []controllerwire.ClaimedUnit{legacy, compact} {
-		control, err := NewControllerControl(launcherWireFake{claim: func(_ context.Context, body controllerwire.ClaimRequest) (controllerwire.ClaimResponse, error) {
-			if !body.CompactSource {
-				t.Fatal("node claim did not negotiate compact source")
-			}
+	for _, unit := range []controllerwire.ClaimedUnit{full, compact} {
+		control, err := NewControllerControl(launcherWireFake{claim: func(context.Context, controllerwire.ClaimRequest) (controllerwire.ClaimResponse, error) {
 			return controllerwire.ClaimResponse{Claim: &unit}, nil
 		}}, controllerwire.ClaimRequest{RunnerVersion: "v1", Kinds: []capability.UnitKind{capability.UnitNode}})
 		if err != nil {
@@ -558,7 +554,7 @@ func TestControllerClaimCompactSourceMatchesLegacy(t *testing.T) {
 		}
 		award, _, err := control.Claim(t.Context(), "cloud", nil)
 		if err != nil || award == nil || !reflect.DeepEqual(award.Source, want) {
-			t.Fatalf("claim source differs from legacy source: %v", err)
+			t.Fatalf("compact and full claim sources differ: %v", err)
 		}
 	}
 	for _, kind := range []capability.UnitKind{capability.UnitEval, capability.UnitPlan, capability.UnitTrigger} {

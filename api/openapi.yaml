@@ -10407,14 +10407,6 @@ paths:
         retry: never
   /api/v1/launcher/sync:
     post:
-      parameters:
-        - description: Optional response format for matched Cloud work-node activations. Exactly one header value of activation-v1 lets the controller return those live decisions in activated_v1 without full run documents; absent, unknown, repeated, or ambiguous values return legacy awards.
-          in: header
-          name: X-Sparkwing-Launcher-Sync-Format
-          schema:
-            enum:
-              - activation-v1
-            type: string
       requestBody:
         content:
           application/json:

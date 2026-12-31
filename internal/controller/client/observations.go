@@ -2,8 +2,6 @@ package client
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"net/url"
 	"strconv"
 	"time"
@@ -15,34 +13,7 @@ import (
 
 var _ controllerwire.RunReader = (*engineClient)(nil)
 
-// safety: older controllers answer summary requests with full details, which require different fields.
-type negotiatedRunPage struct {
-	full    *controllerwire.RunPage
-	summary controllerwire.RunSummaryPage
-}
-
-func (p *negotiatedRunPage) destination(body []byte) (any, error) {
-	var page struct {
-		View json.RawMessage `json:"view"`
-	}
-	if err := json.Unmarshal(body, &page); err != nil {
-		return nil, err
-	}
-	if page.View == nil {
-		return p.full, nil
-	}
-	var view string
-	if err := json.Unmarshal(page.View, &view); err != nil {
-		return nil, err
-	}
-	if view != controllerwire.RunViewSummary {
-		return nil, fmt.Errorf("unknown run page view %q", view)
-	}
-	return &p.summary, nil
-}
-
-func (p *negotiatedRunPage) listedRuns() controllerwire.RunPage {
-	summary := p.summary
+func listedRuns(summary controllerwire.RunSummaryPage) controllerwire.RunPage {
 	page := controllerwire.RunPage{Runs: make([]controllerwire.RunDetail, 0, len(summary.Runs)), NextCursor: summary.NextCursor, Truncated: summary.Truncated, View: summary.View}
 	for _, row := range summary.Runs {
 		inputs := row.Inputs
@@ -62,14 +33,14 @@ func (c *engineClient) ListRuns(ctx context.Context, query controllerwire.RunQue
 	if err != nil {
 		return result, err
 	}
-	page := negotiatedRunPage{full: &result}
+	var summary controllerwire.RunSummaryPage
 	var response any = &result
-	if query.View == controllerwire.RunViewSummary && !query.MatchesFailureText() {
-		response = &page
+	if query.View == controllerwire.RunViewSummary {
+		response = &summary
 	}
 	err = c.request(ctx, "GET", "/api/v1/runs", "/api/v1/runs?"+params.Encode(), "", nil, response)
-	if err == nil && page.summary.View == controllerwire.RunViewSummary {
-		result = page.listedRuns()
+	if err == nil && query.View == controllerwire.RunViewSummary {
+		result = listedRuns(summary)
 	}
 	if err == nil && (result.Truncated && (result.NextCursor == "" || result.NextCursor == query.Cursor) || !result.Truncated && result.NextCursor != "") {
 		err = &apierr.Error{Code: apierr.ProtocolError, Message: "controller returned inconsistent run pagination"}

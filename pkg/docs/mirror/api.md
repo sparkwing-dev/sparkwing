@@ -338,11 +338,8 @@ capacity observations (`rejected`, `capacity`).
 
 The response contains held `awards` without bearer material, a `retired` list of
 ended or unowned fences, optional `deferred` fences when a stored record cannot
-be validated, and optional `prepared` lease receipts. A launcher sending
-activations may opt in to compact activation decisions with a single
-`X-Sparkwing-Launcher-Sync-Format: activation-v1` request header; absent,
-unknown, repeated or ambiguous header values keep the legacy response. When
-opted in, a validated live Cloud work-node award matched to a request activation
+be validated, and optional `prepared` lease receipts. A validated live Cloud
+work-node award matched to a request activation
 with the Cloud executor class, sealed `node:<node_uid>` execution host, positive
 committed resources and nonzero lease expiry is returned exclusively in
 `activated_v1` instead of `awards`, carrying only its fence, binding metadata,

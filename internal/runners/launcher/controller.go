@@ -63,7 +63,6 @@ func (c *ControllerControl) claim(ctx context.Context, namespace string, exclude
 	demand := c.demand
 	demand.Kinds, demand.Labels = slices.Clone(demand.Kinds), slices.Clone(demand.Labels)
 	demand.Wait = wait
-	demand.CompactSource = slices.Contains(demand.Kinds, capability.UnitNode)
 	demand.JobNamespace = namespace
 	demand.ExcludedTeamLabels = slices.Clone(excludedTeamLabels)
 	response, err := c.client.Claim(ctx, demand)
@@ -198,18 +197,12 @@ func (c *ControllerControl) Sync(ctx context.Context, observations []CloudJobObs
 	if len(observations) == 0 {
 		return nil, nil
 	}
-	if len(request.Activations) > 0 {
-		request.CompactActivations = true
-	}
 	response, err := c.client.SyncLauncher(ctx, request)
 	if ceilingFieldRejected(err, request.Observed) && withoutCeilings(request.Capacity) {
 		response, err = c.client.SyncLauncher(ctx, request)
 	}
 	if err != nil {
 		return nil, err
-	}
-	if (!request.CompactActivations || len(activated) == 0) && response.ActivatedV1 != nil {
-		return nil, &apierr.Error{Code: apierr.ProtocolError, Message: "controller sync returned unsolicited compact activations"}
 	}
 	if len(response.Deferred)+len(response.ActivatedV1)+len(response.Awards)+len(response.Retired) != len(observations) {
 		return nil, &apierr.Error{Code: apierr.ProtocolError, Message: "controller sync omitted or added Cloud Job decisions"}

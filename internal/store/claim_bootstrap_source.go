@@ -9,7 +9,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 )
 
-// ReadBootstrapClaimSpec reads the accepted source policy for an opted-in hosted launcher.
+// ReadBootstrapClaimSpec reads the accepted source policy for a hosted launcher.
 func (t *Tenant) ReadBootstrapClaimSpec(ctx context.Context, runID string) (ClaimRunDocuments, *runspec.Spec, error) {
 	tx, err := t.s.beginSnapshotReadTx(ctx)
 	if err != nil {
