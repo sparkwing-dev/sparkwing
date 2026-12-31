@@ -172,7 +172,7 @@ func TestKilledRunnerRetainsOnlyCommittedSegments(t *testing.T) {
 
 func TestSinkStopsAtTheByteCap(t *testing.T) {
 	objs := newMemObjects()
-	s := newSink(t, newMemUploader(objs, testPrefix), Options{MaxBytes: 30})
+	s := newSink(t, newMemUploader(objs, testPrefix), Options{MaxBytes: int64(len(line(1) + truncationMarker))})
 	for i := 1; i <= 4; i++ {
 		if err := s.Append([]byte(line(i))); err != nil {
 			t.Fatal(err)
@@ -187,6 +187,23 @@ func TestSinkStopsAtTheByteCap(t *testing.T) {
 	}
 	if _, got := readAll(t, objs, storage.ReadOpts{}); got != line(1)+truncationMarker {
 		t.Fatalf("read %q", got)
+	}
+}
+
+func TestTheTruncationMarkerFitsUnderTheByteCap(t *testing.T) {
+	objs := newMemObjects()
+	const limit = 200
+	s := newSink(t, newMemUploader(objs, testPrefix), Options{MaxBytes: limit})
+	for range limit/len(line(1)) + 1 {
+		if err := s.Append([]byte(line(1))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Close(t.Context(), End{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, got := readAll(t, objs, storage.ReadOpts{}); len(got) > limit || !strings.HasSuffix(got, "reached its 64 MiB cap\n") {
+		t.Fatalf("stored %d bytes under a cap of %d: %q", len(got), limit, got)
 	}
 }
 

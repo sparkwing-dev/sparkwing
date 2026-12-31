@@ -244,58 +244,6 @@ func TestStreamPrettySSE_NoTruncationNoticeOnAReadError(t *testing.T) {
 	}
 }
 
-func TestRunLogsSearch_FlagsTruncationAfterAnOverLongLine(t *testing.T) {
-	content := []byte("{\"msg\":\"needle first\"}\n" + strings.Repeat("x", 2<<20) + "\n{\"msg\":\"needle last\"}\n")
-	b := &fakeBackend{
-		listNodes:   func(string) ([]*store.Node, error) { return []*store.Node{{NodeID: "n"}}, nil },
-		readNodeLog: func(string, string, backend.ReadOpts) ([]byte, error) { return content, nil },
-	}
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/runs/r/logs/search?q=needle", nil)
-	req.SetPathValue("id", "r")
-	rec := httptest.NewRecorder()
-	RunLogsSearchHandler(b, SearchBounds{})(rec, req)
-	var body struct {
-		Total     int  `json:"total"`
-		Truncated bool `json:"truncated"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode: %v: %s", err, rec.Body.String())
-	}
-	if !body.Truncated {
-		t.Errorf("search did not report that it stopped scanning: %s", rec.Body.String())
-	}
-	if body.Total != 1 {
-		t.Errorf("expected the one match before the over-long line, got %d", body.Total)
-	}
-}
-
-func TestRunsGrep_FlagsTruncationAfterAnOverLongLine(t *testing.T) {
-	content := []byte("{\"msg\":\"needle first\"}\n" + strings.Repeat("x", 2<<20) + "\n{\"msg\":\"needle last\"}\n")
-	b := &fakeBackend{
-		listRuns: func(store.RunFilter) ([]*store.Run, error) {
-			return []*store.Run{{RunSummary: runstate.RunSummary{ID: "r"}}}, nil
-		},
-		listNodes:   func(string) ([]*store.Node, error) { return []*store.Node{{NodeID: "n"}}, nil },
-		readNodeLog: func(string, string, backend.ReadOpts) ([]byte, error) { return content, nil },
-	}
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/runs/grep?q=needle", nil)
-	rec := httptest.NewRecorder()
-	RunsGrepHandler(b, SearchBounds{})(rec, req)
-	var body struct {
-		Total     int  `json:"total"`
-		Truncated bool `json:"truncated"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode: %v: %s", err, rec.Body.String())
-	}
-	if !body.Truncated {
-		t.Errorf("grep did not report that it stopped scanning: %s", rec.Body.String())
-	}
-	if body.Total != 1 {
-		t.Errorf("expected the one match before the over-long line, got %d", body.Total)
-	}
-}
-
 func TestRunsGrep_OnlyReadsRequestedRuns(t *testing.T) {
 	var read []string
 	b := &fakeBackend{

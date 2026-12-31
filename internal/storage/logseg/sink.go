@@ -14,20 +14,15 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
+	"github.com/sparkwing-dev/sparkwing/internal/limits"
 )
 
-// Cutting bounds and the per-node byte cap. A segment is cut when
-// segmentInterval has passed since the last cut with bytes pending, or
-// when segmentBytes are pending, whichever comes first.
 const (
-	segmentInterval       = 10 * time.Second
-	segmentBytes          = 1 << 20
-	maxNodeBytes    int64 = 64 << 20
+	segmentInterval = 10 * time.Second
+	segmentBytes    = 1 << 20
 )
 
-// truncationMarker is the last line of a log that reached
-// [maxNodeBytes]; the sink keeps nothing after it.
-const truncationMarker = "[sparkwing] truncated: the node log reached its 64 MiB cap\n"
+var truncationMarker = fmt.Sprintf("[sparkwing] truncated: the node log reached its %d MiB cap\n", limits.AttemptLogBytes>>20)
 
 // Uploader stores one attempt's segments and manifest. The controller
 // issues the URLs it writes through; the uploader owns that exchange.
@@ -56,7 +51,8 @@ type Options struct {
 	SpoolDir     string
 	Interval     time.Duration
 	SegmentBytes int64
-	MaxBytes     int64
+	// MaxBytes caps the stored log, truncation marker included; limits.AttemptLogBytes when zero.
+	MaxBytes int64
 	// AfterFunc schedules the interval cut; time.AfterFunc when nil.
 	AfterFunc func(d time.Duration, f func()) (stop func() bool)
 	// Retries is how many times a failed upload is tried before the
@@ -75,7 +71,7 @@ func (o *Options) defaults() {
 		o.SegmentBytes = segmentBytes
 	}
 	if o.MaxBytes <= 0 {
-		o.MaxBytes = maxNodeBytes
+		o.MaxBytes = limits.AttemptLogBytes
 	}
 	if o.AfterFunc == nil {
 		o.AfterFunc = func(d time.Duration, f func()) func() bool { return time.AfterFunc(d, f).Stop }
@@ -189,7 +185,7 @@ func (s *Sink) append(data []byte, schedule bool) error {
 		s.dropped += n
 		return nil
 	}
-	if s.written+int64(len(data)) > s.opts.MaxBytes {
+	if s.written+int64(len(data)+len(truncationMarker)) > s.opts.MaxBytes {
 		s.truncated = true
 		s.dropped += n
 		data, n = []byte(truncationMarker), 1
