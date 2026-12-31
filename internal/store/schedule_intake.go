@@ -120,7 +120,7 @@ func (t *Tenant) admitSchedule(ctx context.Context, schedule CronSchedule, key s
 	input.RequestedArgs = schedule.Effective().Args
 	// safety: only fire-time lookup may name the default branch; an armed request cannot carry one in.
 	input.Git.DefaultBranch, input.Git.RepositoryName = runspec.Optional[string]{}, runspec.Optional[string]{}
-	// Replays identify persisted intent because source facts can change after admission.
+	// safety: replays identify persisted intent because source facts can change after admission.
 	intent := input
 	var replay AdmissionResult
 	err = t.s.inTx(ctx, func(tx *storeTx) error {
@@ -247,6 +247,9 @@ func (in scheduleAdmission) resolve(ctx context.Context, tx *storeTx) (capabilit
 		}
 	}
 	current, err := scanCronSchedule(tx.store, tx.QueryRowContext(ctx, `SELECT `+cronScheduleColumns+` FROM cron_schedules WHERE team=? AND id=? AND NOT EXISTS (SELECT 1 FROM team_deletions WHERE slug=?)`+tx.forUpdate(), s.Team, s.ID, s.Team).Scan)
+	if errors.Is(err, sql.ErrNoRows) {
+		return capability.Principal{}, notFound("schedule", s.ID)
+	}
 	if err != nil {
 		return capability.Principal{}, err
 	}
