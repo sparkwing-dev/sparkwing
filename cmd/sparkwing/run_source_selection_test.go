@@ -392,8 +392,8 @@ func TestLocalRunCommitDoesNotResolveAnObjectOtherThanTheNamedCommit(t *testing.
 
 			_, err := selectLocalRunSource(t.Context(), t.TempDir(), dir, "check",
 				runFlags{ref: "release", commit: test.id}, os.Environ(), secrets.NewMasker())
-			if err == nil || !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("commit selection = %v, want %q", err, test.want)
+			if err == nil || !strings.Contains(err.Error(), test.want) || !strings.Contains(err.Error(), test.id) {
+				t.Fatalf("commit selection = %v, want %q and the value", err, test.want)
 			}
 		})
 	}

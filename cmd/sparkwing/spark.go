@@ -192,18 +192,18 @@ func runSparksLint(inv clisurface.Invocation) error {
 		pathFlag = "."
 	}
 	target := pathFlag
-	libDir, manifestPath, err := resolveSparkJSONPath("spark lint", target)
+	libDir, manifestPath, err := resolveSparkJSONPath("pipeline sparks lint", target)
 	if err != nil {
 		return err
 	}
 	// #nosec G703 -- lint reads the manifest path explicitly selected by the CLI operator
 	raw, err := os.ReadFile(manifestPath)
 	if err != nil {
-		return fmt.Errorf("spark lint: read %s: %w", manifestPath, err)
+		return fmt.Errorf("pipeline sparks lint: read %s: %w", manifestPath, err)
 	}
 	var m sparkManifest
 	if err := json.Unmarshal(raw, &m); err != nil {
-		return fmt.Errorf("spark lint: %s: invalid JSON: %w", manifestPath, err)
+		return fmt.Errorf("pipeline sparks lint: %s: invalid JSON: %w", manifestPath, err)
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -241,11 +241,11 @@ func runSparksLint(inv clisurface.Invocation) error {
 		}
 	}
 	if len(problems) > 0 {
-		fmt.Fprintf(os.Stderr, "spark lint: %s: %d problem(s)\n", opsview.DisplayText(manifestPath), len(problems))
+		fmt.Fprintf(os.Stderr, "pipeline sparks lint: %s: %d problem(s)\n", opsview.DisplayText(manifestPath), len(problems))
 		for _, p := range problems {
 			fmt.Fprintf(os.Stderr, "  - %s\n", opsview.DisplayText(p))
 		}
-		return fmt.Errorf("spark lint: %d problem(s) in %s", len(problems), manifestPath)
+		return fmt.Errorf("pipeline sparks lint: %d problem(s) in %s", len(problems), manifestPath)
 	}
 	switch inv.Output(color.IsInteractiveStdout()) {
 	case "json":
@@ -410,7 +410,7 @@ func runSparksUpdate(inv clisurface.Invocation) error {
 		return err
 	}
 	if len(m.Libraries) == 0 {
-		return fmt.Errorf("spark update: %s has no libraries", path)
+		return fmt.Errorf("pipeline sparks update: %s has no libraries", path)
 	}
 	ctx := context.Background()
 	changed, err := sparksResolveAndWrite(ctx, sparkwingDir)
@@ -469,7 +469,7 @@ func runSparksAdd(inv clisurface.Invocation) error {
 	}
 	for _, lib := range m.Libraries {
 		if lib.Source == source || lib.Name == libName {
-			return fmt.Errorf("spark add: %s already declares %s (%s@%s)",
+			return fmt.Errorf("pipeline sparks add: %s already declares %s (%s@%s)",
 				path, libName, lib.Source, lib.Version)
 		}
 	}
@@ -513,7 +513,7 @@ func runSparksRemove(inv clisurface.Invocation) error {
 		}
 	}
 	if idx < 0 {
-		return fmt.Errorf("spark remove: %s has no library named %q", path, target)
+		return fmt.Errorf("pipeline sparks delete: %s has no library named %q", path, target)
 	}
 	removed := m.Libraries[idx]
 	m.Libraries = append(m.Libraries[:idx], m.Libraries[idx+1:]...)

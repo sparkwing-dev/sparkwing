@@ -143,24 +143,24 @@ func printExamplesHint() {
 
 func validatePipelineName(name string) error {
 	if name == "" {
-		return errors.New("name: must not be empty")
+		return errors.New("--pipeline must not be empty")
 	}
 	if strings.HasPrefix(name, "-") || strings.HasSuffix(name, "-") {
-		return errors.New("name: must not start or end with '-'")
+		return fmt.Errorf("--pipeline %q must not start or end with '-'", name)
 	}
 	for i, r := range name {
 		switch {
 		case r >= 'a' && r <= 'z':
 		case r >= '0' && r <= '9':
 			if i == 0 {
-				return errors.New("name: must start with a letter")
+				return fmt.Errorf("--pipeline %q must start with a letter", name)
 			}
 		case r == '-':
 			if i > 0 && name[i-1] == '-' {
-				return errors.New("name: must not contain '--'")
+				return fmt.Errorf("--pipeline %q must not contain '--'", name)
 			}
 		default:
-			return fmt.Errorf("name: invalid character %q (kebab-case only: a-z, 0-9, -)", r)
+			return fmt.Errorf("--pipeline %q has an invalid character %q; use a-z, 0-9 and single hyphens", name, r)
 		}
 	}
 	return nil
@@ -394,7 +394,7 @@ func finishScaffold(ctx context.Context, project *userconfig.LockedProject, file
 		ignored = "node_modules/"
 	}
 	if err := ensureGitignoreEntry(project, ignored); err != nil {
-		fmt.Fprintf(os.Stderr, "init: note: could not update .sparkwing/.gitignore; add %s to an ignore file: %v\n", ignored, err)
+		fmt.Fprintf(os.Stderr, "pipeline new: note: could not update .sparkwing/.gitignore; add %s to an ignore file: %v\n", ignored, err)
 	}
 	tidied := false
 	if typescript {
