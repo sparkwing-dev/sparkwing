@@ -376,6 +376,8 @@ export interface RunDetailWire {
     };
     lineage: { parent_run_id: string; parent_job_id: string; retry_of: string; retry_reason?: string };
     uncommitted_changes?: boolean;
+    env_names: string[] | null;
+    reproducer: string[] | null;
   };
   jobs: JobDetailWire[];
   attempts: AttemptDetailWire[];
@@ -515,6 +517,10 @@ function jobSteps(
   };
 }
 
+function shellWord(word: string): string {
+  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
+}
+
 // runDetailView projects the controller's run detail, and the run's steps when
 // read, onto the run page's view.
 export function runDetailView(
@@ -543,6 +549,10 @@ export function runDetailView(
     finished_at: wire.finished_at,
     retry_mode: wire.retry?.mode === "all" ? "all" : wire.retry ? "failed" : undefined,
     reused_jobs: wire.retry?.reused,
+    invocation: {
+      reproducer: inputs.reproducer?.map(shellWord).join(" "),
+      trigger_env_keys: inputs.env_names ?? undefined,
+    },
   };
   // Unset keys are dropped so the page can lay this run over its list row,
   // which carries the trigger and repository links run detail does not.
