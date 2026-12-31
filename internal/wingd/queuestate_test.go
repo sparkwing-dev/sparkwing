@@ -469,10 +469,8 @@ func TestQueueState_ResourceRowsReconcile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("query: %v", err)
 	}
-	for _, r := range qs.Resources {
-		if r.Key != "cores" && r.Key != "memory" {
-			continue
-		}
+	for _, key := range []string{"cores", "memory"} {
+		r := resourceRow(t, qs, key)
 		balance := r.Capacity - r.Held - r.Reserved - r.External
 		if r.Key == "cores" {
 			balance = r.Capacity - r.Held - max(r.Reserved, r.External)
@@ -482,6 +480,17 @@ func TestQueueState_ResourceRowsReconcile(t *testing.T) {
 				r.Key, r.Capacity, r.Held, r.Reserved, r.External, balance, r.Available)
 		}
 	}
+}
+
+func resourceRow(t *testing.T, qs wingwire.QueueState, key string) wingwire.ResourceState {
+	t.Helper()
+	for _, r := range qs.Resources {
+		if r.Key == key {
+			return r
+		}
+	}
+	t.Fatalf("no %s row in %+v", key, qs.Resources)
+	return wingwire.ResourceState{}
 }
 
 type fakeProcSampler struct {
@@ -620,10 +629,8 @@ func TestQueueState_ClampsCapacityToContainerLimit(t *testing.T) {
 	if qs.Budget != nil && qs.Budget.Cores != 4 {
 		t.Errorf("Budget.Cores = %v, want 4 (clamps below container)", qs.Budget.Cores)
 	}
-	for _, r := range qs.Resources {
-		if r.Key == "cores" && r.Capacity != 4 {
-			t.Errorf("cores capacity = %v, want 4 (budget below container below host)", r.Capacity)
-		}
+	if got := coresCapacity(qs); got != 4 {
+		t.Errorf("cores capacity = %v, want 4 (budget below container below host)", got)
 	}
 }
 
@@ -645,10 +652,8 @@ func TestQueueState_NoContainerWhenUnlimited(t *testing.T) {
 	if qs.Container != nil {
 		t.Fatalf("Container = %+v, want nil (unlimited cgroup)", qs.Container)
 	}
-	for _, r := range qs.Resources {
-		if r.Key == "cores" && r.Capacity != 8 {
-			t.Errorf("cores capacity = %v, want host 8", r.Capacity)
-		}
+	if got := coresCapacity(qs); got != 8 {
+		t.Errorf("cores capacity = %v, want host 8", got)
 	}
 }
 

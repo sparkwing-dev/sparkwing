@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"sync/atomic"
 	"testing"
@@ -23,13 +24,10 @@ func TestAQueueChangeAnswersOnlyTheJobsItDecides(t *testing.T) {
 		}
 		checks, birth := 0, d.birthReader()
 		d.processBirth = func(pid int) (string, error) { checks++; return birth(pid) }
-		answered := make(chan AdmissionHTTPState, len(waiting)+1)
-		watch := func(path string) {
-			answered <- admissionResponse(t, admissionHTTPCall(t, d, http.MethodGet, path+"?wait=true", nil))
-		}
-		go watch("/requests/" + holder.ID + "/watch")
+		answered := make(chan *httptest.ResponseRecorder, len(waiting)+1)
+		pollAdmission(t, d, "/requests/"+holder.ID+"/watch", answered)
 		for _, job := range waiting {
-			go watch("/requests/" + job.ID)
+			pollAdmission(t, d, "/requests/"+job.ID, answered)
 		}
 		synctest.Wait()
 
@@ -39,7 +37,7 @@ func TestAQueueChangeAnswersOnlyTheJobsItDecides(t *testing.T) {
 		if got := len(answered); got != 1 {
 			t.Fatalf("a job joining and a job leaving answered %d of 21 open requests, want only the one that left", got)
 		}
-		if got := <-answered; got.ID != waiting[5].ID || got.State != "released" {
+		if got := admissionResponse(t, <-answered); got.ID != waiting[5].ID || got.State != "released" {
 			t.Fatalf("answered %s in state %q, want the released job", got.ID, got.State)
 		}
 		// perf: a reader that also swept would make every change cost the square of the queue.
@@ -51,7 +49,7 @@ func TestAQueueChangeAnswersOnlyTheJobsItDecides(t *testing.T) {
 		synctest.Wait()
 		states := map[string]string{}
 		for range len(answered) {
-			got := <-answered
+			got := admissionResponse(t, <-answered)
 			states[got.ID] = got.State
 		}
 		if len(states) != 2 || states[waiting[0].ID] != "granted" || states[holder.ID] != "released" {
@@ -59,7 +57,7 @@ func TestAQueueChangeAnswersOnlyTheJobsItDecides(t *testing.T) {
 		}
 		// safety: the open requests end only with their poll, which also refreshes the position a job reports.
 		for range len(waiting) - 2 {
-			if got := <-answered; got.State != "queued" || got.Queued.QueueLength != len(waiting)-1 {
+			if got := admissionResponse(t, <-answered); got.State != "queued" || got.Queued.QueueLength != len(waiting)-1 {
 				t.Errorf("job %s ended its poll as %q with %+v", got.ID, got.State, got.Queued)
 			}
 		}
@@ -75,10 +73,8 @@ func TestAWaitingJobIsAnsweredAtOnceAfterAFailedWrite(t *testing.T) {
 		d := newHTTPAdmissionTest(t, persistence)
 		holder := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "holder", 2)))
 		waiter := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "waiter", 2)))
-		answered := make(chan AdmissionHTTPState, 1)
-		go func() {
-			answered <- admissionResponse(t, admissionHTTPCall(t, d, http.MethodGet, "/requests/"+waiter.ID+"?wait=true", nil))
-		}()
+		answered := make(chan *httptest.ResponseRecorder, 1)
+		pollAdmission(t, d, "/requests/"+waiter.ID, answered)
 		synctest.Wait()
 
 		persistence.fail = true
@@ -93,7 +89,7 @@ func TestAWaitingJobIsAnsweredAtOnceAfterAFailedWrite(t *testing.T) {
 
 		start := time.Now()
 		admissionResponse(t, admissionHTTPCall(t, d, http.MethodDelete, "/requests/"+holder.ID, nil))
-		if got := <-answered; got.State != "granted" || time.Since(start) != 0 {
+		if got := admissionResponse(t, <-answered); got.State != "granted" || time.Since(start) != 0 {
 			t.Fatalf("the waiting job got %q after %v, want granted at once", got.State, time.Since(start))
 		}
 	})
@@ -118,10 +114,8 @@ func TestADeadHolderIsNoticedWithinASecondOnAnIdleQueue(t *testing.T) {
 			return birth(pid)
 		}
 		waiter := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "waiter", 2)))
-		answered := make(chan AdmissionHTTPState, 1)
-		go func() {
-			answered <- admissionResponse(t, admissionHTTPCall(t, d, http.MethodGet, "/requests/"+waiter.ID+"?wait=true", nil))
-		}()
+		answered := make(chan *httptest.ResponseRecorder, 1)
+		pollAdmission(t, d, "/requests/"+waiter.ID, answered)
 		ctx, stop := context.WithCancel(t.Context())
 		defer stop()
 		go d.admissionLivenessLoop(ctx)
@@ -129,7 +123,7 @@ func TestADeadHolderIsNoticedWithinASecondOnAnIdleQueue(t *testing.T) {
 
 		dead.Store(true)
 		start := time.Now()
-		if got := <-answered; got.State != "granted" || time.Since(start) > time.Second {
+		if got := admissionResponse(t, <-answered); got.State != "granted" || time.Since(start) > time.Second {
 			t.Fatalf("the waiting job got %q after %v, want granted within a second", got.State, time.Since(start))
 		}
 	})

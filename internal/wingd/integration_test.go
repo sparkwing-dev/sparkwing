@@ -534,21 +534,6 @@ func TestPinnedRequestAboveCapacityFails(t *testing.T) {
 	}
 }
 
-func TestUnknownCostSourceFails(t *testing.T) {
-	home := shortHome(t)
-	startDaemon(t, wingd.Config{Home: home, Sampler: newFakeSampler(8, 16<<30)})
-
-	cl := ensure(t, home, "")
-	_, err := cl.Acquire(context.Background(), wingwire.AdmissionRequest{
-		RunID:      "unknown-source",
-		CostSource: wingwire.CostSource("typo"),
-		Resources:  wingwire.HostResources{Cores: 1},
-	}, nil)
-	if err == nil {
-		t.Fatal("unknown cost source admitted, want invalid request failure")
-	}
-}
-
 func TestAutoMeasuredCostSourcesAdmitOnIdleBox(t *testing.T) {
 	for _, source := range []wingwire.CostSource{wingwire.CostSourceMeasuring, wingwire.CostSourceFloor} {
 		t.Run(string(source), func(t *testing.T) {

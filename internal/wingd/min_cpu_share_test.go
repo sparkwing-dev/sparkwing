@@ -74,8 +74,9 @@ func TestMinCPUShareLimitsWhatExternalLoadWithholds(t *testing.T) {
 					}
 				}
 			}
-			for _, r := range qs.Resources {
-				switch r.Key {
+			for _, key := range []string{"cores", "memory"} {
+				r := resourceRow(t, qs, key)
+				switch key {
 				case "cores":
 					if r.Available+r.Held != tc.offered || r.Reserved != tc.reserved || r.External != tc.busy || r.MinShare != tc.shared {
 						t.Errorf("cores = %+v, want %v offered, %v reserved, %v external, %v minimum share", r, tc.offered, tc.reserved, tc.busy, tc.shared)

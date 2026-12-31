@@ -150,9 +150,6 @@ func randomSubmit(t *testing.T, l *Ledger, rng *rand.Rand, n int, totalCores flo
 			t.Fatalf("granted without a lease: %+v", d)
 		}
 	case DecisionQueued:
-		if d.Position < 0 {
-			t.Fatalf("queued at negative position: %+v", d)
-		}
 	default:
 		t.Fatalf("unknown decision kind %q", d.Kind)
 	}

@@ -76,7 +76,7 @@ func TestSetPriority_LowerKeepsFIFOAmongEquals(t *testing.T) {
 
 func TestSetPriority_OverrideAppliesToALaterOwnerScopedRequest(t *testing.T) {
 	l := testLedger(t, 0, 8<<30)
-	run := mustGrant(t, l, Request{ID: "run", MemoryBytes: 1 << 30})
+	mustGrant(t, l, Request{ID: "run", MemoryBytes: 1 << 30})
 	mustGrant(t, l, Request{ID: "filler", MemoryBytes: 6 << 30})
 	mustQueue(t, l, Request{ID: "other", MemoryBytes: 4 << 30})
 
@@ -95,7 +95,6 @@ func TestSetPriority_OverrideAppliesToALaterOwnerScopedRequest(t *testing.T) {
 	if snap.Waiters[0].Priority != 9 {
 		t.Fatalf("node priority = %d, want the run override 9 rather than the carried 0", snap.Waiters[0].Priority)
 	}
-	_ = run
 }
 
 func TestSetPriority_OverrideSurvivesSnapshotRestore(t *testing.T) {
@@ -184,7 +183,7 @@ func TestSetPriority_OverrideDroppedWhenTheRunIsGone(t *testing.T) {
 
 func TestSetPriority_OverrideOutlivesAWaiterWhileTheRunStillHolds(t *testing.T) {
 	l := testLedger(t, 0, 8<<30)
-	run := mustGrant(t, l, Request{ID: "run", MemoryBytes: 1 << 30})
+	mustGrant(t, l, Request{ID: "run", MemoryBytes: 1 << 30})
 	mustGrant(t, l, Request{ID: "filler", MemoryBytes: 6 << 30})
 	if _, _ = l.SetPriority("run", 3); len(l.Snapshot().PriorityOverrides) != 1 {
 		t.Fatal("override not recorded")
@@ -195,7 +194,6 @@ func TestSetPriority_OverrideOutlivesAWaiterWhileTheRunStillHolds(t *testing.T) 
 	if got := l.Snapshot().PriorityOverrides; got["run"] != 3 {
 		t.Fatalf("overrides = %+v, want the run's rank kept while it holds a lease", got)
 	}
-	_ = run
 }
 
 func TestSetPriority_RaisedRunStillAdmitsPastAProtectedWaiter(t *testing.T) {

@@ -60,14 +60,13 @@ func TestDaemonStartup_LogsBudgetClampToMachine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse budget: %v", err)
 	}
-	td := startDaemon(t, wingd.Config{
+	startDaemon(t, wingd.Config{
 		Home:    shortHome(t),
 		Sampler: newFakeSampler(4, 8<<30),
 		Budget:  budget,
 		Logf:    log.logf,
 	})
 	waitForLog(t, log, "clamped to machine")
-	_ = td
 
 	if !log.contains("requested 100.0 cores exceeds machine 4.0") {
 		t.Errorf("clamp log missing the requested/machine numbers:\n%s", log.joined())
@@ -80,14 +79,13 @@ func TestDaemonStartup_LogsIgnoreExternal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse budget: %v", err)
 	}
-	td := startDaemon(t, wingd.Config{
+	startDaemon(t, wingd.Config{
 		Home:    shortHome(t),
 		Sampler: newFakeSampler(8, 8<<30),
 		Budget:  budget,
 		Logf:    log.logf,
 	})
 	waitForLog(t, log, "ignoring external load in admission headroom")
-	_ = td
 }
 
 func waitForLog(t *testing.T, log *logCapture, sub string) {
