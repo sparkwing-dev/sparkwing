@@ -83,6 +83,11 @@ CLI help registry, and is the durable guard:
   breaking-change policy, so change vocabulary is their subject matter.
   The CHANGELOG is excluded outright -- recording dead names is its job.
 
+The package's tests run the dead-token, history, retired-name, failure-reason,
+frozen-count, anchor, CLI-verb, version and YAML checks over the repository. A
+pull request that changes `docs/`, the CLI help registry or a failure reason
+fails on them before it merges.
+
 Plus: a `pre-commit` check that `docs/` and `pkg/docs/mirror/` are in
 sync, and `pre-release` drift gates that regenerate the generated
 reference pages and fail if the committed file is stale.

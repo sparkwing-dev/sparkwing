@@ -6,6 +6,26 @@ import (
 	"testing"
 )
 
+func TestRepositoryDocsNameNoDeadTokens(t *testing.T) {
+	root := filepath.Join("..", "..")
+	if !checkBannedTokens(filepath.Join(root, "docs"), root) {
+		t.Fatal("docs or CLI help fail the banned-token check")
+	}
+}
+
+func TestRepositoryDocsHoldNoFrozenCounts(t *testing.T) {
+	if !checkFrozenCounts(filepath.Join("..", "..", "docs")) {
+		t.Fatal("docs count an open set")
+	}
+}
+
+func TestRepositoryDocsNameEveryFailureReason(t *testing.T) {
+	root := filepath.Join("..", "..")
+	if !checkFailureReasons(filepath.Join(root, "docs"), root) {
+		t.Fatal("docs/observability.md omits a failure reason")
+	}
+}
+
 func TestDocsRefuseRemovedCacheAndRetryRecipes(t *testing.T) {
 	root := t.TempDir()
 	docs := filepath.Join(root, "docs")
