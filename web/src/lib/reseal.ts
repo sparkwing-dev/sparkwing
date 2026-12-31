@@ -1,4 +1,4 @@
-import { authFetch, readRefusal } from "./api";
+import { authFetch, readRefusal, RequestNotSentError } from "./api";
 
 export const resealCounts = [
   ["secrets", "Secrets"],
@@ -48,7 +48,8 @@ export async function requestReseal(verify: boolean): Promise<ResealCounts> {
       { method: "POST", credentials: "same-origin", redirect: "error" },
       { speaksForSession: false, timeoutMs: null },
     );
-  } catch {
+  } catch (error) {
+    if (error instanceof RequestNotSentError) throw new RequestNotSentError(`The request was not sent: ${error.message}.`);
     throw new ResealRequestError("The request did not finish. Its outcome is unknown. Run Verify secrets before trying again.", null);
   }
   if (!response.ok) {

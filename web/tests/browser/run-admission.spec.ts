@@ -115,6 +115,55 @@ test("Run now keeps waiting for late admission and retries a lost response with 
   expect(keys[1]).toBe(keys[0]);
 });
 
+test("a rerun held back by the rate limit says it was not sent", async ({ page }) => {
+  let sent = 0;
+  await admissionAPI(page, async (route) => {
+    sent++;
+    await route.fulfill({ status: 429, json: { error: { code: "rate_limited", message: "too many requests" } } });
+  }, true);
+  await page.clock.install();
+  await page.goto("/runs");
+  const runNow = page.locator('[data-run-id="unfunded"]').getByRole("button", { name: "Run now", exact: true });
+  const toasts = page.getByRole("button", { name: "dismiss" }).locator("xpath=preceding-sibling::span");
+  await expect(runNow).toBeVisible();
+  await page.clock.pauseAt(Date.now() + 1_000);
+  await runNow.click();
+  await expect(toasts).toHaveText(["too many requests"]);
+  await page.getByRole("button", { name: "dismiss" }).click();
+  await runNow.click();
+  await expect(toasts).toHaveText(["The rerun for unfunded was not sent: rate-limited -- backing off."]);
+  expect(sent).toBe(1);
+});
+
+test("an unconfirmed rerun stays unconfirmed when its retry is not sent", async ({ page }) => {
+  let sent = 0;
+  let limited = false;
+  await admissionAPI(page, async (route) => {
+    sent++;
+    limited = true;
+    await route.abort("failed");
+  }, true);
+  await page.route("**/api/v1/runs?*", (route) =>
+    limited ? route.fulfill({ status: 429, json: { error: { code: "rate_limited", message: "too many requests" } } }) : route.fallback());
+  await page.clock.install();
+  await page.goto("/runs");
+  const runNow = page.locator('[data-run-id="unfunded"]').getByRole("button", { name: "Run now", exact: true });
+  const toasts = page.getByRole("button", { name: "dismiss" }).locator("xpath=preceding-sibling::span");
+  const unconfirmed = "Could not confirm the rerun for unfunded. Retry the same action to check the same request safely.";
+  await expect(runNow).toBeVisible();
+  await page.clock.pauseAt(Date.now() + 1_000);
+  await runNow.click();
+  await expect(toasts).toHaveText([unconfirmed]);
+  await page.getByRole("button", { name: "dismiss" }).click();
+  await expect(toasts).toHaveCount(0);
+  const refused = page.waitForResponse((response) => response.status() === 429);
+  await page.clock.runFor(10_000);
+  await refused;
+  await runNow.click();
+  await expect(toasts).toHaveText([unconfirmed]);
+  expect(sent).toBe(1);
+});
+
 for (const mode of ["Rerun all", "Rerun from failed"]) {
   test(`the toolbar ${mode} action retains its key and shows pending admission`, async ({ page }) => {
     let release!: () => void;

@@ -107,16 +107,18 @@ export class RequestTimeoutError extends Error {
   }
 }
 
+export class RequestNotSentError extends Error {}
+
 export function authFetch(
   url: string,
   opts: RequestInit = {},
   { speaksForSession = true, timeoutMs = 10_000, deadlineCoversBody = false }: AuthFetchOptions = {},
 ): Promise<Response> {
   if (_sessionEnded) {
-    return Promise.reject(new Error("session ended -- sign in again"));
+    return Promise.reject(new RequestNotSentError("session ended -- sign in again"));
   }
   if (Date.now() < _backoffUntil) {
-    return Promise.reject(new Error("rate-limited -- backing off"));
+    return Promise.reject(new RequestNotSentError("rate-limited -- backing off"));
   }
   const controller = new AbortController();
   const timeout = timeoutMs === null ? undefined : setTimeout(() => controller.abort(new RequestTimeoutError(timeoutMs)), timeoutMs);

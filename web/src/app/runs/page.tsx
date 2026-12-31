@@ -51,6 +51,7 @@ import {
   listRuns,
   planFailureHint,
   retryRun,
+  RequestNotSentError,
   TriggerRunError,
   searchRunLogs,
   skippedLogsNote,
@@ -6698,16 +6699,19 @@ function RetryButton({ runId, onDone, runNow = false, disabled = false }: {
   const [loading, setLoading] = useState(false);
   const [askingReason, setAskingReason] = useState(false);
   const [reason, setReason] = useState("");
-  const submission = useRef<{ input: string; key: string } | null>(null);
+  const submission = useRef<{ input: string; key: string; unconfirmed: boolean } | null>(null);
 
   const submit = async (full: boolean, withReason = "") => {
     if (loading || disabled) return;
     setLoading(true);
     const input = JSON.stringify([runId, full, withReason]);
-    if (submission.current?.input !== input) submission.current = { input, key: crypto.randomUUID() };
+    if (submission.current?.input !== input) submission.current = { input, key: crypto.randomUUID(), unconfirmed: false };
+    const request = submission.current;
     let refused = "";
-    const fresh = await retryRun(runId, { full, idempotencyKey: submission.current.key, reason: withReason }).catch((error: unknown) => {
+    const fresh = await retryRun(runId, { full, idempotencyKey: request.key, reason: withReason }).catch((error: unknown) => {
       if (error instanceof TriggerRunError) refused = error.message;
+      else if (!(error instanceof RequestNotSentError)) request.unconfirmed = true;
+      else if (!request.unconfirmed) refused = `The rerun for ${runId} was not sent: ${error.message}.`;
       return null;
     });
     if (fresh?.run_id) {

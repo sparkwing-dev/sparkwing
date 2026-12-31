@@ -166,6 +166,22 @@ test("a team owner without operator.console cannot see the action even by direct
 });
 
 
+test("a re-encryption held back by the rate limit says it did not start", async ({ page }) => {
+  const calls = await mockReseal(page);
+  await page.clock.install();
+  await page.goto("/operator?view=secrets");
+  await page.getByRole("button", { name: "Verify secrets", exact: true }).click();
+  await page.getByRole("textbox", { name: "Type RE-ENCRYPT to confirm" }).fill("RE-ENCRYPT");
+  await page.clock.pauseAt(Date.now() + 1_000);
+  await page.route("**/api/v1/approvals*", (route) => route.fulfill({ status: 429, json: {} }));
+  const limited = page.waitForResponse((response) => response.status() === 429);
+  await page.clock.runFor(10_000);
+  await limited;
+  await page.getByRole("button", { name: "Re-encrypt now", exact: true }).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Re-encryption did not start. The request was not sent");
+  expect(calls).toHaveLength(1);
+});
+
 test("pending requests lock the controls and a failed recheck consumes the earlier verification", async ({ page }) => {
   const calls = await mockReseal(page);
   let release: () => void = () => {};
