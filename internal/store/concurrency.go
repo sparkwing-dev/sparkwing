@@ -750,7 +750,6 @@ type holderRow struct {
 	nodeID           string
 	cost             int
 	declaredCapacity int
-	queueArrivedNS   int64
 }
 
 const capacityOwnerDeadlineSQL = `CASE WHEN ` + controllerRunOwnership + `
@@ -869,7 +868,7 @@ func txInsertHolder(ctx context.Context, tx *storeTx, h holderRow, nowNS, expire
 		ctx,
 		`INSERT INTO concurrency_holders
 		   (team, key, holder_id, run_id, node_id, claimed_at, queue_arrived_at, lease_expires_at, superseded, cost, declared_capacity, generation)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+		 VALUES (?, ?, ?, ?, ?, ?, 0, ?, 0, ?, ?, ?)
 		 ON CONFLICT (team, key, holder_id) DO UPDATE SET
 		   run_id            = excluded.run_id,
 		   node_id           = excluded.node_id,
@@ -881,7 +880,7 @@ func txInsertHolder(ctx context.Context, tx *storeTx, h holderRow, nowNS, expire
 		   declared_capacity = excluded.declared_capacity,
 		   generation        = excluded.generation
 		 WHERE concurrency_holders.superseded = 1 OR concurrency_holders.lease_expires_at <= ?`,
-		string(h.team), h.key, h.holderID, h.runID, h.nodeID, nowNS, h.queueArrivedNS, expiresNS, h.cost, h.declaredCapacity, generation, nowNS,
+		string(h.team), h.key, h.holderID, h.runID, h.nodeID, nowNS, expiresNS, h.cost, h.declaredCapacity, generation, nowNS,
 	)
 	if err != nil {
 		return err

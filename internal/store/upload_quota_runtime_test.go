@@ -220,11 +220,10 @@ func TestBlobUploadExpiryReleasesOrphansAfterMonthlyHoldWasReleased(t *testing.T
 		t.Fatal(err)
 	}
 	s.clock = func() time.Time { return request.ExpiresAt }
-	generic, err := tenant.ReserveQuota(t.Context(), "storage", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := tenant.SettleQuota(t.Context(), generic.ID, 0); err != nil {
+	if err := s.inTx(t.Context(), func(tx *storeTx) error {
+		_, err := applyStorageQuotaDimensionTx(t.Context(), tx, "a", uploadQuotaDimension{quota: "storage"}, false)
+		return err
+	}); err != nil {
 		t.Fatal(err)
 	}
 	rewriteSchemaExec(t, s.db, "DELETE FROM runs WHERE team='a' AND id='run'")

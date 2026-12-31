@@ -53,7 +53,7 @@ func (t *Tenant) chargeDownloadTx(ctx context.Context, tx *storeTx, c DownloadCh
 		return DownloadCharged{}, err
 	}
 	var prior string
-	var used, reserved int64
+	var used int64
 	if err := tx.QueryRowContext(ctx, "SELECT period,used FROM quota_admission WHERE team=? AND quota='download'"+tx.forUpdate(), t.team).Scan(&prior, &used); err != nil {
 		return DownloadCharged{}, err
 	}
@@ -62,10 +62,7 @@ func (t *Tenant) chargeDownloadTx(ctx context.Context, tx *storeTx, c DownloadCh
 	if prior != day {
 		used = 0
 	}
-	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(SUM(amount),0) FROM quota_reservations WHERE team=? AND quota='download' AND period=? AND state='held' AND expires_at>?", t.team, day, now.UnixNano()).Scan(&reserved); err != nil {
-		return DownloadCharged{}, err
-	}
-	if used < 0 || reserved < 0 || used > math.MaxInt64-reserved || c.Bytes > math.MaxInt64-used-reserved {
+	if used < 0 || c.Bytes > math.MaxInt64-used {
 		return DownloadCharged{}, fmt.Errorf("download accounting overflow")
 	}
 	out := DownloadCharged{Tier: teamTierFunded}
@@ -79,17 +76,14 @@ func (t *Tenant) chargeDownloadTx(ctx context.Context, tx *storeTx, c DownloadCh
 			out.Tier, out.CapBytes = teamTierFree, c.FreeCapBytes
 		}
 	}
-	if !c.Record && out.CapBytes > 0 && used+reserved >= out.CapBytes {
+	if !c.Record && out.CapBytes > 0 && used >= out.CapBytes {
 		remedy := "the cap resets at midnight UTC"
 		if out.Tier == teamTierFree && c.FundedCapBytes > c.FreeCapBytes {
 			remedy = fmt.Sprintf("add credits to the team to raise it to %d bytes a day, or wait for midnight UTC", c.FundedCapBytes)
 		}
-		return DownloadCharged{}, &DownloadCapError{Team: string(t.team), Day: day, UsedBytes: used + reserved, CapBytes: out.CapBytes, RequestedBytes: c.Bytes, RetryAfter: now.Truncate(24 * time.Hour).Add(24 * time.Hour).Sub(now), Remedy: remedy + "; contact support@sparkwing.dev or ask the operator to raise the daily download cap"}
+		return DownloadCharged{}, &DownloadCapError{Team: string(t.team), Day: day, UsedBytes: used, CapBytes: out.CapBytes, RequestedBytes: c.Bytes, RetryAfter: now.Truncate(24 * time.Hour).Add(24 * time.Hour).Sub(now), Remedy: remedy + "; contact support@sparkwing.dev or ask the operator to raise the daily download cap"}
 	}
-	if _, err := tx.execContext(ctx, "UPDATE quota_reservations SET state='released' WHERE team=? AND quota='download' AND state='held' AND expires_at<=?", t.team, now.UnixNano()); err != nil {
-		return DownloadCharged{}, err
-	}
-	if _, err := tx.execContext(ctx, "UPDATE quota_admission SET period=?,used=?,reserved=?,updated_at=? WHERE team=? AND quota='download'", day, used+c.Bytes, reserved, now.UnixNano(), t.team); err != nil {
+	if _, err := tx.execContext(ctx, "UPDATE quota_admission SET period=?,used=?,updated_at=? WHERE team=? AND quota='download'", day, used+c.Bytes, now.UnixNano(), t.team); err != nil {
 		return DownloadCharged{}, err
 	}
 	if c.Bytes > 0 {

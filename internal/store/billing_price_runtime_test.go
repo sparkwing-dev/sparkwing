@@ -30,10 +30,6 @@ func TestMeteredAwardPricesRequiredSizeDespiteProfilePins(t *testing.T) {
 			if err != nil || len(charges) != 1 || charges[0].CPUClassCores != pin.class || charges[0].RateMicroPerSecond != pin.rate || charges[0].AmountMicro != 60*pin.rate {
 				t.Fatalf("reservation: %+v, %v", charges, err)
 			}
-			node, err := tenant.GetNode(t.Context(), claim.RunID, claim.NodeID)
-			if err != nil || node.CreditCPUClassCores != pin.class {
-				t.Fatalf("price projection: %+v, %v", node, err)
-			}
 			if _, err := s.AsOperator().RenewUnit(t.Context(), claim.Award.CapabilityPrefix, false); err != nil {
 				t.Fatal(err)
 			}

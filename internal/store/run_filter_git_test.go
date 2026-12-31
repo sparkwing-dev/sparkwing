@@ -119,36 +119,6 @@ func TestListRunsClampsLimitToOneRowAboveTheCap(t *testing.T) {
 	}
 }
 
-func TestListTriggersClampsLimitToTheCap(t *testing.T) {
-	if testing.Short() {
-		t.Skip("slow: 2.1s measured in the short class; the full suite runs it")
-	}
-	st, err := storetest.New(t).TryOpen()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-
-	ctx := context.Background()
-	for i := range store.MaxRunListLimit + 5 {
-		if err := teststore.ForTeam(t, st, store.DefaultTeam).TestOnlySeedTrigger(ctx, store.Trigger{
-			ID:        "tg-" + strconv.Itoa(i),
-			Pipeline:  "push",
-			CreatedAt: time.Unix(int64(i+1), 0),
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	trigs, err := teststore.ForTeam(t, st, store.DefaultTeam).ListTriggers(ctx, store.TriggerFilter{Limit: 1 << 40})
-	if err != nil {
-		t.Fatalf("ListTriggers: %v", err)
-	}
-	if len(trigs) != store.MaxRunListLimit {
-		t.Fatalf("rows = %d, want %d", len(trigs), store.MaxRunListLimit)
-	}
-}
-
 func TestListEventsAfterClampsLimitToTheCap(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: 1.2s measured in the short class; the full suite runs it")

@@ -564,11 +564,6 @@ type RunFilter struct {
 	// one already-seen run, still returned newest first.
 	BeforeStartedAt int64
 	BeforeID        string
-
-	// ProbeMayBeClamped marks a limit this process chose rather than one a caller asked
-	// for. A server clamping the probe row away then leaves the result reported as cut
-	// rather than refused, because refusing would name a limit the caller cannot lower.
-	ProbeMayBeClamped bool
 }
 
 // hasCursor reports whether the filter resumes after an already-seen run. It keys on
@@ -820,44 +815,19 @@ type Node struct {
 	StartedAt    *time.Time `json:"started_at,omitempty"`
 	FinishedAt   *time.Time `json:"finished_at,omitempty"`
 
-	ReadyAt            *time.Time         `json:"ready_at,omitempty"`
-	ClaimedBy          string             `json:"claimed_by,omitempty"`
-	Claimed            bool               `json:"claimed,omitempty"`
-	LeaseExpiresAt     *time.Time         `json:"lease_expires_at,omitempty"`
-	OfferStartedAt     *time.Time         `json:"offer_started_at,omitempty"`
-	ClaimWorkerID      string             `json:"claim_worker_id,omitempty"`
-	ClaimExecutorKind  string             `json:"claim_executor_kind,omitempty"`
-	ClaimReservationID string             `json:"claim_reservation_id,omitempty"`
-	CoordinatorID      string             `json:"coordinator_id,omitempty"`
-	ClaimGeneration    int64              `json:"claim_generation,omitempty"`
-	ClaimMembershipID  string             `json:"claim_membership_id,omitempty"`
-	ExecutorKind       string             `json:"executor_kind,omitempty"`
-	ExecutorName       string             `json:"executor_name,omitempty"`
-	ExecutorID         string             `json:"executor_id,omitempty"`
-	ExecutorLocation   string             `json:"executor_location,omitempty"`
-	ExecutionSite      string             `json:"execution_site,omitempty"`
-	ExecutionSiteName  string             `json:"execution_site_name,omitempty"`
-	ExecutionStartedAt *time.Time         `json:"execution_started_at,omitempty"`
-	ReservationID      string             `json:"reservation_id,omitempty"`
-	AttemptsConsumed   int                `json:"attempts_consumed,omitempty"`
-	RetryRootRunID     string             `json:"retry_root_run_id,omitempty"`
-	ExecutionAttempts  []ExecutionAttempt `json:"execution_attempts,omitempty"`
+	ReadyAt           *time.Time         `json:"ready_at,omitempty"`
+	ClaimedBy         string             `json:"claimed_by,omitempty"`
+	Claimed           bool               `json:"claimed,omitempty"`
+	LeaseExpiresAt    *time.Time         `json:"lease_expires_at,omitempty"`
+	ClaimGeneration   int64              `json:"claim_generation,omitempty"`
+	AttemptsConsumed  int                `json:"attempts_consumed,omitempty"`
+	ExecutionAttempts []ExecutionAttempt `json:"execution_attempts,omitempty"`
 
-	PlacementReason   string     `json:"placement_reason,omitempty"`
-	PlacementHoldFrom *time.Time `json:"placement_hold_from,omitempty"`
+	NeedsLabels []string `json:"needs_labels,omitempty"`
 
-	CreditCPUClassCores       int64 `json:"credit_cpu_class_cores,omitempty"`
-	CreditCPUClassMemoryBytes int64 `json:"credit_cpu_class_memory_bytes,omitempty"`
+	RequestedCores float64 `json:"requested_cores,omitempty"`
 
-	NeedsLabels   []string `json:"needs_labels,omitempty"`
-	PrefersLabels []string `json:"prefers_labels,omitempty"`
-
-	RequestedCores       float64 `json:"requested_cores,omitempty"`
-	RequestedMemoryBytes int64   `json:"requested_memory_bytes,omitempty"`
-	RequestedSlots       int     `json:"requested_slots,omitempty"`
-
-	StatusDetail  string     `json:"status_detail,omitempty"`
-	LastHeartbeat *time.Time `json:"last_heartbeat,omitempty"`
+	StatusDetail string `json:"status_detail,omitempty"`
 
 	FailureReason string `json:"failure_reason,omitempty"`
 	ExitCode      *int   `json:"exit_code,omitempty"`
@@ -866,26 +836,9 @@ type Node struct {
 
 	Summary string `json:"summary,omitempty"`
 
-	CPUNanos         int64          `json:"cpu_nanos,omitempty"`
-	MaxRSSBytes      int64          `json:"max_rss_bytes,omitempty"`
-	ProcessWallNanos int64          `json:"process_wall_nanos,omitempty"`
-	SpecHash         string         `json:"spec_hash,omitempty"`
-	Generated        *GeneratedNode `json:"generated,omitempty"`
+	SpecHash string `json:"spec_hash,omitempty"`
 
 	outputRecord []byte
-}
-
-// GeneratedNode is how a generator added a node to its run.
-type GeneratedNode struct {
-	// Source is the node whose generator added this one, and Generator that
-	// generator's closure id.
-	Source    string `json:"source"`
-	Generator string `json:"generator"`
-	// Batch is how many nodes that generator added together, so a reader
-	// that finds fewer rows knows the batch was not fully recorded.
-	Batch int `json:"batch"`
-	// Spec is the node's plan document, spec_hash included.
-	Spec json.RawMessage `json:"spec"`
 }
 
 // ListNodes returns this tenant's jobs in insertion order.
@@ -926,20 +879,17 @@ func (t *Tenant) ListNodes(ctx context.Context, runID string) ([]*Node, error) {
 }
 
 const nodeSelectColumns = `run_id,node_id,status,outcome,deps_json,error,started_at,finished_at,
- ready_at,claimed_by,lease_expires_at,needs_labels,prefers_labels,requested_cores,requested_memory_bytes,requested_slots,
- offer_started_at,status_detail,last_heartbeat,failure_reason,exit_code,annotations_json,summary,cpu_nanos,max_rss_bytes,process_wall_nanos,
- generation,executor_kind,executor_id,executor_location,execution_started_at,attempt,placement_reason,placement_hold_from,COALESCE((SELECT c.cpu_class FROM billing_awards a JOIN credit_charges c ON c.team=a.team AND c.capability_prefix=a.capability_prefix AND c.kind='reservation' WHERE a.team=nodes.team AND a.run_id=nodes.run_id AND a.node_id=nodes.node_id AND a.unit_kind='node' AND a.generation=nodes.generation),0),spec_hash,generated_json,output_record`
+ ready_at,claimed_by,lease_expires_at,needs_labels,requested_cores,status_detail,failure_reason,exit_code,annotations_json,summary,
+ generation,attempt,spec_hash,output_record`
 
 func scanNodeRow(rs rowScanner, n *Node) error {
-	var deps, labels, prefers, annotations, generated []byte
-	var started, finished, ready, lease, offered, heartbeat, executed, hold sql.NullInt64
+	var deps, labels, annotations []byte
+	var started, finished, ready, lease sql.NullInt64
 	var holder sql.NullString
 	var exit sql.NullInt64
 	err := rs.Scan(&n.RunID, &n.NodeID, &n.Status, &n.Outcome, &deps, &n.Error, &started, &finished,
-		&ready, &holder, &lease, &labels, &prefers, &n.RequestedCores, &n.RequestedMemoryBytes, &n.RequestedSlots,
-		&offered, &n.StatusDetail, &heartbeat, &n.FailureReason, &exit, &annotations, &n.Summary, &n.CPUNanos, &n.MaxRSSBytes, &n.ProcessWallNanos,
-		&n.ClaimGeneration, &n.ExecutorKind, &n.ExecutorID, &n.ExecutorLocation, &executed, &n.AttemptsConsumed,
-		&n.PlacementReason, &hold, &n.CreditCPUClassCores, &n.SpecHash, &generated, &n.outputRecord)
+		&ready, &holder, &lease, &labels, &n.RequestedCores, &n.StatusDetail, &n.FailureReason, &exit, &annotations, &n.Summary,
+		&n.ClaimGeneration, &n.AttemptsConsumed, &n.SpecHash, &n.outputRecord)
 	if errors.Is(err, sql.ErrNoRows) {
 		return notFound("job", "")
 	}
@@ -950,7 +900,7 @@ func scanNodeRow(rs rowScanner, n *Node) error {
 		raw []byte
 		dst any
 	}{
-		{deps, &n.Deps}, {labels, &n.NeedsLabels}, {prefers, &n.PrefersLabels}, {annotations, &n.Annotations}, {generated, &n.Generated},
+		{deps, &n.Deps}, {labels, &n.NeedsLabels}, {annotations, &n.Annotations},
 	} {
 		if len(part.raw) > 0 {
 			if err := json.Unmarshal(part.raw, part.dst); err != nil {
@@ -959,10 +909,8 @@ func scanNodeRow(rs rowScanner, n *Node) error {
 		}
 	}
 	n.StartedAt, n.FinishedAt, n.ReadyAt = stateTime(started), stateTime(finished), stateTime(ready)
-	n.LeaseExpiresAt, n.OfferStartedAt, n.LastHeartbeat = stateTime(lease), stateTime(offered), stateTime(heartbeat)
-	n.ExecutionStartedAt, n.PlacementHoldFrom = stateTime(executed), stateTime(hold)
+	n.LeaseExpiresAt = stateTime(lease)
 	n.ClaimedBy, n.Claimed = holder.String, holder.Valid
-	n.CreditCPUClassMemoryBytes = CPUClassMemoryBytes(n.CreditCPUClassCores)
 	if exit.Valid {
 		code := int(exit.Int64)
 		n.ExitCode = &code
@@ -1291,7 +1239,6 @@ type Trigger struct {
 	Args             map[string]string `json:"args,omitempty"`
 	TriggerSource    string            `json:"trigger_source,omitempty"`
 	TriggerUser      string            `json:"trigger_user,omitempty"`
-	TriggerEnv       map[string]string `json:"trigger_env,omitempty"`
 	GitBranch        string            `json:"git_branch,omitempty"`
 	GitSHA           string            `json:"git_sha,omitempty"`
 	Status           string            `json:"status"`
@@ -1302,20 +1249,15 @@ type Trigger struct {
 	ParentRunID      string            `json:"parent_run_id,omitempty"`
 	Repo             string            `json:"repo,omitempty"`
 	RepoURL          string            `json:"repo_url,omitempty"`
-	GithubOwner      string            `json:"github_owner,omitempty"`
-	GithubRepo       string            `json:"github_repo,omitempty"`
-	GithubRepoID     int64             `json:"-"`
 	RepoInherited    bool              `json:"repo_inherited,omitempty"`
 	RetryOf          string            `json:"retry_of,omitempty"`
 	RetrySource      string            `json:"retry_source,omitempty"`
 	ParentNodeID     string            `json:"parent_node_id,omitempty"`
-	Full             bool              `json:"full,omitempty"`
 	IdempotencyKey   string            `json:"idempotency_key,omitempty"`
 	ClaimSeq         int64             `json:"claim_seq,omitempty"`
 	WebhookDelivery  string            `json:"webhook_delivery,omitempty"`
 	WebhookReplayKey string            `json:"webhook_replay_key,omitempty"`
 	Team             Team              `json:"team,omitempty"`
-	RunnerPin        string            `json:"-"`
 }
 
 // DefaultLeaseDuration is the configured runner claim lease TTL.
@@ -1349,14 +1291,6 @@ func (t *Tenant) GetTrigger(ctx context.Context, id string) (*Trigger, error) {
 	return trigger, nil
 }
 
-// TriggerFilter narrows ListTriggers; zero value matches all.
-type TriggerFilter struct {
-	Statuses  []string
-	Pipelines []string
-	Repo      string
-	Limit     int
-}
-
 const triggerSelect = `SELECT ` + runColumns + `,triggers.team,triggers.status,triggers.claimed_at,triggers.lease_expires_at,
  triggers.generation,triggers.webhook_delivery,triggers.webhook_replay_key,runs.idempotency_key,runs.parent_node_id
  FROM runs JOIN triggers ON triggers.team=runs.team AND triggers.id=runs.id`
@@ -1380,9 +1314,6 @@ func scanTrigger(rs rowScanner) (*Trigger, error) {
 // ErrLockHeld signals the caller is not the current slot holder. HTTP -> 409.
 var ErrLockHeld = errors.New("held by another holder")
 
-// ErrConcurrencySuperseded signals a concurrency holder was superseded.
-var ErrConcurrencySuperseded = errors.New("concurrency holder superseded")
-
 // nodeStatusApprovalPending = nodes.status while waiting on a human.
 const nodeStatusApprovalPending = "approval_pending"
 
@@ -1390,14 +1321,6 @@ const nodeStatusApprovalPending = "approval_pending"
 const (
 	ApprovalResolutionApproved = "approved"
 	ApprovalResolutionDenied   = "denied"
-)
-
-// Approval on-timeout policies. Operator chooses per-gate; default
-// is "fail" (surface the timeout as an explicit error).
-const (
-	ApprovalOnTimeoutFail    = "fail"
-	ApprovalOnTimeoutDeny    = "deny"
-	ApprovalOnTimeoutApprove = "approve"
 )
 
 // Approval is one row in the approvals table. resolved_at + resolution

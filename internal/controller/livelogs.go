@@ -21,17 +21,12 @@ const DefaultLiveLogTotalBytes = 64 << 20
 // node can mint a buffer for it.
 const DefaultLiveLogMaxNodes = 1024
 
-// DefaultLiveLogIdleTimeout releases the ring of a node that stopped
-// writing without ever reporting that it finished.
+// DefaultLiveLogIdleTimeout releases the ring of a node that stopped writing.
 const DefaultLiveLogIdleTimeout = 10 * time.Minute
 
 // safety: the idle sweep walks every ring under the registry lock, so it
 // runs at most this often rather than on every append.
 const liveLogSweepInterval = time.Second
-
-// safety: a finished node's ring outlives the node by this much so a
-// reader that connected late still sees its last lines.
-const liveLogDrainGrace = 30 * time.Second
 
 type liveKey struct {
 	run  string
@@ -43,7 +38,6 @@ type liveRing struct {
 	buf     []byte
 	start   int64
 	done    bool
-	doneAt  time.Time
 	touched time.Time
 	updated chan struct{}
 }
@@ -243,9 +237,7 @@ func (l *liveLogs) sweepLocked(now time.Time) {
 		}
 	}
 	for key, r := range l.nodes {
-		expired := r.done && now.Sub(r.doneAt) > liveLogDrainGrace
-		idle := !r.touched.IsZero() && now.Sub(r.touched) > l.idle
-		if expired || idle {
+		if !r.touched.IsZero() && now.Sub(r.touched) > l.idle {
 			l.releaseLocked(key, r)
 		}
 	}

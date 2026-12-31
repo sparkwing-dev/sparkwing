@@ -10,13 +10,10 @@ func (o *Operator) nodeRunActiveSQL(alias string) string {
 const (
 	nodeStatusPending = "pending"
 	nodeStatusRunning = "running"
-	nodeStatusDone    = "done"
 )
 
 const (
 	triggerStatusPending = "pending"
-	triggerStatusClaimed = "claimed"
-	triggerStatusDone    = "done"
 )
 
 const runTerminalIn = `status IN ('success','dry_run','failed','cancelled')`

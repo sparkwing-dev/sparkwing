@@ -47,21 +47,18 @@ const (
 
 // dataPolicy keeps the signing path from treating blob existence as authority.
 type dataPolicy struct {
-	Operation           DataOperation
-	Grant               Grant
-	RequireReadSet      bool
-	RequireUploader     bool
-	CheckReferenceEdges bool
+	Operation DataOperation
+	Grant     Grant
 }
 
 // dataPolicies covers all object operations; logs use their separate signed PUT path.
 var dataPolicies = []dataPolicy{
-	{DataDownload, DataRead, true, false, false},
-	{DataUpload, DataWrite, false, true, false},
-	{DataCommit, DataWrite, false, true, false},
-	{DataHasMany, DataRead, true, false, false},
-	{DataRecord, DataWrite, false, false, true},
-	{DataLookup, DataRead, true, false, false},
+	{DataDownload, DataRead},
+	{DataUpload, DataWrite},
+	{DataCommit, DataWrite},
+	{DataHasMany, DataRead},
+	{DataRecord, DataWrite},
+	{DataLookup, DataRead},
 }
 
 // DataTarget carries selectors for C1's read-set and receipt checks, not asserted provenance.

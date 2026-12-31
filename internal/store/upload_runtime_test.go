@@ -444,17 +444,19 @@ func TestBlobUploadGCReleasesExpiredTicketsAfterRunDeletion(t *testing.T) {
 	assertBlobUsage(t, s, 0, 0, 0, 0)
 }
 
-func TestBlobUploadCompetesWithGenericQuotaReservation(t *testing.T) {
-	s, tenant, request := uploadFixture(t)
-	request.Intent.Size = 8
+func TestBlobUploadsRaceForTheLastQuota(t *testing.T) {
+	s, tenant, first := uploadFixture(t)
+	first.Intent.Size = 8
+	second := first
+	second.ID, second.Intent.Digest = "ticket_b", blob.Digest(strings.Repeat("b", 64))
 	path := blobAccountingDiskStore(t, s)
 	other := &Store{db: blobAccountingDB(t, path), dialect: DialectSQLite, clock: s.clock}
 	otherTenant := &Tenant{s: other, team: "a"}
 	rewriteSchemaExec(t, s.db, "INSERT INTO quota_admission(team,quota,period,used,updated_at) VALUES ('a','storage',?,90,1)", s.now().Format("2006-01"))
 	start := make(chan struct{})
 	results := make(chan error, 2)
-	go func() { <-start; _, err := tenant.ReserveBlobUpload(t.Context(), request); results <- err }()
-	go func() { <-start; _, err := otherTenant.ReserveQuota(t.Context(), "storage", 8); results <- err }()
+	go func() { <-start; _, err := tenant.ReserveBlobUpload(t.Context(), first); results <- err }()
+	go func() { <-start; _, err := otherTenant.ReserveBlobUpload(t.Context(), second); results <- err }()
 	close(start)
 	winners := 0
 	for range 2 {

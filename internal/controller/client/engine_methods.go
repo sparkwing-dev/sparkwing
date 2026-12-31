@@ -129,18 +129,6 @@ func (c *engineClient) Cancel(ctx context.Context, run string, input controllerw
 	return result, err
 }
 
-func (c *engineClient) CancelJob(ctx context.Context, run, job string, input controllerwire.CancelRequest) (controllerwire.Applied, error) {
-	var result controllerwire.Applied
-	if err := checkSelector("run", run); err != nil {
-		return result, err
-	}
-	if err := checkSelector("job", job); err != nil {
-		return result, err
-	}
-	err := c.request(ctx, "POST", "/api/v1/runs/{run}/jobs/{job}/cancel", "/api/v1/runs/"+url.PathEscape(run)+"/jobs/"+url.PathEscape(job)+"/cancel", "", input, &result)
-	return result, err
-}
-
 func (c *engineClient) ReadFailure(ctx context.Context, run, job string, generation int64) (*nodewire.JobFailure, error) {
 	if !validSelector(run) || !validSelector(job) || generation <= 0 {
 		return nil, &apierr.Error{Code: apierr.BadRequest, Message: "failure read requires valid run, job and source generation"}

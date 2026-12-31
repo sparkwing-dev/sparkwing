@@ -58,7 +58,7 @@ func TestSelectorRefusalShowsTheRefusedValue(t *testing.T) {
 	}{
 		{"run", func() error { _, err := c.ReadRun(t.Context(), ".."); return err }, `invalid run selector ".."`},
 		{"job", func() error {
-			_, err := c.CancelJob(t.Context(), "run", "build\n", controllerwire.CancelRequest{})
+			_, err := c.TransitionJob(t.Context(), "run", "build\n", controllerwire.JobTransitionRequest{})
 			return err
 		}, `invalid job selector "build\n"`},
 		{"claim", func() error {

@@ -85,19 +85,8 @@ func TestReportingReadsSealedFactsWithoutSecretValuesProperty(t *testing.T) {
 				if err != nil || trigger.Pipeline != run.Pipeline || trigger.Team != tenant.Team() || !reflect.DeepEqual(trigger.Args, run.Args) || runspec.ClaimGeneration(trigger.ClaimSeq) != plan.Actor.Owner.Generation {
 					t.Fatalf("trigger = %+v, %v", trigger, err)
 				}
-				triggers, err := tenant.ListTriggers(t.Context(), store.TriggerFilter{Pipelines: []string{"fixture"}, Repo: "acme/repo"})
-				if err != nil || len(triggers) != 1 || !reflect.DeepEqual(triggers[0], trigger) {
-					t.Fatalf("trigger list = %+v, %v", triggers, err)
-				}
-				body, err = json.Marshal(triggers)
-				if err != nil || strings.Contains(string(body), secret) {
-					t.Fatalf("secret in trigger list: %s, %v", body, err)
-				}
 				if _, err := foreign.GetTrigger(t.Context(), plan.RunID); !errors.Is(err, store.ErrNotFound) {
 					t.Fatalf("foreign trigger read = %v", err)
-				}
-				if triggers, err := foreign.ListTriggers(t.Context(), store.TriggerFilter{}); err != nil || len(triggers) != 0 {
-					t.Fatalf("foreign trigger list = %+v, %v", triggers, err)
 				}
 			}
 		})
@@ -139,18 +128,6 @@ func TestReportingPagesUnstartedRunsAndFiltersQueueState(t *testing.T) {
 	if !slices.Equal(ids, got) {
 		t.Fatalf("pending cursor = %v, want %v", got, ids)
 	}
-	for status, count := range map[string]int{"pending": 6, "claimed": 1, "done": 0} {
-		triggers, err := tenant.ListTriggers(t.Context(), store.TriggerFilter{Statuses: []string{status}})
-		if err != nil || len(triggers) != count {
-			t.Fatalf("queue %s = %+v, %v", status, triggers, err)
-		}
-	}
-	for _, repo := range []string{"missing", "acme/repo' OR 1=1 --", "%", "_"} {
-		triggers, err := tenant.ListTriggers(t.Context(), store.TriggerFilter{Repo: repo})
-		if err != nil || len(triggers) != 0 {
-			t.Fatalf("repo filter %q = %+v, %v", repo, triggers, err)
-		}
-	}
 }
 
 func TestReportingRefusesMalformedSeals(t *testing.T) {
@@ -164,9 +141,6 @@ func TestReportingRefusesMalformedSeals(t *testing.T) {
 	}
 	if _, err := tenant.GetRun(t.Context(), plan.RunID); err == nil {
 		t.Fatal("corrupt request returned a run")
-	}
-	if _, err := tenant.ListTriggers(t.Context(), store.TriggerFilter{}); err == nil {
-		t.Fatal("corrupt request returned a trigger")
 	}
 }
 

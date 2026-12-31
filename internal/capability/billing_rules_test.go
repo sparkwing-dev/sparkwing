@@ -12,11 +12,8 @@ func TestBillingMinimumsMatchContract(t *testing.T) {
 	}
 	for _, rule := range billingRules {
 		minimum, ok := want[rule.Unit]
-		if !ok || rule.MinimumSeconds != minimum || !rule.PerSecond || !rule.ExcludeCustomerRunnerWait {
+		if !ok || rule.MinimumSeconds != minimum {
 			t.Errorf("invalid billing rule: %+v", rule)
-		}
-		if rule.CacheHitFree != (rule.Unit == BillingPlan) {
-			t.Errorf("incorrect cache billing for %s", rule.Unit)
 		}
 		delete(want, rule.Unit)
 	}

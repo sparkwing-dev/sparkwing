@@ -197,13 +197,6 @@ func decideGuardRefusal(nodes []ScheduleNode, reason string) ScheduleDecision {
 	return result
 }
 
-func runGuardRefusal(run RunRow) string {
-	if run.Spec == nil {
-		return ""
-	}
-	return guardRefusal(run.Spec.Resolved.Guards)
-}
-
 func guardRefusal(guards runspec.Guards) string {
 	if guards.Passed || len(guards.When) == 0 && len(guards.Unless) == 0 && guards.Reason == "" {
 		return ""

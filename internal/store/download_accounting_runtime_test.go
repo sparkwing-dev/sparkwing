@@ -74,33 +74,6 @@ func TestStoreDataDownloadCapCrossingFundingAndMidnight(t *testing.T) {
 	}
 }
 
-func TestStoreDataDownloadSharesReservationsAndExpiresHolds(t *testing.T) {
-	s := authorityStore(t)
-	now := time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC)
-	s.clock = func() time.Time { return now }
-	tenant := &Tenant{s: s, team: "a"}
-	held, err := tenant.ReserveQuota(t.Context(), "download", 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := DownloadCharge{FreeCapBytes: 100}
-	if _, err := tenant.ChargeDownload(t.Context(), request); !errors.Is(err, ErrDownloadCap) {
-		t.Fatalf("held download capacity admitted: %v", err)
-	}
-	now = held.ExpiresAt
-	request.Bytes = 100
-	if _, err := tenant.ChargeDownload(t.Context(), request); err != nil {
-		t.Fatalf("expired hold retained capacity: %v", err)
-	}
-	if err := tenant.SettleQuota(t.Context(), held.ID, 0); err != nil {
-		t.Fatal(err)
-	}
-	var used, reserved int64
-	if err := s.db.QueryRow("SELECT used,reserved FROM quota_admission WHERE team='a' AND quota='download'").Scan(&used, &reserved); err != nil || used != 100 || reserved != 0 {
-		t.Fatalf("settled quota=(%d,%d): %v", used, reserved, err)
-	}
-}
-
 func TestStoreDataDownloadReplicasRaceForLastCapacity(t *testing.T) {
 	s := authorityStore(t)
 	path := blobAccountingDiskStore(t, s)
