@@ -53,11 +53,13 @@ func (s *Server) meterResponse(w http.ResponseWriter, r *http.Request, class egr
 		}
 	}
 	delivered := s.egress.Handle(w, r, principal, class, next)
-	if tenant != nil && delivered > 0 {
-		ctx := context.WithoutCancel(r.Context())
-		err := tenant.AddUsage(ctx, store.UsageDelta{Period: time.Now().UTC().Format("2006-01-02"), Counter: "egress_bytes", Amount: delivered})
-		if err != nil {
-			s.logger.Error("record delivered egress failed", "team", tenant.Team(), "bytes", delivered, "err", err)
+	if tenant == nil {
+		return
+	}
+	ctx := context.WithoutCancel(r.Context())
+	for _, day := range delivered {
+		if err := tenant.AddUsage(ctx, store.UsageDelta{Period: day.Day, Counter: "egress_bytes", Amount: day.Bytes}); err != nil {
+			s.logger.Error("record delivered egress failed", "team", tenant.Team(), "day", day.Day, "bytes", day.Bytes, "err", err)
 		}
 	}
 }
@@ -115,8 +117,8 @@ func (s *Server) loadEgressUsage(ctx context.Context) {
 	if s.egress == nil || s.operator == nil {
 		return
 	}
-	now := time.Now().UTC()
-	rows, err := s.operator.EgressUsageAcrossTeams(ctx, now.Format("2006-01"))
+	now := s.egress.State()
+	rows, err := s.operator.EgressUsageAcrossTeams(ctx, now.Month)
 	if err != nil {
 		s.logger.Error("egress usage reload failed", "err", err)
 		return
@@ -132,8 +134,7 @@ func (s *Server) loadEgressUsage(ctx context.Context) {
 		usages = append(usages, egress.Usage{Principal: egress.TeamPrincipal(string(row.Team), ""), Month: row.Period, Bytes: row.Bytes})
 	}
 	s.egress.Restore(usages)
-	day := now.Format("2006-01-02")
-	rows, err = s.operator.EgressUsageAcrossTeams(ctx, day)
+	rows, err = s.operator.EgressUsageAcrossTeams(ctx, now.Day)
 	if err != nil {
 		s.logger.Error("egress daily usage reload failed", "err", err)
 		return
@@ -146,5 +147,5 @@ func (s *Server) loadEgressUsage(ctx context.Context) {
 		}
 		bytes += row.Bytes
 	}
-	s.egress.RestoreDay(egress.DayUsage{Day: day, Bytes: bytes, Month: now.Format("2006-01"), MonthBytes: monthBytes})
+	s.egress.RestoreDay(egress.DayUsage{Day: now.Day, Bytes: bytes, Month: now.Month, MonthBytes: monthBytes})
 }

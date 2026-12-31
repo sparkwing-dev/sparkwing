@@ -25,9 +25,8 @@ func at(t *testing.T, stamp string) time.Time {
 func meterAt(t *testing.T, cfg Config, stamp string) (*Meter, *time.Time) {
 	t.Helper()
 	clock := at(t, stamp)
-	m := New(cfg)
-	setClock(m, func() time.Time { return clock })
-	return m, &clock
+	cfg.Clock = func() time.Time { return clock }
+	return New(cfg), &clock
 }
 
 func monthBytes(m *Meter, principal string) int64 {
@@ -383,12 +382,11 @@ func TestPrincipalsPastTheCapShareTheOverflowCount(t *testing.T) {
 }
 
 func TestConcurrentRecordsRunTheAlarmBranchUnderContention(t *testing.T) {
-	m := New(Config{GlobalDailyAlarmBytes: 1})
 	var ticks atomic.Int64
 	base := at(t, "2026-09-13T10:00:00Z")
-	setClock(m, func() time.Time {
+	m := New(Config{GlobalDailyAlarmBytes: 1, Clock: func() time.Time {
 		return base.Add(time.Duration(ticks.Add(1)) * 24 * time.Hour)
-	})
+	}})
 
 	var wg sync.WaitGroup
 	for g := range 50 {

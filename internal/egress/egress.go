@@ -92,7 +92,8 @@ func (e *ConcurrencyError) Error() string {
 	return fmt.Sprintf(
 		"egress concurrency limit reached: %s already holds %d concurrent %ss, which is the cap, so this one is refused. "+
 			"Let one finish and retry, or raise %s on the serving process",
-		e.Principal, e.Limit, e.Slot, flag)
+		e.Principal, e.Limit, e.Slot, flag,
+	)
 }
 
 func (e *ConcurrencyError) Unwrap() error { return errConcurrencyLimit }
@@ -119,6 +120,9 @@ type Config struct {
 	// refusal tells the operator which one to raise. The zero value uses
 	// the unprefixed names.
 	Flags FlagNames
+	// Clock returns the current time, which rolls the UTC day and month windows.
+	// The meter holds its lock during the call. Nil uses the system clock.
+	Clock func() time.Time
 }
 
 // budgeted reports whether any budget in this configuration applies.
@@ -212,9 +216,9 @@ func (st *principalCounters) hold(slot Slot, delta int) {
 type Meter struct {
 	cfg    Config
 	logger *slog.Logger
+	now    func() time.Time
 
 	mu         sync.Mutex
-	now        func() time.Time
 	principals map[string]*principalCounters
 	month      string
 	monthBytes int64
@@ -230,10 +234,14 @@ type Meter struct {
 // refuses nothing, which is what a deployment with no budget wants: the
 // health route and the top-consumers view still answer.
 func New(cfg Config) *Meter {
+	now := cfg.Clock
+	if now == nil {
+		now = time.Now
+	}
 	return &Meter{
 		cfg:        cfg,
 		logger:     slog.Default(),
-		now:        time.Now,
+		now:        now,
 		principals: make(map[string]*principalCounters),
 	}
 }
@@ -248,10 +256,10 @@ func (m *Meter) WithLogger(l *slog.Logger) *Meter {
 }
 
 // record adds n bytes served to principal through class, whatever the
-// budgets say.
-func (m *Meter) record(principal string, class Class, n int64) {
-	if m == nil || n <= 0 {
-		return
+// budgets say, and returns the UTC day it counted them in.
+func (m *Meter) record(principal string, class Class, n int64) string {
+	if m == nil {
+		return time.Now().UTC().Format("2006-01-02")
 	}
 	m.mu.Lock()
 	now := m.now().UTC()
@@ -278,6 +286,7 @@ func (m *Meter) record(principal string, class Class, n int64) {
 			"principal_day_bytes", principalDay,
 			"class", string(class))
 	}
+	return day
 }
 
 // serveResponse returns a ResponseWriter that counts what the handler sends to
@@ -293,11 +302,17 @@ func (m *Meter) serveResponse(w http.ResponseWriter, r *http.Request, principal 
 	return writer
 }
 
-// Handle runs next and returns delivered successful-response bytes, including with a nil meter.
-func (m *Meter) Handle(w http.ResponseWriter, r *http.Request, principal string, class Class, next http.Handler) int64 {
+// DayBytes counts the bytes delivered in one UTC day, named as "2006-01-02".
+type DayBytes struct {
+	Day   string
+	Bytes int64
+}
+
+// Handle runs next and returns the bytes its successful response delivered in each UTC day, including with a nil meter.
+func (m *Meter) Handle(w http.ResponseWriter, r *http.Request, principal string, class Class, next http.Handler) []DayBytes {
 	writer, counted := m.serve(w, r, principal, class)
 	next.ServeHTTP(writer, r)
-	return counted.sent
+	return counted.delivered
 }
 
 func (m *Meter) serve(w http.ResponseWriter, r *http.Request, principal string, class Class) (http.ResponseWriter, *countingWriter) {
@@ -611,10 +626,10 @@ type countingWriter struct {
 	class     Class
 	// safety: true when the server discards this response body, so nothing
 	// written through the wrapper reaches the wire and nothing is charged.
-	bodyless bool
-	status   int
-	wrote    bool
-	sent     int64
+	bodyless  bool
+	status    int
+	wrote     bool
+	delivered []DayBytes
 }
 
 func (w *countingWriter) WriteHeader(code int) {
@@ -628,9 +643,13 @@ func (w *countingWriter) WriteHeader(code int) {
 func (w *countingWriter) Write(p []byte) (int, error) {
 	w.wrote = true
 	n, err := w.ResponseWriter.Write(p)
-	if w.charges() {
-		w.sent += int64(n)
-		w.meter.record(w.principal, w.class, int64(n))
+	if n > 0 && w.charges() {
+		day := w.meter.record(w.principal, w.class, int64(n))
+		if last := len(w.delivered) - 1; last >= 0 && w.delivered[last].Day == day {
+			w.delivered[last].Bytes += int64(n)
+		} else {
+			w.delivered = append(w.delivered, DayBytes{day, int64(n)})
+		}
 	}
 	return n, err
 }
