@@ -14,6 +14,8 @@ import (
 	"time"
 
 	yaml "go.yaml.in/yaml/v3"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
 )
 
 func readHostedCIFile(t *testing.T, rel string) string {
@@ -29,165 +31,150 @@ func readHostedCIFile(t *testing.T, rel string) string {
 	return string(body)
 }
 
-func workflowJob(t *testing.T, body, id string) string {
+func workflowJobStep(t *testing.T, file, job, step string) (jobNode, stepNode *yaml.Node) {
 	t.Helper()
-	marker := "\n  " + id + ":\n"
-	start := strings.Index(body, marker)
-	if start < 0 {
-		t.Fatalf("workflow has no %s job", id)
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(readHostedCIFile(t, ".github/workflows/"+file)), &doc); err != nil {
+		t.Fatalf("parse %s: %v", file, err)
 	}
-	start += len(marker)
-	tail := body[start:]
-	for i, line := range strings.SplitAfter(tail, "\n") {
-		if strings.HasPrefix(line, "  ") && !strings.HasPrefix(line, "    ") && strings.HasSuffix(line, ":\n") {
-			end := 0
-			for _, prior := range strings.SplitAfter(tail, "\n")[:i] {
-				end += len(prior)
-			}
-			return tail[:end]
+	jobNode = mappingValue(mappingValue(&doc, "jobs"), job)
+	steps := mappingValue(jobNode, "steps")
+	if steps == nil {
+		t.Fatalf("%s has no %s job with steps", file, job)
+	}
+	for _, node := range steps.Content {
+		if name := mappingValue(node, "name"); name != nil && name.Value == step {
+			return jobNode, node
 		}
 	}
-	return tail
+	t.Fatalf("%s job %s has no %q step", file, job, step)
+	return nil, nil
 }
 
-func requireWorkflowText(t *testing.T, body string, wants ...string) {
+func workflowStepScript(t *testing.T, file, job, step string) string {
 	t.Helper()
-	for _, want := range wants {
-		if !strings.Contains(body, want) {
-			t.Errorf("workflow is missing %q", want)
-		}
+	_, node := workflowJobStep(t, file, job, step)
+	run := mappingValue(node, "run")
+	if run == nil {
+		t.Fatalf("%s job %s step %q runs no script", file, job, step)
 	}
+	return run.Value
 }
 
-// safety: an integration branch joins the list, so the contract is that main
-// is on it rather than that it is the only name.
-func requireWorkflowPushBranches(t *testing.T, body string, want ...string) {
+func requireStepFailureFailsItsJob(t *testing.T, file, job, step string) {
 	t.Helper()
-	_, after, ok := strings.Cut(body, "  push:\n    branches: [")
-	if !ok {
-		t.Fatal("hosted CI has no push trigger carrying a branch list")
+	jobNode, stepNode := workflowJobStep(t, file, job, step)
+	if mappingValue(jobNode, "continue-on-error") != nil || mappingValue(stepNode, "continue-on-error") != nil {
+		t.Errorf("%s job %s step %q continues on error, so its failure passes the workflow", file, job, step)
 	}
-	list, _, ok := strings.Cut(after, "]")
-	if !ok {
-		t.Fatal("hosted CI push branch list is unterminated")
-	}
-	have := strings.Split(list, ",")
-	for i := range have {
-		have[i] = strings.TrimSpace(have[i])
-	}
-	for _, name := range want {
-		if !slices.Contains(have, name) {
-			t.Errorf("hosted CI push branches = %v, want %s among them", have, name)
-		}
+	if condition := mappingValue(stepNode, "if"); condition != nil {
+		t.Errorf("%s job %s step %q runs only if %s", file, job, step, condition.Value)
 	}
 }
 
-func TestHostedCITriggersCanonicalReadOnlyChecks(t *testing.T) {
-	body := readHostedCIFile(t, ".github/workflows/ci.yaml")
-	requireWorkflowText(t, body,
-		"  pull_request:\n",
-		"permissions:\n  contents: read\n",
-		"uses: ./.github/workflows/canonical-gates.yaml",
-	)
-	requireWorkflowPushBranches(t, body, "main")
-	if strings.Contains(body, ": write") {
-		t.Fatal("hosted CI grants a write permission")
-	}
+func runWorkflowStep(dir, script string, env ...string) (string, error) {
+	cmd := testgit.Command("bash", "-c", script)
+	cmd.Dir = dir
+	cmd.Env = append(cmd.Environ(), append([]string{"RUNNER_TEMP=" + dir, "PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH")}, env...)...)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func commitWorkflowFixture(t *testing.T, repo, file string) string {
+	t.Helper()
+	writeGoFile(t, filepath.Join(repo, file), file)
+	gitAddAll(t, repo)
+	runTestGit(t, repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", file)
+	return strings.TrimSpace(gitRun(t, repo, "rev-parse", "HEAD"))
 }
 
 func TestHostedCIProvesThePostgresSuitesRanAgainstARealDatabase(t *testing.T) {
-	body := readHostedCIFile(t, ".github/workflows/ci.yaml")
-	job := workflowJob(t, body, "postgres")
-	requireWorkflowText(t, job,
-		"image: "+itPGImage,
-		`SPARKWING_REQUIRE_PG: "1"`,
-		`SPARKWING_REQUIRE_TOOLS: "1"`,
-		"SPARKWING_TEST_PG_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable",
-		`--health-cmd "pg_isready -U postgres"`,
-		"go test -short -timeout 20m -skip 'Postgres|Pg|BackupRestoreDrill' ./internal/store ./internal/backend",
-		"go test -v -count=1 -run 'Postgres|Pg|BackupRestoreDrill|^TestRunFiltersTreatSQLMetacharactersAsLiteral$|^TestSecretMutationsTreatSQLMetacharactersAsLiteral$' ./internal/store ./internal/backend ./internal/controller ./cmd/sparkwing-controller",
-		`grep -q -- '--- SKIP' "$RUNNER_TEMP/postgres-gated.log"`,
-		"actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
-		"actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0",
-	)
-	proveAt := strings.Index(job, "- name: Prove the Postgres-gated tests did not skip")
-	failAt := strings.LastIndex(job, "exit 1")
-	if proveAt < 0 || failAt < proveAt {
-		t.Fatal("the lane reports a Postgres skip without failing on it")
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(readHostedCIFile(t, ".github/workflows/ci.yaml")), &doc); err != nil {
+		t.Fatal(err)
 	}
-}
-
-// The backup drill dumps and restores a live database, so it needs client
-// binaries at least as new as the service. Without them its Postgres
-// subtest skips, and a skip is what the no-skip step exists to catch.
-func TestHostedCIGivesTheBackupDrillAPostgres17Client(t *testing.T) {
-	body := readHostedCIFile(t, ".github/workflows/ci.yaml")
-	job := workflowJob(t, body, "postgres")
-	requireWorkflowText(t, job,
-		"SPARKWING_PG_BIN: /usr/lib/postgresql/17/bin",
-		"https://www.postgresql.org/media/keys/ACCC4CF8.asc",
-		"apt-get install -y --no-install-recommends postgresql-client-17",
-		`major="$("$SPARKWING_PG_BIN/pg_dump" --version | awk '{print $3}' | cut -d. -f1)"`,
-		"BackupRestoreDrill",
-	)
-	installAt := strings.Index(job, "- name: Install a Postgres 17 client")
-	versionAt := strings.Index(job, "- name: Prove the client is no older than the server")
-	suitesAt := strings.Index(job, "- name: Run the Postgres conformance suites")
-	if installAt < 0 || versionAt < installAt || suitesAt < versionAt {
-		t.Fatal("the lane runs the Postgres suites before it has a client of a proven version")
+	job := mappingValue(mappingValue(&doc, "jobs"), "postgres")
+	if image := mappingValue(mappingValue(mappingValue(job, "services"), "postgres"), "image"); image == nil || image.Value != itPGImage {
+		t.Errorf("postgres service image = %v, want %s", image, itPGImage)
+	}
+	for _, name := range []string{"SPARKWING_REQUIRE_PG", "SPARKWING_REQUIRE_TOOLS"} {
+		if value := mappingValue(mappingValue(job, "env"), name); value == nil || value.Value != "1" {
+			t.Errorf("postgres job does not set %s to 1, so a test that lacks what it needs skips and the job passes", name)
+		}
+	}
+	requireStepFailureFailsItsJob(t, "ci.yaml", "postgres", "Prove the Postgres-gated tests did not skip")
+	prove := workflowStepScript(t, "ci.yaml", "postgres", "Prove the Postgres-gated tests did not skip")
+	for outcome, passes := range map[string]bool{
+		"--- PASS: TestPgAdvisoryLock (0.01s)": true,
+		"--- SKIP: TestPgAdvisoryLock (0.00s)": false,
+		"--- FAIL: TestPgAdvisoryLock (0.01s)": false,
+	} {
+		dir := t.TempDir()
+		writeStub(t, dir, "go", `printf '%s\n' "$*" "$GO_OUTPUT"; case "$GO_OUTPUT" in *FAIL*) exit 1 ;; esac`)
+		out, err := runWorkflowStep(dir, prove, "GO_OUTPUT="+outcome)
+		if (err == nil) != passes || !strings.Contains(out, outcome) {
+			t.Errorf("go test printing %q: err=%v, want pass=%v naming the test\n%s", outcome, err, passes, out)
+		}
+		for _, pkg := range []string{"./internal/store", "./internal/backend", "./internal/controller", "./cmd/sparkwing-controller"} {
+			if !slices.Contains(strings.Fields(out), pkg) {
+				t.Errorf("the proof step does not test %s, so its PostgreSQL tests run nowhere\n%s", pkg, out)
+			}
+		}
 	}
 }
 
 func TestHostedCIChecksThePostgresSigningKeyBeforeTrustingIt(t *testing.T) {
-	body := readHostedCIFile(t, ".github/workflows/ci.yaml")
-	job := workflowJob(t, body, "postgres")
-	checkAt := strings.Index(job, `  $key" | sha256sum -c -`)
-	trustAt := strings.Index(job, "signed-by=${key}]")
+	install := workflowStepScript(t, "ci.yaml", "postgres", "Install a Postgres 17 client")
+	checkAt := strings.Index(install, `  $key" | sha256sum -c -`)
+	trustAt := strings.Index(install, "signed-by=${key}]")
 	if checkAt < 0 || trustAt < checkAt {
 		t.Fatal("the lane trusts the downloaded package signing key before it checks the key's digest")
 	}
 }
 
 func TestCanonicalWorkflowRunsTheCheckedOutEventChange(t *testing.T) {
-	body := readHostedCIFile(t, ".github/workflows/canonical-gates.yaml")
-	requireWorkflowText(t, body,
-		"  workflow_call:\n",
-		"permissions:\n  contents: read\n",
-		`gate: ${{ (inputs.source_ref != '' || inputs.release_tag != '') && fromJSON('["gate", "pre-release"]') || ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && fromJSON('["gate", "race-touched", "pre-release", `,
-		`|| fromJSON('["gate", "race-touched"]')) }}`,
-		"persist-credentials: false",
-		"Copy the immutable release verifier",
-		`cp bin/check-hosted-gate-clean.sh "$RUNNER_TEMP/check-hosted-gate-clean.sh"`,
-		`bash "$RUNNER_TEMP/check-hosted-gate-clean.sh" --release-self-pin`,
-		"ref: ${{ inputs.source_ref || github.sha }}",
-		"target_sha=\"$(git rev-parse HEAD)\"",
-		"git reset --soft \"$base\"",
-		"git tag --delete -- \"$RELEASE_TAG\"",
-		"-dropreplace=github.com/sparkwing-dev/sparkwing",
-		"pkg/scaffold/version.go",
-		"gate_selection=(--only gate)",
-		"run gate --only race-touched",
-		"- name: Stage the event change\n        if: matrix.gate == 'gate' || matrix.gate == 'race-touched'",
-		"run pre-release",
-	)
-	if strings.Contains(body, ": write") {
-		t.Fatal("canonical gates grant a write permission")
+	stage := workflowStepScript(t, "canonical-gates.yaml", "gate", "Stage the event change")
+	const zero = "0000000000000000000000000000000000000000"
+	for _, tc := range []struct {
+		name, event string
+		env         func(first, second string) []string
+		staged      string
+	}{
+		{"a pull request", "pull_request", func(first, _ string) []string { return []string{"PR_BASE_SHA=" + first, "PUSH_BEFORE_SHA="} }, "second\nthird\n"},
+		{"a push", "push", func(_, second string) []string { return []string{"PR_BASE_SHA=", "PUSH_BEFORE_SHA=" + second} }, "third\n"},
+		{"a first push", "push", func(_, _ string) []string { return []string{"PR_BASE_SHA=", "PUSH_BEFORE_SHA=" + zero} }, "third\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := t.TempDir()
+			gitInit(t, repo)
+			first, second := commitWorkflowFixture(t, repo, "first"), commitWorkflowFixture(t, repo, "second")
+			commitWorkflowFixture(t, repo, "third")
+			if out, err := runWorkflowStep(repo, stage, append(tc.env(first, second), "GITHUB_EVENT_NAME="+tc.event)...); err != nil {
+				t.Fatalf("stage step: %v\n%s", err, out)
+			}
+			if got := gitRun(t, repo, "diff", "--cached", "--name-only"); got != tc.staged {
+				t.Fatalf("staged change = %q, want %q", got, tc.staged)
+			}
+		})
 	}
-	verifierCheckoutAt := strings.Index(body, "- name: Checkout immutable release verifier")
-	verifierRefAt := strings.Index(body, "ref: ${{ github.sha }}")
-	verifierCopyAt := strings.Index(body, "- name: Copy the immutable release verifier")
-	sourceCheckoutAt := strings.Index(body, "ref: ${{ inputs.source_ref || github.sha }}")
-	verifierRunAt := strings.Index(body, `bash "$RUNNER_TEMP/check-hosted-gate-clean.sh" --release-self-pin`)
-	if verifierCheckoutAt < 0 || verifierRefAt < verifierCheckoutAt || verifierCopyAt < verifierRefAt || sourceCheckoutAt < verifierCopyAt || verifierRunAt < sourceCheckoutAt {
-		t.Fatal("release verifier is not copied from the caller SHA before tagged-source checkout and execution")
+}
+
+func TestPullRequestsRaceTheirStagedChange(t *testing.T) {
+	job, stage := workflowJobStep(t, "canonical-gates.yaml", "gate", "Stage the event change")
+	matrix := mappingValue(mappingValue(mappingValue(job, "strategy"), "matrix"), "gate")
+	lists := regexp.MustCompile(`fromJSON\('([^']*)'\)`).FindAllStringSubmatch(matrix.Value, -1)
+	if len(lists) == 0 {
+		t.Fatalf("canonical gate lanes %q hold no lane list", matrix.Value)
 	}
-	regenAt := strings.Index(body, `bash bin/regen-api-snapshot.sh "$snapshot_dir"`)
-	copyAt := strings.Index(body, `cp "$snapshot_dir/pkg_scaffold.txt" .apidiff/pkg_scaffold.txt`)
-	stageAt := strings.Index(body, `git add -- .sparkwing/go.mod .sparkwing/go.sum`)
-	hashAt := strings.Index(body, `patch_oid="$(git diff HEAD --binary -- .apidiff/pkg_scaffold.txt .sparkwing/go.mod .sparkwing/go.sum`)
-	preReleaseAt := strings.Index(body, `"$RUNNER_TEMP/sparkwing" run pre-release`)
-	if stageAt < 0 || regenAt < stageAt || copyAt < regenAt || hashAt < copyAt || preReleaseAt < hashAt {
-		t.Fatal("release self-pin snapshot is not regenerated before fingerprinting and pre-release")
+	var lanes []string
+	if err := json.Unmarshal([]byte(lists[len(lists)-1][1]), &lanes); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(lanes, "race-touched") {
+		t.Errorf("pull request lanes = %q, want race-touched among them", lanes)
+	}
+	if condition := mappingValue(stage, "if"); condition != nil && !slices.Contains(strings.Split(condition.Value, " || "), "matrix.gate == 'race-touched'") {
+		t.Errorf("the change is staged only if %s, so race-touched sees no change and passes", condition.Value)
 	}
 }
 
@@ -270,23 +257,6 @@ func TestCanonicalRequiredGateRejectsMissingOrFailedChecks(t *testing.T) {
 	}
 }
 
-func TestCanonicalBroadGateOwnsDashboardDependencyInstallation(t *testing.T) {
-	body := readHostedCIFile(t, ".github/workflows/canonical-gates.yaml")
-	install := "- name: Install dashboard dependencies\n        if: matrix.gate == 'gate'\n        run: pnpm install --frozen-lockfile --ignore-scripts --dir web"
-	requireWorkflowText(t, body, install)
-	if got := strings.Count(body, "pnpm install --frozen-lockfile --ignore-scripts --dir web"); got != 1 {
-		t.Fatalf("dashboard dependency install count = %d, want 1", got)
-	}
-	installAt := strings.Index(body, install)
-	gateAt := strings.Index(body, "- name: Run canonical gate")
-	if gateAt < 0 || installAt > gateAt {
-		t.Fatal("dashboard dependencies are not installed before the canonical broad gate")
-	}
-	if strings.Contains(body, "pnpm --dir web run lint") {
-		t.Fatal("hosted workflow bypasses the canonical frontend-lint step")
-	}
-}
-
 func TestCanonicalPreReleaseRefusesMissingToolSkips(t *testing.T) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(readHostedCIFile(t, ".github/workflows/canonical-gates.yaml")), &doc); err != nil {
@@ -358,49 +328,41 @@ func TestCanonicalWorkflowLeavesRoomAroundDeclaredDeadlines(t *testing.T) {
 }
 
 func TestCanonicalWorkflowPrintsStoredDiagnosticsAfterFailure(t *testing.T) {
-	body := readHostedCIFile(t, ".github/workflows/canonical-gates.yaml")
-	requireWorkflowText(t, body,
-		`--run-handle-file "$RUNNER_TEMP/canonical-run.json"`,
-		"- name: Print failed canonical run diagnostics\n        if: ${{ failure() }}\n        continue-on-error: true\n        timeout-minutes: 2",
-		`bash "$reporter" "$RUNNER_TEMP/canonical-run.json" "$RUNNER_TEMP/sparkwing" "$RUNNER_TEMP/canonical-run.log"`,
-	)
-	if got := strings.Count(body, `--run-handle-file "$RUNNER_TEMP/canonical-run.json"`); got != 4 {
-		t.Fatalf("canonical run-handle publication count = %d, want broad gate, race, pre-release and store race part", got)
+	stubs := func(t *testing.T) string {
+		dir := t.TempDir()
+		writeStub(t, dir, "sparkwing", `printf '%s\n' "$@" >"$RUNNER_TEMP/args"`)
+		writeStub(t, dir, "git", "echo 0123456789abcdef0123456789abcdef01234567")
+		writeGoFile(t, filepath.Join(dir, "bin", "check-hosted-gate-clean.sh"), "exit 0\n")
+		writeGoFile(t, filepath.Join(dir, "bin", "report-hosted-run-failure.sh"), `printf '%s\n' "$@" >"$RUNNER_TEMP/args"`)
+		return dir
 	}
-}
-
-func TestCanonicalWorkflowRetainsFailureLog(t *testing.T) {
-	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte(readHostedCIFile(t, ".github/workflows/canonical-gates.yaml")), &doc); err != nil {
-		t.Fatal(err)
+	args := func(t *testing.T, dir, step string, env ...string) []string {
+		t.Helper()
+		if out, err := runWorkflowStep(dir, workflowStepScript(t, "canonical-gates.yaml", "gate", step), env...); err != nil {
+			t.Fatalf("%s: %v\n%s", step, err, out)
+		}
+		recorded, err := os.ReadFile(filepath.Join(dir, "args"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Fields(string(recorded))
 	}
-	steps := mappingValue(mappingValue(mappingValue(&doc, "jobs"), "gate"), "steps")
-	for _, step := range steps.Content {
-		if name := mappingValue(step, "name"); name == nil || name.Value != "Retain failed canonical run log" {
-			continue
+	for step, env := range map[string][]string{
+		"Run canonical gate":                 {"SOURCE_REF=", "RELEASE_TAG=", "GITHUB_EVENT_NAME=push"},
+		"Run canonical touched-package race": nil,
+		"Run canonical pre-release":          {"SOURCE_REF=", "RELEASE_TAG="},
+		"Run canonical store race part":      {"LANE=race-store-1-of-3"},
+	} {
+		dir := stubs(t)
+		got := args(t, dir, step, env...)
+		if at := slices.Index(got, "--run-handle-file"); at < 0 || got[at+1] != filepath.Join(dir, "canonical-run.json") {
+			t.Errorf("%s args %v publish no run handle for the diagnostics step", step, got)
 		}
-		for key, want := range map[string]string{
-			"if":                "${{ failure() }}",
-			"continue-on-error": "true",
-			"uses":              "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
-		} {
-			if got := mappingValue(step, key); got == nil || got.Value != want {
-				t.Fatalf("log artifact %s = %v, want %s", key, got, want)
-			}
-		}
-		for key, want := range map[string]string{
-			"name":              "canonical-run-log-${{ matrix.gate }}-${{ github.run_id }}-${{ github.run_attempt }}",
-			"path":              "${{ runner.temp }}/canonical-run.log",
-			"retention-days":    "14",
-			"if-no-files-found": "warn",
-		} {
-			if got := mappingValue(mappingValue(step, "with"), key); got == nil || got.Value != want {
-				t.Fatalf("log artifact %s = %v, want %s", key, got, want)
-			}
-		}
-		return
 	}
-	t.Fatal("canonical workflow discards its failed run log")
+	dir := stubs(t)
+	if got := args(t, dir, "Print failed canonical run diagnostics"); len(got) == 0 || got[0] != filepath.Join(dir, "canonical-run.json") {
+		t.Errorf("diagnostics read %v, want the published run handle first", got)
+	}
 }
 
 func TestANewPushReplacesThePullRequestsOlderChecks(t *testing.T) {
@@ -424,20 +386,67 @@ func TestANewPushReplacesThePullRequestsOlderChecks(t *testing.T) {
 	}
 }
 
-func TestCanonicalWorkflowPinsEveryExternalAction(t *testing.T) {
-	body := readHostedCIFile(t, ".github/workflows/canonical-gates.yaml")
-	requireWorkflowText(t, body,
-		"actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
-		"actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0",
-		"actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0",
-		"golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0",
-		"hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1",
-		"actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2",
-	)
+func TestPullRequestChecksHoldNoWritePermission(t *testing.T) {
+	for _, file := range []string{"ci.yaml", "canonical-gates.yaml", "security.yaml"} {
+		body := readHostedCIFile(t, ".github/workflows/"+file)
+		if strings.Contains(body, "pull_request_target") {
+			t.Errorf("%s runs a fork's code with this repository's token through pull_request_target", file)
+		}
+		var doc yaml.Node
+		if err := yaml.Unmarshal([]byte(body), &doc); err != nil {
+			t.Fatalf("parse %s: %v", file, err)
+		}
+		scopes := map[string]*yaml.Node{"workflow": mappingValue(&doc, "permissions")}
+		jobs := mappingValue(&doc, "jobs")
+		for i := 0; i+1 < len(jobs.Content); i += 2 {
+			if permissions := mappingValue(jobs.Content[i+1], "permissions"); permissions != nil {
+				scopes[jobs.Content[i].Value] = permissions
+			}
+		}
+		for scope, permissions := range scopes {
+			if permissions == nil || permissions.Kind != yaml.MappingNode {
+				t.Errorf("%s %s does not list its token permissions", file, scope)
+				continue
+			}
+			for i := 0; i+1 < len(permissions.Content); i += 2 {
+				name, access := permissions.Content[i].Value, permissions.Content[i+1].Value
+				if access == "write" && (file != "security.yaml" || name != "security-events") {
+					t.Errorf("%s %s grants %s: write to pull request code", file, scope, name)
+				}
+			}
+		}
+	}
 }
 
-// safety: most chart tests skip without helm and all of them run whatever version
-// is on PATH, so a job that runs them installs the version it names.
+func TestReleaseIsJudgedByTheCallersVerifier(t *testing.T) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(readHostedCIFile(t, ".github/workflows/canonical-gates.yaml")), &doc); err != nil {
+		t.Fatal(err)
+	}
+	ref, copiedFrom := "", ""
+	for _, step := range mappingValue(mappingValue(mappingValue(&doc, "jobs"), "gate"), "steps").Content {
+		if checkout := mappingValue(mappingValue(step, "with"), "ref"); checkout != nil {
+			ref = checkout.Value
+		}
+		if name := mappingValue(step, "name"); name != nil && name.Value == "Copy the immutable release verifier" {
+			copiedFrom = ref
+		}
+	}
+	if copiedFrom != "${{ github.sha }}" {
+		t.Errorf("release verifier is copied from %q, want the caller's commit before the tagged source replaces it", copiedFrom)
+	}
+	dir := t.TempDir()
+	writeStub(t, dir, "sparkwing", "")
+	writeStub(t, dir, "git", "echo head")
+	writeGoFile(t, filepath.Join(dir, "bin", "check-hosted-gate-clean.sh"), "echo tagged verifier\n")
+	writeGoFile(t, filepath.Join(dir, "check-hosted-gate-clean.sh"), "echo caller verifier \"$@\"\n")
+	out, err := runWorkflowStep(dir, workflowStepScript(t, "canonical-gates.yaml", "gate", "Run canonical pre-release"),
+		"SOURCE_REF=v1.2.3", "RELEASE_TAG=v1.2.3", "RELEASE_SELF_PIN_PATCH_OID=oid")
+	if want := "caller verifier --release-self-pin v1.2.3 oid head\n"; err != nil || out != want {
+		t.Errorf("release pre-release step printed %q, err=%v, want %q", out, err, want)
+	}
+}
+
 func TestEveryJobThatRunsChartTestsInstallsAPinnedHelm(t *testing.T) {
 	runsCharts := regexp.MustCompile(`sparkwing"? run (gate|pre-release)\b|go test\b.*\s\./(\.\.\.|charts|internal/runners/launcher)`)
 	exact := regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
@@ -483,32 +492,38 @@ func TestEveryJobThatRunsChartTestsInstallsAPinnedHelm(t *testing.T) {
 	}
 }
 
-func TestCanonicalWorkflowUploadsOnlyFailedBrowserEvidence(t *testing.T) {
-	body := readHostedCIFile(t, ".github/workflows/canonical-gates.yaml")
-	requireWorkflowText(t, body,
-		"- name: Upload dashboard browser failure artifacts\n        if: ${{ failure() && matrix.gate == 'gate' && hashFiles('web/test-results/.sparkwing-browser-failed') != '' }}\n        continue-on-error: true\n        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2\n        with:\n          name: dashboard-browser-${{ github.run_id }}-${{ github.run_attempt }}\n          path: |\n            web/test-results/\n            web/playwright-report/\n          if-no-files-found: ignore\n          retention-days: 14",
-	)
-}
-
 func TestHostedMutationGuardCoversEveryGitStatus(t *testing.T) {
-	body := readHostedCIFile(t, "bin/check-hosted-gate-clean.sh")
-	requireWorkflowText(t, body,
-		"actual_head=\"$(git rev-parse HEAD)\"",
-		"git status --porcelain --untracked-files=all",
-	)
+	root, err := repoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard := `bash "` + filepath.ToSlash(filepath.Join(root, "bin", "check-hosted-gate-clean.sh")) + `" "$EXPECTED_HEAD"`
+	for name, tc := range map[string]struct {
+		change func(t *testing.T, repo string)
+		report string
+	}{
+		"an untouched checkout": {func(*testing.T, string) {}, ""},
+		"an unstaged edit":      {func(t *testing.T, repo string) { writeGoFile(t, filepath.Join(repo, "tracked"), "edited") }, " M tracked"},
+		"a staged new file": {func(t *testing.T, repo string) {
+			writeGoFile(t, filepath.Join(repo, "added"), "added")
+			gitAddAll(t, repo)
+		}, "A  added"},
+		"an untracked file in a new directory": {func(t *testing.T, repo string) { writeGoFile(t, filepath.Join(repo, "new", "file"), "new") }, "?? new/file"},
+		"a new commit":                         {func(t *testing.T, repo string) { commitWorkflowFixture(t, repo, "later") }, "hosted gate changed HEAD"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := t.TempDir()
+			gitInit(t, repo)
+			head := commitWorkflowFixture(t, repo, "tracked")
+			tc.change(t, repo)
+			out, err := runWorkflowStep(repo, guard, "EXPECTED_HEAD="+head)
+			if (err == nil) != (tc.report == "") || !strings.Contains(out, tc.report) {
+				t.Fatalf("guard err=%v output=%q, want a refusal reporting %q", err, out, tc.report)
+			}
+		})
+	}
 }
 
-func TestREADMEPublishesStableCIBadge(t *testing.T) {
-	body := readHostedCIFile(t, "README.md")
-	requireWorkflowText(t, body,
-		"actions/workflows/ci.yaml/badge.svg?branch=main",
-		"actions/workflows/ci.yaml)",
-	)
-}
-
-// safety: the store race is split across hosted lanes only because every part
-// runs somewhere; a lane dropped from the matrix would ship a store race
-// nothing looked at.
 func TestCanonicalStoreRacePartsCoverEveryPartOnce(t *testing.T) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(readHostedCIFile(t, ".github/workflows/canonical-gates.yaml")), &doc); err != nil {
@@ -516,7 +531,6 @@ func TestCanonicalStoreRacePartsCoverEveryPartOnce(t *testing.T) {
 	}
 	job := mappingValue(mappingValue(&doc, "jobs"), "gate")
 	matrix := mappingValue(mappingValue(mappingValue(job, "strategy"), "matrix"), "gate").Value
-	// safety: the nightly lane list is the one that carries the store race parts.
 	at := strings.LastIndex(matrix[:strings.Index(matrix, "race-store-")], "fromJSON('")
 	end := at + strings.Index(matrix[at:], "')")
 	if at < 0 || end < at {

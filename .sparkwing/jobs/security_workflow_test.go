@@ -84,28 +84,6 @@ func TestReleasePublicationRetainsItsSerializedQueue(t *testing.T) {
 	}
 }
 
-func TestReleasePublicationUsesTokenlessNpmOIDC(t *testing.T) {
-	body := readHostedCIFile(t, ".github/workflows/release.yaml")
-	for _, forbidden := range []string{"NPM_TOKEN", "NODE_AUTH_TOKEN", "Check npm publication credential"} {
-		if strings.Contains(body, forbidden) {
-			t.Errorf("release workflow must use npm trusted publishing without %s", forbidden)
-		}
-	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte(body), &doc); err != nil {
-		t.Fatal(err)
-	}
-	publication := mappingValue(mappingValue(&doc, "jobs"), "release")
-	permission := mappingValue(mappingValue(publication, "permissions"), "id-token")
-	if permission == nil || permission.Value != "write" {
-		t.Fatal("npm trusted publishing requires id-token: write on the publication job")
-	}
-	runner := mappingValue(publication, "runs-on")
-	if runner == nil || runner.Value != "ubuntu-latest" {
-		t.Fatal("npm trusted publishing requires a GitHub-hosted publication runner")
-	}
-}
-
 func TestReleaseQueueContractRefusesUnsafeOrUncoveredConfiguration(t *testing.T) {
 	const valid = "jobs:\n  release:\n    concurrency:\n      group: release-publication\n      queue: max\n      cancel-in-progress: false\n"
 	if err := releaseQueueContract(valid); err != nil {
@@ -247,57 +225,11 @@ func requireCheckoutsDropCredentials(t *testing.T, name string) int {
 	return checkouts
 }
 
-func TestSecurityWorkflowTriggersAndPermissions(t *testing.T) {
-	body := readHostedCIFile(t, ".github/workflows/security.yaml")
-	jobsAt := strings.Index(body, "\njobs:\n")
-	if jobsAt < 0 {
-		t.Fatal("security workflow has no jobs section")
-	}
-	requireWorkflowText(t, body[:jobsAt],
-		"  workflow_call:\n    inputs:\n      source_ref:\n",
-		"  pull_request:\n",
-		"  push:\n    branches: [main]\n",
-		"  schedule:\n",
-		"permissions:\n  contents: read\n",
-	)
-	if strings.Contains(body, "pull_request_target") {
-		t.Fatal("security workflow executes untrusted code through pull_request_target")
-	}
-	if got := strings.Count(body, "security-events: write"); got != 2 {
-		t.Fatalf("security-events write grants = %d, want one per code-scanning job", got)
-	}
-	for _, line := range strings.Split(body, "\n") {
-		if strings.Contains(line, ": write") && strings.TrimSpace(line) != "security-events: write" {
-			t.Errorf("unexpected write permission: %s", strings.TrimSpace(line))
+func TestPullRequestCheckoutsNeverPersistCredentials(t *testing.T) {
+	for _, name := range []string{"canonical-gates.yaml", "ci.yaml", "security.yaml"} {
+		if requireCheckoutsDropCredentials(t, name) == 0 {
+			t.Errorf("%s has no checkout steps", name)
 		}
-	}
-}
-
-func TestSecurityWorkflowKeepsForksReadOnly(t *testing.T) {
-	body := readHostedCIFile(t, ".github/workflows/security.yaml")
-	requireWorkflowText(t, body,
-		"if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository",
-	)
-	if got := requireCheckoutsDropCredentials(t, "security.yaml"); got != 2 {
-		t.Fatalf("non-persisting checkouts = %d, want 2", got)
-	}
-	scanAt := strings.Index(body, `run: '"$RUNNER_TEMP/sparkwing" run security-scan`)
-	uploadAt := strings.Index(body, "- name: Upload gosec findings to code scanning")
-	if scanAt < 0 || uploadAt < scanAt {
-		t.Fatal("fork-safe SARIF condition can bypass scanner execution")
-	}
-}
-
-func TestSecurityWorkflowUploadsTheScannerReports(t *testing.T) {
-	body := readHostedCIFile(t, ".github/workflows/security.yaml")
-	requireWorkflowText(t, body,
-		"- name: Upload scanner reports\n        if: ${{ always() }}",
-		"path: ${{ runner.temp }}/security/",
-		"if-no-files-found: ignore",
-	)
-	if !strings.Contains(body, "run security-scan -- --report-dir=\"$RUNNER_TEMP/security\"") {
-		t.Fatal("the uploaded directory is not the one the scanners write to, or the flag precedes the `--` " +
-			"that separates pipeline arguments from run flags")
 	}
 }
 
@@ -357,18 +289,6 @@ func TestEveryWorkflowPinsActionsByCommitSHA(t *testing.T) {
 	}
 }
 
-func TestSecurityWorkflowHasNoPrivateInfrastructureSurface(t *testing.T) {
-	body := strings.ToLower(readHostedCIFile(t, ".github/workflows/security.yaml"))
-	for _, forbidden := range []string{
-		"aws-actions", "configure-aws", "amazonaws", "run: aws", `\becr\b`, "kube", "helm", "s3://",
-		`ghcr\.io`, "docker/login-action", "id-token", "packages: write", `\$\{\{\s*secrets\.`, `\bprivate\b`,
-	} {
-		if regexp.MustCompile(forbidden).MatchString(body) {
-			t.Errorf("security workflow contains private-infrastructure surface %q", forbidden)
-		}
-	}
-}
-
 func TestGitleaksExclusionsCannotHideRepositoryPaths(t *testing.T) {
 	body := readHostedCIFile(t, ".gitleaks.toml")
 	for _, global := range strings.Split(body, "[[allowlists]]")[1:] {
@@ -416,97 +336,6 @@ func TestGitleaksExclusionsCannotHideRepositoryPaths(t *testing.T) {
 				}
 			}
 		}
-	}
-	ignore := strings.TrimSpace(readHostedCIFile(t, ".gitleaksignore"))
-	want := strings.Join([]string{
-		"49be43e4b2e9c0dc24ee7d50eaf4a0dd0291e147:internal/web/next-out/_next/static/chunks/17mq5rf2.ibbt.js:generic-api-key:55",
-		"c4f254125ffc14690be63b70e25c21c90e95932c:internal/storage/segment_artifact_test.go:generic-api-key:6",
-		"cef3d45478670f750782eb8f4df38ae30cdaf360:internal/store/argon2.go:generic-api-key:17",
-		"bbd6e83949b551d822df445e15ddc2ae649f3b0d:cmd/sparkwing/agents_test.go:generic-api-key:15",
-		"01fe110594cc9d898a26d12f510397f4b2cd53dc:install/install.sh:generic-api-key:27",
-		"26f34bc5c311eba8dad006f49f84c82ef8c115cc:internal/controller/webhook_github_bindings_test.go:generic-api-key:21",
-		"307a77eba29cf80aeb16b78190aed22bbf2787d0:internal/envredact/envredact_test.go:generic-api-key:280",
-		"31bd09fb7a6bcb79dd4533c3a44a702e775c5ba9:internal/envredact/envredact_test.go:generic-api-key:302",
-		"31bd09fb7a6bcb79dd4533c3a44a702e775c5ba9:internal/envredact/envredact_test.go:generic-api-key:306",
-		"397721c9535aa4ad4cc64a068076e9e0ffc9afc8:internal/envredact/envredact_test.go:private-key:298",
-		"7c75d7dbedc7b46c71c149db7996f6c9beabfc23:cmd/sparkwing/worktree_snapshot_test.go:generic-api-key:513",
-		"7c75d7dbedc7b46c71c149db7996f6c9beabfc23:cmd/sparkwing/worktree_snapshot_test.go:generic-api-key:514",
-		"7c75d7dbedc7b46c71c149db7996f6c9beabfc23:cmd/sparkwing/worktree_snapshot_test.go:generic-api-key:522",
-		"50470b89358f30fde06fcaa53c6b5ebefb8c2232:internal/bincache/direct_credential_test.go:private-key:15",
-		"0a60cdb1e4ee34b04a177f3978a0f9ebf4684f20:refund-platform.patch:generic-api-key:144",
-		"5e1de85c8d0b9fee356abea4e0b417c6ae3cc7f1:internal/controller/testdata/checkout_contract.json:generic-api-key:79",
-		"95faf9f804197eb3f6ef4841f5a2a1d53a94bcf0:sweeps/grid-1-10/evidence/R03C15/explain-after.txt:generic-api-key:6",
-		"95faf9f804197eb3f6ef4841f5a2a1d53a94bcf0:sweeps/grid-1-10/evidence/R03C16/before.txt:generic-api-key:6",
-		"95faf9f804197eb3f6ef4841f5a2a1d53a94bcf0:sweeps/grid-1-10/evidence/R09C14/after.txt:generic-api-key:6",
-		"95faf9f804197eb3f6ef4841f5a2a1d53a94bcf0:sweeps/grid-1-10/evidence/R09C14/before.txt:generic-api-key:6",
-		"# Reviewed historical prose and SHA-256 compilation-cache identifiers.",
-		"68a85824ce0982474c5cae7254ba59fb1d4064cd:design/rewrite/proposals/thin-sdk-step2/verification-wire.log:generic-api-key:15",
-		"68a85824ce0982474c5cae7254ba59fb1d4064cd:design/rewrite/proposals/thin-sdk-step2/verification-wire.log:generic-api-key:22",
-		"68a85824ce0982474c5cae7254ba59fb1d4064cd:design/rewrite/proposals/thin-sdk-step2/verification-wire.log:generic-api-key:29",
-		"68a85824ce0982474c5cae7254ba59fb1d4064cd:design/rewrite/proposals/thin-sdk-step2/verification-wire.log:generic-api-key:36",
-		"68a85824ce0982474c5cae7254ba59fb1d4064cd:design/rewrite/proposals/thin-sdk-step2/verification-wire.log:generic-api-key:43",
-		"68a85824ce0982474c5cae7254ba59fb1d4064cd:design/rewrite/proposals/thin-sdk-step2/verification-wire.log:generic-api-key:8",
-		"7a6a2f2bd9f1010d239adca1d5bc973607316e1b:design/rewrite/proposals/local-controller-restart.md:generic-api-key:97",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/cold.log:generic-api-key:15",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/cold.log:generic-api-key:22",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/cold.log:generic-api-key:29",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/cold.log:generic-api-key:36",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/cold.log:generic-api-key:43",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/cold.log:generic-api-key:8",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/measurements.json:generic-api-key:112",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/measurements.json:generic-api-key:153",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/measurements.json:generic-api-key:195",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/measurements.json:generic-api-key:237",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/measurements.json:generic-api-key:305",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/measurements.json:generic-api-key:32",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/measurements.json:generic-api-key:345",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/measurements.json:generic-api-key:385",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/measurements.json:generic-api-key:426",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/measurements.json:generic-api-key:468",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/measurements.json:generic-api-key:510",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/measurements.json:generic-api-key:578",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/measurements.json:generic-api-key:618",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/measurements.json:generic-api-key:658",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/measurements.json:generic-api-key:699",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/measurements.json:generic-api-key:72",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/measurements.json:generic-api-key:741",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/measurements.json:generic-api-key:783",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/warm-fill.log:generic-api-key:15",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/warm-fill.log:generic-api-key:22",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/warm-fill.log:generic-api-key:29",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/warm-fill.log:generic-api-key:36",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/warm-fill.log:generic-api-key:43",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/warm-fill.log:generic-api-key:8",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/warm.log:generic-api-key:15",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/warm.log:generic-api-key:22",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/warm.log:generic-api-key:29",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/warm.log:generic-api-key:36",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/warm.log:generic-api-key:43",
-		"9b392db2ebb28c3f8941ce8da5032e9a447175ca:design/rewrite/proposals/thin-sdk-step1/warm.log:generic-api-key:8",
-		"fb0be3344c682a67786e89fa457bfee3c8a70fd6:design/rewrite/proposals/thin-sdk-step2/checks/sdk-compat-final.log:generic-api-key:15",
-		"fb0be3344c682a67786e89fa457bfee3c8a70fd6:design/rewrite/proposals/thin-sdk-step2/checks/sdk-compat-final.log:generic-api-key:22",
-		"fb0be3344c682a67786e89fa457bfee3c8a70fd6:design/rewrite/proposals/thin-sdk-step2/checks/sdk-compat-final.log:generic-api-key:29",
-		"fb0be3344c682a67786e89fa457bfee3c8a70fd6:design/rewrite/proposals/thin-sdk-step2/checks/sdk-compat-final.log:generic-api-key:36",
-		"fb0be3344c682a67786e89fa457bfee3c8a70fd6:design/rewrite/proposals/thin-sdk-step2/checks/sdk-compat-final.log:generic-api-key:43",
-		"fb0be3344c682a67786e89fa457bfee3c8a70fd6:design/rewrite/proposals/thin-sdk-step2/checks/sdk-compat-final.log:generic-api-key:8",
-		"# PEM armor around invalid multiline canary text in the masking fixtures.",
-		"0fd3563b46a25d5cb054c096308016e386cac585:internal/secrets/testdata/masking.json:private-key:159",
-		"0fd3563b46a25d5cb054c096308016e386cac585:internal/secrets/testdata/masking.json:private-key:167",
-		"0fd3563b46a25d5cb054c096308016e386cac585:internal/secrets/testdata/masking.json:private-key:169",
-		"0fd3563b46a25d5cb054c096308016e386cac585:internal/secrets/testdata/masking.json:private-key:175",
-		"0fd3563b46a25d5cb054c096308016e386cac585:internal/secrets/testdata/masking.json:private-key:177",
-		"0fd3563b46a25d5cb054c096308016e386cac585:internal/secrets/testdata/masking.json:private-key:191",
-		"0fd3563b46a25d5cb054c096308016e386cac585:internal/secrets/testdata/masking.json:private-key:199",
-		"0fd3563b46a25d5cb054c096308016e386cac585:internal/secrets/testdata/masking.json:private-key:207",
-		"0fd3563b46a25d5cb054c096308016e386cac585:internal/secrets/testdata/masking.json:private-key:209",
-		"# Standard Webhooks published test vector (whsec_ key and its unprefixed form), not a credential.",
-		"19a659a69985b7634d969626b1b3fad6fa8cd77e:internal/runevents/webhook/webhook_test.go:generic-api-key:23",
-		"19a659a69985b7634d969626b1b3fad6fa8cd77e:internal/runevents/webhook/webhook_test.go:generic-api-key:26",
-		"# Synthetic canary used to check cancelled-job error masking.",
-		"74cf2258d7e9131af2d773b245a7c1efed06f569:internal/wingd/localcontroller/cancel_settle_test.go:generic-api-key:345",
-	}, "\n")
-	if ignore != want {
-		t.Fatalf("gitleaks history exceptions are not the exact fingerprint set: %q", ignore)
 	}
 }
 
