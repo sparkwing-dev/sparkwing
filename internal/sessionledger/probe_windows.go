@@ -5,6 +5,7 @@ package sessionledger
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
 )
@@ -24,7 +25,7 @@ func (platformProbe) OwnerAlive(rec Record) (bool, error) {
 
 func (platformProbe) Terminate(_ context.Context, h Handle) error {
 	if h.Kind != "job" || h.JobName == "" {
-		return errors.New("sessionledger: handle kind " + h.Kind + " is not a Windows job")
+		return fmt.Errorf("%w: handle kind %q with job name %q is not a Windows job", errUnusableHandle, h.Kind, h.JobName)
 	}
 	return procgroup.TerminateJobByName(h.JobName)
 }

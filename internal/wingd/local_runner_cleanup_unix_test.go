@@ -5,6 +5,7 @@ package wingd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
@@ -14,8 +15,11 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
+	"github.com/sparkwing-dev/sparkwing/internal/crontimer"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
+	"github.com/sparkwing-dev/sparkwing/internal/paths"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
+	"github.com/sparkwing-dev/sparkwing/internal/sessionledger"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
@@ -187,5 +191,34 @@ func TestControllerStopRetryAfterRunnerCredentialCleanup(t *testing.T) {
 				t.Error("controller remained open after confirmed runner exit")
 			}
 		})
+	}
+}
+
+func TestForcedStopNamesTheRecordWhoseSessionIdentityIsInvalid(t *testing.T) {
+	d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
+	t.Cleanup(func() { d.shutdownWithReason("fixture cleanup") })
+	d.runnerHost = crontimer.Host{GOOS: "darwin", SparkwingHome: d.layout.home}
+	exited := exec.Command("true")
+	if err := exited.Run(); err != nil {
+		t.Fatal(err)
+	}
+	instance := localhostwire.LocalRunnerInstance{ID: "runner", State: "active", PID: exited.Process.Pid, ProcessBirth: "exited"}
+	d.cfg.Runs = &runnerHTTPFixture{instance: instance}
+	dir := paths.PathsAt(d.layout.home).SessionLedgerDir()
+	ledger := sessionledger.Open(dir)
+	if _, err := ledger.Record(sessionledger.Record{
+		Run: "run", Node: "job", OwnerPID: instance.PID, OwnerBirth: instance.ProcessBirth,
+		Handle: sessionledger.Handle{Kind: "session", LeaderPID: 4242, SessionID: 4243, LeaderBirth: "birth"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	w := httptest.NewRecorder()
+	d.controllerHTTP(http.NotFoundHandler()).ServeHTTP(w, controllerHTTPRequest(t, http.MethodPost, "drain-force", "", true))
+
+	damaged := filepath.Join(dir, "run", "job", fmt.Sprintf("%d-4242.json", instance.PID))
+	want := damaged + ": invalid guarded session identity: leader pid 4242, session id 4243, a birth token; repair that path, or clean up what it tracks and delete it; to finish, retry sparkwing daemon stop --force"
+	if w.Code == http.StatusOK || !strings.Contains(w.Body.String(), want) {
+		t.Errorf("forced stop = %d %s, want %q", w.Code, w.Body, want)
 	}
 }

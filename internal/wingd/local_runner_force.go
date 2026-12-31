@@ -3,6 +3,7 @@ package wingd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"time"
@@ -85,7 +86,8 @@ func (d *Daemon) forceLocalRunnerShutdown(ctx context.Context, subject string) (
 		err = errors.Join(err, outcome.Err)
 	}
 	if err != nil {
-		return remaining, err
+		return remaining, fmt.Errorf("local runner shutdown is incomplete: the runners are ended but their work is still held: %w; "+
+			"to finish, retry sparkwing daemon stop --force", err)
 	}
 	for _, instance := range instances {
 		if err := registry.SettleJoinedLocalRunner(ctx, subject, instance.ID); err != nil {

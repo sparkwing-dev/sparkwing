@@ -5,6 +5,7 @@ package sessionledger
 import (
 	"context"
 	"errors"
+	"fmt"
 	"syscall"
 
 	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
@@ -25,7 +26,7 @@ func (platformProbe) OwnerAlive(rec Record) (bool, error) {
 
 func (platformProbe) Terminate(ctx context.Context, h Handle) error {
 	if h.Kind != "session" {
-		return errors.New("sessionledger: handle kind " + h.Kind + " is not a unix session")
+		return fmt.Errorf("%w: handle kind %q is not a unix session", errUnusableHandle, h.Kind)
 	}
 	identity := procgroup.SessionIdentity{LeaderPID: h.LeaderPID, SessionID: h.SessionID, BirthToken: h.LeaderBirth}
 	err := procgroup.TerminateSession(identity)

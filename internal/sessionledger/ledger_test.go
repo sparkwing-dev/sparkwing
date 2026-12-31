@@ -108,19 +108,26 @@ func TestRecordRefusesWhatItCannotSweep(t *testing.T) {
 	}
 }
 
-func TestListSkipsFilesThatAreNotRecords(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "sessions")
-	l := OpenWithProbe(dir, &fakeProbe{})
-	record(t, l, "run-1", "build", 4242)
-	if err := os.WriteFile(filepath.Join(dir, "run-1", "build", "junk.json"), []byte("{not json"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got, err := l.List()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 {
-		t.Fatalf("records = %d, want the one real record", len(got))
+func TestListReportsAFileItCannotUseBesideTheRecords(t *testing.T) {
+	for name, body := range map[string]string{"not json": "{not json", "no run": "{}"} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "sessions")
+			l := OpenWithProbe(dir, &fakeProbe{})
+			record(t, l, "run-1", "build", 4242)
+			damaged := filepath.Join(dir, "run-1", "build", "4242-4343.json")
+			if err := os.WriteFile(damaged, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			got, err := l.List()
+
+			if len(got) != 1 {
+				t.Errorf("records = %+v, want the one real record", got)
+			}
+			if err == nil || !strings.Contains(err.Error(), damaged) || !strings.Contains(err.Error(), "repair that path, or clean up what it tracks and delete it") {
+				t.Errorf("List = %v, want %s reported with what to do", err, damaged)
+			}
+		})
 	}
 }
 
@@ -227,5 +234,78 @@ func TestSweepChecksLivenessOfSelectedOwners(t *testing.T) {
 	outcomes, err := ledger.Sweep(t.Context(), SweepOptions{StoppedOwner: func(int, string) bool { return true }})
 	if err != nil || len(outcomes) != 1 || outcomes[0].Verdict != VerdictLive || len(probe.terminated) != 0 {
 		t.Fatalf("selected live owner was not spared: outcomes=%+v terminated=%+v err=%v", outcomes, probe.terminated, err)
+	}
+}
+
+type recordKeepingProbe struct {
+	fakeProbe
+	path string
+}
+
+func (p *recordKeepingProbe) Terminate(context.Context, Handle) error {
+	return errors.Join(os.Remove(p.path), os.MkdirAll(filepath.Join(p.path, "held"), 0o700))
+}
+
+func TestSweepReportsASettledRecordItCannotRemove(t *testing.T) {
+	probe := &recordKeepingProbe{}
+	l := OpenWithProbe(filepath.Join(t.TempDir(), "sessions"), probe)
+	record(t, l, "run-1", "build", 1000)
+	records, err := l.List()
+	if err != nil || len(records) != 1 {
+		t.Fatalf("records = %+v, %v", records, err)
+	}
+	probe.path = records[0].filename()
+
+	outcomes, err := l.Sweep(t.Context(), SweepOptions{})
+
+	if err != nil || len(outcomes) != 1 {
+		t.Fatalf("outcomes = %+v, %v", outcomes, err)
+	}
+	if outcomes[0].Err == nil || !strings.Contains(outcomes[0].Err.Error(), probe.path) {
+		t.Fatalf("outcome error = %v, want the kept record %s reported", outcomes[0].Err, probe.path)
+	}
+}
+
+func TestSweepReportsAnOrdinaryFailureWithoutBlamingTheRecord(t *testing.T) {
+	denied := errors.New("operation not permitted")
+	l := OpenWithProbe(filepath.Join(t.TempDir(), "sessions"), &fakeProbe{failKill: denied})
+	record(t, l, "run-1", "build", 1000)
+
+	out, err := l.Sweep(t.Context(), SweepOptions{})
+	if err != nil || len(out) != 1 || out[0].Err == nil || out[0].Err.Error() != denied.Error() {
+		t.Fatalf("Sweep = %+v, %v, want the failure without advice about the record", out, err)
+	}
+}
+
+func TestSweepNamesTheRecordWhoseHandleItCannotEnd(t *testing.T) {
+	for name, handle := range map[string]Handle{
+		"no kind":            {LeaderPID: 4242, SessionID: 4242, LeaderBirth: "lb"},
+		"unknown kind":       {Kind: "container", LeaderPID: 4242},
+		"job without a name": {Kind: "job", LeaderPID: 4242},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := Open(filepath.Join(t.TempDir(), "sessions"))
+			if _, err := l.Record(Record{Run: "run-1", Node: "build", OwnerPID: os.Getpid(), OwnerBirth: "an-earlier-incarnation", Handle: handle}); err != nil {
+				t.Fatal(err)
+			}
+			records, err := l.List()
+			if err != nil || len(records) != 1 {
+				t.Fatalf("records = %+v, %v", records, err)
+			}
+
+			out, err := l.Sweep(t.Context(), SweepOptions{})
+
+			if err != nil || len(out) != 1 || out[0].Err == nil {
+				t.Fatalf("Sweep = %+v, %v, want the record refused", out, err)
+			}
+			for _, want := range []string{records[0].filename(), "repair that path, or clean up what it tracks and delete it"} {
+				if !strings.Contains(out[0].Err.Error(), want) {
+					t.Errorf("outcome error = %v, want %q in it", out[0].Err, want)
+				}
+			}
+			if _, err := os.Stat(records[0].filename()); err != nil {
+				t.Errorf("the refused record is gone: %v", err)
+			}
+		})
 	}
 }
