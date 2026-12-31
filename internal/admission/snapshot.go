@@ -1,11 +1,9 @@
 package admission
 
 import (
-	"encoding/json"
+	"cmp"
 	"fmt"
 	"sort"
-
-	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
 type Snapshot struct {
@@ -24,8 +22,6 @@ type Snapshot struct {
 	// PriorityOverrides retains operator ranking for participants submitted after restore.
 	PriorityOverrides     map[string]int `json:"priority_overrides,omitempty"`
 	RetainedRunPriorities []string       `json:"retained_run_priorities,omitempty"`
-	// RetiredSemaphores is what releases that arbitrated semaphores here stored for them.
-	RetiredSemaphores json.RawMessage `json:"semaphores,omitempty"`
 }
 
 type LeaseState struct {
@@ -62,8 +58,6 @@ type WaiterState struct {
 	StrictCores     bool          `json:"strict_cores,omitempty"`
 	BurstCores      bool          `json:"burst_cores,omitempty"`
 	MemoryBytes     uint64        `json:"memory_bytes"`
-	// RetiredClaims marks a waiter of a release that arbitrated semaphores here.
-	RetiredClaims json.RawMessage `json:"claims,omitempty"`
 }
 
 func (l *Ledger) Snapshot() Snapshot {
@@ -136,10 +130,7 @@ func (l *Ledger) Snapshot() Snapshot {
 	return snap
 }
 
-// Restore rebuilds the ledger a snapshot describes. It drops a waiter that a
-// release arbitrating semaphores here queued for one, because granting it would
-// ignore the limit it asked for. Whatever a retired semaphore alone held back
-// starts at the caller's next [Ledger.CancelWaiter] or [Ledger.ResizeTotals].
+// Restore rebuilds the ledger a snapshot describes.
 func Restore(snap Snapshot, tokenGen func() string) (*Ledger, error) {
 	if tokenGen == nil {
 		tokenGen = randomToken
@@ -188,36 +179,15 @@ func Restore(snap Snapshot, tokenGen func() string) (*Ledger, error) {
 			return nil, err
 		}
 	}
-	retired := len(snap.RetiredSemaphores) > 0
 	for _, ws := range snap.Waiters {
-		if len(ws.RetiredClaims) > 0 {
-			retired = true
-			continue
-		}
 		if err := l.restoreWaiter(ws); err != nil {
 			return nil, err
 		}
 	}
-	err := l.stateViolation()
-	if err == nil && !retired {
-		err = l.strandedWaiter()
-	}
-	if err != nil {
+	if err := cmp.Or(l.stateViolation(), l.strandedWaiter()); err != nil {
 		return nil, fmt.Errorf("%w: %v", errInvalidSnapshot, err)
 	}
 	return l, nil
-}
-
-// RestoreRunArrivals upgrades active waiters from a snapshot predating machine run ranks.
-func (l *Ledger) RestoreRunArrivals(first map[string]uint64) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for _, w := range l.waiters {
-		if rank := first[SchedulingRunID(wingwire.HolderRef(w.spec.id))]; rank != 0 {
-			w.spec.runArrival = rank
-		}
-	}
-	l.sortWaiters()
 }
 
 func (l *Ledger) restoreLease(ls LeaseState) error {
@@ -267,9 +237,6 @@ func (l *Ledger) restoreWaiter(ws WaiterState) error {
 	}
 	if ws.MemoryBytes > l.totalMemory {
 		return fmt.Errorf("%w: waiter %q memory %d outside total %d", errInvalidSnapshot, ws.RequestID, ws.MemoryBytes, l.totalMemory)
-	}
-	if ws.RunArrival == 0 {
-		ws.RunArrival = ws.OwnerAdmit
 	}
 	l.waiters = append(l.waiters, &waiter{
 		arrival:         ws.Arrival,
