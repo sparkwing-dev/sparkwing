@@ -55,10 +55,10 @@ func TestLintChangelogDocLinks_LeavesMigrationLinksToTheBreakingEntryCheck(t *te
 
 func TestMigrationAnchor_ResolvesOffAnyHeadingLevel(t *testing.T) {
 	guides := fstest.MapFS{
-		"one-topic.md": &fstest.MapFile{Data: []byte("# Project manifests use YAML\n\ntext\n")},
+		"_unreleased.md": &fstest.MapFile{Data: []byte("# Project manifests use YAML\n\ntext\n")},
 	}
 	body := "## [Unreleased]\n### Changed\n\n" +
-		"- **development (Breaking):** manifests move. See [migration](docs/migrations/one-topic.md#project-manifests-use-yaml).\n"
+		"- **development (Breaking):** manifests move. See [migration](docs/migrations/_unreleased.md#project-manifests-use-yaml).\n"
 	if got := LintChangelog(body, guides); len(got) != 0 {
 		t.Errorf("issues = %v, want none: an anchor resolves off an H1 as readily as an H2", categories(got))
 	}
@@ -66,10 +66,10 @@ func TestMigrationAnchor_ResolvesOffAnyHeadingLevel(t *testing.T) {
 
 func TestMigrationAnchor_StillReportsOneNoHeadingMatches(t *testing.T) {
 	guides := fstest.MapFS{
-		"one-topic.md": &fstest.MapFile{Data: []byte("# Project manifests use YAML\n\ntext\n")},
+		"_unreleased.md": &fstest.MapFile{Data: []byte("# Project manifests use YAML\n\ntext\n")},
 	}
 	body := "## [Unreleased]\n### Changed\n\n" +
-		"- **development (Breaking):** manifests move. See [migration](docs/migrations/one-topic.md#a-section-nobody-wrote).\n"
+		"- **development (Breaking):** manifests move. See [migration](docs/migrations/_unreleased.md#a-section-nobody-wrote).\n"
 	got := LintChangelog(body, guides)
 	if len(got) != 1 || got[0].Category != "missing-migration-anchor" {
 		t.Fatalf("issues = %v, want one missing-migration-anchor", categories(got))
@@ -116,5 +116,15 @@ func TestLintUnreleasedRelativeLinksResolvesTargetsFromTheRepositoryRoot(t *test
 	fenced := "# Changelog\n\n## [Unreleased]\n\n```markdown\n[a](../x.md)\n```\n"
 	if got := LintUnreleasedRelativeLinks(fenced, repo); len(got) != 0 {
 		t.Errorf("a link inside a fenced block was reported: %+v", got)
+	}
+}
+
+func TestMigrationLinkUnderUnreleasedMustNameTheUnreleasedGuide(t *testing.T) {
+	guides := fstest.MapFS{"one-topic.md": &fstest.MapFile{Data: []byte("## Manifests move\n\ntext\n")}}
+	body := "## [Unreleased]\n### Changed\n\n" +
+		"- **development (Breaking):** manifests move. See [migration](docs/migrations/one-topic.md#manifests-move).\n"
+	got := LintChangelog(body, guides)
+	if len(got) != 1 || got[0].Category != "version-mismatch" || !strings.Contains(got[0].Message, "_unreleased.md") {
+		t.Fatalf("issues = %v, want the guide the release check asks for", formatAllIssues(got))
 	}
 }

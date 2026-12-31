@@ -153,8 +153,8 @@ Two layers, with deliberately separate concerns:
   `.sparkwing/jobs/changelog_lint.go`) catches the mechanical
   violations: duplicate `### Category` sub-headings inside a single
   version section, broken migration-guide links on `(Breaking)` entries
-  (file must exist, anchor must resolve to an H2 in the file, version in
-  the link path must match the section's version), and, at release time,
+  (file must exist, anchor must resolve to a heading in the file, outside
+  a code block, version in the link path must match the section's version), and, at release time,
   an undescribed runs-store schema change: when the embedded schema
   version differs from the previous release, the section being cut -- or
   `[Unreleased]` before the rename -- needs a `(Breaking)` entry naming

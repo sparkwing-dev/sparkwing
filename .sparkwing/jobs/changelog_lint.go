@@ -1,10 +1,10 @@
 package jobs
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"io/fs"
+	"iter"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -290,33 +290,9 @@ func declaringEntries(section docs.ReleaseSection, candidates []docs.ReleaseEntr
 
 func migrationSections(s docs.ReleaseSection, e docs.ReleaseEntry, links [][]string, migrations fs.FS, isUnreleased bool) (bodies []string, issues []ChangelogIssue) {
 	for _, link := range links {
-		path, anchor, _ := strings.Cut(link[1], "#")
-		path, anchor = strings.TrimSpace(path), strings.TrimSpace(anchor)
-		if want := expectedMigrationPath(s.Version, isUnreleased); path != want {
-			issues = append(issues, ChangelogIssue{
-				Line:     e.TitleLine,
-				Category: "version-mismatch",
-				Message:  fmt.Sprintf("(Breaking) entry in [%s] links to docs/migrations/%s but should link to docs/migrations/%s", s.Version, path, want),
-			})
-			continue
-		}
-		headings, exists := readMigrationHeadings(migrations, path)
-		if !exists {
-			issues = append(issues, ChangelogIssue{
-				Line:     e.TitleLine,
-				Category: "missing-migration-file",
-				Message:  fmt.Sprintf("(Breaking) entry links to docs/migrations/%s but the file does not exist", path),
-			})
-			continue
-		}
-		body, found := migrationSectionBody(migrations, path, anchor)
-		if !found {
-			issues = append(issues, ChangelogIssue{
-				Line:     e.TitleLine,
-				Category: "missing-migration-anchor",
-				Message: fmt.Sprintf("(Breaking) entry links to docs/migrations/%s#%s but that anchor matches no H2 in the file; available headings: %s",
-					path, anchor, formatAnchorList(headings)),
-			})
+		body, issue := resolveMigrationLink(s, e, link[1], migrations, isUnreleased)
+		if issue != nil {
+			issues = append(issues, *issue)
 			continue
 		}
 		bodies = append(bodies, body)
@@ -324,32 +300,20 @@ func migrationSections(s docs.ReleaseSection, e docs.ReleaseEntry, links [][]str
 	return bodies, issues
 }
 
-func migrationSectionBody(migrations fs.FS, path, anchor string) (body string, found bool) {
-	if anchor == "" || migrations == nil {
-		return "", false
-	}
-	data, err := readMigrationContent(migrations, path)
-	if err != nil {
-		return "", false
-	}
+func markdownSection(content, anchor string) (text string, found bool) {
 	var b strings.Builder
-	scanner := bufio.NewScanner(strings.NewReader(string(data)))
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.HasPrefix(line, "## ") {
-			if found {
-				break
-			}
-			found = docs.MigrationAnchor(strings.TrimSpace(strings.TrimPrefix(line, "## "))) == anchor
-			continue
+	level := 0
+	for line, heading := range markdownLines(content) {
+		if level > 0 && heading.level > 0 && heading.level <= level {
+			break
 		}
-		if found {
+		if level > 0 {
 			b.WriteString(line)
-			b.WriteByte('\n')
+		} else if heading.level > 0 && docs.MigrationAnchor(heading.title) == anchor {
+			level = heading.level
 		}
 	}
-	return b.String(), found
+	return b.String(), level > 0
 }
 
 func expectedMigrationPath(version string, isUnreleased bool) string {
@@ -452,91 +416,76 @@ func lintSectionBreakingEntries(s docs.ReleaseSection, migrations fs.FS, require
 					s.Version, unreleasedGuideName),
 			})
 		}
-		for _, m := range links {
-			issues = append(issues, validateMigrationLink(s, e, m[1], migrations, isUnreleased)...)
-		}
+		_, linkIssues := migrationSections(s, e, links, migrations, isUnreleased)
+		issues = append(issues, linkIssues...)
 	}
 	return issues
 }
 
-func validateMigrationLink(s docs.ReleaseSection, e docs.ReleaseEntry, urlTail string, migrations fs.FS, isUnreleased bool) []ChangelogIssue {
+func resolveMigrationLink(s docs.ReleaseSection, e docs.ReleaseEntry, urlTail string, migrations fs.FS, isUnreleased bool) (text string, issue *ChangelogIssue) {
 	path, anchor, _ := strings.Cut(urlTail, "#")
-	path = strings.TrimSpace(path)
-	anchor = strings.TrimSpace(anchor)
-
-	if !isUnreleased {
-		expected := s.Version
-		if !strings.HasPrefix(expected, "v") {
-			expected = "v" + expected
-		}
-		expectedPath := expected + ".md"
-		if path != expectedPath {
-			return []ChangelogIssue{{
-				Line:     e.TitleLine,
-				Category: "version-mismatch",
-				Message: fmt.Sprintf("(Breaking) entry in [%s] links to docs/migrations/%s but should link to docs/migrations/%s",
-					s.Version, path, expectedPath),
-			}}
-		}
+	path, anchor = strings.TrimSpace(path), strings.TrimSpace(anchor)
+	refuse := func(category, format string, args ...any) (string, *ChangelogIssue) {
+		return "", &ChangelogIssue{Line: e.TitleLine, Category: category, Message: fmt.Sprintf(format, args...)}
 	}
-
-	headings, fileExists := readMigrationHeadings(migrations, path)
-	if !fileExists {
-		return []ChangelogIssue{{
-			Line:     e.TitleLine,
-			Category: "missing-migration-file",
-			Message: fmt.Sprintf("(Breaking) entry links to docs/migrations/%s but the file does not exist (create it with the H2 sections the entry references)",
-				path),
-		}}
+	if want := expectedMigrationPath(s.Version, isUnreleased); path != want {
+		return refuse("version-mismatch", "(Breaking) entry in [%s] links to docs/migrations/%s but should link to docs/migrations/%s", s.Version, path, want)
 	}
-
-	if anchor == "" {
-		return []ChangelogIssue{{
-			Line:     e.TitleLine,
-			Category: "missing-migration-anchor",
-			Message: fmt.Sprintf("(Breaking) entry links to docs/migrations/%s but the link has no #anchor; available headings: %s",
-				path, formatAnchorList(headings)),
-		}}
-	}
-	for _, h := range headings {
-		if docs.MigrationAnchor(h) == anchor {
-			return nil
-		}
-	}
-	return []ChangelogIssue{{
-		Line:     e.TitleLine,
-		Category: "missing-migration-anchor",
-		Message: fmt.Sprintf("(Breaking) entry links to docs/migrations/%s#%s but that anchor matches no heading in the file; available headings: %s",
-			path, anchor, formatAnchorList(headings)),
-	}}
-}
-
-func readMigrationHeadings(migrations fs.FS, path string) ([]string, bool) {
-	if migrations == nil {
-		return nil, false
-	}
-	body, err := readMigrationContent(migrations, path)
+	content, err := readMigrationContent(migrations, path)
 	if err != nil {
-		return nil, false
+		return refuse("missing-migration-file",
+			"(Breaking) entry links to docs/migrations/%s but the file does not exist (create it with the sections the entry references)", path)
 	}
-	return markdownHeadings(string(body)), true
+	available := func() string { return formatAnchorList(markdownHeadings(string(content))) }
+	if anchor == "" {
+		return refuse("missing-migration-anchor",
+			"(Breaking) entry links to docs/migrations/%s but the link has no #anchor; available headings: %s", path, available())
+	}
+	text, found := markdownSection(string(content), anchor)
+	if !found {
+		return refuse("missing-migration-anchor",
+			"(Breaking) entry links to docs/migrations/%s#%s but that anchor matches no heading in the file; available headings: %s", path, anchor, available())
+	}
+	return text, nil
 }
 
-// safety: an anchor resolves off any heading level, so restricting this to H2
-// would report a link that works as broken.
 func markdownHeadings(body string) []string {
 	var headings []string
-	for line := range strings.Lines(body) {
-		if m := headingRe.FindStringSubmatch(strings.TrimRight(line, "\r\n")); m != nil {
-			headings = append(headings, strings.TrimSpace(m[1]))
+	for _, heading := range markdownLines(body) {
+		if heading.level > 0 {
+			headings = append(headings, heading.title)
 		}
 	}
 	return headings
 }
 
+type markdownHeading struct {
+	level int
+	title string
+}
+
+func markdownLines(body string) iter.Seq2[string, markdownHeading] {
+	return func(yield func(line string, heading markdownHeading) bool) {
+		fenced := false
+		for line := range strings.Lines(body) {
+			var heading markdownHeading
+			if strings.HasPrefix(strings.TrimSpace(line), "```") {
+				fenced = !fenced
+			} else if !fenced {
+				if m := headingRe.FindStringSubmatch(strings.TrimRight(line, " \t\r\n")); m != nil {
+					heading = markdownHeading{level: len(m[1]), title: m[2]}
+				}
+			}
+			if !yield(line, heading) {
+				return
+			}
+		}
+	}
+}
+
 func formatAnchorList(headings []string) string {
 	if len(headings) == 0 {
-		return "(file has no H2 headings yet)"
+		return "(file has no headings yet)"
 	}
 	anchors := make([]string, 0, len(headings))
 	for _, h := range headings {
