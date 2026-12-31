@@ -18,16 +18,20 @@ func TestRefuseBelowMinInterval(t *testing.T) {
 	if err := refuseBelowMinInterval("", "UTC", 900); err != nil {
 		t.Fatalf("an empty expression refused %v", err)
 	}
-	if err := refuseBelowMinInterval("0 * * * *", "UTC", 900); err != nil {
-		t.Fatalf("an hourly schedule refused %v", err)
-	}
-	err := refuseBelowMinInterval("*/5 * * * *", "UTC", 900)
-	var refused *store.ComputeLimitError
-	if !errors.As(err, &refused) || refused.Limit != store.ComputeLimitCronSeconds {
-		t.Fatalf("a five-minute schedule under a fifteen-minute guard = %v", err)
-	}
-	if refused.Observed != 300 || refused.Cap != 900 {
-		t.Fatalf("refusal = %+v, want 300 observed against 900", refused)
+	for _, tz := range []string{"UTC", "local"} {
+		t.Run(tz, func(t *testing.T) {
+			if err := refuseBelowMinInterval("0 * * * *", tz, 900); err != nil {
+				t.Errorf("an hourly schedule refused %v", err)
+			}
+			err := refuseBelowMinInterval("*/5 * * * *", tz, 900)
+			var refused *store.ComputeLimitError
+			if !errors.As(err, &refused) || refused.Limit != store.ComputeLimitCronSeconds {
+				t.Fatalf("a five-minute schedule under a fifteen-minute guard = %v", err)
+			}
+			if refused.Observed != 300 || refused.Cap != 900 {
+				t.Fatalf("refusal = %+v, want 300 observed against 900", refused)
+			}
+		})
 	}
 }
 
@@ -70,5 +74,30 @@ func TestTickRefusesAScheduleBelowTheMinInterval(t *testing.T) {
 	}
 	if report.Failed != 0 {
 		t.Fatalf("report = %+v, want no refusal once the guard is cleared", report)
+	}
+}
+
+func TestTickFiresALocalZoneScheduleThatMeetsTheMinInterval(t *testing.T) {
+	h := newHarness(t, at(t, "2026-01-01T00:00:30Z"))
+	h.svc.Side = store.CronWhereController
+	if _, _, err := h.svc.Schedules.ArmCronSchedule(t.Context(), store.CronSchedule{
+		ID: "crn_sweep", RepoPath: pushedRepoURL, Pipeline: "sweep", Name: "default",
+		Cron: "0 * * * *", TZ: "local", Overlap: store.CronOverlapSkip, CatchUp: time.Hour,
+		Where: store.CronWhereController, GitBranch: "main",
+		GitHubInstallationID: 7, GitHubRepositoryID: 701,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.Operator.WriteComputeLimits(t.Context(), teststore.OperatorAuthorized(t, h.store, ""), map[string]int64{store.ComputeLimitCronSeconds: 900}); err != nil {
+		t.Fatalf("set the guard: %v", err)
+	}
+	h.clock.set(at(t, "2026-01-01T01:00:30Z"))
+
+	report, err := h.svc.Tick(t.Context(), true)
+	if err != nil {
+		t.Fatalf("Tick: %v", err)
+	}
+	if report.Fired != 1 || report.Failed != 0 || len(report.Errors) != 0 {
+		t.Fatalf("fired, failed, errors = %d, %d, %v; want one fire", report.Fired, report.Failed, report.Errors)
 	}
 }

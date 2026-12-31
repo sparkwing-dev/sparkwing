@@ -5,6 +5,7 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/cronspec"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
+	"github.com/sparkwing-dev/sparkwing/pkg/pipelines"
 )
 
 // refuseBelowMinInterval reports the compute guard a schedule's cadence
@@ -20,13 +21,9 @@ func refuseBelowMinInterval(expr, tz string, ceilingSeconds int64) error {
 	if schedule == nil {
 		return nil
 	}
-	loc := time.UTC
-	if tz != "" {
-		var err error
-		loc, err = time.LoadLocation(tz)
-		if err != nil {
-			return err
-		}
+	loc, err := (&pipelines.ScheduleTrigger{TZ: tz}).Location()
+	if err != nil {
+		return err
 	}
 	shortest, ok := schedule.ShortestInterval(time.Now(), loc)
 	if !ok {
