@@ -80,12 +80,23 @@ func serveLogStream(b backend.Backend, w http.ResponseWriter, r *http.Request, r
 				}
 			}
 			if err != nil {
+				noteStreamFailure(w, r, err)
 				return
 			}
 		}
 	}
 
-	streamPrettySSE(body, out, out.Flush, format)
+	if err := streamPrettySSE(body, out, out.Flush, format); err != nil {
+		noteStreamFailure(w, r, err)
+	}
+}
+
+func noteStreamFailure(w http.ResponseWriter, r *http.Request, err error) {
+	var refusal *apierr.Error
+	if errors.Is(err, io.EOF) || r.Context().Err() != nil || errors.As(err, &refusal) && hosterr.Status(refusal.Code) < http.StatusInternalServerError {
+		return
+	}
+	apierrhttp.NoteResponseError(w, fmt.Errorf("stream stopped: %w", err))
 }
 
 func serveEventsStream(b backend.Backend, w http.ResponseWriter, r *http.Request, runID string) {
@@ -140,6 +151,7 @@ func serveEventsStream(b backend.Backend, w http.ResponseWriter, r *http.Request
 	for {
 		events, err := b.ListEventsAfter(ctx, runID, afterSeq, pageSize)
 		if err != nil {
+			noteStreamFailure(w, r, err)
 			return
 		}
 		events = api.PublicEvents(events)
@@ -687,6 +699,15 @@ func RunsGrepHandler(b backend.Backend, bounds SearchBounds) http.HandlerFunc {
 		}
 		budget := &searchBudget{maxBytes: bounds.MaxBytes}
 		stopped := func() bool { return ctx.Err() != nil || budget.stopped.Load() != nil }
+		failedReads, firstFailure := 0, error(nil)
+		readFailed := func(err error) {
+			if ctx.Err() != nil {
+				return
+			}
+			if failedReads++; firstFailure == nil {
+				firstFailure = err
+			}
+		}
 		searchRun := func(run *store.Run) (found []match, count, unread int, err error) {
 			nodes, err := b.ListNodes(ctx, run.ID)
 			if err != nil {
@@ -697,6 +718,9 @@ func RunsGrepHandler(b backend.Backend, bounds SearchBounds) http.HandlerFunc {
 					return found, count, unread + len(nodes) - i, nil
 				}
 				content, err := b.ReadNodeLog(ctx, run.ID, node.NodeID, backend.ReadOpts{})
+				if err != nil {
+					readFailed(fmt.Errorf("log of run %s job %s: %w", run.ID, node.NodeID, err))
+				}
 				if err != nil || !budget.spend(len(content)) {
 					unread++
 					continue
@@ -729,6 +753,9 @@ func RunsGrepHandler(b backend.Backend, bounds SearchBounds) http.HandlerFunc {
 			found, count, unread, err := searchRun(run)
 			// safety: a page's first run is kept even when cut short; dropping it would return the same cursor again.
 			if last != nil && (err != nil || stopped()) {
+				if err != nil {
+					readFailed(fmt.Errorf("jobs of run %s: %w", run.ID, err))
+				}
 				more = true
 				break
 			}
@@ -763,6 +790,9 @@ func RunsGrepHandler(b backend.Backend, bounds SearchBounds) http.HandlerFunc {
 				"after_id":         last.ID,
 				"after_started_at": strconv.FormatInt(store.RunCursorKey(last.StartedAt), 10),
 			}
+		}
+		if firstFailure != nil {
+			apierrhttp.NoteResponseError(w, fmt.Errorf("search: %d reads failed, starting with the %w", failedReads, firstFailure))
 		}
 		writeJSON(w, http.StatusOK, body)
 	}

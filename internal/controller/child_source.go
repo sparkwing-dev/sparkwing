@@ -178,7 +178,7 @@ func (s *Server) intakeStoredCredential(ctx context.Context, team store.Team, re
 	}
 	plain, err := openSecret(cipher, gitCredentialBinding(credential), credential.Secret)
 	if err != nil || plain == "" {
-		return source.Credential{}, &apierr.Error{Code: hosterr.Unavailable, Message: "source credential could not be opened"}
+		return source.Credential{}, errors.Join(&apierr.Error{Code: hosterr.Unavailable, Message: "source credential could not be opened"}, err)
 	}
 	if err := requestMasker(ctx).Register(plain); err != nil {
 		return source.Credential{}, err

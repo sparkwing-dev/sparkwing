@@ -23,6 +23,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/githubapp"
 	"github.com/sparkwing-dev/sparkwing/internal/quicktest"
+	"github.com/sparkwing-dev/sparkwing/internal/routepolicy"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 	"github.com/sparkwing-dev/sparkwing/internal/source"
@@ -191,6 +192,42 @@ func TestIntakeSourcePrivateGitHubUsesStoredTeamCredential(t *testing.T) {
 	githubID = 43
 	if _, err := c.CreateRun(t.Context(), controllerwire.CreateRunRequest{IdempotencyKey: "mismatched-github", Request: input}); err == nil {
 		t.Fatal("accepted a supplied repository key that GitHub did not verify")
+	}
+}
+
+func TestStoredSourceCredentialRefusalLogsWhyItDidNotOpen(t *testing.T) {
+	s, _, _, _ := sourceUploadFixture(t)
+	var ciphers []*secrets.Cipher
+	for _, key := range []string{"k", "r"} {
+		cipher, err := secrets.NewCipher([]byte(strings.Repeat(key, 32)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ciphers = append(ciphers, cipher)
+	}
+	binding := gitCredentialBinding(store.GitCredential{Team: "a", Host: "github.com", Repository: "gh:42"})
+	sealed, err := sealSecret(ciphers[0], binding, "team-read-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	engineSQL(t, s.store, `INSERT INTO git_credentials(host_wide,id,team,repository_key,host,kind,username,secret,confirmed_at,created_at,updated_at) VALUES (0,'source','a','gh:42','github.com','https','oauth',?,1,1,1)`, sealed)
+	s.WithSecretsCipher(ciphers[1])
+	_, cause := openSecret(ciphers[1], binding, sealed)
+	if cause == nil {
+		t.Fatal("a rotated key opened the credential")
+	}
+	h, logs := auditHarness(t, "/source", func(w http.ResponseWriter, r *http.Request) {
+		_, err := s.intakeStoredCredential(r.Context(), "a", "gh:42", "github.com", "")
+		routepolicy.WritePolicyError(w, err)
+	})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/source", nil))
+	lines := auditLines(t, logs, "http request failed")
+	if len(lines) != 1 || !strings.Contains(fmt.Sprint(lines[0]["err"]), cause.Error()) {
+		t.Fatalf("request log = %s, want the cause %q", logs, cause)
+	}
+	if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), cause.Error()) {
+		t.Fatalf("answer = %d %s, want a 503 without the cause", w.Code, w.Body)
 	}
 }
 

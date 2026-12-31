@@ -97,48 +97,43 @@ func renderJSONL(src []byte, w io.Writer, f logFormat) {
 	}
 }
 
-func streamPrettySSE(body io.Reader, w io.Writer, flush func() error, f logFormat) {
+func streamPrettySSE(body io.Reader, w io.Writer, flush func() error, f logFormat) error {
+	gone := false
+	write := func(format string, a ...any) {
+		if _, err := fmt.Fprintf(w, format, a...); err != nil {
+			gone = true
+		}
+	}
+	send := func() {
+		if err := flush(); err != nil {
+			gone = true
+		}
+	}
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for scanner.Scan() {
+	for !gone && scanner.Scan() {
 		raw := scanner.Bytes()
 		switch {
 		case len(raw) == 0:
-			if _, err := w.Write([]byte("\n")); err != nil {
-				return
-			}
-			if err := flush(); err != nil {
-				return
-			}
+			write("\n")
+			send()
 		case raw[0] == ':':
-			if _, err := fmt.Fprintf(w, "%s\n", raw); err != nil {
-				return
-			}
-			if err := flush(); err != nil {
-				return
-			}
+			write("%s\n", raw)
+			send()
 		case bytes.HasPrefix(raw, []byte("data: ")):
-			payload := raw[len("data: "):]
-			for _, line := range renderSSELogLine(payload, f) {
-				if _, err := fmt.Fprintf(w, "data: %s\n", line); err != nil {
-					return
-				}
+			for _, line := range renderSSELogLine(raw[len("data: "):], f) {
+				write("data: %s\n", line)
 			}
 		default:
-			if _, err := fmt.Fprintf(w, "%s\n", raw); err != nil {
-				return
-			}
+			write("%s\n", raw)
 		}
 	}
-	if !errors.Is(scanner.Err(), bufio.ErrTooLong) {
-		return
+	if gone || !errors.Is(scanner.Err(), bufio.ErrTooLong) {
+		return scanner.Err()
 	}
-	if _, err := fmt.Fprintf(w, "data: %s\n\n", logTruncationNotice); err != nil {
-		return
-	}
-	if err := flush(); err != nil {
-		return
-	}
+	write("data: %s\n\n", logTruncationNotice)
+	send()
+	return nil
 }
 
 func renderSSELogLine(payload []byte, f logFormat) []string {
