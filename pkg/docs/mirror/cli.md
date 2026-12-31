@@ -203,10 +203,10 @@ indexed in [cli-reference.md](cli-reference.md):
 - **Root flags.** `-C DIR`, `--profile NAME` and `-o FORMAT` may go before
   the verb, as in `sparkwing -C ~/code/other runs list`. It selects a local checkout before project discovery.
 - **Profile addressing.** `--profile NAME` picks a private controller
-  connection for that one command. Without it, or with `--profile=`, every
-  command uses the local controller. No saved setting, environment variable or
-  project config chooses a connection.
-  `sparkwing run` executes locally and takes no `--profile`.
+  connection for that one command. Without it, or with `--profile=`, a
+  command uses the local controller. `sparkwing run` executes locally and takes
+  `--profile` only with `--route cloud` or `--route burst`. It can also use a
+  profile that the [machine settings](machine-config.md#sections) name.
   `sparkwing pipeline trigger <pipeline> --profile NAME` submits remote work.
 - **Required flags.** Marked `[required]` in `--help`; missing ones fail
   before any side effect.
