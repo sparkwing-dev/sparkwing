@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
@@ -17,8 +18,8 @@ var _ controllerwire.Controller = (*engineClient)(nil)
 
 func (c *engineClient) ReadRun(ctx context.Context, run string) (controllerwire.RunDetail, error) {
 	var result controllerwire.RunDetail
-	if !validSelector(run) {
-		return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
+	if err := checkSelector("run", run); err != nil {
+		return result, err
 	}
 	err := c.request(ctx, "GET", "/api/v1/runs/{run}", runDetailPath(run), "", nil, &result)
 	return result, err
@@ -26,8 +27,8 @@ func (c *engineClient) ReadRun(ctx context.Context, run string) (controllerwire.
 
 // WaitRunOutcome requests the local completion projection and optionally holds it until the status changes.
 func (c *engineClient) WaitRunOutcome(ctx context.Context, run, after string, wait time.Duration) (controllerwire.RunDetail, string, error) {
-	if !validSelector(run) {
-		return controllerwire.RunDetail{}, "", &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
+	if err := checkSelector("run", run); err != nil {
+		return controllerwire.RunDetail{}, "", err
 	}
 	held := heldRead{after: after, wait: wait}
 	var result controllerwire.RunOutcome
@@ -45,8 +46,8 @@ func runDetailPath(run string) string { return "/api/v1/runs/" + url.PathEscape(
 
 func (c *engineClient) ReadSnapshot(ctx context.Context, run string) (controllerwire.ScheduleSnapshot, error) {
 	var result controllerwire.ScheduleSnapshot
-	if !validSelector(run) {
-		return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
+	if err := checkSelector("run", run); err != nil {
+		return result, err
 	}
 	err := c.request(ctx, "GET", "/api/v1/runs/{run}/snapshot", "/api/v1/runs/"+url.PathEscape(run)+"/snapshot", "", nil, &result)
 	return result, err
@@ -54,8 +55,8 @@ func (c *engineClient) ReadSnapshot(ctx context.Context, run string) (controller
 
 func (c *engineClient) AcceptPlan(ctx context.Context, run string, input controllerwire.PlanSubmission) (controllerwire.PlanAccepted, error) {
 	var result controllerwire.PlanAccepted
-	if !validSelector(run) {
-		return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
+	if err := checkSelector("run", run); err != nil {
+		return result, err
 	}
 	err := c.request(ctx, "POST", "/api/v1/runs/{run}/plan", "/api/v1/runs/"+url.PathEscape(run)+"/plan", "", input, &result)
 	return result, err
@@ -63,8 +64,8 @@ func (c *engineClient) AcceptPlan(ctx context.Context, run string, input control
 
 func (c *engineClient) Renew(ctx context.Context, claim string, input controllerwire.RenewalRequest) (controllerwire.RenewalResponse, error) {
 	var result controllerwire.RenewalResponse
-	if !validSelector(claim) {
-		return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid claim selector"}
+	if err := checkSelector("claim", claim); err != nil {
+		return result, err
 	}
 	err := c.request(ctx, "POST", "/api/v1/claims/{claim}/heartbeat", "/api/v1/claims/"+url.PathEscape(claim)+"/heartbeat", "", input, &result)
 	return result, err
@@ -72,11 +73,11 @@ func (c *engineClient) Renew(ctx context.Context, claim string, input controller
 
 func (c *engineClient) TransitionJob(ctx context.Context, run, job string, input controllerwire.JobTransitionRequest) (controllerwire.Applied, error) {
 	var result controllerwire.Applied
-	if !validSelector(run) {
-		return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
+	if err := checkSelector("run", run); err != nil {
+		return result, err
 	}
-	if !validSelector(job) {
-		return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid job selector"}
+	if err := checkSelector("job", job); err != nil {
+		return result, err
 	}
 	err := c.request(ctx, "POST", "/api/v1/runs/{run}/jobs/{job}/transition", "/api/v1/runs/"+url.PathEscape(run)+"/jobs/"+url.PathEscape(job)+"/transition", "", input, &result)
 	return result, err
@@ -84,11 +85,11 @@ func (c *engineClient) TransitionJob(ctx context.Context, run, job string, input
 
 func (c *engineClient) ReconcileJob(ctx context.Context, run, job string, input controllerwire.ReconcileRequest) (controllerwire.ReconcileResponse, error) {
 	var result controllerwire.ReconcileResponse
-	if !validSelector(run) {
-		return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
+	if err := checkSelector("run", run); err != nil {
+		return result, err
 	}
-	if !validSelector(job) {
-		return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid job selector"}
+	if err := checkSelector("job", job); err != nil {
+		return result, err
 	}
 	err := c.retryUndeliveredJobRequest(ctx, func(ctx context.Context) error {
 		return c.request(ctx, "POST", "/api/v1/runs/{run}/jobs/{job}/reconcile", "/api/v1/runs/"+url.PathEscape(run)+"/jobs/"+url.PathEscape(job)+"/reconcile", "", input, &result)
@@ -98,11 +99,11 @@ func (c *engineClient) ReconcileJob(ctx context.Context, run, job string, input 
 
 func (c *engineClient) AcceptExpansion(ctx context.Context, run, job string, input controllerwire.ExpansionSubmission) (controllerwire.ExpansionAccepted, error) {
 	var result controllerwire.ExpansionAccepted
-	if !validSelector(run) {
-		return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
+	if err := checkSelector("run", run); err != nil {
+		return result, err
 	}
-	if !validSelector(job) {
-		return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid job selector"}
+	if err := checkSelector("job", job); err != nil {
+		return result, err
 	}
 	err := c.request(ctx, "POST", "/api/v1/runs/{run}/jobs/{job}/expansion", "/api/v1/runs/"+url.PathEscape(run)+"/jobs/"+url.PathEscape(job)+"/expansion", "", input, &result)
 	return result, err
@@ -110,8 +111,8 @@ func (c *engineClient) AcceptExpansion(ctx context.Context, run, job string, inp
 
 func (c *engineClient) Finish(ctx context.Context, run string, input controllerwire.FinishRequest) (controllerwire.Applied, error) {
 	var result controllerwire.Applied
-	if !validSelector(run) {
-		return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
+	if err := checkSelector("run", run); err != nil {
+		return result, err
 	}
 	err := RetryHeldRequest(ctx, c, func(ctx context.Context) error {
 		return c.request(ctx, "POST", "/api/v1/runs/{run}/finish", "/api/v1/runs/"+url.PathEscape(run)+"/finish", "", input, &result)
@@ -121,8 +122,8 @@ func (c *engineClient) Finish(ctx context.Context, run string, input controllerw
 
 func (c *engineClient) Cancel(ctx context.Context, run string, input controllerwire.CancelRequest) (controllerwire.Applied, error) {
 	var result controllerwire.Applied
-	if !validSelector(run) {
-		return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
+	if err := checkSelector("run", run); err != nil {
+		return result, err
 	}
 	err := c.request(ctx, "POST", "/api/v1/runs/{run}/cancel", "/api/v1/runs/"+url.PathEscape(run)+"/cancel", "", input, &result)
 	return result, err
@@ -130,8 +131,11 @@ func (c *engineClient) Cancel(ctx context.Context, run string, input controllerw
 
 func (c *engineClient) CancelJob(ctx context.Context, run, job string, input controllerwire.CancelRequest) (controllerwire.Applied, error) {
 	var result controllerwire.Applied
-	if !validSelector(run) || !validSelector(job) {
-		return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid run or job selector"}
+	if err := checkSelector("run", run); err != nil {
+		return result, err
+	}
+	if err := checkSelector("job", job); err != nil {
+		return result, err
 	}
 	err := c.request(ctx, "POST", "/api/v1/runs/{run}/jobs/{job}/cancel", "/api/v1/runs/"+url.PathEscape(run)+"/jobs/"+url.PathEscape(job)+"/cancel", "", input, &result)
 	return result, err
@@ -218,8 +222,8 @@ func (c *engineClient) Exchange(ctx context.Context) (controllerwire.ExchangeRes
 
 func (c *engineClient) Retry(ctx context.Context, run string, input controllerwire.RetryRequest) (controllerwire.CreateRunResponse, error) {
 	var result controllerwire.CreateRunResponse
-	if !validSelector(run) {
-		return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
+	if err := checkSelector("run", run); err != nil {
+		return result, err
 	}
 	if err := input.Validate(); err != nil {
 		return result, err
@@ -239,6 +243,13 @@ func (c *engineClient) CreateRun(ctx context.Context, input controllerwire.Creat
 
 func validSelector(value string) bool {
 	return value != "" && value != "." && value != ".." && !strings.ContainsAny(value, "\r\n\x00")
+}
+
+func checkSelector(kind, value string) error {
+	if validSelector(value) {
+		return nil
+	}
+	return &apierr.Error{Code: apierr.BadRequest, Message: fmt.Sprintf("invalid %s selector %q", kind, value)}
 }
 
 func (c *engineClient) Claim(ctx context.Context, input controllerwire.ClaimRequest) (controllerwire.ClaimResponse, error) {
@@ -289,8 +300,8 @@ func claimPath(input controllerwire.ClaimRequest, launcher bool) (string, string
 		return "/api/v1/runs/{run}/jobs/{job}/claim", "/api/v1/runs/" + url.PathEscape(input.RunID) + "/jobs/" + url.PathEscape(input.JobID) + "/claim", nil
 	}
 	if input.RunID != "" {
-		if !validSelector(input.RunID) {
-			return "", "", &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
+		if err := checkSelector("run", input.RunID); err != nil {
+			return "", "", err
 		}
 		if len(input.Kinds) == 1 && input.Kinds[0] == capability.UnitTrigger {
 			return "/api/v1/runs/{run}/claim", "/api/v1/runs/" + url.PathEscape(input.RunID) + "/claim", nil

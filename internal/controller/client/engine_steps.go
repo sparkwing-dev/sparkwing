@@ -9,8 +9,11 @@ import (
 )
 
 func (c *engineClient) RecordStep(ctx context.Context, run, job string, input controllerwire.StepReportRequest) error {
-	if !validSelector(run) || !validSelector(job) {
-		return &apierr.Error{Code: apierr.BadRequest, Message: "invalid run or job selector"}
+	if err := checkSelector("run", run); err != nil {
+		return err
+	}
+	if err := checkSelector("job", job); err != nil {
+		return err
 	}
 	action, err := input.Action()
 	if err != nil {

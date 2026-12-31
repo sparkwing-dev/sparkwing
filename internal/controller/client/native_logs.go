@@ -7,10 +7,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"reflect"
-	"strconv"
 
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
@@ -194,7 +194,11 @@ func (u *nativeLogUploader) commit(ctx context.Context, segments []runstate.Segm
 	}{u.subject, segments, final, manifest, reason}
 	err := u.transport.request(ctx, "POST", u.pattern+"/log-manifest", u.path+"/log-manifest", "", body, &result)
 	if err == nil && !result.Recorded {
-		err = dataProtocolError("log segment commit was not acknowledged: " + strconv.FormatBool(final))
+		operation := "log segment commit"
+		if final {
+			operation = "final log seal"
+		}
+		err = dataProtocolError(fmt.Sprintf("%s for run %s was not acknowledged", operation, u.subject.RunID))
 	}
 	return err
 }

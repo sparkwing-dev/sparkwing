@@ -22,8 +22,8 @@ func (c *engineClient) ListApprovals(ctx context.Context, run string) (controlle
 	var result controllerwire.Approvals
 	pattern, path := "/api/v1/approvals", "/api/v1/approvals"
 	if run != "" {
-		if !validSelector(run) {
-			return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
+		if err := checkSelector("run", run); err != nil {
+			return result, err
 		}
 		pattern, path = "/api/v1/runs/{run}/approvals", "/api/v1/runs/"+url.PathEscape(run)+"/approvals"
 	}
