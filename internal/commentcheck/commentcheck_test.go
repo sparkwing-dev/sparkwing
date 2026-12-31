@@ -297,6 +297,8 @@ func TestIsDirective(t *testing.T) {
 		"//TODO:nope":                     false,
 
 		"// sleepcheck:external-boundary real HTTP process bound": true,
+		"// sleepcheck:system-clock the monotonic reading":        true,
+		"// sleepcheck:other reason":                              false,
 	}
 	for text, want := range cases {
 		if got := isDirective(text); got != want {
@@ -305,18 +307,20 @@ func TestIsDirective(t *testing.T) {
 	}
 }
 
-func TestExternalBoundaryMarkerOnlyBelongsInTests(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "widget.go")
-	src := "package widget\n// sleepcheck:external-boundary unused marker\nfunc helper() {}\n"
-	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	got, err := checkFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 || got[0].line != 2 {
-		t.Fatalf("production marker verdict = %v, want one rejection", got)
+func TestSleepcheckMarkersOnlyBelongInTests(t *testing.T) {
+	for _, marker := range []string{"external-boundary", "system-clock"} {
+		path := filepath.Join(t.TempDir(), "widget.go")
+		src := "package widget\n// sleepcheck:" + marker + " a reason\nfunc helper() {}\n"
+		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got, err := checkFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || got[0].line != 2 {
+			t.Errorf("%s in production code = %v, want one rejection", marker, got)
+		}
 	}
 }
 

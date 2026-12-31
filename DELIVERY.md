@@ -1622,17 +1622,20 @@ file. Other syntax and workflow checks remain active.
 - **Dependency boundaries:** `.golangci.yml` keeps the depguard layering rules
   with the other linters, judging changes since `origin/main`. The fast push
   tier includes depguard over the packages the push touches.
-- **No sleeps or wall-clock waits in tests:** `internal/sleepcheck` fails any
+- **No sleeps, waits or clock reads in tests:** `internal/sleepcheck` fails any
   `_test.go` that calls `time.Sleep`, `time.After`, `time.Tick`,
-  `time.NewTimer` or `time.NewTicker`, or that reads `time.Now` or `time.Since`
-  as a wait: an ordering comparison, a loop condition, or a
-  `context.WithTimeout` or `WithDeadline` argument. A `time.Now()` that only
-  stamps a fixture value is allowed. Write the test to wait on the channel,
-  condition, or state the code under test signals, to drive a clock the test
-  injects, or to run under `testing/synctest`, whose clock advances once every
-  goroutine is blocked. A file that dot-imports `time` cannot be judged and
-  fails for that reason. The `test-sleeps` step runs the checker in
-  `pre-commit` and `gate` over the staged change, or the change since
+  `time.NewTimer` or `time.NewTicker`, or that calls `time.Now`, `time.Since`
+  or `time.Until` or passes one as a value. Write the test to wait on
+  the channel, condition, or state the code under test signals, to drive a
+  clock the test injects, or to run under `testing/synctest`, whose clock
+  advances once every goroutine is blocked. For a fixture's instant, use a
+  fixed one or the clock of the store or server under test. The function passed
+  to `synctest.Test` may use all of these, because its clock is fake. A
+  function that takes a `*testing.B` may read the clock to measure. A test that
+  needs the real clock reads it on the line below
+  `// sleepcheck:system-clock <reason>`; the marker permits no wait or sleep. A
+  file that dot-imports `time` cannot be judged and fails for that reason. The
+  `test-sleeps` step runs the checker in `pre-commit` and `gate` over the staged change, or the change since
   origin/main when nothing is staged, so a new offender fails from the first
   run while the tests written before the rule keep passing until they are
   edited. `GOWORK=off go run ./internal/sleepcheck .` judges every test file in

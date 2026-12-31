@@ -49,7 +49,8 @@ Without either flag it parses every .go file under <root>.
 
 Allowed: GoDoc on exported API declarations and fields, body comments tagged
 hack:, safety:, bug: or perf:, #nosec GNNN -- reason annotations, and
-sleepcheck:external-boundary markers checked by internal/sleepcheck.
+sleepcheck:external-boundary and sleepcheck:system-clock markers, which
+internal/sleepcheck checks.
 Caps: a tagged comment runs at most 4 lines, each at most 120 characters; a
 #nosec annotation is one line standing alone in its comment group.
 A tag opens a // comment, so a /* */ block carries no tag and is a violation
@@ -242,7 +243,7 @@ func checkFile(path string) ([]violation, error) {
 			continue
 		}
 		first := cg.List[0].Text
-		if isDirective(first) && (!strings.HasPrefix(first, "// sleepcheck:external-boundary") || strings.HasSuffix(path, "_test.go")) {
+		if isDirective(first) && (!strings.HasPrefix(first, "// sleepcheck:") || strings.HasSuffix(path, "_test.go")) {
 			for _, comment := range cg.List[1:] {
 				if isDirective(comment.Text) {
 					continue
@@ -405,6 +406,7 @@ func isDirective(text string) bool {
 	return strings.HasPrefix(text, "//go:") ||
 		strings.HasPrefix(text, "//nolint:") ||
 		strings.HasPrefix(text, "// sleepcheck:external-boundary ") ||
+		strings.HasPrefix(text, "// sleepcheck:system-clock ") ||
 		strings.HasPrefix(text, "//lint:ignore ") ||
 		strings.HasPrefix(text, "//lint:file-ignore ") ||
 		text == "//sparkwing:critical"

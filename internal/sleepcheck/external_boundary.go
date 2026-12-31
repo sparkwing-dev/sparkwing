@@ -110,7 +110,7 @@ func approvedWaits(root string, rules []externalBoundary) (map[string]map[source
 			continue
 		}
 		timePkg, dot := importAlias(file, "time")
-		if dot || timePkg == "" {
+		if dot != nil || timePkg == "" {
 			stale = append(stale, rule)
 			continue
 		}
