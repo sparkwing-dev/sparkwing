@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"go/ast"
 	"go/format"
 	"go/parser"
 	"go/token"
@@ -26,20 +27,9 @@ import (
 )
 
 func TestBuiltinTemplatesRenderLintClean(t *testing.T) {
-	cases := []struct {
-		template string
-		src      string
-	}{
-		{"minimal", minimalTemplate},
-		{"build-test-deploy", buildTestDeployTemplate},
-		{"ci-pr-check", ciPRCheckTemplate},
-		{"release", releaseTemplate},
-		{"scheduled-report", scheduledReportTemplate},
-		{"merge-queue", mergeQueueTemplate},
-	}
-	for _, tc := range cases {
-		t.Run(tc.template, func(t *testing.T) {
-			rendered := renderBuiltinTemplate("sample-report", "", tc.src)
+	for _, shape := range builtinShapes {
+		t.Run(shape.Name, func(t *testing.T) {
+			rendered := renderBuiltinTemplate("sample-report", "", shape.src)
 
 			if _, err := parser.ParseFile(token.NewFileSet(), "job.go", rendered, parser.AllErrors); err != nil {
 				t.Fatalf("rendered template does not parse as Go: %v", err)
@@ -54,75 +44,43 @@ func TestBuiltinTemplatesRenderLintClean(t *testing.T) {
 				t.Fatalf("AnalyzeSource: %v", err)
 			}
 			if len(findings) > 0 {
-				t.Fatalf("template %q is not lint-clean: %+v", tc.template, findings)
+				t.Fatalf("template %q is not lint-clean: %+v", shape.Name, findings)
 			}
 		})
 	}
 }
 
-func TestShapesNamedForAnEventCarryItsTrigger(t *testing.T) {
-	cases := []struct {
-		shape   string
-		trigger string
-		check   func(*testing.T, pipelines.Triggers)
-	}{
-		{"ci-pr-check", triggerBlocks["pull_request"], func(t *testing.T, tr pipelines.Triggers) {
-			if tr.PullRequest == nil {
-				t.Error("ci-pr-check declares no pull_request trigger; the shape is named for the event it does not fire on")
-			}
-			if len(tr.PullRequest.Branches) > 0 {
-				t.Errorf("pull_request pins branches %v; shapes must be correct in a repo that uses any branch name", tr.PullRequest.Branches)
-			}
-		}},
-		{"scheduled-report", triggerBlocks["schedule"], func(t *testing.T, tr pipelines.Triggers) {
-			if len(tr.Schedule) == 0 {
-				t.Fatal("scheduled-report declares no schedule; its help says it prints one")
-			}
-			if tr.Schedule[0].Where != pipelines.ScheduleWhereLocal {
-				t.Errorf("scaffolded schedule declares where %q; the scaffold must arm on the host it is created on", tr.Schedule[0].Where)
-			}
-		}},
+func TestShapesDeclareTheTriggerOfTheirEvent(t *testing.T) {
+	want := map[string]pipelines.Triggers{
+		"minimal":           {},
+		"build-test-deploy": {},
+		"ci-pr-check":       {PullRequest: &pipelines.PullRequestTrigger{}},
+		"release":           {},
+		"scheduled-report":  {Schedule: pipelines.ScheduleTriggers{{Cron: "0 9 * * *", Where: pipelines.ScheduleWhereLocal}}},
+		"merge-queue":       {},
 	}
-	for _, tc := range cases {
-		t.Run(tc.shape, func(t *testing.T) {
+	for _, shape := range builtinShapes {
+		t.Run(shape.Name, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, projectconfig.Filename)
 			if err := os.WriteFile(path, []byte("pipelines: []\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if err := appendPipelinesYAML(lockProject(t, dir), "sample", "Sample", false, "    on:\n"+tc.trigger); err != nil {
+			trigger, err := resolveTrigger(shape, nil, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := appendPipelinesYAML(lockProject(t, dir), "sample", "Sample", false, trigger); err != nil {
 				t.Fatal(err)
 			}
 			cfg, err := projectconfig.Load(path)
 			if err != nil {
-				t.Fatalf("scaffolded config does not parse: %v", err)
+				t.Fatal(err)
 			}
-			if len(cfg.Registry().Pipelines) != 1 {
-				t.Fatalf("got %d pipelines, want 1", len(cfg.Registry().Pipelines))
+			if got := cfg.Registry().Pipelines; len(got) != 1 || !reflect.DeepEqual(got[0].On, want[shape.Name]) {
+				t.Fatalf("pipelines = %+v, want one with triggers %+v", got, want[shape.Name])
 			}
-			if reflect.DeepEqual(cfg.Registry().Pipelines[0].On, pipelines.Triggers{}) {
-				t.Fatal("entry has no triggers at all")
-			}
-			tc.check(t, cfg.Registry().Pipelines[0].On)
 		})
-	}
-}
-
-func TestShapesWithoutAnEventStayManual(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, projectconfig.Filename)
-	if err := os.WriteFile(path, []byte("pipelines: []\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := appendPipelinesYAML(lockProject(t, dir), "sample", "Sample", false, ""); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := projectconfig.Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(cfg.Registry().Pipelines[0].On, pipelines.Triggers{}) {
-		t.Errorf("structural shape declared triggers %+v", cfg.Registry().Pipelines[0].On)
 	}
 }
 
@@ -249,38 +207,63 @@ func TestScaffoldsNameOnlyRealSDKSymbols(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sdk := filepath.Join(root, "sparkwing")
-	entries, err := os.ReadDir(sdk)
+	files, err := filepath.Glob(filepath.Join(root, "sparkwing", "*.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var src strings.Builder
-	for _, e := range entries {
-		if !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
+	declared := map[string]bool{}
+	for _, path := range files {
+		if strings.HasSuffix(path, "_test.go") {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(sdk, e.Name()))
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
 		if err != nil {
 			t.Fatal(err)
 		}
-		src.Write(b)
-	}
-	sdkSrc := src.String()
-
-	ref := regexp.MustCompile(`\bsw\.([A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+)\b`)
-
-	generated := map[string]bool{"Sample": true, "SampleJob": true, "Context": true}
-	for _, shape := range builtinShapes {
-		rendered := renderBuiltinTemplate("sample", "", shape.src)
-		for _, m := range ref.FindAllStringSubmatch(rendered, -1) {
-			symbol := m[1]
-			if generated[symbol] || strings.HasPrefix(symbol, "Sample") {
-				continue
-			}
-			if !strings.Contains(sdkSrc, symbol) {
-				t.Errorf("%s names %s, which does not exist in the SDK", shape.Name, symbol)
+		for _, decl := range file.Decls {
+			switch decl := decl.(type) {
+			case *ast.FuncDecl:
+				if decl.Recv == nil {
+					declared[decl.Name.Name] = true
+				}
+			case *ast.GenDecl:
+				for _, spec := range decl.Specs {
+					switch spec := spec.(type) {
+					case *ast.TypeSpec:
+						declared[spec.Name.Name] = true
+					case *ast.ValueSpec:
+						for _, name := range spec.Names {
+							declared[name.Name] = true
+						}
+					}
+				}
 			}
 		}
+	}
+	for _, shape := range builtinShapes {
+		t.Run(shape.Name, func(t *testing.T) {
+			file, err := parser.ParseFile(token.NewFileSet(), "job.go", renderBuiltinTemplate("sample", "", shape.src), 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			used := 0
+			ast.Inspect(file, func(node ast.Node) bool {
+				selector, ok := node.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				if qualifier, ok := selector.X.(*ast.Ident); ok && qualifier.Name == "sw" {
+					used++
+					if !declared[selector.Sel.Name] {
+						t.Errorf("sw.%s is not declared in the SDK", selector.Sel.Name)
+					}
+				}
+				return true
+			})
+			if used == 0 {
+				t.Fatal("the scaffold uses no SDK symbol")
+			}
+		})
 	}
 }
 
