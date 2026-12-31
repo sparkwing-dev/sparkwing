@@ -85,7 +85,7 @@ Sparkwing code. See [node protocol](node-protocol.md).
 |---|---|
 | `SPARKWING_REQUIRE_PG` | Set to `1` when verifying PostgreSQL. A repository test that would skip because `SPARKWING_TEST_PG_URL` is unset or blank fails instead. |
 | `SPARKWING_REQUIRE_TOOLS` | Set to `1` where every external tool the tests use is installed. A repository test that reports a missing tool or service through `pkg/testsupport/testenv` then fails instead of skipping. Some tests still skip on their own, including those in the SDK module. |
-| `SPARKWING_TESTLEAK_HOST` | Marks the re-executed test binary in `internal/testleak`; it crosses exec, so it cannot be a flag. |
+| `SPARKWING_TESTLEAK_HOST` | Marks the re-executed test binary in `sparkwing/testsupport/testleak`; it crosses exec, so it cannot be a flag. |
 | `SPARKWING_TEST_MANAGER_GUARD_DIR` | Shares the deny guard and its invocation record with re-executed test children. It is an internal test marker, not permission to use a manager. |
 | `SPARKWING_TEST_PG_URL` | Points the store test suite at a PostgreSQL database. |
 | `SPARKWING_TEST_SHELL_BASH` | Names the Git Bash that runs a Windows test's fake `#!/bin/sh` tool; it crosses exec into the stand-in executable, so it cannot be a flag. |
@@ -127,8 +127,8 @@ Sparkwing code. See [node protocol](node-protocol.md).
 | `XDG_CACHE_HOME` | XDG Base Directory specification |
 | `XDG_CONFIG_HOME` | XDG Base Directory specification |
 | `XDG_RUNTIME_DIR` | XDG Base Directory specification |
-| `XDG_DATA_HOME` | XDG Base Directory specification; the test sandbox in `internal/testleak` finds mise's data dir through it |
-| `ASDF_CONFIG_FILE` | asdf; the test sandbox in `internal/testleak` pins it so shims keep working after it moves HOME |
+| `XDG_DATA_HOME` | XDG Base Directory specification; the test sandbox in `sparkwing/testsupport/testleak` finds mise's data dir through it |
+| `ASDF_CONFIG_FILE` | asdf; the test sandbox in `sparkwing/testsupport/testleak` pins it so shims keep working after it moves HOME |
 | `ASDF_DATA_DIR` | asdf; pinned by the test sandbox the same way |
 | `ASDF_DEFAULT_TOOL_VERSIONS_FILENAME` | asdf; the test sandbox reads it to find the tool versions it pins as `ASDF_<TOOL>_VERSION` |
 | `CI` | CI providers |

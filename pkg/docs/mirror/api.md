@@ -46,9 +46,7 @@ Schedule run-now, approval decisions and debug-pause creation require one
 `Idempotency-Key` header. Debug-pause creation accepts `job_id`, `reason` and
 optional `expires_at`, with the run selected by the route. Caller-supplied
 approvers, release fields, run selectors and legacy `node_id` fields are refused.
-Embedded controllers supply `WithScheduleWriter` and `WithRunControlWriter`;
-these adapters recheck authority and commit state, events and replay together.
-Missing transaction adapters return `policy_missing`.
+Each write rechecks authority and commits state, events and replay together.
 
 Team invitation, billing and storage reads use the same capability
 boundary, as do GitHub App installation, repository, trigger and extra-repository
@@ -221,7 +219,6 @@ Fresh retry responses and idempotent replays report the new invocation's
 `inputs.lineage`, including `retry_of`, `retrier` and `retry_reason`, matching a
 fresh run-detail read.
 
-Direct store consumers use `Store.ClaimUnit` for launcher and runner awards.
 `Store.ClaimLaunch`, `LaunchClaim`, `LaunchClaimRequest`, `MinLaunchLifetime`
 and `LaunchDeadlineSlack` are removed. HTTP consumers call `Claim` on the controller returned by
 `client.NewEngineClient` with `EngineOptions.Launcher`. `Client.ClaimLaunch` is removed.

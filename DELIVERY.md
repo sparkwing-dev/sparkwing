@@ -286,7 +286,7 @@ Collect-all callers continue critical coverage after a short failure; queued
 Land stops future admission while already admitted packages finish.
 
 Queued short lanes start selected packages from a static hint list first,
-in the order below. Other packages retain their relative order. Hints apply
+in list order. Other packages retain their relative order. Hints apply
 within existing lanes: they select no additional work, move no package between
 lanes and leave critical ordering unchanged. Store shards remain one admitted
 package with their existing command order and slots. Hook and Gate callers
@@ -1369,7 +1369,7 @@ file. Other syntax and workflow checks remain active.
   `internal/store/internal/storetest` package runs once, in part 1. The step stops sibling
   processes on a failure and retains each shard's output in the run log. It
   gives the suite a fresh `SPARKWING_HOME`, clears inherited runner credentials
-  and service bindings, and passes `GOWORK=off` into Go commands in worktrees.
+  and service bindings, and passes `GOWORK=auto` into Go commands in worktrees.
   The shards run
   the short class (`-test.short`); the tests that guard themselves as slow keep
   running without race in `gate` and on PostgreSQL in `store-postgres`. Later checks remain under the 120-minute node deadline and a
@@ -1489,19 +1489,20 @@ file. Other syntax and workflow checks remain active.
   `--max-pairs`, `--sample-functions`, and `--sample-pairs` control breadth;
   `--dry-run` prints every request. Findings remain advisory and do not replace
   deterministic gates.
-- **Scripts under `bin/`:** editing one means running `GOWORK=off go test
-  ./bin`, about ten seconds. Go tests there pin what the scripts do, including
+- **Scripts under `bin/`:** editing one means running `go test ./bin`,
+  about ten seconds. Go tests there pin what the scripts do, including
   the exact argv `bin/install.sh` builds with, so a change to a shell script
   reds a package no other check points at.
-- **Goroutine leaks:** every package with tests carries a `leak_test.go` whose
-  `TestMain` hands the suite to `sparkwing/testsupport/testleak`, so a package
-  fails when a goroutine outlives its tests. A new test package needs that file
-  too; copy an existing one. A package that must tolerate a goroutine passes
-  its own `goleak` option from its `TestMain` and says why in a `safety:`
-  comment. A
-  helper process a test spawns by re-executing the test binary runs without the
-  check, so a goroutine such a helper leaves behind fails nothing; the check
-  covers the suite, not the children it starts. The same package moves HOME,
+- **Goroutine leaks:** a test package's `TestMain`, by convention in
+  `leak_test.go`, hands the suite to `sparkwing/testsupport/testleak`, so the
+  package fails when a goroutine outlives its tests.
+  `TestEveryTestPackageRunsInsideTheSandbox` requires this of every test package
+  in the SDK module; nothing requires it in the root module. Copy an existing
+  `leak_test.go` into a new test package. A package that must tolerate a
+  goroutine passes its own `goleak` option from its `TestMain` and says why in a
+  `safety:` comment. A helper process a test spawns by re-executing the test
+  binary runs without the check, so a goroutine such a helper leaves behind
+  fails nothing; the check covers the suite, not the children it starts. The same package moves HOME,
   SPARKWING_HOME and XDG_CONFIG_HOME into a private sandbox, and outside
   Windows it resolves the symlinks in TMPDIR. Before it does,
   it puts the suite's own `go env GOROOT`/bin first on PATH and pins asdf and
@@ -1604,7 +1605,7 @@ file. Other syntax and workflow checks remain active.
   `pre-commit` and `gate` over the staged change, or the change since
   origin/main when nothing is staged, so a new offender fails from the first
   run while the tests written before the rule keep passing until they are
-  edited. `GOWORK=off go run ./internal/sleepcheck .` judges every test file in
+  edited. `go run ./internal/sleepcheck .` judges every test file in
   the tree, which is how to size the remaining purge. The external-boundary
   allowlist covers the paced runner status polls in
   `internal/controller/direct_source_e2e_test.go` and
@@ -1621,9 +1622,10 @@ file. Other syntax and workflow checks remain active.
   template registry modules: `go 1.26` and `go 1.26.0` pass; `go 1.26.3` fails.
   Our modules select the patched Go 1.27.5 toolchain separately.
   Pipeline and fixture modules are excluded from this release check. Init and
-  pipeline scaffolding share a generator that takes only the running Go
-  version's major and minor; this step runs a focused scaffold test against a
-  patch-version toolchain to check the generated module through pipeline creation.
+  pipeline scaffolding share a generator that writes the SDK module's minimum
+  Go version, whatever Go release runs it; this step runs a focused scaffold
+  test against a patch-version toolchain to check the generated module through
+  pipeline creation.
 
 - **Expensive or release-boundary:** `sparkwing run pre-release` adds race, chaos,
   vulnerability, dependency-freshness, API, and Terraform gates. Use

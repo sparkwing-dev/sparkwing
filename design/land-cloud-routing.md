@@ -1,4 +1,4 @@
-# Invocation routing and the local landing boundary
+# Explicit Cloud routing for one invocation
 
 An explicit `sparkwing run PIPELINE --route cloud --profile NAME` captures
 and inspects source locally, then uses the existing controller dispatch path
@@ -40,32 +40,3 @@ Those selectors do not describe workstation-first overflow. This change makes
 explicit Sparkwing Cloud selection behave as a destination, while keeping
 workstation-first overflow as a separate machine preference. Sparkwing's
 requester-secret relay and restart behavior remain its existing contract.
-
-## This repository
-
-`land -- --cloud-profile cloud` keeps preconditions, source policy, review,
-verification and push local. A quarter-core inline job invokes the product CLI
-to run `gate --route cloud --profile cloud -- --full --base SHA` and waits for its
-successful receipt. The parent records that Cloud run ID as `gate_run`.
-The remote graph includes policy, broad checks, race tests and the tree record.
-The wrapper names this repository's tracked secret-shaped fixtures with
-`.sparkwing/sparkwing.yaml` `allow_secret_files`, because the upload refuses them otherwise.
-The wrapper checks clean, unchanged HEAD before and after the gate and allows
-90 minutes, including remote preparation and observation. Normal local land
-keeps its affected check selection.
-
-The local parent passes the exact public `origin/main` SHA that preconditions
-fetched. Each remote job fetches that commit over HTTPS through the repository
-pipeline's `--base SHA` input, then compares its snapshot tree against that base
-without requiring common ancestry. Policy and lint therefore ignore historical
-findings. Full mode still runs every package. The two heavy jobs each request
-four Cloud cores, matching their GitHub Actions lanes. The source bundle keeps
-its parentless format, and no developer Git credential is uploaded. Cloud does
-not need the developer's push credentials or
-local review record. If main moves afterward, the existing merge-delta build
-and tests still run locally. A complete remote merge-delta recheck would need
-its own tree handoff and is outside this change.
-
-Passing only `--full` is not enough, because source-policy and lint filters need a
-comparison tree; fetching the public base commit in each job avoids widening
-generic source uploads to include Git history.
