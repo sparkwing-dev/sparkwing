@@ -91,7 +91,7 @@ func quietNoticeVerb(verb string) bool {
 		return true
 	}
 	switch verb {
-	case "completion", "doctor", "wingd", "update", "repos", "version", "serve":
+	case "completion", "doctor", "wingd", "update", "repos", "version":
 		return true
 	}
 	return false

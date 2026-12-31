@@ -13,7 +13,7 @@ func (StaticAnalysis) ShortHelp() string {
 }
 
 func (StaticAnalysis) Help() string {
-	return "Runs staticcheck (via `go run`), `go mod tidy -diff`, and `sparkwing pipeline lint --all` (the idiomatic-pipeline gate) against the public sparkwing module. Slower than `lint`; intended as a release gate."
+	return "Runs staticcheck (via `go run`), `go mod tidy -diff`, and `sparkwing pipeline lint` (the idiomatic-pipeline gate) against the public sparkwing module. Slower than `lint`; intended as a release gate."
 }
 
 func (StaticAnalysis) Examples() []sparkwing.Example {
@@ -38,7 +38,7 @@ func (p *StaticAnalysis) staticcheck(ctx context.Context) error {
 }
 
 func (p *StaticAnalysis) pipelineLint(ctx context.Context) error {
-	if _, err := sparkwing.Bash(ctx, "go run ./cmd/sparkwing pipeline lint --all").Run(); err != nil {
+	if _, err := sparkwing.Bash(ctx, "go run ./cmd/sparkwing pipeline lint").Run(); err != nil {
 		return err
 	}
 	sparkwing.Info(ctx, "pipeline lint: no idiomatic violations")

@@ -237,12 +237,12 @@ else
   echo "  (no pipelines registered)"
 fi
 echo
-echo "  lint:    $(sparkwing pipeline lint --all >/dev/null 2>&1 && echo PASS || echo FAIL)"
+echo "  lint:    $(sparkwing pipeline lint >/dev/null 2>&1 && echo PASS || echo FAIL)"
 
 explain_ok=0
 explain_bad=""
 for p in $(cut -f1 <<<"$registered"); do
-  if sparkwing pipeline plan --static --name "$p" --dry-run -o json >/dev/null 2>&1; then
+  if sparkwing pipeline plan --pipeline "$p" --dry-run -o json >/dev/null 2>&1; then
     explain_ok=$((explain_ok + 1))
   else
     explain_bad="$explain_bad $p"

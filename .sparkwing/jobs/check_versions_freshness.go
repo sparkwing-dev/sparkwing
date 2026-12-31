@@ -405,8 +405,8 @@ func checkAgainstLatest(ctx context.Context, retracted retractedReleases, module
 	if cap >= 0 {
 		if pinnedMajor, ok := semverMajor(pinned); ok && pinnedMajor > cap {
 			return fmt.Sprintf(
-				"%s pinned at %s but is capped at major v%d (the README states this module stays below v%d; v%d+ tags on the proxy were pushed by mistake)",
-				modulePath, pinned, cap, cap+1, cap+1,
+				"%s is pinned at %s, and only v%d releases are allowed; pin a v%d release",
+				modulePath, pinned, cap, cap,
 			)
 		}
 	}

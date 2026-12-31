@@ -21,16 +21,16 @@ import (
 )
 
 type ExampleInputs struct {
-	PostDeploy    bool   `flag:"post-deploy" help:"Serialize scan jobs on the deploy runner"`
-	SecretName    string `flag:"secret-name" default:"EXAMPLE_GATE_SECRET" enum:"EXAMPLE_GATE_SECRET" help:"Optional declared secret to resolve without logging its value"`
-	FailOnce      bool   `flag:"fail-once" help:"Exercise failed-only retry with a deterministic first-attempt failure"`
-	CLI           string `flag:"cli" default:"sparkwing" help:"CLI built from the same source as the running engine"`
-	APIProfile    string `flag:"api-profile" help:"Controller profile for lifecycle probes, empty for the local controller"`
-	APIController string `flag:"api-controller" help:"Controller URL for lifecycle probes on a host without --cli; builds the CLI from this checkout and signs in with EXAMPLE_PROBE_TOKEN"`
-	SmokeProfile  string `flag:"smoke-profile" help:"Target environment profile for the separate reference run"`
-	SmokeCheckout string `flag:"smoke-checkout" help:"Checkout of the smoke repository used by the trigger CLI"`
-	SmokePipeline string `flag:"smoke-pipeline" default:"reference" help:"Reference pipeline containing hello and docker-test"`
-	ChildBranch   string `flag:"child-branch" help:"Optional same-repository branch tip for the dynamic child"`
+	PostDeploy    bool   `flag:"post-deploy" desc:"Serialize scan jobs on the deploy runner"`
+	SecretName    string `flag:"secret-name" default:"EXAMPLE_GATE_SECRET" enum:"EXAMPLE_GATE_SECRET" desc:"Optional declared secret to resolve without logging its value"`
+	FailOnce      bool   `flag:"fail-once" desc:"Exercise failed-only retry with a deterministic first-attempt failure"`
+	CLI           string `flag:"cli" default:"sparkwing" desc:"CLI built from the same source as the running engine"`
+	APIProfile    string `flag:"api-profile" desc:"Controller profile for lifecycle probes, empty for the local controller"`
+	APIController string `flag:"api-controller" desc:"Controller URL for lifecycle probes on a host without --cli; builds the CLI from this checkout and signs in with EXAMPLE_PROBE_TOKEN"`
+	SmokeProfile  string `flag:"smoke-profile" desc:"Target environment profile for the separate reference run"`
+	SmokeCheckout string `flag:"smoke-checkout" desc:"Checkout of the smoke repository used by the trigger CLI"`
+	SmokePipeline string `flag:"smoke-pipeline" default:"reference" desc:"Reference pipeline containing hello and docker-test"`
+	ChildBranch   string `flag:"child-branch" desc:"Optional same-repository branch tip for the dynamic child"`
 }
 
 type exampleSecrets struct {
@@ -407,7 +407,7 @@ func (r exampleProbeRun) await(ctx context.Context, in ExampleInputs) (exampleRu
 
 func exampleStart(ctx context.Context, in ExampleInputs, token string, extra ...string) (exampleProbeRun, error) {
 	if in.PostDeploy {
-		args := map[string]string{"token": token, "post-deploy": "true", "cli": in.CLI, "api-profile": in.APIProfile}
+		args := map[string]string{"token": token, "post-deploy": "true"}
 		for _, arg := range extra {
 			args[strings.TrimPrefix(arg, "--")] = "true"
 		}
@@ -423,7 +423,7 @@ func exampleStart(ctx context.Context, in ExampleInputs, token string, extra ...
 	} else {
 		args = append(args, "pipeline", "trigger", "example-probe", "--profile", in.APIProfile, "--detach", "-o", "plain")
 	}
-	args = append(args, "--", "--token", token, "--cli", in.CLI, "--api-profile", in.APIProfile)
+	args = append(args, "--", "--token", token)
 	args = append(args, extra...)
 	id, err := exampleCLI(ctx, in, args...)
 	if err != nil {
@@ -684,12 +684,10 @@ func exampleReference(in ExampleInputs) func(context.Context) error {
 }
 
 type ExampleProbeInputs struct {
-	PostDeploy bool   `flag:"post-deploy"`
-	Token      string `flag:"token" required:"true"`
-	FailOnce   bool   `flag:"fail-once"`
-	Long       bool   `flag:"long"`
-	CLI        string `flag:"cli" default:"sparkwing"`
-	APIProfile string `flag:"api-profile"`
+	PostDeploy bool   `flag:"post-deploy" desc:"Run on the deploy runner, one probe job at a time"`
+	Token      string `flag:"token" required:"true" desc:"Value the memo job returns and is keyed on; not a credential"`
+	FailOnce   bool   `flag:"fail-once" desc:"Fail the source run so a retry can pass"`
+	Long       bool   `flag:"long" desc:"Add a job that waits until it is cancelled or times out"`
 }
 
 type ExampleProbe struct{ sparkwing.Base }

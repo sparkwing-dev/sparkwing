@@ -60,7 +60,7 @@ async function trigger(ctx: Context, token: string, ...args: string[]): Promise<
   const command = ctx.args["api-profile"]
     ? ["pipeline", "trigger", "example-probe", profile(ctx), "--detach", "-o", "plain"]
     : ["run", "example-probe", "--detach", "-o", "plain"];
-  const id = (await cli(ctx, ...command, "--", "--token", token, "--cli", ctx.args["cli"] || "sparkwing", "--api-profile", ctx.args["api-profile"] || "", ...args)).trim();
+  const id = (await cli(ctx, ...command, "--", "--token", token, ...args)).trim();
   assert.match(id, /^[A-Za-z0-9_-]+$/, "trigger returned no plain run ID");
   return { id, cleanup: await trackRun(ctx, id) };
 }

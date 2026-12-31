@@ -218,7 +218,7 @@ func TestExampleFailOnceUsesReusedSourceIdentityWithoutCLI(t *testing.T) {
 			}()
 			plan := sparkwing.NewPlan()
 			// safety: retry planning may retain the source context, so only the executing identity distinguishes it.
-			if err := (ExampleProbe{}).Plan(t.Context(), plan, ExampleProbeInputs{Token: "token", FailOnce: tc.failOnce, CLI: "/no-cli-on-cloud"}, sparkwing.RunContext{RunID: "source-run"}); err != nil {
+			if err := (ExampleProbe{}).Plan(t.Context(), plan, ExampleProbeInputs{Token: "token", FailOnce: tc.failOnce}, sparkwing.RunContext{RunID: "source-run"}); err != nil {
 				t.Fatal(err)
 			}
 			_, err = host.RunStep(t.Context(), plan, "probe", "run")

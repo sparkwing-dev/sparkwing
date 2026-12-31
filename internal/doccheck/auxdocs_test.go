@@ -58,6 +58,26 @@ func TestCheckAuxDocs_ScansPipelineHelpStrings(t *testing.T) {
 	}
 }
 
+func TestCheckAuxDocs_FailsOnAFlagTheCLIRefusesInAPipelineJob(t *testing.T) {
+	for name, tc := range map[string]struct {
+		line string
+		want bool
+	}{
+		"help names an unknown flag":     {"const help = \"runs `sparkwing pipeline lint --all`\"", false},
+		"step passes an unknown flag":    {"const step = \"go run ./cmd/sparkwing pipeline lint --all\"", false},
+		"message names a renamed flag":   {"const fix = \"use `sparkwing secrets set --name TOKEN --file /path`\"", false},
+		"commands the current CLI takes": {"const ok = \"`sparkwing pipeline lint` go run ./cmd/sparkwing pipeline lint\"", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writeRepoFile(t, root, ".sparkwing/jobs/demo.go", "package jobs\n\n"+tc.line+"\n")
+			if got := checkAuxDocs(root); got != tc.want {
+				t.Fatalf("checkAuxDocs = %t, want %t for %s", got, tc.want, tc.line)
+			}
+		})
+	}
+}
+
 func TestCheckAuxDocs_ScansExamples(t *testing.T) {
 	root := t.TempDir()
 	writeRepoFile(t, root, "examples/ci.yaml", "run: sparkwing run x --mode=ci\n")

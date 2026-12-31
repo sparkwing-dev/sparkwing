@@ -1359,7 +1359,7 @@ func resolveJevLint(ctx context.Context, client *http.Client, endpoint, key stri
 		return jevLintResponse{}, false, fmt.Errorf("read Jev lint cache: %w", err)
 	}
 	if strings.TrimSpace(key) == "" {
-		return jevLintResponse{}, false, errors.New("jev-lint needs the TYPESAFE_API_KEY secret for an uncached request; set it with `sparkwing secrets set --name TYPESAFE_API_KEY --file /path/to/key`")
+		return jevLintResponse{}, false, errors.New("jev-lint needs the TYPESAFE_API_KEY secret for an uncached request; set it with `sparkwing secrets set --secret TYPESAFE_API_KEY --file /path/to/key`")
 	}
 
 	response, err := callJevLint(ctx, client, endpoint, key, body)

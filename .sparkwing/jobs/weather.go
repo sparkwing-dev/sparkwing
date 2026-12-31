@@ -16,7 +16,7 @@ type WeatherOut struct {
 }
 
 type WeatherInputs struct {
-	PostDeploy bool `flag:"post-deploy" help:"Run on the deploy runner"`
+	PostDeploy bool `flag:"post-deploy" desc:"Run on the deploy runner"`
 }
 
 type WeatherReport struct{ sparkwing.Base }

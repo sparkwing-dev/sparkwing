@@ -19,12 +19,12 @@ from datetime import datetime
 # otherwise swallow a `sparkwing ... | head` as file reading.
 PHASES = [
     ("orient", r"sparkwing\s*$|sparkwing (info|commands|version)\b"
-               r"|sparkwing pipeline list|sparkwing docs (list|guides)\b"),
-    ("docs", r"sparkwing docs (read|search|all)\b"),
+               r"|sparkwing pipeline list|sparkwing docs list\b"),
+    ("docs", r"sparkwing docs (read|search)\b"),
     ("examples", r"sparkwing examples\b"),
     ("choose-shape", r"sparkwing pipeline new [^|;&]*--help"),
     ("scaffold", r"sparkwing pipeline new\b"),
-    ("verify", r"sparkwing (pipeline (lint|explain)|run|runs)\b"
+    ("verify", r"sparkwing (pipeline (lint|plan)|run|runs)\b"
                r"|go (build|test|vet)\b|gofmt"),
     ("read-repo", r"^\s*(cat|ls|find|grep|rg|head|tail|wc|tree|sed)\b"),
 ]
