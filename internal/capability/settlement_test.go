@@ -1,6 +1,8 @@
 package capability
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -53,17 +55,22 @@ func TestBillingSettlement(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		change func([]BillableInterval)
+		want   string
 	}{
-		{"overlap", func(x []BillableInterval) { x[1].Start = start.Add(time.Second) }},
-		{"reversed", func(x []BillableInterval) { x[0].End = start.Add(-time.Second) }},
-		{"host as job", func(x []BillableInterval) { x[1].Unit = BillingJob }},
-		{"no actor", func(x []BillableInterval) { x[0].CapabilityPrefix = "" }},
+		{"overlap", func(x []BillableInterval) { x[1].Start = start.Add(time.Second) }, "from " + start.Add(time.Second).Format(time.RFC3339Nano) + " to "},
+		{"reversed", func(x []BillableInterval) { x[0].End = start.Add(-time.Second) }, start.Add(-time.Second).Format(time.RFC3339Nano)},
+		{"host as job", func(x []BillableInterval) { x[1].Unit = BillingJob }, fmt.Sprintf("has unit %q, want %q", BillingJob, provenance.Unit)},
+		{"no actor", func(x []BillableInterval) { x[0].CapabilityPrefix = "" }, "names no capability"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			x := append([]BillableInterval(nil), intervals...)
 			tc.change(x)
-			if _, err := SettleBilling(provenance, x); err == nil {
+			_, err := SettleBilling(provenance, x)
+			if err == nil {
 				t.Fatal("invalid intervals accepted")
+			}
+			if !strings.Contains(err.Error(), `"reservation"`) || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("refusal %q does not name the reservation and %s", err, tc.want)
 			}
 		})
 	}

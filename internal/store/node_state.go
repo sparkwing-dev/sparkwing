@@ -167,7 +167,11 @@ type ErrIllegalTransition struct {
 
 // Error supplies a stable reason without exposing a capability or result payload.
 func (e *ErrIllegalTransition) Error() string {
-	return fmt.Sprintf("illegal job transition %s -> %s by %s: %s", e.From, e.To, e.Actor, e.Reason)
+	reason := strings.ReplaceAll(string(e.Reason), "_", " ")
+	if e.From == "" && e.To == "" {
+		return "illegal transition: " + reason
+	}
+	return fmt.Sprintf("illegal transition %s -> %s by %s: %s", e.From, e.To, e.Actor, reason)
 }
 
 // TransitionNode changes state, attempts, events, expansion barriers, holder release and settlement atomically.
@@ -452,7 +456,7 @@ func validateRecordedFailure(ref runspec.NodeRef, failure *nodewire.JobFailure) 
 		return authorityError(apierr.BadRequest, "failure requires its job, stage and structured error")
 	}
 	if int64(len(failure.Error.Message)) > limits.ErrorBytes {
-		return authorityError(apierr.BadRequest, "failure error exceeds limit")
+		return authorityError(apierr.BadRequest, fmt.Sprintf("job %q failure error is %d bytes; the limit is %d", ref.NodeID, len(failure.Error.Message), limits.ErrorBytes))
 	}
 	raw, err := json.Marshal(failure.Error)
 	if err != nil {
@@ -595,7 +599,7 @@ func guardNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row runstate.N
 			return errors.New("result does not match transition")
 		}
 		if int64(len(change.Extra.Result.MaskedError)) > limits.ErrorBytes {
-			return errors.New("job error exceeds limit")
+			return fmt.Errorf("job %q error is %d bytes; the limit is %d", change.Ref.NodeID, len(change.Extra.Result.MaskedError), limits.ErrorBytes)
 		}
 	}
 	if change.Extra.Materialize != nil && change.Cause != causeMaterialize {

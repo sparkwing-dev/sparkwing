@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -80,7 +81,11 @@ func TestPlanSubmissionBodyLimitPreservesCommittedPlan(t *testing.T) {
 	}
 	prefix := string(bytes.TrimSuffix(body, []byte(`}`)))
 	oversized := prefix + strings.Repeat(" ", maxPlanSnapshotBody+1-len(body)) + "}"
-	refuse(oversized, http.StatusBadRequest, apierr.BadRequest)
+	refuse(oversized, http.StatusRequestEntityTooLarge, hosterr.PayloadTooLarge)
+	w := engineClaimHTTP(t, h, raw, http.MethodPost, "/api/v1/runs/run/plan", oversized, http.StatusRequestEntityTooLarge)
+	if want := `"limit_bytes":` + strconv.Itoa(maxPlanSnapshotBody); !strings.Contains(w.Body.String(), want) {
+		t.Fatalf("oversized plan refusal %s lacks %s", w.Body, want)
+	}
 	atLimit := prefix + strings.Repeat(" ", maxPlanSnapshotBody-len(body)) + "}"
 	engineClaimHTTP(t, h, raw, http.MethodPost, "/api/v1/runs/run/plan", atLimit, http.StatusOK)
 	committed, err := tenant.ReadRun(t.Context(), "run")

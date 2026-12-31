@@ -1,9 +1,11 @@
 package userconfig
 
 import (
+	"fmt"
 	"math"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -67,7 +69,7 @@ func ValidateConfig(cfg Config) error {
 		}
 		if cfg.Cache.MaxBytes != nil {
 			if _, err := ParseByteSize(*cfg.Cache.MaxBytes); err != nil {
-				return Invalid("cache.max_bytes", "expected a non-negative byte size")
+				return Invalid("cache.max_bytes", fmt.Sprintf("%q is not a non-negative byte size such as 10GiB", *cfg.Cache.MaxBytes))
 			}
 		}
 	}
@@ -150,11 +152,12 @@ func validateRunner(r RunnerConfig) error {
 	if r.Controller != nil && !validURL(*r.Controller) {
 		return Invalid("runner.controller", "expected an HTTP or HTTPS controller URL without credentials")
 	}
-	allow, err := sourceurl.ParseRepoAllowlist(r.Repos)
-	if err != nil {
-		return Invalid("runner.repos", "invalid repository allow-list")
+	for i, pattern := range r.Repos {
+		if _, err := sourceurl.ParseRepoPattern(pattern); err != nil {
+			return Invalid("runner.repos", fmt.Sprintf("invalid repository allow-list: entry %d must be a host and path such as github.com/acme/*, with no scheme, user or wildcard host", i+1))
+		}
 	}
-	if r.AcceptWorkingTree != nil && *r.AcceptWorkingTree && allow.Empty() {
+	if r.AcceptWorkingTree != nil && *r.AcceptWorkingTree && len(r.Repos) == 0 {
 		return Invalid("runner.accept_working_tree", "requires a repository allow-list")
 	}
 	if r.MaxConcurrent != nil && *r.MaxConcurrent < 1 {
@@ -213,7 +216,7 @@ func validateAdmission(a AdmissionConfig) error {
 	}
 	if a.Budget != nil {
 		if _, err := ParseBudget(*a.Budget); err != nil {
-			return Invalid("admission.budget", "invalid resource budget")
+			return Invalid("admission.budget", err.Error())
 		}
 	}
 	if a.MinCPUShare != nil {
@@ -224,16 +227,16 @@ func validateAdmission(a AdmissionConfig) error {
 	if a.Custom != nil {
 		c := a.Custom
 		for class, d := range c.BackfillDelay {
-			if !validClass(class) {
-				return Invalid("admission.custom.backfill_delay", "unknown workload class")
+			if !slices.Contains(workloadClasses, class) {
+				return unknownClass("admission.custom.backfill_delay." + class)
 			}
 			if err := durationField("admission.custom.backfill_delay."+class, &d, true); err != nil {
 				return err
 			}
 		}
 		for class, w := range c.ClassWeight {
-			if !validClass(class) {
-				return Invalid("admission.custom.class_weight", "unknown workload class")
+			if !slices.Contains(workloadClasses, class) {
+				return unknownClass("admission.custom.class_weight." + class)
 			}
 			if w < 0 || w > 1000 {
 				return Invalid("admission.custom.class_weight."+class, "must be between 0 and 1000")
@@ -255,12 +258,10 @@ func validateAdmission(a AdmissionConfig) error {
 	return nil
 }
 
-func validClass(s string) bool {
-	switch s {
-	case "critical", "interactive", "normal", "batch":
-		return true
-	}
-	return false
+var workloadClasses = []string{"critical", "interactive", "normal", "batch"}
+
+func unknownClass(key string) error {
+	return Invalid(key, "unknown workload class; use one of "+strings.Join(workloadClasses, ", "))
 }
 
 func inRange(n, min, max float64) bool {

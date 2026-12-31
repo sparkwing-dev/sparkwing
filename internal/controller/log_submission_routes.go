@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"reflect"
@@ -96,8 +97,13 @@ func (s *Server) handleLogSigning(w http.ResponseWriter, r *http.Request, a capa
 	if body.Index == 0 {
 		limit = limits.LogManifestBytes
 	}
-	if body.Index < 0 || body.Index > int64(limits.MaxLogSegmentNumber) || body.Size < 1 || body.Size > limit || !body.Digest.Valid() {
-		return invalidEngineBody("invalid log upload index, size or digest")
+	switch {
+	case body.Index < 0 || body.Index > int64(limits.MaxLogSegmentNumber):
+		return invalidEngineBody(fmt.Sprintf("invalid log upload index %d; it must be 0 to %d", body.Index, limits.MaxLogSegmentNumber))
+	case body.Size < 1 || body.Size > limit:
+		return invalidEngineBody(fmt.Sprintf("invalid size %d for log upload %d; it must be 1 to %d bytes", body.Size, body.Index, limit))
+	case !body.Digest.Valid():
+		return invalidEngineBody(fmt.Sprintf("invalid digest %.80q for log upload %d; it must be a lowercase hexadecimal SHA-256", body.Digest, body.Index))
 	}
 	tenant, subject, err := s.logSubmission(r, a, body.Subject)
 	if err != nil {
@@ -157,7 +163,7 @@ func (s *Server) handleLogCommit(w http.ResponseWriter, r *http.Request, a capab
 	indexes := make([]int64, 0, len(body.Segments)+1)
 	for _, segment := range body.Segments {
 		if segment.Index < 1 || segment.Index > int64(limits.MaxLogSegmentNumber) {
-			return invalidEngineBody("invalid segment index")
+			return invalidEngineBody(fmt.Sprintf("invalid segment index %d; it must be 1 to %d", segment.Index, limits.MaxLogSegmentNumber))
 		}
 		indexes = append(indexes, segment.Index)
 	}

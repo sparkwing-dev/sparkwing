@@ -147,7 +147,7 @@ func (t *Tenant) resolveScheduleTx(ctx context.Context, tx *storeTx, selector st
 		return found[0], nil
 	}
 	if len(found) > 1 {
-		return CronSchedule{}, authorityError(apierr.Conflict, "schedule selector is ambiguous")
+		return CronSchedule{}, authorityError(apierr.Conflict, fmt.Sprintf("schedule selector %q matches %d schedules; use one schedule's ID or full display name", selector, len(found)))
 	}
 	return CronSchedule{}, ErrNotFound
 }

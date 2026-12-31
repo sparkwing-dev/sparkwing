@@ -203,6 +203,11 @@ func TestResultSegmentsRoundTripContiguityAndSeal(t *testing.T) {
 	}
 	commit.Segments[0].Offset = 3
 	commit.Final = true
+	commit.IncompleteReason = "cut \xff"
+	if err := tenant.RecordSegments(t.Context(), commit); err == nil || !strings.Contains(err.Error(), "UTF-8") {
+		t.Fatalf("final commit with an unreadable reason = %v, want the UTF-8 rule", err)
+	}
+	commit.IncompleteReason = ""
 	if err := tenant.RecordSegments(t.Context(), commit); err != nil {
 		t.Fatal(err)
 	}

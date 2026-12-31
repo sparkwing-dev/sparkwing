@@ -215,9 +215,22 @@ func TestDeviceLoginRefusesWhatABrowserApprovalShouldNotGrant(t *testing.T) {
 		`{"kind":"runner","runner":{"name":"b","personal":true,"grants":["nodes.claim","claims.launch"]}}`,
 		`{"kind":"runner","runner":{"name":"b","personal":true,"repos":["github.com/acme/` + strings.Repeat("x", 300) + `"]}}`,
 		`{"kind":"member","machine":"box","team":"Not A Slug"}`,
-		`{"kind":"member","machine":"box"` + strings.Repeat(" ", 20<<10) + `}`,
 	} {
 		devicePost(t, s.Handler(), "/api/v1/auth/device", body, 400)
+	}
+	const tooLarge = `{"error":{"code":"payload_too_large","message":"request body exceeds the 16384-byte limit","details":{"limit_bytes":16384}}}`
+	padding := strings.Repeat(" ", 20<<10)
+	member := `{"kind":"member","machine":"box"` + padding + `}`
+	for path, body := range map[string]string{"": member, "/token": `{"device_code":"x"` + padding + `}`, "/cancel": `{"device_code":"x"` + padding + `}`} {
+		if w := devicePost(t, s.Handler(), "/api/v1/auth/device"+path, body, 413); strings.TrimSpace(w.Body.String()) != tooLarge {
+			t.Errorf("oversized %q body = %s, want %s", path, w.Body, tooLarge)
+		}
+	}
+	for _, path := range []string{"lookup", "approve", "deny"} {
+		w := reviewSessionRequest(t, s, raw, csrf, "POST", "/api/v1/auth/device/"+path, `{"user_code":"x"`+padding+`}`, 413)
+		if strings.TrimSpace(w.Body.String()) != tooLarge {
+			t.Errorf("oversized %s body = %s, want %s", path, w.Body, tooLarge)
+		}
 	}
 	var rows int
 	if err := teststore.SQL(t, s.store).QueryRow(`SELECT COUNT(*) FROM device_logins`).Scan(&rows); err != nil || rows != 0 {

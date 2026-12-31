@@ -307,6 +307,10 @@ func readEngineBody(r *http.Request) ([]byte, error) {
 	defer body.Close()
 	data, err := io.ReadAll(http.MaxBytesReader(nil, body, maxPlanSnapshotBody))
 	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			return nil, &apierr.Error{Code: hosterr.PayloadTooLarge, Message: fmt.Sprintf("request body exceeds the %d-byte limit", tooLarge.Limit), Details: map[string]any{"limit_bytes": tooLarge.Limit}}
+		}
 		return nil, invalidEngineBody("invalid engine request body")
 	}
 	r.Body = io.NopCloser(bytes.NewReader(data))

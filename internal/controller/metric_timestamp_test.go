@@ -170,6 +170,12 @@ func TestMetricsHTTPValidationAndLimit(t *testing.T) {
 	for _, body := range []string{`{"kind":"other"}`, `{"kind":"interval","cpu_time_nanos":1}`, `{"memory_bytes":-1}`, `null`, `{} {}`} {
 		f.call(t, http.MethodPost, "/api/v1/runs/run/jobs/job/metrics", body, "", 400, nil)
 	}
+	refusal := f.call(t, http.MethodPost, "/api/v1/runs/run/jobs/job/metrics", `{"kind":"other"}`, "", 400, nil).Body.String()
+	for _, want := range []string{"other", "interval", "command", "partial"} {
+		if !strings.Contains(refusal, want) {
+			t.Errorf("kind refusal %s lacks %q", refusal, want)
+		}
+	}
 	if writer.calls != 0 {
 		t.Fatal("invalid sample reached writer")
 	}

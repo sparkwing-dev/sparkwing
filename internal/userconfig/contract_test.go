@@ -245,6 +245,25 @@ func TestClassicAdmissionModeNamesItsReplacement(t *testing.T) {
 	}
 }
 
+func TestRefusedMachineSettingNamesTheTermAtFault(t *testing.T) {
+	for _, tc := range []struct{ raw, key, want string }{
+		{"admission: {budget: '50%,lots'}", "admission.budget", `"lots" is not a core count`},
+		{"cache: {max_bytes: 10 gigs}", "cache.max_bytes", `"10 gigs"`},
+		{"runner: {repos: [github.com/acme/*, 'https://bot:hunter2@github.com/acme/ci']}", "runner.repos", "entry 2"},
+		{"admission: {custom: {class_weight: {urgent: 5}}}", "admission.custom.class_weight.urgent", "critical, interactive, normal, batch"},
+		{"admission: {custom: {backfill_delay: {urgent: 5s}}}", "admission.custom.backfill_delay.urgent", "critical, interactive, normal, batch"},
+	} {
+		_, err := Decode("config.yaml", []byte(tc.raw))
+		var field *FieldError
+		if !errors.As(err, &field) || field.Key != tc.key || !strings.Contains(field.Problem, tc.want) {
+			t.Errorf("%s: refusal = %v, want %s with %s", tc.raw, err, tc.key, tc.want)
+		}
+		if err != nil && strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("refusal echoed a credential: %v", err)
+		}
+	}
+}
+
 func TestRemovedKeysNameTheirReplacement(t *testing.T) {
 	for _, tc := range []struct{ raw, key, want string }{
 		{"profiles:\n  far:\n    controller: {url: https://ci.example.com}\n    default: true\n", "profiles.far.default", "pass --profile NAME on each command"},

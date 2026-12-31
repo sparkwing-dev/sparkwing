@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -353,6 +354,9 @@ func declaredFromRequest(schedules []cronRepoSchedule) ([]crons.Declared, error)
 		}
 		if err := trigger.Validate(entry.Pipeline); err != nil {
 			return nil, err
+		}
+		if slices.ContainsFunc(entries, func(d crons.Declared) bool { return d.Pipeline == entry.Pipeline && d.Name == name }) {
+			return nil, fmt.Errorf("pipeline %q declares schedule %q twice; give each schedule of a pipeline its own name", entry.Pipeline, name)
 		}
 		entries = append(entries, crons.Declared{Pipeline: entry.Pipeline, Name: name, Trigger: trigger})
 	}

@@ -2,9 +2,12 @@ package store
 
 import (
 	"database/sql"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
+	"github.com/sparkwing-dev/sparkwing/internal/limits"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
@@ -71,5 +74,16 @@ func TestFinishRunAndUnitCommitsTogetherAndReplays(t *testing.T) {
 			}
 			rewriteSchemaCount(t, s.db, "events", 1)
 		})
+	}
+}
+
+func TestOversizedRunErrorNamesTheRunSizeAndLimit(t *testing.T) {
+	s, _, claim, _ := renewalFixture(t, capability.UnitPlan)
+	tenant := &Tenant{s: s, team: claim.Team}
+	actor := runstate.Actor{Kind: runstate.ActorRunHost, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: claim.Award.CapabilityPrefix}, CapabilityPrefix: claim.Award.CapabilityPrefix, Owner: claim.Owner}
+	size := int(limits.ErrorBytes) + 1
+	_, err := tenant.FinishRunAndUnit(t.Context(), runstate.FinishRunRequest{Unit: claim.Owner, Transition: runstate.RunCompletion{RunID: runspec.RunID(claim.RunID), Cause: runstate.RunFinish, Actor: actor, MaskedError: strings.Repeat("x", size)}})
+	if want := fmt.Sprintf("run %q error is %d bytes; the limit is %d", claim.RunID, size, limits.ErrorBytes); err == nil || err.Error() != want {
+		t.Fatalf("oversized run error = %v, want %q", err, want)
 	}
 }

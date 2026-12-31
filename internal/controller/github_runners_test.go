@@ -252,9 +252,16 @@ func TestGitHubRunnerExchangeReadsOnlyATokenSizedBody(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		answer, err := io.ReadAll(response.Body)
 		_ = response.Body.Close()
-		if want := map[bool]int{true: http.StatusCreated, false: http.StatusBadRequest}[padding == 0]; response.StatusCode != want {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := map[bool]int{true: http.StatusCreated, false: http.StatusRequestEntityTooLarge}[padding == 0]; response.StatusCode != want {
 			t.Fatalf("padding %d: HTTP %d, want %d", padding, response.StatusCode, want)
+		}
+		if want := `"message":"request body exceeds the 16384-byte limit"`; padding != 0 && !bytes.Contains(answer, []byte(want)) {
+			t.Fatalf("padding %d: %s lacks %s", padding, answer, want)
 		}
 	}
 }

@@ -149,8 +149,17 @@ func (l *Loop) start() (<-chan struct{}, error) {
 	if l.Controller == nil || l.Host == nil || l.CheckVersion == nil {
 		return nil, errors.New("runner requires a controller, unit host and signed version policy")
 	}
-	if l.Config.Version == "" || l.Config.MaxConcurrent < 1 || l.Config.IdleExit < 0 || l.Config.PollInterval < 0 || l.Config.MaxClaims < 0 {
-		return nil, errors.New("runner requires its release version, positive concurrency and nonnegative durations and claim count")
+	switch {
+	case l.Config.Version == "":
+		return nil, errors.New("runner requires its release version")
+	case l.Config.MaxConcurrent < 1:
+		return nil, fmt.Errorf("runner concurrency %d must be at least 1", l.Config.MaxConcurrent)
+	case l.Config.MaxClaims < 0:
+		return nil, fmt.Errorf("runner claim count %d must not be negative", l.Config.MaxClaims)
+	case l.Config.IdleExit < 0:
+		return nil, fmt.Errorf("runner idle exit %s must not be negative", l.Config.IdleExit)
+	case l.Config.PollInterval < 0:
+		return nil, fmt.Errorf("runner poll interval %s must not be negative", l.Config.PollInterval)
 	}
 	if l.Config.Kinds == nil {
 		l.Config.Kinds = []capability.UnitKind{capability.UnitTrigger}
