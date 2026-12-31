@@ -61,7 +61,7 @@ func TestReportingReadsSealedFactsWithoutSecretValuesProperty(t *testing.T) {
 				if err != nil || strings.Contains(string(body), secret) {
 					t.Fatalf("secret in report: %s, %v", body, err)
 				}
-				rec := receipt.BuildReceipt(run, nil, 0, "")
+				rec := receipt.BuildReceipt(run, nil)
 				body, err = json.Marshal(rec)
 				if err != nil || strings.Contains(string(body), secret) || rec.Identity.InputsHash != "" {
 					t.Fatalf("unsafe receipt: %s %v", body, err)
@@ -245,7 +245,7 @@ func TestReportingDistinguishesUnknownAndEmptyClassification(t *testing.T) {
 			if run.Args["value"] != want {
 				t.Fatalf("classification %s displayed %q", classification.name, run.Args["value"])
 			}
-			rec := receipt.BuildReceipt(run, nil, 0, "")
+			rec := receipt.BuildReceipt(run, nil)
 			if (rec.Identity.InputsHash != "") != classification.visible {
 				t.Fatalf("classification %s hashed arguments: %+v", classification.name, rec.Identity)
 			}

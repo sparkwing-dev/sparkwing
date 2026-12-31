@@ -3584,8 +3584,6 @@ components:
     internal.controllerwire.Receipt:
       additionalProperties: true
       properties:
-        cost:
-          $ref: '#/components/schemas/internal.controllerwire.ReceiptCost'
         duration_ms:
           type: integer
         finished_at:
@@ -3624,28 +3622,9 @@ components:
         - duration_ms
         - identity
         - steps
-        - cost
         - receipt_sha
       type: object
       x-sparkwing-go-type: controllerwire.Receipt
-    internal.controllerwire.ReceiptCost:
-      additionalProperties: true
-      properties:
-        compute_cents:
-          type: integer
-        currency:
-          type: string
-        rate_source:
-          type: string
-        settled:
-          type: boolean
-      required:
-        - currency
-        - compute_cents
-        - rate_source
-        - settled
-      type: object
-      x-sparkwing-go-type: controllerwire.ReceiptCost
     internal.controllerwire.ReceiptIdentity:
       additionalProperties: true
       properties:

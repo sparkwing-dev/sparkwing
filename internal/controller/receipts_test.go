@@ -52,9 +52,7 @@ func TestReceiptEndpoint_RoundTrip(t *testing.T) {
 			admitted.RunID, job.id, job.start.UnixNano(), job.end.UnixNano(), []byte(job.spec), []byte(`{}`))
 	}
 
-	handler := f.srv.
-		WithCostRate(0.05, "controller config (cost_per_runner_hour=$0.05)").
-		Handler()
+	handler := f.srv.Handler()
 	response := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/runs/"+admitted.RunID+"/receipt", nil)
 	request.Header.Set("Authorization", "Bearer "+f.token)
@@ -67,7 +65,7 @@ func TestReceiptEndpoint_RoundTrip(t *testing.T) {
 	if err := json.Unmarshal(body, &rec); err != nil {
 		t.Fatalf("decode receipt: %v\n%s", err, body)
 	}
-	for _, key := range []string{"run_id", "pipeline", "git_sha", "status", "started_at", "finished_at", "duration_ms", "identity", "steps", "cost", "receipt_sha"} {
+	for _, key := range []string{"run_id", "pipeline", "git_sha", "status", "started_at", "finished_at", "duration_ms", "identity", "steps", "receipt_sha"} {
 		if _, ok := rec[key]; !ok {
 			t.Errorf("missing top-level field %q", key)
 		}
@@ -78,19 +76,6 @@ func TestReceiptEndpoint_RoundTrip(t *testing.T) {
 		if !ok || v == nil {
 			t.Errorf("identity.%s missing", key)
 		}
-	}
-	cost, _ := rec["cost"].(map[string]any)
-	if cost["currency"] != "USD" {
-		t.Errorf("cost.currency = %v, want USD", cost["currency"])
-	}
-	if cents, _ := cost["compute_cents"].(float64); cents != 10 {
-		t.Errorf("cost.compute_cents = %v, want 10", cost["compute_cents"])
-	}
-	if got, _ := cost["rate_source"].(string); !strings.Contains(got, "cost_per_runner_hour") {
-		t.Errorf("cost.rate_source = %q, missing rate provenance", got)
-	}
-	if settled, _ := cost["settled"].(bool); settled {
-		t.Error("cost.settled should default false")
 	}
 	if sha, _ := rec["receipt_sha"].(string); !strings.HasPrefix(sha, "sha256:") {
 		t.Errorf("receipt_sha = %q, want sha256: prefix", sha)

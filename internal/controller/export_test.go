@@ -94,16 +94,6 @@ func ProcessGitHubInboxForTest(s *Server, ctx context.Context) (map[string]struc
 	}
 }
 
-// WithCostRate sets the USD-per-runner-hour rate the receipt builder
-// uses to compute compute_cents. source is echoed into the
-// receipt's rate_source field for provenance. Zero rate = receipts
-// report compute_cents:0, matching unconfigured-profile semantics.
-func (s *Server) WithCostRate(rate float64, source string) *Server {
-	s.costPerRunnerHour = rate
-	s.costRateSource = source
-	return s
-}
-
 // VerifiedIntakeContextForTest supplies the source identity resolved before HTTP intake.
 func VerifiedIntakeContextForTest(ctx context.Context, request runspec.Request) context.Context {
 	return context.WithValue(ctx, verifiedIntakeSourceKey{}, verifiedIntakeSource{location: request.Source.Location, repository: request.Git.Repository})

@@ -91,8 +91,8 @@ type RunSteps struct {
 	Steps []StepDetail `json:"steps"`
 }
 
-// Receipt is calculated by the controller from persisted run and billing facts.
-// Clients preserve its hash and settlement; they never estimate a replacement.
+// Receipt is calculated by the controller from persisted run facts.
+// Clients preserve its hash.
 // Identity excludes hashes of secret arguments and uses the accepted seal hashes.
 type Receipt struct {
 	RunID      string          `json:"run_id"`
@@ -104,7 +104,6 @@ type Receipt struct {
 	DurationMS int64           `json:"duration_ms"`
 	Identity   ReceiptIdentity `json:"identity"`
 	Steps      []ReceiptStep   `json:"steps"`
-	Cost       ReceiptCost     `json:"cost"`
 	ReceiptSHA string          `json:"receipt_sha"`
 }
 
@@ -121,13 +120,6 @@ type ReceiptStep struct {
 	DurationMS int64  `json:"duration_ms"`
 	Outcome    string `json:"outcome"`
 	SkipReason string `json:"skip_reason,omitempty"`
-}
-
-type ReceiptCost struct {
-	Currency     string `json:"currency"`
-	ComputeCents int64  `json:"compute_cents"`
-	RateSource   string `json:"rate_source"`
-	Settled      bool   `json:"settled"`
 }
 
 // RunReader supplies public observations through HTTP or api.sock. It shares

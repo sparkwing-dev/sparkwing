@@ -38,7 +38,7 @@ func (s *Server) handleGetRunReceipt(w http.ResponseWriter, r *http.Request, aut
 	for _, node := range nodes {
 		node.OutputDigest = digests[node.NodeID]
 	}
-	rec := receipt.BuildReceipt(run, nodes, s.costPerRunnerHour, s.costRateSource)
+	rec := receipt.BuildReceipt(run, nodes)
 	writeJSON(w, http.StatusOK, rec)
 	return nil
 }

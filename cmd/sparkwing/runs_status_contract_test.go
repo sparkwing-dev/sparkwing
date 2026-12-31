@@ -139,7 +139,7 @@ func TestRunStatusValidatesBeforeConnecting(t *testing.T) {
 
 func TestRunStatusViewsUseSafeReadModels(t *testing.T) {
 	detail := controllerwire.RunDetail{ID: "r1", Status: "success", Inputs: runspec.Display{Pipeline: "check"}, Jobs: []controllerwire.JobDetail{{ID: "build", Status: "finished", Outcome: "failed", StatusDetail: "masked failure"}}}
-	r := &statusReader{details: []controllerwire.RunDetail{detail}, steps: controllerwire.RunSteps{Steps: []controllerwire.StepDetail{{JobID: "build", ID: "compile", Outcome: "failed"}}}, receipt: controllerwire.Receipt{RunID: "r1", ReceiptSHA: "sha256:authoritative", Cost: controllerwire.ReceiptCost{Currency: "USD", ComputeCents: 17, Settled: true}}}
+	r := &statusReader{details: []controllerwire.RunDetail{detail}, steps: controllerwire.RunSteps{Steps: []controllerwire.StepDetail{{JobID: "build", ID: "compile", Outcome: "failed"}}}, receipt: controllerwire.Receipt{RunID: "r1", ReceiptSHA: "sha256:authoritative"}}
 	for _, view := range []string{"summary", "errors", "timeline", "receipt"} {
 		var out bytes.Buffer
 		if err := observeRunStatus(t.Context(), statusInvocation(t, "--view", view, "--steps"), r, &out, nil); err != nil {

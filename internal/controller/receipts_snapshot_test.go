@@ -31,7 +31,7 @@ func FuzzReceiptSnapshotPrivateInputsHaveNoHash(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := receipt.BuildReceipt(run, nodes, 0, "")
+		got := receipt.BuildReceipt(run, nodes)
 		if got.Identity.InputsHash != "" {
 			t.Fatal("receipt published a hash of private inputs")
 		}

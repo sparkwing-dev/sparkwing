@@ -251,16 +251,11 @@ func TestClaimUnavailableCountsOnlyTheClaimRoutes503s(t *testing.T) {
 func TestNodeSecondsReportsLedgerSecondsAsCloud(t *testing.T) {
 	restoreGlobals(t)
 
-	beforeLocal := mustSample(t, scrapeRegistry(t), `sparkwing_node_seconds_total{placement="local"}`)
 	ledgerSnapshot.set(store.CreditLedgerTotals{SettledSeconds: 4242})
-	addLocalNodeSeconds(12.5)
 
 	body := scrapeRegistry(t)
 	if got := mustSample(t, body, `sparkwing_node_seconds_total{placement="cloud"}`); got != 4242 {
 		t.Errorf("cloud seconds = %v, want the ledger's settled seconds 4242", got)
-	}
-	if got := mustSample(t, body, `sparkwing_node_seconds_total{placement="local"}`) - beforeLocal; got != 12.5 {
-		t.Errorf("local seconds delta = %v, want 12.5", got)
 	}
 }
 

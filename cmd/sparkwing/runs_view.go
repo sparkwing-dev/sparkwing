@@ -144,7 +144,7 @@ func writeRunReceipt(out io.Writer, receipt controllerwire.Receipt, format strin
 	}
 	var text strings.Builder
 	fmt.Fprintf(&text, "%s\t%s\t%s\n", opsview.DisplayText(receipt.RunID), opsview.DisplayText(receipt.Pipeline), opsview.DisplayText(receipt.Status))
-	fmt.Fprintf(&text, "receipt\t%s\nduration_ms\t%d\ncost\t%s\t%d\nsettled\t%t\n", opsview.DisplayText(receipt.ReceiptSHA), receipt.DurationMS, opsview.DisplayText(receipt.Cost.Currency), receipt.Cost.ComputeCents, receipt.Cost.Settled)
+	fmt.Fprintf(&text, "receipt\t%s\nduration_ms\t%d\n", opsview.DisplayText(receipt.ReceiptSHA), receipt.DurationMS)
 	for _, step := range receipt.Steps {
 		fmt.Fprintf(&text, "%s\t%s\t%s\t%dms\n", opsview.DisplayText(step.JobID), opsview.DisplayText(step.ID), opsview.DisplayText(step.Outcome), step.DurationMS)
 	}

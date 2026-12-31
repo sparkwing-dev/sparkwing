@@ -22,7 +22,7 @@ func TestRunReaderRoutesAndPublicShapes(t *testing.T) {
 			return c.ListRuns(t.Context(), controllerwire.RunQuery{ParentRunID: "412", Limit: 7, Cursor: "a&b"})
 		}},
 		{"/api/v1/runs/412/steps", `{"steps":[{"job_id":"build","id":"compile","label":"Build","attempt":2,"status":"finished","outcome":"failed","reason":"masked"}]}`, func(c controllerwire.RunReader) (any, error) { return c.ReadSteps(t.Context(), "412") }},
-		{"/api/v1/runs/412/receipt", `{"run_id":"r1","pipeline":"check","git_sha":"abc","status":"success","duration_ms":15,"identity":{"pipeline_version_hash":"v1","inputs_hash":"safe","plan_hash":"plan","outputs_hash":{}},"steps":[{"id":"compile","job_id":"build","duration_ms":15,"outcome":"success"}],"cost":{"currency":"USD","compute_cents":27,"rate_source":"settled ledger","settled":true},"receipt_sha":"sha256:original"}`, func(c controllerwire.RunReader) (any, error) { return c.ReadReceipt(t.Context(), "412") }},
+		{"/api/v1/runs/412/receipt", `{"run_id":"r1","pipeline":"check","git_sha":"abc","status":"success","duration_ms":15,"identity":{"pipeline_version_hash":"v1","inputs_hash":"safe","plan_hash":"plan","outputs_hash":{}},"steps":[{"id":"compile","job_id":"build","duration_ms":15,"outcome":"success"}],"receipt_sha":"sha256:original"}`, func(c controllerwire.RunReader) (any, error) { return c.ReadReceipt(t.Context(), "412") }},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			reader, err := NewRunReader(EngineOptions{URL: "https://controller.example", Bearer: func(context.Context) (string, error) { return "private-capability", nil }, HTTP: &http.Client{Transport: engineTransport(func(req *http.Request) (*http.Response, error) {
@@ -42,7 +42,7 @@ func TestRunReaderRoutesAndPublicShapes(t *testing.T) {
 			if err != nil || strings.Contains(string(encoded), "node_id") {
 				t.Fatalf("unsafe observation: %s %v", encoded, err)
 			}
-			if receipt, ok := got.(controllerwire.Receipt); ok && (receipt.ReceiptSHA != "sha256:original" || receipt.Cost.ComputeCents != 27 || !receipt.Cost.Settled) {
+			if receipt, ok := got.(controllerwire.Receipt); ok && receipt.ReceiptSHA != "sha256:original" {
 				t.Fatalf("receipt changed: %+v", receipt)
 			}
 		})
