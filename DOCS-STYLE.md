@@ -75,9 +75,9 @@ CLI help registry, and is the durable guard:
   CHANGELOG-STYLE, ...) and the charts/install/web READMEs get the drift
   subset
   (dead tokens, CLI-verb resolution, `.md`-link resolution); the
-  pipeline registrations in `.sparkwing/` and `examples/*.yaml` get dead
+  pipeline registrations in `.sparkwing/` get dead
   tokens and CLI-verb resolution over the `sparkwing ...` commands their
-  help strings and workflow steps quote, since link resolution is a
+  help strings and steps quote, since link resolution is a
   markdown-only check. The editorial checks stay `docs/`-only:
   VERSIONING.md and CHANGELOG-STYLE.md document removal and
   breaking-change policy, so change vocabulary is their subject matter.

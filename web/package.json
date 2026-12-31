@@ -5,9 +5,7 @@
   "scripts": {
     "dev": "next dev --port 3100",
     "build": "next build",
-    "start": "next start",
     "lint": "eslint",
-    "lint:browser": "eslint playwright.config.ts tests/browser",
     "test": "node scripts/run-tests.mjs",
     "test:browser": "pnpm run build && playwright test",
     "test:browser:gate": "pnpm run test:browser:install && playwright test",
