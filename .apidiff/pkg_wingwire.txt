@@ -222,6 +222,7 @@ type Holder struct {
 	Origin Origin
 }
 type HolderRef string
+func (ref HolderRef) NodeHostParts() (run RunID, nodeID string, ok bool)
 func (ref HolderRef) RunID() RunID
 type HostResources struct {
 	Cores float64

@@ -1,10 +1,8 @@
 package wingd
 
 import (
-	"encoding/base64"
 	"fmt"
 	"math"
-	"strings"
 
 	"github.com/sparkwing-dev/sparkwing/internal/admission"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
@@ -258,10 +256,10 @@ func queueRowIdentity(participantID string, c *conn) queueIdentity {
 		displayRunID = c.displayRunID
 	}
 	if runID == participantID {
-		if owner, label, ok := decodeNodeParticipantID(participantID); ok {
-			runID = owner
-			if displayRunID == "" {
-				displayRunID = label
+		if run, node, ok := wingwire.HolderRef(participantID).NodeHostParts(); ok {
+			runID = string(run)
+			if displayRunID == "" && node != "" {
+				displayRunID = runID + "/" + node
 			}
 		}
 	}
@@ -270,18 +268,6 @@ func queueRowIdentity(participantID string, c *conn) queueIdentity {
 		id.participantID = participantID
 	}
 	return id
-}
-
-func decodeNodeParticipantID(participantID string) (ownerRunID, displayRunID string, ok bool) {
-	owner, encoded, found := strings.Cut(participantID, "/node-host/")
-	if !found || owner == "" || encoded == "" {
-		return "", "", false
-	}
-	node, err := base64.RawURLEncoding.DecodeString(encoded)
-	if err != nil {
-		return "", "", false
-	}
-	return owner, owner + "/" + string(node), true
 }
 
 func annotateQueueETA(qs *wingwire.QueueState, snap admission.Snapshot) {
