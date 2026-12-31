@@ -84,14 +84,10 @@ case "$name" in
   ;;
  aws)
   case "$1 $2" in
-   's3api list-objects-v2')
-    [[ "${MISSING_CODE:-NoSuchKey}" != AccessDenied ]] || exit 1
-    if [[ -f "$FIXTURE/remote/versions.json.sig" ]]; then echo 1; else echo 0; fi
-    ;;
    's3api get-object')
     key="$6"; out="${!#}"
     if [[ "$key" == versions.json.sig && ! -f "$FIXTURE/remote/$key" ]]; then
-     printf 'An error occurred (%s) when calling GetObject\n' "${MISSING_CODE:-NoSuchKey}" >&2
+     echo 'An error occurred (NoSuchKey) when calling GetObject' >&2
      exit 1
     fi
     cp "$FIXTURE/remote/$key" "$out"
@@ -119,15 +115,12 @@ func TestReleaseIndexPublicationWritesOnlyVerifiedPairAndInvalidatesBoth(t *test
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		name                                string
-		bootstrap, signed, fail, failUpload bool
-		code                                string
-		want                                bool
+		name                     string
+		signed, fail, failUpload bool
+		want                     bool
 	}{
-		{name: "legacy bootstrap", bootstrap: true, want: true},
 		{name: "signed refresh", signed: true, want: true},
-		{name: "unsigned requires bootstrap"},
-		{name: "permission denial is not missing", bootstrap: true, code: "AccessDenied"},
+		{name: "unsigned"},
 		{name: "failed generation writes nothing", signed: true, fail: true},
 		{name: "interrupted upload retains repair pair", signed: true, failUpload: true},
 	} {
@@ -160,10 +153,7 @@ func TestReleaseIndexPublicationWritesOnlyVerifiedPairAndInvalidatesBoth(t *test
 				return "false"
 			}
 			cmd := exec.Command("bash", script)
-			cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "tools")+string(os.PathListSeparator)+os.Getenv("PATH"), "RUNNER_TEMP="+dir, "FIXTURE="+dir, "TAG=v0.68.2", "SPARKWING_WEBSITE_BUCKET=fixture-website", "SPARKWING_WEBSITE_DISTRIBUTION=EFIXTURE", "BOOTSTRAP_INDEX="+flag(tc.bootstrap), "FAIL_GENERATE="+flag(tc.fail), "FAIL_UPLOAD="+flag(tc.failUpload), "MISSING_CODE="+tc.code)
-			if tc.code == "" {
-				cmd.Env = append(cmd.Env, "MISSING_CODE=NoSuchKey")
-			}
+			cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "tools")+string(os.PathListSeparator)+os.Getenv("PATH"), "RUNNER_TEMP="+dir, "FIXTURE="+dir, "TAG=v0.68.2", "SPARKWING_WEBSITE_BUCKET=fixture-website", "SPARKWING_WEBSITE_DISTRIBUTION=EFIXTURE", "FAIL_GENERATE="+flag(tc.fail), "FAIL_UPLOAD="+flag(tc.failUpload))
 			output, err := cmd.CombinedOutput()
 			if (err == nil) != tc.want {
 				t.Fatalf("success=%v want %v: %s", err == nil, tc.want, output)

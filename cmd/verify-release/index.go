@@ -1,13 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,7 +21,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/releaseauth"
 )
 
-func publishReleaseIndex(previous, out, required string, bootstrap bool, sdkEntries, acceptedProtocols string) error {
+func publishReleaseIndex(previous, out, required, sdkEntries, acceptedProtocols string) error {
 	if previous == "" || !stableIndexVersion(required) {
 		return errors.New("--previous-index and --require-version v0.X.Y are required")
 	}
@@ -39,7 +37,7 @@ func publishReleaseIndex(previous, out, required string, bootstrap bool, sdkEntr
 		return err
 	}
 	now := time.Now().UTC()
-	index, err := readReleaseIndex(previous, bootstrap, keys, now)
+	index, err := readReleaseIndex(previous, keys, now)
 	if err != nil {
 		return err
 	}
@@ -82,39 +80,20 @@ func publishReleaseIndex(previous, out, required string, bootstrap bool, sdkEntr
 	return writeReleaseIndex(out, index, key, keys, now)
 }
 
-func readReleaseIndex(dir string, bootstrap bool, keys []ed25519.PublicKey, now time.Time) (engine.VersionIndex, error) {
+func readReleaseIndex(dir string, keys []ed25519.PublicKey, now time.Time) (engine.VersionIndex, error) {
 	body, err := os.ReadFile(filepath.Join(dir, "versions.json"))
 	if err != nil {
 		return engine.VersionIndex{}, err
 	}
 	signature, err := os.ReadFile(filepath.Join(dir, "versions.json.sig"))
-	if err == nil {
-		verified, err := engine.VerifyIndex(engine.SignedIndex{Body: body, Signature: signature}, now, keys)
-		if err != nil {
-			return engine.VersionIndex{}, fmt.Errorf("current public index: %w", err)
-		}
-		return verified.Policy(), nil
-	}
-	if !bootstrap || !errors.Is(err, os.ErrNotExist) {
+	if err != nil {
 		return engine.VersionIndex{}, fmt.Errorf("current public index signature: %w", err)
 	}
-	var legacy struct {
-		Latest   string            `json:"latest"`
-		Versions []string          `json:"versions"`
-		Sources  map[string]string `json:"sources"`
+	verified, err := engine.VerifyIndex(engine.SignedIndex{Body: body, Signature: signature}, now, keys)
+	if err != nil {
+		return engine.VersionIndex{}, fmt.Errorf("current public index: %w", err)
 	}
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&legacy); err != nil {
-		return engine.VersionIndex{}, fmt.Errorf("bootstrap requires the legacy unsigned documentation index: %w", err)
-	}
-	if decoder.Decode(new(any)) != io.EOF {
-		return engine.VersionIndex{}, errors.New("legacy index contains trailing data")
-	}
-	if !stableIndexVersion(legacy.Latest) || len(legacy.Versions) == 0 {
-		return engine.VersionIndex{}, errors.New("bootstrap requires the legacy unsigned documentation index")
-	}
-	return engine.VersionIndex{}, nil
+	return verified.Policy(), nil
 }
 
 func stableIndexVersion(version string) bool {

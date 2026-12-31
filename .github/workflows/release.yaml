@@ -27,11 +27,6 @@ on:
         required: false
         default: false
         type: boolean
-      bootstrap_index:
-        description: Replace the legacy unsigned website index once (requires index_only)
-        required: false
-        default: false
-        type: boolean
       force_retag:
         description: Move a published image tag that already points at a different digest
         required: false
@@ -59,10 +54,8 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           VERIFY_ONLY: ${{ inputs.verify_only || false }}
           INDEX_ONLY: ${{ inputs.index_only || false }}
-          BOOTSTRAP_INDEX: ${{ inputs.bootstrap_index || false }}
         run: |
           set -euo pipefail
-          if [ "$BOOTSTRAP_INDEX" = true ]; then test "$INDEX_ONLY" = true; fi
           if [ "$INDEX_ONLY" = true ]; then
             test "$VERIFY_ONLY" = false
             [[ "$TAG" =~ ^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
@@ -163,7 +156,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
       - name: Apply current image recipe
-        if: matrix.goos == 'linux' && (github.event_name != 'workflow_dispatch' || inputs.publish_images) && github.event_name == 'workflow_dispatch'
+        if: matrix.goos == 'linux' && inputs.publish_images
         run: |
           cp .release-tools/.dockerignore .dockerignore
           cp .release-tools/build/Dockerfile.binary .release-tools/build/Dockerfile.runner .release-tools/build/runner-tools build/
@@ -629,7 +622,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SPARKWING_RELEASE_SIGNING_KEY: ${{ secrets.SPARKWING_UPDATE_SIGNING_KEY }}
           TAG: ${{ inputs.tag || github.ref_name }}
-          BOOTSTRAP_INDEX: ${{ inputs.bootstrap_index || false }}
           SPARKWING_WEBSITE_BUCKET: ${{ vars.SPARKWING_WEBSITE_BUCKET }}
           SPARKWING_WEBSITE_DISTRIBUTION: ${{ vars.SPARKWING_WEBSITE_DISTRIBUTION }}
         run: bash bin/publish-release-index.sh

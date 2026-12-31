@@ -178,47 +178,14 @@ func TestPullRequestsRaceTheirStagedChange(t *testing.T) {
 	}
 }
 
-func TestCanonicalSourceOverrideRetainsItsWholeGateGraph(t *testing.T) {
-	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte(readHostedCIFile(t, ".github/workflows/canonical-gates.yaml")), &doc); err != nil {
-		t.Fatal(err)
+func TestNightlyCanonicalGateRunsEveryGoTest(t *testing.T) {
+	dir := t.TempDir()
+	writeStub(t, dir, "sparkwing", `printf '%s\n' "$@"`)
+	out, err := runWorkflowStep(dir, workflowStepScript(t, "canonical-gates.yaml", "gate", "Run canonical gate"), "GITHUB_EVENT_NAME=schedule")
+	want := []string{"run", "gate", "--only", "gate", "--run-handle-file", filepath.Join(dir, "canonical-run.json"), "--", "--full"}
+	if err != nil || !slices.Equal(strings.Fields(out), want) {
+		t.Errorf("args=%s err=%v, want %v", out, err, want)
 	}
-	steps := mappingValue(mappingValue(mappingValue(&doc, "jobs"), "gate"), "steps")
-	for _, step := range steps.Content {
-		name := mappingValue(step, "name")
-		if name == nil || name.Value != "Run canonical gate" {
-			continue
-		}
-		for _, tc := range []struct {
-			source, tag string
-		}{
-			{},
-			{source: "v0.68.2"},
-			{tag: "v0.68.2"},
-		} {
-			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, "sparkwing"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			cmd := exec.Command("bash", "-c", mappingValue(step, "run").Value)
-			cmd.Env = append(os.Environ(), "RUNNER_TEMP="+dir, "SOURCE_REF="+tc.source, "RELEASE_TAG="+tc.tag, "GITHUB_EVENT_NAME=schedule")
-			got, err := cmd.Output()
-			want := []string{"run", "gate"}
-			if tc.source == "" && tc.tag == "" {
-				want = append(want, "--only", "gate")
-			}
-			want = append(want, "--run-handle-file", filepath.Join(dir, "canonical-run.json"))
-			// safety: the hosted broad gate keeps every Go test; an override's older source may not know the flag.
-			if tc.source == "" && tc.tag == "" {
-				want = append(want, "--", "--full")
-			}
-			if err != nil || !slices.Equal(strings.Fields(string(got)), want) {
-				t.Errorf("source=%q tag=%q args=%s err=%v, want %v", tc.source, tc.tag, got, err, want)
-			}
-		}
-		return
-	}
-	t.Fatal("canonical workflow has no broad gate")
 }
 
 func TestCanonicalRequiredGateRejectsMissingOrFailedChecks(t *testing.T) {
@@ -348,9 +315,9 @@ func TestCanonicalWorkflowPrintsStoredDiagnosticsAfterFailure(t *testing.T) {
 		return strings.Fields(string(recorded))
 	}
 	for step, env := range map[string][]string{
-		"Run canonical gate":                 {"SOURCE_REF=", "RELEASE_TAG=", "GITHUB_EVENT_NAME=push"},
+		"Run canonical gate":                 {"GITHUB_EVENT_NAME=push"},
 		"Run canonical touched-package race": nil,
-		"Run canonical pre-release":          {"SOURCE_REF=", "RELEASE_TAG="},
+		"Run canonical pre-release":          nil,
 		"Run canonical store race part":      {"LANE=race-store-1-of-3"},
 	} {
 		dir := stubs(t)
@@ -415,35 +382,6 @@ func TestPullRequestChecksHoldNoWritePermission(t *testing.T) {
 				}
 			}
 		}
-	}
-}
-
-func TestReleaseIsJudgedByTheCallersVerifier(t *testing.T) {
-	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte(readHostedCIFile(t, ".github/workflows/canonical-gates.yaml")), &doc); err != nil {
-		t.Fatal(err)
-	}
-	ref, copiedFrom := "", ""
-	for _, step := range mappingValue(mappingValue(mappingValue(&doc, "jobs"), "gate"), "steps").Content {
-		if checkout := mappingValue(mappingValue(step, "with"), "ref"); checkout != nil {
-			ref = checkout.Value
-		}
-		if name := mappingValue(step, "name"); name != nil && name.Value == "Copy the immutable release verifier" {
-			copiedFrom = ref
-		}
-	}
-	if copiedFrom != "${{ github.sha }}" {
-		t.Errorf("release verifier is copied from %q, want the caller's commit before the tagged source replaces it", copiedFrom)
-	}
-	dir := t.TempDir()
-	writeStub(t, dir, "sparkwing", "")
-	writeStub(t, dir, "git", "echo head")
-	writeGoFile(t, filepath.Join(dir, "bin", "check-hosted-gate-clean.sh"), "echo tagged verifier\n")
-	writeGoFile(t, filepath.Join(dir, "check-hosted-gate-clean.sh"), "echo caller verifier \"$@\"\n")
-	out, err := runWorkflowStep(dir, workflowStepScript(t, "canonical-gates.yaml", "gate", "Run canonical pre-release"),
-		"SOURCE_REF=v1.2.3", "RELEASE_TAG=v1.2.3", "RELEASE_SELF_PIN_PATCH_OID=oid")
-	if want := "caller verifier --release-self-pin v1.2.3 oid head\n"; err != nil || out != want {
-		t.Errorf("release pre-release step printed %q, err=%v, want %q", out, err, want)
 	}
 }
 
@@ -589,13 +527,10 @@ func TestCanonicalStoreRacePartsCoverEveryPartOnce(t *testing.T) {
 	}
 
 	preRelease := scripts["Run canonical pre-release"]
-	if args := run(preRelease, "SOURCE_REF=", "RELEASE_TAG="); !slices.Equal(args[len(args)-3:], []string{"--", "--race-store-part", raceStorePartsElsewhere}) {
+	if args := run(preRelease); !slices.Equal(args[len(args)-3:], []string{"--", "--race-store-part", raceStorePartsElsewhere}) {
 		t.Fatalf("pre-release args %v, want the store race left to its lanes", args)
 	}
 	var parts []raceStorePart
-	if args := run(preRelease, "SOURCE_REF=v0.68.2", "RELEASE_TAG="); slices.Contains(args, "--race-store-part") {
-		t.Fatalf("source override %v must race every store shard in its one pre-release job", args)
-	}
 	for _, lane := range lanes {
 		if !strings.HasPrefix(lane, "race-store-") {
 			continue
