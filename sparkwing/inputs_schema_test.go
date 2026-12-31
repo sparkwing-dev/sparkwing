@@ -516,3 +516,51 @@ func TestRegister_EmbeddedArgsAppearInSchema(t *testing.T) {
 		t.Fatalf("want 3 schema fields (version, skip, only), got %d: %+v", len(reg.Schema.Fields), reg.Schema.Fields)
 	}
 }
+
+type embedFirst struct {
+	embeddedSkipFilter
+	Skip bool `flag:"skip" desc:"outer"`
+}
+
+func TestParseInputsSchema_OuterFlagReplacesAnEarlierEmbeddedOne(t *testing.T) {
+	schema, err := parseInputsSchema(reflect.TypeOf(embedFirst{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range schema.Fields {
+		got = append(got, f.Name+" "+f.Type)
+	}
+	if want := []string{"skip bool", "only string"}; !reflect.DeepEqual(want, got) {
+		t.Fatalf("fields = %q, want %q", got, want)
+	}
+	var in embedFirst
+	if err := populateInputs(schema, reflect.ValueOf(&in).Elem(), map[string]string{"skip": "true"}); err != nil || !in.Skip || in.embeddedSkipFilter.Skip != "" {
+		t.Fatalf("populate = %+v, %v; want only the outer field filled", in, err)
+	}
+}
+
+func TestDescribe_OneFlagOnTwoOuterFieldsLeavesOtherPipelinesUsable(t *testing.T) {
+	type twice struct {
+		First  string `flag:"target" desc:"first"`
+		Second string `flag:"target" desc:"second"`
+	}
+	isolateRegistry(t)
+	Register[NoInputs]("healthy", func() Pipeline[NoInputs] {
+		return protocolDiscoveryPipeline[NoInputs]{declare: func(*Plan, NoInputs) error { return nil }}
+	})
+	Register[twice]("repeated", func() Pipeline[twice] {
+		return protocolDiscoveryPipeline[twice]{declare: func(*Plan, twice) error { return nil }}
+	})
+	doc, err := (sdkOperations{}).Describe(t.Context())
+	want := nodeproto.DescribeDoc{Pipelines: []nodeproto.PipelineDescription{
+		{Name: "healthy", Args: []nodeproto.ArgumentDescription{}},
+		{Name: "repeated", Args: []nodeproto.ArgumentDescription{
+			{Name: "target", Type: "string", Description: "first"},
+			{Name: "target", Type: "string", Description: "second"},
+		}},
+	}}
+	if err != nil || !reflect.DeepEqual(doc, want) {
+		t.Fatalf("describe = %+v, %v; want both fields listed for the host to refuse: %+v", doc, err, want)
+	}
+}
