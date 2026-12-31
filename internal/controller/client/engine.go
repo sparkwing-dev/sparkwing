@@ -255,15 +255,12 @@ func (c *engineClient) send(ctx context.Context, method, pattern, path, key stri
 			if _, nodeCommand := input.(runstate.NodeCommandPayload); nodeCommand && resp.StatusCode == http.StatusTooManyRequests {
 				retry = false
 			}
-			if !mayRetry || attempt >= retries || !retry || ctx.Err() != nil {
+			advised, ok := parseRetryAfter(resp)
+			if !mayRetry || attempt >= retries || !retry || ctx.Err() != nil || !ok && !recoverIntake {
 				if err != nil {
 					return &RequestError{Method: req.Method, Path: req.URL.Path, Err: err}
 				}
 				return nil
-			}
-			advised, ok := parseRetryAfter(resp)
-			if !ok && !recoverIntake {
-				return err
 			}
 			if ok && (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable) {
 				// safety: jitter above the whole-second advice keeps callers refused together from returning together.
@@ -474,10 +471,11 @@ func responseObject(data []byte) (map[string]json.RawMessage, error) {
 	var fields map[string]json.RawMessage
 	failures, err := strictjson.UnmarshalStrict(data, &fields, strictjson.DisallowDuplicateFields)
 	if err != nil {
-		return nil, fmt.Errorf("malformed controller response")
+		_, offset := strictjson.SyntaxErrorOffset(err)
+		return nil, fmt.Errorf("%w at byte %d", errMalformedResponse, offset)
 	}
 	if len(failures) != 0 {
-		return nil, fmt.Errorf("duplicate controller response field")
+		return nil, errDuplicateResponseKey
 	}
 	return fields, nil
 }

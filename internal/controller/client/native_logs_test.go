@@ -24,8 +24,18 @@ import (
 )
 
 func TestNativeLogCommitRequiresAcknowledgement(t *testing.T) {
-	for _, acknowledged := range []bool{false, true} {
-		t.Run(map[bool]string{false: "refused", true: "recorded"}[acknowledged], func(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		acknowledged bool
+		final        bool
+		want         string
+	}{
+		{"refused seal", false, true, "final log seal for run run was not acknowledged"},
+		{"refused segments", false, false, "log segment commit for run run was not acknowledged"},
+		{"recorded seal", true, true, ""},
+		{"recorded segments", true, false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			subject := blob.LogSubject{Kind: blob.LogOwnerUnit, Team: "team", RunID: "run", Unit: &blob.LogUnit{Kind: "plan", Generation: 1}}
 			called := false
 			transport := testEngine(t, func(request *http.Request) (*http.Response, error) {
@@ -42,18 +52,22 @@ func TestNativeLogCommitRequiresAcknowledgement(t *testing.T) {
 				if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
 					t.Fatal(err)
 				}
-				if body.Subject.RunID != subject.RunID || len(body.Segments) != 0 || !body.Final || body.Reason != "" {
+				if body.Subject.RunID != subject.RunID || len(body.Segments) != 0 || body.Final != tc.final || body.Reason != "" {
 					t.Fatalf("invalid log commit: %+v", body)
 				}
-				if acknowledged {
+				if tc.acknowledged {
 					return engineResponse(200, `{"recorded":true}`), nil
 				}
 				return engineResponse(200, `{"recorded":false}`), nil
 			})
 			uploader := &nativeLogUploader{transport: transport, subject: subject, pattern: "/api/v1/claims/{claim}", path: "/api/v1/claims/plan"}
-			err := uploader.commit(t.Context(), nil, &blob.LogUploadCheck{Subject: subject}, true, "")
-			if !called || (err == nil) != acknowledged {
-				t.Fatalf("commit acknowledgement lost: called=%v error=%v", called, err)
+			err := uploader.commit(t.Context(), nil, &blob.LogUploadCheck{Subject: subject}, tc.final, "")
+			got := ""
+			if err != nil {
+				got = err.Error()
+			}
+			if !called || got != tc.want {
+				t.Fatalf("commit: called=%v error=%q, want %q", called, got, tc.want)
 			}
 		})
 	}

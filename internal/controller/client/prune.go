@@ -5,7 +5,6 @@ import (
 	"net/url"
 
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
-	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 var _ controllerwire.RunPruner = (*engineClient)(nil)
@@ -23,8 +22,8 @@ func NewRunPinner(options EngineOptions) (controllerwire.RunPinner, error) {
 }
 
 func (c *engineClient) PinRun(ctx context.Context, run string, pinned bool) (controllerwire.RunPin, error) {
-	if !validSelector(run) {
-		return controllerwire.RunPin{}, &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
+	if err := checkSelector("run", run); err != nil {
+		return controllerwire.RunPin{}, err
 	}
 	method := "PUT"
 	if !pinned {
@@ -36,8 +35,8 @@ func (c *engineClient) PinRun(ctx context.Context, run string, pinned bool) (con
 }
 
 func (c *engineClient) DeleteRun(ctx context.Context, run string) error {
-	if !validSelector(run) {
-		return &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
+	if err := checkSelector("run", run); err != nil {
+		return err
 	}
 	return c.request(ctx, "DELETE", "/api/v1/runs/{run}", "/api/v1/runs/"+url.PathEscape(run), "", nil, nil)
 }

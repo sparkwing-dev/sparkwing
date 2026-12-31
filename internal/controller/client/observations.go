@@ -129,8 +129,8 @@ func runQueryParams(query controllerwire.RunQuery) (url.Values, error) {
 
 func (c *engineClient) ReadSteps(ctx context.Context, run string) (controllerwire.RunSteps, error) {
 	var result controllerwire.RunSteps
-	if !validSelector(run) {
-		return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
+	if err := checkSelector("run", run); err != nil {
+		return result, err
 	}
 	err := c.requestList(ctx, "/api/v1/runs/{run}/steps", "/api/v1/runs/"+url.PathEscape(run)+"/steps", &result, "steps")
 	return result, err
@@ -138,8 +138,8 @@ func (c *engineClient) ReadSteps(ctx context.Context, run string) (controllerwir
 
 func (c *engineClient) ReadReceipt(ctx context.Context, run string) (controllerwire.Receipt, error) {
 	var result controllerwire.Receipt
-	if !validSelector(run) {
-		return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
+	if err := checkSelector("run", run); err != nil {
+		return result, err
 	}
 	err := c.request(ctx, "GET", "/api/v1/runs/{run}/receipt", "/api/v1/runs/"+url.PathEscape(run)+"/receipt", "", nil, &result)
 	return result, err

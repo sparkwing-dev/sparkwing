@@ -37,8 +37,13 @@ func (c *engineClient) ReadHeldLogs(ctx context.Context, run string, q controlle
 
 func (c *engineClient) readLogs(ctx context.Context, run string, q controllerwire.LogQuery, hold bool) (controllerwire.LogPage, error) {
 	var result controllerwire.LogPage
-	if !validSelector(run) || q.Job != "" && !validSelector(q.Job) {
-		return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid run or job selector"}
+	if err := checkSelector("run", run); err != nil {
+		return result, err
+	}
+	if q.Job != "" {
+		if err := checkSelector("job", q.Job); err != nil {
+			return result, err
+		}
 	}
 	if err := q.Validate(); err != nil {
 		return result, &apierr.Error{Code: apierr.BadRequest, Message: err.Error()}
