@@ -27,16 +27,22 @@ type DepcacheRecords struct {
 	Budget  blob.Budget
 }
 
-// CacheReporter receives one line per declared cache and attempt, at level info or warn.
-type CacheReporter func(level, message string)
+// CacheReporter receives one line per declared cache and attempt, at level info or warn. A non-nil cause is
+// unmasked and may name absolute paths, so it belongs only in the masked host log.
+type CacheReporter func(level, message string, cause error)
+
+type uncachedDirectory struct {
+	message string
+	cause   error
+}
 
 type directoryCache struct {
-	declaration   nodewire.CacheSpec
-	key           blob.DepcacheKey
-	dir           string
-	save          bool
-	cold          string
-	restoreFailed bool
+	declaration nodewire.CacheSpec
+	key         blob.DepcacheKey
+	dir         string
+	save        bool
+	cold        string
+	restoreErr  error
 
 	workspace, declared string
 }
@@ -52,7 +58,7 @@ func (d DepcacheRecords) Prepare(ctx context.Context, input NodeInput, job nodew
 	if report == nil {
 		// safety: only the executor's reporter holds the job-scoped masker, so lines are never
 		// written unmasked to the host log.
-		report = func(string, string) {}
+		report = func(string, string, error) {}
 	}
 	var spec runspec.Spec
 	if err := json.Unmarshal(input.Accepted.Spec, &spec); err != nil {
@@ -61,15 +67,15 @@ func (d DepcacheRecords) Prepare(ctx context.Context, input NodeInput, job nodew
 	complete := runsEveryStep(spec.Resolved.Settings.Options)
 	workspace := sdkWorkingDirectory(input.Entry)
 	caches := make([]directoryCache, 0, len(job.Caches))
-	var uncached []string
+	var uncached []uncachedDirectory
 	for _, declaration := range job.Caches {
 		cache, err := d.prepare(ctx, input, declaration)
 		if errors.Is(err, errNoCacheKeyFile) {
-			uncached = append(uncached, fmt.Sprintf("%s: no key file (%s) in the checkout; running uncached", cacheLabel(declaration), checkoutKeyFiles(workspace, declaration.KeyFiles)))
+			uncached = append(uncached, uncachedDirectory{message: fmt.Sprintf("%s: no key file (%s) in the checkout; running uncached", cacheLabel(declaration), checkoutKeyFiles(workspace, declaration.KeyFiles))})
 			continue
 		}
 		if err != nil {
-			uncached = append(uncached, cacheLabel(declaration)+": preparation failed; running uncached")
+			uncached = append(uncached, uncachedDirectory{message: cacheLabel(declaration) + ": preparation failed; running uncached", cause: err})
 			continue
 		}
 		caches = append(caches, cache)
@@ -80,35 +86,33 @@ func (d DepcacheRecords) Prepare(ctx context.Context, input NodeInput, job nodew
 	// safety: every outcome is reported here, after retries, because a new attempt clears the
 	// job's annotations and only the finishing attempt holds authority to write them.
 	return func(ctx context.Context, current NodeInput, result *runstate.NodeResult) error {
-		for _, message := range uncached {
-			report("warn", message)
+		for _, skipped := range uncached {
+			report("warn", skipped.message, skipped.cause)
 		}
 		for _, cache := range caches {
-			prefix := fmt.Sprintf("%s: %s", cacheLabel(cache.declaration), cache.cold)
-			level := "info"
-			if cache.restoreFailed {
-				level = "warn"
-			}
+			line, cause := fmt.Sprintf("%s: %s", cacheLabel(cache.declaration), cache.cold), cache.restoreErr
 			switch {
 			case !cache.save:
-				report(level, prefix)
-				continue
 			case result.Outcome != runstate.NodeSuccess:
-				report(level, prefix+"; not saved because the job did not succeed")
-				continue
+				line += "; not saved because the job did not succeed"
 			case !complete:
-				report(level, prefix+"; not saved because this run was told to skip steps")
-				continue
-			}
-			size, err := d.save(ctx, current, cache)
-			switch {
-			case err != nil:
-				report("warn", prefix+"; save failed, the next run starts cold")
-			case size == 0:
-				report(level, prefix+"; nothing to save, the cache directory is empty after the job")
+				line += "; not saved because this run was told to skip steps"
 			default:
-				report(level, fmt.Sprintf("%s; saved %s", prefix, formatCacheBytes(size)))
+				size, err := d.save(ctx, current, cache)
+				switch {
+				case err != nil:
+					line, cause = line+"; save failed, the next run starts cold", errors.Join(cause, err)
+				case size == 0:
+					line += "; nothing to save, the cache directory is empty after the job"
+				default:
+					line += "; saved " + formatCacheBytes(size)
+				}
 			}
+			level := "info"
+			if cause != nil {
+				level = "warn"
+			}
+			report(level, line, cause)
 		}
 		return context.Cause(ctx)
 	}, nil
@@ -201,7 +205,7 @@ func (d DepcacheRecords) prepare(ctx context.Context, input NodeInput, declarati
 	restored, err := d.restore(ctx, input, cache)
 	switch {
 	case err != nil:
-		cache.cold, cache.restoreFailed = fmt.Sprintf("restore failed (key %s); ran cold", short), true
+		cache.cold, cache.restoreErr = fmt.Sprintf("restore failed (key %s); ran cold", short), err
 	case restored:
 		cache.cold = fmt.Sprintf("hit (key %s); restored", short)
 	default:

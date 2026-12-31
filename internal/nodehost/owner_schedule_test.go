@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 	"github.com/sparkwing-dev/sparkwing/internal/lease"
@@ -16,6 +18,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/source"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 func TestOwnerHostApprovalStopsBeforeComputeLayers(t *testing.T) {
@@ -138,6 +141,43 @@ func TestOwnerHostCommittedFailureRemainsSchedulable(t *testing.T) {
 	}
 }
 
+func TestOwnerLogsAFailureItsSettledJobCannotCarry(t *testing.T) {
+	refused := &apierr.Error{Code: hosterr.LockHeld, Message: "claim moved on"}
+	for _, tc := range []struct {
+		name   string
+		err    error
+		logged bool
+	}{
+		{"unreleased admission", errors.Join(errors.New("admission lease not released: hunter2"), context.Canceled), true},
+		{"lost authority", refused, false},
+	} {
+		for _, stage := range []string{"execution", "reconciliation"} {
+			t.Run(tc.name+" during "+stage, func(t *testing.T) {
+				hostLog := captureHostLog(t)
+				f, h, in := newOwnerFixture(t, true)
+				h.Masker = testMasker("hunter2")
+				ref := runspec.NodeRef{RunID: "run", NodeID: "job"}
+				f.snapshot.Nodes = []runstate.NodeRow{{Ref: ref, Status: runstate.StatusDone, Outcome: runstate.NodeSuccess}}
+				var err error
+				if stage == "execution" {
+					err = h.executionError(t.Context(), "run", ownerExecution{nodeID: "job", err: tc.err}, runstate.Actor{})
+				} else {
+					h.Store = &ownerReconcileProbe{OwnerStore: f, err: tc.err}
+					h.Executor = ownerNodeFunc(func(context.Context, NodeInput) error { return nil })
+					err = h.execute(t.Context(), t.Context(), in, *in.Accepted, &source.Entry{}, store.ReconcileRequest{Ref: ref}, localTurn{})
+				}
+				if err != nil {
+					t.Fatalf("settled job stopped its owner: %v", err)
+				}
+				got := hostLog.String()
+				if strings.Contains(got, "admission lease not released") != tc.logged || strings.Contains(got, "claim moved on") || strings.Contains(got, "hunter2") {
+					t.Errorf("host log = %q, want the masked failure logged = %t", got, tc.logged)
+				}
+			})
+		}
+	}
+}
+
 func TestOwnerHostRemoteDispatchNeverSelfClaims(t *testing.T) {
 	f, h, in := newOwnerFixture(t, true)
 	row := runstate.NodeRow{Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}, Spec: json.RawMessage(`{"id":"job"}`), Status: runstate.StatusPending}
@@ -242,11 +282,12 @@ type ownerReconcileProbe struct {
 	OwnerStore
 	request store.ReconcileRequest
 	result  runstate.ReconciledNode
+	err     error
 }
 
 func (s *ownerReconcileProbe) ReconcileNode(_ context.Context, request store.ReconcileRequest) (runstate.ReconciledNode, error) {
 	s.request = request
-	return s.result, nil
+	return s.result, s.err
 }
 
 func TestOwnerHostRequestsHolderCancellationThroughTransition(t *testing.T) {

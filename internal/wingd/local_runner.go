@@ -268,6 +268,7 @@ func (d *Daemon) finishDrainWithProbe(ctx context.Context, instance localhostwir
 	d.finishingDrain = true
 	d.runnerChanges.unlock()
 	go func() {
+		reported := ""
 		for {
 			changed := d.runnerWake.subscribe()
 			running, err := alive(instance)
@@ -281,6 +282,10 @@ func (d *Daemon) finishDrainWithProbe(ctx context.Context, instance localhostwir
 			}
 			if err == nil && !running {
 				break
+			}
+			if err != nil && err.Error() != reported {
+				reported = err.Error()
+				d.cfg.logf("local controller is still draining: cannot tell whether runner %s (pid %d) exited: %v", instance.ID, instance.PID, err)
 			}
 			select {
 			case <-d.quit:

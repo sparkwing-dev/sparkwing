@@ -148,6 +148,7 @@ func recordCommandSession(leader procgroup.SessionIdentity, env []string) func()
 	}
 	p, err := paths.DefaultPaths()
 	if err != nil {
+		slog.Default().Debug("SDK command session not recorded", "err", err)
 		return func() {}
 	}
 	ownerBirth, err := procgroup.ProcessBirth(os.Getpid())

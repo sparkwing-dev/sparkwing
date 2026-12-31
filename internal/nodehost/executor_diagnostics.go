@@ -59,10 +59,13 @@ func (h *nodeExecutor) cacheReporter(ctx context.Context, live *NodeInput, jobMa
 	if jobMasks != nil {
 		mask = jobMasks.mask
 	}
-	return func(level, message string) {
+	return func(level, message string, cause error) {
 		// safety: retries replace *live, and only the current attempt may annotate the job.
 		input := *live
 		message = mask(message)
+		if cause != nil {
+			slog.Warn("dependency cache failed", "run", input.Accepted.RunID, "job", input.NodeID, "cache", message, "err", boundedNodeErrText(mask(cause.Error())))
+		}
 		attrs := map[string]any{}
 		if h.deps.Annotate != nil {
 			if err := h.deps.Annotate(ctx, input, nodewire.AnnotationRequest{Annotation: nodewire.Annotation{Level: level, Message: message}}); err != nil {
@@ -71,7 +74,7 @@ func (h *nodeExecutor) cacheReporter(ctx context.Context, live *NodeInput, jobMa
 		}
 		if err := h.diagnostic(ctx, input, level, "cache", "", message, attrs); err != nil {
 			// safety: a cache line is advisory, so a failed log write is reported, not fatal.
-			slog.Warn(message, "cache_log_error", mask(err.Error()))
+			slog.Warn("cannot write a cache line to the job log", "run", input.Accepted.RunID, "job", input.NodeID, "cache", message, "err", mask(err.Error()))
 		}
 	}
 }

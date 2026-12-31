@@ -23,13 +23,15 @@ func TestETAOverflowIsUnknown(t *testing.T) {
 		Holders: []wingwire.Holder{{RunID: "holder", Resources: wingwire.HostResources{Cores: 1}, ExpectedDurationMS: huge}},
 		Waiters: []wingwire.Waiter{{RunID: "waiter", Resources: wingwire.HostResources{Cores: 1}, ExpectedDurationMS: huge}},
 	}
-	snap := admission.Snapshot{
-		TotalMilliCores:    1000,
-		HeadroomMilliCores: 1000,
-		Leases:             []admission.LeaseState{{ID: "lease", RequestID: "holder", MilliCores: 1000}},
-		Waiters:            []admission.WaiterState{{RequestID: "waiter", MilliCores: 1000}},
+	ledger, err := admission.New(admission.Config{TotalCores: 1})
+	if err != nil {
+		t.Fatal(err)
 	}
-	annotateQueueETA(&qs, snap)
+	etaSubmit(t, ledger, admission.Request{ID: "holder", Cores: 1}, admission.DecisionGranted)
+	etaSubmit(t, ledger, admission.Request{ID: "waiter", Cores: 1}, admission.DecisionQueued)
+	if err := annotateQueueETA(&qs, ledger.Snapshot()); err != nil {
+		t.Fatal(err)
+	}
 	assertETA(t, "ExpectedStartMS", qs.Waiters[0].ExpectedStartMS, noETA)
 	assertETA(t, "ExpectedClearMS", qs.ExpectedClearMS, noETA)
 }
@@ -74,7 +76,7 @@ func TestSimulateAdmissionETA_AgreesWithTheLedgerUnderAHeadroomSqueeze(t *testin
 		qs.Waiters = append(qs.Waiters, wingwire.Waiter{RunID: waiter.RequestID, ExpectedDurationMS: 1_000})
 	}
 
-	starts, _ := simulateAdmissionETA(&qs, snap)
+	starts, _, _ := simulateAdmissionETA(&qs, snap)
 	if starts[1] == 0 {
 		t.Fatal("estimated start for small = 0, want a wait: the ledger holds it behind heavy, so an estimate " +
 			"promising an immediate start describes a queue this daemon does not have")

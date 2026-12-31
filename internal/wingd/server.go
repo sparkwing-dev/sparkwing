@@ -55,6 +55,8 @@ type Daemon struct {
 	incarnation uint64
 
 	queueStateReads singleflight.Group
+	// safety: only the queueStateReads callback, which never runs twice at once, may touch it.
+	etaFailure string
 
 	admissionProjection chan admissionRunEvent
 	admissionRunEvents  []admissionRunEvent
@@ -289,6 +291,7 @@ func (d *Daemon) runElected(ctx context.Context) error {
 			}
 		}
 		if perr := checkPeerCredentials(nc); perr != nil {
+			d.cfg.logf("%v", perr)
 			_ = nc.Close()
 			continue
 		}

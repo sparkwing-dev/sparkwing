@@ -18,7 +18,7 @@ func (d *Daemon) readQueueState() wingwire.QueueState {
 	return d.readQueueStateWithEstimator(annotateQueueETA)
 }
 
-func (d *Daemon) readQueueStateWithEstimator(estimate func(*wingwire.QueueState, admission.Snapshot)) wingwire.QueueState {
+func (d *Daemon) readQueueStateWithEstimator(estimate func(*wingwire.QueueState, admission.Snapshot) error) wingwire.QueueState {
 	//nolint:errcheck // The callback always returns a nil error.
 	result, _, _ := d.queueStateReads.Do("", func() (any, error) {
 		d.mu.Lock()
@@ -27,7 +27,10 @@ func (d *Daemon) readQueueStateWithEstimator(estimate func(*wingwire.QueueState,
 		if qs.Budget != nil {
 			qs.Budget.Enforcement = d.budgetEnforcement(qs.Budget.MachineCores, uint64(qs.Budget.MachineMemoryBytes))
 		}
-		estimate(&qs, snap)
+		if err := estimate(&qs, snap); err != nil && err.Error() != d.etaFailure {
+			d.etaFailure = err.Error()
+			d.cfg.logf("queue has no start estimates: %v", err)
+		}
 		return qs, nil
 	})
 	return result.(wingwire.QueueState)
@@ -270,8 +273,8 @@ func queueRowIdentity(participantID string, c *conn) queueIdentity {
 	return id
 }
 
-func annotateQueueETA(qs *wingwire.QueueState, snap admission.Snapshot) {
-	starts, clear := simulateAdmissionETA(qs, snap)
+func annotateQueueETA(qs *wingwire.QueueState, snap admission.Snapshot) error {
+	starts, clear, err := simulateAdmissionETA(qs, snap)
 	for i := range qs.Waiters {
 		qs.Waiters[i].ExpectedStartMS = nil
 		ms, ok := finiteETA(starts[i])
@@ -283,6 +286,7 @@ func annotateQueueETA(qs *wingwire.QueueState, snap admission.Snapshot) {
 	if ms, ok := finiteETA(clear); ok {
 		qs.ExpectedClearMS = &ms
 	}
+	return err
 }
 
 func etaHolderRows(qs *wingwire.QueueState, snap admission.Snapshot) map[admission.LeaseID]wingwire.Holder {
