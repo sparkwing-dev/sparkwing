@@ -3,12 +3,15 @@ package wingd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/crontimer"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
@@ -189,5 +192,94 @@ func TestLocalRunnerStartupEnvironmentRetiresWithoutRemovingLogs(t *testing.T) {
 	}
 	if data, err := os.ReadFile(filepath.Join(dir, "runner.log")); err != nil || string(data) != "private" {
 		t.Fatalf("cleanup removed log: %q %v", data, err)
+	}
+}
+
+func forcedStopHost(t *testing.T, kill func() (string, error), listed func() bool) (crontimer.Host, string) {
+	t.Helper()
+	host := runnerSupervisorHost(t)
+	unit := LocalRunnerServiceName(host.SparkwingHome, "instance")
+	environment := filepath.Join(host.SparkwingHome, "runners", unit, "runner.env")
+	if err := os.MkdirAll(filepath.Dir(environment), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(environment, []byte("HOME=/fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	host.Stat = func(string) (os.FileInfo, error) { return os.Stat(host.Home) }
+	host.Exec = func(_ context.Context, _ string, args ...string) (string, error) {
+		if args[1] == "kill" {
+			return kill()
+		}
+		if !listed() {
+			return "[]", nil
+		}
+		return fmt.Sprintf(`[{"unit":%q}]`, unit+".service"), nil
+	}
+	return host, environment
+}
+
+func TestForcedStopTrustsTheUnitListOverAFailedKill(t *testing.T) {
+	killed := false
+	host, environment := forcedStopHost(t, func() (string, error) {
+		killed = true
+		return "No matching processes to kill", errors.New("exit status 1")
+	}, func() bool { return !killed })
+	if err := WaitLocalRunnerShutdown(t.Context(), host, true); err != nil {
+		t.Fatalf("forced stop = %v, want success once the unit list is empty", err)
+	}
+	if _, err := os.Stat(environment); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("startup environment survived a forced stop: %v", err)
+	}
+}
+
+func TestForcedStopReportsAKillThatKeepsFailing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		host, _ := forcedStopHost(t, func() (string, error) {
+			return "Access denied: job not found", errors.New("exit status 1")
+		}, func() bool { return true })
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		err := WaitLocalRunnerShutdown(ctx, host, true)
+		if err == nil || ctx.Err() != nil || !strings.Contains(err.Error(), "Access denied") {
+			t.Fatalf("forced stop = %v with the caller's wait at %v, want the kill failure while the caller waits", err, ctx.Err())
+		}
+	})
+}
+
+func TestForcedStopKeepsTheKillFailureWhenTheCallerLeavesDuringAKill(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	kills := 0
+	host, _ := forcedStopHost(t, func() (string, error) {
+		if kills++; kills == 1 {
+			return "Access denied", errors.New("exit status 1")
+		}
+		cancel()
+		return "", errors.New("signal: killed")
+	}, func() bool { return true })
+	if err := WaitLocalRunnerShutdown(ctx, host, true); !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "Access denied") {
+		t.Fatalf("forced stop = %v, want the cancellation and the first kill's refusal", err)
+	}
+}
+
+func TestForcedStopKeepsTheKillFailureWhenTheCallerLeavesDuringAList(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	killed := false
+	host, _ := forcedStopHost(t, func() (string, error) {
+		killed = true
+		return "Access denied", errors.New("exit status 1")
+	}, func() bool { return true })
+	answer := host.Exec
+	host.Exec = func(callCtx context.Context, name string, args ...string) (string, error) {
+		if killed && args[1] != "kill" {
+			cancel()
+			return "", callCtx.Err()
+		}
+		return answer(callCtx, name, args...)
+	}
+	if err := WaitLocalRunnerShutdown(ctx, host, true); !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "Access denied") {
+		t.Fatalf("forced stop = %v, want the cancellation and the kill failure", err)
 	}
 }

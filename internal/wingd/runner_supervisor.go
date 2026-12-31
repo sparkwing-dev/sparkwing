@@ -173,20 +173,6 @@ func userManagerUnreachable(what string, err error) error {
 	return failure
 }
 
-func runnerManagerMessage(err error) string {
-	var manager *runnerManagerError
-	if !errors.As(err, &manager) {
-		return ""
-	}
-	return strings.ToLower(manager.output)
-}
-
-func runnerManagerMissing(err error) bool {
-	output := runnerManagerMessage(err)
-	return strings.Contains(output, "could not find") || strings.Contains(output, "no such process") ||
-		strings.Contains(output, "not loaded") || strings.Contains(output, "not active") || strings.Contains(output, "not found")
-}
-
 // WaitLocalRunnerShutdown verifies that supervised Linux runners have exited after
 // the controller has joined its supervisor, including processes not yet registered.
 func WaitLocalRunnerShutdown(ctx context.Context, host crontimer.Host, force bool) error {
@@ -200,7 +186,12 @@ func WaitLocalRunnerShutdown(ctx context.Context, host crontimer.Host, force boo
 	}
 	name := LocalRunnerServiceName(host.SparkwingHome, "")
 	prefix := name[:strings.LastIndex(name, "-")+1]
+	const incomplete = "local runner shutdown is incomplete; supervised units still present: %s; retry %s: %w"
+	// safety: a unit still starting accepts the kill within a few passes, and callers wait 30 s in all.
+	const killPatience = 5 * time.Second
 	var pending []string
+	var refused error
+	lastCleanPass := time.Now()
 	retry := "sparkwing daemon stop"
 	if force {
 		retry += " --force"
@@ -208,8 +199,8 @@ func WaitLocalRunnerShutdown(ctx context.Context, host crontimer.Host, force boo
 	for {
 		output, err := runnerManagerOutput(ctx, host, "systemctl", "--user", "list-units", "--all", "--type=service", "--output=json", "--no-pager", prefix+"*.service")
 		if err != nil {
-			return userManagerUnreachable("could not confirm the local runner stopped",
-				fmt.Errorf("local runner shutdown is incomplete; could not verify supervised units %s; retry %s: %w", strings.Join(pending, ", "), retry, err))
+			return errors.Join(userManagerUnreachable("could not confirm the local runner stopped",
+				fmt.Errorf("local runner shutdown is incomplete; could not verify supervised units %s; retry %s: %w", strings.Join(pending, ", "), retry, err)), refused)
 		}
 		var units []struct {
 			Unit string `json:"unit"`
@@ -230,23 +221,31 @@ func WaitLocalRunnerShutdown(ctx context.Context, host crontimer.Host, force boo
 		if len(pending) == 0 {
 			return nil
 		}
+		var killErr error
 		if force {
 			for _, unit := range pending {
 				dir := strings.TrimSuffix(unit, ".service")
 				if _, err := hex.DecodeString(strings.TrimPrefix(dir, prefix)); err != nil || len(dir) != len(name) {
 					return errors.New("local runner shutdown is incomplete; invalid supervised unit identity")
 				}
-				if err := runnerManagerCommand(ctx, host, "systemctl", "--user", "kill", "--signal=SIGKILL", unit); err != nil && !runnerManagerMissing(err) {
-					return err
-				}
+				killErr = errors.Join(killErr, runnerManagerCommand(ctx, host, "systemctl", "--user", "kill", "--signal=SIGKILL", unit))
 				if err := removeLocalRunnerStartupFiles(filepath.Join(host.SparkwingHome, "runners", dir)); err != nil {
 					return err
 				}
 			}
 		}
+		if ctx.Err() == nil {
+			refused = killErr
+		}
+		// safety: a unit that exits or has no process yet also refuses the kill, so only the next list decides.
+		if refused == nil {
+			lastCleanPass = time.Now()
+		} else if time.Since(lastCleanPass) >= killPatience {
+			return fmt.Errorf(incomplete, strings.Join(pending, ", "), retry, refused)
+		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("local runner shutdown is incomplete; supervised units still present: %s; retry %s: %w", strings.Join(pending, ", "), retry, ctx.Err())
+			return fmt.Errorf(incomplete, strings.Join(pending, ", "), retry, errors.Join(ctx.Err(), refused))
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
