@@ -42,5 +42,5 @@ func (unboundRunCipher) OpenBound(secrets.Purpose, string, string, string, bool,
 }
 
 func (unboundRunCipher) OIDCAuditDigest(string, string, string) (string, string, error) {
-	return "", "", errors.New("OIDC audit privacy migration requires the external secrets keyring")
+	return "", "", errors.New("OIDC audit digests require the external secrets keyring")
 }

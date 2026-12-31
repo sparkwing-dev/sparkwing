@@ -25,6 +25,6 @@
   classes and branch patterns. `runner.repos` gives the position of the entry and
   not its text, because a pasted URL can hold a credential.
 - **errors:** Stored-state refusals name the record at fault
-  Billing refusals name the reservation and the interval. The OIDC audit upgrade
-  names the audit event. Version index refusals name the release or SDK. Source
-  checkout refusals name both commits or the damaged file.
+  Billing refusals name the reservation and the interval. Version index refusals
+  name the release or SDK. Source checkout refusals name both commits or the
+  damaged file.

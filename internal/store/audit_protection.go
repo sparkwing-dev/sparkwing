@@ -40,7 +40,7 @@ func (op *Operator) installAuditProtection(ctx context.Context, tx *storeTx) err
 		if _, err := tx.execContext(ctx, `CREATE TRIGGER audit_events_recording_time BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION stamp_audit_recording()`); err != nil {
 			return err
 		}
-		err := replaceAuditUpdateGuard(ctx, tx, "")
+		err := installAuditUpdateGuard(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -62,7 +62,7 @@ func (op *Operator) installAuditProtection(ctx context.Context, tx *storeTx) err
         BEGIN SELECT RAISE(IGNORE); END`); err != nil {
 		return err
 	}
-	if err := replaceAuditUpdateGuard(ctx, tx, ""); err != nil {
+	if err := installAuditUpdateGuard(ctx, tx); err != nil {
 		return err
 	}
 

@@ -18,13 +18,8 @@ import (
 // safety: every entry carries its reason and the guard refuses an empty
 // one, because an exemption without a reason is a silenced failure.
 var reviewedUnscopedSQL = map[string]string{
-	"(*Operator).backfillClaimSpecTx":            "the schema upgrade projects each stored seal into the same row inside the exclusive migration transaction",
-	"(*Operator).upgradeOwnerSnapshotTriggers":   "Schema migration initializes revisions for every existing run.",
 	"(*Operator).restoreBillingClock":            "startup recovers the transaction clock floor from every team's unsettled billing facts without returning tenant data",
-	"(*Operator).checkOIDCAuditPrivacy":          "configured startup checks completed privacy reconciliation across every team and refuses late raw OIDC identities without disclosing their values",
-	"(*Operator).reconcileOIDCAudit":             "the pending schema 40 privacy migration scrubs every team's retained OIDC history through exact payload mappings and commits its own audit receipt",
-	"(*Operator).prepareOIDCScrub":               "the pending schema 40 privacy migration reads raw OIDC payloads across teams to compute exact replacements before opening its update guard",
-	"(*Operator).migrateRunnerLabelsTx":          "startup freezes pre-upgrade labels for all enrolled roots in the migration transaction; each read and update binds a globally unique capability prefix",
+	"(*Operator).refusePendingOIDCScrubTx":       "opening refuses a store with any team's OIDC history while its scrub is pending, and returns no tenant data",
 	"(*Operator).NextActionsDispatch":            "the deployment sender expires leases and discovers work across teams; every approval, binding, installation, node and receipt joins on that work row team",
 	"(*Operator).PendingActionsCancellations":    "the deployment sender invalidates and enumerates receipts across teams; consent, runs and attempts correlate with each receipt team and exact job",
 	"(*Operator).FinishActionsDispatch":          "the deployment sender records one outcome by the globally unique receipt it took from the cross-team queue",
@@ -186,14 +181,6 @@ var reviewedForeignKeyedJoins = map[string]string{
 	"(*Tenant).recordSessionMembershipTx": "a session is keyed by its hash across teams; m.team binds the tenant the row is written for",
 }
 
-// safety: a schema upgrade backfill reads one tenant table across every team once, inside the open transaction
-// that migrates the store. Each entry is keyed function|table and covers only a plain read of that one table.
-var reviewedUpgradeBackfillSQL = map[string]string{
-	"backfillRunListInputs|runs": "the schema 55 upgrade projects each run under the team and id from the same row",
-	"backfillTeamInvitationEventsTx|invitations": "the schema 44 upgrade reads every team's invitations of the last day " +
-		"to record each in limit_events under its own team's digest",
-}
-
 // safety: claim search reads every claimable team; this statement binds each row's team from the
 // proof heads the caller passed as one JSON parameter, so the guard cannot see the binding.
 var reviewedClaimSearchSQL = map[string]string{
@@ -258,19 +245,6 @@ func TestTenantSQLScope_EveryTenantTableStatementCarriesTheKey(t *testing.T) {
 				continue
 			}
 		}
-		if stmt.key == "actionsTeamForeignKeyUpgrade" && preservesSchema35ActionsRows(stmt.text) {
-			continue
-		}
-		if stmt.key == "var schemaUpgrades" && strings.Join(strings.Fields(stmt.text), " ") ==
-			"INSERT INTO run_event_counters(team,run_id,event_count,event_bytes) SELECT team,id,event_count,event_bytes FROM runs WHERE event_count<>0 OR event_bytes<>0 ON CONFLICT(team,run_id) DO NOTHING" {
-			continue
-		}
-		if len(tables) == 1 && strings.HasPrefix(strings.ToUpper(strings.TrimSpace(stmt.text)), "SELECT ") && len(unscopedSubqueries(stmt.text)) == 0 {
-			if _, ok := reviewedUpgradeBackfillSQL[stmt.key+"|"+tables[0]]; ok {
-				seen["backfill "+stmt.key+"|"+tables[0]] = true
-				continue
-			}
-		}
 		if scopedPlacementClockWrite(stmt.text) {
 			continue
 		}
@@ -330,11 +304,6 @@ func TestTenantSQLScope_EveryTenantTableStatementCarriesTheKey(t *testing.T) {
 	for key, why := range reviewedRuntimeRelations {
 		if strings.TrimSpace(why) == "" || !seen["runtime "+key] {
 			t.Errorf("reviewedRuntimeRelations entry %q is stale or has no reason; delete it", key)
-		}
-	}
-	for key, why := range reviewedUpgradeBackfillSQL {
-		if strings.TrimSpace(why) == "" || !seen["backfill "+key] {
-			t.Errorf("reviewedUpgradeBackfillSQL entry %q is stale or has no reason; delete it", key)
 		}
 	}
 	for key, why := range reviewedClaimSearchSQL {
@@ -1019,51 +988,6 @@ func TestTenantSQLScope_RefusesUnjudgeableSyntax(t *testing.T) {
 	}
 	if !found {
 		t.Error("the guard no longer reads SQL built in package-level initializers")
-	}
-}
-
-// safety: the migration copies all teams, but must retain every selected column and the source team verbatim.
-func preservesSchema35ActionsRows(query string) bool {
-	tokens := scopeTokens(query)
-	table, columns, tail := scopeInsert(tokens)
-	if table != "github_actions_approvals" && table != "github_actions_dispatches" {
-		return false
-	}
-	if len(tail) < 4 || tail[0] != "select" {
-		return false
-	}
-	from := slices.Index(tail, "from")
-	if from < 0 || from+2 != len(tail) || tail[from+1] != table+"_schema35" {
-		return false
-	}
-	fields := scopeParts(tail[1:from], ",")
-	if len(fields) != len(columns) {
-		return false
-	}
-	team := false
-	for i, column := range columns {
-		if len(column) != 1 || !slices.Equal(column, fields[i]) {
-			return false
-		}
-		team = team || column[0] == "team"
-	}
-	return team
-}
-
-func TestSchema35ActionsCopyRetainsTeamAndColumns(t *testing.T) {
-	for _, test := range []struct {
-		query string
-		want  bool
-	}{
-		{`INSERT INTO github_actions_approvals(team,approval_id) SELECT team,approval_id FROM github_actions_approvals_schema35`, true},
-		{`INSERT INTO github_actions_approvals(team,approval_id) SELECT other_team,approval_id FROM github_actions_approvals_schema35`, false},
-		{`INSERT INTO github_actions_approvals(team,approval_id) SELECT team,approval_id FROM github_actions_approvals_schema35 WHERE team=?`, false},
-		{`INSERT INTO github_actions_dispatches(receipt) SELECT receipt FROM github_actions_dispatches_schema35`, false},
-		{`INSERT INTO github_actions_approvals(team,approval_id) SELECT team,approval_id FROM github_actions_dispatches_schema35`, false},
-	} {
-		if got := preservesSchema35ActionsRows(test.query); got != test.want {
-			t.Errorf("%s: got %v", test.query, got)
-		}
 	}
 }
 

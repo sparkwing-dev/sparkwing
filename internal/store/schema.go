@@ -187,8 +187,8 @@ type schemaTable struct {
 	SQLiteOnly           bool
 }
 
-// safety: schemaTables classifies every persisted table, including the SQLite queue counts that the
-// schema 49 upgrade installs outside the neutral schema, so tenant scoping covers them too.
+// safety: schemaTables classifies every persisted table, including the SQLite queue counts that
+// installSQLiteQueue creates outside the neutral schema, so tenant scoping covers them too.
 var schemaTables = []schemaTable{
 	{Name: "accounts", Owner: schemaOperator},
 	{Name: "approvals", Owner: schemaTenant},

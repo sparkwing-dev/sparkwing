@@ -516,7 +516,7 @@ func retireRunRowsTx(ctx context.Context, tx *storeTx, run RunRetirement) (Retir
 	}
 	var released int64
 	// safety: the run's event bytes live in run_event_counters, which the run delete below cascades away, so read them
-	// first; runs.event_bytes is a stale pre-upgrade column.
+	// first; runs.event_bytes is a stale column.
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT event_bytes FROM run_event_counters WHERE team = ? AND run_id = ?),0)`, run.Team, run.RunID).Scan(&released); err != nil {
 		return RetirementProgress{}, err
 	}

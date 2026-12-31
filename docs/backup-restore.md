@@ -5,9 +5,6 @@ Keep a database backup, its matching controller image or binary, and the keys
 needed to open it. Rehearse recovery on an isolated controller before upgrading
 the live one. See [self-hosting](self-hosting.md) for deployment requirements.
 
-The argument format upgrade raises the store to schema 41, so older binaries
-refuse it. Restore a matching pre-upgrade backup before downgrading.
-
 Argument encryption covers schedule declarations, overrides, consent requests,
 fire history and job defaults in plan, node and expansion documents. Restore
 the matching secrets keys before reading or resuming that work. On controller startup, a background pass automatically seals legacy plaintext
@@ -495,14 +492,13 @@ fresh store in an empty database without a warning.
 
 The recorded baseline digest must also match the binary at the same schema
 version. A differing digest refuses startup with both digests and the backup and
-reset remedy below. Stores without a digest are stamped only when every table,
-view and explicit index declared by the baseline exists; missing objects refuse
-startup without changing the store.
+reset remedy below.
 
-Stores from schema 30 up to the binary's schema upgrade in place, one version at
-a time, when their recorded baseline digest matches. The open transaction holds
-PostgreSQL's migration advisory lock, so concurrent controllers apply each step once. Schema 30 is the oldest accepted
-baseline. Earlier versions are refused unchanged.
+A schema 58 store upgrades in place when its recorded baseline digest matches.
+The open transaction holds PostgreSQL's migration advisory lock, so concurrent
+controllers apply the upgrade once. Schema 58 is the oldest accepted baseline.
+Earlier versions are refused unchanged: open such a store once with Sparkwing
+v0.99.0, then start this binary.
 
 A database reset must preserve secrets and their encryption keys, teams and
 memberships, tokens, runner registrations, GitHub App installations, schedules
@@ -512,15 +508,15 @@ a verified recovery path.
 
 <!-- BEGIN GENERATED SCHEMA ERRORS -->
 ```text
-sparkwing: store schema version 29 is older than this binary (expects 59); back up the store and use a binary matching it; this build cannot upgrade it; preserve secrets, configured identities and automation before any reset, and review billing records separately; to start fresh, move <path> and any <path>-wal and <path>-shm files aside and start again
+sparkwing: store schema version 57 is older than this binary (expects 59); open it once with Sparkwing v0.99.0, which upgrades schema 30 and later, then start this binary; or back up the store and use a binary matching it; this build cannot upgrade it; preserve secrets, configured identities and automation before any reset, and review billing records separately; to start fresh, move <path> and any <path>-wal and <path>-shm files aside and start again
 
-sparkwing: store schema version 29 is older than this binary (expects 59); back up the store and use a binary matching it; this build cannot upgrade it; preserve secrets, configured identities and automation before any reset, and review billing records separately; to start fresh, point the server at an empty database and start again
+sparkwing: store schema version 57 is older than this binary (expects 59); open it once with Sparkwing v0.99.0, which upgrades schema 30 and later, then start this binary; or back up the store and use a binary matching it; this build cannot upgrade it; preserve secrets, configured identities and automation before any reset, and review billing records separately; to start fresh, point the server at an empty database and start again
 
-sparkwing: store schema version 30 is older than this binary (expects 59); start the controller with this binary once to upgrade the v0.69.2 store in place, then run this again
+sparkwing: store schema version 58 is older than this binary (expects 59); start the controller with this binary once to upgrade the v0.92.0 store in place, then run this again
 
-sparkwing: store schema version 30 baseline digest "<recorded-digest>" is not the v0.69.2 baseline "d0f42d8e52dd4ce999ace44a3767b6302d87e54c3b79dd544dfc5cd1ff8c0cf4" this binary upgrades, so it left the store unchanged; open it once with Sparkwing v0.69.2 to record its digest, then start this binary; or back up the store and use a binary matching it; this build cannot upgrade it; preserve secrets, configured identities and automation before any reset, and review billing records separately; to start fresh, move <path> and any <path>-wal and <path>-shm files aside and start again
+sparkwing: store schema version 58 baseline digest "<recorded-digest>" is not the v0.92.0 baseline "7d377ef3f474c4b8b2796c877675c41905220cedced92f7d3a73d025eb7ec4c5" this binary upgrades, so it left the store unchanged; open it once with Sparkwing v0.92.0 to record its digest, then start this binary; or back up the store and use a binary matching it; this build cannot upgrade it; preserve secrets, configured identities and automation before any reset, and review billing records separately; to start fresh, move <path> and any <path>-wal and <path>-shm files aside and start again
 
-sparkwing: store schema version 30 baseline digest "<missing>" is not the v0.69.2 baseline "d0f42d8e52dd4ce999ace44a3767b6302d87e54c3b79dd544dfc5cd1ff8c0cf4" this binary upgrades, so it left the store unchanged; open it once with Sparkwing v0.69.2 to record its digest, then start this binary; or back up the store and use a binary matching it; this build cannot upgrade it; preserve secrets, configured identities and automation before any reset, and review billing records separately; to start fresh, point the server at an empty database and start again
+sparkwing: store schema version 58 baseline digest "<recorded-digest>" is not the v0.92.0 baseline "7d377ef3f474c4b8b2796c877675c41905220cedced92f7d3a73d025eb7ec4c5" this binary upgrades, so it left the store unchanged; open it once with Sparkwing v0.92.0 to record its digest, then start this binary; or back up the store and use a binary matching it; this build cannot upgrade it; preserve secrets, configured identities and automation before any reset, and review billing records separately; to start fresh, point the server at an empty database and start again
 
 sparkwing: upgrade the installed CLI (`sparkwing update`); store schema version 60 is newer than this binary (expects 59); backup restore loses newer runs: to restore a backup matching this binary, stop the controller, move <path> and any <path>-wal and <path>-shm files aside, and copy the newest <path>.schema-59-*.bak to <path>; runs recorded since that backup are lost
 
@@ -528,20 +524,8 @@ sparkwing: upgrade the installed CLI (`sparkwing update`); store schema version 
 
 sparkwing: store schema version 59 baseline digest "<recorded-digest>" differs from this binary's "<binary-digest>"; back up the store and use a binary matching it; this build cannot upgrade it; preserve secrets, configured identities and automation before any reset, and review billing records separately; to start fresh, move <path> and any <path>-wal and <path>-shm files aside and start again
 
-sparkwing: store schema version 59 baseline digest "<missing>" differs from this binary's "<binary-digest>"; back up the store and use a binary matching it; this build cannot upgrade it; preserve secrets, configured identities and automation before any reset, and review billing records separately; to start fresh, point the server at an empty database and start again
+sparkwing: store schema version 59 baseline digest "<recorded-digest>" differs from this binary's "<binary-digest>"; back up the store and use a binary matching it; this build cannot upgrade it; preserve secrets, configured identities and automation before any reset, and review billing records separately; to start fresh, point the server at an empty database and start again
+
+sparkwing: this store holds OIDC audit rows with raw audience and subject text, so it was left unchanged; start the Sparkwing v0.99.0 controller on it once with the usual secrets key, which replaces that text with digests, then start this binary
 ```
 <!-- END GENERATED SCHEMA ERRORS -->
-
-### OIDC audit privacy after restore
-
-Restore schema-39-or-older databases with a schema-40-or-newer controller and the
-external secrets keyring. The controller scrubs historical raw OIDC audience and
-subject fields before serving. A completed schema-40 backup already holds keyed
-digests. Preserve retired external keys separately if candidate matching must
-remain possible for its audit horizon. Key rotation does not rewrite audit rows.
-
-The schema upgrade's SQLite `.bak` copy predates the scrub and contains raw
-values. SQLite free pages, WAL, PostgreSQL dead tuples, older snapshots and replicas may also retain
-raw bytes. Retire these copies under the deployment's retention policy. Logical
-scrubbing does not promise physical erasure of every storage copy. See
-[audit investigation](oidc.md#audit-investigation) for the matching and key-access limits.

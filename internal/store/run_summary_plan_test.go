@@ -95,7 +95,7 @@ func TestRunAdmissionsWriteListingInputsWithTheirSource(t *testing.T) {
 				t.Errorf("%s: run admission omits list_inputs_json", stmt.pos)
 			}
 		}
-		if update.MatchString(stmt.text) || (stmt.key != "backfillRunListInputs" && updateProjection.MatchString(stmt.text)) {
+		if update.MatchString(stmt.text) || updateProjection.MatchString(stmt.text) {
 			t.Errorf("%s: sealed run inputs change after admission", stmt.pos)
 		}
 	}

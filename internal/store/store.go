@@ -1408,7 +1408,6 @@ func ExpectedSchemaVersion() int { return expectedSchemaVersion }
 // baseline, so each takes this lock before looking.
 const migrateAdvisoryLock = `SELECT pg_advisory_xact_lock(hashtext('sparkwing_migrate'))`
 
-// safety: path names the SQLite file in refusals, since nothing upgrades a store at another version.
 func (s *Store) migrate(ctx context.Context, path string) error {
 	if s.dialect == DialectPostgres {
 		return s.createBaseline(ctx, path)
@@ -1456,9 +1455,6 @@ func (s *Store) createBaseline(ctx context.Context, path string) error {
 		if err := verifySchemaBaseline(ctx, tx, path); err != nil {
 			return err
 		}
-		if err := tx.operator.migrateRunnerLabelsTx(ctx, tx); err != nil {
-			return err
-		}
 		return tx.Commit()
 	case 0:
 		empty, err := databaseEmpty(ctx, tx)
@@ -1477,9 +1473,6 @@ func (s *Store) createBaseline(ctx context.Context, path string) error {
 			return schemaMismatchError(version, path)
 		}
 		if err := upgradeSchemaTx(ctx, tx, version, path); err != nil {
-			return err
-		}
-		if err := tx.operator.migrateRunnerLabelsTx(ctx, tx); err != nil {
 			return err
 		}
 		if err := tx.Commit(); err != nil { //nolint:contextcheck // Commit uses the context captured by beginTx.

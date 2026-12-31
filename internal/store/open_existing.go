@@ -77,24 +77,12 @@ func (s *Store) requireCurrentSchema(ctx context.Context, label, path string) (e
 			return err
 		}
 	}
-	exists := `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'sparkwing_schema_version'`
-	if s.dialect == DialectPostgres {
-		exists = `SELECT COUNT(*) FROM (SELECT to_regclass('sparkwing_schema_version') AS t) r WHERE r.t IS NOT NULL`
-	}
-	var n, version int
-	if err := tx.QueryRowContext(ctx, exists).Scan(&n); err != nil {
+	version, err := recordedSchemaVersion(ctx, tx)
+	if err != nil {
 		return fmt.Errorf("open existing store %s: %w", label, err)
 	}
-	if n > 0 {
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM sparkwing_schema_version`).Scan(&version); err != nil {
-			return fmt.Errorf("open existing store %s: %w", label, err)
-		}
-	}
-	if version > expectedSchemaVersion {
-		return schemaMismatchError(version, path)
-	}
 	if version > 0 && version != expectedSchemaVersion {
-		return schemaMismatchError(version, "recreate only a disposable store")
+		return schemaMismatchError(version, path)
 	}
 	if version != expectedSchemaVersion {
 		return fmt.Errorf("open existing store: %s holds no Sparkwing store at schema version %d (found %d); point this at the controller's own store", label, expectedSchemaVersion, version)

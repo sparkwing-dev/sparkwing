@@ -87,8 +87,5 @@ func (s *Store) configurePolicyOptions(ctx context.Context, opts []Option) error
 			s.configurePolicies(policies)
 		}
 	}
-	if s.auditDigests != nil {
-		return s.AsOperator().reconcileOIDCAudit(ctx)
-	}
 	return nil
 }

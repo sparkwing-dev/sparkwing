@@ -10,7 +10,11 @@ import (
 func TestRunRevisionTracksOwnerVisibleWriteFamilies(t *testing.T) {
 	tenant, _, _ := stateFixture(t)
 	if err := tenant.s.inTx(t.Context(), func(tx *storeTx) error {
-		return tx.operator.upgradeOwnerSnapshotTriggers(t.Context(), tx)
+		if err := installOwnerSnapshotTriggers(t.Context(), tx); err != nil {
+			return err
+		}
+		_, err := tx.execContext(t.Context(), `INSERT INTO run_revisions(team,run_id,epoch,revision,topology) SELECT team,id,lower(hex(randomblob(16))),0,0 FROM runs WHERE finished_at IS NULL`)
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +65,11 @@ func TestOwnerRowsRefusesAPreviousOwnersBaseline(t *testing.T) {
 	s, demand := unitClaimFixture(t)
 	tenant := &Tenant{s: s, team: "a"}
 	if err := s.inTx(t.Context(), func(tx *storeTx) error {
-		return tx.operator.upgradeOwnerSnapshotTriggers(t.Context(), tx)
+		if err := installOwnerSnapshotTriggers(t.Context(), tx); err != nil {
+			return err
+		}
+		_, err := tx.execContext(t.Context(), `INSERT INTO run_revisions(team,run_id,epoch,revision,topology) SELECT team,id,lower(hex(randomblob(16))),0,0 FROM runs WHERE finished_at IS NULL`)
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}

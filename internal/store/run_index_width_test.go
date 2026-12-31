@@ -29,7 +29,7 @@ func TestRunsWithLongRepositoryBranchAndPipelineUpgradeAndAdmit(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	schema45Store(t, target)
+	schema58Store(t, target)
 	location, dialect, body := target.Path(), store.DialectSQLite, `X'7B7D'`
 	if location == "" {
 		location, dialect, body = target.DSN(), store.DialectPostgres, `decode('7b7d','hex')`
@@ -39,7 +39,7 @@ func TestRunsWithLongRepositoryBranchAndPipelineUpgradeAndAdmit(t *testing.T) {
 VALUES ('acme','long',1,'`+pipeline+`','running',`+body+`,'h',1,'git:example.com/`+path+`','example.com/`+path+`','`+branch+`','0123456789abcdef0123456789abcdef01234567','host','execute','account',1,1,'r30',30)`)
 	upgraded, err := target.TryOpen()
 	if err != nil {
-		t.Fatalf("schema 46 upgrade over a long run: %v", err)
+		t.Fatalf("schema upgrade over a long run: %v", err)
 	}
 	t.Cleanup(func() { _ = upgraded.Close() })
 	_, _, err = storePlanSealRequestFor(t.Context(), upgraded, "longrepo", false, func(in *store.IntakeRequest, _ *nodewire.PlanDoc) {

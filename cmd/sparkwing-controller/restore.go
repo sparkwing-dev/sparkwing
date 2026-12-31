@@ -93,11 +93,7 @@ func runRestore(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return store.Policies{}, err
 		}
-		digests, ok := selected.(store.OIDCAuditDigester)
-		if !ok {
-			return store.Policies{}, errors.New("restore requires an OIDC audit digest keyring")
-		}
-		return store.Policies{RunEnvironment: selected, AuditDigests: digests}, nil
+		return store.Policies{RunEnvironment: selected}, nil
 	}))
 	if err != nil {
 		return err

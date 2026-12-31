@@ -90,18 +90,6 @@ func TestRegisteredRunnerRequiresEveryRequestedLabel(t *testing.T) {
 	if _, err := st.AsOperator().ConfigureRunnerLabels(t.Context(), "a", "capacity-machine", "member", &allowed); err != nil {
 		t.Fatal(err)
 	}
-	engineSQL(t, st, `UPDATE capabilities SET authority_json=CAST(json_remove(CAST(authority_json AS TEXT),'$.origin.allowed_labels') AS BLOB),advertised_labels_json=? WHERE prefix=?`, []byte(`["team-4cpu","tool:terraform"]`), issued.Capability.Prefix)
-	migrated, err := store.Open(t.Context(), strings.TrimPrefix(connection.Target, "sqlite:"), fixture.option(original.deployment, nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := migrated.Close(); err != nil {
-		t.Fatal(err)
-	}
-	got, err := st.AsOperator().ConfigureRunnerLabels(t.Context(), "a", "capacity-machine", "member", nil)
-	if err != nil || !slices.Equal(got, allowed) {
-		t.Fatalf("migrated allowed labels: %v %v", got, err)
-	}
 	engineClaimHTTP(t, handler, bearer, "POST", "/api/v1/runners/claim", `{"runner_version":"v1.2.3","kinds":["node"],"labels":["deploy-prod"]}`, 403)
 	empty := []string{}
 	if _, err := st.AsOperator().ConfigureRunnerLabels(t.Context(), "a", "capacity-machine", "member", &empty); err != nil {

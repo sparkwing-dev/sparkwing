@@ -451,8 +451,7 @@ history use the same keyring and argument envelopes. Each binds the team,
 schedule or fire ID and column kind. A fire also binds its schedule ID. Whole
 document envelopes have a numeric `argument_document_version`, which distinguishes
 them from string-valued argument maps even when an argument is named
-`sealed_arguments` or `body`. Store schema 41 prevents older binaries from
-misreading these envelopes.
+`sealed_arguments` or `body`.
 A listing that meets a run whose envelope cannot be
 opened shows that run's argument values as `(unavailable)` and lists the other
 runs; reading that run's status, or anything that needs its values such as a

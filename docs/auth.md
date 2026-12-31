@@ -1111,8 +1111,7 @@ identity erasure. Financial records remain for accounting. Sparkwing Cloud keeps
 account IDs in audit records for 400 days for security and abuse investigation.
 Self-hosted operators configure their own audit horizon. OIDC audit rows retain
 keyed audience and subject digests, their key ID, and fixed tracing identifiers.
-They contain no raw OIDC audience or subject after the controller completes
-schema 40 reconciliation. An operator holding the external key and a candidate
+They contain no raw OIDC audience or subject. An operator holding the external key and a candidate
 can still confirm a match. This retained evidence is pseudonymous, so deletion
 does not promise that it cannot be linked to a known candidate. See [audit
 investigation](oidc.md#audit-investigation).

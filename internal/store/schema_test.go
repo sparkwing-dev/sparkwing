@@ -460,7 +460,7 @@ func TestOlderSchemaRequiresBackupBeforeDiscard(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := st.DB().Exec(storetest.Rebind(st,
-		`UPDATE sparkwing_schema_version SET version = ?`), 29); err != nil {
+		`UPDATE sparkwing_schema_version SET version = ?`), 57); err != nil {
 		t.Fatal(err)
 	}
 	remedy := []string{"move ", "-wal", "-shm", "aside"}

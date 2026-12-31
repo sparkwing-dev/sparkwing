@@ -57,63 +57,8 @@ func TestSchemaBaselineDigestRefusesChangedBaseline(t *testing.T) {
 	}
 }
 
-func TestSchemaBaselineDigestLegacy(t *testing.T) {
-	for _, missing := range []string{"", "TABLE source_uploads", "VIEW warm_pool_desired", "INDEX idx_runs_push_claim"} {
-		t.Run("missing_"+missing, func(t *testing.T) {
-			target := storetest.New(t)
-			st := target.Open(t)
-			expected := readSchemaBaselineDigest(t, st)
-			if _, err := st.DB().Exec(`ALTER TABLE sparkwing_schema_version DROP COLUMN baseline_digest`); err != nil {
-				t.Fatal(err)
-			}
-			if missing != "" {
-				if _, err := st.DB().Exec(`DROP ` + missing); err != nil {
-					t.Fatal(err)
-				}
-			}
-			reopened, err := target.TryOpen()
-			if missing != "" {
-				if err == nil {
-					if closeErr := reopened.Close(); closeErr != nil {
-						t.Fatal(closeErr)
-					}
-					t.Fatal("opened an incomplete legacy baseline")
-				}
-				for _, want := range []string{"<missing>", expected, "missing baseline object", strings.ToLower(missing), "back up the store", "to start fresh,"} {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("refusal %q omits %q", err, want)
-					}
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if closeErr := reopened.Close(); closeErr != nil {
-				t.Fatal(closeErr)
-			}
-			// safety: a separate open proves the legacy stamp committed.
-			if got := readSchemaBaselineDigest(t, target.Open(t)); got != expected {
-				t.Fatalf("legacy baseline digest = %q, want %q", got, expected)
-			}
-		})
-	}
-}
-
-func TestSchemaBaselineDigestLegacyEmpty(t *testing.T) {
-	target := storetest.New(t)
-	st := target.Open(t)
-	expected := readSchemaBaselineDigest(t, st)
-	if _, err := st.DB().Exec(`UPDATE sparkwing_schema_version SET baseline_digest = ''`); err != nil {
-		t.Fatal(err)
-	}
-	if got := readSchemaBaselineDigest(t, target.Open(t)); got != expected {
-		t.Fatalf("legacy baseline digest = %q, want %q", got, expected)
-	}
-}
-
 func TestOpenExistingSchemaBaselineDigest(t *testing.T) {
-	for _, state := range []string{"matching", "different", "legacy", "missing"} {
+	for _, state := range []string{"matching", "different"} {
 		t.Run(state, func(t *testing.T) {
 			target := storetest.New(t)
 			st := target.Open(t)
@@ -126,18 +71,8 @@ func TestOpenExistingSchemaBaselineDigest(t *testing.T) {
 				location = strings.TrimPrefix(id.Target, "sqlite:")
 			}
 			expected := readSchemaBaselineDigest(t, st)
-			var statements []string
-			switch state {
-			case "different":
-				statements = []string{`UPDATE sparkwing_schema_version SET baseline_digest = 'different'`}
-			case "legacy", "missing":
-				statements = []string{`ALTER TABLE sparkwing_schema_version DROP COLUMN baseline_digest`}
-				if state == "missing" {
-					statements = append(statements, `DROP VIEW warm_pool_desired`)
-				}
-			}
-			for _, statement := range statements {
-				if _, err := st.DB().Exec(statement); err != nil {
+			if state == "different" {
+				if _, err := st.DB().Exec(`UPDATE sparkwing_schema_version SET baseline_digest = 'different'`); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -145,7 +80,7 @@ func TestOpenExistingSchemaBaselineDigest(t *testing.T) {
 			if err == nil {
 				defer func() { _ = reopened.Close() }()
 			}
-			if state == "different" || state == "missing" {
+			if state == "different" {
 				if err == nil || !strings.Contains(err.Error(), expected) || !strings.Contains(err.Error(), "back up the store") {
 					t.Fatalf("OpenExisting error = %v, want baseline refusal and remedy", err)
 				}
@@ -162,30 +97,23 @@ func TestOpenExistingSchemaBaselineDigest(t *testing.T) {
 }
 
 func TestSchemaBaselinePostgresSearchPath(t *testing.T) {
-	for _, legacy := range []bool{false, true} {
-		target := storetest.NewPostgres(t)
-		st := target.Open(t)
-		expected := readSchemaBaselineDigest(t, st)
-		if legacy {
-			if _, err := st.DB().Exec(`ALTER TABLE sparkwing_schema_version DROP COLUMN baseline_digest`); err != nil {
-				t.Fatal(err)
-			}
-		}
-		empty, _ := url.Parse(storetest.NewPostgres(t).DSN())
-		u, _ := url.Parse(target.DSN())
-		q := u.Query()
-		q.Set("search_path", empty.Query().Get("search_path")+","+q.Get("search_path"))
-		u.RawQuery = q.Encode()
-		reopened, err := store.OpenPostgres(t.Context(), u.String())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := reopened.Close(); err != nil {
-			t.Fatal(err)
-		}
-		if got := readSchemaBaselineDigest(t, st); got != expected {
-			t.Fatalf("baseline digest = %q, want %q", got, expected)
-		}
+	target := storetest.NewPostgres(t)
+	st := target.Open(t)
+	expected := readSchemaBaselineDigest(t, st)
+	empty, _ := url.Parse(storetest.NewPostgres(t).DSN())
+	u, _ := url.Parse(target.DSN())
+	q := u.Query()
+	q.Set("search_path", empty.Query().Get("search_path")+","+q.Get("search_path"))
+	u.RawQuery = q.Encode()
+	reopened, err := store.OpenPostgres(t.Context(), u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reopened.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := readSchemaBaselineDigest(t, st); got != expected {
+		t.Fatalf("baseline digest = %q, want %q", got, expected)
 	}
 }
 
