@@ -665,7 +665,7 @@ func TestResizeTotals_GrowthGrantsWaiterThatNowFitsOnce(t *testing.T) {
 			waiter: Request{ID: "waiter", Cores: 2, StrictCores: true}, headroom: 3.2, grow: 4,
 		},
 		{
-			name: "strict waiter kept by a refused shrink", total: 4, holder: Request{ID: "holder", Cores: 2, StrictCores: true},
+			name: "strict waiter on a larger machine", total: 4, holder: Request{ID: "holder", Cores: 2, StrictCores: true},
 			waiter: Request{ID: "waiter", Cores: 3, StrictCores: true}, headroom: 12.8, grow: 16,
 		},
 		{

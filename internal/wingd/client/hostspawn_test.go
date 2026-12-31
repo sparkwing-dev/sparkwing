@@ -225,7 +225,7 @@ func TestFirstHostingRelease_NamesAHostingCapableRelease(t *testing.T) {
 		t.Skipf("git tag --list: %v (not a checkout with tags; the release pipeline carries the same check)", err)
 	}
 	if strings.TrimSpace(string(out)) == "" {
-		return
+		t.Skipf("this checkout has no %s tag, so the release it names cannot be read", firstHostingRelease)
 	}
 	const marker = "internal/wingd/supervise/supervise.go"
 	probe := testgit.Command("git", "cat-file", "-e", firstHostingRelease+":"+marker)

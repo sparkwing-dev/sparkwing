@@ -103,6 +103,17 @@ func admissionHTTPCall(t *testing.T, d *Daemon, method, path string, input any) 
 	return response
 }
 
+// safety: the answer goes back unread, because only the test's own goroutine may fail the test.
+func pollAdmission(t *testing.T, d *Daemon, path string, answers chan<- *httptest.ResponseRecorder) {
+	t.Helper()
+	request := admissionHTTPRequest(t, t.Context(), http.MethodGet, path+"?wait=true", nil)
+	go func() {
+		response := httptest.NewRecorder()
+		d.admissionHTTP(http.NotFoundHandler()).ServeHTTP(response, request)
+		answers <- response
+	}()
+}
+
 func admissionResponse(t *testing.T, response *httptest.ResponseRecorder) AdmissionHTTPState {
 	t.Helper()
 	if response.Code != http.StatusOK {
@@ -212,14 +223,12 @@ func TestMachineAdmissionLongPollWakesAndDroppedPollKeepsArrival(t *testing.T) {
 		if replay.Arrival != waiting.Arrival || replay.Queued == nil {
 			t.Fatal("dropped poll lost queue position")
 		}
-		promoted := make(chan AdmissionHTTPState, 1)
-		go func() {
-			promoted <- admissionResponse(t, admissionHTTPCall(t, d, http.MethodGet, "/requests/"+waiting.ID+"?wait=true", nil))
-		}()
+		promoted := make(chan *httptest.ResponseRecorder, 1)
+		pollAdmission(t, d, "/requests/"+waiting.ID, promoted)
 		synctest.Wait()
 		start := time.Now()
 		admissionResponse(t, admissionHTTPCall(t, d, http.MethodDelete, "/requests/"+held.ID, nil))
-		got := <-promoted
+		got := admissionResponse(t, <-promoted)
 		if got.Grant == nil || time.Since(start) != 0 {
 			t.Fatalf("poll did not wake at commit: %+v", got)
 		}
@@ -279,37 +288,6 @@ func waitingBirth(t *testing.T) string {
 	return birth
 }
 
-func TestMachineAdmissionLeaseWatchMeasuresCommitToCancel(t *testing.T) {
-	owned, err := teststore.Open(t, filepath.Join(t.TempDir(), "state.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := owned.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	persistence := &admissionTimedStore{MachineAdmissionStore: owned}
-	d := newHTTPAdmissionTest(t, persistence)
-	held := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "watched", 2)))
-	result := make(chan AdmissionHTTPState, 1)
-	go func() {
-		result <- admissionResponse(t, admissionHTTPCall(t, d, http.MethodGet, "/requests/"+held.ID+"/watch?wait=true", nil))
-	}()
-	response := admissionHTTPCall(t, d, http.MethodPost, "/cancel", wingwire.CancelLease{RunID: "watched"})
-	if response.Code != http.StatusOK {
-		t.Fatalf("cancel: %s", response.Body.String())
-	}
-	got := <-result
-	persistence.mu.Lock()
-	latency := time.Since(persistence.committed)
-	persistence.mu.Unlock()
-	t.Logf("cancel commit to lease watch: %s", latency)
-	if got.Cancel == nil {
-		t.Fatalf("cancel notification %+v after %s", got, latency)
-	}
-}
-
 func TestMachineAdmissionRejectsBrowserPeerAndWrongProcessBirth(t *testing.T) {
 	d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
 	request := admissionHTTPRequest(t, t.Context(), http.MethodPost, "/requests", admissionTestInput(t, "browser", 1))
@@ -364,10 +342,8 @@ func TestMachineAdmissionPollIgnoresAnEmptyHintAndReportsThePositionAtItsEnd(t *
 		admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "first", 2)))
 		queued := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "second", 2)))
 		start := time.Now()
-		observed := make(chan AdmissionHTTPState, 1)
-		go func() {
-			observed <- admissionResponse(t, admissionHTTPCall(t, d, http.MethodGet, "/requests/"+queued.ID+"?wait=true", nil))
-		}()
+		observed := make(chan *httptest.ResponseRecorder, 1)
+		pollAdmission(t, d, "/requests/"+queued.ID, observed)
 		synctest.Wait()
 		d.mu.Lock()
 		close(d.admissionChanged)
@@ -376,11 +352,11 @@ func TestMachineAdmissionPollIgnoresAnEmptyHintAndReportsThePositionAtItsEnd(t *
 		synctest.Wait()
 		select {
 		case got := <-observed:
-			t.Fatalf("hint changed durable outcome: %+v", got)
+			t.Fatalf("hint changed durable outcome: %s", got.Body)
 		default:
 		}
 		admissionResponse(t, admissionHTTPCall(t, d, http.MethodDelete, "/requests/"+holder.ID, nil))
-		got := <-observed
+		got := admissionResponse(t, <-observed)
 		if got.Queued == nil || got.Queued.Position != 1 || got.Arrival != queued.Arrival || time.Since(start) != 20*time.Second {
 			t.Fatalf("poll ended after %v with %+v", time.Since(start), got)
 		}
@@ -453,22 +429,6 @@ func TestMachineAdmissionOldPinNamesBothVersionsAndUpgrade(t *testing.T) {
 	}
 }
 
-type admissionTimedStore struct {
-	MachineAdmissionStore
-	mu        sync.Mutex
-	committed time.Time
-}
-
-func (s *admissionTimedStore) SaveMachineAdmissionWithArrivals(ctx context.Context, data []byte, arrivals map[string]uint64) error {
-	if err := s.MachineAdmissionStore.SaveMachineAdmissionWithArrivals(ctx, data, arrivals); err != nil {
-		return err
-	}
-	s.mu.Lock()
-	s.committed = time.Now()
-	s.mu.Unlock()
-	return nil
-}
-
 func TestMachineAdmissionRejectsEmptyCancellationKey(t *testing.T) {
 	persistence := &admissionMemoryStore{}
 	d := newHTTPAdmissionTest(t, persistence)
@@ -532,16 +492,14 @@ func TestMachineAdmissionLeaseWatchCancellationWakesAtCommit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
 		held := admissionResponse(t, admissionHTTPCall(t, d, http.MethodPost, "/requests", admissionTestInput(t, "watched", 2)))
-		observed := make(chan AdmissionHTTPState, 1)
-		go func() {
-			observed <- admissionResponse(t, admissionHTTPCall(t, d, http.MethodGet, "/requests/"+held.ID+"/watch?wait=true", nil))
-		}()
+		observed := make(chan *httptest.ResponseRecorder, 1)
+		pollAdmission(t, d, "/requests/"+held.ID+"/watch", observed)
 		synctest.Wait()
 		start := time.Now()
 		if err := d.cancelCommittedRunAdmission(t.Context(), "watched"); err != nil {
 			t.Fatal(err)
 		}
-		got := <-observed
+		got := admissionResponse(t, <-observed)
 		if got.Cancel == nil || time.Since(start) != 0 {
 			t.Fatalf("watch missed cancellation commit: %+v after %s", got, time.Since(start))
 		}

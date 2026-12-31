@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -317,10 +316,7 @@ func TestLocalRuntimeWrongHomeNeverOpensIt(t *testing.T) {
 }
 
 func TestInstalledLocalRuntimeRemainsIdleUntilStopped(t *testing.T) {
-	// safety: Go's process-wide signal goroutine must start outside a synctest bubble.
-	interrupt := make(chan os.Signal, 1)
-	signal.Notify(interrupt, os.Interrupt)
-	signal.Stop(interrupt)
+	initIdleTestSignals()
 	synctest.Test(t, func(t *testing.T) {
 		f := &runtimeControllerFixture{}
 		r := newRuntimeFixture(t, f)
@@ -461,9 +457,7 @@ func TestLocalRuntimeCancellationJoinsReconciliation(t *testing.T) {
 }
 
 func TestLocalRuntimeReadinessDoesNotWaitForConsumerPreparation(t *testing.T) {
-	interrupt := make(chan os.Signal, 1)
-	signal.Notify(interrupt, os.Interrupt)
-	signal.Stop(interrupt)
+	initIdleTestSignals()
 	synctest.Test(t, func(t *testing.T) {
 		preparing := make(chan struct{})
 		f := &runtimeControllerFixture{background: func(ctx context.Context, _ LocalReports) error {
@@ -503,9 +497,7 @@ func TestLocalRuntimeReadinessDoesNotWaitForConsumerPreparation(t *testing.T) {
 }
 
 func TestLocalRuntimeDefersConsumersUntilPrivateAPIReady(t *testing.T) {
-	interrupt := make(chan os.Signal, 1)
-	signal.Notify(interrupt, os.Interrupt)
-	signal.Stop(interrupt)
+	initIdleTestSignals()
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		entered, release, consumed := make(chan struct{}), make(chan struct{}), make(chan struct{})

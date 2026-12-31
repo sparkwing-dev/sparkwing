@@ -82,7 +82,7 @@ func TestDarwinFreeMemory_ExhaustedMachineIsAReading(t *testing.T) {
 	}
 }
 
-func TestSampleHost_NeverClaimsAMeasurementItDoesNotHave(t *testing.T) {
+func TestSampleHost_MeasuresLiveMemory(t *testing.T) {
 	stat, err := sampleHost()
 	if err != nil {
 		t.Fatalf("sample host: %v", err)

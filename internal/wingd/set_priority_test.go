@@ -55,7 +55,7 @@ func TestSetPriority_WaiterIsReRankedAndAdmitted(t *testing.T) {
 	hogLease := mustAcquire(t, hog, coreReq("hog", 3))
 
 	first := ensure(t, home, "")
-	firstPositions, firstResult := acquireAsync(t, first, coreReq("first", 3))
+	firstPositions, _ := acquireAsync(t, first, coreReq("first", 3))
 	waitForQueue(t, firstPositions)
 	second := ensure(t, home, "")
 	secondPositions, secondResult := acquireAsync(t, second, coreReq("second", 1))
@@ -85,7 +85,6 @@ func TestSetPriority_WaiterIsReRankedAndAdmitted(t *testing.T) {
 	if len(qs.Waiters) != 1 {
 		t.Fatalf("waiters = %+v, want only the run second overtook", qs.Waiters)
 	}
-	_ = firstResult
 }
 
 func TestSetPriority_HolderReportsThatOnlyItsLaterNodesMove(t *testing.T) {
@@ -195,11 +194,10 @@ func TestSetPriority_OverrideIsPersistedForTheNextDaemon(t *testing.T) {
 	td := startDaemon(t, wingd.Config{Home: home, Sampler: newFakeSampler(4, 8<<30)})
 
 	holder := ensure(t, home, "")
-	lease := mustAcquire(t, holder, coreReq("survivor", 1))
+	mustAcquire(t, holder, coreReq("survivor", 1))
 	if ack := setPriority(t, home, "survivor", 8, ""); !ack.Found {
 		t.Fatalf("ack = %+v, want found", ack)
 	}
-	_ = lease
 
 	td.stop()
 	if err := td.waitExit(t, 5*time.Second); err != nil {

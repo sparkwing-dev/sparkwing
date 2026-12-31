@@ -61,7 +61,6 @@ func openAdmissionStateDB(t *testing.T) *failingAdmissionStore {
 
 // safety: every PID this hands out is above pid_max, so no real process can be named.
 type simulatedProcesses struct {
-	t       *testing.T
 	births  map[int]string
 	failing map[int]bool
 	next    int
@@ -69,7 +68,7 @@ type simulatedProcesses struct {
 }
 
 func newSimulatedProcesses(t *testing.T) *simulatedProcesses {
-	return &simulatedProcesses{t: t, births: map[int]string{os.Getpid(): waitingBirth(t)}, failing: map[int]bool{}, next: 1 << 22}
+	return &simulatedProcesses{births: map[int]string{os.Getpid(): waitingBirth(t)}, failing: map[int]bool{}, next: 1 << 22}
 }
 
 func (p *simulatedProcesses) spawn() int {

@@ -8,11 +8,10 @@ import (
 
 func TestWeighted_PromotionBackfillsPastNonFittingHeavyHead(t *testing.T) {
 	l := testLedger(t, 0, 8)
-	heavyHolder := mustGrant(t, l, Request{ID: "holder-heavy", MemoryBytes: 6})
+	mustGrant(t, l, Request{ID: "holder-heavy", MemoryBytes: 6})
 	lightHolder := mustGrant(t, l, Request{ID: "holder-light", MemoryBytes: 2})
 	mustQueue(t, l, Request{ID: "heavy", MemoryBytes: 6})
 	mustQueue(t, l, Request{ID: "light", MemoryBytes: 2})
-	_ = heavyHolder
 
 	events := mustRelease(t, l, lightHolder.ID)
 	wantKinds(t, events, EventReleased, EventBackfilled, EventPromoted)
@@ -144,9 +143,7 @@ func TestInteractiveBurstAllowsOneBoundedCPUOvercommit(t *testing.T) {
 	mustGrant(t, l, Request{ID: "heavy-1", Cores: 5, MemoryBytes: 3 << 30, StrictCores: true})
 	mustGrant(t, l, Request{ID: "heavy-2", Cores: 5, MemoryBytes: 3 << 30, StrictCores: true})
 	burst := mustGrant(t, l, Request{ID: "interactive", Cores: 1, MemoryBytes: 1 << 30, StrictCores: true, BurstCores: true})
-	if pos := mustQueue(t, l, Request{ID: "second-burst", Cores: 0.5, BurstCores: true}); pos < 0 {
-		t.Fatalf("second burst position = %d", pos)
-	}
+	mustQueue(t, l, Request{ID: "second-burst", Cores: 0.5, BurstCores: true})
 	restored := restoreRoundTrip(t, l)
 	if got := restored.Snapshot().Leases; len(got) != 3 || !got[2].BurstCores {
 		t.Fatalf("restored leases = %+v", got)
@@ -166,9 +163,7 @@ func TestInteractiveBurstDoesNotRelaxMemory(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustGrant(t, l, Request{ID: "heavy", Cores: 10, MemoryBytes: 8 << 30})
-	if pos := mustQueue(t, l, Request{ID: "interactive", Cores: 1, MemoryBytes: 1, BurstCores: true}); pos < 0 {
-		t.Fatalf("memory-bound burst position = %d", pos)
-	}
+	mustQueue(t, l, Request{ID: "interactive", Cores: 1, MemoryBytes: 1, BurstCores: true})
 }
 
 func TestWeighted_ProtectedWaiterAllowsBackfillInsideReservedCapacity(t *testing.T) {
@@ -178,13 +173,12 @@ func TestWeighted_ProtectedWaiterAllowsBackfillInsideReservedCapacity(t *testing
 	first := mustGrant(t, l, Request{ID: "light-1", Cores: 2})
 	mustRelease(t, l, first.ID)
 
-	second := mustGrant(t, l, Request{ID: "light-2", Cores: 2})
+	mustGrant(t, l, Request{ID: "light-2", Cores: 2})
 	events := mustRelease(t, l, older.ID)
 	wantKinds(t, events, EventReleased, EventPromoted)
 	if events[1].RequestID != "protected" {
 		t.Fatalf("promoted %q, want protected while light-2 still holds reserved spare capacity", events[1].RequestID)
 	}
-	_ = second
 }
 
 func TestWeighted_QueuedBackfillPromotesOnlyWithinTheHeadsReservation(t *testing.T) {
@@ -238,8 +232,8 @@ func TestPriority_PromotesHighPriorityWaiterBeforeLowerPriorityQueue(t *testing.
 
 func TestServiceOrderKeepsEqualPriorityDescendantsBehindEarlierWaiters(t *testing.T) {
 	l := arrivalOrderLedger(t, 1)
-	older := mustGrant(t, l, Request{ID: "owner-older"})
-	newer := mustGrant(t, l, Request{ID: "owner-newer"})
+	mustGrant(t, l, Request{ID: "owner-older"})
+	mustGrant(t, l, Request{ID: "owner-newer"})
 	holder := mustGrant(t, l, Request{ID: "holder", Cores: 1})
 
 	if pos := mustQueue(t, l, Request{ID: "newer-child", OwnerID: "owner-newer", Cores: 1}); pos != 0 {
@@ -279,9 +273,6 @@ func TestServiceOrderKeepsEqualPriorityDescendantsBehindEarlierWaiters(t *testin
 	if promoted.OwnerID != "owner-newer" || promoted.OwnerAdmit != snap.Leases[1].Admit {
 		t.Fatalf("promoted lease lost owner identity/rank: %+v", promoted)
 	}
-
-	_ = older
-	_ = newer
 }
 
 func TestServiceOrderSurvivesSustainedArrivalsFromAnOlderOwner(t *testing.T) {

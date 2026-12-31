@@ -2,8 +2,9 @@ package wingd_test
 
 import (
 	"context"
+	"maps"
 	"os"
-	"strings"
+	"regexp"
 	"testing"
 	"time"
 
@@ -79,7 +80,7 @@ func TestJournalRecordsQueueBlockerAndGrant(t *testing.T) {
 
 func TestHealthProbeProducesNoConnectionJournalRecords(t *testing.T) {
 	home := shortHome(t)
-	td := startDaemon(t, wingd.Config{Home: home})
+	td := startDaemon(t, wingd.Config{Home: home, Sampler: newFakeSampler(8, 16<<30)})
 	if err := probeHome(context.Background(), home); err != nil {
 		t.Fatal(err)
 	}
@@ -101,10 +102,12 @@ func TestHealthProbeProducesNoConnectionJournalRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	kinds := map[string]bool{}
 	for _, record := range records {
-		if strings.HasPrefix(record.Kind, "connection_") || record.Kind == "message_refused" || record.Kind == "handshake_refused" {
-			t.Fatalf("health probe produced %s: %+v", record.Kind, record)
-		}
+		kinds[record.Kind] = true
+	}
+	if want := map[string]bool{"start": true, "headroom_sample": true, "ready": true, "shutdown": true}; !maps.Equal(kinds, want) {
+		t.Fatalf("a probed controller recorded %v, want only its own lifecycle %v", kinds, want)
 	}
 }
 
@@ -149,6 +152,8 @@ func TestJournalOwnedNodeAdmissionPreservesIdentity(t *testing.T) {
 	}
 }
 
+var snakeCase = regexp.MustCompile(`^[a-z0-9_]+$`)
+
 func checkJournalDataKeys(t *testing.T, value any) {
 	t.Helper()
 	switch v := value.(type) {
@@ -156,7 +161,7 @@ func checkJournalDataKeys(t *testing.T, value any) {
 		t.Fatal("journal data contains null")
 	case map[string]any:
 		for key, child := range v {
-			if strings.ToLower(key) != key {
+			if !snakeCase.MatchString(key) {
 				t.Errorf("journal key %q is not snake_case", key)
 			}
 			checkJournalDataKeys(t, child)
