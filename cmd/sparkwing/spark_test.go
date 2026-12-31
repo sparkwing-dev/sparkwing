@@ -1,13 +1,17 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
@@ -309,4 +313,52 @@ func TestSparksListPlainReportsAFailedResolution(t *testing.T) {
 	if out != "ok\texample.com/ok\tv1.2.3\n" {
 		t.Fatalf("plain list = %q, want only the resolved library", out)
 	}
+}
+
+func TestSparksLintRefusesContentAfterTheManifest(t *testing.T) {
+	dir := writeSparkFixture(t, map[string]string{
+		"spark.json": `{"name": "s", "description": "d", "author": "a", "packages": [{"path": "p", "description": "d"}]} trailing`,
+		"p/p.go":     "package p\n",
+	})
+	if err := runSparksLintArgs([]string{"--path", dir}); err == nil || !strings.Contains(err.Error(), "invalid JSON") {
+		t.Fatalf("lint with trailing text = %v, want invalid JSON", err)
+	}
+}
+
+func TestSparksLintKeepsTheCauseOfAFailedRead(t *testing.T) {
+	dir := writeSparkFixture(t, map[string]string{"file": "x\n", "docker/go.mod/keep": "x\n"})
+	loops := runtime.GOOS != "windows"
+	if loops {
+		for _, name := range []string{"loop", "spark.json"} {
+			if err := os.Symlink(name, filepath.Join(dir, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	_, goModErr := os.ReadFile(filepath.Join(dir, "docker", "go.mod"))
+	_, loopErr := os.Stat(filepath.Join(dir, "loop"))
+	for _, tc := range []struct{ name, path, want string }{
+		{"entry is a file", "file", filepath.Join(dir, "file") + " is not a directory"},
+		{"unreadable go.mod", "docker", fmt.Sprintf("cannot read go.mod: %v", goModErr)},
+		{"uninspectable entry", "loop", fmt.Sprintf("cannot inspect directory: %v", loopErr)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.path == "loop" && !loops {
+				t.Skip("needs a symbolic link")
+			}
+			got := lintSparkEntries(dir, "modules", []sparkManifestEntry{{Path: tc.path, Module: "example.com/lib", Description: "d"}})
+			if want := []string{"modules[0] (" + tc.path + "): " + tc.want}; !slices.Equal(got, want) {
+				t.Fatalf("problems = %q, want %q", got, want)
+			}
+		})
+	}
+	t.Run("uninspectable manifest", func(t *testing.T) {
+		if !loops {
+			t.Skip("needs a symbolic link")
+		}
+		_, want := os.Stat(filepath.Join(dir, "spark.json"))
+		if err := runSparksLintArgs([]string{"--path", dir}); !errors.Is(err, syscall.ELOOP) || !strings.Contains(err.Error(), want.Error()) {
+			t.Fatalf("lint = %v, want %v", err, want)
+		}
+	})
 }
