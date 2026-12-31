@@ -75,6 +75,8 @@ async function mockController(page: Page, mock: Mock = {}) {
       } else {
         await route.fulfill({ status: 204 });
       }
+    } else if (path === "/api/v1/approvals") {
+      await route.fulfill({ json: { approvals: [] } });
     } else {
       await route.fulfill({ json: {} });
     }

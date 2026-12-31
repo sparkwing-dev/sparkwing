@@ -125,7 +125,7 @@ describe("GitHub App calls", () => {
   });
 
   it("reads an App with no installations as an empty list", async () => {
-    respond = () => json({ slug: "sparkwing" });
+    respond = () => json({ slug: "sparkwing", installations: [] });
     assert.deepEqual(await lib.getGitHubApp(), {
       slug: "sparkwing",
       installations: [],

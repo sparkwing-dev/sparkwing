@@ -48,6 +48,8 @@ async function mockController(page: Page, mock: Mock = {}) {
       }
       identities = identities.filter((id) => id.provider !== provider);
       await route.fulfill({ status: 204 });
+    } else if (path === "/api/v1/approvals") {
+      await route.fulfill({ json: { approvals: [] } });
     } else {
       await route.fulfill({ json: {} });
     }
@@ -186,6 +188,8 @@ test("a refused invitation says what happened and what to do", async ({ page }) 
         status: 409,
         json: { error: { code: "conflict", message: "this invitation has expired or was already used", details: { reason: "invitation_closed" } } },
       });
+    } else if (path === "/api/v1/approvals") {
+      await route.fulfill({ json: { approvals: [] } });
     } else {
       await route.fulfill({ json: {} });
     }

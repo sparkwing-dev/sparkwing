@@ -1,3 +1,11 @@
+export function missingList(field: string): Error {
+  return new Error(`The controller sent no ${field} list.`);
+}
+
+export function inconsistentPages(): Error {
+  return new Error("Controller returned inconsistent collection pagination");
+}
+
 // Lists used as complete inventories follow every cursor before returning.
 export async function listPages(
   path: string,
@@ -17,14 +25,15 @@ export async function listPages(
     }
     combined ??= { ...body };
     for (const field of fields) {
-      if (body[field] != null && !Array.isArray(body[field])) {
+      if (body[field] === undefined) throw missingList(field);
+      if (body[field] !== null && !Array.isArray(body[field])) {
         throw new Error(`Invalid ${field} collection`);
       }
       rows.set(field, [...(rows.get(field) ?? []), ...(body[field] ?? [])]);
     }
     const cursor = body.next_cursor ?? "";
     if (typeof cursor !== "string" || Boolean(body.truncated) !== (cursor !== "") || seen.has(cursor)) {
-      throw new Error("Controller returned inconsistent collection pagination");
+      throw inconsistentPages();
     }
     if (!cursor) break;
     seen.add(cursor);

@@ -29,6 +29,25 @@ describe("complete inventory reads", () => {
     assert.equal(calls, 2);
   });
 
+  it("refuses a page without one of its lists", async () => {
+    await assert.rejects(
+      listPages("/api/v1/schedules", ["schedules", "upcoming"], async () => Response.json({ schedules: [] })),
+      { message: "The controller sent no upcoming list." },
+    );
+  });
+
+  it("refuses a later page without its list", async () => {
+    let calls = 0;
+    await assert.rejects(listPages("/api/v1/secrets", ["secrets"], async () => ++calls === 1
+      ? Response.json({ secrets: [{ name: "A" }], next_cursor: "next", truncated: true })
+      : Response.json({})), { message: "The controller sent no secrets list." });
+  });
+
+  it("reads a null list as empty", async () => {
+    const res = await listPages("/api/v1/pipelines", ["pipelines"], async () => Response.json({ pipelines: null }));
+    assert.deepEqual(await res.json(), { pipelines: [] });
+  });
+
   it("refuses cursor cycles and inconsistent pagination", async () => {
     for (const page of [
       { members: [], next_cursor: "loop", truncated: true },

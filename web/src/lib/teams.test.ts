@@ -376,8 +376,19 @@ describe("team administration calls", () => {
       : Response.json({ members: [], next_cursor: "next/a+b", truncated: true });
     assert.deepEqual(await teams.listMembers(), rows);
     assert.equal(calls.at(-1)?.url, "/api/v1/team/members?cursor=next%2Fa%2Bb");
-    assert.deepEqual(teams.asList(null, "members"), []);
   });
+
+  it("reads a null list as empty", () => {
+    assert.deepEqual(teams.asList({ members: null }, "members"), []);
+  });
+
+  for (const body of [null, {}, { members: "none" }, { member: [] }]) {
+    it(`refuses ${JSON.stringify(body)} as a list of members`, () => {
+      assert.throws(() => teams.asList(body, "members"), {
+        message: "The controller sent no members list.",
+      });
+    });
+  }
 });
 
 describe("mintMachineToken", () => {
