@@ -88,35 +88,6 @@ func TestPublicIndexFailsClosedOnIncompleteReleaseLookup(t *testing.T) {
 	}
 }
 
-func TestIndexBootstrapRefusesSignedOrPolicyShapedInput(t *testing.T) {
-	dir := t.TempDir()
-	key := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
-	keys := []ed25519.PublicKey{key.Public().(ed25519.PublicKey)}
-	path := filepath.Join(dir, "versions.json")
-	for _, body := range []string{`{"latest":"v0.67.0","versions":["v0.67.0"],"sources":{}}`, `{"format":1,"latest":"v0.67.0","versions":[]}`, `{"latest":"v0.67.0","versions":["v0.67.0"],"minimum":{}}`} {
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		_, err := readReleaseIndex(dir, true, keys, time.Now())
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(body), &fields); err != nil {
-			t.Fatal(err)
-		}
-		if (err == nil) != (len(fields) == 3 && fields["sources"] != nil) {
-			t.Fatalf("bootstrap accepted=%v for %s: %v", err == nil, body, err)
-		}
-		if _, err := readReleaseIndex(dir, false, keys, time.Now()); err == nil {
-			t.Fatal("unsigned index accepted without bootstrap")
-		}
-	}
-	if err := os.WriteFile(filepath.Join(dir, "versions.json.sig"), []byte("invalid"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := readReleaseIndex(dir, true, keys, time.Now()); err == nil {
-		t.Fatal("bootstrap ignored an existing invalid signature")
-	}
-}
-
 func TestMergeIndependentSDKEntries(t *testing.T) {
 	index, err := engine.MergeSDKEntries(engine.VersionIndex{}, []byte(`[{"language":"typescript","version":"v0.1.0","protocol":2,"source_digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]`))
 	if err != nil || len(index.SDKs) != 1 {

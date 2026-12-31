@@ -35,7 +35,6 @@ func run(args []string) error {
 	requireVersion := fs.String("require-version", "", "published stable version that must appear in the index")
 	sdkEntries := fs.String("sdk-entries", "", "JSON array of independently published SDK entries to include in the signed index")
 	acceptedProtocols := fs.String("accepted-sdk-protocols", "2", "comma-separated SDK protocol versions accepted by the required engine")
-	bootstrapIndex := fs.Bool("bootstrap-index", false, "replace the legacy unsigned documentation index once")
 	latest := fs.String("latest-tag", "", "report whether this tag outranks the published stable releases")
 	engineBundle := fs.String("engine-bundle", "", "verify a directory named by a release version holding its SHA256SUMS, signature and linux engines")
 	if err := fs.Parse(args); err != nil {
@@ -47,10 +46,10 @@ func run(args []string) error {
 			if err != nil {
 				return err
 			}
-			_, err = readReleaseIndex(*indexOut, false, keys, time.Now().UTC())
+			_, err = readReleaseIndex(*indexOut, keys, time.Now().UTC())
 			return err
 		}
-		return publishReleaseIndex(*previousIndex, *indexOut, *requireVersion, *bootstrapIndex, *sdkEntries, *acceptedProtocols)
+		return publishReleaseIndex(*previousIndex, *indexOut, *requireVersion, *sdkEntries, *acceptedProtocols)
 	}
 	if *engineBundle != "" {
 		keys, err := releaseauth.PublicKeys()

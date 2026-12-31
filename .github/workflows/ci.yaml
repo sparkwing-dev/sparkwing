@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, tenancy]
+    branches: [main]
   # perf: pushes verify only what changed; the full suite runs nightly.
   schedule:
     - cron: "17 9 * * *"

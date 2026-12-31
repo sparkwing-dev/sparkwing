@@ -639,8 +639,7 @@ Existing clients retain their last verified index.
 
 AWS authentication uses GitHub OIDC and repository variable
 `SPARKWING_RELEASE_INDEX_ROLE_ARN`. Its role needs GetObject/PutObject on those
-two keys, ListBucket restricted to prefix `versions.json` to establish signature
-absence, and CreateInvalidation/GetInvalidation on that distribution. An empty
+two keys and CreateInvalidation/GetInvalidation on that distribution. An empty
 role variable fails the job. The website deploy must exclude both root objects
 before it is enabled. Website documentation manifests and QA indices cannot
 supply production signed policy.
@@ -653,11 +652,7 @@ gh workflow run release.yaml --repo sparkwing-dev/sparkwing --ref main \
   -f tag=v0.68.2 -F index_only=true -F verify_only=false -F publish_images=false
 ```
 
-For the first migration from the legacy unsigned website manifest only, also pass
-`-F bootstrap_index=true`. This requires `index_only=true`, a missing signature,
-and the legacy manifest shape. It never bypasses verification of an existing
-signature or a signed-policy-shaped document. Later runs require the signed
-pair. Tags without public releases are refused. Failed builds, verification-only
+Tags without public releases are refused. Failed builds, verification-only
 runs and prereleases never publish this stable index.
 
 A run retains the generated pair as `signed-release-index` for seven days,
@@ -665,7 +660,7 @@ including when an upload fails. An interrupted upload may leave mismatched
 objects and block another dispatch. Pause other index dispatches, download
 that artifact, verify it with `go run ./cmd/verify-release --verify
 --index-out <dir>`, upload both objects with the publisher's content types and
-cache lifetime, invalidate both paths, then rerun the index-only dispatch. Never bootstrap over a damaged signed policy.
+cache lifetime, invalidate both paths, then rerun the index-only dispatch.
 
 Focused evidence for index changes is `go test ./cmd/verify-release`,
 `go test ./bin -run 'TestReleaseIndex|TestTypeScriptReleaseRequiresBothNativeBridges'`,
@@ -1302,9 +1297,6 @@ file. Other syntax and workflow checks remain active.
   declares a 120-minute execution deadline inside a 130-minute hosted job,
   leaving ten minutes beyond the node deadline for setup and cleanup; the
   race-store lanes run the same pipeline and keep the same deadlines.
-  Explicit `source_ref` or `release_tag` overrides run that source's complete
-  gate graph in one hosted job, because older refs do not declare a separate
-  race job. Normal pull requests and pushes use the split jobs.
   These are liveness boundaries, not claims that either check normally takes
   that long. A failed hosted canonical run gets
   two minutes to print its stored status and the last 500 log lines from the

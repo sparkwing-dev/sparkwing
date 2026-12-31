@@ -2,17 +2,6 @@ name: Canonical gates
 
 on:
   workflow_call:
-    inputs:
-      source_ref:
-        description: Git ref whose source the canonical gates verify
-        required: false
-        type: string
-        default: ""
-      release_tag:
-        description: Immutable release tag allowed for the isolated self-pin fixture update
-        required: false
-        type: string
-        default: ""
 
 permissions:
   contents: read
@@ -28,8 +17,8 @@ jobs:
         # perf: each race-store lane races one part of internal/store on its
         # own four-core runner, so pre-release leaves that step to them.
         # perf: pushes and pull requests verify only what changed; the full suite,
-        # pre-release and the store race run nightly, on dispatch and for releases.
-        gate: ${{ (inputs.source_ref != '' || inputs.release_tag != '') && fromJSON('["gate", "pre-release"]') || ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && fromJSON('["gate", "race-touched", "pre-release", "race-store-1-of-3", "race-store-2-of-3", "race-store-3-of-3"]') || fromJSON('["gate", "race-touched"]')) }}
+        # pre-release and the store race run nightly and on dispatch.
+        gate: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && fromJSON('["gate", "race-touched", "pre-release", "race-store-1-of-3", "race-store-2-of-3", "race-store-3-of-3"]') || fromJSON('["gate", "race-touched"]') }}
     env:
       GOWORK: "auto"
     services:
@@ -56,32 +45,10 @@ jobs:
           openssl rand 32 > "$SPARKWING_SECRETS_KEY_FILE"
           printf 'SPARKWING_HOME=%s\nSPARKWING_SECRETS_KEY_FILE=%s\n' "$SPARKWING_HOME" "$SPARKWING_SECRETS_KEY_FILE" >> "$GITHUB_ENV"
 
-      - name: Checkout immutable release verifier
-        if: inputs.release_tag != ''
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-          ref: ${{ github.sha }}
-
-      - name: Copy the immutable release verifier
-        if: inputs.release_tag != ''
-        run: |
-          cp bin/check-hosted-gate-clean.sh "$RUNNER_TEMP/check-hosted-gate-clean.sh"
-          cp bin/report-hosted-run-failure.sh "$RUNNER_TEMP/report-hosted-run-failure.sh"
-          cp bin/export-hosted-run-timings.sh "$RUNNER_TEMP/export-hosted-run-timings.sh"
-
-      - name: Copy the v0.37.2 test repair
-        if: inputs.release_tag == 'v0.37.2'
-        run: |
-          cp bin/apply-release-test-repair.sh "$RUNNER_TEMP/apply-release-test-repair.sh"
-          cp .github/release-recovery/v0.37.2-test-oracle.patch "$RUNNER_TEMP/v0.37.2-test-oracle.patch"
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-          ref: ${{ inputs.source_ref || github.sha }}
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -186,38 +153,8 @@ jobs:
           test "$(git write-tree)" = "$(git rev-parse "$target_sha^{tree}")"
           git diff --quiet
 
-      - name: Prepare the immutable release self-pin fixture
-        if: matrix.gate == 'pre-release' && inputs.release_tag != ''
-        env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: |
-          set -euo pipefail
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]
-          git tag --delete -- "$RELEASE_TAG"
-          sdk_version="$(go mod edit -json | jq -r '.Require[] | select(.Path == "github.com/sparkwing-dev/sparkwing/sparkwing") | .Version')"
-          [[ "$sdk_version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]
-          go -C .sparkwing mod edit -require=github.com/sparkwing-dev/sparkwing@"$RELEASE_TAG" -require=github.com/sparkwing-dev/sparkwing/sparkwing@"$sdk_version" -dropreplace=github.com/sparkwing-dev/sparkwing -dropreplace=github.com/sparkwing-dev/sparkwing/sparkwing
-          go -C .sparkwing mod tidy
-          git add -- .sparkwing/go.mod .sparkwing/go.sum
-          go -C testdata/k8s-e2e/repo/.sparkwing mod edit -require=github.com/sparkwing-dev/sparkwing/sparkwing@"$sdk_version" -dropreplace=github.com/sparkwing-dev/sparkwing/sparkwing
-          go -C testdata/k8s-e2e/repo/.sparkwing mod tidy
-          sed -i "s/^const FallbackSDKVersion = \"[^\"]*\"$/const FallbackSDKVersion = \"$sdk_version\"/" pkg/scaffold/version.go
-          grep -Fxq "const FallbackSDKVersion = \"$sdk_version\"" pkg/scaffold/version.go
-          snapshot_dir="$(mktemp -d)"
-          trap 'rm -rf "$snapshot_dir"' EXIT
-          bash bin/regen-api-snapshot.sh "$snapshot_dir"
-          cp "$snapshot_dir/pkg_scaffold.txt" .apidiff/pkg_scaffold.txt
-          patch_oid="$(git diff HEAD --binary -- .apidiff/pkg_scaffold.txt .sparkwing/go.mod .sparkwing/go.sum pkg/scaffold/version.go testdata/k8s-e2e/repo/.sparkwing/go.mod testdata/k8s-e2e/repo/.sparkwing/go.sum | git hash-object --stdin)"
-          echo "RELEASE_SELF_PIN_PATCH_OID=$patch_oid" >>"$GITHUB_ENV"
-
-      - name: Apply the audited tagged-test repair
-        if: inputs.release_tag == 'v0.37.2'
-        env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: bash "$RUNNER_TEMP/apply-release-test-repair.sh" "$RELEASE_TAG" "$SOURCE_SHA" "$RUNNER_TEMP/v0.37.2-test-oracle.patch"
-
       - name: Pin the change base for affected checks
-        if: inputs.source_ref == '' && inputs.release_tag == '' && (github.event_name == 'push' || github.event_name == 'pull_request')
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
         env:
           CHANGE_BASE: ${{ github.event_name == 'push' && github.event.before || github.event.pull_request.base.sha }}
         run: |
@@ -231,24 +168,12 @@ jobs:
 
       - name: Run canonical gate
         if: matrix.gate == 'gate'
-        env:
-          SOURCE_REF: ${{ inputs.source_ref }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          gate_selection=()
           gate_args=()
-          if [ -z "$SOURCE_REF" ] && [ -z "$RELEASE_TAG" ]; then
-            gate_selection=(--only gate)
-            if [ "$GITHUB_EVENT_NAME" = schedule ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-              gate_args=(-- --full)
-            fi
+          if [ "$GITHUB_EVENT_NAME" = schedule ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            gate_args=(-- --full)
           fi
-          "$RUNNER_TEMP/sparkwing" run gate "${gate_selection[@]}" --run-handle-file "$RUNNER_TEMP/canonical-run.json" "${gate_args[@]}"
-          if [ "$RELEASE_TAG" = v0.37.2 ]; then
-            git apply --unidiff-zero --reverse --check "$RUNNER_TEMP/v0.37.2-test-oracle.patch"
-            git apply --unidiff-zero --reverse "$RUNNER_TEMP/v0.37.2-test-oracle.patch"
-            git diff --quiet
-          fi
+          "$RUNNER_TEMP/sparkwing" run gate --only gate --run-handle-file "$RUNNER_TEMP/canonical-run.json" "${gate_args[@]}"
 
       - name: Run canonical touched-package race
         if: matrix.gate == 'race-touched'
@@ -259,26 +184,11 @@ jobs:
         env:
           SPARKWING_REQUIRE_TOOLS: "1"
           SPARKWING_TEST_PG_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
-          SOURCE_REF: ${{ inputs.source_ref }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
           target_sha="$(git rev-parse HEAD)"
-          race_store_part=()
-          if [ -z "$SOURCE_REF" ] && [ -z "$RELEASE_TAG" ]; then
-            race_store_part=(-- --race-store-part none)
-          fi
-          "$RUNNER_TEMP/sparkwing" run pre-release --run-handle-file "$RUNNER_TEMP/canonical-run.json" "${race_store_part[@]}"
-          if [ -n "$RELEASE_TAG" ]; then
-            if [ "$RELEASE_TAG" = v0.37.2 ]; then
-              git apply --unidiff-zero --reverse --check "$RUNNER_TEMP/v0.37.2-test-oracle.patch"
-              git apply --unidiff-zero --reverse "$RUNNER_TEMP/v0.37.2-test-oracle.patch"
-              git diff --quiet HEAD -- internal/orchestrator/repo_ident_test.go
-            fi
-            bash "$RUNNER_TEMP/check-hosted-gate-clean.sh" --release-self-pin "$RELEASE_TAG" "$RELEASE_SELF_PIN_PATCH_OID" "$target_sha"
-          else
-            bash bin/check-hosted-gate-clean.sh "$target_sha"
-          fi
+          "$RUNNER_TEMP/sparkwing" run pre-release --run-handle-file "$RUNNER_TEMP/canonical-run.json" -- --race-store-part none
+          bash bin/check-hosted-gate-clean.sh "$target_sha"
 
       - name: Run canonical store race part
         if: startsWith(matrix.gate, 'race-store-')
@@ -306,12 +216,7 @@ jobs:
         if: ${{ always() }}
         continue-on-error: true
         timeout-minutes: 1
-        run: |
-          exporter="bin/export-hosted-run-timings.sh"
-          if [ -f "$RUNNER_TEMP/export-hosted-run-timings.sh" ]; then
-            exporter="$RUNNER_TEMP/export-hosted-run-timings.sh"
-          fi
-          bash "$exporter" "$RUNNER_TEMP/canonical-run.json" "$RUNNER_TEMP/sparkwing" "$RUNNER_TEMP/canonical-timings.json"
+        run: bash bin/export-hosted-run-timings.sh "$RUNNER_TEMP/canonical-run.json" "$RUNNER_TEMP/sparkwing" "$RUNNER_TEMP/canonical-timings.json"
 
       - name: Retain canonical run timings
         if: ${{ always() }}
@@ -327,12 +232,7 @@ jobs:
         if: ${{ failure() }}
         continue-on-error: true
         timeout-minutes: 2
-        run: |
-          reporter="bin/report-hosted-run-failure.sh"
-          if [ -f "$RUNNER_TEMP/report-hosted-run-failure.sh" ]; then
-            reporter="$RUNNER_TEMP/report-hosted-run-failure.sh"
-          fi
-          bash "$reporter" "$RUNNER_TEMP/canonical-run.json" "$RUNNER_TEMP/sparkwing" "$RUNNER_TEMP/canonical-run.log"
+        run: bash bin/report-hosted-run-failure.sh "$RUNNER_TEMP/canonical-run.json" "$RUNNER_TEMP/sparkwing" "$RUNNER_TEMP/canonical-run.log"
 
       - name: Retain failed canonical run log
         if: ${{ failure() }}
