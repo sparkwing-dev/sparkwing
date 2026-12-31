@@ -7,7 +7,7 @@ metadata:
   labels:
     {{- include "sparkwing-full.componentLabels" (dict "root" . "component" "controller") | nindent 4 }}
 spec:
-  replicas: {{ .Values.controller.replicas }}
+  replicas: 1
   strategy:
     type: Recreate
   selector:
@@ -114,7 +114,7 @@ spec:
             {{- with .Values.controller.limitsProfile }}
             - {{ printf "--limits-profile=%s" . | quote }}
             {{- end }}
-            {{- $bucket := .Values.controller.bucketCeiling | default dict }}
+            {{- $bucket := .Values.controller.bucketCeiling }}
             {{- range $limit := list
                   (dict "flag" "--max-bucket-bytes" "value" $bucket.maxBytes)
                   (dict "flag" "--max-bucket-objects" "value" $bucket.maxObjects)
@@ -160,14 +160,14 @@ spec:
                   (dict "flag" "--external-url" "value" $c.externalURL)
                   (dict "flag" "--oauth-redirect-uris" "value" $c.oauthRedirectURIs)
                   (dict "flag" "--operator-accounts" "value" $c.operatorAccounts)
-                  (dict "flag" "--github-client-id" "value" (($c.github | default dict).clientID))
-                  (dict "flag" "--github-app-id" "value" (($c.github | default dict).appID))
-                  (dict "flag" "--github-app-slug" "value" (($c.github | default dict).appSlug))
-                  (dict "flag" "--google-client-id" "value" (($c.google | default dict).clientID))
-                  (dict "flag" "--email-sender" "value" (($c.email | default dict).sender))
-                  (dict "flag" "--email-configuration-set" "value" (($c.email | default dict).configurationSet))
-                  (dict "flag" "--cloudfront-domain" "value" (($c.cloudfront | default dict).domain))
-                  (dict "flag" "--cloudfront-key-pair-id" "value" (($c.cloudfront | default dict).keyPairID)) }}
+                  (dict "flag" "--github-client-id" "value" $c.github.clientID)
+                  (dict "flag" "--github-app-id" "value" $c.github.appID)
+                  (dict "flag" "--github-app-slug" "value" $c.github.appSlug)
+                  (dict "flag" "--google-client-id" "value" $c.google.clientID)
+                  (dict "flag" "--email-sender" "value" $c.email.sender)
+                  (dict "flag" "--email-configuration-set" "value" $c.email.configurationSet)
+                  (dict "flag" "--cloudfront-domain" "value" $c.cloudfront.domain)
+                  (dict "flag" "--cloudfront-key-pair-id" "value" $c.cloudfront.keyPairID) }}
             {{- $value := $setting.value }}
             {{- if kindIs "float64" $value }}
             {{- $value = int64 $value }}

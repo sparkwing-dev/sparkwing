@@ -21,9 +21,6 @@
 #    webhooks. One replica is supported.
 # -----------------------------------------------------------------------
 controller:
-  # One replica is supported for both SQLite and PostgreSQL.
-  replicas: 1
-
   # What this controller is (--deployment): "local" for a single-team
   # self-hosted install, "team" for a licensed multi-team self-hosted one,
   # "cloud" for the hosted service. The controller refuses a multi-team

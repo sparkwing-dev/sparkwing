@@ -166,7 +166,7 @@ the controller reads. Empty when no credential is configured.
       (dict "ref" $c.secretsKey "path" "secrets-key")
       (dict "ref" $c.secretsPreviousKey "path" "secrets-key.previous")
       (dict "ref" $c.bootstrapAdminToken "path" "bootstrap-admin-token") -}}
-{{- with include "sparkwing-full.controller.credentialsBundle" . }}
+{{- with .Values.controller.credentialsSecret.name }}
 - secret:
     name: {{ . | quote }}
 {{- end }}
@@ -182,19 +182,11 @@ the controller reads. Empty when no credential is configured.
 {{- end }}
 
 {{/*
-The controller.credentialsSecret name, or empty. A release installed before
-the value existed has no credentialsSecret map under --reuse-values.
-*/}}
-{{- define "sparkwing-full.controller.credentialsBundle" -}}
-{{- get (.Values.controller.credentialsSecret | default dict) "name" -}}
-{{- end -}}
-
-{{/*
 "true" when the controller may receive a current secrets key: through
 secretsKey, or possibly through credentialsSecret. Empty otherwise.
 */}}
 {{- define "sparkwing-full.controller.hasSecretsKey" -}}
-{{- if or .Values.controller.secretsKey.name (include "sparkwing-full.controller.credentialsBundle" .) -}}
+{{- if or .Values.controller.secretsKey.name .Values.controller.credentialsSecret.name -}}
 true
 {{- end -}}
 {{- end -}}

@@ -6,7 +6,7 @@ Sparkwing controller and execution bundle installed.
 
 {{- $bundle := index .Values "sparkwing-runner-bundle" -}}
 Components:
-  Controller and dashboard ({{ .Values.controller.replicas }} replica) -> {{ include "sparkwing-full.controller.fullname" . }}
+  Controller and dashboard (1 replica) -> {{ include "sparkwing-full.controller.fullname" . }}
 {{- if index $bundle "enabled" }}
 {{- if index $bundle "runner" "enabled" }}
   Runner pool: {{ index $bundle "runner" "replicas" }} replica(s)
@@ -40,7 +40,7 @@ Controller in-cluster URL (for runners / external clients in the same cluster):
   {{ include "sparkwing-full.controller.serviceURL" . }}
 
 {{- if not .Values.controller.secretsKey.name }}
-{{- if include "sparkwing-full.controller.credentialsBundle" . }}
+{{- if .Values.controller.credentialsSecret.name }}
 
 NOTE: controller.credentialsSecret is set and the chart cannot see its keys.
 If it carries secrets-key, that is the live key every stored secret is sealed

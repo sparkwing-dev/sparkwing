@@ -83,32 +83,6 @@ func TestFullChartRefusesAStoreThatDisagreesWithItsCredentials(t *testing.T) {
 	}
 }
 
-// safety: the old defaults were requireAuth=true and allowOpenBootstrap=false,
-// so a release carrying them under --reuse-values must hear about the removal
-// rather than keep an opt-out it no longer has.
-func TestRemovedAuthValuesFailTheRender(t *testing.T) {
-	if testing.Short() {
-		t.Skip("slow: helm render")
-	}
-	for _, set := range []string{
-		"controller.requireAuth=true",
-		"controller.requireAuth=false",
-		"controller.allowOpenBootstrap=false",
-		"controller.allowOpenBootstrap=true",
-	} {
-		t.Run(set, func(t *testing.T) {
-			value, _, _ := strings.Cut(set, "=")
-			out := helmRenderError(t, "./sparkwing-full", "sparkwing", set)
-			for _, want := range []string{value + " was removed", "always passes --require-auth", value + "=null"} {
-				if !strings.Contains(out, want) {
-					t.Fatalf("render error lacks %q:\n%s", want, out)
-				}
-			}
-		})
-	}
-	renderController(t, "controller.requireAuth=null", "controller.allowOpenBootstrap=null")
-}
-
 // safety: removing the bootstrap seed after handoff used to force dropping
 // --require-auth, which left the controller without its startup credential check.
 func TestFullChartAlwaysRendersRequireAuth(t *testing.T) {

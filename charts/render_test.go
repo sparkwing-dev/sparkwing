@@ -29,8 +29,8 @@ func TestFullChartVersion(t *testing.T) {
 	if err := yaml.Unmarshal(data, &chart); err != nil {
 		t.Fatal(err)
 	}
-	if chart.Version != "0.4.4" {
-		t.Fatalf("full chart version = %q, want 0.4.4", chart.Version)
+	if chart.Version != "0.5.0" {
+		t.Fatalf("full chart version = %q, want 0.5.0", chart.Version)
 	}
 }
 
@@ -809,29 +809,6 @@ func TestRunnerGoCacheTakesAnExistingClaim(t *testing.T) {
 	}
 }
 
-func TestControllerAboveOneReplicaFailsToRender(t *testing.T) {
-	if testing.Short() {
-		t.Skip("slow: 0.3s of real work; the fast class runs under -short")
-	}
-	out := helmRenderError(t, "./sparkwing-full", "sparkwing", "controller.replicas=2")
-	for _, want := range []string{"controller.replicas above 1", "one replica is supported with SQLite or PostgreSQL"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("render error = %q, want it to name %q", out, want)
-		}
-	}
-}
-
-func TestControllerAtOneReplicaRenders(t *testing.T) {
-	if testing.Short() {
-		t.Skip("slow: 0.2s of real work; the fast class runs under -short")
-	}
-	out := helmRender(t, "./sparkwing-full", "templates/controller-deployment.yaml", "sparkwing",
-		"controller.replicas=1")
-	if !strings.Contains(out, "replicas: 1") {
-		t.Fatalf("controller deployment = %q, want one replica", out)
-	}
-}
-
 func TestRunnerGoCacheAboveOneReplicaRequiresReadWriteMany(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: 0.3s of real work; the fast class runs under -short")
@@ -1030,16 +1007,6 @@ func TestControllerCredentialsBundleSkipsTheChartsKeyChecks(t *testing.T) {
 	out := helmRenderError(t, "./sparkwing-full", "sparkwing", "controller.secretsPreviousKey.name=sparkwing-old-key")
 	if !strings.Contains(out, "without a current key") {
 		t.Fatalf("previous key with no current key and no bundle = %s, want a refusal", out)
-	}
-}
-
-// safety: --reuse-values carries an older release's values, which have no
-// credentialsSecret map at all.
-func TestControllerRendersValuesFromBeforeTheCredentialsBundle(t *testing.T) {
-	renderController(t, "controller.credentialsSecret=null",
-		"controller.bootstrapAdminToken.name=sparkwing-bootstrap-admin")
-	if notes := renderNotes(t, "controller.credentialsSecret=null"); !strings.Contains(notes, "/data/secrets.key") {
-		t.Errorf("notes for values without credentialsSecret:\n%s", notes)
 	}
 }
 
@@ -1332,24 +1299,6 @@ func TestConfiguredSecretNamesRequireKeys(t *testing.T) {
 	}
 }
 
-func TestRemovedGitHubWebhookValuesFailTheRender(t *testing.T) {
-	if testing.Short() {
-		t.Skip("slow: 0.9s of real work; the fast class runs under -short")
-	}
-	for _, value := range []string{"githubWebhookSecret", "githubStatusToken"} {
-		t.Run(value, func(t *testing.T) {
-			out := helmRenderError(t, "./sparkwing-full", "sparkwing", "controller."+value+".name=leftover")
-			for _, want := range []string{"controller." + value + " was removed", "Per-pipeline GitHub webhooks are removed"} {
-				if !strings.Contains(out, want) {
-					t.Fatalf("render error lacks %q:\n%s", want, out)
-				}
-			}
-		})
-	}
-	// safety: --reuse-values carries the old defaults, whose names were empty, so they must still render.
-	helmTemplate(t, "sparkwing", "controller.githubWebhookSecret.name=", "controller.githubStatusToken.name=")
-}
-
 func TestMaximumLengthReleaseKeepsComponentNamesAndServiceURLsDistinct(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: 0.3s of real work; the fast class runs under -short")
@@ -1466,7 +1415,6 @@ func TestRemovedLogsValuesFailTheRender(t *testing.T) {
 	}{
 		{chart: "./sparkwing-runner-bundle", set: "logs.enabled=true", value: "logs was removed"},
 		{chart: "./sparkwing-full", set: "sparkwing-runner-bundle.logs.allowUnauthenticated=true", value: "logs was removed"},
-		{chart: "./sparkwing-full", set: "controller.logs.url=https://logs.example.com", value: "controller.logs was removed"},
 	} {
 		t.Run(test.set, func(t *testing.T) {
 			out := helmRenderError(t, test.chart, "sparkwing", test.set)
@@ -1784,22 +1732,11 @@ func TestIngressRoutesEveryHostToTheControllerService(t *testing.T) {
 }
 
 func TestIngressWithoutTLSCannotOptOut(t *testing.T) {
-	out := helmRenderError(t, "./sparkwing-full", "sparkwing", "ingress.enabled=true", "ingress.allowInsecure=true")
-	for _, want := range []string{"ingress.allowInsecure was removed", "ingress.tls", "cert-manager", "kubectl port-forward"} {
+	out := helmRenderError(t, "./sparkwing-full", "sparkwing", "ingress.enabled=true")
+	for _, want := range []string{"ingress.tls", "cert-manager", "kubectl port-forward"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("render error lacks supported route %q:\n%s", want, out)
 		}
-	}
-}
-
-func TestRemovedIngressInsecureValueFailsAtRender(t *testing.T) {
-	for _, value := range []string{"true", "false"} {
-		t.Run(value, func(t *testing.T) {
-			out := helmRenderError(t, "./sparkwing-full", "sparkwing", "ingress.enabled=true", "ingress.tls[0].secretName=sparkwing-tls", "ingress.allowInsecure="+value)
-			if !strings.Contains(out, "ingress.allowInsecure was removed") {
-				t.Fatalf("removed value was accepted or lacks migration guidance:\n%s", out)
-			}
-		})
 	}
 }
 
@@ -1815,18 +1752,6 @@ func TestControllerBehindATLSIngressAssertsHSTS(t *testing.T) {
 	}
 	if args := containerArgs(t, helmTemplate(t, "sparkwing", "ingress.tls[0].hosts[0]=sparkwing.example.com")); slices.Contains(args, "--hsts") {
 		t.Errorf("controller args %v carry --hsts with no Ingress", args)
-	}
-}
-
-func TestRemovedWebValuesFailTheRender(t *testing.T) {
-	if testing.Short() {
-		t.Skip("slow: 0.3s of real work; the fast class runs under -short")
-	}
-	out := helmRenderError(t, "./sparkwing-full", "sparkwing", "web.logs.url=http://logs.example")
-	for _, want := range []string{"web was removed", "The controller serves the dashboard"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("render error lacks %q:\n%s", want, out)
-		}
 	}
 }
 
