@@ -2,9 +2,11 @@ package controller
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/apierrhttp"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
@@ -34,6 +36,9 @@ func (s *Server) localHostCapacity(w http.ResponseWriter, r *http.Request, a cap
 		ctx, cancel := context.WithTimeout(r.Context(), localhostwire.LocalBurstHistory(r.Context()))
 		defer cancel()
 		p99, count, err := tenant.RecentLocalAttemptHistory(ctx, body.Binding.RunID, body.Binding.NodeID)
+		if err != nil && ctx.Err() == nil {
+			apierrhttp.NoteResponseError(w, fmt.Errorf("read local attempt history: %w", err))
+		}
 		if err == nil && ctx.Err() == nil && count > 0 && p99 > 0 {
 			result.ExpectedP99MS, result.SampleCount = p99, count
 		}

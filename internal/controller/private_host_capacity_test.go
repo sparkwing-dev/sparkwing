@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -150,7 +152,8 @@ func TestPrivateStartRequiresAwardAndUsesAcceptedGroupSet(t *testing.T) {
 	}
 }
 
-func TestPrivateStartReturnsLocalAttemptHistory(t *testing.T) {
+func historyPermitFixture(t *testing.T) (*serverFixture, func(local bool, history time.Duration) *httptest.ResponseRecorder) {
+	t.Helper()
 	server, _, tenant, owner, _ := localHostAwardFixture(t)
 	acceptCapacityDocument(t, server, tenant, owner, nodewire.PlanDoc{Jobs: []nodewire.JobSpec{{ID: "build", Steps: []nodewire.StepSpec{{ID: "body"}}}}})
 	run, err := tenant.ReadRun(t.Context(), "run")
@@ -171,6 +174,24 @@ func TestPrivateStartReturnsLocalAttemptHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return server, func(local bool, history time.Duration) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/runs/run/local-host/may-start", bytes.NewReader(body))
+		if local {
+			req = req.WithContext(localhostwire.WithLocalSocketPeer(req.Context(), localhostwire.LocalPeerIdentity{GOOS: "linux", UID: new(uint32(1000))}))
+		}
+		if history > 0 {
+			req = req.WithContext(localhostwire.WithLocalBurstHistory(req.Context(), history))
+		}
+		req.Header.Set("Authorization", "Bearer "+string(award.Bearer))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		server.Handler().ServeHTTP(w, req)
+		return w
+	}
+}
+
+func TestPrivateStartReturnsLocalAttemptHistory(t *testing.T) {
+	server, start := historyPermitFixture(t)
 	for _, tc := range []struct {
 		name    string
 		local   bool
@@ -190,17 +211,7 @@ func TestPrivateStartReturnsLocalAttemptHistory(t *testing.T) {
 			if tc.failed != "" {
 				engineSQL(t, server.store, "UPDATE node_attempts SET outcome='failed' WHERE run_id LIKE ?", tc.failed)
 			}
-			req := httptest.NewRequest(http.MethodPost, "/api/v1/runs/run/local-host/may-start", bytes.NewReader(body))
-			if tc.local {
-				req = req.WithContext(localhostwire.WithLocalSocketPeer(req.Context(), localhostwire.LocalPeerIdentity{GOOS: "linux", UID: new(uint32(1000))}))
-			}
-			if tc.history > 0 {
-				req = req.WithContext(localhostwire.WithLocalBurstHistory(req.Context(), tc.history))
-			}
-			req.Header.Set("Authorization", "Bearer "+string(award.Bearer))
-			req.Header.Set("Content-Type", "application/json")
-			w := httptest.NewRecorder()
-			server.Handler().ServeHTTP(w, req)
+			w := start(tc.local, tc.history)
 			var result struct {
 				Kind          runstate.AcquireKind
 				ExpectedP99MS int64 `json:"expected_p99_ms"`
@@ -213,6 +224,16 @@ func TestPrivateStartReturnsLocalAttemptHistory(t *testing.T) {
 				t.Fatalf("permit history = %d ms, %d samples; want %d ms, %d samples", result.ExpectedP99MS, result.SampleCount, tc.want, tc.samples)
 			}
 		})
+	}
+}
+
+func TestAFailedHistoryReadLogsItsCauseAndStillPermitsTheStart(t *testing.T) {
+	server, start := historyPermitFixture(t)
+	var logs bytes.Buffer
+	server.logger = slog.New(slog.NewTextHandler(&logs, nil))
+	engineSQL(t, server.store, "ALTER TABLE node_attempts RENAME COLUMN executor_location TO executor_place")
+	if w := start(true, time.Minute); w.Code != http.StatusOK || !strings.Contains(logs.String(), "read local attempt history") {
+		t.Fatalf("permit with a broken history query = %d %s, log %q; want the permit and a logged cause", w.Code, w.Body, logs.String())
 	}
 }
 
