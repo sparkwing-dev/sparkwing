@@ -135,8 +135,8 @@ func TestRestore_RejectsCorruptSnapshots(t *testing.T) {
 			s.Waiters[0].OwnerAdmit = s.Waiters[0].Admit + 1
 		}},
 		{"owner rank above ledger counter", func(s *Snapshot) {
-			s.Waiters[0].OwnerID = "parent"
-			s.Waiters[0].OwnerAdmit = s.AdmitSeq + 1
+			s.Waiters[1].Admit = s.AdmitSeq + 1
+			s.Waiters[1].OwnerAdmit = s.AdmitSeq + 1
 		}},
 		{"ownerless waiter rank differs from own admit", func(s *Snapshot) {
 			s.Waiters[0].OwnerAdmit++

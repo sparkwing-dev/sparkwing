@@ -695,13 +695,7 @@ func (l *Ledger) recordFreshBackfill(s spec) []Event {
 			break
 		}
 		if !l.fits(w.spec) && specsCompete(w.spec, s) {
-			w.backfillCount++
-			w.backfillDelayMS += max(s.expectedP99MS, 0)
-			ev := l.newEvent(EventBackfilled, w.spec.id)
-			ev.BypassedBy = s.id
-			ev.BackfillCount = w.backfillCount
-			ev.BackfillDelayMS = w.backfillDelayMS
-			events = append(events, ev)
+			events = append(events, l.recordBackfill(w, s))
 		}
 	}
 	return events
@@ -713,16 +707,20 @@ func (l *Ledger) recordQueuedBackfill(index int) []Event {
 	for i := 0; i < index; i++ {
 		w := l.waiters[i]
 		if !l.fits(w.spec) && specsCompete(w.spec, s) {
-			w.backfillCount++
-			w.backfillDelayMS += max(s.expectedP99MS, 0)
-			ev := l.newEvent(EventBackfilled, w.spec.id)
-			ev.BypassedBy = s.id
-			ev.BackfillCount = w.backfillCount
-			ev.BackfillDelayMS = w.backfillDelayMS
-			events = append(events, ev)
+			events = append(events, l.recordBackfill(w, s))
 		}
 	}
 	return events
+}
+
+func (l *Ledger) recordBackfill(w *waiter, s spec) Event {
+	w.backfillCount++
+	w.backfillDelayMS += max(s.expectedP99MS, 0)
+	ev := l.newEvent(EventBackfilled, w.spec.id)
+	ev.BypassedBy = s.id
+	ev.BackfillCount = w.backfillCount
+	ev.BackfillDelayMS = w.backfillDelayMS
+	return ev
 }
 
 func specsCompete(a, b spec) bool {
@@ -784,10 +782,9 @@ func touchesAny(s spec, set map[resource]bool) bool {
 }
 
 func (l *Ledger) availableHost() grantRoom {
-	memory := min(l.totalMemory, l.headroomMemory)
 	return grantRoom{
-		MilliCores:  max(0, min(l.totalMilliCores, l.headroomMilliCores)-l.usedMilliCores),
-		MemoryBytes: memory - min(memory, l.usedMemory),
+		MilliCores:  max(0, l.capacityNow(resourceCores)-l.usedMilliCores),
+		MemoryBytes: uint64(max(0, l.capacityNow(resourceMemory)-int64(l.usedMemory))),
 	}
 }
 
@@ -795,17 +792,14 @@ func (l *Ledger) fits(s spec) bool {
 	if l.usedMilliCores == 0 && l.usedMemory == 0 {
 		return true
 	}
-	effMemory := min(l.totalMemory, l.headroomMemory)
-	effCores := min(l.totalMilliCores, l.headroomMilliCores)
-	coresOK := s.milliCores == 0 ||
-		(l.usedMilliCores <= effCores && s.milliCores <= effCores-l.usedMilliCores)
+	coresOK := s.milliCores == 0 || fitsCost(l.usedMilliCores, s.milliCores, l.capacityNow(resourceCores))
 	if s.softCores {
 		coresOK = l.coresFitSoft(s)
 	}
 	if !coresOK && s.burstCores {
 		coresOK = l.coresFitBurst(s)
 	}
-	memoryOK := s.memory == 0 || (l.usedMemory <= effMemory && s.memory <= effMemory-l.usedMemory)
+	memoryOK := s.memory == 0 || fitsCost(int64(l.usedMemory), int64(s.memory), l.capacityNow(resourceMemory))
 	return coresOK && memoryOK
 }
 

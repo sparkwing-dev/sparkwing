@@ -233,9 +233,6 @@ func (l *Ledger) restoreLease(ls LeaseState) error {
 	if ls.MilliCores < 0 {
 		return fmt.Errorf("%w: lease %s negative cores", errInvalidSnapshot, ls.ID)
 	}
-	if err := validateStoredOwnerRank(ls.OwnerID, ls.OwnerAdmit, ls.Admit, l.admitSeq, "lease "+string(ls.ID)); err != nil {
-		return err
-	}
 	if _, dup := l.leaseOf[ls.RequestID]; dup {
 		return fmt.Errorf("%w: holder %q appears twice", errInvalidSnapshot, ls.RequestID)
 	}
@@ -271,9 +268,6 @@ func (l *Ledger) restoreWaiter(ws WaiterState) error {
 	if ws.MemoryBytes > l.totalMemory {
 		return fmt.Errorf("%w: waiter %q memory %d outside total %d", errInvalidSnapshot, ws.RequestID, ws.MemoryBytes, l.totalMemory)
 	}
-	if err := validateStoredOwnerRank(ws.OwnerID, ws.OwnerAdmit, ws.Admit, l.admitSeq, "waiter "+ws.RequestID); err != nil {
-		return err
-	}
 	if ws.RunArrival == 0 {
 		ws.RunArrival = ws.OwnerAdmit
 	}
@@ -299,20 +293,5 @@ func (l *Ledger) restoreWaiter(ws WaiterState) error {
 			memory:        ws.MemoryBytes,
 		},
 	})
-	return nil
-}
-
-func validateStoredOwnerRank(ownerID string, ownerAdmit, admit, admitSeq uint64, subject string) error {
-	if ownerAdmit == 0 {
-		return fmt.Errorf("%w: %s has no owner admission", errInvalidSnapshot, subject)
-	}
-	if ownerAdmit > admit || ownerAdmit > admitSeq {
-		return fmt.Errorf("%w: %s owner admission %d outside participant admission %d and counter %d",
-			errInvalidSnapshot, subject, ownerAdmit, admit, admitSeq)
-	}
-	if ownerID == "" && ownerAdmit != admit {
-		return fmt.Errorf("%w: %s ownerless admission %d differs from participant admission %d",
-			errInvalidSnapshot, subject, ownerAdmit, admit)
-	}
 	return nil
 }
