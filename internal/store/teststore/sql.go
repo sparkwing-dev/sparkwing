@@ -40,7 +40,7 @@ type poolKey struct {
 // supplied, time stays pinned to when the fixture opened. The fixture
 // connection closes when t ends.
 func OpenExisting(t T, path string, opts ...store.Option) (*store.Store, error) {
-	st, err := store.Open(path, fixtureOptions(opts)...)
+	st, err := store.Open(t.Context(), path, fixtureOptions(opts)...)
 	if err != nil {
 		return nil, err
 	}

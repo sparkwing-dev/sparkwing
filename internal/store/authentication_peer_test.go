@@ -14,7 +14,7 @@ import (
 
 func TestPeerAuthorityPersistsAndRevocationEndsDelegation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.db")
-	s, err := Open(path)
+	s, err := Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestPeerAuthorityPersistsAndRevocationEndsDelegation(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s, err = Open(path)
+	s, err = Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestPeerAuthorityPersistsAndRevocationEndsDelegation(t *testing.T) {
 }
 
 func TestPeerAuthorityRejectsForgedSelectorsProperty(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestPeerAuthorityRejectsForgedSelectorsProperty(t *testing.T) {
 }
 
 func TestPeerIntakeAndClaimUseSharedRelations(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

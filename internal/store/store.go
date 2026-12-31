@@ -159,7 +159,9 @@ func (s *Store) Dialect() Dialect { return s.dialect }
 // the most recent commits on an OS or power crash, which for orchestration
 // state (leases, runs, cache) is self-healing: a lost lease is reaped, a
 // lost run row reconciled.
-func Open(path string, opts ...Option) (*Store, error) {
+//
+// Open returns once ctx ends, even while another connection holds the write lock.
+func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	found, err := inspectSQLiteHome(path)
 	if err != nil {
 		return nil, err
@@ -170,13 +172,12 @@ func Open(path string, opts ...Option) (*Store, error) {
 		return nil, fmt.Errorf("inspect sqlite database %s: %w", path, statErr)
 	}
 	if newDatabase {
-		if err := preparePrivateSQLite(path); err != nil {
+		if err := preparePrivateSQLite(ctx, path); err != nil {
 			return nil, err
 		}
 	} else if err := tightenExistingSQLite(path); err != nil {
 		return nil, err
 	}
-	ctx := context.Background()
 	evidence := Option{apply: func(s *Store) { s.beforeOpen = found }}
 	st, err := openSQL(ctx, cachedSQLiteDriver, sqliteDSN(path), DialectSQLite, path, append([]Option{evidence}, opts...))
 	if err != nil {
@@ -190,7 +191,7 @@ func Open(path string, opts ...Option) (*Store, error) {
 
 // safety: SQLite copies the seed's private mode on Unix and coordinates
 // its own descriptor closes with locks held by other database connections.
-func preparePrivateSQLite(path string) (err error) {
+func preparePrivateSQLite(ctx context.Context, path string) (err error) {
 	f, err := os.CreateTemp(filepath.Dir(path), ".sqlite-create-*")
 	if err != nil {
 		return fmt.Errorf("prepare sqlite database %s: %w", path, err)
@@ -212,7 +213,7 @@ func preparePrivateSQLite(path string) (err error) {
 	if err != nil {
 		return fmt.Errorf("create sqlite database %s: %w", path, err)
 	}
-	connection, err := db.Conn(context.Background())
+	connection, err := db.Conn(ctx)
 	if err != nil {
 		return errors.Join(fmt.Errorf("create sqlite database %s: %w", path, err), db.Close())
 	}
@@ -1492,8 +1493,28 @@ func (s *Store) migrate(ctx context.Context, path string) error {
 	return retryOnBusy(func() error { return s.createBaseline(ctx, path) })
 }
 
+// safety: cancelling a context does not interrupt SQLite's wait for a lock, so the wait is left behind
+// here; it ends at the busy timeout, and database/sql rolls back a transaction begun after ctx ended.
+func (s *Store) beginSetupTx(ctx context.Context) (*storeTx, error) {
+	type begun struct {
+		tx  *storeTx
+		err error
+	}
+	done := make(chan begun, 1)
+	go func() {
+		tx, err := s.beginTx(ctx)
+		done <- begun{tx, err}
+	}()
+	select {
+	case got := <-done:
+		return got.tx, got.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 func (s *Store) createBaseline(ctx context.Context, path string) error {
-	tx, err := s.beginTx(ctx)
+	tx, err := s.beginSetupTx(ctx)
 	if err != nil {
 		return fmt.Errorf("begin schema setup: %w", err)
 	}

@@ -19,7 +19,7 @@ import (
 func TestDeploymentRecordFailurePreservesSettings(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "state.db")
-	st, err := store.Open(path)
+	st, err := store.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestDeploymentCommitFailurePreservesSettingsAndRecord(t *testing.T) {
 		t.Run(map[bool]string{false: "new record", true: "existing record"}[exists], func(t *testing.T) {
 			root := t.TempDir()
 			path := filepath.Join(root, "state.db")
-			st, err := store.Open(path)
+			st, err := store.Open(t.Context(), path)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -148,7 +148,7 @@ func TestDeploymentCommitFailurePreservesSettingsAndRecord(t *testing.T) {
 func TestControllerRefusesAnEmptiedStoreBesideItsDeploymentRecord(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "state.db")
-	st, err := store.Open(path)
+	st, err := store.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

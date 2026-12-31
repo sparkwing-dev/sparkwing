@@ -15,7 +15,7 @@ import (
 
 func TestSQLiteUpgradeKeepsABackupTheOlderBinaryCanOpen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.db")
-	st, err := store.Open(path)
+	st, err := store.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestSQLiteUpgradeKeepsABackupTheOlderBinaryCanOpen(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	upgraded, err := store.Open(path)
+	upgraded, err := store.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestSQLiteUpgradeKeepsABackupTheOlderBinaryCanOpen(t *testing.T) {
 		t.Fatalf("backup holds version %d, %d kept teams, %d runner tables; want the schema 32 store as it was", version, teams, runners)
 	}
 
-	reopened, err := store.Open(path)
+	reopened, err := store.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestSQLiteUpgradeKeepsABackupTheOlderBinaryCanOpen(t *testing.T) {
 
 func TestSQLiteRefusedUpgradeTakesNoBackup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.db")
-	st, err := store.Open(path)
+	st, err := store.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestSQLiteRefusedUpgradeTakesNoBackup(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if refused, err := store.Open(path); err == nil {
+	if refused, err := store.Open(t.Context(), path); err == nil {
 		_ = refused.Close()
 		t.Fatal("opened a store whose baseline this binary does not upgrade")
 	}
@@ -111,7 +111,7 @@ func TestSQLiteUpgradePrunesBackupsOnlyAfterSuccess(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		t.Run(fmt.Sprintf("failed=%t", fail), func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "state.db")
-			st, err := store.Open(path)
+			st, err := store.Open(t.Context(), path)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -142,7 +142,7 @@ func TestSQLiteUpgradePrunesBackupsOnlyAfterSuccess(t *testing.T) {
 			if err := os.Mkdir(directory, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			upgraded, err := store.Open(path)
+			upgraded, err := store.Open(t.Context(), path)
 			if fail {
 				if err == nil {
 					_ = upgraded.Close()

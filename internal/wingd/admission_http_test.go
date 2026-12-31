@@ -151,7 +151,7 @@ func TestMachineAdmissionRestartMidQueuePreservesOrderAndGrants(t *testing.T) {
 	if err := owned.Close(); err != nil {
 		t.Fatal(err)
 	}
-	owned, err = store.Open(path)
+	owned, err = store.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

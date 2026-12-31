@@ -103,7 +103,7 @@ func newFeatureController(t *testing.T, bin, scenario string) *featureController
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := store.Open(filepath.Join(state, "state.db"), store.WithCredentialEpoch(epoch))
+	s, err := store.Open(t.Context(), filepath.Join(state, "state.db"), store.WithCredentialEpoch(epoch))
 	if err != nil {
 		t.Fatal(err)
 	}

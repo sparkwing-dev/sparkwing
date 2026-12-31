@@ -17,7 +17,7 @@ func TestHostedIntegrityOptInsAreCapturedAtStartup(t *testing.T) {
 			for _, value := range []string{"", "1", "unknown"} {
 				t.Run("value="+value, func(t *testing.T) {
 					t.Setenv(opt.name, value)
-					s, err := Open(filepath.Join(t.TempDir(), "state.db"))
+					s, err := Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 					if err != nil {
 						t.Fatal(err)
 					}

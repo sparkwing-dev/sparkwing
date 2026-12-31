@@ -8,7 +8,7 @@ import (
 
 func TestBackupNeverReplacesAnEarlierBackup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.db")
-	st, err := Open(path)
+	st, err := Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

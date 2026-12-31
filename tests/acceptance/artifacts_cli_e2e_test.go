@@ -171,7 +171,7 @@ func TestArtifactsCLIRealMembersAndInterrupt(t *testing.T) {
 			state = value
 		}
 	}
-	s, err := store.Open(filepath.Join(state, "state.db"))
+	s, err := store.Open(t.Context(), filepath.Join(state, "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

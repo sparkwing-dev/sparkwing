@@ -9,7 +9,7 @@ import (
 
 func openTestStore(t *testing.T) (*Store, context.Context) {
 	t.Helper()
-	st, err := Open(filepath.Join(t.TempDir(), "s.db"))
+	st, err := Open(t.Context(), filepath.Join(t.TempDir(), "s.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

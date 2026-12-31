@@ -7,7 +7,7 @@ import (
 )
 
 func TestGitHubDeliveryCompletionReleasesPayload(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "inbox.db"))
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "inbox.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

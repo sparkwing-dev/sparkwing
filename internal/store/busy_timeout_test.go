@@ -19,7 +19,7 @@ func TestSQLiteDSN_BusyTimeout(t *testing.T) {
 			t.Errorf("DSN %q missing the test busy_timeout", dsn)
 		}
 	}
-	st, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	st, err := Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatalf("Open with a test busy timeout: %v", err)
 	}

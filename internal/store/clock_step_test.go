@@ -19,7 +19,7 @@ func TestBillingClockRestoreWarnsWhenFarAhead(t *testing.T) {
 			t.Run(fmt.Sprintf("existing=%t/ahead=%s", existing, ahead), func(t *testing.T) {
 				now := time.Unix(1000, 0).UTC()
 				path := filepath.Join(t.TempDir(), "billing.db")
-				s, err := Open(path, WithTestWallClock(func() time.Time { return now }))
+				s, err := Open(t.Context(), path, WithTestWallClock(func() time.Time { return now }))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -38,7 +38,7 @@ func TestBillingClockRestoreWarnsWhenFarAhead(t *testing.T) {
 				if existing {
 					s, err = OpenExisting(t.Context(), DialectSQLite, path, WithTestWallClock(func() time.Time { return now }))
 				} else {
-					s, err = Open(path, WithTestWallClock(func() time.Time { return now }))
+					s, err = Open(t.Context(), path, WithTestWallClock(func() time.Time { return now }))
 				}
 				if err != nil {
 					t.Fatal(err)
@@ -126,7 +126,7 @@ func TestMeteredCheckpointSurvivesBackwardClockReopen(t *testing.T) {
 			began := time.Unix(1000, 0).UTC()
 			now := began
 			path := filepath.Join(t.TempDir(), "billing.db")
-			s, err := Open(path, WithTestWallClock(func() time.Time { return now }))
+			s, err := Open(t.Context(), path, WithTestWallClock(func() time.Time { return now }))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -151,7 +151,7 @@ func TestMeteredCheckpointSurvivesBackwardClockReopen(t *testing.T) {
 			if err := s.Close(); err != nil {
 				t.Fatal(err)
 			}
-			reopened, err := Open(path, WithTestWallClock(func() time.Time { return began.Add(-backwardClockStep) }))
+			reopened, err := Open(t.Context(), path, WithTestWallClock(func() time.Time { return began.Add(-backwardClockStep) }))
 			if err != nil {
 				t.Fatal(err)
 			}

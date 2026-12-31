@@ -91,7 +91,7 @@ func TestRegisteredRunnerRequiresEveryRequestedLabel(t *testing.T) {
 		t.Fatal(err)
 	}
 	engineSQL(t, st, `UPDATE capabilities SET authority_json=CAST(json_remove(CAST(authority_json AS TEXT),'$.origin.allowed_labels') AS BLOB),advertised_labels_json=? WHERE prefix=?`, []byte(`["team-4cpu","tool:terraform"]`), issued.Capability.Prefix)
-	migrated, err := store.Open(strings.TrimPrefix(connection.Target, "sqlite:"), fixture.option(original.deployment, nil))
+	migrated, err := store.Open(t.Context(), strings.TrimPrefix(connection.Target, "sqlite:"), fixture.option(original.deployment, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestRegisteredRunnerRequiresEveryRequestedLabel(t *testing.T) {
 	if _, err := st.AsOperator().ConfigureRunnerLabels(t.Context(), "a", "capacity-machine", "member", &empty); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := store.Open(strings.TrimPrefix(connection.Target, "sqlite:"), fixture.option(original.deployment, nil))
+	reopened, err := store.Open(t.Context(), strings.TrimPrefix(connection.Target, "sqlite:"), fixture.option(original.deployment, nil))
 	if err != nil {
 		t.Fatal(err)
 	}

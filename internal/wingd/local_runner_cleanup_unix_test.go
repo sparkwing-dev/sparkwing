@@ -58,7 +58,7 @@ func TestControllerStopRetryAfterRunnerCredentialCleanup(t *testing.T) {
 	for _, name := range []string{"credential-live", "credential-revoked", "retry-after-self-stop"} {
 		revoke, selfStop := name == "credential-revoked", name == "retry-after-self-stop"
 		t.Run(name, func(t *testing.T) {
-			s, err := store.Open(filepath.Join(t.TempDir(), "state.db"))
+			s, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 			if err != nil {
 				t.Fatal(err)
 			}

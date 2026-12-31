@@ -23,7 +23,7 @@ func TestBackupWriteFailureRefusesUpgradeAndLeavesNothing(t *testing.T) {
 		return
 	}
 	path := filepath.Join(t.TempDir(), "state.db")
-	st, err := Open(path)
+	st, err := Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestBackupWriteFailureRefusesUpgradeAndLeavesNothing(t *testing.T) {
 	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limited); err != nil {
 		t.Fatal(err)
 	}
-	upgraded, err := Open(path)
+	upgraded, err := Open(t.Context(), path)
 	if restoreErr := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &previous); restoreErr != nil {
 		t.Fatal(restoreErr)
 	}

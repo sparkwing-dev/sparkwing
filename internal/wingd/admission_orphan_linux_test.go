@@ -139,7 +139,7 @@ func TestAdmissionOrphanCleanupSurvivesControllerRestart(t *testing.T) {
 	if err := persistence.Close(); err != nil {
 		t.Fatal(err)
 	}
-	persistence, err = store.Open(path)
+	persistence, err = store.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -75,7 +75,7 @@ func startDaemon(t *testing.T, cfg wingd.Config) *testDaemon {
 		cfg.Home = shortHome(t)
 	}
 	if cfg.AdmissionStore == nil {
-		state, err := store.Open(filepath.Join(cfg.Home, "state.db"))
+		state, err := store.Open(t.Context(), filepath.Join(cfg.Home, "state.db"))
 		if err != nil {
 			t.Fatal(err)
 		}

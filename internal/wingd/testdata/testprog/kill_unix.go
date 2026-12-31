@@ -135,7 +135,7 @@ func runController(args []string) {
 	ahead := fs.Duration("ahead", 0, "how far this controller's clock runs ahead of real time")
 	_ = fs.Parse(args)
 
-	state, err := store.Open(filepath.Join(*home, "state.db"))
+	state, err := store.Open(context.Background(), filepath.Join(*home, "state.db"))
 	if err != nil {
 		fail("open state: %v", err)
 	}

@@ -100,12 +100,12 @@ func TestBootstrapSeedCannotEnterOtherOriginsProperty(t *testing.T) {
 
 func TestBootstrapGateSurvivesConcurrentReplicasAndRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.db")
-	first, err := Open(path)
+	first, err := Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer first.Close()
-	second, err := Open(path)
+	second, err := Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestBootstrapGateSurvivesConcurrentReplicasAndRestart(t *testing.T) {
 	if err := second.Close(); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := Open(path)
+	reopened, err := Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,12 +250,12 @@ func TestIssueRejectsMalformedBootstrapPresentations(t *testing.T) {
 
 func TestBootstrapDifferentSeedsRaceForOneGate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.db")
-	first, err := Open(path)
+	first, err := Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer first.Close()
-	second, err := Open(path)
+	second, err := Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

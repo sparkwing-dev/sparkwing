@@ -102,7 +102,7 @@ func TestRestoreCanPrepareManagedStoreAfterControllerStops(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(filepath.Join(home, "state.db"), store.WithCredentialEpoch(epoch))
+	st, err := store.Open(t.Context(), filepath.Join(home, "state.db"), store.WithCredentialEpoch(epoch))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func checkRestoreCommand(t *testing.T, signOut bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(path, store.WithCredentialEpoch(before))
+	st, err := store.Open(t.Context(), path, store.WithCredentialEpoch(before))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func checkRestoreCommand(t *testing.T, signOut bool) {
 	if err != nil || (again != rotated) != signOut {
 		t.Fatalf("repeated preparation epoch changed=%t, sign-out=%t: %v", again != rotated, signOut, err)
 	}
-	st, err = store.Open(path, store.WithCredentialEpoch(again))
+	st, err = store.Open(t.Context(), path, store.WithCredentialEpoch(again))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func checkRestoreCommand(t *testing.T, signOut bool) {
 func TestRestoreUsesSeparatePersistentEpochDirectory(t *testing.T) {
 	home, creds, epochDir := t.TempDir(), t.TempDir(), t.TempDir()
 	t.Setenv("SPARKWING_HOME", home)
-	st, err := store.Open(filepath.Join(home, "state.db"))
+	st, err := store.Open(t.Context(), filepath.Join(home, "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestRestoreUsesSeparatePersistentEpochDirectory(t *testing.T) {
 	if err != nil || after == before {
 		t.Fatalf("separate epoch did not rotate: %v", err)
 	}
-	st, err = store.Open(filepath.Join(home, "state.db"), store.WithCredentialEpoch(after))
+	st, err = store.Open(t.Context(), filepath.Join(home, "state.db"), store.WithCredentialEpoch(after))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +274,7 @@ func TestRestorePrepareRefusesALostEpochFileAndNamesTheWayOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(home, "state.db")
-	st, err := store.Open(path, store.WithCredentialEpoch(epoch))
+	st, err := store.Open(t.Context(), path, store.WithCredentialEpoch(epoch))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +292,7 @@ func TestRestorePrepareRefusesALostEpochFileAndNamesTheWayOut(t *testing.T) {
 	if !errors.Is(err, store.ErrCredentialEpochChanged) || !strings.Contains(err.Error(), filepath.Join(home, "credential-epoch")) || !strings.Contains(err.Error(), "--sign-out-everyone") {
 		t.Fatalf("lost epoch file was not refused with its remedy: %v", err)
 	}
-	st, err = store.Open(path, store.WithCredentialEpoch(epoch))
+	st, err = store.Open(t.Context(), path, store.WithCredentialEpoch(epoch))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +350,7 @@ func TestRestorePrepareCancelsScheduledRunsWithSealedArguments(t *testing.T) {
 	if err := runRestore([]string{"prepare", "--credentials-dir", creds, "--credential-epoch-dir", epochDir}, &out, &stderr); err != nil {
 		t.Fatalf("prepare with the serving key: %v", err)
 	}
-	st, err = store.Open(path, store.WithCredentialEpoch(epoch), store.WithPolicies(func(*store.Store) (store.Policies, error) {
+	st, err = store.Open(t.Context(), path, store.WithCredentialEpoch(epoch), store.WithPolicies(func(*store.Store) (store.Policies, error) {
 		return store.Policies{RunEnvironment: cipher}, nil
 	}))
 	if err != nil {
