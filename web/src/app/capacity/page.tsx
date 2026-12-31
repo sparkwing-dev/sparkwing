@@ -155,7 +155,9 @@ function Header({ host }: { host: Polled<QueueState> }) {
                 ? "Live from the local admission daemon"
                 : failed
                   ? "The admission queue could not be read"
-                  : "No admission daemon running"
+                  : qs === undefined
+                    ? "Reading the admission queue"
+                    : "No admission daemon running"
             }
           >
             <span

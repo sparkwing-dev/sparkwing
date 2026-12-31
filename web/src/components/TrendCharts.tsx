@@ -52,7 +52,7 @@ function fmtTime(iso: string, hours: number): string {
 
 const tooltipStyle = {
   contentStyle: {
-    background: "#1a1b26",
+    background: "var(--chart-tooltip)",
     border: "1px solid #2a2b3a",
     borderRadius: 6,
     fontSize: 11,
@@ -133,7 +133,7 @@ export default function TrendCharts({
           <ComposedChart data={data}>
             <CartesianGrid
               strokeDasharray="3 3"
-              stroke="rgba(255,255,255,0.06)"
+              stroke="var(--chart-grid)"
             />
             <XAxis dataKey="time" tick={{ fontSize: 10, fill: "#666" }} />
             <YAxis
@@ -173,7 +173,7 @@ export default function TrendCharts({
           <AreaChart data={data}>
             <CartesianGrid
               strokeDasharray="3 3"
-              stroke="rgba(255,255,255,0.06)"
+              stroke="var(--chart-grid)"
             />
             <XAxis dataKey="time" tick={{ fontSize: 10, fill: "#666" }} />
             <YAxis
@@ -198,13 +198,13 @@ export default function TrendCharts({
       {                              }
       <div>
         <div className="text-xs font-medium text-[var(--muted)] mb-2">
-          Success Rate
+          Run outcomes
         </div>
         <ResponsiveContainer width="100%" height={120}>
           <BarChart data={data}>
             <CartesianGrid
               strokeDasharray="3 3"
-              stroke="rgba(255,255,255,0.06)"
+              stroke="var(--chart-grid)"
             />
             <XAxis dataKey="time" tick={{ fontSize: 10, fill: "#666" }} />
             <YAxis tick={{ fontSize: 10, fill: "#666" }} width={30} />

@@ -305,7 +305,7 @@ export default function PipelineOverview({
         <div className="flex items-baseline justify-between mb-4">
           <h1 className="text-xl font-bold">Pipelines</h1>
           <span className="text-[10px] font-mono text-[var(--muted)]">
-            /api/v1/pipelines + /api/runs - refresh every {POLL_MS / 1000}s
+            refresh every {POLL_MS / 1000}s
           </span>
         </div>
 
@@ -352,8 +352,6 @@ export default function PipelineOverview({
             ))}
           </div>
         )}
-
-        <Footer />
       </div>
     </div>
   );
@@ -380,9 +378,9 @@ function SummaryCards({
       tip: "Pipelines that match the current filters",
     },
     {
-      label: "registered",
+      label: "all pipelines",
       value: totals.registered,
-      tip: "Pipelines declared in pipelines.yaml",
+      tip: "Pipelines with a run, trigger or schedule",
     },
     {
       label: `runs (last ${RUNS_WINDOW})`,
@@ -397,7 +395,7 @@ function SummaryCards({
     {
       label: "failed",
       value: totals.failed,
-      tip: "Runs that finished with a failure or cancellation",
+      tip: "Runs that finished with a failure",
     },
     {
       label: "running",
@@ -538,7 +536,7 @@ function PipelineCard({
             <KV
               label="failed"
               value={stats.failed}
-              tip="Runs that finished with failure or cancellation"
+              tip="Runs that finished with a failure"
             />
             <KV
               label="running"
@@ -902,40 +900,9 @@ function EmptyPanel({
     return <Panel>No pipelines match the current filter.</Panel>;
   }
   if (registered === null) {
-    return <Panel>No recent runs, and the registered pipelines could not be read.</Panel>;
+    return <Panel>No recent runs, and the list of pipelines could not be read.</Panel>;
   }
-  return (
-    <div className="bg-[var(--surface)] border border-[var(--border)] rounded-lg p-6 text-xs text-[var(--muted)] space-y-2">
-      <p>No pipelines to show yet.</p>
-      {registered === 0 && (
-        <p>
-          The pipelines registry is empty. That&apos;s expected for the prod
-          dashboard pod, which runs outside a{" "}
-          <code className="font-mono">.sparkwing</code> repo. Trigger a run from
-          the CLI and it&apos;ll show up here.
-        </p>
-      )}
-    </div>
-  );
-}
-
-function Footer() {
-  return (
-    <div className="mt-4 pt-3 border-t border-[var(--border)] text-[10px] text-[var(--muted)] space-y-1">
-      <p>
-        Registry reads the nearest{" "}
-        <code className="font-mono">.sparkwing/pipelines.yaml</code>; stats come
-        from the last {RUNS_WINDOW} runs. Pipelines tagged{" "}
-        <code className="font-mono">runs-only</code> have run at least once but
-        aren&apos;t in the local registry (e.g. consumer-repo pipelines when
-        viewing sparkwing&apos;s dashboard).
-      </p>
-      <p>
-        Argument schemas are empty until compiled-binary introspection lands;
-        the trigger form falls back to a free-text arg editor per pipeline.
-      </p>
-    </div>
-  );
+  return <Panel>No pipelines to show yet.</Panel>;
 }
 
 function TimeAgo({ ts }: { ts: string }) {

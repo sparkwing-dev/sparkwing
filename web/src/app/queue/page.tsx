@@ -124,7 +124,9 @@ function Header({ qs, failed, pulse }: { qs: QueueState | null; failed: boolean;
                 ? "Live from the local admission daemon"
                 : failed
                   ? "The admission queue could not be read"
-                  : "No admission daemon running"
+                  : qs === null
+                    ? "Reading the admission queue"
+                    : "No admission daemon running"
             }
           >
             <span
