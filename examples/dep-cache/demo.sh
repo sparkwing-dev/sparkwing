@@ -3,7 +3,8 @@ set -euo pipefail
 
 SPARKWING_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DEMO="$(mktemp -d)"
-trap 'chmod -R u+w "$DEMO" 2>/dev/null || true; rm -rf "$DEMO"' EXIT
+# `sparkwing run` leaves a daemon running; removing its home does not stop it.
+trap 'SPARKWING_HOME="$DEMO/sparkwing-home" "$DEMO/bin/sparkwing" daemon stop >/dev/null 2>&1 || true; chmod -R u+w "$DEMO" 2>/dev/null || true; rm -rf "$DEMO"' EXIT
 
 APP="$DEMO/app"
 HOME_DIR="$DEMO/sparkwing-home"
@@ -75,9 +76,9 @@ module depcache-demo-pipelines
 
 go 1.26
 
-require github.com/sparkwing-dev/sparkwing v0.0.0
+require github.com/sparkwing-dev/sparkwing/sparkwing v0.0.0
 
-replace github.com/sparkwing-dev/sparkwing => $SPARKWING_REPO
+replace github.com/sparkwing-dev/sparkwing/sparkwing => $SPARKWING_REPO/sparkwing
 EOF
 
 cat >"$APP/.sparkwing/main.go" <<'EOF'
@@ -89,11 +90,10 @@ package main
 import (
 	"context"
 
-	"github.com/sparkwing-dev/sparkwing/pkg/runner"
 	"github.com/sparkwing-dev/sparkwing/sparkwing"
 )
 
-func main() { runner.Main() }
+func main() { sparkwing.Main() }
 
 // Test runs the demo app's go test with a persistent module cache.
 type Test struct{ sparkwing.Base }
@@ -102,7 +102,7 @@ func (Test) ShortHelp() string { return "go test with a dependency-cached GOMODC
 
 func (p *Test) Plan(_ context.Context, plan *sparkwing.Plan, _ sparkwing.NoInputs, rc sparkwing.RunContext) error {
 	sparkwing.Job(plan, rc.Pipeline, p.run).
-		CacheDir(sparkwing.GoModules())
+		Cache(sparkwing.GoModules())
 	return nil
 }
 
@@ -122,19 +122,20 @@ pipelines:
     entrypoint: Test
 EOF
 
-say "building the pipeline binary and a matching CLI (uses your normal Go caches)"
-(cd "$APP/.sparkwing" && GOWORK=off go mod tidy -e >/dev/null 2>&1 && GOWORK=off go build -o "$DEMO/pipeline" .)
+say "building the CLI from this checkout (uses your normal Go caches)"
 mkdir -p "$DEMO/bin"
-(cd "$SPARKWING_REPO" && GOWORK=off go build -o "$DEMO/bin/sparkwing" ./cmd/sparkwing)
+(cd "$SPARKWING_REPO" && GOWORK=auto go build -o "$DEMO/bin/sparkwing" ./cmd/sparkwing)
 export PATH="$DEMO/bin:$PATH"
 
 say "generating the app's go.sum (throwaway module cache)"
 (cd "$APP" && GOWORK=off GOMODCACHE="$DEMO/tidy-cache" go mod tidy >/dev/null 2>&1)
 rm -rf "$MODCACHE"
+(cd "$APP" && git init -q && git add . &&
+    git -c user.name=demo -c user.email=demo@example.com -c commit.gpgsign=false commit -qm demo)
 
 say "RUN 1 -- cold: modules download, cache saves"
 (cd "$APP" && time env GOWORK=off SPARKWING_HOME="$HOME_DIR" GOMODCACHE="$MODCACHE" \
-    "$DEMO/pipeline" test)
+    sparkwing run test)
 
 say "simulating a fresh runner pod: wiping GOMODCACHE"
 chmod -R u+w "$MODCACHE" 2>/dev/null || true
@@ -143,9 +144,9 @@ rm -rf "$MODCACHE"
 say "RUN 2 -- warm: cache restores; GOPROXY=off proves no re-download"
 (cd "$APP" && time env GOWORK=off SPARKWING_HOME="$HOME_DIR" GOMODCACHE="$MODCACHE" \
     GOPROXY=off GOFLAGS=-mod=mod \
-    "$DEMO/pipeline" test)
+    sparkwing run test)
 
-say "cache contents under \$SPARKWING_HOME/depcache"
-ls -lh "$HOME_DIR/depcache"
+say "cached archive under \$SPARKWING_HOME/data"
+find "$HOME_DIR/data" -type f -size +100k -exec ls -lh {} +
 
 say "demo complete: run 2 passed with the network path to the Go module proxy disabled"
