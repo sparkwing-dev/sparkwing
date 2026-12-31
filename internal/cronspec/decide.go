@@ -28,6 +28,10 @@ type Decision struct {
 	// everything before Due, plus Due itself when Fire is false. Counting
 	// stops at MaxMissed, so a larger backlog reports exactly that.
 	Missed int
+
+	// LastMissed is the newest instant Missed covers, however large the
+	// backlog, and the zero time when Missed is zero.
+	LastMissed time.Time
 }
 
 // Decide evaluates one tick of s in loc. cursor is the last due instant already
@@ -60,8 +64,13 @@ func Decide(s *Schedule, loc *time.Location, cursor, now time.Time, catchUp time
 		d.Missed++
 		at = next
 	}
-	if !d.Fire && d.Missed < MaxMissed {
-		d.Missed++
+	if d.Fire {
+		if d.Missed > 0 {
+			d.LastMissed = s.previous(due.Add(-time.Minute), loc)
+		}
+		return d
 	}
+	d.Missed = min(d.Missed+1, MaxMissed)
+	d.LastMissed = due
 	return d
 }

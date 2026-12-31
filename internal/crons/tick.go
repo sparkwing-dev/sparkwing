@@ -240,13 +240,7 @@ func (s *Service) advanceIdleCursor(ctx context.Context, sched store.CronSchedul
 func (s *Service) recordMissed(ctx context.Context, sched store.CronSchedule, eval evaluable,
 	decision cronspec.Decision, now time.Time, dryRun bool, report *TickReport,
 ) {
-	last := decision.Due
-	if decision.Fire {
-		last = lastInstantBefore(eval, sched.CursorAt, decision.Due)
-		if last.IsZero() {
-			return
-		}
-	}
+	last := decision.LastMissed
 	detail := fmt.Sprintf("%d due instants missed", decision.Missed)
 	if decision.Missed >= cronspec.MaxMissed {
 		detail = fmt.Sprintf("%d or more due instants missed", cronspec.MaxMissed)
@@ -263,19 +257,6 @@ func (s *Service) recordMissed(ctx context.Context, sched store.CronSchedule, ev
 	if err := s.Schedules.ResolveCronDue(ctx, sched.ID, last, next, fire); err != nil {
 		report.Errors = append(report.Errors, fmt.Sprintf("%s: %v", DisplayName(sched), err))
 	}
-}
-
-func lastInstantBefore(eval evaluable, cursor, due time.Time) time.Time {
-	var last time.Time
-	at := cursor
-	for i := 0; i < cronspec.MaxMissed; i++ {
-		next := eval.schedule.Next(at, eval.loc)
-		if next.IsZero() || !next.Before(due) {
-			return last
-		}
-		last, at = next, next
-	}
-	return last
 }
 
 func (s *Service) resolveDue(ctx context.Context, sched store.CronSchedule, eval evaluable,

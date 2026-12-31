@@ -50,7 +50,7 @@ func TestDecide(t *testing.T) {
 			cursor:  at(9, 0, 0),
 			now:     at(10, 5, 0),
 			catchUp: 2 * time.Minute,
-			want:    cronspec.Decision{Due: at(10, 0, 0), Missed: 1},
+			want:    cronspec.Decision{Due: at(10, 0, 0), Missed: 1, LastMissed: at(10, 0, 0)},
 		},
 		{
 			name:    "many due with the latest inside the window",
@@ -58,7 +58,7 @@ func TestDecide(t *testing.T) {
 			cursor:  at(9, 0, 0),
 			now:     at(10, 2, 0),
 			catchUp: time.Hour,
-			want:    cronspec.Decision{Due: at(10, 0, 0), Fire: true, Missed: 11},
+			want:    cronspec.Decision{Due: at(10, 0, 0), Fire: true, Missed: 11, LastMissed: at(9, 55, 0)},
 		},
 		{
 			name:    "many due with the latest outside the window",
@@ -66,7 +66,23 @@ func TestDecide(t *testing.T) {
 			cursor:  at(9, 0, 0),
 			now:     at(10, 4, 0),
 			catchUp: 2 * time.Minute,
-			want:    cronspec.Decision{Due: at(10, 0, 0), Missed: 12},
+			want:    cronspec.Decision{Due: at(10, 0, 0), Missed: 12, LastMissed: at(10, 0, 0)},
+		},
+		{
+			name:    "a backlog over the cap with the latest inside the window",
+			expr:    "* * * * *",
+			cursor:  at(10, 0, 0).AddDate(0, 0, -30),
+			now:     at(10, 0, 30),
+			catchUp: time.Hour,
+			want:    cronspec.Decision{Due: at(10, 0, 0), Fire: true, Missed: cronspec.MaxMissed, LastMissed: at(9, 59, 0)},
+		},
+		{
+			name:    "a backlog over the cap with the latest outside the window",
+			expr:    "* 0-9 * * *",
+			cursor:  at(10, 0, 0).AddDate(0, 0, -30),
+			now:     at(12, 0, 0),
+			catchUp: time.Hour,
+			want:    cronspec.Decision{Due: at(9, 59, 0), Missed: cronspec.MaxMissed, LastMissed: at(9, 59, 0)},
 		},
 		{
 			name:    "catch-up floors at two minutes",
@@ -97,7 +113,8 @@ func TestDecide(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := cronspec.Decide(mustParse(t, tc.expr), time.UTC, tc.cursor, tc.now, tc.catchUp)
-			if !got.Due.Equal(tc.want.Due) || got.Fire != tc.want.Fire || got.Missed != tc.want.Missed {
+			if !got.Due.Equal(tc.want.Due) || got.Fire != tc.want.Fire || got.Missed != tc.want.Missed ||
+				!got.LastMissed.Equal(tc.want.LastMissed) {
 				t.Fatalf("Decide() = %+v, want %+v", got, tc.want)
 			}
 		})
@@ -116,16 +133,6 @@ func TestDecideCursorAdvancesPastTheFire(t *testing.T) {
 	again := cronspec.Decide(s, time.UTC, first.Due, now, time.Hour)
 	if again != (cronspec.Decision{}) {
 		t.Fatalf("second Decide() = %+v, want nothing due", again)
-	}
-}
-
-func TestDecideCapsTheBacklog(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2025, time.February, 1, 0, 0, 30, 0, time.UTC)
-	got := cronspec.Decide(mustParse(t, "* * * * *"), time.UTC, now.AddDate(0, 0, -30), now, time.Hour)
-	want := cronspec.Decision{Due: now.Truncate(time.Minute), Fire: true, Missed: cronspec.MaxMissed}
-	if !got.Due.Equal(want.Due) || got.Fire != want.Fire || got.Missed != want.Missed {
-		t.Fatalf("Decide() = %+v, want %+v", got, want)
 	}
 }
 

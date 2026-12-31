@@ -1201,3 +1201,26 @@ func TestTickDoesNotLaunchBesideARunItCannotLookUp(t *testing.T) {
 		t.Fatalf("cursor after recovery = %+v, %v", stored, err)
 	}
 }
+
+func TestTickDatesALongBacklogAtItsNewestMissedInstant(t *testing.T) {
+	h := newHarness(t, at(t, "2026-01-01T00:00:30Z"))
+	row := armOne(t, h, writeRepo(t, "backlog", everyMinute))
+	h.clock.set(at(t, "2026-01-09T00:00:30Z"))
+	report, err := h.svc.Tick(t.Context(), false)
+	if err != nil || report.Fired != 1 || report.Missed != 1 {
+		t.Fatalf("tick after eight idle days = %+v, %v; want one fire and one miss", report, err)
+	}
+	fires, err := h.svc.Schedules.ListCronFires(t.Context(), row.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var missed []time.Time
+	for _, fire := range fires {
+		if fire.Outcome == store.CronOutcomeMissed {
+			missed = append(missed, fire.DueAt.UTC())
+		}
+	}
+	if want := at(t, "2026-01-08T23:59:00Z"); len(missed) != 1 || !missed[0].Equal(want) {
+		t.Fatalf("missed rows are dated %v, want one at the newest missed instant %s", missed, want)
+	}
+}
