@@ -297,6 +297,7 @@ describe("team administration calls", () => {
       role: "editor",
     });
     assert.equal(calls[0].headers.get("X-CSRF-Token"), "session-csrf");
+    assert.ok(calls[0].headers.get("Idempotency-Key"));
   });
 
   it("escapes path segments so an id cannot reach another route", async () => {

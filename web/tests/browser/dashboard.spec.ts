@@ -259,6 +259,48 @@ test("a run opens at a job whose id holds a quote", async ({ page }) => {
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 });
 
+test("find in run starts at the first match, or the last when going back", async ({ page }) => {
+  const job = finishedDetail.nodes[0];
+  const detail = { ...finishedDetail, nodes: [job, { ...job, id: "verify-docs" }] };
+  await installMockAPI(page, { runs: [finishedRun], details: { [finishedRun.id]: detail } });
+  await page.goto(`/runs?run=${finishedRun.id}`);
+  const find = page.getByPlaceholder("find in run");
+  await find.fill("verify");
+  await expect(page.getByText("2 matches", { exact: true })).toBeVisible();
+  await find.press("Enter");
+  await expect(page.getByText("1/2", { exact: true })).toBeVisible();
+  await find.press("Enter");
+  await expect(page.getByText("2/2", { exact: true })).toBeVisible();
+
+  await find.fill("verif");
+  await expect(page.getByText("2 matches", { exact: true })).toBeVisible();
+  await find.press("Shift+Enter");
+  await expect(page.getByText("2/2", { exact: true })).toBeVisible();
+});
+
+test("a cancelled step has one colour in the job list and the step graph", async ({ page }) => {
+  const job = finishedDetail.nodes[0];
+  const steps = [{ ...job.work.steps[0], id: "stopped", status: "cancelled" }];
+  const detail = { ...finishedDetail, nodes: [{ ...job, work: { steps } }] };
+  await installMockAPI(page, { runs: [finishedRun], details: { [finishedRun.id]: detail } });
+  await page.goto(`/runs?run=${finishedRun.id}&node=verify`);
+  await page.getByTitle("expand steps").click();
+  const listed = await page.locator('div[title^="stopped · cancelled"] span.rounded-full')
+    .evaluate((dot) => getComputedStyle(dot).backgroundColor);
+  await page.getByRole("button", { name: /^DAG/ }).click();
+  const graphed = await page.locator('g[data-step-id="stopped"] circle')
+    .evaluate((dot) => getComputedStyle(dot).fill);
+  const amber = await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement("div"));
+    probe.style.backgroundColor = "var(--color-amber-400)";
+    const colour = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return colour;
+  });
+  expect(listed).toBe(amber);
+  expect(graphed).toBe(amber);
+});
+
 test("Setup opens another run by its exact id", async ({ page }) => {
   const odd = 'odd"]&id';
   const run = { ...finishedRun, retry_of: odd };
@@ -1101,7 +1143,7 @@ test("a refused detail read names its failure instead of an absence", async ({ p
   await refuse(page, /\/api\/v1\/runs\/[^/]+\/jobs\/[^/]+\/logs\/completeness/);
 
   await page.goto("/runs?view=pipelines");
-  await expect(page.getByText("the registered pipelines could not be read")).toBeVisible();
+  await expect(page.getByText("the list of pipelines could not be read")).toBeVisible();
   await expect(page.getByText("The pipelines registry is empty")).toHaveCount(0);
 
   await page.goto("/crons?schedule=nightly");
@@ -1697,6 +1739,7 @@ test("Analytics never shows an answer for a range the reader left", async ({ pag
   await olderStarted.promise;
   await page.getByLabel("Range").selectOption("7d");
   await expect(page.getByText(/^Apr 2/).first()).toBeVisible();
+  await expect(page.getByText("Run outcomes", { exact: true })).toBeVisible();
 
   const delivered = page.waitForResponse((response) => response.url().includes("hours=72"));
   olderRelease.resolve();
@@ -1770,6 +1813,17 @@ test("the Pipelines view filters pipelines whose runs are not loaded", async ({ 
 
   await page.goto("/runs?view=pipelines&pipeline=absent");
   await expect(page.getByText("No pipelines match the current filter.")).toBeVisible();
+});
+
+test("the Pipelines view says where its list and failed count come from", async ({ page }) => {
+  await installMockAPI(page, { runs: [{ ...finishedRun, status: "cancelled" }] });
+  await page.goto("/runs?view=pipelines");
+  await expect(page.getByRole("button", { name: /deploy-production.*runs?\b/ })).toBeVisible();
+  await page.getByText("all pipelines", { exact: true }).hover();
+  await expect(page.getByText("Pipelines with a run, trigger or schedule", { exact: true })).toBeVisible();
+  await page.getByText("failed", { exact: true }).first().hover();
+  await expect(page.getByText("Runs that finished with a failure", { exact: true })).toBeVisible();
+  await expect(page.getByText("pipelines.yaml")).toHaveCount(0);
 });
 
 test("run cards expose names, status, selection and keyboard activation", async ({
@@ -2610,6 +2664,22 @@ test("says plainly when the local admission daemon is not running", async ({
     page.getByText("Daemon not running; nothing is being admitted or charged."),
   ).toBeVisible();
 });
+
+for (const [path, heading] of [["/queue", "Admission queue"], ["/capacity", "Capacity"]]) {
+  test(`${path} reports no daemon only once the queue has answered`, async ({ page }) => {
+    const answer = deferred();
+    await installMockAPI(page);
+    await page.route("**/api/v1/queue", async (route) => {
+      await answer.promise;
+      await route.fulfill({ json: {} });
+    });
+    await page.goto(path);
+    await page.getByRole("heading", { name: heading, exact: true }).locator("..").locator("span.rounded-full").hover();
+    await expect(page.getByText("Reading the admission queue", { exact: true })).toBeVisible();
+    answer.resolve();
+    await expect(page.getByText("No admission daemon running", { exact: true })).toBeVisible();
+  });
+}
 
 test("says how to fix an admission daemon that does not answer", async ({ page }) => {
   await installMockAPI(page);

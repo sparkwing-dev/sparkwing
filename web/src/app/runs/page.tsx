@@ -2297,18 +2297,6 @@ function StepRow({
     }
   }, [selected]);
   const label = s.id.length > 22 ? s.id.slice(0, 21) + "…" : s.id;
-  const dot =
-    status === "passed"
-      ? "bg-green-400"
-      : status === "failed"
-        ? "bg-red-400"
-        : status === "cancelled"
-          ? "bg-amber-400"
-          : status === "running"
-            ? "bg-indigo-400 animate-pulse"
-            : status === "skipped"
-              ? "bg-slate-400"
-              : "bg-slate-600";
   let durMs = s.duration_ms ?? 0;
   if (!durMs && status === "running" && hasTimestamp(s.started_at)) {
     durMs = Math.max(0, now - new Date(s.started_at).getTime());
@@ -2321,7 +2309,7 @@ function StepRow({
       title={`${s.id}${status ? ` · ${status}` : ""}${durMs ? ` · ${fmtMs(durMs)}` : ""}`}
     >
       <div className="flex items-center gap-1.5">
-        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} />
+        <span className={`w-1.5 h-1.5 rounded-full shrink-0 bg-current ${stepStatusColors(status).dot}`} />
         <span className="text-[10.5px] truncate flex-1 min-w-0 text-[var(--muted)]">
           {label}
         </span>
@@ -2777,7 +2765,7 @@ function RunDetailPane({
   const selected = node;
   const runIsActive = ["pending", "queued", "running"].includes(run.status);
   const [findQuery, setFindQuery] = useState("");
-  const [findCursor, setFindCursor] = useState(0);
+  const [findCursor, setFindCursor] = useState(-1);
   const [findLogResults, setFindLogResults] = useState<RunLogMatch[]>([]);
   const [findLogTotal, setFindLogTotal] = useState(0);
   const [findLogSearching, setFindLogSearching] = useState(false);
@@ -3025,7 +3013,7 @@ function RunDetailPane({
   useEffect(() => {
     let cancelled = false;
     queueMicrotask(() => {
-      if (!cancelled) setFindCursor(0);
+      if (!cancelled) setFindCursor(-1);
     });
     return () => {
       cancelled = true;
@@ -3102,7 +3090,7 @@ function RunDetailPane({
     }
   };
   const nextFind = () => jumpFind(findCursor + 1);
-  const prevFind = () => jumpFind(findCursor - 1);
+  const prevFind = () => jumpFind(Math.max(findCursor, 0) - 1);
   const [findLogFocus, setFindLogFocus] = useState<{
     nodeID: string;
     line: number;
@@ -3337,7 +3325,8 @@ function RunDetailPane({
                     </span>
                   );
                 }
-                if (len === 0) return "0/0";
+                if (len === 0) return "0 matches";
+                if (findCursor < 0) return `${total} match${total === 1 ? "" : "es"}`;
                 return `${findCursor + 1}/${total}`;
               })()}
             </span>
@@ -5335,28 +5324,32 @@ function stepStatusColors(
 ): {
   fill: string;
   border: string;
+  dot: string;
 } {
   switch (status) {
     case "passed":
-      return { fill: "rgba(34,197,94,0.10)", border: "rgba(74,222,128,0.45)" };
+      return { fill: "rgba(34,197,94,0.10)", border: "rgba(74,222,128,0.45)", dot: "text-green-400" };
     case "failed":
-      return { fill: "rgba(239,68,68,0.12)", border: "rgba(248,113,113,0.55)" };
+      return { fill: "rgba(239,68,68,0.12)", border: "rgba(248,113,113,0.55)", dot: "text-red-400" };
     case "cancelled":
-      return { fill: "rgba(251,191,36,0.10)", border: "rgba(251,191,36,0.50)" };
+      return { fill: "rgba(251,191,36,0.10)", border: "rgba(251,191,36,0.50)", dot: "text-amber-400" };
     case "running":
       return {
         fill: "rgba(99,102,241,0.12)",
         border: "rgba(129,140,248,0.55)",
+        dot: "text-indigo-400 animate-pulse",
       };
     case "skipped":
       return {
         fill: "rgba(148,163,184,0.04)",
         border: "rgba(148,163,184,0.25)",
+        dot: "text-slate-400",
       };
     default:
       return {
         fill: "rgba(100,116,139,0.08)",
         border: "rgba(100,116,139,0.30)",
+        dot: "text-slate-600",
       };
   }
 }
@@ -5493,20 +5486,10 @@ function StepDag({
         >
           {steps.map((s, i) => {
             const status = s.status;
-            const { fill, border } = stepStatusColors(status);
+            const { fill, border, dot } = stepStatusColors(status);
             const isSel = selectedStep === s.id;
             const isFindHit =
               !isSel && (findMatchedSteps?.has(`${node.id}::${s.id}`) ?? false);
-            const dotClass =
-              status === "failed"
-                ? "fill-red-400"
-                : status === "running"
-                  ? "fill-indigo-400 animate-pulse"
-                  : status === "passed"
-                    ? "fill-green-400"
-                    : status === "skipped"
-                      ? "fill-slate-400"
-                      : "fill-slate-600";
             return (
               <g
                 key={s.id}
@@ -5552,7 +5535,7 @@ function StepDag({
                     pointerEvents="none"
                   />
                 )}
-                <circle cx={14} cy={nodeH / 2} r={4} className={dotClass} />
+                <circle cx={14} cy={nodeH / 2} r={4} className={`fill-current ${dot}`} />
                 <text
                   x={26}
                   y={nodeH / 2 + 4}
@@ -5622,18 +5605,6 @@ function StepTooltip({
 }) {
   const status = step.status || "pending";
   const now = useCurrentTime(status === "running");
-  const dot =
-    status === "passed"
-      ? "bg-green-400"
-      : status === "failed"
-        ? "bg-red-400"
-        : status === "cancelled"
-          ? "bg-amber-400"
-          : status === "running"
-            ? "bg-indigo-400 animate-pulse"
-            : status === "skipped"
-              ? "bg-slate-400"
-              : "bg-slate-600";
   let dur = step.duration_ms ?? 0;
   if (!dur && status === "running" && hasTimestamp(step.started_at)) {
     dur = Math.max(0, now - new Date(step.started_at).getTime());
@@ -5651,7 +5622,7 @@ function StepTooltip({
     <div style={style}>
       <div className="bg-[#1e293b] border border-[var(--border)] rounded-lg px-3 py-2 text-xs shadow-xl min-w-[220px] max-w-sm">
         <div className="flex items-center gap-2 mb-1">
-          <span className={`w-2 h-2 rounded-full shrink-0 ${dot}`} />
+          <span className={`w-2 h-2 rounded-full shrink-0 bg-current ${stepStatusColors(step.status).dot}`} />
           <span className="font-mono font-bold">{step.id}</span>
         </div>
         <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px]">

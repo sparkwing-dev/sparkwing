@@ -138,14 +138,13 @@ export async function send(
   url: string,
   action: string,
   body?: unknown,
+  headers: Record<string, string> = {},
 ): Promise<Response> {
   const res = await authFetch(url, {
     method,
     headers: {
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-      ...(method === "POST" && url === "/api/v1/team/invitations"
-        ? { "Idempotency-Key": crypto.randomUUID() }
-        : {}),
+      ...headers,
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -332,9 +331,8 @@ export async function inviteMember(
   email: string,
   role: Role,
 ): Promise<CreatedInvitation> {
-  const res = await send("POST", "/api/v1/team/invitations", "Invite", {
-    email,
-    role,
+  const res = await send("POST", "/api/v1/team/invitations", "Invite", { email, role }, {
+    "Idempotency-Key": crypto.randomUUID(),
   });
   return (await res.json()) as CreatedInvitation;
 }
