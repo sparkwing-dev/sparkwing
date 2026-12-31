@@ -108,10 +108,10 @@ func TestPublicFreshInputsAndRouting(t *testing.T) {
 func TestPublicGitFactsAndRelay(t *testing.T) {
 	helper := &publicHelpers{Services: sdkserve.ServicesFrom(t.Context())}
 	ctx := sdkserve.WithServices(t.Context(), helper)
-	helper.values = map[string]any{"git.CurrentSHA": strings.Repeat("a", 40), "git.CurrentBranch": "feature", "git.DefaultBranch": "main", "git.RemoteOriginURL": "git@github.com:owner/project.git", "git.IsDirty": true, "git.ChangedFiles": []string{"changed.go"}, "git.TagsAtHead": []string{"v1"}, "git.LatestTag": "v2"}
-	g, err := NewGitFromTree(ctx, "/tree")
-	if err != nil || g.SHA != strings.Repeat("a", 40) || g.Branch != "feature" || g.DefaultBranch != "main" || g.Repo != "owner/project" || g.WorkDir() != "/tree" || g.Name() != "project" || g.ShortSHA() != strings.Repeat("a", 12) {
-		t.Fatalf("git=%+v error=%v", g, err)
+	helper.values = map[string]any{"git.IsDirty": true, "git.ChangedFiles": []string{"changed.go"}, "git.TagsAtHead": []string{"v1"}, "git.LatestTag": "v2"}
+	g := NewGit("/tree", strings.Repeat("a", 40), "feature", "main", "owner/project", "")
+	if g.SHA != strings.Repeat("a", 40) || g.Branch != "feature" || g.DefaultBranch != "main" || g.Repo != "owner/project" || g.WorkDir() != "/tree" || g.Name() != "project" || g.ShortSHA() != strings.Repeat("a", 12) {
+		t.Fatalf("git=%+v", g)
 	}
 	if dirty, err := g.IsDirty(ctx); err != nil || !dirty {
 		t.Fatalf("dirty=%v error=%v", dirty, err)
@@ -134,16 +134,6 @@ func TestPublicGitFactsAndRelay(t *testing.T) {
 	var nilGit *Git
 	if nilGit.ShortSHA() != "" || nilGit.Name() != "" {
 		t.Fatal("nil git has facts")
-	}
-	for _, tc := range []struct{ slug, owner, repo string }{{" owner/project ", "owner", "project"}, {"owner", "", ""}, {"/repo", "", ""}, {"owner/", "", ""}, {"", "", ""}} {
-		owner, repo := GithubOwnerRepo(tc.slug)
-		if owner != tc.owner || repo != tc.repo {
-			t.Fatalf("%q => %q/%q", tc.slug, owner, repo)
-		}
-	}
-	helper.err = errors.New("host unavailable")
-	if g, err := NewGitFromTree(ctx, "/tree"); g != nil || !errors.Is(err, helper.err) {
-		t.Fatalf("git=%v error=%v", g, err)
 	}
 }
 

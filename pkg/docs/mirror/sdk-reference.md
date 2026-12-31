@@ -22,7 +22,6 @@ Part of the authoring surface too -- a pipeline that builds an image or reads th
 - `func AwaitChild(ctx context.Context, runID string) (string, error)` -- AwaitChild waits for a child started by this job and returns its terminal status.
 - `func Debug(ctx context.Context, format string, args ...any)` -- Debug emits a debug record; the host decides whether to retain it.
 - `func Error(ctx context.Context, format string, args ...any)` -- Error emits an error-level message.
-- `func GithubOwnerRepo(slug string) (owner, repo string)` -- GithubOwnerRepo splits a "owner/name" slug into its parts.
 - `func Info(ctx context.Context, format string, args ...any)` -- Info emits an info-level message to the active logger.
 - `func Inputs[T any](ctx context.Context) T` -- Inputs returns the typed Inputs struct that the orchestrator parsed for the current run -- the same value the pipeline's Plan(ctx, plan, in T, rc) method received.
 - `func IsDryRun(ctx context.Context) bool` -- IsDryRun reports whether ctx is in dry-run mode.
@@ -467,7 +466,6 @@ type Git struct {
 ```
 
 - `func NewGit(workDir, sha, branch, defaultBranch, repo, repoURL string) *Git` -- NewGit constructs a Git with the supplied data fields and workDir.
-- `func NewGitFromTree(ctx context.Context, workDir string) (*Git, error)` -- NewGitFromTree builds a Git by shelling out to inspect workDir.
 - `func (g *Git) ChangedFiles(ctx context.Context, since string) ([]string, error)` -- ChangedFiles returns repo-relative paths modified between `since` and HEAD.
 - `func (g *Git) FilesetHash(ctx context.Context) (string, error)` -- FilesetHash returns a deterministic hash of the build context: tracked files and untracked files Git does not ignore, less .dockerignore matches.
 - `func (g *Git) IsDirty(ctx context.Context) (bool, error)` -- IsDirty reports whether the working tree has uncommitted changes.

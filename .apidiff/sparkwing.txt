@@ -156,7 +156,6 @@ func (g *Git) PushTag(ctx context.Context, tag, message string) error
 func (g *Git) ShortSHA() string
 func (g *Git) TagsAtHead(ctx context.Context) ([]string, error)
 func (g *Git) WorkDir() string
-func GithubOwnerRepo(slug string) (owner, repo string)
 func GoModules() DirCache
 func GroupJobs(p *Plan, name string, nodes ...*JobNode) *JobGroup
 func GroupSteps(w *Work, name string, steps ...*WorkStep) *StepGroup
@@ -266,7 +265,6 @@ func MustSecret(ctx context.Context, name string) string
 func MustVariable(ctx context.Context, name string) string
 func NewConcurrencyGroup(name string, limit ConcurrencyLimit) *ConcurrencyGroup
 func NewGit(workDir, sha, branch, defaultBranch, repo, repoURL string) *Git
-func NewGitFromTree(ctx context.Context, workDir string) (*Git, error)
 func NewPlan() *Plan
 func NewWork() *Work
 type NoInputs struct{}

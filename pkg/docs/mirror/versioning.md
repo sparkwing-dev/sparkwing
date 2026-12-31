@@ -16,8 +16,11 @@ with its `git`, `docker`, `services`, `inputs` and `cleanup` packages, and the
 TypeScript package `@sparkwing/sdk` as declared in its `index.d.ts`. Changes to
 it are additive only: new functions, types, methods, options and optional
 fields. If a break cannot be avoided, it ships with a migration guide and a
-scripted path in `sparkwing pipeline upgrade` that makes the change for you;
-the release refuses an SDK break whose changelog entry links no guide section.
+scripted path in `sparkwing pipeline upgrade` that makes the change for you.
+A public name may be removed without the scripted path when a search of this
+repository, public code and the maintainers' own pipelines finds no caller; its
+`(Breaking)` entry says that these searches were made and found none.
+The release refuses an SDK break whose changelog entry links no guide section.
 `sparkwing/runtime`, `sparkwing/protocol/...` and `sparkwing/testsupport/...`
 are the host's side of the SDK, are not covered, and change with it.
 
