@@ -1254,10 +1254,7 @@ file. Other syntax and workflow checks remain active.
   `go.sum` change runs its whole module's fast class and critical set.
   A store schema change selects `internal/store` and its importers.
   Long integration bodies guarded by `testing.Short()` and the PostgreSQL
-  suite run after deploy on our hardware with
-  `sparkwing run gate --route local -- --full`, and remain in full nightly
-  and pre-release checks. The deploy scan trigger must invoke that command
-  outside the land and deploy critical paths. A
+  suite run only in full, nightly and release checks. A
   file outside every package runs the packages whose tests read it, from the
   `nonPackageReaders` table in `.sparkwing/jobs/affected_tests.go` (`.github/`
   and `bin/` run `.sparkwing/jobs`, `docs/` runs `internal/doccheck` and
@@ -1280,8 +1277,8 @@ file. Other syntax and workflow checks remain active.
   producer's `origin/main`. The broad job's 70-minute deadline already allows
   the full Go suite and the 30-minute PostgreSQL limit; hosted CI runs the race
   job without `--full` for pushes and pull requests, so it runs the fast race
-  class on touched packages. Local post-deploy scans pass `--full` to retain long race tests across
-  every package except the deferred store.
+  class on touched packages. The nightly run races only touched packages too,
+  so long race tests need `sparkwing run gate -- --full`.
   Affected race runs use the stable private test home and native Go test cache,
   without `-count=1`. Each stable suite home is locked through setup, execution
   and cleanup, so overlapping runs of the same step in one checkout wait for
@@ -1304,8 +1301,8 @@ file. Other syntax and workflow checks remain active.
   local run proves no repository, so it never lets another run skip;
   `sparkwing pipeline trigger gate --profile P --trusted -- --full` runs the
   same commit on this machine's repository-scoped runner instead, which can. The
-  existing required `Canonical / gate` check succeeds only after the broad,
-  race, pre-release and three `race-store-k-of-3` matrix jobs all succeed. A
+  existing required `Canonical / gate` check succeeds only after every matrix
+  job of its event succeeds. A
   skipped, cancelled or failed matrix cannot pass that check. Pre-release
   declares a 120-minute execution deadline inside a 130-minute hosted job,
   leaving ten minutes beyond the node deadline for setup and cleanup; the
@@ -1365,8 +1362,8 @@ file. Other syntax and workflow checks remain active.
   does not know costs the mean of the names it does, and a stale line is
   ignored. `--race-store-part k/n` (pipeline input) computes the same
   assignment over `4n` shards on every runner and runs only part k's four;
-  the default runs all four shards of one part. On normal pull requests and
-  pushes, hosted CI runs `--start-at race-store --stop-at race-store --
+  the default runs all four shards of one part. In nightly and dispatched
+  runs, hosted CI runs `--start-at race-store --stop-at race-store --
   --race-store-part k/3` in three `race-store-k-of-3` lanes, each on its own
   four-core runner, and the pre-release lane passes `--race-store-part none`,
   which runs no shard. `TestCanonicalStoreRacePartsCoverEveryPartOnce` fails
@@ -1427,17 +1424,17 @@ file. Other syntax and workflow checks remain active.
   full class while retaining both compute paths in affected landing gates.
 - **Which tier decides a merge:** the hooks judge what they can in seconds and
   nothing more, so main may go red. Follow the [release failure policy](#release-failure-policy).
-  Main is where the broad checks run:
-  `gate` and `pre-release` run in hosted CI on every pull request and every
-  push to main. A tag re-runs nothing, so what main is green for is what ships.
+  A push does not run `pre-release`, so a green push does not cover it, and a
+  tag re-runs nothing in hosted CI.
   Run `sparkwing run gate` yourself when a change is broad enough that a hosted
   red would cost more than the wait.
 - **What a test step inherits:** every step that starts a product suite
   (`test`, `race-touched`, `store-postgres`, and the release contract
-  preflight) clears the bindings `internal/runners/local/env.go` injects into a
-  node child and pins `SPARKWING_HOME` to an empty directory of its own, which
-  holds no `dev.env` for a CLI verb to find a dashboard through. The gate's
-  `test` step, the short suite and the `test` pipeline key that directory by
+  preflight) clears the run bindings a node injects into its child and the
+  service addresses and tokens an operator's shell may hold, and pins
+  `SPARKWING_HOME` to an empty directory of its own, which holds no `dev.env`
+  for a CLI verb to find a dashboard through. The gate's `test` step, the short
+  suite and the `test` pipeline key that directory by
   checkout and step under `$TMPDIR` and empty it before and after each run, so
   `go test` can replay a passing package that reads the home; a fresh path per
   run defeated its cache. Every product test step also pins
@@ -1449,20 +1446,19 @@ file. Other syntax and workflow checks remain active.
   product test step also pins `GIT_CONFIG_GLOBAL=/dev/null` and
   `GIT_CONFIG_NOSYSTEM=1`, so suites read no global or system git config, as
   on a hosted runner: a fixture that commits without its own identity fails
-  locally the way it fails in hosted CI. A gate runs inside a sparkwing node, which hands its children the
-  machine's admission socket, the dispatcher's service URLs and the run's own
-  credentials, so a suite that read one would reach a live service and fail
-  only under the gate. The node consumes its WorkStep window before the body
-  starts, so a nested Sparkwing command selects its own steps. A variable that
-  injector gains and the scrub does not handle fails a contract test in the
-  pipeline module.
+  locally the way it fails in hosted CI. A gate runs inside a sparkwing node,
+  so a suite that read an injected binding could fail only under the gate. One
+  that read an inherited address or token could reach a live service. The node
+  consumes its WorkStep window before the body starts, so a nested Sparkwing
+  command selects its own steps. A variable a node starts to inject that the
+  scrub does not handle fails a contract test in the pipeline module.
 - **Why the whole-tree vet, test and lint are in neither hook:** the house
   standard puts them in the pre-commit chain, and this repo runs them in `gate`
   on purpose: the broad tier takes many minutes. A hook that
   long is a hook everyone passes `--no-verify`, and it loses the fast-forward
-  race whenever a co-maintainer lands first. Hosted CI runs `gate` and
-  `pre-release` on every pull request and push to main, so a landing pays for
-  them there. What the push tier keeps of the four is the packages the change
+  race whenever a co-maintainer lands first. Hosted CI runs `gate` on every
+  pull request and push to main, so a landing pays for it there. What the push
+  tier keeps of the four is the packages the change
   touches: `go build`, `go vet`,
   and the fast linter subset, the whole-tree linters minus the type-and-SSA
   family, which costs minutes. Every touched package is checked even on a
@@ -1563,8 +1559,7 @@ file. Other syntax and workflow checks remain active.
   mirrors, and source policy. It also runs `go test -race` on the packages
   whose Go files changed (staged, or since origin/main when nothing is
   staged), so a change never reaches main without the race detector having
-  seen its own package, and runs `store-postgres` when that change touches
-  `internal/store`. `internal/store` itself is the one exception to that race rule: it
+  seen its own package. `internal/store` itself is the one exception to that race rule: it
   cannot finish inside the step's budget, so `pre-release` races it and the
   gate names the deferral in its log rather than skipping it silently. Unit and ESLint run in parallel; the production build then
   feeds the browser suite.
@@ -1660,7 +1655,7 @@ file. Other syntax and workflow checks remain active.
   vulnerability, dependency-freshness, API, and Terraform gates. Use
   `integration`, `template-verify`, `static-analysis`, and image builds only when
   the change touches those boundaries. `sparkwing run security-scan` runs gosec,
-  source-mode govulncheck, gitleaks, and `npm audit`. The Security workflow runs
+  source-mode govulncheck, gitleaks, and `pnpm audit`. The Security workflow runs
   it on every pull request and uploads gosec findings to code scanning. The
   release workflow runs neither it nor CodeQL against the tagged commit; the
   run that covered that commit on main is the scan of record. CodeQL reports
