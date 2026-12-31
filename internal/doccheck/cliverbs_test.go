@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,6 +15,34 @@ import (
 func TestRepositoryCLIExamplesUseCurrentGrammar(t *testing.T) {
 	if !checkCLIVerbs(filepath.Join("..", "..", "docs")) {
 		t.Fatal("documentation invokes commands outside the current grammar")
+	}
+}
+
+func TestCommandGroupTableNamesOnlyRegisteredCommands(t *testing.T) {
+	const unreadable = "unreadable row in a Group table; start it with one command in backticks"
+	for _, tc := range []struct {
+		name, row string
+		want      []string
+	}{
+		{"registered verbs", "| `secrets` | Set and read: set / show, plus `list` |", nil},
+		{"unknown group", "| `upgrade` | Upgrade the SDK |", []string{"cli.md:3: `sparkwing upgrade` -- no such command \"upgrade\""}},
+		{"unknown verb in a list", "| `cache` | The cache: info / prune |", []string{"cli.md:3: `sparkwing cache info` -- no such command \"info\""}},
+		{"unknown verb in code", "| `version` | Versions; `upgrade` changes the SDK |", []string{"cli.md:3: `sparkwing version upgrade` -- no such command \"upgrade\""}},
+		{"verb on a command that takes a pipeline", "| `run` | Runs: start / stop |", []string{
+			"cli.md:3: `sparkwing run start` -- no such command \"start\"", "cli.md:3: `sparkwing run stop` -- no such command \"stop\"",
+		}},
+		{"group without backticks", "| runs | Runs: list |", []string{"cli.md:3: `| runs | Runs: list |` -- " + unreadable}},
+		{"two groups in one row", "| `runs` / `run` | Runs |", []string{"cli.md:3: `| `runs` / `run` | Runs |` -- " + unreadable}},
+		{"row with one cell", "| `runs`", []string{"cli.md:3: `| `runs`` -- " + unreadable}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			content := t.TempDir()
+			writeDoc(t, content, "cli.md", "| Group | For |\n|---|---|\n"+tc.row+"\n")
+			_, got, err := judgeCLIVerbs(content)
+			if err != nil || !slices.Equal(got, tc.want) {
+				t.Fatalf("problems = %q, %v, want %q", got, err, tc.want)
+			}
+		})
 	}
 }
 

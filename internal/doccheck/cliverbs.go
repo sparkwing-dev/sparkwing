@@ -20,6 +20,7 @@ type cliVerb struct {
 	raw    string
 	args   []string
 	err    error
+	exact  bool
 }
 
 var shellLangs = map[string]bool{
@@ -31,12 +32,12 @@ var shellLangs = map[string]bool{
 	"text":    true,
 }
 
-func checkCLIVerbs(contentDir string) bool {
+func judgeCLIVerbs(contentDir string) (count int, bad []string, err error) {
 	valid, posArgs := loadRegistry()
 
 	var invocations []cliVerb
 	// #nosec G703 -- a build-time tool reading paths the operator names
-	err := filepath.Walk(contentDir, func(path string, info os.FileInfo, werr error) error {
+	err = filepath.Walk(contentDir, func(path string, info os.FileInfo, werr error) error {
 		if werr != nil || info.IsDir() || !strings.HasSuffix(path, ".md") {
 			return werr
 		}
@@ -65,21 +66,29 @@ func checkCLIVerbs(contentDir string) bool {
 			}
 		}
 		invocations = append(invocations, examples...)
+		invocations = append(invocations, groupTableCommands(rel, doc)...)
 		return nil
 	})
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "doccheck/cli-verbs:", err)
-		return false
+		return 0, nil, err
 	}
 
-	var bad []string
 	for _, inv := range invocations {
 		if problem := judgeInvocation(inv, valid, posArgs); problem != "" {
 			bad = append(bad, problem)
 		}
 	}
+	return len(invocations), bad, nil
+}
 
-	fmt.Printf("doccheck/cli-verbs: %d sparkwing and sparkwing-runner invocation(s) in docs -- %d unresolved\n", len(invocations), len(bad))
+func checkCLIVerbs(contentDir string) bool {
+	count, bad, err := judgeCLIVerbs(contentDir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "doccheck/cli-verbs:", err)
+		return false
+	}
+
+	fmt.Printf("doccheck/cli-verbs: %d sparkwing and sparkwing-runner invocation(s) in docs -- %d unresolved\n", count, len(bad))
 	if len(bad) > 0 {
 		fmt.Printf("\n%d doc invocation(s) outside the CLI grammar:\n", len(bad))
 		for _, b := range bad {
@@ -89,6 +98,50 @@ func checkCLIVerbs(contentDir string) bool {
 	}
 	fmt.Fprintln(os.Stdout, "\nALL sparkwing AND sparkwing-runner INVOCATIONS RESOLVE")
 	return true
+}
+
+var (
+	groupRowRE    = regexp.MustCompile("^\\| *`([a-z][a-z0-9-]*)` *\\|(.*)")
+	groupHeaderRE = regexp.MustCompile(`^\| *Group *\|`)
+	tableRuleRE   = regexp.MustCompile(`^[|: -]+$`)
+	slashListRE   = regexp.MustCompile(`[a-z][a-z0-9-]*(?: / [a-z][a-z0-9-]*)+`)
+	codeWordRE    = regexp.MustCompile("`([a-z][a-z0-9-]*)`")
+)
+
+func groupTableCommands(file, doc string) []cliVerb {
+	var out []cliVerb
+	inTable := false
+	for i, line := range strings.Split(doc, "\n") {
+		line = strings.TrimSpace(line)
+		if groupHeaderRE.MatchString(line) {
+			inTable = true
+			continue
+		}
+		if line == "" {
+			inTable = false
+		}
+		if !inTable || tableRuleRE.MatchString(line) {
+			continue
+		}
+		group := groupRowRE.FindStringSubmatch(line)
+		if group == nil {
+			out = append(out, cliVerb{file: file, line: i + 1, raw: line, err: errors.New("unreadable row in a Group table; start it with one command in backticks")})
+			continue
+		}
+		commands := [][]string{{group[1]}}
+		for _, list := range slashListRE.FindAllString(group[2], -1) {
+			for _, verb := range strings.Split(list, " / ") {
+				commands = append(commands, []string{group[1], verb})
+			}
+		}
+		for _, word := range codeWordRE.FindAllStringSubmatch(group[2], -1) {
+			commands = append(commands, []string{group[1], word[1]})
+		}
+		for _, tokens := range commands {
+			out = append(out, cliVerb{binary: "sparkwing", file: file, line: i + 1, tokens: tokens, raw: "sparkwing " + strings.Join(tokens, " "), exact: true})
+		}
+	}
+	return out
 }
 
 func judgeInvocation(inv cliVerb, valid, posArgs map[string]bool) string {
@@ -109,6 +162,12 @@ func judgeInvocation(inv cliVerb, valid, posArgs map[string]bool) string {
 		}
 		if err != nil {
 			return fmt.Sprintf("%s:%d: `%s` -- %v", inv.file, inv.line, inv.raw, err)
+		}
+		return ""
+	}
+	if inv.exact {
+		if path := inv.binary + " " + strings.Join(inv.tokens, " "); !valid[path] {
+			return fmt.Sprintf("%s:%d: `%s` -- no such command %q", inv.file, inv.line, inv.raw, inv.tokens[len(inv.tokens)-1])
 		}
 		return ""
 	}
