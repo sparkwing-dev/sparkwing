@@ -41,11 +41,16 @@ If a break cannot be avoided, it ships with two things:
 - a scripted path in `sparkwing pipeline upgrade` that makes the change for you,
   so moving the pin is one command, not a hand edit.
 
-A break never ships without both. The changelog lint and the release cut
-refuse an SDK `(Breaking)` entry (scope `sdk` or `typescript`) that does not
-link a section of the migration guide. Before cutting a release that carries
-one, the release owner runs `sparkwing pipeline upgrade` on a pipeline pinned to
-the previous SDK and confirms the command makes the change.
+A break never ships without both, with one exception: a public name may be
+removed without the scripted path when a search of this repository, public code
+and the maintainers' own pipelines finds no caller. Its `(Breaking)` entry says
+that these searches were made and found none.
+
+The changelog lint and the release cut refuse an SDK `(Breaking)` entry (scope
+`sdk` or `typescript`) that does not link a section of the migration guide.
+Before cutting a release that carries one, unless the entry says that those
+searches found no caller, the release owner runs `sparkwing pipeline upgrade` on
+a pipeline pinned to the previous SDK and confirms the command makes the change.
 
 Not covered: `sparkwing/runtime`, `sparkwing/protocol/...` and
 `sparkwing/testsupport/...`. They are the host's side of the SDK and change

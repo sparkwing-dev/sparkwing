@@ -14,7 +14,7 @@ import (
 // orchestrator at run start. Methods (IsDirty, FilesetHash, …) shell
 // out fresh each call against `workDir`, which is left unexported so
 // callers can't spoof "I'm running in repo X" without going through
-// NewGit / NewGitFromTree.
+// NewGit.
 type Git struct {
 	SHA           string `json:"sha,omitempty"`            // full 40-char commit
 	Branch        string `json:"branch,omitempty"`         // "main", "" when detached
@@ -36,36 +36,6 @@ func NewGit(workDir, sha, branch, defaultBranch, repo, repoURL string) *Git {
 		RepoURL:       repoURL,
 		workDir:       workDir,
 	}
-}
-
-// NewGitFromTree builds a Git by shelling out to inspect workDir.
-// Returns a Git with data fields populated and an unset Repo when
-// origin isn't a github URL. Empty workDir means "use the process
-// CWD".
-func NewGitFromTree(ctx context.Context, workDir string) (*Git, error) {
-	g := &Git{workDir: workDir}
-	sha, err := git.CurrentSHA(ctx, workDir)
-	if err != nil {
-		return nil, err
-	}
-	g.SHA = sha
-	branch, err := git.CurrentBranch(ctx, workDir)
-	if err != nil {
-		return nil, err
-	}
-	g.Branch = branch
-	defBranch, err := git.DefaultBranch(ctx, workDir)
-	if err != nil {
-		return nil, err
-	}
-	g.DefaultBranch = defBranch
-	repoURL, err := git.RemoteOriginURL(ctx, workDir)
-	if err != nil {
-		return nil, err
-	}
-	g.RepoURL = repoURL
-	g.Repo = repoSlugFromURL(repoURL)
-	return g, nil
 }
 
 // WorkDir returns the absolute path of the working tree this Git
@@ -142,43 +112,4 @@ func (g *Git) dir() string {
 		return ""
 	}
 	return g.workDir
-}
-
-// GithubOwnerRepo splits a "owner/name" slug into its parts. Returns
-// ("", "") when slug isn't in the expected form.
-func GithubOwnerRepo(slug string) (owner, repo string) {
-	slug = strings.TrimSpace(slug)
-	if slug == "" {
-		return "", ""
-	}
-	parts := strings.SplitN(slug, "/", 2)
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return "", ""
-	}
-	return parts[0], parts[1]
-}
-
-func repoSlugFromURL(repoURL string) string {
-	repoURL = strings.TrimSpace(repoURL)
-	if repoURL == "" {
-		return ""
-	}
-	repoURL = strings.TrimSuffix(repoURL, ".git")
-	rest := repoURL
-	switch {
-	case strings.HasPrefix(rest, "git@github.com:"):
-		rest = strings.TrimPrefix(rest, "git@github.com:")
-	case strings.HasPrefix(rest, "https://github.com/"):
-		rest = strings.TrimPrefix(rest, "https://github.com/")
-	case strings.HasPrefix(rest, "http://github.com/"):
-		rest = strings.TrimPrefix(rest, "http://github.com/")
-	default:
-		return ""
-	}
-	rest = strings.Trim(rest, "/")
-	parts := strings.Split(rest, "/")
-	if len(parts) < 2 {
-		return ""
-	}
-	return parts[0] + "/" + parts[1]
 }
