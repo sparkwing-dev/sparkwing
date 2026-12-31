@@ -628,7 +628,7 @@ func pinLocalSparksCore(ctx context.Context, dotSparkwing string, core map[strin
 		b.WriteByte('\n')
 	}
 	for _, mp := range sortedKeys(core) {
-		fmt.Fprintf(&b, "\nreplace %s => %s\n", mp, core[mp])
+		fmt.Fprintf(&b, "\nreplace %s => %s\n", mp, modfile.AutoQuote(core[mp]))
 	}
 	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
 		return err

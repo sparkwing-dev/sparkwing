@@ -190,7 +190,7 @@ func runAffectedTestFiles(ctx context.Context, files []string, scope string, hos
 			var running sync.WaitGroup
 			for i, command := range group {
 				running.Go(func() {
-					script := productTestScript(fmt.Sprintf("cd %q && GOFLAGS=%s %s", command.module, shellQuote(affectedTestGoFlags), command.command), home)
+					script := productTestScript(fmt.Sprintf("cd %s && GOFLAGS=%s %s", shellQuote(command.module), shellQuote(affectedTestGoFlags), command.command), home)
 					errs[i] = timings.run(ctx, script)
 				})
 			}
@@ -560,7 +560,7 @@ func owningPackage(rel string, byDir map[string]string) string {
 
 func listModulePackages(ctx context.Context, module, goFlags string) ([]modulePackage, error) {
 	format := `{{.ImportPath}}{{"\t"}}{{.Dir}}{{"\t"}}{{join .Imports " "}} {{join .TestImports " "}} {{join .XTestImports " "}}{{"\t"}}{{if or .GoFiles .CgoFiles}}1{{else}}0{{end}}`
-	out, err := sparkwing.Bash(ctx, fmt.Sprintf("cd %q && go list -e -f %s ./...", module, shellQuote(format))).Env("GOWORK", "auto").Env("GOFLAGS", goFlags).String()
+	out, err := sparkwing.Bash(ctx, fmt.Sprintf("cd %s && go list -e -f %s ./...", shellQuote(module), shellQuote(format))).Env("GOWORK", "auto").Env("GOFLAGS", goFlags).String()
 	if err != nil {
 		return nil, fmt.Errorf("list module packages: %w", err)
 	}
