@@ -486,6 +486,7 @@ func (d *Daemon) priorityAdmissionHTTP(w http.ResponseWriter, r *http.Request) {
 	} else {
 		_, events = d.ledger.SetPriority(request.RunID, priority)
 	}
+	d.recordWindow(d.now(), admissionEvent{Kind: eventReprioritize}, &conn{runID: request.RunID}, map[string]any{"priority": priority})
 	d.routeLocked(events)
 	ack.Position = runQueuePosition(d.ledger.Snapshot(), request.RunID)
 	if err := d.commitAdmissionLocked(); err != nil {
