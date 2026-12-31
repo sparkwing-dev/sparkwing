@@ -77,7 +77,6 @@ type Claims struct {
 	EmailVerified bool
 	Name          string
 	GivenName     string
-	HostedDomain  string
 }
 
 // Client talks to one OAuth client registration.
@@ -168,7 +167,6 @@ type idClaims struct {
 	EmailVerified flexibleBool  `json:"email_verified"`
 	Name          string        `json:"name"`
 	GivenName     string        `json:"given_name"`
-	HD            string        `json:"hd"`
 }
 
 // verify checks an ID token's signature, issuer, audience, expiry and email
@@ -200,7 +198,7 @@ func (c *Client) verify(ctx context.Context, token string) (Claims, error) {
 	}
 	return Claims{
 		Subject: cl.Sub, Email: strings.ToLower(strings.TrimSpace(cl.Email)), EmailVerified: true,
-		Name: cl.Name, GivenName: cl.GivenName, HostedDomain: strings.ToLower(cl.HD),
+		Name: cl.Name, GivenName: cl.GivenName,
 	}, nil
 }
 

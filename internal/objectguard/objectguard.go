@@ -199,13 +199,6 @@ func New(cfg Config) *Limiter {
 // its request budgets.
 func (l *Limiter) Ceiling() *Ceiling { return l.ceiling }
 
-// recordWrite folds one completed object-store operation into the
-// bucket ceiling's incremental counters, by the operation name the SDK
-// uses. See [writeDelta] for what each operation counts.
-func (l *Limiter) recordWrite(operation string, bytes int64) {
-	l.ceiling.record(writeDelta(operation, bytes))
-}
-
 // Allow records one request of class c and reports whether it may
 // proceed. A refusal returns a *budgetError and consumes no budget,
 // because the request never reaches the store.
@@ -313,14 +306,6 @@ func (l *Limiter) Reset() []Class {
 	return cleared
 }
 
-// resetClass clears one class's tripped state and window counters. It
-// reports whether the class was tripped.
-func (l *Limiter) resetClass(c Class) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.resetLocked(c)
-}
-
 func (l *Limiter) resetLocked(c Class) bool {
 	st, ok := l.counters[c]
 	if !ok {
@@ -331,18 +316,6 @@ func (l *Limiter) resetLocked(c Class) bool {
 	st.minuteUsed = 0
 	st.dayUsed = 0
 	return was
-}
-
-// tripped reports whether any class is currently tripped.
-func (l *Limiter) tripped() bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for _, st := range l.counters {
-		if st.tripped {
-			return true
-		}
-	}
-	return false
 }
 
 // State snapshots the limiter for the health route and metrics.

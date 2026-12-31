@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sparkwing-dev/sparkwing/internal/authwire"
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
@@ -71,7 +70,7 @@ type reply struct {
 	body   map[string]any
 }
 
-func get(t *testing.T, s *server, path, bearer, protocol string) reply {
+func get(t *testing.T, s *server, path, bearer string) reply {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodGet, s.URL()+path, nil)
 	if err != nil {
@@ -79,9 +78,6 @@ func get(t *testing.T, s *server, path, bearer, protocol string) reply {
 	}
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
-	}
-	if protocol != "" {
-		req.Header.Set(authwire.NodeProtocolHeader, protocol)
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
@@ -97,18 +93,7 @@ func get(t *testing.T, s *server, path, bearer, protocol string) reply {
 
 func secret(t *testing.T, s *server, name, bearer string) reply {
 	t.Helper()
-	return get(t, s, "/node/v1/secrets/"+url.PathEscape(name), bearer, authwire.NodeProtocolVersion)
-}
-
-func TestHTTPServicesNeedNoProtocolVersionHeader(t *testing.T) {
-	s := start(t)
-	bearer := admit(t, s, routeNode{RunID: "run", NodeID: "build", Secrets: []string{"TOKEN"}, Resolver: &fakeResolver{entries: map[string]entry{"TOKEN": {value: "value", masked: true}}}, Masker: secrets.NewMasker()})
-	for _, version := range []string{"", "0", "2", "obsolete"} {
-		got := get(t, s, "/node/v1/secrets/TOKEN", bearer, version)
-		if got.status != http.StatusOK || got.body["value"] != "value" {
-			t.Fatalf("header %q: status %d body %v", version, got.status, got.body)
-		}
-	}
+	return get(t, s, "/node/v1/secrets/"+url.PathEscape(name), bearer)
 }
 
 func TestSecretRefusesWithoutAValidBearer(t *testing.T) {
@@ -220,7 +205,7 @@ func TestSecretRegistersAMaskedValueBeforeAnswering(t *testing.T) {
 	if strings.Contains(masker.Mask("log s3cret-value"), "s3cret-value") {
 		t.Fatal("masked secret was answered before the masker held it")
 	}
-	got = get(t, s, "/node/v1/secrets/REGION?variable=true", bearer, authwire.NodeProtocolVersion)
+	got = get(t, s, "/node/v1/secrets/REGION?variable=true", bearer)
 	if got.status != http.StatusOK || got.body["value"] != "us-west-2" || got.body["masked"] != false {
 		t.Fatalf("REGION: status %d body %v", got.status, got.body)
 	}
@@ -290,7 +275,6 @@ func TestStalledSecretReadEndsOnRevokeAndClose(t *testing.T) {
 				defer close(done)
 				req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.URL()+"/node/v1/secrets/SLOW", nil)
 				req.Header.Set("Authorization", "Bearer "+bearer)
-				req.Header.Set(authwire.NodeProtocolHeader, authwire.NodeProtocolVersion)
 				if resp, err := s.client.Do(req); err == nil {
 					_ = resp.Body.Close()
 				}

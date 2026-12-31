@@ -4,7 +4,6 @@ package limits
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -87,14 +86,6 @@ func Error(text string) string { return boundText(text, int(ErrorBytes)) }
 
 // Record bounds already-masked UTF-8 summary or annotation text within AnnotationBytes with an elision note.
 func Record(text string) string { return boundText(text, int(AnnotationBytes)) }
-
-// Failure refuses an oversized already-masked failure record rather than producing malformed structured bytes.
-func Failure(raw []byte) ([]byte, error) {
-	if int64(len(raw)) > failureBytes {
-		return nil, fmt.Errorf("failure record exceeds %d bytes", failureBytes)
-	}
-	return raw, nil
-}
 
 func boundText(text string, bound int) string {
 	text = strings.ToValidUTF8(text, "�")

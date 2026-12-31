@@ -37,7 +37,6 @@ type Guide struct {
 
 type Verdict struct {
 	Repo      string
-	Primary   string
 	Kind      VerdictKind
 	FromPin   string
 	ToPin     string
@@ -94,7 +93,7 @@ func (cfg UpdateConfig) progress(repo, format string, args ...any) {
 }
 
 func updateRepo(ops Ops, dir, name string, cfg UpdateConfig) Verdict {
-	v := Verdict{Repo: name, Primary: dir, ToPin: cfg.Target}
+	v := Verdict{Repo: name, ToPin: cfg.Target}
 	sparkwingDir := dir + "/.sparkwing"
 	ctx := cfg.ctx()
 

@@ -12,20 +12,15 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
-	promclient "github.com/prometheus/client_golang/prometheus"
 
-	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.opentelemetry.io/contrib/bridges/otelslog"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
-	"go.opentelemetry.io/otel/exporters/prometheus"
-	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
@@ -42,10 +37,6 @@ type Config struct {
 
 	Version string
 
-	// Prometheus installs a meter provider whose instruments Telemetry.PromHandler
-	// serves. A service that mounts no /metrics for it leaves this false.
-	Prometheus bool
-
 	// Log is how the service writes its own log to stderr. The zero value
 	// keeps a handler the caller already installed.
 	Log logutil.Options
@@ -55,10 +46,6 @@ type Config struct {
 }
 
 type Telemetry struct {
-	// PromHandler serves the meter provider's instruments; it is nil unless
-	// Config.Prometheus was set.
-	PromHandler http.Handler
-
 	shutdowns    []func(context.Context) error
 	redactErrors bool
 }
@@ -72,10 +59,6 @@ func (t *Telemetry) Shutdown(ctx context.Context) error {
 		}
 	}
 	return nil
-}
-
-func meter(name string) metric.Meter {
-	return otel.Meter(name)
 }
 
 func Init(ctx context.Context, cfg Config) (*Telemetry, error) {
@@ -112,22 +95,6 @@ func Init(ctx context.Context, cfg Config) (*Telemetry, error) {
 	res, err := telemetryResource(ctx, serviceName, cfg.Version)
 	if err != nil {
 		res = resource.Default()
-	}
-
-	if cfg.Prometheus && !cfg.TracesOnly {
-		registry := promclient.NewRegistry()
-		promExporter, err := prometheus.New(prometheus.WithRegisterer(registry))
-		if err != nil {
-			return nil, fmt.Errorf("otel prometheus exporter: %w", err)
-		}
-		t.PromHandler = promhttp.HandlerFor(registry, promhttp.HandlerOpts{})
-		mp := sdkmetric.NewMeterProvider(
-			sdkmetric.WithResource(res),
-			sdkmetric.WithReader(promExporter),
-		)
-		otel.SetMeterProvider(mp)
-		t.shutdowns = append(t.shutdowns, mp.Shutdown)
-		log.Printf("otel: metrics enabled (prometheus /metrics)")
 	}
 
 	if os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") != "" || os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") != "" {
@@ -266,10 +233,6 @@ func WrapHandler(serviceName string, h http.Handler) http.Handler {
 }
 
 type SpanAttrs struct {
-	RunID     string
-	NodeID    string
-	Pipeline  string
-	Outcome   string
 	Principal string
 }
 
@@ -277,18 +240,6 @@ func StampSpan(ctx context.Context, a SpanAttrs) {
 	span := trace.SpanFromContext(ctx)
 	if !span.IsRecording() {
 		return
-	}
-	if a.RunID != "" {
-		span.SetAttributes(attribute.String("sparkwing.run_id", a.RunID))
-	}
-	if a.NodeID != "" {
-		span.SetAttributes(attribute.String("sparkwing.node_id", a.NodeID))
-	}
-	if a.Pipeline != "" {
-		span.SetAttributes(attribute.String("sparkwing.pipeline", a.Pipeline))
-	}
-	if a.Outcome != "" {
-		span.SetAttributes(attribute.String("sparkwing.outcome", a.Outcome))
 	}
 	if a.Principal != "" {
 		span.SetAttributes(attribute.String("sparkwing.principal", a.Principal))

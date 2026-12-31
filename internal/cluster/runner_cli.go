@@ -34,7 +34,6 @@ type RunnerOptions struct {
 	Heartbeat, Lease time.Duration
 	MetricsAddress   string
 	Bearer           func(context.Context) (string, error) `json:"-"`
-	Output, Checkout string
 }
 
 // RunnerFactory supplies host, policy and installation services to the shared constructor.
@@ -184,7 +183,7 @@ func (cli RunnerCLI) config(command string, fs *flag.FlagSet) (cfg userconfig.Ru
 }
 
 func runnerOptions(cfg userconfig.RunnerConfig, fs *flag.FlagSet, version string) (RunnerOptions, error) {
-	options := RunnerOptions{Config: cfg, Loop: runners.LoopConfig{Version: version, Labels: slices.Clone(cfg.Labels), MaxConcurrent: limits.RunnerConcurrency}, Output: textFlag(fs, "output"), Checkout: textFlag(fs, "checkout")}
+	options := RunnerOptions{Config: cfg, Loop: runners.LoopConfig{Version: version, Labels: slices.Clone(cfg.Labels), MaxConcurrent: limits.RunnerConcurrency}}
 	if cfg.Controller == nil || strings.TrimSpace(*cfg.Controller) == "" {
 		return options, errors.New("runner controller is required")
 	}

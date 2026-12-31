@@ -60,8 +60,6 @@ type payload struct {
 // way to hold one is through Verify, which checked the signature.
 type License struct {
 	features  []string
-	issuedTo  string
-	issuedAt  time.Time
 	expiresAt time.Time
 }
 
@@ -128,8 +126,6 @@ func Verify(raw string, key ed25519.PublicKey, now time.Time) (*License, error) 
 	}
 	return &License{
 		features:  slices.Clone(p.Features),
-		issuedTo:  p.IssuedTo,
-		issuedAt:  p.IssuedAt,
 		expiresAt: p.ExpiresAt,
 	}, nil
 }

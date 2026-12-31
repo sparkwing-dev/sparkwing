@@ -56,11 +56,11 @@ func TestUnbudgetedMeterCountsAndRefusesNothing(t *testing.T) {
 func TestDailyAlarmRaisesOnceAndClearsWithTheDay(t *testing.T) {
 	m, clock := meterAt(t, Config{GlobalDailyAlarmBytes: 1000}, "2026-09-13T10:00:00Z")
 	m.record("alice", ClassArtifact, 600)
-	if m.alarmed() {
+	if m.State().Alarm {
 		t.Fatal("the alarm rose below the threshold")
 	}
 	m.record("bob", ClassArtifact, 400)
-	if !m.alarmed() {
+	if !m.State().Alarm {
 		t.Fatal("the alarm did not rise when the process reached the daily threshold")
 	}
 	state := m.State()
@@ -72,7 +72,7 @@ func TestDailyAlarmRaisesOnceAndClearsWithTheDay(t *testing.T) {
 	}
 
 	*clock = at(t, "2026-09-14T00:00:01Z")
-	if m.alarmed() {
+	if m.State().Alarm {
 		t.Fatal("the alarm survived the day roll")
 	}
 	if state := m.State(); state.GlobalDayBytes != 0 || state.GlobalMonthBytes != 1000 {
@@ -146,7 +146,7 @@ func TestSlotsAreCountedApart(t *testing.T) {
 func TestServeCountsTheBytesTheHandlerWrites(t *testing.T) {
 	m, _ := meterAt(t, Config{}, "2026-09-13T10:00:00Z")
 	rec := httptest.NewRecorder()
-	out := m.serveResponse(rec, httptest.NewRequest(http.MethodGet, "/a", nil), "alice", ClassArtifact)
+	out, _ := m.serve(rec, httptest.NewRequest(http.MethodGet, "/a", nil), "alice", ClassArtifact)
 	for _, chunk := range []string{"0123456789", "0123456789", "0123456789ab"} {
 		if _, err := out.Write([]byte(chunk)); err != nil {
 			t.Fatalf("write: %v", err)
@@ -165,7 +165,7 @@ func TestServeKeepsTheStreamControlsAHandlerAsksFor(t *testing.T) {
 	done := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer close(done)
-		out := m.serveResponse(w, r, "alice", ClassLogStream)
+		out, _ := m.serve(w, r, "alice", ClassLogStream)
 		f, ok := out.(http.Flusher)
 		if !ok {
 			t.Error("the counting writer dropped http.Flusher")
@@ -255,25 +255,10 @@ func TestConcurrentRecordsSumExactly(t *testing.T) {
 	}
 }
 
-func TestBudgetedReportsWhetherAnyBudgetApplies(t *testing.T) {
-	if (Config{}).budgeted() {
-		t.Error("a zero Config reports a budget")
-	}
-	for _, cfg := range []Config{
-		{GlobalDailyAlarmBytes: 1},
-		{MaxDownloadsPerPrincipal: 1},
-		{MaxStreamsPerPrincipal: 1},
-	} {
-		if !cfg.budgeted() {
-			t.Errorf("%+v reports no budget", cfg)
-		}
-	}
-}
-
 func TestHeadRequestsChargeNothing(t *testing.T) {
 	m, _ := meterAt(t, Config{GlobalDailyAlarmBytes: 1}, "2026-09-13T10:00:00Z")
 	rec := httptest.NewRecorder()
-	out := m.serveResponse(rec, httptest.NewRequest(http.MethodHead, "/a", nil), "alice", ClassArtifact)
+	out, _ := m.serve(rec, httptest.NewRequest(http.MethodHead, "/a", nil), "alice", ClassArtifact)
 	// safety: net/http discards this body, so it must not move the daily alarm.
 	if _, err := out.Write([]byte(strings.Repeat("x", 4096))); err != nil {
 		t.Fatal(err)
@@ -281,7 +266,7 @@ func TestHeadRequestsChargeNothing(t *testing.T) {
 	if state := m.State(); state.GlobalDayBytes != 0 {
 		t.Fatalf("a HEAD charged %d bytes, want 0", state.GlobalDayBytes)
 	}
-	if m.alarmed() {
+	if m.State().Alarm {
 		t.Error("a HEAD raised the daily alarm")
 	}
 	if !Bodyless(httptest.NewRequest(http.MethodHead, "/a", nil)) {
@@ -307,7 +292,7 @@ func TestOnlySuccessfulResponsesAreCharged(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m, _ := meterAt(t, Config{}, "2026-09-13T10:00:00Z")
 			rec := httptest.NewRecorder()
-			out := m.serveResponse(rec, httptest.NewRequest(http.MethodGet, "/a", nil), "alice", ClassArtifact)
+			out, _ := m.serve(rec, httptest.NewRequest(http.MethodGet, "/a", nil), "alice", ClassArtifact)
 			out.WriteHeader(tc.status)
 			if _, err := out.Write([]byte("12345")); err != nil {
 				t.Fatal(err)
@@ -323,7 +308,7 @@ func TestServeForwardsHijack(t *testing.T) {
 	m := New(Config{})
 	hijacked := make(chan error, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		out := m.serveResponse(w, r, "alice", ClassArtifact)
+		out, _ := m.serve(w, r, "alice", ClassArtifact)
 		h, ok := out.(http.Hijacker)
 		if !ok {
 			hijacked <- errors.New("the counting writer dropped http.Hijacker")

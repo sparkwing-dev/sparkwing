@@ -99,19 +99,19 @@ func TestDeriveName(t *testing.T) {
 
 func TestWithServices_Empty(t *testing.T) {
 	calls := 0
-	err := WithServices(helperContext(t), nil, func(ctx context.Context) error {
+	err := runWithServices(helperContext(t), nil, func(ctx context.Context) error {
 		calls++
 		return nil
 	})
 	if err != nil {
-		t.Fatalf("WithServices(nil) = %v, want nil", err)
+		t.Fatalf("runWithServices(nil) = %v, want nil", err)
 	}
 	if calls != 1 {
 		t.Fatalf("fn called %d times, want 1", calls)
 	}
 
 	sentinel := errors.New("boom")
-	err = WithServices(helperContext(t), []Service{}, func(ctx context.Context) error {
+	err = runWithServices(helperContext(t), []Service{}, func(ctx context.Context) error {
 		return sentinel
 	})
 	if !errors.Is(err, sentinel) {
@@ -127,7 +127,7 @@ func TestWithServices_DockerMissing(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 
 	called := false
-	err := WithServices(helperContext(t), []Service{{Image: "alpine:latest"}}, func(ctx context.Context) error {
+	err := runWithServices(helperContext(t), []Service{{Image: "alpine:latest"}}, func(ctx context.Context) error {
 		called = true
 		return nil
 	})
@@ -150,7 +150,7 @@ func TestWithServices_StartAndCleanup(t *testing.T) {
 	}
 
 	var capturedName string
-	err := WithServices(helperContext(t), []Service{svc}, func(ctx context.Context) error {
+	err := runWithServices(helperContext(t), []Service{svc}, func(ctx context.Context) error {
 		capturedName = captureRunningService(t, ctx, svc.Name)
 		return nil
 	})
@@ -184,7 +184,7 @@ func TestWithServices_ReadyCmdSucceeds(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(helperContext(t), 20*time.Second)
 	defer cancel()
-	err := WithServices(ctx, []Service{svc}, func(ctx context.Context) error {
+	err := runWithServices(ctx, []Service{svc}, func(ctx context.Context) error {
 		return nil
 	})
 	if err != nil {
@@ -200,7 +200,7 @@ func TestWithServices_ReadyCmdTimesOut(t *testing.T) {
 		ReadyCmd:     "false",
 		ReadyTimeout: 1 * time.Second,
 	}
-	err := WithServices(helperContext(t), []Service{svc}, func(ctx context.Context) error {
+	err := runWithServices(helperContext(t), []Service{svc}, func(ctx context.Context) error {
 		t.Fatalf("fn should not run when ReadyCmd never succeeds")
 		return nil
 	})
@@ -229,7 +229,7 @@ func TestWithServices_PanicStillCleansUp(t *testing.T) {
 				t.Fatalf("expected panic, got none")
 			}
 		}()
-		_ = WithServices(helperContext(t), []Service{svc}, func(ctx context.Context) error {
+		_ = runWithServices(helperContext(t), []Service{svc}, func(ctx context.Context) error {
 			capturedName = captureRunningService(t, ctx, svc.Name)
 			panic("boom")
 		})
@@ -253,7 +253,7 @@ func TestWithServices_CtxCancelCleansUp(t *testing.T) {
 	ctx, cancel := context.WithCancel(helperContext(t))
 	var capturedName string
 
-	err := WithServices(ctx, []Service{svc}, func(fnCtx context.Context) error {
+	err := runWithServices(ctx, []Service{svc}, func(fnCtx context.Context) error {
 		capturedName = captureRunningService(t, fnCtx, svc.Name)
 		cancel()
 		return fnCtx.Err()
@@ -288,7 +288,7 @@ func TestWithServices_ConcurrentNoCollision(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			errs <- WithServices(helperContext(t), []Service{svc}, func(ctx context.Context) error {
+			errs <- runWithServices(helperContext(t), []Service{svc}, func(ctx context.Context) error {
 				entered <- struct{}{}
 				<-release
 				return nil
@@ -368,4 +368,17 @@ esac
 	if _, err := os.Stat(filepath.Join(state, "unrelated-removed")); !os.IsNotExist(err) {
 		t.Fatalf("fixture removed an unrelated container: %v", err)
 	}
+}
+
+func runWithServicesAddrs(ctx context.Context, services []Service, fn func(context.Context, []Addr) error) error {
+	addrs, err := Start(ctx, services)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = Stop(context.WithoutCancel(ctx), addrs) }()
+	return fn(ctx, addrs)
+}
+
+func runWithServices(ctx context.Context, services []Service, fn func(context.Context) error) error {
+	return runWithServicesAddrs(ctx, services, func(ctx context.Context, _ []Addr) error { return fn(ctx) })
 }

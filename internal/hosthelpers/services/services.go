@@ -3,17 +3,6 @@
 // whose startup succeeded on return, error, panic, or context cancellation.
 // Declared ports bind to 127.0.0.1. Services without a port use host networking.
 //
-//	err := services.WithServices(ctx, []services.Service{
-//	    {
-//	        Image:    "postgres:15",
-//	        Port:     5432,
-//	        Env:      map[string]string{"POSTGRES_PASSWORD": "test"},
-//	        ReadyCmd: "pg_isready -h localhost -U postgres",
-//	    },
-//	}, func(ctx context.Context) error {
-//	    return runTests(ctx)
-//	})
-//
 // Leaf package: does not import sparkwing/ proper. Shell-outs are
 // context-aware.
 package services
@@ -68,32 +57,17 @@ type Service struct {
 	Port int `json:"port"`
 	// HostPort is the host port on 127.0.0.1 that Port is published on. Zero
 	// publishes Port itself; AutoPort takes a free one, which only
-	// [WithServicesAddrs] reports back.
+	// [Addr] reports back.
 	HostPort int `json:"hostPort"`
 	// Env is the set of environment variables to pass to the container.
 	Env map[string]string `json:"env"`
 	// ReadyCmd is a shell command run inside the container via
 	// `docker exec`. The service is ready when this exits 0. If
-	// empty, WithServices falls back to a fixed 2s sleep.
+	// empty, Start falls back to a fixed 2s sleep.
 	ReadyCmd string `json:"readyCmd"`
-	// ReadyTimeout bounds how long WithServices will wait for ReadyCmd
+	// ReadyTimeout bounds how long Start will wait for ReadyCmd
 	// to succeed. Zero means DefaultReadyTimeout (30s).
 	ReadyTimeout time.Duration `json:"readyTimeout"`
-}
-
-// WithServices starts every given Service, waits for each to become
-// ready, invokes fn, and then tears the services down. Cleanup runs on
-// every exit path, including panic and context cancellation. The
-// returned error is whichever of (startup error, readiness error, fn
-// error) occurred first; cleanup errors are swallowed because the
-// caller cannot act on them usefully.
-//
-// If services is empty, fn runs once with no docker interaction. This signature
-// cannot carry an [AutoPort] port back; call [WithServicesAddrs] for that.
-func WithServices(ctx context.Context, services []Service, fn func(context.Context) error) error {
-	return withServices(ctx, "services.WithServices", services, func(ctx context.Context, _ []Addr) error {
-		return fn(ctx)
-	})
 }
 
 // Addr is where one service ended up, in the order the services were given.
@@ -102,22 +76,6 @@ type Addr struct {
 	Name      string `json:"name"`
 	// HostPort is zero for a service using host networking.
 	HostPort int `json:"hostPort"`
-}
-
-// WithServicesAddrs is [WithServices] that also hands fn one Addr per service,
-// in the order given, which is where an [AutoPort] port is reported.
-func WithServicesAddrs(ctx context.Context, services []Service, fn func(context.Context, []Addr) error) error {
-	return withServices(ctx, "services.WithServicesAddrs", services, fn)
-}
-
-func withServices(ctx context.Context, guard string, services []Service, fn func(context.Context, []Addr) error) error {
-	addrs, err := Start(ctx, services)
-	if err != nil {
-		return err
-	}
-	//nolint:errcheck // A failed removal stays registered for process cleanup.
-	defer func() { _ = Stop(context.WithoutCancel(ctx), addrs) }()
-	return fn(ctx, addrs)
 }
 
 // Start creates sidecars owned by the requesting process.

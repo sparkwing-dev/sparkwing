@@ -17,7 +17,7 @@ func TestBindDefaultsToUnlimited(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read = %v, want nil", err)
 	}
-	if cfg.budgeted() {
+	if cfg.GlobalDailyAlarmBytes != 0 || cfg.MaxStreamsPerPrincipal != 0 || cfg.MaxDownloadsPerPrincipal != 0 {
 		t.Fatalf("config = %+v, want every budget unlimited", cfg)
 	}
 }

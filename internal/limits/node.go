@@ -19,8 +19,6 @@ const (
 	MaxMetricSamples int = 10000
 	// ErrorBytes bounds UTF-8 head and tail error text after masking.
 	ErrorBytes int64 = 8 << 10
-	// failureBytes bounds structured failure record.
-	failureBytes int64 = 64 << 10
 	// AnnotationBytes bounds individual annotation and summary.
 	AnnotationBytes int64 = 128 << 10
 	// RunAnnotationBytes bounds annotations per run.

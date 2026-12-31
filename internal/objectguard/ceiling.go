@@ -336,13 +336,6 @@ func (c *Ceiling) Allow() error {
 	}
 }
 
-// Frozen reports whether the ceiling is refusing writes.
-func (c *Ceiling) isFrozen() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.frozen
-}
-
 // State snapshots the ceiling for the health route and metrics.
 func (c *Ceiling) State() CeilingState {
 	c.mu.Lock()

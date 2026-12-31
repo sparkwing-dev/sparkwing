@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/sparkwing-dev/sparkwing/sparkwing/testsupport/testleak"
 )
@@ -60,16 +59,8 @@ func TestStampSpan_NoopWithoutTracer(t *testing.T) {
 		}
 	}()
 	StampSpan(context.Background(), SpanAttrs{
-		RunID: "r", NodeID: "n", Pipeline: "p", Outcome: "success", Principal: "admin",
+		Principal: "admin",
 	})
-}
-
-func TestStampSpan_SkipsEmptyAttrs(t *testing.T) {
-	tp := sdktrace.NewTracerProvider()
-	defer tp.Shutdown(context.Background())
-	ctx, span := tp.Tracer("test").Start(context.Background(), "unit")
-	defer span.End()
-	StampSpan(ctx, SpanAttrs{RunID: "only-this"})
 }
 
 var builtinSlogHandler slog.Handler
@@ -228,40 +219,6 @@ func TestInitReturnsWithBuiltinDefaultLogger(t *testing.T) {
 	case <-printed:
 	case <-logging.Done():
 		t.Fatal("logging after Init did not return")
-	}
-}
-
-func TestInitServesMetricsOnlyWhenAsked(t *testing.T) {
-	for _, key := range []string{"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"} {
-		t.Setenv(key, "")
-	}
-	old := slog.Default()
-	provider, propagator := otel.GetMeterProvider(), otel.GetTextMapPropagator()
-	t.Cleanup(func() { slog.SetDefault(old); otel.SetMeterProvider(provider); otel.SetTextMapPropagator(propagator) })
-
-	plain, err := Init(t.Context(), Config{ServiceName: "plain"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = plain.Shutdown(context.Background()) })
-	if plain.PromHandler != nil || otel.GetMeterProvider() != provider {
-		t.Fatal("a service that serves no /metrics got a Prometheus meter provider")
-	}
-
-	served, err := Init(t.Context(), Config{ServiceName: "served", Prometheus: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = served.Shutdown(context.Background()) })
-	counter, err := meter("served").Int64Counter("otelutil_test_hits")
-	if err != nil {
-		t.Fatal(err)
-	}
-	counter.Add(t.Context(), 1)
-	rec := httptest.NewRecorder()
-	served.PromHandler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-	if !strings.Contains(rec.Body.String(), "otelutil_test_hits") {
-		t.Fatalf("/metrics does not serve the meter's instruments:\n%s", rec.Body.String())
 	}
 }
 

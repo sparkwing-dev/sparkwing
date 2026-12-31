@@ -16,8 +16,7 @@ type TestArgs struct {
 // safety: a focused run declares its share of the machine so the admission
 // daemon queues parallel test runs instead of letting them exhaust memory.
 const (
-	focusedTestCores    = 4
-	focusedTestMemoryGB = 10
+	focusedTestCores = 4
 )
 
 func (Test) ShortHelp() string { return "Run the Go test suite (go test ./...)" }
