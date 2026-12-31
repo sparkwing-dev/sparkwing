@@ -50,11 +50,11 @@ func StartLocalRunnerProcess(ctx context.Context, host crontimer.Host, id string
 		return err
 	}
 	if id == "" || strings.ContainsAny(id, "\x00\r\n") {
-		return errors.New("wingd: a local runner instance is required")
+		return fmt.Errorf("wingd: start local runner: instance %q must be a nonempty single line", id)
 	}
-	for _, path := range []string{host.Home, host.SparkwingHome, host.Binary} {
-		if !filepath.IsAbs(path) || strings.ContainsAny(path, "\x00\r\n") {
-			return errors.New("wingd: runner executable and homes must be absolute single-line paths")
+	for _, path := range []struct{ name, value string }{{"home", host.Home}, {"Sparkwing home", host.SparkwingHome}, {"executable", host.Binary}} {
+		if !filepath.IsAbs(path.value) || strings.ContainsAny(path.value, "\x00\r\n") {
+			return fmt.Errorf("wingd: start local runner: %s %q must be an absolute single-line path", path.name, path.value)
 		}
 	}
 	if _, err := localRunnerEnvironment(host); err != nil {
@@ -87,8 +87,11 @@ func localRunnerEnvironment(host crontimer.Host) ([]string, error) {
 	values["HOME"], values["SPARKWING_HOME"], values["PATH"] = host.Home, host.SparkwingHome, host.PathEnv
 	environment := make([]string, 0, len(values))
 	for _, key := range slices.Sorted(maps.Keys(values)) {
-		if key == "" || strings.ContainsAny(key, "=\x00\r\n") || strings.ContainsRune(values[key], 0) {
-			return nil, errors.New("wingd: invalid captured runner environment")
+		if key == "" || strings.ContainsAny(key, "=\x00\r\n") {
+			return nil, fmt.Errorf("wingd: start local runner: environment name %q is empty or holds =, NUL or a line break", key)
+		}
+		if strings.ContainsRune(values[key], 0) {
+			return nil, fmt.Errorf("wingd: start local runner: the value of environment variable %q holds a NUL", key)
 		}
 		environment = append(environment, key+"="+values[key])
 	}

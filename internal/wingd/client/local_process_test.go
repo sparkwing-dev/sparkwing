@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -170,8 +171,9 @@ func TestLocalProcessLifecycleValidatesBeforeStarting(t *testing.T) {
 		t.Fatal("invalid request started a process")
 		return wingd.LocalStatus{}, nil
 	})
-	if _, err := lifecycle.EnsureStarted(t.Context(), wingd.LocalStartOptions{Home: t.TempDir()}); err == nil {
-		t.Fatal("accepted another home")
+	other := t.TempDir()
+	if _, err := lifecycle.EnsureStarted(t.Context(), wingd.LocalStartOptions{Home: other}); err == nil || !strings.Contains(err.Error(), home) || !strings.Contains(err.Error(), other) {
+		t.Fatalf("another home: %v, want a refusal naming %s and %s", err, home, other)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

@@ -37,7 +37,7 @@ func ensureLocalController(ctx context.Context, home string, resolve func(contex
 		return wingd.LocalStatus{}, err
 	}
 	if filepath.Clean(home) != filepath.Clean(bound) {
-		return wingd.LocalStatus{}, errors.New("local controller is bound to another home")
+		return wingd.LocalStatus{}, fmt.Errorf("start local controller for %s: this process is bound to %s", home, bound)
 	}
 	options := services.options
 	options.Home = home

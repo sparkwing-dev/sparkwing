@@ -63,8 +63,11 @@ type localRuntimeSession struct {
 // DefaultDashboardAddress when empty.
 // Another process's election is refused without opening its store.
 func NewLocalRuntime(cfg LocalRuntimeConfig) (LocalRuntime, error) {
-	if cfg.Open == nil || cfg.Admission.Runs != nil || cfg.Admission.ServeAPI != nil {
-		return nil, errors.New("wingd: local runtime requires one elected controller factory")
+	if cfg.Open == nil {
+		return nil, errors.New("wingd: create local runtime: set Open")
+	}
+	if cfg.Admission.Runs != nil || cfg.Admission.ServeAPI != nil {
+		return nil, errors.New("wingd: create local runtime: leave Admission.Runs and Admission.ServeAPI unset; Open supplies them")
 	}
 	lay, err := daemonLayout(cfg.Admission.Home)
 	if err != nil {
@@ -83,7 +86,7 @@ func (r *localRuntime) Run(ctx context.Context, opts LocalStartOptions) (err err
 		return err
 	}
 	if home != r.layout.home {
-		return errors.New("wingd: runtime is bound to another home")
+		return fmt.Errorf("wingd: start local controller for %s: this process is bound to %s", home, r.layout.home)
 	}
 	if opts.Version == "" {
 		return errors.New("wingd: local controller version is required")

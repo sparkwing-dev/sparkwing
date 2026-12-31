@@ -53,7 +53,7 @@ func (l *localLifecycle) EnsureStarted(ctx context.Context, opts LocalStartOptio
 	}
 	opts.Home = home
 	if l.home != "" && filepath.Clean(opts.Home) != l.home {
-		return LocalStatus{}, errors.New("wingd: lifecycle is already bound to another home")
+		return LocalStatus{}, fmt.Errorf("wingd: start local controller for %s: this process is bound to %s", opts.Home, l.home)
 	}
 	l.home = filepath.Clean(opts.Home)
 	status, err := l.runtime.Status(ctx)
