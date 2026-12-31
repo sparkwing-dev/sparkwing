@@ -1030,11 +1030,11 @@ func TestLocalPublicationFailurePreservesExecutionVerdict(t *testing.T) {
 				runtime.controller = controller
 				runtime.publish = func(ctx context.Context, profile, run string) error {
 					calls = append(calls, "publish")
-					if _, bounded := ctx.Deadline(); !bounded || profile != "history" || run != "local-run" {
-						t.Fatal("publication lost its deadline, profile or local run")
+					if _, bounded := ctx.Deadline(); bounded || profile != "history" || run != "local-run" {
+						t.Fatal("publication has a whole-run deadline or lost its profile or local run")
 					}
 					if fail {
-						return errors.New("profile unavailable")
+						return fmt.Errorf("upload the outputs: %w", context.DeadlineExceeded)
 					}
 					return nil
 				}
@@ -1055,7 +1055,7 @@ func TestLocalPublicationFailurePreservesExecutionVerdict(t *testing.T) {
 	}
 }
 
-func TestLocalPublicationHasDeadlineAndSecondInterruptAbandonsIt(t *testing.T) {
+func TestSecondInterruptAbandonsLocalPublication(t *testing.T) {
 	var calls []string
 	deps := localRuntimeFor(t, localTestAward(t), false, &calls)
 	resolve := deps.resolve
@@ -1072,14 +1072,16 @@ func TestLocalPublicationHasDeadlineAndSecondInterruptAbandonsIt(t *testing.T) {
 	deps.resolve = func(ctx context.Context, opts localRunOptions) (localRunRuntime, error) {
 		runtime, err := resolve(ctx, opts)
 		runtime.publish = func(ctx context.Context, _, _ string) error {
-			_, bounded := ctx.Deadline()
-			if !bounded {
-				t.Error("publication has no bounded request deadline")
-				return errors.New("unbounded publication")
+			notice, err := os.ReadFile(stderr.Name())
+			if err != nil || !strings.Contains(string(notice), "publishing local-run to history; press Ctrl-C twice to stop") {
+				t.Errorf("notice before publishing = %q, %v", notice, err)
 			}
 			signals <- os.Interrupt
 			signals <- os.Interrupt
 			<-ctx.Done()
+			if !errors.Is(ctx.Err(), context.Canceled) {
+				t.Errorf("publication ended with %v, want the second interrupt's cancellation", ctx.Err())
+			}
 			return ctx.Err()
 		}
 		return runtime, err

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
+	"github.com/sparkwing-dev/sparkwing/internal/limits"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/storage/logseg"
@@ -74,7 +76,9 @@ func PublishLocalRun(ctx context.Context, options EngineOptions, input Publicati
 			return response.RunID, err
 		}
 	}
-	_, err = controller.Finish(ctx, response.RunID, controllerwire.FinishRequest{})
+	finishCtx, cancel := context.WithTimeoutCause(ctx, limits.DefaultLease, fmt.Errorf("finish the published run: the controller did not accept it within %v: %w", limits.DefaultLease, context.DeadlineExceeded))
+	defer cancel()
+	_, err = controller.Finish(finishCtx, response.RunID, controllerwire.FinishRequest{})
 	return response.RunID, err
 }
 
@@ -174,7 +178,9 @@ func publishLocalRecord(ctx context.Context, bytes blob.Store, records blob.Reco
 		if err != nil {
 			return key, err
 		}
-		_, putErr := bytes.Put(ctx, blob.PutRequest{Identity: authority.Upload.Value, Authority: authority, Digest: digest, Size: size, Body: body})
+		putCtx, cancel := context.WithTimeout(ctx, limits.DataUploadURLTTL)
+		_, putErr := bytes.Put(putCtx, blob.PutRequest{Identity: authority.Upload.Value, Authority: authority, Digest: digest, Size: size, Body: body})
+		cancel()
 		if err := errors.Join(putErr, body.Close()); err != nil {
 			return key, err
 		}

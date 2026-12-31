@@ -1112,8 +1112,9 @@ Deleting run history keeps its usage in the monthly total.
 Published working-tree history retains its source classification without sending
 the local checkout path. The controller imports history without executing it.
 
-Local publication has a 45-second request deadline. During publication, a second
-Ctrl-C abandons the upload and reports that the run stayed local-only. Publication
+Each output upload in a local publication has 15 minutes, and so does the whole
+publication of a detached run. During a foreground publication, a second Ctrl-C
+abandons the upload and reports that the run stayed local-only. Publication
 failure preserves the local execution verdict. Published history never replaces
 the team's latest successful execution pin.
 

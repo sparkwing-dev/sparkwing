@@ -9,6 +9,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
+	"github.com/sparkwing-dev/sparkwing/internal/limits"
 	"github.com/sparkwing-dev/sparkwing/internal/nodehost"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/runners"
@@ -40,6 +41,9 @@ func localRunnerHosting(home string, options client.EngineOptions) runners.Hosti
 	return hosting
 }
 
+// safety: a background publication cannot be interrupted and holds its runner; one stalled upload may use it all.
+const backgroundPublicationLimit = limits.DataUploadURLTTL
+
 func bindLocalProfiles(ctx context.Context, home string, options client.EngineOptions, unit controllerwire.ClaimedUnit, services *nodehost.NativeServices) error {
 	request := unit.Request.Request
 	if request.Origin != runspec.OriginLocal {
@@ -66,7 +70,8 @@ func bindLocalProfiles(ctx context.Context, home string, options client.EngineOp
 		closeHost := services.Close
 		services.Close = func() error {
 			err := closeHost()
-			finished := context.WithoutCancel(ctx)
+			finished, cancel := context.WithTimeout(context.WithoutCancel(ctx), backgroundPublicationLimit)
+			defer cancel()
 			options.Bearer = nil
 			if publishErr := publishLocalProfile(finished, home, options, request.Options.Publish.Value, unit.RunID); publishErr != nil {
 				slog.Warn("local run completed but publication failed", "run_id", unit.RunID, "err", publishErr)
