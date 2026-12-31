@@ -67,5 +67,6 @@ type LogStore interface {
 	ReadRun(ctx context.Context, runID string) ([]byte, error)
 
 	// Stream opens a live tail using the cursor from WithLogCursor.
+	// Returns a nil stream (no error) if the run has no such node.
 	Stream(ctx context.Context, runID, nodeID string) (io.ReadCloser, error)
 }

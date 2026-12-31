@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/apierrhttp"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
@@ -32,8 +33,8 @@ func requireRetryableUnavailable(t *testing.T, rec *httptest.ResponseRecorder) {
 }
 
 func TestEventsStreamAnswersRetryableUnavailableWhenTheRunReadIsCancelled(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cancel(apierrhttp.ErrStoppedRetryable)
 	requireRetryableUnavailable(t, serveEventsStreamWithRunErr(t, ctx, context.Canceled))
 }
 
