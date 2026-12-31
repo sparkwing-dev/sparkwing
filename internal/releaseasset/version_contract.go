@@ -15,11 +15,9 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// safety: frozen so published v0.68+ manifests keep verifying when publishers change;
-// a new matrix adds a new range.
-const matrixSinceV068Start = "v0.68.0-0"
-
-var matrixSinceV068 = []string{
+// safety: frozen so published manifests keep verifying when publishers change;
+// a changed matrix needs a version range.
+var matrix = []string{
 	"sparkwing-controller-darwin-amd64", "sparkwing-controller-darwin-arm64",
 	"sparkwing-controller-linux-amd64", "sparkwing-controller-linux-arm64",
 	"sparkwing-darwin-amd64", "sparkwing-darwin-arm64",
@@ -35,26 +33,7 @@ func NamesForVersion(version string) ([]string, error) {
 	if !semver.IsValid(version) || semver.Canonical(version) != version || semver.Build(version) != "" || module.IsPseudoVersion(version) {
 		return nil, fmt.Errorf("invalid release version %q", version)
 	}
-	if semver.Compare(version, matrixSinceV068Start) >= 0 {
-		return slices.Clone(matrixSinceV068), nil
-	}
-	var names []string
-	for _, binary := range []Binary{Sparkwing, "sparkwing-cache", sparkwingController, SparkwingRunner} {
-		for _, goos := range []string{"darwin", "linux", "windows"} {
-			if goos == "windows" && binary != Sparkwing && binary != SparkwingRunner {
-				continue
-			}
-			for _, arch := range []string{"amd64", "arm64"} {
-				name := string(binary) + "-" + goos + "-" + arch
-				if goos == "windows" {
-					name += ".exe"
-				}
-				names = append(names, name)
-			}
-		}
-	}
-	sort.Strings(names)
-	return names, nil
+	return slices.Clone(matrix), nil
 }
 
 // NameForVersion checks the retained release matrix rather than current publication targets.

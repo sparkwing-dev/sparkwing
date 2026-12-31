@@ -6,7 +6,6 @@ import (
 	"slices"
 	"time"
 
-	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	runners "github.com/sparkwing-dev/sparkwing/internal/runners/award"
@@ -198,9 +197,6 @@ func (c *ControllerControl) Sync(ctx context.Context, observations []CloudJobObs
 		return nil, nil
 	}
 	response, err := c.client.SyncLauncher(ctx, request)
-	if ceilingFieldRejected(err, request.Observed) && withoutCeilings(request.Capacity) {
-		response, err = c.client.SyncLauncher(ctx, request)
-	}
 	if err != nil {
 		return nil, err
 	}
@@ -273,28 +269,3 @@ func cloudActivatedBinding(compact controllerwire.LauncherActivatedWorkV1) Cloud
 }
 
 var _ CloudControl = (*ControllerControl)(nil)
-
-func ceilingFieldRejected(err error, observed []capability.LauncherObservation) bool {
-	var refused *apierr.Error
-	if !errors.As(err, &refused) || refused.Code != apierr.BadRequest {
-		return false
-	}
-	if len(refused.Details) != 0 {
-		return refused.Details[hosterr.DetailUnknownField] == "ceiling"
-	}
-	// safety: older controllers reject unknown fields before reconciliation without naming the field.
-	// Their decoder also rejects startup timing, so a batch carrying it cannot identify a ceiling rejection.
-	return refused.Message == "invalid engine request: body has a field this endpoint does not accept" &&
-		!slices.ContainsFunc(observed, func(observation capability.LauncherObservation) bool {
-			return observation.Startup != nil
-		})
-}
-
-func withoutCeilings(capacity []controllerwire.LauncherCapacityObservation) bool {
-	stripped := false
-	for i := range capacity {
-		stripped = stripped || capacity[i].Ceiling != nil
-		capacity[i].Ceiling = nil
-	}
-	return stripped
-}

@@ -199,7 +199,7 @@ func FuzzUnknownProfileFieldsKeepValuesPrivate(f *testing.F) {
 }
 
 func TestRejectRemovedAdmissionAdvisor(t *testing.T) {
-	for _, raw := range []string{"admission: {mode: jev}", "admission: {jev: {}}"} {
+	for _, raw := range []string{"admission: {mode: jev}", "admission: {mode: classic}", "admission: {jev: {}}"} {
 		if _, err := Decode("machine.yaml", []byte(raw)); err == nil {
 			t.Fatalf("accepted removed admission policy: %s", raw)
 		}
@@ -232,19 +232,6 @@ func TestProfileAdminTokenStaysPrivateAndPaired(t *testing.T) {
 	}
 }
 
-func TestClassicAdmissionModeNamesItsReplacement(t *testing.T) {
-	_, err := Decode("config.yaml", []byte("admission:\n  budget: 50%\n  mode: classic\n"))
-	var field *FieldError
-	if !errors.As(err, &field) || field.File != "config.yaml" || field.Key != "admission.mode" || field.Line != 3 {
-		t.Fatalf("classic mode diagnostic = %v", err)
-	}
-	for _, want := range []string{"classic was removed", "auto", "sparkwing docs migrations"} {
-		if !strings.Contains(field.Problem, want) {
-			t.Fatalf("classic mode diagnostic %q does not say %q", field.Problem, want)
-		}
-	}
-}
-
 func TestRefusedMachineSettingNamesTheTermAtFault(t *testing.T) {
 	for _, tc := range []struct{ raw, key, want string }{
 		{"admission: {budget: '50%,lots'}", "admission.budget", `"lots" is not a core count`},
@@ -260,20 +247,6 @@ func TestRefusedMachineSettingNamesTheTermAtFault(t *testing.T) {
 		}
 		if err != nil && strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("refusal echoed a credential: %v", err)
-		}
-	}
-}
-
-func TestRemovedKeysNameTheirReplacement(t *testing.T) {
-	for _, tc := range []struct{ raw, key, want string }{
-		{"profiles:\n  far:\n    controller: {url: https://ci.example.com}\n    default: true\n", "profiles.far.default", "pass --profile NAME on each command"},
-		{"run:\n  routing:\n    route: cloud\n", "run.routing.route", "--route burst"},
-	} {
-		_, err := Decode("config.yaml", []byte(tc.raw))
-		var field *FieldError
-		if !errors.As(err, &field) || field.Key != tc.key || !strings.Contains(field.Problem, "was removed") ||
-			!strings.Contains(field.Problem, tc.want) || !strings.Contains(field.Problem, "sparkwing docs migrations") {
-			t.Fatalf("%s: removed key diagnostic = %v", tc.key, err)
 		}
 	}
 }

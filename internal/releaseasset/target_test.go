@@ -46,11 +46,4 @@ func TestNewestMatrixRangeMatchesThePublisher(t *testing.T) {
 			t.Fatalf("NamesForVersion(%s) = %v, but the publisher builds %v; add a matrix range", version, names, Names())
 		}
 	}
-	cache := Target{Binary: "sparkwing-cache", GOOS: "linux", GOARCH: "amd64"}
-	if _, err := cache.NameForVersion("v0.67.0"); err != nil {
-		t.Fatalf("v0.67.0 lost its retained sparkwing-cache asset: %v", err)
-	}
-	if name, err := cache.NameForVersion("v0.68.0-qa.1"); err == nil {
-		t.Fatalf("v0.68.0-qa.1 requires unpublished asset %s", name)
-	}
 }

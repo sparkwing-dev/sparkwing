@@ -277,11 +277,6 @@ func TestMisspelledFlagsAndValuesSuggestTheNearestSpelling(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"run", "build", "--sw-dry-run"}, "unknown flag --sw-dry-run; did you mean --dry-run? Pipeline arguments follow --"},
-		{[]string{"run", "build", "--sw-detached"}, "unknown flag --sw-detached; did you mean --detach? Pipeline arguments follow --"},
-		{[]string{"run", "build", "--sw-allow-risk", "prod"}, "unknown flag --sw-allow-risk; did you mean --allow-risk? Pipeline arguments follow --"},
-		{[]string{"pipeline", "plan", "--pipeline", "build", "--sw-dry-run"}, "unknown flag --sw-dry-run; did you mean --dry-run? Pipeline arguments follow --"},
-		{[]string{"run", "build", "--sw-dryrun"}, "unknown flag --sw-dryrun; did you mean --dry-run? Pipeline arguments follow --"},
 		{[]string{"runs", "list", "--limt", "5"}, "unknown flag --limt; did you mean --limit?"},
 		{[]string{"runs", "status", "run-deadbeef"}, "unexpected positional argument; pass it as --run RUN_ID"},
 		{[]string{"runs", "list", "extra"}, "unexpected positional argument; sparkwing runs list takes flags only (see sparkwing runs list --help)"},
@@ -375,18 +370,6 @@ func TestRemoveSuggestsDeleteWithoutRunningIt(t *testing.T) {
 		if !errors.As(err, &usage) || usage.Message != want {
 			t.Errorf("%v: error %v, want %q", tc.args, err, want)
 		}
-	}
-}
-
-func TestRunsLogsGrepPointsAtRunsGrep(t *testing.T) {
-	_, err := Parse("sparkwing", []string{"runs", "logs", "--run", "r1", "--grep", "fatal"})
-	want := "flag --grep is not accepted; search log text with sparkwing runs grep --grep PATTERN"
-	var usage *UsageError
-	if !errors.As(err, &usage) || usage.Message != want {
-		t.Fatalf("error %v, want %q", err, want)
-	}
-	if _, err := Parse("sparkwing", []string{"runs", "grep", "--run", "r1", "--grep", "fatal"}); err != nil {
-		t.Fatalf("runs grep --run: %v", err)
 	}
 }
 

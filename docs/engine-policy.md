@@ -45,11 +45,6 @@ The shortcut catches an ordinary rewrite, replacement by rename, truncation, and
 
 Set `SPARKWING_ENGINE_FULL_VERIFY=1` to hash on every attempt where the shortcut would apply. Any value other than empty, `0` or `false` does the same. The variable can only add verification: no value lets a runner or hosted Pod skip the hash. The local controller's runner inherits the environment the controller started with. To apply the variable to it, export the variable, run `sparkwing daemon stop`, then start the next run from that shell.
 
-Upgrade verification reads the selected engine's command index to choose its
-pipeline detail verb. Published engines can advertise `describe`, while newer
-engines advertise `show`. The invoking CLI's spelling changes neither the SDK
-pin nor the selected engine.
-
 A corrupt cache entry fails with an integrity error. Remove the affected release directory named by the error and retry to fetch and verify it again.
 
 ## Publication

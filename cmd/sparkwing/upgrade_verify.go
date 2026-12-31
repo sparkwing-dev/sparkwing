@@ -98,12 +98,8 @@ func (v *upgradeVerifier) Verify(ctx context.Context, checkout string, selected 
 	if err != nil {
 		return err
 	}
-	readVerb, err := v.pipelineReadVerb(ctx, checkout, hostEnv, selected.Executable)
-	if err != nil {
-		return err
-	}
 	for _, name := range names {
-		for _, operation := range []string{readVerb, "plan"} {
+		for _, operation := range []string{"show", "plan"} {
 			if _, err := v.exec(ctx, checkout, hostEnv, selected.Executable, "pipeline", operation, "--pipeline="+name, "--output=json"); err != nil {
 				err = fmt.Errorf("upgrade: %s pipeline %q: %w", operation, name, err)
 				if pipelineCodeRefusal(err) {
@@ -114,65 +110,6 @@ func (v *upgradeVerifier) Verify(ctx context.Context, checkout string, selected 
 		}
 	}
 	return nil
-}
-
-// safety: a selected published engine may predate the CLI read-verb cut.
-func (v *upgradeVerifier) pipelineReadVerb(ctx context.Context, checkout string, env procenv.Env, executable string) (string, error) {
-	// safety: bound engine invocations even if every continuation cursor is unique.
-	const pageLimit = 4
-	verb, cursor := "", ""
-	seen := map[string]bool{}
-	for page := 1; ; page++ {
-		args := []string{"commands", "--path", "sparkwing pipeline", "--limit", "40", "--output=json"}
-		if cursor != "" {
-			args = append(args, "--cursor", cursor)
-		}
-		raw, err := v.exec(ctx, checkout, env, executable, args...)
-		if err != nil {
-			return "", fmt.Errorf("upgrade: inspect selected engine commands: %w", err)
-		}
-		decoder := json.NewDecoder(bytes.NewReader(raw))
-		next := ""
-		for {
-			var command struct {
-				Path       string `json:"path"`
-				NextCursor string `json:"next_cursor"`
-			}
-			err := decoder.Decode(&command)
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			if err != nil {
-				return "", fmt.Errorf("upgrade: decode selected engine command index: %w", err)
-			}
-			if name, pipeline := strings.CutPrefix(command.Path, "sparkwing pipeline "); pipeline {
-				if name == "show" || name == "describe" && verb == "" {
-					verb = name
-				}
-			}
-			if command.NextCursor != "" {
-				next = command.NextCursor
-			}
-		}
-		if verb == "show" {
-			return verb, nil
-		}
-		if next == "" {
-			break
-		}
-		if seen[next] {
-			return "", errors.New("upgrade: selected engine command index returned a repeated cursor")
-		}
-		if page == pageLimit {
-			return "", errors.New("upgrade: selected engine command index exceeded the page limit")
-		}
-		seen[next] = true
-		cursor = next
-	}
-	if verb == "" {
-		return "", errors.New("upgrade: selected engine advertises no pipeline detail command")
-	}
-	return verb, nil
 }
 
 func (v *upgradeVerifier) compileGo(ctx context.Context, dir string, env procenv.Env, pin engineid.Pin) error {

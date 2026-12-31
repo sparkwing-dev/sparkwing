@@ -3,15 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
-	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
-	"syscall"
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/opsview"
@@ -44,7 +37,6 @@ type dashboardResult struct {
 	RunnerError    string             `json:"runner_error,omitempty"`
 	RunnerHint     string             `json:"runner_hint,omitempty"`
 	Activity       *dashboardActivity `json:"activity,omitempty"`
-	Warning        string             `json:"warning,omitempty"`
 }
 
 func localStatusResult(service, action string, status wingd.LocalStatus) dashboardResult {
@@ -75,31 +67,6 @@ func localStatusResult(service, action string, status wingd.LocalStatus) dashboa
 	return result
 }
 
-// safety: v0.67 and earlier ran the dashboard as its own process recorded in this file, which v0.68 never writes.
-const olderDashboardPIDFile = "dashboard.pid"
-
-func processRunning(pid int) bool {
-	process, err := os.FindProcess(pid)
-	return err == nil && process.Signal(syscall.Signal(0)) == nil
-}
-
-func olderDashboardWarning(home string) string {
-	path := filepath.Join(home, olderDashboardPIDFile)
-	body, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return ""
-	}
-	if err != nil {
-		return fmt.Sprintf("could not check for a dashboard from Sparkwing v0.67 or earlier: %v; make the file readable, or delete it if no such dashboard runs", err)
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(body)))
-	if err != nil || pid <= 0 || !processRunning(pid) {
-		return ""
-	}
-	return fmt.Sprintf("a dashboard from Sparkwing v0.67 or earlier recorded pid %d in %s, and a process with that pid is running; this command does not stop it. "+
-		"If `ps -p %d` shows sparkwing, stop it with `kill %d` and delete %s before moving an old store aside", pid, path, pid, pid, path)
-}
-
 func stopLocalController(ctx context.Context, lifecycle wingd.LocalLifecycle) (wingd.LocalStatus, error) {
 	if err := ctx.Err(); err != nil {
 		return wingd.LocalStatus{}, err
@@ -128,9 +95,6 @@ func renderDashboard(out io.Writer, result dashboardResult, mode string) error {
 	case "json":
 		return json.NewEncoder(out).Encode(result)
 	case "plain":
-		if result.Warning != "" {
-			fmt.Fprintln(os.Stderr, "warning: "+opsview.DisplayText(result.Warning))
-		}
 		_, err := fmt.Fprintln(out, result.State)
 		return err
 	default:
@@ -159,9 +123,6 @@ func renderDashboard(out io.Writer, result dashboardResult, mode string) error {
 			_, err = fmt.Fprintln(out, "activity: unknown; the controller cannot read it and its log says why")
 		} else if err == nil {
 			_, err = fmt.Fprintf(out, "activity: %d runs, %d queued triggers, %d held leases, %d dashboard connections\n", result.Activity.Runs, result.Activity.QueuedTriggers, result.Activity.HeldLeases, result.Activity.DashboardConnections)
-		}
-		if err == nil && result.Warning != "" {
-			_, err = fmt.Fprintf(out, "warning: %s\n", opsview.DisplayText(result.Warning))
 		}
 		return err
 	}

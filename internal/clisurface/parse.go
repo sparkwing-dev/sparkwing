@@ -235,9 +235,6 @@ func suggestCommand(commands []Command, parent, word, next string) string {
 	}
 	slices.Sort(names)
 	slices.Sort(withNext)
-	if verb, ok := verbSynonyms[word]; ok && slices.Contains(names, verb) {
-		return parent + " " + verb
-	}
 	if suggestion := sparkwingruntime.SuggestClosest(word, withNext); suggestion != "" {
 		return parent + " " + suggestion
 	}
@@ -250,9 +247,6 @@ func suggestCommand(commands []Command, parent, word, next string) string {
 // safety: only a command that forwards pipeline arguments points at --; any
 // other names its own flags, so the hint never sends a user to a separator.
 func (i Invocation) flagHint(name string) string {
-	if moved := movedFlags[i.Command.Path+" --"+name]; moved != "" {
-		return "; " + moved
-	}
 	suggestion := ""
 	if closest := i.closestFlag(name); closest != "" {
 		suggestion = "; did you mean --" + closest + "?"
@@ -276,17 +270,10 @@ func (i Invocation) flagHint(name string) string {
 	return "; " + i.Command.Path + " takes " + strings.Join(names, ", ") + " (see --help)"
 }
 
-// hack: run and pipeline plan flags lost their sw- prefix, so an old spelling
-// such as --sw-detached is judged without it and suggests --detach.
 func (i Invocation) closestFlag(name string) string {
 	var names []string
 	for _, f := range append(GlobalFlags(), i.Command.Flags...) {
 		names = append(names, f.Name)
-	}
-	if unprefixed, ok := strings.CutPrefix(name, "sw-"); ok {
-		if suggestion := sparkwingruntime.SuggestClosest(unprefixed, names); suggestion != "" {
-			return suggestion
-		}
 	}
 	return sparkwingruntime.SuggestClosest(name, names)
 }
