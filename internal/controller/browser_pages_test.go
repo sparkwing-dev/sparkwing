@@ -200,6 +200,24 @@ func TestDashboardReadsStayInsideTheTeamBoundary(t *testing.T) {
 	}
 }
 
+func TestLiveLogOfAnUnknownJobAnswersNotFound(t *testing.T) {
+	f := newBrowserFixture(t, nil)
+	ctx := t.Context()
+	raw, _, err := teststore.ProvisionCredential(ctx, f.st, capability.ProvisionSpec{Kind: capability.ProvisionMember, AllowTeamAdmin: true, Team: string(store.DefaultTeam), Subject: capability.Subject{Kind: capability.SubjectAccount, ID: "alice"}, Binding: capability.Binding{Kind: capability.BindingNone}, Grants: []capability.Grant{capability.LogsRead}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := teststore.SeedRun(f.st, ctx, store.DefaultTeam, store.Run{RunSummary: runstate.RunSummary{ID: "run-a", Pipeline: "demo", Status: "running", StartedAt: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/runs/run-a/jobs/missing/logs/stream", nil)
+	req.Header.Set("Authorization", "Bearer "+raw)
+	rec := f.serve(req)
+	if rec.Code != http.StatusNotFound || rec.Body.String() != `{"error":{"code":"not_found","message":"job missing not found in run run-a"}}`+"\n" {
+		t.Fatalf("live log of an unknown job = %d %q", rec.Code, rec.Body)
+	}
+}
+
 func TestDashboardStreamsOutliveTheListenersWriteTimeout(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: 0.5s of real work; the fast class runs under -short")

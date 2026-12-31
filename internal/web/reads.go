@@ -36,22 +36,23 @@ func serveLogStream(b backend.Backend, w http.ResponseWriter, r *http.Request, r
 	}
 	body, err := b.StreamNodeLog(storage.WithLogCursor(r.Context(), cursor), runID, nodeID)
 	if errors.Is(err, storage.ErrBadCursor) {
-		apierrhttp.WriteError(w, http.StatusBadRequest, err)
+		writeFailure(w, &apierr.Error{Code: apierr.BadRequest, Message: err.Error()})
 		return
 	}
 	if err != nil {
-		apierrhttp.WriteError(w, http.StatusBadGateway, err)
+		writeReadErr(w, r, err)
 		return
 	}
 	if body == nil {
-		w.WriteHeader(http.StatusNotImplemented)
+		writeFailure(w, jobNotFound(runID, nodeID))
 		return
 	}
 	defer body.Close()
 
 	_, ok := w.(http.Flusher)
 	if !ok {
-		apierrhttp.WriteError(w, http.StatusInternalServerError, fmt.Errorf("streaming not supported"))
+		apierrhttp.NoteResponseError(w, errors.New("streaming not supported"))
+		writeFailure(w, errReadFailed)
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -59,7 +60,8 @@ func serveLogStream(b backend.Backend, w http.ResponseWriter, r *http.Request, r
 	w.Header().Set("Connection", "keep-alive")
 	out, err := streamhttp.NewWriter(w, 30*time.Second)
 	if err != nil {
-		apierrhttp.WriteError(w, http.StatusInternalServerError, err)
+		apierrhttp.NoteResponseError(w, err)
+		writeFailure(w, errReadFailed)
 		return
 	}
 	w.WriteHeader(http.StatusOK)
@@ -89,13 +91,14 @@ func serveLogStream(b backend.Backend, w http.ResponseWriter, r *http.Request, r
 func serveEventsStream(b backend.Backend, w http.ResponseWriter, r *http.Request, runID string) {
 	_, ok := w.(http.Flusher)
 	if !ok {
-		apierrhttp.WriteError(w, http.StatusInternalServerError, fmt.Errorf("streaming not supported"))
+		apierrhttp.NoteResponseError(w, errors.New("streaming not supported"))
+		writeFailure(w, errReadFailed)
 		return
 	}
 
 	run, err := b.GetRun(r.Context(), runID)
 	if err != nil {
-		writeRunReadErr(w, r, err)
+		writeReadErr(w, r, err)
 		return
 	}
 
@@ -107,7 +110,8 @@ func serveEventsStream(b backend.Backend, w http.ResponseWriter, r *http.Request
 	w.Header().Set("X-Accel-Buffering", "no")
 	out, err := streamhttp.NewWriter(w, 30*time.Second)
 	if err != nil {
-		apierrhttp.WriteError(w, http.StatusInternalServerError, err)
+		apierrhttp.NoteResponseError(w, err)
+		writeFailure(w, errReadFailed)
 		return
 	}
 	w.WriteHeader(http.StatusOK)
@@ -189,26 +193,30 @@ func serveEventsStream(b backend.Backend, w http.ResponseWriter, r *http.Request
 
 var (
 	errRunStoreBusy   = &apierr.Error{Code: hosterr.Unavailable, Message: "the run store is busy; retry the request", Details: map[string]any{"retry_after_ms": 1000}}
+	errReadFailed     = &apierr.Error{Code: hosterr.Internal, Message: "internal server error"}
 	errRunReadStopped = &apierr.Error{Code: hosterr.Unavailable, Message: "the controller stopped before answering; retry the request", Details: map[string]any{"retry_after_ms": 1000}}
 )
 
-// safety: the answer is chosen from the error alone, and the cause goes to the request's masked diagnostic, never a
-// log line of its own, because a store error can quote stored values. A stopping controller cancels the read while the
-// client is still connected, so a cancelled read still answers a retryable 503; a real store error answers 500 even
-// when a cancel races it.
-func writeRunReadErr(w http.ResponseWriter, r *http.Request, err error) {
+// safety: the cause goes to the request's masked diagnostic, never a log line of its own, because a store error can
+// quote stored values.
+func writeReadErr(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		http.NotFound(w, r)
+		writeFailure(w, &apierr.Error{Code: apierr.NotFound, Message: "run not found"})
 	case store.IsRetryableErr(err):
 		apierrhttp.NoteResponseError(w, err)
 		writeFailure(w, errRunStoreBusy)
-	case errors.Is(err, context.Canceled):
+	case errors.Is(err, context.Canceled) && errors.Is(context.Cause(r.Context()), apierrhttp.ErrStoppedRetryable):
 		apierrhttp.NoteResponseError(w, errors.Join(apierrhttp.ErrStoppedRetryable, err))
 		writeFailure(w, errRunReadStopped)
 	default:
-		apierrhttp.WriteError(w, http.StatusInternalServerError, err)
+		apierrhttp.NoteResponseError(w, err)
+		writeFailure(w, errReadFailed)
 	}
+}
+
+func jobNotFound(runID, jobID string) *apierr.Error {
+	return &apierr.Error{Code: apierr.NotFound, Message: fmt.Sprintf("job %s not found in run %s", jobID, runID)}
 }
 
 func writeFailure(w http.ResponseWriter, failure *apierr.Error) {
@@ -260,7 +268,7 @@ func serveLogs(b backend.Backend, w http.ResponseWriter, r *http.Request, runID,
 	if nodeID != "" {
 		filter, numbered, maxMatches, err := parseNodeLogFilter(r)
 		if err != nil {
-			apierrhttp.WriteError(w, http.StatusBadRequest, err)
+			writeFailure(w, &apierr.Error{Code: apierr.BadRequest, Message: err.Error()})
 			return
 		}
 		if numbered {
@@ -269,7 +277,7 @@ func serveLogs(b backend.Backend, w http.ResponseWriter, r *http.Request, runID,
 		}
 		content, err := b.ReadNodeLog(r.Context(), runID, nodeID, filter)
 		if err != nil {
-			apierrhttp.WriteError(w, http.StatusInternalServerError, err)
+			writeReadErr(w, r, err)
 			return
 		}
 		if len(content) == 0 {
@@ -285,7 +293,7 @@ func serveLogs(b backend.Backend, w http.ResponseWriter, r *http.Request, runID,
 
 	nodes, err := b.ListNodes(r.Context(), runID)
 	if err != nil {
-		apierrhttp.WriteError(w, http.StatusInternalServerError, err)
+		writeReadErr(w, r, err)
 		return
 	}
 	for i, n := range nodes {
@@ -344,7 +352,7 @@ type numberedLogLine struct {
 func serveNumberedGrep(b backend.Backend, w http.ResponseWriter, r *http.Request, runID, nodeID, pattern string, maxMatches int) {
 	content, err := b.ReadNodeLog(r.Context(), runID, nodeID, backend.ReadOpts{})
 	if err != nil {
-		apierrhttp.WriteError(w, http.StatusInternalServerError, err)
+		writeReadErr(w, r, err)
 		return
 	}
 	w.Header().Set("Content-Type", mediaTypeNDJSON+"; charset=utf-8")
@@ -470,7 +478,7 @@ func RunLogsSearchHandler(b backend.Backend, bounds SearchBounds) http.HandlerFu
 		runID := r.PathValue("id")
 		q := strings.TrimSpace(r.URL.Query().Get("q"))
 		if q == "" {
-			apierrhttp.WriteError(w, http.StatusBadRequest, errors.New("q is required"))
+			writeFailure(w, &apierr.Error{Code: apierr.BadRequest, Message: "q is required"})
 			return
 		}
 		limit := 500
@@ -485,7 +493,7 @@ func RunLogsSearchHandler(b backend.Backend, bounds SearchBounds) http.HandlerFu
 		needle := strings.ToLower(q)
 		nodes, err := b.ListNodes(r.Context(), runID)
 		if err != nil {
-			apierrhttp.WriteError(w, http.StatusInternalServerError, err)
+			writeReadErr(w, r, err)
 			return
 		}
 		// perf: fan out per-node reads; each ReadNodeLog is an independent storage read.
@@ -589,7 +597,7 @@ func RunsGrepHandler(b backend.Backend, bounds SearchBounds) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := strings.TrimSpace(r.URL.Query().Get("q"))
 		if q == "" {
-			apierrhttp.WriteError(w, http.StatusBadRequest, errors.New("q is required"))
+			writeFailure(w, &apierr.Error{Code: apierr.BadRequest, Message: "q is required"})
 			return
 		}
 		needle := strings.ToLower(q)
@@ -614,7 +622,7 @@ func RunsGrepHandler(b backend.Backend, bounds SearchBounds) http.HandlerFunc {
 			if prefix == "" || strings.IndexFunc(prefix, func(ch rune) bool {
 				return !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F'))
 			}) >= 0 {
-				apierrhttp.WriteError(w, http.StatusBadRequest, errors.New("sha must be a hexadecimal prefix"))
+				writeFailure(w, &apierr.Error{Code: apierr.BadRequest, Message: "sha must be a hexadecimal prefix"})
 				return
 			}
 		}
@@ -638,14 +646,14 @@ func RunsGrepHandler(b backend.Backend, bounds SearchBounds) http.HandlerFunc {
 		if id := r.URL.Query().Get("after_id"); id != "" {
 			at, err := strconv.ParseInt(r.URL.Query().Get("after_started_at"), 10, 64)
 			if err != nil {
-				apierrhttp.WriteError(w, http.StatusBadRequest, errors.New("after_id needs a numeric after_started_at"))
+				writeFailure(w, &apierr.Error{Code: apierr.BadRequest, Message: "after_id needs a numeric after_started_at"})
 				return
 			}
 			filter.AfterID, filter.AfterStartedAt = id, at
 		}
 		runs, err := b.ListRuns(r.Context(), filter)
 		if err != nil {
-			apierrhttp.WriteError(w, http.StatusInternalServerError, err)
+			writeReadErr(w, r, err)
 			return
 		}
 		more := len(runs) > runLimit
@@ -773,17 +781,17 @@ func NodeLogCompletenessHandler(b backend.Backend) http.HandlerFunc {
 		runID, nodeID := r.PathValue("id"), r.PathValue("node")
 		nodes, err := b.ListNodes(r.Context(), runID)
 		if err != nil {
-			apierrhttp.WriteError(w, http.StatusInternalServerError, err)
+			writeReadErr(w, r, err)
 			return
 		}
 		i := slices.IndexFunc(nodes, func(n *store.Node) bool { return n.NodeID == nodeID })
 		if i < 0 {
-			apierrhttp.WriteError(w, http.StatusNotFound, fmt.Errorf("node %s not found in run %s", nodeID, runID))
+			writeFailure(w, jobNotFound(runID, nodeID))
 			return
 		}
 		c, err := backend.NodeLogCompleteness(r.Context(), b, runID, nodes[i].NodeID)
 		if err != nil {
-			apierrhttp.WriteError(w, http.StatusBadGateway, err)
+			writeReadErr(w, r, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, c)

@@ -3,12 +3,14 @@ package controller
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"strconv"
 	"time"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
+	"github.com/sparkwing-dev/sparkwing/internal/apierrhttp"
 	"github.com/sparkwing-dev/sparkwing/internal/egress"
 	"github.com/sparkwing-dev/sparkwing/internal/routepolicy"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
@@ -48,7 +50,8 @@ func (s *Server) meterResponse(w http.ResponseWriter, r *http.Request, class egr
 		var err error
 		tenant, err = s.tenantForTeam(r.Context(), team)
 		if err != nil {
-			s.writeInternalError(w, r, "resolve egress team", err)
+			apierrhttp.NoteResponseError(w, fmt.Errorf("resolve egress team: %w", err))
+			routepolicy.WritePolicyError(w, &apierr.Error{Code: hosterr.Internal})
 			return
 		}
 	}

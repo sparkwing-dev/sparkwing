@@ -39,11 +39,11 @@ func TestServeLogStreamUsesBoundReaderAndResumeCursor(t *testing.T) {
 	}
 }
 
-func TestServeLogStreamRequiresBoundReader(t *testing.T) {
+func TestServeLogStreamAnswersNotFoundForAnUnknownJob(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/runs/run-1/logs/build/stream", nil)
 	serveLogStream(&streamBackend{}, rec, req, "run-1", "build")
-	if rec.Code != http.StatusNotImplemented || rec.Body.Len() != 0 {
-		t.Fatalf("unbound stream = %d %q", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusNotFound || rec.Body.String() != `{"error":{"code":"not_found","message":"job build not found in run run-1"}}`+"\n" {
+		t.Fatalf("stream of an unknown job = %d %q", rec.Code, rec.Body.String())
 	}
 }

@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/apierrhttp"
+
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/routepolicy"
@@ -48,16 +50,17 @@ func requireRetryableUnavailable(t *testing.T, w *httptest.ResponseRecorder, sta
 	}
 }
 
-func TestEventsStreamRouteAnswersRetryableUnavailableAndLogsBelowErrorWhenTheRunReadIsCancelled(t *testing.T) {
+func TestEventsStreamRouteAnswersRetryableUnavailableAndLogsBelowErrorWhenAStopCancelsTheRunRead(t *testing.T) {
 	f := newScheduleHTTPFixture(t)
 	if err := teststore.SeedRun(f.s.store, t.Context(), store.DefaultTeam, store.Run{RunSummary: runstate.RunSummary{ID: "run-1", Pipeline: "demo", Status: "running", StartedAt: time.Now()}}); err != nil {
 		t.Fatal(err)
 	}
 	var log bytes.Buffer
 	f.s.logger = slog.New(slog.NewTextHandler(&log, nil))
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	f.s.WithAuthorization(routepolicy.Authorization{Authenticator: capability.NewAuthenticator(f.facts), Bindings: cancelAtBinding{BindingChecker: f.facts, cancel: cancel}})
+	ctx, cancel := context.WithCancelCause(t.Context())
+	stop := func() { cancel(apierrhttp.ErrStoppedRetryable) }
+	defer stop()
+	f.s.WithAuthorization(routepolicy.Authorization{Authenticator: capability.NewAuthenticator(f.facts), Bindings: cancelAtBinding{BindingChecker: f.facts, cancel: stop}})
 	w := serveEventsStreamRoute(t, f, ctx, "run-1")
 	if strings.Contains(log.String(), "level=ERROR") || !strings.Contains(log.String(), "context canceled") {
 		t.Fatalf("a cancelled run read must log its cause below ERROR; log:\n%s", log.String())

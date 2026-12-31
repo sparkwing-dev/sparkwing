@@ -176,3 +176,17 @@ func TestControllerEgressConcurrencyUsesCanonicalError(t *testing.T) {
 		t.Fatalf("refusal=%d %s", w.Code, w.Body)
 	}
 }
+
+func TestAnUnresolvedEgressTeamAnswersTheErrorEnvelope(t *testing.T) {
+	engine, _ := engineRuntimeStore(t)
+	s := New(engine.Store, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	rec := httptest.NewRecorder()
+	s.meterResponse(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/logs", nil), egress.ClassLog, egress.SlotNone, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("the read ran for a team the meter could not resolve")
+	}), egress.TeamPrincipal("a", "shared"), "a")
+	if body := rec.Body.String(); rec.Code != http.StatusInternalServerError || !strings.Contains(body, `"code":"internal"`) || !strings.Contains(body, `"error":{`) {
+		t.Fatalf("got status %d body %q, want a 500 envelope", rec.Code, body)
+	}
+}
