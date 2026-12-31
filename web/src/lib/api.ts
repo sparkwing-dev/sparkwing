@@ -106,6 +106,8 @@ export class RequestTimeoutError extends Error {
 
 export class RequestNotSentError extends Error {}
 
+const RATE_LIMIT_BACKOFF_MS = 10_000;
+
 export function authFetch(
   url: string,
   opts: RequestInit = {},
@@ -133,7 +135,7 @@ export function authFetch(
   return (signIn ? signIn.then(send) : send())
     .then((res) => {
       if (res.status === 429) {
-        _backoffUntil = Date.now() + 10_000;
+        _backoffUntil = Date.now() + RATE_LIMIT_BACKOFF_MS;
         setConnectionStatus("ok");
         return res;
       }
@@ -1485,7 +1487,7 @@ async function postCron<T>(id: string, action: string, idempotencyKey?: string):
   const res = await authFetch(
     `${API_URL}/api/v1/schedules/${pathSegment(id)}/${action}`,
     { method: "POST", headers: action === "run" ? { "Idempotency-Key": idempotencyKey ?? crypto.randomUUID() } : undefined },
-    { timeoutMs: action === "run" ? null : 10_000 },
+    action === "run" ? { timeoutMs: null } : {},
   );
   return answer(res, `Schedule ${action}`);
 }

@@ -11,6 +11,7 @@ import {
   runDurationMs,
 } from "@/lib/api";
 import { findByData } from "@/lib/findByData";
+import { startPoll } from "@/lib/poll";
 import { hasTimestamp, runElapsedMs, runStartedAt, runTimestamp } from "@/lib/runTime";
 import TriggerForm from "@/components/TriggerForm";
 import ReadAlert from "@/components/ReadAlert";
@@ -204,19 +205,7 @@ export default function PipelineOverview({
     );
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    queueMicrotask(() => {
-      if (!cancelled) void refresh();
-    });
-    const i = window.setInterval(() => {
-      if (!document.hidden) refresh();
-    }, POLL_MS);
-    return () => {
-      cancelled = true;
-      window.clearInterval(i);
-    };
-  }, [refresh]);
+  useEffect(() => startPoll(refresh, POLL_MS), [refresh]);
 
   const rows = useMemo(
     () => buildRows(registry ?? {}, runs, (r) => runMatchesFilter(r, filterState)).sort(sortRows),

@@ -1803,6 +1803,53 @@ test("run cards expose names, status, selection and keyboard activation", async 
   await expect(open).toHaveAttribute("aria-pressed", "false");
 });
 
+test("the Pipelines view waits for a slow answer before asking again", async ({ page }) => {
+  await installMockAPI(page, { runs: [finishedRun] });
+  const answer = deferred();
+  let asked = 0;
+  await page.route(/\/api\/v1\/pipelines/, async (route) => {
+    asked++;
+    await answer.promise;
+    await route.fulfill({ json: { ...pipelinesFixture, pipelines: [] } });
+  });
+  await page.clock.install();
+  await page.goto("/runs?view=pipelines");
+  await expect.poll(() => asked).toBe(1);
+  await page.clock.runFor(6_000);
+  await page.evaluate(() => fetch("/api/v1/marker"));
+  expect(asked).toBe(1);
+
+  answer.resolve();
+  await expect(page.getByRole("button", { name: /deploy-production.*runs?\b/ })).toBeVisible();
+  await page.clock.runFor(5_000);
+  await expect.poll(() => asked).toBe(2);
+});
+
+test("an open run waits for a slow answer before its timer asks again", async ({ page }) => {
+  const answer = deferred();
+  let asked = 0;
+  await installMockAPI(page, {
+    runs: [finishedRun],
+    onDetail: async (route) => {
+      asked++;
+      await answer.promise;
+      await route.fulfill({ json: wireDetail(finishedDetail) });
+      return true;
+    },
+  });
+  await page.clock.install();
+  await page.goto(`/runs?run=${finishedRun.id}`);
+  await expect.poll(() => asked).toBe(1);
+  await page.clock.runFor(9_000);
+  await page.evaluate(() => fetch("/api/v1/marker"));
+  expect(asked).toBe(1);
+
+  answer.resolve();
+  await expect(page.getByText("Nodes (1)", { exact: true })).toBeVisible();
+  await page.clock.runFor(8_000);
+  await expect.poll(() => asked).toBe(2);
+});
+
 test("opens a selected DAG step when logs mount", async ({ page }) => {
   await installMockAPI(page, {
     runs: [finishedRun],

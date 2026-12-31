@@ -11,6 +11,7 @@ import TeamSwitcher from "@/components/TeamSwitcher";
 import HelpMenu from "@/components/HelpMenu";
 import { useTeamState } from "@/lib/useTeam";
 import { navTabs } from "@/lib/navTabs";
+import { startPoll } from "@/lib/poll";
 
 const APPROVALS_POLL_MS = 10_000;
 
@@ -37,11 +38,10 @@ export default function Nav() {
         if (!cancelled) setApprovalsError(err instanceof Error ? err.message : String(err));
       }
     }
-    tick();
-    const t = setInterval(tick, APPROVALS_POLL_MS);
+    const stop = startPoll(tick, APPROVALS_POLL_MS);
     return () => {
       cancelled = true;
-      clearInterval(t);
+      stop();
     };
   }, [team.status]);
 
