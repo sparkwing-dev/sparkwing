@@ -231,6 +231,15 @@ test("shows the run's notices, job summaries and earlier attempts' steps", async
   await expect(page.locator('[data-step-id="flaky"]')).toHaveCount(0);
 });
 
+test("a paused job shows the command that attaches to it", async ({ page }) => {
+  await installMockAPI(page, { runs: [finishedRun], details: { [finishedRun.id]: finishedDetail } });
+  await page.route("**/debug-pauses", (route) => route.fulfill({ json: { pauses: [
+    { run_id: finishedRun.id, node_id: "verify", reason: "requested", paused_at: finishedRun.started_at, expires_at: finishedRun.finished_at },
+  ] } }));
+  await page.goto(`/runs?run=${finishedRun.id}`);
+  await expect(page.getByTitle("copy attach command")).toHaveText(`$ sparkwing debug attach --run ${finishedRun.id} --job verify`);
+});
+
 test("says when a run's steps could not be read", async ({ page }) => {
   await installMockAPI(page, {
     runs: [finishedRun],
