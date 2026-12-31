@@ -60,12 +60,11 @@ func (t *admissionTicket) unwatched(now time.Time) bool {
 }
 
 type durableAdmission struct {
-	RunArrivalsIndexed bool               `json:"run_arrivals_indexed,omitempty"`
-	Revision           uint64             `json:"revision"`
-	Snapshot           admission.Snapshot `json:"snapshot"`
-	Tickets            []*admissionTicket `json:"tickets"`
-	Events             []admissionEvent   `json:"events,omitempty"`
-	CancelledRuns      []string           `json:"cancelled_runs,omitempty"`
+	Revision      uint64             `json:"revision"`
+	Snapshot      admission.Snapshot `json:"snapshot"`
+	Tickets       []*admissionTicket `json:"tickets"`
+	Events        []admissionEvent   `json:"events,omitempty"`
+	CancelledRuns []string           `json:"cancelled_runs,omitempty"`
 }
 
 func admissionRequestKey(subject, key string) string { return subject + "\x00" + key }
@@ -76,7 +75,7 @@ func (d *Daemon) admissionPayloadLocked() ([]byte, error) {
 		tickets = append(tickets, ticket)
 	}
 	sort.Slice(tickets, func(i, j int) bool { return tickets[i].Result.ID < tickets[j].Result.ID })
-	return json.Marshal(durableAdmission{RunArrivalsIndexed: true, Revision: d.admissionRevision, Snapshot: d.ledger.Snapshot(), Tickets: tickets, Events: d.events.snapshot(d.now()), CancelledRuns: d.cancelledRunOrder})
+	return json.Marshal(durableAdmission{Revision: d.admissionRevision, Snapshot: d.ledger.Snapshot(), Tickets: tickets, Events: d.events.snapshot(d.now()), CancelledRuns: d.cancelledRunOrder})
 }
 
 func (d *Daemon) restoreAdmissionPayloadLocked(data []byte) error {
@@ -91,9 +90,6 @@ func (d *Daemon) restoreAdmissionPayloadLocked(data []byte) error {
 	d.ledger = ledger
 	d.admissionRevision = state.Revision
 	d.newRunArrivals = nil
-	if !state.RunArrivalsIndexed {
-		d.restoreLegacyRunArrivals(state.Snapshot)
-	}
 	d.appliedCores = float64(state.Snapshot.HeadroomMilliCores) / 1000
 	d.appliedMem = state.Snapshot.HeadroomMemoryBytes
 	d.admissionTickets = map[string]*admissionTicket{}
@@ -108,10 +104,6 @@ func (d *Daemon) restoreAdmissionPayloadLocked(data []byte) error {
 	for _, id := range state.CancelledRuns {
 		d.recordCancelledRunLocked(id)
 	}
-	retired := map[string]bool{}
-	for _, waiter := range state.Snapshot.Waiters {
-		retired[waiter.RequestID] = len(waiter.RetiredClaims) > 0
-	}
 	for _, ticket := range state.Tickets {
 		if ticket.Result.ID == "" || ticket.Input.RequestKey == "" {
 			return fmt.Errorf("wingd: machine admission ticket identity missing")
@@ -119,16 +111,6 @@ func (d *Daemon) restoreAdmissionPayloadLocked(data []byte) error {
 		d.admissionTickets[ticket.Result.ID] = ticket
 		d.admissionKeys[admissionRequestKey(ticket.Subject, ticket.Input.RequestKey)] = ticket.Result.ID
 		if !ticket.Active {
-			continue
-		}
-		if runID := string(ticket.Input.Request.RunID); retired[runID] {
-			ticket.Active = false
-			ticket.Result.State = "evicted"
-			ticket.Result.Queued = nil
-			ticket.Result.Evicted = &wingwire.Evicted{
-				RunID: runID, Key: "invalid", Policy: wingwire.PolicyFail,
-				Reason: `queued by an earlier release with "semaphores", which machine admission no longer arbitrates; run it again with this release`,
-			}
 			continue
 		}
 		c := d.ticketParticipant(ticket)

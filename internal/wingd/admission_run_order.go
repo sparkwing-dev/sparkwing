@@ -3,31 +3,11 @@ package wingd
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/sparkwing-dev/sparkwing/internal/admission"
 	"github.com/sparkwing-dev/sparkwing/internal/limits"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
-
-func (d *Daemon) restoreLegacyRunArrivals(snap admission.Snapshot) {
-	first := make(map[string]uint64)
-	record := func(holder string, admit uint64) {
-		run := admission.SchedulingRunID(wingwire.HolderRef(holder))
-		if run != "" && admit > 0 && (first[run] == 0 || admit < first[run]) {
-			first[run] = admit
-		}
-	}
-	for _, held := range snap.Leases {
-		record(held.RequestID, held.Admit)
-	}
-	for _, waiting := range snap.Waiters {
-		record(waiting.RequestID, waiting.Admit)
-	}
-	d.ledger.RestoreRunArrivals(first)
-	d.newRunArrivals = first
-	d.admissionRevision = max(d.admissionRevision, snap.AdmitSeq)
-}
 
 func (d *Daemon) firstRunArrival(run string) (uint64, error) {
 	first := d.newRunArrivals[run]
@@ -37,17 +17,11 @@ func (d *Daemon) firstRunArrival(run string) (uint64, error) {
 	return d.admissionStore.MachineRunArrival(d.admissionContext, run)
 }
 
-// safety: a run left without a rank, or one about to receive a seeded rank on the first upgrade, may lose its queued
-// work only when the store confirms it can no longer admit work, as after retention deletes it. A live or remote run
-// missing its rank, a conflicting rank, or a failed liveness lookup stops startup.
+// safety: a run left without a rank may lose its queued work only when the store confirms it can no longer admit
+// work, as after retention deletes it. A live or remote run missing its rank, a conflicting rank, or a failed liveness
+// lookup stops startup.
 func (d *Daemon) checkStoredRunArrivals() ([]string, error) {
 	var lookup []string
-	for run := range d.newRunArrivals {
-		if !wingwire.RunID(run).Remote() {
-			lookup = append(lookup, run)
-		}
-	}
-	slices.Sort(lookup)
 	checked := make(map[string]uint64)
 	unranked := make(map[string]string)
 	for _, w := range d.ledger.Snapshot().Waiters {
@@ -77,12 +51,7 @@ func (d *Daemon) checkStoredRunArrivals() ([]string, error) {
 	}
 	runs, ok := d.cfg.Runs.(localRunPriorityStore)
 	if !ok {
-		for _, run := range lookup {
-			if waiter, missing := unranked[run]; missing {
-				return nil, fmt.Errorf("restore waiter %q: run %q has no stored rank", waiter, run)
-			}
-		}
-		return nil, nil
+		return nil, fmt.Errorf("restore waiter %q: run %q has no stored rank", unranked[lookup[0]], lookup[0])
 	}
 	ctx, cancel := context.WithTimeout(d.admissionContext, limits.HeartbeatTimeout)
 	defer cancel()
@@ -92,12 +61,10 @@ func (d *Daemon) checkStoredRunArrivals() ([]string, error) {
 	}
 	var gone []string
 	for _, run := range lookup {
-		if !live[run] {
-			delete(d.newRunArrivals, run)
-			gone = append(gone, run)
-		} else if waiter, missing := unranked[run]; missing {
-			return nil, fmt.Errorf("restore waiter %q: live run %q has no stored rank", waiter, run)
+		if live[run] {
+			return nil, fmt.Errorf("restore waiter %q: live run %q has no stored rank", unranked[run], run)
 		}
+		gone = append(gone, run)
 	}
 	return gone, nil
 }
