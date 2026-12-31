@@ -230,10 +230,11 @@ and output. Metric retention has its own window. Log retention classes expire
 independently of run and output pins. Unreachable blobs pass a tombstone grace
 before collection.
 
-Cloud run retention defaults to ninety days. Self-hosted run retention defaults
-to disabled. The output window is thirty days, with the newest-success pin.
-Free and funded log retention classes are thirty and ninety days respectively.
-See [self-hosting](self-hosting.md#bound-storage-growth).
+Run retention defaults to ninety days on a multi-team controller (deployment
+kinds `team` and `cloud`) and to disabled on a single-team controller
+(deployment kind `local`). The output window is thirty days, with the
+newest-success pin. Free and funded log retention classes are thirty and ninety
+days respectively. See [self-hosting](self-hosting.md#bound-storage-growth).
 
 ## Shared stops the deployment does not ship
 

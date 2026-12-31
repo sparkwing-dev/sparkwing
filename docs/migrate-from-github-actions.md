@@ -465,7 +465,9 @@ sparkwing runs artifacts --run 42 --job build
 sparkwing runs artifacts --run 42 --job build --path dist/app.txt --dest ./app.txt
 ```
 
-Artifacts are kept for 30 days, with no per-artifact retention setting.
+Artifacts are kept until their run is deleted; there is no per-artifact
+retention setting. [Run retention](self-hosting.md#bound-storage-growth) sets
+when a run is deleted.
 
 ## Concurrency
 
