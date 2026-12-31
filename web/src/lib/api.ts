@@ -986,12 +986,9 @@ export function parseRunArgs(
   return { ok: true, values: Object.fromEntries(values) };
 }
 
-let _pipelinesUnavailable = false;
 export async function getPipelines(): Promise<Record<string, PipelineMeta>> {
-  if (_pipelinesUnavailable) return {};
-  const body = await readOptional<{ pipelines: PipelineSummary[] }>("/api/v1/pipelines", "Listing pipelines", { pages: ["pipelines"] });
-  _pipelinesUnavailable = body === null;
-  return pipelinesByName(body?.pipelines);
+  const body = await readJSON<{ pipelines: PipelineSummary[] }>("/api/v1/pipelines", "Listing pipelines", { pages: ["pipelines"] });
+  return pipelinesByName(body.pipelines);
 }
 
 export interface TrendPoint {
