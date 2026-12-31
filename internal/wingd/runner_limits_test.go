@@ -87,7 +87,7 @@ func TestLocalRunnerLimitsFollowOnlyAnEnforcingBudget(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		limits, err := LocalRunnerLimits(budget)
+		limits, err := LocalRunnerLimits(t.Context(), budget)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -123,9 +123,9 @@ func TestRunnerEnforcementReadsLimitsBackFromTheRunnerCgroup(t *testing.T) {
 		return b
 	}
 
-	cores, memory := sensor.processLimits(42)
+	cores, memory, err := sensor.processLimits(42)
 	nice, ok := processNice(root, 42)
-	if cores != 2 || memory != 1<<30 || !ok || nice != 10 {
+	if err != nil || cores != 2 || memory != 1<<30 || !ok || nice != 10 {
 		t.Fatalf("read back cores=%v memory=%d nice=%d ok=%v", cores, memory, nice, ok)
 	}
 	if got := runnerEnforcement(budget("2,1GiB,enforce"), 16, 32<<30, cores, memory, nice); !got.Applied || got.Reason != "" || got.CPUCores != 2 || got.Nice != 10 {
@@ -133,9 +133,9 @@ func TestRunnerEnforcementReadsLimitsBackFromTheRunnerCgroup(t *testing.T) {
 	}
 
 	write(filepath.Join(unit, "cpu.max"), "max 100000\n")
-	cores, memory = sensor.processLimits(42)
+	cores, memory, err = sensor.processLimits(42)
 	got := runnerEnforcement(budget("2,enforce"), 16, 32<<30, cores, memory, nice)
-	if got.Applied || got.Reason != "the local runner's cgroup has no CPU limit" {
+	if err != nil || got.Applied || got.Reason != "the local runner's cgroup has no CPU limit" {
 		t.Fatalf("an absent CPU limit judged %+v", got)
 	}
 	if got := runnerEnforcement(budget("2,enforce"), 16, 32<<30, 8, 0, 10); got.Applied || !strings.Contains(got.Reason, "8.0 cores exceeds the 2.0-core budget") {

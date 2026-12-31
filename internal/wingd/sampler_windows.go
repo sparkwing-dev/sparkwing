@@ -3,6 +3,7 @@
 package wingd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"runtime"
@@ -53,7 +54,7 @@ type windowsProc struct {
 	measured       bool
 }
 
-func sampleHost() (HostStat, error) {
+func sampleHost(context.Context) (HostStat, error) {
 	stat := HostStat{TotalCores: float64(runtime.NumCPU())}
 	status := windowsMemoryStatusEx{length: uint32(unsafe.Sizeof(windowsMemoryStatusEx{}))}
 	result, _, _ := globalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&status)))

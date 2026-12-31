@@ -213,13 +213,13 @@ func darwinPIDList(pids []int) string {
 	return strings.Join(parts, ",")
 }
 
-func sampleHost() (HostStat, error) {
-	return sampleDarwinHost(func(ctx context.Context) ([]byte, error) {
+func sampleHost(ctx context.Context) (HostStat, error) {
+	return sampleDarwinHost(ctx, func(ctx context.Context) ([]byte, error) {
 		return procenv.HostCommandContext(ctx, "/usr/bin/vm_stat").Output()
 	})
 }
 
-func sampleDarwinHost(readMemory func(context.Context) ([]byte, error)) (HostStat, error) {
+func sampleDarwinHost(ctx context.Context, readMemory func(context.Context) ([]byte, error)) (HostStat, error) {
 	stat := HostStat{TotalCores: float64(runtime.NumCPU())}
 
 	mem, err := unix.SysctlUint64("hw.memsize")
@@ -240,7 +240,7 @@ func sampleDarwinHost(readMemory func(context.Context) ([]byte, error)) (HostSta
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	output, err := readMemory(ctx)
 	if err != nil {

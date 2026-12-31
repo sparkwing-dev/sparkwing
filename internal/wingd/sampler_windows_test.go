@@ -25,7 +25,7 @@ func TestWindowsFiletimeTicksPreservesBothWords(t *testing.T) {
 }
 
 func TestWindowsHostMemoryIsMeasured(t *testing.T) {
-	stat, err := sampleHost()
+	stat, err := sampleHost(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

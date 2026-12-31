@@ -5,6 +5,7 @@ package wingd
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -267,7 +268,7 @@ func parseLinuxProcessStat(line string) (linuxProc, bool) {
 	}, true
 }
 
-func sampleHost() (HostStat, error) {
+func sampleHost(context.Context) (HostStat, error) {
 	stat := HostStat{TotalCores: float64(runtime.NumCPU())}
 
 	var si unix.Sysinfo_t

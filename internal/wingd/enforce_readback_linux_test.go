@@ -67,6 +67,10 @@ func TestBudgetEnforcementRereadsTheKernelOnEveryQuery(t *testing.T) {
 	if got := d.budgetEnforcement(16, 32<<30); got.Applied || got.Reason != "the local runner's cgroup has no CPU limit" {
 		t.Fatalf("a removed quota still read as enforced: %+v", got)
 	}
+	makeUnreadable(t, filepath.Join(unit, "cpu.max"))
+	if got := d.budgetEnforcement(16, 32<<30); got.Applied || got.Reason != "the local runner's cgroup limits could not be read" {
+		t.Fatalf("an unreadable quota read %+v", got)
+	}
 }
 
 func TestBudgetEnforcementFollowsAnUncappedSuccessorAtOnce(t *testing.T) {

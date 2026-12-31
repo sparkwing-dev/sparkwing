@@ -792,6 +792,8 @@ what the OS applied: `OS-enforced: runner jobs capped at 2.0 cores, nice 10`, or
 `not enforced (<reason>); admission cap only` when a limit is missing, looser
 than the budget, or no runner is running yet. If the service manager refuses a
 limit, the runner still starts and the status says the budget is not enforced.
+If the budget, the machine's size or a container limit cannot be read, no runner
+starts and `sparkwing daemon status` gives the cause.
 These limits cover the local runner only. An enrolled `sparkwing-runner` service
 is not capped by them.
 Runner labels control job placement, rather than an

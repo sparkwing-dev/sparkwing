@@ -39,12 +39,12 @@ type localRunnerProcessSupervisor struct {
 	registry     localRunnerDiscovery
 	version      string
 	build        string
-	start        func(context.Context, string) error
+	start        func(context.Context, string, wingd.RunnerLimits) error
 	alive        func(localhostwire.LocalRunnerInstance) (bool, error)
 	report       func(error)
 	observations chan string
 	liveID       string
-	limits       wingd.RunnerLimits
+	limits       func(context.Context) (wingd.RunnerLimits, error)
 	applied      func(localhostwire.LocalRunnerInstance) (wingd.RunnerLimits, bool)
 	// safety: runners this supervisor started keep whatever limits the service manager granted,
 	// so a refused limit cannot restart them on every check.
@@ -85,15 +85,14 @@ func superviseLocalRunnerProcess(ctx context.Context, host crontimer.Host, repor
 		}()
 		defer func() { stop(); <-observed }()
 	}
-	limits := localRunnerLimits()
 	supervisor := localRunnerProcessSupervisor{
 		observations: observations, registry: registry, version: host.Version, build: build, alive: wingd.LocalRunnerProcessAlive, report: reports.Runner,
-		start: func(ctx context.Context, id string) error {
+		start: func(ctx context.Context, id string, limits wingd.RunnerLimits) error {
 			return reports.LaunchRunner(func(record func(localhostwire.LocalRunnerInstance)) error {
 				return startLocalRunnerProcess(ctx, host, id, limits, record)
 			})
 		},
-		limits: limits, started: make(map[string]bool),
+		limits: localRunnerLimits(), started: make(map[string]bool),
 		applied: func(instance localhostwire.LocalRunnerInstance) (wingd.RunnerLimits, bool) {
 			return wingd.LocalRunnerAppliedLimits(instance.PID)
 		},
@@ -160,7 +159,7 @@ func (s *localRunnerProcessSupervisor) ensure(ctx context.Context) (serving bool
 		if alive {
 			s.liveID = instance.ID
 		}
-		if alive && instance.Version == s.version && instance.BuildIdentity == s.build && s.limitsCurrent(instance) {
+		if alive && instance.Version == s.version && instance.BuildIdentity == s.build && s.limitsCurrent(ctx, instance) {
 			return true, nil
 		}
 		serving = alive
@@ -170,13 +169,19 @@ func (s *localRunnerProcessSupervisor) ensure(ctx context.Context) (serving bool
 	if !serving {
 		s.observeRunner("")
 	}
+	var limits wingd.RunnerLimits
+	if s.limits != nil {
+		if limits, err = s.limits(ctx); err != nil {
+			return serving, err
+		}
+	}
 	id := rand.Text()
 	if s.started != nil {
 		s.started[id] = true
 	}
 	ctx, cancel := context.WithTimeout(ctx, wingdclient.RequestTimeout)
 	defer cancel()
-	if err := s.start(ctx, id); err != nil {
+	if err := s.start(ctx, id, limits); err != nil {
 		return serving, err
 	}
 	ticker := time.NewTicker(100 * time.Millisecond)
@@ -211,12 +216,16 @@ func (s *localRunnerProcessSupervisor) ensure(ctx context.Context) (serving bool
 
 // safety: a runner a previous controller started under another budget is replaced, so a changed
 // admission.budget applies after the controller restarts.
-func (s localRunnerProcessSupervisor) limitsCurrent(instance localhostwire.LocalRunnerInstance) bool {
+func (s localRunnerProcessSupervisor) limitsCurrent(ctx context.Context, instance localhostwire.LocalRunnerInstance) bool {
 	if s.applied == nil || s.started[instance.ID] {
 		return true
 	}
 	applied, ok := s.applied(instance)
-	return !ok || applied.Matches(s.limits)
+	if !ok {
+		return true
+	}
+	limits, err := s.limits(ctx)
+	return err == nil && applied.Matches(limits)
 }
 
 func localRunnerNotFound(err error) bool {
@@ -224,14 +233,21 @@ func localRunnerNotFound(err error) bool {
 	return errors.As(err, &failure) && failure.Code == apierr.NotFound
 }
 
-func localRunnerLimits() wingd.RunnerLimits {
-	budget, err := wingd.ResolveBudget("")
-	if err == nil {
-		var limits wingd.RunnerLimits
-		if limits, err = wingd.LocalRunnerLimits(budget.Budget); err == nil {
-			return limits
+func localRunnerLimits() func(context.Context) (wingd.RunnerLimits, error) {
+	var known *wingd.RunnerLimits
+	return func(ctx context.Context) (wingd.RunnerLimits, error) {
+		if known != nil {
+			return *known, nil
 		}
+		budget, err := wingd.ResolveBudget("")
+		if err != nil {
+			return wingd.RunnerLimits{}, err
+		}
+		limits, err := wingd.LocalRunnerLimits(ctx, budget.Budget)
+		if err != nil {
+			return wingd.RunnerLimits{}, err
+		}
+		known = &limits
+		return limits, nil
 	}
-	slog.Warn("local runner starts without the budget's OS limits", "err", err)
-	return wingd.RunnerLimits{}
 }

@@ -49,12 +49,19 @@ func (d *Daemon) refreshHostSample(refreshCapacity bool) {
 		return
 	}
 	if refreshCapacity {
-		d.applyCapacity(stat)
+		cap, err := d.deriveCapacity(stat)
+		if d.limitsUnreadable(err) {
+			return
+		}
+		d.applyCapacity(cap)
 	}
 	if stat.deferCPUInterval {
 		return
 	}
-	stat = d.container.apply(stat)
+	stat, err = d.container.apply(stat)
+	if d.limitsUnreadable(err) {
+		return
+	}
 	d.applyHeadroomSample(stat, ownedByRoot, ownedMeasured)
 }
 

@@ -2,8 +2,11 @@ package wingd
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
@@ -149,6 +152,58 @@ func TestCapacityRefresh_QuotaGrowthGrantsFittingWaiterOnce(t *testing.T) {
 	r.d.refreshHostSample(false)
 	r.d.refreshHostSample(true)
 	r.requireGrantedOnce("waiter", waiter.ID)
+}
+
+func makeUnreadable(t *testing.T, path string) {
+	t.Helper()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCapacityRefresh_UnreadableLimitKeepsTheLastCapacityAndSaysWhyOnce(t *testing.T) {
+	root := writeCgroupV2(t, map[string]string{"cpu.max": "200000 100000"})
+	var logs strings.Builder
+	r := startResizeTestDaemon(t, Config{
+		Sampler: idleHostSampler(8), AdmissionStore: &admissionMemoryStore{}, ContainerRoot: root,
+		Budget: userconfig.Budget{CoresFraction: 0.5},
+		Logf:   func(format string, args ...any) { fmt.Fprintf(&logs, format+"\n", args...) },
+	}, nil)
+	r.d.refreshHostSample(true)
+	samples := r.d.attribution.samples
+	makeUnreadable(t, filepath.Join(root, "sys", "fs", "cgroup", "cpu.max"))
+	for _, refreshCapacity := range []bool{true, false, true} {
+		r.d.refreshHostSample(refreshCapacity)
+	}
+	if total := r.d.ledger.Snapshot().TotalMilliCores; total != 1000 {
+		t.Errorf("capacity is %d after the limit became unreadable, want half of the container's 2000", total)
+	}
+	if r.d.attribution.samples != samples {
+		t.Error("a host sample was used as if the container had no limit")
+	}
+	if text := logs.String(); strings.Count(text, "capacity stays at 1.0 cores") != 1 || strings.Count(text, "read container limit") != 1 {
+		t.Errorf("want one line with the kept capacity and the cause:\n%s", text)
+	}
+}
+
+func TestStartupFailsWhenAContainerLimitCannotBeRead(t *testing.T) {
+	for _, limit := range []string{"cpu.max", "cpuset.cpus.effective", "memory.max"} {
+		t.Run(limit, func(t *testing.T) {
+			root := writeCgroupV2(t, map[string]string{limit: "1"})
+			path := filepath.Join(root, "sys", "fs", "cgroup", limit)
+			makeUnreadable(t, path)
+			d, err := New(Config{Home: t.TempDir(), Sampler: idleHostSampler(8), AdmissionStore: &admissionMemoryStore{}, ContainerRoot: root})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := d.initLedger(); err == nil || !strings.Contains(err.Error(), path) || d.ledger != nil {
+				t.Fatalf("startup = %v, ledger %v; want a refusal that names %s", err, d.ledger, path)
+			}
+		})
+	}
 }
 
 const goneRoot = -7

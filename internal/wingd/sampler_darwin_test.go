@@ -83,7 +83,7 @@ func TestDarwinFreeMemory_ExhaustedMachineIsAReading(t *testing.T) {
 }
 
 func TestSampleHost_MeasuresLiveMemory(t *testing.T) {
-	stat, err := sampleHost()
+	stat, err := sampleHost(t.Context())
 	if err != nil {
 		t.Fatalf("sample host: %v", err)
 	}
@@ -95,7 +95,7 @@ func TestSampleHost_MeasuresLiveMemory(t *testing.T) {
 
 func TestSampleDarwinHost_RejectsFailedMemoryRead(t *testing.T) {
 	readErr := errors.New("memory sensor unavailable")
-	stat, err := sampleDarwinHost(func(ctx context.Context) ([]byte, error) {
+	stat, err := sampleDarwinHost(t.Context(), func(ctx context.Context) ([]byte, error) {
 		if _, ok := ctx.Deadline(); !ok {
 			t.Fatal("memory command has no deadline")
 		}
@@ -107,7 +107,7 @@ func TestSampleDarwinHost_RejectsFailedMemoryRead(t *testing.T) {
 }
 
 func TestSampleDarwinHost_RejectsMalformedMemoryRead(t *testing.T) {
-	stat, err := sampleDarwinHost(func(context.Context) ([]byte, error) {
+	stat, err := sampleDarwinHost(t.Context(), func(context.Context) ([]byte, error) {
 		return []byte("62"), nil
 	})
 	if err == nil || stat.MemoryMeasured || stat.FreeMemoryBytes != 0 {
@@ -117,7 +117,7 @@ func TestSampleDarwinHost_RejectsMalformedMemoryRead(t *testing.T) {
 
 func BenchmarkDarwinHostSample(b *testing.B) {
 	for b.Loop() {
-		if _, err := sampleHost(); err != nil {
+		if _, err := sampleHost(b.Context()); err != nil {
 			b.Fatal(err)
 		}
 	}

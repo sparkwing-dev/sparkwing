@@ -23,31 +23,39 @@ type capacityReading struct {
 	budgetMemory    uint64
 }
 
-func (d *Daemon) deriveCapacity(stat HostStat) capacityReading {
+func (d *Daemon) deriveCapacity(stat HostStat) (capacityReading, error) {
+	ccores, cmem, err := d.container.capacityLimits()
+	if err != nil {
+		return capacityReading{}, err
+	}
 	r := capacityReading{
 		hostCores:     stat.TotalCores,
 		hostMemory:    stat.TotalMemoryBytes,
 		machineCores:  stat.TotalCores,
 		machineMemory: stat.TotalMemoryBytes,
 	}
-	if ccores, cmem := d.container.capacityLimits(); ccores > 0 || cmem > 0 {
-		if ccores > 0 && ccores < r.machineCores {
-			r.containerCores = ccores
-			r.machineCores = ccores
-		}
-		if cmem > 0 && cmem < r.machineMemory {
-			r.containerMemory = cmem
-			r.machineMemory = cmem
-		}
+	if ccores > 0 && ccores < r.machineCores {
+		r.containerCores = ccores
+		r.machineCores = ccores
+	}
+	if cmem > 0 && cmem < r.machineMemory {
+		r.containerMemory = cmem
+		r.machineMemory = cmem
 	}
 	r.budgetCores = d.cfg.Budget.CapCores(r.machineCores)
 	r.budgetMemory = d.cfg.Budget.CapMemory(r.machineMemory)
-	return r
+	return r, nil
 }
 
-func (d *Daemon) applyCapacity(stat HostStat) {
-	cap := d.deriveCapacity(stat)
+func (d *Daemon) limitsUnreadable(err error) bool {
+	if err != nil && !d.limitsUnread {
+		d.cfg.logf("capacity stays at %.1f cores and host samples are skipped: %v", d.budgetCores, err)
+	}
+	d.limitsUnread = err != nil
+	return d.limitsUnread
+}
 
+func (d *Daemon) applyCapacity(cap capacityReading) {
 	d.mu.Lock()
 	if err := d.reapAdmissionLocked(); err != nil {
 		d.mu.Unlock()
