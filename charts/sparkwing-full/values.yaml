@@ -315,12 +315,11 @@ controller:
   # `sparkwing-controller --help` for the list. Never put a secret here;
   # secrets are credential files.
   extraArgs: []
-  # - --object-store-budget=put:hour=20000
+  # - --object-store-budget=put:day=20000
 
-  # Extra env passed to the controller container. Useful for
-  # forwarding GOPRIVATE, OTEL_*, etc. The controller itself reads no
-  # SPARKWING_* setting from the environment; use the values above or
-  # extraArgs.
+  # Extra env for the controller container, such as GOPRIVATE or OTEL_*.
+  # The chart sets SPARKWING_HOME. docs/environment-variables.md describes
+  # the controller settings that exist only as environment variables.
   extraEnv: []
   # - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
   #   value: http://tempo.monitoring.svc.cluster.local:4318/v1/traces

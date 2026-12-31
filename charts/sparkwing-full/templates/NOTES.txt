@@ -8,7 +8,7 @@ Sparkwing controller and execution bundle installed.
 Components:
   Controller and dashboard ({{ .Values.controller.replicas }} replica) -> {{ include "sparkwing-full.controller.fullname" . }}
 {{- if index $bundle "enabled" }}
-{{- if index $bundle "runner" "enabled" }}
+{{- if and (index $bundle "runner" "enabled") (not (index $bundle "launcher" "enabled")) }}
   Runner pool: {{ index $bundle "runner" "replicas" }} replica(s)
 {{- end }}
 {{- if index $bundle "launcher" "enabled" }}

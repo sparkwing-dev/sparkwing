@@ -974,7 +974,7 @@ func TestControllerSettingsValuesRenderAsFlags(t *testing.T) {
 		"controller.email.configurationSet=sw-mail",
 		"controller.cloudfront.domain=d1.cloudfront.net",
 		"controller.cloudfront.keyPairID=K2ABC",
-		"controller.extraArgs[0]=--object-store-budget=put:hour=20000",
+		"controller.extraArgs[0]=--object-store-budget=put:day=20000",
 		"controller.extraArgs[1]=--billing-url=https://billing.example").Args
 	for _, want := range []string{
 		"--external-url=https://sw.example",
@@ -988,7 +988,7 @@ func TestControllerSettingsValuesRenderAsFlags(t *testing.T) {
 		"--email-configuration-set=sw-mail",
 		"--cloudfront-domain=d1.cloudfront.net",
 		"--cloudfront-key-pair-id=K2ABC",
-		"--object-store-budget=put:hour=20000",
+		"--object-store-budget=put:day=20000",
 		"--billing-url=https://billing.example",
 	} {
 		if !containsArg(args, want) {
@@ -1045,9 +1045,14 @@ func TestControllerRendersValuesFromBeforeTheCredentialsBundle(t *testing.T) {
 
 func renderNotes(t *testing.T, sets ...string) string {
 	t.Helper()
+	return renderChartNotes(t, "sparkwing-full", sets...)
+}
+
+func renderChartNotes(t *testing.T, source string, sets ...string) string {
+	t.Helper()
 	helm := testenv.Tool(t, "helm")
-	chart := filepath.Join(t.TempDir(), "sparkwing-full")
-	if err := os.CopyFS(chart, os.DirFS("sparkwing-full")); err != nil {
+	chart := filepath.Join(t.TempDir(), source)
+	if err := os.CopyFS(chart, os.DirFS(source)); err != nil {
 		t.Fatal(err)
 	}
 	notes, err := os.ReadFile(filepath.Join(chart, "templates", "NOTES.txt"))
@@ -1108,6 +1113,43 @@ func TestNotesMatchHowTheControllerKeysItsSecrets(t *testing.T) {
 	notes = renderNotes(t, "controller.credentialsSecret.name=sparkwing-credentials", "controller.store=postgres")
 	if strings.Contains(notes, "/data/secrets.key") || !strings.Contains(notes, "refuses to store secrets until") {
 		t.Errorf("PostgreSQL notes with a credentials bundle:\n%s", notes)
+	}
+}
+
+func TestNotesDescribeTheRunnerPoolOnlyWhenOneIsRendered(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: 0.4s of real work; the fast class runs under -short")
+	}
+	for _, tc := range []struct {
+		chart, prefix string
+		pool          []string
+		launcher      string
+	}{
+		{"sparkwing-full", "sparkwing-runner-bundle.", []string{"Runner pool:"}, "Cloud launcher:"},
+		{"sparkwing-runner-bundle", "", []string{"  Runner  ", "Inspect runner logs:", "Verify the runner registered"}, "Claim launcher ->"},
+	} {
+		t.Run(tc.chart, func(t *testing.T) {
+			settings := []string{tc.prefix + "controller.url=https://controller.example"}
+			notes := renderChartNotes(t, tc.chart, settings...)
+			for _, line := range tc.pool {
+				if !strings.Contains(notes, line) {
+					t.Errorf("notes for a runner pool lack %q:\n%s", line, notes)
+				}
+			}
+			settings = append(settings, launcherImages(tc.prefix)...)
+			settings = append(settings, tc.prefix+"launcher.enabled=true", tc.prefix+"launcher.tokenSecret.name=launcher-token",
+				tc.prefix+"launcher.image.repository=registry.example/runner", tc.prefix+"launcher.image.tag=test",
+				tc.prefix+"launcher.cpuCeiling=4", tc.prefix+"launcher.memoryCeiling=8Gi")
+			notes = renderChartNotes(t, tc.chart, settings...)
+			if !strings.Contains(notes, tc.launcher) {
+				t.Errorf("notes for a launcher lack %q:\n%s", tc.launcher, notes)
+			}
+			for _, line := range tc.pool {
+				if strings.Contains(notes, line) {
+					t.Errorf("notes for a launcher print %q, which describes a pool the chart does not render:\n%s", line, notes)
+				}
+			}
+		})
 	}
 }
 

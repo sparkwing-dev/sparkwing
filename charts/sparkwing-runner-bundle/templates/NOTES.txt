@@ -31,7 +31,7 @@ work until you set it:
 
 {{- end }}
 
-{{- if .Values.runner.enabled }}
+{{- if and .Values.runner.enabled (not .Values.launcher.enabled) }}
 Inspect runner logs:
   kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "sparkwing-runner-bundle.runner.fullname" . }} -f
 
