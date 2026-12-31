@@ -73,11 +73,11 @@ func writeSkeleton(project *userconfig.LockedProject, moduleName string, force b
 	rep := initFileReport{}
 
 	if err := os.MkdirAll(sparkwingDir, 0o755); err != nil {
-		return rep, fmt.Errorf("init: create %s: %w", sparkwingDir, err)
+		return rep, fmt.Errorf("pipeline new: create %s: %w", sparkwingDir, err)
 	}
 	for _, sub := range []string{"jobs"} {
 		if err := os.MkdirAll(filepath.Join(sparkwingDir, sub), 0o755); err != nil {
-			return rep, fmt.Errorf("init: create %s/%s: %w", sparkwingDir, sub, err)
+			return rep, fmt.Errorf("pipeline new: create %s/%s: %w", sparkwingDir, sub, err)
 		}
 	}
 
@@ -101,7 +101,7 @@ func writeSkeleton(project *userconfig.LockedProject, moduleName string, force b
 			continue
 		}
 		if err := os.WriteFile(f.Path, []byte(f.Content()), 0o644); err != nil {
-			return rep, fmt.Errorf("init: write %s: %w", f.Path, err)
+			return rep, fmt.Errorf("pipeline new: write %s: %w", f.Path, err)
 		}
 		rep.Created = append(rep.Created, rel)
 	}

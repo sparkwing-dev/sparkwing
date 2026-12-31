@@ -42,7 +42,7 @@ func selectLocalRunSource(ctx context.Context, home, directory, pipeline string,
 		revision := flags.ref
 		if flags.commit != "" {
 			if !runspec.IsCommitID(flags.commit) {
-				return localSourceSelection{}, errors.New("run: --commit requires a full commit ID")
+				return localSourceSelection{}, fmt.Errorf("run: --commit requires a full commit ID, got %q", flags.commit)
 			}
 			revision = flags.commit
 		}
@@ -51,7 +51,7 @@ func selectLocalRunSource(ctx context.Context, home, directory, pipeline string,
 			return localSourceSelection{}, err
 		}
 		if flags.commit != "" && sha != flags.commit {
-			return localSourceSelection{}, errors.New("run: --commit must name a commit object")
+			return localSourceSelection{}, fmt.Errorf("run: --commit must name a commit object, got %q", flags.commit)
 		}
 	}
 	branchRef, err := reader.branchRunRef(ctx, flags.ref, sha, flags.forBranch)

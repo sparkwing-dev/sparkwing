@@ -67,7 +67,7 @@ func TestSparksCatalogErrorsCarryTheCatalogVerb(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected a directory with no spark.json to fail")
 	}
-	if !strings.Contains(err.Error(), "spark catalog") {
+	if !strings.Contains(err.Error(), "pipeline sparks catalog") {
 		t.Errorf("error names the wrong verb: %v", err)
 	}
 }

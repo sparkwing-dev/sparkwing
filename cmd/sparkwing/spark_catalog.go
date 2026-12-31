@@ -49,7 +49,7 @@ func runSparksCatalog(inv clisurface.Invocation) error {
 	library, pathFlag := inv.Value("library"), inv.Value("path")
 	format := inv.Output(color.IsInteractiveStdout())
 	if pathFlag != "" && library != "" {
-		return errors.New("spark catalog: --path and --library both given (pass one)")
+		return errors.New("pipeline sparks catalog: --path and --library both given (pass one)")
 	}
 	// safety: a catalog read needs no project; without one it downloads into
 	// the temp directory and reads the latest release.
@@ -68,7 +68,7 @@ func runSparksCatalog(inv clisurface.Invocation) error {
 		version := declaredSparkVersion(sparkwingDir, source)
 		moduleDir, resolved, derr := sparks.DownloadModule(context.Background(), downloadDir(sparkwingDir), source, version)
 		if derr != nil {
-			return fmt.Errorf("spark catalog: %w", derr)
+			return fmt.Errorf("pipeline sparks catalog: %w", derr)
 		}
 		source += "@" + resolved
 		target = moduleDir
@@ -80,7 +80,7 @@ func runSparksCatalog(inv clisurface.Invocation) error {
 	}
 	field, entries, problem := sparkManifestShape(*manifest)
 	if problem != "" {
-		return fmt.Errorf("spark catalog: %s: %s", manifestPath, problem)
+		return fmt.Errorf("pipeline sparks catalog: %s: %s", manifestPath, problem)
 	}
 
 	libModule := libraryModulePath(source, libDir, entries)
@@ -165,18 +165,18 @@ func modulePathFromGoMod(goModPath string) string {
 }
 
 func readSparkManifest(target string) (*sparkManifest, string, string, error) {
-	libDir, manifestPath, err := resolveSparkJSONPath("spark catalog", target)
+	libDir, manifestPath, err := resolveSparkJSONPath("pipeline sparks catalog", target)
 	if err != nil {
 		return nil, "", "", err
 	}
 	// #nosec G703 -- catalog reads the manifest selected by the operator or Go module downloader
 	raw, err := os.ReadFile(manifestPath)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("spark catalog: read %s: %w", manifestPath, err)
+		return nil, "", "", fmt.Errorf("pipeline sparks catalog: read %s: %w", manifestPath, err)
 	}
 	var m sparkManifest
 	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, "", "", fmt.Errorf("spark catalog: %s: invalid JSON: %w", manifestPath, err)
+		return nil, "", "", fmt.Errorf("pipeline sparks catalog: %s: invalid JSON: %w", manifestPath, err)
 	}
 	return &m, libDir, manifestPath, nil
 }
