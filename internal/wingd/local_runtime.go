@@ -10,9 +10,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/crontimer"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/internal/originguard"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 // LocalController supplies the owned store, workers and authorized HTTP handlers to the local process.
@@ -456,7 +458,7 @@ func guardDashboard(local localhostwire.LocalHTTP, addr string, logins *dashboar
 			case http.MethodGet, http.MethodHead, http.MethodOptions:
 				local.Dashboard.ServeHTTP(w, r)
 			default:
-				http.Error(w, "forbidden: the dashboard is read-only", http.StatusForbidden)
+				writeLoginFailure(w, &apierr.Error{Code: hosterr.Forbidden, Message: "the dashboard is read-only"})
 			}
 		})
 	}
