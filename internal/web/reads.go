@@ -412,9 +412,15 @@ func parseDisplayLine(raw string) displayLine {
 		Level string                 `json:"level"`
 		Step  string                 `json:"step"`
 		Attrs map[string]interface{} `json:"attrs,omitempty"`
+
+		LeaseKeeper   bool `json:"host_lease_keeper"`
+		RequestTiming bool `json:"host_request_timing"`
 	}
 	if err := json.Unmarshal([]byte(trimmed), &rec); err != nil {
 		return displayLine{body: raw, show: true}
+	}
+	if rec.LeaseKeeper || rec.RequestTiming {
+		return displayLine{show: false}
 	}
 	switch rec.Event {
 	case "node_start", "step_start", "step_end", "node_end", "run_summary":

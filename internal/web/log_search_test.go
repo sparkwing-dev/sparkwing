@@ -197,3 +197,17 @@ func TestLogSearchRefusesQueryValuesItCannotRead(t *testing.T) {
 		}
 	}
 }
+
+func TestLogSearchDoesNotCountHostDiagnosticsTheLogPageHides(t *testing.T) {
+	log := `{"event":"lease_keeper","host_lease_keeper":true,"attrs":{"note":"needle"}}` + "\n" +
+		`{"event":"***","host_request_timing":true,"attrs":{"duration_ms":2000}}` + "\n" + needleLine
+	b := searchFixture(map[string]string{"run/first": log, "run/last": ""}, "run")
+	results := search(t, RunLogsSearchHandler(b, SearchBounds{}), "").Results
+	if len(results) != 1 || results[0].Line != 1 || results[0].Content != "needle" {
+		t.Errorf("run search = %+v, want the needle line at 1", results)
+	}
+	matches := search(t, RunsGrepHandler(b, SearchBounds{}), "").Matches
+	if len(matches) != 1 || matches[0].Line != 1 || matches[0].Content != "needle" {
+		t.Errorf("runs search = %+v, want the needle line at 1", matches)
+	}
+}

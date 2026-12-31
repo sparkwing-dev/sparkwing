@@ -118,6 +118,75 @@ describe("parseJSONLLogs (via parseLogLines auto-detect)", () => {
     assert.ok(push.lines.some((l) => l.includes("pushing image")));
   });
 
+  const at = "2026-04-23T00:00:00.000Z";
+  const shownLines = (log: string[]) =>
+    parseLogLines(log).sections.flatMap((s) =>
+      s.lines.map((line, i) => ({
+        number: s.lineNumbers[i],
+        text: line.replace(/^\[\d[^\]]+\] /, ""),
+      })),
+    );
+
+  it("shows lines outside steps where they were stored", () => {
+    const shown = shownLines([
+      execLine("build", "before", at),
+      stepStart("build", "a", at),
+      execLine("build", "in a", at, "a"),
+      stepEnd("build", "a", "success", 1, at),
+      execLine("build", "between", at),
+      stepStart("build", "b", at),
+      execLine("build", "in b", at, "b"),
+      stepEnd("build", "b", "success", 1, at),
+      execLine("build", "after b", at),
+      stepSkipped("build", "c", "", at),
+      execLine("build", "last", at),
+    ]);
+    assert.deepEqual(
+      shown.map((l) => l.text),
+      ["before", "in a", "between", "in b", "after b", "[skipped]", "last"],
+    );
+  });
+
+  for (let seed = 1; seed <= 20; seed++) {
+    for (const maxOpen of [1, 3]) {
+      it(`numbers every line by its stored position (seed ${seed}, ${maxOpen} open steps)`, () => {
+        let state = seed;
+        const pick = (n: number) => {
+          state = (state * 48271) % 2147483647;
+          return state % n;
+        };
+        const log: string[] = [];
+        const stored: string[] = [];
+        const open: string[] = [];
+        for (let i = 0; i < 60; i++) {
+          const text = `line ${i}`;
+          const action = pick(5);
+          if (action === 0 && open.length < maxOpen) {
+            open.push(`s${i}`);
+            log.push(stepStart("build", `s${i}`, at));
+          } else if (action === 1 && open.length > 0) {
+            const [done] = open.splice(pick(open.length), 1);
+            log.push(stepEnd("build", done, "success", 1, at));
+          } else if (action === 2 && open.length === 0) {
+            log.push(stepSkipped("build", `s${i}`, text, at));
+            stored.push(`[skipped: ${text}]`);
+          } else {
+            const step =
+              open.length > 0 && (maxOpen === 1 || pick(3) > 0)
+                ? open[pick(open.length)]
+                : undefined;
+            log.push(execLine("build", text, at, step));
+            stored.push(text);
+          }
+        }
+        const expected = stored.map((text, i) => ({ number: i + 1, text }));
+        const shown = shownLines(log);
+        if (maxOpen > 1) shown.sort((x, y) => x.number - y.number);
+        assert.deepEqual(shown, expected);
+      });
+    }
+  }
+
   it("keeps an empty line's timestamp separate from its empty text", () => {
     const lines = [
       nodeStart("build", "2026-04-23T00:00:00Z"),
