@@ -35,6 +35,26 @@ func TestComputeLimitsAreUnlimitedUntilSet(t *testing.T) {
 	}
 }
 
+func TestUnreadableComputeLimitIsRefusedUntilSetAgain(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := t.Context()
+
+	for _, stored := range []string{"seven", "-7"} {
+		setLimit(t, s, store.ComputeLimitNodesPerRun, 7)
+		if _, err := s.DB().ExecContext(ctx, storetest.Rebind(s, `UPDATE settings SET value=? WHERE key='compute_limit_'||?`), []byte(stored), store.ComputeLimitNodesPerRun); err != nil {
+			t.Fatal(err)
+		}
+		limits, err := s.AsOperator().ComputeLimits(ctx)
+		if !errors.Is(err, store.ErrInvalidCreditSetting) || !strings.Contains(err.Error(), store.ComputeLimitNodesPerRun) || strings.Contains(err.Error(), stored) {
+			t.Fatalf("a limit stored as %q read as %+v, %v; want a refusal that names it without its value", stored, limits, err)
+		}
+		setLimit(t, s, store.ComputeLimitNodesPerRun, 5)
+		if limits, err := s.AsOperator().ComputeLimits(ctx); err != nil || limits.NodesPerRun != 5 {
+			t.Fatalf("limit after setting it again = %+v, %v", limits, err)
+		}
+	}
+}
+
 func TestSetComputeLimitsRejectsUnknownAndNegative(t *testing.T) {
 	s := storetest.Open(t)
 	ctx := context.Background()

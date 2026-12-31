@@ -165,7 +165,11 @@ func scanComputeLimits(rows rowCursor) (ComputeLimits, error) {
 		if !ok {
 			continue
 		}
-		*field(&out) = parseCreditSetting(raw, 0)
+		value, err := integerCreditSetting(key, raw, 0)
+		if err != nil {
+			return ComputeLimits{}, err
+		}
+		*field(&out) = value
 	}
 	return out, rows.Err()
 }
