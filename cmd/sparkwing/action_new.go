@@ -42,6 +42,10 @@ func runPipelineNew(inv clisurface.Invocation) error {
 	if err != nil {
 		return err
 	}
+	trigger, err := resolveTrigger(shape, parseOnFlag(inv.Flags["on"]), inv.Has("on"))
+	if err != nil {
+		return err
+	}
 	sparkwingDir, found := walkUpForSparkwing(cwd)
 	if !found {
 		sparkwingDir = filepath.Join(cwd, ".sparkwing")
@@ -58,9 +62,9 @@ func runPipelineNew(inv clisurface.Invocation) error {
 	defer project.Unlock()
 	var files pipelineFiles
 	if typescript {
-		files, err = scaffoldTypeScriptPipeline(project, found, inv)
+		files, err = scaffoldTypeScriptPipeline(project, found, trigger, inv)
 	} else {
-		files, err = scaffoldGoPipeline(project, cwd, found, shape, inv)
+		files, err = scaffoldGoPipeline(project, found, shape, trigger, inv)
 	}
 	if err != nil {
 		return err
@@ -93,19 +97,43 @@ func resolveTemplate(template string) (shape builtinShape, typescript bool, err 
 	return shape, false, nil
 }
 
-func scaffoldGoPipeline(project *userconfig.LockedProject, cwd string, found bool, shape builtinShape, inv clisurface.Invocation) (pipelineFiles, error) {
-	name := inv.Value("pipeline")
+func configWithPipeline(project *userconfig.LockedProject, starter, file, name string, hidden bool, trigger string) ([]byte, error) {
+	if _, err := pipelineentry.IsTypeScript(project.Dir()); err != nil {
+		return nil, fmt.Errorf("pipeline new: %w", err)
+	}
+	path := filepath.Join(project.Dir(), projectconfig.Filename)
+	cfg, err := projectconfig.Load(path)
+	if err != nil {
+		return nil, fmt.Errorf("pipeline new: read project config: %w", err)
+	}
+	existing := []byte(starter)
+	if cfg != nil {
+		for _, p := range cfg.Pipelines {
+			if p.Name == name {
+				return nil, fmt.Errorf("pipeline %q already exists in sparkwing.yaml (entrypoint %q)", name, p.Entrypoint)
+			}
+		}
+		if existing, err = os.ReadFile(path); err != nil {
+			return nil, err
+		}
+	}
+	// #nosec G703 -- the pipeline name is validated as kebab-case before scaffolding in the selected project
+	if _, err := os.Stat(file); err == nil {
+		return nil, fmt.Errorf("refusing to overwrite %s\n  pick a different --pipeline, or delete the file first if you want to regenerate", file)
+	}
+	return appendPipelineYAML(existing, name, hidden, trigger)
+}
+
+func scaffoldGoPipeline(project *userconfig.LockedProject, found bool, shape builtinShape, trigger string, inv clisurface.Invocation) (pipelineFiles, error) {
+	name, hidden := inv.Value("pipeline"), inv.Bool("hidden")
+	file := filepath.Join(project.Dir(), "jobs", goJobFilename(name))
+	config, err := configWithPipeline(project, renderInitPipelinesYAML(), file, name, hidden, trigger)
+	if err != nil {
+		return pipelineFiles{}, err
+	}
 	if !found {
 		if err := bootstrapDotSparkwing(project); err != nil {
 			return pipelineFiles{}, err
-		}
-	}
-
-	if _, cfg, derr := projectconfig.Discover(cwd); derr == nil && cfg != nil {
-		for _, p := range cfg.Pipelines {
-			if p.Name == name {
-				return pipelineFiles{}, fmt.Errorf("pipeline %q already exists in sparkwing.yaml (entrypoint %q)", name, p.Entrypoint)
-			}
 		}
 	}
 
@@ -115,12 +143,7 @@ func scaffoldGoPipeline(project *userconfig.LockedProject, cwd string, found boo
 		fmt.Fprintln(os.Stderr)
 	}
 
-	trigger, err := resolveTrigger(shape, parseOnFlag(inv.Flags["on"]), inv.Has("on"))
-	if err != nil {
-		return pipelineFiles{}, err
-	}
-	file, err := scaffoldGoFromTemplate(project, name, inv.Bool("hidden"), inv.Value("short"), shape.src, trigger)
-	if err != nil {
+	if err := scaffoldGoFromTemplate(project, file, name, inv.Value("short"), shape.src, config); err != nil {
 		return pipelineFiles{}, err
 	}
 	return pipelineFiles{file, !found, trigger}, nil
@@ -364,23 +387,17 @@ func renderBuiltinTemplate(name, short, tmpl string) string {
 	).Replace(tmpl)
 }
 
-func scaffoldGoFromTemplate(project *userconfig.LockedProject, name string, hidden bool, short, tmpl, trigger string) (string, error) {
-	struct_ := kebabToPascal(name)
-	file := filepath.Join(project.Dir(), "jobs", goJobFilename(name))
-	// #nosec G703 -- the pipeline name is validated as kebab-case before scaffolding in the selected project
-	if _, err := os.Stat(file); err == nil {
-		return "", fmt.Errorf("refusing to overwrite %s\n  pick a different --pipeline, or delete the file first if you want to regenerate", file)
-	}
+func scaffoldGoFromTemplate(project *userconfig.LockedProject, file, name, short, tmpl string, config []byte) error {
 	body := renderBuiltinTemplate(name, short, tmpl)
 	// #nosec G703 -- the pipeline name is validated as kebab-case before scaffolding in the selected project
 	if err := os.WriteFile(file, []byte(body), 0o644); err != nil {
-		return "", err
+		return err
 	}
-	if err := appendPipelinesYAML(project, name, struct_, hidden, trigger); err != nil {
+	if err := os.WriteFile(filepath.Join(project.Dir(), projectconfig.Filename), config, 0o644); err != nil {
 		// #nosec G703 -- rollback removes the validated pipeline filename this scaffold just wrote
-		return "", errors.Join(err, os.Remove(file))
+		return errors.Join(err, os.Remove(file))
 	}
-	return file, nil
+	return nil
 }
 
 func finishScaffold(ctx context.Context, project *userconfig.LockedProject, files pipelineFiles, name, mode string) error {
@@ -913,21 +930,16 @@ func init() {
 }
 `
 
-func appendPipelinesYAML(project *userconfig.LockedProject, name, entrypoint string, hidden bool, trigger string) error {
-	path := filepath.Join(project.Dir(), projectconfig.Filename)
-	existing, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
+func appendPipelineYAML(existing []byte, name string, hidden bool, trigger string) ([]byte, error) {
 	if _, err := projectconfig.Parse(existing); err != nil {
-		return err
+		return nil, err
 	}
 	var doc yaml.Node
 	if err := yaml.Unmarshal(existing, &doc); err != nil {
-		return err
+		return nil, err
 	}
 	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
-		return fmt.Errorf("%s: top-level YAML is not a mapping", path)
+		return nil, fmt.Errorf("%s: top-level YAML is not a mapping", projectconfig.Filename)
 	}
 	root := doc.Content[0]
 	var pipelines *yaml.Node
@@ -944,32 +956,32 @@ func appendPipelinesYAML(project *userconfig.LockedProject, name, entrypoint str
 		pipelines.Kind, pipelines.Tag, pipelines.Value = yaml.SequenceNode, "!!seq", ""
 	}
 	if pipelines.Kind != yaml.SequenceNode {
-		return fmt.Errorf("%s: pipelines must be a sequence", path)
+		return nil, fmt.Errorf("%s: pipelines must be a sequence", projectconfig.Filename)
 	}
 	var entry bytes.Buffer
-	fmt.Fprintf(&entry, "  - name: %s\n    entrypoint: %s\n", name, entrypoint)
+	fmt.Fprintf(&entry, "  - name: %s\n    entrypoint: %s\n", name, kebabToPascal(name))
 	if hidden {
 		entry.WriteString("    hidden: true\n")
 	}
 	entry.WriteString(trigger)
 	var added yaml.Node
 	if err := yaml.Unmarshal(entry.Bytes(), &added); err != nil {
-		return err
+		return nil, err
 	}
 	pipelines.Content = append(pipelines.Content, added.Content[0].Content[0])
 	var b bytes.Buffer
 	enc := yaml.NewEncoder(&b)
 	enc.SetIndent(2)
 	if err := enc.Encode(&doc); err != nil {
-		return err
+		return nil, err
 	}
 	if err := enc.Close(); err != nil {
-		return err
+		return nil, err
 	}
 	if _, err := projectconfig.Parse(b.Bytes()); err != nil {
-		return err
+		return nil, err
 	}
-	return os.WriteFile(path, b.Bytes(), 0o644)
+	return b.Bytes(), nil
 }
 
 func triggerEvents(trigger string) []string {
