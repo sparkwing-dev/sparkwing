@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"encoding/json"
 	"math"
 	"net/http"
 	"sort"
@@ -134,7 +133,6 @@ func (s *Server) handleTrends(w http.ResponseWriter, r *http.Request, authorized
 	if pipeline != "" {
 		resp["pipeline"] = pipeline
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(resp)
+	writeJSON(w, http.StatusOK, resp)
 	return nil
 }
