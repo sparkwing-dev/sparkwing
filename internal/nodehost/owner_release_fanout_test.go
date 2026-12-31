@@ -89,8 +89,6 @@ type queueMachineLease struct {
 	done    chan struct{}
 }
 
-func (l *queueMachineLease) Token() string { return "queued" }
-
 func (l *queueMachineLease) Release() error {
 	l.once.Do(func() {
 		l.machine.mu.Lock()

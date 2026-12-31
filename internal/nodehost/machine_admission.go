@@ -69,7 +69,6 @@ func (a machineAdmitter) Acquire(ctx context.Context, request wingwire.Admission
 
 type machineLease struct{ lease *wingdclient.Lease }
 
-func (l machineLease) Token() string  { return l.lease.Token }
 func (l machineLease) Release() error { return l.lease.Release() }
 func (l machineLease) TrackProcess(ctx context.Context, pid int) error {
 	return l.lease.TrackProcess(ctx, pid)

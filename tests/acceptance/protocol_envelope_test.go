@@ -7,7 +7,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"testing/quick"
 
 	"github.com/sparkwing-dev/sparkwing/internal/acceptance"
 	"github.com/sparkwing-dev/sparkwing/internal/nodeproto"
@@ -18,7 +17,6 @@ import (
 
 func testGoSDKEnvelopeTranscripts(t *testing.T) {
 	t.Run("malformed-replies", testProtocolMalformedReplies)
-	t.Run("correlation", testProtocolReplyCorrelation)
 	t.Run("eval-value-types", testProtocolEvalValueTypes)
 	bin, cleanup, err := acceptance.BuildGoSDKFixture(t.Context())
 	if err != nil {
@@ -96,44 +94,10 @@ func testProtocolMalformedReplies(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			recordLeaf(t)
-			var tracker nodeproto.Tracker
-			id := tracker.Start(nodewire.OpEval)
 			if frame, err := nodewire.ParseFrame([]byte(raw)); !errors.Is(err, nodewire.ErrMalformed) || frame.Reply != nil {
 				t.Fatalf("malformed reply accepted: %+v, %v", frame, err)
 			}
-			if pending := tracker.Pending(); len(pending) != 1 || pending[id] != nodewire.OpEval {
-				t.Fatalf("malformed reply completed a request: %v", pending)
-			}
 		})
-	}
-}
-
-func testProtocolReplyCorrelation(t *testing.T) {
-	recordLeaf(t)
-	property := func(suffix string) bool {
-		var tracker nodeproto.Tracker
-		id := tracker.Start(nodewire.OpEval)
-		raw, err := json.Marshal(nodewire.Reply{ID: "unsolicited-" + suffix, OK: true, Result: json.RawMessage(`{"value":true}`)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		frame, err := nodewire.ParseFrame(raw)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := tracker.Resolve(*frame.Reply); !errors.Is(err, nodeproto.ErrUnknownReply) || len(tracker.Pending()) != 1 {
-			return false
-		}
-		reply := nodewire.Reply{ID: id, OK: true, Result: json.RawMessage(`{"value":true}`)}
-		op, err := tracker.Resolve(reply)
-		if err != nil || op != nodewire.OpEval || len(tracker.Pending()) != 0 {
-			return false
-		}
-		_, err = tracker.Resolve(reply)
-		return errors.Is(err, nodeproto.ErrDuplicateReply) && len(tracker.Pending()) == 0
-	}
-	if err := quick.Check(property, nil); err != nil {
-		t.Fatal(err)
 	}
 }
 

@@ -224,9 +224,8 @@ func (e *cancelledError) Error() string {
 }
 
 const (
-	defaultBackoff   = 50 * time.Millisecond
-	dialsPerSpawn    = 600
-	maxSpawnAttempts = 1
+	defaultBackoff = 50 * time.Millisecond
+	dialsPerSpawn  = 600
 )
 
 func daemonStartupBudget(opts Options) time.Duration {
@@ -263,15 +262,11 @@ func daemonUnreachable(home, sock string, spawns int, cause, dialErr error) erro
 	path, _ := wingd.LogPath(home)
 	if spawns > 0 {
 		if tail := daemonLogTail(home); tail != "" {
-			attempt := "attempts"
-			if spawns == 1 {
-				attempt = "attempt"
-			}
-			return fmt.Errorf("%w: daemon did not become reachable after %d start %s: %w; daemon log %s:\n%s",
-				errDaemonUnreachable, spawns, attempt, cause, path, tail)
+			return fmt.Errorf("%w: daemon did not become reachable after 1 start attempt: %w; daemon log %s:\n%s",
+				errDaemonUnreachable, cause, path, tail)
 		}
-		return fmt.Errorf("%w: no daemon answered after %d start attempts; see %s: %w",
-			errDaemonUnreachable, spawns, path, cause)
+		return fmt.Errorf("%w: no daemon answered after 1 start attempt; see %s: %w",
+			errDaemonUnreachable, path, cause)
 	}
 	if u := unreachable(sock, dialErr); u != nil {
 		return errors.Join(u, cause)
@@ -347,7 +342,7 @@ func (cl *Client) connectPaced(ctx context.Context, dialMax time.Duration) (err 
 			if socketDeadline.IsZero() || !time.Now().Before(socketDeadline) {
 				releaseStart()
 				releaseStart = func() {}
-				if spawns >= maxSpawnAttempts {
+				if spawns > 0 {
 					return daemonUnreachable(opts.Home, cl.sock, spawns, derr, lastDial)
 				}
 				release, claimed, cerr := wingd.ClaimDaemonStart(opts.Home)
@@ -380,16 +375,7 @@ func (cl *Client) connectPaced(ctx context.Context, dialMax time.Duration) (err 
 					}
 					continue
 				case wingd.SocketPreparationCleanupFailed:
-					if lerr == nil {
-						return spawnFailed(opts.Home, cl.sock, errors.New("prepare daemon socket: cleanup failed without an error"), lastDial)
-					}
 					opts.logf("stale daemon socket cleanup failed before spawn: %v", lerr)
-				case wingd.SocketPreparationReady:
-					if lerr != nil {
-						return spawnFailed(opts.Home, cl.sock, fmt.Errorf("prepare daemon socket: ready with error: %w", lerr), lastDial)
-					}
-				default:
-					return spawnFailed(opts.Home, cl.sock, fmt.Errorf("prepare daemon socket: unexpected state %d", preparation), lastDial)
 				}
 				predecessorDeadline = time.Time{}
 				electionWait.reset()

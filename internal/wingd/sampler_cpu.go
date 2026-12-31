@@ -45,27 +45,6 @@ func busyCoresFromTotals(prev, cur cpuTotals, totalCores float64) (float64, bool
 	return clampCores(busyDelta/totalDelta*totalCores, totalCores), true
 }
 
-func sumProcessCPUPercent(out string, totalCores float64) (float64, bool) {
-	var percent float64
-	var rows int
-	for _, line := range strings.Split(out, "\n") {
-		field := strings.TrimSpace(line)
-		if field == "" {
-			continue
-		}
-		value, err := strconv.ParseFloat(field, 64)
-		if err != nil || value < 0 {
-			continue
-		}
-		percent += value
-		rows++
-	}
-	if rows == 0 {
-		return 0, false
-	}
-	return clampCores(percent/100.0, totalCores), true
-}
-
 func clampCores(cores, totalCores float64) float64 {
 	if cores < 0 {
 		return 0

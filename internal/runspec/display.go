@@ -132,11 +132,6 @@ func DisplaySpec(s Spec) Display {
 }
 
 // reproducer emits argv, avoiding shell interpretation and every secret argument value.
-func (s Spec) reproducer() []string {
-	names, classified := displaySecretNames(s)
-	return reproducer(s, names, classified)
-}
-
 func reproducer(s Spec, names []string, classified bool) []string {
 	argv := []string{"sparkwing", "run", s.Request.Request.Pipeline}
 	if !classified {

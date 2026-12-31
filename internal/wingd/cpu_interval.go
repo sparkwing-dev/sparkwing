@@ -57,7 +57,7 @@ type processCPUReading struct {
 	anchor                          bool
 	anchorSince                     time.Time
 	token                           string
-	birth, earliestBirth            time.Time
+	earliestBirth                   time.Time
 	startTicks, parentStartTicks    uint64
 	parentPID, owner                int
 	ownerSince                      time.Time
@@ -254,7 +254,7 @@ func intervalCPU(before, after map[int]processCPUReading, roots []OwnedRoot, exi
 	for id, e := range c.final {
 		row := before[id.pid]
 		row.startTicks = e.StartTicks
-		row.birth, row.earliestBirth = e.Birth, e.Birth
+		row.earliestBirth = e.Birth
 		row.owner, row.ownerSince = e.Owner, e.HeldSince
 		row.anchorSince = e.HeldSince
 		if e.registered != nil {
@@ -355,7 +355,7 @@ func (c processCensus) refreshCommandCPU(roots []OwnedRoot, phase commandPhase, 
 			row := c.rows[pid]
 			changed = changed || row.startTicks != v.StartTicks || row.cpuSeconds != v.Seconds || row.reapedSeconds != v.reapedSeconds
 			if row.startTicks != v.StartTicks {
-				row = processCPUReading{startTicks: v.StartTicks, birth: v.Birth, token: token, parentUncertain: true}
+				row = processCPUReading{startTicks: v.StartTicks, token: token, parentUncertain: true}
 				c.before[pid], c.after[pid] = row, row
 			}
 			if row.reapedSeconds != v.reapedSeconds {
@@ -395,7 +395,7 @@ func (c processCensus) includeUnreaped(exits []commandCPUReading) {
 			continue
 		}
 		row = processCPUReading{
-			startTicks: exit.StartTicks, token: exit.token, birth: exit.Birth,
+			startTicks: exit.StartTicks, token: exit.token,
 			parentPID: parent.pid, cpuSeconds: exit.Seconds, reapedSeconds: exit.reapedSeconds,
 		}
 		c.before[exit.PID], c.rows[exit.PID], c.after[exit.PID] = row, row, row
