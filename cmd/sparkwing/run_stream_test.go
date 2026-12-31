@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"log/slog"
 	"strings"
@@ -138,7 +139,7 @@ func TestPrettyStreamKeepsMultiLineTextOnLabelledLinesAndQuotesControls(t *testi
 func TestForegroundFailedRunPrintsTheBlockInsteadOfADiagnostic(t *testing.T) {
 	reader := streamTestReader{detail: failedShipDetail()}
 	var out bytes.Buffer
-	err := foregroundRunCompletion(t.Context(), reader, "run-1", "failed", "pretty", &out)
+	err := foregroundRunCompletion(t.Context(), reader, "run-1", "failed", "pretty", &out, io.Discard)
 	var reported *cliError
 	if !errors.As(err, &reported) || !reported.reported || exitCodeFor(err) != 1 {
 		t.Fatalf("completion error = %#v, want a reported exit 1", err)
@@ -147,7 +148,7 @@ func TestForegroundFailedRunPrintsTheBlockInsteadOfADiagnostic(t *testing.T) {
 		t.Fatalf("failure block:\n%s", &out)
 	}
 	out.Reset()
-	if err := foregroundRunCompletion(t.Context(), reader, "run-1", "failed", "json", &out); !errors.As(err, &reported) || reported.reported || out.Len() != 0 {
+	if err := foregroundRunCompletion(t.Context(), reader, "run-1", "failed", "json", &out, io.Discard); !errors.As(err, &reported) || reported.reported || out.Len() != 0 {
 		t.Fatalf("json completion changed: err=%v out=%q", err, &out)
 	}
 }

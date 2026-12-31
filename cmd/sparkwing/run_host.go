@@ -276,7 +276,7 @@ func runLocalCommand(ctx context.Context, pipeline string, flags runFlags, args 
 	if outputErr != nil {
 		outputErr = fmt.Errorf("run %s is %s but its completion record could not be written: %w", response.RunID, completion.Outcome, outputErr)
 	}
-	return errors.Join(foregroundRunCompletion(ctx, runtime.controller, response.RunID, completion.Outcome, format, out), outputErr)
+	return errors.Join(foregroundRunCompletion(ctx, runtime.controller, response.RunID, completion.Outcome, format, out, os.Stderr), outputErr)
 }
 
 func localRunNeedsCLIHost(flags runFlags, publish string) bool {

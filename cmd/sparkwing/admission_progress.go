@@ -16,8 +16,9 @@ import (
 )
 
 type admissionProgress struct {
-	queue controllerwire.QueueManager
-	waits map[string]*admissionWait
+	queue       controllerwire.QueueManager
+	waits       map[string]*admissionWait
+	unavailable bool
 }
 
 type admissionWait struct {
@@ -61,7 +62,7 @@ func (p *admissionProgress) announced(record controllerwire.LogRecord) bool {
 	return wait != nil && wait.printed
 }
 
-func (p *admissionProgress) write(ctx context.Context, out io.Writer, format string, now time.Time) error {
+func (p *admissionProgress) write(ctx context.Context, out, diagnostics io.Writer, format string, now time.Time) error {
 	if p == nil {
 		return nil
 	}
@@ -71,6 +72,12 @@ func (p *admissionProgress) write(ctx context.Context, out io.Writer, format str
 		return nil
 	}
 	state, readErr := p.queue.ReadQueue(ctx)
+	if readErr != nil && !p.unavailable && ctx.Err() == nil {
+		if _, err := fmt.Fprintf(diagnostics, "warning: could not read the queue: %s; the wait shown is the last one known\n", opsview.DisplayText(readErr.Error())); err != nil {
+			return err
+		}
+	}
+	p.unavailable = readErr != nil
 	// safety: logical reservations in the public queue duplicate machine holders without a machine charge.
 	state.Holders = slices.DeleteFunc(slices.Clone(state.Holders), func(h wingwire.Holder) bool {
 		return h.Resources.Cores == 0 && h.Resources.MemoryBytes == 0
