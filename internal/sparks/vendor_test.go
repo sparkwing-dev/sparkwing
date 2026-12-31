@@ -108,6 +108,40 @@ func TestVendorStopsAtAnUnreadableRequirement(t *testing.T) {
 	}
 }
 
+func TestVendorNamesACopyAfterItsModuleAndMajorVersion(t *testing.T) {
+	testenv.Tool(t, "go")
+	modules := []struct{ path, version, want string }{
+		{"example.com/alpha", "v1.0.0", "./sparks/alpha"},
+		{"example.com/alpha/v2", "v2.1.0", "./sparks/alpha-v2"},
+		{"example.com/beta/v2", "v2.1.0", "./sparks/beta-v2"},
+		{"gopkg.in/gamma.v3", "v3.0.0", "./sparks/gamma.v3"},
+	}
+	var proxies []string
+	for _, m := range modules {
+		proxy := filepath.ToSlash(buildFileProxy(t, m.path, m.version))
+		proxies = append(proxies, (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(proxy, "/")}).String())
+	}
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOPROXY", strings.Join(proxies, ","))
+	t.Setenv("GOSUMDB", "off")
+	t.Setenv("GOMODCACHE", writableTempDir(t))
+	t.Setenv("GOTOOLCHAIN", "local")
+	sparkwingDir := t.TempDir()
+	writeFile(t, filepath.Join(sparkwingDir, "go.mod"), "module consumer.example\n\ngo 1.26.0\n")
+	writeFile(t, filepath.Join(sparkwingDir, "use.go"), "package consumer\n")
+
+	for _, m := range modules {
+		result, err := Vendor(t.Context(), sparkwingDir, m.path)
+		if err != nil {
+			t.Fatalf("Vendor(%s) = %v", m.path, err)
+		}
+		if result.RelReplace != m.want {
+			t.Errorf("Vendor(%s) copied to %s, want %s", m.path, result.RelReplace, m.want)
+		}
+	}
+}
+
 func TestVendor_EndToEnd(t *testing.T) {
 	testenv.Tool(t, "go")
 	const modPath = "example.com/fixturemod"
