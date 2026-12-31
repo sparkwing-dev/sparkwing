@@ -68,10 +68,11 @@ function OperatorConsole() {
   const state = useTeamState();
   const operator = (state.status === "ready" || state.status === "no-team" || state.status === "waitlisted") && state.me.operator_console === true;
   const [waiting, setWaiting] = useState<number | null>(null);
+  const [countError, setCountError] = useState("");
   useEffect(() => {
     getWaitlist(0, 1).then(
       (p) => setWaiting(p.total),
-      () => setWaiting(null),
+      (err) => setCountError(errorText(err)),
     );
   }, []);
   const tab = (active: boolean) =>
@@ -87,7 +88,8 @@ function OperatorConsole() {
           Standing requests
         </Link>
         <Link className={tab(waitlist)} href="/operator?view=waitlist">
-          Waitlist{waiting === null ? "" : ` (${waiting})`}
+          Waitlist
+          {waiting !== null ? ` (${waiting})` : countError ? <span title={countError}> (count unavailable)</span> : ""}
         </Link>
         <Link className={tab(warm)} href="/operator?view=warm">
           Warm capacity
@@ -203,26 +205,33 @@ function StandingQueue() {
 }
 
 function WaitlistView({ onTotal }: { onTotal: (n: number) => void }) {
-  const [offset, setOffset] = useState(0);
-  const [page, setPage] = useState<WaitlistPage | null>(null);
+  const [page, setPage] = useState<(WaitlistPage & { offset: number }) | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  const [turning, setTurning] = useState(false);
   const [error, setError] = useState("");
-  const load = useCallback(() => {
-    getWaitlist(offset).then(
-      (p) => {
-        // Approving the last rows of a later page leaves it empty.
-        if (p.accounts.length === 0 && offset > 0) {
-          setOffset(Math.max(offset - waitlistPageSize, 0));
-          return;
-        }
-        setPage(p);
-        onTotal(p.total);
-      },
-      (err) => setError(errorText(err)),
-    );
-  }, [offset, onTotal]);
-  useEffect(load, [load]);
+  const load = useCallback(async (offset: number) => {
+    try {
+      let next = await getWaitlist(offset);
+      // Approving the last rows of a later page leaves it empty.
+      while (next.accounts.length === 0 && offset > 0) {
+        offset = Math.max(offset - waitlistPageSize, 0);
+        next = await getWaitlist(offset);
+      }
+      setPage({ ...next, offset });
+      setError("");
+      onTotal(next.total);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }, [onTotal]);
+  useEffect(() => void load(0), [load]);
+
+  const turnTo = async (offset: number) => {
+    setTurning(true);
+    await load(offset);
+    setTurning(false);
+  };
 
   const approve = async (ids: string[]) => {
     setBusy(true);
@@ -235,7 +244,7 @@ function WaitlistView({ onTotal }: { onTotal: (n: number) => void }) {
           : `Approved ${emails.length} accounts.`,
       );
       setSelected(new Set());
-      load();
+      void load(page?.offset ?? 0);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -244,7 +253,7 @@ function WaitlistView({ onTotal }: { onTotal: (n: number) => void }) {
   };
 
   if (!page) return error ? <Notice>{error}</Notice> : <Notice>Loading…</Notice>;
-  const rows = page.accounts;
+  const { accounts: rows, offset } = page;
   const allOnPage = rows.length > 0 && rows.every((a) => selected.has(a.id));
   const toggle = (id: string) =>
     setSelected((cur) => {
@@ -337,8 +346,8 @@ function WaitlistView({ onTotal }: { onTotal: (n: number) => void }) {
         <div className="px-4 py-3 flex items-center gap-3 border-t border-[var(--border)] text-sm">
           <button
             className={quietButtonClass}
-            disabled={offset === 0}
-            onClick={() => setOffset(Math.max(offset - waitlistPageSize, 0))}
+            disabled={busy || turning || offset === 0}
+            onClick={() => turnTo(Math.max(offset - waitlistPageSize, 0))}
           >
             Newer
           </button>
@@ -347,8 +356,8 @@ function WaitlistView({ onTotal }: { onTotal: (n: number) => void }) {
           </span>
           <button
             className={quietButtonClass}
-            disabled={offset + rows.length >= page.total}
-            onClick={() => setOffset(offset + waitlistPageSize)}
+            disabled={busy || turning || offset + rows.length >= page.total}
+            onClick={() => turnTo(offset + waitlistPageSize)}
           >
             Older
           </button>

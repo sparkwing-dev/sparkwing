@@ -287,6 +287,55 @@ test("a long waitlist pages fifty at a time", async ({ page }) => {
   expect(seen.offsets).toEqual(["0", "50", "100"]);
 });
 
+test("a failed waitlist page keeps the shown rows, their numbers and a way to retry", async ({ page }) => {
+  await mockWaitlist(page, 120);
+  let failing = false;
+  await page.route("**/api/v1/operator/waitlist?*", (route) =>
+    failing ? route.fulfill({ status: 503, json: { error: { message: "waitlist is unavailable" } } }) : route.fallback());
+  await page.goto("/operator?view=waitlist");
+  await expect(page.getByText("1–50 of 120")).toBeVisible();
+  const alert = page.getByRole("main").getByRole("alert");
+
+  failing = true;
+  await page.getByRole("button", { name: "Older" }).click();
+  await expect(alert).toHaveText("waitlist is unavailable");
+  await expect(page.locator("tbody tr").first()).toContainText("person0@example.com");
+  await expect(page.getByText("1–50 of 120")).toBeVisible();
+
+  failing = false;
+  await page.getByRole("button", { name: "Older" }).click();
+  await expect(page.getByText("51–100 of 120")).toBeVisible();
+  await expect(page.locator("tbody tr").first()).toContainText("person50@example.com");
+  await expect(alert).toHaveCount(0);
+});
+
+test("the waitlist page buttons wait for the page they asked for", async ({ page }) => {
+  await mockWaitlist(page, 120);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/v1/operator/waitlist?*offset=50", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.goto("/operator?view=waitlist");
+  const older = page.getByRole("button", { name: "Older" });
+  await older.click();
+  await expect(older).toBeDisabled();
+  release();
+  await expect(page.getByText("51–100 of 120")).toBeVisible();
+  await expect(older).toBeEnabled();
+});
+
+test("the waitlist tab says when its count could not be read", async ({ page }) => {
+  await mockOperator(page);
+  await page.route("**/api/v1/operator/waitlist?*", (route) =>
+    route.fulfill({ status: 503, json: { error: { message: "waitlist is unavailable" } } }));
+  await page.goto("/operator");
+  const tab = page.getByRole("navigation", { name: "Operator console" }).getByRole("link", { name: "Waitlist" });
+  await expect(tab).toHaveText("Waitlist (count unavailable)");
+  await expect(tab.getByTitle("waitlist is unavailable")).toBeVisible();
+});
+
 test("the operator grants or declines standing requests with a reason", async ({ page }) => {
   let open = ["acme", "beta"];
   const posts: { path: string; body: unknown }[] = [];
