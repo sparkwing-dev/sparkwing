@@ -96,7 +96,7 @@ same operation is still in progress.
 
 ```sh
 sparkwing queue list -o json
-sparkwing queue list --profile prod --group g:deploy -o pretty
+sparkwing queue list --profile prod --group job:global:deploy -o pretty
 sparkwing queue priority --run RUN_ID --set front
 ```
 

@@ -113,8 +113,12 @@ only under a dedicated OS user or VM with its own `HOME` and `SPARKWING_HOME`, s
 or to repositories that trust each other:
 
 ```bash
-sparkwing runners add --runner build-box --repos github.com/acme/app --profile cloud
+sparkwing runners add --runner build-box --repos github.com/acme/app --profile cloud \
+  --session-stdin --service-user sw-ci
 ```
+
+Pipe a team administrator's account session to `--session-stdin`; see
+[shared team capacity](self-hosting.md#shared-team-capacity).
 
 See [how runners advertise labels](scheduling.md#how-runners-advertise-labels).
 

@@ -256,7 +256,7 @@ these file names, mounted whole.
 | `secrets-key` | Key stored secrets and run argument values are sealed under, 32 raw bytes or their base64 | SQLite generates `secrets.key` beside the store; PostgreSQL refuses every secret write and stores run argument values, including secret defaults, unencrypted. See [Security](security.md#secrets-at-rest) |
 | `credential-epoch` | Live bearer and session epoch, when kept beside `secrets-key` | created on startup; preserve the latest value through a restore |
 | `secrets-key.previous` | Key values were sealed under before `secrets-key`, during a rotation | one key |
-| `bootstrap-admin-token` | First admin token, stored before the listener binds | no token is provisioned |
+| `bootstrap-admin-token` | First admin token, stored before the controller serves requests | no token is provisioned |
 | `license` | Signed multi-team license | `--deployment=team` and `cloud` refuse to start |
 | `oidc-key`, `oidc-key.published` | OIDC signing key and the extra key the key set publishes | no ID tokens; see [OIDC](oidc.md) |
 | `google-client-secret`, `github-client-secret` | OAuth client secrets for sign-in | no sign-in with that provider |
@@ -401,9 +401,6 @@ helm install sparkwing ./charts/sparkwing-full -f my-values.yaml \
 
 Common values: `gp3` (EKS), `standard-rwo` (GKE), `managed-csi` (AKS),
 `standard` (kind/minikube with the default local-path provisioner).
-
-The controller logs a `WARNING` at startup when no PVC declares a class
-and the cluster has no default StorageClass.
 
 ### PostgreSQL state
 
@@ -634,10 +631,16 @@ A runner's credential fixes which runs it accepts:
   branch, manual and scheduled runs wait for another runner.
 - Any other runner takes any run its repository patterns and labels admit.
 - A team admin sets a runner's trust class when registering it:
-  `sparkwing runners add --profile prod --runner deploy-1 --session-stdin --trust=verified-default` applies the restriction to a
-  runner without reserved secrets, and `--trust=any` lifts it from a pool with
-  reserved secrets. Pools holding reserved secrets still require a launcher
-  with `--trust=any`. The class is stored with the runner's credential, so the
+
+  ```bash
+  sparkwing runners add --profile prod --runner deploy-1 \
+    --repos github.com/acme/repo --session-stdin --trust=verified-default
+  ```
+
+  `--trust=verified-default` applies the restriction to a runner without
+  reserved secrets, and `--trust=any` lifts it from a pool with reserved
+  secrets. Pools holding reserved secrets still require a launcher with
+  `--trust=any`. The class is stored with the runner's credential, so the
   runner, or anyone holding its token, cannot change it.
 
 For a verified-default pool, enroll a launcher-only credential with
@@ -645,8 +648,9 @@ For a verified-default pool, enroll a launcher-only credential with
 On Kubernetes, set `launcher.enabled=true` and reference that credential in
 `launcher.tokenSecret` in the runner bundle chart. The server requires launcher credentials for verified-default pools and for
 every pool holding reserved secrets, including with `--trust=any`. Pool and trust settings live on the
-credential. A run-level `--requires pool=deploy` uses controller dispatch so
-its plan and jobs can be claimed by the launcher.
+credential. A pipeline's `requires: [pool=deploy]` in `sparkwing.yaml` also
+constrains planning, so the launcher can claim both the plan and its jobs.
+`.Requires("pool=deploy")` in pipeline code pins one job.
 The launcher runs each plan, evaluation and job claim in a fresh pod through the
 same admission policy, bootstrap exchange and quarantine as Cloud.
 Only the launcher mounts the pool credential. Each job receives a one-time
@@ -700,8 +704,7 @@ remain active after logout.
 after replacing that file because it retains the credential read at startup.
 
 **The runner does not claim work.** Confirm that the pipeline was remotely
-triggered and that the runner can reach the configured controller and logs
-URLs.
+triggered and that the runner can reach the configured controller.
 
 **A private repository cannot be cloned.** Check the sealed source location,
 live claim, repository permission and source-release audit. A team

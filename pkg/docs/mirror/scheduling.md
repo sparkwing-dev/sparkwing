@@ -185,10 +185,13 @@ workflow setup and audited operator retries.
 Runner enrollment accepts repeatable labels and an owner repository allow-list:
 
 ```bash
-sparkwing runners add --runner build-box --profile prod --label gpu --repos 'github.com/acme/*'
-sparkwing runners add --runner deploy-box --profile prod --repos 'github.com/acme/*' --reserved-for prod
+sparkwing runners add --runner build-box --profile prod --label gpu --repos 'github.com/acme/*' --session-stdin
+sparkwing runners add --runner deploy-box --profile prod --repos 'github.com/acme/*' --reserved-for prod --session-stdin
 sparkwing runners list --profile prod -o json
 ```
+
+Pipe a team administrator's account session to `--session-stdin`; see
+[shared team capacity](self-hosting.md#shared-team-capacity).
 
 `--label` records the complete allowed label set at enrollment. Shared-runner
 labels require team administration. A member may enroll labels for a personal
@@ -250,7 +253,7 @@ holders, ordered waiters, pressure, estimates and missing measurements:
 
 ```bash
 sparkwing queue list --profile prod -o json
-sparkwing queue list --profile prod --group deploy -o json
+sparkwing queue list --profile prod --group job:global:deploy -o json
 sparkwing runs status --run RUN_ID --profile prod
 ```
 

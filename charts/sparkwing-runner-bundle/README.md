@@ -20,10 +20,11 @@ helm template sparkwing ./charts/sparkwing-runner-bundle \
   --set runner.image.tag=YOUR_BUILD
 ```
 
-Enroll the persistent runner as Kubernetes capacity with a team-admin credential:
+Enroll the persistent runner as Kubernetes capacity with a team administrator's
+[account session](../../docs/self-hosting.md#shared-team-capacity) on stdin:
 
 ```sh
-sparkwing runners add --profile prod --runner pool-1 --repos github.com/your-org/* --platform kubernetes --no-service
+sparkwing runners add --profile prod --runner pool-1 --repos 'github.com/your-org/*' --platform kubernetes --no-service --session-stdin
 ```
 
 Replace existing persistent chart credentials with this enrollment. The platform
@@ -49,7 +50,7 @@ submitted environment names this pool's jobs receive; empty accepts none. See
 For a pool with reserved secrets, enroll a launcher-only credential:
 
 ```bash
-sparkwing runners add --profile prod --runner deploy-1 --repos github.com/acme/* --reserved-for deploy --trust verified-default --launcher
+sparkwing runners add --profile prod --runner deploy-1 --repos 'github.com/acme/*' --reserved-for deploy --trust verified-default --launcher --session-stdin
 ```
 
 This skips the persistent runner service and writes the credential to the local
@@ -63,8 +64,9 @@ The launcher grant is exclusive. Its team, repository patterns and reserved
 pools constrain every claim. The server refuses persistent runner credentials
 on verified-default pools, including pools whose reserved secrets select that
 class by default. Replace an existing `nodes.claim` / `triggers.claim`
-credential with a launcher enrollment. Run-level `--requires pool=deploy` pins
-use controller dispatch, so the launcher can take both the plan and job units.
+credential with a launcher enrollment. A pipeline's `requires: [pool=deploy]`
+in `sparkwing.yaml` also constrains planning, so the launcher can take both the
+plan and job units. `.Requires("pool=deploy")` in pipeline code pins one job.
 
 Supply `launcher.image`, digest-pinned `launcher.jobImage` and
 `launcher.dockerImage`, `launcher.cpuCeiling` and `launcher.memoryCeiling`, and

@@ -28,7 +28,7 @@ jobs:
       - uses: actions/setup-go@v5
         id: go
         with:
-          go-version: '1.26'
+          go-version: '1.27.5'
           cache-dependency-path: .sparkwing/go.sum
       - uses: actions/cache@v4
         with:
@@ -140,10 +140,10 @@ steps:
 
 ```yaml
 release:
-  image: alpine:latest
+  image: golang:1.27.5-alpine
   before_script:
-    - apk add --no-cache curl
-    - curl -fsSL https://sparkwing.dev/install.sh | sh
+    - apk add --no-cache curl git openssl
+    - curl -fsSL https://sparkwing.dev/install.sh | sh -s -- --prefix /usr/local/bin
   script:
     - sparkwing run release-prod --workers=4
 ```
