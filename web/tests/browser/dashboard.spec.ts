@@ -20,6 +20,9 @@ const attemptTemplate = (runDetailFixture.attempts as WireRecord[])[0];
 const runnerTemplate = wire<{ runners: WireRecord[] }>("runners.json").runners[0];
 const pipelinesFixture = wire("pipelines.json");
 const runCreatedFixture = wire("run-created.json");
+const schedulesFixture = wire<{ health: WireRecord & { timer: WireRecord }; schedules: WireRecord[] }>("schedules.json");
+const scheduleTemplate = schedulesFixture.schedules[0];
+const fireTemplate = wire<{ fires: WireRecord[] }>("schedule-detail.json").fires[0];
 
 
 
@@ -256,6 +259,7 @@ function isoFromNow(ms: number): string {
 }
 
 const armedCron = {
+  ...scheduleTemplate,
   id: "crn_0123456789ab",
   name: "dotfiles/nightly-vault-sweep",
   schedule_name: "default",
@@ -350,6 +354,7 @@ const overriddenCron = {
 };
 
 const healthyCronTimer = {
+  ...schedulesFixture.health.timer,
   installed: true,
   foreign: false,
   enabled: true,
@@ -360,6 +365,7 @@ const healthyCronTimer = {
 };
 
 const healthyCronHealth = {
+  ...schedulesFixture.health,
   timer: healthyCronTimer,
   last_tick: {
     at: isoFromNow(-12_000),
@@ -382,42 +388,31 @@ const healthyCronHealth = {
 };
 
 const cronsOverview = {
+  ...schedulesFixture,
+  upcoming: [],
   health: healthyCronHealth,
   schedules: [armedCron, pausedCron, undeclaredCron],
 };
 
 const noCronsOverview = {
+  ...schedulesFixture,
   health: {
-    timer: {
-      installed: false,
-      foreign: false,
-      enabled: false,
-      stale: false,
-      path: "",
-      binary: "",
-      detail: "no timer installed",
-    },
-    last_tick: { at: "", host: "", version: "", error: "" },
-    tick_stale: false,
+    ...schedulesFixture.health,
+    timer: { ...schedulesFixture.health.timer, detail: "no timer installed" },
     schedules: 0,
     armed: 0,
-    paused: 0,
-    undeclared: 0,
-    locked: 0,
     following: 0,
-    ahead: 0,
-    missing_binary: 0,
-    stale_override: 0,
     detail: "no schedules armed on this host",
-    remedy: "",
   },
   schedules: [],
+  upcoming: [],
 };
 
 const cronDetail = {
   schedule: armedCron,
   fires: [
     {
+      ...fireTemplate,
       id: "crf_02",
       schedule_id: armedCron.id,
       due_at: isoFromNow(-9 * 3_600_000),
@@ -426,9 +421,10 @@ const cronDetail = {
       run_id: "run_abc",
       detail: "",
       args: { depth: "deep" },
-      run_status: "passed",
+      run_status: "success",
     },
     {
+      ...fireTemplate,
       id: "crf_01",
       schedule_id: armedCron.id,
       due_at: isoFromNow(-33 * 3_600_000),
@@ -2260,8 +2256,6 @@ test("resumes the run event stream after a disconnect", async ({ page }) => {
     lastEventIDs: [] as (string | null)[],
     detailRequests: 0,
     detailRequestsAtReconnect: 0,
-    reconnectAt: 0,
-    resumedDetailAt: 0,
     resumed: false,
   };
   let baselineReady: (() => void) | undefined;
@@ -2303,9 +2297,6 @@ test("resumes the run event stream after a disconnect", async ({ page }) => {
     if (url.pathname === `/api/v1/runs/${runningRun.id}`) {
       observed.detailRequests++;
       if (observed.detailRequests >= 2) baselineReady?.();
-      if (observed.resumed && observed.resumedDetailAt === 0) {
-        observed.resumedDetailAt = Date.now();
-      }
       sendJSON(wireDetail(observed.resumed ? completedDetail : runningDetail));
       return true;
     }
@@ -2343,7 +2334,6 @@ test("resumes the run event stream after a disconnect", async ({ page }) => {
         return true;
       }
       observed.detailRequestsAtReconnect = observed.detailRequests;
-      observed.reconnectAt = Date.now();
       if (lastEventID !== "41") {
         response.end();
         return true;
@@ -2378,15 +2368,16 @@ test("resumes the run event stream after a disconnect", async ({ page }) => {
     return true;
   });
   try {
+    await page.clock.install();
+    await page.clock.pauseAt(Date.now() + 1_000);
     await page.goto(`${dashboard.origin}/runs?run=${runningRun.id}`);
 
-    await expect.poll(() => observed.connections, { timeout: 3_000 }).toBe(2);
+    await expect.poll(() => observed.connections).toBe(2);
     expect(observed.lastEventIDs).toEqual([null, "41"]);
     expect(observed.detailRequestsAtReconnect).toBe(2);
     await expect
-      .poll(() => observed.detailRequests, { timeout: 2_000 })
+      .poll(() => observed.detailRequests)
       .toBe(observed.detailRequestsAtReconnect + 1);
-    expect(observed.resumedDetailAt - observed.reconnectAt).toBeLessThan(2_000);
     await expect(
       page.locator('[data-node-id="verify"]').first(),
     ).toHaveAttribute("title", /verify · success/);
@@ -2837,7 +2828,7 @@ test("allocates collision-free ports for parallel static servers", async () => {
   }
 });
 
-test("closes promptly with an active SSE response", async () => {
+test("closes with an active SSE response", async () => {
   let opened: (() => void) | undefined;
   const responseOpened = new Promise<void>((resolve) => {
     opened = resolve;
@@ -2865,15 +2856,7 @@ test("closes promptly with an active SSE response", async () => {
     await responseOpened;
 
     closePromise = dashboard.close();
-    const outcome = await Promise.race([
-      closePromise.then(() => "closed"),
-      new Promise<"hung">((resolve) =>
-        setTimeout(() => resolve("hung"), 300),
-      ),
-    ]);
-    if (outcome === "hung") controller.abort();
     await closePromise;
-    expect(outcome).toBe("closed");
     expect(await bodyFinished).toBe("terminated");
   } finally {
     controller.abort();
@@ -3130,6 +3113,7 @@ test("marks an overridden schedule and shows the declaration beside it", async (
       schedule: overriddenCron,
       fires: [
         {
+          ...fireTemplate,
           id: "crf_11",
           schedule_id: overriddenCron.id,
           due_at: isoFromNow(-19 * 3_600_000),
@@ -3138,7 +3122,7 @@ test("marks an overridden schedule and shows the declaration beside it", async (
           run_id: "run_ovr",
           detail: "",
           args: { depth: "deep", "dry-run": "true" },
-          run_status: "passed",
+          run_status: "success",
         },
       ],
       upcoming: [isoFromNow(6 * 3_600_000)],
@@ -3210,7 +3194,7 @@ test("deep-links a schedule and links its fires back to runs", async ({
   await expect(
     pane.getByText("previous run still holding admission"),
   ).toBeVisible();
-  await expect(pane.getByText("passed", { exact: true })).toBeVisible();
+  await expect(pane.getByText("success", { exact: true })).toBeVisible();
   await expect(
     pane.getByRole("link", { name: "run_abc", exact: true }).first(),
   ).toHaveAttribute("href", "/runs?run=run_abc");

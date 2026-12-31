@@ -276,17 +276,19 @@ describe("run admission requests", () => {
     ]);
   });
 
-  it("keeps the ordinary read deadline", async (t) => {
+  it("aborts an ordinary read at ten seconds and not before", async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const previousFetch = globalThis.fetch;
     let signal: AbortSignal | null | undefined;
     globalThis.fetch = async (_input, init) => {
       signal = init?.signal;
-      return new Response(null, { status: 204 });
+      return Response.json({ points: [] });
     };
     try {
-      const pending = cancelRun("run-one");
-      t.mock.timers.tick(10_000);
+      const pending = getNodeMetrics("run-one", "job");
+      t.mock.timers.tick(9_999);
+      assert.equal(signal?.aborted, false);
+      t.mock.timers.tick(1);
       assert.equal(signal?.aborted, true);
       await pending;
     } finally {

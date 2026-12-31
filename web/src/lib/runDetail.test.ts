@@ -241,7 +241,7 @@ describe("runDetailView", () => {
     }
   });
 
-  it("reads the run detail route without the removed include parameter", async () => {
+  it("reads a run from its detail and steps routes alone", async () => {
     const runtime = globalThis as unknown as { fetch: typeof fetch };
     const previousFetch = runtime.fetch;
     const requested: string[] = [];
