@@ -104,7 +104,11 @@ func observeRunArtifacts(ctx context.Context, inv clisurface.Invocation, reader 
 			diagnostic.Hint = "Ask the controller operator to restore the stored artifact from a trusted copy, then repeat this download"
 			readErr = &diagnostic
 		}
-		if err := errors.Join(readErr, file.Close(), ctx.Err()); err != nil {
+		err = errors.Join(readErr, file.Close())
+		if err == nil {
+			err = ctx.Err()
+		}
+		if err != nil {
 			return err
 		}
 		if err := destinationAvailable("sparkwing runs artifacts", dest); err != nil {

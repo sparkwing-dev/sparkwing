@@ -3,12 +3,14 @@ package acceptance_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -262,8 +264,9 @@ func TestArtifactsCLIRealMembersAndInterrupt(t *testing.T) {
 		}
 		select {
 		case err := <-done:
-			if err == nil {
-				t.Fatal("interrupted download succeeded")
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 3 || !strings.Contains(output.String(), `{"error":{"code":"cancelled","message":"context canceled"}}`) {
+				t.Fatalf("interrupted download: %v: %s", err, output.String())
 			}
 		// sleepcheck:external-boundary SIGINT must unwind the real streaming CLI process
 		case <-time.After(10 * time.Second):

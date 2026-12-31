@@ -75,12 +75,9 @@ func (c *engineClient) DownloadArtifact(ctx context.Context, run, job, path stri
 		return blob.ManifestEntry{}, err
 	}
 	hash := sha256.New()
-	n, err := io.Copy(io.MultiWriter(out, hash), io.LimitReader(body, entry.Size))
-	var extra [1]byte
-	extraN, extraErr := io.ReadFull(body, extra[:])
-	if extraN != 0 || extraErr != io.EOF || n != entry.Size || hex.EncodeToString(hash.Sum(nil)) != string(entry.Digest) {
-		err = errors.Join(err, blob.ErrIntegrity)
+	n, err := io.Copy(io.MultiWriter(out, hash), io.LimitReader(body, entry.Size+1))
+	if (err == nil || n >= entry.Size) && (n != entry.Size || hex.EncodeToString(hash.Sum(nil)) != string(entry.Digest)) {
+		err = blob.ErrIntegrity
 	}
-	err = errors.Join(err, body.Close(), ctx.Err())
-	return entry, err
+	return entry, errors.Join(err, body.Close())
 }

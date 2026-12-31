@@ -175,23 +175,27 @@ func TestRunArtifactsDoesNotReplaceADestinationCreatedDuringDownload(t *testing.
 }
 
 func TestRunArtifactsDoesNotPublishACancelledDownload(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	dest := filepath.Join(t.TempDir(), "artifact")
-	reader := artifactTestReader{download: func(out io.Writer) (blob.ManifestEntry, error) {
-		if _, err := io.WriteString(out, "download"); err != nil {
-			return blob.ManifestEntry{}, err
-		}
-		cancel()
-		return blob.ManifestEntry{Path: "file"}, nil
-	}}
-	inv := logInvocation(t, "artifacts", "--run", "run", "--job", "build", "--path", "file", "--dest", dest)
-	if err := observeRunArtifacts(ctx, inv, reader, io.Discard); err == nil {
-		t.Fatal("cancelled download succeeded")
-	}
-	entries, err := os.ReadDir(filepath.Dir(dest))
-	if err != nil || len(entries) != 0 {
-		t.Fatalf("cancelled download left files: %v, %v", entries, err)
+	for _, readErr := range []error{nil, context.Canceled} {
+		t.Run(fmt.Sprint("download returns ", readErr), func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			dest := filepath.Join(t.TempDir(), "artifact")
+			reader := artifactTestReader{download: func(out io.Writer) (blob.ManifestEntry, error) {
+				if _, err := io.WriteString(out, "download"); err != nil {
+					return blob.ManifestEntry{}, err
+				}
+				cancel()
+				return blob.ManifestEntry{Path: "file"}, readErr
+			}}
+			inv := logInvocation(t, "artifacts", "--run", "run", "--job", "build", "--path", "file", "--dest", dest)
+			if err := observeRunArtifacts(ctx, inv, reader, io.Discard); exitCodeFor(err) != 3 || err.Error() != "context canceled" {
+				t.Fatalf("cancelled download: exit %d, %v", exitCodeFor(err), err)
+			}
+			entries, err := os.ReadDir(filepath.Dir(dest))
+			if err != nil || len(entries) != 0 {
+				t.Fatalf("cancelled download left files: %v, %v", entries, err)
+			}
+		})
 	}
 }
 

@@ -94,3 +94,36 @@ func TestArtifactIntegrityRefusalNamesArtifactAndRepair(t *testing.T) {
 		}
 	}
 }
+
+func TestArtifactDownloadOverADroppedConnectionIsNotAnIntegrityFailure(t *testing.T) {
+	entry := blob.ManifestEntry{Path: "payload.bin", Size: 6, Digest: blob.Digest(strings.Repeat("a", 64))}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/runs/r1":
+			_ = json.NewEncoder(w).Encode(controllerwire.RunDetail{ID: "r1"})
+		case "/api/v1/runs/r1/jobs/emit/artifacts":
+			_ = json.NewEncoder(w).Encode(controllerwire.JobArtifacts{Artifacts: []blob.ManifestEntry{entry}, Download: &blob.SignedTransfer{URL: "http://" + r.Host + "/blob", Size: entry.Size, Digest: entry.Digest}})
+		case "/blob":
+			w.Header().Set("Content-Length", "6")
+			_, _ = io.WriteString(w, "gol")
+			_ = http.NewResponseController(w).Flush()
+			panic(http.ErrAbortHandler)
+		}
+	}))
+	defer server.Close()
+	reader, err := client.NewArtifactReader(client.EngineOptions{URL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(t.TempDir(), "payload.bin")
+	inv := logInvocation(t, "artifacts", "--run", "r1", "--job", "emit", "--path", "payload.bin", "--dest", dest, "-o", "json")
+	failure := observeRunArtifacts(t.Context(), inv, reader, io.Discard)
+	var diagnostic bytes.Buffer
+	if err := writeInvocationError(&diagnostic, &invocationError{inv: inv, cause: failure}, hosterr.WriteJSON); err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"error":{"code":"internal","message":"unexpected EOF"}}`
+	if got := strings.TrimSpace(diagnostic.String()); got != want || exitCodeFor(failure) != 3 {
+		t.Fatalf("exit %d, diagnostic %s; want exit 3, %s", exitCodeFor(failure), got, want)
+	}
+}
