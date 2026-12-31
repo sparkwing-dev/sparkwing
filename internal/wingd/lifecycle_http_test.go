@@ -3,11 +3,13 @@ package wingd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 )
 
@@ -41,6 +43,34 @@ func TestControllerHTTPRefusesBrowserIdentityAndCookies(t *testing.T) {
 	var envelope struct{ Error struct{ Message string } }
 	if err := json.Unmarshal(recorder.Body.Bytes(), &envelope); err != nil || envelope.Error.Message != "controller lifecycle requires a verified local socket peer" {
 		t.Fatalf("local socket refusal lost its repair context: %s (%v)", recorder.Body, err)
+	}
+}
+
+func TestLocalRoutesForbidAnotherAccount(t *testing.T) {
+	d := newHTTPAdmissionTest(t, &admissionMemoryStore{})
+	for path, route := range map[string]func(http.Handler) http.Handler{
+		admissionHTTPPath + "/queue": d.admissionHTTP,
+		localRunnerPath:              d.localRunnerHTTP,
+		controllerHTTPPath + "probe": d.controllerHTTP,
+	} {
+		t.Run(path, func(t *testing.T) {
+			ctx := context.WithValue(localhostwire.WithLocalPeer(t.Context(), localhostwire.LocalPeerIdentity{GOOS: "plan9"}), socketPeerContextKey{}, true)
+			recorder := httptest.NewRecorder()
+			route(http.NotFoundHandler()).ServeHTTP(recorder, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
+			if recorder.Code != http.StatusForbidden || !strings.Contains(recorder.Body.String(), "peer platform does not match") {
+				t.Fatalf("another account: HTTP %d %s, want 403 naming the mismatch", recorder.Code, recorder.Body)
+			}
+		})
+	}
+}
+
+func TestUnreadableControllerAccountIsAnInternalFailure(t *testing.T) {
+	ctx := context.WithValue(localhostwire.WithLocalPeer(t.Context(), localhostwire.LocalPeerIdentity{GOOS: "linux"}), socketPeerContextKey{}, true)
+	_, subject, refusal := socketPeerSubject(ctx, "machine admission", func() (localhostwire.LocalPeerIdentity, error) {
+		return localhostwire.LocalPeerIdentity{}, errors.New("token lookup failed")
+	})
+	if subject != "" || refusal == nil || refusal.Code != hosterr.Internal || refusal.Message != "read the controller's own account: token lookup failed" {
+		t.Fatalf("subject=%q refusal=%+v, want an internal failure naming the cause", subject, refusal)
 	}
 }
 

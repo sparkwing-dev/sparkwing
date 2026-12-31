@@ -34,15 +34,9 @@ func (d *Daemon) admissionHTTP(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		peer, ok := localhostwire.LocalPeer(r.Context())
-		owner, err := controllerPeerIdentity()
-		if !ok || err != nil || !verifiedSocketPeer(r.Context()) {
-			writeLoginFailure(w, &apierr.Error{Code: hosterr.Unauthenticated, Message: "machine admission requires a verified local socket peer"})
-			return
-		}
-		subject, err := LocalSubject(peer, owner)
-		if err != nil {
-			writeLoginFailure(w, &apierr.Error{Code: hosterr.Forbidden, Message: err.Error()})
+		peer, subject, refusal := socketPeerSubject(r.Context(), "machine admission", controllerPeerIdentity)
+		if refusal != nil {
+			writeLoginFailure(w, refusal)
 			return
 		}
 		reply := &admissionResponseBuffer{header: make(http.Header)}

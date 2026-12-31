@@ -3,13 +3,16 @@ package wingd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"sync"
 	"time"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/apierrhttp"
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 // ServeAPI carries verified transport identity to the shared route authorizer.
@@ -162,7 +165,18 @@ func serveLocalHTTP(ctx context.Context, listener net.Listener, handler http.Han
 
 type socketPeerContextKey struct{}
 
-func verifiedSocketPeer(ctx context.Context) bool {
-	verified, _ := ctx.Value(socketPeerContextKey{}).(bool)
-	return verified
+func socketPeerSubject(ctx context.Context, route string, controller func() (localhostwire.LocalPeerIdentity, error)) (localhostwire.LocalPeerIdentity, string, *apierr.Error) {
+	peer, known := localhostwire.LocalPeer(ctx)
+	if verified, _ := ctx.Value(socketPeerContextKey{}).(bool); !verified || !known {
+		return peer, "", &apierr.Error{Code: hosterr.Unauthenticated, Message: route + " requires a verified local socket peer"}
+	}
+	owner, err := controller()
+	if err != nil {
+		return peer, "", &apierr.Error{Code: hosterr.Internal, Message: fmt.Sprintf("read the controller's own account: %v", err)}
+	}
+	subject, err := LocalSubject(peer, owner)
+	if err != nil {
+		return peer, "", &apierr.Error{Code: hosterr.Forbidden, Message: err.Error()}
+	}
+	return peer, subject, nil
 }

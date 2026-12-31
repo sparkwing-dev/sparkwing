@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
-	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
@@ -21,15 +20,9 @@ func (d *Daemon) controllerHTTP(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		peer, verified := localhostwire.LocalPeer(r.Context())
-		owner, err := controllerPeerIdentity()
-		if !verifiedSocketPeer(r.Context()) || !verified || err != nil {
-			writeLoginFailure(w, &apierr.Error{Code: hosterr.Unauthenticated, Message: "controller lifecycle requires a verified local socket peer"})
-			return
-		}
-		subject, err := LocalSubject(peer, owner)
-		if err != nil {
-			writeLoginFailure(w, &apierr.Error{Code: hosterr.Unauthenticated, Message: err.Error()})
+		_, subject, refusal := socketPeerSubject(r.Context(), "controller lifecycle", controllerPeerIdentity)
+		if refusal != nil {
+			writeLoginFailure(w, refusal)
 			return
 		}
 		path := strings.TrimPrefix(r.URL.Path, controllerHTTPPath)
@@ -88,6 +81,7 @@ func (d *Daemon) controllerHTTP(next http.Handler) http.Handler {
 				return
 			}
 			var remaining int
+			var err error
 			if force {
 				d.forceInProgress.Store(true)
 				remaining, err = d.forceLocalRunnerShutdown(r.Context(), subject)
