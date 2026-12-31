@@ -1562,6 +1562,22 @@ test("Analytics keeps its trend range in the URL", async ({ page }) => {
   await expect.poll(() => requested.at(-1)).toBe("24");
 });
 
+test("the run list shows progress without reading each running run", async ({ page }) => {
+  const details: string[] = [];
+  const active = { ...runningRun, jobs_done: 2, jobs_total: 5 };
+  await installMockAPI(page, {
+    runs: [finishedRun, active],
+    details: { [finishedRun.id]: finishedDetail, [active.id]: { ...finishedDetail, run: active } },
+    onRequest: (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (/^\/api\/v1\/runs\/[^/]+$/.test(path)) details.push(path);
+    },
+  });
+  await page.goto(`/runs?run=${finishedRun.id}`);
+  await expect(page.locator(`[data-run-id="${active.id}"]`)).toContainText("2/5");
+  expect(details.filter((path) => path.endsWith(active.id))).toEqual([]);
+});
+
 test("Analytics never shows an answer for a range the reader left", async ({ page }) => {
   await installMockAPI(page);
   const olderStarted = deferred();

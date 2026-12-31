@@ -220,6 +220,8 @@ export interface Run {
   created_at?: string;
   started_at: string;
   finished_at?: string;
+  jobs_done?: number;
+  jobs_total?: number;
   annotation_count?: number;
   top_annotation?: string;
   annotations?: string[];

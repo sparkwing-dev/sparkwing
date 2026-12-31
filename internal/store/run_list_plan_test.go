@@ -41,10 +41,14 @@ func TestRunListUsesPageAndSparseJobIndexes(t *testing.T) {
 		for _, seek := range []string{
 			"SEARCH runs USING INDEX idx_runs_list_started (team=?)",
 			"SEARCH n USING INDEX idx_nodes_run_attention (team=? AND run_id=?)",
+			"SEARCH n USING INDEX idx_nodes_run_unfinished (team=? AND run_id=?)",
 		} {
 			if !strings.Contains(plan, seek) {
 				t.Errorf("%s page does not seek %s:\n%s", order, seek, plan)
 			}
+		}
+		if strings.Contains(plan, "SCAN n") {
+			t.Errorf("%s page counts jobs by scanning them:\n%s", order, plan)
 		}
 		assertRunListAvoidsSort(t, conn, query, "default", 20)
 	}

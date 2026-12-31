@@ -480,6 +480,8 @@ type Run struct {
 	runstate.RunSummary
 	team         Team
 	PlanSnapshot []byte `json:"-"`
+	// JobsDone and JobsTotal count the jobs of a running run. Only ListRuns sets them.
+	JobsDone, JobsTotal int `json:"-"`
 }
 
 // errIDOwnedByAnotherTeam reports a write whose key already names a row of
@@ -510,9 +512,12 @@ const runSummaryColumns = `runs.team,runs.id,runs.number,runs.pipeline,runs.stat
  AND NOT EXISTS (SELECT 1 FROM run_retirements m WHERE m.team=retry.team AND m.run_id=retry.id) ORDER BY +retry.created_at DESC,retry.id DESC LIMIT 1),''),
  runs.replay_of_run_id,runs.replay_of_node_id,runs.annotation_count,runs.top_annotation,runs.annotations_json,runs.admission,` + runAttentionColumn
 
+const runProgressColumns = `CASE WHEN runs.status = 'running' THEN (SELECT COUNT(*) FROM nodes n WHERE n.team = runs.team AND n.run_id = runs.id AND n.status <> 'done') ELSE 0 END,
+ CASE WHEN runs.status = 'running' THEN (SELECT COUNT(*) FROM nodes n WHERE n.team = runs.team AND n.run_id = runs.id) ELSE 0 END`
+
 const (
 	runColumns     = runSummaryColumns + `,runs.plan_json`
-	runListColumns = runSummaryColumns + `,runs.spec_json`
+	runListColumns = runSummaryColumns + `,runs.spec_json,` + runProgressColumns
 )
 
 // RunFilter narrows ListRuns results; zero value matches everything.
@@ -607,9 +612,11 @@ func (s *Store) listRuns(ctx context.Context, query string, args []any, f RunFil
 	for rows.Next() {
 		run := new(Run)
 		var request, spec []byte
-		if err := scanRunSummary(rows, run, &request, &spec); err != nil {
+		var unfinished int
+		if err := scanRunSummary(rows, run, &request, &spec, &unfinished, &run.JobsTotal); err != nil {
 			return nil, err
 		}
+		run.JobsDone = run.JobsTotal - unfinished
 		row, err := s.decodeListedRun(run, request, spec)
 		if err != nil {
 			return nil, err

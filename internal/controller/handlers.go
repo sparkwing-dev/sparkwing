@@ -138,9 +138,14 @@ func (s *Server) handleListRuns(w http.ResponseWriter, r *http.Request, authoriz
 		return engineLookupError(err)
 	}
 
-	out := make([]runstate.RunSummary, len(runs))
+	type listedRun struct {
+		runstate.RunSummary
+		JobsDone  int `json:"jobs_done,omitempty"`
+		JobsTotal int `json:"jobs_total,omitempty"`
+	}
+	out := make([]listedRun, len(runs))
 	for i, row := range runs {
-		out[i] = row.RunSummary
+		out[i] = listedRun{row.RunSummary, row.JobsDone, row.JobsTotal}
 	}
 	w.Header().Set("X-Sparkwing-Run-Filter-Version", store.RunFilterVersion)
 	writeJSON(w, http.StatusOK, map[string]any{"runs": out})
