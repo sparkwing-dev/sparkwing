@@ -83,10 +83,10 @@ func installVendored(ctx context.Context, project *userconfig.LockedProject, mod
 		return fmt.Errorf("sparks: create %s: %w", filepath.Dir(dest), err)
 	}
 	if err := copyModuleTree(srcDir, dest); err != nil {
-		return err
+		return fmt.Errorf("sparks: copy %s to %s: %w", modulePath, dest, err)
 	}
 	if err := makeTreeWritable(dest); err != nil {
-		return err
+		return fmt.Errorf("sparks: make %s writable: %w", dest, err)
 	}
 	if err := addReplaceDirective(project, modulePath, relReplace); err != nil {
 		return err
@@ -136,19 +136,20 @@ func DownloadModule(ctx context.Context, sparkwingDir, modulePath, version strin
 	cmd.Dir = sparkwingDir
 
 	out, runErr := cmd.Output()
-	if len(out) == 0 && runErr != nil {
+	var info modDownloadJSON
+	jerr := json.Unmarshal(out, &info)
+	if info.Error != "" {
+		return "", "", fmt.Errorf("sparks: go mod download %s@%s: %s", modulePath, version, info.Error)
+	}
+	if runErr != nil {
 		var exit *exec.ExitError
 		if errors.As(runErr, &exit) {
 			runErr = fmt.Errorf("%w: %s", runErr, bytes.TrimSpace(exit.Stderr))
 		}
 		return "", "", fmt.Errorf("sparks: go mod download %s@%s: %w", modulePath, version, runErr)
 	}
-	var info modDownloadJSON
-	if jerr := json.Unmarshal(out, &info); jerr != nil {
+	if jerr != nil {
 		return "", "", fmt.Errorf("sparks: decode go mod download output: %w", jerr)
-	}
-	if info.Error != "" {
-		return "", "", fmt.Errorf("sparks: go mod download %s@%s: %s", modulePath, version, info.Error)
 	}
 	if info.Dir == "" {
 		return "", "", fmt.Errorf("sparks: go mod download %s@%s returned no directory", modulePath, version)
@@ -182,7 +183,7 @@ func copyModuleTree(src, dst string) error {
 func copyFile(src, dst string) error {
 	in, err := os.Open(src)
 	if err != nil {
-		return fmt.Errorf("sparks: open %s: %w", src, err)
+		return err
 	}
 	defer in.Close()
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
@@ -190,11 +191,11 @@ func copyFile(src, dst string) error {
 	}
 	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
-		return fmt.Errorf("sparks: create %s: %w", dst, err)
+		return err
 	}
 	if _, err := io.Copy(out, in); err != nil {
 		out.Close()
-		return fmt.Errorf("sparks: copy %s: %w", dst, err)
+		return err
 	}
 	return out.Close()
 }

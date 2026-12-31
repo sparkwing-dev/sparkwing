@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -298,5 +299,33 @@ func TestDownloadModuleReportsWhatGoPrinted(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), "missing module declaration") {
 		t.Errorf("DownloadModule = %v, want go's reason", err)
+	}
+}
+
+func TestDownloadModuleReportsAFailedCommandThatPrintedJSON(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the go stand-in is a POSIX script")
+	}
+	for name, printed := range map[string]string{"partial": `{"Path":`, "complete": `{"Dir":"/cache/lib","Version":"v1.0.0"}`} {
+		t.Run(name, func(t *testing.T) {
+			bin := t.TempDir()
+			if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\nprintf '%s' '"+printed+"'\necho 'disk is full' >&2\nexit 1\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin)
+			_, _, err := DownloadModule(t.Context(), t.TempDir(), "example.com/lib", "v1.0.0")
+			if err == nil || !strings.Contains(err.Error(), "example.com/lib@v1.0.0") || !strings.Contains(err.Error(), "disk is full") {
+				t.Fatalf("DownloadModule = %v, want the command's failure", err)
+			}
+		})
+	}
+}
+
+func TestInstallVendoredNamesTheModuleItCouldNotCopy(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "go.mod"), "module consumer\n")
+	err := installVendored(t.Context(), lockProject(t, dir), "example.com/lib", filepath.Join(dir, "gone"), filepath.Join(dir, "sparks", "lib"), "./sparks/lib")
+	if err == nil || !strings.HasPrefix(err.Error(), "sparks: copy example.com/lib to ") {
+		t.Fatalf("installVendored = %v, want the module and the operation", err)
 	}
 }
