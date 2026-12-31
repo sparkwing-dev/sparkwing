@@ -248,13 +248,16 @@ var builtinShapes = []builtinShape{
 
 var triggerBlocks = map[string]string{
 	"pull_request": `      # Fires on opened / synchronize / reopened. Add
-      # ` + "`branches: [main]`" + ` to record which base branches this is
-      # meant for, and point the repo's GitHub webhook at this pipeline.
+      # ` + "`branches: [main]`" + ` to run only for pull requests into main.
+      # Events arrive once the Sparkwing GitHub App is connected to this
+      # repository and runs are enabled; see
+      # ` + "`sparkwing docs read --topic github-app`" + `.
       pull_request: {}
 `,
-	"push": `      # Fires on any branch. Add ` + "`branches: [main]`" + ` or
-      # ` + "`paths: [\"**/*.go\"]`" + ` to narrow it, and point the repo's
-      # GitHub webhook at this pipeline.
+	"push": `      # Fires on any branch. Add ` + "`branches: [main]`" + ` to narrow it.
+      # Events arrive once the Sparkwing GitHub App is connected to this
+      # repository and runs are enabled; see
+      # ` + "`sparkwing docs read --topic github-app`" + `.
       push: {}
 `,
 	"schedule": `      # Cron cadence, read in UTC. 09:00 daily. ` + "`where`" + ` is required
@@ -432,8 +435,8 @@ func finishScaffold(ctx context.Context, project *userconfig.LockedProject, file
 		if slices.Contains(events, "schedule") {
 			fmt.Printf("    %s\n", color.Dim("schedule: arm it on this host with `"+followUpCommand("schedules install")+"`"))
 		}
-		if slices.Contains(events, "push") || slices.Contains(events, "pull_request") {
-			fmt.Printf("    %s\n", color.Dim("not yet live: point the repo's GitHub webhook at this pipeline to deliver the event"))
+		if hint, ok := githubTriggerHint(events); ok {
+			fmt.Printf("    %s\n", color.Dim(hint))
 		}
 		if hint, ok := gateArmingHint(events); ok {
 			fmt.Printf("    %s\n", color.Dim(hint))
@@ -469,6 +472,13 @@ func finishScaffold(ctx context.Context, project *userconfig.LockedProject, file
 	)
 	printAlignedSteps(tips)
 	return nil
+}
+
+func githubTriggerHint(events []string) (string, bool) {
+	if !slices.Contains(events, "push") && !slices.Contains(events, "pull_request") {
+		return "", false
+	}
+	return "not yet live: connect the Sparkwing GitHub App to this repository, then enable runs for it under Team → GitHub; see `" + followUpCommand("docs read --topic github-app") + "`", true
 }
 
 // gateArmingHint reports what a scaffolded git-hook trigger still needs. The

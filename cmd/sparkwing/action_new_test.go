@@ -777,3 +777,26 @@ func TestBuiltinShapesNameOnlyRealRunContextFields(t *testing.T) {
 		}
 	}
 }
+
+func TestGitHubTriggersPointAtTheGitHubApp(t *testing.T) {
+	for _, event := range []string{"push", "pull_request"} {
+		hint, ok := githubTriggerHint([]string{event})
+		if !ok {
+			t.Fatalf("a scaffolded %s trigger printed no delivery hint", event)
+		}
+		for name, text := range map[string]string{"hint": hint, "yaml": triggerBlocks[event]} {
+			if !strings.Contains(text, "GitHub App") || strings.Contains(text, "webhook") {
+				t.Errorf("%s %s = %q, want the GitHub App, the only delivery path", event, name, text)
+			}
+			if !strings.Contains(text, "enable runs") && !strings.Contains(text, "runs are enabled") {
+				t.Errorf("%s %s = %q, want it to say that runs must be enabled too", event, name, text)
+			}
+			if strings.Contains(text, "paths:") {
+				t.Errorf("%s %s suggests a path filter, which makes the GitHub App skip the pipeline", event, name)
+			}
+		}
+	}
+	if hint, ok := githubTriggerHint([]string{"schedule"}); ok {
+		t.Errorf("a schedule trigger printed %q", hint)
+	}
+}
