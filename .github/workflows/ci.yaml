@@ -71,10 +71,13 @@ jobs:
         run: |
           set -euo pipefail
           codename="$(. /etc/os-release && echo "$VERSION_CODENAME")"
-          sudo install -d /usr/share/postgresql-common/pgdg
-          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
-            https://www.postgresql.org/media/keys/ACCC4CF8.asc
-          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${codename}-pgdg main" \
+          key=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+          sudo install -d "$(dirname "$key")"
+          sudo curl -fsSL -o "$key" https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          # The digest of the key file with fingerprint B97B 0AFC AA1A 47F0 44F2 44A0 7FCC 7D46 ACCC 4CF8. When this
+          # check fails, paste the new digest only if `gpg --show-keys` prints that fingerprint for the new file.
+          echo "0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76  $key" | sha256sum -c -
+          echo "deb [signed-by=${key}] https://apt.postgresql.org/pub/repos/apt ${codename}-pgdg main" \
             | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends postgresql-client-17

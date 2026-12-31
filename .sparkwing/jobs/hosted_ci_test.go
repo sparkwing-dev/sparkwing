@@ -138,6 +138,16 @@ func TestHostedCIGivesTheBackupDrillAPostgres17Client(t *testing.T) {
 	}
 }
 
+func TestHostedCIChecksThePostgresSigningKeyBeforeTrustingIt(t *testing.T) {
+	body := readHostedCIFile(t, ".github/workflows/ci.yaml")
+	job := workflowJob(t, body, "postgres")
+	checkAt := strings.Index(job, `  $key" | sha256sum -c -`)
+	trustAt := strings.Index(job, "signed-by=${key}]")
+	if checkAt < 0 || trustAt < checkAt {
+		t.Fatal("the lane trusts the downloaded package signing key before it checks the key's digest")
+	}
+}
+
 func TestCanonicalWorkflowRunsTheCheckedOutEventChange(t *testing.T) {
 	body := readHostedCIFile(t, ".github/workflows/canonical-gates.yaml")
 	requireWorkflowText(t, body,
