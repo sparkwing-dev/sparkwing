@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -84,8 +86,11 @@ func processRunning(pid int) bool {
 func olderDashboardWarning(home string) string {
 	path := filepath.Join(home, olderDashboardPIDFile)
 	body, err := os.ReadFile(path)
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
 		return ""
+	}
+	if err != nil {
+		return fmt.Sprintf("could not check for a dashboard from Sparkwing v0.67 or earlier: %v; make the file readable, or delete it if no such dashboard runs", err)
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(string(body)))
 	if err != nil || pid <= 0 || !processRunning(pid) {
