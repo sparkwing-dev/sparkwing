@@ -73,9 +73,8 @@ func checkAuxDocs(repoRoot string) bool {
 	mdFiles := auxDocFiles(repoRoot)
 	goFiles, _ := filepath.Glob(filepath.Join(repoRoot, ".sparkwing", "*.go"))
 	jobFiles, _ := filepath.Glob(filepath.Join(repoRoot, ".sparkwing", "jobs", "*.go"))
-	yamlFiles, _ := filepath.Glob(filepath.Join(repoRoot, "examples", "*.yaml"))
-	nonMD := append(append(append([]string{}, goFiles...), jobFiles...), yamlFiles...)
-	ownedFlags := pipelineOwnedFlags(append(append([]string{}, goFiles...), jobFiles...))
+	pipelineFiles := append(append([]string{}, goFiles...), jobFiles...)
+	ownedFlags := pipelineOwnedFlags(pipelineFiles)
 
 	var hits []string
 	var verbs, links int
@@ -125,7 +124,7 @@ func checkAuxDocs(repoRoot string) bool {
 		}
 	}
 
-	for _, path := range nonMD {
+	for _, path := range pipelineFiles {
 		// #nosec G703 -- a build-time tool reading paths the operator names
 		data, rerr := os.ReadFile(path)
 		if rerr != nil {
@@ -151,11 +150,6 @@ func checkAuxDocs(repoRoot string) bool {
 			for _, m := range goRunCmdRE.FindAllStringSubmatch(line, -1) {
 				candidates = append(candidates, m[1])
 			}
-			if strings.HasSuffix(path, ".yaml") {
-				if m := yamlRunCmdRE.FindStringSubmatch(line); m != nil {
-					candidates = append(candidates, m[1])
-				}
-			}
 			for _, c := range candidates {
 				inv, ok := parseInvocation(rel, ln+1, c)
 				if !ok {
@@ -171,8 +165,8 @@ func checkAuxDocs(repoRoot string) bool {
 		}
 	}
 
-	fmt.Printf("doccheck/aux-docs: %d markdown + %d pipeline/example file(s), %d invocation(s), %d link(s) -- %d hit(s)\n",
-		len(mdFiles), len(nonMD), verbs, links, len(hits))
+	fmt.Printf("doccheck/aux-docs: %d markdown + %d pipeline file(s), %d invocation(s), %d link(s) -- %d hit(s)\n",
+		len(mdFiles), len(pipelineFiles), verbs, links, len(hits))
 	if len(hits) > 0 {
 		fmt.Printf("\n%d aux-doc problem(s):\n", len(hits))
 		for _, h := range hits {
@@ -180,7 +174,7 @@ func checkAuxDocs(repoRoot string) bool {
 		}
 		return false
 	}
-	fmt.Printf("\nNO DRIFT IN AUX DOCS, PIPELINE HELP, OR EXAMPLES\n")
+	fmt.Printf("\nNO DRIFT IN AUX DOCS OR PIPELINE HELP\n")
 	return true
 }
 
@@ -188,8 +182,6 @@ var (
 	quotedCmdRE = regexp.MustCompile(`"(sparkwing [^"]*)"`)
 
 	goRunCmdRE = regexp.MustCompile("go run \\./cmd/(sparkwing(?:-runner)? [^\"`]*)")
-
-	yamlRunCmdRE = regexp.MustCompile(`run:\s*(sparkwing\s.*)$`)
 )
 
 type sidebar struct {

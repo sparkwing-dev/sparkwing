@@ -78,14 +78,6 @@ func TestCheckAuxDocs_FailsOnAFlagTheCLIRefusesInAPipelineJob(t *testing.T) {
 	}
 }
 
-func TestCheckAuxDocs_ScansExamples(t *testing.T) {
-	root := t.TempDir()
-	writeRepoFile(t, root, "examples/ci.yaml", "run: sparkwing run x --mode=ci\n")
-	if checkAuxDocs(root) {
-		t.Fatal("dead token in an example workflow must fail")
-	}
-}
-
 func TestCheckAuxDocs_SkipsChangelog(t *testing.T) {
 	root := t.TempDir()
 	writeRepoFile(t, root, "CHANGELOG.md", "## v0.1.0\n- Removed pipelines.yaml support.\n")

@@ -19,9 +19,7 @@
   --chart-grid: rgba(255, 255, 255, 0.06);
   --chart-tick: #64748b;
   --chart-cpu: #818cf8;
-  --chart-cpu-reserved: #a78bfa;
   --chart-memory: #34d399;
-  --chart-memory-reserved: #5eead4;
   --chart-external: #f59e0b;
   --chart-host-reserve: #64748b;
   --chart-capacity: #e2e8f0;

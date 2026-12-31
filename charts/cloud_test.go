@@ -27,7 +27,7 @@ func TestCloudExampleRendersCompleteInstall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(helm, "template", "sparkwing", "./sparkwing-full", "--namespace", "sparkwing", "-f", "../examples/cloud.yaml").CombinedOutput()
+	out, err := exec.Command(helm, "template", "sparkwing", "./sparkwing-full", "--namespace", "sparkwing", "-f", "sparkwing-full/examples/cloud.yaml").CombinedOutput()
 	if err != nil {
 		t.Fatalf("Cloud example: %v\n%s", err, out)
 	}
@@ -266,7 +266,7 @@ func TestCloudLauncherRequiresDigestAndSeparateCredential(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			out, err := exec.Command(helm, "template", "sparkwing", "./sparkwing-full", "-f", "../examples/cloud.yaml", "--set", test.set).CombinedOutput()
+			out, err := exec.Command(helm, "template", "sparkwing", "./sparkwing-full", "-f", "sparkwing-full/examples/cloud.yaml", "--set", test.set).CombinedOutput()
 			if err == nil || !strings.Contains(string(out), test.want) {
 				t.Fatalf("render error = %v %s, want %s", err, out, test.want)
 			}
@@ -368,7 +368,7 @@ func TestJobPolicyEvaluationRefusesAdditivePermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(helm, "template", "sparkwing", "./sparkwing-full", "--namespace", "sparkwing", "-f", "../examples/cloud.yaml").CombinedOutput()
+	out, err := exec.Command(helm, "template", "sparkwing", "./sparkwing-full", "--namespace", "sparkwing", "-f", "sparkwing-full/examples/cloud.yaml").CombinedOutput()
 	if err != nil {
 		t.Fatalf("Cloud example: %v\n%s", err, out)
 	}
