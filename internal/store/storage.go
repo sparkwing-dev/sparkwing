@@ -156,6 +156,32 @@ type DatabaseSize struct {
 	SampledAt  time.Time   `json:"sampled_at"`
 }
 
+// RefreshPlannerStatistics keeps the statistics SQLite chooses indexes from. PostgreSQL gathers its own.
+func (o *Operator) RefreshPlannerStatistics(ctx context.Context) error {
+	if o.s.dialect != DialectSQLite {
+		return nil
+	}
+	// perf: sampling bounds how long one table holds the store's only writable connection.
+	if _, err := o.s.db.ExecContext(ctx, `PRAGMA analysis_limit=1000`); err != nil {
+		return err
+	}
+	rows, err := o.s.db.QueryContext(ctx, `PRAGMA optimize(0x10003)`)
+	if err != nil {
+		return err
+	}
+	stale, err := scanPrefixes(rows)
+	if err != nil {
+		return err
+	}
+	// perf: 0x10003 lists the ANALYZE each stale table needs and runs none, so the connection is free between tables.
+	for _, analyze := range stale {
+		if _, err := o.s.db.ExecContext(ctx, analyze); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // DatabaseSize samples how much room the metadata database occupies. SQLite
 // answers with the pages it holds less the pages on its free list, so a sweep
 // shrinks the sample even though the file keeps its size until an operator

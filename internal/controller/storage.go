@@ -89,6 +89,9 @@ func (s *Server) maintainStorage(ctx context.Context) {
 		return
 	}
 	s.maintainRetainedData(ctx)
+	if err := s.operator.RefreshPlannerStatistics(ctx); err != nil {
+		s.logger.Error("planner statistics refresh failed", "err", err)
+	}
 	size, err := s.operator.DatabaseSize(ctx)
 	if err != nil {
 		s.logger.Error("database size probe failed", "err", err)

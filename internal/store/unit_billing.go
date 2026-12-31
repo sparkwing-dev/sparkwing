@@ -204,10 +204,12 @@ func settleUnitBillingTx(ctx context.Context, tx *storeTx, team Team, unit UnitR
 	return err
 }
 
+const unsettledTeamAwardsSQL = `SELECT reservation_id FROM billing_awards WHERE team=? AND settled_at IS NULL ORDER BY reservation_id`
+
 // Purge closes accounting while the work rows still exist. Retained awards
 // and intervals then contain everything needed for late financial callbacks.
 func settleTeamAwardsTx(ctx context.Context, tx *storeTx, team Team) error {
-	rows, err := tx.queryContext(ctx, `SELECT reservation_id FROM billing_awards WHERE team=? AND settled_at IS NULL ORDER BY reservation_id`, team)
+	rows, err := tx.queryContext(ctx, unsettledTeamAwardsSQL, team)
 	if err != nil {
 		return err
 	}
