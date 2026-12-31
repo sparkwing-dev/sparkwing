@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
@@ -20,14 +21,28 @@ import (
 func TestArtifactDownloadsVerifyBytesAndKeepControllerCredentialsPrivate(t *testing.T) {
 	sum := sha256.Sum256([]byte("file"))
 	entry := blob.ManifestEntry{Path: "dir/a b", Digest: blob.Digest(hex.EncodeToString(sum[:])), Size: 4, Mode: 0o644}
-	for _, contents := range []string{"file", "evil", "fil", "file-extra"} {
-		t.Run(contents, func(t *testing.T) {
+	for _, test := range []struct {
+		contents  string
+		end, want error
+	}{
+		{"file", io.EOF, nil},
+		{"evil", io.EOF, blob.ErrIntegrity},
+		{"fil", io.EOF, blob.ErrIntegrity},
+		{"file-extra", io.EOF, blob.ErrIntegrity},
+		{"fil", io.ErrUnexpectedEOF, io.ErrUnexpectedEOF},
+		{"fil", context.Canceled, context.Canceled},
+		{"fil", context.DeadlineExceeded, context.DeadlineExceeded},
+		{"file", io.ErrUnexpectedEOF, io.ErrUnexpectedEOF},
+		{"evil", io.ErrUnexpectedEOF, blob.ErrIntegrity},
+		{"file-extra", io.ErrUnexpectedEOF, blob.ErrIntegrity},
+	} {
+		t.Run(fmt.Sprintf("%s then %v", test.contents, test.end), func(t *testing.T) {
 			reader, err := NewArtifactReader(EngineOptions{URL: "https://controller.example", Bearer: func(context.Context) (string, error) { return "private-controller-token", nil }, HTTP: &http.Client{Transport: engineTransport(func(req *http.Request) (*http.Response, error) {
 				if req.URL.Host == "objects.example" {
 					if req.Header.Get("Authorization") != "" {
 						t.Fatal("controller credential reached object storage")
 					}
-					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(contents)), Header: make(http.Header)}, nil
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(io.MultiReader(strings.NewReader(test.contents), iotest.ErrReader(test.end))), Header: make(http.Header)}, nil
 				}
 				if req.URL.RequestURI() != "/api/v1/runs/run/jobs/job/artifacts?path=dir%2Fa+b" || req.Header.Get("Authorization") != "Bearer private-controller-token" {
 					t.Fatalf("artifact request = %s", req.URL)
@@ -43,12 +58,11 @@ func TestArtifactDownloadsVerifyBytesAndKeepControllerCredentialsPrivate(t *test
 			}
 			var out bytes.Buffer
 			got, err := reader.DownloadArtifact(t.Context(), "run", "job", entry.Path, &out)
-			if contents == "file" {
-				if err != nil || got != entry || out.String() != contents {
-					t.Fatalf("download = %+v, %q, %v", got, out.String(), err)
-				}
-			} else if err == nil {
-				t.Fatalf("accepted corrupt bytes %q", contents)
+			if !errors.Is(err, test.want) || errors.Is(err, blob.ErrIntegrity) != errors.Is(test.want, blob.ErrIntegrity) {
+				t.Fatalf("download error = %v, want %v", err, test.want)
+			}
+			if err == nil && (got != entry || out.String() != test.contents) {
+				t.Fatalf("download = %+v, %q", got, out.String())
 			}
 		})
 	}
