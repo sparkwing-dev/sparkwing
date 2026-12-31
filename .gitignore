@@ -25,7 +25,6 @@
 .Codex-scratch/
 .claude/
 
-# Release build output
 dist/
 # Rebuilds check out publication tools here; an untracked copy would mark release builds dirty.
 /.release-tools/
