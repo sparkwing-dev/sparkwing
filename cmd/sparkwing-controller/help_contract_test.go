@@ -3,12 +3,21 @@ package main
 import (
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
 )
 
-func TestControllerHelpFlagsMatchRegistry(t *testing.T) {
+func TestControllerDescribesEveryRegisteredFlag(t *testing.T) {
+	registry := map[string]clisurface.Flag{}
+	for _, command := range clisurface.Registry() {
+		if command.Path == "sparkwing-controller" {
+			for _, listed := range command.Flags {
+				registry[listed.Name] = listed
+			}
+		}
+	}
 	output, err := os.CreateTemp(t.TempDir(), "help")
 	if err != nil {
 		t.Fatal(err)
@@ -24,28 +33,20 @@ func TestControllerHelpFlagsMatchRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed := map[string]bool{}
-	for _, match := range regexp.MustCompile(`(?m)^\s+--([a-z][a-z0-9-]*)(?: (string|int|duration))?\s+`).FindAllStringSubmatch(string(raw), -1) {
-		parsed[match[1]] = match[2] != ""
-	}
-	if len(parsed) == 0 {
-		t.Fatalf("no controller flags in help: %s", raw)
-	}
-	for _, command := range clisurface.Registry() {
-		if command.Path != "sparkwing-controller" {
-			continue
+	for _, line := range regexp.MustCompile(`(?m)^ +(?:-\S, )?--([^\s\[]+)(?: ([^\s\[]+))?(?:\[=[^\]]*\])?(?: {2,}(.*))?$`).FindAllStringSubmatch(string(raw), -1) {
+		name, help := line[1], strings.TrimSpace(line[3])
+		if help == "" || strings.HasPrefix(help, "(default ") || strings.EqualFold(strings.TrimSuffix(help, "."), strings.ReplaceAll(name, "-", " ")) {
+			t.Errorf("--%s has no help text of its own (%q)", name, line[0])
 		}
-		for _, flag := range command.Flags {
-			takesArgument, exists := parsed[flag.Name]
-			if !exists {
-				t.Errorf("registry advertises unparsed --%s", flag.Name)
-			} else if takesArgument != (flag.Argument != "") {
-				t.Errorf("--%s argument differs between registry and parser", flag.Name)
-			}
-			delete(parsed, flag.Name)
+		listed, ok := registry[name]
+		if !ok {
+			t.Errorf("--%s is missing from the registry", name)
+		} else if (line[2] != "") != (listed.Argument != "") {
+			t.Errorf("--%s argument differs between registry and parser", name)
 		}
+		delete(registry, name)
 	}
-	for name := range parsed {
-		t.Errorf("parsed --%s is missing from registry", name)
+	for name := range registry {
+		t.Errorf("registry advertises unparsed --%s", name)
 	}
 }
