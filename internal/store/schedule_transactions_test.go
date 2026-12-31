@@ -295,6 +295,39 @@ func TestScheduledSourceResolutionCannotOutliveConsentProperty(t *testing.T) {
 	}
 }
 
+func TestScheduleRemovedDuringSourceResolution(t *testing.T) {
+	for _, entry := range []string{"fire", "run now"} {
+		t.Run(entry, func(t *testing.T) {
+			tenant, a, body, now := consentedScheduleFixture(t)
+			ids, _, err := tenant.ReplaceAuthorizedSchedules(t.Context(), a, body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			row, err := tenant.GetCronSchedule(t.Context(), ids[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			*now = *row.NextDueAt
+			base := tenant.s.intakePolicy.(scheduleFixturePolicy)
+			tenant.s.intakePolicy = scheduleResolutionRace{scheduleFixturePolicy: base, before: func() {
+				if _, _, err := tenant.DeleteAuthorizedSchedule(t.Context(), a, row.ID); err != nil {
+					t.Fatal(err)
+				}
+			}}
+			if entry == "fire" {
+				_, err = tenant.AdmitScheduledRun(t.Context(), row, *now)
+			} else {
+				_, _, _, err = tenant.RunAuthorizedSchedule(t.Context(), a, row.ID, "manual")
+			}
+			if !errors.Is(err, ErrNotFound) {
+				t.Fatalf("removed schedule: got %T %v, want not found", err, err)
+			}
+			rewriteSchemaCount(t, tenant.s.db, "runs", 0)
+			rewriteSchemaCount(t, tenant.s.db, "cron_fires", 0)
+		})
+	}
+}
+
 func TestScheduleOverridePreservesExplicitEmptyValues(t *testing.T) {
 	tenant, a, body, _ := consentedScheduleFixture(t)
 	body.Schedules[0].TZ = "UTC"
@@ -644,7 +677,6 @@ func TestScheduleOverrideReplacesPreviousEditAndResetsToDeclaration(t *testing.T
 	}
 }
 
-// A team admin pauses and resumes a schedule the GitHub App declared, audited, but cannot edit or delete it.
 func TestAdminPausesAndResumesAppScheduleButCannotEditIt(t *testing.T) {
 	tenant, a, body, _ := consentedScheduleFixture(t)
 	ids, _, err := tenant.ReplaceAuthorizedSchedules(t.Context(), a, body)
@@ -682,8 +714,6 @@ func TestAdminPausesAndResumesAppScheduleButCannotEditIt(t *testing.T) {
 	}
 }
 
-// The cron minimum waiver follows the authority the edit's transaction
-// resolved, never the subject a caller wrote into its copy of Authorized.
 func TestScheduleOverrideWaivesTheCronMinimumOnlyForResolvedLocalAuthority(t *testing.T) {
 	tenant, a, body, _ := consentedScheduleFixture(t)
 	ids, _, err := tenant.ReplaceAuthorizedSchedules(t.Context(), a, body)
