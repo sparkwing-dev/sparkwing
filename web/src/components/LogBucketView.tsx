@@ -219,8 +219,6 @@ function StepBucket({
   onToggle,
   showTimestamps,
   showDate,
-  isResult,
-  hasSkipIf,
   matchLineSet,
   currentMatchLine,
   visibleLineSet,
@@ -236,8 +234,6 @@ function StepBucket({
   onToggle?: () => void;
   showTimestamps?: boolean;
   showDate?: boolean;
-  isResult?: boolean;
-  hasSkipIf?: boolean;
   matchLineSet?: Set<number>;
   currentMatchLine?: number;
   visibleLineSet?: Set<number> | null;
@@ -334,22 +330,6 @@ function StepBucket({
         </span>
         <span className={`w-4 text-center ${si.color}`}>{si.icon}</span>
         <span className="font-mono text-[#c9d1d9] truncate">{heading}</span>
-        {isResult && (
-          <span
-            className="px-1.5 rounded text-[10px] bg-green-500/15 text-green-300 shrink-0"
-            title="step output is the node's result"
-          >
-            result
-          </span>
-        )}
-        {hasSkipIf && (
-          <span
-            className="px-1.5 rounded text-[10px] bg-amber-500/15 text-amber-300 shrink-0"
-            title="step has a SkipIf guard"
-          >
-            skipIf
-          </span>
-        )}
         {(section.duration || section.status === "running") && (
           <span className="font-mono text-[var(--muted)] tabular-nums text-[10px] shrink-0">
             {section.duration || "..."}
@@ -664,7 +644,6 @@ interface LogBucketViewProps {
   jobId?: string;
   focusStep?: string | null;
   focusLine?: number | null;
-  nodeSteps?: { id: string; is_result?: boolean; has_skip_if?: boolean }[];
   findLineSet?: Set<number>;
   findCurrentLine?: number | null;
 }
@@ -674,7 +653,6 @@ export default function LogBucketView({
   jobId,
   focusStep,
   focusLine,
-  nodeSteps,
   findLineSet,
   findCurrentLine,
 }: LogBucketViewProps) {
@@ -1152,8 +1130,6 @@ export default function LogBucketView({
 
           if (section.type === "step") {
             const override = stepOverrides[i];
-            const stepName = stepNameFromSection(section as StepSection);
-            const attrs = nodeSteps?.find((s) => s.id === stepName);
             return (
               <StepBucket
                 key={i}
@@ -1165,8 +1141,6 @@ export default function LogBucketView({
                 expanded={filterMode ? true : override}
                 showTimestamps={showTimestamps}
                 showDate={showDate}
-                isResult={attrs?.is_result}
-                hasSkipIf={attrs?.has_skip_if}
                 matchLineSet={matchLineSet}
                 currentMatchLine={currentMatchLine}
                 visibleLineSet={visibleLineSet}

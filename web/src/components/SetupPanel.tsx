@@ -2,7 +2,7 @@
 
 
 import { useState } from "react";
-import type { Run, RunInvocation } from "@/lib/api";
+import type { Run } from "@/lib/api";
 import { hasTimestamp, runElapsedMs, runStartedAt, runTimestamp } from "@/lib/runTime";
 import { fmtDateTime, fmtFullDate } from "@/lib/timeFormat";
 
@@ -13,14 +13,6 @@ function fmtMs(ms: number): string {
   const m = Math.floor(ms / 60_000);
   const s = Math.round((ms - m * 60_000) / 1000);
   return `${m}m ${s}s`;
-}
-
-function shortHash(h?: string): string {
-  if (!h) return "";
-  const prefix = "sha256:";
-  if (!h.startsWith(prefix)) return h;
-  const hex = h.slice(prefix.length);
-  return hex.length > 12 ? `sha256:${hex.slice(0, 12)}` : h;
 }
 
 function CopyButton({ value, label }: { value: string; label?: string }) {
@@ -43,31 +35,6 @@ function CopyButton({ value, label }: { value: string; label?: string }) {
     >
       {copied ? "copied" : (label ?? "copy")}
     </button>
-  );
-}
-
-function FlagBadge({ name, value }: { name: string; value: unknown }) {
-  let cls = "border-[var(--border)] text-[var(--muted)]";
-  if (typeof value === "boolean" && value) {
-    if (
-      name === "allow_destructive" ||
-      name === "allow_prod" ||
-      name === "allow_money"
-    ) {
-      cls = "border-yellow-500/40 text-yellow-300 bg-yellow-500/10";
-    } else if (name === "dry_run") {
-      cls = "border-cyan-500/40 text-cyan-300 bg-cyan-500/10";
-    } else {
-      cls = "border-violet-500/40 text-violet-300 bg-violet-500/10";
-    }
-  }
-  const label = typeof value === "boolean" ? name : `${name}=${String(value)}`;
-  return (
-    <span
-      className={`px-1.5 py-0.5 rounded border text-[11px] font-mono ${cls}`}
-    >
-      {label}
-    </span>
   );
 }
 
@@ -152,10 +119,8 @@ export default function SetupPanel({
 }) {
   const started = runStartedAt(run);
   const timestamp = runTimestamp(run);
-  const inv: RunInvocation = run.invocation ?? {};
-  const flags = inv.flags ?? {};
-  const args = inv.args ?? run.args ?? {};
-  const flagKeys = Object.keys(flags).sort();
+  const inv = run.invocation ?? {};
+  const args = run.args ?? {};
   const argKeys = Object.keys(args).sort();
   const triggerEnvKeys = inv.trigger_env_keys ?? [];
 
@@ -177,11 +142,6 @@ export default function SetupPanel({
         >
           <span className="w-4 text-center">{collapsed ? "▸" : "▾"}</span>
           <span className="font-semibold text-[var(--foreground)]">Setup</span>
-          {inv.binary_source && (
-            <span className="text-[10px] uppercase tracking-wider font-mono text-[var(--muted)]">
-              {inv.binary_source}
-            </span>
-          )}
         </button>
       )}
       {(inline || !collapsed) && (
@@ -282,40 +242,6 @@ export default function SetupPanel({
               )}
             </LabelRow>
           )}
-          {inv.binary_source && (
-            <LabelRow
-              label="binary"
-              fieldKey="binary"
-              findMatchedFields={findMatchedFields}
-              findActiveKey={findActiveKey}
-            >
-              {inv.binary_source}
-            </LabelRow>
-          )}
-          {inv.cwd && (
-            <LabelRow
-              label="cwd"
-              fieldKey="cwd"
-              findMatchedFields={findMatchedFields}
-              findActiveKey={findActiveKey}
-            >
-              {inv.cwd}
-            </LabelRow>
-          )}
-          {inv.log_path && (
-            <LabelRow
-              label="log_path"
-              fieldKey="log_path"
-              findMatchedFields={findMatchedFields}
-              findActiveKey={findActiveKey}
-            >
-              {inv.log_path}
-            </LabelRow>
-          )}
-
-          {
-
-                                       }
           {inv.reproducer && (
             <div
               data-find-key="setup::reproducer"
@@ -335,36 +261,6 @@ export default function SetupPanel({
                   {inv.reproducer}
                 </code>
                 <CopyButton value={inv.reproducer} />
-              </div>
-            </div>
-          )}
-
-          {flagKeys.length > 0 && (
-            <div className="flex items-baseline gap-3 text-xs pt-2">
-              <div className="w-20 shrink-0 text-[var(--muted)] font-mono">
-                flags
-              </div>
-              <div className="min-w-0 flex-1 flex flex-wrap gap-1.5">
-                {flagKeys.map((k) => {
-                  const key = `setup::flag-${k}`;
-                  const isHit = findMatchedFields?.has(`flag-${k}`) ?? false;
-                  const isCurrent = findActiveKey === key;
-                  return (
-                    <span
-                      key={k}
-                      data-find-key={key}
-                      className={`rounded ${
-                        isCurrent
-                          ? "ring-2 ring-fuchsia-400 bg-fuchsia-400/15"
-                          : isHit
-                            ? "ring-1 ring-fuchsia-400/60"
-                            : ""
-                      }`}
-                    >
-                      <FlagBadge name={k} value={flags[k]} />
-                    </span>
-                  );
-                })}
               </div>
             </div>
           )}
@@ -436,66 +332,6 @@ export default function SetupPanel({
                 <span className="text-[10px] text-[var(--muted)] italic">
                   values omitted
                 </span>
-              </div>
-            </div>
-          )}
-
-          {(inv.plan_hash || inv.inputs_hash) && (
-            <div className="flex items-baseline gap-3 text-xs pt-2">
-              <div className="w-20 shrink-0 text-[var(--muted)] font-mono">
-                hashes
-              </div>
-              <div className="min-w-0 flex-1 space-y-0.5">
-                {inv.inputs_hash && (
-                  <div
-                    data-find-key="setup::inputs-hash"
-                    className={`flex items-center gap-2 px-1 -mx-1 rounded ${
-                      findActiveKey === "setup::inputs-hash"
-                        ? "bg-fuchsia-400/30 ring-1 ring-fuchsia-400"
-                        : findMatchedFields?.has("inputs-hash")
-                          ? "bg-fuchsia-400/10 ring-1 ring-fuchsia-400/60"
-                          : ""
-                    }`}
-                  >
-                    <span className="text-[var(--muted)] font-mono w-14">
-                      inputs
-                    </span>
-                    <code
-                      className="text-[var(--foreground)] font-mono cursor-pointer hover:text-cyan-300"
-                      title={inv.inputs_hash}
-                      onClick={() =>
-                        navigator.clipboard.writeText(inv.inputs_hash!)
-                      }
-                    >
-                      {shortHash(inv.inputs_hash)}
-                    </code>
-                  </div>
-                )}
-                {inv.plan_hash && (
-                  <div
-                    data-find-key="setup::plan-hash"
-                    className={`flex items-center gap-2 px-1 -mx-1 rounded ${
-                      findActiveKey === "setup::plan-hash"
-                        ? "bg-fuchsia-400/30 ring-1 ring-fuchsia-400"
-                        : findMatchedFields?.has("plan-hash")
-                          ? "bg-fuchsia-400/10 ring-1 ring-fuchsia-400/60"
-                          : ""
-                    }`}
-                  >
-                    <span className="text-[var(--muted)] font-mono w-14">
-                      plan
-                    </span>
-                    <code
-                      className="text-[var(--foreground)] font-mono cursor-pointer hover:text-cyan-300"
-                      title={inv.plan_hash}
-                      onClick={() =>
-                        navigator.clipboard.writeText(inv.plan_hash!)
-                      }
-                    >
-                      {shortHash(inv.plan_hash)}
-                    </code>
-                  </div>
-                )}
               </div>
             </div>
           )}

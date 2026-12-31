@@ -3,7 +3,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import type { Node as RunNode, Run, RunInvocation } from "@/lib/api";
+import type { Node as RunNode, Run } from "@/lib/api";
 import { fmtDateTime, fmtFullDate } from "@/lib/timeFormat";
 import { hasTimestamp, runElapsedMs, runStartedAt, runTimestamp } from "@/lib/runTime";
 import { ansiToHtml } from "@/lib/ansi";
@@ -184,22 +184,20 @@ export default function SummaryPanel({
     () => nodes.filter((n) => n.outcome === "failed" && n.error),
     [nodes],
   );
-  const inv: RunInvocation = run.invocation ?? {};
-  const hints = inv.hints ?? {};
   const tipCommands = [
     {
       label: "status",
-      cmd: hints.status ?? `sparkwing runs status --run ${run.id}`,
+      cmd: `sparkwing runs status --run ${run.id}`,
     },
     {
       label: "logs",
-      cmd: hints.logs ?? `sparkwing runs logs --run ${run.id}`,
+      cmd: `sparkwing runs logs --run ${run.id}`,
     },
     ...(run.status === "failed"
       ? [
           {
             label: "retry",
-            cmd: hints.retry ?? `sparkwing runs retry --failed --run ${run.id}`,
+            cmd: `sparkwing runs retry --failed --run ${run.id}`,
           },
         ]
       : []),
