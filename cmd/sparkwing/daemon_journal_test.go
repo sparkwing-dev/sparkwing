@@ -51,8 +51,8 @@ func TestDaemonExplainAndEventsReadWithoutDaemon(t *testing.T) {
 	home := t.TempDir()
 	dir := filepath.Join(home, "wingd")
 	for _, record := range []journal.Record{
-		{Kind: "request", RunID: "run-1", Data: map[string]any{"class": "interactive"}},
-		{Kind: "queued", RunID: "run-1", Data: map[string]any{"position": 1, "blocker": "run-0", "blocking_reason": "cores"}},
+		{Kind: "request", RunID: "run-1", Data: map[string]any{"resources": map[string]any{"cores": 1}, "class": "interactive", "priority": 0}},
+		{Kind: "queued", RunID: "run-1", Data: map[string]any{"position": 1, "resource": "cores", "blocker": "run-0", "blocking_reason": "cores", "wait_ms": 0}},
 		{Kind: "grant", RunID: "run-1", Data: map[string]any{"wait_ms": 350, "backfill": false}},
 	} {
 		if err := appendDaemonRecord(dir, record); err != nil {
@@ -104,8 +104,8 @@ func TestDaemonExplainIncludesOwnedSlots(t *testing.T) {
 	for _, record := range []journal.Record{
 		{Kind: "request", RunID: "node-slot", Data: map[string]any{"resources": map[string]any{"cores": 0.2}, "class": "batch", "priority": 0}},
 		{Kind: "grant", RunID: "node-slot", Data: map[string]any{"owner_run_id": "run-1", "wait_ms": 12400, "backfill": true}},
-		{Kind: "request", RunID: "refused-slot", Data: map[string]any{"requested_owner_run_id": "run-1", "resources": map[string]any{"cores": 0.5}, "class": "batch", "priority": 0}},
-		{Kind: "rejected", RunID: "refused-slot", Data: map[string]any{"reason": "draining"}},
+		{Kind: "request", RunID: "refused-slot", DisplayRunID: "run-1", Data: map[string]any{"resources": map[string]any{"cores": 0.5}, "class": "batch", "priority": 0}},
+		{Kind: "denied", RunID: "refused-slot", DisplayRunID: "run-1", Data: map[string]any{"reason": "cancelled", "decision": "fail", "nonblocking": false}},
 		{Kind: "release", RunID: "node-slot", Data: map[string]any{"lease_id": "lease-1"}},
 		{Kind: "grant", RunID: "other-slot", Data: map[string]any{"owner_run_id": "other-run"}},
 	} {
@@ -115,7 +115,7 @@ func TestDaemonExplainIncludesOwnedSlots(t *testing.T) {
 	}
 	t.Setenv("SPARKWING_HOME", home)
 	plain := captureDaemonOutput(t, func() error { return runDaemonEventsArgs([]string{"--explain", "--run", "run-1", "-o", "plain"}) })
-	for _, fragment := range []string{"node-slot: Requested 0.2 cores", "node-slot: Admitted after 12.4s (backfill)", "refused-slot: Request rejected: draining", "node-slot: Released lease-1"} {
+	for _, fragment := range []string{"node-slot: Requested 0.2 cores", "node-slot: Admitted after 12.4s (backfill)", "run-1: Admission denied: cancelled", "node-slot: Released lease-1"} {
 		if !strings.Contains(plain, fragment) {
 			t.Errorf("missing %q in %s", fragment, plain)
 		}
@@ -129,9 +129,9 @@ func TestDaemonExplainFollowsDescendantsTransitively(t *testing.T) {
 	home := t.TempDir()
 	dir := filepath.Join(home, "wingd")
 	for _, record := range []journal.Record{
-		{Kind: "grant", RunID: "grandchild", Data: map[string]any{"wait_ms": 3}},
-		{Kind: "request", RunID: "grandchild", Data: map[string]any{"requested_parent": "child"}},
-		{Kind: "request", RunID: "child", Data: map[string]any{"owner_run_id": "root"}},
+		{Kind: "request", RunID: "grandchild", Data: map[string]any{"resources": map[string]any{"cores": 1}, "class": "batch", "priority": 0}},
+		{Kind: "grant", RunID: "grandchild", Data: map[string]any{"owner_run_id": "child", "wait_ms": 4}},
+		{Kind: "grant", RunID: "child", Data: map[string]any{"owner_run_id": "root", "wait_ms": 2}},
 		{Kind: "grant", RunID: "unrelated", Data: map[string]any{"wait_ms": 5}},
 	} {
 		if err := appendDaemonRecord(dir, record); err != nil {
@@ -178,41 +178,54 @@ func TestDaemonJournalReportsSkippedRecords(t *testing.T) {
 	}
 }
 
-func TestExplainEventRendersKnownKindsWithoutRawJSON(t *testing.T) {
-	data := map[string]any{"reason": "capacity", "role": "holding admission", "lease_id": "lease-1", "wait_ms": float64(12400), "backfill": true, "blocking_reason": "waiting for 2.0 cores", "blocker": "run-X", "resources": map[string]any{"cores": 0.2}, "class": "batch", "priority": float64(0), "requesting_pid": float64(123), "pid_known": true, "affected_runs": []any{"run-X"}, "version": "v1", "socket": "/tmp/socket", "successor_version": "v2", "target_cores": float64(2), "error": "timeout", "duration_ms": float64(100), "failed_probes": float64(3), "message_type": "bad", "count": float64(4)}
-	cases := map[string]string{
-		"request": "Requested 0.2 cores", "queued": "Queued behind run run-X", "grant": "Admitted after 12.4s (backfill)",
-		"connection_opened": "Connection opened by pid 123", "connection_handshake": "Connection handshake completed", "connection_closed": "Connection closed",
-		"reattach_request": "Requested lease reattachment", "reattach_accepted": "Reattached after daemon replacement (incarnation 3)", "reattach_refused": "Reattachment refused",
-		"cancel": "Cancelled by pid 123", "release": "Released lease-1", "denied": "Admission denied", "rejected": "Request rejected", "rejection": "Invalid request rejected", "cancellation": "Admission cancelled", "backfill": "Backfilled", "reprioritize": "Priority changed", "contended": "Ran under contention", "grace_expiry": "Reattachment grace expired",
-		"start": "Daemon started", "ready": "Daemon ready", "shutdown": "Daemon stopped", "drain_begin": "Daemon began draining", "drain_end": "Daemon finished draining", "headroom_sample": "Available capacity sampled", "handshake_refused": "Connection handshake refused", "message_refused": "Message refused", "dropped": "Journal dropped",
-	}
-	for kind, want := range cases {
-		t.Run(kind, func(t *testing.T) {
-			got := explainEvent(journal.Record{Kind: kind, Data: data, PID: 123, Incarnation: 3})
-			if !strings.Contains(got, want) || strings.ContainsAny(got, "{}") {
-				t.Fatalf("%s = %q, want %q without raw JSON", kind, got, want)
+var daemonRecords = []struct {
+	name, kind string
+	data       map[string]any
+	want       string
+}{
+	{"start", "start", map[string]any{"version": "v1", "build_identity": "b1", "restored_leases": 0, "restored_waiters": 0}, "Daemon started (version v1)"},
+	{"ready", "ready", map[string]any{"socket": "/tmp/d.sock"}, "Daemon ready at /tmp/d.sock"},
+	{"shutdown", "shutdown", map[string]any{"reason": "drain"}, "Daemon stopped: drain"},
+	{"drain begin", "drain_begin", nil, "Daemon began draining"},
+	{"drain end", "drain_end", nil, "Daemon finished draining"},
+	{"request", "request", map[string]any{"resources": map[string]any{"cores": 0.2, "memory_bytes": 1 << 30}, "class": "batch", "priority": 0}, "Requested 0.2 cores and 1.0 GiB (batch, priority 0)"},
+	{"queued behind a run", "queued", map[string]any{"position": 1, "resource": "cores", "blocking_reason": "needs 2 cores", "blocker": "run-0", "wait_ms": 0}, "Queued behind run run-0: needs 2 cores"},
+	{"queued again", "queued", map[string]any{"position": 2, "blocking_reason": "needs 2 cores", "wait_ms": 20000}, "Queued at position 2: needs 2 cores"},
+	{"grant", "grant", map[string]any{"wait_ms": 12400, "backfill": true, "lease_id": "lease-1", "owner_run_id": "run-1"}, "Admitted after 12.4s (backfill)"},
+	{"denied", "denied", map[string]any{"reason": "cancelled", "decision": "fail", "nonblocking": false}, "Admission denied: cancelled"},
+	{"rejection", "rejection", map[string]any{"key": "cost_source", "reason": "unknown admission cost source"}, "Invalid request rejected: unknown admission cost source"},
+	{"cancellation", "cancellation", map[string]any{"reason": "queued admission cancelled"}, "Admission cancelled: queued admission cancelled"},
+	{"backfill", "backfill", map[string]any{"bypassed_by": "run-2", "backfill_count": 1}, "Backfilled past an older request"},
+	{"contended", "contended", nil, "Ran under contention"},
+	{"release", "release", map[string]any{"lease_id": "lease-1"}, "Released lease-1"},
+	{"headroom sample", "headroom_sample", map[string]any{"target_cores": 2}, "Available capacity sampled: 2 cores"},
+	{"handshake refused", "handshake_refused", map[string]any{"peer_version": "v0.60.0", "reason": "upgrade the pipeline pin"}, "Connection handshake refused: upgrade the pipeline pin"},
+	{"handshake refused by v0.69", "handshake_refused", map[string]any{"message_type": "bad", "health_probe": false}, "Connection handshake refused: unsupported message bad"},
+	{"dropped", "dropped", map[string]any{"count": 4}, "Journal dropped 4 records"},
+}
+
+func TestExplainEventRendersDaemonRecords(t *testing.T) {
+	for _, tc := range daemonRecords {
+		t.Run(tc.name, func(t *testing.T) {
+			body, err := json.Marshal(journal.Record{Kind: tc.kind, Data: tc.data})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var record journal.Record
+			if err := json.Unmarshal(body, &record); err != nil {
+				t.Fatal(err)
+			}
+			if got := explainEvent(record); got != tc.want {
+				t.Fatalf("explanation = %q, want %q", got, tc.want)
 			}
 		})
 	}
+}
+
+func TestExplainEventPrintsUnknownKindWithoutRawJSON(t *testing.T) {
 	unknown := explainEvent(journal.Record{Kind: "future_kind", Data: map[string]any{"sample": map[string]any{"cores": 2}, "count": 3}})
 	if unknown != "future_kind: count=3 sample=(cores=2)" {
 		t.Fatalf("unknown kind = %q", unknown)
-	}
-	legacyRefusal := explainEvent(journal.Record{Kind: "handshake_refused", Data: map[string]any{"message_type": "bad"}})
-	if legacyRefusal != "Connection handshake refused: unsupported message bad" {
-		t.Fatalf("old refusal = %q", legacyRefusal)
-	}
-	unknownPeer := explainEvent(journal.Record{Kind: "connection_closed", Data: map[string]any{"role": "idle"}})
-	if unknownPeer != "Connection closed for an unknown peer (idle)" {
-		t.Fatalf("unknown peer = %q", unknownPeer)
-	}
-}
-
-func TestExplainReattachOmitsTimeDerivedIncarnation(t *testing.T) {
-	got := explainEvent(journal.Record{Kind: "reattach_accepted", Incarnation: uint64(time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC).UnixNano())})
-	if got != "Reattached after daemon replacement" {
-		t.Fatalf("reattach explanation = %q", got)
 	}
 }
 
@@ -221,17 +234,17 @@ func TestDaemonEventsBoundsFilteredOutput(t *testing.T) {
 	t.Setenv("SPARKWING_HOME", home)
 	dir := filepath.Join(home, "wingd")
 	for i := range 55 {
-		if err := appendDaemonRecord(dir, journal.Record{Kind: "queued", RunID: "run-1", Data: map[string]any{"index": i}}); err != nil {
+		if err := appendDaemonRecord(dir, journal.Record{Kind: "queued", RunID: "run-1", Data: map[string]any{"position": i}}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for i := range 10 {
-		if err := appendDaemonRecord(dir, journal.Record{Kind: "queued", RunID: "other-run", Data: map[string]any{"index": i}}); err != nil {
+		if err := appendDaemonRecord(dir, journal.Record{Kind: "queued", RunID: "other-run", Data: map[string]any{"position": i}}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	first := decodeDaemonEventPage(t, captureDaemonOutput(t, func() error { return runDaemonEventsArgs([]string{"--run", "run-1"}) }))
-	if len(first.Records) != 50 || first.Records[0].Data["index"] != float64(5) || first.Records[49].Data["index"] != float64(54) || !first.Truncated {
+	if len(first.Records) != 50 || first.Records[0].Data["position"] != float64(5) || first.Records[49].Data["position"] != float64(54) || !first.Truncated {
 		t.Fatalf("first page: %+v", first)
 	}
 	all := decodeDaemonEventPage(t, captureDaemonOutput(t, func() error { return runDaemonEventsArgs([]string{"--run", "run-1", "--limit", "55"}) }))

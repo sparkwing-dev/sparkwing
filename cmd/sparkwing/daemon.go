@@ -23,11 +23,8 @@ func explainRunAdmission(out io.Writer, records []journal.Record, runID, format 
 		if r.RunID == "" {
 			continue
 		}
-		for _, field := range []string{"owner_run_id", "requested_owner_run_id", "requested_parent", "resolved_parent"} {
-			owner, _ := r.Data[field].(string)
-			if owner != "" {
-				children[owner] = append(children[owner], r.RunID)
-			}
+		if owner, _ := r.Data["owner_run_id"].(string); owner != "" {
+			children[owner] = append(children[owner], r.RunID)
 		}
 	}
 	queue := make([]string, 0, len(related))
@@ -83,10 +80,6 @@ func explainRunAdmission(out io.Writer, records []journal.Record, runID, format 
 
 func explainEvent(r journal.Record) string {
 	field := func(name string) string { return compactValue(r.Data[name]) }
-	peer := "an unknown peer"
-	if r.PID > 0 {
-		peer = fmt.Sprintf("pid %d", r.PID)
-	}
 	switch r.Kind {
 	case "request":
 		resources, _ := r.Data["resources"].(map[string]any)
@@ -118,44 +111,10 @@ func explainEvent(r journal.Record) string {
 			return fmt.Sprintf("Admitted after %s (backfill)", time.Duration(wait)*time.Millisecond)
 		}
 		return fmt.Sprintf("Admitted after %s", time.Duration(wait)*time.Millisecond)
-	case "connection_opened":
-		return "Connection opened by " + peer
-	case "connection_handshake":
-		return "Connection handshake completed with " + peer
-	case "connection_closed":
-		return "Connection closed for " + peer + " (" + field("role") + ")"
-	case "reattach_accepted":
-		if r.Incarnation >= 1_000_000_000_000_000 {
-			return "Reattached after daemon replacement"
-		}
-		return fmt.Sprintf("Reattached after daemon replacement (incarnation %d)", r.Incarnation)
-	case "reattach_request":
-		return "Requested lease reattachment"
-	case "reattach_refused":
-		return "Reattachment refused: " + field("reason")
-	case "cancel":
-		requester := "an unknown peer"
-		if known, _ := r.Data["pid_known"].(bool); known {
-			requester = "pid " + field("requesting_pid")
-		}
-		var others []string
-		if runs, ok := r.Data["affected_runs"].([]any); ok {
-			for _, run := range runs {
-				if name := compactValue(run); name != r.RunID {
-					others = append(others, name)
-				}
-			}
-		}
-		if len(others) > 0 {
-			return "Cancelled by " + requester + " (also cancelled: " + strings.Join(others, ", ") + ")"
-		}
-		return "Cancelled by " + requester
 	case "release":
 		return "Released " + field("lease_id")
 	case "denied":
 		return "Admission denied: " + field("reason")
-	case "rejected":
-		return "Request rejected: " + field("reason")
 	case "rejection":
 		return "Invalid request rejected: " + field("reason")
 	case "cancellation":
@@ -166,8 +125,6 @@ func explainEvent(r journal.Record) string {
 		return "Priority changed to " + field("priority")
 	case "contended":
 		return "Ran under contention"
-	case "grace_expiry":
-		return "Reattachment grace expired for " + field("lease_id")
 	case "start":
 		return "Daemon started (version " + field("version") + ")"
 	case "ready":
@@ -175,7 +132,7 @@ func explainEvent(r journal.Record) string {
 	case "shutdown":
 		return "Daemon stopped: " + field("reason")
 	case "drain_begin":
-		return "Daemon began draining for " + field("successor_version")
+		return "Daemon began draining"
 	case "drain_end":
 		return "Daemon finished draining"
 	case "headroom_sample":
@@ -186,8 +143,6 @@ func explainEvent(r journal.Record) string {
 			reason = "unsupported message " + field("message_type")
 		}
 		return "Connection handshake refused: " + reason
-	case "message_refused":
-		return "Message refused: " + field("message_type")
 	case "dropped":
 		return "Journal dropped " + field("count") + " records"
 	default:
