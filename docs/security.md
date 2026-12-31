@@ -1,10 +1,7 @@
 # Security
 
 Sparkwing authorizes controller operations, execution claims and stored data
-separately. This guide describes the rewrite's security contract. Native
-controller, host, storage and deployment bindings still need acceptance evidence.
-A fake-backed client test proves transport behavior, rather than a deployed
-security boundary. See [rewrite integration](architecture.md).
+separately.
 
 Report suspected vulnerabilities through
 [GitHub's private vulnerability form](https://github.com/sparkwing-dev/sparkwing/security/advisories/new).
@@ -62,8 +59,7 @@ length rule and save-time warning. Empty supplied arguments and defaults carry n
 Defaults of unselected pipelines still register when they are long enough. Secrets containing `***` are accepted. Replacement markers can
 form a registered value containing `***`, or a value containing `*` beside a marker,
 across published stream emissions. This rare marker-edge case is accepted.
-The old twelve-byte line/list fragment policy
-is removed. Remote environment values still use their separate twelve-byte
+Remote environment values use a separate twelve-byte
 registration threshold. Plain submitted config is preserved when it is too short
 to register a mask. Planning and generator output waits until declarations are known.
 Failed discovery withholds output. A healthy selected pipeline can still plan
@@ -377,8 +373,7 @@ network. A signed-in account may enter 10 device codes a minute. Both answer
 
 Request limits protect a controller process. Persistent usage counters and
 quotas aggregate in the store. The supported deployment has one controller
-replica. Coordinated request limiters and cross-replica live-log fan-out are
-separate work. Flushed log segments remain the persistence fallback.
+replica. Flushed log segments remain the persistence fallback.
 
 ### Run submission budgets
 
@@ -661,8 +656,6 @@ Deployment acceptance must prove exclusive node reservation, enforced default-de
 network policy, protected metadata/controller/storage access and complete teardown
 before the reservation is released. Labels and rendered YAML alone establish
 none of those facts. The launcher creates Jobs without executing pipeline code.
-Warm-pool dispatchers and pipeline-owned Kubernetes Job builders are removed
-from the final process model.
 
 ## Verified self-update
 

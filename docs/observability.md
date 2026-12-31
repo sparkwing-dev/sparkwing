@@ -113,10 +113,6 @@ bound returns a truncated page with a continuation that resumes where it stopped
 Use `--quiet -o plain` for matching run IDs. Annotation and approval commands
 under `runs` use the same selected controller and preserve structured failures.
 
-The rewrite's CLI adapters are implemented against the shared controller
-contract. Final server read adapters, annotation policy and persisted log
-completion remain integration requirements.
-
 A job that has not started shows what it waits for in `status_detail`. See
 [queue views](diagnosing-admission.md#queue-views) for each reason and how the wait
 is counted.
@@ -402,9 +398,8 @@ fall back to persisted segments. Log reads remain controller-proxied and exempt
 from the team's daily data-download cap. Retention classes expire independently
 of the newest-successful run pin.
 
-Native log signing, cursor persistence, segment fallback and final completeness
-still need integration evidence. An incomplete follow returns exit 3 even if a
-separate status read already sees success.
+An incomplete follow returns exit 3 even if a separate status read already sees
+success.
 
 ## Failure excerpts
 
@@ -685,7 +680,7 @@ backend you run (e.g. Tempo for traces, Loki for logs).
 | `sparkwing_object_store_bucket_ceiling_freezes_total` | Counter | (none) | Times the bucket crossed its ceiling and began refusing object writes |
 | `sparkwing_object_store_bucket_ceiling_refused_total` | Counter | (none) | Object writes the ceiling refused |
 | `sparkwing_object_store_bucket_ceiling_measurement_incomplete` | Gauge | (none) | 1 while the last measurement stopped early and was discarded |
-| `sparkwing_principal_throttled_total` | Counter | `route_class` | Requests a request budget refused with `429` (`claim`, `heartbeat`, `idle_poll`, `token`, and `inflight_reserve` when a team's in-flight reserve for lease renewals and running job results is also spent) |
+| `sparkwing_principal_throttled_total` | Counter | `route_class` | Requests a request budget refused with `429` (`claim`, `heartbeat`, `idle_poll`, `runner_names`, `token`, and `inflight_reserve` when a team's in-flight reserve for lease renewals and running job results is also spent) |
 | `sparkwing_inflight_reserve_admitted_total` | Counter | (none) | Lease renewals, node transitions and step start and finish reports a team's in-flight reserve admitted after its request budget refused them; a rising count means a team is living on its reserve |
 | `sparkwing_request_rate_alarm_total` | Counter | (none) | Minutes in which the controller served more requests than `--requests-per-minute-alarm`; it refuses nothing |
 | `sparkwing_egress_day_bytes` | Gauge | (none) | Bytes the process has sent to clients in the current UTC day |
@@ -840,8 +835,7 @@ retaining reads and deletes. A refusal names the ceiling and measurement.
 
 Public health exposes freeze, warning and incomplete-measurement flags without
 revealing stored totals. Deployment object-store authority opens detailed state
-through `GET /api/v1/operator/object-store/breaker`. Native backend enforcement
-and deployment configuration remain integration checks.
+through `GET /api/v1/operator/object-store/breaker`.
 
 ### The controller's bucket ceiling
 
@@ -933,12 +927,11 @@ why its work failed.
 Run-rate and usage quotas use store-wide counters. Request-rate, stream and
 download overload guards are per replica. A deployment-wide usage limit must
 not be presented as a process-local limiter. The supported topology is one
-controller replica while cross-replica live fan-out remains unfinished.
+controller replica.
 
 Operator object-store settings use deployment authority. A team-admin credential
 cannot change those ceilings. See [tenant limits](limits.md) and
-[self-hosting](self-hosting.md#bound-storage-growth). Native accounting and
-backend composition require separate acceptance evidence.
+[self-hosting](self-hosting.md#bound-storage-growth).
 
 If `runs status` cannot find the selected run, run `sparkwing runs list` in the
 same profile and team, then retry with an ID from that list.

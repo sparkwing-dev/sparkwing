@@ -56,8 +56,6 @@ Unset variables differ from empty values. `Parts` declares ordered JSON values.
 TypeScript refuses nonfinite numbers and `undefined`, including nested values,
 because JSON transport would lose their identity. `Const` declares a nonempty
 string, validated by the host. `Compose` combines recipes in order.
-TypeScript provides `files`, `repoFiles`, `ignore`, `tree`, `env`, `parts`, `constant` and
-`compose` with the same host semantics.
 
 A checkout without a remote repository identity uses a machine-local `local:`
 key. Local claims reuse memoized results and dependency caches within that

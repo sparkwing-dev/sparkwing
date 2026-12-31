@@ -380,11 +380,11 @@ See [Splitting work into Jobs](#splitting-work-into-jobs) for an example.
 
 ### Group modifiers
 
-Every chainable `*JobNode` modifier has a `*JobGroup` twin: the call
+Most chainable `*JobNode` modifiers have a `*JobGroup` twin: the call
 delegates to each member and returns the same `*JobGroup` for chaining.
 The generated [sdk-reference.md](sdk-reference.md) lists the current
-set. `OnFailure` is the exception: it is intentionally per-Job, since
-group-level recovery has unclear semantics. `Memo` on a group gives each
+set. `OnFailure` is per-Job, since group-level recovery has unclear semantics.
+`Generate`, `StartsChildren` and `StartsChildrenIn` are also per-Job. `Memo` on a group gives each
 member its own memo.
 
 ## Splitting work into Jobs
@@ -597,7 +597,7 @@ rather than a runtime panic / silent no-op.
 - `Timeout` - maximum wait before the waiter writes a `timed_out`
   resolution itself. Zero (the default) means never time out.
 - `OnTimeout` - one of `sw.ApprovalFail` (default), `sw.ApprovalDeny`,
-  or `sw.ApprovalApprove`. Unrecognized values panic at plan time.
+  or `sw.ApprovalApprove`. An unrecognized value fails plan validation.
 
 Resolution paths:
 
@@ -614,7 +614,3 @@ For a local run that must survive closing the submitting terminal, use
 run while it waits for approval. The local controller checks approval deadlines
 every second. Cancelling the run removes its gate from the pending approval
 list. `sparkwing runs approvals list --run ID` still includes its request history.
-
-Repository fleet history comes from the local controller's public run projection.
-A failed history read is an error. Repository commands do not open the runs store
-directly or treat an unavailable history source as an empty result.

@@ -18,13 +18,10 @@ Kinds:
 - **runtime**: Sparkwing sets it in the environment of pipeline code or a
   job process; pipeline code may read it, and setting it by hand is not
   supported.
-- **plumbing**: an internal process input. Some entries still belong to
-  execution paths being replaced by the rewrite. Do not set them.
+- **plumbing**: an internal process input. Do not set it.
 - **test**: only the test suites set it.
 - **other tools**: a name another tool defines, which Sparkwing reads as that
   tool documents it.
-- **undecided**: an operator knob without a page yet; each one waits on a
-  decision to document it or remove it.
 
 The services (`sparkwing-controller` and
 `sparkwing-runner`) read most settings from flags and their secrets from

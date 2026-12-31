@@ -55,12 +55,6 @@ Each job process receives a fresh credential from its own store-issued node awar
 The private API preserves the owner and node claim identities so the host can
 check their relation before starting the process.
 
-Native execution evidence remains with the integration suite. See [rewrite integration](architecture.md).
-
-The old `pkg/localws` server, trigger-consumer election and `RunHosted` entrypoint
-are removed with their state, admission, logging and child-dispatch backends.
-They cannot serve as a fallback for missing native controller or host bindings.
-
 Controller request logs identify the client class. Local socket requests also include the connecting process ID when the OS supplies one. The PID belongs to the process that opened the connection.
 
 ## Execution commands
@@ -251,8 +245,8 @@ cleanup whose run was pruned reports an unrecorded-outcome warning and succeeds.
 Restart preserves a stopped controller. An answering installed controller on the exact
 installed version stays running unless `--force` is selected. Restart always
 replaces a running on-demand controller so it reloads machine settings. Replacement waits
-for shutdown before starting the installed executable with the same home,
-dashboard address. An incomplete drain or unready replacement
+for shutdown before starting the installed executable with the same home
+and dashboard address. An incomplete drain or unready replacement
 returns an error without a success receipt. On Linux and macOS, jobs held by the
 local runner keep running through the drain, including jobs waiting on child
 runs, and requests the old controller abandons are retried against its
@@ -1098,8 +1092,7 @@ sparkwing overflow set --profile work --uncapped
 ```
 
 Zero prevents new Cloud overflow. `--uncapped` removes your saved cap.
-Use `-o json` for the saved `monthly_minutes`, `used_seconds` and UTC
-`period_start`. `GET /api/v1/overflow` reports `monthly_minutes`,
+`-o json` and `GET /api/v1/overflow` report the saved `monthly_minutes`,
 `used_seconds` and the UTC `period_start`. `PUT /api/v1/overflow` saves
 `{"monthly_minutes":120}`, and `{"monthly_minutes":null}` removes the saved cap. These operations
 use the selected account credential. Team standing tiers and the prepaid

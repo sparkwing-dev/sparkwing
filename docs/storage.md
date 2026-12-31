@@ -101,13 +101,10 @@ temporary files and finished runs.
 
 Local pipeline binaries stay in the local binary cache. It stores entries under
 `cache/pipelines/v1/entries` in the Sparkwing home. Cache status and pruning
-operate on that layout. Older layouts
-have no migration or retirement path. `cache status -o json` omits
-`legacy_entries` and `legacy_bytes`.
+operate on that layout.
 
-Remote binaries use signed transfers and require authorized build provenance
-before execution. The binary client implements that check. Host binding is pending, so remote
-hosts build into their machine's binary cache without shared binary transfers.
+Remote hosts build into their machine's binary cache without shared binary
+transfers.
 See [Caching](caching.md) for authoring cache declarations.
 
 ## Logs
@@ -138,13 +135,12 @@ maintenance. It expires objects by their stored class, including retired classes
 An identical upload retry preserves the original age. The pass leaves CAS data
 to its separate reachability rules. The controller runs this pass in its
 retained-data pass when its physical backend is configured. Standalone
-controllers construct this backend at startup. Host log bindings remain pending.
+controllers construct this backend at startup.
 
 The reader uses authorized segment records, verifies each segment before sending
 its bytes and resumes at an uncompressed byte offset. It reports how many bytes
 it sent even when a later segment fails. Objects without a persisted log record
-do not establish a readable log. The tagged components still need controller
-and host bindings.
+do not establish a readable log.
 Both backends open exact log keys for this reader. The S3 backend checks response
 lengths against the segment or manifest bound before returning a stream.
 
@@ -153,8 +149,7 @@ logs across stored retention classes, including retired classes. The team rechec
 also removes logs uploaded through a still-valid URL after the first purge.
 Scoped deletion leaves other tenants, other runs and CAS objects untouched.
 Object listings select physical cleanup only and grant no read authority.
-The old sharded filesystem object reader and writer, their locks and the raw
-artifact plug-in interface are removed. Filesystem deployment measurement uses
+Filesystem deployment measurement uses
 `fs.NewUsageReporter` and counts physical files without a logical object layout.
 It grants no byte-read or record authority.
 
@@ -169,9 +164,7 @@ Physical log keys have one owner in `internal/blob`. Signed slots use
 `LogObjectKey`: zero names the final manifest and positive indexes name immutable
 segments. A job's log key contains the job's name as one directory. A name
 whose escaped form is longer than 255 bytes, contains A to Z, ends in a dot or
-is a Windows device name appears there as `_h` followed by its SHA-256. The physical uploader-to-store proofs use real tenant segment commits
-and reads, reopen SQLite and verify byte offsets with filesystem and S3 backends.
-Authentication and award issuance remain fixtures.
+is a Windows device name appears there as `_h` followed by its SHA-256.
 
 <!-- design:end -->
 
@@ -179,7 +172,5 @@ Retained log reads select tagged subjects from the tenant's committed run view.
 The controller rechecks read authority before each persisted segment and each
 live-ring continuation. It verifies each segment through the configured blob
 backend before sending its bytes. Filesystem
-and S3 dashboards use this same reader. Local run-directory logs and the separate
-raw S3 log reader are removed. The separate live-ring backend and web fallback
-are removed too. The committed reader owns ring continuation. Deployment bucket measurements use the read-only
+and S3 dashboards use this same reader. The committed reader owns ring continuation. Deployment bucket measurements use the read-only
 `MeasurementStore` and cannot publish or read object payloads.

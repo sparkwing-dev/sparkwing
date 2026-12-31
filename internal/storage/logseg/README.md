@@ -7,18 +7,17 @@ the immutable source generation.
 
 `Options.Subject` is required. The sink copies it before opening its spool,
 so changes to the caller's value cannot retag the log. Every stored manifest
-requires a valid subject. Flat run, node, attempt and generation fields are
-removed. `CommittedReader` checks the store-selected subject and object keys
+requires a valid subject. `CommittedReader` checks the store-selected subject and object keys
 before opening bytes. Physical manifests and object listings grant no read
-authority. The object-side reader and abandoned-log sealer are removed.
-`Operator.SealAbandonedLogStreams` owns abandoned seals and preserves every committed segment. `AttemptPrefix` is removed. Slot
+authority.
+`Operator.SealAbandonedLogStreams` owns abandoned seals and preserves every committed segment. Slot
 sizes, upload deadlines and deletion follow [log slot accounting](../../store/STORE-DATA.md#log-slot-accounting).
 
 Dashboard completeness uses the selected attempt's persisted finish time and
 `RunSnapshot.StoreNow`. A later job finish or an unrelated attempt cannot extend
-that stream's final tail grace. `NodeProgress` and `SealGrace` are removed.
+that stream's final tail grace.
 `NodeLogs.NodeLogCompleteness` takes only context, run and job IDs. The shared
-grace constant remains `limits.LogSealGrace`.
+grace constant is `limits.LogSealGrace`.
 
 Each segment and the final manifest is signed separately with its
 exact stored size and SHA-256. The final manifest contains the exact committed
@@ -70,8 +69,7 @@ Component tests cover lifecycle refusal, expiry, size bounds, replay
 verification and committed reads against filesystem and S3 objects. These
 proofs do not count as native acceptance receipts.
 
-The append/delete `LogStore` conformance facade and its unused portable suite
-are removed. Log tests call the tagged sink, reader and physical expiry APIs.
+Log tests call the tagged sink, reader and physical expiry APIs.
 `TestSegmentReadsApplyFiltersAcrossCuts` checks head, tail, grep and line ranges
 across immutable cuts, including combined filters and invalid ranges. Physical
 retention has separate expiry tests.
@@ -82,8 +80,8 @@ backend and real tenant transactions.
 `internal/blob` owns physical log keys. `LogObjectKey` reserves index zero for
 the final manifest and positive indexes for segments. The store calls it once
 for each slot, when it records the slot, and stores the key. Signing, verification and reads take the
-stored key and check it with `LogKeyClass`. The former `logseg` key helpers are
-removed. The store can use this owner without importing `logseg`.
+stored key and check it with `LogKeyClass`.
+The store can use this owner without importing `logseg`.
 
 `paths.JobDirName` names the job's directory in a key, so every job ID has a
 directory that Linux, macOS and Windows filesystems store and that no other job
@@ -112,6 +110,5 @@ SQLite capability after the first segment is written. The next segment is
 refused before physical I/O. The partial byte count remains exact, and the
 reader cannot report completeness.
 
-The backend's separate live-ring interface and the web fallback are removed.
 Dashboard streams use the same bound reader for persisted segments and ring
 continuation. An unavailable stream has no alternate byte path.

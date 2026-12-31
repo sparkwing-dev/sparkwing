@@ -50,10 +50,6 @@ acknowledgements finish. Work already queued when you update can still start on
 the old runner in the moment before that. Update waits for controller
 readiness, not for those jobs to finish.
 
-Updating from a release without this behavior leaves a running on-demand
-controller on the old version, because the old updater does not replace it. Run
-`sparkwing daemon restart` once with the newly installed CLI.
-
 The update replaces only the `sparkwing` CLI. A runner service runs
 `sparkwing-runner`, which updates itself when its controller directs it: it
 drains held claims, replaces its binary, refreshes its units and restarts. So
@@ -76,8 +72,7 @@ without a success receipt and names the version, destination and retry command.
 A download or verification failure leaves managed units untouched.
 
 `--force` permits a CLI downgrade. `--override-hold` crosses an operator version
-hold. Neither bypasses signature verification. `--cli`, `--sdk` and `--check`
-are removed flags. Use `--dry-run` for previews.
+hold. Neither bypasses signature verification. Use `--dry-run` for previews.
 
 See [Verified self-update](security.md#verified-self-update) for release trust
 and [CLI update reference](cli-update.md) for flags.

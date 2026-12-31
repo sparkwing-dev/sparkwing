@@ -55,8 +55,7 @@ build or dead process starts a successor from a digest-pinned executable under
 `<home>/runners/builds`. The successor obtains a claim-only credential through
 verified socket HTTP and constructs `runners.Loop` with native HTTP hosting.
 It records its process instance and activates it before claiming. Windows still
-uses an embedded loop until same-account SCM supervision is available. The
-production store claimant and hosting adapters are removed.
+uses an embedded loop until same-account SCM supervision is available.
 The controller needs its signed runner admission policy and the store needs its
 enrollment resolver. Queue startup and refresh use the local signed policy.
 Claim admission authenticates the persisted credential through
@@ -65,13 +64,13 @@ local subject. Local checks use cached policy without network refresh, including
 when a new home has no cached policy. Machine and service claimants retain strict
 runner policy. Queue startup therefore cannot end a fresh local controller by
 applying online runner policy to its local claimant.
-The native service binder supplies W3's source, process, logging and storage
+The native service binder supplies the shared host's source, process, logging and storage
 services. Cleanup must accompany partially constructed services even when
 binding fails. It closes those services before the store. Missing runner services
 or signed policy fail startup through the same cleanup path. Replacing the
 controller's store also fails startup.
 
-The CLI factory now binds `NewState`, the shared `Server.HTTP()` handlers,
+The CLI factory binds `NewState`, the shared `Server.HTTP()` handlers,
 signed engine and runner policies, and the native service constructor.
 `NewState` reads activity in one tenant-scoped snapshot and reports changed
 counts. Published history and terminal nodes do not contribute to activity.
@@ -112,12 +111,12 @@ After the loop joins its hosts, the queue records its stopped instance and
 revokes its delegate after terminal acknowledgements. The runner has an
 independent lifetime; controller replacement does not join or cancel its hosts.
 
-`NativeServices` takes `NativeConfig` with W3's `NativeHostStore`, C2's
-`AuthenticationReader` and `BindingChecker`, the authenticated principal, refresh
+`NativeServices` takes `NativeConfig` with a `NativeHostStore`, the
+`capability` package's `AuthenticationReader` and `BindingChecker`, the authenticated principal, refresh
 and renewal callbacks, and source options. The local queue supplies authenticated
 HTTP adapters. Those interfaces require no execution-host store opener.
 Refreshed authority, persisted run identity and both tenant projections
-must agree before process transport opens. The constructor binds W3's host
+must agree before process transport opens. The constructor binds the host
 configuration, source, captured environments, lease keeper, state following and
 process router. Owner
 renewals reauthenticate the award, check its owner fence, and call the shared
@@ -130,21 +129,17 @@ before closing process authority. Repeated close calls return the same cleanup
 error. Logs use the shared segment sink, signed object uploads and transactional
 segment commits. Public log readers and the dashboard consume those same records.
 Node logs seal before terminal reports or retries; owner logs seal before atomic
-run completion. The private JSONL writer is removed.
+run completion.
 
 `WithClient` supplies process services and fresh byte/record bindings through the
 authenticated controller transport. Every node process retains its independent
 work award. Owner evaluation uses a separate binder and cannot fall back to a
-node claim. C2's owner/eval nodehost process-authority contract remains required
-before owner closures can execute. Cache lookup responses also need canonical
-read-set proof; those operations fail explicitly while that contract is missing.
+node claim.
 The native HTTP roundtrip test verifies output bytes and normal public log reads
 without opening sockets.
 
-The native local host binds W3's machine-admission port to the elected home
-with takeover and spawning disabled. W6 resolves the configured box identity
-and its hostname default. The same identity reaches local and store capacity
-admission. Every locally scheduled job uses machine admission before execution.
+The native local host binds the machine-admission port to the elected home
+with takeover and spawning disabled. Every locally scheduled job uses machine admission before execution.
 Each admission request creates a durable HTTP ticket on the controller API
 socket. Retrying its client request key returns the same result. Queued tickets
 retain arrival order through dropped long polls and controller restarts. The
@@ -156,8 +151,7 @@ machine settings. Native socket identity still requires platform evidence.
 `internal/admission/ledger.go` retains machine policy ownership. Every mutation
 commits the complete ledger snapshot, waiters and request receipts to
 `local_machine_admission` in the elected controller's `state.db`. Startup restores
-that payload before serving admission. The former `wingd/state.json` sidecar
-supplies no authority. Commit failures restore the previous committed state.
+that payload before serving admission. Commit failures restore the previous committed state.
 The first accepted capacity request also inserts the run's rank in
 `local_machine_run_arrivals` in that transaction. Later requests look up the rank
 by run ID. Remote run IDs include their controller. Local run retirement removes
@@ -166,7 +160,7 @@ it does not observe every remote completion. Historical rows stay out of the
 snapshot rewritten for each admission.
 In-memory wake channels only prompt pollers to reread their durable tickets. A
 waiting poll is answered when its own ticket is decided or its poll ends, not when
-another ticket moves the queue, so a change no longer makes every waiting job ask
+another ticket moves the queue, so a change does not make every waiting job ask
 again.
 `GET /queue` always shows current positions and reasons.
 
@@ -382,17 +376,13 @@ policy, preserving explicit zero values and the defaults for omitted fields.
 
 Detached and scheduled startup callers use the shared lifecycle, preserve its
 startup error and require a running result. They refuse a service binding for
-another home before starting it. The separate trigger-consumer command, process,
-election, store opener, dispatcher and renewal loop are removed. `localws.Run`,
-which started another consumer beside a second store owner, is removed too.
-The retained local HTTP handler fixtures use their own test server.
+another home before starting it.
+The local HTTP handler fixtures use their own test server.
 The CLI service resolver and sealed local intake remain production bindings.
 
-The removed consumer's snapshot reader, consume-at-start rule and cleanup cursor
-are removed too. Final local hosts use `FileEnvironmentSnapshots`, whose sealed
+Local hosts use `FileEnvironmentSnapshots`, whose sealed
 identity survives replacement owners, retries and children. Missing or altered
-values fail before acquisition. The remaining legacy CLI capture writer still
-needs migration to that intake contract. It has no consumer after the hard cut.
+values fail before acquisition.
 
 The `localcontroller.State` interface supplies readiness, the owned secrets read, startup
 reconciliation and live activity observation. The CLI binder supplies the
@@ -423,14 +413,12 @@ execution joins.
 `TestNativeStoreOwnerW8/local_controller` exercises `Config.Open`, leased
 reconciliation, the shared queue, native host, persisted completion and joined
 shutdown. It substitutes state/HTTP, enrollment, version policy and source
-services. The local node-adoption properties use C2 snapshot and relation fakes
+services. The local node-adoption properties use snapshot and relation fakes
 with the shared authenticator. The persisted node-start tests
 verify that an attempt-zero award survives the transition to its current attempt.
 The delegation test uses the shared `NativeProcesses` and `ProcessAuthorities`.
 These tests do not establish persisted peer authentication, remote native state,
 owner policy composition, byte/record bindings or native process execution.
-The local CLI host still requires those shared contracts. The store also needs a
-typed incompatible-store error.
 
 `client.QueryLocalController` discovers the owner through the authenticated
 controller API socket. It reports readiness, PID, version and the four
@@ -508,9 +496,8 @@ literal. Native files share private atomic publication and argument encoding
 with runner services. Release metadata survives XML-sensitive prerelease names.
 
 The CLI service resolver supplies this manager and the shared-controller factory.
-The foreground CLI uses `runWingdRunCommand` and the shared flag registry. Its
-former second runtime constructor is removed. Election and factory-failure
-coverage now use that same command path.
+The foreground CLI uses `runWingdRunCommand` and the shared flag registry.
+Election and factory-failure coverage use that same command path.
 File and service-manager fixtures exercise these ports. They do not establish
 native login, crash, shutdown or Windows behavior.
 
@@ -549,9 +536,7 @@ Open the dashboard through `http://127.0.0.1:4343` on your machine.
 
 The dashboard owner acknowledges the requested read-only policy so a client
 refuses an owner that cannot confirm it. Browser origins must match the bound
-host and port; wildcard binds need a loopback origin or a concrete bind address.
-`--allow-origin` is removed because the controller's browser API requires same-origin
-requests. Remote access through an alternate hostname should use a controller deployment.
+host and port, or the HTTPS origin of a name in `dashboard.allowed_hosts`.
 
 Runner discovery uses `GET /api/v1/local/runners?state=active` through the verified
 socket. The store resolves the account's active instance and validates its claim
