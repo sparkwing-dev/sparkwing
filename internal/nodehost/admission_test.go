@@ -82,8 +82,6 @@ type fakeLease struct {
 	watchDone chan struct{}
 }
 
-func (l *fakeLease) Token() string { return "lease-" + string(l.req.RunID) }
-
 func (l *fakeLease) Release() error {
 	l.once.Do(func() {
 		d := l.d

@@ -31,7 +31,7 @@ func readProcessCensus() (processCensus, bool) {
 	after := make(map[int]processCPUReading, len(afterRaw))
 	for pid, p := range raw {
 		birth := linuxProcessStart(now, uptime, p.startTicks)
-		r := processCPUReading{token: strconv.FormatUint(p.startTicks, 10), birth: birth, earliestBirth: birth, startTicks: p.startTicks, parentPID: p.parentPID, parentUncertain: raw[p.parentPID].mayAdopt, reapsUncertain: p.mayAdopt || !complete || p.reapedSeconds != afterRaw[pid].reapedSeconds, cpuSeconds: p.selfCPUSeconds, reapedSeconds: p.reapedSeconds}
+		r := processCPUReading{token: strconv.FormatUint(p.startTicks, 10), earliestBirth: birth, startTicks: p.startTicks, parentPID: p.parentPID, parentUncertain: raw[p.parentPID].mayAdopt, reapsUncertain: p.mayAdopt || !complete || p.reapedSeconds != afterRaw[pid].reapedSeconds, cpuSeconds: p.selfCPUSeconds, reapedSeconds: p.reapedSeconds}
 		before[pid], rows[pid] = r, r
 	}
 	for pid, p := range afterRaw {

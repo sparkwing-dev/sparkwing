@@ -16,10 +16,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
-const (
-	defaultSkipBudget    = 30 * time.Second
-	afterRunTimeoutLimit = 2 * time.Minute
-)
+const defaultSkipBudget = 30 * time.Second
 
 // skipEvaluation records the guard result and indices of timed-out predicates.
 type skipEvaluation struct {

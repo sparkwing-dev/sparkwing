@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/buildinfo"
-	"github.com/sparkwing-dev/sparkwing/internal/nodeproto"
 	"github.com/sparkwing-dev/sparkwing/internal/pipelineentry"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
@@ -174,7 +173,7 @@ func exchange(requests *nodewire.Writer, r *nodewire.Reader, req nodewire.Reques
 		case f.Reply == nil:
 			continue
 		case f.Reply.ID != req.ID:
-			msg := fmt.Sprintf("%v: %s", nodeproto.ErrUnknownReply, f.Reply.ID)
+			msg := "reply to an unknown request: " + f.Reply.ID
 			return nodewire.Reply{}, &apierr.Error{Code: apierr.ProtocolError, Message: msg}
 		}
 		return *f.Reply, nil

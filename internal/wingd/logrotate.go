@@ -48,7 +48,6 @@ func RotateLogOverCap(home string) (bool, error) {
 		return false, err
 	}
 	// safety: An inherited append descriptor must keep pointing at the active log.
-	// Bound the archive even on the first start after a long-running older daemon.
 	start := max(int64(0), fi.Size()-logArchiveLimit)
 	tail, err := io.ReadAll(io.NewSectionReader(f, start, fi.Size()-start))
 	if err != nil {

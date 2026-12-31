@@ -151,7 +151,7 @@ func (d *Daemon) ticketParticipant(ticket *admissionTicket) *conn {
 	req := ticket.Input.Request
 	return &conn{
 		measurementPID: ticket.MeasurementPID, measurementBirth: ticket.MeasurementBirth, ticketID: ticket.Result.ID, runID: string(req.RunID), journalRunID: string(req.RunID), ownerRunID: req.OwnerRunID,
-		displayRunID: req.DisplayRunID, pipeline: req.Pipeline, priority: req.Priority, class: string(admission.NormalizeWorkloadClass(admission.WorkloadClass(req.Class))),
+		displayRunID: req.DisplayRunID, pipeline: req.Pipeline, priority: req.Priority,
 		pid: ticket.Input.RootPID, resources: ticket.Charge, startAt: ticket.Started,
 		costSource: string(req.CostSource), repo: req.Repo, expectedDurationMS: req.ExpectedDurationMS, expectedP99MS: req.ExpectedP99MS,
 		sampleCount: req.SampleCount, driftWarning: req.DriftWarning, origin: req.Origin,

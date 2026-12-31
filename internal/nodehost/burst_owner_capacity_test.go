@@ -75,8 +75,6 @@ type fakeMachineLease struct {
 	done    chan struct{}
 }
 
-func (l *fakeMachineLease) Token() string { return "fake" }
-
 func (l *fakeMachineLease) Release() error {
 	l.once.Do(func() { l.machine.free(l.cores); close(l.done) })
 	return nil

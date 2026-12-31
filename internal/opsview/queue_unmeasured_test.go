@@ -147,7 +147,7 @@ func TestExternalAttributionNote_DescribesUnidentifiedWork(t *testing.T) {
 
 func TestExternalAttributionNote_IsSilentOnceTheFigureIsClean(t *testing.T) {
 	if got := externalAttributionNote(wingwire.QueueState{}); got != "" {
-		t.Fatalf("attribution note = %q for a daemon that predates the field, want empty", got)
+		t.Fatalf("attribution note = %q for a queue without a cores row, want empty", got)
 	}
 	clean := wingwire.QueueState{
 		Resources:           []wingwire.ResourceState{{Key: "cores", ExternalSource: wingwire.ExternalMeasured}},

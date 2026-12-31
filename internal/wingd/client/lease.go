@@ -29,7 +29,6 @@ type Lease struct {
 	Token            string
 	Resources        wingwire.HostResources
 	SoleRunUnderLoad bool
-	ExternalCores    float64
 	id               string
 	revision         uint64
 	ctx              context.Context
@@ -104,7 +103,7 @@ func (cl *Client) newLease(ctx context.Context, state wingd.AdmissionHTTPState) 
 	ctx, cancel := context.WithCancel(cl.clientContext(ctx))
 	return &Lease{
 		cl: cl, id: state.ID, revision: state.Revision, ctx: ctx, cancel: cancel, RunID: grant.RunID, Token: grant.LeaseToken,
-		Resources: grant.Resources, SoleRunUnderLoad: grant.SoleRunUnderLoad, ExternalCores: grant.ExternalCores,
+		Resources: grant.Resources, SoleRunUnderLoad: grant.SoleRunUnderLoad,
 		releaseTimeout: leaseReleaseTimeout,
 	}
 }

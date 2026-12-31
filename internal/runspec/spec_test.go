@@ -191,7 +191,7 @@ func TestSecretClassificationCannotShrinkAtSecondSeal(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(raw), "private-token") || strings.Contains(strings.Join(malformed.reproducer(), " "), "private-token") {
+		if strings.Contains(string(raw), "private-token") || strings.Contains(strings.Join(DisplaySpec(malformed).Reproducer, " "), "private-token") {
 			t.Error("inconsistent classification exposed an intake secret")
 		}
 	}
@@ -318,11 +318,11 @@ func TestSealRefusals(t *testing.T) {
 
 func TestReproducerSeparatesPipelineFlags(t *testing.T) {
 	s := fixture(t)
-	if got := s.reproducer(); !reflect.DeepEqual(got, []string{"sparkwing", "run", "build", "--", "--count=42"}) {
+	if got := DisplaySpec(s).Reproducer; !reflect.DeepEqual(got, []string{"sparkwing", "run", "build", "--", "--count=42"}) {
 		t.Fatalf("wrong reproducer argv: %v", got)
 	}
 	s.Resolved.SecretArgs = nil
-	if got := s.reproducer(); !reflect.DeepEqual(got, []string{"sparkwing", "run", "build"}) {
+	if got := DisplaySpec(s).Reproducer; !reflect.DeepEqual(got, []string{"sparkwing", "run", "build"}) {
 		t.Fatalf("unclassified reproducer: %v", got)
 	}
 }

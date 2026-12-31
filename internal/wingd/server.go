@@ -51,9 +51,8 @@ type Daemon struct {
 	shutdownOne sync.Once
 	connections sync.WaitGroup
 
-	events      eventWindow
-	journal     *journal.Writer
-	incarnation uint64
+	events  eventWindow
+	journal *journal.Writer
 
 	queueStateReads singleflight.Group
 	// safety: only the queueStateReads callback, which never runs twice at once, may touch it.
@@ -224,7 +223,6 @@ func (d *Daemon) runElected(ctx context.Context) error {
 	}
 	// #nosec G404 -- The daemon incarnation labels journal records and is not an authentication secret.
 	incarnation := uint64(rand.Int64())
-	d.incarnation = incarnation
 	d.journal = journal.NewWriter(d.layout.dir, incarnation, d.cfg.Logf)
 	defer d.journal.Close()
 	if !d.managedAPI {

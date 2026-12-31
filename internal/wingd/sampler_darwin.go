@@ -128,7 +128,7 @@ func darwinProcessBirths() (map[int]processCPUReading, bool) {
 	for _, proc := range procs {
 		start := proc.Proc.P_starttime
 		if start.Sec > 0 {
-			births[int(proc.Proc.P_pid)] = processCPUReading{token: fmt.Sprintf("%d:%d", start.Sec, start.Usec), birth: time.Unix(start.Sec, int64(start.Usec)*1000), startTicks: uint64(start.Sec)*1_000_000 + uint64(start.Usec), parentPID: int(proc.Eproc.Ppid), parentUncertain: proc.Eproc.Ppid == 1 || darwinTraced(proc)}
+			births[int(proc.Proc.P_pid)] = processCPUReading{token: fmt.Sprintf("%d:%d", start.Sec, start.Usec), startTicks: uint64(start.Sec)*1_000_000 + uint64(start.Usec), parentPID: int(proc.Eproc.Ppid), parentUncertain: proc.Eproc.Ppid == 1 || darwinTraced(proc)}
 		}
 	}
 	return births, true

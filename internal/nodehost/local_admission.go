@@ -24,7 +24,6 @@ type Admitter interface {
 
 // Lease holds machine capacity until Release and joins ownership watching.
 type Lease interface {
-	Token() string
 	Release() error
 	Watch(func(wingwire.Cancel)) error
 }

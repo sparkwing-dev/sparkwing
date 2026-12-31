@@ -463,11 +463,10 @@ type UploadIdentity struct {
 
 // safety: UploadRule distinguishes non-job byte intake from job-owned output edges.
 type UploadRule struct {
-	IdentityKind       UploadIdentityKind
-	RequiresAttempt    bool
-	RequiresUnit       bool
-	RequiresPublishRun bool
-	RecordKinds        []Kind
+	IdentityKind    UploadIdentityKind
+	RequiresAttempt bool
+	RequiresUnit    bool
+	RecordKinds     []Kind
 }
 
 // UploadRules returns the complete identity/record-kind policy, rechecked at commit,
@@ -482,8 +481,8 @@ func UploadRules() []UploadRule {
 }
 
 var uploadRules = []UploadRule{
-	{UploadJob, true, false, false, []Kind{KindOutput, KindManifest, KindMemo, KindDepcache, KindBinary, KindSourceBundle}},
-	{UploadOwnerUnit, false, true, false, []Kind{KindBinary, KindSourceBundle, KindPrepared}},
-	{UploadPublication, false, false, true, []Kind{KindBinary, KindSourceBundle}},
-	{UploadPublication, true, false, true, []Kind{KindOutput, KindManifest}},
+	{UploadJob, true, false, []Kind{KindOutput, KindManifest, KindMemo, KindDepcache, KindBinary, KindSourceBundle}},
+	{UploadOwnerUnit, false, true, []Kind{KindBinary, KindSourceBundle, KindPrepared}},
+	{UploadPublication, false, false, []Kind{KindBinary, KindSourceBundle}},
+	{UploadPublication, true, false, []Kind{KindOutput, KindManifest}},
 }

@@ -45,8 +45,6 @@ type cancellingLease struct {
 	done    chan struct{}
 }
 
-func (l *cancellingLease) Token() string { return "cancelling" }
-
 func (l *cancellingLease) Release() error {
 	l.once.Do(func() {
 		l.machine.mu.Lock()
