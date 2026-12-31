@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
@@ -82,7 +83,7 @@ func TestActiveLocalRunnerDiscoveryChecksLifecycleAndIdentity(t *testing.T) {
 					t.Errorf("changed runner discovery: %s %s", r.Method, r.URL)
 				}
 				instance := runnerClientInstance()
-				instance.State = state
+				instance.State = runstate.LocalRunnerState(state)
 				if state == "incomplete" {
 					instance.ID = ""
 				}

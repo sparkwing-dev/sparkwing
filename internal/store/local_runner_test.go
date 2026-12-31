@@ -236,7 +236,7 @@ func TestLocalRunnerLifecycleIsMonotonicAndSubjectScoped(t *testing.T) {
 			t.Fatalf("foreign operation %d accepted", i)
 		}
 	}
-	for _, state := range []string{"active", "active", "draining", "draining", "stopped", "stopped", "draining"} {
+	for _, state := range []runstate.LocalRunnerState{"active", "active", "draining", "draining", "stopped", "stopped", "draining"} {
 		if err := s.AsOperator().changeLocalRunner(t.Context(), localRunnerSubject, instance.ID, state); err != nil {
 			t.Fatalf("state %s: %v", state, err)
 		}

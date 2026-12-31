@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"errors"
+
+	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
 
 // SettleJoinedLocalRunner ends the leases of a runner whose process and children the controller has joined.
@@ -10,7 +12,7 @@ import (
 func (o *Operator) SettleJoinedLocalRunner(ctx context.Context, subject, id string) error {
 	var claims []joinedClaim
 	err := o.s.inTx(ctx, func(tx *storeTx) error {
-		if err := changeLocalRunnerTx(ctx, tx, subject, id, "stopped"); err != nil {
+		if err := changeLocalRunnerTx(ctx, tx, subject, id, runstate.LocalRunnerStopped); err != nil {
 			return err
 		}
 		instance, err := readLocalRunnerTx(ctx, tx, id)
