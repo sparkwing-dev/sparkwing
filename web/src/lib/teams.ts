@@ -1,5 +1,5 @@
 import { listPages } from "./listPages";
-import { authFetch, pathSegment, readError, readOptional, readRefusal } from "./api";
+import { authFetch, pathSegment, readError, readOptional, readRefusal, serverErrorMessage } from "./api";
 
 export type Role = "owner" | "editor" | "reader";
 
@@ -115,7 +115,11 @@ export async function failure(
   res: Response,
   action: string,
 ): Promise<TeamApiError> {
-  const { message, text, reason } = await readRefusal(res);
+  const { code, message, text, reason } = await readRefusal(res);
+  if (res.status >= 500 && !reason) {
+    const cause = code === "unavailable" && message ? `${action}: ${message}. ` : "";
+    return new TeamApiError(res.status, cause + serverErrorMessage(res));
+  }
   const detail = message || text || (res.status === 403 ? "your role does not allow this" : "");
   return new TeamApiError(
     res.status,

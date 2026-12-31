@@ -179,7 +179,7 @@ async function readWithinDeadline(res: Response): Promise<Response> {
   });
 }
 
-function serverErrorMessage(res: Response): string {
+export function serverErrorMessage(res: Response): string {
   const contact = readSupportContact()?.label || "support@sparkwing.dev";
   const requestId = res.headers.get("X-Request-Id");
   return `Sparkwing could not complete this request. Try again. If the problem continues, contact ${contact}.${requestId ? ` Request ID: ${requestId}.` : ""}`;
@@ -669,6 +669,7 @@ export async function readError(res: Response, action: string): Promise<Error> {
 }
 
 export interface Refusal {
+  code: string;
   message: string;
   hint: string;
   reason: string;
@@ -679,7 +680,7 @@ export interface Refusal {
 // readRefusal reads the controller's error envelope from a refused request.
 export async function readRefusal(res: Response): Promise<Refusal> {
   let text = "";
-  let error: { message?: unknown; hint?: unknown; details?: { reason?: unknown } } | undefined;
+  let error: { code?: unknown; message?: unknown; hint?: unknown; details?: { reason?: unknown } } | undefined;
   try {
     text = (await res.text()).trim();
     error = JSON.parse(text)?.error;
@@ -688,7 +689,7 @@ export async function readRefusal(res: Response): Promise<Refusal> {
     // A proxy may answer in plain text or cut the body short; the caller still has the status to report.
   }
   const trimmedText = (value: unknown) => (typeof value === "string" ? value.trim() : "");
-  return { message: trimmedText(error?.message), hint: trimmedText(error?.hint), reason: trimmedText(error?.details?.reason), text };
+  return { code: trimmedText(error?.code), message: trimmedText(error?.message), hint: trimmedText(error?.hint), reason: trimmedText(error?.details?.reason), text };
 }
 
 function refusalSentence({ message, hint }: Refusal): string {
@@ -903,21 +904,14 @@ export async function cancelRun(runID: string): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ reason: "user_cancelled" }),
   });
-  if (!res.ok && res.status !== 204) {
-    throw new Error(`cancel failed: ${res.status}`);
-  }
+  if (!res.ok) throw await readError(res, "Cancelling the run");
 }
 
 export async function deleteRun(runID: string): Promise<void> {
   const res = await authFetch(`${API_URL}/api/v1/runs/${pathSegment(runID)}`, {
     method: "DELETE",
   });
-  if (res.status === 403) {
-    throw new Error("delete needs the admin scope");
-  }
-  if (!res.ok && res.status !== 204) {
-    throw new Error(`delete failed: ${res.status}`);
-  }
+  if (!res.ok) throw await readError(res, "Deleting the run");
 }
 
 // Runner is one entry of GET /api/v1/runners (controllerwire.RunnerDetail).
@@ -1151,9 +1145,7 @@ export async function releaseNode(
       body: JSON.stringify({}),
     },
   );
-  if (!res.ok && res.status !== 204) {
-    throw new Error(`release failed: ${res.status}`);
-  }
+  if (!res.ok) throw await readError(res, "Releasing the job");
 }
 
 export interface HostResources {
@@ -1249,8 +1241,8 @@ export interface QueueState {
 export async function getQueue(): Promise<QueueState> {
   const res = await read("/api/v1/queue");
   if (res.status === 503) {
-    const said = refusalSentence(await readRefusal(res));
-    if (said) return { daemon_error: said };
+    const refusal = await readRefusal(res.clone());
+    if (refusal.reason === "admission_daemon_silent") return { daemon_error: refusalSentence(refusal) };
   }
   return answer(res, "Reading the admission queue");
 }

@@ -144,6 +144,14 @@ describe("unlinkSignIn", () => {
 
   it("throws any other failure", async () => {
     respond = () => json(500, { error: "internal server error" });
-    await assert.rejects(lib.unlinkSignIn("google"), /Unlink Google/);
+    await assert.rejects(lib.unlinkSignIn("google"), /could not complete this request/);
+  });
+
+  it("keeps the controller's message on a server failure, beside the support contact", async () => {
+    respond = () => json(503, { error: { code: "unavailable", message: "secret encryption is unavailable" } });
+    await assert.rejects(
+      lib.unlinkSignIn("google"),
+      /^Error: Unlink Google: secret encryption is unavailable\. Sparkwing could not complete this request.*contact/,
+    );
   });
 });

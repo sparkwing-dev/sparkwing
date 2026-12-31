@@ -41,6 +41,11 @@ describe("console server failures", () => {
           () => api.getSizingExplanation("build"),
           () => teams.getCapabilities(),
           () => teams.getMe(),
+          () => teams.listMembers(),
+          () => teams.renameTeam("Team"),
+          () => api.cancelRun("run"),
+          () => api.deleteRun("run"),
+          () => api.releaseNode("run", "job"),
           () => api.resolveApproval("run", "job", "approved", ""),
           () => api.pauseCron("schedule"),
         ]) {
@@ -111,6 +116,9 @@ describe("console server failures", () => {
       await assert.rejects(api.resolveApproval("run", "job", "approved", ""), { message: "Resolving the approval failed (409): already decided" });
       await assert.rejects(api.pauseCron("schedule"), { message: "Schedule pause failed (409): already decided" });
       await assert.rejects(teams.listMembers(), { message: "List members: already decided" });
+      await assert.rejects(api.cancelRun("run"), { message: "Cancelling the run failed (409): already decided" });
+      await assert.rejects(api.deleteRun("run"), { message: "Deleting the run failed (409): already decided" });
+      await assert.rejects(api.releaseNode("run", "job"), { message: "Releasing the job failed (409): already decided" });
     } finally {
       globalThis.fetch = previousFetch;
     }
@@ -132,8 +140,12 @@ describe("console server failures", () => {
     const previousFetch = globalThis.fetch;
     try {
       globalThis.fetch = async () =>
-        Response.json({ error: { message: "The local admission daemon did not answer.", hint: "Restart it." } }, { status: 503 });
+        Response.json({ error: { message: "The local admission daemon did not answer.", hint: "Restart it.", details: { reason: "admission_daemon_silent" } } }, { status: 503 });
       assert.deepEqual(await api.getQueue(), { daemon_error: "The local admission daemon did not answer. Restart it." });
+      for (const body of ["upstream connect error", '{"error":{"code":"unavailable","message":"request failed"}}']) {
+        globalThis.fetch = async () => new Response(body, { status: 503, headers: { "X-Request-Id": "req-queue-503" } });
+        await assert.rejects(api.getQueue(), /Request ID: req-queue-503/, body);
+      }
     } finally {
       globalThis.fetch = previousFetch;
     }

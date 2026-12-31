@@ -2452,7 +2452,7 @@ test("says how to fix an admission daemon that does not answer", async ({ page }
   await page.route("**/api/v1/queue", (route) =>
     route.fulfill({
       status: 503,
-      json: { error: { code: "unavailable", message: "The local admission daemon did not answer.", hint: "Stop the sparkwing process 4242 by hand (for example `kill 4242`), then run `sparkwing dashboard open`." } },
+      json: { error: { code: "unavailable", message: "The local admission daemon did not answer.", hint: "Stop the sparkwing process 4242 by hand (for example `kill 4242`), then run `sparkwing dashboard open`.", details: { reason: "admission_daemon_silent" } } },
     }),
   );
   const said = "The local admission daemon did not answer. Stop the sparkwing process 4242 by hand (for example `kill 4242`), then run `sparkwing dashboard open`.";
@@ -2933,6 +2933,20 @@ test("nothing entered for one run acts on the next run selected", async ({ page 
   await expect.soft(comment).toHaveValue("");
   await page.getByRole("button", { name: "Run", exact: true }).last().click();
   await expect.poll(() => started).toEqual([other.pipeline]);
+});
+
+test("says why the controller refused a cancel", async ({ page }) => {
+  await installMockAPI(page, {
+    runs: [runningRun],
+    details: { [runningRun.id]: { run: runningRun, nodes: [] } },
+  });
+  await page.route(/\/cancel$/, (route) => route.fulfill({
+    status: 409, json: { error: { code: "conflict", message: "the run already finished", hint: "Reload the page." } },
+  }));
+  await page.goto(`/runs?run=${runningRun.id}`);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm cancel" }).click();
+  await expect(page.getByText(`Could not cancel ${runningRun.id}. Cancelling the run failed (409): the run already finished Reload the page.`)).toBeVisible();
 });
 
 for (const status of ["pending", "queued"]) {

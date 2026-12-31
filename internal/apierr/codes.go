@@ -60,8 +60,9 @@ const (
 	ReasonCredentialUnconfirmed apierr.Reason = "credential_unconfirmed"
 	ReasonReauthRequired        apierr.Reason = "reauth_required"
 	// #nosec G101 -- This is a public error reason code, not a secret.
-	ReasonSecretsKeyRequired apierr.Reason = "secrets_key_required"
-	ReasonExchangeUsed       apierr.Reason = "exchange_used"
+	ReasonSecretsKeyRequired    apierr.Reason = "secrets_key_required"
+	ReasonExchangeUsed          apierr.Reason = "exchange_used"
+	ReasonAdmissionDaemonSilent apierr.Reason = "admission_daemon_silent"
 )
 
 // Definition drives error reference documentation and HTTP status selection.
