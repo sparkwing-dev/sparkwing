@@ -9103,10 +9103,6 @@ paths:
     get:
       parameters:
         - in: query
-          name: pending
-          schema:
-            type: boolean
-        - in: query
           name: limit
           schema:
             default: 50
@@ -11352,6 +11348,10 @@ paths:
     get:
       parameters:
         - in: query
+          name: q
+          schema:
+            type: string
+        - in: query
           name: limit
           schema:
             default: 50
@@ -12266,10 +12266,6 @@ paths:
           schema:
             type: boolean
         - in: query
-          name: run
-          schema:
-            type: string
-        - in: query
           name: job
           schema:
             type: string
@@ -13000,7 +12996,6 @@ paths:
           style: form
         - in: query
           name: limit
-          required: true
           schema:
             minimum: 1
             type: integer
@@ -14605,10 +14600,6 @@ paths:
         - in: path
           name: job
           required: true
-          schema:
-            type: string
-        - in: query
-          name: job
           schema:
             type: string
         - in: query
@@ -16947,7 +16938,6 @@ paths:
           style: form
         - in: query
           name: limit
-          required: true
           schema:
             minimum: 1
             type: integer
@@ -17667,6 +17657,10 @@ paths:
         - in: path
           name: name
           required: true
+          schema:
+            type: string
+        - in: query
+          name: run
           schema:
             type: string
         - in: query
