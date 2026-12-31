@@ -8,6 +8,7 @@ import (
 	"testing/quick"
 	"time"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/quicktest"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
@@ -232,6 +233,42 @@ func TestSourceReleaseRefusesChangedAuthorityBeforeReleasing(t *testing.T) {
 			credential, audit, err := tenant.ReleaseSourceCredential(t.Context(), auth)
 			if err == nil || credential.Secret != "" || audit.ID != "" {
 				t.Fatalf("failed %s release returned data: credential=%s audit=%s error=%v", problem, credential.ID, audit.ID, err)
+			}
+			rewriteSchemaCount(t, s.db, "audit_events WHERE kind='git_credential.released'", 0)
+		})
+	}
+}
+
+func TestSourceReleaseRefusesAnAncestorInAnotherTeam(t *testing.T) {
+	for kind, parent := range map[capability.UnitKind]string{capability.UnitNode: "runner", capability.UnitPlan: "launcher"} {
+		t.Run(parent, func(t *testing.T) {
+			tenant, auth := sourceReleaseUnitFixture(t, kind)
+			s := tenant.s
+			if err := s.inTx(t.Context(), func(tx *storeTx) error {
+				record, err := tx.operator.loadCapabilityRecordTx(t.Context(), tx, parent)
+				if err != nil {
+					return err
+				}
+				record.Value.Team = "b"
+				body, err := json.Marshal(record)
+				if err != nil {
+					return err
+				}
+				_, err = tx.execContext(t.Context(), `UPDATE capabilities SET team='b',authority_json=? WHERE prefix=?`, body, parent)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			refused := func(err error) bool {
+				var refusal *apierr.Error
+				return errors.As(err, &refusal) && refusal.Code == hosterr.Unauthenticated
+			}
+			credential, audit, err := tenant.ReleaseSourceCredential(t.Context(), auth)
+			if !refused(err) || credential.Secret != "" || audit.ID != "" {
+				t.Errorf("an award whose parent is in another team released credential %q, audit %q, err %v", credential.ID, audit.ID, err)
+			}
+			if _, err := tenant.PrepareGitHubSourceRelease(t.Context(), auth); !refused(err) {
+				t.Errorf("an award whose parent is in another team passed the GitHub App chain check: %v", err)
 			}
 			rewriteSchemaCount(t, s.db, "audit_events WHERE kind='git_credential.released'", 0)
 		})

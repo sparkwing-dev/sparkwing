@@ -613,6 +613,10 @@ func finishAuthorityChainTx(ctx context.Context, tx *storeTx, chain []authorityN
 	for i := len(chain) - 2; i >= 0; i-- {
 		child := &chain[i].principal.Capability
 		parent := chain[i+1].principal.Capability
+		// safety: only a Cloud launcher, which holds no team, may be the parent of a team's credential.
+		if child.Team != parent.Team && (parent.Team != "" || !capability.CloudLauncher(parent)) {
+			return nil, authorityError(hosterr.Unauthenticated, "authority ancestry crosses teams")
+		}
 		if chain[i].principal.Class == capability.CredentialSession && (child.Team != parent.Team || child.Subject != parent.Subject || parent.Audience != capability.Controller || parent.Binding.Kind != capability.BindingNone || parent.Unit != "") {
 			return nil, authorityError(hosterr.Unauthenticated, "session parent identity differs")
 		}
