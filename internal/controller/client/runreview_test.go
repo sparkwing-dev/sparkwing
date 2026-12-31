@@ -22,7 +22,7 @@ func TestRunReviewRoutesAndAuthority(t *testing.T) {
 		name, method, path, body, response string
 		call                               func(controllerwire.RunReview) (any, error)
 	}{
-		{"pending", "GET", "/api/v1/approvals?pending=true", "", `{"approvals":[]}`, func(c controllerwire.RunReview) (any, error) { return c.ListApprovals(t.Context(), "") }},
+		{"pending", "GET", "/api/v1/approvals", "", `{"approvals":[]}`, func(c controllerwire.RunReview) (any, error) { return c.ListApprovals(t.Context(), "") }},
 		{"history", "GET", "/api/v1/runs/412/approvals", "", `{"approvals":[{"run_id":"r1","job_id":"ship","requested_at":"2026-10-14T10:00:00Z","message":"ship?","timeout_ms":0,"on_timeout":"fail"}]}`, func(c controllerwire.RunReview) (any, error) { return c.ListApprovals(t.Context(), "412") }},
 		{"resolve", "POST", "/api/v1/runs/412/approvals/deploy%2Fprod", `{"resolution":"approved","comment":"safe"}`, `{"approval":{"run_id":"r1","job_id":"deploy/prod","requested_at":"2026-10-14T10:00:00Z","resolved_at":"2026-10-14T10:01:00Z","message":"ship?","timeout_ms":0,"on_timeout":"fail","resolution":"approved","approver":"authenticated-user","comment":"safe"},"replayed":true}`, func(c controllerwire.RunReview) (any, error) {
 			return c.ResolveApproval(t.Context(), "412", "deploy/prod", controllerwire.ApprovalDecision{Resolution: "approved", Comment: "safe", IdempotencyKey: "stable-key"})

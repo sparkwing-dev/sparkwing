@@ -40,7 +40,7 @@ func wireOperations() map[string]wireOperation {
 		"GET /api/v1/me/deletion":                                 operation("Preview account deletion and its exact team scope", nil, wire.AccountDeletionPreview{}),
 		"DELETE /api/v1/me":                                       operation("Delete your own account and confirmed sole-member teams", wire.AccountDeletionRequest{}, wire.AccountDeletionResult{}),
 		"GET /api/status":                                         operation("Read team pipeline and operational health in the Wing status shape", nil, wire.WingStatus{}),
-		"GET /api/v1/pipelines/{name}/latest":                     operation("Read the latest authorized pipeline run", nil, wire.LatestRun{}, query("status", "string"), query("max_age", "string"), query("from_any_run", "boolean"), query("from_proven_run", "boolean"), query("run", "string"), query("job", "string")),
+		"GET /api/v1/pipelines/{name}/latest":                     operation("Read the latest authorized pipeline run", nil, wire.LatestRun{}, query("status", "string"), query("max_age", "string"), query("from_any_run", "boolean"), query("from_proven_run", "boolean"), query("job", "string")),
 		"GET /api/v1/operator/warm-capacity":                      operation("Read warm capacity policies and start metrics", nil, wire.WarmCapacity{}),
 		"PUT /api/v1/operator/warm-capacity":                      operation("Set one hardware class warm capacity policy", wire.WarmCapacitySettings{}, wire.WarmCapacity{}),
 		"GET /api/v1/overflow":                                    operation("Read the account overflow allowance", nil, wire.OverflowControl{}),
@@ -75,7 +75,7 @@ func wireOperations() map[string]wireOperation {
 		"GET /api/v1/runs/{run}/jobs/{job}/logs":                  operation("Read persisted job logs", nil, wire.LogPage{}),
 		"GET /api/v1/runs/{run}/logs/search":                      operation("Search persisted run logs", nil, wire.LogPage{}),
 		"GET /api/v1/runs/grep":                                   operation("Search logs across runs", nil, wire.LogSearchPage{}),
-		"GET /api/v1/approvals":                                   operation("List pending approvals", nil, wire.Approvals{}, query("pending", "boolean")),
+		"GET /api/v1/approvals":                                   operation("List pending approvals", nil, wire.Approvals{}),
 		"GET /api/v1/runs/{run}/approvals":                        operation("Read run approvals", nil, wire.Approvals{}),
 		"POST /api/v1/runs/{run}/approvals/{job}":                 operation("Resolve an approval", wire.ApprovalDecision{}, wire.ApprovalResult{}),
 		"POST /api/v1/runs/{run}/jobs/{job}/annotations":          operation("Add a job annotation", wire.AnnotationWrite{}, nil),
@@ -88,7 +88,7 @@ func wireOperations() map[string]wireOperation {
 		"DELETE /api/v1/pools/{pool}/rules/{rule}":                operation("Remove a pool rule", nil, wire.PoolRuleDeletion{}),
 		"GET /api/v1/secrets":                                     operation("List secret metadata", nil, wire.Secrets{}),
 		"POST /api/v1/secrets":                                    operation("Write a secret or variable", wire.SecretWrite{}, wire.SecretWritten{}),
-		"GET /api/v1/secrets/{name}":                              operation("Read an authorized secret value", nil, wire.SecretValue{}, query("repo", "string"), query("pipeline", "string")),
+		"GET /api/v1/secrets/{name}":                              operation("Read an authorized secret value", nil, wire.SecretValue{}, query("run", "string"), query("repo", "string"), query("pipeline", "string")),
 		"DELETE /api/v1/secrets/{name}":                           operation("Delete an exact secret row", nil, nil, query("repo", "string"), query("pipeline", "string")),
 		"POST /api/v1/secrets/rotate":                             operation("Rotate encrypted secrets", wire.SecretRotationRequest{}, wire.SecretRotation{}),
 		"GET /api/v1/subscriptions":                               operation("List run event subscriptions", nil, wire.Subscriptions{}),
@@ -120,6 +120,7 @@ func wireOperations() map[string]wireOperation {
 		"POST /node/v1/annotations":                               operation("Write a masked annotation", nodewire.AnnotationRequest{}, nodewire.ServiceAcknowledged{}),
 		"POST /node/v1/summary":                                   operation("Write a masked summary", nodewire.SummaryRequest{}, nodewire.ServiceAcknowledged{}),
 	}
+	result["GET /api/v1/operator/teams"] = operation("List teams", nil, nil, query("q", "string"))
 	result["POST /api/v1/operator/teams"] = operation("Create a team and its first administrator", wire.OperatorTeamCreate{}, wire.OperatorTeamCreated{})
 	result["POST /api/v1/operator/teams/{team}/admin-credentials"] = operation("Issue a fresh administrator credential for a team nobody signs in to", wire.OperatorTeamAdminReissue{}, wire.OperatorTeamAdminReissued{})
 	result["POST /api/v1/runs/{run}/local-host/nodes/{job}/debug-pause"] = operation("Follow a sealed debug boundary under the live owner award", localhostwire.LocalDebugPause{}, localhostwire.LocalDebugPauseState{})
@@ -243,7 +244,7 @@ func addReadParameters(operations map[string]wireOperation) {
 		for _, name := range []string{"branch", "repo"} {
 			op.parameters = append(op.parameters, schema{"in": "query", "name": name, "style": "form", "explode": true, "schema": schema{"type": "array", "items": schema{"type": "string"}}})
 		}
-		op.parameters = append(op.parameters, schema{"in": "query", "name": "limit", "required": true, "schema": schema{"type": "integer", "minimum": 1}}, query("after_number", "integer"), query("root_only", "boolean"))
+		op.parameters = append(op.parameters, schema{"in": "query", "name": "limit", "schema": schema{"type": "integer", "minimum": 1}}, query("after_number", "integer"), query("root_only", "boolean"))
 		if key == "GET /api/v1/runs/grep" {
 			op.parameters = append(op.parameters, query("grep", "string"), query("job", "string"), query("max_matches", "integer"))
 		} else {
@@ -258,7 +259,10 @@ func addReadParameters(operations map[string]wireOperation) {
 
 	for _, key := range []string{"GET /api/v1/runs/{run}/logs", "GET /api/v1/runs/{run}/jobs/{job}/logs", "GET /api/v1/runs/{run}/logs/search"} {
 		op := operations[key]
-		for _, name := range []string{"job", "cursor", "lines", "grep", "since"} {
+		if key != "GET /api/v1/runs/{run}/jobs/{job}/logs" {
+			op.parameters = append(op.parameters, query("job", "string"))
+		}
+		for _, name := range []string{"cursor", "lines", "grep", "since"} {
 			op.parameters = append(op.parameters, query(name, "string"))
 		}
 		for _, name := range []string{"tail", "head"} {

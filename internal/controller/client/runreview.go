@@ -20,7 +20,7 @@ func NewRunReview(options EngineOptions) (controllerwire.RunReview, error) {
 
 func (c *engineClient) ListApprovals(ctx context.Context, run string) (controllerwire.Approvals, error) {
 	var result controllerwire.Approvals
-	pattern, path := "/api/v1/approvals", "/api/v1/approvals?pending=true"
+	pattern, path := "/api/v1/approvals", "/api/v1/approvals"
 	if run != "" {
 		if !validSelector(run) {
 			return result, &apierr.Error{Code: apierr.BadRequest, Message: "invalid run selector"}
