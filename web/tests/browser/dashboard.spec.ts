@@ -1655,6 +1655,31 @@ test("Home compares with the old period until the longer history arrives", async
   await expect(deploys).toContainText("50%");
 });
 
+test("the Pipelines view filters pipelines whose runs are not loaded", async ({ page }) => {
+  await installMockAPI(page, { runs: [finishedRun, { ...runningRun, status: "failed" }] });
+  const lastRun = (name: string, last_status: string) => ({ name, last_status, last_run_at: isoFromNow(-3 * 86_400_000 - 60_000) });
+  await page.route(/\/api\/v1\/pipelines/, (route) => route.fulfill({
+    json: { ...pipelinesFixture, pipelines: [
+      lastRun("deploy-production", "success"), lastRun("pre-commit", "failed"), lastRun("old-green", "success"), lastRun("old-red", "failed"),
+    ] },
+  }));
+  const names = ["deploy-production", "pre-commit", "old-green", "old-red"];
+  const card = (name: string) => page.getByRole("button", { name: new RegExp(`\\b${name}\\b.*runs?\\b`) });
+  await page.goto("/runs?view=pipelines");
+  await expect(card("old-green")).toContainText("3d ago");
+  await expect(card("old-red")).toBeVisible();
+  await expect(page.getByText("never run")).toHaveCount(0);
+
+  await page.goto("/runs?view=pipelines&status=failed");
+  await expect.poll(async () => {
+    const cards = await page.getByRole("button", { name: /runs?\b/ }).allInnerTexts();
+    return names.filter((name) => cards.some((text) => text.includes(name)));
+  }).toEqual(["pre-commit", "old-red"]);
+
+  await page.goto("/runs?view=pipelines&pipeline=absent");
+  await expect(page.getByText("No pipelines match the current filter.")).toBeVisible();
+});
+
 test("run cards expose names, status, selection and keyboard activation", async ({
   page,
 }) => {

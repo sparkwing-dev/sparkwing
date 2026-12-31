@@ -18,6 +18,7 @@ import {
   type FilterCtx,
   FilterableValue,
   FullFilterBar,
+  activeFilterCount,
   buildGroupsFromState,
   clearAllFilters,
   computeOptions,
@@ -60,8 +61,10 @@ function repoLabel(r: Run): string | null {
 
 function buildRows(
   registry: Record<string, PipelineMeta>,
-  runs: Run[],
+  loadedRuns: Run[],
+  matches: (run: Run) => boolean,
 ): PipelineRow[] {
+  const runs = loadedRuns.filter(matches);
   const runsByKey = new Map<
     string,
     { pipeline: string; repo: string | null; runs: Run[] }
@@ -97,16 +100,16 @@ function buildRows(
     });
   }
 
-  const seenPipelines = new Set(
-    Array.from(runsByKey.values()).map((v) => v.pipeline),
-  );
-  for (const name of Object.keys(registry)) {
-    if (seenPipelines.has(name)) continue;
+  const loadedPipelines = new Set(loadedRuns.map((r) => r.pipeline));
+  for (const [name, meta] of Object.entries(registry)) {
+    if (loadedPipelines.has(name)) continue;
+    const latest = { id: "", pipeline: name, status: meta.last_status ?? "", started_at: meta.last_run_at ?? "" };
+    if (!matches(latest)) continue;
     out.push({
       key: name,
       pipeline: name,
       repo: null,
-      meta: registry[name],
+      meta,
       runs: [],
       lastRun: null,
       stats: { total: 0, passed: 0, failed: 0, running: 0 },
@@ -214,14 +217,9 @@ export default function PipelineOverview({
     };
   }, [refresh]);
 
-  const filteredRuns = useMemo(
-    () => runs.filter((r) => runMatchesFilter(r, filterState)),
-    [runs, filterState],
-  );
-
   const rows = useMemo(
-    () => buildRows(registry ?? {}, filteredRuns).sort(sortRows),
-    [registry, filteredRuns],
+    () => buildRows(registry ?? {}, runs, (r) => runMatchesFilter(r, filterState)).sort(sortRows),
+    [registry, runs, filterState],
   );
 
   const autoExpandedForRef = useRef<string | null>(null);
@@ -332,7 +330,7 @@ export default function PipelineOverview({
           <Panel>Loading pipelines...</Panel>
         ) : filtered.length === 0 ? (
           <EmptyPanel
-            hasFilter={filterState.filterText.trim().length > 0}
+            hasFilter={activeFilterCount(filterState) > 0}
             registered={totals.registered}
           />
         ) : (
@@ -464,12 +462,14 @@ function PipelineCard({
       ? null
       : Math.round((stats.passed / Math.max(1, stats.total)) * 100);
   const recent = row.runs.slice(0, SPARK_SIZE);
-  const lastTimestamp = row.lastRun ? runTimestamp(row.lastRun) : undefined;
+  const lastTimestamp = row.lastRun ? runTimestamp(row.lastRun) : row.meta?.last_run_at;
   const lastRunTip = row.lastRun
     ? runStartedAt(row.lastRun)
       ? `Last run ${fmtFullDate(row.lastRun.started_at)}`
       : `Not started${lastTimestamp ? ` · queued ${fmtFullDate(lastTimestamp)}` : ""}`
-    : "No runs yet in window";
+    : lastTimestamp
+      ? `Last run ${fmtFullDate(lastTimestamp)}, before the loaded runs`
+      : "No runs yet in window";
 
   return (
     <div className="bg-[var(--surface)] border border-[var(--border)] rounded-lg overflow-hidden">
@@ -524,7 +524,7 @@ function PipelineCard({
         </Tooltip>
         <Tooltip content={lastRunTip}>
           <span className="text-xs text-[var(--muted)] font-mono w-24 text-right inline-block">
-            {row.lastRun ? (
+            {row.lastRun || lastTimestamp ? (
               <TimeAgo ts={lastTimestamp ?? ""} />
             ) : (
               "never run"
