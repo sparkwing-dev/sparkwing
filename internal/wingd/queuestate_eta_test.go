@@ -1,7 +1,9 @@
 package wingd
 
 import (
+	"fmt"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/admission"
@@ -31,7 +33,9 @@ func TestMixedResourceETAUsesTheLaterKnownBoundOrUnknown(t *testing.T) {
 				Waiters: []wingwire.Waiter{{RunID: "waiter", ExpectedDurationMS: 1000}},
 			}
 			snap := ledger.Snapshot()
-			annotateQueueETA(&qs, snap)
+			if err := annotateQueueETA(&qs, snap); err != nil {
+				t.Fatal(err)
+			}
 			assertETA(t, "start", qs.Waiters[0].ExpectedStartMS, tc.want)
 			clear := tc.want
 			if clear != noETA {
@@ -54,14 +58,38 @@ func TestJointETAUsesExactLargeResourceBudgets(t *testing.T) {
 	etaSubmit(t, ledger, admission.Request{ID: "holder", MemoryBytes: boundary + 1}, admission.DecisionGranted)
 	etaSubmit(t, ledger, admission.Request{ID: "waiter", MemoryBytes: 2}, admission.DecisionQueued)
 	qs := wingwire.QueueState{Holders: []wingwire.Holder{{RunID: "holder", ExpectedDurationMS: 7000}}, Waiters: []wingwire.Waiter{{RunID: "waiter", ExpectedDurationMS: 1000}}}
-	annotateQueueETA(&qs, ledger.Snapshot())
+	if err := annotateQueueETA(&qs, ledger.Snapshot()); err != nil {
+		t.Fatal(err)
+	}
 	assertETA(t, "start", qs.Waiters[0].ExpectedStartMS, 7000)
 }
 
 func TestAdmissionETAInvalidSnapshotIsUnknown(t *testing.T) {
-	starts, clear := simulateAdmissionETA(&wingwire.QueueState{Waiters: []wingwire.Waiter{{}}}, admission.Snapshot{Waiters: []admission.WaiterState{{RequestID: "missing-owner-rank"}}})
+	broken := admission.Snapshot{Waiters: []admission.WaiterState{{RequestID: "missing-owner-rank"}}}
+	starts, clear, broke := simulateAdmissionETA(&wingwire.QueueState{Waiters: []wingwire.Waiter{{}}}, broken)
 	if !math.IsInf(starts[0], 1) || !math.IsInf(clear, 1) {
 		t.Fatalf("invalid snapshot produced ETA %v %v", starts, clear)
+	}
+	if broke == nil {
+		t.Fatal("invalid snapshot reported no failure")
+	}
+	var logs []string
+	d, err := New(Config{Home: t.TempDir(), Logf: func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.initLedger(); err != nil {
+		t.Fatal(err)
+	}
+	logs = nil
+	for range 3 {
+		d.readQueueStateWithEstimator(func(qs *wingwire.QueueState, _ admission.Snapshot) error {
+			qs.Waiters = []wingwire.Waiter{{}}
+			return annotateQueueETA(qs, broken)
+		})
+	}
+	if len(logs) != 1 || !strings.Contains(logs[0], broke.Error()) {
+		t.Fatalf("three reads of a broken queue logged %q, want its cause once", logs)
 	}
 }
 

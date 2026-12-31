@@ -7,7 +7,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
 )
 
-func simulateAdmissionETA(qs *wingwire.QueueState, snap admission.Snapshot) ([]float64, float64) {
+func simulateAdmissionETA(qs *wingwire.QueueState, snap admission.Snapshot) ([]float64, float64, error) {
 	durations := make(map[string]float64, len(snap.Leases)+len(snap.Waiters))
 	rows := etaHolderRows(qs, snap)
 	for _, lease := range snap.Leases {
@@ -25,7 +25,7 @@ func simulateAdmissionETA(qs *wingwire.QueueState, snap admission.Snapshot) ([]f
 	for i, waiter := range snap.Waiters {
 		starts[i] = predicted[waiter.RequestID]
 	}
-	return starts, clear
+	return starts, clear, err
 }
 
 func finiteETA(v float64) (int64, bool) {

@@ -383,6 +383,7 @@ func (h *OwnerHost) executionError(ctx context.Context, runID string, result own
 	row, ok := ownerNode(snapshot, result.nodeID)
 	cancelled := ok && row.CancelRequestedAt != nil
 	if ok && row.Status == runstate.StatusDone && row.Outcome != "" && !cancelled {
+		h.logSettledFailure(ctx, runID, result.nodeID, result.err)
 		return nil
 	}
 	if cancelled && (row.Status == runstate.StatusDone || row.ClaimedBy == "" || row.OwnerCapabilityPrefix == owner.CapabilityPrefix) {
@@ -396,6 +397,12 @@ func (h *OwnerHost) executionError(ctx context.Context, runID string, result own
 		return nil
 	}
 	return result.err
+}
+
+func (h *OwnerHost) logSettledFailure(ctx context.Context, runID, nodeID string, err error) {
+	if err = independentFailure(err); err != nil {
+		slog.WarnContext(ctx, "execution returned a failure for a job that is settled or cancelled", "run", runID, "job", nodeID, "err", maskHostError(err, h.Masker))
+	}
 }
 
 type settleFailure struct{ err error }
@@ -686,6 +693,7 @@ func (h *OwnerHost) execute(ctx, slotCtx context.Context, run RunInput, accepted
 		snapshot, readErr := h.Store.ReadSnapshot(readCtx, run.RunID)
 		row, ok := ownerNode(snapshot, string(request.Ref.NodeID))
 		if readErr == nil && ok && (row.CancelRequestedAt != nil || row.Status == runstate.StatusDone) {
+			h.logSettledFailure(ctx, run.RunID, string(request.Ref.NodeID), err)
 			return nil
 		}
 		return errors.Join(err, readErr)

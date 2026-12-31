@@ -97,31 +97,34 @@ func TestDaemon_AcceptLoopClosesAForeignConnection(t *testing.T) {
 	readPeerUID = func(net.Conn) (int, bool, error) { return foreign, true, nil }
 	defer func() { readPeerUID = restore }()
 
-	refused := make(chan struct{})
-	sock := startLoggingDaemon(t, func(format string, args ...any) {
+	refused := make(chan struct{}, 2)
+	served := startLoggingDaemon(t, func(format string, args ...any) {
 		if strings.Contains(fmt.Sprintf(format, args...), fmt.Sprintf("refused a connection from uid %d", foreign)) {
-			close(refused)
+			refused <- struct{}{}
 		}
 	})
+	for name, sock := range map[string]string{"API socket": served.apiSock, "legacy socket": served.sock} {
+		t.Run(name, func(t *testing.T) {
+			c, err := net.Dial("unix", sock)
+			if err != nil {
+				t.Fatalf("dial daemon: %v", err)
+			}
+			defer func() { _ = c.Close() }()
+			_, _ = c.Write([]byte("GET /api/v1/local/controller/probe HTTP/1.1\r\nHost: local\r\n\r\n"))
+			_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+			buf := make([]byte, 1)
+			if n, rerr := c.Read(buf); n > 0 || rerr == nil {
+				t.Fatalf("daemon answered a connection reported as uid %d (read %d bytes, err %v)", foreign, n, rerr)
+			}
 
-	c, err := net.Dial("unix", sock)
-	if err != nil {
-		t.Fatalf("dial daemon: %v", err)
-	}
-	defer func() { _ = c.Close() }()
-	_, _ = c.Write([]byte("GET /api/v1/local/controller/probe HTTP/1.1\r\nHost: local\r\n\r\n"))
-	_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
-	buf := make([]byte, 1)
-	if n, rerr := c.Read(buf); n > 0 || rerr == nil {
-		t.Fatalf("daemon answered a connection reported as uid %d (read %d bytes, err %v)", foreign, n, rerr)
-	}
-
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-	defer cancel()
-	select {
-	case <-refused:
-	case <-ctx.Done():
-		t.Fatal("daemon did not record the refusal")
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			select {
+			case <-refused:
+			case <-ctx.Done():
+				t.Fatal("daemon did not record the refusal")
+			}
+		})
 	}
 }
 
@@ -157,7 +160,7 @@ func TestDaemon_DropsAForeignUser(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		fmt.Fprintf(&logs, format+"\n", args...)
-	})
+	}).apiSock
 
 	// safety: loosen the file modes so only the credential check can refuse the
 	// helper, not the directory or socket permissions.
@@ -184,7 +187,7 @@ func TestDaemon_DropsAForeignUser(t *testing.T) {
 	}
 }
 
-func startLoggingDaemon(t *testing.T, logf func(format string, args ...any)) string {
+func startLoggingDaemon(t *testing.T, logf func(format string, args ...any)) layout {
 	t.Helper()
 	d, err := New(Config{Home: t.TempDir(), Version: "v1.0.0", Logf: logf})
 	if err != nil {
@@ -214,5 +217,5 @@ func startLoggingDaemon(t *testing.T, logf func(format string, args ...any)) str
 			t.Error("daemon did not stop after cancel")
 		}
 	})
-	return d.layout.apiSock
+	return d.layout
 }

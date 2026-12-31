@@ -140,7 +140,7 @@ func checkBlobDepcache(t testing.TB, ctx context.Context, root string, objects b
 	}
 	manifest := manifestHit.Record
 	var warnings []string
-	report := func(level, message string) {
+	report := func(level, message string, _ error) {
 		if level == "warn" {
 			warnings = append(warnings, message)
 		}
@@ -232,7 +232,7 @@ func restoreDepcache(ctx context.Context, cache nodehost.DepcacheRecords, input 
 	if err := os.RemoveAll(destination); err != nil {
 		return false, false, err
 	}
-	report := func(level, _ string) { warned = warned || level == "warn" }
+	report := func(level, _ string, _ error) { warned = warned || level == "warn" }
 	finish, err := cache.Prepare(ctx, input, job, report)
 	if err != nil {
 		return false, warned, err

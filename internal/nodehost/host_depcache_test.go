@@ -352,7 +352,7 @@ func checkDepcacheConfinement(t *testing.T, name, link string, symlink bool) {
 	}
 	backend.commit.Digest = outputDigest(archive.Bytes())
 	backend.values[backend.commit.Digest] = archive.Bytes()
-	quiet := func(string, string) {}
+	quiet := func(string, string, error) {}
 	if _, err := adapter.Prepare(t.Context(), input, job, quiet); err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +367,7 @@ func checkDepcacheCaptureConfinement(t *testing.T, spelling string, keyfile bool
 	input, adapter, backend, job := depcacheFixture(t)
 	workspace, outside := input.Entry.Directory, t.TempDir()
 	warnings := 0
-	report := func(level, message string) {
+	report := func(level, message string, _ error) {
 		if level == "warn" {
 			warnings++
 		}
@@ -489,7 +489,7 @@ func checkDepcacheUploadBinding(t *testing.T, field uint8, value string) {
 }
 
 func countCacheWarnings(count *int) CacheReporter {
-	return func(level, _ string) {
+	return func(level, _ string, _ error) {
 		if level == "warn" {
 			*count++
 		}

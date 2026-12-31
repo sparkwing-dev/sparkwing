@@ -351,6 +351,12 @@ func TestUnknownAccountHomeKeepsController(t *testing.T) {
 		f := &runtimeControllerFixture{}
 		r := newRuntimeFixture(t, f)
 		r.accountHome = func() (string, error) { return "", errors.New("account unavailable") }
+		var logged atomic.Bool
+		r.cfg.Admission.Logf = func(format string, args ...any) {
+			if strings.Contains(fmt.Sprintf(format, args...), "idle exit disabled: account unavailable") {
+				logged.Store(true)
+			}
+		}
 		if _, err := NewLocalLifecycle(r, nil).EnsureStarted(t.Context(), LocalStartOptions{Home: f.home, Version: "v1"}); err != nil {
 			t.Fatal(err)
 		}
@@ -358,6 +364,9 @@ func TestUnknownAccountHomeKeepsController(t *testing.T) {
 		synctest.Wait()
 		if status, _ := r.Status(t.Context()); !status.Running {
 			t.Fatal("unknown account home permitted idle retirement")
+		}
+		if !logged.Load() {
+			t.Fatal("nothing says why idle exit is disabled")
 		}
 	})
 }
@@ -668,6 +677,42 @@ func TestPrivateDrainLivenessFailureResumesIdleService(t *testing.T) {
 		case <-d.quit:
 		default:
 			t.Fatal("resumed idle watcher did not retire the controller")
+		}
+	})
+}
+
+func TestStoppedDrainSaysWhyItStillWaits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		logs := make(chan string, 16)
+		d, err := New(Config{Home: t.TempDir(), Logf: func(format string, args ...any) { logs <- fmt.Sprintf(format, args...) }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.draining = true
+		inspection := make(chan error, 4)
+		for _, text := range []string{"permission denied", "permission denied", "table unreadable"} {
+			inspection <- errors.New(text)
+		}
+		d.finishDrainWithProbe(t.Context(), localhostwire.LocalRunnerInstance{ID: "runner", PID: os.Getpid()}, func(localhostwire.LocalRunnerInstance) (bool, error) {
+			select {
+			case err := <-inspection:
+				return false, err
+			default:
+				return true, nil
+			}
+		})
+		time.Sleep(5 * time.Second)
+		d.shutdownWithReason("test cleanup")
+		synctest.Wait()
+		close(logs)
+		var waits []string
+		for line := range logs {
+			if strings.Contains(line, "still draining") {
+				waits = append(waits, line)
+			}
+		}
+		if len(waits) != 2 || !strings.Contains(waits[0], "permission denied") || !strings.Contains(waits[1], "table unreadable") {
+			t.Fatalf("drain logged %q, want each distinct cause once", waits)
 		}
 	})
 }

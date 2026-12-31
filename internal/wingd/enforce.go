@@ -1,10 +1,12 @@
 package wingd
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 
 	"github.com/sparkwing-dev/sparkwing/internal/admission"
+	"github.com/sparkwing-dev/sparkwing/internal/procgroup"
 )
 
 const cgroupCPUPeriodUS = 100000
@@ -97,7 +99,11 @@ func (d *Daemon) enforceHolderProcess(e holderEnforcement) {
 	if !granted {
 		return
 	}
-	if got, err := d.birthReader()(e.pid); err != nil || got != e.birth {
+	got, err := d.birthReader()(e.pid)
+	if err != nil && !errors.Is(err, procgroup.ErrProcessAbsent) {
+		d.cfg.logf("budget enforce: skipped run %s: cannot inspect pid %d: %v", e.runID, e.pid, err)
+	}
+	if err != nil || got != e.birth {
 		return
 	}
 	if d.enforceHolder != nil {

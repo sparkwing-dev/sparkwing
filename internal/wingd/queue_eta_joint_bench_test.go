@@ -40,7 +40,9 @@ func BenchmarkQueueETA(b *testing.B) {
 			for i := 0; i < b.N; i++ {
 				q := qs
 				q.Waiters = append([]wingwire.Waiter(nil), qs.Waiters...)
-				annotateQueueETA(&q, snap)
+				if err := annotateQueueETA(&q, snap); err != nil {
+					b.Fatal(err)
+				}
 			}
 		})
 	}

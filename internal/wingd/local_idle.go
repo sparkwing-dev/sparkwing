@@ -28,7 +28,11 @@ type idleConnectionKey struct{}
 
 func (r *localRuntime) privateIdleExit(ctx context.Context, session *localRuntimeSession) bool {
 	home, err := r.accountHome()
-	if err != nil || home == "" || paths.PathsAt(r.layout.home).IsDefaultForHome(home) || session.standalone {
+	if err != nil {
+		session.daemon.cfg.logf("cannot read the account home for %s; idle exit disabled: %v", r.layout.home, err)
+		return false
+	}
+	if home == "" || paths.PathsAt(r.layout.home).IsDefaultForHome(home) || session.standalone {
 		return false
 	}
 	if r.cfg.Installed != nil {
@@ -75,6 +79,9 @@ func (d *Daemon) watchPrivateIdle(ctx context.Context) {
 			LocalIdleActivity(context.Context) (LocalActivity, error)
 		}); ok {
 			activity, err := source.LocalIdleActivity(ctx)
+			if err != nil {
+				d.cfg.logf("cannot read local activity for %s; idle exit postponed: %v", d.layout.home, err)
+			}
 			if err != nil || activity != (LocalActivity{}) {
 				d.idleMu.Lock()
 				d.idleSince = time.Now()

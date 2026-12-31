@@ -33,10 +33,10 @@ func TestDeepQueueEstimateLeavesDaemonLockAvailable(t *testing.T) {
 	t.Cleanup(releaseEstimate)
 	finished := make(chan int, 1)
 	go func() {
-		qs := d.readQueueStateWithEstimator(func(qs *wingwire.QueueState, snap admission.Snapshot) {
+		qs := d.readQueueStateWithEstimator(func(qs *wingwire.QueueState, snap admission.Snapshot) error {
 			close(entered)
 			<-release
-			annotateQueueETA(qs, snap)
+			return annotateQueueETA(qs, snap)
 		})
 		finished <- len(qs.Waiters)
 	}()

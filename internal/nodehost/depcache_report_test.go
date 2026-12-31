@@ -1,12 +1,15 @@
 package nodehost
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
@@ -18,7 +21,7 @@ import (
 type cacheLine struct{ level, message string }
 
 func recordCacheLines(lines *[]cacheLine) CacheReporter {
-	return func(level, message string) { *lines = append(*lines, cacheLine{level, message}) }
+	return func(level, message string, _ error) { *lines = append(*lines, cacheLine{level, message}) }
 }
 
 func TestDepcacheReportsOneOutcomePerCache(t *testing.T) {
@@ -129,13 +132,76 @@ func TestCacheReporterWritesJobLogAndAnnotation(t *testing.T) {
 			return nil
 		},
 	}}
-	h.cacheReporter(t.Context(), &NodeInput{}, nil)("info", "cache npm: hit (key 0123456789ab); restored")
+	h.cacheReporter(t.Context(), &NodeInput{}, nil)("info", "cache npm: hit (key 0123456789ab); restored", nil)
 	if len(frames) != 1 || frames[0].Event != "cache" || frames[0].Level != "info" || frames[0].Message != "cache npm: hit (key 0123456789ab); restored" {
 		t.Fatalf("job log frames = %+v", frames)
 	}
 	if len(annotations) != 1 || annotations[0].Level != "info" || annotations[0].Message != frames[0].Message {
 		t.Fatalf("annotations = %+v", annotations)
 	}
+}
+
+func TestCacheFailureCauseReachesOnlyTheHostLog(t *testing.T) {
+	const cause = "refused at /srv/private with token hunter2"
+	for _, tc := range []struct {
+		name, line string
+		breakCache func(*DepcacheRecords, *depcacheBackendFixture, *nodewire.JobSpec)
+	}{
+		{"prepare", "preparation failed", func(adapter *DepcacheRecords, _ *depcacheBackendFixture, job *nodewire.JobSpec) {
+			job.Caches[0].Path, job.Caches[0].Resolver = "", "resolver"
+			adapter.Resolve = func(context.Context, NodeInput, nodewire.CacheSpec) (string, error) { return "", errors.New(cause) }
+		}},
+		{"restore", "restore failed", func(_ *DepcacheRecords, backend *depcacheBackendFixture, _ *nodewire.JobSpec) {
+			backend.onLookupDepcache = func(context.Context, blob.DepcacheLookup) (blob.DepcacheHit, error) {
+				return blob.DepcacheHit{}, errors.New(cause)
+			}
+		}},
+		{"save", "save failed", func(adapter *DepcacheRecords, _ *depcacheBackendFixture, _ *nodewire.JobSpec) {
+			adapter.Bind = func(context.Context, NodeInput, blob.DepcacheKey) (JobUpload, error) {
+				return JobUpload{}, errors.New(cause)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hostLog := captureHostLog(t)
+			input, adapter, backend, job := depcacheFixture(t)
+			tc.breakCache(&adapter, backend, &job)
+			var shown []string
+			h := &nodeExecutor{deps: ExecutorDependencies{
+				Masker:        testMasker("hunter2"),
+				PrepareCaches: adapter.Prepare,
+				Log: func(_ context.Context, _ NodeInput, frame nodewire.FrameLog) error {
+					shown = append(shown, frame.Message+string(frame.Attrs))
+					return nil
+				},
+				Annotate: func(_ context.Context, _ NodeInput, body nodewire.AnnotationRequest) error {
+					shown = append(shown, body.Annotation.Message)
+					return nil
+				},
+			}}
+			if _, err := h.layers(t.Context(), &input, job, func() (runstate.NodeResult, error) {
+				writeVendor(t, input.Entry.Directory)
+				return runstate.NodeResult{Outcome: runstate.NodeSuccess}, nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if len(shown) != 2 || !strings.Contains(shown[0], tc.line) || strings.Contains(strings.Join(shown, ""), "refused at") {
+				t.Errorf("user lines = %q, want %q without its cause", shown, tc.line)
+			}
+			if got := hostLog.String(); !strings.Contains(got, "refused at /srv/private") || strings.Contains(got, "hunter2") {
+				t.Errorf("host log = %q, want the masked cause", got)
+			}
+		})
+	}
+}
+
+func captureHostLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var log bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return &log
 }
 
 func TestCacheReporterUsesTheFinishingAttempt(t *testing.T) {
