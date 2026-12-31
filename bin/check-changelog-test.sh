@@ -68,8 +68,6 @@ for chart in sparkwing-full sparkwing-runner-bundle; do
   check_surface "charts/$chart/README.md" 0
 done
 check_surface charts/sparkwing-full/charts/sparkwing-runner-bundle-0.1.7.tgz 1
-check_surface internal/runners/k8s/k8s.go 1
-check_surface internal/runners/k8s/k8s_test.go 0
 check_surface internal/orchestrator/dispatch.go 0
 check_surface internal/configref/configref.go 0
 check_surface pkg/docs/mirror/guide.md 0

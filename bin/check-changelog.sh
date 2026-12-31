@@ -68,7 +68,6 @@ is_covered() {
   case "$f" in
     *_test.go)            return 1 ;;
     */testdata/*)         return 1 ;;
-    internal/runners/k8s/k8s.go) return 0 ;;
     internal/*)           return 1 ;;
     docs/*|examples/*)    return 1 ;;
     pkg/docs/mirror/*|pkg/docs/changelog.md) return 1 ;;
