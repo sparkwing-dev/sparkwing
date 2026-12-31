@@ -197,34 +197,33 @@ schema versions. This is separate from the `v1.0.0` API promise in
 
 ## Pre-release manicuring (what the agent does)
 
-Before cutting `vX.Y.Z`, the agent applies this rubric to `[Unreleased]`:
+Before cutting `vX.Y.Z`, the agent applies this rubric to the fragments in
+`docs/changes/` and `docs/migrations/unreleased/`:
 
-1. **Dedupe sub-headings.** Collapse multiple `### Added`/`### Changed`/
-   etc. into one block per category. Order: Added, Changed, Fixed,
-   Removed, Security, Docs.
-2. **Add scope prefixes.** Every bullet gets `**<scope>:**`. Existing
+1. **Add scope prefixes.** Every bullet gets `**<scope>:**`. Existing
    prose stays; only the prefix is added.
-3. **Surface breaking changes.** Every breaking entry gets the
+2. **Surface breaking changes.** Every breaking entry gets the
    `(Breaking)` marker inline after the scope.
-4. **Check the migration guide.** Each link a breaking entry carries
-   needs its H2 in `docs/migrations/_unreleased.md`. The release pipeline
-   rolls the file and the index; it refuses to tag when a link names no
-   section, because the prose is yours to write.
-5. **Optional polish.** Tighten prose; merge near-duplicate entries
-   (e.g., two `### Added` bullets for related work); pull pure
+3. **Check the migration guide.** Each link a breaking entry carries
+   needs its H2 in a `docs/migrations/unreleased/` fragment. The release
+   pipeline rolls the guide and the index; it refuses to tag when a link
+   names no section, because the prose is yours to write.
+4. **Optional polish.** Tighten prose; merge near-duplicate entries
+   (e.g., two `### Added` fragments for related work); pull pure
    internal-cleanup entries that don't belong (those are dev-facing,
    not adopter-facing).
 
-The release pipeline (`sparkwing run release -- --version vX.Y.Z`) then
-takes over: validates `[vX.Y.Z]` doesn't exist yet, renames
-`[Unreleased]` to `[vX.Y.Z] - YYYY-MM-DD`, rolls
-`docs/migrations/_unreleased.md` to `vX.Y.Z.md` with its index row and
-repoints the section's `(Breaking)` links at it, commits all of that as
-one change, pushes branch + tag, GH Actions extracts the section as the
-GitHub Release body. `--dry-run` prints what it would rename, repoint
-and index without writing anything. The workflow's `release-verify`
-stage judges the same on the tagged source, so a tag pushed by hand is
-held to it too.
+The release pipeline (`sparkwing run release -- --version vX.Y.Z`) then takes
+over: validates `[vX.Y.Z]` doesn't exist yet, renames `[Unreleased]` to
+`[vX.Y.Z] - YYYY-MM-DD`, rolls `docs/migrations/_unreleased.md` to `vX.Y.Z.md`
+with its index row and repoints the section's `(Breaking)` links at it, commits
+all of that as one release commit, tags it, pushes a merge of it into `main`
+with the tag, and GH Actions extracts the section as the GitHub Release body.
+`--dry-run` prints what it would rename, repoint and index without writing
+anything.
+
+The hosted workflow does not run the release checks. Before pushing a tag by
+hand, run `sparkwing run release-verify -- --version vX.Y.Z` on its source.
 
 ## Unreleased links
 
