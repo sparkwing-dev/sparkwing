@@ -749,7 +749,12 @@ export interface RunLogSearchResponse {
   query: string;
   results: RunLogMatch[];
   total: number;
+  // An older controller omits it.
+  skipped_logs?: number;
 }
+
+// Longer than the controller's own search limit, so its partial answer arrives before the browser gives up.
+const SEARCH_TIMEOUT_MS = 20_000;
 
 export async function searchRunLogs(
   runID: string,
@@ -757,7 +762,7 @@ export async function searchRunLogs(
   limit = 500,
 ): Promise<RunLogSearchResponse> {
   const params = new URLSearchParams({ q: query, limit: String(limit) });
-  return readJSON(`/api/v1/runs/${pathSegment(runID)}/logs/search?${params}`, "Searching logs");
+  return readJSON(`/api/v1/runs/${pathSegment(runID)}/logs/search?${params}`, "Searching logs", { timeoutMs: SEARCH_TIMEOUT_MS });
 }
 
 export function getNodeStreamUrl(runID: string, nodeID: string): string {
@@ -780,6 +785,7 @@ export interface RunsGrepResponse {
   total: number;
   runs_scanned: number;
   runs_matching: number;
+  skipped_logs?: number;
   next_cursor?: { after_id: string; after_started_at: string };
 }
 
@@ -797,6 +803,10 @@ export interface RunsGrepOpts {
   limit?: number;
   maxMatches?: number;
   after?: { after_id: string; after_started_at: string };
+}
+
+export function skippedLogsNote(skipped: number): string {
+  return skipped > 0 ? `${skipped} job log${skipped === 1 ? "" : "s"} could not be searched in full` : "";
 }
 
 export async function searchRunsGrep(
@@ -821,7 +831,7 @@ export async function searchRunsGrep(
     params.set("after_id", opts.after.after_id);
     params.set("after_started_at", opts.after.after_started_at);
   }
-  return readJSON(`/api/v1/runs/grep?${params}`, "Searching runs");
+  return readJSON(`/api/v1/runs/grep?${params}`, "Searching runs", { timeoutMs: SEARCH_TIMEOUT_MS });
 }
 
 export function getRunEventsStreamUrl(runID: string): string {

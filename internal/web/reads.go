@@ -490,10 +490,9 @@ func RunLogsSearchHandler(b backend.Backend, bounds SearchBounds) http.HandlerFu
 		}
 		// perf: fan out per-node reads; each ReadNodeLog is an independent storage read.
 		type nodeResult struct {
-			matches   []match
-			count     int
-			order     int
-			truncated bool
+			matches []match
+			count   int
+			skipped bool
 		}
 		const fanout = 8
 		sem := make(chan struct{}, fanout)
@@ -512,17 +511,18 @@ func RunLogsSearchHandler(b backend.Backend, bounds SearchBounds) http.HandlerFu
 			go func(ctx context.Context, i int, nodeID string) {
 				defer wg.Done()
 				defer func() { <-sem }()
+				results[i].skipped = true
 				if ctx.Err() != nil || budget.stopped.Load() != nil {
 					return
 				}
 				content, err := b.ReadNodeLog(ctx, runID, nodeID, backend.ReadOpts{})
-				if err != nil || len(content) == 0 || !budget.spend(len(content)) {
+				if err != nil || !budget.spend(len(content)) {
 					return
 				}
 				sc := bufio.NewScanner(bytes.NewReader(content))
 				sc.Buffer(make([]byte, 1<<16), 1<<20)
 				displayLine := 0
-				local := nodeResult{order: i}
+				var local nodeResult
 				for sc.Scan() {
 					raw := sc.Text()
 					body, ok := displayBodyForLogLine(raw)
@@ -542,17 +542,18 @@ func RunLogsSearchHandler(b backend.Backend, bounds SearchBounds) http.HandlerFu
 						})
 					}
 				}
-				local.truncated = errors.Is(sc.Err(), bufio.ErrTooLong)
+				local.skipped = sc.Err() != nil
 				results[i] = local
 			}(ctx, i, n.NodeID)
 		}
 		wg.Wait()
 		matches := make([]match, 0, 64)
-		total := 0
-		truncated := false
+		total, skipped := 0, 0
 		for _, res := range results {
 			total += res.count
-			truncated = truncated || res.truncated
+			if res.skipped {
+				skipped++
+			}
 			for _, m := range res.matches {
 				if len(matches) >= limit {
 					break
@@ -561,10 +562,11 @@ func RunLogsSearchHandler(b backend.Backend, bounds SearchBounds) http.HandlerFu
 			}
 		}
 		reply := map[string]any{
-			"query":     q,
-			"results":   matches,
-			"total":     total,
-			"truncated": truncated,
+			"query":        q,
+			"results":      matches,
+			"total":        total,
+			"skipped_logs": skipped,
+			"truncated":    skipped > 0,
 		}
 		if stopped := budget.reason(ctx, bounds.Timeout); stopped != "" {
 			reply["truncated"], reply["stopped"] = true, stopped
@@ -662,9 +664,7 @@ func RunsGrepHandler(b backend.Backend, bounds SearchBounds) http.HandlerFunc {
 			runs = kept
 		}
 		var matches []match
-		total := 0
-		truncated := false
-		searched := 0
+		total, skipped, searched := 0, 0, 0
 		runsMeta := make(map[string]*store.Run)
 		ctx := r.Context()
 		if bounds.Timeout > 0 {
@@ -673,40 +673,24 @@ func RunsGrepHandler(b backend.Backend, bounds SearchBounds) http.HandlerFunc {
 			defer cancel()
 		}
 		budget := &searchBudget{maxBytes: bounds.MaxBytes}
-		var last *store.Run
-		for _, run := range runs {
-			if ctx.Err() != nil || budget.stopped.Load() != nil || (maxMatches > 0 && len(matches) >= maxMatches) {
-				truncated = true
-				more = true
-				break
-			}
-			last = run
+		stopped := func() bool { return ctx.Err() != nil || budget.stopped.Load() != nil }
+		searchRun := func(run *store.Run) (found []match, count, unread int, err error) {
 			nodes, err := b.ListNodes(ctx, run.ID)
 			if err != nil {
-				truncated = true
-				continue
+				return nil, 0, 0, err
 			}
-			searched++
-			for _, node := range nodes {
-				if maxMatches > 0 && len(matches) >= maxMatches {
-					truncated = true
-					break
+			for i, node := range nodes {
+				if stopped() {
+					return found, count, unread + len(nodes) - i, nil
 				}
 				content, err := b.ReadNodeLog(ctx, run.ID, node.NodeID, backend.ReadOpts{})
-				if err != nil {
-					truncated = true
-					continue
-				}
-				if !budget.spend(len(content)) {
-					truncated = true
-					break
-				}
-				if len(content) == 0 {
+				if err != nil || !budget.spend(len(content)) {
+					unread++
 					continue
 				}
 				sc := bufio.NewScanner(bytes.NewReader(content))
 				sc.Buffer(make([]byte, 1<<16), 1<<20)
-				displayLine := 0
+				displayLine, inJob := 0, 0
 				for sc.Scan() {
 					d := parseDisplayLine(sc.Text())
 					if !d.show {
@@ -716,15 +700,39 @@ func RunsGrepHandler(b backend.Backend, bounds SearchBounds) http.HandlerFunc {
 					if !strings.Contains(strings.ToLower(d.body), needle) {
 						continue
 					}
-					total++
-					matches = append(matches, match{RunID: run.ID, Pipeline: run.Pipeline, NodeID: node.NodeID, StepID: d.step, Line: displayLine, Content: d.body})
-					runsMeta[run.ID] = run
-					if maxMatches > 0 && len(matches) >= maxMatches {
-						truncated = true
-						break
+					inJob++
+					if maxMatches == 0 || inJob <= maxMatches {
+						found = append(found, match{RunID: run.ID, Pipeline: run.Pipeline, NodeID: node.NodeID, StepID: d.step, Line: displayLine, Content: d.body})
 					}
 				}
-				truncated = truncated || errors.Is(sc.Err(), bufio.ErrTooLong)
+				count += inJob
+				if sc.Err() != nil {
+					unread++
+				}
+			}
+			return found, count, unread, nil
+		}
+		var last *store.Run
+		for _, run := range runs {
+			if stopped() || (maxMatches > 0 && len(matches) >= maxMatches) {
+				more = true
+				break
+			}
+			found, count, unread, err := searchRun(run)
+			// safety: a page's first run is kept even when cut short; dropping it would return the same cursor again.
+			if last != nil && (err != nil || stopped()) {
+				more = true
+				break
+			}
+			if err != nil {
+				apierrhttp.WriteError(w, http.StatusInternalServerError, err)
+				return
+			}
+			last = run
+			searched++
+			matches, total, skipped = append(matches, found...), total+count, skipped+unread
+			if len(found) > 0 {
+				runsMeta[run.ID] = run
 			}
 		}
 		body := map[string]any{
@@ -734,7 +742,8 @@ func RunsGrepHandler(b backend.Backend, bounds SearchBounds) http.HandlerFunc {
 			"total":         total,
 			"runs_scanned":  searched,
 			"runs_matching": len(runs),
-			"truncated":     truncated,
+			"skipped_logs":  skipped,
+			"truncated":     more || skipped > 0 || total > len(matches),
 		}
 		if stopped := budget.reason(ctx, bounds.Timeout); stopped != "" {
 			body["truncated"], body["stopped"] = true, stopped

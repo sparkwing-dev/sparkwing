@@ -53,6 +53,7 @@ import {
   retryRun,
   TriggerRunError,
   searchRunLogs,
+  skippedLogsNote,
   searchRunsGrep,
 } from "@/lib/api";
 import { useRunEvents } from "@/lib/useRunEvents";
@@ -1617,6 +1618,7 @@ function searchFilterValues(raw: string): string[] {
 }
 
 const SEARCH_RUNS_PER_REQUEST = 200;
+const SEARCH_MATCHES_PER_JOB = 10;
 
 function RunsSearchView({ pivotTabs }: { pivotTabs: React.ReactNode }) {
   const router = useRouter();
@@ -1656,6 +1658,8 @@ function RunsSearchView({ pivotTabs }: { pivotTabs: React.ReactNode }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [runsScanned, setRunsScanned] = useState(0);
+  const [matchTotal, setMatchTotal] = useState(0);
+  const [skippedLogs, setSkippedLogs] = useState(0);
   const [nextCursor, setNextCursor] = useState<RunsGrepResponse["next_cursor"]>();
   const searchGeneration = useRef(0);
   const runGrep = useCallback(
@@ -1709,13 +1713,15 @@ function RunsSearchView({ pivotTabs }: { pivotTabs: React.ReactNode }) {
           shaPrefixes: commits,
           since: sinceVal === "all" ? undefined : sinceVal,
           limit: SEARCH_RUNS_PER_REQUEST,
-          maxMatches: 10,
+          maxMatches: SEARCH_MATCHES_PER_JOB,
           after,
         });
         if (generation !== searchGeneration.current) return;
         setResults((prev) => [...(after ? (prev ?? []) : []), ...(resp.matches ?? [])]);
         setRunsMap((prev) => ({ ...(after ? prev : {}), ...(resp.runs ?? {}) }));
         setRunsScanned((prev) => (after ? prev : 0) + resp.runs_scanned);
+        setMatchTotal((prev) => (after ? prev : 0) + resp.total);
+        setSkippedLogs((prev) => (after ? prev : 0) + (resp.skipped_logs ?? 0));
         setNextCursor(resp.next_cursor);
       } catch (e) {
         if (generation !== searchGeneration.current) return;
@@ -1814,6 +1820,11 @@ function RunsSearchView({ pivotTabs }: { pivotTabs: React.ReactNode }) {
     </button>
   );
   const scannedNote = `searched ${runsScanned} run${runsScanned === 1 ? "" : "s"}${nextCursor ? "; older runs not searched yet" : ", every matching run"}`;
+  const skippedNote = skippedLogs > 0 && (
+    <div role="status" className="text-[var(--warning)]">
+      {skippedLogsNote(skippedLogs)}, so matches may be missing.
+    </div>
+  );
   const visibleResults = results;
   const byRun = new Map<string, RunsGrepMatch[]>();
   const runOrder: string[] = [];
@@ -1916,6 +1927,7 @@ function RunsSearchView({ pivotTabs }: { pivotTabs: React.ReactNode }) {
         {visibleResults !== null && visibleResults.length === 0 && !loading && !error && (
           <div className="text-xs text-[var(--muted)]">
             no matches; {scannedNote}
+            {skippedNote}
             <div>{olderButton}</div>
           </div>
         )}
@@ -1923,7 +1935,9 @@ function RunsSearchView({ pivotTabs }: { pivotTabs: React.ReactNode }) {
           <>
             <div className="text-[10px] text-[var(--muted)] font-mono mb-2">
               {visibleResults.length} match{visibleResults.length === 1 ? "" : "es"} across{" "}
-              {byRun.size} run{byRun.size === 1 ? "" : "s"}; {scannedNote}
+              {byRun.size} run{byRun.size === 1 ? "" : "s"}
+              {matchTotal > visibleResults.length && ` (the first ${SEARCH_MATCHES_PER_JOB} of each job; ${matchTotal} in all)`}; {scannedNote}
+              {skippedNote}
             </div>
             <div className="flex flex-col gap-3">
               {runOrder.map((runID) => {
@@ -2817,6 +2831,7 @@ function RunDetailPane({
   const [findLogResults, setFindLogResults] = useState<RunLogMatch[]>([]);
   const [findLogTotal, setFindLogTotal] = useState(0);
   const [findLogSearching, setFindLogSearching] = useState(false);
+  const [findLogSkipped, setFindLogSkipped] = useState(0);
   const [findLogError, setFindLogError] = useState<string | null>(null);
   useEffect(() => {
     const q = findQuery.trim();
@@ -2826,6 +2841,7 @@ function RunDetailPane({
         if (cancelled) return;
         setFindLogResults([]);
         setFindLogTotal(0);
+        setFindLogSkipped(0);
         setFindLogError(null);
         setFindLogSearching(false);
       });
@@ -2839,17 +2855,20 @@ function RunDetailPane({
     const t = setTimeout(async () => {
       let found: RunLogMatch[] = [];
       let total = 0;
+      let skipped = 0;
       let failure: string | null = null;
       try {
         const resp = await searchRunLogs(run.id, q, 500);
         found = resp.results || [];
         total = resp.total || 0;
+        skipped = resp.skipped_logs ?? 0;
       } catch (e) {
         failure = e instanceof Error ? e.message : String(e);
       }
       if (cancelled) return;
       setFindLogResults(found);
       setFindLogTotal(total);
+      setFindLogSkipped(skipped);
       setFindLogError(failure);
       setFindLogSearching(false);
     }, 250);
@@ -3385,6 +3404,11 @@ function RunDetailPane({
                 return `${findCursor + 1}/${total}`;
               })()}
             </span>
+            {effectiveTab === "logs" && !findLogSearching && findLogSkipped > 0 && (
+              <span role="status" title={`${skippedLogsNote(findLogSkipped)}, so matches may be missing.`} className="text-[var(--warning)]">
+                partial
+              </span>
+            )}
             <button
               onClick={prevFind}
               title="previous match (Shift+Enter)"
