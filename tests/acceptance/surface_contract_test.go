@@ -201,7 +201,7 @@ func TestSurfaceRunObservationTransport(t *testing.T) {
 			case "/api/v1/runs/412/steps":
 				body = `{"steps":[{"job_id":"build","id":"compile","label":"Compile","attempt":2,"status":"finished","outcome":"success"}]}`
 			case "/api/v1/runs/412/receipt":
-				body = `{"run_id":"r1","pipeline":"check","git_sha":"abc","status":"success","duration_ms":1,"identity":{"pipeline_version_hash":"version","inputs_hash":"public","plan_hash":"plan","outputs_hash":{}},"steps":[],"cost":{"currency":"USD","compute_cents":5,"rate_source":"ledger","settled":true},"receipt_sha":"authoritative"}`
+				body = `{"run_id":"r1","pipeline":"check","git_sha":"abc","status":"success","duration_ms":1,"identity":{"pipeline_version_hash":"version","inputs_hash":"public","plan_hash":"plan","outputs_hash":{}},"steps":[],"receipt_sha":"authoritative"}`
 			default:
 				t.Fatalf("unexpected observation %s", req.URL)
 			}
@@ -218,7 +218,7 @@ func TestSurfaceRunObservationTransport(t *testing.T) {
 			t.Fatalf("step projection: %+v %v", steps, err)
 		}
 		receipt, err := reader.ReadReceipt(t.Context(), "412")
-		if err != nil || receipt.ReceiptSHA != "authoritative" || receipt.Cost.ComputeCents != 5 || !receipt.Cost.Settled {
+		if err != nil || receipt.ReceiptSHA != "authoritative" {
 			t.Fatalf("receipt projection: %+v %v", receipt, err)
 		}
 		if !reflect.DeepEqual(calls, []string{"/api/v1/runs?limit=20&parent_run_id=412", "/api/v1/runs/412/steps", "/api/v1/runs/412/receipt"}) {

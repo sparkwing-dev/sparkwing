@@ -90,9 +90,6 @@ type Server struct {
 
 	secretsCipher Cipher
 
-	costPerRunnerHour float64
-	costRateSource    string
-
 	bucketUsageStore storage.UsageReporter
 	logRetention     map[store.Team]int
 	egress           *egress.Meter

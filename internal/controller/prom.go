@@ -148,10 +148,7 @@ var (
 	)
 )
 
-const (
-	placementLocal = "local"
-	placementCloud = "cloud"
-)
+const placementCloud = "cloud"
 
 // safety: the window sparkwing_active_runners already reports, so the two
 // liveness series answer the same question.
@@ -626,7 +623,7 @@ var (
 
 	nodeSecondsDesc = prometheus.NewDesc(
 		"sparkwing_node_seconds_total",
-		"Node execution seconds, by placement. The cloud series is the seconds the ledger has finished charging for, which is the billing line; the local series counts what this controller process settled for unmetered credentials.",
+		"Node execution seconds, by placement. The cloud series is the seconds the ledger has finished charging for, which is the billing line.",
 		[]string{"placement"}, nil,
 	)
 )
@@ -685,20 +682,9 @@ func (creditsCollector) Collect(ch chan<- prometheus.Metric) {
 // still reports the seconds it was billed for.
 type nodeSecondsCollector struct{}
 
-var localNodeSeconds atomic.Uint64
-
-func addLocalNodeSeconds(seconds float64) {
-	if seconds <= 0 {
-		return
-	}
-	localNodeSeconds.Add(uint64(seconds * 1000))
-}
-
 func (nodeSecondsCollector) Describe(ch chan<- *prometheus.Desc) { ch <- nodeSecondsDesc }
 
 func (nodeSecondsCollector) Collect(ch chan<- prometheus.Metric) {
-	ch <- prometheus.MustNewConstMetric(nodeSecondsDesc, prometheus.CounterValue,
-		float64(localNodeSeconds.Load())/1000, placementLocal)
 	ch <- prometheus.MustNewConstMetric(nodeSecondsDesc, prometheus.CounterValue,
 		float64(ledgerSnapshot.get().SettledSeconds), placementCloud)
 }

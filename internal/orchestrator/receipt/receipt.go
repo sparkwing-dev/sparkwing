@@ -11,7 +11,7 @@ import (
 )
 
 // BuildReceipt hashes a redacted reporting view and its job observations.
-func BuildReceipt(run *store.Run, nodes []*store.Node, rate float64, rateSource string) controllerwire.Receipt {
+func BuildReceipt(run *store.Run, nodes []*store.Node) controllerwire.Receipt {
 	if run == nil {
 		return controllerwire.Receipt{}
 	}
@@ -28,7 +28,6 @@ func BuildReceipt(run *store.Run, nodes []*store.Node, rate float64, rateSource 
 	}
 	r.Identity = buildIdentity(run, nodes)
 	r.Steps = buildSteps(nodes)
-	r.Cost = buildCost(nodes, rate, rateSource)
 	r.ReceiptSHA = computeReceiptSHA(r)
 	return r
 }
@@ -103,34 +102,6 @@ func stepOutcome(n *store.Node) string {
 		return "skipped"
 	}
 	return n.Status
-}
-
-func buildCost(nodes []*store.Node, rate float64, rateSource string) controllerwire.ReceiptCost {
-	c := controllerwire.ReceiptCost{Currency: "USD", RateSource: rateSource, Settled: false}
-	if rate <= 0 {
-		return c
-	}
-	var totalSec float64
-	for _, n := range nodes {
-		if n.StartedAt == nil || n.FinishedAt == nil {
-			continue
-		}
-		switch n.Outcome {
-		case "skipped", "cancelled":
-			continue
-		}
-		d := n.FinishedAt.Sub(*n.StartedAt).Seconds()
-		if d <= 0 {
-			continue
-		}
-		totalSec += d
-	}
-	if totalSec <= 0 {
-		return c
-	}
-	dollars := (totalSec / 3600.0) * rate
-	c.ComputeCents = int64(dollars*100 + 0.5)
-	return c
 }
 
 func computeReceiptSHA(r controllerwire.Receipt) string {

@@ -698,7 +698,7 @@ backend you run (e.g. Tempo for traces, Loki for logs).
 | `sparkwing_claim_empty_total` | Counter | `claimant` | Queued claim polls that matched no unit, by claimant (`launcher`, `runner`, `here`). A launcher that only polls empty while runs wait matches none of their units |
 | `sparkwing_runners_live` | Gauge | `label_set` | Runners that polled for a claim inside the liveness window, by the label set they advertised |
 | `sparkwing_live_runners` | Gauge | (none) | Runners that polled for a claim inside the liveness window, across every label set |
-| `sparkwing_node_seconds_total` | Counter | `placement` | Node execution seconds: `cloud` is what the ledger has finished charging for, `local` is what this controller process settled for unmetered credentials |
+| `sparkwing_node_seconds_total` | Counter | `placement` | Node execution seconds. The one placement is `cloud`, what the ledger has finished charging for |
 | `sparkwing_credits_balance_micro` | Gauge | (none) | Micro-credits left to spend |
 | `sparkwing_credits_granted_micro_total` | Counter | `kind` | Micro-credits granted over the ledger's life, by whether the operator paid for the grant (`free`, `paid`) |
 | `sparkwing_credits_reversed_micro_total` | Counter | (none) | Micro-credits refunded payments took back out of the ledger, reported positive; a reversal never joins the granted series, so summing that series over `kind` stays the money paid in |
@@ -720,15 +720,10 @@ node setup the platform fails before execution, and a trigger claim requeued
 before its run started, which also returns what its heartbeats charged. A node stopped
 by a funding refusal settles at its drain deadline at the latest.
 
-The `local` series counts what this controller process settled for an unmetered
-credential, read from the claiming credential recorded on the node, and it
-restarts at zero with the process. A node whose claiming credential has since
-been revoked counts under neither placement, because guessing would bill the
-operator's own capacity for cloud work. Only a metered credential moves
+Only a metered credential moves
 credits, so the `sparkwing_credits_*` totals are paid work by construction and
 carry no free-versus-paid split; the split an operator wants is
-`sparkwing_node_seconds_total{placement}` for work and
-`sparkwing_credits_granted_micro_total{kind}` for funding.
+`sparkwing_credits_granted_micro_total{kind}`, for funding.
 
 Per-run and per-team attribution lives in the ledger, not in the metrics:
 `GET /api/v1/credits/history` returns each charge with its run and node. A run

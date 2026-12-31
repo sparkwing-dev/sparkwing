@@ -49,7 +49,7 @@ func TestBuildReceipt_SuccessRun(t *testing.T) {
 		node("deploy", "success", start.Add(5*time.Second), 7*time.Second, []byte(`{"ok":true}`), "build"),
 	}
 
-	r := receipt.BuildReceipt(run, nodes, 0.05, "profile:test (cost_per_runner_hour=$0.05)")
+	r := receipt.BuildReceipt(run, nodes)
 
 	if r.RunID != "run-fixed-1" || r.Pipeline != "deploy" || r.Status != "success" {
 		t.Fatalf("header fields wrong: %+v", r)
@@ -72,15 +72,6 @@ func TestBuildReceipt_SuccessRun(t *testing.T) {
 	if r.Identity.OutputsHash["build"] == "" || r.Identity.OutputsHash["deploy"] == "" {
 		t.Fatalf("outputs_hash missing entries: %+v", r.Identity.OutputsHash)
 	}
-	if r.Cost.Currency != "USD" {
-		t.Fatalf("currency = %q, want USD", r.Cost.Currency)
-	}
-	if r.Cost.ComputeCents < 0 {
-		t.Fatalf("compute_cents = %d, expected >= 0", r.Cost.ComputeCents)
-	}
-	if r.Cost.Settled {
-		t.Fatalf("settled should default false until cloud-billing reconciliation")
-	}
 	if !strings.HasPrefix(r.ReceiptSHA, "sha256:") {
 		t.Fatalf("receipt_sha empty / wrong prefix: %q", r.ReceiptSHA)
 	}
@@ -96,7 +87,7 @@ func TestBuildReceipt_FailedRunWithOnFailureStep(t *testing.T) {
 		node("notify", "success", start.Add(3*time.Second), 1*time.Second, []byte(`{"sent":true}`), "build"),
 	}
 
-	r := receipt.BuildReceipt(run, nodes, 0, "profile:test")
+	r := receipt.BuildReceipt(run, nodes)
 	if r.Status != "failed" {
 		t.Fatalf("status = %q, want failed", r.Status)
 	}
@@ -128,7 +119,7 @@ func TestBuildReceipt_SkippedSteps(t *testing.T) {
 		node("build", "success", start, 4*time.Second, []byte(`{"img":"x"}`)),
 		skipped,
 	}
-	r := receipt.BuildReceipt(run, nodes, 1.0, "profile:test")
+	r := receipt.BuildReceipt(run, nodes)
 	if r.Steps[1].Outcome != "skipped" {
 		t.Fatalf("step[1] outcome = %q, want skipped", r.Steps[1].Outcome)
 	}
@@ -137,39 +128,6 @@ func TestBuildReceipt_SkippedSteps(t *testing.T) {
 	}
 	if r.Steps[1].SkipReason != "skipped: pre-condition false" {
 		t.Fatalf("skip_reason = %q", r.Steps[1].SkipReason)
-	}
-	if r.Cost.ComputeCents != 0 {
-		t.Fatalf("compute_cents = %d, want 0 (sub-cent rounded)", r.Cost.ComputeCents)
-	}
-}
-
-func TestBuildReceipt_ZeroRateProfile(t *testing.T) {
-	t.Parallel()
-	run := fixedRun()
-	start := run.StartedAt
-	nodes := []*store.Node{
-		node("build", "success", start, 1*time.Hour, nil),
-	}
-	r := receipt.BuildReceipt(run, nodes, 0, "profile:test")
-	if r.Cost.ComputeCents != 0 {
-		t.Fatalf("compute_cents = %d at rate=0, want 0", r.Cost.ComputeCents)
-	}
-	if r.Cost.Currency != "USD" {
-		t.Fatalf("currency = %q", r.Cost.Currency)
-	}
-}
-
-func TestBuildReceipt_NonZeroRateProduces_PositiveCost(t *testing.T) {
-	t.Parallel()
-	run := fixedRun()
-	start := run.StartedAt
-	nodes := []*store.Node{
-		node("build", "success", start, 1*time.Hour, nil),
-		node("deploy", "success", start.Add(1*time.Hour), 1*time.Hour, nil, "build"),
-	}
-	r := receipt.BuildReceipt(run, nodes, 0.05, "profile:test")
-	if r.Cost.ComputeCents != 10 {
-		t.Fatalf("compute_cents = %d, want 10 (2h × $0.05/hr)", r.Cost.ComputeCents)
 	}
 }
 
@@ -181,8 +139,8 @@ func TestBuildReceipt_ReceiptSHAStableAcrossRecomputes(t *testing.T) {
 		node("build", "success", start, 3*time.Second, []byte(`{"out":1}`)),
 		node("deploy", "success", start.Add(3*time.Second), 2*time.Second, []byte(`{"out":2}`), "build"),
 	}
-	r1 := receipt.BuildReceipt(run, nodes, 0.05, "profile:test")
-	r2 := receipt.BuildReceipt(run, nodes, 0.05, "profile:test")
+	r1 := receipt.BuildReceipt(run, nodes)
+	r2 := receipt.BuildReceipt(run, nodes)
 	if r1.ReceiptSHA == "" {
 		t.Fatalf("receipt_sha empty")
 	}
@@ -191,7 +149,7 @@ func TestBuildReceipt_ReceiptSHAStableAcrossRecomputes(t *testing.T) {
 	}
 	run2 := *run
 	run2.Args = map[string]string{"env": "stage"}
-	r3 := receipt.BuildReceipt(&run2, nodes, 0.05, "profile:test")
+	r3 := receipt.BuildReceipt(&run2, nodes)
 	if r1.ReceiptSHA == r3.ReceiptSHA {
 		t.Fatalf("receipt_sha did not change when inputs changed")
 	}
@@ -199,7 +157,7 @@ func TestBuildReceipt_ReceiptSHAStableAcrossRecomputes(t *testing.T) {
 
 func TestBuildReceipt_NilRunReturnsZeroValue(t *testing.T) {
 	t.Parallel()
-	r := receipt.BuildReceipt(nil, nil, 0, "")
+	r := receipt.BuildReceipt(nil, nil)
 	if r.RunID != "" || r.ReceiptSHA != "" {
 		t.Fatalf("nil run should produce zero Receipt, got %+v", r)
 	}
@@ -211,7 +169,7 @@ func TestBuildReceipt_UnsuppliedSecretKeepsInputsHash(t *testing.T) {
 		"args":                        map[string]string{"env": "prod", "tag": "v1.2.3"},
 		store.InvocationSecretArgsKey: []string{"token"},
 	}
-	rec := receipt.BuildReceipt(run, nil, 0, "")
+	rec := receipt.BuildReceipt(run, nil)
 	if rec.Identity.InputsHash == "" {
 		t.Fatal("optional secret was not supplied, but receipt inputs_hash is empty")
 	}
@@ -220,7 +178,7 @@ func TestBuildReceipt_UnsuppliedSecretKeepsInputsHash(t *testing.T) {
 func TestBuildReceiptUnclassifiedArgsHaveNoHash(t *testing.T) {
 	run := fixedRun()
 	run.Invocation = nil
-	rec := receipt.BuildReceipt(run, nil, 0, "")
+	rec := receipt.BuildReceipt(run, nil)
 	if rec.Identity.InputsHash != "" {
 		t.Fatal("unknown classification created an input hash")
 	}
