@@ -130,17 +130,20 @@ describe("team slugs", () => {
     assert.equal(teams.teamSlugProblem("acme-ci"), null);
     assert.match(teams.teamSlugProblem("Acme") ?? "", /lowercase/);
     assert.match(teams.teamSlugProblem("-acme") ?? "", /Start and end/);
-    assert.match(teams.teamSlugProblem("a") ?? "", /2 to 40/);
     assert.match(teams.teamSlugProblem("acme.io") ?? "", /lowercase/);
+  });
+
+  it("accepts 3 to 30 characters, the controller's bounds", () => {
+    assert.equal(teams.teamSlugProblem("x".repeat(2)), "Use 3 to 30 characters.");
+    assert.equal(teams.teamSlugProblem("x".repeat(3)), null);
+    assert.equal(teams.teamSlugProblem("x".repeat(30)), null);
+    assert.equal(teams.teamSlugProblem("x".repeat(31)), "Use 3 to 30 characters.");
   });
 
   it("derives a slug from a display name", () => {
     assert.equal(teams.slugFromName("Ada's Space"), "ada-s-space");
     assert.equal(teams.slugFromName("  Café Ops  "), "cafe-ops");
-    assert.equal(
-      teams.teamSlugProblem(teams.slugFromName("x".repeat(80))),
-      null,
-    );
+    assert.equal(teams.slugFromName("x".repeat(80)), "x".repeat(30));
   });
 });
 

@@ -78,9 +78,14 @@ export function isLastOwner(
   return owners.length === 1 && owners[0].user_id === userID;
 }
 
+const SLUG_MIN_LENGTH = 3; // the controller refuses a shorter slug
+export const SLUG_MAX_LENGTH = 30; // the controller refuses a longer slug
+
 // The store keys tenants by slug and uses it in hostnames, so it is DNS-safe.
 export function teamSlugProblem(slug: string): string | null {
-  if (slug.length < 2 || slug.length > 40) return "Use 2 to 40 characters.";
+  if (slug.length < SLUG_MIN_LENGTH || slug.length > SLUG_MAX_LENGTH) {
+    return `Use ${SLUG_MIN_LENGTH} to ${SLUG_MAX_LENGTH} characters.`;
+  }
   if (!/^[a-z0-9-]+$/.test(slug)) {
     return "Use lowercase letters, digits and dashes.";
   }
@@ -97,7 +102,7 @@ export function slugFromName(name: string): string {
     .replace(/[̀-ͯ]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 40)
+    .slice(0, SLUG_MAX_LENGTH)
     .replace(/-+$/g, "");
 }
 

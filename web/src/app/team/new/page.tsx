@@ -11,7 +11,12 @@ import {
   quietButtonClass,
 } from "@/components/TeamShell";
 import { toast } from "@/components/Toasts";
-import { createTeam, slugFromName, teamSlugProblem } from "@/lib/teams";
+import {
+  createTeam,
+  SLUG_MAX_LENGTH,
+  slugFromName,
+  teamSlugProblem,
+} from "@/lib/teams";
 import { createdNotice } from "@/lib/teamNotice";
 import { refreshTeamState, useTeamState } from "@/lib/useTeam";
 
@@ -91,7 +96,7 @@ export default function NewTeamPage() {
           </span>
           <input
             required
-            maxLength={40}
+            maxLength={SLUG_MAX_LENGTH}
             placeholder="acme-platform"
             className={`${inputClass} w-full font-mono`}
             value={effectiveSlug}

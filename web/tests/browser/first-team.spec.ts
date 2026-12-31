@@ -32,6 +32,12 @@ test("team pages prompt for a first team without sending team requests", async (
   expect(fixture.mutations).toEqual([]);
 });
 
+test("the slug field stops at the longest slug the controller accepts", async ({ page }) => {
+  await onboardingFixture(page, { noTeam: true });
+  await page.goto("/team/new");
+  await expect(page.getByRole("textbox", { name: /Slug/ })).toHaveAttribute("maxlength", "30");
+});
+
 test("an approved session can select an existing team without creating another", async ({ page }) => {
   const fixture = await onboardingFixture(page, { noActiveTeam: true });
   await page.goto("/");
