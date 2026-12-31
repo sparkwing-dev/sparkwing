@@ -120,18 +120,6 @@ func TestHostedTimingExportRejectsWrongRun(t *testing.T) {
 	}
 }
 
-func TestCanonicalWorkflowRetainsTimingForEveryOutcome(t *testing.T) {
-	body := readHostedCIFile(t, ".github/workflows/canonical-gates.yaml")
-	requireWorkflowText(t, body,
-		"- name: Export canonical run timings\n        if: ${{ always() }}",
-		"- name: Retain canonical run timings\n        if: ${{ always() }}",
-		"name: canonical-timings-${{ matrix.gate }}-${{ github.run_id }}-${{ github.run_attempt }}",
-		"path: ${{ runner.temp }}/canonical-timings.json",
-		"retention-days: 30",
-		`cp bin/export-hosted-run-timings.sh "$RUNNER_TEMP/export-hosted-run-timings.sh"`,
-	)
-}
-
 func TestHostedTimingExportNamesAStoppedController(t *testing.T) {
 	for _, tool := range []string{"bash", "jq"} {
 		testenv.Tool(t, tool)

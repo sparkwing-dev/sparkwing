@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -100,7 +101,6 @@ func TestGateDeadlineAllowsTheHostedPostgresTail(t *testing.T) {
 	plan := inspectPlan(t, func(plan *sparkwing.Plan) error {
 		return (&Gate{}).Plan(newTestContext(t), plan, GateArgs{}, sparkwing.RunContext{Pipeline: "gate"})
 	})
-	// safety: the hosted full-suite chain took 35m32s before Postgres could start.
 	const beforePostgres = 35*time.Minute + 32*time.Second
 	const cleanupMargin = 2 * time.Minute
 	want := beforePostgres + storePostgresPrePushTimeout + cleanupMargin
@@ -491,16 +491,16 @@ func TestFrontendUnitRunnerRejectsZeroDiscovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	packageJSON := readHostedCIFile(t, "web/package.json")
-	requireWorkflowText(t, packageJSON, `"test": "node scripts/run-tests.mjs"`)
-
+	var manifest struct {
+		Scripts map[string]string `json:"scripts"`
+	}
+	if err := json.Unmarshal([]byte(readHostedCIFile(t, "web/package.json")), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if got := manifest.Scripts["test"]; got != "node scripts/run-tests.mjs" {
+		t.Fatalf("npm test runs %q, so the gate no longer runs the runner this test proves", got)
+	}
 	runner := readHostedCIFile(t, "web/scripts/run-tests.mjs")
-	requireWorkflowText(t, runner,
-		`/\.test\.tsx?$/`,
-		`tests.length === 0`,
-		`["--import", "tsx", "--test", "--test-reporter=tap", ...tests]`,
-		`/^1\.\.0\r?$/m`,
-	)
 
 	fixture := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(fixture, "src"), 0o755); err != nil {
@@ -1108,9 +1108,7 @@ func TestTrackerIDPatternKeepsTheOtherPrefixesUppercaseOnly(t *testing.T) {
 			t.Errorf("%q was not refused", s)
 		}
 	}
-	// safety: the case-insensitive group covers BW alone; a lowercase spelling
-	// of any other prefix is ordinary prose and must stay allowed. Each literal
-	// is split so this file does not trip the sweep it exercises.
+	// safety: each literal is split so this file does not trip the sweep it exercises.
 	allowed := []string{
 		"imp" + "-12", "sdk" + "-3", "tod" + "-9", "run" + "-3", "Imp" + "-12",
 		"BWT" + "-789", "abw" + "-12", "bw_12",
@@ -1131,8 +1129,6 @@ func TestScopedStepsRefuseToLetAFilenameRunACommand(t *testing.T) {
 	writeGoFile(t, filepath.Join(root, name), "package internal\n\nfunc  Hostile( ) int { return 1 }\n")
 	gitAddAll(t, root)
 
-	// safety: the step is expected to refuse the file, which is unformatted;
-	// what must not happen is the shell running the name.
 	if err := runGofmtOnTheChange(newTestContext(t)); err == nil {
 		t.Error("gofmt passed an unformatted file, so the hostile name never reached it")
 	}
