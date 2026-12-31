@@ -10,6 +10,7 @@ import {
   getRuns,
   runDurationMs,
 } from "@/lib/api";
+import { findByData } from "@/lib/findByData";
 import { hasTimestamp, runElapsedMs, runStartedAt, runTimestamp } from "@/lib/runTime";
 import TriggerForm from "@/components/TriggerForm";
 import ReadAlert from "@/components/ReadAlert";
@@ -252,9 +253,7 @@ export default function PipelineOverview({
   useEffect(() => {
     if (!selectedRun) return;
     if (scrolledForRef.current === selectedRun) return;
-    const el = document.querySelector(
-      `[data-run-id="${selectedRun}"]`,
-    ) as HTMLElement | null;
+    const el = findByData(document, "run-id", selectedRun);
     if (!el) return;
     scrolledForRef.current = selectedRun;
     el.scrollIntoView({ block: "center", behavior: "smooth" });

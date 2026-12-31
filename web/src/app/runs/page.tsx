@@ -2,6 +2,7 @@
 
 
 import { openEventStream } from "@/lib/eventStream";
+import { findByData } from "@/lib/findByData";
 import {
   Suspense,
   memo,
@@ -467,9 +468,7 @@ function Pipelines({ pivotTabs }: { pivotTabs: React.ReactNode }) {
     const pane = runsPaneRef.current;
     scrollAnchor.current = null;
     if (!anchor || !pane) return;
-    const row = pane.querySelector<HTMLElement>(
-      `[data-run-id="${CSS.escape(anchor.id)}"]`,
-    );
+    const row = findByData(pane, "run-id", anchor.id);
     if (!row) return;
     const moved =
       row.getBoundingClientRect().top - pane.getBoundingClientRect().top - anchor.top;
@@ -657,9 +656,7 @@ function Pipelines({ pivotTabs }: { pivotTabs: React.ReactNode }) {
     if (runs.length === 0) return;
     if (scrolledForRef.current === selectedRun) return;
     if (!topLevel.some((r) => r.id === selectedRun)) return;
-    const el = document.querySelector(
-      `[data-run-id="${selectedRun}"]`,
-    ) as HTMLElement | null;
+    const el = findByData(document, "run-id", selectedRun);
     if (!el) return;
     scrolledForRef.current = selectedRun;
     el.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -898,18 +895,14 @@ function Pipelines({ pivotTabs }: { pivotTabs: React.ReactNode }) {
 
   useEffect(() => {
     if (!focusedRun) return;
-    const el = document.querySelector(
-      `[data-run-id="${focusedRun}"]`,
-    ) as HTMLElement | null;
+    const el = findByData(document, "run-id", focusedRun);
     if (!el) return;
     el.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [focusedRun]);
 
   useEffect(() => {
     if (!focusedNode) return;
-    const el = document.querySelector(
-      `[data-node-id="${focusedNode}"]`,
-    ) as HTMLElement | null;
+    const el = findByData(document, "node-id", focusedNode);
     if (!el) return;
     el.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [focusedNode]);
@@ -3054,13 +3047,9 @@ function RunDetailPane({
   const scrollToFindKey = (key: string, fallback?: string) => {
     requestAnimationFrame(() => {
       const el =
-        (tabContentRef.current?.querySelector(
-          `[data-find-key="${key}"]`,
-        ) as HTMLElement | null) ??
+        findByData(tabContentRef.current, "find-key", key) ??
         (fallback
-          ? (tabContentRef.current?.querySelector(
-              `[data-find-key="${fallback}"]`,
-            ) as HTMLElement | null)
+          ? findByData(tabContentRef.current, "find-key", fallback)
           : null);
       el?.scrollIntoView({ block: "center", behavior: "smooth" });
     });
@@ -3505,9 +3494,9 @@ function RunDetailPane({
               onToggle={() => {}}
               inline
               onOpenRun={(id) => {
-                const el = document.querySelector(`[data-run-id="${id}"]`);
-                if (el) (el as HTMLElement).click();
-                else window.location.assign(new URL(`?run=${id}`, window.location.href));
+                const el = findByData(document, "run-id", id);
+                if (el instanceof HTMLElement) el.click();
+                else window.location.assign(new URL(`?run=${encodeURIComponent(id)}`, window.location.href));
               }}
               findMatchedFields={findMatchedSetupFields}
               findActiveKey={findActiveKey}
@@ -4012,9 +4001,7 @@ function AllNodesLogs({
   const [flashing, setFlashing] = useState<Set<string>>(new Set());
   const toggle = (id: string) => {
     const wasOpen = expanded.has(id);
-    const wrapper = document.querySelector(
-      `[data-log-node-id="${id}"]`,
-    ) as HTMLElement | null;
+    const wrapper = findByData(document, "log-node-id", id);
     const header = wrapper?.firstElementChild as HTMLElement | null;
     let wasStuck = false;
     if (wasOpen && wrapper && header) {
@@ -4056,9 +4043,7 @@ function AllNodesLogs({
     });
     requestAnimationFrame(() => {
       if (cancelled) return;
-      const el = document.querySelector(
-        `[data-log-node-id="${focusNode}"]`,
-      ) as HTMLElement | null;
+      const el = findByData(document, "log-node-id", focusNode);
       el?.scrollIntoView({ block: "start", behavior: "smooth" });
     });
     return () => {
@@ -4249,9 +4234,7 @@ function AllNodesResources({
     });
     requestAnimationFrame(() => {
       if (cancelled) return;
-      const el = document.querySelector(
-        `[data-resource-node-id="${focusNode}"]`,
-      ) as HTMLElement | null;
+      const el = findByData(document, "resource-node-id", focusNode);
       el?.scrollIntoView({ block: "start", behavior: "smooth" });
     });
     return () => {
@@ -4593,9 +4576,7 @@ function DAG({
   useEffect(() => {
     if (!selected) return;
     requestAnimationFrame(() => {
-      const el = dagRef.current?.querySelector(
-        `[data-node-id="${selected}"]`,
-      ) as SVGGElement | null;
+      const el = findByData(dagRef.current, "node-id", selected);
       el?.scrollIntoView({
         behavior: "smooth",
         block: "nearest",
@@ -5448,9 +5429,7 @@ function StepDag({
   useEffect(() => {
     if (!selectedStep) return;
     requestAnimationFrame(() => {
-      const el = stepDagRef.current?.querySelector(
-        `[data-step-id="${selectedStep}"]`,
-      ) as SVGGElement | null;
+      const el = findByData(stepDagRef.current, "step-id", selectedStep);
       el?.scrollIntoView({
         behavior: "smooth",
         block: "nearest",
