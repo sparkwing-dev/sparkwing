@@ -115,9 +115,9 @@ The chart always passes `--require-auth`, so the controller refuses to start
 without a live administrator or a bootstrap seed. A fresh install needs
 `controller.bootstrapAdminToken` or `bootstrap-admin-token` in
 `credentialsSecret`. The controller seeds the gated bootstrap administrator
-from it before listening. Use the seed to provision the first real deployment
-administrator through operator credential management. That transaction revokes
-the seed and its descendants. After that handoff the seed Secret may be removed.
+from it before serving requests. Use the seed to provision the first real
+deployment administrator through operator credential management. That transaction
+revokes the seed and its descendants. After that handoff the seed Secret may be removed.
 A valid consumed seed left mounted whose digest still matches only logs a warning to
 remove the credential and does not stop the controller.
 
