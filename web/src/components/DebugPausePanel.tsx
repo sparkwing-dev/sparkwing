@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getPaused, releaseNode, type PauseState } from "@/lib/api";
+import { startPoll } from "@/lib/poll";
 import { copyText } from "./copyText";
 
 export default function DebugPausePanel({
@@ -27,10 +28,8 @@ export default function DebugPausePanel({
   }, [runID]);
 
   useEffect(() => {
+    if (runStatus === "running") return startPoll(refresh, 2000);
     refresh();
-    if (runStatus !== "running") return;
-    const id = setInterval(refresh, 2000);
-    return () => clearInterval(id);
   }, [refresh, runStatus]);
 
   const readAlert = readFailure && (

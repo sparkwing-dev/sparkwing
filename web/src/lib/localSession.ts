@@ -1,6 +1,7 @@
 const STORAGE_KEY = "sparkwing.localSession";
 export const LOCAL_LOGIN_PATH = "/login";
 export const LOCAL_LOGOUT_PATH = "/logout";
+const SESSION_REQUEST_TIMEOUT_MS = 15_000;
 
 type BrowserWindow = {
   __SPARKWING_REQUIRE_LOGIN__?: string;
@@ -76,7 +77,7 @@ async function keepSession(res: Response): Promise<void> {
     void fetch(LOCAL_LOGOUT_PATH, {
       method: "POST",
       headers: { Authorization: `Bearer ${previous}` },
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(SESSION_REQUEST_TIMEOUT_MS),
       // eslint-disable-next-line no-restricted-syntax -- a revocation, not a read: nothing shows its result.
     }).catch(() => undefined);
   }
@@ -108,7 +109,7 @@ export function ensureLocalSignIn(): Promise<void> | null {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ code }),
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(SESSION_REQUEST_TIMEOUT_MS),
   })
     .then(keepSession, () => {
       signInFailure = "the controller did not answer";
@@ -145,7 +146,7 @@ export function localAuthHeaders(): Record<string, string> {
 export async function logOutLocal(): Promise<void> {
   const headers = localAuthHeaders();
   if (!headers.Authorization) return;
-  const res = await fetch(LOCAL_LOGOUT_PATH, { method: "POST", headers, signal: AbortSignal.timeout(15_000) });
+  const res = await fetch(LOCAL_LOGOUT_PATH, { method: "POST", headers, signal: AbortSignal.timeout(SESSION_REQUEST_TIMEOUT_MS) });
   if (!res.ok && res.status !== 401) {
     throw new Error(`sign-out failed (HTTP ${res.status}); the session is still active`);
   }

@@ -29,6 +29,7 @@ import {
   shortRef,
   stateTone,
 } from "@/lib/crons";
+import { startPoll } from "@/lib/poll";
 import { fmtAgo, fmtDateTime, fmtFullDate, fmtUntil } from "@/lib/timeFormat";
 import { useCurrentTime } from "@/lib/useCurrentTime";
 import ReadAlert from "@/components/ReadAlert";
@@ -121,19 +122,7 @@ function CronsRoute() {
     }
   }, [refreshDetail]);
 
-  useEffect(() => {
-    let cancelled = false;
-    queueMicrotask(() => {
-      if (!cancelled) void refresh();
-    });
-    const i = window.setInterval(() => {
-      if (!document.hidden) void refresh();
-    }, POLL_MS);
-    return () => {
-      cancelled = true;
-      window.clearInterval(i);
-    };
-  }, [refresh]);
+  useEffect(() => startPoll(refresh, POLL_MS), [refresh]);
 
   useEffect(() => {
     void refreshDetail(selected);

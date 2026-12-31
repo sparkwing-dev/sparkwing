@@ -565,11 +565,7 @@ function Pipelines({ pivotTabs }: { pivotTabs: React.ReactNode }) {
       setDetail(null);
       return;
     }
-    loadDetail(selectedRun);
-    const i = setInterval(() => {
-      if (!document.hidden) loadDetail(selectedRun);
-    }, DETAIL_FALLBACK_POLL_MS);
-    return () => clearInterval(i);
+    return startPoll(() => loadDetail(selectedRun), DETAIL_FALLBACK_POLL_MS);
   }, [selectedRun, loadDetail]);
 
   const refetchState = useRef<{

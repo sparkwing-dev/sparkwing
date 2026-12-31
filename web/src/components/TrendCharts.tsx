@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { type TrendPoint, getTrends } from "@/lib/api";
+import { startPoll } from "@/lib/poll";
 import {
   ResponsiveContainer,
   AreaChart,
@@ -86,12 +87,11 @@ export default function TrendCharts({
       if (cancelled) return;
       setPoints(null);
       setLoadError(null);
-      void refresh();
     });
-    const i = setInterval(refresh, 30_000);
+    const stop = startPoll(refresh, 30_000);
     return () => {
       cancelled = true;
-      clearInterval(i);
+      stop();
     };
   }, [pipeline, hours]);
 
