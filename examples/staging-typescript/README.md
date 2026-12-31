@@ -17,18 +17,8 @@ cache and artifact rejection, memo reuse assertions and lifecycle cleanup
 registration. Cache storage and run lifecycle still need the pipeline's
 integration run.
 
-Ordinary CLI execution is blocked in this checkout. The checked-in TypeScript
-SDK has version `0.0.0`, so the local file dependency selects engine `v0.0.0`.
-The CLI requires a matching verified engine for TypeScript pins. Its installed
-candidate engine bypass currently supports Go replacements only.
-
-Before running this project through the CLI, use a release-stamped local SDK
-package or the corresponding published `@sparkwing/sdk` release, update this
-project's dependency and exact npm lock resolution, and make the matching
-verified Sparkwing engine available. A source checkout with an unstamped SDK
-does not satisfy that prerequisite. Once those prerequisites are met, the
-project is selected with `-C examples/staging-typescript` and its pipeline is
-named `example-ts`.
+Test this project through the SDK protocol checks above. The Go `example`
+pipeline (`sparkwing run example`) is the executable candidate staging gate.
 
 The jobs assert matrix fan-out, typed job and predecessor outputs, generated
 children, scoped secrets, OIDC claims and signatures, dependency cache restore,
