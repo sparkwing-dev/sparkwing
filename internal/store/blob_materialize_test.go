@@ -150,9 +150,12 @@ func TestBlobMaterializationSourceScopeProperty(t *testing.T) {
 		case 3:
 			rewriteSchemaExec(t, tx, "UPDATE runs SET request_json=? WHERE id='run'", []byte(`{"version":1,"request":{"git":{"ref":"other"}},"provenance":{"trust":"asserted","ref":"other","pipeline":"ci","writer":"account/fixture"}}`))
 		case 4:
-			rewriteSchemaExec(t, tx, "UPDATE capabilities SET revoked_at=1 WHERE prefix='target-owner'")
+			revokeCredentialTx(t, tx, "target-owner")
 		}
 		_, err = transitionNodeTx(t.Context(), tx, tenant.team, nodeTransition{Ref: request.Ref, Actor: request.Actor, Cause: causeMaterialize, Extra: transitionExtra{Materialize: request.Source}})
+		if field%5 == 4 {
+			return authorityEnded(err)
+		}
 		return err != nil
 	}
 	if err := quick.Check(property, &quick.Config{MaxCount: 80, Rand: rand.New(rand.NewSource(701))}); err != nil {

@@ -191,9 +191,9 @@ func TestSourceReleaseRefusesChangedAuthorityBeforeReleasing(t *testing.T) {
 			case "team":
 				tenant.team = "b"
 			case "revoked":
-				rewriteSchemaExec(t, s.db, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, auth.Principal.Authority.ID)
+				revokeCredential(t, s, auth.Principal.Authority.ID)
 			case "parent_revoked":
-				rewriteSchemaExec(t, s.db, `UPDATE capabilities SET revoked_at=1 WHERE prefix='runner'`)
+				revokeCredential(t, s, "runner")
 			case "lease":
 				rewriteSchemaExec(t, s.db, `UPDATE nodes SET lease_expires_at=?`, s.now().UnixNano())
 			case "generation":
@@ -232,6 +232,9 @@ func TestSourceReleaseRefusesChangedAuthorityBeforeReleasing(t *testing.T) {
 			credential, audit, err := tenant.ReleaseSourceCredential(t.Context(), auth)
 			if err == nil || credential.Secret != "" || audit.ID != "" {
 				t.Fatalf("failed %s release returned data: credential=%s audit=%s error=%v", problem, credential.ID, audit.ID, err)
+			}
+			if (problem == "revoked" || problem == "parent_revoked") && !authorityEnded(err) {
+				t.Fatalf("%s release was refused as: %v", problem, err)
 			}
 			rewriteSchemaCount(t, s.db, "audit_events WHERE kind='git_credential.released'", 0)
 		})

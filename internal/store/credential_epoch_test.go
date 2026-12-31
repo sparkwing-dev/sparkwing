@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 )
 
@@ -21,15 +22,19 @@ func TestRestoredCredentialRowsStayRefusedAfterEpochRotation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rewriteSchemaExec(t, s.db, "UPDATE capabilities SET revoked_at=1 WHERE prefix=?", root.Prefix)
+	var backup []byte
+	if err := s.db.QueryRow("SELECT authority_json FROM capabilities WHERE prefix=?", root.Prefix).Scan(&backup); err != nil {
+		t.Fatal(err)
+	}
+	revokeCredential(t, s, root.Prefix)
 	rewriteSchemaExec(t, s.db, "UPDATE sessions SET revoked_at=1 WHERE hash=?", member.Authority.ID)
 	// Restoring the backup brings back the earlier unrevoked rows.
-	rewriteSchemaExec(t, s.db, "UPDATE capabilities SET revoked_at=NULL WHERE prefix=?", root.Prefix)
+	rewriteSchemaExec(t, s.db, "UPDATE capabilities SET revoked_at=NULL,authority_json=? WHERE prefix=?", backup, root.Prefix)
 	rewriteSchemaExec(t, s.db, "UPDATE sessions SET revoked_at=NULL WHERE hash=?", member.Authority.ID)
 	s.credentialEpoch = "after-restore"
 	for _, ref := range refs {
-		if _, err := s.AsOperator().ResolveAuthority(t.Context(), ref); err == nil {
-			t.Fatalf("restored %s accepted", ref.Kind)
+		if _, err := s.AsOperator().ResolveAuthority(t.Context(), ref); !refusalIs(err, hosterr.Unauthenticated, "credential epoch has ended") {
+			t.Fatalf("restored %s was refused as: %v", ref.Kind, err)
 		}
 	}
 }

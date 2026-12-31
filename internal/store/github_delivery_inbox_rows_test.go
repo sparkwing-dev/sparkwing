@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 )
 
 func TestGitHubDeliveryCompletionReleasesPayload(t *testing.T) {
@@ -83,12 +85,15 @@ func TestFailedGitHubDeliveryManualProcessingIsTeamScopedAndAudited(t *testing.T
 	if err != nil || len(events) != 1 || events[0].SubjectID != "ours" {
 		t.Fatalf("audit: %+v %v", events, err)
 	}
-	rewriteSchemaExec(t, s.db, `UPDATE memberships SET role='reader' WHERE team='a' AND account_id='owner'`)
-	if _, err := tenant.ListFailedGitHubDeliveries(t.Context(), a); err == nil {
-		t.Fatal("revoked admin listed failures")
+	if err := op.FinishGitHubDelivery(t.Context(), *claim, "processing failed"); err != nil {
+		t.Fatal(err)
 	}
-	if err := tenant.ProcessGitHubDeliveryAgain(t.Context(), a, "ours"); err == nil {
-		t.Fatal("revoked admin processed delivery")
+	rewriteSchemaExec(t, s.db, `UPDATE memberships SET role='reader' WHERE team='a' AND account_id='owner'`)
+	if _, err := tenant.ListFailedGitHubDeliveries(t.Context(), a); !refusalIs(err, hosterr.Forbidden, "resource is outside the authorized binding") {
+		t.Fatalf("former admin's listing was refused as: %v", err)
+	}
+	if err := tenant.ProcessGitHubDeliveryAgain(t.Context(), a, "ours"); !refusalIs(err, hosterr.Forbidden, "resource is outside the authorized binding") {
+		t.Fatalf("former admin's reprocessing was refused as: %v", err)
 	}
 }
 

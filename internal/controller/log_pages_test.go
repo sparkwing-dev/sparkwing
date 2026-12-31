@@ -299,10 +299,10 @@ func TestPersistedLogPageRechecksAuthorityDespiteConsumedCursor(t *testing.T) {
 	if err := appendSubjectPage(t.Context(), logs, subject, q, nil, &cursor, &controllerwire.LogPage{}); err != nil {
 		t.Fatal(err)
 	}
-	engineSQL(t, st, "UPDATE capabilities SET revoked_at=1 WHERE prefix=?", logs.actor.CapabilityPrefix)
+	teststore.RevokeCredential(t, t.Context(), st, logs.actor.CapabilityPrefix)
 	page := controllerwire.LogPage{}
-	if err := appendSubjectPage(t.Context(), logs, subject, q, nil, &cursor, &page); err == nil || len(page.Records) != 0 {
-		t.Fatal("consumed cursor bypassed current authority")
+	if err := appendSubjectPage(t.Context(), logs, subject, q, nil, &cursor, &page); !authorityEnded(err) || len(page.Records) != 0 {
+		t.Fatalf("consumed cursor of a revoked reader was refused as: %v", err)
 	}
 }
 
@@ -383,14 +383,14 @@ func FuzzPersistedLogPageCursorCannotReplaceSubjectAuthority(f *testing.F) {
 			subject.Attempt.Attempt++
 		}
 		if revoked {
-			engineSQL(t, st, "UPDATE capabilities SET revoked_at=1 WHERE prefix=?", logs.actor.CapabilityPrefix)
+			teststore.RevokeCredential(t, t.Context(), st, logs.actor.CapabilityPrefix)
 		}
 		cursor, _ := newLogPageCursor("", subject.RunID, subject.Team, controllerwire.LogQuery{})
 		key, _ := json.Marshal(subject)
 		cursor.Lines[string(key)], cursor.Offsets = 1000000, map[string]int64{string(key): 1000000}
 		page := controllerwire.LogPage{}
 		err := appendSubjectPage(t.Context(), logs, subject, controllerwire.LogQuery{}, nil, &cursor, &page)
-		if (err == nil) != (!revoked && field%6 == 5) || len(page.Records) != 0 {
+		if (err == nil) != (!revoked && field%6 == 5) || len(page.Records) != 0 || revoked && field%6 == 5 && !authorityEnded(err) {
 			t.Fatalf("cursor substituted for exact current subject authority: %+v %v", page, err)
 		}
 	})

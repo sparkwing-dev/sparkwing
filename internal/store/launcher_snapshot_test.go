@@ -172,7 +172,7 @@ func TestLauncherSnapshotFencingProperty(t *testing.T) {
 }
 
 func TestLauncherSnapshotAuthority(t *testing.T) {
-	s, demand, _, now := launcherSnapshotFixture(t, capability.UnitNode)
+	s, demand, _, _ := launcherSnapshotFixture(t, capability.UnitNode)
 	other := authorityRoot("other", "")
 	other.Subject.Kind = capability.SubjectService
 	other.Subject.ID = "launcher"
@@ -188,9 +188,9 @@ func TestLauncherSnapshotAuthority(t *testing.T) {
 		}
 	}
 	ref := capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: demand.CapabilityPrefix}
-	rewriteSchemaExec(t, s.db, `UPDATE capabilities SET revoked_at=? WHERE prefix=?`, now.UnixNano(), ref.ID)
-	if rows, _, err := s.AsOperator().ReconcileLauncherAwards(t.Context(), ref, nil, nil, nil, nil, nil); err == nil || rows != nil {
-		t.Fatal("revoked launcher retained snapshot authority")
+	revokeCredential(t, s, ref.ID)
+	if rows, _, err := s.AsOperator().ReconcileLauncherAwards(t.Context(), ref, nil, nil, nil, nil, nil); !authorityEnded(err) || rows != nil {
+		t.Fatalf("revoked launcher was refused as: %v", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -213,9 +213,9 @@ func TestLauncherSnapshotDelegationRetainsRootOwnership(t *testing.T) {
 	if err != nil || len(awards) != 1 || *awards[0].Capability.Parent != root {
 		t.Fatalf("delegated launcher lost root-owned award: %+v, %v", awards, err)
 	}
-	rewriteSchemaExec(t, s.db, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, root.ID)
-	if rows, _, err := s.AsOperator().ReconcileLauncherAwards(t.Context(), ref, nil, nil, nil, nil, nil); err == nil || rows != nil {
-		t.Fatal("revoked ancestor retained delegated snapshot authority")
+	revokeCredential(t, s, root.ID)
+	if rows, _, err := s.AsOperator().ReconcileLauncherAwards(t.Context(), ref, nil, nil, nil, nil, nil); !authorityEnded(err) || rows != nil {
+		t.Fatalf("delegate of a revoked ancestor was refused as: %v", err)
 	}
 }
 
@@ -301,10 +301,10 @@ func TestLauncherReservationOwnershipProperty(t *testing.T) {
 			fence.Kind = capability.UnitTrigger
 			refused = true
 		case 9:
-			rewriteSchemaExec(t, s.db, `UPDATE capabilities SET parent_id='foreign' WHERE prefix=?`, claim.Award.CapabilityPrefix)
+			rewriteSchemaExec(t, s.db, `UPDATE capabilities SET parent_id='foreign',authority_json=CAST(json_set(CAST(authority_json AS TEXT),'$.value.parent.id','foreign') AS BLOB) WHERE prefix=?`, claim.Award.CapabilityPrefix)
 			refused = true
 		case 10:
-			rewriteSchemaExec(t, s.db, `UPDATE capabilities SET subject_id='foreign' WHERE prefix=?`, claim.Award.CapabilityPrefix)
+			rewriteSchemaExec(t, s.db, `UPDATE capabilities SET subject_id='foreign',authority_json=CAST(json_set(CAST(authority_json AS TEXT),'$.value.subject.id','foreign') AS BLOB) WHERE prefix=?`, claim.Award.CapabilityPrefix)
 			refused = true
 		}
 		reservations := []capability.LeaseRef{fence}
@@ -313,6 +313,10 @@ func TestLauncherReservationOwnershipProperty(t *testing.T) {
 		}
 		awards, _, err := s.AsOperator().ReconcileLauncherAwards(t.Context(), ref, nil, reservations, nil, nil, nil)
 		if refused {
+			if mode%11 >= 9 && !refusalIs(err, hosterr.Forbidden, "resource is outside the authorized binding") {
+				t.Logf("mode=%d forged award was refused as: %v", mode%11, err)
+				return false
+			}
 			return err != nil && awards == nil
 		}
 		if err != nil || len(awards) != boolInt(live) {
@@ -414,7 +418,7 @@ func TestLauncherRetirementWaitsOnlyForCurrentLogTail(t *testing.T) {
 			case "foreign launcher":
 				rewriteSchemaExec(t, s.db, `UPDATE capabilities SET parent_id='other' WHERE prefix=?`, issued.Capability.Prefix)
 			case "revoked":
-				rewriteSchemaExec(t, s.db, `UPDATE capabilities SET revoked_at=? WHERE prefix=?`, now.UnixNano(), issued.Capability.Prefix)
+				revokeCredential(t, s, issued.Capability.Prefix)
 			}
 			awards, _, err := s.AsOperator().ReconcileLauncherAwards(t.Context(), capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: demand.CapabilityPrefix}, []capability.LauncherObservation{{Award: fence}}, nil, nil, nil, nil)
 			if err != nil {

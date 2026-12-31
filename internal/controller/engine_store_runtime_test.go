@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
@@ -78,6 +80,26 @@ func engineRuntimeStoreOn(t *testing.T, open func(*testing.T, ...store.Option) *
 	fixture.EngineController, fixture.Store = NewEngineController(s, EngineController{}), s
 	fixture.Server.WithEngineController(fixture.EngineController)
 	return fixture, tenant
+}
+
+func refusalIs(err error, code apierr.Code, message string) bool {
+	var refusal *apierr.Error
+	return errors.As(err, &refusal) && refusal.Code == code && refusal.Message == message
+}
+
+func authorityEnded(err error) bool {
+	return refusalIs(err, hosterr.Unauthenticated, "authority has ended")
+}
+
+func credentialRefused(err error) bool {
+	return refusalIs(err, hosterr.Unauthenticated, "credential is unavailable")
+}
+
+func credentialRefusedResponse(response *httptest.ResponseRecorder) bool {
+	var body struct {
+		Error apierr.Error `json:"error"`
+	}
+	return response.Code == http.StatusUnauthorized && json.Unmarshal(response.Body.Bytes(), &body) == nil && credentialRefused(&body.Error)
 }
 
 func engineSQL(t *testing.T, s *store.Store, query string, args ...any) {

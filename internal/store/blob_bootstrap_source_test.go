@@ -92,7 +92,7 @@ func checkBootstrapSourceBundle(t *testing.T, kind capability.UnitKind, attack u
 			t.Fatal("bootstrap exchanged twice")
 		}
 	case 8:
-		rewriteSchemaExec(t, s.db, `UPDATE capabilities SET revoked_at=1 WHERE prefix='launcher'`)
+		revokeCredential(t, s, "launcher")
 	case 9:
 		rewriteSchemaExec(t, s.db, `UPDATE runs SET cancel_requested_at=1 WHERE id='run'`)
 	}
@@ -120,6 +120,9 @@ func checkBootstrapSourceBundle(t *testing.T, kind capability.UnitKind, attack u
 				t.Fatalf("bootstrap source projection acquired execution authority: %+v %v", projected, err)
 			}
 		}
+	}
+	if attack == 8 && !authorityEnded(accessErr) {
+		t.Fatalf("revoked launcher's bootstrap download was refused as: %v", accessErr)
 	}
 	if (accessErr == nil) != allowed {
 		t.Fatalf("bootstrap download authorization=%v, allowed=%v", accessErr, allowed)

@@ -36,14 +36,14 @@ func TestBlobMetadataRequiresCurrentTenantAuthorityProperty(t *testing.T) {
 			case "digest":
 				intent.Digest = blob.Digest(fmt.Sprintf("%064x", n))
 			case "revoked":
-				rewriteSchemaExec(t, s.db, "UPDATE capabilities SET revoked_at=? WHERE prefix=?", s.now().UnixNano(), intent.Authority.CapabilityRef)
+				revokeCredential(t, s, intent.Authority.CapabilityRef)
 			case "edge":
 				rewriteSchemaExec(t, s.db, "DELETE FROM blob_receipts WHERE team='a'")
 			case "tombstone":
 				rewriteSchemaExec(t, s.db, "INSERT INTO blob_tombstones(team,digest,marked_at) VALUES ('a',?,1)", intent.Digest)
 			}
 			actual, err = tenant.ReadBlob(t.Context(), intent.Authority, intent.Digest)
-			if err == nil || actual != (blob.Blob{}) {
+			if err == nil || actual != (blob.Blob{}) || mutation == "revoked" && !authorityEnded(err) {
 				t.Logf("%s returned metadata=%+v: %v", mutation, actual, err)
 				return false
 			}

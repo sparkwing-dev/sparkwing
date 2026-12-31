@@ -1192,18 +1192,11 @@ func TestReadNodeStartupRoutePolicyAuthorizationParity(t *testing.T) {
 		t.Fatalf("invalid omission marker did not fall back to full snapshot: omitted=%+v", fallbackRes.Omitted)
 	}
 
-	revokedAt := now.Add(-time.Second)
-	nodeRec.StartupOmission = nil
-	nodeRec.Value.RevokedAt = &revokedAt
-	revokedJSON, err := json.Marshal(nodeRec)
-	if err != nil {
-		t.Fatal(err)
+	revokeCredential(t, s, "node-award")
+	if _, err := tenant.ReadNodeStartup(t.Context(), nodeAuth, ref, matchingHeld); !authorityEnded(err) {
+		t.Fatalf("revoked node award was refused as: %v", err)
 	}
-	rewriteSchemaExec(t, s.db, `UPDATE capabilities SET revoked_at=?, authority_json=? WHERE prefix='node-award'`, revokedAt.UnixNano(), revokedJSON)
-	if _, err := tenant.ReadNodeStartup(t.Context(), nodeAuth, ref, matchingHeld); err == nil {
-		t.Fatal("revoked node award was unexpectedly authorized")
-	}
-	if _, err := tenant.ReadNodeStartup(t.Context(), delegatedAuth, ref, matchingHeld); err == nil {
-		t.Fatal("delegated node award with revoked parent was unexpectedly authorized")
+	if _, err := tenant.ReadNodeStartup(t.Context(), delegatedAuth, ref, matchingHeld); !authorityEnded(err) {
+		t.Fatalf("delegate of a revoked node award was refused as: %v", err)
 	}
 }

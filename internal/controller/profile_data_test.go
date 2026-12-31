@@ -15,6 +15,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
+	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 )
 
 func TestProfileCacheCredentialFromOrdinaryMember(t *testing.T) {
@@ -59,9 +60,9 @@ func TestProfileCacheCredentialFromOrdinaryMember(t *testing.T) {
 	if err := profile.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	engineSQL(t, s.store, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, root.Prefix)
-	if _, err := s.store.AsOperator().LookupCapability(t.Context(), sha256.Sum256([]byte(reader.Capability))); err == nil {
-		t.Fatal("reader escaped profile revocation")
+	teststore.RevokeCredential(t, t.Context(), s.store, root.Prefix)
+	if _, err := s.store.AsOperator().LookupCapability(t.Context(), sha256.Sum256([]byte(reader.Capability))); !authorityEnded(err) {
+		t.Fatalf("reader of a revoked profile was refused as: %v", err)
 	}
 }
 

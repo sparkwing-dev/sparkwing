@@ -8,6 +8,7 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
+	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 )
 
 func TestEngineSnapshotRetainsEmptyExpansionAndPersistedState(t *testing.T) {
@@ -67,14 +68,14 @@ func TestEngineSnapshotRefusesCorruptionAndStaleAuthority(t *testing.T) {
 			case "foreign_team":
 				owner.Target.Team = "b"
 			case "revoked":
-				engineSQL(t, server.Store, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, owner.Principal.Authority.ID)
+				teststore.RevokeCredential(t, t.Context(), server.Store, owner.Principal.Authority.ID)
 			case "owner_replaced":
 				engineSQL(t, server.Store, `UPDATE triggers SET generation=generation+1`)
 			case "lease_expired":
 				engineSQL(t, server.Store, `UPDATE triggers SET lease_expires_at=1`)
 			}
 			got, err := server.snapshot(t.Context(), owner)
-			if err == nil || got.RunID != "" || len(got.Jobs) != 0 {
+			if err == nil || got.RunID != "" || len(got.Jobs) != 0 || problem == "revoked" && !authorityEnded(err) {
 				t.Fatalf("invalid snapshot returned data: %+v, %v", got, err)
 			}
 		})

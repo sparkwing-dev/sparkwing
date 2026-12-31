@@ -70,7 +70,7 @@ func TestReconcileRechecksOwnerAndSourcePolicy(t *testing.T) {
 			case "owner_generation":
 				request.Actor.Owner.Generation++
 			case "revoked":
-				rewriteSchemaExec(t, tenant.s.db, `UPDATE capabilities SET revoked_at=1 WHERE prefix='owner'`)
+				revokeCredential(t, tenant.s, "owner")
 			case "kind":
 				request.Actor.Kind = runstate.ActorHolder
 			case "source_none":
@@ -82,6 +82,8 @@ func TestReconcileRechecksOwnerAndSourcePolicy(t *testing.T) {
 			}
 			if _, err := tenant.ReconcileNode(t.Context(), request); err == nil {
 				t.Fatal("invalid reconciliation succeeded")
+			} else if problem == "revoked" && !authorityEnded(err) {
+				t.Fatalf("revoked owner was refused as: %v", err)
 			}
 			rewriteSchemaCount(t, tenant.s.db, "events", 0)
 		})

@@ -217,7 +217,7 @@ func FuzzRetryHistoryKeepsPrivateInputsAndTeams(f *testing.F) {
 		}
 		switch state % 4 {
 		case 1:
-			engineSQL(t, s.store, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, prefix)
+			teststore.RevokeCredential(t, t.Context(), s.store, prefix)
 		case 2:
 			engineSQL(t, s.store, `DELETE FROM memberships WHERE team='a' AND account_id='member'`)
 		case 3:
@@ -230,7 +230,7 @@ func FuzzRetryHistoryKeepsPrivateInputsAndTeams(f *testing.F) {
 		w := httptest.NewRecorder()
 		s.Handler().ServeHTTP(w, r)
 		wantSuccess := state%4 == 0 && (selector == "run" || selector == "1" || selector == "second" || selector == "2" || selector == "sibling" || selector == "3" || selector == "last" || selector == "4")
-		if (w.Code == http.StatusOK) != wantSuccess {
+		if (w.Code == http.StatusOK) != wantSuccess || state%4 == 1 && !credentialRefusedResponse(w) {
 			t.Fatalf("selector %q state %d: HTTP %d %s", selector, state%4, w.Code, w.Body)
 		}
 		if wantSuccess {

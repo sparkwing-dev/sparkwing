@@ -69,9 +69,9 @@ func TestDelegationPersistsOnlyTheValidatedNarrowing(t *testing.T) {
 	if err != nil || principal.Authority.ID != issued.Capability.Prefix {
 		t.Fatalf("committed delegate: %+v, %v", principal.Authority, err)
 	}
-	rewriteSchemaExec(t, s.db, `UPDATE capabilities SET revoked_at=1 WHERE prefix='root'`)
-	if _, err := s.AsOperator().LookupCapability(t.Context(), issued.Capability.Digest); err == nil {
-		t.Fatal("ordinary delegation detached from revoked parent")
+	revokeCredential(t, s, "root")
+	if _, err := s.AsOperator().LookupCapability(t.Context(), issued.Capability.Digest); !authorityEnded(err) {
+		t.Fatalf("delegate of a revoked parent was refused as: %v", err)
 	}
 }
 

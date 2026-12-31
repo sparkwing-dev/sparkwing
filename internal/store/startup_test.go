@@ -18,6 +18,7 @@ func TestOwnerClaimTimeSurvivesLeaseSettlement(t *testing.T) {
 	s, _, claim, now := launcherSnapshotFixture(t, capability.UnitPlan)
 	awardedAt := *now
 	*now = now.Add(time.Second)
+	bootstrap := claim.Award.CapabilityPrefix
 	exchanged, err := s.AsOperator().ExchangeCapability(t.Context(), capability.ExchangeSpec{BootstrapPrefix: claim.Award.CapabilityPrefix})
 	if err != nil {
 		t.Fatal(err)
@@ -28,7 +29,9 @@ func TestOwnerClaimTimeSurvivesLeaseSettlement(t *testing.T) {
 	}
 	*now = now.Add(time.Second)
 	rewriteSchemaExec(t, s.db, `UPDATE runs SET status='success',finished_at=?`, now.UnixNano())
-	rewriteSchemaExec(t, s.db, `UPDATE capabilities SET revoked_at=? WHERE bind_run='run'`, now.UnixNano())
+	for _, prefix := range []string{bootstrap, exchanged.Capability.Prefix} {
+		revokeCredential(t, s, prefix)
+	}
 	view, err := (&Tenant{s: s, team: "a"}).ReadRunView(t.Context(), "run")
 	if err != nil {
 		t.Fatal(err)

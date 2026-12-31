@@ -5,7 +5,9 @@ import (
 	"math/rand"
 	"testing"
 	"testing/quick"
+	"time"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 )
@@ -55,14 +57,21 @@ func TestBlobDataAccessLogicalSelectionAuthorityProperty(t *testing.T) {
 	reader := authorityRoot("remote-cache", "a")
 	reader.Grants = []capability.Grant{capability.DataRead}
 	reader.Data = &capability.DataScope{Use: capability.DataRemoteCache, RepositoryKey: "gh:1", ReadRefs: []string{"main"}, VerifiedDefaultOnly: true}
+	expiry := s.now().Add(time.Hour)
+	reader.ExpiresAt = &expiry
 	authorityPersist(t, s, reader)
 	authority := dataAccessAuthority(t, s, reader.Prefix)
+	issued := s.clock
 	property := func(seed uint64, name string) bool {
+		s.clock = issued
 		tx, err := s.beginTx(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer rollbackOrLog(tx)
+		if err := tx.operator.lockAuthorityTx(t.Context(), tx, []capability.AuthorityRef{authority.Principal.Authority}, reader.Prefix); err != nil {
+			t.Fatal(err)
+		}
 		target := capability.DataTarget{Operation: capability.DataLookup, RecordKind: "memo", RecordName: "hash:" + name}
 		input := authority
 		input.Principal.Capability.Data = &capability.DataScope{Use: capability.DataRemoteCache, RepositoryKey: name, ReadRefs: []string{name}, VerifiedDefaultOnly: false}
@@ -72,9 +81,9 @@ func TestBlobDataAccessLogicalSelectionAuthorityProperty(t *testing.T) {
 		}
 		switch seed % 6 {
 		case 0:
-			rewriteSchemaExec(t, tx, "UPDATE capabilities SET revoked_at=? WHERE prefix=?", s.now().UnixNano(), reader.Prefix)
+			revokeCredentialTx(t, tx, reader.Prefix)
 		case 1:
-			rewriteSchemaExec(t, tx, "UPDATE capabilities SET expires_at=? WHERE prefix=?", s.now().UnixNano(), reader.Prefix)
+			s.clock = func() time.Time { return expiry }
 		case 2:
 			input.Principal.Capability.Team = "b"
 		case 3:
@@ -84,12 +93,18 @@ func TestBlobDataAccessLogicalSelectionAuthorityProperty(t *testing.T) {
 		case 5:
 			target.Operation = capability.DataRecord
 		}
-		if err := tx.CheckDataAccess(t.Context(), input, target); err == nil {
+		err = tx.CheckDataAccess(t.Context(), input, target)
+		if err == nil {
 			t.Logf("selector bypassed persisted authority: seed=%d", seed)
+			return false
+		}
+		if seed%6 == 0 && !authorityEnded(err) || seed%6 == 1 && !refusalIs(err, hosterr.Unauthenticated, "authority expired while ancestry was locked") {
+			t.Logf("ended authority was refused as: %v, seed=%d", err, seed)
 			return false
 		}
 		return true
 	}
+	defer func() { s.clock = issued }()
 	if err := quick.Check(property, &quick.Config{MaxCount: 96, Rand: rand.New(rand.NewSource(9147))}); err != nil {
 		t.Fatal(err)
 	}

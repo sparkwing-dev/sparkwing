@@ -251,7 +251,7 @@ func FuzzExecutionEnvironmentUsesOnlyLiveUnitFence(f *testing.F) {
 		case 4:
 			*now = now.Add(3 * time.Hour)
 		case 5:
-			rewriteSchemaExec(t, s.db, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, authority.ID)
+			revokeCredential(t, s, authority.ID)
 		case 6:
 			rewriteSchemaExec(t, s.db, `UPDATE runs SET cancel_requested_at=1 WHERE id='run'`)
 		case 7:
@@ -274,6 +274,8 @@ func FuzzExecutionEnvironmentUsesOnlyLiveUnitFence(f *testing.F) {
 		}
 		if got, err := tenant.ReadSubmittedEnvironment(t.Context(), authority); err == nil || got != nil {
 			t.Fatalf("%s released outside live fence %d", kind, change%11)
+		} else if change%11 == 5 && !authorityEnded(err) {
+			t.Fatalf("%s revoked authority was refused as: %v", kind, err)
 		}
 	})
 }

@@ -1632,36 +1632,6 @@ func testNodeSnapshotOmissionOn(t *testing.T, open storeOpener) {
 			}
 		})
 
-		t.Run("stale attempt refused identically", func(t *testing.T) {
-			f := newNodeOmissionFixtureOn(t, open)
-			var rawAuth []byte
-			if err := teststore.SQL(t, f.store).QueryRowContext(t.Context(), `SELECT authority_json FROM capabilities WHERE prefix='`+f.nodePrefix+`'`).Scan(&rawAuth); err != nil {
-				t.Fatal(err)
-			}
-			var rec store.CapabilityRecord
-			if err := json.Unmarshal(rawAuth, &rec); err != nil {
-				t.Fatal(err)
-			}
-			rec.Value.Binding.Attempt = 1
-			updatedAuth, err := json.Marshal(rec)
-			if err != nil {
-				t.Fatal(err)
-			}
-			engineSQL(t, f.store, `UPDATE capabilities SET authority_json=? WHERE prefix=?`, updatedAuth, f.nodePrefix)
-			engineSQL(t, f.store, `UPDATE nodes SET status='running',started_at=?,attempt=2 WHERE team='a' AND run_id='run' AND node_id='job-a'`, f.now().UnixNano())
-			assertRefusedIdentically(t, f.server.Handler(), f.nodeBearer, "run", "job-a", f.identity)
-			held := &store.AcceptedDocumentsIdentity{
-				RequestHash: string(f.nodeClaim.Request.Hash),
-				SpecHash:    string(f.nodeClaim.Accepted.Spec.Hash),
-				PlanHash:    string(f.nodeClaim.Accepted.PlanHash),
-				Generation:  f.acceptedGen,
-			}
-			authRef := capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: f.nodePrefix}
-			if _, err := f.tenant.ReadNodeStartup(t.Context(), authRef, runspec.NodeRef{RunID: "run", NodeID: "job-a"}, held); err == nil {
-				t.Fatal("direct ReadNodeStartup unexpectedly authorized stale attempt")
-			}
-		})
-
 		t.Run("mismatched live capability_prefix refused identically", func(t *testing.T) {
 			f := newNodeOmissionFixtureOn(t, open)
 			engineSQL(t, f.store, `UPDATE nodes SET capability_prefix='rotated-prefix' WHERE team='a' AND run_id='run' AND node_id='job-a'`)

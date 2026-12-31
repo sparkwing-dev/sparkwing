@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"math/rand"
 	"strings"
 	"testing"
@@ -72,17 +73,21 @@ func TestBindingDataCannotWidenPersistedAuthority(t *testing.T) {
 			case 1:
 				target.Data.Digest = strings.Repeat("e", 64)
 			case 2:
-				rewriteSchemaExec(t, tx, "UPDATE capabilities SET revoked_at=1 WHERE prefix=?", p.Authority.ID)
+				revokeCredentialTx(t, tx, p.Authority.ID)
 			case 3:
-				rewriteSchemaExec(t, tx, "UPDATE capabilities SET revoked_at=1 WHERE prefix='machine'")
+				revokeCredentialTx(t, tx, "machine")
 			case 4:
 				rewriteSchemaExec(t, tx, "UPDATE nodes SET generation=generation+1 WHERE team='a' AND run_id='run' AND node_id='job'")
 			case 5:
 				rewriteSchemaExec(t, tx, "UPDATE nodes SET lease_expires_at=1 WHERE team='a' AND run_id='run' AND node_id='job'")
 			}
 			for _, rule := range []capability.BindingRule{capability.BindData, capability.BindReadSet} {
-				if err := tx.CheckBinding(t.Context(), input, rule, target); err == nil {
+				err := tx.CheckBinding(t.Context(), input, rule, target)
+				if err == nil {
 					return errors.New("forged authority bypassed persisted data boundary")
+				}
+				if mutation := seed % 6; (mutation == 2 || mutation == 3) && !authorityEnded(err) {
+					return fmt.Errorf("revoked authority was refused as: %w", err)
 				}
 			}
 			return rollback

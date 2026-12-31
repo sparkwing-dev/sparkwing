@@ -41,7 +41,7 @@ func FuzzDebugResumeClientRequiresCurrentAuthority(f *testing.F) {
 		}
 		switch state % 5 {
 		case 1:
-			engineSQL(t, s.store, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, issued.Prefix)
+			teststore.RevokeCredential(t, t.Context(), s.store, issued.Prefix)
 		case 2:
 			engineSQL(t, s.store, `DELETE FROM memberships WHERE team='a' AND account_id='member'`)
 		case 4:
@@ -53,7 +53,7 @@ func FuzzDebugResumeClientRequiresCurrentAuthority(f *testing.F) {
 			engineSQL(t, s.store, `INSERT INTO debug_pauses(team,run_id,node_id,reason,paused_at,expires_at) SELECT 'b',?,?,reason,paused_at,expires_at FROM debug_pauses WHERE team='a' AND run_id='run' AND node_id='job'`, observed.RunID, observed.JobID)
 		}
 		err = control.ResumeDebugPause(t.Context(), observed.RunID, observed.JobID)
-		if (err == nil) != (state%5 == 0) {
+		if (err == nil) != (state%5 == 0) || state%5 == 1 && !credentialRefused(err) {
 			t.Fatalf("authority state %d: %v", state%5, err)
 		}
 		if err == nil {

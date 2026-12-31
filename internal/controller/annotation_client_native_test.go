@@ -70,7 +70,7 @@ func FuzzMetadataNumericSelectorsRetainJobAuthority(f *testing.F) {
 		engineSQL(t, engine.Store, `INSERT INTO runs(team,id,number,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,dispatch,intake_mode,created_principal,created_at,log_retention_class,log_retention_days) SELECT 'b','foreign',2,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,dispatch,intake_mode,created_principal,created_at,log_retention_class,log_retention_days FROM runs WHERE team='a' AND id='run'`)
 		switch state % 3 {
 		case 1:
-			engineSQL(t, engine.Store, `UPDATE capabilities SET revoked_at=1 WHERE prefix=?`, authorized.Principal.Capability.Prefix)
+			teststore.RevokeCredential(t, t.Context(), engine.Store, authorized.Principal.Capability.Prefix)
 		case 2:
 			engineSQL(t, engine.Store, `UPDATE nodes SET generation=generation+1 WHERE team='a' AND run_id='run' AND node_id='job'`)
 		}
@@ -86,7 +86,7 @@ func FuzzMetadataNumericSelectorsRetainJobAuthority(f *testing.F) {
 			request.Header.Set("Content-Type", "application/json")
 			response := httptest.NewRecorder()
 			server.Handler().ServeHTTP(response, request)
-			if (response.Code == http.StatusNoContent) != wantWrite || !wantWrite && (response.Code < 300 || response.Code >= 500) {
+			if (response.Code == http.StatusNoContent) != wantWrite || !wantWrite && (response.Code < 300 || response.Code >= 500) || state%3 == 1 && !credentialRefusedResponse(response) {
 				t.Fatalf("metadata selector %q state %d %s: HTTP %d %s", selector, state, operation.suffix, response.Code, response.Body)
 			}
 		}

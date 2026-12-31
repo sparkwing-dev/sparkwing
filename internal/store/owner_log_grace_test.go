@@ -34,13 +34,16 @@ func TestCompletedOwnerLogsRetainOnlyTheirFinalTail(t *testing.T) {
 					case "generation":
 						rewriteSchemaExec(t, s.db, "UPDATE "+table+" SET generation=generation+1 WHERE "+filter)
 					case "revoked parent":
-						rewriteSchemaExec(t, s.db, "UPDATE capabilities SET revoked_at=? WHERE prefix='machine'", s.now().UnixNano())
+						revokeCredential(t, s, "machine")
 					}
 					_, signErr := tenant.PrepareLogWrite(t.Context(), commit.Subject, commit.Actor)
 					commit.Final = true
 					writeErr := tenant.RecordSegments(t.Context(), commit)
 					if allowed := change == "tail"; (signErr == nil) != allowed || (writeErr == nil) != allowed {
 						t.Fatalf("sign=%v write=%v allowed=%v", signErr, writeErr, allowed)
+					}
+					if change == "revoked parent" && !(authorityEnded(signErr) && authorityEnded(writeErr)) {
+						t.Fatalf("revoked parent was refused as: sign=%v write=%v", signErr, writeErr)
 					}
 					if change == "tail" {
 						reader := authorityMember(t, s, "tail-reader", RoleReader)

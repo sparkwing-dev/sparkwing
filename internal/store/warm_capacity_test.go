@@ -157,11 +157,9 @@ func WarmCapacityModesAndDemand(t *testing.T, s *Store) {
 		t.Fatal(err)
 	}
 	assertDesired(0)
-	if _, err := s.exec(ctx, `UPDATE capabilities SET revoked_at=? WHERE prefix=?`, s.now().UnixNano(), root.Prefix); err != nil {
-		t.Fatal(err)
-	}
-	if err = op.WriteWarmCapacity(ctx, a, w); err == nil {
-		t.Fatal("revoked grant accepted")
+	revokeCredential(t, s, root.Prefix)
+	if err = op.WriteWarmCapacity(ctx, a, w); !authorityEnded(err) {
+		t.Fatalf("revoked grant was refused as: %v", err)
 	}
 }
 
@@ -259,10 +257,8 @@ func TestWarmPoolObservationAuthority(t *testing.T) {
 	if err := s.queryRow(ctx, `SELECT warm FROM warm_pool_desired WHERE hardware_class='sparkwing-2cpu'`).Scan(&warm); err != nil || warm != 2 {
 		t.Fatalf("warm %d: %v", warm, err)
 	}
-	if _, err := s.exec(ctx, `UPDATE capabilities SET revoked_at=? WHERE prefix=?`, s.now().UnixNano(), root.Prefix); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AsOperator().RecordWarmPoolObservations(ctx, ref, map[string]int64{"sparkwing-2cpu": 3}); err == nil {
-		t.Fatal("revoked launcher accepted")
+	revokeCredential(t, s, root.Prefix)
+	if err := s.AsOperator().RecordWarmPoolObservations(ctx, ref, map[string]int64{"sparkwing-2cpu": 3}); !authorityEnded(err) {
+		t.Fatalf("revoked launcher was refused as: %v", err)
 	}
 }
