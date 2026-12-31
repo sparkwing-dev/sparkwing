@@ -153,8 +153,29 @@ func TestAdmissionPublishHasNoOwnerAndStillDeduplicates(t *testing.T) {
 	rewriteSchemaCount(t, tenant.s.db, "triggers", 0)
 }
 
+func refusedWith(code apierr.Code, message string) func(error) bool {
+	return func(err error) bool {
+		var refusal *apierr.Error
+		return errors.As(err, &refusal) && refusal.Code == code && refusal.Message == message
+	}
+}
+
 func TestAdmissionRefusalsCommitNothing(t *testing.T) {
-	for _, problem := range []string{"no_grant", "revoked", "wrong_team", "fork", "missing_policy", "policy_error", "missing_retention", "policy_expires_authority", "push_mismatch"} {
+	policyUnavailable := errors.New("policy unavailable")
+	for problem, refused := range map[string]func(error) bool{
+		"no_grant":                 refusedWith(hosterr.Forbidden, "intake authority lacks the required grant"),
+		"revoked":                  refusedWith(hosterr.Unauthenticated, "authority has ended"),
+		"wrong_team":               refusedWith(hosterr.Forbidden, "intake authority does not match the team"),
+		"fork":                     refusedWith(hosterr.Forbidden, "fork pull requests cannot execute"),
+		"missing_policy":           refusedWith(hosterr.Unavailable, "intake policy is not configured"),
+		"policy_error":             func(err error) bool { return errors.Is(err, policyUnavailable) },
+		"missing_retention":        refusedWith(hosterr.Unavailable, "intake log retention policy is missing"),
+		"policy_expires_authority": refusedWith(hosterr.Unauthenticated, "authority expired while ancestry was locked"),
+		"push_mismatch": func(err error) bool {
+			var refusal *ErrIllegalTransition
+			return errors.As(err, &refusal) && refusal.Reason == ReasonHolderRights
+		},
+	} {
 		t.Run(problem, func(t *testing.T) {
 			tenant, request, now := intakeFixture(t)
 			switch problem {
@@ -162,7 +183,11 @@ func TestAdmissionRefusalsCommitNothing(t *testing.T) {
 				request.Authority.ID = "nobody"
 				authorityPersist(t, tenant.s, authorityRoot("nobody", "a"))
 			case "revoked":
-				rewriteSchemaExec(t, tenant.s.db, `UPDATE capabilities SET revoked_at=1 WHERE prefix='member'`)
+				if err := tenant.s.inTx(t.Context(), func(tx *storeTx) error {
+					return tx.operator.revokeAuthorityTx(t.Context(), tx, capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: "member"})
+				}); err != nil {
+					t.Fatal(err)
+				}
 			case "wrong_team":
 				request.Request.Team = "b"
 			case "fork":
@@ -171,7 +196,7 @@ func TestAdmissionRefusalsCommitNothing(t *testing.T) {
 				tenant.s.intakePolicy = nil
 			case "policy_error":
 				tenant.s.intakePolicy = fakeIntakePolicy(func(context.Context, capability.AuthorityResolver, IntakeRequest) (IntakePolicyFacts, error) {
-					return IntakePolicyFacts{}, errors.New("policy unavailable")
+					return IntakePolicyFacts{}, policyUnavailable
 				})
 			case "missing_retention":
 				tenant.s.intakePolicy = fakeIntakePolicy(func(context.Context, capability.AuthorityResolver, IntakeRequest) (IntakePolicyFacts, error) {
@@ -195,8 +220,8 @@ func TestAdmissionRefusalsCommitNothing(t *testing.T) {
 				authorityPersist(t, tenant.s, root)
 				request.Authority.ID = "push"
 			}
-			if _, err := tenant.AdmitRun(t.Context(), request); err == nil {
-				t.Fatal("invalid intake succeeded")
+			if _, err := tenant.AdmitRun(t.Context(), request); !refused(err) {
+				t.Fatalf("intake answered %v, want the %s refusal", err, problem)
 			}
 			rewriteSchemaCount(t, tenant.s.db, "runs", 0)
 			rewriteSchemaCount(t, tenant.s.db, "triggers", 0)

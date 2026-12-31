@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 	"github.com/sparkwing-dev/sparkwing/internal/testshell"
@@ -163,9 +164,22 @@ func TestUnifiedUpdateRejectsInputsBeforeProbes(t *testing.T) {
 	updateFetchLatest = func(context.Context) (string, error) { called = true; return "v0.49.0", nil }
 	updateReadInstalled = func() updateIdentity { called = true; return updateIdentity{} }
 	updateLookupRelease = func(context.Context, string) error { called = true; return nil }
-	for _, args := range [][]string{{"--cli=false"}, {"--sdk"}, {"--version", "../../not-a-tag"}, {"--version="}, {"--check", "-o", "jsonl"}, {"--output="}, {"extra"}} {
-		if err := runSparkwing(append([]string{"update"}, args...)); err == nil {
-			t.Errorf("invalid args accepted: %v", args)
+	for _, refusal := range []struct {
+		args []string
+		says string
+	}{
+		{[]string{"--cli=false"}, "unknown flag --cli;"},
+		{[]string{"--sdk"}, "unknown flag --sdk;"},
+		{[]string{"--check"}, "unknown flag --check;"},
+		{[]string{"--version", "../../not-a-tag"}, "--version must be a canonical release tag"},
+		{[]string{"--version="}, "--version requires TAG"},
+		{[]string{"--dry-run", "-o", "jsonl"}, "--output requires one of pretty, json, plain"},
+		{[]string{"--output="}, "--output requires FORMAT"},
+		{[]string{"extra"}, "unexpected positional argument"},
+	} {
+		err := runSparkwing(append([]string{"update"}, refusal.args...))
+		if err == nil || exitCodeFor(err) != int(clisurface.ExitUsage) || !strings.Contains(err.Error(), refusal.says) {
+			t.Errorf("update %v answered %v (exit %d), want a usage refusal saying %q", refusal.args, err, exitCodeFor(err), refusal.says)
 		}
 	}
 	if called {
