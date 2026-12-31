@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -200,18 +202,13 @@ func runSparksLint(inv clisurface.Invocation) error {
 		return fmt.Errorf("spark lint: read %s: %w", manifestPath, err)
 	}
 	var m sparkManifest
-	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return fmt.Errorf("spark lint: %s: invalid JSON: %w", manifestPath, err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&m); err != nil {
-		if strings.Contains(err.Error(), "unknown field") {
-			if err2 := json.Unmarshal(raw, &m); err2 == nil {
-				fmt.Fprintf(os.Stderr, "warn: %s: %s\n", opsview.DisplayText(manifestPath), opsview.DisplayText(err.Error()))
-			} else {
-				return fmt.Errorf("spark lint: %s: invalid JSON: %w", manifestPath, err2)
-			}
-		} else {
-			return fmt.Errorf("spark lint: %s: invalid JSON: %w", manifestPath, err)
-		}
+	if err := dec.Decode(&sparkManifest{}); err != nil {
+		fmt.Fprintf(os.Stderr, "warn: %s: %s\n", opsview.DisplayText(manifestPath), opsview.DisplayText(err.Error()))
 	}
 	var problems []string
 	if strings.TrimSpace(m.Name) == "" {
@@ -290,11 +287,17 @@ func lintSparkEntries(libDir, field string, entries []sparkManifestEntry) []stri
 		} else {
 			abs := filepath.Join(libDir, e.Path)
 			// #nosec G703 -- lint checks directory references in the manifest selected by the CLI operator
-			if info, err := os.Stat(abs); err != nil || !info.IsDir() {
+			info, err := os.Stat(abs)
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
 				problems = append(problems, fmt.Sprintf(
 					"%s[%d] (%s): directory %s does not exist", field, i, e.Path, abs,
 				))
-			} else if wantModule {
+			case err != nil:
+				problems = append(problems, fmt.Sprintf("%s[%d] (%s): cannot inspect directory: %v", field, i, e.Path, err))
+			case !info.IsDir():
+				problems = append(problems, fmt.Sprintf("%s[%d] (%s): %s is not a directory", field, i, e.Path, abs))
+			case wantModule:
 				problems = append(problems, lintEntryGoMod(abs, field, i, e)...)
 			}
 			if prev, ok := seen[e.Path]; ok {
@@ -338,8 +341,11 @@ func lintEntryGoMod(dir, field string, i int, e sparkManifestEntry) []string {
 	goModPath := filepath.Join(dir, "go.mod")
 	// #nosec G703 -- lint reads module metadata referenced by the operator-selected manifest
 	data, err := os.ReadFile(goModPath)
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil
+	}
+	if err != nil {
+		return []string{fmt.Sprintf("%s[%d] (%s): cannot read go.mod: %v", field, i, e.Path, err)}
 	}
 	actual := modfile.ModulePath(data)
 	if actual == "" {
@@ -380,8 +386,10 @@ func resolveSparkJSONPath(verb, target string) (libDir, manifestPath string, err
 	if info.IsDir() {
 		manifestPath = filepath.Join(target, "spark.json")
 		// #nosec G703 -- spark.json is read inside the library directory selected by the CLI operator
-		if _, err := os.Stat(manifestPath); err != nil {
+		if _, err := os.Stat(manifestPath); errors.Is(err, fs.ErrNotExist) {
 			return "", "", fmt.Errorf("%s: %s has no spark.json", verb, target)
+		} else if err != nil {
+			return "", "", fmt.Errorf("%s: %w", verb, err)
 		}
 		return target, manifestPath, nil
 	}
