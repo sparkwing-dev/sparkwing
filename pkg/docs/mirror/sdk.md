@@ -328,7 +328,10 @@ and declares the read with `job.references(ref)`.
 
 `sw.RunAndAwait[Out, In](ctx, pipeline, jobID, options...)` starts a child run and
 waits for its output. Options include `sw.WithFreshInputs(in)`,
-`sw.WithFreshArgs(args)` and `sw.WithFreshTimeout(duration)`. The host owns child
+`sw.WithFreshArgs(args)` and `sw.WithFreshTimeout(duration)`. `WithFreshInputs`
+does not send a field left at its zero value, so the child applies that field's
+`default`. To send an explicit `false`, `0` or `""`, pass it with `WithFreshArgs`
+before `WithFreshInputs`. The host owns child
 submission, authorization, cancellation and cycle checks. A child that is still
 pending or running when its parent run is cancelled or ends, or when the job that
 started it ends, is cancelled. Call it inside an execution callback. While it waits, the job does not count against its runner's

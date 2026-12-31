@@ -90,6 +90,11 @@ func RunAndAwait[Out, In any](ctx context.Context, pipeline, nodeID string, opts
 // args map. Preferred over WithFreshArgs when the target pipeline's
 // Inputs type is importable. Field-to-flag conversion follows the
 // `flag:"name"` tag spec; unsupported field types panic.
+//
+// WithFreshInputs sends no field left at its zero value, so the target
+// applies that field's `default` tag. To send an explicit false, 0 or "", pass it with
+// WithFreshArgs before WithFreshInputs; WithFreshArgs replaces the args
+// collected so far.
 func WithFreshInputs[T any](in T) AwaitOption {
 	args, err := flattenInputs(in)
 	if err != nil {
