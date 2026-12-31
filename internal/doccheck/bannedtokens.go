@@ -53,7 +53,7 @@ var banned = []bannedPattern{
 	},
 	{
 		regexp.MustCompile(`\bruns_on\b`),
-		"not a sparkwing.yaml field (the strict parser rejects it); use pipeline `requires:` or node `.Requires()`/`.Prefers()`/`.WhenRunner()`",
+		"not a sparkwing.yaml field (the strict parser rejects it); use pipeline `requires:` or node `.Requires()`/`.Prefers()`",
 	},
 	{
 		regexp.MustCompile(`(?:\brun\b|\btrigger\b)[^\n]*\s--from\b`),

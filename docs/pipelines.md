@@ -383,12 +383,9 @@ See [Splitting work into Jobs](#splitting-work-into-jobs) for an example.
 Every chainable `*JobNode` modifier has a `*JobGroup` twin: the call
 delegates to each member and returns the same `*JobGroup` for chaining.
 The generated [sdk-reference.md](sdk-reference.md) lists the current
-set. Two carve-outs: `OnFailure` is intentionally per-Job, since
-group-level recovery has unclear semantics; and `Memo` on a group is
-what the `group-cache-shared` lint rule rejects -- a constant key
-across N members makes them share a single cache entry and replay each
-other's results. Key each member instead, by ranging over
-`group.Members()`; see [authoring-pipelines.md](authoring-pipelines.md).
+set. `OnFailure` is the exception: it is intentionally per-Job, since
+group-level recovery has unclear semantics. `Memo` on a group gives each
+member its own memo.
 
 ## Splitting work into Jobs
 
