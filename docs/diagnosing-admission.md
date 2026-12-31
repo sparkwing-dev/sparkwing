@@ -101,9 +101,10 @@ sparkwing queue priority --run RUN_ID --set front
 ```
 
 `queue list` reads one controller snapshot. A profile selects a remote
-controller. Without a profile, the CLI starts the local controller on demand.
-Bare `queue` shows help. Failed reads return nonzero with no success record on
-stdout, so an unreachable controller cannot look like an empty queue.
+controller. Without a profile, the command reads the running local controller
+and fails when none is running. Bare `queue` shows help. Failed reads return
+nonzero with no success record on stdout, so an unreachable controller cannot
+look like an empty queue.
 
 The admission snapshot retains capacity, holders, run participants, ordered
 waiters, pressure measurements and runner headroom. `--group` reads one
@@ -177,10 +178,9 @@ sparkwing doctor --timeout 15s -o pretty
 sparkwing doctor --dry-run -o plain
 ```
 
-Doctor inspects the project Go toolchain and repository hooks. Local
-controller findings come through its lifecycle interface. Both modes use the
-same diagnostic path. The CLI never opens `state.db`, repairs private-home
-permissions or reaps processes during this command.
+Doctor inspects the project Go toolchain and repository hooks. It also has the
+running controller end step sessions whose owner process is gone. With
+`--dry-run`, doctor reports those sessions and leaves them running.
 
 JSON output is one report. `controller_checked` is true only after the lifecycle
 check completes. `findings` retains each finding's `code`, `message`, optional
@@ -192,21 +192,6 @@ health.
 
 The timeout bounds inspection and its subprocesses. It defaults to ten seconds
 and accepts any positive duration. Cancellation keeps completed observations.
-
-<!-- design:begin -->
-Native runtime construction is not connected in this rewrite build. Doctor
-reports machine observations and returns an unavailable controller error.
-The machine hook survey uses the final machine reader. Lifecycle tests with
-fakes cover the CLI composition. Native store-schema,
-service-skew and removed-timer checks still require the runtime implementation.
-Permission repair and process cleanup need controller-owned operations before
-they can be exposed again. The retained sweep implementation keeps successful
-cleanup results when an outcome-event write fails, including after run pruning.
-Its report carries a `record_error` warning beside that session. Plain reports
-count these as `unrecorded_step_outcomes`. A failed sweep still returns an error.
-This does not connect process cleanup to the lifecycle CLI.
-<!-- design:end -->
-
 
 ## Live job measurements
 

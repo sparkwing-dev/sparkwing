@@ -44,19 +44,15 @@ services remain running while idle.
 `sparkwing daemon stop` stops it. An installed systemd service or launchd agent
 restarts it after failure. See [Local execution](local-execution.md).
 
-Lease holders and queued runs retry with capped backoff for up to twelve minutes
-after a connection breaks. A missing daemon host fails immediately, and a daemon
-host that exits before serving gets at most three attempts. Each handshake can
-wait a minute for an overloaded daemon. The replacement daemon keeps restored
-leases for two minutes after it starts, so clients can reattach after a
-restart. These waits require no admission setting. Before it applies a larger
-budget or container limit, the replacement daemon cancels restored requests
-whose process exited or whose run it confirms has ended, so the added capacity
-goes to live work. That includes a run that storage retention deleted while the
-daemon was stopped. It removes the queued requests of every such run in one
-step, before releasing their leases, so capacity freed by one ended run never
-goes to another. Periodic cleanup follows the same order for runs it
-identifies as finished or cancelled.
+After a connection breaks, lease holders and queued runs retry until the daemon
+answers or the run is cancelled. Each handshake can wait a minute for an
+overloaded daemon. Before it applies a larger budget or container limit, a
+restarted daemon cancels restored requests whose process exited or whose run it
+confirms has ended, so the added capacity goes to live work. That includes a
+run that storage retention deleted while the daemon was stopped. It removes the
+queued requests of every such run in one step, before releasing their leases,
+so capacity freed by one ended run never goes to another. Periodic cleanup
+follows the same order for runs it identifies as finished or cancelled.
 
 The default mode is `auto`. To change the machine-wide
 policy, set it in the `admission` section of `~/.config/sparkwing/config.yaml`
