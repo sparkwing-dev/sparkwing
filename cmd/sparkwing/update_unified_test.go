@@ -18,6 +18,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
+	"github.com/sparkwing-dev/sparkwing/internal/releaseasset"
 	"github.com/sparkwing-dev/sparkwing/internal/testshell"
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
 )
@@ -601,7 +602,7 @@ func TestSDKCheckRefusesOversizedModuleWithoutWriting(t *testing.T) {
 	isolateUpdateTests(t)
 	dir := sdkUpdateFixture(t, "")
 	file := filepath.Join(dir, "go.mod")
-	if err := os.WriteFile(file, []byte(strings.Repeat("x", maxMetadataBytes+1)), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte(strings.Repeat("x", releaseasset.MaxMetadataBytes+1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	report := readPinSummary(dir)

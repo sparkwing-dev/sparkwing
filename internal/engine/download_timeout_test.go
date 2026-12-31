@@ -2,7 +2,9 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -60,4 +62,19 @@ func TestStalledIndexFetchFallsBackToCachedPolicy(t *testing.T) {
 			t.Fatalf("stalled refresh held the policy lock for %s, want %s", elapsed, indexFetchTimeout)
 		}
 	})
+}
+
+func TestOversizedDownloadsAreRefusedBeforeVerification(t *testing.T) {
+	r, transport, _, _, now := fixtureResolver(t)
+	oversized := []byte(strings.Repeat("x", releaseasset.MaxMetadataBytes+1))
+	want := fmt.Sprintf("%d-byte limit", releaseasset.MaxMetadataBytes)
+	transport.responses[VersionIndexURL] = oversized
+	if _, err := r.Index(t.Context(), now); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("oversized version index = %v, want a size refusal", err)
+	}
+	transport.responses[ReleaseBase+"/v0.20.0/SHA256SUMS"] = oversized
+	target := releaseasset.Target{Binary: releaseasset.Sparkwing, GOOS: "linux", GOARCH: "amd64"}
+	if _, err := r.fetchRelease(t.Context(), "v0.20.0", target); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("oversized checksum list = %v, want a size refusal", err)
+	}
 }

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sparkwing-dev/sparkwing/internal/opsview"
+	"github.com/sparkwing-dev/sparkwing/internal/releaseasset"
 
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 
@@ -312,7 +313,7 @@ func updateMetadata(ctx context.Context, path string, value any) error {
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("release metadata returned HTTP %d", response.StatusCode)
 	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, maxMetadataBytes)).Decode(value); err != nil {
+	if err := json.NewDecoder(io.LimitReader(response.Body, releaseasset.MaxMetadataBytes)).Decode(value); err != nil {
 		return fmt.Errorf("read release metadata: %w", err)
 	}
 	return nil

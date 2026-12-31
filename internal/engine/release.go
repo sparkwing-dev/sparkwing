@@ -108,8 +108,8 @@ func (r *Resolver) fetchRelease(ctx context.Context, version string, target rele
 	}
 	base := ReleaseBase + "/" + version + "/"
 	var bundle ReleaseBundle
-	get := func(name string, body *[]byte) error {
-		fetched, err := r.fetch(ctx, base+name, true)
+	get := func(name string, body *[]byte, maxBytes int64) error {
+		fetched, err := r.fetch(ctx, base+name, true, maxBytes)
 		if errors.Is(err, errNotPublished) {
 			return unpublishedRelease(version, err)
 		}
@@ -120,7 +120,7 @@ func (r *Resolver) fetchRelease(ctx context.Context, version string, target rele
 		name string
 		body *[]byte
 	}{{"SHA256SUMS", &bundle.Manifest}, {"SHA256SUMS.sig", &bundle.ManifestSignature}, {name + ".sig", &bundle.AssetSignature}} {
-		if err := get(item.name, item.body); err != nil {
+		if err := get(item.name, item.body, releaseasset.MaxMetadataBytes); err != nil {
 			return VerifiedRelease{}, err
 		}
 	}
@@ -131,7 +131,7 @@ func (r *Resolver) fetchRelease(ctx context.Context, version string, target rele
 			return verified, nil
 		}
 	}
-	if err := get(name, &bundle.Asset); err != nil {
+	if err := get(name, &bundle.Asset, releaseasset.MaxExecutableBytes); err != nil {
 		return VerifiedRelease{}, err
 	}
 	return VerifyRelease(version, target, bundle, r.config.TrustedKeys)
@@ -159,7 +159,7 @@ func (r *Resolver) installedAsset(version string, target releaseasset.Target) []
 	return body
 }
 
-func (r *Resolver) fetch(ctx context.Context, address string, release bool) ([]byte, error) {
+func (r *Resolver) fetch(ctx context.Context, address string, release bool, maxBytes int64) ([]byte, error) {
 	client := *r.config.HTTPClient
 	priorCheck := client.CheckRedirect
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
@@ -181,7 +181,7 @@ func (r *Resolver) fetch(ctx context.Context, address string, release bool) ([]b
 	if !allowedURL(request.URL, release) {
 		return nil, fmt.Errorf("refused unofficial download origin")
 	}
-	body, err := releaseasset.Download(ctx, &client, address, 0)
+	body, err := releaseasset.Download(ctx, &client, address, maxBytes)
 	var status releaseasset.HTTPStatusError
 	if errors.As(err, &status) && (status.Code == http.StatusNotFound || status.Code == http.StatusForbidden) {
 		return nil, fmt.Errorf("official download returned HTTP %d: %w", status.Code, errNotPublished)
