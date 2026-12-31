@@ -61,7 +61,7 @@ func runAffectedRaceModules(ctx context.Context, targets map[string][]string) er
 		var failures []string
 		for _, module := range mapKeys(targets) {
 			cmd := raceGoCommand(gateStepHost(ctx), "-race -short -timeout "+raceTouchedPackageTimeout.String()+" "+quoteAll(targets[module]))
-			script := productTestScript(fmt.Sprintf("cd %q && %s", module, cmd), home)
+			script := productTestScript(fmt.Sprintf("cd %s && %s", shellQuote(module), cmd), home)
 			if _, err := sparkwing.Bash(ctx, script).Env("GOWORK", "auto").Run(); err != nil {
 				failures = append(failures, describeModuleFailure(module, err))
 			}
@@ -91,7 +91,7 @@ func raceModules(ctx context.Context, targets map[string][]string, testRoot, hom
 		sparkwing.Info(ctx, "race-touched: %s: %s", module, strings.Join(targets[module], " "))
 		cmd := raceGoCommand(host, "-race -count=1 -timeout "+raceTouchedPackageTimeout.String()+" "+strings.Join(pkgs, " "))
 		if len(pkgs) > 0 {
-			script := productTestScript(fmt.Sprintf("cd %q && %s", module, cmd), home)
+			script := productTestScript(fmt.Sprintf("cd %s && %s", shellQuote(module), cmd), home)
 			if _, runErr := sparkwing.Bash(ctx, script).Env("GOWORK", "auto").Env("TMPDIR", testRoot).Run(); runErr != nil {
 				failures = append(failures, fmt.Sprintf("%s: %v", module, runErr))
 			}

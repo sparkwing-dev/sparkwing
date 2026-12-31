@@ -979,7 +979,7 @@ func forEachGoModule(ctx context.Context, label, cmd, home string) error {
 			continue
 		}
 		command := strings.TrimSuffix(cmd, "./...") + strings.Join(packages, " ")
-		script := fmt.Sprintf("cd %q && %s", dir, command)
+		script := fmt.Sprintf("cd %s && %s", shellQuote(dir), command)
 		if home != "" {
 			script = productTestScript(script, home)
 		}
@@ -1042,7 +1042,7 @@ func failedTestSummaries(err error) []string {
 
 func modulePackageArgs(ctx context.Context, dir string, testOnly bool) ([]string, error) {
 	// safety: -e keeps broken product packages in the list for vet/build/test to reject.
-	out, err := sparkwing.Bash(ctx, fmt.Sprintf(`cd %q && go list -e -f '{{.ImportPath}} {{len .GoFiles}}' ./...`, dir)).Env("GOWORK", "auto").String()
+	out, err := sparkwing.Bash(ctx, fmt.Sprintf(`cd %s && go list -e -f '{{.ImportPath}} {{len .GoFiles}}' ./...`, shellQuote(dir))).Env("GOWORK", "auto").String()
 	if err != nil {
 		return nil, fmt.Errorf("list module packages: %w", err)
 	}
@@ -1066,7 +1066,7 @@ func modulePackageArgs(ctx context.Context, dir string, testOnly bool) ([]string
 }
 
 func moduleHasNoPackages(ctx context.Context, dir string) (bool, error) {
-	out, err := sparkwing.Bash(ctx, fmt.Sprintf(`cd %q && go list ./... 2>&1 || true`, dir)).Env("GOWORK", "auto").String()
+	out, err := sparkwing.Bash(ctx, fmt.Sprintf(`cd %s && go list ./... 2>&1 || true`, shellQuote(dir))).Env("GOWORK", "auto").String()
 	if err != nil {
 		return false, err
 	}

@@ -149,7 +149,7 @@ func runQueuedTestPackages(ctx context.Context, plans []affectedTestPlan, host h
 						var running sync.WaitGroup
 						for i, command := range item.commands {
 							running.Go(func() {
-								script := productTestScript(fmt.Sprintf("cd %q && GOFLAGS=%s %s", item.module, shellQuote(affectedTestGoFlags), command), home)
+								script := productTestScript(fmt.Sprintf("cd %s && GOFLAGS=%s %s", shellQuote(item.module), shellQuote(affectedTestGoFlags), command), home)
 								errs[i] = timings.run(ctx, script)
 								if errs[i] != nil {
 									stop(fmt.Sprintf("%s %s: %v", item.phase, item.pkg, errs[i]))

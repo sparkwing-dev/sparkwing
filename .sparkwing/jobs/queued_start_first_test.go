@@ -35,9 +35,9 @@ func TestQueuedLandDispatchesHintedPackagesFirst(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		switch {
-		case strings.Contains(command, `cd "." &&`):
+		case strings.Contains(command, `cd '.' &&`):
 			rootCommands = append(rootCommands, pkg)
-		case strings.Contains(command, `cd ".sparkwing" &&`):
+		case strings.Contains(command, `cd '.sparkwing' &&`):
 			pipelineCommands = append(pipelineCommands, pkg)
 		default:
 			return sdkserve.HostExecResult{}, fmt.Errorf("unexpected test module: %s", command)
