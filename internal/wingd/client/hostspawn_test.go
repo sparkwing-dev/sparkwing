@@ -184,7 +184,7 @@ func TestEnsureDaemon_NoTakeoverDaemonProtocolTooOldFails(t *testing.T) {
 		t.Fatalf("error %v does not match errDaemonTooOld", err)
 	}
 	msg := err.Error()
-	for _, want := range []string{"v0.9.0", "v2.0.0", minHostingRelease(), "daemon restart"} {
+	for _, want := range []string{"v0.9.0", "v2.0.0", "Install sparkwing v0.70.0 or newer", "daemon restart"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("message %q omits %q", msg, want)
 		}

@@ -23,9 +23,6 @@ func TestReleasedProtocolFloors_NameReleasedMajorsInOrder(t *testing.T) {
 				f.Major, f.MinVersion, floors[i-1].Major, floors[i-1].MinVersion)
 		}
 	}
-	if newest := floors[len(floors)-1].Major; newest > ProtocolMajor {
-		t.Fatalf("newest floor is major %d but ProtocolMajor is %d; a released protocol cannot be ahead of this build", newest, ProtocolMajor)
-	}
 }
 
 func TestMinVersionSpeaking_SortsEveryReleaseOntoTheRightSideOfAFloor(t *testing.T) {
@@ -70,9 +67,27 @@ func TestNewest_HasNoAnswerForAnEmptyTable(t *testing.T) {
 }
 
 func TestMinVersionSpeaking_NamesTheReleaseThatIntroducedAKnownMajor(t *testing.T) {
-	got, ok := ReleasedProtocolFloors().MinVersionSpeaking(2)
-	if !ok || got != "v0.22.0" {
-		t.Fatalf("MinVersionSpeaking(2) = %q, %v; want v0.22.0, true", got, ok)
+	for _, tc := range []struct {
+		name  string
+		major int
+		want  string
+	}{
+		{name: "major 2", major: 2, want: "v0.22.0"},
+		{name: "major 4", major: 4, want: "v0.70.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := ReleasedProtocolFloors().MinVersionSpeaking(tc.major)
+			if !ok || got != tc.want {
+				t.Fatalf("MinVersionSpeaking(%d) = %q, %v; want %q, true", tc.major, got, ok, tc.want)
+			}
+		})
+	}
+}
+
+func TestReleasedProtocolFloors_EndAtTheMajorThisBuildSpeaks(t *testing.T) {
+	newest, ok := ReleasedProtocolFloors().Newest()
+	if !ok || newest.Major != ProtocolMajor {
+		t.Fatalf("the newest row covers protocol %d and this build speaks %d; add a row naming the release that ships %d", newest.Major, ProtocolMajor, ProtocolMajor)
 	}
 }
 
