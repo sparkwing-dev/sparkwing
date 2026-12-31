@@ -105,14 +105,19 @@ func runSparksList(inv clisurface.Invocation) error {
 		}
 		return nil
 	case "plain":
+		var failures []error
 		for _, e := range entries {
+			if e.Error != "" {
+				failures = append(failures, fmt.Errorf("%s (%s): %s", e.Name, e.Source, e.Error))
+				continue
+			}
 			ver := e.Resolved
 			if ver == "" {
 				ver = e.Declared
 			}
 			fmt.Fprintf(os.Stdout, "%s\t%s\t%s\n", opsview.DisplayText(e.Name), opsview.DisplayText(e.Source), opsview.DisplayText(ver))
 		}
-		return nil
+		return errors.Join(failures...)
 	default:
 		if m == nil {
 			fmt.Fprintf(os.Stdout, "no sparks declared in %s/%s\n", opsview.DisplayText(sparkwingDir), projectconfig.Filename)
