@@ -109,21 +109,6 @@ func (cl *Client) newLease(ctx context.Context, state wingd.AdmissionHTTPState) 
 	}
 }
 
-// Reattach observes a durable lease after a controller restart.
-func (cl *Client) Reattach(ctx context.Context, token, runID string) (*Lease, error) {
-	var state wingd.AdmissionHTTPState
-	if err := cl.admissionCall(ctx, http.MethodGet, "/leases/"+url.PathEscape(token), nil, &state, 0); err != nil {
-		if admissionNotFound(err) {
-			return nil, errors.Join(ErrReattachRejected, err)
-		}
-		return nil, err
-	}
-	if state.Grant == nil || (runID != "" && state.Grant.RunID != runID) {
-		return nil, ErrReattachRejected
-	}
-	return cl.newLease(ctx, state), nil
-}
-
 func (cl *Client) cleanupAdmission(ctx context.Context, path string) error {
 	return cl.cleanupAdmissionWithin(ctx, path, admissionCleanupTimeout)
 }
@@ -188,10 +173,4 @@ func (l *Lease) WatchControl(onCancel func(wingwire.Cancel)) error {
 		}
 	}
 	return nil //nolint:nilerr // safety: Release cancels observation after relinquishing authority.
-}
-
-func (cl *Client) CancelLease(ctx context.Context, runID string) (bool, error) {
-	var result wingwire.CancelLeaseAck
-	err := cl.admissionCall(ctx, http.MethodPost, "/cancel", wingwire.CancelLease{RunID: runID}, &result, readOnlyRetryLimit)
-	return result.Found, err
 }

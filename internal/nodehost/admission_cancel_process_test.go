@@ -3,8 +3,12 @@
 package nodehost
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
 	"os"
 	"testing"
 	"time"
@@ -25,6 +29,35 @@ type cancelProcessSampler struct{}
 
 func (cancelProcessSampler) Sample() (wingd.HostStat, error) {
 	return wingd.HostStat{TotalCores: 2, TotalMemoryBytes: 8 << 30}, nil
+}
+
+func cancelMachineLease(ctx context.Context, home, runID string) (bool, error) {
+	socket, err := wingd.EnsureSocketPath(home)
+	if err != nil {
+		return false, err
+	}
+	body, err := json.Marshal(wingwire.CancelLease{RunID: runID})
+	if err != nil {
+		return false, err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, wingdclient.APIBaseURL+"/api/v1/local/admission/cancel", bytes.NewReader(body))
+	if err != nil {
+		return false, err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	client := wingdclient.NewAPIClient(wingd.APISocketBeside(socket))
+	defer client.CloseIdleConnections()
+	response, err := client.Do(request)
+	if err != nil {
+		return false, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("cancel lease: HTTP %d", response.StatusCode)
+	}
+	var ack wingwire.CancelLeaseAck
+	err = json.NewDecoder(response.Body).Decode(&ack)
+	return ack.Found, err
 }
 
 func TestMachineLeaseWatchMeasuresCancelToJobProcessExit(t *testing.T) {
@@ -48,11 +81,6 @@ func TestMachineLeaseWatchMeasuresCancelToJobProcessExit(t *testing.T) {
 		done <- err
 		t.Fatalf("controller startup: %v", err)
 	}
-	client, err := wingdclient.EnsureDaemon(t.Context(), wingdclient.Options{Home: home, Version: "test", NoTakeover: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = client.Close() })
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +136,7 @@ func TestMachineLeaseWatchMeasuresCancelToJobProcessExit(t *testing.T) {
 		t.Fatalf("job startup: %v", err)
 	}
 	start := time.Now()
-	found, err := client.CancelLease(t.Context(), testRunID)
+	found, err := cancelMachineLease(t.Context(), home, testRunID)
 	if err != nil || !found {
 		stop()
 		<-finished
@@ -166,7 +194,7 @@ func TestQueuedMachineCancellationReportsCancelledWithoutStarting(t *testing.T) 
 			return
 		}
 		queued = true
-		found, err := client.CancelLease(ctx, input.Accepted.RunID)
+		found, err := cancelMachineLease(ctx, home, input.Accepted.RunID)
 		if err != nil || !found {
 			t.Errorf("cancel queued run: found=%t error=%v", found, err)
 		}

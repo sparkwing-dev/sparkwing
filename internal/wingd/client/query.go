@@ -47,12 +47,6 @@ func Query(ctx context.Context, opts Options) (wingwire.QueueState, error) {
 	noSpawn := queryOptions(opts)
 	cl, err := EnsureDaemon(ctx, noSpawn)
 	if err != nil {
-		if errors.Is(err, errDaemonUnreachable) {
-			return wingwire.QueueState{}, err
-		}
-		if errors.Is(err, ErrNoDaemon) {
-			return wingwire.QueueState{}, ErrNoDaemon
-		}
 		return wingwire.QueueState{}, err
 	}
 	defer cl.Close()

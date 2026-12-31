@@ -22,7 +22,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fail("usage: testprog <daemon|hold|reattach|controller|runner> [flags]")
+		fail("usage: testprog <daemon|wingd|hold|controller|runner> [flags]")
 	}
 	switch os.Args[1] {
 	case "daemon":
@@ -31,8 +31,6 @@ func main() {
 		runWingdMode(os.Args[2:])
 	case "hold":
 		runHold(os.Args[2:])
-	case "reattach":
-		runReattach(os.Args[2:])
 	default:
 		if !runKillMode(os.Args[1], os.Args[2:]) {
 			fail("unknown mode %q", os.Args[1])
@@ -158,30 +156,6 @@ func runHold(args []string) {
 	})
 	if err != nil {
 		fail("acquire: %v", err)
-	}
-	announce(lease.Token)
-	block()
-}
-
-func runReattach(args []string) {
-	fs := flag.NewFlagSet("reattach", flag.ExitOnError)
-	home := fs.String("home", "", "")
-	token := fs.String("token", "", "")
-	run := fs.String("run", "", "")
-	_ = fs.Parse(args)
-
-	opts := client.Options{
-		Home:    *home,
-		Spawn:   daemonSpawner,
-		Backoff: 30 * time.Millisecond,
-	}
-	cl, err := client.EnsureDaemon(context.Background(), opts)
-	if err != nil {
-		fail("ensure daemon: %v", err)
-	}
-	lease, err := cl.Reattach(context.Background(), *token, *run)
-	if err != nil {
-		fail("reattach: %v", err)
 	}
 	announce(lease.Token)
 	block()
