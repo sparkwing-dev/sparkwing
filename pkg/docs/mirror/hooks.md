@@ -58,9 +58,7 @@ pipelines:
 
 The literal name must match the checked-out head. For pull requests that is
 the head branch, not the base named by `pull_request.branches`.
-`git:branch=default` matches only when the dispatch supplies default-branch
-metadata, which trigger claims do not always supply, so use an explicit
-name. Branch guards do not implement path
+Branch guards do not implement path
 filters, custom pull-request action filters, or pull-request base-branch
 matching. Enforce those policies at the event source or in pipeline code;
 do not treat the `on:` fields as authorization controls.

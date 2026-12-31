@@ -526,10 +526,7 @@ dispatched, args, and git branch -- `where:local` / `where:controller`,
 matches; `unless` blocks it when any token matches. A token in both
 lists or a `when` naming two mutually exclusive execution locations prevents
 dispatch. A duplicate token is redundant. The linter reports both kinds
-of defect. The
-`default` token matches only when the dispatch supplies default-branch
-metadata; use a literal branch for controller webhook and local trigger
-claims.
+of defect.
 
 Don't write guards that can never all hold:
 
