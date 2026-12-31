@@ -273,7 +273,7 @@ func (s *Service) resolveDue(ctx context.Context, sched store.CronSchedule, eval
 	}
 
 	if outcome == store.CronOutcomeFired && sched.Effective().Overlap == store.CronOverlapSkip && sched.LastRunID != "" {
-		active, err := s.Launcher.Active(ctx, sched, sched.LastRunID, eval.catchUp)
+		active, err := s.Launcher.Active(ctx, sched, sched.LastRunID, eval.staleAfter)
 		switch {
 		case err != nil:
 			report.Failed++

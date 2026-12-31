@@ -160,7 +160,7 @@ Override an installed schedule's timing, arguments or source pin. Use --reset to
 | `--cron EXPR` | Override the schedule's cron expression. |
 | `--tz ZONE` | Override the schedule's time zone with an IANA zone name; an empty value selects the default zone. |
 | `--overlap POLICY` | Override what happens when a fire comes due while the previous scheduled run is still running. Values: skip, queue. |
-| `--catch-up DUR` | Override how long after its due time a late fire may still run. |
+| `--catch-up DUR` | Override how long after its due time a late fire may still run, from 2m to 24h; 0s turns catch-up off. |
 | `--arg K=V` | Replace the schedule's pipeline arguments with these KEY=VALUE pairs; a single empty value replaces them with none. Repeatable; comma-separated values are accepted. |
 | `--reset` | Drop every override so the repository's declared schedule applies again; must be used alone. |
 | `--pin` | Pin a local schedule to a freshly compiled binary of its checkout, so later checkout changes do not affect its runs; must be used alone. |

@@ -1,15 +1,42 @@
 package cronspec
 
-import "time"
+import (
+	"fmt"
+	"strings"
+	"time"
 
-// MinCatchUp is the floor Decide applies to its catch-up window, so a timer
-// that fires a few seconds late never reports a miss.
-const MinCatchUp = 2 * time.Minute
+	"github.com/sparkwing-dev/sparkwing/internal/limits"
+)
 
-// MaxCatchUp is the longest catch-up window a tick honors. A window beyond it
-// outlives the run bookkeeping the overlap check reads, so a schedule declaring
-// one is evaluated with this instead.
-const MaxCatchUp = 24 * time.Hour
+// ParseCatchUp reads a catch-up window and refuses one outside
+// [limits.ScheduleCatchUpMin, limits.ScheduleCatchUpMax].
+func ParseCatchUp(value string) (time.Duration, error) {
+	d, err := time.ParseDuration(value)
+	if err != nil || !catchUpInBounds(d) {
+		return 0, catchUpError(value)
+	}
+	return d, nil
+}
+
+func catchUpInBounds(d time.Duration) bool {
+	return d >= limits.ScheduleCatchUpMin && d <= limits.ScheduleCatchUpMax
+}
+
+func catchUpError(value string) error {
+	return fmt.Errorf("must be a duration between %s and %s, got %q",
+		wholeUnits(limits.ScheduleCatchUpMin), wholeUnits(limits.ScheduleCatchUpMax), value)
+}
+
+func wholeUnits(d time.Duration) string {
+	text := d.String()
+	if strings.HasSuffix(text, "m0s") {
+		text = strings.TrimSuffix(text, "0s")
+	}
+	if strings.HasSuffix(text, "h0m") {
+		text = strings.TrimSuffix(text, "0m")
+	}
+	return text
+}
 
 // MaxMissed caps the backlog Decide counts.
 const MaxMissed = 10000
@@ -38,7 +65,7 @@ type Decision struct {
 // resolved - fired, skipped, or missed - and is the arming time for a schedule
 // that has never been evaluated; every due instant in (cursor, now] is
 // considered. The latest one fires when now.Sub(due) is within catchUp, which
-// is raised to MinCatchUp when smaller. A cursor that already equals the latest
+// is raised to limits.ScheduleCatchUpMin when smaller. A cursor that already equals the latest
 // due instant yields the zero Decision, so a tick never re-fires it.
 //
 // Whether a schedule is paused, and what to do about an overlapping run, are
@@ -48,9 +75,7 @@ func Decide(s *Schedule, loc *time.Location, cursor, now time.Time, catchUp time
 		return Decision{}
 	}
 	loc = zone(loc)
-	if catchUp < MinCatchUp {
-		catchUp = MinCatchUp
-	}
+	catchUp = max(catchUp, limits.ScheduleCatchUpMin)
 	due := s.previous(now, loc)
 	if due.IsZero() || !due.After(cursor) {
 		return Decision{}

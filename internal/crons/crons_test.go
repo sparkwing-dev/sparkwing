@@ -698,6 +698,77 @@ func TestTickAsksActiveWithTheSchedulesCatchUpWindow(t *testing.T) {
 	}
 }
 
+func TestTickEvaluatesAStoredCatchUpWindowWithinTheBounds(t *testing.T) {
+	due := at(t, "2026-02-01T00:00:00Z")
+	for _, tc := range []struct {
+		name                     string
+		stored, want, staleAfter time.Duration
+	}{
+		{"zero", 0, 2 * time.Minute, time.Hour},
+		{"under the floor", time.Minute, 2 * time.Minute, 2 * time.Minute},
+		{"within the bounds", 15 * time.Minute, 15 * time.Minute, 15 * time.Minute},
+		{"over the ceiling", 48 * time.Hour, 24 * time.Hour, 24 * time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tick := func(h *harness, now time.Time) [3]int {
+				h.clock.set(now)
+				report, err := h.svc.Tick(t.Context(), false)
+				if err != nil {
+					t.Fatalf("Tick: %v", err)
+				}
+				return [3]int{report.Fired, report.Missed, report.Failed}
+			}
+			armed := func() *harness {
+				h := newHarness(t, due.Add(-time.Minute))
+				sched := armOne(t, h, writeRepo(t, "svc", strings.Replace(everyMinute, "* * * * *", "0 0 1 * *", 1)))
+				if err := teststore.ForTeam(t, h.store, store.DefaultTeam).SetCronOverride(t.Context(), sched.ID, store.CronOverride{CatchUp: &tc.stored}); err != nil {
+					t.Fatalf("SetCronOverride: %v", err)
+				}
+				return h
+			}
+			if got := tick(armed(), due.Add(tc.want+time.Second)); got != [3]int{0, 1, 0} {
+				t.Errorf("a second past the window: fired, missed, failed = %v, want one miss", got)
+			}
+			h := armed()
+			if got := tick(h, due.Add(tc.want)); got != [3]int{1, 0, 0} {
+				t.Errorf("at the end of the window: fired, missed, failed = %v, want one fire", got)
+			}
+			tick(h, due.AddDate(0, 1, 0))
+			if got := h.launcher.staleAfter; len(got) != 1 || got[0] != tc.staleAfter {
+				t.Errorf("Active was given %v, want %v", got, tc.staleAfter)
+			}
+		})
+	}
+}
+
+func TestListShowsTheCatchUpWindowTheTickUses(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		stored, want time.Duration
+		clamped      bool
+	}{
+		{"zero", 0, 0, false},
+		{"under the floor", time.Minute, 2 * time.Minute, true},
+		{"within the bounds", 15 * time.Minute, 15 * time.Minute, false},
+		{"over the ceiling", 48 * time.Hour, 24 * time.Hour, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, at(t, "2026-01-01T00:00:30Z"))
+			sched := armOne(t, h, writeRepo(t, "svc", everyMinute))
+			if err := teststore.ForTeam(t, h.store, store.DefaultTeam).SetCronOverride(t.Context(), sched.ID, store.CronOverride{CatchUp: &tc.stored}); err != nil {
+				t.Fatalf("SetCronOverride: %v", err)
+			}
+			rows, err := h.svc.List(t.Context())
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("List = %+v, %v", rows, err)
+			}
+			if got := rows[0]; got.Effective.CatchUp != tc.want || got.CatchUpClamped != tc.clamped {
+				t.Fatalf("effective window = %v, clamped %v; want %v, clamped %v", got.Effective.CatchUp, got.CatchUpClamped, tc.want, tc.clamped)
+			}
+		})
+	}
+}
+
 func TestArmRefusesCatchUpAboveCeiling(t *testing.T) {
 	h := newHarness(t, at(t, "2026-01-01T00:00:30Z"))
 	root := writeRepo(t, "svc", strings.Replace(everyMinute, "where: local", "where: local\n          catch_up: 720h", 1))

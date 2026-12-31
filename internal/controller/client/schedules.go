@@ -211,11 +211,13 @@ func (c *engineClient) WriteSchedules(ctx context.Context, input controllerwire.
 		if declaration.Overlap != "" {
 			override.Overlap = &declaration.Overlap
 		}
-		if declaration.CatchUp != "" {
-			override.CatchUp = &declaration.CatchUp
-		}
 		if err := override.Validate(); err != nil {
 			return result, scheduleInputError(err.Error())
+		}
+		if declaration.CatchUp != "" {
+			if _, err := cronspec.ParseCatchUp(declaration.CatchUp); err != nil {
+				return result, scheduleInputError("catch-up " + err.Error())
+			}
 		}
 	}
 	err := c.request(ctx, "PUT", "/api/v1/schedules/repos", "/api/v1/schedules/repos", "", input, &result)
