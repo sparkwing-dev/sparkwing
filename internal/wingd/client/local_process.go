@@ -36,7 +36,7 @@ func (l *processLifecycle) options(opts wingd.LocalStartOptions) (wingd.LocalSta
 		return opts, err
 	}
 	if filepath.Clean(home) != filepath.Clean(l.home) {
-		return opts, errors.New("wingd/client: lifecycle is bound to another home")
+		return opts, fmt.Errorf("wingd/client: start local controller for %s: this process is bound to %s", home, l.home)
 	}
 	opts.Home = home
 	return opts, nil

@@ -160,6 +160,15 @@ func TestRestore_RejectsCorruptSnapshots(t *testing.T) {
 	}
 }
 
+func TestRestore_NamesTheRetainedRunWithoutAnOverride(t *testing.T) {
+	l, _, _ := busyLedger(t)
+	snap := l.Snapshot()
+	snap.RetainedRunPriorities = []string{"parent"}
+	if _, err := Restore(snap, nil); !errors.Is(err, errInvalidSnapshot) || !strings.Contains(err.Error(), `"parent"`) {
+		t.Fatalf("Restore error = %v, want %v naming the run", err, errInvalidSnapshot)
+	}
+}
+
 func TestRestore_RejectsWaitersOutOfPriorityOrder(t *testing.T) {
 	l, _, _ := busyLedger(t)
 	snap := l.Snapshot()

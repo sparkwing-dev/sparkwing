@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/wingd"
@@ -59,6 +60,9 @@ func TestEnsureLocalControllerPreservesFailures(t *testing.T) {
 			}
 			if (mode == "resolve" || mode == "start") && !errors.Is(err, failure) {
 				t.Fatalf("lost startup failure: %v", err)
+			}
+			if mode == "home" && (!strings.Contains(err.Error(), home) || !strings.Contains(err.Error(), services.options.Home)) {
+				t.Fatalf("refusal names neither home %s nor %s: %v", home, services.options.Home, err)
 			}
 			if mode == "cancelled" && (!errors.Is(err, context.Canceled) || resolved) {
 				t.Fatalf("cancelled startup resolved=%v: %v", resolved, err)

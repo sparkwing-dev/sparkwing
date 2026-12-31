@@ -474,7 +474,7 @@ func (d *Daemon) priorityAdmissionHTTP(w http.ResponseWriter, r *http.Request) {
 		var ok bool
 		priority, ok = resolveRelativePriority(d.ledger.Snapshot(), request.RunID, request.Mode)
 		if !ok {
-			writeLoginFailure(w, &apierr.Error{Code: apierr.BadRequest, Message: "unknown priority mode"})
+			writeLoginFailure(w, &apierr.Error{Code: apierr.BadRequest, Message: fmt.Sprintf("unknown priority mode %q; use %s or %s", request.Mode, wingwire.PriorityFront, wingwire.PriorityBack)})
 			return
 		}
 	}

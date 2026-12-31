@@ -5,6 +5,7 @@ package wingd
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"runtime"
 	"strconv"
@@ -221,12 +222,14 @@ func sampleHost() (HostStat, error) {
 func sampleDarwinHost(readMemory func(context.Context) ([]byte, error)) (HostStat, error) {
 	stat := HostStat{TotalCores: float64(runtime.NumCPU())}
 
-	if mem, err := unix.SysctlUint64("hw.memsize"); err == nil {
-		stat.TotalMemoryBytes = mem
+	mem, err := unix.SysctlUint64("hw.memsize")
+	if err != nil {
+		return stat, fmt.Errorf("wingd: read hw.memsize: %w", err)
 	}
-	if stat.TotalMemoryBytes == 0 {
-		return stat, fmt.Errorf("wingd: hw.memsize unavailable")
+	if mem == 0 {
+		return stat, errors.New("wingd: read hw.memsize: it reports no memory")
 	}
+	stat.TotalMemoryBytes = mem
 
 	if raw, err := unix.SysctlRaw("vm.loadavg"); err == nil && len(raw) >= 24 {
 		ldavg := binary.LittleEndian.Uint32(raw[0:4])

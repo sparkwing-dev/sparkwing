@@ -179,7 +179,7 @@ func Restore(snap Snapshot, tokenGen func() string) (*Ledger, error) {
 	}
 	for _, id := range snap.RetainedRunPriorities {
 		if _, ok := l.priorityOverrides[id]; !ok {
-			return nil, fmt.Errorf("%w: retained run has no priority override", errInvalidSnapshot)
+			return nil, fmt.Errorf("%w: retained run %q has no priority override", errInvalidSnapshot, id)
 		}
 		l.retainedPriorities[id] = true
 	}

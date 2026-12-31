@@ -360,11 +360,17 @@ func registerLocalRunnerHTTP(w http.ResponseWriter, r *http.Request, registry Lo
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxFrame))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&instance) != nil || decoder.Decode(new(any)) != io.EOF || !validLocalRunnerID(instance.ID) || instance.PID <= 0 || instance.ProcessBirth == "" || instance.State != "" || instance.Machine != "" {
-		return instance, &apierr.Error{Code: apierr.BadRequest, Message: "runner registration requires one process identity and no lifecycle state"}
+	if err := decoder.Decode(&instance); err != nil {
+		return instance, &apierr.Error{Code: apierr.BadRequest, Message: fmt.Sprintf("decode runner registration: %v", err)}
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return instance, &apierr.Error{Code: apierr.BadRequest, Message: "runner registration requires one JSON object and nothing after it"}
+	}
+	if !validLocalRunnerID(instance.ID) || instance.PID <= 0 || instance.ProcessBirth == "" || instance.State != "" || instance.Machine != "" {
+		return instance, &apierr.Error{Code: apierr.BadRequest, Message: fmt.Sprintf("runner registration requires one process identity and no lifecycle state; got id %q, pid %d, process birth %q, state %q and machine %q", instance.ID, instance.PID, instance.ProcessBirth, instance.State, instance.Machine)}
 	}
 	if err := verifyAdmissionProcess(peer, instance.PID, instance.ProcessBirth); err != nil {
-		return instance, &apierr.Error{Code: hosterr.Forbidden, Message: "runner process identity cannot be verified"}
+		return instance, &apierr.Error{Code: hosterr.Forbidden, Message: fmt.Sprintf("runner process identity cannot be verified: %v", err)}
 	}
 	return registry.RegisterLocalRunner(r.Context(), subject, instance)
 }
