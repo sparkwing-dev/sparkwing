@@ -17,7 +17,7 @@ func TestStorePoliciesAreConstructorOnly(t *testing.T) {
 		}
 	}
 	calls := 0
-	st, err := Open(filepath.Join(t.TempDir(), "state.db"), WithPolicies(func(st *Store) (Policies, error) {
+	st, err := Open(t.Context(), filepath.Join(t.TempDir(), "state.db"), WithPolicies(func(st *Store) (Policies, error) {
 		calls++
 		_, err := st.ForTeam(t.Context(), DefaultTeam)
 		return Policies{}, err
@@ -34,7 +34,7 @@ func TestStorePoliciesAreConstructorOnly(t *testing.T) {
 func TestFailedPolicyConstructionClosesStore(t *testing.T) {
 	want := errors.New("assembly failed")
 	var constructing *Store
-	st, err := Open(filepath.Join(t.TempDir(), "state.db"), WithPolicies(func(st *Store) (Policies, error) {
+	st, err := Open(t.Context(), filepath.Join(t.TempDir(), "state.db"), WithPolicies(func(st *Store) (Policies, error) {
 		constructing = st
 		return Policies{}, want
 	}))

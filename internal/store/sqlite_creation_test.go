@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"os"
@@ -42,7 +43,7 @@ func TestPreparingSQLitePreservesAnotherConnectionsLock(t *testing.T) {
 	if _, err := tx.Exec("INSERT INTO sample VALUES (1)"); err != nil {
 		t.Fatal(err)
 	}
-	if err := preparePrivateSQLite(path); err != nil {
+	if err := preparePrivateSQLite(context.Background(), path); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestPreparingSQLitePreservesAnotherConnectionsLock$")
@@ -65,7 +66,7 @@ func TestPreparingExistingSQLitePreservesItsContents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := preparePrivateSQLite(path); err != nil {
+	if err := preparePrivateSQLite(context.Background(), path); err != nil {
 		t.Fatal(err)
 	}
 	after, err := os.Stat(path)

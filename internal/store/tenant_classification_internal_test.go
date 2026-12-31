@@ -12,7 +12,7 @@ import (
 // added without that decision being made, and a table on both has had
 // it made twice.
 func TestEveryTableIsClassifiedExactlyOnce(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestEveryTableIsClassifiedExactlyOnce(t *testing.T) {
 // Every tenant-owned table carries the key, so a scoped query on any of
 // them can be written without a join.
 func TestEveryTenantTableCarriesTheTeamColumn(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

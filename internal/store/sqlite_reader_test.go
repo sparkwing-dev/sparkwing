@@ -221,7 +221,7 @@ func TestSQLiteCloseWithActiveReadPreservesCommittedWrite(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
 		path := filepath.Join(t.TempDir(), "state.db")
-		s, err := Open(path)
+		s, err := Open(t.Context(), path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -244,7 +244,7 @@ func TestSQLiteCloseWithActiveReadPreservesCommittedWrite(t *testing.T) {
 		if err := read.Rollback(); err != nil {
 			t.Fatal(err)
 		}
-		reopened, err := Open(path)
+		reopened, err := Open(t.Context(), path)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -1,6 +1,7 @@
 package controller_test
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"net/http/httptest"
@@ -15,7 +16,7 @@ func ExampleNew() {
 	dir, _ := os.MkdirTemp("", "sparkwing-controller-")
 	defer os.RemoveAll(dir)
 	var srv *controller.Server
-	st, err := store.Open(filepath.Join(dir, "state.db"), store.WithPolicies(func(st *store.Store) (store.Policies, error) {
+	st, err := store.Open(context.Background(), filepath.Join(dir, "state.db"), store.WithPolicies(func(st *store.Store) (store.Policies, error) {
 		srv = controller.New(st, nil)
 		return srv.StorePolicies(), nil
 	}))
@@ -54,7 +55,7 @@ func ExampleServer_WithSecretsCipher() {
 	dir, _ := os.MkdirTemp("", "sparkwing-cipher-")
 	defer os.RemoveAll(dir)
 	var srv *controller.Server
-	st, err := store.Open(filepath.Join(dir, "state.db"), store.WithPolicies(func(st *store.Store) (store.Policies, error) {
+	st, err := store.Open(context.Background(), filepath.Join(dir, "state.db"), store.WithPolicies(func(st *store.Store) (store.Policies, error) {
 		srv = controller.New(st, nil).WithSecretsCipher(passthroughCipher{})
 		return srv.StorePolicies(), nil
 	}))

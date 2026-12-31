@@ -151,7 +151,7 @@ var traceDriverSequence atomic.Uint64
 func OpenTracedSQLiteForTest(t testing.TB, path string, trace *StatementTrace, opts ...Option) *Store {
 	t.Helper()
 	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
-		if err := preparePrivateSQLite(path); err != nil {
+		if err := preparePrivateSQLite(context.Background(), path); err != nil {
 			t.Fatal(err)
 		}
 	}

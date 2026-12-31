@@ -10,7 +10,7 @@ import (
 )
 
 func TestSQLiteRunSummaryPlanReadsOnlyCoveringIndexes(t *testing.T) {
-	st, err := Open(filepath.Join(t.TempDir(), "runs.db"))
+	st, err := Open(t.Context(), filepath.Join(t.TempDir(), "runs.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

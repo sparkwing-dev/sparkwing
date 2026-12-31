@@ -2,6 +2,7 @@
 package teststore
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"os"
@@ -27,7 +28,7 @@ var snapshot = sync.OnceValues(func() (seed []byte, err error) {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
-	st, err := store.Open(filepath.Join(dir, "seed.db"))
+	st, err := store.Open(context.Background(), filepath.Join(dir, "seed.db"))
 	if err != nil {
 		return nil, err
 	}

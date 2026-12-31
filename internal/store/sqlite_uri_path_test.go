@@ -52,7 +52,7 @@ func TestOpenWritesTheStatDatabaseWhenPathHasURIMetacharacters(t *testing.T) {
 			}
 			path := filepath.Join(dir, "state.db")
 
-			st, err := Open(path)
+			st, err := Open(t.Context(), path)
 			if err != nil {
 				t.Fatalf("Open: %v", err)
 			}
@@ -89,7 +89,7 @@ func TestOpenWritesTheStatDatabaseWhenPathHasURIMetacharacters(t *testing.T) {
 				}
 			}
 
-			reopened, err := Open(path)
+			reopened, err := Open(t.Context(), path)
 			if err != nil {
 				t.Fatalf("reopen: %v", err)
 			}
@@ -110,7 +110,7 @@ func TestOpenAppliesPragmasWhenPathHasURIMetacharacters(t *testing.T) {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	st, err := Open(filepath.Join(dir, "state.db"))
+	st, err := Open(t.Context(), filepath.Join(dir, "state.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

@@ -16,7 +16,7 @@ func ExampleOpen() {
 		return
 	}
 	defer os.RemoveAll(dir)
-	s, err := store.Open(filepath.Join(dir, "state.db"))
+	s, err := store.Open(context.Background(), filepath.Join(dir, "state.db"))
 	if err != nil {
 		fmt.Println("open:", err)
 		return

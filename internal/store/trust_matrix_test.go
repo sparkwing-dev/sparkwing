@@ -169,7 +169,7 @@ func TestTrustMatrix(t *testing.T) {
 func renderTrustMatrix(t *testing.T, rows []trustMatrixRow) string {
 	t.Helper()
 	ctx := t.Context()
-	s, err := Open(t.TempDir() + "/matrix.db")
+	s, err := Open(t.Context(), t.TempDir()+"/matrix.db")
 	if err != nil {
 		t.Fatal(err)
 	}

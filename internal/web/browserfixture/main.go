@@ -357,7 +357,7 @@ func main() {
 	}))
 	defer provider.Close()
 	var srv *controller.Server
-	st, err := store.Open(home.StateDB(), store.WithPolicies(func(st *store.Store) (store.Policies, error) {
+	st, err := store.Open(context.Background(), home.StateDB(), store.WithPolicies(func(st *store.Store) (store.Policies, error) {
 		srv = controller.NewDeployment(st, cfg, nil).WithEngineController(controller.NewEngineController(st, controller.EngineController{
 			RunnerPolicy:  &controller.SignedRunnerAdmission{Resolver: engines},
 			VersionPolicy: &controller.SignedEngineVersionPolicy{Resolver: engines},

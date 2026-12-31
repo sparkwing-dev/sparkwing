@@ -64,7 +64,7 @@ func ownerSnapshotScaleFixture(t testing.TB, store *Store, jobs int) (*Tenant, c
 // hack: a store opened as the controller opens it, with its statement cache.
 func openFileTestStore(t testing.TB) *Store {
 	t.Helper()
-	s, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

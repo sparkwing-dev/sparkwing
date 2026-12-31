@@ -212,7 +212,7 @@ func TestGitHubOnlyInvalidRedirectKeepsControllerAvailable(t *testing.T) {
 			if err != nil {
 				t.Fatalf("GitHub-only configuration stopped controller startup: %v", err)
 			}
-			st, err := store.Open(filepath.Join(t.TempDir(), "state.db"))
+			st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 			if err != nil {
 				t.Fatal(err)
 			}

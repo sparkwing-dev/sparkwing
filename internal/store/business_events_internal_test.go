@@ -12,7 +12,7 @@ import (
 // Events written at the same instant read back in one order every time,
 // ordered by id, because Postgres returns ties in whatever order it likes.
 func TestBusinessEventsReadTiesInIDOrder(t *testing.T) {
-	st, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	st, err := Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

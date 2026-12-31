@@ -11,7 +11,7 @@ import (
 
 func TestGitHubDeliveryClaimsRotateTeamsAcrossRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "inbox.db")
-	st, err := store.Open(path)
+	st, err := store.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestGitHubDeliveryClaimsRotateTeamsAcrossRestart(t *testing.T) {
 		if err := st.Close(); err != nil {
 			t.Fatal(err)
 		}
-		st, err = store.Open(path)
+		st, err = store.Open(t.Context(), path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -63,7 +63,7 @@ func TestGitHubDeliveryClaimsRotateTeamsAcrossRestart(t *testing.T) {
 }
 
 func TestGitHubDeliveryUnboundInstallationsShareOneTurn(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "inbox.db"))
+	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "inbox.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

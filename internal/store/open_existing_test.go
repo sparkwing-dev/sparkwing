@@ -31,7 +31,7 @@ func TestOpenExistingNeverCreatesASQLiteStore(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	created, err := store.Open(path)
+	created, err := store.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestOpenExistingSchemaErrorsAreDirectional(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "state.db")
-			st, err := store.Open(path)
+			st, err := store.Open(t.Context(), path)
 			if err != nil {
 				t.Fatal(err)
 			}

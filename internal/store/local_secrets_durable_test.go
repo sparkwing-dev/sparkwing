@@ -19,7 +19,7 @@ import (
 
 func durableSecretStore(t *testing.T, path string, cipher SessionKeyCipher) *Store {
 	t.Helper()
-	s, err := Open(path, WithPolicies(func(*Store) (Policies, error) { return Policies{LocalSecrets: cipher}, nil }))
+	s, err := Open(t.Context(), path, WithPolicies(func(*Store) (Policies, error) { return Policies{LocalSecrets: cipher}, nil }))
 	if err != nil {
 		t.Fatal(err)
 	}

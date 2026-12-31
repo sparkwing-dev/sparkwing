@@ -37,7 +37,7 @@ func verifyRunOrderAcrossJobs(t *testing.T, earlierRun, laterRun string) {
 	now := time.Now()
 	open := func() (*Daemon, *store.Store) {
 		t.Helper()
-		st, err := store.Open(dbPath)
+		st, err := store.Open(t.Context(), dbPath)
 		if err != nil {
 			t.Fatal(err)
 		}

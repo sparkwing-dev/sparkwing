@@ -7,7 +7,7 @@ import (
 )
 
 func TestAuditEventsRejectMutationAndSurviveRunRemoval(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "audit.db"))
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "audit.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestPrivilegedMutationRollsBackWithoutAudit(t *testing.T) {
 func TestEveryRunDeletionLeavesTombstone(t *testing.T) {
 	for _, mode := range []string{"raw", "purge"} {
 		t.Run(mode, func(t *testing.T) {
-			s, err := Open(filepath.Join(t.TempDir(), "runs.db"))
+			s, err := Open(t.Context(), filepath.Join(t.TempDir(), "runs.db"))
 			if err != nil {
 				t.Fatal(err)
 			}

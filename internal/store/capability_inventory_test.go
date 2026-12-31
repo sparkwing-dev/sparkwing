@@ -514,7 +514,7 @@ func TestCapabilityRotationCompetingTransactions(t *testing.T) {
 	for _, revoke := range []bool{false, true} {
 		t.Run(fmt.Sprint(revoke), func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "rotation.db")
-			s, err := Open(path)
+			s, err := Open(t.Context(), path)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -523,7 +523,7 @@ func TestCapabilityRotationCompetingTransactions(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			other, err := Open(path)
+			other, err := Open(t.Context(), path)
 			if err != nil {
 				t.Fatal(err)
 			}

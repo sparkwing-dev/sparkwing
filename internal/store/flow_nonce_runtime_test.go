@@ -13,7 +13,7 @@ import (
 
 func TestFlowNoncesAreOneUseAndKindScopedProperty(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nonces.db")
-	s, err := Open(path)
+	s, err := Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestFlowNoncesAreOneUseAndKindScopedProperty(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s, err = Open(path)
+	s, err = Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

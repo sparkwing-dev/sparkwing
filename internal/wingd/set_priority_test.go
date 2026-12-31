@@ -207,7 +207,7 @@ func TestSetPriority_OverrideIsPersistedForTheNextDaemon(t *testing.T) {
 	var persisted struct {
 		Snapshot admission.Snapshot `json:"snapshot"`
 	}
-	db, err := store.Open(filepath.Join(home, "state.db"))
+	db, err := store.Open(t.Context(), filepath.Join(home, "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

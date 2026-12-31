@@ -78,7 +78,7 @@ func TestConcurrentFirstStartsAreNotRefused(t *testing.T) {
 	errs := make(chan error, starts)
 	for range starts {
 		go func() {
-			st, err := store.Open(path)
+			st, err := store.Open(t.Context(), path)
 			if err != nil {
 				errs <- err
 				return
@@ -143,7 +143,7 @@ const probeKey = "damage-probe"
 func crashedStore(t *testing.T, path string) {
 	t.Helper()
 	live := filepath.Join(t.TempDir(), "state.db")
-	st, err := store.Open(live)
+	st, err := store.Open(t.Context(), live)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func crashedStore(t *testing.T, path string) {
 func loseWAL(t *testing.T, path string) {
 	t.Helper()
 	live := filepath.Join(t.TempDir(), "state.db")
-	st, err := store.Open(live)
+	st, err := store.Open(t.Context(), live)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func copyFile(t *testing.T, from, to string) {
 
 func openAndProbe(t *testing.T, path string) (string, error) {
 	t.Helper()
-	st, err := store.Open(path)
+	st, err := store.Open(t.Context(), path)
 	if err != nil {
 		return "", err
 	}
@@ -284,7 +284,7 @@ func TestOpenCreatesAStoreBehindADanglingLinkInAUsedHome(t *testing.T) {
 func TestFailedStartAfterAResetIsRefusedUntilMovedAside(t *testing.T) {
 	path := usedHomeWithoutStore(t)
 	t.Setenv("SPARKWING_HOSTED_SLICE_SECONDS", "61")
-	if st, err := store.Open(path); err == nil {
+	if st, err := store.Open(t.Context(), path); err == nil {
 		t.Fatal(errors.Join(errors.New("opened with an invalid slice"), st.Close()))
 	}
 	t.Setenv("SPARKWING_HOSTED_SLICE_SECONDS", "")

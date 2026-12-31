@@ -56,7 +56,7 @@ func persistCapabilityWithOmission(t testing.TB, s *Store, c capability.Capabili
 func TestReadNodeStartupAwardBoundOmissionAndNoBlobRead(t *testing.T) {
 	nowVal := time.Unix(1700000000, 0).UTC()
 	now := &nowVal
-	s, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -753,7 +753,7 @@ func TestNodeStartupOmissionWriterAuditAndKeyRotation(t *testing.T) {
 // INSERT INTO capabilities statement with zero additional capability UPDATE round trips.
 func TestDirectNodeAwardPersistsStartupOmissionInSingleInsert(t *testing.T) {
 	now := time.Unix(1700000000, 0).UTC()
-	s, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -882,7 +882,7 @@ func TestDirectNodeAwardPersistsStartupOmissionInSingleInsert(t *testing.T) {
 func TestReadNodeStartupRoutePolicyAuthorizationParity(t *testing.T) {
 	nowVal := time.Unix(1700000000, 0).UTC()
 	now := &nowVal
-	s, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -53,7 +53,7 @@ func startMachineDaemon(t *testing.T) (nodehost.Admitter, <-chan struct{}) {
 			t.Error(err)
 		}
 	})
-	state, err := store.Open(filepath.Join(home, "state.db"))
+	state, err := store.Open(t.Context(), filepath.Join(home, "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

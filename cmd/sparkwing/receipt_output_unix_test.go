@@ -68,7 +68,7 @@ func main(){sw.Register("receipt",func()sw.Pipeline[sw.NoInputs]{return pipeline
 	if err := json.Unmarshal(output, &receipt); err != nil {
 		t.Fatal(err)
 	}
-	persistence, err := store.Open(filepath.Join(home, "state.db"))
+	persistence, err := store.Open(t.Context(), filepath.Join(home, "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

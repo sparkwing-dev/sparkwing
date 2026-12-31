@@ -47,7 +47,7 @@ func TestSetPriority_RecordsEachAppliedChange(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			home := shortHome(t)
-			state, err := store.Open(filepath.Join(home, "state.db"))
+			state, err := store.Open(t.Context(), filepath.Join(home, "state.db"))
 			if err != nil {
 				t.Fatal(err)
 			}

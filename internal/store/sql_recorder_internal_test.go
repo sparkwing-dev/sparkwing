@@ -21,7 +21,7 @@ func newRecordingStore(t *testing.T) (*Store, *sqlStatementRecorder) {
 	driverName := fmt.Sprintf("sparkwing_recording_sqlite_%d", recordingSQLiteDriverSequence.Add(1))
 	sql.Register(driverName, &recordingSQLiteDriver{recorder: recorder})
 	path := filepath.Join(recorder.dir, "state.db")
-	if err := preparePrivateSQLite(path); err != nil {
+	if err := preparePrivateSQLite(context.Background(), path); err != nil {
 		t.Fatal(err)
 	}
 	st, err := openSQL(context.Background(), driverName, sqliteDSN(path), DialectSQLite, path, nil)

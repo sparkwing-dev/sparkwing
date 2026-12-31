@@ -96,7 +96,7 @@ func TestAdminSessionEnrollsSharedRunnerAndReservedLauncher(t *testing.T) {
 		t.Fatal(err)
 	}
 	var server *controller.Server
-	st, err = store.Open(p.StateDB(), store.WithCredentialEpoch(epoch), store.WithPolicies(func(s *store.Store) (store.Policies, error) {
+	st, err = store.Open(t.Context(), p.StateDB(), store.WithCredentialEpoch(epoch), store.WithPolicies(func(s *store.Store) (store.Policies, error) {
 		server = controller.NewDeployment(s, deploymenttest.Team(t), nil).WithSecretsCipher(cipher)
 		return server.StorePolicies(), nil
 	}))

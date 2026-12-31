@@ -18,7 +18,7 @@ import (
 
 func TestOIDCAuditCheckReportsAuditCorruptionAsCorruption(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.db")
-	st, err := store.Open(path, oidcAuditPolicies(t))
+	st, err := store.Open(t.Context(), path, oidcAuditPolicies(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func TestOIDCAuditCheckReportsAuditCorruptionAsCorruption(t *testing.T) {
 		t.Fatal(err)
 	}
 	overwriteAuditPages(t, path)
-	st, err = store.Open(path, oidcAuditPolicies(t))
+	st, err = store.Open(t.Context(), path, oidcAuditPolicies(t))
 	if err == nil {
 		t.Fatal(errors.Join(errors.New("opened a store with corrupt audit pages"), st.Close()))
 	}

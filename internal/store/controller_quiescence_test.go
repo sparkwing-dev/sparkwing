@@ -21,7 +21,7 @@ import (
 
 func TestControllerQuiescenceObservesBothWriteSources(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "controller.db")
-	s, err := Open(path)
+	s, err := Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -572,7 +572,7 @@ func TestControllerReservationCrashWindow(t *testing.T) {
 			if err := s.Close(); err != nil {
 				t.Fatal(err)
 			}
-			reopened, err := Open(path)
+			reopened, err := Open(t.Context(), path)
 			if err != nil {
 				t.Fatal(err)
 			}

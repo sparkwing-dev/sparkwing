@@ -37,7 +37,7 @@ func assertClaimObserverIndex(t *testing.T, st *Store) {
 
 func TestSchemaUpgradeAddsClaimObserverIndexToVersion44(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.db")
-	st, err := Open(path)
+	st, err := Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestSchemaUpgradeAddsClaimObserverIndexToVersion44(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	upgraded, err := Open(path)
+	upgraded, err := Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

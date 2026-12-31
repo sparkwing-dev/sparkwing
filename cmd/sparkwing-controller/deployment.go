@@ -52,7 +52,7 @@ func openControllerStore(ctx context.Context, cfg deployment.Config, sqlitePath 
 			os.Exit(1)
 		}, opts...)
 	} else {
-		st, err = store.Open(sqlitePath, opts...) //nolint:contextcheck // Store.Open owns its bounded migration context and has no caller-context variant.
+		st, err = store.Open(ctx, sqlitePath, opts...)
 	}
 	if err != nil {
 		return nil, err

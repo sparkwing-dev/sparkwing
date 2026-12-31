@@ -29,7 +29,7 @@ VALUES
 		t.Fatal(err)
 	}
 
-	s, err := Open(path)
+	s, err := Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

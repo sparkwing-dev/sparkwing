@@ -86,7 +86,7 @@ func TestPinnedEngineColdStartKeepsNewerStoreController(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "missing.yaml"), []byte("profiles:\n  offline:\n    controller: {url: "+cloud.URL+", token: swu_test}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	state, err := store.Open(filepath.Join(home, "state.db"))
+	state, err := store.Open(t.Context(), filepath.Join(home, "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestEngineHandoffRefusesNewerStoreBeforeDelegation(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("SPARKWING_CONFIG", filepath.Join(home, "missing.yaml"))
 	t.Setenv("SPARKWING_SECRETS_KEY_FILE", filepath.Join(home, "secrets.key"))
-	state, err := store.Open(filepath.Join(home, "state.db"))
+	state, err := store.Open(t.Context(), filepath.Join(home, "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

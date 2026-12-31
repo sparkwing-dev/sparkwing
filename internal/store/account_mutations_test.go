@@ -18,7 +18,7 @@ import (
 
 func accountMutationFixture(t *testing.T) (*Store, capability.Authorized, string, *time.Time) {
 	t.Helper()
-	s, err := Open(filepath.Join(t.TempDir(), "accounts.db"))
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "accounts.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

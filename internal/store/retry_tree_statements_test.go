@@ -14,7 +14,7 @@ func TestRetryTreeReadsInOneStatementAtAnySize(t *testing.T) {
 	for _, size := range []int{3, 300} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "s.db")
-			s, err := Open(path)
+			s, err := Open(t.Context(), path)
 			if err != nil {
 				t.Fatal(err)
 			}

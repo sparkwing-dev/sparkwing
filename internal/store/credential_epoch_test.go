@@ -65,7 +65,7 @@ func TestEpochChangeReopensBootstrapForFreshSeed(t *testing.T) {
 }
 
 func TestPeerAuthenticationCreatesRootForCurrentEpoch(t *testing.T) {
-	s, err := Open(t.TempDir()+"/state.db", WithCredentialEpoch("original"))
+	s, err := Open(t.Context(), t.TempDir()+"/state.db", WithCredentialEpoch("original"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -21,7 +21,7 @@ func TestGitHubInboxIdleTickOpensNoWriteTransaction(t *testing.T) {
 }
 
 func TestGitHubDeliveryReplayAndEventBinding(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "inbox.db"))
+	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "inbox.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
