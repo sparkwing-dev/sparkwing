@@ -4,7 +4,7 @@
   Until the first answer, the status dot said no admission daemon was running.
   It now says the admission queue is being read.
 - **dashboard:** The Pipelines view describes its list and failed count correctly
-  It said the list comes from `pipelines.yaml` and that cancelled runs count as
+  It said the list comes from a config file and that cancelled runs count as
   failed. The list holds every pipeline with a run, trigger or schedule, and the
   failed count leaves out cancelled runs.
 - **dashboard:** The Analytics chart of run counts is titled `Run outcomes`
