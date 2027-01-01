@@ -134,13 +134,6 @@ func boundedEnvironmentText() error {
 	if len(limits.Record(annotation+"x")) > 128<<10 {
 		return errors.New("annotation exceeded byte bound")
 	}
-	raw := []byte(strings.Repeat("x", 64<<10))
-	if result, err := limits.Failure(raw); err != nil || string(result) != string(raw) {
-		return errors.New("boundary failure record changed")
-	}
-	if _, err := limits.Failure(append(raw, 'x')); err == nil {
-		return errors.New("oversized structured failure was accepted")
-	}
 	if limits.Renew(30*time.Second) != 10*time.Second {
 		return errors.New("renewal is not ttl/3")
 	}

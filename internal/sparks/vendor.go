@@ -123,7 +123,6 @@ func requiredVersion(goModPath, modulePath string) (string, error) {
 }
 
 type modDownloadJSON struct {
-	Path    string
 	Version string
 	Dir     string
 	Error   string

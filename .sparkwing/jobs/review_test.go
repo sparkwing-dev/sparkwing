@@ -290,15 +290,6 @@ func (g *fakeGit) run(_ context.Context, args ...string) (string, error) {
 	return "", errors.New("unexpected git " + strings.Join(args, " "))
 }
 
-func indexOf(xs []string, x string) int {
-	for i, v := range xs {
-		if v == x {
-			return i
-		}
-	}
-	return -1
-}
-
 type fakeCall struct{ session, prompt string }
 
 type fakeReviewer struct {

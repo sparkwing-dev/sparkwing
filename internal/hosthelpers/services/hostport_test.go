@@ -1,7 +1,6 @@
 package services
 
 import (
-	"context"
 	"fmt"
 	"net"
 	"os"
@@ -143,18 +142,14 @@ func runStubDocker(args []string) int {
 	return 0
 }
 
-func TestWithServicesAddrsPublishesTheAllocatedPort(t *testing.T) {
+func TestStartPublishesTheAllocatedPort(t *testing.T) {
 	argvPath := stubDocker(t)
 
-	var got []Addr
-	err := WithServicesAddrs(helperContext(t), []Service{
+	got, err := Start(helperContext(t), []Service{
 		{Name: "db", Image: "postgres:15", Port: 5432, HostPort: AutoPort},
-	}, func(_ context.Context, addrs []Addr) error {
-		got = addrs
-		return nil
 	})
 	if err != nil {
-		t.Fatalf("WithServicesAddrs: %v", err)
+		t.Fatalf("Start: %v", err)
 	}
 	if len(got) != 1 {
 		t.Fatalf("got %d addrs, want 1", len(got))
@@ -179,19 +174,15 @@ func TestWithServicesAddrsPublishesTheAllocatedPort(t *testing.T) {
 	}
 }
 
-func TestWithServicesAddrsReportsAPinnedPortAndHostNetworking(t *testing.T) {
+func TestStartReportsAPinnedPortAndHostNetworking(t *testing.T) {
 	stubDocker(t)
 
-	var got []Addr
-	err := WithServicesAddrs(helperContext(t), []Service{
+	got, err := Start(helperContext(t), []Service{
 		{Name: "pinned", Image: "redis:7", Port: 6379, HostPort: 16379},
 		{Name: "hostnet", Image: "busybox"},
-	}, func(_ context.Context, addrs []Addr) error {
-		got = addrs
-		return nil
 	})
 	if err != nil {
-		t.Fatalf("WithServicesAddrs: %v", err)
+		t.Fatalf("Start: %v", err)
 	}
 	if len(got) != 2 {
 		t.Fatalf("got %d addrs, want 2", len(got))
@@ -201,23 +192,5 @@ func TestWithServicesAddrsReportsAPinnedPortAndHostNetworking(t *testing.T) {
 	}
 	if got[1].HostPort != 0 {
 		t.Errorf("host-networking addr = %d, want 0", got[1].HostPort)
-	}
-}
-
-func TestWithServicesStillRunsFnWithoutAddrs(t *testing.T) {
-	stubDocker(t)
-
-	called := false
-	err := WithServices(helperContext(t), []Service{
-		{Name: "db", Image: "postgres:15", Port: 5432, HostPort: AutoPort},
-	}, func(context.Context) error {
-		called = true
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("WithServices: %v", err)
-	}
-	if !called {
-		t.Fatal("fn was not called")
 	}
 }

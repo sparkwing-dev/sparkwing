@@ -11,7 +11,6 @@ import (
 type StoreBackend struct {
 	tenant   *store.Tenant
 	logStore storage.LogStore
-	caps     Capabilities
 }
 
 func NewStoreBackend(tenant *store.Tenant, logStore storage.LogStore) *StoreBackend {
@@ -21,14 +20,11 @@ func NewStoreBackend(tenant *store.Tenant, logStore storage.LogStore) *StoreBack
 var _ Backend = (*StoreBackend)(nil)
 
 func (b *StoreBackend) Capabilities(context.Context) (Capabilities, error) {
-	if b.caps.Mode == "" {
-		return Capabilities{
-			Mode:     "local",
-			Storage:  CapabilitiesStorage{Artifacts: "fs", Logs: "fs", Runs: "sqlite"},
-			Features: []string{"pipelines", "runs", "logs", "secrets", "approvals", "cross-pipeline-refs"},
-		}, nil
-	}
-	return b.caps, nil
+	return Capabilities{
+		Mode:     "local",
+		Storage:  CapabilitiesStorage{Artifacts: "fs", Logs: "fs", Runs: "sqlite"},
+		Features: []string{"pipelines", "runs", "logs", "secrets", "approvals", "cross-pipeline-refs"},
+	}, nil
 }
 
 func (b *StoreBackend) ListRuns(ctx context.Context, f store.RunFilter) ([]*store.Run, error) {

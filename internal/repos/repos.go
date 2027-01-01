@@ -142,8 +142,7 @@ func List() ([]ListEntry, error) {
 }
 
 type Candidate struct {
-	Path     string
-	Worktree bool
+	Path string
 }
 
 func CandidatePaths() ([]Candidate, error) {
@@ -165,9 +164,8 @@ func CandidatePaths() ([]Candidate, error) {
 		if !hasSparkwingDir(abs) {
 			return
 		}
-		kind, _ := repoKind(abs)
 		seen[abs] = true
-		out = append(out, Candidate{Path: abs, Worktree: kind == repoKindWorktree})
+		out = append(out, Candidate{Path: abs})
 	}
 	for _, e := range cfg.Repos {
 		add(expandHome(e.Path))

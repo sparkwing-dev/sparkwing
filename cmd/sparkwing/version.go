@@ -169,12 +169,6 @@ func gatherVersionProject(lookupSDK func() (string, error)) *VersionProject {
 	return proj
 }
 
-func fetchLatestRelease() (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), versionFetchTimeout)
-	defer cancel()
-	return fetchLatestReleaseContext(ctx)
-}
-
 func fetchLatestReleaseContext(ctx context.Context) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, versionLatestURL, nil)
 	if err != nil {

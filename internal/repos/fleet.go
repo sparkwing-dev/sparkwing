@@ -44,7 +44,6 @@ type Repo struct {
 	Worktrees    []WorktreeRef
 	Status       string
 	GuidesBehind int
-	Latest       string
 }
 
 func (r Repo) DivergentWorktrees() []WorktreeRef {
@@ -144,7 +143,6 @@ func DeriveFleet(cands []Candidate, runs []RunObservation, git Git, latest strin
 				Pin:     pin,
 				Replace: replace,
 				Status:  "ok",
-				Latest:  latest,
 			}
 			if pin != "" && guidesBehind != nil {
 				r.GuidesBehind = guidesBehind("v"+strings.TrimPrefix(pin, "v"), latest)
@@ -159,7 +157,7 @@ func DeriveFleet(cands []Candidate, runs []RunObservation, git Git, latest strin
 	}
 
 	attachRuns(byPrimary, order, runs)
-	out := runsOnly(byPrimary, runs, latest)
+	out := runsOnly(byPrimary, runs)
 
 	for _, p := range order {
 		out = append(out, *byPrimary[p])
@@ -219,7 +217,7 @@ func runMatchesRepo(obs RunObservation, r Repo) bool {
 	return false
 }
 
-func runsOnly(byPrimary map[string]*Repo, runs []RunObservation, latest string) []Repo {
+func runsOnly(byPrimary map[string]*Repo, runs []RunObservation) []Repo {
 	hasCheckout := func(obs RunObservation) bool {
 		for _, r := range byPrimary {
 			if runMatchesRepo(obs, *r) {
@@ -237,7 +235,7 @@ func runsOnly(byPrimary map[string]*Repo, runs []RunObservation, latest string) 
 		key := strings.ToLower(obs.Repo)
 		r, ok := agg[key]
 		if !ok {
-			r = &Repo{Name: obs.Repo, Status: "runs-only", Latest: latest}
+			r = &Repo{Name: obs.Repo, Status: "runs-only"}
 			agg[key] = r
 			names = append(names, key)
 		}

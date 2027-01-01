@@ -86,7 +86,7 @@ func TestCeilingThawsWhenAMeasurementFallsBackUnder(t *testing.T) {
 	}
 
 	c.Observe(Usage{Bytes: 400, Objects: 2, ObservedAt: time.Now()})
-	if c.isFrozen() {
+	if c.State().Frozen {
 		t.Fatal("a measurement under the ceiling left the bucket frozen")
 	}
 	if err := l.Allow(classPut); err != nil {
@@ -94,7 +94,7 @@ func TestCeilingThawsWhenAMeasurementFallsBackUnder(t *testing.T) {
 	}
 
 	c.Observe(Usage{Bytes: 5000, Objects: 9})
-	if !c.isFrozen() {
+	if !c.State().Frozen {
 		t.Fatal("a measurement back over the ceiling did not freeze writes again")
 	}
 	if got := c.State().Freezes; got != 2 {
@@ -132,10 +132,10 @@ func TestCeilingCountsRefusals(t *testing.T) {
 
 func TestRecordWriteCountsPutsAndGivesObjectsBackOnDelete(t *testing.T) {
 	l := ceilingLimiter(t, CeilingLimit{MaxObjects: 100})
-	l.recordWrite("PutObject", 512)
-	l.recordWrite("PutObject", 512)
-	l.recordWrite("DeleteObject", 0)
-	l.recordWrite("GetObject", 4096)
+	l.Ceiling().record(writeDelta("PutObject", 512))
+	l.Ceiling().record(writeDelta("PutObject", 512))
+	l.Ceiling().record(writeDelta("DeleteObject", 0))
+	l.Ceiling().record(writeDelta("GetObject", 4096))
 
 	state := l.State().Ceiling
 	if state.Bytes != 1024 {
@@ -148,11 +148,11 @@ func TestRecordWriteCountsPutsAndGivesObjectsBackOnDelete(t *testing.T) {
 
 func TestRecordWriteCountsOneMultipartUploadOnce(t *testing.T) {
 	l := ceilingLimiter(t, CeilingLimit{MaxObjects: 100})
-	l.recordWrite("CreateMultipartUpload", 0)
+	l.Ceiling().record(writeDelta("CreateMultipartUpload", 0))
 	for range 4 {
-		l.recordWrite("UploadPart", 1<<20)
+		l.Ceiling().record(writeDelta("UploadPart", 1<<20))
 	}
-	l.recordWrite("CompleteMultipartUpload", 0)
+	l.Ceiling().record(writeDelta("CompleteMultipartUpload", 0))
 
 	state := l.State().Ceiling
 	if state.Objects != 1 {
@@ -174,7 +174,7 @@ func TestAbortedMultipartUploadIsAllowedWhileFrozenAndCountsNothing(t *testing.T
 		t.Fatalf("a frozen bucket refused an aborted upload: %v", err)
 	}
 	before := l.State().Ceiling
-	l.recordWrite("AbortMultipartUpload", 0)
+	l.Ceiling().record(writeDelta("AbortMultipartUpload", 0))
 	if after := l.State().Ceiling; after.Objects != before.Objects || after.Bytes != before.Bytes {
 		t.Errorf("an abort changed the bucket total from %d/%d to %d/%d",
 			before.Bytes, before.Objects, after.Bytes, after.Objects)
@@ -225,7 +225,7 @@ func TestReconcileWithReportsAFailedMeasurement(t *testing.T) {
 	if !errors.Is(err, want) {
 		t.Fatalf("ReconcileWith error = %v, want it to wrap %v", err, want)
 	}
-	if c.isFrozen() {
+	if c.State().Frozen {
 		t.Error("a failed measurement froze the bucket")
 	}
 }

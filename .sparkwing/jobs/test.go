@@ -13,11 +13,10 @@ type TestArgs struct {
 	Packages string `flag:"packages" desc:"Space-separated package patterns to test instead of the whole module (./...)."`
 }
 
-// safety: a focused run declares its share of the machine so the admission
-// daemon queues parallel test runs instead of letting them exhaust memory.
+// safety: a focused run declares its cores so the admission daemon queues
+// parallel test runs.
 const (
-	focusedTestCores    = 4
-	focusedTestMemoryGB = 10
+	focusedTestCores = 4
 )
 
 func (Test) ShortHelp() string { return "Run the Go test suite (go test ./...)" }

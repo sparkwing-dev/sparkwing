@@ -3,9 +3,6 @@ package main
 import (
 	"os/exec"
 	"runtime"
-	"strings"
-
-	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 )
 
 func goOnPath() bool {
@@ -16,17 +13,6 @@ func goOnPath() bool {
 func sparkwingOnPath() bool {
 	_, err := exec.LookPath("sparkwing")
 	return err == nil
-}
-
-func userGoVersion() string {
-	if !goOnPath() {
-		return ""
-	}
-	out, err := procenv.HostCommand("go", "env", "GOVERSION").Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
 }
 
 func goInstallHint() string {

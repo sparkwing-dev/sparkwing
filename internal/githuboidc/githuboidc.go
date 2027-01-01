@@ -67,7 +67,6 @@ type Claims struct {
 	// self-hosted for a machine the repository's owner runs, which may keep
 	// state between jobs.
 	RunnerEnvironment string
-	Subject           string
 	ExpiresAt         time.Time
 }
 
@@ -149,7 +148,7 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
 	return Claims{
 		Repository: cl.Repository, RepositoryID: repoID, RepositoryOwnerID: ownerID,
 		Ref: cl.Ref, SHA: cl.SHA, EventName: cl.EventName,
-		WorkflowRef: cl.WorkflowRef, WorkflowSHA: cl.WorkflowSHA, CheckRunID: cl.CheckRunID, RunID: cl.RunID, RunAttempt: cl.RunAttempt, RunnerEnvironment: cl.RunnerEnvironment, Subject: cl.Sub,
+		WorkflowRef: cl.WorkflowRef, WorkflowSHA: cl.WorkflowSHA, CheckRunID: cl.CheckRunID, RunID: cl.RunID, RunAttempt: cl.RunAttempt, RunnerEnvironment: cl.RunnerEnvironment,
 		ExpiresAt: time.Unix(cl.Exp, 0),
 	}, nil
 }

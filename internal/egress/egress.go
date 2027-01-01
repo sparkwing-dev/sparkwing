@@ -125,11 +125,6 @@ type Config struct {
 	Clock func() time.Time
 }
 
-// budgeted reports whether any budget in this configuration applies.
-func (c Config) budgeted() bool {
-	return c.GlobalDailyAlarmBytes > 0 || c.MaxStreamsPerPrincipal > 0 || c.MaxDownloadsPerPrincipal > 0
-}
-
 func (c Config) limitFor(slot Slot) int {
 	if slot == SlotDownload {
 		return c.MaxDownloadsPerPrincipal
@@ -287,19 +282,6 @@ func (m *Meter) record(principal string, class Class, n int64) string {
 			"class", string(class))
 	}
 	return day
-}
-
-// serveResponse returns a ResponseWriter that counts what the handler sends to
-// principal. Bytes count only on a 2xx response to a request whose method
-// carries a body, because net/http discards what a handler writes to a
-// HEAD and an error body is not a download. It preserves the flush, hijack,
-// and deadline control a streaming handler reaches for.
-func (m *Meter) serveResponse(w http.ResponseWriter, r *http.Request, principal string, class Class) http.ResponseWriter {
-	if m == nil {
-		return w
-	}
-	writer, _ := m.serve(w, r, principal, class)
-	return writer
 }
 
 // DayBytes counts the bytes delivered in one UTC day, named as "2006-01-02".
@@ -507,17 +489,6 @@ func (m *Meter) State() State {
 		out.Top = out.Top[:topConsumers]
 	}
 	return out
-}
-
-// alarmed reports whether the process is past its daily egress threshold.
-func (m *Meter) alarmed() bool {
-	if m == nil {
-		return false
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.rollGlobal(m.now().UTC())
-	return m.alarm
 }
 
 func sign(n int64) int64 {

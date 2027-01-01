@@ -122,41 +122,7 @@ const (
 	keyInputs
 	keyStep
 	keyPipelineSecrets
-	keyResourceReporter
 )
-
-// resourceSample is one measured resource reading for a spawned command:
-// the CPU it drew, averaged over its wall-clock span, and the peak resident
-// memory of its process subtree.
-type resourceSample struct {
-	// CPUMillicores is the command's average CPU draw over its run, in
-	// thousandths of a core (1000 == one core busy for the whole span).
-	CPUMillicores int64
-	// MemoryBytes is the peak resident set size of the command's process
-	// subtree, in bytes.
-	MemoryBytes int64
-	// CPUTime is the raw user+system CPU the command's reaped subtree drew.
-	// The same usage lands in the process's RUSAGE_CHILDREN at reap, so the
-	// orchestrator subtracts this from the node sampler to count it once.
-	CPUTime time.Duration
-}
-
-// resourceReporter absorbs a [resourceSample] measured when a spawned
-// command finishes.
-type resourceReporter func(resourceSample)
-
-func withResourceReporter(ctx context.Context, fn resourceReporter) context.Context {
-	if fn == nil {
-		return ctx
-	}
-	return context.WithValue(ctx, keyResourceReporter, fn)
-}
-
-func reportResource(ctx context.Context, sample resourceSample) {
-	if fn, ok := ctx.Value(keyResourceReporter).(resourceReporter); ok && fn != nil {
-		fn(sample)
-	}
-}
 
 func loggerFromContext(ctx context.Context) Logger {
 	if l, ok := ctx.Value(keyLogger).(Logger); ok {

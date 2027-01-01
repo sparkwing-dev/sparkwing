@@ -184,20 +184,6 @@ func helmRenderError(t *testing.T, chart, release string, sets ...string) string
 	return string(out)
 }
 
-func helmRenderErrorSetString(t *testing.T, chart, release string, setStrings ...string) string {
-	t.Helper()
-	helm := testenv.Tool(t, "helm")
-	args := helmArgs(chart, release, nil)
-	for _, s := range setStrings {
-		args = append(args, "--set-string", s)
-	}
-	out, err := exec.Command(helm, args...).CombinedOutput()
-	if err == nil {
-		t.Fatalf("helm %s succeeded, want an actionable render failure", strings.Join(args, " "))
-	}
-	return string(out)
-}
-
 func helmTemplate(t *testing.T, release string, sets ...string) string {
 	t.Helper()
 	return helmRender(t, "./sparkwing-full", "templates/controller-deployment.yaml", release, sets...)

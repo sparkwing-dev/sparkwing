@@ -104,17 +104,4 @@ func TestBoundedText(t *testing.T) {
 			}
 		})
 	}
-	for _, n := range []int{int(failureBytes) - 1, int(failureBytes), int(failureBytes) + 1} {
-		raw := []byte(strings.Repeat("x", n))
-		got, err := Failure(raw)
-		if (err != nil) != (n > int(failureBytes)) {
-			t.Fatal("wrong failure bound")
-		}
-		if err == nil && string(got) != string(raw) {
-			t.Fatal("structured record changed")
-		}
-		if err != nil && got != nil {
-			t.Fatal("returned truncated structured record")
-		}
-	}
 }

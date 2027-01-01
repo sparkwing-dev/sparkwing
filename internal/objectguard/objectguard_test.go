@@ -97,13 +97,13 @@ func TestResetClearsTheTripAndTheWindows(t *testing.T) {
 	if err := l.Allow(classDelete); err == nil {
 		t.Fatal("the request past the budget was allowed")
 	}
-	if !l.tripped() {
+	if !l.State().Tripped {
 		t.Fatal("the limiter does not report itself tripped")
 	}
-	if !l.resetClass(classDelete) {
-		t.Fatal("ResetClass did not report the class as tripped")
+	if len(l.Reset()) != 1 {
+		t.Fatal("Reset did not report the class as tripped")
 	}
-	if l.tripped() {
+	if l.State().Tripped {
 		t.Fatal("the limiter is still tripped after a reset")
 	}
 	if err := l.Allow(classDelete); err != nil {
@@ -213,7 +213,7 @@ func TestResetReportsEveryClassItCleared(t *testing.T) {
 	if len(cleared) != 2 {
 		t.Fatalf("Reset reported %v, want the two tripped classes", cleared)
 	}
-	if l.tripped() {
+	if l.State().Tripped {
 		t.Fatal("the limiter is still tripped after a reset")
 	}
 	if again := l.Reset(); len(again) != 0 {

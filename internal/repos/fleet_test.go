@@ -41,7 +41,7 @@ func TestDeriveFleet_FoldsWorktreeIntoPrimary(t *testing.T) {
 	})
 	cands := []Candidate{
 		{Path: primary},
-		{Path: worktree, Worktree: true},
+		{Path: worktree},
 	}
 	fleet := DeriveFleet(cands, nil, git, "", nil)
 	if len(fleet) != 1 {
