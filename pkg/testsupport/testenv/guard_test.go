@@ -155,7 +155,7 @@ func TestMissingToolSkipsGoThroughTestenv(t *testing.T) {
 		"sparkwing/tidy_closure_test.go TestSDKTidyClosureNeedsOnlySmallModules":         true,
 		"sparkwing/tidy_closure_test.go TestSDKCompileClosureSkipsHeavyStandardPackages": true,
 		// safety: this test covers the path without docker, so a missing docker leaves no container test unrun.
-		"internal/hosthelpers/services/services_test.go TestWithServices_DockerMissing": true,
+		"internal/hosthelpers/services/services_test.go TestStart_DockerMissing": true,
 	}
 	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
