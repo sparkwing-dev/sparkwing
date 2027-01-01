@@ -56,7 +56,6 @@ func (r *Resolver) sdkIndex(ctx context.Context, now time.Time) (IndexResult, er
 	return result, nil
 }
 
-// Index refreshes signed policy and retains verified fallback without an age cutoff.
 func (r *Resolver) Index(ctx context.Context, now time.Time) (IndexResult, error) {
 	return r.indexPolicy(ctx, now, true)
 }
@@ -120,17 +119,12 @@ func (r *Resolver) indexPolicy(ctx context.Context, now time.Time, persist bool)
 	return indexResult(r.index, err), nil
 }
 
-// safety: a qatrust pre-release enforces the QA policy instead of passing as a development build.
 func releaseBuild(version string) bool {
 	return buildinfo.IsReleaseVersion(version) || mainBuild(version) || QATrust && releaseVersion(version)
 }
 
-// DevelopmentBuildEnv set to 1 lets a launcher run a development build on a development cluster.
 const DevelopmentBuildEnv = "SPARKWING_DEVELOPMENT_BUILD"
 
-// RequirePolicyBuild refuses a development build, which skips signed version policy, for a component that runs
-// customer work, unless allowed reports the explicit override a development cluster set. An empty override means
-// the component has none. An unset version enforces policy, as the resolver does.
 func RequirePolicyBuild(component, version, override string, allowed bool) error {
 	if version == "" || releaseBuild(version) || allowed {
 		return nil
@@ -148,8 +142,6 @@ var (
 	pseudoSuffix   = regexp.MustCompile(`^-0\.[0-9]{14}-[0-9a-f]{12}$`)
 )
 
-// safety: main service versions are absent from the index but must still enforce signed engine policy.
-// Released image builders also produce git-describe stamps, which must keep enforcing policy.
 func mainBuild(version string) bool {
 	if !semver.IsValid(version) || semver.Build(version) != "" {
 		return false

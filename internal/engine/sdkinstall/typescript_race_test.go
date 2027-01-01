@@ -107,7 +107,6 @@ if (["ci", "install"].includes(process.argv[2]) && !process.argv.includes("--dry
 	if npmCalls() != installed {
 		t.Fatal("unchanged verified tree ran npm again")
 	}
-	// bug: a reused tree was handed out without npm, so the next changed install must still leave its SDK importable.
 	writeInput(t, dir, ".npmrc", []byte("loglevel=verbose\nfund=false\n"))
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

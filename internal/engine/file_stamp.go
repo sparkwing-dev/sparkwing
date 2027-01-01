@@ -33,8 +33,6 @@ func defaultStamper(file *os.File) (fileStamp, bool) {
 	return openFileStamp(file, time.Now())
 }
 
-// safety: the variable can only add verification: a host that hashes by default always hashes, and a value that
-// is not a boolean counts as on.
 func fullVerificationForced(byDefault bool) bool {
 	value := os.Getenv("SPARKWING_ENGINE_FULL_VERIFY")
 	if byDefault || value == "" {
@@ -76,7 +74,6 @@ func (m *fileMemo) sum(ctx context.Context, path, want string, stamp fileStamper
 	if err != nil {
 		return "", err
 	}
-	// safety: only an identity that held across the whole read, for bytes that matched, can stand in for them later.
 	if settled && digest == want {
 		if after, ok := stamp(file); ok && after == before {
 			m.mu.Lock()

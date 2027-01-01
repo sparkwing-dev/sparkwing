@@ -12,13 +12,11 @@ import (
 
 var errRefUnavailable = errors.New("source revision is unavailable")
 
-// ResolveRef looks up ref in the authorized acquisition location without selecting an SDK.
 func ResolveRef(ctx context.Context, spec Spec, ref string, options Options) (string, error) {
 	sha, _, err := ResolveNamedRef(ctx, spec, ref, options)
 	return sha, err
 }
 
-// ResolveNamedRef also returns the selected ref name when exactly one ref supplied the commit.
 func ResolveNamedRef(ctx context.Context, spec Spec, ref string, options Options) (string, string, error) {
 	if (spec.LocalCheckout == "") == (spec.RemoteURL == "") {
 		return "", "", errors.New("source resolution requires exactly one acquisition location")
@@ -64,7 +62,6 @@ func ResolveNamedRef(ctx context.Context, spec Spec, ref string, options Options
 	})
 }
 
-// ResolveCheckoutRevision fixes a symbolic ref's target before reading the commit used for execution.
 func ResolveCheckoutRevision(revision string, read func(...string) (string, error)) (sha, name string, err error) {
 	if !runspec.IsCommitID(revision) {
 		name, err = read("-c", "core.warnAmbiguousRefs=false", "rev-parse", "--verify", "--quiet", "--symbolic-full-name", "--end-of-options", revision)

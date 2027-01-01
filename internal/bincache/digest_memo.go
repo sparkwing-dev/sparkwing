@@ -13,7 +13,6 @@ import (
 	"time"
 )
 
-// perf: stable file identities avoid rereading unchanged replace-target content on each key calculation.
 // hack: test binaries disable persistence because fixture hashing must not write to the user cache.
 var digestMemoEnabled = !strings.HasSuffix(filepath.Base(os.Args[0]), ".test")
 
@@ -114,7 +113,6 @@ func sameEntries(a, b map[string]string) bool {
 	return true
 }
 
-// safety: a stage left behind only costs disk next to a memo that was never required, so it is logged, not returned.
 func discardStage(path string) {
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		slog.Default().Warn("bincache: digest memo stage outlived its write", "path", path, "error", err)

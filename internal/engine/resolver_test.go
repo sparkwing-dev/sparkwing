@@ -465,7 +465,6 @@ func TestPreEnginePinNamesTheUpgradeButTamperingStaysAnIntegrityFailure(t *testi
 		t.Run(tc.name, func(t *testing.T) {
 			r, transport, key, _, _ := fixtureResolver(t)
 			bundle := signedBundle(t, key, version, target, []byte("pre-engine release"))
-			// hack: releases before v0.68 also published log and web executables.
 			bundle.Manifest = append(bundle.Manifest, []byte(digest(nil)+"  sparkwing-logs-linux-amd64\n")...)
 			bundle.ManifestSignature = ed25519.Sign(key, bundle.Manifest)
 			tc.mutate(&bundle)
@@ -519,7 +518,6 @@ func TestInstalledReleaseStandsInForTheEngineDownload(t *testing.T) {
 		}
 	}
 
-	// safety: a same-version executable with other bytes must fail the signature and be downloaded instead.
 	r, err = NewResolver(Config{TrustedKeys: signingKeys(key), CacheDirectory: t.TempDir(), HTTPClient: r.config.HTTPClient})
 	if err != nil {
 		t.Fatal(err)

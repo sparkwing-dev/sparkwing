@@ -72,8 +72,6 @@ type compileError struct {
 func (e *compileError) Error() string { return fmt.Sprintf("compile .sparkwing/: %v", e.Err) }
 func (e *compileError) Unwrap() error { return e.Err }
 
-// CompileOutput returns the compiler's output when err is a failed build of the
-// pipeline's own code, as opposed to a cache, toolchain or filesystem failure.
 func CompileOutput(err error) ([]byte, bool) {
 	var failure *compileError
 	if !errors.As(err, &failure) {
@@ -108,7 +106,6 @@ func (lb *lockedBuffer) Bytes() []byte {
 // safety: compiler flags belong in the freshness key; remote digest verification cannot detect a stale build.
 var pipelineBuildFlags = []string{"-trimpath", "-ldflags", "-s -w"}
 
-// CompileOptions binds compiler subprocesses and diagnostics to captured inputs.
 type CompileOptions struct {
 	Environment  []string
 	Diagnostics  io.Writer
@@ -116,8 +113,6 @@ type CompileOptions struct {
 }
 
 func pipelineBuildEnvironment(env []string) []string {
-	// perf: an uncached compile with cgo builds runtime/cgo and the cgo variants of net and os/user,
-	// 1-3s on a 2-vCPU CI runner; a pipeline that links C sets CGO_ENABLED=1 itself.
 	if value, _ := gotoolchain.LookupEnv(env, "CGO_ENABLED"); value != "" || env == nil {
 		return env
 	}
@@ -128,7 +123,6 @@ func CompilePipeline(ctx context.Context, sparkwingDir, dest string, options Com
 	return compilePipeline(ctx, sparkwingDir, dest, pipelineBuildFlags, options)
 }
 
-// CompileUncachedPipeline preserves debug symbols for execution without the binary cache.
 func CompileUncachedPipeline(ctx context.Context, sparkwingDir, dest string, options CompileOptions) error {
 	return compilePipeline(ctx, sparkwingDir, dest, nil, options)
 }
@@ -578,7 +572,6 @@ func unchangedDirectories(before map[string]string) (bool, error) {
 	return true, nil
 }
 
-// perf: parallel hashing reduces key latency while ordered results keep the digest deterministic.
 func hashFilesInto(h io.Writer, dir string, files []string) (hashStats, error) {
 	var stats hashStats
 	memo := openDigestMemo(dir)
@@ -654,7 +647,6 @@ func hashFile(path, rel string, memo *digestMemo) ([]byte, int64, error) {
 	return sum, n, nil
 }
 
-// perf: wholly ignored directories in prune are never walked; each counts as one excluded path.
 func walkHashable(dir string, keep fileFilter, prune map[string]bool, directories map[string]string) ([]string, int, error) {
 	var files []string
 	pruned := 0
@@ -848,7 +840,6 @@ func localWorkspaceTargets(sparkwingDir string, env []string) (targets []replace
 	return targets, b.String(), nil
 }
 
-// EffectiveOverlay returns the overlay used when building the pipeline module.
 func EffectiveOverlay(dir string, env []string) string {
 	work, present := goWorkInScope(dir, env)
 	if present && goWorkCovers(work, dir) {
@@ -865,7 +856,6 @@ func buildEnvironmentKey(env []string) []byte {
 		value, _ := gotoolchain.LookupEnv(env, name)
 		fmt.Fprintf(&input, "%s=%s\x00", name, value)
 	}
-	// perf: compiler identities detect tool upgrades without invalidating binaries for unrelated PATH changes.
 	tools := []string{"go", "gcc", "clang", "pkg-config"}
 	for _, name := range []string{"CC", "CXX"} {
 		if value, _ := gotoolchain.LookupEnv(env, name); len(strings.Fields(value)) > 0 {

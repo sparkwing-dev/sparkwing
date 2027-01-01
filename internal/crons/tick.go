@@ -12,14 +12,8 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 )
 
-// errTickRunning is returned when another tick already holds the lock. It is
-// the ordinary answer on a busy host, not a failure: the tick that holds the
-// lock is resolving the same minute.
 var errTickRunning = errors.New("crons: another tick is already running")
 
-// TickReport is what one tick did. Decisions carry one entry per schedule that
-// resolved an instant, and Errors one sentence per schedule or repository that
-// could not be evaluated.
 type TickReport struct {
 	At        time.Time  `json:"at"`
 	Evaluated int        `json:"evaluated"`
@@ -31,37 +25,16 @@ type TickReport struct {
 	Errors    []string   `json:"errors,omitempty"`
 }
 
-// Decision is one schedule's resolved instant.
 type Decision struct {
 	Schedule store.CronSchedule `json:"schedule"`
 	Due      time.Time          `json:"due"`
 	Outcome  string             `json:"outcome"`
 	RunID    string             `json:"run_id,omitempty"`
 	Detail   string             `json:"detail,omitempty"`
-	// Cause is the full launch failure behind a public Detail, for operator logs only.
-	Cause error `json:"-"`
-	// Args are the arguments the launch was given, after this host's
-	// override.
-	Args map[string]string `json:"args,omitempty"`
+	Cause    error              `json:"-"`
+	Args     map[string]string  `json:"args,omitempty"`
 }
 
-// Tick is the per-minute entry point the OS timer calls.
-//
-// It takes an exclusive lock on [Service.LockPath] -- unless that is empty,
-// which says the caller holds exclusion of its own -- republishes what the
-// armed repositories declare, evaluates every declared unpaused schedule
-// against its cursor, and resolves each due instant: a launch, a skip when the schedule's
-// previous run is still active and its policy is skip, or a miss when the
-// instant fell outside the catch-up window. A persisted outcome moves the
-// cursor; one that fails to persist leaves the instant due for a later tick,
-// which may launch it again. A failed lookup of the previous run, or a failed
-// read of the operator's minimum cron interval, also leaves the instant due, without
-// launching. Paused and undeclared rows fire nothing; their cursor and next due
-// instant still move, so neither is replayed when the schedule comes back.
-//
-// One schedule's failure is recorded against that schedule and never aborts
-// the tick. dryRun evaluates and reports without launching anything or writing
-// anything.
 func (s *Service) Tick(ctx context.Context, dryRun bool) (TickReport, error) {
 	state, err := s.Operator.RestoreStatus(ctx)
 	if err != nil {
@@ -70,8 +43,6 @@ func (s *Service) Tick(ctx context.Context, dryRun bool) (TickReport, error) {
 	if state.Pending {
 		return TickReport{}, store.ErrRestorePending
 	}
-	// safety: an empty LockPath is a caller that already holds exclusion of its
-	// own, such as the controller's store lease, not a caller that forgot one.
 	if s.LockPath != "" {
 		unlock, err := lockTick(s.LockPath)
 		if err != nil {
@@ -145,8 +116,6 @@ func (s *Service) tickOne(ctx context.Context, sched store.CronSchedule, now tim
 		}
 		return
 	}
-	// safety: a guard set after the schedule was armed still binds it, so the
-	// cadence is measured again here rather than trusted from arming time.
 	refusal, readErr := s.minIntervalRefusal(ctx, sched)
 	if readErr != nil {
 		report.Failed++
@@ -193,9 +162,6 @@ func (s *Service) minIntervalRefusal(ctx context.Context, sched store.CronSchedu
 	return refuseBelowMinInterval(d.Cron, d.TZ, limits.CronSeconds), nil
 }
 
-// safety: a host's override can break a cadence the config validated, and such
-// a schedule has no due instant to resolve, so the failure is recorded once per
-// episode rather than on every minute tick.
 func (s *Service) recordUnevaluable(
 	ctx context.Context, sched store.CronSchedule, now time.Time, dryRun bool,
 	report *TickReport, cause error,
@@ -221,8 +187,6 @@ func (s *Service) recordUnevaluable(
 	}
 }
 
-// safety: a cursor left where the pause found it reads as a backlog when the
-// schedule comes back, and a week of missed instants launches from it.
 func (s *Service) advanceIdleCursor(ctx context.Context, sched store.CronSchedule, eval evaluable,
 	now time.Time, report *TickReport,
 ) {
@@ -239,7 +203,6 @@ func (s *Service) advanceIdleCursor(ctx context.Context, sched store.CronSchedul
 	}
 }
 
-// safety: a backlog collapses to one row; a week of a slept-through minutely schedule is not ten thousand fires.
 func (s *Service) recordMissed(ctx context.Context, sched store.CronSchedule, eval evaluable,
 	decision cronspec.Decision, now time.Time, dryRun bool, report *TickReport,
 ) {
@@ -322,7 +285,6 @@ func (s *Service) resolveDue(ctx context.Context, sched store.CronSchedule, eval
 	}
 }
 
-// Summary is the one line a quiet tick prints.
 func (r TickReport) Summary() string {
 	parts := []string{
 		fmt.Sprintf("%d evaluated", r.Evaluated),

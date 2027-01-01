@@ -18,7 +18,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 )
 
-// safety: the receipt lives inside the tree it describes, so removing node_modules removes it too.
 const typeScriptReceipt = ".sparkwing-sdk-receipt"
 
 const typeScriptReceiptFormat = "typescript sdk receipt 2"
@@ -28,9 +27,6 @@ var typeScriptLifecycleScripts = []string{"preinstall", "install", "postinstall"
 
 var errTypeScriptReuseUnavailable = errors.New("typescript install cannot be reused")
 
-// safety: these are the inputs npm reads but does not write: manifest, lockfile, package and npm configuration
-// in every ancestor, user, global and builtin npmrc, npm-relevant environment, node and npm, and local tarballs.
-// Install compares them before and after npm, so an edit during npm is never recorded.
 func typeScriptInstallInputs(dir, lockfile string, environment procenv.Env) (string, error) {
 	manifest, err := os.ReadFile(filepath.Join(dir, "package.json"))
 	if err != nil {
@@ -157,7 +153,6 @@ func digestFile(digest hash.Hash, path string, required bool) error {
 	return nil
 }
 
-// perf: path, size and modification time identify an upgraded node or npm without hashing the executable.
 func executableIdentity(digest hash.Hash, name string) (string, error) {
 	path, err := exec.LookPath(name)
 	if err != nil {

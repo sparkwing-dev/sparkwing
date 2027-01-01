@@ -86,19 +86,13 @@ func pipelineEntryAt(root, key string) (Entry, error) {
 	return Entry{root: root, key: key}, nil
 }
 
-// VerifiedBinary is the only handle to a cached executable: a private copy whose
-// bytes, hashed as they were written, matched the digest recorded at publication.
 type VerifiedBinary struct{ path string }
 
 // CachedPath names the cache entry's executable for display; run only a VerifiedBinary.
 func (l *Lease) CachedPath() string { return l.entry.binaryPath() }
 
-// Path names the verified copy.
 func (b VerifiedBinary) Path() string { return b.path }
 
-// Install copies the leased executable to dest, a new file, and hashes exactly the bytes
-// it writes, so a later rewrite of the cache cannot change what runs. A mismatch with the
-// publication record removes dest.
 func (l *Lease) Install(dest string) (_ VerifiedBinary, err error) {
 	recorded, err := os.ReadFile(l.entry.recordPath())
 	if err != nil {
@@ -250,7 +244,6 @@ func (e Entry) AcquireOrMaterialize(ctx context.Context, write func(string) erro
 	if err := os.MkdirAll(filepath.Dir(e.entryDir()), 0o700); err != nil {
 		return nil, false, err
 	}
-	// safety: an entry without a record is unverifiable, so publication replaces it.
 	if err := os.RemoveAll(e.entryDir()); err != nil {
 		return nil, false, err
 	}

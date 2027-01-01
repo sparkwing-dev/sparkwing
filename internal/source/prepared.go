@@ -70,7 +70,6 @@ func (p *Prepared) validate() error {
 
 func preparedSource(spec Spec) Spec {
 	spec.Engine = nil
-	// safety: Only the effective checkout policy affects acquisition and its fingerprint.
 	policy := spec.Checkout.Policy
 	enabled := func(value *bool) bool { return value != nil && *value }
 	depth := checkoutDepth(policy)
@@ -238,8 +237,6 @@ func (p *Prepared) publish(ctx context.Context, spec Spec, options Options, entr
 		return err
 	}
 	defer func() { err = errors.Join(err, archive.Close(), os.Remove(archive.Name())) }()
-	// safety: The payload digest covers every checkout/install byte, including local replaces,
-	// submodules, LFS objects and the separately pinned pipeline checkout.
 	digest := sha256.New()
 	gz := gzip.NewWriter(io.MultiWriter(archive, digest))
 	snapshot := sha256.New()

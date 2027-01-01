@@ -28,7 +28,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
-// UpgradeRequest chooses an exact SDK release or the latest permitted SDK entry.
 type UpgradeRequest struct {
 	Checkout string
 	SDK      engineid.SDKKind
@@ -36,14 +35,12 @@ type UpgradeRequest struct {
 	DryRun   bool
 }
 
-// PinEdit preserves the source digest so an upgrade cannot overwrite concurrent user edits.
 type PinEdit struct {
 	Path         string
 	BeforeDigest string
 	After        []byte
 }
 
-// UpgradePlan contains concrete pin edits and the matching verified engine selection.
 type UpgradePlan struct {
 	Before       engineid.Pin
 	After        engineid.Pin
@@ -53,14 +50,10 @@ type UpgradePlan struct {
 	inputDigests map[string]string
 }
 
-// UpgradeVerifier checks dependency resolution, Go compilation or TypeScript type checking,
 type UpgradeVerifier interface {
 	Verify(context.Context, string, Resolved) error
 }
 
-// UpgradeResult reports verification separately from a dry-run preview.
-// Unverified holds why the staged pipeline failed against the new pin; the
-// pin is still applied, and the pipeline code needs the changes it names.
 type UpgradeResult struct {
 	Plan       UpgradePlan
 	Applied    bool
@@ -74,12 +67,10 @@ type UpgradeResult struct {
 // any other verification failure leaves the original pins unchanged.
 var ErrPipelineIncompatible = errors.New("the pipeline code needs changes for this SDK")
 
-// MigrationGuides points to the selected engine release documentation.
 func MigrationGuides(engineVersion string) string {
 	return fmt.Sprintf("`sparkwing docs migrations`, or https://github.com/sparkwing-dev/sparkwing/tree/%s/docs/migrations", engineVersion)
 }
 
-// SoftwareUpdate keeps a verified runner replacement separate from an SDK-matched pipeline engine.
 type SoftwareUpdate struct {
 	CurrentVersion string
 	Version        string
@@ -88,7 +79,6 @@ type SoftwareUpdate struct {
 	Notices        []engineid.Notice
 }
 
-// Upgrade verifies staged code before applying digest-fenced manifest and lockfile edits.
 func (r *Resolver) Upgrade(ctx context.Context, request UpgradeRequest, verifier UpgradeVerifier) (result UpgradeResult, err error) {
 	if !filepath.IsAbs(request.Checkout) {
 		return result, errors.New("upgrade requires an absolute checkout root")
@@ -304,8 +294,6 @@ func (r *Resolver) updateNativePin(ctx context.Context, dir string, sdk engineid
 	}
 }
 
-// TypeScriptLockfileArgs are the npm arguments that write package-lock.json for
-// a TypeScript project without installing node_modules or running package scripts.
 func TypeScriptLockfileArgs() []string {
 	return []string{"install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"}
 }
@@ -596,7 +584,6 @@ func applyPinEdits(ctx context.Context, project *userconfig.LockedProject, edits
 	return nil
 }
 
-// PrepareRunnerUpdate obtains a verified replacement even when the running version is blocked.
 func (r *Resolver) PrepareRunnerUpdate(ctx context.Context, currentVersion string, target releaseasset.Target) (SoftwareUpdate, error) {
 	if target.Binary != releaseasset.SparkwingRunner {
 		return SoftwareUpdate{}, invalid("runner updates require sparkwing-runner", "Select the runner executable target.")
