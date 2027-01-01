@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -39,14 +40,17 @@ func TestUnreadableComputeLimitIsRefusedUntilSetAgain(t *testing.T) {
 	s := storetest.Open(t)
 	ctx := t.Context()
 
-	for _, stored := range []string{"seven", "-7"} {
+	for _, stored := range []string{"seven", "-7", ""} {
 		setLimit(t, s, store.ComputeLimitNodesPerRun, 7)
 		if _, err := s.DB().ExecContext(ctx, storetest.Rebind(s, `UPDATE settings SET value=? WHERE key='compute_limit_'||?`), []byte(stored), store.ComputeLimitNodesPerRun); err != nil {
 			t.Fatal(err)
 		}
 		limits, err := s.AsOperator().ComputeLimits(ctx)
-		if !errors.Is(err, store.ErrInvalidCreditSetting) || !strings.Contains(err.Error(), store.ComputeLimitNodesPerRun) || strings.Contains(err.Error(), stored) {
-			t.Fatalf("a limit stored as %q read as %+v, %v; want a refusal that names it without its value", stored, limits, err)
+		repair := "sparkwing operator limits set --profile NAME --setting " + store.ComputeLimitNodesPerRun
+		if err == nil || !strings.Contains(err.Error(), "compute limit "+store.ComputeLimitNodesPerRun) ||
+			!strings.Contains(err.Error(), strconv.Quote(stored)) || !strings.Contains(err.Error(), repair) ||
+			strings.Contains(err.Error(), "credits") {
+			t.Fatalf("a limit stored as %q read as %+v, %v; want a refusal naming the limit, its value and the repair", stored, limits, err)
 		}
 		setLimit(t, s, store.ComputeLimitNodesPerRun, 5)
 		if limits, err := s.AsOperator().ComputeLimits(ctx); err != nil || limits.NodesPerRun != 5 {
