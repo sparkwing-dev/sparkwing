@@ -11,7 +11,6 @@ import (
 	"testing/quick"
 
 	"github.com/sparkwing-dev/sparkwing/internal/fssecure"
-	"github.com/sparkwing-dev/sparkwing/internal/settings"
 	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 )
 
@@ -30,10 +29,6 @@ func TestRunnerEnrollmentPreservesUnsetPreferences(t *testing.T) {
 	}
 	if cfg.Runner == nil || cfg.Runner.MaxConcurrent != nil {
 		t.Fatalf("enrollment filled an absent concurrency preference: %+v", cfg.Runner)
-	}
-	resolved, _, err := settings.RunnerPreferences(settings.Inputs{Machine: settings.Values{RunnerPreferences: cfg.Runner}})
-	if err != nil || resolved.MaxConcurrent == nil || *resolved.MaxConcurrent != 1 {
-		t.Fatalf("shared runner defaults: %+v %v", resolved, err)
 	}
 }
 

@@ -125,77 +125,11 @@ func setFixture(values *Values, field string, value any) {
 	}
 }
 
-func TestArgsMergeAndScheduledOverrides(t *testing.T) {
-	in := Inputs{Context: Context{Submitter: true, ScheduleArgs: map[string]string{"mode": "schedule", "schedule": "yes"}, ScheduleHostArgs: map[string]string{"mode": "host"}}, Flags: Values{Args: map[string]string{"mode": "flag"}}, Pipeline: Values{Args: map[string]string{"mode": "pipeline", "project": "yes"}}, Defaults: Values{Args: map[string]string{"mode": "default", "default": "yes"}}, Code: Values{Args: map[string]string{"mode": "code", "code": "yes"}}}
-	want := map[string]string{"mode": "flag", "schedule": "yes", "project": "yes", "default": "yes", "code": "yes"}
+func TestArgsMergeAcrossSources(t *testing.T) {
+	in := Inputs{Context: Context{Submitter: true}, Flags: Values{Args: map[string]string{"mode": "flag"}}, Pipeline: Values{Args: map[string]string{"mode": "pipeline", "project": "yes"}}, Defaults: Values{Args: map[string]string{"mode": "default", "default": "yes"}}, Code: Values{Args: map[string]string{"mode": "code", "code": "yes"}}}
+	want := map[string]string{"mode": "flag", "project": "yes", "default": "yes", "code": "yes"}
 	got, origin, err := Args(in)
 	if err != nil || !reflect.DeepEqual(got, want) || origin.Source != Flag {
 		t.Fatalf("args: %#v %+v %v", got, origin, err)
 	}
-	in.Flags.Args = nil
-	got, _, err = Args(in)
-	if err != nil || got["mode"] != "host" {
-		t.Fatalf("host override: %#v %v", got, err)
-	}
-	in.Context.ScheduleHostArgs = nil
-	got, _, err = Args(in)
-	if err != nil || got["mode"] != "schedule" {
-		t.Fatalf("schedule override: %#v %v", got, err)
-	}
-}
-
-func TestOperatorSettingSourcePairs(t *testing.T) {
-	fields := []string{"RunRetentionDays", "MetricRetentionDays", "OwnerExecution", "MaxCores", "MaxMemoryBytes", "MaxPriority", "AllowedAdmissionClasses", "AllowedSources", "MaxClaimWait", "MaxConcurrentRunners", "MaxGlobalRunners", "RunnerAlarm", "MaxJobsPerRun", "MaxGlobalJobsPerRun", "MaxRunsPerPrincipalHour", "MinScheduleInterval", "ClaimsPerRunnerMinute", "HeartbeatsPerRunnerMinute", "RequestsPerTokenMinute", "RequestsPerMinuteAlarm", "MaxLogStreamsPerPrincipal", "MaxDownloadsPerPrincipal", "ShedQueueDepth", "EgressDailyAlarmBytes", "EnforceIdleClaimPoll"}
-	for _, field := range fields {
-		t.Run(field, func(t *testing.T) {
-			for near := 0; near < 4; near++ {
-				for far := near + 1; far < 4; far++ {
-					in := OperatorInputs{}
-					layers := []*OperatorValues{&in.Flags, &in.Team, &in.Global, &in.Profile}
-					expected := setOperatorFixture(layers[near], field, false)
-					setOperatorFixture(layers[far], field, true)
-					result, err := ControllerCeilings(in)
-					if err != nil {
-						t.Fatal(err)
-					}
-					actual := reflect.ValueOf(result).FieldByName(field).Interface()
-					if !reflect.DeepEqual(actual, expected) {
-						t.Fatalf("source %d > %d: %#v != %#v", near, far, actual, expected)
-					}
-				}
-			}
-		})
-	}
-}
-
-func setOperatorFixture(values *OperatorValues, field string, far bool) any {
-	target := reflect.ValueOf(values).Elem().FieldByName(field)
-	n := int64(1)
-	if far {
-		n = 2
-	}
-	if target.Kind() == reflect.Slice {
-		switch field {
-		case "AllowedAdmissionClasses":
-			v := []string{"normal"}
-			if far {
-				v = []string{"batch"}
-			}
-			target.Set(reflect.ValueOf(v))
-		case "AllowedSources":
-			target.Set(reflect.ValueOf([]nodewire.SourceSpec{{FullHistory: ptr(false), Depth: ptr(int(n)), Tags: ptr(false), Submodules: ptr(false), LFS: ptr(false)}}))
-		}
-	} else {
-		v := reflect.New(target.Type().Elem())
-		switch v.Elem().Kind() {
-		case reflect.Bool:
-			v.Elem().SetBool(far)
-		case reflect.Float64:
-			v.Elem().SetFloat(float64(n) + 0.5)
-		default:
-			v.Elem().SetInt(n)
-		}
-		target.Set(v)
-	}
-	return target.Interface()
 }

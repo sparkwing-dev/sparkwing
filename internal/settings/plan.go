@@ -21,7 +21,7 @@ func planInputs(in PlanInputs) (Inputs, error) {
 	ctx := in.Context
 	ctx.Submitter = true
 	ctx.Origin, ctx.Hook = in.Request.Request.Origin, in.Request.Request.Hook
-	return Inputs{Sealed: Values{Options: in.Request.Request.Options}, Pipeline: Values{Options: layerOptions(in.Declarations.Pipeline)}, Defaults: Values{Options: layerOptions(in.Declarations.Defaults)}, Code: Values{Options: code}, ceilings: &in.Request.Ceilings, Context: ctx}, nil
+	return Inputs{Sealed: Values{Options: in.Request.Request.Options}, Pipeline: Values{Options: layerOptions(in.Declarations.Pipeline)}, Defaults: Values{Options: layerOptions(in.Declarations.Defaults)}, Code: Values{Options: code}, ceilings: in.Request.Ceilings, Context: ctx}, nil
 }
 
 // PlanningRequirements resolves repository requirements before a planner is selected.

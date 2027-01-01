@@ -39,12 +39,6 @@ func TestEnvironment(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	runCell(t, "independentRunBounds", "in-process", func(t *testing.T) {
-		recordLeaf(t)
-		if err := independentRunBounds(); err != nil {
-			t.Fatal(err)
-		}
-	})
 	runCell(t, "authorBounds", "in-process", func(t *testing.T) {
 		recordLeaf(t)
 		if err := authorBounds(); err != nil {

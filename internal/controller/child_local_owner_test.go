@@ -40,7 +40,7 @@ func TestNativeChildOwnerBudgetFollowsAuthenticatedLocalPlacement(t *testing.T) 
 				t.Fatal(err)
 			}
 			request := &parent.Request.Request
-			request.Options, err = settings.ResolveIntake(runspec.Options{}, settings.OperatorInputs{}, settings.Context{Local: tc.local || tc.zero, NumCPU: 2})
+			request.Options, err = settings.ResolveIntake(runspec.Options{}, runspec.Ceilings{}, settings.Context{Local: tc.local || tc.zero, NumCPU: 2})
 			if err != nil {
 				t.Fatal(err)
 			}

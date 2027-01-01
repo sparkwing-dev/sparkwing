@@ -35,22 +35,14 @@ func (s *Server) ResolveIntake(ctx context.Context, resolver capability.Authorit
 	if err != nil {
 		return store.IntakePolicyFacts{}, err
 	}
-	operator := settings.OperatorInputs{}
+	var owner runspec.Setting[time.Duration]
 	if guards.RunSeconds > 0 {
 		if guards.RunSeconds > math.MaxInt64/int64(time.Second) {
 			return store.IntakePolicyFacts{}, &apierr.Error{Code: hosterr.Unavailable, Message: "operator run duration is not representable"}
 		}
-		duration := time.Duration(guards.RunSeconds) * time.Second
-		operator.Global = settings.OperatorValues{OwnerExecution: &duration, Origins: map[string]settings.Origin{"operator.owner_execution": {Source: settings.GlobalDB, Key: store.ComputeLimitRunSeconds}}}
+		owner = runspec.Setting[time.Duration]{Optional: runspec.Optional[time.Duration]{Set: true, Value: time.Duration(guards.RunSeconds) * time.Second}, Origin: runspec.SettingOrigin{Layer: runspec.LayerOperatorGlobal, Key: store.ComputeLimitRunSeconds}}
 	}
-	values, err := settings.ControllerCeilings(operator)
-	if err != nil {
-		return store.IntakePolicyFacts{}, err
-	}
-	ceilings, err := settings.ProjectCeilings(values)
-	if err != nil {
-		return store.IntakePolicyFacts{}, err
-	}
+	ceilings := settings.Ceilings(owner)
 	localPeer := principal.Capability.Subject.Kind == capability.SubjectLocal
 	published := request.Request.Mode == runspec.IntakePublish
 	if !localPeer && !published && request.Request.Origin == runspec.OriginLocal {
@@ -58,7 +50,7 @@ func (s *Server) ResolveIntake(ctx context.Context, resolver capability.Authorit
 	}
 	placement := store.RequestPlacement(request.Request)
 	local := placement == nodeproto.PlacementLocal || localPeer && placement == nodeproto.PlacementLocalTriggered
-	options, err := settings.ResolveIntake(request.Request.Options, operator, settings.Context{Origin: request.Request.Origin, Local: local, NumCPU: runtime.NumCPU()})
+	options, err := settings.ResolveIntake(request.Request.Options, ceilings, settings.Context{Origin: request.Request.Origin, Local: local, NumCPU: runtime.NumCPU()})
 	if setting := (*settings.Error)(nil); errors.As(err, &setting) {
 		return store.IntakePolicyFacts{}, &apierr.Error{Code: apierr.BadRequest, Message: setting.Error()}
 	}

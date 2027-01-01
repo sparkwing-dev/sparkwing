@@ -67,61 +67,26 @@ func admissionClass(in Inputs) (string, Origin, error) {
 	if !slices.Contains([]string{"critical", "interactive", "normal", "batch"}, value) {
 		err = invalid("admission_class", origin, "unknown admission class")
 	}
-	if !in.Context.Submitter {
-		return value, origin, err
-	}
-	op, e := operatorCeilings(in)
-	if e != nil {
-		return value, origin, e
-	}
-	if op.AllowedAdmissionClasses.Set && !slices.Contains(op.AllowedAdmissionClasses.Value, value) {
-		err = invalid("admission_class", origin, "not permitted by operator admission classes")
-	}
 	return value, origin, err
 }
 
-// safety: a class the operator does not allow leaves the ordinary default in place,
-// so hook context never refuses a run the ordinary default would admit.
 func hookAdmissionClass(in Inputs) string {
 	if in.Context.Origin != runspec.OriginLocal {
 		return ""
 	}
-	var class string
 	switch in.Context.Hook {
 	case runspec.HookPreCommit, runspec.HookPrePush:
-		class = "interactive"
+		return "interactive"
 	case runspec.HookPostCommit:
-		class = "batch"
+		return "batch"
 	default:
 		return ""
 	}
-	if in.Context.Submitter {
-		if op, err := operatorCeilings(in); err != nil || op.AllowedAdmissionClasses.Set && !slices.Contains(op.AllowedAdmissionClasses.Value, class) {
-			return ""
-		}
-	}
-	return class
 }
 
 // priority resolves priority from its permitted sources.
 func priority(in Inputs) (int, Origin, error) {
-	fallback := 0
-
-	value, origin, err := pickRun(in, "priority", func(v runspec.Options) runspec.Setting[int] { return v.Priority }, fallback)
-	if err != nil {
-		return value, origin, err
-	}
-	if !in.Context.Submitter {
-		return value, origin, err
-	}
-	op, e := operatorCeilings(in)
-	if e != nil {
-		return value, origin, e
-	}
-	if op.Priority.Set && value > op.Priority.Value {
-		err = above("priority", origin, value, op.Priority.Value, fromOrigin(op.Priority.Origin))
-	}
-	return value, origin, err
+	return pickRun(in, "priority", func(v runspec.Options) runspec.Setting[int] { return v.Priority }, 0)
 }
 
 // publish resolves publish from its permitted sources.
@@ -251,16 +216,6 @@ func ClaimWait(in Inputs) (time.Duration, Origin, error) {
 	if err == nil && value < 1 {
 		err = invalid("claim_wait", origin, "duration is below the permitted minimum")
 	}
-	if !in.Context.Submitter {
-		return value, origin, err
-	}
-	op, e := operatorCeilings(in)
-	if e != nil {
-		return value, origin, e
-	}
-	if err == nil && op.ClaimWait.Set && value > op.ClaimWait.Value {
-		err = above("claim_wait", origin, value, op.ClaimWait.Value, fromOrigin(op.ClaimWait.Origin))
-	}
 	return value, origin, err
 }
 
@@ -339,14 +294,7 @@ func OwnerExecution(in Inputs) (time.Duration, Origin, error) {
 	if in.Context.Local {
 		return 0, Origin{Source: Default, Key: "owner_execution"}, nil
 	}
-	op, err := operatorCeilings(in)
-	if err != nil {
-		return 0, Origin{}, err
-	}
-	ceiling := op.OwnerExecutionTimeout
-	if !ceiling.Set {
-		ceiling = declaration(limits.RunDeadline, runspec.SettingOrigin{Layer: runspec.LayerDefault, Key: "operator.owner_execution"})
-	}
+	ceiling := Ceilings(in.ceilings.OwnerExecutionTimeout).OwnerExecutionTimeout
 	value, origin, err := pickRun(in, "owner_execution", func(v runspec.Options) runspec.Setting[time.Duration] { return v.OwnerExecutionTimeout }, ceiling.Value)
 	if origin.Source == Default {
 		value = ceiling.Value

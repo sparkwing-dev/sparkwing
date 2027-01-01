@@ -2,7 +2,6 @@ package settings
 
 import (
 	"fmt"
-	"reflect"
 
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
@@ -82,20 +81,6 @@ func checkoutSetting(in Inputs) (runspec.Setting[runspec.CheckoutPolicy], error)
 	for _, fieldOrigin := range out.Origins {
 		if fromOrigin(fieldOrigin).Source == "" {
 			return result, invalid("source", fromOrigin(origin), "unknown setting origin")
-		}
-	}
-	if in.Context.Submitter {
-		op, err := operatorCeilings(in)
-		if err != nil {
-			return result, err
-		}
-		if op.AllowedSources.Set {
-			for _, policy := range op.AllowedSources.Value {
-				if reflect.DeepEqual(out.Policy, policy) {
-					return result, nil
-				}
-			}
-			return result, invalid("source", fromOrigin(origin), "checkout policy is not permitted by operator")
 		}
 	}
 	return result, nil
