@@ -19,8 +19,8 @@ func TestParseBudgetOverridesOneWindowAndKeepsTheRest(t *testing.T) {
 	if got := cfg.Limits[classGet].PerDay; got != 0 {
 		t.Fatalf("get per-day is %d, want 0 for no limit", got)
 	}
-	if !cfg.Enabled || cfg.Reset != tripResetDay {
-		t.Fatalf("breaker = %v reset %q, want the defaults", cfg.Enabled, cfg.Reset)
+	if !cfg.Enabled {
+		t.Fatal("a budget override switched the breaker off")
 	}
 	if got := cfg.Limits[classGet].PerMinute; got != 0 {
 		t.Fatalf("get per-minute is %d, want no default shared minute stop", got)

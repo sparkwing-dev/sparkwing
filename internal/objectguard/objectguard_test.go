@@ -8,7 +8,7 @@ import (
 )
 
 func testConfig(perMinute, perDay int) Config {
-	cfg := Config{Enabled: true, Reset: tripResetDay, Limits: map[Class]Limit{}}
+	cfg := Config{Enabled: true, Limits: map[Class]Limit{}}
 	for _, c := range classes() {
 		cfg.Limits[c] = Limit{PerMinute: perMinute, PerDay: perDay}
 	}
@@ -39,7 +39,7 @@ func TestAllowTripsOnMinuteBudgetAndNamesIt(t *testing.T) {
 }
 
 func TestTrippedWritesFailClosedWhileReadsKeepTheirOwnBudget(t *testing.T) {
-	cfg := Config{Enabled: true, Reset: tripResetDay, Limits: map[Class]Limit{
+	cfg := Config{Enabled: true, Limits: map[Class]Limit{
 		classPut: {PerMinute: 1},
 		classGet: {PerMinute: 5},
 	}}
@@ -111,37 +111,20 @@ func TestResetClearsTheTripAndTheWindows(t *testing.T) {
 	}
 }
 
-func TestDayRollClearsATripOnlyWhenConfiguredTo(t *testing.T) {
-	for _, tc := range []struct {
-		reset       TripReset
-		stillFails  bool
-		description string
-	}{
-		{tripResetDay, false, "day"},
-		{tripResetManual, true, "manual"},
-	} {
-		t.Run(tc.description, func(t *testing.T) {
-			cfg := testConfig(0, 1)
-			cfg.Reset = tc.reset
-			l := New(cfg)
-			clock := time.Date(2031, 3, 4, 23, 30, 0, 0, time.UTC)
-			setClock(l, func() time.Time { return clock })
+func TestDayRollClearsATrip(t *testing.T) {
+	l := New(testConfig(0, 1))
+	clock := time.Date(2031, 3, 4, 23, 30, 0, 0, time.UTC)
+	setClock(l, func() time.Time { return clock })
 
-			if err := l.Allow(classPut); err != nil {
-				t.Fatalf("first request refused: %v", err)
-			}
-			if err := l.Allow(classPut); err == nil {
-				t.Fatal("the request past the day budget was allowed")
-			}
-			clock = clock.Add(2 * time.Hour)
-			err := l.Allow(classPut)
-			if tc.stillFails && err == nil {
-				t.Fatal("a manual-reset breaker cleared itself on the day roll")
-			}
-			if !tc.stillFails && err != nil {
-				t.Fatalf("a day-reset breaker stayed tripped past the day roll: %v", err)
-			}
-		})
+	if err := l.Allow(classPut); err != nil {
+		t.Fatalf("first request refused: %v", err)
+	}
+	if err := l.Allow(classPut); err == nil {
+		t.Fatal("the request past the day budget was allowed")
+	}
+	clock = clock.Add(2 * time.Hour)
+	if err := l.Allow(classPut); err != nil {
+		t.Fatalf("the breaker stayed tripped past the day roll: %v", err)
 	}
 }
 
@@ -179,36 +162,28 @@ func TestAMinuteBudgetTripsAHotLoopInsideAMinute(t *testing.T) {
 }
 
 func TestMinuteTripClearsWhenTheMinuteRolls(t *testing.T) {
-	for _, reset := range []TripReset{tripResetDay, tripResetManual} {
-		t.Run(string(reset), func(t *testing.T) {
-			cfg := testConfig(1, 0)
-			cfg.Reset = reset
-			l := New(cfg)
-			clock := time.Date(2031, 3, 4, 10, 0, 30, 0, time.UTC)
-			setClock(l, func() time.Time { return clock })
+	l := New(testConfig(1, 0))
+	clock := time.Date(2031, 3, 4, 10, 0, 30, 0, time.UTC)
+	setClock(l, func() time.Time { return clock })
 
-			if err := l.Allow(classPut); err != nil {
-				t.Fatalf("first request refused: %v", err)
-			}
-			if err := l.Allow(classPut); err == nil {
-				t.Fatal("the request past the per-minute budget was allowed")
-			}
-			clock = clock.Add(20 * time.Second)
-			if err := l.Allow(classPut); err == nil {
-				t.Fatal("the breaker cleared before its minute rolled")
-			}
-			clock = clock.Add(70 * time.Second)
-			if err := l.Allow(classPut); err != nil {
-				t.Fatalf("a minute trip outlived the minute that caused it: %v", err)
-			}
-		})
+	if err := l.Allow(classPut); err != nil {
+		t.Fatalf("first request refused: %v", err)
+	}
+	if err := l.Allow(classPut); err == nil {
+		t.Fatal("the request past the per-minute budget was allowed")
+	}
+	clock = clock.Add(20 * time.Second)
+	if err := l.Allow(classPut); err == nil {
+		t.Fatal("the breaker cleared before its minute rolled")
+	}
+	clock = clock.Add(70 * time.Second)
+	if err := l.Allow(classPut); err != nil {
+		t.Fatalf("a minute trip outlived the minute that caused it: %v", err)
 	}
 }
 
 func TestMinuteRollLeavesADayTripAlone(t *testing.T) {
-	cfg := testConfig(0, 1)
-	cfg.Reset = tripResetDay
-	l := New(cfg)
+	l := New(testConfig(0, 1))
 	clock := time.Date(2031, 3, 4, 10, 0, 30, 0, time.UTC)
 	setClock(l, func() time.Time { return clock })
 

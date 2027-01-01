@@ -2877,13 +2877,10 @@ components:
             - type: "null"
         enabled:
           type: boolean
-        reset:
-          type: string
         tripped:
           type: boolean
       required:
         - enabled
-        - reset
         - tripped
         - classes
         - ceiling
