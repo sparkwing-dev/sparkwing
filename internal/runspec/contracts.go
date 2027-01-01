@@ -356,7 +356,7 @@ type Options struct {
 	JobDefaults           JobExecutionSettings     `json:"job_defaults"`
 }
 
-// safety: Ceilings snapshots operator bounds for C4 to enforce without silent clamping.
+// Ceilings is the operator bounds sealed with a request.
 type Ceilings struct {
 	Priority                Setting[int]                   `json:"priority"`
 	OwnerExecutionTimeout   Setting[time.Duration]         `json:"owner_execution_timeout"`

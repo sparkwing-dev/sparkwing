@@ -995,17 +995,17 @@ func TestAdmissionDeduplicatesVerifiedAppDeliveryWithoutClientKey(t *testing.T) 
 
 func TestAdmissionSealsServerResolvedOptionsAndCeilings(t *testing.T) {
 	tenant, request, _ := intakeFixture(t)
-	ceiling := runspec.Setting[int]{Optional: runspec.Optional[int]{Set: true, Value: 4}, Origin: runspec.SettingOrigin{Layer: runspec.LayerOperatorTeam, Key: "operator.max_priority"}}
+	ceiling := runspec.Setting[int]{Optional: runspec.Optional[int]{Set: true, Value: 4}, Origin: runspec.SettingOrigin{Layer: runspec.LayerDefault, Key: "job.retry"}}
 	tenant.s.intakePolicy = fakeIntakePolicy(func(_ context.Context, _ capability.AuthorityResolver, in IntakeRequest) (IntakePolicyFacts, error) {
 		options := in.Request.Options
 		options.Priority = runspec.Setting[int]{Optional: runspec.Optional[int]{Set: true, Value: 0}, Origin: runspec.SettingOrigin{Layer: runspec.LayerFlag, Key: "priority"}}
-		return IntakePolicyFacts{Options: &options, Ceilings: runspec.Ceilings{Priority: ceiling}, LogRetentionClass: "r30", LogRetentionDays: 30}, nil
+		return IntakePolicyFacts{Options: &options, Ceilings: runspec.Ceilings{Retry: ceiling}, LogRetentionClass: "r30", LogRetentionDays: 30}, nil
 	})
 	result, err := tenant.AdmitRun(t.Context(), request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !result.Request.Request.Options.Priority.Set || result.Request.Request.Options.Priority.Value != 0 || !reflect.DeepEqual(result.Request.Ceilings.Priority, ceiling) {
+	if !result.Request.Request.Options.Priority.Set || result.Request.Request.Options.Priority.Value != 0 || !reflect.DeepEqual(result.Request.Ceilings.Retry, ceiling) {
 		t.Fatalf("policy seal=%+v", result.Request)
 	}
 }
