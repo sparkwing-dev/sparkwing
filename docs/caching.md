@@ -6,7 +6,7 @@ The host authorizes the storage namespace independently.
 
 ## Job results
 
-Every job runs. Result reuse is not available: a job that declares `Memo` in Go
+Result reuse is not available: a job that declares `Memo` in Go
 or `.memo(...)` in TypeScript runs each time, its key callback is never called,
 and the run's output says so once for that job. `sparkwing run --no-memo` is
 accepted and does nothing.

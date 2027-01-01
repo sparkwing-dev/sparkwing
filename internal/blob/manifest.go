@@ -1,9 +1,6 @@
 package blob
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"io/fs"
 	"path"
 	"path/filepath"
@@ -21,36 +18,6 @@ type ManifestEntry struct {
 	Digest Digest `json:"digest"`
 	Size   int64  `json:"size"`
 	Mode   uint32 `json:"mode"`
-}
-
-// decodeManifest verifies the digest and exact agreement with authorized members.
-func decodeManifest(body []byte, digest Digest, team string, members []Member) (Manifest, error) {
-	sum := sha256.Sum256(body)
-	if Digest(hex.EncodeToString(sum[:])) != digest {
-		return Manifest{}, ErrIntegrity
-	}
-	var manifest Manifest
-	if err := json.Unmarshal(body, &manifest); err != nil {
-		return Manifest{}, ErrIntegrity
-	}
-	if len(manifest.Entries) != len(members) {
-		return Manifest{}, ErrIntegrity
-	}
-	if err := CheckManifestMembers(team, digest, members); err != nil {
-		return Manifest{}, err
-	}
-	byPath := make(map[string]Member, len(members))
-	for _, member := range members {
-		byPath[member.Path] = member
-	}
-	for _, entry := range manifest.Entries {
-		member, ok := byPath[entry.Path]
-		if !ok || member.Digest != entry.Digest || member.Size != entry.Size || member.Mode != entry.Mode {
-			return Manifest{}, ErrIntegrity
-		}
-		delete(byPath, entry.Path)
-	}
-	return manifest, nil
 }
 
 // CheckManifestMembers validates manifest identity, file metadata and stageable paths.

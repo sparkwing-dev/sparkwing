@@ -71,6 +71,7 @@ job
 plan
   .groupJobs("jobs", job)
   .requires("cpu=amd64")
+  // @ts-expect-error A group has no reuse declaration; declare it on a job.
   .memo(() => "key");
 const generator = job.generate((generated, output) => {
   generated.job("child", () => output);

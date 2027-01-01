@@ -114,9 +114,6 @@ func (produce) Work(w *sw.Work) (*sw.WorkStep, error) {
 		if err := ran("produce " + text); err != nil {
 			return value{}, err
 		}
-		if text == "fail" {
-			return value{}, errors.New("produce was told to fail")
-		}
 		return value{Text: text}, nil
 	}), nil
 }
@@ -125,11 +122,7 @@ type consume struct{ From sw.Ref[value] }
 
 func (c *consume) Work(w *sw.Work) (*sw.WorkStep, error) {
 	return sw.Step(w, "consume", func(ctx context.Context) error {
-		got, found := c.From.TryGet(ctx)
-		if !found {
-			return ran("consume nothing")
-		}
-		return ran("consume " + got.Text)
+		return ran("consume " + c.From.Get(ctx).Text)
 	}), nil
 }
 

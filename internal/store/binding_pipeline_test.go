@@ -98,15 +98,16 @@ func TestPipelineOutputRequiresVerifiedDefaultBranchOrDeclaredOptOut(t *testing.
 	}
 	rewriteSchemaExec(t, s.db, `INSERT INTO runs(team,id,number,pipeline,status,request_json,request_hash,request_sealed_at,repo_key,dispatch,intake_mode,created_principal,created_at,finished_at,log_retention_class,log_retention_days) VALUES ('a','producer-run',2,'producer','success',?,'producer',1,'gh:1','host','execute','account',1,2,'r30',30)`, []byte(`{"version":1,"request":{"pipeline":"producer"}}`))
 	rewriteSchemaExec(t, s.db, `INSERT INTO nodes(team,run_id,node_id,status,outcome,finished_at,spec_json,execution_json) VALUES ('a','producer-run','output','done','success',2,?,?)`, []byte(`{"id":"output"}`), []byte(`{}`))
-	for _, declared := range []bool{false, true} {
-		spec, err := json.Marshal(nodewire.JobSpec{ID: "job", References: []nodewire.PipelineReference{{Pipeline: "producer", Job: "output", FromAnyRun: declared}}})
+	for _, ref := range []nodewire.PipelineReference{{}, {FromProvenRun: true}, {FromAnyRun: true}} {
+		ref.Pipeline, ref.Job = "producer", "output"
+		spec, err := json.Marshal(nodewire.JobSpec{ID: "job", References: []nodewire.PipelineReference{ref}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		rewriteSchemaExec(t, s.db, `UPDATE nodes SET spec_json=? WHERE team='a' AND run_id='run' AND node_id='job'`, spec)
 		err = s.AsOperator().CheckBinding(t.Context(), principal, capability.BindReadSet, capability.Target{Team: "a", RunID: "producer-run", NodeID: "output"})
-		if (err == nil) != declared {
-			t.Fatalf("direct unverified output, opt-out=%v: %v", declared, err)
+		if (err == nil) != ref.FromAnyRun {
+			t.Fatalf("direct unverified output, declared %+v: %v", ref, err)
 		}
 	}
 }

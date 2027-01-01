@@ -101,6 +101,31 @@ func TestRemoteCacheReferenceEdges(t *testing.T) {
 	}
 }
 
+func TestResultRecordNamespaces(t *testing.T) {
+	base := RecordKey{Team: "a", Kind: KindOutput, Scope: Scope{Repo: "gh:123", Ref: RefScope{Ref: "main", Verified: true}, Pipeline: "build", Job: "compile", Key: "run/1/1"}, Name: "result"}
+	seen := map[string]string{}
+	for name, change := range map[string]func(*RecordKey){
+		"verified output":       func(*RecordKey) {},
+		"manifest":              func(k *RecordKey) { k.Kind = KindManifest },
+		"one writer":            func(k *RecordKey) { k.Scope.Ref = RefScope{Ref: "main", Writer: "account/a"} },
+		"another writer":        func(k *RecordKey) { k.Scope.Ref = RefScope{Ref: "main", Writer: "account/b"} },
+		"literal manual ref":    func(k *RecordKey) { k.Scope.Ref = RefScope{Ref: "manual:main", Verified: true} },
+		"separator in pipeline": func(k *RecordKey) { k.Scope.Pipeline, k.Scope.Job = "build/compile", "job" },
+		"separator in job":      func(k *RecordKey) { k.Scope.Pipeline, k.Scope.Job = "build", "compile/job" },
+	} {
+		key := base
+		change(&key)
+		got, err := RecordNamespace(key)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if other, ok := seen[got]; ok {
+			t.Fatalf("%s and %s share a namespace", name, other)
+		}
+		seen[got] = name
+	}
+}
+
 func TestObjectKeyRejectsUnsafeTeams(t *testing.T) {
 	for _, team := range []string{"", ".", "..", "a/b", "a\\b", "a%2fb", "a\x00b"} {
 		if _, err := ObjectKey(team, digest("a")); err == nil {

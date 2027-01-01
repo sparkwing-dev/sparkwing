@@ -230,8 +230,6 @@ func profilePublicationWith(t *testing.T, configure func(*Server), outcome strin
 	if err != nil || !page.Complete || len(page.Records) == 0 || !strings.Contains(page.Records[0].Line, "masked local output ***") {
 		t.Fatalf("published retained logs: %+v %v", page, err)
 	}
-	if outcome == "success" {
-	}
 	var active int
 	if err := teststore.SQL(t, s.store).QueryRowContext(t.Context(), `SELECT count(*) FROM capabilities WHERE bind_run=? AND revoked_at IS NULL`, run).Scan(&active); err != nil || active != 0 {
 		t.Fatalf("publication left live credentials: %d %v", active, err)

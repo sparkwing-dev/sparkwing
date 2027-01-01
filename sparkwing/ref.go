@@ -285,9 +285,8 @@ func FromAnyRun() RefOption {
 	return func(o *refOpts) { o.anyRun = true }
 }
 
-// FromProvenRunAtCommit asks for a run proven at the reading run's own commit.
-// The lookup is not available in this version: Get and TryGet on such a
-// reference panic and say so, and the plan declares no read for it.
+// FromProvenRunAtCommit marks a reference whose Get and TryGet panic, because looking up a run proven at a commit is not available.
+// The plan declares no read for such a reference.
 func FromProvenRunAtCommit() RefOption {
 	return func(o *refOpts) { o.provenRun = true }
 }

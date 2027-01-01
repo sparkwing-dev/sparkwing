@@ -261,8 +261,7 @@ filter with `view=summary` returns HTTP 400.
 
 A summary reads the stored listing fields independently of execution documents.
 A run whose spec or plan cannot be decoded can still appear in a summary.
-Arguments, proof eligibility, trust class, jobs, attempts, logs and notices
-are omitted. Read the full run for those fields.
+Arguments, trust class, jobs, attempts, logs and notices are omitted. Read the full run for those fields.
 
 ## Run detail
 

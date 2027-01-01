@@ -36,7 +36,7 @@ func TestOpenFailsAQueuedRetryOfOnlyTheFailedJobs(t *testing.T) {
 	if _, err := tenant.AcceptPlan(t.Context(), plan); err != nil {
 		t.Fatal(err)
 	}
-	source := seedRetrySource(t, tenant, plan.RunID, jobs, false)
+	source := seedRetrySource(t, tenant, plan.RunID, jobs)
 	partial, whole := source.retry(t, "all"), ""
 	if _, err := s.AsOperator().ReconcileControllerRuns(t.Context(), "", 10); err != nil {
 		t.Fatal(err)
@@ -58,6 +58,12 @@ func TestOpenFailsAQueuedRetryOfOnlyTheFailedJobs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for run, want := range map[string]runstate.RunState{partial: runstate.RunRunning, queuedRetry.RunID: runstate.RunPending} {
+		got, err := tenant.GetRun(t.Context(), run)
+		if err != nil || got.Status != string(want) {
+			t.Fatalf("saved retry %s is %q before the open, want %s: %v", run, got.Status, want, err)
+		}
+	}
 
 	reopened, err := Open(t.Context(), path, WithPolicies(func(*Store) (Policies, error) { return Policies{RunEnvironment: cipher}, nil }))
 	if err != nil {
@@ -70,12 +76,12 @@ func TestOpenFailsAQueuedRetryOfOnlyTheFailedJobs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Status != string(runstate.RunFailed) || !strings.Contains(got.Error, "retrying only the failed jobs of a run is not available in this version") {
+		if got.Status != string(runstate.RunFailed) || got.Error != "retrying only the failed jobs of a run is not available in this version; this run was stopped. Retry all jobs with sparkwing runs retry --all-jobs" {
 			t.Fatalf("saved retry %s of the failed jobs is %q with error %q", run, got.Status, got.Error)
 		}
 		nodes, err := tenant.ListNodes(t.Context(), run)
-		if err != nil {
-			t.Fatal(err)
+		if err != nil || len(nodes) != len(jobs) {
+			t.Fatalf("retry %s has %d jobs, want %d: %v", run, len(nodes), len(jobs), err)
 		}
 		for _, node := range nodes {
 			if node.Status != "done" || node.Outcome != "cancelled" {
@@ -90,4 +96,96 @@ func TestOpenFailsAQueuedRetryOfOnlyTheFailedJobs(t *testing.T) {
 	if after.Status != before.Status {
 		t.Fatalf("a retry of all jobs went from %q to %q", before.Status, after.Status)
 	}
+}
+
+// TestOpenStopsARetryOfOnlyTheFailedJobsWithAClaimedJob states that such a run waits for its claim to
+// drain, as a run whose owner is lost does, while nothing else in it can start.
+func TestOpenStopsARetryOfOnlyTheFailedJobsWithAClaimedJob(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.db")
+	s, source, run := savedPartialRetry(t, path, []nodewire.JobSpec{{ID: "job"}, {ID: "other", Needs: []string{"job"}}})
+	tenant := source.tenant
+	claimed := runspec.NodeRef{RunID: runspec.RunID(run), NodeID: "job"}
+	claim, err := tenant.s.AsOperator().ClaimUnit(t.Context(), UnitDemand{CapabilityPrefix: source.runner.Prefix, Target: &UnitRef{Kind: capability.UnitNode, RunID: claimed.RunID, NodeID: claimed.NodeID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	actor := runstate.Actor{Kind: runstate.ActorHolder, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: claim.Award.CapabilityPrefix}, CapabilityPrefix: claim.Award.CapabilityPrefix, NodeFence: runspec.NodeFence{RunID: claimed.RunID, NodeID: claimed.NodeID, Holder: claim.Award.Holder, Generation: claim.Award.Generation}}
+	admitExecution(t, tenant, actor)
+	if _, err := tenant.TransitionNode(t.Context(), StartNode{Ref: claimed, Actor: actor, SourceAttempt: sourceAttempt(0)}); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := Open(t.Context(), path, WithPolicies(func(*Store) (Policies, error) { return Policies{RunEnvironment: s.runEnvCipher}, nil }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+
+	got, err := tenant.GetRun(t.Context(), run)
+	if err != nil || got.Status != string(runstate.RunRunning) {
+		t.Fatalf("a run with a claimed job is %q: %v", got.Status, err)
+	}
+	row, err := tenant.ReadNode(t.Context(), claimed)
+	if err != nil || row.Status != runstate.StatusRunning || row.CancelRequestedAt == nil {
+		t.Fatalf("claimed job was not asked to stop: %+v %v", row, err)
+	}
+	other, err := tenant.ReadNode(t.Context(), runspec.NodeRef{RunID: runspec.RunID(run), NodeID: "other"})
+	if err != nil || other.Outcome != runstate.NodeCancelled {
+		t.Fatalf("unclaimed job can still run: %+v %v", other, err)
+	}
+	if _, err := tenant.TransitionNode(t.Context(), nodeTransition{Ref: claimed, Actor: actor, To: runstate.NodeCancelled, Cause: runstate.CauseReport, SourceAttempt: sourceAttempt(1), Extra: transitionExtra{Result: &runstate.NodeResult{Outcome: runstate.NodeCancelled}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tenant.s.AsOperator().ReconcileControllerRuns(t.Context(), "", 10); err != nil {
+		t.Fatal(err)
+	}
+	got, err = tenant.GetRun(t.Context(), run)
+	if err != nil || got.FinishedAt == nil || got.Status == string(runstate.RunSuccess) {
+		t.Fatalf("run did not finish after its claim drained: %q %v", got.Status, err)
+	}
+}
+
+// TestOpenRefusesWhenASavedRetryCannotBeFailed states that the store does not open with a saved retry
+// of only the failed jobs left able to run every job.
+func TestOpenRefusesWhenASavedRetryCannotBeFailed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.db")
+	s, _, run := savedPartialRetry(t, path, []nodewire.JobSpec{{ID: "job"}})
+	s.testOnlyExec(t, `UPDATE runs SET state_actor=? WHERE team='a' AND id=?`, []byte("{"), run)
+
+	reopened, err := Open(t.Context(), path, WithPolicies(func(*Store) (Policies, error) { return Policies{RunEnvironment: s.runEnvCipher}, nil }))
+	if err == nil {
+		_ = reopened.Close()
+		t.Fatal("opened a store whose saved retry could not be failed")
+	}
+	if !strings.Contains(err.Error(), "fail saved retry "+run+" of only the failed jobs: ") {
+		t.Fatalf("error names neither the run nor the reason: %v", err)
+	}
+}
+
+func savedPartialRetry(t *testing.T, path string, jobs []nodewire.JobSpec) (*Store, retrySource, string) {
+	t.Helper()
+	s, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	cipher := fixtureSecretCipher(t)
+	s.runEnvCipher, s.auditDigests = cipher, cipher
+	tenant, plan, _ := planFixtureWithInput(t, runspec.DispatchController, nil, s)
+	if plan.Seal.Plan, err = json.Marshal(testBodyPlan(nodewire.PlanDoc{Jobs: jobs})); err != nil {
+		t.Fatal(err)
+	}
+	if plan.Seal.Resolved.Settings, err = settings.ResolvePlan(settings.PlanInputs{Declarations: runspec.CheckoutDeclarations{Version: 1}, Request: plan.Seal.Request, Plan: testBodyPlan(nodewire.PlanDoc{Jobs: jobs})}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tenant.AcceptPlan(t.Context(), plan); err != nil {
+		t.Fatal(err)
+	}
+	source := seedRetrySource(t, tenant, plan.RunID, jobs)
+	run := source.retry(t, "all")
+	if _, err := tenant.s.AsOperator().ReconcileControllerRuns(t.Context(), "", 10); err != nil {
+		t.Fatal(err)
+	}
+	s.testOnlyExec(t, `UPDATE runs SET lineage_json=CAST(json_set(CAST(lineage_json AS TEXT),'$.retry',json('{"mode":"failed","results":{}}')) AS BLOB) WHERE team='a' AND id=?`, run)
+	return s, source, run
 }

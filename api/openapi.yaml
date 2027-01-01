@@ -1479,11 +1479,6 @@ components:
       properties:
         digest:
           type: string
-        expires_at:
-          anyOf:
-            - format: date-time
-              type: string
-            - type: "null"
         job:
           type: string
         key:

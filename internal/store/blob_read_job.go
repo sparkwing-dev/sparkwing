@@ -9,8 +9,8 @@ import (
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
-const jobBlobInput = `WITH input(team,repo,digest,run_id,job,pipeline,now,refs,verified_default,parent_run) AS (
-    VALUES(?,?,?,?,?,?,?,?,?,?)
+const jobBlobInput = `WITH input(team,repo,digest,run_id,now,refs,verified_default,parent_run) AS (
+    VALUES(?,?,?,?,?,?,?,?)
 ), read_refs AS MATERIALIZED (
     SELECT value FROM input i,json_each(i.refs)
 ), pinned_jobs(pipeline,job,run_id) AS MATERIALIZED (
@@ -41,6 +41,7 @@ AND (b.expires_at IS NULL OR b.expires_at>i.now OR
     (b.run_id IS NOT NULL AND b.run_id IN (SELECT run_id FROM retained_runs)))`
 
 // perf: One authorized match suffices when several records or manifests name the same bytes.
+// safety: v0.99.0 memo rows carry a manifest digest on a non-manifest record, and record commits still accept one.
 const jobBlobCandidatesSQL = jobBlobInput +
 	jobBlobRows + `blob_records b INDEXED BY idx_blob_records_digest WHERE b.digest=i.digest` + jobBlobScope + ` UNION ALL ` +
 	jobBlobRows + `blob_records b INDEXED BY idx_blob_records_manifest WHERE b.manifest_digest=i.digest` + jobBlobScope + ` UNION ALL ` +
@@ -58,7 +59,7 @@ func firstJobBlobEdgeTx(ctx context.Context, tx *storeTx, a blobActor, digest bl
 		return set, err
 	}
 	rows, err := tx.queryContext(ctx, jobBlobCandidatesSQL, a.capability.Team, a.authority.Repo, digest,
-		set.Reader.RunID, set.Reader.NodeID, a.pipeline, tx.now(ctx).UnixNano(), string(refs),
+		set.Reader.RunID, tx.now(ctx).UnixNano(), string(refs),
 		a.authority.Ref.DefaultBranchVerified, a.request.Lineage.ParentRunID, string(references), a.capability.Team, a.capability.Team)
 	if err != nil {
 		return set, err

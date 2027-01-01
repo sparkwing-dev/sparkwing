@@ -66,6 +66,7 @@ func blobRecordReadableTx(ctx context.Context, tx *storeTx, a blobActor, key blo
 	return nil
 }
 
+// safety: v0.99.0 memo rows carry a manifest digest on a non-manifest record, so these joins cover every kind.
 const blobReadCandidatesCTE = `WITH input(digest,member_digest) AS (
     VALUES (CAST(? AS TEXT),CAST(? AS TEXT))
 ), manifests AS (

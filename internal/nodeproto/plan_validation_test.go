@@ -381,3 +381,10 @@ func TestPlanAcceptanceRefusesAnUnknownCacheResolver(t *testing.T) {
 	}
 	checkPlan(t, `{"jobs":[{"id":"a","caches":[{"name":"go-modules","resolver":"gomod","key_files":["go.sum"]}],"steps":[{"id":"s"}]}]}`, planContext(), apierr.PlanInvalid)
 }
+
+func TestStoredProvenReferenceStillValidates(t *testing.T) {
+	plan := `{"jobs":[{"id":"job","steps":[{"id":"run"}],"pipeline_refs":[{"pipeline":"gate","job":"record-tree","from_proven_run":true}]}]}`
+	if _, err := ValidatePlan(json.RawMessage(plan), planContext()); err != nil {
+		t.Fatal(err)
+	}
+}

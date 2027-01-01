@@ -452,7 +452,6 @@ Display grouping can also name a set of job dependencies.
 - `beforeRun(hook: Hook): this`
 - `verify(hook: Hook): this`
 - `afterRun(hook: AfterRunFn): this`
-- `memo(key: MemoKeyFn): this` -- Result reuse is not available: a job that declares it runs every time, and the key is never called.
 - `cache(...caches: readonly CacheSpec[]): this`
 - `artifacts(...globs: readonly string[]): this`
 - `consumes(producer: Job<unknown>, options?: { into?: string }): this`

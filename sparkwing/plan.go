@@ -470,8 +470,7 @@ func (n *JobNode) AfterRun(fn AfterRunFn) *JobNode {
 
 // Verify checks a postcondition after each successful action attempt.
 // An error fails the node at [StageVerify] and follows Retry and OnFailure.
-// Retries repeat both the action and its check. A cache hit skips both.
-// A check that must run every time belongs in its own uncached node.
+// Retries repeat both the action and its check.
 func (n *JobNode) Verify(fn VerifyFn) *JobNode {
 	n.verify = fn
 	return n

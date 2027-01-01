@@ -12,7 +12,7 @@ The current stable release and its notes are at
 ## Compatibility and release cadence
 
 The author SDK is the Go package `github.com/sparkwing-dev/sparkwing/sparkwing`
-with its `git`, `docker`, `services`, `inputs` and `cleanup` packages, and the
+with its `git`, `docker`, `services` and `cleanup` packages, and the
 TypeScript package `@sparkwing/sdk` as declared in its `index.d.ts`. Changes to
 it are additive only: new functions, types, methods, options and optional
 fields. If a break cannot be avoided, it ships with a migration guide and a

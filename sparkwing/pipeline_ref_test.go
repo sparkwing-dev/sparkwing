@@ -159,6 +159,24 @@ func TestRefToLastRunFromAnyRunIsDeclaredAndResolved(t *testing.T) {
 	}
 }
 
+func TestRefFromProvenRunAtCommitRefusesTryGetAndDeclaresNoRead(t *testing.T) {
+	ref := RefToLastRun[buildOut]("build", "artifact", FromProvenRunAtCommit())
+	plan := NewPlan()
+	node := Job(plan, "consumer", &refConsumerJob{Prev: ref})
+	if declared := jobDocument(plan, node).References; len(declared) != 0 {
+		t.Fatalf("a proven reference declared a read: %+v", declared)
+	}
+	defer func() {
+		msg, _ := recover().(string)
+		if !strings.Contains(msg, "looking up a run proven at this commit is not available in this version") {
+			t.Fatalf("TryGet on a proven reference said %q", msg)
+		}
+	}()
+	ctx := context.WithValue(t.Context(), keyPipelineResolver, &stubResolver{data: []byte(`{}`)})
+	ref.TryGet(ctx)
+	t.Fatal("a proven reference read a run")
+}
+
 func TestRefFromProvenRunAtCommitRefusesToRead(t *testing.T) {
 	defer func() {
 		msg, _ := recover().(string)

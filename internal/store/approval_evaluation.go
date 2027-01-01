@@ -96,6 +96,7 @@ func evaluationSourceCurrent(row runstate.NodeRow) bool {
 func evaluationSourceSQL(q *claimSQL, node string) string {
 	spec := q.blob(node + `.spec_json`)
 	approval := node + `.status='pending' AND ` + node + `.ready_at IS NULL AND ` + node + `.claimed_by IS NULL AND ` + q.at(spec, "approval") + ` IS NOT NULL AND EXISTS (SELECT 1 FROM ` + q.array(q.at(spec, "closures", "skip_if"), "approval_skip") + `)`
+	// safety: a run recorded by v0.99.0 can still hold a generator settled as memoized, at generation zero, to expand.
 	return `((` + node + `.status='done' AND ` + node + `.outcome IN ('success','memoized') AND ` + node + `.expansion='expected') OR (` + approval + `))`
 }
 

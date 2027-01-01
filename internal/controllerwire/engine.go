@@ -377,8 +377,7 @@ type RetryRequest struct {
 	Agent          string    `json:"agent,omitempty"`
 }
 
-// RetryMode selects which jobs a retry runs. RetryFailed is refused: it is not
-// available in this version.
+// RetryMode selects which jobs a retry runs. RetryFailed is refused.
 type RetryMode string
 
 const (
@@ -389,7 +388,7 @@ const (
 // Validate refuses an ambiguous retry before intake can allocate a new run.
 func (r RetryRequest) Validate() error {
 	if r.Mode != RetryFailed && r.Mode != RetryAll {
-		return &apierr.Error{Code: apierr.BadRequest, Message: "retry requires mode failed or all"}
+		return &apierr.Error{Code: apierr.BadRequest, Message: "retry requires mode all"}
 	}
 	if r.IdempotencyKey == "" {
 		return &apierr.Error{Code: apierr.BadRequest, Message: "retry requires an idempotency key"}

@@ -21,24 +21,12 @@ import (
 	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
 )
 
-// TestJobReuse states when a job's earlier result may stand in for running the job. Each scenario
-// drives a built CLI and its own controller through real pipelines in a fixture repository, and
-// reads only what a user sees: which bodies ran, each job's outcome, and what the run reports.
-// The pipelines declare reuse in one helper of testdata/jobreuse/main.go.
+// TestJobReuse states that a job that declares reuse runs where an earlier result would be wrong.
+// Each scenario drives a built CLI and its own controller through real pipelines in a fixture
+// repository, and reads only what a user sees: which bodies ran, how each run ended and what it
+// reports. The pipelines declare reuse in one helper of testdata/jobreuse/main.go.
 func TestJobReuse(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds the CLI and compiles real pipelines")
-	}
-	root, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	cli := filepath.Join(t.TempDir(), "sparkwing")
-	build := exec.CommandContext(t.Context(), "go", "build", "-p", "1", "-o", cli, "./cmd/sparkwing")
-	build.Dir, build.Env = root, append(os.Environ(), "GOWORK=auto", "GOMAXPROCS=2")
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build CLI: %v\n%s", err, output)
-	}
+	root, cli := buildReuseCLI(t)
 	for _, scenario := range []struct {
 		name string
 		run  func(*reuseFixture)
@@ -55,6 +43,36 @@ func TestJobReuse(t *testing.T) {
 	} {
 		t.Run(scenario.name, func(t *testing.T) { scenario.run(newReuseFixture(t, root, cli)) })
 	}
+}
+
+func TestRunSaysThatNoMemoHasNoEffect(t *testing.T) {
+	root, cli := buildReuseCLI(t)
+	f := newReuseFixture(t, root, cli)
+	f.commit("fixture")
+	off := f.run("check", "--no-memo")
+	off.passed()
+	const warning = "warning: --no-memo has no effect: result reuse is not available, so every job runs"
+	if said := strings.Count(off.report, warning); said != 1 {
+		t.Fatalf("the run warned %d times that --no-memo has no effect, want once\n%s", said, off.report)
+	}
+}
+
+func buildReuseCLI(t *testing.T) (root, cli string) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("builds the CLI and compiles real pipelines")
+	}
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli = filepath.Join(t.TempDir(), "sparkwing")
+	build := exec.CommandContext(t.Context(), "go", "build", "-p", "1", "-o", cli, "./cmd/sparkwing")
+	build.Dir, build.Env = root, append(os.Environ(), "GOWORK=auto", "GOMAXPROCS=2")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build CLI: %v\n%s", err, output)
+	}
+	return root, cli
 }
 
 func reuseChangedPipelineCode(f *reuseFixture) {
@@ -144,14 +162,9 @@ func reuseBodyChangesItsInput(f *reuseFixture) {
 func reuseTurnedOff(f *reuseFixture) {
 	f.commit("fixture")
 	f.run("check").passed()
-	off := f.run("check", "--no-memo")
-	off.passed()
-	const warning = "warning: --no-memo has no effect: result reuse is not available, so every job runs"
-	if said := strings.Count(off.report, warning); said != 1 {
-		f.t.Errorf("the run warned %d times that --no-memo has no effect, want once\n%s", said, off.report)
-	}
+	f.run("check", "--no-memo").passed()
 	if got, want := f.ran(), []string{"check first", "check first"}; !slices.Equal(got, want) {
-		f.t.Errorf("a run with reuse turned off did not run a job whose result was saved: bodies %q, want %q", got, want)
+		f.t.Fatalf("a run with reuse turned off did not run a job whose result was saved: bodies %q, want %q", got, want)
 	}
 	f.run("check-again", "--no-memo").passed()
 	f.run("check-again").passed()
@@ -175,7 +188,11 @@ func reuseSkippedStep(f *reuseFixture) {
 func reuseDifferentAuthorValue(f *reuseFixture) {
 	f.commit("fixture")
 	f.set("author-value", "one")
-	f.run("check").passed()
+	first := f.run("check")
+	first.passed()
+	if !strings.Contains(first.report, "result reuse is not available, so this job ran") {
+		f.t.Errorf("the run did not say that its job ran because reuse is not available\n%s", first.report)
+	}
 	f.set("author-value", "two")
 	f.run("check").passed()
 	f.bodies("an author value of one, then two", "check first", "check first")

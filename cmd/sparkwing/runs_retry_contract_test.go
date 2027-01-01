@@ -31,42 +31,36 @@ func retryResponse(id string) controllerwire.CreateRunResponse {
 
 func TestRetryCommandSelectsModeAndControllerBeforeIntake(t *testing.T) {
 	for _, profile := range []string{"", "prod"} {
-		for _, mode := range []string{"failed", "all-jobs"} {
-			t.Run(profile+"/"+mode, func(t *testing.T) {
-				var calls []string
-				var keys []string
-				closed := false
-				c := retryController{retry: func(ctx context.Context, id string, input controllerwire.RetryRequest) (controllerwire.CreateRunResponse, error) {
-					calls = append(calls, id)
-					want := controllerwire.RetryFailed
-					if mode == "all-jobs" {
-						want = controllerwire.RetryAll
-					}
-					if input.Mode != want || input.IdempotencyKey == "" || ctx != t.Context() {
-						t.Fatalf("retry input: %+v", input)
-					}
-					keys = append(keys, input.IdempotencyKey)
-					return retryResponse("new-" + id), nil
-				}}
-				resolve := func(_ context.Context, selected string) (retryConnection, error) {
-					if selected != profile {
-						t.Fatalf("profile = %q", selected)
-					}
-					return retryConnection{Controller: c, close: func() { closed = true }}, nil
+		t.Run(profile, func(t *testing.T) {
+			var calls []string
+			var keys []string
+			closed := false
+			c := retryController{retry: func(ctx context.Context, id string, input controllerwire.RetryRequest) (controllerwire.CreateRunResponse, error) {
+				calls = append(calls, id)
+				if input.Mode != controllerwire.RetryAll || input.IdempotencyKey == "" || ctx != t.Context() {
+					t.Fatalf("retry input: %+v", input)
 				}
-				args := []string{"--run", "run-a", "--run", "-", "--" + mode, "-o", "plain"}
-				if profile != "" {
-					args = append(args, "--profile", profile)
+				keys = append(keys, input.IdempotencyKey)
+				return retryResponse("new-" + id), nil
+			}}
+			resolve := func(_ context.Context, selected string) (retryConnection, error) {
+				if selected != profile {
+					t.Fatalf("profile = %q", selected)
 				}
-				var out bytes.Buffer
-				if err := runRunsRetryCommandArgs(t.Context(), args, strings.NewReader("run-a\nrun-b\n"), &out, resolve); err != nil {
-					t.Fatal(err)
-				}
-				if !reflect.DeepEqual(calls, []string{"run-a", "run-b"}) || keys[0] == keys[1] || !closed || out.String() != "new-run-a\nnew-run-b\n" {
-					t.Fatalf("calls=%v keys=%v closed=%v output=%q", calls, keys, closed, out.String())
-				}
-			})
-		}
+				return retryConnection{Controller: c, close: func() { closed = true }}, nil
+			}
+			args := []string{"--run", "run-a", "--run", "-", "--all-jobs", "-o", "plain"}
+			if profile != "" {
+				args = append(args, "--profile", profile)
+			}
+			var out bytes.Buffer
+			if err := runRunsRetryCommandArgs(t.Context(), args, strings.NewReader("run-a\nrun-b\n"), &out, resolve); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(calls, []string{"run-a", "run-b"}) || keys[0] == keys[1] || !closed || out.String() != "new-run-a\nnew-run-b\n" {
+				t.Fatalf("calls=%v keys=%v closed=%v output=%q", calls, keys, closed, out.String())
+			}
+		})
 	}
 }
 
@@ -103,7 +97,7 @@ func TestRetryCommandHelpAndCancellationHaveNoSideEffects(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := runRunsRetryCommandArgs(ctx, []string{"--run", "a", "--failed"}, nil, io.Discard, resolve); !errors.Is(err, context.Canceled) {
+	if err := runRunsRetryCommandArgs(ctx, []string{"--run", "a", "--all-jobs"}, nil, io.Discard, resolve); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled: %v", err)
 	}
 }
@@ -114,9 +108,27 @@ func TestRetryConnectionFailureDoesNotSubmit(t *testing.T) {
 		return retryConnection{}, refusal
 	}
 	var out bytes.Buffer
-	err := runRunsRetryCommandArgs(t.Context(), []string{"--run", "source", "--failed"}, nil, &out, resolve)
+	err := runRunsRetryCommandArgs(t.Context(), []string{"--run", "source", "--all-jobs"}, nil, &out, resolve)
 	if !errors.Is(err, refusal) || out.Len() != 0 {
 		t.Fatalf("output=%q err=%v", out.String(), err)
+	}
+}
+
+func TestRetryCommandReportsTheRefusalOfAFailedOnlyRetry(t *testing.T) {
+	const refusal = "retrying only the failed jobs of a run is not available in this version; nothing was retried. Retry all jobs with sparkwing runs retry --all-jobs"
+	c := retryController{retry: func(_ context.Context, _ string, input controllerwire.RetryRequest) (controllerwire.CreateRunResponse, error) {
+		if input.Mode != controllerwire.RetryFailed {
+			t.Fatalf("retry mode = %q", input.Mode)
+		}
+		return controllerwire.CreateRunResponse{}, &apierr.Error{Code: hosterr.CapabilityUnsupported, Message: refusal}
+	}}
+	resolve := func(context.Context, string) (retryConnection, error) {
+		return retryConnection{Controller: c, close: func() {}}, nil
+	}
+	var out bytes.Buffer
+	err := runRunsRetryCommandArgs(t.Context(), []string{"--run", "source", "--failed"}, nil, &out, resolve)
+	if err == nil || !strings.Contains(err.Error(), refusal) || strings.Contains(out.String(), "new-") {
+		t.Fatalf("refusal = %v output=%q", err, out.String())
 	}
 }
 
@@ -130,7 +142,7 @@ func TestRetryReportsPartialFailureAndKeepsReplay(t *testing.T) {
 		return result, nil
 	}}
 	var out bytes.Buffer
-	err := retryRunIDs(t.Context(), retryConnection{Controller: c}, []string{"a", "b"}, controllerwire.RetryRequest{Mode: controllerwire.RetryFailed}, &out, "json")
+	err := retryRunIDs(t.Context(), retryConnection{Controller: c}, []string{"a", "b"}, controllerwire.RetryRequest{Mode: controllerwire.RetryAll}, &out, "json")
 	if err == nil || !strings.Contains(err.Error(), "retry refused") {
 		t.Fatalf("failure lost: %v", err)
 	}
@@ -216,7 +228,7 @@ func TestRetryHereHandoffReceivesPrivateReceiptOnce(t *testing.T) {
 		},
 	}
 	var out bytes.Buffer
-	if err := retryRunIDs(t.Context(), c, []string{"source"}, controllerwire.RetryRequest{Mode: controllerwire.RetryFailed}, &out, "json"); err != nil {
+	if err := retryRunIDs(t.Context(), c, []string{"source"}, controllerwire.RetryRequest{Mode: controllerwire.RetryAll}, &out, "json"); err != nil {
 		t.Fatal(err)
 	}
 	if claimed != 1 || strings.Contains(out.String(), response.HereBearer) || strings.Contains(out.String(), "request") || !strings.Contains(out.String(), `"run_id":"here-retry"`) {
@@ -239,7 +251,7 @@ func FuzzRetryReceiptsExcludeExecutionInputs(f *testing.F) {
 				return response, nil
 			}}
 			var out bytes.Buffer
-			err := retryRunIDs(t.Context(), retryConnection{Controller: c}, []string{"source-run"}, controllerwire.RetryRequest{Mode: controllerwire.RetryFailed}, &out, "json")
+			err := retryRunIDs(t.Context(), retryConnection{Controller: c}, []string{"source-run"}, controllerwire.RetryRequest{Mode: controllerwire.RetryAll}, &out, "json")
 			if here && exitCodeFor(err) != 3 || !here && err != nil {
 				t.Fatalf("here=%v error=%v", here, err)
 			}

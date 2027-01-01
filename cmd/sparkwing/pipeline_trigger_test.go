@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -93,7 +94,8 @@ func TestPipelineTriggerRefusesTrusted(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = runTriggerCommand(t.Context(), inv, io.Discard, nil, nil)
-	if err == nil || !strings.Contains(err.Error(), "--trusted is not available in this version") {
+	var usage *clisurface.UsageError
+	if !errors.As(err, &usage) || usage.Message != "--trusted is not available in this version: a run cannot be looked up as proven at a commit. Use --runner NAME to run on your own runner" {
 		t.Fatalf("pipeline trigger --trusted: %v", err)
 	}
 }

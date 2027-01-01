@@ -193,9 +193,6 @@ func (c *dataClient) CommitRecord(ctx context.Context, input blob.CommitRecordRe
 	if input.ManifestDigest.Set {
 		body.ManifestDigest = &input.ManifestDigest.Value
 	}
-	if input.ExpiresAt.Set {
-		body.ExpiresAt = &input.ExpiresAt.Value
-	}
 	for _, member := range input.Members {
 		body.Members = append(body.Members, wire.DataMember{Digest: member.Digest, Path: member.Path, Size: member.Size, Mode: member.Mode})
 	}

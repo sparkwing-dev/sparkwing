@@ -117,11 +117,6 @@ func (r *blobRecords) CommitRecord(ctx context.Context, request blob.CommitRecor
 }
 
 func (r *blobRecords) commitRecord(ctx context.Context, request blob.CommitRecordRequest, reads *blobIO) (blob.Record, error) {
-	if request.ExpiresAt.Set {
-		request.ExpiresAt.Value = request.ExpiresAt.Value.UTC()
-	} else {
-		request.ExpiresAt.Value = time.Time{}
-	}
 	if !request.ManifestDigest.Set {
 		request.ManifestDigest.Value = ""
 	}
@@ -156,9 +151,6 @@ func (r *blobRecords) commitRecord(ctx context.Context, request blob.CommitRecor
 		if err != nil {
 			return blob.Record{}, err
 		}
-		if request.ExpiresAt.Set && !request.ExpiresAt.Value.After(tx.now(ctx)) {
-			return blob.Record{}, authorityError(apierr.BadRequest, "record expiry is not in the future")
-		}
 		if request.Key.Kind == blob.KindOutput {
 			size, err := requireBlobTx(ctx, tx, r.tenant.team, request.Digest)
 			if err != nil {
@@ -168,7 +160,7 @@ func (r *blobRecords) commitRecord(ctx context.Context, request blob.CommitRecor
 				return blob.Record{}, authorityError(hosterr.PayloadTooLarge, "output exceeds the byte limit")
 			}
 		}
-		record := blob.Record{Key: request.Key, Digest: request.Digest, ManifestDigest: request.ManifestDigest, Source: a.source, Uploader: a.authority.Principal, Provenance: blobActorProvenance(a), RefFacts: a.authority.Ref, CreatedAt: tx.now(ctx), ExpiresAt: request.ExpiresAt}
+		record := blob.Record{Key: request.Key, Digest: request.Digest, ManifestDigest: request.ManifestDigest, Source: a.source, Uploader: a.authority.Principal, Provenance: blobActorProvenance(a), RefFacts: a.authority.Ref, CreatedAt: tx.now(ctx)}
 		if request.Key.Kind == blob.KindPrepared {
 			record.RefFacts = a.preparedFacts
 		}

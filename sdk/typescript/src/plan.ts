@@ -551,9 +551,6 @@ class JobGroup implements API.JobGroup {
   afterRun(fn: API.AfterRunFn): this {
     return this.apply((job) => job.afterRun(fn));
   }
-  memo(key: API.MemoKeyFn): this {
-    return this.apply((job) => job.memo(key));
-  }
   cache(...caches: readonly API.CacheSpec[]): this {
     return this.apply((job) => job.cache(...caches));
   }

@@ -196,6 +196,27 @@ func (secretProducer) Work(work *sparkwing.Work) (*sparkwing.WorkStep, error) {
 	return sparkwing.Step(work, "run", func(context.Context) (secretOutput, error) { return secretOutput{Value: "output-private-value"}, nil }), nil
 }
 
+func TestHostWithholdsSecretEvalOutputs(t *testing.T) {
+	plan := sparkwing.NewPlan()
+	source := sparkwing.Job(plan, "producer", secretProducer{})
+	generator := source.Generate(func(_ context.Context, expansion *sparkwing.Plan) error {
+		sparkwing.Job(expansion, "child", func(context.Context) error { return nil }).Env("TARGET", "output-private-value")
+		return nil
+	})
+	h := newHost(Options{Secrets: map[string]Secret{"TOKEN": {Value: "output-private-value", Masked: true}}}).(*host)
+	defer h.Close()
+	output, err := h.Eval(t.Context(), plan, "producer", generator.ID(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(output) != 0 {
+		t.Fatalf("secret output released: %s", output)
+	}
+	if records := h.Records(); len(records) != 1 || records[0].Event != "output_withheld" {
+		t.Fatalf("withholding diagnostic = %+v", records)
+	}
+}
+
 func TestHostWithholdsSecretStepOutputs(t *testing.T) {
 	plan := sparkwing.NewPlan()
 	sparkwing.Job(plan, "producer", secretProducer{})

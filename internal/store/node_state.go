@@ -81,7 +81,7 @@ type nodeEdge struct {
 // nodeTransitions returns fresh data so callers cannot mutate the store's legal transition table.
 // Insertions start at pending with state_seq=0 through AcceptPlan or AcceptExpansion and are not edges.
 func nodeTransitions() []nodeEdge {
-	terminal := []runstate.NodeState{runstate.NodeSuccess, runstate.NodeFailed, runstate.NodeCancelled, runstate.NodeSkipped, runstate.NodeSuperseded, runstate.NodeMemoized}
+	terminal := []runstate.NodeState{runstate.NodeSuccess, runstate.NodeFailed, runstate.NodeCancelled, runstate.NodeSkipped, runstate.NodeSuperseded}
 	owners := []runstate.ActorKind{runstate.ActorController, runstate.ActorRunHost}
 	cancellers := []runstate.ActorKind{runstate.ActorOperator, runstate.ActorController, runstate.ActorReaper}
 	return []nodeEdge{

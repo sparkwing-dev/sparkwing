@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
@@ -20,7 +19,7 @@ const (
 const runRetryUnavailable runstate.RunCause = "retry_unavailable"
 
 // safety: an unfinished retry saved as rerunning only its failed jobs would run all of them, so it
-// is failed at open. A run that cannot be failed here is logged, so that it never blocks the open.
+// is failed at open.
 func (o *Operator) failSavedPartialRetries(ctx context.Context) error {
 	var saved []ControllerRun
 	err := o.s.inTx(ctx, func(tx *storeTx) error {
@@ -51,7 +50,7 @@ func (o *Operator) failSavedPartialRetries(ctx context.Context) error {
 	}
 	for _, run := range saved {
 		if err := o.s.inTx(ctx, func(tx *storeTx) error { return failPartialRetryTx(ctx, tx, run.Team, run.RunID) }); err != nil {
-			slog.Warn("could not fail a saved retry of only the failed jobs", "team", run.Team, "run", run.RunID, "error", err)
+			return fmt.Errorf("fail saved retry %s of only the failed jobs: %w", run.RunID, err)
 		}
 	}
 	return nil
@@ -66,10 +65,22 @@ func failPartialRetryTx(ctx context.Context, tx *storeTx, team Team, runID strin
 		return err
 	}
 	actor := runstate.Actor{Kind: runstate.ActorReaper, Owner: runstate.OwnerLeaseRef{Kind: runstate.OwnerController}}
-	if _, err := transitionRunTx(ctx, tx, team, runstate.RunTransition{RunID: runspec.RunID(runID), To: runstate.RunFailed, Actor: actor, Cause: runRetryUnavailable, Reason: string(runRetryUnavailable), MaskedError: partialRetryUnavailable + "; this run was stopped. " + retryAllJobsAdvice}); err != nil {
+	now := tx.now(ctx)
+	if err := cancelRunNodesTx(ctx, tx, team, runID, actor, run.CancelReason, now); err != nil {
 		return err
 	}
-	if _, err := tx.execContext(ctx, `UPDATE triggers SET status='done',finished_at=?,claimed_by=NULL,capability_prefix='',claim_principal='',claimed_at=NULL,lease_expires_at=NULL WHERE team=? AND id=?`, tx.now(ctx).UnixNano(), team, runID); err != nil {
+	var claims int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM nodes WHERE team=? AND run_id=? AND status<>'done' AND claimed_by IS NOT NULL`, team, runID).Scan(&claims); err != nil {
+		return err
+	}
+	trigger := "failed"
+	if claims == 0 {
+		trigger = "done"
+		if _, err := transitionRunTx(ctx, tx, team, runstate.RunTransition{RunID: runspec.RunID(runID), To: runstate.RunFailed, Actor: actor, Cause: runRetryUnavailable, Reason: string(runRetryUnavailable), MaskedError: partialRetryUnavailable + "; this run was stopped. " + retryAllJobsAdvice}); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.execContext(ctx, `UPDATE triggers SET status=?,finished_at=?,claimed_by=NULL,capability_prefix='',claim_principal='',claimed_at=NULL,lease_expires_at=NULL WHERE team=? AND id=?`, trigger, now.UnixNano(), team, runID); err != nil {
 		return err
 	}
 	if err := retireClaimContextTx(ctx, tx, team, UnitRef{Kind: capability.UnitTrigger, RunID: runspec.RunID(runID)}); err != nil {

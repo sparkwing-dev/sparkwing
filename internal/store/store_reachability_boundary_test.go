@@ -37,10 +37,10 @@ func TestStoreReachabilityRetention(t *testing.T) {
 		if object.kind == blob.KindDepcache {
 			request.Key.Scope.Pipeline, request.Key.Scope.Job = "", ""
 		}
-		request.ExpiresAt = runspec.Optional[time.Time]{Set: true, Value: object.expires}
 		if _, err := records.CommitRecord(t.Context(), request); err != nil {
 			t.Fatal(err)
 		}
+		rewriteSchemaExec(t, s.db, "UPDATE blob_records SET expires_at=? WHERE team='a' AND name='fixture' AND kind=?", object.expires.UnixNano(), object.kind)
 	}
 	if _, err := records.tenant.TransitionNode(t.Context(), change); err != nil {
 		t.Fatal(err)

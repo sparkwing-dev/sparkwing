@@ -329,7 +329,6 @@ test("group execution policy reaches every member without losing tool selectors"
   const before = () => {};
   const verify = () => {};
   const after = () => {};
-  const key = () => "key";
   group
     .needs(upstream)
     .needsIfPresent("absent")
@@ -343,7 +342,6 @@ test("group execution policy reaches every member without losing tool selectors"
     .beforeRun(before)
     .verify(verify)
     .afterRun(after)
-    .memo(key)
     .cache(npm())
     .artifacts("out/*")
     .consumes(source, { into: "inputs" })
@@ -370,7 +368,6 @@ test("group execution policy reaches every member without losing tool selectors"
     assert.deepEqual(spec.needs_generated, [gen.id]);
     assert.equal(spec.no_progress_timeout_ms, 0);
     assert.deepEqual(spec.retry, { attempts: 2, backoff_ms: 37 });
-    assert.deepEqual(spec.memo, {});
     assert.deepEqual(spec.caches, [{ name: "npm", resolver: "npm", key_files: ["package-lock.json"] }]);
     assert.deepEqual(spec.artifacts, ["out/*"]);
     assert.deepEqual(spec.consumes, [{ producer: "source", into: "inputs" }]);

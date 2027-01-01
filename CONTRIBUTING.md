@@ -451,8 +451,18 @@ Artifact manifest admission and reads share `internal/blob/manifest.go`: `CheckM
 | --- | --- | --- |
 | Idle jobs with a skip predicate start under a lease. On the private local-controller socket a busy machine allows direct, unmetered probes: per process, up to four for jobs with a skip predicate, with one probe preparing at a time. A job that waits for the machine gives its slot back and evaluates SkipIf again under its lease, so no body runs on an answer from before the wait. Burst keeps its unstarted-award release on busy compute | `internal/nodehost/executor.go`: `execute`; `internal/nodehost/native_admission.go`: `admitClaim` | `TestSkipIfIsDecidedBeforeAndAfterWaitingForTheMachine`, `TestAJobWaitingForTheMachineGivesItsProbeSlotBack`, `TestBurstBusyComputeRelinquishesPermitCapacityAndAward` |
 | A recorded attempt starts no earlier than the machine admission it waited for, so an early skip check adds no queue time to recorded durations or local attempt history. The host measures the admission and reports it with the retry or report that ends the attempt, so the two commit together. The store ignores a time outside the attempt | `internal/nodehost/executor.go`: `execute`; `internal/store/node_state.go`: `nodeStartedAt` | `TestAttemptTimeExcludesItsReportedMachineWait`, `TestLocalHostReportsObservedExitToRestartedController` |
-| A dry run or a run with step bounds saves no dependency cache | `internal/nodehost/steps_range.go`: `runsEveryStep`, called by `executor.go`: `runBody` and `depcache_records.go`: `Prepare` | `internal/nodehost/depcache_report_test.go`: `TestDepcacheIsSavedOnlyByARunOfEveryStep` |
+| A dry run or a run with step bounds saves no dependency cache | `internal/nodehost/steps_range.go`: `runsEveryStep`, called by `depcache_records.go`: `Prepare` | `internal/nodehost/depcache_report_test.go`: `TestDepcacheIsSavedOnlyByARunOfEveryStep` |
 | Dependency caches saved before partial runs were excluded are never read, because a record does not say whether its run was partial | `internal/nodehost/depcache_records.go`: `prepare` | `internal/nodehost/depcache_report_test.go`: `TestDepcacheIgnoresDirectoriesSavedBeforePartialRunsWereExcluded` |
+
+### Result reuse is not available
+
+| Rule | Owner | Guard test |
+| --- | --- | --- |
+| A job that declares reuse runs every time, its key is never called, and the run says once for that job that reuse is not available | `internal/nodehost/executor.go`: `runAdmitted` | `TestNodeExecutorSaysOnceThatAReuseDeclarationDoesNotApply`, `TestJobReuse` |
+| A retry of only the failed jobs is refused at intake and creates no run | `internal/store/intake_runtime.go`: `retryIntakeTx` | `TestPartialRetryIsRefusedAtIntakeAndCreatesNoRun`, `TestPartialRetryOverHTTPSaysWhy` |
+| A saved, unfinished retry of only the failed jobs is failed when the store opens; a claimed job is asked to stop first, and a retry that cannot be failed stops the open | `internal/store/retry_refused.go`: `failSavedPartialRetries` | `TestOpenFailsAQueuedRetryOfOnlyTheFailedJobs`, `TestOpenStopsARetryOfOnlyTheFailedJobsWithAClaimedJob`, `TestOpenRefusesWhenASavedRetryCannotBeFailed` |
+| A lookup of a run proven at a commit is refused rather than answered with another run | `internal/controller/handlers.go`, `internal/nodehost/process_service_reads.go`, `sparkwing/ref.go` | `TestPipelineLatestHTTPUsesNativeDeclaredJobReference`, `TestPipelineLatestRefusesAProvenRunLookup`, `TestRefFromProvenRunAtCommitRefusesTryGetAndDeclaresNoRead` |
+| `sparkwing run --no-memo` is accepted and warns once that it has no effect | `cmd/sparkwing/main.go` | `TestRunWarnsOnceThatNoMemoHasNoEffect` |
 
 ### Metrics
 

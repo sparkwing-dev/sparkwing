@@ -176,7 +176,6 @@ type CommitRecordRequest struct {
 	Digest         Digest
 	ManifestDigest runspec.Optional[Digest]
 	Members        []Member
-	ExpiresAt      runspec.Optional[time.Time]
 }
 
 // safety: RecordStore methods execute with live binding, existence and edge checks in one transaction.

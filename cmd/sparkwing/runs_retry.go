@@ -51,7 +51,7 @@ func runRunsRetryCommand(ctx context.Context, inv clisurface.Invocation, input i
 		return writeCommandHelp(surfaceHelp(inv.Command), out, format)
 	}
 	if inv.Bool("failed") == inv.Bool("all-jobs") {
-		return &clisurface.UsageError{Path: inv.Command.Path, Message: "select --failed or --all-jobs"}
+		return &clisurface.UsageError{Path: inv.Command.Path, Message: "pass --all-jobs; retrying only the failed jobs is not available in this version"}
 	}
 	agent, err := resolveRunAgent(inv.Value("agent"), inv.Has("agent"), getenv)
 	if err != nil {

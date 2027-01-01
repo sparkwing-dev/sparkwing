@@ -46,6 +46,7 @@ func (c *remoteCache) lookup(ctx context.Context, key RecordKey, budget Budget) 
 		return RecordLookupResult{}, ErrDigestNotReadable
 	}
 	digests := []Digest{r.Digest}
+	// safety: v0.99.0 memo rows carry a manifest digest on a non-manifest record, and record commits still accept one.
 	if r.ManifestDigest.Set {
 		digests = append(digests, r.ManifestDigest.Value)
 	}

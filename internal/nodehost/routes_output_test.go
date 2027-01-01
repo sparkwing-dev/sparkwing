@@ -64,6 +64,23 @@ func TestPipelineLatestReadsADeclaredReference(t *testing.T) {
 	}
 }
 
+func TestPipelineLatestRefusesAProvenRunLookup(t *testing.T) {
+	for _, value := range []string{"true", "false"} {
+		s := start(t)
+		service := newService(t)
+		service.Latest = func(context.Context, capability.Authorized, string, string, time.Duration, bool) (ProcessOutput, error) {
+			t.Fatal("a proven-run lookup reached the callback")
+			return ProcessOutput{}, nil
+		}
+		got := askRoute(t, s, http.MethodGet, "/node/v1/pipelines/release/latest?job=tag&from_proven_run="+value, admitService(t, s, service), "")
+		wantRefusal(t, got, http.StatusUnprocessableEntity, "capability_unsupported")
+		refusal, _ := got.body["error"].(map[string]any)
+		if refusal["message"] != "looking up a run proven at this commit is not available in this version" {
+			t.Fatalf("from_proven_run=%s said %v", value, got.body)
+		}
+	}
+}
+
 func TestPipelineLatestRefusals(t *testing.T) {
 	for _, query := range []string{"", "?job=tag&max_age_ms=-1", "?job=tag&max_age_ms=9223372036854775807", "?node=tag"} {
 		s := start(t)

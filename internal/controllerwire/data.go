@@ -116,5 +116,4 @@ type DataRecordWriteRequest struct {
 	Digest         blob.Digest  `json:"digest"`
 	ManifestDigest *blob.Digest `json:"manifest_digest,omitempty"`
 	Members        []DataMember `json:"members"`
-	ExpiresAt      *time.Time   `json:"expires_at,omitempty"`
 }

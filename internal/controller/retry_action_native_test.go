@@ -358,6 +358,31 @@ func TestRetryActionUnknownRunAndRemovedRequestShapes(t *testing.T) {
 	}
 }
 
+func TestPartialRetryOverHTTPSaysWhy(t *testing.T) {
+	s, options, _, _ := retryActionFixture(t, "private-value", false)
+	raw, err := options.Bearer(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(controllerwire.RetryRequest{Mode: controllerwire.RetryFailed, IdempotencyKey: "retry"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/runs/run/retry", bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Authorization", "Bearer "+raw)
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	var refusal hosterr.Envelope
+	if err := json.Unmarshal(w.Body.Bytes(), &refusal); err != nil || refusal.Error == nil {
+		t.Fatalf("HTTP %d %s: %v", w.Code, w.Body, err)
+	}
+	const want = "retrying only the failed jobs of a run is not available in this version; nothing was retried. Retry all jobs with sparkwing runs retry --all-jobs"
+	if w.Code != http.StatusUnprocessableEntity || refusal.Error.Code != hosterr.CapabilityUnsupported || refusal.Error.Message != want {
+		t.Fatalf("HTTP %d %s", w.Code, w.Body)
+	}
+}
+
 func FuzzRetryActionValidatesBeforeAdmission(f *testing.F) {
 	if testing.Short() {
 		f.Skip("slow: 1.4s measured in the short class; the full suite runs it")
