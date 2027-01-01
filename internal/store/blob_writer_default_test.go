@@ -41,17 +41,13 @@ func grantFixtureReadRefs(t *testing.T, s *Store, prefix, write string, extra ..
 	rewriteSchemaExec(t, s.db, "UPDATE capabilities SET authority_json=?,ref_scope=? WHERE prefix=?", body, write, prefix)
 }
 
-func writerDefaultLookups(t *testing.T, records *blobRecords, intent blob.UploadIntent, own blob.RefScope) (blob.MemoHit, blob.DepcacheHit) {
+func writerDefaultLookup(t *testing.T, records *blobRecords, intent blob.UploadIntent, own blob.RefScope) blob.DepcacheHit {
 	t.Helper()
-	memo, err := records.LookupMemo(t.Context(), blob.MemoLookup{Authority: intent.Authority, Key: blob.MemoKey{Repo: "gh:1", Ref: own, Pipeline: "ci", Job: "job", Hash: fixtureMemoHash}})
+	dep, err := records.LookupDepcache(t.Context(), blob.DepcacheLookup{Authority: intent.Authority, Key: blob.DepcacheKey{Repo: "gh:1", Ref: own, Name: "modules", Key: fixtureCacheKey}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := records.LookupDepcache(t.Context(), blob.DepcacheLookup{Authority: intent.Authority, Key: blob.DepcacheKey{Repo: "gh:1", Ref: own, Name: "modules", Key: fixtureMemoHash}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return memo, dep
+	return dep
 }
 
 // safety: these bytes have no upload receipt, so only a read edge can make them readable.
@@ -64,9 +60,7 @@ func freshFixtureBlob(t *testing.T, s *Store, intent blob.UploadIntent, fill str
 
 func plantWriterRecords(t *testing.T, s *Store, intent blob.UploadIntent, scope blob.RefScope) {
 	t.Helper()
-	for _, kind := range []blob.Kind{blob.KindMemo, blob.KindDepcache} {
-		plantBlobRecordAt(t, s, intent, kind, scope, blob.RefFacts{Scope: scope}, false)
-	}
+	plantBlobRecordAt(t, s, intent, blob.KindDepcache, scope, blob.RefFacts{Scope: scope}, false)
 }
 
 func TestAssertedBranchReadsItsWriterDefaultBranchAfterItsOwn(t *testing.T) {
@@ -76,10 +70,7 @@ func TestAssertedBranchReadsItsWriterDefaultBranchAfterItsOwn(t *testing.T) {
 			s, records, intent := writerDefaultFixture(t, own, main.CapabilityScope())
 			stored := freshFixtureBlob(t, s, intent, "b")
 			plantWriterRecords(t, s, stored, main)
-			memo, dep := writerDefaultLookups(t, records, intent, assertedRef(own))
-			if !memo.Found || len(memo.ReadSet.Edges) == 0 || memo.ReadSet.Edges[0].Record.Scope.Ref != main {
-				t.Fatalf("memo from the writer's default branch=%+v", memo)
-			}
+			dep := writerDefaultLookup(t, records, intent, assertedRef(own))
 			if !dep.Found || dep.Source != blob.RestoreWriterDefault || dep.Record.Key.Scope.Ref != main || dep.Record.RefFacts.Scope.Verified {
 				t.Fatalf("depcache from the writer's default branch=%+v", dep)
 			}
@@ -90,10 +81,7 @@ func TestAssertedBranchReadsItsWriterDefaultBranchAfterItsOwn(t *testing.T) {
 
 			ownDigest := freshFixtureBlob(t, s, intent, "c")
 			plantWriterRecords(t, s, ownDigest, assertedRef(own))
-			memo, dep = writerDefaultLookups(t, records, intent, assertedRef(own))
-			if !memo.Found || memo.Output.Value != ownDigest.Digest {
-				t.Fatalf("own memo lost priority: %+v", memo)
-			}
+			dep = writerDefaultLookup(t, records, intent, assertedRef(own))
 			if !dep.Found || dep.Source != blob.RestoreOwnRef || dep.Record.Digest != ownDigest.Digest {
 				t.Fatalf("own depcache lost priority: %+v", dep)
 			}
@@ -105,16 +93,6 @@ func TestAssertedBranchWritesStayInItsOwnScope(t *testing.T) {
 	main := assertedRef("main")
 	s, records, intent := writerDefaultFixture(t, "feat", main.CapabilityScope())
 	plantWriterRecords(t, s, freshFixtureBlob(t, s, intent, "b"), main)
-	request := blob.MemoLookup{Authority: intent.Authority, Key: blob.MemoKey{Repo: "gh:1", Ref: assertedRef("feat"), Pipeline: "ci", Job: "job", Hash: fixtureMemoHash}}
-	copied, err := records.CopyMemo(t.Context(), blob.CopyMemoRequest{Lookup: request, Destination: intent.Identity.Attempt.Value})
-	if err != nil || !copied.Found {
-		t.Fatalf("copy from the writer's default branch=%+v: %v", copied, err)
-	}
-	for _, edge := range copied.ReadSet.Edges {
-		if edge.Kind == blob.EdgeMemoHit && edge.Record.Scope.Ref != assertedRef("feat") {
-			t.Fatalf("memo copy landed in %+v", edge.Record.Scope.Ref)
-		}
-	}
 	write := blobOutputRequest(intent)
 	write.Key.Scope.Ref = main
 	if _, err := records.CommitRecord(t.Context(), write); err == nil {
@@ -138,9 +116,9 @@ func TestAssertedBranchNeverReadsAnotherWritersDefaultBranch(t *testing.T) {
 			stored := freshFixtureBlob(t, s, intent, "b")
 			plantWriterRecords(t, s, stored, other)
 			plantWriterRecords(t, s, stored, assertedRef("main"))
-			memo, dep := writerDefaultLookups(t, records, intent, assertedRef("feat"))
-			if memo.Found || dep.Found {
-				t.Fatalf("read outside the grant's own writer: memo=%+v dep=%+v", memo, dep)
+			dep := writerDefaultLookup(t, records, intent, assertedRef("feat"))
+			if dep.Found {
+				t.Fatalf("read outside the grant's own writer: %+v", dep)
 			}
 			presence, err := records.tenant.ReadableBlobs(t.Context(), blob.HasManyRequest{Authority: intent.Authority, Digests: []blob.Digest{stored.Digest}})
 			if err != nil || len(presence.Present) != 0 {
@@ -159,9 +137,9 @@ func TestVerifiedRunNeverReadsAnAssertedWriterScope(t *testing.T) {
 			grantFixtureReadRefs(t, s, intent.Authority.CapabilityRef, "refs/heads/feature", "refs/heads/release", "refs/heads/main", scope.CapabilityScope())
 			stored := freshFixtureBlob(t, s, intent, "b")
 			plantWriterRecords(t, s, stored, scope)
-			memo, dep := writerDefaultLookups(t, records, intent, blob.RefScope{Ref: "refs/heads/feature", Verified: true})
-			if memo.Found || dep.Found {
-				t.Fatalf("verified run read an asserted scope: memo=%+v dep=%+v", memo, dep)
+			dep := writerDefaultLookup(t, records, intent, blob.RefScope{Ref: "refs/heads/feature", Verified: true})
+			if dep.Found {
+				t.Fatalf("verified run read an asserted scope: %+v", dep)
 			}
 			presence, err := records.tenant.ReadableBlobs(t.Context(), blob.HasManyRequest{Authority: intent.Authority, Digests: []blob.Digest{stored.Digest}})
 			if err != nil || len(presence.Present) != 0 {

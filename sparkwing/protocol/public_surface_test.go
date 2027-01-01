@@ -58,13 +58,6 @@ func TestPublicWireTypeLookup(t *testing.T) {
 	if _, found := JSONFieldType(reflect.TypeFor[ExecCancel](), "ExecCancel"); found {
 		t.Fatal("accepted Go field spelling")
 	}
-	var input MemoInput
-	if err := input.UnmarshalJSON([]byte(`{"kind":"const","value":"v"}`)); err != nil || input.Kind != "const" || input.Value != "v" {
-		t.Fatalf("input=%+v error=%v", input, err)
-	}
-	if err := input.UnmarshalJSON([]byte(`{"kind":"parts","parts":[9007199254740993]}`)); err != nil || input.Parts[0] != json.Number("9007199254740993") {
-		t.Fatalf("literal precision lost: %+v error=%v", input, err)
-	}
 	west := "west"
 	env := EnvironmentDescription{Name: "REGION", Description: "region", Default: &west}
 	raw, err := json.Marshal(env)

@@ -31,7 +31,7 @@ func (operations) RunStep(context.Context, any, nodewire.Request) (nodewire.RunR
 }
 
 func (operations) Eval(ctx context.Context, _ any, _ nodewire.Request) (nodewire.EvalResult, error) {
-	value, err := sdkserve.ServicesFrom(ctx).Latest(ctx, "upstream", "artifact", 0, false, false)
+	value, err := sdkserve.ServicesFrom(ctx).Latest(ctx, "upstream", "artifact", 0, false)
 	return nodewire.EvalResult{Value: value}, err
 }
 
@@ -41,4 +41,5 @@ func document() nodewire.PlanDoc {
 		{ID: "gate", Needs: []string{"build"}, Approval: &nodewire.ApprovalSpec{}, Closures: nodewire.ClosureSpec{SkipIf: []string{"guard"}}, References: []nodewire.PipelineReference{{Pipeline: "upstream", Job: "artifact"}}},
 	}}
 }
+
 func main() { os.Exit(sdkserve.Main(sdkserve.Config{SDKVersion: "fixture", Operations: operations{}})) }

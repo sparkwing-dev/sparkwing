@@ -6,25 +6,17 @@ Every export of `@sparkwing/sdk`, generated from the package's `index.d.ts`, whi
 
 ## Functions
 
-- `function compose(...inputs: readonly MemoInput[]): MemoInput` -- Combines input recipes in order.
-- `function constant(value: string): MemoInput` -- Declares a nonempty literal string, validated by the host.
 - `function definePipeline(definition: PipelineDef): PipelineDef` -- Registration exposes one entrypoint for host-side YAML alias resolution.
 - `function dir(path: string, ...keyFiles: readonly string[]): CacheSpec` -- Custom dependency files contribute to the directory cache key.
-- `function env(...names: readonly string[]): MemoInput` -- The effective job environment distinguishes unset from empty.
-- `function files(...globs: readonly string[]): MemoInput` -- Matching tracked files contribute to host-computed memo identity.
 - `function gitFromTree(ctx: Context, workDir: string): Promise<Git>` -- Explicit tree discovery supports author-owned sibling checkouts.
 - `function githubOwnerRepo(slug: string): { owner: string; repo: string }` -- Slug parsing keeps owner/repo handling identical across helper packages.
 - `function goModules(): CacheSpec` -- Go cache directories restore through the common depcache path.
-- `function ignore(...patterns: readonly string[]): RepoFilesOption` -- Basenames match anywhere, trailing slashes match a root prefix, and ** spans segments.
 - `function main(): Promise<void>` -- Main negotiates hello before handling any operation or opening bound routes.
-- `function memoKey(...parts: readonly unknown[]): readonly unknown[] | typeof noMemo` -- Collects ordered JSON parts for host hashing.
+- `function memoKey(...parts: readonly unknown[]): readonly unknown[]` -- Collects ordered JSON parts into a reuse key.
 - `function npm(): CacheSpec` -- npm cache directories restore through the common depcache path.
-- `function parts(...values: readonly unknown[]): MemoInput` -- Declares ordered JSON values for host hashing.
 - `function refTo<T>(job: Job<T>): Ref<T>` -- A job output reference retains its declared result type.
 - `function refToLastRun<T>(pipeline: string, jobId: string, options?: RefOptions): PipelineRef<T>` -- Declarative references let the host authorize cross-pipeline reads.
-- `function repoFiles(...options: readonly RepoFilesOption[]): MemoInput` -- Repository-relative selection includes all tracked files except declared exclusions.
 - `function startup(): EnvOption` -- Startup values must not influence declarations; drift fails the attempt.
-- `function tree(path: string): MemoInput` -- Regular files contribute recursively inside the checkout, skipping symlinks; missing roots fail on the host.
 - `function withCommandEnv(ctx: Context, env: Readonly<Record<string, string>>): Context` -- Context-level command env is inherited until explicit command options override it.
 - `function workDir(): string` -- Root-relative paths match command cwd and file helper resolution.
 
@@ -112,7 +104,7 @@ Jobs declare execution policy; hosts own placement, validation and persistence.
 - `beforeRun(hook: Hook): this`
 - `verify(hook: Hook): this`
 - `afterRun(hook: AfterRunFn): this`
-- `memo(key: MemoInput | MemoKeyFn, options?: MemoOptions): this`
+- `memo(key: MemoKeyFn): this` -- Result reuse is not available: a job that declares it gets no earlier result, and the key is never called.
 - `cache(...caches: readonly CacheSpec[]): this`
 - `artifacts(...globs: readonly string[]): this`
 - `consumes(producer: Dependency, options?: { into?: string }): this`
@@ -460,7 +452,6 @@ Display grouping can also name a set of job dependencies.
 - `beforeRun(hook: Hook): this`
 - `verify(hook: Hook): this`
 - `afterRun(hook: AfterRunFn): this`
-- `memo(key: MemoInput | MemoKeyFn, options?: MemoOptions): this`
 - `cache(...caches: readonly CacheSpec[]): this`
 - `artifacts(...globs: readonly string[]): this`
 - `consumes(producer: Job<unknown>, options?: { into?: string }): this`
@@ -495,14 +486,6 @@ Structured attributes survive command and closure logging.
 - `warn(message: string, attrs?: Record<string, unknown>): void`
 - `error(message: string, attrs?: Record<string, unknown>): void`
 
-### MemoOptions
-
-`interface MemoOptions`
-
-Memo TTL is ceiling-checked at seal, never clamped.
-
-- `ttlMs?: number`
-
 ### PipelineDef
 
 `interface PipelineDef`
@@ -524,7 +507,7 @@ Names and secret declarations belong to describe, separate from plan documents.
 
 `interface PipelineRef<T> extends Ref<T>`
 
-Latest references read successful verified default-branch runs unless fromAnyRun or fromProvenRunAtCommit is set.
+Latest references read successful verified default-branch runs unless fromAnyRun is set.
 
 - `readonly pipeline: string`
 - `readonly jobId: string`
@@ -559,19 +542,11 @@ Output reads carry an explicit dependency or reference authorization edge.
 
 `interface RefOptions`
 
-Max age bounds freshness; fromAnyRun permits output without verified default-branch provenance; fromProvenRunAtCommit reads only a run at the reader's commit, proven for its repository, that selected every job without dry run.
+Max age bounds freshness; fromAnyRun permits output without verified default-branch provenance; fromProvenRunAtCommit is not available in this version, so reading such a reference rejects.
 
 - `maxAgeMs?: number`
 - `fromAnyRun?: boolean`
 - `fromProvenRunAtCommit?: boolean`
-
-### RepoFilesOption
-
-`interface RepoFilesOption`
-
-Excludes matching tracked paths.
-
-- `readonly ignore: readonly string[]`
 
 ### RetryOptions
 
@@ -591,7 +566,6 @@ Planning uses the registered entrypoint and the invoked pipeline name separately
 - `readonly pipeline: string`
 - `readonly args: Args`
 - `readonly dryRun: boolean`
-- `readonly noMemo: boolean`
 - `readonly startedAt?: string`
 - `readonly runner: RunnerInfo`
 - `readonly git: Git`
@@ -666,8 +640,7 @@ Help examples preserve command text and its reason for running.
 - `type GenerateFn<T> = (generated: Generated, output: T, ctx: Context) => Awaitable<void>` -- Generated topology is accepted once; replay only reconstructs code.
 - `type Hook = (ctx: Context) => Awaitable<void>` -- Hooks participate in the host's ordered execution layers.
 - `type Level = "debug" | "info" | "warn" | "error"` -- Logs and annotations share level spelling.
-- `type MemoInput = | { readonly kind: "const"; readonly value: string } | { readonly kind: "files" | "repo_files"; readonly patterns: readonly string[] } | { readonly kind: "tree"; readonly root: string } | { readonly kind: "env"; readonly names: readonly string[] } | { readonly kind: "parts"; readonly parts: readonly unknown[] } | { readonly kind: "compose"; readonly inputs: readonly MemoInput[] }` -- Built-in memo recipes are evaluated by the executing host.
-- `type MemoKeyFn = (ctx: Context) => Awaitable<unknown>` -- Author callbacks return JSON values for host hashing, or noMemo to bypass.
+- `type MemoKeyFn = (ctx: Context) => Awaitable<unknown>` -- The declaration of a reuse key; result reuse is not available, so it is never called.
 - `type OnLimit = "queue" | "fail" | "skip" | "cancel_others"` -- Capacity behavior never implies result reuse.
 - `type Outcome = "success" | "failed" | "cancelled" | "skipped" | "superseded" | "memoized"` -- Public outcomes use the same spelling as persisted results.
 - `type Predicate = (ctx: Context) => Awaitable<boolean>` -- Predicates are eval closures and cannot alter topology.
@@ -676,7 +649,6 @@ Help examples preserve command text and its reason for running.
 ## Constants
 
 - `const exitNotStarted: -1` -- Failed launch and signal termination both use -1, distinguished by ExecError.terminated.
-- `const noMemo: unique symbol` -- A memo miss sentinel keeps empty keys distinct from disabled reuse.
 
 ## Namespaces
 

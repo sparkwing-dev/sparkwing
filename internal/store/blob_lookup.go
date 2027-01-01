@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"time"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
@@ -95,12 +94,13 @@ func (r *blobRecords) lookupRecordTx(ctx context.Context, tx *storeTx, a blobAct
 		}
 		return inherited, err
 	}
+	// safety: v0.99.0 accepted an expiry on any record write, so a stored row may carry one.
 	if !found || (record.ExpiresAt.Set && !record.Pinned && !record.ExpiresAt.Value.After(tx.now(ctx))) {
 		return result, nil
 	}
 	// safety: a verified default-branch reader shares its ref with merged pull requests and with pushes made
 	// before a rename, so it takes cache records only when they carry the same default-branch evidence.
-	if request.VerifiedDefaultOnly || a.authority.Ref.DefaultBranchVerified && (key.Kind == blob.KindMemo || key.Kind == blob.KindDepcache) {
+	if request.VerifiedDefaultOnly || a.authority.Ref.DefaultBranchVerified && key.Kind == blob.KindDepcache {
 		facts := record.RefFacts
 		if !record.VerifiedDefault() || (a.authority.Ref.DefaultBranch != "" && facts.Scope.Ref != a.authority.Ref.DefaultBranch) {
 			return result, nil
@@ -112,7 +112,7 @@ func (r *blobRecords) lookupRecordTx(ctx context.Context, tx *storeTx, a blobAct
 	if err := r.authorizeDigestTx(ctx, tx, a, key.Kind, record.Digest); err != nil {
 		return result, err
 	}
-	if key.Kind == blob.KindOutput || (key.Kind == blob.KindMemo && key.Name == "output") {
+	if key.Kind == blob.KindOutput {
 		size, err := requireBlobTx(ctx, tx, r.tenant.team, record.Digest)
 		if err != nil {
 			return result, err
@@ -220,114 +220,6 @@ func (r *blobRecords) readMembers(ctx context.Context, tx *storeTx, record blob.
 	return members, nil
 }
 
-func (r *blobRecords) LookupMemo(ctx context.Context, request blob.MemoLookup) (hit blob.MemoHit, err error) {
-	err = withBlobIO(ctx, func(reads *blobIO) error {
-		hit, err = r.lookupMemo(ctx, request, reads)
-		return err
-	})
-	return hit, err
-}
-
-func (r *blobRecords) lookupMemo(ctx context.Context, request blob.MemoLookup, reads *blobIO) (blob.MemoHit, error) {
-	tx, err := r.tenant.s.beginTx(ctx)
-	if err != nil {
-		return blob.MemoHit{}, err
-	}
-	defer rollbackOrLog(tx)
-	tx.blobIO = reads
-	a, err := resolveBlobAuthorityTx(ctx, tx, r.tenant.team, request.Authority, capability.DataRead)
-	if err != nil {
-		return blob.MemoHit{}, err
-	}
-	hit, err := r.lookupMemoTx(ctx, tx, a, request, nil)
-	if blob.IsCacheMiss(err) {
-		return blob.MemoHit{}, nil
-	}
-	if err != nil {
-		return hit, err
-	}
-	return hit, tx.Commit()
-}
-
-func (r *blobRecords) lookupMemoTx(ctx context.Context, tx *storeTx, a blobActor, request blob.MemoLookup, source *blob.Record) (blob.MemoHit, error) {
-	result := blob.MemoHit{}
-	key := request.Key
-	if key.Repo != a.authority.Repo || key.Hash == "" {
-		return result, blob.ErrDigestNotReadable
-	}
-	if a.capability.Data.Use != capability.DataRemoteCache && (key.Pipeline != a.pipeline || !a.authority.Attempt.Set || key.Job != a.authority.Attempt.Value.NodeID || key.Ref != a.authority.Ref.Scope) {
-		return result, blob.ErrDigestNotReadable
-	}
-	if a.capability.Data.Use != capability.DataRemoteCache {
-		if err := requireBlobMemoTx(ctx, tx, a); err != nil {
-			return result, err
-		}
-	}
-	if !blobCacheRepositoryAllowed(a, blob.KindMemo) {
-		return result, nil
-	}
-	refs := []blob.RefScope{a.authority.Ref.Scope}
-	if writer, ok := blob.WriterDefault(a.authority.Ref.Scope, a.capability.Data.ReadRefs); ok {
-		refs = append(refs, writer)
-	}
-	if a.capability.Data.Use == capability.DataRemoteCache {
-		refs = nil
-		for _, ref := range a.capability.Data.ReadRefs {
-			refs = append(refs, blob.RefScope{Ref: ref, Verified: true})
-		}
-	} else if a.authority.Ref.DefaultBranch != "" {
-		refs = append(refs, blob.RefScope{Ref: a.authority.Ref.DefaultBranch, Verified: true})
-	}
-	var pending error
-	for _, ref := range refs {
-		if !slices.Contains(a.capability.Data.ReadRefs, ref.CapabilityScope()) {
-			continue
-		}
-		for _, name := range []string{"output", "manifest"} {
-			if err := tx.checkBlobBudget(ctx, request.Budget); err != nil {
-				return result, err
-			}
-			recordKey := blob.RecordKey{Team: string(r.tenant.team), Kind: blob.KindMemo, Scope: blob.Scope{Repo: key.Repo, Ref: ref, Pipeline: key.Pipeline, Job: key.Job, Key: string(key.Hash)}, Name: name}
-			hit, err := r.lookupRecordTx(ctx, tx, a, blob.RecordLookup{Key: recordKey, VerifiedDefaultOnly: a.capability.Data.Use == capability.DataRemoteCache || ref.Verified && ref != a.authority.Ref.Scope})
-			if errors.Is(err, errBlobIOPending) {
-				pending = err
-				continue
-			}
-			if blob.IsCacheMiss(err) {
-				continue
-			}
-			if err != nil {
-				if pending != nil {
-					return result, pending
-				}
-				return result, err
-			}
-			if !hit.Found {
-				continue
-			}
-			if pending != nil {
-				return result, pending
-			}
-			if source != nil {
-				*source = hit.Record
-			}
-			result.Found = true
-			result.Manifest = hit.Record.ManifestDigest
-			if name == "output" {
-				result.Output = runspec.Optional[blob.Digest]{Set: true, Value: hit.Record.Digest}
-			} else {
-				result.Manifest = runspec.Optional[blob.Digest]{Set: true, Value: hit.Record.Digest}
-			}
-			result.Members, result.ReadSet = hit.Members, hit.ReadSet
-			if err := tx.checkBlobBudget(ctx, request.Budget); err != nil {
-				return blob.MemoHit{}, err
-			}
-			return result, nil
-		}
-	}
-	return result, pending
-}
-
 func (r *blobRecords) LookupDepcache(ctx context.Context, request blob.DepcacheLookup) (hit blob.DepcacheHit, err error) {
 	err = withBlobIO(ctx, func(reads *blobIO) error {
 		hit, err = r.lookupDepcache(ctx, request, reads)
@@ -425,86 +317,4 @@ func depcacheFallbackFacts(source blob.RestoreSource, ref blob.RefScope, facts b
 		return facts.Scope == ref
 	}
 	return facts.Scope.Verified
-}
-
-func (r *blobRecords) CopyMemo(ctx context.Context, request blob.CopyMemoRequest) (hit blob.MemoHit, err error) {
-	err = withBlobIO(ctx, func(reads *blobIO) error {
-		hit, err = r.copyMemo(ctx, request, reads)
-		return err
-	})
-	if blob.IsCacheMiss(err) {
-		return blob.MemoHit{}, nil
-	}
-	return hit, err
-}
-
-func (r *blobRecords) copyMemo(ctx context.Context, request blob.CopyMemoRequest, reads *blobIO) (blob.MemoHit, error) {
-	tx, err := r.tenant.s.beginTx(ctx)
-	if err != nil {
-		return blob.MemoHit{}, err
-	}
-	defer rollbackOrLog(tx)
-	tx.blobIO = reads
-	a, err := resolveBlobAuthorityTx(ctx, tx, r.tenant.team, request.Lookup.Authority, capability.DataWrite)
-	if err != nil {
-		return blob.MemoHit{}, err
-	}
-	if !a.authority.Attempt.Set || a.authority.Attempt.Value != request.Destination || !slices.Contains(a.capability.Grants, capability.DataRead) {
-		return blob.MemoHit{}, blob.ErrDigestNotReadable
-	}
-	var original blob.Record
-	hit, err := r.lookupMemoTx(ctx, tx, a, request.Lookup, &original)
-	if blob.IsCacheMiss(err) {
-		return blob.MemoHit{}, nil
-	}
-	if err != nil || !hit.Found {
-		return hit, err
-	}
-	var batch []blobRecordMutation
-	for _, part := range []struct {
-		kind   blob.Kind
-		digest runspec.Optional[blob.Digest]
-	}{{blob.KindOutput, hit.Output}, {blob.KindManifest, hit.Manifest}} {
-		if !part.digest.Set {
-			continue
-		}
-		key := blob.ResultRecordKey(request.Destination, a.authority.Repo, a.authority.Ref.Scope, a.pipeline, part.kind)
-		scope, err := blob.RecordNamespace(key)
-		if err != nil {
-			return blob.MemoHit{}, err
-		}
-		record := original
-		record.Key, record.Digest, record.CreatedAt = key, part.digest.Value, tx.now(ctx)
-		// safety: the copy's facts describe the scope it lands in, never the evidence of the memo it came from.
-		record.RefFacts = a.authority.Ref
-		record.ExpiresAt = runspec.Optional[time.Time]{}
-		record.ManifestDigest = runspec.Optional[blob.Digest]{}
-		record.Pinned = false
-		change := blobRecordMutation{record: record, scope: scope}
-		if part.kind == blob.KindManifest {
-			change.members = hit.Members
-		}
-		batch = append(batch, change)
-		edge := blob.ReadEdge{Kind: blob.EdgeMemoHit, Reader: request.Destination, Record: key, Digest: part.digest.Value}
-		hit.ReadSet.Edges = append(hit.ReadSet.Edges, edge)
-	}
-	if err := tx.checkBlobBudget(ctx, request.Lookup.Budget); err != nil {
-		return blob.MemoHit{}, err
-	}
-	if _, err := r.mutateRecordsTx(ctx, tx, a, batch, true, nil); err != nil {
-		if blob.IsCacheMiss(err) {
-			return blob.MemoHit{}, nil
-		}
-		return blob.MemoHit{}, err
-	}
-	if err := tx.checkBlobBudget(ctx, request.Lookup.Budget); err != nil {
-		return blob.MemoHit{}, err
-	}
-	if err := recordMemoServedTx(ctx, tx, r.tenant.team, request.Destination, original, hit); err != nil {
-		return blob.MemoHit{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return blob.MemoHit{}, err
-	}
-	return hit, nil
 }

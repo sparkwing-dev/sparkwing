@@ -16,7 +16,7 @@ import (
 
 func TestRetrySelectionContract(t *testing.T) {
 	for _, endpoint := range []string{"http://api.sock", "https://controller.example"} {
-		for flag, mode := range map[string]controllerwire.RetryMode{"failed": controllerwire.RetryFailed, "all-jobs": controllerwire.RetryAll} {
+		for flag, mode := range map[string]controllerwire.RetryMode{"all-jobs": controllerwire.RetryAll} {
 			t.Run(endpoint+"/"+flag, func(t *testing.T) {
 				if _, err := clisurface.Parse("sparkwing", []string{"runs", "retry", "--run", "412", "--" + flag}); err != nil {
 					t.Fatal(err)

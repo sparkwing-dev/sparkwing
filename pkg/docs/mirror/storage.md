@@ -27,13 +27,12 @@ its configured data directory through one directory handle.
 Each object is named by its SHA-256 digest. Uploads verify the expected length
 and digest before commit. Downloads verify both at EOF. A missing object or a
 checksum mismatch cannot produce a successful output read or artifact stage.
-Memo uses a miss and dependency caches start cold when verification fails.
+Dependency caches start cold when verification fails.
 Artifact staging and dependency-cache restore close the verified download
 before publishing files. A close failure preserves the destination for that
 download and returns an error.
 
-A record names an output, artifact manifest, memo result, dependency cache,
-pipeline binary or source bundle. Each reference requires either the exact
+A record names an output, artifact manifest, dependency cache, pipeline binary or source bundle. Each reference requires either the exact
 uploader's receipt or an authorized read edge. Knowing a digest does not grant
 access. Presence queries reveal only objects the caller may read.
 
@@ -60,18 +59,13 @@ transfers use signed data upload, object download and log upload routes.
 Deployment bucket measurement stays
 separate from tenant accounting and deletes nothing.
 
-Memo and dependency-cache records carry repository and ref scope. Manual
-writes cannot overwrite verified branch entries. Memo reads its own scope
-before a verified default-branch fallback. Dependency caches try their own
+Dependency-cache records carry repository and ref scope. Manual writes cannot
+overwrite verified branch entries. Dependency caches try their own
 ref, the pull-request base, then the verified default branch.
 
 Outputs use the terminal result's committed record selector and verified blob
 bytes. Native hosts consume `StorageBinding`
 and `OutputRecords.ReadResult`.
-
-A memo hit copies output and manifest records in one transaction under the
-executing job's own claim, which then settles the job as memoized. The
-coordinator never settles a memo.
 
 Dependency-cache keys use the declaration, platform and the first present
 lockfile inside the workspace. The SDK's `DirCache.Key` and host share that

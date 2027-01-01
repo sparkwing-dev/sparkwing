@@ -32,22 +32,18 @@ func (EnvelopePipeline) Plan(_ context.Context, plan *sparkwing.Plan, in Inputs,
 		once.Do(func() { close(release) })
 		return failure()
 	})
-	job.Verify(func(context.Context) error { return failure() })
+	job.Verify(func(ctx context.Context) error {
+		if in.Name == "cancel" {
+			sparkwing.Info(ctx, "verify-waiting")
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		return failure()
+	})
 	job.AfterRun(func(context.Context, error) {
 		if err := failure(); err != nil {
 			panic(err)
 		}
-	})
-	job.Memo(func(ctx context.Context) (sparkwing.MemoValue, error) {
-		if in.Name == "cancel" {
-			sparkwing.Info(ctx, "memo-waiting")
-			<-ctx.Done()
-			return "", ctx.Err()
-		}
-		if in.Name == "no-memo" {
-			return sparkwing.NoMemo, nil
-		}
-		return "fixture-memo-key", failure()
 	})
 	job.Generate(func(_ context.Context, expansion *sparkwing.Plan) error {
 		if err := failure(); err != nil {

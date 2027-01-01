@@ -87,8 +87,8 @@ func (sdkOperations) Context(ctx context.Context, rc nodeproto.RunContext, runne
 		raw, err := s.Output(ctx, id)
 		return raw, referenceError(err, false)
 	})
-	ctx = context.WithValue(ctx, keyPipelineResolver, pipelineResolverFunc(func(ctx context.Context, p, j string, age time.Duration, fromAnyRun, fromProvenRun bool) (*resolvedPipelineRef, error) {
-		raw, err := s.Latest(ctx, p, j, age, fromAnyRun, fromProvenRun)
+	ctx = context.WithValue(ctx, keyPipelineResolver, pipelineResolverFunc(func(ctx context.Context, p, j string, age time.Duration, fromAnyRun bool) (*resolvedPipelineRef, error) {
+		raw, err := s.Latest(ctx, p, j, age, fromAnyRun)
 		return &resolvedPipelineRef{Data: raw}, referenceError(err, true)
 	}))
 	ctx = context.WithValue(ctx, keyPipelineAwaiter, pipelineAwaiterFunc(func(ctx context.Context, r awaitRequest) (*resolvedPipelineRef, error) {
@@ -115,7 +115,7 @@ func (sdkOperations) Plan(ctx context.Context, name string, args map[string]stri
 	if !ok {
 		return nil, nodeproto.PlanDoc{}, sdkError(apierr.UnknownPipeline, "pipeline is not registered: "+name)
 	}
-	rc := RunContext{RunID: run.RunID, Pipeline: run.Pipeline, StartedAt: run.StartedAt, NoMemo: run.NoMemo, DryRun: run.DryRun, StartAt: run.StartAt, StopAt: run.StopAt}
+	rc := RunContext{RunID: run.RunID, Pipeline: run.Pipeline, StartedAt: run.StartedAt, DryRun: run.DryRun, StartAt: run.StartAt, StopAt: run.StopAt}
 	if run.Git != nil {
 		g := run.Git
 		rc.Git = NewGit(WorkDir(), g.SHA, g.Branch, g.DefaultBranch, g.Repo, g.RepoURL)
@@ -316,19 +316,6 @@ func evaluate(ctx context.Context, p *Plan, n *JobNode, id string, input json.Ra
 	if n.verify != nil && id == closureID(n.id, "verify", 0) {
 		return nil, n.verify(ctx)
 	}
-	if n.memoKey != nil && id == closureID(n.id, "memo", 0) {
-		v, err := n.memoKey(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if sentinel, ok := v.(memoBypass); ok && sentinel == NoMemo {
-			return nil, nil
-		}
-		if v == "" {
-			return nil, fmt.Errorf("memo key must not be empty")
-		}
-		return v, nil
-	}
 	if n.work != nil {
 		for _, step := range n.work.steps {
 			for i, f := range step.skipIf {
@@ -441,7 +428,7 @@ func hasClosure(c nodeproto.ClosureSpec, id string) bool {
 	if id == "" {
 		return false
 	}
-	if c.MemoKey == id || c.Verify == id {
+	if c.Verify == id {
 		return true
 	}
 	for _, ids := range [][]string{c.SkipIf, c.BeforeRun, c.AfterRun, c.Generate} {

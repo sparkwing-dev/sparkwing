@@ -69,7 +69,7 @@ func admitSelfClaim(t *testing.T, tenant *Tenant, in IntakeRequest, root capabil
 		t.Fatal(err)
 	}
 	ref := runspec.NodeRef{RunID: runspec.RunID(admitted.RunID), NodeID: "job"}
-	claim, err := tenant.ReconcileNode(ctx, ReconcileRequest{Ref: ref, Actor: owner, Policy: runstate.SourceNone})
+	claim, err := tenant.ReconcileNode(ctx, ReconcileRequest{Ref: ref, Actor: owner})
 	if err != nil || claim.Kind != runstate.Execute || claim.Claim == nil {
 		t.Fatalf("self claim: %+v, %v", claim, err)
 	}

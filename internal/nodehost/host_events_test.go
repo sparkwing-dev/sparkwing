@@ -92,7 +92,7 @@ func TestHostLifecycleEvents(t *testing.T) {
 				t.Fatal(err)
 			}
 			for range 2 {
-				result, err := followReconciliation(ctx, fixture.Tenant, store.ReconcileRequest{Ref: row.Ref, Actor: fixture.Actor, Policy: runstate.SourceResume}, nil)
+				result, err := followReconciliation(ctx, fixture.Tenant, store.ReconcileRequest{Ref: row.Ref, Actor: fixture.Actor}, nil)
 				if err != nil || result.Kind != runstate.KeepTerminal || result.Claim != nil || len(result.Bearer) != 0 {
 					t.Fatalf("adopted terminal result=%+v, error=%v", result, err)
 				}
@@ -344,7 +344,7 @@ func storedExecutionInput(t *testing.T, fixture *storeHostFixture, host *Claimed
 	if _, err := fixture.Tenant.TransitionNode(ctx, store.ReadyNode{Ref: ref, Actor: fixture.Actor}); err != nil {
 		t.Fatal(err)
 	}
-	awarded, err := fixture.Tenant.ReconcileNode(ctx, store.ReconcileRequest{Ref: ref, Actor: fixture.Actor, Policy: runstate.SourceNone})
+	awarded, err := fixture.Tenant.ReconcileNode(ctx, store.ReconcileRequest{Ref: ref, Actor: fixture.Actor})
 	if err != nil || awarded.Kind != runstate.Execute {
 		t.Fatalf("claim=%+v error=%v", awarded, err)
 	}

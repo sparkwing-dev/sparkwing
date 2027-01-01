@@ -40,7 +40,6 @@ var (
 	appRepositoryTrust     = TrustSet{TrustVerified, TrustVerifiedDefault, TrustSchedule}
 	appDeliveryTrust       = TrustSet{TrustVerified, TrustVerifiedDefault}
 	gitHubEventTrust       = TrustSet{TrustActions, TrustVerified, TrustVerifiedDefault}
-	gitHubCommitTrust      = TrustSet{TrustVerifiedDefault, TrustVerified, TrustActions, TrustSchedule}
 	allTrust               = TrustSet{TrustVerifiedDefault, TrustVerified, TrustActions, TrustSchedule, TrustAsserted}
 )
 
@@ -56,10 +55,6 @@ func AppDeliveryTrust() TrustSet { return slices.Clone(appDeliveryTrust) }
 // one event, from an App delivery or an Actions push, which an Actions push binding
 // can match.
 func GitHubEventTrust() TrustSet { return slices.Clone(gitHubEventTrust) }
-
-// GitHubCommitTrust returns the classes whose commit GitHub itself proved: an App
-// delivery, an Actions push or a schedule fire the App resolved.
-func GitHubCommitTrust() TrustSet { return slices.Clone(gitHubCommitTrust) }
 
 // AllTrust returns every class.
 func AllTrust() TrustSet { return slices.Clone(allTrust) }
@@ -317,18 +312,6 @@ func (p Provenance) Verified() bool { return appDeliveryTrust.Has(p.identity.Tru
 // verified ref and trust class.
 func (p Provenance) DefaultBranchWork() bool {
 	return p.identity.VerifiedDefaultBranch
-}
-
-// ProvenSHA is the commit GitHub or the controller's own fetch proved for the
-// proven repository, and empty when nothing proved one.
-func (p Provenance) ProvenSHA() string {
-	if p.identity.ProvenRepository == "" {
-		return ""
-	}
-	if gitHubCommitTrust.Has(p.identity.Trust) {
-		return p.identity.SHA
-	}
-	return p.identity.FetchedSHA
 }
 
 // Repository is the owner/name GitHub reported for RepositoryID when intake sealed

@@ -217,12 +217,6 @@ export default function TrendCharts({
               name="pass"
             />
             <Bar
-              dataKey="cached"
-              stackId="a"
-              fill="rgba(103,232,249,0.5)"
-              name="cached"
-            />
-            <Bar
               dataKey="failed"
               stackId="a"
               fill="rgba(248,113,113,0.7)"

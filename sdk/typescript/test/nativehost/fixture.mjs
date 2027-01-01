@@ -12,8 +12,7 @@ definePipeline({
       .skipIf(() => false)
       .beforeRun(() => {})
       .verify(() => {})
-      .afterRun(() => {})
-      .memo(() => ({ version: "native", enabled: true }));
+      .afterRun(() => {});
     job.step("probe", async ctx => {
       writeSync(1, '{"reply":"forged","ok":true}\n');
       ctx.log.debug("native-debug");

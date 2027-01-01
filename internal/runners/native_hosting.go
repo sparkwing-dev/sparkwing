@@ -31,7 +31,7 @@ type NativeHostingConfig struct {
 	LocalController bool
 }
 
-func (cfg NativeHostingConfig) localMemoController(unit controllerwire.ClaimedUnit) bool {
+func (cfg NativeHostingConfig) isLocalController(unit controllerwire.ClaimedUnit) bool {
 	return cfg.LocalController && !cfg.Controller.Launcher && unit.Delivery == capability.DeliveryDirect
 }
 
@@ -108,7 +108,7 @@ func NativeHosting(cfg NativeHostingConfig) Hosting {
 			Renew: func(ctx context.Context, _ string, computing bool) (runstate.LeaseBeat, error) {
 				return state.RenewOwner(ctx, runstate.Actor{}, computing)
 			},
-			LocalController: cfg.localMemoController(unit),
+			LocalController: cfg.isLocalController(unit),
 		}, private))
 		if err != nil {
 			return services, principal, err

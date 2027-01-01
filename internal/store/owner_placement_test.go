@@ -117,7 +117,7 @@ func TestOwnerSnapshotRechecksLabelsAndLivePreferences(t *testing.T) {
 			if err != nil || OwnerCanExecute(owner)(updated.Nodes[0]) != want {
 				t.Fatalf("current eligibility want=%v: %v", want, err)
 			}
-			result, err := tenant.ReconcileNode(ctx, ReconcileRequest{Ref: snapshot.Nodes[0].Ref, Actor: actor, Policy: runstate.SourceNone})
+			result, err := tenant.ReconcileNode(ctx, ReconcileRequest{Ref: snapshot.Nodes[0].Ref, Actor: actor})
 			kind := runstate.Dispatch
 			if want {
 				kind = runstate.Execute
@@ -164,7 +164,7 @@ func TestOwnerSnapshotUsesOnlyAuthenticatedAncestorPollForRemoteSelfClaim(t *tes
 			if err != nil || OwnerCanExecute(owner)(snapshot.Nodes[0]) != (observation == "live" || observation == "stale") {
 				t.Fatalf("remote observation %s: %v", observation, err)
 			}
-			result, err := tenant.ReconcileNode(ctx, ReconcileRequest{Ref: snapshot.Nodes[0].Ref, Actor: actor, Policy: runstate.SourceNone})
+			result, err := tenant.ReconcileNode(ctx, ReconcileRequest{Ref: snapshot.Nodes[0].Ref, Actor: actor})
 			want := runstate.Dispatch
 			if observation == "live" || observation == "stale" {
 				want = runstate.Execute
@@ -223,7 +223,7 @@ func TestLiveOwnerKeepsCapturedPlacementWhileRootDoesNotPoll(t *testing.T) {
 	if err != nil || !OwnerCanExecute(owner)(snapshot.Nodes[0]) {
 		t.Fatalf("live owner lost its captured placement: %v", err)
 	}
-	result, err := tenant.ReconcileNode(ctx, ReconcileRequest{Ref: snapshot.Nodes[0].Ref, Actor: actor, Policy: runstate.SourceNone})
+	result, err := tenant.ReconcileNode(ctx, ReconcileRequest{Ref: snapshot.Nodes[0].Ref, Actor: actor})
 	if err != nil || result.Kind != runstate.Execute {
 		t.Fatalf("owner did not execute its job after consuming the queue slot: %s %v", result.Kind, err)
 	}
@@ -283,7 +283,7 @@ func TestOwnerSnapshotSelfExecutionUsesCanonicalMatcherProperty(t *testing.T) {
 					t.Fatal("foreign owner generation authorized execution")
 				}
 			}
-			result, err := tenant.ReconcileNode(t.Context(), ReconcileRequest{Ref: node.Ref, Actor: actor, Policy: runstate.SourceNone})
+			result, err := tenant.ReconcileNode(t.Context(), ReconcileRequest{Ref: node.Ref, Actor: actor})
 			want := runstate.Execute
 			if requested != capacity {
 				want = runstate.Dispatch
@@ -429,7 +429,7 @@ func TestOwnerSelfExecutionRefusesRemovedAllowedLabels(t *testing.T) {
 			if err != nil || !strings.Contains(jobDetails(view)["job"], "gpu") {
 				t.Fatalf("placement refusal missing from run: %+v %v", jobDetails(view), err)
 			}
-			result, err := tenant.ReconcileNode(t.Context(), ReconcileRequest{Ref: snapshot.Nodes[0].Ref, Actor: actor, Policy: runstate.SourceNone})
+			result, err := tenant.ReconcileNode(t.Context(), ReconcileRequest{Ref: snapshot.Nodes[0].Ref, Actor: actor})
 			if !errors.As(err, &denied) || denied.Code != hosterr.Forbidden || result.Kind == runstate.Execute {
 				t.Fatalf("owner executed with removed label: %s %v", result.Kind, err)
 			}

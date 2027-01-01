@@ -109,7 +109,7 @@ func TestBoundedCallThatIsNeverAnsweredEndsAtItsBound(t *testing.T) {
 			<-r.Context().Done()
 		}))
 		started := time.Now()
-		_, err := boundedController(t, runner, calls).ReconcileJob(t.Context(), "run", "job", controllerwire.ReconcileRequest{Policy: "none"})
+		_, err := boundedController(t, runner, calls).ReconcileJob(t.Context(), "run", "job", controllerwire.ReconcileRequest{})
 		if elapsed := time.Since(started); err == nil || elapsed != limits.DefaultLease {
 			t.Fatalf("an unanswered reconcile ended after %s with %v, want an error at one lease length (%s)", elapsed, err, limits.DefaultLease)
 		}

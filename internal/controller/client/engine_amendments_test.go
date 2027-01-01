@@ -73,13 +73,13 @@ func TestEngineClientOneTimeAuthorityDoesNotReplay(t *testing.T) {
 			return err
 		}},
 		{"reconcile", func(c controllerwire.Controller) error {
-			_, err := c.ReconcileJob(t.Context(), "r1", "j1", controllerwire.ReconcileRequest{MaterializeOnly: true})
+			_, err := c.ReconcileJob(t.Context(), "r1", "j1", controllerwire.ReconcileRequest{})
 			return err
 		}},
 		{"exchange", func(c controllerwire.Controller) error { _, err := c.Exchange(t.Context()); return err }},
 		{"here-intake", func(c controllerwire.Controller) error { _, err := c.CreateRun(t.Context(), here); return err }},
 		{"retry-intake", func(c controllerwire.Controller) error {
-			_, err := c.Retry(t.Context(), "r1", controllerwire.RetryRequest{Mode: controllerwire.RetryFailed, IdempotencyKey: "retry-key"})
+			_, err := c.Retry(t.Context(), "r1", controllerwire.RetryRequest{Mode: controllerwire.RetryAll, IdempotencyKey: "retry-key"})
 			return err
 		}},
 	} {
@@ -184,12 +184,12 @@ func TestEngineClientReconcilePreservesExecutionState(t *testing.T) {
 				t.Errorf("award format header = %q; a v0.99.0 controller answers with a claim this client cannot read", got)
 			}
 			var input controllerwire.ReconcileRequest
-			if err := json.NewDecoder(req.Body).Decode(&input); err != nil || !input.MaterializeOnly || input.Policy != "memo" {
-				t.Fatalf("materialization request changed: %+v %v", input, err)
+			if err := json.NewDecoder(req.Body).Decode(&input); err != nil {
+				t.Fatalf("reconcile request changed: %+v %v", input, err)
 			}
 			return engineResponse(200, string(body)), nil
 		})
-		got, err := c.ReconcileJob(t.Context(), "r1", "build", controllerwire.ReconcileRequest{Policy: "memo", MaterializeOnly: true})
+		got, err := c.ReconcileJob(t.Context(), "r1", "build", controllerwire.ReconcileRequest{})
 		if err != nil || !reflect.DeepEqual(got, result) {
 			t.Fatalf("persisted state changed: %+v %v", got, err)
 		}

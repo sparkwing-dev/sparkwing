@@ -236,7 +236,7 @@ func TestOwnerRowsTrackClaimStartAndSettlementWithoutRenewal(t *testing.T) {
 	check("release", true)
 	ref := runspec.NodeRef{RunID: "run", NodeID: "build"}
 	owner := engineActor(capability.Authorized{Principal: f.owner, Binding: f.owner.Capability.Binding, Target: capability.Target{Team: "a", RunID: "run"}})
-	claim, err := f.tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: owner, Policy: runstate.SourceNone})
+	claim, err := f.tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: owner})
 	if err != nil || claim.Kind != runstate.Execute {
 		t.Fatalf("claim: %s %v", claim.Kind, err)
 	}

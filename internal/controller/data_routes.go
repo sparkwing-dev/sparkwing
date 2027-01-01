@@ -48,9 +48,7 @@ func (s *Server) dataEndpoints() []controllerwire.Endpoint {
 		{Method: "GET", Pattern: "/api/v1/data/records", Authentication: capability.AuthCapability, Decode: decodeDataTarget, ResolveTarget: resolveDataTarget, Handle: s.handleDataRecordLookup},
 		{Method: "POST", Pattern: "/api/v1/data/download", Authentication: capability.AuthCapability, Decode: decodeDataTarget, ResolveTarget: resolveDataTarget, Handle: s.handleDataDownload},
 		{Method: "POST", Pattern: "/api/v1/data/has-many", Authentication: capability.AuthCapability, Decode: decodeDataTarget, ResolveTarget: resolveDataTarget, Handle: s.handleDataPresence},
-		{Method: "POST", Pattern: "/api/v1/data/memo/lookup", Authentication: capability.AuthCapability, Decode: decodeDataTarget, ResolveTarget: resolveDataTarget, Handle: s.handleDataMemo},
 		{Method: "POST", Pattern: "/api/v1/data/depcache/lookup", Authentication: capability.AuthCapability, Decode: decodeDataTarget, ResolveTarget: resolveDataTarget, Handle: s.handleDataDepcache},
-		{Method: "POST", Pattern: "/api/v1/data/memo/copy", Authentication: capability.AuthCapability, Decode: decodeDataTarget, ResolveTarget: resolveDataTarget, Handle: s.handleDataMemo},
 	}
 }
 

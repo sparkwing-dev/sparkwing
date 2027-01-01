@@ -5,7 +5,6 @@ import { argument, describe, type DescribeArg } from "./describe.ts";
 import { Generated, lookupPipeline, Plan, type Closure, requireFiniteNumbers } from "./plan.ts";
 import type { JobSpec } from "./plan-wire.ts";
 import { Git } from "./helpers/git.ts";
-import { noMemo } from "./helpers/memo.ts";
 import { makeContext } from "./context.ts";
 import { decodeError, errorFields, failure, messageOf, object, string } from "./errors.ts";
 import type { LineSink } from "./log.ts";
@@ -237,7 +236,6 @@ class Session {
       pipeline: String(raw.pipeline),
       args: Object.freeze({ ...args }),
       dryRun: raw.dry_run === true,
-      noMemo: raw.no_memo === true,
       ...(raw.started_at === undefined ? {} : { startedAt: String(raw.started_at) }),
       runner: this.#runner!,
       trigger: Object.freeze(triggerInfo),
@@ -415,11 +413,6 @@ class Session {
     ctx.signal.throwIfAborted();
     if (closure.kind === "skip_if") {
       if (typeof result !== "boolean") throw failure("sdk_error", "skip predicate must return a boolean");
-      return result;
-    }
-    if (closure.kind === "memo_key") {
-      if (result === noMemo) return null;
-      if (result === undefined || result === "") throw failure("sdk_error", "memo callback must return a JSON value or noMemo");
       return result;
     }
     return null;

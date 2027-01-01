@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { NodeRoutes } from "../src/routes.ts";
+import { refToLastRun } from "../src/plan.ts";
 
 test("service encoder refuses null fields before sending any request", async () => {
   let sent = false;
@@ -141,4 +142,18 @@ test("child timeout ends waiting, preserves prototype-shaped input keys, and rej
       routes.runPipeline("build", "result", { timeoutMs }, new AbortController().signal),
       (e: any) => e.code === "invalid_args",
     );
+});
+
+test("latest refuses a proven reference instead of returning another run's output", async () => {
+  let sent = false;
+  const routes = new NodeRoutes({ url: "http://127.0.0.1:12345", bearer: "pipe-only" }, async () => {
+    sent = true;
+    return new Response(JSON.stringify({ output: 7 }));
+  });
+  const proven = refToLastRun<number>("gate", "record", { fromProvenRunAtCommit: true });
+  await assert.rejects(
+    routes.latest(proven, new AbortController().signal),
+    /looking up a run proven at this commit is not available in this version/,
+  );
+  assert.equal(sent, false);
 });

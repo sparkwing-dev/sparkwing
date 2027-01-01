@@ -50,8 +50,11 @@ func runRunsRetryCommand(ctx context.Context, inv clisurface.Invocation, input i
 	if inv.Help() {
 		return writeCommandHelp(surfaceHelp(inv.Command), out, format)
 	}
-	if inv.Bool("failed") == inv.Bool("all-jobs") {
-		return &clisurface.UsageError{Path: inv.Command.Path, Message: "select --failed or --all-jobs"}
+	if inv.Bool("failed") {
+		return &clisurface.UsageError{Path: inv.Command.Path, Message: "--failed is not available in this version: a retry cannot run only the failed jobs of a run. Use --all-jobs"}
+	}
+	if !inv.Bool("all-jobs") {
+		return &clisurface.UsageError{Path: inv.Command.Path, Message: "pass --all-jobs; retrying only the failed jobs is not available in this version"}
 	}
 	agent, err := resolveRunAgent(inv.Value("agent"), inv.Has("agent"), getenv)
 	if err != nil {
@@ -79,11 +82,7 @@ func runRunsRetryCommand(ctx context.Context, inv clisurface.Invocation, input i
 		return err
 	}
 	defer connection.close()
-	mode := controllerwire.RetryFailed
-	if inv.Bool("all-jobs") {
-		mode = controllerwire.RetryAll
-	}
-	return retryRunIDs(ctx, connection, ids, controllerwire.RetryRequest{Mode: mode, Reason: reason, Agent: agent}, out, format)
+	return retryRunIDs(ctx, connection, ids, controllerwire.RetryRequest{Mode: controllerwire.RetryAll, Reason: reason, Agent: agent}, out, format)
 }
 
 type retryResult struct {

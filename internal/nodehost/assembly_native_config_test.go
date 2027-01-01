@@ -111,7 +111,7 @@ func TestNativeServicesUsesSharedInterfacesAndCapturedEnvironment(t *testing.T) 
 	}
 }
 
-func TestNativeClaimMemoProbeRequiresLocalControllerAndDirectUnmeteredAward(t *testing.T) {
+func TestNativeClaimSkipProbeRequiresLocalControllerAndDirectUnmeteredAward(t *testing.T) {
 	for _, tc := range []struct {
 		name                                string
 		local, nonLocal, metered, wantProbe bool
@@ -126,7 +126,7 @@ func TestNativeClaimMemoProbeRequiresLocalControllerAndDirectUnmeteredAward(t *t
 		t.Run(tc.name, func(t *testing.T) {
 			input, state, host, _ := claimedNodeFixture(t, func(input *NodeInput, deps *ExecutorDependencies) {
 				job := input.Accepted.Plan.Jobs[0]
-				job.Memo = &nodewire.MemoSpec{Input: &nodewire.MemoInput{Kind: "parts", Parts: []any{"key"}}}
+				job.Closures.SkipIf = []string{"condition"}
 				executorChangeJob(t, input, deps.Store.(*executorStore), job)
 			})
 			cfg, _ := nativeConfigFixture(t)

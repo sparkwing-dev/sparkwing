@@ -226,7 +226,7 @@ func TestTrendsRejectsStoreQueryFailures(t *testing.T) {
 			var queries []string
 			switch failure {
 			case "query":
-				queries = []string{`ALTER TABLE nodes RENAME TO original_nodes`}
+				queries = []string{`ALTER TABLE runs RENAME TO original_runs`}
 			case "scan":
 				queries = []string{
 					`ALTER TABLE runs RENAME TO original_runs`,
@@ -236,8 +236,10 @@ SELECT team, id, pipeline, status, created_at, started_at, 'not-an-integer' AS f
 				}
 			case "iteration":
 				queries = []string{
-					`ALTER TABLE nodes RENAME TO original_nodes`,
-					`CREATE VIEW nodes AS SELECT 'default' AS team, 'run' AS run_id, 'memoized' AS outcome UNION ALL SELECT 'default', 'run', abs(-9223372036854775808)`,
+					`ALTER TABLE runs RENAME TO original_runs`,
+					`CREATE VIEW runs AS
+SELECT team, id, pipeline, status, created_at, started_at, finished_at FROM original_runs
+ UNION ALL SELECT team, id, pipeline, status, created_at, started_at, abs(-9223372036854775808) FROM original_runs`,
 				}
 			}
 			for _, query := range queries {
@@ -258,7 +260,6 @@ type trendPointResponse struct {
 	Total     int    `json:"total"`
 	Passed    int    `json:"passed"`
 	Failed    int    `json:"failed"`
-	Cached    int    `json:"cached"`
 	AvgDurMs  int64  `json:"avg_dur_ms"`
 	P95DurMs  int64  `json:"p95_dur_ms"`
 	AvgWaitMs int64  `json:"avg_wait_ms"`

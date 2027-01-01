@@ -39,6 +39,10 @@ func TestPipelineLatestHTTPUsesNativeDeclaredJobReference(t *testing.T) {
 		t.Fatalf("claim: %v %s", err, response.Body)
 	}
 	engineClaimHTTP(t, handler, award.Claim.Capability, "GET", "/api/v1/pipelines/producer/latest?max_age=2h", "", 404)
+	refused := engineClaimHTTP(t, handler, award.Claim.Capability, "GET", "/api/v1/pipelines/producer/latest?from_proven_run=true&from_any_run=true", "", 422)
+	if !strings.Contains(refused.Body.String(), "looking up a run proven at this commit is not available in this version") {
+		t.Fatalf("from_proven_run: %s", refused.Body)
+	}
 	response = engineClaimHTTP(t, handler, award.Claim.Capability, "GET", "/api/v1/pipelines/producer/latest?from_any_run=true&max_age=2h", "", 200)
 	var latest store.Run
 	if err := json.Unmarshal(response.Body.Bytes(), &latest); err != nil || latest.ID != "producer-run" || latest.Args["secret"] != runspec.RedactedArgValue || latest.Args["public"] != "visible" || strings.Contains(response.Body.String(), "never-expose-secret") {

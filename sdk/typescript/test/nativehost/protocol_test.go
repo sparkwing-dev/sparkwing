@@ -202,7 +202,6 @@ func nativeEvals(t *testing.T, h *host, job nodewire.JobSpec, output json.RawMes
 		{"before", job.Closures.BeforeRun[0], "", "null"},
 		{"verify", job.Closures.Verify, "", "null"},
 		{"after", job.Closures.AfterRun[0], `{"outcome":"success"}`, "null"},
-		{"memo", job.Closures.MemoKey, "", `{"version":"native","enabled":true}`},
 	} {
 		var result nodewire.EvalResult
 		h.call(nodewire.Request{ID: tc.id, Op: nodewire.OpEval, Closure: tc.closure, Input: json.RawMessage(tc.input)}, &result)

@@ -98,7 +98,7 @@ func TestBlobResultRecordsRejectForgedResultKeys(t *testing.T) {
 		case 0:
 			key.Team = forged
 		case 1:
-			key.Kind = blob.KindMemo
+			key.Kind = blob.KindDepcache
 		case 2:
 			key.Name = forged
 		case 3:
@@ -177,7 +177,7 @@ func TestBlobResultRecordsConfiguredAdapterAndEmbeddedManifest(t *testing.T) {
 	s, records, change := blobResultFixture(t)
 	{
 		records := &blobRecords{manifests: records.manifests}
-		s.resultRecords, s.materializations = records, records
+		s.resultRecords = records
 	}
 	configured, ok := s.resultRecords.(*blobRecords)
 	if !ok || configured.manifests == nil {

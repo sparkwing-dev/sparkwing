@@ -41,7 +41,6 @@ blob_authority_projection_test.go
 blob_authority_runtime_test.go
 blob_binding_integration_test.go
 blob_bootstrap_source_test.go
-blob_copy_gc_test.go
 blob_data_access_test.go
 blob_default_lookup_test.go
 blob_eval_receipts_test.go
@@ -50,8 +49,6 @@ blob_io_test.go
 blob_local_cache_test.go
 blob_manifest_fence_test.go
 blob_manifest_stream_test.go
-blob_materialize_test.go
-blob_memo_settlement_test.go
 blob_metadata_test.go
 blob_mutation_fence_test.go
 blob_output_limits_test.go
@@ -197,8 +194,6 @@ log_publication_test.go
 maintenance_identity_test.go
 maintenance_retention_test.go
 maintenance_rewrite_test.go
-materialize_runtime_test.go
-materialized_expansion_test.go
 membership_runtime_test.go
 metered_accounting_test.go
 metered_disruption_test.go
@@ -277,9 +272,7 @@ retention_run_test.go
 retired_credit_api_test.go
 retired_storage_schema_test.go
 retry_recovery_runtime_test.go
-retry_selection_test.go
 retry_tree_statements_test.go
-retry_writer_test.go
 rewrite_authority_test.go
 rewrite_schema_test.go
 rollback_log_test.go

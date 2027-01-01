@@ -88,7 +88,7 @@ func writeRunEventDeliveriesTx(ctx context.Context, tx *storeTx, team Team, row 
 // transition's own cause or the plan failure the store itself records.
 func runEventReason(change runstate.RunTransition, state runstate.RunState) string {
 	switch change.Cause {
-	case runstate.RunQueueTimeout, runstate.RunOwnerLost, runstate.RunLaunchRejected, runCreditRefused:
+	case runstate.RunQueueTimeout, runstate.RunOwnerLost, runstate.RunLaunchRejected, runCreditRefused, runRetryUnavailable:
 		return string(change.Cause)
 	case runstate.RunFinish:
 		if state == runstate.RunFailed && change.Reason == string(apierr.PlanFailed) {

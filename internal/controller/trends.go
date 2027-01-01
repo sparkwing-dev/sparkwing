@@ -17,7 +17,6 @@ type trendPoint struct {
 	Total     int    `json:"total"`
 	Passed    int    `json:"passed"`
 	Failed    int    `json:"failed"`
-	Cached    int    `json:"cached"`
 	AvgDurMs  int64  `json:"avg_dur_ms"`
 	P95DurMs  int64  `json:"p95_dur_ms"`
 	AvgWaitMs int64  `json:"avg_wait_ms"`
@@ -56,10 +55,10 @@ func (s *Server) handleTrends(w http.ResponseWriter, r *http.Request, authorized
 	}
 
 	type bucket struct {
-		total, passed, failed, cached int
-		durationsMs                   []int64
-		waitSumNs                     int64
-		waitCount                     int
+		total, passed, failed int
+		durationsMs           []int64
+		waitSumNs             int64
+		waitCount             int
 	}
 	buckets := map[int64]*bucket{}
 	for _, rr := range runs {
@@ -72,8 +71,6 @@ func (s *Server) handleTrends(w http.ResponseWriter, r *http.Request, authorized
 		}
 		bkt.total++
 		switch {
-		case rr.Cached:
-			bkt.cached++
 		case rr.Status == "success":
 			bkt.passed++
 		case rr.Status == "failed":
@@ -122,7 +119,6 @@ func (s *Server) handleTrends(w http.ResponseWriter, r *http.Request, authorized
 			Total:     b.total,
 			Passed:    b.passed,
 			Failed:    b.failed,
-			Cached:    b.cached,
 			AvgDurMs:  avg,
 			P95DurMs:  p95,
 			AvgWaitMs: avgWait,

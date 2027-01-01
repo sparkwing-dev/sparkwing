@@ -1,14 +1,13 @@
 # TypeScript SDK review fixes
 
-Findings 1-5 and 7-9 are fixed. Finding 6 has an SDK build, native-test and
+Findings 1, 2, 4, 5 and 7-9 are fixed. Finding 6 has an SDK build, native-test and
 package gate. Native Windows artifacts and W9 release-workflow wiring remain
 open. This Linux environment cannot establish Windows support.
 
 | Finding                        | Status                                    | Change and regression evidence                                                                                                                                                                                                                                                                                                                                                                                |
 | ------------------------------ | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1. Planning secret diagnostics | Fixed | The host gates planning output until declarations are known and registers values through the accepted registration projection. The SDK delegates masking to the host. |
-| 2. Frame/output limits         | Fixed                                     | Replies and logs use one checked writer. Only typed step outputs use the 16 MiB output validator. Encoded frames retain the 17 MiB bound. Tests reproduce the oversized log, 256-job declaration and large memo-key evaluation.                                                                                                                                                                               |
-| 3. Memo symlinks               | Fixed                                     | One length-prefixed entry encoder distinguishes regular files and link targets without reading target content. Tree roots reject symlink traversal. Shared Go/TS vectors cover entry type, Unicode and byte framing. Filesystem property tests cover target mutation, dangling links and replacement.                                                                                                         |
+| 2. Frame/output limits         | Fixed                                     | Replies and logs use one checked writer. Only typed step outputs use the 16 MiB output validator. Encoded frames retain the 17 MiB bound. Tests reproduce the oversized log and 256-job declaration.                                                                                                                                                                               |
 | 4. Service cleanup window      | Fixed at SDK boundary                     | A random ownership label and host cleanup are established before Docker create. Cleanup can find unacknowledged containers without touching a colliding caller name. Cancellation and generated ownership cases exercise the registered cleanup program against a modeled Docker boundary. Real Docker/host-death acceptance remains lead-owned.                                                              |
 | 5. Multi-platform buildx       | Fixed                                     | Load only one requested platform. The replacement test rejects multi-platform --load rather than requiring it.                                                                                                                                                                                                                                                                                                |
 | 6. Windows packaging           | SDK path implemented; native/W9 work open | release:native stamps the engine version, builds the native bridge and requires both native protocol/conformance tests without skips. release:pack stamps the assembly checkout and requires both bridges and matching verification records. Prepack checks architecture, version, source digest and bridge digest. Fabricated PE headers no longer pass. No native bridge or Windows test result is claimed. |
@@ -50,9 +49,6 @@ is needed. No other cross-area DESIGN finding was found in this review.
 - The checked frame writer replaces separate reply/log serialization because
   payload length alone excludes envelope and escaping costs. Typed-output
   validation stays separate. There is no new protocol limit.
-- Tracked/tree memo digests use Go's memo prefix and byte framing. The prior
-  content-only encoding could not distinguish file types. This is a local
-  prelaunch key change; the public memoKey API is unchanged.
 - Services retain caller-supplied Docker names. Random ownership labels permit
   safe registration before allocation. Registering a caller name for unconditional
   deletion would remove a preexisting container on a create collision.
@@ -84,7 +80,7 @@ Node tests use TMPDIR and npm caches under the same task directory.
 - 159 selected TypeScript tests pass. The real-Git integration test is excluded.
 - Strict TypeScript source/consumer typechecking passes.
 - Linux native protocol/child-inheritance and the eight shared conformance
-  sessions pass. Shared Go memo/group vectors pass.
+  sessions pass. Shared Go group vectors pass.
 - The ported cluster caller test and vet on nativehost/cluster pass.
 - Eleven TypeScript protocol acceptance children and the native-pipe child pass.
   The host-layers child is excluded because it runs the real-Git fixture below.

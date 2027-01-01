@@ -159,11 +159,11 @@ inside callbacks. A reconstruction mismatch fails with `plan_drift` before the
 body starts.
 
 TypeScript's `run` (the second `plan` argument, also `ctx.run` in callbacks)
-has `id`, `pipeline`, `args`, `git`, `trigger`, `dryRun`, `noMemo`, `startedAt`
+has `id`, `pipeline`, `args`, `git`, `trigger`, `dryRun`, `startedAt`
 and `runner`.
 
 `RunContext` contains `RunID`, `Pipeline`, `Git`, `Trigger`, `StartedAt`, `DryRun`,
-`NoMemo`, `StartAt` and `StopAt`. These are the host's run snapshot. `StartAt`
+`StartAt` and `StopAt`. These are the host's run snapshot. `StartAt`
 and `StopAt` hold the `--start-at` and `--stop-at` step bounds when the host
 forwards them, so a `Plan` can refuse a selection it cannot honor. A host that does
 not forward them leaves both empty. `sw.Inputs[T](ctx)` reads typed
@@ -269,7 +269,8 @@ plan.job("release", () => undefined).needs(builds);
 | `work.FailurePolicy(sw.CollectAll)` | Let independent steps finish |
 
 Final outcomes are `sw.Success`, `sw.Failed`, `sw.Cancelled`, `sw.Skipped`,
-`sw.Superseded` and `sw.Memoized`. Their wire values use snake_case. A separate
+`sw.Superseded` and `sw.Memoized`. Their wire values use snake_case. Nothing
+produces `sw.Memoized`. A separate
 reason distinguishes conditions such as a concurrency skip.
 
 ## Typed outputs and references
@@ -317,12 +318,10 @@ because repositories in one team can share a pipeline name. Store it in
 a job field so planning can declare the read edge. Add `sw.FromAnyRun()` to accept
 output from any successful run, including pull requests and uploads. The opt-out
 must be declared in that job field. Runtime requests cannot widen it.
-`sw.FromProvenRunAtCommit()` instead reads only a successful run at the reading
-run's own commit, on any branch, that was proven for the reader's repository and
-set no run option beyond those that only place, schedule or present it (so no
-only, start-at, stop-at, dry run, pause or debug), sealed no environment variables, ran every
-job on a trusted host, and in which the referenced job succeeded. A controller that predates it is refused.
-It cannot be combined with `sw.FromAnyRun()`.
+`sw.FromProvenRunAtCommit()` and TypeScript `fromProvenRunAtCommit` compile,
+but reading such a reference fails with "not available in this version".
+`sparkwing pipeline trigger --trusted` is refused; `--runner NAME` runs the
+pipeline on your own runner.
 TypeScript uses `refToLastRun(pipeline, jobID, { maxAgeMs, fromAnyRun: true })`
 and declares the read with `job.references(ref)`.
 
@@ -387,8 +386,8 @@ starts the child, waits, and returns the named job's output. Its options are
 
 ## Generated jobs
 
-`job.Generate` registers a callback that declares jobs after a successful or
-memoized source result. Read that result through a typed reference. A source
+`job.Generate` registers a callback that declares jobs after a successful
+source result. Read that result through a typed reference. A source
 without a typed result gives its generators no result, locally and on any
 runner. The returned
 `*sw.Generator` is a dependency target for `NeedsGenerated`.
@@ -548,34 +547,10 @@ can do. See [security](security.md#approvals).
 
 ## Memo, caches and artifacts
 
-`Memo` reuses a successful job result. Its callback returns `sw.MemoValue` and an
-error. The host hashes that JSON value. Collect parts with `sw.MemoKey(parts...)`, set retention with
-`sw.MemoTTL(duration)`, and return `sw.NoMemo` to bypass reuse. Empty keys fail.
-The key callback runs after SkipIf on the executing host under the job's actual
-award, inside its concurrency slot. A memo hit releases the job's groups without
-running its body. The maximum memo TTL is 30 days. Missing or corrupt objects
-produce a miss.
-
-```go
-sw.Job(plan, "build", Build{}).
-    Memo(func(context.Context) (sw.MemoValue, error) {
-        return sw.MemoKey("build", "toolchain-v1"), nil
-    }, sw.MemoTTL(24*time.Hour))
-```
-
-```ts
-plan.job("build", () => undefined).memo(() => memoKey("build", "toolchain-v1"), { ttlMs: 24 * 60 * 60_000 });
-plan.job("bundle", () => undefined).memo(compose(files("package-lock.json"), tree("src")));
-```
-
-TypeScript returns `noMemo` from the key callback to bypass reuse.
-
-The `sparkwing/inputs` package supplies `RepoFiles`, `Files`, `Tree`, `Env`,
-`Parts`, `Const` and `Compose` input recipes (TypeScript exports `repoFiles`,
-`files`, `tree`, `env`, `parts`, `constant` and `compose` from `@sparkwing/sdk`), evaluated by the host against its
-checkout and effective job environment. Pass a recipe directly to `Memo`.
-Include every input that affects the
-result. The host scopes reuse by the accepted repository and trust policy.
+Result reuse is not available. Go `Memo(fn)` with
+`sw.MemoKey(parts...)` and `sw.MemoValue`, and TypeScript `.memo(fn)` with
+`memoKey(...)`, compile. The callback is never called. Each time the job is
+claimed, the run's output says that result reuse is not available.
 
 `Cache` restores and saves dependency directories. `sw.GoModules()` and
 `sw.Npm()` declare standard caches. `sw.Dir(path, sw.KeyFromFile(lockfile))`
@@ -939,9 +914,8 @@ idle waits do not hold integration capacity.
 
 The assertions cover a two-axis matrix, job and predecessor step outputs,
 generated jobs, a dynamic same-repository child, dependency cache save and
-restore, memo reuse, artifacts, cancellation, and CLI reads of controller logs
-and run history. `memoized-step` puts one step in a memoized job because memo
-policies belong to jobs. Lifecycle assertions start the small `example-probe`
+restore, artifacts, cancellation, and CLI reads of controller logs
+and run history. Lifecycle assertions start the small `example-probe`
 pipeline as separate runs through the CLI. Use `--api-profile NAME` to exercise
 a configured controller instead of the local controller, and `--cli PATH` to
 select its matching CLI. No profile means local. The host retains cancellation
@@ -966,15 +940,10 @@ Use `--only dynamic-child` to focus that assertion. The child resolves its
 own job and step selections, so its `stamp` job still runs.
 
 ```bash
-sparkwing run example -- --fail-once
 sparkwing run example -- --secret-name EXAMPLE_GATE_SECRET
 sparkwing run example -- --smoke-profile staging --smoke-checkout /path/to/smoke-repo
 ```
 
-`--fail-once` asks the probe to fail on its source run. The failed-only retry
-must reuse its successful predecessors, read their outputs and finish green.
-The source job returns its run identity, so the probe recognizes a retry from
-that saved output and `SPARKWING_RUN_ID` without needing a CLI in its job host.
 `--secret-name` selects the declared optional secret `EXAMPLE_GATE_SECRET`.
 The secret job skips with a reason when no name or stored value is configured.
 OIDC skips only when the run has no issuer. Otherwise it mints a token and
@@ -997,8 +966,8 @@ feature assertions through the SDK protocol with Node 22.18 or newer:
 npm --prefix examples/staging-typescript/.sparkwing test
 ```
 
-These checks cover output replay, skip reasons, OIDC signatures, stale artifacts
-and memo reuse assertions with controlled host services. Test the twin through
+These checks cover output replay, skip reasons, OIDC signatures, and stale
+artifacts with controlled host services. Test the twin through
 these contract tests; the Go example is the executable candidate staging gate.
 
 ## Detached child runs

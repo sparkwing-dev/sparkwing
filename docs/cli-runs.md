@@ -453,13 +453,11 @@ Select --run, including --run - for IDs on stdin, or --older-than. Age selection
 
 Trigger fresh runs copying pipeline + args from old ones
 
-Start a new run using a previous run's inputs. Select failed jobs to avoid repeating successful work.
+Start a new run using a previous run's inputs.
 
-Select --failed to reuse successful jobs or --all-jobs to execute the sealed plan again. Retry preserves the source request, plan, source trust and actor. The controller records the retrier separately.
+--all-jobs executes the sealed plan again. Retrying only the failed jobs is not available in this version: --failed is refused and nothing runs. Retry preserves the source request, plan, source trust and actor. The controller records the retrier separately.
 
 A run started from a checkout with uncommitted changes cannot be retried, because Sparkwing does not save the changes. Staged, unstaged and untracked files count; files Git ignores and edits hidden with skip-worktree or assume-unchanged do not. Start a new run with the same arguments instead. A run started from a clean checkout is retried at the same commit, even if you have edited the checkout since. A run recorded by an earlier version, an earlier controller or a pipeline pinned to an earlier engine does not say whether it had changes, so its retry runs the recorded commit without them.
-
-Reuse requires readable source results in the retry's data scope. Missing, expired or host-confined results can make a successful job run again. Run status lists a job in `retry.reused` only after its source result has been materialized without an execution attempt.
 
 Repeat --run or use --run - for newline-separated IDs on stdin. JSON emits one safe receipt or structured failure per source run. Plain emits new run IDs. Local and remote retries use the same controller API.
 
@@ -476,7 +474,7 @@ An agent retry without --reason exits 2 with bad_request. The repair hint asks f
 | `-h, --help` | Show command help without executing. |
 | `--help-all` | Include uncommon flags in command help. |
 | `--run RUN_ID` | Run ID or per-team run number. Repeatable; comma-separated values are accepted. (required) |
-| `--failed` | Start a new run that reuses the source run's successful jobs and runs the rest again. |
+| `--failed` | Not available in this version: the retry is refused and nothing runs. Use --all-jobs. |
 | `--all-jobs` | Start a new run that runs every job of the source run's plan again. |
 | `--reason TEXT` | Why the retry should pass, such as "flake: DNS timeout in TestX" or "fixed X in commit Y"; recorded on the new run and required when an agent retries. |
 | `--agent NAME` | Coding agent requesting the retry, such as claude-code:land-agent; an agent must give --reason, and none records no agent. |
@@ -485,8 +483,8 @@ An agent retry without --reason exits 2 with bad_request. The repair hint asks f
 ### Examples
 
 ```sh
-# Retry only the failed jobs of a run
-sparkwing runs retry --run RUN_ID --failed
+# Run every job of a run again
+sparkwing runs retry --run RUN_ID --all-jobs
 ```
 
 ## `sparkwing runs stats`

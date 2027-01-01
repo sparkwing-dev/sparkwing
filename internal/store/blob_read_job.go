@@ -9,8 +9,8 @@ import (
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
-const jobBlobInput = `WITH input(team,repo,digest,run_id,job,pipeline,now,refs,memo,verified_default,parent_run) AS (
-    VALUES(?,?,?,?,?,?,?,?,?,?,?)
+const jobBlobInput = `WITH input(team,repo,digest,run_id,now,refs,verified_default,parent_run) AS (
+    VALUES(?,?,?,?,?,?,?,?)
 ), read_refs AS MATERIALIZED (
     SELECT value FROM input i,json_each(i.refs)
 ), pinned_jobs(pipeline,job,run_id) AS MATERIALIZED (
@@ -32,9 +32,8 @@ AND CASE
     WHEN b.kind IN ('output','manifest') THEN b.run_id=i.run_id OR (b.pipeline,b.node_id,b.run_id) IN (
         SELECT pipeline,job,run_id FROM pinned_jobs
     )
-    WHEN b.kind IN ('memo','depcache') THEN b.ref_scope IN (SELECT value FROM read_refs)
+    WHEN b.kind='depcache' THEN b.ref_scope IN (SELECT value FROM read_refs)
         AND (NOT i.verified_default OR b.verified_default_branch=1)
-        AND (b.kind='depcache' OR (i.memo AND b.run_id IS NULL AND b.pipeline=i.pipeline AND b.source_node_id=i.job))
     WHEN b.kind='prepared' THEN b.run_id IN (i.run_id,i.parent_run)
     WHEN b.kind IN ('binary','source_bundle') THEN b.source_run_id=i.run_id OR b.run_id=i.run_id
     ELSE TRUE END
@@ -42,6 +41,7 @@ AND (b.expires_at IS NULL OR b.expires_at>i.now OR
     (b.run_id IS NOT NULL AND b.run_id IN (SELECT run_id FROM retained_runs)))`
 
 // perf: One authorized match suffices when several records or manifests name the same bytes.
+// safety: v0.99.0 memo rows carry a manifest digest on a non-manifest record, and record commits still accept one.
 const jobBlobCandidatesSQL = jobBlobInput +
 	jobBlobRows + `blob_records b INDEXED BY idx_blob_records_digest WHERE b.digest=i.digest` + jobBlobScope + ` UNION ALL ` +
 	jobBlobRows + `blob_records b INDEXED BY idx_blob_records_manifest WHERE b.manifest_digest=i.digest` + jobBlobScope + ` UNION ALL ` +
@@ -58,13 +58,8 @@ func firstJobBlobEdgeTx(ctx context.Context, tx *storeTx, a blobActor, digest bl
 	if err != nil {
 		return set, err
 	}
-	var memoErr error
-	if spec.Memo == nil {
-		memoErr = blob.ErrDigestNotReadable
-	}
-	reads := blobCandidateReads{memo: func() error { return memoErr }}
 	rows, err := tx.queryContext(ctx, jobBlobCandidatesSQL, a.capability.Team, a.authority.Repo, digest,
-		set.Reader.RunID, set.Reader.NodeID, a.pipeline, tx.now(ctx).UnixNano(), string(refs), spec.Memo != nil,
+		set.Reader.RunID, tx.now(ctx).UnixNano(), string(refs),
 		a.authority.Ref.DefaultBranchVerified, a.request.Lineage.ParentRunID, string(references), a.capability.Team, a.capability.Team)
 	if err != nil {
 		return set, err
@@ -75,11 +70,11 @@ func firstJobBlobEdgeTx(ctx context.Context, tx *storeTx, a blobActor, digest bl
 		if err != nil {
 			return set, errors.Join(err, rows.Close())
 		}
-		if c.kind != blob.KindMemo && c.kind != blob.KindDepcache {
+		if c.kind != blob.KindDepcache {
 			candidates = append(candidates, c)
 			continue
 		}
-		edge, allowed, err := blobCandidateEdgeWithReadsTx(ctx, tx, a, c, reads)
+		edge, allowed, err := blobCandidateEdgeWithReadsTx(ctx, tx, a, c, blobCandidateReads{})
 		if err != nil {
 			return set, errors.Join(err, rows.Close())
 		}

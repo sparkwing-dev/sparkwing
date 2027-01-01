@@ -10,11 +10,10 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/quicktest"
-	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 )
 
 func TestBlobRecordsManifestIOCannotOutliveAuthority(t *testing.T) {
-	for _, operation := range []string{"commit", "record", "memo", "depcache", "copy"} {
+	for _, operation := range []string{"commit", "record", "depcache"} {
 		t.Run(operation, func(t *testing.T) {
 			s, records, intent := blobRecordFixture(t)
 			base := s.now()
@@ -25,20 +24,11 @@ func TestBlobRecordsManifestIOCannotOutliveAuthority(t *testing.T) {
 			}
 			members := []blob.Member{{Team: "a", ManifestDigest: manifest.Digest, Digest: intent.Digest, Path: "output", Mode: 0o644, Size: intent.Size}}
 			records.manifests = fakeBlobManifests{manifest.Digest: members}
-			memo := blobOutputRequest(intent)
-			memo.Key.Kind, memo.Key.Name, memo.Key.Scope.Key = blob.KindMemo, "output", fixtureMemoHash
-			memo.ManifestDigest = runspec.Optional[blob.Digest]{Set: true, Value: manifest.Digest}
-			memo.Members = members
-			if _, err := records.CommitRecord(t.Context(), memo); err != nil {
-				t.Fatal(err)
-			}
-			activateMemoFixture(t, s)
-			depcache := memo
-			depcache.Key = blob.RecordKey{Team: "a", Kind: blob.KindDepcache, Scope: blob.Scope{Repo: "gh:1", Ref: assertedRef("main"), Key: "v1"}, Name: "modules"}
+			depcache := cacheManifestRequest(intent, manifest.Digest, members)
+			depcache.Key.Scope.Key = "v1"
 			if _, err := records.CommitRecord(t.Context(), depcache); err != nil {
 				t.Fatal(err)
 			}
-			lookup := blob.MemoLookup{Authority: intent.Authority, Key: blob.MemoKey{Repo: "gh:1", Ref: assertedRef("main"), Pipeline: "ci", Job: "job", Hash: fixtureMemoHash}}
 			property := func(remaining, stalled, fence uint8) bool {
 				now := base
 				s.clock = func() time.Time { return now }
@@ -82,20 +72,12 @@ func TestBlobRecordsManifestIOCannotOutliveAuthority(t *testing.T) {
 					_, err = records.CommitRecord(t.Context(), request)
 				case "record":
 					var hit blob.RecordLookupResult
-					hit, err = records.LookupRecord(t.Context(), blob.RecordLookup{Authority: intent.Authority, Key: memo.Key})
-					exposed = hit.Found || len(hit.Members) != 0 || len(hit.ReadSet.Edges) != 0
-				case "memo":
-					var hit blob.MemoHit
-					hit, err = records.LookupMemo(t.Context(), lookup)
+					hit, err = records.LookupRecord(t.Context(), blob.RecordLookup{Authority: intent.Authority, Key: depcache.Key})
 					exposed = hit.Found || len(hit.Members) != 0 || len(hit.ReadSet.Edges) != 0
 				case "depcache":
 					var hit blob.DepcacheHit
 					hit, err = records.LookupDepcache(t.Context(), blob.DepcacheLookup{Authority: intent.Authority, Key: blob.DepcacheKey{Repo: "gh:1", Ref: assertedRef("main"), Name: "modules", Key: "v1"}})
 					exposed = hit.Found || len(hit.ReadSet.Edges) != 0
-				case "copy":
-					var hit blob.MemoHit
-					hit, err = records.CopyMemo(t.Context(), blob.CopyMemoRequest{Lookup: lookup, Destination: intent.Identity.Attempt.Value})
-					exposed = hit.Found || len(hit.Members) != 0 || len(hit.ReadSet.Edges) != 0
 				}
 				if reads != 1 || err == nil || exposed {
 					return false

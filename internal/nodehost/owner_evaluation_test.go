@@ -427,8 +427,8 @@ func TestOwnerEvaluationReconstructsNestedGeneratorSource(t *testing.T) {
 	rootHash, _ := runspec.CanonicalHash(root)
 	st.nodes = map[string]runstate.NodeRow{"root": {Ref: runspec.NodeRef{RunID: "run", NodeID: "root"}, Status: runstate.StatusDone, Outcome: runstate.NodeSuccess, Spec: rootBody, SpecHash: string(rootHash)}}
 	deps.Store = recordedReplayStore{st}
-	rootKey := blob.MaterializedRecordKey("a", "run", "root", 0, "gh:1", blob.RefScope{}, "ci", blob.KindOutput)
-	sourceKey := blob.MaterializedRecordKey("a", "run", in.NodeID, 0, "gh:1", blob.RefScope{}, "ci", blob.KindOutput)
+	rootKey := blob.ResultRecordKey(runspec.AttemptIdentity{Team: "a", RunID: "run", NodeID: "root"}, "gh:1", blob.RefScope{}, "ci", blob.KindOutput)
+	sourceKey := blob.ResultRecordKey(runspec.AttemptIdentity{Team: "a", RunID: "run", NodeID: in.NodeID}, "gh:1", blob.RefScope{}, "ci", blob.KindOutput)
 	row := st.nodes["root"]
 	row.OutputRecord = &rootKey
 	st.nodes["root"] = row
@@ -475,21 +475,5 @@ func TestOwnerEvaluationReconstructsNestedGeneratorSource(t *testing.T) {
 	body, _, failure, err := h.evaluateExpansion(t.Context(), in)
 	if err != nil || failure != nil || string(body) != `{"jobs":[]}` || replayed != 1 || len(st.changes) != 0 {
 		t.Fatalf("body = %s, failure = %+v, error = %v, replays = %d", body, failure, err, replayed)
-	}
-}
-
-func TestOwnerEvaluationUnclaimedMemoSourceKeepsGenerationZero(t *testing.T) {
-	in, st, deps, p := evaluationFixture(t)
-	in.Generation, st.row.Generation, st.row.Outcome = 0, 0, runstate.NodeMemoized
-	p.answer = func(_ context.Context, r nodewire.Request) (any, error) {
-		if r.Op == nodewire.OpEval {
-			return nodewire.EvalResult{Value: json.RawMessage(`{"jobs":[]}`)}, nil
-		}
-		return nil, nil
-	}
-	h, _ := newOwnerEvaluator(deps)
-	body, _, failure, err := h.evaluateExpansion(t.Context(), in)
-	if err != nil || failure != nil || string(body) != `{"jobs":[]}` {
-		t.Fatalf("body = %s, failure = %+v, error = %v", body, failure, err)
 	}
 }

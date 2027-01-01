@@ -345,17 +345,9 @@ funds payment does not block refills again. A failure from a newer refill does.
 
 ## Metering
 
-Controller-verified Cloud memo hits have zero billed job seconds and zero job compute cost, with no
-60-second minimum, when their single billable interval lasts at most 60 seconds.
-Longer intervals bill normally for their elapsed time, including the job minimum.
-The controller records a served memo hit in the same
-transaction that copies its output for the current job attempt. Settlement
-verifies the controller-only audit fact, that receipt, the source memo and the copied records before refunding
-reserved or checkpointed charges. A reported outcome or skip header alone never
-waives billing. Attempt usage, compute intervals and the served-hit event remain
-recorded. Jobs skipped by a user condition (SkipIf), jobs that execute a body,
-retries and partial runs keep normal billing and the job minimum. Cloud-hosted
-orchestration and storage remain separately billed.
+Jobs skipped by a user condition (SkipIf), jobs that execute a body, retries and
+partial runs keep normal billing and the job minimum. Cloud-hosted
+orchestration and storage are billed separately.
 
 Cloud work defaults to 60-second prepaid slices. On a hosted PostgreSQL
 controller, set `SPARKWING_HOSTED_SLICE_SECONDS` to `60`, `120`, or `180` at

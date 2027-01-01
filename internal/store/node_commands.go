@@ -65,7 +65,6 @@ func (c RetryNode) nodeChange() nodeTransition {
 
 // ReportNode requests the report edge.
 type ReportNode struct {
-	BodySkipped   string
 	ExitedAt      *time.Time
 	AdmittedAt    *time.Time
 	Ref           runspec.NodeRef
@@ -76,7 +75,7 @@ type ReportNode struct {
 }
 
 func (c ReportNode) nodeChange() nodeTransition {
-	return nodeTransition{Ref: c.Ref, Actor: c.Actor, SourceAttempt: c.SourceAttempt, To: c.Outcome, Cause: runstate.CauseReport, Extra: transitionExtra{Result: c.Result, ExitedAt: c.ExitedAt, AdmittedAt: c.AdmittedAt, BodySkipped: c.BodySkipped}}
+	return nodeTransition{Ref: c.Ref, Actor: c.Actor, SourceAttempt: c.SourceAttempt, To: c.Outcome, Cause: runstate.CauseReport, Extra: transitionExtra{Result: c.Result, ExitedAt: c.ExitedAt, AdmittedAt: c.AdmittedAt}}
 }
 
 // ReadyNode requests the release edge.
@@ -168,17 +167,6 @@ func (c TimeoutApprovalNode) nodeChange() nodeTransition {
 	return nodeTransition{Ref: c.Ref, Actor: c.Actor, To: "", Cause: causeApprovalTimeout, Extra: transitionExtra{}}
 }
 
-// materializeNode requests the materialize edge.
-type materializeNode struct {
-	Ref         runspec.NodeRef
-	Actor       runstate.Actor
-	Materialize *runstate.MaterializeSource
-}
-
-func (c materializeNode) nodeChange() nodeTransition {
-	return nodeTransition{Ref: c.Ref, Actor: c.Actor, To: "", Cause: causeMaterialize, Extra: transitionExtra{Materialize: c.Materialize}}
-}
-
 // publishNode requests the publish edge.
 type publishNode struct {
 	Ref     runspec.NodeRef
@@ -229,7 +217,7 @@ func NodeCommandFromPayload(body runstate.NodeCommandPayload, ref runspec.NodeRe
 	case runstate.CauseRetry:
 		command = RetryNode{Ref: ref, Actor: actor, SourceAttempt: body.SourceAttempt, Result: body.Extra.Result, RetryAt: body.Extra.RetryAt, ExitedAt: body.Extra.ExitedAt, AdmittedAt: body.Extra.AdmittedAt}
 	case runstate.CauseReport:
-		command = ReportNode{Ref: ref, Actor: actor, SourceAttempt: body.SourceAttempt, Outcome: body.To, Result: body.Extra.Result, ExitedAt: body.Extra.ExitedAt, AdmittedAt: body.Extra.AdmittedAt, BodySkipped: body.Extra.BodySkipped}
+		command = ReportNode{Ref: ref, Actor: actor, SourceAttempt: body.SourceAttempt, Outcome: body.To, Result: body.Extra.Result, ExitedAt: body.Extra.ExitedAt, AdmittedAt: body.Extra.AdmittedAt}
 	case runstate.CauseRelease:
 		if body.To == runstate.NodeReady {
 			command = ReadyNode{Ref: ref, Actor: actor}
@@ -248,8 +236,6 @@ func NodeCommandFromPayload(body runstate.NodeCommandPayload, ref runspec.NodeRe
 		command = ResolveApprovalNode{Ref: ref, Actor: actor, Outcome: body.To, Approval: body.Extra.Approval}
 	case causeApprovalTimeout:
 		command = TimeoutApprovalNode{Ref: ref, Actor: actor}
-	case causeMaterialize:
-		command = materializeNode{Ref: ref, Actor: actor, Materialize: body.Extra.Materialize}
 	case runstate.CausePublish:
 		command = publishNode{Ref: ref, Actor: actor, Outcome: body.To, Result: body.Extra.Result}
 	case runstate.CausePublishAttempt:
@@ -276,6 +262,6 @@ func NodeCommandPayloadFor(command NodeCommand) (runstate.NodeCommandPayload, er
 	}
 	c := command.nodeChange()
 	return runstate.NodeCommandPayload{To: c.To, Cause: c.Cause, SourceAttempt: c.SourceAttempt, Extra: runstate.NodeCommandExtra{
-		BodySkipped: c.Extra.BodySkipped, OwnerPolicy: c.Extra.OwnerPolicy, Result: c.Extra.Result, Materialize: c.Extra.Materialize, Approval: c.Extra.Approval, RetryAt: c.Extra.RetryAt, Publication: c.Extra.Publication, ExitedAt: c.Extra.ExitedAt, AdmittedAt: c.Extra.AdmittedAt,
+		OwnerPolicy: c.Extra.OwnerPolicy, Result: c.Extra.Result, Approval: c.Extra.Approval, RetryAt: c.Extra.RetryAt, Publication: c.Extra.Publication, ExitedAt: c.Extra.ExitedAt, AdmittedAt: c.Extra.AdmittedAt,
 	}}, nil
 }

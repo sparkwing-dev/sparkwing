@@ -51,7 +51,7 @@ func TestResultRecordsCommitWithTerminalState(t *testing.T) {
 				t.Fatal(readErr)
 			}
 			if scenario != "success" {
-				assertResultSelectors(t, node, materializedRecords{})
+				assertResultSelectors(t, node, resultSelectors{})
 				if node.Status != runstate.StatusRunning || node.StateSeq != 0 {
 					t.Fatalf("failed attachment ended job: %+v", node)
 				}
@@ -62,7 +62,7 @@ func TestResultRecordsCommitWithTerminalState(t *testing.T) {
 			if node.Status != runstate.StatusDone || node.Outcome != runstate.NodeSuccess {
 				t.Fatalf("successful attachment: %+v", node)
 			}
-			assertResultSelectors(t, node, materializedRecords{Output: &record})
+			assertResultSelectors(t, node, resultSelectors{Output: &record})
 			replayed, err := tenant.TransitionNode(t.Context(), change)
 			if err != nil || !replayed.Replayed {
 				t.Fatalf("result replay: %+v, %v", replayed, err)

@@ -7,7 +7,7 @@ is explicit, and receipts exclude execution inputs and here credentials. Native 
 host, runner and storage composition still needs integration evidence. A passing
 transport test does not establish a working deployment.
 
-Retry intake and reuse still need the controller's transaction adapter. Here
+Retry intake still needs the controller's transaction adapter. Here
 retry handoff also needs the shared host. An incomplete handoff exits 3 and
 identifies the new run instead of reporting that it started.
 
@@ -46,7 +46,7 @@ authority. There is no cache service, Git mirror service or package proxy.
 The controller authorizes logical records and short-lived signed `/data`
 transfers. Physical bytes use filesystem or object storage. Every reference edge
 is authorized. Pipeline binaries are built and cached on the executing machine.
-An explicit cache profile permits only authorized verified-default-branch memo,
+An explicit cache profile permits only authorized verified-default-branch
 artifact and dependency-cache reads. Publication is a separate opt-in operation.
 
 ## Process and deployment boundaries

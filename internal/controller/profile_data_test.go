@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -14,7 +15,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
-	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 )
 
@@ -53,9 +53,9 @@ func TestProfileCacheCredentialFromOrdinaryMember(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hit, err := cache.Memo(t.Context(), blob.MemoKey{Repo: "gh:42", Pipeline: "ci", Job: "build", Hash: runspec.Hash(strings.Repeat("a", 64))}, blob.Budget{Deadline: time.Now().Add(time.Minute)})
-	if err != nil || hit.Found {
-		t.Fatalf("profile-backed cache miss: %+v %v", hit, err)
+	record, err := cache.Depcache(t.Context(), blob.DepcacheKey{Repo: "gh:42", Name: "modules", Key: "lock"}, blob.Budget{Deadline: time.Now().Add(time.Minute)})
+	if !errors.Is(err, blob.ErrNotFound) {
+		t.Fatalf("profile-backed cache miss: %+v %v", record, err)
 	}
 	if err := profile.Close(t.Context()); err != nil {
 		t.Fatal(err)

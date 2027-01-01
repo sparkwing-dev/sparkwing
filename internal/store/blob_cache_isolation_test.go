@@ -33,29 +33,3 @@ func TestRemoteCacheKnownDigestCannotReadAnotherTeam(t *testing.T) {
 		}
 	}
 }
-
-func TestMemoWritersCannotReplaceVerifiedDefaultScope(t *testing.T) {
-	for _, writer := range []string{"manual", "pull_request"} {
-		t.Run(writer, func(t *testing.T) {
-			fixture := blobRecordFixture
-			if writer == "pull_request" {
-				fixture = blobRestoreFixture
-			}
-			s, records, intent := fixture(t)
-			key := plantBlobRestore(t, s, records, intent, blob.KindMemo, "refs/heads/main", restoreFacts("refs/heads/main", true), false)
-			request := blobOutputRequest(intent)
-			request.Key = key
-			if _, err := records.CommitRecord(t.Context(), request); err == nil {
-				t.Fatal("writer replaced the verified default memo")
-			}
-			reader := authorityRoot("remote-cache", "a")
-			reader.Grants = []capability.Grant{capability.DataRead}
-			reader.Data = &capability.DataScope{Use: capability.DataRemoteCache, RepositoryKey: "gh:1", ReadRefs: []string{"refs/heads/main"}, VerifiedDefaultOnly: true}
-			authorityPersist(t, s, reader)
-			hit, err := records.LookupRecord(t.Context(), blob.RecordLookup{Authority: blob.Authority{CapabilityRef: reader.Prefix}, Key: key})
-			if err != nil || !hit.Found || !hit.VerifiedDefault || hit.Record.Digest != intent.Digest {
-				t.Fatalf("default memo changed after refused write: %+v: %v", hit, err)
-			}
-		})
-	}
-}

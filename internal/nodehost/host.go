@@ -99,7 +99,6 @@ type NodeInput struct {
 	processRevoke func() error
 	exitedAt      *time.Time
 	admittedAt    *time.Time
-	bodySkipped   string
 	Storage       StorageBinding
 	Engine        engine.Resolved
 	Accepted      AcceptedRun

@@ -1,7 +1,7 @@
 # TypeScript staging integration gate
 
 This twin asserts staging integration behavior through the TypeScript SDK.
-Independent jobs exercise outputs, children, caches, artifacts, memo reuse and
+Independent jobs exercise outputs, children, caches, artifacts and
 run lifecycle operations. Secrets, OIDC and Docker report skip reasons when
 unavailable.
 
@@ -13,7 +13,7 @@ npm --prefix examples/staging-typescript/.sparkwing test
 
 These checks drive the real SDK host with controlled services. They verify
 output and generator replay, skip predicates, OIDC signature rejection, stale
-cache and artifact rejection, memo reuse assertions and lifecycle cleanup
+cache and artifact rejection and lifecycle cleanup
 registration. Cache storage and run lifecycle still need the pipeline's
 integration run.
 
@@ -22,21 +22,16 @@ pipeline (`sparkwing run example`) is the executable candidate staging gate.
 
 The jobs assert matrix fan-out, typed job and predecessor outputs, generated
 children, scoped secrets, OIDC claims and signatures, dependency cache restore,
-native memo reuse, artifact delivery, Docker output, hooks, approval timeout,
+artifact delivery, Docker output, hooks, approval timeout,
 optional failures, skip conditions and collected failures. Independent jobs run
 in parallel. The cache probe clears stale local files before preparing its seed
 cache. Restored cache and artifact contents must match the current run ID.
 The dependency-cache path includes that ID so the seed saves under a cold key.
 
-`native-memo-reuse-assert` starts the TypeScript `memo-probe` child twice with a
-token unique to the parent run. The child's memoized job returns its producing
-run ID. Both calls must return the same ID, proving the second child reused the
-first child's result.
-
 Lifecycle jobs drive the Go `example-probe` through the CLI and read the API's
 run history and logs. `--go-checkout` defaults to this repository's root.
 `--cli` selects the CLI binary, and `--api-profile` selects a controller profile
-instead of the local controller. Add `--fail-once` to assert failed-only retry.
+instead of the local controller.
 The input `--secret-name` selects the optional declared `EXAMPLE_GATE_SECRET`.
 The Docker job runs on Cloud or runners labeled `docker` or `docker=true`.
 
@@ -50,6 +45,5 @@ gate does not abandon them.
 
 This is a standalone project because Sparkwing chooses one SDK language for
 each `.sparkwing` directory. Its child `weather-report` uses the TypeScript SDK
-too. The SDK supports job memoization. A memoized job can contain a single step,
-but individual steps do not have a separate memo policy. Lifecycle checks use
+too. Lifecycle checks use
 the CLI because the SDK has no run history client.

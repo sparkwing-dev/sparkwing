@@ -11,7 +11,6 @@ const run: RunContext = {
   pipeline: "",
   args: {},
   dryRun: false,
-  noMemo: false,
   runner: { name: "local", type: "local", labels: [] },
   git: new Git("/repo", { repo: "org/repo", branch: "main", commit: "abc" }),
   trigger: { source: "manual" },

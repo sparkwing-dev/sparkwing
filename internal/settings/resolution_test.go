@@ -231,7 +231,7 @@ func TestAcceptedSettingsIgnoreLocalHost(t *testing.T) {
 }
 
 func TestIntakePreservesExplicitRequestSettings(t *testing.T) {
-	values := Values{Options: runspec.Options{ClaimWait: present(time.Hour), AdmissionClass: present("batch"), Checkout: sourceSetting(nodewire.SourceSpec{Tags: ptr(true)}, Origin{}), JobDefaults: runspec.JobExecutionSettings{Retry: present(0), Timeout: present(time.Minute), MemoTTL: present(time.Hour), ApprovalWait: present(time.Duration(0)), NoProgressTimeout: present(time.Duration(0)), RetryBackoff: present(time.Duration(0))}}}
+	values := Values{Options: runspec.Options{ClaimWait: present(time.Hour), AdmissionClass: present("batch"), Checkout: sourceSetting(nodewire.SourceSpec{Tags: ptr(true)}, Origin{}), JobDefaults: runspec.JobExecutionSettings{Retry: present(0), Timeout: present(time.Minute), ApprovalWait: present(time.Duration(0)), NoProgressTimeout: present(time.Duration(0)), RetryBackoff: present(time.Duration(0))}}}
 	options, err := ResolveRequest(Inputs{Context: Context{Submitter: true, NumCPU: 4, Local: true}, Sealed: values})
 	if err != nil {
 		t.Fatal(err)
@@ -243,12 +243,9 @@ func TestIntakePreservesExplicitRequestSettings(t *testing.T) {
 
 func TestCeilingsRefuseWithoutClamping(t *testing.T) {
 	for _, local := range []bool{false, true} {
-		in := Inputs{Context: Context{Submitter: true, Local: local}, Code: Values{Options: runspec.Options{JobDefaults: runspec.JobExecutionSettings{Retry: present(11), MemoTTL: present(31 * 24 * time.Hour)}}}}
+		in := Inputs{Context: Context{Submitter: true, Local: local}, Code: Values{Options: runspec.Options{JobDefaults: runspec.JobExecutionSettings{Retry: present(11)}}}}
 		if _, _, err := Retry(in); err == nil {
 			t.Fatal("excess retry accepted")
-		}
-		if _, _, err := MemoTTL(in); err == nil {
-			t.Fatal("excess memo TTL accepted")
 		}
 	}
 }

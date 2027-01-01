@@ -36,7 +36,6 @@ func (pipeline) Plan(ctx context.Context, plan *sparkwing.Plan, in inputs, _ spa
 	job.Verify(func(context.Context) error { return nil })
 	job.AfterRun(func(context.Context, error) {})
 	job.SkipIf(func(context.Context) bool { return false })
-	job.Memo(func(context.Context) (sparkwing.MemoValue, error) { return sparkwing.MemoValue("fixture-key"), nil })
 	job.Generate(func(_ context.Context, expansion *sparkwing.Plan) error {
 		sparkwing.Job(expansion, "generated", func(context.Context) error { return nil })
 		return nil

@@ -41,9 +41,7 @@ type dataTransactions struct {
 	lookup                                     blob.RecordLookup
 	lookupResult                               blob.RecordLookupResult
 	record                                     blob.CommitRecordRequest
-	memo                                       blob.MemoLookup
 	depcache                                   blob.DepcacheLookup
-	copy                                       blob.CopyMemoRequest
 }
 
 func (f *dataTransactions) CommitRecord(_ context.Context, r blob.CommitRecordRequest) (blob.Record, error) {
@@ -52,22 +50,10 @@ func (f *dataTransactions) CommitRecord(_ context.Context, r blob.CommitRecordRe
 	return blob.Record{Key: r.Key, Digest: r.Digest, Source: r.Source}, f.settleErr
 }
 
-func (f *dataTransactions) LookupMemo(_ context.Context, r blob.MemoLookup) (blob.MemoHit, error) {
-	*f.events = append(*f.events, "memo")
-	f.memo = r
-	return blob.MemoHit{Found: true}, f.lookupErr
-}
-
 func (f *dataTransactions) LookupDepcache(_ context.Context, r blob.DepcacheLookup) (blob.DepcacheHit, error) {
 	*f.events = append(*f.events, "depcache")
 	f.depcache = r
 	return blob.DepcacheHit{Found: true}, f.lookupErr
-}
-
-func (f *dataTransactions) CopyMemo(_ context.Context, r blob.CopyMemoRequest) (blob.MemoHit, error) {
-	*f.events = append(*f.events, "copy")
-	f.copy = r
-	return blob.MemoHit{Found: true}, f.settleErr
 }
 
 func TestDataRecordRequiresEveryReferenceEdge(t *testing.T) {
@@ -114,53 +100,20 @@ func TestDataRecordRequiresEveryReferenceEdge(t *testing.T) {
 	}
 }
 
-func TestDataCacheOperationsPreserveBoundAuthorityAndDestination(t *testing.T) {
+func TestDataCacheOperationsPreserveBoundAuthority(t *testing.T) {
 	a := dataAuthorized()
 	s, f, _, _, _ := dataControllerFixture(a)
 	binding, err := s.BindData(t.Context(), a)
 	if err != nil {
 		t.Fatal(err)
 	}
-	memo := blob.MemoLookup{Authority: binding.Authority, Key: blob.MemoKey{Repo: "gh:12", Ref: fixtureMainRef, Pipeline: "build", Job: "job", Hash: "memo-hash"}, Budget: blob.Budget{Deadline: time.Unix(42, 0)}}
-	if _, err := binding.Records.LookupMemo(t.Context(), memo); err != nil || f.memo != memo {
-		t.Fatalf("memo=%+v err=%v", f.memo, err)
-	}
-	depcache := blob.DepcacheLookup{Authority: binding.Authority, Key: blob.DepcacheKey{Repo: "gh:12", Ref: memo.Key.Ref, Name: "go", Key: "sum"}, Budget: memo.Budget}
+	depcache := blob.DepcacheLookup{Authority: binding.Authority, Key: blob.DepcacheKey{Repo: "gh:12", Ref: fixtureMainRef, Name: "go", Key: "sum"}, Budget: blob.Budget{Deadline: time.Unix(42, 0)}}
 	if _, err := binding.Records.LookupDepcache(t.Context(), depcache); err != nil || f.depcache != depcache {
 		t.Fatalf("depcache=%+v err=%v", f.depcache, err)
 	}
-	copy := blob.CopyMemoRequest{Lookup: memo, Destination: binding.Authority.Attempt.Value}
-	if _, err := binding.Records.CopyMemo(t.Context(), copy); err != nil || f.copy != copy {
-		t.Fatalf("copy=%+v err=%v", f.copy, err)
-	}
-	copy.Destination.NodeID = "sibling"
-	if _, err := binding.Records.CopyMemo(t.Context(), copy); err == nil {
-		t.Fatal("copied memo into sibling")
-	}
-	copy.Destination = binding.Authority.Attempt.Value
-	copy.Lookup.Key.Ref.Ref = "unreadable-ref"
-	if _, err := binding.Records.CopyMemo(t.Context(), copy); err == nil {
-		t.Fatal("copied memo from an unauthorized ref")
-	}
-	memo.Key.Repo = "gh:13"
-	if _, err := binding.Records.LookupMemo(t.Context(), memo); err == nil {
-		t.Fatal("read memo from foreign repository")
-	}
-}
-
-func TestDataMemoCopyRequiresReadAndWriteAtTheBoundInterface(t *testing.T) {
-	for _, grant := range []capability.Grant{capability.DataRead, capability.DataWrite} {
-		a := dataAuthorized()
-		a.Access.Grants = []capability.Grant{grant}
-		s, _, _, _, events := dataControllerFixture(a)
-		binding, err := s.BindData(t.Context(), a)
-		if err != nil {
-			t.Fatal(err)
-		}
-		request := blob.CopyMemoRequest{Lookup: blob.MemoLookup{Authority: binding.Authority, Key: blob.MemoKey{Repo: "gh:12", Ref: binding.Authority.Ref.Scope, Pipeline: "build", Job: "job", Hash: "hash"}}, Destination: binding.Authority.Attempt.Value}
-		if _, err := binding.Records.CopyMemo(t.Context(), request); err == nil || slices.Contains(*events, "copy") {
-			t.Fatalf("single grant %s copied memo: %v %v", grant, err, *events)
-		}
+	depcache.Key.Repo = "gh:13"
+	if _, err := binding.Records.LookupDepcache(t.Context(), depcache); err == nil {
+		t.Fatal("read a dependency cache from a foreign repository")
 	}
 }
 
@@ -290,10 +243,6 @@ func (f *dataObjects) VerifyManifest(context.Context, string, blob.Digest, []blo
 func (f *dataObjects) ReadManifest(context.Context, string, blob.Digest) ([]blob.Member, error) {
 	*f.events = append(*f.events, "read-manifest")
 	return nil, blob.ErrNotFound
-}
-
-func (f *dataObjects) VerifyBlob(context.Context, blob.Blob) error {
-	return blob.ErrNotFound
 }
 
 func (f *dataObjects) DeleteObject(context.Context, string) error {
@@ -643,7 +592,7 @@ func TestDataOwnerAndPublicationUploadsHaveNoSyntheticAttempt(t *testing.T) {
 			if _, err := binding.Records.CommitRecord(t.Context(), blob.CommitRecordRequest{Authority: binding.Authority, Source: upload, Key: key, Digest: dataDigest()}); err != nil {
 				t.Fatal(err)
 			}
-			key.Kind = blob.KindMemo
+			key.Kind = blob.KindDepcache
 			_, err = binding.Records.CommitRecord(t.Context(), blob.CommitRecordRequest{Authority: binding.Authority, Source: upload, Key: key, Digest: dataDigest()})
 			assertPolicyCode(t, err, hosterr.Forbidden)
 		})

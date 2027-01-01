@@ -38,7 +38,7 @@ func (h *host) Close() error
 func (h *host) ContainsSecret(id string) bool
 func (h *host) Context(ctx context.Context) context.Context
 func (h *host) Eval(ctx context.Context, p *sparkwing.Plan, job, closure string, input json.RawMessage) (json.RawMessage, error)
-func (h *host) Latest(ctx context.Context, p, j string, _ time.Duration, _, _ bool) (json.RawMessage, error)
+func (h *host) Latest(ctx context.Context, p, j string, _ time.Duration, _ bool) (json.RawMessage, error)
 func (h *host) Mask(ctx context.Context, value string) error
 func (h *host) Masks() []string
 func (h *host) OIDC(ctx context.Context, a string) (string, error)

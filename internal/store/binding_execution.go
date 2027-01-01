@@ -55,11 +55,6 @@ func bindingDeclaredReadTx(ctx context.Context, tx *storeTx, c capability.Capabi
 			return bindingRefusal()
 		}
 		reference := capability.PipelineReferenceTarget{Pipeline: run.Request.Request.Pipeline, JobID: target.NodeID, FromAnyRun: !run.Request.Provenance.DefaultBranchWork() || run.Request.Request.Mode == runspec.IntakePublish}
-		if reference.FromAnyRun {
-			if reference.FromProvenRun, err = provenAtCommitForReaderTx(ctx, tx, Team(c.Team), b.RunID, run); err != nil {
-				return err
-			}
-		}
 		return bindingPipelineReferenceTx(ctx, tx, c, reference)
 	}
 	if b.RunID == "" || b.RunID != target.RunID || target.NodeID == "" {
@@ -156,7 +151,7 @@ func bindingPipelineReferenceTx(ctx context.Context, tx *storeTx, c capability.C
 			return err
 		}
 		for _, ref := range spec.References {
-			if target.AdmittedBy(ref.FromAnyRun, ref.FromProvenRun) && ref.Pipeline == target.Pipeline && ref.Job != "" && (target.JobID == "" || target.JobID == ref.Job) {
+			if target.AdmittedBy(ref.FromAnyRun) && ref.Pipeline == target.Pipeline && ref.Job != "" && (target.JobID == "" || target.JobID == ref.Job) {
 				return nil
 			}
 		}

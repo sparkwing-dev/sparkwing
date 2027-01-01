@@ -20,7 +20,7 @@ func TestEngineReportedFailureReachesRecovery(t *testing.T) {
 	engineSQL(t, server.Store, `INSERT INTO nodes(team,run_id,node_id,status,ready_at,spec_json,execution_json) VALUES ('a','run','job','pending',1,?,?)`, []byte(`{"id":"job"}`), []byte(`{}`))
 	engineAcceptedFixturePlan(t, server, "a", "run", "job", "recovery")
 	engineSQL(t, server.Store, `INSERT INTO nodes(team,run_id,node_id,status,spec_json,execution_json) VALUES ('a','run','recovery','pending',?,?)`, []byte(`{"id":"recovery","on_failure_of":"job"}`), []byte(`{}`))
-	claim, err := server.ReconcileJob(t.Context(), owner, controllerwire.ReconcileRequest{Policy: "none"})
+	claim, err := server.ReconcileJob(t.Context(), owner, controllerwire.ReconcileRequest{})
 	if err != nil || claim.Fence == nil {
 		t.Fatalf("claim: %+v, %v", claim, err)
 	}

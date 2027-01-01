@@ -20,7 +20,7 @@ func TestLocalPublicationReadsTenDistinctManifests(t *testing.T) {
 	records.manifests = manifests
 	{
 		records := &blobRecords{manifests: manifests}
-		s.resultRecords, s.materializations = records, records
+		s.resultRecords = records
 	}
 	for i, intent := range intents {
 		intent.Digest = blob.Digest(fmt.Sprintf("%064x", i+1))
@@ -48,7 +48,7 @@ func TestLocalPublicationReadsTenDistinctManifests(t *testing.T) {
 				calls[digest]++
 			}
 		}}}
-		s.resultRecords, s.materializations = records, records
+		s.resultRecords = records
 	}
 	publication, err := records.tenant.ReadLocalPublication(t.Context(), "run")
 	if err != nil {

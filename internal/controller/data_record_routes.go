@@ -34,9 +34,6 @@ func (s *Server) handleDataRecordCommit(w http.ResponseWriter, r *http.Request, 
 	if request.ManifestDigest != nil {
 		commit.ManifestDigest = runspec.Optional[blob.Digest]{Set: true, Value: *request.ManifestDigest}
 	}
-	if request.ExpiresAt != nil {
-		commit.ExpiresAt = runspec.Optional[time.Time]{Set: true, Value: *request.ExpiresAt}
-	}
 	manifest := commit.ManifestDigest.Value
 	if key.Kind == blob.KindManifest {
 		manifest = commit.Digest
@@ -54,7 +51,7 @@ func (s *Server) handleDataRecordCommit(w http.ResponseWriter, r *http.Request, 
 
 func validateDataRecordRequest(request controllerwire.DataRecordWriteRequest) error {
 	if !slices.Contains(blob.Kinds, request.Kind) || request.Name == "" || !validDataDigest(request.Digest) ||
-		request.ManifestDigest != nil && !validDataDigest(*request.ManifestDigest) || request.ExpiresAt != nil && request.ExpiresAt.IsZero() {
+		request.ManifestDigest != nil && !validDataDigest(*request.ManifestDigest) {
 		return invalidEngineBody("record requires a known kind, name and SHA-256 digests")
 	}
 	if len(request.Members) != 0 && request.Kind != blob.KindManifest && request.ManifestDigest == nil {

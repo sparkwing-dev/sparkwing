@@ -24,7 +24,6 @@ func TestNodeCommandPayloadRejectsConflictingPayload(t *testing.T) {
 		OwnerPolicyNode{Ref: ref, Actor: actor, Outcome: runstate.NodeFailed, OwnerPolicy: &runstate.OwnerPolicyResult{}},
 		OpenApprovalNode{Ref: ref, Actor: actor},
 		ResolveApprovalNode{Ref: ref, Actor: actor, Outcome: runstate.NodeSuccess},
-		materializeNode{Ref: ref, Actor: actor},
 		publishNode{Ref: ref, Actor: actor, Outcome: runstate.NodeSuccess},
 		publishNodeAttempt{Ref: ref, Actor: actor},
 		RevokeNode{Ref: ref, Actor: actor},
@@ -43,10 +42,10 @@ func TestNodeCommandPayloadRejectsConflictingPayload(t *testing.T) {
 		if gotRef, gotActor := NodeCommandAuthority(rebuilt); gotRef != ref || gotActor.Kind != actor.Kind {
 			t.Fatal("transport changed bound authority")
 		}
-		if body.Cause == causeMaterialize {
-			body.Extra.Result = &runstate.NodeResult{}
+		if body.Cause == runstate.CausePublishAttempt {
+			body.Extra.Approval = &runstate.ApprovalResolution{}
 		} else {
-			body.Extra.Materialize = &runstate.MaterializeSource{}
+			body.Extra.Publication = &runspec.PublishedAttempt{}
 		}
 		if _, err := NodeCommandFromPayload(body, ref, actor); err == nil {
 			t.Fatalf("%T accepted another command's payload", command)

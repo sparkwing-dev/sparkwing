@@ -86,6 +86,7 @@ func FuzzRetryRunRateUsesRetrierIdentity(f *testing.F) {
 			t.Fatal(err)
 		}
 		request.Request.Lineage = runspec.Lineage{RetryOf: source.RunID}
+		request.RetryMode = "all"
 		request.IdempotencyKey = "first"
 		first, err := tenant.AdmitRun(t.Context(), request)
 		if err != nil {

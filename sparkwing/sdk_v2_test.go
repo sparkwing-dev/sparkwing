@@ -3,7 +3,6 @@ package sparkwing
 import (
 	"context"
 	"encoding/json"
-	"reflect"
 	"testing"
 	"time"
 
@@ -13,7 +12,7 @@ import (
 func TestV2Declarations(t *testing.T) {
 	p := NewPlan().Priority(0).ClaimWait(0).Checkout(Checkout{Tags: new(bool)})
 	n := Job(p, "build", func(context.Context) error { return nil }).
-		Memo(func(context.Context) (MemoValue, error) { return MemoKey("build"), nil }, MemoTTL(0)).
+		Memo(func(context.Context) (MemoValue, error) { return MemoKey("build"), nil }).
 		Cache(Npm()).Artifacts("dist/**").Env("MODE", "test").Env("CUSTOM_RUNTIME", "x", Startup()).Env("NODE_OPTIONS", "x").
 		Retry(0, Backoff(time.Second)).Timeout(0)
 	generated := n.Generate(func(_ context.Context, p *Plan) error {
@@ -26,7 +25,7 @@ func TestV2Declarations(t *testing.T) {
 		t.Fatalf("missing explicit settings: %+v", doc)
 	}
 	j := doc.Jobs[0]
-	if j.Memo == nil || j.Memo.TTLMS == nil || *j.Memo.TTLMS != 0 || j.TimeoutMS == nil || j.Retry == nil {
+	if j.Memo == nil || j.TimeoutMS == nil || j.Retry == nil {
 		t.Fatalf("lost presence: %+v", j)
 	}
 	if len(j.Caches) != 1 || len(j.Artifacts) != 1 || j.Env["MODE"].Startup || !j.Env["CUSTOM_RUNTIME"].Startup || j.Env["NODE_OPTIONS"].Startup {
@@ -51,21 +50,6 @@ func TestJobCoresDeclaration(t *testing.T) {
 		}
 	}()
 	Job(p, "tiny", func(context.Context) error { return nil }).Cores(0.1)
-}
-
-func TestMemoKeyBoundaries(t *testing.T) {
-	if reflect.DeepEqual(MemoKey("ab", "c"), MemoKey("a", "bc")) {
-		t.Fatal("ambiguous key")
-	}
-	if !reflect.DeepEqual(MemoKey("value"), MemoKey("value")) {
-		t.Fatal("unstable key")
-	}
-	if MemoKey("memo:none") == NoMemo {
-		t.Fatal("literal part bypassed memoization")
-	}
-	if MemoKey(NoMemo) != NoMemo {
-		t.Fatal("NoMemo did not propagate")
-	}
 }
 
 func TestGeneratedCodeExecutesAndReplays(t *testing.T) {

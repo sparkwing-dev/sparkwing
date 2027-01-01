@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
 
+	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 )
 
@@ -83,5 +85,17 @@ func TestRunnerFlagCloudSelectsTheCloudClass(t *testing.T) {
 		if got := runnerFlagSelection(flag); got != want {
 			t.Errorf("--runner %s = %+v, want %+v", flag, got, want)
 		}
+	}
+}
+
+func TestPipelineTriggerRefusesTrusted(t *testing.T) {
+	inv, err := clisurface.Parse("sparkwing", []string{"pipeline", "trigger", "build", "--profile", "cloud", "--trusted"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = runTriggerCommand(t.Context(), inv, io.Discard, nil, nil)
+	var usage *clisurface.UsageError
+	if !errors.As(err, &usage) || usage.Message != "--trusted is not available in this version: a run cannot be looked up as proven at a commit. Use --runner NAME to run on your own runner" {
+		t.Fatalf("pipeline trigger --trusted: %v", err)
 	}
 }

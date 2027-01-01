@@ -525,7 +525,7 @@ func ProvenanceReferenceModel(t *testing.T, open func(*testing.T) *Store) {
 			admit: func(t *testing.T, s *Store) (*Tenant, string) {
 				tenant, source := appReference(t, s, "refs/heads/main", referenceMain, "")
 				bob := referenceMember(t, s, "bob", RoleEditor)
-				result, err := tenant.AdmitRun(t.Context(), IntakeRequest{Authority: bob.Authority, Request: runspec.Request{Version: 1, Team: "a", Lineage: runspec.Lineage{RetryOf: source}}})
+				result, err := tenant.AdmitRun(t.Context(), IntakeRequest{RetryMode: "all", Authority: bob.Authority, Request: runspec.Request{Version: 1, Team: "a", Lineage: runspec.Lineage{RetryOf: source}}})
 				if err != nil {
 					t.Fatal(err)
 				}

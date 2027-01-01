@@ -93,9 +93,8 @@ every editor. Put deploy credentials behind `sparkwing secrets set --only-on <po
 
 ### Approvals are a workflow step, not a security control
 
-An approval pauses a run until someone answers, and the run's own author can approve it. A retry of only the failed
-jobs re-runs an approval-gated job without asking again. Protect deploys with reserved pools as above, not with
-approvals.
+An approval pauses a run until someone answers, and the run's own author can approve it. Protect deploys with
+reserved pools as above, not with approvals.
 
 ## Runners
 

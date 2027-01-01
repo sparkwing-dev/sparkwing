@@ -25,7 +25,7 @@ func TestLocalHostReportsObservedExitToRestartedController(t *testing.T) {
 	if _, err := tenant.TransitionNode(t.Context(), store.ReadyNode{Ref: ref, Actor: actor}); err != nil {
 		t.Fatal(err)
 	}
-	claim, err := tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: actor, Policy: runstate.SourceNone})
+	claim, err := tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: actor})
 	if err != nil || claim.Kind != runstate.Execute {
 		t.Fatalf("award = %+v: %v", claim, err)
 	}

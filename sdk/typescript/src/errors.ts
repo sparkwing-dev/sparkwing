@@ -88,3 +88,7 @@ export function string(value: unknown, label: string): string {
   if (typeof value !== "string" || value === "") throw failure("bad_request", `${label} must be a nonempty string`);
   return value;
 }
+// safety: a proven reference must fail rather than read another run.
+export function provenRunUnavailable(): SDKError {
+  return failure("sdk_error", "fromProvenRunAtCommit: looking up a run proven at this commit is not available in this version");
+}

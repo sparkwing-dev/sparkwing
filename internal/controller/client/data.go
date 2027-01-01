@@ -193,9 +193,6 @@ func (c *dataClient) CommitRecord(ctx context.Context, input blob.CommitRecordRe
 	if input.ManifestDigest.Set {
 		body.ManifestDigest = &input.ManifestDigest.Value
 	}
-	if input.ExpiresAt.Set {
-		body.ExpiresAt = &input.ExpiresAt.Value
-	}
 	for _, member := range input.Members {
 		body.Members = append(body.Members, wire.DataMember{Digest: member.Digest, Path: member.Path, Size: member.Size, Mode: member.Mode})
 	}
@@ -220,10 +217,6 @@ func decodeDataRecord(r wire.DataRecord, team string) blob.Record {
 		record.ExpiresAt = runspec.Optional[time.Time]{Set: true, Value: *r.ExpiresAt}
 	}
 	return record
-}
-
-func (c *dataClient) LookupMemo(ctx context.Context, input blob.MemoLookup) (blob.MemoHit, error) {
-	return c.memo(ctx, input, "lookup")
 }
 
 func (c *dataClient) LookupDepcache(ctx context.Context, input blob.DepcacheLookup) (blob.DepcacheHit, error) {
@@ -280,60 +273,6 @@ func (c *dataClient) LookupDepcache(ctx context.Context, input blob.DepcacheLook
 		return blob.DepcacheHit{}, dataProtocolError("cache lookup changed selected key or digest")
 	}
 	return blob.DepcacheHit{Found: true, Record: record, Source: result.Source}, nil
-}
-
-func (c *dataClient) CopyMemo(ctx context.Context, input blob.CopyMemoRequest) (blob.MemoHit, error) {
-	if !input.Lookup.Authority.Attempt.Set || input.Destination != input.Lookup.Authority.Attempt.Value {
-		return blob.MemoHit{}, localHostClientRefusal()
-	}
-	return c.memo(ctx, input.Lookup, "copy")
-}
-
-func (c *dataClient) memo(ctx context.Context, input blob.MemoLookup, operation string) (blob.MemoHit, error) {
-	if err := c.checkAuthority(input.Authority); err != nil {
-		return blob.MemoHit{}, err
-	}
-	a, key := input.Authority, input.Key
-	team := a.Attempt.Value.Team
-	if team == "" && a.Upload.Set {
-		team = a.Upload.Value.Team
-	}
-	if team == "" || key.Repo != a.Repo || key.Ref != a.Ref.Scope || key.Pipeline == "" || key.Job == "" || key.Hash == "" {
-		return blob.MemoHit{}, localHostClientRefusal()
-	}
-	var result wire.DataMemoLookupResult
-	body := wire.DataMemoLookupRequest{Pipeline: key.Pipeline, Job: key.Job, Hash: key.Hash, Deadline: dataDeadline(input.Budget)}
-	if err := c.withBudget(ctx, input.Budget, func(ctx context.Context) error { return c.post(ctx, "memo/"+operation, "", body, &result) }); err != nil {
-		return blob.MemoHit{}, err
-	}
-	if !result.Found {
-		if result.Output != nil || result.Manifest != nil || len(result.Members) != 0 || result.Reader != nil {
-			return blob.MemoHit{}, dataProtocolError("missing memo includes a payload")
-		}
-		return blob.MemoHit{}, nil
-	}
-	if result.Reader == nil || *result.Reader != a.Attempt.Value || result.Output == nil && result.Manifest == nil || result.Manifest == nil && len(result.Members) != 0 {
-		return blob.MemoHit{}, dataProtocolError("memo differs from its authenticated reader or declared references")
-	}
-	for _, digest := range []*blob.Digest{result.Output, result.Manifest} {
-		if digest != nil && !dataDigestValid(*digest) {
-			return blob.MemoHit{}, dataProtocolError("memo result has an invalid digest")
-		}
-	}
-	hit := blob.MemoHit{Found: true, ReadSet: blob.ReadSet{Reader: *result.Reader}, Members: make([]blob.Member, 0, len(result.Members))}
-	if result.Output != nil {
-		hit.Output = runspec.Optional[blob.Digest]{Set: true, Value: *result.Output}
-	}
-	if result.Manifest != nil {
-		hit.Manifest = runspec.Optional[blob.Digest]{Set: true, Value: *result.Manifest}
-	}
-	for _, m := range result.Members {
-		if !dataDigestValid(m.Digest) || m.Path == "" || m.Size < 0 {
-			return blob.MemoHit{}, dataProtocolError("memo member has invalid file metadata")
-		}
-		hit.Members = append(hit.Members, blob.Member{Team: team, ManifestDigest: hit.Manifest.Value, Digest: m.Digest, Path: m.Path, Size: m.Size, Mode: m.Mode})
-	}
-	return hit, nil
 }
 
 func dataDigestValid(digest blob.Digest) bool {

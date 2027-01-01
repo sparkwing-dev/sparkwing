@@ -42,7 +42,7 @@ func secretResolverFromContext(ctx context.Context) secretResolver {
 // ctx. Errors when no resolver is installed, the source can't produce
 // a value, or the entry exists but was stored with masked=false (use
 // Variable for those). Declare the name during describe before resolving it
-// from a step body or memo key function.
+// from a step body.
 //
 //	token, err := sparkwing.Secret(ctx, "ARGOCD_TOKEN")
 //	if err != nil { return err }
@@ -54,7 +54,7 @@ func Secret(ctx context.Context, name string) (string, error) {
 func resolveValue(ctx context.Context, caller, name string) (string, bool, error) {
 	r := secretResolverFromContext(ctx)
 	if r == nil {
-		return "", false, fmt.Errorf("sparkwing: %s: no resolver installed -- %s can only be called from step bodies or memo key functions, not from Plan() (resolver is attached at dispatch time)", caller, caller)
+		return "", false, fmt.Errorf("sparkwing: %s: no resolver installed -- %s can only be called from step bodies, not from Plan() (resolver is attached at dispatch time)", caller, caller)
 	}
 	v, masked, err := r.resolve(sdkserve.WithSecretClass(ctx, caller == "Variable"), name)
 	if err != nil {

@@ -185,7 +185,7 @@ func renderTrustMatrix(t *testing.T, rows []trustMatrixRow) string {
 	// A verified default-branch record lets unverified runs of the repository learn
 	// the default branch they may read, as sealProvenanceTx does at intake.
 	seed(`INSERT INTO blobs(team,digest,size,created_at) VALUES (?,?,1,?)`, matrixTeam, "sha256:"+strings.Repeat("0", 64), now)
-	seed(`INSERT INTO blob_records(team,kind,scope,name,digest,repo_key,ref_scope,uploader_principal,provenance,source_identity_json,source_kind,source_run_id,verified_ref,verified_default_branch,ref_facts_json,created_at) VALUES (?,'memo','s','n',?,?,'refs/heads/main','p','cloud',?,'job','r',1,1,?,?)`, matrixTeam, "sha256:"+strings.Repeat("0", 64), string(matrixRepo), []byte(`{}`), []byte(`{}`), now)
+	seed(`INSERT INTO blob_records(team,kind,scope,name,digest,repo_key,ref_scope,uploader_principal,provenance,source_identity_json,source_kind,source_run_id,verified_ref,verified_default_branch,ref_facts_json,created_at) VALUES (?,'output','s','n',?,?,'refs/heads/main','p','cloud',?,'job','r',1,1,?,?)`, matrixTeam, "sha256:"+strings.Repeat("0", 64), string(matrixRepo), []byte(`{}`), []byte(`{}`), now)
 
 	dialects := matrixDialects(t)
 	sealed := map[string]runspec.SealedRequest{}

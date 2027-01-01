@@ -67,7 +67,7 @@ func TestLocalAcceptedPlanReconcilesIndependentJobAwards(t *testing.T) {
 	var first string
 	for _, id := range []runspec.NodeID{"first", "second"} {
 		ref := runspec.NodeRef{RunID: runspec.RunID(admitted.RunID), NodeID: id}
-		result, err := tenant.ReconcileNode(ctx, ReconcileRequest{Ref: ref, Actor: actor, Policy: runstate.SourceNone})
+		result, err := tenant.ReconcileNode(ctx, ReconcileRequest{Ref: ref, Actor: actor})
 		if err != nil || result.Kind != runstate.Execute || result.Claim == nil {
 			t.Fatalf("claim %s: kind=%v err=%v", id, result.Kind, err)
 		}
@@ -134,7 +134,7 @@ func testOwnerGroupWait(t *testing.T, scope string, duration time.Duration, expi
 		}
 	}
 	claim := func(id string) runstate.ReconciledNode {
-		r, err := tenant.ReconcileNode(ctx, ReconcileRequest{Ref: runspec.NodeRef{RunID: runspec.RunID(admitted.RunID), NodeID: runspec.NodeID(id)}, Actor: actor, Policy: runstate.SourceNone})
+		r, err := tenant.ReconcileNode(ctx, ReconcileRequest{Ref: runspec.NodeRef{RunID: runspec.RunID(admitted.RunID), NodeID: runspec.NodeID(id)}, Actor: actor})
 		if err != nil {
 			t.Fatal(err)
 		}

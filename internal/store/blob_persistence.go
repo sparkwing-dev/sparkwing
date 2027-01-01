@@ -79,7 +79,6 @@ type blobActor struct {
 	// safety: prepared artifacts cross worker host partitions within a sealed run or its exact-source child.
 	preparedFacts blob.RefFacts
 	request       runspec.Request
-	owner         *runstate.Actor
 	authority     blob.Authority
 	source        blob.UploadIdentity
 	capability    capability.Capability
@@ -317,7 +316,6 @@ func requireBlobTx(ctx context.Context, tx *storeTx, team Team, digest blob.Dige
 	return size, err
 }
 
-func blobIsCache(kind blob.Kind) bool         { return kind == blob.KindMemo || kind == blob.KindDepcache }
 func blobLocalRepo(repo runspec.RepoKey) bool { return strings.HasPrefix(string(repo), "local:") }
 
 func commitBlobBytesTx(ctx context.Context, tx *storeTx, team Team, object blob.Blob, reserved int64) (int64, error) {
@@ -347,7 +345,7 @@ func commitBlobBytesTx(ctx context.Context, tx *storeTx, team Team, object blob.
 }
 
 func blobCacheRepositoryAllowed(a blobActor, kind blob.Kind) bool {
-	return !blobLocalRepo(a.authority.Repo) || blobIsCache(kind) && a.capability.Subject.Kind == capability.SubjectLocal && a.capability.Data.Use == capability.DataClaim
+	return !blobLocalRepo(a.authority.Repo) || kind == blob.KindDepcache && a.capability.Subject.Kind == capability.SubjectLocal && a.capability.Data.Use == capability.DataClaim
 }
 
 // runRefFacts is the one owner of a run's data scope on one host: the scope it
@@ -390,16 +388,6 @@ func scopeHost(scope blob.RefScope) string {
 	}
 	host, _, _ := strings.Cut(scope.Writer, "/")
 	return host
-}
-
-// scopeAcceptsCopy reports whether a record written under source may be
-// republished under dest: the same scope, or a record copied down from the
-// unpartitioned scope (written by fresh hosts and by persistent hosts on a
-// high_trust team) into the same writer's host scope of the same ref. A record
-// never moves to a more trusted scope.
-func scopeAcceptsCopy(dest, source blob.RefScope) bool {
-	host := scopeHost(dest)
-	return source == dest || host != "" && scopeHost(source) == "" && hostScope(source, host) == dest
 }
 
 func provenanceRefFacts(sealed runspec.SealedRequest) (blob.RefFacts, error) {
@@ -450,7 +438,7 @@ func hostScope(scope blob.RefScope, host string) blob.RefScope {
 // safety: a run reads its own scope, its writer's default-branch scope, then the verified
 // default branch and a pull request's base; any other record outside its own scope must be verified.
 // Each entry is a general read grant: declared references and record reads accept the
-// writer-default scope too, not only memo and depcache.
+// writer-default scope too, not only depcache.
 func readScopes(facts blob.RefFacts, writerDefault string) []string {
 	scopes := []string{facts.Scope.CapabilityScope()}
 	for _, ref := range []string{writerDefault, facts.DefaultBranch, facts.PullRequestBase.Value} {

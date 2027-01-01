@@ -101,11 +101,6 @@ func RecordNamespace(key RecordKey) (string, error) {
 	}
 	s := key.Scope
 	switch key.Kind {
-	case KindMemo:
-		if !validDigest(Digest(s.Key)) {
-			return "", fmt.Errorf("invalid memo hash")
-		}
-		return scopedNamespace(key.Kind, string(s.Repo), s.Ref, s.Pipeline, s.Job, s.Key)
 	case KindDepcache:
 		return DepcacheNamespace(DepcacheKey{Repo: s.Repo, Ref: s.Ref, Name: key.Name, Key: s.Key})
 	default:
@@ -157,11 +152,6 @@ func ResolveWriteKey(a Authority, intent WriteScopeIntent) (RecordKey, error) {
 		return RecordKey{}, err
 	}
 	return key, nil
-}
-
-// MaterializedRecordKey identifies a committed result without inventing an execution attempt.
-func MaterializedRecordKey(team, run, job string, seq int64, repo runspec.RepoKey, ref RefScope, pipeline string, kind Kind) RecordKey {
-	return RecordKey{Team: team, Kind: kind, Scope: Scope{Repo: repo, Ref: ref, Pipeline: pipeline, Job: job, Key: fmt.Sprintf("%s/result/%d", run, seq)}, Name: "result"}
 }
 
 // PreparedRecordKey identifies the pipeline executable sealed for one run.

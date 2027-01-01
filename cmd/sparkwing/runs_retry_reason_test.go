@@ -21,7 +21,7 @@ func retryWithEnv(t *testing.T, env map[string]string, args ...string) ([]contro
 	resolve := func(context.Context, string) (retryConnection, error) {
 		return retryConnection{Controller: c, close: func() {}}, nil
 	}
-	inv, err := clisurface.Parse("sparkwing", append([]string{"runs", "retry", "--run", "source", "--failed", "-o", "plain"}, args...))
+	inv, err := clisurface.Parse("sparkwing", append([]string{"runs", "retry", "--run", "source", "--all-jobs", "-o", "plain"}, args...))
 	if err != nil {
 		return nil, err
 	}

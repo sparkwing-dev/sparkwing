@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
-  definePipeline, dir, docker, ExecError, main, parts, SDKError, workDir,
+  definePipeline, dir, docker, ExecError, main, SDKError, workDir,
 } from "../../../sdk/typescript/src/index.ts";
 import type { CleanupRegistration, Context, Job, Plan } from "../../../sdk/typescript/index.d.ts";
 
@@ -32,7 +32,6 @@ interface RunDetail {
   id: string;
   status: string;
   jobs: { id: string; status: string; outcome?: string; attempt: number }[];
-  retry?: { mode: string; reused: string[] };
 }
 
 function lastDetail(text: string): RunDetail {
@@ -180,14 +179,6 @@ function nativeAssertions(plan: Plan, runID: string): Job<unknown>[] {
     assert.equal(await readFile(join(workDir(), cacheDirectory, "value"), "utf8"), ctx.run.id);
   }).needs(clear).cache(cache));
 
-  checks.push(plan.job("native-memo-reuse-assert", async (ctx) => {
-    const options = { inputs: { token: `${ctx.run.id}-ts-native-memo` } };
-    const first = await ctx.runPipeline<{ run: string }>("memo-probe", "memo", options);
-    const second = await ctx.runPipeline<{ run: string }>("memo-probe", "memo", options);
-    assert.ok(first.run, "memo seed must return its child run ID");
-    assert.equal(second.run, first.run, "second TypeScript child must reuse the first child's memo output");
-  }).startsChildren("memo-probe").timeout(90_000));
-
   const artifacts = plan.job("artifacts-produce", async (ctx) => {
     await mkdir(join(workDir(), ".sparkwing/cache"), { recursive: true });
     await writeFile(join(workDir(), artifactFile), ctx.run.id);
@@ -233,15 +224,6 @@ function lifecycleAssertions(plan: Plan): Job<unknown>[] {
     const history = await cli(ctx, "runs", "list", "--pipeline", "example-probe", profile(ctx), "-o", "plain", "--limit", "100");
     assert.ok(history.split(/\s+/).includes(run.id), "completed probe must appear in run history");
   }).timeout(90_000));
-  checks.push(plan.job("failed-only-retry-assert", async (ctx) => {
-    const original = await trigger(ctx, `${ctx.run.id}-ts-retry`, "--fail-once");
-    assert.equal((await awaitProbe(ctx, original)).status, "failed");
-    const id = (await cli(ctx, "runs", "retry", "--run", original.id, "--failed", profile(ctx), "-o", "plain")).trim();
-    const detail = await awaitProbe(ctx, { id, cleanup: await trackRun(ctx, id) });
-    assert.equal(detail.status, "success");
-    assert.equal(detail.retry?.mode, "failed");
-    for (const name of ["source", "memo"]) assert.ok(detail.retry?.reused.includes(name), `failed-only retry must reuse ${name} output`);
-  }).skipIf((ctx) => ctx.args["fail-once"] === "true" ? false : skip(ctx, "--fail-once was not requested")).timeout(90_000));
   checks.push(plan.job("cancellation-assert", async (ctx) => {
     const run = await trigger(ctx, `${ctx.run.id}-ts-cancel`, "--long");
     for (;;) {
@@ -264,17 +246,16 @@ function lifecycleAssertions(plan: Plan): Job<unknown>[] {
 definePipeline({
   name: "example-ts",
   short: "Assert staging integration features through the TypeScript SDK",
-  help: "Independent assertions cover matrix jobs, typed outputs, predecessor outputs, generated child pipelines, optional scoped secrets, OIDC claims and signatures, dependency caches, memoized jobs, artifacts, Docker, lifecycle API operations and the SDK tour. Secrets, OIDC and Docker explain why they skip when unavailable. The CLI lifecycle checks use the Go example-probe in --go-checkout because a project selects one SDK language. Local checks need no Cloud or Docker and run in parallel.",
+  help: "Independent assertions cover matrix jobs, typed outputs, predecessor outputs, generated child pipelines, optional scoped secrets, OIDC claims and signatures, dependency caches, artifacts, Docker, lifecycle API operations and the SDK tour. Secrets, OIDC and Docker explain why they skip when unavailable. The CLI lifecycle checks use the Go example-probe in --go-checkout because a project selects one SDK language. Local checks need no Cloud or Docker and run in parallel.",
   examples: [
     { command: "sparkwing -C examples/staging-typescript run example-ts", comment: "Run local TypeScript integration assertions" },
-    { command: "sparkwing -C examples/staging-typescript run example-ts -- --fail-once --secret-name EXAMPLE_GATE_SECRET", comment: "Also prove failed-only retry and read the optional scoped secret" },
+    { command: "sparkwing -C examples/staging-typescript run example-ts -- --secret-name EXAMPLE_GATE_SECRET", comment: "Also read the optional scoped secret" },
   ],
   args: [
     { name: "cli", type: "string", default: "sparkwing", description: "Sparkwing CLI matching this checkout" },
     { name: "go-checkout", type: "string", default: goCheckout, description: "Go repository checkout containing example-probe" },
     { name: "api-profile", type: "string", description: "Controller profile for lifecycle probes, empty uses local" },
     { name: "secret-name", type: "string", default: "EXAMPLE_GATE_SECRET", enum: ["EXAMPLE_GATE_SECRET"], description: "Optional declared secret to resolve in this run's scope" },
-    { name: "fail-once", type: "bool", description: "Exercise a failed run and failed-only retry" },
     { name: "smoke-profile", type: "string", description: "Target environment profile for the separate reference run" },
     { name: "smoke-checkout", type: "string", description: "Checkout of the smoke repository used by the trigger CLI" },
     { name: "smoke-pipeline", type: "string", default: "reference", description: "Reference pipeline containing hello and docker-test" },
@@ -296,15 +277,6 @@ definePipeline({
         assert.ok(detail.jobs.some((job) => job.id === name && job.outcome === "success"), `reference job ${name} must succeed`);
       }
     }).needs(summary).skipIf((ctx) => ctx.args["smoke-profile"] ? false : skip(ctx, "--smoke-profile was not configured for the separate reference run"));
-  },
-});
-
-definePipeline({
-  name: "memo-probe",
-  short: "Return the producing child run ID so the TypeScript gate can assert memo reuse",
-  args: [{ name: "token", type: "string", required: true }],
-  plan(plan, run) {
-    plan.job("memo", (ctx) => ({ run: ctx.run.id })).memo(parts("typescript-native-memo", run.args["token"] || ""));
   },
 });
 

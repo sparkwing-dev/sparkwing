@@ -437,7 +437,7 @@ func (h *host) Output(ctx context.Context, job string) (json.RawMessage, error) 
 	return append(json.RawMessage(nil), raw...), nil
 }
 
-func (h *host) Latest(ctx context.Context, p, j string, _ time.Duration, _, _ bool) (json.RawMessage, error) {
+func (h *host) Latest(ctx context.Context, p, j string, _ time.Duration, _ bool) (json.RawMessage, error) {
 	if err := h.executionError(ctx); err != nil {
 		return nil, err
 	}
@@ -702,7 +702,7 @@ func (h *host) runContext(name string) nodewire.RunContext {
 	if r.Pipeline != "" {
 		name = r.Pipeline
 	}
-	out := nodewire.RunContext{RunID: r.RunID, Pipeline: name, StartedAt: r.StartedAt, NoMemo: r.NoMemo, DryRun: r.DryRun, StartAt: r.StartAt, StopAt: r.StopAt}
+	out := nodewire.RunContext{RunID: r.RunID, Pipeline: name, StartedAt: r.StartedAt, DryRun: r.DryRun, StartAt: r.StartAt, StopAt: r.StopAt}
 	if g := r.Git; g != nil {
 		out.Git = &nodewire.Git{SHA: g.SHA, Branch: g.Branch, DefaultBranch: g.DefaultBranch, Repo: g.Repo, RepoURL: g.RepoURL}
 	}

@@ -20,7 +20,7 @@ test("flat declarations keep zero and false settings and leave authority to the 
     .noProgressTimeout(0)
     .cores(0.25)
     .memoryGB(1.5)
-    .memo(() => "key", { ttlMs: 0 })
+    .memo(() => "key")
     .env("CI", "1")
     .env("NODE_OPTIONS", "--stack-trace-limit=50", startup());
   build.cache(goModules(), npm(), dir("./web/node_modules/", "web/package-lock.json"));
@@ -45,7 +45,7 @@ test("flat declarations keep zero and false settings and leave authority to the 
   assert.equal(job.memory_bytes, 1610612736);
   plan.job("tiny",()=>1).cores(0.1);
   assert.equal(plan.toDoc().jobs.find(job=>job.id==="tiny")?.cores,0.1);
-  assert.deepEqual(job.memo, { ttl_ms: 0 });
+  assert.deepEqual(job.memo, {});
   assert.deepEqual(job.env, { CI: { value: "1" }, NODE_OPTIONS: { value: "--stack-trace-limit=50", startup: true } });
   assert.deepEqual(job.caches, [
     { name: "go-modules", resolver: "go-modules", key_files: ["go.sum"] },
@@ -129,7 +129,7 @@ test("closures locate the declared bodies, hooks and typed recovery jobs", async
       .closures()
       .map((c) => c.kind)
       .sort(),
-    ["after_run", "before_run", "memo_key", "skip_if", "skip_if", "verify"],
+    ["after_run", "before_run", "skip_if", "skip_if", "verify"],
   );
   assert.equal(plan.findClosure("work/step/s/skip_if/0")?.step, step);
   assert.equal(plan.findJob("work")?.findStep("s"), step);
@@ -251,10 +251,8 @@ test("builder forwards graph declarations and preserves host-owned ceilings", ()
   const limits = new Plan();
   limits
     .job("j", () => undefined)
-    .retry(11)
-    .memo(() => "key", { ttlMs: 31 * 86400000 });
+    .retry(11);
   assert.equal(limits.toDoc().jobs[0]?.retry?.attempts, 11);
-  assert.equal(limits.toDoc().jobs[0]?.memo?.ttl_ms, 31 * 86400000);
 });
 
 
@@ -331,7 +329,6 @@ test("group execution policy reaches every member without losing tool selectors"
   const before = () => {};
   const verify = () => {};
   const after = () => {};
-  const memo = () => "key";
   group
     .needs(upstream)
     .needsIfPresent("absent")
@@ -345,7 +342,6 @@ test("group execution policy reaches every member without losing tool selectors"
     .beforeRun(before)
     .verify(verify)
     .afterRun(after)
-    .memo(memo, { ttlMs: 0 })
     .cache(npm())
     .artifacts("out/*")
     .consumes(source, { into: "inputs" })
@@ -372,7 +368,6 @@ test("group execution policy reaches every member without losing tool selectors"
     assert.deepEqual(spec.needs_generated, [gen.id]);
     assert.equal(spec.no_progress_timeout_ms, 0);
     assert.deepEqual(spec.retry, { attempts: 2, backoff_ms: 37 });
-    assert.deepEqual(spec.memo, { ttl_ms: 0 });
     assert.deepEqual(spec.caches, [{ name: "npm", resolver: "npm", key_files: ["package-lock.json"] }]);
     assert.deepEqual(spec.artifacts, ["out/*"]);
     assert.deepEqual(spec.consumes, [{ producer: "source", into: "inputs" }]);
@@ -382,10 +377,10 @@ test("group execution policy reaches every member without losing tool selectors"
     assert.deepEqual(spec.env, { CI: { value: "true", startup: true } });
     assert.deepEqual(spec.closures, {
       skip_if: [member.id + "/skip_if/0"], before_run: [member.id + "/before_run/0"],
-      verify: member.id + "/verify/0", after_run: [member.id + "/after_run/0"], memo_key: member.id + "/memo_key/0",
+      verify: member.id + "/verify/0", after_run: [member.id + "/after_run/0"],
     });
     const callbacks = member.closures();
-    for (const [kind, fn] of [["skip_if", predicate], ["before_run", before], ["verify", verify], ["after_run", after], ["memo_key", memo]] as const) {
+    for (const [kind, fn] of [["skip_if", predicate], ["before_run", before], ["verify", verify], ["after_run", after]] as const) {
       const closure = callbacks.find(closure => closure.kind === kind);
       assert.ok(closure && closure.kind !== "generate");
       assert.equal(closure.fn, fn);
@@ -466,13 +461,14 @@ test("latest reference trust opt-out is declared", () => {
   assert.equal(refToLastRun<number>("build", "producer").fromAnyRun, undefined);
 });
 
-test("trusted latest reference is declared and exclusive", () => {
+test("a proven reference declares no read and rejects instead of reading another run", async () => {
   const plan = new Plan();
-  const trusted = refToLastRun<number>("gate", "record-tree", { fromProvenRunAtCommit: true });
-  plan.job("consumer", () => undefined).references(trusted);
-  assert.deepEqual(plan.toDoc().jobs[0]?.pipeline_refs, [{ pipeline: "gate", job: "record-tree", from_proven_run: true }]);
-  const conflicting=refToLastRun<number>("gate","record-tree",{fromAnyRun:true,fromProvenRunAtCommit:true});
-  assert.equal(conflicting.fromAnyRun,true);assert.equal(conflicting.fromProvenRunAtCommit,true);
+  const proven = refToLastRun<number>("gate", "record-tree", { fromProvenRunAtCommit: true });
+  plan.job("consumer", () => undefined).references(proven);
+  assert.equal(plan.toDoc().jobs[0]?.pipeline_refs?.length ?? 0, 0);
+  const ctx = { latest: () => assert.fail("a proven reference read a run") } as unknown as Context;
+  await assert.rejects(proven.get(ctx), /looking up a run proven at this commit is not available in this version/);
+  await assert.rejects(proven.tryGet(ctx), /looking up a run proven at this commit is not available in this version/);
 });
 
 test("memoryGB refuses a value that is not a positive, finite number", () => {

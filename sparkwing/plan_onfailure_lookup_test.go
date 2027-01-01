@@ -34,10 +34,10 @@ func TestRecoveryModifiersAndChainsTargetTheRecoveryJob(t *testing.T) {
 		t.Fatalf("recovery modifiers changed the parent: %+v", jobs[0])
 	}
 	job := jobs[1]
-	if job.Memo == nil || job.Closures.MemoKey == "" || len(job.Closures.SkipIf) != 1 || len(job.Concurrency) != 1 || job.Concurrency[0].Group != "recover" {
+	if job.Memo == nil || len(job.Closures.SkipIf) != 1 || len(job.Concurrency) != 1 || job.Concurrency[0].Group != "recover" {
 		t.Fatalf("recovery modifiers missing: %+v", job)
 	}
-	for closure, want := range map[string]string{job.Closures.MemoKey: `"rollback-v1"`, job.Closures.SkipIf[0]: `true`} {
+	for closure, want := range map[string]string{job.Closures.SkipIf[0]: `true`} {
 		got, err := (sdkOperations{}).Eval(t.Context(), plan, nodeproto.Request{Closure: closure, Input: json.RawMessage(`null`)})
 		if err != nil || got.Error != nil || string(got.Value) != want {
 			t.Fatalf("%s = %+v, %v, want %s", closure, got, err, want)

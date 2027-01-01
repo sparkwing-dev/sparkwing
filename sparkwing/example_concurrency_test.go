@@ -2,7 +2,6 @@ package sparkwing_test
 
 import (
 	"context"
-	"time"
 
 	"github.com/sparkwing-dev/sparkwing/sparkwing"
 )
@@ -38,6 +37,6 @@ func (DBShards) Plan(ctx context.Context, plan *sparkwing.Plan, in exampleInputs
 	shard.Concurrency(dbGroup, 4)
 	shard.Memo(func(ctx context.Context) (sparkwing.MemoValue, error) {
 		return sparkwing.MemoKey("coverage", "shard-1"), nil
-	}, sparkwing.MemoTTL(7*24*time.Hour))
+	})
 	return nil
 }

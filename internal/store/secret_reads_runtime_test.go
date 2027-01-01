@@ -212,7 +212,7 @@ func TestSecretReadJobClaimRetainsAccessAfterStart(t *testing.T) {
 	b := owner.Binding
 	actor := runstate.Actor{Kind: runstate.ActorRunHost, Authority: owner.Principal.Authority, CapabilityPrefix: owner.Principal.Capability.Prefix, Owner: runstate.OwnerLeaseRef{Kind: runstate.OwnerTrigger, EvalFence: runspec.EvalFence{RunID: runspec.RunID(b.RunID), Holder: b.Holder, Generation: runspec.ClaimGeneration(b.Generation)}}}
 	ref := runspec.NodeRef{RunID: runspec.RunID(b.RunID), NodeID: "job"}
-	reconciled, err := tenant.ReconcileNode(t.Context(), ReconcileRequest{Ref: ref, Actor: actor, Policy: runstate.SourceResume})
+	reconciled, err := tenant.ReconcileNode(t.Context(), ReconcileRequest{Ref: ref, Actor: actor})
 	if err != nil || reconciled.Claim == nil {
 		t.Fatalf("job claim: %+v %v", reconciled, err)
 	}

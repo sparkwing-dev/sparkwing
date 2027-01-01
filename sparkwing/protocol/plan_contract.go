@@ -78,14 +78,19 @@ type StepSpec struct {
 	Closures          ClosureSpec `json:"closures,omitzero"`
 }
 
+// MemoSpec marks a job that declares result reuse. The engine reads nothing
+// inside it; the field stays so that stored plans decode.
+type MemoSpec map[string]any
+
 // ClosureSpec references executable code; persisted generated specs never serialize closures.
 type ClosureSpec struct {
 	SkipIf    []string `json:"skip_if,omitempty"`
 	BeforeRun []string `json:"before_run,omitempty"`
 	Verify    string   `json:"verify,omitempty"`
 	AfterRun  []string `json:"after_run,omitempty"`
-	MemoKey   string   `json:"memo_key,omitempty"`
 	Generate  []string `json:"generate,omitempty"`
+	// MemoKey is accepted so that stored plans decode, and is never evaluated.
+	MemoKey string `json:"memo_key,omitempty"`
 }
 
 // ConcurrencySpec declares membership at plan or job scope; the store derives scoped keys.
@@ -111,12 +116,6 @@ type SourceSpec struct {
 type RetrySpec struct {
 	Attempts  int    `json:"attempts"`
 	BackoffMS *int64 `json:"backoff_ms,omitempty"`
-}
-
-// MemoSpec enables result reuse independently of dependency-directory caches.
-type MemoSpec struct {
-	TTLMS *int64     `json:"ttl_ms,omitempty"`
-	Input *MemoInput `json:"input,omitempty"`
 }
 
 // Cache resolvers name a package-manager cache directory the host finds with the
@@ -153,18 +152,6 @@ type PipelineReference struct {
 	Pipeline   string `json:"pipeline"`
 	Job        string `json:"job"`
 	FromAnyRun bool   `json:"from_any_run,omitempty"`
-	// FromProvenRun reads only a run at the reader's sealed commit, proven for
-	// the reader's repository, that selected every job without dry run.
+	// FromProvenRun is accepted so that stored plans decode, and grants nothing.
 	FromProvenRun bool `json:"from_proven_run,omitempty"`
-}
-
-// MemoInput declares inputs evaluated by the executing host against its checkout and job environment.
-type MemoInput struct {
-	Kind     string      `json:"kind"`
-	Value    string      `json:"value,omitempty"`
-	Patterns []string    `json:"patterns,omitempty"`
-	Root     string      `json:"root,omitempty"`
-	Names    []string    `json:"names,omitempty"`
-	Parts    []any       `json:"parts,omitempty"`
-	Inputs   []MemoInput `json:"inputs,omitempty"`
 }

@@ -53,19 +53,14 @@ func NewNodeInput(accepted AcceptedRun, row runstate.NodeRow, selected engine.Re
 		Authority:    ClaimAuthority{Holder: row.ClaimedBy, CapabilityPrefix: row.CapabilityPrefix},
 		RouteBinding: nodewire.ProcessBinding{RunID: accepted.RunID, JobID: string(row.Ref.NodeID)},
 
-		earlyProbes: earlyProbes(spec, row.Spec),
+		earlyProbes: earlyProbes(row.Spec),
 	}, nil
 }
 
-func earlyProbes(spec runspec.Spec, declaration json.RawMessage) *probePool {
+func earlyProbes(declaration json.RawMessage) *probePool {
 	var job nodewire.JobSpec
-	switch {
-	case json.Unmarshal(declaration, &job) != nil:
-		return nil
-	case len(job.Closures.SkipIf) > 0:
+	if json.Unmarshal(declaration, &job) == nil && len(job.Closures.SkipIf) > 0 {
 		return processPredicateProbes
-	case job.Memo != nil && !spec.Resolved.Settings.Options.NoMemo.Value:
-		return processMemoProbes
 	}
 	return nil
 }

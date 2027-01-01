@@ -41,7 +41,7 @@ type LogUnit struct {
 // LogSubject is shared by signing, segment commits, live pushes and reads.
 // JobAttempt requires Attempt only, matching Team and RunID. OwnerUnit requires
 // Unit only; eval requires Source and trigger/plan forbid it. Generations and
-// attempt ordinals are positive; a materialized eval source can be generation zero.
+// attempt ordinals are positive; an eval source that finished unclaimed is generation zero.
 type LogSubject struct {
 	Kind    LogSubjectKind           `json:"kind"`
 	Team    string                   `json:"team"`

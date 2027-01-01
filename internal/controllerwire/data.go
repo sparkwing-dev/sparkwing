@@ -92,23 +92,6 @@ type DataRecordLookupResult struct {
 	Members         []DataMember `json:"members"`
 }
 
-// DataMemoLookupRequest selects a memo within the authenticated repository.
-type DataMemoLookupRequest struct {
-	Pipeline string       `json:"pipeline"`
-	Job      string       `json:"job"`
-	Hash     runspec.Hash `json:"hash"`
-	Deadline *time.Time   `json:"deadline,omitempty"`
-}
-
-// DataMemoLookupResult carries result references and the caller's reader fence.
-type DataMemoLookupResult struct {
-	Found    bool                     `json:"found"`
-	Output   *blob.Digest             `json:"output,omitempty"`
-	Manifest *blob.Digest             `json:"manifest,omitempty"`
-	Members  []DataMember             `json:"members"`
-	Reader   *runspec.AttemptIdentity `json:"reader,omitempty"`
-}
-
 // DataDepcacheLookupRequest selects a declared cache within authenticated execution storage.
 type DataDepcacheLookupRequest struct {
 	Name     string     `json:"name"`
@@ -133,5 +116,4 @@ type DataRecordWriteRequest struct {
 	Digest         blob.Digest  `json:"digest"`
 	ManifestDigest *blob.Digest `json:"manifest_digest,omitempty"`
 	Members        []DataMember `json:"members"`
-	ExpiresAt      *time.Time   `json:"expires_at,omitempty"`
 }

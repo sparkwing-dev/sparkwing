@@ -11,7 +11,7 @@ type resolvedPipelineRef struct {
 }
 
 type pipelineResolver interface {
-	resolve(ctx context.Context, pipeline, nodeID string, maxAge time.Duration, fromAnyRun, fromProvenRun bool) (*resolvedPipelineRef, error)
+	resolve(ctx context.Context, pipeline, nodeID string, maxAge time.Duration, fromAnyRun bool) (*resolvedPipelineRef, error)
 }
 
 func pipelineResolverFromContext(ctx context.Context) pipelineResolver {
@@ -21,8 +21,8 @@ func pipelineResolverFromContext(ctx context.Context) pipelineResolver {
 	return nil
 }
 
-type pipelineResolverFunc func(ctx context.Context, pipeline, nodeID string, maxAge time.Duration, fromAnyRun, fromProvenRun bool) (*resolvedPipelineRef, error)
+type pipelineResolverFunc func(ctx context.Context, pipeline, nodeID string, maxAge time.Duration, fromAnyRun bool) (*resolvedPipelineRef, error)
 
-func (f pipelineResolverFunc) resolve(ctx context.Context, pipeline, nodeID string, maxAge time.Duration, fromAnyRun, fromProvenRun bool) (*resolvedPipelineRef, error) {
-	return f(ctx, pipeline, nodeID, maxAge, fromAnyRun, fromProvenRun)
+func (f pipelineResolverFunc) resolve(ctx context.Context, pipeline, nodeID string, maxAge time.Duration, fromAnyRun bool) (*resolvedPipelineRef, error) {
+	return f(ctx, pipeline, nodeID, maxAge, fromAnyRun)
 }

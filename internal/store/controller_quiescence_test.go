@@ -184,7 +184,6 @@ func TestControllerQuiescenceAgreesWithFullScan(t *testing.T) {
 	for _, seed := range []uint64{11, 19, 31, 43} {
 		random := rand.New(rand.NewPCG(seed, 0))
 		delay := time.Duration(1+random.IntN(12)) * time.Second
-		t.Run(fmt.Sprintf("retry/%d", seed), func(t *testing.T) { checkQuiescenceDeferredRetry(t, delay) })
 		t.Run(fmt.Sprintf("expansion/%d", seed), func(t *testing.T) { checkQuiescenceWaitingExpansion(t, delay) })
 	}
 	for seed := uint64(1); seed <= 32; seed++ {
@@ -438,72 +437,6 @@ func checkQuiescenceWaitingExpansion(t *testing.T, delay time.Duration) {
 			t.Fatal(err)
 		}
 		tick(false)
-	}
-}
-
-func TestControllerQuiescenceRetriesDeferredReuse(t *testing.T) {
-	checkQuiescenceDeferredRetry(t, time.Second)
-}
-
-func checkQuiescenceDeferredRetry(t *testing.T, delay time.Duration) {
-	t.Helper()
-	for _, gated := range []bool{false, true} {
-		s, ctx := newTestStore(t), t.Context()
-		jobs := []nodewire.JobSpec{{ID: "job"}, {ID: "failed", Needs: []string{"job"}}}
-		tenant, sourceRun, _ := quiescencePlanFixture(t, s, nodewire.PlanDoc{Jobs: jobs})
-		source := seedRetrySource(t, tenant, sourceRun, jobs, true)
-		run := source.retry(t, "failed")
-		now := s.now()
-		s.clock = func() time.Time { return now }
-		rewriteSchemaExec(t, s.db, "UPDATE runs SET status='running',started_at=? WHERE team=? AND id=?", now.UnixNano(), tenant.team, run)
-		actor := controllerActor(run)
-		if err := s.inTx(ctx, func(ctxTx *storeTx) error {
-			_, err := tenant.admitWorkTx(ctx, ctxTx, runstate.CapacityBinding{RunID: run}, actor, claimSpecLoader(ctx, ctxTx, tenant.team, run))
-			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
-
-		var gate ControllerQuiescence
-		tick := func(sweep func(context.Context) error) {
-			t.Helper()
-			var err error
-			if gated {
-				err = gate.Sweep(ctx, s, time.Second, sweep)
-			} else {
-				err = sweep(ctx)
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
-		ref := runspec.NodeRef{RunID: runspec.RunID(run), NodeID: "job"}
-		// safety: settlement on the claim/report path has no blob reader. Keep
-		// that transaction shape for the first visit, then supply a full sweep.
-		tick(func(ctx context.Context) error {
-			if gated && quiescencePassFrom(ctx) == nil {
-				t.Fatal("test store did not track the first sweep")
-			}
-			return s.inTx(ctx, func(tx *storeTx) error {
-				if err := settleControllerTx(ctx, tx, tenant.team, run, tx.now(ctx)); err != nil {
-					return err
-				}
-				return renewCapacityTx(ctx, tx, tenant.team, run, "", tx.now(ctx).Add(controllerOwnedHorizon))
-			})
-		})
-		before, err := tenant.ReadNode(ctx, ref)
-		if err != nil || before.Status != runstate.StatusPending || before.ReadyAt != nil {
-			t.Fatalf("gated=%t reuse should be deferred without blob I/O: %+v, %v", gated, before, err)
-		}
-		now = now.Add(delay)
-		tick(func(ctx context.Context) error {
-			_, err := s.AsOperator().ReconcileControllerRuns(ctx, "", 10)
-			return err
-		})
-		reused, err := tenant.ReadNode(ctx, ref)
-		if err != nil || reused.Outcome != runstate.NodeSuccess || reused.Attempt != 0 || reused.OutputRecord == nil || reused.ManifestRecord == nil {
-			t.Fatalf("gated=%t deferred reuse did not finish on the next sweep: %+v, %v", gated, reused, err)
-		}
 	}
 }
 

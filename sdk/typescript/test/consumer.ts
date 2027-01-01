@@ -8,15 +8,7 @@ import {
   dir,
   goModules,
   npm,
-  constant,
-  noMemo,
-  compose,
   memoKey,
-  files,
-  tree,
-  repoFiles,
-  ignore,
-  env,
   withCommandEnv,
   docker,
   git,
@@ -47,7 +39,7 @@ job
   .withArgs({ name: "count", type: "int64", default: "1" })
   .references(reference)
   .cache(...caches)
-  .memo(compose(constant("v1"), files("*.ts"), tree("src"), repoFiles(ignore("generated/")), env("CI")))
+  .memo(() => memoKey("v1"))
   .retry(0, { backoffMs: 0 })
   .timeout(0)
   .noProgressTimeout(0)
@@ -79,7 +71,8 @@ job
 plan
   .groupJobs("jobs", job)
   .requires("cpu=amd64")
-  .memo(() => noMemo);
+  // @ts-expect-error A group has no reuse declaration; declare it on a job.
+  .memo(() => "key");
 const generator = job.generate((generated, output) => {
   generated.job("child", () => output);
   generated.approval("gate").skipIf(() => false);
@@ -129,7 +122,7 @@ async function contextSurface(ctx: Context) {
 void contextSurface;
 // @ts-expect-error Removed runtime plumbing is not part of the public SDK.
 import { NodeRoutes } from "@sparkwing/sdk";
-// @ts-expect-error Result reuse is memo, and the old cache alias is removed.
+// @ts-expect-error The memoize alias is not part of the public SDK.
 job.memoize(() => "key");
 // @ts-expect-error Approval bodies and before hooks are removed.
 plan.approval("control").beforeRun(() => {});

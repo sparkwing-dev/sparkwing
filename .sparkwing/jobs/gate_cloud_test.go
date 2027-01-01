@@ -47,7 +47,7 @@ func TestCloudGatePreparesTheBaselineInEveryJobWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Jobs) != 4 {
+	if len(doc.Jobs) != 3 {
 		t.Fatalf("missing gate jobs: %+v", doc.Jobs)
 	}
 	for _, job := range doc.Jobs {

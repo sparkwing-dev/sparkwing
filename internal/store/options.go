@@ -61,7 +61,7 @@ func (s *Store) configurePolicies(policies Policies) {
 	}
 	if policies.ResultBlobs != nil {
 		records := &blobRecords{manifests: policies.ResultBlobs}
-		s.resultRecords, s.materializations = records, records
+		s.resultRecords = records
 	}
 }
 

@@ -1,0 +1,429 @@
+//go:build unix
+
+package acceptance_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
+)
+
+// TestJobReuse states that a job that declares reuse runs on every run.
+// Each scenario drives a built CLI and its own controller through real pipelines in a fixture
+// repository, and reads only what a user sees: which bodies ran, how each run ended and what it
+// reports. The pipelines declare reuse in one helper of testdata/jobreuse/main.go.
+func TestJobReuse(t *testing.T) {
+	root, cli := buildReuseCLI(t)
+	for _, scenario := range []struct {
+		name string
+		run  func(*reuseFixture)
+	}{
+		{"changed pipeline code at the same commit runs the job", reuseChangedPipelineCode},
+		{"a branch with changed pipeline code runs the job", reuseBranchChangedPipelineCode},
+		{"different arguments run the job", reuseDifferentArguments},
+		{"a different upstream output runs the job that consumes it", reuseDifferentUpstreamOutput},
+		{"a job runs again after another job changed the tree for a time", reuseTreeChangedByAnotherJob},
+		{"a job that changed its own input runs again", reuseBodyChangesItsInput},
+		{"runs with and without --no-memo run the job", reuseTurnedOff},
+		{"a step a predicate skipped runs once the predicate stops skipping", reuseSkippedStep},
+		{"a different author value runs the job", reuseDifferentAuthorValue},
+	} {
+		t.Run(scenario.name, func(t *testing.T) { scenario.run(newReuseFixture(t, root, cli)) })
+	}
+}
+
+func TestRunSaysThatNoMemoHasNoEffect(t *testing.T) {
+	root, cli := buildReuseCLI(t)
+	f := newReuseFixture(t, root, cli)
+	f.commit("fixture")
+	off := f.run("check", "--no-memo")
+	off.passed()
+	const warning = "warning: --no-memo has no effect: result reuse is not available"
+	if said := strings.Count(off.report, warning); said != 1 {
+		t.Fatalf("the run warned %d times that --no-memo has no effect, want once\n%s", said, off.report)
+	}
+}
+
+func buildReuseCLI(t *testing.T) (root, cli string) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("builds the CLI and compiles real pipelines")
+	}
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli = filepath.Join(t.TempDir(), "sparkwing")
+	build := exec.CommandContext(t.Context(), "go", "build", "-p", "1", "-o", cli, "./cmd/sparkwing")
+	build.Dir, build.Env = root, append(os.Environ(), "GOWORK=auto", "GOMAXPROCS=2")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build CLI: %v\n%s", err, output)
+	}
+	return root, cli
+}
+
+func reuseChangedPipelineCode(f *reuseFixture) {
+	f.pipelineBranch("tools")
+	f.run("check", "--pipeline-ref", "tools").passed()
+	f.bodies("the passing pipeline code", "check first")
+	f.changePipelineBranch("tools")
+	changed := f.run("check", "--pipeline-ref", "tools")
+	f.bodies("pipeline code changed to fail, at the same commit and author value", "check first", "check changed")
+	changed.failed()
+}
+
+func reuseBranchChangedPipelineCode(f *reuseFixture) {
+	f.pipelineBranch("tools")
+	origin := filepath.Join(filepath.Dir(f.repo), "origin.git")
+	f.git("init", "-q", "--bare", "-b", "main", origin)
+	f.git("-C", f.repo, "remote", "add", "origin", origin)
+	f.git("-C", f.repo, "push", "-q", "origin", "main")
+	f.git("-C", f.repo, "remote", "set-head", "origin", "main")
+	f.run("check", "--pipeline-ref", "tools").passed()
+	f.bodies("the default branch's passing run", "check first")
+	f.changePipelineBranch("tools")
+	f.git("-C", f.repo, "checkout", "-q", "-b", "feature")
+	changed := f.run("check", "--pipeline-ref", "tools")
+	f.bodies("a branch whose pipeline code now fails, where only the default branch passed", "check first", "check changed")
+	changed.failed()
+}
+
+func reuseDifferentArguments(f *reuseFixture) {
+	f.commit("fixture")
+	f.run("check", "--", "--target", "staging").passed()
+	f.run("check", "--", "--target", "production").passed()
+	f.bodies("runs given --target staging, then --target production", "check first", "check first")
+}
+
+func reuseDifferentUpstreamOutput(f *reuseFixture) {
+	f.commit("fixture")
+	f.set("produce", "one")
+	f.run("chain").passed()
+	f.set("produce", "two")
+	f.run("chain").passed()
+	f.bodies("an upstream output of one, then two", "produce one", "consume one", "produce two", "consume two")
+}
+
+// safety: the two jobs order themselves through named pipes this test holds open, so the reader
+// reads the tracked file only while the other job has it changed, with no sleep or poll.
+func reuseTreeChangedByAnotherJob(f *reuseFixture) {
+	f.commit("fixture")
+	for _, name := range []string{"changed", "read"} {
+		path := filepath.Join(f.outside, name)
+		if err := syscall.Mkfifo(path, 0o600); err != nil {
+			f.t.Fatal(err)
+		}
+		pipe, err := os.OpenFile(path, os.O_RDWR, 0)
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		f.t.Cleanup(func() { _ = pipe.Close() })
+	}
+	f.set("change", "yes")
+	f.run("shared-tree", "--workers", "2").passed()
+	if status := f.git("-C", f.repo, "status", "--porcelain"); status != "" {
+		f.t.Fatalf("the changing job did not restore the checkout:\n%s", status)
+	}
+	first := f.ran()
+	if len(first) != 1 {
+		f.t.Fatalf("the reading job ran %d times in the first run: %q", len(first), first)
+	}
+	f.set("change", "no")
+	f.run("shared-tree", "--workers", "2").passed()
+	f.bodies("a run in which another job changed the tree for a time, then a run of the unchanged commit", first[0], "read committed")
+}
+
+func reuseBodyChangesItsInput(f *reuseFixture) {
+	f.commit("fixture")
+	f.run("self-change").passed()
+	f.bodies("the first run", "generate from committed")
+	f.git("-C", f.repo, "checkout", "-q", "--", "data.txt")
+	f.run("self-change").passed()
+	f.bodies("a body that changed its own input, then a run with the input restored", "generate from committed", "generate from committed")
+}
+
+func reuseTurnedOff(f *reuseFixture) {
+	f.commit("fixture")
+	f.run("check").passed()
+	f.run("check", "--no-memo").passed()
+	if got, want := f.ran(), []string{"check first", "check first"}; !slices.Equal(got, want) {
+		f.t.Fatalf("after a run, then a --no-memo run, the bodies were %q, want %q", got, want)
+	}
+	f.run("check-again", "--no-memo").passed()
+	f.run("check-again").passed()
+	if got, want := f.ran()[2:], []string{"check-again first", "check-again first"}; !slices.Equal(got, want) {
+		f.t.Errorf("after a --no-memo run, then a run, the bodies were %q, want %q", got, want)
+	}
+}
+
+func reuseSkippedStep(f *reuseFixture) {
+	f.commit("fixture")
+	f.set("publish", "skip")
+	f.run("steps").passed()
+	f.bodies("a run whose predicate skipped the publish step", "build")
+	f.set("publish", "run")
+	f.run("steps").passed()
+	if ran := f.ran(); !slices.Contains(ran, "publish") {
+		f.t.Fatalf("the publish step did not run once its predicate stopped skipping it: bodies %q", ran)
+	}
+}
+
+func reuseDifferentAuthorValue(f *reuseFixture) {
+	f.commit("fixture")
+	f.set("author-value", "one")
+	first := f.run("check")
+	first.passed()
+	if !strings.Contains(first.report, "result reuse is not available, so this job ran") {
+		f.t.Errorf("the run did not say that its job ran because reuse is not available\n%s", first.report)
+	}
+	f.set("author-value", "two")
+	f.run("check").passed()
+	f.bodies("an author value of one, then two", "check first", "check first")
+}
+
+type reuseFixture struct {
+	t                        *testing.T
+	ctx                      context.Context
+	cli, root, repo, outside string
+	env                      []string
+}
+
+// safety: every home, config and cache directory is private to the scenario, and the service
+// manager commands on its PATH are fakes, so no run reaches the developer's store or services.
+func newReuseFixture(t *testing.T, root, cli string) *reuseFixture {
+	t.Helper()
+	dir := t.TempDir()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	t.Cleanup(cancel)
+	f := &reuseFixture{t: t, ctx: ctx, cli: cli, root: root, repo: filepath.Join(dir, "repo"), outside: filepath.Join(dir, "outside")}
+	managers := filepath.Join(dir, "managers")
+	for _, path := range []string{filepath.Join(f.repo, ".sparkwing"), f.outside, managers} {
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"systemctl", "systemd-run", "launchctl"} {
+		f.writeMode(filepath.Join(managers, name), "#!/bin/sh\necho 'Failed to connect to bus: No such file or directory' >&2\nexit 1\n", 0o700)
+	}
+	output, err := exec.CommandContext(ctx, "go", "env", "GOROOT", "GOCACHE", "GOMODCACHE", "GOPATH").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := strings.Split(strings.TrimSpace(string(output)), "\n")
+	if len(tools) != 4 {
+		t.Fatalf("go env: expected four lines, got %d", len(tools))
+	}
+	for _, name := range []string{"TMPDIR", "GOFLAGS", "GOPROXY", "GOTOOLCHAIN", "GOSUMDB", "GONOSUMDB", "GOPRIVATE"} {
+		if value, ok := os.LookupEnv(name); ok {
+			f.env = append(f.env, name+"="+value)
+		}
+	}
+	config := filepath.Join(dir, "config.yaml")
+	f.write(config, "dashboard: {address: '127.0.0.1:0'}\nadmission: {budget: ignore-external}\n")
+	f.env = append(f.env,
+		"PATH="+strings.Join([]string{managers, filepath.Join(tools[0], "bin"), os.Getenv("PATH")}, string(os.PathListSeparator)),
+		"GOCACHE="+tools[1], "GOMODCACHE="+tools[2], "GOPATH="+tools[3], "GOWORK=off", "GOMAXPROCS=2",
+		"HOME="+filepath.Join(dir, "home"), "XDG_CONFIG_HOME="+filepath.Join(dir, "config"), "XDG_CACHE_HOME="+filepath.Join(dir, "cache"),
+		"SPARKWING_HOME="+filepath.Join(dir, "state"), "SPARKWING_CONFIG="+config, "SPARKWING_SECRETS_KEY_FILE="+filepath.Join(dir, "key"))
+	t.Cleanup(func() {
+		stop, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		command := exec.CommandContext(stop, f.cli, "daemon", "stop", "--force", "-o", "json")
+		command.Env, command.Dir = f.env, f.repo
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Errorf("stop the scenario's controller: %v: %s", err, output)
+		}
+	})
+
+	pipeline := filepath.Join(f.repo, ".sparkwing")
+	source, err := os.ReadFile(filepath.Join(root, "tests", "acceptance", "testdata", "jobreuse", "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write(filepath.Join(pipeline, "main.go"), string(source))
+	sdk := filepath.Join(root, "sparkwing")
+	module, err := os.ReadFile(filepath.Join(sdk, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sums, err := os.ReadFile(filepath.Join(sdk, "go.sum"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const sdkModule = "github.com/sparkwing-dev/sparkwing/sparkwing"
+	f.write(filepath.Join(pipeline, "go.mod"), strings.Replace(string(module), "module "+sdkModule, "module jobreuse", 1)+
+		fmt.Sprintf("\nrequire %s v0.0.0\n\nreplace %s => %s\n", sdkModule, sdkModule, strconv.Quote(sdk)))
+	f.write(filepath.Join(pipeline, "go.sum"), string(sums))
+	var entries strings.Builder
+	entries.WriteString("pipelines:\n")
+	for _, name := range []string{"check", "check-again", "chain", "steps", "shared-tree", "self-change"} {
+		fmt.Fprintf(&entries, "  - {name: %s, entrypoint: %s}\n", name, name)
+	}
+	f.write(filepath.Join(pipeline, "sparkwing.yaml"), entries.String())
+	f.settings("first", false)
+	f.write(filepath.Join(f.repo, "data.txt"), "committed\n")
+	f.git("-C", f.repo, "init", "-q", "-b", "main")
+	return f
+}
+
+func (f *reuseFixture) write(path, body string) { f.t.Helper(); f.writeMode(path, body, 0o600) }
+
+func (f *reuseFixture) writeMode(path, body string, mode os.FileMode) {
+	f.t.Helper()
+	if err := os.WriteFile(path, []byte(body), mode); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *reuseFixture) settings(variant string, failing bool) {
+	f.t.Helper()
+	source := fmt.Sprintf("package main\n\nconst (\n\toutside = %s\n\tvariant = %s\n)\n", strconv.Quote(f.outside), strconv.Quote(variant))
+	if failing {
+		source += "\nfunc init() { checkResult = errChanged }\n"
+	}
+	f.write(filepath.Join(f.repo, ".sparkwing", "settings.go"), source)
+}
+
+func (f *reuseFixture) set(name, value string) {
+	f.t.Helper()
+	f.write(filepath.Join(f.outside, name), value+"\n")
+}
+
+func (f *reuseFixture) git(args ...string) string {
+	f.t.Helper()
+	command := testgit.CommandContext(f.ctx, "git", append([]string{"-c", "user.name=Acceptance", "-c", "user.email=acceptance@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
+	output, err := command.CombinedOutput()
+	if err != nil {
+		f.t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, output)
+	}
+	return strings.TrimSpace(string(output))
+}
+
+func (f *reuseFixture) commit(message string) {
+	f.t.Helper()
+	f.git("-C", f.repo, "add", ".")
+	f.git("-C", f.repo, "commit", "--no-verify", "-qm", message)
+}
+
+// safety: the pipeline a run loads lives on its own branch so its code can change while the
+// commit the run executes, on the checked-out branch, stays the same.
+func (f *reuseFixture) pipelineBranch(name string) {
+	f.t.Helper()
+	f.commit("fixture")
+	f.git("-C", f.repo, "branch", name)
+}
+
+func (f *reuseFixture) changePipelineBranch(name string) {
+	f.t.Helper()
+	executed := f.git("-C", f.repo, "rev-parse", "HEAD")
+	f.git("-C", f.repo, "checkout", "-q", name)
+	f.settings("changed", true)
+	f.commit("the check now fails")
+	f.git("-C", f.repo, "checkout", "-q", "main")
+	if head := f.git("-C", f.repo, "rev-parse", "HEAD"); head != executed {
+		f.t.Fatalf("the executed commit moved from %s to %s", executed, head)
+	}
+}
+
+func (f *reuseFixture) ran() []string {
+	f.t.Helper()
+	body, err := os.ReadFile(filepath.Join(f.outside, "ran"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		f.t.Fatal(err)
+	}
+	if len(body) == 0 {
+		return nil
+	}
+	return strings.Split(strings.TrimSpace(string(body)), "\n")
+}
+
+func (f *reuseFixture) bodies(after string, want ...string) {
+	f.t.Helper()
+	if got := f.ran(); !slices.Equal(got, want) {
+		f.t.Fatalf("after %s the bodies that ran were %q, want %q", after, got, want)
+	}
+}
+
+func (f *reuseFixture) sparkwing(args ...string) (string, error) {
+	f.t.Helper()
+	command := exec.CommandContext(f.ctx, f.cli, args...)
+	command.Env, command.Dir = f.env, f.repo
+	var output bytes.Buffer
+	command.Stdout, command.Stderr = &output, &output
+	err := command.Run()
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		f.t.Fatalf("sparkwing %s: %v\n%s", strings.Join(args, " "), err, output.String())
+	}
+	return output.String(), err
+}
+
+type reuseRun struct {
+	f      *reuseFixture
+	id     string
+	status string
+	report string
+}
+
+func (f *reuseFixture) run(pipeline string, args ...string) reuseRun {
+	f.t.Helper()
+	handle := filepath.Join(f.t.TempDir(), "handle")
+	flags, arguments := args, []string(nil)
+	if i := slices.Index(args, "--"); i >= 0 {
+		flags, arguments = args[:i], args[i:]
+	}
+	command := slices.Concat([]string{"run", pipeline, "--no-update", "-o", "plain", "--run-handle-file", handle}, flags, arguments)
+	output, _ := f.sparkwing(command...)
+	body, err := os.ReadFile(handle)
+	if err != nil {
+		f.t.Fatalf("sparkwing %s started no run: %v\n%s", strings.Join(command, " "), err, output)
+	}
+	var started struct {
+		RunID string `json:"run_id"`
+	}
+	if err := json.Unmarshal(body, &started); err != nil || started.RunID == "" {
+		f.t.Fatalf("run handle %q: %v", body, err)
+	}
+	return f.observe(started.RunID, "$ sparkwing "+strings.Join(command, " ")+"\n"+output)
+}
+
+func (f *reuseFixture) observe(id, output string) reuseRun {
+	f.t.Helper()
+	status, _ := f.sparkwing("runs", "status", "--run", id, "-o", "json")
+	logs, _ := f.sparkwing("runs", "logs", "--run", id, "-o", "plain")
+	var detail struct {
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal([]byte(status), &detail); err != nil {
+		f.t.Fatalf("status of run %s: %v\n%s", id, err, status)
+	}
+	run := reuseRun{f: f, id: id, status: detail.Status, report: output + "\n$ sparkwing runs status\n" + status + "\n$ sparkwing runs logs\n" + logs}
+	return run
+}
+
+func (r reuseRun) passed() {
+	r.f.t.Helper()
+	if r.status != "success" {
+		r.f.t.Fatalf("run %s ended %q, want success\n%s", r.id, r.status, r.report)
+	}
+}
+
+func (r reuseRun) failed() {
+	r.f.t.Helper()
+	if r.status != "failed" {
+		r.f.t.Fatalf("run %s ended %q, want failed\n%s", r.id, r.status, r.report)
+	}
+}

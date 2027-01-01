@@ -30,11 +30,7 @@ type probePool struct {
 	preparing atomic.Bool
 }
 
-// safety: a predicate can hold its slot for its whole budget, so predicates never take one from a memo hit.
-var (
-	processPredicateProbes = &probePool{slots: make(chan struct{}, earlyProbeLimit)}
-	processMemoProbes      = &probePool{slots: make(chan struct{}, earlyProbeLimit)}
-)
+var processPredicateProbes = &probePool{slots: make(chan struct{}, earlyProbeLimit)}
 
 func ComposeStartGate(state CapacityStore, compute *LocalAdmission, required bool) StartGate {
 	return StartGate{state: state, compute: compute, required: required}
@@ -85,9 +81,9 @@ func (g StartGate) executeClaim(ctx context.Context, input NodeInput, leave func
 	var probe func(context.Context, acquireNode, func()) error
 	if native, ok := host.(*nodeExecutor); ok && input.earlyProbes != nil && g.billing != nil {
 		if billing := g.billing(ctx, input); billing != nil && !billing.Metered {
-			probe = func(ctx context.Context, onMiss acquireNode, prepared func()) error {
+			probe = func(ctx context.Context, admit acquireNode, prepared func()) error {
 				return execute(ctx, func(ctx context.Context, current NodeInput) error {
-					return native.execute(ctx, current, onMiss, prepared)
+					return native.execute(ctx, current, admit, prepared)
 				})
 			}
 		}
@@ -134,7 +130,7 @@ func (g StartGate) admitClaim(ctx context.Context, input NodeInput, leave func()
 		case input.earlyProbes.slots <- struct{}{}:
 			releaseSlot := sync.OnceFunc(func() { <-input.earlyProbes.slots })
 			defer releaseSlot()
-			// safety: a cold award can fetch source or build an SDK before evaluating its predicate or key.
+			// safety: a cold award can fetch source or build an SDK before evaluating its predicate.
 			if input.earlyProbes.preparing.CompareAndSwap(false, true) {
 				prepared := sync.OnceFunc(func() { input.earlyProbes.preparing.Store(false) })
 				defer prepared()

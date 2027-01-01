@@ -40,7 +40,7 @@ func checkNonReplayableHTTPReuse(t *testing.T, key string) {
 			return err
 		},
 		"retry intake": func(ctx context.Context, c controllerwire.Controller) error {
-			_, err := c.Retry(ctx, "r1", controllerwire.RetryRequest{Mode: controllerwire.RetryFailed, IdempotencyKey: key})
+			_, err := c.Retry(ctx, "r1", controllerwire.RetryRequest{Mode: controllerwire.RetryAll, IdempotencyKey: key})
 			return err
 		},
 	} {

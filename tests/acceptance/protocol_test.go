@@ -25,7 +25,6 @@ import (
 func TestProtocol(t *testing.T) {
 	runCell(t, "additive-fields", "go-sdk", testGoSDKAdditiveFieldsAndChildHandles)
 	runCell(t, "envelope-transcripts", "go-sdk", testGoSDKEnvelopeTranscripts)
-	runCell(t, "memo-input", "go-sdk", testGoSDKMemoInputBoundaries)
 	runCell(t, "version", "go-sdk", testGoSDKVersionAndHardCut)
 	runCell(t, "hello", "go-sdk", testGoSDKHelloAndHandles)
 	runCell(t, "mask-acknowledgement", "go-sdk", testGoSDKMaskAcknowledgement)

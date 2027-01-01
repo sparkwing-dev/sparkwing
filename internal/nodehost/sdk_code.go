@@ -81,7 +81,7 @@ func (s *executorSession) call(ctx context.Context, request nodewire.Request, re
 	case nodewire.OpCancel:
 		_, validDestination = result.(*json.RawMessage)
 	}
-	if request.Op == nodewire.OpEval && !slices.Contains([]string{"skip_if", "memo_key", "before_run", "after_run", "verify", "generate"}, kind) {
+	if request.Op == nodewire.OpEval && !slices.Contains([]string{"skip_if", "before_run", "after_run", "verify", "generate"}, kind) {
 		return executorError(apierr.ProtocolError, "SDK eval requires an accepted closure kind")
 	}
 	if !validDestination {
@@ -226,7 +226,7 @@ func (h *sdkCode) eval(ctx context.Context, session *executorSession, input Node
 func executorRunContext(spec runspec.Spec) nodewire.RunContext {
 	request := spec.Request.Request
 	git := request.Git
-	context := nodewire.RunContext{RunID: spec.Request.RunID, Pipeline: request.Pipeline, StartedAt: spec.Request.AdmittedAt, NoMemo: spec.Resolved.Settings.Options.NoMemo.Value, DryRun: spec.Resolved.Settings.Options.DryRun.Value, StartAt: spec.Resolved.Settings.Options.StartAt.Value, StopAt: spec.Resolved.Settings.Options.StopAt.Value, Git: &nodewire.Git{SHA: git.SHA, Branch: git.Ref, DefaultBranch: spec.Resolved.DefaultBranch.Value, Repo: git.Repository.Display}, Trigger: &nodewire.Trigger{Source: string(request.Origin), User: request.Actor.Display}}
+	context := nodewire.RunContext{RunID: spec.Request.RunID, Pipeline: request.Pipeline, StartedAt: spec.Request.AdmittedAt, DryRun: spec.Resolved.Settings.Options.DryRun.Value, StartAt: spec.Resolved.Settings.Options.StartAt.Value, StopAt: spec.Resolved.Settings.Options.StopAt.Value, Git: &nodewire.Git{SHA: git.SHA, Branch: git.Ref, DefaultBranch: spec.Resolved.DefaultBranch.Value, Repo: git.Repository.Display}, Trigger: &nodewire.Trigger{Source: string(request.Origin), User: request.Actor.Display}}
 	if request.PullRequest.Set {
 		pr := request.PullRequest.Value
 		context.Trigger.PullRequest = &nodewire.PullRequest{Number: int(pr.Number), Action: pr.Action, BaseRef: pr.BaseRef, BaseSHA: pr.BaseSHA, HeadRef: pr.HeadRef, HeadSHA: pr.HeadSHA}
@@ -248,7 +248,7 @@ func (s *executorSession) prepareArguments(job nodewire.JobSpec) error {
 	}
 	s.jobArgs[job.ID] = args
 	closures := job.Closures
-	ids := append([]string{closures.MemoKey, closures.Verify}, closures.SkipIf...)
+	ids := append([]string{closures.Verify}, closures.SkipIf...)
 	ids = append(ids, closures.BeforeRun...)
 	ids = append(ids, closures.AfterRun...)
 	ids = append(ids, closures.Generate...)

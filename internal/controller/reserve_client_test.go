@@ -23,7 +23,7 @@ func TestShippedClientRenewsAndStartsThroughAnEmptyTeamBucket(t *testing.T) {
 	server, owner, tenant, ownerPrincipal, ownerBearer := localHostAwardFixture(t)
 	engineSQL(t, server.store, `INSERT INTO nodes(team,run_id,node_id,status,ready_at,spec_json,execution_json) VALUES ('a','run','build','pending',1,?,?)`, []byte(`{"id":"build"}`), []byte(`{}`))
 	authorized := capability.Authorized{Principal: ownerPrincipal, Binding: ownerPrincipal.Capability.Binding, Target: capability.Target{Team: "a", RunID: "run"}}
-	award, err := tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: runspec.NodeRef{RunID: "run", NodeID: "build"}, Actor: engineActor(authorized), Policy: runstate.SourceNone})
+	award, err := tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: runspec.NodeRef{RunID: "run", NodeID: "build"}, Actor: engineActor(authorized)})
 	if err != nil {
 		t.Fatal(err)
 	}

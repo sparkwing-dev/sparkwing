@@ -101,7 +101,7 @@ func seedStoreReferenceBoundary(t *testing.T) (*Store, *Tenant, blob.Authority, 
 	actor := runstate.Actor{Kind: runstate.ActorHolder, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: intent.Authority.CapabilityRef}, CapabilityPrefix: intent.Authority.CapabilityRef, NodeFence: runspec.NodeFence{RunID: runspec.RunID(source.RunID), NodeID: runspec.NodeID(source.NodeID), Holder: "machine", Generation: runspec.ClaimGeneration(source.Generation)}}
 	{
 		records := &blobRecords{manifests: records.manifests}
-		s.resultRecords, s.materializations = records, records
+		s.resultRecords = records
 	}
 	if _, err := records.tenant.TransitionNode(t.Context(), nodeTransition{Ref: runspec.NodeRef{RunID: runspec.RunID(source.RunID), NodeID: runspec.NodeID(source.NodeID)}, Actor: actor, Cause: runstate.CauseReport, To: runstate.NodeSuccess, SourceAttempt: sourceAttempt(source.Attempt), Extra: transitionExtra{Result: &runstate.NodeResult{Outcome: runstate.NodeSuccess, OutputRecord: &output.Key}}}); err != nil {
 		t.Fatal(err)

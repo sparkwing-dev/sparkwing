@@ -641,7 +641,6 @@ func TestLocalPreparationRetainsC4PresenceAndMachineDefaults(t *testing.T) {
 	input := localTestPreparation(t, localTestAward(t))
 	input.machineFile = "/captured/config.yaml"
 	input.machine.Run = &userconfig.RunConfig{CacheFrom: new("ci-cache")}
-	input.settings.Environment.Options.NoMemo = runspec.Setting[bool]{Optional: runspec.Optional[bool]{Set: true, Value: true}}
 	flags, args := parseRunFlagsArgs([]string{"--publish", "history", "--start-at", "build/compile", "--stop-at", "test/verify", "--only", "build*", "--no-memo=false", "--workers", "2", "--priority=0", "--pause-before", "build,test", "--pause-on-failure=false", "--", "--password", "private-value"})
 	if flags.parseErr != nil {
 		t.Fatal(flags.parseErr)
@@ -654,7 +653,7 @@ func TestLocalPreparationRetainsC4PresenceAndMachineDefaults(t *testing.T) {
 	if !options.StartAt.Set || options.StartAt.Value != "build/compile" || options.StopAt.Value != "test/verify" || options.Only.Value != "build*" || options.StartAt.Origin.Layer != runspec.LayerFlag {
 		t.Fatalf("lost sealed selections: %+v", options)
 	}
-	if !options.NoMemo.Set || options.NoMemo.Value || options.NoMemo.Origin.Layer != runspec.LayerFlag || options.Output.Value != "plain" || options.Output.Origin.Layer != runspec.LayerEnv || options.Workers.Value != 2 || !options.Priority.Set || options.Priority.Value != 0 || options.Publish.Value != "history" || options.CacheFrom.Value != "ci-cache" || options.CacheFrom.Origin.Layer != runspec.LayerMachine || options.CacheFrom.Origin.File != input.machineFile {
+	if options.Output.Value != "plain" || options.Output.Origin.Layer != runspec.LayerEnv || options.Workers.Value != 2 || !options.Priority.Set || options.Priority.Value != 0 || options.Publish.Value != "history" || options.CacheFrom.Value != "ci-cache" || options.CacheFrom.Origin.Layer != runspec.LayerMachine || options.CacheFrom.Origin.File != input.machineFile {
 		t.Fatalf("lost C4 presence or precedence: %+v", options)
 	}
 	if !options.Pause.Value.OnFailure.Set || options.Pause.Value.OnFailure.Value || !reflect.DeepEqual(options.Pause.Value.Before.Value, []string{"build", "test"}) {

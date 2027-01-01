@@ -36,18 +36,18 @@ func followReconciliation(ctx context.Context, reconciler reconciler, request st
 			return runstate.ReconciledNode{}, errors.New("reconciliation changed the node identity")
 		}
 		switch result.Kind {
-		case runstate.KeepTerminal, runstate.Materialize:
+		case runstate.KeepTerminal:
 			if result.Node.Status != runstate.StatusDone || result.Node.Outcome == "" {
 				return runstate.ReconciledNode{}, errors.New("reconciliation returned an unfinished result")
 			}
 			return result, nil
 		case runstate.Dispatch:
-			if !request.MaterializeOnly && result.Node.ReadyAt == nil || result.Claim != nil || len(result.Bearer) != 0 || result.Node.Status != runstate.StatusPending || result.Node.Outcome != "" || result.Node.ClaimedBy != "" {
+			if result.Node.ReadyAt == nil || result.Claim != nil || len(result.Bearer) != 0 || result.Node.Status != runstate.StatusPending || result.Node.Outcome != "" || result.Node.ClaimedBy != "" {
 				return runstate.ReconciledNode{}, errors.New("reconciliation returned an invalid dispatch miss")
 			}
 			return result, nil
 		case runstate.Execute:
-			if request.MaterializeOnly || !reconciledClaimMatches(result) {
+			if !reconciledClaimMatches(result) {
 				return runstate.ReconciledNode{}, errors.New("reconciliation returned execution without a matching claim")
 			}
 			return result, nil

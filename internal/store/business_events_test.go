@@ -152,7 +152,7 @@ func assertFirstRunSucceededOncePerTeam(t *testing.T, st *store.Store) {
 		if i == 2 {
 			break
 		}
-		admitted, err := tenant.AdmitRun(ctx, store.IntakeRequest{Authority: run.Request.AuthorityRef, Request: runspec.Request{Lineage: runspec.Lineage{RetryOf: string(finish.Unit.RunID)}}})
+		admitted, err := tenant.AdmitRun(ctx, store.IntakeRequest{RetryMode: "all", Authority: run.Request.AuthorityRef, Request: runspec.Request{Lineage: runspec.Lineage{RetryOf: string(finish.Unit.RunID)}}})
 		if err != nil {
 			t.Fatal(err)
 		}

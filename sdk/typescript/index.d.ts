@@ -15,7 +15,7 @@ export interface PullRequest { readonly number: number; readonly action?: string
 /** contract: Trigger facts remain attached to retries of the same invocation. */
 export interface Trigger { readonly source: string; readonly user?: string; readonly pullRequest?: PullRequest; }
 /** contract: Planning uses the registered entrypoint and the invoked pipeline name separately. */
-export interface RunContext { readonly id: string; readonly pipeline: string; readonly args: Args; readonly dryRun: boolean; readonly noMemo: boolean; readonly startedAt?: string; readonly runner: RunnerInfo; readonly git: Git; readonly trigger: Trigger; }
+export interface RunContext { readonly id: string; readonly pipeline: string; readonly args: Args; readonly dryRun: boolean; readonly startedAt?: string; readonly runner: RunnerInfo; readonly git: Git; readonly trigger: Trigger; }
 /** contract: Failure data supports recovery without parsing display text. */
 export interface Failure { readonly job: string; readonly stage: string; readonly message: string; }
 /** contract: Public outcomes use the same spelling as persisted results. */
@@ -69,8 +69,6 @@ export type AfterRunFn = (ctx: Context, result: JobResult<unknown>) => Awaitable
 export interface RetryOptions { backoffMs?: number; }
 /** contract: Skip evaluation has a declared budget shared by every placement. */
 export interface SkipOptions { budgetMs?: number; }
-/** contract: Memo TTL is ceiling-checked at seal, never clamped. */
-export interface MemoOptions { ttlMs?: number; }
 /** contract: Scope is declarative; the host computes the actual coordination key. */
 export type Scope = "run" | "box" | "global";
 /** contract: Capacity behavior never implies result reuse. */
@@ -130,7 +128,6 @@ export interface JobGroup {
   beforeRun(hook: Hook): this;
   verify(hook: Hook): this;
   afterRun(hook: AfterRunFn): this;
-  memo(key: MemoInput | MemoKeyFn, options?: MemoOptions): this;
   cache(...caches: readonly CacheSpec[]): this;
   artifacts(...globs: readonly string[]): this;
   consumes(producer: Job<unknown>, options?: { into?: string }): this;
@@ -150,9 +147,9 @@ export interface Ref<T> {
   /** safety: Only genuine absence returns undefined; decode, transport and cancellation errors reject. */
   tryGet(ctx: Context): Promise<T | undefined>;
 }
-/** contract: Latest references read successful verified default-branch runs unless fromAnyRun or fromProvenRunAtCommit is set. */
+/** contract: Latest references read successful verified default-branch runs unless fromAnyRun is set. */
 export interface PipelineRef<T> extends Ref<T> { readonly pipeline: string; readonly jobId: string; readonly maxAgeMs?: number; readonly fromAnyRun?: boolean; readonly fromProvenRunAtCommit?: boolean; }
-/** contract: Max age bounds freshness; fromAnyRun permits output without verified default-branch provenance; fromProvenRunAtCommit reads only a run at the reader's commit, proven for its repository, that selected every job without dry run. */
+/** contract: Max age bounds freshness; fromAnyRun permits output without verified default-branch provenance; fromProvenRunAtCommit is not available in this version, so reading such a reference rejects. */
 export interface RefOptions { maxAgeMs?: number; fromAnyRun?: boolean; fromProvenRunAtCommit?: boolean; }
 /** contract: A job output reference retains its declared result type. */
 export declare function refTo<T>(job: Job<T>): Ref<T>;
@@ -186,40 +183,10 @@ export declare function goModules(): CacheSpec;
 export declare function npm(): CacheSpec;
 /** contract: Custom dependency files contribute to the directory cache key. */
 export declare function dir(path: string, ...keyFiles: readonly string[]): CacheSpec;
-/** contract: A memo miss sentinel keeps empty keys distinct from disabled reuse. */
-export declare const noMemo: unique symbol;
-/** contract: Author callbacks return JSON values for host hashing, or noMemo to bypass. */
+/** contract: The declaration of a reuse key; result reuse is not available, so it is never called. */
 export type MemoKeyFn = (ctx: Context) => Awaitable<unknown>;
-/** contract: Built-in memo recipes are evaluated by the executing host. */
-export type MemoInput =
-  | { readonly kind: "const"; readonly value: string }
-  | { readonly kind: "files" | "repo_files"; readonly patterns: readonly string[] }
-  | { readonly kind: "tree"; readonly root: string }
-  | { readonly kind: "env"; readonly names: readonly string[] }
-  | { readonly kind: "parts"; readonly parts: readonly unknown[] }
-  | { readonly kind: "compose"; readonly inputs: readonly MemoInput[] };
-/** contract: Excludes matching tracked paths. */
-export interface RepoFilesOption {
-  readonly ignore: readonly string[];
-}
-/** contract: Basenames match anywhere, trailing slashes match a root prefix, and ** spans segments. */
-export declare function ignore(...patterns: readonly string[]): RepoFilesOption;
-/** contract: Matching tracked files contribute to host-computed memo identity. */
-export declare function files(...globs: readonly string[]): MemoInput;
-/** contract: The effective job environment distinguishes unset from empty. */
-export declare function env(...names: readonly string[]): MemoInput;
-/** contract: Declares ordered JSON values for host hashing. */
-export declare function parts(...values: readonly unknown[]): MemoInput;
-/** contract: Declares a nonempty literal string, validated by the host. */
-export declare function constant(value: string): MemoInput;
-/** contract: Regular files contribute recursively inside the checkout, skipping symlinks; missing roots fail on the host. */
-export declare function tree(path: string): MemoInput;
-/** contract: Repository-relative selection includes all tracked files except declared exclusions. */
-export declare function repoFiles(...options: readonly RepoFilesOption[]): MemoInput;
-/** contract: Combines input recipes in order. */
-export declare function compose(...inputs: readonly MemoInput[]): MemoInput;
-/** contract: Collects ordered JSON parts for host hashing. */
-export declare function memoKey(...parts: readonly unknown[]): readonly unknown[] | typeof noMemo;
+/** contract: Collects ordered JSON parts into a reuse key. */
+export declare function memoKey(...parts: readonly unknown[]): readonly unknown[];
 /** contract: Generated topology is accepted once; replay only reconstructs code. */
 export type GenerateFn<T> = (generated: Generated, output: T, ctx: Context) => Awaitable<void>;
 /** contract: A generator handle names the settlement barrier consumed by dependencies. */
@@ -252,7 +219,8 @@ export declare class Job<T = unknown> {
   beforeRun(hook: Hook): this;
   verify(hook: Hook): this;
   afterRun(hook: AfterRunFn): this;
-  memo(key: MemoInput | MemoKeyFn, options?: MemoOptions): this;
+  /** contract: Result reuse is not available: a job that declares it gets no earlier result, and the key is never called. */
+  memo(key: MemoKeyFn): this;
   cache(...caches: readonly CacheSpec[]): this;
   artifacts(...globs: readonly string[]): this;
   consumes(producer: Dependency, options?: { into?: string }): this;

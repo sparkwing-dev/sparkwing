@@ -184,7 +184,7 @@ func TestRunListServesSummariesOnlyWhenItsFiltersReadNoFailures(t *testing.T) {
 		got.Inputs.Agent != want.Inputs.Agent || !reflect.DeepEqual(got.Inputs.Lineage, want.Inputs.Lineage) {
 		t.Fatalf("summary detail %+v differs from the full detail %+v in a listed field", got, want)
 	}
-	if !want.Inputs.ProofEligible || !want.Inputs.PullRequest.Set || want.Inputs.Actor.ID == "" || !want.Inputs.Git.DefaultBranch.Set || !want.Inputs.Git.App.Set {
+	if !want.Inputs.PullRequest.Set || want.Inputs.Actor.ID == "" || !want.Inputs.Git.DefaultBranch.Set || !want.Inputs.Git.App.Set {
 		t.Fatal("full run is missing the execution facts used to check the summary")
 	}
 	token, err := options.Bearer(t.Context())

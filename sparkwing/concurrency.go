@@ -26,7 +26,7 @@ const (
 // OnLimit is the closed set of behaviors for a node that finds its
 // [ConcurrencyGroup] at capacity. Sharing another member's result is
 // not among them: a group is different work taking turns, never the
-// same work. Result reuse belongs to [JobNode.Memo].
+// same work.
 type OnLimit string
 
 const (
@@ -129,8 +129,7 @@ func (g *ConcurrencyGroup) String() string {
 // Concurrency enrolls the node in concurrency group g with the given
 // admission cost (default 1). The node competes with the group's other
 // members for g's budget; how it behaves at the limit follows g's
-// [OnLimit]. Independent of [JobNode.Memo] -- a node may declare both,
-// neither, or either.
+// [OnLimit].
 //
 //	shard := sparkwing.Job(plan, "shard-1", run)
 //	shard.Concurrency(dbGroup, 4) // this member draws 4 units of the budget
@@ -174,8 +173,7 @@ type planConcurrency struct {
 // per-machine budgets. Plan and job groups have separate namespaces, so the
 // same name at both levels identifies independent budgets.
 //
-// A plan never memoizes (it has side effects not captured in one output), so a
-// plan participates in concurrency only -- there is no plan-level Cache.
+// A plan participates in concurrency only -- there is no plan-level Cache.
 func (p *Plan) Concurrency(g *ConcurrencyGroup, cost ...int) *Plan {
 	p.mu.Lock()
 	defer p.mu.Unlock()

@@ -628,3 +628,14 @@ func sealRunSpecTx(ctx context.Context, tx *storeTx, team Team, request PlanAcce
 	}
 	return AcceptedPlan{Spec: spec, Plan: body, PlanHash: string(spec.PlanHash), Owner: run.Owner, Replayed: replay}, nil
 }
+
+type executionLineage struct {
+	runspec.Lineage
+	admissionIdentity
+}
+
+// safety: admissionIdentity stays outside source seals and public display lineage.
+type admissionIdentity struct {
+	AdmissionSubject capability.Subject `json:"admission_subject,omitzero"`
+	AdmissionKey     string             `json:"admission_key,omitempty"`
+}

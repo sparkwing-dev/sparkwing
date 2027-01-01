@@ -144,7 +144,7 @@ because **builds are CPU-bound, not network-bound**.
 Package managers fetch directly from their registries. An operator-provided
 standard mirror can serve those tools through their ordinary configuration.
 Sparkwing's shared process policy filters inherited tool settings and masks proxy
-credential components. Signed dependency-cache archives and memo results follow
+credential components. Signed dependency-cache archives follow
 the authorized [data contract](data-uploads.md).
 
 ## Native frontend exports

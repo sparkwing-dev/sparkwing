@@ -150,7 +150,7 @@ is a layer choice. Internalize this before reading the recipes below.
   in its own process: a separate pod in cluster mode, a separate
   invocation of the pipeline binary in local mode. Nodes carry the
   dispatch envelope -
-  `Retry`, `Timeout`, `OnFailure`, `Memo`, `Requires`, `BeforeRun` /
+  `Retry`, `Timeout`, `OnFailure`, `Requires`, `BeforeRun` /
   `AfterRun`, `Approval` gating - because each Job *is* the unit the
   scheduler can retry, time out, or route to a labeled runner.
 - **Work / WorkStep** is the *inner* DAG - units of work *within* one
@@ -384,12 +384,11 @@ Most chainable `*JobNode` modifiers have a `*JobGroup` twin: the call
 delegates to each member and returns the same `*JobGroup` for chaining.
 The generated [sdk-reference.md](sdk-reference.md) lists the current
 set. `OnFailure` is per-Job, since group-level recovery has unclear semantics.
-`Generate`, `StartsChildren` and `StartsChildrenIn` are also per-Job. `Memo` on a group gives each
-member its own memo.
+`Generate`, `StartsChildren` and `StartsChildrenIn` are also per-Job.
 
 ## Splitting work into Jobs
 
-When part of a job needs its own retry, runner or memo key, declare it as a
+When part of a job needs its own retry or runner, declare it as a
 separate job and order it with `Needs`. When jobs depend on runtime output,
 register a generator on the source:
 
@@ -423,7 +422,6 @@ fixes it; upgrade the controller and the runners.
 | `Retry(n, opts...)` | Plan only | Application failures retry under the same claim with an increasing attempt ordinal. Lease-lapse recovery uses a separate disruption count |
 | `Timeout` | Plan only | per-attempt cap |
 | `OnFailure(id, job)` | Plan only | constructs a detached recovery node fired on parent failure |
-| `Memo` | Plan only | content-addressed result memoization |
 | `Requires(labels...)` | Plan only | scheduler routes by runner label |
 | `BeforeRun` / `AfterRun` | Plan only | runner lifecycle hooks |
 | `Approval` | Plan only | gates dispatch on a human decision |
@@ -493,41 +491,12 @@ Because the structure is reachable from source, `sparkwing pipeline plan --pipel
 Work -> Step tree before anything runs. The dashboard's per-Job card
 exposes a collapsible **Work** section showing its inner steps.
 
-## Cache
+## Caching
 
-`.Memo(key, MemoTTL(...))` turns a Job into a content-addressed cache
-entry. The orchestrator computes the key after upstream deps complete,
-looks it up across runs, and short-circuits the job on a hit, replaying
-the cached output without running. Misses execute normally and record
-`(key -> output)` on success. Identical content computing at the same
-time dedupes automatically.
-
-```go
-sw.Job(plan, "build", &Build{}).Memo(
-    func(ctx context.Context) (sparkwing.MemoValue, error) {
-        return sparkwing.MemoKey("build", "v1"), nil
-    },
-    sparkwing.MemoTTL(24*time.Hour),
-)
-```
-
-`sparkwing.MemoKey(parts...)` collects ordered JSON values for the executing host
-to hash. Pass an `inputs.Compose(...)` recipe directly to `Memo` for built-in
-file, tree, environment and literal inputs. Return `sparkwing.NoMemo, nil`
-to bypass memoization for one invocation. Return errors when inputs cannot
-be resolved. Errors, panics, empty keys, and resolution deadlines fail
-on the executing host before the body runs. See [Caching](caching.md).
-
-Caching is content only. To bound how many nodes run at once -- a mutex,
-a semaphore, a deploy gate -- use `.Concurrency(group)`; see
+`.Cache()` restores dependency directories before a job runs; see
+[Caching](caching.md). To bound how many nodes run at once -- a mutex, a
+semaphore, a deploy gate -- use `.Concurrency(group)`; see
 [sdk.md](sdk.md#concurrency) and [scheduling](scheduling.md).
-
-Do not cache nodes whose effect is the side effect itself (deploys,
-notifications, gitops commits). Caching replays the return value, not
-the external world - a "cached" deploy did not actually deploy
-anything. Cache pure builds, test runs against content-addressed
-sources, and artifact packaging; gate external side effects with
-`.Needs` on the cached Job.
 
 ## Secrets
 
@@ -585,7 +554,7 @@ sw.Job(plan, "deploy-prod", &Deploy{Env: "prod"}).Needs(approve)
 `*JobNode` -- only the modifiers that make sense for a human gate are
 methods on it (`Needs`, `NeedsIfPresent`, `NeedsGenerated`, `OnFailure`,
 `SkipIf`, `Optional`, `ContinueOnError`). Modifiers
-that don't apply to gates -- `Retry`, `Timeout`, `Memo`, `Requires`,
+that don't apply to gates -- `Retry`, `Timeout`, `Requires`,
 `Inline` -- are physically absent, so misuse is a compile error
 rather than a runtime panic / silent no-op.
 

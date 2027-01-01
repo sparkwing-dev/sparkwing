@@ -51,9 +51,6 @@ func legacyBlobReadSetTx(ctx context.Context, tx *storeTx, a blobActor, digest b
 
 func legacyBlobCandidateEdgeTx(ctx context.Context, tx *storeTx, a blobActor, c blobReadCandidate) (blob.ReadEdge, bool, error) {
 	edge := blob.ReadEdge{}
-	if c.kind == blob.KindMemo && c.run != "" {
-		return edge, false, nil
-	}
 	if ((c.kind != blob.KindPrepared && c.kind != blob.KindOutput && c.kind != blob.KindManifest) && c.ref != c.facts.Scope.CapabilityScope()) || (c.facts.Scope.Verified && (c.facts.AppDeliveryKey == "" || c.facts.SHA == "")) || (c.facts.DefaultBranchVerified && (!c.facts.Scope.Verified || c.facts.Scope.Ref != c.facts.DefaultBranch)) {
 		return edge, false, nil
 	}
@@ -78,7 +75,7 @@ func legacyBlobCandidateEdgeTx(ctx context.Context, tx *storeTx, a blobActor, c 
 	}
 	if scope.Use == capability.DataRemoteCache {
 		allowed := c.facts.DefaultBranchVerified && slices.Contains(scope.ReadRefs, c.ref) && c.kind != blob.KindBinary && c.kind != blob.KindSourceBundle
-		edge.Kind = blob.EdgeMemoScope
+		edge.Kind = blob.EdgeCacheScope
 		return edge, allowed, nil
 	}
 	if c.kind == blob.KindSourceBundle && c.source.Kind == blob.UploadSubmission {
@@ -103,26 +100,16 @@ func legacyBlobCandidateEdgeTx(ctx context.Context, tx *storeTx, a blobActor, c 
 		edge.Kind = blob.EdgeOwnUpload
 		return edge, c.source == a.source, nil
 	}
-	if c.kind == blob.KindMemo || c.kind == blob.KindDepcache {
+	if c.kind == blob.KindDepcache {
 		allowed := slices.Contains(scope.ReadRefs, c.ref) && (!a.authority.Ref.DefaultBranchVerified || c.facts.DefaultBranchVerified)
 		if c.ref != a.authority.Ref.Scope.CapabilityScope() {
 			verifiedDefault := c.facts.DefaultBranchVerified && c.facts.Scope.Ref == a.authority.Ref.DefaultBranch
-			verifiedBase := c.kind == blob.KindDepcache && a.authority.Ref.PullRequestBase.Set && c.facts.Scope.Ref == a.authority.Ref.PullRequestBase.Value
+			verifiedBase := a.authority.Ref.PullRequestBase.Set && c.facts.Scope.Ref == a.authority.Ref.PullRequestBase.Value
 			writer, ok := blob.WriterDefault(a.authority.Ref.Scope, scope.ReadRefs)
 			writerDefault := ok && c.facts.Scope == writer
 			allowed = allowed && (c.facts.Scope.Verified && (verifiedDefault || verifiedBase) || writerDefault)
 		}
-		if c.kind == blob.KindMemo {
-			allowed = allowed && c.pipeline == a.pipeline && a.authority.Attempt.Set && c.source.Attempt.Value.NodeID == a.authority.Attempt.Value.NodeID
-			if allowed {
-				if err := requireBlobMemoTx(ctx, tx, a); errors.Is(err, blob.ErrDigestNotReadable) {
-					return edge, false, nil
-				} else if err != nil {
-					return edge, false, err
-				}
-			}
-		}
-		edge.Kind = blob.EdgeMemoScope
+		edge.Kind = blob.EdgeCacheScope
 		return edge, allowed, nil
 	}
 	if a.source.Kind == blob.UploadOwnerUnit && (a.capability.Unit == capability.UnitTrigger || a.capability.Unit == capability.UnitPlan) {
@@ -160,7 +147,7 @@ func legacyBlobCandidateEdgeTx(ctx context.Context, tx *storeTx, a blobActor, c 
 	}
 	reader := a.authority.Attempt.Value
 	if c.run == reader.RunID && c.node == reader.NodeID && c.attempt == reader.Attempt && c.generation == reader.Generation {
-		edge.Kind = blob.EdgeMemoHit
+		edge.Kind = blob.EdgeOwnRecord
 		return edge, true, nil
 	}
 	if c.run == "" || c.node == "" {
@@ -279,9 +266,6 @@ func legacyBlobRecordReadableTx(ctx context.Context, tx *storeTx, a blobActor, k
 	if key.Kind == blob.KindPrepared && (key.Scope.Key != c.run || key.Scope.Job != "" || key.Name != "pipeline") {
 		return blob.ErrDigestNotReadable
 	}
-	if key.Kind == blob.KindMemo && (!c.source.Attempt.Set || c.source.Attempt.Value.NodeID != key.Scope.Job) {
-		return blob.ErrDigestNotReadable
-	}
 	_, allowed, err := legacyBlobCandidateEdgeTx(ctx, tx, a, c)
 	if err != nil {
 		return err
@@ -368,7 +352,7 @@ func (r *blobRecords) legacyLookupRecordTx(ctx context.Context, tx *storeTx, a b
 	}
 	// safety: a verified default-branch reader shares its ref with merged pull requests and with pushes made
 	// before a rename, so it takes cache records only when they carry the same default-branch evidence.
-	if request.VerifiedDefaultOnly || a.authority.Ref.DefaultBranchVerified && (key.Kind == blob.KindMemo || key.Kind == blob.KindDepcache) {
+	if request.VerifiedDefaultOnly || a.authority.Ref.DefaultBranchVerified && key.Kind == blob.KindDepcache {
 		facts := record.RefFacts
 		if !record.VerifiedDefault() || (a.authority.Ref.DefaultBranch != "" && facts.Scope.Ref != a.authority.Ref.DefaultBranch) {
 			return result, nil
@@ -380,7 +364,7 @@ func (r *blobRecords) legacyLookupRecordTx(ctx context.Context, tx *storeTx, a b
 	if err := r.legacyAuthorizeDigestTx(ctx, tx, a, key.Kind, record.Digest); err != nil {
 		return result, err
 	}
-	if key.Kind == blob.KindOutput || (key.Kind == blob.KindMemo && key.Name == "output") {
+	if key.Kind == blob.KindOutput {
 		size, err := requireBlobTx(ctx, tx, r.tenant.team, record.Digest)
 		if err != nil {
 			return result, err

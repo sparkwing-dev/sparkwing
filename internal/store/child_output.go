@@ -86,6 +86,7 @@ func (t *Tenant) readOutput(ctx context.Context, supplied capability.Authorized,
 	if err != nil {
 		return blob.Blob{}, err
 	}
+	// safety: v0.99.0 accepted an expiry on any record write, so a stored row may carry one.
 	if !found || !record.Pinned && record.ExpiresAt.Set && !record.ExpiresAt.Value.After(tx.now(ctx)) {
 		return blob.Blob{}, ErrNoOutput
 	}

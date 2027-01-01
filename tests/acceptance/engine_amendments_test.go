@@ -55,7 +55,7 @@ func TestEngineAmendmentsPreservePrivateWireContract(t *testing.T) {
 					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"job":"source","stage":"body","error":` + inner + `}`))}, nil
 				case "/api/v1/runs/r1/jobs/build/reconcile":
 					var input controllerwire.ReconcileRequest
-					if err := json.NewDecoder(req.Body).Decode(&input); err != nil || input.MaterializeOnly || input.Policy != "resume" {
+					if err := json.NewDecoder(req.Body).Decode(&input); err != nil {
 						t.Fatalf("reconciliation changed: %+v %v", input, err)
 					}
 					return engineContractResponse(t, want), nil
@@ -88,7 +88,7 @@ func TestEngineAmendmentsPreservePrivateWireContract(t *testing.T) {
 			if _, err := c.ReadFailure(t.Context(), "r1", "source", 3); err == nil {
 				t.Fatal("duplicate inner error accepted")
 			}
-			got, err := c.ReconcileJob(t.Context(), "r1", "build", controllerwire.ReconcileRequest{Policy: "resume"})
+			got, err := c.ReconcileJob(t.Context(), "r1", "build", controllerwire.ReconcileRequest{})
 			if err != nil || !reflect.DeepEqual(got, want) || calls != 5 {
 				t.Fatalf("execution changed: %+v %v calls=%d", got, err, calls)
 			}
@@ -104,7 +104,7 @@ func TestEngineAmendmentsNeverReplayOneTimeAuthority(t *testing.T) {
 			for _, call := range []func(controllerwire.Controller) error{
 				func(c controllerwire.Controller) error { _, err := c.CreateRun(t.Context(), here); return err },
 				func(c controllerwire.Controller) error {
-					_, err := c.Retry(t.Context(), "r1", controllerwire.RetryRequest{Mode: controllerwire.RetryFailed, IdempotencyKey: "stable-retry"})
+					_, err := c.Retry(t.Context(), "r1", controllerwire.RetryRequest{Mode: controllerwire.RetryAll, IdempotencyKey: "stable-retry"})
 					return err
 				},
 				func(c controllerwire.Controller) error {

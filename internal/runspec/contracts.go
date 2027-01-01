@@ -62,9 +62,8 @@ var caseInsensitiveProviders = []string{"gitlab.com", "bitbucket.org"}
 type RepoUse string
 
 const (
-	RepoMachineStore   RepoUse = "machine_store"
-	RepoAccessRule     RepoUse = "access_rule"
-	RepoControllerMemo RepoUse = "controller_memo"
+	RepoMachineStore RepoUse = "machine_store"
+	RepoAccessRule   RepoUse = "access_rule"
 )
 
 // safety: IntakeMode prevents published history from obtaining executable owner claims.
@@ -260,6 +259,9 @@ type CheckoutPolicy struct {
 	Origins map[string]SettingOrigin `json:"origins"`
 }
 
+// safety: stored seals hash the fields of this type, so they must decode and encode unchanged.
+type sealedOnly = json.RawMessage
+
 // JobExecutionSettings is frozen independently of the declaration used for code reconstruction.
 // An unset timeout means no job-specific bound; owner deadlines remain independent.
 type JobExecutionSettings struct {
@@ -269,7 +271,7 @@ type JobExecutionSettings struct {
 	ApprovalWait      Setting[time.Duration] `json:"approval_wait"`
 	Retry             Setting[int]           `json:"retry"`
 	RetryBackoff      Setting[time.Duration] `json:"retry_backoff"`
-	MemoTTL           Setting[time.Duration] `json:"memo_ttl"`
+	MemoTTL           sealedOnly             `json:"memo_ttl,omitempty"`
 	Requires          Setting[[]string]      `json:"requires"`
 	Prefers           Setting[[]string]      `json:"prefers"`
 	// Cores is the job's declared core request; zero leaves local admission's default.
@@ -341,7 +343,7 @@ type Options struct {
 	StopAt                Setting[string]          `json:"stop_at"`
 	Only                  Setting[string]          `json:"only"`
 	DryRun                Setting[bool]            `json:"dry_run"`
-	NoMemo                Setting[bool]            `json:"no_memo"`
+	NoMemo                sealedOnly               `json:"no_memo,omitempty"`
 	AllowRisk             Setting[[]string]        `json:"allow_risk"`
 	Workers               Setting[int]             `json:"workers"`
 	Output                Setting[string]          `json:"output"`
@@ -362,7 +364,7 @@ type Ceilings struct {
 	OwnerExecutionTimeout   Setting[time.Duration]         `json:"owner_execution_timeout"`
 	ClaimWait               Setting[time.Duration]         `json:"claim_wait"`
 	Retry                   Setting[int]                   `json:"retry"`
-	MemoTTL                 Setting[time.Duration]         `json:"memo_ttl"`
+	MemoTTL                 sealedOnly                     `json:"memo_ttl,omitempty"`
 	AllowedAdmissionClasses Setting[[]string]              `json:"allowed_admission_classes"`
 	AllowedSources          Setting[[]nodewire.SourceSpec] `json:"allowed_sources"`
 }
@@ -448,7 +450,7 @@ type SealedRequest struct {
 	AuthorityRef capability.AuthorityRef `json:"authority_ref"`
 	Ceilings     Ceilings                `json:"ceilings"`
 	Provenance   Provenance              `json:"provenance"`
-	// ProofEligible is Request.ProofEligible at intake.
+	// safety: stored seals hash this field, so it must still decode.
 	ProofEligible bool `json:"proof_eligible,omitempty"`
 	Hash          Hash `json:"hash"`
 }
@@ -567,7 +569,6 @@ const RedactedArgValue = "***"
 // safety: Display is a separate safe projection, because serializing Spec exposes execution inputs.
 // Hashes and env digests are omitted because deterministic hashes can reveal guessed secret values.
 type Display struct {
-	ProofEligible bool                  `json:"proof_eligible"`
 	TrustClass    TrustClass            `json:"trust_class,omitempty"`
 	Pipeline      string                `json:"pipeline"`
 	RequestedArgs map[string]string     `json:"requested_args"`

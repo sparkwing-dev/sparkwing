@@ -104,7 +104,7 @@ test failed in step unit:
 deploy was cancelled because test did not succeed
 
 Show the failed job's log:  sparkwing runs logs --run 2 --job test
-Retry the failed jobs:      sparkwing runs retry --failed --run 2
+Retry the run:              sparkwing runs retry --all-jobs --run 2
 `
 	if out.String() != want {
 		t.Fatalf("pretty stream:\n%s\nwant:\n%s", &out, want)
@@ -144,7 +144,7 @@ func TestForegroundFailedRunPrintsTheBlockInsteadOfADiagnostic(t *testing.T) {
 	if !errors.As(err, &reported) || !reported.reported || exitCodeFor(err) != 1 {
 		t.Fatalf("completion error = %#v, want a reported exit 1", err)
 	}
-	if !strings.HasPrefix(out.String(), "\ntest failed in step unit:\n") || !strings.HasSuffix(out.String(), "sparkwing runs retry --failed --run 2\n") {
+	if !strings.HasPrefix(out.String(), "\ntest failed in step unit:\n") || !strings.HasSuffix(out.String(), "sparkwing runs retry --all-jobs --run 2\n") {
 		t.Fatalf("failure block:\n%s", &out)
 	}
 	out.Reset()
@@ -180,7 +180,7 @@ func TestJobScopedFailureBlockOmitsItsOwnLogCommand(t *testing.T) {
 	if err := writeFailureBlock(&out, failedShipDetail(), "test", "cloud"); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out.String(), "deploy") || strings.Contains(out.String(), "runs logs") || !strings.HasSuffix(out.String(), "Retry the failed jobs:      sparkwing runs retry --failed --run 2 --profile cloud\n") {
+	if strings.Contains(out.String(), "deploy") || strings.Contains(out.String(), "runs logs") || !strings.HasSuffix(out.String(), "Retry the run:              sparkwing runs retry --all-jobs --run 2 --profile cloud\n") {
 		t.Fatalf("job-scoped block:\n%s", &out)
 	}
 }

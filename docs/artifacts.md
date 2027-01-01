@@ -145,10 +145,8 @@ into every member's workspace. See the
 
 ## Always publish, always stage
 
-Publishing and staging are independent of memoization. A node that
-declares `Artifacts` publishes its files every run, whether or not it also
-declares [`.Memo()`](caching.md). A consumer stages its declared
-artifacts every time it runs.
+A node that declares `Artifacts` publishes its files every run. A consumer
+stages its declared artifacts every time it runs.
 
 A producer that promises outputs it cannot deliver fails: if a declared
 file is unreadable when the orchestrator captures it, the node fails
@@ -179,21 +177,12 @@ path with the recorded permissions. Because the edge is the digest, the
 files a consumer receives are exactly the bytes the producer published;
 they cannot drift between publish and stage.
 
-This is what lets caching and artifacts compose. A
-[cache hit](caching.md) replays a producer's typed output without
-re-running it, and carries the producer's artifact manifest forward
-unchanged --- so a downstream `Consumes` stages the same files whether
-the producer ran or hit. Caching a file-producing node is supported:
-pair `.Memo()` with `Artifacts`.
-
 ## Both execution modes
 
 Local runs store artifacts in their local blob store. Explicit
 `--cache-from PROFILE` access reads authorized remote records without writing
 them. Staging checks blob and manifest
-digests and fails when cached bytes are missing or corrupt. A memo entry, or a
-coalesce leader, without a required artifact manifest, or whose manifest or
-any file it lists is gone from the store, is a miss and rebuilds the producer.
+digests and fails when cached bytes are missing or corrupt.
 
 Artifacts flow the same way wherever a node runs. In a local run each
 node process captures and stages against its working directory, which

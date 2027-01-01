@@ -10,16 +10,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
 
-// safety: only the holder's authority chain decides whether its host is trusted, never a name the runner reports.
-func claimHostTrustedTx(ctx context.Context, tx *storeTx, holder capability.AuthorityRef) (bool, error) {
-	chain, err := authorityChainTx(ctx, tx, holder, false)
-	if err != nil {
-		return false, err
-	}
-	facts, err := claimantFactsTx(ctx, tx, chain, runspec.Request{})
-	return err == nil && hostTrusted(chain, facts), err
-}
-
 func attemptExecutorTx(ctx context.Context, tx *storeTx, actor runstate.Actor, observed *runstate.NodeAttempt) (kind, name, location string, err error) {
 	chain, err := authorityChainTx(ctx, tx, actor.Authority, false)
 	if err != nil {

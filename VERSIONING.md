@@ -7,7 +7,7 @@ Sparkwing follows semantic versioning with explicit scope: only certain parts of
 | Scope | Promise |
 |---|---|
 | `pkg/...` packages | Public API. Breaking changes only in major version bumps (or minor while pre-1.0). |
-| Author SDK: Go `sparkwing/` and `sparkwing/{git,docker,services,inputs,cleanup}`, TypeScript `@sparkwing/sdk` | Additive changes only. See [SDK compatibility](#sdk-compatibility). |
+| Author SDK: Go `sparkwing/` and `sparkwing/{git,docker,services,cleanup}`, TypeScript `@sparkwing/sdk` | Additive changes only. See [SDK compatibility](#sdk-compatibility). |
 | CLI flags (`sparkwing` and subcommands) | Public surface. Renames or removals follow the removal procedure below. |
 | Wire protocols (HTTP API request/response shapes, persisted JSON record shapes) | Treated as public API. JSON field renames or type changes are breaking. |
 | YAML config formats (`.sparkwing/sparkwing.yaml`, `~/.config/sparkwing/config.yaml`) | Public surface. Field renames or removals are breaking. |
@@ -27,7 +27,7 @@ Sparkwing follows semantic versioning with explicit scope: only certain parts of
 The author SDK is the code a pipeline imports:
 
 - Go: the top-level package `github.com/sparkwing-dev/sparkwing/sparkwing` and its
-  `git`, `docker`, `services`, `inputs` and `cleanup` packages.
+  `git`, `docker`, `services` and `cleanup` packages.
 - TypeScript: `@sparkwing/sdk`, as declared in its `index.d.ts`.
 
 Changes to these surfaces are additive only: new functions, types, methods,

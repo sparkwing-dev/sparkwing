@@ -121,7 +121,7 @@ GitHub restores a pull request's caches from its own branch, its base branch
 and the default branch, so a workflow that also runs on pushes to the default
 branch seeds every new pull request. A run that compiles prints
 `Cache miss: pipeline binary compiled in <duration>`; seeing it on every run
-means the cache is not being restored. To read authorized CI memo results,
+means the cache is not being restored. To read authorized CI
 artifacts and dependency caches from a controller, select
 `sparkwing run --cache-from PROFILE`. This option only reads verified
 default-branch records. It never uploads local results or fetches pipeline

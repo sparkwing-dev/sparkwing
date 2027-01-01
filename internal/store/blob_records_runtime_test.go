@@ -15,7 +15,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
 
-const fixtureMemoHash = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+const fixtureCacheKey = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
 
 type fakeBlobManifests map[blob.Digest][]blob.Member
 
@@ -46,7 +46,7 @@ func blobRecordFixture(t *testing.T) (*Store, *blobRecords, blob.UploadIntent) {
 func blobRecordFixtureOnStore(t *testing.T, s *Store) (*Store, *blobRecords, blob.UploadIntent) {
 	t.Helper()
 	s, tenant, actor, attempt := resultFixtureOnStore(t, s)
-	s.testOnlyExec(t, "UPDATE nodes SET spec_json=? WHERE team='a' AND run_id='run' AND node_id='job'", []byte(`{"id":"job","memo":{}}`))
+	s.testOnlyExec(t, "UPDATE nodes SET spec_json=? WHERE team='a' AND run_id='run' AND node_id='job'", []byte(`{"id":"job"}`))
 	intent := blobIntent(actor, attempt)
 	setBlobRecordRef(t, s, intent.Authority.CapabilityRef)
 	intent.Authority.Ref.Scope = assertedRef("main")
@@ -212,90 +212,23 @@ func TestBlobRecordsManifestChecksEveryMemberAndKeepsMetadata(t *testing.T) {
 	rewriteSchemaCount(t, s.db, "blob_members", 1)
 }
 
-func TestBlobRecordsMemoCopyAndDepcachePointers(t *testing.T) {
-	s, records, intent := blobRecordFixture(t)
-	memo := blobOutputRequest(intent)
-	memo.Key.Kind, memo.Key.Name, memo.Key.Scope.Key = blob.KindMemo, "output", "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
-	if _, err := records.CommitRecord(t.Context(), memo); err != nil {
-		t.Fatal(err)
-	}
-	activateMemoFixture(t, s)
-	lookup := blob.MemoLookup{Authority: intent.Authority, Key: blob.MemoKey{Repo: "gh:1", Ref: assertedRef("main"), Pipeline: "ci", Job: "job", Hash: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}}
-	hit, err := records.LookupMemo(t.Context(), lookup)
-	if err != nil || !hit.Found || hit.Output.Value != intent.Digest {
-		t.Fatalf("memo=%+v,%v", hit, err)
-	}
-	for range 2 {
-		copied, err := records.CopyMemo(t.Context(), blob.CopyMemoRequest{Lookup: lookup, Destination: intent.Identity.Attempt.Value})
-		if err != nil || !copied.Found {
-			t.Fatalf("copy=%+v,%v", copied, err)
-		}
-	}
-	rewriteSchemaCount(t, s.db, "blob_records", 2)
-	dep := blobOutputRequest(intent)
-	dep.Key = blob.RecordKey{Team: "a", Kind: blob.KindDepcache, Scope: blob.Scope{Repo: "gh:1", Ref: assertedRef("main"), Key: "v1"}, Name: "modules"}
-	if _, err := records.CommitRecord(t.Context(), dep); err != nil {
-		t.Fatal(err)
-	}
-	cache, err := records.LookupDepcache(t.Context(), blob.DepcacheLookup{Authority: intent.Authority, Key: blob.DepcacheKey{Repo: "gh:1", Ref: assertedRef("main"), Name: "modules", Key: "v1"}})
-	if err != nil || !cache.Found || cache.Source != blob.RestoreOwnRef || cache.Record.Digest != intent.Digest {
-		t.Fatalf("depcache=%+v,%v", cache, err)
-	}
-	lookup.Key.Ref = blob.RefScope{Ref: "main", Verified: true}
-	if _, err := records.LookupMemo(t.Context(), lookup); !errors.Is(err, blob.ErrDigestNotReadable) {
-		t.Fatalf("manual caller selected verified scope: %v", err)
-	}
-}
-
-func TestBlobRecordsMemoCopyRollsBackBothDestinations(t *testing.T) {
-	s, records, intent := blobRecordFixture(t)
-	manifest := intent
-	manifest.Digest = blob.Digest(strings.Repeat("b", 64))
-	if _, err := commitTestBlob(t, records.tenant, manifest); err != nil {
-		t.Fatal(err)
-	}
-	members := []blob.Member{{Team: "a", ManifestDigest: manifest.Digest, Digest: intent.Digest, Path: "output", Mode: 0o644, Size: 3}}
-	records.manifests = fakeBlobManifests{manifest.Digest: members}
-	memo := blobOutputRequest(intent)
-	memo.Key.Kind, memo.Key.Name, memo.Key.Scope.Key = blob.KindMemo, "output", "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
-	memo.ManifestDigest = runspec.Optional[blob.Digest]{Set: true, Value: manifest.Digest}
-	memo.Members = members
-	if _, err := records.CommitRecord(t.Context(), memo); err != nil {
-		t.Fatal(err)
-	}
-	activateMemoFixture(t, s)
-	rewriteSchemaExec(t, s.db, `CREATE TRIGGER refuse_manifest_copy BEFORE INSERT ON blob_records WHEN NEW.kind='manifest' BEGIN SELECT RAISE(ABORT,'manifest insert unavailable'); END`)
-	request := blob.CopyMemoRequest{Lookup: blob.MemoLookup{Authority: intent.Authority, Key: blob.MemoKey{Repo: "gh:1", Ref: assertedRef("main"), Pipeline: "ci", Job: "job", Hash: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}}, Destination: intent.Identity.Attempt.Value}
-	if _, err := records.CopyMemo(t.Context(), request); err == nil {
-		t.Fatal("partial copy accepted")
-	}
-	rewriteSchemaCount(t, s.db, "blob_records", 1)
-	rewriteSchemaExec(t, s.db, "DROP TRIGGER refuse_manifest_copy")
-	hit, err := records.CopyMemo(t.Context(), request)
-	if err != nil || !hit.Found {
-		t.Fatalf("copy=%+v,%v", hit, err)
-	}
-	rewriteSchemaCount(t, s.db, "blob_records", 3)
-}
-
 func TestBlobRecordsCacheSurvivesSourceRetention(t *testing.T) {
 	s, records, intent := blobRecordFixture(t)
-	memo := blobOutputRequest(intent)
-	memo.Key.Kind, memo.Key.Name, memo.Key.Scope.Key = blob.KindMemo, "output", "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
-	original, err := records.CommitRecord(t.Context(), memo)
+	cached := blobOutputRequest(intent)
+	cached.Key = blob.RecordKey{Team: "a", Kind: blob.KindDepcache, Scope: blob.Scope{Repo: "gh:1", Ref: assertedRef("main"), Key: fixtureCacheKey}, Name: "modules"}
+	original, err := records.CommitRecord(t.Context(), cached)
 	if err != nil {
 		t.Fatal(err)
 	}
-	activateMemoFixture(t, s)
 	rewriteSchemaExec(t, s.db, "DELETE FROM runs WHERE team='a' AND id='run'")
 	rewriteSchemaCount(t, s.db, "blob_receipts", 0)
 	rewriteSchemaCount(t, s.db, "blob_records", 1)
-	scope, err := blob.RecordNamespace(memo.Key)
+	scope, err := blob.RecordNamespace(cached.Key)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := s.inTx(t.Context(), func(tx *storeTx) error {
-		record, found, err := readBlobRecordTx(t.Context(), tx, memo.Key, scope)
+		record, found, err := readBlobRecordTx(t.Context(), tx, cached.Key, scope)
 		if !found || record.Source != original.Source || record.RefFacts != original.RefFacts {
 			t.Fatal("retention discarded source provenance")
 		}
@@ -304,7 +237,7 @@ func TestBlobRecordsCacheSurvivesSourceRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	if marked, err := s.AsOperator().MarkBlobTombstones(t.Context(), 10); err != nil || marked != 0 {
-		t.Fatalf("retained memo was collected: %d,%v", marked, err)
+		t.Fatalf("retained cache was collected: %d,%v", marked, err)
 	}
 }
 
@@ -346,7 +279,7 @@ func finishBlobRecordJob(t *testing.T, records *blobRecords, intent blob.UploadI
 	t.Helper()
 	{
 		template := &blobRecords{manifests: records.manifests}
-		records.tenant.s.resultRecords, records.tenant.s.materializations = template, template
+		records.tenant.s.resultRecords = template
 	}
 	id := intent.Identity.Attempt.Value
 	key := blobOutputRequest(intent).Key
@@ -355,10 +288,4 @@ func finishBlobRecordJob(t *testing.T, records *blobRecords, intent blob.UploadI
 	if err != nil {
 		t.Fatal(err)
 	}
-}
-
-// safety: cache fixtures represent producers whose success already committed.
-func activateMemoFixture(t *testing.T, s *Store) {
-	t.Helper()
-	rewriteSchemaExec(t, s.db, "UPDATE blob_records SET run_id=NULL WHERE kind='memo'")
 }

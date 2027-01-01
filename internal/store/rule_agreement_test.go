@@ -13,7 +13,6 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
-	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/pkg/match"
 	"github.com/sparkwing-dev/sparkwing/pkg/testsupport/testenv"
 )
@@ -68,55 +67,6 @@ func TestGoSQLRuleAgreement(t *testing.T) {
 			t.Run("placement holds", func(t *testing.T) { placementHoldsAgreement(t, db, dialect) })
 			t.Run("holder budget", func(t *testing.T) { holderBudgetAgreement(t, db, dialect) })
 		})
-	}
-}
-
-func TestRetryReuseGoSQLAgreement(t *testing.T) {
-	for _, mode := range []string{"failed", "all"} {
-		for _, status := range []runstate.NodeStatus{runstate.StatusPending, runstate.StatusRunning, runstate.StatusDone} {
-			for _, outcome := range []runstate.NodeState{"", runstate.NodeSuccess, runstate.NodeMemoized, runstate.NodeFailed, runstate.NodeSkipped, runstate.NodeCancelled, runstate.NodeSuperseded} {
-				if (status == runstate.StatusDone) != (outcome != "") {
-					continue
-				}
-				t.Run(fmt.Sprintf("%s/%s/%s", mode, status, outcome), func(t *testing.T) {
-					tenant, _ := materializationFixture(t, runstate.SourceManualRetry)
-					var finished, holder, lease any
-					prefix := ""
-					if status == runstate.StatusDone {
-						finished = int64(1)
-					}
-					if status == runstate.StatusRunning {
-						holder, prefix, lease = "past", "past", int64(42)
-					}
-					rewriteSchemaExec(t, tenant.s.db, `UPDATE nodes SET status=?,outcome=?,finished_at=?,started_at=1,claimed_by=?,capability_prefix=?,lease_expires_at=? WHERE team='a' AND run_id='source'`, status, outcome, finished, holder, prefix, lease)
-					err := tenant.s.inTx(t.Context(), func(tx *storeTx) error {
-						selection := runstate.RetrySelection{Mode: mode}
-						if err := selectRetryTx(t.Context(), tx, tenant.team, "source", &selection); err != nil {
-							return err
-						}
-						run, err := readRunTx(t.Context(), tx, tenant.team, "run")
-						if err != nil {
-							return err
-						}
-						run.Retry.Mode = mode
-						target, err := readNodeTx(t.Context(), tx, tenant.team, runspec.NodeRef{RunID: "run", NodeID: "job"})
-						if err != nil {
-							return err
-						}
-						source := runstate.MaterializedResultSource{Ref: runspec.NodeRef{RunID: "source", NodeID: "job"}, StateSeq: 1}
-						_, goErr := materializationResultTx(t.Context(), tx, tenant.team, executionLineage{Lineage: run.Lineage, Retry: run.Retry}, target, runstate.MaterializeSource{Kind: runstate.SourceManualRetry, Result: &source})
-						selected, sqlOK := selection.Results["job"]
-						if sqlOK != (goErr == nil) || sqlOK && selected != source {
-							t.Errorf("SQL selected=%+v present=%v; Go materialization error=%v", selected, sqlOK, goErr)
-						}
-						return nil
-					})
-					if err != nil {
-						t.Fatal(err)
-					}
-				})
-			}
-		}
 	}
 }
 

@@ -103,6 +103,7 @@ func (h *OwnerEvaluator) evaluateExpansion(ctx context.Context, input Evaluation
 	if err != nil {
 		return nil, runspec.SecretRegistration{}, nil, err
 	}
+	// safety: a run recorded by v0.99.0 can still hold a generator settled as memoized, at generation zero, to expand.
 	if row.Generation < 0 || row.Status != runstate.StatusDone || (row.Outcome != runstate.NodeSuccess && row.Outcome != runstate.NodeMemoized) || row.Expansion != runstate.ExpansionExpected || len(job.Closures.Generate) == 0 {
 		return nil, runspec.SecretRegistration{}, nil, executorError(hosterr.IllegalTransition, "expansion requires a successful source with expected generators")
 	}

@@ -25,7 +25,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
-	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 func retryGeneratedJobs() []nodewire.JobSpec {
@@ -73,57 +72,10 @@ func TestRetryTargetSchedulesOnlyUnfinishedGeneratedWork(t *testing.T) {
 	}
 }
 
-type retryMissingOutput struct{ OwnerStore }
-
-func (s retryMissingOutput) ReadSnapshot(ctx context.Context, runID string) (store.RunSnapshot, error) {
-	snapshot, err := s.OwnerStore.ReadSnapshot(ctx, runID)
-	snapshot.Run.Retry = &runstate.RetrySelection{Mode: "failed", Results: map[string]runstate.MaterializedResultSource{"targets": {Ref: runspec.NodeRef{RunID: "previous", NodeID: "targets"}, StateSeq: 8}}}
-	return snapshot, err
-}
-
-func (s retryMissingOutput) ReconcileNode(ctx context.Context, request store.ReconcileRequest) (runstate.ReconciledNode, error) {
-	if request.Policy != runstate.SourceManualRetry {
-		return s.OwnerStore.ReconcileNode(ctx, request)
-	}
-	snapshot, err := s.OwnerStore.ReadSnapshot(ctx, string(request.Ref.RunID))
-	row, ok := ownerNode(snapshot, string(request.Ref.NodeID))
-	if !request.MaterializeOnly || !ok || request.Source == nil {
-		return runstate.ReconciledNode{}, executorError(apierr.BadRequest, "retry miss requires a materialization probe")
-	}
-	return runstate.ReconciledNode{Kind: runstate.Dispatch, Node: row}, err
-}
-
-func TestRetryReuseMissExecutesGeneratorAndChildren(t *testing.T) {
-	plan := fanOutDoc()
-	plan.Jobs, plan.Jobs[1].Needs = plan.Jobs[:2], nil
-	f := newStoreHostFixture(t, plan)
-	f.Host.Store = retryMissingOutput{f.State}
-
-	var bodies []string
-	var mu sync.Mutex
-	f.Host.Executor = ownerNodeFunc(func(ctx context.Context, input NodeInput) error {
-		mu.Lock()
-		bodies = append(bodies, input.NodeID)
-		mu.Unlock()
-		return f.report(ctx, input, runstate.NodeSuccess)
-	})
-	f.Host.Expand = func(context.Context, EvaluationInput, runstate.NodeRow, StorageBinding) (json.RawMessage, runspec.SecretRegistration, *store.ExpansionFailure, error) {
-		body, err := json.Marshal(nodewire.PlanDoc{Jobs: retryGeneratedJobs()})
-		return body, runspec.SecretRegistration{Version: 1}, nil, err
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), limits.DefaultLease)
-	defer cancel()
-	completion, err := f.Host.Run(ctx, f.Input)
-	slices.Sort(bodies)
-	if err != nil || completion.Outcome != "success" || !slices.Equal(bodies, []string{"bad", "good", "summary", "targets"}) {
-		t.Fatalf("bodies=%v completion=%+v error=%v", bodies, completion, err)
-	}
-}
-
-func TestMaterializedGeneratorEvaluationKeepsTheJobTimeout(t *testing.T) {
+func TestCommittedGeneratorEvaluationKeepsTheJobTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		input, state, deps, process := evaluationFixture(t)
-		state.row.Outcome = runstate.NodeMemoized
+		state.row.Outcome = runstate.NodeSuccess
 		state.row.Execution.Timeout.Value = 400 * time.Millisecond
 		deps.ChildContext = nil
 		process.answer = func(ctx context.Context, request nodewire.Request) (any, error) {

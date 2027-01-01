@@ -8,7 +8,6 @@ import (
 	"math"
 
 	"github.com/sparkwing-dev/sparkwing/internal/limits"
-	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
 
 // Event size limits, named so a refusal says which one it hit.
@@ -52,9 +51,6 @@ const (
 // validateEventKind reports [errInvalidEventKind] unless kind is 1 to
 // [maxEventKindBytes] bytes of [A-Za-z0-9_.:-].
 func validateEventKind(kind string) error {
-	if kind == runstate.EventMemoServed {
-		return fmt.Errorf("%w: reserved controller event", errInvalidEventKind)
-	}
 	if kind == "" || len(kind) > maxEventKindBytes {
 		return fmt.Errorf("%w: length %d, want 1 to %d bytes", errInvalidEventKind, len(kind), maxEventKindBytes)
 	}
@@ -71,10 +67,6 @@ func validateEventKind(kind string) error {
 }
 
 func eventBytes(kind string, payload []byte) int64 {
-	// safety: controller billing receipts are accounting metadata, not customer storage.
-	if kind == runstate.EventMemoServed {
-		return 0
-	}
 	return int64(len(kind) + len(payload))
 }
 

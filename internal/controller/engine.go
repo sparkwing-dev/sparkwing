@@ -49,20 +49,12 @@ func (s *EngineController) ReconcileJob(ctx context.Context, authorized capabili
 	if err != nil {
 		return controllerwire.ReconcileResponse{}, err
 	}
-	request := store.ReconcileRequest{Ref: runspec.NodeRef{RunID: runspec.RunID(authorized.Target.RunID), NodeID: runspec.NodeID(authorized.Target.NodeID)}, Actor: actor, Policy: runstate.SourcePolicy(body.Policy), MaterializeOnly: body.MaterializeOnly}
-	if body.Source != nil {
-		source := reconcileSourceForStore(*body.Source)
-		request.Source = &source
-	}
+	request := store.ReconcileRequest{Ref: runspec.NodeRef{RunID: runspec.RunID(authorized.Target.RunID), NodeID: runspec.NodeID(authorized.Target.NodeID)}, Actor: actor}
 	result, err := tenant.ReconcileNode(ctx, request)
 	if err != nil {
 		return controllerwire.ReconcileResponse{}, err
 	}
 	response := controllerwire.ReconcileResponse{Kind: string(result.Kind), Job: executionJob(result.Node)}
-	if result.Source != nil {
-		source := engineReuseSource(*result.Source)
-		response.Source = &source
-	}
 	if result.Claim == nil {
 		return response, nil
 	}

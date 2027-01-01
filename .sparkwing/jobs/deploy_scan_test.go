@@ -407,57 +407,6 @@ func TestDeployScanRunsExampleOnItsOwnHardware(t *testing.T) {
 	}
 }
 
-func TestDeployScanReusesRunningAndRecentFailedExamples(t *testing.T) {
-	for _, status := range []string{"running", "failed", "success", "old"} {
-		t.Run(status, func(t *testing.T) {
-			f := newFakeDeploy(t)
-			d := f.deployer(false)
-			finished := d.tools.now().Add(-time.Minute)
-			if status == "running" {
-				finished = time.Time{}
-			} else if status == "old" {
-				finished = d.tools.now().Add(-2 * time.Hour)
-			}
-			d.tools.run = func(ctx context.Context, c deployCommand) (string, error) {
-				if filepath.Base(c.Name) == "sparkwing" && len(c.Args) > 1 && c.Args[0] == "runs" {
-					if c.Args[1] == "list" {
-						if !strings.Contains(strings.Join(c.Args, " "), "--pipeline example --repo sparkwing-dev/sparkwing --sha "+f.head+" --limit 1") {
-							t.Fatalf("hourly receipt lost its repository or revision: %s", c)
-						}
-						return fmt.Sprintf(`{"id":"run-existing","status":%q,"finished_at":%q}`, status, finished.Format(time.RFC3339Nano)), nil
-					}
-					outcome := "success"
-					if status == "failed" {
-						outcome = "failed"
-					}
-					if outcome == "failed" && !slices.Contains(c.Args, "--exit-zero") {
-						return "", errors.New("completed run failed")
-					}
-					return fmt.Sprintf(`{"id":"%s","status":%q,"inputs":{"proof_eligible":true,"args":{"post-deploy":"true","api-controller":%q}}}`, c.Args[3], outcome, d.cfg.Production.ControllerURL), nil
-				}
-				return f.run(ctx, c)
-			}
-			if status != "old" {
-				d.tools.startChild = func(context.Context, string, map[string]string) (string, error) {
-					t.Fatal("repeated scan started another full example")
-					return "", nil
-				}
-				d.tools.awaitChild = func(context.Context, string) (string, error) {
-					t.Fatal("coalesced scan waited with another slot")
-					return "", nil
-				}
-			}
-			rec, err := d.postDeployScan(deployScanContext(t), d.cfg.Production, f.candidate(), "run-deploy")
-			if status == "failed" && (err == nil || !strings.Contains(err.Error(), "ended failed")) {
-				t.Fatalf("lost completed failure outcome: %v", err)
-			}
-			if (err != nil) != (status == "failed") || (rec.ExampleRun == "run-existing") != (status != "old") {
-				t.Fatalf("reused example = %q, %v", rec.ExampleRun, err)
-			}
-		})
-	}
-}
-
 func TestDeployScanSupersededRevisionStopsBeforeBuild(t *testing.T) {
 	f := newFakeDeploy(t)
 	images := f.candidate()

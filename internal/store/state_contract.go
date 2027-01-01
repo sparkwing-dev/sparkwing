@@ -76,14 +76,10 @@ func (s RunSnapshot) ExecutionSnapshot() runstate.RunSnapshot {
 	return runstate.RunSnapshot{Run: runstate.RunRow{Execution: s.Run.Execution, Team: string(s.Run.Team)}, Nodes: s.Nodes, Expansions: s.Expansions, StoreNow: s.StoreNow, OwnerRows: s.OwnerRows}
 }
 
-// ReconcileRequest names a possible source; the store checks it rather than trusting the host's cache hit.
+// ReconcileRequest names the job to decide and who decides it.
 type ReconcileRequest struct {
-	Ref    runspec.NodeRef
-	Actor  runstate.Actor
-	Policy runstate.SourcePolicy
-	Source *runstate.MaterializeSource
-	// MaterializeOnly returns Dispatch on a source miss without awarding execution.
-	MaterializeOnly bool
+	Ref   runspec.NodeRef
+	Actor runstate.Actor
 }
 
 // StateEvent uses a single per-run sequence and a unique node state sequence for lifecycle writes.
@@ -167,8 +163,6 @@ func (t *Tenant) ReadStateEvents(ctx context.Context, runID string, after int64,
 }
 
 // ReconcileNode decides and self-claims atomically; WaitHolder callers reconcile again after requeue.
-// Materialization reads outcome and authorized result edges from persisted source state,
-// never from a caller assertion. Source.Kind must match Policy; SourceNone forbids Source.
 func (t *Tenant) ReconcileNode(ctx context.Context, request ReconcileRequest) (runstate.ReconciledNode, error) {
 	return t.reconcileNode(ctx, request)
 }

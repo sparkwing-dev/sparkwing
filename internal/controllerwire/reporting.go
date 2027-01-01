@@ -86,10 +86,7 @@ type StepObservation struct {
 	Summary     string                `json:"summary,omitempty"`
 }
 
-// LatestRun is a pipeline's latest matching run. ProvenAtCommit confirms the
-// controller applied a proven-at-commit filter, which an older controller
-// ignores rather than refuses.
+// LatestRun is a pipeline's latest matching run.
 type LatestRun struct {
 	runstate.RunSummary
-	ProvenAtCommit bool `json:"proven_at_commit,omitempty"`
 }

@@ -50,7 +50,7 @@ func TestFollowReconciliationWaitsAndReclaims(t *testing.T) {
 		{Kind: runstate.Execute, Node: runstate.NodeRow{Ref: ref, Status: runstate.StatusPending, StateSeq: 7, Generation: 3, Attempt: 3, ClaimedBy: "new", CapabilityPrefix: "claim", LeaseExpiresAt: &expires}, Claim: &runstate.ClaimAward{Holder: "new", Generation: 3, CapabilityPrefix: "claim", LeaseExpiresAt: expires}},
 	}}
 	var followed []int64
-	request := store.ReconcileRequest{Ref: ref, Actor: runstate.Actor{NodeFence: runspec.NodeFence{RunID: "run", NodeID: "job", Holder: "owner"}}, Policy: runstate.SourceResume}
+	request := store.ReconcileRequest{Ref: ref, Actor: runstate.Actor{NodeFence: runspec.NodeFence{RunID: "run", NodeID: "job", Holder: "owner"}}}
 	result, err := followReconciliation(t.Context(), f, request, func(_ context.Context, got runspec.NodeRef, after int64) error {
 		if got != ref {
 			t.Fatalf("ref = %#v", got)
@@ -68,7 +68,7 @@ func TestFollowReconciliationWaitsAndReclaims(t *testing.T) {
 		t.Fatalf("followed %v, requests %d", followed, len(f.requests))
 	}
 	for _, got := range f.requests {
-		if got.Ref != request.Ref || got.Actor != request.Actor || got.Policy != request.Policy {
+		if got.Ref != request.Ref || got.Actor != request.Actor {
 			t.Fatal("reconciliation changed request authority")
 		}
 	}
@@ -127,21 +127,11 @@ func TestFollowReconciliationRejectsUnfencedExecution(t *testing.T) {
 	}
 }
 
-func TestFollowReconciliationMaterializeMissNeverAwardsExecution(t *testing.T) {
+func TestFollowReconciliationRefusesAnUnreadyDispatch(t *testing.T) {
 	ref := runspec.NodeRef{RunID: "run", NodeID: "job"}
-	for _, kind := range []runstate.ReconcileKind{runstate.Dispatch, runstate.Execute} {
-		f := &reconciliationFixture{results: []runstate.ReconciledNode{{Kind: kind, Node: runstate.NodeRow{Ref: ref, Status: runstate.StatusPending}}}}
-		got, err := followReconciliation(t.Context(), f, store.ReconcileRequest{Ref: ref, MaterializeOnly: true}, nil)
-		if kind == runstate.Dispatch && (err != nil || got.Kind != runstate.Dispatch) {
-			t.Fatalf("dispatch miss: %+v, %v", got, err)
-		}
-		if kind == runstate.Execute && err == nil {
-			t.Fatal("probe acquired execution")
-		}
-	}
 	f := &reconciliationFixture{results: []runstate.ReconciledNode{{Kind: runstate.Dispatch, Node: runstate.NodeRow{Ref: ref, Status: runstate.StatusPending}}}}
 	if _, err := followReconciliation(t.Context(), f, store.ReconcileRequest{Ref: ref}, nil); err == nil {
-		t.Fatal("execution reconcile silently returned dispatch")
+		t.Fatal("execution reconcile accepted a dispatch without readiness")
 	}
 }
 

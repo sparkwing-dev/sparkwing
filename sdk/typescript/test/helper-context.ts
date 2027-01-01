@@ -24,7 +24,6 @@ export function fakeContext(
       pipeline: "check",
       args: {},
       dryRun: false,
-      noMemo: false,
       runner: { name: "runner", type: "test", labels: [] },
       git: new Git("", { repo: "owner/repo", branch: "main", commit: "abc" }),
       trigger: { source: "test" },

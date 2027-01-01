@@ -230,14 +230,13 @@ func TestTriggerRecordsTheRunFlagsOnTheRunRow(t *testing.T) {
 	body := computeIntake("demo")
 	body.Request.Options.Only = runspec.Setting[string]{Optional: runspec.Optional[string]{Set: true, Value: "ship"}}
 	body.Request.Options.DryRun = runspec.Setting[bool]{Optional: runspec.Optional[bool]{Set: true, Value: true}}
-	body.Request.Options.NoMemo = runspec.Setting[bool]{Optional: runspec.Optional[bool]{Set: true, Value: true}}
 	created := floodRun(t, f.intake(f.token, body), 201)
 	row, err := teststore.ForTeam(t, f.st, store.DefaultTeam).ReadRun(t.Context(), created.RunID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := row.Request.Request.Options
-	if !got.Only.Set || got.Only.Value != "ship" || !got.DryRun.Set || !got.DryRun.Value || !got.NoMemo.Set || !got.NoMemo.Value {
+	if !got.Only.Set || got.Only.Value != "ship" || !got.DryRun.Set || !got.DryRun.Value {
 		t.Fatalf("flags: %+v", got)
 	}
 }

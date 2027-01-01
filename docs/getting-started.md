@@ -287,7 +287,7 @@ works. Local CI uses the controller on your machine.
 On a terminal, each line of a run's output starts with its job, as in
 `test | running tests`. A failed run ends with a block that names each failed
 job, its step and its error, followed by the commands to read the job's log
-and retry the failed jobs:
+and retry the run:
 
 ```text
 test failed in step unit:
@@ -296,7 +296,7 @@ test failed in step unit:
 deploy was cancelled because test did not succeed
 
 Show the failed job's log:  sparkwing runs logs --run 2 --job test
-Retry the failed jobs:      sparkwing runs retry --failed --run 2
+Retry the run:              sparkwing runs retry --all-jobs --run 2
 ```
 
 The retry line is left out when the run started from a checkout with uncommitted

@@ -17,7 +17,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/lease"
 	"github.com/sparkwing-dev/sparkwing/internal/limits"
 	"github.com/sparkwing-dev/sparkwing/internal/nodeproto"
-	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/releaseasset"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
@@ -72,7 +71,6 @@ type ExecutorActivity struct {
 // protocol and subject validation refusals stop work. Persistence failures, including asynchronous
 // fence refusals, leave the result intact and alert the operator about incomplete logs.
 type ExecutorDependencies struct {
-	memoEnvironment  func(context.Context, NodeInput) (procenv.Env, error)
 	Log              func(context.Context, NodeInput, nodewire.FrameLog) error
 	BindStorage      func(context.Context, NodeInput) (StorageBinding, error)
 	Store            NodeTransitionStore
@@ -118,7 +116,7 @@ func (h *nodeExecutor) Execute(ctx context.Context, input NodeInput) error {
 	return h.execute(ctx, input, nil, nil)
 }
 
-func (h *nodeExecutor) execute(ctx context.Context, input NodeInput, onMiss acquireNode, prepared func()) (err error) {
+func (h *nodeExecutor) execute(ctx context.Context, input NodeInput, admit acquireNode, prepared func()) (err error) {
 	defer func() {
 		err = maskHostError(err, h.deps.Masker)
 	}()
@@ -186,17 +184,14 @@ func (h *nodeExecutor) execute(ctx context.Context, input NodeInput, onMiss acqu
 	body := func(ctx context.Context) error {
 		return h.runAdmitted(ctx, input, spec, row, job)
 	}
-	if onMiss == nil {
+	if admit == nil {
 		return body(ctx)
 	}
 	if settled, err := h.settleSkip(ctx, input, spec, job, prepared); settled {
 		return err
 	}
-	if hit, err := h.probeMemo(ctx, input, spec, job, prepared); hit != nil || err != nil {
-		return h.finishMemo(ctx, input, hit, err)
-	}
 	admitted := false
-	err = onMiss(ctx, func(ctx context.Context) error {
+	err = admit(ctx, func(ctx context.Context) error {
 		admitted = true
 		input.admittedAt = new(time.Now().UTC())
 		return body(ctx)
@@ -205,23 +200,6 @@ func (h *nodeExecutor) execute(ctx context.Context, input NodeInput, onMiss acqu
 		return claimSetupFailure(ctx, input, err, h.deps.Masker.Mask, h.deps.Store.TransitionNode, h.deps.Store.ReadSnapshot)
 	}
 	return err
-}
-
-// safety: only a key evaluated under the lease may be used to publish a body result.
-func (h *nodeExecutor) probeMemo(ctx context.Context, input NodeInput, spec runspec.Spec, job nodewire.JobSpec, prepared func()) (*runstate.NodeResult, error) {
-	if spec.Resolved.Settings.Options.NoMemo.Value {
-		return nil, nil
-	}
-	_, hit, err := h.lookupMemo(ctx, input, spec, job, prepared)
-	return hit, err
-}
-
-func (h *nodeExecutor) finishMemo(ctx context.Context, input NodeInput, hit *runstate.NodeResult, err error) error {
-	if err != nil {
-		return h.report(ctx, input, h.failure(err), err)
-	}
-	input.bodySkipped = "memo"
-	return h.report(ctx, input, *hit, nil)
 }
 
 func (h *nodeExecutor) settleSkip(ctx context.Context, input NodeInput, spec runspec.Spec, job nodewire.JobSpec, prepared func()) (settled bool, err error) {
@@ -245,41 +223,16 @@ func (h *nodeExecutor) runAdmitted(ctx context.Context, input NodeInput, spec ru
 	if settled, err := h.settleSkip(ctx, input, spec, job, nil); settled {
 		return err
 	}
-	memoHash, hit, err := h.lookupMemo(ctx, input, spec, job, nil)
-	if hit != nil || err != nil {
-		return h.finishMemo(ctx, input, hit, err)
-	}
-	return h.runBody(ctx, input, spec, row, job, memoHash)
-}
-
-func (h *nodeExecutor) lookupMemo(ctx context.Context, input NodeInput, spec runspec.Spec, job nodewire.JobSpec, prepared func()) (runspec.Hash, *runstate.NodeResult, error) {
-	var memoHash runspec.Hash
-	var memoResult *runstate.NodeResult
-	var err error
-	if job.Memo != nil || job.Closures.MemoKey != "" {
-		err = h.withProcess(ctx, input, spec, func(session *executorSession, code NodeInput) error {
-			if prepared != nil {
-				prepared()
-			}
-			var memoErr error
-			memoHash, memoResult, memoErr = h.memo(ctx, session, code, job, spec)
-			return memoErr
-		})
-	}
-	return memoHash, memoResult, err
-}
-
-func (h *nodeExecutor) runBody(ctx context.Context, input NodeInput, spec runspec.Spec, row runstate.NodeRow, job nodewire.JobSpec, memoHash runspec.Hash) error {
-	result, runErr := h.layers(ctx, &input, job, func() (runstate.NodeResult, error) { return h.attempts(ctx, &input, spec, row, job) })
-	if runErr == nil && result.Outcome == runstate.NodeSuccess && runsEveryStep(spec.Resolved.Settings.Options) {
-		if err := h.saveMemo(ctx, input, memoHash, result); err != nil {
-			if cause := context.Cause(ctx); cause != nil {
-				runErr, result = errors.Join(cause, err), h.failure(errors.Join(cause, err))
-			} else if logErr := h.diagnostic(ctx, input, "warn", "memo_publish", "", "memo publication failed; a later run will execute again", map[string]any{"error": h.deps.Masker.Mask(err.Error())}); logErr != nil {
-				runErr, result = logErr, h.failure(logErr)
-			}
+	if job.Memo != nil {
+		if err := h.diagnostic(ctx, input, "info", "reuse_unavailable", "", "result reuse is not available, so this job ran", nil); err != nil {
+			return h.report(ctx, input, h.failure(err), err)
 		}
 	}
+	return h.runBody(ctx, input, spec, row, job)
+}
+
+func (h *nodeExecutor) runBody(ctx context.Context, input NodeInput, spec runspec.Spec, row runstate.NodeRow, job nodewire.JobSpec) error {
+	result, runErr := h.layers(ctx, &input, job, func() (runstate.NodeResult, error) { return h.attempts(ctx, &input, spec, row, job) })
 	return h.report(ctx, input, result, runErr)
 }
 
@@ -513,10 +466,7 @@ func (h *nodeExecutor) report(ctx context.Context, input NodeInput, result runst
 	// safety: a cancelled context cannot send the final fenced report; the store still verifies current authority.
 	reportCtx := lease.ExecutionContext(ctx)
 	result = recordNodeFailure(input.NodeID, result, h.deps.Masker.Mask)
-	if result.Outcome != runstate.NodeMemoized && result.Outcome != runstate.NodeSkipped {
-		input.bodySkipped = ""
-	}
-	_, err := h.transition(reportCtx, input, store.ReportNode{BodySkipped: input.bodySkipped, SourceAttempt: &input.Attempt, Outcome: result.Outcome, Result: &result, ExitedAt: input.exitedAt, AdmittedAt: input.admittedAt})
+	_, err := h.transition(reportCtx, input, store.ReportNode{SourceAttempt: &input.Attempt, Outcome: result.Outcome, Result: &result, ExitedAt: input.exitedAt, AdmittedAt: input.admittedAt})
 	if err == nil {
 		OutcomeNotify(ctx)(WorkOutcome{RunID: input.Accepted.RunID, JobID: input.NodeID, State: string(result.Outcome)})
 	}

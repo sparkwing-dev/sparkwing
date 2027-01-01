@@ -91,7 +91,7 @@ func TestOwnerJobRequestsRecoverFromUnixDialRefusal(t *testing.T) {
 			return err
 		}},
 		{"reconcile", controllerwire.ReconcileResponse{Kind: "dispatch", Job: controllerwire.ExecutionJob{JobDetail: controllerwire.JobDetail{ID: "j1"}}}, func(ctx context.Context, engine *engineClient) error {
-			_, err := engine.ReconcileJob(ctx, "r1", "j1", controllerwire.ReconcileRequest{MaterializeOnly: true})
+			_, err := engine.ReconcileJob(ctx, "r1", "j1", controllerwire.ReconcileRequest{})
 			return err
 		}},
 	} {

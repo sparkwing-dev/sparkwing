@@ -90,7 +90,6 @@ type Store struct {
 	localSecrets       sync.Map
 	localSecretsCipher SessionKeyCipher
 	resultRecords      nodeResultRecords
-	materializations   materializationRecords
 	claimProfiles      ClaimProfileResolver
 	intakePolicy       IntakePolicy
 	planSecretOpener   PlanSecretOpener
@@ -364,6 +363,9 @@ func openSQL(ctx context.Context, driver, dsn string, dialect Dialect, path stri
 		s.githubLocks.SetConnMaxIdleTime(5 * time.Minute)
 	}
 	if err := s.configurePolicyOptions(ctx, opts); err != nil {
+		return nil, errors.Join(err, s.Close())
+	}
+	if err := s.AsOperator().failSavedPartialRetries(ctx); err != nil {
 		return nil, errors.Join(err, s.Close())
 	}
 	return s, nil

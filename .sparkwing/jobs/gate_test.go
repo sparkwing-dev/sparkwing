@@ -51,14 +51,14 @@ func TestGateReservesAndBoundsItsCPU(t *testing.T) {
 		t.Fatal("gate requires full source history and tags for wire-cut coverage")
 	}
 	nodes := plan.Jobs
-	if len(nodes) != 4 {
-		t.Fatalf("gate plan nodes = %d, want policy, broad checks, touched-package race and the tree record", len(nodes))
+	if len(nodes) != 3 {
+		t.Fatalf("gate plan nodes = %d, want policy, broad checks and touched-package race", len(nodes))
 	}
 	if got := time.Duration(nodes[1].TimeoutMS) * time.Millisecond; got != gateRunTimeout {
 		t.Fatalf("gate node timeout = %s, want declared workload deadline %s", got, gateRunTimeout)
 	}
-	if nodes[0].Cores != 0 || nodes[1].Cores != 7 || nodes[2].Cores != 3 || nodes[3].Cores != lightJobCores {
-		t.Fatalf("core requests = %v %v %v %v, want default, 7, 3, %v", nodes[0].Cores, nodes[1].Cores, nodes[2].Cores, nodes[3].Cores, lightJobCores)
+	if nodes[0].Cores != 0 || nodes[1].Cores != 7 || nodes[2].Cores != 3 {
+		t.Fatalf("core requests = %v %v %v, want default, 7, 3", nodes[0].Cores, nodes[1].Cores, nodes[2].Cores)
 	}
 	for _, tc := range []struct{ cpus, parallelism int }{{1, 1}, {2, 1}, {3, 1}, {4, 1}, {8, 3}, {14, 6}, {16, 7}} {
 		if got := goStepParallelism(hostShape{cpus: tc.cpus}); got != tc.parallelism {
@@ -113,20 +113,17 @@ func TestGateKeepsRaceInAnIndependentRequiredJob(t *testing.T) {
 	plan := inspectPlan(t, func(plan *sparkwing.Plan) error {
 		return (&Gate{}).Plan(newTestContext(t), plan, GateArgs{}, sparkwing.RunContext{Pipeline: "gate"})
 	})
-	if len(plan.Jobs) != 4 {
-		t.Fatalf("gate jobs = %d, want policy, broad checks, race and the tree record", len(plan.Jobs))
+	if len(plan.Jobs) != 3 {
+		t.Fatalf("gate jobs = %d, want policy, broad checks and race", len(plan.Jobs))
 	}
-	if policy := plan.Jobs[0]; policy.ID != policyJobID || len(policy.Needs) != 0 || policy.Optional || len(policy.Closures.SkipIf) != 1 {
-		t.Errorf("policy job = %+v, want a required first job that skips a proven tree", policy)
+	if policy := plan.Jobs[0]; policy.ID != policyJobID || len(policy.Needs) != 0 || policy.Optional || len(policy.Closures.SkipIf) != 0 {
+		t.Errorf("policy job = %+v, want a required first job that always runs", policy)
 	}
 	for i, want := range []string{"gate", "race-touched"} {
 		job := plan.Jobs[i+1]
-		if job.ID != want || !slices.Equal(job.Needs, []string{policyJobID}) || job.Optional || len(job.Closures.SkipIf) != 1 {
-			t.Errorf("gate job = %+v, want required %s that waits only on the policy job and skips a proven tree", job, want)
+		if job.ID != want || !slices.Equal(job.Needs, []string{policyJobID}) || job.Optional || len(job.Closures.SkipIf) != 0 {
+			t.Errorf("gate job = %+v, want required %s that waits only on the policy job and always runs", job, want)
 		}
-	}
-	if record := plan.Jobs[3]; record.ID != "record-tree" || !slices.Equal(record.Needs, []string{"gate", "race-touched"}) || record.Optional {
-		t.Errorf("record job = %+v, want a required record-tree after both gate jobs", record)
 	}
 	if got := time.Duration(plan.Jobs[2].TimeoutMS) * time.Millisecond; got != raceTouchedStepTimeout {
 		t.Errorf("race job timeout = %s, want %s", got, raceTouchedStepTimeout)

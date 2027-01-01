@@ -2,19 +2,13 @@ package acceptance_test
 
 import (
 	"encoding/json"
-	"os"
 	"os/exec"
-	"path/filepath"
-	"reflect"
-	"slices"
 	"strings"
 	"time"
 
-	"github.com/sparkwing-dev/sparkwing/internal/artifacts"
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
-	"github.com/sparkwing-dev/sparkwing/internal/nodehost"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
@@ -72,77 +66,6 @@ func testFeaturePlacement(f *featureController) {
 		f.t.Fatalf("joining preferred runner did not execute: %+v", detail.Attempts)
 	}
 	f.t.Logf("run=%s runner joined during hold and completed the sole attempt", run)
-}
-
-func testFeatureRetry(f *featureController) {
-	ids := []string{"a", "b", "c", "d"}
-	var jobs []nodewire.JobSpec
-	for i, id := range ids {
-		job := nodewire.JobSpec{ID: id, Artifacts: []string{"payload.txt"}}
-		if i > 0 {
-			job.Needs = []string{ids[i-1]}
-		}
-		jobs = append(jobs, job)
-	}
-	last := nodewire.JobSpec{ID: "failed", Needs: ids}
-	for _, id := range ids {
-		last.Consumes = append(last.Consumes, nodewire.ArtifactInput{Producer: id, Into: id})
-	}
-	jobs = append(jobs, last)
-	source := f.plan(runspec.Request{}, jobs)
-	for _, id := range ids {
-		award := f.mustClaim(f.slow, source, id)
-		f.start(award)
-		result := f.publish(award, id)
-		f.report(award, result)
-	}
-	failed := f.mustClaim(f.slow, source, "failed")
-	f.finish(failed, "failed")
-	f.awaitStatus(source, "failed")
-	parent := source
-	for i := range 3 {
-		retry := f.retryCLI(parent)
-		award := f.mustClaim(f.slow, retry, "failed")
-		f.start(award)
-		f.verifyReused(award, ids)
-		outcome := "failed"
-		if i == 2 {
-			outcome = "success"
-		}
-		f.report(award, &controllerwire.JobResult{Outcome: outcome})
-		detail := f.awaitStatus(retry, outcome)
-		if len(detail.Attempts) != 1 || detail.Attempts[0].JobID != "failed" {
-			f.t.Fatalf("retry reran a successful producer: %+v", detail.Attempts)
-		}
-		f.t.Logf("retry=%s source=%s status=%s attempts=1 reused=%v", retry, parent, outcome, ids)
-		parent = retry
-	}
-	retry := f.retryCLI(source)
-	award := f.mustClaim(f.slow, retry, "failed")
-	f.start(award)
-	f.verifyReused(award, ids)
-	second := f.client(f.second)
-	cancelled := make(chan error, 1)
-	go func() {
-		_, err := second.Cancel(f.ctx, retry, controllerwire.CancelRequest{Reason: "actor two cancels a retry while its failed job runs"})
-		cancelled <- err
-	}()
-	f.await("held runner sees second actor cancellation", func() bool {
-		beat, err := f.client(award.Capability).Renew(f.ctx, award.UnitID, controllerwire.RenewalRequest{Executing: true})
-		if err != nil {
-			f.t.Fatalf("held heartbeat: %v", err)
-		}
-		return beat.CancelRequested
-	})
-	if err := <-cancelled; err != nil {
-		f.t.Fatal(err)
-	}
-	f.report(award, &controllerwire.JobResult{Outcome: "cancelled"})
-	detail := f.awaitStatus(retry, "cancelled")
-	if len(detail.Attempts) != 1 || detail.Attempts[0].Outcome != "cancelled" {
-		f.t.Fatalf("cancelled retry attempts: %+v", detail.Attempts)
-	}
-	f.t.Logf("retry=%s actor-two cancellation reached running attempt and settled cancelled", retry)
 }
 
 func testFeatureChildren(f *featureController) {
@@ -262,13 +185,13 @@ func (f *featureController) retryCLI(source string) string {
 		}
 		f.profileReady = true
 	}
-	cmd := exec.CommandContext(f.ctx, f.cli, "runs", "retry", "--run", source, "--failed", "--profile", "scenario", "--agent", "feature-e2e", "--reason", "repeat deterministic feature scenario", "-o", "json")
+	cmd := exec.CommandContext(f.ctx, f.cli, "runs", "retry", "--run", source, "--all-jobs", "--profile", "scenario", "--agent", "feature-e2e", "--reason", "repeat deterministic feature scenario", "-o", "json")
 	cmd.Env = f.env
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()
 	if err != nil {
-		f.t.Fatalf("runs retry --failed: %v %s %s", err, output, stderr.String())
+		f.t.Fatalf("runs retry --all-jobs: %v %s %s", err, output, stderr.String())
 	}
 	var result struct {
 		RunID string `json:"run_id"`
@@ -300,65 +223,5 @@ func (f *featureController) publish(award controllerwire.ClaimedUnit, value stri
 		f.t.Fatalf("publish output: %v", err)
 	}
 	result := &controllerwire.JobResult{Outcome: "success", Output: &output.Key}
-	if slices.Contains([]string{"a", "b", "c", "d"}, award.JobID) {
-		workspace := f.t.TempDir()
-		if err := os.WriteFile(filepath.Join(workspace, "payload.txt"), []byte("artifact-"+value), 0o600); err != nil {
-			f.t.Fatal(err)
-		}
-		manifest, err := artifacts.Capture(f.ctx, artifacts.Data{Bytes: storage.Bytes, Records: storage.Records, Authority: storage.Authority, Identity: identity, Pipeline: award.Request.Request.Pipeline}, workspace, []string{"payload.txt"}, func(message string) { f.t.Error(message) })
-		if err != nil {
-			f.t.Fatalf("publish artifacts: %v", err)
-		}
-		result.Manifest = &manifest.Key
-	}
 	return result
-}
-
-func (f *featureController) verifyReused(award controllerwire.ClaimedUnit, ids []string) {
-	f.t.Helper()
-	detail, err := f.control.ReadRun(f.ctx, award.RunID)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	if detail.Retry == nil || !reflect.DeepEqual(detail.Retry.Reused, ids) {
-		f.t.Fatalf("reuse selection: %+v", detail.Retry)
-	}
-	for _, job := range detail.Jobs {
-		if slices.Contains(ids, job.ID) && (job.Outcome != "success" || job.Attempt != 0 || job.StartedAt != nil) {
-			f.t.Fatalf("reused job executed: %+v", job)
-		}
-	}
-	host := f.host(award)
-	principal, err := host.Principal(f.ctx)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	process, err := host.ProcessClient(f.ctx, principal, award.JobID)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	storage, err := host.BindStorage(f.ctx, principal)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	for _, id := range ids {
-		output, err := process.Output(f.ctx, award.RunID, id)
-		var value map[string]string
-		if err != nil || json.Unmarshal(output, &value) != nil || value["value"] != id {
-			f.t.Fatalf("reused %s output=%s error=%v", id, output, err)
-		}
-		producer, err := host.ReadNode(f.ctx, runspec.NodeRef{RunID: runspec.RunID(award.RunID), NodeID: runspec.NodeID(id)})
-		if err != nil || producer.ManifestRecord == nil {
-			f.t.Fatalf("reused %s manifest: %v", id, err)
-		}
-		workspace := f.t.TempDir()
-		count, err := (nodehost.ArtifactRecords{Blobs: storage.Bytes, Records: storage.Records}).Stage(f.ctx, blob.RecordLookup{Authority: storage.Authority, Key: *producer.ManifestRecord}, workspace, id)
-		if err != nil || count != 1 {
-			f.t.Fatalf("stage reused %s artifacts: count=%d error=%v", id, count, err)
-		}
-		data, err := os.ReadFile(filepath.Join(workspace, id, "payload.txt"))
-		if err != nil || string(data) != "artifact-"+id {
-			f.t.Fatalf("reused %s artifact=%q error=%v", id, data, err)
-		}
-	}
 }

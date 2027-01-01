@@ -108,11 +108,6 @@ func jobInputs(base Inputs, job nodewire.JobSpec) (Inputs, error) {
 			return in, err
 		}
 	}
-	if job.Memo != nil {
-		if code.JobDefaults.MemoTTL, err = codeDuration(job.Memo.TTLMS, prefix+"job.memo_ttl"); err != nil {
-			return in, err
-		}
-	}
 	if job.Approval != nil {
 		if code.JobDefaults.ApprovalWait, err = codeDuration(job.Approval.TimeoutMS, prefix+"approval.wait"); err != nil {
 			return in, err
@@ -144,11 +139,6 @@ func resolveJob(base Inputs, job nodewire.JobSpec, run runspec.Options) (runspec
 	}
 	if err = resolveSetting(in, retryBackoff, &out.JobDefaults.RetryBackoff); err != nil {
 		return runspec.JobExecutionSettings{}, err
-	}
-	if job.Memo != nil {
-		if err = resolveSetting(in, MemoTTL, &out.JobDefaults.MemoTTL); err != nil {
-			return runspec.JobExecutionSettings{}, err
-		}
 	}
 	if job.Approval != nil {
 		if err = resolveSetting(in, ApprovalWait, &out.JobDefaults.ApprovalWait); err != nil {

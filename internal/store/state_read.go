@@ -78,7 +78,7 @@ func readRunProjectionTx(ctx context.Context, tx *storeTx, team Team, id, heldSp
 		return v, err
 	}
 	v.argumentsUnavailable = v.argumentsUnavailable || unavailable
-	v.Lineage, v.Retry = execution.Lineage, execution.Retry
+	v.Lineage = execution.Lineage
 	v.admission = execution.admissionIdentity
 	v.Plan, err = decodeArgumentBody(tx.store, team, id, planArgumentsScope, plan)
 	if err != nil {
@@ -361,7 +361,6 @@ func readSchedulingSnapshotTx(ctx context.Context, tx *storeTx, team Team, id st
 			return out, persistedRunError(err)
 		}
 	}
-	out.retry = execution.Retry
 	if out.plan, err = decodeArgumentBody(tx.store, team, id, planArgumentsScope, plan); err != nil {
 		return out, err
 	}

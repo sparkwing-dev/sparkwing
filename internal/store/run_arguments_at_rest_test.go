@@ -232,7 +232,7 @@ func retryArgumentRun(t *testing.T, s *store.Store, plan store.PlanAcceptance) s
 	if err != nil || owner.Capability.Parent == nil {
 		t.Fatalf("owner ancestry: %+v, %v", owner, err)
 	}
-	admitted, err := tenant.AdmitRun(ctx, store.IntakeRequest{Authority: source.Request.AuthorityRef, Request: runspec.Request{Lineage: runspec.Lineage{RetryOf: plan.RunID}}})
+	admitted, err := tenant.AdmitRun(ctx, store.IntakeRequest{RetryMode: "all", Authority: source.Request.AuthorityRef, Request: runspec.Request{Lineage: runspec.Lineage{RetryOf: plan.RunID}}})
 	if err != nil {
 		t.Fatal(err)
 	}

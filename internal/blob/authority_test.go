@@ -44,7 +44,7 @@ func TestReferenceEdges(t *testing.T) {
 		})
 	}
 	request.OwnReceipt.Set = false
-	for _, kind := range []EdgeKind{EdgeDependency, EdgeDeclaredReference, EdgeMemoHit, EdgeMemoScope, EdgeOwnUpload} {
+	for _, kind := range []EdgeKind{EdgeDependency, EdgeDeclaredReference, EdgeOwnRecord, EdgeCacheScope, EdgeOwnUpload} {
 		request.ReadSet = ReadSet{Reader: i.Attempt.Value, Edges: []ReadEdge{{Kind: kind, Reader: i.Attempt.Value, Digest: r.Digest}}}
 		if err := AuthorizeEdge(request); err != nil {
 			t.Fatalf("%s: %v", kind, err)
@@ -59,13 +59,13 @@ func TestReferenceEdges(t *testing.T) {
 func TestRemoteCacheReferenceEdges(t *testing.T) {
 	property := func(seed [16]byte, choice uint8) bool {
 		nonce := fmt.Sprintf("%x", seed)
-		kinds := []Kind{KindOutput, KindManifest, KindMemo, KindDepcache}
+		kinds := []Kind{KindOutput, KindManifest, KindDepcache}
 		kind := kinds[int(choice)%len(kinds)]
 		request := EdgeRequest{
 			TargetKind: kind, Digest: digest(nonce),
 			Authority: Authority{CapabilityRef: "reader-" + nonce, Principal: "user-" + Principal(nonce), Repo: "gh:1"},
 			ReadSet: ReadSet{Edges: []ReadEdge{{
-				Kind: EdgeMemoScope, Digest: digest(nonce),
+				Kind: EdgeCacheScope, Digest: digest(nonce),
 				Record: RecordKey{Team: "team-" + nonce, Kind: kind, Scope: Scope{Repo: "gh:1", Ref: RefScope{Ref: "main", Verified: true}}},
 			}}},
 		}
@@ -101,45 +101,32 @@ func TestRemoteCacheReferenceEdges(t *testing.T) {
 	}
 }
 
-func memoRecordNamespace(key MemoKey) (string, error) {
-	return RecordNamespace(RecordKey{Kind: KindMemo, Scope: Scope{Repo: key.Repo, Ref: key.Ref, Pipeline: key.Pipeline, Job: key.Job, Key: string(key.Hash)}})
+func TestResultRecordNamespaces(t *testing.T) {
+	base := RecordKey{Team: "a", Kind: KindOutput, Scope: Scope{Repo: "gh:123", Ref: RefScope{Ref: "main", Verified: true}, Pipeline: "build", Job: "compile", Key: "run/1/1"}, Name: "result"}
+	seen := map[string]string{}
+	for name, change := range map[string]func(*RecordKey){
+		"verified output":       func(*RecordKey) {},
+		"manifest":              func(k *RecordKey) { k.Kind = KindManifest },
+		"one writer":            func(k *RecordKey) { k.Scope.Ref = RefScope{Ref: "main", Writer: "account/a"} },
+		"another writer":        func(k *RecordKey) { k.Scope.Ref = RefScope{Ref: "main", Writer: "account/b"} },
+		"literal manual ref":    func(k *RecordKey) { k.Scope.Ref = RefScope{Ref: "manual:main", Verified: true} },
+		"separator in pipeline": func(k *RecordKey) { k.Scope.Pipeline, k.Scope.Job = "build/compile", "job" },
+		"separator in job":      func(k *RecordKey) { k.Scope.Pipeline, k.Scope.Job = "build", "compile/job" },
+	} {
+		key := base
+		change(&key)
+		got, err := RecordNamespace(key)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if other, ok := seen[got]; ok {
+			t.Fatalf("%s and %s share a namespace", name, other)
+		}
+		seen[got] = name
+	}
 }
 
-func TestNamespacesAndKeys(t *testing.T) {
-	key := MemoKey{Repo: "gh:123", Ref: RefScope{Ref: "main", Verified: true}, Pipeline: "build", Job: "compile", Hash: runspec.Hash(digest("key"))}
-	trusted, err := memoRecordNamespace(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	key.Ref = RefScope{Ref: "main", Writer: "account/a"}
-	manual, err := memoRecordNamespace(key)
-	if err != nil || manual == trusted {
-		t.Fatalf("manual/trusted collision: %s, %v", manual, err)
-	}
-	key.Ref.Writer = "account/b"
-	other, err := memoRecordNamespace(key)
-	if err != nil || other == manual {
-		t.Fatalf("one writer's scope reached another's: %s, %v", other, err)
-	}
-	key.Ref.Writer = ""
-	if _, err := memoRecordNamespace(key); err == nil {
-		t.Fatal("an unverified scope with no writer is the shared bucket")
-	}
-	key.Ref.Writer = "account/a"
-	key.Ref = RefScope{Ref: "manual:main", Verified: true}
-	literal, err := memoRecordNamespace(key)
-	if err != nil || literal == manual {
-		t.Fatalf("manual prefix collision: %s, %v", literal, err)
-	}
-	key.Pipeline = "build/compile"
-	key.Job = "job"
-	x, _ := memoRecordNamespace(key)
-	key.Pipeline = "build"
-	key.Job = "compile/job"
-	y, _ := memoRecordNamespace(key)
-	if x == y {
-		t.Fatal("namespace separator collision")
-	}
+func TestObjectKeyRejectsUnsafeTeams(t *testing.T) {
 	for _, team := range []string{"", ".", "..", "a/b", "a\\b", "a%2fb", "a\x00b"} {
 		if _, err := ObjectKey(team, digest("a")); err == nil {
 			t.Fatalf("invalid team %q accepted", team)
@@ -154,7 +141,7 @@ func TestNamespacesAndKeys(t *testing.T) {
 func TestResolveWriteKeyUsesSealedRef(t *testing.T) {
 	i := identity()
 	a := Authority{Principal: i.Principal, CapabilityRef: i.CapabilityRef, Attempt: i.Attempt, Repo: "gh:123", Ref: RefFacts{Scope: RefScope{Ref: "main", Writer: "account/a"}}}
-	intent := WriteScopeIntent{Kind: KindMemo, Pipeline: "build", Job: "job", Key: string(digest("input"))}
+	intent := WriteScopeIntent{Kind: KindDepcache, Pipeline: "build", Job: "job", Key: string(digest("input")), Name: "modules"}
 	manual, err := ResolveWriteKey(a, intent)
 	if err != nil {
 		t.Fatal(err)

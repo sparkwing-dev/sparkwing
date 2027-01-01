@@ -111,7 +111,7 @@ func TestAdmissionClaimOrOwnerLossRetainsLiveFIFO(t *testing.T) {
 						if reaped, err := f.s.AsOperator().ReapUnits(t.Context(), 10); err != nil || len(reaped) != 1 || !reaped[0].Requeued {
 							t.Fatalf("reap: %+v %v", reaped, err)
 						}
-						next, err := f.tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: f.ref, Actor: f.owner, Policy: runstate.SourceResume})
+						next, err := f.tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: f.ref, Actor: f.owner})
 						if err != nil || next.Claim == nil {
 							t.Fatalf("reaward: %+v %v", next, err)
 						}

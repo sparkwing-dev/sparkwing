@@ -252,9 +252,6 @@ plan.job("test", async (ctx) => {
 }).cache(npm(), dir(".venv", "requirements.txt"));
 ```
 
-Sparkwing can also skip a job whose inputs have not changed since a successful run. See `Memo` in
-[caching](caching.md).
-
 ## Matrix
 
 ```yaml

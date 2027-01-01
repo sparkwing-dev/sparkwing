@@ -337,7 +337,8 @@
           "type": "boolean"
         },
         "memo": {
-          "$ref": "#/$defs/MemoSpec"
+          "additionalProperties": {},
+          "type": "object"
         },
         "memory_bytes": {
           "type": "integer"
@@ -397,58 +398,6 @@
       "required": [
         "id"
       ],
-      "type": "object"
-    },
-    "MemoInput": {
-      "additionalProperties": false,
-      "properties": {
-        "inputs": {
-          "items": {
-            "$ref": "#/$defs/MemoInput"
-          },
-          "type": "array"
-        },
-        "kind": {
-          "type": "string"
-        },
-        "names": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "parts": {
-          "items": {},
-          "type": "array"
-        },
-        "patterns": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "root": {
-          "type": "string"
-        },
-        "value": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "kind"
-      ],
-      "type": "object"
-    },
-    "MemoSpec": {
-      "additionalProperties": false,
-      "properties": {
-        "input": {
-          "$ref": "#/$defs/MemoInput"
-        },
-        "ttl_ms": {
-          "type": "integer"
-        }
-      },
       "type": "object"
     },
     "PipelineDescription": {

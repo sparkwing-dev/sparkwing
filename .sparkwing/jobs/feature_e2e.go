@@ -12,22 +12,22 @@ type FeatureE2E struct{ sparkwing.Base }
 
 // FeatureE2EArgs select a scenario and independent repetitions.
 type FeatureE2EArgs struct {
-	Scenario string `flag:"scenario" desc:"Run placement, retry_failed, child_cancellation, or all (default)."`
+	Scenario string `flag:"scenario" desc:"Run placement, child_cancellation, or all (default)."`
 	Repeat   int    `flag:"repeat" desc:"Number of independent scenario runs. Default: 1."`
 }
 
 func (FeatureE2E) ShortHelp() string {
-	return "Exercise placement, failed-only retry and child cancellation locally"
+	return "Exercise placement and child cancellation locally"
 }
 
 func (FeatureE2E) Plan(_ context.Context, plan *sparkwing.Plan, in FeatureE2EArgs, _ sparkwing.RunContext) error {
 	selection := "^TestFeatureE2E$"
 	switch in.Scenario {
 	case "", "all":
-	case "placement", "retry_failed", "child_cancellation":
+	case "placement", "child_cancellation":
 		selection += "/^" + in.Scenario + "$"
 	default:
-		return fmt.Errorf("scenario must be all, placement, retry_failed, or child_cancellation")
+		return fmt.Errorf("scenario must be all, placement, or child_cancellation")
 	}
 	if in.Repeat == 0 {
 		in.Repeat = 1

@@ -47,9 +47,9 @@ func TestOwnerExpansionHTTPDerivesSourceAuthority(t *testing.T) {
 	}
 }
 
-// A failed-only retry copies a successful generator source without claiming it,
-// so the copy is done at attempt 0 and generation 0 and still owes its expansion.
-func TestOwnerExpansionHTTPAcceptsRetryMaterializedSourceAtGenerationZero(t *testing.T) {
+// A generator source that succeeded without a claim is done at attempt 0 and generation 0 and
+// still owes its expansion.
+func TestOwnerExpansionHTTPAcceptsUnclaimedSourceAtGenerationZero(t *testing.T) {
 	for _, source := range []struct {
 		name, status, outcome, expansion string
 		finished                         any

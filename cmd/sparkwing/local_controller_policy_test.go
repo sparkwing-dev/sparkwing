@@ -286,7 +286,7 @@ func exerciseLocalRun(t *testing.T, options client.EngineOptions, admitted contr
 	if _, err := host.TransitionRun(ctx, runstate.RunTransition{RunID: runspec.RunID(admitted.RunID), To: runstate.RunRunning, Cause: runstate.RunStart}); err != nil {
 		t.Fatal("run start:", err)
 	}
-	claim, err := ownerEngine.ReconcileJob(ctx, admitted.RunID, "build", controllerwire.ReconcileRequest{Policy: string(runstate.SourceNone)})
+	claim, err := ownerEngine.ReconcileJob(ctx, admitted.RunID, "build", controllerwire.ReconcileRequest{})
 	if err != nil || claim.Fence == nil {
 		t.Fatalf("node claim: %+v: %v", claim, err)
 	}

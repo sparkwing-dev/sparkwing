@@ -106,7 +106,7 @@ func TestVersionDeniedRunnerStartsNoMoreJobsOfItsHeldRun(t *testing.T) {
 		t.Fatalf("version-denied runner: %v, drain: %v", err, drained)
 	}
 	ref := runspec.NodeRef{RunID: runspec.RunID(award.admitted.RunID), NodeID: "first"}
-	next, err := award.binding.Tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: award.actor, Policy: runstate.SourceNone})
+	next, err := award.binding.Tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: award.actor})
 	if err != nil || next.Kind != runstate.Dispatch || next.Claim != nil {
 		t.Fatalf("denied runner's next job = %s, claim %v, %v; want it left for a successor", next.Kind, next.Claim, err)
 	}

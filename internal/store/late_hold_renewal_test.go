@@ -101,7 +101,7 @@ func CheckLateHoldOwner(t *testing.T, s *Store, metered bool) {
 	ctx := t.Context()
 	owner, actor := meteredUnitClaim(t, s, demand)
 	tenant := &Tenant{s: s, team: "a"}
-	self, err := tenant.ReconcileNode(ctx, ReconcileRequest{Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}, Actor: actor, Policy: runstate.SourceNone})
+	self, err := tenant.ReconcileNode(ctx, ReconcileRequest{Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}, Actor: actor})
 	if err != nil {
 		t.Fatal(err)
 	}

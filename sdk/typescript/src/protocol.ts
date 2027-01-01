@@ -97,8 +97,7 @@ export function validateRequest(req: Request): void {
     const run = object(req.run, "run");
     string(run.run_id, "run.run_id");
     string(run.pipeline, "run.pipeline");
-    for (const key of ["dry_run", "no_memo"])
-      if (run[key] !== undefined && typeof run[key] !== "boolean") throw failure("bad_request", `run.${key} must be boolean`);
+    if (run.dry_run !== undefined && typeof run.dry_run !== "boolean") throw failure("bad_request", "run.dry_run must be boolean");
     if (run.git !== undefined) {
       const git = object(run.git, "run.git");
       for (const key of ["sha", "branch"])
@@ -165,11 +164,10 @@ export function jsonOutput(value: unknown): unknown {
     throw failure("sdk_error", `output exceeds ${MAX_OUTPUT_BYTES} bytes`);
   return output;
 }
-export function jsonValue(value: unknown, rejectUndefined = false): unknown {
-  if (value === undefined && !rejectUndefined) return undefined;
+export function jsonValue(value: unknown): unknown {
+  if (value === undefined) return undefined;
   const json = JSON.stringify(value, (_key, child: unknown) => {
     if (
-      (rejectUndefined && child === undefined) ||
       typeof child === "function" ||
       typeof child === "symbol" ||
       typeof child === "bigint" ||

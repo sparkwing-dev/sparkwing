@@ -248,7 +248,7 @@ func nativeServices(ctx context.Context, cfg NativeConfig, listen func(string, s
 	cfg.Admission.billing = nil
 	if cfg.LocalController {
 		cfg.Admission.billing = func(_ context.Context, input NodeInput) *capability.BillingProvenance {
-			return claims.memoBilling(cfg.Principal, input)
+			return claims.awardBilling(cfg.Principal, input)
 		}
 	}
 	config := NativeHostConfig{

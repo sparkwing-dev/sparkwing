@@ -43,8 +43,8 @@ type SizingCharge struct {
 }
 
 // SizingDetail is one pipeline's learned sizing. Rollup is null until a run
-// yields a pipeline-level measurement, which takes a run whose only job, not
-// counting memoized ones, was measured.
+// yields a pipeline-level measurement, which takes a run in which exactly one
+// job ran and was measured.
 type SizingDetail struct {
 	Pipeline string              `json:"pipeline"`
 	Charge   SizingCharge        `json:"charge"`

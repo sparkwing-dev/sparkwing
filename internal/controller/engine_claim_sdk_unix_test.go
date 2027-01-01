@@ -56,10 +56,8 @@ func TestClaimedRunDescribesRepositoryExampleOverSDKPipes(t *testing.T) {
 		t.Fatalf("plain describe: %v", err)
 	}
 	pipeline, found := doc.Declarations().Pipeline("Example")
-	if !found || !slices.ContainsFunc(pipeline.Args, func(arg nodewire.ArgumentDescription) bool {
-		return arg.Name == "fail-once" && arg.Type == "bool" && !arg.Required
-	}) {
-		t.Fatalf("repository example must declare the optional retry probe: %+v", pipeline)
+	if !found {
+		t.Fatalf("repository must declare the example pipeline: %+v", doc)
 	}
 	_, handler, bearer := controller.EngineClaimHTTPFixture(t, []capability.Grant{capability.NodesClaim})
 	response := controller.EngineClaimHTTP(t, handler, bearer, "POST", "/api/v1/runners/claim", `{"runner_version":"v1.2.3","kinds":["node"]}`, 200)

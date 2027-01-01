@@ -126,7 +126,7 @@ func TestNativeConformance(t *testing.T) {
 					if err := reply.Decode(&result); err != nil {
 						t.Fatal(err)
 					}
-					kind := map[string]string{"skip": "skip_if", "memo": "memo_key", "before": "before_run", "after": "after_run", "verify": "verify", "generate": "generate"}[step.Kind]
+					kind := map[string]string{"skip": "skip_if", "before": "before_run", "after": "after_run", "verify": "verify", "generate": "generate"}[step.Kind]
 					if err := nodeproto.ValidateEvalValue(result, kind); err != nil {
 						t.Fatal(err)
 					}
@@ -203,8 +203,6 @@ func corpusRequest(plan nodewire.PlanDoc, step corpusStep, index int) nodewire.R
 		switch step.Kind {
 		case "skip":
 			req.Closure = closures.SkipIf[0]
-		case "memo":
-			req.Closure = closures.MemoKey
 		case "before":
 			req.Closure = closures.BeforeRun[0]
 		case "verify":

@@ -278,17 +278,16 @@ func TestBlobUploadRecordPointersShareTheObjectBudget(t *testing.T) {
 	if _, err := tenant.CommitBlobUpload(t.Context(), verifiedUpload(ticket, request.Intent.Authority)); err != nil {
 		t.Fatal(err)
 	}
-	rewriteSchemaExec(t, s.db, "UPDATE nodes SET spec_json=? WHERE team='a' AND run_id='run' AND node_id='job'", []byte(`{"id":"job","memo":{}}`))
 	records := &blobRecords{tenant: tenant}
 	output := blobOutputRequest(request.Intent)
 	for range 2 {
 		if _, err := records.CommitRecord(t.Context(), output); err != nil {
 			t.Fatal(err)
 		}
-		memo := output
-		memo.Key.Kind, memo.Key.Name = blob.KindMemo, "output"
-		memo.Key.Scope = blob.Scope{Repo: "gh:1", Ref: assertedRef("main"), Pipeline: "ci", Job: "job", Key: fixtureMemoHash}
-		if _, err := records.CommitRecord(t.Context(), memo); err != nil {
+		cached := output
+		cached.Key.Kind, cached.Key.Name = blob.KindDepcache, "modules"
+		cached.Key.Scope = blob.Scope{Repo: "gh:1", Ref: assertedRef("main"), Key: fixtureCacheKey}
+		if _, err := records.CommitRecord(t.Context(), cached); err != nil {
 			t.Fatal(err)
 		}
 	}

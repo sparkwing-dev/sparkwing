@@ -11,7 +11,7 @@ import (
 func TestReconciledFenceRefusesMismatchedClaimGeneration(t *testing.T) {
 	server, tenant, owner := engineOwnerWithPendingJob(t)
 	result, err := tenant.ReconcileNode(t.Context(), store.ReconcileRequest{
-		Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}, Policy: runstate.SourceNone, Actor: engineActor(owner),
+		Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}, Actor: engineActor(owner),
 	})
 	if err != nil || result.Claim == nil || result.Kind != runstate.Execute {
 		t.Fatalf("fixture did not award execution: %v", err)

@@ -8,7 +8,7 @@ Sparkwing runs every pipeline through one execution model. The engine hosts the 
 flowchart LR
   CLI[sparkwing CLI or runner] --> HOST
   subgraph HOST[engine node host]
-    ORCH[scheduler, DAG, retries, timeouts, memo, admission, caches, artifacts, secrets, logs, cleanups, usage]
+    ORCH[scheduler, DAG, retries, timeouts, admission, caches, artifacts, secrets, logs, cleanups, usage]
   end
   HOST <-->|protocol pipes: requests, replies, log records| SDK[SDK process: plan function, bodies, steps, closures]
   SDK -->|HTTP /node/v1/: secrets, outputs, OIDC, cleanups, child runs| HOST
@@ -30,7 +30,6 @@ Moving the envelope into the engine fixes both. The SDK shrinks to what only it 
 | Plan | asks for the plan with the run's args and run context, validates it, records the snapshot, and checks that each later process plans the same node | runs the author's plan function and returns the plan document |
 | DAG | readiness, fan-out, dependency failure, optional dependencies, OnFailure recovery nodes, approvals | nothing |
 | Retries and timeouts | attempts, backoff, wall and no-progress timeouts, killing the process session | nothing |
-| Memo | the key from declared inputs, lookup and record | a `cache_key` closure returns a string when the author wrote one |
 | Admission | per-node leases from declared resources, and measured per-node usage | may send `exec_end` records as an advisory breakdown |
 | Artifacts | staging before the node starts, publishing after success | nothing |
 | Dependency caches | restore before the node's first process, save after success, keyed from declared key files | declares the cache directories |
@@ -63,7 +62,7 @@ The cost is that every process rebuilds the plan, because bodies and closures ar
 
 One process per run was the alternative. It saves plan evaluations, but a crash or leak in one body takes every node down, usage is no longer per node, and it does not map onto pods.
 
-`skip_if`, `cache_key` and `generator` closures run in an eval process before an attempt exists. A skipped or memoized node therefore never claims a pod or a runner slot. A remote run evaluates them on the host that runs the scheduler.
+`skip_if` and `generator` closures run in an eval process before an attempt exists. A skipped node therefore never claims a pod or a runner slot. A remote run evaluates them on the host that runs the scheduler.
 
 ## Design choices
 

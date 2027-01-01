@@ -12,7 +12,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/lease"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
@@ -24,16 +23,14 @@ import (
 )
 
 type skipAdmissionJob struct {
-	skipIf                []string
-	memo, noMemo, metered bool
-	hit                   bool
+	skipIf  []string
+	metered bool
 }
 
 type skipAdmissionRecord struct {
 	outcome     runstate.NodeState
 	reason      string
 	failure     string
-	bodySkipped string
 	attempt     runspec.AttemptOrdinal
 	diagnostics []string
 	bodies      int
@@ -73,7 +70,7 @@ func (f *skipAdmissionFixture) record(t *testing.T) skipAdmissionRecord {
 	report := f.store.changes[1].Extra
 	return skipAdmissionRecord{
 		outcome: report.Result.Outcome, reason: report.Result.Reason, failure: report.Result.MaskedError,
-		bodySkipped: report.BodySkipped, attempt: f.store.row.Attempt, diagnostics: f.diagnostics, bodies: f.bodies,
+		attempt: f.store.row.Attempt, diagnostics: f.diagnostics, bodies: f.bodies,
 	}
 }
 
@@ -88,32 +85,14 @@ func newSkipAdmissionFixture(t *testing.T, tc skipAdmissionJob, full bool, eval 
 		job.Closures.SkipIf = tc.skipIf
 		// safety: a budget past the 10s claim cancellation poll makes that poll race with the unlocked fake store.
 		job.SkipIfBudgetMS = new(int64(1))
-		if tc.memo {
-			job.Memo = &nodewire.MemoSpec{}
-			job.Closures.MemoKey = "memo-key"
-		}
 		executorChangeJob(t, input, deps.Store.(*executorStore), job)
 		var spec runspec.Spec
 		if err := json.Unmarshal(input.Accepted.Spec, &spec); err != nil {
 			t.Fatal(err)
 		}
 		spec.Request.Request.Team = "team"
-		spec.Resolved.Settings.Options.NoMemo.Value = tc.noMemo
 		input.Accepted.Spec, _ = json.Marshal(spec)
 		plan := input.Accepted.Plan
-		value := []byte(`{"value":3}`)
-		backend := newMemoBackend(blob.MemoHit{}, map[blob.Digest][]byte{outputDigest(value): value})
-		if tc.hit {
-			backend.hit = blob.MemoHit{Found: true, Output: runspec.Optional[blob.Digest]{Set: true, Value: outputDigest(value)}}
-		}
-		deps.BindStorage = func(_ context.Context, input NodeInput) (StorageBinding, error) {
-			attempt := runspec.AttemptIdentity{Team: "team", RunID: input.Accepted.RunID, NodeID: input.NodeID, Attempt: int64(input.Attempt), Generation: int64(input.Generation)}
-			return StorageBinding{Bytes: backend, Records: backend, Authority: blob.Authority{
-				CapabilityRef: "attempt-storage", Principal: "executor", Repo: "example.com/acme/repo",
-				Attempt: runspec.Optional[runspec.AttemptIdentity]{Set: true, Value: attempt},
-				Ref:     blob.RefFacts{Scope: blob.RefScope{Writer: "executor"}},
-			}}, nil
-		}
 		deps.Log = func(_ context.Context, _ NodeInput, frame nodewire.FrameLog) error {
 			f.mu.Lock()
 			defer f.mu.Unlock()
@@ -190,10 +169,6 @@ func TestSkipIfIsDecidedBeforeAndAfterWaitingForTheMachine(t *testing.T) {
 		{name: "timeout then skip", job: skipAdmissionJob{skipIf: []string{"slow", "true"}}, want: *timedOut(skipped, 1), idle: []string{"slow", "true"}, early: []string{"slow", "true"}},
 		{name: "error", job: skipAdmissionJob{skipIf: []string{"error"}}, want: broken, idle: []string{"error"}, early: []string{"error"}},
 		{name: "cancel", job: skipAdmissionJob{skipIf: []string{"cancel"}}, want: skipAdmissionRecord{outcome: runstate.NodeCancelled, reason: "cancel_requested", failure: "cancellation requested: run cancelled", attempt: 5}, idle: []string{"cancel"}, early: []string{"cancel"}},
-		{name: "skip hides memo hit", job: skipAdmissionJob{skipIf: []string{"true"}, memo: true, hit: true}, want: skipped, idle: []string{"true"}, early: []string{"true"}},
-		{name: "memo hit after predicate", job: skipAdmissionJob{skipIf: []string{"false"}, memo: true, hit: true}, want: skipAdmissionRecord{outcome: runstate.NodeMemoized, bodySkipped: "memo", attempt: 5}, idle: []string{"false", "memo-key"}, early: []string{"false", "memo-key"}},
-		{name: "memo miss after predicate", job: skipAdmissionJob{skipIf: []string{"false"}, memo: true}, want: success, idle: []string{"false", "memo-key"}, early: []string{"false", "memo-key"}, queued: []string{"false", "memo-key"}, waits: true},
-		{name: "memo disabled", job: skipAdmissionJob{skipIf: []string{"false"}, memo: true, noMemo: true}, want: success, idle: []string{"false", "memo-key"}, early: []string{"false"}, queued: []string{"false", "memo-key"}, waits: true},
 		{name: "metered", job: skipAdmissionJob{skipIf: []string{"true"}, metered: true}, want: skipped, idle: []string{"true"}, queued: []string{"true"}, waits: true},
 	} {
 		for _, full := range []bool{false, true} {
@@ -219,11 +194,6 @@ func TestSkipIfIsDecidedBeforeAndAfterWaitingForTheMachine(t *testing.T) {
 							return nil, context.Cause(ctx)
 						case "error":
 							return nodewire.EvalResult{Error: &apierr.Error{Code: apierr.SDKError, Message: "predicate broke"}}, nil
-						case "memo-key":
-							if tc.job.hit {
-								return nodewire.EvalResult{Value: json.RawMessage(`"key"`)}, nil
-							}
-							return nodewire.EvalResult{Value: json.RawMessage("null")}, nil
 						}
 						return nodewire.EvalResult{Value: json.RawMessage(closure)}, nil
 					})
@@ -284,7 +254,7 @@ func TestSkipIfIsDecidedBeforeAndAfterWaitingForTheMachine(t *testing.T) {
 	}
 }
 
-func TestEarlySkipPredicatesShareALimitThatLeavesMemoHitsAlone(t *testing.T) {
+func TestEarlySkipPredicatesShareALimit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
 		ctx, cancel := context.WithCancel(t.Context())
@@ -309,19 +279,6 @@ func TestEarlySkipPredicatesShareALimitThatLeavesMemoHitsAlone(t *testing.T) {
 			if early, queued := len(f.evaluated()), len(f.machine.queued); early != wantEarly || queued != wantQueued {
 				t.Errorf("job %d: %d early predicates and %d machine waiters, want %d and %d", i, early, queued, wantEarly, wantQueued)
 			}
-		}
-		memo := newSkipAdmissionFixture(t, skipAdmissionJob{memo: true, hit: true}, true, func(context.Context, string) (any, error) {
-			return nodewire.EvalResult{Value: json.RawMessage(`"key"`)}, nil
-		})
-		memoDone := make(chan error, 1)
-		go func() { memoDone <- memo.host.Execute(ctx, memo.input) }()
-		synctest.Wait()
-		if queued := len(memo.machine.queued); queued != 0 {
-			t.Error("slow predicates sent a memo hit to the machine queue")
-			cancel()
-		}
-		if err := <-memoDone; err == nil && memo.record(t).outcome != runstate.NodeMemoized {
-			t.Errorf("memo hit settled as %s", memo.record(t).outcome)
 		}
 		close(release)
 		if t.Failed() {

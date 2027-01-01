@@ -23,7 +23,7 @@ function services(overrides = {}) {
 async function session(job, overrides = {}, args = {}, pipeline = "example-ts", runId = "ts-test") {
   const host = new Host({ services: () => services(overrides), root });
   assert.equal((await host.send({ ...hello, binding: { run_id: runId, job_id: job, routes: { url: "http://127.0.0.1:12345", bearer: "test" } } })).ok, true);
-  const planned = await host.send({ id: "plan", op: "plan", pipeline, args, run: { run_id: runId, pipeline, git: { sha: "sealed-sha", branch: "test", repo: "local:test" }, dry_run: false, no_memo: false } });
+  const planned = await host.send({ id: "plan", op: "plan", pipeline, args, run: { run_id: runId, pipeline, git: { sha: "sealed-sha", branch: "test", repo: "local:test" }, dry_run: false } });
   assert.equal(planned.ok, true, JSON.stringify(planned));
   return { host, jobs: planned.result.jobs };
 }
@@ -150,35 +150,6 @@ test("cache assertion rejects a previous run's restored marker", async () => {
     try {
       const reply = await host.send({ id: "cache", op: "run_step", job: "dependency-cache-assert", step: "run", attempt: 1, settled: [] });
       assert.equal(reply.result.outcome, marker === "ts-test" ? "success" : "failed", JSON.stringify(reply));
-    } finally { await host.close(); }
-  }
-});
-
-test("native memo child publishes its run ID under the supplied token key", async () => {
-  for (const run of ["memo-first", "memo-second"]) {
-    const { host, jobs } = await session("memo", {}, { token: "parent-token" }, "memo-probe", run);
-    try {
-      assert.deepEqual(jobs[0].memo.input.parts, ["typescript-native-memo", "parent-token"]);
-      assert.deepEqual(await step(host, "memo"), { run });
-    } finally { await host.close(); }
-  }
-});
-
-test("native memo assertion calls the declared child twice and rejects a rerun body", async () => {
-  for (const reuses of [true, false]) {
-    let calls = 0;
-    const { host, jobs } = await session("native-memo-reuse-assert", { runPipeline: async (pipeline, job, options) => {
-      assert.equal(pipeline, "memo-probe");
-      assert.equal(job, "memo");
-      assert.equal(options.inputs.token, "ts-test-ts-native-memo");
-      calls++;
-      return { run: reuses ? "memo-first" : `memo-${calls}` };
-    } });
-    try {
-      assert.deepEqual(jobs.find((job) => job.id === "native-memo-reuse-assert").children, [{ pipeline: "memo-probe" }]);
-      const reply = await host.send({ id: "memo-assert", op: "run_step", job: "native-memo-reuse-assert", step: "run", attempt: 1, settled: [] });
-      assert.equal(reply.result.outcome, reuses ? "success" : "failed", JSON.stringify(reply));
-      assert.equal(calls, 2);
     } finally { await host.close(); }
   }
 });

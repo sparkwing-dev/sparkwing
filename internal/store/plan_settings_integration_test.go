@@ -122,8 +122,6 @@ func TestSettlementSnapshotMatchesAcceptedSchedulingPolicy(t *testing.T) {
 			if _, err := tenant.AcceptPlan(t.Context(), request); err != nil {
 				t.Fatal(err)
 			}
-			lineage := `{"retry_of":"source","retry":{"mode":"failed","results":{"selected":{"ref":{"run_id":"source","node_id":"selected"},"state_seq":4}}}}`
-			rewriteSchemaExec(t, tenant.s.db, `UPDATE runs SET lineage_json=? WHERE team=? AND id=?`, []byte(lineage), tenant.team, request.RunID)
 			err := tenant.s.inTx(t.Context(), func(tx *storeTx) error {
 				ctx := t.Context()
 				full, err := readSnapshotTx(ctx, tx, tenant.team, request.RunID)
@@ -151,9 +149,6 @@ func TestSettlementSnapshotMatchesAcceptedSchedulingPolicy(t *testing.T) {
 				options := projected.spec.Resolved.Settings.Options
 				if !reflect.DeepEqual(got, want) || options.Only.Value != test.only || options.StartAt.Value != test.start || options.StopAt.Value != test.stop {
 					t.Fatalf("settlement scheduling differs: got %+v, want %+v", got, want)
-				}
-				if full.Run.Retry == nil || len(full.Run.Retry.Results) != 1 || !reflect.DeepEqual(projected.retry, full.Run.Retry) {
-					t.Fatalf("settlement retry lineage = %+v, want %+v", projected.retry, full.Run.Retry)
 				}
 				return nil
 			})
@@ -297,7 +292,7 @@ func TestRetryRefusesPreviouslySealedSecretLabels(t *testing.T) {
 				t.Fatal(err)
 			}
 			rewriteSchemaExec(t, tenant.s.db, `UPDATE runs SET spec_json=?,spec_hash=? WHERE team=? AND id=?`, raw, tainted.Hash, tenant.team, request.RunID)
-			_, err = tenant.AdmitRun(t.Context(), IntakeRequest{Authority: request.Seal.Request.AuthorityRef, IdempotencyKey: "tainted-retry", Request: runspec.Request{Pipeline: "p", Lineage: runspec.Lineage{RetryOf: request.RunID}}})
+			_, err = tenant.AdmitRun(t.Context(), IntakeRequest{RetryMode: "all", Authority: request.Seal.Request.AuthorityRef, IdempotencyKey: "tainted-retry", Request: runspec.Request{Pipeline: "p", Lineage: runspec.Lineage{RetryOf: request.RunID}}})
 			var refusal *apierr.Error
 			if !errors.As(err, &refusal) || refusal.Code != hosterr.SecretInIdentifier {
 				t.Fatalf("tainted source was not refused: %v", err)

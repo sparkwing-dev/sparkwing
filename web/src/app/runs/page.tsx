@@ -172,8 +172,7 @@ function statusDot(status: string): string {
   }
 }
 
-function outcomeDot(outcome: string, status: string, reused = false): string {
-  if (reused) return "bg-teal-300";
+function outcomeDot(outcome: string, status: string): string {
   if (outcome) return statusDot(outcome === "success" ? "success" : outcome);
   return statusDot(status);
 }
@@ -743,9 +742,6 @@ function Pipelines({ pivotTabs }: { pivotTabs: React.ReactNode }) {
   }, [paneOpen]);
   const nodes = activeDetail?.nodes ?? EMPTY_NODES;
   const node = nodes.find((n) => n.id === selectedNode) || null;
-  const { ids: reusedNodeIDs, priorRunID: reusedPriorRunID } =
-    useReusedNodeIDs(run);
-
   const filterCtx = useFilterCtx(filterState);
 
   const [focusedRun, setFocusedRun] = useState<string | null>(null);
@@ -1279,7 +1275,7 @@ function Pipelines({ pivotTabs }: { pivotTabs: React.ReactNode }) {
                   items={nodes.map((n) => ({
                     id: n.id,
                     label: `${n.id} · ${fmtMs(nodeDuration(n))}`,
-                    dotClass: outcomeDot(n.outcome, n.status, reusedNodeIDs?.has(n.id)),
+                    dotClass: outcomeDot(n.outcome, n.status),
                   }))}
                   selectedID={selectedNode}
                   onSelect={(id) => {
@@ -1334,7 +1330,6 @@ function Pipelines({ pivotTabs }: { pivotTabs: React.ReactNode }) {
                 setFocusedColumn("nodes");
                 selectStep(nodeId, stepId);
               }}
-              reusedNodeIDs={reusedNodeIDs ?? undefined}
             />
             </>
             )}
@@ -1383,8 +1378,6 @@ function Pipelines({ pivotTabs }: { pivotTabs: React.ReactNode }) {
               }
               onAdoptPendingLogFocus={adoptPendingLogFocus}
               onConsumePendingLogFocus={consumePendingLogFocus}
-              reusedNodeIDs={reusedNodeIDs ?? undefined}
-              reusedPriorRunID={reusedPriorRunID}
               notices={activeDetail?.notices ?? EMPTY_NOTICES}
               stepsUnavailable={activeDetail?.stepsUnavailable ?? false}
             />
@@ -1986,7 +1979,6 @@ function NodesList({
   focusedColumnActive,
   onSelect,
   onSelectStep,
-  reusedNodeIDs,
 }: {
   nodes: RunNode[];
   selectedNode: string | null;
@@ -1995,7 +1987,6 @@ function NodesList({
   focusedColumnActive?: boolean;
   onSelect: (id: string | null) => void;
   onSelectStep: (nodeId: string, stepId: string | null) => void;
-  reusedNodeIDs?: Set<string>;
 }) {
   const groups = partitionByGroup(nodes);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
@@ -2049,7 +2040,6 @@ function NodesList({
               onToggleExpand={() => toggleNode(n.id)}
               onSelect={onSelect}
               onSelectStep={onSelectStep}
-              reused={reusedNodeIDs?.has(n.id)}
             />
           ));
         }
@@ -2083,7 +2073,6 @@ function NodesList({
                     onToggleExpand={() => toggleNode(n.id)}
                     onSelect={onSelect}
                     onSelectStep={onSelectStep}
-                    reused={reusedNodeIDs?.has(n.id)}
                   />
                 ))}
               </div>
@@ -2169,7 +2158,6 @@ function NodeRow({
   onToggleExpand,
   onSelect,
   onSelectStep,
-  reused,
 }: {
   n: RunNode;
   selected: boolean;
@@ -2181,9 +2169,8 @@ function NodeRow({
   onToggleExpand?: () => void;
   onSelect: (id: string | null) => void;
   onSelectStep?: (nodeId: string, stepId: string | null) => void;
-  reused?: boolean;
 }) {
-  const statusLabel = reused ? "reused" : n.outcome || n.status;
+  const statusLabel = n.outcome || n.status;
   const steps = n.work?.steps ?? [];
   const hasSteps = steps.length > 0;
   return (
@@ -2220,8 +2207,7 @@ function NodeRow({
             <span className="w-3 shrink-0" />
           )}
           <span
-            className={`w-2 h-2 rounded-full shrink-0 ${outcomeDot(n.outcome, n.status, reused)}`}
-            title={reused ? "Reused from prior attempt" : undefined}
+            className={`w-2 h-2 rounded-full shrink-0 ${outcomeDot(n.outcome, n.status)}`}
           />
           <ExecutionBadge node={n} />
           <span className="text-[11px] truncate flex-1 min-w-0" title={n.id}>{n.id}</span>
@@ -2731,8 +2717,6 @@ function RunDetailPane({
   pendingLogFocus,
   onAdoptPendingLogFocus,
   onConsumePendingLogFocus,
-  reusedNodeIDs,
-  reusedPriorRunID,
   notices,
   stepsUnavailable,
 }: {
@@ -2757,8 +2741,6 @@ function RunDetailPane({
     stepID: string | null;
   }) => void;
   onConsumePendingLogFocus?: () => void;
-  reusedNodeIDs?: Set<string>;
-  reusedPriorRunID?: string | null;
   notices: Notice[];
   stepsUnavailable: boolean;
 }) {
@@ -3193,7 +3175,6 @@ function RunDetailPane({
           >
             {runStartedAt(run) ? fmtDateTime(run.started_at) : `Not started · Queued ${fmtDateTime(runTimestamp(run) ?? "")}`}
           </span>
-          <RerunModeChip run={run} />
           <span className="ml-auto flex flex-wrap justify-end items-center gap-2 max-w-full">
             <AttemptsDropdown currentRunID={run.id} />
             {runIsActive && <CancelButton runId={run.id} onDone={onRefresh} />}
@@ -3209,12 +3190,6 @@ function RunDetailPane({
 
         <RunNotices notices={notices} stepsUnavailable={stepsUnavailable} />
         <div className="px-4 pb-2">
-          <ReuseSummary
-            run={run}
-            nodes={nodes}
-            reusedIDs={reusedNodeIDs ?? null}
-            priorRunID={reusedPriorRunID ?? null}
-          />
           {run.retry_of && run.retry_reason && (
             <div className="text-[10px] text-[var(--muted)] py-1" data-testid="retry-reason">
               Retry reason: <span className="text-[var(--fg)]">{run.retry_reason}</span>
@@ -3417,7 +3392,6 @@ function RunDetailPane({
               onSelectStep={onSelectStep}
               findMatched={findMatchedNodesByName}
               findMatchedSteps={findMatchedStepsByName}
-              reusedNodeIDs={reusedNodeIDs ?? undefined}
             />
           </div>
         )}
@@ -4527,7 +4501,6 @@ function DAG({
   onSelectStep,
   findMatched,
   findMatchedSteps,
-  reusedNodeIDs,
 }: {
   nodes: RunNode[];
   selected: string | null;
@@ -4536,7 +4509,6 @@ function DAG({
   onSelectStep: (nodeId: string, stepId: string | null) => void;
   findMatched?: Set<string>;
   findMatchedSteps?: Set<string>;
-  reusedNodeIDs?: Set<string>;
 }) {
   const dagRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -5075,7 +5047,7 @@ function DAG({
                     cx={14}
                     cy={nodeH / 2}
                     r={4}
-                    className={dagStatusClass(n, reusedNodeIDs?.has(n.id))}
+                    className={dagStatusClass(n)}
                   />
                   <text
                     x={26}
@@ -5131,18 +5103,11 @@ function DAG({
                 })()}
                 {(() => {
                   type TopPill =
-                    | { kind: "approval"; w: number }
-                    | { kind: "reused"; w: number }
-                    | { kind: "cached"; w: number };
+                    | { kind: "approval"; w: number };
+
                   const pills: TopPill[] = [];
                   if (n.approval) {
                     pills.push({ kind: "approval", w: approvalPillWidth(n) });
-                  }
-                  if (reusedNodeIDs?.has(n.id)) {
-                    pills.push({ kind: "reused", w: REUSED_PILL_W });
-                  }
-                  if (n.outcome === "memoized") {
-                    pills.push({ kind: "cached", w: CACHED_PILL_W });
                   }
                   if (pills.length === 0) return null;
                   const gap = 4;
@@ -5164,12 +5129,6 @@ function DAG({
                             x={x}
                           />,
                         );
-                        break;
-                      case "reused":
-                        out.push(<ReusedPill key="reused" nodeW={p.w} x={x} />);
-                        break;
-                      case "cached":
-                        out.push(<CachedPill key="cached" nodeW={p.w} x={x} />);
                         break;
                     }
                   }
@@ -5885,73 +5844,6 @@ function approvalPillVisuals(n: RunNode): {
 }
 
 
-const REUSED_PILL_W = 52;
-function ReusedPill({ nodeW, x: xOverride }: { nodeW: number; x?: number }) {
-  const pillW = REUSED_PILL_W;
-  const pillH = 15;
-  const x = xOverride ?? (nodeW - pillW) / 2;
-  const y = -6;
-  return (
-    <g style={{ pointerEvents: "none" }}>
-      <rect
-        x={x}
-        y={y}
-        width={pillW}
-        height={pillH}
-        rx={pillH / 2}
-        ry={pillH / 2}
-        fill="rgba(52,211,153,0.95)"
-      />
-      <text
-        x={x + pillW / 2}
-        y={y + pillH / 2 + 3.5}
-        textAnchor="middle"
-        fill="rgba(8,28,20,0.95)"
-        fontSize={10}
-        fontWeight={700}
-        fontFamily="ui-sans-serif, system-ui, sans-serif"
-        style={{ letterSpacing: "0.5px" }}
-      >
-        REUSED
-      </text>
-    </g>
-  );
-}
-
-const CACHED_PILL_W = 52;
-function CachedPill({ nodeW, x: xOverride }: { nodeW: number; x?: number }) {
-  const pillW = CACHED_PILL_W;
-  const pillH = 15;
-  const x = xOverride ?? (nodeW - pillW) / 2;
-  const y = -6;
-  return (
-    <g style={{ pointerEvents: "none" }}>
-      <rect
-        x={x}
-        y={y}
-        width={pillW}
-        height={pillH}
-        rx={pillH / 2}
-        ry={pillH / 2}
-        fill="rgba(167,139,250,0.95)"
-      />
-      <text
-        x={x + pillW / 2}
-        y={y + pillH / 2 + 3.5}
-        textAnchor="middle"
-        fill="rgba(20,15,30,0.95)"
-        fontSize={10}
-        fontWeight={700}
-        fontFamily="ui-sans-serif, system-ui, sans-serif"
-        style={{ letterSpacing: "0.5px" }}
-      >
-        CACHED
-      </text>
-    </g>
-  );
-}
-
-
 function truncate(s: string, n: number): string {
   return s.length <= n ? s : s.slice(0, n - 1) + "…";
 }
@@ -6053,8 +5945,7 @@ function dagNodeColors(
   return { fill, border };
 }
 
-function dagStatusClass(n: RunNode, reused = false): string {
-  if (reused) return "fill-teal-300";
+function dagStatusClass(n: RunNode): string {
   const k = n.outcome || n.status;
   switch (k) {
     case "success":
@@ -6079,24 +5970,6 @@ function dagStatusClass(n: RunNode, reused = false): string {
     default:
       return "fill-slate-600";
   }
-}
-
-// A retry's run detail names the source jobs it reuses instead of running.
-function useReusedNodeIDs(run: Run | null): {
-  ids: Set<string> | null;
-  priorRunID: string | null;
-} {
-  const reused = run?.reused_jobs;
-  const ids = useMemo(
-    () => (run ? new Set(reused ?? []) : null),
-    [run, reused],
-  );
-  return { ids, priorRunID: run?.retry_of ?? null };
-}
-
-function rerunMode(run: Run): "full" | "failed" | null {
-  if (!run.retry_of || !run.retry_mode) return null;
-  return run.retry_mode === "all" ? "full" : "failed";
 }
 
 const EMPTY_NOTICES: Notice[] = [];
@@ -6139,86 +6012,6 @@ function RunNotices({
     </div>
   );
 }
-
-function ReuseSummary({
-  run,
-  nodes,
-  reusedIDs,
-  priorRunID,
-}: {
-  run: Run;
-  nodes: RunNode[];
-  reusedIDs: Set<string> | null;
-  priorRunID: string | null;
-}) {
-  if (!run.retry_of) return null;
-  if (reusedIDs === null) return null;
-  const total = nodes.length;
-  const count = reusedIDs.size;
-  const mode = rerunMode(run);
-  if (count === 0) {
-    return (
-      <div className="text-[10px] text-[var(--muted)] py-1">
-        ↻ Rerun of #{priorRunID}
-        {mode === "full"
-          ? " -- full rerun (re-executing every node)."
-          : " -- no passed nodes were reused (re-executing everything)."}
-      </div>
-    );
-  }
-  const reusedList = [...reusedIDs];
-  return (
-    <Tooltip
-      content={
-        <div className="font-mono text-[10px] max-w-md">
-          <div className="text-[var(--muted)] mb-1">
-            Reused from #{priorRunID}:
-          </div>
-          <ul className="space-y-0.5">
-            {reusedList.map((id) => (
-              <li key={id}>• {id}</li>
-            ))}
-          </ul>
-        </div>
-      }
-    >
-      <div className="text-[11px] py-1 inline-flex items-center gap-1.5 text-emerald-300">
-        <span className="font-semibold">↻ Rerun from failed</span>
-        <span className="text-[var(--muted)]">·</span>
-        <span>
-          reused {count} of {total} nodes from{" "}
-          <span className="font-mono">#{priorRunID}</span>
-        </span>
-      </div>
-    </Tooltip>
-  );
-}
-
-function RerunModeChip({ run }: { run: Run }) {
-  const mode = rerunMode(run);
-  if (!mode) return null;
-  const isFull = mode === "full";
-  return (
-    <Tooltip
-      content={
-        isFull
-          ? "Rerun all: every node re-executes from scratch, even ones that passed in the source attempt."
-          : "Rerun from failed: passed nodes are reused from the source attempt; only failed or unreached nodes re-execute."
-      }
-    >
-      <span
-        className={`text-[10px] px-1.5 py-0.5 rounded border font-mono shrink-0 ${
-          isFull
-            ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
-            : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-        }`}
-      >
-        ↻ rerun · {isFull ? "all" : "from failed"}
-      </span>
-    </Tooltip>
-  );
-}
-
 
 function CancelButton({
   runId,
@@ -6308,14 +6101,14 @@ function RetryButton({ runId, onDone, runNow = false, disabled = false }: {
   const [reason, setReason] = useState("");
   const submission = useRef<{ input: string; key: string; unconfirmed: boolean } | null>(null);
 
-  const submit = async (full: boolean, withReason = "") => {
+  const submit = async (withReason = "") => {
     if (loading || disabled) return;
     setLoading(true);
-    const input = JSON.stringify([runId, full, withReason]);
+    const input = JSON.stringify([runId, withReason]);
     if (submission.current?.input !== input) submission.current = { input, key: crypto.randomUUID(), unconfirmed: false };
     const request = submission.current;
     let refused = "";
-    const fresh = await retryRun(runId, { full, idempotencyKey: request.key, reason: withReason }).catch((error: unknown) => {
+    const fresh = await retryRun(runId, { idempotencyKey: request.key, reason: withReason }).catch((error: unknown) => {
       if (error instanceof TriggerRunError) refused = error.message;
       else if (!(error instanceof RequestNotSentError)) request.unconfirmed = true;
       else if (!request.unconfirmed) refused = `The rerun for ${runId} was not sent: ${error.message}.`;
@@ -6325,12 +6118,7 @@ function RetryButton({ runId, onDone, runNow = false, disabled = false }: {
       submission.current = null;
       setAskingReason(false);
       setReason("");
-      toast(
-        full
-          ? `Rerun (all nodes) queued as ${fresh.run_id}`
-          : `Rerun (from failed) queued as ${fresh.run_id}`,
-        "success",
-      );
+      toast(`Rerun (all nodes) queued as ${fresh.run_id}`, "success");
       window.dispatchEvent(new CustomEvent("sparkwing:runs-changed"));
     } else {
       toast(refused || `Could not confirm the rerun for ${runId}. Retry the same action to check the same request safely.`, "error");
@@ -6345,7 +6133,7 @@ function RetryButton({ runId, onDone, runNow = false, disabled = false }: {
         disabled={loading || disabled}
         onClick={(event) => {
           event.stopPropagation();
-          void submit(true);
+          void submit();
         }}
         className="px-2 py-1 rounded text-xs font-medium border border-indigo-500/30 text-indigo-400"
       >
@@ -6365,7 +6153,7 @@ function RetryButton({ runId, onDone, runNow = false, disabled = false }: {
           onChange={(event) => setReason(event.target.value.replace(/[\u0000-\u001f\u007f]/g, " "))}
           onKeyDown={(event) => {
             if (event.key === "Escape") setAskingReason(false);
-            if (event.key === "Enter" && trimmed) void submit(false, trimmed);
+            if (event.key === "Enter" && trimmed) void submit(trimmed);
           }}
           placeholder="Why should this rerun pass?"
           aria-label="Rerun reason"
@@ -6373,14 +6161,7 @@ function RetryButton({ runId, onDone, runNow = false, disabled = false }: {
         />
         <button
           disabled={loading || disabled || !trimmed}
-          onClick={() => void submit(false, trimmed)}
-          className="px-2 py-1 rounded text-xs font-medium border border-indigo-500/30 text-indigo-400 disabled:opacity-50"
-        >
-          From failed
-        </button>
-        <button
-          disabled={loading || disabled || !trimmed}
-          onClick={() => void submit(true, trimmed)}
+          onClick={() => void submit(trimmed)}
           className="px-2 py-1 rounded text-xs font-medium border border-indigo-500/30 text-indigo-400 disabled:opacity-50"
         >
           All
@@ -6398,20 +6179,12 @@ function RetryButton({ runId, onDone, runNow = false, disabled = false }: {
       title="Rerun"
       items={[
         {
-          label: "Rerun from failed",
-          description:
-            "Reuse cached/passed nodes; re-execute only failed or unreached.",
-          tone: "primary",
-          disabled: loading || disabled,
-          onSelect: () => submit(false),
-        },
-        {
           label: "Rerun all",
           description:
-            "Re-execute every node from scratch, ignoring previous results.",
+            "Re-execute every node from scratch.",
           tone: "primary",
           disabled: loading || disabled,
-          onSelect: () => submit(true),
+          onSelect: () => submit(),
         },
         {
           label: "Rerun with a reason...",

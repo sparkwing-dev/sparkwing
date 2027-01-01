@@ -18,7 +18,7 @@ export interface JobSpec {
   env?: Record<string, { value: string; startup?: boolean }>;
   artifacts?: string[];
   consumes?: { producer: string; into?: string }[];
-  pipeline_refs?: { pipeline: string; job: string; from_any_run?: boolean; from_proven_run?: boolean }[];
+  pipeline_refs?: { pipeline: string; job: string; from_any_run?: boolean }[];
   children?: { pipeline: string; repository?: string }[];
   approval?: { message?: string; timeout_ms?: number; on_timeout?: string };
   on_failure_of?: string;
@@ -32,7 +32,7 @@ export interface JobSpec {
   inline?: boolean;
   optional?: boolean;
   continue_on_error?: boolean;
-  memo?: { ttl_ms?: number; input?: import("../index.d.ts").MemoInput };
+  memo?: Readonly<Record<string, never>>;
   caches?: CacheSpec[];
   concurrency?: ConcurrencySpec[];
   closures?: ClosureSpec;
@@ -60,7 +60,6 @@ export interface ClosureSpec {
   before_run?: string[];
   verify?: string;
   after_run?: string[];
-  memo_key?: string;
   generate?: string[];
 }
 

@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"testing"
 	"testing/quick"
 
@@ -71,37 +70,6 @@ func TestLocalCacheRoundTrip(t *testing.T) {
 			if _, err := records.CommitRecord(t.Context(), blob.CommitRecordRequest{Authority: authority, Source: intent.Identity, Key: key, Digest: intent.Digest}); err != nil {
 				t.Fatal(err)
 			}
-			memo := blob.MemoLookup{Authority: authority, Key: blob.MemoKey{Repo: repo, Ref: authority.Ref.Scope, Pipeline: "ci", Job: "job", Hash: fixtureMemoHash}}
-			if hit, err := records.LookupMemo(t.Context(), memo); err != nil || hit.Found {
-				t.Fatalf("absent local memo must miss: %+v %v", hit, err)
-			}
-			if hit, err := records.CopyMemo(t.Context(), blob.CopyMemoRequest{Lookup: memo, Destination: authority.Attempt.Value}); err != nil || hit.Found {
-				t.Fatalf("absent local memo copy must miss: %+v %v", hit, err)
-			}
-			for _, field := range []string{"repo", "local_repo", "pipeline", "job", "ref", "hash"} {
-				bad := memo
-				switch field {
-				case "repo":
-					bad.Key.Repo = "gh:1"
-				case "local_repo":
-					bad.Key.Repo += "foreign"
-				case "pipeline":
-					bad.Key.Pipeline += "foreign"
-				case "job":
-					bad.Key.Job += "foreign"
-				case "ref":
-					bad.Key.Ref.Ref += "foreign"
-				case "hash":
-					bad.Key.Hash = ""
-				}
-				if hit, err := records.LookupMemo(t.Context(), bad); !errors.Is(err, blob.ErrDigestNotReadable) || hit.Found {
-					t.Fatalf("foreign memo %s must be refused: %+v %v", field, hit, err)
-				}
-			}
-			memoKey := blob.RecordKey{Team: "a", Kind: blob.KindMemo, Scope: blob.Scope{Repo: repo, Ref: authority.Ref.Scope, Pipeline: "ci", Job: "job", Key: string(fixtureMemoHash)}, Name: blob.MemoRecordName}
-			if _, err := records.CommitRecord(t.Context(), blob.CommitRecordRequest{Authority: authority, Source: intent.Identity, Key: memoKey, Digest: intent.Digest}); err != nil {
-				t.Fatal(err)
-			}
 			intent.Authority.Upload = runspec.Optional[blob.UploadIdentity]{}
 			reader := addBlobJob(t, s, intent, "consumer")
 			hit, err := records.LookupDepcache(t.Context(), blob.DepcacheLookup{Authority: reader.Authority, Key: blob.DepcacheKey{Repo: repo, Ref: key.Scope.Ref, Name: key.Name, Key: key.Scope.Key}})
@@ -125,43 +93,38 @@ func TestLocalCacheRoundTrip(t *testing.T) {
 }
 
 func TestLocalCacheWriteScopeProperty(t *testing.T) {
-	for _, kind := range []blob.Kind{blob.KindDepcache, blob.KindMemo} {
-		property := func(input []byte, ref string) bool {
-			if len(ref) > 128 {
-				return true
-			}
-			digest := sha256.Sum256(input)
-			repo := runspec.RepoKey("local:" + hex.EncodeToString(digest[:]))
-			scope := blob.RefScope{Ref: ref}
-			a := blobActor{capability: capability.Capability{Team: "a", Subject: capability.Subject{Kind: capability.SubjectLocal}, Data: &capability.DataScope{Use: capability.DataClaim, WriteRef: scope.CapabilityScope()}}, authority: blob.Authority{Repo: repo, Ref: blob.RefFacts{Scope: scope}}}
-			key := blob.RecordKey{Team: "a", Kind: kind, Scope: blob.Scope{Repo: repo, Ref: scope, Key: "key"}, Name: "modules"}
-			if kind == blob.KindMemo {
-				key.Name = blob.MemoRecordName
-			}
-			if checkBlobWriteKey(a, key) != nil {
+	property := func(input []byte, ref string) bool {
+		if len(ref) > 128 {
+			return true
+		}
+		digest := sha256.Sum256(input)
+		repo := runspec.RepoKey("local:" + hex.EncodeToString(digest[:]))
+		scope := blob.RefScope{Ref: ref}
+		a := blobActor{capability: capability.Capability{Team: "a", Subject: capability.Subject{Kind: capability.SubjectLocal}, Data: &capability.DataScope{Use: capability.DataClaim, WriteRef: scope.CapabilityScope()}}, authority: blob.Authority{Repo: repo, Ref: blob.RefFacts{Scope: scope}}}
+		key := blob.RecordKey{Team: "a", Kind: blob.KindDepcache, Scope: blob.Scope{Repo: repo, Ref: scope, Key: "key"}, Name: "modules"}
+		if checkBlobWriteKey(a, key) != nil {
+			return false
+		}
+		for _, kind := range []capability.SubjectKind{capability.SubjectMachine, capability.SubjectAccount} {
+			other := a
+			other.capability.Subject.Kind = kind
+			if checkBlobWriteKey(other, key) == nil {
 				return false
 			}
-			for _, kind := range []capability.SubjectKind{capability.SubjectMachine, capability.SubjectAccount} {
-				other := a
-				other.capability.Subject.Kind = kind
-				if checkBlobWriteKey(other, key) == nil {
-					return false
-				}
-			}
-			for _, use := range []capability.DataUse{capability.DataPublish, capability.DataRemoteCache, capability.DataExpansion} {
-				other := a
-				data := *a.capability.Data
-				data.Use = use
-				other.capability.Data = &data
-				if checkBlobWriteKey(other, key) == nil {
-					return false
-				}
-			}
-			key.Scope.Repo += "foreign"
-			return checkBlobWriteKey(a, key) != nil
 		}
-		if err := quick.Check(property, &quick.Config{MaxCount: 64}); err != nil {
-			t.Fatal(err)
+		for _, use := range []capability.DataUse{capability.DataPublish, capability.DataRemoteCache, capability.DataExpansion} {
+			other := a
+			data := *a.capability.Data
+			data.Use = use
+			other.capability.Data = &data
+			if checkBlobWriteKey(other, key) == nil {
+				return false
+			}
 		}
+		key.Scope.Repo += "foreign"
+		return checkBlobWriteKey(a, key) != nil
+	}
+	if err := quick.Check(property, &quick.Config{MaxCount: 64}); err != nil {
+		t.Fatal(err)
 	}
 }

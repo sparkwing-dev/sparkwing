@@ -29,7 +29,7 @@ const (
 	nodePending runstate.NodeState = "pending"
 )
 
-// Causes distinguish retry, materialization and cancellation even when their logical states coincide.
+// safety: causes distinguish retry and cancellation even when their logical states coincide.
 const (
 	causeDependency       runstate.TransitionCause = "dependency"
 	causeOwnerPolicy      runstate.TransitionCause = "owner_policy"
@@ -37,8 +37,6 @@ const (
 
 	causeApprovalResolve runstate.TransitionCause = "approval_resolve"
 	causeApprovalTimeout runstate.TransitionCause = "approval_timeout"
-
-	causeMaterialize runstate.TransitionCause = "materialize"
 
 	causeCancel runstate.TransitionCause = "cancel"
 )
@@ -60,7 +58,6 @@ const (
 	guardApproval        edgeGuard = "approval_resolution"
 	guardApprovalTimeout edgeGuard = "approval_deadline_or_owner_deadline"
 	guardQueueDeadline   edgeGuard = "queue_or_owner_deadline"
-	guardMaterialize     edgeGuard = "unclaimed_or_self_claimed_and_readable_source"
 	guardRetry           edgeGuard = "retryable_failure_with_budget"
 	guardExpired         edgeGuard = "expired_claim"
 	guardDisruptions     edgeGuard = "incremented_disruptions_below_cap"
@@ -84,14 +81,14 @@ type nodeEdge struct {
 // nodeTransitions returns fresh data so callers cannot mutate the store's legal transition table.
 // Insertions start at pending with state_seq=0 through AcceptPlan or AcceptExpansion and are not edges.
 func nodeTransitions() []nodeEdge {
-	terminal := []runstate.NodeState{runstate.NodeSuccess, runstate.NodeFailed, runstate.NodeCancelled, runstate.NodeSkipped, runstate.NodeSuperseded, runstate.NodeMemoized}
+	terminal := []runstate.NodeState{runstate.NodeSuccess, runstate.NodeFailed, runstate.NodeCancelled, runstate.NodeSkipped, runstate.NodeSuperseded}
 	owners := []runstate.ActorKind{runstate.ActorController, runstate.ActorRunHost}
 	cancellers := []runstate.ActorKind{runstate.ActorOperator, runstate.ActorController, runstate.ActorReaper}
 	return []nodeEdge{
 		{[]runstate.NodeState{runstate.NodeClaimed, runstate.NodeRunning}, []runstate.NodeState{runstate.NodeFailed}, []runstate.ActorKind{runstate.ActorLauncher}, runstate.CauseLaunchRejected, []edgeGuard{guardLauncherAward}, false},
 		{[]runstate.NodeState{nodePending, runstate.NodeReady}, []runstate.NodeState{runstate.NodeFailed}, []runstate.ActorKind{runstate.ActorClaimant}, runstate.CauseUnpriced, []edgeGuard{guardUnclaimed, guardUnpriced}, false},
 		{[]runstate.NodeState{nodePending, runstate.NodeReady}, []runstate.NodeState{runstate.NodeFailed}, []runstate.ActorKind{runstate.ActorClaimant}, runstate.CauseDurationLimit, []edgeGuard{guardUnclaimed, guardDurationLimit}, false},
-		{[]runstate.NodeState{nodePending}, terminal, []runstate.ActorKind{runstate.ActorOperator}, runstate.CausePublish, []edgeGuard{guardPublication}, false},
+		{[]runstate.NodeState{nodePending}, append(slices.Clone(terminal), runstate.NodeMemoized), []runstate.ActorKind{runstate.ActorOperator}, runstate.CausePublish, []edgeGuard{guardPublication}, false},
 		{[]runstate.NodeState{nodePending}, []runstate.NodeState{nodePending}, []runstate.ActorKind{runstate.ActorOperator}, runstate.CausePublishAttempt, []edgeGuard{guardPublication}, false},
 		{[]runstate.NodeState{nodePending}, []runstate.NodeState{runstate.NodeReady}, owners, runstate.CauseRelease, []edgeGuard{guardOwner, guardUnclaimed}, false},
 		{[]runstate.NodeState{nodePending}, []runstate.NodeState{runstate.NodeSkipped, runstate.NodeCancelled}, owners, causeDependency, []edgeGuard{guardOwner, guardUnclaimed, guardDependency}, false},
@@ -103,7 +100,6 @@ func nodeTransitions() []nodeEdge {
 		{[]runstate.NodeState{runstate.NodeReady}, []runstate.NodeState{nodePending}, owners, runstate.CauseRevoke, []edgeGuard{guardOwner, guardUnclaimed}, false},
 		{[]runstate.NodeState{runstate.NodeReady}, []runstate.NodeState{runstate.NodeClaimed}, []runstate.ActorKind{runstate.ActorHolder, runstate.ActorRunHost}, runstate.CauseAward, []edgeGuard{guardAward, guardUnclaimed}, false},
 		{[]runstate.NodeState{nodePending, runstate.NodeReady}, []runstate.NodeState{runstate.NodeFailed}, []runstate.ActorKind{runstate.ActorReaper}, runstate.CauseQueueTimeout, []edgeGuard{guardQueueDeadline, guardUnclaimed}, false},
-		{[]runstate.NodeState{nodePending, runstate.NodeReady, runstate.NodeClaimed}, terminal, owners, causeMaterialize, []edgeGuard{guardOwner, guardMaterialize}, false},
 		{[]runstate.NodeState{runstate.NodeClaimed}, []runstate.NodeState{runstate.NodeRunning}, []runstate.ActorKind{runstate.ActorHolder}, runstate.CauseStart, []edgeGuard{guardHolder}, false},
 		{[]runstate.NodeState{runstate.NodeClaimed}, []runstate.NodeState{nodePending}, []runstate.ActorKind{runstate.ActorHolder}, runstate.CauseRelease, []edgeGuard{guardHolder}, false},
 		{[]runstate.NodeState{runstate.NodeClaimed}, []runstate.NodeState{nodePending}, []runstate.ActorKind{runstate.ActorReaper}, runstate.CauseLeaseLapse, []edgeGuard{guardExpired}, false},
@@ -123,11 +119,9 @@ func nodeTransitions() []nodeEdge {
 
 // transitionExtra carries only the columns owned by a particular edge; mismatched fields are refused.
 type transitionExtra struct {
-	BodySkipped string
 	Publication *runspec.PublishedAttempt
 	OwnerPolicy *runstate.OwnerPolicyResult
 	Result      *runstate.NodeResult
-	Materialize *runstate.MaterializeSource
 	Approval    *runstate.ApprovalResolution
 	Claim       *runstate.ClaimAward
 	Attempt     *runstate.NodeAttempt
@@ -242,13 +236,6 @@ func transitionNodeStateWithRowTx(ctx context.Context, tx *storeTx, team Team, c
 	}
 	if err := prepareStateActorTx(ctx, tx, team, string(change.Ref.RunID), change.Actor); err != nil {
 		return runstate.Applied{}, err
-	}
-	if change.Cause == causeMaterialize {
-		var err error
-		change, err = materializeChangeTx(ctx, tx, team, change)
-		if err != nil {
-			return runstate.Applied{}, err
-		}
 	}
 	if err := lockStateRunTx(ctx, tx, team, string(change.Ref.RunID)); err != nil {
 		return runstate.Applied{}, err
@@ -381,12 +368,6 @@ func transitionNodeStateWithRowTx(ctx context.Context, tx *storeTx, team Team, c
 		return runstate.Applied{}, errors.New("job transition has no event")
 	}
 	var payload any = change.Extra.Result
-	if change.Extra.BodySkipped != "" {
-		payload = struct {
-			BodySkipped string `json:"body_skipped"`
-			*runstate.NodeResult
-		}{change.Extra.BodySkipped, change.Extra.Result}
-	}
 	if change.Cause == runstate.CauseRetry {
 		payload = struct {
 			Attempt runspec.AttemptOrdinal `json:"attempt"`
@@ -585,14 +566,13 @@ func stateHash(value any) (string, error) {
 }
 
 func guardNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row runstate.NodeRow, change nodeTransition, edge nodeEdge, now time.Time, loadSpec func() (*claimSpec, error)) error {
-	if reason := change.Extra.BodySkipped; reason != "" && (change.Cause != runstate.CauseReport || reason != "memo" || change.To != runstate.NodeMemoized) {
-		return authorityError(apierr.BadRequest, "body skip evidence conflicts with report")
-	}
 	if change.Extra.Result != nil {
 		if change.Extra.Result.Failure != nil && change.Extra.Result.Outcome != runstate.NodeFailed {
 			return authorityError(apierr.BadRequest, "recorded failure requires a failed outcome")
 		}
-		if !slices.Contains([]runstate.NodeState{runstate.NodeSuccess, runstate.NodeFailed, runstate.NodeCancelled, runstate.NodeSkipped, runstate.NodeSuperseded, runstate.NodeMemoized}, change.Extra.Result.Outcome) {
+		if !slices.Contains([]runstate.NodeState{runstate.NodeSuccess, runstate.NodeFailed, runstate.NodeCancelled, runstate.NodeSkipped, runstate.NodeSuperseded}, change.Extra.Result.Outcome) &&
+			// safety: publishing copies a job that a v0.99.0 store settled as memoized.
+			(change.Extra.Result.Outcome != runstate.NodeMemoized || change.Cause != runstate.CausePublish) {
 			return errors.New("result requires terminal outcome")
 		}
 		if change.Extra.Result.Outcome != change.To && change.Cause != runstate.CauseRetry {
@@ -601,9 +581,6 @@ func guardNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row runstate.N
 		if int64(len(change.Extra.Result.MaskedError)) > limits.ErrorBytes {
 			return fmt.Errorf("job %q error is %d bytes; the limit is %d", change.Ref.NodeID, len(change.Extra.Result.MaskedError), limits.ErrorBytes)
 		}
-	}
-	if change.Extra.Materialize != nil && change.Cause != causeMaterialize {
-		return errors.New("unexpected materialization")
 	}
 	if change.Extra.OwnerPolicy != nil && change.Cause != causeOwnerPolicy {
 		return errors.New("unexpected owner policy result")
@@ -761,10 +738,6 @@ func guardNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row runstate.N
 			}
 		case guardApproval, guardApprovalTimeout:
 			return checkApprovalEdgeTx(ctx, tx, team, row, change, now)
-		case guardMaterialize:
-			if change.Extra.Materialize == nil || change.Extra.Result == nil {
-				return errors.New("materialization requires transactional source read authority")
-			}
 		case guardPublication:
 			if err := checkPublisherTx(ctx, tx, team, change.Actor, string(row.Ref.RunID)); err != nil {
 				return err
@@ -823,14 +796,6 @@ func applyNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row *runstate.
 		if n != 1 {
 			return errors.New("attempt closure did not match live attempt")
 		}
-		// Reusable memos become independent of producer retention with committed success.
-		memoSQL := `DELETE FROM blob_records WHERE team=? AND kind='memo' AND run_id=? AND source_node_id=? AND source_attempt=? AND source_generation=?`
-		if outcome == runstate.NodeSuccess {
-			memoSQL = `UPDATE blob_records SET run_id=NULL WHERE team=? AND kind='memo' AND run_id=? AND source_node_id=? AND source_attempt=? AND source_generation=?`
-		}
-		if _, err := tx.execContext(ctx, memoSQL, team, row.Ref.RunID, row.Ref.NodeID, row.Attempt, row.Generation); err != nil {
-			return err
-		}
 		stepState := stepFailed
 		switch outcome {
 		case runstate.NodeSuccess:
@@ -849,13 +814,7 @@ func applyNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row *runstate.
 			row.QueueStartedAt = &now
 		}
 	case runstate.NodeClaimed:
-		// safety: the only writer of trusted_host. Each claim records its own holder's host, so a holder that
-		// finishes without starting never inherits the last attempt's.
-		trusted, err := claimHostTrustedTx(ctx, tx, change.Actor.Authority)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.execContext(ctx, `UPDATE nodes SET trusted_host=?,last_heartbeat=? WHERE team=? AND run_id=? AND node_id=?`, boolInt(trusted), now.UnixNano(), team, row.Ref.RunID, row.Ref.NodeID); err != nil {
+		if _, err := tx.execContext(ctx, `UPDATE nodes SET last_heartbeat=? WHERE team=? AND run_id=? AND node_id=?`, now.UnixNano(), team, row.Ref.RunID, row.Ref.NodeID); err != nil {
 			return err
 		}
 		award := change.Extra.Claim
@@ -927,7 +886,7 @@ func applyNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row *runstate.
 		row.QueueStartedAt = nil
 		row.GroupWaitStartedAt = nil
 		clearNodeClaim(row)
-		if row.Expansion == runstate.ExpansionExpected && change.To != runstate.NodeSuccess && change.To != runstate.NodeMemoized {
+		if row.Expansion == runstate.ExpansionExpected && change.To != runstate.NodeSuccess {
 			row.Expansion = runstate.ExpansionNone
 		}
 		if err := releaseCapacityTx(ctx, tx, team, string(row.Ref.RunID), string(row.Ref.NodeID)); err != nil {

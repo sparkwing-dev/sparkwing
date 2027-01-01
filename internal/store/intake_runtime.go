@@ -106,11 +106,6 @@ func admitRun(ctx context.Context, tx *storeTx, team Team, request IntakeRequest
 	if tx.store.intakePolicy == nil {
 		return AdmissionResult{}, authorityError(hosterr.Unavailable, "intake policy is not configured")
 	}
-	if snapshot.execution.Retry != nil {
-		if err := selectRetryTx(ctx, tx, team, snapshot.execution.Lineage.RetryOf, snapshot.execution.Retry); err != nil {
-			return AdmissionResult{}, err
-		}
-	}
 	policy, err := tx.store.intakePolicy.ResolveIntake(ctx, tx, request)
 	if err != nil {
 		return AdmissionResult{}, err
@@ -276,7 +271,7 @@ func admitRun(ctx context.Context, tx *storeTx, team Team, request IntakeRequest
 	if err = writeRunEffectsTx(ctx, tx, team, id, runstate.RunPending, now); err != nil {
 		return AdmissionResult{}, err
 	}
-	if request.VerifiedDeliveryID != "" || snapshot.execution.Retry != nil && snapshot.spec == nil && input.Origin == runspec.OriginApp {
+	if request.VerifiedDeliveryID != "" || snapshot.execution.Lineage.RetryOf != "" && snapshot.spec == nil && input.Origin == runspec.OriginApp {
 		run, err := readRunTx(ctx, tx, team, id)
 		if err != nil {
 			return AdmissionResult{}, err
@@ -286,7 +281,7 @@ func admitRun(ctx context.Context, tx *storeTx, team Team, request IntakeRequest
 			return AdmissionResult{}, err
 		}
 		if creditRefusal != "" {
-			if snapshot.execution.Retry != nil {
+			if snapshot.execution.Lineage.RetryOf != "" {
 				return AdmissionResult{}, authorityError(apierr.Conflict, creditRefusal)
 			}
 			if _, err := transitionRunTx(ctx, tx, team, runstate.RunTransition{RunID: runspec.RunID(id), To: runstate.RunFailed, Actor: runstate.Actor{Kind: runstate.ActorOperator, Authority: request.Authority}, Cause: runCreditRefused, Reason: failureCreditsExhausted, MaskedError: "run did not start: " + creditRefusal}); err != nil {
@@ -364,8 +359,8 @@ func intakeDigest(request IntakeRequest, snapshot admittedSnapshot) (runspec.Has
 		Request  runspec.Request
 		Delivery string
 	}{intent, request.VerifiedDeliveryID}
-	if snapshot.execution.Retry != nil {
-		identity = struct{ SourceRunID, Mode string }{snapshot.execution.Lineage.RetryOf, snapshot.execution.Retry.Mode}
+	if snapshot.execution.Lineage.RetryOf != "" {
+		identity = struct{ SourceRunID, Mode string }{snapshot.execution.Lineage.RetryOf, request.RetryMode}
 	}
 	return runspec.CanonicalHash(identity)
 }
@@ -459,11 +454,11 @@ func retryIntakeTx(ctx context.Context, tx *storeTx, team Team, request IntakeRe
 	if err := runspec.ValidateRetryReason(request.Request.Lineage.RetryReason, request.Request.Agent); err != nil {
 		return admittedSnapshot{}, authorityError(apierr.BadRequest, err.Error())
 	}
-	mode := request.RetryMode
-	if mode == "" {
-		mode = "failed"
-	}
-	if mode != "failed" && mode != "all" {
+	switch request.RetryMode {
+	case "all":
+	case "failed", "":
+		return admittedSnapshot{}, authorityError(hosterr.CapabilityUnsupported, partialRetryUnavailable+"; nothing was retried. "+retryAllJobsAdvice)
+	default:
 		return admittedSnapshot{}, authorityError(apierr.BadRequest, "unknown retry mode")
 	}
 	if err := lockRunSourcesTx(ctx, tx, team, request.Request.Lineage.RetryOf); err != nil {
@@ -516,7 +511,7 @@ func retryIntakeTx(ctx context.Context, tx *storeTx, team Team, request IntakeRe
 	if err != nil {
 		return admittedSnapshot{}, err
 	}
-	out := admittedSnapshot{request: carried.Request, plan: carried.Plan, execution: executionLineage{Lineage: carried.Lineage, Retry: &runstate.RetrySelection{Mode: mode}}}
+	out := admittedSnapshot{request: carried.Request, plan: carried.Plan, execution: executionLineage{Lineage: carried.Lineage}}
 	if carried.Spec.Set {
 		out.spec = &carried.Spec.Value
 	}

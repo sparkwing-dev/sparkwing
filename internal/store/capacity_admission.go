@@ -338,6 +338,7 @@ func settleAdmissionTx(ctx context.Context, tx *storeTx, team Team, b runstate.C
 			}
 		}
 		tx.noteRunChange(team, b.RunID)
+		// safety: a run recorded by v0.99.0 can still hold a generator settled as memoized, at generation zero, to expand.
 		if _, err := tx.execContext(ctx, `UPDATE nodes SET expansion=CASE WHEN outcome IN ('success','memoized') THEN 'failed' ELSE 'none' END WHERE team=? AND run_id=? AND expansion='expected'`, team, b.RunID); err != nil {
 			return err
 		}

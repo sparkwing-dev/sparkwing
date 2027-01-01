@@ -392,9 +392,8 @@ unsupported methods return `method_not_allowed` with `Allow: GET`.
 policy. It requires `expansion.submit`, the bound source job and generation,
 and a live owner or eval lease. Eval of a controller-dispatched run also
 requires that the controller still owns the run. The ended source claim cannot submit an expansion.
-A generator source reused from a previous run or a memoized result can
-finish without a claim. In that case the owner must explicitly send
-`"source_generation": 0`. Omitting the field or sending `null` is invalid.
+A generator source that finished without a claim is at generation 0. In that case the owner must
+explicitly send `"source_generation": 0`. Omitting the field or sending `null` is invalid.
 
 The body supplies `source_generation` and exactly one of `body` or `failure`.
 A successful empty expansion uses `"body":{"jobs":[]}`. A failure uses the
@@ -1449,20 +1448,4 @@ negative compare answers, including diverged, behind and 404, retain their
 existing behavior.
 
 Latest pipeline references select verified default-branch work unless the
-pipeline declares `sw.FromAnyRun()`. A reference declared with
-`sw.FromProvenRunAtCommit()` reads only a run at the reader's own sealed commit
-whose repository was proven (an App delivery, an Actions push, a schedule, or
-code the controller fetched from GitHub) as the reader's proven repository, and
-that intake sealed as proof eligible: it set no run option outside an
-allow-list of options that only place, schedule or present a run, so no
-`--only`, `--start-at` or `--stop-at`, no dry run, no debug and no
-`--pause-before`, `--pause-after` or `--pause-on-failure` (a paused
-job can be attached to and edited), and any option added later also keeps it
-from counting (see [security](security.md)). The run must also have
-sealed no environment variables, because a submitted `GOFLAGS` or similar can
-change what its jobs judged, and every job that did not skip must have run on a
-trusted host (see [security](security.md)). The newest such run in which the referenced job
-succeeded answers, so a newer run that skipped the job does not hide an older
-one that ran it. An asserted run, such as a
-plain local run, proves no repository, so it neither reads nor satisfies such
-a reference.
+pipeline declares `sw.FromAnyRun()`.

@@ -45,7 +45,7 @@ func TestCapacitySupersessionCancelsCurrentAwardAfterReclaim(t *testing.T) {
 			if err != nil || len(reaped) != 1 || !reaped[0].Requeued {
 				t.Fatalf("unstarted award recovery: %+v, %v", reaped, err)
 			}
-			next, err := f.tenant.ReconcileNode(ctx, store.ReconcileRequest{Ref: f.ref, Actor: f.owner, Policy: runstate.SourceResume})
+			next, err := f.tenant.ReconcileNode(ctx, store.ReconcileRequest{Ref: f.ref, Actor: f.owner})
 			if err != nil || next.Kind != runstate.Execute || next.Claim == nil || int64(next.Claim.Generation) != binding.Generation+1 {
 				t.Fatalf("replacement award: %+v, %v", next, err)
 			}

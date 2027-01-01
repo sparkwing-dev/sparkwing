@@ -27,18 +27,7 @@ import (
 
 type cacheHTTPTransactions struct {
 	*dataTransactions
-	memoHit blob.MemoHit
-	depHit  blob.DepcacheHit
-}
-
-func (f *cacheHTTPTransactions) LookupMemo(ctx context.Context, r blob.MemoLookup) (blob.MemoHit, error) {
-	_, err := f.dataTransactions.LookupMemo(ctx, r)
-	return f.memoHit, err
-}
-
-func (f *cacheHTTPTransactions) CopyMemo(ctx context.Context, r blob.CopyMemoRequest) (blob.MemoHit, error) {
-	_, err := f.dataTransactions.CopyMemo(ctx, r)
-	return f.memoHit, err
+	depHit blob.DepcacheHit
 }
 
 func (f *cacheHTTPTransactions) LookupDepcache(ctx context.Context, r blob.DepcacheLookup) (blob.DepcacheHit, error) {
@@ -73,7 +62,7 @@ func TestDataRecordClientVerifiedDefaultSelection(t *testing.T) {
 	f.data.ResolveAuthority = func(context.Context, capability.Authorized) (blob.Authority, error) { return authority, nil }
 	const body = "cache contents"
 	digest := blob.Digest(fmt.Sprintf("%x", sha256.Sum256([]byte(body))))
-	key := blob.RecordKey{Team: "team", Kind: blob.KindMemo, Name: blob.MemoRecordName, Scope: blob.Scope{Repo: "gh:12", Pipeline: "ci", Job: "build", Key: string(digest)}}
+	key := blob.RecordKey{Team: "team", Kind: blob.KindDepcache, Name: "modules", Scope: blob.Scope{Repo: "gh:12", Key: string(digest)}}
 	selected := key
 	selected.Scope.Ref = blob.RefScope{Ref: "main", Verified: true}
 	tx.lookupResult = blob.RecordLookupResult{Found: true, Record: blob.Record{
@@ -117,9 +106,9 @@ func TestDataRecordClientVerifiedDefaultSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hit, err := cache.Memo(t.Context(), blob.MemoKey{Repo: authority.Repo, Pipeline: "ci", Job: "build", Hash: runspec.Hash(digest)}, blob.Budget{Deadline: time.Now().Add(time.Minute)})
-	if err != nil || !hit.Found || hit.Output.Value != digest {
-		t.Fatalf("remote memo over private HTTP projection: %+v %v", hit, err)
+	record, err := cache.Depcache(t.Context(), blob.DepcacheKey{Repo: authority.Repo, Name: "modules", Key: string(digest)}, blob.Budget{Deadline: time.Now().Add(time.Minute)})
+	if err != nil || record.Digest != digest {
+		t.Fatalf("remote cache over private HTTP projection: %+v %v", record, err)
 	}
 	r, err := cache.Artifact(t.Context(), digest)
 	if err != nil {
@@ -136,20 +125,14 @@ func TestDataRecordClientVerifiedDefaultSelection(t *testing.T) {
 	}
 }
 
-func cacheBody(operation string) string {
-	if operation == "depcache/lookup" {
-		return `{"name":"go","key":"sum","deadline":"2100-01-01T00:00:00Z"}`
-	}
-	return `{"pipeline":"build","job":"job","hash":"memo-hash","deadline":"2100-01-01T00:00:00Z"}`
-}
+const cacheBody = `{"name":"go","key":"sum","deadline":"2100-01-01T00:00:00Z"}`
 
-func TestDataCacheHTTPUsesBoundScopeAndCopyDestination(t *testing.T) {
-	for _, operation := range []string{"memo/lookup", "depcache/lookup", "memo/copy"} {
+func TestDataCacheHTTPUsesBoundScope(t *testing.T) {
+	for _, operation := range []string{"depcache/lookup"} {
 		t.Run(operation, func(t *testing.T) {
 			f, tx := newCacheHTTPFixture(t)
-			tx.memoHit = blob.MemoHit{Found: true, Output: runspec.Optional[blob.Digest]{Set: true, Value: dataDigest()}, ReadSet: blob.ReadSet{Reader: dataAuthority(dataAuthorized()).Attempt.Value}}
 			tx.depHit = blob.DepcacheHit{Found: true, Record: blob.Record{Digest: dataDigest()}, Source: blob.RestoreDefaultBranch}
-			w := authorityHTTP(f.handler(), f.boundary, "POST", "/api/v1/data/"+operation+"?team=foreign&ref=main", cacheBody(operation))
+			w := authorityHTTP(f.handler(), f.boundary, "POST", "/api/v1/data/"+operation+"?team=foreign&ref=main", cacheBody)
 			var result struct{ Found bool }
 			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || !result.Found || w.Header().Get("Cache-Control") != "no-store" {
 				t.Fatalf("HTTP %d %s", w.Code, w.Body.String())
@@ -163,20 +146,10 @@ func TestDataCacheHTTPUsesBoundScopeAndCopyDestination(t *testing.T) {
 			var ref blob.RefScope
 			var deadline time.Time
 			switch operation {
-			case "memo/lookup":
-				authority, repo, ref, deadline = tx.memo.Authority, tx.memo.Key.Repo, tx.memo.Key.Ref, tx.memo.Budget.Deadline
-				if tx.memo.Key.Pipeline != "build" || tx.memo.Key.Job != "job" || tx.memo.Key.Hash != "memo-hash" {
-					t.Fatalf("memo=%+v", tx.memo)
-				}
 			case "depcache/lookup":
 				authority, repo, ref, deadline = tx.depcache.Authority, tx.depcache.Key.Repo, tx.depcache.Key.Ref, tx.depcache.Budget.Deadline
 				if tx.depcache.Key.Name != "go" || tx.depcache.Key.Key != "sum" {
 					t.Fatalf("depcache=%+v", tx.depcache)
-				}
-			case "memo/copy":
-				authority, repo, ref, deadline = tx.copy.Lookup.Authority, tx.copy.Lookup.Key.Repo, tx.copy.Lookup.Key.Ref, tx.copy.Lookup.Budget.Deadline
-				if tx.copy.Destination != want.Attempt.Value {
-					t.Fatalf("destination=%+v", tx.copy.Destination)
 				}
 			}
 			if authority != want || repo != want.Repo || ref != want.Ref.Scope || deadline.Year() != 2100 {
@@ -190,49 +163,40 @@ func TestDataCacheHTTPPrivateFactsNeverLeaveResponse(t *testing.T) {
 	property := func(value string, operationIndex uint8) bool {
 		f, tx := newCacheHTTPFixture(t)
 		secret := "private:" + value
-		tx.memoHit = blob.MemoHit{Found: true, Output: runspec.Optional[blob.Digest]{Set: true, Value: dataDigest()}, ReadSet: blob.ReadSet{Reader: dataAuthority(dataAuthorized()).Attempt.Value, Edges: []blob.ReadEdge{{Source: runspec.AttemptIdentity{Team: secret, RunID: secret, NodeID: secret}}}}}
-		tx.depHit = blob.DepcacheHit{Found: true, Source: blob.RestoreDefaultBranch, Record: blob.Record{Digest: dataDigest(), Uploader: blob.Principal(secret), Source: blob.UploadIdentity{CapabilityRef: secret, Principal: blob.Principal(secret), Team: secret, RunID: secret}, RefFacts: blob.RefFacts{SHA: secret, AppDeliveryKey: secret}}, ReadSet: tx.memoHit.ReadSet}
-		operations := []string{"memo/lookup", "memo/copy", "depcache/lookup"}
+		tx.depHit = blob.DepcacheHit{Found: true, Source: blob.RestoreDefaultBranch, Record: blob.Record{Digest: dataDigest(), Uploader: blob.Principal(secret), Source: blob.UploadIdentity{CapabilityRef: secret, Principal: blob.Principal(secret), Team: secret, RunID: secret}, RefFacts: blob.RefFacts{SHA: secret, AppDeliveryKey: secret}}, ReadSet: blob.ReadSet{Reader: dataAuthority(dataAuthorized()).Attempt.Value, Edges: []blob.ReadEdge{{Source: runspec.AttemptIdentity{Team: secret, RunID: secret, NodeID: secret}}}}}
+		operations := []string{"depcache/lookup"}
 		operation := operations[int(operationIndex)%len(operations)]
-		w := authorityHTTP(f.handler(), f.boundary, "POST", "/api/v1/data/"+operation, cacheBody(operation))
+		w := authorityHTTP(f.handler(), f.boundary, "POST", "/api/v1/data/"+operation, cacheBody)
 		var result map[string]json.RawMessage
-		wantFields := 4
-		if operation == "depcache/lookup" {
-			wantFields = 3
-		}
-		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result) != wantFields || strings.Contains(w.Body.String(), "private:") {
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result) != 3 || strings.Contains(w.Body.String(), "private:") {
 			return false
 		}
-		if operation == "depcache/lookup" {
-			var record map[string]json.RawMessage
-			if json.Unmarshal(result["record"], &record) != nil || len(record) != 10 {
+		var record map[string]json.RawMessage
+		if json.Unmarshal(result["record"], &record) != nil || len(record) != 10 {
+			return false
+		}
+		allowed := []string{"kind", "repo", "ref", "pipeline", "job", "key", "name", "digest", "provenance", "created_at"}
+		for key := range record {
+			if !slices.Contains(allowed, key) {
 				return false
 			}
-			allowed := []string{"kind", "repo", "ref", "pipeline", "job", "key", "name", "digest", "provenance", "created_at"}
-			for key := range record {
-				if !slices.Contains(allowed, key) {
-					return false
-				}
-			}
-			return string(result["found"]) == "true" && string(result["source"]) == `"default_branch"` && string(record["digest"]) == `"`+string(dataDigest())+`"`
 		}
-		return string(result["found"]) == "true" && string(result["output"]) == `"`+string(dataDigest())+`"` && string(result["members"]) == "[]"
+		return string(result["found"]) == "true" && string(result["source"]) == `"default_branch"` && string(record["digest"]) == `"`+string(dataDigest())+`"`
 	}
 	if err := quick.Check(property, &quick.Config{MaxCount: 64}); err != nil {
 		t.Fatal(err)
 	}
-	for _, operation := range []string{"memo/lookup", "memo/copy", "depcache/lookup"} {
+	for _, operation := range []string{"depcache/lookup"} {
 		f, tx := newCacheHTTPFixture(t)
-		tx.memoHit.Output = runspec.Optional[blob.Digest]{Set: true, Value: "private-stale-output"}
 		tx.depHit.Record.Uploader = "private-uploader"
-		w := authorityHTTP(f.handler(), f.boundary, "POST", "/api/v1/data/"+operation, cacheBody(operation))
+		w := authorityHTTP(f.handler(), f.boundary, "POST", "/api/v1/data/"+operation, cacheBody)
 		if w.Code != 200 || strings.Contains(w.Body.String(), "private") || !strings.Contains(w.Body.String(), `"found":false`) {
 			t.Fatalf("miss HTTP %d %s", w.Code, w.Body.String())
 		}
 	}
 }
 
-func TestDataCacheHTTPRepoReaderKeepsTrustedFallbackAndCannotCopy(t *testing.T) {
+func TestDataCacheHTTPRepoReaderKeepsTrustedFallback(t *testing.T) {
 	for _, session := range []bool{false, true} {
 		f, tx := newCacheHTTPFixture(t)
 		f.boundary = authorityMember()
@@ -245,26 +209,20 @@ func TestDataCacheHTTPRepoReaderKeepsTrustedFallbackAndCannotCopy(t *testing.T) 
 		authority := blob.Authority{CapabilityRef: p.Authority.ID, Principal: blob.Principal(p.Capability.Subject.ID), Repo: "gh:12"}
 		f.data.ResolveAuthority = func(context.Context, capability.Authorized) (blob.Authority, error) { return authority, nil }
 		h := f.handler()
-		for _, operation := range []string{"memo/lookup", "depcache/lookup"} {
-			w := authorityHTTP(h, f.boundary, "POST", "/api/v1/data/"+operation, cacheBody(operation))
+		for _, operation := range []string{"depcache/lookup"} {
+			w := authorityHTTP(h, f.boundary, "POST", "/api/v1/data/"+operation, cacheBody)
 			if w.Code != 200 {
 				t.Fatalf("HTTP %d %s", w.Code, w.Body.String())
 			}
 		}
-		if tx.memo.Authority != authority || tx.depcache.Authority != authority || tx.memo.Key.Ref != (blob.RefScope{}) || tx.depcache.Key.Ref != (blob.RefScope{}) {
-			t.Fatalf("memo=%+v depcache=%+v", tx.memo, tx.depcache)
-		}
-		*f.events = nil
-		w := authorityHTTP(h, f.boundary, "POST", "/api/v1/data/memo/copy", cacheBody("memo/copy"))
-		assertEngineError(t, w, 403, hosterr.Forbidden)
-		if len(*f.events) != 0 {
-			t.Fatal("read-only cache access reached copy")
+		if tx.depcache.Authority != authority || tx.depcache.Key.Ref != (blob.RefScope{}) {
+			t.Fatalf("depcache=%+v", tx.depcache)
 		}
 	}
 }
 
 func TestDataCacheHTTPRefusesDeadOrInsufficientAuthority(t *testing.T) {
-	for _, operation := range []string{"memo/lookup", "depcache/lookup", "memo/copy"} {
+	for _, operation := range []string{"depcache/lookup"} {
 		for _, state := range []string{"missing", "revoked", "cancelled", "no read", "no write", "edge", "resolver", "transaction", "missing controller"} {
 			t.Run(operation+"/"+state, func(t *testing.T) {
 				f, tx := newCacheHTTPFixture(t)
@@ -277,9 +235,7 @@ func TestDataCacheHTTPRefusesDeadOrInsufficientAuthority(t *testing.T) {
 					p.Capability.RevokedAt = &f.boundary.snapshot.Now
 				case "cancelled":
 					f.boundary.snapshot.Binding.RunCancelled = true
-					if operation != "memo/copy" {
-						status, code = 403, hosterr.Forbidden
-					}
+					status, code = 403, hosterr.Forbidden
 				case "no read", "no write":
 					grant := capability.DataRead
 					if state == "no write" {
@@ -287,7 +243,7 @@ func TestDataCacheHTTPRefusesDeadOrInsufficientAuthority(t *testing.T) {
 					}
 					p.Capability.Grants = slices.DeleteFunc(p.Capability.Grants, func(g capability.Grant) bool { return g == grant })
 					status, code = 403, hosterr.Forbidden
-					if state == "no write" && operation != "memo/copy" {
+					if state == "no write" {
 						status = 200
 					}
 				case "edge":
@@ -305,7 +261,7 @@ func TestDataCacheHTTPRefusesDeadOrInsufficientAuthority(t *testing.T) {
 					f.data = nil
 					status, code = 500, hosterr.PolicyMissing
 				}
-				w := authorityHTTP(f.handler(), f.boundary, "POST", "/api/v1/data/"+operation, cacheBody(operation))
+				w := authorityHTTP(f.handler(), f.boundary, "POST", "/api/v1/data/"+operation, cacheBody)
 				if status == 200 {
 					if w.Code != status {
 						t.Fatalf("HTTP %d %s", w.Code, w.Body.String())
@@ -324,10 +280,10 @@ func TestDataCacheHTTPRefusesDeadOrInsufficientAuthority(t *testing.T) {
 func TestDataCacheHTTPRejectsCallerAuthority(t *testing.T) {
 	property := func(value string, index uint8) bool {
 		fields := []string{"authority", "repo", "ref", "verified", "default_branch", "destination", "run_id", "generation", "read_set", "provenance", "upload"}
-		for _, operation := range []string{"memo/lookup", "depcache/lookup", "memo/copy"} {
+		for _, operation := range []string{"depcache/lookup"} {
 			f, _ := newCacheHTTPFixture(t)
 			var body map[string]any
-			if err := json.Unmarshal([]byte(cacheBody(operation)), &body); err != nil {
+			if err := json.Unmarshal([]byte(cacheBody), &body); err != nil {
 				t.Fatal(err)
 			}
 			body[fields[int(index)%len(fields)]] = value
@@ -350,8 +306,8 @@ func TestDataCacheHTTPRejectsCallerAuthority(t *testing.T) {
 	if err := quick.Check(property, &quick.Config{MaxCount: 64}); err != nil {
 		t.Fatal(err)
 	}
-	for _, operation := range []string{"memo/lookup", "depcache/lookup", "memo/copy"} {
-		for _, body := range []string{"null", "{}", "[]", `{} {}`, `{"pipeline":"build","job":"job","hash":"h","hash":"other"}`, `{"pipeline":"build","job":"job","hash":"h","deadline":null}`} {
+	for _, operation := range []string{"depcache/lookup"} {
+		for _, body := range []string{"null", "{}", "[]", `{} {}`, `{"name":"go","key":"sum","key":"other"}`, `{"name":"go","key":"sum","deadline":null}`} {
 			f, _ := newCacheHTTPFixture(t)
 			w := authorityHTTP(f.handler(), f.boundary, "POST", "/api/v1/data/"+operation, body)
 			assertEngineError(t, w, 400, apierr.BadRequest)
@@ -364,45 +320,5 @@ func TestDataCacheHTTPRejectsCallerAuthority(t *testing.T) {
 			w := authorityHTTP(f.handler(), f.boundary, method, "/api/v1/data/"+operation, "")
 			assertEngineError(t, w, 405, hosterr.MethodNotAllowed)
 		}
-	}
-}
-
-func TestDataCacheHTTPMemoCopyCannotBorrowReadGrant(t *testing.T) {
-	f, _ := newCacheHTTPFixture(t)
-	p := &f.boundary.snapshot.Authorities[0].Principal
-	p.Capability.Grants = []capability.Grant{capability.DataWrite}
-	w := authorityHTTP(f.handler(), f.boundary, "POST", "/api/v1/data/memo/copy", cacheBody("memo/copy"))
-	assertEngineError(t, w, 403, hosterr.Forbidden)
-	if len(*f.events) != 0 {
-		t.Fatalf("events=%v", *f.events)
-	}
-}
-
-func TestDataMemoHTTPRefusesForeignReader(t *testing.T) {
-	property := func(value string, field uint8, copyHit bool) bool {
-		f, tx := newCacheHTTPFixture(t)
-		reader := dataAuthority(dataAuthorized()).Attempt.Value
-		switch field % 5 {
-		case 0:
-			reader.Team += "private:" + value
-		case 1:
-			reader.RunID += "private:" + value
-		case 2:
-			reader.NodeID += "private:" + value
-		case 3:
-			reader.Generation++
-		case 4:
-			reader.Attempt++
-		}
-		tx.memoHit = blob.MemoHit{Found: true, Output: runspec.Optional[blob.Digest]{Set: true, Value: dataDigest()}, ReadSet: blob.ReadSet{Reader: reader}}
-		operation := "memo/lookup"
-		if copyHit {
-			operation = "memo/copy"
-		}
-		w := authorityHTTP(f.handler(), f.boundary, "POST", "/api/v1/data/"+operation, cacheBody(operation))
-		return w.Code == 500 && !strings.Contains(w.Body.String(), "private:") && !strings.Contains(w.Body.String(), `"found":true`)
-	}
-	if err := quick.Check(property, &quick.Config{MaxCount: 64}); err != nil {
-		t.Fatal(err)
 	}
 }

@@ -6,7 +6,6 @@
   "failure": "install source entry: # pipeline\njobs/broken.go:6:9: undefined: qaDeliberateUndefined",
   "state_seq": 1,
   "inputs": {
-    "proof_eligible": true,
     "trust_class": "asserted",
     "pipeline": "hello",
     "requested_args": {

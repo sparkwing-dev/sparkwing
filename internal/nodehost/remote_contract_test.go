@@ -3,14 +3,12 @@ package nodehost
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"reflect"
 	"testing"
 	"time"
 
-	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
@@ -60,8 +58,7 @@ func TestRemoteReconciliationRetainsPrivateAwardAndExecutionState(t *testing.T) 
 			Binding: capability.Binding{Kind: capability.BindingNode, RunID: "run", NodeID: "job", Holder: "holder", Generation: 4},
 		},
 	}}
-	source := &runstate.MaterializeSource{Kind: runstate.SourceManualRetry, Source: runspec.AttemptIdentity{RunID: "previous", NodeID: "source", Attempt: 7, Generation: 2}}
-	request := store.ReconcileRequest{Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}, Policy: runstate.SourceManualRetry, Source: source}
+	request := store.ReconcileRequest{Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}}
 	got, err := (&RemoteOwnerStore{Controller: f}).ReconcileNode(t.Context(), request)
 	if err != nil {
 		t.Fatal(err)
@@ -69,16 +66,15 @@ func TestRemoteReconciliationRetainsPrivateAwardAndExecutionState(t *testing.T) 
 	if string(got.Bearer) != "private-award" || got.Node.OwnerCapabilityPrefix != "owner-prefix" || got.Node.ApplicationRetries != 2 || got.Node.Disruptions != 1 || got.Node.StateSeq != 11 || got.Node.ExpansionDigest != "accepted-body" || got.Node.Attempt != 0 || !reflect.DeepEqual(got.Node.Execution, job.Execution) || !bytes.Equal(got.Node.Spec, job.Spec) {
 		t.Fatalf("lost execution state: %+v", got)
 	}
-	if f.run != "run" || f.job != "job" || f.request.Source.Attempt != source.Source || f.request.Policy != "manual_retry" {
+	if f.run != "run" || f.job != "job" {
 		t.Fatal("changed reconciliation request")
 	}
 	originalResponse := f.reconcile
-	for _, mutation := range []string{"missing bearer", "wrong generation", "wrong ordinal", "wrong job", "wrong lease", "probe awards"} {
+	for _, mutation := range []string{"missing bearer", "wrong generation", "wrong ordinal", "wrong job", "wrong lease"} {
 		t.Run(mutation, func(t *testing.T) {
 			changed := originalResponse
 			claim := *changed.Fence
 			changed.Fence = &claim
-			probe := request
 			switch mutation {
 			case "missing bearer":
 				claim.Capability = ""
@@ -90,11 +86,9 @@ func TestRemoteReconciliationRetainsPrivateAwardAndExecutionState(t *testing.T) 
 				claim.Binding.NodeID = "other"
 			case "wrong lease":
 				claim.LeaseExpiresAt = claim.LeaseExpiresAt.Add(time.Second)
-			case "probe awards":
-				probe.MaterializeOnly = true
 			}
 			f.reconcile = changed
-			if _, err := (&RemoteOwnerStore{Controller: f}).ReconcileNode(t.Context(), probe); err == nil {
+			if _, err := (&RemoteOwnerStore{Controller: f}).ReconcileNode(t.Context(), request); err == nil {
 				t.Fatal("accepted inconsistent execution award")
 			}
 		})
@@ -109,7 +103,7 @@ func TestRemoteReconciliationAcceptsReawardAfterLapsedAttempt(t *testing.T) {
 		Binding: capability.Binding{Kind: capability.BindingNode, RunID: "run", NodeID: "job", Holder: "holder", Generation: 4},
 	}
 	f := &ownerOperationWire{reconcile: controllerwire.ReconcileResponse{Kind: string(runstate.Execute), Job: job, Fence: &claim}}
-	request := store.ReconcileRequest{Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}, Policy: runstate.SourceNone}
+	request := store.ReconcileRequest{Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}}
 	got, err := (&RemoteOwnerStore{Controller: f}).ReconcileNode(t.Context(), request)
 	if err != nil {
 		t.Fatal("requeued job refused its next award:", err)
@@ -142,7 +136,7 @@ func FuzzRemoteReconciliationKeepsOwnerAndNodeAwardsSeparate(f *testing.F) {
 		if err := json.Unmarshal(body, &response); err != nil {
 			t.Fatal(err)
 		}
-		got, err := (&RemoteOwnerStore{Controller: &ownerOperationWire{reconcile: response}}).ReconcileNode(t.Context(), store.ReconcileRequest{Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}, Policy: runstate.SourceNone})
+		got, err := (&RemoteOwnerStore{Controller: &ownerOperationWire{reconcile: response}}).ReconcileNode(t.Context(), store.ReconcileRequest{Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}})
 		if err != nil || got.Node.OwnerCapabilityPrefix != response.Job.OwnerCapabilityPrefix || got.Node.CapabilityPrefix != response.Job.CapabilityPrefix || got.Claim == nil || got.Claim.CapabilityPrefix == got.Node.OwnerCapabilityPrefix || got.Claim.Holder != response.Job.ClaimedBy {
 			t.Fatalf("wire erased or substituted independently awarded authority: %+v: %v", got, err)
 		}
@@ -150,11 +144,11 @@ func FuzzRemoteReconciliationKeepsOwnerAndNodeAwardsSeparate(f *testing.F) {
 }
 
 func TestRemoteReconciliationPreservesNonexecutingResults(t *testing.T) {
-	for _, kind := range []runstate.ReconcileKind{runstate.KeepTerminal, runstate.Materialize, runstate.WaitHolder, runstate.Dispatch} {
+	for _, kind := range []runstate.ReconcileKind{runstate.KeepTerminal, runstate.WaitHolder, runstate.Dispatch} {
 		t.Run(string(kind), func(t *testing.T) {
 			job := executionWireFixture()
-			if kind == runstate.KeepTerminal || kind == runstate.Materialize {
-				job.Status, job.Outcome = "done", "memoized"
+			if kind == runstate.KeepTerminal {
+				job.Status, job.Outcome = "done", "success"
 			}
 			if kind == runstate.Dispatch {
 				job.ClaimedBy = ""
@@ -162,8 +156,8 @@ func TestRemoteReconciliationPreservesNonexecutingResults(t *testing.T) {
 				job.LeaseExpiresAt = nil
 			}
 			f := &ownerOperationWire{reconcile: controllerwire.ReconcileResponse{Kind: string(kind), Job: job}}
-			got, err := (&RemoteOwnerStore{Controller: f}).ReconcileNode(t.Context(), store.ReconcileRequest{Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}, MaterializeOnly: true})
-			if err != nil || got.Kind != kind || got.Claim != nil || len(got.Bearer) != 0 || !f.request.MaterializeOnly {
+			got, err := (&RemoteOwnerStore{Controller: f}).ReconcileNode(t.Context(), store.ReconcileRequest{Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}})
+			if err != nil || got.Kind != kind || got.Claim != nil || len(got.Bearer) != 0 {
 				t.Fatalf("result=%+v err=%v", got, err)
 			}
 		})
@@ -225,45 +219,6 @@ func TestRemoteOperationsPreserveTransportErrors(t *testing.T) {
 	}
 }
 
-func TestRemoteReconciliationPreservesResultSource(t *testing.T) {
-	job := executionWireFixture()
-	job.Status, job.Outcome = "done", "success"
-	source := &controllerwire.MaterializedResultSource{RunID: "previous", JobID: "job", StateSeq: 9}
-	key := blob.MaterializedRecordKey("a", "run", "job", 11, "gh:1", blob.RefScope{}, "ci", blob.KindOutput)
-	job.OutputRecord = &key
-	f := &ownerOperationWire{reconcile: controllerwire.ReconcileResponse{Kind: "materialize", Job: job, Source: &controllerwire.ReuseSource{Policy: "manual_retry", Result: source}}}
-	got, err := (&RemoteOwnerStore{Controller: f}).ReconcileNode(t.Context(), store.ReconcileRequest{
-		Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}, Policy: runstate.SourceManualRetry,
-		Source: &runstate.MaterializeSource{Kind: runstate.SourceManualRetry, Result: &runstate.MaterializedResultSource{Ref: runspec.NodeRef{RunID: "previous", NodeID: "job"}, StateSeq: 9}},
-	})
-	if err != nil || !reflect.DeepEqual(f.request.Source.Result, source) || got.Source == nil || got.Source.Result == nil || got.Source.Result.StateSeq != 9 || got.Node.OutputRecord == nil || *got.Node.OutputRecord != key {
-		t.Fatalf("result identity lost: %+v: %v", got, err)
-	}
-}
-
-func FuzzRemoteReconciliationPreservesTerminalResult(f *testing.F) {
-	f.Add("previous", "source", uint64(9))
-	f.Add("", "", uint64(0))
-	f.Fuzz(func(t *testing.T, run, job string, sequence uint64) {
-		ref := runspec.NodeRef{RunID: runspec.RunID("run-" + hex.EncodeToString([]byte(run))), NodeID: runspec.NodeID("job-" + hex.EncodeToString([]byte(job)))}
-		stateSeq := int64(sequence%(1<<62)) + 1
-		source := &runstate.MaterializeSource{Kind: runstate.SourceManualRetry, Result: &runstate.MaterializedResultSource{Ref: ref, StateSeq: stateSeq}}
-		row := executionWireFixture()
-		row.Status, row.Outcome = "done", "success"
-		wireSource := &controllerwire.ReuseSource{Policy: string(source.Kind), Result: &controllerwire.MaterializedResultSource{RunID: string(ref.RunID), JobID: string(ref.NodeID), StateSeq: stateSeq}}
-		wire := &ownerOperationWire{reconcile: controllerwire.ReconcileResponse{Kind: string(runstate.Materialize), Job: row, Source: wireSource}}
-		result, err := (&RemoteOwnerStore{Controller: wire}).ReconcileNode(t.Context(), store.ReconcileRequest{Ref: runspec.NodeRef{RunID: "target", NodeID: runspec.NodeID(row.ID)}, Policy: source.Kind, Source: source, MaterializeOnly: true})
-		if err != nil || !reflect.DeepEqual(wire.request.Source, wireSource) || !reflect.DeepEqual(result.Source, source) {
-			t.Fatalf("terminal result fence changed: error=%v", err)
-		}
-		wire.request.Source.Result.StateSeq++
-		wireSource.Result.StateSeq++
-		if source.Result.StateSeq != stateSeq || result.Source.Result.StateSeq != stateSeq {
-			t.Fatal("terminal result projection aliases transport state")
-		}
-	})
-}
-
 func TestRemoteReconciliationAcceptsOneFenceForExecution(t *testing.T) {
 	for _, test := range []struct {
 		name      string
@@ -287,7 +242,7 @@ func TestRemoteReconciliationAcceptsOneFenceForExecution(t *testing.T) {
 				wire.reconcile.Job.LeaseExpiresAt = nil
 			}
 			got, err := (&RemoteOwnerStore{Controller: wire}).ReconcileNode(t.Context(), store.ReconcileRequest{
-				Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}, Policy: runstate.SourceNone,
+				Ref: runspec.NodeRef{RunID: "run", NodeID: "job"},
 			})
 			if test.wantError != "" {
 				if err == nil || err.Error() != test.wantError {

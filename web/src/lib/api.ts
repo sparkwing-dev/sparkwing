@@ -201,10 +201,6 @@ export interface Run {
   github_owner?: string;
   github_repo?: string;
   retry_of?: string;
-  // retry_mode and reused_jobs come from run detail: how a retry treats its
-  // source run, and which source jobs it reuses instead of running.
-  retry_mode?: "failed" | "all";
-  reused_jobs?: string[];
   retried_as?: string;
   retry_source?: string;
   // retry_reason is why the retry should pass, recorded by `runs retry --reason`.
@@ -365,7 +361,6 @@ export interface RunDetailWire {
   started_at?: string;
   finished_at?: string;
   cancel_requested_at?: string;
-  retry?: { mode: string; reused: string[] };
   notices: Notice[];
 }
 
@@ -528,8 +523,6 @@ export function runDetailView(
     failure_reason: wire.reason || undefined,
     started_at: wire.started_at ?? "",
     finished_at: wire.finished_at,
-    retry_mode: wire.retry?.mode === "all" ? "all" : wire.retry ? "failed" : undefined,
-    reused_jobs: wire.retry?.reused,
     invocation: {
       reproducer: inputs.reproducer?.map(shellWord).join(" "),
       trigger_env_keys: inputs.env_names ?? undefined,
@@ -983,7 +976,6 @@ export interface TrendPoint {
   total: number;
   passed: number;
   failed: number;
-  cached: number;
   avg_dur_ms: number;
   p95_dur_ms: number;
   avg_wait_ms: number;
@@ -1050,9 +1042,9 @@ export interface CreateRunResponse {
 
 export async function retryRun(
   runID: string,
-  opts?: { full?: boolean; idempotencyKey?: string; reason?: string },
+  opts?: { idempotencyKey?: string; reason?: string },
 ): Promise<CreateRunResponse> {
-  const body: Record<string, string> = { idempotency_key: opts?.idempotencyKey ?? crypto.randomUUID(), mode: opts?.full ? "all" : "failed" };
+  const body: Record<string, string> = { idempotency_key: opts?.idempotencyKey ?? crypto.randomUUID(), mode: "all" };
   if (opts?.reason) body.reason = opts.reason;
   const res = await authFetch(`${API_URL}/api/v1/runs/${pathSegment(runID)}/retry`, {
     method: "POST",

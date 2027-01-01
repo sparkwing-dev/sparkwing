@@ -28,7 +28,7 @@ func (DeployScan) ShortHelp() string {
 }
 
 func (DeployScan) Help() string {
-	return "Started as a detached child after production smoke, inheriting its verified repository and revision. All scans share one concurrency slot, leaving the desktop runner's other slot for deploys. Only full scans marked for the same controller supply an hourly revision receipt, suppressing repeated scans even after failure. Superseded revisions stop before scanning. The full example and its children run on self-hosted runners labeled deploy-kikd-prod. Bitwing uses the runner user's PATH and existing ledger configuration. The source commit must match the supplied image identity. Reads DEPLOY_SCAN_STAGING_TOKEN or DEPLOY_SCAN_PRODUCTION_TOKEN from scoped Sparkwing secrets; it never assumes the deploy AWS role. Each failed example job upserts a finding. Bitwing promotes sustained findings to tickets, and later failures append run links to the linked ticket. Clean observations resolve unpromoted findings. Unavailable observations preserve earlier findings."
+	return "Started as a detached child after production smoke, inheriting its verified repository and revision. All scans share one concurrency slot, leaving the desktop runner's other slot for deploys. Superseded revisions stop before scanning. The full example and its children run on self-hosted runners labeled deploy-kikd-prod. Bitwing uses the runner user's PATH and existing ledger configuration. The source commit must match the supplied image identity. Reads DEPLOY_SCAN_STAGING_TOKEN or DEPLOY_SCAN_PRODUCTION_TOKEN from scoped Sparkwing secrets; it never assumes the deploy AWS role. Each failed example job upserts a finding. Bitwing promotes sustained findings to tickets, and later failures append run links to the linked ticket. Clean observations resolve unpromoted findings. Unavailable observations preserve earlier findings."
 }
 
 type deployScanSecrets struct {
@@ -121,11 +121,7 @@ func (d *deployer) postDeployScan(ctx context.Context, env deployEnv, images dep
 	rec = deployScanRecord{Environment: env.Name, DeployRun: deployRun, ScanRun: d.runID, Images: images}
 	started := d.tools.now()
 	completed := false
-	coalesced := false
 	defer func() {
-		if coalesced {
-			return
-		}
 		err = errors.Join(err, d.recordScanFinding(ctx, rec, completed, err))
 		if !d.dry {
 			sparkwing.Summary(ctx, fmt.Sprintf("%s post-deploy scan\n\nDeploy `%s`, commit `%s`, example `%s`\n\nController `%s`, runner `%s`\n\nElapsed: %s. Result: %v",
@@ -154,41 +150,8 @@ func (d *deployer) postDeployScan(ctx context.Context, env deployEnv, images dep
 	}); err != nil {
 		return rec, err
 	}
-	var priorFinished bool
-	var priorStatus string
 	if err = d.act(ctx, "run full example scan on our hardware", func() error {
-		out, err := d.sw(ctx, "", "runs", "list", "--profile", profile, "--pipeline", "example", "--repo", "sparkwing-dev/sparkwing", "--sha", images.Commit, "--limit", "1", "-o", "json")
-		if err != nil {
-			return err
-		}
-		var prior struct {
-			ID         string    `json:"id"`
-			Kind       string    `json:"kind"`
-			FinishedAt time.Time `json:"finished_at"`
-		}
-		if err := json.NewDecoder(strings.NewReader(out)).Decode(&prior); err != nil {
-			return fmt.Errorf("decode previous example scan: %w", err)
-		}
-		if prior.ID == "" && prior.Kind != "page" {
-			return errors.New("previous example scan listing returned no run or page")
-		}
-		if prior.ID != "" && (prior.FinishedAt.IsZero() || prior.FinishedAt.After(d.tools.now().Add(-time.Hour))) {
-			out, err := d.sw(ctx, "", "runs", "status", "--run", prior.ID, "--profile", profile, "--exit-zero", "-o", "json")
-			var receipt struct {
-				ID, Status string
-				Inputs     struct {
-					ProofEligible bool `json:"proof_eligible"`
-					Args          map[string]string
-				}
-			}
-			if err == nil && json.Unmarshal([]byte(out), &receipt) == nil && receipt.ID == prior.ID && receipt.Inputs.ProofEligible && receipt.Inputs.Args["post-deploy"] == "true" && receipt.Inputs.Args["api-controller"] == env.ControllerURL {
-				rec.ExampleRun = prior.ID
-				coalesced = prior.FinishedAt.IsZero()
-				priorFinished = !coalesced
-				priorStatus = receipt.Status
-				return nil
-			}
-		}
+		var err error
 		rec.ExampleRun, err = d.tools.startChild(ctx, "example", map[string]string{"api-controller": env.ControllerURL, "post-deploy": "true"})
 		if err != nil {
 			return err
@@ -204,20 +167,12 @@ func (d *deployer) postDeployScan(ctx context.Context, env deployEnv, images dep
 		sparkwing.Summary(ctx, fmt.Sprintf("%s full example scan `%s` for deploy `%s`, commit `%s`, controller `%s`, runner `%s`. Promotion does not wait for this scan.",
 			env.Name, rec.ExampleRun, rec.DeployRun, images.Commit, images.Controller.Digest, images.Runner.Digest))
 	}
-	if coalesced {
-		d.tools.say(ctx, "coalesced into in-flight example "+rec.ExampleRun+"; findings await its observation")
-		return rec, nil
-	}
 	err = d.act(ctx, "observe full example scan on "+profile, func() error {
-		status := priorStatus
-		if !priorFinished {
-			runCtx, cancel := context.WithTimeout(ctx, d.cfg.RunTimeout)
-			defer cancel()
-			var err error
-			status, err = d.tools.awaitChild(runCtx, rec.ExampleRun)
-			if err != nil {
-				return err
-			}
+		runCtx, cancel := context.WithTimeout(ctx, d.cfg.RunTimeout)
+		defer cancel()
+		status, err := d.tools.awaitChild(runCtx, rec.ExampleRun)
+		if err != nil {
+			return err
 		}
 		switch status {
 		case "success":

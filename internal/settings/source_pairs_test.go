@@ -61,14 +61,12 @@ func TestRunSettingSourcePairs(t *testing.T) {
 		{"stop_at", "StopAt", []Source{Flag, sourceRun}, "near", "far", probe(stopAt)},
 		{"only", "Only", []Source{Flag, sourceRun}, "near", "far", probe(only)},
 		{"dry_run", "DryRun", []Source{Flag, sourceRun}, false, true, probe(dryRun)},
-		{"no_memo", "NoMemo", []Source{Flag, sourceRun}, false, true, probe(noMemo)},
 		{"allow_risk", "AllowRisk", []Source{Flag, sourceRun}, []string{}, []string{"destructive"}, probe(allowRisk)},
 		{"job.no_progress_timeout", "NoProgressTimeout", []Source{sourceRun, code}, time.Duration(0), time.Minute, probe(noProgressTimeout)},
 		{"job.retry_backoff", "RetryBackoff", []Source{sourceRun, code}, time.Duration(0), time.Second, probe(retryBackoff)},
 		{"job.timeout", "JobTimeout", []Source{sourceRun, code}, time.Minute, 2 * time.Minute, probe(JobTimeout)},
 		{"approval.wait", "ApprovalWait", []Source{sourceRun, code}, time.Duration(0), time.Minute, probe(ApprovalWait)},
 		{"job.retry", "Retry", []Source{sourceRun, code}, 0, 4, probe(Retry)},
-		{"job.memo_ttl", "MemoTTL", []Source{sourceRun, code}, time.Hour, 2 * time.Hour, probe(MemoTTL)},
 		{"claim_wait", "ClaimWait", []Source{sourceRun, code}, time.Hour, 2 * time.Hour, probe(ClaimWait)},
 		{"debug", "Debug", []Source{Env, sourceRun}, false, true, probe(debug)},
 		{"publish", "Publish", []Source{Flag, sourceRun}, "near", "far", probe(publish)},
@@ -108,7 +106,7 @@ func setFixture(values *Values, field string, value any) {
 	}
 	root := reflect.ValueOf(values).Elem()
 	switch field {
-	case "Timeout", "NoProgressTimeout", "RetryBackoff", "ApprovalWait", "Retry", "MemoTTL":
+	case "Timeout", "NoProgressTimeout", "RetryBackoff", "ApprovalWait", "Retry":
 		root = root.FieldByName("JobDefaults")
 	}
 	target := root.FieldByName(field)

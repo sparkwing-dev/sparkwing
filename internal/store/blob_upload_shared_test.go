@@ -23,15 +23,15 @@ func TestSharedEmptyUploadReservesOnlyForUnreadableContent(t *testing.T) {
 		s.testOnlyExec(t, "UPDATE nodes SET spec_json=? WHERE team='a' AND run_id=? AND node_id='consumer'", []byte(spec), run)
 	}
 	s.testOnlyExec(t, "UPDATE runs SET pipeline='ci' WHERE team='a' AND id='previous'")
-	setConsumerSpec("previous", `{"id":"consumer","memo":{}}`)
+	setConsumerSpec("previous", `{"id":"consumer"}`)
 	if _, err := commitTestBlob(t, tenant, producer); err != nil {
 		t.Fatal(err)
 	}
-	memo := blobOutputRequest(producer)
-	memo.Key.Kind, memo.Key.Name = blob.KindMemo, "output"
+	cached := blobOutputRequest(producer)
+	cached.Key = blob.RecordKey{Team: "a", Kind: blob.KindDepcache, Scope: blob.Scope{Repo: "gh:1", Ref: assertedRef("main")}, Name: "modules"}
 	for i := range 256 {
-		memo.Key.Scope.Key = fmt.Sprintf("%064x", i)
-		if _, err := records.CommitRecord(ctx, memo); err != nil {
+		cached.Key.Scope.Key = fmt.Sprintf("%064x", i)
+		if _, err := records.CommitRecord(ctx, cached); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -59,6 +59,10 @@ func TestSharedEmptyUploadReservesOnlyForUnreadableContent(t *testing.T) {
 			t.Fatalf("reserve %s: got %v, want %v", id, err, want)
 		}
 	}
+	expire := func() {
+		s.testOnlyExec(t, "UPDATE blob_records SET expires_at=? WHERE team='a' AND kind='depcache'", s.now().UnixNano())
+	}
+	expire()
 	reserve("own_receipt", owner, nil)
 	finishBlobRecordJob(t, records, owner)
 	reserve("no_readable_record", reader, ErrStorageQuota)
@@ -72,23 +76,12 @@ func TestSharedEmptyUploadReservesOnlyForUnreadableContent(t *testing.T) {
 	setConsumerSpec("run", `{"id":"consumer","deps":["job"]}`)
 	reserve("selected_dependency", reader, nil)
 	reserve("wrong_size", wrongSize, blob.ErrIntegrity)
-	setConsumerSpec("run", `{"id":"consumer","memo":{}}`)
-	s.testOnlyExec(t, "UPDATE blob_records SET expires_at=? WHERE team='a' AND kind='memo'", s.now().UnixNano())
-	reserve("expired_memos", reader, ErrStorageQuota)
-	last, err := blob.RecordNamespace(memo.Key)
+	setConsumerSpec("run", `{"id":"consumer"}`)
+	reserve("expired_cache", reader, ErrStorageQuota)
+	last, err := blob.RecordNamespace(cached.Key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.testOnlyExec(t, "UPDATE blob_records SET expires_at=NULL WHERE team='a' AND kind='memo' AND scope=?", last)
-	reserve("one_live_memo", reader, nil)
-	setConsumerSpec("run", `{"id":"consumer"}`)
-	measure := func() float64 {
-		return testing.AllocsPerRun(3, func() { reserve("memo_disabled", reader, ErrStorageQuota) })
-	}
-	one := measure()
-	s.testOnlyExec(t, "UPDATE blob_records SET expires_at=NULL WHERE team='a' AND kind='memo'")
-	all := measure()
-	if all > 2*one {
-		t.Fatalf("disabled memo reservations allocated %.0f times with one live memo and %.0f times with 256", one, all)
-	}
+	s.testOnlyExec(t, "UPDATE blob_records SET expires_at=NULL WHERE team='a' AND kind='depcache' AND scope=?", last)
+	reserve("one_live_cache", reader, nil)
 }

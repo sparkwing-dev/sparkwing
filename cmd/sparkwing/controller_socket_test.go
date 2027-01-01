@@ -29,7 +29,7 @@ func TestHereCredentialsRequireMatchingLocalTransport(t *testing.T) {
 	}
 }
 
-func TestMemoProbeLocalControllerProofUsesPrivateTransport(t *testing.T) {
+func TestLocalControllerProofUsesPrivateTransport(t *testing.T) {
 	options, closeTransport, err := controllerSocketOptions(filepath.Join(t.TempDir(), "api.sock"))
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +80,7 @@ func TestLocalControllerAwardResponseLossIsNotRetried(t *testing.T) {
 			return err
 		},
 		"retry": func(ctx context.Context, c controllerwire.Controller) error {
-			_, err := c.Retry(ctx, "here-run", controllerwire.RetryRequest{Mode: controllerwire.RetryFailed, IdempotencyKey: "stable-key"})
+			_, err := c.Retry(ctx, "here-run", controllerwire.RetryRequest{Mode: controllerwire.RetryAll, IdempotencyKey: "stable-key"})
 			return err
 		},
 	} {

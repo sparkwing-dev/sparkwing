@@ -43,7 +43,7 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, cfg Config) error
 type Services interface {
 	Secret(context.Context, string) (string, bool, error)
 	Output(context.Context, string) (json.RawMessage, error)
-	Latest(ctx context.Context, pipeline, job string, maxAge time.Duration, fromAnyRun, fromProvenRun bool) (json.RawMessage, error)
+	Latest(ctx context.Context, pipeline, job string, maxAge time.Duration, fromAnyRun bool) (json.RawMessage, error)
 	RunPipeline(context.Context, ChildRequest) (json.RawMessage, error)
 	OIDC(context.Context, string) (string, error)
 	Mask(context.Context, string) error
@@ -59,7 +59,7 @@ func WithServices(ctx context.Context, s Services) context.Context
 func (s *routeServices) AwaitChild(ctx context.Context, runID string) (string, error)
 func (s *routeServices) Emit(r nodeproto.FrameLog)
 func (s *routeServices) Helper(ctx context.Context, request nodeproto.HelperRequest, out any) error
-func (s *routeServices) Latest(ctx context.Context, pipeline, job string, age time.Duration, fromAnyRun, fromProvenRun bool) (json.RawMessage, error)
+func (s *routeServices) Latest(ctx context.Context, pipeline, job string, age time.Duration, fromAnyRun bool) (json.RawMessage, error)
 func (s *routeServices) Mask(ctx context.Context, value string) error
 func (s *routeServices) OIDC(ctx context.Context, audience string) (string, error)
 func (s *routeServices) Output(ctx context.Context, job string) (json.RawMessage, error)
@@ -69,7 +69,7 @@ func (s *routeServices) RunPipeline(ctx context.Context, request ChildRequest) (
 func (s *routeServices) Secret(ctx context.Context, name string) (string, bool, error)
 func (s *routeServices) StartChild(ctx context.Context, request ChildRequest) (string, error)
 func (unavailableServices) Emit(nodeproto.FrameLog)
-func (unavailableServices) Latest(context.Context, string, string, time.Duration, bool, bool) (json.RawMessage, error)
+func (unavailableServices) Latest(context.Context, string, string, time.Duration, bool) (json.RawMessage, error)
 func (unavailableServices) Mask(context.Context, string) error
 func (unavailableServices) OIDC(context.Context, string) (string, error)
 func (unavailableServices) Output(context.Context, string) (json.RawMessage, error)

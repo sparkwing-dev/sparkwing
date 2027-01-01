@@ -24,16 +24,7 @@ func (s *RemoteOwnerStore) ReconcileNode(ctx context.Context, request store.Reco
 	if s.Controller == nil || request.Ref.RunID == "" || request.Ref.NodeID == "" {
 		return runstate.ReconciledNode{}, errors.New("reconciliation requires a controller and job identity")
 	}
-	body := controllerwire.ReconcileRequest{Policy: string(request.Policy), MaterializeOnly: request.MaterializeOnly}
-	if request.Source != nil {
-		if request.Policy != request.Source.Kind {
-			return runstate.ReconciledNode{}, errors.New("reconciliation source policy differs from its read edge")
-		}
-		body.Source = &controllerwire.ReuseSource{Policy: string(request.Source.Kind), Attempt: request.Source.Source}
-		if result := request.Source.Result; result != nil {
-			body.Source.Result = &controllerwire.MaterializedResultSource{RunID: string(result.Ref.RunID), JobID: string(result.Ref.NodeID), StateSeq: result.StateSeq}
-		}
-	}
+	body := controllerwire.ReconcileRequest{}
 	wire, err := s.Controller.ReconcileJob(ctx, string(request.Ref.RunID), string(request.Ref.NodeID), body)
 	if err != nil {
 		return runstate.ReconciledNode{}, err
@@ -43,15 +34,9 @@ func (s *RemoteOwnerStore) ReconcileNode(ctx context.Context, request store.Reco
 		return runstate.ReconciledNode{}, errors.Join(err, errors.New("reconciliation response changed its job"))
 	}
 	result := runstate.ReconciledNode{Kind: runstate.ReconcileKind(wire.Kind), Node: row}
-	if wire.Source != nil {
-		result.Source = &runstate.MaterializeSource{Kind: runstate.SourcePolicy(wire.Source.Policy), Source: wire.Source.Attempt}
-		if source := wire.Source.Result; source != nil {
-			result.Source.Result = &runstate.MaterializedResultSource{Ref: runspec.NodeRef{RunID: runspec.RunID(source.RunID), NodeID: runspec.NodeID(source.JobID)}, StateSeq: source.StateSeq}
-		}
-	}
 	if result.Kind == runstate.Execute {
 		claim := wire.Fence
-		if request.MaterializeOnly || claim == nil || claim.Unit != capability.UnitNode || runspec.RunID(claim.RunID) != request.Ref.RunID || runspec.NodeID(claim.JobID) != request.Ref.NodeID || claim.Capability == "" || claim.Binding.Kind != capability.BindingNode || runspec.RunID(claim.Binding.RunID) != request.Ref.RunID || runspec.NodeID(claim.Binding.NodeID) != request.Ref.NodeID || claim.Binding.Holder != row.ClaimedBy || runspec.ClaimGeneration(claim.Binding.Generation) != row.Generation || runspec.AttemptOrdinal(claim.Binding.Attempt) != row.AwardedAttempt() {
+		if claim == nil || claim.Unit != capability.UnitNode || runspec.RunID(claim.RunID) != request.Ref.RunID || runspec.NodeID(claim.JobID) != request.Ref.NodeID || claim.Capability == "" || claim.Binding.Kind != capability.BindingNode || runspec.RunID(claim.Binding.RunID) != request.Ref.RunID || runspec.NodeID(claim.Binding.NodeID) != request.Ref.NodeID || claim.Binding.Holder != row.ClaimedBy || runspec.ClaimGeneration(claim.Binding.Generation) != row.Generation || runspec.AttemptOrdinal(claim.Binding.Attempt) != row.AwardedAttempt() {
 			return runstate.ReconciledNode{}, errors.New("reconciliation returned an inconsistent execution award")
 		}
 		result.Claim = &runstate.ClaimAward{Holder: claim.Binding.Holder, Generation: runspec.ClaimGeneration(claim.Binding.Generation), CapabilityPrefix: row.CapabilityPrefix, LeaseExpiresAt: claim.LeaseExpiresAt}
@@ -64,12 +49,12 @@ func (s *RemoteOwnerStore) ReconcileNode(ctx context.Context, request store.Reco
 	}
 	switch result.Kind {
 	case runstate.Execute, runstate.WaitHolder:
-	case runstate.KeepTerminal, runstate.Materialize:
+	case runstate.KeepTerminal:
 		if row.Status != runstate.StatusDone || row.Outcome == "" {
 			return runstate.ReconciledNode{}, errors.New("reconciliation returned an unfinished result")
 		}
 	case runstate.Dispatch:
-		if row.Status != runstate.StatusPending || row.Outcome != "" || row.ClaimedBy != "" || !request.MaterializeOnly && row.ReadyAt == nil {
+		if row.Status != runstate.StatusPending || row.Outcome != "" || row.ClaimedBy != "" || row.ReadyAt == nil {
 			return runstate.ReconciledNode{}, errors.New("reconciliation returned an invalid dispatch miss")
 		}
 	default:

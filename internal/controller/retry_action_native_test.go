@@ -5,12 +5,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"reflect"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,11 +21,9 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
-	"github.com/sparkwing-dev/sparkwing/internal/storage"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 
-	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
@@ -101,9 +97,8 @@ func TestRetryActionPreservesSealsAndCreatesPendingExecution(t *testing.T) {
 			}
 			originalSeals := readSeals(original.ID)
 			wantInputs := runspec.Display{
-				ProofEligible: true,
-				TrustClass:    runspec.TrustAsserted,
-				Pipeline:      "ci", RequestedArgs: map[string]string{"public": "visible", "secret": "***"}, SecretArgs: []string{"secret"},
+				TrustClass: runspec.TrustAsserted,
+				Pipeline:   "ci", RequestedArgs: map[string]string{"public": "visible", "secret": "***"}, SecretArgs: []string{"secret"},
 				Git: original.Request.Request.Git, Actor: runspec.Actor{Kind: "account", ID: "original-author"},
 			}
 			if accepted {
@@ -120,7 +115,7 @@ func TestRetryActionPreservesSealsAndCreatesPendingExecution(t *testing.T) {
 			}
 			selector, parent := "1", "run"
 			for attempt := range 3 {
-				input := controllerwire.RetryRequest{Mode: controllerwire.RetryFailed, IdempotencyKey: "retry-" + strconv.Itoa(attempt)}
+				input := controllerwire.RetryRequest{Mode: controllerwire.RetryAll, IdempotencyKey: "retry-" + strconv.Itoa(attempt)}
 				wantInputs.Lineage = runspec.Lineage{RetryOf: parent, Retrier: runspec.Optional[runspec.Actor]{Set: true, Value: runspec.Actor{Kind: "account", ID: "member"}}}
 				result, err := control.Retry(t.Context(), selector, input)
 				if err != nil {
@@ -177,7 +172,7 @@ func TestComputeLimits_RetriesCountAgainstTheRetryingPrincipal(t *testing.T) {
 	if _, err := s.store.AsOperator().WriteComputeLimits(t.Context(), teststore.OperatorAuthorized(t, s.store, ""), map[string]int64{store.ComputeLimitRunsPerHour: 1}); err != nil {
 		t.Fatal(err)
 	}
-	input := controllerwire.RetryRequest{Mode: controllerwire.RetryFailed, IdempotencyKey: "first"}
+	input := controllerwire.RetryRequest{Mode: controllerwire.RetryAll, IdempotencyKey: "first"}
 	first, err := control.Retry(t.Context(), "run", input)
 	if err != nil {
 		t.Fatal(err)
@@ -199,13 +194,12 @@ func TestComputeLimits_RetriesCountAgainstTheRetryingPrincipal(t *testing.T) {
 }
 
 func TestRetryAliasesReplayCommittedMode(t *testing.T) {
-	for _, mode := range []controllerwire.RetryMode{controllerwire.RetryFailed, controllerwire.RetryAll} {
+	for _, mode := range []controllerwire.RetryMode{controllerwire.RetryAll} {
 		t.Run(string(mode), func(t *testing.T) {
 			s, options, _, source := retryActionFixture(t, "private-value", true)
 			wantInputs := runspec.Display{
-				ProofEligible: true,
-				TrustClass:    runspec.TrustAsserted,
-				Pipeline:      "ci", RequestedArgs: map[string]string{"public": "visible", "secret": "***"}, Args: map[string]string{"public": "visible", "secret": "***"}, SecretArgs: []string{"secret"},
+				TrustClass: runspec.TrustAsserted,
+				Pipeline:   "ci", RequestedArgs: map[string]string{"public": "visible", "secret": "***"}, Args: map[string]string{"public": "visible", "secret": "***"}, SecretArgs: []string{"secret"},
 				Git: source.Request.Request.Git, Actor: runspec.Actor{Kind: "account", ID: "original-author"},
 				Lineage:    runspec.Lineage{RetryOf: source.ID, Retrier: runspec.Optional[runspec.Actor]{Set: true, Value: runspec.Actor{Kind: "account", ID: "member"}}},
 				Reproducer: []string{"sparkwing", "run", "ci", "--", "--public=visible"},
@@ -228,7 +222,7 @@ func TestRetryAliasesReplayCommittedMode(t *testing.T) {
 				t.Fatal(err)
 			}
 			row, err := tenant.ReadRun(t.Context(), first.RunID)
-			if err != nil || row.Retry == nil || row.Retry.Mode != string(mode) || !reflect.DeepEqual(row.Request, source.Request) || !row.Lineage.Retrier.Set || row.Lineage.Retrier.Value.ID != "member" || row.Spec == nil || !reflect.DeepEqual(row.Spec.Request, row.Request) || row.Spec.PlanHash != source.Spec.PlanHash {
+			if err != nil || !reflect.DeepEqual(row.Request, source.Request) || !row.Lineage.Retrier.Set || row.Lineage.Retrier.Value.ID != "member" || row.Spec == nil || !reflect.DeepEqual(row.Spec.Request, row.Request) || row.Spec.PlanHash != source.Spec.PlanHash {
 				t.Fatalf("selection was not committed outside seals: %+v %v", row, err)
 			}
 			if !reflect.DeepEqual(row.Spec, source.Spec) {
@@ -267,7 +261,7 @@ func FuzzRetryActionCannotCrossAuthorityOrChangeSource(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		result, err := control.Retry(t.Context(), selector, controllerwire.RetryRequest{Mode: controllerwire.RetryFailed, IdempotencyKey: "retry"})
+		result, err := control.Retry(t.Context(), selector, controllerwire.RetryRequest{Mode: controllerwire.RetryAll, IdempotencyKey: "retry"})
 		want := state%3 == 0 && (selector == "run" || selector == "1")
 		if (err == nil) != want || state%3 == 1 && !credentialRefused(err) {
 			t.Fatalf("selector %q state %d: %+v %v", selector, state%3, result, err)
@@ -314,7 +308,7 @@ func TestRetryActionRechecksAuthorityBeforeReplay(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			input := controllerwire.RetryRequest{Mode: controllerwire.RetryFailed, IdempotencyKey: "retry"}
+			input := controllerwire.RetryRequest{Mode: controllerwire.RetryAll, IdempotencyKey: "retry"}
 			if _, err := control.Retry(t.Context(), "run", input); err != nil {
 				t.Fatal(err)
 			}
@@ -364,6 +358,31 @@ func TestRetryActionUnknownRunAndRemovedRequestShapes(t *testing.T) {
 	}
 }
 
+func TestPartialRetryOverHTTPSaysWhy(t *testing.T) {
+	s, options, _, _ := retryActionFixture(t, "private-value", false)
+	raw, err := options.Bearer(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(controllerwire.RetryRequest{Mode: controllerwire.RetryFailed, IdempotencyKey: "retry"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/runs/run/retry", bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Authorization", "Bearer "+raw)
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	var refusal hosterr.Envelope
+	if err := json.Unmarshal(w.Body.Bytes(), &refusal); err != nil || refusal.Error == nil {
+		t.Fatalf("HTTP %d %s: %v", w.Code, w.Body, err)
+	}
+	const want = "retrying only the failed jobs of a run is not available in this version; nothing was retried. Retry all jobs with sparkwing runs retry --all-jobs"
+	if w.Code != http.StatusUnprocessableEntity || refusal.Error.Code != hosterr.CapabilityUnsupported || refusal.Error.Message != want {
+		t.Fatalf("HTTP %d %s", w.Code, w.Body)
+	}
+}
+
 func FuzzRetryActionValidatesBeforeAdmission(f *testing.F) {
 	if testing.Short() {
 		f.Skip("slow: 1.4s measured in the short class; the full suite runs it")
@@ -391,8 +410,15 @@ func FuzzRetryActionValidatesBeforeAdmission(f *testing.F) {
 		r.Header.Set("Authorization", "Bearer "+raw)
 		w := httptest.NewRecorder()
 		s.Handler().ServeHTTP(w, r)
-		want := (mode == "failed" || mode == "all") && key != ""
-		if (w.Code == http.StatusOK) != want || !want && w.Code != http.StatusBadRequest {
+		want := mode == "all" && key != ""
+		status := http.StatusBadRequest
+		switch {
+		case want:
+			status = http.StatusOK
+		case mode == "failed" && key != "":
+			status = http.StatusUnprocessableEntity
+		}
+		if w.Code != status {
 			t.Fatalf("selection mode=%q key=%q: HTTP %d", mode, key, w.Code)
 		}
 		rows := 1
@@ -407,7 +433,7 @@ func FuzzRetryActionValidatesBeforeAdmission(f *testing.F) {
 }
 
 func TestConsoleRetryAcceptedControllerPlanExecutes(t *testing.T) {
-	for _, mode := range []controllerwire.RetryMode{controllerwire.RetryFailed, controllerwire.RetryAll} {
+	for _, mode := range []controllerwire.RetryMode{controllerwire.RetryAll} {
 		t.Run(string(mode), func(t *testing.T) {
 			s, options, _, _ := retryActionDispatchFixture(t, "private-value", true, runspec.DispatchController)
 			control, err := client.NewEngineClient(options)
@@ -445,160 +471,5 @@ func TestConsoleRetryAcceptedControllerPlanExecutes(t *testing.T) {
 				t.Fatalf("retry did not execute: %s %v", row.State, err)
 			}
 		})
-	}
-}
-
-func TestConsoleFailedRetryReusesSuccessfulJobWithoutAnAttempt(t *testing.T) {
-	s, options, _, _ := retryActionDispatchFixture(t, "private-value", true, runspec.DispatchController, store.WithPolicies(func(*store.Store) (store.Policies, error) {
-		return store.Policies{ResultBlobs: storage.BlobManifests{}}, nil
-	}))
-	hash, err := runspec.CanonicalHash(nodewire.JobSpec{ID: "job", Steps: []nodewire.StepSpec{{ID: "run"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	engineSQL(t, s.store, `INSERT INTO nodes(team,run_id,node_id,status,outcome,state_seq,spec_json,spec_hash,execution_json,finished_at) VALUES ('a','run','job','done','success',2,?,?,?,2)`, []byte(`{"id":"job","steps":[{"id":"run"}]}`), string(hash), []byte(`{}`))
-	control, err := client.NewEngineClient(options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	created, err := control.Retry(t.Context(), "run", controllerwire.RetryRequest{Mode: controllerwire.RetryFailed, IdempotencyKey: "failed-retry"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	before, err := control.ReadRun(t.Context(), created.RunID)
-	if err != nil || before.Retry == nil || len(before.Retry.Reused) != 0 {
-		t.Fatalf("retry receipt: %+v, %v", before.Retry, err)
-	}
-	if _, err := s.store.AsOperator().ReconcileControllerRuns(t.Context(), "", 10); err != nil {
-		t.Fatal(err)
-	}
-	after, err := control.ReadRun(t.Context(), created.RunID)
-	if err != nil || after.Status != "success" || len(after.Attempts) != 0 || len(after.Jobs) != 1 {
-		t.Fatalf("retry reran reused work: %+v, %v", after, err)
-	}
-	if after.Retry == nil || !reflect.DeepEqual(after.Retry.Reused, []string{"job"}) {
-		t.Fatalf("retry lost completed reuse: %+v", after.Retry)
-	}
-}
-
-// Retry run 60 of the deploy pipeline stalled this way: its reused jobs carried
-// results another host wrote, so they had to run again, and every claim of the
-// first one failed while the controller probed reuse for the job queued behind it.
-func TestFailedRetryReusesOnlyReleasedJobsAndStaysClaimable(t *testing.T) {
-	s, options, _, source := retryActionDispatchFixture(t, "private-value", false, runspec.DispatchController, store.WithPolicies(func(*store.Store) (store.Policies, error) {
-		return store.Policies{ResultBlobs: storage.BlobManifests{}}, nil
-	}))
-	// safety: build reruns, check reuses its result, test failed and package reruns behind build.
-	jobs := []nodewire.JobSpec{{ID: "build"}, {ID: "check", Needs: []string{"build"}}, {ID: "test", Needs: []string{"check"}}, {ID: "package", Needs: []string{"build"}}}
-	for i := range jobs {
-		jobs[i].Steps = []nodewire.StepSpec{{ID: "run"}}
-	}
-	plan, err := json.Marshal(nodewire.PlanDoc{Jobs: jobs})
-	if err != nil {
-		t.Fatal(err)
-	}
-	hour := runspec.Setting[time.Duration]{Optional: runspec.Optional[time.Duration]{Set: true, Value: time.Hour}}
-	settings := map[string]runspec.JobExecutionSettings{}
-	for _, job := range jobs {
-		settings[job.ID] = runspec.JobExecutionSettings{Timeout: hour}
-	}
-	spec, err := runspec.SealSpec(runspec.SealInput{Request: source.Request, Plan: plan, Now: time.Unix(2, 0), Resolved: runspec.Resolved{
-		Engine: engineid.Identity{Version: "v1.2.3"}, Args: source.Request.Request.RequestedArgs, SecretArgs: []string{"secret"}, Settings: runspec.ExecutionSettings{Jobs: settings},
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sealed, err := json.Marshal(spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	engineSQL(t, s.store, `UPDATE runs SET spec_json=?,spec_hash=?,sealed_at=2,plan_json=?,plan_hash=? WHERE team='a' AND id='run'`, sealed, spec.Hash, plan, spec.PlanHash)
-	for _, job := range jobs {
-		body, err := json.Marshal(job)
-		if err != nil {
-			t.Fatal(err)
-		}
-		hash, err := runspec.CanonicalHash(job)
-		if err != nil {
-			t.Fatal(err)
-		}
-		outcome, output := "success", []byte(nil)
-		switch job.ID {
-		case "test":
-			outcome = "failed"
-		case "build", "package":
-			output = fmt.Appendf(nil, `{"Team":"a","Kind":"output","Scope":{"Repo":"gh:1","Ref":{"Ref":"another-host"},"Pipeline":"ci","Job":%q},"Name":"result"}`, job.ID)
-		}
-		engineSQL(t, s.store, `INSERT INTO nodes(team,run_id,node_id,status,outcome,state_seq,spec_json,spec_hash,execution_json,finished_at,output_record) VALUES ('a','run',?,'done',?,2,?,?,?,2,?)`, job.ID, outcome, body, string(hash), []byte(`{}`), output)
-	}
-	control, err := client.NewEngineClient(options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	created, err := control.Retry(t.Context(), "run", controllerwire.RetryRequest{Mode: controllerwire.RetryFailed, IdempotencyKey: "failed-retry"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	reconcile := func() {
-		t.Helper()
-		if _, err := s.store.AsOperator().ReconcileControllerRuns(t.Context(), "", 10); err != nil {
-			t.Fatal(err)
-		}
-	}
-	ready := func() []string {
-		t.Helper()
-		rows, err := teststore.SQL(t, s.store).Query(`SELECT node_id FROM nodes WHERE team='a' AND run_id=? AND status='pending' AND ready_at IS NOT NULL ORDER BY node_id`, created.RunID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer rows.Close()
-		var ids []string
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				t.Fatal(err)
-			}
-			ids = append(ids, id)
-		}
-		return ids
-	}
-	engineHTTPRoot(t, s.engine, "a", "retry-worker", []capability.Grant{capability.NodesClaim})
-	var ran []string
-	runNext := func() {
-		t.Helper()
-		claim, err := s.store.AsOperator().ClaimUnit(t.Context(), store.UnitDemand{CapabilityPrefix: "retry-worker", Kinds: []capability.UnitKind{capability.UnitNode}})
-		if err != nil {
-			t.Fatalf("runner could not claim released work %v: %v", ready(), err)
-		}
-		bearer := string(claim.Bearer)
-		engineAdmitBearer(t, s.store, bearer)
-		path := "/api/v1/runs/" + created.RunID + "/jobs/" + claim.NodeID + "/transition"
-		engineClaimHTTP(t, s.Handler(), bearer, "POST", path, `{"to":"running","cause":"start","source_attempt":0}`, http.StatusOK)
-		engineClaimHTTP(t, s.Handler(), bearer, "POST", path, `{"to":"success","cause":"report","source_attempt":1}`, http.StatusOK)
-		ran = append(ran, claim.NodeID)
-		reconcile()
-	}
-	reconcile()
-	if got := ready(); !reflect.DeepEqual(got, []string{"build"}) {
-		t.Fatalf("released before build reran: %v", got)
-	}
-	runNext()
-	if got := ready(); !reflect.DeepEqual(got, []string{"package", "test"}) {
-		t.Fatalf("released after build: %v", got)
-	}
-	runNext()
-	runNext()
-	slices.Sort(ran)
-	after, err := control.ReadRun(t.Context(), created.RunID)
-	if err != nil || after.Status != "success" || !reflect.DeepEqual(ran, []string{"build", "package", "test"}) {
-		t.Fatalf("retry: status=%s ran=%v err=%v", after.Status, ran, err)
-	}
-	if after.Retry == nil || !reflect.DeepEqual(after.Retry.Reused, []string{"check"}) {
-		t.Fatalf("retry reports executed jobs as reused: %+v", after.Retry)
-	}
-	for _, attempt := range after.Attempts {
-		if attempt.JobID == "check" {
-			t.Fatalf("reused job ran again: %+v", attempt)
-		}
 	}
 }

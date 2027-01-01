@@ -252,8 +252,6 @@ func TestLandOverlapsPolicyAndReviewBeforeTheGateAndPush(t *testing.T) {
 			t.Fatalf("land has no %q job; jobs: %v", id, jobs)
 		}
 		switch id {
-		case recordTreeJob:
-			// safety: record-tree follows the gate jobs it records.
 		case policyJobID, "review":
 			if !slices.Equal(j.Needs, []string{"preconditions"}) {
 				t.Fatalf("%s needs %v; policy and review should wait only for the preconditions", id, j.Needs)
@@ -275,7 +273,7 @@ func TestLandOverlapsPolicyAndReviewBeforeTheGateAndPush(t *testing.T) {
 	if !land.Inline || !jobs["preconditions"].Inline || !jobs["review"].Inline {
 		t.Fatal("preconditions, review and land must run in the developer's checkout")
 	}
-	for _, id := range []string{"preconditions", "review", recordTreeJob, "land"} {
+	for _, id := range []string{"preconditions", "review", "land"} {
 		if jobs[id].Cores != lightJobCores {
 			t.Fatalf("%s core request = %v, want %v so it starts beside running gates", id, jobs[id].Cores, lightJobCores)
 		}

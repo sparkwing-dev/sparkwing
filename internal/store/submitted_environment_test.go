@@ -103,7 +103,7 @@ func TestSubmittedEnvironmentRetryCopiesEncryptedValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	retry, err := tenant.AdmitRun(t.Context(), IntakeRequest{Authority: request.Authority, Request: runspec.Request{Pipeline: "p", Lineage: runspec.Lineage{RetryOf: original.RunID}}})
+	retry, err := tenant.AdmitRun(t.Context(), IntakeRequest{RetryMode: "all", Authority: request.Authority, Request: runspec.Request{Pipeline: "p", Lineage: runspec.Lineage{RetryOf: original.RunID}}})
 	if err != nil {
 		t.Fatal(err)
 	}

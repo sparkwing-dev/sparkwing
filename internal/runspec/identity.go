@@ -119,7 +119,7 @@ func safeDisplay(s string) string {
 func ValidateRepoUse(key RepoKey, use RepoUse) error {
 	s := string(key)
 	switch use {
-	case RepoMachineStore, RepoAccessRule, RepoControllerMemo:
+	case RepoMachineStore, RepoAccessRule:
 	default:
 		return errors.New("unknown repository use")
 	}

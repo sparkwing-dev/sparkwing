@@ -45,7 +45,7 @@ func TestRetryRouteRefusesARunStartedWithUncommittedChanges(t *testing.T) {
 		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &detail) != nil || detail.Inputs.UncommittedChanges != uncommitted {
 			t.Fatalf("GET run = %d %s; want uncommitted_changes=%t", w.Code, w.Body, uncommitted)
 		}
-		for _, mode := range []string{"failed", "all"} {
+		for _, mode := range []string{"all"} {
 			w := request(http.MethodPost, "/api/v1/runs/"+first.RunID+"/retry", `{"mode":"`+mode+`","idempotency_key":"`+first.RunID+mode+`"}`)
 			if !uncommitted {
 				floodRun(t, w, http.StatusOK)
