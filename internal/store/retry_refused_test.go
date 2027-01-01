@@ -14,8 +14,6 @@ import (
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
-// TestOpenFailsAQueuedRetryOfOnlyTheFailedJobs states that an unfinished retry saved as rerunning only the
-// failed jobs runs nothing and says why, while a retry of all jobs is left alone.
 func TestOpenFailsAQueuedRetryOfOnlyTheFailedJobs(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.db")
 	s, err := Open(t.Context(), path)
@@ -98,8 +96,6 @@ func TestOpenFailsAQueuedRetryOfOnlyTheFailedJobs(t *testing.T) {
 	}
 }
 
-// TestOpenStopsARetryOfOnlyTheFailedJobsWithAClaimedJob states that such a run waits for its claim to
-// drain, as a run whose owner is lost does, while nothing else in it can start.
 func TestOpenStopsARetryOfOnlyTheFailedJobsWithAClaimedJob(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.db")
 	s, source, run := savedPartialRetry(t, path, []nodewire.JobSpec{{ID: "job"}, {ID: "other", Needs: []string{"job"}}})
@@ -140,13 +136,11 @@ func TestOpenStopsARetryOfOnlyTheFailedJobsWithAClaimedJob(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err = tenant.GetRun(t.Context(), run)
-	if err != nil || got.FinishedAt == nil || got.Status == string(runstate.RunSuccess) {
-		t.Fatalf("run did not finish after its claim drained: %q %v", got.Status, err)
+	if err != nil || got.FinishedAt == nil || got.Status != string(runstate.RunFailed) || got.Error != "" {
+		t.Fatalf("run ended %q with error %q after its claim drained: %v", got.Status, got.Error, err)
 	}
 }
 
-// TestOpenRefusesWhenASavedRetryCannotBeFailed states that the store does not open with a saved retry
-// of only the failed jobs left able to run every job.
 func TestOpenRefusesWhenASavedRetryCannotBeFailed(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.db")
 	s, _, run := savedPartialRetry(t, path, []nodewire.JobSpec{{ID: "job"}})
@@ -188,4 +182,19 @@ func savedPartialRetry(t *testing.T, path string, jobs []nodewire.JobSpec) (*Sto
 	}
 	s.testOnlyExec(t, `UPDATE runs SET lineage_json=CAST(json_set(CAST(lineage_json AS TEXT),'$.retry',json('{"mode":"failed","results":{}}')) AS BLOB) WHERE team='a' AND id=?`, run)
 	return s, source, run
+}
+
+func TestOpenRefusesWhenASavedRetryCannotBeRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.db")
+	s, _, run := savedPartialRetry(t, path, []nodewire.JobSpec{{ID: "job"}})
+	s.testOnlyExec(t, `UPDATE runs SET lineage_json=? WHERE team='a' AND id=?`, []byte("{"), run)
+
+	reopened, err := Open(t.Context(), path, WithPolicies(func(*Store) (Policies, error) { return Policies{RunEnvironment: s.runEnvCipher}, nil }))
+	if err == nil {
+		_ = reopened.Close()
+		t.Fatal("opened a store with an unfinished retry it could not read")
+	}
+	if !strings.Contains(err.Error(), "read unfinished retries: decode lineage of run "+run+": ") {
+		t.Fatalf("error names neither the run nor the reason: %v", err)
+	}
 }

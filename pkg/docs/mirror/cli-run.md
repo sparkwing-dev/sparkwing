@@ -67,7 +67,7 @@ Cache-from reads only authorized verified-default-branch artifacts/depcache; no 
 | `--start-at STEP` | Start execution at the selected step. |
 | `--stop-at STEP` | Stop execution after the selected step. |
 | `--only GLOB` | Select jobs matching this pattern. |
-| `--no-memo` | Accepted and does nothing: result reuse is not available, so every job runs. |
+| `--no-memo` | Accepted with a warning and has no effect: result reuse is not available. |
 | `--priority VALUE` | Scheduling priority for this run. |
 | `--no-update` | Skip automatic updates for this invocation. |
 | `--no-bincache` | Build without reusing the local pipeline binary cache. |

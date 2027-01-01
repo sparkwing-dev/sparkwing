@@ -1,8 +1,8 @@
 ### Removed
 
 - **sdk (Breaking):** Result reuse is not available: a job that declares it runs every time
-  A job that declares `Memo` (`memo` in TypeScript) runs, and the run says once
-  for that job that result reuse is not available. Reading a
+  A job that declares `Memo` (`memo` in TypeScript) runs, and the run says each
+  time the job is claimed that result reuse is not available. Reading a
   `FromProvenRunAtCommit` reference fails with a "not available" error. Removed
   from Go: `JobGroup.Memo`, `MemoInput`, `MemoKeyFn`, `MemoOption`, `MemoTTL`,
   `NoMemo`, `Ref.ProvenRun`, `RunContext.NoMemo` and the `inputs` package
@@ -13,7 +13,7 @@
   `noMemo`, `RunContext.noMemo`, `ignore`, `files`, `env`, `parts`, `constant`,
   `tree`, `repoFiles`, `compose` and `JobGroup.memo`; `Job.memo` takes only a key
   function and `memoKey` no longer returns `noMemo`. See the
-  [migration guide](docs/migrations/_unreleased.md#every-job-runs-no-earlier-result-is-reused).
+  [migration guide](docs/migrations/_unreleased.md#result-reuse-is-not-available).
 
 - **cli + api (Breaking):** No earlier result is reused, and a retry runs every job
   `sparkwing run --no-memo` is accepted and warns that it has no effect.

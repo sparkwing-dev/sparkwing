@@ -88,7 +88,7 @@ func nodeTransitions() []nodeEdge {
 		{[]runstate.NodeState{runstate.NodeClaimed, runstate.NodeRunning}, []runstate.NodeState{runstate.NodeFailed}, []runstate.ActorKind{runstate.ActorLauncher}, runstate.CauseLaunchRejected, []edgeGuard{guardLauncherAward}, false},
 		{[]runstate.NodeState{nodePending, runstate.NodeReady}, []runstate.NodeState{runstate.NodeFailed}, []runstate.ActorKind{runstate.ActorClaimant}, runstate.CauseUnpriced, []edgeGuard{guardUnclaimed, guardUnpriced}, false},
 		{[]runstate.NodeState{nodePending, runstate.NodeReady}, []runstate.NodeState{runstate.NodeFailed}, []runstate.ActorKind{runstate.ActorClaimant}, runstate.CauseDurationLimit, []edgeGuard{guardUnclaimed, guardDurationLimit}, false},
-		{[]runstate.NodeState{nodePending}, terminal, []runstate.ActorKind{runstate.ActorOperator}, runstate.CausePublish, []edgeGuard{guardPublication}, false},
+		{[]runstate.NodeState{nodePending}, append(slices.Clone(terminal), runstate.NodeMemoized), []runstate.ActorKind{runstate.ActorOperator}, runstate.CausePublish, []edgeGuard{guardPublication}, false},
 		{[]runstate.NodeState{nodePending}, []runstate.NodeState{nodePending}, []runstate.ActorKind{runstate.ActorOperator}, runstate.CausePublishAttempt, []edgeGuard{guardPublication}, false},
 		{[]runstate.NodeState{nodePending}, []runstate.NodeState{runstate.NodeReady}, owners, runstate.CauseRelease, []edgeGuard{guardOwner, guardUnclaimed}, false},
 		{[]runstate.NodeState{nodePending}, []runstate.NodeState{runstate.NodeSkipped, runstate.NodeCancelled}, owners, causeDependency, []edgeGuard{guardOwner, guardUnclaimed, guardDependency}, false},
@@ -570,7 +570,9 @@ func guardNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row runstate.N
 		if change.Extra.Result.Failure != nil && change.Extra.Result.Outcome != runstate.NodeFailed {
 			return authorityError(apierr.BadRequest, "recorded failure requires a failed outcome")
 		}
-		if !slices.Contains([]runstate.NodeState{runstate.NodeSuccess, runstate.NodeFailed, runstate.NodeCancelled, runstate.NodeSkipped, runstate.NodeSuperseded}, change.Extra.Result.Outcome) {
+		if !slices.Contains([]runstate.NodeState{runstate.NodeSuccess, runstate.NodeFailed, runstate.NodeCancelled, runstate.NodeSkipped, runstate.NodeSuperseded}, change.Extra.Result.Outcome) &&
+			// safety: publishing copies a record a v0.99.0 store settled as memoized; it reuses nothing.
+			(change.Extra.Result.Outcome != runstate.NodeMemoized || change.Cause != runstate.CausePublish) {
 			return errors.New("result requires terminal outcome")
 		}
 		if change.Extra.Result.Outcome != change.To && change.Cause != runstate.CauseRetry {

@@ -105,7 +105,7 @@ Generated declarations use the frame budget. The Sparkwing host masks output and
 protocol payloads after receiving them from the SDK. Pipeline code run without a
 Sparkwing host has unmasked logs and errors.
 
-Result reuse is not available. `job.memo(fn)` and `memoKey(...)` still compile;
+Result reuse is not available. `job.memo(fn)` and `memoKey(...)` compile;
 the callback is never called and the job runs every time.
 
 On Windows, the host supplies decimal handles through

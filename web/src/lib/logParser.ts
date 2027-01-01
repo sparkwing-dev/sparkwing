@@ -239,7 +239,6 @@ function parseJSONLLogs(lines: string[]): ParsedLog {
         const outcome = (rec.attrs?.outcome as string) || "";
         const failed =
           outcome !== "success" &&
-          outcome !== "cached" &&
           outcome !== "skipped" &&
           outcome !== "cancelled";
         if (openSteps.size > 0) {
@@ -344,7 +343,7 @@ function summaryLines(rec: LogRecord): string[] {
     const oc = (n.outcome as string) || "";
     const d = Number(n.duration_ms ?? 0);
     const icon =
-      oc === "success" || oc === "cached"
+      oc === "success"
         ? "✓"
         : oc === "skipped" || oc === "cancelled"
           ? "⊘"

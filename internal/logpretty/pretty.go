@@ -811,7 +811,7 @@ func summaryTally(nodes []any) summaryCounts {
 		c.total++
 		oc, _ := m["outcome"].(string)
 		switch oc {
-		case "success", "cached":
+		case "success":
 			c.passed++
 		case "failed":
 			c.failed++
@@ -950,7 +950,7 @@ func (p *PrettyRenderer) writeStepStart(w io.Writer, rec Record) {
 func (p *PrettyRenderer) writeStepEnd(w io.Writer, rec Record) {
 	outcome, _ := rec.Attrs["outcome"].(string)
 	glyph, code := outcomeIcon(outcome)
-	if outcome == "success" || outcome == "cached" {
+	if outcome == "success" {
 		code = ansiDim
 	}
 	dms, _ := asMillis(rec.Attrs["duration_ms"])
@@ -1078,8 +1078,6 @@ func outcomeIcon(outcome string) (icon, code string) {
 		return "⊘", ansiDim
 	case "skipped-concurrent":
 		return "⊚", ansiDim
-	case "cached", "Cached":
-		return "◈", ansiCyan
 	case "cancelled", "Cancelled":
 		return "⊘", ansiYellow
 	case "superseded":

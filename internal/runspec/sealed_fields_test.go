@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// TestStoredSealFieldsSurviveDecoding states that the fields a stored seal hashes and nothing
-// reads come back byte for byte, so the seal still verifies.
 func TestStoredSealFieldsSurviveDecoding(t *testing.T) {
 	for _, tc := range []struct {
 		name, stored string

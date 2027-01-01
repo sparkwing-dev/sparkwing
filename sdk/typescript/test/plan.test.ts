@@ -467,8 +467,8 @@ test("a proven reference declares no read and rejects instead of reading another
   plan.job("consumer", () => undefined).references(proven);
   assert.equal(plan.toDoc().jobs[0]?.pipeline_refs?.length ?? 0, 0);
   const ctx = { latest: () => assert.fail("a proven reference read a run") } as unknown as Context;
-  await assert.rejects(proven.get(ctx), /not available in this version/);
-  await assert.rejects(proven.tryGet(ctx), /not available in this version/);
+  await assert.rejects(proven.get(ctx), /looking up a run proven at this commit is not available in this version/);
+  await assert.rejects(proven.tryGet(ctx), /looking up a run proven at this commit is not available in this version/);
 });
 
 test("memoryGB refuses a value that is not a positive, finite number", () => {

@@ -1,4 +1,4 @@
-## Every job runs; no earlier result is reused
+## Result reuse is not available
 
 Sparkwing does not reuse a job's earlier result. A job that declares reuse runs
 like any other job.
@@ -30,7 +30,7 @@ of `memo`, and `memo` on a job group.
 Before:
 
 ```ts
-plan.job("build", build).memo(files("src/**"), { ttlMs: 60_000 });
+plan.job("build", build).memo(key, options);
 ```
 
 After:
@@ -50,13 +50,10 @@ Before:
 
 ```go
 last := sparkwing.RefToLastRun[Output]("ci", "build", sparkwing.FromProvenRunAtCommit())
-if _, ok := last.TryGet(ctx); ok {
-    return nil
-}
-return build(ctx)
+value, ok := last.TryGet(ctx)
 ```
 
-After:
+After, with both lines and the code that depends on `ok` deleted:
 
 ```go
 return build(ctx)

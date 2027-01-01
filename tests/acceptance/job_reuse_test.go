@@ -21,7 +21,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
 )
 
-// TestJobReuse states that a job that declares reuse runs where an earlier result would be wrong.
+// TestJobReuse states that a job that declares reuse runs on every run.
 // Each scenario drives a built CLI and its own controller through real pipelines in a fixture
 // repository, and reads only what a user sees: which bodies ran, how each run ended and what it
 // reports. The pipelines declare reuse in one helper of testdata/jobreuse/main.go.
@@ -32,12 +32,12 @@ func TestJobReuse(t *testing.T) {
 		run  func(*reuseFixture)
 	}{
 		{"changed pipeline code at the same commit runs the job", reuseChangedPipelineCode},
-		{"a branch with changed pipeline code does not borrow the default branch's result", reuseBranchChangedPipelineCode},
+		{"a branch with changed pipeline code runs the job", reuseBranchChangedPipelineCode},
 		{"different arguments run the job", reuseDifferentArguments},
 		{"a different upstream output runs the job that consumes it", reuseDifferentUpstreamOutput},
-		{"a result read while another job changed the tree is not reused", reuseTreeChangedByAnotherJob},
-		{"a body that changes its own input leaves nothing to reuse for the input it started from", reuseBodyChangesItsInput},
-		{"turning reuse off neither reads nor saves", reuseTurnedOff},
+		{"a job runs again after another job changed the tree for a time", reuseTreeChangedByAnotherJob},
+		{"a job that changed its own input runs again", reuseBodyChangesItsInput},
+		{"runs with and without --no-memo run the job", reuseTurnedOff},
 		{"a step a predicate skipped runs once the predicate stops skipping", reuseSkippedStep},
 		{"a different author value runs the job", reuseDifferentAuthorValue},
 	} {
@@ -51,7 +51,7 @@ func TestRunSaysThatNoMemoHasNoEffect(t *testing.T) {
 	f.commit("fixture")
 	off := f.run("check", "--no-memo")
 	off.passed()
-	const warning = "warning: --no-memo has no effect: result reuse is not available, so every job runs"
+	const warning = "warning: --no-memo has no effect: result reuse is not available"
 	if said := strings.Count(off.report, warning); said != 1 {
 		t.Fatalf("the run warned %d times that --no-memo has no effect, want once\n%s", said, off.report)
 	}
@@ -143,10 +143,6 @@ func reuseTreeChangedByAnotherJob(f *reuseFixture) {
 	}
 	f.set("change", "no")
 	f.run("shared-tree", "--workers", "2").passed()
-	if first[0] == "read committed" {
-		f.t.Log("the reading job saw the committed file although another job had changed the checkout, so its result may be reused")
-		return
-	}
 	f.bodies("a reading job that saw another job's temporary change, then a run of the unchanged commit", first[0], "read committed")
 }
 
@@ -164,12 +160,12 @@ func reuseTurnedOff(f *reuseFixture) {
 	f.run("check").passed()
 	f.run("check", "--no-memo").passed()
 	if got, want := f.ran(), []string{"check first", "check first"}; !slices.Equal(got, want) {
-		f.t.Fatalf("a run with reuse turned off did not run a job whose result was saved: bodies %q, want %q", got, want)
+		f.t.Fatalf("after a run, then a --no-memo run, the bodies were %q, want %q", got, want)
 	}
 	f.run("check-again", "--no-memo").passed()
 	f.run("check-again").passed()
 	if got, want := f.ran()[2:], []string{"check-again first", "check-again first"}; !slices.Equal(got, want) {
-		f.t.Errorf("a normal run reused what a run with reuse turned off produced: bodies %q, want %q", got, want)
+		f.t.Errorf("after a --no-memo run, then a run, the bodies were %q, want %q", got, want)
 	}
 }
 

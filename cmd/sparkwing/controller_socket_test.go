@@ -29,7 +29,7 @@ func TestHereCredentialsRequireMatchingLocalTransport(t *testing.T) {
 	}
 }
 
-func TestMemoProbeLocalControllerProofUsesPrivateTransport(t *testing.T) {
+func TestLocalControllerProofUsesPrivateTransport(t *testing.T) {
 	options, closeTransport, err := controllerSocketOptions(filepath.Join(t.TempDir(), "api.sock"))
 	if err != nil {
 		t.Fatal(err)

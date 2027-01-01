@@ -223,7 +223,7 @@ func dispatchRunWithEngine(inv clisurface.Invocation, selectEngine func(string, 
 
 	// safety: printed after engine selection, which may replace this process, so it appears once.
 	if flags.invocation.Bool("no-memo") {
-		fmt.Fprintln(os.Stderr, "warning: --no-memo has no effect: result reuse is not available, so every job runs")
+		fmt.Fprintln(os.Stderr, "warning: --no-memo has no effect: result reuse is not available")
 	}
 	return runConfiguredInvocation(pipelineName, flags, passthrough)
 }

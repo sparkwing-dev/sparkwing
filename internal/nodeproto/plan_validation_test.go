@@ -116,7 +116,7 @@ func TestValidatePlanGraph(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) { checkPlan(t, raw, planContext(), apierr.PlanInvalid) })
 	}
-	checkPlan(t, `{"jobs":[{"id":"a","deps_if_present":["absent"],"steps":[{"id":"s"}]},{"id":"gate","approval":{"timeout_ms":0,"on_timeout":"approve"}}]}`, planContext(), "")
+	checkPlan(t, `{"jobs":[{"id":"a","deps_if_present":["absent"],"steps":[{"id":"s"}]},{"id":"gate","memo":{},"approval":{"timeout_ms":0,"on_timeout":"approve"}}]}`, planContext(), "")
 }
 
 func TestValidatePlanNamesTheCycle(t *testing.T) {

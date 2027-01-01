@@ -547,10 +547,10 @@ can do. See [security](security.md#approvals).
 
 ## Memo, caches and artifacts
 
-Every job runs: result reuse is not available. Go `Memo(fn)` with
+Result reuse is not available. Go `Memo(fn)` with
 `sw.MemoKey(parts...)` and `sw.MemoValue`, and TypeScript `.memo(fn)` with
-`memoKey(...)`, still compile. The callback is never called, and the run's
-output says once for each such job that it ran.
+`memoKey(...)`, compile. The callback is never called, and the run's output
+says that the job ran each time it is claimed.
 
 `Cache` restores and saves dependency directories. `sw.GoModules()` and
 `sw.Npm()` declare standard caches. `sw.Dir(path, sw.KeyFromFile(lockfile))`

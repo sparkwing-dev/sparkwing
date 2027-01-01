@@ -218,3 +218,18 @@ func TestPublicationCompletionChecksPersistedVerdict(t *testing.T) {
 		t.Fatalf("persisted job verdict: %s, %v", run.State, err)
 	}
 }
+
+func TestPublicationAcceptsAJobAnEarlierVersionSettledAsMemoized(t *testing.T) {
+	tenant, _, result := publicationFixture(t)
+	result.To, result.Extra.Result.Outcome = runstate.NodeMemoized, runstate.NodeMemoized
+	if _, err := tenant.TransitionNode(t.Context(), result); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tenant.TransitionRun(t.Context(), runstate.RunTransition{RunID: result.Ref.RunID, Actor: result.Actor, To: runstate.RunSuccess, Cause: runstate.RunPublish}); err != nil {
+		t.Fatal(err)
+	}
+	row, err := tenant.ReadNode(t.Context(), result.Ref)
+	if err != nil || row.Status != runstate.StatusDone || row.Outcome != runstate.NodeMemoized {
+		t.Fatalf("published job is %s/%s: %v", row.Status, row.Outcome, err)
+	}
+}

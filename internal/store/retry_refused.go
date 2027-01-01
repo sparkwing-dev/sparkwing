@@ -39,7 +39,10 @@ func (o *Operator) failSavedPartialRetries(ctx context.Context) error {
 					Mode string `json:"mode"`
 				} `json:"retry"`
 			}
-			if json.Unmarshal(lineage, &stored) == nil && stored.Retry.Mode == "failed" {
+			if err := json.Unmarshal(lineage, &stored); err != nil {
+				return errors.Join(fmt.Errorf("decode lineage of run %s: %w", run.RunID, err), rows.Close())
+			}
+			if stored.Retry.Mode == "failed" {
 				saved = append(saved, run)
 			}
 		}

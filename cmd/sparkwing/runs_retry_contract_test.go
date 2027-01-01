@@ -114,21 +114,19 @@ func TestRetryConnectionFailureDoesNotSubmit(t *testing.T) {
 	}
 }
 
-func TestRetryCommandReportsTheRefusalOfAFailedOnlyRetry(t *testing.T) {
-	const refusal = "retrying only the failed jobs of a run is not available in this version; nothing was retried. Retry all jobs with sparkwing runs retry --all-jobs"
-	c := retryController{retry: func(_ context.Context, _ string, input controllerwire.RetryRequest) (controllerwire.CreateRunResponse, error) {
-		if input.Mode != controllerwire.RetryFailed {
-			t.Fatalf("retry mode = %q", input.Mode)
-		}
-		return controllerwire.CreateRunResponse{}, &apierr.Error{Code: hosterr.CapabilityUnsupported, Message: refusal}
-	}}
+func TestRetryCommandRefusesAFailedOnlyRetryBeforeConnecting(t *testing.T) {
+	const refusal = "--failed is not available in this version: a retry cannot run only the failed jobs of a run. Use --all-jobs"
 	resolve := func(context.Context, string) (retryConnection, error) {
-		return retryConnection{Controller: c, close: func() {}}, nil
+		return retryConnection{Controller: retryController{retry: func(context.Context, string, controllerwire.RetryRequest) (controllerwire.CreateRunResponse, error) {
+			return retryResponse("new-source"), nil
+		}}, close: func() {}}, errors.New("connected")
 	}
-	var out bytes.Buffer
-	err := runRunsRetryCommandArgs(t.Context(), []string{"--run", "source", "--failed"}, nil, &out, resolve)
-	if err == nil || !strings.Contains(err.Error(), refusal) || strings.Contains(out.String(), "new-") {
-		t.Fatalf("refusal = %v output=%q", err, out.String())
+	for _, args := range [][]string{{"--run", "source", "--failed"}, {"--run", "-", "--failed"}} {
+		var out bytes.Buffer
+		err := runRunsRetryCommandArgs(t.Context(), args, strings.NewReader("source\n"), &out, resolve)
+		if exitCodeFor(err) != 2 || !strings.Contains(err.Error(), refusal) || out.Len() != 0 {
+			t.Fatalf("args=%v refusal = %v output=%q", args, err, out.String())
+		}
 	}
 }
 

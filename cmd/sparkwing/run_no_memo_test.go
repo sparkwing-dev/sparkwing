@@ -41,7 +41,7 @@ func TestRunWarnsOnceThatNoMemoHasNoEffect(t *testing.T) {
 	if err == nil {
 		t.Fatal("a controller that refuses the caller ran the pipeline")
 	}
-	const warning = "warning: --no-memo has no effect: result reuse is not available, so every job runs\n"
+	const warning = "warning: --no-memo has no effect: result reuse is not available\n"
 	if strings.Count(stderr, warning) != 1 {
 		t.Fatalf("stderr = %q, run error %v", stderr, err)
 	}

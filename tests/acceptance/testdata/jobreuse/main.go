@@ -15,7 +15,7 @@ import (
 	sw "github.com/sparkwing-dev/sparkwing/sparkwing"
 )
 
-// reusable is the only place these pipelines declare that a job's result may be reused. The
+// reusable is the only place these pipelines declare reuse. The
 // author's value is the job's name and the current content of the outside file "author-value".
 func reusable(job *sw.JobNode, parts ...func() string) *sw.JobNode {
 	return job.Memo(func(context.Context) (sw.MemoValue, error) {

@@ -458,11 +458,12 @@ Artifact manifest admission and reads share `internal/blob/manifest.go`: `CheckM
 
 | Rule | Owner | Guard test |
 | --- | --- | --- |
-| A job that declares reuse runs every time, its key is never called, and the run says once for that job that reuse is not available | `internal/nodehost/executor.go`: `runAdmitted` | `TestNodeExecutorSaysOnceThatAReuseDeclarationDoesNotApply`, `TestJobReuse` |
-| A retry of only the failed jobs is refused at intake and creates no run | `internal/store/intake_runtime.go`: `retryIntakeTx` | `TestPartialRetryIsRefusedAtIntakeAndCreatesNoRun`, `TestPartialRetryOverHTTPSaysWhy` |
-| A saved, unfinished retry of only the failed jobs is failed when the store opens; a claimed job is asked to stop first, and a retry that cannot be failed stops the open | `internal/store/retry_refused.go`: `failSavedPartialRetries` | `TestOpenFailsAQueuedRetryOfOnlyTheFailedJobs`, `TestOpenStopsARetryOfOnlyTheFailedJobsWithAClaimedJob`, `TestOpenRefusesWhenASavedRetryCannotBeFailed` |
+| A job that declares reuse runs every time, its key is never called, and the run says each time the job is claimed that reuse is not available | `internal/nodehost/executor.go`: `runAdmitted` | `TestNodeExecutorSaysOnceThatAReuseDeclarationDoesNotApply`, `TestJobReuse` |
+| A retry of only the failed jobs is refused by the CLI before it connects, and at intake, and creates no run | `cmd/sparkwing/runs_retry.go`: `runRunsRetryCommand`; `internal/store/intake_runtime.go`: `retryIntakeTx` | `TestRetryCommandRefusesAFailedOnlyRetryBeforeConnecting`, `TestPartialRetryIsRefusedAtIntakeAndCreatesNoRun`, `TestPartialRetryOverHTTPSaysWhy` |
+| A saved, unfinished retry of only the failed jobs is failed when the store opens; a claimed job is asked to stop first, and a retry that cannot be read or failed stops the open | `internal/store/retry_refused.go`: `failSavedPartialRetries` | `TestOpenFailsAQueuedRetryOfOnlyTheFailedJobs`, `TestOpenStopsARetryOfOnlyTheFailedJobsWithAClaimedJob`, `TestOpenRefusesWhenASavedRetryCannotBeFailed`, `TestOpenRefusesWhenASavedRetryCannotBeRead` |
 | A lookup of a run proven at a commit is refused rather than answered with another run | `internal/controller/handlers.go`, `internal/nodehost/process_service_reads.go`, `sparkwing/ref.go` | `TestPipelineLatestHTTPUsesNativeDeclaredJobReference`, `TestPipelineLatestRefusesAProvenRunLookup`, `TestRefFromProvenRunAtCommitRefusesTryGetAndDeclaresNoRead` |
 | `sparkwing run --no-memo` is accepted and warns once that it has no effect | `cmd/sparkwing/main.go` | `TestRunWarnsOnceThatNoMemoHasNoEffect` |
+| Only publication settles a job as `memoized`: it copies a record an earlier version stored, and no report can | `internal/store/node_state.go`: `nodeTransitions`, `guardNodeEdgeTx` | `TestPublicationAcceptsAJobAnEarlierVersionSettledAsMemoized`, `TestNoReportSettlesAJobAsMemoized` |
 
 ### Metrics
 

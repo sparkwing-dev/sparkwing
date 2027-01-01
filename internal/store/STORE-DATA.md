@@ -664,11 +664,6 @@ controller checks. Manual refs compare as `manual:<ref>`. Verified refs compare
 as the raw ref. Data bindings compare write grants, read grants and logical
 lookup targets through that helper.
 
-Coalesced source copies remain closed until their contract supplies persisted
-read-edge authority. A source result and matching spec hash cannot grant that
-read. The legacy waiter table cannot supply it because its final schema excludes
-the coalesce policy.
-
 The moved store boundary proofs now build their reference graphs through upload
 and record commits. GC uses a controlled store clock across grace and takeover.
 The ledger retention proof creates all financial-table rows through their mutation

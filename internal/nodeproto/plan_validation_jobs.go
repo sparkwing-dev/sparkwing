@@ -180,7 +180,7 @@ func (v *planValidator) validateJob(job nodewire.JobSpec, path string) error {
 		if err := v.feature(capabilityApproval, path+".approval"); err != nil {
 			return err
 		}
-		if len(job.Steps) != 0 || job.ResultStep != "" || job.OnFailureOf != "" || job.Retry != nil || job.Memo != nil || len(job.Caches)+len(job.Artifacts)+len(job.Consumes) > 0 || job.TimeoutMS != nil || job.NoProgressTimeoutMS != nil || job.Cores != nil || job.MemoryBytes != nil || job.Inline || job.FailurePolicy != "" || len(job.Closures.Generate) > 0 || len(job.Closures.BeforeRun)+len(job.Closures.AfterRun) > 0 || job.Closures.Verify != "" {
+		if len(job.Steps) != 0 || job.ResultStep != "" || job.OnFailureOf != "" || job.Retry != nil || len(job.Caches)+len(job.Artifacts)+len(job.Consumes) > 0 || job.TimeoutMS != nil || job.NoProgressTimeoutMS != nil || job.Cores != nil || job.MemoryBytes != nil || job.Inline || job.FailurePolicy != "" || len(job.Closures.Generate) > 0 || len(job.Closures.BeforeRun)+len(job.Closures.AfterRun) > 0 || job.Closures.Verify != "" {
 			return planInvalid(path+".approval", "approval conflicts with executable or recovery declarations")
 		}
 		if len(job.Closures.SkipIf) > 0 {

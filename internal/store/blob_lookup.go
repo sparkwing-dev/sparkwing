@@ -94,6 +94,7 @@ func (r *blobRecords) lookupRecordTx(ctx context.Context, tx *storeTx, a blobAct
 		}
 		return inherited, err
 	}
+	// safety: v0.99.0 accepted an expiry on any record write, so a stored row may carry one.
 	if !found || (record.ExpiresAt.Set && !record.Pinned && !record.ExpiresAt.Value.After(tx.now(ctx))) {
 		return result, nil
 	}
