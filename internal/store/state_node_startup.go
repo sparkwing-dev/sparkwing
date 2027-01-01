@@ -607,8 +607,7 @@ func readNodeArtifactSourcesTx(ctx context.Context, tx *storeTx, team Team, ref 
 		return sources, nil
 	}
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(producers)), ",")
-	args := make([]any, 0, 2+len(producers))
-	args = append(args, team, ref.RunID)
+	args := []any{team, ref.RunID}
 	for _, p := range producers {
 		args = append(args, p)
 	}

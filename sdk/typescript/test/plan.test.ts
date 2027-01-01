@@ -457,6 +457,29 @@ test("every cache resolver the SDK emits is one the host accepts", () => {
 });
 
 
+test("cache directory scopes drop a trailing slash without slowing on long separator runs", () => {
+  const cases = [
+    ["web/node_modules", "web/node_modules", "node_modules"],
+    ["./web/node_modules/", "web/node_modules", "node_modules"],
+    ["a///", "a", "a"],
+    ["///a///b///", "/a/b", "b"],
+    ["a\n/", "a\n/", "a\n"],
+    ["/", "/", ""],
+    ["//", "/", ""],
+    ["", ".", "."],
+    [`a${"/".repeat(100_000)}b`, "a/b", "b"],
+    [`a${"/".repeat(100_000)}`, "a", "a"],
+  ] as const;
+  const plan = new Plan();
+  const started = performance.now();
+  const job = plan.job("build", () => 1).cache(...cases.map(([path]) => dir(path)));
+  assert.ok(performance.now() - started < 1000);
+  assert.deepEqual(
+    job.toSpec().caches!.map((cache) => [cache.key_scope, cache.name]),
+    cases.map(([, scope, name]) => [scope, name]),
+  );
+});
+
 test("latest reference trust opt-out is declared", () => {
   const plan = new Plan();
   const previous = refToLastRun<number>("build", "producer", { fromAnyRun: true });

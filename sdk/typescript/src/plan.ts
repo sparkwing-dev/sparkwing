@@ -430,7 +430,7 @@ export class Job<T = unknown> extends Declaration implements API.Job<T> {
     const entries = caches.map((cache) => {
       if (cache.kind === "go_modules") return { name: "go-modules", resolver: "go-modules", key_files: ["go.sum"] };
       if (cache.kind === "npm") return { name: "npm", resolver: "npm", key_files: ["package-lock.json"] };
-      const clean = posix.normalize(cache.path ?? "").replace(/(.)\/+$/, "$1");
+      const clean = posix.normalize(cache.path ?? "").replace(/(.)\/$/, "$1");
       return { name: posix.basename(clean), path: cache.path ?? "", key_scope: clean, key_files: unique(cache.keyFiles ?? []) };
     });
     (this.spec.caches ??= []).push(...entries);
