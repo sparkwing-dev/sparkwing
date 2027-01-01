@@ -40,6 +40,7 @@ func runTransitions() []runEdge {
 	owners := []runstate.ActorKind{runstate.ActorRunHost, runstate.ActorController}
 	return []runEdge{
 		{[]runstate.RunState{runstate.RunPending}, []runstate.RunState{runstate.RunFailed}, []runstate.ActorKind{runstate.ActorOperator}, runCreditRefused, "App admission; unstarted and unfunded", false},
+		{active, []runstate.RunState{runstate.RunFailed}, []runstate.ActorKind{runstate.ActorReaper}, runRetryUnavailable, "saved retry of only the failed jobs", false},
 		{active, []runstate.RunState{runstate.RunFailed}, []runstate.ActorKind{runstate.ActorLauncher}, runstate.RunLaunchRejected, "exact live launcher plan award", false},
 		{[]runstate.RunState{runstate.RunPending}, []runstate.RunState{runstate.RunRunning}, owners, runstate.RunStart, "live owner; accepted plan", false},
 		{active, terminal, owners, runstate.RunFinish, "live owner; no live work or expected expansions", false},
@@ -220,7 +221,7 @@ func applyRunTransitionTx(ctx context.Context, tx *storeTx, team Team, change ru
 		}
 		kind = "run_cancel_requested"
 	} else {
-		if change.Cause == runstate.RunOwnerLost || change.Cause == runstate.RunQueueTimeout {
+		if change.Cause == runstate.RunOwnerLost || change.Cause == runstate.RunQueueTimeout || change.Cause == runRetryUnavailable {
 			if err := cancelRunNodesTx(ctx, tx, team, row.ID, change.Actor, row.CancelReason, now); err != nil {
 				return runstate.Applied{}, err
 			}
@@ -317,6 +318,8 @@ func guardRunEdgeTx(ctx context.Context, tx *storeTx, team Team, row RunRow, cha
 			return holderRefusal()
 		}
 		return nil
+	case runRetryUnavailable:
+		return checkReaperTx(change.Actor)
 	case runstate.RunLaunchRejected:
 		award, err := checkLauncherActorTx(ctx, tx, team, row.ID, change.Actor)
 		if err != nil {

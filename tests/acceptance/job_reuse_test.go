@@ -21,14 +21,10 @@ import (
 	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
 )
 
-// safety: the one place that names the outcome run status gives a job whose earlier result stood in for its body.
-const reusedOutcome = "memoized"
-
 // TestJobReuse states when a job's earlier result may stand in for running the job. Each scenario
 // drives a built CLI and its own controller through real pipelines in a fixture repository, and
 // reads only what a user sees: which bodies ran, each job's outcome, and what the run reports.
-// The pipelines declare reuse in one helper of testdata/jobreuse/main.go. A scenario holding a
-// bug: note fails on main today; the others pin what already holds.
+// The pipelines declare reuse in one helper of testdata/jobreuse/main.go.
 func TestJobReuse(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the CLI and compiles real pipelines")
@@ -47,7 +43,6 @@ func TestJobReuse(t *testing.T) {
 		name string
 		run  func(*reuseFixture)
 	}{
-		{"an identical second run reuses the result and says so", reuseIdenticalRun},
 		{"changed pipeline code at the same commit runs the job", reuseChangedPipelineCode},
 		{"a branch with changed pipeline code does not borrow the default branch's result", reuseBranchChangedPipelineCode},
 		{"different arguments run the job", reuseDifferentArguments},
@@ -55,26 +50,10 @@ func TestJobReuse(t *testing.T) {
 		{"a result read while another job changed the tree is not reused", reuseTreeChangedByAnotherJob},
 		{"a body that changes its own input leaves nothing to reuse for the input it started from", reuseBodyChangesItsInput},
 		{"turning reuse off neither reads nor saves", reuseTurnedOff},
-		{"a step a predicate skipped runs once the predicate no longer skips", reuseSkippedStep},
-		{"retrying failed jobs runs a job whose upstream output changed", reuseRetryChangedUpstream},
-		{"retrying failed jobs runs an on-failure job again when its job fails again", reuseRetryOnFailure},
-		{"a plain local run at the same commit is not accepted as proof", reuseLocalRunIsNoProof},
-		{"uncommitted changes run the job and the run says why", reuseUncommittedChanges},
+		{"a step a predicate skipped runs once the predicate stops skipping", reuseSkippedStep},
 		{"a different author value runs the job", reuseDifferentAuthorValue},
 	} {
 		t.Run(scenario.name, func(t *testing.T) { scenario.run(newReuseFixture(t, root, cli)) })
-	}
-}
-
-func reuseIdenticalRun(f *reuseFixture) {
-	f.commit("fixture")
-	f.run("check").passed()
-	f.bodies("the first run", "check first")
-	second := f.run("check")
-	second.passed()
-	f.bodies("an identical second run", "check first")
-	if outcome := second.outcome("check"); outcome != reusedOutcome {
-		f.t.Fatalf("the second run did not say the result was reused: job outcome %q, want %q\n%s", outcome, reusedOutcome, second.report)
 	}
 }
 
@@ -84,7 +63,6 @@ func reuseChangedPipelineCode(f *reuseFixture) {
 	f.bodies("the passing pipeline code", "check first")
 	f.changePipelineBranch("tools")
 	changed := f.run("check", "--pipeline-ref", "tools")
-	// bug: on main the changed job is not run; the run passes on the result of the code it replaced.
 	f.bodies("pipeline code changed to fail, at the same commit and author value", "check first", "check changed")
 	changed.failed()
 }
@@ -101,7 +79,6 @@ func reuseBranchChangedPipelineCode(f *reuseFixture) {
 	f.changePipelineBranch("tools")
 	f.git("-C", f.repo, "checkout", "-q", "-b", "feature")
 	changed := f.run("check", "--pipeline-ref", "tools")
-	// bug: on main the branch's run passes on the default branch's result of the code it replaced.
 	f.bodies("a branch whose pipeline code now fails, where only the default branch passed", "check first", "check changed")
 	changed.failed()
 }
@@ -110,7 +87,6 @@ func reuseDifferentArguments(f *reuseFixture) {
 	f.commit("fixture")
 	f.run("check", "--", "--target", "staging").passed()
 	f.run("check", "--", "--target", "production").passed()
-	// bug: on main the second run reuses the result of the run that was given another argument.
 	f.bodies("runs given --target staging, then --target production", "check first", "check first")
 }
 
@@ -120,7 +96,6 @@ func reuseDifferentUpstreamOutput(f *reuseFixture) {
 	f.run("chain").passed()
 	f.set("produce", "two")
 	f.run("chain").passed()
-	// bug: on main the consuming job is not run for the new upstream output.
 	f.bodies("an upstream output of one, then two", "produce one", "consume one", "produce two", "consume two")
 }
 
@@ -154,7 +129,6 @@ func reuseTreeChangedByAnotherJob(f *reuseFixture) {
 		f.t.Log("the reading job saw the committed file although another job had changed the checkout, so its result may be reused")
 		return
 	}
-	// bug: on main the result computed from the other job's temporary change is reused for the commit.
 	f.bodies("a reading job that saw another job's temporary change, then a run of the unchanged commit", first[0], "read committed")
 }
 
@@ -164,20 +138,23 @@ func reuseBodyChangesItsInput(f *reuseFixture) {
 	f.bodies("the first run", "generate from committed")
 	f.git("-C", f.repo, "checkout", "-q", "--", "data.txt")
 	f.run("self-change").passed()
-	// bug: on main the result is saved for the input the body started from, though the body changed it.
 	f.bodies("a body that changed its own input, then a run with the input restored", "generate from committed", "generate from committed")
 }
 
 func reuseTurnedOff(f *reuseFixture) {
 	f.commit("fixture")
 	f.run("check").passed()
-	f.run("check", "--no-memo").passed()
+	off := f.run("check", "--no-memo")
+	off.passed()
+	const warning = "warning: --no-memo has no effect: result reuse is not available, so every job runs"
+	if said := strings.Count(off.report, warning); said != 1 {
+		f.t.Errorf("the run warned %d times that --no-memo has no effect, want once\n%s", said, off.report)
+	}
 	if got, want := f.ran(), []string{"check first", "check first"}; !slices.Equal(got, want) {
 		f.t.Errorf("a run with reuse turned off did not run a job whose result was saved: bodies %q, want %q", got, want)
 	}
 	f.run("check-again", "--no-memo").passed()
 	f.run("check-again").passed()
-	// bug: on main a run with reuse turned off still saves, and the next run reuses what it saved.
 	if got, want := f.ran()[2:], []string{"check-again first", "check-again first"}; !slices.Equal(got, want) {
 		f.t.Errorf("a normal run reused what a run with reuse turned off produced: bodies %q, want %q", got, want)
 	}
@@ -190,53 +167,8 @@ func reuseSkippedStep(f *reuseFixture) {
 	f.bodies("a run whose predicate skipped the publish step", "build")
 	f.set("publish", "run")
 	f.run("steps").passed()
-	// bug: on main the job that skipped its publish step is reused, so the step never runs.
 	if ran := f.ran(); !slices.Contains(ran, "publish") {
-		f.t.Fatalf("the publish step did not run once its predicate no longer skipped it: bodies %q", ran)
-	}
-}
-
-func reuseRetryChangedUpstream(f *reuseFixture) {
-	f.commit("fixture")
-	f.set("produce", "fail")
-	source := f.run("relay")
-	source.failed()
-	f.bodies("a run whose upstream failed and whose consumer found no output", "produce fail", "consume nothing")
-	f.set("produce", "two")
-	retry := f.retryFailed(source)
-	retry.passed()
-	// bug: on main the consumer's result from the failed upstream is copied into the retry.
-	f.bodies("a retry of the failed jobs in which the upstream now produces two", "produce fail", "consume nothing", "produce two", "consume two")
-}
-
-func reuseRetryOnFailure(f *reuseFixture) {
-	f.commit("fixture")
-	source := f.run("guarded")
-	source.failed()
-	f.bodies("a run whose deploy failed", "deploy", "rollback")
-	f.retryFailed(source).failed()
-	// bug: on main the earlier rollback is copied as a success though the deploy it guards failed again.
-	f.bodies("a retry of the failed jobs in which deploy fails again", "deploy", "rollback", "deploy", "rollback")
-}
-
-func reuseLocalRunIsNoProof(f *reuseFixture) {
-	f.commit("fixture")
-	f.set("produce", "one")
-	f.run("gate").passed()
-	f.run("reader").passed()
-	f.bodies("a reader asking for a proven run at its commit after a plain local run", "produce one", "proof found=false")
-}
-
-func reuseUncommittedChanges(f *reuseFixture) {
-	f.commit("fixture")
-	f.write(filepath.Join(f.repo, "data.txt"), "edited and not committed\n")
-	f.run("check").passed()
-	second := f.run("check")
-	second.passed()
-	// bug: on main the second run reuses a result from a checkout whose content no commit names.
-	f.bodies("two runs of a checkout with uncommitted changes", "check first", "check first")
-	if !strings.Contains(second.report, "uncommitted changes") {
-		f.t.Fatalf("the run did not say that uncommitted changes kept it from reusing the result:\n%s", second.report)
+		f.t.Fatalf("the publish step did not run once its predicate stopped skipping it: bodies %q", ran)
 	}
 }
 
@@ -324,7 +256,7 @@ func newReuseFixture(t *testing.T, root, cli string) *reuseFixture {
 	f.write(filepath.Join(pipeline, "go.sum"), string(sums))
 	var entries strings.Builder
 	entries.WriteString("pipelines:\n")
-	for _, name := range []string{"check", "check-again", "chain", "relay", "steps", "guarded", "shared-tree", "self-change", "gate", "reader"} {
+	for _, name := range []string{"check", "check-again", "chain", "steps", "shared-tree", "self-change"} {
 		fmt.Fprintf(&entries, "  - {name: %s, entrypoint: %s}\n", name, name)
 	}
 	f.write(filepath.Join(pipeline, "sparkwing.yaml"), entries.String())
@@ -431,7 +363,6 @@ type reuseRun struct {
 	id     string
 	status string
 	report string
-	jobs   map[string]string
 }
 
 func (f *reuseFixture) run(pipeline string, args ...string) reuseRun {
@@ -456,41 +387,19 @@ func (f *reuseFixture) run(pipeline string, args ...string) reuseRun {
 	return f.observe(started.RunID, "$ sparkwing "+strings.Join(command, " ")+"\n"+output)
 }
 
-func (f *reuseFixture) retryFailed(source reuseRun) reuseRun {
-	f.t.Helper()
-	output, err := f.sparkwing("runs", "retry", "--run", source.id, "--failed", "--agent", "none", "-o", "json")
-	var receipt struct {
-		RunID string `json:"run_id"`
-	}
-	if err != nil || json.Unmarshal([]byte(output), &receipt) != nil || receipt.RunID == "" {
-		f.t.Fatalf("retry the failed jobs of run %s: %v\n%s", source.id, err, output)
-	}
-	followed, _ := f.sparkwing("runs", "status", "--run", receipt.RunID, "--follow", "--timeout", "2m", "--poll", "250ms", "-o", "plain")
-	return f.observe(receipt.RunID, "$ sparkwing runs retry --failed\n"+output+followed)
-}
-
 func (f *reuseFixture) observe(id, output string) reuseRun {
 	f.t.Helper()
 	status, _ := f.sparkwing("runs", "status", "--run", id, "-o", "json")
 	logs, _ := f.sparkwing("runs", "logs", "--run", id, "-o", "plain")
 	var detail struct {
 		Status string `json:"status"`
-		Jobs   []struct {
-			ID      string `json:"id"`
-			Outcome string `json:"outcome"`
-		} `json:"jobs"`
 	}
 	if err := json.Unmarshal([]byte(status), &detail); err != nil {
 		f.t.Fatalf("status of run %s: %v\n%s", id, err, status)
 	}
-	run := reuseRun{f: f, id: id, status: detail.Status, jobs: map[string]string{}, report: output + "\n$ sparkwing runs status\n" + status + "\n$ sparkwing runs logs\n" + logs}
-	for _, job := range detail.Jobs {
-		run.jobs[job.ID] = job.Outcome
-	}
+	run := reuseRun{f: f, id: id, status: detail.Status, report: output + "\n$ sparkwing runs status\n" + status + "\n$ sparkwing runs logs\n" + logs}
 	return run
 }
-
-func (r reuseRun) outcome(job string) string { return r.jobs[job] }
 
 func (r reuseRun) passed() {
 	r.f.t.Helper()

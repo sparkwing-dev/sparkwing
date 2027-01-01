@@ -129,9 +129,9 @@ func claimantFactsTx(ctx context.Context, tx *storeTx, chain []authorityNode, re
 	return facts, nil
 }
 
-// safety: hostTrusted is the one rule for a host whose jobs may write the shared verified cache and
-// produce a pass sw.FromProvenRunAtCommit counts: a fresh host, or a machine an admin scoped to
-// repositories, which never takes asserted work that could leave HOME, GOFLAGS or a cache poisoned.
+// safety: hostTrusted is the one rule for a host whose jobs may write the shared verified cache:
+// a fresh host, or a machine an admin scoped to repositories, which never takes asserted work that
+// could leave HOME, GOFLAGS or a cache poisoned.
 func hostTrusted(chain []authorityNode, facts claimantFacts) bool {
 	return facts.FreshHost || chain[len(chain)-1].principal.Capability.Subject.Kind == capability.SubjectMachine && repositoryScoped(chain)
 }

@@ -28,8 +28,24 @@ options. The function is never called. Delete imports of
 `RunContext.NoMemo`, and in TypeScript the `files`, `repoFiles`, `tree`, `env`,
 `parts`, `constant`, `compose`, `ignore` and `noMemo` exports.
 
-Reading a reference made with `FromProvenRunAtCommit` fails. Remove the option
-and the check that depended on it, so the job always does its work.
+Reading a reference made with `FromProvenRunAtCommit` fails, through
+`ctx.latest` too. Remove the option and the check that depended on it, so the job
+always does its work.
+
+A host that implements `Services` from `sparkwing/runtime` drops the last
+argument of `Latest`.
+
+Before:
+
+```go
+Latest(ctx context.Context, pipeline, job string, maxAge time.Duration, fromAnyRun, fromProvenRun bool) (json.RawMessage, error)
+```
+
+After:
+
+```go
+Latest(ctx context.Context, pipeline, job string, maxAge time.Duration, fromAnyRun bool) (json.RawMessage, error)
+```
 
 ### Commands
 
@@ -37,13 +53,16 @@ and the check that depended on it, so the job always does its work.
   `sparkwing runs retry --run ID --all-jobs`.
 - `sparkwing pipeline trigger NAME --profile PROFILE --trusted` is refused. Use `--runner NAME` to run
   on your own runner.
-- `sparkwing run NAME --no-memo` does nothing and can be deleted from scripts.
+- `sparkwing run NAME --no-memo` warns that it has no effect. Delete it from
+  scripts.
 
 ### Runs recorded before the upgrade
 
 The store schema is unchanged and stored plans still decode. A job in a queued
-run that declares reuse runs. A retry of only the failed jobs that is queued
-during the upgrade runs every job.
+run that declares reuse runs. A retry of only the failed jobs that is queued or
+running when the new controller opens the store is marked failed, its unfinished
+jobs are cancelled and its error says that the retry is not available in this
+version. Start it again with `sparkwing runs retry --run ID --all-jobs`.
 
 ### API surface
 

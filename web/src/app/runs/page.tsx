@@ -6181,7 +6181,7 @@ function RetryButton({ runId, onDone, runNow = false, disabled = false }: {
         {
           label: "Rerun all",
           description:
-            "Re-execute every node from scratch, ignoring previous results.",
+            "Re-execute every node from scratch.",
           tone: "primary",
           disabled: loading || disabled,
           onSelect: () => submit(),

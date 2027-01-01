@@ -392,7 +392,7 @@ unsupported methods return `method_not_allowed` with `Allow: GET`.
 policy. It requires `expansion.submit`, the bound source job and generation,
 and a live owner or eval lease. Eval of a controller-dispatched run also
 requires that the controller still owns the run. The ended source claim cannot submit an expansion.
-A generator source can finish without a claim. In that case the owner must
+A generator source that finished without a claim is at generation 0. In that case the owner must
 explicitly send `"source_generation": 0`. Omitting the field or sending `null` is invalid.
 
 The body supplies `source_generation` and exactly one of `body` or `failure`.

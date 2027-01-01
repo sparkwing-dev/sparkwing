@@ -123,7 +123,7 @@ type ClosureSpec struct {
     Verify    string   `json:"verify,omitempty"`
     AfterRun  []string `json:"after_run,omitempty"`
     Generate  []string `json:"generate,omitempty"`
-    // MemoKey is accepted from stored plans and earlier SDKs and never evaluated.
+    // MemoKey is accepted so that stored plans decode, and is never evaluated.
     MemoKey string `json:"memo_key,omitempty"`
 }
 ```
@@ -504,7 +504,7 @@ type PipelineReference struct {
     Pipeline   string `json:"pipeline"`
     Job        string `json:"job"`
     FromAnyRun bool   `json:"from_any_run,omitempty"`
-    // FromProvenRun is accepted from stored plans and earlier SDKs and grants nothing.
+    // FromProvenRun is accepted so that stored plans decode, and grants nothing.
     FromProvenRun bool `json:"from_proven_run,omitempty"`
 }
 ```

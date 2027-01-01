@@ -133,19 +133,12 @@ func (c *consume) Work(w *sw.Work) (*sw.WorkStep, error) {
 	}), nil
 }
 
-type chain struct {
-	sw.Base
-	declared bool
-}
+type chain struct{ sw.Base }
 
-func (c chain) Plan(_ context.Context, plan *sw.Plan, _ sw.NoInputs, _ sw.RunContext) error {
+func (chain) Plan(_ context.Context, plan *sw.Plan, _ sw.NoInputs, _ sw.RunContext) error {
 	upstream := sw.Job(plan, "produce", &produce{})
 	downstream := sw.Job(plan, "consume", &consume{From: sw.RefTo[value](upstream)}).Needs(upstream)
-	if c.declared {
-		reusable(downstream)
-	} else {
-		upstream.ContinueOnError()
-	}
+	reusable(downstream)
 	return nil
 }
 
@@ -162,15 +155,6 @@ type steps struct{ sw.Base }
 
 func (steps) Plan(_ context.Context, plan *sw.Plan, _ sw.NoInputs, _ sw.RunContext) error {
 	reusable(sw.Job(plan, "release", release{}))
-	return nil
-}
-
-type guarded struct{ sw.Base }
-
-func (guarded) Plan(_ context.Context, plan *sw.Plan, _ sw.NoInputs, _ sw.RunContext) error {
-	sw.Job(plan, "deploy", func(context.Context) error {
-		return errors.Join(ran("deploy"), errors.New("deploy always fails"))
-	}).OnFailure("rollback", func(context.Context) error { return ran("rollback") })
 	return nil
 }
 
@@ -208,39 +192,12 @@ func (selfChange) Plan(_ context.Context, plan *sw.Plan, _ sw.NoInputs, _ sw.Run
 	return nil
 }
 
-type gate struct{ sw.Base }
-
-func (gate) Plan(_ context.Context, plan *sw.Plan, _ sw.NoInputs, _ sw.RunContext) error {
-	sw.Job(plan, "produce", &produce{})
-	return nil
-}
-
-type proofReader struct{ Proof sw.Ref[value] }
-
-func (r *proofReader) Work(w *sw.Work) (*sw.WorkStep, error) {
-	return sw.Step(w, "read", func(ctx context.Context) error {
-		_, found := r.Proof.TryGet(ctx)
-		return ran(fmt.Sprintf("proof found=%t", found))
-	}), nil
-}
-
-type reader struct{ sw.Base }
-
-func (reader) Plan(_ context.Context, plan *sw.Plan, _ sw.NoInputs, _ sw.RunContext) error {
-	sw.Job(plan, "read", &proofReader{Proof: sw.RefToLastRun[value]("gate", "produce", sw.FromProvenRunAtCommit())})
-	return nil
-}
-
 func main() {
 	sw.Register("check", func() sw.Pipeline[checkInputs] { return check{job: "check"} })
 	sw.Register("check-again", func() sw.Pipeline[checkInputs] { return check{job: "check-again"} })
-	sw.Register("chain", func() sw.Pipeline[sw.NoInputs] { return chain{declared: true} })
-	sw.Register("relay", func() sw.Pipeline[sw.NoInputs] { return chain{} })
+	sw.Register("chain", func() sw.Pipeline[sw.NoInputs] { return chain{} })
 	sw.Register("steps", func() sw.Pipeline[sw.NoInputs] { return steps{} })
-	sw.Register("guarded", func() sw.Pipeline[sw.NoInputs] { return guarded{} })
 	sw.Register("shared-tree", func() sw.Pipeline[sw.NoInputs] { return sharedTree{} })
 	sw.Register("self-change", func() sw.Pipeline[sw.NoInputs] { return selfChange{} })
-	sw.Register("gate", func() sw.Pipeline[sw.NoInputs] { return gate{} })
-	sw.Register("reader", func() sw.Pipeline[sw.NoInputs] { return reader{} })
 	sw.Main()
 }

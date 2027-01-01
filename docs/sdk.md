@@ -159,11 +159,11 @@ inside callbacks. A reconstruction mismatch fails with `plan_drift` before the
 body starts.
 
 TypeScript's `run` (the second `plan` argument, also `ctx.run` in callbacks)
-has `id`, `pipeline`, `args`, `git`, `trigger`, `dryRun`, `noMemo`, `startedAt`
+has `id`, `pipeline`, `args`, `git`, `trigger`, `dryRun`, `startedAt`
 and `runner`.
 
 `RunContext` contains `RunID`, `Pipeline`, `Git`, `Trigger`, `StartedAt`, `DryRun`,
-`NoMemo`, `StartAt` and `StopAt`. These are the host's run snapshot. `StartAt`
+`StartAt` and `StopAt`. These are the host's run snapshot. `StartAt`
 and `StopAt` hold the `--start-at` and `--stop-at` step bounds when the host
 forwards them, so a `Plan` can refuse a selection it cannot honor. A host that does
 not forward them leaves both empty. `sw.Inputs[T](ctx)` reads typed
@@ -270,7 +270,7 @@ plan.job("release", () => undefined).needs(builds);
 
 Final outcomes are `sw.Success`, `sw.Failed`, `sw.Cancelled`, `sw.Skipped`,
 `sw.Superseded` and `sw.Memoized`. Their wire values use snake_case. Nothing
-produces `sw.Memoized`; it appears only on runs recorded by earlier versions. A separate
+produces `sw.Memoized`. A separate
 reason distinguishes conditions such as a concurrency skip.
 
 ## Typed outputs and references

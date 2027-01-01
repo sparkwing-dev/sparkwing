@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -14,8 +13,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/stdlib"
-
-	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 )
 
 // DB exposes the store's own pool to this package's tests.
@@ -68,32 +65,6 @@ func (o *Operator) TestOnlyCreateTeam(ctx context.Context, team Team) error {
 
 // CloudSizeLabelSQL exposes the claim query's size-label rule to the dialect parity test.
 var CloudSizeLabelSQL = cloudSizeLabelSQL
-
-// TestOnlySeedSealedRun inserts a successful executed run with a sealed
-// provenance, options and submitted environment names, bypassing intake.
-func (t *Tenant) TestOnlySeedSealedRun(ctx context.Context, id, pipeline string, repo runspec.RepoKey, sha string, provenance runspec.Provenance, options runspec.Options, finished time.Time, env ...string) error {
-	request := runspec.Request{Pipeline: pipeline, Git: runspec.Git{SHA: sha, Repository: runspec.Repository{Key: repo}}, Options: options, Env: runspec.EnvSnapshot{Names: env}}
-	body, err := json.Marshal(runspec.SealedRequest{Version: 1, Request: request, Provenance: provenance, ProofEligible: request.ProofEligible()})
-	if err != nil {
-		return err
-	}
-	return t.s.inTx(ctx, func(tx *storeTx) error {
-		_, err := tx.execContext(ctx, `INSERT INTO runs(team,id,number,pipeline,status,request_json,request_hash,request_sealed_at,git_sha,provenance_sha,repo_key,dispatch,intake_mode,created_subject_kind,created_principal,created_at,started_at,finished_at,log_retention_class,log_retention_days)
-			SELECT ?,?,COALESCE(MAX(number),0)+1,?,'success',?,?,1,?,?,?,'host','execute','account','fixture',?,?,?,'r30',30 FROM runs WHERE team=?`,
-			t.team, id, pipeline, body, id, sha, provenance.SHA(), string(repo), finished.UnixNano(), finished.UnixNano(), finished.UnixNano(), t.team)
-		return err
-	})
-}
-
-// TestOnlySeedNode inserts a finished node with outcome into an existing run,
-// recording whether it ran on a trusted host.
-func (t *Tenant) TestOnlySeedNode(ctx context.Context, runID, nodeID, outcome string, trustedHost bool) error {
-	return t.s.inTx(ctx, func(tx *storeTx) error {
-		_, err := tx.execContext(ctx, `INSERT INTO nodes(team,run_id,node_id,status,outcome,finished_at,spec_json,execution_json,trusted_host) VALUES (?,?,?,'done',?,1,?,?,?)`,
-			t.team, runID, nodeID, outcome, []byte(`{"id":"`+nodeID+`"}`), []byte(`{}`), boolInt(trustedHost))
-		return err
-	})
-}
 
 // ExecRawForTest runs statement against the database without opening it as a
 // store, so the store's own open cannot upgrade or refuse it first.

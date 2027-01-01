@@ -2,7 +2,7 @@ import { jsonValue } from "./protocol.ts";
 import { argument } from "./describe.ts";
 import { posix } from "node:path";
 import type * as API from "../index.d.ts";
-import { failure, SDKError } from "./errors.ts";
+import { failure, provenRunUnavailable, SDKError } from "./errors.ts";
 import type { ClosureSpec, ConcurrencySpec, JobSpec, PlanDoc, StepSpec } from "./plan-wire.ts";
 
 function unique(values: readonly string[]): string[] {
@@ -736,11 +736,7 @@ export function refTo<T>(job: API.Job<T>): API.Ref<T> {
 }
 export function refToLastRun<T>(pipeline: string, jobId: string, options: API.RefOptions = {}): API.PipelineRef<T> {
 
-  // safety: a proven reference must fail rather than read another run.
-  const read = (ctx: API.Context): Promise<T> =>
-    options.fromProvenRunAtCommit
-      ? Promise.reject(failure("sdk_error", "fromProvenRunAtCommit: looking up a run proven at this commit is not available in this version"))
-      : ctx.latest(ref);
+  const read = (ctx: API.Context): Promise<T> => (options.fromProvenRunAtCommit ? Promise.reject(provenRunUnavailable()) : ctx.latest(ref));
   const ref: API.PipelineRef<T> = {
     pipeline,
     jobId,

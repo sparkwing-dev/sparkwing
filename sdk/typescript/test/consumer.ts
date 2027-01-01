@@ -121,7 +121,7 @@ async function contextSurface(ctx: Context) {
 void contextSurface;
 // @ts-expect-error Removed runtime plumbing is not part of the public SDK.
 import { NodeRoutes } from "@sparkwing/sdk";
-// @ts-expect-error Result reuse is memo, and the old cache alias is removed.
+// @ts-expect-error The memoize alias is not part of the public SDK.
 job.memoize(() => "key");
 // @ts-expect-error Approval bodies and before hooks are removed.
 plan.approval("control").beforeRun(() => {});

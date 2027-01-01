@@ -287,7 +287,7 @@ works. Local CI uses the controller on your machine.
 On a terminal, each line of a run's output starts with its job, as in
 `test | running tests`. A failed run ends with a block that names each failed
 job, its step and its error, followed by the commands to read the job's log
-and retry the failed jobs:
+and retry the run:
 
 ```text
 test failed in step unit:

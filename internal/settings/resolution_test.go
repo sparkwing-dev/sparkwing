@@ -231,7 +231,7 @@ func TestAcceptedSettingsIgnoreLocalHost(t *testing.T) {
 }
 
 func TestIntakePreservesExplicitRequestSettings(t *testing.T) {
-	values := Values{Options: runspec.Options{ClaimWait: present(time.Hour), AdmissionClass: present("batch"), Checkout: sourceSetting(nodewire.SourceSpec{Tags: ptr(true)}, Origin{}), JobDefaults: runspec.JobExecutionSettings{Retry: present(0), Timeout: present(time.Minute), MemoTTL: present(time.Hour), ApprovalWait: present(time.Duration(0)), NoProgressTimeout: present(time.Duration(0)), RetryBackoff: present(time.Duration(0))}}}
+	values := Values{Options: runspec.Options{ClaimWait: present(time.Hour), AdmissionClass: present("batch"), Checkout: sourceSetting(nodewire.SourceSpec{Tags: ptr(true)}, Origin{}), JobDefaults: runspec.JobExecutionSettings{Retry: present(0), Timeout: present(time.Minute), ApprovalWait: present(time.Duration(0)), NoProgressTimeout: present(time.Duration(0)), RetryBackoff: present(time.Duration(0))}}}
 	options, err := ResolveRequest(Inputs{Context: Context{Submitter: true, NumCPU: 4, Local: true}, Sealed: values})
 	if err != nil {
 		t.Fatal(err)

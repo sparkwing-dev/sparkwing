@@ -5831,8 +5831,7 @@ components:
           $ref: '#/components/schemas/internal.runspec.Setting...github.com.sparkwing-dev.sparkwing.sparkwing.protocol.SourceSpec.'
         claim_wait:
           $ref: '#/components/schemas/internal.runspec.Setting.time.Duration.'
-        memo_ttl:
-          $ref: '#/components/schemas/internal.runspec.Setting.time.Duration.'
+        memo_ttl: {}
         owner_execution_timeout:
           $ref: '#/components/schemas/internal.runspec.Setting.time.Duration.'
         priority:
@@ -5844,7 +5843,6 @@ components:
         - owner_execution_timeout
         - claim_wait
         - retry
-        - memo_ttl
         - allowed_admission_classes
         - allowed_sources
       type: object
@@ -6115,8 +6113,7 @@ components:
             - type: "null"
         cores:
           type: number
-        memo_ttl:
-          $ref: '#/components/schemas/internal.runspec.Setting.time.Duration.'
+        memo_ttl: {}
         memory_bytes:
           type: integer
         no_progress_timeout:
@@ -6138,7 +6135,6 @@ components:
         - approval_wait
         - retry
         - retry_backoff
-        - memo_ttl
         - requires
         - prefers
       type: object
@@ -6384,8 +6380,7 @@ components:
           $ref: '#/components/schemas/internal.runspec.Setting.bool.'
         job_defaults:
           $ref: '#/components/schemas/internal.runspec.JobExecutionSettings'
-        no_memo:
-          $ref: '#/components/schemas/internal.runspec.Setting.bool.'
+        no_memo: {}
         only:
           $ref: '#/components/schemas/internal.runspec.Setting.string.'
         output:
@@ -6431,7 +6426,6 @@ components:
         - stop_at
         - only
         - dry_run
-        - no_memo
         - allow_risk
         - workers
         - output

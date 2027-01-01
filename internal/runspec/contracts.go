@@ -259,6 +259,9 @@ type CheckoutPolicy struct {
 	Origins map[string]SettingOrigin `json:"origins"`
 }
 
+// safety: stored seals hash the fields of this type, so they must decode and encode unchanged.
+type sealedOnly = json.RawMessage
+
 // JobExecutionSettings is frozen independently of the declaration used for code reconstruction.
 // An unset timeout means no job-specific bound; owner deadlines remain independent.
 type JobExecutionSettings struct {
@@ -268,7 +271,7 @@ type JobExecutionSettings struct {
 	ApprovalWait      Setting[time.Duration] `json:"approval_wait"`
 	Retry             Setting[int]           `json:"retry"`
 	RetryBackoff      Setting[time.Duration] `json:"retry_backoff"`
-	MemoTTL           Setting[time.Duration] `json:"memo_ttl"`
+	MemoTTL           sealedOnly             `json:"memo_ttl,omitempty"`
 	Requires          Setting[[]string]      `json:"requires"`
 	Prefers           Setting[[]string]      `json:"prefers"`
 	// Cores is the job's declared core request; zero leaves local admission's default.
@@ -340,7 +343,7 @@ type Options struct {
 	StopAt                Setting[string]          `json:"stop_at"`
 	Only                  Setting[string]          `json:"only"`
 	DryRun                Setting[bool]            `json:"dry_run"`
-	NoMemo                Setting[bool]            `json:"no_memo"`
+	NoMemo                sealedOnly               `json:"no_memo,omitempty"`
 	AllowRisk             Setting[[]string]        `json:"allow_risk"`
 	Workers               Setting[int]             `json:"workers"`
 	Output                Setting[string]          `json:"output"`
@@ -361,7 +364,7 @@ type Ceilings struct {
 	OwnerExecutionTimeout   Setting[time.Duration]         `json:"owner_execution_timeout"`
 	ClaimWait               Setting[time.Duration]         `json:"claim_wait"`
 	Retry                   Setting[int]                   `json:"retry"`
-	MemoTTL                 Setting[time.Duration]         `json:"memo_ttl"`
+	MemoTTL                 sealedOnly                     `json:"memo_ttl,omitempty"`
 	AllowedAdmissionClasses Setting[[]string]              `json:"allowed_admission_classes"`
 	AllowedSources          Setting[[]nodewire.SourceSpec] `json:"allowed_sources"`
 }

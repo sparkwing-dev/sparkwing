@@ -125,7 +125,6 @@ func TestNativeChildrenUseTheirOwnJobAndStepSelections(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			options := tc.options
-			options.NoMemo = runspec.Setting[bool]{Optional: runspec.Optional[bool]{Set: true, Value: true}}
 			transport := testEngine(t, func(request *http.Request) (*http.Response, error) {
 				var body struct {
 					Request runspec.Request `json:"request"`
@@ -136,9 +135,6 @@ func TestNativeChildrenUseTheirOwnJobAndStepSelections(t *testing.T) {
 				got := body.Request.Options
 				if got.Only.Set || got.StartAt.Set || got.StopAt.Set {
 					t.Errorf("child inherited parent selectors: only=%+v, start=%+v, stop=%+v", got.Only, got.StartAt, got.StopAt)
-				}
-				if !got.NoMemo.Set || !got.NoMemo.Value {
-					t.Error("child lost the inherited memo preference")
 				}
 				response, err := json.Marshal(controllerwire.CreateRunResponse{RunID: "child", Number: 2})
 				return engineResponse(http.StatusCreated, string(response)), err

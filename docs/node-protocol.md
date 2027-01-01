@@ -146,7 +146,7 @@ incomplete, the withheld-output notice for every other pipeline names
 `plan.pipeline` names the SDK registration key, which is the YAML `entrypoint`.
 `args` is an explicit object, including `{}` when empty. `run` requires `run_id`
 and `pipeline`; `run.pipeline` is the invoked YAML pipeline name.
-Optional context includes `git`, `trigger`, `started_at`, `dry_run`, `no_memo`,
+Optional context includes `git`, `trigger`, `started_at`, `dry_run`,
 `start_at` and `stop_at`. The last two carry the run's step bounds, omitted when unset.
 
 The host selects the argument schema by registration key. For YAML
@@ -161,7 +161,7 @@ jobs reconstruct their ancestor generator chain from recorded outputs under the
 same rule. Reconstruction cannot change persisted topology.
 
 ```text
--> {"id":"4","op":"plan","pipeline":"ship","args":{"target":"staging"},"run":{"run_id":"r1","pipeline":"ship","dry_run":false,"no_memo":false}}
+-> {"id":"4","op":"plan","pipeline":"ship","args":{"target":"staging"},"run":{"run_id":"r1","pipeline":"ship","dry_run":false}}
 <- {"reply":"4","ok":true,"result":{"jobs":[{"id":"build","steps":[{"id":"compile"},{"id":"test","needs":["compile"]}],"result_step":"test"},{"id":"deploy","deps":["build"],"retry":{"attempts":1,"backoff_ms":1000},"timeout_ms":600000,"steps":[{"id":"apply"}]}]}}
 ```
 
@@ -187,7 +187,7 @@ Each job is flat:
 | `closures`, `skip_if_budget_ms` | Opaque callback IDs and condition budget |
 | `approval` | Manual decision with message, timeout and timeout policy |
 | `caches`, `artifacts`, `consumes`, `pipeline_refs` | Files and declared read edges |
-| `memo` | `true` when the job declares a memo; the job still runs every time |
+| `memo` | An object, present when the job declares a memo; the job still runs every time |
 | `children` | Allowed child targets, each with `pipeline` and optional `repository` |
 | `env`, `requires`, `prefers`, `inline`, `concurrency` | Execution declarations |
 
@@ -268,7 +268,7 @@ Body outcomes are `success` or `failed`. A body error, panic or output encoding
 failure returns `ok: true` with a failed result. Failure to invoke the body
 returns `ok: false`. Persisted job outcomes also include `cancelled`, `skipped`,
 `superseded` and `memoized`, with a separate reason. Nothing produces
-`memoized`; it appears only on runs recorded by earlier versions.
+`memoized`.
 
 Application retries advance the attempt ordinal under the same claim. Lease-loss
 recovery uses a separate disruption allowance.

@@ -457,7 +457,7 @@ func retryIntakeTx(ctx context.Context, tx *storeTx, team Team, request IntakeRe
 	switch request.RetryMode {
 	case "all":
 	case "failed", "":
-		return admittedSnapshot{}, authorityError(hosterr.CapabilityUnsupported, "retrying only the failed jobs of a run is not available in this version; nothing was retried. Retry all jobs with sparkwing runs retry --all-jobs")
+		return admittedSnapshot{}, authorityError(hosterr.CapabilityUnsupported, partialRetryUnavailable+"; nothing was retried. "+retryAllJobsAdvice)
 	default:
 		return admittedSnapshot{}, authorityError(apierr.BadRequest, "unknown retry mode")
 	}

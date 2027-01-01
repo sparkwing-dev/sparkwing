@@ -113,7 +113,7 @@ func (s *routeServices) Output(ctx context.Context, job string) (json.RawMessage
 	return out.Output, err
 }
 
-func (s *routeServices) Latest(ctx context.Context, pipeline, job string, age time.Duration, fromAnyRun, _ bool) (json.RawMessage, error) {
+func (s *routeServices) Latest(ctx context.Context, pipeline, job string, age time.Duration, fromAnyRun bool) (json.RawMessage, error) {
 	var out struct {
 		Output json.RawMessage `json:"output"`
 	}

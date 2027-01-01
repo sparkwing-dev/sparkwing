@@ -182,9 +182,7 @@ they cannot drift between publish and stage.
 Local runs store artifacts in their local blob store. Explicit
 `--cache-from PROFILE` access reads authorized remote records without writing
 them. Staging checks blob and manifest
-digests and fails when cached bytes are missing or corrupt. A
-coalesce leader without a required artifact manifest, or whose manifest or
-any file it lists is gone from the store, is a miss and rebuilds the producer.
+digests and fails when cached bytes are missing or corrupt.
 
 Artifacts flow the same way wherever a node runs. In a local run each
 node process captures and stages against its working directory, which

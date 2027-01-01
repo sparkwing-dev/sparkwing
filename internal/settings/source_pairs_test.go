@@ -106,7 +106,7 @@ func setFixture(values *Values, field string, value any) {
 	}
 	root := reflect.ValueOf(values).Elem()
 	switch field {
-	case "Timeout", "NoProgressTimeout", "RetryBackoff", "ApprovalWait", "Retry", "MemoTTL":
+	case "Timeout", "NoProgressTimeout", "RetryBackoff", "ApprovalWait", "Retry":
 		root = root.FieldByName("JobDefaults")
 	}
 	target := root.FieldByName(field)

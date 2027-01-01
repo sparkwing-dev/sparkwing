@@ -1,6 +1,6 @@
 import { parseJSON } from "./json.ts";
 import type { Annotation, ChildOptions, CleanupRegistration, CleanupSpec, PipelineRef } from "../index.d.ts";
-import { decodeError, failure, object, string } from "./errors.ts";
+import { decodeError, failure, object, provenRunUnavailable, string } from "./errors.ts";
 import { assertExecution } from "./scope.ts";
 
 export interface ProcessRoutes {
@@ -110,6 +110,7 @@ export class NodeRoutes implements HostServices {
     return data.output as T;
   }
   async latest<T>(ref: PipelineRef<T>, signal: AbortSignal): Promise<T> {
+    if (ref.fromProvenRunAtCommit) throw provenRunUnavailable();
     const query = new URLSearchParams({ job: ref.jobId });
     if (ref.fromAnyRun) query.set("from_any_run", "true");
     if (ref.maxAgeMs !== undefined) query.set("max_age_ms", String(ref.maxAgeMs));

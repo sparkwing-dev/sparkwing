@@ -365,6 +365,9 @@ func openSQL(ctx context.Context, driver, dsn string, dialect Dialect, path stri
 	if err := s.configurePolicyOptions(ctx, opts); err != nil {
 		return nil, errors.Join(err, s.Close())
 	}
+	if err := s.AsOperator().failSavedPartialRetries(ctx); err != nil {
+		return nil, errors.Join(err, s.Close())
+	}
 	return s, nil
 }
 

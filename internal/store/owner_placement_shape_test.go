@@ -39,7 +39,6 @@ func OwnerPlacementShapeKey(t *testing.T, open func(*testing.T) *Store) {
 		"approval wait":       setting("approval_wait", time.Hour),
 		"retry":               setting("retry", 3),
 		"retry backoff":       setting("retry_backoff", time.Second),
-		"memo ttl":            setting("memo_ttl", time.Hour),
 		"cores":               func(s map[string]any) { s["cores"] = 0.25 },
 		"cores omitted":       func(s map[string]any) { delete(s, "cores") },
 		"requires origin":     origin("requires", "repository.requires"),

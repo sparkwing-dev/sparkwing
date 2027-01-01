@@ -114,7 +114,7 @@ Services is the request-scoped host boundary shared by the real and fake transpo
 type Services interface {
     Secret(context.Context, string) (string, bool, error)
     Output(context.Context, string) (json.RawMessage, error)
-    Latest(ctx context.Context, pipeline, job string, maxAge time.Duration, fromAnyRun, fromProvenRun bool) (json.RawMessage, error)
+    Latest(ctx context.Context, pipeline, job string, maxAge time.Duration, fromAnyRun bool) (json.RawMessage, error)
     RunPipeline(context.Context, ChildRequest) (json.RawMessage, error)
     OIDC(context.Context, string) (string, error)
     Mask(context.Context, string) error

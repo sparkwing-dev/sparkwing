@@ -1091,3 +1091,58 @@ func (*executorStore) MayStart(context.Context, runstate.CapacityBinding, runsta
 func (*executorStore) RelinquishStart(context.Context, runstate.CapacityBinding, runstate.Actor) error {
 	return errors.New("unexpected provisional award relinquishment")
 }
+
+func TestNodeExecutorSaysOnceThatAReuseDeclarationDoesNotApply(t *testing.T) {
+	input, s, deps, processes := executorFixture(t)
+	executorRetryBudget(t, &input, s, 1)
+	job := nodewire.JobSpec{ID: "build", Steps: []nodewire.StepSpec{{ID: "body"}}, Memo: &nodewire.MemoSpec{}}
+	plan := nodewire.PlanDoc{Jobs: []nodewire.JobSpec{job}}
+	planHash, err := runspec.CanonicalHash(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobHash, err := runspec.CanonicalHash(job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec runspec.Spec
+	if err := json.Unmarshal(input.Accepted.Spec, &spec); err != nil {
+		t.Fatal(err)
+	}
+	spec.PlanHash = planHash
+	input.Accepted.Spec, _ = json.Marshal(spec)
+	input.Accepted.Plan, input.Accepted.PlanHash, input.SpecHash = plan, string(planHash), string(jobHash)
+	s.accepted = &input.Accepted
+	s.row.Spec, _ = json.Marshal(job)
+	s.row.SpecHash = string(jobHash)
+	start := deps.Start
+	deps.Start = func(ctx context.Context, in NodeInput, activity ExecutorActivity) (ExecutorProcess, error) {
+		process, err := start(ctx, in, activity)
+		p := process.(*executorProcess)
+		p.plan = plan
+		if len(*processes) == 1 {
+			p.result.Outcome = "failed"
+		}
+		return p, err
+	}
+	said := 0
+	var mu sync.Mutex
+	deps.Log = func(_ context.Context, _ NodeInput, line nodewire.FrameLog) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if line.Message == "result reuse is not available, so this job ran" {
+			said++
+		}
+		return nil
+	}
+	host, err := NewNodeExecutor(deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.Execute(t.Context(), input); err != nil {
+		t.Fatal(err)
+	}
+	if len(*processes) != 2 || said != 1 {
+		t.Fatalf("attempts = %d, notices = %d; want two attempts and one notice", len(*processes), said)
+	}
+}

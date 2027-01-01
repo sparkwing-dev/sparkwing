@@ -98,8 +98,8 @@ func consoleRunFixture(t *testing.T) *consoleRun {
 	c.execute(t, "build", nil, controllerwire.JobResult{Outcome: "failed", MaskedError: "install source entry: ./pipeline.go:3:9: cannot use *** as int value"})
 	c.execute(t, "notify", nil, controllerwire.JobResult{Outcome: "success"})
 	c.execute(t, "test", c.retriedTest, controllerwire.JobResult{Outcome: "success"})
-	// hack: only retry intake writes a retry selection, and it needs a whole source run to read from.
-	engineSQL(t, e.Store, `UPDATE runs SET lineage_json=? WHERE team='acme' AND id='run-jobs'`, []byte(`{"retry_of":"run-earlier","retry":{"mode":"failed","results":{"lint":{"Ref":{"run_id":"run-earlier","node_id":"lint"},"StateSeq":3}}},"admission_key":"capability:fixture","admission_subject":{"kind":"account","id":"account"}}`))
+	// hack: only retry intake writes a retry lineage, and it needs a whole source run to read from.
+	engineSQL(t, e.Store, `UPDATE runs SET lineage_json=? WHERE team='acme' AND id='run-jobs'`, []byte(`{"retry_of":"run-earlier","admission_key":"capability:fixture","admission_subject":{"kind":"account","id":"account"}}`))
 	return c
 }
 

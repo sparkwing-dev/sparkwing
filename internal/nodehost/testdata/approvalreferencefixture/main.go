@@ -31,7 +31,7 @@ func (operations) RunStep(context.Context, any, nodewire.Request) (nodewire.RunR
 }
 
 func (operations) Eval(ctx context.Context, _ any, _ nodewire.Request) (nodewire.EvalResult, error) {
-	value, err := sdkserve.ServicesFrom(ctx).Latest(ctx, "upstream", "artifact", 0, false, false)
+	value, err := sdkserve.ServicesFrom(ctx).Latest(ctx, "upstream", "artifact", 0, false)
 	return nodewire.EvalResult{Value: value}, err
 }
 

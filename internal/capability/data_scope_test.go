@@ -22,7 +22,7 @@ func TestDataRefScope(t *testing.T) {
 	p.Capability.Grants = append(p.Capability.Grants, DataWrite)
 	p.Capability.Data = &DataScope{Use: DataClaim, RepositoryKey: "github.com/team/repo", RunID: "run", NodeID: "job", Generation: 2, Attempt: 1, WriteRef: "manual:main", ReadRefs: []string{"manual:main", "main"}}
 	a := Authorized{Principal: p, Binding: p.Capability.Binding, Target: Target{Team: "team"}, Access: AccessRule{Grants: []Grant{DataWrite}, Binding: BindData, Liveness: LiveSensitive}}
-	target := DataTarget{Operation: DataRecord, RunID: "run", NodeID: "job", Generation: 2, Attempt: 1, RecordKind: "memo", RecordScope: "manual:main", RecordName: "job-hash"}
+	target := DataTarget{Operation: DataRecord, RunID: "run", NodeID: "job", Generation: 2, Attempt: 1, RecordKind: "output", RecordScope: "manual:main", RecordName: "name"}
 	calls := 0
 	edges := dataCheck(func(context.Context, Authorized, DataTarget) error { calls++; return nil })
 	if err := AuthorizeData(context.Background(), edges, a, target); err != nil {

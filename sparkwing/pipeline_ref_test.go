@@ -158,3 +158,16 @@ func TestRefToLastRunFromAnyRunIsDeclaredAndResolved(t *testing.T) {
 		t.Fatal("reference defaults to any run")
 	}
 }
+
+func TestRefFromProvenRunAtCommitRefusesToRead(t *testing.T) {
+	defer func() {
+		msg, _ := recover().(string)
+		if !strings.Contains(msg, "looking up a run proven at this commit is not available in this version") {
+			t.Fatalf("reading a proven reference said %q", msg)
+		}
+	}()
+	resolver := &stubResolver{data: []byte(`{}`)}
+	ctx := context.WithValue(context.Background(), keyPipelineResolver, resolver)
+	RefToLastRun[buildOut]("build", "artifact", FromProvenRunAtCommit()).Get(ctx)
+	t.Fatal("a proven reference read a run")
+}

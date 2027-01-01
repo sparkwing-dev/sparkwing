@@ -541,8 +541,7 @@ batches. PostgreSQL rechecks each candidate after acquiring its blob lock.
 Record expiry and reachability GC replace `ExpiredOutputRuns`,
 `ReleaseRunOutputs` and `ForgetRunOutputs`. The controller's output-key sweep
 and its separate `output_runs` and `output_tombstones` bookkeeping are removed.
-Copied output records keep their bytes and manifest members after the source
-run is deleted. Collection removes the graph after its last record disappears.
+Collection removes the graph after its last record disappears.
 Records and live receipts root the graph, including transitive manifest members.
 Collection waits `limits.BlobGCGrace`, takes the same blob lock as writers,
 rechecks reachability and sets the tombstone's `collecting_at` before it commits.
