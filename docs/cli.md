@@ -102,7 +102,7 @@ The invoked alias remains visible to author code. `--allow-risk` authorizes
 declared risk labels. The accepted request retains those permissions, including
 through retry. Raw secret arguments never enter previews or public receipts.
 
-`runs retry` requires `--failed` or `--all-jobs` and uses persisted seals. The
+`runs retry` takes `--all-jobs`, refuses `--failed` and uses persisted seals. The
 caller cannot replace the original source, risk permissions or captured
 environment. Local, detached and initial-trigger execution still need their
 final native bindings. See [rewrite integration](architecture.md).

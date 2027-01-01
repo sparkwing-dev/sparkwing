@@ -34,8 +34,6 @@ func TestProtocolSchemaContract(t *testing.T) {
 		{"zero_concurrency", "describe", "plan", `{"jobs":[],"concurrency":[{"group":"deploy","capacity":0}]}`, false},
 		{"retry_boundary", "describe", "plan", `{"jobs":[{"id":"build","retry":{"attempts":10}}]}`, true},
 		{"retry_exceeded", "describe", "plan", `{"jobs":[{"id":"build","retry":{"attempts":11}}]}`, false},
-		{"memo_boundary", "describe", "plan", `{"jobs":[{"id":"build","memo":{"ttl_ms":2592000000}}]}`, true},
-		{"memo_exceeded", "describe", "plan", `{"jobs":[{"id":"build","memo":{"ttl_ms":2592000001}}]}`, false},
 		{"explicit_false", "describe", "plan", `{"jobs":[],"source":{"full_history":false,"tags":false}}`, true},
 		{"null_optional", "describe", "plan", `{"jobs":[],"source":{"tags":null}}`, false},
 		{"annotation_range", "node-protocol", "annotationRequest", `{"level":"warn","message":"check","line":1,"end_line":2,"column":1,"step":"run"}`, true},

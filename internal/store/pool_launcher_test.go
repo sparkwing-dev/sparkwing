@@ -249,7 +249,7 @@ func TestRemovedPoolRuleCutsOffRetriesOfVerifiedRuns(t *testing.T) {
 	s := f.tenant.s
 	retry := func(key string) string {
 		t.Helper()
-		result, err := f.tenant.AdmitRun(ctx, IntakeRequest{Authority: f.input.Authority, IdempotencyKey: key, Request: runspec.Request{Pipeline: "p", Lineage: runspec.Lineage{RetryOf: f.admitted.RunID}}})
+		result, err := f.tenant.AdmitRun(ctx, IntakeRequest{RetryMode: "all", Authority: f.input.Authority, IdempotencyKey: key, Request: runspec.Request{Pipeline: "p", Lineage: runspec.Lineage{RetryOf: f.admitted.RunID}}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -310,7 +310,7 @@ func TestRemovedPoolRuleIsNotBypassedThroughAnotherPool(t *testing.T) {
 	if err := s.AsOperator().CheckBinding(ctx, principal, capability.BindDeclaredSecret, capability.Target{Team: "a", SecretName: "DEPLOY"}); err == nil {
 		t.Fatal("a removed pool rule still released the reserved secret")
 	}
-	late, err := f.tenant.AdmitRun(ctx, IntakeRequest{Authority: f.input.Authority, IdempotencyKey: "late", Request: runspec.Request{Pipeline: "p", Lineage: runspec.Lineage{RetryOf: f.admitted.RunID}}})
+	late, err := f.tenant.AdmitRun(ctx, IntakeRequest{RetryMode: "all", Authority: f.input.Authority, IdempotencyKey: "late", Request: runspec.Request{Pipeline: "p", Lineage: runspec.Lineage{RetryOf: f.admitted.RunID}}})
 	if err != nil {
 		t.Fatal(err)
 	}

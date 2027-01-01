@@ -41,13 +41,13 @@ func testDataClient(t *testing.T, transport dataTransport) (blob.DataSigner, blo
 }
 
 func TestDataClientAcceptsServerSelectedVerifiedDefaultRef(t *testing.T) {
-	key := blob.RecordKey{Team: "team", Kind: blob.KindMemo, Name: "output", Scope: blob.Scope{Repo: "gh:42", Pipeline: "ci", Job: "build", Key: "hash"}}
+	key := blob.RecordKey{Team: "team", Kind: blob.KindDepcache, Name: "output", Scope: blob.Scope{Repo: "gh:42", Pipeline: "ci", Job: "build", Key: "hash"}}
 	_, records := testDataClient(t, func(r *http.Request) (*http.Response, error) {
 		if r.URL.Query().Get("verified_default_only") != "true" {
 			t.Fatal("lookup lost its verified-default selection")
 		}
 		return dataResponse(t, wire.DataRecordLookupResult{Found: true, VerifiedDefault: true, Record: &wire.DataRecord{
-			Kind: blob.KindMemo, Repo: "gh:42", Ref: "main", Pipeline: "ci", Job: "build", Key: "hash", Name: "output", Digest: "digest",
+			Kind: blob.KindDepcache, Repo: "gh:42", Ref: "main", Pipeline: "ci", Job: "build", Key: "hash", Name: "output", Digest: "digest",
 		}, Members: []wire.DataMember{}}), nil
 	})
 	result, err := records.LookupRecord(t.Context(), blob.RecordLookup{Key: key, VerifiedDefaultOnly: true})
@@ -57,7 +57,7 @@ func TestDataClientAcceptsServerSelectedVerifiedDefaultRef(t *testing.T) {
 }
 
 func TestDataClientPreservesOnlyPreparedParentAttestation(t *testing.T) {
-	for _, kind := range []blob.Kind{blob.KindPrepared, blob.KindMemo} {
+	for _, kind := range []blob.Kind{blob.KindPrepared, blob.KindDepcache} {
 		key := blob.PreparedRecordKey("team", "child", "gh:42", "child-pipeline")
 		key.Kind = kind
 		_, records := testDataClient(t, func(*http.Request) (*http.Response, error) {
@@ -81,7 +81,7 @@ func FuzzDataClientRequiresDefaultAttestation(f *testing.F) {
 	f.Add("main", false, true)
 	f.Add("main", true, false)
 	f.Fuzz(func(t *testing.T, ref string, attested, found bool) {
-		key := blob.RecordKey{Team: "team", Kind: blob.KindMemo, Name: "output", Scope: blob.Scope{Repo: "gh:42", Pipeline: "ci", Job: "build", Key: "hash"}}
+		key := blob.RecordKey{Team: "team", Kind: blob.KindDepcache, Name: "output", Scope: blob.Scope{Repo: "gh:42", Pipeline: "ci", Job: "build", Key: "hash"}}
 		_, records := testDataClient(t, func(*http.Request) (*http.Response, error) {
 			return dataResponse(t, wire.DataRecordLookupResult{Found: found, VerifiedDefault: attested, Record: &wire.DataRecord{
 				Kind: key.Kind, Repo: key.Scope.Repo, Ref: ref, Pipeline: "ci", Job: "build", Key: "hash", Name: "output", Digest: "digest",
@@ -104,8 +104,8 @@ func FuzzDataClientDefaultRefNeverChangesRecordSelectors(f *testing.F) {
 	f.Add("main", uint8(0), false)
 	f.Add("manual:", uint8(0), false)
 	f.Fuzz(func(t *testing.T, ref string, change uint8, fallback bool) {
-		key := blob.RecordKey{Team: "team", Kind: blob.KindMemo, Name: "output", Scope: blob.Scope{Repo: "gh:42", Pipeline: "ci", Job: "build", Key: "hash"}}
-		record := wire.DataRecord{Kind: blob.KindMemo, Repo: "gh:42", Ref: ref, Pipeline: "ci", Job: "build", Key: "hash", Name: "output", Digest: "digest"}
+		key := blob.RecordKey{Team: "team", Kind: blob.KindDepcache, Name: "output", Scope: blob.Scope{Repo: "gh:42", Pipeline: "ci", Job: "build", Key: "hash"}}
+		record := wire.DataRecord{Kind: blob.KindDepcache, Repo: "gh:42", Ref: ref, Pipeline: "ci", Job: "build", Key: "hash", Name: "output", Digest: "digest"}
 		switch change % 7 {
 		case 1:
 			record.Kind = blob.KindOutput
@@ -166,7 +166,7 @@ func TestDataClientStructuredErrorsAndRetry(t *testing.T) {
 }
 
 func TestDataClientBudgetsBoundTransport(t *testing.T) {
-	for _, operation := range []string{"has-many", "record", "depcache", "memo", "copy-memo"} {
+	for _, operation := range []string{"has-many", "record", "depcache"} {
 		t.Run(operation, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				deadline := time.Now().Add(time.Second)
@@ -194,15 +194,10 @@ func TestDataClientBudgetsBoundTransport(t *testing.T) {
 					_, err = s.HasMany(t.Context(), blob.HasManyRequest{Budget: budget})
 				case "record":
 					_, err = records.LookupRecord(t.Context(), blob.RecordLookup{Budget: budget})
-				case "memo":
-					authority := depcacheAuthority()
-					_, err = records.LookupMemo(t.Context(), blob.MemoLookup{Authority: authority, Key: blob.MemoKey{Repo: authority.Repo, Ref: authority.Ref.Scope, Pipeline: "ci", Job: "build", Hash: "hash"}, Budget: budget})
 				case "depcache":
 					authority := depcacheAuthority()
 					_, err = records.LookupDepcache(t.Context(), blob.DepcacheLookup{Authority: authority, Key: blob.DepcacheKey{Repo: authority.Repo, Ref: authority.Ref.Scope, Name: "modules", Key: "dep-key"}, Budget: budget})
-				case "copy-memo":
-					authority := depcacheAuthority()
-					_, err = records.CopyMemo(t.Context(), blob.CopyMemoRequest{Lookup: blob.MemoLookup{Authority: authority, Key: blob.MemoKey{Repo: authority.Repo, Ref: authority.Ref.Scope, Pipeline: "ci", Job: "build", Hash: "hash"}, Budget: budget}, Destination: authority.Attempt.Value})
+
 				}
 				if !errors.Is(err, blob.ErrBudget) {
 					t.Fatalf("budget exhaustion = %v", err)

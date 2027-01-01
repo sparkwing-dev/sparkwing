@@ -17,13 +17,11 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/cleanup"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/docker"
-	"github.com/sparkwing-dev/sparkwing/sparkwing/inputs"
 )
 
 type ExampleInputs struct {
 	PostDeploy    bool   `flag:"post-deploy" desc:"Serialize scan jobs on the deploy runner"`
 	SecretName    string `flag:"secret-name" default:"EXAMPLE_GATE_SECRET" enum:"EXAMPLE_GATE_SECRET" desc:"Optional declared secret to resolve without logging its value"`
-	FailOnce      bool   `flag:"fail-once" desc:"Exercise failed-only retry with a deterministic first-attempt failure"`
 	CLI           string `flag:"cli" default:"sparkwing" desc:"CLI built from the same source as the running engine"`
 	APIProfile    string `flag:"api-profile" desc:"Controller profile for lifecycle probes, empty for the local controller"`
 	APIController string `flag:"api-controller" desc:"Controller URL for lifecycle probes on a host without --cli; builds the CLI from this checkout and signs in with EXAMPLE_PROBE_TOKEN"`
@@ -248,14 +246,6 @@ func exampleIntegration(plan *sparkwing.Plan, in ExampleInputs, rc sparkwing.Run
 		}
 		return false
 	})
-	all = append(all, exampleProbe(plan, "memoized-step", in, rc, cli, exampleMemoCheck).SkipIf(exampleNeedsCLI(in, rc)))
-	retry := exampleProbe(plan, "failed-only-retry", in, rc, cli, exampleRetryCheck)
-	if !in.FailOnce {
-		retry.SkipIf(exampleSkip("pass --fail-once to exercise the expected first-attempt failure"))
-	} else {
-		retry.SkipIf(exampleNeedsCLI(in, rc))
-	}
-	all = append(all, retry)
 	all = append(all, exampleProbe(plan, "cancellation", in, rc, cli, exampleCancelCheck).SkipIf(exampleNeedsCLI(in, rc)))
 	all = append(all, exampleProbe(plan, "logs-history", in, rc, cli, exampleLogsHistory).SkipIf(exampleNeedsCLI(in, rc)))
 	all = append(all, exampleJob(plan, in, "docker-assert", func(ctx context.Context) error {
@@ -373,10 +363,6 @@ type exampleRunDetail struct {
 		Outcome string `json:"outcome"`
 		Attempt int    `json:"attempt"`
 	} `json:"jobs"`
-	Retry *struct {
-		Mode   string   `json:"mode"`
-		Reused []string `json:"reused"`
-	} `json:"retry"`
 }
 
 func exampleCLI(ctx context.Context, in ExampleInputs, args ...string) (string, error) {
@@ -485,79 +471,6 @@ func exampleDecodeStatus(result string) (exampleRunDetail, error) {
 		return last, fmt.Errorf("CLI returned no run detail")
 	}
 	return last, nil
-}
-
-func exampleMemoCheck(in ExampleInputs, rc sparkwing.RunContext) func(context.Context) error {
-	return func(ctx context.Context) error {
-		for i := range 2 {
-			run, err := exampleStart(ctx, in, rc.RunID+"-memo")
-			if err != nil {
-				return err
-			}
-			detail, err := run.await(ctx, in)
-			if err != nil {
-				return err
-			}
-			if detail.Status != "success" {
-				return fmt.Errorf("memo probe %d: %s", i, detail.Status)
-			}
-			if i == 1 {
-				found := false
-				for _, job := range detail.Jobs {
-					if job.ID == "memo" {
-						found = job.Outcome == "memoized"
-					}
-				}
-				if !found {
-					return fmt.Errorf("memoized-step: second run did not reuse its memo job")
-				}
-			}
-		}
-		return nil
-	}
-}
-
-func exampleRetryCheck(in ExampleInputs, rc sparkwing.RunContext) func(context.Context) error {
-	return func(ctx context.Context) error {
-		run, err := exampleStart(ctx, in, rc.RunID+"-retry", "--fail-once")
-		if err != nil {
-			return err
-		}
-		detail, err := run.await(ctx, in)
-		if err != nil {
-			return err
-		}
-		if detail.Status != "failed" {
-			return fmt.Errorf("failed-only-retry: initial status %s, want failed", detail.Status)
-		}
-		retryID, err := exampleCLI(ctx, in, "runs", "retry", "--run", run.id, "--failed", "--reason", "Example probe intentionally fails the source run; retry must reuse its predecessors", "--profile="+in.APIProfile, "-o", "plain")
-		if err != nil {
-			return err
-		}
-		retry, err := exampleTrackRun(ctx, in, retryID)
-		if err != nil {
-			return err
-		}
-		retried, err := retry.await(ctx, in)
-		if err != nil {
-			return err
-		}
-		if retried.Status != "success" || retried.Retry == nil || retried.Retry.Mode != "failed" {
-			return fmt.Errorf("failed-only-retry: retry did not succeed with failed mode")
-		}
-		for _, want := range []string{"source", "memo"} {
-			found := false
-			for _, reused := range retried.Retry.Reused {
-				if reused == want {
-					found = true
-				}
-			}
-			if !found {
-				return fmt.Errorf("failed-only-retry: predecessor %s was not reused", want)
-			}
-		}
-		return nil
-	}
 }
 
 func exampleAwaitLong(ctx context.Context, in ExampleInputs, id string) error {
@@ -694,8 +607,7 @@ func exampleReference(in ExampleInputs) func(context.Context) error {
 
 type ExampleProbeInputs struct {
 	PostDeploy bool   `flag:"post-deploy" desc:"Run on the deploy runner, one probe job at a time"`
-	Token      string `flag:"token" required:"true" desc:"Value the memo job returns and is keyed on; not a credential"`
-	FailOnce   bool   `flag:"fail-once" desc:"Fail the source run so a retry can pass"`
+	Token      string `flag:"token" required:"true" desc:"Value the token job returns; not a credential"`
 	Long       bool   `flag:"long" desc:"Add a job that waits until it is cancelled or times out"`
 }
 
@@ -703,24 +615,14 @@ type ExampleProbe struct{ sparkwing.Base }
 
 func (ExampleProbe) Plan(_ context.Context, plan *sparkwing.Plan, in ExampleProbeInputs, rc sparkwing.RunContext) error {
 	source := sparkwing.Job(plan, "source", &exampleValue{Value: rc.RunID, Log: "example-probe-output-ok"})
-	memo := sparkwing.Job(plan, "memo", &exampleValue{Value: in.Token}).Memo(inputs.Const(in.Token))
+	token := sparkwing.Job(plan, "token", &exampleValue{Value: in.Token})
 	probe := sparkwing.Job(plan, "probe", func(ctx context.Context) error {
 		origin := sparkwing.RefTo[string](source).Get(ctx)
-		if origin == "" || sparkwing.RefTo[string](memo).Get(ctx) != in.Token {
+		if origin == "" || sparkwing.RefTo[string](token).Get(ctx) != in.Token {
 			return fmt.Errorf("probe: predecessor output was lost")
 		}
-		if in.FailOnce {
-			// safety: the source output survives retry across hosts; the executing run ID belongs to this attempt.
-			run := os.Getenv("SPARKWING_RUN_ID")
-			if run == "" {
-				return fmt.Errorf("probe: executing run ID is missing")
-			}
-			if run == origin {
-				return fmt.Errorf("requested deterministic failure on the source run")
-			}
-		}
 		return nil
-	}).Needs(source, memo)
+	}).Needs(source, token)
 	long := sparkwing.Job(plan, "long", func(ctx context.Context) error {
 		sparkwing.Info(ctx, "example-probe-long-running")
 		<-ctx.Done()
@@ -731,7 +633,7 @@ func (ExampleProbe) Plan(_ context.Context, plan *sparkwing.Plan, in ExampleProb
 	}
 	if in.PostDeploy {
 		group := sparkwing.NewConcurrencyGroup("sparkwing-post-deploy-probes", sparkwing.ConcurrencyLimit{Capacity: 1})
-		for _, node := range []*sparkwing.JobNode{source, memo, probe, long} {
+		for _, node := range []*sparkwing.JobNode{source, token, probe, long} {
 			node.Requires("deploy-kikd-prod").Concurrency(group)
 		}
 	}

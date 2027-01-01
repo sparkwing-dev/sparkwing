@@ -121,7 +121,6 @@ func (s *Store) queryRow(ctx context.Context, q string, args ...any) rowScanner 
 
 type storeTx struct {
 	renewedControllerPlan bool
-	retryGateGroup        bool
 	ctx                   context.Context
 	operator              *Operator
 	authorityLocks        []rowLock

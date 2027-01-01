@@ -79,7 +79,7 @@ func TestFeatureE2E(t *testing.T) {
 		name string
 		run  func(*featureController)
 	}{
-		{"placement", testFeaturePlacement}, {"retry_failed", testFeatureRetry}, {"child_cancellation", testFeatureChildren},
+		{"placement", testFeaturePlacement}, {"child_cancellation", testFeatureChildren},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			f := newFeatureController(t, bin, scenario.name)

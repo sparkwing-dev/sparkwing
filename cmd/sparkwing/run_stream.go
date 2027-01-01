@@ -305,7 +305,7 @@ func writeFailureBlock(out io.Writer, detail controllerwire.RunDetail, job, prof
 			next += fmt.Sprintf("Show the failed job's log:  %s\n", followUpCommand("runs logs --run %s --job %s%s", opsview.DisplayText(run), shellWord(failed[0]), suffix))
 		}
 		if !detail.Inputs.UncommittedChanges {
-			next += fmt.Sprintf("Retry the failed jobs:      %s\n", followUpCommand("runs retry --failed --run %s%s", opsview.DisplayText(run), suffix))
+			next += fmt.Sprintf("Retry the run:              %s\n", followUpCommand("runs retry --all-jobs --run %s%s", opsview.DisplayText(run), suffix))
 		}
 		if next != "" {
 			text.WriteString("\n" + next)

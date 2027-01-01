@@ -43,14 +43,13 @@ func TestSummaryIgnoresFieldsOutsideItsWireType(t *testing.T) {
 		t.Fatal(err)
 	}
 	page.Runs[0]["jobs"] = []any{map[string]any{"id": "unselected"}}
-	page.Runs[0]["inputs"].(map[string]any)["proof_eligible"] = true
 	raw, err = json.Marshal(map[string]any{"view": p.View, "runs": page.Runs, "truncated": false, "next_cursor": ""})
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := testEngine(t, func(*http.Request) (*http.Response, error) { return engineResponse(200, string(raw)), nil })
 	result, err := c.ListRuns(t.Context(), controllerwire.RunQuery{Limit: 1, View: p.View})
-	if err != nil || len(result.Runs) != 1 || result.Runs[0].ID != "build" || result.Runs[0].Jobs != nil || result.Runs[0].Inputs.ProofEligible {
+	if err != nil || len(result.Runs) != 1 || result.Runs[0].ID != "build" || result.Runs[0].Jobs != nil {
 		t.Fatalf("summary returned detail-only fields: %+v, %v", result, err)
 	}
 }

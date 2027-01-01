@@ -75,7 +75,7 @@ func TestDispatchAdoptsTheRowTheRemoteHostWrote(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		result, err := followReconciliation(t.Context(), f.State, store.ReconcileRequest{Ref: before.Ref, Actor: f.Actor, Policy: runstate.SourceNone}, nil)
+		result, err := followReconciliation(t.Context(), f.State, store.ReconcileRequest{Ref: before.Ref, Actor: f.Actor}, nil)
 		if err != nil || result.Kind != runstate.KeepTerminal || result.Node.Outcome != runstate.NodeSuccess || result.Node.StateSeq != before.StateSeq || result.Node.Attempt != 1 || result.Node.Generation != input.Generation {
 			t.Fatalf("adopted = %+v, error %v", result, err)
 		}
@@ -98,7 +98,7 @@ func TestDispatchSendsANodeOnceWhateverItsRetries(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 3 {
-		result, err := f.Tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: f.Actor, Policy: runstate.SourceNone})
+		result, err := f.Tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: f.Actor})
 		if err != nil || result.Kind != runstate.WaitHolder || result.Node.Generation != held.Generation || result.Node.StateSeq != held.StateSeq {
 			t.Fatalf("held reconciliation = %+v, error %v", result, err)
 		}

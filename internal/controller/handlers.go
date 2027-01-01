@@ -177,20 +177,16 @@ func (s *Server) handlePipelineLatest(w http.ResponseWriter, r *http.Request, au
 	if err != nil {
 		return engineLookupError(err)
 	}
+	// safety: answering this filter with any other run would pass one off as proven.
+	if q.Has("from_proven_run") {
+		return &apierr.Error{Code: hosterr.CapabilityUnsupported, Message: "looking up a run proven at this commit is not available in this version"}
+	}
 	reference := authorized.Target.Reference
-	if reference.FromAnyRun && reference.FromProvenRun {
-		return invalidEngineBody("from_any_run and from_proven_run cannot be combined")
-	}
-	var run *store.Run
-	if reference.FromProvenRun {
-		run, err = tenant.GetLatestProvenRunAtCommit(r.Context(), name, reference.JobID, authorized.Principal.Capability.Binding.RunID, statuses, maxAge, q["repo"]...)
-	} else {
-		run, err = tenant.GetLatestRun(r.Context(), name, statuses, maxAge, reference.FromAnyRun, authorized.Principal.Capability.Binding.RunID, q["repo"]...)
-	}
+	run, err := tenant.GetLatestRun(r.Context(), name, statuses, maxAge, reference.FromAnyRun, authorized.Principal.Capability.Binding.RunID, q["repo"]...)
 	if err != nil {
 		return engineLookupError(err)
 	}
-	writeJSON(w, http.StatusOK, controllerwire.LatestRun{RunSummary: run.RunSummary, ProvenAtCommit: reference.FromProvenRun})
+	writeJSON(w, http.StatusOK, controllerwire.LatestRun{RunSummary: run.RunSummary})
 	return nil
 }
 

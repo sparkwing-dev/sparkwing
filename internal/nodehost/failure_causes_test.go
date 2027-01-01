@@ -80,13 +80,6 @@ func TestServiceRequestRefusalNamesTheFieldAndLimit(t *testing.T) {
 	}
 }
 
-func TestMemoInputRefusalNamesTheInput(t *testing.T) {
-	_, err := memoInputValue(t.Context(), nodewire.MemoInput{Kind: "tree", Root: "../elsewhere"}, t.TempDir(), procenv.Env{})
-	requireCause(t, err, `"../elsewhere"`)
-	_, err = memoInputValue(t.Context(), nodewire.MemoInput{Kind: "moon-phase"}, t.TempDir(), procenv.Env{})
-	requireCause(t, err, `"moon-phase"`)
-}
-
 func TestNativeDelegationSaysWhichPartIsMissing(t *testing.T) {
 	for want, change := range map[string]func(*NativeProcesses){
 		"process authorities":       func(p *NativeProcesses) { p.Authorities = nil },

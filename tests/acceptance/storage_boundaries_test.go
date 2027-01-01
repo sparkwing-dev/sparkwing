@@ -88,7 +88,7 @@ func checkStorageReceipts(t *testing.T) {
 		if !errors.Is(blob.AuthorizeEdge(q), blob.ErrDigestNotReadable) {
 			return false
 		}
-		for _, kind := range []blob.EdgeKind{blob.EdgeDependency, blob.EdgeDeclaredReference, blob.EdgeMemoHit, blob.EdgeMemoScope, blob.EdgeOwnUpload} {
+		for _, kind := range []blob.EdgeKind{blob.EdgeDependency, blob.EdgeDeclaredReference, blob.EdgeOwnRecord, blob.EdgeCacheScope, blob.EdgeOwnUpload} {
 			q.ReadSet = blob.ReadSet{Reader: i.Attempt.Value, Edges: []blob.ReadEdge{{Kind: kind, Reader: i.Attempt.Value, Digest: digest}}}
 			if blob.AuthorizeEdge(q) != nil {
 				return false
@@ -140,10 +140,6 @@ func checkStorageOwnerReceipts(t *testing.T) {
 	checkStorageStreams(t)
 }
 
-func memoRecordNamespace(key blob.MemoKey) (string, error) {
-	return blob.RecordNamespace(blob.RecordKey{Kind: blob.KindMemo, Scope: blob.Scope{Repo: key.Repo, Ref: key.Ref, Pipeline: key.Pipeline, Job: key.Job, Key: string(key.Hash)}})
-}
-
 func checkStorageNamespaces(t *testing.T) {
 	recordLeaf(t)
 	// safety: component boundaries and the verified-ref tag cannot alias another cache namespace.
@@ -156,38 +152,14 @@ func checkStorageNamespaces(t *testing.T) {
 				return r
 			}, part)
 		}
-		key := blob.MemoKey{Repo: runspec.RepoKey(parts[0]), Ref: blob.RefScope{Ref: parts[1], Writer: "account/fixture"}, Pipeline: parts[2], Job: parts[3], Hash: runspec.Hash(storageDigest([]byte(parts[4])))}
-		manual, err := memoRecordNamespace(key)
-		if err != nil {
-			return false
-		}
-		key.Ref.Verified, key.Ref.Writer = true, ""
-		verified, err := memoRecordNamespace(key)
-		if err != nil || manual == verified {
-			return false
-		}
-		key.Ref.Ref = "manual:" + parts[1]
-		literal, err := memoRecordNamespace(key)
-		if err != nil || literal == manual {
-			return false
-		}
-		key.Pipeline, key.Job = parts[2]+"/"+parts[3], parts[4]
-		left, err := memoRecordNamespace(key)
-		if err != nil {
-			return false
-		}
-		key.Pipeline, key.Job = parts[2], parts[3]+"/"+parts[4]
-		right, err := memoRecordNamespace(key)
-		if err != nil || left == right {
-			return false
-		}
-		dep := blob.DepcacheKey{Repo: key.Repo, Ref: key.Ref, Name: parts[2] + "/" + parts[3], Key: parts[4]}
-		left, err = blob.DepcacheNamespace(dep)
+		repo, ref := runspec.RepoKey(parts[0]), blob.RefScope{Ref: "manual:" + parts[1], Verified: true}
+		dep := blob.DepcacheKey{Repo: repo, Ref: ref, Name: parts[2] + "/" + parts[3], Key: parts[4]}
+		left, err := blob.DepcacheNamespace(dep)
 		if err != nil {
 			return false
 		}
 		dep.Name, dep.Key = parts[2], parts[3]+"/"+parts[4]
-		right, err = blob.DepcacheNamespace(dep)
+		right, err := blob.DepcacheNamespace(dep)
 		return err == nil && left != right
 	})
 }

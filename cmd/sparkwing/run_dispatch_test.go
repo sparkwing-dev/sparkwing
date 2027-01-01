@@ -13,7 +13,7 @@ func TestParseRunFlagsFinalGrammar(t *testing.T) {
 	if flags.parseErr != nil {
 		t.Fatal(flags.parseErr)
 	}
-	if flags.only != "build-*" || !flags.noCache || !slices.Equal(flags.allow, []string{"deploy", "prod"}) || flags.runHandleFile != "/tmp/result" {
+	if flags.only != "build-*" || !slices.Equal(flags.allow, []string{"deploy", "prod"}) || flags.runHandleFile != "/tmp/result" {
 		t.Fatalf("flags: %#v", flags)
 	}
 	if !slices.Equal(flags.pauseBefore, []string{"build", "test"}) || !slices.Equal(flags.pauseAfter, []string{"publish"}) || flags.pauseOnFailure == nil || *flags.pauseOnFailure {
@@ -36,7 +36,7 @@ func TestRunFlagsReadEveryUnprefixedName(t *testing.T) {
 	}
 	f := foreground
 	if f.route != "cloud" || f.cacheFrom != "cache" || f.ref != "main" || f.workers != 3 || !f.verbose ||
-		f.startAt != "build" || f.stopAt != "test" || !f.noCache || f.priority != "front" || !f.prioritySet ||
+		f.startAt != "build" || f.stopAt != "test" || f.priority != "front" || !f.prioritySet ||
 		!f.noUpdate || !f.noBincache || !f.hashAllFiles || !f.allowUnadmitted || !f.dryRun ||
 		!slices.Equal(f.allow, []string{"prod"}) || f.index != "/tmp/index" || f.runHandleFile != "/tmp/handle" ||
 		!slices.Equal(f.pauseBefore, []string{"a"}) || !slices.Equal(f.pauseAfter, []string{"b"}) || f.pauseOnFailure == nil || !*f.pauseOnFailure {

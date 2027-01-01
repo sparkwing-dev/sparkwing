@@ -28,11 +28,6 @@ func (p probingManifests) VerifyBlobManifest(ctx context.Context, team Team, dig
 	return p.fakeBlobManifests.VerifyBlobManifest(ctx, team, digest, members)
 }
 
-func (p probingManifests) VerifyBlob(_ context.Context, object blob.Blob) error {
-	p.probe("blob", object.Digest)
-	return nil
-}
-
 // safety: the fixture database has one connection, so this write completes only outside a transaction.
 func probeWithoutTransaction(t *testing.T, s *Store, calls map[string]int) func(string, blob.Digest) {
 	return func(kind string, _ blob.Digest) {
@@ -45,17 +40,16 @@ func probeWithoutTransaction(t *testing.T, s *Store, calls map[string]int) func(
 	}
 }
 
-func memoManifestRequest(intent blob.UploadIntent, manifest blob.Digest, members []blob.Member) blob.CommitRecordRequest {
-	memo := blobOutputRequest(intent)
-	memo.Key.Kind, memo.Key.Name, memo.Key.Scope.Key = blob.KindMemo, "output", fixtureMemoHash
-	memo.ManifestDigest = runspec.Optional[blob.Digest]{Set: true, Value: manifest}
-	memo.Members = members
-	return memo
+func cacheManifestRequest(intent blob.UploadIntent, manifest blob.Digest, members []blob.Member) blob.CommitRecordRequest {
+	request := blobOutputRequest(intent)
+	request.Key = blob.RecordKey{Team: "a", Kind: blob.KindDepcache, Scope: blob.Scope{Repo: "gh:1", Ref: assertedRef("main"), Key: fixtureCacheKey}, Name: "modules"}
+	request.ManifestDigest = runspec.Optional[blob.Digest]{Set: true, Value: manifest}
+	request.Members = members
+	return request
 }
 
 func TestBlobObjectReadsRunOutsideTransactions(t *testing.T) {
 	s, records, intent := blobRecordFixture(t)
-	rewriteSchemaExec(t, s.db, "UPDATE nodes SET spec_hash='same'")
 	output := blobOutputRequest(intent)
 	if _, err := records.CommitRecord(t.Context(), output); err != nil {
 		t.Fatal(err)
@@ -71,22 +65,22 @@ func TestBlobObjectReadsRunOutsideTransactions(t *testing.T) {
 	records.manifests = probing
 	{
 		records := &blobRecords{manifests: probing}
-		s.resultRecords, s.materializations = records, records
+		s.resultRecords = records
 	}
 	artifacts := blobOutputRequest(manifest)
 	artifacts.Key.Kind, artifacts.Members = blob.KindManifest, members
 	if _, err := records.CommitRecord(t.Context(), artifacts); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := records.CommitRecord(t.Context(), memoManifestRequest(intent, manifest.Digest, members)); err != nil {
+	cached := cacheManifestRequest(intent, manifest.Digest, members)
+	if _, err := records.CommitRecord(t.Context(), cached); err != nil {
 		t.Fatal(err)
 	}
-	activateMemoFixture(t, s)
 	if got, err := records.LookupRecord(t.Context(), blob.RecordLookup{Authority: intent.Authority, Key: artifacts.Key}); err != nil || len(got.Members) != 1 {
 		t.Fatalf("lookup=%+v,%v", got, err)
 	}
-	if hit, err := records.LookupMemo(t.Context(), fixtureMemoLookup(intent)); err != nil || !hit.Found || len(hit.Members) != 1 {
-		t.Fatalf("memo=%+v,%v", hit, err)
+	if got, err := records.LookupRecord(t.Context(), blob.RecordLookup{Authority: intent.Authority, Key: cached.Key}); err != nil || !got.Found || len(got.Members) != 1 {
+		t.Fatalf("cache=%+v,%v", got, err)
 	}
 	a := intent.Identity.Attempt.Value
 	actor := runstate.Actor{Kind: runstate.ActorHolder, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: intent.Authority.CapabilityRef}, CapabilityPrefix: intent.Authority.CapabilityRef, NodeFence: runspec.NodeFence{RunID: runspec.RunID(a.RunID), NodeID: runspec.NodeID(a.NodeID), Holder: "machine", Generation: runspec.ClaimGeneration(a.Generation)}}
@@ -95,20 +89,12 @@ func TestBlobObjectReadsRunOutsideTransactions(t *testing.T) {
 	if _, err := records.tenant.TransitionNode(t.Context(), report); err != nil {
 		t.Fatal(err)
 	}
-	_, tenant, request := materializationTarget(t, s, records.tenant, ref)
-	if got, err := tenant.ReconcileNode(t.Context(), request); err != nil || got.Kind != runstate.Materialize {
-		t.Fatalf("materialization: %+v: %v", got, err)
-	}
-	if calls["verify"] < 2 || calls["read"] < 4 || calls["blob"] < 1 {
+	if calls["verify"] < 2 || calls["read"] < 3 {
 		t.Fatalf("object reads not exercised: %v", calls)
 	}
 }
 
-func fixtureMemoLookup(intent blob.UploadIntent) blob.MemoLookup {
-	return blob.MemoLookup{Authority: intent.Authority, Key: blob.MemoKey{Repo: "gh:1", Ref: assertedRef("main"), Pipeline: "ci", Job: "job", Hash: fixtureMemoHash}}
-}
-
-// A memo repointed while its manifest is read is reread, never answered with stale members,
+// A record repointed while its manifest is read is reread, never answered with stale members,
 // and one that keeps moving fails rather than answering.
 func TestBlobLookupRereadsARepointedManifest(t *testing.T) {
 	for _, flapping := range []bool{false, true} {
@@ -126,48 +112,24 @@ func TestBlobLookupRereadsARepointedManifest(t *testing.T) {
 		}
 		records.manifests = fake
 		for _, digest := range slices.Backward(digests) {
-			if _, err := records.CommitRecord(t.Context(), memoManifestRequest(intent, digest, fake[digest])); err != nil {
+			if _, err := records.CommitRecord(t.Context(), cacheManifestRequest(intent, digest, fake[digest])); err != nil {
 				t.Fatal(err)
 			}
-			activateMemoFixture(t, s)
 		}
 		records.manifests = probingManifests{fake, func(_ string, read blob.Digest) {
 			if i := slices.Index(digests, read); i+1 < len(digests) && (flapping || i == 0) {
-				rewriteSchemaExec(t, s.db, "UPDATE blob_records SET manifest_digest=? WHERE kind='memo'", digests[i+1])
+				rewriteSchemaExec(t, s.db, "UPDATE blob_records SET manifest_digest=? WHERE kind='depcache'", digests[i+1])
 			}
 		}}
-		hit, err := records.LookupMemo(t.Context(), fixtureMemoLookup(intent))
+		hit, err := records.LookupRecord(t.Context(), blob.RecordLookup{Authority: intent.Authority, Key: cacheManifestRequest(intent, digests[0], nil).Key})
 		if flapping {
 			if err == nil || hit.Found {
-				t.Fatalf("moving memo answered: %+v", hit)
+				t.Fatalf("moving record answered: %+v", hit)
 			}
 			continue
 		}
-		if err != nil || !hit.Found || hit.Manifest.Value != digests[1] || len(hit.Members) != 1 || hit.Members[0].Path != "c" {
-			t.Fatalf("repointed memo=%+v,%v", hit, err)
+		if err != nil || !hit.Found || hit.Record.ManifestDigest.Value != digests[1] || len(hit.Members) != 1 || hit.Members[0].Path != "c" {
+			t.Fatalf("repointed record=%+v,%v", hit, err)
 		}
-	}
-}
-
-// A source record removed while its bytes are verified turns materialization into a miss.
-func TestBlobMaterializationRecheckAfterVerification(t *testing.T) {
-	s, tenant, request := blobMaterializationFixture(t)
-	request.MaterializeOnly = true
-	fake := tenant.s.materializations.(*blobRecords).manifests.(fakeBlobManifests)
-	{
-		records := &blobRecords{manifests: probingManifests{fake, func(kind string, _ blob.Digest) {
-			if kind == "blob" {
-				rewriteSchemaExec(t, s.db, "DELETE FROM blob_records WHERE kind='output'")
-			}
-		}}}
-		s.resultRecords, s.materializations = records, records
-	}
-	got, err := tenant.ReconcileNode(t.Context(), request)
-	if err != nil || got.Kind != runstate.Dispatch || got.Node.OutputRecord != nil {
-		t.Fatalf("stale verification materialized: %+v: %v", got, err)
-	}
-	var copied int
-	if err := s.db.QueryRow("SELECT COUNT(*) FROM blob_records WHERE team='a' AND run_id='target'").Scan(&copied); err != nil || copied != 0 {
-		t.Fatalf("stale verification copied %d records: %v", copied, err)
 	}
 }

@@ -85,9 +85,6 @@ func ResolveRequest(in Inputs) (runspec.Options, error) {
 	if err = resolveSetting(in, dryRun, &out.DryRun); err != nil {
 		return runspec.Options{}, err
 	}
-	if err = resolveSetting(in, noMemo, &out.NoMemo); err != nil {
-		return runspec.Options{}, err
-	}
 	if err = resolveSetting(in, allowRisk, &out.AllowRisk); err != nil {
 		return runspec.Options{}, err
 	}
@@ -162,11 +159,6 @@ func ResolveRequest(in Inputs) (runspec.Options, error) {
 	}
 	if sealed.JobDefaults.RetryBackoff.Set {
 		if err = resolveSetting(in, retryBackoff, &out.JobDefaults.RetryBackoff); err != nil {
-			return runspec.Options{}, err
-		}
-	}
-	if sealed.JobDefaults.MemoTTL.Set {
-		if err = resolveSetting(in, MemoTTL, &out.JobDefaults.MemoTTL); err != nil {
 			return runspec.Options{}, err
 		}
 	}

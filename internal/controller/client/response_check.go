@@ -10,7 +10,6 @@ import (
 	"sync"
 
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
-	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 
 	strictjson "sigs.k8s.io/json"
@@ -213,7 +212,7 @@ func (p *responsePlan) appendFields(typ reflect.Type, building map[responsePlanK
 		}
 		p.fields = append(p.fields, responseField{
 			name:     name,
-			optional: strings.Contains(options, "omitempty") || strings.Contains(options, "omitzero") || typ == reflect.TypeFor[runspec.Display]() && name == "proof_eligible",
+			optional: strings.Contains(options, "omitempty") || strings.Contains(options, "omitzero"),
 			plan:     fieldPlan,
 		})
 	}

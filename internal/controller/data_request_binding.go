@@ -51,13 +51,6 @@ func decodeDataTarget(r *http.Request) (capability.RequestEvidence, error) {
 			err = e
 			target.Operation, target.RecordKind, target.RecordName, target.RecordScope = capability.DataLookup, string(body.Key.Kind), body.Key.Name, body.Key.Scope.Ref.CapabilityScope()
 		}
-	case "POST /api/v1/data/memo/lookup", "POST /api/v1/data/memo/copy":
-		fields, _, e := decodeCacheRequest(r, "pipeline", "job", "hash")
-		err = e
-		target.Operation, target.RecordKind, target.RecordName = capability.DataLookup, "memo", fields["hash"]
-		if r.URL.Path == "/api/v1/data/memo/copy" {
-			target.Operation = capability.DataRecord
-		}
 	case "POST /api/v1/data/depcache/lookup":
 		fields, _, e := decodeCacheRequest(r, "name", "key")
 		err = e

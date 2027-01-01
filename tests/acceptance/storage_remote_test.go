@@ -86,46 +86,27 @@ func checkStorageRemoteCache(t *testing.T) {
 			return false
 		}
 		budget := blob.Budget{Deadline: time.Now().Add(time.Minute)}
-		for _, kind := range []blob.Kind{blob.KindMemo, blob.KindDepcache} {
-			key := blob.RecordKey{Team: i.Team, Kind: kind, Name: "cache", Scope: blob.Scope{
-				Repo: repo,
-				Ref:  blob.RefScope{Ref: "main", Verified: true}, Key: string(output),
-			}}
-			if kind == blob.KindMemo {
-				key.Name, key.Scope.Pipeline, key.Scope.Job = blob.MemoRecordName, "build", i.Attempt.Value.NodeID
+		key := blob.RecordKey{Team: i.Team, Kind: blob.KindDepcache, Name: "cache", Scope: blob.Scope{
+			Repo: repo,
+			Ref:  blob.RefScope{Ref: "main", Verified: true}, Key: string(output),
+		}}
+		result := blob.RecordLookupResult{Found: true, Record: blob.Record{Key: key, Digest: output, Source: i, RefFacts: blob.RefFacts{
+			Scope: key.Scope.Ref, DefaultBranch: "main", DefaultBranchVerified: true, AppDeliveryKey: "delivery", SHA: hex.EncodeToString(seed[:]),
+		}}}
+		for _, fault := range []string{"", "team", "repo", "kind", "ref", "manual", "default", "delivery", "sha", "pipeline", "job", "key", "name", "member", "corrupt_output", "missing_output"} {
+			bad := storageCacheMutation(result, fault)
+			cache := storageOpenCache(t, store, repo, i.Team, bad)
+			restore := storageDamageCache(t, dir, i.Team, bodies, map[string]blob.Digest{"corrupt_output": output, "missing_output": output}[fault], fault == "missing_output")
+			found, lookupErr := storageCacheFound(t.Context(), cache, key, budget)
+			restore()
+			if found != (fault == "") {
+				t.Fatalf("%s (seed %x, ordinal %d): found=%t, error=%v", fault, seed, ordinal, found, lookupErr)
 			}
-			result := blob.RecordLookupResult{Found: true, Record: blob.Record{Key: key, Digest: output, Source: i, RefFacts: blob.RefFacts{
-				Scope: key.Scope.Ref, DefaultBranch: "main", DefaultBranchVerified: true, AppDeliveryKey: "delivery", SHA: hex.EncodeToString(seed[:]),
-			}}}
-			if kind == blob.KindMemo {
-				result.Record.ManifestDigest = runspec.Optional[blob.Digest]{Set: true, Value: manifest}
-				result.Members = []blob.Member{{Team: i.Team, ManifestDigest: manifest, Digest: artifact, Path: "out", Size: int64(len(payload)), Mode: 0o644}}
+			if !storageCacheAccess(t, cache, []blob.Digest{output}, bodies, found) {
+				return false
 			}
-			faults := []string{"", "team", "repo", "kind", "ref", "manual", "default", "delivery", "sha", "pipeline", "job", "key", "name", "member", "corrupt_output", "missing_output"}
-			if kind == blob.KindMemo {
-				faults = append(faults, "corrupt_manifest", "corrupt_member")
-			}
-			for _, fault := range faults {
-				bad := storageCacheMutation(result, fault)
-				cache := storageOpenCache(t, store, repo, i.Team, bad)
-				restore := storageDamageCache(t, dir, i.Team, bodies, map[string]blob.Digest{
-					"corrupt_output": output, "missing_output": output, "corrupt_manifest": manifest, "corrupt_member": artifact,
-				}[fault], fault == "missing_output")
-				found, lookupErr := storageCacheFound(t.Context(), cache, key, budget)
-				restore()
-				if found != (fault == "") {
-					t.Fatalf("%s %s (seed %x, ordinal %d): found=%t, error=%v", kind, fault, seed, ordinal, found, lookupErr)
-				}
-				allowed := []blob.Digest{output}
-				if kind == blob.KindMemo {
-					allowed = append(allowed, manifest, artifact)
-				}
-				if !storageCacheAccess(t, cache, allowed, bodies, found) {
-					return false
-				}
-				if _, err := cache.Artifact(t.Context(), storageDigest(append(payload, 0))); !errors.Is(err, blob.ErrDigestNotReadable) {
-					return false
-				}
+			if _, err := cache.Artifact(t.Context(), storageDigest(append(payload, 0))); !errors.Is(err, blob.ErrDigestNotReadable) {
+				return false
 			}
 		}
 		return true
@@ -211,10 +192,6 @@ func storageDamageCache(t *testing.T, dir, team string, bodies map[blob.Digest][
 }
 
 func storageCacheFound(ctx context.Context, cache blob.RemoteCache, key blob.RecordKey, budget blob.Budget) (bool, error) {
-	if key.Kind == blob.KindMemo {
-		hit, err := cache.Memo(ctx, blob.MemoKey{Repo: key.Scope.Repo, Ref: blob.RefScope{Ref: "feature"}, Pipeline: key.Scope.Pipeline, Job: key.Scope.Job, Hash: runspec.Hash(key.Scope.Key)}, budget)
-		return err == nil && hit.Found, err
-	}
 	record, err := cache.Depcache(ctx, blob.DepcacheKey{Repo: key.Scope.Repo, Ref: blob.RefScope{Ref: "feature"}, Name: key.Name, Key: key.Scope.Key}, budget)
 	return err == nil && record.Digest != "", err
 }

@@ -27,7 +27,6 @@
         "sdk-cleanup",
         "sdk-docker",
         "sdk-git",
-        "sdk-inputs",
         "sdk-protocol",
         "sdk-runtime",
         "sdk-services",

@@ -186,7 +186,6 @@ func (g *JobGroup) Cores(cores float64) *JobGroup
 func (g *JobGroup) Env(key, value string, opts ...EnvOption) *JobGroup
 func (g *JobGroup) Inline() *JobGroup
 func (g *JobGroup) Members() []*JobNode
-func (g *JobGroup) Memo(key any, opts ...MemoOption) *JobGroup
 func (g *JobGroup) MemoryGB(gb float64) *JobGroup
 func (g *JobGroup) Name() string
 func (g *JobGroup) Needs(deps ...Dep) *JobGroup
@@ -215,7 +214,7 @@ func (n *JobNode) Env(key, value string, opts ...EnvOption) *JobNode
 func (n *JobNode) Generate(fn GenerateFn) *Generator
 func (n *JobNode) ID() string
 func (n *JobNode) Inline() *JobNode
-func (n *JobNode) Memo(key any, opts ...MemoOption) *JobNode
+func (n *JobNode) Memo(fn func(context.Context) (MemoValue, error)) *JobNode
 func (n *JobNode) MemoryGB(gb float64) *JobNode
 func (n *JobNode) Needs(deps ...Dep) *JobNode
 func (n *JobNode) NeedsGenerated(generators ...*Generator) *JobNode
@@ -254,11 +253,7 @@ type Logger interface {
 func Main()
 func Mask(ctx context.Context, value string) error
 func MaxAge(d time.Duration) RefOption
-type MemoInput = nodeproto.MemoInput
 func MemoKey(parts ...any) MemoValue
-type MemoKeyFn func(context.Context) (MemoValue, error)
-type MemoOption func(*memoOptions)
-func MemoTTL(d time.Duration) MemoOption
 type MemoValue = any
 const Memoized Outcome = "memoized"
 func MustSecret(ctx context.Context, name string) string
@@ -268,7 +263,6 @@ func NewGit(workDir, sha, branch, defaultBranch, repo, repoURL string) *Git
 func NewPlan() *Plan
 func NewWork() *Work
 type NoInputs struct{}
-const NoMemo memoBypass = true
 func Npm() DirCache
 func OIDCToken(ctx context.Context, audience string) (string, error)
 type OnLimit string
@@ -309,8 +303,6 @@ type Ref[T any] struct {
 	MaxAge time.Duration
 
 	AnyRun bool
-
-	ProvenRun bool
 }
 func (r Ref[T]) Get(ctx context.Context) T
 func (r Ref[T]) Job() string
@@ -336,8 +328,6 @@ type RunContext struct {
 	Trigger TriggerInfo
 
 	StartedAt time.Time
-
-	NoMemo bool
 
 	DryRun bool
 

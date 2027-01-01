@@ -226,13 +226,12 @@ func (v *planValidator) registerClosures(c nodewire.ClosureSpec, path, jobID str
 		{"before_run", c.BeforeRun},
 		{"verify", []string{c.Verify}},
 		{"after_run", c.AfterRun},
-		{"memo_key", []string{c.MemoKey}},
 		{"generate", c.Generate},
 	} {
 		kind, ids := entry.kind, entry.ids
 		for i, id := range ids {
 			if id == "" {
-				if kind == "verify" || kind == "memo_key" {
+				if kind == "verify" {
 					continue
 				}
 				return planInvalid(fmt.Sprintf("%s.%s[%d]", path, kind, i), "identifier is empty")

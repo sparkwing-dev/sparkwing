@@ -198,7 +198,6 @@ func TestPublicGroupDeclarations(t *testing.T) {
 	}
 	key := KeyFromFile("go.sum")
 	cache := Dir(".tools", key)
-	memoOpts := []MemoOption{MemoTTL(time.Minute)}
 	envOpts := []EnvOption{Startup()}
 	retryOpts := []RetryOption{Backoff(time.Second)}
 	skipOpts := []SkipOption{SkipBudget(time.Second)}
@@ -208,7 +207,7 @@ func TestPublicGroupDeclarations(t *testing.T) {
 	var verify VerifyFn = func(context.Context) error { return nil }
 	consume := []ConsumeOption{Into("input")}
 	var dependency Dep = producer
-	group.NeedsIfPresent(dependency).NeedsGenerated(generator).Memo(MemoInput{Kind: "const", Value: "v"}, memoOpts...).Cache(cache, GoModules()).Artifacts("out/*").Env("MODE", "test", envOpts...).Concurrency(concurrency, 2).Consumes(producer, consume...).Requires("linux").Inline().Optional().ContinueOnError().SkipIf(predicate, skipOpts...).BeforeRun(before).AfterRun(after).Verify(verify).Retry(2, retryOpts...)
+	group.NeedsIfPresent(dependency).NeedsGenerated(generator).Cache(cache, GoModules()).Artifacts("out/*").Env("MODE", "test", envOpts...).Concurrency(concurrency, 2).Consumes(producer, consume...).Requires("linux").Inline().Optional().ContinueOnError().SkipIf(predicate, skipOpts...).BeforeRun(before).AfterRun(after).Verify(verify).Retry(2, retryOpts...)
 	doc := planDocument(p)
 	if doc.AdmissionClass == nil || *doc.AdmissionClass != "batch" {
 		t.Fatalf("class=%v", doc.AdmissionClass)
@@ -220,7 +219,7 @@ func TestPublicGroupDeclarations(t *testing.T) {
 		if s.Retry == nil || s.Retry.BackoffMS == nil || *s.Retry.BackoffMS != 1000 {
 			t.Fatalf("member %s retry = %+v, want 1000ms backoff", s.ID, s.Retry)
 		}
-		if !slices.Equal(s.NeedsIfPresent, []string{"producer"}) || !slices.Equal(s.NeedsGenerated, []string{generator.ID()}) || s.Memo == nil || *s.Memo.TTLMS != 60000 || len(s.Caches) != 2 || s.Caches[0].Path != ".tools" || s.Caches[1].Resolver != "go-modules" || !slices.Equal(s.Artifacts, []string{"out/*"}) || len(s.Env) != 1 || s.Env["MODE"].Value != "test" || !s.Env["MODE"].Startup || len(s.Concurrency) != 1 || *s.Concurrency[0].Cost != 2 || len(s.Consumes) != 1 || s.Consumes[0].Into != "input" || !slices.Equal(s.Requires, []string{"linux"}) || !s.Inline || !s.Optional || !s.ContinueOnError || len(s.Closures.SkipIf) != 1 || len(s.Closures.BeforeRun) != 1 || len(s.Closures.AfterRun) != 1 || s.Closures.Verify == "" || s.Retry.Attempts != 2 {
+		if !slices.Equal(s.NeedsIfPresent, []string{"producer"}) || !slices.Equal(s.NeedsGenerated, []string{generator.ID()}) || len(s.Caches) != 2 || s.Caches[0].Path != ".tools" || s.Caches[1].Resolver != "go-modules" || !slices.Equal(s.Artifacts, []string{"out/*"}) || len(s.Env) != 1 || s.Env["MODE"].Value != "test" || !s.Env["MODE"].Startup || len(s.Concurrency) != 1 || *s.Concurrency[0].Cost != 2 || len(s.Consumes) != 1 || s.Consumes[0].Into != "input" || !slices.Equal(s.Requires, []string{"linux"}) || !s.Inline || !s.Optional || !s.ContinueOnError || len(s.Closures.SkipIf) != 1 || len(s.Closures.BeforeRun) != 1 || len(s.Closures.AfterRun) != 1 || s.Closures.Verify == "" || s.Retry.Attempts != 2 {
 			t.Fatalf("member=%+v", s)
 		}
 	}

@@ -73,7 +73,7 @@ func TestLocalAttemptHistoryAdmitsOnFullMachine(t *testing.T) {
 			if _, err := f.Tenant.TransitionNode(t.Context(), store.ReadyNode{Ref: ref, Actor: f.Actor}); err != nil {
 				t.Fatal(err)
 			}
-			award, err := f.Tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: f.Actor, Policy: runstate.SourceNone})
+			award, err := f.Tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: f.Actor})
 			if err != nil || award.Kind != runstate.Execute {
 				t.Fatalf("award = %+v, %v", award, err)
 			}

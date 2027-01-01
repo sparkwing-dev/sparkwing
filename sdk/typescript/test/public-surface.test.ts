@@ -4,15 +4,15 @@ import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import {
   git, docker, services, definePipeline, Git, gitFromTree, InputError, VerifyError, StepError, NoProjectError, workDir,
-  Plan, Job, Step, ConcurrencyGroup, startup, constant, repoFiles, ignore, refTo, refToLastRun,
+  Plan, Job, Step, ConcurrencyGroup, startup, refTo, refToLastRun,
 } from "../src/index.ts";
 import type { docker as DockerAPI, services as ServicesAPI } from "../index.d.ts";
 import type {
   AfterRunFn, Approval, ApprovalOptions, ArgSpec, Awaitable, Checkout, CleanupRegistration,
   ConcurrencyLimit, Dependency, EnvironmentDescription, EnvOption, Failure, FailurePolicy,
   GenerateFn, Generated, Generator, GitInfo, Hook, JobGroup, JobResult, Level, Logger,
-  MemoInput, MemoKeyFn, MemoOptions, OnLimit, Outcome, PipelineRef, Predicate, PullRequest,
-  Ref, RefOptions, RepoFilesOption, RetryOptions, RunnerInfo, Scope, SecretSpec, SkipOptions,
+  MemoKeyFn, OnLimit, Outcome, PipelineRef, Predicate, PullRequest,
+  Ref, RefOptions, RetryOptions, RunnerInfo, Scope, SecretSpec, SkipOptions,
   StepGroup, UsageExample,
 } from "../src/index.ts";
 import { makeContext } from "../src/context.ts";
@@ -86,17 +86,14 @@ test("public declaration types preserve explicit options in plan output", async 
   const approval: Approval = plan.approval("approve", approvalOptions);
   const dependency: Dependency = approval;
   const arg: ArgSpec = { name: "count", type: "int", default: "1" };
-  const retry: RetryOptions = { backoffMs: 0 }, skip: SkipOptions = { budgetMs: 0 }, memo: MemoOptions = { ttlMs: 0 };
+  const retry: RetryOptions = { backoffMs: 0 }, skip: SkipOptions = { budgetMs: 0 };
   const predicate: Predicate = () => false;
   const hook: Hook = () => {};
   const events: string[] = [];
   const after: AfterRunFn = (_ctx, result: JobResult<unknown>) => { events.push(result.outcome); };
   const option: EnvOption = startup();
   const failurePolicy: FailurePolicy = "collect_all";
-  const input: MemoInput = constant("v1");
-  const ignored: RepoFilesOption = ignore("generated/");
-  assert.deepEqual(repoFiles(ignored), { kind: "repo_files", patterns: ["generated/"] });
-  const job = plan.job<number>("build").needs(dependency).withArgs(arg).retry(2, retry).skipIf(predicate, skip).beforeRun(hook).afterRun(after).memo(input, memo).env("CI", "true", option).concurrency(capacity).failurePolicy(failurePolicy);
+  const job = plan.job<number>("build").needs(dependency).withArgs(arg).retry(2, retry).skipIf(predicate, skip).beforeRun(hook).afterRun(after).memo(() => "key").env("CI", "true", option).concurrency(capacity).failurePolicy(failurePolicy);
   assert.ok(job instanceof Job);
   const step = job.step("compile", () => 2);
   assert.ok(step instanceof Step);
@@ -113,7 +110,7 @@ test("public declaration types preserve explicit options in plan output", async 
   assert.deepEqual(doc.source, { full_history: false, depth: 0 });
   const built = doc.jobs.find(value => value.id === "build")!;
   assert.deepEqual(built.retry, { attempts: 2, backoff_ms: 0 });
-  assert.deepEqual(built.memo, { input: { kind: "const", value: "v1" }, ttl_ms: 0 });
+  assert.deepEqual(built.memo, {});
   assert.deepEqual(built.env, { CI: { value: "true", startup: true } });
   assert.equal(built.skip_if_budget_ms, 0);
   assert.equal(built.failure_policy, "collect_all");
@@ -121,8 +118,8 @@ test("public declaration types preserve explicit options in plan output", async 
   const { ctx } = fakeContext(() => "");
   for (const closure of job.closures()) if (closure.kind === "after_run") await closure.fn(ctx, { outcome: "failed" });
   assert.deepEqual(events, ["failed"]);
-  const memoKey: MemoKeyFn = () => "key";
-  const awaited: Awaitable<unknown> = memoKey(ctx);
+  const key: MemoKeyFn = () => "key";
+  const awaited: Awaitable<unknown> = key(ctx);
   assert.equal(await awaited, "key");
   const generate: GenerateFn<number> = (generated: Generated, output) => { generated.job("child", () => output); };
   const generator: Generator<number> = job.generate(generate);

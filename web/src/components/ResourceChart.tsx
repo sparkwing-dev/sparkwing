@@ -63,7 +63,6 @@ export default function ResourceChart({
   isRunning?: boolean;
 }) {
   const identity = `${runID}\n${node.id}`;
-  const cacheHit = node.outcome === "memoized";
   const [snapshot, setSnapshot] = useState<{
     identity: string;
     metrics: NodeMetrics | null;
@@ -72,7 +71,6 @@ export default function ResourceChart({
   const metrics = current?.metrics ?? null;
 
   useEffect(() => {
-    if (cacheHit) return;
     return startSerialPolling({
       load: () => getNodeMetrics(runID, node.id),
       publish: (next) => setSnapshot({ identity, metrics: next }),
@@ -85,16 +83,8 @@ export default function ResourceChart({
         ),
       intervalMS: isRunning ? 5_000 : null,
     });
-  }, [cacheHit, identity, isRunning, node.id, runID]);
+  }, [identity, isRunning, node.id, runID]);
 
-  if (cacheHit) {
-    return (
-      <div className="rounded-[var(--radius-control)] border border-[var(--chart-cache)] bg-[var(--surface-raised)] px-3 py-2 text-xs text-[var(--chart-cache)]">
-        Cache hit. Sparkwing reused this node&apos;s prior result, so the job
-        body did not execute and consumed no new job resources.
-      </div>
-    );
-  }
 
   if (!metrics) {
     return (

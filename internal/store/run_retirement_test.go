@@ -438,13 +438,13 @@ func TestRetryOfARunMarkedForRetirementIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	retirementExec(t, st, `INSERT INTO run_retirements(team,run_id,reason,marked_at,next_at) VALUES (?,?,'max_age_days',1,1)`, string(tenant.Team()), source.ID)
-	_, err = tenant.AdmitRun(ctx, store.IntakeRequest{Authority: source.Request.AuthorityRef, Request: runspec.Request{Lineage: runspec.Lineage{RetryOf: source.ID}}})
+	_, err = tenant.AdmitRun(ctx, store.IntakeRequest{RetryMode: "all", Authority: source.Request.AuthorityRef, Request: runspec.Request{Lineage: runspec.Lineage{RetryOf: source.ID}}})
 	var refusal *apierr.Error
 	if !errors.As(err, &refusal) || refusal.Code != apierr.Conflict || !strings.Contains(refusal.Message, "start a new run") {
 		t.Fatalf("retry of a retiring run = %v, want a conflict naming the remedy", err)
 	}
 	retirementExec(t, st, `DELETE FROM run_retirements`)
-	if _, err := tenant.AdmitRun(ctx, store.IntakeRequest{Authority: source.Request.AuthorityRef, Request: runspec.Request{Lineage: runspec.Lineage{RetryOf: source.ID}}}); err != nil {
+	if _, err := tenant.AdmitRun(ctx, store.IntakeRequest{RetryMode: "all", Authority: source.Request.AuthorityRef, Request: runspec.Request{Lineage: runspec.Lineage{RetryOf: source.ID}}}); err != nil {
 		t.Fatalf("retry of an unmarked run: %v", err)
 	}
 }

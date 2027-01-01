@@ -155,8 +155,8 @@ team-wide shared secrets, like a GitHub reusable workflow called without
 own commit in the inherited repository is refused with `403`. An explicit
 child repository requires authorization from the parent's live claim and always
 runs as asserted. Cycle checks compare repository and pipeline together. A
-retry keeps its source run's sealed identity, including asserted provenance,
-in full and failed modes. Cache, memo and personal placement use that same
+retry keeps its source run's sealed identity, including asserted provenance.
+Cache and personal placement use that same
 writer because that principal chose the code. The retrier is recorded separately
 as the actor requesting the retry.
 Only the sealed writer's principal can retry a `--runner here` or other local
@@ -211,58 +211,31 @@ Personal enrollment may omit `--repos` because personal machines take only
 their owner's asserted runs. They never claim repository-proven work. Shared
 runner enrollment requires repository scopes, which accept only proven work.
 
-A pass that `sw.FromProvenRunAtCommit()` counts must come from trusted hosts
-only. When a job is claimed, the controller records from the claimant's
-authority chain, never from names the runner reports, whether its host is
-trusted: a fresh host, which its provider attests no other run touched (a
-Sparkwing Cloud node or a GitHub-hosted Actions runner), or a machine its team
-admin scoped to repositories with `--repos`, which takes only
-repository-proven work and never asserted work from Sparkwing. The controller
-cannot see what else runs under the runner's OS account, so that account is
-the trust boundary; see the next paragraph. Every shared runner and every
-team launcher needs `--repos`, so they are trusted; a team launcher's pods take
-the trust of the credential that started them and are not fresh. Personal
-machines, which take their owner's asserted runs, and self-hosted Actions
-runners, which run whatever workflow GitHub sends them, are never trusted. A
-run counts only if every job that did not skip was claimed on a trusted host,
-so a host that takes asserted work, which could leave `HOME`, `GOFLAGS` or the
-build cache poisoned for later jobs, never produces a counted pass.
-
-A run counts only if intake found it proof eligible: it sealed no environment
-variables and set no run option outside an allow-list of options that only
-place, schedule or present a run (runner selection, priority, admission class,
-claim wait, owner timeout, requires, prefers, no-memo, workers, output, pause
-timeout, submitted-environment allow-list, repository location and profile).
-Any other option, such as `--only`, a dry run, a pause, debug, a risk
-acknowledgement, `--cache-from`, a checkout policy or job default overrides,
-and any option added later, keeps the run from counting.
-
-A developer's own machine produces a counted pass only through its
-registered runner: `sparkwing pipeline trigger gate --profile P --trusted --
---full` refuses unless this machine's runner is enrolled with `--repos`, the
-checkout is clean and HEAD is the pushed head of its branch, then pins the run
-to that runner and submits no environment. The controller fetches the commit
-from GitHub and the runner checks it out itself, so every rule above still
-decides whether the pass counts; `--trusted` adds no trust of its own. A plain
-`sparkwing run gate` stays asserted and never counts.
+When a job is claimed, the controller records from the claimant's authority
+chain, never from names the runner reports, whether its host is trusted: a
+fresh host, which its provider attests no other run touched (a Sparkwing Cloud
+node or a GitHub-hosted Actions runner), or a machine its team admin scoped to
+repositories with `--repos`, which takes only repository-proven work and never
+asserted work from Sparkwing. The controller cannot see what else runs under the
+runner's OS account, so that account is the trust boundary. Every shared runner
+and every team launcher needs `--repos`, so they are trusted; a team launcher's
+pods take the trust of the credential that started them and are not fresh.
+Personal machines, which take their owner's asserted runs, and self-hosted
+Actions runners, which run whatever workflow GitHub sends them, are never
+trusted.
 
 On a developer's machine the trust boundary is the OS account the runner
-service runs as: any process running as that user (the
-developer, coding agents, tests and tools from asserted local runs) can read
-the runner's credential and report a pass directly, and shares its HOME, Go
-configuration and build cache, Sparkwing home and PATH with the runner. Enroll
-a workstation with `--repos` only for people the team would let bypass the
-required gate check, or run the runner service under a dedicated OS user with
-its own HOME and SPARKWING_HOME. Such a runner also runs any pushed branch of
-its repositories as that user.
-
-The host that evaluates the plan is not covered by the trusted-host check,
-because only jobs record it; `record-tree` reads the other jobs' outputs itself
-rather than trusting the plan to say they ran.
+service runs as: any process running as that user (the developer, coding agents,
+tests and tools from asserted local runs) can read the runner's credential and
+report results directly, and shares its HOME, Go configuration and build cache,
+Sparkwing home and PATH with the runner. Enroll a workstation with `--repos`
+only for people the team would let bypass a required check, or run the runner
+service under a dedicated OS user with its own HOME and SPARKWING_HOME. Such a
+runner also runs any pushed branch of its repositories as that user.
 
 A verified run on a host that outlives its jobs (plain-machine runners, team
 launcher pods, persistent Kubernetes runners and self-hosted GitHub Actions
-runners) writes memo, depcache and output records only to that host's own
+runners) writes depcache and output records only to that host's own
 cache scope. Fresh pods, Sparkwing Cloud and remote cache readers restore only
 the shared verified scope, which Cloud pods and GitHub-hosted Actions runners
 write, as GitHub's signed `runner_environment` claim reports, so state an
@@ -271,8 +244,7 @@ Runs on that host still read the verified default branch. A team administrator
 can turn on the `high_trust` team setting (console team settings, or `sparkwing
 team settings set --high-trust true`; off by default and audited) to let
 trusted hosts that outlive their jobs write the shared verified scope too. It
-never lets an untrusted host write it, so a counted pass never restores bytes
-an untrusted host wrote. A verified default-branch run reads only cache records
+never lets an untrusted host write it. A verified default-branch run reads only cache records
 that carry default-branch evidence, including in its own ref scope.
 
 Each Sparkwing Cloud node serves one team and one run. Later jobs of the same
@@ -562,9 +534,9 @@ controller credential, including to the controller's own origin.
 Every record edge checks authority, integrity and existence. An unrelated
 same-team or same-run receipt cannot authorize another job's manifest. Each
 unverified writer keeps its own data scope, so a member's manual run cannot feed
-memo or cache entries to another member or to App, schedule or Actions builds;
+cache entries to another member or to App, schedule or Actions builds;
 see [caching](caching.md#who-shares-a-cache). A remote
-cache profile permits only the user's authorized verified-default-branch memo,
+cache profile permits only the user's authorized verified-default-branch
 artifact and dependency-cache reads, and needs the editor role, because
 dependency-cache archives are not checked for secrets. It exposes no write or binary-fetch method.
 Publication is separate, labels provenance as local and creates no execution

@@ -468,7 +468,7 @@ func TestAdmissionRetryCarriesSealsAndKeepsRetrierSeparate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := IntakeRequest{Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: "retrier"}, IdempotencyKey: "retry", Request: runspec.Request{Pipeline: "p", Lineage: runspec.Lineage{RetryOf: plan.RunID}, Git: runspec.Git{SHA: "new-head"}}}
+	request := IntakeRequest{RetryMode: "all", Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: "retrier"}, IdempotencyKey: "retry", Request: runspec.Request{Pipeline: "p", Lineage: runspec.Lineage{RetryOf: plan.RunID}, Git: runspec.Git{SHA: "new-head"}}}
 	retry, err := tenant.AdmitRun(t.Context(), request)
 	if err != nil {
 		t.Fatal(err)
@@ -938,6 +938,7 @@ func TestAdmissionRetryKeepsVerifiedAppFactsAndDoesNotReplayDelivery(t *testing.
 	}
 	request.VerifiedDeliveryID = ""
 	request.Request.Lineage.RetryOf = original.RunID
+	request.RetryMode = "all"
 	request.Request.Git.SHA = fixtureOtherSHA
 	retry, err := tenant.AdmitRun(t.Context(), request)
 	if err != nil {

@@ -50,7 +50,7 @@ func TestManualRetryPreservesOnlyItsTeamsSealedSourceProperty(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		input := store.IntakeRequest{Authority: plan.Seal.Request.AuthorityRef, IdempotencyKey: fmt.Sprint(i), Request: runspec.Request{Team: string(foreign.Team()), Pipeline: request.Pipeline, Lineage: runspec.Lineage{RetryOf: source.RunID}, Source: runspec.Source{Ref: "moved-branch"}, Git: runspec.Git{SHA: "new-head"}, RequestedArgs: map[string]string{"message": "replacement"}}}
+		input := store.IntakeRequest{RetryMode: "all", Authority: plan.Seal.Request.AuthorityRef, IdempotencyKey: fmt.Sprint(i), Request: runspec.Request{Team: string(foreign.Team()), Pipeline: request.Pipeline, Lineage: runspec.Lineage{RetryOf: source.RunID}, Source: runspec.Source{Ref: "moved-branch"}, Git: runspec.Git{SHA: "new-head"}, RequestedArgs: map[string]string{"message": "replacement"}}}
 		if _, err := foreign.AdmitRun(t.Context(), input); err == nil {
 			t.Fatal("foreign tenant retried another team's source")
 		}
@@ -119,7 +119,7 @@ func TestManualRetryRefusesMissingSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = own.AdmitRun(t.Context(), store.IntakeRequest{Authority: plan.Seal.Request.AuthorityRef, Request: runspec.Request{Lineage: runspec.Lineage{RetryOf: "missing"}}})
+	_, err = own.AdmitRun(t.Context(), store.IntakeRequest{RetryMode: "all", Authority: plan.Seal.Request.AuthorityRef, Request: runspec.Request{Lineage: runspec.Lineage{RetryOf: "missing"}}})
 	if !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("missing source: %v", err)
 	}
@@ -143,7 +143,7 @@ func TestManualRetryRetainsVerifiedRepositoryFacts(t *testing.T) {
 	}
 	request.Lineage.RetryOf, request.Git.SHA = source.RunID, "later-head"
 	request.Git.App = runspec.Optional[runspec.AppFacts]{Set: true, Value: runspec.AppFacts{Repository: "acme/repo", RepositoryID: 999}}
-	retry, err := own.AdmitRun(t.Context(), store.IntakeRequest{Authority: plan.Seal.Request.AuthorityRef, Request: request})
+	retry, err := own.AdmitRun(t.Context(), store.IntakeRequest{RetryMode: "all", Authority: plan.Seal.Request.AuthorityRef, Request: request})
 	if err != nil || !reflect.DeepEqual(retry.Request, source.Request) {
 		t.Fatalf("retry changed verified facts: %+v, %v", retry.Request, err)
 	}

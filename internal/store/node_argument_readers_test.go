@@ -40,7 +40,7 @@ func TestNodeDefaultKeepsBlobAndChildAuthority(t *testing.T) {
 			s := dialect.target(t).Open(t, store.WithPolicies(sealStorePolicies))
 			plan := admitArgumentRun(t, s, "reader", []nodewire.JobSpec{
 				{ID: "build", Steps: []nodewire.StepSpec{{ID: "body"}}},
-				{ID: "alpha", Needs: []string{"build"}, Memo: &nodewire.MemoSpec{}, Closures: nodewire.ClosureSpec{MemoKey: "memo"}, Children: []nodewire.ChildPipeline{{Pipeline: "child"}}, Steps: []nodewire.StepSpec{{ID: "body"}}, Arguments: []nodewire.ArgumentDescription{jobArgument()}},
+				{ID: "alpha", Needs: []string{"build"}, Children: []nodewire.ChildPipeline{{Pipeline: "child"}}, Steps: []nodewire.StepSpec{{ID: "body"}}, Arguments: []nodewire.ArgumentDescription{jobArgument()}},
 			})
 			tenant := teamOf(t, s, plan)
 			live, err := tenant.ReadNode(t.Context(), runspec.NodeRef{RunID: runspec.RunID(plan.RunID), NodeID: "alpha"})

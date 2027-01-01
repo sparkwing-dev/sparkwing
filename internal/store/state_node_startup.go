@@ -286,7 +286,7 @@ func readNodeStartupRunOmittedTx(ctx context.Context, tx *storeTx, team Team, id
 	if retryOf != execution.Lineage.RetryOf || string(v.Request.Hash) != trusted.RequestHash {
 		return RunRow{}, nil, false, nil
 	}
-	v.Lineage, v.Retry = execution.Lineage, execution.Retry
+	v.Lineage = execution.Lineage
 	v.admission = execution.admissionIdentity
 	v.CreatedAt = time.Unix(0, created).UTC()
 	v.CancelRequestedAt, v.StartedAt, v.FinishedAt = stateTime(cancel), stateTime(start), stateTime(finish)
@@ -346,7 +346,7 @@ func readNodeStartupRunFullTx(ctx context.Context, tx *storeTx, team Team, id st
 			}
 		}
 	}
-	v.Lineage, v.Retry = execution.Lineage, execution.Retry
+	v.Lineage = execution.Lineage
 	v.admission = execution.admissionIdentity
 	v.CreatedAt = time.Unix(0, created).UTC()
 	v.CancelRequestedAt, v.StartedAt, v.FinishedAt = stateTime(cancel), stateTime(start), stateTime(finish)

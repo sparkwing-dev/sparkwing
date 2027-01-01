@@ -154,21 +154,9 @@
       "baselines": {}
     },
     {
-      "route": "/api/v1/data/memo/lookup",
-      "kind": "api",
-      "exempt": "Requires live cache authority and transactional fallback/read-edge fixtures, absent from the dashboard corpus. Authorized latency, cold start and response bytes remain unmeasured.",
-      "baselines": {}
-    },
-    {
       "route": "/api/v1/data/depcache/lookup",
       "kind": "api",
       "exempt": "Requires live cache authority and transactional fallback/read-edge fixtures, absent from the dashboard corpus. Authorized latency, cold start and response bytes remain unmeasured.",
-      "baselines": {}
-    },
-    {
-      "route": "/api/v1/data/memo/copy",
-      "kind": "api",
-      "exempt": "Copies memo edges into a live attempt transaction. The dashboard corpus has no authorized attempt or cache hit. Authorized latency, cold start and response bytes remain unmeasured.",
       "baselines": {}
     },
     {

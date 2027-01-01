@@ -31,7 +31,7 @@ func TestUnclaimedFullGroupHonorsQueueTimeout(t *testing.T) {
 	now = now.Add(5 * time.Second)
 	for _, elapsed := range []time.Duration{0, 999 * time.Millisecond, time.Second} {
 		f.s.SetTestClock(t, func() time.Time { return now.Add(elapsed) })
-		result, err := f.tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: owner, Policy: runstate.SourceResume})
+		result, err := f.tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: owner})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -117,7 +117,7 @@ func TestPreAwardGroupWaitReachesMayStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.s.SetTestClock(t, func() time.Time { return now })
-	request := store.ReconcileRequest{Ref: ref, Actor: owner, Policy: runstate.SourceResume}
+	request := store.ReconcileRequest{Ref: ref, Actor: owner}
 	if result, err := f.tenant.ReconcileNode(t.Context(), request); err != nil || result.Kind != runstate.Dispatch {
 		t.Fatalf("initial wait: %+v %v", result, err)
 	}
@@ -158,7 +158,7 @@ func TestPreAwardGroupGrantSurvivesItsOldWaitDeadline(t *testing.T) {
 	}
 	current := now
 	f.s.SetTestClock(t, func() time.Time { return current })
-	request := store.ReconcileRequest{Ref: ref, Actor: owner, Policy: runstate.SourceResume}
+	request := store.ReconcileRequest{Ref: ref, Actor: owner}
 	if result, err := f.tenant.ReconcileNode(t.Context(), request); err != nil || result.Kind != runstate.Dispatch {
 		t.Fatalf("wait: %+v %v", result, err)
 	}
@@ -203,15 +203,14 @@ func TestMaterializeOnlyReconcileExpiresAGroupWait(t *testing.T) {
 	}
 	current := now
 	f.s.SetTestClock(t, func() time.Time { return current })
-	request := store.ReconcileRequest{Ref: ref, Actor: owner, Policy: runstate.SourceResume}
+	request := store.ReconcileRequest{Ref: ref, Actor: owner}
 	if result, err := f.tenant.ReconcileNode(t.Context(), request); err != nil || result.Kind != runstate.Dispatch {
 		t.Fatalf("wait: %+v %v", result, err)
 	}
 	current = now.Add(time.Second)
-	request.MaterializeOnly = true
 	result, err := f.tenant.ReconcileNode(t.Context(), request)
 	if err != nil || result.Kind != runstate.KeepTerminal || result.Node.Outcome != runstate.NodeFailed || result.Node.FailureReason != store.FailureQueueTimeout || result.Claim != nil {
-		t.Fatalf("materialize-only bypassed timeout: %+v %v", result, err)
+		t.Fatalf("expired queue wait was not timed out: %+v %v", result, err)
 	}
 }
 

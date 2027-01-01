@@ -109,7 +109,7 @@ func TestPrivateStartRequiresAwardAndUsesAcceptedGroupSet(t *testing.T) {
 	if _, err := tenant.TransitionNode(t.Context(), store.ReadyNode{Ref: ref, Actor: ownerActor}); err != nil {
 		t.Fatal(err)
 	}
-	award, err := tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: ownerActor, Policy: runstate.SourceNone})
+	award, err := tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: ownerActor})
 	if err != nil || award.Kind != runstate.Execute {
 		t.Fatalf("award=%+v error=%v", award, err)
 	}
@@ -166,7 +166,7 @@ func historyPermitFixture(t *testing.T) (*serverFixture, func(local bool, histor
 	if _, err := tenant.TransitionNode(t.Context(), store.ReadyNode{Ref: ref, Actor: actor}); err != nil {
 		t.Fatal(err)
 	}
-	award, err := tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: actor, Policy: runstate.SourceNone})
+	award, err := tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: actor})
 	if err != nil || award.Kind != runstate.Execute {
 		t.Fatalf("award = %+v, %v", award, err)
 	}
@@ -276,7 +276,7 @@ func TestLocalHostJobDurationsAnswersTheRunOwnerOnTheLocalSocket(t *testing.T) {
 	if _, err := tenant.TransitionNode(t.Context(), store.ReadyNode{Ref: ref, Actor: actor}); err != nil {
 		t.Fatal(err)
 	}
-	job, err := tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: actor, Policy: runstate.SourceNone})
+	job, err := tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: actor})
 	if err != nil || job.Kind != runstate.Execute {
 		t.Fatalf("job award = %+v, %v", job, err)
 	}

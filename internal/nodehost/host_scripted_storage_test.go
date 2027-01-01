@@ -42,10 +42,8 @@ type scriptedStorage struct {
 	onGet            func(context.Context, blob.GetRequest) (blob.VerifiedReader, error)
 	onHasMany        func(context.Context, blob.HasManyRequest) (blob.Presence, error)
 	onLookupRecord   func(context.Context, blob.RecordLookup) (blob.RecordLookupResult, error)
-	onLookupMemo     func(context.Context, blob.MemoLookup) (blob.MemoHit, error)
 	onLookupDepcache func(context.Context, blob.DepcacheLookup) (blob.DepcacheHit, error)
 	onCommitRecord   func(context.Context, blob.CommitRecordRequest) (blob.Record, error)
-	onCopyMemo       func(context.Context, blob.CopyMemoRequest) (blob.MemoHit, error)
 }
 
 func (s *scriptedStorage) Put(ctx context.Context, q blob.PutRequest) (blob.Receipt, error) {
@@ -76,13 +74,6 @@ func (s *scriptedStorage) LookupRecord(ctx context.Context, q blob.RecordLookup)
 	return s.onLookupRecord(ctx, q)
 }
 
-func (s *scriptedStorage) LookupMemo(ctx context.Context, q blob.MemoLookup) (blob.MemoHit, error) {
-	if s.onLookupMemo == nil {
-		return blob.MemoHit{}, errors.New("unexpected memo lookup")
-	}
-	return s.onLookupMemo(ctx, q)
-}
-
 func (s *scriptedStorage) LookupDepcache(ctx context.Context, q blob.DepcacheLookup) (blob.DepcacheHit, error) {
 	if s.onLookupDepcache == nil {
 		return blob.DepcacheHit{}, errors.New("unexpected depcache lookup")
@@ -97,24 +88,9 @@ func (s *scriptedStorage) CommitRecord(ctx context.Context, q blob.CommitRecordR
 	return s.onCommitRecord(ctx, q)
 }
 
-func (s *scriptedStorage) CopyMemo(ctx context.Context, q blob.CopyMemoRequest) (blob.MemoHit, error) {
-	if s.onCopyMemo == nil {
-		return blob.MemoHit{}, errors.New("unexpected memo copy")
-	}
-	return s.onCopyMemo(ctx, q)
-}
-
 type scriptedRemoteCache struct {
-	onMemo     func(context.Context, blob.MemoKey, blob.Budget) (blob.MemoHit, error)
 	onDepcache func(context.Context, blob.DepcacheKey, blob.Budget) (blob.Record, error)
 	onArtifact func(context.Context, blob.Digest) (blob.VerifiedReader, error)
-}
-
-func (s *scriptedRemoteCache) Memo(ctx context.Context, key blob.MemoKey, b blob.Budget) (blob.MemoHit, error) {
-	if s.onMemo == nil {
-		return blob.MemoHit{}, errors.New("unexpected remote memo")
-	}
-	return s.onMemo(ctx, key, b)
 }
 
 func (s *scriptedRemoteCache) Depcache(ctx context.Context, key blob.DepcacheKey, b blob.Budget) (blob.Record, error) {
@@ -163,26 +139,6 @@ type remoteDirectoryCacheFixture struct {
 	record  blob.Record
 	key     blob.DepcacheKey
 	reads   int
-	lookups int
-}
-type memoBackendFixture struct {
-	*scriptedStorage
-	hit      blob.MemoHit
-	values   map[blob.Digest][]byte
-	mode     string
-	broken   blob.Digest
-	lookup   *blob.MemoLookup
-	copy     *blob.CopyMemoRequest
-	presence *blob.HasManyRequest
-	gets     []blob.GetRequest
-	readers  []*outputReader
-	cancel   context.CancelCauseFunc
-}
-type remoteMemoCacheFixture struct {
-	*scriptedRemoteCache
-	backend *memoBackendFixture
-	key     blob.MemoKey
-	budget  blob.Budget
 	lookups int
 }
 type outputBackendFixture struct {
@@ -389,65 +345,6 @@ func newArtifactPublisher(upload JobUpload) *artifactPublisherFixture {
 	return p
 }
 
-func newMemoBackend(hit blob.MemoHit, values map[blob.Digest][]byte) *memoBackendFixture {
-	b := &memoBackendFixture{scriptedStorage: &scriptedStorage{}, hit: hit, values: values}
-	b.onLookupMemo = func(_ context.Context, request blob.MemoLookup) (blob.MemoHit, error) {
-		b.lookup = &request
-		if b.mode == "lookup" {
-			return blob.MemoHit{}, outputRefused
-		}
-		return b.hit, nil
-	}
-	b.onCopyMemo = func(_ context.Context, request blob.CopyMemoRequest) (blob.MemoHit, error) {
-		b.copy = &request
-		if b.mode == "commit" {
-			return blob.MemoHit{}, outputRefused
-		}
-		return b.hit, nil
-	}
-	b.onHasMany = func(ctx context.Context, request blob.HasManyRequest) (blob.Presence, error) {
-		b.presence = &request
-		if b.mode == "presence" || b.mode == "budget" {
-			return blob.Presence{}, blob.ErrBudget
-		}
-		if b.mode == "cancel" {
-			b.cancel(outputRefused)
-			return blob.Presence{}, context.Cause(ctx)
-		}
-		var result blob.Presence
-		for _, digest := range request.Digests {
-			if _, ok := b.values[digest]; ok && !(digest == b.broken && b.mode == "missing") {
-				result.Present = append(result.Present, digest)
-			}
-		}
-		return result, nil
-	}
-	b.onGet = func(_ context.Context, request blob.GetRequest) (blob.VerifiedReader, error) {
-		b.gets = append(b.gets, request)
-		value, ok := b.values[request.Digest]
-		if !ok || request.Digest == b.broken && b.mode == "missing" {
-			return nil, blob.ErrNotFound
-		}
-		mode := ""
-		if request.Digest == b.broken {
-			mode = b.mode
-		}
-		if mode == "denied" {
-			return nil, blob.ErrDigestNotReadable
-		}
-		if mode == "nil_reader" {
-			return nil, nil
-		}
-		reader := &outputReader{Reader: bytes.NewReader(value), mode: mode}
-		b.readers = append(b.readers, reader)
-		if mode == "reader_error" {
-			return reader, outputRefused
-		}
-		return reader, nil
-	}
-	return b
-}
-
 func newDepcacheBackend(publisher *artifactPublisherFixture) *depcacheBackendFixture {
 	b := &depcacheBackendFixture{artifactPublisherFixture: publisher}
 	b.onLookupDepcache = func(_ context.Context, request blob.DepcacheLookup) (blob.DepcacheHit, error) {
@@ -495,19 +392,6 @@ func newDepcacheBackend(publisher *artifactPublisherFixture) *depcacheBackendFix
 		return b.reader, nil
 	}
 	return b
-}
-
-func newRemoteMemoCache(backend *memoBackendFixture) *remoteMemoCacheFixture {
-	r := &remoteMemoCacheFixture{scriptedRemoteCache: &scriptedRemoteCache{}, backend: backend}
-	r.onMemo = func(_ context.Context, key blob.MemoKey, budget blob.Budget) (blob.MemoHit, error) {
-		r.lookups++
-		r.key, r.budget = key, budget
-		return r.backend.hit, nil
-	}
-	r.onArtifact = func(ctx context.Context, digest blob.Digest) (blob.VerifiedReader, error) {
-		return r.backend.Get(ctx, blob.GetRequest{Authority: blob.Authority{CapabilityRef: "remote-only"}, Digest: digest})
-	}
-	return r
 }
 
 func newRemoteDirectoryCache(backend *depcacheBackendFixture, record blob.Record) *remoteDirectoryCacheFixture {

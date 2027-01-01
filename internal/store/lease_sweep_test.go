@@ -113,7 +113,7 @@ func TestOwnerRenewalKeepsSelfClaimLiveAfterDirectHeartbeatStops(t *testing.T) {
 		}
 		return actor
 	}
-	self, err := tenant.ReconcileNode(t.Context(), ReconcileRequest{Ref: ref, Actor: actorFor(owner.Award.CapabilityPrefix), Policy: runstate.SourceNone})
+	self, err := tenant.ReconcileNode(t.Context(), ReconcileRequest{Ref: ref, Actor: actorFor(owner.Award.CapabilityPrefix)})
 	if err != nil || self.Kind != runstate.Execute || self.Claim == nil {
 		t.Fatalf("self claim: %v, %v", self.Kind, err)
 	}

@@ -183,9 +183,7 @@ func materializeWork(id string, job Workable) (*Work, *WorkStep) {
 // JobNode is a [Plan] entry wrapping a [Workable].
 // Inner-DAG modifiers belong to [WorkStep].
 type JobNode struct {
-	memoKey                                                             MemoKeyFn
-	memoInput                                                           *MemoInput
-	memoOptions                                                         memoOptions
+	memo                                                                bool
 	declaredEnv                                                         map[string]nodeproto.EnvValue
 	generators                                                          []*Generator
 	needsGenerated                                                      []string
@@ -528,7 +526,7 @@ func (n *JobNode) Prefers(labels ...string) *JobNode {
 }
 
 // Inline places the node on the dispatcher's host.
-// Retry, timeout, and memoization still apply. Requires labels are ignored.
+// Retry and timeout still apply. Requires labels are ignored.
 func (n *JobNode) Inline() *JobNode {
 	if n.approvalSpec != nil {
 		panic(fmt.Sprintf("sparkwing: Job.Inline: approval gate %q cannot be inlined; approvals are long-lived by design", n.id))

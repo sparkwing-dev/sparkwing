@@ -162,7 +162,7 @@ func admissionPolicyBlocker(t *testing.T, f *storeRecoveryFixture, edits ...func
 	if _, err := f.tenant.TransitionNode(ctx, store.ReadyNode{Ref: ref, Actor: owner}); err != nil {
 		t.Fatal(err)
 	}
-	release, err := f.tenant.ReconcileNode(ctx, store.ReconcileRequest{Ref: ref, Actor: owner, Policy: runstate.SourceResume})
+	release, err := f.tenant.ReconcileNode(ctx, store.ReconcileRequest{Ref: ref, Actor: owner})
 	if err != nil || release.Kind != runstate.Execute || release.Claim == nil {
 		t.Fatalf("blocker award: %+v %v", release, err)
 	}

@@ -18,7 +18,7 @@ func TestResumeOnlyAdoptsTerminalRecoveryResults(t *testing.T) {
 			claim, input := claimRemote(t, f, "job")
 			ref := runspec.NodeRef{RunID: runspec.RunID(f.Input.RunID), NodeID: "job"}
 			waits := 0
-			result, err := followReconciliation(t.Context(), f.State, store.ReconcileRequest{Ref: ref, Actor: f.Actor, Policy: runstate.SourceNone}, func(context.Context, runspec.NodeRef, int64) error {
+			result, err := followReconciliation(t.Context(), f.State, store.ReconcileRequest{Ref: ref, Actor: f.Actor}, func(context.Context, runspec.NodeRef, int64) error {
 				waits++
 				if terminal {
 					return f.report(t.Context(), input, runstate.NodeFailed)

@@ -406,7 +406,6 @@ type schedulingSnapshot struct {
 	finished, cancelled bool
 	spec                *claimSpec
 	plan                []byte
-	retry               *runstate.RetrySelection
 	nodes               []runstate.NodeRow
 	expansions          []runstate.AcceptedExpansionRow
 }

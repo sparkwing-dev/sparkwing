@@ -1378,54 +1378,6 @@ components:
         - mode
       type: object
       x-sparkwing-go-type: controllerwire.DataMember
-    internal.controllerwire.DataMemoLookupRequest:
-      additionalProperties: true
-      properties:
-        deadline:
-          anyOf:
-            - format: date-time
-              type: string
-            - type: "null"
-        hash:
-          type: string
-        job:
-          type: string
-        pipeline:
-          type: string
-      required:
-        - pipeline
-        - job
-        - hash
-      type: object
-      x-sparkwing-go-type: controllerwire.DataMemoLookupRequest
-    internal.controllerwire.DataMemoLookupResult:
-      additionalProperties: true
-      properties:
-        found:
-          type: boolean
-        manifest:
-          anyOf:
-            - type: string
-            - type: "null"
-        members:
-          anyOf:
-            - items:
-                $ref: '#/components/schemas/internal.controllerwire.DataMember'
-              type: array
-            - type: "null"
-        output:
-          anyOf:
-            - type: string
-            - type: "null"
-        reader:
-          anyOf:
-            - $ref: '#/components/schemas/internal.runspec.AttemptIdentity'
-            - type: "null"
-      required:
-        - found
-        - members
-      type: object
-      x-sparkwing-go-type: controllerwire.DataMemoLookupResult
     internal.controllerwire.DataPresence:
       additionalProperties: true
       properties:
@@ -2508,8 +2460,6 @@ components:
           type: string
         pipeline:
           type: string
-        proven_at_commit:
-          type: boolean
         pull_request:
           anyOf:
             - $ref: '#/components/schemas/internal.runstate.SummaryPullRequest'
@@ -2843,21 +2793,6 @@ components:
         - truncated
       type: object
       x-sparkwing-go-type: controllerwire.LogSearchPage
-    internal.controllerwire.MaterializedResultSource:
-      additionalProperties: true
-      properties:
-        job_id:
-          type: string
-        run_id:
-          type: string
-        state_seq:
-          type: integer
-      required:
-        - run_id
-        - job_id
-        - state_seq
-      type: object
-      x-sparkwing-go-type: controllerwire.MaterializedResultSource
     internal.controllerwire.ObjectStoreBreaker:
       additionalProperties: true
       properties:
@@ -3691,17 +3626,7 @@ components:
       x-sparkwing-go-type: controllerwire.ReconcileFence
     internal.controllerwire.ReconcileRequest:
       additionalProperties: true
-      properties:
-        materialize_only:
-          type: boolean
-        policy:
-          type: string
-        source:
-          anyOf:
-            - $ref: '#/components/schemas/internal.controllerwire.ReuseSource'
-            - type: "null"
-      required:
-        - policy
+      properties: {}
       type: object
       x-sparkwing-go-type: controllerwire.ReconcileRequest
     internal.controllerwire.ReconcileResponse:
@@ -3715,10 +3640,6 @@ components:
           $ref: '#/components/schemas/internal.controllerwire.ExecutionJob'
         kind:
           type: string
-        source:
-          anyOf:
-            - $ref: '#/components/schemas/internal.controllerwire.ReuseSource'
-            - type: "null"
       required:
         - kind
         - job
@@ -3773,22 +3694,6 @@ components:
         - remote_url
       type: object
       x-sparkwing-go-type: controllerwire.RepositoryResolveRequest
-    internal.controllerwire.RetryDetail:
-      additionalProperties: true
-      properties:
-        mode:
-          type: string
-        reused:
-          anyOf:
-            - items:
-                type: string
-              type: array
-            - type: "null"
-      required:
-        - mode
-        - reused
-      type: object
-      x-sparkwing-go-type: controllerwire.RetryDetail
     internal.controllerwire.RetryRequest:
       additionalProperties: true
       properties:
@@ -3805,22 +3710,6 @@ components:
         - mode
       type: object
       x-sparkwing-go-type: controllerwire.RetryRequest
-    internal.controllerwire.ReuseSource:
-      additionalProperties: true
-      properties:
-        attempt:
-          $ref: '#/components/schemas/internal.runspec.AttemptIdentity'
-        policy:
-          type: string
-        result:
-          anyOf:
-            - $ref: '#/components/schemas/internal.controllerwire.MaterializedResultSource'
-            - type: "null"
-      required:
-        - policy
-        - attempt
-      type: object
-      x-sparkwing-go-type: controllerwire.ReuseSource
     internal.controllerwire.RotatedToken:
       additionalProperties: true
       properties:
@@ -3902,10 +3791,6 @@ components:
             - type: "null"
         reason:
           type: string
-        retry:
-          anyOf:
-            - $ref: '#/components/schemas/internal.controllerwire.RetryDetail'
-            - type: "null"
         runner_slot_wait:
           anyOf:
             - $ref: '#/components/schemas/internal.controllerwire.RunnerSlotWait'
@@ -6069,8 +5954,6 @@ components:
           $ref: '#/components/schemas/internal.runspec.Lineage'
         pipeline:
           type: string
-        proof_eligible:
-          type: boolean
         pull_request:
           $ref: '#/components/schemas/internal.runspec.Optional.github.com.sparkwing-dev.sparkwing.internal.runspec.PullRequest.'
         reproducer:
@@ -6096,7 +5979,6 @@ components:
         uncommitted_changes:
           type: boolean
       required:
-        - proof_eligible
         - pipeline
         - requested_args
         - args
@@ -7481,18 +7363,6 @@ components:
         - StoreNow
       type: object
       x-sparkwing-go-type: runstate.LocalPublication
-    internal.runstate.MaterializedResultSource:
-      additionalProperties: true
-      properties:
-        Ref:
-          $ref: '#/components/schemas/internal.runspec.NodeRef'
-        StateSeq:
-          type: integer
-      required:
-        - Ref
-        - StateSeq
-      type: object
-      x-sparkwing-go-type: runstate.MaterializedResultSource
     internal.runstate.NodeResult:
       additionalProperties: true
       properties:
@@ -7752,22 +7622,6 @@ components:
         - expansions
       type: object
       x-sparkwing-go-type: runstate.ReplayMembership
-    internal.runstate.RetrySelection:
-      additionalProperties: true
-      properties:
-        mode:
-          type: string
-        results:
-          anyOf:
-            - additionalProperties:
-                $ref: '#/components/schemas/internal.runstate.MaterializedResultSource'
-              type: object
-            - type: "null"
-      required:
-        - mode
-        - results
-      type: object
-      x-sparkwing-go-type: runstate.RetrySelection
     internal.runstate.RunRow:
       additionalProperties: true
       properties:
@@ -7805,10 +7659,6 @@ components:
           type: string
         Request:
           $ref: '#/components/schemas/internal.runspec.SealedRequest'
-        Retry:
-          anyOf:
-            - $ref: '#/components/schemas/internal.runstate.RetrySelection'
-            - type: "null"
         Spec:
           anyOf:
             - $ref: '#/components/schemas/internal.runspec.Spec'
@@ -7836,7 +7686,6 @@ components:
         - State
         - Request
         - Lineage
-        - Retry
         - Spec
         - Plan
         - PlanHash
@@ -8664,7 +8513,10 @@ components:
           type: boolean
         memo:
           anyOf:
-            - $ref: '#/components/schemas/sparkwing.protocol.MemoSpec'
+            - anyOf:
+                - additionalProperties: {}
+                  type: object
+                - type: "null"
             - type: "null"
         memory_bytes:
           anyOf:
@@ -8735,55 +8587,6 @@ components:
         - value
       type: object
       x-sparkwing-go-type: nodeproto.MaskRequest
-    sparkwing.protocol.MemoInput:
-      additionalProperties: true
-      properties:
-        inputs:
-          anyOf:
-            - items:
-                $ref: '#/components/schemas/sparkwing.protocol.MemoInput'
-              type: array
-            - type: "null"
-        kind:
-          type: string
-        names:
-          anyOf:
-            - items:
-                type: string
-              type: array
-            - type: "null"
-        parts:
-          anyOf:
-            - items: {}
-              type: array
-            - type: "null"
-        patterns:
-          anyOf:
-            - items:
-                type: string
-              type: array
-            - type: "null"
-        root:
-          type: string
-        value:
-          type: string
-      required:
-        - kind
-      type: object
-      x-sparkwing-go-type: nodeproto.MemoInput
-    sparkwing.protocol.MemoSpec:
-      additionalProperties: true
-      properties:
-        input:
-          anyOf:
-            - $ref: '#/components/schemas/sparkwing.protocol.MemoInput'
-            - type: "null"
-        ttl_ms:
-          anyOf:
-            - type: integer
-            - type: "null"
-      type: object
-      x-sparkwing-go-type: nodeproto.MemoSpec
     sparkwing.protocol.PipelineReference:
       additionalProperties: true
       properties:
@@ -9829,87 +9632,6 @@ paths:
       x-sparkwing-policy:
         method: POST
         path: /api/v1/data/has-many
-        audience: controller
-        owner: team
-        authentication: capability
-        access:
-          - credential: awarded_or_delegated_claim
-            grants:
-              - data.read
-            binding: data
-            liveness: sensitive
-          - credential: awarded_or_delegated_claim
-            grants:
-              - data.read
-            binding: data
-            liveness: expansion
-          - credential: repo_cache_reader
-            grants:
-              - data.read
-            binding: data
-            liveness: credential
-        retry: safe
-  /api/v1/data/memo/copy:
-    post:
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/internal.controllerwire.DataMemoLookupRequest'
-        required: true
-      responses:
-        2XX:
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/internal.controllerwire.DataMemoLookupResult'
-          description: Successful response.
-        default:
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/internal.apierr.Envelope'
-          description: Canonical API failure.
-      summary: Copy memo references to the authenticated attempt
-      x-sparkwing-policy:
-        method: POST
-        path: /api/v1/data/memo/copy
-        audience: controller
-        owner: team
-        authentication: capability
-        access:
-          - credential: awarded_or_delegated_claim
-            grants:
-              - data.read
-              - data.write
-            binding: data
-            liveness: sensitive
-        retry: exact_body
-  /api/v1/data/memo/lookup:
-    post:
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/internal.controllerwire.DataMemoLookupRequest'
-        required: true
-      responses:
-        2XX:
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/internal.controllerwire.DataMemoLookupResult'
-          description: Successful response.
-        default:
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/internal.apierr.Envelope'
-          description: Canonical API failure.
-      summary: Look up authorized memo references
-      x-sparkwing-policy:
-        method: POST
-        path: /api/v1/data/memo/lookup
         audience: controller
         owner: team
         authentication: capability
@@ -12158,10 +11880,6 @@ paths:
             type: string
         - in: query
           name: from_any_run
-          schema:
-            type: boolean
-        - in: query
-          name: from_proven_run
           schema:
             type: boolean
         - in: query

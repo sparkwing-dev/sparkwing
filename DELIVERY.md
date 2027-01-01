@@ -445,9 +445,8 @@ is not run again: it judged the branch's own diff, and the re-check covers what 
 brought in. It
 merges at most three times per land. A conflict aborts the merge, leaves the
 branch as the gate judged it and names `git merge origin/main` to run by hand.
-A re-check failure leaves the merge on the branch. The `record-tree` pass
-names only the gated tree; the merged tree records no gate pass, and the
-landing record names both.
+A re-check failure leaves the merge on the branch. The landing record names the
+gated tree and the merged tree.
 
 ## Checks
 
@@ -1134,7 +1133,7 @@ file. Other syntax and workflow checks remain active.
   private key file and a live controller clock for the real CLI’s signed origin
   proof. Other CLI integration cases retain their existing tags.
   The full acceptance suite includes `TestFeatureE2E`, which exercises placement
-  deadlines, failed-only retries with outputs and artifacts, and child-run
+  deadlines and child-run
   cancellation against isolated local controller processes. Run just these with
   `sparkwing run feature-e2e --route local`. Its `--scenario` and `--repeat`
   arguments select one scenario or repeat fresh environments. The
@@ -1206,7 +1205,7 @@ file. Other syntax and workflow checks remain active.
   for other load when both run.
   Go, lint and frontend steps can overlap within `gate`, so the reservation
   describes Go parallelism and measured CPU can be higher. The
-  `preconditions`, `review`, `record-tree` and `land` jobs declare a quarter
+  `preconditions`, `review` and `land` jobs declare a quarter
   core (`Cores(0.25)`), so they can start beside running gates.
   The `cli-docs` policy step compiles the CLI's registry, help metadata and
   Markdown renderer through `reference_generate.go`, without linking the
@@ -1275,25 +1274,8 @@ file. Other syntax and workflow checks remain active.
   each other. Full race runs keep the uncached shard path. The Go build
   cache already survives runs, and hosted jobs restore and save it through
   their existing cache steps. No successful policy or review check is skipped
-  by a package cache hit. After
-  both jobs run and pass on a clean checkout, `record-tree` outputs HEAD's tree, the
-  `.sparkwing` definition fingerprint, the mode and the engine version. Each
-  gate job reads that output through a `sw.FromProvenRunAtCommit()` reference
-  and skips itself, naming the runner that proved it, when the controller finds
-  a full-mode pass at the same commit from a run proven for this repository
-  (from GitHub, or fetched by the controller) that selected every job without
-  dry run, sealed no environment variables and ran every job on a trusted host
-  (a fresh host, or a runner scoped to repositories with `--repos`), and that pass names the same tree, fingerprint and engine.
-  `record-tree` reads both jobs' in-run outputs and records nothing when
-  either skipped, and the lookup passes over a run whose `record-tree` did not
-  succeed, so a run that skipped everything neither records a pass of its own
-  nor hides the older pass it skipped on. A plain
-  local run proves no repository, so it never lets another run skip;
-  `sparkwing pipeline trigger gate --profile P --trusted -- --full` runs the
-  same commit on this machine's repository-scoped runner instead, which can. The
-  existing required `Canonical / gate` check succeeds only after every matrix
-  job of its event succeeds. A
-  skipped, cancelled or failed matrix cannot pass that check. Pre-release
+  by a package cache hit. The existing required `Canonical / gate` check
+  succeeds only after every matrix job of its event succeeds. A skipped, cancelled or failed matrix cannot pass that check. Pre-release
   declares a 120-minute execution deadline inside a 130-minute hosted job,
   leaving ten minutes beyond the node deadline for setup and cleanup; the
   race-store lanes run the same pipeline and keep the same deadlines.

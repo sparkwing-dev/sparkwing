@@ -31,7 +31,7 @@ func TestLocalRunViewExplainsBoxGroupWaitUntilRelease(t *testing.T) {
 	tenant := award.binding.Tenant
 	holder, err := tenant.ReconcileNode(ctx, store.ReconcileRequest{
 		Ref:   runspec.NodeRef{RunID: runspec.RunID(award.admitted.RunID), NodeID: "holder"},
-		Actor: award.actor, Policy: runstate.SourceNone,
+		Actor: award.actor,
 	})
 	if err != nil || holder.Claim == nil {
 		t.Fatalf("holder claim missing: %v", err)

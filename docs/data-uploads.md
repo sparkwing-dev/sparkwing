@@ -33,7 +33,7 @@ return the common `internal` envelope.
 `POST /api/v1/data/records` creates an authorized logical reference. It takes
 `kind`, `pipeline`, `job`, `key`, `name`, `digest`, optional `manifest_digest`,
 `members` and optional `expires_at`. A member contains `digest`, `path`, `size`
-and `mode`. Record kinds are `output`, `manifest`, `memo`, `depcache`, `binary`
+and `mode`. Record kinds are `output`, `manifest`, `depcache`, `binary`
 and `source_bundle`. The controller supplies each member's team and manifest
 identity. It checks every primary, manifest and member digest before calling
 the store's committing transaction. Job A's receipt never grants unrelated
@@ -64,27 +64,17 @@ default branch, and a verified pull request also for its base branch. An unverif
 read grant for its own writer's scope on the default branch. Selecting a plain ref never
 inherits a manual write's scope.
 
-`POST /api/v1/data/memo/lookup` takes `pipeline`, `job`, `hash` and optional
-RFC3339 `deadline`. `POST /api/v1/data/depcache/lookup` takes `name`, `key`
-and optional `deadline`. The store applies memo's own-ref/writer-default/default fallback
-and depcache's own-ref/writer-default/PR-base/default order, where writer-default
-is the same writer's default-branch scope and applies only to unverified runs. Remote-cache credentials read
-only verified default-branch entries. Missing or corrupt cache data is a miss.
-An omitted cache deadline retains the caller's context and cancellation. An
-explicit deadline bounds both the lookup and verification of downloaded bytes.
+`POST /api/v1/data/depcache/lookup` takes `name`, `key` and optional RFC3339
+`deadline`. The store applies the own-ref/writer-default/PR-base/default order,
+where writer-default is the same writer's default-branch scope and applies only
+to unverified runs. Remote-cache credentials read only verified default-branch
+entries. Missing or corrupt cache data is a miss. An omitted cache deadline
+retains the caller's context and cancellation. An explicit deadline bounds both
+the lookup and verification of downloaded bytes.
 
-`POST /api/v1/data/memo/copy` takes the memo selectors. It requires both
-`data.read` and `data.write` and copies authorized output and manifest edges
-to the claim's current attempt. The caller cannot choose the destination.
-
-These requests accept only unique, known string fields. Memo responses carry
-`found`, optional `output` and `manifest` digests, and public `members`.
-Memo hits also carry `reader`, the authenticated caller's attempt fence. The
-server checks that fence against its current binding, and the shared client
-rejects a different reader or invalid result metadata. Misses omit the reader
-and result references. Copy destination always comes from the authenticated claim.
-Depcache hits carry public `record` metadata and the winning restore `source`.
-Read-set snapshots and uploader identities stay private.
+This request accepts only unique, known string fields. Depcache hits carry public
+`record` metadata and the winning restore `source`. Read-set snapshots and
+uploader identities stay private.
 
 Write requests cannot choose a team, repository, ref verification flag or
 provenance. Unverified writes use the writer's sealed manual scope.
@@ -102,7 +92,7 @@ transfer and client integration must be verified before deployment.
 ## Verified byte transfers
 
 The byte-storage components share `blob.Store` for binaries, source bundles,
-outputs, artifact manifests, memo and dependency caches. `NewSignedStore` uses
+outputs, artifact manifests and dependency caches. `NewSignedStore` uses
 an authenticated `DataSigner` for upload tickets, commits, downloads and presence
 queries. `RecordStore` owns logical names and authorized reference edges.
 
@@ -115,11 +105,11 @@ The store rechecks live authority and settles the reservation before it
 records existence and the exact uploader's receipt.
 
 Downloads verify size and SHA-256 at EOF. Artifact staging fails on missing or
-corrupt bytes. Memo becomes a miss and dependency caches run cold. HasMany reports
+corrupt bytes. Dependency caches run cold. HasMany reports
 presence only within the caller's authorized read set.
 
 Local remote-cache reads require explicit profile opt-in. They read authorized
-verified-default-branch memo, artifacts and dependency caches, never write shared
+verified-default-branch artifacts and dependency caches, never write shared
 records, and never fetch executable pipeline binaries.
 
 Logs use a separate signed segment path and controller-proxied reads. Tagged
@@ -140,7 +130,7 @@ access. After exchange, execution uses the awarded claim and its current attempt
 
 `run --cache-from PROFILE`, or the machine's `run.cache_from`, opts into
 repo-bound reads under the user's existing authority. Eligible entries come from
-verified default-branch runs. The interface exposes memo, artifact and depcache
+verified default-branch runs. The interface exposes artifact and depcache
 reads. Pipeline binaries stay in the local binary cache.
 
 `run --publish PROFILE` is the separate one-way path for a local run record,

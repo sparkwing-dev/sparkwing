@@ -40,7 +40,7 @@ func wireOperations() map[string]wireOperation {
 		"GET /api/v1/me/deletion":                                 operation("Preview account deletion and its exact team scope", nil, wire.AccountDeletionPreview{}),
 		"DELETE /api/v1/me":                                       operation("Delete your own account and confirmed sole-member teams", wire.AccountDeletionRequest{}, wire.AccountDeletionResult{}),
 		"GET /api/status":                                         operation("Read team pipeline and operational health in the Wing status shape", nil, wire.WingStatus{}),
-		"GET /api/v1/pipelines/{name}/latest":                     operation("Read the latest authorized pipeline run", nil, wire.LatestRun{}, query("status", "string"), query("max_age", "string"), query("from_any_run", "boolean"), query("from_proven_run", "boolean"), query("job", "string")),
+		"GET /api/v1/pipelines/{name}/latest":                     operation("Read the latest authorized pipeline run", nil, wire.LatestRun{}, query("status", "string"), query("max_age", "string"), query("from_any_run", "boolean"), query("job", "string")),
 		"GET /api/v1/operator/warm-capacity":                      operation("Read warm capacity policies and start metrics", nil, wire.WarmCapacity{}),
 		"PUT /api/v1/operator/warm-capacity":                      operation("Set one hardware class warm capacity policy", wire.WarmCapacitySettings{}, wire.WarmCapacity{}),
 		"GET /api/v1/overflow":                                    operation("Read the account overflow allowance", nil, wire.OverflowControl{}),
@@ -218,8 +218,6 @@ func wireOperations() map[string]wireOperation {
 		result["POST "+path] = op
 	}
 	result["POST /api/v1/data/depcache/lookup"] = operation("Look up an authorized dependency cache", wire.DataDepcacheLookupRequest{}, wire.DataDepcacheLookupResult{})
-	result["POST /api/v1/data/memo/lookup"] = operation("Look up authorized memo references", wire.DataMemoLookupRequest{}, wire.DataMemoLookupResult{})
-	result["POST /api/v1/data/memo/copy"] = operation("Copy memo references to the authenticated attempt", wire.DataMemoLookupRequest{}, wire.DataMemoLookupResult{})
 	addCollectionOperations(result)
 	addReadParameters(result)
 	artifacts := result["GET /api/v1/runs/{run}/jobs/{job}/artifacts"]

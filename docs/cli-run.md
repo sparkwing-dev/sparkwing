@@ -26,7 +26,7 @@ Publication is one-way run/results/logs with local provenance; a publication fai
 
 --agent NAME records the coding agent that starts the run on your behalf, such as claude-code:land-agent, and --agent none records none. Without the flag, SPARKWING_AGENT applies, then a detected coding-agent environment (Claude Code, Codex, Gemini CLI). The label is sealed with the request, kept by retries and publication, and shown in run views; it never grants or limits authority.
 
-Cache-from reads only authorized verified-default-branch memo/artifacts/depcache; no shared writes or remote binary fetch.
+Cache-from reads only authorized verified-default-branch artifacts/depcache; no shared writes or remote binary fetch.
 
 -o applies to foreground and detached runs, their help and their errors; it beats SPARKWING_LOG_FORMAT, then terminal detection.
 
@@ -67,7 +67,7 @@ Cache-from reads only authorized verified-default-branch memo/artifacts/depcache
 | `--start-at STEP` | Start execution at the selected step. |
 | `--stop-at STEP` | Stop execution after the selected step. |
 | `--only GLOB` | Select jobs matching this pattern. |
-| `--no-memo` | Execute jobs without reusing memoized results. |
+| `--no-memo` | Accepted and does nothing: result reuse is not available, so every job runs. |
 | `--priority VALUE` | Scheduling priority for this run. |
 | `--no-update` | Skip automatic updates for this invocation. |
 | `--no-bincache` | Build without reusing the local pipeline binary cache. |

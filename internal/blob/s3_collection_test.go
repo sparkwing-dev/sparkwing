@@ -81,9 +81,6 @@ func TestS3MissingReferencedBytesFail(t *testing.T) {
 		t.Fatal(err)
 	}
 	object := Blob{Team: "team", Digest: digest("null"), Size: 4}
-	if err := backend.VerifyBlob(t.Context(), object); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("verification: %v", err)
-	}
 	if body, err := backend.ReadOutput(t.Context(), object); body != nil || !errors.Is(err, ErrNotFound) {
 		t.Fatalf("output: %q, %v", body, err)
 	}

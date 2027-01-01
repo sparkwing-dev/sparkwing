@@ -12,7 +12,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
-	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 )
 
 func decodeCacheRequest(r *http.Request, required ...string) (map[string]string, blob.Budget, error) {
@@ -58,48 +57,6 @@ func decodeCacheRequest(r *http.Request, required ...string) (map[string]string,
 		}
 	}
 	return fields, budget, nil
-}
-
-func (s *Server) handleDataMemo(w http.ResponseWriter, r *http.Request, a capability.Authorized) error {
-	fields, budget, err := decodeCacheRequest(r, "pipeline", "job", "hash")
-	if err != nil {
-		return err
-	}
-	binding, err := s.dataController.BindData(r.Context(), a)
-	if err != nil {
-		return dataRouteError(err)
-	}
-	lookup := blob.MemoLookup{Authority: binding.Authority, Budget: budget, Key: blob.MemoKey{
-		Repo: binding.Authority.Repo, Ref: binding.Authority.Ref.Scope,
-		Pipeline: fields["pipeline"], Job: fields["job"], Hash: runspec.Hash(fields["hash"]),
-	}}
-	var hit blob.MemoHit
-	if r.Pattern == "POST /api/v1/data/memo/copy" {
-		hit, err = binding.Records.CopyMemo(r.Context(), blob.CopyMemoRequest{Lookup: lookup, Destination: binding.Authority.Attempt.Value})
-	} else {
-		hit, err = binding.Records.LookupMemo(r.Context(), lookup)
-	}
-	if err != nil {
-		return dataRouteError(err)
-	}
-	response := controllerwire.DataMemoLookupResult{Found: hit.Found, Members: []controllerwire.DataMember{}}
-	if hit.Found {
-		if hit.ReadSet.Reader != binding.Authority.Attempt.Value {
-			return dataProjectionError()
-		}
-		response.Reader = &hit.ReadSet.Reader
-		if hit.Output.Set {
-			response.Output = &hit.Output.Value
-		}
-		if hit.Manifest.Set {
-			response.Manifest = &hit.Manifest.Value
-		}
-		for _, member := range hit.Members {
-			response.Members = append(response.Members, controllerwire.DataMember{Digest: member.Digest, Path: member.Path, Size: member.Size, Mode: member.Mode})
-		}
-	}
-	writeJSON(w, http.StatusOK, response)
-	return nil
 }
 
 func (s *Server) handleDataDepcache(w http.ResponseWriter, r *http.Request, a capability.Authorized) error {

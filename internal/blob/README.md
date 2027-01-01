@@ -58,11 +58,11 @@ not authenticate a bearer or query the store. Call them inside the transaction
 that checks liveness, blob existence and receipt ownership. Owner and publication
 writes need `Authority.Upload`, because an attempt cannot represent those fences.
 Job receipts require the exact job, attempt, generation, principal and capability.
-User remote-cache reads have no job attempt. Their server-derived `memo_scope`
+User remote-cache reads have no job attempt. Their server-derived `cache_scope`
 edges require the same repository and verified record ref. They authorize only
-outputs, manifests, memo and depcache. Owner upload bindings cannot use this path.
+outputs, manifests and depcache. Owner upload bindings cannot use this path.
 
-Memo and depcache namespaces encode each component separately. Manual refs carry
+Depcache namespaces encode each component separately. Manual refs carry
 an explicit trust tag, distinct from a verified ref whose literal name starts
 with `manual:`. `ResolveWriteKey` derives the repo and ref from authority. The
 record transaction also checks the pipeline and job against the sealed plan.
@@ -70,15 +70,13 @@ record transaction also checks the pipeline and job against the sealed plan.
 `OpenRemoteCache` requires a profile, repository-bound user authority, a byte
 store and a record store. Its lookups set `VerifiedDefaultOnly`, which requires
 the record owner to resolve the verified default branch from sealed evidence.
-The client also checks returned evidence and verifies the bytes. A memo lookup
-without a matching record becomes a miss. Memo and depcache failures while
+The client also checks returned evidence and verifies the bytes. A lookup
+without a matching record becomes a miss. Depcache failures while
 reading a referenced digest remain errors. Missing objects return `ErrNotFound`.
 The local key's ref is not a remote selector. Remote lookups validate their
 logical key fields and leave the verified default ref to the server, including
 when the local reader has no ref.
-Caller cancellation remains an error. Memo lookups use `MemoRecordName=output`,
-shared with the writer and persisted memo lookup. A hit must pass output-size and manifest/member agreement
-checks before it grants artifact access.
+Caller cancellation remains an error.
 Artifact reads are limited to the output, manifest, member and depcache digests
 of accepted cache lookups.
 
@@ -138,11 +136,10 @@ and verifies the manifest bytes and each member through EOF and Close before
 replacing that member's destination file.
 
 Artifact records use `KindManifest` and the exact-attempt `ResultRecordKey`
-layout. A memo copy uses that same layout for its destination manifest.
+layout.
 Attempt and generation also stay in `Record.Source`.
 `Manifest` defines the manifest bytes, including each file's path, digest, size
-and mode. Memo reads check those bytes against the record's members with the
-package's private decoder. Staging (`nodehost.ArtifactRecords.Stage`) never
+and mode. Staging (`nodehost.ArtifactRecords.Stage`) never
 decodes the manifest body: it takes members from the admitted record metadata,
 checks their paths and digests, and verifies the manifest bytes exist.
 
@@ -153,10 +150,6 @@ the preceding records, readable output and local files. Record authority is a
 contract fake. Controller intake, local provenance and
 the CLI's separate publication result still require their owning integrations.
 
-Memo hits are materialized by the store's `ReconcileNode` transaction, which
-owns result edges, authority checks and the terminal lifecycle event. Missing or
-corrupt bytes become a miss; authorization and claim-fence failures remain errors.
-A host cannot turn a failed record copy into successful execution.
 The host resolves a fresh storage binding after execution before publishing
 artifacts, because an application retry advances the upload attempt.
 
@@ -306,13 +299,12 @@ sealing a source digest. Production host construction must pass its current
 data authority and sealed digest to the shared source boundary.
 
 The acceptance suite runs nine `storage-components` checks for receipt and
-namespace isolation, binary trust, verified streams, presence budgets, memo
-failure policy and tagged logs. Generated filesystem properties exercise signed
+namespace isolation, binary trust, verified streams, presence budgets,
+artifact staging failures and tagged logs. Generated filesystem properties exercise signed
 HTTP handlers, immutable CAS recovery and log uploads/reads on real files.
 The remote-cache property reads real filesystem objects through signed transfers.
 It rejects altered record scope, missing verified-default evidence and corrupt
 or missing bytes before granting artifact access. Its record service is a fake.
-The memo budget check drives deadline expiry with a simulated clock.
 Controller authorization and transactional records use fakes. These component
 checks run separately from the skipped native targets, whose transport,
 transaction, backend matrix and placement assertions need their real drivers.
@@ -367,21 +359,18 @@ simulated clock and an injected HTTP client. It opens no listener and needs no
 global limiter override or leak exclusions.
 
 The materialization properties join output writes, artifact capture, signed
-transfers, memo verification and artifact staging against filesystem and S3
-objects. Each backend receives 128 generated payloads. Missing output records,
-missing or corrupt bytes and refused copy transactions produce memo misses.
-Required artifact reads fail before replacing the affected file. Record
+transfers and artifact staging against filesystem and S3
+objects. Each backend receives 128 generated payloads. Required artifact reads fail on
+missing or corrupt bytes before replacing the affected file. Record
 transactions and controller authorization are fakes. Staging path and symlink
 containment is covered by `TestArtifactStaging` in `internal/nodehost`. Native
 Windows filesystem evidence remains required.
 
 The filesystem and S3 archive proofs drive the common host output and artifact
 publishers through real tenant upload and record transactions. Empty output is
-also covered directly through `OutputData.Put`. They commit memo through those
-same records. `DataController.BindData` supplies the byte signer and record
+also covered directly through `OutputData.Put`. `DataController.BindData` supplies the byte signer and record
 store through persisted authority resolution, live data-access checks and tenant
-transactions. The proofs reopen SQLite, verify required output bytes, materialize
-the memo and stage its artifacts. They reject a forged uploader and a commit
+transactions. The proofs reopen SQLite, verify required output bytes and stage artifacts. They reject a forged uploader and a commit
 without staging, replay settlement after staging cleanup and reopening, and
 refuse reads or receipt replay after revocation. Claim issuance is seeded.
 The S3 object service is injected. Native placement remains separate.

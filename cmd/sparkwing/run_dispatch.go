@@ -44,8 +44,6 @@ type runFlags struct {
 
 	only string
 
-	noCache bool
-
 	dryRun bool
 
 	allow []string
@@ -119,7 +117,7 @@ func runFlagsFromInvocation(inv clisurface.Invocation) (runFlags, []string) {
 		allowUnadmitted: inv.Bool("allow-unadmitted"), workers: workers,
 		priority: inv.Value("priority"), prioritySet: inv.Has("priority"),
 		startAt: inv.Value("start-at"), stopAt: inv.Value("stop-at"),
-		only: inv.Value("only"), noCache: inv.Bool("no-memo"),
+		only:   inv.Value("only"),
 		dryRun: inv.Bool("dry-run"), allow: inv.Flags["allow-risk"],
 		index: inv.Value("index"), runHandleFile: inv.Value("run-handle-file"),
 		detached: inv.Bool("detach"), idempotencyKey: inv.Value("idempotency-key"), requestID: inv.Value("request-id"),

@@ -144,7 +144,7 @@ func requesterLocalSecretRelease(t *testing.T, value string) {
 	if reply.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("secret release may be cached")
 	}
-	reconciled, err := owner.ReconcileJob(t.Context(), created.RunID, "job", controllerwire.ReconcileRequest{Policy: "none"})
+	reconciled, err := owner.ReconcileJob(t.Context(), created.RunID, "job", controllerwire.ReconcileRequest{})
 	if err != nil || reconciled.Fence == nil {
 		t.Fatalf("claiming node: %#v %v", reconciled, err)
 	}

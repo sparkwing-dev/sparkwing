@@ -164,7 +164,7 @@ test("an unconfirmed rerun stays unconfirmed when its retry is not sent", async 
   expect(sent).toBe(1);
 });
 
-for (const mode of ["Rerun all", "Rerun from failed"]) {
+for (const mode of ["Rerun all"]) {
   test(`the toolbar ${mode} action retains its key and shows pending admission`, async ({ page }) => {
     let release!: () => void;
     const pending = new Promise<void>((resolve) => { release = resolve; });

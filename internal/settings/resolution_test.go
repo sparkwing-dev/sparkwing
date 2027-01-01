@@ -243,12 +243,9 @@ func TestIntakePreservesExplicitRequestSettings(t *testing.T) {
 
 func TestCeilingsRefuseWithoutClamping(t *testing.T) {
 	for _, local := range []bool{false, true} {
-		in := Inputs{Context: Context{Submitter: true, Local: local}, Code: Values{Options: runspec.Options{JobDefaults: runspec.JobExecutionSettings{Retry: present(11), MemoTTL: present(31 * 24 * time.Hour)}}}}
+		in := Inputs{Context: Context{Submitter: true, Local: local}, Code: Values{Options: runspec.Options{JobDefaults: runspec.JobExecutionSettings{Retry: present(11)}}}}
 		if _, _, err := Retry(in); err == nil {
 			t.Fatal("excess retry accepted")
-		}
-		if _, _, err := MemoTTL(in); err == nil {
-			t.Fatal("excess memo TTL accepted")
 		}
 	}
 }

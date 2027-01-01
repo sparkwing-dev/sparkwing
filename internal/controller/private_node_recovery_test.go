@@ -20,7 +20,7 @@ func TestPrivateNodeRecoveryReadsOnlyItsPersistedSource(t *testing.T) {
 	engineSQL(t, server.store, `INSERT INTO nodes(team,run_id,node_id,status,outcome,generation,finished_at,spec_json,execution_json,failure_json) VALUES ('a','run','source','done','failed',4,1,?,?,?)`, []byte(`{"id":"source"}`), []byte(`{}`), []byte(`{"job":"source","stage":"verify","error":{"code":"sdk_error","message":"recorded source failure"}}`))
 	engineSQL(t, server.store, `INSERT INTO nodes(team,run_id,node_id,status,ready_at,spec_json,execution_json) VALUES ('a','run','recovery','pending',1,?,?)`, []byte(`{"id":"recovery","on_failure_of":"source"}`), []byte(`{}`))
 	a := capability.Authorized{Principal: owner, Binding: owner.Capability.Binding, Target: capability.Target{Team: "a", RunID: "run"}}
-	award, err := tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: runspec.NodeRef{RunID: "run", NodeID: "recovery"}, Actor: engineActor(a), Policy: runstate.SourceNone})
+	award, err := tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: runspec.NodeRef{RunID: "run", NodeID: "recovery"}, Actor: engineActor(a)})
 	if err != nil {
 		t.Fatal(err)
 	}

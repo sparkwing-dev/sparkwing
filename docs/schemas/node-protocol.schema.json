@@ -1060,9 +1060,6 @@
         "git": {
           "$ref": "#/$defs/git"
         },
-        "no_memo": {
-          "type": "boolean"
-        },
         "pipeline": {
           "minLength": 1,
           "type": "string"

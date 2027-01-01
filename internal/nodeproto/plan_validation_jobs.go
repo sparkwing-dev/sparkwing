@@ -87,31 +87,12 @@ func (v *planValidator) validateJob(job nodewire.JobSpec, path string) error {
 			return planInvalid(path+".memory_bytes", "memory request must be at least one byte")
 		}
 	}
-	if job.Memo != nil {
-		if err := v.feature(capabilityMemo, path+".memo"); err != nil {
-			return err
-		}
-		if job.Memo.TTLMS != nil && *job.Memo.TTLMS < 0 {
-			return planInvalid(path+".memo.ttl_ms", "duration is negative")
-		}
-	}
-	if job.Memo != nil && job.Memo.Input != nil {
-		if job.Closures.MemoKey != "" {
-			return planInvalid(path+".memo", "choose a recipe or a value callback")
-		}
-		if err := validateMemoInput(*job.Memo.Input, path+".memo.input"); err != nil {
-			return err
-		}
-	}
-	if (job.Closures.MemoKey != "" || job.Memo != nil && job.Memo.Input != nil) != (job.Memo != nil) {
-		return planInvalid(path+".memo", "memo policy and memo key must be declared together")
-	}
 	if len(job.Closures.Generate) > 0 {
 		if err := v.feature(capabilityGenerators, path+".closures.generate"); err != nil {
 			return err
 		}
 	}
-	if job.Closures.MemoKey != "" || job.Closures.Verify != "" || len(job.Closures.SkipIf)+len(job.Closures.BeforeRun)+len(job.Closures.AfterRun) > 0 {
+	if job.Closures.Verify != "" || len(job.Closures.SkipIf)+len(job.Closures.BeforeRun)+len(job.Closures.AfterRun) > 0 {
 		if err := v.feature(capabilityClosures, path+".closures"); err != nil {
 			return err
 		}
@@ -161,9 +142,6 @@ func (v *planValidator) validateJob(job nodewire.JobSpec, path string) error {
 		if err := v.identifier(ref.Job, at+".job"); err != nil {
 			return err
 		}
-		if ref.FromAnyRun && ref.FromProvenRun {
-			return planInvalid(at, "a reference reads from any run or from a proven run at its commit, not both")
-		}
 	}
 	for i, child := range job.Children {
 		if err := v.identifier(child.Pipeline, fmt.Sprintf("%s.children[%d].pipeline", path, i)); err != nil {
@@ -202,7 +180,7 @@ func (v *planValidator) validateJob(job nodewire.JobSpec, path string) error {
 		if err := v.feature(capabilityApproval, path+".approval"); err != nil {
 			return err
 		}
-		if len(job.Steps) != 0 || job.ResultStep != "" || job.OnFailureOf != "" || job.Retry != nil || job.Memo != nil || len(job.Caches)+len(job.Artifacts)+len(job.Consumes) > 0 || job.TimeoutMS != nil || job.NoProgressTimeoutMS != nil || job.Cores != nil || job.MemoryBytes != nil || job.Inline || job.FailurePolicy != "" || len(job.Closures.Generate) > 0 || len(job.Closures.BeforeRun)+len(job.Closures.AfterRun) > 0 || job.Closures.Verify != "" || job.Closures.MemoKey != "" {
+		if len(job.Steps) != 0 || job.ResultStep != "" || job.OnFailureOf != "" || job.Retry != nil || job.Memo != nil || len(job.Caches)+len(job.Artifacts)+len(job.Consumes) > 0 || job.TimeoutMS != nil || job.NoProgressTimeoutMS != nil || job.Cores != nil || job.MemoryBytes != nil || job.Inline || job.FailurePolicy != "" || len(job.Closures.Generate) > 0 || len(job.Closures.BeforeRun)+len(job.Closures.AfterRun) > 0 || job.Closures.Verify != "" {
 			return planInvalid(path+".approval", "approval conflicts with executable or recovery declarations")
 		}
 		if len(job.Closures.SkipIf) > 0 {
@@ -267,7 +245,7 @@ func (v *planValidator) validateSteps(job nodewire.JobSpec, path string) error {
 				return err
 			}
 		}
-		if len(step.Closures.Generate) > 0 || step.Closures.MemoKey != "" {
+		if len(step.Closures.Generate) > 0 {
 			return planInvalid(at+".closures", "step closure has an invalid kind")
 		}
 		if step.Closures.Verify != "" || len(step.Closures.SkipIf)+len(step.Closures.BeforeRun)+len(step.Closures.AfterRun) > 0 {

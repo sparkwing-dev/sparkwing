@@ -145,7 +145,7 @@ func (p *fixtureProcess) checkEval(t *testing.T, reply nodewire.Reply, step corp
 	if err := reply.Decode(&result); err != nil {
 		t.Fatal(err)
 	}
-	kind := map[string]string{"skip": "skip_if", "memo": "memo_key", "before": "before_run", "after": "after_run", "verify": "verify", "generate": "generate"}[step.Kind]
+	kind := map[string]string{"skip": "skip_if", "before": "before_run", "after": "after_run", "verify": "verify", "generate": "generate"}[step.Kind]
 	if err := nodeproto.ValidateEvalValue(result, kind); err != nil {
 		t.Fatal(err)
 	}
@@ -279,8 +279,6 @@ func (p *fixtureProcess) makeRequest(step corpusStep, index int) nodewire.Reques
 			switch step.Kind {
 			case "skip":
 				r.Closure = p.plan.Jobs[0].Closures.SkipIf[0]
-			case "memo":
-				r.Closure = p.plan.Jobs[0].Closures.MemoKey
 			case "generate":
 				r.Closure = p.plan.Jobs[0].Closures.Generate[0]
 			case "before":

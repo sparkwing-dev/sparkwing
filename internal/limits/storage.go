@@ -9,10 +9,6 @@ const (
 	LocalBinaryCacheBytes int64 = 2 << 30
 	// LocalBinaryCacheEntries bounds local binary-cache entries.
 	LocalBinaryCacheEntries int = 20
-	// MemoDefaultTTL bounds default memo TTL.
-	MemoDefaultTTL time.Duration = 7 * 24 * time.Hour
-	// MemoMaxTTL bounds maximum memo TTL; above-bound declarations are refused.
-	MemoMaxTTL time.Duration = 30 * 24 * time.Hour
 	// FreeLogRetention bounds free log retention class.
 	FreeLogRetention time.Duration = 30 * 24 * time.Hour
 	// FundedLogRetention bounds funded log retention class.

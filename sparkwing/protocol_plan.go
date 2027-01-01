@@ -84,7 +84,7 @@ func jobDocument(p *Plan, n *JobNode) nodeproto.JobSpec {
 		s.Consumes = append(s.Consumes, nodeproto.ArtifactInput{Producer: e.producer, Into: e.into})
 	}
 	for _, r := range n.pipelineRefs() {
-		s.References = append(s.References, nodeproto.PipelineReference{Pipeline: r.Pipeline, Job: r.NodeID, FromAnyRun: r.AnyRun, FromProvenRun: r.ProvenRun})
+		s.References = append(s.References, nodeproto.PipelineReference{Pipeline: r.Pipeline, Job: r.NodeID, FromAnyRun: r.AnyRun})
 	}
 	for _, c := range n.dirCaches {
 		s.Caches = append(s.Caches, c.spec)
@@ -105,18 +105,12 @@ func jobDocument(p *Plan, n *JobNode) nodeproto.JobSpec {
 		cores := n.cores
 		s.Cores = &cores
 	}
+	if n.memo {
+		s.Memo = &nodeproto.MemoSpec{}
+	}
 	if n.memoryBytes != 0 {
 		memory := n.memoryBytes
 		s.MemoryBytes = &memory
-	}
-	if n.memoKey != nil || n.memoInput != nil {
-		s.Memo = &nodeproto.MemoSpec{Input: n.memoInput}
-		if n.memoOptions.ttl != nil {
-			s.Memo.TTLMS = milliseconds(*n.memoOptions.ttl)
-		}
-		if n.memoKey != nil {
-			s.Closures.MemoKey = closureID(n.id, "memo", 0)
-		}
 	}
 	if n.concurrency != nil {
 		s.Concurrency = []nodeproto.ConcurrencySpec{concurrencyDocument(n.concurrency.group, n.concurrency.cost)}

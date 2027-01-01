@@ -105,12 +105,6 @@ func checkBlobDataWriteTx(ctx context.Context, tx *storeTx, team Team, input blo
 	if target.RecordKind != "" && !blobKindAllowed(resolved, blob.Kind(target.RecordKind)) {
 		return blob.ErrDigestNotReadable
 	}
-	if target.Operation == capability.DataRecord && target.Digest == "" && target.RecordKind == string(blob.KindMemo) && target.RecordName != "" {
-		if !resolved.authority.Attempt.Set || !slices.Contains(resolved.capability.Grants, capability.DataRead) {
-			return blob.ErrDigestNotReadable
-		}
-		return requireBlobMemoTx(ctx, tx, resolved)
-	}
 	if target.Operation == capability.DataCommit && target.UploadID != "" {
 		u, err := readBlobUploadTx(ctx, tx, team, target.UploadID)
 		if err != nil {

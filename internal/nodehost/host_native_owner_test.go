@@ -30,9 +30,9 @@ func TestNativeClosureFailures(t *testing.T) {
 	bin := buildNativeSDKFixture(t, ctx, "evalfixture")
 	runner := nodewire.RunnerIdentity{Name: "granted", Type: "local", Labels: []string{}}
 	hello, plan := planNativeSDKFixture(t, ctx, bin, "eval", map[string]string{}, nodewire.RunContext{RunID: "run", Pipeline: "eval"}, runner)
-	for _, id := range []string{"source", "skip", "memo", "memo_no_read"} {
+	for _, id := range []string{"source", "skip"} {
 		t.Run(id, func(t *testing.T) {
-			jobID := strings.TrimSuffix(id, "_no_read")
+			jobID := id
 			var job nodewire.JobSpec
 			for _, declared := range plan.Jobs {
 				if declared.ID == jobID {
@@ -56,7 +56,6 @@ func TestNativeClosureFailures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			spec.Resolved.Settings.Options.NoMemo.Value = id == "memo_no_read"
 			accepted := AcceptedRun{RunID: "run", Spec: marshalEventFixture(t, spec), SpecHash: string(spec.Hash), Plan: plan, PlanHash: string(planHash)}
 			st := newExpansionHostStore(store.RunRow{Execution: runstate.Execution{ID: "run", Spec: &spec, PlanHash: string(planHash), Plan: marshalEventFixture(t, plan)}}, runstate.NodeRow{Ref: runspec.NodeRef{RunID: "run", NodeID: runspec.NodeID(jobID)}, Spec: marshalEventFixture(t, job), SpecHash: string(jobHash), Status: runstate.StatusPending})
 			if id == "source" {
@@ -109,7 +108,7 @@ func TestNativeClosureFailures(t *testing.T) {
 				if err != nil || len(body) != 0 || failure == nil || failure.Code != apierr.SDKError || failure.MaskedError != "generator failed (details withheld: secret declarations unavailable)" {
 					t.Fatalf("failed generator became topology: body=%s failure=%+v error=%v", body, failure, err)
 				}
-			case "skip", "memo":
+			case "skip":
 				input := NodeInput{Accepted: accepted, NodeID: jobID, SpecHash: string(jobHash), Generation: 3, Authority: ClaimAuthority{Holder: "runner", CapabilityPrefix: "claim"}, Engine: selected, Entry: input.Entry, GrantedRunner: runner, RouteBinding: input.RouteBinding}
 				st.node.Generation, st.node.ClaimedBy, st.node.CapabilityPrefix = input.Generation, input.Authority.Holder, input.Authority.CapabilityPrefix
 				executor, err := NewNodeExecutor(ExecutorDependencies{
@@ -128,16 +127,9 @@ func TestNativeClosureFailures(t *testing.T) {
 					t.Fatal(err)
 				}
 				host := executor.(*nodeExecutor)
-				if jobID == "skip" {
-					decision, err := host.skipIf(ctx, input, spec, job, nil)
-					if err == nil || decision.Skip || !strings.Contains(err.Error(), "predicate refused") {
-						t.Fatalf("failed predicate became a decision: %+v error=%v", decision, err)
-					}
-				} else {
-					key, err := executorPolicyMemoKey(ctx, host, input, spec, job)
-					if err == nil || key != "" || !strings.Contains(err.Error(), "memo refused") {
-						t.Fatalf("failed memo closure became a miss: key=%q error=%v", key, err)
-					}
+				decision, err := host.skipIf(ctx, input, spec, job, nil)
+				if err == nil || decision.Skip || !strings.Contains(err.Error(), "predicate refused") {
+					t.Fatalf("failed predicate became a decision: %+v error=%v", decision, err)
 				}
 			}
 			if !revoked || !cleaned || st.count != 0 {

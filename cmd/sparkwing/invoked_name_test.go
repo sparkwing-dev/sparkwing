@@ -65,7 +65,7 @@ func TestFollowUpCommandsUseInvokedName(t *testing.T) {
 				`"status_command":"%s runs status --run run"`,
 				`"logs_command":"%s runs logs --run run"`,
 				"Show the failed job's log:  %s runs logs --run 2",
-				"Retry the failed jobs:      %s runs retry --failed --run 2",
+				"Retry the run:              %s runs retry --all-jobs --run 2",
 				"with `%s pipeline plan --pipeline ship`",
 				"follow: %s runs logs --run scheduled --follow",
 				"read retained logs with %s runs logs --run attached",

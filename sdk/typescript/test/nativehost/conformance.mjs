@@ -18,7 +18,6 @@ definePipeline({
     job.verify(() => {});
     job.afterRun(() => {});
     job.skipIf(() => false);
-    job.memo(() => "fixture-key");
     job.generate((generated) => {
       generated
         .job("generated")

@@ -27,8 +27,8 @@ func TestNodeSpecReadersPreserveSealedDefaultsAndMetadata(t *testing.T) {
 			tenant := teamOf(t, s, plan)
 			want := nodewire.JobSpec{
 				ID: "alpha", Steps: []nodewire.StepSpec{{ID: "first"}, {ID: "second"}}, Needs: []string{"build"},
-				Memo: &nodewire.MemoSpec{}, Children: []nodewire.ChildPipeline{{Pipeline: "child"}},
-				Approval: &nodewire.ApprovalSpec{}, Closures: nodewire.ClosureSpec{SkipIf: []string{"guard"}, MemoKey: "memo"},
+				Children: []nodewire.ChildPipeline{{Pipeline: "child"}},
+				Approval: &nodewire.ApprovalSpec{}, Closures: nodewire.ClosureSpec{SkipIf: []string{"guard"}},
 				Arguments: []nodewire.ArgumentDescription{jobArgument()},
 			}
 			raw, err := json.Marshal(want)

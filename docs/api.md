@@ -12,8 +12,8 @@ identifies its job with `job_id`. Receipts omit raw invocation metadata and loca
 store locations.
 
 Job reports expose `output_digest` from the job's committed output record.
-Receipts include that digest as `sha256:<digest>` in `identity.outputs_hash`,
-including outputs copied from a memo. Collected records omit the digest.
+Receipts include that digest as `sha256:<digest>` in `identity.outputs_hash`.
+Collected records omit the digest.
 The receipt checksum binds these output digests along with the public input,
 plan and job observations. Receipts do not bind artifact manifests.
 `receipt_sha` is an unsigned checksum, not a signature or an attestation;
@@ -196,12 +196,10 @@ so the controller resolves its settings without the hook and the run keeps its
 ordinary class. The sealed request keeps the hook either way. A header that
 names a hook other than the sealed one fails with `spec_drift`.
 
-Retry requires `mode=failed|all` and a nonempty `idempotency_key` in the request
-body. The server rejects a missing or unknown selection before creating a run.
-A failed-only retry carries an approval gate forward only when its transitive
-dependents are also reused in the same transaction. If any dependent must run
-again, the retry requests a fresh approval. Unknown generated descendants also
-require a fresh approval. Run-control grants do not grant approval rights.
+A retry request body requires `mode=all` and a nonempty `idempotency_key`.
+`mode=failed` is refused and nothing runs. The server rejects a missing or
+unknown selection before creating a run. Run-control grants do not grant
+approval rights.
 
 Fresh retry responses and idempotent replays report the new invocation's
 `inputs.lineage`, including `retry_of`, `retrier` and `retry_reason`, matching a
@@ -365,7 +363,7 @@ observation, and exit 4 when the controller refuses the read (`not_found`,
 `unauthenticated`, `forbidden`), which retrying cannot change. See
 [Observability](observability.md).
 
-Blob transfers and logical memo/depcache records use the authenticated `/data`
+Blob transfers and logical depcache records use the authenticated `/data`
 routes. Storage authorization rechecks the live capability, bound uploader and
 persisted read edges. Object requests receive only signed transfer headers.
 See [Direct data uploads](data-uploads.md).

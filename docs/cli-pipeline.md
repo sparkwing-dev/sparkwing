@@ -424,7 +424,7 @@ Against Sparkwing Cloud, a run without --runner executes on Cloud unless a repos
 | `--profile NAME` | Controller connection profile from your config. Must be supplied explicitly. (required) |
 | `--detach` | Return once the controller accepts the run instead of following its logs to the end; refused with --runner here. |
 | `--working-tree` | Run an uploaded snapshot of this checkout, with uncommitted edits, deletions and untracked files that .gitignore does not exclude, instead of a pushed commit; the upload is refused if it holds secret-shaped files or values, submodules, unsafe symlinks, more than 100,000 files or more than 500 MiB. |
-| `--trusted` | Run HEAD on this machine's own runner so a gate pass can count for CI (sw.FromProvenRunAtCommit); refused unless that runner is enrolled against the profile's controller and scoped to repositories, the checkout is clean and HEAD is the head of the same branch on origin. Submits no environment, and refuses --runner, --working-tree, --ref and --pipeline-ref. The controller still decides whether the pass counts. |
+| `--trusted` | Not available in this version: passing it fails and nothing runs. Use --runner NAME to run on your own runner. |
 | `--runner RUNNER` | Where the run executes: here in this CLI, cloud on Sparkwing Cloud, a self-hosted runner by name, or matching self-hosted runners with label=<label>; without it, the team's routing decides. |
 | `--reason TEXT` | Text the run records to explain why it ran in this CLI; required with --runner here and refused with any other runner. |
 | `--agent NAME` | Coding agent starting this run, such as claude-code:land-agent; none records no agent. Display-only. |

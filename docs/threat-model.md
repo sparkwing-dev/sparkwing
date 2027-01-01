@@ -38,7 +38,7 @@ uploaded, local and `here` runs read only team-wide shared secrets. A child at i
 secrets; any other child reads only team-wide shared secrets. See [secrets](secrets.md).
 
 The teammate's run is sealed as asserted: its OIDC token claims
-`trigger:manual` with no `repository_id`, `ref` or `sha`, and its memo,
+`trigger:manual` with no `repository_id`, `ref` or `sha`, and its
 dependency-cache and output records land in a scope keyed by the teammate. Your
 runs, other members' runs and App, schedule or Actions builds of `main` never
 read them. See

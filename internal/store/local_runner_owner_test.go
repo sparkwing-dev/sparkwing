@@ -85,7 +85,7 @@ func TestLocalRunnerRollStopsOwnerSelfClaimsAndPreservesHeldWork(t *testing.T) {
 		}
 	}
 	ref := runspec.NodeRef{RunID: runspec.RunID(admitted.RunID), NodeID: "held"}
-	held, err := tenant.ReconcileNode(ctx, ReconcileRequest{Ref: ref, Actor: actor, Policy: runstate.SourceNone})
+	held, err := tenant.ReconcileNode(ctx, ReconcileRequest{Ref: ref, Actor: actor})
 	if err != nil || held.Kind != runstate.Execute || held.Claim == nil {
 		t.Fatalf("active self claim: %+v %v", held, err)
 	}
@@ -129,7 +129,7 @@ func TestLocalRunnerRollStopsOwnerSelfClaimsAndPreservesHeldWork(t *testing.T) {
 		}
 	}
 	fresh := runspec.NodeRef{RunID: ref.RunID, NodeID: "fresh"}
-	miss, err := tenant.ReconcileNode(ctx, ReconcileRequest{Ref: fresh, Actor: actor, Policy: runstate.SourceNone})
+	miss, err := tenant.ReconcileNode(ctx, ReconcileRequest{Ref: fresh, Actor: actor})
 	if err != nil || miss.Kind != runstate.Dispatch || miss.Claim != nil || miss.Node.ReadyAt == nil {
 		t.Fatalf("draining owner must dispatch fresh work: %+v %v", miss, err)
 	}
@@ -206,7 +206,7 @@ func TestRetiringLocalRunnerClaimsNoNewRunWithoutASuccessor(t *testing.T) {
 		t.Fatal(err)
 	}
 	held := runspec.NodeRef{RunID: runspec.RunID(run.admitted.RunID), NodeID: "held"}
-	if ready, err := run.tenant.ReconcileNode(ctx, ReconcileRequest{Ref: held, Actor: run.actor, Policy: runstate.SourceNone}); err != nil || ready.Kind != runstate.Dispatch || ready.Node.ReadyAt == nil {
+	if ready, err := run.tenant.ReconcileNode(ctx, ReconcileRequest{Ref: held, Actor: run.actor}); err != nil || ready.Kind != runstate.Dispatch || ready.Node.ReadyAt == nil {
 		t.Fatalf("held run's job = %+v, %v; want it ready to claim", ready, err)
 	}
 	op.SetRetiringLocalRunner(run.first.ID)
@@ -262,7 +262,7 @@ func TestSelfDrainedLocalRunnerLeavesHeldRunsJobsForASuccessor(t *testing.T) {
 		}
 	}
 	ref := runspec.NodeRef{RunID: runspec.RunID(runID), NodeID: "held"}
-	next, err := run.tenant.ReconcileNode(ctx, ReconcileRequest{Ref: ref, Actor: run.actor, Policy: runstate.SourceNone})
+	next, err := run.tenant.ReconcileNode(ctx, ReconcileRequest{Ref: ref, Actor: run.actor})
 	if err != nil || next.Kind != runstate.Dispatch || next.Claim != nil || next.Node.ReadyAt == nil {
 		t.Errorf("self-drained runner's next job = %s, claim %v, %v; want it left ready", next.Kind, next.Claim, err)
 	}
@@ -325,7 +325,7 @@ func TestRetiringLocalRunnerFinishesHeldRunsUntilASuccessorActivates(t *testing.
 		t.Fatal("a retiring runner with no successor cannot start its held run's next job")
 	}
 	ref := runspec.NodeRef{RunID: runspec.RunID(runID), NodeID: "held"}
-	claimed, err := run.tenant.ReconcileNode(ctx, ReconcileRequest{Ref: ref, Actor: run.actor, Policy: runstate.SourceNone})
+	claimed, err := run.tenant.ReconcileNode(ctx, ReconcileRequest{Ref: ref, Actor: run.actor})
 	if err != nil || claimed.Kind != runstate.Execute || claimed.Claim == nil {
 		t.Fatalf("held run's next job = %+v, %v; want its owner to execute it", claimed, err)
 	}
@@ -354,7 +354,7 @@ func TestRetiringSuccessorLeavesSelfDrainedRunnersJobsReady(t *testing.T) {
 	if err := op.DrainLocalRunner(ctx, localRunnerSubject, run.first.ID); err != nil {
 		t.Fatal(err)
 	}
-	if released, err := run.tenant.ReconcileNode(ctx, ReconcileRequest{Ref: held, Actor: run.actor, Policy: runstate.SourceNone}); err != nil || released.Kind != runstate.Dispatch {
+	if released, err := run.tenant.ReconcileNode(ctx, ReconcileRequest{Ref: held, Actor: run.actor}); err != nil || released.Kind != runstate.Dispatch {
 		t.Fatalf("self-drained runner's job = %+v, %v; want it left ready", released, err)
 	}
 	if err := op.ActivateLocalRunner(ctx, localRunnerSubject, run.second.ID); err != nil {
@@ -380,7 +380,7 @@ func TestRetiringSuccessorLeavesSelfDrainedRunnersJobsReady(t *testing.T) {
 		}
 	}
 	spare := runspec.NodeRef{RunID: runID, NodeID: "spare"}
-	next, err := run.tenant.ReconcileNode(ctx, ReconcileRequest{Ref: spare, Actor: run.actor, Policy: runstate.SourceNone})
+	next, err := run.tenant.ReconcileNode(ctx, ReconcileRequest{Ref: spare, Actor: run.actor})
 	if err != nil || next.Kind != runstate.Dispatch || next.Claim != nil || next.Node.ReadyAt == nil {
 		t.Errorf("self-drained runner's next job = %s, claim %v, %v; want it left ready", next.Kind, next.Claim, err)
 	}

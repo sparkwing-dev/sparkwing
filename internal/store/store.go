@@ -90,7 +90,6 @@ type Store struct {
 	localSecrets       sync.Map
 	localSecretsCipher SessionKeyCipher
 	resultRecords      nodeResultRecords
-	materializations   materializationRecords
 	claimProfiles      ClaimProfileResolver
 	intakePolicy       IntakePolicy
 	planSecretOpener   PlanSecretOpener

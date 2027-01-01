@@ -182,14 +182,13 @@ dashboard's Capacity page draws. Each pipeline carries:
 - `charge`: the CPU and memory estimate the controller resolves, with its
   `source`. `measured` needs three runs; `default` is half the machine's cores.
 - `rollup`: duration, CPU and memory distributions of whole runs. It is `null`
-  until a run whose only job, not counting memoized ones, succeeds on its first
+  until a run whose only job succeeds on its first
   attempt with samples. The samples of several jobs do not show what they used at
   the same moment.
 - `jobs`: the same distributions for each measured job.
 
 A zero is a measured zero. A pipeline or job without measurements has a `null`
-rollup or no row, and the table prints `-`. A memoized job did no work, so it adds
-no measurement and does not lower a learned size; it is not counted. Sizing keys on
+rollup or no row, and the table prints `-`. Sizing keys on
 the pipeline name, so pipelines that share a name in different repositories share
 one record.
 
@@ -254,7 +253,7 @@ terminal event after reporting a result.
 | `job_retrying` | An application failure started the next attempt under the same claim. Its `attempt` names that next execution ordinal. |
 | `job_requeued` | A claim ended before the job did. `cause` is `lease_lapse` when the runner stopped renewing it, or `release` when the runner handed it back. |
 | `job_succeeded`, `job_failed`, `job_cancelled` | A terminal execution result committed. |
-| `job_skipped`, `job_superseded`, `job_memoized` | A scheduling or reuse decision committed. |
+| `job_skipped`, `job_superseded` | A scheduling decision committed. |
 
 When a lease lapses, `job_requeued` or the terminal event also carries
 `last_heard_at`, the last time the runner claimed the job or renewed its lease.

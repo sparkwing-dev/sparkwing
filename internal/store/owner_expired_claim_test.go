@@ -21,7 +21,7 @@ func TestOwnerRenewalUsesItsSelfClaimsAuthorityBound(t *testing.T) {
 			demand.Target = &UnitRef{Kind: capability.UnitTrigger, RunID: "run"}
 			owner, actor := meteredUnitClaim(t, s, demand)
 			tenant := &Tenant{s: s, team: "a"}
-			self, err := tenant.ReconcileNode(t.Context(), ReconcileRequest{Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}, Actor: actor, Policy: runstate.SourceNone})
+			self, err := tenant.ReconcileNode(t.Context(), ReconcileRequest{Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}, Actor: actor})
 			if err != nil || self.Kind != runstate.Execute {
 				t.Fatalf("self claim: %+v %v", self, err)
 			}
@@ -66,7 +66,7 @@ func TestOwnerCannotForgetExpiredSelfClaim(t *testing.T) {
 		t.Fatal(err)
 	}
 	tenant := &Tenant{s: s, team: "a"}
-	self, err := tenant.ReconcileNode(t.Context(), ReconcileRequest{Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}, Actor: actor, Policy: runstate.SourceNone})
+	self, err := tenant.ReconcileNode(t.Context(), ReconcileRequest{Ref: runspec.NodeRef{RunID: "run", NodeID: "job"}, Actor: actor})
 	if err != nil || self.Kind != runstate.Execute {
 		t.Fatalf("self claim: %+v %v", self, err)
 	}

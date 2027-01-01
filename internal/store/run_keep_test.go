@@ -249,7 +249,7 @@ func TestRetentionRetiresARetrySourceNobodyRetries(t *testing.T) {
 	if _, retired, err := driveRetirement(t, st, nil, -1); err != nil || !slices.Equal(retired, []string{source.ID}) {
 		t.Fatalf("retired %v, keeping the source for %v: %v", retired, store.RunKeepReasonsForTest(t, st, tenant.Team(), source.ID), err)
 	}
-	if _, err := tenant.AdmitRun(t.Context(), store.IntakeRequest{Authority: source.Request.AuthorityRef, Request: runspec.Request{Lineage: runspec.Lineage{RetryOf: source.ID}}}); !errors.Is(err, store.ErrNotFound) {
+	if _, err := tenant.AdmitRun(t.Context(), store.IntakeRequest{RetryMode: "all", Authority: source.Request.AuthorityRef, Request: runspec.Request{Lineage: runspec.Lineage{RetryOf: source.ID}}}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("retry of a deleted run = %v, want not found", err)
 	}
 }
@@ -273,7 +273,7 @@ func TestARetryAndRetentionOrderedEitherWayNeverLoseTheRetrysSource(t *testing.T
 			}
 			before := sourceEvents(t, st, team, source.ID)
 			retry := func() error {
-				_, err := tenant.AdmitRun(t.Context(), store.IntakeRequest{Authority: source.Request.AuthorityRef, Request: runspec.Request{Lineage: runspec.Lineage{RetryOf: source.ID}}})
+				_, err := tenant.AdmitRun(t.Context(), store.IntakeRequest{RetryMode: "all", Authority: source.Request.AuthorityRef, Request: runspec.Request{Lineage: runspec.Lineage{RetryOf: source.ID}}})
 				return err
 			}
 			if order == "retry first" {

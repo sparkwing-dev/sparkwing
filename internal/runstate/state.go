@@ -32,10 +32,8 @@ const (
 
 // NodeCommandExtra omits award and execution authority.
 type NodeCommandExtra struct {
-	BodySkipped string                    `json:"-"`
 	OwnerPolicy *OwnerPolicyResult        `json:"owner_policy,omitempty"`
 	Result      *NodeResult               `json:"result,omitempty"`
-	Materialize *MaterializeSource        `json:"materialize,omitempty"`
 	Approval    *ApprovalResolution       `json:"approval,omitempty"`
 	RetryAt     *time.Time                `json:"retry_at,omitempty"`
 	ExitedAt    *time.Time                `json:"-"`
@@ -219,20 +217,6 @@ type NodeResult struct {
 	Failure        *nodewire.JobFailure
 }
 
-// MaterializeSource preserves the read edge that permits copying another result.
-type MaterializeSource struct {
-	Kind   SourcePolicy
-	Source runspec.AttemptIdentity
-	Result *MaterializedResultSource
-}
-
-// MaterializedResultSource names a committed terminal result by state sequence,
-// independently of earlier execution attempts. It is exclusive with Source.
-type MaterializedResultSource struct {
-	Ref      runspec.NodeRef
-	StateSeq int64
-}
-
 // ApprovalResolution records the resolver and policy result in the same transaction as the node edge.
 type ApprovalResolution struct {
 	Decision string
@@ -292,12 +276,6 @@ type Segment struct {
 	StoredBytes int64
 	Digest      string
 	ObjectKey   string
-}
-
-// RetrySelection records execution intent independently of the source seals.
-type RetrySelection struct {
-	Mode    string                              `json:"mode"`
-	Results map[string]MaterializedResultSource `json:"results"`
 }
 
 // RunState is both the persisted status and the logical state; terminal states never reopen.
@@ -390,17 +368,6 @@ type ReplayExpansion struct {
 	Members          []string        `json:"members"`
 }
 
-// SourcePolicy keeps resume, retry and coalescing authority distinct at reconciliation.
-// A memo hit is not a source: it settles through the executing holder's start permit.
-type SourcePolicy string
-
-const (
-	SourceNone        SourcePolicy = "none"
-	SourceResume      SourcePolicy = "resume"
-	SourceManualRetry SourcePolicy = "manual_retry"
-	SourceCoalesced   SourcePolicy = "coalesced"
-)
-
 // ReconcileKind tells a host whether it may execute; only Execute carries a newly fenced claim.
 type ReconcileKind string
 
@@ -408,16 +375,14 @@ const (
 	KeepTerminal ReconcileKind = "keep_terminal"
 	WaitHolder   ReconcileKind = "wait_holder"
 	Execute      ReconcileKind = "execute"
-	Materialize  ReconcileKind = "materialize"
 	Dispatch     ReconcileKind = "dispatch"
 )
 
 // ReconciledNode is decided with any self-claim in the same transaction.
 type ReconciledNode struct {
-	Kind   ReconcileKind
-	Node   NodeRow
-	Claim  *ClaimAward
-	Source *MaterializeSource
+	Kind  ReconcileKind
+	Node  NodeRow
+	Claim *ClaimAward
 	// Bearer is delivered only to the executing host after the self-claim commits.
 	Bearer []byte `json:"-"`
 }

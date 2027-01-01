@@ -41,11 +41,6 @@
         },
         {
           "op": "eval",
-          "kind": "memo",
-          "contains": "fixture-key"
-        },
-        {
-          "op": "eval",
           "kind": "before",
           "contains": "null"
         },

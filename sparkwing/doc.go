@@ -6,7 +6,7 @@
 // A Workable declares its steps with Step and selects its typed result with
 // Produces. RefTo and StepGet read declared job and step outputs.
 //
-// Memo reuses a job result. Cache declares dependency directories. Artifacts
+// Cache declares dependency directories. Artifacts
 // publishes files, and Consumes declares which producer supplies them.
 // Generate declares children from an upstream result. NeedsGenerated waits
 // for that expansion and its children. Plan.Approval declares a manual gate.

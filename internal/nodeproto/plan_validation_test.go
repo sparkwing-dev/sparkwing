@@ -133,12 +133,10 @@ func TestValidatePlanNamesTheCycle(t *testing.T) {
 
 func TestValidatePlanValuesAndCapabilities(t *testing.T) {
 	for name, raw := range map[string]string{
-		"failure policy":        `{"jobs":[{"id":"a","failure_policy":"collect-all","steps":[{"id":"s"}]}]}`,
-		"concurrency scope":     `{"jobs":[],"concurrency":[{"group":"g","scope":"planet","capacity":1,"cost":1,"on_limit":"queue"}]}`,
-		"negative retry":        `{"jobs":[{"id":"a","retry":{"attempts":-1},"steps":[{"id":"s"}]}]}`,
-		"negative memory":       `{"jobs":[],"resources":{"memory_bytes":-1}}`,
-		"memo key without memo": `{"jobs":[{"id":"a","closures":{"memo_key":"key"},"steps":[{"id":"s"}]}]}`,
-		"memo without key":      `{"jobs":[{"id":"a","memo":{},"steps":[{"id":"s"}]}]}`,
+		"failure policy":    `{"jobs":[{"id":"a","failure_policy":"collect-all","steps":[{"id":"s"}]}]}`,
+		"concurrency scope": `{"jobs":[],"concurrency":[{"group":"g","scope":"planet","capacity":1,"cost":1,"on_limit":"queue"}]}`,
+		"negative retry":    `{"jobs":[{"id":"a","retry":{"attempts":-1},"steps":[{"id":"s"}]}]}`,
+		"negative memory":   `{"jobs":[],"resources":{"memory_bytes":-1}}`,
 	} {
 		t.Run(name, func(t *testing.T) { checkPlan(t, raw, planContext(), apierr.PlanInvalid) })
 	}
@@ -205,8 +203,8 @@ func TestApprovalConcurrencyRefusedAtAcceptance(t *testing.T) {
 
 func TestPlanCapabilityLaunchParity(t *testing.T) {
 	rows := capabilityTable()
-	if len(rows) != 37 {
-		t.Fatalf("capability rows = %d, want 37", len(rows))
+	if len(rows) != 36 {
+		t.Fatalf("capability rows = %d, want 36", len(rows))
 	}
 	seen := map[planCapability]bool{}
 	for _, row := range rows {
@@ -221,12 +219,12 @@ func TestPlanCapabilityLaunchParity(t *testing.T) {
 }
 
 func TestValidatePlanPreservesExplicitZero(t *testing.T) {
-	plan := checkPlan(t, `{"jobs":[{"id":"a","timeout_ms":0,"retry":{"attempts":0,"backoff_ms":0},"memo":{"ttl_ms":0},"closures":{"memo_key":"key"},"steps":[{"id":"s"}]}],"priority":0,"claim_wait_ms":0,"source":{"full_history":false,"depth":0}}`, planContext(), "")
+	plan := checkPlan(t, `{"jobs":[{"id":"a","timeout_ms":0,"retry":{"attempts":0,"backoff_ms":0},"steps":[{"id":"s"}]}],"priority":0,"claim_wait_ms":0,"source":{"full_history":false,"depth":0}}`, planContext(), "")
 	if plan.Priority == nil || *plan.Priority != 0 || plan.ClaimWaitMS == nil || *plan.ClaimWaitMS != 0 || plan.Source == nil || plan.Source.FullHistory == nil || *plan.Source.FullHistory || plan.Source.Depth == nil {
 		t.Fatalf("explicit settings lost presence: %+v", plan)
 	}
 	job := plan.Jobs[0]
-	if job.TimeoutMS == nil || job.Retry == nil || job.Retry.BackoffMS == nil || job.Memo == nil || job.Memo.TTLMS == nil {
+	if job.TimeoutMS == nil || job.Retry == nil || job.Retry.BackoffMS == nil {
 		t.Fatalf("explicit job settings lost presence: %+v", job)
 	}
 }
@@ -377,55 +375,9 @@ func TestValidatePlanNormalizesRunnerLabels(t *testing.T) {
 	}
 }
 
-func TestMemoRecipeRequiresOneHostInputSource(t *testing.T) {
-	for _, recipe := range []string{
-		`{"kind":"files","patterns":["**/*.go"]}`,
-		`{"kind":"repo_files","patterns":["cache/"]}`,
-		`{"kind":"tree","root":"src"}`,
-		`{"kind":"const","value":"v1"}`,
-		`{"kind":"parts","parts":[""]}`,
-		`{"kind":"env","names":["MODE"]}`,
-		`{"kind":"parts","parts":[{"n":9007199254740993},"v1",null,[1,false]]}`,
-		`{"kind":"compose","inputs":[{"kind":"env","names":[]},{"kind":"parts"}]}`,
-	} {
-		raw := `{"jobs":[{"id":"build","memo":{"input":` + recipe + `},"steps":[{"id":"run"}]}]}`
-		checkPlan(t, raw, planContext(), "")
-	}
-	for _, fields := range []string{
-		`"memo":{"input":{"kind":"parts","parts":[{"duplicate":1,"duplicate":2}]}}`,
-		`"memo":{"input":{"kind":"env","names":["MODE"]}},"closures":{"memo_key":"callback"}`,
-		`"memo":{"input":{"kind":"unknown"}}`,
-		`"memo":{"input":{"kind":"env","root":"src"}}`,
-		`"memo":{"input":{"kind":"tree"}}`,
-		`"memo":{"input":{"kind":"const"}}`,
-		`"memo":{"input":{"kind":"const","value":""}}`,
-		`"memo":{"input":{"kind":"compose","inputs":[{"kind":"const","value":""}]}}`,
-		`"memo":{"input":{"kind":"parts","value":"smuggled"}}`,
-		`"memo":{"input":{"kind":"compose","inputs":[{"kind":"unknown"}]}}`,
-	} {
-		checkPlan(t, `{"jobs":[{"id":"build",`+fields+`,"steps":[{"id":"run"}]}]}`, planContext(), apierr.PlanInvalid)
-	}
-}
-
 func TestPlanAcceptanceRefusesAnUnknownCacheResolver(t *testing.T) {
 	for _, resolver := range CacheResolvers {
 		checkPlan(t, `{"jobs":[{"id":"a","caches":[{"name":"deps","resolver":"`+resolver+`","key_files":["go.sum"]}],"steps":[{"id":"s"}]}]}`, planContext(), "")
 	}
 	checkPlan(t, `{"jobs":[{"id":"a","caches":[{"name":"go-modules","resolver":"gomod","key_files":["go.sum"]}],"steps":[{"id":"s"}]}]}`, planContext(), apierr.PlanInvalid)
-}
-
-func TestPipelineReferenceReadsAnyRunOrAProvenRunNotBoth(t *testing.T) {
-	for _, tc := range []struct {
-		flags string
-		valid bool
-	}{
-		{`"from_proven_run":true`, true},
-		{`"from_any_run":true`, true},
-		{`"from_any_run":true,"from_proven_run":true`, false},
-	} {
-		plan := `{"jobs":[{"id":"job","steps":[{"id":"run"}],"pipeline_refs":[{"pipeline":"gate","job":"record-tree",` + tc.flags + `}]}]}`
-		if _, err := ValidatePlan(json.RawMessage(plan), planContext()); (err == nil) != tc.valid {
-			t.Errorf("%s: err = %v, want valid=%v", tc.flags, err, tc.valid)
-		}
-	}
 }

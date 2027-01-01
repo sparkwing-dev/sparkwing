@@ -12,7 +12,7 @@ import (
 // Generated jobs still need ValidatePlan with the host's expansion context.
 func ValidateEvalValue(r nodewire.EvalResult, kind string) error {
 	bad := func() error { return fmt.Errorf("%w: invalid %s eval result", nodewire.ErrMalformed, kind) }
-	if !planOneOf(kind, "skip_if", "memo_key", "before_run", "after_run", "verify", "generate") || !json.Valid(r.Value) {
+	if !planOneOf(kind, "skip_if", "before_run", "after_run", "verify", "generate") || !json.Valid(r.Value) {
 		return bad()
 	}
 	raw := bytes.TrimSpace(r.Value)
@@ -26,10 +26,6 @@ func ValidateEvalValue(r nodewire.EvalResult, kind string) error {
 	switch kind {
 	case "skip_if":
 		if !bytes.Equal(raw, []byte("true")) && !bytes.Equal(raw, []byte("false")) {
-			return bad()
-		}
-	case "memo_key":
-		if bytes.Equal(raw, []byte(`""`)) {
 			return bad()
 		}
 	case "before_run", "after_run", "verify":

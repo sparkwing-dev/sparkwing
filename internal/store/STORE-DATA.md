@@ -174,21 +174,17 @@ selected team and kind. The operator team view returns 50 events and a
 `next_cursor` when older events remain. Passing it as `cursor` continues the view.
 
 
-Record writes, reads and memo copies call `blob.RecordNamespace` and
+Record writes and reads call `blob.RecordNamespace` and
 `blob.AuthorizeEdge` directly. The store's rule adapter and permissive test
 implementation are removed. Store tests use the shared rules with valid sealed
-refs and memo hashes. The tests keep a manifest-reader fake for byte I/O.
+refs. The tests keep a manifest-reader fake for byte I/O.
 
 `WithPolicies` supplies verified manifests through `Policies.ResultBlobs` to tenant record commits,
-lookups, memo copies and terminal result attachment. `BlobRecords` uses that
+lookups and terminal result attachment. `BlobRecords` uses that
 configured reader when its caller omits one. The controller's `WithDataObjects`
 installs it before sharing the store. Physical manifest corruption refuses a
-required record read and a terminal attachment. Memo and depcache distinguish cache absence from authorization or fence refusal.
+required record read and a terminal attachment. Depcache distinguishes cache absence from authorization or fence refusal.
 A refusal stays an error even when joined with missing or corrupt cache data.
-Memo publication stages a producer-owned record. Only successful settlement makes
-it reusable in that transaction. Unsuccessful settlement removes staged records.
-A rolled-back report cannot publish a reusable result.
-
 `Tenant.StorageStanding` reads policy, retained events, unique blobs, tagged log
 bytes and live upload holds in one snapshot. It shares the blob/log inventory
 reader with storage billing. Committed and aborted tickets contribute no holds.
@@ -496,21 +492,14 @@ The record naming conventions are:
 
 - `blob.ResultRecordKey` names output and manifest records for one destination attempt.
   The namespace includes the run, attempt and generation. Its name is `result`.
-- Memo records use the repository, verified or manual ref, pipeline, job and hash.
-  The name is `output` when the primary digest is the typed output. An optional
-  manifest belongs in that same record. A manifest-only memo uses the name
-  `manifest` and sets both digest fields to the manifest digest.
 - Depcache records use repository, ref and cache key in the scope, with the cache
   name in `RecordKey.Name`. Pipeline and job are empty because this namespace is
   shared within the authorized repository/ref.
 
-Memo reads and writes require memoization in the accepted job declaration.
 Record lookup checks authority over the named record before checking its bytes.
 Read access to the same digest through another record grants no metadata access.
-Memo copies preserve source provenance while assigning operational ownership to
-the destination. Both result records commit together. Memo failures become
-misses and depcache failures become cold restores for missing or corrupt bytes
-and exhausted budgets. Required output reads fail. Default-branch fallback needs
+Depcache failures become cold restores for missing or corrupt bytes and
+exhausted budgets. Required output reads fail. Default-branch fallback needs
 verified source facts and a permitted ref in the capability's data scope. A typed
 repository or ref cannot widen that scope.
 
@@ -525,14 +514,12 @@ that transaction's receipt, reference, revocation and holder changes and leave
 commit or rollback to the caller. `Tenant` uses the same checks. Supplied
 principal fields cannot widen persisted capability authority.
 
-Record publication uses one transaction-local mutation owner for CommitRecord
-and CopyMemo. Both prepare every namespace and verified manifest before the
-owner takes the sorted blob locks. It checks existence, edge authority and
+Record publication uses one transaction-local mutation owner for CommitRecord.
+It prepares every namespace and verified manifest before taking the sorted blob locks. It checks existence, edge authority and
 immutable destinations, then reloads current writer ancestry and holder authority
 against the store clock. That final recheck is the mutation boundary. Only that
 owner persists the complete record/member batch and clears its tombstones.
-Commit or rollback remains with the caller. Failed commits return no record or
-memo hit. Immutable replay retains its persisted metadata.
+Commit or rollback remains with the caller. Failed commits return no record. Immutable replay retains its persisted metadata.
 
 Lookups recheck live authority after verified manifest I/O. A read that crosses
 the job lease, leaf capability or ancestor expiry returns no authorized result.
@@ -654,22 +641,7 @@ and active compute usage project the immutable award ledger. Runner metering
 operates on enrolled root capabilities.
 
 
-Materialized results persist their exact output and manifest keys on the node.
-`CopyMaterializedRecords` uses those selectors for retry and resume
-sources, or the exact scoped memo record for a memo source. It verifies every
-selected object and manifest member before copying. The records retain uploader,
-provenance and ref facts while operational ownership moves to the destination run.
-Their keys name the destination result sequence. They create no execution attempt.
-Controller-owned retries materialize the committed successful selection before
-releasing jobs. Copy authority comes from the controller's ownership and the
-retry's sealed data scope; host-owned reconciliation uses its live data grant.
-
-Copies, selectors, terminal state and the event share the reconciliation transaction.
-A missing, expired or corrupt source rolls back to the materialization savepoint
-and leaves the job available for execution. Authority refusals remain errors.
-The final writer check runs after physical verification and before record mutation.
-The configured manifest adapter must also verify selected blobs through
-`VerifyBlob`. Missing verification fails closed.
+Terminal results persist their exact output and manifest keys on the node.
 
 `ExecutionJob` carries the committed selectors through the private controller API.
 The native host consumes them for generator evaluation and reconstruction when a
@@ -678,9 +650,9 @@ records in their own run. Dependency and pinned-reference readers also require
 the exact selector, including results that have no execution attempt. Another
 record pointing to the same digest grants no metadata access.
 
-The materialization proof uses the bound data controller for record lookup,
+The restore proof uses the bound data controller for record lookup,
 authorization, blob metadata, download charging and filesystem signing. Restoring
-its copied output, manifest and independent artifact records the exact signed
+an output, manifest and independent artifact records the exact signed
 byte total. It still uses an in-process controller adapter and transfer transport.
 Data authority uses the controller's
 default persisted resolver through `Tenant.ResolveBlobAuthority`. This resolver
@@ -699,12 +671,9 @@ read. The legacy waiter table cannot supply it because its final schema excludes
 the coalesce policy.
 
 The moved store boundary proofs now build their reference graphs through upload
-and record commits. The retention proof materializes records through reconciliation,
-finishes the destination to create its success pin, and keeps copied provenance
-after source deletion. GC uses a controlled store clock across grace and takeover.
+and record commits. GC uses a controlled store clock across grace and takeover.
 The ledger retention proof creates all financial-table rows through their mutation
-owners, then verifies them unchanged after run retention and reopening. The signed
-refund proof also joins C2 verification to settlement, using the schema fake below.
+owners, then verifies them unchanged after run retention and reopening.
 One controller is active per store: a PostgreSQL session advisory
 lock and a write epoch fence every write, and SQLite stores are single-process. The
 singleton maintenance leases (`leases`, their generations and the lease parameters
@@ -1093,7 +1062,7 @@ in its snapshot. Fallback readers also batch pending manifests across their
 authorized candidates. They wait for earlier candidates before selecting a hit.
 At most four transaction passes run. A stable fallback graph needs one fetch
 round and one result-consuming pass, regardless of candidate count. Missing or
-corrupt memo manifests return a miss after those results are consumed. The GitHub check
+corrupt cache manifests return a miss after those results are consumed. The GitHub check
 reporter holds a session advisory with no transaction open in a separate pool
 limited to two connections. Its metadata and callbacks use the operational pool,
 including when that pool permits only one connection.
@@ -1195,5 +1164,4 @@ The same owner advances and reads success pins for declared blob references.
 Pins retain the newest non-publish success by finish time, retaining the existing
 pin on a tie. Their key remains team and pipeline. Retention protects that pin.
 Default reference lookups still require verified default-branch provenance,
-and own-pipeline lookups stay within the reader's sealed repository. Proven
-lookups still require the reader's sealed commit and trusted execution hosts.
+and own-pipeline lookups stay within the reader's sealed repository.

@@ -319,18 +319,6 @@ func (p Provenance) DefaultBranchWork() bool {
 	return p.identity.VerifiedDefaultBranch
 }
 
-// ProvenSHA is the commit GitHub or the controller's own fetch proved for the
-// proven repository, and empty when nothing proved one.
-func (p Provenance) ProvenSHA() string {
-	if p.identity.ProvenRepository == "" {
-		return ""
-	}
-	if gitHubCommitTrust.Has(p.identity.Trust) {
-		return p.identity.SHA
-	}
-	return p.identity.FetchedSHA
-}
-
 // Repository is the owner/name GitHub reported for RepositoryID when intake sealed
 // the run, or for the repository the controller fetched an asserted run's code from,
 // and empty for any other run a principal chose.

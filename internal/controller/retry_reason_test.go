@@ -57,7 +57,7 @@ func TestAgentRetryRequiresAReasonThatTheNewRunRecords(t *testing.T) {
 		t.Fatalf("retry %s does not record its reason: %s", retried.RunID, w.Body)
 	}
 
-	human := floodRun(t, retry(`{"mode":"failed","idempotency_key":"human"}`), http.StatusOK)
+	human := floodRun(t, retry(`{"mode":"all","idempotency_key":"human"}`), http.StatusOK)
 	if human.RunID == retried.RunID {
 		t.Fatal("human retry replayed the agent retry")
 	}

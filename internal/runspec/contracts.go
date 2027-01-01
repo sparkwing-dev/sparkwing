@@ -62,9 +62,8 @@ var caseInsensitiveProviders = []string{"gitlab.com", "bitbucket.org"}
 type RepoUse string
 
 const (
-	RepoMachineStore   RepoUse = "machine_store"
-	RepoAccessRule     RepoUse = "access_rule"
-	RepoControllerMemo RepoUse = "controller_memo"
+	RepoMachineStore RepoUse = "machine_store"
+	RepoAccessRule   RepoUse = "access_rule"
 )
 
 // safety: IntakeMode prevents published history from obtaining executable owner claims.
@@ -448,7 +447,7 @@ type SealedRequest struct {
 	AuthorityRef capability.AuthorityRef `json:"authority_ref"`
 	Ceilings     Ceilings                `json:"ceilings"`
 	Provenance   Provenance              `json:"provenance"`
-	// ProofEligible is Request.ProofEligible at intake.
+	// safety: stored seals hash this field, so it must still decode.
 	ProofEligible bool `json:"proof_eligible,omitempty"`
 	Hash          Hash `json:"hash"`
 }
@@ -567,7 +566,6 @@ const RedactedArgValue = "***"
 // safety: Display is a separate safe projection, because serializing Spec exposes execution inputs.
 // Hashes and env digests are omitted because deterministic hashes can reveal guessed secret values.
 type Display struct {
-	ProofEligible bool                  `json:"proof_eligible"`
 	TrustClass    TrustClass            `json:"trust_class,omitempty"`
 	Pipeline      string                `json:"pipeline"`
 	RequestedArgs map[string]string     `json:"requested_args"`

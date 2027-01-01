@@ -14,9 +14,6 @@ func (pipeline) Plan(_ context.Context, plan *sparkwing.Plan, _ struct{}, _ spar
 	body := func(context.Context) error { fmt.Println("body ran"); return nil }
 	source := sparkwing.Job(plan, "source", body)
 	source.Generate(func(context.Context, *sparkwing.Plan) error { return errors.New("generator refused") })
-	sparkwing.Job(plan, "memo", body).Memo(func(context.Context) (sparkwing.MemoValue, error) {
-		return sparkwing.NoMemo, errors.New("memo refused")
-	})
 	sparkwing.Job(plan, "skip", body).SkipIf(func(context.Context) bool {
 		panic("predicate refused")
 	})

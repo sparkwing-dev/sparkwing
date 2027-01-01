@@ -56,33 +56,11 @@ func blobRecordReadableTx(ctx context.Context, tx *storeTx, a blobActor, key blo
 	if key.Kind == blob.KindPrepared && (key.Scope.Key != c.run || key.Scope.Job != "" || key.Name != "pipeline") {
 		return blob.ErrDigestNotReadable
 	}
-	if key.Kind == blob.KindMemo && (!c.source.Attempt.Set || c.source.Attempt.Value.NodeID != key.Scope.Job) {
-		return blob.ErrDigestNotReadable
-	}
 	_, allowed, err := blobCandidateEdgeTx(ctx, tx, a, c)
 	if err != nil {
 		return err
 	}
 	if !allowed {
-		return blob.ErrDigestNotReadable
-	}
-	return nil
-}
-
-func requireBlobMemoTx(ctx context.Context, tx *storeTx, a blobActor) error {
-	if !a.authority.Attempt.Set {
-		return blob.ErrDigestNotReadable
-	}
-	id := a.authority.Attempt.Value
-	var raw []byte
-	if err := tx.QueryRowContext(ctx, "SELECT spec_json FROM nodes WHERE team=? AND run_id=? AND node_id=?", id.Team, id.RunID, id.NodeID).Scan(&raw); err != nil {
-		return err
-	}
-	var spec nodewire.JobSpec
-	if err := json.Unmarshal(raw, &spec); err != nil {
-		return err
-	}
-	if spec.Memo == nil {
 		return blob.ErrDigestNotReadable
 	}
 	return nil
@@ -241,7 +219,6 @@ type blobCandidateDependencies struct {
 }
 
 type blobCandidateReads struct {
-	memo         func() error
 	approval     func() (bool, error)
 	node         func(runspec.NodeRef) (runstate.NodeRow, error)
 	dependencies func() (blobCandidateDependencies, error)
@@ -254,9 +231,6 @@ func blobCandidateReadsForActor(ctx context.Context, tx *storeTx, a blobActor, r
 	pins := map[string]string{}
 	return blobCandidateReads{
 		node: readNode,
-		memo: sync.OnceValue(func() error {
-			return requireBlobMemoTx(ctx, tx, a)
-		}),
 		approval: sync.OnceValues(func() (bool, error) {
 			return approvalEvaluationReaderTx(ctx, tx, a.capability)
 		}),
@@ -279,9 +253,6 @@ func blobCandidateReadsForActor(ctx context.Context, tx *storeTx, a blobActor, r
 
 func blobCandidateEdgeWithReadsTx(ctx context.Context, tx *storeTx, a blobActor, c blobReadCandidate, reads blobCandidateReads) (blob.ReadEdge, bool, error) {
 	edge := blob.ReadEdge{}
-	if c.kind == blob.KindMemo && c.run != "" {
-		return edge, false, nil
-	}
 	if ((c.kind != blob.KindPrepared && c.kind != blob.KindOutput && c.kind != blob.KindManifest) && c.ref != c.facts.Scope.CapabilityScope()) || (c.facts.Scope.Verified && (c.facts.AppDeliveryKey == "" || c.facts.SHA == "")) || (c.facts.DefaultBranchVerified && (!c.facts.Scope.Verified || c.facts.Scope.Ref != c.facts.DefaultBranch)) {
 		return edge, false, nil
 	}
@@ -306,7 +277,7 @@ func blobCandidateEdgeWithReadsTx(ctx context.Context, tx *storeTx, a blobActor,
 	}
 	if scope.Use == capability.DataRemoteCache {
 		allowed := c.facts.DefaultBranchVerified && slices.Contains(scope.ReadRefs, c.ref) && c.kind != blob.KindBinary && c.kind != blob.KindSourceBundle
-		edge.Kind = blob.EdgeMemoScope
+		edge.Kind = blob.EdgeCacheScope
 		return edge, allowed, nil
 	}
 	if c.kind == blob.KindSourceBundle && c.source.Kind == blob.UploadSubmission {
@@ -331,26 +302,16 @@ func blobCandidateEdgeWithReadsTx(ctx context.Context, tx *storeTx, a blobActor,
 		edge.Kind = blob.EdgeOwnUpload
 		return edge, c.source == a.source, nil
 	}
-	if c.kind == blob.KindMemo || c.kind == blob.KindDepcache {
+	if c.kind == blob.KindDepcache {
 		allowed := slices.Contains(scope.ReadRefs, c.ref) && (!a.authority.Ref.DefaultBranchVerified || c.facts.DefaultBranchVerified)
 		if c.ref != a.authority.Ref.Scope.CapabilityScope() {
 			verifiedDefault := c.facts.DefaultBranchVerified && c.facts.Scope.Ref == a.authority.Ref.DefaultBranch
-			verifiedBase := c.kind == blob.KindDepcache && a.authority.Ref.PullRequestBase.Set && c.facts.Scope.Ref == a.authority.Ref.PullRequestBase.Value
+			verifiedBase := a.authority.Ref.PullRequestBase.Set && c.facts.Scope.Ref == a.authority.Ref.PullRequestBase.Value
 			writer, ok := blob.WriterDefault(a.authority.Ref.Scope, scope.ReadRefs)
 			writerDefault := ok && c.facts.Scope == writer
 			allowed = allowed && (c.facts.Scope.Verified && (verifiedDefault || verifiedBase) || writerDefault)
 		}
-		if c.kind == blob.KindMemo {
-			allowed = allowed && c.pipeline == a.pipeline && a.authority.Attempt.Set && c.source.Attempt.Value.NodeID == a.authority.Attempt.Value.NodeID
-			if allowed {
-				if err := reads.memo(); errors.Is(err, blob.ErrDigestNotReadable) {
-					return edge, false, nil
-				} else if err != nil {
-					return edge, false, err
-				}
-			}
-		}
-		edge.Kind = blob.EdgeMemoScope
+		edge.Kind = blob.EdgeCacheScope
 		return edge, allowed, nil
 	}
 	if a.source.Kind == blob.UploadOwnerUnit && (a.capability.Unit == capability.UnitTrigger || a.capability.Unit == capability.UnitPlan) {
@@ -388,7 +349,7 @@ func blobCandidateEdgeWithReadsTx(ctx context.Context, tx *storeTx, a blobActor,
 	}
 	reader := a.authority.Attempt.Value
 	if c.run == reader.RunID && c.node == reader.NodeID && c.attempt == reader.Attempt && c.generation == reader.Generation {
-		edge.Kind = blob.EdgeMemoHit
+		edge.Kind = blob.EdgeOwnRecord
 		return edge, true, nil
 	}
 	if c.run == "" || c.node == "" {

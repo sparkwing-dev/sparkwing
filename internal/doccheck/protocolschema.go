@@ -103,7 +103,7 @@ func protocolSchemaName(t reflect.Type) string {
 		reflect.TypeFor[nodewire.StepSpec](): "step", reflect.TypeFor[nodewire.ClosureSpec](): "closures",
 		reflect.TypeFor[nodewire.ConcurrencySpec](): "concurrency",
 		reflect.TypeFor[nodewire.SourceSpec]():      "source", reflect.TypeFor[nodewire.RetrySpec](): "retry",
-		reflect.TypeFor[nodewire.MemoSpec](): "memo", reflect.TypeFor[nodewire.CacheSpec](): "cache",
+		reflect.TypeFor[nodewire.CacheSpec]():    "cache",
 		reflect.TypeFor[nodewire.ApprovalSpec](): "approval", reflect.TypeFor[nodewire.ArtifactInput](): "consume",
 		reflect.TypeFor[nodewire.PipelineReference](): "pipelineRef", reflect.TypeFor[nodewire.JobFailure](): "failure",
 		reflect.TypeFor[apierr.Error](): "replyError",
@@ -187,9 +187,6 @@ func constrainProtocolSchema(name string, def protocolSchema) {
 		props["attempts"].(protocolSchema)["maximum"] = limits.MaxRetries
 		minimum("attempts", 0)
 		minimum("backoff_ms", 0)
-	case "memo":
-		props["ttl_ms"].(protocolSchema)["maximum"] = limits.MemoMaxTTL.Milliseconds()
-		minimum("ttl_ms", 0)
 	case "approval":
 		minimum("timeout_ms", 0)
 		enum("on_timeout", "fail", "deny", "approve")

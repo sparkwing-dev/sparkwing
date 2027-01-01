@@ -1,5 +1,5 @@
 import { writeSync } from "node:fs";
-import { definePipeline, main, constant, startup, ConcurrencyGroup } from "../../src/index.ts";
+import { definePipeline, main, startup, ConcurrencyGroup } from "../../src/index.ts";
 
 definePipeline({
   name: "conformance",
@@ -13,8 +13,7 @@ definePipeline({
         return { message: run.args["message"], runner: ctx.runner.name, pipeline: run.pipeline };
       })
       .env("W5_BODY", "body")
-      .env("W5_STARTUP", "startup", startup())
-      .memo(constant("v2"));
+      .env("W5_STARTUP", "startup", startup());
     source.generate((generated, output) => {
       generated.job("generated", () => output);
     });

@@ -90,16 +90,6 @@ func executorPolicyHost(t *testing.T, deps ExecutorDependencies, in NodeInput) (
 	return host.(*nodeExecutor), spec, in.Accepted.Plan.Jobs[0]
 }
 
-func executorPolicyMemoKey(ctx context.Context, host *nodeExecutor, in NodeInput, spec runspec.Spec, job nodewire.JobSpec) (string, error) {
-	var key string
-	err := host.withProcess(ctx, in, spec, func(session *executorSession, code NodeInput) error {
-		var err error
-		key, err = host.memoKey(ctx, session, code, job)
-		return err
-	})
-	return key, err
-}
-
 func TestExecutorPolicySkipTimeoutContinuesWithJoinedProcess(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		in, _, deps, processes := executorPolicyFixture(t, func(job *nodewire.JobSpec) {
@@ -239,43 +229,6 @@ func TestExecutorPolicySkipShortCircuitsBeforeBody(t *testing.T) {
 	}
 }
 
-func TestExecutorPolicyMemoKeyHashesJSONOrBypassesNull(t *testing.T) {
-	for _, raw := range []string{`"key"`, `null`, `""`, `42`, `{}`, `false`, `failed_null`} {
-		t.Run(raw, func(t *testing.T) {
-			in, _, deps, processes := executorPolicyFixture(t, func(job *nodewire.JobSpec) {
-				job.Memo = &nodewire.MemoSpec{}
-				job.Closures.MemoKey = "memo"
-			})
-			start := deps.Start
-			deps.Start = func(ctx context.Context, input NodeInput, activity ExecutorActivity) (ExecutorProcess, error) {
-				p, err := start(ctx, input, activity)
-				p.(*executorProcess).answer = func(_ context.Context, request nodewire.Request) (any, error) {
-					if request.Op == nodewire.OpEval {
-						if request.Closure != "memo" || request.Attempt != 0 {
-							t.Error("memo changed closure or created an attempt")
-						}
-						if raw == "failed_null" {
-							return nodewire.EvalResult{Value: json.RawMessage(`null`), Error: &apierr.Error{Code: apierr.SDKError, Message: "closure failed"}}, nil
-						}
-						return nodewire.EvalResult{Value: json.RawMessage(raw)}, nil
-					}
-					return nil, nil
-				}
-				return p, err
-			}
-			host, spec, job := executorPolicyHost(t, deps, in)
-			key, err := executorPolicyMemoKey(t.Context(), host, in, spec, job)
-			valid := raw != `""` && raw != `failed_null`
-			if (err == nil) != valid || valid && raw != `null` && key == "" || (!valid || raw == `null`) && key != "" {
-				t.Fatalf("key = %q, error = %v", key, err)
-			}
-			if len(*processes) != 1 || (*processes)[0].closed != 1 || (*processes)[0].cleaned != 1 {
-				t.Fatal("memo process leaked")
-			}
-		})
-	}
-}
-
 func TestExecutorPolicyProcessesReceiveFreshRouteBindings(t *testing.T) {
 	in, _, deps, _ := executorPolicyFixture(t, func(job *nodewire.JobSpec) {
 		job.Closures.SkipIf = []string{"first", "second"}
@@ -309,71 +262,6 @@ func TestExecutorPolicyProcessesReceiveFreshRouteBindings(t *testing.T) {
 	result, err := host.skipIf(t.Context(), in, spec, job, nil)
 	if err != nil || result.Skip || issued != 2 || started != 2 {
 		t.Fatalf("result = %+v, issued = %d, started = %d, error = %v", result, issued, started, err)
-	}
-}
-
-func TestExecutorPolicyMemoFailuresPreventBody(t *testing.T) {
-	for _, mode := range []string{"timeout", "cleanup", "cancel"} {
-		t.Run(mode, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				in, st, deps, processes := executorPolicyFixture(t, func(job *nodewire.JobSpec) {
-					job.Memo = &nodewire.MemoSpec{}
-					job.Closures.MemoKey = "memo"
-				})
-				ctx, cancel := context.WithCancelCause(t.Context())
-				defer cancel(context.Canceled)
-				start := deps.Start
-				deps.Start = func(ctx context.Context, input NodeInput, activity ExecutorActivity) (ExecutorProcess, error) {
-					process, err := start(ctx, input, activity)
-					p := process.(*executorProcess)
-					if mode == "cleanup" {
-						p.cleanupErr = errors.New("private cleanup failure")
-					}
-					p.answer = func(ctx context.Context, request nodewire.Request) (any, error) {
-						if request.Op != nodewire.OpEval {
-							return nil, nil
-						}
-						if mode == "timeout" {
-							<-ctx.Done()
-							return nil, context.Cause(ctx)
-						}
-						if mode == "cancel" {
-							cancel(lease.ErrLeaseLost)
-						}
-						return nodewire.EvalResult{Value: json.RawMessage(`"private key"`)}, nil
-					}
-					return p, err
-				}
-				host, spec, _ := executorPolicyHost(t, deps, in)
-				spec.Resolved.Settings.Options.NoMemo.Value = true
-				in.Accepted.Spec, _ = json.Marshal(spec)
-				st.accepted = &in.Accepted
-				err := host.Execute(ctx, in)
-				if err == nil || strings.Contains(err.Error(), "private") || mode == "cancel" && !errors.Is(err, lease.ErrLeaseLost) {
-					t.Fatalf("memo failure = %v", err)
-				}
-				if len(*processes) != 1 {
-					t.Fatalf("memo process count = %d, error = %v", len(*processes), err)
-				}
-				if mode != "cancel" {
-					if len(st.changes) != 2 || st.changes[0].Cause != runstate.CauseStart || st.changes[1].Cause != runstate.CauseReport {
-						t.Fatalf("memo failure did not start and settle the job: %+v", st.changes)
-					}
-					result := st.changes[len(st.changes)-1].Extra.Result
-					if result == nil || result.Outcome != runstate.NodeFailed || strings.Contains(result.MaskedError, "private") {
-						t.Fatalf("memo failure became a successful result: %+v", result)
-					}
-				}
-				for _, request := range (*processes)[0].requests {
-					if request.Op == nodewire.OpRunStep {
-						t.Fatal("body ran after memo failure")
-					}
-				}
-				if (*processes)[0].closed != 1 || (*processes)[0].cleaned != 1 {
-					t.Fatal("memo failure leaked its process")
-				}
-			})
-		})
 	}
 }
 

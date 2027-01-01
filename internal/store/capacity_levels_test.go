@@ -63,7 +63,7 @@ func TestCapacityLevelsBreakOpposingPlanJobCycle(t *testing.T) {
 			if _, err := f.tenant.TransitionNode(ctx, store.ReadyNode{Ref: ref, Actor: owner}); err != nil {
 				t.Fatal(err)
 			}
-			next, err := f.tenant.ReconcileNode(ctx, store.ReconcileRequest{Ref: ref, Actor: owner, Policy: runstate.SourceResume})
+			next, err := f.tenant.ReconcileNode(ctx, store.ReconcileRequest{Ref: ref, Actor: owner})
 			if err != nil || next.Kind != runstate.Execute || next.Claim == nil {
 				t.Fatalf("second run did not execute: %+v, %v", next, err)
 			}

@@ -273,7 +273,7 @@ func readRunEvents(ctx context.Context, logs controllerwire.LogReader, run strin
 }
 
 func measureRun(run controllerwire.RunDetail, steps []controllerwire.StepDetail, events []controllerwire.LogRecord) runTiming {
-	timing := runTiming{ID: run.ID, Number: run.Number, Status: run.Status, SHA: run.Inputs.Git.SHA, Rerun: run.Retry != nil, Jobs: map[string]jobRunTiming{}}
+	timing := runTiming{ID: run.ID, Number: run.Number, Status: run.Status, SHA: run.Inputs.Git.SHA, Rerun: run.Inputs.Lineage.RetryOf != "", Jobs: map[string]jobRunTiming{}}
 	start, end := *run.StartedAt, *run.FinishedAt
 	if run.CreatedAt != nil && run.SealedAt != nil && !run.SealedAt.Before(*run.CreatedAt) {
 		duration := run.SealedAt.Sub(*run.CreatedAt)

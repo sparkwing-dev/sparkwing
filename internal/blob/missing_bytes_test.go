@@ -35,14 +35,8 @@ func TestFilesystemMissingReferencedBytesFailProperty(t *testing.T) {
 		if err := os.WriteFile(path, body, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := backend.VerifyBlob(t.Context(), object); err != nil {
-			return false
-		}
 		signed, err := backend.Sign(t.Context(), capability.ObjectToSign{Method: http.MethodGet, Key: key, Size: object.Size, SHA256: string(object.Digest), ExpiresAt: time.Now().Add(30 * time.Second)})
 		if err != nil || backend.DeleteBlob(t.Context(), object) != nil {
-			return false
-		}
-		if err := backend.VerifyBlob(t.Context(), object); !errors.Is(err, ErrNotFound) {
 			return false
 		}
 		if data, err := backend.ReadOutput(t.Context(), object); data != nil || !errors.Is(err, ErrNotFound) {

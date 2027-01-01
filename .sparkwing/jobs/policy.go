@@ -24,7 +24,6 @@ const policyJobTimeout = 10 * time.Minute
 // twenty-minute test, race and review run; ahead of them, it fails in seconds.
 type policyJob struct {
 	sparkwing.Base
-	Proven sparkwing.Ref[gatePass]
 	Head   sparkwing.Ref[landHead]
 	Checks *queuedChecks
 }

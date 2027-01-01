@@ -77,14 +77,13 @@ export type Closure = ClosureBase &
     | { kind: "skip_if"; fn: API.Predicate }
     | { kind: "before_run" | "verify"; fn: API.Hook }
     | { kind: "after_run"; fn: API.AfterRunFn }
-    | { kind: "memo_key"; fn: API.MemoKeyFn }
     | { kind: "generate"; fn: API.GenerateFn<unknown>; generator: Generator<unknown> }
   );
 function collect(closures: readonly Closure[]): ClosureSpec | undefined {
   if (!closures.length) return undefined;
   const spec: ClosureSpec = {};
   for (const closure of closures) {
-    if (closure.kind === "verify" || closure.kind === "memo_key") spec[closure.kind] = closure.id;
+    if (closure.kind === "verify") spec[closure.kind] = closure.id;
     else (spec[closure.kind] ??= []).push(closure.id);
   }
   return spec;
@@ -332,12 +331,11 @@ export class Job<T = unknown> extends Declaration implements API.Job<T> {
     this.assertMutable();
     const entries = (this.spec.pipeline_refs ??= []);
     for (const ref of refs)
-      if (!entries.some((entry) => entry.pipeline === ref.pipeline && entry.job === ref.jobId))
+      if (!ref.fromProvenRunAtCommit && !entries.some((entry) => entry.pipeline === ref.pipeline && entry.job === ref.jobId))
         entries.push({
           pipeline: ref.pipeline,
           job: ref.jobId,
           ...(ref.fromAnyRun ? { from_any_run: true } : {}),
-          ...(ref.fromProvenRunAtCommit ? { from_proven_run: true } : {}),
         });
     return this;
   }
@@ -415,14 +413,9 @@ export class Job<T = unknown> extends Declaration implements API.Job<T> {
     this.callbacks.push({ id: this.closureID("verify"), kind: "verify", fn, job: this });
     return this;
   }
-  memo(fn: API.MemoInput | API.MemoKeyFn, options: API.MemoOptions = {}): this {
+  memo(_key: API.MemoKeyFn): this {
     this.assertMutable();
-    const memo: NonNullable<JobSpec["memo"]> = {};
-    if (options.ttlMs !== undefined) memo.ttl_ms = options.ttlMs;
-    this.spec.memo = memo;
-    this.callbacks = this.callbacks.filter((c) => c.kind !== "memo_key");
-    if (typeof fn === "function") this.callbacks.push({ id: this.closureID("memo_key"), kind: "memo_key", fn, job: this });
-    else memo.input = jsonValue(fn, true) as API.MemoInput;
+    this.spec.memo = {};
     return this;
   }
   cache(...caches: readonly API.CacheSpec[]): this {
@@ -558,8 +551,8 @@ class JobGroup implements API.JobGroup {
   afterRun(fn: API.AfterRunFn): this {
     return this.apply((job) => job.afterRun(fn));
   }
-  memo(fn: API.MemoInput | API.MemoKeyFn, options?: API.MemoOptions): this {
-    return this.apply((job) => job.memo(fn, options));
+  memo(key: API.MemoKeyFn): this {
+    return this.apply((job) => job.memo(key));
   }
   cache(...caches: readonly API.CacheSpec[]): this {
     return this.apply((job) => job.cache(...caches));
@@ -743,14 +736,19 @@ export function refTo<T>(job: API.Job<T>): API.Ref<T> {
 }
 export function refToLastRun<T>(pipeline: string, jobId: string, options: API.RefOptions = {}): API.PipelineRef<T> {
 
+  // safety: a proven reference must fail rather than read another run.
+  const read = (ctx: API.Context): Promise<T> =>
+    options.fromProvenRunAtCommit
+      ? Promise.reject(failure("sdk_error", "fromProvenRunAtCommit: looking up a run proven at this commit is not available in this version"))
+      : ctx.latest(ref);
   const ref: API.PipelineRef<T> = {
     pipeline,
     jobId,
     get(ctx) {
-      return ctx.latest(ref);
+      return read(ctx);
     },
     tryGet(ctx) {
-      return tryReference(() => ctx.latest(ref));
+      return tryReference(() => read(ctx));
     },
     ...(options.fromAnyRun ? { fromAnyRun: true } : {}),
     ...(options.fromProvenRunAtCommit ? { fromProvenRunAtCommit: true } : {}),

@@ -36,7 +36,7 @@ func testGoSDKEnvelopeTranscripts(t *testing.T) {
 			t.Fatalf("reused request did not fail the session: %v", err)
 		}
 	})
-	for _, mode := range []string{"success", "fail", "no-memo"} {
+	for _, mode := range []string{"success", "fail"} {
 		t.Run("closures-"+mode, func(t *testing.T) {
 			process, job := planEnvelopeProbe(t, bin, mode)
 			for _, closure := range envelopeClosures(job) {
@@ -58,9 +58,6 @@ func testGoSDKEnvelopeTranscripts(t *testing.T) {
 						return
 					}
 					want := closure.value
-					if mode == "no-memo" && closure.kind == "memo_key" {
-						want = "null"
-					}
 					if result.Error != nil || want != "" && string(result.Value) != want {
 						t.Fatalf("closure result = %+v; want %s", result, want)
 					}
@@ -103,7 +100,7 @@ func testProtocolMalformedReplies(t *testing.T) {
 
 func testProtocolEvalValueTypes(t *testing.T) {
 	for kind, valid := range map[string][]string{
-		"skip_if": {"true", "false"}, "memo_key": {"true", "false", `"key"`, "null", "[]", "{}", "1", `{"jobs":[]}`},
+		"skip_if":    {"true", "false"},
 		"before_run": {"null"}, "after_run": {"null"}, "verify": {"null"},
 		"generate": {`{"jobs":[]}`},
 	} {
@@ -156,7 +153,6 @@ func envelopeClosures(job nodewire.JobSpec) []envelopeClosure {
 		{"before_run", job.Closures.BeforeRun[0], "null"},
 		{"verify", job.Closures.Verify, "null"},
 		{"after_run", job.Closures.AfterRun[0], "null"},
-		{"memo_key", job.Closures.MemoKey, `"fixture-memo-key"`},
 		{"generate", job.Closures.Generate[0], ""},
 	}
 }
@@ -196,11 +192,11 @@ func testEnvelopeCancel(t *testing.T, bin string) {
 	process, job := planEnvelopeProbe(t, bin, "cancel")
 	sendProtocolProbe(t, process, nodewire.Request{ID: "sibling", Op: nodewire.OpRunStep, Job: "envelope", Step: "sibling", Attempt: 1, Settled: []string{}})
 	requireEnvelopeLog(t, process, "sibling-waiting")
-	sendProtocolProbe(t, process, nodewire.Request{ID: "memo", Op: nodewire.OpEval, Closure: job.Closures.MemoKey})
-	requireEnvelopeLog(t, process, "memo-waiting")
-	sendProtocolProbe(t, process, nodewire.Request{ID: "cancel", Op: nodewire.OpCancel, Target: "memo"})
+	sendProtocolProbe(t, process, nodewire.Request{ID: "verify", Op: nodewire.OpEval, Closure: job.Closures.Verify})
+	requireEnvelopeLog(t, process, "verify-waiting")
+	sendProtocolProbe(t, process, nodewire.Request{ID: "cancel", Op: nodewire.OpCancel, Target: "verify"})
 	var evaluation nodewire.EvalResult
-	if err := protocolProbeReply(t, process, "memo").Decode(&evaluation); err != nil || evaluation.Error == nil || string(evaluation.Value) != "null" {
+	if err := protocolProbeReply(t, process, "verify").Decode(&evaluation); err != nil || evaluation.Error == nil || string(evaluation.Value) != "null" {
 		t.Fatalf("cancelled eval = %+v, %v", evaluation, err)
 	}
 	if reply := protocolProbeReply(t, process, "cancel"); !reply.OK {

@@ -128,15 +128,6 @@ func (s *boundData) CommitRecord(ctx context.Context, request blob.CommitRecordR
 	return tenant.CommitRecord(ctx, request)
 }
 
-func (s *boundData) LookupMemo(ctx context.Context, request blob.MemoLookup) (blob.MemoHit, error) {
-	authority, tenant, err := s.cacheLookup(ctx, request.Authority, blob.KindMemo, request.Key.Repo, request.Key.Ref, request.Key.Job, string(request.Key.Hash))
-	if err != nil {
-		return blob.MemoHit{}, err
-	}
-	request.Authority = authority
-	return tenant.LookupMemo(ctx, request)
-}
-
 func (s *boundData) LookupDepcache(ctx context.Context, request blob.DepcacheLookup) (blob.DepcacheHit, error) {
 	authority, tenant, err := s.cacheLookup(ctx, request.Authority, blob.KindDepcache, request.Key.Repo, request.Key.Ref, "", request.Key.Name)
 	if err != nil {
@@ -160,34 +151,4 @@ func (s *boundData) cacheLookup(ctx context.Context, supplied blob.Authority, ki
 	}
 	tenant, err := s.controller.dataTransactions(ctx, s.authorized.Target.Team)
 	return authority, tenant, err
-}
-
-func (s *boundData) CopyMemo(ctx context.Context, request blob.CopyMemoRequest) (blob.MemoHit, error) {
-	authority, err := s.live(ctx, request.Lookup.Authority)
-	if err != nil {
-		return blob.MemoHit{}, err
-	}
-	if !authority.Attempt.Set || !authority.Upload.Set || request.Destination != authority.Attempt.Value {
-		return blob.MemoHit{}, dataForbidden()
-	}
-	key := blob.RecordKey{Team: s.authorized.Target.Team, Kind: blob.KindMemo, Scope: blob.Scope{Repo: request.Lookup.Key.Repo, Ref: request.Lookup.Key.Ref, Pipeline: request.Lookup.Key.Pipeline, Job: request.Lookup.Key.Job}, Name: string(request.Lookup.Key.Hash)}
-	if err := s.recordScope(authority, key, false); err != nil {
-		return blob.MemoHit{}, err
-	}
-	if err := s.authorize(ctx, capability.DataLookup, authority, recordDataTarget(key, "")); err != nil {
-		return blob.MemoHit{}, err
-	}
-	key.Scope.Ref = authority.Ref.Scope
-	if err := s.recordScope(authority, key, true); err != nil {
-		return blob.MemoHit{}, err
-	}
-	if err := s.authorize(ctx, capability.DataRecord, authority, recordDataTarget(key, "")); err != nil {
-		return blob.MemoHit{}, err
-	}
-	request.Lookup.Authority = authority
-	tenant, err := s.controller.dataTransactions(ctx, s.authorized.Target.Team)
-	if err != nil {
-		return blob.MemoHit{}, err
-	}
-	return tenant.CopyMemo(ctx, request)
 }

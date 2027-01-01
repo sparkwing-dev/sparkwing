@@ -1425,32 +1425,6 @@ test("keeps interval and command resource evidence distinct", async ({
   await expect(page.getByText("1 command report", { exact: true })).toBeVisible();
 });
 
-test("names a cache hit without requesting execution metrics", async ({ page }) => {
-  let metricRequests = 0;
-  const detail = {
-    ...finishedDetail,
-    nodes: finishedDetail.nodes.map((node) => ({
-      ...node,
-      status: "memoized",
-      outcome: "memoized",
-      duration_ms: 0,
-    })),
-  };
-  await installMockAPI(page, {
-    runs: [finishedRun],
-    details: { [finishedRun.id]: detail },
-    onNodeMetrics: async () => {
-      metricRequests++;
-      return false;
-    },
-  });
-  await page.goto(`/runs?run=${finishedRun.id}&node=verify`);
-  await page.getByRole("button", { name: "Resources", exact: true }).click();
-
-  await expect(page.getByText(/Cache hit\. Sparkwing reused/)).toBeVisible();
-  expect(metricRequests).toBe(0);
-});
-
 test("says resource metrics are unavailable when the metrics endpoint refuses", async ({
   page,
 }) => {
@@ -1723,7 +1697,7 @@ test("Analytics never shows an answer for a range the reader left", async ({ pag
   const olderRelease = deferred();
   const points = (month: string) => [1, 2, 3].map((day) => ({
     bucket: `2026-${month}-0${day}T12:00:00Z`,
-    total: 1, passed: 1, failed: 0, cached: 0, avg_dur_ms: 1000, p95_dur_ms: 1000, avg_wait_ms: 0,
+    total: 1, passed: 1, failed: 0, avg_dur_ms: 1000, p95_dur_ms: 1000, avg_wait_ms: 0,
   }));
   await page.route(/\/api\/v1\/trends/, async (route) => {
     const hours = new URL(route.request().url()).searchParams.get("hours");
@@ -3138,7 +3112,7 @@ test("sends cancel and retry actions for an active run", async ({ page }) => {
     .toBe(true);
 
   await page.getByRole("button", { name: /^Rerun/ }).last().click();
-  await page.getByRole("menuitem", { name: /Rerun from failed/ }).click();
+  await page.getByRole("menuitem", { name: /Rerun all/ }).click();
   await expect
     .poll(() =>
       requests.some((url) => url.endsWith(`/runs/${runningRun.id}/retry`)),

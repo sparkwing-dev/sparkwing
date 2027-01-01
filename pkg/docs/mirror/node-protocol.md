@@ -186,7 +186,8 @@ Each job is flat:
 | `optional`, `continue_on_error`, `on_failure_of` | Failure propagation and recovery |
 | `closures`, `skip_if_budget_ms` | Opaque callback IDs and condition budget |
 | `approval` | Manual decision with message, timeout and timeout policy |
-| `memo`, `caches`, `artifacts`, `consumes`, `pipeline_refs` | Result reuse, files and declared read edges |
+| `caches`, `artifacts`, `consumes`, `pipeline_refs` | Files and declared read edges |
+| `memo` | `true` when the job declares a memo; the job still runs every time |
 | `children` | Allowed child targets, each with `pipeline` and optional `repository` |
 | `env`, `requires`, `prefers`, `inline`, `concurrency` | Execution declarations |
 
@@ -195,11 +196,6 @@ Its optional `from_any_run: true` permits other successful runs. The latest-outp
 request must opt out with `from_any_run=true`, and the controller refuses that
 request unless the declared reference permits it. Direct job-output reads enforce
 the same default.
-
-`from_proven_run: true` selects a successful run at the reader's sealed commit,
-proven for the reader's repository, with every job selected and dry run disabled.
-The latest-output query uses `from_proven_run=true` and requires the matching
-declaration. `from_any_run` and `from_proven_run` are mutually exclusive.
 
 A job's `children` array declares which pipelines it may start. Each entry has a
 `pipeline` and optional `repository`; omission inherits the parent repository.
@@ -210,17 +206,8 @@ have `id`, optional `needs`, `groups`, `finally`, `risks`, `optional`,
 the job output. Failure policy is `fail_fast` or `collect_all`.
 
 `closures` may contain `skip_if`, `before_run`, `after_run` and `generate` arrays,
-a `verify` ID and a `memo_key` ID. These identify code without serializing it.
+and a `verify` ID. These identify code without serializing it.
 Approvals support skip conditions and separate recovery jobs.
-
-`memo.input` carries a typed recipe instead of `closures.memo_key`. Exactly one
-is required when `memo` is present. Recipe kinds are `const` (with a nonempty
-string `value`), `files` and `repo_files` (with `patterns`), `tree` (with `root`), `env` (with `names`), `parts` (with ordered
-JSON `parts`), and `compose` (with nested `inputs`). The executing host evaluates
-recipes against its checkout and effective job environment under admission.
-Callbacks return values for the same host canonical JSON hash. Both paths use a
-versioned memo namespace, independent of SDK language. See [Caching](caching.md)
-for path matching and filesystem behavior.
 
 `env` maps names to `{value, startup?}`. Body values take effect after planning,
 before execution. `startup: true` and the engine's fixed interpreter variable
@@ -249,11 +236,11 @@ rejects registered secret values contained in any job, step, group, approval or
 identifier-bearing reference. Errors name the field path without echoing the
 secret. Host acceptance separately checks authorization and resolved settings.
 
-A declaration with a constant memo key, a proven output reference and a child
-target uses these shapes:
+A declaration with a memo, an output reference and a child target uses these
+shapes:
 
 ```json
-{"jobs":[{"id":"build","steps":[{"id":"compile"}],"memo":{"input":{"kind":"const","value":"build-v1"}},"pipeline_refs":[{"pipeline":"prepare","job":"bundle","from_proven_run":true}],"children":[{"pipeline":"publish"}]}]}
+{"jobs":[{"id":"build","steps":[{"id":"compile"}],"memo":{},"pipeline_refs":[{"pipeline":"prepare","job":"bundle"}],"children":[{"pipeline":"publish"}]}]}
 ```
 
 ### Steps and settlement
@@ -280,7 +267,8 @@ incomplete or overlapping state fails with `protocol_error` before mutation.
 Body outcomes are `success` or `failed`. A body error, panic or output encoding
 failure returns `ok: true` with a failed result. Failure to invoke the body
 returns `ok: false`. Persisted job outcomes also include `cancelled`, `skipped`,
-`superseded` and `memoized`, with a separate reason.
+`superseded` and `memoized`, with a separate reason. Nothing produces
+`memoized`; it appears only on runs recorded by earlier versions.
 
 Application retries advance the attempt ordinal under the same claim. Lease-loss
 recovery uses a separate disruption allowance.
@@ -292,24 +280,22 @@ recovery uses a separate disruption allowance.
 | Kind | Successful `value` |
 |---|---|
 | `skip_if` | Boolean |
-| `memo_key` | JSON value, or null to bypass reuse. Empty strings fail |
 | `before_run`, `after_run`, `verify` | Null |
 | `generate` | PlanDoc object with a required `jobs` array |
 
-Executable-job `skip_if` and `memo_key` closures run on the executing host under
+Executable-job `skip_if` closures run on the executing host under
 the actual job award after concurrency admission. They also follow machine
 admission, except when a local host
 [checks a job early on a full machine](admission.md#early-checks-on-a-full-machine).
 The host checks
-SkipIf first, then memo reuse, before invoking the body. A skip or memo hit settles
-the job and releases its groups. Generator evaluations retain their separate
+SkipIf before invoking the body. A skip settles the job and releases its groups. Generator evaluations retain their separate
 expansion authority.
 
 Failed evals return `value: null` and a canonical inner `error`. `after_run`
 receives the final step-result shape in `input`, preserving the final failure.
 Successful completion passes no error to the Go hook.
 
-Generators run after successful or memoized source outputs. Each generated job
+Generators run after successful source outputs. Each generated job
 names exactly one of the source's generator IDs in its `groups`. The SDK returns
 a PlanDoc object in `eval.value`, with optional `arguments` and
 `declarations_known` metadata beside `value`. The host requires the expansion
@@ -400,7 +386,7 @@ error object in its `error` member.
 |---|---|---|---|
 | GET | `/node/v1/secrets/{name}` | Optional `variable=true` query | `{value, masked}` |
 | GET | `/node/v1/jobs/{job}/output` | None | `{output}` |
-| GET | `/node/v1/pipelines/{name}/latest` | `job`, `max_age_ms`, optional `from_any_run=true` or `from_proven_run=true` query | `{output}` |
+| GET | `/node/v1/pipelines/{name}/latest` | `job`, `max_age_ms`, optional `from_any_run=true` query | `{output}` |
 | POST | `/node/v1/oidc-token` | `{audience}` | `{token}` |
 | POST | `/node/v1/children` | `{pipeline, job, args, repo?, branch?}` | `{run_id}` |
 | GET | `/node/v1/children/{run}/await` | `job`, `wait_ms` query | `{status, output?, error?}` |
@@ -446,7 +432,6 @@ limits and `internal/limits` the rest.
 | Encoded reply or log frame, including newline | 17 MiB |
 | Generated jobs | 256 per generator |
 | Additional application retries | 10 |
-| Memo TTL | 30 days maximum |
 | Individual annotation or summary | 128 KiB after masking |
 | Registered cleanups | 16 per job |
 | Cleanup arguments | 64 per registration |

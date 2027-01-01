@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 )
@@ -80,4 +82,21 @@ func (t *Tenant) readLocalPublication(ctx context.Context, run string, reads *bl
 		return LocalPublication{}, errBlobIOPending
 	}
 	return result, tx.Commit()
+}
+
+func readStoredNodeResultTx(ctx context.Context, tx *storeTx, team Team, node runstate.NodeRow) (runstate.NodeResult, error) {
+	ref := node.Ref
+	result := runstate.NodeResult{Outcome: node.Outcome}
+	var failure []byte
+	err := tx.QueryRowContext(ctx, `SELECT failure_reason,error,exit_code,failure_json FROM nodes WHERE team=? AND run_id=? AND node_id=?`, team, ref.RunID, ref.NodeID).Scan(&result.Reason, &result.MaskedError, &result.ExitCode, &failure)
+	if err == nil && len(failure) > 0 && node.Outcome == runstate.NodeFailed {
+		err = json.Unmarshal(failure, &result.Failure)
+		if err == nil && result.Failure == nil {
+			err = authorityError(hosterr.IntegrityFailure, "recorded failure is null")
+		}
+		if err == nil {
+			err = validateRecordedFailure(ref, result.Failure)
+		}
+	}
+	return result, err
 }

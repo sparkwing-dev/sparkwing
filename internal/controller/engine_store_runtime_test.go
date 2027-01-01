@@ -274,7 +274,7 @@ func engineOwnerWithPendingJob(t *testing.T) (*engineFixture, *store.Tenant, cap
 
 func TestEngineOwnerReawardsLapsedStartedJob(t *testing.T) {
 	server, tenant, owner := engineOwnerWithPendingJob(t)
-	first, err := server.ReconcileJob(t.Context(), owner, controllerwire.ReconcileRequest{Policy: "none"})
+	first, err := server.ReconcileJob(t.Context(), owner, controllerwire.ReconcileRequest{})
 	if err != nil || first.Kind != "execute" || first.Fence == nil {
 		t.Fatalf("self claim: %+v, %v", first, err)
 	}
@@ -294,7 +294,7 @@ func TestEngineOwnerReawardsLapsedStartedJob(t *testing.T) {
 	if _, err := server.Renew(t.Context(), owner, controllerwire.RenewalRequest{Executing: true}); err != nil {
 		t.Fatal(err)
 	}
-	again, err := server.ReconcileJob(t.Context(), owner, controllerwire.ReconcileRequest{Policy: "none"})
+	again, err := server.ReconcileJob(t.Context(), owner, controllerwire.ReconcileRequest{})
 	if err != nil || again.Kind != "execute" || again.Fence == nil || again.Job.Generation <= first.Job.Generation {
 		t.Fatalf("re-award after lapse: %+v, %v", again, err)
 	}
@@ -310,11 +310,11 @@ func TestEngineOwnerReawardsLapsedStartedJob(t *testing.T) {
 
 func TestEngineOwnerReconcilesExecutesAndFinishes(t *testing.T) {
 	server, tenant, owner := engineOwnerWithPendingJob(t)
-	response, err := server.ReconcileJob(t.Context(), owner, controllerwire.ReconcileRequest{Policy: "none"})
+	response, err := server.ReconcileJob(t.Context(), owner, controllerwire.ReconcileRequest{})
 	if err != nil || response.Kind != "execute" || response.Fence == nil || response.Fence.Capability == "" || response.Fence.Binding.RunID != "run" || response.Fence.Binding.NodeID != "job" {
 		t.Fatalf("self claim: %+v, %v", response, err)
 	}
-	wait, err := server.ReconcileJob(t.Context(), owner, controllerwire.ReconcileRequest{Policy: "none"})
+	wait, err := server.ReconcileJob(t.Context(), owner, controllerwire.ReconcileRequest{})
 	if err != nil || wait.Kind != "wait_holder" || wait.Fence != nil {
 		t.Fatalf("live holder: %+v, %v", wait, err)
 	}
@@ -330,7 +330,7 @@ func TestEngineOwnerReconcilesExecutesAndFinishes(t *testing.T) {
 	if _, err := server.TransitionJob(t.Context(), executor, controllerwire.JobTransitionRequest{To: "success", Cause: "report", SourceAttempt: new(int64(1)), Result: &controllerwire.JobResult{Outcome: "success"}}); err != nil {
 		t.Fatal(err)
 	}
-	terminal, err := server.ReconcileJob(t.Context(), owner, controllerwire.ReconcileRequest{Policy: "resume"})
+	terminal, err := server.ReconcileJob(t.Context(), owner, controllerwire.ReconcileRequest{})
 	if err != nil || terminal.Kind != "keep_terminal" || terminal.Job.Outcome != "success" || terminal.Fence != nil {
 		t.Fatalf("adoption: %+v, %v", terminal, err)
 	}

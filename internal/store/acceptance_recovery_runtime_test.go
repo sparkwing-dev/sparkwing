@@ -213,7 +213,7 @@ func checkRecoveryUnstarted(t *testing.T) error {
 		if err := f.refuseLateReports(ctx); err != nil {
 			return err
 		}
-		next, err := f.tenant.ReconcileNode(ctx, store.ReconcileRequest{Ref: ref, Actor: f.owner, Policy: runstate.SourceResume})
+		next, err := f.tenant.ReconcileNode(ctx, store.ReconcileRequest{Ref: ref, Actor: f.owner})
 		if err != nil {
 			return err
 		}
@@ -294,7 +294,7 @@ func checkRecoveryStartedCap(t *testing.T) error {
 		if outcome != "failed" || reason != "agent_lost" || finished <= 0 {
 			return fmt.Errorf("lost attempt %d: %s/%s at %d", ordinal, outcome, reason, finished)
 		}
-		next, err := f.tenant.ReconcileNode(ctx, store.ReconcileRequest{Ref: ref, Actor: f.owner, Policy: runstate.SourceResume})
+		next, err := f.tenant.ReconcileNode(ctx, store.ReconcileRequest{Ref: ref, Actor: f.owner})
 		if err != nil {
 			return err
 		}
@@ -477,7 +477,7 @@ func checkRecoveryCancellation(t *testing.T) error {
 func checkRecoveryReconciliation(t *testing.T, order string) error {
 	ctx := t.Context()
 	f := newStoreRecoveryFixture(t, true)
-	request := store.ReconcileRequest{Ref: f.ref, Actor: f.owner, Policy: runstate.SourceResume}
+	request := store.ReconcileRequest{Ref: f.ref, Actor: f.owner}
 	for range 2 {
 		got, err := f.tenant.ReconcileNode(ctx, request)
 		if err != nil {
@@ -507,15 +507,6 @@ func checkRecoveryReconciliation(t *testing.T, order string) error {
 	}
 	if err := f.refuseLateReports(ctx); err != nil {
 		return err
-	}
-	probe := request
-	probe.Policy, probe.Source, probe.MaterializeOnly = runstate.SourceNone, nil, true
-	miss, err := f.tenant.ReconcileNode(ctx, probe)
-	if err != nil {
-		return err
-	}
-	if miss.Kind != runstate.Dispatch || miss.Claim != nil || len(miss.Bearer) != 0 || miss.Node.Status != runstate.StatusPending || miss.Node.StateSeq != f.seq+2 {
-		return fmt.Errorf("materialize-only probe fabricated a result or execution award: %+v", miss)
 	}
 	var wg sync.WaitGroup
 	results := make([]runstate.ReconciledNode, 2)

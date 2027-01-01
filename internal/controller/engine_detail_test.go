@@ -57,20 +57,6 @@ func TestEngineRunDetailHidesPrivateInputs(t *testing.T) {
 	}
 }
 
-func TestEngineRunDetailUsesCurrentInvocationLineage(t *testing.T) {
-	request := runspec.SealedRequest{RunID: "original", Request: runspec.Request{Team: "a", Lineage: runspec.Lineage{RetryOf: "earlier"}}}
-	lineage := runspec.Lineage{RetryOf: "original", Retrier: runspec.Optional[runspec.Actor]{Set: true, Value: runspec.Actor{Kind: "account", ID: "retrier"}}}
-	retry := &runstate.RetrySelection{Mode: "failed", Results: map[string]runstate.MaterializedResultSource{"test": {}, "build": {}}}
-	view := store.RunView{Snapshot: store.RunSnapshot{StoreNow: time.Unix(1, 0), Run: store.RunRow{Team: "a", Execution: runstate.Execution{ID: "retry", Request: request, Lineage: lineage, Retry: retry, Spec: &runspec.Spec{Request: request}}}}}
-	got, err := runDetailResponse(capability.Target{Team: "a", RunID: "retry"}, RunStatusFacts{Snapshot: view.Snapshot})
-	if err != nil || got.ID != "retry" || !reflect.DeepEqual(got.Inputs.Lineage, lineage) || request.RunID != "original" || request.Request.Lineage.RetryOf != "earlier" {
-		t.Fatalf("retry lineage: %+v", got)
-	}
-	if !reflect.DeepEqual(got.Retry, &controllerwire.RetryDetail{Mode: "failed", Reused: []string{}}) {
-		t.Fatalf("retry reuse: %+v", got.Retry)
-	}
-}
-
 func TestEngineRunDetailCarriesJobDeclarations(t *testing.T) {
 	request := runspec.SealedRequest{RunID: "run", Request: runspec.Request{Team: "a"}}
 	node := func(id, spec string) runstate.NodeRow {

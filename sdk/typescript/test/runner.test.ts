@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Job, type Plan, definePipeline, resetPipelines } from "../src/plan.ts";
-import { noMemo } from "../src/helpers/memo.ts";
 import { SDKError } from "../src/errors.ts";
 import { Host, hello } from "./helpers.ts";
 import type { HostServices } from "../src/routes.ts";
@@ -20,7 +19,6 @@ const planRequest = {
     pipeline: "yaml-alias",
     git: { sha: "sealed-sha", branch: "branch", repo: "owner/repo" },
     dry_run: false,
-    no_memo: true,
   },
 };
 async function setup(services?: HostServices, job = "build") {
@@ -140,26 +138,6 @@ test("generated declarations use the frame budget while typed outputs keep their
   }
 });
 
-test("memo evaluation uses the wire budget rather than the typed-output budget", async () => {
-  resetPipelines();
-  definePipeline({
-    name: "fixture",
-    plan(plan) {
-      plan.job("build", () => null).memo(() => "x".repeat(MAX_OUTPUT_BYTES + 1));
-    },
-  });
-  const host = await setup();
-  try {
-    const planned = await host.send(planRequest);
-    const result = await host.send({ id: "memo", op: "eval", closure: planned.result.jobs[0].closures.memo_key });
-    assert.equal(result.result.error, undefined);
-    assert.equal(result.result.value.length, MAX_OUTPUT_BYTES + 1);
-    assert.ok(Buffer.byteLength(JSON.stringify(result)) < MAX_FRAME_BYTES);
-  } finally {
-    await host.close();
-  }
-});
-
 test("duration arguments preserve signed zero in defaults and explicit inputs", async (t) => {
   for (const value of ["0", "+0", "-0"]) {
     await t.test(value, async () => {
@@ -214,7 +192,6 @@ test("hello facts remain sealed, plans stay flat, body env starts only after pla
           assert.equal(ctx.run.pipeline, "yaml-alias");
           assert.equal(ctx.runner.name, "granted");
           assert.equal(ctx.run.git.commit, "sealed-sha");
-          assert.equal(ctx.run.noMemo, true);
           assert.equal(ctx.dryRun, false);
           assert.equal("bearer" in ctx, false);
           assert.equal("attempt" in ctx, false);
@@ -483,7 +460,7 @@ test("secrets are lazy and declared, optional absence is narrow, masks are ackno
   }
 });
 
-test("eval supports predicates, hooks, noMemo and generation from recorded output", async () => {
+test("eval supports predicates, hooks and generation from recorded output", async () => {
   resetPipelines();
   const called: string[] = [];
   definePipeline({
@@ -501,7 +478,6 @@ test("eval supports predicates, hooks, noMemo and generation from recorded outpu
         .afterRun((_ctx, result) => {
           called.push(result.outcome);
         })
-        .memo(() => noMemo)
         .generate((generated, output) => {
           generated.job("generated", () => output).withArgs({ name: "token", type: "[]string", secret: true, default: "alpha-secret,beta-secret" });
         });
@@ -512,7 +488,6 @@ test("eval supports predicates, hooks, noMemo and generation from recorded outpu
     const plan = await host.send(planRequest);
     const closures = plan.result.jobs[0].closures;
     assert.equal((await host.send({ id: "skip", op: "eval", closure: closures.skip_if[0] })).result.value, true);
-    assert.equal((await host.send({ id: "memo", op: "eval", closure: closures.memo_key })).result.value, null);
     for (const [id, closure] of [
       ["before", closures.before_run[0]],
       ["verify", closures.verify],
@@ -527,7 +502,7 @@ test("eval supports predicates, hooks, noMemo and generation from recorded outpu
       assert.equal(frame.result.value, null);
     }
     assert.deepEqual(called, ["before", "verify", "failed"]);
-    const expansion = await host.send({ id: "generate", op: "eval", closure: closures.generate[0], input: "recorded memo output" });
+    const expansion = await host.send({ id: "generate", op: "eval", closure: closures.generate[0], input: "recorded output" });
     assert.equal(expansion.result.value.jobs[0].id, "generated");
     assert.equal(expansion.result.declarations_known, true);
     assert.deepEqual(expansion.result.arguments, [{ name: "token", type: "[]string", required: false, default: "alpha-secret,beta-secret", secret: true, job_id: "generated" }]);
@@ -540,7 +515,7 @@ test("eval supports predicates, hooks, noMemo and generation from recorded outpu
 });
 
 test("cancelled closures retain a failed eval reply even when author code returns normally", async (t) => {
-  for (const kind of ["skip_if", "before_run", "verify", "after_run", "memo_key", "generate"]) {
+  for (const kind of ["skip_if", "before_run", "verify", "after_run", "generate"]) {
     await t.test(kind, async () => {
       resetPipelines();
       let started!: () => void, proceed!: () => void, stop!: () => void;
@@ -570,10 +545,6 @@ test("cancelled closures retain a failed eval reply even when author code return
             .beforeRun(wait)
             .verify(wait)
             .afterRun(wait)
-            .memo(async (ctx) => {
-              await wait(ctx);
-              return "key";
-            })
             .generate(async (generated, _output, ctx) => {
               generated.job("child", () => null);
               await wait(ctx);

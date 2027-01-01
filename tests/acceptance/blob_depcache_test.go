@@ -317,9 +317,6 @@ SELECT ?,?,team,subject_kind,subject_id,audience,?,'award',1,?,bind_kind,bind_ru
 	if _, err := teststore.SQL(t, s).ExecContext(ctx, "UPDATE runs SET request_json=? WHERE team=? AND id=?", []byte(`{"version":1,"request":{"git":{"ref":"main"}},"provenance":{"trust":"asserted","ref":"main","pipeline":"ci","writer":"account/fixture"}}`), c.Team, c.Binding.RunID); err != nil {
 		return blob.Authority{}, blob.UploadIdentity{}, err
 	}
-	if _, err := teststore.SQL(t, s).ExecContext(ctx, "UPDATE nodes SET spec_json=? WHERE team=? AND run_id=?", []byte(`{"memo":{}}`), c.Team, c.Binding.RunID); err != nil {
-		return blob.Authority{}, blob.UploadIdentity{}, err
-	}
 	attempt := runspec.Optional[runspec.AttemptIdentity]{Set: true, Value: *commit.Subject.Attempt}
 	identity := blob.UploadIdentity{Kind: blob.UploadJob, Team: c.Team, RunID: c.Binding.RunID, Principal: blob.Principal(c.Subject.ID), CapabilityRef: c.Prefix, Attempt: attempt}
 	authority := blob.Authority{CapabilityRef: c.Prefix, Principal: identity.Principal, Attempt: attempt, Repo: "gh:1", Ref: blob.RefFacts{Scope: fixtureMainRef}}

@@ -169,24 +169,11 @@ type PipelineReferenceTarget struct {
 	Pipeline   string
 	JobID      string
 	FromAnyRun bool
-	// FromProvenRun reads a run at the reader's sealed commit, proven for the
-	// reader's repository, that selected every job and step. With FromAnyRun it
-	// describes a read of such a run that a declared proven reference also admits.
-	FromProvenRun bool
 }
 
-// AdmittedBy reports whether a declared reference with these flags permits the read. Every
-// declaration, proven-only included, admits a read with neither flag, because that read takes
-// only verified default-branch output.
-func (t PipelineReferenceTarget) AdmittedBy(fromAnyRun, fromProvenRun bool) bool {
-	switch {
-	case t.FromAnyRun:
-		return fromAnyRun || t.FromProvenRun && fromProvenRun
-	case t.FromProvenRun:
-		return fromProvenRun
-	}
-	return true
-}
+// AdmittedBy reports whether a declared reference with this flag permits the read. Every
+// declaration admits a read without it, because that read takes only verified default-branch output.
+func (t PipelineReferenceTarget) AdmittedBy(fromAnyRun bool) bool { return fromAnyRun || !t.FromAnyRun }
 
 // Target contains server-resolved ownership plus decoded path/body selectors.
 // BodyRunID includes parent lineage on POST /runs; it cannot be authorized inside the handler.

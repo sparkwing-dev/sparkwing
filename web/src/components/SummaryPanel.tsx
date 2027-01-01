@@ -198,7 +198,7 @@ export default function SummaryPanel({
       ? [
           {
             label: "retry",
-            cmd: `sparkwing runs retry --failed --run ${run.id}`,
+            cmd: `sparkwing runs retry --all-jobs --run ${run.id}`,
           },
         ]
       : []),

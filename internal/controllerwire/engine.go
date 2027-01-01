@@ -91,9 +91,6 @@ const NodeExitedAtHeader = "X-Sparkwing-Exited-At"
 // NodeAdmittedAtHeader carries the time a started attempt stopped waiting for its machine.
 const NodeAdmittedAtHeader = "X-Sparkwing-Admitted-At"
 
-// NodeBodySkippedHeader carries executor evidence through the private host transport.
-const NodeBodySkippedHeader = "X-Sparkwing-Body-Skipped"
-
 // ClaimRequest proposes selectors, labels and free capacity for a server-authorized award.
 type ClaimRequest struct {
 	// MaxConcurrent reports configured capacity for inventory; it grants no slots.
@@ -316,31 +313,12 @@ type ExpansionAccepted struct {
 	Replayed         bool          `json:"replayed"`
 }
 
-// ReuseSource proposes a persisted source; its outcome is never caller-supplied.
-type ReuseSource struct {
-	Policy  string                    `json:"policy"`
-	Attempt runspec.AttemptIdentity   `json:"attempt"`
-	Result  *MaterializedResultSource `json:"result,omitempty"`
-}
-
-// MaterializedResultSource names a committed terminal result independently of execution attempts.
-type MaterializedResultSource struct {
-	RunID    string `json:"run_id"`
-	JobID    string `json:"job_id"`
-	StateSeq int64  `json:"state_seq"`
-}
-
-type ReconcileRequest struct {
-	Policy          string       `json:"policy"`
-	Source          *ReuseSource `json:"source,omitempty"`
-	MaterializeOnly bool         `json:"materialize_only,omitempty"`
-}
+type ReconcileRequest struct{}
 
 type ReconcileResponse struct {
-	Kind   string          `json:"kind"`
-	Job    ExecutionJob    `json:"job"`
-	Fence  *ReconcileFence `json:"fence,omitempty"`
-	Source *ReuseSource    `json:"source,omitempty"`
+	Kind  string          `json:"kind"`
+	Job   ExecutionJob    `json:"job"`
+	Fence *ReconcileFence `json:"fence,omitempty"`
 }
 
 // ReconcileFence carries the private bearer and lease binding for an owner's self-claim.
@@ -399,7 +377,8 @@ type RetryRequest struct {
 	Agent          string    `json:"agent,omitempty"`
 }
 
-// RetryMode selects reuse of successful jobs or execution of the complete sealed plan.
+// RetryMode selects which jobs a retry runs. RetryFailed is refused: it is not
+// available in this version.
 type RetryMode string
 
 const (
@@ -502,20 +481,12 @@ type RunDetail struct {
 	CancelRequestedAt *time.Time                `json:"cancel_requested_at,omitempty"`
 	Engine            *engineid.Identity        `json:"engine,omitempty"`
 	Notices           []engineid.Notice         `json:"notices"`
-	// Retry says how a retry run treats its source's jobs; a first run has none.
-	Retry *RetryDetail `json:"retry,omitempty"`
 }
 
 // RunOutcome is the projection used while an attached local run waits to finish.
 type RunOutcome struct {
 	ID     string `json:"id"`
 	Status string `json:"status"`
-}
-
-// RetryDetail names a retry's mode and jobs whose source results it has materialized.
-type RetryDetail struct {
-	Mode   string   `json:"mode"`
-	Reused []string `json:"reused"`
 }
 
 // ScheduleSnapshot carries a consistent scheduling projection for the remote owner.

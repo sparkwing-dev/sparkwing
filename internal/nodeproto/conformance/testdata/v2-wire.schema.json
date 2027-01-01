@@ -350,9 +350,6 @@
         "git": {
           "$ref": "#/$defs/Git"
         },
-        "no_memo": {
-          "type": "boolean"
-        },
         "pipeline": {
           "type": "string"
         },

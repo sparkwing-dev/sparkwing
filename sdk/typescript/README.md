@@ -66,7 +66,7 @@ generated declarations before execution.
 `Context` provides lazy secrets and plain variables, typed outputs, references,
 annotations, summaries, acknowledged masking, OIDC, child runs and cleanup.
 Command, Git, Docker, service and filesystem helpers use the same context
-and cancellation signal. Memo helpers declare input recipes for host evaluation. Plan callbacks declare work; helpers that perform I/O
+and cancellation signal. Plan callbacks declare work; helpers that perform I/O
 refuse calls during planning. Generated jobs reconstruct from recorded source
 output. The host validates the reconstructed declarations against accepted state.
 
@@ -105,11 +105,8 @@ Generated declarations use the frame budget. The Sparkwing host masks output and
 protocol payloads after receiving them from the SDK. Pipeline code run without a
 Sparkwing host has unmasked logs and errors.
 
-Memo helpers declare recipes in the plan. The executing host evaluates them
-against its checkout and effective job environment, under the job admission
-permit. Tracked inputs encode paths, entry types and file bytes or symlink target
-text. Tree inputs include regular files and skip symlinks. Custom callbacks return
-JSON values for host hashing. `memoKey` collects parts and performs no hashing.
+Result reuse is not available. `job.memo(fn)` and `memoKey(...)` still compile;
+the callback is never called and the job runs every time.
 
 On Windows, the host supplies decimal handles through
 `--sw-protocol-handles <request>,<frame>`. A packaged native bridge converts them
@@ -186,5 +183,5 @@ or bridge binaries fail the test.
 The Go acceptance suite also runs SDK boundary tests for the protocol scenarios.
 These tests use native pipes, fake bound services and a temporary Git file remote.
 Run the native pipe test on Windows to verify raw handles there. Controller
-authorization, store transitions, artifact/memo persistence, real DinD and the
+authorization, store transitions, artifact persistence, real DinD and the
 six placement paths require their corresponding integration hosts.

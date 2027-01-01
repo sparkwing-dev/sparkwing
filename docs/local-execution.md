@@ -451,7 +451,6 @@ hashes. A log path is reported only when it exists.
 
 ```bash
 sparkwing run deploy --detach --idempotency-key deploy-2026-10-15
-sparkwing runs retry --run RUN_ID --failed
 sparkwing runs retry --run RUN_ID --all-jobs
 ```
 
@@ -459,8 +458,7 @@ Submission idempotency belongs to intake's transaction. The same key and body
 return the original receipt. A conflicting body fails. An ambiguous submission
 does not authorize the caller to invent another run's authority.
 
-A run started from a checkout with uncommitted changes cannot be retried, with
-`--failed` or `--all-jobs`, from the CLI, the API or the dashboard. Such a run
+A run started from a checkout with uncommitted changes cannot be retried, from the CLI, the API or the dashboard. Such a run
 reads the checkout in place and Sparkwing does not save the changes, so a retry
 would run whatever the checkout holds now or, after a new commit, the original
 commit without the changes. Start a new run with `sparkwing run` and the same
@@ -495,18 +493,13 @@ pipeline pinned to an earlier engine. Its retry is accepted and also runs the
 recorded commit, without any changes the run had.
 
 A retry keeps the original request, source, captured environment and accepted
-plan. It records the retrier separately. `--failed` reuses authorized successful
-work. `--all-jobs` executes the complete plan. Application retries within a job
+plan. It records the retrier separately. `--all-jobs` executes the complete plan;
+`--failed` is refused and nothing runs. Application retries within a job
 keep the same claim and increase the attempt ordinal. Lease loss follows the
 separate recovery rule in [scheduling](scheduling.md).
 When the original plan is already accepted and controller-dispatched, the retry
 becomes controller-owned during intake. It schedules the preserved plan without
-starting another planning owner. The controller materializes reused jobs as
-successful with zero attempts and copies their outputs and artifacts into the
-new run for dependents. Reused jobs receive no execution claim. If a source
-result has expired, was deleted, cannot be copied within the retry's data scope or no
-longer matches the job, the job executes again. Reuse is decided when a job's dependencies finish, so a job never
-reuses its earlier result while a job it needs runs again.
+starting another planning owner.
 
 ### Publishing a foreground run handle
 
@@ -973,22 +966,21 @@ admission decides.
 
 Machine leases normally cover job execution and cleanup. On a local
 controller, the CLI host or built-in runner on the private socket can
-evaluate a job's `SkipIf` and check its memo before reservation only when the
+evaluate a job's `SkipIf` before reservation only when the
 machine is too full to grant the job immediately. For the built-in runner, this
 unreserved work can include checkout, engine resolution, SDK installation,
 and building the pipeline. Each execution process allows up to four early
-checks for jobs with `SkipIf` and four for other memo jobs, with one of each
-kind in preparation at a time. A job that cannot enter
+checks for jobs with `SkipIf`, with one in preparation at a time. A job that cannot enter
 the check or its preparation waits for normal admission.
 
-A skip or a verified hit finishes without a machine reservation or queue entry.
+A skip finishes without a machine reservation or queue entry.
 Otherwise, the local run view shows a running attempt and its admission
 wait detail. Its elapsed time includes that wait until the attempt ends. The
 host then reports when the machine admitted the job, and the recorded attempt
 starts at that time. The `job_started` event keeps the original time. If its
 host dies and the award lapses during this wait, the store counts a
 disruption. An unstarted award lapses without using a disruption.
-After the grant, the host evaluates `SkipIf` and checks the memo again, then
+After the grant, the host evaluates `SkipIf` again, then
 runs the body and its cleanup under the lease. Source prepared for the early check is closed outside the lease.
 Busy local work does not prevent jobs from becoming ready for overflow.
 The store commits plan capacity with permission to release work. Each executing

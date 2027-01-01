@@ -218,7 +218,7 @@ func burstAcceptanceExecution(t *testing.T, localIneligible bool, placement stri
 	}
 	var awarded controllerwire.ClaimResponse
 	if placement == "here" {
-		request := controllerwire.ReconcileRequest{Policy: "none"}
+		request := controllerwire.ReconcileRequest{}
 
 		result, err := owner.ReconcileJob(t.Context(), created.RunID, "job", request)
 		if err != nil || result.Fence == nil || result.Fence.Binding.Holder == "" || result.Fence.Binding.Holder != claimed.Claim.Binding.Holder {

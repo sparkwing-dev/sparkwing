@@ -14,73 +14,17 @@ func Main() {
 	os.Exit(sdkserve.Main(sdkserve.Config{SDKVersion: sdkVersion(), Operations: sdkOperations{}}))
 }
 
-// MemoValue is an author value the executing host hashes as canonical JSON.
+// MemoValue is the value a job's reuse callback returns.
 type MemoValue = any
 
-type memoBypass bool
+// MemoKey collects ordered parts into a MemoValue.
+func MemoKey(parts ...any) MemoValue { return parts }
 
-// NoMemo bypasses result reuse.
-const NoMemo memoBypass = true
-
-// MemoInput declares built-in inputs for evaluation by the executing host.
-type MemoInput = nodeproto.MemoInput
-
-// MemoKeyFn returns a JSON value or NoMemo. The host computes its key.
-type MemoKeyFn func(context.Context) (MemoValue, error)
-
-// MemoOption keeps unset TTL distinct from an explicit duration.
-type (
-	MemoOption  func(*memoOptions)
-	memoOptions struct{ ttl *time.Duration }
-)
-
-// MemoKey collects ordered literal parts for the host to hash.
-func MemoKey(parts ...any) MemoValue {
-	for _, p := range parts {
-		if v, ok := p.(memoBypass); ok && v == NoMemo {
-			return NoMemo
-		}
-	}
-	return append([]any{}, parts...)
-}
-
-// MemoTTL declares retention subject to the host's ceiling at plan acceptance.
-func MemoTTL(d time.Duration) MemoOption {
-	return func(o *memoOptions) { o.ttl = &d }
-}
-
-// Memo declares result reuse from a MemoInput recipe or a MemoKeyFn callback.
-// Missing or corrupt cached bytes produce a miss.
-// The key runs after SkipIf on the executing host under the job's actual award,
-// inside its acquired concurrency slot. A hit settles the job as Memoized and
-// releases its groups without running its body.
-func (n *JobNode) Memo(key any, opts ...MemoOption) *JobNode {
-	n.memoKey, n.memoInput = nil, nil
-	switch value := key.(type) {
-	case MemoInput:
-		n.memoInput = &value
-	case MemoKeyFn:
-		n.memoKey = value
-	case func(context.Context) (MemoValue, error):
-		n.memoKey = value
-	default:
-		panic("sparkwing: Memo requires an input recipe or value callback")
-	}
-	n.memoOptions = memoOptions{}
-	for _, o := range opts {
-		if o != nil {
-			o(&n.memoOptions)
-		}
-	}
+// Memo declares that the job's result may be reused. Result reuse is not
+// available in this version: the job runs every time and fn is never called.
+func (n *JobNode) Memo(fn func(context.Context) (MemoValue, error)) *JobNode {
+	n.memo = true
 	return n
-}
-
-// Memo applies one reuse policy to each static or generated group member.
-func (g *JobGroup) Memo(key any, opts ...MemoOption) *JobGroup {
-	for _, n := range g.Members() {
-		n.Memo(key, opts...)
-	}
-	return g
 }
 
 // Backoff declares retry delay without selecting an execution placement.
@@ -157,7 +101,7 @@ type Generator struct {
 	fn GenerateFn
 }
 
-// Generate declares an expansion after source success or memo reuse; the host owns acceptance.
+// Generate declares an expansion after source success; the host owns acceptance.
 func (n *JobNode) Generate(fn GenerateFn) *Generator {
 	if fn == nil {
 		panic("sparkwing: Generate: callback required")
@@ -362,7 +306,7 @@ func MustVariable(ctx context.Context, name string) string {
 	return v
 }
 
-// Memoized records successful reuse without pretending the body executed.
+// Memoized is a successful outcome that a stored run can report.
 const Memoized Outcome = "memoized"
 
 // Checkout distinguishes absent source settings from explicit zero and false values.

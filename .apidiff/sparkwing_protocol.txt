@@ -50,8 +50,9 @@ type ClosureSpec struct {
 	BeforeRun []string
 	Verify    string
 	AfterRun  []string
-	MemoKey   string
 	Generate  []string
+
+	MemoKey string
 }
 type ConcurrencySpec struct {
 	Group          string
@@ -202,20 +203,7 @@ type MaskRequest struct {
 	Value string
 }
 const MaxLineBytes = int(protolimits.NodeOutputBytes + protolimits.ProtocolEnvelopeBytes)
-type MemoInput struct {
-	Kind     string
-	Value    string
-	Patterns []string
-	Root     string
-	Names    []string
-	Parts    []any
-	Inputs   []MemoInput
-}
-func (input *MemoInput) UnmarshalJSON(raw []byte) error
-type MemoSpec struct {
-	TTLMS *int64
-	Input *MemoInput
-}
+type MemoSpec map[string]any
 const MinJobCores = 0.25
 func NewReader(r io.Reader) *Reader
 func NewWriter(w io.Writer) *Writer
@@ -320,7 +308,6 @@ type RunContext struct {
 	Git       *Git
 	Trigger   *Trigger
 	StartedAt time.Time
-	NoMemo    bool
 	DryRun    bool
 	StartAt   string
 	StopAt    string

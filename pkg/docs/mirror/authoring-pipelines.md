@@ -359,22 +359,10 @@ out := sparkwing.RefTo[BuildOut](build)
 sparkwing.Job(plan, "deploy", &Deploy{Build: out}).Needs(build)
 ```
 
-## Memo keys
-
-Each job's memo is its own, so group members do not share a result. A
-member's key must cover that member's own inputs, or a later run can reuse a
-result from different inputs.
-
-A key callback returns `(MemoValue, error)`. Return errors when inputs
-cannot be read; return `sparkwing.NoMemo, nil` to bypass memoization.
-The executing host hashes the returned JSON value. Errors, panics, empty
-callback values, and resolution deadlines fail before the body runs.
-Use `.Cache()` to restore dependency directories before executing a job.
-
 ## Configuring generated jobs
 
 `source.Generate` receives a plan for jobs created after the source completes.
-Apply placement, retry and memo declarations to each generated job inside that
+Apply placement, retry and cache declarations to each generated job inside that
 callback. `NeedsGenerated` waits for the generator's settlement barrier, including
 an empty expansion.
 
@@ -616,8 +604,8 @@ steps. Use `plan.job(id)` without a body for a multi-step job.
 ### Pure planning and runtime conditions
 
 Keep `plan` and step registration free of filesystem, network and process I/O.
-They reconstruct the DAG for inspection and execution. Put I/O in job, step,
-memo or other registered runtime callbacks. SDK side-effect helpers refuse
+They reconstruct the DAG for inspection and execution. Put I/O in job, step
+or other registered runtime callbacks. SDK side-effect helpers refuse
 planning calls. Direct Node APIs such as `node:fs` and `fetch` do not become
 safe merely because they bypass those helpers.
 
@@ -642,13 +630,9 @@ each label. `.inline()` runs on the dispatcher's host, where runner selectors
 have no placement effect. These semantics match Go even though TypeScript
 source receives no `runner-label` lint findings.
 
-### Memoization, caches and generated jobs
+### Caches and generated jobs
 
-`.memo(...)` declares a host-evaluated result key. Each job's memo is its own;
-see [Memo keys](#memo-keys). Return `noMemo` to bypass reuse. Key callbacks can
-reject when inputs cannot be read.
-`.cache(...)` restores dependency directories before the body runs. Memoized
-results and dependency caches serve different purposes.
+`.cache(...)` restores dependency directories before the body runs.
 
 `plan.jobFanOut(id, items, fn)` declares one job per item and groups them, like
 Go's `JobFanOut`; `.needs(group)` waits for every member. The
@@ -657,7 +641,7 @@ the [TypeScript API reference](sdk-typescript-reference.md) lists every export.
 
 Use `source.generate((generated, output, ctx) => { ... })` to declare jobs from
 a source job's recorded output. Apply `.requires(...)`, `.retry(...)`,
-`.memo(...)` and other modifiers to each job inside that callback. A dependent
+`.cache(...)` and other modifiers to each job inside that callback. A dependent
 uses `.needsGenerated(generator)` to wait for the expansion barrier, including
 an empty expansion. The host validates the expansion before accepting it and
 limits each generator to 256 jobs. See [Generated jobs](sdk.md#generated-jobs).

@@ -174,7 +174,7 @@ fire history, and job defaults declared with `WithArgs`, using the same keyring
 as run arguments. Authorized runners receive the restored values. Hashes and
 replay comparisons use the original plaintext documents.
 
-Dependency, memo, child-pipeline and declared-step metadata remain readable
+Dependency, child-pipeline and declared-step metadata remain readable
 without the argument key. Reads that return full job specs still require the key
 to restore defaults and refuse the read if it is unavailable.
 

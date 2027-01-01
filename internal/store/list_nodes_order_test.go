@@ -29,7 +29,7 @@ func checkNodeOrderAfterStarts(t *testing.T, target *storetest.Target) {
 	}
 	for i := len(ids) - 1; i >= 0; i-- {
 		ref := runspec.NodeRef{RunID: runspec.RunID(plan.RunID), NodeID: runspec.NodeID(ids[i])}
-		reconciled, err := tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: plan.Actor, Policy: runstate.SourceNone})
+		reconciled, err := tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: plan.Actor})
 		if err != nil || reconciled.Kind != runstate.Execute || reconciled.Claim == nil {
 			t.Fatalf("reconcile %s: %+v, %v", ids[i], reconciled, err)
 		}
@@ -81,7 +81,7 @@ func TestPlanFixtureReconcileUsesConfiguredClaimProfile(t *testing.T) {
 				t.Fatal(err)
 			}
 			ref := runspec.NodeRef{RunID: runspec.RunID(plan.RunID), NodeID: "alpha"}
-			got, err := tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: plan.Actor, Policy: runstate.SourceNone})
+			got, err := tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: plan.Actor})
 			if err != nil || got.Kind != tc.want || (got.Claim != nil) != (tc.want == runstate.Execute) {
 				t.Fatalf("reconcile kind=%s claim=%+v: %v; want %s", got.Kind, got.Claim, err, tc.want)
 			}

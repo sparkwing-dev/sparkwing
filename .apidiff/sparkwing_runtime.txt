@@ -59,7 +59,7 @@ func WithServices(ctx context.Context, s Services) context.Context
 func (s *routeServices) AwaitChild(ctx context.Context, runID string) (string, error)
 func (s *routeServices) Emit(r nodeproto.FrameLog)
 func (s *routeServices) Helper(ctx context.Context, request nodeproto.HelperRequest, out any) error
-func (s *routeServices) Latest(ctx context.Context, pipeline, job string, age time.Duration, fromAnyRun, fromProvenRun bool) (json.RawMessage, error)
+func (s *routeServices) Latest(ctx context.Context, pipeline, job string, age time.Duration, fromAnyRun, _ bool) (json.RawMessage, error)
 func (s *routeServices) Mask(ctx context.Context, value string) error
 func (s *routeServices) OIDC(ctx context.Context, audience string) (string, error)
 func (s *routeServices) Output(ctx context.Context, job string) (json.RawMessage, error)

@@ -42,7 +42,7 @@ func assertFirstSuccessfulRunSurvivesAuditRetention(t *testing.T, s *store.Store
 	if err != nil || result.AuditEvents != 1 {
 		t.Fatalf("prune first-success audit: %+v, %v", result, err)
 	}
-	admitted, err := tenant.AdmitRun(ctx, store.IntakeRequest{Authority: run.Request.AuthorityRef, Request: runspec.Request{Lineage: runspec.Lineage{RetryOf: string(first.Unit.RunID)}}})
+	admitted, err := tenant.AdmitRun(ctx, store.IntakeRequest{RetryMode: "all", Authority: run.Request.AuthorityRef, Request: runspec.Request{Lineage: runspec.Lineage{RetryOf: string(first.Unit.RunID)}}})
 	if err != nil {
 		t.Fatal(err)
 	}

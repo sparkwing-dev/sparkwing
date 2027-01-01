@@ -12,21 +12,20 @@ import (
 
 	wingdclient "github.com/sparkwing-dev/sparkwing/internal/wingd/client"
 	"github.com/sparkwing-dev/sparkwing/pkg/wingwire"
-	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
 func TestBurstBusyComputeRelinquishesPermitCapacityAndAward(t *testing.T) {
 	request := runspec.Request{Version: 1, Team: string(store.DefaultTeam), Pipeline: "p", Mode: runspec.IntakeExecute, Origin: runspec.OriginTrigger, Dispatch: runspec.DispatchHost, Git: runspec.Git{Repository: runspec.Repository{Key: "gh:1"}}, Burst: &runspec.BurstPlacement{Preferences: []runspec.PlacementStep{{Target: "here"}, {Target: "cloud"}}}}
 	request.Options.OwnerExecutionTimeout = runspec.Setting[time.Duration]{Optional: runspec.Optional[time.Duration]{Set: true, Value: time.Hour}}
 	plan := capacityPlan("queue", 0, "job")
-	plan.Jobs[0].Memo = &nodewire.MemoSpec{Input: &nodewire.MemoInput{Kind: "parts", Parts: []any{"key"}}}
+	plan.Jobs[0].Closures.SkipIf = []string{"condition"}
 	fixture := newStoreHostFixtureForRequest(t, openStore(t), plan, request)
 	ref := runspec.NodeRef{RunID: runspec.RunID(fixture.Input.RunID), NodeID: "job"}
 	if _, err := fixture.Tenant.TransitionNode(t.Context(), store.ReadyNode{Ref: ref, Actor: fixture.Actor}); err != nil {
 		t.Fatal(err)
 	}
 	before := capacityRow(t, fixture, "job")
-	award, err := fixture.Tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: fixture.Actor, Policy: runstate.SourceNone})
+	award, err := fixture.Tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: fixture.Actor})
 	if err != nil || award.Kind != runstate.Execute {
 		t.Fatalf("provisional award=%+v error=%v", award, err)
 	}

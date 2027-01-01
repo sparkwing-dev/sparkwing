@@ -338,7 +338,7 @@ schedule:
 			if row.ReadyAt != nil || row.ClaimedBy != "" {
 				leftReady := awaitLocal(row)
 				launch(string(row.Ref.NodeID), func(ctx, slotCtx context.Context) error {
-					return execute(ctx, slotCtx, store.ReconcileRequest{Ref: row.Ref, Actor: input.Owner, Policy: runstate.SourceNone}, row.Execution, ranks[string(row.Ref.NodeID)], leftReady)
+					return execute(ctx, slotCtx, store.ReconcileRequest{Ref: row.Ref, Actor: input.Owner}, row.Execution, ranks[string(row.Ref.NodeID)], leftReady)
 				})
 			}
 		}
@@ -499,21 +499,6 @@ func (h *OwnerHost) release(ctx context.Context, input RunInput, accepted Accept
 	if run.CancelRequestedAt != nil || run.FinishedAt != nil {
 		return nil
 	}
-	request := store.ReconcileRequest{Ref: row.Ref, Actor: input.Owner, Policy: runstate.SourceNone}
-	if selection := run.Retry; selection != nil {
-		if selected, ok := selection.Results[string(row.Ref.NodeID)]; ok {
-			probe := request
-			probe.Policy, probe.MaterializeOnly = runstate.SourceManualRetry, true
-			probe.Source = &runstate.MaterializeSource{Kind: runstate.SourceManualRetry, Result: &selected}
-			reused, err := followReconciliation(ctx, h.Store, probe, wait)
-			if err != nil {
-				return settled(err)
-			}
-			if reused.Kind != runstate.Dispatch {
-				return nil
-			}
-		}
-	}
 	if kind == store.DecisionApproval {
 		permission, err := h.Store.ReleaseEvaluation(ctx, row.Ref, input.Owner)
 		if err != nil {
@@ -564,7 +549,7 @@ func (h *OwnerHost) release(ctx context.Context, input RunInput, accepted Accept
 			return queuedRelease{kind, row.Generation, row.StateSeq, change}
 		}
 		if local {
-			if err := next(ctx, request); err != nil {
+			if err := next(ctx, store.ReconcileRequest{Ref: row.Ref, Actor: input.Owner}); err != nil {
 				return err
 			}
 		}

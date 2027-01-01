@@ -148,9 +148,6 @@ func localRunSettingFlags(flags runFlags) settings.Values {
 	if has("workers", flags.workers != 0) {
 		values.Workers.Set, values.Workers.Value = true, flags.workers
 	}
-	if has("no-memo", flags.noCache) {
-		values.NoMemo.Set, values.NoMemo.Value = true, flags.noCache
-	}
 	if has("dry-run", flags.dryRun) {
 		values.DryRun.Set, values.DryRun.Value = true, flags.dryRun
 	}

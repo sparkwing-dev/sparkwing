@@ -49,7 +49,7 @@ func (c *nodeClaims) adopt(ctx context.Context, result runstate.ReconciledNode) 
 	if err != nil {
 		return err
 	}
-	award.billing = memoWorkBilling(principal.Capability)
+	award.billing = directWorkBilling(principal.Capability)
 	c.masker.Register(award.raw)
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -61,11 +61,11 @@ func (c *nodeClaims) adopt(ctx context.Context, result runstate.ReconciledNode) 
 }
 
 // safety: the issuer fixes billing for the award. Start permits and execution still check live authority.
-func (c *nodeClaims) memoBilling(principal capability.Principal, input NodeInput) *capability.BillingProvenance {
+func (c *nodeClaims) awardBilling(principal capability.Principal, input NodeInput) *capability.BillingProvenance {
 	credential := principal.Capability
 	if credential.Unit == capability.UnitNode && credential.Prefix == input.Authority.CapabilityPrefix &&
 		credential.Binding.NodeID == input.NodeID && credential.Binding.Generation == int64(input.Generation) {
-		return memoWorkBilling(credential)
+		return directWorkBilling(credential)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -76,7 +76,7 @@ func (c *nodeClaims) memoBilling(principal capability.Principal, input NodeInput
 	return award.billing
 }
 
-func memoWorkBilling(credential capability.Capability) *capability.BillingProvenance {
+func directWorkBilling(credential capability.Capability) *capability.BillingProvenance {
 	if credential.Subject.Kind != capability.SubjectLocal || credential.Unit != capability.UnitNode || credential.Purpose != capability.PurposeWork || credential.Delivery != capability.DeliveryDirect {
 		return nil
 	}

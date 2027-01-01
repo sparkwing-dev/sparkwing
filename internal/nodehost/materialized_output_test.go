@@ -29,12 +29,12 @@ func (r *selectedOutputRecords) LookupRecord(_ context.Context, request blob.Rec
 	return blob.RecordLookupResult{Found: true, Record: blob.Record{Key: r.key, Digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}, nil
 }
 
-func TestOwnerEvaluationStorageReadsMaterializedSelector(t *testing.T) {
+func TestOwnerEvaluationStorageReadsCommittedSelector(t *testing.T) {
 	for _, missing := range []bool{false, true} {
 		t.Run(map[bool]string{false: "recorded", true: "missing"}[missing], func(t *testing.T) {
 			input, state, deps, process := evaluationFixture(t)
-			input.Generation, state.row.Generation, state.row.Attempt, state.row.Outcome = 0, 0, 0, runstate.NodeMemoized
-			key := blob.MaterializedRecordKey("a", string(state.row.Ref.RunID), string(state.row.Ref.NodeID), 4, "gh:1", blob.RefScope{}, "ci", blob.KindOutput)
+			state.row.Outcome = runstate.NodeSuccess
+			key := blob.ResultRecordKey(runspec.AttemptIdentity{Team: "a", RunID: string(state.row.Ref.RunID), NodeID: string(state.row.Ref.NodeID), Attempt: 4}, "gh:1", blob.RefScope{}, "ci", blob.KindOutput)
 			state.row.OutputRecord = &key
 			if missing {
 				state.row.OutputRecord = nil
@@ -56,7 +56,7 @@ func TestOwnerEvaluationStorageReadsMaterializedSelector(t *testing.T) {
 			process.answer = func(_ context.Context, request nodewire.Request) (any, error) {
 				if request.Op == nodewire.OpEval {
 					if string(request.Input) != `{"count":2}` {
-						t.Fatalf("generator lost copied output: %s", request.Input)
+						t.Fatalf("generator lost committed output: %s", request.Input)
 					}
 					return nodewire.EvalResult{Value: json.RawMessage(`{"jobs":[]}`)}, nil
 				}

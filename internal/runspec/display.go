@@ -71,7 +71,7 @@ func (r Repository) ForDisplay() Repository {
 func displayBase(r Request) Display {
 	git := r.Git
 	git.Repository = git.Repository.ForDisplay()
-	return Display{ProofEligible: r.ProofEligible(), Pipeline: r.Pipeline, Git: git, Actor: r.Actor, Agent: r.Agent, PullRequest: r.PullRequest, Lineage: r.Lineage, UncommittedChanges: r.Source.UncommittedChanges, EnvNames: append([]string(nil), r.Env.Names...)}
+	return Display{Pipeline: r.Pipeline, Git: git, Actor: r.Actor, Agent: r.Agent, PullRequest: r.PullRequest, Lineage: r.Lineage, UncommittedChanges: r.Source.UncommittedChanges, EnvNames: append([]string(nil), r.Env.Names...)}
 }
 
 // DisplayRequest hides all values until describe supplied a valid classification.

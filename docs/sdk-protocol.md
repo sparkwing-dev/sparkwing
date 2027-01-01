@@ -122,8 +122,9 @@ type ClosureSpec struct {
     BeforeRun []string `json:"before_run,omitempty"`
     Verify    string   `json:"verify,omitempty"`
     AfterRun  []string `json:"after_run,omitempty"`
-    MemoKey   string   `json:"memo_key,omitempty"`
     Generate  []string `json:"generate,omitempty"`
+    // MemoKey is accepted from stored plans and earlier SDKs and never evaluated.
+    MemoKey string `json:"memo_key,omitempty"`
 }
 ```
 
@@ -434,33 +435,12 @@ type MaskRequest struct {
 ```
 
 
-### type MemoInput
-
-MemoInput declares inputs evaluated by the executing host against its checkout and job environment.
-
-```
-type MemoInput struct {
-    Kind     string      `json:"kind"`
-    Value    string      `json:"value,omitempty"`
-    Patterns []string    `json:"patterns,omitempty"`
-    Root     string      `json:"root,omitempty"`
-    Names    []string    `json:"names,omitempty"`
-    Parts    []any       `json:"parts,omitempty"`
-    Inputs   []MemoInput `json:"inputs,omitempty"`
-}
-```
-
-- `func (input *MemoInput) UnmarshalJSON(raw []byte) error` -- UnmarshalJSON preserves literal numbers through plan persistence and replay.
-
 ### type MemoSpec
 
-MemoSpec enables result reuse independently of dependency-directory caches.
+MemoSpec marks a job that declares result reuse.
 
 ```
-type MemoSpec struct {
-    TTLMS *int64     `json:"ttl_ms,omitempty"`
-    Input *MemoInput `json:"input,omitempty"`
-}
+type MemoSpec map[string]any
 ```
 
 
@@ -524,8 +504,7 @@ type PipelineReference struct {
     Pipeline   string `json:"pipeline"`
     Job        string `json:"job"`
     FromAnyRun bool   `json:"from_any_run,omitempty"`
-    // FromProvenRun reads only a run at the reader's sealed commit, proven for
-    // the reader's repository, that selected every job without dry run.
+    // FromProvenRun is accepted from stored plans and earlier SDKs and grants nothing.
     FromProvenRun bool `json:"from_proven_run,omitempty"`
 }
 ```
@@ -671,7 +650,6 @@ type RunContext struct {
     Git       *Git      `json:"git,omitempty"`
     Trigger   *Trigger  `json:"trigger,omitempty"`
     StartedAt time.Time `json:"started_at,omitzero"`
-    NoMemo    bool      `json:"no_memo,omitempty"`
     DryRun    bool      `json:"dry_run,omitempty"`
     StartAt   string    `json:"start_at,omitempty"`
     StopAt    string    `json:"stop_at,omitempty"`

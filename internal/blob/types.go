@@ -21,7 +21,6 @@ type Kind string
 const (
 	KindOutput       Kind = "output"
 	KindManifest     Kind = "manifest"
-	KindMemo         Kind = "memo"
 	KindDepcache     Kind = "depcache"
 	KindBinary       Kind = "binary"
 	KindPrepared     Kind = "prepared"
@@ -29,7 +28,7 @@ const (
 )
 
 // Kinds is the complete record-kind registry for schema and wire drift checks.
-var Kinds = []Kind{KindOutput, KindManifest, KindMemo, KindDepcache, KindBinary, KindSourceBundle, KindPrepared}
+var Kinds = []Kind{KindOutput, KindManifest, KindDepcache, KindBinary, KindSourceBundle, KindPrepared}
 
 // safety: Blob is existence truth; object storage alone cannot establish a live blob.
 type Blob struct {
@@ -126,12 +125,12 @@ const (
 	EdgePrepared          EdgeKind = "prepared"
 	EdgeDependency        EdgeKind = "dependency"
 	EdgeDeclaredReference EdgeKind = "declared_reference"
-	EdgeMemoHit           EdgeKind = "memo_hit"
-	EdgeMemoScope         EdgeKind = "memo_scope"
+	EdgeOwnRecord         EdgeKind = "own_record"
+	EdgeCacheScope        EdgeKind = "cache_scope"
 )
 
 // edgeKinds is complete so authorization tests cannot silently omit an edge.
-var edgeKinds = []EdgeKind{EdgePrepared, EdgeSealedSource, EdgeOwnUpload, EdgeDependency, EdgeDeclaredReference, EdgeMemoHit, EdgeMemoScope}
+var edgeKinds = []EdgeKind{EdgePrepared, EdgeSealedSource, EdgeOwnUpload, EdgeDependency, EdgeDeclaredReference, EdgeOwnRecord, EdgeCacheScope}
 
 // safety: ReadEdge records a server-derived ancestry or scoped-cache entitlement.
 type ReadEdge struct {
@@ -183,10 +182,8 @@ type CommitRecordRequest struct {
 // safety: RecordStore methods execute with live binding, existence and edge checks in one transaction.
 type RecordStore interface {
 	LookupRecord(context.Context, RecordLookup) (RecordLookupResult, error)
-	LookupMemo(context.Context, MemoLookup) (MemoHit, error)
 	LookupDepcache(context.Context, DepcacheLookup) (DepcacheHit, error)
 	CommitRecord(context.Context, CommitRecordRequest) (Record, error)
-	CopyMemo(context.Context, CopyMemoRequest) (MemoHit, error)
 }
 
 // safety: Budget bounds a batched existence query by an explicit caller deadline.
@@ -282,41 +279,7 @@ type HTTPClient interface {
 	Transfer(context.Context, SignedTransfer, io.Reader) (io.ReadCloser, error)
 }
 
-// MemoRecordName identifies the result within a scoped memo key.
-const MemoRecordName = "output"
-
-// safety: MemoKey cannot share an unclaimed result across pipelines.
-type MemoKey struct {
-	Repo     runspec.RepoKey
-	Ref      RefScope
-	Pipeline string
-	Job      string
-	Hash     runspec.Hash
-}
-
-// safety: MemoLookup uses the authority's server-derived scope and verified default fallback.
-type MemoLookup struct {
-	Authority Authority
-	Key       MemoKey
-	Budget    Budget
-}
-
-// safety: CopyMemoRequest creates output and manifest edges atomically with the hit.
-type CopyMemoRequest struct {
-	Lookup      MemoLookup
-	Destination runspec.AttemptIdentity
-}
-
-// safety: MemoHit carries digests and authorized edges rather than relying on the source run's survival.
-type MemoHit struct {
-	Found    bool
-	Output   runspec.Optional[Digest]
-	Manifest runspec.Optional[Digest]
-	Members  []Member
-	ReadSet  ReadSet
-}
-
-// safety: DepcacheKey shares repo/ref isolation with memo while naming a file cache.
+// safety: DepcacheKey isolates a file cache by repo and ref.
 type DepcacheKey struct {
 	Repo runspec.RepoKey
 	Ref  RefScope
@@ -352,9 +315,8 @@ type RemoteCacheOptions struct {
 
 // safety: RemoteCache exposes reads only, with no binary fetch or shared-cache write method.
 // Every returned record must originate in a verified default-branch run.
-// Memo and Depcache ignore the local key's Ref; the server selects the verified default ref.
+// Depcache ignores the local key's Ref; the server selects the verified default ref.
 type RemoteCache interface {
-	Memo(context.Context, MemoKey, Budget) (MemoHit, error)
 	Depcache(context.Context, DepcacheKey, Budget) (Record, error)
 	Artifact(context.Context, Digest) (VerifiedReader, error)
 }
@@ -481,7 +443,7 @@ func UploadRules() []UploadRule {
 }
 
 var uploadRules = []UploadRule{
-	{UploadJob, true, false, []Kind{KindOutput, KindManifest, KindMemo, KindDepcache, KindBinary, KindSourceBundle}},
+	{UploadJob, true, false, []Kind{KindOutput, KindManifest, KindDepcache, KindBinary, KindSourceBundle}},
 	{UploadOwnerUnit, false, true, []Kind{KindBinary, KindSourceBundle, KindPrepared}},
 	{UploadPublication, false, false, []Kind{KindBinary, KindSourceBundle}},
 	{UploadPublication, true, false, []Kind{KindOutput, KindManifest}},

@@ -21,7 +21,7 @@ func claimedFixtureNode(t *testing.T, f *storeHostFixture, id string) NodeInput 
 	if _, err := f.State.TransitionNode(t.Context(), store.ReadyNode{Ref: ref, Actor: f.Actor}); err != nil {
 		t.Fatal(err)
 	}
-	awarded, err := f.Tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: f.Actor, Policy: runstate.SourceNone})
+	awarded, err := f.Tenant.ReconcileNode(t.Context(), store.ReconcileRequest{Ref: ref, Actor: f.Actor})
 	if err != nil || awarded.Kind != runstate.Execute {
 		t.Fatalf("claim=%+v error=%v", awarded, err)
 	}

@@ -266,12 +266,12 @@ describe("run admission requests", () => {
     };
     try {
       await retryRun("run-one", { idempotencyKey: "a" });
-      await retryRun("run-one", { full: true, idempotencyKey: "b", reason: "flake: DNS timeout in TestX" });
+      await retryRun("run-one", { idempotencyKey: "b", reason: "flake: DNS timeout in TestX" });
     } finally {
       globalThis.fetch = previousFetch;
     }
     assert.deepEqual(bodies, [
-      { idempotency_key: "a", mode: "failed" },
+      { idempotency_key: "a", mode: "all" },
       { idempotency_key: "b", mode: "all", reason: "flake: DNS timeout in TestX" },
     ]);
   });

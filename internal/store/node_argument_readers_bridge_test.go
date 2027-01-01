@@ -2,12 +2,10 @@ package store
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"testing"
 
-	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
@@ -34,17 +32,6 @@ func (s *Store) CheckNodeSpecMetadataReadersForTest(t *testing.T, team Team, run
 				return fmt.Errorf("dependency declaration changed")
 			}
 			return err
-		}},
-		{"memo", func(tx *storeTx) error {
-			actor := blobActor{authority: blob.Authority{Attempt: runspec.Optional[runspec.AttemptIdentity]{Set: true, Value: runspec.AttemptIdentity{Team: string(team), RunID: run, NodeID: node}}}}
-			if err := requireBlobMemoTx(t.Context(), tx, actor); err != nil {
-				return err
-			}
-			actor.authority.Attempt.Value.NodeID = "build"
-			if err := requireBlobMemoTx(t.Context(), tx, actor); !errors.Is(err, blob.ErrDigestNotReadable) {
-				return fmt.Errorf("undeclared memo read was accepted")
-			}
-			return nil
 		}},
 		{"child-award", func(tx *storeTx) error {
 			id, err := encodeAwardUnit(UnitRef{Kind: capability.UnitNode, RunID: runspec.RunID(run), NodeID: runspec.NodeID(node)})
@@ -84,7 +71,7 @@ func (s *Store) CheckNodeSpecMetadataReadersForTest(t *testing.T, team Team, run
 	}
 }
 
-// CheckNodeArgumentBlobMetadataForTest exercises the store readers used by dependency and memo authorization.
+// CheckNodeArgumentBlobMetadataForTest exercises the store readers used by dependency authorization.
 func (s *Store) CheckNodeArgumentBlobMetadataForTest(ctx context.Context, team Team, run, node, dependency string) error {
 	return s.inTx(ctx, func(tx *storeTx) error {
 		deps, _, err := blobDependenciesTx(ctx, tx, team, run, node)
@@ -94,8 +81,7 @@ func (s *Store) CheckNodeArgumentBlobMetadataForTest(ctx context.Context, team T
 		if !deps[dependency] {
 			return fmt.Errorf("dependency declaration lost")
 		}
-		actor := blobActor{authority: blob.Authority{Attempt: runspec.Optional[runspec.AttemptIdentity]{Set: true, Value: runspec.AttemptIdentity{Team: string(team), RunID: run, NodeID: node}}}}
-		return requireBlobMemoTx(ctx, tx, actor)
+		return nil
 	})
 }
 

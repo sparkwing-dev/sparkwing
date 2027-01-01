@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"sync"
-
-	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 )
 
 type remoteCache struct {
@@ -57,16 +55,9 @@ func (c *remoteCache) lookup(ctx context.Context, key RecordKey, budget Budget) 
 		}
 		digests = append(digests, m.Digest)
 	}
-	if key.Kind == KindMemo {
-		_, err = readMemoBytes(ctx, c.store, c.options.Authority, r.Key.Team, MemoHit{
-			Found: true, Output: runspec.Optional[Digest]{Set: true, Value: r.Digest},
-			Manifest: r.ManifestDigest, Members: result.Members,
-		})
-	} else {
-		for _, d := range digests {
-			if _, err = verifyMemoBlob(ctx, c.store, c.options.Authority, d); err != nil {
-				break
-			}
+	for _, d := range digests {
+		if _, err = verifyStoredBlob(ctx, c.store, c.options.Authority, d); err != nil {
+			break
 		}
 	}
 	if err != nil {
@@ -81,26 +72,6 @@ func (c *remoteCache) lookup(ctx context.Context, key RecordKey, budget Budget) 
 	}
 	c.mu.Unlock()
 	return result, nil
-}
-
-func (c *remoteCache) Memo(ctx context.Context, key MemoKey, budget Budget) (MemoHit, error) {
-	if key.Repo != c.options.Repo {
-		return MemoHit{}, ErrDigestNotReadable
-	}
-	if !validDigest(Digest(key.Hash)) {
-		return MemoHit{}, fmt.Errorf("invalid memo hash")
-	}
-	if _, err := namespace(string(key.Repo), key.Pipeline, key.Job, string(key.Hash)); err != nil {
-		return MemoHit{}, err
-	}
-	result, err := c.lookup(ctx, RecordKey{Kind: KindMemo, Name: MemoRecordName, Scope: Scope{Repo: key.Repo, Pipeline: key.Pipeline, Job: key.Job, Key: string(key.Hash)}}, budget)
-	if err != nil {
-		return MemoHit{}, err
-	}
-	if !result.Found {
-		return MemoHit{}, ctx.Err()
-	}
-	return MemoHit{Found: true, Output: runspec.Optional[Digest]{Set: true, Value: result.Record.Digest}, Manifest: result.Record.ManifestDigest, Members: result.Members, ReadSet: result.ReadSet}, nil
 }
 
 func (c *remoteCache) Depcache(ctx context.Context, key DepcacheKey, budget Budget) (Record, error) {

@@ -58,7 +58,7 @@ func TestSDKCompileClosureSkipsHeavyStandardPackages(t *testing.T) {
 	if err != nil {
 		t.Skip("go toolchain not on PATH")
 	}
-	cmd := exec.Command(gobin, "list", "-deps", ".", "./cleanup", "./docker", "./git", "./inputs", "./services")
+	cmd := exec.Command(gobin, "list", "-deps", ".", "./cleanup", "./docker", "./git", "./services")
 	cmd.Env = append(os.Environ(), "GOWORK=off")
 	out, err := cmd.Output()
 	if err != nil {

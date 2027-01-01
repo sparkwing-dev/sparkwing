@@ -46,10 +46,8 @@ func TestRepositoryIdentity(t *testing.T) {
 	if err != nil || a.Key != b.Key {
 		t.Fatalf("local identities differ: %v", err)
 	}
-	for _, use := range []RepoUse{RepoAccessRule, RepoControllerMemo} {
-		if ValidateRepoUse(a.Key, use) == nil {
-			t.Fatal("local controller identity accepted")
-		}
+	if ValidateRepoUse(a.Key, RepoAccessRule) == nil {
+		t.Fatal("local controller identity accepted")
 	}
 	if ValidateRepoUse(a.Key, RepoMachineStore) != nil {
 		t.Fatal("local machine identity refused")

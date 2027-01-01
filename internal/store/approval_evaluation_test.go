@@ -217,7 +217,7 @@ func TestApprovalEvaluationReadsOnlyDeclaredDependencyOutputs(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := tenant.s.inTx(t.Context(), func(tx *storeTx) error {
-			return persistBlobRecordTx(t.Context(), tx, blob.Record{Key: key, Digest: digest, Source: source, Provenance: blob.ProvenanceLocal, RefFacts: blob.RefFacts{Scope: key.Scope.Ref}}, namespace, source, nil)
+			return persistBlobRecordTx(t.Context(), tx, blob.Record{Key: key, Digest: digest, Source: source, Provenance: blob.ProvenanceLocal, RefFacts: blob.RefFacts{Scope: key.Scope.Ref}}, namespace, source)
 		}); err != nil {
 			t.Fatal(err)
 		}

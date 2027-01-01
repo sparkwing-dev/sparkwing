@@ -156,11 +156,7 @@ func TestNativeHostRequiresOnlyActiveOwnerPolicyAdapters(t *testing.T) {
 	for _, mode := range []string{"remote", "local", "concurrency", "debug", "debug-after"} {
 		t.Run(mode, func(t *testing.T) {
 			config, _, state, _ := nativeHostFixture(t)
-			input, policyState, _, _ := policyFixture(t, func(job *nodewire.JobSpec) {
-				if mode == "memo" {
-					job.Memo, job.Closures.MemoKey = &nodewire.MemoSpec{}, "key"
-				}
-			})
+			input, policyState, _, _ := policyFixture(t, func(*nodewire.JobSpec) {})
 			state.executorStore = policyState
 			persistNativeAcceptance(t, state, input.Accepted)
 			if mode == "local" {

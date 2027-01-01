@@ -101,9 +101,6 @@ func SeedCacheScope(ctx context.Context, st *store.Store) (_ store.UploadReserva
 	if _, err := Exec(ctx, st, "UPDATE runs SET request_json=? WHERE team=? AND id='upload'", body, store.DefaultTeam); err != nil {
 		return request, err
 	}
-	if _, err := Exec(ctx, st, "UPDATE nodes SET spec_json=? WHERE team=? AND run_id='upload' AND node_id='a'", []byte(`{"id":"a","memo":{}}`), store.DefaultTeam); err != nil {
-		return request, err
-	}
 	if err := db.QueryRowContext(ctx, "SELECT authority_json FROM capabilities WHERE prefix=?", request.Intent.Authority.CapabilityRef).Scan(&body); err != nil {
 		return request, err
 	}
@@ -126,6 +123,6 @@ func SeedCacheScope(ctx context.Context, st *store.Store) (_ store.UploadReserva
 	if err != nil {
 		return request, err
 	}
-	_, err = Exec(ctx, st, `INSERT INTO blob_records(team,kind,scope,name,digest,repo_key,ref_scope,uploader_principal,provenance,source_identity_json,source_kind,source_run_id,source_node_id,source_attempt,source_generation,verified_ref,verified_default_branch,source_sha,ref_facts_json,pipeline,created_at) VALUES (?,'memo','fixture','output',?,'gh:1','refs/heads/feature','publisher','local',?,'publication','upload','a',1,7,1,0,'fixture-sha',?,'fixture',1)`, store.DefaultTeam, request.Intent.Digest, source, []byte(`{}`))
+	_, err = Exec(ctx, st, `INSERT INTO blob_records(team,kind,scope,name,digest,repo_key,ref_scope,uploader_principal,provenance,source_identity_json,source_kind,source_run_id,source_node_id,source_attempt,source_generation,verified_ref,verified_default_branch,source_sha,ref_facts_json,pipeline,created_at) VALUES (?,'depcache','fixture','output',?,'gh:1','refs/heads/feature','publisher','local',?,'publication','upload','a',1,7,1,0,'fixture-sha',?,'fixture',1)`, store.DefaultTeam, request.Intent.Digest, source, []byte(`{}`))
 	return request, err
 }

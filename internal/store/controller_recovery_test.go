@@ -186,7 +186,7 @@ func TestControllerUnacceptedRetryKeepsPlannerOwnershipUntilHandoff(t *testing.T
 	for _, started := range []bool{false, true} {
 		t.Run(map[bool]string{false: "unstarted", true: "disruption_limit"}[started], func(t *testing.T) {
 			tenant, request, now := planFixture(t, runspec.DispatchController)
-			retry, err := tenant.AdmitRun(t.Context(), IntakeRequest{Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: "member"}, Request: runspec.Request{Pipeline: "p", Lineage: runspec.Lineage{RetryOf: request.RunID}}})
+			retry, err := tenant.AdmitRun(t.Context(), IntakeRequest{RetryMode: "all", Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: "member"}, Request: runspec.Request{Pipeline: "p", Lineage: runspec.Lineage{RetryOf: request.RunID}}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -365,7 +365,7 @@ func TestUnacceptedRetryPlannerFailureBeforeHandoffProperty(t *testing.T) {
 	random := rand.New(rand.NewPCG(83, 117))
 	for range 12 {
 		tenant, request, _ := planFixture(t, runspec.DispatchController)
-		retry, err := tenant.AdmitRun(t.Context(), IntakeRequest{Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: "member"}, Request: runspec.Request{Pipeline: "p", Lineage: runspec.Lineage{RetryOf: request.RunID}}})
+		retry, err := tenant.AdmitRun(t.Context(), IntakeRequest{RetryMode: "all", Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: "member"}, Request: runspec.Request{Pipeline: "p", Lineage: runspec.Lineage{RetryOf: request.RunID}}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -427,7 +427,7 @@ func TestControllerAcceptedRetrySurvivesPlannerReaping(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	retry, err := tenant.AdmitRun(t.Context(), IntakeRequest{Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: "member"}, Request: runspec.Request{Pipeline: "p", Lineage: runspec.Lineage{RetryOf: request.RunID}}})
+	retry, err := tenant.AdmitRun(t.Context(), IntakeRequest{RetryMode: "all", Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: "member"}, Request: runspec.Request{Pipeline: "p", Lineage: runspec.Lineage{RetryOf: request.RunID}}})
 	if err != nil {
 		t.Fatal(err)
 	}

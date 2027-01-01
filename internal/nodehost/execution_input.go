@@ -64,8 +64,6 @@ func earlyProbes(spec runspec.Spec, declaration json.RawMessage) *probePool {
 		return nil
 	case len(job.Closures.SkipIf) > 0:
 		return processPredicateProbes
-	case job.Memo != nil && !spec.Resolved.Settings.Options.NoMemo.Value:
-		return processMemoProbes
 	}
 	return nil
 }

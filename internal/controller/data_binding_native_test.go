@@ -25,19 +25,17 @@ func TestEveryDataEndpointDecodesBinding(t *testing.T) {
 	bodies := map[string]string{
 		"POST /api/v1/data/upload":          `{"digest":"` + digest + `","size":0}`,
 		"POST /api/v1/data/commit":          `{"upload_id":"ticket"}`,
-		"POST /api/v1/data/records":         `{"kind":"memo","name":"hash","digest":"` + digest + `"}`,
+		"POST /api/v1/data/records":         `{"kind":"depcache","name":"hash","digest":"` + digest + `"}`,
 		"GET /api/v1/data/records":          ``,
 		"POST /api/v1/data/download":        `{"digest":"` + digest + `"}`,
 		"POST /api/v1/data/has-many":        `{"digests":["` + digest + `"]}`,
-		"POST /api/v1/data/memo/lookup":     `{"pipeline":"ci","job":"build","hash":"hash"}`,
 		"POST /api/v1/data/depcache/lookup": `{"name":"cache","key":"key"}`,
-		"POST /api/v1/data/memo/copy":       `{"pipeline":"ci","job":"build","hash":"hash"}`,
 	}
 	for _, endpoint := range s.dataEndpoints() {
 		t.Run(endpoint.Method+" "+endpoint.Pattern, func(t *testing.T) {
 			path := endpoint.Pattern
 			if endpoint.Method == http.MethodGet {
-				path += "?kind=memo&name=hash"
+				path += "?kind=depcache&name=hash"
 			}
 			r := httptest.NewRequest(endpoint.Method, path, strings.NewReader(bodies[endpoint.Method+" "+endpoint.Pattern]))
 			r.Header.Set("Content-Type", "application/json")
@@ -91,15 +89,14 @@ func TestNativeDataReaderRoutesAndSelectorIsolation(t *testing.T) {
 	engineClaimHTTP(t, h, raw, "POST", "/api/v1/data/has-many", `{"digests":[]}`, 400)
 	for _, request := range []struct{ method, path, body string }{
 		{"POST", "/api/v1/data/has-many", fmt.Sprintf(`{"digests":[],"deadline":%q}`, time.Now().Add(time.Minute).Format(time.RFC3339Nano))},
-		{"GET", "/api/v1/data/records?kind=memo&name=output&key=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&ref=main&pipeline=ci&job=build", ""},
-		{"POST", "/api/v1/data/memo/lookup", `{"pipeline":"ci","job":"build","hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`},
+		{"GET", "/api/v1/data/records?kind=depcache&name=output&key=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&ref=main&pipeline=ci&job=build", ""},
 		{"POST", "/api/v1/data/depcache/lookup", `{"name":"absent","key":"none"}`},
 	} {
 		engineClaimHTTP(t, h, raw, request.method, request.path, request.body, 200)
 	}
 	property := func(input []byte) bool {
-		body, _ := json.Marshal(map[string]any{"pipeline": "ci", "job": "build", "hash": "absent", "repo": base64.RawURLEncoding.EncodeToString(input)})
-		r := httptest.NewRequest(http.MethodPost, "/api/v1/data/memo/lookup", strings.NewReader(string(body)))
+		body, _ := json.Marshal(map[string]any{"name": "absent", "key": "none", "repo": base64.RawURLEncoding.EncodeToString(input)})
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/data/depcache/lookup", strings.NewReader(string(body)))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Authorization", "Bearer "+raw)
 		w := httptest.NewRecorder()
@@ -111,8 +108,8 @@ func TestNativeDataReaderRoutesAndSelectorIsolation(t *testing.T) {
 	}
 	engineSQL(t, st, `DELETE FROM memberships WHERE team='a' AND account_id='data-reader'`)
 	if err := quick.Check(func(input []byte) bool {
-		body := fmt.Sprintf(`{"pipeline":"ci","job":"build","hash":"%x"}`, sha256.Sum256(input))
-		r := httptest.NewRequest(http.MethodPost, "/api/v1/data/memo/lookup", strings.NewReader(body))
+		body := fmt.Sprintf(`{"name":"absent","key":"%x"}`, sha256.Sum256(input))
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/data/depcache/lookup", strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Authorization", "Bearer "+raw)
 		w := httptest.NewRecorder()
@@ -142,7 +139,7 @@ func TestNativeDataWritesBindTicketsAndRecords(t *testing.T) {
 	sealed := sealWith(t, run.Request, assertedProvenance(t, "ci", "main", run.Request.Request.Git.SHA))
 	engineSQL(t, e.Store, `UPDATE runs SET git_branch='main',request_json=? WHERE team='a' AND id='run'`, sealed)
 	a := engineRuntimeClaim(t, e, capability.UnitNode)
-	engineSQL(t, e.Store, `UPDATE nodes SET spec_json=? WHERE team='a' AND run_id='run' AND node_id='job'`, []byte(`{"id":"job","memo":{}}`))
+	engineSQL(t, e.Store, `UPDATE nodes SET spec_json=? WHERE team='a' AND run_id='run' AND node_id='job'`, []byte(`{"id":"job"}`))
 	raw := nativeClaimPresentation(t, e, a)
 	h := e.Server.Handler()
 	engineAdmitBearer(t, e.Store, raw)
@@ -165,7 +162,6 @@ func TestNativeDataWritesBindTicketsAndRecords(t *testing.T) {
 	engineClaimHTTP(t, h, raw, "POST", "/api/v1/data/commit", `{"upload_id":"`+ticket.UploadID+`"}`, 200)
 	engineClaimHTTP(t, h, raw, "POST", "/api/v1/data/records", `{"kind":"output","pipeline":"ci","job":"job","name":"result","key":"run/1/1","digest":"`+digest+`"}`, 200)
 	engineClaimHTTP(t, h, raw, "POST", "/api/v1/data/download", `{"digest":"`+digest+`"}`, 200)
-	engineClaimHTTP(t, h, raw, "POST", "/api/v1/data/memo/copy", `{"pipeline":"ci","job":"job","hash":"`+digest+`"}`, 200)
 }
 
 func TestNativeDataPresenceCancellationAfterFinalRead(t *testing.T) {

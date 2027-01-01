@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 )
 
 func FuzzRemoteCacheSelectsServerDefaultRef(f *testing.F) {
@@ -50,18 +48,14 @@ func FuzzRemoteCacheSelectsServerDefaultRef(f *testing.F) {
 		}
 		budget := Budget{Deadline: time.Now().Add(time.Minute)}
 		localRef := RefScope{Ref: ref, Verified: verified}
-		hit, err := cache.Memo(t.Context(), MemoKey{Repo: "gh:123", Ref: localRef, Pipeline: "build", Job: "job", Hash: runspec.Hash(digest("key"))}, budget)
+		record, err := cache.Depcache(t.Context(), DepcacheKey{Repo: "gh:123", Ref: localRef, Name: "modules", Key: "lock"}, budget)
 		if !attested {
-			if !errors.Is(err, ErrDigestNotReadable) || hit.Found {
-				t.Fatalf("unverified memo selection: %+v %v", hit, err)
+			if !errors.Is(err, ErrDigestNotReadable) {
+				t.Fatalf("unverified depcache selection: %+v %v", record, err)
 			}
 			return
 		}
-		if err != nil || !hit.Found {
-			t.Fatalf("default memo lookup: %+v, %v", hit, err)
-		}
-		record, err := cache.Depcache(t.Context(), DepcacheKey{Repo: "gh:123", Ref: localRef, Name: "modules", Key: "lock"}, budget)
-		if err != nil || record.Digest != d || record.Key.Scope.Ref.Ref != "main" || lookups != 2 {
+		if err != nil || record.Digest != d || record.Key.Scope.Ref.Ref != "main" || lookups != 1 {
 			t.Fatalf("default depcache lookup: %+v, %v, lookups=%d", record, err, lookups)
 		}
 		reader, err := cache.Artifact(t.Context(), d)

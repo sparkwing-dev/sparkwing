@@ -8,15 +8,7 @@ import {
   dir,
   goModules,
   npm,
-  constant,
-  noMemo,
-  compose,
   memoKey,
-  files,
-  tree,
-  repoFiles,
-  ignore,
-  env,
   withCommandEnv,
   docker,
   git,
@@ -47,7 +39,7 @@ job
   .withArgs({ name: "count", type: "int64", default: "1" })
   .references(reference)
   .cache(...caches)
-  .memo(compose(constant("v1"), files("*.ts"), tree("src"), repoFiles(ignore("generated/")), env("CI")))
+  .memo(() => memoKey("v1"))
   .retry(0, { backoffMs: 0 })
   .timeout(0)
   .noProgressTimeout(0)
@@ -79,7 +71,7 @@ job
 plan
   .groupJobs("jobs", job)
   .requires("cpu=amd64")
-  .memo(() => noMemo);
+  .memo(() => "key");
 const generator = job.generate((generated, output) => {
   generated.job("child", () => output);
   generated.approval("gate").skipIf(() => false);

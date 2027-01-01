@@ -15,15 +15,11 @@ import (
 func TestBlobDataAccessLogicalSelection(t *testing.T) {
 	s, records, intent := blobRecordFixture(t)
 	authority := dataAccessAuthority(t, s, intent.Authority.CapabilityRef)
-	target := capability.DataTarget{Operation: capability.DataLookup, RecordKind: string(blob.KindMemo), RecordName: "input-hash"}
+	target := capability.DataTarget{Operation: capability.DataLookup, RecordKind: string(blob.KindDepcache), RecordName: "modules"}
 	if err := records.tenant.CheckDataAccess(t.Context(), authority, target); err != nil {
 		t.Fatalf("logical lookup before selecting a digest: %v", err)
 	}
-	target.Operation = capability.DataRecord
-	if err := records.tenant.CheckDataAccess(t.Context(), authority, target); err != nil {
-		t.Fatalf("memo copy before selecting a hit: %v", err)
-	}
-	for _, operation := range []capability.DataOperation{capability.DataUpload, capability.DataCommit, capability.DataDownload, capability.DataHasMany} {
+	for _, operation := range []capability.DataOperation{capability.DataRecord, capability.DataUpload, capability.DataCommit, capability.DataDownload, capability.DataHasMany} {
 		target.Operation = operation
 		if err := records.tenant.CheckDataAccess(t.Context(), authority, target); err == nil {
 			t.Fatalf("%s accepted no digest", operation)
@@ -72,7 +68,7 @@ func TestBlobDataAccessLogicalSelectionAuthorityProperty(t *testing.T) {
 		if err := tx.operator.lockAuthorityTx(t.Context(), tx, []capability.AuthorityRef{authority.Principal.Authority}, reader.Prefix); err != nil {
 			t.Fatal(err)
 		}
-		target := capability.DataTarget{Operation: capability.DataLookup, RecordKind: "memo", RecordName: "hash:" + name}
+		target := capability.DataTarget{Operation: capability.DataLookup, RecordKind: "depcache", RecordName: "hash:" + name}
 		input := authority
 		input.Principal.Capability.Data = &capability.DataScope{Use: capability.DataRemoteCache, RepositoryKey: name, ReadRefs: []string{name}, VerifiedDefaultOnly: false}
 		if err := tx.CheckDataAccess(t.Context(), input, target); err != nil {
@@ -108,7 +104,7 @@ func TestBlobDataAccessLogicalSelectionAuthorityProperty(t *testing.T) {
 	if err := quick.Check(property, &quick.Config{MaxCount: 96, Rand: rand.New(rand.NewSource(9147))}); err != nil {
 		t.Fatal(err)
 	}
-	if err := records.tenant.CheckDataAccess(t.Context(), authority, capability.DataTarget{Operation: capability.DataLookup, RecordKind: "memo", RecordName: "absent"}); err != nil {
+	if err := records.tenant.CheckDataAccess(t.Context(), authority, capability.DataTarget{Operation: capability.DataLookup, RecordKind: "depcache", RecordName: "absent"}); err != nil {
 		t.Fatalf("rolled-back authority changes survived: %v", err)
 	}
 }

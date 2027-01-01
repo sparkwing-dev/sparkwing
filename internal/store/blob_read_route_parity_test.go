@@ -24,11 +24,10 @@ func TestSQLiteJobBlobReadWitnesses(t *testing.T) {
 		kind         blob.Kind
 		owner, other blob.EdgeKind
 	}{
-		{blob.KindMemo, blob.EdgeMemoScope, ""},
-		{blob.KindDepcache, blob.EdgeMemoScope, blob.EdgeMemoScope},
+		{blob.KindDepcache, blob.EdgeCacheScope, blob.EdgeCacheScope},
 		{blob.KindBinary, blob.EdgeOwnUpload, ""},
 		{blob.KindSourceBundle, blob.EdgeOwnUpload, ""},
-		{blob.KindManifest, blob.EdgeMemoHit, ""},
+		{blob.KindManifest, blob.EdgeOwnRecord, ""},
 	} {
 		t.Run(string(tc.kind), func(t *testing.T) {
 			s, records, owner := blobRecordFixture(t)
@@ -36,8 +35,6 @@ func TestSQLiteJobBlobReadWitnesses(t *testing.T) {
 			req := blobOutputRequest(owner)
 			req.Key.Kind = tc.kind
 			switch tc.kind {
-			case blob.KindMemo:
-				req.Key.Name, req.Key.Scope.Key = "output", fixtureMemoHash
 			case blob.KindDepcache:
 				req.Key = blob.RecordKey{Team: "a", Kind: tc.kind, Name: "modules", Scope: blob.Scope{
 					Repo: "gh:1", Ref: assertedRef("main"), Key: "v1",
@@ -47,10 +44,6 @@ func TestSQLiteJobBlobReadWitnesses(t *testing.T) {
 			}
 			if _, err := records.CommitRecord(t.Context(), req); err != nil {
 				t.Fatal(err)
-			}
-			if tc.kind == blob.KindMemo {
-				checkSQLiteJobBlobRead(t, s, owner, "")
-				activateMemoFixture(t, s)
 			}
 			checkSQLiteJobBlobRead(t, s, owner, tc.owner)
 			checkSQLiteJobBlobRead(t, s, other, tc.other)
@@ -85,7 +78,7 @@ func TestSQLiteJobBlobReadParentPrepared(t *testing.T) {
 			Key: key, Digest: owner.Digest, Source: source, RefFacts: a.preparedFacts,
 			Uploader: source.Principal, Provenance: blob.ProvenanceLocal, CreatedAt: tx.now(ctx),
 		}
-		return persistBlobRecordTx(ctx, tx, record, scope, source, nil)
+		return persistBlobRecordTx(ctx, tx, record, scope, source)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -151,13 +144,11 @@ func checkBlobReadRoutesMatchLegacy(t *testing.T, s *Store, records *blobRecords
 	other := addBlobJob(t, s, owner, "consumer")
 	output := blobOutputRequest(owner)
 	manifest := blobReadManifestRequest(t, records, owner)
-	memo := output
-	memo.Key.Kind, memo.Key.Name, memo.Key.Scope.Key = blob.KindMemo, "output", strings.Repeat("e", 64)
 	depcache := output
 	depcache.Key = blob.RecordKey{Team: "a", Kind: blob.KindDepcache, Name: "modules", Scope: blob.Scope{
 		Repo: "gh:1", Ref: assertedRef("main"), Key: "v1",
 	}}
-	for _, request := range []blob.CommitRecordRequest{output, manifest, memo, depcache} {
+	for _, request := range []blob.CommitRecordRequest{output, manifest, depcache} {
 		if _, err := records.CommitRecord(ctx, request); err != nil {
 			t.Fatal(err)
 		}
@@ -240,9 +231,6 @@ func checkBlobReadRoutesMatchLegacy(t *testing.T, s *Store, records *blobRecords
 		}
 	}
 
-	t.Run("pending memo", func(t *testing.T) { lookup(t, owner, memo.Key, false) })
-	s.testOnlyExec(t, "UPDATE blob_records SET run_id=NULL WHERE team='a' AND kind='memo'")
-	t.Run("settled memo", func(t *testing.T) { lookup(t, owner, memo.Key, true) })
 	t.Run("depcache", func(t *testing.T) { lookup(t, owner, depcache.Key, true) })
 	t.Run("own receipt", func(t *testing.T) { presenceAndReservation(t, owner, true) })
 	t.Run("sufficient edge before missing producer", func(t *testing.T) {
@@ -333,7 +321,7 @@ FROM blob_records WHERE team='a' AND run_id='run' AND kind='output'`, namespace)
 			actor blobActor
 			want  blob.EdgeKind
 		}{
-			{"remote cache", remote, blob.EdgeMemoScope},
+			{"remote cache", remote, blob.EdgeCacheScope},
 			{"owner eval source", eval, blob.EdgeDependency},
 			{"owner plan mixed edges", plan, blob.EdgePrepared},
 		} {

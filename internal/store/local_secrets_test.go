@@ -224,7 +224,7 @@ func TestLocalSecretsPurgedOnTeamDeletionAndOwnerLeaseExpiry(t *testing.T) {
 
 func TestLocalSecretsRetryRequiresFreshRequesterResolution(t *testing.T) {
 	tenant, a := localSecretFixture(t, "requester-private-value")
-	request := IntakeRequest{Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: "member"}, Request: runspec.Request{Team: "a", Pipeline: "p", Lineage: runspec.Lineage{RetryOf: a.Binding.RunID}}}
+	request := IntakeRequest{RetryMode: "all", Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: "member"}, Request: runspec.Request{Team: "a", Pipeline: "p", Lineage: runspec.Lineage{RetryOf: a.Binding.RunID}}}
 	_, err := tenant.AdmitRun(t.Context(), request)
 	if err == nil || !strings.Contains(err.Error(), "submit a new run") {
 		t.Fatalf("retry failed without requester action: %v", err)

@@ -119,11 +119,6 @@ func dryRun(in Inputs) (bool, Origin, error) {
 	return pickRun(in, "dry_run", func(v runspec.Options) runspec.Setting[bool] { return v.DryRun }, false)
 }
 
-// noMemo resolves no_memo from its permitted sources.
-func noMemo(in Inputs) (bool, Origin, error) {
-	return pickRun(in, "no_memo", func(v runspec.Options) runspec.Setting[bool] { return v.NoMemo }, false)
-}
-
 // debug resolves debug from its permitted sources.
 func debug(in Inputs) (bool, Origin, error) {
 	return pickRun(in, "debug", func(v runspec.Options) runspec.Setting[bool] { return v.Debug }, false)
@@ -194,18 +189,6 @@ func pauseTimeout(in Inputs) (time.Duration, Origin, error) {
 	value, origin, err := pickRun(in, "debug.pause_timeout", func(v runspec.Options) runspec.Setting[time.Duration] { return v.PauseTimeout }, limits.DebugPause)
 	if err == nil && value < 1 {
 		err = invalid("debug.pause_timeout", origin, "duration is below the permitted minimum")
-	}
-	return value, origin, err
-}
-
-// MemoTTL validates its independent duration bound.
-func MemoTTL(in Inputs) (time.Duration, Origin, error) {
-	value, origin, err := pickRun(in, "job.memo_ttl", func(v runspec.Options) runspec.Setting[time.Duration] { return v.JobDefaults.MemoTTL }, limits.MemoDefaultTTL)
-	if err == nil && value < 1 {
-		err = invalid("job.memo_ttl", origin, "duration is below the permitted minimum")
-	}
-	if err == nil && value > limits.MemoMaxTTL {
-		err = above("job.memo_ttl", origin, value, limits.MemoMaxTTL, Origin{Source: Default, Key: "job.memo_ttl"})
 	}
 	return value, origin, err
 }

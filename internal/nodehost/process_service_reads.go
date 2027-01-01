@@ -61,6 +61,10 @@ func (s *ProcessServices) read(request *http.Request, auth capability.Authorized
 		}
 		body = ProcessOutput{Output: raw}
 	case "/node/v1/pipelines/{name}/latest":
+		// safety: answering this filter with any other run would pass one off as proven.
+		if request.URL.Query().Has("from_proven_run") {
+			return nil, 0, executorError(hosterr.CapabilityUnsupported, "looking up a run proven at this commit is not available in this version")
+		}
 		if s.Latest == nil {
 			return nil, 0, serviceUnavailable()
 		}

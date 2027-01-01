@@ -328,3 +328,15 @@ func TestLatestSuccessPinPreservesFinishOrderingAndPublicationExclusion(t *testi
 		}
 	}
 }
+
+func TestLatestRunLookupsPassOverARunRetentionIsDeleting(t *testing.T) {
+	tenant, request, _ := intakeFixture(t)
+	candidate := seedLatestRun(t, tenant, request, "gate", "success", time.Hour, time.Minute)
+	if got, err := tenant.GetLatestRun(t.Context(), "gate", []string{"success"}, 0, true, ""); err != nil || got.ID != candidate {
+		t.Fatalf("latest lookup before the mark = %+v %v", got, err)
+	}
+	rewriteSchemaExec(t, tenant.s.db, `INSERT INTO run_retirements(team,run_id,reason,marked_at,next_at) VALUES (?,?,'max_age_days',1,1)`, tenant.team, candidate)
+	if got, err := tenant.GetLatestRun(t.Context(), "gate", []string{"success"}, 0, true, ""); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("latest lookup found %+v %v, want none while retention deletes the only candidate", got, err)
+	}
+}

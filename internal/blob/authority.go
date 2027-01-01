@@ -55,8 +55,8 @@ func validAttempt(a runspec.AttemptIdentity) bool {
 	return a.Team != "" && a.RunID != "" && a.NodeID != "" && a.Attempt > 0 && a.Generation > 0
 }
 
-// safety: an eval source names a persisted result, not an attempt, so a memoized
-// source has attempt and generation zero; the unit's own generation is the lease.
+// safety: an eval source names a persisted result, not an attempt, so its attempt
+// and generation may be zero; the unit's own generation is the lease.
 func validEvalSource(a runspec.AttemptIdentity) bool {
 	return a.Team != "" && a.RunID != "" && a.NodeID != "" && a.Attempt >= 0 && a.Generation >= 0
 }
@@ -154,7 +154,7 @@ func AuthorizeEdge(r EdgeRequest) error {
 		if a.Upload.Set && a.Upload.Value.Kind == UploadOwnerUnit && edge.Kind == EdgeDependency && (key.Kind == KindOutput || key.Kind == KindManifest) && key.Team == a.Upload.Value.Team && key.Scope.Repo == a.Repo && cacheReadKind(r.TargetKind) {
 			return nil
 		}
-		if edge.Kind == EdgeMemoScope && cacheReadKind(r.TargetKind) && cacheReadKind(key.Kind) && key.Team != "" && key.Scope.Repo == a.Repo && key.Scope.Ref.Verified {
+		if edge.Kind == EdgeCacheScope && cacheReadKind(r.TargetKind) && cacheReadKind(key.Kind) && key.Team != "" && key.Scope.Repo == a.Repo && key.Scope.Ref.Verified {
 			return nil
 		}
 	}
@@ -162,5 +162,5 @@ func AuthorizeEdge(r EdgeRequest) error {
 }
 
 func cacheReadKind(kind Kind) bool {
-	return kind == KindOutput || kind == KindManifest || kind == KindMemo || kind == KindDepcache
+	return kind == KindOutput || kind == KindManifest || kind == KindDepcache
 }

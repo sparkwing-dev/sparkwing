@@ -58,9 +58,8 @@ type Ref[T any] struct {
 	// AnyRun permits cross-pipeline output from runs without verified default-branch provenance.
 	AnyRun bool
 
-	// ProvenRun reads only a run at the reader's own commit that was proven for
-	// the reader's repository and selected every job. See FromProvenRunAtCommit.
-	ProvenRun bool
+	// safety: a proven reference must fail rather than read another run.
+	provenRun bool
 }
 
 // Job returns the upstream node id this reference points at.
@@ -200,12 +199,15 @@ func (r Ref[T]) getInRun(ctx context.Context) (T, bool, error) {
 
 func (r Ref[T]) getCrossPipeline(ctx context.Context) (T, bool, error) {
 	var out T
+	if r.provenRun {
+		return out, false, fmt.Errorf("sparkwing: Ref.Get(%s): FromProvenRunAtCommit: looking up a run proven at this commit is not available in this version", r.describe())
+	}
 	resolver := pipelineResolverFromContext(ctx)
 	if resolver == nil {
 		return out, false, fmt.Errorf("sparkwing: Ref[%T].Get called without a pipeline resolver in context (pipeline=%q node=%q)",
 			out, r.Pipeline, r.JobID)
 	}
-	resolved, err := resolver.resolve(ctx, r.Pipeline, r.JobID, r.MaxAge, r.AnyRun, r.ProvenRun)
+	resolved, err := resolver.resolve(ctx, r.Pipeline, r.JobID, r.MaxAge, r.AnyRun)
 	if err != nil {
 		return out, false, fmt.Errorf("sparkwing: Ref[%T].Get failed (pipeline=%q node=%q): %w",
 			out, r.Pipeline, r.JobID, err)
@@ -283,18 +285,9 @@ func FromAnyRun() RefOption {
 	return func(o *refOpts) { o.anyRun = true }
 }
 
-// FromProvenRunAtCommit narrows a cross-pipeline reference to successful runs
-// at the reading run's own sealed commit, on any branch, whose repository was
-// proven as the reader's proven repository: by a GitHub App delivery, an
-// Actions push, a schedule, or code the controller fetched from GitHub. The run
-// must have set no run option beyond those that only place, schedule or present
-// it, so none of only, start-at, stop-at, dry run, pause or debug, and sealed no
-// environment variables, since a submitted GOFLAGS or the like can change what
-// its jobs judged. Every job that did not skip must have run on a host the
-// controller trusts. The newest
-// such run in which the referenced job succeeded answers. A reader with no proven repository matches nothing, and a
-// controller that predates the filter is refused rather than ignored. It cannot
-// be combined with FromAnyRun.
+// FromProvenRunAtCommit asks for a run proven at the reading run's own commit.
+// The lookup is not available in this version: Get and TryGet on such a
+// reference panic and say so, and the plan declares no read for it.
 func FromProvenRunAtCommit() RefOption {
 	return func(o *refOpts) { o.provenRun = true }
 }
@@ -338,7 +331,7 @@ func RefToLastRun[T any](pipeline, nodeID string, opts ...RefOption) Ref[T] {
 		Pipeline:  pipeline,
 		MaxAge:    o.maxAge,
 		AnyRun:    o.anyRun,
-		ProvenRun: o.provenRun,
+		provenRun: o.provenRun,
 	}
 }
 
@@ -363,7 +356,10 @@ func (n *JobNode) pipelineRefs() []refTarget {
 }
 
 func (r Ref[T]) target() refTarget {
-	return refTarget{Pipeline: r.Pipeline, NodeID: r.JobID, AnyRun: r.AnyRun, ProvenRun: r.ProvenRun}
+	if r.provenRun {
+		return refTarget{}
+	}
+	return refTarget{Pipeline: r.Pipeline, NodeID: r.JobID, AnyRun: r.AnyRun}
 }
 
 type refField interface{ target() refTarget }
@@ -396,8 +392,7 @@ func collectRefs(job any) []refTarget {
 }
 
 type refTarget struct {
-	Pipeline  string
-	NodeID    string
-	AnyRun    bool
-	ProvenRun bool
+	Pipeline string
+	NodeID   string
+	AnyRun   bool
 }

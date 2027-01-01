@@ -14,7 +14,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
 	"github.com/sparkwing-dev/sparkwing/internal/nodehost"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
-	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	wingdclient "github.com/sparkwing-dev/sparkwing/internal/wingd/client"
 )
@@ -47,7 +46,7 @@ func TestOwnerReconcileCommittedAfterTheRunnerTimeoutReachesTheOwner(t *testing.
 			t.Fatal(err)
 		}
 		started := time.Now()
-		reconciled, err := (&nodehost.RemoteOwnerStore{Controller: controller}).ReconcileNode(t.Context(), store.ReconcileRequest{Ref: runspec.NodeRef{RunID: runspec.RunID(award.admitted.RunID), NodeID: "leaf"}, Actor: award.actor, Policy: runstate.SourceNone})
+		reconciled, err := (&nodehost.RemoteOwnerStore{Controller: controller}).ReconcileNode(t.Context(), store.ReconcileRequest{Ref: runspec.NodeRef{RunID: runspec.RunID(award.admitted.RunID), NodeID: "leaf"}, Actor: award.actor})
 		if err != nil || answered.Load() != 1 || time.Since(started) < late {
 			t.Fatalf("a reconcile answered after %s ended with %v after %s; want the committed answer", late, err, time.Since(started))
 		}

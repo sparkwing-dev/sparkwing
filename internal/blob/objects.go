@@ -21,7 +21,6 @@ type ObjectBackend interface {
 	DeleteBlob(context.Context, Blob) error
 	ReadManifest(context.Context, string, Digest) ([]Member, error)
 	VerifyManifest(context.Context, string, Digest, []Member) error
-	VerifyBlob(context.Context, Blob) error
 }
 
 func validateObject(o capability.ObjectToSign, now time.Time) error {
@@ -107,25 +106,6 @@ func verifyObject(ctx context.Context, body io.ReadCloser, expected Blob) error 
 type contextReader struct {
 	ctx    context.Context
 	reader io.Reader
-}
-
-// VerifyBlob verifies the selected immutable CAS object before result reuse.
-func (f *Filesystem) VerifyBlob(ctx context.Context, expected Blob) error {
-	key, err := ObjectKey(expected.Team, expected.Digest)
-	if err != nil {
-		return err
-	}
-	return f.verify(ctx, key, expected)
-}
-
-// VerifyBlob verifies the selected immutable CAS object before result reuse.
-func (s *S3) VerifyBlob(ctx context.Context, expected Blob) error {
-	key, err := ObjectKey(expected.Team, expected.Digest)
-	if err != nil {
-		return err
-	}
-	_, err = s.verify(ctx, key, expected)
-	return err
 }
 
 func (r *contextReader) Read(p []byte) (int, error) {

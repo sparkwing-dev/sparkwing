@@ -1,125 +1,15 @@
 # Caching
 
-Job memoization, dependency caches and compiled pipeline binaries have separate
-keys. Build tools can also use their own layer caches. Each declaration identifies
-content. The host authorizes the storage namespace independently.
+Dependency caches and compiled pipeline binaries have separate keys. Build
+tools can also use their own layer caches. Each declaration identifies content.
+The host authorizes the storage namespace independently.
 
-## The model
+## Job results
 
-`Memo` reuses a successful job's recorded output and artifacts. It accepts a
-built-in input recipe or an author callback returning a JSON value. After
-SkipIf permits the job, the executing host evaluates the recipe or callback and
-hashes its value under the job's admission permit, before the body runs.
-
-```go
-sparkwing.Job(plan, "build", func(context.Context) error { return nil }).
-    Memo(inputs.Compose(
-        inputs.Files("**/*.go", "go.mod", "go.sum"),
-        inputs.Env("GOOS", "GOARCH"),
-        inputs.Const("toolchain-v1"),
-    ), sparkwing.MemoTTL(7*24*time.Hour))
-```
-
-```ts
-plan
-  .job("build", () => undefined)
-  .memo(compose(files("**/*.ts", "package.json", "package-lock.json"), env("NODE_ENV"), constant("toolchain-v1")), {
-    ttlMs: 7 * 24 * 60 * 60_000,
-  });
-```
-
-The `sparkwing/inputs` helpers declare recipes in the plan; TypeScript imports
-the same recipes (`files`, `repoFiles`, `ignore`, `tree`, `env`, `parts`,
-`constant` and `compose`) from `@sparkwing/sdk`. `Files` selects
-tracked files, `RepoFiles` selects all tracked files with optional `Ignore`
-patterns, and `Tree` includes every regular file recursively, including untracked
-files, while skipping symlinks. Tree roots must be relative paths inside the
-checkout. Absolute paths and paths escaping the checkout are refused. Traversal
-and reads use scoped filesystem handles that confine access to the checkout.
-Concurrent same-inode symlink swaps inside the checkout can go undetected.
-Tracked symlinks contribute their target text and entry type. Their target
-contents are never read. Missing or unreadable inputs fail on the host.
-
-Tree traversal keeps directory handles open along the current path. Deeply nested
-trees can exhaust the host's file-descriptor limit and fail the job. Raise that
-limit or narrow the tree input before retrying.
-
-Patterns without a slash match basenames anywhere. A trailing slash matches a
-literal directory prefix from the checkout root, so `cache/` excludes
-`cache/data` but keeps `nested/cache/data`. Other patterns match full paths,
-where `**` spans path segments. These rules are shared by Go and TypeScript
-because the host performs all matching.
-
-`Env` reads the effective job environment, including startup and body declarations.
-Names use the platform's comparison, including case-insensitive lookup on Windows.
-Unset variables differ from empty values. `Parts` declares ordered JSON values.
-TypeScript refuses nonfinite numbers and `undefined`, including nested values,
-because JSON transport would lose their identity. `Const` declares a nonempty
-string, validated by the host. `Compose` combines recipes in order.
-
-A checkout without a remote repository identity uses a machine-local `local:`
-key. Local claims reuse memoized results and dependency caches within that
-repository and host scope. Remote-cache and publication profiles cannot read
-these records. `--no-memo` executes the job body instead of reusing a memo.
-
-`MemoTTL` accepts at most 30 days. Missing or corrupt cached bytes produce a miss.
-Lookup refusals fail the job. Publication requires committed success. A
-`--dry-run`, `--start-at` or `--stop-at` run publishes no memo, because a job
-that keeps all its steps can still depend on one that skipped some.
-
-## Building keys
-
-`MemoKey(parts...)` collects values for host hashing. It performs no hashing in
-the SDK. Resolve a typed reference inside a callback when its result is an input:
-
-```go
-build := sparkwing.Job(plan, "build", &Build{})
-output := sparkwing.RefTo[BuildOutput](build)
-sparkwing.Job(plan, "deploy", func(context.Context) error { return nil }).
-    Memo(func(ctx context.Context) (sparkwing.MemoValue, error) {
-        return sparkwing.MemoKey("deploy", output.Get(ctx).Digest), nil
-    })
-```
-
-```ts
-const build = plan.job("build", () => ({ digest: "sha256:example" }));
-plan
-  .job("deploy", () => undefined)
-  .needs(build)
-  .memo(async (ctx) => memoKey("deploy", (await ctx.output(build))?.digest));
-```
-
-A TypeScript output read needs a declared edge, so the deploy job also names
-`build` in `.needs`.
-
-Choose stable key parts that distinguish different work. Each job's memo is its
-own; see [Memo keys](authoring-pipelines.md#memo-keys).
-
-## What a cache hit skips
-
-A hit restores the recorded output and artifact references. The host skips the
-job's body and execution hooks, then settles it as memoized and releases its
-job groups. The job still waits for its concurrency slot. On local
-controllers, when machine admission would make a job wait, the CLI host or
-the built-in runner on the private controller socket can check the memo
-first, after any `SkipIf` permits the job. Per process, up to four jobs with
-`SkipIf` and four other memo jobs can run these early checks. Each kind
-prepares only one at a time. If either limit is busy, the job waits for normal
-admission. Metered jobs, launcher or
-bootstrap awards, and runners using an HTTP controller connection use normal
-admission. A miss recomputes the key and checks the
-memo again after obtaining the lease.
-Burst jobs still check the memo under their lease. Memoized attempts do not
-contribute to [CPU burst history](admission.md#cpu-burst-lane). A runner on a
-full machine still withdraws new job claims.
-Declare file results with
-[`Artifacts`](artifacts.md); `Consumes` stages those files for a dependent job.
-
-## Opting out per invocation
-
-Return `sparkwing.NoMemo, nil` (TypeScript `noMemo`) from a key callback to bypass reuse for that job.
-`sparkwing run <pipeline> --no-memo` bypasses memoization for the invocation.
-Dependency directory caches remain a separate declaration.
+Every job runs. Result reuse is not available: a job that declares `Memo` in Go
+or `.memo(...)` in TypeScript runs each time, its key callback is never called,
+and the run's output says so once for that job. `sparkwing run --no-memo` is
+accepted and does nothing.
 
 ## Dependency caches
 
@@ -198,7 +88,7 @@ retries save under the final attempt. A refused binding runs cold or skips savin
 Downloads verify length and SHA-256 and close before extraction publishes files.
 
 Remote cache records use repository-bound authority and signed `/data` transfers.
-The read-only cache contract permits verified default-branch memo, artifact and
+The read-only cache contract permits verified default-branch artifact and
 dependency-cache records. It has no write or pipeline-binary fetch operation.
 Attached and detached local runs use the checkout's origin default branch as a
 lookup hint. The controller verifies the producing run's default-branch trust.
@@ -206,7 +96,7 @@ Local pipeline binaries stay on the machine that builds them.
 
 ### Who shares a cache
 
-Memo, dependency-cache, output and pipeline-reference records are written
+Dependency-cache, output and pipeline-reference records are written
 under the scope of the identity the run was sealed with at intake. A run
 started by a signed GitHub App delivery writes under its verified ref when a
 launcher pod, Sparkwing Cloud or a GitHub-hosted Actions runner runs it; on a
@@ -223,7 +113,7 @@ run writes under its own scope, `manual:<writer>:<ref>`:
 | Child not at its parent's exact revision, under an asserted parent | The parent's writer |
 | Child not at its parent's exact revision, under any other parent | The parent run, `run/<id>` |
 | Run bound to a GitHub Actions push | `actions`, shared per ref |
-| Retry in full or failed mode | The source run's writer |
+| Retry | The source run's writer |
 
 A run whose code Sparkwing fetched from its GitHub repository (a console or CLI
 branch run, "run now", an App schedule override, or a branch or tag `source:`
@@ -234,12 +124,12 @@ uploads, local runs or `publish` wrote, and they never restore what it wrote.
 
 A child at its parent's exact revision, and every retry, write under the scope
 of the run they inherit from. Retries preserve the sealed writer, code and
-inputs in full and failed modes. The retrier is recorded separately as an actor.
+inputs. The retrier is recorded separately as an actor.
 Every run writes only its own scope. A run under a `manual:` writer scope
 (a CLI, API, dashboard or local run, or a member-armed schedule's fire) reads
 its own scope first, then the same writer's scope on the repository's default
-branch, so the first local run on a new branch of a checkout restores the memo
-and dependency-cache records that writer's runs of `main` saved in that checkout.
+branch, so the first local run on a new branch of a checkout restores the
+dependency-cache records that writer's runs of `main` saved in that checkout.
 Each local checkout, including each `git worktree`, is its own repository, so a
 new worktree still starts cold. The default branch
 comes from verified records when intake learned it there, otherwise from the
@@ -250,7 +140,7 @@ scope, and verified, Actions and admin-armed schedule runs get no such fallback.
 read verified records of the proven repository's default branch, which intake learns
 from the verified records already stored, and a verified pull request also
 reads verified records of its base branch. One member's manual run therefore
-cannot feed memo or cache entries to another member's runs or to scheduled,
+cannot feed cache entries to another member's runs or to scheduled,
 Actions or App builds of `main`, and manual runs by different members do not
 share a cache. GitHub Actions restores from the current branch, the default
 branch and a pull request's base, never a sibling branch; CircleCI shares
@@ -261,7 +151,7 @@ caches across a project.
 Sparkwing compiles the pipeline module and stores the binary under
 `$SPARKWING_HOME/cache/pipelines/v1/entries/<key>/` for reuse until its
 source inputs change. Compiled pipeline binaries are built on this machine and
-stay in its local cache. Explicit publication and remote memo/artifact reads do
+stay in its local cache. Explicit publication and remote artifact reads do
 not transfer pipeline executables.
 
 `sparkwing cache warm --checkout /path/to/repo` prepares this local cache. A Go

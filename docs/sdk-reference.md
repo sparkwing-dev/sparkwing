@@ -11,7 +11,6 @@ Part of the authoring surface too -- a pipeline that builds an image or reads th
 - [`sparkwing/cleanup`](sdk-cleanup.md) -- Package cleanup lets a sparks library register best-effort cleanup for resources outside the step's process tree.
 - [`sparkwing/docker`](sdk-docker.md)
 - [`sparkwing/git`](sdk-git.md)
-- [`sparkwing/inputs`](sdk-inputs.md) -- Package inputs declares memo inputs for evaluation by the executing host.
 - [`sparkwing/protocol`](sdk-protocol.md) -- Package nodeproto defines protocol v2 requests, frames and strict declarations.
 - [`sparkwing/runtime`](sdk-runtime.md) -- Package sdkserve serves the SDK protocol without importing author or engine implementations.
 - [`sparkwing/services`](sdk-services.md) -- Package services manages host-owned sidecars for a callback.
@@ -523,7 +522,6 @@ type JobGroup struct {
 - `func (g *JobGroup) Env(key, value string, opts ...EnvOption) *JobGroup` -- Env applies the same startup/body distinction to all members.
 - `func (g *JobGroup) Inline() *JobGroup` -- Inline places every member on the dispatcher's host.
 - `func (g *JobGroup) Members() []*JobNode` -- Members returns the group's jobs in declaration order.
-- `func (g *JobGroup) Memo(key any, opts ...MemoOption) *JobGroup` -- Memo applies one reuse policy to each static or generated group member.
 - `func (g *JobGroup) MemoryGB(gb float64) *JobGroup` -- MemoryGB sets the memory request on every member.
 - `func (g *JobGroup) Name() string` -- Name returns the group's declared name, or "" for an unnamed (structural-only) group.
 - `func (g *JobGroup) Needs(deps ...Dep) *JobGroup` -- Needs declares an upstream dependency on every member of the group.
@@ -559,10 +557,10 @@ type JobNode struct {
 - `func (n *JobNode) ContinueOnError() *JobNode` -- ContinueOnError tells the orchestrator that downstream dependents should proceed even when this node fails.
 - `func (n *JobNode) Cores(cores float64) *JobNode` -- Cores sets the CPU this job asks local admission to reserve while it runs.
 - `func (n *JobNode) Env(key, value string, opts ...EnvOption) *JobNode` -- Env defaults to body scope; startup declarations take effect before attempt process creation.
-- `func (n *JobNode) Generate(fn GenerateFn) *Generator` -- Generate declares an expansion after source success or memo reuse; the host owns acceptance.
+- `func (n *JobNode) Generate(fn GenerateFn) *Generator` -- Generate declares an expansion after source success; the host owns acceptance.
 - `func (n *JobNode) ID() string`
 - `func (n *JobNode) Inline() *JobNode` -- Inline places the node on the dispatcher's host.
-- `func (n *JobNode) Memo(key any, opts ...MemoOption) *JobNode` -- Memo declares result reuse from a MemoInput recipe or a MemoKeyFn callback.
+- `func (n *JobNode) Memo(fn func(context.Context) (MemoValue, error)) *JobNode` -- Memo declares that the job's result may be reused.
 - `func (n *JobNode) MemoryGB(gb float64) *JobNode` -- MemoryGB sets the memory this job asks local admission to reserve while it runs, in units of 1024^3 bytes.
 - `func (n *JobNode) Needs(deps ...Dep) *JobNode` -- Needs declares hard upstream dependencies.
 - `func (n *JobNode) NeedsGenerated(generators ...*Generator) *JobNode` -- NeedsGenerated waits for expansion settlement and all generated prerequisites.
@@ -622,43 +620,15 @@ type Logger interface {
 ```
 
 
-### type MemoInput
-
-MemoInput declares built-in inputs for evaluation by the executing host.
-
-```
-type MemoInput = nodeproto.MemoInput
-```
-
-
-### type MemoKeyFn
-
-MemoKeyFn returns a JSON value or NoMemo.
-
-```
-type MemoKeyFn func(context.Context) (MemoValue, error)
-```
-
-
-### type MemoOption
-
-MemoOption keeps unset TTL distinct from an explicit duration.
-
-```
-type MemoOption func(*memoOptions)
-```
-
-- `func MemoTTL(d time.Duration) MemoOption` -- MemoTTL declares retention subject to the host's ceiling at plan acceptance.
-
 ### type MemoValue
 
-MemoValue is an author value the executing host hashes as canonical JSON.
+MemoValue is the value a job's reuse callback returns.
 
 ```
 type MemoValue = any
 ```
 
-- `func MemoKey(parts ...any) MemoValue` -- MemoKey collects ordered literal parts for the host to hash.
+- `func MemoKey(parts ...any) MemoValue` -- MemoKey collects ordered parts into a MemoValue.
 
 ### type NoInputs
 
@@ -826,10 +796,7 @@ type Ref[T any] struct {
 
     // AnyRun permits cross-pipeline output from runs without verified default-branch provenance.
     AnyRun bool
-
-    // ProvenRun reads only a run at the reader's own commit that was proven for
-    // the reader's repository and selected every job. See FromProvenRunAtCommit.
-    ProvenRun bool
+    // contains filtered or unexported fields
 }
 ```
 
@@ -848,7 +815,7 @@ type RefOption func(*refOpts)
 ```
 
 - `func FromAnyRun() RefOption` -- FromAnyRun permits a cross-pipeline reference to read successful runs from any branch or intake, including uploads.
-- `func FromProvenRunAtCommit() RefOption` -- FromProvenRunAtCommit narrows a cross-pipeline reference to successful runs at the reading run's own sealed commit, on any branch, whose repository was proven as the reader's proven repository: by a GitHub App delivery, an Actions push, a schedule, or code the controller fetched from GitHub.
+- `func FromProvenRunAtCommit() RefOption` -- FromProvenRunAtCommit asks for a run proven at the reading run's own commit.
 - `func MaxAge(d time.Duration) RefOption` -- MaxAge bounds cross-pipeline ref resolution to runs whose finished_at is within d.
 
 ### type RetryConfig
@@ -897,9 +864,6 @@ type RunContext struct {
     Trigger TriggerInfo
 
     StartedAt time.Time
-
-    // NoMemo bypasses memo reads while retaining writes.
-    NoMemo bool
 
     // DryRun carries the same sealed mode as IsDryRun during planning and execution.
     DryRun bool
@@ -1153,10 +1117,6 @@ const (
 
 ```
 const ExitNotStarted = -1
-```
-
-```
-const NoMemo memoBypass = true
 ```
 
 ## Variables

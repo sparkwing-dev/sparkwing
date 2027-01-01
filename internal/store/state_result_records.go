@@ -14,7 +14,7 @@ type nodeResultRecords interface {
 
 func attachNodeResultRecordsTx(ctx context.Context, tx *storeTx, team Team, row runstate.NodeRow, change nodeTransition) error {
 	result := change.Extra.Result
-	if result == nil || result.OutputRecord == nil && result.ManifestRecord == nil || change.Cause == causeMaterialize {
+	if result == nil || result.OutputRecord == nil && result.ManifestRecord == nil {
 		return nil
 	}
 	if change.Cause != runstate.CauseReport && change.Cause != runstate.CausePublish {

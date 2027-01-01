@@ -9,7 +9,6 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/sparkwing/docker"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/git"
-	"github.com/sparkwing-dev/sparkwing/sparkwing/inputs"
 	nodeproto "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 	sdkserve "github.com/sparkwing-dev/sparkwing/sparkwing/runtime"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/services"
@@ -119,17 +118,6 @@ func TestPublicDockerHelperRelays(t *testing.T) {
 	tag := docker.ImageTag{Commit: "abc", Content: "def", Dirty: true}
 	if tag.ProdTag() != "commit-abc-files-def-dirty-prod" || !reflect.DeepEqual(tag.All(), []string{"commit-abc-files-def-dirty", "commit-abc-files-def-dirty-prod"}) {
 		t.Fatalf("tags=%v", tag.All())
-	}
-}
-
-func TestPublicMemoRecipeOptions(t *testing.T) {
-	option := inputs.Ignore("vendor/", "**/*.tmp")
-	recipe := inputs.RepoFiles(option)
-	if recipe.Kind != "repo_files" || !reflect.DeepEqual(recipe.Patterns, []string{"vendor/", "**/*.tmp"}) {
-		t.Fatalf("recipe=%+v", recipe)
-	}
-	if literal := inputs.Const("version"); literal.Kind != "const" || literal.Value != "version" {
-		t.Fatalf("recipe=%+v", literal)
 	}
 }
 

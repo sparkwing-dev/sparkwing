@@ -29,9 +29,6 @@ type RunContext struct {
 
 	StartedAt time.Time
 
-	// NoMemo bypasses memo reads while retaining writes.
-	NoMemo bool
-
 	// DryRun carries the same sealed mode as IsDryRun during planning and execution.
 	DryRun bool
 

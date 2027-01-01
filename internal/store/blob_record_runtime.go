@@ -12,9 +12,7 @@ import (
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
-	"github.com/sparkwing-dev/sparkwing/internal/limits"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
-	"github.com/sparkwing-dev/sparkwing/internal/runstate"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 
 	protolimits "github.com/sparkwing-dev/sparkwing/sparkwing/protocol/limits"
@@ -142,11 +140,6 @@ func (r *blobRecords) commitRecord(ctx context.Context, request blob.CommitRecor
 		if err := checkBlobWriteKey(a, request.Key); err != nil {
 			return blob.Record{}, err
 		}
-		if request.Key.Kind == blob.KindMemo {
-			if err := requireBlobMemoTx(ctx, tx, a); err != nil {
-				return blob.Record{}, err
-			}
-		}
 		if err := r.authorizeDigestTx(ctx, tx, a, request.Key.Kind, request.Digest); err != nil {
 			return blob.Record{}, err
 		}
@@ -166,7 +159,7 @@ func (r *blobRecords) commitRecord(ctx context.Context, request blob.CommitRecor
 		if request.ExpiresAt.Set && !request.ExpiresAt.Value.After(tx.now(ctx)) {
 			return blob.Record{}, authorityError(apierr.BadRequest, "record expiry is not in the future")
 		}
-		if request.Key.Kind == blob.KindOutput || (request.Key.Kind == blob.KindMemo && request.Key.Name == "output") {
+		if request.Key.Kind == blob.KindOutput {
 			size, err := requireBlobTx(ctx, tx, r.tenant.team, request.Digest)
 			if err != nil {
 				return blob.Record{}, err
@@ -175,22 +168,11 @@ func (r *blobRecords) commitRecord(ctx context.Context, request blob.CommitRecor
 				return blob.Record{}, authorityError(hosterr.PayloadTooLarge, "output exceeds the byte limit")
 			}
 		}
-		if request.Key.Kind == blob.KindMemo {
-			if !request.ExpiresAt.Set {
-				request.ExpiresAt = runspec.Optional[time.Time]{Set: true, Value: tx.now(ctx).Add(limits.MemoDefaultTTL)}
-			}
-			if request.ExpiresAt.Value.After(tx.now(ctx).Add(limits.MemoMaxTTL)) {
-				return blob.Record{}, authorityError(apierr.BadRequest, "memo expiry exceeds the maximum TTL")
-			}
-			if request.Key.Name == "manifest" && (!request.ManifestDigest.Set || request.ManifestDigest.Value != request.Digest) {
-				return blob.Record{}, authorityError(apierr.BadRequest, "manifest-only memo must identify its manifest")
-			}
-		}
 		record := blob.Record{Key: request.Key, Digest: request.Digest, ManifestDigest: request.ManifestDigest, Source: a.source, Uploader: a.authority.Principal, Provenance: blobActorProvenance(a), RefFacts: a.authority.Ref, CreatedAt: tx.now(ctx), ExpiresAt: request.ExpiresAt}
 		if request.Key.Kind == blob.KindPrepared {
 			record.RefFacts = a.preparedFacts
 		}
-		batch, err := r.mutateRecordsTx(ctx, tx, a, []blobRecordMutation{{record: record, scope: scope, members: members}}, false, nil)
+		batch, err := r.mutateRecordsTx(ctx, tx, a, []blobRecordMutation{{record: record, scope: scope, members: members}})
 		if err != nil {
 			return blob.Record{}, err
 		}
@@ -209,7 +191,7 @@ func checkBlobWriteKey(a blobActor, key blob.RecordKey) error {
 	if key.Kind == blob.KindPrepared && (!blobKindAllowed(a, key.Kind) || key.Scope.Job != "" || key.Scope.Key != a.source.RunID || key.Name != "pipeline") {
 		return blob.ErrDigestNotReadable
 	}
-	if blobIsCache(key.Kind) && !blobCacheRepositoryAllowed(a, key.Kind) {
+	if key.Kind == blob.KindDepcache && !blobCacheRepositoryAllowed(a, key.Kind) {
 		return authorityError(hosterr.Forbidden, "shared caches require a remote repository")
 	}
 	if a.source.Attempt.Set && key.Kind != blob.KindDepcache && key.Scope.Job != a.source.Attempt.Value.NodeID {
@@ -220,12 +202,6 @@ func checkBlobWriteKey(a blobActor, key blob.RecordKey) error {
 	}
 	if key.Kind == blob.KindDepcache && (key.Scope.Job != "" || key.Scope.Pipeline != "") {
 		return authorityError(apierr.BadRequest, "depcache namespace is repository-scoped")
-	}
-	if key.Kind == blob.KindMemo && key.Name != "output" && key.Name != "manifest" {
-		return authorityError(apierr.BadRequest, "memo record must name output or manifest")
-	}
-	if key.Kind == blob.KindMemo && key.Scope.Key == "" {
-		return authorityError(apierr.BadRequest, "memo record requires an input hash")
 	}
 	if key.Kind == blob.KindOutput || key.Kind == blob.KindManifest {
 		if key != blob.ResultRecordKey(a.source.Attempt.Value, a.authority.Repo, a.authority.Ref.Scope, a.pipeline, key.Kind) {
@@ -238,7 +214,7 @@ func checkBlobWriteKey(a blobActor, key blob.RecordKey) error {
 	return nil
 }
 
-func persistBlobRecordTx(ctx context.Context, tx *storeTx, record blob.Record, scope string, destination blob.UploadIdentity, target *runstate.NodeRow) error {
+func persistBlobRecordTx(ctx context.Context, tx *storeTx, record blob.Record, scope string, destination blob.UploadIdentity) error {
 	sourceJSON, err := json.Marshal(record.Source)
 	if err != nil {
 		return err
@@ -261,23 +237,10 @@ func persistBlobRecordTx(ctx context.Context, tx *storeTx, record blob.Record, s
 	if record.Key.Kind == blob.KindPrepared {
 		run = record.Source.RunID
 	}
-	if record.Key.Kind == blob.KindMemo {
-		// A pending memo belongs to its producer until successful settlement.
-		var successful int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM node_attempts WHERE team=? AND run_id=? AND node_id=? AND attempt=? AND generation=? AND outcome='success'`, record.Key.Team, record.Source.RunID, sourceNode, sourceAttempt, sourceGeneration).Scan(&successful); err != nil {
-			return err
-		}
-		if successful == 0 {
-			run = record.Source.RunID
-		}
-	}
 	if record.Key.Kind == blob.KindOutput || record.Key.Kind == blob.KindManifest {
 		run = destination.RunID
 		a := destination.Attempt.Value
 		node, attempt, generation = a.NodeID, a.Attempt, a.Generation
-		if target != nil {
-			run, node, attempt, generation = target.Ref.RunID, target.Ref.NodeID, nil, nil
-		}
 	}
 	_, err = tx.execContext(ctx, `INSERT INTO blob_records(team,kind,scope,name,digest,manifest_digest,run_id,node_id,attempt,generation,repo_key,ref_scope,uploader_principal,provenance,source_identity_json,source_kind,source_run_id,source_node_id,source_attempt,source_generation,verified_ref,verified_default_branch,source_sha,ref_facts_json,pipeline,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(team,kind,scope,name) DO UPDATE SET digest=excluded.digest,manifest_digest=excluded.manifest_digest,run_id=excluded.run_id,node_id=excluded.node_id,attempt=excluded.attempt,generation=excluded.generation,uploader_principal=excluded.uploader_principal,provenance=excluded.provenance,source_identity_json=excluded.source_identity_json,source_kind=excluded.source_kind,source_run_id=excluded.source_run_id,source_node_id=excluded.source_node_id,source_attempt=excluded.source_attempt,source_generation=excluded.source_generation,verified_ref=excluded.verified_ref,verified_default_branch=excluded.verified_default_branch,source_sha=excluded.source_sha,ref_facts_json=excluded.ref_facts_json,created_at=excluded.created_at,expires_at=excluded.expires_at`, record.Key.Team, record.Key.Kind, scope, record.Key.Name, record.Digest, manifest, run, node, attempt, generation, record.Key.Scope.Repo, record.Key.Scope.Ref.CapabilityScope(), record.Uploader, record.Provenance, sourceJSON, record.Source.Kind, record.Source.RunID, sourceNode, sourceAttempt, sourceGeneration, boolInt(record.RefFacts.Scope.Verified), boolInt(record.RefFacts.DefaultBranchVerified), record.RefFacts.SHA, factsJSON, record.Key.Scope.Pipeline, record.CreatedAt.UnixNano(), expires)
 	return err
@@ -312,7 +275,7 @@ func readBlobRecordTx(ctx context.Context, tx *storeTx, key blob.RecordKey, scop
 	var created int64
 	var expiry sql.NullInt64
 	var source, facts []byte
-	err := tx.QueryRowContext(ctx, `SELECT digest,manifest_digest,uploader_principal,provenance,source_identity_json,ref_facts_json,created_at,expires_at,EXISTS(SELECT 1 FROM pipeline_success_pins p WHERE p.team=b.team AND p.run_id=b.run_id) FROM blob_records b WHERE b.team=? AND b.kind=? AND b.scope=? AND b.name=? AND (b.kind<>'memo' OR b.run_id IS NULL)`, key.Team, key.Kind, scope, key.Name).Scan(&record.Digest, &manifest, &record.Uploader, &record.Provenance, &source, &facts, &created, &expiry, &record.Pinned)
+	err := tx.QueryRowContext(ctx, `SELECT digest,manifest_digest,uploader_principal,provenance,source_identity_json,ref_facts_json,created_at,expires_at,EXISTS(SELECT 1 FROM pipeline_success_pins p WHERE p.team=b.team AND p.run_id=b.run_id) FROM blob_records b WHERE b.team=? AND b.kind=? AND b.scope=? AND b.name=?`, key.Team, key.Kind, scope, key.Name).Scan(&record.Digest, &manifest, &record.Uploader, &record.Provenance, &source, &facts, &created, &expiry, &record.Pinned)
 	if errors.Is(err, sql.ErrNoRows) {
 		return record, false, nil
 	}
