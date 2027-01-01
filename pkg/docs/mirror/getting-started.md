@@ -216,8 +216,9 @@ For a build/test/deploy DAG instead of a single node, pass
 sparkwing pipeline new --pipeline release --template build-test-deploy
 ```
 
-The five Go shapes are structure only -- they run green in any repo, and
-you replace the echo bodies with real work. For how a real pipeline is
+The Go shapes other than `merge-queue` are structure only -- they run green in
+any repo, and you replace the echo bodies with real work. `merge-queue` merges,
+checks and pushes to the default branch. For how a real pipeline is
 written, read a finished one: `sparkwing examples` lists the registry
 (static-site deploys, containerized deploys to Kubernetes,
 migrate+deploy, CI-hygiene gates, and more), and `--example <example>
@@ -399,7 +400,7 @@ A **pipeline** is anything `sparkwing` (or `sparkwing run`) can invoke. Two
 shapes share the same surface:
 
 - **triggered pipeline** - a YAML entry with an `on:` trigger. Push and webhook triggers need a connected controller. On Linux/macOS, local schedules fire after `sparkwing schedules install --profile=`. Implemented as a Go type whose factory is registered via `sparkwing.Register`.
-- **manual pipeline** - a YAML entry with no `on:` trigger. Runs only when explicitly invoked. Same Go registration; it's "triggered" vs "manual" distinguishes auto-firing from operator-initiated.
+- **manual pipeline** - a YAML entry with no `on:` trigger. Runs only when explicitly invoked. Same Go registration.
 
 Both produce a Run in the local store on each invocation. The dashboard's
 runs list and `sparkwing runs list` surface them uniformly. (One-shot
@@ -541,9 +542,7 @@ to a private config path before `profiles add`. The runtime home alone does not
 relocate the machine config.
 
 The profile name comes from the controller host unless `--profile` names it.
-An existing profile is replaced only with `--force`. Removing a profile with
-`sparkwing profiles delete --profile NAME` revokes its token first.
-`--keep-token` removes only the saved connection. Project configuration cannot
+An existing profile is replaced only with `--force`. Project configuration cannot
 supply connection profiles or credentials.
 
 Pass `--profile NAME` on each command that should reach a controller. A command

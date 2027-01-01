@@ -5,14 +5,11 @@ Keep a database backup, its matching controller image or binary, and the keys
 needed to open it. Rehearse recovery on an isolated controller before upgrading
 the live one. See [self-hosting](self-hosting.md) for deployment requirements.
 
-The argument format upgrade raises the store to schema 41, so older binaries
-refuse it. Restore a matching pre-upgrade backup before downgrading.
-
 Argument encryption covers schedule declarations, overrides, consent requests,
 fire history and job defaults in plan, node and expansion documents. Restore
 the matching secrets keys before reading or resuming that work. On controller startup, a background pass automatically seals legacy plaintext
-rows with the configured secrets key. No manual reseal is required for this
-upgrade. Wait for a successful startup sealing summary, then use `sparkwing
+rows with the configured secrets key. No manual reseal is required.
+Wait for a successful startup sealing summary, then use `sparkwing
 operator secrets rotate --verify` to inspect remaining plaintext and unreadable
 rows. Existing previous-key envelopes stay unchanged; use operator rotation when
 retiring a key and require zero previous-key-only rows before removing it. Database free pages, WAL, dead tuples and backups from before the rewrite
@@ -319,8 +316,7 @@ Run these checks after rehearsal, upgrade and restore:
 ### Failed deployment after a schema upgrade
 
 Treat a database-newer-than-binary startup error as a roll-forward incident.
-A deployment that automatically restored an old image after a migration caused
-a production crash loop. Deployment automation now retains candidate images
+Deployment automation retains candidate images
 when the schema changed or its pre-deploy version cannot be established, and
 reports that roll-forward is required. Check the actual database schema even
 when an earlier deployment reported failure.

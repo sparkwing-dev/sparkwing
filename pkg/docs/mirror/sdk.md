@@ -122,7 +122,7 @@ Initial jobs must use argument declarations discovered by zero-input describe,
 even when invocation inputs change job IDs. New declarations belong in generated
 jobs, whose secrets the host registers before execution.
 
-Secret flag values of 4 or more characters are masked in logs and diagnostics (see the secret values rule). Input masking does not
+Secret flag values of 4 or more characters are masked in logs and diagnostics (see [values that can be secrets](secrets.md#values-that-can-be-secrets)). Input masking does not
 remove those values from stored invocation arguments, so use declared secrets
 for credentials.
 
@@ -857,7 +857,7 @@ make the command faster.
 It reads the process working directory. In author tests, use `t.Chdir(root)`
 to select a fixture repository. Go restores the directory after the test.
 
-Generic file helpers are removed. Use `os.ReadFile`, `os.WriteFile` and
+Use `os.ReadFile`, `os.WriteFile` and
 `filepath.Glob` in Go, or `node:fs/promises` in TypeScript. Resolve relative
 paths with `filepath.Join(sw.WorkDir(), name)` or Node's `path.resolve(workDir(), name)`.
 Call them inside execution callbacks when their result depends on workspace
@@ -957,7 +957,7 @@ binary reuse.
 
 The dependency-cache path includes the run ID to force a cold seed, because
 restored cache keys are not saved again.
-Child waits use their job's 90-second deadline, including queue time, instead
+Child waits use their job's deadline, including queue time, instead
 of a shorter nested deadline. This leaves the job one budget for admission and
 execution.
 The cancellation probe waits for the long job's body log before requesting

@@ -205,8 +205,7 @@ using verified socket peer authority. It asks for exactly `triggers.claim` and
 delegate after `Loop.Run` joins all hosts, while the API still serves cleanup.
 `ClaimProfile` owns captured account and configured-label policy without holding
 a store or issuing credentials. Each HTTP claim rechecks authority, signed local
-version policy and placement in the controller. The production store claimant
-and hosting adapters are removed.
+version policy and placement in the controller.
 
 Launchers use the shared HTTP client and controller handlers for claim and
 synchronization. Each request rechecks its service credential and
@@ -222,7 +221,7 @@ storage still needs fresh per-attempt bindings in the shared executor.
 
 `nodehost.NewRunInput` captures the request, accepted plan and granted runner for
 remote and embedded hosting. The execution run ID can differ from the
-original request seal on retry. `runners.ValidateAward` checks that relationship
+original request seal on retry. `award.ValidateAward` checks that relationship
 for hosting, launcher claim and bootstrap exchange. The accepted request must
 retain the origin run, team and hash. Persisted rows and authenticated claim
 bindings still name the execution run. Hosting uses `ClaimedUnit.HostContext`
@@ -258,24 +257,19 @@ uses the persisted-input constructor and shared claimed host.
 through a process fixture and checks cancellation and cleanup. It exercises
 Unix process handling without network or controller transport.
 
-The orphan orchestrator trigger host and its claimed-node/pod executor are
-removed. Local execution retains its placement and guard helpers in
-`orchestrator/hosted_policy.go`. Runner installation uses the selected engine,
+Runner installation uses the selected engine,
 with the source mask registry preserved through its in-memory request. The
 shared environment builder masks unsplit proxy credentials and consumer-visible
 fragments before any process starts. `TestInstallSDKPreservesRegisteredSecretsProperty`
-and the runner environment ports cover the former install-output and allow-list
-regressions. The retired native fixture does not establish final native placement
-coverage. Installed runner commands bind source authorization, private state,
+covers install output, and the `internal/procenv` tests cover the allow-list.
+Installed runner commands bind source authorization, private state,
 process services and storage to the awarded credential. Cloud plan units stop
 after acceptance. Eval units submit the awarded source expansion under their
 independent lease. Both share the native acquisition and SDK implementation.
 
-The shared host's orphan pod executor and row-polling dispatcher are removed.
-`OwnerHost`, `ClaimedNodeHost` and `NodeExecutor` supply the claim and execution
-paths. The local planner remains in `nodehost/plan_document.go`. Generator ports
-exercise recorded recovery, nested ancestor order, one evaluation per ancestor,
-attempt timeout and a 70-generation lineage through the final executor contract.
+`OwnerHost` and `ClaimedNodeHost` supply the claim and execution paths.
+Generator tests exercise recorded recovery, nested ancestor order, one evaluation per ancestor,
+attempt timeout and a 70-generation lineage through the executor contract.
 The error-masking property covers both outer layers and output publication.
 These use scripted process and store boundaries. The remote native-store and
 Cloud bootstrap components use the shared HTTP client, controller handlers and
@@ -283,12 +277,9 @@ real store for renewal and exchange. A component transport invokes the handlers
 without sockets. Production entrypoint probes reach those adapters, while native
 SDK-process execution and deployed Cloud placement require the native environment.
 
-The orphan `GCWarmRoot` sweeper and orchestrator repository-admission helpers
-are removed. Source projection and machine admission consume sealed source
-locations instead of rebuilding them from legacy trigger fields. The source
-contract describes a Git-bundle seed but has no separate marker for an uploaded
-working-tree snapshot. Final `accept_working_tree` transport and consent remain
-an integration obligation. A committed-source test does not close that obligation.
+Source projection and machine admission consume sealed source locations. The
+runner parses and validates `accept_working_tree`, but no claim or source check
+reads it.
 
 `Loop.OnClaimsStopped` notifies the host owner before pending awards and held
 hosts join. The local runner uses it to persist draining independently of host

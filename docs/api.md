@@ -19,12 +19,11 @@ plan and job observations. Receipts do not bind artifact manifests.
 `receipt_sha` is an unsigned checksum, not a signature or an attestation;
 clients display the controller response without verifying it.
 
-Job logs use `/api/v1/runs/{run}/jobs/{job}/logs`, with `/stream` and `/completeness` beneath it. The old `/runs/{run}/logs/{job}` paths are removed. Use `/api/v1/runners` instead of `/api/v1/agents`, `/api/v1/approvals` instead of `/api/v1/approvals/pending`, and `/api/v1/sizing` or `/api/v1/sizing/explain` instead of `/api/v1/capacity/profiles`. Read debug pauses at `/runs/{run}/debug-pauses`. The `paused` alias is removed.
+Job logs use `/api/v1/runs/{run}/jobs/{job}/logs`, with `/stream` and `/completeness` beneath it. Read runners at `/api/v1/runners`, approvals at `/api/v1/approvals`, sizing at `/api/v1/sizing` and `/api/v1/sizing/explain`, and debug pauses at `/runs/{run}/debug-pauses`.
 
 Schedule reads and writes use `/api/v1/schedules`. Repository replacement uses
 `PUT /schedules/repos`; repository deletion uses `DELETE /schedules/repos`.
-Delete one schedule with `DELETE /schedules/{schedule}`. The `/api/v1/crons`
-family and `POST .../disarm` are removed. Reads require member `runs.read`;
+Delete one schedule with `DELETE /schedules/{schedule}`. Reads require member `runs.read`;
 writes require member `runs.control`. List queries accept `all` and `next`;
 detail queries accept `fires` and `next`, including zero. Overrides preserve
 explicit empty argument sets, empty zones and zero catch-up.
@@ -39,8 +38,8 @@ return `500 internal` and are logged at error.
 Approval decisions use `POST /runs/{run}/approvals/{job}` with `resolution`
 (`approved` or `denied`) and optional `comment`. The authenticated identity
 supplies the approver. Success returns `{"approval":{...},"replayed":false}`.
-Approval reads and decisions use `job_id`. The approval-request HTTP route is
-removed; the run owner creates gates through its execution lifecycle.
+Approval reads and decisions use `job_id`. The run owner creates gates through
+its execution lifecycle.
 
 Schedule run-now, approval decisions and debug-pause creation require one
 `Idempotency-Key` header. Debug-pause creation accepts `job_id`, `reason` and
@@ -65,9 +64,8 @@ Inventory lists and run detail collections accept `limit` and an opaque
 `cursor`, default to 50 rows and accept at most 200 per page. Responses retain
 their named collection field and include `next_cursor` and `truncated`. Pass a
 nonempty `next_cursor` back as `cursor`, preserving the other filters, until
-`truncated` is false. Raw array responses now use a named collection envelope:
-`members`, `invitations`, `deliveries`, `pauses`, `deletions` or `jobs`, as
-appropriate. The CLI and dashboard follow these cursors to display complete
+`truncated` is false. Collection fields include
+`members`, `invitations`, `deliveries`, `pauses`, `deletions` and `jobs`. The CLI and dashboard follow these cursors to display complete
 inventories. Existing run, log, metric and other bounded-query pagination retain
 their own limits.
 
@@ -84,11 +82,8 @@ shared wire types. Each operation retains its complete authorization alternative
 under `x-sparkwing-policy`. JSON schemas preserve omitted fields, nulls and byte
 encoding. Shared validators enforce constraints beyond those serialization shapes.
 Operations without a documented success body carry `x-sparkwing-wire: undocumented`.
-They do not inherit a body from a removed endpoint.
 
 The shared wire contract and controller policy use the same route declarations.
-Native deployment and storage composition require acceptance evidence beyond
-client transport fixtures.
 
 <!-- design:begin -->
 
@@ -219,9 +214,8 @@ Fresh retry responses and idempotent replays report the new invocation's
 `inputs.lineage`, including `retry_of`, `retrier` and `retry_reason`, matching a
 fresh run-detail read.
 
-`Store.ClaimLaunch`, `LaunchClaim`, `LaunchClaimRequest`, `MinLaunchLifetime`
-and `LaunchDeadlineSlack` are removed. HTTP consumers call `Claim` on the controller returned by
-`client.NewEngineClient` with `EngineOptions.Launcher`. `Client.ClaimLaunch` is removed.
+HTTP consumers call `Claim` on the controller returned by
+`client.NewEngineClient` with `EngineOptions.Launcher`.
 The granted service root supplies identity and metering. Claims persist their
 fences, billing reservations and bootstrap credentials in one transaction.
 
@@ -262,7 +256,7 @@ The controller commits these reports through the shared attempt-fenced writer.
 A reported job result carries `failure: {job, stage, error}` when it has a
 structured failure. The inner error retains its code, message, hint and details.
 Recovery reads that same persisted failure. An outcome or reason cannot replace
-its stage. The error-only result field is removed.
+its stage.
 
 ## Run listings
 
@@ -415,8 +409,7 @@ allowance returns `429` with `Retry-After`. Private backend errors return
 
 `GET /api/v1/services` announces the download route only when its authority,
 read-set, metadata, signing and charging adapters are configured. Signed
-URLs work through the backend selected by the controller. Cache grants and
-`{kind,key}` download requests are removed. There is no cache-service fallback.
+URLs work through the backend selected by the controller.
 Logs use controller-proxied reads, separate from byte-storage downloads.
 
 ## Concurrency groups
