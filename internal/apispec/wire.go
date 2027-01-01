@@ -128,10 +128,7 @@ func wireOperations() map[string]wireOperation {
 	result["POST /api/v1/runs/{run}/local-host/release-evaluation"] = operation("Release source expansion under plan admission", localhostwire.LocalEvaluationRelease{}, runstate.Applied{})
 	result["GET /api/v1/runs/{run}/local-host/job-durations"] = operation("Read recent local durations of the run's jobs", nil, localhostwire.LocalJobDurations{})
 	result["POST /api/v1/runs/{run}/local-host/relinquish-start"] = operation("Relinquish a provisional burst job award", localhostwire.LocalCapacityRequest{}, nil)
-	reconcile := operation("Reconcile persisted job execution", wire.ReconcileRequest{}, wire.ReconcileResponse{},
-		schema{"in": "header", "name": wire.ReconcileAwardRequestHeader, "schema": schema{"type": "string", "enum": []string{wire.ReconcileFenceFormat}}, "description": "An owner that needs only the job lease fence may request this format. Without a supported format, the controller returns the full claim."})
-	reconcile.headers = schema{wire.ReconcileAwardResponseHeader: schema{"schema": schema{"type": "string", "enum": []string{wire.ReconcileFenceFormat}}, "description": "Informational marker for an execution award returned in the fence field. Clients select the award format from the response body."}}
-	result["POST /api/v1/runs/{run}/jobs/{job}/reconcile"] = reconcile
+	result["POST /api/v1/runs/{run}/jobs/{job}/reconcile"] = operation("Reconcile persisted job execution", wire.ReconcileRequest{}, wire.ReconcileResponse{})
 	result["POST /api/v1/launcher/sync"] = operation("Reconcile observed launcher jobs", wire.LauncherSyncRequest{}, wire.LauncherSyncResponse{})
 	snapshot := operation("Read awarded execution state or export completed local history as the verified local peer", nil, runstate.LocalPublication{},
 		schema{"in": "header", "name": "If-None-Match", "schema": schema{"type": "string"}, "description": "An owner's weak snapshot ETag. The controller answers 304 Not Modified while the snapshot still has that version."},

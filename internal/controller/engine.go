@@ -42,7 +42,7 @@ type ClaimWake interface {
 	NextCommit() <-chan struct{}
 }
 
-// ReconcileJob uses C1 ReconcileRequest and returns its persisted node and claim.
+// ReconcileJob returns the persisted job and, when it awards execution, its lease fence.
 func (s *EngineController) ReconcileJob(ctx context.Context, authorized capability.Authorized, body controllerwire.ReconcileRequest) (controllerwire.ReconcileResponse, error) {
 	actor := engineActor(authorized)
 	tenant, err := s.runTransactions(ctx, authorized.Target.Team)
@@ -66,19 +66,11 @@ func (s *EngineController) ReconcileJob(ctx context.Context, authorized capabili
 	if result.Claim == nil {
 		return response, nil
 	}
-	if body.FenceOnly {
-		fence, err := s.reconciledFence(ctx, authorized.Target.Team, result)
-		if err != nil {
-			return controllerwire.ReconcileResponse{}, err
-		}
-		response.Fence = &fence
-		return response, nil
-	}
-	claim, err := s.claimedUnit(ctx, store.UnitClaim{Team: store.Team(authorized.Target.Team), Kind: capability.UnitNode, RunID: string(request.Ref.RunID), NodeID: string(request.Ref.NodeID), Award: *result.Claim, Bearer: result.Bearer})
+	fence, err := s.reconciledFence(ctx, authorized.Target.Team, result)
 	if err != nil {
 		return controllerwire.ReconcileResponse{}, err
 	}
-	response.Claim = &claim
+	response.Fence = &fence
 	return response, nil
 }
 

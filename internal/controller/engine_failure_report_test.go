@@ -21,14 +21,14 @@ func TestEngineReportedFailureReachesRecovery(t *testing.T) {
 	engineAcceptedFixturePlan(t, server, "a", "run", "job", "recovery")
 	engineSQL(t, server.Store, `INSERT INTO nodes(team,run_id,node_id,status,spec_json,execution_json) VALUES ('a','run','recovery','pending',?,?)`, []byte(`{"id":"recovery","on_failure_of":"job"}`), []byte(`{}`))
 	claim, err := server.ReconcileJob(t.Context(), owner, controllerwire.ReconcileRequest{Policy: "none"})
-	if err != nil || claim.Claim == nil {
+	if err != nil || claim.Fence == nil {
 		t.Fatalf("claim: %+v, %v", claim, err)
 	}
-	principal, err := server.Store.AsOperator().LookupCapability(t.Context(), sha256.Sum256([]byte(claim.Claim.Capability)))
+	principal, err := server.Store.AsOperator().LookupCapability(t.Context(), sha256.Sum256([]byte(claim.Fence.Capability)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	executor := capability.Authorized{Principal: principal, Binding: claim.Claim.Binding, Target: owner.Target}
+	executor := capability.Authorized{Principal: principal, Binding: claim.Fence.Binding, Target: owner.Target}
 	engineAdmitExecution(t, server.Store, executor.Principal)
 	if _, err := server.TransitionJob(t.Context(), executor, controllerwire.JobTransitionRequest{To: "running", Cause: "start", SourceAttempt: new(int64(0))}); err != nil {
 		t.Fatal(err)
@@ -60,7 +60,7 @@ func TestEngineReportedFailureReachesRecovery(t *testing.T) {
 	if err != nil || !replayed.Replayed || replayed.StateSeq != first.StateSeq {
 		t.Fatalf("replay: %+v, %v", replayed, err)
 	}
-	owner.Target.SourceGeneration = claim.Claim.Binding.Generation
+	owner.Target.SourceGeneration = claim.Fence.Binding.Generation
 	failure, err := server.readFailure(t.Context(), owner)
 	want := &nodewire.JobFailure{Job: "job", Stage: "step:verify", Error: &apierr.Error{Code: "future_failure", Message: "masked failure", Hint: "retry verification", Details: map[string]any{"exit_code": float64(7)}}}
 	if err != nil || !reflect.DeepEqual(failure, want) {

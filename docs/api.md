@@ -175,15 +175,8 @@ original seal's identity to match the new run ID. Retrying a run whose
 changes were never stored. The field is omitted for other runs, including runs
 recorded before it existed.
 
-An owner that only needs the job lease can send
-`X-Sparkwing-Reconcile-Award-Format: fence-v1` on a job reconcile request.
-When the controller makes an execution award in that format, it sends
-`X-Sparkwing-Reconcile-Award: fence-v1` and returns `fence` with the private
-bearer, binding and lease expiry. The body identifies the award format even
-when a proxy removes the response header. Older controllers return the full
-`claim` with its accepted spec and plan. A request without a supported format
-also gets the full award. Authentication and the lease binding apply to both
-formats.
+A reconcile that awards execution returns `fence` with the private bearer,
+binding and lease expiry.
 
 A run that a managed Git hook starts sends `X-Sparkwing-Gate-Hook` with
 `pre-commit`, `pre-push` or `post-commit` on local intake. The controller seals

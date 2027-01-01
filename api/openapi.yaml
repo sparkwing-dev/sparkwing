@@ -3707,10 +3707,6 @@ components:
     internal.controllerwire.ReconcileResponse:
       additionalProperties: true
       properties:
-        claim:
-          anyOf:
-            - $ref: '#/components/schemas/internal.controllerwire.ClaimedUnit'
-            - type: "null"
         fence:
           anyOf:
             - $ref: '#/components/schemas/internal.controllerwire.ReconcileFence'
@@ -7341,35 +7337,15 @@ components:
     internal.runstate.AcquireSlotResponse:
       additionalProperties: true
       properties:
-        DriftNote:
-          type: string
         FailureReason:
           type: string
         HolderID:
           type: string
-        Holders:
-          anyOf:
-            - items:
-                $ref: '#/components/schemas/internal.runstate.ConcurrencyHolder'
-              type: array
-            - type: "null"
         Kind:
           type: string
         LeaseExpiresAt:
           format: date-time
           type: string
-        Position:
-          type: integer
-        PreviousCapacity:
-          type: integer
-        QueueLength:
-          type: integer
-        SupersededIDs:
-          anyOf:
-            - items:
-                type: string
-              type: array
-            - type: "null"
         expected_p99_ms:
           type: integer
         sample_count:
@@ -7379,12 +7355,6 @@ components:
         - Kind
         - HolderID
         - LeaseExpiresAt
-        - SupersededIDs
-        - PreviousCapacity
-        - DriftNote
-        - Position
-        - QueueLength
-        - Holders
       type: object
       x-sparkwing-go-type: runstate.AcquireSlotResponse
     internal.runstate.Actor:
@@ -7472,45 +7442,6 @@ components:
         - Generation
       type: object
       x-sparkwing-go-type: runstate.CapacityBinding
-    internal.runstate.ConcurrencyHolder:
-      additionalProperties: true
-      properties:
-        ClaimedAt:
-          format: date-time
-          type: string
-        Cost:
-          type: integer
-        DeclaredCapacity:
-          type: integer
-        HolderID:
-          type: string
-        Key:
-          type: string
-        LeaseExpiresAt:
-          format: date-time
-          type: string
-        NodeID:
-          type: string
-        QueueArrivedAt:
-          format: date-time
-          type: string
-        RunID:
-          type: string
-        Superseded:
-          type: boolean
-      required:
-        - Key
-        - HolderID
-        - RunID
-        - NodeID
-        - ClaimedAt
-        - QueueArrivedAt
-        - LeaseExpiresAt
-        - Superseded
-        - Cost
-        - DeclaredCapacity
-      type: object
-      x-sparkwing-go-type: runstate.ConcurrencyHolder
     internal.runstate.LocalPublication:
       additionalProperties: true
       properties:
@@ -14934,13 +14865,6 @@ paths:
           required: true
           schema:
             type: string
-        - description: An owner that needs only the job lease fence may request this format. Without a supported format, the controller returns the full claim.
-          in: header
-          name: X-Sparkwing-Reconcile-Award-Format
-          schema:
-            enum:
-              - fence-v1
-            type: string
       requestBody:
         content:
           application/json:
@@ -14954,13 +14878,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/internal.controllerwire.ReconcileResponse'
           description: Successful response.
-          headers:
-            X-Sparkwing-Reconcile-Award:
-              description: Informational marker for an execution award returned in the fence field. Clients select the award format from the response body.
-              schema:
-                enum:
-                  - fence-v1
-                type: string
         default:
           content:
             application/json:

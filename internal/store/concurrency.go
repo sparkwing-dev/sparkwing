@@ -172,8 +172,6 @@ func (t *Tenant) acquireConcurrencySlotTx(ctx context.Context, tx *storeTx, req 
 	now := tx.now(ctx)
 	nowNS := now.UnixNano()
 
-	driftNote := ""
-	prevCap := 0
 	var existingCap int
 	err = tx.QueryRowContext(
 		ctx,
@@ -204,11 +202,6 @@ func (t *Tenant) acquireConcurrencySlotTx(ctx context.Context, tx *storeTx, req 
 		return runstate.AcquireSlotResponse{}, err
 	default:
 		if existingCap != req.Capacity {
-			prevCap = existingCap
-			driftNote = fmt.Sprintf(
-				"concurrency key %q capacity changed %d -> %d (latest-wins; previous writer was preserved in previous_capacity)",
-				req.Key, existingCap, req.Capacity,
-			)
 			if _, err := tx.execContext(
 				ctx,
 				`UPDATE concurrency_entries
@@ -266,11 +259,9 @@ func (t *Tenant) acquireConcurrencySlotTx(ctx context.Context, tx *storeTx, req 
 			return runstate.AcquireSlotResponse{}, err
 		}
 		return runstate.AcquireSlotResponse{
-			Kind:             runstate.AcquireGranted,
-			HolderID:         req.HolderID,
-			LeaseExpiresAt:   time.Unix(0, newExpires),
-			PreviousCapacity: prevCap,
-			DriftNote:        driftNote,
+			Kind:           runstate.AcquireGranted,
+			HolderID:       req.HolderID,
+			LeaseExpiresAt: time.Unix(0, newExpires),
 		}, nil
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -299,20 +290,18 @@ func (t *Tenant) acquireConcurrencySlotTx(ctx context.Context, tx *storeTx, req 
 			return runstate.AcquireSlotResponse{}, err
 		}
 		return runstate.AcquireSlotResponse{
-			Kind:             runstate.AcquireGranted,
-			HolderID:         req.HolderID,
-			LeaseExpiresAt:   time.Unix(0, expiresNS),
-			PreviousCapacity: prevCap,
-			DriftNote:        driftNote,
+			Kind:           runstate.AcquireGranted,
+			HolderID:       req.HolderID,
+			LeaseExpiresAt: time.Unix(0, expiresNS),
 		}, nil
 	}
 
 	switch policy {
 	case onLimitSkip:
-		return runstate.AcquireSlotResponse{Kind: runstate.AcquireSkipped, PreviousCapacity: prevCap, DriftNote: driftNote}, nil
+		return runstate.AcquireSlotResponse{Kind: runstate.AcquireSkipped}, nil
 
 	case onLimitFail:
-		return runstate.AcquireSlotResponse{Kind: runstate.AcquireFailed, PreviousCapacity: prevCap, DriftNote: driftNote}, nil
+		return runstate.AcquireSlotResponse{Kind: runstate.AcquireFailed}, nil
 
 	case onLimitCancelOthers:
 		var supersededIDs []string
@@ -342,12 +331,9 @@ func (t *Tenant) acquireConcurrencySlotTx(ctx context.Context, tx *storeTx, req 
 			return runstate.AcquireSlotResponse{}, err
 		}
 		return runstate.AcquireSlotResponse{
-			Kind:             runstate.AcquireCancellingOthers,
-			HolderID:         req.HolderID,
-			LeaseExpiresAt:   time.Unix(0, expiresNS),
-			SupersededIDs:    supersededIDs,
-			PreviousCapacity: prevCap,
-			DriftNote:        driftNote,
+			Kind:           runstate.AcquireCancellingOthers,
+			HolderID:       req.HolderID,
+			LeaseExpiresAt: time.Unix(0, expiresNS),
 		}, nil
 
 	case onLimitQueue:
@@ -368,29 +354,7 @@ func (t *Tenant) acquireConcurrencySlotTx(ctx context.Context, tx *storeTx, req 
 		}, arrivedNS, now.Add(req.Lease).UnixNano()); err != nil {
 			return runstate.AcquireSlotResponse{}, err
 		}
-		var position, queueLen int
-		if err := tx.QueryRowContext(
-			ctx,
-			`SELECT COUNT(*) FROM concurrency_waiters WHERE team = ? AND key = ? AND policy = ? AND arrived_at < ?`,
-			string(t.team), req.Key, onLimitQueue, arrivedNS,
-		).Scan(&position); err != nil {
-			return runstate.AcquireSlotResponse{}, err
-		}
-		if err := tx.QueryRowContext(
-			ctx,
-			`SELECT COUNT(*) FROM concurrency_waiters WHERE team = ? AND key = ? AND policy = ?`,
-			string(t.team), req.Key, onLimitQueue,
-		).Scan(&queueLen); err != nil {
-			return runstate.AcquireSlotResponse{}, err
-		}
-		return runstate.AcquireSlotResponse{
-			Kind:             runstate.AcquireQueued,
-			PreviousCapacity: prevCap,
-			DriftNote:        driftNote,
-			Position:         position,
-			QueueLength:      queueLen,
-			Holders:          admissionHolders(acct.holders),
-		}, nil
+		return runstate.AcquireSlotResponse{Kind: runstate.AcquireQueued}, nil
 	}
 }
 
@@ -1162,12 +1126,4 @@ func nodeIDOrDash(nodeID string) string {
 		return "-"
 	}
 	return nodeID
-}
-
-func admissionHolders(rows []ConcurrencyHolder) []runstate.ConcurrencyHolder {
-	var holders []runstate.ConcurrencyHolder
-	for _, h := range rows {
-		holders = append(holders, h.ConcurrencyHolder)
-	}
-	return holders
 }

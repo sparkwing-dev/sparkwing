@@ -287,11 +287,11 @@ func exerciseLocalRun(t *testing.T, options client.EngineOptions, admitted contr
 		t.Fatal("run start:", err)
 	}
 	claim, err := ownerEngine.ReconcileJob(ctx, admitted.RunID, "build", controllerwire.ReconcileRequest{Policy: string(runstate.SourceNone)})
-	if err != nil || claim.Claim == nil {
+	if err != nil || claim.Fence == nil {
 		t.Fatalf("node claim: %+v: %v", claim, err)
 	}
 	nodeOptions := options
-	nodeOptions.Bearer = func(context.Context) (string, error) { return claim.Claim.Capability, nil }
+	nodeOptions.Bearer = func(context.Context) (string, error) { return claim.Fence.Capability, nil }
 	node, err := client.NewNodeHostClient(nodeOptions, admitted.RunID, "build")
 	if err != nil {
 		t.Fatal(err)
@@ -302,7 +302,7 @@ func exerciseLocalRun(t *testing.T, options client.EngineOptions, admitted contr
 		}
 	})
 	ref := runspec.NodeRef{RunID: runspec.RunID(admitted.RunID), NodeID: "build"}
-	if decision, err := node.MayStart(ctx, runstate.CapacityBinding{RunID: admitted.RunID, NodeID: "build", Generation: claim.Claim.Binding.Generation}, runstate.Actor{}); err != nil || decision.Kind != runstate.AcquireGranted {
+	if decision, err := node.MayStart(ctx, runstate.CapacityBinding{RunID: admitted.RunID, NodeID: "build", Generation: claim.Fence.Binding.Generation}, runstate.Actor{}); err != nil || decision.Kind != runstate.AcquireGranted {
 		t.Fatalf("node admission: %+v: %v", decision, err)
 	}
 	started, err := node.TransitionNode(ctx, ref, runstate.Actor{}, runstate.NodeCommandPayload{To: runstate.NodeRunning, Cause: runstate.CauseStart, SourceAttempt: new(runspec.AttemptOrdinal)})

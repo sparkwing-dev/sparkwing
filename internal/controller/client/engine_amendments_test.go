@@ -11,7 +11,6 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
-	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
@@ -170,23 +169,20 @@ func TestEngineClientReconcilePreservesExecutionState(t *testing.T) {
 	}
 	job.Execution.Retry.Value = 5
 	job.Execution.Timeout.Value = time.Minute
-	claim := &controllerwire.ClaimedUnit{
-		Unit: capability.UnitNode, RunID: "r1", JobID: "build", UnitID: "unit-1", Capability: "private-award", Runner: nodewire.RunnerIdentity{Name: "granted-runner", Type: "agent", Labels: []string{"linux"}},
-		SourceGeneration: 3, OwnerDeadline: &now, AttemptDeadline: &now, ParentCapabilityExpiry: &now, LeaseExpiresAt: now,
-		Engine: &engineid.Identity{Version: "v1.2.3", ManifestDigest: "verified-manifest"}, Execution: &job.Execution,
-	}
-	claim.Request.Request.Source.Location = runspec.SourceLocation{RemoteURL: "https://example.com/team/repo.git", PipelineDir: "ci"}
-	claim.Request.Request.Git.SHA = "sealed-sha"
+	claim := &controllerwire.ReconcileFence{Unit: capability.UnitNode, RunID: "r1", JobID: "build", Capability: "private-award", LeaseExpiresAt: now}
 	for _, kind := range []string{"dispatch", "execute"} {
 		result := controllerwire.ReconcileResponse{Kind: kind, Job: job}
 		if kind == "execute" {
-			result.Claim = claim
+			result.Fence = claim
 		}
 		body, err := json.Marshal(result)
 		if err != nil {
 			t.Fatal(err)
 		}
 		c := testEngine(t, func(req *http.Request) (*http.Response, error) {
+			if got := req.Header.Get("X-Sparkwing-Reconcile-Award-Format"); got != "fence-v1" {
+				t.Errorf("award format header = %q; a v0.99.0 controller answers with a claim this client cannot read", got)
+			}
 			var input controllerwire.ReconcileRequest
 			if err := json.NewDecoder(req.Body).Decode(&input); err != nil || !input.MaterializeOnly || input.Policy != "memo" {
 				t.Fatalf("materialization request changed: %+v %v", input, err)
@@ -275,63 +271,5 @@ func TestEngineClientRecoveryPreservesAbsentFailure(t *testing.T) {
 		if _, err := c.ReadFailure(t.Context(), "r1", "j1", 2); err == nil {
 			t.Fatalf("accepted malformed failure %q", body)
 		}
-	}
-}
-
-func TestEngineClientReconcileSelectsAwardFromBody(t *testing.T) {
-	for _, test := range []struct {
-		name                                        string
-		requestFence, marked, fence, claim, refusal bool
-		kind                                        string
-	}{
-		{name: "full award without header", requestFence: true, claim: true, kind: "execute"},
-		{name: "full award with header", requestFence: true, marked: true, claim: true, kind: "execute"},
-		{name: "fence without header", requestFence: true, fence: true, kind: "execute"},
-		{name: "fence with header", requestFence: true, marked: true, fence: true, kind: "execute"},
-		{name: "unsolicited fence", fence: true, kind: "execute", refusal: true},
-		{name: "two awards", requestFence: true, fence: true, claim: true, kind: "execute", refusal: true},
-		{name: "fence on dispatch", requestFence: true, fence: true, kind: "dispatch", refusal: true},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			reply := controllerwire.ReconcileResponse{Kind: test.kind}
-			if test.fence {
-				reply.Fence = &controllerwire.ReconcileFence{Capability: "private-fence"}
-			}
-			if test.claim {
-				reply.Claim = &controllerwire.ClaimedUnit{Capability: "private-claim"}
-			}
-			body, err := json.Marshal(reply)
-			if err != nil {
-				t.Fatal(err)
-			}
-			c := testEngine(t, func(req *http.Request) (*http.Response, error) {
-				want := ""
-				if test.requestFence {
-					want = controllerwire.ReconcileFenceFormat
-				}
-				if got := req.Header.Get(controllerwire.ReconcileAwardRequestHeader); got != want {
-					t.Fatalf("request format %q, want %q", got, want)
-				}
-				response := engineResponse(http.StatusOK, string(body))
-				if test.marked {
-					response.Header.Set(controllerwire.ReconcileAwardResponseHeader, controllerwire.ReconcileFenceFormat)
-				}
-				return response, nil
-			})
-			got, err := c.ReconcileJob(t.Context(), "run", "job", controllerwire.ReconcileRequest{Policy: "none", FenceOnly: test.requestFence})
-			if test.refusal {
-				var failure *apierr.Error
-				if !errors.As(err, &failure) || failure.Code != apierr.ProtocolError {
-					t.Fatalf("inconsistent award should return a protocol error, got %v", err)
-				}
-				return
-			}
-			if err != nil || got.Kind != test.kind || (got.Fence != nil) != test.fence || (got.Claim != nil) != test.claim {
-				t.Fatalf("expected the award selected by the body: %v", err)
-			}
-			if test.fence && got.Fence.Capability != "private-fence" || test.claim && got.Claim.Capability != "private-claim" {
-				t.Fatal("reconcile lost the award bearer")
-			}
-		})
 	}
 }
