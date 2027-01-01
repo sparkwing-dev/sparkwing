@@ -45,6 +45,9 @@ func processTable(withSessions bool) ([]Info, error) {
 		}
 		processes = append(processes, process)
 	}
+	if len(processes) == 0 {
+		return nil, fmt.Errorf("no readable process stat under %s", procRoot)
+	}
 	return processes, nil
 }
 

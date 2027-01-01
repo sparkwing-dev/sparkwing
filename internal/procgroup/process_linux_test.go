@@ -131,6 +131,16 @@ func TestProcessTableRefusesAnUnreadableProcRoot(t *testing.T) {
 	}
 }
 
+func TestProcessTableRefusesAListingWithNothingReadable(t *testing.T) {
+	original := procRoot
+	t.Cleanup(func() { procRoot = original })
+	procRoot = t.TempDir()
+
+	if processes, err := processTable(true); err == nil || !strings.Contains(err.Error(), procRoot) {
+		t.Fatalf("listed %+v, %v; want an error naming %s", processes, err, procRoot)
+	}
+}
+
 func TestNativeProcessTableMatchesTheIdentityLookup(t *testing.T) {
 	processes, err := processTable(true)
 	if err != nil {
