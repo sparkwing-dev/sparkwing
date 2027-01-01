@@ -32,7 +32,7 @@ import (
 type Config struct {
 	ServiceName string
 
-	// TracesOnly leaves process logging and metrics untouched.
+	// TracesOnly leaves process logging untouched.
 	TracesOnly bool
 
 	Version string

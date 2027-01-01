@@ -1,10 +1,6 @@
-// Package services is the sparkwing SDK's sidecar-container helper:
-// start sidecars for a function, wait for readiness, and clean up services
-// whose startup succeeded on return, error, panic, or context cancellation.
-// Declared ports bind to 127.0.0.1. Services without a port use host networking.
-//
-// Leaf package: does not import sparkwing/ proper. Shell-outs are
-// context-aware.
+// Package services starts sidecar containers with [Start], which waits for
+// them to be ready, and removes them with [Stop]. A declared port binds to
+// 127.0.0.1. A service without a port uses host networking.
 package services
 
 import (

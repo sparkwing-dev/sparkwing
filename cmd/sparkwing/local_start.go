@@ -56,6 +56,7 @@ func ensureLocalController(ctx context.Context, home string, resolve func(contex
 
 const localRunnerStatusPoll = 100 * time.Millisecond
 
+// safety: a controller that predates runner reporting leaves Runner empty, which must not refuse its runs.
 func localRunnerUnavailable(ctx context.Context, status func(context.Context) (wingd.LocalStatus, error)) (*apierr.Error, error) {
 	poll := time.NewTicker(localRunnerStatusPoll)
 	defer poll.Stop()
