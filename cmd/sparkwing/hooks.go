@@ -33,7 +33,6 @@ var startupGateHook runspec.Hook
 
 // safety: the marker leaves the environment before anything runs,
 // so no controller, runner, snapshot or child inherits it.
-// An unknown value is ignored.
 func takeGateHook() (runspec.Hook, error) {
 	value := runspec.Hook(os.Getenv(gateHookVar))
 	if err := os.Unsetenv(gateHookVar); err != nil {
