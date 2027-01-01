@@ -107,9 +107,5 @@ func executeDashboard(ctx context.Context, inv clisurface.Invocation, services d
 	if err != nil {
 		return result, err
 	}
-	result = localStatusResult("dashboard", action, status)
-	if action == "status" {
-		result.Warning = olderDashboardWarning(services.options.Home)
-	}
-	return result, nil
+	return localStatusResult("dashboard", action, status), nil
 }
