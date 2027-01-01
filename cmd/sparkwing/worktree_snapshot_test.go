@@ -65,9 +65,6 @@ func TestCaptureWorktreeSnapshotPreservesExactWorkingTreeWithoutMutatingReposito
 	}
 	defer func() { _ = snapshot.close() }()
 
-	if snapshot.BaseSHA != strings.TrimSpace(headBefore) {
-		t.Fatalf("base SHA = %q, want %q", snapshot.BaseSHA, strings.TrimSpace(headBefore))
-	}
 	if runtime.GOOS != "windows" {
 		info, err := os.Stat(snapshot.tempDir)
 		if err != nil {
@@ -77,8 +74,8 @@ func TestCaptureWorktreeSnapshotPreservesExactWorkingTreeWithoutMutatingReposito
 			t.Fatalf("snapshot workspace mode = %v", info.Mode().Perm())
 		}
 	}
-	if snapshot.SHA == snapshot.BaseSHA || snapshot.Size == 0 || snapshot.FileCount == 0 {
-		t.Fatalf("invalid snapshot metadata: %+v", snapshot)
+	if snapshot.SHA == strings.TrimSpace(headBefore) {
+		t.Fatal("the snapshot is HEAD, without the working tree changes")
 	}
 	if got := runSnapshotGit(t, repo, "rev-parse", "HEAD"); got != headBefore {
 		t.Fatalf("HEAD changed: got %q want %q", got, headBefore)
@@ -105,7 +102,7 @@ func TestCaptureWorktreeSnapshotPreservesExactWorkingTreeWithoutMutatingReposito
 	if got := strings.Fields(runSnapshotGit(t, checkout, "rev-list", "--all")); len(got) != 1 || got[0] != snapshot.SHA {
 		t.Fatalf("snapshot history = %q, want only %s", got, snapshot.SHA)
 	}
-	if testgit.Command("git", "-C", checkout, "cat-file", "-e", snapshot.BaseSHA+"^{commit}").Run() == nil {
+	if testgit.Command("git", "-C", checkout, "cat-file", "-e", strings.TrimSpace(headBefore)+"^{commit}").Run() == nil {
 		t.Fatal("source HEAD history entered the snapshot bundle")
 	}
 	if testgit.Command("git", "-C", checkout, "cat-file", "-e", deletedBlob+"^{blob}").Run() == nil {
@@ -395,44 +392,6 @@ func assertSnapshotFile(t *testing.T, root, name, want string) {
 	}
 	if string(got) != want {
 		t.Fatalf("%s = %q, want %q", name, got, want)
-	}
-}
-
-func TestCaptureWorktreeSnapshotRecordsTheBaselineTheBranchForkedFrom(t *testing.T) {
-	repo := initSnapshotRepo(t)
-	writeSnapshotFile(t, repo, "tracked.txt", "base\n", 0o644)
-	runSnapshotGit(t, repo, "add", ".")
-	runSnapshotGit(t, repo, "commit", "-m", "base")
-	forkPoint := strings.TrimSpace(runSnapshotGit(t, repo, "rev-parse", "HEAD"))
-
-	snapshot, err := captureWorktreeSnapshot(context.Background(), gitcontrol.Env(os.Environ()), repo, nil)
-	if err != nil {
-		t.Fatalf("captureWorktreeSnapshot: %v", err)
-	}
-	if snapshot.Baseline != (bincache.WorkspaceBaseline{}) {
-		t.Fatalf("a repository with no origin recorded baseline %+v", snapshot.Baseline)
-	}
-	if err := snapshot.close(); err != nil {
-		t.Fatal(err)
-	}
-
-	runSnapshotGit(t, repo, "update-ref", "refs/remotes/origin/main", forkPoint)
-	writeSnapshotFile(t, repo, "tracked.txt", "branch\n", 0o644)
-	runSnapshotGit(t, repo, "add", ".")
-	runSnapshotGit(t, repo, "commit", "-m", "branch")
-	writeSnapshotFile(t, repo, "uncommitted.txt", "edit\n", 0o644)
-
-	snapshot, err = captureWorktreeSnapshot(context.Background(), gitcontrol.Env(os.Environ()), repo, nil)
-	if err != nil {
-		t.Fatalf("captureWorktreeSnapshot: %v", err)
-	}
-	defer func() { _ = snapshot.close() }()
-	want := bincache.WorkspaceBaseline{Ref: "origin/main", SHA: forkPoint}
-	if snapshot.Baseline != want {
-		t.Fatalf("baseline = %+v, want %+v", snapshot.Baseline, want)
-	}
-	if snapshot.Baseline.SHA == snapshot.BaseSHA {
-		t.Fatalf("baseline %s is the branch tip, not the fork point", snapshot.Baseline.SHA)
 	}
 }
 

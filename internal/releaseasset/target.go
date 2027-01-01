@@ -73,19 +73,3 @@ func Names() []string {
 	sort.Strings(names)
 	return names
 }
-
-// ParseName resolves an exact member of the official release asset set.
-func ParseName(name string) (Target, error) {
-	for binary, operatingSystems := range supportedPlatforms {
-		for goos, architectures := range operatingSystems {
-			for goarch := range architectures {
-				target := Target{Binary: binary, GOOS: goos, GOARCH: goarch}
-				candidate, err := target.Name()
-				if err == nil && candidate == name {
-					return target, nil
-				}
-			}
-		}
-	}
-	return Target{}, fmt.Errorf("%q is not an official Sparkwing release asset", name)
-}

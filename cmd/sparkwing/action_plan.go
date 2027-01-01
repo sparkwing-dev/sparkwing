@@ -355,11 +355,6 @@ func planError(pipeline string, err error) error {
 	return fmt.Errorf("%s: %w", pipeline, err)
 }
 
-func isInvalidArgs(err error) bool {
-	var perr *apierr.Error
-	return errors.As(err, &perr) && perr.Code == apierr.InvalidArgs
-}
-
 func previewPlan(p planned, startAt, stopAt string) (planPreviewDoc, error) {
 	doc := planPreviewDoc{Pipeline: p.pipeline, ResolvedArgs: p.args, StartAt: startAt, StopAt: stopAt}
 	if err := checkStepRange(p.doc, startAt, stopAt); err != nil {

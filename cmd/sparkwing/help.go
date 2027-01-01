@@ -11,33 +11,15 @@ import (
 	"text/tabwriter"
 )
 
-type FlagType string
-
-const (
-	FlagString      FlagType = "string"
-	FlagBool        FlagType = "bool"
-	FlagInt         FlagType = "int"
-	FlagDuration    FlagType = "duration"
-	FlagStringSlice FlagType = "stringSlice"
-)
-
 type FlagSpec struct {
 	Name     string
 	Short    string
 	Argument string
 	Desc     string
-	Group    string
 
 	Required      bool
-	RequiredWhen  string
 	RequiresFlags []string
 	ConflictsWith []string
-
-	Default string
-
-	Type FlagType
-
-	Hidden bool
 
 	Hot bool
 }
@@ -68,45 +50,22 @@ type Command struct {
 	// ShowAll renders Details and every flag, as --help-all asks.
 	ShowAll bool
 
-	SubcommandOrder    []string
-	SubcommandOptional bool
-
 	PosArgs     []PosArg
 	Flags       []FlagSpec
 	Examples    []Example
-	GroupOrder  []string
 	UsageSuffix string
 
 	Hidden bool
-
-	HideFromComplete bool
-
-	// ReachesController marks a verb that can act on a controller or a
-	// profile's remote backends. It reaches one only when --profile names
-	// it on that invocation, so every such verb must accept --profile.
-	ReachesController bool
 }
 
 var helpFlag = FlagSpec{
 	Name:  "help",
 	Short: "h",
-	Desc:  "Show help for this command (including hidden flags) and exit",
-	Group: "Other",
+	Desc:  "Show help for this command and exit",
 	Hot:   true,
 }
 
 var errHelpRequested = errors.New("help requested")
-
-func (c Command) declaredFlags() map[string]bool {
-	if len(c.Flags) == 0 {
-		return nil
-	}
-	out := make(map[string]bool, len(c.Flags))
-	for _, f := range c.Flags {
-		out[f.Name] = true
-	}
-	return out
-}
 
 func PrintHelp(cmd Command, w io.Writer) {
 	printHelpWithFlags(cmd, w, visibleFlagsForHelp(cmd, !cmd.ShowAll))
@@ -130,11 +89,7 @@ func printHelpWithFlags(cmd Command, w io.Writer, flags []FlagSpec) {
 		fmt.Fprint(w, " ", name)
 	}
 	if len(visible) > 0 {
-		if cmd.SubcommandOptional {
-			fmt.Fprint(w, " [<subcommand>]")
-		} else {
-			fmt.Fprint(w, " <subcommand>")
-		}
+		fmt.Fprint(w, " <subcommand>")
 	}
 	if len(cmd.Flags) > 0 || len(visible) == 0 {
 		fmt.Fprint(w, " [flags]")
@@ -257,12 +212,9 @@ func formatFlagLHS(f FlagSpec) string {
 
 func formatFlagTags(f FlagSpec) string {
 	var parts []string
-	switch {
-	case f.Required:
+	if f.Required {
 		parts = append(parts, "[required]")
-	case f.RequiredWhen != "":
-		parts = append(parts, "[required "+f.RequiredWhen+"]")
-	default:
+	} else {
 		parts = append(parts, "[optional]")
 	}
 	if len(f.RequiresFlags) > 0 {
@@ -271,52 +223,16 @@ func formatFlagTags(f FlagSpec) string {
 	if len(f.ConflictsWith) > 0 {
 		parts = append(parts, "(vs --"+strings.Join(f.ConflictsWith, ", --")+")")
 	}
-	if f.Default != "" {
-		parts = append(parts, "(default: "+f.Default+")")
-	}
 	return strings.Join(parts, " ")
 }
 
 func visibleSubcommands(parent Command) []SubcommandRef {
-	return filterSubcommands(parent, false)
-}
-
-func completableSubcommands(parent Command) []SubcommandRef {
-	return filterSubcommands(parent, true)
-}
-
-func filterSubcommands(parent Command, dropHideFromComplete bool) []SubcommandRef {
 	kids := childCommands(parent.Path)
-	byName := make(map[string]*Command, len(kids))
-	for _, c := range kids {
-		byName[commandLeafName(c.Path)] = c
-	}
-
 	out := make([]SubcommandRef, 0, len(kids))
-	emitted := make(map[string]bool, len(kids))
-	emit := func(c *Command) {
-		name := commandLeafName(c.Path)
-		if emitted[name] {
-			return
-		}
-		emitted[name] = true
-
-		if c.Hidden {
-			return
-		}
-		if dropHideFromComplete && c.HideFromComplete {
-			return
-		}
-		out = append(out, SubcommandRef{Name: name, Synopsis: c.Synopsis, Section: commandSections[c.Path]})
-	}
-
-	for _, name := range parent.SubcommandOrder {
-		if c, ok := byName[name]; ok {
-			emit(c)
-		}
-	}
 	for _, c := range kids {
-		emit(c)
+		if !c.Hidden {
+			out = append(out, SubcommandRef{Name: commandLeafName(c.Path), Synopsis: c.Synopsis, Section: commandSections[c.Path]})
+		}
 	}
 	return out
 }
@@ -380,9 +296,6 @@ func visibleFlagsForHelp(cmd Command, hotOnly bool) []FlagSpec {
 	}
 	var out []FlagSpec
 	for _, f := range cmd.Flags {
-		if f.Hidden {
-			continue
-		}
 		if hotOnly && hasHot && !f.Hot {
 			continue
 		}

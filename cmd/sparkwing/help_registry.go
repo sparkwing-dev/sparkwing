@@ -55,9 +55,6 @@ func surfaceHelp(surface clisurface.Command) Command {
 			spec.Desc = "Controller credential."
 		}
 		command.Flags = append(command.Flags, spec)
-		if flag.Name == "profile" {
-			command.ReachesController = true
-		}
 	}
 	return command
 }
@@ -67,7 +64,6 @@ func surfaceFlag(path string, flag clisurface.Flag) FlagSpec {
 		Name: flag.Name, Short: flag.Short, Argument: flag.Argument,
 		Desc: flag.Meaning, Required: flag.Required,
 		RequiresFlags: flag.Requires, ConflictsWith: flag.Conflicts,
-		Type: FlagString,
 	}
 	if spec.Desc == "" {
 		spec.Desc = commandFlagDescriptions[path+" --"+flag.Name]
@@ -84,16 +80,8 @@ func surfaceFlag(path string, flag clisurface.Flag) FlagSpec {
 	if flag.HasMinimum && flag.Name != "limit" {
 		spec.Desc += fmt.Sprintf(" Must be at least %d.", flag.Minimum)
 	}
-	switch {
-	case flag.Argument == "":
-		spec.Type = FlagBool
-	case flag.Repeatable:
-		spec.Type = FlagStringSlice
+	if flag.Argument != "" && flag.Repeatable {
 		spec.Desc += " Repeatable; comma-separated values are accepted."
-	case flag.Argument == "N" || flag.Argument == "START_LINE":
-		spec.Type = FlagInt
-	case flag.Argument == "DURATION":
-		spec.Type = FlagDuration
 	}
 	return spec
 }

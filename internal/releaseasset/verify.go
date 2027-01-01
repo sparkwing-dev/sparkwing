@@ -14,11 +14,9 @@ import (
 // Verified is an asset whose bytes match both trusted signatures and the
 // signed checksum manifest. Callers cannot construct this capability.
 type Verified struct {
-	name              string
-	bytes             []byte
-	digest            string
-	manifest          []byte
-	manifestSignature []byte
+	name   string
+	bytes  []byte
+	digest string
 }
 
 // Name returns the authenticated release asset name.
@@ -29,12 +27,6 @@ func (asset Verified) Bytes() []byte { return bytes.Clone(asset.bytes) }
 
 // Digest returns the authenticated lowercase SHA-256 digest.
 func (asset Verified) Digest() string { return asset.digest }
-
-// Manifest returns a copy of the signed release manifest.
-func (asset Verified) Manifest() []byte { return bytes.Clone(asset.manifest) }
-
-// ManifestSignature returns a copy of the trusted manifest signature.
-func (asset Verified) ManifestSignature() []byte { return bytes.Clone(asset.manifestSignature) }
 
 // Verify requires one trusted key to sign both the manifest and asset bytes.
 func Verify(publicKeys []ed25519.PublicKey, manifest, manifestSignature []byte, target Target, asset, assetSignature []byte) (Verified, error) {
@@ -76,11 +68,9 @@ func verifyWithKey(publicKey ed25519.PublicKey, manifest, manifestSignature []by
 		asset = bytes.Clone(asset)
 	}
 	return Verified{
-		name:              name,
-		bytes:             asset,
-		digest:            digest,
-		manifest:          bytes.Clone(manifest),
-		manifestSignature: bytes.Clone(manifestSignature),
+		name:   name,
+		bytes:  asset,
+		digest: digest,
 	}, nil
 }
 

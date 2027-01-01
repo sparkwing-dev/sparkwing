@@ -129,7 +129,7 @@ func runInternalCompleteFlags(w io.Writer, args []string) error {
 			continue
 		}
 		for _, f := range visibleFlagsForHelp(cmd, false) {
-			desc := requirementTag(f.Required, f.RequiredWhen, false) + f.Desc
+			desc := requirementTag(f.Required, false) + f.Desc
 			desc = strings.ReplaceAll(desc, "\t", " ")
 			fmt.Fprintf(w, "--%s\t%s\n", f.Name, desc)
 		}
@@ -138,15 +138,10 @@ func runInternalCompleteFlags(w io.Writer, args []string) error {
 	return nil
 }
 
-func requirementTag(required bool, requiredWhen string, pipelineArg bool) string {
-	var req string
-	switch {
-	case required:
+func requirementTag(required, pipelineArg bool) string {
+	req := "optional"
+	if required {
 		req = "required"
-	case requiredWhen != "":
-		req = "conditional"
-	default:
-		req = "optional"
 	}
 	if pipelineArg {
 		return "[arg, " + req + "] "
@@ -174,7 +169,7 @@ func runInternalCompletePipelineFlags(w io.Writer, args []string) error {
 			if body == "" {
 				body = a.Type
 			}
-			desc := requirementTag(a.Required, "", true) + body
+			desc := requirementTag(a.Required, true) + body
 			desc = strings.ReplaceAll(desc, "\t", " ")
 			fmt.Fprintf(w, "--%s\t%s\n", a.Name, desc)
 		}
@@ -241,7 +236,7 @@ func runInternalCompleteVerbs(w io.Writer, args []string) error {
 	if !ok {
 		return nil
 	}
-	for _, s := range completableSubcommands(cmd) {
+	for _, s := range visibleSubcommands(cmd) {
 		fmt.Fprintf(w, "%s\t%s\n",
 			strings.ReplaceAll(s.Name, "\t", " "),
 			strings.ReplaceAll(s.Synopsis, "\t", " "))
@@ -335,7 +330,7 @@ func parentCommands() map[string]Command {
 }
 
 func topLevelSubcommands() []SubcommandRef {
-	return completableSubcommands(cmdSparkwing)
+	return visibleSubcommands(cmdSparkwing)
 }
 
 func parentNames() []string {
@@ -696,7 +691,7 @@ end
 	b.WriteString("\n# Verbs under parent commands.\n")
 	for _, parent := range parentNames() {
 		parentCmd := parentCommands()[parent]
-		for _, s := range completableSubcommands(parentCmd) {
+		for _, s := range visibleSubcommands(parentCmd) {
 			fmt.Fprintf(&b,
 				"complete -c sparkwing -f -n '__fish_seen_subcommand_from %s' -a %q -d %q\n",
 				parent, s.Name, s.Synopsis)
@@ -722,11 +717,8 @@ end
 		}
 		for _, f := range flags {
 			desc := f.Desc
-			switch {
-			case f.Required:
+			if f.Required {
 				desc = "[required] " + desc
-			case f.RequiredWhen != "":
-				desc = "[conditional] " + desc
 			}
 			line := fmt.Sprintf(
 				"complete -c sparkwing -n '__sparkwing_has_path %s' -l %s",

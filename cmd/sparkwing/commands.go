@@ -63,13 +63,9 @@ type FlagJSON struct {
 	Short         string   `json:"short,omitempty"`
 	Argument      string   `json:"argument,omitempty"`
 	Desc          string   `json:"description"`
-	Group         string   `json:"group,omitempty"`
-	Default       string   `json:"default,omitempty"`
 	Required      bool     `json:"required,omitempty"`
-	RequiredWhen  string   `json:"required_when,omitempty"`
 	RequiresFlags []string `json:"requires_flags,omitempty"`
 	ConflictsWith []string `json:"conflicts_with,omitempty"`
-	Hidden        bool     `json:"hidden,omitempty"`
 }
 
 type ExampleJSON struct {
@@ -93,18 +89,12 @@ func toCommandJSON(c *Command) CommandJSON {
 		out.PosArgs = append(out.PosArgs, PosArgJSON(p))
 	}
 	for _, f := range c.Flags {
-		if f.Hidden {
-			continue
-		}
 		out.Flags = append(out.Flags, FlagJSON{
 			Name:          f.Name,
 			Short:         f.Short,
 			Argument:      f.Argument,
 			Desc:          f.Desc,
-			Group:         f.Group,
-			Default:       f.Default,
 			Required:      f.Required,
-			RequiredWhen:  f.RequiredWhen,
 			RequiresFlags: f.RequiresFlags,
 			ConflictsWith: f.ConflictsWith,
 		})
@@ -337,15 +327,8 @@ func writeCommandSection(b *strings.Builder, c CommandJSON, withSubcommands bool
 					name += " " + f.Argument
 				}
 				desc := f.Desc
-				var extra []string
 				if f.Required {
-					extra = append(extra, "required")
-				}
-				if f.Default != "" {
-					extra = append(extra, "default: "+f.Default)
-				}
-				if len(extra) > 0 {
-					desc += " (" + strings.Join(extra, "; ") + ")"
+					desc += " (required)"
 				}
 				b.WriteString("| `" + cell(name) + "` | " + cell(desc) + " |\n")
 			}

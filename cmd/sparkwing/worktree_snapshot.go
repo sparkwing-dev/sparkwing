@@ -46,13 +46,8 @@ var defaultWorktreeSnapshotLimits = worktreeSnapshotLimits{
 type worktreeSnapshot struct {
 	selectedRef string
 	RepoRoot    string
-	BaseSHA     string
-	Baseline    bincache.WorkspaceBaseline
 	SHA         string
 	BundlePath  string
-	FileCount   int
-	Size        int64
-	BundleSize  int64
 	tempDir     string
 	environment []string
 }
@@ -138,9 +133,7 @@ func captureSnapshot(ctx context.Context, env []string, start string, limits wor
 	}
 	snapshot := &worktreeSnapshot{
 		RepoRoot:    repoRoot,
-		BaseSHA:     baseSHA,
 		selectedRef: selectedRef,
-		Baseline:    resolveSnapshotBaseline(ctx, env, repoRoot),
 		tempDir:     tempDir,
 		environment: env,
 	}
@@ -201,8 +194,7 @@ func captureSnapshot(ctx context.Context, env []string, start string, limits wor
 	if err := rejectSecretShapedFiles(ctx, env, gitDir, tree, baseSHA, allowedSecretFiles); err != nil {
 		return fail(err)
 	}
-	fileCount, sourceBytes, err := measureSnapshotTree(ctx, env, gitDir, tree, limits)
-	if err != nil {
+	if err := measureSnapshotTree(ctx, env, gitDir, tree, limits); err != nil {
 		return fail(err)
 	}
 	sha, err := commitSnapshotTree(ctx, repoRoot, tree, objectEnv)
@@ -226,9 +218,6 @@ func captureSnapshot(ctx context.Context, env []string, start string, limits wor
 	}
 	snapshot.SHA = sha
 	snapshot.BundlePath = bundlePath
-	snapshot.Size = sourceBytes
-	snapshot.BundleSize = info.Size()
-	snapshot.FileCount = fileCount
 	return snapshot, nil
 }
 
@@ -262,7 +251,6 @@ func (s *worktreeSnapshot) includeRevisions(ctx context.Context, remote string, 
 	if info.Size() > maxWorktreeSnapshotBytes {
 		return fmt.Errorf("working-tree snapshot bundle is %d bytes; limit is %d bytes"+snapshotSizeRemedy, info.Size(), maxWorktreeSnapshotBytes)
 	}
-	s.BundleSize = info.Size()
 	return nil
 }
 
@@ -302,37 +290,10 @@ func (s *worktreeSnapshot) remoteCommits(ctx context.Context, remote string) []s
 
 const remoteListTimeout = 30 * time.Second
 
-func resolveSnapshotBaseline(ctx context.Context, env []string, repoRoot string) bincache.WorkspaceBaseline {
-	ref := strings.TrimSpace(gitOutputOrEmpty(ctx, env, repoRoot, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"))
-	if ref == "" {
-		if gitOutputOrEmpty(ctx, env, repoRoot, "rev-parse", "--verify", "--quiet", "origin/main^{commit}") == "" {
-			return bincache.WorkspaceBaseline{}
-		}
-		ref = "origin/main"
-	}
-	baseline, err := bincache.WorkspaceBaseline{
-		Ref: ref,
-		SHA: strings.TrimSpace(gitOutputOrEmpty(ctx, env, repoRoot, "merge-base", ref, "HEAD")),
-	}.Resolve()
-	if err != nil {
-		return bincache.WorkspaceBaseline{}
-	}
-	return baseline
-}
-
-// safety: an unresolved baseline is absent rather than fatal, so a git failure reads as empty.
-func gitOutputOrEmpty(ctx context.Context, env []string, repoRoot string, args ...string) string {
-	out, err := gitOutput(ctx, repoRoot, env, args...)
-	if err != nil {
-		return ""
-	}
-	return out
-}
-
-func measureSnapshotTree(ctx context.Context, env []string, gitDir, tree string, limits worktreeSnapshotLimits) (int, int64, error) {
+func measureSnapshotTree(ctx context.Context, env []string, gitDir, tree string, limits worktreeSnapshotLimits) error {
 	out, err := gitDirOutput(ctx, env, gitDir, "ls-tree", "-rlz", "--full-tree", tree)
 	if err != nil {
-		return 0, 0, fmt.Errorf("measure snapshot tree: %w", err)
+		return fmt.Errorf("measure snapshot tree: %w", err)
 	}
 	count := 0
 	var total int64
@@ -343,19 +304,19 @@ func measureSnapshotTree(ctx context.Context, env []string, gitDir, tree string,
 		meta, _, ok := bytes.Cut(raw, []byte{'\t'})
 		fields := bytes.Fields(meta)
 		if !ok || len(fields) != 4 || string(fields[1]) != "blob" {
-			return 0, 0, errors.New("measure snapshot tree: malformed blob entry")
+			return errors.New("measure snapshot tree: malformed blob entry")
 		}
 		size, err := strconv.ParseInt(string(fields[3]), 10, 64)
 		if err != nil || size < 0 || total > limits.bytes-size {
-			return 0, 0, fmt.Errorf("working-tree snapshot exceeds the %d-byte uncompressed source limit"+snapshotSizeRemedy, limits.bytes)
+			return fmt.Errorf("working-tree snapshot exceeds the %d-byte uncompressed source limit"+snapshotSizeRemedy, limits.bytes)
 		}
 		count++
 		if count > limits.files {
-			return 0, 0, fmt.Errorf("working-tree snapshot has more than %d files", limits.files)
+			return fmt.Errorf("working-tree snapshot has more than %d files", limits.files)
 		}
 		total += size
 	}
-	return count, total, nil
+	return nil
 }
 
 func captureSnapshotTree(ctx context.Context, repoRoot, baseSHA, indexPath string, env []string, selectedPaths string, selected bool) (string, error) {

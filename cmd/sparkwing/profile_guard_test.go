@@ -11,31 +11,6 @@ import (
 	"testing"
 )
 
-func TestEveryControllerVerbAcceptsProfile(t *testing.T) {
-	// safety: it prints a profile's config and contacts nothing.
-	readsConfigOnly := map[string]bool{"sparkwing configure profiles show": true}
-	marked := 0
-	for _, cmd := range allCommands {
-		accepts := cmd.declaredFlags()["profile"]
-		if cmd.ReachesController {
-			marked++
-			if !accepts {
-				t.Errorf("%s reaches a controller but does not accept --profile, so nothing on the command line would name its target", cmd.Path)
-			}
-			continue
-		}
-		if accepts && !readsConfigOnly[cmd.Path] {
-			t.Errorf("%s accepts --profile but is not marked ReachesController", cmd.Path)
-		}
-	}
-	if marked == 0 {
-		t.Fatal("no command is marked ReachesController, so this check proves nothing")
-	}
-	if !cmdRun.ReachesController || !cmdRun.declaredFlags()["profile"] {
-		t.Error("sparkwing run must expose its explicit Cloud connection")
-	}
-}
-
 // A local run selects no profile. Non-test code in cmd/sparkwing and
 // internal/orchestrator may name the handoff variables only where they are
 // dropped before a pipeline process starts, and may build a controller secret
