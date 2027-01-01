@@ -560,7 +560,7 @@ type JobNode struct {
 - `func (n *JobNode) Generate(fn GenerateFn) *Generator` -- Generate declares an expansion after source success; the host owns acceptance.
 - `func (n *JobNode) ID() string`
 - `func (n *JobNode) Inline() *JobNode` -- Inline places the node on the dispatcher's host.
-- `func (n *JobNode) Memo(fn func(context.Context) (MemoValue, error)) *JobNode` -- Memo is accepted and has no effect: result reuse is not available, so the job runs every time and fn is never called.
+- `func (n *JobNode) Memo(fn func(context.Context) (MemoValue, error)) *JobNode` -- Memo is accepted, but result reuse is not available: the job gets no earlier result and fn is never called.
 - `func (n *JobNode) MemoryGB(gb float64) *JobNode` -- MemoryGB sets the memory this job asks local admission to reserve while it runs, in units of 1024^3 bytes.
 - `func (n *JobNode) Needs(deps ...Dep) *JobNode` -- Needs declares hard upstream dependencies.
 - `func (n *JobNode) NeedsGenerated(generators ...*Generator) *JobNode` -- NeedsGenerated waits for expansion settlement and all generated prerequisites.

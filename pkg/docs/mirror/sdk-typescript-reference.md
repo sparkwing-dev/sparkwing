@@ -104,7 +104,7 @@ Jobs declare execution policy; hosts own placement, validation and persistence.
 - `beforeRun(hook: Hook): this`
 - `verify(hook: Hook): this`
 - `afterRun(hook: AfterRunFn): this`
-- `memo(key: MemoKeyFn): this` -- Result reuse is not available: a job that declares it runs every time, and the key is never called.
+- `memo(key: MemoKeyFn): this` -- Result reuse is not available: a job that declares it gets no earlier result, and the key is never called.
 - `cache(...caches: readonly CacheSpec[]): this`
 - `artifacts(...globs: readonly string[]): this`
 - `consumes(producer: Dependency, options?: { into?: string }): this`

@@ -20,7 +20,7 @@ type MemoValue = any
 // MemoKey collects ordered parts into a MemoValue.
 func MemoKey(parts ...any) MemoValue { return parts }
 
-// Memo is accepted and has no effect: result reuse is not available, so the job runs every time and fn is never called.
+// Memo is accepted, but result reuse is not available: the job gets no earlier result and fn is never called.
 func (n *JobNode) Memo(fn func(context.Context) (MemoValue, error)) *JobNode {
 	n.memo = true
 	return n

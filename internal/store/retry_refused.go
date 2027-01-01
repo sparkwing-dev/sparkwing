@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 const (
@@ -40,7 +42,7 @@ func (o *Operator) failSavedPartialRetries(ctx context.Context) error {
 				} `json:"retry"`
 			}
 			if err := json.Unmarshal(lineage, &stored); err != nil {
-				return errors.Join(fmt.Errorf("decode lineage of run %s: %w; the store was not opened. Start the version that saved the run, cancel it with sparkwing runs cancel --run %s, then start this version", run.RunID, err, run.RunID), rows.Close())
+				return errors.Join(fmt.Errorf("decode lineage of run %s: %w; the store was not opened", run.RunID, err), rows.Close())
 			}
 			if stored.Retry.Mode == "failed" {
 				saved = append(saved, run)
@@ -53,7 +55,13 @@ func (o *Operator) failSavedPartialRetries(ctx context.Context) error {
 	}
 	for _, run := range saved {
 		if err := o.s.inTx(ctx, func(tx *storeTx) error { return failPartialRetryTx(ctx, tx, run.Team, run.RunID) }); err != nil {
-			return fmt.Errorf("fail saved retry %s of only the failed jobs: %w; the store was not opened. Start the version that saved the retry, cancel it with sparkwing runs cancel --run %s, then start this version", run.RunID, err, run.RunID)
+			remedy := ". Start the version that saved the retry, cancel it with sparkwing runs cancel --run " + run.RunID + ", then start this version"
+			// safety: the version that saved the retry reads the same record to cancel it.
+			var cause *apierr.Error
+			if errors.As(err, &cause) && cause.Code == hosterr.IntegrityFailure {
+				remedy = ""
+			}
+			return fmt.Errorf("fail saved retry %s of only the failed jobs: %w; the store was not opened%s", run.RunID, err, remedy)
 		}
 	}
 	return nil

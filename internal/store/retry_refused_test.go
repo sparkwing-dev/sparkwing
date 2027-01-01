@@ -151,8 +151,8 @@ func TestOpenRefusesWhenASavedRetryCannotBeFailed(t *testing.T) {
 		_ = reopened.Close()
 		t.Fatal("opened a store whose saved retry could not be failed")
 	}
-	if !strings.Contains(err.Error(), "fail saved retry "+run+" of only the failed jobs: ") || !strings.Contains(err.Error(), "sparkwing runs cancel --run "+run) {
-		t.Fatalf("error names neither the run nor the reason: %v", err)
+	if !strings.Contains(err.Error(), "fail saved retry "+run+" of only the failed jobs: ") || !strings.Contains(err.Error(), "; the store was not opened") || strings.Contains(err.Error(), "runs cancel") {
+		t.Fatalf("error lacks the run or the outcome, or advises a cancel that cannot read it: %v", err)
 	}
 }
 
@@ -194,7 +194,7 @@ func TestOpenRefusesWhenASavedRetryCannotBeRead(t *testing.T) {
 		_ = reopened.Close()
 		t.Fatal("opened a store with an unfinished retry it could not read")
 	}
-	if !strings.Contains(err.Error(), "read unfinished retries: decode lineage of run "+run+": ") || !strings.Contains(err.Error(), "sparkwing runs cancel --run "+run) {
-		t.Fatalf("error names neither the run nor the reason: %v", err)
+	if !strings.Contains(err.Error(), "read unfinished retries: decode lineage of run "+run+": ") || !strings.Contains(err.Error(), "; the store was not opened") || strings.Contains(err.Error(), "runs cancel") {
+		t.Fatalf("error lacks the run or the outcome, or advises a cancel that cannot read it: %v", err)
 	}
 }
