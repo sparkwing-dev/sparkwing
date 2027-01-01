@@ -165,7 +165,12 @@ func scanComputeLimits(rows rowCursor) (ComputeLimits, error) {
 		if !ok {
 			continue
 		}
-		*field(&out) = parseCreditSetting(raw, 0)
+		value, err := integerCreditSetting(key, raw, 0)
+		if raw == "" || err != nil {
+			return ComputeLimits{}, fmt.Errorf("compute limit %s cannot be read: stored value %q is not a whole number of zero or more; "+
+				"set it with sparkwing operator limits set --profile NAME --setting %s --value N", name, raw, name)
+		}
+		*field(&out) = value
 	}
 	return out, rows.Err()
 }

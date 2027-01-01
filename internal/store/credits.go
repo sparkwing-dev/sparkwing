@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
@@ -524,18 +523,6 @@ func creditSettingsTx(ctx context.Context, tx *storeTx) (CreditSettings, error) 
 	out.StorageRateMicroPerGBDay = storageRate
 	out.StorageFreeAllowanceBytes = storageFree
 	return out, nil
-}
-
-// safety: a settings row nothing can parse must not break reading a balance,
-// so the default stands and the unusable value is named in the log.
-func parseCreditSetting(raw string, fallback int64) int64 {
-	v, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
-	if err != nil {
-		slog.Warn("credits: a stored setting is not an integer; using the default",
-			"value", raw, "default", fallback, "err", err)
-		return fallback
-	}
-	return v
 }
 
 func formatCreditSetting(v int64) string { return strconv.FormatInt(v, 10) }
