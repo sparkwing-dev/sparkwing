@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sparkwing-dev/sparkwing/internal/bincache"
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/testshell"
@@ -38,15 +37,7 @@ func aliasProject(t *testing.T) (string, nodewire.PipelineDescription) {
 		Secrets: []nodewire.SecretDeclaration{{Name: "DEPLOY_TOKEN"}},
 		Risks:   []string{"prod"},
 	}
-	key, err := bincache.PipelineCacheKey(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stage := schema
-	stage.Name = "Deploy"
-	if err := storeDescribe(dir, key, presentationFixture(schema, stage)); err != nil {
-		t.Fatal(err)
-	}
+	describingSource(t, dir, []nodewire.PipelineDescription{schema})
 	return dir, schema
 }
 
@@ -122,7 +113,7 @@ func TestPipelineAliasResolvesFlagsAndHelp(t *testing.T) {
 
 func TestPipelineAliasFlagsUseRegisteredName(t *testing.T) {
 	dir, registered := aliasProject(t)
-	flags, err := pipelineFlagsFromCache(t.Context(), dir, "deploy-prod")
+	flags, err := pipelineFlags(t.Context(), dir, "deploy-prod")
 	if err != nil || !reflect.DeepEqual(flags, registered.Args) {
 		t.Fatalf("alias flags: %+v %v", flags, err)
 	}
@@ -131,17 +122,11 @@ func TestPipelineAliasFlagsUseRegisteredName(t *testing.T) {
 func TestPipelineAliasDoesNotFallBackToAnUnrelatedRegistration(t *testing.T) {
 	dir, registered := aliasProject(t)
 	registered.Name = "deploy-prod"
-	key, err := bincache.PipelineCacheKey(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := storeDescribe(dir, key, presentationFixture(registered)); err != nil {
-		t.Fatal(err)
-	}
+	describingSource(t, dir, []nodewire.PipelineDescription{registered})
 	if _, err := boundPipelineSchema([]nodewire.PipelineDescription{registered}, clisurface.PipelineIdentity{Name: "deploy-prod", Entrypoint: "Deploy"}); err == nil || !strings.Contains(err.Error(), "deploy-prod") {
 		t.Fatalf("missing registration used the Go type name: %v", err)
 	}
-	if _, err := pipelineFlagsFromCache(t.Context(), dir, "deploy-prod"); err == nil {
+	if _, err := pipelineFlags(t.Context(), dir, "deploy-prod"); err == nil {
 		t.Fatal("completion used an unrelated registration")
 	}
 }
@@ -152,7 +137,7 @@ func TestPipelineAliasRefusesInvalidBindingConfig(t *testing.T) {
 	if _, err := pipelineIdentityAt(dir, "deploy-prod"); err == nil || strings.Contains(err.Error(), "private-value") {
 		t.Fatalf("binding parser: %v", err)
 	}
-	if _, err := pipelineFlagsFromCache(t.Context(), dir, "deploy-prod"); err == nil || strings.Contains(err.Error(), "private-value") {
+	if _, err := pipelineFlags(t.Context(), dir, "deploy-prod"); err == nil || strings.Contains(err.Error(), "private-value") {
 		t.Fatalf("completion binding parser: %v", err)
 	}
 	if _, err := gatherPipelinesCatalog(true); err == nil || strings.Contains(err.Error(), "private-value") {

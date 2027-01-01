@@ -158,14 +158,6 @@ func TestPipelineArgumentSliceEnumChecksEachValue(t *testing.T) {
 	}
 }
 
-func presentationFixture(pipelines ...nodewire.PipelineDescription) runspec.DescribePresentation {
-	presentation := runspec.DescribePresentation{Pipelines: []runspec.PipelinePresentation{}}
-	for _, pipeline := range pipelines {
-		presentation.Pipelines = append(presentation.Pipelines, runspec.PipelinePresentation(pipeline))
-	}
-	return presentation
-}
-
 func TestPipelineArgumentErrorsWithholdSecretDeclarationText(t *testing.T) {
 	schema := nodewire.PipelineDescription{Name: "demo", Args: []nodewire.ArgumentDescription{{Name: "unknown-private-name", Short: "r", Type: "string", Secret: true, Enum: []string{"unknown-private-choice"}}}}
 	for _, args := range [][]string{{"-r", "invalid"}, {"-r"}} {

@@ -239,8 +239,7 @@ The describe schema uses the shared protocol v2 pipeline description. Project
 metadata comes from the `pipelines:` block in `.sparkwing/sparkwing.yaml`.
 Named `pipeline show` reads the selected SDK's current protocol response,
 including with `--secrets`. A failed source build or protocol read fails the
-command. Pipeline listings can use cached metadata. Named describe always reads
-the selected SDK.
+command.
 Engine selection and `info` read the SDK pin from the pipeline directory's
 manifest and lockfile.
 The YAML entrypoint selects the SDK registration for flags, help, secret

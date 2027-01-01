@@ -728,7 +728,7 @@ CLI's stderr, masked only by registered values, so the failed pipeline's own
 secret defaults print unmasked. Generator failures persist a
 fixed error with details withheld. Controller comments and run displays include
 accepted generator classifications. CLI lookup, flag parsing and routing use
-private declarations. Help and the describe cache use a separate presentation
+private declarations. Help uses a separate presentation
 type, with all unclassified text withheld after incomplete discovery.
 
 The stream matcher publishes complete safe lines within the current write.

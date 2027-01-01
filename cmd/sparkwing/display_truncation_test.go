@@ -2,11 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
-	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/pkg/docs"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
@@ -18,6 +18,7 @@ func TestCompletionHintRuneBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	writeRepoFile(t, filepath.Join(dir, "go.mod"), "module completionfixture\n\ngo 1.26\n")
 	for _, tc := range []struct{ name, value, want string }{
 		{"accent straddles", strings.Repeat("a", 78) + "é-tail", strings.Repeat("a", 77) + "..."},
 		{"emoji straddles", strings.Repeat("a", 78) + "😀-tail", strings.Repeat("a", 77) + "..."},
@@ -25,12 +26,7 @@ func TestCompletionHintRuneBoundary(t *testing.T) {
 		{"controls", "hello \x1b]52;c;clipboard\a\x1b[2J", `"hello \x1b]52;c;clipboard\a\x1b[2J"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := storeDescribe(dir, "fixture", runspec.DescribePresentation{Pipelines: []runspec.PipelinePresentation{{Name: "Demo", Short: tc.value, Args: []nodewire.ArgumentDescription{}}}}); err != nil {
-				t.Fatal(err)
-			}
-			if got := readDescribeFile(byRepoDescribePath(dir)); len(got) != 1 || got[0].Short != tc.value {
-				t.Fatalf("describe fixture unavailable: %+v", got)
-			}
+			describingSource(t, dir, []nodewire.PipelineDescription{{Name: "Demo", Short: tc.value, Args: []nodewire.ArgumentDescription{}}})
 			var out strings.Builder
 			if err := runInternalCompletePipelines(&out, nil); err != nil {
 				t.Fatal(err)

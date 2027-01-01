@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sparkwing-dev/sparkwing/internal/bincache"
 	"github.com/sparkwing-dev/sparkwing/internal/pipelineentry"
 	"github.com/sparkwing-dev/sparkwing/internal/testshell"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
@@ -154,13 +153,6 @@ func main() {
 	command := exec.CommandContext(t.Context(), "go", "-C", dir, "build", "-mod=mod", "-o", binary, ".")
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("build SDK fixture: %v: %s", err, output)
-	}
-	key, err := bincache.PipelineCacheKey(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := refreshDescribe(t.Context(), dir, pipelineentry.Binary(binary), key); err != nil {
-		t.Fatal(err)
 	}
 	rows, err := gatherPipelinesCatalog(false)
 	if err != nil || len(rows) != 2 {
