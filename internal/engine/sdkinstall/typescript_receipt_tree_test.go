@@ -15,8 +15,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 )
 
-// npm repairs a tree whose package folders are missing from its hidden lockfile's record, so a
-// matching receipt must not hide a hand-deleted dependency from that repair.
 func TestTypeScriptInstallRepairsAHandDeletedDependency(t *testing.T) {
 	npm, err := exec.LookPath("npm")
 	if err != nil {
@@ -73,7 +71,6 @@ func TestTypeScriptInstallRepairsAHandDeletedDependency(t *testing.T) {
 	}
 }
 
-// An edit that lands while npm runs describes a tree npm never built, so it must not be recorded.
 func TestTypeScriptInstallDoesNotRecordInputsEditedDuringNPM(t *testing.T) {
 	f := newReceiptFixture(t)
 	during := strings.Replace(receiptManifest, `{"main"`, `{"description":"edited during npm","main"`, 1)
@@ -95,7 +92,6 @@ func TestTypeScriptInstallDoesNotRecordInputsEditedDuringNPM(t *testing.T) {
 	}
 }
 
-// Without HOME, npm reads the account's home .npmrc, never one relative to the preparing process.
 func TestTypeScriptInstallWithoutHOMEIgnoresAWorkingDirectoryNPMRC(t *testing.T) {
 	f := newReceiptFixture(t)
 	t.Setenv("HOME", "")
@@ -114,8 +110,6 @@ func TestTypeScriptInstallWithoutHOMEIgnoresAWorkingDirectoryNPMRC(t *testing.T)
 	}
 }
 
-// A workspace member's manifest is an npm input outside node_modules, so a dependency it gains
-// without a lockfile update must still reach npm's frozen-lockfile refusal.
 func TestTypeScriptInstallReceiptCoversWorkspaceMemberManifests(t *testing.T) {
 	npm, err := exec.LookPath("npm")
 	if err != nil {

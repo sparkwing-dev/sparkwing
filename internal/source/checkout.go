@@ -17,9 +17,6 @@ import (
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
-// PrepareCheckout acquires source without invoking an SDK or an engine. Its Entry
-// has no executable command; callers must resolve the matching engine before installation.
-// Close removes remote workspaces while preserving authorized local working trees.
 func PrepareCheckout(ctx context.Context, spec Spec, options Options) (entry *Entry, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -521,7 +518,6 @@ func pipelineDirectory(checkout, relative string) (string, error) {
 	return directory, nil
 }
 
-// Close releases acquisition-owned resources and preserves user checkouts.
 func (e *Entry) Close() error {
 	if e == nil {
 		return nil

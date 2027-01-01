@@ -93,7 +93,6 @@ func acquireRunCheckout(ctx context.Context, root string, materialize func(strin
 	return root, nil
 }
 
-// RunsWithCheckouts lists the runs whose directory holds a checkout or the remains of one.
 func RunsWithCheckouts(runs *os.Root) ([]string, error) {
 	entries, err := fs.ReadDir(runs.FS(), ".")
 	if err != nil {
@@ -127,7 +126,6 @@ func runCheckoutNames(runs *os.Root, run string) ([]string, error) {
 	return names, nil
 }
 
-// RemoveRunCheckouts deletes a run's checkouts and their remains. A cancelled removal leaves only remains.
 func RemoveRunCheckouts(ctx context.Context, runs *os.Root, run string) (err error) {
 	root, err := runs.OpenRoot(run)
 	if errors.Is(err, fs.ErrNotExist) {

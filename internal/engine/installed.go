@@ -19,8 +19,6 @@ import (
 
 var installedExecutable = os.Executable
 
-// InstalledExecutable returns the installed CLI that replacement pins resolve to, so engine selection compares a
-// selected engine against the same file.
 func InstalledExecutable() (string, error) {
 	return installedExecutable()
 }
@@ -112,7 +110,6 @@ func replacementEngineAt(ctx context.Context, pin engineid.Pin, target releaseas
 	return resolved, nil
 }
 
-// PinDisabledNotice reports that an SDK replacement runs the installed engine without release pinning or version policy.
 func PinDisabledNotice(version string) engineid.Notice {
 	return engineid.Notice{Kind: engineid.NoticePinDisabled, Version: version, Reason: "SDK replacement: engine pinning is off for this run; using the installed CLI's engine."}
 }
@@ -123,8 +120,6 @@ var selfDigest struct {
 	digest string
 }
 
-// perf: a local run resolves and verifies its replacement engine about eight times, and each hash of the 100 MB
-// executable took 250 ms; the digest is kept while the file keeps its identity, size and modification time.
 func executableDigest(ctx context.Context, path string) (string, error) {
 	selfDigest.Lock()
 	defer selfDigest.Unlock()
@@ -174,8 +169,6 @@ func fullExecutableDigest(ctx context.Context, path string) (string, error) {
 	return digest, nil
 }
 
-// perf: each sparkwing process hashed its own 100 MB executable (250 ms) before running a replacement-pin
-// pipeline; each executable path keeps its exact file identity so installed and retained copies do not evict each other.
 func selfDigestRecord(path string) string {
 	p, err := paths.DefaultPaths()
 	if err != nil || p.Root == "" {

@@ -12,7 +12,6 @@ const preparedPinName = "prepared-entry"
 
 const preparedPinPrefix = "sparkwing-prepared-entry-v1\n"
 
-// PreparedPinIdentity reads a prepared entry receipt; executable pins return empty.
 func PreparedPinIdentity(path string) (string, error) {
 	if filepath.Base(path) != preparedPinName {
 		return "", nil

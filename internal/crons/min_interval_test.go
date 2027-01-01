@@ -35,8 +35,6 @@ func TestRefuseBelowMinInterval(t *testing.T) {
 	}
 }
 
-// safety: a guard set after a schedule was armed still binds it, so the tick
-// measures the cadence again rather than trusting arming time.
 func TestTickRefusesAScheduleBelowTheMinInterval(t *testing.T) {
 	svc := pushedService(t)
 	svc.Side = store.CronWhereController

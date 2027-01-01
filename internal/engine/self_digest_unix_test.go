@@ -36,7 +36,6 @@ func TestExecutableDigestRecordSurvivesProcessesButNotRewrites(t *testing.T) {
 		t.Fatalf("record = %q, %v; want the digest under the file identity", body, err)
 	}
 
-	// safety: a planted digest under the current identity stands in for an earlier process's record.
 	planted := strings.Repeat("a", 64)
 	identity, _, _ := strings.Cut(strings.TrimSpace(string(body)), " ")
 	if err := os.WriteFile(record, []byte(identity+" "+planted+"\n"), 0o600); err != nil {

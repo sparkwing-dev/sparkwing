@@ -9,7 +9,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/sourceurl"
 )
 
-// ForRequest projects the sealed source location and intake checkout policy.
 func ForRequest(sealed runspec.SealedRequest) (Spec, error) {
 	r := sealed.Request
 	location := r.Source.Location
@@ -54,7 +53,6 @@ func ForRequest(sealed runspec.SealedRequest) (Spec, error) {
 	return spec, validateSpec(spec)
 }
 
-// ForExecution projects the accepted checkout policy and engine identity.
 func ForExecution(sealed runspec.Spec) (Spec, error) {
 	spec, err := ForRequest(sealed.Request)
 	if err != nil {

@@ -19,7 +19,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
-// Acquire installs the acquired checkout with its verified selected engine.
 func Acquire(ctx context.Context, spec Spec, options Options) (entry *Entry, err error) {
 	if err := context.Cause(ctx); err != nil {
 		return nil, err
@@ -136,7 +135,6 @@ func Acquire(ctx context.Context, spec Spec, options Options) (entry *Entry, err
 	return entry, nil
 }
 
-// RecordTiming emits a stage boundary through process logs and the host's run-log adapter.
 func (o Options) RecordTiming(ctx context.Context, stage string, started time.Time, success, reused bool) {
 	o.recordTiming(ctx, stage, started, success, reused, nil)
 }

@@ -84,7 +84,6 @@ func TestRetryReadsTheCheckoutInPlaceOnlyWhileItHoldsTheRecordedCommit(t *testin
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRetryFixture(t)
 			tc.change(t, f)
-			// safety: planning prepares the source before the run is accepted, jobs prepare it afterwards.
 			for _, run := range []string{"", "run-a"} {
 				if code, _, inPlace := f.read(t, run, tc.lineage); code != tc.code || inPlace != tc.inPlace {
 					t.Errorf("run %q read %q with in-place=%t, want %q with in-place=%t", run, code, inPlace, tc.code, tc.inPlace)
