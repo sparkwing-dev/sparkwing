@@ -4,9 +4,7 @@ package procgroup
 
 import (
 	"errors"
-	"log/slog"
 	"strconv"
-	"sync"
 
 	"golang.org/x/sys/unix"
 )
@@ -15,26 +13,13 @@ var darwinProcessListing = func() ([]unix.KinfoProc, error) {
 	return unix.SysctlKinfoProcSlice("kern.proc.all")
 }
 
-var (
-	nativeFallbackOnce sync.Once
-	nativeFallbackLog  = func(err error) {
-		slog.Warn("kernel process listing unavailable; falling back to a ps fork per listing", "err", err)
-	}
-)
-
-func reportNativeFallback(err error) {
-	nativeFallbackOnce.Do(func() { nativeFallbackLog(err) })
-}
-
-func nativeProcessTable(withSessions bool) ([]Info, bool) {
+func processTable(withSessions bool) ([]Info, error) {
 	rows, err := darwinProcessListing()
 	if err != nil {
-		reportNativeFallback(err)
-		return nil, false
+		return nil, err
 	}
 	if len(rows) == 0 {
-		reportNativeFallback(errors.New("kernel process listing returned no processes"))
-		return nil, false
+		return nil, errors.New("kernel process listing returned no processes")
 	}
 	processes := make([]Info, 0, len(rows))
 	for _, process := range rows {
@@ -53,7 +38,20 @@ func nativeProcessTable(withSessions bool) ([]Info, bool) {
 		}
 		processes = append(processes, info)
 	}
-	return processes, true
+	return processes, nil
+}
+
+func (p *Info) readSession() (running bool) {
+	session, err := unix.Getsid(p.PID)
+	if !errors.Is(err, unix.ESRCH) {
+		p.Session = session
+		return true
+	}
+	// safety: getsid refuses a process from the start of its exit, while the kernel still holds
+	// its files, and one already gone may have forked after the snapshot. Both count as
+	// exiting until a later listing omits them.
+	p.Session, p.Exiting = 0, true
+	return !p.Terminated()
 }
 
 func darwinProcessState(stat int8) string {

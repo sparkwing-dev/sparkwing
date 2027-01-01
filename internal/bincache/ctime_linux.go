@@ -1,4 +1,4 @@
-//go:build !windows && !darwin && !freebsd && !netbsd
+//go:build linux
 
 package bincache
 
