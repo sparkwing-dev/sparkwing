@@ -191,12 +191,10 @@ func TestUpgradeVerifierUsesStagedCheckoutAndExactEngine(t *testing.T) {
 		name     string
 		sdk      engineid.SDKKind
 		tsconfig bool
-		readVerb string
 	}{
-		{name: "go", sdk: engineid.GoSDK, readVerb: "show"},
-		{name: "go with published read verb", sdk: engineid.GoSDK, readVerb: "describe"},
-		{name: "typescript", sdk: engineid.TypeScriptSDK, readVerb: "show"},
-		{name: "typescript with tsconfig", sdk: engineid.TypeScriptSDK, tsconfig: true, readVerb: "show"},
+		{name: "go", sdk: engineid.GoSDK},
+		{name: "typescript", sdk: engineid.TypeScriptSDK},
+		{name: "typescript with tsconfig", sdk: engineid.TypeScriptSDK, tsconfig: true},
 	} {
 		sdk := tc.sdk
 		t.Run(tc.name, func(t *testing.T) {
@@ -231,9 +229,6 @@ func TestUpgradeVerifierUsesStagedCheckoutAndExactEngine(t *testing.T) {
 					t.Fatalf("unfiltered environment: %v", env)
 				}
 				commands = append(commands, append([]string{program}, args...))
-				if program == selected.Executable && args[0] == "commands" {
-					return []byte(`{"path":"sparkwing pipeline ` + tc.readVerb + `"}`), nil
-				}
 				if program == selected.Executable && len(args) > 1 && args[1] == "list" {
 					return catalog.Bytes(), nil
 				}
@@ -252,7 +247,7 @@ func TestUpgradeVerifierUsesStagedCheckoutAndExactEngine(t *testing.T) {
 					wantNative = [][]string{{"npm", "exec", "--offline", "--no", "--", "tsc", "--noEmit"}}
 				}
 			}
-			if installs != 1 || len(commands) != len(wantNative)+6 {
+			if installs != 1 || len(commands) != len(wantNative)+5 {
 				t.Fatalf("commands: %v", commands)
 			}
 			if !reflect.DeepEqual(commands[:len(wantNative)], wantNative) {
@@ -260,13 +255,7 @@ func TestUpgradeVerifierUsesStagedCheckoutAndExactEngine(t *testing.T) {
 			}
 			commands = commands[len(wantNative):]
 			for _, command := range commands {
-				if command[1] == "commands" {
-					if command[0] != selected.Executable || len(command) != 7 || command[2] != "--path" || command[3] != "sparkwing pipeline" || command[4] != "--limit" || command[5] != "40" || command[6] != "--output=json" {
-						t.Fatalf("command discovery: %v", command)
-					}
-					continue
-				}
-				if command[0] != selected.Executable || command[1] != "pipeline" || (command[2] != "list" && command[2] != tc.readVerb && command[2] != "plan") {
+				if command[0] != selected.Executable || command[1] != "pipeline" || (command[2] != "list" && command[2] != "show" && command[2] != "plan") {
 					t.Fatalf("unverified engine or body command: %v", command)
 				}
 			}
@@ -301,9 +290,6 @@ func TestUpgradeVerifierSeparatesPipelineCodeFromOperationalFailures(t *testing.
 				return engine.SDKCommand{Directory: filepath.Join(root, ".sparkwing"), Command: []string{filepath.Join(root, "sdk-entry")}}, tc.install
 			}, exec: func(_ context.Context, _ string, _ procenv.Env, program string, args ...string) ([]byte, error) {
 				line := strings.Join(append([]string{program}, args...), " ")
-				if len(args) > 0 && args[0] == "commands" {
-					return []byte(`{"path":"sparkwing pipeline show"}`), nil
-				}
 				if tc.failCommand != "" && strings.Contains(line, tc.failCommand) {
 					if tc.failCommand == "list" {
 						return []byte(tc.output), nil
@@ -336,7 +322,7 @@ func TestUpgradeVerifierRejectsMalformedPipelineList(t *testing.T) {
 
 func TestUpgradeVerifierStopsAtFailure(t *testing.T) {
 	root := upgradeFixture(t, engineid.GoSDK)
-	for _, failAt := range []int{1, 2, 3, 4, 5, 6, 7} {
+	for _, failAt := range []int{1, 2, 3, 4, 5, 6} {
 		calls := 0
 		failure := errors.New("verification failed")
 		verifier := upgradeVerifier{install: func(context.Context, engine.Resolved, engine.SDKInstallRequest) (engine.SDKCommand, error) {
@@ -345,13 +331,10 @@ func TestUpgradeVerifierStopsAtFailure(t *testing.T) {
 				return engine.SDKCommand{}, failure
 			}
 			return engine.SDKCommand{Directory: filepath.Join(root, ".sparkwing"), Command: []string{filepath.Join(root, "sdk-entry")}}, nil
-		}, buildEnv: func(procenv.Kind, procenv.Base, procenv.Runtime) (procenv.Env, error) { return procenv.Env{}, nil }, exec: func(_ context.Context, _ string, _ procenv.Env, _ string, args ...string) ([]byte, error) {
+		}, buildEnv: func(procenv.Kind, procenv.Base, procenv.Runtime) (procenv.Env, error) { return procenv.Env{}, nil }, exec: func(_ context.Context, _ string, _ procenv.Env, _ string, _ ...string) ([]byte, error) {
 			calls++
 			if calls == failAt {
 				return nil, failure
-			}
-			if len(args) > 0 && args[0] == "commands" {
-				return []byte(`{"path":"sparkwing pipeline show"}`), nil
 			}
 			return []byte("{\"name\":\"check\"}\n"), nil
 		}}

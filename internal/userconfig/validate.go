@@ -208,8 +208,6 @@ func validateAdmission(a AdmissionConfig) error {
 	if a.Mode != nil {
 		switch *a.Mode {
 		case "off", "auto", "custom":
-		case "classic":
-			return Invalid("admission.mode", "classic was removed; use auto, or delete this line because auto is the default (see `sparkwing docs migrations`)")
 		default:
 			return Invalid("admission.mode", "must be off, auto or custom")
 		}
