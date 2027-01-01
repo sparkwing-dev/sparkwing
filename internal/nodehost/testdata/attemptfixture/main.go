@@ -68,7 +68,7 @@ func (pipeline) Plan(_ context.Context, plan *sparkwing.Plan, in inputs, _ spark
 		targets := sparkwing.Job(plan, "targets", &targetsJob{list: in.FanOut})
 		tests := targets.Generate(func(ctx context.Context, expanded *sparkwing.Plan) error {
 			for _, item := range sparkwing.RefTo[[]string](targets).Get(ctx) {
-				id, body := (func(target string) (string, any) {
+				id, body := func(target string) (string, any) {
 					switch target {
 					case "boom":
 						panic("no target boom")
@@ -77,7 +77,7 @@ func (pipeline) Plan(_ context.Context, plan *sparkwing.Plan, in inputs, _ spark
 						select {}
 					}
 					return "test-" + target, func(context.Context) error { return nil }
-				})(item)
+				}(item)
 				sparkwing.Job(expanded, id, body).Needs(targets)
 			}
 			return nil
@@ -169,10 +169,10 @@ func addHooks(plan *sparkwing.Plan, marker string) {
 		Verify(func(context.Context) error { return errors.New("bad target list") })
 	source.Generate(func(ctx context.Context, expanded *sparkwing.Plan) error {
 		for _, item := range sparkwing.RefTo[[]string](source).Get(ctx) {
-			id, body := (func(target string) (string, any) {
+			id, body := func(target string) (string, any) {
 				trace("unverified-source", "generated")
 				return "unverified-" + target, func(context.Context) error { return nil }
-			})(item)
+			}(item)
 			sparkwing.Job(expanded, id, body).Needs(source)
 		}
 		return nil

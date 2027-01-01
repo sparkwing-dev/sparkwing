@@ -41,4 +41,5 @@ func document() nodewire.PlanDoc {
 		{ID: "gate", Needs: []string{"build"}, Approval: &nodewire.ApprovalSpec{}, Closures: nodewire.ClosureSpec{SkipIf: []string{"guard"}}, References: []nodewire.PipelineReference{{Pipeline: "upstream", Job: "artifact"}}},
 	}}
 }
+
 func main() { os.Exit(sdkserve.Main(sdkserve.Config{SDKVersion: "fixture", Operations: operations{}})) }
