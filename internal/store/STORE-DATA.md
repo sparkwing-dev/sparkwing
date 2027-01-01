@@ -474,10 +474,11 @@ encoding and the pure edge rule. The direct `Tenant` record methods use those
 same rules and have no manifest reader. Manifest operations through them fail
 until the caller uses the configured record store.
 
-Record commits return UTC expiry instants and zero values for unset optional
-expiry and manifest fields. Equivalent metadata replays after reopening, including
-an expiry expressed in another timezone. Changing the expiry instant still
-conflicts with an immutable output or manifest record.
+No record write sets an expiry, and a write that replaces a record clears any
+stored one. v0.99.0 accepted an expiry on any record write, so a row it saved may
+carry one. Reads return it as a UTC instant. Once it passes, lookups and read
+authority ignore the record unless a success pin holds its run, and retention
+deletes it unless it is a pinned output.
 
 `WithPolicies` configures `Policies.ResultBlobs` during store construction before the
 store is shared. The result transaction verifies each output or manifest key

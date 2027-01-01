@@ -29,7 +29,7 @@ primitives.
 - Services: `WithServices` (docker-run backed sidecars)
 - Approval gates: `plan.Approval` with `ApprovalConfig` (`ApprovalApprove` /
   `ApprovalDeny` / `ApprovalFail` expiry policies)
-- Plan / modifiers: `MemoKey`, `Requires`, `RunAndAwait`,
+- Plan / modifiers: `Requires`, `RunAndAwait`,
   typed `Ref[T]` outputs
 
 **In a sparks library:** anything with deep opinions on specific tooling.
