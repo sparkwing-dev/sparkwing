@@ -1425,8 +1425,9 @@ test("keeps interval and command resource evidence distinct", async ({
   await expect(page.getByText("1 command report", { exact: true })).toBeVisible();
 });
 
-test("names a cache hit without requesting execution metrics", async ({ page }) => {
-  let metricRequests = 0;
+test("shows a job an earlier run settled as memoized in the Resources tab", async ({
+  page,
+}) => {
   const detail = {
     ...finishedDetail,
     nodes: finishedDetail.nodes.map((node) => ({
@@ -1439,16 +1440,18 @@ test("names a cache hit without requesting execution metrics", async ({ page }) 
   await installMockAPI(page, {
     runs: [finishedRun],
     details: { [finishedRun.id]: detail },
-    onNodeMetrics: async () => {
-      metricRequests++;
-      return false;
+    onNodeMetrics: async (route) => {
+      await route.fulfill({ json: { points: [] } });
+      return true;
     },
   });
   await page.goto(`/runs?run=${finishedRun.id}&node=verify`);
   await page.getByRole("button", { name: "Resources", exact: true }).click();
 
-  await expect(page.getByText(/Cache hit\. Sparkwing reused/)).toBeVisible();
-  expect(metricRequests).toBe(0);
+  await expect(
+    page.getByText("No resource evidence was recorded for this node."),
+  ).toBeVisible();
+  await expect(page.getByText("memoized").first()).toBeVisible();
 });
 
 test("says resource metrics are unavailable when the metrics endpoint refuses", async ({

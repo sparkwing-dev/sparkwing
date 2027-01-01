@@ -51,7 +51,7 @@ Before:
 ```go
 last := sparkwing.RefToLastRun[Output]("ci", "build", sparkwing.FromProvenRunAtCommit())
 if _, ok := last.TryGet(ctx); ok {
-	return nil
+    return nil
 }
 return build(ctx)
 ```
