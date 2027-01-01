@@ -9,7 +9,6 @@ import (
 	"reflect"
 )
 
-// MergeSDKEntries retains immutable SDK publication entries without granting artifact-controlled revocations.
 func MergeSDKEntries(index VersionIndex, body []byte) (VersionIndex, error) {
 	var entries []SDKRelease
 	decoder := json.NewDecoder(bytes.NewReader(body))

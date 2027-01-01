@@ -21,7 +21,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
-// VerifyRelease authenticates bytes and inspects their build identity without executing them.
 func VerifyRelease(version string, target releaseasset.Target, bundle ReleaseBundle, keys []ed25519.PublicKey) (VerifiedRelease, error) {
 	asset, err := releaseasset.VerifyForVersion(keys, version, bundle.Manifest, bundle.ManifestSignature, target, bundle.Asset, bundle.AssetSignature)
 	return verifiedRelease(version, target, bundle, keys, asset, err)
@@ -60,8 +59,6 @@ func verifiedRelease(version string, target releaseasset.Target, bundle ReleaseB
 	return VerifiedRelease{version: version, target: target, asset: asset, bundle: copyBundle, keys: trusted}, nil
 }
 
-// safety: earlier releases do not speak the node protocol this CLI hosts, and their
-// authenticated manifests list executables this build no longer expects.
 const firstEngineRelease = "v0.68.0"
 
 func predatesEngine(version string, cause error) error {
@@ -92,13 +89,10 @@ func executableVersion(info *debug.BuildInfo) (string, error) {
 	return embedded, nil
 }
 
-// Version returns the verified release identity.
 func (v VerifiedRelease) Version() string { return v.version }
 
-// Target returns the verified executable target.
 func (v VerifiedRelease) Target() releaseasset.Target { return v.target }
 
-// Asset returns immutable verified release bytes for installation.
 func (v VerifiedRelease) Asset() releaseasset.Verified { return v.asset }
 
 func (r *Resolver) fetchRelease(ctx context.Context, version string, target releaseasset.Target) (VerifiedRelease, error) {
@@ -124,8 +118,6 @@ func (r *Resolver) fetchRelease(ctx context.Context, version string, target rele
 			return VerifiedRelease{}, err
 		}
 	}
-	// perf: the installed CLI is usually the pinned release itself, and its bytes pass the same signature
-	// checks, so a first run skips downloading the same executable again.
 	if bundle.Asset = r.installedAsset(version, target); bundle.Asset != nil {
 		if verified, err := VerifyRelease(version, target, bundle, r.config.TrustedKeys); err == nil {
 			return verified, nil

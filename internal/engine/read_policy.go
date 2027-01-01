@@ -9,7 +9,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/releaseauth"
 )
 
-// safety: metadata readers cannot create cache directories or persist policy.
 func newPolicyReader() (*Resolver, error) {
 	dir, err := defaultCacheDirectory()
 	if err != nil {
@@ -22,7 +21,6 @@ func newPolicyReader() (*Resolver, error) {
 	return &Resolver{config: Config{CacheDirectory: dir, HTTPClient: releaseasset.NewClient(), TrustedKeys: keys}}, nil
 }
 
-// ReadIndex verifies policy with cached fallback and rollback protection without writing state.
 func ReadIndex(ctx context.Context, now time.Time) (VerifiedIndex, error) {
 	reader, err := newPolicyReader()
 	if err != nil {
@@ -32,7 +30,6 @@ func ReadIndex(ctx context.Context, now time.Time) (VerifiedIndex, error) {
 	return result.Index, err
 }
 
-// CachedEngineVersion selects the pin's engine from cached policy without creating state.
 func CachedEngineVersion(ctx context.Context, pin engineid.Pin) (string, error) {
 	reader, err := newPolicyReader()
 	if err != nil {

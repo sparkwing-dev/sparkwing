@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// MaterializePipeline leases a cached executable or prepares its dependencies and compiles it.
 func MaterializePipeline(ctx context.Context, dir string, options CompileOptions) (*Lease, bool, error) {
 	if options.Environment == nil || options.Diagnostics == nil {
 		return nil, false, errors.New("pipeline materialization requires a captured environment and diagnostic writer")

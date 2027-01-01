@@ -27,8 +27,6 @@ func openFileStamp(file *os.File, now time.Time) (fileStamp, bool) {
 	return stamp, true
 }
 
-// safety: the identity comes from the open descriptor, never the path, so a path swapped after the open cannot
-// lend its identity to the bytes read.
 func settledStamp(file *os.File, now time.Time) (fileStamp, bool) {
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() {

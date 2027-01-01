@@ -18,39 +18,22 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 )
 
-// pinnedBinaryName is the file a locked schedule runs, under
-// <Service.PinRoot>/<schedule id>/.
 const pinnedBinaryName = "pipeline"
 
-// Proof retains a compiled binary or a prepared entry identity until pinning.
 type Proof struct {
-	Binary string
-	// Identity binds an interpreted entry to its runtime and installed source.
+	Binary   string
 	Identity string
 	Release  func() error
 }
 
-// Prover prepares a pipeline for unattended execution. Binary proofs retain
-// compiled code; identity proofs bind an interpreted entry to its installed inputs.
 type Prover func(ctx context.Context, repoRoot, pipeline string) (Proof, error)
 
-// ArmOptions shapes one arm.
 type ArmOptions struct {
-	// Only restricts the arm to these pipelines or "pipeline/name" entries.
-	// Empty arms every entry the repository declares for this side. A name
-	// the repository does not declare is an error before anything is written.
-	Only []string
-	// Follow arms without pinning, so every fire compiles the checkout.
+	Only   []string
 	Follow bool
-	// Prove compiles the pipelines and names the binary to pin. Nil arms
-	// without compiling, which also leaves nothing to pin.
-	Prove Prover
+	Prove  Prover
 }
 
-// ArmReport says what arming one repository changed. Schedules holds every row
-// the repository still declares for this host, created or refreshed;
-// Withdrawals names the display names of the rows it stopped declaring, and
-// Controller the entries that fire from a controller and were left alone.
 type ArmReport struct {
 	Armed       int                  `json:"armed"`
 	Refreshed   int                  `json:"refreshed"`
@@ -58,14 +41,9 @@ type ArmReport struct {
 	Schedules   []store.CronSchedule `json:"schedules,omitempty"`
 	Withdrawals []string             `json:"withdrawals,omitempty"`
 	Controller  []string             `json:"controller,omitempty"`
-	// Rebased names the overrides this arm re-based, one entry per
-	// schedule, so the staleness the arm silently resolved is still
-	// reported to whoever ran it.
-	Rebased []Rebase `json:"rebased,omitempty"`
+	Rebased     []Rebase             `json:"rebased,omitempty"`
 }
 
-// Rebase is one override re-based onto a moved declaration: what the override
-// was set against, and what it is measured against now.
 type Rebase struct {
 	Schedule string                `json:"schedule"`
 	Name     string                `json:"name"`
@@ -73,20 +51,6 @@ type Rebase struct {
 	To       store.CronDeclaration `json:"to"`
 }
 
-// Arm records the schedules repoRoot declares with `where: local` against this
-// home and computes each one's next due instant. A row that already exists
-// keeps its pause state, its cursor, its history and this host's override;
-// only the declaration and the lock are republished. A row this repository no
-// longer declares is marked undeclared rather than deleted, so its history
-// stays readable. Entries declared `where: controller` are reported and never
-// stored here.
-//
-// Unless [ArmOptions.Follow], the arm pins: the compiled binary is copied
-// under [Service.PinRoot] and recorded on the row with the checkout's HEAD, so
-// an updated checkout cannot change what an unattended run executes.
-// [ArmOptions.Prove] runs once per selected pipeline before anything is
-// written, and its first failure aborts the whole repository with that reason,
-// so a repository is never half armed.
 func (s *Service) Arm(ctx context.Context, repoRoot string, opts ArmOptions) (ArmReport, error) {
 	root, err := filepath.Abs(repoRoot)
 	if err != nil {
@@ -153,9 +117,6 @@ func (s *Service) armDeclared(ctx context.Context, root string, declared []Decla
 		if aerr != nil {
 			return report, aerr
 		}
-		// safety: --follow and an arm without proof both clear the row's lock,
-		// so the file the row no longer names would otherwise sit under the
-		// pin root for ever.
 		if lock.Binary == "" && hadPin {
 			if perr := s.removePin(d.ID()); perr != nil {
 				return report, fmt.Errorf("%s: drop the pinned binary: %w", d.displayName(), perr)
@@ -186,8 +147,6 @@ func (s *Service) armDeclared(ctx context.Context, root string, declared []Decla
 	return report, nil
 }
 
-// safety: a name the repository does not declare fails the whole arm before
-// anything is written, so a typo never half-arms a checkout.
 func selectDeclared(declared []Declared, only []string, root string) ([]Declared, error) {
 	if len(only) == 0 {
 		return declared, nil
@@ -248,9 +207,6 @@ func (s *Service) proveAll(ctx context.Context, root string, locals []Declared, 
 	return proofs, nil
 }
 
-// safety: the arm re-reads the declaration it just wrote, so an override that
-// survived the arm is measured against what the repository says now rather
-// than what it said when the override was typed.
 func (s *Service) rebaseOverride(
 	ctx context.Context, stored store.CronSchedule, now time.Time, report *ArmReport,
 ) (*store.CronSchedule, error) {
@@ -296,7 +252,6 @@ func (s *Service) withdrawUndeclared(
 	return nil
 }
 
-// safety: rename publishes the complete pin while another reader may inspect it.
 func (s *Service) pin(id, head string, proof Proof) (store.CronLock, error) {
 	if proof.Binary == "" && proof.Identity == "" {
 		return store.CronLock{}, nil
@@ -327,9 +282,6 @@ func (s *Service) pin(id, head string, proof Proof) (store.CronLock, error) {
 	} else if err := copyExecutable(proof.Binary, dest); err != nil {
 		return store.CronLock{}, err
 	}
-	// safety: the digest is the pinned file's own sha256, not the compiler's
-	// cache key, because the fire compares it against the bytes it is about to
-	// execute and a cache key answers a different question.
 	digest, err := fileDigest(dest)
 	if err != nil {
 		return store.CronLock{}, fmt.Errorf("digest %s: %w", dest, err)
@@ -349,8 +301,6 @@ func (s *Service) removePin(id string) error {
 	return os.RemoveAll(filepath.Join(s.PinRoot, id))
 }
 
-// safety: written beside the destination and renamed, so a tick that fires
-// mid-arm execs either the old binary or the new one and never a partial file.
 func copyExecutable(src, dest string) error {
 	in, err := os.Open(src)
 	if err != nil {
@@ -380,8 +330,6 @@ func copyExecutable(src, dest string) error {
 	return nil
 }
 
-// safety: a staged copy left behind is harmless next to the arm's own failure,
-// so it is logged rather than returned.
 func discardStaged(path string) {
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		slog.Default().Warn("staged pipeline binary outlived its arm", "path", path, "error", err)
@@ -438,7 +386,6 @@ func scheduleRow(d Declared, lock store.CronLock, armedBy string, now time.Time)
 	return row, nil
 }
 
-// Disarm deletes one schedule, its history and its pinned binary.
 func (s *Service) Disarm(ctx context.Context, id string) error {
 	if _, err := s.Schedules.GetCronSchedule(ctx, id); err != nil {
 		return err
@@ -449,10 +396,6 @@ func (s *Service) Disarm(ctx context.Context, id string) error {
 	return s.removePin(id)
 }
 
-// Lock pins a schedule to the checkout as it stands: it compiles the pipeline
-// through prove, copies that binary under [Service.PinRoot], and records the
-// checkout's HEAD. The schedule then runs that binary until it is re-pinned or
-// unlocked, whatever the checkout does afterward.
 func (s *Service) Lock(ctx context.Context, id string, prove Prover) (_ store.CronSchedule, err error) {
 	sched, err := s.Schedules.GetCronSchedule(ctx, id)
 	if err != nil {
@@ -479,8 +422,6 @@ func (s *Service) Lock(ctx context.Context, id string, prove Prover) (_ store.Cr
 	return s.Schedules.GetCronSchedule(ctx, sched.ID)
 }
 
-// Unlock drops a schedule's pin and its pinned binary, so every later fire
-// compiles the checkout again.
 func (s *Service) Unlock(ctx context.Context, id string) (store.CronSchedule, error) {
 	sched, err := s.Schedules.GetCronSchedule(ctx, id)
 	if err != nil {
@@ -495,10 +436,6 @@ func (s *Service) Unlock(ctx context.Context, id string) (store.CronSchedule, er
 	return s.Schedules.GetCronSchedule(ctx, sched.ID)
 }
 
-// refreshReport says what one pass over the armed repositories changed.
-// Updated counts the rows whose declaration actually moved, not the rows
-// looked at. Errors carries one sentence per repository that could not be
-// read; a repository that fails never blocks the others.
 type refreshReport struct {
 	Repos     int      `json:"repos"`
 	Updated   int      `json:"updated"`
@@ -532,25 +469,6 @@ func sameArgs(a, b map[string]string) bool {
 	return true
 }
 
-// refresh re-reads every armed repository's sparkwing.yaml and republishes
-// what it finds, without proof: a changed cadence, zone, overlap policy,
-// catch-up window or argument set is stored, and a row the repository stopped
-// declaring is marked undeclared. A checkout that cannot be read at all is
-// reported in Errors and its rows are left alone, because a detached volume or
-// a moved directory is not a decision to stop scheduling.
-//
-// A locked schedule is left alone entirely: its declaration is what was armed
-// with it, and reading the working tree is exactly what the pin exists to
-// avoid. What the checkout has done since is derived on read instead, and
-// reaches an operator through the lock state in `sparkwing schedules list`.
-//
-// refresh only ever republishes rows that already exist. A pipeline that starts
-// declaring a schedule is armed by `sparkwing schedules install`, because which
-// host evaluates a schedule is a decision an operator makes on that host, and a
-// schedule `schedules uninstall --schedule` removed is gone from the store, so nothing here can
-// bring it back. A row the repository had stopped declaring is different: it is
-// still in the store, so a repository that declares it again republishes it and
-// it fires once more, as long as it follows the checkout.
 func (s *Service) refresh(ctx context.Context) (refreshReport, error) {
 	stored, err := s.Schedules.ListCronSchedules(ctx)
 	if err != nil {
@@ -570,8 +488,6 @@ func (s *Service) refresh(ctx context.Context) (refreshReport, error) {
 	var report refreshReport
 	for _, root := range roots {
 		if pushedRepo(root) {
-			// safety: a pushed repository's declaration is what the push
-			// carried, and this process holds no checkout of it to read.
 			report.Locked += len(byRepo[root])
 			continue
 		}
@@ -602,9 +518,6 @@ func (s *Service) refreshOne(
 	ctx context.Context, sched store.CronSchedule, byID map[string]Declared,
 	now time.Time, report *refreshReport,
 ) {
-	// safety: a row the caller already filtered, repeated here because a
-	// republished row for the other side would move a declaration nothing on
-	// this machine owns.
 	if pushed(sched) || !s.evaluates(sched) {
 		report.Locked++
 		return
@@ -621,8 +534,6 @@ func (s *Service) refreshOne(
 		report.Withdrawn++
 		return
 	}
-	// safety: the lock moves at an explicit install, lock or unlock, never at a
-	// refresh, so it is carried through rather than rebuilt from the declaration.
 	lock := store.CronLock{Ref: sched.LockedRef, Binary: sched.LockedBinary, Digest: sched.LockedDigest}
 	row, rerr := scheduleRow(d, lock, sched.ArmedBy, now)
 	if rerr != nil {

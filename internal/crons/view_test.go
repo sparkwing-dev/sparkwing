@@ -12,7 +12,6 @@ func TestScheduleViewsRedactEveryUnclassifiedArgument(t *testing.T) {
 	args := map[string]string{"token": "private-schedule-argument"}
 	row := Row{CronSchedule: store.CronSchedule{Args: args, Override: &store.CronOverride{Args: args}}}
 	row.Effective.Args = args
-	// Overrides and fire history are independent reader surfaces.
 	schedule := NewScheduleView(row)
 	for _, view := range []any{schedule, NewFireView(store.CronFire{Args: args}, "success")} {
 		raw, err := json.Marshal(view)

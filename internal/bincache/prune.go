@@ -113,7 +113,6 @@ func pruneToLimitsAtRoot(ctx context.Context, root string, maxBytes int64, maxEn
 	return result, err
 }
 
-// Limits are the pipeline binary cache ceilings. Zero disables one.
 type Limits struct {
 	MaxBytes   int64
 	MaxEntries int
@@ -145,9 +144,6 @@ type cacheConfigFile struct {
 	MaxEntries *int   `yaml:"max_entries"`
 }
 
-// ConfiguredLimits reads cache.max_bytes and cache.max_entries from
-// config.yaml, defaulting each one the file leaves unset. A value that does
-// not parse is an error naming the file and key.
 func ConfiguredLimits() (Limits, error) {
 	limits := Limits{MaxBytes: defaultMaxCacheBytes, MaxEntries: defaultMaxCacheEntries}
 	var raw cacheConfigFile

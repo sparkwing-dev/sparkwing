@@ -1,4 +1,3 @@
-// Package sourcetest supplies isolated native-git fixtures for source acceptance.
 package sourcetest
 
 import (
@@ -14,7 +13,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/testsupport/gitcontrol"
 )
 
-// Remote redirects git fetches to local fixtures and records argv, env and private file paths.
 func Remote(t *testing.T, repositories map[string]string, lfsEndpoint ...string) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -76,13 +74,11 @@ os.execv(` + encode(realGit) + `, [` + encode(realGit) + `] + args)
 	return log
 }
 
-// Environment gives source tools an isolated home and the fixture git executable.
 func Environment(t *testing.T) []string {
 	t.Helper()
 	return gitcontrol.Env([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()})
 }
 
-// Git runs native fixture operations without the user's git configuration.
 func Git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := procenv.ControlCommandContext(t.Context(), append(Environment(t), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0"), "git", append([]string{"-C", dir}, args...)...)
@@ -93,7 +89,6 @@ func Git(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// Repository creates a committed pipeline checkout and returns its exact commit.
 func Repository(t *testing.T) (string, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -110,7 +105,6 @@ func Repository(t *testing.T) (string, string) {
 	return dir, Git(t, dir, "rev-parse", "HEAD")
 }
 
-// Write stores fixture content in an owner-only file.
 func Write(t *testing.T, name, body string) {
 	t.Helper()
 	if err := os.WriteFile(name, []byte(body), 0o600); err != nil {
@@ -118,7 +112,6 @@ func Write(t *testing.T, name, body string) {
 	}
 }
 
-// BuildEnvironment supplies fixture git controls while installation uses the shared policy.
 func BuildEnvironment(kind procenv.Kind, base procenv.Base, rt procenv.Runtime) (procenv.Env, error) {
 	if kind == procenv.Git {
 		return procenv.Build(procenv.HostChild, base, rt)
@@ -126,7 +119,6 @@ func BuildEnvironment(kind procenv.Kind, base procenv.Base, rt procenv.Runtime) 
 	return procenv.Build(kind, base, rt)
 }
 
-// FixedRemote serves one reproducible commit, with no pipeline configuration, at every url and returns its ID.
 func FixedRemote(t *testing.T, urls ...string) string {
 	t.Helper()
 	dir := t.TempDir()

@@ -31,7 +31,6 @@ func runSDKInstallProcess(ctx context.Context, command *exec.Cmd) error {
 	if !group.Reaped() {
 		return errors.Join(err, killErr, finishErr, command.Process.Kill(), command.Wait())
 	}
-	// safety: completed cleanup makes the interrupted wait a cancellation, not a cleanup failure.
 	if ctx.Err() != nil && errors.Is(err, ctx.Err()) && interruptedSDKWait(err) {
 		err = ctx.Err()
 	}

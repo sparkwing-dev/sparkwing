@@ -1,4 +1,3 @@
-// Package sdkinstall builds SDK entries inside their selected engine.
 package sdkinstall
 
 import (
@@ -30,7 +29,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
-// Run serves __sdk-install with the selected engine's filtered environment.
 func Run(ctx context.Context, input io.Reader, output, diagnostics io.Writer) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -70,7 +68,6 @@ func Run(ctx context.Context, input io.Reader, output, diagnostics io.Writer) er
 	return json.NewEncoder(output).Encode(engine.SDKCommand{Directory: dir, Command: command, CachedExecutable: cachedExecutable, Cache: cache})
 }
 
-// GoEnvironment applies the native SDK compiler settings used by installation and cache diagnostics.
 func GoEnvironment(ctx context.Context, dir string, pin engineid.Pin, environment procenv.Env) (procenv.Env, error) {
 	flags := ""
 	for setting := range environment.Values() {
@@ -183,8 +180,6 @@ func installGoSDK(ctx context.Context, dir string, request engine.SDKInstallRequ
 	return []string{binary.Path()}, lease.CachedPath(), cache, nil
 }
 
-// perf: the SDK pin check's `go list -m` (150-300 ms) runs while the pipeline key is computed; the answer is
-// used only if the module files and overlay it read are unchanged afterwards, otherwise it runs again.
 type pendingSelection struct {
 	args   []string
 	inputs string
@@ -259,8 +254,6 @@ func installTypeScriptSDK(ctx context.Context, dir string, pin engineid.Pin, env
 	if manifest.Main == "" {
 		return nil, &apierr.Error{Code: apierr.BadRequest, Message: "TypeScript package.json requires a main entry", Hint: `Set "main": "index.ts" in ` + filepath.Join(dir, "package.json") + " (use the existing pipeline entry file), then retry"}
 	}
-	// perf: two npm processes cost 1-2 s per preparation and a local run prepares two or three
-	// times; an unchanged verified tree skips both.
 	inputs, err := typeScriptInstallInputs(dir, pin.Lockfile, environment)
 	if err != nil {
 		inputs = ""
@@ -339,7 +332,6 @@ func installTool(ctx context.Context, dir string, environment procenv.Env, name 
 // safety: only a compiler diagnostic names a source position; module fetch and go.sum failures do not.
 var compilerPosition = regexp.MustCompile(`^[^\s:]+\.go:\d+(:\d+)?: `)
 
-// safety: compiler paths become repository-relative so a terminal or editor can open them.
 func compileRefusal(pipelineDir, output string) *apierr.Error {
 	lines := strings.Split(strings.TrimSpace(output), "\n")
 	compiled := false

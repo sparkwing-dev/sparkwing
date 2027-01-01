@@ -40,8 +40,6 @@ const twoSidedRepo = `  - name: sweep
           where: local
 `
 
-// safety: the arm copies whatever the compiler names, so a stub file exercises
-// the pin without building Go.
 type fakeCompiler struct {
 	mu       sync.Mutex
 	dir      string
@@ -183,8 +181,6 @@ func TestArmPinsTheCompiledBinaryAndSkipsControllerEntries(t *testing.T) {
 		t.Errorf("the entry's args and where were not stored: %+v", quick)
 	}
 
-	// safety: one compile serves every entry of a pipeline, so the second
-	// entry of sweep must not compile it again.
 	if proved := compiler.proved(); len(proved) != 2 {
 		t.Errorf("proved %v, want one compile per pipeline", proved)
 	}
@@ -559,7 +555,6 @@ func TestTickRecordsAnOverrideThatStoppedEvaluating(t *testing.T) {
 		t.Fatalf("fires: %+v", fires)
 	}
 
-	// safety: a schedule that cannot evaluate is recorded once, not once a minute.
 	h.clock.set(at(t, "2026-01-01T00:02:05Z"))
 	if _, err := h.svc.Tick(ctx, false); err != nil {
 		t.Fatalf("second Tick: %v", err)
@@ -816,8 +811,6 @@ func TestArmReportsTheOverridesItReBased(t *testing.T) {
 		t.Errorf("rebase = %+v, want the old and new declarations", rb)
 	}
 
-	// safety: the arm has already re-based it, so a second one has nothing to
-	// report and must not repeat the warning.
 	again, err := h.svc.Arm(ctx, root, ArmOptions{Follow: true})
 	if err != nil {
 		t.Fatalf("third Arm: %v", err)
@@ -858,8 +851,6 @@ func TestTickLeavesTheOtherSidesSchedulesAlone(t *testing.T) {
 	}
 	id := scheduleID(root, "every-minute", "")
 
-	// safety: a controller row that reached this store fires from the
-	// controller, never from the host's timer.
 	if _, _, err := teststore.ForTeam(t, h.store, store.DefaultTeam).ArmCronSchedule(ctx, store.CronSchedule{
 		GitHubInstallationID: 7, GitHubRepositoryID: 701,
 		ID: "crn_pushed", RepoPath: "https://github.com/acme/widgets.git", Pipeline: "nightly",

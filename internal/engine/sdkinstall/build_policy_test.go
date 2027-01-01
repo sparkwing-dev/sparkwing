@@ -73,7 +73,6 @@ func realBuildPolicyFixture(t *testing.T) string {
 	t.Setenv("SPARKWING_CONFIG", filepath.Join(home, "missing.yaml"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
 	dir := t.TempDir()
-	// bug: a private SDK pin keeps checkout edits out of the cache key. The executable uses only the standard library.
 	root := t.TempDir()
 	writeInput(t, root, "go.mod", []byte("module "+engine.GoModule+"\ngo 1.26\n"))
 	writeInput(t, dir, "go.mod", []byte(fmt.Sprintf("module fixture\ngo 1.26\nrequire %s v0.20.0\nreplace %s => %q\n", engine.GoModule, engine.GoModule, root)))

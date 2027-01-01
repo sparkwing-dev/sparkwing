@@ -90,7 +90,6 @@ func (g *gitClient) output(ctx context.Context, directory, remote, input string,
 	return out, nil
 }
 
-// GitError reports a failed source git command. Git's own output is withheld because it can hold credentials.
 type GitError struct {
 	command string
 	err     error

@@ -166,7 +166,6 @@ func TestShippedReleaseFallsBackToTheDownload(t *testing.T) {
 	}
 
 	t.Run("differs_from_accepted_identity", func(t *testing.T) {
-		// safety: both bundles carry valid signatures, but planning accepted the published manifest.
 		shipped := t.TempDir()
 		writeShipped(t, shipped, pin.Version, target, signedBundle(t, key, pin.Version, target, other))
 		identity := engineid.Identity{Pin: pin, Version: pin.Version, ManifestDigest: digest(bundle.Manifest)}

@@ -7,14 +7,12 @@ import (
 	"strings"
 )
 
-// Production builds read signed policy from sparkwing.dev and engines from GitHub releases.
 const (
 	indexHost                = "sparkwing.dev"
 	VersionIndexURL          = "https://sparkwing.dev/versions.json"
 	VersionIndexSignatureURL = "https://sparkwing.dev/versions.json.sig"
 	ReleaseBase              = "https://github.com/sparkwing-dev/sparkwing/releases/download"
-	// QATrust reports a qatrust build; production builds never carry the tag.
-	QATrust = false
+	QATrust                  = false
 )
 
 func releaseAssetURL(u *url.URL) bool {
