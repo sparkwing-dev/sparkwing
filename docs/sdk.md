@@ -549,8 +549,8 @@ can do. See [security](security.md#approvals).
 
 Result reuse is not available. Go `Memo(fn)` with
 `sw.MemoKey(parts...)` and `sw.MemoValue`, and TypeScript `.memo(fn)` with
-`memoKey(...)`, compile. The callback is never called, and the run's output
-says that the job ran each time it is claimed.
+`memoKey(...)`, compile. The callback is never called. Each time the job is
+claimed, the run's output says that result reuse is not available.
 
 `Cache` restores and saves dependency directories. `sw.GoModules()` and
 `sw.Npm()` declare standard caches. `sw.Dir(path, sw.KeyFromFile(lockfile))`

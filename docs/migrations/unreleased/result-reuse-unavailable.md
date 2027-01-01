@@ -51,9 +51,11 @@ Before:
 ```go
 last := sparkwing.RefToLastRun[Output]("ci", "build", sparkwing.FromProvenRunAtCommit())
 value, ok := last.TryGet(ctx)
+// code that reads value and ok
+return build(ctx)
 ```
 
-After, with both lines and the code that depends on `ok` deleted:
+After:
 
 ```go
 return build(ctx)

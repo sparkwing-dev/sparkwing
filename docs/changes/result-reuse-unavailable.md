@@ -1,6 +1,6 @@
 ### Removed
 
-- **sdk (Breaking):** Result reuse is not available: a job that declares it runs every time
+- **sdk (Breaking):** Result reuse is not available: a job that declares it is never skipped because of an earlier result
   A job that declares `Memo` (`memo` in TypeScript) runs, and the run says each
   time the job is claimed that result reuse is not available. Reading a
   `FromProvenRunAtCommit` reference fails with a "not available" error. Removed

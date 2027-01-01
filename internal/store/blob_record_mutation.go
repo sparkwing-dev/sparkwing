@@ -65,7 +65,7 @@ func (r *blobRecords) mutateRecordsTx(ctx context.Context, tx *storeTx, a blobAc
 			}
 			replayed[i], result[i] = true, prior
 		} else if found && (record.Key.Kind == blob.KindOutput || record.Key.Kind == blob.KindManifest) {
-			if prior.Digest != record.Digest || prior.ManifestDigest != record.ManifestDigest || prior.ExpiresAt != record.ExpiresAt || !reflect.DeepEqual(prior.Source, record.Source) {
+			if prior.Digest != record.Digest || prior.ManifestDigest != record.ManifestDigest || !reflect.DeepEqual(prior.Source, record.Source) {
 				return nil, authorityError(apierr.Conflict, "job output record is immutable")
 			}
 			replayed[i], result[i] = true, prior

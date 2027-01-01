@@ -187,7 +187,7 @@ Each job is flat:
 | `closures`, `skip_if_budget_ms` | Opaque callback IDs and condition budget |
 | `approval` | Manual decision with message, timeout and timeout policy |
 | `caches`, `artifacts`, `consumes`, `pipeline_refs` | Files and declared read edges |
-| `memo` | An object, present when the job declares a memo; the job runs every time |
+| `memo` | An object, present when the job declares a memo; the job is never skipped because of an earlier result |
 | `children` | Allowed child targets, each with `pipeline` and optional `repository` |
 | `env`, `requires`, `prefers`, `inline`, `concurrency` | Execution declarations |
 

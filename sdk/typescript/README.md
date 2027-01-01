@@ -106,7 +106,8 @@ protocol payloads after receiving them from the SDK. Pipeline code run without a
 Sparkwing host has unmasked logs and errors.
 
 Result reuse is not available. `job.memo(fn)` and `memoKey(...)` compile;
-the callback is never called and the job runs every time.
+the callback is never called and the job is never skipped because of an
+earlier result.
 
 On Windows, the host supplies decimal handles through
 `--sw-protocol-handles <request>,<frame>`. A packaged native bridge converts them

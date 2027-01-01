@@ -1092,7 +1092,7 @@ func (*executorStore) RelinquishStart(context.Context, runstate.CapacityBinding,
 	return errors.New("unexpected provisional award relinquishment")
 }
 
-func TestNodeExecutorSaysOnceThatAReuseDeclarationDoesNotApply(t *testing.T) {
+func TestNodeExecutorSaysOncePerClaimThatAReuseDeclarationDoesNotApply(t *testing.T) {
 	input, s, deps, processes := executorFixture(t)
 	executorRetryBudget(t, &input, s, 1)
 	job := nodewire.JobSpec{ID: "build", Steps: []nodewire.StepSpec{{ID: "body"}}, Memo: &nodewire.MemoSpec{}}

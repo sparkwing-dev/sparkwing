@@ -40,7 +40,7 @@ func (o *Operator) failSavedPartialRetries(ctx context.Context) error {
 				} `json:"retry"`
 			}
 			if err := json.Unmarshal(lineage, &stored); err != nil {
-				return errors.Join(fmt.Errorf("decode lineage of run %s: %w", run.RunID, err), rows.Close())
+				return errors.Join(fmt.Errorf("decode lineage of run %s: %w; the store was not opened. Start the version that saved the run, cancel it with sparkwing runs cancel --run %s, then start this version", run.RunID, err, run.RunID), rows.Close())
 			}
 			if stored.Retry.Mode == "failed" {
 				saved = append(saved, run)
@@ -53,7 +53,7 @@ func (o *Operator) failSavedPartialRetries(ctx context.Context) error {
 	}
 	for _, run := range saved {
 		if err := o.s.inTx(ctx, func(tx *storeTx) error { return failPartialRetryTx(ctx, tx, run.Team, run.RunID) }); err != nil {
-			return fmt.Errorf("fail saved retry %s of only the failed jobs: %w", run.RunID, err)
+			return fmt.Errorf("fail saved retry %s of only the failed jobs: %w; the store was not opened. Start the version that saved the retry, cancel it with sparkwing runs cancel --run %s, then start this version", run.RunID, err, run.RunID)
 		}
 	}
 	return nil

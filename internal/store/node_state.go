@@ -571,7 +571,7 @@ func guardNodeEdgeTx(ctx context.Context, tx *storeTx, team Team, row runstate.N
 			return authorityError(apierr.BadRequest, "recorded failure requires a failed outcome")
 		}
 		if !slices.Contains([]runstate.NodeState{runstate.NodeSuccess, runstate.NodeFailed, runstate.NodeCancelled, runstate.NodeSkipped, runstate.NodeSuperseded}, change.Extra.Result.Outcome) &&
-			// safety: publishing copies a record a v0.99.0 store settled as memoized; it reuses nothing.
+			// safety: publishing copies a job that a v0.99.0 store settled as memoized.
 			(change.Extra.Result.Outcome != runstate.NodeMemoized || change.Cause != runstate.CausePublish) {
 			return errors.New("result requires terminal outcome")
 		}

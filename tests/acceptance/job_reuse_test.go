@@ -143,7 +143,7 @@ func reuseTreeChangedByAnotherJob(f *reuseFixture) {
 	}
 	f.set("change", "no")
 	f.run("shared-tree", "--workers", "2").passed()
-	f.bodies("a reading job that saw another job's temporary change, then a run of the unchanged commit", first[0], "read committed")
+	f.bodies("a run in which another job changed the tree for a time, then a run of the unchanged commit", first[0], "read committed")
 }
 
 func reuseBodyChangesItsInput(f *reuseFixture) {
