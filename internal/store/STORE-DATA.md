@@ -19,9 +19,9 @@ blob digest and manifest digest indexes also cover the repository key used
 to authorize shared uploads.
 A fresh store gets the baseline whole. `schemaUpgrades` in `schema_upgrade.go`
 lists the forward steps, each keyed by the version and baseline digest a release
-recorded, and an older supported store takes every later step in the same open
-transaction, under the migration advisory lock on PostgreSQL. Schema 30 is the
-oldest accepted baseline. Schema 31 adds `local_machine_admission`, schema 32 adds
+recorded. A schema 58 store takes the one step in the open transaction, under the
+migration advisory lock on PostgreSQL. Schema 58 is the oldest accepted baseline.
+Schema 31 adds `local_machine_admission`, schema 32 adds
 `local_run_secrets`, and schema 33 adds `local_runner_instances` with a unique
 active instance per verified local peer root. Runner registration persists its
 claim capability, process ID and birth identity, version and build identity.
@@ -39,23 +39,19 @@ run. Sending is persisted before HTTP. Expired sender leases become uncertain,
 never another send. An operator retry invalidates the earlier receipt and records
 an audit mutation before opening a new placement generation. Receipt credentials
 have only node-claim authority and keep the original workload's provenance. Schema 36
-adds direct team foreign keys to both Actions tables. SQLite copies all columns
-inside the upgrade transaction because it cannot add foreign keys. PostgreSQL
-adds the constraints in place. Schema 37 drops the unused team build-trust table. Schema 38 adds the private group-wait timestamp on jobs. Schema 39 adds
+adds direct team foreign keys to both Actions tables. Schema 37 drops the unused team build-trust table. Schema 38 adds the private group-wait timestamp on jobs. Schema 39 adds
 `run_event_subscriptions` and `run_event_deliveries`; deleting a run or a
 subscription cascades to its deliveries, and operator key rotation re-seals
-subscription signing secrets. Schema 40 adds `audit_privacy_migrations`, which
-tracks the one-time scrub of retained OIDC audit text. Schema 41 changes no
+subscription signing secrets. Schema 40 adds `audit_privacy_migrations`; a store
+that holds `oidc.minted` rows while its `completed` is 0 is refused at open. Schema 41 changes no
 tables; it fences older binaries from the sealed argument document format.
 Schema 42 adds the inviting account's digest to `invitation_email_log`, with
 its index. Schema 43 adds `idx_credit_charges_team_mode_amount` on
 `credit_charges(team, payment_mode, amount_micro)` and the partial
 `idx_billing_awards_unsettled` on `billing_awards(team)` for unsettled awards,
-and drops `idx_credit_charges_team_amount`, which the first replaces. On
-PostgreSQL the builds block writes to their tables and the drop blocks all
-access to `credit_charges` until the upgrade commits. Schema 44 adds
+and drops `idx_credit_charges_team_amount`, which the first replaces. Schema 44 adds
 `limit_events`, the log that windowed limits count (see "Windowed limits"),
-copies the invitation email log into it and drops that table. Schema 45 adds
+and drops the invitation email log. Schema 45 adds
 `idx_capabilities_recent_claim_observation` for claim placement. Schema 46 adds
 `idx_runs_live`, a partial index on pending and running runs that controller
 reconciliation, the reaper, the parent-cancellation sweep and execution
@@ -65,8 +61,7 @@ its status, SHA, parent and time filters without reading run rows; every column
 it holds is bounded, so no admissible run exceeds a PostgreSQL index entry. It
 drops `idx_runs_live_children`, which `idx_runs_live` replaces. Schema 47
 projects the resolved options, guards, plan concurrency and default branch into
-`runs.claim_spec_json`. Plan acceptance writes the projection with the seal
-and the upgrade backfills it from decodable seals on unfinished runs. Schema 48
+`runs.claim_spec_json`. Plan acceptance writes the projection with the seal. Schema 48
 indexes the claim context references of jobs and triggers, the run list's
 started-at order, and jobs with attention reasons or accepted expansions, and
 rebuilds the pipeline and branch list indexes in started-at order. Schema 49 adds
@@ -75,7 +70,6 @@ indexes queue deadlines per run and maintains queue counts in the transactions
 that change job state. The SQLite controller recounts on startup and logs any
 correction. PostgreSQL computes the queue metric from the active job rows.
 Schema 50 adds SQLite owner revision tables, scheduling indexes and triggers.
-The upgrade initializes revisions for unfinished runs.
 Schema 52 adds
 `run_retirements`, the durable mark of each run retention has chosen to delete,
 due by `idx_run_retirements_due`, and `run_pins`, the runs a person keeps. It
@@ -89,9 +83,7 @@ keep rule is checked and is never cleared; from then on the run refuses
 retries, pins, log writes and uploads, reads answer that it is being deleted,
 and its log objects, jobs, events and row go in bounded steps (see
 `run_retirement.go`).
-The schema 35
-digest remains a recognized upgrade
-source. A step adds a
+A step adds a
 column at the end of its table so the upgraded schema matches a fresh one.
 Other versions and digests are refused unchanged. Any reset must preserve secrets,
 teams and memberships, tokens, runner registrations, GitHub App installations,
@@ -100,9 +92,7 @@ no down migrations.
 
 `sparkwing_schema_version.baseline_digest` records SHA-256 of the neutral SQL
 with LF line endings. Open refuses a differing digest at the same version with
-the backup and reset remedy. A store without a digest must contain every table,
-view and explicit index declared by the baseline before Open records its digest.
-This legacy check compares names and types, not column definitions or constraints.
+the backup and reset remedy.
 
 Payment-event grants require a team so the composite grant foreign key applies.
 Standing requests carry neither decider nor decision time while open, and both
@@ -200,8 +190,7 @@ The controller's team storage report consumes this snapshot.
 The event writer allocates its next sequence and charges retained bytes in
 `run_event_counters` in the same transaction as the event insert. A run
 without a counter row has zero events and creates the row on its first append.
-Schema 51 moved these counters off the run row; the old columns on `runs`
-supply only the upgrade backfill. Event caps, retained storage and retention
+The old counter columns on `runs` are stale and must not be read. Event caps, retained storage and retention
 read the counter table. Deleting a run cascades to its counter.
 
 Every write that grows a team's stored data passes one storage rule,
@@ -1125,8 +1114,7 @@ accounts and addresses it counts without keeping their identifiers; callers
 normalize a key with several spellings before claiming. Each limit is declared
 in `windowLimits`, the claim refuses an undeclared one, and the retention pass
 deletes rows older than the longest declared window. An email claim counts the
-account before the address, so a refused account learns its retry time. Schema 44 backfills the team invitation events of
-the last day from `invitations`, so the upgrade keeps each team's count.
+account before the address, so a refused account learns its retry time.
 
 Three windowed caps count their own records instead. Stripe Checkout Sessions
 per team per hour (`billing_pages.go`, `Tenant.CreateBillingPage`) count
@@ -1162,8 +1150,7 @@ and evaluation through the existing state machine and derived verdict owner.
 ## Warm capacity
 
 `warm_pool_settings` stores one operator policy for each Cloud class. Every row
-starts Off, all counts start at zero, and the start-time target is 20 seconds;
-the schema 30 upgrade moves a class still at the earlier 10-second default to 20.
+starts Off, all counts start at zero, and the start-time target is 20 seconds.
 `warm_pool_observations` holds the deployment launcher's last ready, never-bound
 node count. The `warm_pool_desired` view expires observations after 120 seconds
 and computes Off/Manual/Auto for both SQLite and PostgreSQL. Auto takes the higher

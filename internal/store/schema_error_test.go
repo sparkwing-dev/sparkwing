@@ -25,16 +25,17 @@ func TestSchemaErrorDocumentation(t *testing.T) {
 		t.Fatal("missing generated schema error markers")
 	}
 	oldest := schemaUpgrades[0]
-	want := fmt.Sprintf("%s\n```text\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n```\n", begin,
+	want := fmt.Sprintf("%s\n```text\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n```\n", begin,
 		schemaMismatchError(oldest.from-1, "<path>"),
 		schemaMismatchError(oldest.from-1, ""),
 		schemaMismatchError(oldest.from, ""),
 		schemaUpgradeDigestError(oldest, "<recorded-digest>", "<path>"),
-		schemaUpgradeDigestError(oldest, "", ""),
+		schemaUpgradeDigestError(oldest, "<recorded-digest>", ""),
 		schemaMismatchError(expectedSchemaVersion+1, "<path>"),
 		schemaMismatchError(expectedSchemaVersion+1, ""),
 		schemaBaselineMismatchError("<recorded-digest>", "<binary-digest>", "<path>"),
-		schemaBaselineMismatchError("<missing>", "<binary-digest>", ""))
+		schemaBaselineMismatchError("<recorded-digest>", "<binary-digest>", ""),
+		errPendingOIDCScrub)
 	if *updateSchemaDocs {
 		if err := os.WriteFile(path, []byte(text[:start]+want+text[finish:]), 0o644); err != nil {
 			t.Fatal(err)

@@ -32,8 +32,8 @@ User-supplied run contents may still name the former member.
 Financial records and reserved team slugs remain. Sparkwing Cloud keeps account
 IDs in audit records for 400 days for security and abuse investigation. Self-hosted
 operators configure their own audit retention. OIDC audit records retain keyed
-audience and subject digests, their key ID and fixed tracing identifiers after
-schema 40 reconciliation. An operator with the external key and a candidate
+audience and subject digests, their key ID and fixed tracing identifiers.
+An operator with the external key and a candidate
 can still confirm a match. See [audit investigation](oidc.md#audit-investigation).
 
 See [Deleting a team or account](auth.md#deleting-a-team-or-account) for

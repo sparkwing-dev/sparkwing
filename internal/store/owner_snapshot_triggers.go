@@ -92,12 +92,3 @@ func snapshotStampWrite(row string) string {
 func snapshotStampDelete(row string) string {
 	return strings.ReplaceAll(`DELETE FROM node_revisions WHERE team=ROW.team AND run_id=ROW.run_id AND node_id=ROW.node_id; `, "ROW.", row+".")
 }
-
-func (o *Operator) upgradeOwnerSnapshotTriggers(ctx context.Context, tx *storeTx) error {
-	if err := installOwnerSnapshotTriggers(ctx, tx); err != nil || tx.dialect != DialectSQLite {
-		return err
-	}
-	_, err := tx.execContext(ctx, `INSERT INTO run_revisions(team,run_id,epoch,revision,topology)
-		SELECT team,id,lower(hex(randomblob(16))),0,0 FROM runs WHERE finished_at IS NULL`)
-	return err
-}

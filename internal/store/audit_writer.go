@@ -251,14 +251,6 @@ type auditSecretRelease struct {
 	Holder           auditDigest `json:"holder_digest"`
 }
 
-type auditOIDCScrub struct {
-	Rows    int64  `json:"rows"`
-	KeyID   string `json:"digest_key_id,omitempty"`
-	Version int    `json:"version"`
-}
-
-func (auditOIDCScrub) isAuditPayload() {}
-
 type auditOIDCMint struct {
 	RunID     string      `json:"-"`
 	Node      auditDigest `json:"node_digest"`
@@ -461,10 +453,6 @@ func (op *Operator) recordAudit(ctx context.Context, tx *storeTx, c auditContext
 		actorAllowed = c.Actor.system == auditController
 		ev.Kind, ev.SubjectID, repeat = "secrets.startup_sealed", "startup", true
 		valid = p.Source == "startup" && auditOneOf(p.Outcome, "success", "failed", "cancelled", "skipped") && p.Sealed >= 0 && p.AlreadySealed >= 0 && p.Unreadable >= 0 && p.PreviousKeyOnly >= 0
-	case auditOIDCScrub:
-		actorAllowed = c.Actor.system == auditController
-		ev.Kind, ev.SubjectID = "audit.oidc_scrubbed", "oidc-v1"
-		valid = p.Version == 1 && (p.Rows == 0 && p.KeyID == "" || p.Rows > 0 && len(p.KeyID) == 64)
 	case auditOIDCMint:
 		ev.Kind, ev.SubjectID, ev.RunID, repeat = "oidc.minted", p.Node.String(), p.RunID, true
 		valid = p.Audience != (auditDigest{}) && p.Subject != (auditDigest{}) && len(p.KeyID) == 64 && p.TokenID != "" && p.ExpiresAt > 0

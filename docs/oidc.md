@@ -262,15 +262,12 @@ Request tokens with `sparkwing.OIDCToken(ctx, "vault")` and log in with `vault w
 
 ## Audit investigation
 
-OIDC minting and historical reconciliation require the deployment secrets keyring
-in addition to the RSA token signing key. A PostgreSQL controller configured
-without a secrets key refuses OIDC issuance. If historical OIDC rows need
-scrubbing, it also refuses startup until the key is configured. Empty history
-completes without a key and does not block keyless startup.
+OIDC minting requires the deployment secrets keyring in addition to the RSA
+token signing key. A PostgreSQL controller configured without a secrets key
+refuses OIDC issuance.
 
 The `oidc.minted` audit attributes contain `audience_digest`, `subject_digest`,
-`digest_key_id`, `node_digest`, `token_id` and `expires_at`. The first two replace
-the old `audience` and `subject` strings. The issued JWT still carries the normal
+`digest_key_id`, `node_digest`, `token_id` and `expires_at`. The issued JWT still carries the normal
 `aud` and `sub` claims. A digest uses HMAC-SHA-256 with a field-specific domain.
 The key derives from the deployment's external secrets key, which also seals
 run arguments. A database dump alone cannot test audience or subject guesses.
@@ -321,23 +318,11 @@ up the keys separately from the database. SQLite's default generated
 home. A home or volume backup can therefore contain both the database and key.
 Treat that backup as holding both, because it permits candidate matching.
 
-Schema 40 installs a one-time privacy reconciliation for historical rows. The
-controller completes it after loading the secrets keyring and before serving.
-It changes only the two raw identity fields, retains the other event data and
-records `audit.oidc_scrubbed` with the row count, migration version and key ID.
-Its temporary append-only exception permits only the exact computed replacements
-while that migration is pending. It commits the scrub, receipt and completion
-marker together. A failure leaves the history and guards unchanged for retry.
-A malformed historical payload refuses startup rather than preserving it silently.
-A zero-row receipt omits `digest_key_id` because no digest key was needed.
-After completion, every configured startup refuses any OIDC audit row with a
-top-level raw `audience` or `subject` key. This detects older writers that kept
-running after the upgrade. Stop older controllers before upgrading.
-See the [migration guide](migrations/v0.76.0.md#upgrade-the-store-in-place-to-schema-baseline-40).
+The controller refuses a store whose audit rows from before schema 40 were never
+scrubbed. The error says to start v0.99.0 on it once with the usual secrets key.
 
-Logical database rows lose raw identity text. Old backups, SQLite pre-upgrade
-copies, SQLite free pages, WAL, PostgreSQL dead tuples, snapshots and replicas can still contain it
-until their storage and retention policies retire it. Restoring an old database
-requires the new controller and external keys to run reconciliation again before
-serving. Audit retention remains 400 days by default. Account deletion preserves
+A backup, WAL file, snapshot or replica from before schema 40 (v0.76.0) can still hold raw
+audience and subject text. Retire it under your retention policy.
+
+Audit retention remains 400 days by default. Account deletion preserves
 these digests and tracing identifiers through that horizon.

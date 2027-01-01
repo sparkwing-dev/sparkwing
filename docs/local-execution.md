@@ -256,8 +256,7 @@ dashboard address. An incomplete drain or unready replacement
 returns an error without a success receipt. On Linux and macOS, jobs held by the
 local runner keep running through the drain, including jobs waiting on child
 runs, and requests the old controller abandons are retried against its
-replacement. A controller from v0.69.2 or earlier answers abandoned requests as
-internal errors, so restart one of those when no runs are active. A replacement
+replacement. A replacement
 that upgrades the store's schema first copies it, as described in
 [Schema compatibility](backup-restore.md#schema-compatibility).
 

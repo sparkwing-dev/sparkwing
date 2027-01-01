@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"runtime"
 	"slices"
 	"sync/atomic"
@@ -183,53 +182,6 @@ func TestRefusedInvitationLeavesTheDailySlot(t *testing.T) {
 	}
 }
 
-func TestSchemaUpgradeMovesTheInvitationEmailLogIntoLimitEvents(t *testing.T) {
-	digest := func(key string) string {
-		sum := sha256.Sum256([]byte(key))
-		return hex.EncodeToString(sum[:])
-	}
-	inbox, legacyInbox, account := digest("guest@example.com"), digest("legacy@example.com"), digest("inviting-account")
-	for _, dialect := range []struct {
-		name   string
-		target func(*testing.T) *storetest.Target
-	}{{"sqlite", storetest.NewSQLite}, {"postgres", storetest.NewPostgres}} {
-		t.Run(dialect.name, func(t *testing.T) {
-			target := dialect.target(t)
-			st := target.Open(t)
-			store.RewindToSchema43ForTest(t, st)
-			now := time.Now()
-			for _, statement := range []struct {
-				query string
-				args  []any
-			}{
-				{`INSERT INTO invitation_email_log(address,inviter,sent_at) VALUES (?,?,?),(?,'',?)`, []any{inbox, account, now.Add(-time.Hour).UnixNano(), legacyInbox, now.Add(-2 * time.Hour).UnixNano()}},
-				{`UPDATE sparkwing_schema_version SET version=43,baseline_digest='7fe46a7554104b26ea25bac28ab7a719513991ad4f42af62a9cf7d9260bfc000'`, nil},
-			} {
-				if _, err := st.DB().ExecContext(t.Context(), storetest.Rebind(st, statement.query), statement.args...); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := st.Close(); err != nil {
-				t.Fatal(err)
-			}
-			upgraded := target.Open(t)
-			for where, want := range map[string]int{
-				"kind = 'invitation_email_recipient' AND digest = '" + inbox + "'":       1,
-				"kind = 'invitation_email_recipient' AND digest = '" + legacyInbox + "'": 1,
-				"kind = 'invitation_email_account' AND digest = '" + account + "'":       1,
-				"1 = 1": 3,
-			} {
-				if n := countWhere(t, upgraded, "limit_events", where); n != want {
-					t.Errorf("upgraded log holds %d events where %s, want %d", n, where, want)
-				}
-			}
-			if a, b := schemaShape(t, upgraded), schemaShape(t, dialect.target(t).Open(t)); a != b {
-				t.Fatalf("schema upgrade differs: %s", shapeDiff(a, b))
-			}
-		})
-	}
-}
-
 func TestWindowLimitRefusesAnUndeclaredLimit(t *testing.T) {
 	st := storetest.Open(t)
 	if _, ok, err := st.ClaimUndeclaredLimitForTest(t.Context(), "key"); err == nil || ok {
@@ -246,44 +198,6 @@ func TestWindowLimitKindsAreUnique(t *testing.T) {
 		if kind == "" || slices.Contains(kinds[i+1:], kind) {
 			t.Fatalf("declared limit kinds %q repeat or leave one empty", kinds)
 		}
-	}
-}
-
-func TestSchemaUpgradeKeepsEachTeamsDailyInvitationCount(t *testing.T) {
-	for _, dialect := range []struct {
-		name   string
-		target func(*testing.T) *storetest.Target
-	}{{"sqlite", storetest.NewSQLite}, {"postgres", storetest.NewPostgres}} {
-		t.Run(dialect.name, func(t *testing.T) {
-			target := dialect.target(t)
-			st := target.Open(t)
-			now := time.Now()
-			if _, err := st.DB().ExecContext(t.Context(), `INSERT INTO teams(name,created_at,updated_at) VALUES ('kept',1,1)`); err != nil {
-				t.Fatal(err)
-			}
-			insert := storetest.Rebind(st, `INSERT INTO invitations(id,team,email,role,invited_by,created_at,expires_at,withdrawn_at) VALUES (?,'kept',?,'reader','owner',?,?,?)`)
-			for i := range teamInvitationsPerDay + 1 {
-				at := now.Add(-time.Hour)
-				if i == teamInvitationsPerDay {
-					at = now.Add(-25 * time.Hour)
-				}
-				if _, err := st.DB().ExecContext(t.Context(), insert, fmt.Sprintf("inv-%d", i), fmt.Sprintf("guest-%d@example.com", i),
-					at.UnixNano(), at.Add(7*24*time.Hour).UnixNano(), at.UnixNano()); err != nil {
-					t.Fatal(err)
-				}
-			}
-			store.RewindToSchema43ForTest(t, st)
-			if _, err := st.DB().ExecContext(t.Context(), `UPDATE sparkwing_schema_version SET version=43,baseline_digest='7fe46a7554104b26ea25bac28ab7a719513991ad4f42af62a9cf7d9260bfc000'`); err != nil {
-				t.Fatal(err)
-			}
-			if err := st.Close(); err != nil {
-				t.Fatal(err)
-			}
-			upgraded := target.Open(t)
-			if used, ok, err := claimTeamInvitationAt(t, upgraded, "kept", now); err != nil || ok || used != teamInvitationsPerDay {
-				t.Fatalf("invitation after the upgrade = %d, %t, %v; want refused at %d", used, ok, err, teamInvitationsPerDay)
-			}
-		})
 	}
 }
 
