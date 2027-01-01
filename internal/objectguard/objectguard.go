@@ -249,8 +249,7 @@ func (l *Limiter) limitFor(st *classCounters, w Window) int {
 	return st.limit.PerMinute
 }
 
-// A minute trip clears on the minute roll so one burst cannot stop writes until
-// midnight. A day trip clears on the day roll.
+// safety: a minute trip clears on the minute roll so one burst cannot stop writes until midnight.
 func (l *Limiter) rollWindows(st *classCounters, now time.Time) {
 	if st.minuteStart.IsZero() || now.Sub(st.minuteStart) >= time.Minute {
 		st.minuteStart = now.Truncate(time.Minute)
