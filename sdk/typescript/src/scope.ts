@@ -17,7 +17,7 @@ export function assertExecution(): void {
 }
 export function codeName(): string {
   const code = current.getStore()?.code;
-  if (code === undefined) throw new Error("codeName is only available inside a job or step body");
+  if (code === undefined) throw new Error("codeName is only available inside a job or step body or callback");
   if (code.name) return code.name;
   throw new Error(code.unknown || "this engine does not report a code name");
 }

@@ -39,12 +39,13 @@ func (f *codeOperations) Eval(ctx context.Context, _ any, _ nodeproto.Request) (
 	return nodeproto.EvalResult{}, nil
 }
 
-func TestCodeNameAnswersOnlyInsideAStepBody(t *testing.T) {
-	const outside = "error: CodeName is only available inside a job or step body"
+func TestCodeNameAnswersInBodiesAndCallbacks(t *testing.T) {
+	const outside = "error: CodeName is only available inside a job or step body or callback"
 	for field, want := range map[string]string{
 		`,"code_name":"stored-name"`:           "stored-name",
 		`,"code_name_unknown":"stored reason"`: "error: stored reason",
 		``:                                     "error: this engine does not report a code name",
+		`,"code_name":"stored-name","code_name_unknown":"stored reason"`: "stored-name",
 	} {
 		synctest.Test(t, func(t *testing.T) {
 			hello := strings.Replace(wireHello("h"), `"job_id":"j"`, `"job_id":"j"`+field, 1)
@@ -68,8 +69,8 @@ func TestCodeNameAnswersOnlyInsideAStepBody(t *testing.T) {
 			if got := send(`{"id":"s","op":"run_step","job":"j","step":"a","attempt":1,"settled":[]}`); got != want {
 				t.Errorf("step read %q, want %q", got, want)
 			}
-			if got := send(`{"id":"e","op":"eval","closure":"c"}`); got != outside {
-				t.Errorf("eval read %q", got)
+			if got := send(`{"id":"e","op":"eval","closure":"c"}`); got != want {
+				t.Errorf("eval read %q, want %q", got, want)
 			}
 			if err := write.Close(); err != nil {
 				t.Fatal(err)
