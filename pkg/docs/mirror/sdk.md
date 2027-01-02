@@ -170,6 +170,14 @@ not forward them leaves both empty. `sw.Inputs[T](ctx)` reads typed
 pipeline inputs from an execution callback. `sw.Runner(ctx)` returns the granted
 runner identity, including its name, type and labels.
 
+A code name is an opaque string the engine reports for a run, and the SDK passes
+it through unchanged. `sw.CodeName(ctx)` (`codeName()` in TypeScript) returns it
+inside a job or step body and inside the `SkipIf`, `BeforeRun`, `Verify`,
+`AfterRun`, `Memo` and `Generate` callbacks the engine evaluates. It fails
+elsewhere, for example during plan construction. It fails with the reason when
+the run has no name. An engine that reports no code name makes it fail with
+"this engine does not report a code name".
+
 ## Jobs and steps
 
 A `Plan` holds the job graph. Each executable job contains a `Work` graph of

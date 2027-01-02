@@ -60,6 +60,7 @@ func (c *Cmd) Lines() ([]string, error)
 func (c *Cmd) MustBeEmpty(reason string) error
 func (c *Cmd) Run() (ExecResult, error)
 func (c *Cmd) String() (string, error)
+func CodeName(ctx context.Context) (string, error)
 const CollectAll ParallelFailurePolicy = "collect_all"
 type ConcurrencyGroup struct {
 }

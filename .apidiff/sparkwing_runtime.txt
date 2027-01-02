@@ -8,6 +8,7 @@ type ChildRequest struct {
 	Repo     string
 	Branch   string
 }
+func CodeName(ctx context.Context) (string, error)
 type Config struct {
 	SDKVersion string
 	Operations Operations

@@ -287,6 +287,7 @@ func (s *server) execute(ctx context.Context, req nodeproto.Request, rc nodeprot
 		s.run = rc
 		s.planned, result, err = s.cfg.Operations.Plan(ctx, req.Pipeline, req.Args, rc)
 	case nodeproto.OpRunStep, nodeproto.OpEval:
+		ctx = withCode(ctx, s.hello.Binding)
 		if req.Op == nodeproto.OpRunStep {
 			result, err = s.cfg.Operations.RunStep(ctx, s.planned, req)
 		} else {
