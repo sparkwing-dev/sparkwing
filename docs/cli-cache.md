@@ -6,14 +6,14 @@ Every `sparkwing cache` command, flag, and argument, generated from the CLI's ow
 
 ## `sparkwing cache`
 
-Inspect or trim the compiled pipeline binary cache
+Inspect or trim old pipeline binaries and downloaded docs
 
-Inspect and maintain the local pipeline build cache.
+Inspect and delete compiled pipeline binaries that earlier releases left on this machine.
 
 ### Subcommands
 
 - `status` -- Print cache dir, size, ceilings, and recent entries
-- `prune` -- Prune oldest cached binaries down to the ceilings
+- `prune` -- Prune the oldest binaries down to the ceilings
 - `warm` -- Prepare the local dependencies
 
 ### Flags
@@ -28,15 +28,15 @@ Inspect and maintain the local pipeline build cache.
 ### Examples
 
 ```sh
-# Show the local pipeline cache
+# Show old pipeline binaries
 sparkwing cache status
 ```
 
 ## `sparkwing cache prune`
 
-Prune oldest cached binaries down to the ceilings
+Prune the oldest binaries down to the ceilings
 
-Remove old, unused pipeline binaries to meet cache limits. Use --docs to clear downloaded documentation instead.
+Remove unused pipeline binaries that earlier releases left, down to the configured limits. Use --docs to clear downloaded documentation instead.
 
 ### Flags
 
@@ -46,15 +46,15 @@ Remove old, unused pipeline binaries to meet cache limits. Use --docs to clear d
 | `-C, --checkout PATH` | Resolve the project from this local checkout path. |
 | `-h, --help` | Show command help without executing. |
 | `--help-all` | Include uncommon flags in command help. |
-| `--max-bytes SIZE` | Remove least recently used entries until the binary cache is at most this size, overriding the configured ceiling; zero means no size limit. |
-| `--max-entries N` | Remove least recently used entries until the binary cache holds at most this many, overriding the configured ceiling; zero means no entry limit. |
-| `--all-entries` | Remove every binary cache entry that is not in use, ignoring the size and entry ceilings. |
-| `--docs` | Clear the downloaded web docs cache instead of pruning the binary cache; the size and entry flags are ignored. |
+| `--max-bytes SIZE` | Remove least recently used entries until old pipeline binaries total at most this size, overriding the configured ceiling; zero means no size limit. |
+| `--max-entries N` | Remove least recently used entries until at most this many old pipeline binaries remain, overriding the configured ceiling; zero means no entry limit. |
+| `--all-entries` | Remove every old pipeline binary that is not in use, ignoring the size and entry ceilings. |
+| `--docs` | Clear the downloaded web docs cache instead of removing old pipeline binaries; the size and entry flags are ignored. |
 
 ### Examples
 
 ```sh
-# Prune unused binaries to the configured limits
+# Prune old binaries to the configured limits
 sparkwing cache prune
 ```
 
@@ -62,7 +62,7 @@ sparkwing cache prune
 
 Print cache dir, size, ceilings, and recent entries
 
-Show the local pipeline cache's size, limits and recent entries. Use --docs to inspect the downloaded docs cache.
+Show the size, limits and most recent of the pipeline binaries earlier releases left. Use --docs to inspect the downloaded docs cache.
 
 ### Flags
 
@@ -73,12 +73,12 @@ Show the local pipeline cache's size, limits and recent entries. Use --docs to i
 | `-h, --help` | Show command help without executing. |
 | `--help-all` | Include uncommon flags in command help. |
 | `--all-entries` | List every managed cache entry instead of the 10 most recently used. |
-| `--docs` | Report on the downloaded web docs cache instead of the pipeline binary cache; other flags are ignored. |
+| `--docs` | Report on the downloaded web docs cache instead of old pipeline binaries; other flags are ignored. |
 
 ### Examples
 
 ```sh
-# Inspect the pipeline binary cache
+# Inspect old pipeline binaries
 sparkwing cache status
 ```
 
@@ -100,7 +100,7 @@ Go preparation uses the filtered install environment and masks compiler diagnost
 | `-C, --checkout PATH` | Resolve the project from this local checkout path. |
 | `-h, --help` | Show command help without executing. |
 | `--help-all` | Include uncommon flags in command help. |
-| `--clear-cache` | Remove every unused pipeline binary cache entry on this machine before building. |
+| `--clear-cache` | Remove every unused old pipeline binary on this machine before building. |
 
 ### Examples
 

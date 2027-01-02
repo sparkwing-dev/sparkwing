@@ -4,47 +4,43 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
-
-	"github.com/sparkwing-dev/sparkwing/internal/bincache"
 )
 
-func seedEntry(t *testing.T, body string) *bincache.Lease {
+func seedEntry(t *testing.T, body string) {
 	t.Helper()
-	entry, err := bincache.PipelineEntry("11111111-11111111")
-	if err != nil {
+	dir := filepath.Join(os.Getenv("SPARKWING_HOME"), "cache", "pipelines", "v1", "entries", "one")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	lease, _, err := entry.AcquireOrMaterialize(context.Background(), func(path string) error {
-		return os.WriteFile(path, []byte(body), 0o755)
-	})
-	if err != nil {
+	name := "pipelines"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return lease
 }
 
-func TestMeasureReportsActiveManagedBytes(t *testing.T) {
+func TestMeasureReportsManagedBytes(t *testing.T) {
 	t.Setenv("SPARKWING_HOME", t.TempDir())
-	lease := seedEntry(t, "active")
-	defer func() { _ = lease.Release() }()
+	seedEntry(t, "active")
 
 	status, err := Measure(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status.ObservedBytes != 71 || status.ActiveBytes != 71 || status.ActiveEntries != 1 {
+	if status.ObservedBytes != 6 || status.EntryCount != 1 {
 		t.Fatalf("status = %#v", status)
 	}
 }
 
 func TestPruneReclaimsWithinCallerBounds(t *testing.T) {
 	t.Setenv("SPARKWING_HOME", t.TempDir())
-	lease := seedEntry(t, "remove")
-	if err := lease.Release(); err != nil {
-		t.Fatal(err)
-	}
+	seedEntry(t, "remove")
 
 	result, err := Prune(context.Background(), PruneOptions{RemoveBytes: 1, MaxEntries: 1})
 	if err != nil {

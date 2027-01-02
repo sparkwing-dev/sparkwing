@@ -15,7 +15,7 @@ func TestPruneToLimitsWithoutObservedExcess(t *testing.T) {
 		statusForLimits = func(context.Context, string) (CacheStatus, error) {
 			return CacheStatus{ObservedBytes: 100, EntryCount: 2, DiscoveryExhausted: exhausted}, nil
 		}
-		result, err := pruneToLimitsAtRoot(t.Context(), t.TempDir(), 200, 3, false)
+		result, err := PruneToLimits(t.Context(), 200, 3, false)
 		if err != nil {
 			t.Fatalf("exhausted=%v: %v", exhausted, err)
 		}

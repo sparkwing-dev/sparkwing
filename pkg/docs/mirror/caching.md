@@ -1,6 +1,6 @@
 # Caching
 
-Job memoization, dependency caches and compiled pipeline binaries have separate
+Job memoization and dependency caches have separate
 keys. Build tools can also use their own layer caches. Each declaration identifies
 content. The host authorizes the storage namespace independently.
 
@@ -199,10 +199,9 @@ Downloads verify length and SHA-256 and close before extraction publishes files.
 
 Remote cache records use repository-bound authority and signed `/data` transfers.
 The read-only cache contract permits verified default-branch memo, artifact and
-dependency-cache records. It has no write or pipeline-binary fetch operation.
+dependency-cache records. It has no write operation.
 Attached and detached local runs use the checkout's origin default branch as a
 lookup hint. The controller verifies the producing run's default-branch trust.
-Local pipeline binaries stay on the machine that builds them.
 
 ### Who shares a cache
 
@@ -256,10 +255,10 @@ share a cache. GitHub Actions restores from the current branch, the default
 branch and a pull request's base, never a sibling branch; CircleCI shares
 caches across a project.
 
-## Pipeline binary cache
+## Building pipelines
 
-Compiled pipeline binaries are built on this machine. Explicit publication and
-remote memo/artifact reads do not transfer pipeline executables.
+Pipeline programs are built on this machine. Explicit publication and
+remote memo/artifact reads do not transfer them.
 
 Builds run with `CGO_ENABLED=0` unless the environment sets `CGO_ENABLED`.
 Without cgo a compile skips the C toolchain and the cgo variants
@@ -277,20 +276,25 @@ time. Panic tracebacks and `runtime/debug.ReadBuildInfo` survive. A
 debugger still attaches, without variable names or line numbers, and a
 core dump cannot be symbolised.
 
-### Bounding the cache
+### Binaries left by earlier releases
+
+Earlier releases kept compiled pipeline binaries under
+`$SPARKWING_HOME/cache/pipelines`. Nothing adds to that folder now.
+`sparkwing cache status` reports what remains and `sparkwing cache prune`
+deletes it.
 
 Before editing these settings, follow the [0600 config recipe](machine-config.md#permissions-and-writes).
 
 | [config.yaml](machine-config.md) key | Default | Meaning |
 | --- | --- | --- |
-| `cache.max_bytes` | `2GiB` | Total size ceiling. Accepts a suffix (`512MiB`, `4GB`). `0` disables. |
-| `cache.max_entries` | `20` | Entry count ceiling. `0` disables. |
+| `cache.max_bytes` | `2GiB` | Size `cache prune` trims to. Accepts a suffix (`512MiB`, `4GB`). `0` disables. |
+| `cache.max_entries` | `20` | Entry count `cache prune` trims to. `0` disables. |
 
 `sparkwing cache prune --max-bytes` and `--max-entries` override them for
 one prune.
 
 Pruning scans a bounded set of entries and deletes the oldest candidates first.
-Prune skips active executions and writers.
+Prune skips entries that an older release still holds open.
 
 Prune reports logical bytes removed, measured by file length. It does not
 estimate physical space reclaimed. Callers must remeasure filesystem capacity

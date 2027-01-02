@@ -5,24 +5,26 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/bincache"
 )
 
-func seedCommandCacheEntry(t *testing.T, body string) *bincache.Lease {
+func seedCommandCacheEntry(t *testing.T, body string) {
 	t.Helper()
-	entry, err := bincache.PipelineEntry("11111111-11111111")
-	if err != nil {
+	dir := filepath.Join(os.Getenv("SPARKWING_HOME"), "cache", "pipelines", "v1", "entries", "one")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	lease, _, err := entry.AcquireOrMaterialize(context.Background(), func(path string) error {
-		return os.WriteFile(path, []byte(body), 0o755)
-	})
-	if err != nil {
+	name := "pipelines"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return lease
 }
 
 func decodeCachePayload(t *testing.T, raw string) map[string]any {
@@ -39,25 +41,21 @@ func decodeCachePayload(t *testing.T, raw string) map[string]any {
 
 func TestCacheStatusJSONReportsManagedBytes(t *testing.T) {
 	t.Setenv("SPARKWING_HOME", t.TempDir())
-	lease := seedCommandCacheEntry(t, "active")
-	defer func() { _ = lease.Release() }()
+	seedCommandCacheEntry(t, "active")
 	var runErr error
 	out := captureStdout(t, func() { runErr = runCacheStatusArgs([]string{"-o", "json"}) })
 	if runErr != nil {
 		t.Fatalf("cache status: %v", runErr)
 	}
 	payload := decodeCachePayload(t, out)
-	if payload["total_bytes"] != float64(6+65) || payload["entries"] != float64(1) {
+	if payload["total_bytes"] != float64(6) || payload["entries"] != float64(1) {
 		t.Fatalf("status payload = %#v", payload)
 	}
 }
 
 func TestCachePruneJSONReportsBoundedOutcome(t *testing.T) {
 	t.Setenv("SPARKWING_HOME", t.TempDir())
-	lease := seedCommandCacheEntry(t, "remove")
-	if err := lease.Release(); err != nil {
-		t.Fatal(err)
-	}
+	seedCommandCacheEntry(t, "remove")
 	var runErr error
 	out := captureStdout(t, func() {
 		runErr = runCachePruneArgs([]string{"--all-entries", "-o", "json"})

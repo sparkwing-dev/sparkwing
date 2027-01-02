@@ -65,7 +65,6 @@ refusals exit nonzero and include the repair in the final diagnostic:
 | Local-key creation would leave the selected home, or a sealed store has no key | `bad_request` | Restore the existing key, or set `SPARKWING_SECRETS_KEY_FILE` to a private key file inside the selected `SPARKWING_HOME`. A new key cannot open values sealed under an old key. |
 | TypeScript manifest has no `main` | `bad_request` | Set `"main": "index.ts"` in the named `package.json`, using the actual pipeline entry file. |
 | Integer argument has the wrong type | `invalid_args` | Use a base-10 whole number with the named flag, such as `--n=42`. Supplied values may be masked. |
-| Compiled pipeline cache entry fails verification | `integrity_failure` | Run `sparkwing cache prune --all-entries`, then repeat the original command to rebuild from source. Entries in use are skipped. |
 | Downloaded artifact conflicts with its stored metadata | `conflict` | The diagnostic names the run, job and artifact. Ask the controller operator to restore that stored artifact from a trusted copy, then repeat the download. |
 
 Artifact downloads also verify size and digest after transfer. A mismatch
@@ -162,7 +161,7 @@ indexed in [cli-reference.md](cli-reference.md):
 | `runs` | Inspect and manage runs: list / status / logs / stats / retry / cancel / prune, plus `approvals` and `annotations` |
 | `repos` | The machine's fleet of sparkwing repos and their SDK pins: list / show / update / add / delete / prune |
 | `queue` | `list` reads admission or a selected concurrency group. `priority` changes a queued run's rank. See [Queue views](diagnosing-admission.md#queue-views). |
-| `cache` | The compiled pipeline binary cache and the docs cache: status / prune / warm |
+| `cache` | Old pipeline binaries and the docs cache: status / prune / warm |
 | `daemon` | The local controller: status / events / start / restart / stop / install / uninstall |
 | `version` | Composite CLI + SDK + sparks version card |
 | `update` | Self-update the machine CLI and refresh managed units |

@@ -410,10 +410,10 @@ executing the pipeline. It filters the install environment and masks stdout,
 stderr and preparation errors, including proxy usernames and passwords. A failed
 install or diagnostic write produces an error without a success receipt.
 
-For a Go project it compiles the pipeline binary and runs nothing.
+For a Go project it compiles the pipeline and runs nothing.
 
-Pass `--clear-cache` to prune the local binary cache first. Entries held by a
-running process remain protected. JSON returns one `cache_warm` receipt with
+Pass `--clear-cache` to first delete the pipeline binaries earlier releases
+cached. Entries held by a running process remain protected. JSON returns one `cache_warm` receipt with
 `language`, `status`, `path` and the confirmed `cleared` prune result. Plain
 prints the prepared path. Build and install progress goes to stderr. A
 preparation failure emits no success receipt.

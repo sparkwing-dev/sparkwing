@@ -13,7 +13,7 @@ func TestPruneCoordinatorBusyDoesNotFabricateEntrySkip(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	coordinator, acquired, err := openCacheLock(root, "prune", cacheLockExclusiveNonblock)
+	coordinator, acquired, err := tryLockPath(pruneLockPath(root))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,30 +51,11 @@ func TestPruneExaminedEntriesAreExactlyClassified(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	active := testEntry(t, root, "11111111-11111111")
-	busy := testEntry(t, root, "22222222-22222222")
-	reclaimable := testEntry(t, root, "33333333-33333333")
-	for _, entry := range []Entry{active, busy, reclaimable} {
-		seedEntry(t, entry, "binary", time.Unix(1, 0))
+	for _, name := range []string{"active", "busy", "reclaimable"} {
+		seedEntry(t, root, name, "binary", time.Unix(1, 0))
 	}
-	lease, found, err := active.Acquire(context.Background())
-	if err != nil || !found {
-		t.Fatalf("Acquire = (%v, %v), want a seeded entry", found, err)
-	}
-	t.Cleanup(func() {
-		if err := lease.Release(); err != nil {
-			t.Error(err)
-		}
-	})
-	writer, err := busy.openLock("writer", cacheLockExclusive)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := errors.Join(cacheUnlock(writer), writer.Close()); err != nil {
-			t.Error(err)
-		}
-	})
+	holdLock(t, leaseLockPath(root, "active"))
+	holdLock(t, writerLockPath(root, "busy"))
 
 	result, err := Prune(context.Background(), PruneOptions{Root: root, RemoveBytes: math.MaxInt64, MaxEntries: 4})
 	if err != nil {

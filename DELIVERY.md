@@ -863,11 +863,8 @@ images with buildx under QEMU and joins both architectures under one index per t
 The `deploy` pipeline ships Sparkwing Cloud from runners its operators own.
 This section is the toolchain those runners need.
 
-Deploy CLI homes share only the runner's existing pipeline
-binary cache. Each invocation keeps its profiles, credentials and store in its
+Each deploy CLI invocation keeps its profiles, credentials and store in its
 private job home.
-If linking the cache fails, submission uses its private cache. Job cleanup
-removes the link, while existing cache limits and pruning own retained entries.
 
 Deploys run only on runners carrying the deploy runner label declared in
 `.sparkwing/sparkwing.yaml`. After installing the root-owned toolchain below,
