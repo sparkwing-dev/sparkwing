@@ -60,7 +60,7 @@ class Session {
   #done = false;
   #helloSeen = false;
   #runner: RunnerInfo | undefined;
-  #binding: { run: string; job: string } | undefined;
+  #binding: { run: string; job: string; code: { name?: string; unknown?: string } } | undefined;
   #services: HostServices | undefined;
   #planSeen = false;
   #planned: Planned | undefined;
@@ -199,7 +199,11 @@ class Session {
     const runner = Object.freeze({ ...(req.runner as RunnerInfo), labels: Object.freeze([...(req.runner as RunnerInfo).labels]) });
     if (req.binding !== undefined) {
       const binding = object(req.binding, "binding");
-      this.#binding = { run: String(binding.run_id), job: String(binding.job_id) };
+      const code = {
+        ...(typeof binding.code_name === "string" ? { name: binding.code_name } : {}),
+        ...(typeof binding.code_name_unknown === "string" ? { unknown: binding.code_name_unknown } : {}),
+      };
+      this.#binding = { run: String(binding.run_id), job: String(binding.job_id), code };
       const routes = binding.routes as unknown as ProcessRoutes;
       this.#services = this.#options.services ? this.#options.services(routes) : new NodeRoutes(routes);
     }
@@ -333,7 +337,7 @@ class Session {
       if (run.dryRun && !step.dryRunBody && !step.toSpec().safe_without_dry_run) throw failure("sdk_error", "step has no dry-run body");
       const body = run.dryRun && step.dryRunBody ? step.dryRunBody : step.body;
       ctx.signal.throwIfAborted();
-      const output = jsonOutput(await runScope({ phase: "execute", root: this.#root() }, () => body(ctx)));
+      const output = jsonOutput(await runScope({ phase: "execute", root: this.#root(), code: this.#binding!.code }, () => body(ctx)));
       ctx.signal.throwIfAborted();
       state.outputs.set(step.id, output);
       return { outcome: "success", ...(output === undefined ? {} : { output }) };

@@ -8,6 +8,7 @@ Import as `swsdkserve "github.com/sparkwing-dev/sparkwing/sparkwing/runtime"`. T
 
 ## Functions
 
+- `func CodeName(ctx context.Context) (string, error)` -- CodeName answers from the code the host sent at hello.
 - `func DeclarationContext(ctx context.Context) context.Context` -- DeclarationContext returns ctx marked as a Plan() invocation context.
 - `func EncodeServiceRequest(body any) ([]byte, error)` -- EncodeServiceRequest encodes the body sent to a node-host service.
 - `func Helper(ctx context.Context, operation string, args []any, result any) error` -- Helper sends a typed operation to the bound host.

@@ -313,6 +313,8 @@ export interface Cmd {
 }
 /** contract: Root-relative paths match command cwd and file helper resolution. */
 export declare function workDir(): string;
+/** contract: Returns the code name the engine reports for this run. Throws the reason when there is none, and outside a job or step body. */
+export declare function codeName(): string;
 /** contract: Missing project roots are distinguishable from ordinary filesystem errors. */
 export declare class NoProjectError extends Error {}
 /** contract: Git snapshots stay sealed while live methods inspect the current working tree. */

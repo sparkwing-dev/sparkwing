@@ -6,6 +6,7 @@ Every export of `@sparkwing/sdk`, generated from the package's `index.d.ts`, whi
 
 ## Functions
 
+- `function codeName(): string` -- Returns the code name the engine reports for this run. Throws the reason when there is none, and outside a job or step body.
 - `function compose(...inputs: readonly MemoInput[]): MemoInput` -- Combines input recipes in order.
 - `function constant(value: string): MemoInput` -- Declares a nonempty literal string, validated by the host.
 - `function definePipeline(definition: PipelineDef): PipelineDef` -- Registration exposes one entrypoint for host-side YAML alias resolution.

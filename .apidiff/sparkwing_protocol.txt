@@ -262,6 +262,9 @@ type ProcessBinding struct {
 	RunID  string
 	JobID  string
 	Routes ProcessRoutes
+
+	CodeName        string
+	CodeNameUnknown string
 }
 type ProcessRoutes struct {
 	URL    string

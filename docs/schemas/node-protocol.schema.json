@@ -195,6 +195,12 @@
     "processBinding": {
       "additionalProperties": true,
       "properties": {
+        "code_name": {
+          "type": "string"
+        },
+        "code_name_unknown": {
+          "type": "string"
+        },
         "job_id": {
           "type": "string"
         },

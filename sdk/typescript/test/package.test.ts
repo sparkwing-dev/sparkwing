@@ -16,6 +16,7 @@ test("public root exposes the declared SDK without runtime plumbing or removed a
     "Step",
     "StepError",
     "VerifyError",
+    "codeName",
     "compose",
     "constant",
     "definePipeline",

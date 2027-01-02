@@ -6,6 +6,7 @@ import { NoProjectError, failure } from "./errors.ts";
 interface Scope {
   phase: "plan" | "execute";
   root?: string;
+  code?: { name?: string; unknown?: string };
 }
 const current = new AsyncLocalStorage<Scope>();
 export function runScope<T>(scope: Scope, fn: () => T): T {
@@ -13,6 +14,12 @@ export function runScope<T>(scope: Scope, fn: () => T): T {
 }
 export function assertExecution(): void {
   if (current.getStore()?.phase === "plan") throw failure("plan_failed", "side effects are unavailable during planning");
+}
+export function codeName(): string {
+  const code = current.getStore()?.code;
+  if (code === undefined) throw new Error("codeName is only available inside a job or step body");
+  if (code.name) return code.name;
+  throw new Error(code.unknown || "this engine does not report a code name");
 }
 export function projectRoot(): string {
   const root = current.getStore()?.root;
