@@ -15,11 +15,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
-type Proof struct {
-	Release func() error
-}
-
-type Prover func(ctx context.Context, repoRoot, pipeline string) (Proof, error)
+type Prover func(ctx context.Context, repoRoot, pipeline string) (release func() error, err error)
 
 type ArmOptions struct {
 	Only   []string
@@ -171,25 +167,25 @@ func declaredNames(declared []Declared) string {
 	return strings.Join(names, ", ")
 }
 
-func (s *Service) proveAll(ctx context.Context, root string, locals []Declared, prove Prover) (map[string]Proof, error) {
+func (s *Service) proveAll(ctx context.Context, root string, locals []Declared, prove Prover) (map[string]func() error, error) {
 	if prove == nil {
 		return nil, nil
 	}
-	proofs := map[string]Proof{}
+	proofs := map[string]func() error{}
 	for _, d := range locals {
 		if _, done := proofs[d.Pipeline]; done {
 			continue
 		}
-		proof, err := prove(ctx, root, d.Pipeline)
+		release, err := prove(ctx, root, d.Pipeline)
 		if err != nil {
-			if proof.Release != nil {
-				err = errors.Join(err, proof.Release())
+			if release != nil {
+				err = errors.Join(err, release())
 			}
 			err = errors.Join(err, releaseProofs(proofs))
 			return nil, fmt.Errorf("%s does not compile, so nothing in %s was armed: %w",
 				d.Pipeline, root, err)
 		}
-		proofs[d.Pipeline] = proof
+		proofs[d.Pipeline] = release
 	}
 	return proofs, nil
 }
@@ -300,9 +296,9 @@ func (s *Service) Lock(ctx context.Context, id string, prove Prover) (_ store.Cr
 		return store.CronSchedule{}, fmt.Errorf("%s: pinning needs to compile the pipeline, so it cannot be done without proof",
 			DisplayName(sched))
 	}
-	proof, err := prove(ctx, sched.RepoPath, sched.Pipeline)
-	if proof.Release != nil {
-		defer func() { err = errors.Join(err, proof.Release()) }()
+	release, err := prove(ctx, sched.RepoPath, sched.Pipeline)
+	if release != nil {
+		defer func() { err = errors.Join(err, release()) }()
 	}
 	if err != nil {
 		return store.CronSchedule{}, fmt.Errorf("%s: %w", DisplayName(sched), err)
@@ -456,10 +452,10 @@ func (s *Service) declaredSchedules(root string) ([]Declared, error) {
 	return declared, err
 }
 
-func releaseProofs(proofs map[string]Proof) (err error) {
-	for _, proof := range proofs {
-		if proof.Release != nil {
-			err = errors.Join(err, proof.Release())
+func releaseProofs(proofs map[string]func() error) (err error) {
+	for _, release := range proofs {
+		if release != nil {
+			err = errors.Join(err, release())
 		}
 	}
 	return err

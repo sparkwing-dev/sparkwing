@@ -395,7 +395,7 @@ func TestArmWritesNothingWhenTheProofFails(t *testing.T) {
 	root := writeRepo(t, "svc", everyMinute)
 	proofErr := errors.New("does not compile")
 	_, err := h.svc.Arm(ctx, root, ArmOptions{
-		Prove: func(context.Context, string, string) (Proof, error) { return Proof{}, proofErr },
+		Prove: func(context.Context, string, string) (func() error, error) { return nil, proofErr },
 	})
 	if !errors.Is(err, proofErr) {
 		t.Fatalf("Arm error = %v, want the proof's", err)

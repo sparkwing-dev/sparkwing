@@ -12,7 +12,7 @@ The object backend is S3 or the filesystem signer.
 
 All physical keys are relative to the configured storage root. For
 `--cache-blob-store=s3://bucket/controller`, CAS blobs, artifact members and
-manifests, source bundles, pipeline binaries, staged uploads and logs live under
+manifests, source bundles, prepared pipelines, staged uploads and logs live under
 `controller/`. Records remain database rows referring to those bytes. S3 copy
 sources, signed downloads (including CloudFront), log listings and deletion use
 that same prefix. Set bucket measurement to the same URL and scope IAM object
@@ -33,7 +33,7 @@ before publishing files. A close failure preserves the destination for that
 download and returns an error.
 
 A record names an output, artifact manifest, memo result, dependency cache,
-pipeline binary or source bundle. Each reference requires either the exact
+prepared pipeline or source bundle. Each reference requires either the exact
 uploader's receipt or an authorized read edge. Knowing a digest does not grant
 access. Presence queries reveal only objects the caller may read.
 

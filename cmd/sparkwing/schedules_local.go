@@ -15,7 +15,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
 	"github.com/sparkwing-dev/sparkwing/internal/controller/client"
 	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
-	"github.com/sparkwing-dev/sparkwing/internal/crons"
 	"github.com/sparkwing-dev/sparkwing/internal/crontimer"
 	"github.com/sparkwing-dev/sparkwing/internal/pipelineentry"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
@@ -388,23 +387,23 @@ func localScheduleTransport(ctx context.Context, home string) (controllerwire.Lo
 	return manager, closeTransport, nil
 }
 
-func proveLocalSchedule(ctx context.Context, home, root, pipeline string, environment []string) (_ crons.Proof, err error) {
+func proveLocalSchedule(ctx context.Context, home, root, pipeline string, environment []string) (_ func() error, err error) {
 	options, err := hostSourceOptions(home, environment, secrets.NewMasker(), true)
 	if err != nil {
-		return crons.Proof{}, err
+		return nil, err
 	}
 	selected, err := selectLocalRunSource(ctx, home, filepath.Join(root, ".sparkwing"), pipeline, runFlags{}, environment, options.Base.Masker)
 	if err != nil {
-		return crons.Proof{}, err
+		return nil, err
 	}
 	defer func() { err = errors.Join(err, selected.execution.Close()) }()
 	spec, err := source.ForRequest(runspec.SealedRequest{Request: runspec.Request{Git: selected.git, Source: selected.source}})
 	if err != nil {
-		return crons.Proof{}, err
+		return nil, err
 	}
 	spec, err = localScheduleProofSource(ctx, spec, selected.execution.Directory, pipeline, options)
 	if err != nil {
-		return crons.Proof{}, err
+		return nil, err
 	}
 	options.SDK = ""
 	entry, err := source.Acquire(ctx, spec, options)
@@ -412,15 +411,15 @@ func proveLocalSchedule(ctx context.Context, home, root, pipeline string, enviro
 		if entry != nil {
 			err = errors.Join(err, entry.Close())
 		}
-		return crons.Proof{}, err
+		return nil, err
 	}
 	if entry == nil {
-		return crons.Proof{}, errors.New("schedule source acquisition returned no entry")
+		return nil, errors.New("schedule source acquisition returned no entry")
 	}
 	if err := writeEngineNotices(os.Stderr, entry.Engine.Notices); err != nil {
-		return crons.Proof{}, errors.Join(err, entry.Close())
+		return nil, errors.Join(err, entry.Close())
 	}
-	return crons.Proof{Release: entry.Close}, nil
+	return entry.Close, nil
 }
 
 func localScheduleProofSource(ctx context.Context, spec source.Spec, directory, pipeline string, options source.Options) (source.Spec, error) {

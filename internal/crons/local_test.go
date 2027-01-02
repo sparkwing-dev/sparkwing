@@ -171,13 +171,11 @@ func TestLocalRegistrationAndPinReleaseProofsOnFailure(t *testing.T) {
 	h, input := localRegistrationFixture(t)
 	compiler := newFakeCompiler(t)
 	released := 0
-	prove := func(ctx context.Context, root, pipeline string) (Proof, error) {
-		proof, err := compiler.prove(ctx, root, pipeline)
-		if err != nil {
-			return proof, err
+	prove := func(ctx context.Context, root, pipeline string) (func() error, error) {
+		if _, err := compiler.prove(ctx, root, pipeline); err != nil {
+			return nil, err
 		}
-		proof.Release = func() error { released++; return nil }
-		return proof, nil
+		return func() error { released++; return nil }, nil
 	}
 	report, err := h.svc.RegisterLocal(t.Context(), input, prove, localCapture, nil)
 	if err != nil || len(report.Schedules) != 2 || released != 2 {
@@ -196,12 +194,11 @@ func TestLocalProofCleanupFailuresReachArmingAndPinning(t *testing.T) {
 	h, input := localRegistrationFixture(t)
 	compiler := newFakeCompiler(t)
 	want := errors.New("proof cleanup failed")
-	prove := func(ctx context.Context, root, pipeline string) (Proof, error) {
-		proof, err := compiler.prove(ctx, root, pipeline)
-		if err == nil {
-			proof.Release = func() error { return want }
+	prove := func(ctx context.Context, root, pipeline string) (func() error, error) {
+		if _, err := compiler.prove(ctx, root, pipeline); err != nil {
+			return nil, err
 		}
-		return proof, err
+		return func() error { return want }, nil
 	}
 	report, err := h.svc.RegisterLocal(t.Context(), input, prove, localCapture, nil)
 	if !errors.Is(err, want) || len(report.Schedules) != 2 {

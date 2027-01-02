@@ -51,14 +51,14 @@ func newFakeCompiler(t *testing.T) *fakeCompiler {
 	return &fakeCompiler{}
 }
 
-func (c *fakeCompiler) prove(_ context.Context, _, pipeline string) (Proof, error) {
+func (c *fakeCompiler) prove(_ context.Context, _, pipeline string) (func() error, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.asked = append(c.asked, pipeline)
 	if c.failFor == pipeline {
-		return Proof{}, fmt.Errorf("pipeline %q does not compile", pipeline)
+		return nil, fmt.Errorf("pipeline %q does not compile", pipeline)
 	}
-	return Proof{}, nil
+	return nil, nil
 }
 
 func (c *fakeCompiler) proved() []string {
@@ -116,7 +116,7 @@ func TestDeclaredSchedulesReadsEveryEntryWithItsNameWhereAndArgs(t *testing.T) {
 	}
 }
 
-func TestArmPinsTheCompiledBinaryAndSkipsControllerEntries(t *testing.T) {
+func TestArmPinsTheCheckoutCommitAndSkipsControllerEntries(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t, at(t, "2026-01-01T00:00:30Z"))
 	root := gitRepo(t, "svc", twoSidedRepo)
@@ -243,16 +243,16 @@ func TestDisarmRemovesOneScheduleAndItsPin(t *testing.T) {
 		t.Fatalf("Arm: %v", err)
 	}
 	quick := scheduleID(root, "sweep", "quick")
-	pinDir := filepath.Join(h.svc.PinRoot, quick)
-	if err := os.MkdirAll(pinDir, 0o700); err != nil {
+	scheduleDir := filepath.Join(h.svc.PinRoot, quick)
+	if err := os.MkdirAll(scheduleDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 
 	if err := h.svc.Disarm(ctx, quick); err != nil {
 		t.Fatalf("Disarm: %v", err)
 	}
-	if _, err := os.Stat(pinDir); !os.IsNotExist(err) {
-		t.Errorf("the pinned directory outlived the schedule: %v", err)
+	if _, err := os.Stat(scheduleDir); !os.IsNotExist(err) {
+		t.Errorf("the schedule directory outlived the schedule: %v", err)
 	}
 	if _, err := teststore.ForTeam(t, h.store, store.DefaultTeam).GetCronSchedule(ctx, quick); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("the row survived: %v", err)
@@ -288,7 +288,7 @@ func TestLockAndUnlockMoveTheScheduleBetweenPinAndCheckout(t *testing.T) {
 		t.Fatalf("Unlock left a pin: %+v", unlocked)
 	}
 	if _, err := os.Stat(filepath.Join(h.svc.PinRoot, id)); !os.IsNotExist(err) {
-		t.Errorf("Unlock left the pinned directory behind: %v", err)
+		t.Errorf("Unlock left the schedule directory behind: %v", err)
 	}
 }
 
@@ -611,7 +611,7 @@ func TestHealthCountsLocksFollowersAndStaleOverrides(t *testing.T) {
 	}
 }
 
-func TestArmFollowDropsAnExistingPinnedBinary(t *testing.T) {
+func TestArmFollowDropsAnExistingPin(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t, at(t, "2026-01-01T00:00:30Z"))
 	root := gitRepo(t, "svc", everyMinute)
@@ -620,8 +620,8 @@ func TestArmFollowDropsAnExistingPinnedBinary(t *testing.T) {
 		t.Fatalf("Arm: %v", err)
 	}
 	id := scheduleID(root, "every-minute", "")
-	pinDir := filepath.Join(h.svc.PinRoot, id)
-	if err := os.MkdirAll(pinDir, 0o700); err != nil {
+	scheduleDir := filepath.Join(h.svc.PinRoot, id)
+	if err := os.MkdirAll(scheduleDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 
@@ -635,12 +635,12 @@ func TestArmFollowDropsAnExistingPinnedBinary(t *testing.T) {
 	if stored.LockedRef != "" {
 		t.Errorf("--follow left the row pinned to %q", stored.LockedRef)
 	}
-	if _, err := os.Stat(pinDir); !os.IsNotExist(err) {
-		t.Errorf("--follow left the pin directory behind: %v", err)
+	if _, err := os.Stat(scheduleDir); !os.IsNotExist(err) {
+		t.Errorf("--follow left the schedule directory behind: %v", err)
 	}
 }
 
-func TestArmWithoutProofDropsAPinDirectory(t *testing.T) {
+func TestArmWithoutProofRemovesTheScheduleDirectory(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t, at(t, "2026-01-01T00:00:30Z"))
 	root := gitRepo(t, "svc", everyMinute)
@@ -656,7 +656,7 @@ func TestArmWithoutProofDropsAPinDirectory(t *testing.T) {
 		t.Fatalf("re-Arm without proof: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(h.svc.PinRoot, id)); !os.IsNotExist(err) {
-		t.Errorf("--no-prove left the pin directory behind: %v", err)
+		t.Errorf("--no-prove left the schedule directory behind: %v", err)
 	}
 }
 

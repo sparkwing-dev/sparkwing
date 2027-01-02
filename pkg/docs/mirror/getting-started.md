@@ -329,14 +329,14 @@ sparkwing schedules list --profile= --timer
 
 The template declares 09:00 UTC daily in `.sparkwing/sparkwing.yaml`. Edit that
 cadence before installing. A declaration alone does not arm a schedule.
-Installation proves and pins the pipeline, captures its environment, and installs
+Installation compiles the pipeline, pins the checkout's commit, captures its environment, and installs
 a systemd user timer on Linux or a launchd agent on macOS. The timer starts the
 local controller on demand through `__tick`. Windows installation records
 schedules but does not fire them automatically. Use `sparkwing schedules run
 --profile= --schedule report` to start one explicitly. The machine must be awake
 for timer-started work. Reinstall after
-changing the pipeline to update its pin, or choose `--unpinned` to compile the
-checkout on every fire.
+changing the pipeline to update its pin, or choose `--unpinned` to follow the
+checkout.
 
 `sparkwing schedules run --profile= --schedule report` starts an immediate run
 without changing the cadence. `sparkwing schedules uninstall --profile= --schedule report` removes it. `--no-timer` registers the declaration without

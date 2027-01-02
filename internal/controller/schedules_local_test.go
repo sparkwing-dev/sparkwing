@@ -114,9 +114,9 @@ func TestLocalScheduleTransportRegistersPinsTicksAndDeletes(t *testing.T) {
 	service := &crons.Service{Operator: st.AsOperator(), Schedules: tenant, Side: store.CronWhereLocal, PinRoot: filepath.Join(home, "crons"), LockPath: filepath.Join(home, "crons.lock"), Now: func() time.Time { return now }, ArmedBy: "local:0", Host: "fixture", Version: "fixture"}
 	var proved []string
 	snapshots := &localScheduleSnapshots{values: map[runspec.Hash][]string{}}
-	server := New(st, nil).WithLocalSchedules(service, func(_ context.Context, _, _ string, environment []string) (crons.Proof, error) {
+	server := New(st, nil).WithLocalSchedules(service, func(_ context.Context, _, _ string, environment []string) (func() error, error) {
 		proved = slices.Clone(environment)
-		return crons.Proof{}, nil
+		return nil, nil
 	}, snapshots)
 	listener := &localScheduleListener{connections: make(chan net.Conn, 1), closed: make(chan struct{})}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -171,12 +171,12 @@ func TestLocalScheduleTransportRegistersPinsTicksAndDeletes(t *testing.T) {
 	unblock := func() { releaseOnce.Do(func() { close(release) }) }
 	t.Cleanup(unblock)
 	oldProver := server.localScheduleProver
-	server.localScheduleProver = func(ctx context.Context, root, pipeline string, environment []string) (crons.Proof, error) {
+	server.localScheduleProver = func(ctx context.Context, root, pipeline string, environment []string) (func() error, error) {
 		close(entered)
 		select {
 		case <-release:
 		case <-ctx.Done():
-			return crons.Proof{}, ctx.Err()
+			return nil, ctx.Err()
 		}
 		return oldProver(ctx, root, pipeline, environment)
 	}
@@ -312,9 +312,9 @@ func checkLocalControllerScheduledIntake(t *testing.T, native bool) {
 	clock.pin(func() time.Time { return now })
 	service := &crons.Service{Operator: st.AsOperator(), Schedules: tenant, Side: store.CronWhereLocal, PinRoot: filepath.Join(home, "crons"), LockPath: filepath.Join(home, "crons.lock"), Now: func() time.Time { return now }, Host: "native", Version: "test"}
 	snapshots := &localScheduleSnapshots{values: map[runspec.Hash][]string{}}
-	server := New(st, nil).WithLocalSchedules(service, func(context.Context, string, string, []string) (crons.Proof, error) {
+	server := New(st, nil).WithLocalSchedules(service, func(context.Context, string, string, []string) (func() error, error) {
 		t.Fatal("follow registration unexpectedly compiled")
-		return crons.Proof{}, nil
+		return nil, nil
 	}, snapshots)
 	service.Launcher = server.ScheduleLauncher()
 	var listener net.Listener

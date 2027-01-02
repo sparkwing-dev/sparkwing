@@ -45,7 +45,7 @@ authority. There is no cache service, Git mirror service or package proxy.
 
 The controller authorizes logical records and short-lived signed `/data`
 transfers. Physical bytes use filesystem or object storage. Every reference edge
-is authorized. Pipeline binaries are built and cached on the executing machine.
+is authorized. Pipeline binaries are built on the executing machine.
 An explicit cache profile permits only authorized verified-default-branch memo,
 artifact and dependency-cache reads. Publication is a separate opt-in operation.
 

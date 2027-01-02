@@ -12,7 +12,6 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
 	"github.com/sparkwing-dev/sparkwing/internal/controller"
-	"github.com/sparkwing-dev/sparkwing/internal/crons"
 	"github.com/sparkwing-dev/sparkwing/internal/crontimer"
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
 	"github.com/sparkwing-dev/sparkwing/internal/fssecure"
@@ -220,7 +219,7 @@ func bindLocalController(ctx context.Context, b localcontroller.Binding) (_ loca
 		}
 		return state, err
 	})
-	server.WithLocalSchedules(schedules, func(ctx context.Context, root, pipeline string, environment []string) (crons.Proof, error) {
+	server.WithLocalSchedules(schedules, func(ctx context.Context, root, pipeline string, environment []string) (func() error, error) {
 		return proveLocalSchedule(ctx, b.Home, root, pipeline, environment)
 	}, snapshots)
 	policies := server.StorePolicies()

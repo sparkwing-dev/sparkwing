@@ -125,7 +125,7 @@ var (
 	sdkFixtureGo, sdkFixtureGoErr = exec.LookPath("go")
 )
 
-// perf: hash only the SDK's build inputs, and let installer re-execs reuse its compiled fixtures.
+// perf: copy only the SDK's build inputs, and let installer re-execs reuse its compiled fixtures.
 var sdkFixtureModule = sync.OnceValues(func() (string, error) {
 	root, err := moduleRoot()
 	if err != nil {

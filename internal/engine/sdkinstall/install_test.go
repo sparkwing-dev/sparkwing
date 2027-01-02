@@ -108,7 +108,7 @@ func TestRunSDKInstallBuildsLocallyAndUsesNativeLockfile(t *testing.T) {
 					t.Fatal(err)
 				}
 				if err := Run(t.Context(), bytes.NewReader(body), &stdout, &stderr); err != nil {
-					t.Fatalf("local binary cache: %v", err)
+					t.Fatalf("second local install: %v", err)
 				}
 				if err := json.Unmarshal(stdout.Bytes(), &command); err != nil || first == command.Command[0] {
 					t.Fatalf("owned command did not change: %+v, %v", command, err)

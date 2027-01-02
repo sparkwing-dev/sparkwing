@@ -124,7 +124,7 @@ runner images ship the release files of one engine read-only. A Cloud Pod verifi
 them exactly like a download before caching them, and downloads any other release,
 or a shipped release that fails verification. The current
 signed policy is checked before every execution, including cache hits. Pipeline binaries
-are compiled and cached locally rather than downloaded from a controller.
+are compiled locally rather than downloaded from a controller.
 
 ## Support and security policy
 
