@@ -53,20 +53,11 @@ func testTypeScriptInstallKeepsRunningSDKImportsAvailable(t *testing.T, lockfile
 		}
 	}
 	writeInput(t, dir, ".npmrc", []byte("loglevel=verbose\n"))
-	calls := filepath.Join(root, "npm-calls")
-	npmCalls := func() int {
-		body, err := os.ReadFile(calls)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return bytes.Count(body, []byte("\n"))
-	}
 	// bug: pause npm after its destructive cleanup so an already prepared SDK imports in that window.
 	wrapper := fmt.Sprintf(`#!%s
 const fs = require("node:fs");
 const net = require("node:net");
 const {spawnSync} = require("node:child_process");
-fs.appendFileSync(%q, process.argv[2] + "\n");
 function install() {
   fs.mkdirSync("npm-active");
   const result = spawnSync(%q, process.argv.slice(2), {stdio:"inherit"});
@@ -78,7 +69,7 @@ if (["ci", "install"].includes(process.argv[2]) && !process.argv.includes("--dry
   const socket = net.connect(JSON.parse(fs.readFileSync("install-gate", "utf8")), "127.0.0.1");
   socket.once("data", () => { socket.destroy(); install(); });
 } else install();
-`, node, calls, npm)
+`, node, npm)
 	if err := os.WriteFile(filepath.Join(bin, "npm"), []byte(wrapper), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -99,13 +90,9 @@ if (["ci", "install"].includes(process.argv[2]) && !process.argv.includes("--dry
 	if _, err := install(); err != nil {
 		t.Fatal(err)
 	}
-	installed := npmCalls()
 	first, err := install()
 	if err != nil {
 		t.Fatal(err)
-	}
-	if npmCalls() != installed {
-		t.Fatal("unchanged verified tree ran npm again")
 	}
 	writeInput(t, dir, ".npmrc", []byte("loglevel=verbose\nfund=false\n"))
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -126,7 +113,7 @@ if (["ci", "install"].includes(process.argv[2]) && !process.argv.includes("--dry
 	select {
 	case gate = <-entered:
 	case err = <-done:
-		t.Fatalf("changed npm configuration reused the previous tree: %v", err)
+		t.Fatalf("installation finished without running npm: %v", err)
 	case <-t.Context().Done():
 		t.Fatal(t.Context().Err())
 	}
@@ -154,29 +141,29 @@ if (["ci", "install"].includes(process.argv[2]) && !process.argv.includes("--dry
 			t.Fatalf("concurrent SDK preparation: %v", err)
 		}
 	}
-	writeInput(t, dir, "package.json", []byte(`{"main":"main.mjs","dependencies":{"@sparkwing/sdk":"file:../sdk"},"scripts":{"postinstall":"node -e \"require('node:fs').writeFileSync('install-receipt', 'changed')\""}}`))
+	writeInput(t, dir, "package.json", []byte(`{"main":"main.mjs","dependencies":{"@sparkwing/sdk":"file:../sdk"},"scripts":{"postinstall":"node -e \"require('node:fs').writeFileSync('postinstall-ran', 'changed')\""}}`))
 	if _, err := install(); err != nil {
 		t.Fatal(err)
 	}
-	if receipt, err := os.ReadFile(filepath.Join(dir, "install-receipt")); err != nil || string(receipt) != "changed" {
-		t.Fatalf("changed manifest did not install: %s: %v", receipt, err)
+	if ran, err := os.ReadFile(filepath.Join(dir, "postinstall-ran")); err != nil || string(ran) != "changed" {
+		t.Fatalf("changed manifest did not install: %s: %v", ran, err)
 	}
-	if err := os.Remove(filepath.Join(dir, "install-receipt")); err != nil {
+	if err := os.Remove(filepath.Join(dir, "postinstall-ran")); err != nil {
 		t.Fatal(err)
 	}
 	writeInput(t, dir, ".npmrc", []byte("ignore-scripts=true\n"))
 	if _, err := install(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "install-receipt")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "postinstall-ran")); !os.IsNotExist(err) {
 		t.Fatalf("npm ignored project configuration: %v", err)
 	}
 	writeInput(t, dir, ".npmrc", []byte("ignore-scripts=false\n"))
 	if _, err := install(); err != nil {
 		t.Fatal(err)
 	}
-	if receipt, err := os.ReadFile(filepath.Join(dir, "install-receipt")); err != nil || string(receipt) != "changed" {
-		t.Fatalf("changed npm configuration did not install: %s: %v", receipt, err)
+	if ran, err := os.ReadFile(filepath.Join(dir, "postinstall-ran")); err != nil || string(ran) != "changed" {
+		t.Fatalf("changed npm configuration did not install: %s: %v", ran, err)
 	}
 	if err := os.RemoveAll(filepath.Join(dir, "node_modules")); err != nil {
 		t.Fatal(err)

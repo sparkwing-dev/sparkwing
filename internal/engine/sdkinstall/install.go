@@ -113,8 +113,6 @@ func installGoSDK(ctx context.Context, dir string, request engine.SDKInstallRequ
 		name += ".exe"
 	}
 	path := filepath.Join(request.ExecutableDirectory, name)
-	selection := startSelection(ctx, dir, environment)
-	defer selection.wait()
 	err = bincache.MaterializePipeline(ctx, dir, path, options)
 	zero := int64(0)
 	cache = &engine.SDKCache{Outcome: "compile", BytesFetched: &zero}
@@ -125,7 +123,11 @@ func installGoSDK(ctx context.Context, dir string, request engine.SDKInstallRequ
 	if err := installDiagnostic(diagnostics, masker, buildDiagnostics.Bytes(), err); err != nil {
 		return nil, nil, err
 	}
-	body, err := selection.result(ctx, dir, environment)
+	args := []string{"list"}
+	if overlay := bincache.EffectiveOverlay(dir, slices.Collect(environment.Values())); overlay != "" {
+		args = append(args, "-modfile="+overlay)
+	}
+	body, err := installTool(ctx, dir, environment, "go", append(args, "-m", "-json", engine.GoModule)...)
 	if err != nil {
 		return nil, nil, installDiagnostic(diagnostics, masker, body, err)
 	}
@@ -149,57 +151,10 @@ func installGoSDK(ctx context.Context, dir string, request engine.SDKInstallRequ
 	return []string{path}, cache, nil
 }
 
-type pendingSelection struct {
-	args   []string
-	inputs string
-	done   chan struct{}
-	body   []byte
-	err    error
-}
-
-func startSelection(ctx context.Context, dir string, environment procenv.Env) *pendingSelection {
-	args, inputs := selectionInputs(dir, environment)
-	p := &pendingSelection{args: args, inputs: inputs, done: make(chan struct{})}
-	go func() {
-		defer close(p.done)
-		p.body, p.err = installTool(ctx, dir, environment, "go", p.args...)
-	}()
-	return p
-}
-
-func (p *pendingSelection) wait() { <-p.done }
-
-func (p *pendingSelection) result(ctx context.Context, dir string, environment procenv.Env) ([]byte, error) {
-	p.wait()
-	args, inputs := selectionInputs(dir, environment)
-	if slices.Equal(args, p.args) && inputs == p.inputs {
-		return p.body, p.err
-	}
-	return installTool(ctx, dir, environment, "go", args...)
-}
-
-func selectionInputs(dir string, environment procenv.Env) ([]string, string) {
-	args := []string{"list"}
-	files := []string{filepath.Join(dir, "go.mod"), filepath.Join(dir, "go.sum")}
-	if overlay := bincache.EffectiveOverlay(dir, slices.Collect(environment.Values())); overlay != "" {
-		args = append(args, "-modfile="+overlay)
-		files = append(files, overlay, strings.TrimSuffix(overlay, ".mod")+".sum")
-	}
-	var inputs strings.Builder
-	for _, file := range files {
-		if info, err := os.Stat(file); err == nil {
-			fmt.Fprintf(&inputs, "%s:%d:%d;", file, info.Size(), info.ModTime().UnixNano())
-		} else {
-			fmt.Fprintf(&inputs, "%s:absent;", file)
-		}
-	}
-	return append(args, "-m", "-json", engine.GoModule), inputs.String()
-}
-
 func installTypeScriptSDK(ctx context.Context, dir string, pin engineid.Pin, environment procenv.Env, diagnostics io.Writer, masker *secrets.Masker) (_ []string, result error) {
 	// bug: npm ci removes packages beneath running SDK processes. Serialize npm's
-	// incremental installs and receipt reads and writes so no preparation replaces or
-	// trusts a tree another preparation is still writing.
+	// incremental installs so no preparation replaces a tree another preparation is
+	// still writing.
 	lock, err := os.Open(filepath.Join(dir, pin.Lockfile))
 	if err != nil {
 		return nil, err
@@ -223,33 +178,23 @@ func installTypeScriptSDK(ctx context.Context, dir string, pin engineid.Pin, env
 	if manifest.Main == "" {
 		return nil, &apierr.Error{Code: apierr.BadRequest, Message: "TypeScript package.json requires a main entry", Hint: `Set "main": "index.ts" in ` + filepath.Join(dir, "package.json") + " (use the existing pipeline entry file), then retry"}
 	}
-	inputs, err := typeScriptInstallInputs(dir, pin.Lockfile, environment)
-	if err != nil {
-		inputs = ""
+	// safety: npm install reuses the tree, but only ci checks that every dependency is locked.
+	body, err := installTool(ctx, dir, environment, "npm", "ci", "--dry-run", "--ignore-scripts", "--no-audit", "--no-fund")
+	if err := installDiagnostic(diagnostics, masker, body, err); err != nil {
+		return nil, err
 	}
-	reused := reuseTypeScriptInstall(dir, inputs)
-	if !reused {
-		if err := discardTypeScriptReceipt(dir); err != nil {
-			return nil, err
-		}
-		// safety: npm install reuses the tree, but only ci checks that every dependency is locked.
-		body, err := installTool(ctx, dir, environment, "npm", "ci", "--dry-run", "--ignore-scripts", "--no-audit", "--no-fund")
-		if err := installDiagnostic(diagnostics, masker, body, err); err != nil {
-			return nil, err
-		}
-		// bug: the dry run rewrites npm's hidden lockfile to the new lockfile without changing any
-		// package folder, and npm install trusts that record, so a moved pin kept the old SDK. Without
-		// the record npm reads the installed tree itself.
-		if err := os.Remove(filepath.Join(dir, "node_modules", ".package-lock.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
-		body, err = installTool(ctx, dir, environment, "npm", "install", "--no-save", "--no-audit", "--no-fund")
-		if err := installDiagnostic(diagnostics, masker, body, err); err != nil {
-			return nil, err
-		}
+	// bug: the dry run rewrites npm's hidden lockfile to the new lockfile without changing any
+	// package folder, and npm install trusts that record, so a moved pin kept the old SDK. Without
+	// the record npm reads the installed tree itself.
+	if err := os.Remove(filepath.Join(dir, "node_modules", ".package-lock.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	body, err = installTool(ctx, dir, environment, "npm", "install", "--no-save", "--no-audit", "--no-fund")
+	if err := installDiagnostic(diagnostics, masker, body, err); err != nil {
+		return nil, err
 	}
 	installedManifest := filepath.Join(dir, "node_modules", "@sparkwing", "sdk", "package.json")
-	body, err := os.ReadFile(installedManifest)
+	body, err = os.ReadFile(installedManifest)
 	if err != nil {
 		return nil, err
 	}
@@ -268,11 +213,6 @@ func installTypeScriptSDK(ctx context.Context, dir string, pin engineid.Pin, env
 	node, err = filepath.Abs(node)
 	if err != nil {
 		return nil, err
-	}
-	if !reused {
-		if err := recordTypeScriptInstall(dir, pin.Lockfile, inputs, environment); err != nil {
-			return nil, err
-		}
 	}
 	return []string{node, main}, nil
 }
