@@ -764,3 +764,29 @@ func TestTickLeavesTheOtherSidesSchedulesAlone(t *testing.T) {
 		t.Errorf("the local tick moved a controller row: %+v", pushed)
 	}
 }
+
+func TestInstallKeepsThePinWhenNoCommitCanBeRead(t *testing.T) {
+	h := newHarness(t, at(t, "2026-01-01T00:00:00Z"))
+	root := gitRepo(t, "unreadable", twoSidedRepo)
+	opts := ArmOptions{Prove: newFakeCompiler(t).prove}
+	first, err := h.svc.Arm(t.Context(), root, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	git(t, root, "update-ref", "-d", "HEAD")
+
+	_, err = h.svc.Arm(t.Context(), root, opts)
+	var refused *apierr.Error
+	if !errors.As(err, &refused) || refused.Code != apierr.Conflict || !strings.Contains(refused.Message, "ambiguous argument 'HEAD'") {
+		t.Errorf("install with no readable commit = %v, want a refusal naming git's cause", err)
+	}
+	for _, armed := range first.Schedules {
+		stored, err := h.svc.Schedules.GetCronSchedule(t.Context(), armed.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if armed.LockedRef == "" || stored.LockedRef != armed.LockedRef {
+			t.Errorf("%s pin = %q, want %q", DisplayName(stored), stored.LockedRef, armed.LockedRef)
+		}
+	}
+}

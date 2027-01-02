@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -75,7 +76,12 @@ func (s *Service) armDeclared(ctx context.Context, root string, declared []Decla
 	defer func() { err = errors.Join(err, releaseProofs(proofs)) }()
 	head := ""
 	if !opts.Follow && len(proofs) > 0 {
-		head = readCheckout(ctx, root).head
+		var herr error
+		if head, herr = pinCommit(ctx, root); herr != nil {
+			if err := s.keepPins(ctx, locals, herr); err != nil {
+				return ArmReport{}, err
+			}
+		}
 	}
 
 	now := s.now()
@@ -303,18 +309,42 @@ func (s *Service) Lock(ctx context.Context, id string, prove Prover) (_ store.Cr
 	if err != nil {
 		return store.CronSchedule{}, fmt.Errorf("%s: %w", DisplayName(sched), err)
 	}
-	readCtx, cancel := context.WithTimeout(ctx, checkoutReadTimeout)
-	defer cancel()
-	head, err := readHead(readCtx, sched.RepoPath)
+	head, err := pinCommit(ctx, sched.RepoPath)
 	if err != nil {
-		return store.CronSchedule{}, &apierr.Error{Code: apierr.Conflict, Message: fmt.Sprintf("%s: cannot pin, no commit can be read from %s: %v",
-			DisplayName(sched), sched.RepoPath, err)}
+		return store.CronSchedule{}, cannotPin(DisplayName(sched), err)
 	}
 	lock := store.CronLock{Ref: head}
 	if err := s.Schedules.SetCronScheduleLock(ctx, sched.ID, lock); err != nil {
 		return store.CronSchedule{}, err
 	}
 	return s.Schedules.GetCronSchedule(ctx, sched.ID)
+}
+
+func pinCommit(ctx context.Context, root string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, checkoutReadTimeout)
+	defer cancel()
+	head, err := readHead(ctx, root)
+	if err != nil {
+		return "", fmt.Errorf("no commit can be read from %s: %w", root, err)
+	}
+	return head, nil
+}
+
+func cannotPin(schedule string, cause error) error {
+	return &apierr.Error{Code: apierr.Conflict, Message: fmt.Sprintf("%s: cannot pin, %v", schedule, cause)}
+}
+
+func (s *Service) keepPins(ctx context.Context, locals []Declared, cause error) error {
+	stored, err := s.Schedules.ListCronSchedules(ctx)
+	if err != nil {
+		return err
+	}
+	for _, sched := range stored {
+		if sched.LockedRef != "" && slices.ContainsFunc(locals, func(d Declared) bool { return d.ID() == sched.ID }) {
+			return cannotPin(DisplayName(sched), cause)
+		}
+	}
+	return nil
 }
 
 func (s *Service) Unlock(ctx context.Context, id string) (store.CronSchedule, error) {
