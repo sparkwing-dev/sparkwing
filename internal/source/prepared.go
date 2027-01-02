@@ -376,7 +376,12 @@ func (p *Prepared) restore(ctx context.Context, spec Spec, options Options) (ent
 	if err := json.Unmarshal(body, &manifest); err != nil {
 		return nil, errors.Join(blob.ErrIntegrity, err)
 	}
-	manifestKey, err := hashJSON(manifest.Inputs)
+	// safety: the key covers the stored bytes; decoding drops fields an older publisher wrote.
+	var written struct{ Inputs json.RawMessage }
+	if err := json.Unmarshal(body, &written); err != nil {
+		return nil, errors.Join(blob.ErrIntegrity, err)
+	}
+	manifestKey, err := hashJSON(written.Inputs)
 	if err != nil || manifest.Key != manifestKey || manifest.Inputs.Snapshot == "" {
 		return nil, blob.ErrIntegrity
 	}
@@ -414,7 +419,11 @@ func (p *Prepared) restore(ctx context.Context, spec Spec, options Options) (ent
 	if err != nil {
 		return nil, err
 	}
-	if currentKey != manifest.Key {
+	storedKey, err := hashJSON(manifest.Inputs)
+	if err != nil {
+		return nil, err
+	}
+	if currentKey != storedKey {
 		if hit.PreparedParent {
 			slog.InfoContext(ctx, "skipping parent preparation: environment or toolchain differs")
 		}

@@ -1,8 +1,12 @@
 package source_test
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -182,6 +186,89 @@ func TestAcquirePreparedRestoresExecutableWithoutSourceOrInstaller(t *testing.T)
 			}()
 			if entry.SHA != f.spec.SHA || entry.CheckoutDirectory() == f.spec.LocalCheckout || f.installs != 1 {
 				t.Fatalf("restored entry=%+v installs=%d", entry, f.installs)
+			}
+			assertPreparedExecution(t, entry)
+		})
+	}
+}
+
+// v099Record rewrites the published archive into the shape v0.99.0 stored, whose source carried two more fields.
+func (f *preparedFixture) v099Record(t *testing.T) {
+	t.Helper()
+	compressed, err := gzip.NewReader(bytes.NewReader(f.storage.body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := tar.NewReader(compressed)
+	var body bytes.Buffer
+	gz := gzip.NewWriter(&body)
+	writer := tar.NewWriter(gz)
+	rewritten := false
+	for {
+		header, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, err := io.ReadAll(reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if header.Name == "prepared.json" {
+			var manifest map[string]json.RawMessage
+			if err := json.Unmarshal(content, &manifest); err != nil {
+				t.Fatal(err)
+			}
+			inputs := bytes.Replace(manifest["Inputs"], []byte(`,"BundleDigest":`), []byte(`,"NoBincache":false,"HashAllFiles":false,"BundleDigest":`), 1)
+			rewritten = !bytes.Equal(inputs, manifest["Inputs"])
+			sum := sha256.Sum256(inputs)
+			manifest["Inputs"] = inputs
+			manifest["Key"] = json.RawMessage(`"` + hex.EncodeToString(sum[:]) + `"`)
+			if content, err = json.Marshal(manifest); err != nil {
+				t.Fatal(err)
+			}
+			header.Size = int64(len(content))
+		}
+		if err := writer.WriteHeader(header); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writer.Write(content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(writer.Close(), gz.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if !rewritten {
+		t.Fatal("published record has no source to rewrite")
+	}
+	sum := sha256.Sum256(body.Bytes())
+	f.storage.body, f.storage.record.Digest = body.Bytes(), blob.Digest(hex.EncodeToString(sum[:]))
+}
+
+func TestAcquirePreparedRestoresRecordWrittenByV099(t *testing.T) {
+	for _, parent := range []bool{false, true} {
+		t.Run(fmt.Sprintf("parent=%t", parent), func(t *testing.T) {
+			f := newPreparedFixture(t, engineid.GoSDK)
+			f.publish(t)
+			f.v099Record(t)
+			if parent {
+				f.storage.inherited = true
+				f.options.Prepared.RequestHash = "child-request"
+			}
+			entry, err := source.Acquire(t.Context(), f.spec, f.options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := entry.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			if f.installs != 1 {
+				t.Fatalf("stored preparation was rebuilt: installs=%d", f.installs)
 			}
 			assertPreparedExecution(t, entry)
 		})
