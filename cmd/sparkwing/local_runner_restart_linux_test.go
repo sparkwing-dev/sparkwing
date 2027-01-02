@@ -34,7 +34,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/pkg/projectconfig"
 )
 
-func TestDetachedLocalRunnerSurvivesControllerRestartAndRollsBuild(t *testing.T) {
+func TestDetachedLocalRunnerSurvivesControllerRestartAndIsReplaced(t *testing.T) {
 	testmanager.Require(t)
 	testDetachedLocalRunnerRestart(t, heldSchedule)
 }
@@ -279,23 +279,26 @@ func testDetachedLocalRunnerRestart(t *testing.T, fixture localRestartFixture) {
 	if alive, err := wingd.LocalRunnerProcessAlive(first); err != nil || !alive {
 		t.Fatalf("controller outage stopped runner: alive=%t err=%v", alive, err)
 	}
-	reused := start(cli)
-	if reused != first {
-		t.Fatalf("same-build successor did not reuse identity: first=%+v successor=%+v", first, reused)
-	}
-	assertLocalRunnerResumesClaims(t, ctx, home, cli, first, systemd)
+	successor := start(cli)
+	awaitLocalRunnerCondition(t, ctx, func() bool {
+		var err error
+		successor, err = registry.Active(ctx)
+		return err == nil && successor.ID != first.ID && successor.State == "active"
+	})
+	instances = append(instances, successor)
+	assertLocalRunnerResumesClaims(t, ctx, home, cli, successor, systemd)
 	stopController()
-	if err := awaitLocalRunnerClaimDrain(ctx, home, first); err != nil {
+	if err := awaitLocalRunnerClaimDrain(ctx, home, successor); err != nil {
 		t.Fatal(err)
 	}
 	recovered := start(cli)
 	awaitLocalRunnerCondition(t, ctx, func() bool {
 		var err error
 		recovered, err = registry.Active(ctx)
-		return err == nil && recovered.ID != first.ID
+		return err == nil && recovered.ID != successor.ID
 	})
 	instances = append(instances, recovered)
-	old, err := registry.Read(ctx, first.ID)
+	old, err := registry.Read(ctx, successor.ID)
 	if err != nil || old.State != "draining" {
 		t.Fatalf("explicit stop did not fence the held runner: %+v %v", old, err)
 	}
@@ -357,11 +360,11 @@ func testDetachedLocalRunnerRestart(t *testing.T, fixture localRestartFixture) {
 	awaitLocalRunnerCondition(t, ctx, func() bool {
 		var err error
 		rolled, err = registry.Active(ctx)
-		return err == nil && rolled.ID != first.ID && rolled.ID != recovered.ID
+		return err == nil && rolled.ID != first.ID && rolled.ID != successor.ID && rolled.ID != recovered.ID
 	})
 	instances = append(instances, rolled)
-	if rolled.Machine != first.Machine || rolled.BuildIdentity == first.BuildIdentity || rolled.PID == first.PID {
-		t.Fatalf("roll did not retain machine and replace process/build: first=%+v successor=%+v", first, rolled)
+	if rolled.Machine != first.Machine || rolled.PID == first.PID {
+		t.Fatalf("roll did not retain machine and replace the process: first=%+v successor=%+v", first, rolled)
 	}
 	if alive, err := wingd.LocalRunnerProcessAlive(first); err != nil || !alive {
 		t.Fatalf("roll stopped the runner before its held job: alive=%t err=%v", alive, err)

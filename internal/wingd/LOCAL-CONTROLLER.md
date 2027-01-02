@@ -49,10 +49,8 @@ maintenance. It opens `<home>/state.db`, selects `DefaultTeam`, and gives the
 shared service binder that store, tenant and `EngineController`. The binder
 returns the shared policy handlers, state projection and `Services.Runner`.
 After the API starts listening, that function supervises the local runner on
-Linux and macOS. It discovers the persisted active instance, checks process birth,
-version and executable digest, and reuses a matching live process. A different
-build or dead process starts a successor from a digest-pinned executable under
-`<home>/runners/builds`. The successor obtains a claim-only credential through
+Linux and macOS. It starts a runner from a digest-pinned executable under
+`<home>/runners/builds`. The runner obtains a claim-only credential through
 verified socket HTTP and constructs `runners.Loop` with native HTTP hosting.
 It records its process instance and activates it before claiming. Windows still
 uses an embedded loop until same-account SCM supervision is available.
@@ -184,7 +182,7 @@ joined, and enforcement is not undone when a grant ends. Hosts still own job
 execution and the existing logical claim renewals.
 
 Runner instances persist in `local_runner_instances` with a claim credential
-prefix, PID, process birth, version, executable SHA-256 and lifecycle state.
+prefix, PID, process birth, version and lifecycle state.
 Registration verifies the socket account and live process identity. An instance
 starts registered and cannot claim. Activation holds the same store arbitration
 lock as `claimUnitTx`, changes the previous active instance to draining and

@@ -1822,7 +1822,7 @@ file. Other syntax and workflow checks remain active.
   export SPARKWING_LOCAL_E2E_BINARY=/absolute/built/sparkwing
   go test -count=1 -p 1 ./internal/wingd -run '^TestManagedUnitsPrivateConfigWithSystemd$'
   go test -count=1 -p 1 ./internal/wingd/client -run '^TestServiceDaemonLeavesCallerCgroup$'
-  go test -count=1 -p 1 ./cmd/sparkwing -run '^TestDetachedLocalRunnerSurvivesControllerRestartAndRollsBuild$'
+  go test -count=1 -p 1 ./cmd/sparkwing -run '^TestDetachedLocalRunnerSurvivesControllerRestartAndIsReplaced$'
   go test -count=1 -p 1 ./cmd/sparkwing -run '^TestDrainingLocalOwnerAwaitsChildWhileSuccessorRunsDependencies$'
   go test -count=1 -p 1 ./cmd/sparkwing -run '^TestManagedControllerPreservesKeyAcrossRestart$'
   go test -count=1 -p 1 ./bin -run '^TestDesktopUpdaterSystemdLifetimeAndControllerKeys$'
