@@ -171,7 +171,8 @@ pipeline inputs from an execution callback. `sw.Runner(ctx)` returns the granted
 runner identity, including its name, type and labels.
 
 A code name is an opaque string the engine reports for a run, and the SDK passes
-it through unchanged. `sw.CodeName(ctx)` (`codeName()` in TypeScript) returns it
+it through unchanged. Two runs with equal names executed the same pipeline code,
+SDK, engine and build settings. `sw.CodeName(ctx)` (`codeName()` in TypeScript) returns it
 inside a job or step body and inside the `SkipIf`, `BeforeRun`, `Verify`,
 `AfterRun`, `Memo` and `Generate` callbacks the engine evaluates. It fails
 elsewhere, for example during plan construction. It fails with the reason when
