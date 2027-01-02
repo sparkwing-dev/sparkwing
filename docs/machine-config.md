@@ -17,7 +17,7 @@ See [Config reference](config-reference.md).
 | `admission` | Machine admission `mode`, `budget` and `custom` policy. |
 | `dashboard` | The local dashboard's loopback `address` and `read_only` switch. |
 | `runner` | Controller URL, `credentials_dir`, permitted `repos`, labels and local capacity preferences. |
-| `cache` | Local binary-cache `max_bytes` and `max_entries`. Explicit zero disables a bound. |
+| `cache` | `max_bytes` and `max_entries` for [old pipeline binaries](caching.md#binaries-left-by-earlier-releases). Explicit zero disables a bound. |
 | `machine` | An optional `box_id` for standalone machine admission. |
 | `debug` | `pause_timeout`. |
 | `run` | `submit_env_allow`, the opt-in `cache_from` controller profile, and `routing` for [burst and overflow](local-execution.md#burst-and-overflow). |

@@ -46,7 +46,6 @@ type PipelineProfile struct {
 	MemoryP95Bytes      int64         `json:"memory_p95_bytes,omitempty"`
 	CPUMeasured         bool          `json:"cpu_measured"`
 	UpdatedAt           time.Time     `json:"updated_at"`
-	PlanHash            string        `json:"plan_hash,omitempty"`
 	PrevPeakCores       float64       `json:"prev_peak_cores,omitempty"`
 	PrevPeakMemoryBytes int64         `json:"prev_peak_memory_bytes,omitempty"`
 	PrevSustainedCores  float64       `json:"prev_sustained_cores,omitempty"`

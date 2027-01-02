@@ -41,7 +41,6 @@ func (o Options) retrySource(ctx context.Context, client *gitClient, environment
 		}
 	}
 	if o.Lineage.RetryOf == "" {
-		// safety: a child at its parent's revision reads what a retried parent reads.
 		decided, parent, err := o.decidedSource(o.Lineage.ParentRunID)
 		if err != nil || !decided {
 			return false, false, err

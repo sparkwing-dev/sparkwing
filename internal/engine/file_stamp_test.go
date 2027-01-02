@@ -15,7 +15,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/releaseasset"
 )
 
-// hack: a fixed identity that ignores edits shows whether a check read the bytes: edits pass only unread.
 type fakeStamps struct {
 	mu      sync.Mutex
 	stamp   fileStamp

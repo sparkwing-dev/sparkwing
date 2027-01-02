@@ -210,7 +210,7 @@ func TestUpdateRepo_ReportsEachStep(t *testing.T) {
 		"my-app: plan 1/2 a (before bump)",
 		"my-app: plan 2/2 b (before bump)",
 		"my-app: bumping v0.15.6 -> v0.15.8 and tidying modules",
-		"my-app: compiling pipelines after bump",
+		"my-app: reading pipelines after bump",
 		"my-app: plan 1/2 a (after bump)",
 		"my-app: plan 2/2 b (after bump)",
 		"my-app: running pre-commit gate",

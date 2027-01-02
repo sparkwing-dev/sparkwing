@@ -1,15 +1,3 @@
-// Package crons is the schedule evaluator shared by the local scheduler and the
-// controller: it turns the schedules a repository declares into armed rows in
-// the runs store, and turns one per-minute tick into runs for its [Service.Side].
-//
-// The package is pure orchestration. Every tick decision reads the clock
-// through [Service.Now], every launch through a [Launcher] the caller supplies, and
-// every durable fact through [store.Store], so the same code serves the CLI,
-// the dashboard, and a test with a fake clock and a fake launcher.
-//
-// A schedule is identified by [scheduleID], derived from the repository path,
-// the pipeline name and the entry's name, so re-arming the same checkout finds
-// the same row and two checkouts of one repository stay separate schedules.
 package crons
 
 import (
@@ -21,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -37,24 +26,14 @@ import (
 	"github.com/sparkwing-dev/sparkwing/pkg/projectconfig"
 )
 
-// scheduleIDPrefix marks a schedule id.
 const scheduleIDPrefix = "crn_"
 
-// safety: twelve hex characters stay readable in a table and leave collisions far beyond one host's checkouts.
 const scheduleIDHexLen = 12
 
-// scheduleID is the stable identity of one of a pipeline's schedules in one
-// checkout: crn_ followed by the first twelve hex characters of
-// sha256(repoPath + NUL + pipeline) for the entry named "default", and of
-// sha256(repoPath + NUL + pipeline + NUL + name) for any other. The lone
-// schedule of a pipeline keeps the id it had before entries carried names.
 func scheduleID(repoPath, pipeline, name string) string {
 	return teamScheduleID(store.DefaultTeam, repoPath, pipeline, name)
 }
 
-// teamScheduleID is [scheduleID] for a schedule armed in team. The operator's
-// team keeps the ids [scheduleID] names; any other team's seed also carries the
-// team. The store keys schedules by team and id, so no team's id can block another's.
 func teamScheduleID(team store.Team, repoPath, pipeline, name string) string {
 	seed := repoPath + "\x00" + pipeline
 	if name != "" && name != store.CronScheduleDefaultName {
@@ -67,8 +46,6 @@ func teamScheduleID(team store.Team, repoPath, pipeline, name string) string {
 	return scheduleIDPrefix + hex.EncodeToString(sum[:])[:scheduleIDHexLen]
 }
 
-// AppScheduleID keeps one team's App schedule identity when GitHub changes a
-// repository's URL. Its NUL-prefixed domain cannot be a local checkout path.
 func AppScheduleID(team store.Team, installationID, repositoryID int64, pipeline, name string) string {
 	seed := "github-app-cron\x00" + string(store.NormalizeTeam(team)) + "\x00" +
 		strconv.FormatInt(installationID, 10) + "\x00" + strconv.FormatInt(repositoryID, 10) + "\x00" + pipeline
@@ -79,9 +56,6 @@ func AppScheduleID(team store.Team, installationID, repositoryID int64, pipeline
 	return scheduleIDPrefix + hex.EncodeToString(sum[:])[:scheduleIDHexLen]
 }
 
-// DisplayName is the name an operator types and reads: the repository
-// directory's base name, a slash, and the pipeline name, followed by a slash
-// and the entry's name for every entry but "default".
 func DisplayName(s store.CronSchedule) string {
 	return displayName(s.RepoPath, s.Pipeline, s.Name)
 }
@@ -94,10 +68,6 @@ func displayName(repoPath, pipeline, name string) string {
 	return base + "/" + name
 }
 
-// safety: a controller row's repo_path is a clone URL, whose base name alone
-// ("sparkwing") collides across owners, so the owner rides in the label. The
-// scp form git@host:owner/name spells the owner after a colon rather than a
-// slash, so the label reads the same for both spellings of one repository.
 func repoLabel(repoPath string) string {
 	if !pushedRepo(repoPath) {
 		return filepath.Base(repoPath)
@@ -115,51 +85,34 @@ func repoLabel(repoPath string) string {
 	return parts[len(parts)-2] + "/" + parts[len(parts)-1]
 }
 
-// pushedRepo reports whether a stored repo_path names a repository pushed to a
-// controller rather than a checkout on this machine. Every clone URL a push is
-// allowed to carry counts, including the scp form under any user name, not
-// only git@.
 func pushedRepo(repoPath string) bool {
 	for _, scheme := range []string{"https://", "http://", "ssh://", "git://"} {
 		if strings.HasPrefix(repoPath, scheme) {
 			return true
 		}
 	}
-	// safety: the scp form carries no scheme, so only the clone validator tells
-	// user@host:path from a directory on this machine.
 	_, err := sourceurl.ValidateCloneURL(repoPath)
 	return err == nil
 }
 
-// pushed reports whether a schedule was pushed to a controller, so its
-// declaration is what the push carried and no working tree answers for it.
 func pushed(s store.CronSchedule) bool {
 	return s.Where == store.CronWhereController || pushedRepo(s.RepoPath)
 }
 
-// Declared is one entry of a repository's on.schedule.
 type Declared struct {
 	RepoPath string
 	Pipeline string
-	// Name is the entry's name, [store.CronScheduleDefaultName] when the
-	// entry declares none.
-	Name    string
-	Trigger pipelines.ScheduleTrigger
-	// Team is the team the entry arms in; empty is the operator's.
-	Team store.Team
+	Name     string
+	Trigger  pipelines.ScheduleTrigger
+	Team     store.Team
 }
 
-// ID is the schedule id this entry arms under.
 func (d Declared) ID() string { return teamScheduleID(d.Team, d.RepoPath, d.Pipeline, d.Name) }
 
-// displayName is what an operator types and reads for this entry.
 func (d Declared) displayName() string { return displayName(d.RepoPath, d.Pipeline, d.Name) }
 
-// local reports whether the entry fires from a host that arms it, rather than
-// from a controller.
 func (d Declared) local() bool { return d.Trigger.Where == pipelines.ScheduleWhereLocal }
 
-// selector is the "pipeline/name" form an operator restricts an arm with.
 func (d Declared) selector() string { return d.Pipeline + "/" + d.Name }
 
 // declaredSchedules reads <repoRoot>/.sparkwing/sparkwing.yaml and returns one
@@ -205,10 +158,7 @@ func declaredSchedules(repoRoot string) ([]Declared, error) {
 	return out, nil
 }
 
-// Launcher is how a due schedule becomes a run.
 type Launcher interface {
-	// Launch starts the schedule's pipeline for the given due instant and
-	// returns the run id.
 	Launch(ctx context.Context, s store.CronSchedule, due time.Time) (runID string, err error)
 
 	// Active reports whether the run is still pending or running as stored.
@@ -218,7 +168,6 @@ type Launcher interface {
 	Active(ctx context.Context, sched store.CronSchedule, runID string, staleAfter time.Duration) (bool, error)
 }
 
-// ScheduleStore confines schedule operations to one tenant.
 type ScheduleStore interface {
 	ArmCronSchedule(ctx context.Context, sched store.CronSchedule) (store.CronSchedule, bool, error)
 	ListCronSchedules(ctx context.Context) ([]store.CronSchedule, error)
@@ -243,45 +192,24 @@ type Service struct {
 	Operator *store.Operator
 	Launcher Launcher
 
-	// Schedules is required for tenant operations. Nil lets Tick enumerate every team.
 	Schedules ScheduleStore
 
-	// Now reads the clock. Nil means [time.Now].
 	Now func() time.Time
 
-	// Host and Version are recorded on each tick, so an operator can tell
-	// which machine and which build last evaluated this home.
 	Host    string
 	Version string
 
-	// LockPath is the file the tick locks, conventionally <home>/crons.lock.
-	// Empty means the caller leases exclusion elsewhere.
 	LockPath string
 
-	// PinRoot holds the pipeline binary each locked schedule runs,
-	// conventionally <home>/crons. Arming with a pin needs it.
 	PinRoot string
 
-	// ArmedBy is recorded when a schedule is first armed, and a row that
-	// recorded none takes this value on its next arming. The local arm path
-	// writes user@host; the controller writes the token principal that pushed
-	// the schedule, which is who its launches are billed to.
 	ArmedBy string
 
-	// Side names which schedules [Service.Tick] evaluates:
-	// [store.CronWhereLocal], the default, or
-	// [store.CronWhereController]. A row declared for the other side is
-	// left alone, so two evaluators sharing one store never fire each
-	// other's schedules.
 	Side string
 
-	// NativeTimer supplies the local host's timer registration and service manager.
 	NativeTimer *crontimer.Host
 }
 
-// safety: a row for the other side has no business firing here -- a controller
-// row has no checkout to compile, a local row a clone URL the controller cannot
-// resolve -- and the two can share a store.
 func (s *Service) evaluates(sched store.CronSchedule) bool {
 	return sideOrLocal(sched.Where) == sideOrLocal(s.Side)
 }
@@ -307,32 +235,21 @@ func (s *Service) now() time.Time {
 	return time.Now()
 }
 
-// State names what a stored schedule does at the next due instant.
 const (
 	stateArmed      = "armed"
 	statePaused     = "paused"
 	stateUndeclared = "undeclared"
 )
 
-// LockState names what a schedule runs at its next fire.
 const (
-	// lockFollows compiles the checkout on every fire.
 	lockFollows = "follows"
-	// lockPinned runs the pinned binary, and the checkout has not moved.
-	lockPinned = "pinned"
-	// lockAhead runs the pinned binary while the checkout has newer commits.
-	lockAhead = "ahead"
-	// lockDirty runs the pinned binary while the checkout has uncommitted edits.
-	lockDirty = "dirty"
-	// lockMissing names a pin whose binary is gone, which fires nothing.
-	lockMissing = "missing"
+	lockPinned  = "pinned"
+	lockAhead   = "ahead"
+	lockDirty   = "dirty"
 )
 
-// safety: seven characters is what git itself abbreviates to, so the ref reads
-// the same here as in `git log --oneline`.
 const shortRefLen = 7
 
-// Lock is what a row runs and whether the checkout has moved past it.
 type Lock struct {
 	Ref    string `json:"ref,omitempty"`
 	Binary string `json:"binary,omitempty"`
@@ -340,7 +257,6 @@ type Lock struct {
 	State  string `json:"state"`
 }
 
-// shortRef abbreviates the locked commit the way git does.
 func (l Lock) shortRef() string {
 	if len(l.Ref) <= shortRefLen {
 		return l.Ref
@@ -348,31 +264,17 @@ func (l Lock) shortRef() string {
 	return l.Ref[:shortRefLen]
 }
 
-// Row is a stored schedule plus the fields a renderer needs and the store does
-// not keep: the display name, the state, the effective cadence, the lock and
-// the resolved zone.
 type Row struct {
 	store.CronSchedule
-	// Display is the name an operator types and reads. It carries the
-	// wire's "name", and the entry's own name rides on ScheduleName.
-	Display      string `json:"name"`
-	ScheduleName string `json:"schedule_name"`
-	State        string `json:"state"`
-	// StateDetail says what a locked schedule's pin is doing, empty for a
-	// schedule that follows the checkout.
-	StateDetail string `json:"state_detail,omitempty"`
-	Lock        Lock   `json:"lock"`
-	// Effective is the cadence this row actually runs: the declaration with
-	// the host's override laid over it, and its catch-up window raised to
-	// [limits.ScheduleCatchUpMin] or lowered to [limits.ScheduleCatchUpMax]
-	// when outside them. A zero window means catch-up is off.
-	Effective store.CronDeclaration `json:"effective"`
-	// OverrideFields names the declared fields this host has overridden.
-	OverrideFields []string `json:"override_fields,omitempty"`
-	// OverrideStale reports an override whose declaration has moved under
-	// it since it was set.
-	OverrideStale bool           `json:"override_stale,omitempty"`
-	Location      *time.Location `json:"-"`
+	Display        string                `json:"name"`
+	ScheduleName   string                `json:"schedule_name"`
+	State          string                `json:"state"`
+	StateDetail    string                `json:"state_detail,omitempty"`
+	Lock           Lock                  `json:"lock"`
+	Effective      store.CronDeclaration `json:"effective"`
+	OverrideFields []string              `json:"override_fields,omitempty"`
+	OverrideStale  bool                  `json:"override_stale,omitempty"`
+	Location       *time.Location        `json:"-"`
 }
 
 func newRow(ctx context.Context, s store.CronSchedule, ck checkouts) Row {
@@ -417,23 +319,14 @@ func scheduleEntryName(s store.CronSchedule) string {
 
 func lockOf(ctx context.Context, s store.CronSchedule, ck checkouts) Lock {
 	lock := Lock{Ref: s.LockedRef, Binary: s.LockedBinary, Digest: s.LockedDigest, State: lockFollows}
-	if pushed(s) {
-		// safety: the controller clones what it was pushed, so the pin is the
-		// ref alone and there is no working tree to compare it against.
-		if s.LockedRef != "" {
-			lock.State = lockPinned
-		}
-		return lock
-	}
-	if s.LockedBinary == "" {
+	if s.LockedRef == "" {
 		return lock
 	}
 	lock.State = lockPinned
-	if _, err := os.Stat(s.LockedBinary); err != nil {
-		lock.State = lockMissing
+	if pushed(s) {
 		return lock
 	}
-	if ck == nil || s.LockedRef == "" {
+	if ck == nil {
 		return lock
 	}
 	state := ck.at(ctx, s.RepoPath)
@@ -446,8 +339,6 @@ func lockOf(ctx context.Context, s store.CronSchedule, ck checkouts) Lock {
 	return lock
 }
 
-// safety: a pushed schedule has no checkout to be ahead of, so its detail says
-// which commit the controller clones rather than how a working tree compares.
 func stateDetail(s store.CronSchedule, l Lock) string {
 	if !pushed(s) {
 		return lockDetail(l)
@@ -466,15 +357,10 @@ func lockDetail(l Lock) string {
 		return "locked, checkout ahead"
 	case lockDirty:
 		return "locked, checkout dirty"
-	case lockMissing:
-		return "locked, binary missing"
 	}
 	return ""
 }
 
-// safety: rebuilt so the zone and overlap defaults resolve through
-// the config validator's own code, and from the effective cadence so a host's
-// override is what gets read.
 func trigger(s store.CronSchedule) *pipelines.ScheduleTrigger {
 	eff := s.Effective()
 	where := eff.Where
@@ -521,7 +407,6 @@ func prepare(s store.CronSchedule) (evaluable, error) {
 	return evaluable{schedule: parsed, loc: loc, catchUp: catchUp, staleAfter: staleAfter, args: t.Args}, nil
 }
 
-// safety: a row stored by an earlier release can hold a window outside the bounds; writes refuse one.
 func clampCatchUp(d time.Duration) time.Duration {
 	if d == 0 {
 		return 0
@@ -537,8 +422,6 @@ func (e evaluable) nextAfter(at time.Time) *time.Time {
 	return &next
 }
 
-// safety: two git reads answer the whole repository, so a listing of many
-// schedules in one checkout shells out once rather than once a row.
 type checkouts map[string]checkoutState
 
 type checkoutState struct {
@@ -557,17 +440,15 @@ func (c checkouts) at(ctx context.Context, root string) checkoutState {
 	return state
 }
 
-// safety: drift is derived on every read, so a checkout git cannot be asked
-// about reports no drift rather than failing the listing.
 func readCheckout(ctx context.Context, root string) checkoutState {
 	var state checkoutState
 	ctx, cancel := context.WithTimeout(ctx, checkoutReadTimeout)
 	defer cancel()
-	head, err := procenv.HostCommandContext(ctx, "git", "-C", root, "rev-parse", "HEAD").Output()
+	head, err := readHead(ctx, root)
 	if err != nil {
 		return state
 	}
-	state.head = strings.TrimSpace(string(head))
+	state.head = head
 	status, err := procenv.HostCommandContext(ctx, "git", "-C", root, "status", "--porcelain").Output()
 	if err != nil {
 		return state
@@ -576,13 +457,19 @@ func readCheckout(ctx context.Context, root string) checkoutState {
 	return state
 }
 
-// safety: two git reads sit in front of an interactive listing, so a wedged
-// repository cannot hold it open.
 const checkoutReadTimeout = 10 * time.Second
 
-// List returns every schedule this home knows, ordered by repository path,
-// pipeline then schedule name, including the ones the repository no longer
-// declares.
+func readHead(ctx context.Context, root string) (string, error) {
+	out, err := procenv.HostCommandContext(ctx, "git", "-C", root, "rev-parse", "HEAD").Output() //nolint:forbidigo // git reads the operator's own checkout under their configuration
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		if line, _, _ := strings.Cut(strings.TrimSpace(string(exit.Stderr)), "\n"); line != "" {
+			return "", errors.New(line)
+		}
+	}
+	return strings.TrimSpace(string(out)), err
+}
+
 func (s *Service) List(ctx context.Context) ([]Row, error) {
 	stored, err := s.Schedules.ListCronSchedules(ctx)
 	if err != nil {
@@ -596,8 +483,6 @@ func (s *Service) List(ctx context.Context) ([]Row, error) {
 	return out, nil
 }
 
-// Show returns one schedule and its most recent resolved instants, newest
-// first. A fires count of zero or less reads the store's default page.
 func (s *Service) Show(ctx context.Context, id string, fires int) (Row, []store.CronFire, error) {
 	sched, err := s.Schedules.GetCronSchedule(ctx, id)
 	if err != nil {
@@ -610,9 +495,6 @@ func (s *Service) Show(ctx context.Context, id string, fires int) (Row, []store.
 	return newRow(ctx, sched, newCheckouts()), history, nil
 }
 
-// Upcoming returns the next n instants a schedule matches after now, in the
-// zone it is read in. It returns fewer than n when the expression stops
-// matching within the evaluator's horizon.
 func (s *Service) Upcoming(ctx context.Context, id string, n int) ([]time.Time, error) {
 	sched, err := s.Schedules.GetCronSchedule(ctx, id)
 	if err != nil {
@@ -625,14 +507,8 @@ func (s *Service) Upcoming(ctx context.Context, id string, n int) ([]time.Time, 
 	return eval.schedule.Upcoming(s.now(), eval.loc, n), nil
 }
 
-// errAmbiguousName is returned, wrapped, when a name matches more than one
-// armed schedule.
 var errAmbiguousName = errors.New("more than one schedule carries that name")
 
-// Resolve finds one schedule from what an operator typed: a schedule id, a
-// repo/pipeline[/name] display name, a pipeline/name pair, or a bare pipeline
-// name that is unique across this home's schedules. An ambiguous name is an
-// error naming every candidate by its display name.
 func (s *Service) Resolve(ctx context.Context, name string) (store.CronSchedule, error) {
 	trimmed := strings.TrimSpace(name)
 	if trimmed == "" {
@@ -656,8 +532,6 @@ func (s *Service) Resolve(ctx context.Context, name string) (store.CronSchedule,
 			byPipeline = append(byPipeline, sched)
 		}
 	}
-	// safety: the tiers are tried in order so a display name never loses to a
-	// pipeline/name pair that happens to spell the same thing.
 	for _, candidates := range [][]store.CronSchedule{byDisplay, bySelector, byPipeline} {
 		switch len(candidates) {
 		case 0:
@@ -678,8 +552,6 @@ func (s *Service) Resolve(ctx context.Context, name string) (store.CronSchedule,
 	)
 }
 
-// safety: the order matches the CLI's own flags, so a reader sees the fields
-// named the way they were set.
 func overrideFields(s store.CronSchedule) []string {
 	if s.Override == nil {
 		return nil
@@ -703,9 +575,6 @@ func overrideFields(s store.CronSchedule) []string {
 	return out
 }
 
-// safety: only the cadence is compared. The lock moves at an explicit install,
-// lock or unlock, and none of those is the repository changing its mind about
-// what the schedule should do.
 func overrideStale(s store.CronSchedule) bool {
 	if s.Override == nil {
 		return false
@@ -717,19 +586,4 @@ func overrideStale(s store.CronSchedule) bool {
 		base.CatchUp != now.CatchUp ||
 		base.Where != now.Where ||
 		!maps.Equal(base.Args, now.Args)
-}
-
-// safety: a pinned binary that is gone cannot be recompiled from the checkout,
-// because the checkout is exactly what the pin exists to ignore.
-func (s *Service) pinnedBinaryReady(sched store.CronSchedule) error {
-	if sched.LockedBinary == "" {
-		return nil
-	}
-	if _, err := os.Stat(sched.LockedBinary); err != nil {
-		return fmt.Errorf(
-			"the pinned pipeline binary at %s is gone; re-run `sparkwing schedules install` to pin the checkout again, "+
-				"or `sparkwing schedules set --schedule %s --unpin` to follow it", sched.LockedBinary, DisplayName(sched),
-		)
-	}
-	return nil
 }

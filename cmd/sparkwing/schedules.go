@@ -370,7 +370,7 @@ func renderScheduleNext(out io.Writer, times []string, id, name, format string) 
 
 func renderScheduleHealth(out io.Writer, h controllerwire.HealthView) error {
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintf(tw, "timer\t%s\nunit\t%s\nbinary\t%s\nlast tick\t%s\ntick error\t%s\nschedules\t%d armed, %d paused, %d undeclared\nlocks\t%d pinned, %d following, %d missing\n", opsview.DisplayText(h.Timer.Detail), opsview.DisplayText(h.Timer.Path), opsview.DisplayText(h.Timer.Binary), opsview.DisplayText(h.LastTick.At), opsview.DisplayText(h.LastTick.Error), h.Armed, h.Paused, h.Undeclared, h.Locked, h.Following, h.MissingBinary)
+	fmt.Fprintf(tw, "timer\t%s\nunit\t%s\nbinary\t%s\nlast tick\t%s\ntick error\t%s\nschedules\t%d armed, %d paused, %d undeclared\nlocks\t%d pinned, %d following\n", opsview.DisplayText(h.Timer.Detail), opsview.DisplayText(h.Timer.Path), opsview.DisplayText(h.Timer.Binary), opsview.DisplayText(h.LastTick.At), opsview.DisplayText(h.LastTick.Error), h.Armed, h.Paused, h.Undeclared, h.Locked, h.Following)
 	if err := tw.Flush(); err != nil {
 		return err
 	}
@@ -381,7 +381,7 @@ func renderScheduleHealth(out io.Writer, h controllerwire.HealthView) error {
 func renderScheduleDetail(out io.Writer, detail controllerwire.DetailView) error {
 	row := detail.Schedule
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintf(tw, "schedule\t%s\nname\t%s\nrepo\t%s\npipeline\t%s\nwhere\t%s\nstate\t%s\nlock\t%s %s\nbinary\t%s\ndigest\t%s\nlast run\t%s\nlast outcome\t%s\n", opsview.DisplayText(row.ID), opsview.DisplayText(row.Name), opsview.DisplayText(row.RepoPath), opsview.DisplayText(row.Pipeline), opsview.DisplayText(row.Where), opsview.DisplayText(row.State), opsview.DisplayText(row.Lock.State), opsview.DisplayText(row.Lock.Ref), opsview.DisplayText(row.Lock.Binary), opsview.DisplayText(row.Lock.Digest), opsview.DisplayText(row.LastRunID), opsview.DisplayText(row.LastOutcome))
+	fmt.Fprintf(tw, "schedule\t%s\nname\t%s\nrepo\t%s\npipeline\t%s\nwhere\t%s\nstate\t%s\nlock\t%s %s\nlast run\t%s\nlast outcome\t%s\n", opsview.DisplayText(row.ID), opsview.DisplayText(row.Name), opsview.DisplayText(row.RepoPath), opsview.DisplayText(row.Pipeline), opsview.DisplayText(row.Where), opsview.DisplayText(row.State), opsview.DisplayText(row.Lock.State), opsview.DisplayText(row.Lock.Ref), opsview.DisplayText(row.LastRunID), opsview.DisplayText(row.LastOutcome))
 	fmt.Fprintf(tw, "owner\t%s\narmed by\t%s\n", opsview.DisplayText(row.Owner), opsview.DisplayText(row.ArmedBy))
 	fmt.Fprintln(tw, "FIELD\tDECLARED\tOVERRIDE\tEFFECTIVE")
 	fmt.Fprintf(tw, "cron\t%s\t%s\t%s\ntz\t%s\t%s\t%s\noverlap\t%s\t%s\t%s\ncatch up\t%s\t%s\t%s\nargs\t%s\t%s\t%s\n", opsview.DisplayText(row.Cron), opsview.DisplayText(row.Override.Cron), opsview.DisplayText(row.Effective.Cron), opsview.DisplayText(row.TZ), opsview.DisplayText(row.Override.TZ), opsview.DisplayText(row.Effective.TZ), opsview.DisplayText(row.Overlap), opsview.DisplayText(row.Override.Overlap), opsview.DisplayText(row.Effective.Overlap), time.Duration(row.CatchUpNS), time.Duration(row.Override.CatchUpNS), time.Duration(row.Effective.CatchUpNS), opsview.DisplayText(renderScheduleArgs(row.Args)), opsview.DisplayText(renderScheduleArgs(row.Override.Args)), opsview.DisplayText(renderScheduleArgs(row.Effective.Args)))

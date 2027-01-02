@@ -9,8 +9,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 )
 
-// ControllerHealth reports schedule counts and the last tick from the store,
-// with the timer state naming the active controller loop or local native timer.
 func (s *Service) ControllerHealth(ctx context.Context, loopRunning bool) (Health, error) {
 	rows, err := s.List(ctx)
 	if err != nil {
@@ -43,8 +41,6 @@ func (s *Service) ControllerHealth(ctx context.Context, loopRunning bool) (Healt
 		health.Detail = health.Timer.Detail
 	}
 	now := s.now()
-	// safety: a loop that has never ticked is as unhealthy as one that stopped,
-	// which is what the local Health already says of a timer that never fired.
 	since := tick.At
 	if health.Timer.Enabled && health.Timer.WrittenAt.After(since) {
 		// safety: a timer written moments ago has not had its first minute, so
@@ -59,8 +55,6 @@ func (s *Service) ControllerHealth(ctx context.Context, loopRunning bool) (Healt
 	return health, nil
 }
 
-// controllerTimerDetail is what a controller's health reports in place of an OS
-// timer, because the tick comes from a loop inside the server.
 const controllerTimerDetail = "controller loop"
 
 func (h Health) describeController(now time.Time) string {

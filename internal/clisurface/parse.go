@@ -158,6 +158,9 @@ func Parse(binary string, args []string) (Invocation, error) {
 		} else if inv.Command.PipelineArgument && inv.Pipeline == "" && arg != "" {
 			inv.Pipeline = arg
 		} else {
+			if _, command, _ := strings.Cut(inv.Command.Path, " "); retired[command+" "+arg] {
+				return inv, inv.invalid("%s %s was removed and has no replacement; see the migration guide with `sparkwing docs migrations`", inv.Command.Path, arg)
+			}
 			if groups[inv.Command.Path] {
 				next := ""
 				if n+1 < len(args) {
@@ -178,6 +181,13 @@ func Parse(binary string, args []string) (Invocation, error) {
 		return inv, err
 	}
 	return inv, nil
+}
+
+// safety: VERSIONING.md requires a retired spelling to be recognized and refused.
+var retired = map[string]bool{
+	"cache explain":        true,
+	"run --hash-all-files": true,
+	"run --no-bincache":    true,
 }
 
 // safety: a synonym is only suggested, never run; the first candidate registered under the parent wins.
@@ -247,6 +257,9 @@ func suggestCommand(commands []Command, parent, word, next string) string {
 // safety: only a command that forwards pipeline arguments points at --; any
 // other names its own flags, so the hint never sends a user to a separator.
 func (i Invocation) flagHint(name string) string {
+	if _, command, _ := strings.Cut(i.Command.Path, " "); retired[command+" --"+name] {
+		return "; it was removed and has no replacement, so run the command without it; see the migration guide with `sparkwing docs migrations`"
+	}
 	suggestion := ""
 	if closest := i.closestFlag(name); closest != "" {
 		suggestion = "; did you mean --" + closest + "?"

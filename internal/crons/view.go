@@ -8,7 +8,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 )
 
-// NewHealthView converts a [Health] for the wire.
 func NewHealthView(h Health) controllerwire.HealthView {
 	return controllerwire.HealthView{
 		Timer:         newTimerStateView(h.Timer),
@@ -21,7 +20,6 @@ func NewHealthView(h Health) controllerwire.HealthView {
 		Locked:        h.Locked,
 		Following:     h.Following,
 		Ahead:         h.Ahead,
-		MissingBinary: h.MissingBinary,
 		StaleOverride: h.StaleOverride,
 		Detail:        h.Detail,
 		Remedy:        h.Remedy,
@@ -51,7 +49,6 @@ func newTickView(h Health) controllerwire.TickView {
 	}
 }
 
-// NewScheduleView converts a [Row] for the wire.
 func NewScheduleView(row Row) controllerwire.ScheduleView {
 	override := controllerwire.OverrideView{Fields: row.OverrideFields, Stale: row.OverrideStale}
 	if override.Fields == nil {
@@ -109,8 +106,6 @@ func NewScheduleView(row Row) controllerwire.ScheduleView {
 	}
 }
 
-// NewFireView converts one fire for the wire, joined with the current status of
-// the run it launched.
 func NewFireView(fire store.CronFire, runStatus string) controllerwire.FireView {
 	return controllerwire.FireView{
 		ID:         fire.ID,
@@ -125,7 +120,6 @@ func NewFireView(fire store.CronFire, runStatus string) controllerwire.FireView 
 	}
 }
 
-// RFC3339 renders an instant in UTC, empty when it is unset.
 func RFC3339(t time.Time) string {
 	if t.IsZero() {
 		return ""

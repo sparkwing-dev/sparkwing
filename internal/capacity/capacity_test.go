@@ -40,7 +40,7 @@ func TestResolve_Order(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := Resolve(tc.profile, tc.numCPU, "")
+			got := Resolve(tc.profile, tc.numCPU)
 			if got.Cores != tc.wantCores {
 				t.Errorf("Cores = %v, want %v", got.Cores, tc.wantCores)
 			}
@@ -62,7 +62,7 @@ func TestResolve_ZeroCPUProfileQualifiesOnHealthySampler(t *testing.T) {
 		SampleCount:     MinSamples,
 		CPUMeasured:     true,
 	}
-	got := Resolve(sleepHeavy, 8, "")
+	got := Resolve(sleepHeavy, 8)
 	if got.Source != store.CostSourceMeasured {
 		t.Fatalf("Source = %q, want measured (healthy sampler, near-zero peak)", got.Source)
 	}
@@ -82,7 +82,7 @@ func TestResolve_ZeroCPUProfileStaysConservativeOnBlindSampler(t *testing.T) {
 		SampleCount:     MinSamples,
 		CPUMeasured:     false,
 	}
-	got := Resolve(blind, 8, "")
+	got := Resolve(blind, 8)
 	if got.Source != store.CostSourceDefault {
 		t.Fatalf("Source = %q, want default (blind sampler's zero is not a measurement)", got.Source)
 	}
@@ -97,13 +97,13 @@ func TestResolve_MeasuredPeakBelowFloorLiftsToFloor(t *testing.T) {
 		SampleCount: MinSamples,
 		CPUMeasured: true,
 	}
-	if got := Resolve(tiny, 8, ""); got.Cores != measuredCoreFloor {
+	if got := Resolve(tiny, 8); got.Cores != measuredCoreFloor {
 		t.Errorf("Cores = %v, want the %v floor", got.Cores, measuredCoreFloor)
 	}
 }
 
 func TestResolve_ColdStartSerializesOnBigMachine(t *testing.T) {
-	got := Resolve(nil, 32, "")
+	got := Resolve(nil, 32)
 	if got.Cores != 16 {
 		t.Errorf("cold-start cores = %v, want 16 (half of 32)", got.Cores)
 	}
@@ -113,7 +113,7 @@ func TestResolve_ColdStartSerializesOnBigMachine(t *testing.T) {
 }
 
 func TestResolve_ColdStartNeverBelowOne(t *testing.T) {
-	if got := Resolve(nil, 1, ""); got.Cores != 1 {
+	if got := Resolve(nil, 1); got.Cores != 1 {
 		t.Errorf("single-core machine cold-start = %v, want 1", got.Cores)
 	}
 }
@@ -126,7 +126,7 @@ func TestResolve_MeasuredChargesSustainedCores(t *testing.T) {
 		SampleCount:     MinSamples,
 		CPUMeasured:     true,
 	}
-	got := Resolve(profile, 8, "")
+	got := Resolve(profile, 8)
 	if got.Cores != 1.5 {
 		t.Errorf("Cores = %v, want the sustained 1.5, not the 6.0 peak", got.Cores)
 	}
@@ -145,7 +145,7 @@ func TestResolve_ProfileWithoutSustainedFallsBackToPeak(t *testing.T) {
 		SampleCount:     MinSamples,
 		CPUMeasured:     true,
 	}
-	if got := Resolve(profile, 8, ""); got.Cores != 6 {
+	if got := Resolve(profile, 8); got.Cores != 6 {
 		t.Errorf("Cores = %v, want the 6.0 peak while no sustained figure exists", got.Cores)
 	}
 }
@@ -157,20 +157,19 @@ func TestResolve_SustainedBelowFloorLiftsToFloor(t *testing.T) {
 		SampleCount:    MinSamples,
 		CPUMeasured:    true,
 	}
-	if got := Resolve(tiny, 8, ""); got.Cores != measuredCoreFloor {
+	if got := Resolve(tiny, 8); got.Cores != measuredCoreFloor {
 		t.Errorf("Cores = %v, want the %v floor", got.Cores, measuredCoreFloor)
 	}
 }
 
-func TestResolve_WarmStartAfterPlanHashChangePricesAtParity(t *testing.T) {
+func TestResolve_WarmStartPricesAtParity(t *testing.T) {
 	changed := &store.PipelineProfile{
 		CPUMeasured:        true,
-		PlanHash:           "old",
 		PrevPeakCores:      8,
 		PrevSustainedCores: 2,
 		SampleCount:        1,
 	}
-	got := Resolve(changed, 8, "new")
+	got := Resolve(changed, 8)
 	if got.Cores != 2 {
 		t.Errorf("Cores = %v, want the predecessor's 2.0 charge, not its 8.0 peak", got.Cores)
 	}
@@ -180,8 +179,8 @@ func TestResolve_WarmStartAfterPlanHashChangePricesAtParity(t *testing.T) {
 }
 
 func TestResolve_WarmStartFallsBackToPrevPeak(t *testing.T) {
-	changed := &store.PipelineProfile{CPUMeasured: true, PlanHash: "old", PrevPeakCores: 8, SampleCount: 1}
-	if got := Resolve(changed, 8, "new"); got.Cores != 8 {
+	changed := &store.PipelineProfile{CPUMeasured: true, PrevPeakCores: 8, SampleCount: 1}
+	if got := Resolve(changed, 8); got.Cores != 8 {
 		t.Errorf("Cores = %v, want the carried 8.0 peak", got.Cores)
 	}
 }

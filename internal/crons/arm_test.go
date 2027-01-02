@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +17,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 
 	"github.com/sparkwing-dev/sparkwing/internal/store"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 const twoSidedRepo = `  - name: sweep
@@ -40,34 +40,25 @@ const twoSidedRepo = `  - name: sweep
           where: local
 `
 
-// safety: the arm copies whatever the compiler names, so a stub file exercises
-// the pin without building Go.
 type fakeCompiler struct {
-	mu       sync.Mutex
-	dir      string
-	asked    []string
-	failFor  string
-	revision int
+	mu      sync.Mutex
+	asked   []string
+	failFor string
 }
 
 func newFakeCompiler(t *testing.T) *fakeCompiler {
 	t.Helper()
-	return &fakeCompiler{dir: t.TempDir()}
+	return &fakeCompiler{}
 }
 
-func (c *fakeCompiler) prove(_ context.Context, repoRoot, pipeline string) (Proof, error) {
+func (c *fakeCompiler) prove(_ context.Context, _, pipeline string) (func() error, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.asked = append(c.asked, pipeline)
 	if c.failFor == pipeline {
-		return Proof{}, fmt.Errorf("pipeline %q does not compile", pipeline)
+		return nil, fmt.Errorf("pipeline %q does not compile", pipeline)
 	}
-	path := filepath.Join(c.dir, filepath.Base(repoRoot)+"-"+pipeline)
-	body := fmt.Sprintf("#!/bin/sh\necho %s r%d\n", pipeline, c.revision)
-	if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
-		return Proof{}, err
-	}
-	return Proof{Binary: path}, nil
+	return nil, nil
 }
 
 func (c *fakeCompiler) proved() []string {
@@ -125,7 +116,7 @@ func TestDeclaredSchedulesReadsEveryEntryWithItsNameWhereAndArgs(t *testing.T) {
 	}
 }
 
-func TestArmPinsTheCompiledBinaryAndSkipsControllerEntries(t *testing.T) {
+func TestArmPinsTheCheckoutCommitAndSkipsControllerEntries(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t, at(t, "2026-01-01T00:00:30Z"))
 	root := gitRepo(t, "svc", twoSidedRepo)
@@ -153,60 +144,12 @@ func TestArmPinsTheCompiledBinaryAndSkipsControllerEntries(t *testing.T) {
 	if quick.LockedRef != head {
 		t.Errorf("locked ref = %q, want HEAD %q", quick.LockedRef, head)
 	}
-	wantBinary := filepath.Join(h.svc.PinRoot, quick.ID, pinnedBinaryName)
-	if quick.LockedBinary != wantBinary {
-		t.Errorf("locked binary = %q, want %q", quick.LockedBinary, wantBinary)
-	}
-	wantDigest, derr := fileDigest(wantBinary)
-	if derr != nil {
-		t.Fatalf("digest the pinned binary: %v", derr)
-	}
-	if quick.LockedDigest != wantDigest {
-		t.Errorf("locked digest = %q, want the pinned file's own sha256 %q", quick.LockedDigest, wantDigest)
-	}
-	info, err := os.Stat(quick.LockedBinary)
-	if err != nil {
-		t.Fatalf("stat the pinned binary: %v", err)
-	}
-	if runtime.GOOS == "windows" {
-		if !info.Mode().IsRegular() {
-			t.Errorf("the pinned compiler artifact is not a regular file: %s", info.Mode())
-		}
-	} else if info.Mode().Perm()&0o111 == 0 {
-		t.Errorf("the pinned binary is not executable: %s", info.Mode())
-	}
-	dir, err := os.Stat(filepath.Dir(quick.LockedBinary))
-	if err != nil || !dir.IsDir() || runtime.GOOS != "windows" && dir.Mode().Perm() != 0o700 {
-		t.Errorf("pin directory mode = %v (err %v), want 0700", dir.Mode().Perm(), err)
-	}
 	if quick.Args["depth"] != "shallow" || quick.Where != store.CronWhereLocal {
 		t.Errorf("the entry's args and where were not stored: %+v", quick)
 	}
 
-	// safety: one compile serves every entry of a pipeline, so the second
-	// entry of sweep must not compile it again.
 	if proved := compiler.proved(); len(proved) != 2 {
 		t.Errorf("proved %v, want one compile per pipeline", proved)
-	}
-
-	compiler.revision = 1
-	if _, err := h.svc.Arm(ctx, root, ArmOptions{Prove: compiler.prove}); err != nil {
-		t.Fatalf("re-Arm: %v", err)
-	}
-	repinned, err := teststore.ForTeam(t, h.store, store.DefaultTeam).GetCronSchedule(ctx, quick.ID)
-	if err != nil {
-		t.Fatalf("GetCronSchedule: %v", err)
-	}
-	if repinned.LockedDigest == quick.LockedDigest {
-		t.Errorf("re-arming did not re-pin: digest is still %q", repinned.LockedDigest)
-	}
-	if again, derr := fileDigest(repinned.LockedBinary); derr != nil || again != repinned.LockedDigest {
-		t.Errorf("re-pinned digest = %q, want the new file's sha256 %q (err %v)",
-			repinned.LockedDigest, again, derr)
-	}
-	body, err := os.ReadFile(repinned.LockedBinary)
-	if err != nil || !strings.Contains(string(body), "r1") {
-		t.Errorf("the pinned binary was not replaced: %q (err %v)", body, err)
 	}
 }
 
@@ -260,7 +203,7 @@ func TestArmFollowLeavesTheScheduleOnTheCheckout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetCronSchedule: %v", err)
 	}
-	if sched.LockedBinary != "" || sched.LockedRef != "" || sched.LockedDigest != "" {
+	if sched.LockedRef != "" {
 		t.Fatalf("--follow pinned the schedule: %+v", sched)
 	}
 	if len(compiler.proved()) != 1 {
@@ -286,8 +229,8 @@ func TestArmWithoutProofPinsNothing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetCronSchedule: %v", err)
 	}
-	if sched.LockedBinary != "" {
-		t.Fatalf("arming without a compile pinned %q", sched.LockedBinary)
+	if sched.LockedRef != "" {
+		t.Fatalf("arming without a compile pinned %q", sched.LockedRef)
 	}
 }
 
@@ -300,16 +243,16 @@ func TestDisarmRemovesOneScheduleAndItsPin(t *testing.T) {
 		t.Fatalf("Arm: %v", err)
 	}
 	quick := scheduleID(root, "sweep", "quick")
-	pinDir := filepath.Join(h.svc.PinRoot, quick)
-	if _, err := os.Stat(pinDir); err != nil {
-		t.Fatalf("the arm wrote no pin: %v", err)
+	scheduleDir := filepath.Join(h.svc.PinRoot, quick)
+	if err := os.MkdirAll(scheduleDir, 0o700); err != nil {
+		t.Fatal(err)
 	}
 
 	if err := h.svc.Disarm(ctx, quick); err != nil {
 		t.Fatalf("Disarm: %v", err)
 	}
-	if _, err := os.Stat(pinDir); !os.IsNotExist(err) {
-		t.Errorf("the pinned directory outlived the schedule: %v", err)
+	if _, err := os.Stat(scheduleDir); !os.IsNotExist(err) {
+		t.Errorf("the schedule directory outlived the schedule: %v", err)
 	}
 	if _, err := teststore.ForTeam(t, h.store, store.DefaultTeam).GetCronSchedule(ctx, quick); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("the row survived: %v", err)
@@ -333,22 +276,47 @@ func TestLockAndUnlockMoveTheScheduleBetweenPinAndCheckout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Lock: %v", err)
 	}
-	if locked.LockedRef != git(t, root, "rev-parse", "HEAD") || locked.LockedBinary == "" {
+	if locked.LockedRef != git(t, root, "rev-parse", "HEAD") {
 		t.Fatalf("Lock did not pin: %+v", locked)
-	}
-	if _, err := os.Stat(locked.LockedBinary); err != nil {
-		t.Fatalf("stat the pinned binary: %v", err)
 	}
 
 	unlocked, err := h.svc.Unlock(ctx, id)
 	if err != nil {
 		t.Fatalf("Unlock: %v", err)
 	}
-	if unlocked.LockedRef != "" || unlocked.LockedBinary != "" || unlocked.LockedDigest != "" {
+	if unlocked.LockedRef != "" {
 		t.Fatalf("Unlock left a pin: %+v", unlocked)
 	}
 	if _, err := os.Stat(filepath.Join(h.svc.PinRoot, id)); !os.IsNotExist(err) {
-		t.Errorf("Unlock left the pinned directory behind: %v", err)
+		t.Errorf("Unlock left the schedule directory behind: %v", err)
+	}
+}
+
+func TestLockRefusesWithoutAReadableCommitAndKeepsThePin(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t, at(t, "2026-01-01T00:00:30Z"))
+	root := gitRepo(t, "svc", everyMinute)
+	compiler := newFakeCompiler(t)
+	if _, err := h.svc.Arm(ctx, root, ArmOptions{Prove: compiler.prove}); err != nil {
+		t.Fatalf("Arm: %v", err)
+	}
+	head := git(t, root, "rev-parse", "HEAD")
+	if err := os.Rename(filepath.Join(root, ".git"), filepath.Join(t.TempDir(), "git")); err != nil {
+		t.Fatal(err)
+	}
+	id := scheduleID(root, "every-minute", "")
+
+	_, err := h.svc.Lock(ctx, id, compiler.prove)
+	var refusal *apierr.Error
+	if !errors.As(err, &refusal) || !strings.Contains(refusal.Message, "no commit can be read") || !strings.Contains(refusal.Message, "not a git repository") {
+		t.Errorf("Lock error = %v, want a refusal naming why no commit was read", err)
+	}
+	sched, err := teststore.ForTeam(t, h.store, store.DefaultTeam).GetCronSchedule(ctx, id)
+	if err != nil {
+		t.Fatalf("GetCronSchedule: %v", err)
+	}
+	if sched.LockedRef != head {
+		t.Errorf("pin = %q, want the existing %q", sched.LockedRef, head)
 	}
 }
 
@@ -415,16 +383,6 @@ func TestRefreshDerivesDriftAndLeavesALockedDeclarationAlone(t *testing.T) {
 	}
 	if rows[0].Lock.State != lockPinned || rows[0].Cron != "0 4 * * *" {
 		t.Fatalf("re-arming did not re-pin the new commit: %+v", rows[0])
-	}
-
-	if err := os.Remove(rows[0].Lock.Binary); err != nil {
-		t.Fatalf("remove the pinned binary: %v", err)
-	}
-	if rows, err = h.svc.List(ctx); err != nil {
-		t.Fatalf("List: %v", err)
-	}
-	if rows[0].Lock.State != lockMissing || rows[0].StateDetail != "locked, binary missing" {
-		t.Fatalf("a pin whose binary is gone: %+v (%q)", rows[0].Lock, rows[0].StateDetail)
 	}
 }
 
@@ -559,7 +517,6 @@ func TestTickRecordsAnOverrideThatStoppedEvaluating(t *testing.T) {
 		t.Fatalf("fires: %+v", fires)
 	}
 
-	// safety: a schedule that cannot evaluate is recorded once, not once a minute.
 	h.clock.set(at(t, "2026-01-01T00:02:05Z"))
 	if _, err := h.svc.Tick(ctx, false); err != nil {
 		t.Fatalf("second Tick: %v", err)
@@ -569,50 +526,6 @@ func TestTickRecordsAnOverrideThatStoppedEvaluating(t *testing.T) {
 	}
 	if len(fires) != 1 {
 		t.Fatalf("a repeating failure recorded %d fires", len(fires))
-	}
-}
-
-func TestTickFailsAScheduleWhosePinnedBinaryIsGone(t *testing.T) {
-	ctx := context.Background()
-	h := newHarness(t, at(t, "2026-01-01T00:00:30Z"))
-	root := gitRepo(t, "svc", everyMinute)
-	compiler := newFakeCompiler(t)
-	if _, err := h.svc.Arm(ctx, root, ArmOptions{Prove: compiler.prove}); err != nil {
-		t.Fatalf("Arm: %v", err)
-	}
-	id := scheduleID(root, "every-minute", "")
-	sched, err := teststore.ForTeam(t, h.store, store.DefaultTeam).GetCronSchedule(ctx, id)
-	if err != nil {
-		t.Fatalf("GetCronSchedule: %v", err)
-	}
-	if err := os.Remove(sched.LockedBinary); err != nil {
-		t.Fatalf("remove the pinned binary: %v", err)
-	}
-
-	h.clock.set(at(t, "2026-01-01T00:01:05Z"))
-	report, err := h.svc.Tick(ctx, false)
-	if err != nil {
-		t.Fatalf("Tick: %v", err)
-	}
-	if report.Failed != 1 || len(h.launcher.launches()) != 0 {
-		t.Fatalf("tick: %+v, launches %v", report, h.launcher.launches())
-	}
-	fires, err := teststore.ForTeam(t, h.store, store.DefaultTeam).ListCronFires(ctx, id, 0)
-	if err != nil {
-		t.Fatalf("ListCronFires: %v", err)
-	}
-	if len(fires) != 1 || fires[0].Outcome != store.CronOutcomeFailed {
-		t.Fatalf("fires: %+v", fires)
-	}
-	if !strings.Contains(fires[0].Detail, "schedules install") {
-		t.Errorf("the failure does not say how to fix it: %q", fires[0].Detail)
-	}
-	stored, err := teststore.ForTeam(t, h.store, store.DefaultTeam).GetCronSchedule(ctx, id)
-	if err != nil {
-		t.Fatalf("GetCronSchedule: %v", err)
-	}
-	if !stored.CursorAt.Equal(at(t, "2026-01-01T00:01:00Z")) {
-		t.Errorf("cursor = %v; a failed instant still resolves", stored.CursorAt)
 	}
 }
 
@@ -698,7 +611,7 @@ func TestHealthCountsLocksFollowersAndStaleOverrides(t *testing.T) {
 	}
 }
 
-func TestArmFollowDropsAnExistingPinnedBinary(t *testing.T) {
+func TestArmFollowDropsAnExistingPin(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t, at(t, "2026-01-01T00:00:30Z"))
 	root := gitRepo(t, "svc", everyMinute)
@@ -707,9 +620,9 @@ func TestArmFollowDropsAnExistingPinnedBinary(t *testing.T) {
 		t.Fatalf("Arm: %v", err)
 	}
 	id := scheduleID(root, "every-minute", "")
-	pinDir := filepath.Join(h.svc.PinRoot, id)
-	if _, err := os.Stat(pinDir); err != nil {
-		t.Fatalf("the first arm wrote no pin: %v", err)
+	scheduleDir := filepath.Join(h.svc.PinRoot, id)
+	if err := os.MkdirAll(scheduleDir, 0o700); err != nil {
+		t.Fatal(err)
 	}
 
 	if _, err := h.svc.Arm(ctx, root, ArmOptions{Follow: true, Prove: compiler.prove}); err != nil {
@@ -719,15 +632,15 @@ func TestArmFollowDropsAnExistingPinnedBinary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.LockedBinary != "" {
-		t.Errorf("--follow left the row pinned to %q", stored.LockedBinary)
+	if stored.LockedRef != "" {
+		t.Errorf("--follow left the row pinned to %q", stored.LockedRef)
 	}
-	if _, err := os.Stat(pinDir); !os.IsNotExist(err) {
-		t.Errorf("--follow left the pinned binary behind: %v", err)
+	if _, err := os.Stat(scheduleDir); !os.IsNotExist(err) {
+		t.Errorf("--follow left the schedule directory behind: %v", err)
 	}
 }
 
-func TestArmWithoutProofDropsAnExistingPinnedBinary(t *testing.T) {
+func TestArmWithoutProofRemovesTheScheduleDirectory(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t, at(t, "2026-01-01T00:00:30Z"))
 	root := gitRepo(t, "svc", everyMinute)
@@ -736,49 +649,14 @@ func TestArmWithoutProofDropsAnExistingPinnedBinary(t *testing.T) {
 		t.Fatalf("Arm: %v", err)
 	}
 	id := scheduleID(root, "every-minute", "")
+	if err := os.MkdirAll(filepath.Join(h.svc.PinRoot, id), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := h.svc.Arm(ctx, root, ArmOptions{}); err != nil {
 		t.Fatalf("re-Arm without proof: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(h.svc.PinRoot, id)); !os.IsNotExist(err) {
-		t.Errorf("--no-prove left the pinned binary behind: %v", err)
-	}
-}
-
-func TestRefreshKeepsTheLockOfARowItRepublishes(t *testing.T) {
-	ctx := context.Background()
-	h := newHarness(t, at(t, "2026-01-01T00:00:30Z"))
-	root := gitRepo(t, "svc", everyMinute)
-	if _, err := h.svc.Arm(ctx, root, ArmOptions{Follow: true}); err != nil {
-		t.Fatalf("Arm: %v", err)
-	}
-	id := scheduleID(root, "every-minute", "")
-	// safety: only a pin the refresh does not skip can prove the lock is
-	// carried through, and Refresh skips a row with a pinned binary, so the
-	// fixture installs a ref-only lock directly.
-	lock := store.CronLock{Ref: "0123456789abcdef0123456789abcdef01234567"}
-	if err := teststore.ForTeam(t, h.store, store.DefaultTeam).SetCronScheduleLock(ctx, id, lock); err != nil {
-		t.Fatalf("SetCronScheduleLock: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(root, ".sparkwing", "sparkwing.yaml"),
-		[]byte("pipelines:\n"+strings.Replace(everyMinute, `"* * * * *"`, `"0 4 * * *"`, 1)), 0o644); err != nil {
-		t.Fatalf("rewrite config: %v", err)
-	}
-	report, err := h.svc.refresh(ctx)
-	if err != nil {
-		t.Fatalf("Refresh: %v", err)
-	}
-	if report.Updated != 1 {
-		t.Fatalf("refresh: %+v", report)
-	}
-	stored, err := teststore.ForTeam(t, h.store, store.DefaultTeam).GetCronSchedule(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stored.Cron != "0 4 * * *" {
-		t.Errorf("the declaration did not move: %q", stored.Cron)
-	}
-	if stored.LockedRef != lock.Ref {
-		t.Errorf("refresh blanked the lock: ref = %q, want %q", stored.LockedRef, lock.Ref)
+		t.Errorf("--no-prove left the schedule directory behind: %v", err)
 	}
 }
 
@@ -816,8 +694,6 @@ func TestArmReportsTheOverridesItReBased(t *testing.T) {
 		t.Errorf("rebase = %+v, want the old and new declarations", rb)
 	}
 
-	// safety: the arm has already re-based it, so a second one has nothing to
-	// report and must not repeat the warning.
 	again, err := h.svc.Arm(ctx, root, ArmOptions{Follow: true})
 	if err != nil {
 		t.Fatalf("third Arm: %v", err)
@@ -858,8 +734,6 @@ func TestTickLeavesTheOtherSidesSchedulesAlone(t *testing.T) {
 	}
 	id := scheduleID(root, "every-minute", "")
 
-	// safety: a controller row that reached this store fires from the
-	// controller, never from the host's timer.
 	if _, _, err := teststore.ForTeam(t, h.store, store.DefaultTeam).ArmCronSchedule(ctx, store.CronSchedule{
 		GitHubInstallationID: 7, GitHubRepositoryID: 701,
 		ID: "crn_pushed", RepoPath: "https://github.com/acme/widgets.git", Pipeline: "nightly",
@@ -891,22 +765,28 @@ func TestTickLeavesTheOtherSidesSchedulesAlone(t *testing.T) {
 	}
 }
 
-func TestArmPinsPreparedEntryIdentity(t *testing.T) {
-	h := newHarness(t, at(t, "2026-01-01T00:00:30Z"))
-	root := gitRepo(t, "prepared", twoSidedRepo)
-	identity := strings.Repeat("a", 64)
-	report, err := h.svc.Arm(t.Context(), root, ArmOptions{Prove: func(context.Context, string, string) (Proof, error) { return Proof{Identity: identity}, nil }})
+func TestInstallKeepsThePinWhenNoCommitCanBeRead(t *testing.T) {
+	h := newHarness(t, at(t, "2026-01-01T00:00:00Z"))
+	root := gitRepo(t, "unreadable", twoSidedRepo)
+	opts := ArmOptions{Prove: newFakeCompiler(t).prove}
+	first, err := h.svc.Arm(t.Context(), root, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, row := range report.Schedules {
-		got, err := PreparedPinIdentity(row.LockedBinary)
-		if err != nil || got != identity {
-			t.Fatalf("pin = %q, %v", got, err)
+	git(t, root, "update-ref", "-d", "HEAD")
+
+	_, err = h.svc.Arm(t.Context(), root, opts)
+	var refused *apierr.Error
+	if !errors.As(err, &refused) || refused.Code != apierr.Conflict || !strings.Contains(refused.Message, "ambiguous argument 'HEAD'") {
+		t.Errorf("install with no readable commit = %v, want a refusal naming git's cause", err)
+	}
+	for _, armed := range first.Schedules {
+		stored, err := h.svc.Schedules.GetCronSchedule(t.Context(), armed.ID)
+		if err != nil {
+			t.Fatal(err)
 		}
-		digest, err := fileDigest(row.LockedBinary)
-		if err != nil || digest != row.LockedDigest {
-			t.Fatalf("receipt digest = %q, %v", digest, err)
+		if armed.LockedRef == "" || stored.LockedRef != armed.LockedRef {
+			t.Errorf("%s pin = %q, want %q", DisplayName(stored), stored.LockedRef, armed.LockedRef)
 		}
 	}
 }

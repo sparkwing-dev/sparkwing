@@ -59,6 +59,9 @@ func TestRunTypeScriptLocalSDK(t *testing.T) {
 			if err := json.Unmarshal(output.Bytes(), &installed); err != nil {
 				t.Fatal(err)
 			}
+			if want := `{"unknown":"TypeScript pipelines are not named yet"}`; string(installed.Code) != want {
+				t.Fatalf("code = %s", installed.Code)
+			}
 			result, err := exec.CommandContext(t.Context(), installed.Command[0], installed.Command[1:]...).CombinedOutput()
 			if err != nil || string(result) != "local SDK\n" {
 				t.Fatalf("SDK execution: %q: %v", result, err)

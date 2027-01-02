@@ -11,7 +11,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/pkg/pipelines"
 )
 
-// RunGroup applies the pipeline's declared limit to a named branch.
 func RunGroup(policy *pipelines.Cancellation, repository runspec.RepoKey, branch string) *runspec.RunConcurrency {
 	if branch == "" || policy == nil || policy.MaxActiveRuns == nil {
 		return nil
@@ -19,7 +18,6 @@ func RunGroup(policy *pipelines.Cancellation, repository runspec.RepoKey, branch
 	return &runspec.RunConcurrency{Repository: repository, Ref: branch, MaxActiveRuns: *policy.MaxActiveRuns, Eviction: policy.Eviction}
 }
 
-// AttachedBranch returns the checked-out branch, or an empty string for detached HEAD.
 func AttachedBranch(ctx context.Context, directory string, environment []string) (string, error) {
 	client := gitClient{env: gitEnvironment(environment)}
 	ref, err := client.run(ctx, directory, "", "symbolic-ref", "--quiet", "HEAD")
@@ -29,7 +27,6 @@ func AttachedBranch(ctx context.Context, directory string, environment []string)
 	return strings.TrimPrefix(ref, "refs/heads/"), err
 }
 
-// LocalOrigin captures the address used to check a submitter's expectation and select its run group.
 func LocalOrigin(ctx context.Context, directory string, environment []string) (string, error) {
 	client := gitClient{env: gitEnvironment(environment)}
 	remote, err := client.run(ctx, directory, "", "remote", "get-url", "origin")
@@ -52,7 +49,6 @@ func LocalOrigin(ctx context.Context, directory string, environment []string) (s
 	return remote, nil
 }
 
-// LocalGroupRepository identifies a captured origin, or the checkout itself when it has no origin.
 func LocalGroupRepository(ctx context.Context, directory, remote string, environment []string, hosted func(context.Context, string) (runspec.Repository, error)) (runspec.RepoKey, error) {
 	switch {
 	case strings.HasPrefix(remote, "file://"):

@@ -18,13 +18,6 @@ func TestDirectHomeWritersCreatePrivatePaths(t *testing.T) {
 	}
 
 	t.Setenv("SPARKWING_HOME", home)
-	if err := storeDescribe(t.TempDir(), "schema", presentationFixture()); err != nil {
-		t.Fatal(err)
-	}
-	describe := describeCachePath("schema")
-	assertLocalPermission(t, filepath.Dir(describe), 0o700)
-	assertLocalPermission(t, describe, 0o600)
-
 	stamp := filepath.Join(home, "last-version.d", "install")
 	writeVersionStamp(stamp, "/usr/local/bin/sparkwing", "v0.36.0")
 	assertLocalPermission(t, filepath.Dir(stamp), 0o700)

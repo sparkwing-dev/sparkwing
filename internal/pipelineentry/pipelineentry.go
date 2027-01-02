@@ -1,7 +1,3 @@
-// Package pipelineentry says how a host starts a repository's pipeline as an
-// SDK process: a compiled Go binary or Node running a TypeScript entry.
-// A .sparkwing whose package.json depends on
-// @sparkwing/sdk is TypeScript; any other is a Go module.
 package pipelineentry
 
 import (
@@ -22,27 +18,18 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 )
 
-// protocolArg is the one argument a host appends to an entry's command.
 const protocolArg = "--sw-node-protocol"
 
-// sdkPackage is the npm package a TypeScript pipeline depends on.
 const sdkPackage = "@sparkwing/sdk"
 
-// errNotInstalled reports a TypeScript pipeline whose dependencies are not
-// installed in .sparkwing/node_modules.
 var errNotInstalled = errors.New("the TypeScript pipeline's dependencies are not installed")
 
-// Command is the program and the arguments a host runs, with [protocolArg]
-// appended, to start one SDK process.
 type Command []string
 
-// Binary is the command for a compiled pipeline binary.
 func Binary(path string) Command { return Command{path} }
 
-// nodeCommand is the command for a TypeScript entry.
 func nodeCommand(node, entry string) Command { return Command{node, entry} }
 
-// Exec returns the command that starts the SDK process.
 func (c Command) Exec(environment procenv.Env) *exec.Cmd {
 	// #nosec G204 -- the pipeline entry the host resolved, run as argv without a shell.
 	return procenv.Command(environment, c[0], append(slices.Clone(c[1:]), protocolArg)...)
@@ -61,8 +48,6 @@ func readPackage(path string, into any) error {
 	return nil
 }
 
-// IsTypeScript reports whether sparkwingDir holds a TypeScript pipeline: a
-// package.json that depends on [sdkPackage].
 func IsTypeScript(sparkwingDir string) (bool, error) {
 	raw, err := os.ReadFile(filepath.Join(sparkwingDir, "package.json"))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -78,7 +63,6 @@ func IsTypeScript(sparkwingDir string) (bool, error) {
 	return typescript, nil
 }
 
-// isTypeScriptManifest classifies package.json bytes without reading the working tree.
 func isTypeScriptManifest(raw []byte) (bool, error) {
 	var pkg struct {
 		Dependencies    map[string]json.RawMessage `json:"dependencies"`
@@ -92,8 +76,6 @@ func isTypeScriptManifest(raw []byte) (bool, error) {
 	return dep || dev, nil
 }
 
-// IsPipelineDir reports whether dir is a .sparkwing that holds a pipeline:
-// a Go main package or a TypeScript pipeline.
 func IsPipelineDir(dir string) (bool, error) {
 	if _, err := os.Stat(filepath.Join(dir, "main.go")); err == nil {
 		return true, nil
@@ -101,8 +83,6 @@ func IsPipelineDir(dir string) (bool, error) {
 	return IsTypeScript(dir)
 }
 
-// TypeScript returns the command for the TypeScript pipeline in sparkwingDir.
-// It wraps [errNotInstalled] when node_modules lacks the SDK.
 func TypeScript(sparkwingDir string) (Command, error) {
 	var pkg struct {
 		Main string `json:"main"`
@@ -136,7 +116,6 @@ func TypeScript(sparkwingDir string) (Command, error) {
 	return nodeCommand(node, entry), nil
 }
 
-// installTypeScript runs npm ci with filtered captured inputs and masked output.
 func installTypeScript(ctx context.Context, sparkwingDir string, env []string, out io.Writer) error {
 	masker := secrets.NewMasker()
 	environment, err := procenv.Build(procenv.Install, procenv.Base{Local: true, Captured: env, Masker: masker}, procenv.Runtime{})
@@ -178,9 +157,6 @@ func (w *installOutput) flush() error {
 	return err
 }
 
-// Prepare returns the command for sparkwingDir's TypeScript pipeline,
-// installing its dependencies first when node_modules lacks the SDK, with
-// npm's output going to out.
 func Prepare(ctx context.Context, sparkwingDir string, env []string, out io.Writer) (Command, error) {
 	cmd, err := TypeScript(sparkwingDir)
 	if !errors.Is(err, errNotInstalled) {

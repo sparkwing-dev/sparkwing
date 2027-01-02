@@ -18,7 +18,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 )
 
-// Publication binds source bytes and metadata to the prepared environment and withheld secret classification.
 type Publication struct {
 	Path    string
 	Git     runspec.Git
@@ -27,7 +26,6 @@ type Publication struct {
 	Secrets map[string]string
 }
 
-// OpenPublication returns a scanned bundle copy and its cleanup under the platform's private-file policy.
 func OpenPublication(ctx context.Context, publication Publication) (_ *os.File, _ func() error, resultErr error) {
 	if publication.Secrets == nil || publication.Base.Masker == nil {
 		return nil, nil, errors.New("source publication requires prepared secret classification and masker")

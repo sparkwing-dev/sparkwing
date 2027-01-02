@@ -1,24 +1,13 @@
 package bincache
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
-	"runtime"
 	"sort"
-	"strings"
-	"time"
-
-	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
-	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 const (
@@ -26,19 +15,7 @@ const (
 	maxCacheDiscoveryEntries = 4096
 )
 
-var pipelineEntryKeyRE = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{8}$`)
-
 var removeCacheEntry = os.RemoveAll
-
-type Entry struct {
-	root string
-	key  string
-}
-
-type Lease struct {
-	entry Entry
-	file  *os.File
-}
 
 type PruneOptions struct {
 	Root string
@@ -72,207 +49,6 @@ type CacheStatus struct {
 	DiscoveryExhausted bool  `json:"discovery_exhausted"`
 }
 
-func PipelineEntry(key string) (Entry, error) {
-	return pipelineEntryAt(filepath.Join(SparkwingHome(), "cache", "pipelines", pipelineCacheSchema), key)
-}
-
-func pipelineEntryAt(root, key string) (Entry, error) {
-	if root == "" {
-		return Entry{}, errors.New("pipeline cache root is required")
-	}
-	if !pipelineEntryKeyRE.MatchString(key) {
-		return Entry{}, fmt.Errorf("pipeline cache key %q must be 8 lowercase hexadecimal characters, a hyphen, and 8 lowercase hexadecimal characters", key)
-	}
-	return Entry{root: root, key: key}, nil
-}
-
-// VerifiedBinary is the only handle to a cached executable: a private copy whose
-// bytes, hashed as they were written, matched the digest recorded at publication.
-type VerifiedBinary struct{ path string }
-
-// CachedPath names the cache entry's executable for display; run only a VerifiedBinary.
-func (l *Lease) CachedPath() string { return l.entry.binaryPath() }
-
-// Path names the verified copy.
-func (b VerifiedBinary) Path() string { return b.path }
-
-// Install copies the leased executable to dest, a new file, and hashes exactly the bytes
-// it writes, so a later rewrite of the cache cannot change what runs. A mismatch with the
-// publication record removes dest.
-func (l *Lease) Install(dest string) (_ VerifiedBinary, err error) {
-	recorded, err := os.ReadFile(l.entry.recordPath())
-	if err != nil {
-		return VerifiedBinary{}, fmt.Errorf("pipeline cache record: %w", err)
-	}
-	source, err := os.Open(l.entry.binaryPath())
-	if err != nil {
-		return VerifiedBinary{}, err
-	}
-	defer func() { err = errors.Join(err, source.Close()) }()
-	destination, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o700)
-	if err != nil {
-		return VerifiedBinary{}, err
-	}
-	hash := sha256.New()
-	_, copyErr := io.Copy(io.MultiWriter(destination, hash), source)
-	if err := errors.Join(copyErr, destination.Close()); err != nil {
-		return VerifiedBinary{}, errors.Join(err, os.Remove(dest))
-	}
-	if !bytes.Equal(bytes.TrimSpace(recorded), []byte(hex.EncodeToString(hash.Sum(nil)))) {
-		refusal := &apierr.Error{
-			Code:    hosterr.IntegrityFailure,
-			Message: fmt.Sprintf("compiled pipeline cache entry %q at %s differs from its publication record", l.entry.key, l.CachedPath()),
-			Hint:    "Run `sparkwing cache prune --all-entries` to remove inactive compiled pipeline entries, then repeat the command to rebuild from source",
-		}
-		return VerifiedBinary{}, errors.Join(refusal, os.Remove(dest))
-	}
-	return VerifiedBinary{path: dest}, nil
-}
-
-func fileDigest(path string) (string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	hash := sha256.New()
-	_, copyErr := io.Copy(hash, file)
-	if err := errors.Join(copyErr, file.Close()); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(hash.Sum(nil)), nil
-}
-
-func (l *Lease) Release() error {
-	if l == nil || l.file == nil {
-		return nil
-	}
-	err := errors.Join(cacheUnlock(l.file), l.file.Close())
-	l.file = nil
-	return err
-}
-
-func (e Entry) Acquire(ctx context.Context) (*Lease, bool, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, false, err
-	}
-	lease, err := e.openLock("lease", cacheLockShared)
-	if err != nil {
-		return nil, false, err
-	}
-	if _, err := os.Stat(e.recordPath()); err != nil {
-		closeErr := errors.Join(cacheUnlock(lease), lease.Close())
-		if os.IsNotExist(err) {
-			return nil, false, closeErr
-		}
-		return nil, false, errors.Join(err, closeErr)
-	}
-	return &Lease{entry: e, file: lease}, true, nil
-}
-
-func (e Entry) AcquireOrMaterialize(ctx context.Context, write func(string) error) (_ *Lease, published bool, err error) {
-	if write == nil {
-		return nil, false, errors.New("pipeline cache materializer is required")
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, false, err
-	}
-	// safety: read before the hit path too, so a broken ceiling fails every
-	// call rather than only the one that publishes.
-	limits, err := automaticLimits(e.root)
-	if err != nil {
-		return nil, false, fmt.Errorf("pipeline cache ceilings: %w", err)
-	}
-	if lease, found, acquireErr := e.Acquire(ctx); acquireErr != nil {
-		return nil, false, acquireErr
-	} else if found {
-		return lease, false, nil
-	}
-	writer, err := e.openLock("writer", cacheLockExclusive)
-	if err != nil {
-		return nil, false, err
-	}
-	writerOpen := true
-	defer func() {
-		if writerOpen {
-			err = errors.Join(err, cacheUnlock(writer), writer.Close())
-		}
-	}()
-	if lease, found, acquireErr := e.Acquire(ctx); acquireErr != nil {
-		return nil, false, acquireErr
-	} else if found {
-		return lease, false, nil
-	}
-	lease, err := e.openLock("lease", cacheLockExclusive)
-	if err != nil {
-		return nil, false, err
-	}
-	leaseReturned := false
-	defer func() {
-		if !leaseReturned {
-			err = errors.Join(err, cacheUnlock(lease), lease.Close())
-		}
-	}()
-	if _, statErr := os.Stat(e.recordPath()); statErr == nil {
-		if err := cacheLeaseReady(lease); err != nil {
-			return nil, false, err
-		}
-		leaseReturned = true
-		return &Lease{entry: e, file: lease}, false, nil
-	} else if !os.IsNotExist(statErr) {
-		return nil, false, statErr
-	}
-	if err := os.MkdirAll(filepath.Join(e.root, "staging"), 0o700); err != nil {
-		return nil, false, err
-	}
-	stage, err := os.MkdirTemp(filepath.Join(e.root, "staging"), e.key+"-")
-	if err != nil {
-		return nil, false, err
-	}
-	defer func() { err = errors.Join(err, os.RemoveAll(stage)) }()
-	tempBinary := filepath.Join(stage, filepath.Base(e.binaryPath()))
-	if err := write(tempBinary); err != nil {
-		return nil, false, err
-	}
-	info, err := os.Stat(tempBinary)
-	if err != nil {
-		return nil, false, fmt.Errorf("materialized pipeline binary: %w", err)
-	}
-	if !info.Mode().IsRegular() {
-		return nil, false, fmt.Errorf("materialized pipeline binary is not a regular file")
-	}
-	digest, err := fileDigest(tempBinary)
-	if err != nil {
-		return nil, false, err
-	}
-	if err := os.WriteFile(filepath.Join(stage, filepath.Base(e.recordPath())), []byte(digest+"\n"), 0o644); err != nil {
-		return nil, false, err
-	}
-	if err := os.MkdirAll(filepath.Dir(e.entryDir()), 0o700); err != nil {
-		return nil, false, err
-	}
-	// safety: an entry without a record is unverifiable, so publication replaces it.
-	if err := os.RemoveAll(e.entryDir()); err != nil {
-		return nil, false, err
-	}
-	if err := os.Rename(stage, e.entryDir()); err != nil {
-		return nil, false, err
-	}
-	usedAt := time.Now()
-	_ = os.Chtimes(e.entryDir(), usedAt, usedAt)
-	if err := cacheLeaseReady(lease); err != nil {
-		return nil, false, err
-	}
-	if err := errors.Join(cacheUnlock(writer), writer.Close()); err != nil {
-		return nil, false, err
-	}
-	writerOpen = false
-	if _, pruneErr := pruneToLimitsAtRoot(ctx, e.root, limits.MaxBytes, limits.MaxEntries, false); pruneErr != nil {
-		return nil, true, fmt.Errorf("enforce pipeline cache ceilings after publication: %w", pruneErr)
-	}
-	leaseReturned = true
-	return &Lease{entry: e, file: lease}, true, nil
-}
-
 func Prune(ctx context.Context, opts PruneOptions) (result PruneResult, err error) {
 	if opts.RemoveBytes <= 0 && opts.ReclaimEntries <= 0 {
 		return result, errors.New("a positive logical byte or entry goal is required")
@@ -282,9 +58,9 @@ func Prune(ctx context.Context, opts PruneOptions) (result PruneResult, err erro
 	}
 	root := opts.Root
 	if root == "" {
-		root = filepath.Join(SparkwingHome(), "cache", "pipelines", pipelineCacheSchema)
+		root = filepath.Dir(CacheRoot())
 	}
-	coordinator, acquired, err := openCacheLock(root, "prune", cacheLockExclusiveNonblock)
+	coordinator, acquired, err := tryLockPath(pruneLockPath(root))
 	if err != nil {
 		return result, err
 	}
@@ -306,8 +82,8 @@ func Prune(ctx context.Context, opts PruneOptions) (result PruneResult, err erro
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
-		entry := Entry{root: root, key: candidate.key}
-		writer, acquired, lockErr := entry.tryLock("writer")
+		dir := entryDir(root, candidate.key)
+		writer, acquired, lockErr := tryLockPath(writerLockPath(root, candidate.key))
 		if lockErr != nil {
 			return result, lockErr
 		}
@@ -316,7 +92,7 @@ func Prune(ctx context.Context, opts PruneOptions) (result PruneResult, err erro
 			result.BusySkippedEntries++
 			continue
 		}
-		size, sizeErr := treeSizeContext(ctx, entry.entryDir())
+		size, sizeErr := treeSizeContext(ctx, dir)
 		if os.IsNotExist(sizeErr) {
 			if closeErr := errors.Join(cacheUnlock(writer), writer.Close()); closeErr != nil {
 				return result, closeErr
@@ -329,7 +105,7 @@ func Prune(ctx context.Context, opts PruneOptions) (result PruneResult, err erro
 			return result, sizeErr
 		}
 		result.ObservedBytes += size
-		if info, statErr := os.Stat(entry.entryDir()); statErr != nil {
+		if info, statErr := os.Stat(dir); statErr != nil {
 			_ = cacheUnlock(writer)
 			_ = writer.Close()
 			return result, statErr
@@ -341,7 +117,7 @@ func Prune(ctx context.Context, opts PruneOptions) (result PruneResult, err erro
 			}
 			continue
 		}
-		lease, acquired, lockErr := entry.tryLock("lease")
+		lease, acquired, lockErr := tryLockPath(leaseLockPath(root, candidate.key))
 		if lockErr != nil {
 			_ = cacheUnlock(writer)
 			_ = writer.Close()
@@ -356,7 +132,7 @@ func Prune(ctx context.Context, opts PruneOptions) (result PruneResult, err erro
 			continue
 		}
 		result.ExaminedEntries++
-		removeErr := removeCacheEntry(entry.entryDir())
+		removeErr := removeCacheEntry(dir)
 		closeErr := errors.Join(cacheUnlock(lease), lease.Close(), cacheUnlock(writer), writer.Close())
 		if removeErr != nil || closeErr != nil {
 			pruneErr = errors.Join(pruneErr, removeErr, closeErr)
@@ -379,7 +155,7 @@ func pruneGoalSatisfied(result PruneResult, opts PruneOptions) bool {
 
 func Status(ctx context.Context, root string) (status CacheStatus, err error) {
 	if root == "" {
-		root = filepath.Join(SparkwingHome(), "cache", "pipelines", pipelineCacheSchema)
+		root = filepath.Dir(CacheRoot())
 	}
 	candidates, exhausted, err := cacheCandidatesBounded(ctx, root, maxCacheDiscoveryEntries)
 	if err != nil {
@@ -390,8 +166,8 @@ func Status(ctx context.Context, root string) (status CacheStatus, err error) {
 		if err := ctx.Err(); err != nil {
 			return status, err
 		}
-		entry := Entry{root: root, key: candidate.key}
-		writer, acquired, err := entry.tryLock("writer")
+		dir := entryDir(root, candidate.key)
+		writer, acquired, err := tryLockPath(writerLockPath(root, candidate.key))
 		if err != nil {
 			return status, err
 		}
@@ -399,7 +175,7 @@ func Status(ctx context.Context, root string) (status CacheStatus, err error) {
 			status.BusyEntries++
 			continue
 		}
-		size, sizeErr := treeSizeContext(ctx, entry.entryDir())
+		size, sizeErr := treeSizeContext(ctx, dir)
 		if os.IsNotExist(sizeErr) {
 			if closeErr := errors.Join(cacheUnlock(writer), writer.Close()); closeErr != nil {
 				return status, closeErr
@@ -413,7 +189,7 @@ func Status(ctx context.Context, root string) (status CacheStatus, err error) {
 		}
 		status.EntryCount++
 		status.ObservedBytes += size
-		lease, acquired, lockErr := entry.tryLock("lease")
+		lease, acquired, lockErr := tryLockPath(leaseLockPath(root, candidate.key))
 		if lockErr != nil {
 			_ = cacheUnlock(writer)
 			_ = writer.Close()
@@ -434,50 +210,23 @@ func Status(ctx context.Context, root string) (status CacheStatus, err error) {
 	return status, nil
 }
 
-func (e Entry) binaryPath() string {
-	name := "pipelines"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	return filepath.Join(e.root, "entries", e.key, name)
+func entryDir(root, key string) string {
+	return filepath.Join(root, "entries", key)
 }
 
-func (e Entry) recordPath() string {
-	return filepath.Join(e.entryDir(), "pipelines.sha256")
+func writerLockPath(root, key string) string {
+	return filepath.Join(root, "writers", key+".lock")
 }
 
-func (e Entry) entryDir() string {
-	return filepath.Join(e.root, "entries", e.key)
+func leaseLockPath(root, key string) string {
+	return filepath.Join(root, "locks", key+".lease.lock")
 }
 
-func (e Entry) lockPath(kind string) string {
-	if kind == "writer" {
-		return filepath.Join(e.root, "writers", e.key+".lock")
-	}
-	return filepath.Join(e.root, "locks", e.key+"."+kind+".lock")
+func pruneLockPath(root string) string {
+	return filepath.Join(root, "locks", "prune.lock")
 }
 
-func (e Entry) openLock(kind string, mode cacheLockMode) (*os.File, error) {
-	lock, acquired, err := openCacheLockPath(e.lockPath(kind), mode)
-	if err != nil {
-		return nil, err
-	}
-	if !acquired {
-		_ = lock.Close()
-		return nil, errors.New("pipeline cache lock is busy")
-	}
-	return lock, nil
-}
-
-func (e Entry) tryLock(kind string) (*os.File, bool, error) {
-	return openCacheLockPath(e.lockPath(kind), cacheLockExclusiveNonblock)
-}
-
-func openCacheLock(root, name string, mode cacheLockMode) (*os.File, bool, error) {
-	return openCacheLockPath(filepath.Join(root, "locks", name+".lock"), mode)
-}
-
-func openCacheLockPath(path string, mode cacheLockMode) (*os.File, bool, error) {
+func tryLockPath(path string) (*os.File, bool, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, false, err
 	}
@@ -485,7 +234,7 @@ func openCacheLockPath(path string, mode cacheLockMode) (*os.File, bool, error) 
 	if err != nil {
 		return nil, false, err
 	}
-	acquired, err := cacheLock(file, mode)
+	acquired, err := tryCacheLock(file)
 	if err != nil {
 		_ = file.Close()
 		return nil, false, err
@@ -512,7 +261,7 @@ func cacheCandidatesBounded(ctx context.Context, root string, limit int) ([]cach
 		if err := ctx.Err(); err != nil {
 			return nil, false, err
 		}
-		if !dir.IsDir() || !pipelineEntryKeyRE.MatchString(dir.Name()) {
+		if !dir.IsDir() {
 			continue
 		}
 		info, err := dir.Info()
@@ -521,43 +270,6 @@ func cacheCandidatesBounded(ctx context.Context, root string, limit int) ([]cach
 		}
 		candidates = append(candidates, cacheCandidate{key: dir.Name(), modTime: info.ModTime().UnixNano()})
 	}
-	remaining := limit - len(candidates)
-	if remaining > 0 && !exhausted {
-		locks, locksExhausted, err := readDirBounded(ctx, filepath.Join(root, "writers"), remaining)
-		if err != nil {
-			return nil, false, err
-		}
-		exhausted = locksExhausted
-		for _, lock := range locks {
-			if err := ctx.Err(); err != nil {
-				return nil, false, err
-			}
-			const suffix = ".lock"
-			if lock.IsDir() || !strings.HasSuffix(lock.Name(), suffix) {
-				continue
-			}
-			key := strings.TrimSuffix(lock.Name(), suffix)
-			if !pipelineEntryKeyRE.MatchString(key) || candidateKeyExists(candidates, key) {
-				continue
-			}
-			entry := Entry{root: root, key: key}
-			writer, acquired, err := entry.tryLock("writer")
-			if err != nil {
-				return nil, false, err
-			}
-			if acquired {
-				if closeErr := errors.Join(cacheUnlock(writer), writer.Close()); closeErr != nil {
-					return nil, false, closeErr
-				}
-				continue
-			}
-			info, err := lock.Info()
-			if err != nil {
-				return nil, false, err
-			}
-			candidates = append(candidates, cacheCandidate{key: key, modTime: info.ModTime().UnixNano()})
-		}
-	}
 	sort.Slice(candidates, func(i, j int) bool {
 		if candidates[i].modTime == candidates[j].modTime {
 			return candidates[i].key < candidates[j].key
@@ -565,15 +277,6 @@ func cacheCandidatesBounded(ctx context.Context, root string, limit int) ([]cach
 		return candidates[i].modTime < candidates[j].modTime
 	})
 	return candidates, exhausted, nil
-}
-
-func candidateKeyExists(candidates []cacheCandidate, key string) bool {
-	for _, candidate := range candidates {
-		if candidate.key == key {
-			return true
-		}
-	}
-	return false
 }
 
 func treeSizeContext(ctx context.Context, root string) (int64, error) {

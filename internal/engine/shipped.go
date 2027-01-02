@@ -15,8 +15,6 @@ import (
 // laid out as <version>/<release file name>, exactly as the release publishes them.
 const ShippedReleasesDirectory = "/usr/local/share/sparkwing/releases"
 
-// safety: the directory grants no trust; its files pass VerifyRelease like a download, and any missing,
-// unreadable, unverifiable or differently signed file yields false so the caller downloads instead.
 func (r *Resolver) shippedRelease(identity engineid.Identity, target releaseasset.Target) (VerifiedRelease, bool) {
 	if r.config.ShippedDirectory == "" || !releaseVersion(identity.Version) {
 		return VerifiedRelease{}, false

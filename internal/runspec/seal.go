@@ -114,6 +114,9 @@ func SealSpec(input SealInput) (Spec, error) {
 	if !validResolvedClassification(input.Request.Request, input.Resolved) {
 		return Spec{}, errors.New("resolved secret argument classification is missing or invalid")
 	}
+	if code := input.Resolved.Code; code != nil && (code.Name == "") == (code.Unknown == "") {
+		return Spec{}, errors.New("resolved code name must be exactly one of a name and a reason")
+	}
 	for _, name := range input.Resolved.OptionalSecretNames {
 		if !slices.Contains(input.Resolved.SecretNames, name) {
 			return Spec{}, errors.New("optional secret must be declared by the pipeline")

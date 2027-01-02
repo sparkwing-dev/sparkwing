@@ -38,16 +38,13 @@ type localRunnerDiscovery interface {
 type localRunnerProcessSupervisor struct {
 	registry     localRunnerDiscovery
 	version      string
-	build        string
 	start        func(context.Context, string, wingd.RunnerLimits) error
 	alive        func(localhostwire.LocalRunnerInstance) (bool, error)
 	report       func(error)
 	observations chan string
 	liveID       string
 	limits       func(context.Context) (wingd.RunnerLimits, error)
-	applied      func(localhostwire.LocalRunnerInstance) (wingd.RunnerLimits, bool)
-	// safety: runners this supervisor started keep whatever limits the service manager granted,
-	// so a refused limit cannot restart them on every check.
+	// safety: only a runner this supervisor started is reused; any other is replaced.
 	started map[string]bool
 }
 
@@ -58,7 +55,7 @@ func superviseLocalRunnerProcess(ctx context.Context, host crontimer.Host, repor
 	if reports.LaunchRunner == nil {
 		return errors.New("local runner supervisor requires a launch guard")
 	}
-	executable, build, err := engine.RetainExecutable(filepath.Join(host.SparkwingHome, "runners", "builds"), host.Binary, "")
+	executable, _, err := engine.RetainExecutable(filepath.Join(host.SparkwingHome, "runners", "builds"), host.Binary, "")
 	if err != nil {
 		return err
 	}
@@ -86,16 +83,13 @@ func superviseLocalRunnerProcess(ctx context.Context, host crontimer.Host, repor
 		defer func() { stop(); <-observed }()
 	}
 	supervisor := localRunnerProcessSupervisor{
-		observations: observations, registry: registry, version: host.Version, build: build, alive: wingd.LocalRunnerProcessAlive, report: reports.Runner,
+		observations: observations, registry: registry, version: host.Version, alive: wingd.LocalRunnerProcessAlive, report: reports.Runner,
 		start: func(ctx context.Context, id string, limits wingd.RunnerLimits) error {
 			return reports.LaunchRunner(func(record func(localhostwire.LocalRunnerInstance)) error {
 				return startLocalRunnerProcess(ctx, host, id, limits, record)
 			})
 		},
 		limits: localRunnerLimits(), started: make(map[string]bool),
-		applied: func(instance localhostwire.LocalRunnerInstance) (wingd.RunnerLimits, bool) {
-			return wingd.LocalRunnerAppliedLimits(instance.PID)
-		},
 	}
 	return supervisor.run(ctx)
 }
@@ -159,7 +153,7 @@ func (s *localRunnerProcessSupervisor) ensure(ctx context.Context) (serving bool
 		if alive {
 			s.liveID = instance.ID
 		}
-		if alive && instance.Version == s.version && instance.BuildIdentity == s.build && s.limitsCurrent(ctx, instance) {
+		if alive && instance.Version == s.version && s.started[instance.ID] {
 			return true, nil
 		}
 		serving = alive
@@ -189,8 +183,8 @@ func (s *localRunnerProcessSupervisor) ensure(ctx context.Context) (serving bool
 	for {
 		instance, err := s.registry.Read(ctx, id)
 		if err == nil {
-			if instance.Version != s.version || instance.BuildIdentity != s.build {
-				return serving, errors.New("local runner started with a different version or executable")
+			if instance.Version != s.version {
+				return serving, errors.New("local runner started with a different version")
 			}
 			alive, err := s.alive(instance)
 			if err != nil {
@@ -212,20 +206,6 @@ func (s *localRunnerProcessSupervisor) ensure(ctx context.Context) (serving bool
 		case <-ticker.C:
 		}
 	}
-}
-
-// safety: a runner a previous controller started under another budget is replaced, so a changed
-// admission.budget applies after the controller restarts.
-func (s localRunnerProcessSupervisor) limitsCurrent(ctx context.Context, instance localhostwire.LocalRunnerInstance) bool {
-	if s.applied == nil || s.started[instance.ID] {
-		return true
-	}
-	applied, ok := s.applied(instance)
-	if !ok {
-		return true
-	}
-	limits, err := s.limits(ctx)
-	return err == nil && applied.Matches(limits)
 }
 
 func localRunnerNotFound(err error) bool {

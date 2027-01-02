@@ -84,7 +84,7 @@ func selectLocalRunSource(ctx context.Context, home, directory, pipeline string,
 	if err != nil {
 		return localSourceSelection{}, err
 	}
-	selected := runspec.Source{Entrypoint: identity.Entrypoint, Location: runspec.SourceLocation{LocalCheckout: root, PipelineDir: filepath.Base(directory)}, NoBincache: flags.noBincache, HashAllFiles: flags.hashAllFiles}
+	selected := runspec.Source{Entrypoint: identity.Entrypoint, Location: runspec.SourceLocation{LocalCheckout: root, PipelineDir: filepath.Base(directory)}}
 	if entry := cfg.Registry().Find(pipeline); entry != nil {
 		selected.RequestedRef = entry.Source
 	}

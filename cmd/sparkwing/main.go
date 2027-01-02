@@ -391,8 +391,6 @@ func runSparkwing(args []string) (result error) {
 		return runSparksInflate(inv)
 	case "sparkwing cache status":
 		return runCacheStatus(inv)
-	case "sparkwing cache explain":
-		return runCacheExplain(inv)
 	case "sparkwing cache prune":
 		return runCachePrune(inv)
 	case "sparkwing repos list":

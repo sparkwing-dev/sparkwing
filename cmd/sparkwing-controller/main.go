@@ -224,7 +224,7 @@ func run(args []string) error {
 			"served, so the controller exposes none of it. Empty counts only the writes "+
 			"this process makes")
 	cacheBlobStore := fs.String("cache-blob-store", "",
-		"the controller's data store, as s3://bucket/prefix: blobs, artifacts, source bundles, pipeline binaries, "+
+		"the controller's data store, as s3://bucket/prefix: blobs, artifacts, source bundles, prepared pipelines, "+
 			"staged uploads and logs. The controller deletes objects by its own records. Empty keeps data under the "+
 			"controller's home directory")
 	logRetention := fs.String("log-retention", "",

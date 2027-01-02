@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"slices"
 	"strconv"
 	"time"
 
@@ -13,12 +12,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/opsview"
 
 	"github.com/sparkwing-dev/sparkwing/internal/bincache"
-	"github.com/sparkwing-dev/sparkwing/internal/engine"
-	"github.com/sparkwing-dev/sparkwing/internal/engine/sdkinstall"
-	"github.com/sparkwing-dev/sparkwing/internal/engineid"
-	"github.com/sparkwing-dev/sparkwing/internal/pipelineentry"
-	"github.com/sparkwing-dev/sparkwing/internal/procenv"
-	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
 	"github.com/sparkwing-dev/sparkwing/pkg/color"
 )
@@ -95,7 +88,7 @@ func runCacheStatus(inv clisurface.Invocation) error {
 		fmt.Println(color.Bold("PIPELINE BINARY CACHE"))
 		fmt.Printf("  dir:      %s\n", color.Cyan(opsview.DisplayText(report.Dir)))
 		if report.Entries == 0 {
-			fmt.Printf("  status:   %s\n", color.Dim("(empty -- no pipeline has been compiled yet)"))
+			fmt.Printf("  status:   %s\n", color.Dim("(empty)"))
 			return
 		}
 		fmt.Printf("  entries:  %d\n", report.Entries)
@@ -105,7 +98,7 @@ func runCacheStatus(inv clisurface.Invocation) error {
 		}
 		fmt.Printf("  ceiling:  %s / %s\n", limitLabel(report.MaxBytes), entryLimitLabel(report.MaxEntries))
 		if report.OverLimit {
-			fmt.Printf("  %s\n", color.Yellow("over ceiling -- the next compile will prune, or run `"+followUpCommand("cache prune")+"`"))
+			fmt.Printf("  %s\n", color.Yellow("over ceiling -- run `"+followUpCommand("cache prune")+"`"))
 		}
 		fmt.Println()
 		heading := fmt.Sprintf("MOST RECENTLY USED (%d managed of %d total)", len(shown), report.Entries)
@@ -180,8 +173,6 @@ func writeCacheOutput(output string, payload any, pretty func()) error {
 		switch report := payload.(type) {
 		case cacheStatusReport:
 			fmt.Println(report.Dir)
-		case cacheExplainReport:
-			fmt.Println(report.Key)
 		case bincache.PruneResult:
 			fmt.Println(report.ReclaimedEntries)
 		default:
@@ -218,94 +209,4 @@ func humanAge(d time.Duration) string {
 	default:
 		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
 	}
-}
-
-type cacheExplainReport struct {
-	Dir    string             `json:"dir"`
-	Key    string             `json:"key"`
-	Cached bool               `json:"cached"`
-	Reason string             `json:"reason,omitempty"`
-	Parts  []cacheExplainPart `json:"parts"`
-}
-
-type cacheExplainPart struct {
-	Label  string `json:"label"`
-	Digest string `json:"digest"`
-	Detail string `json:"detail,omitempty"`
-}
-
-// safety: readers of the binary cache must key it in the install environment the build used, or they never find it.
-func pipelineBinaryKey(ctx context.Context, dir string) (string, []bincache.KeyPart, error) {
-	environment, err := procenv.Build(procenv.Install, procenv.Base{Local: true, Captured: os.Environ(), Masker: secrets.NewMasker()}, procenv.Runtime{})
-	if err != nil {
-		return "", nil, err
-	}
-	pin, err := engine.ReadPin(dir, engineid.GoSDK)
-	if err != nil {
-		return "", nil, err
-	}
-	environment, err = sdkinstall.GoEnvironment(ctx, dir, pin, environment)
-	if err != nil {
-		return "", nil, err
-	}
-	return bincache.ExplainCacheKey(dir, slices.Collect(environment.Values())) //nolint:contextcheck // ExplainCacheKey has no context parameter.
-}
-
-func runCacheExplain(inv clisurface.Invocation) error {
-	if inv.Help() {
-		return writeCommandHelp(surfaceHelp(inv.Command), os.Stdout, inv.Output(color.IsInteractiveStdout()))
-	}
-	output := inv.Output(color.IsInteractiveStdout())
-	dir, err := findSparkwingDir()
-	if err != nil {
-		return fmt.Errorf("cache explain: %w", err)
-	}
-	ts, err := pipelineentry.IsTypeScript(dir)
-	if err != nil {
-		return fmt.Errorf("cache explain: %w", err)
-	}
-	if ts {
-		report := cacheExplainReport{Dir: dir, Reason: "a TypeScript pipeline runs from source with node, so nothing is compiled or cached"}
-		return writeCacheOutput(output, report, func() {
-			fmt.Println(color.Bold("CACHE KEY"))
-			fmt.Printf("  pipeline: %s\n", color.Cyan(opsview.DisplayText(dir)))
-			fmt.Printf("  status:   %s\n", color.Dim("not cached -- "+report.Reason))
-		})
-	}
-
-	key, parts, err := pipelineBinaryKey(context.Background(), dir)
-	if err != nil {
-		return fmt.Errorf("cache explain: %w", err)
-	}
-	entry, entryErr := bincache.PipelineEntry(key)
-	if entryErr != nil {
-		return fmt.Errorf("cache explain: %w", entryErr)
-	}
-	lease, cached, acquireErr := entry.Acquire(context.Background())
-	if acquireErr != nil {
-		return fmt.Errorf("cache explain: %w", acquireErr)
-	}
-	if lease != nil {
-		defer func() { _ = lease.Release() }()
-	}
-	report := cacheExplainReport{Dir: dir, Key: key, Cached: cached}
-	for _, p := range parts {
-		report.Parts = append(report.Parts, cacheExplainPart{Label: p.Label, Digest: p.Digest, Detail: p.Detail})
-	}
-
-	return writeCacheOutput(output, report, func() {
-		fmt.Println(color.Bold("CACHE KEY"))
-		fmt.Printf("  pipeline: %s\n", color.Cyan(opsview.DisplayText(dir)))
-		fmt.Printf("  key:      %s\n", color.Cyan(report.Key))
-		if report.Cached {
-			fmt.Printf("  status:   %s\n", color.Green("cached -- the next run reuses this binary"))
-		} else {
-			fmt.Printf("  status:   %s\n", color.Yellow("not cached -- the next run compiles"))
-		}
-		fmt.Println()
-		fmt.Println(color.Bold("INPUTS"))
-		for _, p := range report.Parts {
-			fmt.Printf("  %-28s %s  %s\n", opsview.DisplayText(p.Label), color.Dim(p.Digest), color.Dim(opsview.DisplayText(p.Detail)))
-		}
-	})
 }

@@ -68,8 +68,6 @@ func (f *fakeLauncher) Active(_ context.Context, _ store.CronSchedule, runID str
 	if f.activeErr != nil {
 		return false, f.activeErr
 	}
-	// safety: the real launcher counts an unclaimed run active only while it is
-	// younger than staleAfter, and the wedge this fake reproduces lives there.
 	if queued, ok := f.pending[runID]; ok {
 		return f.now().Sub(queued) <= staleAfter, nil
 	}
@@ -201,8 +199,6 @@ func TestScheduleIDIsStableAndScopedToTheCheckoutPipelineAndEntry(t *testing.T) 
 	}
 }
 
-// safety: rows armed before entries carried names keep their ids, so this is
-// the exact hash a v0.47.0 host wrote for that checkout and pipeline.
 func TestScheduleIDOfADefaultEntryDidNotMove(t *testing.T) {
 	if got := scheduleID("/repos/alpha", "nightly", ""); got != "crn_5c7401ef046c" {
 		t.Fatalf("ScheduleID = %q; a moved id disarms every schedule armed before it", got)
@@ -399,7 +395,7 @@ func TestArmWritesNothingWhenTheProofFails(t *testing.T) {
 	root := writeRepo(t, "svc", everyMinute)
 	proofErr := errors.New("does not compile")
 	_, err := h.svc.Arm(ctx, root, ArmOptions{
-		Prove: func(context.Context, string, string) (Proof, error) { return Proof{}, proofErr },
+		Prove: func(context.Context, string, string) (func() error, error) { return nil, proofErr },
 	})
 	if !errors.Is(err, proofErr) {
 		t.Fatalf("Arm error = %v, want the proof's", err)
@@ -909,7 +905,6 @@ func TestResumeDoesNotReplayThePauseWindow(t *testing.T) {
 	if _, err := teststore.ForTeam(t, h.store, store.DefaultTeam).PauseAuthorizedSchedule(ctx, scheduleAuthorization(t, h.store), sched.ID, true); err != nil {
 		t.Fatalf("Pause: %v", err)
 	}
-	// safety: no tick lands during the pause, so only Resume can move the cursor.
 	h.clock.set(at(t, "2026-01-08T00:00:30Z"))
 	if _, err := teststore.ForTeam(t, h.store, store.DefaultTeam).PauseAuthorizedSchedule(ctx, scheduleAuthorization(t, h.store), sched.ID, false); err != nil {
 		t.Fatalf("Resume: %v", err)
@@ -1124,7 +1119,6 @@ func TestUpcomingReadsTheScheduleInItsOwnZone(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("Upcoming returned %d instants", len(got))
 	}
-	// safety: 03:00 in America/Denver is 10:00 UTC in January.
 	if !got[0].Equal(at(t, "2026-01-01T10:00:00Z")) {
 		t.Errorf("first instant = %v", got[0].UTC())
 	}

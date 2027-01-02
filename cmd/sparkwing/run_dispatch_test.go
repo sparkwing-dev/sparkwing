@@ -28,7 +28,7 @@ func TestRunFlagsReadEveryUnprefixedName(t *testing.T) {
 	foreground, _ := parseRunFlagsArgs([]string{
 		"--route", "cloud", "--profile", "prod", "--cache-from", "cache", "--ref", "main",
 		"--workers", "3", "--verbose", "--start-at", "build", "--stop-at", "test", "--no-memo", "--priority", "front",
-		"--no-update", "--no-bincache", "--hash-all-files", "--allow-unadmitted", "--dry-run", "--allow-risk", "prod",
+		"--no-update", "--allow-unadmitted", "--dry-run", "--allow-risk", "prod",
 		"--index", "/tmp/index", "--run-handle-file", "/tmp/handle", "--pause-before", "a", "--pause-after", "b", "--pause-on-failure",
 	})
 	if foreground.parseErr != nil {
@@ -37,7 +37,7 @@ func TestRunFlagsReadEveryUnprefixedName(t *testing.T) {
 	f := foreground
 	if f.route != "cloud" || f.cacheFrom != "cache" || f.ref != "main" || f.workers != 3 || !f.verbose ||
 		f.startAt != "build" || f.stopAt != "test" || !f.noCache || f.priority != "front" || !f.prioritySet ||
-		!f.noUpdate || !f.noBincache || !f.hashAllFiles || !f.allowUnadmitted || !f.dryRun ||
+		!f.noUpdate || !f.allowUnadmitted || !f.dryRun ||
 		!slices.Equal(f.allow, []string{"prod"}) || f.index != "/tmp/index" || f.runHandleFile != "/tmp/handle" ||
 		!slices.Equal(f.pauseBefore, []string{"a"}) || !slices.Equal(f.pauseAfter, []string{"b"}) || f.pauseOnFailure == nil || !*f.pauseOnFailure {
 		t.Fatalf("foreground flags: %#v", f)

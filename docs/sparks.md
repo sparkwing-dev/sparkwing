@@ -371,26 +371,6 @@ scope: it writes `.resolved.mod` as usual but skips materializing
 `go.work`), printing a one-line notice. Remove the workspace file or set
 `GOWORK=off` in your shell to also refresh the sum.
 
-## Cache tiers
-
-Compiled pipeline binaries are cached under a `PipelineCacheKey` that hashes
-the pipeline source, local replace targets, the resolved sparks versions,
-and the overlay modfile contents. Binaries stay in the local cache under
-`$SPARKWING_HOME/cache/pipelines/v1/entries/<key>/`.
-
-Three tiers of cache behavior fall out of that key, each with a rough
-latency cost. Actual numbers vary by machine, network, and repo size; the
-values below are order-of-magnitude on a developer laptop.
-
-| Tier | Latency | When it applies |
-|---|---|---|
-| Binary cache hit | ~0s | Same source, same resolved sparks versions, same overlay. The locally compiled binary is reused. The common case. |
-| Go build cache hit | ~2-3s | New sparks version or drifted overlay, so the binary cache misses, but most dependency object files are still in the Go build cache. Only the changed module recompiles and the final link runs. |
-| Fully cold | ~10-15s | First-ever build in a fresh environment, a Go toolchain version change, or an invalidated build cache. Every object file is rebuilt from source. |
-
-Each machine builds and caches its own pipeline binary. A fresh ephemeral
-runner pays the cold tier until its local compiler cache is populated.
-
 ## `sparkwing pipeline sparks` CLI
 
 The `sparkwing pipeline sparks` command group manages the `sparks:` block
@@ -430,11 +410,10 @@ executing the pipeline. It filters the install environment and masks stdout,
 stderr and preparation errors, including proxy usernames and passwords. A failed
 install or diagnostic write produces an error without a success receipt.
 
-For a Go project it compiles the pipeline binary, runs nothing, and reports the
-binary's path.
+For a Go project it compiles the pipeline and runs nothing.
 
-Pass `--clear-cache` to prune the local binary cache first. Entries held by a
-running process remain protected. JSON returns one `cache_warm` receipt with
+Pass `--clear-cache` to first delete the pipeline binaries earlier releases
+cached. Entries held by a running process remain protected. JSON returns one `cache_warm` receipt with
 `language`, `status`, `path` and the confirmed `cleared` prune result. Plain
 prints the prepared path. Build and install progress goes to stderr. A
 preparation failure emits no success receipt.
@@ -449,8 +428,6 @@ The command uses the shared `procenv.Install` implementation before pruning or
 preparing dependencies. Native TypeScript tests use a fake package-manager child
 process to check invocation, filtering and masking. They do not prove a real npm
 dependency installation. Go component tests supply preparation through a fake.
-The native Go compiler still needs its shared binding, matching engine selection,
-complete cache identity and executable-lease ownership.
 <!-- design:end -->
 
 ### Inflating a spark library

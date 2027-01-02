@@ -178,8 +178,7 @@ lists them, never replace a value the host sets itself, and never reach the
 pipeline compile. Remote builds on a host the
 run's owner does not own set `GOENV=off`, so a `go env -w` file on that host
 does not change the build. A runner's own `CGO_ENABLED` does reach the pipeline
-compile, which otherwise runs with `CGO_ENABLED=0`; see
-[the key](caching.md#the-key).
+compile, which otherwise runs with `CGO_ENABLED=0`.
 
 | Variable | Class | Policy |
 |---|---|---|

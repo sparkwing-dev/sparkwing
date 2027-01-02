@@ -51,7 +51,7 @@ modes are `pretty`, `json`, and `plain`.
 
 Cache JSON reports expose their fields directly through `.entries` and similar
 fields. Cache failures return a nonzero status with no stdout record. Plain cache output is the cache directory for `cache status`,
-the key for `cache explain`, and the reclaimed entry count for `cache prune`.
+and the reclaimed entry count for `cache prune`.
 
 ### Refusals and repair
 
@@ -64,9 +64,7 @@ refusals exit nonzero and include the repair in the final diagnostic:
 | Missing required secret | `bad_request` | Follow the scoped `secrets set` command in the message, then submit a new run. `runs status` retains the same repair for members. |
 | Local-key creation would leave the selected home, or a sealed store has no key | `bad_request` | Restore the existing key, or set `SPARKWING_SECRETS_KEY_FILE` to a private key file inside the selected `SPARKWING_HOME`. A new key cannot open values sealed under an old key. |
 | TypeScript manifest has no `main` | `bad_request` | Set `"main": "index.ts"` in the named `package.json`, using the actual pipeline entry file. |
-| Pipeline cache input is unreadable | `bad_request` | Restore read access for the current user to the named input, then retry. |
 | Integer argument has the wrong type | `invalid_args` | Use a base-10 whole number with the named flag, such as `--n=42`. Supplied values may be masked. |
-| Compiled pipeline cache entry fails verification | `integrity_failure` | Run `sparkwing cache prune --all-entries`, then repeat the original command to rebuild from source. Entries in use are skipped. |
 | Downloaded artifact conflicts with its stored metadata | `conflict` | The diagnostic names the run, job and artifact. Ask the controller operator to restore that stored artifact from a trusted copy, then repeat the download. |
 
 Artifact downloads also verify size and digest after transfer. A mismatch
@@ -87,12 +85,6 @@ sparkwing run deploy -o json -- --environment staging
 Unknown engine flags fail before execution setup. Local `run` accepts no
 connection profile. Use `pipeline trigger --profile NAME` to submit to a remote
 controller. The pipeline name selects the deployment shape.
-
-For local execution, `--no-bincache` compiles a fresh Go pipeline executable with debug information.
-`--hash-all-files` also hashes Git-ignored files outside Go's selected build
-inputs, including local replacement modules. Compiled and embedded inputs are
-always hashed regardless of Git ignore rules. Both options apply to initial
-inspection and retained execution, including detached runs and retries.
 
 Local `--priority front|back` resolves once against the controller's current
 machine queue before submission. The sealed request retains the numeric rank.
@@ -169,7 +161,7 @@ indexed in [cli-reference.md](cli-reference.md):
 | `runs` | Inspect and manage runs: list / status / logs / stats / retry / cancel / prune, plus `approvals` and `annotations` |
 | `repos` | The machine's fleet of sparkwing repos and their SDK pins: list / show / update / add / delete / prune |
 | `queue` | `list` reads admission or a selected concurrency group. `priority` changes a queued run's rank. See [Queue views](diagnosing-admission.md#queue-views). |
-| `cache` | The compiled pipeline binary cache and the docs cache: status / prune / explain / warm |
+| `cache` | Old pipeline binaries and the docs cache: status / prune / warm |
 | `daemon` | The local controller: status / events / start / restart / stop / install / uninstall |
 | `version` | Composite CLI + SDK + sparks version card |
 | `update` | Self-update the machine CLI and refresh managed units |
@@ -239,8 +231,7 @@ The describe schema uses the shared protocol v2 pipeline description. Project
 metadata comes from the `pipelines:` block in `.sparkwing/sparkwing.yaml`.
 Named `pipeline show` reads the selected SDK's current protocol response,
 including with `--secrets`. A failed source build or protocol read fails the
-command. Pipeline listings can use cached metadata. Named describe always reads
-the selected SDK.
+command.
 Engine selection and `info` read the SDK pin from the pipeline directory's
 manifest and lockfile.
 The YAML entrypoint selects the SDK registration for flags, help, secret

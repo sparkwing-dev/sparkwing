@@ -465,7 +465,7 @@ func TestArmCronScheduleRoundTripsNameWhereArgsAndLock(t *testing.T) {
 		ID: "crn_named", RepoPath: "/repo/one", Pipeline: "nightly", Name: "morning",
 		Cron: "0 6 * * *", TZ: "UTC", CatchUp: time.Hour,
 		Where: store.CronWhereController, Args: args,
-		LockedRef: "abc123", LockedBinary: "/home/bin/nightly", LockedDigest: "sha256:beef",
+		LockedRef: "abc123",
 	})
 	if err != nil || !created {
 		t.Fatalf("ArmCronSchedule = (%v, %v), want a created row", created, err)
@@ -476,7 +476,7 @@ func TestArmCronScheduleRoundTripsNameWhereArgsAndLock(t *testing.T) {
 	if !maps.Equal(sched.Args, args) {
 		t.Errorf("args = %v, want %v", sched.Args, args)
 	}
-	if sched.LockedRef != "abc123" || sched.LockedBinary != "/home/bin/nightly" || sched.LockedDigest != "sha256:beef" {
+	if sched.LockedRef != "abc123" {
 		t.Errorf("lock = %+v, want the declared pin", sched.Declaration())
 	}
 	if sched.Override != nil {
@@ -681,7 +681,7 @@ func TestSetCronScheduleLockPinsAndUnlocks(t *testing.T) {
 	st := storetest.Open(t)
 	sched := armCron(t, st, "crn_a", "/repo/one", "nightly", cronBase)
 	locked := cronBase.Add(time.Minute)
-	lock := store.CronLock{Ref: "abc123", Binary: "/home/bin/nightly", Digest: "sha256:beef"}
+	lock := store.CronLock{Ref: "abc123"}
 	st.SetTestClock(t, func() time.Time { return locked })
 	if err := teststore.ForTeam(t, st, store.DefaultTeam).SetCronScheduleLock(ctx, sched.ID, lock); err != nil {
 		t.Fatal(err)
@@ -690,7 +690,7 @@ func TestSetCronScheduleLockPinsAndUnlocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.LockedRef != lock.Ref || got.LockedBinary != lock.Binary || got.LockedDigest != lock.Digest {
+	if got.LockedRef != lock.Ref {
 		t.Errorf("lock = %+v, want %+v", got.Declaration(), lock)
 	}
 	if !got.UpdatedAt.Equal(locked) {
@@ -703,7 +703,7 @@ func TestSetCronScheduleLockPinsAndUnlocks(t *testing.T) {
 	if got, err = teststore.ForTeam(t, st, store.DefaultTeam).GetCronSchedule(ctx, sched.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got.LockedRef != "" || got.LockedBinary != "" || got.LockedDigest != "" {
+	if got.LockedRef != "" {
 		t.Errorf("a zero lock left %+v", got.Declaration())
 	}
 	st.SetTestClock(t, func() time.Time { return locked })

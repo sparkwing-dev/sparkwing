@@ -9,7 +9,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/sourceurl"
 )
 
-// ForRequest projects the sealed source location and intake checkout policy.
 func ForRequest(sealed runspec.SealedRequest) (Spec, error) {
 	r := sealed.Request
 	location := r.Source.Location
@@ -19,7 +18,7 @@ func ForRequest(sealed runspec.SealedRequest) (Spec, error) {
 	if !filepath.IsLocal(location.PipelineDir) {
 		return Spec{}, errors.New("sealed pipeline directory must stay inside the checkout")
 	}
-	spec := Spec{RepoKey: string(r.Git.Repository.Key), SHA: r.Git.SHA, PipelineDir: location.PipelineDir, NoBincache: r.Source.NoBincache, HashAllFiles: r.Source.HashAllFiles}
+	spec := Spec{RepoKey: string(r.Git.Repository.Key), SHA: r.Git.SHA, PipelineDir: location.PipelineDir}
 	if r.Source.WorkingTree && location.LocalCheckout == "" {
 		return Spec{}, errors.New("working-tree source requires a local checkout")
 	}
@@ -54,7 +53,6 @@ func ForRequest(sealed runspec.SealedRequest) (Spec, error) {
 	return spec, validateSpec(spec)
 }
 
-// ForExecution projects the accepted checkout policy and engine identity.
 func ForExecution(sealed runspec.Spec) (Spec, error) {
 	spec, err := ForRequest(sealed.Request)
 	if err != nil {

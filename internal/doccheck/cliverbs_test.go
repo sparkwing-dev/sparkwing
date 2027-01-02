@@ -384,6 +384,22 @@ func TestMigrationDestinationsUseCurrentGrammar(t *testing.T) {
 	}
 }
 
+func TestOnlyReleasedIndexRowsMayNameRetiredCommands(t *testing.T) {
+	content := t.TempDir()
+	if err := os.Mkdir(filepath.Join(content, "migrations"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	index := "| Release | Change |\n|---|---|\n| [v0.1.0](v0.1.0.md) | `sparkwing old-command` is gone |\n"
+	writeDoc(t, filepath.Join(content, "migrations"), "README.md", index)
+	if !checkCLIVerbs(content) {
+		t.Fatal("a released row was checked")
+	}
+	writeDoc(t, filepath.Join(content, "migrations"), "README.md", index+"\nRun `sparkwing old-command`.\n")
+	if checkCLIVerbs(content) {
+		t.Fatal("text outside the released rows was exempted")
+	}
+}
+
 func TestMigrationAfterSectionChecksEveryExample(t *testing.T) {
 	content := t.TempDir()
 	if err := os.Mkdir(filepath.Join(content, "migrations"), 0o700); err != nil {

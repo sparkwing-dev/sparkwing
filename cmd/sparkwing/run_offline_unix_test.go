@@ -108,7 +108,7 @@ func TestRun_PinnedPipelineRunsWithTheNetworkDenied(t *testing.T) {
 	denier := offlineNewDenier(t)
 	denied := offlineDeniedEnv(t, fixtureHome, toolPath, sparkwingHome, marker, denier.url)
 
-	cached := denier.mark()
+	before := denier.mark()
 	secondOut, err := offlineRunCLI(cli, repoDir, denied, "run", "offline")
 	if err != nil {
 		t.Fatalf("the second run failed with no network reachable: %v\n%s", err, secondOut)
@@ -116,10 +116,10 @@ func TestRun_PinnedPipelineRunsWithTheNetworkDenied(t *testing.T) {
 	if got := offlineMarkerLines(t, marker); len(got) != 2 || got[0] != offlineSparkGreeting || got[1] != offlineSparkGreeting {
 		t.Fatalf("pipeline body wrote %q, want the spark greeting once per run", got)
 	}
-	if offlineBuildCount(t, toolPath) != builds {
-		t.Fatalf("the second run rebuilt the pipeline binary instead of reusing the cached one:\n%s", secondOut)
+	if offlineBuildCount(t, toolPath) <= builds {
+		t.Fatalf("the second run did not compile the pipeline binary:\n%s", secondOut)
 	}
-	if reached := denier.since(cached); len(reached) > 0 {
+	if reached := denier.since(before); len(reached) > 0 {
 		t.Fatalf("the second run tried to reach the network: %v\n%s", reached, secondOut)
 	}
 

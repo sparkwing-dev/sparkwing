@@ -11,6 +11,7 @@ import (
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/blob"
+	"github.com/sparkwing-dev/sparkwing/internal/builtcode"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
@@ -157,6 +158,10 @@ func (h *nodeExecutor) execute(ctx context.Context, input NodeInput, onMiss acqu
 	}
 	if row.CancelRequestedAt != nil {
 		return h.report(ctx, input, runstate.NodeResult{Outcome: runstate.NodeCancelled, Reason: string(hosterr.ReasonCancelled)}, nil)
+	}
+	if err := builtcode.Check(spec.Resolved.Code, input.Entry.Code); err != nil {
+		err = executorError(hosterr.SpecDrift, err.Error())
+		return h.report(ctx, input, h.failure(err), err)
 	}
 	input, err = h.startExecution(ctx, input, spec)
 	var denied *apierr.Error

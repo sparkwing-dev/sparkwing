@@ -201,7 +201,7 @@ func TestSurfaceRunObservationTransport(t *testing.T) {
 			case "/api/v1/runs/412/steps":
 				body = `{"steps":[{"job_id":"build","id":"compile","label":"Compile","attempt":2,"status":"finished","outcome":"success"}]}`
 			case "/api/v1/runs/412/receipt":
-				body = `{"run_id":"r1","pipeline":"check","git_sha":"abc","status":"success","duration_ms":1,"identity":{"pipeline_version_hash":"version","inputs_hash":"public","plan_hash":"plan","outputs_hash":{}},"steps":[],"receipt_sha":"authoritative"}`
+				body = `{"run_id":"r1","pipeline":"check","git_sha":"abc","status":"success","duration_ms":1,"identity":{"inputs_hash":"public","plan_hash":"plan","outputs_hash":{}},"steps":[],"receipt_sha":"authoritative"}`
 			default:
 				t.Fatalf("unexpected observation %s", req.URL)
 			}

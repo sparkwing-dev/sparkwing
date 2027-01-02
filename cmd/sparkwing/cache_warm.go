@@ -32,7 +32,6 @@ type cacheWarmResult struct {
 	Language string                `json:"language"`
 	Status   string                `json:"status"`
 	Path     string                `json:"path"`
-	Key      string                `json:"key,omitempty"`
 	Cleared  *bincache.PruneResult `json:"cleared,omitempty"`
 }
 
@@ -157,10 +156,7 @@ func warmLocalPipelineWith(ctx context.Context, dir string, env []string, diagno
 	if len(prepared.Command) == 0 || !filepath.IsAbs(prepared.Command[0]) {
 		return result, errors.New("SDK preparation returned an invalid command")
 	}
-	result.Language, result.Status, result.Path = string(sdk), "prepared", prepared.Command[0]
-	if prepared.CachedExecutable != "" {
-		result.Path = prepared.CachedExecutable
-	}
+	result.Language, result.Status, result.Path = string(sdk), "prepared", dir
 	if ts {
 		result.Path = filepath.Join(dir, "node_modules")
 	}

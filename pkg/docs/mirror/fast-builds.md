@@ -107,8 +107,7 @@ sparks:
 ```
 
 When a new version is tagged, every pipeline picks it up on its next
-build automatically. The binary cache key includes the resolved version,
-so a new release triggers a recompile only once - then it is cached.
+build automatically.
 
 To force an immediate update: `sparkwing pipeline sparks update`.
 

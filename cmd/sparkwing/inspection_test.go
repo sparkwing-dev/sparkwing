@@ -59,12 +59,12 @@ func planOverProtocol(ctx context.Context, command pipelineentry.Command, direct
 	return planPipelineEntry(ctx, entry, pipeline, args)
 }
 
-func acquireTestSource(directory string, uncached bool) error {
+func acquireTestSource(directory string) error {
 	options, err := hostSourceOptions(os.Getenv("SPARKWING_HOME"), os.Environ(), secrets.NewMasker(), true)
 	if err != nil {
 		return err
 	}
-	entry, err := source.Acquire(context.Background(), source.Spec{RepoKey: "local:" + filepath.Dir(directory), LocalCheckout: filepath.Dir(directory), PipelineDir: filepath.Base(directory), NoBincache: uncached}, options)
+	entry, err := source.Acquire(context.Background(), source.Spec{RepoKey: "local:" + filepath.Dir(directory), LocalCheckout: filepath.Dir(directory), PipelineDir: filepath.Base(directory)}, options)
 	if entry != nil {
 		err = errors.Join(err, entry.Close())
 	}

@@ -126,8 +126,6 @@ type BootstrapSource struct {
 	PipelineDir       string                 `json:"pipeline_dir"`
 	Checkout          runspec.CheckoutPolicy `json:"checkout"`
 	Engine            *engineid.Identity     `json:"engine"`
-	NoBincache        bool                   `json:"no_bincache"`
-	HashAllFiles      bool                   `json:"hash_all_files"`
 	BundleDigest      string                 `json:"bundle_digest"`
 }
 
@@ -504,6 +502,10 @@ type RunDetail struct {
 	Notices           []engineid.Notice         `json:"notices"`
 	// Retry says how a retry run treats its source's jobs; a first run has none.
 	Retry *RetryDetail `json:"retry,omitempty"`
+
+	CodeName             string                         `json:"code_name,omitempty"`
+	CodeNameUnknown      string                         `json:"code_name_unknown,omitempty"`
+	ArgumentDeclarations []nodewire.ArgumentDescription `json:"argument_declarations,omitempty"`
 }
 
 // RunOutcome is the projection used while an attached local run waits to finish.

@@ -171,7 +171,6 @@ func prepareNativeBurst(ctx context.Context, pipeline string, flags runFlags, ar
 	}
 	options.LocalBundle = snapshot.BundlePath
 	options.SDK = ""
-	selected.source.NoBincache, selected.source.HashAllFiles = flags.noBincache, flags.hashAllFiles
 	described, err := inspectTriggerSource(ctx, selected, captured, options)
 	if err != nil {
 		return controllerwire.CreateRunRequest{}, err

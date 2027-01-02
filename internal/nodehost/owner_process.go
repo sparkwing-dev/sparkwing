@@ -46,6 +46,7 @@ func (h *OwnerEvaluator) evaluateProcess(ctx context.Context, input EvaluationIn
 	} else if input.RouteBinding.Routes.Bearer != "" {
 		return errors.New("SDK evaluation requires a fresh process binding factory")
 	}
+	input.RouteBinding.CodeName, input.RouteBinding.CodeNameUnknown = spec.Resolved.Code.Columns()
 	process, err = h.deps.Start(ctx, input)
 	if err != nil {
 		return err

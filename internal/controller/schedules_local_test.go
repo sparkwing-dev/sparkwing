@@ -112,15 +112,11 @@ func TestLocalScheduleTransportRegistersPinsTicksAndDeletes(t *testing.T) {
 	initializeScheduleCheckout(t, checkout)
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	service := &crons.Service{Operator: st.AsOperator(), Schedules: tenant, Side: store.CronWhereLocal, PinRoot: filepath.Join(home, "crons"), LockPath: filepath.Join(home, "crons.lock"), Now: func() time.Time { return now }, ArmedBy: "local:0", Host: "fixture", Version: "fixture"}
-	compiled := filepath.Join(t.TempDir(), "pipeline")
-	if err := os.WriteFile(compiled, []byte("proof"), 0o700); err != nil {
-		t.Fatal(err)
-	}
 	var proved []string
 	snapshots := &localScheduleSnapshots{values: map[runspec.Hash][]string{}}
-	server := New(st, nil).WithLocalSchedules(service, func(_ context.Context, _, _ string, environment []string) (crons.Proof, error) {
+	server := New(st, nil).WithLocalSchedules(service, func(_ context.Context, _, _ string, environment []string) (func() error, error) {
 		proved = slices.Clone(environment)
-		return crons.Proof{Binary: compiled}, nil
+		return nil, nil
 	}, snapshots)
 	listener := &localScheduleListener{connections: make(chan net.Conn, 1), closed: make(chan struct{})}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -175,12 +171,12 @@ func TestLocalScheduleTransportRegistersPinsTicksAndDeletes(t *testing.T) {
 	unblock := func() { releaseOnce.Do(func() { close(release) }) }
 	t.Cleanup(unblock)
 	oldProver := server.localScheduleProver
-	server.localScheduleProver = func(ctx context.Context, root, pipeline string, environment []string) (crons.Proof, error) {
+	server.localScheduleProver = func(ctx context.Context, root, pipeline string, environment []string) (func() error, error) {
 		close(entered)
 		select {
 		case <-release:
 		case <-ctx.Done():
-			return crons.Proof{}, ctx.Err()
+			return nil, ctx.Err()
 		}
 		return oldProver(ctx, root, pipeline, environment)
 	}
@@ -316,9 +312,9 @@ func checkLocalControllerScheduledIntake(t *testing.T, native bool) {
 	clock.pin(func() time.Time { return now })
 	service := &crons.Service{Operator: st.AsOperator(), Schedules: tenant, Side: store.CronWhereLocal, PinRoot: filepath.Join(home, "crons"), LockPath: filepath.Join(home, "crons.lock"), Now: func() time.Time { return now }, Host: "native", Version: "test"}
 	snapshots := &localScheduleSnapshots{values: map[runspec.Hash][]string{}}
-	server := New(st, nil).WithLocalSchedules(service, func(context.Context, string, string, []string) (crons.Proof, error) {
+	server := New(st, nil).WithLocalSchedules(service, func(context.Context, string, string, []string) (func() error, error) {
 		t.Fatal("follow registration unexpectedly compiled")
-		return crons.Proof{}, nil
+		return nil, nil
 	}, snapshots)
 	service.Launcher = server.ScheduleLauncher()
 	var listener net.Listener
@@ -421,39 +417,5 @@ func checkLocalControllerScheduledIntake(t *testing.T, native bool) {
 	fires, err := tenant.ListCronFires(t.Context(), row.ID, 10)
 	if err != nil || len(fires) != 1 || fires[0].RunID != sealed.ID || !fires[0].DueAt.Equal(due) {
 		t.Fatalf("fire history: %+v %v", fires, err)
-	}
-}
-
-func TestPreparedSchedulePinRejectsChangedEntry(t *testing.T) {
-	home := t.TempDir()
-	pin := filepath.Join(home, "prepared-entry")
-	identity := strings.Repeat("a", 64)
-	if err := os.WriteFile(pin, []byte("sparkwing-prepared-entry-v1\n"+identity), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	snapshots := &localScheduleSnapshots{values: map[runspec.Hash][]string{}}
-	seal, err := snapshots.Capture(t.Context(), []string{"PATH=/captured"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	released := 0
-	server := New(nil, nil).WithLocalSchedules(nil, func(_ context.Context, _, _ string, environment []string) (crons.Proof, error) {
-		if !slices.Equal(environment, []string{"PATH=/captured"}) {
-			t.Fatalf("environment = %v", environment)
-		}
-		return crons.Proof{Identity: identity, Release: func() error { released++; return nil }}, nil
-	}, snapshots)
-	row := store.CronSchedule{LockedBinary: pin, Pipeline: "hello", RepoPath: home}
-	request := runspec.Request{Env: seal}
-	if err := server.verifyPreparedSchedulePin(t.Context(), row, request); err != nil {
-		t.Fatal(err)
-	}
-	identity = strings.Repeat("b", 64)
-	err = server.verifyPreparedSchedulePin(t.Context(), row, request)
-	if err == nil || !strings.Contains(err.Error(), "changed") || !strings.Contains(err.Error(), "schedules install") {
-		t.Fatalf("changed entry: %v", err)
-	}
-	if released != 2 {
-		t.Fatalf("released = %d", released)
 	}
 }

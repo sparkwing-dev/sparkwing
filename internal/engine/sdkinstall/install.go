@@ -1,4 +1,3 @@
-// Package sdkinstall builds SDK entries inside their selected engine.
 package sdkinstall
 
 import (
@@ -21,6 +20,7 @@ import (
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/bincache"
+	"github.com/sparkwing-dev/sparkwing/internal/builtcode"
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 	"github.com/sparkwing-dev/sparkwing/internal/gotoolchain"
@@ -30,7 +30,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
-// Run serves __sdk-install with the selected engine's filtered environment.
 func Run(ctx context.Context, input io.Reader, output, diagnostics io.Writer) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -57,20 +56,19 @@ func Run(ctx context.Context, input io.Reader, output, diagnostics io.Writer) er
 		return err
 	}
 	var command []string
-	var cachedExecutable string
 	var cache *engine.SDKCache
+	var code json.RawMessage
 	if request.SDK == engineid.GoSDK {
-		command, cachedExecutable, cache, err = installGoSDK(ctx, dir, request, pin, environment, diagnostics, masker)
-	} else {
-		command, err = installTypeScriptSDK(ctx, dir, pin, environment, diagnostics, masker)
+		command, cache, code, err = installGoSDK(ctx, dir, request, pin, environment, diagnostics, masker)
+	} else if command, err = installTypeScriptSDK(ctx, dir, pin, environment, diagnostics, masker); err == nil {
+		code, err = json.Marshal(builtcode.TypeScript())
 	}
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(output).Encode(engine.SDKCommand{Directory: dir, Command: command, CachedExecutable: cachedExecutable, Cache: cache})
+	return json.NewEncoder(output).Encode(engine.SDKCommand{Directory: dir, Command: command, Cache: cache, Code: code})
 }
 
-// GoEnvironment applies the native SDK compiler settings used by installation and cache diagnostics.
 func GoEnvironment(ctx context.Context, dir string, pin engineid.Pin, environment procenv.Env) (procenv.Env, error) {
 	flags := ""
 	for setting := range environment.Values() {
@@ -95,73 +93,58 @@ func GoEnvironment(ctx context.Context, dir string, pin engineid.Pin, environmen
 	return environment, nil
 }
 
-func installGoSDK(ctx context.Context, dir string, request engine.SDKInstallRequest, pin engineid.Pin, environment procenv.Env, diagnostics io.Writer, masker *secrets.Masker) (command []string, cachedExecutable string, cache *engine.SDKCache, result error) {
+func installGoSDK(ctx context.Context, dir string, request engine.SDKInstallRequest, pin engineid.Pin, environment procenv.Env, diagnostics io.Writer, masker *secrets.Masker) (command []string, cache *engine.SDKCache, code json.RawMessage, _ error) {
 	if !filepath.IsAbs(request.ExecutableDirectory) {
-		return nil, "", nil, errors.New("SDK installation requires an owned executable directory")
+		return nil, nil, nil, errors.New("SDK installation requires an owned executable directory")
 	}
 	// safety: generated sparks overlays can predate an SDK upgrade. The native
 	// manifest owns the engine pin, while the overlay owns the sparks versions.
 	if overlay := bincache.EffectiveOverlay(dir, []string{"GOWORK=off"}); overlay != "" {
 		if err := refreshOverlayPin(overlay, pin.Version); err != nil {
-			return nil, "", nil, err
+			return nil, nil, nil, err
 		}
 	}
 	environment, err := GoEnvironment(ctx, dir, pin, environment)
 	if err != nil {
-		return nil, "", nil, err
+		return nil, nil, nil, err
 	}
 	var buildDiagnostics bytes.Buffer
-	options := bincache.CompileOptions{Environment: slices.Collect(environment.Values()), Diagnostics: &buildDiagnostics, HashAllFiles: request.HashAllFiles}
 	name := "pipeline"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
 	path := filepath.Join(request.ExecutableDirectory, name)
-	selection := startSelection(ctx, dir, environment)
-	defer selection.wait()
-	var lease *bincache.Lease
-	uncached := request.NoBincache
-	if !uncached {
-		var published bool
-		lease, published, err = bincache.MaterializePipeline(ctx, dir, options)
-		if err == nil {
-			zero := int64(0)
-			cache = &engine.SDKCache{Outcome: "hit", BytesFetched: &zero}
-			if published {
-				cache.Outcome = "compile"
-			}
-		}
-		if errors.Is(err, bincache.ErrUnstableInputs) {
-			fmt.Fprintln(&buildDiagnostics, "pipeline build inputs kept changing; building without the binary cache")
-			uncached, err = true, nil
-		}
+	var measured builtcode.Measured
+	options := bincache.CompileOptions{
+		Environment: slices.Collect(environment.Values()), Diagnostics: &buildDiagnostics,
+		Built: func(cgo string, buildID func() ([]byte, error)) {
+			measured = builtcode.Go(path, cgo, buildID)
+		},
 	}
-	if uncached {
-		err = bincache.CompileUncachedPipeline(ctx, dir, path, options)
-		zero := int64(0)
-		cache = &engine.SDKCache{Outcome: "compile", BytesFetched: &zero}
-	} else {
-		if lease != nil {
-			defer func() { result = errors.Join(result, lease.Release()) }()
-		}
-	}
+	err = bincache.MaterializePipeline(ctx, dir, path, options)
+	zero := int64(0)
+	cache = &engine.SDKCache{Outcome: "compile", BytesFetched: &zero}
 	if output, ok := bincache.CompileOutput(err); ok {
 		_, writeErr := io.WriteString(diagnostics, masker.Mask(strings.TrimSuffix(buildDiagnostics.String(), string(output))))
-		return nil, "", nil, errors.Join(compileRefusal(request.PipelineDir, masker.Mask(string(output))), writeErr)
+		return nil, nil, nil, errors.Join(compileRefusal(request.PipelineDir, masker.Mask(string(output))), writeErr)
 	}
 	if err := installDiagnostic(diagnostics, masker, buildDiagnostics.Bytes(), err); err != nil {
-		return nil, "", nil, err
+		return nil, nil, nil, err
 	}
-	body, err := selection.result(ctx, dir, environment)
+	args := []string{"list"}
+	if overlay := bincache.EffectiveOverlay(dir, slices.Collect(environment.Values())); overlay != "" {
+		args = append(args, "-modfile="+overlay)
+	}
+	body, err := installTool(ctx, dir, environment, "go", append(args, "-m", "-json", engine.GoModule)...)
 	if err != nil {
-		return nil, "", nil, installDiagnostic(diagnostics, masker, body, err)
+		return nil, nil, nil, installDiagnostic(diagnostics, masker, body, err)
 	}
 	var module struct {
 		Version string
 		Replace *struct{ Path, Version string }
 	}
 	if err := json.Unmarshal(body, &module); err != nil {
-		return nil, "", nil, err
+		return nil, nil, nil, err
 	}
 	replacement := ""
 	if module.Replace != nil {
@@ -171,71 +154,19 @@ func installGoSDK(ctx context.Context, dir string, request engine.SDKInstallRequ
 		}
 	}
 	if module.Version != pin.Version || replacement != pin.Replacement {
-		return nil, "", nil, &apierr.Error{Code: hosterr.IntegrityFailure, Message: "Go dependency selection changed the SDK pin"}
+		return nil, nil, nil, &apierr.Error{Code: hosterr.IntegrityFailure, Message: "Go dependency selection changed the SDK pin"}
 	}
-	if uncached {
-		return []string{path}, "", cache, nil
+	measured.Unknown = masker.Mask(measured.Unknown)
+	if code, err = json.Marshal(measured); err != nil {
+		return nil, nil, nil, err
 	}
-	binary, err := lease.Install(path)
-	if err != nil {
-		return nil, "", nil, err
-	}
-	return []string{binary.Path()}, lease.CachedPath(), cache, nil
-}
-
-// perf: the SDK pin check's `go list -m` (150-300 ms) runs while the pipeline key is computed; the answer is
-// used only if the module files and overlay it read are unchanged afterwards, otherwise it runs again.
-type pendingSelection struct {
-	args   []string
-	inputs string
-	done   chan struct{}
-	body   []byte
-	err    error
-}
-
-func startSelection(ctx context.Context, dir string, environment procenv.Env) *pendingSelection {
-	args, inputs := selectionInputs(dir, environment)
-	p := &pendingSelection{args: args, inputs: inputs, done: make(chan struct{})}
-	go func() {
-		defer close(p.done)
-		p.body, p.err = installTool(ctx, dir, environment, "go", p.args...)
-	}()
-	return p
-}
-
-func (p *pendingSelection) wait() { <-p.done }
-
-func (p *pendingSelection) result(ctx context.Context, dir string, environment procenv.Env) ([]byte, error) {
-	p.wait()
-	args, inputs := selectionInputs(dir, environment)
-	if slices.Equal(args, p.args) && inputs == p.inputs {
-		return p.body, p.err
-	}
-	return installTool(ctx, dir, environment, "go", args...)
-}
-
-func selectionInputs(dir string, environment procenv.Env) ([]string, string) {
-	args := []string{"list"}
-	files := []string{filepath.Join(dir, "go.mod"), filepath.Join(dir, "go.sum")}
-	if overlay := bincache.EffectiveOverlay(dir, slices.Collect(environment.Values())); overlay != "" {
-		args = append(args, "-modfile="+overlay)
-		files = append(files, overlay, strings.TrimSuffix(overlay, ".mod")+".sum")
-	}
-	var inputs strings.Builder
-	for _, file := range files {
-		if info, err := os.Stat(file); err == nil {
-			fmt.Fprintf(&inputs, "%s:%d:%d;", file, info.Size(), info.ModTime().UnixNano())
-		} else {
-			fmt.Fprintf(&inputs, "%s:absent;", file)
-		}
-	}
-	return append(args, "-m", "-json", engine.GoModule), inputs.String()
+	return []string{path}, cache, code, nil
 }
 
 func installTypeScriptSDK(ctx context.Context, dir string, pin engineid.Pin, environment procenv.Env, diagnostics io.Writer, masker *secrets.Masker) (_ []string, result error) {
 	// bug: npm ci removes packages beneath running SDK processes. Serialize npm's
-	// incremental installs and receipt reads and writes so no preparation replaces or
-	// trusts a tree another preparation is still writing.
+	// incremental installs so no preparation replaces a tree another preparation is
+	// still writing.
 	lock, err := os.Open(filepath.Join(dir, pin.Lockfile))
 	if err != nil {
 		return nil, err
@@ -259,35 +190,23 @@ func installTypeScriptSDK(ctx context.Context, dir string, pin engineid.Pin, env
 	if manifest.Main == "" {
 		return nil, &apierr.Error{Code: apierr.BadRequest, Message: "TypeScript package.json requires a main entry", Hint: `Set "main": "index.ts" in ` + filepath.Join(dir, "package.json") + " (use the existing pipeline entry file), then retry"}
 	}
-	// perf: two npm processes cost 1-2 s per preparation and a local run prepares two or three
-	// times; an unchanged verified tree skips both.
-	inputs, err := typeScriptInstallInputs(dir, pin.Lockfile, environment)
-	if err != nil {
-		inputs = ""
+	// safety: npm install reuses the tree, but only ci checks that every dependency is locked.
+	body, err := installTool(ctx, dir, environment, "npm", "ci", "--dry-run", "--ignore-scripts", "--no-audit", "--no-fund")
+	if err := installDiagnostic(diagnostics, masker, body, err); err != nil {
+		return nil, err
 	}
-	reused := reuseTypeScriptInstall(dir, inputs)
-	if !reused {
-		if err := discardTypeScriptReceipt(dir); err != nil {
-			return nil, err
-		}
-		// safety: npm install reuses the tree, but only ci checks that every dependency is locked.
-		body, err := installTool(ctx, dir, environment, "npm", "ci", "--dry-run", "--ignore-scripts", "--no-audit", "--no-fund")
-		if err := installDiagnostic(diagnostics, masker, body, err); err != nil {
-			return nil, err
-		}
-		// bug: the dry run rewrites npm's hidden lockfile to the new lockfile without changing any
-		// package folder, and npm install trusts that record, so a moved pin kept the old SDK. Without
-		// the record npm reads the installed tree itself.
-		if err := os.Remove(filepath.Join(dir, "node_modules", ".package-lock.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
-		body, err = installTool(ctx, dir, environment, "npm", "install", "--no-save", "--no-audit", "--no-fund")
-		if err := installDiagnostic(diagnostics, masker, body, err); err != nil {
-			return nil, err
-		}
+	// bug: the dry run rewrites npm's hidden lockfile to the new lockfile without changing any
+	// package folder, and npm install trusts that record, so a moved pin kept the old SDK. Without
+	// the record npm reads the installed tree itself.
+	if err := os.Remove(filepath.Join(dir, "node_modules", ".package-lock.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	body, err = installTool(ctx, dir, environment, "npm", "install", "--no-save", "--no-audit", "--no-fund")
+	if err := installDiagnostic(diagnostics, masker, body, err); err != nil {
+		return nil, err
 	}
 	installedManifest := filepath.Join(dir, "node_modules", "@sparkwing", "sdk", "package.json")
-	body, err := os.ReadFile(installedManifest)
+	body, err = os.ReadFile(installedManifest)
 	if err != nil {
 		return nil, err
 	}
@@ -306,11 +225,6 @@ func installTypeScriptSDK(ctx context.Context, dir string, pin engineid.Pin, env
 	node, err = filepath.Abs(node)
 	if err != nil {
 		return nil, err
-	}
-	if !reused {
-		if err := recordTypeScriptInstall(dir, pin.Lockfile, inputs, environment); err != nil {
-			return nil, err
-		}
 	}
 	return []string{node, main}, nil
 }
@@ -339,7 +253,6 @@ func installTool(ctx context.Context, dir string, environment procenv.Env, name 
 // safety: only a compiler diagnostic names a source position; module fetch and go.sum failures do not.
 var compilerPosition = regexp.MustCompile(`^[^\s:]+\.go:\d+(:\d+)?: `)
 
-// safety: compiler paths become repository-relative so a terminal or editor can open them.
 func compileRefusal(pipelineDir, output string) *apierr.Error {
 	lines := strings.Split(strings.TrimSpace(output), "\n")
 	compiled := false

@@ -119,7 +119,7 @@ func validateRequestedPipelineArgs(gate *runspec.DeclarationGate, identity clisu
 	return err
 }
 
-func printPipelineHelp(w io.Writer, schema runspec.PipelinePresentation) {
+func printPipelineHelp(w io.Writer, schema runspec.PipelinePresentation, found *acceptedFlags, problem string) {
 	if schema.Help != "" {
 		fmt.Fprintf(w, "DESCRIPTION\n  %s\n\n", opsview.DisplayText(schema.Help))
 	}
@@ -135,11 +135,19 @@ func printPipelineHelp(w io.Writer, schema runspec.PipelinePresentation) {
 	if len(schema.Args) > 0 {
 		fmt.Fprint(w, " [pipeline flags]")
 	}
+	if found == nil {
+		fmt.Fprint(w, " [-- pipeline flags]")
+	}
 	fmt.Fprint(w, "\n\n")
-	if len(schema.Args) == 0 {
-		fmt.Fprint(w, "No pipeline-specific flags.\n\n")
-	} else {
-		fmt.Fprintln(w, "PIPELINE FLAGS (after --)")
+	switch {
+	case problem != "":
+		fmt.Fprintf(w, "PIPELINE FLAGS\n  Not shown: %s\n\n", opsview.DisplayText(problem))
+	case found == nil:
+		fmt.Fprintf(w, "PIPELINE FLAGS\n  Not known yet: the newest %d runs of this pipeline on the local controller include no accepted run.\n  Run the pipeline once; its flags are then listed here.\n\n", flagRunsRead)
+	case len(schema.Args) == 0:
+		fmt.Fprintf(w, "No pipeline-specific flags as of run #%d in %s; the source may have changed since.\n\n", found.Run, opsview.DisplayText(found.Repository))
+	default:
+		fmt.Fprintf(w, "PIPELINE FLAGS (after --), as of run #%d in %s; the source may have changed since\n", found.Run, opsview.DisplayText(found.Repository))
 		for _, a := range schema.Args {
 			fmt.Fprintln(w, opsview.DisplayText(pipelineFlagLine(a)))
 		}

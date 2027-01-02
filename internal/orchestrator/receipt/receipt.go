@@ -22,6 +22,8 @@ func BuildReceipt(run *store.Run, nodes []*store.Node) controllerwire.Receipt {
 		Status:     run.Status,
 		StartedAt:  &run.StartedAt,
 		FinishedAt: run.FinishedAt,
+
+		CodeName: run.CodeName, CodeNameUnknown: run.CodeNameUnknown,
 	}
 	if run.FinishedAt != nil {
 		r.DurationMS = run.FinishedAt.Sub(run.StartedAt).Milliseconds()
@@ -34,9 +36,8 @@ func BuildReceipt(run *store.Run, nodes []*store.Node) controllerwire.Receipt {
 
 func buildIdentity(run *store.Run, nodes []*store.Node) controllerwire.ReceiptIdentity {
 	id := controllerwire.ReceiptIdentity{
-		PipelineVersionHash: hashBytes(run.PlanSnapshot),
-		PlanHash:            planTopologyHash(nodes),
-		OutputsHash:         outputsHashes(nodes),
+		PlanHash:    planTopologyHash(nodes),
+		OutputsHash: outputsHashes(nodes),
 	}
 	if names, known := run.Invocation[store.InvocationSecretArgsKey].([]string); known && names != nil && !containsNamedArg(run.Args, names) {
 		id.InputsHash = hashCanonical(run.Args)
@@ -106,6 +107,7 @@ func stepOutcome(n *store.Node) string {
 
 func computeReceiptSHA(r controllerwire.Receipt) string {
 	r.ReceiptSHA = ""
+	r.CodeName, r.CodeNameUnknown = "", ""
 	return hashCanonical(r)
 }
 

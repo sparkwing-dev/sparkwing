@@ -79,7 +79,6 @@ func (r *Resolver) verifyCached(ctx context.Context, version string, target rele
 		return nil, err
 	}
 	verified := &cacheVerification{executable: executable, version: version, target: target, manifestDigest: digest(release.bundle.Manifest), assetDigest: release.asset.Digest(), metadataDigest: digest(metadata)}
-	// safety: only the verification record read with these authenticated bytes can be reused.
 	if err := verified.check(ctx, r.stamper()); err != nil {
 		return nil, err
 	}

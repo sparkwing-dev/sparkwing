@@ -21,11 +21,6 @@ func TestSparkwingHome_HonorsSparkwingHomeEnv(t *testing.T) {
 	if got, wantRoot := CacheRoot(), filepath.Join(want, "cache", "pipelines", pipelineCacheSchema, "entries"); got != wantRoot {
 		t.Errorf("CacheRoot() = %q, want %q", got, wantRoot)
 	}
-	entry := mustPipelineEntry(t, "deadbeef-cafebabe")
-	wantBin := filepath.Join(want, "cache", "pipelines", pipelineCacheSchema, "entries", "deadbeef-cafebabe", filepath.Base(entry.binaryPath()))
-	if got := entry.binaryPath(); got != wantBin {
-		t.Errorf("PipelineEntry binary = %q, want %q", got, wantBin)
-	}
 }
 
 func TestSparkwingHome_MatchesDefaultPaths(t *testing.T) {
@@ -53,10 +48,9 @@ func TestPrune_UnisolatedRunsAgainstTheSandbox(t *testing.T) {
 	root := CacheRoot()
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
 
-	cold := mustPipelineEntry(t, "aaaaaaaa-00000001")
-	warm := mustPipelineEntry(t, "aaaaaaaa-00000002")
-	seedEntry(t, cold, strings.Repeat("c", 100), time.Now().Add(-72*time.Hour))
-	seedEntry(t, warm, strings.Repeat("w", 100), time.Now().Add(-48*time.Hour))
+	cache := filepath.Dir(root)
+	seedEntry(t, cache, "cold", strings.Repeat("c", 100), time.Now().Add(-72*time.Hour))
+	seedEntry(t, cache, "warm", strings.Repeat("w", 100), time.Now().Add(-48*time.Hour))
 
 	result, err := Prune(context.Background(), PruneOptions{ReclaimEntries: 1, MaxEntries: 2})
 	if err != nil {
@@ -65,16 +59,5 @@ func TestPrune_UnisolatedRunsAgainstTheSandbox(t *testing.T) {
 	if result.ReclaimedEntries != 1 {
 		t.Errorf("Prune removed %d entries, want 1 from the sandbox cache", result.ReclaimedEntries)
 	}
-	if _, err := os.Stat(cold.binaryPath()); !os.IsNotExist(err) {
-		t.Errorf("coldest sandbox entry survived: %v", err)
-	}
-}
-
-func mustPipelineEntry(t *testing.T, key string) Entry {
-	t.Helper()
-	entry, err := PipelineEntry(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return entry
+	assertEntry(t, cache, "cold", false)
 }

@@ -2,10 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"errors"
-	"io"
 	"os"
 
 	"github.com/sparkwing-dev/sparkwing/internal/localhostwire"
@@ -30,20 +26,8 @@ func localRunnerInstance(id, prefix, version string) (localhostwire.LocalRunnerI
 		return instance, err
 	}
 	instance.ProcessBirth = birth
-	executable, err := os.Executable()
-	if err != nil {
-		return instance, err
-	}
-	file, err := os.Open(executable)
-	if err != nil {
-		return instance, err
-	}
-	digest := sha256.New()
-	_, copyErr := io.Copy(digest, file)
-	if err := errors.Join(copyErr, file.Close()); err != nil {
-		return instance, err
-	}
-	instance.BuildIdentity = hex.EncodeToString(digest.Sum(nil))
+	// hack: the schema requires a value and nothing reads it.
+	instance.BuildIdentity = "unknown"
 	return instance, nil
 }
 

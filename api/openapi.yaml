@@ -977,12 +977,8 @@ components:
           anyOf:
             - $ref: '#/components/schemas/internal.engineid.Identity'
             - type: "null"
-        hash_all_files:
-          type: boolean
         local_checkout:
           type: string
-        no_bincache:
-          type: boolean
         pipeline_dir:
           type: string
         pipeline_sha:
@@ -1004,8 +1000,6 @@ components:
         - pipeline_dir
         - checkout
         - engine
-        - no_bincache
-        - hash_all_files
         - bundle_digest
       type: object
       x-sparkwing-go-type: controllerwire.BootstrapSource
@@ -2177,8 +2171,6 @@ components:
           $ref: '#/components/schemas/internal.controllerwire.TickView'
         locked:
           type: integer
-        missing_binary:
-          type: integer
         paused:
           type: integer
         remedy:
@@ -2204,7 +2196,6 @@ components:
         - locked
         - following
         - ahead
-        - missing_binary
         - stale_override
         - detail
         - remedy
@@ -2395,8 +2386,6 @@ components:
           type: number
         peak_memory_bytes:
           type: integer
-        plan_hash:
-          type: string
         prev_peak_cores:
           type: number
         prev_peak_memory_bytes:
@@ -2475,6 +2464,10 @@ components:
                 type: string
               type: object
             - type: "null"
+        code_name:
+          type: string
+        code_name_unknown:
+          type: string
         created_at:
           format: date-time
           type: string
@@ -3302,8 +3295,6 @@ components:
           type: integer
         pipeline:
           type: string
-        plan_hash:
-          type: string
         prev_peak_cores:
           type: number
         prev_peak_memory_bytes:
@@ -3581,6 +3572,10 @@ components:
     internal.controllerwire.Receipt:
       additionalProperties: true
       properties:
+        code_name:
+          type: string
+        code_name_unknown:
+          type: string
         duration_ms:
           type: integer
         finished_at:
@@ -3633,12 +3628,9 @@ components:
                 type: string
               type: object
             - type: "null"
-        pipeline_version_hash:
-          type: string
         plan_hash:
           type: string
       required:
-        - pipeline_version_hash
         - inputs_hash
         - plan_hash
         - outputs_hash
@@ -3843,6 +3835,12 @@ components:
     internal.controllerwire.RunDetail:
       additionalProperties: true
       properties:
+        argument_declarations:
+          anyOf:
+            - items:
+                $ref: '#/components/schemas/sparkwing.protocol.ArgumentDescription'
+              type: array
+            - type: "null"
         attempts:
           anyOf:
             - items:
@@ -3854,6 +3852,10 @@ components:
             - format: date-time
               type: string
             - type: "null"
+        code_name:
+          type: string
+        code_name_unknown:
+          type: string
         created_at:
           anyOf:
             - format: date-time
@@ -3985,6 +3987,10 @@ components:
             - format: date-time
               type: string
             - type: "null"
+        code_name:
+          type: string
+        code_name_unknown:
+          type: string
         finished_at:
           anyOf:
             - format: date-time
@@ -4854,8 +4860,6 @@ components:
           type: number
         peak_memory_bytes:
           type: integer
-        plan_hash:
-          type: string
         prev_peak_cores:
           type: number
         prev_peak_memory_bytes:
@@ -6019,6 +6023,19 @@ components:
         - origins
       type: object
       x-sparkwing-go-type: runspec.CheckoutPolicy
+    internal.runspec.CodeName:
+      additionalProperties: true
+      properties:
+        host:
+          type: string
+        measure:
+          type: string
+        name:
+          type: string
+        unknown:
+          type: string
+      type: object
+      x-sparkwing-go-type: runspec.CodeName
     internal.runspec.Concurrency:
       additionalProperties: true
       properties:
@@ -6831,6 +6848,10 @@ components:
             - items:
                 $ref: '#/components/schemas/sparkwing.protocol.ArgumentDescription'
               type: array
+            - type: "null"
+        code:
+          anyOf:
+            - $ref: '#/components/schemas/internal.runspec.CodeName'
             - type: "null"
         default_branch:
           $ref: '#/components/schemas/internal.runspec.Optional.string.'
@@ -7778,6 +7799,10 @@ components:
             - format: date-time
               type: string
             - type: "null"
+        CodeName:
+          type: string
+        CodeNameUnknown:
+          type: string
         CreatedAt:
           format: date-time
           type: string
@@ -7833,6 +7858,8 @@ components:
         - ID
         - Number
         - Pipeline
+        - CodeName
+        - CodeNameUnknown
         - State
         - Request
         - Lineage

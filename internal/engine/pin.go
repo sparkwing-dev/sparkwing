@@ -18,7 +18,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
-// ReadPin resolves the repository SDK requirement without executing repository code.
 func ReadPin(checkout string, sdk engineid.SDKKind) (engineid.Pin, error) {
 	var pin engineid.Pin
 	var err error
@@ -40,7 +39,6 @@ func ReadPin(checkout string, sdk engineid.SDKKind) (engineid.Pin, error) {
 	return pin, err
 }
 
-// SDKVersionForPin normalizes SDK versions without selecting an engine.
 func SDKVersionForPin(pin engineid.Pin) (string, error) {
 	version := pin.Version
 	switch pin.SDK {

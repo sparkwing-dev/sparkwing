@@ -6,16 +6,15 @@ Every `sparkwing cache` command, flag, and argument, generated from the CLI's ow
 
 ## `sparkwing cache`
 
-Inspect or trim the compiled pipeline binary cache
+Inspect or trim old pipeline binaries and downloaded docs
 
-Inspect and maintain the local pipeline build cache.
+Inspect and delete compiled pipeline binaries that earlier releases left on this machine.
 
 ### Subcommands
 
-- `explain` -- Show this repository's pipeline binary cache key and its inputs
 - `status` -- Print cache dir, size, ceilings, and recent entries
-- `prune` -- Prune oldest cached binaries down to the ceilings
-- `warm` -- Prepare the local pipeline cache and dependencies
+- `prune` -- Prune the oldest binaries down to the ceilings
+- `warm` -- Prepare the local dependencies
 
 ### Flags
 
@@ -29,39 +28,15 @@ Inspect and maintain the local pipeline build cache.
 ### Examples
 
 ```sh
-# Explain the next pipeline build
-sparkwing cache explain
-```
-
-## `sparkwing cache explain`
-
-Show this repository's pipeline binary cache key and its inputs
-
-Show the inputs that determine whether this repository's pipeline binary can be reused.
-
-Explain the .sparkwing directory found from the working directory or -C DIR. Every pipeline in a repository shares one binary, so the command takes no pipeline name.
-
-### Flags
-
-| Flag | Description |
-|---|---|
-| `-o, --output FORMAT` | Pretty on a terminal; JSON when piped; explicit format wins. Values: pretty, json, plain. |
-| `-C, --checkout PATH` | Resolve the project from this local checkout path. |
-| `-h, --help` | Show command help without executing. |
-| `--help-all` | Include uncommon flags in command help. |
-
-### Examples
-
-```sh
-# Show why the next run reuses or rebuilds the pipeline binary
-sparkwing cache explain
+# Show old pipeline binaries
+sparkwing cache status
 ```
 
 ## `sparkwing cache prune`
 
-Prune oldest cached binaries down to the ceilings
+Prune the oldest binaries down to the ceilings
 
-Remove old, unused pipeline binaries to meet cache limits. Use --docs to clear downloaded documentation instead.
+Remove unused pipeline binaries that earlier releases left, down to the configured limits. Use --docs to clear downloaded documentation instead.
 
 ### Flags
 
@@ -71,15 +46,15 @@ Remove old, unused pipeline binaries to meet cache limits. Use --docs to clear d
 | `-C, --checkout PATH` | Resolve the project from this local checkout path. |
 | `-h, --help` | Show command help without executing. |
 | `--help-all` | Include uncommon flags in command help. |
-| `--max-bytes SIZE` | Remove least recently used entries until the binary cache is at most this size, overriding the configured ceiling; zero means no size limit. |
-| `--max-entries N` | Remove least recently used entries until the binary cache holds at most this many, overriding the configured ceiling; zero means no entry limit. |
-| `--all-entries` | Remove every binary cache entry that is not in use, ignoring the size and entry ceilings. |
-| `--docs` | Clear the downloaded web docs cache instead of pruning the binary cache; the size and entry flags are ignored. |
+| `--max-bytes SIZE` | Remove least recently used entries until old pipeline binaries total at most this size, overriding the configured ceiling; zero means no size limit. |
+| `--max-entries N` | Remove least recently used entries until at most this many old pipeline binaries remain, overriding the configured ceiling; zero means no entry limit. |
+| `--all-entries` | Remove every old pipeline binary that is not in use, ignoring the size and entry ceilings. |
+| `--docs` | Clear the downloaded web docs cache instead of removing old pipeline binaries; the size and entry flags are ignored. |
 
 ### Examples
 
 ```sh
-# Prune unused binaries to the configured limits
+# Prune old binaries to the configured limits
 sparkwing cache prune
 ```
 
@@ -87,7 +62,7 @@ sparkwing cache prune
 
 Print cache dir, size, ceilings, and recent entries
 
-Show the local pipeline cache's size, limits and recent entries. Use --docs to inspect the downloaded docs cache.
+Show the size, limits and most recent of the pipeline binaries earlier releases left. Use --docs to inspect the downloaded docs cache.
 
 ### Flags
 
@@ -98,24 +73,24 @@ Show the local pipeline cache's size, limits and recent entries. Use --docs to i
 | `-h, --help` | Show command help without executing. |
 | `--help-all` | Include uncommon flags in command help. |
 | `--all-entries` | List every managed cache entry instead of the 10 most recently used. |
-| `--docs` | Report on the downloaded web docs cache instead of the pipeline binary cache; other flags are ignored. |
+| `--docs` | Report on the downloaded web docs cache instead of old pipeline binaries; other flags are ignored. |
 
 ### Examples
 
 ```sh
-# Inspect the pipeline binary cache
+# Inspect old pipeline binaries
 sparkwing cache status
 ```
 
 ## `sparkwing cache warm`
 
-Prepare the local pipeline cache and dependencies
+Prepare the local dependencies
 
 Prepare this repository's pipelines for a later run by compiling Go source or installing TypeScript dependencies.
 
-Build Go pipelines into the local binary cache or install TypeScript dependencies. Binary cache entries stay on this machine. JSON emits one preparation receipt; plain emits the prepared path.
+Build Go pipelines or install TypeScript dependencies. JSON emits one preparation receipt; plain emits the prepared path.
 
-Go preparation uses the filtered install environment and masks compiler diagnostics. A failed build publishes no binary cache entry. Cached binaries retain the source, workspace dependencies and Go build settings that selected them.
+Go preparation uses the filtered install environment and masks compiler diagnostics.
 
 ### Flags
 
@@ -125,7 +100,7 @@ Go preparation uses the filtered install environment and masks compiler diagnost
 | `-C, --checkout PATH` | Resolve the project from this local checkout path. |
 | `-h, --help` | Show command help without executing. |
 | `--help-all` | Include uncommon flags in command help. |
-| `--clear-cache` | Remove every unused pipeline binary cache entry on this machine before building, so the build starts cold. |
+| `--clear-cache` | Remove every unused old pipeline binary on this machine before building. |
 
 ### Examples
 

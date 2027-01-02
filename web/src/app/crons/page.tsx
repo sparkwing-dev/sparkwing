@@ -769,7 +769,6 @@ function LockBlock({ s }: { s: CronSchedule }) {
       </div>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
         <Field label="ref" value={s.lock?.ref ?? ""} />
-        <Field label="binary" value={s.lock?.binary ?? ""} />
         <Field label="lock state" value={s.lock?.state ?? ""} />
       </dl>
       <div className="text-[11px] text-[var(--muted)] mt-1">

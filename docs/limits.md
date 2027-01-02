@@ -220,7 +220,7 @@ alone cannot change a deployment ceiling.
 
 Read-only remote cache access is an explicit profile opt-in. It permits authorized
 verified-default-branch memo, artifact and dependency-cache reads. Publication
-has its own policy and accounting. Pipeline binaries stay in the local cache.
+has its own policy and accounting.
 See [data uploads](data-uploads.md) and [caching](caching.md).
 
 ## What prunes automatically

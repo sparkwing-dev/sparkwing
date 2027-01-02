@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
@@ -30,6 +31,8 @@ func TestNodeExecutorCarriesConstructedIdentityThroughHello(t *testing.T) {
 		t.Fatal("execution sent no hello")
 	}
 	hello := (*processes)[0].requests[0]
+	// safety: the executor adds the sealed code answer to the binding it was given.
+	constructed.RouteBinding.CodeNameUnknown = runspec.CodeBeforeNaming
 	if hello.Op != nodewire.OpHello || hello.Engine == nil || hello.Engine.Version != input.Engine.Identity.Version || !reflect.DeepEqual(hello.Runner, &runner) || !reflect.DeepEqual(hello.Binding, &constructed.RouteBinding) {
 		t.Fatalf("hello changed the execution identity: %+v", hello)
 	}

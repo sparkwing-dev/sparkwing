@@ -120,6 +120,7 @@ func (h *nodeExecutor) withProcess(ctx context.Context, input NodeInput, spec ru
 	} else if input.RouteBinding.Routes.Bearer != "" {
 		return errors.New("SDK evaluation requires a fresh process binding factory")
 	}
+	input.RouteBinding.CodeName, input.RouteBinding.CodeNameUnknown = spec.Resolved.Code.Columns()
 	process, err = h.deps.Start(ctx, input, ExecutorActivity{})
 	if err != nil {
 		return err

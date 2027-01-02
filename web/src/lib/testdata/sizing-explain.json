@@ -62,8 +62,7 @@
       "cores": 0,
       "memory_bytes": 0,
       "eligible": false,
-      "applied": false,
-      "detail": "Charged while a structurally changed version re-measures its own samples."
+      "applied": false
     },
     {
       "step": "cold_start",

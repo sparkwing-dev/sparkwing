@@ -462,8 +462,6 @@ describe("parseLogLines on CLI output", () => {
       `${cyan}────────────── STEP: init ──────────────${reset}`,
       "prepare    main@af1a99c",
       "compile    pipeline: release (yaml + jobs/)",
-      "compile    cache miss: 2787c952 -- compiling",
-      "compile    cached at: /Users/test/.sparkwing/cache/2787c952/sparkwing-pipeline",
       `${green}✓ init ${dim}─────────────────────────────────${reset}`,
       "current  v0.15.0",
       "new      v0.15.1",

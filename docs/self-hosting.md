@@ -666,10 +666,7 @@ admission; it does not isolate jobs. Keep machines that serve untrusted branches
 apart from pools that hold deployment secrets. GitHub documents the same risk
 for [persistent self-hosted runners](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners).
 
-A cached pipeline binary runs only as a private copy whose bytes matched the
-digest recorded when it was compiled. Jobs on a shared runner run under the
-runner's account and can rewrite both the binary and its digest, so the check
-catches corruption rather than tampering on a persistent machine runner. Builds
+Builds
 on a host the run's owner does not own set
 `GOENV=off`. A run's submitted environment reaches the runner only under names
 the runner's own `run.submit_env_allow` lists; see
@@ -720,7 +717,7 @@ that invoke it.
 The final storage path uses controller-authorized signed `/data` transfers and
 logical records. It has no cache pod, Git mirror proxy or cache-service token.
 The storage owner selects filesystem or object storage and verifies bytes before
-publication. Local pipeline binaries stay in the machine's binary cache.
+publication.
 
 Native backend and deployment wiring remains an integration requirement. See
 [data uploads](data-uploads.md) and [caching](caching.md).

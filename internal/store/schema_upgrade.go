@@ -53,6 +53,11 @@ const (
 	activeConcurrencyIndex = `CREATE INDEX idx_runs_active_concurrency ON runs(team,concurrency_repository,pipeline,concurrency_ref,number DESC) WHERE concurrency_ref<>'' AND cancel_requested_at IS NULL AND finished_at IS NULL`
 )
 
+const (
+	schema59Digest = "5ac3f68d0aee069af282ec0f6b1f80e44964803b47823223fe81e80b8dec777a"
+	codeNameIndex  = `CREATE INDEX idx_runs_code_name ON runs(team,id,code_name,code_name_unknown)`
+)
+
 const machineRunArrivalsDDL = `CREATE TABLE local_machine_run_arrivals (
     run_id TEXT NOT NULL PRIMARY KEY CHECK(run_id <> ''),
     first_request BIGINT NOT NULL UNIQUE CHECK(first_request > 0),
@@ -195,6 +200,18 @@ var schemaUpgrades = []schemaUpgrade{
 		`ALTER TABLE runs ADD COLUMN concurrency_repository TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN concurrency_ref TEXT NOT NULL DEFAULT ''`,
 		activeConcurrencyIndex,
+	}},
+	{from: 59, release: "schema 59", digest: schema59Digest, statements: []string{
+		`ALTER TABLE runs ADD COLUMN code_name TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN code_name_unknown TEXT NOT NULL DEFAULT ''`,
+		codeNameIndex,
+		`UPDATE runs SET code_name_unknown='the run''s plan was sealed before code was named' WHERE sealed_at IS NOT NULL`,
+		`UPDATE runs SET code_name_unknown='the run ended before its code was named' WHERE sealed_at IS NULL AND finished_at IS NOT NULL`,
+	}, postgresStatements: []string{
+		`ALTER TABLE runs ADD COLUMN code_name TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN code_name_unknown TEXT NOT NULL DEFAULT ''`,
+		`UPDATE runs SET code_name_unknown='the run''s plan was sealed before code was named' WHERE sealed_at IS NOT NULL`,
+		`UPDATE runs SET code_name_unknown='the run ended before its code was named' WHERE sealed_at IS NULL AND finished_at IS NOT NULL`,
 	}},
 }
 

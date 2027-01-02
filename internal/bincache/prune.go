@@ -51,12 +51,8 @@ func ScanCache() ([]CacheEntry, error) {
 		if !de.IsDir() {
 			continue
 		}
-		managed, entryErr := PipelineEntry(de.Name())
-		if entryErr != nil {
-			continue
-		}
 		entry := CacheEntry{Key: de.Name(), Dir: filepath.Join(root, de.Name())}
-		if fi, err := os.Stat(managed.binaryPath()); err == nil {
+		if fi, err := os.Stat(filepath.Join(entry.Dir, executableName)); err == nil {
 			entry.Bytes = fi.Size()
 			if dirInfo, infoErr := de.Info(); infoErr == nil {
 				entry.LastUsed = dirInfo.ModTime()
@@ -75,11 +71,7 @@ func sortCacheEntries(entries []CacheEntry) {
 }
 
 func PruneToLimits(ctx context.Context, maxBytes int64, maxEntries int, removeAll bool) (PruneResult, error) {
-	return pruneToLimitsAtRoot(ctx, "", maxBytes, maxEntries, removeAll)
-}
-
-func pruneToLimitsAtRoot(ctx context.Context, root string, maxBytes int64, maxEntries int, removeAll bool) (PruneResult, error) {
-	status, err := statusForLimits(ctx, root)
+	status, err := statusForLimits(ctx, "")
 	if err != nil {
 		return PruneResult{}, err
 	}
@@ -101,7 +93,6 @@ func pruneToLimitsAtRoot(ctx context.Context, root string, maxBytes int64, maxEn
 		return PruneResult{GoalSatisfied: !status.DiscoveryExhausted, WorkBoundExhausted: status.DiscoveryExhausted}, nil
 	}
 	result, err := pruneForLimits(ctx, PruneOptions{
-		Root:           root,
 		RemoveBytes:    bytesGoal,
 		ReclaimEntries: entriesGoal,
 		MaxEntries:     count,
@@ -113,31 +104,9 @@ func pruneToLimitsAtRoot(ctx context.Context, root string, maxBytes int64, maxEn
 	return result, err
 }
 
-// Limits are the pipeline binary cache ceilings. Zero disables one.
 type Limits struct {
 	MaxBytes   int64
 	MaxEntries int
-}
-
-func automaticLimits(root string) (Limits, error) {
-	// safety: shared writers do not own retention policy or the owner's configuration.
-	root = filepath.Dir(root)
-	resolved, err := filepath.EvalSymlinks(root)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return Limits{}, err
-	}
-	home, err := filepath.EvalSymlinks(SparkwingHome())
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return Limits{}, err
-	}
-	relative, err := filepath.Rel(SparkwingHome(), root)
-	if err != nil {
-		return Limits{}, err
-	}
-	if resolved != "" && resolved != filepath.Join(home, relative) {
-		return Limits{}, nil
-	}
-	return ConfiguredLimits()
 }
 
 type cacheConfigFile struct {
@@ -145,9 +114,6 @@ type cacheConfigFile struct {
 	MaxEntries *int   `yaml:"max_entries"`
 }
 
-// ConfiguredLimits reads cache.max_bytes and cache.max_entries from
-// config.yaml, defaulting each one the file leaves unset. A value that does
-// not parse is an error naming the file and key.
 func ConfiguredLimits() (Limits, error) {
 	limits := Limits{MaxBytes: defaultMaxCacheBytes, MaxEntries: defaultMaxCacheEntries}
 	var raw cacheConfigFile

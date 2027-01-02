@@ -19,7 +19,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/pkg/projectconfig"
 )
 
-// LocalRegistration binds a checkout's selected project to captured private inputs.
 type LocalRegistration struct {
 	Pipeline     string                `json:"pipeline"`
 	ScheduleName string                `json:"schedule_name"`
@@ -30,7 +29,6 @@ type LocalRegistration struct {
 
 var localScheduleID = regexp.MustCompile(`^crn_[a-f0-9]{12}$`)
 
-// ReadLocalRegistration loads one schedule's host-owned intake inputs.
 func ReadLocalRegistration(ctx context.Context, home, id string) (_ LocalRegistration, err error) {
 	var result LocalRegistration
 	if err := context.Cause(ctx); err != nil {
@@ -54,7 +52,6 @@ func ReadLocalRegistration(ctx context.Context, home, id string) (_ LocalRegistr
 	return result, nil
 }
 
-// RegisterLocal uses the supplied declaration set without withdrawing unselected schedules.
 func (s *Service) RegisterLocal(ctx context.Context, input controllerwire.LocalScheduleRegistration, prove Prover, capture func(context.Context, []string) (runspec.EnvSnapshot, error), commit func(context.Context, []store.CronSchedule, LocalRegistration, bool) (ArmReport, error)) (_ ArmReport, err error) {
 	if s.Side != "local" || !filepath.IsAbs(input.RepoPath) || input.Project == nil || capture == nil || (input.Mode != controllerwire.ScheduleReplace && input.Mode != controllerwire.ScheduleUpsert) || (!input.Prove && !input.Follow) {
 		return ArmReport{}, errors.New("invalid local schedule registration")
@@ -162,7 +159,6 @@ func writeLocalRegistration(ctx context.Context, home, id string, registration L
 	return os.Rename(file, filepath.Join(directory, id+".json"))
 }
 
-// WithLocalLock serializes local edits with registration and schedule evaluation.
 func (s *Service) WithLocalLock(ctx context.Context, edit func() error) error {
 	if err := context.Cause(ctx); err != nil {
 		return err

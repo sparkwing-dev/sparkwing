@@ -22,13 +22,11 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
-// SelectedConfig retains the execution commit's configuration for located settings resolution.
 type SelectedConfig struct {
 	*projectconfig.Config
 	Raw []byte
 }
 
-// Project returns the parsed project, including when its file was absent.
 func (c *SelectedConfig) Project() *projectconfig.Config {
 	if c == nil {
 		return nil
@@ -36,7 +34,6 @@ func (c *SelectedConfig) Project() *projectconfig.Config {
 	return c.Config
 }
 
-// Select resolves the execution commit, reads its configuration for the pipeline's code pin and resolves the code commit.
 func Select(ctx context.Context, spec Spec, pipeline string, git runspec.Git, code runspec.Source, override string, options Options) (runspec.Git, runspec.Source, *SelectedConfig, error) {
 	repository := git.Repository.Display
 	if repository == "" {

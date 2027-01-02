@@ -265,6 +265,11 @@ func TestTenantSQLScope_EveryTenantTableStatementCarriesTheKey(t *testing.T) {
 			"INSERT INTO run_event_counters(team,run_id,event_count,event_bytes) SELECT team,id,event_count,event_bytes FROM runs WHERE event_count<>0 OR event_bytes<>0 ON CONFLICT(team,run_id) DO NOTHING" {
 			continue
 		}
+		// safety: the schema 60 upgrade records one fixed reason on every team's settled runs inside the migration.
+		if stmt.key == "var schemaUpgrades" && (stmt.text == "UPDATE runs SET code_name_unknown='the run''s plan was sealed before code was named' WHERE sealed_at IS NOT NULL" ||
+			stmt.text == "UPDATE runs SET code_name_unknown='the run ended before its code was named' WHERE sealed_at IS NULL AND finished_at IS NOT NULL") {
+			continue
+		}
 		if len(tables) == 1 && strings.HasPrefix(strings.ToUpper(strings.TrimSpace(stmt.text)), "SELECT ") && len(unscopedSubqueries(stmt.text)) == 0 {
 			if _, ok := reviewedUpgradeBackfillSQL[stmt.key+"|"+tables[0]]; ok {
 				seen["backfill "+stmt.key+"|"+tables[0]] = true

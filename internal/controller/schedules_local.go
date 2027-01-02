@@ -17,7 +17,7 @@ import (
 )
 
 // LocalScheduleProver compiles selected checkout code with captured host inputs.
-type LocalScheduleProver func(context.Context, string, string, []string) (crons.Proof, error)
+type LocalScheduleProver func(context.Context, string, string, []string) (func() error, error)
 
 // LocalScheduleEnvironments retains and verifies private schedule inputs.
 type LocalScheduleEnvironments interface {
@@ -54,7 +54,7 @@ func (s *Server) handleRegisterLocalSchedules(w http.ResponseWriter, r *http.Req
 	if err := decodeEngineRequest(r, &input); err != nil {
 		return err
 	}
-	report, err := service.RegisterLocal(r.Context(), input, func(ctx context.Context, root, pipeline string) (crons.Proof, error) {
+	report, err := service.RegisterLocal(r.Context(), input, func(ctx context.Context, root, pipeline string) (func() error, error) {
 		return s.proveScheduleEntry(ctx, root, pipeline, input.Environment)
 	}, s.localScheduleEnvironments.Capture, func(ctx context.Context, rows []store.CronSchedule, registration crons.LocalRegistration, replace bool) (crons.ArmReport, error) {
 		return s.commitLocalSchedules(ctx, a, input.RepoPath, rows, registration, replace)
@@ -99,7 +99,7 @@ func (s *Server) handlePinLocalSchedule(w http.ResponseWriter, r *http.Request, 
 			if readErr != nil {
 				return readErr
 			}
-			_, err = service.Lock(r.Context(), row.ID, func(ctx context.Context, root, pipeline string) (crons.Proof, error) {
+			_, err = service.Lock(r.Context(), row.ID, func(ctx context.Context, root, pipeline string) (func() error, error) {
 				return s.proveScheduleEntry(ctx, root, pipeline, environment)
 			})
 		}
@@ -137,10 +137,10 @@ func (s *Server) handleTickLocalSchedules(w http.ResponseWriter, r *http.Request
 	return nil
 }
 
-func (s *Server) proveScheduleEntry(ctx context.Context, root, pipeline string, environment []string) (crons.Proof, error) {
-	proof, err := s.localScheduleProver(ctx, root, pipeline, environment)
+func (s *Server) proveScheduleEntry(ctx context.Context, root, pipeline string, environment []string) (func() error, error) {
+	release, err := s.localScheduleProver(ctx, root, pipeline, environment)
 	if err != nil {
-		return proof, &apierr.Error{Code: apierr.PlanFailed, Message: "cannot prepare schedule pipeline " + pipeline + ": " + err.Error() + "; repair the pipeline and re-run `sparkwing schedules install`, or use `--no-prove` to register following source without preparation"}
+		return release, &apierr.Error{Code: apierr.PlanFailed, Message: "cannot prepare schedule pipeline " + pipeline + ": " + err.Error() + "; repair the pipeline and re-run `sparkwing schedules install`, or use `--no-prove` to register following source without preparation"}
 	}
-	return proof, nil
+	return release, nil
 }

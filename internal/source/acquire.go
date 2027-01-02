@@ -19,7 +19,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
-// Acquire installs the acquired checkout with its verified selected engine.
 func Acquire(ctx context.Context, spec Spec, options Options) (entry *Entry, err error) {
 	if err := context.Cause(ctx); err != nil {
 		return nil, err
@@ -97,7 +96,6 @@ func Acquire(ctx context.Context, spec Spec, options Options) (entry *Entry, err
 	started = time.Now()
 	command, err := install(gotoolchain.WithSession(ctx, environment, nil), entry.Engine, engine.SDKInstallRequest{
 		Directory: entry.pipelineCheckout, PipelineDir: relative, SDK: options.SDK, Environment: environment, Masker: options.Base.Masker,
-		NoBincache: spec.NoBincache, HashAllFiles: spec.HashAllFiles,
 	})
 	if err != nil {
 		options.recordTiming(ctx, "sdk_install", started, false, false, command.Cache)
@@ -125,6 +123,7 @@ func Acquire(ctx context.Context, spec Spec, options Options) (entry *Entry, err
 		return entry, err
 	}
 	entry.Command = append([]string{}, command.Command...)
+	entry.Code = command.Code
 	if options.Prepared != nil && options.Prepared.Publish {
 		started = time.Now()
 		publishErr := options.Prepared.publish(ctx, spec, options, entry)
@@ -136,7 +135,6 @@ func Acquire(ctx context.Context, spec Spec, options Options) (entry *Entry, err
 	return entry, nil
 }
 
-// RecordTiming emits a stage boundary through process logs and the host's run-log adapter.
 func (o Options) RecordTiming(ctx context.Context, stage string, started time.Time, success, reused bool) {
 	o.recordTiming(ctx, stage, started, success, reused, nil)
 }

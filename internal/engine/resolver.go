@@ -32,7 +32,6 @@ func defaultCacheDirectory() (string, error) {
 	return filepath.Join(p.Root, "engines"), nil
 }
 
-// NewResolver initializes private machine storage and host-owned transport.
 func NewResolver(config Config) (*Resolver, error) {
 	var err error
 	if config.TrustedKeys == nil {
@@ -81,7 +80,6 @@ func NewResolver(config Config) (*Resolver, error) {
 	return &Resolver{config: config, installed: installedExecutable, stamp: defaultStamper}, nil
 }
 
-// Resolve obtains the exact pin's permitted executable, including on a warm cache.
 func (r *Resolver) Resolve(ctx context.Context, pin engineid.Pin, target releaseasset.Target) (Resolved, error) {
 	if pin.Replacement != "" {
 		return r.replacementEngine(ctx, pin, target)
@@ -93,7 +91,6 @@ func (r *Resolver) Resolve(ctx context.Context, pin engineid.Pin, target release
 	return r.resolve(ctx, engineid.Identity{Pin: pin, Version: version}, target)
 }
 
-// EngineVersion resolves a pin through signed SDK and engine policy without downloading executables.
 func (r *Resolver) EngineVersion(ctx context.Context, pin engineid.Pin) (string, error) {
 	version, err := SDKVersionForPin(pin)
 	if err != nil {
@@ -113,14 +110,9 @@ func (r *Resolver) EngineVersion(ctx context.Context, pin engineid.Pin) (string,
 	return SelectEngine(policy.Index, sdk, time.Now())
 }
 
-// Ensure binds another machine's executable to the accepted portable identity.
-// A configured local build directory can retain the exact accepted Go replacement
-// engine after the installed CLI changes; new resolutions still use the installed CLI.
 func (r *Resolver) Ensure(ctx context.Context, identity engineid.Identity, target releaseasset.Target) (Resolved, error) {
 	if identity.Pin.Replacement != "" {
 		retained := r.retainedPath(identity, target)
-		// perf: the accepted digest names its retained copy, so a warm attempt verifies that copy alone instead of
-		// also comparing it byte for byte with the installed CLI.
 		if retained != "" {
 			if resolved, err := replacementEngineAt(ctx, identity.Pin, target, retained, identity.ManifestDigest, r.stamper()); err == nil && resolved.Identity == identity {
 				return resolved, nil
@@ -158,7 +150,6 @@ func (r *Resolver) Ensure(ctx context.Context, identity engineid.Identity, targe
 	return r.resolve(ctx, identity, target)
 }
 
-// safety: read on each check, so the kill switch and the host default apply without restarting the process.
 func (r *Resolver) stamper() fileStamper {
 	if fullVerificationForced(r.config.FullVerify) {
 		return nil
@@ -319,7 +310,6 @@ func verifyCachedRecord(version string, target releaseasset.Target, executable s
 	return verifiedRelease(version, target, bundle, keys, asset, err)
 }
 
-// storeVerified publishes a complete verified cache entry by an atomic directory rename.
 func (r *Resolver) storeVerified(ctx context.Context, pin engineid.Pin, release VerifiedRelease) (resolved Resolved, result error) {
 	if err := ctx.Err(); err != nil {
 		return Resolved{}, err
@@ -328,8 +318,6 @@ func (r *Resolver) storeVerified(ctx context.Context, pin engineid.Pin, release 
 	if !releaseVersion(version) || release.asset.Name() == "" {
 		return Resolved{}, integrity(fmt.Errorf("release capability does not match SDK pin"))
 	}
-	// perf: a VerifiedRelease is VerifyRelease's result, so trusting every key it was checked under stands in
-	// for hashing and verifying its 70 MB again, which cost ~0.4s on every first run.
 	for _, key := range release.keys {
 		if !slices.ContainsFunc(r.config.TrustedKeys, func(trusted ed25519.PublicKey) bool { return trusted.Equal(key) }) {
 			return Resolved{}, integrity(fmt.Errorf("release was verified under a key this resolver does not trust"))

@@ -63,9 +63,6 @@ func TestBuildReceipt_SuccessRun(t *testing.T) {
 	if r.Steps[0].Outcome != "success" || r.Steps[0].DurationMS != 5000 {
 		t.Fatalf("step[0] = %+v", r.Steps[0])
 	}
-	if r.Identity.PipelineVersionHash == "" || !strings.HasPrefix(r.Identity.PipelineVersionHash, "sha256:") {
-		t.Fatalf("pipeline_version_hash empty / wrong prefix: %q", r.Identity.PipelineVersionHash)
-	}
 	if r.Identity.InputsHash == "" || r.Identity.PlanHash == "" {
 		t.Fatalf("identity hashes incomplete: %+v", r.Identity)
 	}

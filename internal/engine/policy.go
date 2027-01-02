@@ -23,7 +23,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
-// VerifyIndex checks signature and policy invariants before accepting authority.
 func VerifyIndex(signed SignedIndex, now time.Time, keys []ed25519.PublicKey) (VerifiedIndex, error) {
 	if !releaseasset.ManifestSignedBy(keys, signed.Body, signed.Signature) {
 		return VerifiedIndex{}, integrity(fmt.Errorf("version index signature is invalid"))
@@ -123,10 +122,8 @@ func validateRestriction(r Restriction, p VersionIndex, minimum bool) error {
 	return nil
 }
 
-// PolicyRefreshHint names the command that caches a verified version policy for local runs.
 const PolicyRefreshHint = "Run `sparkwing update` to cache the signed version policy."
 
-// Policy returns an independent policy snapshot.
 func (v VerifiedIndex) Policy() VersionIndex {
 	p := v.index
 	p.Versions = append([]engineid.VersionInfo(nil), p.Versions...)
@@ -144,25 +141,20 @@ func (v VerifiedIndex) Policy() VersionIndex {
 	return p
 }
 
-// Development reports that the host build disabled release-policy enforcement.
 func (v VerifiedIndex) Development() bool { return v.development }
 
-// Offline reports local execution without a cached verified policy.
 func (v VerifiedIndex) Offline() bool { return v.offline }
 
-// Evaluate applies signed restrictions without treating age as a revocation.
 func Evaluate(index VerifiedIndex, version string, now time.Time) ([]engineid.Notice, error) {
 	if index.offline {
 		return nil, nil
 	}
-	// safety: a release newer than the never-refreshed cache cannot be restricted by it.
 	if index.localCache && !slices.ContainsFunc(index.index.Versions, func(v engineid.VersionInfo) bool { return v.Version == version }) {
 		return []engineid.Notice{{Kind: engineid.NoticePolicyUnavailable, Version: version, Reason: "The cached version policy does not list this release; local-only execution continues without policy enforcement.", Hint: PolicyRefreshHint}}, nil
 	}
 	return evaluate(index, version, now, UpgradeCommand)
 }
 
-// EvaluateRunner uses runner repair guidance while leaving claim renewals to their owner.
 func EvaluateRunner(index VerifiedIndex, version string, now time.Time) ([]engineid.Notice, error) {
 	notices, err := evaluate(index, version, now, runnerHint)
 	var api *apierr.Error

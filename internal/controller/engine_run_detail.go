@@ -99,6 +99,7 @@ func runDetailResponse(target capability.Target, facts RunStatusFacts) (controll
 		Logs:        append([]blob.LogSubject{}, facts.Logs...),
 		Notices:     append([]engineid.Notice{}, facts.Notices...), StartedAt: run.StartedAt,
 		FinishedAt: run.FinishedAt, CancelRequestedAt: run.CancelRequestedAt,
+		CodeName: run.CodeName, CodeNameUnknown: run.CodeNameUnknown,
 	}
 	if !run.CreatedAt.IsZero() {
 		detail.CreatedAt = &run.CreatedAt
@@ -113,6 +114,12 @@ func runDetailResponse(target capability.Target, facts RunStatusFacts) (controll
 		detail.Inputs = run.Display()
 		identity := run.Spec.Resolved.Engine
 		detail.Engine = &identity
+		for _, argument := range run.Spec.Resolved.ArgumentDeclarations {
+			if argument.Secret {
+				argument.Default = nil
+			}
+			detail.ArgumentDeclarations = append(detail.ArgumentDeclarations, argument)
+		}
 		if !run.Spec.SealedAt.IsZero() {
 			detail.SealedAt = &run.Spec.SealedAt
 		}

@@ -9,7 +9,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
-// ResolveRevisions separates ref intent from the execution and pipeline commits.
 func ResolveRevisions(ctx context.Context, git runspec.Git, code runspec.Source, override string, lookup func(string) (string, error)) (runspec.Git, runspec.Source, error) {
 	resolve := func(ref string) (string, error) {
 		if err := ctx.Err(); err != nil {

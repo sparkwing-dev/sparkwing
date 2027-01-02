@@ -82,7 +82,6 @@ function health(over: Partial<CronHealth> = {}): CronHealth {
     locked: 0,
     following: 3,
     ahead: 0,
-    missing_binary: 0,
     stale_override: 0,
     detail: "3 schedules armed on this host",
     remedy: "",
@@ -336,10 +335,6 @@ describe("lockBadge", () => {
       tone: "warning",
       label: "dirty",
     });
-    assert.deepEqual(lockBadge({ ...lock, state: "missing" }), {
-      tone: "danger",
-      label: "missing",
-    });
   });
 
   it("calls an unpinned schedule follows, whatever it carries", () => {
@@ -370,11 +365,10 @@ describe("lockNote", () => {
   it("says what each state runs, and what to run when it wants attention", () => {
     assert.match(lockNote({ ref: "", binary: "", digest: "", state: "follows" }), /compiles the checkout/);
     const pinned = { ref: "abc1234", binary: "/p", digest: "d", state: "pinned" as const };
-    assert.match(lockNote(pinned), /runs the pinned binary/);
+    assert.match(lockNote(pinned), /on that commit/);
     assert.doesNotMatch(lockNote(pinned), /schedules install/);
     assert.match(lockNote({ ...pinned, state: "ahead" }), /newer commits[\s\S]*schedules install/);
     assert.match(lockNote({ ...pinned, state: "dirty" }), /uncommitted edits[\s\S]*schedules install/);
-    assert.match(lockNote({ ...pinned, state: "missing" }), /fires nothing[\s\S]*schedules install/);
   });
 });
 
@@ -466,15 +460,6 @@ describe("declaredVsEffective", () => {
 });
 
 describe("healthBanner drift", () => {
-  it("calls a gone pinned binary a warning and carries the server's remedy", () => {
-    const banner = healthBanner(
-      health({ locked: 1, following: 2, missing_binary: 1, remedy: `1 pinned binary/binaries are gone; ${PIN_REMEDY}` }),
-    );
-    assert.equal(banner.tone, "warning");
-    assert.match(banner.headline, /pinned pipeline binary is gone/);
-    assert.match(banner.remedy, /schedules install/);
-  });
-
   it("warns when the checkout has moved past a pin", () => {
     const one = healthBanner(
       health({ locked: 2, ahead: 1, remedy: `1 schedule(s) are pinned behind the checkout; ${PIN_REMEDY}` }),
@@ -484,11 +469,6 @@ describe("healthBanner drift", () => {
     assert.match(one.remedy, /pin the checkout as it stands/);
     const many = healthBanner(health({ locked: 3, ahead: 2 }));
     assert.match(many.headline, /moved past 2 pins/);
-  });
-
-  it("prefers the gone binary over the pin the checkout has passed", () => {
-    const banner = healthBanner(health({ missing_binary: 1, ahead: 2, stale_override: 1 }));
-    assert.match(banner.headline, /binary is gone/);
   });
 
   it("names the schedule whose override went stale", () => {
@@ -521,7 +501,7 @@ describe("healthBanner drift", () => {
   });
 
   it("prefers a stopped tick over any pin drift it hides", () => {
-    const banner = healthBanner(health({ tick_stale: true, missing_binary: 1 }));
+    const banner = healthBanner(health({ tick_stale: true, ahead: 1 }));
     assert.match(banner.headline, /ticks have stopped/);
   });
 });

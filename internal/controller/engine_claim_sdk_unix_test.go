@@ -23,10 +23,8 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 	"github.com/sparkwing-dev/sparkwing/internal/nodehost"
-	"github.com/sparkwing-dev/sparkwing/internal/pipelineentry"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
 	"github.com/sparkwing-dev/sparkwing/internal/releaseasset"
-	"github.com/sparkwing-dev/sparkwing/internal/repos"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 	"github.com/sparkwing-dev/sparkwing/internal/settings"
@@ -50,16 +48,6 @@ func TestClaimedRunDescribesRepositoryExampleOverSDKPipes(t *testing.T) {
 	build.Env = append(gitcontrol.Env(os.Environ()), "GOWORK=off", "GOFLAGS=-buildvcs=false")
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build repository SDK: %v: %s", err, output)
-	}
-	doc, err := repos.Describe(t.Context(), pipelineentry.Binary(binary), root)
-	if err != nil {
-		t.Fatalf("plain describe: %v", err)
-	}
-	pipeline, found := doc.Declarations().Pipeline("Example")
-	if !found || !slices.ContainsFunc(pipeline.Args, func(arg nodewire.ArgumentDescription) bool {
-		return arg.Name == "fail-once" && arg.Type == "bool" && !arg.Required
-	}) {
-		t.Fatalf("repository example must declare the optional retry probe: %+v", pipeline)
 	}
 	_, handler, bearer := controller.EngineClaimHTTPFixture(t, []capability.Grant{capability.NodesClaim})
 	response := controller.EngineClaimHTTP(t, handler, bearer, "POST", "/api/v1/runners/claim", `{"runner_version":"v1.2.3","kinds":["node"]}`, 200)
@@ -91,6 +79,12 @@ func TestClaimedRunDescribesRepositoryExampleOverSDKPipes(t *testing.T) {
 	}, nodehost.PlanningInput{})
 	if err != nil {
 		t.Fatalf("run-path describe: %v", err)
+	}
+	pipeline, found := prepared.Declarations.Declarations().Pipeline("Example")
+	if !found || !slices.ContainsFunc(pipeline.Args, func(arg nodewire.ArgumentDescription) bool {
+		return arg.Name == "fail-once" && arg.Type == "bool" && !arg.Required
+	}) {
+		t.Fatalf("repository example must declare the optional retry probe: %+v", pipeline)
 	}
 	if prepared.Description.Name != "Example" || len(prepared.Description.Args) != len(pipeline.Args) || prepared.Args["secret-name"] != "EXAMPLE_GATE_SECRET" {
 		t.Fatalf("run-path description: %+v", prepared)

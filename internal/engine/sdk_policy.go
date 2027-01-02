@@ -12,7 +12,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
-// SelectSDK selects an explicit SDK release or the newest permitted language entry.
 func SelectSDK(index VerifiedIndex, language engineid.SDKKind, version string, now time.Time) (SDKRelease, []engineid.Notice, error) {
 	if index.offline {
 		return SDKRelease{}, nil, &apierr.Error{Code: hosterr.Unavailable, Message: "No verified SDK-to-engine mapping is cached", Hint: PolicyRefreshHint}
@@ -57,7 +56,6 @@ func sdkRestrictionError(sdk SDKRelease) error {
 	return api
 }
 
-// SelectEngine chooses the newest permitted engine accepting the SDK entry's protocol.
 func SelectEngine(index VerifiedIndex, sdk SDKRelease, now time.Time) (string, error) {
 	version := ""
 	var prohibited error

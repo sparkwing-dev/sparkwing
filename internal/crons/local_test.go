@@ -22,7 +22,7 @@ func localRegistrationFixture(t *testing.T) (*harness, controllerwire.LocalSched
 	t.Helper()
 	h := newHarness(t, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	h.svc.Side = "local"
-	root := writeRepo(t, "local", twoSidedRepo)
+	root := gitRepo(t, "local", twoSidedRepo)
 	project, err := projectconfig.Load(filepath.Join(root, ".sparkwing", "sparkwing.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +58,7 @@ func TestLocalRegistrationPersistsSelectedInputsAndPins(t *testing.T) {
 		t.Fatalf("register: %+v: %v", report, err)
 	}
 	first := report.Schedules[0]
-	if first.LockedBinary == "" || first.LockedDigest == "" {
+	if first.LockedRef == "" {
 		t.Fatal("missing proof pin")
 	}
 	registration, err := ReadLocalRegistration(t.Context(), h.home, first.ID)
@@ -89,7 +89,7 @@ func TestLocalRegistrationPersistsSelectedInputsAndPins(t *testing.T) {
 		t.Fatalf("unselected row withdrawn: %+v: %v", rows, err)
 	}
 	updated, err := h.svc.Schedules.GetCronSchedule(t.Context(), first.ID)
-	if err != nil || updated.LockedBinary != "" {
+	if err != nil || updated.LockedRef != "" {
 		t.Fatalf("follow retained pin: %+v: %v", updated, err)
 	}
 	if _, err := h.svc.Lock(t.Context(), first.ID, compiler.prove); err != nil {
@@ -167,33 +167,19 @@ func FuzzLocalRegistrationIdentityCannotEscapeHome(f *testing.F) {
 	})
 }
 
-func TestLocalRegistrationAndPinRetainProofUntilCopyAndReleaseOnFailure(t *testing.T) {
+func TestLocalRegistrationAndPinReleaseProofsOnFailure(t *testing.T) {
 	h, input := localRegistrationFixture(t)
 	compiler := newFakeCompiler(t)
 	released := 0
-	var sources []string
-	prove := func(ctx context.Context, root, pipeline string) (Proof, error) {
-		proof, err := compiler.prove(ctx, root, pipeline)
-		if err != nil {
-			return proof, err
+	prove := func(ctx context.Context, root, pipeline string) (func() error, error) {
+		if _, err := compiler.prove(ctx, root, pipeline); err != nil {
+			return nil, err
 		}
-		sources = append(sources, proof.Binary)
-		proof.Release = func() error { released++; return os.Remove(proof.Binary) }
-		return proof, nil
+		return func() error { released++; return nil }, nil
 	}
 	report, err := h.svc.RegisterLocal(t.Context(), input, prove, localCapture, nil)
 	if err != nil || len(report.Schedules) != 2 || released != 2 {
-		t.Fatalf("registration did not copy and release proofs: %+v %v releases=%d", report, err, released)
-	}
-	for _, row := range report.Schedules {
-		if _, err := os.Stat(row.LockedBinary); err != nil {
-			t.Fatal("proof released before pin copy:", err)
-		}
-	}
-	for _, source := range sources {
-		if _, err := os.Stat(source); !os.IsNotExist(err) {
-			t.Fatal("proof source survived release:", err)
-		}
+		t.Fatalf("registration did not release proofs: %+v %v releases=%d", report, err, released)
 	}
 	if _, err := h.svc.Lock(t.Context(), report.Schedules[0].ID, prove); err != nil || released != 3 {
 		t.Fatalf("pin proof lifecycle: %v releases=%d", err, released)
@@ -208,12 +194,11 @@ func TestLocalProofCleanupFailuresReachArmingAndPinning(t *testing.T) {
 	h, input := localRegistrationFixture(t)
 	compiler := newFakeCompiler(t)
 	want := errors.New("proof cleanup failed")
-	prove := func(ctx context.Context, root, pipeline string) (Proof, error) {
-		proof, err := compiler.prove(ctx, root, pipeline)
-		if err == nil {
-			proof.Release = func() error { return want }
+	prove := func(ctx context.Context, root, pipeline string) (func() error, error) {
+		if _, err := compiler.prove(ctx, root, pipeline); err != nil {
+			return nil, err
 		}
-		return proof, err
+		return func() error { return want }, nil
 	}
 	report, err := h.svc.RegisterLocal(t.Context(), input, prove, localCapture, nil)
 	if !errors.Is(err, want) || len(report.Schedules) != 2 {
@@ -240,7 +225,14 @@ func TestLocalRegistrationCommitFailureRestoresFiles(t *testing.T) {
 					t.Fatal(err)
 				}
 				for _, row := range report.Schedules {
-					for _, path := range []string{row.LockedBinary, filepath.Join(h.home, "schedule-registrations", row.ID+".json")} {
+					old := filepath.Join(h.svc.PinRoot, row.ID, "pipeline")
+					if err := os.MkdirAll(filepath.Dir(old), 0o700); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(old, []byte("old"), 0o700); err != nil {
+						t.Fatal(err)
+					}
+					for _, path := range []string{old, filepath.Join(h.home, "schedule-registrations", row.ID+".json")} {
 						data, err := os.ReadFile(path)
 						if err != nil {
 							t.Fatal(err)
@@ -249,7 +241,6 @@ func TestLocalRegistrationCommitFailureRestoresFiles(t *testing.T) {
 					}
 				}
 			}
-			compiler.revision++
 			input.Environment = []string{"CAPTURE=changed"}
 			refused := errors.New("registration transaction refused")
 			_, err := h.svc.RegisterLocal(t.Context(), input, compiler.prove, localCapture, func(context.Context, []store.CronSchedule, LocalRegistration, bool) (ArmReport, error) {
@@ -260,7 +251,7 @@ func TestLocalRegistrationCommitFailureRestoresFiles(t *testing.T) {
 			}
 			for _, entry := range input.Schedules {
 				id := scheduleID(input.RepoPath, entry.Pipeline, entry.Name)
-				for _, path := range []string{filepath.Join(h.svc.PinRoot, id, pinnedBinaryName), filepath.Join(h.home, "schedule-registrations", id+".json")} {
+				for _, path := range []string{filepath.Join(h.svc.PinRoot, id, "pipeline"), filepath.Join(h.home, "schedule-registrations", id+".json")} {
 					got, err := os.ReadFile(path)
 					if existing {
 						if err != nil || !bytes.Equal(got, before[path]) {

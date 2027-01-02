@@ -82,14 +82,12 @@ type HealthView struct {
 	Locked        int            `json:"locked"`
 	Following     int            `json:"following"`
 	Ahead         int            `json:"ahead"`
-	MissingBinary int            `json:"missing_binary"`
 	StaleOverride int            `json:"stale_override"`
 	Detail        string         `json:"detail"`
 	Remedy        string         `json:"remedy"`
 }
 
-// LockView retains source identity and binary integrity separately from the
-// observed pin state. Unpinned schedules leave the identity fields empty.
+// LockView retains the pinned source separately from the observed pin state.
 type LockView struct {
 	Ref    string `json:"ref"`
 	Binary string `json:"binary"`

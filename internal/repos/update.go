@@ -179,9 +179,9 @@ func updateRepo(ops Ops, dir, name string, cfg UpdateConfig) Verdict {
 	if err := ops.Bump(sparkwingDir, cfg.Target); err != nil {
 		return fail("bump pin: " + err.Error())
 	}
-	cfg.progress(name, "compiling pipelines after bump")
+	cfg.progress(name, "reading pipelines after bump")
 	if _, err := ops.Pipelines(sparkwingDir); err != nil {
-		return fail("compile after bump: " + err.Error())
+		return fail("read pipelines after bump: " + err.Error())
 	}
 
 	var diffs []PipelineDiff

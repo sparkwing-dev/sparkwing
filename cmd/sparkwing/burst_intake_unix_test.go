@@ -27,16 +27,17 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/deployment"
 	"github.com/sparkwing-dev/sparkwing/internal/deployment/deploymenttest"
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
+	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 	"github.com/sparkwing-dev/sparkwing/internal/nodehost"
-	"github.com/sparkwing-dev/sparkwing/internal/pipelineentry"
 	"github.com/sparkwing-dev/sparkwing/internal/procenv"
-	"github.com/sparkwing-dev/sparkwing/internal/repos"
+	"github.com/sparkwing-dev/sparkwing/internal/releaseasset"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 	"github.com/sparkwing-dev/sparkwing/internal/source"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
+	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
 const burstIntakeSecret = "requester-only-credential-7c5d1f"
@@ -318,8 +319,23 @@ func testBurstNativePreparation(t *testing.T, direct bool) {
 	if _, err := os.Stat(filepath.Join(entry.Directory, "..", ".env")); !os.IsNotExist(err) {
 		t.Fatalf("undeclared secret file reached executor checkout: %v", err)
 	}
-	description, err := repos.Describe(t.Context(), pipelineentry.Command(entry.Command), entry.Directory)
-	if err != nil || len(description.Declarations().Pipelines) != 1 || description.Declarations().Pipelines[0].Short != "edited SDK" || len(description.Declarations().Pipelines[0].Secrets) != 1 {
+	masker := secrets.NewMasker()
+	processes := nodehost.ProtocolSessionConfig{Environments: nodehost.SDKEnvironment{Base: procenv.Base{Captured: os.Environ(), Masker: masker}}}
+	inspected, err := nodehost.SDKPlanner{
+		Start: processes.StartPlanning, Masker: masker,
+		EnsureEngine: func(context.Context, engineid.Identity, releaseasset.Target) (engine.Resolved, error) {
+			return entry.Engine, nil
+		},
+		Log: func(context.Context, nodewire.FrameLog) error { return nil },
+	}.Inspect(t.Context(), nodehost.PlanningProcessInput{
+		Entry: entry, Entrypoint: "burst", Run: nodewire.RunContext{RunID: "inspection", Pipeline: "burst"},
+		Runner: nodewire.RunnerIdentity{Name: "local", Type: "local", Labels: []string{}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	description := inspected.Declarations
+	if len(description.Declarations().Pipelines) != 1 || description.Declarations().Pipelines[0].Short != "edited SDK" || len(description.Declarations().Pipelines[0].Secrets) != 1 {
 		t.Fatalf("uploaded edited SDK did not execute: %+v %v", description, err)
 	}
 }
@@ -524,7 +540,7 @@ func TestBurstNativePreparationRetainsAdvertisedRunOptions(t *testing.T) {
 		want int
 	}{{"front", 1}, {"back", -1}} {
 		t.Run(tc.mode, func(t *testing.T) {
-			inv, err := clisurface.Parse("sparkwing", []string{"run", "burst", "--no-bincache", "--hash-all-files", "--priority", tc.mode})
+			inv, err := clisurface.Parse("sparkwing", []string{"run", "burst", "--priority", tc.mode})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -533,7 +549,7 @@ func TestBurstNativePreparationRetainsAdvertisedRunOptions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !request.Request.Source.NoBincache || !request.Request.Source.HashAllFiles || request.Request.Options.Priority.Value != tc.want || request.Request.Options.Priority.Origin.Layer != runspec.LayerFlag {
+			if request.Request.Options.Priority.Value != tc.want || request.Request.Options.Priority.Origin.Layer != runspec.LayerFlag {
 				t.Fatalf("run options lost before intake: source=%+v priority=%+v", request.Request.Source, request.Request.Options.Priority)
 			}
 		})

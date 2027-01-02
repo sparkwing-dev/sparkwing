@@ -17,29 +17,16 @@ import (
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
-func TestPipelineShowRefusesUnusableSourceInsteadOfCachedMetadata(t *testing.T) {
-	for _, cached := range []bool{false, true} {
-		t.Run(map[bool]string{false: "cold", true: "stale"}[cached], func(t *testing.T) {
-			t.Setenv("SPARKWING_HOME", t.TempDir())
-			t.Setenv("XDG_CACHE_HOME", t.TempDir())
-			projectAt(t, "pipelines:\n  - name: deploy-prod\n    entrypoint: Deploy\n")
-			dir, err := findSparkwingDir()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if cached {
-				if err := storeDescribe(dir, "unrelated-source", presentationFixture(nodewire.PipelineDescription{Name: "Deploy", Args: []nodewire.ArgumentDescription{}})); err != nil {
-					t.Fatal(err)
-				}
-			}
-			var resultErr error
-			out := captureStdout(t, func() {
-				resultErr = runPipelineShowArgs([]string{"--pipeline=deploy-prod", "-o=json"})
-			})
-			if resultErr == nil || strings.TrimSpace(out) != "" {
-				t.Fatalf("unusable source returned a successful schema: output=%s error=%v", out, resultErr)
-			}
-		})
+func TestPipelineShowRefusesUnusableSource(t *testing.T) {
+	t.Setenv("SPARKWING_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	projectAt(t, "pipelines:\n  - name: deploy-prod\n    entrypoint: Deploy\n")
+	var resultErr error
+	out := captureStdout(t, func() {
+		resultErr = runPipelineShowArgs([]string{"--pipeline=deploy-prod", "-o=json"})
+	})
+	if resultErr == nil || strings.TrimSpace(out) != "" {
+		t.Fatalf("unusable source returned a successful schema: output=%s error=%v", out, resultErr)
 	}
 }
 

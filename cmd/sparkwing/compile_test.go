@@ -12,7 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sparkwing-dev/sparkwing/internal/bincache"
 	"github.com/sparkwing-dev/sparkwing/internal/testshell"
 )
 
@@ -42,63 +41,6 @@ func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestPipelineCacheKey_StableAcrossRuns(t *testing.T) {
-	pipDir := scaffoldPipelineRepo(t)
-	k1, err := bincache.PipelineCacheKey(pipDir)
-	if err != nil {
-		t.Fatalf("pipelineCacheKey: %v", err)
-	}
-	k2, err := bincache.PipelineCacheKey(pipDir)
-	if err != nil {
-		t.Fatalf("pipelineCacheKey (repeat): %v", err)
-	}
-	if k1 != k2 {
-		t.Fatalf("cache key should be stable: %q vs %q", k1, k2)
-	}
-	if len(k1) != 17 {
-		t.Fatalf("cache key should be 17 chars (two 8-hex segments + hyphen), got %d", len(k1))
-	}
-}
-
-func TestPipelineCacheKey_ChangesWhenPipelineSourceChanges(t *testing.T) {
-	pipDir := scaffoldPipelineRepo(t)
-	k1, _ := bincache.PipelineCacheKey(pipDir)
-
-	writeFile(t, filepath.Join(pipDir, "main.go"),
-		"package main\n\nfunc main() { println(\"hi\") }\n")
-
-	k2, _ := bincache.PipelineCacheKey(pipDir)
-	if k1 == k2 {
-		t.Fatal("cache key did not change after editing main.go")
-	}
-}
-
-func TestPipelineCacheKey_ChangesWhenReplaceTargetChanges(t *testing.T) {
-	pipDir := scaffoldPipelineRepo(t)
-	k1, _ := bincache.PipelineCacheKey(pipDir)
-
-	sdkFile := filepath.Join(filepath.Dir(pipDir), "sdk", "sdk.go")
-	writeFile(t, sdkFile, "package sdk\n\nconst Version = \"2\"\n// extra\n")
-
-	k2, _ := bincache.PipelineCacheKey(pipDir)
-	if k1 == k2 {
-		t.Fatal("cache key did not change after editing replace target")
-	}
-}
-
-func TestPipelineCacheKey_ReplaceTargetNonGoFilesBustCache(t *testing.T) {
-	pipDir := scaffoldPipelineRepo(t)
-	k1, _ := bincache.PipelineCacheKey(pipDir)
-
-	sdkReadme := filepath.Join(filepath.Dir(pipDir), "sdk", "README.md")
-	writeFile(t, sdkReadme, "hello world")
-
-	k2, _ := bincache.PipelineCacheKey(pipDir)
-	if k1 == k2 {
-		t.Fatalf("replace-target file change should bust cache (embedded assets count): %q vs %q", k1, k2)
 	}
 }
 
@@ -247,17 +189,5 @@ func TestResolveSparks_ProxyDown_FailsLoudly(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "--no-update") {
 		t.Fatalf("error should hint at --no-update, got: %v", err)
-	}
-}
-
-func TestPipelineCacheKey_PipelineDirTreatsAllFilesAsInputs(t *testing.T) {
-	pipDir := scaffoldPipelineRepo(t)
-	k1, _ := bincache.PipelineCacheKey(pipDir)
-
-	writeFile(t, filepath.Join(pipDir, "pipelines.yaml"), "pipelines: []\n")
-
-	k2, _ := bincache.PipelineCacheKey(pipDir)
-	if k1 == k2 {
-		t.Fatal("pipelines.yaml change should bust cache")
 	}
 }

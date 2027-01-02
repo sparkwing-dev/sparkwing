@@ -59,6 +59,7 @@ type preparedManifest struct {
 	CodeRoot      string
 	Main          string
 	DefaultBranch string
+	Code          json.RawMessage `json:"code,omitempty"`
 }
 
 func (p *Prepared) validate() error {
@@ -70,7 +71,6 @@ func (p *Prepared) validate() error {
 
 func preparedSource(spec Spec) Spec {
 	spec.Engine = nil
-	// safety: Only the effective checkout policy affects acquisition and its fingerprint.
 	policy := spec.Checkout.Policy
 	enabled := func(value *bool) bool { return value != nil && *value }
 	depth := checkoutDepth(policy)
@@ -86,8 +86,7 @@ func samePreparedSource(a, b Spec) bool {
 	return a.RepoKey == b.RepoKey && a.RemoteURL == b.RemoteURL && a.SHA == b.SHA &&
 		a.PipelineSHA == b.PipelineSHA && a.CommittedCheckout == b.CommittedCheckout &&
 		a.DefaultBranch == b.DefaultBranch && a.LocalCheckout == b.LocalCheckout &&
-		a.PipelineDir == b.PipelineDir && a.NoBincache == b.NoBincache &&
-		a.HashAllFiles == b.HashAllFiles && a.BundleDigest == b.BundleDigest &&
+		a.PipelineDir == b.PipelineDir && a.BundleDigest == b.BundleDigest &&
 		*a.Checkout.Policy.Depth == *b.Checkout.Policy.Depth &&
 		*a.Checkout.Policy.Tags == *b.Checkout.Policy.Tags &&
 		*a.Checkout.Policy.Submodules == *b.Checkout.Policy.Submodules &&
@@ -214,6 +213,7 @@ func (p *Prepared) publish(ctx context.Context, spec Spec, options Options, entr
 		return errors.New("prepared pipeline directory escapes its source")
 	}
 	manifest := preparedManifest{Inputs: inputs, Directory: directory, CodeRoot: "checkout", DefaultBranch: entry.DefaultBranch}
+	manifest.Code = entry.Code
 	if entry.pipelineCheckout != entry.checkoutDirectory {
 		manifest.CodeRoot = "code"
 	}
@@ -238,8 +238,6 @@ func (p *Prepared) publish(ctx context.Context, spec Spec, options Options, entr
 		return err
 	}
 	defer func() { err = errors.Join(err, archive.Close(), os.Remove(archive.Name())) }()
-	// safety: The payload digest covers every checkout/install byte, including local replaces,
-	// submodules, LFS objects and the separately pinned pipeline checkout.
 	digest := sha256.New()
 	gz := gzip.NewWriter(io.MultiWriter(archive, digest))
 	snapshot := sha256.New()
@@ -380,7 +378,12 @@ func (p *Prepared) restore(ctx context.Context, spec Spec, options Options) (ent
 	if err := json.Unmarshal(body, &manifest); err != nil {
 		return nil, errors.Join(blob.ErrIntegrity, err)
 	}
-	manifestKey, err := hashJSON(manifest.Inputs)
+	// safety: the key covers the stored bytes; decoding drops fields an older publisher wrote.
+	var written struct{ Inputs json.RawMessage }
+	if err := json.Unmarshal(body, &written); err != nil {
+		return nil, errors.Join(blob.ErrIntegrity, err)
+	}
+	manifestKey, err := hashJSON(written.Inputs)
 	if err != nil || manifest.Key != manifestKey || manifest.Inputs.Snapshot == "" {
 		return nil, blob.ErrIntegrity
 	}
@@ -418,7 +421,11 @@ func (p *Prepared) restore(ctx context.Context, spec Spec, options Options) (ent
 	if err != nil {
 		return nil, err
 	}
-	if currentKey != manifest.Key {
+	storedKey, err := hashJSON(manifest.Inputs)
+	if err != nil {
+		return nil, err
+	}
+	if currentKey != storedKey {
 		if hit.PreparedParent {
 			slog.InfoContext(ctx, "skipping parent preparation: environment or toolchain differs")
 		}
@@ -441,7 +448,7 @@ func (p *Prepared) restore(ctx context.Context, spec Spec, options Options) (ent
 		}
 		command = []string{node, filepath.Join(directory, manifest.Main)}
 	}
-	return &Entry{Engine: resolved, Directory: directory, Command: command, RepoKey: spec.RepoKey, SHA: spec.SHA, DefaultBranch: manifest.DefaultBranch, ownedDirectory: rootPath, cacheBytesFetched: fetched, checkoutDirectory: filepath.Join(rootPath, "checkout"), pipelineCheckout: filepath.Join(rootPath, manifest.CodeRoot)}, nil
+	return &Entry{Engine: resolved, Directory: directory, Command: command, Code: manifest.Code, RepoKey: spec.RepoKey, SHA: spec.SHA, DefaultBranch: manifest.DefaultBranch, ownedDirectory: rootPath, cacheBytesFetched: fetched, checkoutDirectory: filepath.Join(rootPath, "checkout"), pipelineCheckout: filepath.Join(rootPath, manifest.CodeRoot)}, nil
 }
 
 func extractPrepared(directory string) (err error) {

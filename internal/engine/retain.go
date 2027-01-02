@@ -13,7 +13,6 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/fssecure"
 )
 
-// RetainExecutable copies an executable into directory under its SHA-256, verifying acceptedBuild when supplied.
 func RetainExecutable(directory, executable, acceptedBuild string) (_, _ string, result error) {
 	dir := directory
 	if err := fssecure.EnsureDir(dir); err != nil {
@@ -80,7 +79,6 @@ func RetainExecutable(directory, executable, acceptedBuild string) (_, _ string,
 	return path, build, nil
 }
 
-// perf: comparing source and retained bytes lets the caller verify both with one digest and no staging write.
 func sameExecutableBytes(source, existing io.Reader) (bool, error) {
 	var a, b [32 * 1024]byte
 	for {

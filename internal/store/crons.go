@@ -83,13 +83,11 @@ type CronSchedule struct {
 	GitBranch string `json:"git_branch,omitempty"`
 	// Args are the CLI arguments the scheduled launch passes, keyed by
 	// flag name.
-	Args map[string]string `json:"args,omitempty"`
-	// LockedRef is the commit the schedule is pinned to, empty when it
-	// follows the checkout. LockedBinary and LockedDigest name the
-	// pipeline binary that pin resolved to and the cache digest it was
-	// built from.
-	LockedRef    string `json:"locked_ref,omitempty"`
+	Args      map[string]string `json:"args,omitempty"`
+	LockedRef string            `json:"locked_ref,omitempty"`
+	// LockedBinary is written by v0.99.0; read and ignored.
 	LockedBinary string `json:"locked_binary,omitempty"`
+	// LockedDigest is written by v0.99.0; read and ignored.
 	LockedDigest string `json:"locked_digest,omitempty"`
 	// Override is the host's edit of the declaration, nil when the
 	// schedule runs what the repository declares.
@@ -143,13 +141,10 @@ type CronOverride struct {
 	SetAt   time.Time         `json:"set_at"`
 }
 
-// CronLock pins a schedule to one commit and the pipeline binary built
-// from it. A zero CronLock unlocks the schedule, which then follows the
+// CronLock pins a schedule to one commit. A zero CronLock unlocks the schedule, which then follows the
 // checkout.
 type CronLock struct {
-	Ref    string `json:"ref,omitempty"`
-	Binary string `json:"binary,omitempty"`
-	Digest string `json:"digest,omitempty"`
+	Ref string `json:"ref,omitempty"`
 }
 
 // Declaration returns the cadence the repository declared, before any
@@ -349,7 +344,7 @@ VALUES (?, `+cronScheduleInsertPlaceholders+`)`,
 			id, sched.RepoPath, repository.Key, sched.GitHubInstallationID, sched.GitHubRepositoryID,
 			sched.Pipeline, sched.Name, sched.Cron, sched.TZ, sched.Overlap,
 			int64(sched.CatchUp), sched.Where, sched.GitBranch, args,
-			sched.LockedRef, sched.LockedBinary, sched.LockedDigest,
+			sched.LockedRef, "", "",
 			boolToInt(sched.Paused), 1,
 			armedAt.UnixNano(), sched.ArmedBy, now.UnixNano(), now.UnixNano(),
 			nullNanos(sched.LastFiredAt), sched.LastRunID, sched.LastOutcome,
@@ -365,13 +360,13 @@ VALUES (?, `+cronScheduleInsertPlaceholders+`)`,
 UPDATE cron_schedules
    SET repo_path = ?, repo_key = ?, github_installation_id = ?, github_repository_id = ?,
        cron = ?, tz = ?, overlap = ?, catch_up_ns = ?, where_ = ?, git_branch = ?, args = ?,
-       locked_ref = ?, locked_binary = ?, locked_digest = ?, declared = 1,
+       locked_ref = ?, locked_binary = '', locked_digest = '', declared = 1,
        armed_by = CASE WHEN armed_by = '' THEN ? ELSE armed_by END,
        updated_at = ?, next_due_at = ?
  WHERE team = ? AND id = ?`,
 		sched.RepoPath, repository.Key, sched.GitHubInstallationID, sched.GitHubRepositoryID,
 		sched.Cron, sched.TZ, sched.Overlap, int64(sched.CatchUp), sched.Where, sched.GitBranch, args,
-		sched.LockedRef, sched.LockedBinary, sched.LockedDigest, sched.ArmedBy,
+		sched.LockedRef, sched.ArmedBy,
 		now.UnixNano(), nullNanos(sched.NextDueAt), string(t.team), id,
 	); err != nil {
 		if isUniqueViolation(err) {
@@ -559,17 +554,16 @@ func (t *Tenant) SetCronScheduleNextDue(ctx context.Context, id string, next *ti
 	})
 }
 
-// SetCronScheduleLock pins a schedule to a commit and the pipeline
-// binary built from it, so an updated checkout cannot change what an
+// SetCronScheduleLock pins a schedule to a commit, so an updated checkout cannot change what an
 // unattended run executes. A zero [CronLock] unlocks the schedule,
 // which then follows the checkout again.
 func (t *Tenant) SetCronScheduleLock(ctx context.Context, id string, lock CronLock) error {
 	return t.s.inTx(ctx, func(tx *storeTx) error {
 		return updateCronScheduleTx(ctx, tx, id,
 			`UPDATE cron_schedules
-            SET locked_ref = ?, locked_binary = ?, locked_digest = ?, updated_at = ?
+            SET locked_ref = ?, locked_binary = '', locked_digest = '', updated_at = ?
           WHERE team = ? AND id = ?`,
-			lock.Ref, lock.Binary, lock.Digest, tx.now(ctx).UnixNano(), string(t.team), id)
+			lock.Ref, tx.now(ctx).UnixNano(), string(t.team), id)
 	})
 }
 

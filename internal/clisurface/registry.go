@@ -21,7 +21,6 @@ func Registry() []Command {
 			{Name: "dry-run"},
 		}},
 		{Path: "sparkwing cache", Flags: []Flag{}},
-		{Path: "sparkwing cache explain", Rules: []string{"Explain the .sparkwing directory found from the working directory or -C DIR. Every pipeline in a repository shares one binary, so the command takes no pipeline name."}, Flags: []Flag{}},
 		{Path: "sparkwing cache status", Flags: []Flag{
 			{Name: "all-entries"},
 			{Name: "docs"},
@@ -32,7 +31,7 @@ func Registry() []Command {
 			{Name: "all-entries"},
 			{Name: "docs"},
 		}},
-		{Path: "sparkwing cache warm", Rules: []string{"Build Go pipelines into the local binary cache or install TypeScript dependencies. Binary cache entries stay on this machine. JSON emits one preparation receipt; plain emits the prepared path.", "Go preparation uses the filtered install environment and masks compiler diagnostics. A failed build publishes no binary cache entry. Cached binaries retain the source, workspace dependencies and Go build settings that selected them."}, Flags: []Flag{
+		{Path: "sparkwing cache warm", Rules: []string{"Build Go pipelines or install TypeScript dependencies. JSON emits one preparation receipt; plain emits the prepared path.", "Go preparation uses the filtered install environment and masks compiler diagnostics."}, Flags: []Flag{
 			{Name: "clear-cache"},
 		}},
 		{Path: "sparkwing commands", Flags: []Flag{
@@ -471,8 +470,6 @@ func Registry() []Command {
 			{Name: "no-memo"},
 			{Name: "priority", Argument: "VALUE"},
 			{Name: "no-update"},
-			{Name: "no-bincache"},
-			{Name: "hash-all-files"},
 			{Name: "allow-unadmitted"},
 			{Name: "dry-run"},
 			{Name: "allow-risk", Argument: "LABEL[,LABEL...]", Repeatable: true, CommaList: true},

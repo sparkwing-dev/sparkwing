@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"runtime"
 	"strconv"
 
 	"github.com/sparkwing-dev/sparkwing/internal/userconfig"
@@ -61,35 +60,4 @@ func (l RunnerLimits) systemdArguments() []string {
 		args = append(args, "--nice="+strconv.Itoa(l.Nice))
 	}
 	return args
-}
-
-// Matches reports whether two limit sets would bind a runner identically.
-func (l RunnerLimits) Matches(other RunnerLimits) bool {
-	return math.Abs(l.CPUCores-other.CPUCores) < 0.01 && l.MemoryBytes == other.MemoryBytes && l.Nice == other.Nice
-}
-
-// LocalRunnerAppliedLimits reads the limits the service manager set on the runner's own
-// cgroup, not its ancestors', so they compare directly with the limits it was started with.
-func LocalRunnerAppliedLimits(pid int) (RunnerLimits, bool) {
-	if runtime.GOOS != "linux" || pid <= 0 {
-		return RunnerLimits{}, false
-	}
-	dirs, err := newContainerSensor("/").v2Ancestry(strconv.Itoa(pid))
-	nice, ok := processNice("/", pid)
-	if err != nil || len(dirs) == 0 || !ok {
-		return RunnerLimits{}, false
-	}
-	quota, quotaErr := readCgroup(dirs[0], "cpu.max")
-	ceiling, ceilingErr := readCgroup(dirs[0], "memory.max")
-	if quotaErr != nil || ceilingErr != nil {
-		return RunnerLimits{}, false
-	}
-	limits := RunnerLimits{Nice: nice}
-	if cores, ok := parseCPUMax(quota); ok {
-		limits.CPUCores = cores
-	}
-	if memory, ok := parseMemMax(ceiling); ok {
-		limits.MemoryBytes = memory
-	}
-	return limits, true
 }

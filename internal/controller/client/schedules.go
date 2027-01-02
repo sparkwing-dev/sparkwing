@@ -274,7 +274,7 @@ func confirmsScheduleOverride(got controllerwire.OverrideView, want cronspec.Ove
 }
 
 func validScheduleHealth(h controllerwire.HealthView) bool {
-	for _, count := range []int{h.Schedules, h.Armed, h.Paused, h.Undeclared, h.Locked, h.Following, h.Ahead, h.MissingBinary, h.StaleOverride} {
+	for _, count := range []int{h.Schedules, h.Armed, h.Paused, h.Undeclared, h.Locked, h.Following, h.Ahead, h.StaleOverride} {
 		if count < 0 {
 			return false
 		}

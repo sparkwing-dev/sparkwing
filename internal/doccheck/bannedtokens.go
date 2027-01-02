@@ -108,7 +108,7 @@ var banned = []bannedPattern{
 		"the registry is browsed with `sparkwing examples`; `pipeline templates` is not a verb",
 	},
 	{
-		regexp.MustCompile(`--sw-(?:route|cache-from|pause-before|pause-after|pause-on-failure|ref|pipeline-ref|detached|workers|idempotency-key|request-id|verbose|start-at|stop-at|only|no-memo|priority|no-update|no-bincache|hash-all-files|allow-unadmitted|dry-run|allow-risk|index|run-handle-file)\b`),
+		regexp.MustCompile(`--sw-(?:route|cache-from|pause-before|pause-after|pause-on-failure|ref|pipeline-ref|detached|workers|idempotency-key|request-id|verbose|start-at|stop-at|only|no-memo|priority|no-update|allow-unadmitted|dry-run|allow-risk|index|run-handle-file)\b`),
 		"run and pipeline plan flags have no sw- prefix: --sw-dry-run is --dry-run and --sw-detached is --detach",
 	},
 	{

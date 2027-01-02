@@ -20,7 +20,7 @@ count, without retaining the signed URL or arbitrary transport error text.
 
 All physical keys are relative to the configured storage root. For
 `--cache-blob-store=s3://bucket/controller`, CAS blobs, artifact members and
-manifests, source bundles, pipeline binaries, staged uploads and logs live under
+manifests, source bundles, prepared pipelines, staged uploads and logs live under
 `controller/`. Records remain database rows referring to those bytes. S3 copy
 sources, signed downloads (including CloudFront), log listings and deletion use
 that same prefix. Set bucket measurement to the same URL and scope IAM object
@@ -284,22 +284,9 @@ Remote cache construction carries the authenticated team and full
 reads retain that exact authority. The returned record must match the selected
 team. The local ref never selects the remote default branch.
 
-Remote host construction must supply the live data binding. Local builds keep
-their machine's binary cache.
+Remote host construction must supply the live data binding.
 
-`bincache.SourceData` uploads source-bundle records with the exact uploader
-receipt and imports a working-tree snapshot by its sealed blob digest.
-It consumes the verified stream and closes it before Git opens the bundle.
-Import verifies the declared snapshot commit and refuses a symlinked pipeline
-directory. The checkout is published only after those checks pass. Failed
-transfers or imports remove staging and preserve an existing checkout.
-
-Source checkout acquisition belongs to `internal/source`. The obsolete
-`bincache` direct-fetch clients, credential exchange, SSH-key sweeper and
-checkout implementations are removed. The signed bundle importer retains only
-local Git commands. Those commands discard inherited Git routing, tracing and
-configuration controls. The snapshot baseline type remains for CLI capture.
-Its environment transport and remote adoption path are removed.
+Source checkout acquisition belongs to `internal/source`.
 
 Working-tree intake must supply live upload authority before committing and
 sealing a source digest. Production host construction must pass its current

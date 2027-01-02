@@ -44,6 +44,7 @@ var (
 	// safety: writers whose run rows no held owner snapshot reads or places by.
 	runWriteExemption = map[string]string{
 		"backfillRunListInputs":           "the schema upgrade finishes before a snapshot can wait on the store",
+		"schemaUpgradeFrom":               "returns the upgrade statements, which run before the store serves, so no owner waits",
 		"(*Operator).backfillClaimSpecTx": "the schema upgrade runs before the store serves, so no owner waits",
 
 		"appendEventTx":                           "inserts an event row only; no owner projection or placement input reads events, and each state change an event records is marked by its own state write",

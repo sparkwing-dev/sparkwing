@@ -1,8 +1,12 @@
 package source_test
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -188,6 +192,88 @@ func TestAcquirePreparedRestoresExecutableWithoutSourceOrInstaller(t *testing.T)
 	}
 }
 
+func (f *preparedFixture) v099Record(t *testing.T) {
+	t.Helper()
+	compressed, err := gzip.NewReader(bytes.NewReader(f.storage.body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := tar.NewReader(compressed)
+	var body bytes.Buffer
+	gz := gzip.NewWriter(&body)
+	writer := tar.NewWriter(gz)
+	rewritten := false
+	for {
+		header, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, err := io.ReadAll(reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if header.Name == "prepared.json" {
+			var manifest map[string]json.RawMessage
+			if err := json.Unmarshal(content, &manifest); err != nil {
+				t.Fatal(err)
+			}
+			inputs := bytes.Replace(manifest["Inputs"], []byte(`,"BundleDigest":`), []byte(`,"NoBincache":false,"HashAllFiles":false,"BundleDigest":`), 1)
+			rewritten = !bytes.Equal(inputs, manifest["Inputs"])
+			sum := sha256.Sum256(inputs)
+			manifest["Inputs"] = inputs
+			manifest["Key"] = json.RawMessage(`"` + hex.EncodeToString(sum[:]) + `"`)
+			if content, err = json.Marshal(manifest); err != nil {
+				t.Fatal(err)
+			}
+			header.Size = int64(len(content))
+		}
+		if err := writer.WriteHeader(header); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writer.Write(content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(writer.Close(), gz.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if !rewritten {
+		t.Fatal("published record has no source to rewrite")
+	}
+	sum := sha256.Sum256(body.Bytes())
+	f.storage.body, f.storage.record.Digest = body.Bytes(), blob.Digest(hex.EncodeToString(sum[:]))
+}
+
+func TestAcquirePreparedRestoresRecordWrittenByV099(t *testing.T) {
+	for _, parent := range []bool{false, true} {
+		t.Run(fmt.Sprintf("parent=%t", parent), func(t *testing.T) {
+			f := newPreparedFixture(t, engineid.GoSDK)
+			f.publish(t)
+			f.v099Record(t)
+			if parent {
+				f.storage.inherited = true
+				f.options.Prepared.RequestHash = "child-request"
+			}
+			entry, err := source.Acquire(t.Context(), f.spec, f.options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := entry.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			if f.installs != 1 {
+				t.Fatalf("stored preparation was rebuilt: installs=%d", f.installs)
+			}
+			assertPreparedExecution(t, entry)
+		})
+	}
+}
+
 func TestAcquirePreparationTimingsExcludeSourceAndDiagnostics(t *testing.T) {
 	f := newPreparedFixture(t, engineid.GoSDK)
 	var receipts []source.Timing
@@ -214,7 +300,6 @@ func TestAcquirePreparationTimingsExcludeSourceAndDiagnostics(t *testing.T) {
 			t.Fatalf("missing %s timing: %s", stage, &logs)
 		}
 	}
-	// safety: the restore receipt follows the engine resolution nested inside it.
 	if len(receipts) != 7 || receipts[5].Stage != "engine" || receipts[6].Stage != "restore" || !receipts[6].Reused {
 		t.Fatalf("missing stage or reuse receipts: %+v", receipts)
 	}
@@ -286,7 +371,7 @@ func TestAcquirePreparedFallsBackForDifferentInputsAndAbsentBytes(t *testing.T) 
 			case "environment":
 				f.options.Base.Captured = append(f.options.Base.Captured, "HOME="+t.TempDir())
 			case "source":
-				f.spec.HashAllFiles = true
+				f.spec.DefaultBranch = "another-branch"
 			case "checkout depth":
 				f.spec.Checkout.Policy = nodewire.SourceSpec{Depth: new(0)}
 			case "checkout submodules":
@@ -352,7 +437,7 @@ func TestAcquireParentPreparationRebuildsMismatchesAndRejectsCorruption(t *testi
 			case "environment":
 				f.options.Base.Captured = append(f.options.Base.Captured, "HOME="+t.TempDir())
 			case "source":
-				f.spec.HashAllFiles = true
+				f.spec.DefaultBranch = "another-branch"
 			case "checkout policy":
 				f.spec.Checkout.Policy.Tags = new(true)
 			case "engine":

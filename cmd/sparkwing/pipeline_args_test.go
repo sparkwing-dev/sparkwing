@@ -45,7 +45,7 @@ func TestPipelineAliasResolvesBeforeArgumentParsing(t *testing.T) {
 		t.Fatal(err)
 	}
 	var help bytes.Buffer
-	printPipelineHelp(&help, presentation)
+	printPipelineHelp(&help, presentation, &acceptedFlags{Run: 1}, "")
 	if !strings.Contains(help.String(), "sparkwing run deploy-prod [sparkwing flags] -- --target <string> --image <string>") {
 		t.Fatal("alias help lost its required pipeline or job flags:", help.String())
 	}
@@ -105,12 +105,12 @@ func TestParsePipelineArgsFromDescribe(t *testing.T) {
 
 func TestPipelineHelpFromDescribe(t *testing.T) {
 	var buf bytes.Buffer
-	printPipelineHelp(&buf, runspec.PipelinePresentation(argsFixture))
+	printPipelineHelp(&buf, runspec.PipelinePresentation(argsFixture), &acceptedFlags{Run: 7, Repository: "acme/repo"}, "")
 	out := buf.String()
 	for _, want := range []string{
 		"DESCRIPTION\n  Ships the service.",
 		"sparkwing run deploy [sparkwing flags] -- --env <string> [pipeline flags]",
-		"PIPELINE FLAGS (after --)",
+		"PIPELINE FLAGS (after --), as of run #7 in acme/repo; the source may have changed since\n",
 		"-e, --env <string>",
 		"[required] string  target environment [enum: dev|prod]",
 		"[optional] int  pod count (default: 2) [from job rollout]",
@@ -132,8 +132,8 @@ func TestPipelineHelpFromDescribe(t *testing.T) {
 	}
 
 	buf.Reset()
-	printPipelineHelp(&buf, runspec.PipelinePresentation{Name: "lint", Extra: true})
-	if out := buf.String(); !strings.Contains(out, "No pipeline-specific flags.") || strings.Contains(out, "[pipeline flags]") {
+	printPipelineHelp(&buf, runspec.PipelinePresentation{Name: "lint", Extra: true}, &acceptedFlags{Run: 7, Repository: "acme/repo"}, "")
+	if out := buf.String(); !strings.Contains(out, "No pipeline-specific flags as of run #7 in acme/repo; the source may have changed since.") || strings.Contains(out, "[pipeline flags]") {
 		t.Errorf("help for a pipeline without flags:\n%s", out)
 	}
 }
@@ -156,14 +156,6 @@ func TestPipelineArgumentSliceEnumChecksEachValue(t *testing.T) {
 	if _, err := parsePipelineArgs(schema, []string{"--target", "linux,unknown"}); err == nil {
 		t.Fatal("invalid list member accepted")
 	}
-}
-
-func presentationFixture(pipelines ...nodewire.PipelineDescription) runspec.DescribePresentation {
-	presentation := runspec.DescribePresentation{Pipelines: []runspec.PipelinePresentation{}}
-	for _, pipeline := range pipelines {
-		presentation.Pipelines = append(presentation.Pipelines, runspec.PipelinePresentation(pipeline))
-	}
-	return presentation
 }
 
 func TestPipelineArgumentErrorsWithholdSecretDeclarationText(t *testing.T) {

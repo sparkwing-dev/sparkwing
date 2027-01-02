@@ -28,19 +28,15 @@ const (
 	sdkInstallTimeout  = 10 * time.Minute
 )
 
-// SDKInstallRequest gives the verified matching engine its acquired source and filtered install base.
 type SDKInstallRequest struct {
 	Directory           string           `json:"directory"`
 	PipelineDir         string           `json:"pipeline_dir"`
 	ExecutableDirectory string           `json:"executable_directory,omitempty"`
 	SDK                 engineid.SDKKind `json:"sdk"`
-	NoBincache          bool             `json:"no_bincache,omitempty"`
-	HashAllFiles        bool             `json:"hash_all_files,omitempty"`
 	Environment         []string         `json:"-"`
 	Masker              *secrets.Masker  `json:"-"`
 }
 
-// UnmarshalJSON refuses ambiguous requests and credentials sent through the input pipe.
 func (r *SDKInstallRequest) UnmarshalJSON(body []byte) error {
 	type request SDKInstallRequest
 	var decoded request
@@ -52,27 +48,24 @@ func (r *SDKInstallRequest) UnmarshalJSON(body []byte) error {
 	return nil
 }
 
-// SDKCache describes pipeline executable reuse; bytes exclude dependency-tool traffic.
 type SDKCache struct {
 	Outcome      string `json:"outcome"`
 	BytesFetched *int64 `json:"bytes_fetched,omitempty"`
 }
 
-// Valid restricts public cache diagnostics to fixed outcomes and nonnegative byte counts.
 func (c SDKCache) Valid() bool {
 	return (c.Outcome == "hit" || c.Outcome == "miss" || c.Outcome == "compile") && (c.BytesFetched == nil || *c.BytesFetched >= 0)
 }
 
-// SDKCommand names the locally built Go command or Node/main command without protocol argv.
 type SDKCommand struct {
-	Cache            *SDKCache `json:"cache,omitempty"`
-	Directory        string    `json:"directory"`
-	Command          []string  `json:"command"`
-	CachedExecutable string    `json:"cached_executable,omitempty"`
-	ownedDirectory   string
+	Cache     *SDKCache `json:"cache,omitempty"`
+	Directory string    `json:"directory"`
+	Command   []string  `json:"command"`
+	// Code is builtcode's measurement of the installed program.
+	Code           json.RawMessage `json:"code,omitempty"`
+	ownedDirectory string
 }
 
-// Close removes the installation-owned executable after its consumers finish.
 func (c SDKCommand) Close() error {
 	if c.ownedDirectory == "" {
 		return nil
@@ -80,7 +73,6 @@ func (c SDKCommand) Close() error {
 	return os.RemoveAll(c.ownedDirectory)
 }
 
-// InstallSDK installs the SDK using its verified matching engine and filtered environment.
 func (r Resolved) InstallSDK(ctx context.Context, request SDKInstallRequest) (_ SDKCommand, resultErr error) {
 	if err := ctx.Err(); err != nil {
 		return SDKCommand{}, err
@@ -124,7 +116,6 @@ func (r Resolved) InstallSDK(ctx context.Context, request SDKInstallRequest) (_ 
 	if err != nil {
 		return SDKCommand{}, err
 	}
-	// safety: verification selects an absolute executable; PATH cannot substitute the ambient CLI.
 	command := procenv.Command(
 		environment, r.Executable, "__sdk-install",
 	)
@@ -208,7 +199,6 @@ func runSDKInstaller(ctx context.Context, command *exec.Cmd, timeout time.Durati
 	return nil
 }
 
-// PipelineDirectory resolves the acquired pipeline without escaping its checkout.
 func (request SDKInstallRequest) PipelineDirectory() (string, error) {
 	if !filepath.IsAbs(request.Directory) || (request.PipelineDir != "" && !filepath.IsLocal(request.PipelineDir)) {
 		return "", errors.New("SDK installation requires an absolute checkout and a relative pipeline directory")

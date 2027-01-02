@@ -156,7 +156,6 @@ func (c *NativeProcessClient) StartChild(ctx context.Context, pipeline string, a
 		Source: runspec.Source{
 			Location: parent.Source.Location, Ref: parent.Source.Ref, RequestedRef: parent.Source.RequestedRef,
 			BundleDigest: parent.Source.BundleDigest, WorkingTree: parent.Source.WorkingTree, CommittedCheckout: parent.Source.CommittedCheckout,
-			NoBincache: parent.Source.NoBincache, HashAllFiles: parent.Source.HashAllFiles,
 		},
 		EnvironmentSource: parent.EnvironmentSource, Env: parent.Env, Options: settings.InheritedOptions(parent.Options), PullRequest: parent.PullRequest,
 		ExecutionLocation: parent.ExecutionLocation,
