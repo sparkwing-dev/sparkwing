@@ -53,27 +53,23 @@ func TestScheduleFactoryUsesOwnedStoreForPinsAndTicks(t *testing.T) {
 `), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	compiled := filepath.Join(t.TempDir(), "compiled")
-	if err := os.WriteFile(compiled, []byte("pipeline fixture"), 0o700); err != nil {
-		t.Fatal(err)
-	}
 	now := time.Now().UTC()
 	service.Now = func() time.Time { return now }
 	armed, err := service.Arm(t.Context(), root, crons.ArmOptions{Prove: func(context.Context, string, string) (crons.Proof, error) {
-		return crons.Proof{Binary: compiled}, nil
+		return crons.Proof{}, nil
 	}})
 	if err != nil || len(armed.Schedules) != 1 {
 		t.Fatalf("registration: %+v: %v", armed, err)
 	}
 	row := armed.Schedules[0]
-	if row.LockedBinary == "" || row.LockedDigest == "" || row.ArmedBy != service.ArmedBy {
-		t.Fatal("registration lost its private pin or local account")
+	if row.ArmedBy != service.ArmedBy {
+		t.Fatal("registration lost its local account")
 	}
 	if _, err := service.Unlock(t.Context(), row.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.Lock(t.Context(), row.ID, func(context.Context, string, string) (crons.Proof, error) {
-		return crons.Proof{Binary: compiled}, nil
+		return crons.Proof{}, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -89,9 +85,6 @@ func TestScheduleFactoryUsesOwnedStoreForPinsAndTicks(t *testing.T) {
 	}
 	if err := service.Disarm(t.Context(), row.ID); err != nil {
 		t.Fatal(err)
-	}
-	if _, err := os.Stat(row.LockedBinary); !os.IsNotExist(err) {
-		t.Fatalf("disarm retained its private pin: %v", err)
 	}
 }
 

@@ -2171,8 +2171,6 @@ components:
           $ref: '#/components/schemas/internal.controllerwire.TickView'
         locked:
           type: integer
-        missing_binary:
-          type: integer
         paused:
           type: integer
         remedy:
@@ -2198,7 +2196,6 @@ components:
         - locked
         - following
         - ahead
-        - missing_binary
         - stale_override
         - detail
         - remedy

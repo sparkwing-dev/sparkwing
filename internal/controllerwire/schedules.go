@@ -82,7 +82,6 @@ type HealthView struct {
 	Locked        int            `json:"locked"`
 	Following     int            `json:"following"`
 	Ahead         int            `json:"ahead"`
-	MissingBinary int            `json:"missing_binary"`
 	StaleOverride int            `json:"stale_override"`
 	Detail        string         `json:"detail"`
 	Remedy        string         `json:"remedy"`

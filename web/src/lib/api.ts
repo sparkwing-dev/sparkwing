@@ -1370,13 +1370,10 @@ export interface CronHealth {
   armed: number;
   paused: number;
   undeclared: number;
-  // Schedules running a pinned pipeline binary, and the ones compiling the
-  // checkout on every fire.
   locked: number;
   following: number;
-  // Pinned schedules the checkout has moved past, and pins whose binary is gone.
+  // Pinned schedules the checkout has moved past.
   ahead: number;
-  missing_binary: number;
   // Overrides set against a declaration that has changed since.
   stale_override: number;
   detail: string;
@@ -1394,7 +1391,7 @@ export type CronOutcome =
 export type CronWhere = "local" | "controller";
 
 export type CronLockState =
-  "follows" | "pinned" | "ahead" | "dirty" | "missing";
+  "follows" | "pinned" | "ahead" | "dirty";
 
 export interface CronLock {
   // Ref, binary and digest are empty while a schedule follows the checkout.

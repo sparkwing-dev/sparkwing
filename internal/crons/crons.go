@@ -245,7 +245,6 @@ const (
 	lockPinned  = "pinned"
 	lockAhead   = "ahead"
 	lockDirty   = "dirty"
-	lockMissing = "missing"
 )
 
 const shortRefLen = 7
@@ -319,21 +318,14 @@ func scheduleEntryName(s store.CronSchedule) string {
 
 func lockOf(ctx context.Context, s store.CronSchedule, ck checkouts) Lock {
 	lock := Lock{Ref: s.LockedRef, Binary: s.LockedBinary, Digest: s.LockedDigest, State: lockFollows}
-	if pushed(s) {
-		if s.LockedRef != "" {
-			lock.State = lockPinned
-		}
-		return lock
-	}
-	if s.LockedBinary == "" {
+	if s.LockedRef == "" {
 		return lock
 	}
 	lock.State = lockPinned
-	if _, err := os.Stat(s.LockedBinary); err != nil {
-		lock.State = lockMissing
+	if pushed(s) {
 		return lock
 	}
-	if ck == nil || s.LockedRef == "" {
+	if ck == nil {
 		return lock
 	}
 	state := ck.at(ctx, s.RepoPath)
@@ -364,8 +356,6 @@ func lockDetail(l Lock) string {
 		return "locked, checkout ahead"
 	case lockDirty:
 		return "locked, checkout dirty"
-	case lockMissing:
-		return "locked, binary missing"
 	}
 	return ""
 }
@@ -584,17 +574,4 @@ func overrideStale(s store.CronSchedule) bool {
 		base.CatchUp != now.CatchUp ||
 		base.Where != now.Where ||
 		!maps.Equal(base.Args, now.Args)
-}
-
-func (s *Service) pinnedBinaryReady(sched store.CronSchedule) error {
-	if sched.LockedBinary == "" {
-		return nil
-	}
-	if _, err := os.Stat(sched.LockedBinary); err != nil {
-		return fmt.Errorf(
-			"the pinned pipeline binary at %s is gone; re-run `sparkwing schedules install` to pin the checkout again, "+
-				"or `sparkwing schedules set --schedule %s --unpin` to follow it", sched.LockedBinary, DisplayName(sched),
-		)
-	}
-	return nil
 }

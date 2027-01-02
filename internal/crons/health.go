@@ -25,7 +25,6 @@ type Health struct {
 	Locked        int             `json:"locked"`
 	Following     int             `json:"following"`
 	Ahead         int             `json:"ahead"`
-	MissingBinary int             `json:"missing_binary"`
 	StaleOverride int             `json:"stale_override"`
 	Detail        string          `json:"detail"`
 	Remedy        string          `json:"remedy,omitempty"`
@@ -46,9 +45,6 @@ func (h *Health) count(r Row) {
 	case lockAhead:
 		h.Locked++
 		h.Ahead++
-	case lockMissing:
-		h.Locked++
-		h.MissingBinary++
 	default:
 		h.Locked++
 	}
@@ -59,9 +55,6 @@ func (h *Health) count(r Row) {
 
 func (h Health) remedy() string {
 	var parts []string
-	if h.MissingBinary > 0 {
-		parts = append(parts, fmt.Sprintf("%d pinned binary/binaries are gone", h.MissingBinary))
-	}
 	if h.Ahead > 0 {
 		parts = append(parts, fmt.Sprintf("%d schedule(s) are pinned behind the checkout", h.Ahead))
 	}

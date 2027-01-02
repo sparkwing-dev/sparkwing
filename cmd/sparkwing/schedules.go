@@ -370,7 +370,7 @@ func renderScheduleNext(out io.Writer, times []string, id, name, format string) 
 
 func renderScheduleHealth(out io.Writer, h controllerwire.HealthView) error {
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintf(tw, "timer\t%s\nunit\t%s\nbinary\t%s\nlast tick\t%s\ntick error\t%s\nschedules\t%d armed, %d paused, %d undeclared\nlocks\t%d pinned, %d following, %d missing\n", opsview.DisplayText(h.Timer.Detail), opsview.DisplayText(h.Timer.Path), opsview.DisplayText(h.Timer.Binary), opsview.DisplayText(h.LastTick.At), opsview.DisplayText(h.LastTick.Error), h.Armed, h.Paused, h.Undeclared, h.Locked, h.Following, h.MissingBinary)
+	fmt.Fprintf(tw, "timer\t%s\nunit\t%s\nbinary\t%s\nlast tick\t%s\ntick error\t%s\nschedules\t%d armed, %d paused, %d undeclared\nlocks\t%d pinned, %d following\n", opsview.DisplayText(h.Timer.Detail), opsview.DisplayText(h.Timer.Path), opsview.DisplayText(h.Timer.Binary), opsview.DisplayText(h.LastTick.At), opsview.DisplayText(h.LastTick.Error), h.Armed, h.Paused, h.Undeclared, h.Locked, h.Following)
 	if err := tw.Flush(); err != nil {
 		return err
 	}

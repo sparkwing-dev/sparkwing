@@ -452,7 +452,7 @@ const undeclaredCron = {
   next_due_at: null,
 };
 
-// A schedule running a pinned binary the checkout has since moved past.
+// A schedule the checkout has since moved past.
 const aheadCron = {
   ...armedCron,
   id: "crn_beefcafe0011",
@@ -515,7 +515,6 @@ const healthyCronHealth = {
   locked: 0,
   following: 3,
   ahead: 0,
-  missing_binary: 0,
   stale_override: 0,
   detail: "1 schedule armed on this host",
   remedy: "",

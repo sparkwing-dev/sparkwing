@@ -179,7 +179,7 @@ func renderInitReadme() string {
 		"  jobs/               Go package holding pipeline definitions; scaffold lands one .go file per pipeline\n" +
 		"  main.go             thin entrypoint; delegates to sparkwing.Main\n" +
 		"  go.mod / go.sum     module + pinned SDK version\n" +
-		"  sparkwing-pipeline  cached compiled binary (gitignored, regenerated)\n" +
+		"  sparkwing-pipeline  compiled binary (gitignored, regenerated)\n" +
 		"```\n" +
 		"\n" +
 		"## Agents\n" +

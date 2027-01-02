@@ -46,7 +46,7 @@ Capture the installing environment; native timers on Linux/macOS invoke __tick. 
 | `--help-all` | Include uncommon flags in command help. |
 | `--profile NAME` | Controller connection profile from your config. Without it, or with --profile=, the command uses the local controller. |
 | `--schedule SCHEDULE` | Schedule name. Repeatable; comma-separated values are accepted. |
-| `--unpinned` | Arm schedules to compile the checkout on every fire instead of pinning a proved binary; with --profile, follow the checked-out branch. |
+| `--unpinned` | Arm schedules to compile the checkout on every fire; with --profile, follow the checked-out branch. |
 | `--no-prove` | Arm local schedules without compiling their pipelines first, which also leaves them unpinned; ignored with --profile. |
 | `--no-timer` | Skip installing the native timer that fires local schedules; ignored with --profile. |
 | `--all-repos` | Install local schedules for every registered repository instead of only the current one; cannot be combined with --profile or --schedule. |
@@ -163,8 +163,8 @@ Override an installed schedule's timing, arguments or source pin. Use --reset to
 | `--catch-up DUR` | Override how long after its due time a late fire may still run, from 2m to 24h; 0s turns catch-up off. |
 | `--arg K=V` | Replace the schedule's pipeline arguments with these KEY=VALUE pairs; a single empty value replaces them with none. Repeatable; comma-separated values are accepted. |
 | `--reset` | Drop every override so the repository's declared schedule applies again; must be used alone. |
-| `--pin` | Pin a local schedule to a freshly compiled binary of its checkout, so later checkout changes do not affect its runs; must be used alone. |
-| `--unpin` | Let a local schedule compile its checkout on every fire instead of running a pinned binary; must be used alone. |
+| `--pin` | Pin a local schedule to its checkout, so later checkout changes do not affect its runs; must be used alone. |
+| `--unpin` | Let a local schedule compile its checkout on every fire; must be used alone. |
 | `--schedule SCHEDULE` | Schedule name. Repeatable; comma-separated values are accepted. (required) |
 
 ## `sparkwing schedules show`

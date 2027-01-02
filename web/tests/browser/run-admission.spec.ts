@@ -208,7 +208,7 @@ test("schedule Run now retries the same key and each pending row stays busy", as
     timer: { installed: true, foreign: false, enabled: true, stale: false, path: "", binary: "", detail: "controller loop", activation_unknown: false },
     last_tick: { at: "", host: "", version: "", error: "" },
     tick_stale: false, schedules: 2, armed: 2, paused: 0, undeclared: 0, locked: 0,
-    following: 2, ahead: 0, missing_binary: 0, stale_override: 0, detail: "2 schedules armed", remedy: "",
+    following: 2, ahead: 0, stale_override: 0, detail: "2 schedules armed", remedy: "",
   };
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;

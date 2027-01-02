@@ -49,8 +49,6 @@ export function lockBadge(lock: CronLock | null | undefined): CronLockBadge {
       return { tone: "warning", label: "ahead" };
     case "dirty":
       return { tone: "warning", label: "dirty" };
-    case "missing":
-      return { tone: "danger", label: "missing" };
     default:
       return { tone: "muted", label: "follows" };
   }
@@ -62,13 +60,11 @@ export function lockNote(lock: CronLock | null | undefined): string {
     "Re-run `sparkwing schedules install` in the repo to pin the checkout as it stands.";
   switch (lock?.state) {
     case "pinned":
-      return "Every fire runs the pinned binary; the checkout is on that commit and clean.";
+      return "The checkout is on that commit and clean.";
     case "ahead":
       return `The checkout has newer commits the pin does not carry. ${pinRemedy}`;
     case "dirty":
       return `The checkout has uncommitted edits the pin does not carry. ${pinRemedy}`;
-    case "missing":
-      return `The pinned binary is gone, so this schedule fires nothing. ${pinRemedy}`;
     default:
       return "No pin: every fire compiles the checkout as it stands that minute.";
   }
@@ -228,20 +224,8 @@ export function healthBanner(
     };
   }
   // The pin faults come after the timer ones for the same reason: a host that
-  // never ticks fires nothing, pinned or not. Among themselves a gone binary
-  // outranks a stale pin, because it fires nothing at all.
+  // never ticks fires nothing, pinned or not.
   const remedy = health.remedy || INSTALL_REMEDY;
-  const missing = health.missing_binary ?? 0;
-  if (missing > 0) {
-    return {
-      tone: "warning",
-      headline:
-        missing === 1
-          ? "A pinned pipeline binary is gone, so that schedule fires nothing."
-          : `${missing} pinned pipeline binaries are gone, so those schedules fire nothing.`,
-      remedy,
-    };
-  }
   const ahead = health.ahead ?? 0;
   if (ahead > 0) {
     return {

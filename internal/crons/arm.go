@@ -2,12 +2,8 @@ package crons
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -18,12 +14,8 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/store"
 )
 
-const pinnedBinaryName = "pipeline"
-
 type Proof struct {
-	Binary   string
-	Identity string
-	Release  func() error
+	Release func() error
 }
 
 type Prover func(ctx context.Context, repoRoot, pipeline string) (Proof, error)
@@ -93,11 +85,8 @@ func (s *Service) armDeclared(ctx context.Context, root string, declared []Decla
 	var prepared []store.CronSchedule
 	for _, d := range locals {
 		lock := store.CronLock{}
-		if proof, pinned := proofs[d.Pipeline]; pinned && !opts.Follow {
-			lock, err = s.pin(d.ID(), head, proof)
-			if err != nil {
-				return report, fmt.Errorf("%s: %w", d.displayName(), err)
-			}
+		if _, pinned := proofs[d.Pipeline]; pinned && !opts.Follow {
+			lock = store.CronLock{Ref: head}
 		}
 		row, rerr := scheduleRow(d, lock, s.ArmedBy, now)
 		if rerr != nil {
@@ -112,15 +101,12 @@ func (s *Service) armDeclared(ctx context.Context, root string, declared []Decla
 			prepared = append(prepared, row)
 			continue
 		}
-		hadPin := s.pinnedBefore(ctx, d.ID())
 		stored, created, aerr := s.Schedules.ArmCronSchedule(ctx, row)
 		if aerr != nil {
 			return report, aerr
 		}
-		if lock.Binary == "" && hadPin {
-			if perr := s.removePin(d.ID()); perr != nil {
-				return report, fmt.Errorf("%s: drop the pinned binary: %w", d.displayName(), perr)
-			}
+		if perr := s.removePin(d.ID()); perr != nil {
+			return report, fmt.Errorf("%s: %w", d.displayName(), perr)
 		}
 		if created {
 			report.Armed++
@@ -252,101 +238,11 @@ func (s *Service) withdrawUndeclared(
 	return nil
 }
 
-func (s *Service) pin(id, head string, proof Proof) (store.CronLock, error) {
-	if proof.Binary == "" && proof.Identity == "" {
-		return store.CronLock{}, nil
-	}
-	if s.PinRoot == "" {
-		return store.CronLock{}, errors.New("no directory is configured to hold pinned pipeline binaries")
-	}
-	dir := filepath.Join(s.PinRoot, id)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return store.CronLock{}, fmt.Errorf("make %s: %w", dir, err)
-	}
-	dest := filepath.Join(dir, pinnedBinaryName)
-	if proof.Identity != "" {
-		dest = filepath.Join(dir, preparedPinName)
-		staged, err := os.CreateTemp(dir, "entry-*")
-		if err != nil {
-			return store.CronLock{}, err
-		}
-		name := staged.Name()
-		defer discardStaged(name)
-		_, writeErr := staged.WriteString(preparedPinPrefix + proof.Identity)
-		if err := errors.Join(writeErr, staged.Close()); err != nil {
-			return store.CronLock{}, err
-		}
-		if err := os.Rename(name, dest); err != nil {
-			return store.CronLock{}, err
-		}
-	} else if err := copyExecutable(proof.Binary, dest); err != nil {
-		return store.CronLock{}, err
-	}
-	digest, err := fileDigest(dest)
-	if err != nil {
-		return store.CronLock{}, fmt.Errorf("digest %s: %w", dest, err)
-	}
-	return store.CronLock{Ref: head, Binary: dest, Digest: digest}, nil
-}
-
-func (s *Service) pinnedBefore(ctx context.Context, id string) bool {
-	sched, err := s.Schedules.GetCronSchedule(ctx, id)
-	return err == nil && sched.LockedBinary != ""
-}
-
 func (s *Service) removePin(id string) error {
 	if s.PinRoot == "" {
 		return nil
 	}
 	return os.RemoveAll(filepath.Join(s.PinRoot, id))
-}
-
-func copyExecutable(src, dest string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return fmt.Errorf("read the compiled pipeline at %s: %w", src, err)
-	}
-	defer func() { _ = in.Close() }()
-	tmp, err := os.CreateTemp(filepath.Dir(dest), pinnedBinaryName+"-*")
-	if err != nil {
-		return fmt.Errorf("stage %s: %w", dest, err)
-	}
-	staged := tmp.Name()
-	defer discardStaged(staged)
-	if _, err := io.Copy(tmp, in); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("copy the compiled pipeline to %s: %w", staged, err)
-	}
-	if err := tmp.Chmod(0o700); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("make %s executable: %w", staged, err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close %s: %w", staged, err)
-	}
-	if err := os.Rename(staged, dest); err != nil {
-		return fmt.Errorf("publish %s: %w", dest, err)
-	}
-	return nil
-}
-
-func discardStaged(path string) {
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		slog.Default().Warn("staged pipeline binary outlived its arm", "path", path, "error", err)
-	}
-}
-
-func fileDigest(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = f.Close() }()
-	sum := sha256.New()
-	if _, err := io.Copy(sum, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(sum.Sum(nil)), nil
 }
 
 // safety: the next due instant is computed here so a freshly armed schedule reports one before the first tick.
@@ -364,21 +260,19 @@ func scheduleRow(d Declared, lock store.CronLock, armedBy string, now time.Time)
 		return store.CronSchedule{}, err
 	}
 	row := store.CronSchedule{
-		ID:           d.ID(),
-		RepoPath:     d.RepoPath,
-		Pipeline:     d.Pipeline,
-		Name:         d.Name,
-		Cron:         d.Trigger.Cron,
-		TZ:           d.Trigger.TZ,
-		Overlap:      d.Trigger.OverlapPolicy(),
-		CatchUp:      catchUp,
-		Where:        d.Trigger.Where,
-		Args:         d.Trigger.Args,
-		LockedRef:    lock.Ref,
-		LockedBinary: lock.Binary,
-		LockedDigest: lock.Digest,
-		ArmedAt:      now,
-		ArmedBy:      armedBy,
+		ID:        d.ID(),
+		RepoPath:  d.RepoPath,
+		Pipeline:  d.Pipeline,
+		Name:      d.Name,
+		Cron:      d.Trigger.Cron,
+		TZ:        d.Trigger.TZ,
+		Overlap:   d.Trigger.OverlapPolicy(),
+		CatchUp:   catchUp,
+		Where:     d.Trigger.Where,
+		Args:      d.Trigger.Args,
+		LockedRef: lock.Ref,
+		ArmedAt:   now,
+		ArmedBy:   armedBy,
 	}
 	if next := parsed.Next(now, loc); !next.IsZero() {
 		row.NextDueAt = &next
@@ -412,10 +306,7 @@ func (s *Service) Lock(ctx context.Context, id string, prove Prover) (_ store.Cr
 	if err != nil {
 		return store.CronSchedule{}, fmt.Errorf("%s: %w", DisplayName(sched), err)
 	}
-	lock, err := s.pin(sched.ID, readCheckout(ctx, sched.RepoPath).head, proof)
-	if err != nil {
-		return store.CronSchedule{}, fmt.Errorf("%s: %w", DisplayName(sched), err)
-	}
+	lock := store.CronLock{Ref: readCheckout(ctx, sched.RepoPath).head}
 	if err := s.Schedules.SetCronScheduleLock(ctx, sched.ID, lock); err != nil {
 		return store.CronSchedule{}, err
 	}
@@ -504,7 +395,7 @@ func (s *Service) refresh(ctx context.Context) (refreshReport, error) {
 			}
 		}
 		for _, sched := range byRepo[root] {
-			if sched.LockedBinary != "" || pushed(sched) {
+			if sched.LockedRef != "" || pushed(sched) {
 				report.Locked++
 				continue
 			}
@@ -534,8 +425,7 @@ func (s *Service) refreshOne(
 		report.Withdrawn++
 		return
 	}
-	lock := store.CronLock{Ref: sched.LockedRef, Binary: sched.LockedBinary, Digest: sched.LockedDigest}
-	row, rerr := scheduleRow(d, lock, sched.ArmedBy, now)
+	row, rerr := scheduleRow(d, store.CronLock{}, sched.ArmedBy, now)
 	if rerr != nil {
 		report.Errors = append(report.Errors, fmt.Sprintf("%s: %v", DisplayName(sched), rerr))
 		return

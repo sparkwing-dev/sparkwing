@@ -20,7 +20,6 @@ func NewHealthView(h Health) controllerwire.HealthView {
 		Locked:        h.Locked,
 		Following:     h.Following,
 		Ahead:         h.Ahead,
-		MissingBinary: h.MissingBinary,
 		StaleOverride: h.StaleOverride,
 		Detail:        h.Detail,
 		Remedy:        h.Remedy,
