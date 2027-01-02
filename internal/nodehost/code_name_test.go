@@ -3,6 +3,7 @@ package nodehost
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -106,6 +107,61 @@ func TestNodeExecutorRefusesAnotherProgramUnderANamedRun(t *testing.T) {
 			}
 			requireRefusedJob(t, err, s, processes)
 		})
+	}
+}
+
+func TestEveryJobProcessIsToldTheCodeName(t *testing.T) {
+	input, _, deps, _ := namedJob(t, &runspec.CodeName{Name: "source-name", Measure: "a/b/c/d"}, true)
+	input.Entry.Code = json.RawMessage(codeTestMeasure)
+	var told []string
+	start := deps.Start
+	deps.Start = func(ctx context.Context, in NodeInput, progress ExecutorActivity) (ExecutorProcess, error) {
+		told = append(told, in.RouteBinding.CodeName)
+		return start(ctx, in, progress)
+	}
+	host, err := NewNodeExecutor(deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = host.Execute(context.Background(), input)
+	if len(told) == 0 || slices.Contains(told, "") {
+		t.Fatalf("the job's processes were told %q", told)
+	}
+}
+
+func TestEveryOwnerProcessIsToldTheCodeName(t *testing.T) {
+	input, st, deps, process := evaluationFixture(t)
+	var spec runspec.Spec
+	if err := json.Unmarshal(input.Accepted.Spec, &spec); err != nil {
+		t.Fatal(err)
+	}
+	spec.Resolved.Code = &runspec.CodeName{Name: "source-name", Measure: "a/b/c/d"}
+	var err error
+	if input.Accepted.Spec, err = json.Marshal(spec); err != nil {
+		t.Fatal(err)
+	}
+	st.accepted = &input.Accepted
+	process.answer = func(_ context.Context, r nodewire.Request) (any, error) {
+		if r.Op == nodewire.OpEval {
+			return nodewire.EvalResult{Value: json.RawMessage(`{"jobs":[]}`)}, nil
+		}
+		return nil, nil
+	}
+	var told []string
+	start := deps.Start
+	deps.Start = func(ctx context.Context, in EvaluationInput) (ExecutorProcess, error) {
+		told = append(told, in.RouteBinding.CodeName)
+		return start(ctx, in)
+	}
+	host, err := newOwnerEvaluator(deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, failure, err := host.evaluateExpansion(t.Context(), input); err != nil || failure != nil {
+		t.Fatalf("failure = %+v, error = %v", failure, err)
+	}
+	if !slices.Equal(told, []string{"source-name"}) {
+		t.Fatalf("the owner's process was told %q", told)
 	}
 }
 
