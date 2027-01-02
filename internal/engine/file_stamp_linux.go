@@ -36,7 +36,7 @@ func settledStamp(file *os.File, now time.Time) (fileStamp, bool) {
 	if !ok {
 		return fileStamp{}, false
 	}
-	changed := changeTime(stat)
+	changed := time.Unix(stat.Ctim.Unix())
 	if now.Sub(changed) < stampSettle || now.Sub(info.ModTime()) < stampSettle {
 		return fileStamp{}, false
 	}
