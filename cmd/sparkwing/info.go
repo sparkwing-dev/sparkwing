@@ -191,8 +191,7 @@ const (
 
 	infoFirstRunNote = "The first run of a pipeline (e.g. `sparkwing run release`) compiles " +
 		".sparkwing/ from source and downloads Go module dependencies. That can take " +
-		"30-90s the first time; subsequent runs hit the on-disk binary cache and start " +
-		"instantly."
+		"30-90s the first time."
 
 	infoGoRequirement = "Go-pipeline path requires the Go toolchain on PATH."
 )

@@ -524,7 +524,7 @@ func TestBurstNativePreparationRetainsAdvertisedRunOptions(t *testing.T) {
 		want int
 	}{{"front", 1}, {"back", -1}} {
 		t.Run(tc.mode, func(t *testing.T) {
-			inv, err := clisurface.Parse("sparkwing", []string{"run", "burst", "--no-bincache", "--hash-all-files", "--priority", tc.mode})
+			inv, err := clisurface.Parse("sparkwing", []string{"run", "burst", "--priority", tc.mode})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -533,7 +533,7 @@ func TestBurstNativePreparationRetainsAdvertisedRunOptions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !request.Request.Source.NoBincache || !request.Request.Source.HashAllFiles || request.Request.Options.Priority.Value != tc.want || request.Request.Options.Priority.Origin.Layer != runspec.LayerFlag {
+			if request.Request.Options.Priority.Value != tc.want || request.Request.Options.Priority.Origin.Layer != runspec.LayerFlag {
 				t.Fatalf("run options lost before intake: source=%+v priority=%+v", request.Request.Source, request.Request.Options.Priority)
 			}
 		})

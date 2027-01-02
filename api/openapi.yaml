@@ -977,12 +977,8 @@ components:
           anyOf:
             - $ref: '#/components/schemas/internal.engineid.Identity'
             - type: "null"
-        hash_all_files:
-          type: boolean
         local_checkout:
           type: string
-        no_bincache:
-          type: boolean
         pipeline_dir:
           type: string
         pipeline_sha:
@@ -1004,8 +1000,6 @@ components:
         - pipeline_dir
         - checkout
         - engine
-        - no_bincache
-        - hash_all_files
         - bundle_digest
       type: object
       x-sparkwing-go-type: controllerwire.BootstrapSource

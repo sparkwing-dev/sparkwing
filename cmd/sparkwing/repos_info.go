@@ -184,7 +184,7 @@ func pipelineStates(ctx context.Context, repo repos.Repo, reader controllerwire.
 		return p
 	}
 	if repo.Primary != "" {
-		if names, ok := repos.PipelineNamesIfBuilt(repo.Primary); ok {
+		if names, err := repos.PipelineNamesForRepo(repo.Primary); err == nil {
 			for _, n := range names {
 				add(n)
 			}

@@ -89,7 +89,6 @@ func (w *bridgeWriter) Write(p []byte) (int, error) {
 		strings.HasPrefix(lower, "cleanup:"),
 		strings.HasPrefix(lower, "background fetch:"),
 		strings.HasPrefix(lower, "retention:"),
-		strings.HasPrefix(lower, "cache hit:"),
 		strings.HasPrefix(lower, "poll "),
 		strings.HasPrefix(lower, "describe:"),
 		strings.HasPrefix(lower, "tags:"),

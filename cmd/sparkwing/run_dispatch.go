@@ -30,8 +30,6 @@ type runFlags struct {
 	noUpdate bool
 	verbose  bool
 
-	noBincache      bool
-	hashAllFiles    bool
 	allowUnadmitted bool
 
 	workers int
@@ -115,7 +113,7 @@ func runFlagsFromInvocation(inv clisurface.Invocation) (runFlags, []string) {
 		pauseBefore: inv.Flags["pause-before"], pauseAfter: inv.Flags["pause-after"], pauseOnFailure: pause,
 		ref: inv.Value("ref"), commit: inv.Value("commit"), forBranch: inv.Value("for-branch"), expectOrigin: expectOrigin, pipelineRef: inv.Value("pipeline-ref"),
 		noUpdate: inv.Bool("no-update"), verbose: inv.Bool("verbose"),
-		noBincache: inv.Bool("no-bincache"), hashAllFiles: inv.Bool("hash-all-files"),
+
 		allowUnadmitted: inv.Bool("allow-unadmitted"), workers: workers,
 		priority: inv.Value("priority"), prioritySet: inv.Has("priority"),
 		startAt: inv.Value("start-at"), stopAt: inv.Value("stop-at"),

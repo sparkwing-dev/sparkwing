@@ -529,8 +529,7 @@ for contention. The tier measures combined wall time, including waiting. Other
 lint callers keep their five-minute deadline.
 
 golangci-lint keeps one cache per worktree under that worktree's git
-directory (`<git-dir>/sparkwing-cache/golangci-lint`), outside the tree the
-pipeline binary's source key walks and removed with the worktree. A cache
+directory (`<git-dir>/sparkwing-cache/golangci-lint`), removed with the worktree. A cache
 shared between trees replays findings under the other tree's paths, so it is
 never shared.
 
@@ -864,11 +863,9 @@ images with buildx under QEMU and joins both architectures under one index per t
 The `deploy` pipeline ships Sparkwing Cloud from runners its operators own.
 This section is the toolchain those runners need.
 
-Deploy CLI homes share only the runner's existing content-addressed pipeline
+Deploy CLI homes share only the runner's existing pipeline
 binary cache. Each invocation keeps its profiles, credentials and store in its
-private job home. The cache key covers pipeline source and local dependencies,
-toolchain identity, GOOS/GOARCH and build flags. Changed inputs rebuild, and
-installation verifies the cached bytes before executing a private copy.
+private job home.
 If linking the cache fails, submission uses its private cache. Job cleanup
 removes the link, while existing cache limits and pruning own retained entries.
 
@@ -1517,10 +1514,8 @@ file. Other syntax and workflow checks remain active.
   caller's temporary-directory settings so Go can reuse passing results.
   Test fixtures own cleanup through `t.TempDir`, `t.Cleanup`, or deferred
   removal. Forced race and Postgres runs retain their per-run scratch roots.
-- **SDK test fixtures** share a package-owned source snapshot and binary cache
-  because installer re-execs otherwise enter fresh test homes. Source changes,
-  ignored embedded inputs, uncached debug builds, and offline compilation
-  retain real compiler coverage. Independent subprocess tests run in parallel.
+- **SDK test fixtures** share a package-owned source snapshot
+  because installer re-execs otherwise enter fresh test homes. Independent subprocess tests run in parallel.
 
 - **Normal broad check:** `sparkwing run gate` covers every committed Go
   module, the dashboard TypeScript unit, full ESLint, production build,

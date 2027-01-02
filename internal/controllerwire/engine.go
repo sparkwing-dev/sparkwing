@@ -126,8 +126,6 @@ type BootstrapSource struct {
 	PipelineDir       string                 `json:"pipeline_dir"`
 	Checkout          runspec.CheckoutPolicy `json:"checkout"`
 	Engine            *engineid.Identity     `json:"engine"`
-	NoBincache        bool                   `json:"no_bincache"`
-	HashAllFiles      bool                   `json:"hash_all_files"`
 	BundleDigest      string                 `json:"bundle_digest"`
 }
 

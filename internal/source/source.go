@@ -24,8 +24,6 @@ type Spec struct {
 	PipelineDir       string
 	Checkout          runspec.CheckoutPolicy
 	Engine            *engineid.Identity
-	NoBincache        bool
-	HashAllFiles      bool
 	BundleDigest      string
 }
 

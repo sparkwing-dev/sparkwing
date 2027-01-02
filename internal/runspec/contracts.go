@@ -178,8 +178,10 @@ type Source struct {
 	Location          SourceLocation   `json:"location"`
 	WorkingTree       bool             `json:"working_tree,omitempty"`
 	CommittedCheckout bool             `json:"committed_checkout,omitempty"`
-	NoBincache        bool             `json:"no_bincache,omitempty"`
-	HashAllFiles      bool             `json:"hash_all_files,omitempty"`
+	// NoBincache is written by v0.99.0; read and ignored.
+	NoBincache bool `json:"no_bincache,omitempty"`
+	// HashAllFiles is written by v0.99.0; read and ignored.
+	HashAllFiles bool `json:"hash_all_files,omitempty"`
 
 	// UncommittedChanges records that a WorkingTree checkout held staged, unstaged or untracked
 	// changes, ignored files aside, when the run was submitted. Runs recorded without it leave it false.

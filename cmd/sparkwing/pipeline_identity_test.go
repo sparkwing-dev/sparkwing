@@ -37,7 +37,6 @@ func aliasProject(t *testing.T) (string, nodewire.PipelineDescription) {
 		Secrets: []nodewire.SecretDeclaration{{Name: "DEPLOY_TOKEN"}},
 		Risks:   []string{"prod"},
 	}
-	describingSource(t, dir, []nodewire.PipelineDescription{schema})
 	return dir, schema
 }
 
@@ -108,26 +107,6 @@ func TestPipelineAliasResolvesFlagsAndHelp(t *testing.T) {
 	}
 	if registered.Name != "Deploy" {
 		t.Fatal("binding changed the registered schema")
-	}
-}
-
-func TestPipelineAliasFlagsUseRegisteredName(t *testing.T) {
-	dir, registered := aliasProject(t)
-	flags, err := pipelineFlags(t.Context(), dir, "deploy-prod")
-	if err != nil || !reflect.DeepEqual(flags, registered.Args) {
-		t.Fatalf("alias flags: %+v %v", flags, err)
-	}
-}
-
-func TestPipelineAliasDoesNotFallBackToAnUnrelatedRegistration(t *testing.T) {
-	dir, registered := aliasProject(t)
-	registered.Name = "deploy-prod"
-	describingSource(t, dir, []nodewire.PipelineDescription{registered})
-	if _, err := boundPipelineSchema([]nodewire.PipelineDescription{registered}, clisurface.PipelineIdentity{Name: "deploy-prod", Entrypoint: "Deploy"}); err == nil || !strings.Contains(err.Error(), "deploy-prod") {
-		t.Fatalf("missing registration used the Go type name: %v", err)
-	}
-	if _, err := pipelineFlags(t.Context(), dir, "deploy-prod"); err == nil {
-		t.Fatal("completion used an unrelated registration")
 	}
 }
 

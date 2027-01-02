@@ -187,8 +187,7 @@ sparkwing pipeline plan --pipeline hello
 git add .sparkwing
 git commit -m "Add local CI pipeline"
 
-# 3. Run it, then repeat to reuse the compiled pipeline cache
-sparkwing run hello
+# 3. Run it
 sparkwing run hello
 
 # 4. Print a one-time sign-in link and visit it in your browser
@@ -261,8 +260,7 @@ than importing it, `sparkwing pipeline sparks inflate --library <name>`
 copies its source into your repo. See
 [inflating a spark library](sparks.md#inflating-a-spark-library).
 
-`sparkwing run` compiles `.sparkwing/` when its sources or dependencies change
-and reuses the cached binary otherwise. The local runner executes jobs on this
+`sparkwing run` compiles `.sparkwing/`. The local runner executes jobs on this
 machine. Run state lives under `~/.sparkwing/` (SQLite + log files).
 The local controller starts on demand and serves the dashboard for its whole
 lifetime. `sparkwing dashboard open` prints a sign-in link. On Linux and macOS,
@@ -355,14 +353,11 @@ without a default StorageClass needs are covered in
 
 After one successful `sparkwing run` in a checkout, a pipeline whose
 sparks are pinned to exact tags runs with the network unplugged. The Go
-modules sit in the module cache, the compiled pipeline binary sits in
-`~/.sparkwing/cache/pipelines/`, and the run's state, logs, dashboard,
+modules sit in the module cache, and the run's state, logs, dashboard,
 and admission daemon are files and sockets on your own machine.
 
 The first run is the one that reaches out. It downloads the SDK and every
-spark library your `.sparkwing/go.mod` requires, then compiles. A run
-whose sources and pins have not changed reuses the cached binary and
-compiles nothing.
+spark library your `.sparkwing/go.mod` requires, then compiles.
 
 What still wants the network is visible in advance:
 

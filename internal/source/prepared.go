@@ -85,8 +85,7 @@ func samePreparedSource(a, b Spec) bool {
 	return a.RepoKey == b.RepoKey && a.RemoteURL == b.RemoteURL && a.SHA == b.SHA &&
 		a.PipelineSHA == b.PipelineSHA && a.CommittedCheckout == b.CommittedCheckout &&
 		a.DefaultBranch == b.DefaultBranch && a.LocalCheckout == b.LocalCheckout &&
-		a.PipelineDir == b.PipelineDir && a.NoBincache == b.NoBincache &&
-		a.HashAllFiles == b.HashAllFiles && a.BundleDigest == b.BundleDigest &&
+		a.PipelineDir == b.PipelineDir && a.BundleDigest == b.BundleDigest &&
 		*a.Checkout.Policy.Depth == *b.Checkout.Policy.Depth &&
 		*a.Checkout.Policy.Tags == *b.Checkout.Policy.Tags &&
 		*a.Checkout.Policy.Submodules == *b.Checkout.Policy.Submodules &&

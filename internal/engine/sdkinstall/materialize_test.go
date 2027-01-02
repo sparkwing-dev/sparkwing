@@ -12,7 +12,6 @@ import (
 	"testing"
 	"testing/quick"
 
-	"github.com/sparkwing-dev/sparkwing/internal/bincache"
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 	"github.com/sparkwing-dev/sparkwing/internal/testshell"
@@ -114,22 +113,10 @@ func TestRunGoSDKPreparesEffectiveInputsAndOwnsExecutable(t *testing.T) {
 	if first.Command[0] == second.Command[0] {
 		t.Fatal("installations share a pruneable executable instead of owning execution bytes")
 	}
-	entries, err := bincache.ScanCache()
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("prepared inputs did not stabilize the cache key: %+v %v", entries, err)
-	}
-	options := bincache.PruneOptions{ReclaimEntries: 100, MaxEntries: 100}
-	pruned, err := bincache.Prune(t.Context(), options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if pruned.ReclaimedEntries == 0 {
-		t.Fatalf("cache prune did not exercise materialized entry: %+v", pruned)
-	}
 	for _, command := range []engine.SDKCommand{first, second} {
 		output, err := exec.Command(command.Command[0]).CombinedOutput()
 		if err != nil || string(output) != "sdk-overlay" {
-			t.Fatalf("effective SDK execution after prune: %q %v", output, err)
+			t.Fatalf("effective SDK execution: %q %v", output, err)
 		}
 	}
 	replacement := filepath.Join(root, "replacement")
@@ -197,28 +184,26 @@ func TestRunGoSDKUpgradeWithStaleSparksOverlay(t *testing.T) {
 	module := "module fixture\ngo 1.26\nrequire (\n" + engine.GoModule + " v0.20.0\nexample.com/spark v1.0.0\n)\n"
 	writeInput(t, dir, "go.mod", []byte(module))
 	writeInput(t, dir, "main.go", []byte("package main\nimport (\"fmt\"; \"example.com/spark\")\nfunc main(){fmt.Print(spark.Value)}\n"))
-	for _, uncached := range []bool{false, true} {
-		writeInput(t, dir, ".resolved.mod", []byte(strings.ReplaceAll(module, "v0.20.0", "v0.10.0")))
-		request, err := json.Marshal(engine.SDKInstallRequest{Directory: dir, SDK: engineid.GoSDK, ExecutableDirectory: t.TempDir(), NoBincache: uncached})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var output, diagnostics bytes.Buffer
-		if err := Run(t.Context(), bytes.NewReader(request), &output, &diagnostics); err != nil {
-			t.Fatalf("upgrade installation (uncached=%v): %v: %s", uncached, err, &diagnostics)
-		}
-		var command engine.SDKCommand
-		if err := json.Unmarshal(output.Bytes(), &command); err != nil {
-			t.Fatal(err)
-		}
-		got, err := exec.CommandContext(t.Context(), command.Command[0]).CombinedOutput()
-		if err != nil || string(got) != "upgraded" {
-			t.Fatalf("upgraded SDK execution: %q: %v", got, err)
-		}
-		native, err := os.ReadFile(filepath.Join(dir, "go.mod"))
-		if err != nil || string(native) != module {
-			t.Fatalf("installation changed the native manifest: %s: %v", native, err)
-		}
+	writeInput(t, dir, ".resolved.mod", []byte(strings.ReplaceAll(module, "v0.20.0", "v0.10.0")))
+	request, err := json.Marshal(engine.SDKInstallRequest{Directory: dir, SDK: engineid.GoSDK, ExecutableDirectory: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output, diagnostics bytes.Buffer
+	if err := Run(t.Context(), bytes.NewReader(request), &output, &diagnostics); err != nil {
+		t.Fatalf("upgrade installation: %v: %s", err, &diagnostics)
+	}
+	var command engine.SDKCommand
+	if err := json.Unmarshal(output.Bytes(), &command); err != nil {
+		t.Fatal(err)
+	}
+	got, err := exec.CommandContext(t.Context(), command.Command[0]).CombinedOutput()
+	if err != nil || string(got) != "upgraded" {
+		t.Fatalf("upgraded SDK execution: %q: %v", got, err)
+	}
+	native, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil || string(native) != module {
+		t.Fatalf("installation changed the native manifest: %s: %v", native, err)
 	}
 }
 

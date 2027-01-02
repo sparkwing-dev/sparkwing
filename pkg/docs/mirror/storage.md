@@ -99,12 +99,6 @@ Git objects and no persistent mirror. Failed fetches remove their checkout.
 Existing directories are refused and preserved. The runner's cleanup covers
 temporary files and finished runs.
 
-Local pipeline binaries stay in the local binary cache. It stores entries under
-`cache/pipelines/v1/entries` in the Sparkwing home. Cache status and pruning
-operate on that layout.
-
-Remote hosts build into their machine's binary cache without shared binary
-transfers.
 See [Caching](caching.md) for authoring cache declarations.
 
 ## Logs

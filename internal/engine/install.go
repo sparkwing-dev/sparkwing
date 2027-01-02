@@ -33,8 +33,6 @@ type SDKInstallRequest struct {
 	PipelineDir         string           `json:"pipeline_dir"`
 	ExecutableDirectory string           `json:"executable_directory,omitempty"`
 	SDK                 engineid.SDKKind `json:"sdk"`
-	NoBincache          bool             `json:"no_bincache,omitempty"`
-	HashAllFiles        bool             `json:"hash_all_files,omitempty"`
 	Environment         []string         `json:"-"`
 	Masker              *secrets.Masker  `json:"-"`
 }
@@ -60,11 +58,10 @@ func (c SDKCache) Valid() bool {
 }
 
 type SDKCommand struct {
-	Cache            *SDKCache `json:"cache,omitempty"`
-	Directory        string    `json:"directory"`
-	Command          []string  `json:"command"`
-	CachedExecutable string    `json:"cached_executable,omitempty"`
-	ownedDirectory   string
+	Cache          *SDKCache `json:"cache,omitempty"`
+	Directory      string    `json:"directory"`
+	Command        []string  `json:"command"`
+	ownedDirectory string
 }
 
 func (c SDKCommand) Close() error {

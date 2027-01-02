@@ -258,82 +258,26 @@ caches across a project.
 
 ## Pipeline binary cache
 
-Sparkwing compiles the pipeline module and stores the binary under
-`$SPARKWING_HOME/cache/pipelines/v1/entries/<key>/` for reuse until its
-source inputs change. Compiled pipeline binaries are built on this machine and
-stay in its local cache. Explicit publication and remote memo/artifact reads do
-not transfer pipeline executables.
-
-`sparkwing cache warm --checkout /path/to/repo` prepares this local cache. A Go
-checkout compiles its pipeline. A TypeScript checkout installs dependencies.
-When a Go pipeline reuses a compiled binary, the CLI prints
-`Cache hit: pipeline binary`, including on the run after a successful warmup.
-A run that compiles prints `Cache miss: pipeline binary compiled in <duration>`,
-so a cache that a CI provider failed to restore shows up in the run output.
-See [Warmup](sparks.md#warmup) for receipts and the process-policy integration.
-
-### The key
-
-The key fingerprints the inputs sparkwing controls: the effective Go version,
-including its patch, `GOOS`/`GOARCH`, the `go build` flags sparkwing passes, the
-contents of `.sparkwing/`, the contents of every local `replace` target,
-the directives of a covering `go.work`, and the resolved module overlays.
-Effective `go env` settings, including `GOAMD64`, `GOARM64`, `GOFLAGS`,
-`GOTOOLCHAIN`, `GOEXPERIMENT`, `GOFIPS140`, `CGO_ENABLED` and the module verification settings
-`GOSUMDB`, `GONOSUMDB`,
-`GOINSECURE`, `GOPRIVATE` and `GONOPROXY`, also contribute to the key, so a
-binary built with checksum verification relaxed is never reused by a run with it
-on. Different build settings produce
-different cache entries. `PATH` itself is not part of the key: the `go`, C
-compiler and `pkg-config` executables it resolves to are, by resolved path, size
-and modification time. Activating a virtualenv or a Node version manager keeps
-the compiled pipeline; upgrading Go behind the same `PATH` rebuilds it.
-
-Every file Go could embed is hashed, including directories whose names begin
-with `.` or `_`. When a file vanishes or changes while the key is computed, the
-key is computed again; inputs that are still changing after three attempts build
-without the binary cache and store nothing.
-
-Contents are hashed, not timestamps -- editing a file back to its
-previous bytes restores the previous key. Paths are recorded relative
-to the module, and local `replace` targets are recorded by module path
-rather than by where they sit on disk. Two checkouts of the same commit
-therefore compute the same key from different directories and share one
-compiled binary, instead of each building their own.
-
-**Files Go compiles or embeds always contribute to the key**, including files
-ignored by repository or global Git rules. Sparkwing asks Go for the dependency
-file list and checks it twice for changes. The broader module-tree hash excludes
-ignored files unless `sparkwing run --hash-all-files` is set. That flag also
-hashes ignored files outside the selected build inputs.
-Go file overlays contribute their map and replacement contents, including files
-that exist only in the overlay, plus the module and workspace metadata Go reads. Automatic `default.pgo` profiles and profiles
-selected by `-pgo` contribute their contents even when ignored or outside the checkout.
+Compiled pipeline binaries are built on this machine. Explicit publication and
+remote memo/artifact reads do not transfer pipeline executables.
 
 Builds run with `CGO_ENABLED=0` unless the environment sets `CGO_ENABLED`.
-Without cgo an uncached compile skips the C toolchain and the cgo variants
+Without cgo a compile skips the C toolchain and the cgo variants
 of `runtime`, `net` and `os/user`, 1 to 3 seconds on a two-vCPU CI
 runner. A pipeline that imports a package written with cgo sets
-`CGO_ENABLED=1` in its environment; the key records the effective value,
-so an unset `CGO_ENABLED` and `CGO_ENABLED=0` share a binary.
+`CGO_ENABLED=1` in its environment.
 
 Builds pass `-trimpath`, which keeps the build directory out of the
-binary. That is what lets two checkouts produce byte-identical output;
-the cost is that panics report module-relative paths rather than paths
+binary; the cost is that panics report module-relative paths rather than paths
 on your machine.
 
 Builds also pass `-ldflags "-s -w"`, which drops the symbol table and
 DWARF and takes roughly 30% off the binary and a third off its link
 time. Panic tracebacks and `runtime/debug.ReadBuildInfo` survive. A
 debugger still attaches, without variable names or line numbers, and a
-core dump cannot be symbolised. Pass `sparkwing run --no-bincache` to
-run the pipeline from a temporary build with debug symbols when you need
-those.
+core dump cannot be symbolised.
 
 ### Bounding the cache
-
-After each new entry, Sparkwing reclaims inactive entries to fit a byte
-ceiling and an entry count.
 
 Before editing these settings, follow the [0600 config recipe](machine-config.md#permissions-and-writes).
 
@@ -343,13 +287,10 @@ Before editing these settings, follow the [0600 config recipe](machine-config.md
 | `cache.max_entries` | `20` | Entry count ceiling. `0` disables. |
 
 `sparkwing cache prune --max-bytes` and `--max-entries` override them for
-one prune. Writers using a linked shared cache leave automatic pruning to
-the cache owner, so private caller settings cannot evict the owner's entries.
-A symlink to the state home itself keeps the owner's configured limits.
+one prune.
 
 Pruning scans a bounded set of entries and deletes the oldest candidates first.
-A kernel-backed lease spans lookup through process exit; prune skips active
-executions and writers.
+Prune skips active executions and writers.
 
 Prune reports logical bytes removed, measured by file length. It does not
 estimate physical space reclaimed. Callers must remeasure filesystem capacity
@@ -364,33 +305,3 @@ sparkwing cache prune                     # trim to the configured ceilings
 sparkwing cache prune --max-bytes 512MiB  # trim to a smaller budget
 sparkwing cache prune --all-entries               # reclaim everything
 ```
-
-### Why did it recompile?
-
-`sparkwing cache explain` prints the key, whether it is cached, and every
-input behind it with its own digest. It applies the same native Go platform,
-workspace isolation, and module-file settings as a pipeline run:
-
-```
-INPUTS
-  effective Go environment  669365bbd24f  resolved toolchain and build settings
-  compiled inputs   a7e9d80dbf03  Go-selected source and embedded files
-  platform          8828cb814901  darwin/arm64
-  build flags       60dbf03edb4e  -trimpath -ldflags -s -w
-  module tree       035b55fe2c64  36 files, 346.1 KiB
-  replace example.com/sample/module  e68a991b153a  1439 files, 10.0 MiB (19 gitignored, excluded)
-```
-
-Comparing two checkouts input by input shows exactly what differs -- if
-`module tree` matches and a replace target does not, the pipeline source
-is identical and a dependency is not. The ignored-file count describes the broader
-tree hash. Compiled inputs remain
-covered by the separate `compiled inputs` digest.
-
-Save `cache explain` output before changing build inputs, then compare it
-with the next explanation to see which digests changed.
-
-To skip the binary cache entirely for one invocation, pass
-`--no-bincache`; sparkwing builds a temporary binary with debug
-symbols, then runs it with your original environment. The Go toolchain floor
-adjustment applies only while building.

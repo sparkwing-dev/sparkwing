@@ -12,10 +12,9 @@ Inspect and maintain the local pipeline build cache.
 
 ### Subcommands
 
-- `explain` -- Show this repository's pipeline binary cache key and its inputs
 - `status` -- Print cache dir, size, ceilings, and recent entries
 - `prune` -- Prune oldest cached binaries down to the ceilings
-- `warm` -- Prepare the local pipeline cache and dependencies
+- `warm` -- Prepare the local dependencies
 
 ### Flags
 
@@ -29,32 +28,8 @@ Inspect and maintain the local pipeline build cache.
 ### Examples
 
 ```sh
-# Explain the next pipeline build
-sparkwing cache explain
-```
-
-## `sparkwing cache explain`
-
-Show this repository's pipeline binary cache key and its inputs
-
-Show the inputs that determine whether this repository's pipeline binary can be reused.
-
-Explain the .sparkwing directory found from the working directory or -C DIR. Every pipeline in a repository shares one binary, so the command takes no pipeline name.
-
-### Flags
-
-| Flag | Description |
-|---|---|
-| `-o, --output FORMAT` | Pretty on a terminal; JSON when piped; explicit format wins. Values: pretty, json, plain. |
-| `-C, --checkout PATH` | Resolve the project from this local checkout path. |
-| `-h, --help` | Show command help without executing. |
-| `--help-all` | Include uncommon flags in command help. |
-
-### Examples
-
-```sh
-# Show why the next run reuses or rebuilds the pipeline binary
-sparkwing cache explain
+# Show the local pipeline cache
+sparkwing cache status
 ```
 
 ## `sparkwing cache prune`
@@ -109,13 +84,13 @@ sparkwing cache status
 
 ## `sparkwing cache warm`
 
-Prepare the local pipeline cache and dependencies
+Prepare the local dependencies
 
 Prepare this repository's pipelines for a later run by compiling Go source or installing TypeScript dependencies.
 
-Build Go pipelines into the local binary cache or install TypeScript dependencies. Binary cache entries stay on this machine. JSON emits one preparation receipt; plain emits the prepared path.
+Build Go pipelines or install TypeScript dependencies. JSON emits one preparation receipt; plain emits the prepared path.
 
-Go preparation uses the filtered install environment and masks compiler diagnostics. A failed build publishes no binary cache entry. Cached binaries retain the source, workspace dependencies and Go build settings that selected them.
+Go preparation uses the filtered install environment and masks compiler diagnostics.
 
 ### Flags
 
@@ -125,7 +100,7 @@ Go preparation uses the filtered install environment and masks compiler diagnost
 | `-C, --checkout PATH` | Resolve the project from this local checkout path. |
 | `-h, --help` | Show command help without executing. |
 | `--help-all` | Include uncommon flags in command help. |
-| `--clear-cache` | Remove every unused pipeline binary cache entry on this machine before building, so the build starts cold. |
+| `--clear-cache` | Remove every unused pipeline binary cache entry on this machine before building. |
 
 ### Examples
 

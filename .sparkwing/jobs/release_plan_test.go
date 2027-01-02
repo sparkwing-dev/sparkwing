@@ -301,7 +301,7 @@ func TestReleaseRecipesNameTheRiskFlagRunAccepts(t *testing.T) {
 
 func TestPipelineExamplesPassPipelineFlagsAfterTheSeparator(t *testing.T) {
 	runFlags := map[string]bool{"-o": true, "--output": true, "-C": true, "--checkout": true, "-h": true, "--help": true, "--help-all": true, "-v": true}
-	for _, name := range []string{"publish", "route", "profile", "agent", "cache-from", "pause-before", "pause-after", "pause-on-failure", "ref", "pipeline-ref", "detach", "workers", "idempotency-key", "request-id", "verbose", "start-at", "stop-at", "only", "no-memo", "priority", "no-update", "no-bincache", "hash-all-files", "allow-unadmitted", "dry-run", "allow-risk", "index", "run-handle-file"} {
+	for _, name := range []string{"publish", "route", "profile", "agent", "cache-from", "pause-before", "pause-after", "pause-on-failure", "ref", "pipeline-ref", "detach", "workers", "idempotency-key", "request-id", "verbose", "start-at", "stop-at", "only", "no-memo", "priority", "no-update", "allow-unadmitted", "dry-run", "allow-risk", "index", "run-handle-file"} {
 		runFlags["--"+name] = true
 	}
 	command := regexp.MustCompile(`Command:\s*"((?:[^"\\]|\\.)*)"`)

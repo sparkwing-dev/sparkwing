@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/sparkwing-dev/sparkwing/internal/bincache"
 	"github.com/sparkwing-dev/sparkwing/internal/pipelineentry"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 )
@@ -29,27 +28,12 @@ func describeRepo(absPath string) (*runspec.DeclarationGate, error) {
 		}
 		return describePipelines(entry, absPath)
 	}
-	hash, err := bincache.PipelineCacheKey(sparkwingDir)
-	if err != nil {
-		return nil, fmt.Errorf("hash %s: %w", sparkwingDir, err)
-	}
-	entry, err := bincache.PipelineEntry(hash)
-	if err != nil {
-		return nil, fmt.Errorf("cache entry: %w", err)
-	}
-	lease, _, err := entry.AcquireOrMaterialize(context.Background(), func(tempPath string) error {
-		return bincache.CompilePipeline(context.Background(), sparkwingDir, tempPath, bincache.CompileOptions{Environment: os.Environ(), Diagnostics: os.Stderr})
-	})
-	if err != nil {
-		return nil, fmt.Errorf("compile %s: %w", sparkwingDir, err)
-	}
-	defer func() { _ = lease.Release() }()
-	binary, remove, err := installVerified(lease)
+	entry, remove, err := CompileForDescribe(context.Background(), sparkwingDir, os.Stderr)
 	if err != nil {
 		return nil, err
 	}
 	defer remove()
-	return describePipelines(pipelineentry.Binary(binary.Path()), absPath)
+	return describePipelines(entry, absPath)
 }
 
 func PipelineNamesForRepo(absPath string) ([]string, error) {
@@ -58,56 +42,6 @@ func PipelineNamesForRepo(absPath string) ([]string, error) {
 		return nil, err
 	}
 	return pipelineNames(schemas.Presentation().Pipelines), nil
-}
-
-func describeIfBuilt(absPath string) (*runspec.DeclarationGate, bool) {
-	sparkwingDir := filepath.Join(absPath, ".sparkwing")
-	if _, err := os.Stat(sparkwingDir); err != nil {
-		return nil, false
-	}
-	ts, err := pipelineentry.IsTypeScript(sparkwingDir)
-	if err != nil {
-		return nil, false
-	}
-	if ts {
-		entry, err := pipelineentry.TypeScript(sparkwingDir)
-		if err != nil {
-			return nil, false
-		}
-		got, err := describePipelines(entry, absPath)
-		return got, err == nil
-	}
-	hash, err := bincache.PipelineCacheKey(sparkwingDir)
-	if err != nil {
-		return nil, false
-	}
-	entry, err := bincache.PipelineEntry(hash)
-	if err != nil {
-		return nil, false
-	}
-	lease, found, err := entry.Acquire(context.Background())
-	if err != nil || !found {
-		return nil, false
-	}
-	defer func() { _ = lease.Release() }()
-	binary, remove, err := installVerified(lease)
-	if err != nil {
-		return nil, false
-	}
-	defer remove()
-	got, err := describePipelines(pipelineentry.Binary(binary.Path()), absPath)
-	if err != nil {
-		return nil, false
-	}
-	return got, true
-}
-
-func PipelineNamesIfBuilt(absPath string) (names []string, ok bool) {
-	doc, ok := describeIfBuilt(absPath)
-	if !ok {
-		return nil, false
-	}
-	return pipelineNames(doc.Presentation().Pipelines), true
 }
 
 func describePipelines(entry pipelineentry.Command, workDir string) (*runspec.DeclarationGate, error) {
@@ -126,18 +60,4 @@ func pipelineNames(schemas []runspec.PipelinePresentation) []string {
 		}
 	}
 	return names
-}
-
-func installVerified(lease *bincache.Lease) (bincache.VerifiedBinary, func(), error) {
-	dir, err := os.MkdirTemp("", "sparkwing-describe-")
-	if err != nil {
-		return bincache.VerifiedBinary{}, nil, err
-	}
-	remove := func() { _ = os.RemoveAll(dir) }
-	binary, err := lease.Install(filepath.Join(dir, "pipeline"))
-	if err != nil {
-		remove()
-		return bincache.VerifiedBinary{}, nil, err
-	}
-	return binary, remove, nil
 }

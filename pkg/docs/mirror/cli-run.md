@@ -70,8 +70,6 @@ Cache-from reads only authorized verified-default-branch memo/artifacts/depcache
 | `--no-memo` | Execute jobs without reusing memoized results. |
 | `--priority VALUE` | Scheduling priority for this run. |
 | `--no-update` | Skip automatic updates for this invocation. |
-| `--no-bincache` | Build without reusing the local pipeline binary cache. |
-| `--hash-all-files` | Include all files when computing the local binary cache key. |
 | `--allow-unadmitted` | Use an exclusive in-process local controller for CI admission. |
 | `--dry-run` | Preview using declared dry-run bodies and steps marked safe. |
 | `--allow-risk LABEL[,LABEL...]` | Authorize the listed pipeline risks. A run narrowed with --only, --start-at or --stop-at needs only the risks of the steps it selects. Repeatable; comma-separated values are accepted. |

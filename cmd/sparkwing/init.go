@@ -174,7 +174,7 @@ func renderInitReadme() string {
 		"\n" +
 		"```\n" +
 		".sparkwing/\n" +
-		"  .gitignore          ignores the cached pipeline binary\n" +
+		"  .gitignore          ignores the pipeline binary\n" +
 		"  sparkwing.yaml      registry of every pipeline (name -> entrypoint)\n" +
 		"  jobs/               Go package holding pipeline definitions; scaffold lands one .go file per pipeline\n" +
 		"  main.go             thin entrypoint; delegates to sparkwing.Main\n" +

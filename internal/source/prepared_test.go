@@ -285,7 +285,7 @@ func TestAcquirePreparedFallsBackForDifferentInputsAndAbsentBytes(t *testing.T) 
 			case "environment":
 				f.options.Base.Captured = append(f.options.Base.Captured, "HOME="+t.TempDir())
 			case "source":
-				f.spec.HashAllFiles = true
+				f.spec.DefaultBranch = "another-branch"
 			case "checkout depth":
 				f.spec.Checkout.Policy = nodewire.SourceSpec{Depth: new(0)}
 			case "checkout submodules":
@@ -351,7 +351,7 @@ func TestAcquireParentPreparationRebuildsMismatchesAndRejectsCorruption(t *testi
 			case "environment":
 				f.options.Base.Captured = append(f.options.Base.Captured, "HOME="+t.TempDir())
 			case "source":
-				f.spec.HashAllFiles = true
+				f.spec.DefaultBranch = "another-branch"
 			case "checkout policy":
 				f.spec.Checkout.Policy.Tags = new(true)
 			case "engine":

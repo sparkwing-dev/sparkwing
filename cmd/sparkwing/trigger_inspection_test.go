@@ -12,7 +12,6 @@ import (
 	"testing"
 	"testing/quick"
 
-	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
 	"github.com/sparkwing-dev/sparkwing/internal/nodehost"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/secrets"
@@ -21,7 +20,7 @@ import (
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
-func TestTriggerInspectionUsesRetainedBuildPolicy(t *testing.T) {
+func TestTriggerInspectionUsesRetainedSource(t *testing.T) {
 	if testing.Short() {
 		t.Skip("compiles and describes a real SDK pipeline")
 	}
@@ -68,74 +67,58 @@ func main(){sw.Register("ci",func()sw.Pipeline[inputs]{return pipeline{}});sw.Ma
 		t.Fatal(err)
 	}
 	selected := preparedTriggerSource{pipeline: "ci", git: runspec.Git{Repository: repository, SHA: sha}, source: runspec.Source{Ref: sha, Entrypoint: "ci", WorkingTree: true, Location: runspec.SourceLocation{LocalCheckout: repo, PipelineDir: ".sparkwing"}}}
-	for _, tc := range []struct{ flag, want string }{{"", "first"}, {"--hash-all-files", "second"}, {"--no-bincache", "third"}} {
-		t.Run(tc.flag, func(t *testing.T) {
-			writeSnapshotFile(t, repo, ".sparkwing/payload", tc.want, 0o600)
-			args := []string{"run", "ci"}
-			if tc.flag != "" {
-				args = append(args, tc.flag)
-			}
-			inv, err := clisurface.Parse("sparkwing", args)
-			if err != nil {
-				t.Fatal(err)
-			}
-			flags, _ := runFlagsFromInvocation(inv)
-			selected.source.NoBincache, selected.source.HashAllFiles = flags.noBincache, flags.hashAllFiles
-			options, err := hostSourceOptions(home, os.Environ(), secrets.NewMasker(), true)
-			if err != nil {
-				t.Fatal(err)
-			}
-			described, err := inspectTriggerSource(t.Context(), selected, os.Environ(), options)
-			if err != nil || len(described.Declarations().Pipelines) != 1 || described.Declarations().Pipelines[0].Name != "ci" || described.Declarations().Pipelines[0].Help != tc.want {
-				t.Fatalf("selected policy inspection: %+v: %v", described, err)
-			}
-			req, err := prepareTriggerRequest(triggerRequestInput{home: t.TempDir(), source: selected, declarations: described, args: []string{"--region=west", "--password=private-value"}, settings: settings.Inputs{Context: settings.Context{NumCPU: 4}}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if req.Request.RequestedArgs["region"] != "west" || len(req.Request.SecretArgs.Value) != 1 || req.Request.SecretArgs.Value[0] != "password" {
-				t.Fatal("inspection lost arguments or secret classification")
-			}
-			req.Request.Team, req.Request.Dispatch = "default", runspec.DispatchController
-			seal, err := runspec.SealRequest(req.Request, runspec.IntakeFacts{RunID: "policy"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			retry, err := runspec.CarryRetry(runspec.RetryInput{Request: seal, SourceRunID: seal.RunID})
-			if err != nil {
-				t.Fatal(err)
-			}
-			spec, err := source.ForRequest(retry.Request)
-			if err != nil {
-				t.Fatal(err)
-			}
-			entry, err := source.Acquire(t.Context(), spec, options)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() {
-				if err := entry.Close(); err != nil {
-					t.Error(err)
-				}
-			}()
-			snapshots, err := nodehost.NewFileEnvironmentSnapshots(t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
-			env, err := snapshots.Capture(t.Context(), os.Environ())
-			if err != nil {
-				t.Fatal(err)
-			}
-			sessions := nodehost.ProtocolSessionConfig{Environments: nodehost.SDKEnvironment{Base: options.Base, Snapshots: snapshots}}
-			planner := nodehost.SDKPlanner{Start: sessions.StartPlanning, EnsureEngine: options.Engines.Ensure, Masker: options.Base.Masker, Log: func(_ context.Context, frame nodewire.FrameLog) error { t.Log(frame.Message); return nil }}
-			prepared, err := planner.Prepare(t.Context(), nodehost.PlanningProcessInput{Entry: entry, Entrypoint: "ci", Environment: env, Args: map[string]string{"region": "west"}, Run: nodewire.RunContext{RunID: "retry", Pipeline: "ci"}, Runner: nodewire.RunnerIdentity{Name: "local", Type: "local", Labels: []string{}}}, nodehost.PlanningInput{})
-			if err != nil || prepared.Description.Help != tc.want {
-				t.Fatalf("retry changed build policy: %+v: %v", prepared.Description, err)
-			}
-		})
+	options, err := hostSourceOptions(home, os.Environ(), secrets.NewMasker(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	described, err := inspectTriggerSource(t.Context(), selected, os.Environ(), options)
+	if err != nil || len(described.Declarations().Pipelines) != 1 || described.Declarations().Pipelines[0].Name != "ci" || described.Declarations().Pipelines[0].Help != "first" {
+		t.Fatalf("retained source inspection: %+v: %v", described, err)
+	}
+	req, err := prepareTriggerRequest(triggerRequestInput{home: t.TempDir(), source: selected, declarations: described, args: []string{"--region=west", "--password=private-value"}, settings: settings.Inputs{Context: settings.Context{NumCPU: 4}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Request.RequestedArgs["region"] != "west" || len(req.Request.SecretArgs.Value) != 1 || req.Request.SecretArgs.Value[0] != "password" {
+		t.Fatal("inspection lost arguments or secret classification")
+	}
+	req.Request.Team, req.Request.Dispatch = "default", runspec.DispatchController
+	seal, err := runspec.SealRequest(req.Request, runspec.IntakeFacts{RunID: "policy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	retry, err := runspec.CarryRetry(runspec.RetryInput{Request: seal, SourceRunID: seal.RunID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec, err := source.ForRequest(retry.Request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, err := source.Acquire(t.Context(), spec, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := entry.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	snapshots, err := nodehost.NewFileEnvironmentSnapshots(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := snapshots.Capture(t.Context(), os.Environ())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions := nodehost.ProtocolSessionConfig{Environments: nodehost.SDKEnvironment{Base: options.Base, Snapshots: snapshots}}
+	planner := nodehost.SDKPlanner{Start: sessions.StartPlanning, EnsureEngine: options.Engines.Ensure, Masker: options.Base.Masker, Log: func(_ context.Context, frame nodewire.FrameLog) error { t.Log(frame.Message); return nil }}
+	prepared, err := planner.Prepare(t.Context(), nodehost.PlanningProcessInput{Entry: entry, Entrypoint: "ci", Environment: env, Args: map[string]string{"region": "west"}, Run: nodewire.RunContext{RunID: "retry", Pipeline: "ci"}, Runner: nodewire.RunnerIdentity{Name: "local", Type: "local", Labels: []string{}}}, nodehost.PlanningInput{})
+	if err != nil || prepared.Description.Help != "first" {
+		t.Fatalf("retry changed the source: %+v: %v", prepared.Description, err)
 	}
 
-	selected.source.NoBincache, selected.source.HashAllFiles = false, false
 	property := func(raw []byte) bool {
 		secret := "private-proxy-" + hex.EncodeToString(raw) + "-credential"
 		captured := slices.DeleteFunc(slices.Clone(os.Environ()), func(item string) bool { return strings.HasPrefix(item, "HTTPS_PROXY=") })

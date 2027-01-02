@@ -7,10 +7,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
+	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
 	"github.com/sparkwing-dev/sparkwing/internal/pipelineentry"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
@@ -125,5 +128,53 @@ func TestIncompleteDiscoveryWithholdsUnknownNamesAndRoutingHints(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), "details withheld") {
 		t.Fatalf("incomplete presentation lacks explanation: %s", raw)
+	}
+}
+
+func TestCompletionHintRuneBoundary(t *testing.T) {
+	t.Setenv("SPARKWING_HOME", t.TempDir())
+	projectAt(t, "pipelines:\n  - name: demo\n    entrypoint: Demo\n")
+	dir, err := findSparkwingDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRepoFile(t, filepath.Join(dir, "go.mod"), "module completionfixture\n\ngo 1.26\n")
+	for _, tc := range []struct{ name, value, want string }{
+		{"accent straddles", strings.Repeat("a", 78) + "é-tail", strings.Repeat("a", 77) + "..."},
+		{"emoji straddles", strings.Repeat("a", 78) + "😀-tail", strings.Repeat("a", 77) + "..."},
+		{"accent fits", strings.Repeat("a", 75) + "é-tail", strings.Repeat("a", 75) + "é..."},
+		{"controls", "hello \x1b]52;c;clipboard\a\x1b[2J", `"hello \x1b]52;c;clipboard\a\x1b[2J"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			describingSource(t, dir, []nodewire.PipelineDescription{{Name: "Demo", Short: tc.value, Args: []nodewire.ArgumentDescription{}}})
+			var out strings.Builder
+			if err := runInternalCompletePipelines(&out, nil); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := out.String(), "demo\t"+tc.want+"\n"; got != want || !utf8.ValidString(got) {
+				t.Fatalf("completion=%q want=%q", got, want)
+			}
+		})
+	}
+}
+
+func TestPipelineAliasFlagsUseRegisteredName(t *testing.T) {
+	dir, registered := aliasProject(t)
+	describingSource(t, dir, []nodewire.PipelineDescription{registered})
+	flags, err := pipelineFlags(t.Context(), dir, "deploy-prod")
+	if err != nil || !reflect.DeepEqual(flags, registered.Args) {
+		t.Fatalf("alias flags: %+v %v", flags, err)
+	}
+}
+
+func TestPipelineAliasDoesNotFallBackToAnUnrelatedRegistration(t *testing.T) {
+	dir, registered := aliasProject(t)
+	registered.Name = "deploy-prod"
+	describingSource(t, dir, []nodewire.PipelineDescription{registered})
+	if _, err := boundPipelineSchema([]nodewire.PipelineDescription{registered}, clisurface.PipelineIdentity{Name: "deploy-prod", Entrypoint: "Deploy"}); err == nil || !strings.Contains(err.Error(), "deploy-prod") {
+		t.Fatalf("missing registration used the Go type name: %v", err)
+	}
+	if _, err := pipelineFlags(t.Context(), dir, "deploy-prod"); err == nil {
+		t.Fatal("completion used an unrelated registration")
 	}
 }

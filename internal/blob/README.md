@@ -284,8 +284,7 @@ Remote cache construction carries the authenticated team and full
 reads retain that exact authority. The returned record must match the selected
 team. The local ref never selects the remote default branch.
 
-Remote host construction must supply the live data binding. Local builds keep
-their machine's binary cache.
+Remote host construction must supply the live data binding.
 
 `bincache.SourceData` uploads source-bundle records with the exact uploader
 receipt and imports a working-tree snapshot by its sealed blob digest.

@@ -56,8 +56,7 @@ func TestPipelineToolchainOverrideStaysInTheBuild(t *testing.T) {
 	// safety: the pin is process state, so the build runs in a child that
 	// checks its own GOTOOLCHAIN afterwards.
 	if dir := os.Getenv("SPARKWING_TEST_TOOLCHAIN_CHILD_DIR"); dir != "" {
-		uncached := os.Getenv("SPARKWING_TEST_TOOLCHAIN_UNCACHED") == "true"
-		if err := acquireTestSource(dir, uncached); err != nil {
+		if err := acquireTestSource(dir); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -67,47 +66,41 @@ func TestPipelineToolchainOverrideStaysInTheBuild(t *testing.T) {
 		}
 		os.Exit(0)
 	}
-	for _, uncached := range []bool{false, true} {
-		name := "cached"
-		if uncached {
-			name = "uncached"
+	root := initSnapshotRepo(t)
+	dir := filepath.Join(root, ".sparkwing")
+	bin := filepath.Join(root, "bin")
+	for _, path := range []string{dir, bin} {
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatal(err)
 		}
-		t.Run(name, func(t *testing.T) {
-			root := initSnapshotRepo(t)
-			dir := filepath.Join(root, ".sparkwing")
-			bin := filepath.Join(root, "bin")
-			for _, path := range []string{dir, bin} {
-				if err := os.Mkdir(path, 0o700); err != nil {
-					t.Fatal(err)
-				}
-			}
-			writeSDKFixture(t, dir, "package main\nfunc main() {}\n")
-			module, err := os.ReadFile(filepath.Join(dir, "go.mod"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			parsed, err := modfile.Parse("go.mod", module, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			// safety: the module's floor must sit above the go1.26.6 pin, or the build needs no override to keep.
-			if err := parsed.AddGoStmt("1.26.8"); err != nil {
-				t.Fatal(err)
-			}
-			if module, err = parsed.Format(); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, "go.mod"), module, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			selected := "go" + parsed.Go.Version
-			runSnapshotGit(t, root, "add", ".")
-			runSnapshotGit(t, root, "commit", "-qm", "fixture")
+	}
+	writeSDKFixture(t, dir, "package main\nfunc main() {}\n")
+	module, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := modfile.Parse("go.mod", module, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// safety: the module's floor must sit above the go1.26.6 pin, or the build needs no override to keep.
+	if err := parsed.AddGoStmt("1.26.8"); err != nil {
+		t.Fatal(err)
+	}
+	if module, err = parsed.Format(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), module, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	selected := "go" + parsed.Go.Version
+	runSnapshotGit(t, root, "add", ".")
+	runSnapshotGit(t, root, "commit", "-qm", "fixture")
 
-			probeLog := filepath.Join(root, "probes")
-			prepareLog := filepath.Join(root, "prepare")
-			buildLog := filepath.Join(root, "build")
-			script := `#!/bin/sh
+	probeLog := filepath.Join(root, "probes")
+	prepareLog := filepath.Join(root, "prepare")
+	buildLog := filepath.Join(root, "build")
+	script := `#!/bin/sh
 if [ "$1" = env ]; then
  printf 'probe\n' >> "$PROBE_LOG"
  if [ "$2" = -json ]; then printf '{"GOVERSION":"go1.26.8","GOTOOLCHAIN":"go1.26.8","GOWORK":"off"}\n'; exit 0; fi
@@ -136,48 +129,41 @@ PIPELINE
 done
 exit 1
 `
-			// safety: the child resolves the CLI engine; it must receive the parent's build before PATH reaches the fake go.
-			engineBinary, err := testEngine()
-			if err != nil {
-				t.Fatal(err)
-			}
-			testshell.Install(t, filepath.Join(bin, "go"), strings.ReplaceAll(script, "go1.26.8", selected))
-			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-			t.Setenv("SPARKWING_HOME", filepath.Join(root, "home"))
-			t.Setenv("GOTOOLCHAIN", "go1.26.6")
-			t.Setenv("PROBE_LOG", probeLog)
-			t.Setenv("PREPARE_LOG", prepareLog)
-			t.Setenv("BUILD_LOG", buildLog)
-			moduleRoot := sdkFixtureModuleRoot(t)
-			selectedModule, err := json.Marshal(map[string]any{"Version": "v0.0.0", "Replace": map[string]string{"Path": moduleRoot}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Setenv("FIXTURE_SELECTED_MODULE", string(selectedModule))
-			t.Setenv("SPARKWING_GITCACHE_URL", "")
-			child := exec.Command(os.Args[0], "-test.run=^TestPipelineToolchainOverrideStaysInTheBuild$")
-			child.Env = append(os.Environ(), testEngineVariable+"="+engineBinary, "SPARKWING_TEST_TOOLCHAIN_CHILD_DIR="+dir,
-				fmt.Sprintf("SPARKWING_TEST_TOOLCHAIN_UNCACHED=%t", uncached))
-			if out, err := child.CombinedOutput(); err != nil {
-				t.Fatalf("launch: %v: %s", err, out)
-			}
-			prepared, err := os.ReadFile(prepareLog)
-			if uncached {
-				if !errors.Is(err, os.ErrNotExist) {
-					t.Fatalf("uncached preparation = %q, %v", prepared, err)
-				}
-			} else if lines := strings.Fields(string(prepared)); err != nil || len(lines) == 0 || slices.ContainsFunc(lines, func(line string) bool { return line != selected }) {
-				t.Fatalf("cached preparation = %q, %v", prepared, err)
-			}
-			for path, want := range map[string]string{buildLog: selected, probeLog: "probe"} {
-				data, err := os.ReadFile(path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if lines := strings.Fields(string(data)); len(lines) == 0 || slices.ContainsFunc(lines, func(line string) bool { return line != want }) {
-					t.Fatalf("%s = %q, want %q", filepath.Base(path), data, want)
-				}
-			}
-		})
+	// safety: the child resolves the CLI engine; it must receive the parent's build before PATH reaches the fake go.
+	engineBinary, err := testEngine()
+	if err != nil {
+		t.Fatal(err)
+	}
+	testshell.Install(t, filepath.Join(bin, "go"), strings.ReplaceAll(script, "go1.26.8", selected))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("SPARKWING_HOME", filepath.Join(root, "home"))
+	t.Setenv("GOTOOLCHAIN", "go1.26.6")
+	t.Setenv("PROBE_LOG", probeLog)
+	t.Setenv("PREPARE_LOG", prepareLog)
+	t.Setenv("BUILD_LOG", buildLog)
+	moduleRoot := sdkFixtureModuleRoot(t)
+	selectedModule, err := json.Marshal(map[string]any{"Version": "v0.0.0", "Replace": map[string]string{"Path": moduleRoot}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FIXTURE_SELECTED_MODULE", string(selectedModule))
+	t.Setenv("SPARKWING_GITCACHE_URL", "")
+	child := exec.Command(os.Args[0], "-test.run=^TestPipelineToolchainOverrideStaysInTheBuild$")
+	child.Env = append(os.Environ(), testEngineVariable+"="+engineBinary, "SPARKWING_TEST_TOOLCHAIN_CHILD_DIR="+dir)
+	if out, err := child.CombinedOutput(); err != nil {
+		t.Fatalf("launch: %v: %s", err, out)
+	}
+	prepared, err := os.ReadFile(prepareLog)
+	if lines := strings.Fields(string(prepared)); err != nil || len(lines) == 0 || slices.ContainsFunc(lines, func(line string) bool { return line != selected }) {
+		t.Fatalf("preparation = %q, %v", prepared, err)
+	}
+	for path, want := range map[string]string{buildLog: selected, probeLog: "probe"} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lines := strings.Fields(string(data)); len(lines) == 0 || slices.ContainsFunc(lines, func(line string) bool { return line != want }) {
+			t.Fatalf("%s = %q, want %q", filepath.Base(path), data, want)
+		}
 	}
 }

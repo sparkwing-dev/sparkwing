@@ -18,7 +18,7 @@ func ForRequest(sealed runspec.SealedRequest) (Spec, error) {
 	if !filepath.IsLocal(location.PipelineDir) {
 		return Spec{}, errors.New("sealed pipeline directory must stay inside the checkout")
 	}
-	spec := Spec{RepoKey: string(r.Git.Repository.Key), SHA: r.Git.SHA, PipelineDir: location.PipelineDir, NoBincache: r.Source.NoBincache, HashAllFiles: r.Source.HashAllFiles}
+	spec := Spec{RepoKey: string(r.Git.Repository.Key), SHA: r.Git.SHA, PipelineDir: location.PipelineDir}
 	if r.Source.WorkingTree && location.LocalCheckout == "" {
 		return Spec{}, errors.New("working-tree source requires a local checkout")
 	}

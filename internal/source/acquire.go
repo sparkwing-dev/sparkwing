@@ -96,7 +96,6 @@ func Acquire(ctx context.Context, spec Spec, options Options) (entry *Entry, err
 	started = time.Now()
 	command, err := install(gotoolchain.WithSession(ctx, environment, nil), entry.Engine, engine.SDKInstallRequest{
 		Directory: entry.pipelineCheckout, PipelineDir: relative, SDK: options.SDK, Environment: environment, Masker: options.Base.Masker,
-		NoBincache: spec.NoBincache, HashAllFiles: spec.HashAllFiles,
 	})
 	if err != nil {
 		options.recordTiming(ctx, "sdk_install", started, false, false, command.Cache)

@@ -586,3 +586,105 @@ func TestEntryWithoutPublicationRecordIsAMiss(t *testing.T) {
 		t.Fatalf("published executable = %q, %v", body, err)
 	}
 }
+
+func TestSharedCacheFirstWriterIgnoresPrivateConfig(t *testing.T) {
+	ownerCache := filepath.Join(t.TempDir(), "cache", "pipelines")
+	caller := t.TempDir()
+	if err := os.MkdirAll(ownerCache, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(caller, "cache"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(ownerCache, filepath.Join(caller, "cache", "pipelines")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	t.Setenv("SPARKWING_HOME", caller)
+	writeCacheConfig(t, "cache:\n  max_bytes: private-invalid-limit\n")
+	entry, err := PipelineEntry("00000000-00000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, _, err := entry.AcquireOrMaterialize(t.Context(), func(path string) error { return os.WriteFile(path, []byte("binary"), 0o700) })
+	if err != nil {
+		t.Fatalf("a private caller's broken limits refused a shared write: %v", err)
+	}
+	if err := lease.Release(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSharedCacheWritersLeavePruningToOwner(t *testing.T) {
+	owner, caller := t.TempDir(), t.TempDir()
+	t.Setenv("SPARKWING_HOME", owner)
+	writeCacheConfig(t, "cache:\n  max_bytes: 0\n  max_entries: 0\n")
+	first, err := PipelineEntry("00000000-00000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, _, err := first.AcquireOrMaterialize(t.Context(), func(path string) error { return os.WriteFile(path, []byte("first"), 0o700) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lease.Release(); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(caller, "config.yaml"), "cache:\n  max_entries: 1\n")
+	if err := os.Chmod(filepath.Join(caller, "config.yaml"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(caller, "cache"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(owner, "cache", "pipelines"), filepath.Join(caller, "cache", "pipelines")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	t.Setenv("SPARKWING_HOME", caller)
+	t.Setenv("SPARKWING_CONFIG", filepath.Join(caller, "config.yaml"))
+	second, err := PipelineEntry("00000000-00000002")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, _, err = second.AcquireOrMaterialize(t.Context(), func(path string) error { return os.WriteFile(path, []byte("second"), 0o700) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lease.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(first.binaryPath()); err != nil {
+		t.Fatalf("private caller limits pruned the owner's entry: %v", err)
+	}
+}
+
+func TestSymlinkedHomeKeepsOwnerCacheLimits(t *testing.T) {
+	owner := t.TempDir()
+	alias := filepath.Join(t.TempDir(), "home")
+	if err := os.Symlink(owner, alias); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	t.Setenv("SPARKWING_HOME", alias)
+	writeCacheConfig(t, "cache:\n  max_bytes: 0\n  max_entries: 1\n")
+	for _, key := range []string{"00000000-00000001", "00000000-00000002", "00000000-00000003"} {
+		entry, err := PipelineEntry(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lease, _, err := entry.AcquireOrMaterialize(t.Context(), func(path string) error {
+			return os.WriteFile(path, []byte("binary"), 0o700)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := lease.Release(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entry, err := PipelineEntry("00000000-00000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(entry.binaryPath()); !os.IsNotExist(err) {
+		t.Fatalf("home alias disabled owner pruning: %v", err)
+	}
+}

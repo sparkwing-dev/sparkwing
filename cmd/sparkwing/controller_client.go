@@ -64,7 +64,6 @@ var startsLocalController = map[string]bool{
 	"sparkwing billing request-tier":                true,
 	"sparkwing billing standing":                    false,
 	"sparkwing cache":                               false,
-	"sparkwing cache explain":                       false,
 	"sparkwing cache prune":                         false,
 	"sparkwing cache status":                        false,
 	"sparkwing cache warm":                          false,

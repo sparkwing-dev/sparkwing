@@ -2,41 +2,12 @@ package main
 
 import (
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
 	"github.com/sparkwing-dev/sparkwing/pkg/docs"
-	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
-
-func TestCompletionHintRuneBoundary(t *testing.T) {
-	t.Setenv("SPARKWING_HOME", t.TempDir())
-	projectAt(t, "pipelines:\n  - name: demo\n    entrypoint: Demo\n")
-	dir, err := findSparkwingDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeRepoFile(t, filepath.Join(dir, "go.mod"), "module completionfixture\n\ngo 1.26\n")
-	for _, tc := range []struct{ name, value, want string }{
-		{"accent straddles", strings.Repeat("a", 78) + "é-tail", strings.Repeat("a", 77) + "..."},
-		{"emoji straddles", strings.Repeat("a", 78) + "😀-tail", strings.Repeat("a", 77) + "..."},
-		{"accent fits", strings.Repeat("a", 75) + "é-tail", strings.Repeat("a", 75) + "é..."},
-		{"controls", "hello \x1b]52;c;clipboard\a\x1b[2J", `"hello \x1b]52;c;clipboard\a\x1b[2J"`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			describingSource(t, dir, []nodewire.PipelineDescription{{Name: "Demo", Short: tc.value, Args: []nodewire.ArgumentDescription{}}})
-			var out strings.Builder
-			if err := runInternalCompletePipelines(&out, nil); err != nil {
-				t.Fatal(err)
-			}
-			if got, want := out.String(), "demo\t"+tc.want+"\n"; got != want || !utf8.ValidString(got) {
-				t.Fatalf("completion=%q want=%q", got, want)
-			}
-		})
-	}
-}
 
 func TestDocsListRuneBoundaries(t *testing.T) {
 	for _, tc := range []struct{ name, title, summary string }{
