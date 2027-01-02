@@ -164,26 +164,6 @@ func TestPartialProfileObservationOnlyRaisesResources(t *testing.T) {
 	}
 }
 
-func TestPartialProfilePlanTransitionKeepsResourceBounds(t *testing.T) {
-	st := storetest.Open(t)
-	ctx := t.Context()
-	for _, obs := range []store.ProfileObservation{
-		{CPUMeasured: true, PlanHash: "old", Duration: time.Minute, PeakCores: 4, SustainedCores: 2, PeakMemoryBytes: 1000},
-		{CPUMeasured: true, Partial: true, PlanHash: "new", Duration: 2 * time.Minute, PeakCores: 1, SustainedCores: 1, PeakMemoryBytes: 2000},
-	} {
-		if err := tenantFor(t, st, store.DefaultTeam).RecordProfileObservation(ctx, "partial", "", obs); err != nil {
-			t.Fatal(err)
-		}
-	}
-	p, err := tenantFor(t, st, store.DefaultTeam).GetPipelineProfile(ctx, "partial", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.PlanHash != "new" || p.PeakCores != 4 || p.SustainedCores != 2 || p.PeakMemoryBytes != 2000 || p.P99Duration != 2*time.Minute {
-		t.Fatalf("partial plan transition profile = %+v", p)
-	}
-}
-
 func TestPartialProfileObservationNeverGraduates(t *testing.T) {
 	st := storetest.Open(t)
 	ctx := t.Context()

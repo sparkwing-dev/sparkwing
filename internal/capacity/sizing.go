@@ -84,7 +84,7 @@ const chargePercentile = 0.95
 func sizingDetail(g profileGroup, numCPU int) controllerwire.SizingDetail {
 	out := controllerwire.SizingDetail{
 		Pipeline: g.rollup.Pipeline,
-		Charge:   chargeOf(Resolve(&g.rollup, numCPU, g.rollup.PlanHash), g.rollup),
+		Charge:   chargeOf(Resolve(&g.rollup, numCPU), g.rollup),
 		Jobs:     []controllerwire.JobSizing{},
 	}
 	// safety: a row without measured CPU holds no current window, so its zeros are not measurements.
@@ -112,7 +112,6 @@ func measurements(p store.PipelineProfile) controllerwire.SizingMeasurements {
 		MemoryP50Bytes:      p.MemoryP50Bytes,
 		MemoryP95Bytes:      p.MemoryP95Bytes,
 		UpdatedAt:           p.UpdatedAt.UTC(),
-		PlanHash:            p.PlanHash,
 		PrevPeakCores:       p.PrevPeakCores,
 		PrevPeakMemoryBytes: p.PrevPeakMemoryBytes,
 		PrevSustainedCores:  p.PrevSustainedCores,
@@ -146,7 +145,7 @@ func coresBasis(source store.CostSource, rollup store.PipelineProfile) (string, 
 }
 
 func chargeChain(rollup store.PipelineProfile, numCPU int) []controllerwire.SizingStep {
-	res := Resolve(&rollup, numCPU, rollup.PlanHash)
+	res := Resolve(&rollup, numCPU)
 	source := res.Source
 
 	measuredCores := rollup.SustainedCores
@@ -174,7 +173,6 @@ func chargeChain(rollup store.PipelineProfile, numCPU int) []controllerwire.Sizi
 			MemoryBytes: rollup.PrevPeakMemoryBytes,
 			Eligible:    rollup.CPUMeasured && carried > 0,
 			Applied:     source == store.CostSourceMeasuring,
-			Detail:      "Charged while a structurally changed version re-measures its own samples.",
 		},
 		{
 			Step:     "cold_start",

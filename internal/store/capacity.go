@@ -70,27 +70,11 @@ type PipelineProfile struct {
 	MemoryP95Bytes int64 `json:"memory_p95_bytes,omitempty"`
 	// CPUMeasured records that profile observations included measured CPU.
 	// The estimate uses learned resource values only when it is true.
-	CPUMeasured bool      `json:"cpu_measured"`
-	UpdatedAt   time.Time `json:"updated_at"`
-	// PlanHash is the capacity fingerprint of the pipeline version these
-	// clean samples were measured on: the DAG shape plus the concurrency
-	// declarations that bound how much of it runs at once. A change stamps a
-	// new hash and clears the learned window, so the changed version is
-	// re-measured rather than estimated from stale samples. Meaningful
-	// only on the rollup row.
-	PlanHash string `json:"plan_hash,omitempty"`
-	// PrevPeakCores and PrevPeakMemoryBytes carry the previous version's
-	// measured peak across a plan-hash change, so the changed version warm-
-	// starts at its predecessor's figures instead of the blind half-machine
-	// default. Meaningful only on the rollup row.
-	PrevPeakCores       float64 `json:"prev_peak_cores,omitempty"`
-	PrevPeakMemoryBytes int64   `json:"prev_peak_memory_bytes,omitempty"`
-	// PrevSustainedCores is SustainedCores' counterpart in that carry, so the
-	// warm start matches the predecessor's core estimate rather than its
-	// bursts.
-	// Zero when the predecessor predates sustained figures, which falls back
-	// to PrevPeakCores. Meaningful only on the rollup row.
-	PrevSustainedCores float64 `json:"prev_sustained_cores,omitempty"`
+	CPUMeasured         bool      `json:"cpu_measured"`
+	UpdatedAt           time.Time `json:"updated_at"`
+	PrevPeakCores       float64   `json:"prev_peak_cores,omitempty"`
+	PrevPeakMemoryBytes int64     `json:"prev_peak_memory_bytes,omitempty"`
+	PrevSustainedCores  float64   `json:"prev_sustained_cores,omitempty"`
 }
 
 // ProfileObservation is one run's contribution to a profile: how long the
@@ -109,13 +93,6 @@ type ProfileObservation struct {
 	// CPUMeasured must be true to update learned resource values.
 	// False observations are validated but leave the profile unchanged.
 	CPUMeasured bool
-	// PlanHash is the DAG-topology fingerprint of the version this run
-	// executed. When it differs from the stored profile's hash the version
-	// has changed structurally: the learned window is cleared and
-	// the outgoing peak is carried into PrevPeak, so the new version re-learns
-	// from a warm start. Empty leaves the stored hash untouched (callers that
-	// do not track versions, e.g. per-node cluster rows).
-	PlanHash string
 }
 
 type profileSample struct {
@@ -137,7 +114,6 @@ type profileWindowDoc struct {
 
 type profileMutState struct {
 	window              []profileSample
-	planHash            string
 	peakCores           float64
 	sustainedCores      float64
 	peakMemoryBytes     int64
@@ -190,22 +166,9 @@ func (t *Tenant) recordProfileObservationTx(ctx context.Context, tx *storeTx, pi
 		obs.PeakCores = math.Max(obs.PeakCores, st.peakCores)
 		obs.PeakMemoryBytes = max(obs.PeakMemoryBytes, st.peakMemoryBytes)
 	}
-	planHash := st.planHash
 	prevPeakCores, prevPeakMemoryBytes := st.prevPeakCores, st.prevPeakMemoryBytes
 	prevSustainedCores := st.prevSustainedCores
 	window := st.window
-	if obs.PlanHash != "" && st.planHash != "" && st.planHash != obs.PlanHash {
-		prevPeakCores, prevPeakMemoryBytes = st.peakCores, st.peakMemoryBytes
-		prevSustainedCores = st.sustainedCores
-		if prevPeakCores == 0 && st.prevPeakCores > 0 {
-			prevPeakCores, prevPeakMemoryBytes = st.prevPeakCores, st.prevPeakMemoryBytes
-			prevSustainedCores = st.prevSustainedCores
-		}
-		window = nil
-	}
-	if obs.PlanHash != "" {
-		planHash = obs.PlanHash
-	}
 
 	window = append(window, profileSample{
 		D: obs.Duration.Nanoseconds(), C: obs.PeakCores, M: obs.PeakMemoryBytes,
@@ -222,8 +185,8 @@ func (t *Tenant) recordProfileObservationTx(ctx context.Context, tx *storeTx, pi
 	_, err = tx.execContext(ctx, `
 INSERT INTO pipeline_profiles
     (team, pipeline, node_id, p50_duration_ms, p99_duration_ms, peak_cores, peak_memory_bytes, sample_count, cpu_measured, updated_at, samples_json,
-     plan_hash, prev_peak_cores, prev_peak_memory_bytes, sustained_cores, prev_sustained_cores)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     prev_peak_cores, prev_peak_memory_bytes, sustained_cores, prev_sustained_cores)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (team, pipeline, node_id) DO UPDATE SET
     p50_duration_ms       = excluded.p50_duration_ms,
     p99_duration_ms       = excluded.p99_duration_ms,
@@ -233,7 +196,6 @@ ON CONFLICT (team, pipeline, node_id) DO UPDATE SET
     cpu_measured          = excluded.cpu_measured,
     updated_at            = excluded.updated_at,
     samples_json          = excluded.samples_json,
-    plan_hash             = excluded.plan_hash,
     prev_peak_cores       = excluded.prev_peak_cores,
     prev_peak_memory_bytes = excluded.prev_peak_memory_bytes,
     sustained_cores       = excluded.sustained_cores,
@@ -242,7 +204,7 @@ ON CONFLICT (team, pipeline, node_id) DO UPDATE SET
 		prof.P50Duration.Milliseconds(), prof.P99Duration.Milliseconds(),
 		prof.PeakCores, prof.PeakMemoryBytes, prof.SampleCount,
 		boolToInt(obs.CPUMeasured), tx.now(ctx).UnixNano(), raw,
-		planHash, prevPeakCores, prevPeakMemoryBytes,
+		prevPeakCores, prevPeakMemoryBytes,
 		prof.SustainedCores, prevSustainedCores)
 	if err != nil {
 		return err
@@ -265,9 +227,9 @@ func loadProfileMutState(ctx context.Context, tx *storeTx, team Team, pipeline, 
 		st  profileMutState
 	)
 	err := tx.QueryRowContext(ctx,
-		`SELECT samples_json, plan_hash, peak_cores, peak_memory_bytes, prev_peak_cores, prev_peak_memory_bytes, sustained_cores, prev_sustained_cores
+		`SELECT samples_json, peak_cores, peak_memory_bytes, prev_peak_cores, prev_peak_memory_bytes, sustained_cores, prev_sustained_cores
 		   FROM pipeline_profiles WHERE team = ? AND pipeline = ? AND node_id = ?`+tx.forUpdate(),
-		string(team), pipeline, nodeID).Scan(&raw, &st.planHash, &st.peakCores, &st.peakMemoryBytes,
+		string(team), pipeline, nodeID).Scan(&raw, &st.peakCores, &st.peakMemoryBytes,
 		&st.prevPeakCores, &st.prevPeakMemoryBytes,
 		&st.sustainedCores, &st.prevSustainedCores)
 	if err != nil {
@@ -284,7 +246,7 @@ func loadProfileMutState(ctx context.Context, tx *storeTx, team Team, pipeline, 
 	return st, nil
 }
 
-const profileColumns = `p50_duration_ms, p99_duration_ms, peak_cores, peak_memory_bytes, sample_count, cpu_measured, updated_at, samples_json, plan_hash, prev_peak_cores, prev_peak_memory_bytes, sustained_cores, prev_sustained_cores`
+const profileColumns = `p50_duration_ms, p99_duration_ms, peak_cores, peak_memory_bytes, sample_count, cpu_measured, updated_at, samples_json, prev_peak_cores, prev_peak_memory_bytes, sustained_cores, prev_sustained_cores`
 
 // RecentLocalAttemptHistory measures completed jobs for local burst admission.
 func (t *Tenant) RecentLocalAttemptHistory(ctx context.Context, runID, nodeID string) (int64, int, error) {
@@ -438,7 +400,6 @@ func scanProfileInto(scan func(...any) error, lead ...any) (*PipelineProfile, er
 		cpuMeasured    int
 		updatedNanos   int64
 		samplesRaw     []byte
-		planHash       string
 		prevPeakCores  float64
 		prevPeakMem    int64
 		sustainedCores float64
@@ -447,7 +408,7 @@ func scanProfileInto(scan func(...any) error, lead ...any) (*PipelineProfile, er
 	dests := append(lead,
 		&p50, &p99, &cores, &mem, &count, &cpuMeasured, &updatedNanos,
 		&samplesRaw,
-		&planHash, &prevPeakCores, &prevPeakMem, &sustainedCores,
+		&prevPeakCores, &prevPeakMem, &sustainedCores,
 		&prevSustained)
 	if err := scan(dests...); err != nil {
 		return nil, err
@@ -464,7 +425,6 @@ func scanProfileInto(scan func(...any) error, lead ...any) (*PipelineProfile, er
 		prevPeakMem = 0
 		sustainedCores = 0
 		prevSustained = 0
-		planHash = ""
 	}
 	prof := &PipelineProfile{
 		P50Duration:         time.Duration(p50) * time.Millisecond,
@@ -475,7 +435,6 @@ func scanProfileInto(scan func(...any) error, lead ...any) (*PipelineProfile, er
 		SampleCount:         count,
 		CPUMeasured:         cpuMeasured != 0,
 		UpdatedAt:           time.Unix(0, updatedNanos),
-		PlanHash:            planHash,
 		PrevPeakCores:       prevPeakCores,
 		PrevPeakMemoryBytes: prevPeakMem,
 		PrevSustainedCores:  prevSustained,

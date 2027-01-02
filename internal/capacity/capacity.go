@@ -27,15 +27,8 @@ type Resolution struct {
 }
 
 // Resolve computes the capacity view's resource estimate for a pipeline.
-// A measured profile of the run's own version with at least MinSamples
-// complete samples supplies sustained cores and peak memory. A changed
-// version uses its predecessor's estimate while collecting new samples;
-// otherwise the cold-start default applies. Admission and billing do not read it.
-func Resolve(profile *store.PipelineProfile, numCPU int, planHash string) Resolution {
-	var cores, previous float64
-	if profile != nil {
-		cores, previous = chargedCores(profile), carriedCores(profile)
-	}
+// Admission and billing do not read it.
+func Resolve(profile *store.PipelineProfile, numCPU int) Resolution {
 	res := Resolution{}
 	if profile != nil {
 		res.ExpectedDuration = profile.P50Duration
@@ -45,14 +38,13 @@ func Resolve(profile *store.PipelineProfile, numCPU int, planHash string) Resolu
 		res.Source = store.CostSourceDefault
 		return res
 	}
-	versionChanged := planHash != "" && profile.PlanHash != "" && profile.PlanHash != planHash
-	if !versionChanged && profile.SampleCount >= MinSamples {
-		res.Cores = math.Max(cores, measuredCoreFloor)
+	if profile.SampleCount >= MinSamples {
+		res.Cores = math.Max(chargedCores(profile), measuredCoreFloor)
 		res.MemoryBytes = profile.PeakMemoryBytes
 		res.Source = store.CostSourceMeasured
 		return res
 	}
-	return measuringResolution(res, profile, numCPU, versionChanged, cores, previous)
+	return measuringResolution(res, profile, numCPU)
 }
 
 func chargedCores(profile *store.PipelineProfile) float64 {
@@ -69,17 +61,8 @@ func carriedCores(profile *store.PipelineProfile) float64 {
 	return profile.PrevPeakCores
 }
 
-func measuringResolution(res Resolution, profile *store.PipelineProfile, numCPU int, versionChanged bool, current, previous float64) Resolution {
-	var prevCores float64
-	var prevMem int64
-	if versionChanged {
-		prevCores, prevMem = current, profile.PeakMemoryBytes
-		if prevCores == 0 {
-			prevCores, prevMem = previous, profile.PrevPeakMemoryBytes
-		}
-	} else {
-		prevCores, prevMem = previous, profile.PrevPeakMemoryBytes
-	}
+func measuringResolution(res Resolution, profile *store.PipelineProfile, numCPU int) Resolution {
+	prevCores, prevMem := carriedCores(profile), profile.PrevPeakMemoryBytes
 
 	cores := coldStartCores(numCPU)
 	res.Source = store.CostSourceDefault

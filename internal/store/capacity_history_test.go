@@ -74,7 +74,7 @@ func TestProfileHistory(t *testing.T) {
 						t.Fatal(err)
 					}
 					check(p, 0)
-					if p.CPUMeasured || p.PlanHash != "" {
+					if p.CPUMeasured {
 						t.Errorf("obsolete measurement metadata survived: %+v", p)
 					}
 					profiles, err := tenantFor(t, st, store.DefaultTeam).ListPipelineProfiles(ctx, "history")
@@ -82,16 +82,16 @@ func TestProfileHistory(t *testing.T) {
 						t.Fatalf("list: %v, %d profiles", err, len(profiles))
 					}
 					check(&profiles[0], 0)
-					if profiles[0].CPUMeasured || profiles[0].PlanHash != "" {
+					if profiles[0].CPUMeasured {
 						t.Errorf("obsolete list metadata survived: %+v", profiles[0])
 					}
 					window, err := tenantFor(t, st, store.DefaultTeam).ProfileSamples(ctx, "history", node)
 					if err != nil || len(window) != 0 {
 						t.Errorf("obsolete samples: %v, %v", window, err)
 					}
-					for _, hash := range []string{"old-plan", "new-plan"} {
+					for range 2 {
 						seed()
-						obs := store.ProfileObservation{PlanHash: hash, Duration: time.Second, PeakCores: 3, SustainedCores: 1, PeakMemoryBytes: 80, CPUMeasured: true}
+						obs := store.ProfileObservation{Duration: time.Second, PeakCores: 3, SustainedCores: 1, PeakMemoryBytes: 80, CPUMeasured: true}
 						if err := tenantFor(t, st, store.DefaultTeam).RecordProfileObservation(ctx, "history", node, obs); err != nil {
 							t.Fatal(err)
 						}
@@ -103,7 +103,7 @@ func TestProfileHistory(t *testing.T) {
 						if p.PeakCores != 3 || p.SustainedCores != 1 || p.PeakMemoryBytes != 80 || p.P50Duration != time.Second {
 							t.Errorf("new observation differs: %+v", p)
 						}
-						if p.PlanHash != hash || !p.CPUMeasured {
+						if !p.CPUMeasured {
 							t.Errorf("new observation metadata differs: %+v", p)
 						}
 					}

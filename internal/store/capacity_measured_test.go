@@ -14,7 +14,7 @@ func TestProfileObservationRequiresMeasuredCPU(t *testing.T) {
 		t.Run(node, func(t *testing.T) {
 			st := storetest.Open(t)
 			ctx := t.Context()
-			measured := store.ProfileObservation{CPUMeasured: true, Duration: time.Second, PeakCores: 2, SustainedCores: 1, PeakMemoryBytes: 100, PlanHash: "known"}
+			measured := store.ProfileObservation{CPUMeasured: true, Duration: time.Second, PeakCores: 2, SustainedCores: 1, PeakMemoryBytes: 100}
 			for range 3 {
 				if err := tenantFor(t, st, store.DefaultTeam).RecordProfileObservation(ctx, "known", node, measured); err != nil {
 					t.Fatal(err)
@@ -24,8 +24,8 @@ func TestProfileObservationRequiresMeasuredCPU(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, hash := range []string{"known", "changed"} {
-				unknown := store.ProfileObservation{Duration: 10 * time.Second, PeakCores: 50, SustainedCores: 40, PeakMemoryBytes: 10000, PlanHash: hash}
+			for range 2 {
+				unknown := store.ProfileObservation{Duration: 10 * time.Second, PeakCores: 50, SustainedCores: 40, PeakMemoryBytes: 10000}
 				if err := tenantFor(t, st, store.DefaultTeam).RecordProfileObservation(ctx, "known", node, unknown); err != nil {
 					t.Fatal(err)
 				}
@@ -34,25 +34,8 @@ func TestProfileObservationRequiresMeasuredCPU(t *testing.T) {
 					t.Fatal(err)
 				}
 				if !reflect.DeepEqual(before, after) {
-					t.Fatalf("unknown observation changed profile (hash=%s): before=%+v after=%+v", hash, before, after)
+					t.Fatalf("unknown observation changed profile : before=%+v after=%+v", before, after)
 				}
-			}
-			measured.PlanHash = "next"
-			if err := tenantFor(t, st, store.DefaultTeam).RecordProfileObservation(ctx, "known", node, measured); err != nil {
-				t.Fatal(err)
-			}
-			next, err := tenantFor(t, st, store.DefaultTeam).GetPipelineProfile(ctx, "known", node)
-			if err != nil || next == nil || next.SampleCount != 1 || !next.CPUMeasured || next.PrevPeakCores != 2 || next.PrevSustainedCores != 1 || next.PrevPeakMemoryBytes != 100 {
-				t.Fatalf("measured predecessor carry lost: %+v,%v", next, err)
-			}
-			measured.CPUMeasured = false
-			measured.PlanHash = "unmeasured"
-			if err := tenantFor(t, st, store.DefaultTeam).RecordProfileObservation(ctx, "known", node, measured); err != nil {
-				t.Fatal(err)
-			}
-			after, err := tenantFor(t, st, store.DefaultTeam).GetPipelineProfile(ctx, "known", node)
-			if err != nil || !reflect.DeepEqual(next, after) {
-				t.Fatalf("unknown observation changed measured carry: before=%+v after=%+v err=%v", next, after, err)
 			}
 		})
 	}
@@ -61,7 +44,7 @@ func TestProfileObservationRequiresMeasuredCPU(t *testing.T) {
 func TestUnknownObservationsCannotEnterLaterMeasuredWindow(t *testing.T) {
 	st := storetest.Open(t)
 	ctx := t.Context()
-	unknown := store.ProfileObservation{Duration: 10 * time.Second, PeakCores: 50, PeakMemoryBytes: 10000, PlanHash: "unknown"}
+	unknown := store.ProfileObservation{Duration: 10 * time.Second, PeakCores: 50, PeakMemoryBytes: 10000}
 	for range 3 {
 		if err := tenantFor(t, st, store.DefaultTeam).RecordProfileObservation(ctx, "fresh", "", unknown); err != nil {
 			t.Fatal(err)
@@ -70,7 +53,7 @@ func TestUnknownObservationsCannotEnterLaterMeasuredWindow(t *testing.T) {
 	if p, err := tenantFor(t, st, store.DefaultTeam).GetPipelineProfile(ctx, "fresh", ""); err != nil || p != nil {
 		t.Fatalf("unknown observations created profile: %+v,%v", p, err)
 	}
-	if err := tenantFor(t, st, store.DefaultTeam).RecordProfileObservation(ctx, "fresh", "", store.ProfileObservation{CPUMeasured: true, Duration: time.Second, PeakMemoryBytes: 100, PlanHash: "measured"}); err != nil {
+	if err := tenantFor(t, st, store.DefaultTeam).RecordProfileObservation(ctx, "fresh", "", store.ProfileObservation{CPUMeasured: true, Duration: time.Second, PeakMemoryBytes: 100}); err != nil {
 		t.Fatal(err)
 	}
 	p, err := tenantFor(t, st, store.DefaultTeam).GetPipelineProfile(ctx, "fresh", "")

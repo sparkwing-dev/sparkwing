@@ -71,7 +71,7 @@ func TestReceiptEndpoint_RoundTrip(t *testing.T) {
 		}
 	}
 	id, _ := rec["identity"].(map[string]any)
-	for _, key := range []string{"pipeline_version_hash", "inputs_hash", "plan_hash", "outputs_hash"} {
+	for _, key := range []string{"inputs_hash", "plan_hash", "outputs_hash"} {
 		v, ok := id[key]
 		if !ok || v == nil {
 			t.Errorf("identity.%s missing", key)

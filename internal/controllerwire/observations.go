@@ -108,10 +108,9 @@ type Receipt struct {
 }
 
 type ReceiptIdentity struct {
-	PipelineVersionHash string            `json:"pipeline_version_hash"`
-	InputsHash          string            `json:"inputs_hash"`
-	PlanHash            string            `json:"plan_hash"`
-	OutputsHash         map[string]string `json:"outputs_hash"`
+	InputsHash  string            `json:"inputs_hash"`
+	PlanHash    string            `json:"plan_hash"`
+	OutputsHash map[string]string `json:"outputs_hash"`
 }
 
 type ReceiptStep struct {
