@@ -150,7 +150,6 @@ func TestArmPinsTheCompiledBinaryAndSkipsControllerEntries(t *testing.T) {
 	if proved := compiler.proved(); len(proved) != 2 {
 		t.Errorf("proved %v, want one compile per pipeline", proved)
 	}
-
 }
 
 func TestArmOnlyRestrictsTheEntriesAndRefusesAnUnknownName(t *testing.T) {
@@ -356,7 +355,6 @@ func TestRefreshDerivesDriftAndLeavesALockedDeclarationAlone(t *testing.T) {
 	if rows[0].Lock.State != lockPinned || rows[0].Cron != "0 4 * * *" {
 		t.Fatalf("re-arming did not re-pin the new commit: %+v", rows[0])
 	}
-
 }
 
 func TestRefreshFollowsTheCheckoutForAnUnlockedSchedule(t *testing.T) {

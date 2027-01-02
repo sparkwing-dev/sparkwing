@@ -46,8 +46,6 @@ func starts(t *testing.T, counter string) int {
 	return strings.Count(string(raw), "x")
 }
 
-// describingSource writes a standard-library pipeline module that answers a
-// description with the given pipeline list.
 func describingSource(t *testing.T, sparkwingDir string, pipelines []nodewire.PipelineDescription) {
 	t.Helper()
 	raw, err := json.Marshal(pipelines)

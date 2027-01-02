@@ -982,10 +982,10 @@ reads show `startup_unavailable` or `preparation_unavailable` while status
 remains available. Status follow
 refreshes them even when the run's state has not changed.
 
-SDK cache diagnostics use fixed outcomes: `hit` reuses an executable, `miss`
+SDK cache diagnostics use fixed outcomes: `miss`
 finds no reusable prepared artifact, and `compile` builds a Go pipeline locally.
 `bytes_fetched` counts pipeline/prepared-artifact cache bytes, excluding Go
-module and npm dependency traffic. A local binary-cache hit or compile fetches
+module and npm dependency traffic. A local compile fetches
 zero executable-cache bytes; a prepared restore counts the transferred archive.
 Unknown byte counts are absent, rather than zero. TypeScript's npm cache outcome
 and dependency-tool network bytes are not measured. Installation runs inside the

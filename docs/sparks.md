@@ -428,8 +428,6 @@ The command uses the shared `procenv.Install` implementation before pruning or
 preparing dependencies. Native TypeScript tests use a fake package-manager child
 process to check invocation, filtering and masking. They do not prove a real npm
 dependency installation. Go component tests supply preparation through a fake.
-The native Go compiler still needs its shared binding, matching engine selection,
-complete cache identity and executable-lease ownership.
 <!-- design:end -->
 
 ### Inflating a spark library

@@ -105,7 +105,7 @@ on a GitHub-hosted runner spends 15-30 seconds downloading Go modules and
 compiling the pipeline.
 
 - `setup-go` with `cache-dependency-path: .sparkwing/go.sum` restores the Go
-  module and build caches, so a changed pipeline recompiles in about a second.
+  module and build caches.
 
 GitHub restores a pull request's caches from its own branch, its base branch
 and the default branch, so a workflow that also runs on pushes to the default

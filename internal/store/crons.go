@@ -141,8 +141,7 @@ type CronOverride struct {
 	SetAt   time.Time         `json:"set_at"`
 }
 
-// CronLock pins a schedule to one commit and the pipeline binary built
-// from it. A zero CronLock unlocks the schedule, which then follows the
+// CronLock pins a schedule to one commit. A zero CronLock unlocks the schedule, which then follows the
 // checkout.
 type CronLock struct {
 	Ref string `json:"ref,omitempty"`
