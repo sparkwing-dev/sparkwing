@@ -8,7 +8,7 @@ A run's code is named once, when its plan is sealed. A job's host then compares 
 
     built code changed: this host's program is <build ID> built with go1.26.2 linux/amd64 GOAMD64=v1, the run's program is <build ID> built with go1.26.3 darwin/arm64 GOARM64=v8.0; the Go version, platform or build settings differ
 
-Causes: the source or a dependency changed between the run's planning and the job's preparation (also on one machine, for example a retry after an edit or after a Go upgrade); or the two hosts have another Go version, platform, processor-level setting, build tags or `GOFLAGS`. Give every host that can run jobs of one run the same of each. Runs whose code has no name (TypeScript, cgo) are not compared.
+Causes: the source or a dependency changed between the run's planning and the job's preparation (also on one machine, for example a retry after an edit or after a Go upgrade); or the two hosts have another Go version, platform, processor-level setting, build tags or `GOFLAGS`. Give every host that can run jobs of one run the same of each. After an edit or a Go upgrade on one machine, start a new run instead of retrying the old one. Runs whose code has no name (TypeScript, cgo) are not compared.
 
 ## Pipeline flags in help and completion come from an earlier run
 
