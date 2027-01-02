@@ -179,6 +179,8 @@ func judgeInvocation(inv cliVerb, valid, posArgs map[string]bool) string {
 
 var publishedMigrationRE = regexp.MustCompile(`^migrations/v[0-9]+\.[0-9]+\.[0-9]+\.md$`)
 
+var releasedRowRE = regexp.MustCompile(`^\| \[v[0-9]+\.[0-9]+\.[0-9]+\]\(`)
+
 // safety: released guides retain their original command spellings, while
 // their selectors and flags still have to satisfy the current grammar.
 func historicalReadWords(words []string) []string {
@@ -247,6 +249,10 @@ func extractInvocations(file, doc string) []cliVerb {
 				}
 				out = append(out, inv)
 			}
+			continue
+		}
+		// safety: a released index row repeats its guide, retired commands included.
+		if file == "migrations/README.md" && releasedRowRE.MatchString(line) {
 			continue
 		}
 		start := i
