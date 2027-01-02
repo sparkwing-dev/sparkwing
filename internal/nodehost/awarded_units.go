@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"reflect"
 
+	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
+	"github.com/sparkwing-dev/sparkwing/internal/builtcode"
 	"github.com/sparkwing-dev/sparkwing/internal/capability"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
 	"github.com/sparkwing-dev/sparkwing/internal/runstate"
@@ -117,6 +119,9 @@ func (h *OwnerHost) Evaluate(parent context.Context, input RunInput, sourceID st
 		if err != nil || entry == nil {
 			return h.commitExpansion(ctx, row, input.Owner, nil, runspec.SecretRegistration{}, &store.ExpansionFailure{Code: apierr.PlanFailed, MaskedError: "evaluation source acquisition failed"})
 		}
+		if err := builtcode.Check(snapshot.Run.Spec.Resolved.Code, entry.Code); err != nil {
+			return h.commitExpansion(ctx, row, input.Owner, nil, runspec.SecretRegistration{}, &store.ExpansionFailure{Code: hosterr.SpecDrift, MaskedError: boundedNodeErrText(h.Masker.Mask(err.Error()))})
+		}
 		body, registration, failure, err := h.Expand(ctx, ownerEvaluation(input, accepted, entry, row), row, input.Storage)
 		if err != nil {
 			return err
@@ -171,6 +176,8 @@ func (h *OwnerHost) evaluateApproval(ctx context.Context, input RunInput, accept
 			return errors.Join(err, context.Cause(ctx))
 		}
 		result.Transition = store.OwnerPolicyNode{Outcome: runstate.NodeFailed, OwnerPolicy: &runstate.OwnerPolicyResult{Kind: runstate.PolicyApprovalFail, Generation: row.Generation}, Result: &runstate.NodeResult{Outcome: runstate.NodeFailed, Reason: string(apierr.PlanFailed), MaskedError: "approval evaluation source acquisition failed"}}
+	} else if drift := builtcode.Check(run.Spec.Resolved.Code, entry.Code); drift != nil {
+		result.Transition = store.OwnerPolicyNode{Outcome: runstate.NodeFailed, OwnerPolicy: &runstate.OwnerPolicyResult{Kind: runstate.PolicyApprovalFail, Generation: row.Generation}, Result: &runstate.NodeResult{Outcome: runstate.NodeFailed, Reason: string(hosterr.SpecDrift), MaskedError: boundedNodeErrText(h.Masker.Mask(drift.Error()))}}
 	} else {
 		result, err = h.SkipPolicy(ctx, ownerEvaluation(input, accepted, entry, row), row, input.Storage)
 		if err != nil {

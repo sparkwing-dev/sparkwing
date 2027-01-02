@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
@@ -145,5 +146,65 @@ func TestEvalUnitReportsCommittedGeneratorFailure(t *testing.T) {
 	}
 	if !reflect.DeepEqual(reported, []WorkOutcome{{RunID: input.RunID, JobID: "source", State: string(runstate.NodeFailed)}}) {
 		t.Fatalf("reported = %+v", reported)
+	}
+}
+
+func sealCodeName(t *testing.T, state *ownerFixture, input *RunInput) {
+	t.Helper()
+	state.snapshot.Run.Spec.Resolved.Code = &runspec.CodeName{Name: "name", Measure: "a/b/c/e"}
+	accepted, err := ownerAccepted(state.snapshot.Run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.Accepted = &accepted
+}
+
+func TestEvalUnitRefusesAnotherProgramUnderANamedRun(t *testing.T) {
+	state, host, input := newOwnerFixture(t, true)
+	sealCodeName(t, state, &input)
+	row := runstate.NodeRow{Ref: runspec.NodeRef{RunID: runspec.RunID(input.RunID), NodeID: "source"}, Spec: json.RawMessage(`{"id":"source"}`), SpecHash: "source-hash", Status: runstate.StatusDone, Outcome: runstate.NodeSuccess, Expansion: runstate.ExpansionExpected}
+	state.snapshot.Nodes = []runstate.NodeRow{row}
+	s := &evalUnitStore{ownerFixture: state}
+	host.Store = s
+	input.Owner = runstate.Actor{Kind: runstate.ActorRunHost, Authority: capability.AuthorityRef{Kind: capability.AuthorityCapability, ID: "eval"}, CapabilityPrefix: "eval", NodeFence: runspec.NodeFence{RunID: "run", NodeID: "job", Holder: "source-holder", Generation: 0}}
+	host.Acquire = func(context.Context, RunInput) (*source.Entry, error) {
+		return &source.Entry{Code: json.RawMessage(codeTestMeasure)}, nil
+	}
+	host.Expand = func(context.Context, EvaluationInput, runstate.NodeRow, StorageBinding) (json.RawMessage, runspec.SecretRegistration, *store.ExpansionFailure, error) {
+		t.Error("the generator ran another program")
+		return json.RawMessage(`{"jobs":[]}`), runspec.SecretRegistration{Version: 1}, nil, nil
+	}
+	if err := host.Evaluate(t.Context(), input, "source", 0, capability.LeaseRef{Kind: capability.UnitEval, ID: "evaluation", Holder: "eval-holder", Generation: 7}); err != nil {
+		t.Fatal(err)
+	}
+	if failure := s.submitted.Failure; failure == nil || failure.Code != hosterr.SpecDrift || !strings.Contains(failure.MaskedError, "built code changed") {
+		t.Fatalf("submission = %+v", s.submitted)
+	}
+}
+
+func TestEvalUnitApprovalRefusesAnotherProgramUnderANamedRun(t *testing.T) {
+	state, host, input := newOwnerFixture(t, true)
+	sealCodeName(t, state, &input)
+	job := nodewire.JobSpec{ID: "approval", Approval: &nodewire.ApprovalSpec{Message: "ship?"}, Closures: nodewire.ClosureSpec{SkipIf: []string{"guard"}}}
+	spec, err := json.Marshal(job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.snapshot.Nodes = []runstate.NodeRow{{Ref: runspec.NodeRef{RunID: runspec.RunID(input.RunID), NodeID: "approval"}, Spec: spec, SpecHash: "approval-hash", Status: runstate.StatusPending}}
+	input.Owner = runstate.Actor{Kind: runstate.ActorRunHost, CapabilityPrefix: "eval", Owner: runstate.OwnerLeaseRef{Kind: runstate.OwnerEval, EvalFence: runspec.EvalFence{RunID: runspec.RunID(input.RunID), SourceNodeID: "approval", Holder: "evaluator", Generation: 7}}}
+	host.Acquire = func(context.Context, RunInput) (*source.Entry, error) {
+		return &source.Entry{Code: json.RawMessage(codeTestMeasure)}, nil
+	}
+	host.SkipPolicy = func(context.Context, EvaluationInput, runstate.NodeRow, StorageBinding) (ownerLayerResult, error) {
+		t.Error("the predicate ran another program")
+		return ownerLayerResult{}, nil
+	}
+	if err := host.Evaluate(t.Context(), input, "approval", 0, capability.LeaseRef{Kind: capability.UnitEval, ID: "evaluation", Holder: "evaluator", Generation: 7}); err != nil {
+		t.Fatal(err)
+	}
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if after := state.snapshot.Nodes[0]; after.Outcome != runstate.NodeFailed {
+		t.Fatalf("approval = %+v", after)
 	}
 }
