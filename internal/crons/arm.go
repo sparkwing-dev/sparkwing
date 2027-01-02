@@ -12,6 +12,7 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/cronspec"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 type Proof struct {
@@ -306,7 +307,14 @@ func (s *Service) Lock(ctx context.Context, id string, prove Prover) (_ store.Cr
 	if err != nil {
 		return store.CronSchedule{}, fmt.Errorf("%s: %w", DisplayName(sched), err)
 	}
-	lock := store.CronLock{Ref: readCheckout(ctx, sched.RepoPath).head}
+	readCtx, cancel := context.WithTimeout(ctx, checkoutReadTimeout)
+	defer cancel()
+	head, err := readHead(readCtx, sched.RepoPath)
+	if err != nil {
+		return store.CronSchedule{}, &apierr.Error{Code: apierr.Conflict, Message: fmt.Sprintf("%s: cannot pin, no commit can be read from %s: %v",
+			DisplayName(sched), sched.RepoPath, err)}
+	}
+	lock := store.CronLock{Ref: head}
 	if err := s.Schedules.SetCronScheduleLock(ctx, sched.ID, lock); err != nil {
 		return store.CronSchedule{}, err
 	}

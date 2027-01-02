@@ -17,6 +17,7 @@ import (
 	"github.com/sparkwing-dev/sparkwing/internal/store/teststore"
 
 	"github.com/sparkwing-dev/sparkwing/internal/store"
+	"github.com/sparkwing-dev/sparkwing/sparkwing/protocol/apierr"
 )
 
 const twoSidedRepo = `  - name: sweep
@@ -288,6 +289,34 @@ func TestLockAndUnlockMoveTheScheduleBetweenPinAndCheckout(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(h.svc.PinRoot, id)); !os.IsNotExist(err) {
 		t.Errorf("Unlock left the pinned directory behind: %v", err)
+	}
+}
+
+func TestLockRefusesWithoutAReadableCommitAndKeepsThePin(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t, at(t, "2026-01-01T00:00:30Z"))
+	root := gitRepo(t, "svc", everyMinute)
+	compiler := newFakeCompiler(t)
+	if _, err := h.svc.Arm(ctx, root, ArmOptions{Prove: compiler.prove}); err != nil {
+		t.Fatalf("Arm: %v", err)
+	}
+	head := git(t, root, "rev-parse", "HEAD")
+	if err := os.Rename(filepath.Join(root, ".git"), filepath.Join(t.TempDir(), "git")); err != nil {
+		t.Fatal(err)
+	}
+	id := scheduleID(root, "every-minute", "")
+
+	_, err := h.svc.Lock(ctx, id, compiler.prove)
+	var refusal *apierr.Error
+	if !errors.As(err, &refusal) || !strings.Contains(refusal.Message, "no commit can be read") || !strings.Contains(refusal.Message, "not a git repository") {
+		t.Errorf("Lock error = %v, want a refusal naming why no commit was read", err)
+	}
+	sched, err := teststore.ForTeam(t, h.store, store.DefaultTeam).GetCronSchedule(ctx, id)
+	if err != nil {
+		t.Fatalf("GetCronSchedule: %v", err)
+	}
+	if sched.LockedRef != head {
+		t.Errorf("pin = %q, want the existing %q", sched.LockedRef, head)
 	}
 }
 

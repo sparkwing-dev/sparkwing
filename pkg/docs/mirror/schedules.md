@@ -143,10 +143,12 @@ An API request with an unknown schedule write mode returns HTTP 400.
 Local installation records the selected declarations and captured environment
 identity durably. Proofs and later pin changes use that captured environment.
 Environment values stay in private host storage and do not appear in schedule
-views. Installation pins the proved entry unless `--unpinned` is selected.
-Working edits appear as a dirty
-lock and stay outside the committed pin. `--unpinned` still prepares the
-entry during registration. `--no-prove` skips preparation and follows source.
+views. Installation pins the checkout's commit unless `--unpinned` is selected.
+A checkout with no readable commit gets no pin: the schedule follows the
+checkout, and installation says so. `schedules set --pin` refuses such a
+checkout and keeps any existing pin. Working edits appear as a dirty lock and
+stay outside the committed pin. `--unpinned` still compiles the pipeline during
+registration. `--no-prove` skips that compile and follows the checkout.
 Linux and macOS managed timers invoke the stable hidden `sparkwing __tick` entrypoint and start the local
 controller on demand. Windows installation records schedules, but automatic
 schedule evaluation is unavailable. Run them explicitly with

@@ -310,7 +310,11 @@ func renderScheduleInstallation(out io.Writer, result scheduleInstallation, form
 	for _, row := range result.Schedules {
 		text := opsview.DisplayText(row.ID)
 		if format == "pretty" {
-			text = "armed " + opsview.DisplayText(row.Name) + " (" + opsview.DisplayText(row.Lock.State) + ")"
+			state := opsview.DisplayText(row.Lock.State)
+			if result.Profile == "" && state == "follows" {
+				state = "follows the checkout"
+			}
+			text = "armed " + opsview.DisplayText(row.Name) + " (" + state + ")"
 		}
 		if _, err := fmt.Fprintln(out, text); err != nil {
 			return err

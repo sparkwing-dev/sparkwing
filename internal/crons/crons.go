@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -443,11 +444,11 @@ func readCheckout(ctx context.Context, root string) checkoutState {
 	var state checkoutState
 	ctx, cancel := context.WithTimeout(ctx, checkoutReadTimeout)
 	defer cancel()
-	head, err := procenv.HostCommandContext(ctx, "git", "-C", root, "rev-parse", "HEAD").Output()
+	head, err := readHead(ctx, root)
 	if err != nil {
 		return state
 	}
-	state.head = strings.TrimSpace(string(head))
+	state.head = head
 	status, err := procenv.HostCommandContext(ctx, "git", "-C", root, "status", "--porcelain").Output()
 	if err != nil {
 		return state
@@ -457,6 +458,17 @@ func readCheckout(ctx context.Context, root string) checkoutState {
 }
 
 const checkoutReadTimeout = 10 * time.Second
+
+func readHead(ctx context.Context, root string) (string, error) {
+	out, err := procenv.HostCommandContext(ctx, "git", "-C", root, "rev-parse", "HEAD").Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		if line, _, _ := strings.Cut(strings.TrimSpace(string(exit.Stderr)), "\n"); line != "" {
+			return "", errors.New(line)
+		}
+	}
+	return strings.TrimSpace(string(out)), err
+}
 
 func (s *Service) List(ctx context.Context) ([]Row, error) {
 	stored, err := s.Schedules.ListCronSchedules(ctx)

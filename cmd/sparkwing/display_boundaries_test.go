@@ -42,6 +42,17 @@ func TestHumanOutputScheduleInstallation(t *testing.T) {
 	}
 }
 
+func TestScheduleInstallationSaysItFollowsTheCheckout(t *testing.T) {
+	v := scheduleInstallation{ScheduleRepoWritten: controllerwire.ScheduleRepoWritten{Schedules: []controllerwire.ScheduleView{{Name: "ci", Lock: controllerwire.LockView{State: "follows"}}}}}
+	var b bytes.Buffer
+	if e := renderScheduleInstallation(&b, v, "pretty"); e != nil {
+		t.Fatal(e)
+	}
+	if b.String() != "armed ci (follows the checkout)\n" {
+		t.Fatalf("output = %q", b.String())
+	}
+}
+
 func TestHumanOutputSparkLint(t *testing.T) {
 	dir := writeSparkFixture(t, map[string]string{"spark.json": `{"name":"demo","description":"test","author":"tester","packages":[{"path":"helpers","description":"ok"}],"dependencies":[{"source":"evil\u001b[2J"}]}`, "helpers/doc.go": "package helpers\n"})
 	var e error
