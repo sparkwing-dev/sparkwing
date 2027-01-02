@@ -737,7 +737,7 @@ CLI's stderr, masked only by registered values, so the failed pipeline's own
 secret defaults print unmasked. Generator failures persist a
 fixed error with details withheld. Controller comments and run displays include
 accepted generator classifications. CLI lookup, flag parsing and routing use
-private declarations. Help and the describe cache use a separate presentation
+private declarations. Help uses a separate presentation
 type, with all unclassified text withheld after incomplete discovery.
 
 The stream matcher publishes complete safe lines within the current write.
@@ -958,11 +958,6 @@ cleanup for detached probes until the gate observes a terminal state, including
 for the optional reference run. A failed or interrupted observation keeps that
 cleanup armed. Cache and artifact assertions require the current run's marker
 so older stored bytes cannot satisfy a failed save or delivery.
-
-With a local SDK replacement, keep tool caches in Git-ignored paths such as
-`.sparkwing/cache/golangci-lint`. The pipeline binary cache hashes non-ignored
-replacement files, so an active tool cache inside the checkout can invalidate
-binary reuse.
 
 The dependency-cache path includes the run ID to force a cold seed, because
 restored cache keys are not saved again.
