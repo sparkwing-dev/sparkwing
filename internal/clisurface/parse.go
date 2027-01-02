@@ -159,7 +159,7 @@ func Parse(binary string, args []string) (Invocation, error) {
 			inv.Pipeline = arg
 		} else {
 			if _, command, _ := strings.Cut(inv.Command.Path, " "); retired[command+" "+arg] {
-				return inv, inv.invalid("%s %s was removed and has no replacement", inv.Command.Path, arg)
+				return inv, inv.invalid("%s %s was removed and has no replacement; see the migration guide with `sparkwing docs migrations`", inv.Command.Path, arg)
 			}
 			if groups[inv.Command.Path] {
 				next := ""
@@ -258,7 +258,7 @@ func suggestCommand(commands []Command, parent, word, next string) string {
 // other names its own flags, so the hint never sends a user to a separator.
 func (i Invocation) flagHint(name string) string {
 	if _, command, _ := strings.Cut(i.Command.Path, " "); retired[command+" --"+name] {
-		return "; it was removed and has no replacement, so run the command without it"
+		return "; it was removed and has no replacement, so run the command without it; see the migration guide with `sparkwing docs migrations`"
 	}
 	suggestion := ""
 	if closest := i.closestFlag(name); closest != "" {
