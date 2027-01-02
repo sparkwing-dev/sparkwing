@@ -59,6 +59,7 @@ type preparedManifest struct {
 	CodeRoot      string
 	Main          string
 	DefaultBranch string
+	Code          json.RawMessage `json:"code,omitempty"`
 }
 
 func (p *Prepared) validate() error {
@@ -212,6 +213,7 @@ func (p *Prepared) publish(ctx context.Context, spec Spec, options Options, entr
 		return errors.New("prepared pipeline directory escapes its source")
 	}
 	manifest := preparedManifest{Inputs: inputs, Directory: directory, CodeRoot: "checkout", DefaultBranch: entry.DefaultBranch}
+	manifest.Code = entry.Code
 	if entry.pipelineCheckout != entry.checkoutDirectory {
 		manifest.CodeRoot = "code"
 	}
@@ -446,7 +448,7 @@ func (p *Prepared) restore(ctx context.Context, spec Spec, options Options) (ent
 		}
 		command = []string{node, filepath.Join(directory, manifest.Main)}
 	}
-	return &Entry{Engine: resolved, Directory: directory, Command: command, RepoKey: spec.RepoKey, SHA: spec.SHA, DefaultBranch: manifest.DefaultBranch, ownedDirectory: rootPath, cacheBytesFetched: fetched, checkoutDirectory: filepath.Join(rootPath, "checkout"), pipelineCheckout: filepath.Join(rootPath, manifest.CodeRoot)}, nil
+	return &Entry{Engine: resolved, Directory: directory, Command: command, Code: manifest.Code, RepoKey: spec.RepoKey, SHA: spec.SHA, DefaultBranch: manifest.DefaultBranch, ownedDirectory: rootPath, cacheBytesFetched: fetched, checkoutDirectory: filepath.Join(rootPath, "checkout"), pipelineCheckout: filepath.Join(rootPath, manifest.CodeRoot)}, nil
 }
 
 func extractPrepared(directory string) (err error) {

@@ -38,6 +38,8 @@ type RunSummary struct {
 	TopAnnotation   string              `json:"top_annotation,omitempty"`
 	Annotations     []string            `json:"annotations,omitempty"`
 	NeedsAttention  string              `json:"needs_attention,omitempty"`
+	CodeName        string              `json:"code_name,omitempty"`
+	CodeNameUnknown string              `json:"code_name_unknown,omitempty"`
 	TriggerUser     string              `json:"trigger_user,omitempty"`
 	Agent           string              `json:"agent,omitempty"`
 	PullRequest     *SummaryPullRequest `json:"pull_request,omitempty"`

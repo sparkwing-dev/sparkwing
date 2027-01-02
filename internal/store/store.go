@@ -511,7 +511,7 @@ const runSummaryColumns = `runs.team,runs.id,runs.number,runs.pipeline,runs.stat
  runs.parent_run_id,runs.repo_display,runs.retry_of,
  COALESCE((SELECT retry.id FROM runs retry WHERE retry.team=runs.team AND retry.retry_of=runs.id
  AND NOT EXISTS (SELECT 1 FROM run_retirements m WHERE m.team=retry.team AND m.run_id=retry.id) ORDER BY +retry.created_at DESC,retry.id DESC LIMIT 1),''),
- runs.replay_of_run_id,runs.replay_of_node_id,runs.annotation_count,runs.top_annotation,runs.annotations_json,runs.admission,` + runAttentionColumn
+ runs.replay_of_run_id,runs.replay_of_node_id,runs.annotation_count,runs.top_annotation,runs.annotations_json,runs.admission,runs.code_name,runs.code_name_unknown,` + runAttentionColumn
 
 const runProgressColumns = `CASE WHEN runs.status = 'running' THEN (SELECT COUNT(*) FROM nodes n WHERE n.team = runs.team AND n.run_id = runs.id AND n.status <> 'done') ELSE 0 END,
  CASE WHEN runs.status = 'running' THEN (SELECT COUNT(*) FROM nodes n WHERE n.team = runs.team AND n.run_id = runs.id) ELSE 0 END`
@@ -763,7 +763,7 @@ func scanRunSummary(rs rowScanner, r *Run, request *[]byte, tail ...any) error {
 	destinations := []any{
 		&r.team, &r.ID, &r.Number, &r.Pipeline, &r.Status, &r.TriggerSource, &r.GitBranch, &r.GitSHA,
 		request, &r.Error, &created, &started, &finished, &parent, &r.DeclaredRepo, &r.RetryOf, &r.RetriedAs,
-		&r.ReplayOfRunID, &r.ReplayOfNodeID, &r.AnnotationCount, &r.TopAnnotation, &annotations, &r.Admission, &r.NeedsAttention,
+		&r.ReplayOfRunID, &r.ReplayOfNodeID, &r.AnnotationCount, &r.TopAnnotation, &annotations, &r.Admission, &r.CodeName, &r.CodeNameUnknown, &r.NeedsAttention,
 	}
 	if err := rs.Scan(append(destinations, tail...)...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -1396,7 +1396,7 @@ func scanApproval(rs rowScanner) (*Approval, error) {
 var schemaNeutral string
 
 // safety: fresh stores get this baseline whole; an older store upgrades only through schemaUpgrades.
-const expectedSchemaVersion = 59
+const expectedSchemaVersion = 60
 
 // ExpectedSchemaVersion returns the schema version this binary
 // understands. Useful for diagnostics, version-mismatch reporting,

@@ -9,7 +9,9 @@ counter domains, boolean flags, and nonempty concurrency keys. Installations
 are referenced with their tenant. Job receipts reference the exact attempt and
 generation. Sessions, memberships and identities reference an existing account.
 The schema counterexample suites exercise these rules against either dialect.
-The baseline version is 59. Schema 59 indexes active pipeline runs by group and admission order. Schema 58 indexed the first machine capacity request per run. Local run retirement deletes its arrival record. Both dialects are translated from `schema.sql`.
+The baseline version is 60. Schema 60 adds `runs.code_name` and `runs.code_name_unknown`, the read copy of the
+sealed code name that acceptance writes in the same update as the spec; a run that finishes unaccepted records a reason.
+On SQLite, `idx_runs_code_name` covers both columns so the summary list reads indexes only. The sealed spec served over HTTP carries the measured build ID and build line (`code.measure`, `code.host`) beside the name; how a name is made is not part of the interface. Schema 59 indexes active pipeline runs by group and admission order. Schema 58 indexed the first machine capacity request per run. Local run retirement deletes its arrival record. Both dialects are translated from `schema.sql`.
 Schema 55 records the source and lineage fields displayed in run listings.
 Schema 56 indexes runner registrations and claimed evaluation leases. Schema 57
 indexes the earlier of capability expiration and revocation in two orders. A

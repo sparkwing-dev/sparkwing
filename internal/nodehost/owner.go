@@ -12,6 +12,7 @@ import (
 	"time"
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
+	"github.com/sparkwing-dev/sparkwing/internal/builtcode"
 	"github.com/sparkwing-dev/sparkwing/internal/lease"
 	"github.com/sparkwing-dev/sparkwing/internal/limits"
 	"github.com/sparkwing-dev/sparkwing/internal/runspec"
@@ -200,11 +201,11 @@ func (h *OwnerHost) Run(parent context.Context, input RunInput) (completion RunC
 		slog.InfoContext(ctx, "run plan sealed", "run_id", input.RunID)
 	}
 	unaccepted.Store(false)
+	var sealed runspec.Spec
+	if err := json.Unmarshal(accepted.Spec, &sealed); err != nil {
+		return completion, err
+	}
 	if h.Acquire == nil && snapshot.Run.Spec == nil && (snapshot.Run.Request.Request.Source.CommittedCheckout || entry.DecidedForRetry()) {
-		var sealed runspec.Spec
-		if err := json.Unmarshal(accepted.Spec, &sealed); err != nil {
-			return completion, err
-		}
 		row := snapshot.Run
 		row.Spec = &sealed
 		entry, err = h.acquire(ctx, input, row)
@@ -214,6 +215,9 @@ func (h *OwnerHost) Run(parent context.Context, input RunInput) (completion RunC
 		if err != nil {
 			return completion, err
 		}
+	}
+	if err := builtcode.Check(sealed.Resolved.Code, entry.Code); err != nil {
+		return completion, executorError(hosterr.SpecDrift, err.Error())
 	}
 	if snapshot.Run.State == runstate.RunPending {
 		_, err = h.Store.TransitionRun(ctx, runstate.RunTransition{RunID: runspec.RunID(input.RunID), To: runstate.RunRunning, Actor: input.Owner, Cause: runstate.RunStart})
@@ -356,6 +360,7 @@ func (h *OwnerHost) accept(ctx context.Context, input RunInput, row store.RunRow
 			}
 		}
 	}
+	prepared.Resolved.Code = builtcode.Decide(entry.Engine.Identity, entry.Code)
 	var accepted store.AcceptedPlan
 	commit := func() error {
 		accepted, err = h.Store.AcceptPlan(ctx, store.PlanAcceptance{RunID: input.RunID, Actor: input.Owner, Seal: runspec.SealInput{

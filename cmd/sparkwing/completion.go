@@ -81,20 +81,6 @@ func runInternalCompletePipelines(w io.Writer, _ []string) error {
 	if err != nil {
 		return nil //nolint:nilerr // silent failure is correct for completion context
 	}
-	shortByName := map[string]string{}
-	helpByName := map[string]string{}
-	if sparkwingDir, ok := walkUpForSparkwing(cwd); ok {
-		if schema, serr := describedPipelines(context.Background(), sparkwingDir); serr == nil {
-			for _, dp := range schema {
-				if dp.Short != "" {
-					shortByName[dp.Name] = dp.Short
-				}
-				if dp.Help != "" {
-					helpByName[dp.Name] = dp.Help
-				}
-			}
-		}
-	}
 	type completionRow struct {
 		name string
 		desc string
@@ -104,7 +90,7 @@ func runInternalCompletePipelines(w io.Writer, _ []string) error {
 		for _, p := range cfg.Registry().Pipelines {
 			rows = append(rows, completionRow{
 				name: p.Name,
-				desc: shortPipelineHint(shortByName[p.Entrypoint], helpByName[p.Entrypoint], p),
+				desc: shortPipelineHint(p.Description, "", p),
 			})
 		}
 	}
@@ -158,22 +144,21 @@ func runInternalCompletePipelineFlags(w io.Writer, args []string) error {
 	if err != nil {
 		return nil //nolint:nilerr // silent failure is correct for completion context
 	}
-	sparkwingDir, ok := walkUpForSparkwing(cwd)
-	if !ok {
+	if _, ok := walkUpForSparkwing(cwd); !ok {
 		return nil
 	}
-	schema, err := pipelineFlags(context.Background(), sparkwingDir, pipelineName)
-	if err == nil && len(schema) > 0 {
-		for _, a := range schema {
-			body := a.Description
-			if body == "" {
-				body = a.Type
-			}
-			desc := requirementTag(a.Required, true) + body
-			desc = strings.ReplaceAll(desc, "\t", " ")
-			fmt.Fprintf(w, "--%s\t%s\n", a.Name, desc)
+	found, err := lastAcceptedFlags(context.Background(), pipelineName)
+	if err != nil || found == nil {
+		return nil //nolint:nilerr // a completion line cannot carry an error
+	}
+	for _, a := range found.Flags {
+		body := a.Description
+		if body == "" {
+			body = a.Type
 		}
-		return nil
+		desc := requirementTag(a.Required, true) + body + fmt.Sprintf(" (as of run #%d in %s)", found.Run, opsview.DisplayText(found.Repository))
+		desc = strings.ReplaceAll(desc, "\t", " ")
+		fmt.Fprintf(w, "--%s\t%s\n", a.Name, desc)
 	}
 	return nil
 }

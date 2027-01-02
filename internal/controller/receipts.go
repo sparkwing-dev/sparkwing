@@ -56,7 +56,7 @@ func receiptSnapshot(snapshot store.RunSnapshot) (*store.Run, []*store.Node, err
 			secrets = append(secrets, name)
 		}
 	}
-	run := &store.Run{PlanSnapshot: row.Plan, RunSummary: runstate.RunSummary{ID: row.ID, Pipeline: row.Pipeline, Status: string(row.State), GitSHA: display.Git.SHA, StartedAt: row.CreatedAt, FinishedAt: row.FinishedAt, Args: args, Invocation: map[string]any{store.InvocationSecretArgsKey: secrets}}}
+	run := &store.Run{PlanSnapshot: row.Plan, RunSummary: runstate.RunSummary{ID: row.ID, Pipeline: row.Pipeline, Status: string(row.State), GitSHA: display.Git.SHA, StartedAt: row.CreatedAt, FinishedAt: row.FinishedAt, Args: args, CodeName: row.CodeName, CodeNameUnknown: row.CodeNameUnknown, Invocation: map[string]any{store.InvocationSecretArgsKey: secrets}}}
 	if row.StartedAt != nil {
 		run.StartedAt = *row.StartedAt
 	}

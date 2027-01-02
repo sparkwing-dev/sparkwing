@@ -240,7 +240,14 @@ func applyRunTransitionTx(ctx context.Context, tx *storeTx, team Team, change ru
 	if err != nil {
 		return runstate.Applied{}, err
 	}
-	result, err := tx.execContext(ctx, `UPDATE runs SET status=?,error=?,started_at=?,finished_at=?,cancel_requested_at=?,cancel_reason=?,state_seq=?,state_digest=?,state_actor=? WHERE team=? AND id=? AND state_seq=?`, row.State, change.MaskedError, timeNS(row.StartedAt), timeNS(row.FinishedAt), timeNS(row.CancelRequestedAt), row.CancelReason, row.StateSeq, digest, actor, team, row.ID, row.StateSeq-1)
+	ended := ""
+	args := []any{row.State, change.MaskedError, timeNS(row.StartedAt), timeNS(row.FinishedAt), timeNS(row.CancelRequestedAt), row.CancelReason, row.StateSeq, digest, actor}
+	if row.FinishedAt != nil {
+		ended = `,code_name_unknown=CASE WHEN code_name='' AND code_name_unknown='' THEN ? ELSE code_name_unknown END`
+		args = append(args, runspec.CodeEndedEarly)
+	}
+	args = append(args, team, row.ID, row.StateSeq-1)
+	result, err := tx.execContext(ctx, `UPDATE runs SET status=?,error=?,started_at=?,finished_at=?,cancel_requested_at=?,cancel_reason=?,state_seq=?,state_digest=?,state_actor=?`+ended+` WHERE team=? AND id=? AND state_seq=?`, args...)
 	if err != nil {
 		return runstate.Applied{}, err
 	}

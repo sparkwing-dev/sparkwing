@@ -207,7 +207,10 @@ func schema52NeutralForTest(t testing.TB) string {
 	if !strings.Contains(schemaNeutral, capabilitySubjectIndexDDL) {
 		t.Fatal("schema lacks the capability subject index")
 	}
-	neutral := strings.NewReplacer(
+	// safety: the schema 60 index sits inside the run list index block, so it goes before that block is matched.
+	neutral := strings.Replace(schemaNeutral, codeNameIndex+";\n", "", 1)
+	neutral = strings.NewReplacer(
+		"    code_name TEXT NOT NULL DEFAULT '',\n    code_name_unknown TEXT NOT NULL DEFAULT '',\n", "",
 		"    concurrency_repository TEXT NOT NULL DEFAULT '',\n    concurrency_ref TEXT NOT NULL DEFAULT '',\n", "",
 		activeConcurrencyIndex+";\n\n", "",
 		machineRunArrivalsDDL+";\n"+machineRunArrivalsIndex+";\n\n", "",
@@ -221,7 +224,7 @@ func schema52NeutralForTest(t testing.TB) string {
 		"    compact_exchange_json BLOB,\n", "",
 		"    compact_exchange_root TEXT NOT NULL DEFAULT '',\n", "",
 		"    compact_exchange_seal BLOB,\n", "",
-	).Replace(schemaNeutral)
+	).Replace(neutral)
 	neutral = strings.Replace(neutral, unfinishedJobIndexDDL, "", 1)
 	neutral = strings.Replace(neutral, awardScheduleIndexDDL, "", 1)
 	neutral = strings.Replace(neutral, capabilitySubjectIndexDDL, "", 1)
@@ -419,7 +422,18 @@ func SeedInvitationEmailsForTest(t testing.TB, st *Store, accountID string, n in
 
 func RewindToSchema58ForTest(t testing.TB, st *Store) {
 	t.Helper()
+	RewindToSchema59ForTest(t, st)
 	for _, ddl := range []string{"DROP INDEX idx_runs_active_concurrency", "ALTER TABLE runs DROP COLUMN concurrency_ref", "ALTER TABLE runs DROP COLUMN concurrency_repository"} {
+		if _, err := st.DB().ExecContext(t.Context(), ddl); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// RewindToSchema59ForTest removes the code name columns added in schema 60.
+func RewindToSchema59ForTest(t testing.TB, st *Store) {
+	t.Helper()
+	for _, ddl := range []string{"DROP INDEX IF EXISTS idx_runs_code_name", "ALTER TABLE runs DROP COLUMN code_name_unknown", "ALTER TABLE runs DROP COLUMN code_name"} {
 		if _, err := st.DB().ExecContext(t.Context(), ddl); err != nil {
 			t.Fatal(err)
 		}
@@ -936,7 +950,7 @@ func RunKeepReasonsForTest(t testing.TB, s *Store, team Team, id string) []strin
 
 // SchemaDigestForTest returns the baseline digest of a shipped schema version this binary upgrades from.
 func SchemaDigestForTest(version int) string {
-	return map[int]string{46: schema46Digest, 47: schema47Digest, 48: schema48Digest, 49: schema49Digest, 50: schema50Digest, 51: schema51Digest, 52: schema52Digest, 53: schema53Digest, 54: schema54Digest, 55: schema55Digest, 56: schema56Digest, 57: schema57Digest, 58: schema58Digest}[version]
+	return map[int]string{46: schema46Digest, 47: schema47Digest, 48: schema48Digest, 49: schema49Digest, 50: schema50Digest, 51: schema51Digest, 52: schema52Digest, 53: schema53Digest, 54: schema54Digest, 55: schema55Digest, 56: schema56Digest, 57: schema57Digest, 58: schema58Digest, 59: schema59Digest}[version]
 }
 
 // RewindEventCountersForTest returns a store to schema 50: without retirement and the narrow counter table.

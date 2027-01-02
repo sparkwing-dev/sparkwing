@@ -96,7 +96,7 @@ func TestPipelineAliasResolvesFlagsAndHelp(t *testing.T) {
 		t.Fatalf("aliased arguments: %v %v", args, err)
 	}
 	var out bytes.Buffer
-	printPipelineHelp(&out, runspec.PipelinePresentation(schema))
+	printPipelineHelp(&out, runspec.PipelinePresentation(schema), &acceptedFlags{Run: 1}, "")
 	for _, want := range []string{"sparkwing run deploy-prod [sparkwing flags] -- --region <string> --image <string>", "[from job rollout]", "[secret]"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("missing %q in help: %s", want, &out)
@@ -115,9 +115,6 @@ func TestPipelineAliasRefusesInvalidBindingConfig(t *testing.T) {
 	writeRepoFile(t, filepath.Join(dir, projectconfig.Filename), "pipelines:\n  - name: deploy-prod\n    entrypoint: Deploy\n    typo: private-value\n")
 	if _, err := pipelineIdentityAt(dir, "deploy-prod"); err == nil || strings.Contains(err.Error(), "private-value") {
 		t.Fatalf("binding parser: %v", err)
-	}
-	if _, err := pipelineFlags(t.Context(), dir, "deploy-prod"); err == nil || strings.Contains(err.Error(), "private-value") {
-		t.Fatalf("completion binding parser: %v", err)
 	}
 	if _, err := gatherPipelinesCatalog(true); err == nil || strings.Contains(err.Error(), "private-value") {
 		t.Fatalf("catalog binding parser: %v", err)

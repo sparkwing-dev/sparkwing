@@ -2,63 +2,41 @@ package main
 
 import (
 	"context"
-	"fmt"
-	"io"
-	"path/filepath"
+	"time"
 
-	"github.com/sparkwing-dev/sparkwing/internal/pipelineentry"
-	"github.com/sparkwing-dev/sparkwing/internal/repos"
-	"github.com/sparkwing-dev/sparkwing/internal/runspec"
+	"github.com/sparkwing-dev/sparkwing/internal/controllerwire"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
-func describedPipelines(ctx context.Context, sparkwingDir string) ([]runspec.PipelinePresentation, error) {
-	ts, err := pipelineentry.IsTypeScript(sparkwingDir)
-	if err != nil {
-		return nil, err
-	}
-	var entry pipelineentry.Command
-	if ts {
-		entry, err = pipelineentry.TypeScript(sparkwingDir)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		built, remove, err := repos.CompileForDescribe(ctx, sparkwingDir, io.Discard)
-		if err != nil {
-			return nil, err
-		}
-		defer remove()
-		entry = built
-	}
-	doc, err := describeEntry(ctx, sparkwingDir, entry)
-	if err != nil {
-		return nil, err
-	}
-	return doc.Presentation().Pipelines, nil
+// perf: each run read is a full run detail, so flagRunsRead bounds one Tab press.
+const flagRunsRead = 5
+
+// safety: flagReadTimeout bounds help and completion when the controller is starting or hung.
+const flagReadTimeout = 2 * time.Second
+
+type acceptedFlags struct {
+	Flags      []nodewire.ArgumentDescription
+	Run        int64
+	Repository string
 }
 
-func pipelineFlags(ctx context.Context, sparkwingDir, pipelineName string) ([]nodewire.ArgumentDescription, error) {
-	identity, err := pipelineIdentityAt(sparkwingDir, pipelineName)
+// safety: lastAcceptedFlags connects only to a controller that is already running.
+func lastAcceptedFlags(ctx context.Context, pipelineName string) (found *acceptedFlags, err error) {
+	ctx, cancel := context.WithTimeout(ctx, flagReadTimeout)
+	defer cancel()
+	reader, closeTransport, err := resolveRunReader(ctx, "", runningControllerOptions)
 	if err != nil {
 		return nil, err
 	}
-	schemas, err := describedPipelines(ctx, sparkwingDir)
+	defer closeTransport()
+	page, err := reader.ListRuns(ctx, controllerwire.RunQuery{Pipeline: pipelineName, Limit: flagRunsRead})
 	if err != nil {
 		return nil, err
 	}
-	for _, schema := range schemas {
-		if schema.Name == identity.Entrypoint {
-			return schema.Args, nil
+	for _, run := range page.Runs {
+		if run.SealedAt != nil {
+			return &acceptedFlags{Flags: run.ArgumentDeclarations, Run: run.Number, Repository: run.Inputs.Git.Repository.Display}, nil
 		}
 	}
-	return nil, fmt.Errorf("pipeline %q: presentation unavailable", identity.Name)
-}
-
-func describeEntry(ctx context.Context, sparkwingDir string, entry pipelineentry.Command) (*runspec.DeclarationGate, error) {
-	doc, err := repos.Describe(ctx, entry, filepath.Dir(sparkwingDir))
-	if err != nil {
-		return doc, fmt.Errorf("describe %s: %w", entry[len(entry)-1], err)
-	}
-	return doc, nil
+	return nil, nil
 }

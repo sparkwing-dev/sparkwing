@@ -8,7 +8,7 @@ Every `sparkwing completion` command, flag, and argument, generated from the CLI
 
 Emit a shell completion script
 
-Print a completion script for the shell named by --shell.
+Print a completion script for the shell named by --shell. Completion offers a pipeline's flags as of the newest accepted run among that pipeline name's five newest runs on the local controller.
 
 ### Flags
 

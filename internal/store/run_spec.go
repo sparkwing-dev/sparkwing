@@ -487,7 +487,8 @@ func writeAcceptedPlanTx(ctx context.Context, tx *storeTx, team Team, id string,
 		}
 	}
 	tx.noteRunChange(team, id)
-	write, err := tx.execContext(ctx, `UPDATE runs SET spec_json=?,claim_spec_json=?,compact_exchange_json=?,compact_exchange_root=?,spec_hash=?,sealed_at=?,plan_json=?,plan_hash=?,plan_accepted_generation=?,claim_wait_ns=?,admission=? WHERE team=? AND id=? AND sealed_at IS NULL`, raw, projection, compact, compactRoot, spec.Hash, spec.SealedAt.UnixNano(), storedPlan, spec.PlanHash, generation, int64(spec.Resolved.Settings.Options.ClaimWait.Value), spec.Resolved.Settings.Options.AdmissionClass.Value, team, id)
+	codeName, codeUnknown := spec.Resolved.Code.Columns()
+	write, err := tx.execContext(ctx, `UPDATE runs SET spec_json=?,claim_spec_json=?,compact_exchange_json=?,compact_exchange_root=?,spec_hash=?,sealed_at=?,plan_json=?,plan_hash=?,plan_accepted_generation=?,claim_wait_ns=?,admission=?,code_name=?,code_name_unknown=? WHERE team=? AND id=? AND sealed_at IS NULL`, raw, projection, compact, compactRoot, spec.Hash, spec.SealedAt.UnixNano(), storedPlan, spec.PlanHash, generation, int64(spec.Resolved.Settings.Options.ClaimWait.Value), spec.Resolved.Settings.Options.AdmissionClass.Value, codeName, codeUnknown, team, id)
 	if err != nil {
 		return err
 	}

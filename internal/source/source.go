@@ -2,6 +2,7 @@ package source
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"time"
 
@@ -94,9 +95,11 @@ const (
 func (o Options) ownerGit() bool { return o.GitAccess == GitAccessOwner }
 
 type Entry struct {
-	Engine            engine.Resolved
-	Directory         string
-	Command           []string
+	Engine    engine.Resolved
+	Directory string
+	Command   []string
+	// Code is builtcode's measurement of this entry, relayed unread.
+	Code              json.RawMessage
 	RepoKey           string
 	SHA               string
 	DefaultBranch     string

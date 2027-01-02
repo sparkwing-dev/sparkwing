@@ -49,6 +49,12 @@ SDKs declare and relay only. Policy and security behavior live in the host behin
 | Versioned Go and TypeScript wire recordings survive SDK source changes and replay against the current engine with identical outcomes. Record a version with `bash bin/record-sdk-protocol.sh <protocol>` inside Xwing scratch | `internal/nodeproto/conformance/testdata/recordings/` | `TestRecordedSDKProtocols`, `TestGoSDKConformsV2`, `TestNativeConformance` |
 | Protocol pipe inheritance probes compare object identity, so an unrelated child handle with the same numeric value does not count as a leak | `sdk/typescript/test/nativehost/transport_windows_test.go`: `checkClosed` uses `CompareObjectHandles`; `transport_unix_test.go`: `checkClosed` uses device and inode | `sdk/typescript/test/nativehost/protocol_test.go`: `TestProtocolToolChecksPipeObjectIdentity`, also run by `TestNativeProtocol` |
 
+### Code names
+
+| Rule | Owner | Guard test |
+| --- | --- | --- |
+| A run's code **name** is computed only by `internal/builtcode` (`Decide`); the store, the hello binding and every run object copy the sealed value. Three fixed reasons for a run with no name are set outside it: in `internal/runspec` (`CodeBeforeNaming`, `CodeEndedEarly`), and in each SDK ('this engine does not report a code name'). | `internal/builtcode`: `Decide`, `Check`, `Go` | `internal/builtcode/guard_test.go`: `TestOnlyBuiltcodeMakesNames` catches a name literal, a `code-` prefix or format literal, and a `runspec.CodeName` composite literal outside the owner; it does not catch a name joined from pieces or decoded from JSON. |
+
 ### Run receipts
 
 | Rule | Owner | Guard test |

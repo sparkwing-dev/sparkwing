@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestXrepoListDescribesEachRepositoryOnce(t *testing.T) {
+func TestXrepoListNamesPipelinesWithoutBuildingThem(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: 0.3s of real work; the fast class runs under -short")
 	}
@@ -30,6 +30,7 @@ func TestXrepoListDescribesEachRepositoryOnce(t *testing.T) {
 import("bufio";"fmt";"os")
 func main(){ f,err:=os.OpenFile(os.Getenv("SPARKWING_TEST_DESCRIBES"),os.O_CREATE|os.O_WRONLY|os.O_APPEND,0600);if err!=nil{panic(err)};fmt.Fprintln(f,"describe");f.Close();_,_=bufio.NewReader(os.NewFile(3,"requests")).ReadString('\n');fmt.Fprintln(os.NewFile(4, "frames"), "{\"reply\":\"1\",\"ok\":true,\"result\":{\"protocol\":2,\"sdk\":{\"language\":\"go\",\"version\":\"fixture\"}}}"); _, _ = bufio.NewReader(os.NewFile(3, "requests")).ReadString('\n'); fmt.Fprintln(os.NewFile(4, "frames"), "{\"reply\":\"2\",\"ok\":true,\"result\":{\"pipelines\":[{\"name\":\"demo\",\"args\":[]}]}}") }
 `, `os.Getenv("SPARKWING_TEST_DESCRIBES")`, fmt.Sprintf("%q", marker)))
+		writeRepoFile(t, filepath.Join(sw, "sparkwing.yaml"), "pipelines:\n  - name: demo\n    entrypoint: demo\n")
 		if _, err := runGit(root, "add", "."); err != nil {
 			t.Fatal(err)
 		}
@@ -45,13 +46,9 @@ func main(){ f,err:=os.OpenFile(os.Getenv("SPARKWING_TEST_DESCRIBES"),os.O_CREAT
 		}
 	})
 	if strings.Count(out, "demo") != 2 {
-		t.Fatalf("pipeline discovery did not run: %s", out)
+		t.Fatalf("each repository must list its pipeline: %s", out)
 	}
-	body, err := os.ReadFile(marker)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := strings.Count(string(body), "describe"); got != 2 {
-		t.Fatalf("described %d times, want once per repository", got)
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("listing ran a pipeline: %v", err)
 	}
 }

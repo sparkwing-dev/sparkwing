@@ -61,6 +61,8 @@ type RunSummary struct {
 	FinishedAt        *time.Time       `json:"finished_at,omitempty"`
 	CancelRequestedAt *time.Time       `json:"cancel_requested_at,omitempty"`
 	Inputs            RunSummaryInputs `json:"inputs"`
+	CodeName          string           `json:"code_name,omitempty"`
+	CodeNameUnknown   string           `json:"code_name_unknown,omitempty"`
 }
 
 type RunSummaryInputs struct {
@@ -105,6 +107,9 @@ type Receipt struct {
 	Identity   ReceiptIdentity `json:"identity"`
 	Steps      []ReceiptStep   `json:"steps"`
 	ReceiptSHA string          `json:"receipt_sha"`
+
+	CodeName        string `json:"code_name,omitempty"`
+	CodeNameUnknown string `json:"code_name_unknown,omitempty"`
 }
 
 type ReceiptIdentity struct {

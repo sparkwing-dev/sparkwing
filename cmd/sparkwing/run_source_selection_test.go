@@ -107,15 +107,6 @@ func main(){sw.Register("OLDEntry",func()sw.Pipeline[sw.NoInputs]{return pipelin
 			if !errors.Is(err, boundary) {
 				t.Fatalf("selected source did not reach engine selection: %v", err)
 			}
-			var helpErr error
-			help := captureStdout(t, func() { helpErr = runSparkwing(append(append([]string{}, args...), "--help", "-o=plain")) })
-			wantHelp := "OLD"
-			if tc.pipelineSHA == head {
-				wantHelp = "HEAD"
-			}
-			if helpErr != nil || !strings.Contains(help, wantHelp) {
-				t.Fatalf("help selected wrong source: %v: %s", helpErr, help)
-			}
 			prepared, err := prepareNativeLocalRun(t.Context(), home, dir, "deploy-prod", os.Environ(), snapshots, flags)
 			if err != nil {
 				t.Fatal(err)

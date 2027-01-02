@@ -110,6 +110,7 @@ func (h *nodeExecutor) attempt(ctx context.Context, input NodeInput, spec runspe
 		err = errors.New("SDK execution requires a fresh process binding factory")
 		return h.failure(err), err
 	}
+	input.RouteBinding.CodeName, input.RouteBinding.CodeNameUnknown = spec.Resolved.Code.Columns()
 	process, err = h.deps.Start(ctx, input, activity)
 	if err != nil {
 		return h.failure(err), err

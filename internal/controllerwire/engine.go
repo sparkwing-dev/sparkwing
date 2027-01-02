@@ -502,6 +502,10 @@ type RunDetail struct {
 	Notices           []engineid.Notice         `json:"notices"`
 	// Retry says how a retry run treats its source's jobs; a first run has none.
 	Retry *RetryDetail `json:"retry,omitempty"`
+
+	CodeName             string                         `json:"code_name,omitempty"`
+	CodeNameUnknown      string                         `json:"code_name_unknown,omitempty"`
+	ArgumentDeclarations []nodewire.ArgumentDescription `json:"argument_declarations,omitempty"`
 }
 
 // RunOutcome is the projection used while an attached local run waits to finish.

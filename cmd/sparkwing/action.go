@@ -258,14 +258,6 @@ func gatherPipelinesCatalog(includeHidden bool) ([]Pipeline, error) {
 	if err != nil {
 		return nil, err
 	}
-	describeByName := map[string]runspec.PipelinePresentation{}
-	if sparkwingDir, ok := walkUpForSparkwing(cwd); ok {
-		if schema, serr := describedPipelines(context.Background(), sparkwingDir); serr == nil {
-			for _, dp := range schema {
-				describeByName[dp.Name] = dp
-			}
-		}
-	}
 	var out []Pipeline
 	if cfg != nil {
 		for _, p := range cfg.Registry().Pipelines {
@@ -273,14 +265,10 @@ func gatherPipelinesCatalog(includeHidden bool) ([]Pipeline, error) {
 				continue
 			}
 			a := Pipeline{
-				PipelinePresentation: runspec.PipelinePresentation{Name: p.Name},
+				PipelinePresentation: runspec.PipelinePresentation{Name: p.Name, Short: p.Description},
 				Entrypoint:           p.Entrypoint,
 				PinnedProfile:        p.Profile,
 				Triggers:             summarizeTriggerList(p.On),
-			}
-			if dp, ok := describeByName[p.Entrypoint]; ok {
-				dp.Name = a.Name
-				a.PipelinePresentation = dp
 			}
 			out = append(out, a)
 		}

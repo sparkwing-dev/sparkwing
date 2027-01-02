@@ -95,11 +95,13 @@ func (lb *lockedBuffer) Bytes() []byte {
 	return append([]byte(nil), lb.buf.Bytes()...)
 }
 
-var pipelineBuildFlags = []string{"-trimpath", "-ldflags", "-s -w"}
+var pipelineBuildFlags = []string{"-trimpath", "-buildvcs=false", "-ldflags", "-s -w"}
 
 type CompileOptions struct {
 	Environment []string
 	Diagnostics io.Writer
+	// Built, when set, is called once after a successful compile, with the compile's CGO_ENABLED value and a reader of the new program's build ID.
+	Built func(cgo string, buildID func() ([]byte, error))
 }
 
 func pipelineBuildEnvironment(env []string) []string {
@@ -187,6 +189,20 @@ func CompilePipeline(ctx context.Context, sparkwingDir, dest string, options Com
 			return &compileError{Output: []byte(explanation.Error()), Err: explanation}
 		}
 		return &compileError{Output: captured.Bytes(), Err: err}
+	}
+	if options.Built != nil {
+		cgo, _ := gotoolchain.LookupEnv(env, "CGO_ENABLED")
+		options.Built(cgo, func() ([]byte, error) {
+			id := procenv.ControlCommand(env, tool, "tool", "buildid", dest)
+			id.Dir = sparkwingDir
+			var stdout, stderr bytes.Buffer
+			id.Stdout, id.Stderr = &stdout, &stderr
+			if err := gotoolchain.Run(ctx, id); err != nil {
+				line, _, _ := strings.Cut(strings.TrimSpace(stderr.String()), "\n")
+				return nil, fmt.Errorf("%s: %w", line, err)
+			}
+			return stdout.Bytes(), nil
+		})
 	}
 	return nil
 }

@@ -2464,6 +2464,10 @@ components:
                 type: string
               type: object
             - type: "null"
+        code_name:
+          type: string
+        code_name_unknown:
+          type: string
         created_at:
           format: date-time
           type: string
@@ -3568,6 +3572,10 @@ components:
     internal.controllerwire.Receipt:
       additionalProperties: true
       properties:
+        code_name:
+          type: string
+        code_name_unknown:
+          type: string
         duration_ms:
           type: integer
         finished_at:
@@ -3827,6 +3835,12 @@ components:
     internal.controllerwire.RunDetail:
       additionalProperties: true
       properties:
+        argument_declarations:
+          anyOf:
+            - items:
+                $ref: '#/components/schemas/sparkwing.protocol.ArgumentDescription'
+              type: array
+            - type: "null"
         attempts:
           anyOf:
             - items:
@@ -3838,6 +3852,10 @@ components:
             - format: date-time
               type: string
             - type: "null"
+        code_name:
+          type: string
+        code_name_unknown:
+          type: string
         created_at:
           anyOf:
             - format: date-time
@@ -3969,6 +3987,10 @@ components:
             - format: date-time
               type: string
             - type: "null"
+        code_name:
+          type: string
+        code_name_unknown:
+          type: string
         finished_at:
           anyOf:
             - format: date-time
@@ -6001,6 +6023,19 @@ components:
         - origins
       type: object
       x-sparkwing-go-type: runspec.CheckoutPolicy
+    internal.runspec.CodeName:
+      additionalProperties: true
+      properties:
+        host:
+          type: string
+        measure:
+          type: string
+        name:
+          type: string
+        unknown:
+          type: string
+      type: object
+      x-sparkwing-go-type: runspec.CodeName
     internal.runspec.Concurrency:
       additionalProperties: true
       properties:
@@ -6813,6 +6848,10 @@ components:
             - items:
                 $ref: '#/components/schemas/sparkwing.protocol.ArgumentDescription'
               type: array
+            - type: "null"
+        code:
+          anyOf:
+            - $ref: '#/components/schemas/internal.runspec.CodeName'
             - type: "null"
         default_branch:
           $ref: '#/components/schemas/internal.runspec.Optional.string.'
@@ -7760,6 +7799,10 @@ components:
             - format: date-time
               type: string
             - type: "null"
+        CodeName:
+          type: string
+        CodeNameUnknown:
+          type: string
         CreatedAt:
           format: date-time
           type: string
@@ -7815,6 +7858,8 @@ components:
         - ID
         - Number
         - Pipeline
+        - CodeName
+        - CodeNameUnknown
         - State
         - Request
         - Lineage

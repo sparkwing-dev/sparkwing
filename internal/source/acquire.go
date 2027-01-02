@@ -123,6 +123,7 @@ func Acquire(ctx context.Context, spec Spec, options Options) (entry *Entry, err
 		return entry, err
 	}
 	entry.Command = append([]string{}, command.Command...)
+	entry.Code = command.Code
 	if options.Prepared != nil && options.Prepared.Publish {
 		started = time.Now()
 		publishErr := options.Prepared.publish(ctx, spec, options, entry)

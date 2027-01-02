@@ -6,15 +6,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"path/filepath"
-	"reflect"
-	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
 	"github.com/sparkwing-dev/sparkwing/internal/clisurface"
-	"github.com/sparkwing-dev/sparkwing/internal/pipelineentry"
+	"github.com/sparkwing-dev/sparkwing/internal/runspec"
+	"github.com/sparkwing-dev/sparkwing/internal/secrets"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
@@ -46,46 +44,17 @@ func starts(t *testing.T, counter string) int {
 	return strings.Count(string(raw), "x")
 }
 
-func describingSource(t *testing.T, sparkwingDir string, pipelines []nodewire.PipelineDescription) {
+func declared(t *testing.T, pipelines string) nodewire.DescribeDoc {
 	t.Helper()
-	raw, err := json.Marshal(pipelines)
-	if err != nil {
+	var doc nodewire.DescribeDoc
+	if err := json.Unmarshal([]byte(`{"pipelines":`+pipelines+`}`), &doc); err != nil {
 		t.Fatal(err)
 	}
-	writeRepoFile(t, filepath.Join(sparkwingDir, "main.go"), `package main
-
-import (
-	"bufio"
-	"encoding/json"
-	"fmt"
-	"os"
-)
-
-func main() {
-	in := bufio.NewScanner(os.NewFile(3, "requests"))
-	out := os.NewFile(4, "replies")
-	for in.Scan() {
-		var req struct{ ID, Op string }
-		if err := json.Unmarshal(in.Bytes(), &req); err != nil {
-			os.Exit(9)
-		}
-		result := `+"`"+`{"protocol":2,"sdk":{"language":"go","version":"fixture"}}`+"`"+`
-		if req.Op == "describe" {
-			result = `+strconv.Quote(`{"pipelines":`+string(raw)+`}`)+`
-		}
-		fmt.Fprintf(out, "{\"reply\":%q,\"ok\":true,\"result\":%s}\n", req.ID, result)
-	}
-}
-`)
+	return doc
 }
 
 func TestDescribeSeparatesExecutionGrammarFromPublicMetadata(t *testing.T) {
-	t.Setenv("SPARKWING_HOME", t.TempDir())
-	sparkwingDir := filepath.Join(t.TempDir(), ".sparkwing")
-	writeRepoFile(t, filepath.Join(sparkwingDir, "go.mod"), "module fixture\n\ngo 1.26\n\nrequire github.com/sparkwing-dev/sparkwing/sparkwing v1.2.3\n")
-	fixture, counter := filepath.Join(t.TempDir(), "pipeline"), filepath.Join(t.TempDir(), "starts")
-	protocolFixture(t, fixture, counter, `[{"name":"deploy","args":[{"name":"token","type":"string","required":false,"secret":true,"default":"deploy"},{"name":"other","type":"string","required":false,"secret":true,"default":"bool"},{"name":"enabled","type":"bool","required":false}]}]`)
-	gate, err := describeEntry(t.Context(), sparkwingDir, pipelineentry.Binary(fixture))
+	gate, err := runspec.NewDeclarationGate(declared(t, `[{"name":"deploy","args":[{"name":"token","type":"string","required":false,"secret":true,"default":"deploy"},{"name":"other","type":"string","required":false,"secret":true,"default":"bool"},{"name":"enabled","type":"bool","required":false}]}]`), secrets.NewMasker())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,18 +71,14 @@ func TestDescribeSeparatesExecutionGrammarFromPublicMetadata(t *testing.T) {
 		t.Fatalf("private routing metadata entered the public presentation: %+v", public)
 	}
 	var help bytes.Buffer
-	printPipelineHelp(&help, public[0])
+	printPipelineHelp(&help, public[0], &acceptedFlags{Run: 1}, "")
 	if strings.Contains(help.String(), "deploy") || strings.Contains(help.String(), "bool") {
 		t.Fatalf("private declarations entered help: %s", &help)
 	}
 }
 
 func TestIncompleteDiscoveryWithholdsUnknownNamesAndRoutingHints(t *testing.T) {
-	t.Setenv("SPARKWING_HOME", t.TempDir())
-	sparkwingDir := filepath.Join(t.TempDir(), ".sparkwing")
-	fixture, counter := filepath.Join(t.TempDir(), "pipeline"), filepath.Join(t.TempDir(), "starts")
-	protocolFixture(t, fixture, counter, `[{"name":"unknown-private-name","short":"unknown-private-short","args":[{"name":"unknown-private-arg","short":"unknown-private-alias","type":"string","required":false,"job_id":"unknown-private-job"}]},{"name":"broken","args":[],"error":{"code":"plan_failed","message":"unknown-private-error"}}]`)
-	gate, err := describeEntry(t.Context(), sparkwingDir, pipelineentry.Binary(fixture))
+	gate, err := runspec.NewDeclarationGate(declared(t, `[{"name":"unknown-private-name","short":"unknown-private-short","args":[{"name":"unknown-private-arg","short":"unknown-private-alias","type":"string","required":false,"job_id":"unknown-private-job"}]},{"name":"broken","args":[],"error":{"code":"plan_failed","message":"unknown-private-error"}}]`), secrets.NewMasker())
 	if gate == nil {
 		t.Fatal(err)
 	}
@@ -131,12 +96,6 @@ func TestIncompleteDiscoveryWithholdsUnknownNamesAndRoutingHints(t *testing.T) {
 
 func TestCompletionHintRuneBoundary(t *testing.T) {
 	t.Setenv("SPARKWING_HOME", t.TempDir())
-	projectAt(t, "pipelines:\n  - name: demo\n    entrypoint: Demo\n")
-	dir, err := findSparkwingDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeRepoFile(t, filepath.Join(dir, "go.mod"), "module completionfixture\n\ngo 1.26\n")
 	for _, tc := range []struct{ name, value, want string }{
 		{"accent straddles", strings.Repeat("a", 78) + "é-tail", strings.Repeat("a", 77) + "..."},
 		{"emoji straddles", strings.Repeat("a", 78) + "😀-tail", strings.Repeat("a", 77) + "..."},
@@ -144,7 +103,11 @@ func TestCompletionHintRuneBoundary(t *testing.T) {
 		{"controls", "hello \x1b]52;c;clipboard\a\x1b[2J", `"hello \x1b]52;c;clipboard\a\x1b[2J"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			describingSource(t, dir, []nodewire.PipelineDescription{{Name: "Demo", Short: tc.value, Args: []nodewire.ArgumentDescription{}}})
+			description, err := json.Marshal(tc.value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			projectAt(t, "pipelines:\n  - name: demo\n    entrypoint: Demo\n    description: "+string(description)+"\n")
 			var out strings.Builder
 			if err := runInternalCompletePipelines(&out, nil); err != nil {
 				t.Fatal(err)
@@ -156,23 +119,10 @@ func TestCompletionHintRuneBoundary(t *testing.T) {
 	}
 }
 
-func TestPipelineAliasFlagsUseRegisteredName(t *testing.T) {
-	dir, registered := aliasProject(t)
-	describingSource(t, dir, []nodewire.PipelineDescription{registered})
-	flags, err := pipelineFlags(t.Context(), dir, "deploy-prod")
-	if err != nil || !reflect.DeepEqual(flags, registered.Args) {
-		t.Fatalf("alias flags: %+v %v", flags, err)
-	}
-}
-
 func TestPipelineAliasDoesNotFallBackToAnUnrelatedRegistration(t *testing.T) {
-	dir, registered := aliasProject(t)
+	_, registered := aliasProject(t)
 	registered.Name = "deploy-prod"
-	describingSource(t, dir, []nodewire.PipelineDescription{registered})
 	if _, err := boundPipelineSchema([]nodewire.PipelineDescription{registered}, clisurface.PipelineIdentity{Name: "deploy-prod", Entrypoint: "Deploy"}); err == nil || !strings.Contains(err.Error(), "deploy-prod") {
 		t.Fatalf("missing registration used the Go type name: %v", err)
-	}
-	if _, err := pipelineFlags(t.Context(), dir, "deploy-prod"); err == nil {
-		t.Fatal("completion used an unrelated registration")
 	}
 }

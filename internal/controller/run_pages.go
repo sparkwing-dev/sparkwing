@@ -81,7 +81,8 @@ func (s *Server) readRunPage(ctx context.Context, tenant *store.Tenant, a capabi
 			page.Runs = append(page.Runs, controllerwire.RunSummary{
 				ID: row.ID, Number: row.Number, Status: row.Status, Team: a.Target.Team, StateSeq: row.StateSeq,
 				StartedAt: row.StartedAt, FinishedAt: row.FinishedAt, CancelRequestedAt: row.CancelRequestedAt,
-				Inputs: controllerwire.RunSummaryInputs{Pipeline: row.InputPipeline, Git: row.Git, Agent: row.Agent, Lineage: row.Lineage},
+				Inputs:   controllerwire.RunSummaryInputs{Pipeline: row.InputPipeline, Git: row.Git, Agent: row.Agent, Lineage: row.Lineage},
+				CodeName: row.CodeName, CodeNameUnknown: row.CodeNameUnknown,
 			})
 		}
 		if result.More {

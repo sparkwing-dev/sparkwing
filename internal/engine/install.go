@@ -58,9 +58,11 @@ func (c SDKCache) Valid() bool {
 }
 
 type SDKCommand struct {
-	Cache          *SDKCache `json:"cache,omitempty"`
-	Directory      string    `json:"directory"`
-	Command        []string  `json:"command"`
+	Cache     *SDKCache `json:"cache,omitempty"`
+	Directory string    `json:"directory"`
+	Command   []string  `json:"command"`
+	// Code is builtcode's measurement of the installed program.
+	Code           json.RawMessage `json:"code,omitempty"`
 	ownedDirectory string
 }
 

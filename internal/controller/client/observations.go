@@ -21,7 +21,8 @@ func listedRuns(summary controllerwire.RunSummaryPage) controllerwire.RunPage {
 		page.Runs = append(page.Runs, controllerwire.RunDetail{
 			ID: row.ID, Number: row.Number, Team: row.Team, Status: row.Status, StateSeq: row.StateSeq,
 			StartedAt: row.StartedAt, FinishedAt: row.FinishedAt, CancelRequestedAt: row.CancelRequestedAt,
-			Inputs: runspec.Display{Pipeline: inputs.Pipeline, Agent: inputs.Agent, Git: git, Lineage: inputs.Lineage},
+			Inputs:   runspec.Display{Pipeline: inputs.Pipeline, Agent: inputs.Agent, Git: git, Lineage: inputs.Lineage},
+			CodeName: row.CodeName, CodeNameUnknown: row.CodeNameUnknown,
 		})
 	}
 	return page

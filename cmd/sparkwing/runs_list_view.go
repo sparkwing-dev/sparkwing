@@ -91,7 +91,10 @@ func writeListedRun(out io.Writer, run controllerwire.RunDetail, format string, 
 			StartedAt   *time.Time `json:"started_at,omitempty"`
 			FinishedAt  *time.Time `json:"finished_at,omitempty"`
 			Waiting     string     `json:"waiting,omitempty"`
-		}{run.ID, run.Number, run.Inputs.Pipeline, run.Status, run.Inputs.Git.Ref, run.Inputs.Git.SHA, run.Inputs.Agent, run.Inputs.Lineage.RetryOf, run.Inputs.Lineage.RetryReason, run.StartedAt, run.FinishedAt, waiting})
+
+			CodeName        string `json:"code_name,omitempty"`
+			CodeNameUnknown string `json:"code_name_unknown,omitempty"`
+		}{run.ID, run.Number, run.Inputs.Pipeline, run.Status, run.Inputs.Git.Ref, run.Inputs.Git.SHA, run.Inputs.Agent, run.Inputs.Lineage.RetryOf, run.Inputs.Lineage.RetryReason, run.StartedAt, run.FinishedAt, waiting, run.CodeName, run.CodeNameUnknown})
 	}
 	agent := ""
 	if run.Inputs.Agent != "" {

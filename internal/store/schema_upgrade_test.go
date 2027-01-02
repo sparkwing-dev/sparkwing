@@ -48,6 +48,8 @@ func TestSchemaUpgradeRemovesBuildTrustFromVersion36AndPreservesConfiguredInstal
 		`INSERT INTO github_actions_approvals(team,repository_id,workflow,runner,workflow_ref,approval_id) VALUES('default',35,'worker.yml','ubuntu-latest','refs/heads/worker','kept-approval')`,
 		`INSERT INTO github_actions_dispatches(receipt,team,run_id,node_id,queue_started_at,generation,approval_id,installation_id,repository_id,repository_owner_id,repository,workflow,workflow_ref,runner,policy_revision,state) VALUES('kept-receipt','default','drill-run-0','node-0',1,1,'kept-approval',35,35,35,'kept-owner/repo','worker.yml','refs/heads/worker','ubuntu-latest','kept-policy','accepted')`,
 		`INSERT INTO cron_schedules(id,repo_path,pipeline,cron,tz,overlap,catch_up_ns,armed_at,updated_at,cursor_at,team,repo_key,github_installation_id,github_repository_id) VALUES('kept-schedule','/repo','nightly','0 * * * *','UTC','skip',0,1,1,1,'default','github.com/kept-owner/repo',35,35)`,
+		// safety: the schema 60 upgrade records a reason on settled runs, so the fixture's runs already carry it.
+		`UPDATE runs SET code_name_unknown=CASE WHEN sealed_at IS NOT NULL THEN 'the run''s plan was sealed before code was named' WHEN finished_at IS NOT NULL THEN 'the run ended before its code was named' ELSE '' END`,
 	} {
 		if _, err := st.DB().Exec(statement); err != nil {
 			t.Fatal(err)

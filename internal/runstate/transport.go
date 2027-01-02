@@ -20,6 +20,8 @@ type Execution struct {
 	ID                string
 	Number            int64
 	Pipeline          string
+	CodeName          string
+	CodeNameUnknown   string
 	State             RunState
 	Request           runspec.SealedRequest
 	Lineage           runspec.Lineage

@@ -20,6 +20,7 @@ import (
 
 	hosterr "github.com/sparkwing-dev/sparkwing/internal/apierr"
 	"github.com/sparkwing-dev/sparkwing/internal/bincache"
+	"github.com/sparkwing-dev/sparkwing/internal/builtcode"
 	"github.com/sparkwing-dev/sparkwing/internal/engine"
 	"github.com/sparkwing-dev/sparkwing/internal/engineid"
 	"github.com/sparkwing-dev/sparkwing/internal/gotoolchain"
@@ -56,15 +57,16 @@ func Run(ctx context.Context, input io.Reader, output, diagnostics io.Writer) er
 	}
 	var command []string
 	var cache *engine.SDKCache
+	var code json.RawMessage
 	if request.SDK == engineid.GoSDK {
-		command, cache, err = installGoSDK(ctx, dir, request, pin, environment, diagnostics, masker)
-	} else {
-		command, err = installTypeScriptSDK(ctx, dir, pin, environment, diagnostics, masker)
+		command, cache, code, err = installGoSDK(ctx, dir, request, pin, environment, diagnostics, masker)
+	} else if command, err = installTypeScriptSDK(ctx, dir, pin, environment, diagnostics, masker); err == nil {
+		code, err = json.Marshal(builtcode.TypeScript())
 	}
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(output).Encode(engine.SDKCommand{Directory: dir, Command: command, Cache: cache})
+	return json.NewEncoder(output).Encode(engine.SDKCommand{Directory: dir, Command: command, Cache: cache, Code: code})
 }
 
 func GoEnvironment(ctx context.Context, dir string, pin engineid.Pin, environment procenv.Env) (procenv.Env, error) {
@@ -91,37 +93,43 @@ func GoEnvironment(ctx context.Context, dir string, pin engineid.Pin, environmen
 	return environment, nil
 }
 
-func installGoSDK(ctx context.Context, dir string, request engine.SDKInstallRequest, pin engineid.Pin, environment procenv.Env, diagnostics io.Writer, masker *secrets.Masker) (command []string, cache *engine.SDKCache, _ error) {
+func installGoSDK(ctx context.Context, dir string, request engine.SDKInstallRequest, pin engineid.Pin, environment procenv.Env, diagnostics io.Writer, masker *secrets.Masker) (command []string, cache *engine.SDKCache, code json.RawMessage, _ error) {
 	if !filepath.IsAbs(request.ExecutableDirectory) {
-		return nil, nil, errors.New("SDK installation requires an owned executable directory")
+		return nil, nil, nil, errors.New("SDK installation requires an owned executable directory")
 	}
 	// safety: generated sparks overlays can predate an SDK upgrade. The native
 	// manifest owns the engine pin, while the overlay owns the sparks versions.
 	if overlay := bincache.EffectiveOverlay(dir, []string{"GOWORK=off"}); overlay != "" {
 		if err := refreshOverlayPin(overlay, pin.Version); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 	environment, err := GoEnvironment(ctx, dir, pin, environment)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	var buildDiagnostics bytes.Buffer
-	options := bincache.CompileOptions{Environment: slices.Collect(environment.Values()), Diagnostics: &buildDiagnostics}
 	name := "pipeline"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
 	path := filepath.Join(request.ExecutableDirectory, name)
+	var measured builtcode.Measured
+	options := bincache.CompileOptions{
+		Environment: slices.Collect(environment.Values()), Diagnostics: &buildDiagnostics,
+		Built: func(cgo string, buildID func() ([]byte, error)) {
+			measured = builtcode.Go(path, cgo, buildID)
+		},
+	}
 	err = bincache.MaterializePipeline(ctx, dir, path, options)
 	zero := int64(0)
 	cache = &engine.SDKCache{Outcome: "compile", BytesFetched: &zero}
 	if output, ok := bincache.CompileOutput(err); ok {
 		_, writeErr := io.WriteString(diagnostics, masker.Mask(strings.TrimSuffix(buildDiagnostics.String(), string(output))))
-		return nil, nil, errors.Join(compileRefusal(request.PipelineDir, masker.Mask(string(output))), writeErr)
+		return nil, nil, nil, errors.Join(compileRefusal(request.PipelineDir, masker.Mask(string(output))), writeErr)
 	}
 	if err := installDiagnostic(diagnostics, masker, buildDiagnostics.Bytes(), err); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	args := []string{"list"}
 	if overlay := bincache.EffectiveOverlay(dir, slices.Collect(environment.Values())); overlay != "" {
@@ -129,14 +137,14 @@ func installGoSDK(ctx context.Context, dir string, request engine.SDKInstallRequ
 	}
 	body, err := installTool(ctx, dir, environment, "go", append(args, "-m", "-json", engine.GoModule)...)
 	if err != nil {
-		return nil, nil, installDiagnostic(diagnostics, masker, body, err)
+		return nil, nil, nil, installDiagnostic(diagnostics, masker, body, err)
 	}
 	var module struct {
 		Version string
 		Replace *struct{ Path, Version string }
 	}
 	if err := json.Unmarshal(body, &module); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	replacement := ""
 	if module.Replace != nil {
@@ -146,9 +154,13 @@ func installGoSDK(ctx context.Context, dir string, request engine.SDKInstallRequ
 		}
 	}
 	if module.Version != pin.Version || replacement != pin.Replacement {
-		return nil, nil, &apierr.Error{Code: hosterr.IntegrityFailure, Message: "Go dependency selection changed the SDK pin"}
+		return nil, nil, nil, &apierr.Error{Code: hosterr.IntegrityFailure, Message: "Go dependency selection changed the SDK pin"}
 	}
-	return []string{path}, cache, nil
+	measured.Unknown = masker.Mask(measured.Unknown)
+	if code, err = json.Marshal(measured); err != nil {
+		return nil, nil, nil, err
+	}
+	return []string{path}, cache, code, nil
 }
 
 func installTypeScriptSDK(ctx context.Context, dir string, pin engineid.Pin, environment procenv.Env, diagnostics io.Writer, masker *secrets.Masker) (_ []string, result error) {

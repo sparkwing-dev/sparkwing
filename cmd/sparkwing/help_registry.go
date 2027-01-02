@@ -780,7 +780,7 @@ var commandIntros = map[string]string{
 	"sparkwing cache status":                        "Show the size, limits and most recent of the pipeline binaries earlier releases left. Use --docs to inspect the downloaded docs cache.",
 	"sparkwing cache prune":                         "Remove unused pipeline binaries that earlier releases left, down to the configured limits. Use --docs to clear downloaded documentation instead.",
 	"sparkwing cache warm":                          "Prepare this repository's pipelines for a later run by compiling Go source or installing TypeScript dependencies.",
-	"sparkwing completion":                          "Print a completion script for the shell named by --shell.",
+	"sparkwing completion":                          "Print a completion script for the shell named by --shell. Completion offers a pipeline's flags as of the newest accepted run among that pipeline name's five newest runs on the local controller.",
 	"sparkwing daemon events":                       "Read retained local controller events. Filter by run, event kind or age to narrow the output.",
 	"sparkwing daemon install":                      "Install the local controller as a login service on Linux or macOS.",
 	"sparkwing daemon profile":                      "Capture a CPU, memory, goroutine or contention profile of the running local controller and save it to a private file.",

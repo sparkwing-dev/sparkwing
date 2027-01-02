@@ -556,6 +556,9 @@ type ProcessBinding struct {
     RunID  string        `json:"run_id"`
     JobID  string        `json:"job_id"`
     Routes ProcessRoutes `json:"routes"`
+
+    CodeName        string `json:"code_name,omitempty"`
+    CodeNameUnknown string `json:"code_name_unknown,omitempty"`
 }
 ```
 

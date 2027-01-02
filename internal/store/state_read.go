@@ -38,7 +38,7 @@ func readRunProjectionTx(ctx context.Context, tx *storeTx, team Team, id, heldSp
 		planColumn = "NULL"
 	}
 	args = append(args, team, id)
-	err := tx.QueryRowContext(ctx, `SELECT number,pipeline,status,request_json,`+specColumn+`,lineage_json,`+planColumn+`,plan_hash,dispatch,cancel_requested_at,cancel_reason,started_at,finished_at,state_seq,state_digest,state_actor,created_at,`+controllerRunOwnership+` FROM runs r WHERE team=? AND id=?`, args...).Scan(&v.Number, &v.Pipeline, &v.State, &request, &spec, &lineage, &plan, &v.PlanHash, &v.Dispatch, &cancel, &v.CancelReason, &start, &finish, &v.StateSeq, &v.StateDigest, &actor, &created, &controller)
+	err := tx.QueryRowContext(ctx, `SELECT number,pipeline,status,request_json,`+specColumn+`,lineage_json,`+planColumn+`,plan_hash,dispatch,cancel_requested_at,cancel_reason,started_at,finished_at,state_seq,state_digest,state_actor,created_at,code_name,code_name_unknown,`+controllerRunOwnership+` FROM runs r WHERE team=? AND id=?`, args...).Scan(&v.Number, &v.Pipeline, &v.State, &request, &spec, &lineage, &plan, &v.PlanHash, &v.Dispatch, &cancel, &v.CancelReason, &start, &finish, &v.StateSeq, &v.StateDigest, &actor, &created, &v.CodeName, &v.CodeNameUnknown, &controller)
 	if errors.Is(err, sql.ErrNoRows) {
 		return v, notFound("run", id)
 	}

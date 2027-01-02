@@ -36,7 +36,7 @@ wait
 
 func TestMaterializeStopsTheToolchainOnTermination(t *testing.T) {
 	if os.Getenv("SPARKWING_TEST_COMPILE_INTERRUPT_CHILD") == "1" {
-		err := runSelectedHelp(os.Getenv("SPARKWING_TEST_FLEET_COMPILE_DIR"), "ci", runFlags{noUpdate: true})
+		err := withPipelineEntryAt(os.Getenv("SPARKWING_TEST_FLEET_COMPILE_DIR"), "ci", runFlags{noUpdate: true}, func(context.Context, pipelineInspection, string) error { return nil })
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

@@ -22,6 +22,7 @@ type RunListEntry struct {
 	Agent                                    string
 	Lineage                                  runspec.Lineage
 	InputPipeline                            string
+	CodeName, CodeNameUnknown                string
 }
 
 func (r RunListEntry) runNumber() int64 { return r.Number }
@@ -44,7 +45,7 @@ func readRunSummariesBatch(ctx context.Context, tx *storeTx, team Team, q RunPag
 		var entry RunListEntry
 		var start, finish, cancel sql.NullInt64
 		var raw []byte
-		if err := rows.Scan(&entry.ID, &entry.Number, &entry.Pipeline, &entry.Status, &start, &finish, &cancel, &entry.StateSeq, &raw); err != nil {
+		if err := rows.Scan(&entry.ID, &entry.Number, &entry.Pipeline, &entry.Status, &start, &finish, &cancel, &entry.StateSeq, &raw, &entry.CodeName, &entry.CodeNameUnknown); err != nil {
 			return err
 		}
 		var inputs runspec.ListInputs
@@ -72,7 +73,7 @@ func distinctRunSelectors(values []string) []string {
 	return slices.Compact(sorted)
 }
 
-const runListEntryColumns = "id,number,pipeline,status,started_at,finished_at,cancel_requested_at,state_seq,list_inputs_json"
+const runListEntryColumns = "id,number,pipeline,status,started_at,finished_at,cancel_requested_at,state_seq,list_inputs_json,code_name,code_name_unknown"
 
 func runSummaryPageStatement(dialect Dialect, team Team, q RunPageQuery, where string, values []any) (string, []any) {
 	if dialect != DialectSQLite {
@@ -112,9 +113,9 @@ func runSummaryPageStatement(dialect Dialect, team Team, q RunPageQuery, where s
 }
 
 const (
-	sqliteSummaryStart  = "SELECT id,number,pipeline,status,started_at,finished_at,cancel_requested_at,state_seq,list_inputs_json FROM (SELECT "
+	sqliteSummaryStart  = "SELECT id,number,pipeline,status,started_at,finished_at,cancel_requested_at,state_seq,list_inputs_json,code_name,code_name_unknown FROM (SELECT "
 	sqliteSummaryFields = `,inputs.id,inputs.git_sha,inputs.repo_key,inputs.repo_display,inputs.parent_run_id,inputs.list_inputs_json,
-		times.status,times.started_at,times.finished_at,state.cancel_requested_at,state.state_seq `
+		times.status,times.started_at,times.finished_at,state.cancel_requested_at,state.state_seq,code.code_name,code.code_name_unknown `
 )
 
 const (
@@ -123,6 +124,7 @@ const (
 	sqliteSummaryState          = `
 		CROSS JOIN runs AS times INDEXED BY idx_runs_list_filter ON times.team=inputs.team AND times.number=inputs.number
 		CROSS JOIN runs AS state INDEXED BY idx_runs_owner_snapshot_version ON state.team=inputs.team AND state.id=inputs.id
+		CROSS JOIN runs AS code INDEXED BY idx_runs_code_name ON code.team=inputs.team AND code.id=inputs.id
 		WHERE inputs.team=? AND NOT EXISTS (SELECT 1 FROM run_retirements m WHERE m.team=? AND m.run_id=inputs.id)`
 )
 const sqliteSummaryBounds = ") AS listed WHERE number>? AND number<=?"

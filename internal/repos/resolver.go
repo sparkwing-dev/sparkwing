@@ -3,61 +3,24 @@ package repos
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 
-	"github.com/sparkwing-dev/sparkwing/internal/pipelineentry"
-	"github.com/sparkwing-dev/sparkwing/internal/runspec"
+	"github.com/sparkwing-dev/sparkwing/pkg/projectconfig"
 )
 
-// describeRepo builds the pipeline binary a repository declares, or installs
-// its TypeScript pipeline's dependencies, and returns gated discovery.
-func describeRepo(ctx context.Context, absPath string) (*runspec.DeclarationGate, error) {
-	sparkwingDir := filepath.Join(absPath, ".sparkwing")
-	if _, err := os.Stat(sparkwingDir); err != nil {
-		return nil, fmt.Errorf("no .sparkwing/ at %s: %w", sparkwingDir, err)
-	}
-	ts, err := pipelineentry.IsTypeScript(sparkwingDir)
+// PipelineNamesForRepo lists the pipelines the project file declares and does not mark hidden.
+func PipelineNamesForRepo(_ context.Context, absPath string) ([]string, error) {
+	_, cfg, err := projectconfig.Discover(absPath)
 	if err != nil {
 		return nil, err
 	}
-	if ts {
-		entry, err := pipelineentry.Prepare(ctx, sparkwingDir, os.Environ(), os.Stderr)
-		if err != nil {
-			return nil, err
-		}
-		return describePipelines(ctx, entry, absPath)
+	if cfg == nil {
+		return nil, fmt.Errorf("no sparkwing project at %s", absPath)
 	}
-	entry, remove, err := CompileForDescribe(ctx, sparkwingDir, os.Stderr)
-	if err != nil {
-		return nil, err
-	}
-	defer remove()
-	return describePipelines(ctx, entry, absPath)
-}
-
-func PipelineNamesForRepo(ctx context.Context, absPath string) ([]string, error) {
-	schemas, err := describeRepo(ctx, absPath)
-	if err != nil {
-		return nil, err
-	}
-	return pipelineNames(schemas.Presentation().Pipelines), nil
-}
-
-func describePipelines(ctx context.Context, entry pipelineentry.Command, workDir string) (*runspec.DeclarationGate, error) {
-	doc, err := Describe(ctx, entry, workDir)
-	if err != nil {
-		return nil, fmt.Errorf("describe %s: %w", entry[len(entry)-1], err)
-	}
-	return doc, nil
-}
-
-func pipelineNames(schemas []runspec.PipelinePresentation) []string {
-	names := make([]string, 0, len(schemas))
-	for _, s := range schemas {
-		if s.Name != "" {
-			names = append(names, s.Name)
+	var names []string
+	for _, p := range cfg.Registry().Pipelines {
+		if !p.Hidden {
+			names = append(names, p.Name)
 		}
 	}
-	return names
+	return names, nil
 }

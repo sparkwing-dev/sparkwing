@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/sparkwing-dev/sparkwing/internal/pipelineentry"
-	"github.com/sparkwing-dev/sparkwing/internal/testshell"
 	nodewire "github.com/sparkwing-dev/sparkwing/sparkwing/protocol"
 )
 
@@ -119,55 +118,20 @@ func main() {
 	}
 }
 
-func TestPipelineAliasDiscoveryUsesConfiguredEntrypoint(t *testing.T) {
-	testshell.UsePath(t, "go", "git", "sh", "sed")
-	if testing.Short() {
-		t.Skip("slow: 2.7s measured in the short class; the full suite runs it")
-	}
+func TestPipelineListingReadsDescriptionsFromTheProjectFile(t *testing.T) {
 	t.Setenv("SPARKWING_HOME", t.TempDir())
-	projectAt(t, "pipelines:\n  - name: deploy-prod\n    entrypoint: Deploy\n  - name: deploy-stage\n    entrypoint: Deploy\n")
-	dir, err := findSparkwingDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeSDKFixture(t, dir, `package main
-import (
- "context"
- sw "github.com/sparkwing-dev/sparkwing/sparkwing"
-)
-type pipeline struct{ sw.Base }
-func (pipeline) ShortHelp() string { return "entrypoint metadata" }
-func (pipeline) Plan(_ context.Context, p *sw.Plan, _ sw.NoInputs, _ sw.RunContext) error {
- sw.Job(p, "verify", func(context.Context) error { return nil })
- return nil
-}
-type unrelated struct{ pipeline }
-func (unrelated) ShortHelp() string { return "unrelated metadata" }
-func main() {
- sw.Register("Deploy", func() sw.Pipeline[sw.NoInputs] { return pipeline{} })
- sw.Register("deploy-prod", func() sw.Pipeline[sw.NoInputs] { return unrelated{} })
- sw.Main()
-}
-`)
-	binary := filepath.Join(t.TempDir(), "pipeline")
-	command := exec.CommandContext(t.Context(), "go", "-C", dir, "build", "-mod=mod", "-o", binary, ".")
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("build SDK fixture: %v: %s", err, output)
-	}
+	projectAt(t, "pipelines:\n  - name: deploy-prod\n    entrypoint: Deploy\n    description: ships prod\n  - name: deploy-stage\n    entrypoint: Deploy\n    description: ships stage\n")
 	rows, err := gatherPipelinesCatalog(false)
-	if err != nil || len(rows) != 2 {
+	if err != nil || len(rows) != 2 ||
+		rows[0].Name != "deploy-prod" || rows[0].Entrypoint != "Deploy" || rows[0].Short != "ships prod" || rows[0].Args != nil ||
+		rows[1].Name != "deploy-stage" || rows[1].Entrypoint != "Deploy" || rows[1].Short != "ships stage" {
 		t.Fatalf("catalog=%+v err=%v", rows, err)
-	}
-	for index, name := range []string{"deploy-prod", "deploy-stage"} {
-		if rows[index].Name != name || rows[index].Entrypoint != "Deploy" || rows[index].Short != "entrypoint metadata" {
-			t.Fatalf("catalog=%+v", rows)
-		}
 	}
 	var output strings.Builder
 	if err := runInternalCompletePipelines(&output, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.TrimSuffix(output.String(), "\n"); got != "deploy-prod\tentrypoint metadata\ndeploy-stage\tentrypoint metadata" {
+	if got := strings.TrimSuffix(output.String(), "\n"); got != "deploy-prod\tships prod\ndeploy-stage\tships stage" {
 		t.Fatalf("completion=%q", got)
 	}
 }

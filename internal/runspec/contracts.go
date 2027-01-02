@@ -471,6 +471,30 @@ type Guards struct {
 	Reason string   `json:"reason"`
 }
 
+// CodeName is the sealed answer of internal/builtcode.
+// Exactly one of Name and Unknown is set. Measure is set with Name.
+type CodeName struct {
+	Name    string `json:"name,omitempty"`
+	Unknown string `json:"unknown,omitempty"`
+	Measure string `json:"measure,omitempty"`
+	// Host is the build line of the measured program: its Go version, platform, tags and GO settings. It chooses the wording of Check's message.
+	Host string `json:"host,omitempty"`
+}
+
+// Reasons for runs that were never measured.
+const (
+	CodeBeforeNaming = "the run's plan was sealed before code was named"
+	CodeEndedEarly   = "the run ended before its code was named"
+)
+
+// Columns returns the name and the reason; one is empty.
+func (c *CodeName) Columns() (name, unknown string) {
+	if c == nil {
+		return "", CodeBeforeNaming
+	}
+	return c.Name, c.Unknown
+}
+
 // safety: Resolved contains checkout-derived facts and C4-resolved settings for seal point two.
 // SecretArgs must be present (an empty, non-nil list means none) after describe.
 // It includes every secret classification already sealed at intake. Describe may add
@@ -480,6 +504,7 @@ type Resolved struct {
 	ArgumentDeclarations []nodewire.ArgumentDescription `json:"argument_declarations,omitempty"`
 	// Engine pins the portable verified release identity; executors resolve their own platform asset.
 	Engine              engineid.Identity   `json:"engine"`
+	Code                *CodeName           `json:"code,omitempty"`
 	Args                map[string]string   `json:"args"`
 	SecretArgs          []string            `json:"secret_args"`
 	SecretRegistration  SecretRegistration  `json:"secret_registration"`
