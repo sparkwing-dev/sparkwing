@@ -192,7 +192,6 @@ func TestAcquirePreparedRestoresExecutableWithoutSourceOrInstaller(t *testing.T)
 	}
 }
 
-// v099Record rewrites the published archive into the shape v0.99.0 stored, whose source carried two more fields.
 func (f *preparedFixture) v099Record(t *testing.T) {
 	t.Helper()
 	compressed, err := gzip.NewReader(bytes.NewReader(f.storage.body))

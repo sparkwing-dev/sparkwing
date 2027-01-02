@@ -460,7 +460,7 @@ func readCheckout(ctx context.Context, root string) checkoutState {
 const checkoutReadTimeout = 10 * time.Second
 
 func readHead(ctx context.Context, root string) (string, error) {
-	out, err := procenv.HostCommandContext(ctx, "git", "-C", root, "rev-parse", "HEAD").Output()
+	out, err := procenv.HostCommandContext(ctx, "git", "-C", root, "rev-parse", "HEAD").Output() //nolint:forbidigo // git reads the operator's own checkout under their configuration
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		if line, _, _ := strings.Cut(strings.TrimSpace(string(exit.Stderr)), "\n"); line != "" {
