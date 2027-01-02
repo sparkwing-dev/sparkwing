@@ -9,6 +9,7 @@ import (
 
 	"github.com/sparkwing-dev/sparkwing/internal/crons"
 	"github.com/sparkwing-dev/sparkwing/internal/store"
+	"github.com/sparkwing-dev/sparkwing/pkg/gitenv/testgit"
 )
 
 type scheduleLauncher struct {
@@ -53,10 +54,15 @@ func TestScheduleFactoryUsesOwnedStoreForPinsAndTicks(t *testing.T) {
 `), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	for _, args := range [][]string{{"init", "--quiet"}, {"-c", "user.email=tester@example.invalid", "-c", "user.name=tester", "-c", "commit.gpgsign=false", "commit", "--quiet", "--allow-empty", "-m", "fixture"}} {
+		if out, err := testgit.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
 	now := time.Now().UTC()
 	service.Now = func() time.Time { return now }
-	armed, err := service.Arm(t.Context(), root, crons.ArmOptions{Prove: func(context.Context, string, string) (crons.Proof, error) {
-		return crons.Proof{}, nil
+	armed, err := service.Arm(t.Context(), root, crons.ArmOptions{Prove: func(context.Context, string, string) (func() error, error) {
+		return nil, nil
 	}})
 	if err != nil || len(armed.Schedules) != 1 {
 		t.Fatalf("registration: %+v: %v", armed, err)
@@ -68,8 +74,8 @@ func TestScheduleFactoryUsesOwnedStoreForPinsAndTicks(t *testing.T) {
 	if _, err := service.Unlock(t.Context(), row.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Lock(t.Context(), row.ID, func(context.Context, string, string) (crons.Proof, error) {
-		return crons.Proof{}, nil
+	if _, err := service.Lock(t.Context(), row.ID, func(context.Context, string, string) (func() error, error) {
+		return nil, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
