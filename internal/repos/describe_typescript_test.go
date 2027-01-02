@@ -49,14 +49,14 @@ func TestDescribeRepoRunsATypeScriptPipelineBehindTheBootstrap(t *testing.T) {
 definePipeline({ name: "ts-hello", plan(plan) { plan.job("build", () => {}); } });
 process.exitCode = await main();
 `)
-	got, err := describeRepo(repo)
+	got, err := describeRepo(t.Context(), repo)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if names := pipelineNames(got.Presentation().Pipelines); len(names) != 1 || names[0] != "ts-hello" {
 		t.Fatalf("pipelines = %v", names)
 	}
-	if names, err := PipelineNamesForRepo(repo); err != nil || len(names) != 1 || names[0] != "ts-hello" {
+	if names, err := PipelineNamesForRepo(t.Context(), repo); err != nil || len(names) != 1 || names[0] != "ts-hello" {
 		t.Fatalf("PipelineNamesForRepo = %v, %v", names, err)
 	}
 }

@@ -183,7 +183,7 @@ func TestDescribeStopsAtTheDeadline(t *testing.T) {
 
 func TestResolverDescribesOverTheProtocol(t *testing.T) {
 	bin, _ := fakeSDK(t, `printf '{"reply":"2","ok":true,"result":{"pipelines":[{"name":"build","args":[]},{"name":"deploy","args":[]}]}}\n' >&4`)
-	schemas, err := describePipelines(pipelineentry.Binary(bin), t.TempDir())
+	schemas, err := describePipelines(t.Context(), pipelineentry.Binary(bin), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestResolverDescribesOverTheProtocol(t *testing.T) {
 		t.Fatalf("names = %s", got)
 	}
 	bad, _ := fakeSDK(t, `exit 1`)
-	if _, err := describePipelines(pipelineentry.Binary(bad), t.TempDir()); err == nil || !strings.Contains(err.Error(), bad) {
+	if _, err := describePipelines(t.Context(), pipelineentry.Binary(bad), t.TempDir()); err == nil || !strings.Contains(err.Error(), bad) {
 		t.Fatalf("err = %v, want it to name the binary", err)
 	}
 }

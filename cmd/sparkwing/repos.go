@@ -421,8 +421,8 @@ func (execOps) Pin(sparkwingDir string) (pin, replace string) {
 	return repos.SDKPin(sparkwingDir)
 }
 
-func (execOps) Pipelines(sparkwingDir string) ([]string, error) {
-	return repos.PipelineNamesForRepo(filepath.Dir(sparkwingDir))
+func (o execOps) Pipelines(sparkwingDir string) ([]string, error) {
+	return repos.PipelineNamesForRepo(o.context(), filepath.Dir(sparkwingDir))
 }
 
 func (o execOps) Plan(sparkwingDir, pipeline string) (repos.Plan, error) {

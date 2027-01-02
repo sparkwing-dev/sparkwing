@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -33,7 +34,7 @@ func listCheckouts(outputFormat string, withPipelines bool) error {
 	for _, e := range entries {
 		row := rowOut{Path: e.Path, Status: e.Status, Worktree: e.Worktree}
 		if withPipelines && e.Status == "ok" {
-			if pipes, perr := repos.PipelineNamesForRepo(e.Path); perr == nil {
+			if pipes, perr := repos.PipelineNamesForRepo(context.Background(), e.Path); perr == nil {
 				sort.Strings(pipes)
 				row.Pipelines = pipes
 			}
