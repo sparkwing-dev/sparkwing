@@ -389,6 +389,30 @@ func TestLocalRunnerFailedReplacementLogSaysWhichRunnerServes(t *testing.T) {
 	}
 }
 
+func TestLocalRunnerSupervisorStartsAReplacementUnderTheCurrentLimits(t *testing.T) {
+	var current, applied wingd.RunnerLimits
+	supervisor := localRunnerProcessSupervisor{
+		registry: runnerDiscoveryFixture{active: localhostwire.LocalRunnerInstance{ID: "old", State: "active", Version: "v1"}, read: func(id string) (localhostwire.LocalRunnerInstance, error) {
+			return localhostwire.LocalRunnerInstance{ID: id, State: "active", Version: "v1"}, nil
+		}},
+		version: "v1", started: map[string]bool{},
+		limits: func(context.Context) (wingd.RunnerLimits, error) { return current, nil },
+		alive:  func(localhostwire.LocalRunnerInstance) (bool, error) { return true, nil },
+		start: func(_ context.Context, _ string, limits wingd.RunnerLimits) error {
+			applied = limits
+			return nil
+		},
+	}
+	for _, current = range []wingd.RunnerLimits{{CPUCores: 2, Nice: 10}, {CPUCores: 1, Nice: 5}} {
+		if _, err := supervisor.ensure(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if applied != current {
+			t.Fatalf("replacement started under %+v, want %+v", applied, current)
+		}
+	}
+}
+
 func TestLocalRunnerSupervisorRequiresTheLaunchGuard(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	home := t.TempDir()
