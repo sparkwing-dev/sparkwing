@@ -370,7 +370,7 @@ class Session {
         throw failure("protocol_error", "job closure cannot carry step state");
       const ctx = this.#context(req, spec, signal, closure.step?.id, closure.kind === "generate");
       try {
-        const value = await runScope({ phase: "execute", root: this.#root() }, () => this.#call(closure, ctx, req));
+        const value = await runScope({ phase: "execute", root: this.#root(), code: this.#binding!.code }, () => this.#call(closure, ctx, req));
         return { value: jsonValue(value) ?? null, ...(closure.kind === "generate" ? { declarations_known: true, arguments: this.#generatedArguments.get(closure.id) ?? [] } : {}) };
       } catch (error) {
         return {
